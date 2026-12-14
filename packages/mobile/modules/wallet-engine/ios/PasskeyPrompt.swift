@@ -12,6 +12,16 @@ final class NoScreenLockException: Exception, @unchecked Sendable {
   override var reason: String { "This phone has no passcode, which a passkey needs." }
 }
 
+/// iOS failed the request twice before any passkey sheet came up: it has not verified that the
+/// passkey domain names this app (`PasskeyRetry`). The app's JavaScript reads it by its code, and
+/// a sign-up's request fails with it in place of the page's reply.
+final class PasskeyUnverifiedException: Exception, @unchecked Sendable {
+  override var code: String { "WalletEnginePasskeyUnverified" }
+  override var reason: String {
+    "iOS has not verified that this app may use the passkey domain's passkeys."
+  }
+}
+
 /// Asks iOS for a passkey of the build's domain, or for a new one, and gives the passkey's answer
 /// as the page reads it, in JSON.
 @MainActor
@@ -155,7 +165,21 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
     return assertion
   }
 
+  /// `request`'s answer, as `performOnce` gives it, asked once more when iOS failed it before
+  /// any sheet came up. Throws `PasskeyUnverifiedException` when iOS fails both that way.
   private func perform<Answer: ASAuthorizationCredential>(
+    _ request: ASAuthorizationRequest
+  ) async throws -> Answer? {
+    do {
+      return try await PasskeyRetry().ask(
+        { try await self.performOnce(request) },
+        failed: { ($0 as? ASAuthorizationError)?.code == .failed })
+    } catch is PasskeyRetry.Unverified {
+      throw PasskeyUnverifiedException()
+    }
+  }
+
+  private func performOnce<Answer: ASAuthorizationCredential>(
     _ request: ASAuthorizationRequest
   ) async throws -> Answer? {
     let controller = ASAuthorizationController(authorizationRequests: [request])

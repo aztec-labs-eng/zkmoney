@@ -75,6 +75,7 @@ public final class WalletEngineModule: Module {
         throw Exception(
           name: "WalletEngineRefused", description: "\(method) creates no passkey.")
       }
+      let asked = Date()
       let (reply, created) = try await host.creator.approving {
         try await host.request(method: method, params: params)
       }
@@ -88,6 +89,11 @@ public final class WalletEngineModule: Module {
       if Self.accepted(reply), let credential {
         host.signer.credential = credential
         if signingUp { Self.remember(reply, credential.base64url, signingUp: true) }
+      }
+      // iOS refused the passkey before any sheet came up, and the page failed without one: the
+      // request fails with iOS's reason, which the page only had as text.
+      if !Self.accepted(reply), let refused = host.creator.unverifiedAt, refused >= asked {
+        throw PasskeyUnverifiedException()
       }
       return reply
     }

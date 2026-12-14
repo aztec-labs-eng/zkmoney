@@ -254,6 +254,20 @@ test("a sign-in names a phone with no passkey, one with no screen lock, and a pa
   assert.equal(notLoaded && !notLoaded.ok && notLoaded.failure.code, "wallet.notReady")
 })
 
+test("a passkey iOS refused before any sheet names why, in a sign-in and in a sign-up", async () => {
+  const native = fakeNative(null, coded("WalletEnginePasskeyUnverified")).native
+  const client = createEngineClient(native)
+  const signIn = await client.signInWithPasskey()
+  assert.equal(signIn && !signIn.ok && signIn.failure.code, "passkey.unverified")
+  assert.equal(signIn && !signIn.ok && signIn.failure.report, undefined)
+  const signUp = await client.requestCreating("signUp", null)
+  assert.equal(!signUp.ok && signUp.failure.code, "passkey.unverified")
+  assert.equal(!signUp.ok && signUp.failure.report, undefined)
+  // Only a request that creates a passkey reads the code.
+  const plain = await client.request("blockNumber", null)
+  assert.equal(!plain.ok && plain.failure.code, "wallet.notReady")
+})
+
 test("the accounts the phone remembers are there from the start, and follow each sign-in", async () => {
   const maya = { tag: "maya", credentialId: "bWF5YQ" }
   const bob = { tag: "bob", credentialId: "Ym9i" }

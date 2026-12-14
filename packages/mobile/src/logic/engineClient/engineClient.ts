@@ -189,6 +189,13 @@ const SIGN_IN_FAILURES: Record<string, string> = {
   WalletEngineNoScreenLock: "passkey.noScreenLock",
   // The passkey answered, and the page did not load in time to take the answer.
   WalletEnginePageNotLoaded: "wallet.notReady",
+  // iOS has not verified the passkey domain for the app, so no passkey sheet came up.
+  WalletEnginePasskeyUnverified: "passkey.unverified",
+}
+
+/** The native module's codes for a sign-up whose passkey iOS refused, as `SIGN_IN_FAILURES`. */
+const SIGN_UP_FAILURES: Record<string, string> = {
+  WalletEnginePasskeyUnverified: "passkey.unverified",
 }
 
 /** The remembered accounts in the native module's JSON, without anything that is not one. */
@@ -299,12 +306,18 @@ export function createEngineClient(native: EngineNative): EngineClient {
     try {
       return JSON.parse(await native[via](method, JSON.stringify(params)))
     } catch (e) {
-      // The page could not take the request: it has not loaded. Or it took it, and the phone ended
-      // its process or a new page replaced it before it replied, so what it ran may still go on.
-      const lost = (e as { code?: unknown } | null)?.code === "WalletEnginePageLost"
+      const code = String((e as { code?: unknown } | null)?.code)
+      const named = via === "requestCreating" ? SIGN_UP_FAILURES[code] : undefined
+      // Otherwise the page could not take the request: it has not loaded. Or it took it, and the
+      // phone ended its process or a new page replaced it before it replied, so what it ran may
+      // still go on.
+      const lost = code === "WalletEnginePageLost"
       return {
         ok: false,
-        failure: { code: lost ? "wallet.lost" : "wallet.notReady", detail: String(e) },
+        failure: {
+          code: named ?? (lost ? "wallet.lost" : "wallet.notReady"),
+          detail: String(e),
+        },
       }
     } finally {
       // A development build's recorded sign-in goes this way, and a sign-up remembers its account.

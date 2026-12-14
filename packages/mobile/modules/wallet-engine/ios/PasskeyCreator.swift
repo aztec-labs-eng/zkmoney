@@ -15,6 +15,9 @@ final class PasskeyCreator {
   private static let approvalLasts: TimeInterval = 120
   /// The page's `PasskeyRefused`: no sheet came up, as the phone has no passcode.
   static let noScreenLock = #"{"refused":"noScreenLock"}"#
+  /// When iOS last refused to create a passkey because it has not verified the passkey domain for
+  /// this app. The sign-up's request then fails with that (`requestCreating`).
+  private(set) var unverifiedAt: Date?
 
   /// Runs a request the user has just confirmed, during which the page may create one passkey and
   /// read it once. Gives the page's reply and the passkey it created. One at a time.
@@ -51,6 +54,9 @@ final class PasskeyCreator {
         userName: named.userName, userHandle: named.userHandle, for: request)
     } catch is NoScreenLockException {
       return Self.noScreenLock
+    } catch let unverified as PasskeyUnverifiedException {
+      unverifiedAt = Date()
+      throw unverified
     }
     guard let made else { return "null" }
     created = made.credential
