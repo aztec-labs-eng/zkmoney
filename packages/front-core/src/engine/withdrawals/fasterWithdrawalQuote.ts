@@ -42,7 +42,6 @@ export const loadFasterWithdrawal = async (
     chain: Pick<PageChainCore, "l1Client">
   },
   estimator: Pick<WithdrawalSpeedupEstimator, "estimate">,
-  signal: AbortSignal,
 ): Promise<FasterWithdrawalQuote> => {
   const { config, chain } = page
   const estimate = await estimator.estimate(await burnLanding(durations))

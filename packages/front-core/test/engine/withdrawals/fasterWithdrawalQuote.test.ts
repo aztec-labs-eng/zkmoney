@@ -53,7 +53,6 @@ describe("loadFasterWithdrawal", () => {
         chain: { l1Client: () => client },
       } as never,
       { estimate },
-      new AbortController().signal,
     )
 
     expect(estimate).toHaveBeenCalledWith(DEFAULT_BURN_LANDING)

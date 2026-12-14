@@ -1097,8 +1097,8 @@ export function sessionFront(
     : fasterOffers(
         page.query,
         { speedupEstimator: page.speedupEstimator },
-        (signal, { speedupEstimator }) =>
-          loadFasterWithdrawal(session.burnDurations, page, speedupEstimator, signal),
+        (_signal, { speedupEstimator }) =>
+          loadFasterWithdrawal(session.burnDurations, page, speedupEstimator),
         page.now,
       )
   const backupAddRelease = backupAddReleases(page.query, session.burnDurations, {
