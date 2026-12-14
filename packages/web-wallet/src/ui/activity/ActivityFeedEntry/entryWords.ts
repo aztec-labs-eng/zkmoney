@@ -295,7 +295,7 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
               record,
               !!offer,
               host.depositDecimals(record.tokenAddress),
-              host.depositUnit(record.tokenAddress),
+              host.depositUnit(record),
             ),
         ...(offer?.action === "sweep" ? { sweep: true as const } : {}),
       }

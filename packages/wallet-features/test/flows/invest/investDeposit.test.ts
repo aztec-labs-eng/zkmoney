@@ -3,12 +3,13 @@ import { describe, expect, it } from "vitest"
 import type {
   CapacityEligibility,
   DepositTokenOption,
+  SipaDeposit,
   SpotAsset,
 } from "@obsidion/front-core/headless"
 import {
   investDepositCoin,
-  investDepositHeld,
   investDepositTransition,
+  selectInvestDepositFunds,
   selectInvestDepositLimits,
   selectInvestDepositOutcome,
 } from "../../../src/flows/invest/investDeposit"
@@ -28,7 +29,9 @@ const coin = (address: string, symbol: string, settlesIn = address): DepositToke
     settlesIn,
     swapped: settlesIn !== address,
   } as DepositTokenOption)
-const asset = (underlying: string) => ({ held: { underlying } } as SpotAsset)
+const PORTAL = "0x1343b7e36e0b1aa3d6682bcb772196e24363e416"
+const DAI_PORTAL = "0x00000000000000000000000000000000000da1da"
+const asset = (underlying: string) => ({ held: { underlying, portal: PORTAL } } as SpotAsset)
 
 /** A 0.0001 fee under a cap of 3. */
 const TERMS = { sweepFeeAtomic: E18 / 10_000n, txAmountCap: 3n * E18 }
@@ -63,29 +66,77 @@ describe("investDepositCoin", () => {
   })
 })
 
-describe("investDepositHeld", () => {
+describe("selectInvestDepositFunds", () => {
+  const funds = (record: Parameters<typeof selectInvestDepositFunds>[0]) =>
+    selectInvestDepositFunds(record, asset(WETH), [NATIVE, WETH])
+  const sweep = (portal: string, net: bigint, fee?: bigint) => ({
+    portal: portal as `0x${string}`,
+    ...(fee === undefined ? {} : { fee: `${fee}` }),
+    net: `${net}`,
+  })
+  const claimed = ({ net, ...rest }: ReturnType<typeof sweep>) =>
+    ({ ...rest, netAmount: net } as NonNullable<SipaDeposit["sweeps"]>[number])
+  const pending = ({ net, ...rest }: ReturnType<typeof sweep>) =>
+    ({ ...rest, amount: net } as NonNullable<SipaDeposit["pendingSweeps"]>[number])
+
   it.each([
     ["the asset's token", WETH.toLowerCase(), "5", 5n],
     ["the ether the address wraps", NATIVE, "5", 5n],
-    ["another row's coin", DAI, "5", undefined],
-    ["nothing", WETH, "0", undefined],
+    ["another row's coin", DAI, "5", 0n],
+    ["nothing", WETH, "0", 0n],
   ])("an address holding %s", (_name, tokenAddress, heldBalance, held) => {
     const record = { tokenAddress: tokenAddress as `0x${string}`, heldBalance }
 
-    expect(investDepositHeld(record, [NATIVE, WETH])).toBe(held)
+    expect(funds(record)).toEqual({ held, swept: 0n, credited: 0n })
   })
 
-  it("holds nothing before the rail has a record of the address", () => {
-    expect(investDepositHeld(undefined, [WETH])).toBeUndefined()
+  it("counts a sweep the wallet never saw waiting, and what it credits", () => {
+    const record = {
+      heldBalance: "0",
+      pendingSweeps: [pending(sweep(PORTAL.toUpperCase(), 49n, 1n))],
+    }
+
+    expect(funds(record)).toEqual({ held: 0n, swept: 50n, credited: 49n })
+  })
+
+  it("adds a top-up to the sweeps before it, and leaves out another portal's sweep", () => {
+    const record = {
+      tokenAddress: WETH as `0x${string}`,
+      heldBalance: "20",
+      sweeps: [claimed(sweep(PORTAL, 49n, 1n)), claimed(sweep(DAI_PORTAL, 700n, 3n))],
+      pendingSweeps: [pending(sweep(PORTAL, 9n))],
+    }
+
+    expect(funds(record)).toEqual({ held: 20n, swept: 59n, credited: 58n })
+  })
+
+  it("has taken in nothing before the rail has a record of the address", () => {
+    expect(funds(undefined)).toEqual({ held: 0n, swept: 0n, credited: 0n })
   })
 })
 
 describe("investDepositTransition", () => {
-  it("keeps the first funds seen, so a sweep that empties the address does not hide them", () => {
-    const seen = investDepositTransition({}, { type: "funded", amount: 5n })
+  const seen = (held: bigint, swept: bigint) => ({ type: "seen", funds: { held, swept } } as const)
 
-    expect(seen).toEqual({ funded: 5n })
-    expect(investDepositTransition(seen, { type: "funded", amount: 9n })).toBe(seen)
+  it("keeps what the address took in once its sweep empties it", () => {
+    const funded = investDepositTransition({}, seen(5n, 0n))
+
+    expect(funded).toEqual({ funded: 5n })
+    expect(investDepositTransition(funded, seen(0n, 0n))).toBe(funded)
+    expect(investDepositTransition(funded, seen(0n, 5n))).toBe(funded)
+  })
+
+  it("grows with a top-up, before its sweep or after", () => {
+    const funded = investDepositTransition({}, seen(5n, 0n))
+
+    expect(investDepositTransition(funded, seen(9n, 0n))).toEqual({ funded: 9n })
+    expect(investDepositTransition(funded, seen(4n, 5n))).toEqual({ funded: 9n })
+  })
+
+  it("sees no funds at an address that has taken in none", () => {
+    const empty = {}
+
+    expect(investDepositTransition(empty, seen(0n, 0n))).toBe(empty)
   })
 })
 
@@ -109,24 +160,36 @@ describe("selectInvestDepositLimits", () => {
 
 describe("selectInvestDepositOutcome", () => {
   const limits = { max: 3n * E18 + E18 / 10_000n, now: E18 }
+  const FEE = TERMS.sweepFeeAtomic
+  const NONE = { swept: 0n, credited: 0n }
 
   it.each([
-    ["credits the funds less the fee", E18 / 2n, { arriving: E18 / 2n - E18 / 10_000n }],
+    ["credits the funds less the fee", E18 / 2n, NONE, { arriving: E18 / 2n - FEE }],
     [
       "waits for capacity over what fits now",
       2n * E18,
-      {
-        problem: "capacity",
-        arriving: 2n * E18 - E18 / 10_000n,
-      },
+      NONE,
+      { problem: "capacity", arriving: 2n * E18 - FEE },
     ],
-    ["credits nothing over the maximum", 4n * E18, { problem: "limit" }],
-    ["promises no credit of funds the fee takes whole", E18 / 10_000n, {}],
-  ])("%s", (_name, funded, outcome) => {
-    expect(selectInvestDepositOutcome(funded, TERMS, limits)).toEqual(outcome)
+    ["credits nothing over the maximum", 4n * E18, NONE, { problem: "limit" }],
+    ["promises no credit of funds the fee takes whole", FEE, NONE, {}],
+    [
+      "credits what a recorded sweep credited, whatever fits now",
+      2n * E18,
+      { swept: 2n * E18, credited: 2n * E18 - 7n },
+      { arriving: 2n * E18 - 7n },
+    ],
+    [
+      "holds a top-up alone to the limits, and adds its credit to the sweep's",
+      4n * E18,
+      { swept: 3n * E18, credited: 3n * E18 - FEE },
+      { arriving: 4n * E18 - 2n * FEE },
+    ],
+  ])("%s", (_name, funded, funds, outcome) => {
+    expect(selectInvestDepositOutcome(funded, funds, TERMS, limits)).toEqual(outcome)
   })
 
   it("names no problem and no credit while the terms are unread", () => {
-    expect(selectInvestDepositOutcome(4n * E18, undefined, undefined)).toEqual({})
+    expect(selectInvestDepositOutcome(4n * E18, NONE, undefined, undefined)).toEqual({})
   })
 })

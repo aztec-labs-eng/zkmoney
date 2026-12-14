@@ -70,6 +70,21 @@ export function displayDecimals(symbol: string): number {
   return FINE.has(symbol.toUpperCase()) ? 5 : 2
 }
 
+/**
+ * `0.04213 ETH`: `units` floored to the decimals the coin shows, so a figure never states more
+ * than there is. Units too few to show read as less than the smallest figure, never as none.
+ */
+export function assetFigure(units: bigint, decimals: number, symbol: string): string {
+  const places = Math.min(displayDecimals(symbol), decimals)
+  const scale = 10n ** BigInt(places)
+  const shown = units / 10n ** BigInt(decimals - places)
+  if (units > 0n && shown === 0n) return `<0.${"1".padStart(places, "0")} ${symbol}`
+  const fraction = String(shown % scale)
+    .padStart(places, "0")
+    .replace(/0+$/, "")
+  return `${shown / scale}${fraction ? `.${fraction}` : ""} ${symbol}`
+}
+
 /** What a bridge token is shown as: its label, else its symbol. */
 export const tokenLabel = (token: { symbol: string; label?: string }) => token.label ?? token.symbol
 

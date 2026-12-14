@@ -58,14 +58,12 @@ describe("selectInvestLine", () => {
     expect(line.lines).toEqual([
       {
         asset: BTC,
-        exitOnly: false,
         units: 25_000_000n,
         price: { usd: BTC_USD, at: 100 },
         value: 15_000n * E18,
       },
       {
         asset: ETH,
-        exitOnly: false,
         units: E18 / 2n,
         price: { usd: ETH_USD, at: 100 },
         value: 1_000n * E18,
@@ -73,17 +71,12 @@ describe("selectInvestLine", () => {
     ])
   })
 
-  it("keeps an asset the profile no longer lists while the account holds it, as exit-only", () => {
+  it("leaves out an asset the profile does not list, held or not", () => {
     const held = balances(["0xe1", 0n], ["0xb2", 1n])
     const line = selectInvestLine(["eth"], ready([ETH, BTC]), pending, held, SCOPE)
 
-    expect(line.lines.map(({ asset, exitOnly }) => [asset.id, exitOnly])).toEqual([
-      ["eth", false],
-      ["btc", true],
-    ])
-    expect(
-      selectInvestLine([], ready([ETH, BTC]), pending, balances(["0xb2", 0n]), SCOPE).lines,
-    ).toEqual([])
+    expect(line.lines.map(({ asset }) => asset.id)).toEqual(["eth"])
+    expect(line.hydrated).toBe(true)
   })
 
   it("gives units no value while their price is unread or its read failed", () => {
@@ -98,7 +91,7 @@ describe("selectInvestLine", () => {
     )
 
     for (const { lines } of [unread, failed]) {
-      expect(lines).toEqual([{ asset: ETH, exitOnly: false, units: E18 }])
+      expect(lines).toEqual([{ asset: ETH, units: E18 }])
     }
   })
 
@@ -108,15 +101,20 @@ describe("selectInvestLine", () => {
 
     expect(hydrated(pending, SCOPE)).toBe(false)
     expect(hydrated(ready([ETH]), undefined)).toBe(false)
-    expect(hydrated(ready([ETH, BTC]), SCOPE)).toBe(false)
     expect(hydrated(ready([ETH]), SCOPE)).toBe(true)
+  })
+
+  it("reports a failed read of the assets, never an account with none", () => {
+    const failed = { status: "failed", refreshing: false, error: new Error("rpc") } as const
+    const line = selectInvestLine(["eth"], failed, pending, balances(), SCOPE)
+
+    expect(line).toEqual({ lines: [], hydrated: false, failed: true })
   })
 })
 
 describe("investTotal", () => {
   const line = (units: bigint, value?: bigint) => ({
     asset: ETH,
-    exitOnly: false,
     units,
     ...(value === undefined ? {} : { value }),
   })
@@ -127,7 +125,7 @@ describe("investTotal", () => {
     ["is unknown while units are unpriced", [line(1n, 5n), line(2n)], true, undefined],
     ["is unknown until the lines are hydrated", [line(1n, 5n)], false, undefined],
   ])("%s", (_name, lines, hydrated, total) => {
-    expect(investTotal({ lines, hydrated })).toBe(total)
+    expect(investTotal({ lines, hydrated, failed: false })).toBe(total)
   })
 })
 

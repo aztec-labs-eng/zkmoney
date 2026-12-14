@@ -1,35 +1,14 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import type { AssetPrice, QueryState, SpotAsset } from "@obsidion/front-core/headless"
-import {
-  assetUnitOf,
-  assetUnits,
-  dayMove,
-  selectAssetUnits,
-  selectAssetLimits,
-  selectChartView,
-  selectPriceView,
-} from "../../../src/flows/invest/investView"
+import type { AssetPrice, QueryState } from "@obsidion/front-core/headless"
+import { dayMove, selectChartView, selectPriceView } from "../../../src/flows/invest/investView"
 
-const E18 = 10n ** 18n
 /** $1,729.25 at 8 decimals. */
 const PRICE: AssetPrice = { usd: 172_925_000_000n, at: 100 }
 
 const ready = <T>(value: T): QueryState<T> => ({ status: "ready", value, refreshing: false })
 const pending = { status: "pending", refreshing: true } as const
 const failed = { status: "failed", error: new Error("down"), refreshing: false } as const
-
-describe("assetUnits", () => {
-  it.each([
-    [0n, "0 ETH"],
-    [E18 / 2n, "0.5 ETH"],
-    [42_139_999_999_999_999n, "0.04213 ETH"],
-    [3n * E18, "3 ETH"],
-    [9_999_999_999_999n, "<0.00001 ETH"],
-  ])("shows %s base units floored to the coin's decimals, never as none", (units, text) => {
-    expect(assetUnits(units, 18, "ETH")).toBe(text)
-  })
-})
 
 describe("dayMove", () => {
   it.each([
@@ -76,42 +55,5 @@ describe("selectChartView", () => {
   it("is absent until read, and failed when its read failed", () => {
     expect(selectChartView(pending)).toBeUndefined()
     expect(selectChartView(failed)).toBe("failed")
-  })
-})
-
-describe("selectAssetUnits", () => {
-  const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
-  const held = (id: string, underlying: string) => ({ id, held: { underlying } } as SpotAsset)
-
-  it("names the symbol funds on an asset's token count in, whatever the token's case", () => {
-    const units = selectAssetUnits(
-      ready([held("eth", WETH), held("unworded", `0x${"22".repeat(20)}`)]),
-      { eth: { symbol: "ETH" } },
-    )
-
-    expect(assetUnitOf(units, WETH.toLowerCase())).toBe("ETH")
-    expect(assetUnitOf(units, `0x${"22".repeat(20)}`)).toBeUndefined()
-    expect(assetUnitOf(units, undefined)).toBeUndefined()
-  })
-
-  it.each([pending, failed])("names none until the assets are read", (assets) => {
-    expect(selectAssetUnits(assets, { eth: { symbol: "ETH" } })).toBeUndefined()
-  })
-})
-
-describe("selectAssetLimits", () => {
-  const asset = (id: string): SpotAsset =>
-    ({ id, decimals: 18, txAmountCap: 3n * E18 } as SpotAsset)
-
-  it("states each listed asset's portal cap in the asset's units", () => {
-    const lines = [
-      { asset: asset("eth"), exitOnly: false },
-      { asset: asset("old"), exitOnly: true },
-      { asset: asset("unworded"), exitOnly: false },
-    ]
-
-    expect(
-      selectAssetLimits({ lines }, { eth: { symbol: "ETH" }, old: { symbol: "OLD" } }),
-    ).toEqual([{ symbol: "ETH", deposit: assetUnits(3n * E18, 18, "ETH") }])
   })
 })

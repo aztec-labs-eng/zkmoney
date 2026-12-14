@@ -625,7 +625,14 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                           path="savings/calculator"
                                           element={<EarningsCalculatorScreen />}
                                         />
-                                        <Route path="invest" element={<InvestScreen />} />
+                                        <Route
+                                          path="invest"
+                                          element={
+                                            <InvestScreen
+                                              openMigrationDialog={openMigrationDialog}
+                                            />
+                                          }
+                                        />
                                         <Route path="pots" element={<PotsScreen />} />
                                         <Route path="settings" element={<SettingsScreen />} />
                                         <Route path="activity" element={<ActivityScreen />} />

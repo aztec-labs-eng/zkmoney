@@ -92,7 +92,10 @@ test("Invest shows ETH's price, and WETH sent to its deposit address shows as ET
   await expect(spotted).toContainText("0.5 WETH")
   await shot(page, "invest-spotted.png")
   await expect(invest.getByTestId("invest-units")).toHaveText(CREDITED, { timeout: 600_000 })
-  await expect(spotted).toContainText(`${CREDITED} arrived`, { timeout: 300_000 })
+  // Every block of the sheet is in the page: the one it shows carries the mark.
+  await expect(spotted.locator("[data-arrived]")).toContainText(`${CREDITED} arrived`, {
+    timeout: 300_000,
+  })
   await shot(page, "invest-arrived.png")
   await page.getByRole("dialog").getByRole("button", { name: "Close" }).first().click()
   await expect(page.getByRole("dialog")).toBeHidden()

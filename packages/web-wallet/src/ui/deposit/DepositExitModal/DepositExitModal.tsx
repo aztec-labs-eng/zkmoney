@@ -52,6 +52,8 @@ import { useSipaProcessing } from "@obsidion/wallet-features/flows/deposit/useSi
 import { heldDepositLine } from "@obsidion/wallet-features/deposit/processingCopy"
 import { PendingLimitsLink } from "../../limits/AboutLimitsSheet"
 import { useRowTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
+import { useAssetUnits } from "@obsidion/wallet-features/flows/token/useAssetUnits"
+import { depositUnit } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { useSession } from "../../../session/session"
 import styles from "./DepositExitModal.module.css"
 import copy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
@@ -113,6 +115,8 @@ export function DepositExitModal({
   const { config, demo } = session.page
   const { l1TxUrl } = l1Links({ config, demo })
   const depositTokens = useDepositTokens(session)
+  const rowDecimals = settlementDecimals(depositTokens, record.tokenAddress)
+  const unit = depositUnit(useAssetUnits(session), record)
   const settled = settlementSymbol(depositTokens, record.tokenAddress, record.tokenSymbol)
   const txAmountCap = useRowTxAmountCap(
     session,
@@ -264,12 +268,12 @@ export function DepositExitModal({
               ? copy.registrationQuote
               : reason === "unsweepable"
               ? unsweepableCopy(record, {
-                  amounts: depositAmounts(
-                    record,
-                    settlementDecimals(depositTokens, record.tokenAddress),
-                  ),
+                  amounts: depositAmounts(record, rowDecimals),
                   nativeEth: isNativeEth(record.tokenAddress),
                   txAmountCap,
+                  ...(unit && rowDecimals !== undefined
+                    ? { asset: { unit, decimals: rowDecimals } }
+                    : {}),
                 })
               : stranded
               ? copy.stranded

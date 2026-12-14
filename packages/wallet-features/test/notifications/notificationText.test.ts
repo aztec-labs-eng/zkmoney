@@ -302,12 +302,12 @@ describe("a deposit of an investing asset", () => {
     tokenAddress: WETH,
     tokenDecimals: 18,
   }
-  const ended = (units?: ReadonlyMap<string, string>) =>
+  const ended = (units?: ReadonlyMap<string, string>, deposit: object = record) =>
     notificationText(
       {
         about: {
           kind: "bridgeEnded",
-          item: { kind: "bridge.sipaDeposit", record },
+          item: { kind: "bridge.sipaDeposit", record: deposit },
           outcome: "done",
           migration: false,
         } as unknown as NotificationEntry["about"],
@@ -324,5 +324,19 @@ describe("a deposit of an investing asset", () => {
       fmt(copy.bridge.arrived, { amount: figure }),
     )
     expect(ended()).not.toContain(figure)
+  })
+
+  it("counts ether the address wraps in the asset's units, floored", () => {
+    const NATIVE = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
+    const wrapped = {
+      ...record,
+      netAmount: `${499_996n * 10n ** 12n}`,
+      tokenAddress: NATIVE,
+      rowToken: WETH,
+    }
+
+    expect(ended(new Map([[WETH.toLowerCase(), "ETH"]]), wrapped)).toBe(
+      fmt(copy.bridge.arrived, { amount: ["0.49999", "ETH"].join(" ") }),
+    )
   })
 })

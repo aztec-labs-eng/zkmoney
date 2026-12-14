@@ -94,7 +94,7 @@ export interface CorePage extends Pick<Page, "now" | "pace"> {
   savingsMoveTiming: SavingsMoveTimings
   /** The clock the Savings figure ticks on while it shows. */
   savingsEstimateClock: ReadonlyStore<number>
-  chain: Pick<ChainReads, "holdings" | "savingsPrices" | "spotHoldings"> & {
+  chain: Pick<ChainReads, "holdings" | "savingsPrices" | "spotHoldings" | "spotAssets"> & {
     /** The withdrawal tracker's L1 readers; null where the pinned tuple has no withdrawal rails. */
     withdrawalRails(): Service<TrackerRails | null>
   }

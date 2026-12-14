@@ -33,7 +33,7 @@ import { useDomEffect, useDomLayoutEffect } from "../../parts/useDomEffect"
 import { Opened, useScreenFlow } from "../../parts/useScreenFlow"
 import { useAttention } from "../../parts/AttentionProvider/AttentionProvider"
 import { useClaimSources } from "@obsidion/wallet-features/flows/notifications/useClaimSources"
-import { useAssetUnits } from "@obsidion/wallet-features/flows/invest/useInvest"
+import { useAssetUnits } from "@obsidion/wallet-features/flows/token/useAssetUnits"
 import { useContactDirectory } from "../../../session/contacts"
 import styles from "./NotificationsBell.module.css"
 

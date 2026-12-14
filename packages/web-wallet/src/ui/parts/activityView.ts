@@ -35,6 +35,7 @@ import { PAYLINK_ROW_STATUS, PAYLINK_ROW_TITLE } from "@obsidion/wallet-features
 import { fmt } from "../../lib/fmt"
 import copy from "./ActivityRow.copy"
 import { rowTimestamp, tokenAmount, usdFigure } from "./format"
+import { assetFigure } from "@obsidion/wallet-features/format"
 import { usdCents } from "@obsidion/wallet-features/money"
 import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
 
@@ -141,10 +142,13 @@ export function depositGrossFigure(
   /** The symbol the row token counts in, when it is an investing asset's. */
   unit?: string,
 ): string {
-  const { grossDisplay } = depositAmounts(record, decimals)
-  const symbol = isNativeEth(record.tokenAddress) ? "ETH" : unit
-  if (!symbol) return usdFigure(grossDisplay)
-  return `${precision === "row" ? tokenAmount(grossDisplay) : grossDisplay} ${symbol}`
+  const { grossAtomic, grossDisplay } = depositAmounts(record, decimals)
+  if (unit)
+    return precision === "row"
+      ? assetFigure(grossAtomic, decimals ?? DEFAULT_DECIMALS, unit)
+      : `${grossDisplay} ${unit}`
+  if (!isNativeEth(record.tokenAddress)) return usdFigure(grossDisplay)
+  return `${precision === "row" ? tokenAmount(grossDisplay) : grossDisplay} ETH`
 }
 
 /**
@@ -167,7 +171,7 @@ export function depositRowAmount(
   // An exact net needs a stored fee or a stored net; crediting a record with neither hands the user the fee.
   if ((amounts.feeKnown || record.netAmount != null) && amounts.netAtomic > 0n)
     return unit
-      ? `+${tokenAmount(amounts.netDisplay)} ${unit}`
+      ? `+${assetFigure(amounts.netAtomic, decimals ?? DEFAULT_DECIMALS, unit)}`
       : `+${usdFigure(formatUnits(amounts.netAtomic, decimals ?? DEFAULT_DECIMALS))}`
   // A gross of zero on a phase still headed for L2 means the L1 amount is not read yet, never a real zero.
   return exitable || amounts.grossAtomic > 0n ? gross : DETECTING_AMOUNT

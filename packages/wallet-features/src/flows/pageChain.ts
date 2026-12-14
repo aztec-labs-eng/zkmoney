@@ -526,7 +526,7 @@ export function createPageReads(
     /** An investing asset's dollar price, its change over a day and its chart, by DefiLlama coin. */
     assetPrices: prices,
     /** The dollar price of each of the deployment's investing assets, each read on its own. */
-    spotPrices: spotPrices(query, chain.spotHoldings, prices),
+    spotPrices: spotPrices(query, chain.spotAssets, prices),
     /** A demo page's stand-ins for the remote reads no Query holds; empty on any other page. */
     loaders,
   }

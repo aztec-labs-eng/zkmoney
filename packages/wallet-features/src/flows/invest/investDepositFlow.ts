@@ -4,12 +4,13 @@ import {
   selectSipaDeposit,
   type ReadonlyStore,
   type Session,
+  type SpotAsset,
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
 import { openDepositHandOutFlow } from "../deposit/depositHandOutFlow"
 import {
-  investDepositHeld,
   investDepositTransition,
+  selectInvestDepositFunds,
   type InvestDepositEvent,
   type InvestDepositState,
 } from "./investDeposit"
@@ -29,13 +30,14 @@ export interface InvestDepositFlow {
 }
 
 /**
- * An Invest deposit sheet's address and the funds it sees there: the account's deposit address,
- * handed out when the sheet shows, and the first of `tokens` its rail record holds. None is derived
- * while the account's name is still being claimed.
+ * An Invest deposit sheet's address and what it takes in: the account's deposit address, handed out
+ * when the sheet shows, and `asset`'s funds its rail record names, held in one of `coins` or swept.
+ * No address is derived while the account's name is still being claimed.
  */
 export function openInvestDepositFlow(
   { identity, registrations, sipaAddresses, sipaDeposits, page }: DepositSession,
-  tokens: readonly string[],
+  asset: Pick<SpotAsset, "held">,
+  coins: readonly string[],
 ): InvestDepositFlow {
   const state = memoryStore<InvestDepositState>({})
   const dispatch = (event: InvestDepositEvent) =>
@@ -57,8 +59,8 @@ export function openInvestDepositFlow(
   const watch = () => {
     const address = handOut.state.get().address?.address
     if (!address) return
-    const amount = investDepositHeld(selectSipaDeposit(sipaDeposits.view.get(), address), tokens)
-    if (amount !== undefined) dispatch({ type: "funded", amount })
+    const record = selectSipaDeposit(sipaDeposits.view.get(), address)
+    dispatch({ type: "seen", funds: selectInvestDepositFunds(record, asset, coins) })
   }
   return {
     state: state.readonly,

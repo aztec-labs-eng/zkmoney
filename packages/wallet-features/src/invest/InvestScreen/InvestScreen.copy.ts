@@ -6,6 +6,8 @@ export default {
   // Proposed copy, pending review.
   body: "Buy ether, bitcoin and gold, straight from your wallet.",
   unpriced: "Not priced yet",
+  failed: "Couldn't load your investments. Your balance hasn't changed.",
+  retry: "Try again",
   actions: { deposit: "Deposit" },
   price: "{symbol} price",
   priceFailed: "Couldn't load the price. Trying again shortly.",
