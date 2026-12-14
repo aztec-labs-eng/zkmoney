@@ -47,8 +47,6 @@ import { DepositStatusValue } from "../DepositStatusValue"
 import { useRowTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
 import { selectDepositFeeSplit } from "@obsidion/wallet-features/flows/deposit/depositFeeSplit"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
-import { useAssetUnits } from "@obsidion/wallet-features/flows/invest/useInvest"
-import { assetUnitOf } from "@obsidion/wallet-features/flows/invest/investView"
 
 /** The sheet's badge per phase; the word is `DEPOSIT_PHASE_COPY`'s. */
 const PHASE_BADGE: Record<SIPADepositPhase, StatusBadgeStyle> = {
@@ -77,6 +75,7 @@ export function depositStatus(record: SipaDeposit): {
 export function DepositDetailModal({
   session,
   record,
+  unit,
   readsFills,
   registrationTag,
   bridgeIn,
@@ -89,9 +88,10 @@ export function DepositDetailModal({
   notice?: string
   session: Parameters<typeof useSipaProcessing>[0] &
     Parameters<typeof useDepositTokens>[0] &
-    Parameters<typeof useAssetUnits>[0] &
     Parameters<typeof useRowTxAmountCap>[0]
   record: SipaDeposit
+  /** The symbol the deposit counts in, when it settles in an investing asset's token. */
+  unit?: string
   /** Whether the profile reads deposits' funding for bridge fills. */
   readsFills: boolean
   /** Set when this SIPA registered a name: the detail names the registration identity. */
@@ -116,7 +116,6 @@ export function DepositDetailModal({
     settlementToken(depositTokens, record.tokenAddress),
   )
   const rowDecimals = settlementDecimals(depositTokens, record.tokenAddress)
-  const unit = assetUnitOf(useAssetUnits(session), record.tokenAddress)
   // An investing asset's deposit reads in the asset's units to the last digit, a dollar coin's in
   // dollars.
   const figureOf = (display: string) => (unit ? `${display} ${unit}` : usdFigure(display))
@@ -354,6 +353,9 @@ export function DepositDetailModal({
             amounts,
             nativeEth: isNativeEth(record.tokenAddress),
             txAmountCap,
+            ...(unit && rowDecimals !== undefined
+              ? { asset: { unit, decimals: rowDecimals } }
+              : {}),
           })}
         </p>
       )}

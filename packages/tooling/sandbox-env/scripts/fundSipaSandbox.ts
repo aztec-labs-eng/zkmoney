@@ -71,6 +71,7 @@ Options:
                             (default: ${DEFAULT_AZTEC_NODE_URL})
   --privateKey <key>        Token-owner key (default: Anvil account #0; or L1_PRIVATE_KEY)
   --allowBelowFee           Allow funding at/below the SIPA deposit fee floor
+  --allowAboveCap           Allow funding above what one sweep can deposit
   --skipBlockAdvance        Skip waiting for the relayer's sweep and advancing L2 blocks
   -h, --help                Show this help
 `)
@@ -132,6 +133,7 @@ async function main(): Promise<void> {
       aztecNodeUrl: { type: "string" },
       privateKey: { type: "string" },
       allowBelowFee: { type: "boolean", default: false },
+      allowAboveCap: { type: "boolean", default: false },
       skipBlockAdvance: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
     },
@@ -201,13 +203,16 @@ async function main(): Promise<void> {
   ])
   const amount = parseUnits(amountText, decimals)
   // A sweep credits the whole balance less the fee, and the Portal refuses a credit above its cap.
-  if (beforeBalance + amount > txAmountCap + fee) {
+  if (!values.allowAboveCap && beforeBalance + amount > txAmountCap + fee) {
     throw new Error(
       `${formatUnits(
         beforeBalance + amount,
         decimals,
       )} ${symbol} in the SIPA is above what one sweep can deposit, ` +
-        `${formatUnits(txAmountCap + fee, decimals)} ${symbol}; choose a smaller amount`,
+        `${formatUnits(
+          txAmountCap + fee,
+          decimals,
+        )} ${symbol}; choose a smaller amount or pass --allowAboveCap`,
     )
   }
   if (!values.allowBelowFee && amount <= fee) {

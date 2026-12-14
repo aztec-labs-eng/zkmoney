@@ -65,6 +65,8 @@ import { useFeed } from "../useFeed"
 import { MessagingBanner } from "../../contacts/MessagingBanner/MessagingBanner"
 import emptyArt from "../../../assets/contacts/empty-txns.webp"
 import { DepositDetailModal } from "../../parts/DepositDetailModal/DepositDetailModal"
+import { useAssetUnits } from "@obsidion/wallet-features/flows/token/useAssetUnits"
+import { depositUnit } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import { TxDetailModal } from "../TxDetailModal/TxDetailModal"
 import { txNoteFor, txRowView, type ActivityRowView } from "../../parts/activityView"
@@ -134,6 +136,7 @@ export function ContactDetailScreen() {
 function ContactDetail() {
   const analytics = useAnalytics()
   const session = useSession()
+  const assetUnits = useAssetUnits(session)
   const navigate = useNavigate()
   const openDeposit = useOpenDeposit()
   const activationFirst = useActivationFirst()
@@ -968,6 +971,7 @@ function ContactDetail() {
           session={session}
           readsFills={readsBridgeFills(session.page.config)}
           record={depositDetail.record}
+          unit={depositUnit(assetUnits, depositDetail.record)}
           onClose={() => setDepositDetail(undefined)}
         />
       )}

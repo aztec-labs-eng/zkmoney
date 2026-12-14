@@ -1,24 +1,5 @@
-import {
-  USD_PRICE_DECIMALS,
-  type AssetPrice,
-  type InvestLine,
-  type QueryState,
-  type SpotAsset,
-} from "@obsidion/front-core/headless"
-import { formatUnits } from "viem"
-import { displayDecimals, usdAtomicFloor } from "../../format"
-
-/**
- * `0.04213 ETH`: `units` floored to the decimals the coin shows. Units too few to show read as
- * less than the smallest figure, never as none.
- */
-export function assetUnits(units: bigint, decimals: number, symbol: string): string {
-  const places = Math.min(displayDecimals(symbol), decimals)
-  const step = 10n ** BigInt(decimals - places)
-  const floored = units - (units % step)
-  if (units > 0n && floored === 0n) return `<${formatUnits(step, decimals)} ${symbol}`
-  return `${formatUnits(floored, decimals)} ${symbol}`
-}
+import { USD_PRICE_DECIMALS, type AssetPrice, type QueryState } from "@obsidion/front-core/headless"
+import { usdAtomicFloor } from "../../format"
 
 /** `$1,729.25`: a dollar price at `USD_PRICE_DECIMALS`, the cents truncated. */
 export const priceUsd = (usd: bigint): string => usdAtomicFloor(usd, USD_PRICE_DECIMALS)
@@ -87,43 +68,4 @@ export function selectChartView(
   const first = prices[0] ?? 0n
   const last = prices.at(-1) ?? 0n
   return { prices, direction: last > first ? "up" : last < first ? "down" : "flat" }
-}
-
-/** The symbol each investing asset's L1 token counts in, by that token in lowercase. */
-export type AssetUnits = ReadonlyMap<string, string>
-
-/** `AssetUnits` of the assets the account sees; undefined until they are read. */
-export function selectAssetUnits(
-  assets: QueryState<readonly SpotAsset[]>,
-  words: Readonly<Record<string, { symbol: string } | undefined>>,
-): AssetUnits | undefined {
-  if (assets.status !== "ready") return undefined
-  return new Map(
-    assets.value.flatMap(({ id, held }) => {
-      const symbol = words[id]?.symbol
-      return symbol ? [[held.underlying.toLowerCase(), symbol] as const] : []
-    }),
-  )
-}
-
-/**
- * The symbol funds on `token` count in when it is an investing asset's: they read in the asset's
- * units, never in dollars.
- */
-export const assetUnitOf = (
-  units: AssetUnits | undefined,
-  token: string | undefined,
-): string | undefined => (token ? units?.get(token.toLowerCase()) : undefined)
-
-/** Each listed asset's maximum per deposit, as About limits states it. */
-export function selectAssetLimits(
-  { lines }: Pick<InvestLine, "lines">,
-  words: Readonly<Record<string, { symbol: string } | undefined>>,
-): { symbol: string; deposit: string }[] {
-  return lines.flatMap(({ asset, exitOnly }) => {
-    const symbol = words[asset.id]?.symbol
-    return exitOnly || !symbol
-      ? []
-      : [{ symbol, deposit: assetUnits(asset.txAmountCap, asset.decimals, symbol) }]
-  })
 }

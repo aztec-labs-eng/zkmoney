@@ -8,6 +8,7 @@ import {
   SegmentedControl,
   Shimmer,
   SkeletonBlock,
+  TextLink,
   type HomeQuickAction,
 } from "@obsidion/web-ds"
 import {
@@ -19,16 +20,12 @@ import {
 import { useStore } from "@obsidion/front-core/react"
 import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
-import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { useInvest } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import { investDepositCoin } from "@obsidion/wallet-features/flows/invest/investDeposit"
-import {
-  assetUnits,
-  selectChartView,
-  selectPriceView,
-} from "@obsidion/wallet-features/flows/invest/investView"
-import { usdAtomicFloor } from "@obsidion/wallet-features/format"
+import { selectChartView, selectPriceView } from "@obsidion/wallet-features/flows/invest/investView"
+import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
+import { assetFigure, usdAtomicFloor } from "@obsidion/wallet-features/format"
 import { useSession } from "../../../session/session"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { fmt } from "../../../lib/fmt"
@@ -42,7 +39,6 @@ import styles from "./InvestScreen.module.css"
 /** Where a deposit goes while the account is not ready for one: the page that says what it waits on. */
 const DEPOSIT_PATH = "/deposit"
 
-/** The timeframe a chart opens on. */
 const OPENS_ON: PriceTimeframe = "1D"
 
 const TIMEFRAMES = PRICE_TIMEFRAMES.map((value) => ({ value, label: value }))
@@ -136,7 +132,7 @@ function AssetCard({
         <span data-testid="invest-units">
           {hidden || units === undefined
             ? fmt(copy.price, { symbol })
-            : assetUnits(units, asset.decimals, symbol)}
+            : assetFigure(units, asset.decimals, symbol)}
         </span>
       }
       actions={actions}
@@ -147,10 +143,15 @@ function AssetCard({
 }
 
 /**
- * Invest: each investing asset the account sees, with its worth, its price and its deposit. A
+ * Invest: each investing asset the profile lists, with its worth, its price and its deposit. A
  * profile that lists none shows what Invest will do, with no way in.
  */
-export function InvestScreen() {
+export function InvestScreen({
+  openMigrationDialog,
+}: {
+  /** Opens the upgrade dialog, for an account that must upgrade before it deposits. */
+  openMigrationDialog: () => void
+}) {
   const navigate = useNavigate()
   const session = useSession()
   const { database, device, page } = session
@@ -161,13 +162,12 @@ export function InvestScreen() {
   const tokens = useDepositTokens(session)
   const [depositing, setDepositing] = useState<InvestLineFigures>()
   const listed = page.config.invest?.length ?? 0
-  const symbolOf = ({ asset }: InvestLineFigures) =>
-    page.config.investCopy[asset.id]?.symbol ?? asset.id.toUpperCase()
+  const symbolOf = ({ asset }: InvestLineFigures) => assetSymbol(page.config.investCopy, asset.id)
   // An account still claiming its name, or one that owes its registration, deposits on the page
   // that carries that step.
   const settled = state.named && !state.claimPending && !state.depositOwed
 
-  if (listed === 0 && invest.lines.length === 0)
+  if (listed === 0)
     return (
       <div className={styles.page} data-testid="invest">
         <PageHeader title={copy.title} />
@@ -192,11 +192,19 @@ export function InvestScreen() {
             onToggle: () => void savePrefs(database, { hideBalances: String(!hidden) }),
           }}
         />
-        {invest.lines.length === 0 && (
-          <Shimmer active>
-            <SkeletonBlock width="100%" height={420} radius={16} />
-          </Shimmer>
-        )}
+        {invest.lines.length === 0 &&
+          (invest.failed ? (
+            <p className={styles.note} role="status" data-testid="invest-failed">
+              {copy.failed}{" "}
+              <TextLink testId="invest-retry" onClick={page.chain.spotAssets.refresh} inline>
+                {copy.retry}
+              </TextLink>
+            </p>
+          ) : (
+            <Shimmer active>
+              <SkeletonBlock width="100%" height={420} radius={16} />
+            </Shimmer>
+          ))}
         {invest.lines.map((line) => (
           <AssetCard
             key={line.asset.id}
@@ -204,7 +212,7 @@ export function InvestScreen() {
             symbol={symbolOf(line)}
             hidden={hidden}
             onDeposit={
-              !line.exitOnly && tokens && investDepositCoin(tokens, line.asset)
+              tokens && investDepositCoin(tokens, line.asset)
                 ? () =>
                     guard("deposit", () => (settled ? setDepositing(line) : navigate(DEPOSIT_PATH)))
                 : undefined

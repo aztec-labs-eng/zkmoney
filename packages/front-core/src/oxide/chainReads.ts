@@ -10,6 +10,7 @@ import {
   type PinnedOxideDeployment,
   type SavingsPortal,
   type SipaIntentName,
+  type SpotHolding,
 } from "@obsidion/core/oxide"
 import { readSipaPortalTerms, type ObsidionWallet, type SipaPortalTerms } from "@obsidion/sdk"
 import type { Address, Chain, PublicClient, Transport } from "viem"
@@ -83,8 +84,10 @@ export interface ChainReads {
   originChain: OriginChain
   /** The pinned deployment's holdings. */
   holdings: QueryEntry<DeploymentHoldings>
-  /** The pinned deployment's spot holdings, in the profile's order, each with its token's decimals and its portal's cap. */
-  spotHoldings: QueryEntry<readonly SpotAsset[]>
+  /** The pinned deployment's spot holdings, in the profile's order. */
+  spotHoldings: QueryEntry<readonly SpotHolding[]>
+  /** `spotHoldings`, each with its token's decimals and its portal's cap, read on Ethereum. */
+  spotAssets: QueryEntry<readonly SpotAsset[]>
   /** A holding's share price and rate, read on L1. */
   holdingPrice(holding: Pick<Holding, "held">): QueryEntry<HoldingPrice>
   /**
@@ -160,24 +163,23 @@ export function createChainReads(
   const holdings = query<[], DeploymentHoldings>("holdings", {
     load: async (signal) => pinnedHoldings(await deployment.read(signal), config.portals?.savings),
   })()
-  const spotHoldings = query<[], readonly SpotAsset[]>("spotHoldings", {
+  const spotHoldings = query<[], readonly SpotHolding[]>("spotHoldings", {
     load: async (signal) => {
       const { deployment: read } = await deployment.read(signal)
-      const { holdings } = deploymentSpotHoldings(
-        read,
-        config.portals?.invest,
-        config.portals?.savings,
-      )
-      return Promise.all(
-        holdings.map(async (holding) => {
+      return deploymentSpotHoldings(read, config.portals?.invest, config.portals?.savings).holdings
+    },
+  })()
+  const spotAssets = query<[], readonly SpotAsset[]>("spotAssets", {
+    load: async (signal) =>
+      Promise.all(
+        (await spotHoldings.read(signal)).map(async (holding) => {
           const [{ decimals }, txAmountCap] = await Promise.all([
             core.tokenMetadata(holding.held.underlying as Address).read(signal),
             core.txAmountCap(holding.held.portal as Address).read(signal),
           ])
           return { ...holding, decimals, txAmountCap }
         }),
-      )
-    },
+      ),
   })()
   const holdingPrice = holdingPrices(query, client, now)
   const savingsPrices = query<[], readonly SavingsPriceRead[]>("savingsPrices", {
@@ -221,6 +223,7 @@ export function createChainReads(
     originChain: rpcOriginChain(deps.bridgeChainClient),
     holdings,
     spotHoldings,
+    spotAssets,
     holdingPrice,
     savingsPrices,
     savingsPrice: query<[], SavingsPrice | null>("savingsPrice", {

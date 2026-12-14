@@ -20,6 +20,7 @@ const FIELDS: Record<Field, true> = {
   activeWithdrawalExecutor: true,
   holdings: true,
   spotHoldings: true,
+  spotAssets: true,
   savingsPrice: true,
   savingsPrices: true,
 }

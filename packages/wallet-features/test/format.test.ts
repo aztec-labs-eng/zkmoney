@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
 import {
+  assetFigure,
   coinFigure,
   displayDecimals,
   requestAmountLabel,
@@ -82,6 +83,26 @@ describe("displayDecimals", () => {
       expect(displayDecimals(s)).toBe(5)
     for (const s of ["USDC", "DAI", "USDT", "SHIB"]) expect(displayDecimals(s)).toBe(2)
   })
+})
+
+describe("assetFigure", () => {
+  const E18 = 10n ** 18n
+
+  it.each([
+    [0n, 18, "ETH", "0 ETH"],
+    [E18 / 2n, 18, "ETH", "0.5 ETH"],
+    [42_139_999_999_999_999n, 18, "ETH", "0.04213 ETH"],
+    [499_996n * 10n ** 12n, 18, "ETH", "0.49999 ETH"],
+    [1234n * E18, 18, "ETH", "1234 ETH"],
+    [9_999_999_999_999n, 18, "ETH", "<0.00001 ETH"],
+    [25_000_000n, 8, "WBTC", "0.25 WBTC"],
+    [1_999_999n, 6, "USDC", "1.99 USDC"],
+  ])(
+    "floors %s base units to the coin's decimals, never to none",
+    (units, decimals, symbol, text) => {
+      expect(assetFigure(units, decimals, symbol)).toBe(text)
+    },
+  )
 })
 
 describe("coinFigure", () => {

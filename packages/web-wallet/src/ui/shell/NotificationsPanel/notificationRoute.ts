@@ -7,7 +7,7 @@ import {
   notificationText,
   type ClaimSources,
 } from "@obsidion/wallet-features/flows/notifications/notificationText"
-import type { AssetUnits } from "@obsidion/wallet-features/flows/invest/investView"
+import type { AssetUnits } from "@obsidion/wallet-features/flows/token/assetUnits"
 
 export interface NotificationRoute {
   /** Where the tap lands; unset when it opens something over the current screen. */

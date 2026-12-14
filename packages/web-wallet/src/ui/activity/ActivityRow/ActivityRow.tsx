@@ -532,7 +532,7 @@ function DepositRow({ item, now }: { item: Of<"deposit">; now: number }) {
               record,
               !!offer,
               host.depositDecimals(record.tokenAddress),
-              host.depositUnit(record.tokenAddress),
+              host.depositUnit(record),
             )
       }
       statusLabel={arriving ? copy.status.pending : depositRowStatusLabel(record)}

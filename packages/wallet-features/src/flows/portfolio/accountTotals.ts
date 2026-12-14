@@ -9,7 +9,7 @@ export interface AccountTotals {
   invest: bigint | undefined
   /**
    * Main, Savings and Invest together, once each is known. Savings counts where the deployment has
-   * it, and Invest where the account sees an asset.
+   * it, and Invest where the profile lists an asset.
    */
   total: bigint | undefined
   /** An upgrade holds the balances at what it will land. */
@@ -40,7 +40,7 @@ export function selectAccountTotals(
     savingsAvailable: boolean
     /** Savings' worth from its estimate, unknown until every line is valued. */
     savingsValue: bigint | undefined
-    /** The account sees an investing asset. */
+    /** The profile lists an investing asset. */
     investAvailable?: boolean
     /** The investing assets' worth, unknown until every asset held is priced. */
     investValue?: bigint | undefined

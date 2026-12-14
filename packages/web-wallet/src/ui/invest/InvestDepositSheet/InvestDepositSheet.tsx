@@ -20,11 +20,12 @@ import { useTargetCapacity } from "@obsidion/wallet-features/flows/deposit/useTa
 import { openInvestDepositFlow } from "@obsidion/wallet-features/flows/invest/investDepositFlow"
 import { useDepositWatch } from "@obsidion/wallet-features/flows/sipa/useDepositWatch"
 import {
-  investDepositHeld,
+  selectInvestDepositFunds,
   selectInvestDepositLimits,
   selectInvestDepositOutcome,
 } from "@obsidion/wallet-features/flows/invest/investDeposit"
-import { assetUnits } from "@obsidion/wallet-features/flows/invest/investView"
+import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
+import { assetFigure } from "@obsidion/wallet-features/format"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import { writeClipboard } from "../../parts/hooks"
@@ -56,11 +57,11 @@ export function InvestDepositSheet({
   const { page } = session
   const { l1Chain, l1ChainId } = page.config
   const token = asset.held.underlying as Address
-  const symbol = page.config.investCopy[asset.id]?.symbol ?? coin.symbol
-  const units = (atomic: bigint) => assetUnits(atomic, asset.decimals, symbol)
+  const symbol = assetSymbol(page.config.investCopy, asset.id)
+  const units = (atomic: bigint) => assetFigure(atomic, asset.decimals, symbol)
 
   const accepted = [coin.address, token]
-  const flow = useScreenFlow(undefined, () => openInvestDepositFlow(session, accepted))
+  const flow = useScreenFlow(undefined, () => openInvestDepositFlow(session, asset, accepted))
   const { funded } = useStore(flow.state)
   const handed = useStore(flow.handOut.state)
   const address = handed.address?.address as Address | undefined
@@ -77,9 +78,10 @@ export function InvestDepositSheet({
   const minutes = useDepositArrivalMinutes(session)
 
   const watch = useDepositWatch(session, address ?? null)
+  const funds = selectInvestDepositFunds(watch.record, asset, accepted)
   const outcome =
-    funded === undefined ? undefined : selectInvestDepositOutcome(funded, facts, limits)
-  const landed = funded !== undefined && sipaSweepsReceived(watch.record)
+    funded === undefined ? undefined : selectInvestDepositOutcome(funded, funds, facts, limits)
+  const landed = funded !== undefined && funds.credited > 0n && sipaSweepsReceived(watch.record)
 
   const phase: DepositSheetPhase =
     funded !== undefined ? "spotted" : !address ? "creating" : copied ? "waiting" : "ready"
@@ -114,7 +116,7 @@ export function InvestDepositSheet({
       onCopy={() => {
         if (address) void writeClipboard(address).then((ok) => ok && setCopied(true))
       }}
-      balance={investDepositHeld(watch.record, accepted) ?? 0n}
+      balance={funds.held}
       lastReadAt={watch.readAt}
       checking={checking}
       readError={readError}
@@ -132,7 +134,7 @@ export function InvestDepositSheet({
       arriving={outcome?.arriving === undefined ? undefined : units(outcome.arriving)}
       problem={outcome?.problem}
       limitLabel={limits && units(limits.max)}
-      arrived={landed && outcome?.arriving !== undefined ? units(outcome.arriving) : undefined}
+      arrived={landed ? units(funds.credited) : undefined}
       arrivalMinutes={minutes}
       limitNow={limitNow}
       capacityNote={

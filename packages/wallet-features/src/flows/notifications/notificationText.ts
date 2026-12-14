@@ -34,11 +34,11 @@ import { rowLabels, stepCounter } from "../../backupPasskey/screens/AddTracker/t
 import { operationText, type FailureWords } from "../../operations/operationEntries"
 import { withdrawalSent } from "../withdraw/oldVersionWithdrawals"
 import { fmt } from "../../fmt"
-import { tokenFigure, usdAtomicFloor } from "../../format"
+import { assetFigure, tokenFigure, usdAtomicFloor } from "../../format"
 import { shortL1Addr } from "../l1Address"
 import { fixedCents } from "../../money"
 import copy from "../../notifications/notifications.copy"
-import { assetUnitOf, type AssetUnits } from "../invest/investView"
+import { depositUnit, type AssetUnits } from "../token/assetUnits"
 import { withdrawalFailureText } from "../../withdraw/withdrawalFailure"
 import { shareRequestAmount } from "../../splits/sharePay"
 import shareCopy from "../../splits/SharePaySheet/SharePaySheet.copy"
@@ -139,10 +139,17 @@ function bridgeAmount(
   if (item.kind === "bridge.withdrawal") return dollarsOf(item.record.amount)
   // A swapped deposit's amounts are in its row token's units, not the funded token's.
   const { record } = item
-  const amounts = depositAmounts(record, record.rowToken ? undefined : record.tokenDecimals)
-  const figure = record.phase === "recovered" ? amounts.grossDisplay : amounts.netDisplay
-  const unit = assetUnitOf(units, record.tokenAddress)
-  if (unit) return `${tokenAmount(figure)} ${unit}`
+  const decimals = record.rowToken ? undefined : record.tokenDecimals
+  const amounts = depositAmounts(record, decimals)
+  const recovered = record.phase === "recovered"
+  const unit = depositUnit(units, record)
+  if (unit)
+    return assetFigure(
+      recovered ? amounts.grossAtomic : amounts.netAtomic,
+      decimals ?? DEFAULT_DECIMALS,
+      unit,
+    )
+  const figure = recovered ? amounts.grossDisplay : amounts.netDisplay
   return isNativeEth(item.record.tokenAddress)
     ? fmt(copy.bridge.eth, { amount: tokenAmount(figure) })
     : dollarsOf(figure)

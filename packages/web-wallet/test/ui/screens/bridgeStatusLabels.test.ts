@@ -109,9 +109,12 @@ describe("depositRowAmount", () => {
     const E14 = 10n ** 14n
     const swept = { ...deposit("claimed"), netAmount: (4999n * E14).toString(), fee: `${E14}` }
     const waiting = { ...deposit("funded"), amountAtomic: (5000n * E14).toString() }
+    const short = { ...swept, netAmount: (499_996n * 10n ** 12n).toString() }
 
     expect(depositRowAmount(swept, false, 18, "ETH")).toBe("+0.4999 ETH") // debt-check-ignore: a figure, not copy
     expect(depositRowAmount(waiting, false, 18, "ETH")).toBe("0.5 ETH") // debt-check-ignore: a figure, not copy
+    // Floored, never rounded up to more than arrived.
+    expect(depositRowAmount(short, false, 18, "ETH")).toBe("+0.49999 ETH") // debt-check-ignore: a figure, not copy
     expect(depositGrossFigure(swept, "full", 18, "ETH")).toBe("0.5 ETH") // debt-check-ignore: a figure, not copy
   })
 })

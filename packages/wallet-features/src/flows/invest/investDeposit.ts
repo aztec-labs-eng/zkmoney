@@ -22,32 +22,63 @@ export function investDepositCoin(
   return coins.find((coin) => isNativeEth(coin.address)) ?? coins.find((coin) => !coin.swapped)
 }
 
-/**
- * The asset's funds waiting at its deposit address, in the asset's base units; undefined while the
- * address holds none of `tokens`. Another coin held there is Main's deposit.
- */
-export function investDepositHeld(
-  record: Pick<SipaDeposit, "heldBalance" | "tokenAddress"> | undefined,
-  tokens: readonly string[],
-): bigint | undefined {
-  const held = BigInt(record?.heldBalance ?? 0)
-  const token = record?.tokenAddress
-  return held > 0n && token && tokens.some((t) => same(t, token)) ? held : undefined
+/** What a deposit address has taken in of an investing asset, in the asset's base units. */
+export interface InvestDepositFunds {
+  /** Waiting at the address for a sweep. */
+  held: bigint
+  /** What the sweeps recorded at the address took out of it, their fees included. */
+  swept: bigint
+  /** What those sweeps credit. */
+  credited: bigint
 }
 
-/** An Invest deposit sheet's state. */
+/**
+ * `asset`'s funds at a deposit address, off its rail record: the `coins` it holds, and its sweeps
+ * onto the asset's portal. Another coin held there, or swept from there, is Main's deposit.
+ */
+export function selectInvestDepositFunds(
+  record:
+    | Pick<SipaDeposit, "heldBalance" | "tokenAddress" | "pendingSweeps" | "sweeps">
+    | undefined,
+  asset: Pick<SpotAsset, "held">,
+  coins: readonly string[],
+): InvestDepositFunds {
+  const balance = BigInt(record?.heldBalance ?? 0)
+  const token = record?.tokenAddress
+  const held = token && coins.some((coin) => same(coin, token)) ? balance : 0n
+  const sweeps = [
+    ...(record?.sweeps ?? []).map(({ portal, netAmount, fee }) => ({
+      portal,
+      net: netAmount,
+      fee,
+    })),
+    ...(record?.pendingSweeps ?? []).map(({ portal, amount, fee }) => ({
+      portal,
+      net: amount,
+      fee,
+    })),
+  ].filter(({ portal }) => portal !== undefined && same(portal, asset.held.portal))
+  const credited = sweeps.reduce((sum, { net }) => sum + BigInt(net), 0n)
+  const fees = sweeps.reduce((sum, { fee }) => sum + BigInt(fee ?? 0), 0n)
+  return { held, swept: credited + fees, credited }
+}
+
 export interface InvestDepositState {
-  /** The first funds seen at the address. Kept once seen: the sweep empties the address. */
+  /**
+   * The most the address has taken in of the asset, held and swept together. It never falls: a
+   * sweep empties the address before the record names it.
+   */
   funded?: bigint
 }
 
-export type InvestDepositEvent = { type: "funded"; amount: bigint }
+export type InvestDepositEvent = { type: "seen"; funds: Pick<InvestDepositFunds, "held" | "swept"> }
 
 export function investDepositTransition(
   s: InvestDepositState,
   e: InvestDepositEvent,
 ): InvestDepositState {
-  return s.funded === undefined ? { ...s, funded: e.amount } : s
+  const seen = e.funds.held + e.funds.swept
+  return seen > (s.funded ?? 0n) ? { ...s, funded: seen } : s
 }
 
 /** Why funds seen at the address are not simply credited. */
@@ -73,15 +104,20 @@ export function selectInvestDepositLimits(
   return { max, now: fits < max ? fits : max }
 }
 
-/** What `funded` base units seen at the address lead to: a credit, or the reason there is none yet. */
+/**
+ * What `funded` base units taken in at the address lead to: a credit, or the reason there is none
+ * yet. The limits apply to what no recorded sweep has taken, and a sweep's credit is the record's.
+ */
 export function selectInvestDepositOutcome(
   funded: bigint,
+  funds: Pick<InvestDepositFunds, "swept" | "credited">,
   terms: Pick<DepositDisplayFacts, "sweepFeeAtomic"> | undefined,
   limits: InvestDepositLimits | undefined,
 ): { problem?: InvestDepositProblem; arriving?: bigint } {
-  if (limits && funded > limits.max) return { problem: "limit" }
-  const problem = limits?.now !== undefined && funded > limits.now ? "capacity" : undefined
-  const arriving =
-    terms && funded > terms.sweepFeeAtomic ? funded - terms.sweepFeeAtomic : undefined
-  return { ...(problem ? { problem } : {}), ...(arriving === undefined ? {} : { arriving }) }
+  const waiting = funded > funds.swept ? funded - funds.swept : 0n
+  if (limits && waiting > limits.max) return { problem: "limit" }
+  const problem = limits?.now !== undefined && waiting > limits.now ? "capacity" : undefined
+  const next = terms && waiting > terms.sweepFeeAtomic ? waiting - terms.sweepFeeAtomic : 0n
+  const arriving = funds.credited + next
+  return { ...(problem ? { problem } : {}), ...(arriving > 0n ? { arriving } : {}) }
 }

@@ -1,6 +1,5 @@
-import { readFileSync } from "fs"
 import { describe, expect, it } from "vitest"
-import { SANDBOX_INVEST_PATH, type SandboxInvestAsset } from "../src/generateSandboxProfile.ts"
+import type { SandboxInvestAsset } from "../src/generateSandboxProfile.ts"
 import { L2, PORTAL, build, liveVersion, manifestDoc } from "./sandboxProfileFixtures.ts"
 
 const SKY_PORTAL = "0x7777777777777777777777777777777777777777"
@@ -39,13 +38,14 @@ const manifest = ({ weth = true } = {}) => {
   }
 }
 const readSymbol = async (token: string) => (token === SUSDS ? "sUSDS" : "WETH")
-const invest = JSON.parse(readFileSync(SANDBOX_INVEST_PATH, "utf8")) as Record<
-  string,
-  SandboxInvestAsset
->
+const PRICE = { kind: "defillama", coin: `ethereum:${WETH}` } as const
+const WORDS = { name: "Coin", symbol: "CN", about: "a", priceFrom: "b", risk: "c" }
+const invest: Record<string, SandboxInvestAsset> = {
+  eth: { bridge: "weth", price: PRICE, words: WORDS },
+}
 
 describe("the sandbox's investing assets", () => {
-  it("lists ETH on the WETH bridge, priced as mainnet's WETH, and keeps its portal out of Main and Savings", async () => {
+  it("lists an asset on its bridge with its price and words, and keeps its portal out of Main and Savings", async () => {
     const version = liveVersion(await build({ manifest: manifest(), readSymbol, invest }))
     expect(version.portals).toEqual({
       main: [PORTAL],
@@ -54,17 +54,12 @@ describe("the sandbox's investing assets", () => {
         {
           id: "eth",
           portal: WETH_PORTAL,
-          price: {
-            kind: "defillama",
-            coin: "ethereum:0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
-          },
+          price: PRICE,
         },
       ],
     })
     expect(version.invest).toEqual(["eth"])
-    expect(version.investCopy).toEqual({
-      eth: expect.objectContaining({ name: "Ether", symbol: "ETH" }),
-    })
+    expect(version.investCopy).toEqual({ eth: WORDS })
     expect(version.holdings).toEqual([SKY])
   })
 
