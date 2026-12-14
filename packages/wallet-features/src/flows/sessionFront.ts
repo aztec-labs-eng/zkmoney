@@ -173,6 +173,7 @@ import {
   type WithdrawAuth,
 } from "./withdraw/withdrawGateway"
 import { withdrawReports } from "./withdraw/withdrawReports"
+import { moveReports } from "./savings/moveReports"
 import { backupReports } from "./backupPasskey/backupReports"
 import { walletOpenedReport } from "./identity/walletOpenedReport"
 import { createContactsByL2 } from "./contacts/inboxPorts"
@@ -575,6 +576,7 @@ export function sessionFront(
         claims: session.owedClaims,
         telemetry: page.platform.telemetry,
       }),
+      moveReports({ moves: session.moves, telemetry: page.platform.telemetry, now: page.now }),
       ...(session.backupRotations && session.backupFunnel
         ? [
             backupReports({
