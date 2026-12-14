@@ -20,13 +20,17 @@ final class PasskeyLeaveTests: XCTestCase {
     leave.made(passkey, for: approval)
   }
 
-  /// The page's read of `named`, which waits a second between looks.
+  /// The page's read of `named`, which waits a second between looks, and fails rather than hangs
+  /// once it has waited far past any window.
   private func read(_ named: Data? = nil) async -> String {
     do {
       let read = try await leave.read(
         named ?? passkey,
         inFront: { [unowned self] in !away(time) },
-        wait: { [unowned self] in time += 1 })
+        wait: { [unowned self] in
+          time += 1
+          if time > 1_000 { throw PasskeyLeave.Refused(errorDescription: "never stopped waiting") }
+        })
       reads.append(time)
       return read == passkey ? "read" : "read another"
     } catch {

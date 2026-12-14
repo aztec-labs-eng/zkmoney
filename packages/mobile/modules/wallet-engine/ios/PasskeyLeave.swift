@@ -25,7 +25,7 @@ final class PasskeyLeave {
   }
 
   private let now: () -> Date
-  private var running: Approval?
+  private var signUp: Approval?
 
   init(now: @escaping () -> Date = Date.init) {
     self.now = now
@@ -36,17 +36,17 @@ final class PasskeyLeave {
   func approving(_ request: () async throws -> String) async throws
     -> (reply: String, created: Data?)
   {
-    guard running == nil else { throw Refused(errorDescription: "a sign-up is still running") }
+    guard signUp == nil else { throw Refused(errorDescription: "a sign-up is still running") }
     let approval = Approval(until: now().addingTimeInterval(Self.lasts))
-    running = approval
-    defer { running = nil }
+    signUp = approval
+    defer { signUp = nil }
     let reply = try await request()
     return (reply, approval.created)
   }
 
   /// Takes the running request's one passkey. The sheet comes up only while the app is in front.
   func create(inFront: Bool) throws -> Approval {
-    guard let approval = running, !approval.asked, now() < approval.until, inFront else {
+    guard let approval = signUp, !approval.asked, now() < approval.until, inFront else {
       throw Refused(errorDescription: "no confirmed sign-up is waiting for a passkey")
     }
     approval.asked = true
@@ -68,14 +68,14 @@ final class PasskeyLeave {
   func read(
     _ named: Data?, inFront: () -> Bool, wait: () async throws -> Void
   ) async throws -> Data {
-    guard let approval = running, let created = approval.created, !approval.read,
+    guard let approval = signUp, let created = approval.created, !approval.read,
       now() < approval.until
     else { throw Self.noRead }
     approval.read = true
     guard named == created else {
       throw Refused(errorDescription: "the page named another passkey than the one just created")
     }
-    let open = { self.running === approval && self.now() < approval.until }
+    let open = { self.signUp === approval && self.now() < approval.until }
     while !inFront() {
       guard open() else { throw Self.noRead }
       try await wait()
