@@ -48,6 +48,9 @@ test("Invest shows ETH's price, and WETH sent to its deposit address shows as ET
     await invest.getByRole("tab", { name: timeframe, exact: true }).click()
     await expect(invest.getByTestId("invest-chart")).toBeVisible({ timeout: 30_000 })
   }
+  // Buy and sell wait; the Invest nav item is open.
+  await expect(invest.getByTestId("invest-soon")).toBeVisible()
+  await expect(page.getByRole("navigation").getByText("Coming soon")).toHaveCount(0)
   await shot(page, "invest-empty.png", true)
 
   await invest.getByRole("button", { name: "Deposit", exact: true }).click()
@@ -112,9 +115,22 @@ test("Invest shows ETH's price, and WETH sent to its deposit address shows as ET
   await navigateTo(page, "Settings")
   await page.getByTestId("settings").getByText("Limits", { exact: true }).click()
   const limits = page.getByTestId("about-limits-sheet")
-  await expect(limits).toContainText("Per ETH deposit")
-  await expect(limits).toContainText("Per ETH withdrawal")
-  await expect(limits).toContainText("3 ETH")
+  const limitRow = (label: string) =>
+    limits.locator(".ww-about-limits__row").filter({ has: page.getByText(label, { exact: true }) })
+  await expect(limitRow("Per ETH deposit").locator("dd")).toHaveText("3 ETH")
+  await expect(limitRow("Per ETH withdrawal").locator("dd")).toHaveText("3 ETH")
   await limits.getByText("Per ETH deposit").scrollIntoViewIfNeeded()
   await shot(page, "about-limits.png")
+
+  await page.keyboard.press("Escape")
+
+  // With no price read, Invest still shows the ETH held, and never prices it at zero.
+  await page.route("**/svc/prices/**", (route) => route.fulfill({ status: 502, json: {} }))
+  await page.reload()
+  await navigateTo(page, "Invest")
+  await expect(invest.getByTestId("invest-units")).toHaveText(CREDITED, { timeout: 600_000 })
+  await expect(invest.getByTestId("invest-price-failed")).toBeVisible({ timeout: 120_000 })
+  await expect(invest.getByTestId("invest-price")).toHaveCount(0)
+  await expect(invest.getByTestId("invest-value")).not.toHaveText("$0.00")
+  await shot(page, "invest-unpriced.png", true)
 })
