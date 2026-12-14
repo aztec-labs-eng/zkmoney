@@ -338,6 +338,7 @@ export function createDemoEngineClient(
       )
       return { txHash, url: demoLink("paylink", id) }
     },
+    withdrawOpened: async () => null,
     // The demo has sent nowhere before, so every address is a first.
     quoteWithdrawal: async () => ({
       valid: true,

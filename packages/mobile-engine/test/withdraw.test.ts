@@ -14,6 +14,7 @@ import {
   ETHERFI_READ_WAIT_MS,
   quoteWithdrawal,
   quoteWithdrawalArrival,
+  reportedWithdrawal,
   withdrawalSwap,
   type EtherfiReads,
   type PayoutReads,
@@ -258,5 +259,45 @@ describe("arrivalCommit", () => {
     ["nothing when the fee leaves nothing to swap", 1n, undefined],
   ])("commits to %s", async (_, amount, commit) => {
     expect(await arrivalCommit(swapQuote, TO, amount, "USDC")).toEqual(commit)
+  })
+})
+
+describe("reportedWithdrawal", () => {
+  /** A $25 burn the send left at `phase`. */
+  const burn = (phase: WithdrawalRecord["phase"]) =>
+    ({ phase, rawAmount: "25000000", tokenDecimals: 6 } as WithdrawalRecord)
+  /** The events the page sends, on a clock each send moves by `tookMs`. */
+  const reporting = (tookMs: number) => {
+    const sent: [string, unknown][] = []
+    let at = 1_000
+    const telemetry = { event: (name: string, props?: object) => void sent.push([name, props]) }
+    const send = (record: WithdrawalRecord) => () => {
+      at += tookMs
+      return Promise.resolve(record)
+    }
+    return { telemetry, now: () => at, send, sent }
+  }
+
+  it.each([
+    { phase: "l2_mined", durationMs: 4_000 },
+    // Sent with its receipt pending: only a mined burn's duration spans the confirm to the mine.
+    { phase: "submitting", durationMs: undefined },
+  ] as const)(
+    "sends the web's confirm, then its submit with its amount range, for a burn left $phase",
+    async ({ phase, durationMs }) => {
+      const { telemetry, now, send, sent } = reporting(4_000)
+      await reportedWithdrawal(telemetry, now, send(burn(phase)))
+      expect(sent).toEqual([
+        ["withdraw_confirmed", undefined],
+        ["withdraw_submitted", { duration_ms: durationMs, amount_bucket: "<50" }],
+      ])
+    },
+  )
+
+  it("sends no submit for a withdrawal that failed or was cancelled before its burn", async () => {
+    const { telemetry, now, sent } = reporting(0)
+    const failed = reportedWithdrawal(telemetry, now, () => Promise.reject(new Error("refused")))
+    await expect(failed).rejects.toThrow("refused")
+    expect(sent).toEqual([["withdraw_confirmed", undefined]])
   })
 })

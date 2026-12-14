@@ -47,6 +47,8 @@ export interface WithdrawArrivalAsk extends WithdrawTo {
 export type WithdrawArrival = { atomic: string; decimals: number } | null
 
 export interface WithdrawRequests {
+  /** Says the Withdraw page opened, which the page reports as the web's Withdraw page does. */
+  withdrawOpened: { params: null; result: null }
   /** Reads the fee, the coins the address takes, and the account's earlier withdrawals. It sends nothing. */
   quoteWithdrawal: { params: WithdrawTo; result: WithdrawQuote }
   /** Prices what a swapped withdrawal delivers, as the web's withdrawal does. It sends nothing. */

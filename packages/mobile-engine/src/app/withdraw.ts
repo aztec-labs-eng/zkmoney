@@ -1,9 +1,11 @@
-// What a withdrawal to an address costs and delivers, before the person confirms it.
+// What a withdrawal to an address costs and delivers, and the web's events around its send.
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   ACTIVE_SOURCE,
+  amountBucket,
   isEtherfiCash,
   isEtherfiContact,
+  lapTimer,
   routeFee,
   withdrawalExecutor,
   within,
@@ -12,6 +14,7 @@ import {
   type ExecutorReads,
   type Loaded,
   type PageChainCore,
+  type PlatformTelemetry,
   type QueryEntry,
   type ReadonlyStore,
   type SwapKey,
@@ -173,4 +176,25 @@ export async function withdrawalSwap(
   const swap = await reads.arrival(recipient, amountAtomic, coin)
   if (!swap) throw new WalletError("withdraw.swapFeeUnavailable", coin)
   return swap
+}
+
+/**
+ * Runs `send` between the web's withdraw funnel events, as the web's withdraw screen sends them:
+ * `withdraw_confirmed` as the person confirms, and `withdraw_submitted` once the burn is sent. A
+ * send that fails or that the person cancels reports no submit.
+ */
+export async function reportedWithdrawal(
+  telemetry: Pick<PlatformTelemetry, "event">,
+  now: () => number,
+  send: () => Promise<WithdrawalRecord>,
+): Promise<WithdrawalRecord> {
+  telemetry.event("withdraw_confirmed")
+  const elapsed = lapTimer(now)
+  const record = await send()
+  // Only a mined burn's duration spans the confirm to the mine.
+  telemetry.event("withdraw_submitted", {
+    duration_ms: record.phase === "submitting" ? undefined : elapsed(),
+    amount_bucket: amountBucket(BigInt(record.rawAmount ?? 0), record.tokenDecimals),
+  })
+  return record
 }
