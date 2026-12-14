@@ -73,6 +73,9 @@ import {
   type FasterWithdrawalQuote,
   trackerRails,
   withdrawalReads,
+  assetPrices,
+  defillamaPrices,
+  type AssetPriceReads,
 } from "@obsidion/front-core/headless"
 import {
   bridgeInQueries,
@@ -120,6 +123,8 @@ export type PageReadsConfig = Pick<
      */
     sourceRollupNodes?: ReadonlyMap<string, string>
     features: { across?: AcrossProfile }
+    /** Where DefiLlama's coins API answers: the same-origin `/svc/prices` proxy on the web. */
+    pricesUrl: string
   }
 
 /**
@@ -382,6 +387,8 @@ export interface PageLoaders {
   slotGrid: () => Promise<ArrivalGrid>
   /** ETH's price in USD, at the feed's decimals. */
   ethUsd: () => Promise<bigint>
+  /** An investing asset's dollar price, its change over a day and its chart. */
+  assetPrices: AssetPriceReads
   /** A pay page's request, resolved to its payee's address. */
   accountlessRequest: (packet: RequestInlinePacket) => Promise<AccountlessResolveResult>
   /** What a donation link's recipient has received through the zk.money portal. */
@@ -509,6 +516,8 @@ export function createPageReads(
         }),
       poll: DONATION_TOTAL_REFRESH_MS,
     }),
+    /** An investing asset's dollar price, its change over a day and its chart, by DefiLlama coin. */
+    assetPrices: assetPrices(query, loaders.assetPrices ?? defillamaPrices(config.pricesUrl)),
     /** A demo page's stand-ins for the remote reads no Query holds; empty on any other page. */
     loaders,
   }

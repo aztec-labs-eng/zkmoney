@@ -22,6 +22,17 @@ const ROUTES = {
     upstream: "https://other.test",
     paths: ["/x"],
   },
+  prices: {
+    upstream: "https://prices.test",
+    get: ["^/(prices/current|chart)/ethereum:0x[0-9a-fA-F]{40}$"],
+    query: ["period", "span"],
+    cacheSeconds: 60,
+  },
+  keyed: {
+    upstream: "https://keyed.test",
+    get: ["^/x$"],
+    headers: { "x-api-key": "PREDICATE_API_KEY" },
+  },
 }
 const PARAMS = {
   PROXY_ROUTES: JSON.stringify(ROUTES),
@@ -43,7 +54,7 @@ const OTHER_LOCATION = {
   "cloudfront-viewer-time-zone": "America/Los_Angeles",
 }
 
-function load(reply = () => new Response(null, { status: 204 })) {
+function load(reply = () => new Response(null, { status: 204 }), clock = Date) {
   const source = readFileSync(new URL("./index.mjs", import.meta.url), "utf8")
     .replace(/import .* from "@aws-sdk\/client-ssm";/, "")
     .replace("export const handler", "const handler")
@@ -61,6 +72,7 @@ function load(reply = () => new Response(null, { status: 204 })) {
     },
     GetParametersByPathCommand: class {},
     process: { env: { SECRETS_PATH: "/t/", ORIGIN_VERIFY } },
+    Date: clock,
     fetch: async (url, init) => {
       sent.push({ url, headers: { ...init.headers } })
       return reply()
@@ -278,6 +290,93 @@ test("refuses a caller without CloudFront's origin credential before any upstrea
     body: "{}",
   })
   assert.equal(response.statusCode, 403)
+  assert.equal(sent.length, 0)
+})
+
+const COIN = `ethereum:0x${"c0".repeat(20)}`
+const VIEWER = {
+  "x-origin-verify": ORIGIN_VERIFY,
+  "x-forwarded-for": "192.0.2.1",
+  "x-obsidion-viewer-ip": "192.0.2.1",
+  "cloudfront-viewer-country": "US",
+  "cookie": "session=1",
+}
+const get = (handler, rawPath, queryStringParameters) =>
+  handler({
+    rawPath,
+    queryStringParameters,
+    headers: VIEWER,
+    requestContext: { http: { method: "GET" } },
+  })
+const priced = () => new Response('{"coins":{}}', { headers: { "content-type": "text/json" } })
+
+test("a GET reaches the upstream with the query it keeps and no viewer header", async () => {
+  const { handler, sent } = load(priced)
+  const response = await get(handler, `/svc/prices/chart/${COIN}`, {
+    span: "24",
+    period: "1h",
+    start: "0",
+  })
+
+  assert.equal(response.statusCode, 200)
+  assert.equal(response.body, '{"coins":{}}')
+  assert.deepEqual(
+    { ...response.headers },
+    { "content-type": "text/json", "cache-control": "public, max-age=60" },
+  )
+  assert.deepEqual(sent, [
+    { url: `https://prices.test/chart/${COIN}?period=1h&span=24`, headers: {} },
+  ])
+})
+
+test("a GET route sends its own credential", async () => {
+  const { handler, sent } = load(priced)
+  await get(handler, "/svc/keyed/x")
+  assert.deepEqual(sent, [
+    { url: "https://keyed.test/x", headers: { "x-api-key": PARAMS.PREDICATE_API_KEY } },
+  ])
+})
+
+test("a repeated GET is answered from memory until its answer is older than cacheSeconds", async () => {
+  let now = 1_000_000
+  const { handler, sent } = load(priced, { now: () => now })
+  const path = `/svc/prices/prices/current/${COIN}`
+
+  const first = await get(handler, path)
+  now += 59_000
+  assert.deepEqual(await get(handler, path), first)
+  assert.equal(sent.length, 1)
+  await get(handler, path, { span: "7" })
+  assert.equal(sent.length, 2)
+  now += 1_000
+  await get(handler, path)
+  assert.equal(sent.length, 3)
+})
+
+test("a GET's failed answer is passed on and never kept", async () => {
+  const { handler, sent } = load(() => new Response("slow down", { status: 429 }))
+  const path = `/svc/prices/prices/current/${COIN}`
+
+  const response = await get(handler, path)
+  assert.equal(response.statusCode, 429)
+  assert.equal(response.headers["cache-control"], "no-store")
+  await get(handler, path)
+  assert.equal(sent.length, 2)
+})
+
+test("refuses a GET no pattern allows, and any GET on a route without patterns", async () => {
+  const { handler, sent } = load(priced)
+  for (const [path, status] of [
+    ["/svc/prices/prices/current/ethereum:0x12", 404],
+    [`/svc/prices/prices/historical/1/${COIN}`, 404],
+    [`/svc/prices/chart/${COIN}/../../admin`, 404],
+    ["/svc/usage/events", 405],
+    ["/svc/predicate/v2/attestation", 405],
+    ["/svc/nowhere/x", 405],
+  ]) {
+    assert.equal((await get(handler, path)).statusCode, status, path)
+  }
+  assert.equal((await call(handler, `/svc/prices/chart/${COIN}`)).statusCode, 404)
   assert.equal(sent.length, 0)
 })
 

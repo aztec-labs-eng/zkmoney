@@ -149,16 +149,19 @@ These maps resolve reports from the bundle built with them. They resolve a CI de
 
 ## The svc proxy
 
-A small Lambda behind `wallet.<zone>/svc/*`. It accepts only POST, only from CloudFront (checked with a secret `x-origin-verify` header), and only to routes listed in SSM.
+A small Lambda behind `wallet.<zone>/svc/*`. It accepts only POST and GET, only from CloudFront (checked with a secret `x-origin-verify` header), and only to routes listed in SSM.
 
 ```json
 {
   "predicate": { "upstream": "https://api.predicate.io", "paths": ["/v2/attestation"], "headers": { "x-api-key": "PREDICATE_API_KEY" } },
-  "usage": { "upstream": "https://api.zk.money/v1/usage", "paths": ["/events", "/paylink-events", "/error-reports", "/feedback"], "headers": { "x-metrics-key": "ZKMONEY_METRICS_KEY" } }
+  "usage": { "upstream": "https://api.zk.money/v1/usage", "paths": ["/events", "/paylink-events", "/error-reports", "/feedback"], "headers": { "x-metrics-key": "ZKMONEY_METRICS_KEY" } },
+  "prices": { "upstream": "https://coins.llama.fi", "get": ["^/(prices/current|percentage|chart)/ethereum:0x[0-9a-fA-F]{40}$"], "query": ["period", "span"], "cacheSeconds": 60 }
 }
 ```
 
-That is prod's `PROXY_ROUTES`. Header values name other keys in the same SSM bundle, which the proxy injects. A request to `/svc/<route>/<path>` goes to `<upstream><path>`.
+That is prod's `PROXY_ROUTES`. Header values name other keys in the same SSM bundle, which the proxy injects. A request to `/svc/<route>/<path>` goes to `<upstream><path>`. `paths` lists the route's POSTs.
+
+A route with `get` also takes a GET whose path matches one of its patterns. The wallet reads token prices from DefiLlama this way, so DefiLlama sees the proxy and never a person's address. The GET goes upstream with the `query` parameters the route names and no viewer header. Each Lambda instance answers a repeated GET from memory for `cacheSeconds`, which keeps the wallet's polling inside DefiLlama's free rate limit. The basic-auth gate lets a GET under `/svc/prices/` through on the wallet alias, because the desktop app reads prices with no credential. The pattern admits Ethereum tokens only: a token on another chain needs a wider pattern.
 
 The proxy answers with the upstream's status, body and content type only. One exception: the mobile app's wallet page posts to the `usage` and `predicate` routes from its own origin, `zkm-engine://app` on iOS and `https://appassets.androidplatform.net` on Android, as `text/plain`, which never preflights. The proxy sends the upstream JSON whatever the request's content type. When a `usage` or `predicate` request names one of those two origins exactly, the answer adds `access-control-allow-origin` for that origin and `vary: origin`, so the page can read the answer: whether its event or report arrived, or the address's screening verdict. No other route or origin gets a CORS header, and an `OPTIONS` request still gets 405. The page sends no credential, so the basic-auth gate lets its `POST` to `/svc/usage/events`, `/svc/usage/error-reports` and `/svc/predicate/v2/attestation` through; the gate's 401 on every other path carries no CORS header.
 

@@ -7,14 +7,22 @@
 //   web-wallet/PROXY_ROUTES = {
 //     "<name>": {
 //       "upstream": "https://…",              // base URL, no trailing slash
-//       "paths": ["/v2/attestation", …],      // exact-path allowlist under /svc/<name>
-//       "headers": { "x-api-key": "SOME_KEY" } // values NAME sibling params in the bundle
+//       "paths": ["/v2/attestation", …],      // exact-path allowlist of POSTs under /svc/<name>
+//       "headers": { "x-api-key": "SOME_KEY" }, // values NAME sibling params in the bundle
+//       "get": ["^/chart/[a-z]+:0x…$", …],    // patterns of the GETs under /svc/<name>
+//       "query": ["period", …],               // the query parameters a GET keeps
+//       "cacheSeconds": 60                    // how long a GET's 200 answer is kept
 //     }, …
 //   }
 //
-// A request is POST /svc/<name><path>; anything not in the table is 404. Injected header values
-// never ship in the public bundle and never enter tfstate. CloudFront is the only legitimate
-// caller: it stamps x-origin-verify, so the public Function URL is not a basic-auth bypass.
+// A request is POST /svc/<name><path>, or GET /svc/<name><path> on a route with `get`; anything
+// not in the table is 404. Injected header values never ship in the public bundle and never enter
+// tfstate. CloudFront is the only legitimate caller: it stamps x-origin-verify, so the public
+// Function URL is not a basic-auth bypass.
+//
+// A GET reads public data from a third party, such as a token's price. Its upstream sees no viewer
+// header, so it cannot tell one person from another, and this instance answers a repeated GET from
+// memory for `cacheSeconds`.
 //
 // Upstream headers are rebuilt from scratch, so no viewer header reaches an upstream unless it is
 // copied below. The origin request policy adds every CloudFront viewer location header; only the
@@ -35,6 +43,8 @@ const APP_PAGE_ROUTES = new Set(["usage", "predicate"]);
 const APP_PAGE_ORIGINS = new Set(["zkm-engine://app", "https://appassets.androidplatform.net"]);
 const COUNTRY = /^[A-Z]{2}$/;
 const REGION = /^[A-Z0-9]{1,3}$/;
+const KEPT_ANSWERS = 500;
+const kept = new Map();
 let bundle = null;
 let bundleAt = 0;
 
@@ -72,13 +82,45 @@ const json = (statusCode, body) => ({
   body: JSON.stringify(body),
 });
 
+// A GET the route's patterns allow, with only the query parameters it keeps.
+async function get(route, params, name, subpath, query) {
+  const search = (route.query ?? [])
+    .filter((key) => typeof query?.[key] === "string")
+    .map((key) => `${key}=${encodeURIComponent(query[key])}`)
+    .join("&");
+  const url = `${route.upstream}${subpath}${search && `?${search}`}`;
+  const maxAge = route.cacheSeconds ?? 0;
+  const held = kept.get(url);
+  if (held && Date.now() - held.at < maxAge * 1000) return held.answer;
+
+  const headers = {};
+  for (const [header, paramName] of Object.entries(route.headers ?? {})) {
+    const value = params[paramName];
+    if (!value) return json(503, { error: `${name} upstream credential unavailable` });
+    headers[header] = value;
+  }
+  const upstream = await fetch(url, { headers, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
+  const answer = {
+    statusCode: upstream.status,
+    headers: {
+      "content-type": upstream.headers.get("content-type") ?? "application/json",
+      "cache-control": upstream.status === 200 ? `public, max-age=${maxAge}` : "no-store",
+    },
+    body: await upstream.text(),
+  };
+  if (upstream.status === 200 && maxAge > 0) {
+    if (kept.size >= KEPT_ANSWERS) kept.clear();
+    kept.set(url, { at: Date.now(), answer });
+  }
+  return answer;
+}
+
 export const handler = async (event) => {
   if (event.headers?.["x-origin-verify"] !== process.env.ORIGIN_VERIFY) {
     return json(403, { error: "forbidden" });
   }
-  if (event.requestContext?.http?.method !== "POST") {
-    return json(405, { error: "method not allowed" });
-  }
+  const method = event.requestContext?.http?.method;
+  if (method !== "POST" && method !== "GET") return json(405, { error: "method not allowed" });
 
   const match = (event.rawPath ?? "").match(/^\/svc\/([a-z-]+)(\/.*)$/);
   if (!match) return json(404, { error: "unknown path" });
@@ -87,6 +129,13 @@ export const handler = async (event) => {
   const params = await loadBundle();
   const routes = params.PROXY_ROUTES ? JSON.parse(params.PROXY_ROUTES) : {};
   const route = routes[name];
+  if (method === "GET") {
+    if (!route?.get) return json(405, { error: "method not allowed" });
+    if (!route.get.some((pattern) => new RegExp(pattern).test(subpath))) {
+      return json(404, { error: "unknown path" });
+    }
+    return get(route, params, name, subpath, event.queryStringParameters);
+  }
   if (!route || !route.paths?.includes(subpath)) return json(404, { error: "unknown path" });
 
   const headers = { "content-type": "application/json" };
