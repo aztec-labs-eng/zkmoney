@@ -10,13 +10,15 @@ export type InviteNotice = { kind: "taken"; handle: string } | { kind: "error"; 
 const RESERVED_NAMES_URL = "https://docs.zk.money/docs/get-started"
 
 /**
- * What the tag field says under itself: the shape error, the availability answer, a claim-status
- * failure or an already-claimed handle. Shared by the invitation page and the choose-tag step.
+ * What the tag field says under itself: the availability answer, a claim-status failure or an
+ * already-claimed handle. Why a tag cannot be taken (its shape, a reserved or claimed name, an
+ * unverified invite) waits for a tap on the button, so typing never flashes an error. Shared by
+ * the invitation page, the choose-tag step and the tag pick sheets.
  */
 export function TagAvailabilityNotes({
   typed,
   valid,
-  shapeShown,
+  explained,
   availability,
   resuming,
   allowBlocked = false,
@@ -27,8 +29,8 @@ export function TagAvailabilityNotes({
 }: {
   typed: string
   valid: boolean
-  /** Whether a malformed tag says why: only once the button was tapped. */
-  shapeShown: boolean
+  /** The button was tapped while off: only then does a tag that cannot be taken say why. */
+  explained: boolean
   availability: NameAvailability
   resuming: boolean
   allowBlocked?: boolean
@@ -42,13 +44,13 @@ export function TagAvailabilityNotes({
   const taken = nameIsUnavailable(availability, { resuming, allowBlocked })
   return (
     <>
-      {shapeShown && !valid && !notice && (
+      {explained && !valid && !notice && (
         <p className="ww-invite__error" role="alert">
           {tagError(typed, normalizeTag(typed))}
         </p>
       )}
       {!notice && grantBound && <p className="ww-invite__checking">{copy.grantBound}</p>}
-      {!notice && taken && !grantBound && (
+      {explained && !notice && valid && taken && !grantBound && (
         <p className="ww-invite__error" role="alert">
           {reserved && (!blocked || allowBlocked) ? (
             fmt(copy.beingClaimed, { tag: typed })
@@ -62,7 +64,7 @@ export function TagAvailabilityNotes({
           )}
         </p>
       )}
-      {!notice && grantUnverified && (
+      {explained && !notice && grantUnverified && (
         <p className="ww-invite__error" role="alert">
           {copy.grantUnverified}
         </p>

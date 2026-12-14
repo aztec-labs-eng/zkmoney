@@ -1,6 +1,6 @@
 import { useRef, useState, type ComponentProps, type ReactNode } from "react"
 import { flushSync } from "react-dom"
-import { PrimaryGradientButton, Spinner, TextLink } from "@obsidion/web-ds"
+import { PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
 import { usePhoneLayout } from "../../../parts/usePhoneLayout"
 import { useSession } from "../../../../session/session"
 import { OnboardingCard } from "../../OnboardingCard"
@@ -13,6 +13,7 @@ import {
   ticketIntroShows,
 } from "../GoldenTicketHead"
 import { SignupStepper } from "../SignupStepper"
+import { TagFieldStatus } from "../../../registration/TagFieldStatus/TagFieldStatus"
 import copy from "@obsidion/wallet-features/onboarding/steps/ChooseTagStep/ChooseTagStep.copy"
 import styles from "./ChooseTagStep.module.css"
 import {
@@ -72,11 +73,12 @@ export function ChooseTagStep({
   const { typed, status: availability, checking } = tagField
   const offer = tagSubmit(tagField, { resuming, boundGrantOwner, held })
   const { valid, recoverBoundGrant, allowBlocked, grantUnverified, submittable } = offer
-  const [shapeShown, setShapeShown] = useState(false)
-  // A malformed tag says why only when the button is tapped, so typing does not flash rules.
-  const malformed = !valid && !busy
+  const [explained, setExplained] = useState(false)
+  // A tag that cannot be taken says why only when the button is tapped, so typing does not flash
+  // errors: the button looks off but still takes the tap.
+  const dimmed = !submittable && !busy && !checking
   const submit = () => {
-    if (malformed) return setShapeShown(true)
+    if (dimmed) return setExplained(true)
     if (!submittable || busy) return
     if (recoverBoundGrant) onBoundGrant?.(typed)
     else onClaim(typed)
@@ -114,19 +116,19 @@ export function ChooseTagStep({
                 autoFocus={!phone && !typed && !covered}
                 data-autofocus={(!phone && !covered) || undefined}
                 onChange={(e) => {
-                  setShapeShown(false)
+                  setExplained(false)
                   onType(e.target.value)
                 }}
                 disabled={busy}
               />
+              <TagFieldStatus checking={checking} ok={submittable} />
               <span>{copy.domain}</span>
-              {checking && <Spinner size={16} />}
             </label>
           </div>
           <TagAvailabilityNotes
             typed={typed}
             valid={valid}
-            shapeShown={shapeShown}
+            explained={explained}
             availability={availability}
             resuming={resuming}
             allowBlocked={allowBlocked}
@@ -151,8 +153,8 @@ export function ChooseTagStep({
                       )) ||
                     copy.claimTag
               }
-              isDisabled={!submittable && !malformed}
-              isDimmed={malformed}
+              isDisabled={!submittable && !dimmed}
+              isDimmed={dimmed}
               isLoading={busy}
               onClick={submit}
             />

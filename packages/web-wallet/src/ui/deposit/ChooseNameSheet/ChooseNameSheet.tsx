@@ -88,7 +88,7 @@ export function ChooseNameSheet({
       )}
       onClose={onClose}
     >
-      {({ name, available, busy, pick, errorNote, malformed, explain }) => (
+      {({ name, available, busy, pick, errorNote, dimmed, explain }) => (
         <>
           <div
             className="ww-choose-name__routes"
@@ -149,11 +149,11 @@ export function ChooseNameSheet({
                     ? fmt(copy.claim, { name: name ? fmt(copy.claimName, { name }) : "" })
                     : copy.verifyToClaim
                 }
-                isDisabled={!available && !malformed}
-                isDimmed={malformed}
+                isDisabled={!available && !dimmed}
+                isDimmed={dimmed}
                 isLoading={busy}
                 onClick={() =>
-                  malformed
+                  dimmed
                     ? explain()
                     : route === "past-user" && !verified
                     ? session.pastUser.setOpen(true)
