@@ -36,6 +36,7 @@ import {
   type CredentialVerifier,
 } from "./src/gating/credential.js"
 import { BootstrapKeyCredential } from "./src/gating/bootstrapKeyCredential.js"
+import { refuseCrossSite } from "./src/gating/crossSite.js"
 import { PgClaimStore } from "./src/stores/PgClaimStore.js"
 import { PgNamePolicyStore } from "./src/stores/PgNamePolicyStore.js"
 import { PgGoldenTicketStore } from "./src/stores/PgGoldenTicketStore.js"
@@ -189,6 +190,9 @@ export async function createApp(
   // Install the completion log before the body parser so malformed JSON still receives a request
   // id and emits its terminal 400 record. The logger never reads the untrusted request body.
   app.use(createAccountServiceRequestLog(identityHasher))
+  // Ahead of every limiter, so a page on another site cannot spend its visitor's budgets. Off with
+  // the limiters under IS_TEST_MODE, where it has nothing to protect.
+  if (!config.IS_TEST_MODE) app.use(refuseCrossSite)
   app.use(express.json())
   app.use((_req, res, next) => {
     res.locals.testMode = config.IS_TEST_MODE

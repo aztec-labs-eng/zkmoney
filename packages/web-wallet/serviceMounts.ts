@@ -40,6 +40,12 @@ export function mountProxies(mounts: Record<string, string>): Record<string, Pro
         changeOrigin: true,
         // The node and the enclave RPC answer at the root, which an empty path misses.
         rewrite: (url: string) => url.slice(path.length).replace(/^(?!\/)/, "/"),
+        // A deployed tier sees the app's own origin, which this server's page never has, and
+        // account-service refuses a POST from any other site's page. So a request leaves here as a
+        // server's would, with no Origin.
+        configure: (proxy) => {
+          proxy.on("proxyReq", (proxyReq) => proxyReq.removeHeader("origin"))
+        },
       },
     ]),
   )

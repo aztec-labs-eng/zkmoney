@@ -141,11 +141,27 @@ describe("PgRateLimitStore — claims", () => {
     expect(await store.claim(NAMES, key, WINDOW_MS)).toBe(false)
   })
 
-  it("releases a claim so the key is takeable again", async () => {
-    expect(await store.claim(NAMES, key, WINDOW_MS)).toBe(true)
-    await store.release(NAMES, key)
-    expect(await rowCount()).toBe(0)
-    expect(await store.claim(NAMES, key, WINDOW_MS)).toBe(true)
+  const once = (name: string, max: number) =>
+    store.chargeOnce(
+      { namespace: NS, key: IP, max, windowMs: WINDOW_MS },
+      { namespace: NAMES, key: `${IP}|${name}` },
+    )
+
+  it("charges a claim once, and keeps no trace of one the budget refuses", async () => {
+    expect(await once("a", 1)).toEqual({ admitted: true })
+    expect(await once("a", 1)).toEqual({ admitted: true })
+    expect(await once("b", 1)).toMatchObject({ admitted: false })
+    // The claim on "a" and the budget's counter; "b"'s claim and count were rolled back.
+    expect(await rowCount()).toBe(2)
+    expect(await once("b", 1)).toMatchObject({ admitted: false })
+  })
+
+  // A refused claim must never be visible to a concurrent copy, which would read it as paid.
+  it("settles concurrent copies of a claim to one charge, and refuses every copy past the budget", async () => {
+    const copies = (name: string) => Promise.all(Array.from({ length: 8 }, () => once(name, 2)))
+    expect((await copies("a")).every((c) => c.admitted)).toBe(true)
+    expect(await once("b", 2)).toEqual({ admitted: true })
+    expect((await copies("c")).some((c) => c.admitted)).toBe(false)
   })
 
   it("keeps claims out of the counting namespaces", async () => {

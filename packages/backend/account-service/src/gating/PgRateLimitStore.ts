@@ -18,12 +18,25 @@ import { createHmac, timingSafeEqual } from "crypto"
 import type { Pool } from "pg"
 import type { Store, IncrementResponse } from "express-rate-limit"
 
+import { rollbackQuietly } from "../db/rollbackQuietly.js"
+
 /** Rows removed per sweep, so the statement's cost cannot grow with the backlog. */
 const CLEANUP_BATCH = 5_000
 const CLEANUP_INTERVAL_MS = 60_000
 
 /** Separates namespace from key in the HMAC input; cannot occur in either. */
 const HASH_SEPARATOR = Buffer.from([0])
+
+/** A budget `chargeOnce` counts against: at most `max` charges to `key` per window. */
+export interface OnceBudget {
+  namespace: string
+  key: string
+  max: number
+  windowMs: number
+}
+
+/** Whether `chargeOnce` admitted the request, and when a refusal's window ends. */
+export type OnceCharge = { admitted: true } | { admitted: false; resetTime: Date }
 
 export interface RateLimitStoreDeps {
   pool: Pool
@@ -112,8 +125,9 @@ export class PgRateLimitStore {
     namespace: string,
     key: string,
     windowMs: number,
+    connection: Pick<Pool, "query"> = this.pool,
   ): Promise<IncrementResponse> {
-    const { rows } = await this.pool.query(
+    const { rows } = await connection.query(
       `INSERT INTO rate_limit_counters AS c (namespace, key_hash, hits, expires_at)
        VALUES ($1, $2, 1, now() + make_interval(secs => $3))
        ON CONFLICT (namespace, key_hash) DO UPDATE
@@ -155,12 +169,51 @@ export class PgRateLimitStore {
     return (rowCount ?? 0) > 0
   }
 
-  /** Give a claim back, so a refused request is never recorded as one that paid. */
-  async release(namespace: string, key: string): Promise<void> {
-    await this.pool.query(
-      `DELETE FROM rate_limit_counters WHERE namespace = $1 AND key_hash = $2`,
-      [namespace, this.hash(namespace, key)],
-    )
+  /**
+   * Charge `budget` once per claim key: a request whose claim is live rides free, and one that
+   * takes the claim is counted against the budget. Claim and count commit together, and only when
+   * the budget admits the request. A refused claim is rolled back, never released after the fact,
+   * so it is never visible: a concurrent request for the same claim waits on the uncommitted row,
+   * then rides free on an admitted claim or takes the claim and is counted itself.
+   */
+  async chargeOnce(
+    budget: OnceBudget,
+    claim: { namespace: string; key: string },
+  ): Promise<OnceCharge> {
+    const client = await this.pool.connect()
+    // A dead checked-out connection emits `error`; unheard, that crashes the process.
+    let connErrored = false
+    const onConnError = () => {
+      connErrored = true
+    }
+    client.on("error", onConnError)
+    let rollbackFailed = false
+    try {
+      await client.query("BEGIN")
+      if (!(await this.claim(claim.namespace, claim.key, budget.windowMs, client))) {
+        await client.query("COMMIT")
+        return { admitted: true }
+      }
+      const { totalHits, resetTime } = await this.increment(
+        budget.namespace,
+        budget.key,
+        budget.windowMs,
+        client,
+      )
+      if (totalHits > budget.max) {
+        rollbackFailed = !(await rollbackQuietly(client))
+        return { admitted: false, resetTime: resetTime ?? new Date(Date.now() + budget.windowMs) }
+      }
+      await client.query("COMMIT")
+      return { admitted: true }
+    } catch (err) {
+      rollbackFailed = !(await rollbackQuietly(client))
+      throw err
+    } finally {
+      client.removeListener("error", onConnError)
+      // Destroy on teardown failure only, never on the thrown value, which may be falsy.
+      client.release(rollbackFailed || connErrored ? true : undefined)
+    }
   }
 
   private async decrement(namespace: string, key: string): Promise<void> {

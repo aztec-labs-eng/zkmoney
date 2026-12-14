@@ -170,18 +170,13 @@ signup, this ledger is the only record that does.
 Counters live in Postgres (`rate_limit_counters`, migration 007), shared by every replica — so
 scaling the service out does not multiply the budget by the replica count.
 
-Two ceilings on `/domain/sign`, both keyed on the viewer address (pre-gate — the device keyId is
-caller-supplied and untrusted until the gate verifies it): `onboarding-gated`, 3 names / 10min, and
-`onboarding-requests`, 100 requests / 10min. `/domain/reservation` counts against the second only.
+Two ceilings on `/domain/sign`, both keyed on the viewer address (pre-gate — the device keyId is caller-supplied and untrusted until the gate verifies it): `onboarding-requests`, 100 requests / 10min, ahead of schema validation, and `onboarding-gated`, 3 names / 10min, after it, so a body the route refuses spends no name. `/domain/reservation` counts against the first only.
 
-The name budget buys distinct names, not requests. A viewer coming back for a name it was already
-charged for — a re-issued claim, a reload, a resumed ceremony — is waved through, so no client can
-lock itself out of its own registration; the `onboarding-name-ip` namespace holds those markers,
-claimed atomically so two concurrent submissions of the same new name cannot each spend a slot, and
-given back when the limiter refuses. A body with no well-formed `nameHash` is charged every time, or
-a malformed flood would be free after its first request. Riding free is not unlimited: the request
-ceiling always applies, because every free retry still costs credential recovery, an L1 clock read,
-ledger work and a signature.
+The name budget buys distinct names, not requests. A viewer coming back for a name it was already charged for — a re-issued claim, a reload, a resumed ceremony — is waved through, so no client can lock itself out of its own registration; the `onboarding-name-ip` namespace holds those markers. A new name's marker and its count commit in one transaction, and only when the budget admits it. So two concurrent submissions of the same new name spend one slot between them, and a copy of a name the budget refuses is refused too: it waits for the other copy's decision instead of reading its marker as paid. Riding free is not unlimited: the request ceiling always applies, because every free retry still costs credential recovery, an L1 clock read, ledger work and a signature.
+
+### Requests from other sites
+
+The limiters key on the viewer's address, and any page a visitor has open sends from that address. So a POST whose `Origin` names a page outside zk.money is refused with 403 before any limiter counts it. Allowed are `https://zk.money` and every `https://*.zk.money` page, and the mobile app's wallet page (`zkm-engine://app` on iOS, `https://appassets.androidplatform.net` on Android). A request with no `Origin` did not come from a page, such as the campaign's server-side calls, and passes. The account-service CloudFront distribution forwards `Origin`. `IS_TEST_MODE` turns the check off along with the limiters.
 
 ### Naming the viewer behind a server-side caller
 
@@ -242,7 +237,8 @@ src/signers/OperatorSigner          KMS-or-privkey domainOwner signer
 src/services/domain/                DomainService: NameClaim + SignedTerms signer
 src/gating/bootstrapKeyCredential.ts the sole /domain/sign credential (bootstrap-key signature)
 src/gating/credential.ts            credential gate: preimage binding + subject resolution
-src/gating/rateLimiting.ts          onboarding-gated limiter
+src/gating/rateLimiting.ts          per-viewer limiters: the request ceiling and the name budget
+src/gating/crossSite.ts             refuses POSTs from pages on other sites
 src/stores/PgClaimStore.ts          domain_claims — per-device NameClaim ledger
 src/stores/PgNamePolicyStore.ts     name_reservations + name_blocklist + terms_grants
 src/db/                             pool + migrate + migrations

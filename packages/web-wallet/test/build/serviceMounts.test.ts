@@ -1,6 +1,9 @@
 // @vitest-environment node
+import { once } from "node:events"
+import { createServer } from "node:http"
+import type { AddressInfo } from "node:net"
 import { runInNewContext } from "node:vm"
-import type { HtmlTagDescriptor, UserConfig } from "vite"
+import { createServer as createViteServer, type HtmlTagDescriptor, type UserConfig } from "vite"
 import { describe, expect, it } from "vitest"
 import { mountProxies, parsePublicOrigin, publicOrigin, serviceMounts } from "../../serviceMounts"
 
@@ -93,6 +96,34 @@ describe("mount proxies", () => {
   ])("forward %s to %s on the target", (url, forwarded) => {
     const mount = Object.keys(mounts).find((path) => url.startsWith(path))!
     expect(mountProxies(mounts)[mount]!.rewrite!(url)).toBe(forwarded)
+  })
+
+  it("forward a request with no Origin, so a deployed account-service does not refuse it", async () => {
+    const target = createServer((req, res) => res.end(JSON.stringify(req.headers)))
+    target.listen(0, "127.0.0.1")
+    await once(target, "listening")
+    const { port } = target.address() as AddressInfo
+    const proxy = await createViteServer({
+      configFile: false,
+      logLevel: "silent",
+      server: {
+        port: 0,
+        proxy: mountProxies({ "/svc/account": `http://127.0.0.1:${port}` }),
+      },
+    })
+    await proxy.listen()
+    try {
+      const response = await fetch(`${proxy.resolvedUrls!.local[0]}svc/account/domain/sign`, {
+        method: "POST",
+        headers: { origin: "http://localhost:5173" },
+        body: "{}",
+      })
+      const forwarded = (await response.json()) as Record<string, string>
+      expect(forwarded.origin).toBeUndefined()
+    } finally {
+      await proxy.close()
+      target.close()
+    }
   })
 })
 

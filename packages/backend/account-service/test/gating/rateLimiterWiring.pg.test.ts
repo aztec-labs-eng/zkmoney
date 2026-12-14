@@ -16,7 +16,7 @@ import {
   ONBOARDING_REQUEST_MAX,
   createLimiters,
 } from "../../src/gating/rateLimiting.js"
-import { liveLimiters, refusedClaimsReleased, resetLimiterCounters } from "../harness/limiters.js"
+import { liveLimiters, resetLimiterCounters } from "../harness/limiters.js"
 import { withServer } from "../harness/withServer.js"
 
 const pool = createPool()
@@ -43,9 +43,10 @@ describe("onboarding budget", () => {
   const name = (i: number) => `0x${i.toString(16).padStart(64, "0")}`
 
   const signApp = () => {
+    const limiters = liveLimiters(pool)
     const app = express()
     app.use(express.json())
-    app.post("/sign", liveLimiters(pool).onboardingGated, ok)
+    app.post("/sign", limiters.onboardingRequests, limiters.onboardingNames, ok)
     return app
   }
 
@@ -58,7 +59,10 @@ describe("onboarding budget", () => {
 
   it("charges per distinct name, so a retry of a charged name outlives the budget", async () => {
     await withServer(signApp(), async (base) => {
-      for (let i = 0; i < ONBOARDING_GATED_MAX; i++) {
+      // Two copies of one new name at once spend one slot between them.
+      const pair = [post(base, { nameHash: name(0) }), post(base, { nameHash: name(0) })]
+      expect((await Promise.all(pair)).map((r) => r.status)).toEqual([200, 200])
+      for (let i = 1; i < ONBOARDING_GATED_MAX; i++) {
         expect((await post(base, { nameHash: name(i) })).status).toBe(200)
       }
       expect((await post(base, { nameHash: name(ONBOARDING_GATED_MAX) })).status).toBe(429)
@@ -74,17 +78,7 @@ describe("onboarding budget", () => {
       }
       const fresh = name(ONBOARDING_GATED_MAX)
       expect((await post(base, { nameHash: fresh })).status).toBe(429)
-      await refusedClaimsReleased(pool, ONBOARDING_GATED_MAX)
       expect((await post(base, { nameHash: fresh })).status).toBe(429)
-    })
-  })
-
-  it("charges every request that carries no name the limiter can recognise", async () => {
-    await withServer(signApp(), async (base) => {
-      for (let i = 0; i < ONBOARDING_GATED_MAX; i++) {
-        expect((await post(base, { nameHash: "not-a-hash" })).status).toBe(200)
-      }
-      expect((await post(base, { nameHash: "not-a-hash" })).status).toBe(429)
     })
   })
 })
@@ -94,9 +88,10 @@ describe("onboarding request ceiling", () => {
   // retried without limit — and every retry still costs credential recovery, an L1 clock read,
   // ledger work and a signature.
   it("bounds free retries of an already charged name", async () => {
+    const limiters = liveLimiters(pool)
     const app = express()
     app.use(express.json())
-    app.post("/sign", liveLimiters(pool).onboardingGated, ok)
+    app.post("/sign", limiters.onboardingRequests, limiters.onboardingNames, ok)
     const nameHash = `0x${"aa".repeat(32)}`
     const post = (base: string) =>
       fetch(`${base}/sign`, {
@@ -173,9 +168,10 @@ describe("trusted proxy viewer keying", () => {
   const name = (i: number) => `0x${i.toString(16).padStart(64, "0")}`
 
   const signApp = (token: string) => {
+    const limiters = liveLimiters(pool, token)
     const app = express()
     app.use(express.json())
-    app.post("/sign", liveLimiters(pool, token).onboardingGated, ok)
+    app.post("/sign", limiters.onboardingRequests, limiters.onboardingNames, ok)
     return app
   }
 
@@ -216,7 +212,6 @@ describe("trusted proxy viewer keying", () => {
       expect((await post(base, { "x-obsidion-viewer-ip": "198.51.100.9" }, name(9))).status).toBe(
         429,
       )
-      await refusedClaimsReleased(pool, ONBOARDING_GATED_MAX)
       const forged = { "x-obsidion-proxy-token": "wrong", "x-obsidion-viewer-ip": "198.51.100.9" }
       expect((await post(base, forged, name(9))).status).toBe(429)
     })
@@ -243,16 +238,25 @@ describe("limiter store outage", () => {
       query: async () => {
         throw new Error("connection terminated")
       },
+      connect: async () => {
+        throw new Error("connection terminated")
+      },
     } as unknown as Pool
     const limiters = createLimiters(
       new PgRateLimitStore({ pool: broken, pepper: "test-pepper" }),
       false,
     )
     const app = express()
-    app.get("/domain", limiters.onboardingGated, ok)
+    app.use(express.json())
+    app.post("/domain", limiters.onboardingRequests, limiters.onboardingNames, ok)
 
     await withServer(app, async (base) => {
-      expect((await fetch(`${base}/domain`)).status).toBe(200)
+      const res = await fetch(`${base}/domain`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ nameHash: `0x${"aa".repeat(32)}` }),
+      })
+      expect(res.status).toBe(200)
     })
   })
 })

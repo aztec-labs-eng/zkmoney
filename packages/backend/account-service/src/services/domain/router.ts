@@ -18,9 +18,10 @@
  *                             live holds its claim was signed for, each with its end, which the
  *                             campaign recovers from
  *
- * Middleware order matters: rate-limit (per viewer, charged per distinct name) -> validate ->
- * credential gate (bootstrap-key signature) -> handler (sign). The gate's clientDataHash binds the
- * signature to this exact (nameHash, userAddress).
+ * Middleware order matters on /sign: request ceiling (per viewer) -> validate -> name budget (per
+ * viewer, charged per distinct name) -> credential gate (bootstrap-key signature) -> handler (sign).
+ * A body validation refuses spends no name. The gate's clientDataHash binds the signature to this
+ * exact (nameHash, userAddress).
  */
 
 import { Router, type Request, type RequestHandler } from "express"
@@ -133,7 +134,7 @@ export function createDomainRouter(
   gateDeps: Omit<CredentialGateOptions, "preimage">,
   limiters: Pick<
     AccountServiceLimiters,
-    "onboardingGated" | "onboardingRequests" | "availability" | "draw"
+    "onboardingRequests" | "onboardingNames" | "availability" | "draw"
   >,
   goldenTicket?: GoldenTicketDeps,
 ): Router {
@@ -297,8 +298,7 @@ export function createDomainRouter(
     next()
   }
 
-  // Shares the request ceiling with /sign but never the name budget, which would charge every
-  // lookup as a nameless body.
+  // A lookup names no name, so it shares only the request ceiling with /sign.
   router.post(
     "/reservation",
     limiters.onboardingRequests,
@@ -320,8 +320,9 @@ export function createDomainRouter(
 
   router.post(
     "/sign",
-    limiters.onboardingGated,
+    limiters.onboardingRequests,
     validateRequest(SignSchema),
+    limiters.onboardingNames,
     gate,
     async (req, res) => {
       try {
