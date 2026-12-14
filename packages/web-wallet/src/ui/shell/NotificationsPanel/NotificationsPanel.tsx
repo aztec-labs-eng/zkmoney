@@ -29,6 +29,7 @@ import { useSession } from "../../../session/session"
 import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { openTicketClaimReview } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { useClaimSources } from "@obsidion/wallet-features/flows/notifications/useClaimSources"
+import { useAssetUnits } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { useContactDirectory } from "../../../session/contacts"
 import { notificationRoute } from "./notificationRoute"
 import styles from "./NotificationsPanel.module.css"
@@ -63,10 +64,11 @@ export function useRouteOpener(): EntryOpener {
   const navigate = useNavigate()
   const session = useSession()
   const claims = useClaimSources(session, useContactDirectory().contacts)
+  const units = useAssetUnits(session)
   const { paylinkSweep: sweep } = session
   return useCallback(
     (entry: NotificationEntry) => {
-      const route = notificationRoute(entry, session, claims)
+      const route = notificationRoute(entry, session, claims, units)
       return route
         ? () => {
             if (route.migration)
@@ -77,7 +79,7 @@ export function useRouteOpener(): EntryOpener {
           }
         : null
     },
-    [navigate, sweep, session, claims],
+    [navigate, sweep, session, claims, units],
   )
 }
 
@@ -182,7 +184,13 @@ function EntryRow({
 }) {
   const session = useSession()
   const claims = useClaimSources(session, useContactDirectory().contacts)
-  const { title, description } = notificationText(entry, acrossBridge(session.page.config), claims)
+  const units = useAssetUnits(session)
+  const { title, description } = notificationText(
+    entry,
+    acrossBridge(session.page.config),
+    claims,
+    units,
+  )
   // A contact's request names its requester, and an owed one is paid from its row.
   const share = entry.about.kind === "incomingRequest" ? entry.about.request : undefined
   const today = useStore(useSession().page.wallClock, localDay)

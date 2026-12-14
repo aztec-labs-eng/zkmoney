@@ -3,6 +3,7 @@ import {
   type AssetPrice,
   type InvestLine,
   type QueryState,
+  type SpotAsset,
 } from "@obsidion/front-core/headless"
 import { formatUnits } from "viem"
 import { displayDecimals, usdAtomicFloor } from "../../format"
@@ -87,6 +88,32 @@ export function selectChartView(
   const last = prices.at(-1) ?? 0n
   return { prices, direction: last > first ? "up" : last < first ? "down" : "flat" }
 }
+
+/** The symbol each investing asset's L1 token counts in, by that token in lowercase. */
+export type AssetUnits = ReadonlyMap<string, string>
+
+/** `AssetUnits` of the assets the account sees; undefined until they are read. */
+export function selectAssetUnits(
+  assets: QueryState<readonly SpotAsset[]>,
+  words: Readonly<Record<string, { symbol: string } | undefined>>,
+): AssetUnits | undefined {
+  if (assets.status !== "ready") return undefined
+  return new Map(
+    assets.value.flatMap(({ id, held }) => {
+      const symbol = words[id]?.symbol
+      return symbol ? [[held.underlying.toLowerCase(), symbol] as const] : []
+    }),
+  )
+}
+
+/**
+ * The symbol funds on `token` count in when it is an investing asset's: they read in the asset's
+ * units, never in dollars.
+ */
+export const assetUnitOf = (
+  units: AssetUnits | undefined,
+  token: string | undefined,
+): string | undefined => (token ? units?.get(token.toLowerCase()) : undefined)
 
 /** Each listed asset's maximum per deposit, as About limits states it. */
 export function selectAssetLimits(

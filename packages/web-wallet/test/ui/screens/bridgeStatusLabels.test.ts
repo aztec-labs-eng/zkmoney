@@ -104,6 +104,16 @@ describe("depositRowAmount", () => {
     }
     expect(depositRowAmount(registered, false)).toBe("+$0.75")
   })
+
+  it("reads an investing asset's deposit in the asset's units, never as dollars", () => {
+    const E14 = 10n ** 14n
+    const swept = { ...deposit("claimed"), netAmount: (4999n * E14).toString(), fee: `${E14}` }
+    const waiting = { ...deposit("funded"), amountAtomic: (5000n * E14).toString() }
+
+    expect(depositRowAmount(swept, false, 18, "ETH")).toBe("+0.4999 ETH") // debt-check-ignore: a figure, not copy
+    expect(depositRowAmount(waiting, false, 18, "ETH")).toBe("0.5 ETH") // debt-check-ignore: a figure, not copy
+    expect(depositGrossFigure(swept, "full", 18, "ETH")).toBe("0.5 ETH") // debt-check-ignore: a figure, not copy
+  })
 })
 
 describe("depositRowStatusLabel", () => {

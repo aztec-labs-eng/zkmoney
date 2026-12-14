@@ -4,6 +4,7 @@ import {
   type DepositDisplayFacts,
   type DepositTokenOption,
   type DepositTokens,
+  type SipaDeposit,
   type SpotAsset,
 } from "@obsidion/front-core/headless"
 
@@ -19,6 +20,34 @@ export function investDepositCoin(
 ): DepositTokenOption | undefined {
   const coins = tokens.options.filter((coin) => same(coin.settlesIn, asset.held.underlying))
   return coins.find((coin) => isNativeEth(coin.address)) ?? coins.find((coin) => !coin.swapped)
+}
+
+/**
+ * The asset's funds waiting at its deposit address, in the asset's base units; undefined while the
+ * address holds none of `tokens`. Another coin held there is Main's deposit.
+ */
+export function investDepositHeld(
+  record: Pick<SipaDeposit, "heldBalance" | "tokenAddress"> | undefined,
+  tokens: readonly string[],
+): bigint | undefined {
+  const held = BigInt(record?.heldBalance ?? 0)
+  const token = record?.tokenAddress
+  return held > 0n && token && tokens.some((t) => same(t, token)) ? held : undefined
+}
+
+/** An Invest deposit sheet's state. */
+export interface InvestDepositState {
+  /** The first funds seen at the address. Kept once seen: the sweep empties the address. */
+  funded?: bigint
+}
+
+export type InvestDepositEvent = { type: "funded"; amount: bigint }
+
+export function investDepositTransition(
+  s: InvestDepositState,
+  e: InvestDepositEvent,
+): InvestDepositState {
+  return s.funded === undefined ? { ...s, funded: e.amount } : s
 }
 
 /** Why funds seen at the address are not simply credited. */

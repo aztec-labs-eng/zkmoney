@@ -64,6 +64,9 @@ function Portfolio() {
   const hidden = useStore(device, (s) => s.hideBalances)
   const { feed } = useActivityHost()
   const totals = useAccountTotals(feed)
+  const { invest: listed = [], investCopy } = session.page.config
+  // A live Invest row names the assets it holds.
+  const investNames = listed.flatMap((id) => investCopy[id]?.name ?? []).join(", ")
   const savings = useSavings(session)
   const claimPending = useNameClaimPending(session)
   const apy = selectSavingsRate(savings, feed.arriving.savingsInto)
@@ -131,8 +134,8 @@ function Portfolio() {
                 icon="coins-line"
                 iconTone="brand"
                 title={copy.invest.title}
-                subtitle={copy.invest.subtitle}
-                {...(session.page.config.invest?.length
+                subtitle={investNames || copy.invest.subtitle}
+                {...(listed.length
                   ? {
                       value: figure(totals.invest),
                       valueTestId: "invest-balance",
