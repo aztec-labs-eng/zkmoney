@@ -8,20 +8,27 @@ import type { OxideBridge, OxideDeployment } from "./deployment.js"
 import { SKY_PROJECT, SKY_ROLES, VAULT_PROJECT, VAULT_ROLES } from "./holdings.js"
 import type { RejectedHolding, SavingsPortal } from "./holdings.js"
 
-/** Where a spot holding's dollar price is read. `defillama`: by the held token's L1 address. */
-export const PRICE_KINDS = ["defillama"] as const
+type Problem = Omit<RejectedHolding, "id">
 
+/**
+ * Where a spot holding's dollar price is read. `defillama`: DefiLlama's price of `coin`, its id
+ * of a token as `<chain>:<address>`. The profile names the coin, so a test chain's asset is priced
+ * as the mainnet token it stands for.
+ */
 export interface PriceSource {
-  kind: (typeof PRICE_KINDS)[number]
+  kind: "defillama"
+  coin: string
 }
+
+const DEFILLAMA_COIN = /^[a-z0-9-]+:0x[0-9a-fA-F]{40}$/
 
 /** An investing asset the profile names: `portal`'s token, priced in dollars by `price`. */
 export interface InvestPortal {
   /** The asset's id: what the profile's `invest` lists. */
   id: string
   portal: string
-  /** A {@link PriceSource}; an unknown kind rejects the holding, never the profile. */
-  price: { kind: string }
+  /** A {@link PriceSource}; an unknown kind or a malformed coin rejects the holding alone. */
+  price: { kind: string; coin?: unknown }
 }
 
 export interface SpotHolding {
@@ -36,8 +43,13 @@ export interface SpotHolding {
   price: PriceSource
 }
 
-const isPriceKind = (kind: string): kind is PriceSource["kind"] =>
-  (PRICE_KINDS as readonly string[]).includes(kind)
+function priceSource({ kind, coin }: InvestPortal["price"]): PriceSource | Problem {
+  if (kind !== "defillama") return { code: "holding.unsupported", detail: `price ${kind}` }
+  if (typeof coin !== "string" || !DEFILLAMA_COIN.test(coin)) {
+    return { code: "holding.unsupported", detail: `price coin ${String(coin)}` }
+  }
+  return { kind, coin }
+}
 
 export interface DeploymentSpotHoldings {
   /** Profile order. */
@@ -65,9 +77,9 @@ function savingsTokens(
 /**
  * Every spot holding `deployment` carries: one per asset of `invest`, the profile's invest
  * portals. An entry whose portal the deployment lacks adds none. An entry is rejected when the
- * wallet reads no price of its kind, when its id is a feature's, one of `savings`' or an earlier
- * entry's, or when its token is a Savings holding's or an earlier spot holding's. A rejected entry
- * never hides one of another id.
+ * wallet reads no price of its kind or its coin is malformed, when its id is a feature's, one of
+ * `savings`' or an earlier entry's, or when its token is a Savings holding's or an earlier spot
+ * holding's. A rejected entry never hides one of another id.
  */
 export function deploymentSpotHoldings(
   deployment: OxideDeployment,
@@ -78,21 +90,22 @@ export function deploymentSpotHoldings(
   const held = savingsTokens(deployment, savings)
   const holdings: SpotHolding[] = []
   const rejected: RejectedHolding[] = []
-  const reject = (id: string, detail: string) =>
-    rejected.push({ id, code: "holding.unsupported", detail })
   for (const { id, portal, price } of invest) {
     const bridge = bridgeByPortal(deployment, portal)
     if (!bridge) continue
     const taken = ids.has(id)
     ids.add(id)
     const token = bridge.l2Token.toLowerCase()
-    const { kind } = price
-    if (taken) reject(id, id)
-    else if (held.has(token)) reject(id, `portal ${portal}`)
-    else if (!isPriceKind(kind)) reject(id, `price ${kind}`)
-    else {
+    const read: PriceSource | Problem = taken
+      ? { code: "holding.unsupported", detail: id }
+      : held.has(token)
+      ? { code: "holding.unsupported", detail: `portal ${portal}` }
+      : priceSource(price)
+    if ("code" in read) {
+      rejected.push({ id, ...read })
+    } else {
       held.add(token)
-      holdings.push({ id, kind: "spot", l2Token: bridge.l2Token, held: bridge, price: { kind } })
+      holdings.push({ id, kind: "spot", l2Token: bridge.l2Token, held: bridge, price: read })
     }
   }
   return { holdings, rejected }

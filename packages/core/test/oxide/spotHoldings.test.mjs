@@ -67,8 +67,10 @@ const deployment = (features = { "fea-sky-v6": SKY_FEATURE }) =>
     { portal: DAI_PORTAL },
   ).deployment
 
-const ETH = { id: "eth", portal: WETH_PORTAL, price: { kind: "defillama" } }
-const BTC = { id: "btc", portal: WBTC_PORTAL, price: { kind: "defillama" } }
+const ETH_PRICE = { kind: "defillama", coin: `ethereum:${WETH}` }
+const BTC_PRICE = { kind: "defillama", coin: `ethereum:${WBTC}` }
+const ETH = { id: "eth", portal: WETH_PORTAL, price: ETH_PRICE }
+const BTC = { id: "btc", portal: WBTC_PORTAL, price: BTC_PRICE }
 const STEAK = { id: "steakusdc", portal: SHARE_PORTAL, base: DAI_PORTAL, conversion: "Psm" }
 
 test("an invest portal is a spot holding on its bridge, in profile order", () => {
@@ -77,8 +79,8 @@ test("an invest portal is a spot holding on its bridge, in profile order", () =>
 
   assert.deepEqual(deploymentSpotHoldings(d, [BTC, ETH]), {
     holdings: [
-      { id: "btc", kind: "spot", l2Token: l2("e5"), held: wbtc, price: { kind: "defillama" } },
-      { id: "eth", kind: "spot", l2Token: l2("d4"), held: weth, price: { kind: "defillama" } },
+      { id: "btc", kind: "spot", l2Token: l2("e5"), held: wbtc, price: BTC_PRICE },
+      { id: "eth", kind: "spot", l2Token: l2("d4"), held: weth, price: ETH_PRICE },
     ],
     rejected: [],
   })
@@ -104,6 +106,12 @@ test("a swap route the entry names does not change the holding", () => {
 test("an invest portal the wallet cannot read is rejected with its reason, and hides no other", () => {
   const cases = [
     ["a price kind it does not read", { ...ETH, price: { kind: "chainlink" } }, "price chainlink"],
+    ["a price with no coin", { ...ETH, price: { kind: "defillama" } }, "price coin undefined"],
+    [
+      "a coin that is no token",
+      { ...ETH, price: { ...ETH_PRICE, coin: "weth" } },
+      "price coin weth",
+    ],
     ["a manifest feature's id", { ...ETH, id: "fea-sky-v6" }, "fea-sky-v6"],
     ["a savings portal's id", { ...ETH, id: STEAK.id }, STEAK.id],
     ["an earlier entry's id", { ...ETH, id: BTC.id }, BTC.id],

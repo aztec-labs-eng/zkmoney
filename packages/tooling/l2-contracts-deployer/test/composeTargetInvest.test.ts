@@ -64,7 +64,11 @@ const FEATURES = {
   },
 }
 
-const ETH = { id: "eth", portal: WETH_PORTAL, price: { kind: "defillama" } }
+const ETH = {
+  id: "eth",
+  portal: WETH_PORTAL,
+  price: { kind: "defillama", coin: `ethereum:${WETH}` },
+}
 const INVEST = {
   portals: { ...prod.portals, invest: [ETH] },
   invest: ["eth"],

@@ -35,7 +35,7 @@ describe("invest", () => {
     const direct = {
       id: "weth",
       portal: "0x5E6142c98D83c8D14b09668d90583E940A646458",
-      price: { kind: "defillama" },
+      price: { kind: "defillama", coin: "ethereum:0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" },
     }
     const doc = edited((version) => (version.portals.invest[0] = direct))
     expect(parseConfigProfile(doc).versions["0.0.2"]).toMatchObject({
