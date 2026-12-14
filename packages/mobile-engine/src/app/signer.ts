@@ -1,4 +1,4 @@
-import { WalletError } from "@obsidion/core/errors"
+import { diagnosticText, WalletError } from "@obsidion/core/errors"
 import {
   bytesToBase64Url,
   compactAssertion,
@@ -36,7 +36,7 @@ export function passkeySigner(
     hear({ kind: "asked" })
     const answer = await sign(challenge).catch((cause: unknown) => {
       // The app's own words for why it did not ask, such as a build with no passkey.
-      const why = cause instanceof Error ? cause.message : String(cause)
+      const why = diagnosticText(cause)
       throw new WalletError("tx.failed", `the app did not sign: ${why}`, { cause })
     })
     if (!answer) throw new WalletError("aborted", "the passkey sheet was closed")

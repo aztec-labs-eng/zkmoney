@@ -1,6 +1,7 @@
 import {
   bestEffort,
   bestEffortSync,
+  diagnosticText,
   isPasskeyRefusal,
   toFailure,
   WalletError,
@@ -276,7 +277,7 @@ const failureOf = (e: unknown): EngineFailure => {
     ...toFailure(e),
     ...(e instanceof WalletError &&
       isPasskeyRefusal(e.code) && {
-        refusal: { name: e.code, message: errorCopy(e) ?? e.message },
+        refusal: { name: e.code, message: errorCopy(e) ?? diagnosticText(e) },
       }),
     ...(passkeyWritten(e) && { passkeyWritten: true as const }),
     ...(unreachable(e) && { unreachable: true as const }),

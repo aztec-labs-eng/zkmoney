@@ -1,4 +1,4 @@
-import { WalletError } from "@obsidion/core/errors"
+import { diagnosticText, WalletError } from "@obsidion/core/errors"
 import {
   authDataFromAttestation,
   bytesToHex,
@@ -82,7 +82,7 @@ export function nativeCeremony(scope: WebKitScope): PasskeyCeremony | undefined 
       .postMessage({ kind, body: JSON.stringify(body) })
       .catch((cause: unknown) => {
         // The app's own words for why it did not ask, such as no sign-up the user confirmed.
-        const why = cause instanceof Error ? cause.message : String(cause)
+        const why = diagnosticText(cause)
         throw new WalletError("invariant", `the app did not ask for a passkey: ${why}`, { cause })
       })
     // The app replies with JSON text, as it takes the page's: `null` for a closed sheet.
