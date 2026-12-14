@@ -1,6 +1,6 @@
 // The world's mock enclave copies how tee-enclave builds its key material (scripts/e2e-world/enclave.ts). These
 // cases hold the copy to the pinned tee-enclave: the same material shape, and keys its runtime can use.
-import { sealRequest } from "@oxide/oxide-lib-tee/encryption.js"
+import { sealRequest } from "@oxide/oxide-lib/encryption.js"
 import { EnclaveSession } from "@oxide/tee-enclave/rpc.js"
 import { SignatureBudget } from "@oxide/tee-enclave/signature_budget.js"
 import {
@@ -37,7 +37,11 @@ describe("the E2E world's seeded enclave key material", () => {
     ])
     expect(again.attestation.userData).toEqual(a.attestation.userData)
     expect(again.attestation.attestation.equals(a.attestation.attestation)).toBe(true)
-    expect(other.attestation.userData.encPubKeyX).not.toEqual(a.attestation.userData.encPubKeyX)
+    expect(
+      other.attestation.userData.encryptionPublicKey.equals(
+        a.attestation.userData.encryptionPublicKey,
+      ),
+    ).toBe(false)
     expect(other.attestation.userData.publicKeyX).not.toEqual(a.attestation.userData.publicKeyX)
   })
 

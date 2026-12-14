@@ -6,7 +6,7 @@
  *   2. Stage the Nitro CA intermediates, the leaf cert and the COSE-Sign1 verify on the registry's
  *      cert manager and validator. Under EIP-7883 per-tx gas limits the attestation cannot be
  *      verified inline in `registerTee`, which then checks it against the staged state.
- *   3. `registerTee(tbs, signature, pubX, pubY, encX, encY)` records the keys and sends the
+ *   3. `registerTee(tbs, signature, pubX, pubY, encKeyHash)` records the keys and sends the
  *      registration message to L2. The registry derives the eth address from the secp256k1 key.
  *
  * The registry accepts only the PCR0 it was deployed with. A signer is usable once its registration
@@ -110,8 +110,7 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
       `0x${signature.toString("hex")}`,
       signer.publicKey.x.toString() as Hex,
       signer.publicKey.y.toString() as Hex,
-      signer.encryptionPublicKey.x.toString() as Hex,
-      signer.encryptionPublicKey.y.toString() as Hex,
+      signer.encryptionPublicKey.hash().toString() as Hex,
     ],
   } as const
   const l1 = params.l1Client
