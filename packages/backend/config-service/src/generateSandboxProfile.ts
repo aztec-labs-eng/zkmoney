@@ -13,10 +13,14 @@ import {
   feeTokenBridge,
   oxideManifestGroups,
   pinnedOxideDeployment,
+  profileHoldingsProblems,
 } from "@obsidion/core/oxide"
 import {
+  type AssetWords,
   type ConfigContractEntry,
+  type ConfigInvestPortal,
   type ConfigProfile,
+  type ConfigVersion,
   type HoldingWords,
   NETWORK_L1_CHAIN_IDS,
   formatProfileIssues,
@@ -48,6 +52,17 @@ export const DEFAULT_ACCOUNT_SERVICE_ENV = generatedPath(
 export const DEFAULT_OUTPUT_DIR = generatedPath(join(PACKAGE_ROOT, "generated"))
 /** What the sandbox calls each holding, by its feature id without the deployment's label. */
 export const SANDBOX_HOLDING_COPY_PATH = join(PACKAGE_ROOT, "sandbox-holding-copy.json")
+/** The sandbox's investing assets, by the id the profile lists each under. */
+export const SANDBOX_INVEST_PATH = join(PACKAGE_ROOT, "sandbox-invest.json")
+
+/** An investing asset the sandbox lists where its deployment has the asset's bridge. */
+export interface SandboxInvestAsset {
+  /** The row key of the bridge whose token the asset is held as: the bridge is `brg-<bridge>-<label>`. */
+  bridge: string
+  /** Where the wallet reads the asset's dollar price. A sandbox token names the mainnet token it stands for. */
+  price: ConfigInvestPortal["price"]
+  words: AssetWords
+}
 
 export const SANDBOX_PROFILE_ID = "sandbox"
 /** A regenerated sandbox always starts over, so its one deployment is always the first. */
@@ -98,6 +113,11 @@ export interface SandboxProfileInputs {
    * keeps them. Absent, the profile carries none; present, every listed holding needs an entry.
    */
   holdingCopy?: Readonly<Record<string, HoldingWords>>
+  /**
+   * The investing assets, by id. The profile lists each whose bridge the pinned deployment has, and then names what
+   * every portal is to the wallet, so an asset's bridge is none of Main's.
+   */
+  invest?: Readonly<Record<string, SandboxInvestAsset>>
   /** The profile a cutover retired. */
   retired?: ConfigProfile
   /** Immutable local snapshot of `retired`. */
@@ -275,6 +295,33 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
       }),
     )
 
+  const invest = Object.entries(input.invest ?? {}).flatMap(([id, asset]) => {
+    const bridgeId = `brg-${asset.bridge}-${deployment.label}`
+    const bridge = others.find((other) => other.id === bridgeId)
+    return bridge ? [{ id, portal: bridge.portal, price: asset.price, words: asset.words }] : []
+  })
+  // Without `portals` the wallet takes every bridge that no feature binds as one of Main's.
+  const portals: ConfigVersion["portals"] =
+    invest.length > 0
+      ? {
+          main: [portal],
+          savings: holdings.map(({ id, held, base, conversion }) => ({
+            id,
+            portal: held.portal,
+            base: base.portal,
+            conversion,
+          })),
+          invest: invest.map(({ id, portal, price }) => ({ id, portal, price })),
+        }
+      : undefined
+  const listed = { holdings: holdings.map(({ id }) => id), invest: invest.map(({ id }) => id) }
+  const problems = profileHoldingsProblems(deployment, { portals, ...listed })
+  if (problems.length > 0) {
+    throw new Error(
+      `sandbox profile: deployment ${deployment.label} cannot carry it:\n${problems.join("\n")}`,
+    )
+  }
+
   const publishedAt = (input.now?.() ?? new Date()).getTime()
   if (input.retired && !input.retiredProfileUrl) {
     throw new Error("a retired sandbox profile requires its immutable profile URL")
@@ -316,8 +363,15 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
           ...(expectedGitSha ? { expectedGitSha } : {}),
         },
         assets,
-        ...(holdings.length > 0 ? { holdings: holdings.map(({ id }) => id) } : {}),
+        ...(holdings.length > 0 ? { holdings: listed.holdings } : {}),
         ...(words && holdings.length > 0 ? { holdingCopy: words } : {}),
+        ...(portals
+          ? {
+              portals,
+              invest: listed.invest,
+              investCopy: Object.fromEntries(invest.map(({ id, words }) => [id, words])),
+            }
+          : {}),
         contracts,
       },
     },
@@ -415,6 +469,10 @@ async function main() {
     holdingCopy: readJson(SANDBOX_HOLDING_COPY_PATH, "sandbox holding words") as Record<
       string,
       HoldingWords
+    >,
+    invest: readJson(SANDBOX_INVEST_PATH, "sandbox investing assets") as Record<
+      string,
+      SandboxInvestAsset
     >,
     ...(retired ? { retired, retiredProfileUrl } : {}),
   })
