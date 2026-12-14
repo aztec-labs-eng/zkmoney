@@ -2,9 +2,11 @@ import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { bestEffort } from "@obsidion/core/errors"
 import {
+  deploymentSpotHoldings,
   pinnedHoldings,
   type DeploymentHoldings,
   type Holding,
+  type InvestPortal,
   type PinnedOxideDeployment,
   type SavingsPortal,
   type SipaIntentName,
@@ -20,6 +22,7 @@ import {
 } from "../core/services/holdings/holdingFigures"
 import type { OriginChain } from "../engine/deposits/bridgeInTracker"
 import { savingsHolding, savingsHoldings } from "../engine/balances/holdings"
+import type { SpotAsset } from "../engine/balances/investLine"
 import type { QueryEntry, QueryFactory } from "../engine/runtime/query"
 import type { ChainFacts } from "./chainFacts"
 import type { DeploymentScans } from "./resolverOperatorRecords"
@@ -44,9 +47,11 @@ export interface L1AddressActivity {
   balance?: bigint
 }
 
-/** What the chain reads take from the profile: its Savings portals and listed holdings. */
+/** What the chain reads take from the profile: its Savings and Invest portals and listed holdings. */
 export interface ChainReadsConfig {
-  portals?: { savings: readonly SavingsPortal[] } | undefined
+  portals?:
+    | { savings: readonly SavingsPortal[]; invest?: readonly InvestPortal[] | undefined }
+    | undefined
   holdings?: readonly string[] | undefined
 }
 
@@ -78,6 +83,8 @@ export interface ChainReads {
   originChain: OriginChain
   /** The pinned deployment's holdings. */
   holdings: QueryEntry<DeploymentHoldings>
+  /** The pinned deployment's spot holdings, in the profile's order, each with its token's decimals and its portal's cap. */
+  spotHoldings: QueryEntry<readonly SpotAsset[]>
   /** A holding's share price and rate, read on L1. */
   holdingPrice(holding: Pick<Holding, "held">): QueryEntry<HoldingPrice>
   /**
@@ -145,12 +152,32 @@ export function l1AddressActivities(
 export function createChainReads(
   config: ChainReadsConfig,
   deps: ChainReadsDeps,
-  core: Pick<ChainFacts, "oxideDeployment"> & Pick<ChainReads, "scans" | "broadcasterArtifact">,
+  core: Pick<ChainFacts, "oxideDeployment" | "tokenMetadata" | "txAmountCap"> &
+    Pick<ChainReads, "scans" | "broadcasterArtifact">,
 ): ChainReads {
   const { oxideDeployment: deployment } = core
   const { query, client, now } = deps
   const holdings = query<[], DeploymentHoldings>("holdings", {
     load: async (signal) => pinnedHoldings(await deployment.read(signal), config.portals?.savings),
+  })()
+  const spotHoldings = query<[], readonly SpotAsset[]>("spotHoldings", {
+    load: async (signal) => {
+      const { deployment: read } = await deployment.read(signal)
+      const { holdings } = deploymentSpotHoldings(
+        read,
+        config.portals?.invest,
+        config.portals?.savings,
+      )
+      return Promise.all(
+        holdings.map(async (holding) => {
+          const [{ decimals }, txAmountCap] = await Promise.all([
+            core.tokenMetadata(holding.held.underlying as Address).read(signal),
+            core.txAmountCap(holding.held.portal as Address).read(signal),
+          ])
+          return { ...holding, decimals, txAmountCap }
+        }),
+      )
+    },
   })()
   const holdingPrice = holdingPrices(query, client, now)
   const savingsPrices = query<[], readonly SavingsPriceRead[]>("savingsPrices", {
@@ -193,6 +220,7 @@ export function createChainReads(
     bridgeChainClient: deps.bridgeChainClient,
     originChain: rpcOriginChain(deps.bridgeChainClient),
     holdings,
+    spotHoldings,
     holdingPrice,
     savingsPrices,
     savingsPrice: query<[], SavingsPrice | null>("savingsPrice", {

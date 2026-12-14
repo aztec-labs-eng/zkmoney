@@ -16,10 +16,18 @@ export interface OperationLimitFact {
   maximumUsd: string
 }
 
+/** An investing asset's maximum per deposit, in its own units, such as "3 ETH". */
+export interface AssetLimitFact {
+  symbol: string
+  deposit: string
+}
+
 export interface ProductLimitFacts {
   send?: OperationLimitFact
   deposit?: OperationLimitFact
   withdrawal?: OperationLimitFact
+  /** The investing assets the account sees: a deposit of one counts in its units, not in dollars. */
+  assets?: readonly AssetLimitFact[]
 }
 
 export type CapacityReadState = "loading" | "fresh" | "stale" | "unavailable" | "unsupported"
@@ -149,10 +157,16 @@ function operationView(product: ProductLimitFacts): AboutLimitsView["operation"]
   const known = maxima.filter(Boolean).length
   return {
     state: known === kinds.length ? "known" : known > 0 ? "partial" : "unknown",
-    rows: kinds.map((kind, i) => ({
-      label: copy.LIMIT_ROW[kind],
-      value: maxima[i] ?? copy.UNAVAILABLE,
-    })),
+    rows: [
+      ...kinds.map((kind, i) => ({
+        label: copy.LIMIT_ROW[kind],
+        value: maxima[i] ?? copy.UNAVAILABLE,
+      })),
+      ...(product.assets ?? []).map(({ symbol, deposit }) => ({
+        label: copy.assetDepositRow(symbol),
+        value: deposit,
+      })),
+    ],
     notes: known > 0 ? [copy.LIMIT_NOTE] : [],
   }
 }

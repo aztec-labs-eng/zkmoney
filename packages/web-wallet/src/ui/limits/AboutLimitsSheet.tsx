@@ -21,6 +21,8 @@ import type {
 import { InfoButton } from "../parts/InfoButton/InfoButton"
 import { ABOUT_THIS_WAIT, SHEET_TITLE } from "@obsidion/wallet-features/limits/limitsCopy"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
+import { useInvest } from "@obsidion/wallet-features/flows/invest/useInvest"
+import { selectAssetLimits } from "@obsidion/wallet-features/invest/investView"
 
 /** The About limits sheet, drawn from the facts it is given. */
 export function AboutLimitsSheet({
@@ -83,11 +85,12 @@ function PolicyAndCapacitySheet({
 }: WalletSheetProps & { sponsorship: SponsorshipFacts; onRetrySponsorship?: () => void }) {
   const session = useSession()
   const depositTokens = useDepositTokens(session)
+  const invest = useInvest(session)
   const symbol = settlementSymbol ?? depositTokens?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
   // An unresolved source reads no store.
   const shared = useAboutLimitsCapacity(useSession(), capacity || { kind: "unresolved" }, symbol)
   const facts: AboutLimitsFacts = {
-    product: productLimitFacts(),
+    product: productLimitFacts(selectAssetLimits(invest, session.page.config.investCopy)),
     capacity: capacity ? shared.facts : undefined,
     sponsorship,
   }

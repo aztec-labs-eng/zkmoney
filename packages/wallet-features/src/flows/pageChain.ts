@@ -75,6 +75,7 @@ import {
   withdrawalReads,
   assetPrices,
   defillamaPrices,
+  spotPrices,
   type AssetPriceReads,
 } from "@obsidion/front-core/headless"
 import {
@@ -444,6 +445,10 @@ export function createPageReads(
   )
   const bridgeInProvider = fixed("bridgeInProvider", source.provider)
   const bridgeInDeposits = fixed("bridgeInDeposits", source.deposits)
+  const prices = assetPrices(
+    query,
+    loaders.assetPrices ?? defillamaPrices(config.pricesUrl, dev.now),
+  )
   const swapStub = loaders.swapQuote
   const activeExecutorTerms: QueryEntry<ExecutorTerms> = swapStub
     ? query<[], ExecutorTerms>("activeExecutorTerms", { load: () => swapStub.executor() })()
@@ -519,10 +524,9 @@ export function createPageReads(
       poll: DONATION_TOTAL_REFRESH_MS,
     }),
     /** An investing asset's dollar price, its change over a day and its chart, by DefiLlama coin. */
-    assetPrices: assetPrices(
-      query,
-      loaders.assetPrices ?? defillamaPrices(config.pricesUrl, dev.now),
-    ),
+    assetPrices: prices,
+    /** The dollar price of each of the deployment's investing assets, each read on its own. */
+    spotPrices: spotPrices(query, chain.spotHoldings, prices),
     /** A demo page's stand-ins for the remote reads no Query holds; empty on any other page. */
     loaders,
   }

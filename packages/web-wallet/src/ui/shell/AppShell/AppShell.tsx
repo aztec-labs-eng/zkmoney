@@ -437,7 +437,10 @@ export function SidebarLayout({
         )}
       </SideNavExpandable>
       {navItem(NAV.savings)}
-      {navItem(NAV.invest, { comingSoon: copy.nav.comingSoon })}
+      {navItem(
+        NAV.invest,
+        session.page.config.invest?.length ? undefined : { comingSoon: copy.nav.comingSoon },
+      )}
     </SideNav>
   )
 
