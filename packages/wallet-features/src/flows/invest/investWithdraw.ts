@@ -6,6 +6,8 @@ export interface InvestWithdrawQuote {
   amount: bigint
   /** The network fee: the tip of the relayer that releases the burn, taken out of it. */
   networkFee: bigint
+  /** The least tip the relayer takes now. The network fee holds a margin over it. */
+  relayerFloor: bigint
   /** The protocol fee the release pays the deployment's fee jar, taken out of the burn. */
   protocolFee: bigint
   /** What the recipient gets. */

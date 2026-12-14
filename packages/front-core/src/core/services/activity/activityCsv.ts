@@ -442,7 +442,7 @@ function money(atomic: bigint, decimals: number, currency: string): Money | unde
 }
 
 function withdrawalRow(record: WithdrawalRecord): ActivityCsvRow {
-  const gross = withdrawalAmounts(record).grossAtomic
+  const { grossAtomic: gross, netAtomic: net } = withdrawalAmounts(record)
   // An unwrap burns wrapped ether and pays ETH.
   const currency = record.executorUnwrap ? "ETH" : displayTokenSymbol(record.tokenSymbol)
   const decimals = record.tokenDecimals
@@ -450,11 +450,14 @@ function withdrawalRow(record: WithdrawalRecord): ActivityCsvRow {
   const recovered = record.phase === "recovered" && record.recoveryTarget
   const paidTo = recovered || record.recipient
   const network = !recovered && record.bridgeOut ? record.bridgeOut.chainName : "Ethereum"
-  // Only a direct withdrawal arrives in the burned token, so only its difference is a fee.
+  // Only a direct withdrawal arrives in the burned token, so only its difference is a fee. A
+  // released unwrap paid what its tips and fee leave, one for one.
+  const unwrapped = record.executorUnwrap && record.phase === "done" ? net : undefined
   const received =
-    record.receivedAmount != null && !withdrawalOutput(record)
+    unwrapped ??
+    (record.receivedAmount != null && !withdrawalOutput(record)
       ? BigInt(record.receivedAmount)
-      : undefined
+      : undefined)
   return {
     timestampMs: record.endTime ?? record.startTime,
     type: WITHDRAWAL_TYPE[withdrawalKind(record)],

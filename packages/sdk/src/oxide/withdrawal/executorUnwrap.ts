@@ -31,6 +31,9 @@ import { withdrawalRecoveryChunks } from "./plainWithdrawal.js"
 /** The executor's adapters the unwrap calls. */
 export const EXECUTOR_UNWRAP_ADAPTERS = ["weth"] as const
 
+/** The key of the one bridge whose token the adapter unwraps: wrapped ether's. */
+export const EXECUTOR_UNWRAP_BRIDGE = "weth"
+
 /** Where a burn's route runs: the deployment's executor, and the bridge the burn leaves. */
 export interface ExecutorRouteDeployment {
   executor: MultiStepExecutor
@@ -115,6 +118,9 @@ export async function quoteExecutorUnwrap(
 ): Promise<ExecutorUnwrapQuote> {
   const executed = args.amount - args.proverTip
   const route = compileExecutorUnwrap(deployment, args.recipient)
+  // The route's gas does not depend on its amount, so an amount the fee would swallow is priced on
+  // one the fee and the simulated tip leave some of, and reads as fees that leave nothing.
+  const least = args.fee + SIMULATION_TIP + 1n
   // WETH is worth ETH, so the tip is priced off the ETH feed alone.
   const weth = { kind: "feed", feed: ethUsdFeedOf(eth), decimals: 18 } as const
   const tip = await routeTip(client, eth, weth, () =>
@@ -127,7 +133,7 @@ export async function quoteExecutorUnwrap(
         ...route,
         transfers: [{ amount: args.fee, recipient: deployment.feeJar }, ...route.transfers],
       },
-      { executed, relayerTip: SIMULATION_TIP },
+      { executed: executed > least ? executed : least, relayerTip: SIMULATION_TIP },
     ),
   )
   const spent = tip.relayerTip + args.fee
@@ -137,8 +143,6 @@ export async function quoteExecutorUnwrap(
 /** What an executor unwrap's payload names, read back on a device that did not make it. */
 export interface ExecutorUnwrapRoute {
   recipient: Address
-  /** The adapter that unwraps the WETH and pays the recipient. */
-  wethAdapter: Address
   /** The protocol fee the payload pays the fee jar, in WETH. */
   fee: bigint
 }
@@ -159,11 +163,7 @@ export function decodeExecutorUnwrap(
   try {
     const call = decodeFunctionData({ abi: WethAdapterAbi, data: unwrap.data })
     if (call.functionName !== "unwrapWeth") return undefined
-    return {
-      recipient: getAddress(call.args[1]),
-      wethAdapter: getAddress(unwrap.target),
-      fee: fee?.amount ?? 0n,
-    }
+    return { recipient: getAddress(call.args[1]), fee: fee?.amount ?? 0n }
   } catch {
     return undefined
   }

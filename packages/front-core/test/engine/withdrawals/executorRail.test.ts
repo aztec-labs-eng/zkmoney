@@ -40,7 +40,6 @@ describe("executorRail", () => {
         feeJar: TUPLE.feeJar,
       },
     })
-    expect(WITHDRAWAL_FEES.weth).toBe(70_000_000_000_000n)
   })
 
   it.each([

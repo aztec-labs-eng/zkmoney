@@ -19,7 +19,7 @@ import {
 } from "@obsidion/front-core"
 import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
 import { displayTokenSymbol } from "@obsidion/core/constants"
-import { formatUnits, parseUnits } from "viem"
+import { formatUnits } from "viem"
 import {
   GradientText,
   Icon,
@@ -115,12 +115,12 @@ export function withdrawalStatus(
  * return. `cost` is in base units. A burn of an investing asset reads in `unit`, the asset's.
  */
 export function withdrawalHeroAmount(
-  record: Pick<WithdrawalRecord, "amount" | "tokenDecimals">,
+  record: Pick<WithdrawalRecord, "amount" | "rawAmount" | "tokenDecimals">,
   cost?: bigint,
   unit?: string,
 ): string {
   if (unit) {
-    const atomic = cost ?? parseUnits(record.amount, record.tokenDecimals)
+    const atomic = cost ?? withdrawalAmounts(record).grossAtomic
     return `-${assetFigure(atomic, record.tokenDecimals, unit)}`
   }
   return `-${usdFigure(

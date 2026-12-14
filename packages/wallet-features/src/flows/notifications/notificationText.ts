@@ -7,6 +7,7 @@ import {
   isZeroAddress,
   normalizeTag,
   tokenAmount,
+  withdrawalAmounts,
   type BridgeActivityItem,
   type BurnMove,
   type ContactRow,
@@ -140,7 +141,7 @@ function bridgeAmount(
     const { amount, tokenDecimals } = item.record
     const unit = withdrawalUnit(units, item.record)
     return unit
-      ? assetFigure(parseUnits(amount, tokenDecimals), tokenDecimals, unit)
+      ? assetFigure(withdrawalAmounts(item.record).grossAtomic, tokenDecimals, unit)
       : dollarsOf(amount)
   }
   // A swapped deposit's amounts are in its row token's units, not the funded token's.

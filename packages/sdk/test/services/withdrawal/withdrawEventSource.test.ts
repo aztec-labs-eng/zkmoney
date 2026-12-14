@@ -214,7 +214,7 @@ describe("readRecoveredWithdrawals", () => {
           amount: 1_000n,
           relayerTip: 30n,
           withdrawalFee: 7n,
-          executorUnwrap: { recipient, wethAdapter, fee: 7n, nonce },
+          executorUnwrap: { recipient, fee: 7n, nonce },
         }),
       ],
       unread: [],

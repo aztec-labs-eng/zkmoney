@@ -112,6 +112,7 @@ export function InvestWithdrawSheet({
     {
       screener: screened.screener,
       symbol,
+      requote: quote.retry,
       cancelled: isPasskeyCancelled,
       failed: (error: unknown) => {
         actionFailed(analytics.fireEvent, "invest:withdraw", error)

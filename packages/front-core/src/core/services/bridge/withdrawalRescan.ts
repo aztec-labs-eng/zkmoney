@@ -173,13 +173,7 @@ function rebuiltRecord(
         }
       : {}),
     ...(executorUnwrap
-      ? {
-          executorUnwrap: {
-            executor: event.executor,
-            nonce: executorUnwrap.nonce,
-            wethAdapter: executorUnwrap.wethAdapter,
-          },
-        }
+      ? { executorUnwrap: { executor: event.executor, nonce: executorUnwrap.nonce } }
       : {}),
     ...(stablecoin
       ? {

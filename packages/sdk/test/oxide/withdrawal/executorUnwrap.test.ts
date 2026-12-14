@@ -58,7 +58,6 @@ describe("buildExecutorUnwrap", () => {
     expect(payload.transfers).toEqual([{ amount: FEE, recipient: JAR }])
     expect(decodeExecutorUnwrap(payload, JAR)).toEqual({
       recipient: RECIPIENT,
-      wethAdapter: WETH_ADAPTER,
       fee: FEE,
     })
     expect(decodeWithdrawalMemo(operation.recoveryMemo)).toEqual({
@@ -110,6 +109,8 @@ describe("quoteExecutorUnwrap", () => {
   function fakeChain({ reverts = false } = {}) {
     /** The transfers each simulated payload carried. */
     const simulated: { amount: bigint; recipient: string }[][] = []
+    /** The amount each simulated release ran on. */
+    const executed: bigint[] = []
     const readContract = async ({
       address: target,
       functionName,
@@ -143,6 +144,7 @@ describe("quoteExecutorUnwrap", () => {
       const { args } = decodeFunctionData({ abi: MultiStepExecutorAbi, data: block.calls[0].data })
       if (args.length !== 4) throw new Error("not the executor's execute")
       simulated.push([...decodeMultiStepPayload(Buffer.from(hexToBytes(args[2]))).transfers])
+      executed.push(args[1])
       return [
         {
           calls: [
@@ -160,7 +162,7 @@ describe("quoteExecutorUnwrap", () => {
       getBlock: async () => ({ number: 7n, baseFeePerGas: parseGwei("10"), timestamp: NOW }),
       estimateMaxPriorityFeePerGas: async () => parseGwei("1"),
     }) as unknown as PublicClient
-    return { client, simulated }
+    return { client, simulated, executed }
   }
 
   const quote = (client: PublicClient, amount: bigint) =>
@@ -187,6 +189,13 @@ describe("quoteExecutorUnwrap", () => {
 
     expect(await quote(client, tip.relayerTip + FEE)).toEqual({ tip: expect.anything() })
     expect((await quote(client, tip.relayerTip + FEE + 1n)).amountOut).toBe(1n)
+  })
+
+  it("prices an amount the fee swallows on one it leaves some of, and names no amount", async () => {
+    const { client, executed } = fakeChain()
+
+    expect(await quote(client, FEE)).toEqual({ tip: expect.anything() })
+    expect(executed.at(-1)).toBeGreaterThan(FEE)
   })
 
   it("refuses with `move.routeUnread` when the release reverts, as for a recipient that takes no ETH", async () => {

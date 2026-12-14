@@ -17,6 +17,7 @@ import {
 } from "@obsidion/front-core/headless"
 import {
   EXECUTOR_UNWRAP_ADAPTERS,
+  EXECUTOR_UNWRAP_BRIDGE,
   RAIL_REGISTERED,
   buildExecutorUnwrap,
   nextOperationId,
@@ -41,7 +42,6 @@ import {
   type WithdrawSession,
 } from "../withdraw/withdrawGateway"
 import {
-  investWithdrawFee,
   investWithdrawTransition,
   type InvestWithdrawEvent,
   type InvestWithdrawQuote,
@@ -64,6 +64,10 @@ export type InvestWithdrawQuotes = (
 async function unwrapRail(chain: InvestChain, id: string, signal?: AbortSignal) {
   const asset = (await chain.spotAssets.read(signal)).find((held) => held.id === id)
   if (!asset) throw new WalletError("invariant", `no investing asset ${id}`)
+  // The adapter unwraps wrapped ether alone: another token sent through it would stay in it.
+  if (asset.held.tuple.bridgeKey !== EXECUTOR_UNWRAP_BRIDGE) {
+    throw new WalletError("config.invalid", `${id} is not wrapped ether`)
+  }
   const rail = await executorRail(chain, asset.held.tuple, EXECUTOR_UNWRAP_ADAPTERS)
   if (!rail) throw new WalletError("config.invalid", `no executor unwraps ${id}`)
   return { asset, ...rail }
@@ -88,7 +92,13 @@ export function investWithdrawQuotes(
         { amount, proverTip: 0n, fee, recipient: recipient as Address },
       )
       if (amountOut === undefined) throw tipsExceedAmount(amount, tip.relayerTip + fee)
-      return { amount, networkFee: tip.relayerTip, protocolFee: fee, receives: amountOut }
+      return {
+        amount,
+        networkFee: tip.relayerTip,
+        relayerFloor: tip.minPayout,
+        protocolFee: fee,
+        receives: amountOut,
+      }
     },
     stale: 0,
   })
@@ -96,9 +106,9 @@ export function investWithdrawQuotes(
 
 /**
  * Burns `quote.amount` of an investing asset for `recipient`: the release unwraps it and pays ETH
- * in one L1 transaction, and the relayer's tip and the protocol fee come out of the burn. Fees that
- * rose past the reviewed quote refuse with `move.quoteChanged` before anything is signed. Resolves
- * once the burn is sent, mined or not.
+ * in one L1 transaction, and the relayer's tip and the protocol fee come out of the burn. Fees the
+ * reviewed quote no longer covers refuse with `move.quoteChanged` before anything is signed.
+ * Resolves once the burn is sent, mined or not.
  */
 export function submitInvestWithdrawal(
   deps: {
@@ -126,8 +136,10 @@ export function submitInvestWithdrawal(
       await assertRecipientAllowed(screener, recipient)
       const { asset, deployment } = await unwrapRail(chain, request.asset)
       op.describe(fmt(copy.summaryAmount, { amount: assetFigure(amount, asset.decimals, symbol) }))
+      // The burn pays the reviewed fees, so only a relayer that now takes more than the reviewed
+      // tip, or a changed protocol fee, sends the person back to review.
       const fresh = await deps.quotes(request).read()
-      if (investWithdrawFee(fresh) > investWithdrawFee(quote)) {
+      if (fresh.relayerFloor > quote.networkFee || fresh.protocolFee !== quote.protocolFee) {
         throw new WalletError("move.quoteChanged", request.asset)
       }
       const cap = await chain.txAmountCap(asset.held.portal as Address).read()
@@ -174,11 +186,7 @@ export function submitInvestWithdrawal(
             l2Token: asset.l2Token,
             executor: executor as Hex,
           },
-          executorUnwrap: {
-            executor,
-            nonce,
-            wethAdapter: deployment.executor.adapters.weth as Address,
-          },
+          executorUnwrap: { executor, nonce },
         },
         burn: (_record, onTxHash) =>
           token.exitToL1PrivateSponsored(
@@ -223,6 +231,8 @@ export function openInvestWithdrawFlow(
   latest: () => {
     screener: AddressScreener
     symbol: string
+    /** Prices the sheet's withdrawal again, so the review shows what it costs now. */
+    requote(): void
     cancelled(error: unknown): boolean
     failed(error: unknown): void
   },
@@ -238,14 +248,14 @@ export function openInvestWithdrawFlow(
     async confirm(request, quote) {
       if (state.get().phase !== "review") return false
       dispatch({ type: "confirm" })
-      const { screener, symbol, cancelled, failed } = latest()
+      const { screener, symbol, requote, cancelled, failed } = latest()
       const quotes = session.investWithdrawQuote
       try {
         await submitInvestWithdrawal({ session, screener, quotes }, request, quote, symbol)
         return true
       } catch (error) {
         const requoted = error instanceof WalletError && error.code === "move.quoteChanged"
-        if (requoted) quotes(request).refresh()
+        if (requoted) requote()
         else if (!cancelled(error)) failed(error)
         dispatch({ type: "stopped", requoted })
         return false

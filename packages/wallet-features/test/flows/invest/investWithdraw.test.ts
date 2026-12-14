@@ -2,7 +2,6 @@
 import { describe, expect, it } from "vitest"
 import type { Lookup } from "@obsidion/front-core/headless"
 import {
-  investWithdrawFee,
   investWithdrawMax,
   investWithdrawTransition,
   selectInvestWithdrawProblem,
@@ -15,16 +14,10 @@ const CAP = 3n * E18
 const QUOTE: InvestWithdrawQuote = {
   amount: E18,
   networkFee: 30n,
+  relayerFloor: 27n,
   protocolFee: 70n,
   receives: E18 - 100n,
 }
-
-describe("investWithdrawFee", () => {
-  it("adds the protocol fee to the network fee", () => {
-    expect(investWithdrawFee(QUOTE)).toBe(100n)
-    expect(QUOTE.amount - investWithdrawFee(QUOTE)).toBe(QUOTE.receives)
-  })
-})
 
 describe("investWithdrawMax", () => {
   it.each([

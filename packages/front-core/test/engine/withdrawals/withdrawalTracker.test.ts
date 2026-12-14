@@ -291,7 +291,7 @@ describe("withdrawal tracker (chain-watching)", () => {
       expect((await store.get("w1"))?.receivedAmount).toBe("925000")
     })
 
-    it("counts a released unwrap's ETH as what the tip and the fee leave, with no Transfer read", async () => {
+    it("settles a released unwrap with no Transfer read, which would count none of its ETH", async () => {
       const store = await seedStore()
       await store.create({
         ...submittingRecord("w1"),
@@ -300,7 +300,6 @@ describe("withdrawal tracker (chain-watching)", () => {
         executorUnwrap: {
           executor: ("0x" + "e7".repeat(20)) as Address,
           nonce: ("0x" + "77".repeat(32)) as Hex,
-          wethAdapter: ("0x" + "ad".repeat(20)) as Address,
         },
       })
       await store.apply("w1", {
@@ -324,7 +323,7 @@ describe("withdrawal tracker (chain-watching)", () => {
 
       const done = (await store.get("w1"))!
       expect(done.phase).toBe("done")
-      expect(done.receivedAmount).toBe(String(1_000_000n - 100n - 7n))
+      expect(done.receivedAmount).toBeUndefined()
       expect(reader.receivedIn).not.toHaveBeenCalled()
     })
 

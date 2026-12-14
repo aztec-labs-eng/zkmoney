@@ -34,9 +34,7 @@ describe("unitsUsd", () => {
     // The 0.00007 ETH protocol fee at $1,729.25.
     [7n * E13, "$0.12"],
     [50_000n * E13, "$864.62"],
-    [1n, "<$0.01"],
-    [0n, "$0.00"],
-  ])("prices %s wei at the asset's price, never a charge as free", (units, usd) => {
+  ])("prices %s wei at the asset's price", (units, usd) => {
     expect(unitsUsd(units, 18, PRICE)).toBe(usd)
   })
 

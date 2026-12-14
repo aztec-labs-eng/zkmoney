@@ -420,7 +420,6 @@ describe("rebuildWithdrawals", () => {
 
   it("rebuilds an unwrap as a withdrawal to the address its route pays, with its fee", async () => {
     const store = await newStore()
-    const wethAdapter = getAddress(`0x${"ad".repeat(20)}`)
     const [unwrap] = EVENTS
     await rebuildWithdrawals({
       now: () => Date.now(),
@@ -430,7 +429,7 @@ describe("rebuildWithdrawals", () => {
           ...unwrap!,
           l1Recipient: EXECUTOR,
           withdrawalFee: 7n,
-          executorUnwrap: { recipient: RECIPIENT, wethAdapter, fee: 7n, nonce: NONCE },
+          executorUnwrap: { recipient: RECIPIENT, fee: 7n, nonce: NONCE },
         },
       ]),
       store,
@@ -443,7 +442,7 @@ describe("rebuildWithdrawals", () => {
       recipient: RECIPIENT,
       relayerTip: TIP.toString(),
       withdrawalFee: "7",
-      executorUnwrap: { executor: EXECUTOR, nonce: NONCE, wethAdapter },
+      executorUnwrap: { executor: EXECUTOR, nonce: NONCE },
     })
     expect(withdrawalRecipients(record)).toEqual({
       release: EXECUTOR,

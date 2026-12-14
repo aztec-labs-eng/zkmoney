@@ -199,13 +199,16 @@ describe("withdrawals", () => {
     expect(only({ items: [withdrawal(extra)] })?.type).toBe(type)
   })
 
-  it("counts an unwrap in ETH, the coin it pays", () => {
-    const unwrap = { executor: "0xe7", nonce: "0x77", wethAdapter: "0xad" } as never
-    expect(
-      only({ items: [withdrawal({ tokenSymbol: "WETH", executorUnwrap: unwrap })] }),
-    ).toMatchObject({
-      sent: { amount: "9.5", currency: "ETH" },
-      fee: { amount: "0.5", currency: "ETH" },
+  it("counts a released unwrap in ETH, as what its tip and fee leave of the burn", () => {
+    const unwrap = withdrawal({
+      tokenSymbol: "WETH",
+      executorUnwrap: { executor: "0xe7", nonce: "0x77" },
+      withdrawalFee: parseUnits("0.25", 18).toString(),
+      receivedAmount: undefined,
+    })
+    expect(only({ items: [unwrap] })).toMatchObject({
+      sent: { amount: "9.25", currency: "ETH" },
+      fee: { amount: "0.75", currency: "ETH" },
     })
   })
 

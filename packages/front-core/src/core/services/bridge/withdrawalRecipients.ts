@@ -30,7 +30,6 @@ export function withdrawalRecipients(record: WithdrawalRecipientFields): Withdra
   // only address the record still has, rather than showing escrow copy over a recipient address.
   const escrow = record.swapOutput ? record.swapEscrow : undefined
   return {
-    // An unwrap's burn pays the executor, which pays the recipient in the same release.
     release: escrow ?? record.executorUnwrap?.executor ?? record.recipient,
     final: record.recipient,
     viaEscrow: escrow !== undefined,

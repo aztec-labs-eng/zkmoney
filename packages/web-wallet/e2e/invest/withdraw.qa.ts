@@ -34,7 +34,6 @@ interface StoredWithdrawal {
   phase: string
   relayerTip?: string
   withdrawalFee?: string
-  receivedAmount?: string
 }
 
 const shot = (page: Page, name: string, fullPage = false) =>
@@ -95,7 +94,7 @@ test("Invest withdraws ETH to an Ethereum address, less the tip and the protocol
   await shot(page, "invest-after-withdraw.png", true)
 
   // The relayer releases the burn once its block is proven: the recipient's ether rises by what
-  // the record says it kept, and the fee jar's WETH by the protocol fee.
+  // the record's tip and fee leave, and the fee jar's WETH by the protocol fee.
   const mine = pacedMiner()
   const withdrawals = () => readAccountRecords<StoredWithdrawal>(page, "withdrawals")
   await expect
@@ -110,7 +109,6 @@ test("Invest withdraws ETH to an Ethereum address, less the tip and the protocol
   const [record] = await withdrawals()
   expect(record!.withdrawalFee).toBe(PROTOCOL_FEE.toString())
   const received = WITHDRAWN - PROTOCOL_FEE - BigInt(record!.relayerTip!)
-  expect(record!.receivedAmount).toBe(received.toString())
   expect(l1Balance(RECIPIENT) - etherBefore).toBe(received)
   expect(l1Balance(feeJar, weth) - jarBefore).toBe(PROTOCOL_FEE)
 
@@ -140,7 +138,7 @@ test("Invest withdraws ETH to an Ethereum address, less the tip and the protocol
   await shot(page, "portfolio-after-withdraw.png", true)
 
   // A new device: the same passkey, nothing local. It rebuilds the withdrawal from the burn's memo
-  // and route, with its fee and what the recipient received, and counts it in ETH.
+  // and route, with its tip and its fee, and counts it in ETH.
   await mineBlocks(2)
   await wipeBrowserData(context, page)
   forwardBrowserProblems(page, "new device")
@@ -158,11 +156,7 @@ test("Invest withdraws ETH to an Ethereum address, less the tip and the protocol
       },
       { ...CHAIN_READ_POLL, timeout: 900_000 },
     )
-    .toMatchObject({
-      relayerTip: record!.relayerTip,
-      withdrawalFee: PROTOCOL_FEE.toString(),
-      receivedAmount: received.toString(),
-    })
+    .toMatchObject({ relayerTip: record!.relayerTip, withdrawalFee: PROTOCOL_FEE.toString() })
   await navigateTo(page, "Activity")
   await expect(row).toContainText("-0.1 ETH", { timeout: 60_000 })
   await shot(page, "activity-new-device.png", true)
