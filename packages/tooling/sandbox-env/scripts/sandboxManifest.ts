@@ -208,7 +208,8 @@ function stablecoinContracts(bridge: SandboxBridgeOutputs): Record<string, strin
   }
 }
 
-const bridgeId = (key: string, label: string): string => `brg-${key}-${label}`
+/** The ID of the bridge on row `key` of the deployment `label`. */
+export const bridgeId = (key: string, label: string): string => `brg-${key}-${label}`
 
 const feeTokenBridgeOf = (outputs: OxideSandboxOutputs): SandboxBridgeOutputs => ({
   key: outputs.bridgeKey,

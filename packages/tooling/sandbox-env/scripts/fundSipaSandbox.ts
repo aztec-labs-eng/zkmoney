@@ -19,6 +19,7 @@ import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { readDepositFee, resolveSipaAddress, sendEmptyTxs } from "@obsidion/sdk"
 import { createAztecDeploymentWallet } from "./deploySandboxOxide.js"
+import { isDeploymentWeth, wrapEth } from "./lib/sandboxWeth.js"
 import { readSandboxManifest, sandboxPortal, sandboxTuple } from "./sandboxManifest.js"
 import { SANDBOX_MANIFEST_PATH } from "./sandboxPaths.js"
 
@@ -39,6 +40,7 @@ const tokenAbi = parseAbi([
   "function decimals() view returns (uint8)",
   "function symbol() view returns (string)",
 ])
+const portalAbi = parseAbi(["function TX_AMOUNT_CAP() view returns (uint256)"])
 
 function env(name: string, fallback = ""): string {
   return process.env[name] || fallback
@@ -59,7 +61,8 @@ Options:
   --amount <amount>         Human token amount, using token decimals (default: 1000)
   --asset <symbol|address>  The row whose token to send, by its token's symbol or address, e.g.
                             "sUSDS" (default: the pinned bridge's). sUSDS is minted as USDS and
-                            deposited into the vault for the SIPA.
+                            deposited into the vault for the SIPA. WETH is wrapped from the
+                            token owner's ETH.
   --manifestPath <path>     Sandbox manifest file (default: ${SANDBOX_MANIFEST_PATH})
   --portal <address>        Deployment to fund (default: OXIDE_PORTAL, else the pin the sandbox
                             oxide deploy wrote to oxide-relayer/.env.sandbox)
@@ -172,10 +175,11 @@ async function main(): Promise<void> {
     throw new Error(`expected local sandbox chainId 31337 at ${l1RpcUrl}, got ${chainId}`)
   }
 
-  const token = (await rowBridge(publicClient, manifest, portal, values.asset))
-    .underlying as Address
+  const { deployment } = pinnedOxideDeployment(manifest, { portal })
+  const row = await rowBridge(publicClient, manifest, portal, values.asset)
+  const token = row.underlying as Address
   const sipaAddress = tag ? await resolveTag(publicClient, tuple, tag) : (sipa as Address)
-  const [symbol, decimals, fee, beforeBalance] = await Promise.all([
+  const [symbol, decimals, fee, beforeBalance, txAmountCap] = await Promise.all([
     publicClient.readContract({ address: token, abi: tokenAbi, functionName: "symbol" }),
     publicClient.readContract({ address: token, abi: tokenAbi, functionName: "decimals" }),
     readDepositFee(publicClient as never, {
@@ -189,8 +193,23 @@ async function main(): Promise<void> {
       functionName: "balanceOf",
       args: [sipaAddress],
     }),
+    publicClient.readContract({
+      address: row.portal as Address,
+      abi: portalAbi,
+      functionName: "TX_AMOUNT_CAP",
+    }),
   ])
   const amount = parseUnits(amountText, decimals)
+  // A sweep credits the whole balance less the fee, and the Portal refuses a credit above its cap.
+  if (beforeBalance + amount > txAmountCap + fee) {
+    throw new Error(
+      `${formatUnits(
+        beforeBalance + amount,
+        decimals,
+      )} ${symbol} in the SIPA is above what one sweep can deposit, ` +
+        `${formatUnits(txAmountCap + fee, decimals)} ${symbol}; choose a smaller amount`,
+    )
+  }
   if (!values.allowBelowFee && amount <= fee) {
     throw new Error(
       `amount ${formatUnits(amount, decimals)} ${symbol} is at/below deposit fee ` +
@@ -207,13 +226,12 @@ async function main(): Promise<void> {
   console.log(`  fee floor:  ${formatUnits(fee, decimals)} ${symbol}`)
   console.log(`  balance:    ${formatUnits(beforeBalance, decimals)} ${symbol}`)
 
-  const { mintHash, transferHash } = await send(
-    publicClient,
-    walletClient,
-    token,
-    sipaAddress,
-    amount,
-  )
+  // WETH has no mint: the token owner wraps its ETH.
+  const { mintHash, transferHash } = isDeploymentWeth(deployment, token)
+    ? await wrapEth({ l1RpcUrl, senderKey: privateKey, weth: token, amount, to: sipaAddress }).then(
+        (sent) => ({ mintHash: sent.wrapHash, transferHash: sent.transferHash }),
+      )
+    : await send(publicClient, walletClient, token, sipaAddress, amount)
 
   const afterBalance = await publicClient.readContract({
     address: token,
