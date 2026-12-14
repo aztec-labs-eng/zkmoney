@@ -1,4 +1,4 @@
-import { ActivityFeedRow, GradientInitialAvatar } from "@obsidion/web-ds"
+import { ActivityFeedRow, GradientInitialAvatar, type StatusLabel } from "@obsidion/web-ds"
 import type { FeedItem, MoveItem } from "@obsidion/front-core"
 import { useEnsName, useStore } from "@obsidion/front-core/react"
 import { localDay } from "@obsidion/wallet-features/dateLabels"
@@ -86,11 +86,15 @@ const ARIA: Record<FeedItem["kind"], string> = {
   registration: rowCopy.aria.registration,
 }
 
+/** The status of a deposit, withdrawal or move that needs recovering; its tile takes the warning badge. */
+const NEEDS_RECOVERY = "Needs recovery" satisfies StatusLabel
+
 function Entry({ item, words, type }: { item: FeedItem; words: EntryWords; type: ActivityType }) {
   const { open, actions } = useRowBehavior(item)
   const compact = useCompactLayout()
   const status = activityStatus(item)
   const inline = !compact && actions.length > 0 ? actions : undefined
+  const recovery = words.label === NEEDS_RECOVERY
   return (
     <ActivityFeedRow
       title={words.title}
@@ -112,7 +116,7 @@ function Entry({ item, words, type }: { item: FeedItem; words: EntryWords; type:
       icon={GLYPH[type]}
       leading={words.coin ? <CoinIcon token={{ icon: words.coin }} size={40} /> : undefined}
       badge={
-        words.badge?.state ??
+        (recovery ? "recovery" : words.badge?.state) ??
         (status === "failed"
           ? "failed"
           : words.sweep
@@ -122,7 +126,7 @@ function Entry({ item, words, type }: { item: FeedItem; words: EntryWords; type:
           : undefined)
       }
       badgeLabel={
-        words.badge?.label ??
+        (recovery ? NEEDS_RECOVERY : words.badge?.label) ??
         (status === "failed"
           ? copy.status.failed
           : words.sweep

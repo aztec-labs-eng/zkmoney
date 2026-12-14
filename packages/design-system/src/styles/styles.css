@@ -78,7 +78,7 @@
   --glass-secondary-tint: var(--surface-strong); /* the "secondary" capsule's fill */
   /* The pinned top bar's glass once the page slides under it: a phone's, and a desktop's lighter one. */
   --glass-header: rgba(var(--canvas-rgb), 0.6);
-  --glass-header-desktop: rgba(var(--canvas-rgb), 0.15);
+  --glass-header-desktop: rgba(var(--canvas-rgb), 0.5);
   --brand-disabled-base: var(
     --palette-neutral-800
   ); /* under a disabled brand-gradient button's dimmed gradient */
@@ -106,7 +106,7 @@
   --surface-segment-selected: rgba(var(--ink-rgb), 0.14); /* the selected segment or filter chip */
   --surface-hover: rgba(
     var(--ink-rgb),
-    0.04
+    0.02
   ); /* what a pointer lays over a clickable surface: .zkm-hover */
   --surface-empty: rgba(var(--ink-rgb), 0.02); /* an EmptyState box */
   --surface-empty-icon: rgba(var(--ink-rgb), 0.06); /* the disc behind an EmptyState glyph */
@@ -128,6 +128,8 @@
   --surface-activity-row: var(--surface-card);
   --border-activity-row: var(--surface-card);
   --activity-tile: var(--surface-icon); /* an avatar's default disc */
+  --surface-field-in-block: var(--palette-neutral-850); /* a text box inside a grey block */
+  --border-field-in-block: var(--palette-neutral-700);
   --border-row-divider: var(--palette-neutral-750); /* between the rows of a RowGroup */
   /* The mark on a tile's corner: in progress, failed and waiting (each a fill and its glyph), and the
      ring in the row's own fill that cuts it from the tile. */
@@ -408,6 +410,8 @@
   --surface-activity-row: var(--surface-card);
   --border-activity-row: var(--surface-card);
   --activity-tile: var(--surface-icon);
+  --surface-field-in-block: var(--palette-white);
+  --border-field-in-block: var(--palette-neutral-100);
   --border-row-divider: var(--palette-neutral-100);
   --badge-progress: var(--palette-indigo-100);
   --badge-progress-ink: var(--palette-indigo-600);
@@ -418,7 +422,7 @@
   --glass-tint: rgba(var(--ink-rgb), 0.06);
   --glass-secondary-tint: var(--surface-strong);
   --glass-header: rgba(var(--canvas-rgb), 0.65);
-  --glass-header-desktop: rgba(var(--canvas-rgb), 0.2);
+  --glass-header-desktop: rgba(var(--canvas-rgb), 0.5);
   --brand-disabled-base: var(--palette-white);
   --brand-disabled-text: rgba(var(--ink-rgb), 0.45);
 
@@ -1293,6 +1297,14 @@ button.zkm-glass-circle:disabled {
   min-width: 8px;
 }
 
+/* A grey block gives the text boxes inside it a darker well with an edge, as Paper p-Q-5 1707-1
+   draws Split a bill's amounts, so a box reads against the block's own fill. */
+.zkm-card,
+.zkm-row-group {
+  --field-well: var(--surface-field-in-block);
+  --field-well-edge: var(--border-field-in-block);
+}
+
 /* ---- RowGroup: status rows in one card, Paper p-D-0 224A-4 ---- */
 .zkm-row-group {
   display: flex;
@@ -2044,8 +2056,8 @@ button.zkm-glass-circle:disabled {
   height: 48px;
   padding: 0 16px;
   border-radius: var(--radius-12);
-  background: var(--surface-faint);
-  --field-edge: transparent;
+  background: var(--field-well, var(--surface-faint));
+  --field-edge: var(--field-well-edge, transparent);
 }
 .zkm-field--error .zkm-field__box {
   --field-edge: var(--accent-pink);

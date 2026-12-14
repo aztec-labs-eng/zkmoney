@@ -71,8 +71,8 @@ export interface EntryWords {
   neutral?: true
   /** A deposit that waits on a manual sweep. */
   sweep?: true
-  /** The tile's badge where the state alone does not give it: a delayed move's clock, a stranded one's warning. */
-  badge?: { state: "waiting" | "recovery"; label: string }
+  /** The tile's badge where the state alone does not give it: a delayed move's clock. */
+  badge?: { state: "waiting"; label: string }
 }
 
 /** What the words read beyond the item. */
@@ -141,12 +141,7 @@ export function moveWords(
         : status?.kind === "stranded"
         ? moveRowCopy.stranded
         : undefined,
-    badge:
-      status?.kind === "stranded"
-        ? { state: "recovery", label: moveRowCopy.stranded }
-        : status?.kind === "delayed"
-        ? { state: "waiting", label: moveCopy.delayed }
-        : undefined,
+    badge: status?.kind === "delayed" ? { state: "waiting", label: moveCopy.delayed } : undefined,
     detail: route || (into ? copy.move.movedFromWallet : copy.move.movedToWallet),
     note: move.recoveredTo
       ? fmt(moveCopy.recoveredTo, { address: shortL1Addr(move.recoveredTo) })

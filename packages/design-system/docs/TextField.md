@@ -22,7 +22,7 @@ keyboard focus indicator: `SearchField` draws it, and any other text box gets it
 
 Every input draws its resting edge the same way: an inset 1px shadow in the `--field-edge` color,
 never a border, from the one shared rule in `styles.css` that covers `TextField`'s box,
-`SearchField` and every `zkm-field-focus` box. An input has no edge at rest, as Paper draws it: `TextField`'s box and the deposit amount set `--field-edge` to transparent, and a box that needs an edge sets its own, as the side navigation's search field does. Focus adds the ring outside the box, so a focused input keeps its size. A box in the error or valid state
+`SearchField` and every `zkm-field-focus` box. An input has no edge at rest, as Paper draws it: `TextField`'s box and the deposit amount set `--field-edge` to transparent, and a box that needs an edge sets its own, as the side navigation's search field does. Inside a grey block (`Card`, `RowGroup`, the wallet's `ww-contacts__group`) the box is a darker well with an edge, as Paper p-Q-5 1707-1 draws Split a bill's amounts: the block sets `--field-well` to `--surface-field-in-block` and `--field-well-edge` to `--border-field-in-block`, and the box reads them. Focus adds the ring outside the box, so a focused input keeps its size. A box in the error or valid state
 keeps its pink or green edge inside the ring.
 
 The label above the box takes the field label tokens in `styles.css`: `--field-label-size` (12px),

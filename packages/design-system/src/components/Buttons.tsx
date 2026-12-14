@@ -245,7 +245,7 @@ export function HomeQuickActionsRow({ actions, size = "md", className }: HomeQui
             <Icon
               name={a.icon}
               size={size === "lg" ? 32 : 26}
-              color={a.disabled ? "var(--brand-disabled-text)" : "var(--text-secondary)"}
+              color={a.disabled ? "var(--brand-disabled-text)" : "var(--text-primary)"}
             />
           </span>
           <span className="zkm-quick-action__caption">{a.title}</span>

@@ -14,7 +14,8 @@ positioned tile. Every state has the same size and ring, and its glyph is Paper'
 - `waiting`: the clock in `--tile-wait` on `--badge-waiting`, while an entry waits on the user or
   the network, such as a deposit that needs a manual sweep or a delayed Savings move.
 - `recovery`: a 12px warning triangle in `--badge-failed-ink` on the `--badge-failed` tint, for an
-  entry that needs recovering, such as a stranded Savings move ("Needs recovery").
+  entry that needs recovering: any deposit, withdrawal or Savings move whose status reads "Needs
+  recovery".
 - `brand`: a 12px direction `icon` on the brand gradient, on a cross-chain avatar ("tray-withdraw"
   for a withdrawal to Ethereum).
 
