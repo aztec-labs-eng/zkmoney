@@ -532,9 +532,19 @@ describe("transferEvents", () => {
     await h.pass({ full: true })
     expect(readSnapshot.mock.calls).toEqual([
       [1, 10_001, { fresh: true }],
-      [10_001, 20_001, { assumeSynced: true }],
-      [20_001, 25_001, { assumeSynced: true }],
+      [10_001, 20_001, { fresh: false }],
+      [20_001, 25_001, { fresh: false }],
     ])
+  })
+
+  it("reads at head on the first pass after the boot's hold, though head is under a step past it", async () => {
+    let head = 1_000
+    const read = vi.fn(async () => ({ events: [], balances: {}, anchorBlock: 1_000 }))
+    const h = harness({ head: () => head, events: [], readSnapshot: read })
+    await h.pass({ holdAnchor: true })
+    head = 1_001
+    await h.pass()
+    expect(read).toHaveBeenLastCalledWith(expect.any(Number), head + 1, { fresh: true })
   })
 
   it.each([
@@ -554,7 +564,7 @@ describe("transferEvents", () => {
     vi.setSystemTime(Date.now() + waitMs)
     head = next
     await h.pass()
-    expect(read).toHaveBeenLastCalledWith(expect.any(Number), head + 1, undefined)
+    expect(read).toHaveBeenLastCalledWith(expect.any(Number), head + 1, { fresh: true })
   })
 
   it("leaves no read due after a pass that deferred an event, so the Task retries on its cadence", async () => {
