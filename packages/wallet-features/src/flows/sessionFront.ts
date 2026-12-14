@@ -921,6 +921,7 @@ export function sessionFront(
       wallet,
       keys: sipaKeys,
       discovery: sipaDiscovery,
+      deployments,
       identity: session.identity,
       railPending,
       wakeBroadcasts,
