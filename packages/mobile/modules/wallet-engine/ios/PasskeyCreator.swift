@@ -11,8 +11,8 @@ final class PasskeyCreator {
   static let unverifiedDomain = #"{"refused":"unverified"}"#
 
   /// Runs a request the user has just confirmed, during which the page may create one passkey and
-  /// read it once. Gives the page's reply, the passkey it created, and whether iOS refused it
-  /// because it has not verified the passkey domain for this app. One at a time.
+  /// read it once. Gives the page's reply, the passkey it created, and whether iOS refused to
+  /// create it, as it has not verified the passkey domain for this app. One at a time.
   func approving(_ request: () async throws -> String) async throws -> (
     reply: String, created: Data?, unverified: Bool
   ) {

@@ -3,7 +3,8 @@ import Foundation
 /// The leave a sign-up the user has just confirmed gives the page: create one passkey, then read
 /// that passkey's PRF once (internal-docs/mobile/README.md, "Creating a passkey"). It uses
 /// Foundation alone, so a test drives it on virtual time. Android's `PasskeyCreator.kt` follows the
-/// same rule.
+/// same rule. It also marks a request whose passkey iOS refused to create for an unverified passkey
+/// domain, which only iOS reports.
 @MainActor
 final class PasskeyLeave {
   /// The page asks for the passkey as soon as the request starts, and for the read as soon as the
@@ -18,7 +19,7 @@ final class PasskeyLeave {
     /// The passkey the request created: the only one its read may name.
     fileprivate var created: Data?
     fileprivate var read = false
-    /// iOS refused the request's passkey: it has not verified the passkey domain for this app.
+    /// iOS refused to create the request's passkey, as it has not verified the passkey domain.
     fileprivate var unverified = false
 
     fileprivate init(until: Date) {
@@ -34,7 +35,7 @@ final class PasskeyLeave {
   }
 
   /// Runs a request the user has just confirmed, and gives its reply, the passkey it created, and
-  /// whether iOS refused that passkey because it has not verified the passkey domain. One at a time.
+  /// whether iOS refused to create it, as it has not verified the passkey domain. One at a time.
   func approving(_ request: () async throws -> String) async throws
     -> (reply: String, created: Data?, unverified: Bool)
   {
@@ -55,8 +56,8 @@ final class PasskeyLeave {
     return approval
   }
 
-  /// iOS refused `approval`'s passkey before any sheet came up, as it has not verified the passkey
-  /// domain for this app.
+  /// iOS refused to create `approval`'s passkey before any sheet came up, as it has not verified
+  /// the passkey domain for this app.
   func unverified(_ approval: Approval) {
     approval.unverified = true
   }
