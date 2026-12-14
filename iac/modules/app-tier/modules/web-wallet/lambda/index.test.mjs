@@ -433,9 +433,10 @@ test("each tier's seeded prices route admits the wallet's three reads", async ()
     ),
     "utf8",
   )
-  const charts = [...wallet.matchAll(/span: (\d+), period: "(\w+)"/g)].map(
-    ([, span, period]) => ({ span, period }),
-  )
+  const charts = [...wallet.matchAll(/span: (\d+), period: "(\w+)"/g)].map(([, span, period]) => ({
+    span,
+    period,
+  }))
   assert.ok(charts.length > 0, "no chart period read from assetPrices.ts")
   const manifest = JSON.parse(
     readFileSync(new URL("../../../../../secrets/manifest.json", import.meta.url), "utf8"),
