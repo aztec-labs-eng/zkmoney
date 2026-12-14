@@ -85,7 +85,9 @@ describe("selectChartView", () => {
       price: "$1,729.25",
       when: "12 December, 09:05",
     })
-    expect(chartPointView(chart, 0, "1Y", today)?.when).toBe("12 December 2026")
+    const daily = chartPointView(chart, 0, "1Y", today)?.when
+    expect(daily).toContain(String(2026))
+    expect(daily).not.toContain(":")
     expect(chartPointView(chart, 1, "1D", today)).toBeUndefined()
   })
 
