@@ -49,7 +49,7 @@ On 2026-11-17, Théo's Pixel 7a (Android 16) signed in on staging with a staging
 
 ## Creating a passkey
 
-The module creates a passkey under the iOS module's rules ([creating a passkey](./README.md#creating-a-passkey)), in `PasskeyCreator.kt`. A screen sends `createPasskey` through `requestCreating`, which accepts no other method. While that request runs, the page may ask for one passkey within two minutes, and only while the app's activity is in front. If the creation gave no PRF outputs, the page may then read that passkey's PRF once. Kotlin refuses a second request while one runs, a read of any other passkey, and a creation or a read at any other time.
+The module creates a passkey under the iOS module's rules ([creating a passkey](./README.md#creating-a-passkey)), in `PasskeyCreator.kt`. The sign-up screen sends `signUp` through `requestCreating`, which also accepts `createPasskey` and nothing else. While that request runs, the page may ask for one passkey within two minutes, and only while the app's activity is in front. If the creation gave no PRF outputs, the page may then read that passkey's PRF once, within two minutes of the creation. The page asks for the read as the creation's sheet goes, so the read waits for the app's activity to be resumed, as a payment's signature does ([signing a payment](#signing-a-payment)). Kotlin refuses a second request while one runs, a read of any other passkey, a read whose request ended while it waited, and a creation or a read at any other time.
 
 - **Kotlin picks what the passkey is created with.** It picks a random 32-byte challenge, and takes the domain and both PRF salts from `passkey.json`, as for a sign-in. The page writes only the name and the handle. Kotlin asks Credential Manager with a `CreatePublicKeyCredentialRequest` in WebAuthn JSON: user verification required, a platform authenticator only, a discoverable passkey, ES256 alone and no attestation, as the web wallet asks. The salts go under `extensions.prf.eval`. Android needs a name to show for the domain, and iOS asks with none, so the name is the domain itself.
 - **The answer goes to the page as the reply to its own message**, never through the app's JavaScript. Kotlin turns the attestation object and the client data from base64url into hex. The credential id stays base64url. The PRF outputs come from `clientExtensionResults.prf.results`. The attachment is included when Android names one.
@@ -58,12 +58,12 @@ The module creates a passkey under the iOS module's rules ([creating a passkey](
 - **A closed sheet creates nothing.** Kotlin replies `null`, and the page ends the request as `aborted`.
 - **A release build refuses `signIn` and `createPasskeyFromRecord`** through the plain `request`, so its JavaScript never carries a passkey's answer.
 
-No screen calls `requestCreating` yet. On 2026-11-17, a debug build on Théo's Pixel 7a, signed with the staging key, created a passkey through it, called by hand from Metro's inspector. One sheet came up, so Google Password Manager gives the PRF outputs at creation. The page accepted the answer, so passkey-web's route, provider, backup and PRF checks passed.
+On 2026-11-17, a debug build on Théo's Pixel 7a, signed with the staging key, created a passkey through it, called by hand from Metro's inspector. One sheet came up, so Google Password Manager gives the PRF outputs at creation. The page accepted the answer, so passkey-web's route, provider, backup and PRF checks passed.
 
-These have not run on a phone:
+These have not run on an Android phone:
 
 - **The PRF read**, which runs only when a creation gives no PRF outputs. The person then confirms a second time.
-- **A sign-up and a payment with the new passkey.** No screen asks for a passkey, and nothing opens an account with it ([what the app does](./README.md#what-the-app-does)).
+- **A sign-up and a payment with the new passkey.**
 
 A failed creation leaves the passkey on the phone, where the person deletes it in their passkey provider, such as Google Password Manager. passkey-web's phone route refuses a new passkey whose answer names no attachment, and that passkey stays on the phone too.
 

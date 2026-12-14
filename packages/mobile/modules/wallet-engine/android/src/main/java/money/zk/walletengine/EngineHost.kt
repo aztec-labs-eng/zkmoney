@@ -298,7 +298,7 @@ internal class EngineHost(activity: Activity) {
         creator.create(text, activity, activity.applicationContext)
       }
       kind == "read" && text != null -> respond(answer) {
-        creator.read(text, activity, activity.applicationContext)
+        creator.read(text, { activity }, activity.applicationContext)
       }
       kind == "storeKey" -> runCatching { storeKey.read() }
         .onSuccess { answer(it, null) }
