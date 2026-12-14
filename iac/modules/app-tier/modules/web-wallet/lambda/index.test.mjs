@@ -373,6 +373,17 @@ test("a GET's failed answer is passed on and kept for five seconds, so a throttl
   assert.equal(sent.length, 2)
 })
 
+test("an upstream that never answers is a failed answer, kept like one", async () => {
+  const { handler, sent } = load(() => Promise.reject(new Error("timeout")))
+  const path = `/svc/prices/prices/current/${COIN}`
+
+  const response = await get(handler, path)
+  assert.equal(response.statusCode, 502)
+  assert.equal(response.body, '{"error":"prices upstream"}')
+  assert.deepEqual(await get(handler, path), response)
+  assert.equal(sent.length, 1)
+})
+
 test("an upstream answer that is not JSON never reaches the browser", async () => {
   const html = (status) => () =>
     new Response("<script>alert(1)</script>", { status, headers: { "content-type": "text/html" } })
@@ -422,9 +433,10 @@ test("each tier's seeded prices route admits the wallet's three reads", async ()
     ),
     "utf8",
   )
-  const charts = [...wallet.matchAll(/span: (\d+), period: "(\w+)"/g)].map(
-    ([, span, period]) => ({ span, period }),
-  )
+  const charts = [...wallet.matchAll(/span: (\d+), period: "(\w+)"/g)].map(([, span, period]) => ({
+    span,
+    period,
+  }))
   assert.ok(charts.length > 0, "no chart period read from assetPrices.ts")
   const manifest = JSON.parse(
     readFileSync(new URL("../../../../../secrets/manifest.json", import.meta.url), "utf8"),

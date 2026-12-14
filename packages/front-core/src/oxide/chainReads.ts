@@ -35,6 +35,9 @@ import { sipaIntentName, type SipaRecordRoute } from "./sipaRoute"
  */
 const TERMS_RETRY_MS = 15_000
 
+/** How a failed read of the Invest assets backs off, so Total value comes back after an RPC blip. */
+const SPOT_ASSETS_RETRY = { baseMs: 1_000, maxMs: 30_000 }
+
 /** A holding's price, with the holding. */
 export type SavingsPrice = HoldingPrice & { holding: Holding }
 
@@ -180,6 +183,7 @@ export function createChainReads(
           return { ...holding, decimals, txAmountCap }
         }),
       ),
+    retry: SPOT_ASSETS_RETRY,
   })()
   const holdingPrice = holdingPrices(query, client, now)
   const savingsPrices = query<[], readonly SavingsPriceRead[]>("savingsPrices", {
