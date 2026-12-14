@@ -22,6 +22,7 @@ const FORWARDED_DOCS = [
   "limits",
   "trust",
   "privacy",
+  "privacy-hygiene",
   "exit",
   "upgrades",
   "glossary",
