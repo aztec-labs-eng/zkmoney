@@ -10,6 +10,7 @@ import { showDrafts } from "../src/env"
 import type { FaqEntry } from "../src/faq"
 
 const CONTENT_DIR = fileURLToPath(new URL("../content", import.meta.url))
+const STATIC_DIR = fileURLToPath(new URL("../static", import.meta.url))
 
 /** The FAQ route and its sidebar entry exist only while this build renders at least one entry. */
 const FAQ_LIVE = faqVisible(CONTENT_DIR, { showDrafts: showDrafts(process.env) })
@@ -197,7 +198,9 @@ describe("the markdown", () => {
   it("has no internal link that leads nowhere", () => {
     for (const page of committed) {
       for (const [, link] of markdownOf(page.id).matchAll(/\]\((\/[^)\s#]*)[^)\s]*\)/g)) {
-        expect(pathsToIds.has(link), `${page.path} links to ${link}`).toBe(true)
+        const doc = pathsToIds.has(link)
+        const asset = existsSync(join(STATIC_DIR, link))
+        expect(doc || asset, `${page.path} links to ${link}`).toBe(true)
       }
     }
   })
