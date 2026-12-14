@@ -20,7 +20,7 @@ const CHART_POINTS: Readonly<
   "1Y": { span: 52, period: "1w", seconds: 604_800 },
 }
 
-/** The source keeps an answer for an hour by its URL, so a change read names its minute. */
+/** The seconds a change read's time is rounded down to. */
 const DAY_CHANGE_STEP_S = 60
 
 /** No token is worth this many dollars: a figure past it is not a price. */
@@ -61,6 +61,14 @@ function usdPrice(price: unknown, at: unknown, coin: string): AssetPrice {
   return { usd, at }
 }
 
+/** A coin's answer as its fields: the source may answer anything under a coin's id. */
+function fieldsOf(answer: unknown, coin: string): Record<string, unknown> {
+  if (typeof answer !== "object" || answer === null) {
+    throw unavailable(`${coin}: answer ${String(answer)}`)
+  }
+  return answer as Record<string, unknown>
+}
+
 /**
  * DefiLlama's coins API at `baseUrl`, which is the wallet's own `/svc/prices` proxy on a deployed
  * page. A coin it does not price, and any answer it cannot read, is `price.unavailable`. The source
@@ -89,10 +97,7 @@ export function defillamaPrices(
   }
   return {
     async price(coin, signal) {
-      const read = (await coinOf(`/prices/current/${coin}`, coin, signal)) as {
-        price?: unknown
-        timestamp?: unknown
-      }
+      const read = fieldsOf(await coinOf(`/prices/current/${coin}`, coin, signal), coin)
       return usdPrice(read.price, read.timestamp, coin)
     },
     async dayChange(coin, signal) {
@@ -107,7 +112,7 @@ export function defillamaPrices(
       const { span, period, seconds: step } = CHART_POINTS[timeframe]
       const start = seconds(step) - (span - 1) * step
       const path = `/chart/${coin}?period=${period}&span=${span}&start=${start}`
-      const { prices } = (await coinOf(path, coin, signal)) as { prices?: unknown }
+      const { prices } = fieldsOf(await coinOf(path, coin, signal), coin)
       if (!Array.isArray(prices) || prices.length === 0) throw unavailable(`${coin}: no chart`)
       return prices.map((point: { price?: unknown; timestamp?: unknown } | null) =>
         usdPrice(point?.price, point?.timestamp, coin),

@@ -28,11 +28,6 @@ const ROUTES = {
     query: { period: "24h|1h", span: "[0-9]{1,3}", start: "[0-9]{10}" },
     cacheSeconds: 60,
   },
-  keyed: {
-    upstream: "https://keyed.test",
-    get: ["/x"],
-    headers: { "x-api-key": "PREDICATE_API_KEY" },
-  },
 }
 const PARAMS = {
   PROXY_ROUTES: JSON.stringify(ROUTES),
@@ -327,14 +322,6 @@ test("a GET reaches the upstream with the query it keeps and no viewer header", 
   )
   assert.deepEqual(sent, [
     { url: `https://prices.test/chart/${COIN}?period=1h&span=24&start=1797170400`, headers: {} },
-  ])
-})
-
-test("a GET route sends its own credential", async () => {
-  const { handler, sent } = load(priced)
-  await get(handler, "/svc/keyed/x")
-  assert.deepEqual(sent, [
-    { url: "https://keyed.test/x", headers: { "x-api-key": PARAMS.PREDICATE_API_KEY } },
   ])
 })
 

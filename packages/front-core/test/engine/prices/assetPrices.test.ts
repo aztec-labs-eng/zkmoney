@@ -103,6 +103,18 @@ describe("defillamaPrices", () => {
     ).rejects.toMatchObject(unavailable)
   })
 
+  it.each([null, 7, "n/a"])(
+    "fails as price.unavailable when the source answers %j for the coin",
+    async (answer) => {
+      const chart = `/chart/${COIN}?period=1h&span=24&start=1797170400`
+      const answers = { [`/prices/current/${COIN}`]: coins(answer), [chart]: coins(answer) }
+      const unavailable = { code: "price.unavailable" }
+
+      await expect(reads(answers).price(COIN, signal)).rejects.toMatchObject(unavailable)
+      await expect(reads(answers).chart(COIN, "1D", signal)).rejects.toMatchObject(unavailable)
+    },
+  )
+
   it("fails as price.unavailable on a chart with no points, or one bad point", async () => {
     const path = `/chart/${COIN}?period=1h&span=24&start=1797170400`
     const bad = [{ timestamp: 1, price: 1 }, { timestamp: 2 }]

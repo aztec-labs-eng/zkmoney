@@ -8,7 +8,7 @@
 //     "<name>": {
 //       "upstream": "https://…",              // base URL, no trailing slash
 //       "paths": ["/v2/attestation", …],      // exact-path allowlist of POSTs under /svc/<name>
-//       "headers": { "x-api-key": "SOME_KEY" }, // values NAME sibling params in the bundle
+//       "headers": { "x-api-key": "SOME_KEY" }, // a POST's; values NAME sibling params in the bundle
 //       "get": ["/chart/[a-z]+:0x…", …],      // patterns of the GETs under /svc/<name>
 //       "query": { "period": "1h|1d", … },    // the query parameters a GET keeps, each by its pattern
 //       "cacheSeconds": 60                    // how long a GET's 200 answer is kept
@@ -21,8 +21,8 @@
 // Function URL is not a basic-auth bypass.
 //
 // A GET reads public JSON from a third party, such as a token's price. Its upstream sees no viewer
-// header, so it cannot tell one person from another, and this instance answers a repeated GET from
-// memory for `cacheSeconds`. Each pattern must match the whole path or value.
+// header and no credential, so it cannot tell one person from another, and this instance answers a
+// repeated GET from memory for `cacheSeconds`. Each pattern must match the whole path or value.
 //
 // Upstream headers are rebuilt from scratch, so no viewer header reaches an upstream unless it is
 // copied below. The origin request policy adds every CloudFront viewer location header; only the
@@ -87,7 +87,7 @@ const anchored = (pattern) => new RegExp(`^(?:${pattern})$`);
 // A GET the route's patterns allow, with the query parameters the route names, each of which must
 // match its own pattern. The answer is the upstream's JSON and nothing else: this origin serves the
 // wallet, so an upstream's HTML must never reach a browser from it.
-async function get(route, params, name, subpath, query) {
+async function get(route, name, subpath, query) {
   const kept = [];
   for (const [key, pattern] of Object.entries(route.query ?? {})) {
     const value = query?.[key];
@@ -100,14 +100,7 @@ async function get(route, params, name, subpath, query) {
   const held = answers.get(url);
   if (held && Date.now() - held.at < maxAge * 1000) return held.answer;
 
-  const headers = {};
-  for (const [header, paramName] of Object.entries(route.headers ?? {})) {
-    const value = params[paramName];
-    if (!value) return json(503, { error: `${name} upstream credential unavailable` });
-    headers[header] = value;
-  }
   const upstream = await fetch(url, {
-    headers,
     redirect: "error",
     signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
   });
@@ -146,7 +139,7 @@ export const handler = async (event) => {
     if (!route.get.some((pattern) => anchored(pattern).test(subpath))) {
       return json(404, { error: "unknown path" });
     }
-    return get(route, params, name, subpath, event.queryStringParameters);
+    return get(route, name, subpath, event.queryStringParameters);
   }
   if (!route || !route.paths?.includes(subpath)) return json(404, { error: "unknown path" });
 

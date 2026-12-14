@@ -69,8 +69,8 @@ The launcher loads `config/generated.json` when present, otherwise `config/defau
 
 The committed defaults are the local-sandbox pairing of web-wallet's dev setup:
 `hostname: "localhost"`, `localPort: 5173` and the same proxy targets as `vite.config.ts`'s
-`backendProxies` (`/svc/account` → `localhost:5060`, `/svc/enclave` → `localhost:5071`). `localhost`
-is a special hostname: Chrome opens `https://localhost:<port>` directly with no
+`backendProxies` (`/svc/account` → `localhost:5060`, `/svc/enclave` → `localhost:5071`,
+`/svc/prices` → `coins.llama.fi`). `localhost` is a special hostname: Chrome opens `https://localhost:<port>` directly with no
 `--host-resolver-rules` mapping (localhost is already a valid passkey RP). The port must then be
 stable — it's part of the origin, so it partitions storage and anchors the local X-OAuth redirect
 (`localhost:5173`, same as `vite preview`); don't run the desktop app and a vite server at once —
