@@ -10,8 +10,8 @@ export type InviteNotice = { kind: "taken"; handle: string } | { kind: "error"; 
 const RESERVED_NAMES_URL = "https://docs.zk.money/docs/get-started"
 
 /**
- * What the tag field says under itself: the availability answer, a claim-status failure or an
- * already-claimed handle. Why a tag cannot be taken (its shape, a reserved or claimed name, an
+ * What the tag field says under itself: a claim-status failure or an already-claimed handle. A
+ * free tag says nothing here: the field's green check shows it. Why a tag cannot be taken (its shape, a reserved or claimed name, an
  * unverified invite) waits for a tap on the button, so typing never flashes an error. Shared by
  * the invitation page, the choose-tag step and the tag pick sheets.
  */
@@ -43,7 +43,7 @@ export function TagAvailabilityNotes({
   const reserved = availability === "reserved" || availability === "blocked-reserved"
   const taken = nameIsUnavailable(availability, { resuming, allowBlocked })
   return (
-    <div className="ww-tag-notes">
+    <>
       {explained && !valid && !notice && (
         <p className="ww-invite__error" role="alert">
           {tagError(typed, normalizeTag(typed))}
@@ -72,9 +72,6 @@ export function TagAvailabilityNotes({
       {!notice && resuming && reserved && !taken && (
         <p className="ww-invite__checking">{fmt(copy.reservedResume, { tag: typed })}</p>
       )}
-      {!notice && availability === "available" && !grantBound && (
-        <p className="ww-invite__ok">{fmt(copy.available, { tag: typed })}</p>
-      )}
       {notice?.kind === "error" && (
         <p className="ww-invite__error" role="alert">
           {notice.message}
@@ -95,6 +92,6 @@ export function TagAvailabilityNotes({
           )}
         </p>
       )}
-    </div>
+    </>
   )
 }

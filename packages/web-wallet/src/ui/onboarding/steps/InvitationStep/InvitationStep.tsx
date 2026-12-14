@@ -192,7 +192,7 @@ export function InvitationStep({
           )}
         </button>
       </form>
-      {errors}
+      <div className={styles.notes}>{errors}</div>
       {busy && (
         <button
           type="button"

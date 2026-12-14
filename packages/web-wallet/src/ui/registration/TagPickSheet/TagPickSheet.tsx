@@ -40,8 +40,6 @@ export function TagPickSheet(props: {
   fieldLabel?: string
   /** In the field after the input and its availability icon. */
   adornment?: (view: View) => ReactNode
-  /** The line for a free tag. */
-  available: (name: string) => ReactNode
   onClose: () => void
   children: (view: View) => ReactNode
 }) {
@@ -98,19 +96,13 @@ export function TagPickSheet(props: {
           <TagFieldStatus checking={checking} ok={available && name !== null} />
           {props.adornment?.(view)}
         </span>
-        {available && name ? (
-          <div className="ww-tag-notes">
-            <p className={styles.ok}>{props.available(name)}</p>
-          </div>
-        ) : (
-          <TagAvailabilityNotes
-            typed={typed}
-            valid={name !== null}
-            explained={explained}
-            availability={status}
-            resuming={false}
-          />
-        )}
+        <TagAvailabilityNotes
+          typed={typed}
+          valid={name !== null}
+          explained={explained}
+          availability={status}
+          resuming={false}
+        />
         {props.fieldLabel && errorNote}
       </Field>
       {props.children(view)}

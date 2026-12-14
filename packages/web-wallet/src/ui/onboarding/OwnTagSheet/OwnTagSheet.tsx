@@ -50,7 +50,6 @@ export function OwnTagSheet(props: {
           </b>
         </>
       )}
-      available={() => copy.available}
       onClose={props.onClose}
     >
       {({ available, busy, pick, dimmed, explain }) => (

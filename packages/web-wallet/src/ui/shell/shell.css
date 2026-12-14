@@ -2052,15 +2052,6 @@ dialog.ww-modal-overlay[data-closing] {
   font-size: 13px;
 }
 
-/* One line is always kept for the tag field's note, so what sits below holds still as it comes and goes. */
-.ww-tag-notes {
-  min-height: 16px;
-  margin: 12px 0 16px;
-}
-.ww-tag-notes > p {
-  margin: 0;
-  line-height: 16px;
-}
 .ww-invite__footer {
   margin: 28px 0 0;
   color: var(--text-secondary);
