@@ -116,6 +116,44 @@ describe("earlier SIPA sets", () => {
     })
   })
 
+  it("records a new set only on a pass that read every row token's events", async () => {
+    const w = await pipelineWorld()
+    earlierSet(w)
+    w.l2.eventsError = () => new Error("pxe busy")
+
+    expect(await w.scan(scan)).toMatchObject({ complete: false })
+    expect(await w.db.get(sipaSetsKey(RECIPIENT.toString()))).toBeUndefined()
+
+    w.l2.eventsError = () => undefined
+    await w.scan(scan)
+    expect(await w.db.get(sipaSetsKey(RECIPIENT.toString()))).toBeDefined()
+  })
+
+  it("files an earlier-set deposit swept while its event went unread", async () => {
+    const w = await pipelineWorld()
+    const { factory } = earlierSet(w)
+    const sipa = await w.announced(1)
+    await w.saved(sipa, { phase: "broadcast", replayed: true })
+    const earlier = await w.derive(salt(1), {
+      sipaFactory: OLD_FACTORY,
+      forwardingTable: OLD_TABLE,
+      implementation: OLD_IMPL,
+    })
+    await w.scan(scan)
+    w.l1.head += 1_000n
+    w.pay(earlier.address, ONE, DAI, w.l1.head - 500n)
+    w.sweep(earlier, 7n, { block: w.l1.head - 400n })
+    factory.intentOf.set(earlier.address.toLowerCase(), 1)
+    w.l2.eventsError = () => new Error("pxe busy")
+    await w.scan(scan)
+
+    w.l2.eventsError = () => undefined
+    w.l1.head += 1_000n
+    await w.scan(scan)
+
+    expect(await w.get(earlier.address)).toMatchObject({ origin: { sipaFactory: OLD_FACTORY } })
+  })
+
   it("backfills an earlier set the cursor was not read with, once", async () => {
     const w = await pipelineWorld()
     earlierSet(w)

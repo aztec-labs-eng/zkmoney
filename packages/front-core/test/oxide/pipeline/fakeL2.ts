@@ -30,6 +30,7 @@ export class FakeL2 {
   claimError: (index: bigint) => Error | undefined = () => undefined
   /** Event reads, per token: each one takes the PXE. */
   eventReads = 0
+  eventsError: (l2Token: string) => Error | undefined = () => undefined
   private readonly events = new Map<string, FakeEvent[]>()
   private readonly messages = new Map<string, bigint>()
   private readonly spent = new Set<string>()
@@ -61,6 +62,8 @@ export class FakeL2 {
       filter: { contractAddress: AztecAddress; scopes: AztecAddress[] },
     ) => {
       this.eventReads += 1
+      const error = this.eventsError(key(filter.contractAddress))
+      if (error) throw error
       const events = this.events.get(`${key(filter.contractAddress)}:${key(filter.scopes[0]!)}`)
       return (events ?? []).map(({ salt, resweepable = true, intentHash }) => {
         const hash = BigInt(intentHash)

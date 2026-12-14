@@ -102,6 +102,17 @@ describe("the self window", () => {
     expect(records.map((r) => r.sipaAddress.toLowerCase())).toEqual([lost.address.toLowerCase()])
   })
 
+  it("owes no broadcast for a published, paid slot while its event goes unread", async () => {
+    const w = await pipelineWorld()
+    const published = await ownSlot(w, shown, 0)
+    published.publish()
+    w.pay(published.address, 25n * 10n ** 18n)
+    w.l2.eventsError = () => new Error("pxe busy")
+
+    expect(await scanOn(w, shown + 1)).toMatchObject({ resolverFunded: 0, complete: false })
+    expect(await w.get(published.address)).toBeUndefined()
+  })
+
   it(`stops watching a slot once its day is ${RESOLVER_LOOKBACK_DAYS} chain days old`, async () => {
     const w = await pipelineWorld()
     const lost = await lostSlot(w, shown)
