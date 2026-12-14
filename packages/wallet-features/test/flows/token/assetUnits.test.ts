@@ -55,8 +55,13 @@ describe("depositUnit", () => {
     expect(depositUnit(UNITS, record)).toBe(unit)
   })
 
-  it("names no unit while the assets are unread", () => {
-    expect(depositUnit(undefined, { tokenAddress: WETH })).toBeUndefined()
+  it.each([
+    ["wrapped ether", { tokenAddress: WETH, tokenSymbol: "WETH" }, "WETH"],
+    ["ether a row wraps", { tokenAddress: NATIVE, rowToken: WETH, tokenSymbol: "ETH" }, "ETH"],
+    ["a dollar coin", { tokenAddress: DAI, tokenSymbol: "DAI" }, undefined],
+    ["ether no row wraps", { tokenAddress: NATIVE, tokenSymbol: "ETH" }, undefined],
+  ])("while the assets are unread, a deposit funded in %s", (_name, record, unit) => {
+    expect(depositUnit(undefined, record)).toBe(unit)
   })
 })
 
@@ -73,8 +78,11 @@ describe("withdrawalUnit", () => {
     expect(withdrawalUnit(UNITS, record)).toBe(unit)
   })
 
-  it("names no unit while the assets are unread", () => {
-    expect(withdrawalUnit(undefined, { deployment: { l2Token: L2_WETH } })).toBeUndefined()
+  it.each([
+    ["an unwrap", { deployment: { l2Token: L2_WETH }, executorUnwrap: {} }, "ETH"],
+    ["a dollar token", { deployment: { l2Token: `0x${"da".repeat(32)}` } }, undefined],
+  ])("while the assets are unread, a burn of %s", (_name, record, unit) => {
+    expect(withdrawalUnit(undefined, record)).toBe(unit)
   })
 })
 

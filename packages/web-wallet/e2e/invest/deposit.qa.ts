@@ -31,6 +31,12 @@ test("Invest shows ETH's price, and WETH sent to its deposit address shows as ET
   forwardBrowserProblems(page)
 
   await onboard(page, suiteHandle("iv"), FLOW_TIMEOUT)
+  // What Accounts counts before any ETH arrives.
+  await navigateTo(page, "Accounts")
+  const portfolio = page.getByTestId("portfolio")
+  await expect(portfolio.getByTestId("portfolio-total")).toHaveText(USD, { timeout: 120_000 })
+  const totalBefore = await portfolio.getByTestId("portfolio-total").innerText()
+  const dollarsBefore = await portfolio.getByTestId("wallet-balance").innerText()
   await navigateTo(page, "Invest")
   const invest = page.getByTestId("invest")
   await expect(invest.getByTestId("invest-units")).toHaveText("0 ETH", { timeout: 120_000 })
@@ -88,10 +94,12 @@ test("Invest shows ETH's price, and WETH sent to its deposit address shows as ET
   await detail.getByRole("button", { name: "Close" }).first().click()
   await expect(detail).toBeHidden()
 
+  // The ETH raises Total value and counts in no dollar balance.
   await navigateTo(page, "Accounts")
-  const portfolio = page.getByTestId("portfolio")
   await expect(portfolio.getByTestId("invest-balance")).toHaveText(USD, { timeout: 60_000 })
   await expect(portfolio.getByTestId("invest-balance")).not.toHaveText("$0.00")
+  await expect(portfolio.getByTestId("portfolio-total")).not.toHaveText(totalBefore)
+  await expect(portfolio.getByTestId("wallet-balance")).toHaveText(dollarsBefore)
   await shot(page, "portfolio.png", true)
 
   // Savings keeps to the holdings that earn a yield.

@@ -63,6 +63,14 @@ test("Invest withdraws ETH to an Ethereum address, less the tip and the protocol
   await page.getByRole("dialog").getByRole("button", { name: "Close" }).first().click()
   await expect(page.getByRole("dialog")).toBeHidden()
 
+  // What Accounts counts while the account holds the ETH.
+  await navigateTo(page, "Accounts")
+  const portfolio = page.getByTestId("portfolio")
+  await expect(portfolio.getByTestId("invest-balance")).not.toHaveText("$0.00", { timeout: 60_000 })
+  const totalBefore = await portfolio.getByTestId("portfolio-total").innerText()
+  const dollarsBefore = await portfolio.getByTestId("wallet-balance").innerText()
+  await navigateTo(page, "Invest")
+
   const etherBefore = l1Balance(RECIPIENT)
   const jarBefore = l1Balance(feeJar, weth)
 
@@ -129,12 +137,12 @@ test("Invest withdraws ETH to an Ethereum address, less the tip and the protocol
   await detail.getByRole("button", { name: "Close", exact: true }).click()
   await expect(detail).toBeHidden()
 
-  // The dollar balances never counted the ETH.
+  // The withdrawal lowers Total value and spends no dollars: its fees came out of the ETH.
   await navigateTo(page, "Accounts")
-  await expect(page.getByTestId("portfolio").getByTestId("invest-balance")).toHaveText(
-    /^\$[\d,]+\.\d\d$/,
-    { timeout: 60_000 },
-  )
+  await expect(portfolio.getByTestId("portfolio-total")).not.toHaveText(totalBefore, {
+    timeout: 60_000,
+  })
+  await expect(portfolio.getByTestId("wallet-balance")).toHaveText(dollarsBefore)
   await shot(page, "portfolio-after-withdraw.png", true)
 
   // A new device: the same passkey, nothing local. It rebuilds the withdrawal from the burn's memo

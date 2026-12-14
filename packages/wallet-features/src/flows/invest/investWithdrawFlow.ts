@@ -138,7 +138,7 @@ export function submitInvestWithdrawal(
       op.describe(fmt(copy.summaryAmount, { amount: assetFigure(amount, asset.decimals, symbol) }))
       // The burn pays the reviewed fees, so only a relayer that now takes more than the reviewed
       // tip, or a changed protocol fee, sends the person back to review.
-      const fresh = await deps.quotes(request).read()
+      const fresh = await deps.quotes({ ...request, amount }).read()
       if (fresh.relayerFloor > quote.networkFee || fresh.protocolFee !== quote.protocolFee) {
         throw new WalletError("move.quoteChanged", request.asset)
       }

@@ -1,5 +1,7 @@
 import type { SpotHolding } from "@obsidion/core/oxide"
-import type { ChatItem, QueryState } from "@obsidion/front-core/headless"
+import { displayTokenSymbol } from "@obsidion/core/constants"
+import { isNativeEth, type ChatItem, type QueryState } from "@obsidion/front-core/headless"
+import { countsInOwnUnits } from "../../format"
 
 /** The words the profile gives its investing assets, by asset id. */
 export type AssetWords = Readonly<Record<string, { symbol: string } | undefined>>
@@ -34,24 +36,34 @@ export function selectAssetUnits(
 /**
  * The symbol a deposit counts in when it settles in an investing asset's token: it reads in the
  * asset's units, never in dollars. Funds the deposit address wraps settle in the record's row token.
+ * A token `units` does not name counts in its own symbol when that is no dollar coin's, so an
+ * unread or failed assets read never shows ether as dollars.
  */
 export const depositUnit = (
   units: AssetUnits | undefined,
-  record: { rowToken?: string; tokenAddress?: string },
+  record: { rowToken?: string; tokenAddress?: string; tokenSymbol?: string },
 ): string | undefined => {
   const token = record.rowToken ?? record.tokenAddress
-  return token ? units?.get(token.toLowerCase()) : undefined
+  if (!token || isNativeEth(token)) return undefined
+  const named = units?.get(token.toLowerCase())
+  if (named) return named
+  const symbol = record.tokenSymbol && displayTokenSymbol(record.tokenSymbol)
+  return symbol && countsInOwnUnits(symbol) ? symbol : undefined
 }
+
+/** What an unwrap pays, whatever the profile calls the asset it burns. */
+const UNWRAPPED = "ETH"
 
 /**
  * The symbol a withdrawal counts in when it burns an investing asset's token: it reads in the
- * asset's units, never in dollars.
+ * asset's units, never in dollars. An unwrap `units` does not name counts in the ether it pays.
  */
 export const withdrawalUnit = (
   units: AssetUnits | undefined,
-  record: { deployment?: { l2Token: string } },
+  record: { deployment?: { l2Token: string }; executorUnwrap?: object },
 ): string | undefined =>
-  record.deployment ? units?.get(record.deployment.l2Token.toLowerCase()) : undefined
+  (record.deployment && units?.get(record.deployment.l2Token.toLowerCase())) ??
+  (record.executorUnwrap ? UNWRAPPED : undefined)
 
 /** The symbol a contact's bubble counts in, when its deposit or withdrawal moves an investing asset. */
 export const chatUnit = (

@@ -20,7 +20,7 @@ import {
 import { useStore } from "@obsidion/front-core/react"
 import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
-import { useInvest } from "@obsidion/wallet-features/flows/invest/useInvest"
+import { investOpen, useInvest } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import { investDepositCoin } from "@obsidion/wallet-features/flows/invest/investDeposit"
 import { selectChartView, selectPriceView } from "@obsidion/wallet-features/flows/invest/investView"
@@ -178,13 +178,12 @@ export function InvestScreen({
   const tokens = useDepositTokens(session)
   const [depositing, setDepositing] = useState<InvestLineFigures>()
   const [withdrawing, setWithdrawing] = useState<string>()
-  const listed = page.config.invest?.length ?? 0
   const symbolOf = ({ asset }: InvestLineFigures) => assetSymbol(page.config.investCopy, asset.id)
   // An account still claiming its name, or one that owes its registration, deposits on the page
   // that carries that step.
   const settled = state.named && !state.claimPending && !state.depositOwed
 
-  if (listed === 0 && invest.lines.length === 0)
+  if (!investOpen(page.config.invest, invest))
     return (
       <div className={styles.page} data-testid="invest">
         <PageHeader title={copy.title} />

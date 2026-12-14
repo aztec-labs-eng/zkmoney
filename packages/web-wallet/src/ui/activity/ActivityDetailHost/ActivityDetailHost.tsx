@@ -210,9 +210,13 @@ export interface ActivityHost {
   /** The decimals of the row a deposit of `token` settles on. */
   depositDecimals(token: string | undefined): number | undefined
   /** The symbol `record` counts in, when it settles in an investing asset's token. */
-  depositUnit(record: Pick<SipaDeposit, "rowToken" | "tokenAddress">): string | undefined
+  depositUnit(
+    record: Pick<SipaDeposit, "rowToken" | "tokenAddress" | "tokenSymbol">,
+  ): string | undefined
   /** The symbol `record` counts in, when it burned an investing asset's token. */
-  withdrawalUnit(record: Pick<WithdrawalRecord, "deployment">): string | undefined
+  withdrawalUnit(
+    record: Pick<WithdrawalRecord, "deployment" | "executorUnwrap">,
+  ): string | undefined
   savingsEta(move: MoveRecord, burn?: WithdrawalRecord): SavingsMoveEta | undefined
 }
 

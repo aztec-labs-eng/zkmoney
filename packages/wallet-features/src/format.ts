@@ -74,9 +74,12 @@ export function usdFigure(display: string): string {
 
 const FINE: ReadonlySet<string> = new Set(["ETH", "WETH", "BTC", "WBTC", "CBBTC", "TBTC"])
 
+/** Whether a coin's amounts read in its own units: an ETH or BTC coin, never a stablecoin. */
+export const countsInOwnUnits = (symbol: string): boolean => FINE.has(symbol.toUpperCase())
+
 /** The decimals a coin's amounts show: 5 for ETH and BTC coins, 2 for stablecoins. */
 export function displayDecimals(symbol: string): number {
-  return FINE.has(symbol.toUpperCase()) ? 5 : 2
+  return countsInOwnUnits(symbol) ? 5 : 2
 }
 
 /**
