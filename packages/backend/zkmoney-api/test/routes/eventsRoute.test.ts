@@ -1795,6 +1795,23 @@ describe("POST /events", () => {
         ])
       })
 
+      it("keeps the app's code for a passkey iOS refused before any sheet", async () => {
+        await postHandoff({
+          event: "login_failed",
+          platform: "ios",
+          props: { method: "pinned", code: "passkey_unverified" },
+        })
+        await postHandoff({
+          event: "onboarding_failed",
+          platform: "ios",
+          props: { step: "account", code: "passkey_unverified" },
+        })
+        expect(insertParams().map((params) => JSON.parse(params[5] as string))).toEqual([
+          { method: "pinned", code: "passkey_unverified" },
+          { step: "account", code: "passkey_unverified" },
+        ])
+      })
+
       it("keeps whether a completed signup resumed an earlier visit's passkey, as a boolean only", async () => {
         for (const resumed of [true, false, "yes"]) {
           const res = await postHandoff({
