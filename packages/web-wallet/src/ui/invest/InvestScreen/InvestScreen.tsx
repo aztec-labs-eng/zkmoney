@@ -22,12 +22,12 @@ import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { useInvest } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
-import { investDepositCoin } from "@obsidion/wallet-features/invest/investDeposit"
+import { investDepositCoin } from "@obsidion/wallet-features/flows/invest/investDeposit"
 import {
   assetUnits,
   selectChartView,
   selectPriceView,
-} from "@obsidion/wallet-features/invest/investView"
+} from "@obsidion/wallet-features/flows/invest/investView"
 import { usdAtomicFloor } from "@obsidion/wallet-features/format"
 import { useSession } from "../../../session/session"
 import { savePrefs } from "../../../platform/storage/deviceKeys"

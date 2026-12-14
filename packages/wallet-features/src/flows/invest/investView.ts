@@ -5,7 +5,7 @@ import {
   type QueryState,
 } from "@obsidion/front-core/headless"
 import { formatUnits } from "viem"
-import { displayDecimals, usdAtomicFloor } from "../format"
+import { displayDecimals, usdAtomicFloor } from "../../format"
 
 /**
  * `0.04213 ETH`: `units` floored to the decimals the coin shows. Units too few to show read as

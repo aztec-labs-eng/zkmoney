@@ -22,7 +22,7 @@ import { InfoButton } from "../parts/InfoButton/InfoButton"
 import { ABOUT_THIS_WAIT, SHEET_TITLE } from "@obsidion/wallet-features/limits/limitsCopy"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import { useInvest } from "@obsidion/wallet-features/flows/invest/useInvest"
-import { selectAssetLimits } from "@obsidion/wallet-features/invest/investView"
+import { selectAssetLimits } from "@obsidion/wallet-features/flows/invest/investView"
 
 /** The About limits sheet, drawn from the facts it is given. */
 export function AboutLimitsSheet({
