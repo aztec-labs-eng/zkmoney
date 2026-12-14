@@ -159,8 +159,8 @@ bundle), `/svc/usage/*` forwards to zkmoney-api with `x-metrics-key` injected th
 coins API with no viewer header, and answers a repeated read from memory for a minute. The dev
 server proxies the same path (target via `PRICES_TARGET`).
 Predicate needs the proxy because its API
-sends no CORS headers at all; the allowlist is deliberately exact paths so the app origin never
-becomes an open proxy. (Predicate's production API serves every chain, Sepolia included, so the
+sends no CORS headers at all; the allowlist is deliberately exact paths, and for a GET anchored patterns of its
+path and of each query value, so the app origin never becomes an open proxy. (Predicate's production API serves every chain, Sepolia included, so the
 route never changes at network cutover — only `VITE_PREDICATE_CHAIN` and the policy do.)
 Everything else the wallet talks to is HTTPS and CORS-open (`addresses.*.zk.money` and the Aztec
 node send `*`, account-service reflects the origin), so those use their configured absolute URLs and need no proxy.

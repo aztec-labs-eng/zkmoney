@@ -18,7 +18,10 @@ const serving =
   }
 
 const coins = (value: unknown) => ({ coins: { [COIN]: value } })
-const reads = (answers: Record<string, unknown>) => defillamaPrices(BASE, serving(answers))
+/** 2026-12-14 13:12:24 UTC, in ms. */
+const NOW = 1797253944_500
+const reads = (answers: Record<string, unknown>) =>
+  defillamaPrices(BASE, () => NOW, serving(answers))
 
 describe("defillamaPrices", () => {
   it("reads a coin's price as a whole number of 1e-8 dollars, with when it was priced", async () => {
@@ -40,35 +43,42 @@ describe("defillamaPrices", () => {
     expect((await reads(answers).price(COIN, signal)).usd).toBe(200000000n)
   })
 
-  it("reads the day's change in hundredths of a percent", async () => {
-    const answers = { [`/percentage/${COIN}?period=24h`]: coins(-1.5929989633430703) }
+  it("reads the day's change in hundredths of a percent, as of the minute", async () => {
+    const answers = {
+      [`/percentage/${COIN}?period=24h&timestamp=1797253920`]: coins(-1.5929989633430703),
+    }
 
     expect(await reads(answers).dayChange(COIN, signal)).toBe(-159)
   })
 
   it.each([
-    ["1H", "period=5m&span=12"],
-    ["1D", "period=1h&span=24"],
-    ["1W", "period=4h&span=42"],
-    ["1M", "period=1d&span=30"],
-    ["1Y", "period=1w&span=52"],
-  ] as const)("reads the %s chart oldest first", async (timeframe, query) => {
-    const prices = [
-      { timestamp: 100, price: 0.5 },
-      { timestamp: 200, price: 0.00000012 },
-    ]
-    const answers = { [`/chart/${COIN}?${query}`]: coins({ prices }) }
+    ["1H", "period=5m&span=12&start=1797250500"],
+    ["1D", "period=1h&span=24&start=1797170400"],
+    ["1W", "period=4h&span=42&start=1796659200"],
+    ["1M", "period=1d&span=30&start=1794700800"],
+    ["1Y", "period=1w&span=52&start=1766016000"],
+  ] as const)(
+    "reads the %s chart oldest first, ending in the period now is in",
+    async (timeframe, query) => {
+      const prices = [
+        { timestamp: 100, price: 0.5 },
+        { timestamp: 200, price: 0.00000012 },
+      ]
+      const answers = { [`/chart/${COIN}?${query}`]: coins({ prices }) }
 
-    expect(await reads(answers).chart(COIN, timeframe, signal)).toEqual([
-      { usd: 50000000n, at: 100 },
-      { usd: 12n, at: 200 },
-    ])
-  })
+      expect(await reads(answers).chart(COIN, timeframe, signal)).toEqual([
+        { usd: 50000000n, at: 100 },
+        { usd: 12n, at: 200 },
+      ])
+    },
+  )
 
   it.each([
     ["a coin the source does not price", { coins: {} }],
     ["an answer with no coins", null],
     ["a price of zero", coins({ price: 0, timestamp: 1 })],
+    ["a price too small to hold", coins({ price: 4e-9, timestamp: 1 })],
+    ["a price no token has", coins({ price: 1e21, timestamp: 1 })],
     ["a price that is no number", coins({ price: "1451", timestamp: 1 })],
     ["a price with no timestamp", coins({ price: 1451 })],
   ])("fails as price.unavailable on %s", async (_name, answer) => {
@@ -85,16 +95,16 @@ describe("defillamaPrices", () => {
     const unavailable = { code: "price.unavailable" }
 
     await expect(reads({}).price(COIN, signal)).rejects.toMatchObject(unavailable)
-    await expect(defillamaPrices(BASE, unreachable).price(COIN, signal)).rejects.toMatchObject(
-      unavailable,
-    )
-    await expect(defillamaPrices(BASE, html).dayChange(COIN, signal)).rejects.toMatchObject(
-      unavailable,
-    )
+    await expect(
+      defillamaPrices(BASE, () => NOW, unreachable).price(COIN, signal),
+    ).rejects.toMatchObject(unavailable)
+    await expect(
+      defillamaPrices(BASE, () => NOW, html).dayChange(COIN, signal),
+    ).rejects.toMatchObject(unavailable)
   })
 
   it("fails as price.unavailable on a chart with no points, or one bad point", async () => {
-    const path = `/chart/${COIN}?period=1h&span=24`
+    const path = `/chart/${COIN}?period=1h&span=24&start=1797170400`
     const bad = [{ timestamp: 1, price: 1 }, { timestamp: 2 }]
 
     for (const prices of [[], bad, undefined]) {

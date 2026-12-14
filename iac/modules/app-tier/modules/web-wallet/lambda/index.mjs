@@ -9,8 +9,8 @@
 //       "upstream": "https://…",              // base URL, no trailing slash
 //       "paths": ["/v2/attestation", …],      // exact-path allowlist of POSTs under /svc/<name>
 //       "headers": { "x-api-key": "SOME_KEY" }, // values NAME sibling params in the bundle
-//       "get": ["^/chart/[a-z]+:0x…$", …],    // patterns of the GETs under /svc/<name>
-//       "query": ["period", …],               // the query parameters a GET keeps
+//       "get": ["/chart/[a-z]+:0x…", …],      // patterns of the GETs under /svc/<name>
+//       "query": { "period": "1h|1d", … },    // the query parameters a GET keeps, each by its pattern
 //       "cacheSeconds": 60                    // how long a GET's 200 answer is kept
 //     }, …
 //   }
@@ -20,9 +20,9 @@
 // tfstate. CloudFront is the only legitimate caller: it stamps x-origin-verify, so the public
 // Function URL is not a basic-auth bypass.
 //
-// A GET reads public data from a third party, such as a token's price. Its upstream sees no viewer
+// A GET reads public JSON from a third party, such as a token's price. Its upstream sees no viewer
 // header, so it cannot tell one person from another, and this instance answers a repeated GET from
-// memory for `cacheSeconds`.
+// memory for `cacheSeconds`. Each pattern must match the whole path or value.
 //
 // Upstream headers are rebuilt from scratch, so no viewer header reaches an upstream unless it is
 // copied below. The origin request policy adds every CloudFront viewer location header; only the
@@ -44,7 +44,7 @@ const APP_PAGE_ORIGINS = new Set(["zkm-engine://app", "https://appassets.android
 const COUNTRY = /^[A-Z]{2}$/;
 const REGION = /^[A-Z0-9]{1,3}$/;
 const KEPT_ANSWERS = 500;
-const kept = new Map();
+const answers = new Map();
 let bundle = null;
 let bundleAt = 0;
 
@@ -82,15 +82,22 @@ const json = (statusCode, body) => ({
   body: JSON.stringify(body),
 });
 
-// A GET the route's patterns allow, with only the query parameters it keeps.
+const anchored = (pattern) => new RegExp(`^(?:${pattern})$`);
+
+// A GET the route's patterns allow, with the query parameters the route names, each of which must
+// match its own pattern. The answer is the upstream's JSON and nothing else: this origin serves the
+// wallet, so an upstream's HTML must never reach a browser from it.
 async function get(route, params, name, subpath, query) {
-  const search = (route.query ?? [])
-    .filter((key) => typeof query?.[key] === "string")
-    .map((key) => `${key}=${encodeURIComponent(query[key])}`)
-    .join("&");
-  const url = `${route.upstream}${subpath}${search && `?${search}`}`;
+  const kept = [];
+  for (const [key, pattern] of Object.entries(route.query ?? {})) {
+    const value = query?.[key];
+    if (value === undefined) continue;
+    if (!anchored(pattern).test(value)) return json(400, { error: `bad ${key}` });
+    kept.push(`${key}=${encodeURIComponent(value)}`);
+  }
+  const url = `${route.upstream}${subpath}${kept.length ? `?${kept.join("&")}` : ""}`;
   const maxAge = route.cacheSeconds ?? 0;
-  const held = kept.get(url);
+  const held = answers.get(url);
   if (held && Date.now() - held.at < maxAge * 1000) return held.answer;
 
   const headers = {};
@@ -99,18 +106,23 @@ async function get(route, params, name, subpath, query) {
     if (!value) return json(503, { error: `${name} upstream credential unavailable` });
     headers[header] = value;
   }
-  const upstream = await fetch(url, { headers, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
+  const upstream = await fetch(url, {
+    headers,
+    redirect: "error",
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+  });
+  if (!(upstream.headers.get("content-type") ?? "").includes("json")) {
+    return json(upstream.status === 200 ? 502 : upstream.status, { error: `${name} upstream` });
+  }
+  // The wallet polls and this instance holds the answer, so no browser or edge keeps a copy.
   const answer = {
     statusCode: upstream.status,
-    headers: {
-      "content-type": upstream.headers.get("content-type") ?? "application/json",
-      "cache-control": upstream.status === 200 ? `public, max-age=${maxAge}` : "no-store",
-    },
+    headers: { "content-type": "application/json", "cache-control": "no-store" },
     body: await upstream.text(),
   };
   if (upstream.status === 200 && maxAge > 0) {
-    if (kept.size >= KEPT_ANSWERS) kept.clear();
-    kept.set(url, { at: Date.now(), answer });
+    if (answers.size >= KEPT_ANSWERS) answers.delete(answers.keys().next().value);
+    answers.set(url, { at: Date.now(), answer });
   }
   return answer;
 }
@@ -131,7 +143,7 @@ export const handler = async (event) => {
   const route = routes[name];
   if (method === "GET") {
     if (!route?.get) return json(405, { error: "method not allowed" });
-    if (!route.get.some((pattern) => new RegExp(pattern).test(subpath))) {
+    if (!route.get.some((pattern) => anchored(pattern).test(subpath))) {
       return json(404, { error: "unknown path" });
     }
     return get(route, params, name, subpath, event.queryStringParameters);

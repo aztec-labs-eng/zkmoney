@@ -422,6 +422,8 @@ export function createPageReads(
     bridgeOut: BridgeOutBuilder
     bridgeInProvider?: BridgeInProvider
     loaders?: Partial<PageLoaders>
+    /** The page clock, in ms. */
+    now: () => number
   },
 ) {
   const { config, chain } = facts
@@ -517,7 +519,10 @@ export function createPageReads(
       poll: DONATION_TOTAL_REFRESH_MS,
     }),
     /** An investing asset's dollar price, its change over a day and its chart, by DefiLlama coin. */
-    assetPrices: assetPrices(query, loaders.assetPrices ?? defillamaPrices(config.pricesUrl)),
+    assetPrices: assetPrices(
+      query,
+      loaders.assetPrices ?? defillamaPrices(config.pricesUrl, dev.now),
+    ),
     /** A demo page's stand-ins for the remote reads no Query holds; empty on any other page. */
     loaders,
   }
