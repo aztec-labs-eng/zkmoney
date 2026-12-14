@@ -22,8 +22,8 @@ import { useDepositWatch } from "@obsidion/wallet-features/flows/sipa/useDeposit
 import {
   selectInvestDepositLimits,
   selectInvestDepositOutcome,
-} from "@obsidion/wallet-features/invest/investDeposit"
-import { assetUnits } from "@obsidion/wallet-features/invest/investView"
+} from "@obsidion/wallet-features/flows/invest/investDeposit"
+import { assetUnits } from "@obsidion/wallet-features/flows/invest/investView"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import { writeClipboard } from "../../parts/hooks"
