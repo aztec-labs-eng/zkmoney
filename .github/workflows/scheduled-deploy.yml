@@ -2,6 +2,7 @@
 # (internal-docs/oxide-periphery/nightly-dev.md): it plans the unit IDs against the deployment that Oxide's
 # bridges/current.json for the target names, deploys the periphery and publishes the app manifest, and deploys every
 # layer of the wallet. nightly-dev.yml calls it for dev every night and weekly-staging.yml for staging every Monday.
+# A run that succeeds posts the PRs it shipped to #team-obsidion.
 name: Scheduled deploy
 
 on:
@@ -133,6 +134,33 @@ jobs:
       backend: true
       web_wallet: true
     secrets: inherit
+
+  # The PRs from the head of the workflow's previous successful run to this one
+  # (.github/scripts/deploy-digest.mjs). A Slack error leaves the deploy green.
+  digest:
+    name: Post the shipped PRs to Slack
+    needs: wallet
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: /.github/scripts/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Post to #team-obsidion
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          DIGEST_CHANNEL: C0ADAFFC25S # #team-obsidion
+          TARGET: ${{ inputs.target }}
+        run: node .github/scripts/deploy-digest.mjs
 
   # A scheduled run has no one watching it, so its failure goes to #obsidion-ci.
   notify:
