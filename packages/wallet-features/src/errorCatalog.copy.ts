@@ -161,7 +161,6 @@ export default {
   // Proposed copy, pending review.
   "recovery.searchIncomplete":
     "This wallet hasn't found that address in the first {searched} v5 deposit addresses of each day. Choose Continue to check more.",
-  // Proposed copy, pending review: the current version's twin of recovery.searchIncomplete.
   "recovery.currentSearchIncomplete":
     "This wallet hasn't found that address in the first {searched} deposit addresses of each day. Choose Continue to check more.",
   "recovery.previousVersionUnreadable":
