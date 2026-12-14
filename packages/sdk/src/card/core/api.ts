@@ -5,6 +5,7 @@ import {
   CardApiError,
   type ApplicationAnswer,
   type ApplicationRequest,
+  type CardProgramConfig,
   type CardRecord,
   type CardSecretsAnswer,
   type CardTransaction,
@@ -89,6 +90,8 @@ export function createCardApi(deps: CardApiDeps) {
   }
 
   return {
+    /** The Ledger API's program config. It needs no auth. */
+    config: () => call<CardProgramConfig>(urls.ledger, "GET", "/v1/config", undefined, false),
     eligibility: (country: string) =>
       get<{ eligible: boolean }>(
         urls.card,

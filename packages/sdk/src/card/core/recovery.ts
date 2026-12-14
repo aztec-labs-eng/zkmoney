@@ -10,15 +10,15 @@ export const DEFAULT_GAP = 3
 export const DEFAULT_MAX_INDEX = 20
 
 /**
- * Walks Vault indices from 0. A Vault counts as found when `probe` says that it holds tokens or has notes. The scan
+ * Walks Vault indices from 0. A Vault counts as found when `probe` says that it is deployed or holds tokens. The scan
  * stops after `gap` indices in a row with nothing, or at `maxIndex`.
  */
 export async function findVaults(
   deps: {
     artifact: ContractArtifact
     constants: VaultConstants
-    /** The Vault's token balance in base units, read through the wallet's PXE after it registers the Vault. */
-    probe(handle: VaultHandle): Promise<bigint>
+    /** Whether the Vault is deployed, and its token balance in base units through the wallet's PXE. */
+    probe(handle: VaultHandle): Promise<{ deployed: boolean; balance: bigint }>
   },
   msk: Fr,
   options: { gap?: number; maxIndex?: number; signal?: AbortSignal } = {},
@@ -30,8 +30,8 @@ export async function findVaults(
   for (let index = 0; index <= maxIndex && empty < gap; index++) {
     options.signal?.throwIfAborted()
     const handle = await vaultHandleOf(deps.artifact, deps.constants, msk, index)
-    const balance = await deps.probe(handle)
-    if (balance > 0n) {
+    const { deployed, balance } = await deps.probe(handle)
+    if (deployed || balance > 0n) {
       found.push({ handle, balance })
       empty = 0
     } else {
