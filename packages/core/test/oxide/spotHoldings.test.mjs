@@ -109,6 +109,7 @@ test("an invest portal the wallet cannot read is rejected with its reason, and h
     ["an earlier entry's id", { ...ETH, id: BTC.id }, BTC.id],
     ["a Savings feature's token", { ...ETH, portal: SUSDS_PORTAL }, `portal ${SUSDS_PORTAL}`],
     ["a savings portal's token", { ...ETH, portal: SHARE_PORTAL }, `portal ${SHARE_PORTAL}`],
+    ["an earlier entry's token", { ...ETH, portal: WBTC_PORTAL }, `portal ${WBTC_PORTAL}`],
   ]
   for (const [name, entry, detail] of cases) {
     const read = deploymentSpotHoldings(deployment(), [BTC, entry], [STEAK])
@@ -122,13 +123,12 @@ test("an invest portal the wallet cannot read is rejected with its reason, and h
   }
 })
 
-test("the wallet lists the assets the profile's invest names, in its order, one per token", () => {
-  const twin = { ...ETH, id: "eth-2" }
-  const read = deploymentSpotHoldings(deployment(), [ETH, twin, BTC])
+test("the wallet lists the assets the profile's invest names, in its order", () => {
+  const read = deploymentSpotHoldings(deployment(), [ETH, BTC])
   const ids = (listed) => investCatalog(read, listed).map(({ id }) => id)
 
   assert.deepEqual(ids(["btc", "eth"]), ["btc", "eth"])
-  assert.deepEqual(ids(["eth-2", "eth", "gold"]), ["eth-2"])
+  assert.deepEqual(ids(["eth", "gold"]), ["eth"])
   assert.deepEqual(ids([]), [])
   assert.deepEqual(ids(undefined), [])
 })
@@ -148,8 +148,8 @@ test("an invest portal the deployment lacks, an asset it rejects, or one no port
     profileHoldingsProblems(deployment(), { portals, invest: ["btc", "eth", "gold"] }),
     [
       `invest portal btc ${GONE} is no bridge of v6.0.0`,
-      "asset eth is refused: holding.unsupported price chainlink",
-      "asset gold is no investing asset of v6.0.0",
+      "investing asset eth is refused: holding.unsupported price chainlink",
+      "invest lists gold, which is no investing asset of v6.0.0",
     ],
   )
 })

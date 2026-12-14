@@ -14,7 +14,7 @@ try {
   const problems = [
     ...profileHoldingsProblems(pinned.deployment, profile),
     ...unwordedHoldings(pinned, profile).map((id) => `holding ${id} has no words in holdingCopy`),
-    ...unwordedAssets(profile).map((id) => `asset ${id} has no words in investCopy`),
+    ...unwordedAssets(profile).map((id) => `investing asset ${id} has no words in investCopy`),
   ]
   for (const problem of problems) process.stderr.write(`${problem}\n`)
   if (problems.length > 0) process.exitCode = 1

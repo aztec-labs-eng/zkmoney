@@ -446,6 +446,8 @@ export const configProfileSchema = baseSchema.check((ctx) => {
           refuse(`lists the portal ${entry.portal} as Main and as Invest`, "invest", i, "portal")
         if (savingsPortals.has(portal))
           refuse(`lists the portal ${entry.portal} as savings and as Invest`, "invest", i, "portal")
+        if (invest.findIndex((other) => other.portal.toLowerCase() === portal) !== i)
+          refuse(`lists the portal ${entry.portal} as two Invest assets`, "invest", i, "portal")
         if (base !== undefined && !mains.has(base))
           refuse(
             `buys ${entry.id} from ${entry.base}, which portals.main does not name`,

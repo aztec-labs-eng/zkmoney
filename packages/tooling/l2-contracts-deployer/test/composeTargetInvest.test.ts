@@ -185,13 +185,13 @@ describe("contracts publish: the target's investing assets", () => {
         portals: { ...INVEST.portals, invest: [{ ...ETH, price: { kind: "oracle" } }] },
       },
       BRIDGES,
-      "asset eth is refused: holding.unsupported price oracle",
+      "investing asset eth is refused: holding.unsupported price oracle",
     ],
     [
       "a listed asset with no words",
       { ...INVEST, investCopy: undefined },
       BRIDGES,
-      "asset eth has no words in investCopy",
+      "investing asset eth has no words in investCopy",
     ],
   ])("refuses %s", (_name, extra, bridges, problem) => {
     const { status, stderr } = compose(extra, bridges)

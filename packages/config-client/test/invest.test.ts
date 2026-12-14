@@ -102,6 +102,12 @@ describe("invest", () => {
       /as savings and as Invest/,
     ],
     [
+      "an Invest portal that another Invest asset has",
+      (v: any) => (v.portals.invest[1].portal = v.portals.invest[0].portal.toLowerCase()),
+      at("portals", "invest", 1, "portal"),
+      /as two Invest assets/,
+    ],
+    [
       "a base that is not a Main portal",
       (v: any) => (v.portals.invest[1].base = v.portals.savings[0].portal),
       at("portals", "invest", 1, "base"),

@@ -51,12 +51,12 @@ export function profileHoldingsProblems(
   }
   const spots = deploymentSpotHoldings(deployment, portals?.invest, portals?.savings)
   for (const { id, code, detail } of spots.rejected) {
-    problems.push(`asset ${id} is refused: ${code} ${detail}`)
+    problems.push(`investing asset ${id} is refused: ${code} ${detail}`)
     faulted.add(id)
   }
   for (const id of new Set(invest)) {
     if (faulted.has(id) || spots.holdings.some((holding) => holding.id === id)) continue
-    problems.push(`asset ${id} is no investing asset of ${deployment.label}`)
+    problems.push(`invest lists ${id}, which is no investing asset of ${deployment.label}`)
   }
   return problems
 }

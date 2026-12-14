@@ -66,7 +66,8 @@ function savingsTokens(
  * Every spot holding `deployment` carries: one per asset of `invest`, the profile's invest
  * portals. An entry whose portal the deployment lacks adds none. An entry is rejected when the
  * wallet reads no price of its kind, when its id is a feature's, one of `savings`' or an earlier
- * entry's, or when its token is a Savings holding's. A rejected entry never hides another.
+ * entry's, or when its token is a Savings holding's or an earlier spot holding's. A rejected entry
+ * never hides one of another id.
  */
 export function deploymentSpotHoldings(
   deployment: OxideDeployment,
@@ -74,38 +75,36 @@ export function deploymentSpotHoldings(
   savings: readonly SavingsPortal[] = [],
 ): DeploymentSpotHoldings {
   const ids = new Set([...(deployment.features ?? []), ...savings].map(({ id }) => id))
-  const saved = savingsTokens(deployment, savings)
+  const held = savingsTokens(deployment, savings)
   const holdings: SpotHolding[] = []
   const rejected: RejectedHolding[] = []
   const reject = (id: string, detail: string) =>
     rejected.push({ id, code: "holding.unsupported", detail })
   for (const { id, portal, price } of invest) {
-    const held = bridgeByPortal(deployment, portal)
-    if (!held) continue
+    const bridge = bridgeByPortal(deployment, portal)
+    if (!bridge) continue
     const taken = ids.has(id)
     ids.add(id)
+    const token = bridge.l2Token.toLowerCase()
     const { kind } = price
     if (taken) reject(id, id)
-    else if (saved.has(held.l2Token.toLowerCase())) reject(id, `portal ${portal}`)
+    else if (held.has(token)) reject(id, `portal ${portal}`)
     else if (!isPriceKind(kind)) reject(id, `price ${kind}`)
-    else holdings.push({ id, kind: "spot", l2Token: held.l2Token, held, price: { kind } })
+    else {
+      held.add(token)
+      holdings.push({ id, kind: "spot", l2Token: bridge.l2Token, held: bridge, price: { kind } })
+    }
   }
   return { holdings, rejected }
 }
 
 /**
- * The spot holdings the wallet lists, one per L2 token: those the profile's `listed` ids name, in
- * its order, the first listed keeping a token's line. A profile without a list shows none.
+ * The spot holdings the wallet lists: those the profile's `listed` ids name, in its order. A
+ * profile without a list shows none.
  */
 export function investCatalog(
   deployment: DeploymentSpotHoldings,
   listed: readonly string[] | undefined,
 ): readonly SpotHolding[] {
-  const lines = new Map<string, SpotHolding>()
-  for (const id of listed ?? []) {
-    const holding = deployment.holdings.find((h) => h.id === id)
-    const token = holding?.l2Token.toLowerCase()
-    if (holding && token !== undefined && !lines.has(token)) lines.set(token, holding)
-  }
-  return [...lines.values()]
+  return (listed ?? []).flatMap((id) => deployment.holdings.find((h) => h.id === id) ?? [])
 }
