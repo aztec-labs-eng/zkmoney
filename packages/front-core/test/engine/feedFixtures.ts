@@ -28,8 +28,6 @@ export const token = {
   symbol: "DAI",
   decimals: 18,
   logo: "",
-  amount: 0,
-  price: 1,
 }
 
 export const tx = (over: Partial<Transaction> & { action: string }): Transaction =>

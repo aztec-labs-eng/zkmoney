@@ -55,7 +55,7 @@ const receive = (over: Partial<TokenTransaction> = {}): TokenTransaction => ({
   senderL2Address: "0xalice",
   requestId: REQ,
   amountAtomic: 1_000_000n,
-  token: { address: TOKEN, name: "DAI", symbol: "DAI", decimals: 6, logo: "", amount: 1, price: 1 },
+  token: { address: TOKEN, name: "DAI", symbol: "DAI", decimals: 6, logo: "" },
   ...over,
 })
 

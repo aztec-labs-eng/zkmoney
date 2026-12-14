@@ -15,8 +15,6 @@ const token = {
   symbol: "USD",
   decimals: 6,
   logo: "",
-  amount: 1,
-  price: 1,
 }
 
 describe("useFeed", () => {
