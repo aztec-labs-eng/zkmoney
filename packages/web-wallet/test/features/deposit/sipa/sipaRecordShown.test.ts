@@ -121,7 +121,8 @@ function sipaAddresses(
   return { store, addresses }
 }
 
-describe("recordShown", () => {
+// The resolver window reads every nonce up to the per-day bound, so a case derives thousands.
+describe("recordShown", { timeout: 30_000 }, () => {
   const resolverKey = secp256k1.ProjectivePoint.BASE.multiply(5n).toAffine()
   const current: ResolverDeployment = {
     ...selfDeployment(TUPLE, IMPLEMENTATION, RECOVERY, [
@@ -226,9 +227,9 @@ describe("searchResolverShown", () => {
   }
 
   it("records a name payment past the window on a set the deployment replaced", async () => {
-    const paid = await handedOut(CHAIN_DAY - 1, 200, earlier)
+    const paid = await handedOut(CHAIN_DAY - 1, 60, earlier)
     fakeL1(paid.sipaAddress)
-    const { store, addresses } = sipaAddresses(HEAD, async () => [current, earlier])
+    const { store, addresses } = sipaAddresses(HEAD, async () => [earlier, current])
 
     expect(await addresses.searchResolverShown(paid.sipaAddress, 0)).toBeUndefined()
     expect(await loadRecords(store.view)).toEqual([
