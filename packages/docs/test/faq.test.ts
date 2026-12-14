@@ -174,9 +174,7 @@ describe("faqMarkdown on a preview build", () => {
   it("renders the committed FAQ with one heading per entry", () => {
     const entries = parseFaq(faqJson)
     const md = faqMarkdown(entries, PREVIEW)
-    const headings = [...md.matchAll(/^## (.+?)(?: <span.*)? \{#[a-z0-9-]+\}$/gm)].map(
-      (m) => m[1],
-    )
+    const headings = [...md.matchAll(/^## (.+?)(?: <span.*)? \{#[a-z0-9-]+\}$/gm)].map((m) => m[1])
     expect(headings).toEqual(entries.map((e) => e.question))
   })
 })

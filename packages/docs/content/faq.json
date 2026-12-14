@@ -75,7 +75,7 @@
     "id": "can-zk-money-freeze-my-account",
     "status": "published",
     "question": "Can zk.money freeze my account or stop me withdrawing?",
-    "answer": "No. Only you can spend or move your money. Individual zk.money services can go down or refuse service, but an existing balance can still be withdrawn.\n\nNo one can freeze a portal on demand. Anyone can freeze the portal after the Aztec Network moves to a new rollup. A [freeze](/docs/glossary#freeze) stops new deposits only; money still comes out.\n\n[Oxide](/docs/glossary#oxide) is open source, so anyone can run an Oxide instance. The [Trust model](/docs/trust) page explains what each party can and cannot do. The [Exiting zk.money](/docs/exit) page explains how to get money out if a zk.money service stops."
+    "answer": "No. Only you can spend or move your money. Individual zk.money services can go down or refuse service, but an existing balance can still be withdrawn.\n\nNo one can freeze a portal on demand. Anyone can freeze the portal after the Aztec Network moves to a new rollup. A [freeze](/docs/glossary#freeze) stops new deposits only; money still comes out.\n\n[Oxide](/docs/glossary#oxide) is open source, so anyone can run an Oxide instance. The [Services and risks](/docs/trust) page explains what each party can and cannot do. The [Exiting zk.money](/docs/exit) page explains how to get money out if a zk.money service stops."
   },
   {
     "id": "browser-cannot-find-passkey",

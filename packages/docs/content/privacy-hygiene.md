@@ -9,7 +9,7 @@ public. These habits make deposits and withdrawals harder to link to each other 
   address on every visit. A second payment to the same address lets anyone link the two payments.
 - Send only the amount zk.money asks for in the first deposit. That deposit claims the user's tag,
   so the wallet that sends it and the amount are linked to the tag in public.
-- Let a relayer move each deposit in. Selecting **Sweep now** sends the deposit from the user's own
+- Let a relayer move each deposit in. Selecting **Finish deposit** sends the deposit from the user's own
   Ethereum wallet, which links that wallet to the deposit in public.
 - Expect the source of the money to know. An exchange account in the user's name shows the exchange
   that the user added money to zk.money.
