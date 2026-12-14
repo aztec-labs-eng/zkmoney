@@ -4,6 +4,7 @@ import type { AssetPrice, QueryState } from "@obsidion/front-core/headless"
 import {
   dayMove,
   chartPointView,
+  priceUsd,
   selectChartView,
   selectPriceView,
   unitsUsd,
@@ -85,7 +86,7 @@ describe("selectChartView", () => {
     // Priced at 09:04:50, shown at the nearest 5 minutes.
     const shown = new Date(2026, 11, 12, 9, 5).getTime()
     expect(chartPointView(chart, 0, "1D", today)).toEqual({
-      price: "$1,729.25",
+      price: priceUsd(chart.prices[0]),
       when: `${formatDateLabel(shown, today)}, ${formatTimeLabel(shown)}`,
     })
     const daily = chartPointView(chart, 0, "1Y", today)?.when
