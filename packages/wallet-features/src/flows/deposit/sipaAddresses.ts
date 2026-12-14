@@ -32,6 +32,8 @@ import {
   RESOLVER_LOOKBACK_DAYS,
   RESOLVER_SLOTS,
   resolverCandidateFields,
+  resolverSearchSpan,
+  searchResolverNonces,
   type ResolverDeployments,
   SELF_SLOTS,
   selfDeployment,
@@ -496,6 +498,45 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
       ])
       deps.wakeBroadcasts()
       return true
+    },
+    /**
+     * Records `sipa` with its owed broadcast when the resolver handed it out on one of its sets: one
+     * band of Settings recovery's search, over every day since the deployment's first and the daily
+     * nonces from `from`. It starts past the per-day bound, whose nonces `recordShown` reads. Returns
+     * where the next band starts while `sipa` is unfound and nonces remain, else undefined.
+     */
+    async searchResolverShown(sipa: Address, from: number): Promise<number | undefined> {
+      const [wallet, keys] = await Promise.all([deps.wallet.ready(), deps.keys.ready()])
+      const tuple = await deps.page.chain.oxideTuple.read()
+      const firstDay = epochDay(Math.floor(Date.parse(tuple.deployedAt) / 1000))
+      const today = await chainEpochDay(wallet)
+      const spans = (await deps.deployments(keys).read()).map((deployment) =>
+        resolverSearchSpan(windowKeys(keys), deployment, sipa, firstDay, today),
+      )
+      const found = await searchResolverNonces(spans, Math.max(from, RESOLVER_SLOTS.perDay))
+      if (!found || "next" in found) return found?.next
+      const at = deps.page.now()
+      const context = {
+        recipient: keys.recipient,
+        l1ChainId: deps.page.config.l1ChainId,
+        networkId: wallet.networkId,
+        now: at,
+      }
+      const address = found.record.sipaAddress
+      await store.applyAll([
+        [address, { type: "discovered", fields: resolverCandidateFields(found.record, context) }],
+        [
+          address,
+          {
+            type: "broadcastOwed",
+            address,
+            owed: { kind: "deposit", shownAt: at, source: { type: "slot" } },
+            at,
+          },
+        ],
+      ])
+      deps.wakeBroadcasts()
+      return undefined
     },
     /**
      * A pooled address published within `maxAgeMs`, handed out as `depositAddress` hands out a

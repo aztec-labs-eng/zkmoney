@@ -113,6 +113,24 @@ describe("the stranded token check", () => {
     },
   )
 
+  it("resumes a current version search that stopped, from where it stopped", async () => {
+    const froms: number[] = []
+    const { flow } = world(true, async (_session, _sipa, _token, _network, _previous, from = 0) => {
+      froms.push(from)
+      if (from <= 300 && 300 < from + 130) return FOUND
+      throw new WalletError("recovery.currentSearchIncomplete", undefined, {
+        data: { searched: String(from + 130) },
+      })
+    })
+
+    await flow.check(ASKED)
+    await flow.check(ASKED)
+    await flow.check(ASKED)
+
+    expect(froms).toEqual([0, 130, 260])
+    expect(flow.state.get().found).toBe(FOUND)
+  })
+
   it("drops a result that lands after the modal closed", async () => {
     const { flow, reads, modal } = world()
     const checked = flow.check(ASKED)
