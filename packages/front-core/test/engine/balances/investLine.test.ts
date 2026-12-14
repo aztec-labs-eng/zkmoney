@@ -71,12 +71,17 @@ describe("selectInvestLine", () => {
     ])
   })
 
-  it("leaves out an asset the profile does not list, held or not", () => {
-    const held = balances(["0xe1", 0n], ["0xb2", 1n])
-    const line = selectInvestLine(["eth"], ready([ETH, BTC]), pending, held, SCOPE)
+  it("keeps an asset the profile stops listing while the account holds it, marked delisted", () => {
+    const lines = (...held: [token: string, atomic: bigint][]) =>
+      selectInvestLine(["eth"], ready([BTC, ETH]), pending, balances(...held), SCOPE)
 
-    expect(line.lines.map(({ asset }) => asset.id)).toEqual(["eth"])
-    expect(line.hydrated).toBe(true)
+    expect(lines(["0xe1", 0n], ["0xb2", 1n]).lines).toEqual([
+      { asset: ETH, units: 0n },
+      { asset: BTC, units: 1n, delisted: true },
+    ])
+    expect(lines(["0xe1", 0n], ["0xb2", 0n]).lines).toEqual([{ asset: ETH, units: 0n }])
+    // An unlisted asset's unread units never hold the listed lines back.
+    expect(lines(["0xe1", 0n])).toMatchObject({ lines: [{ asset: ETH }], hydrated: true })
   })
 
   it("gives units no value while their price is unread or its read failed", () => {

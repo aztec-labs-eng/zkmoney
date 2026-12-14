@@ -30,6 +30,7 @@ const ctx = (eta?: { remaining: boolean; seconds: number }): WordsContext =>
       savingsEta: () => eta,
       depositDecimals: () => 18,
       depositUnit: () => undefined,
+      withdrawalUnit: () => undefined,
       upgradePricing: {},
     },
     config: {},

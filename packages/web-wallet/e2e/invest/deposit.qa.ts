@@ -1,9 +1,8 @@
-import { execFileSync } from "node:child_process"
 import type { Page } from "@playwright/test"
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test } from "../support/test"
 import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from "../support/browser"
-import { L1_RPC } from "../support/l1"
+import { sendWeth, wethBridge } from "../support/invest"
 import { onboard } from "../support/onboarding"
 import { depositAddressDialog, navigateTo } from "../support/wallet"
 
@@ -14,33 +13,14 @@ import { depositAddressDialog, navigateTo } from "../support/wallet"
  * relayer and shows as ETH, valued in dollars, in Invest and in the Portfolio total. The sandbox
  * address takes WETH: a deposit address wraps ether on mainnet alone.
  */
-const MANIFEST_URL = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
-/** Anvil's first dev account. */
-const FUNDER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 /** 0.5 WETH, and what the 0.0001 sweep fee leaves of it. */
 const SENT = 5n * 10n ** 17n
 const CREDITED = "0.4999 ETH"
 const USD = /^\$[\d,]+\.\d\d$/
 
-function cast(args: string[]): string {
-  return execFileSync("cast", [...args, "--rpc-url", L1_RPC], { encoding: "utf8" }).trim()
-}
-
 /** A screenshot of the settled screen: a sheet's fade or a ring's turn is run to its end first. */
 const shot = (page: Page, name: string, fullPage = false) =>
   page.screenshot({ path: test.info().outputPath(name), fullPage, animations: "disabled" })
-
-/** The sandbox's WETH: the token of the pinned deployment's `weth` bridge. */
-async function wethToken(): Promise<string> {
-  const manifest = (await (await fetch(MANIFEST_URL)).json()) as {
-    deployments: { bridges: { key?: string; bridgeId?: string; token: string }[] }[]
-  }
-  const bridge = manifest.deployments
-    .at(-1)!
-    .bridges.find((b) => `${b.key ?? ""}${b.bridgeId ?? ""}`.includes("weth"))
-  if (!bridge) throw new Error("the sandbox manifest lists no WETH bridge")
-  return bridge.token
-}
 
 test("Invest shows ETH's price, and WETH sent to its deposit address shows as ETH", async ({
   context,
@@ -75,17 +55,7 @@ test("Invest shows ETH's price, and WETH sent to its deposit address shows as ET
   await shot(page, "invest-deposit.png")
   const sipa = (await address.getAttribute("title"))!
 
-  const weth = await wethToken()
-  cast(["send", weth, "deposit()", "--value", SENT.toString(), "--private-key", FUNDER_KEY])
-  cast([
-    "send",
-    weth,
-    "transfer(address,uint256)",
-    sipa,
-    SENT.toString(),
-    "--private-key",
-    FUNDER_KEY,
-  ])
+  sendWeth((await wethBridge()).token, sipa, SENT)
   // The spotted sheet no longer shows the address, and stays up once the sweep empties it.
   const spotted = page.getByTestId("deposit-spotted")
   await expect(spotted).toBeVisible({ timeout: 120_000 })
@@ -135,6 +105,7 @@ test("Invest shows ETH's price, and WETH sent to its deposit address shows as ET
   await page.getByTestId("settings").getByText("Limits", { exact: true }).click()
   const limits = page.getByTestId("about-limits-sheet")
   await expect(limits).toContainText("Per ETH deposit")
+  await expect(limits).toContainText("Per ETH withdrawal")
   await expect(limits).toContainText("3 ETH")
   await limits.getByText("Per ETH deposit").scrollIntoViewIfNeeded()
   await shot(page, "about-limits.png")

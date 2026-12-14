@@ -20,13 +20,17 @@ export interface OperationLimitFact {
 export interface AssetLimitFact {
   symbol: string
   deposit: string
+  withdrawal: string
 }
 
 export interface ProductLimitFacts {
   send?: OperationLimitFact
   deposit?: OperationLimitFact
   withdrawal?: OperationLimitFact
-  /** The investing assets the account sees: a deposit of one counts in its units, not in dollars. */
+  /**
+   * The investing assets the account sees: a deposit or a withdrawal of one counts in its units,
+   * not in dollars.
+   */
   assets?: readonly AssetLimitFact[]
 }
 
@@ -162,10 +166,10 @@ function operationView(product: ProductLimitFacts): AboutLimitsView["operation"]
         label: copy.LIMIT_ROW[kind],
         value: maxima[i] ?? copy.UNAVAILABLE,
       })),
-      ...(product.assets ?? []).map(({ symbol, deposit }) => ({
-        label: copy.assetDepositRow(symbol),
-        value: deposit,
-      })),
+      ...(product.assets ?? []).flatMap(({ symbol, deposit, withdrawal }) => [
+        { label: copy.assetDepositRow(symbol), value: deposit },
+        { label: copy.assetWithdrawalRow(symbol), value: withdrawal },
+      ]),
     ],
     notes: known > 0 ? [copy.LIMIT_NOTE] : [],
   }

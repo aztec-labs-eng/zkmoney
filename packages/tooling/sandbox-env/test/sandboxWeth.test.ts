@@ -91,6 +91,7 @@ const meta = {
   accountServiceUrl: "http://localhost:5060",
   fpcBeneficiary: L2("d"),
   fpcBeneficiarySalt: L2("e"),
+  feeJar: L1("f"),
 }
 const { deployment } = pinnedOxideDeployment(sandboxManifest([sandboxDeployment(outputs, meta)]), {
   portal: L1("1"),

@@ -7,6 +7,7 @@ import {
   requestAmountLabel,
   toCents,
   usdBalance,
+  usdCharge,
   usdFigure,
   usdFromCents,
 } from "../src/format"
@@ -34,6 +35,16 @@ describe("usdFromCents", () => {
 
   it("signs a negative amount before the dollar sign", () => {
     expect(usdFromCents(-150n)).toBe("-$1.50")
+  })
+})
+
+describe("usdCharge", () => {
+  it.each([
+    [123_456n, 4, "$12.34"],
+    [99n, 4, "<$0.01"],
+    [0n, 4, "$0.00"],
+  ])("truncates %s to cents, and never shows a charge as free", (atomic, decimals, text) => {
+    expect(usdCharge(atomic, decimals)).toBe(text)
   })
 })
 

@@ -1,8 +1,23 @@
-import { USD_PRICE_DECIMALS, type AssetPrice, type QueryState } from "@obsidion/front-core/headless"
-import { usdAtomicFloor } from "../../format"
+import {
+  USD_PRICE_DECIMALS,
+  spotUsd,
+  type AssetPrice,
+  type QueryState,
+} from "@obsidion/front-core/headless"
+import { usdAtomicFloor, usdCharge } from "../../format"
 
 /** `$1,729.25`: a dollar price at `USD_PRICE_DECIMALS`, the cents truncated. */
 export const priceUsd = (usd: bigint): string => usdAtomicFloor(usd, USD_PRICE_DECIMALS)
+
+/**
+ * `$0.10`: what `units` of a token with `decimals` are worth at `price`. Absent while the price
+ * is unread.
+ */
+export const unitsUsd = (
+  units: bigint,
+  decimals: number,
+  price: Pick<AssetPrice, "usd"> | undefined,
+): string | undefined => (price ? usdCharge(spotUsd(units, decimals, price)) : undefined)
 
 /** How a price moved over a day, as a view shows it. */
 export interface DayMove {

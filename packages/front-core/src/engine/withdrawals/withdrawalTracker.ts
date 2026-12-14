@@ -72,6 +72,7 @@ import {
   escrowRunPayee,
   isBridgeRefund,
 } from "../../core/services/bridge/escrowLeg"
+import { withdrawalAmounts } from "../../core/services/bridge/withdrawalAmounts"
 import { withdrawalRecipients } from "../../core/services/bridge/withdrawalRecipients"
 import type {
   WithdrawalDeployment,
@@ -447,9 +448,14 @@ export function withdrawalStepper(
         : withdrawalRecipients(record).viaEscrow && swapEscrowReader
         ? "swapping"
         : "done"
+      // An unwrap pays ETH, which no Transfer log counts: it is what the tips leave, one for one.
       const received = recovery
         ? recovery.amount
-        : phase === "done" && l1TxHash
+        : phase !== "done"
+        ? undefined
+        : record.executorUnwrap
+        ? withdrawalAmounts(record).netAtomic
+        : l1TxHash
         ? await reader.receivedIn?.(l1TxHash, record.recipient)
         : undefined
       const payout = record.stablecoinPayout

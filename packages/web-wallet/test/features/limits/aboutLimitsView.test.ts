@@ -103,13 +103,16 @@ describe("aboutLimitsView per-transaction maximum", () => {
 })
 
 describe("aboutLimitsView investing assets", () => {
-  it("states an asset's maximum per deposit in its own units, after the dollar rows", () => {
+  it("states an asset's maximum per deposit and per withdrawal in its own units, after the dollar rows", () => {
     const { operation } = view({
-      product: { ...product, assets: [{ symbol: "ETH", deposit: "3 ETH" }] },
+      product: { ...product, assets: [{ symbol: "ETH", deposit: "3 ETH", withdrawal: "2 ETH" }] },
     })
 
     expect(operation.state).toBe("known")
-    expect(operation.rows.at(-1)).toEqual({ label: copy.assetDepositRow("ETH"), value: "3 ETH" })
+    expect(operation.rows.slice(-2)).toEqual([
+      { label: copy.assetDepositRow("ETH"), value: "3 ETH" },
+      { label: copy.assetWithdrawalRow("ETH"), value: "2 ETH" },
+    ])
     expect(view({}).operation.rows).toHaveLength(3)
   })
 })

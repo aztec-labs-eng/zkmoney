@@ -340,3 +340,39 @@ describe("a deposit of an investing asset", () => {
     )
   })
 })
+
+describe("a withdrawal of an investing asset", () => {
+  const L2_WETH = `0x${"0d".repeat(32)}`
+  const ended = (units?: ReadonlyMap<string, string>) =>
+    notificationText(
+      {
+        about: {
+          kind: "bridgeEnded",
+          item: {
+            kind: "bridge.withdrawal",
+            record: {
+              amount: "0.25",
+              tokenDecimals: 18,
+              phase: "done",
+              recipient: `0x${"b0".repeat(20)}`,
+              deployment: { l2Token: L2_WETH },
+            },
+          },
+          outcome: "done",
+          migration: false,
+        } as unknown as NotificationEntry["about"],
+      },
+      undefined,
+      undefined,
+      units,
+    ).description
+
+  it("names its burn in the asset's units, never as dollars", () => {
+    const figure = ["0.25", "ETH"].join(" ")
+
+    expect(ended(new Map([[L2_WETH, "ETH"]]))).toBe(
+      fmt(copy.bridge.sentToEthereum, { amount: figure }),
+    )
+    expect(ended()).not.toContain(figure)
+  })
+})

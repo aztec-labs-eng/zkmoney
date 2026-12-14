@@ -244,6 +244,19 @@ describe("withdrawalMemo", () => {
     expect(decodeWithdrawalMemo(both)).toEqual({})
   })
 
+  it("round-trips an executor unwrap's nonce, alone", () => {
+    const nonce = `0x${"9b".repeat(32)}` as const
+    const memo = encodeWithdrawalMemo({ executorUnwrap: { nonce } })
+    expect([...memo]).toEqual([0x01, 0x14, 32, ...hex(nonce)])
+    expect(decodeWithdrawalMemo(memo)).toEqual({ executorUnwrap: { nonce } })
+    for (const other of [entry(0x10, hex(nonce)), entry(0x11, hex(nonce)), swapBytes().slice(1)]) {
+      expect(decode([...memo, ...other])).toEqual({})
+    }
+    expect(() => encodeWithdrawalMemo({ executorUnwrap: { nonce: "0xaa" as Hex } })).toThrow(
+      /executor unwrap nonce/,
+    )
+  })
+
   it("keeps the documented tag table, one tag per entry", () => {
     expect(WITHDRAWAL_MEMO_TAGS).toEqual({
       swapRoute: 0x01,
@@ -263,6 +276,7 @@ describe("withdrawalMemo", () => {
       bridgeMinReceived: 0x0f,
       vaultMoveNonce: 0x10,
       stablecoinNonce: 0x11,
+      executorUnwrapNonce: 0x14,
     })
     const tags = Object.values(WITHDRAWAL_MEMO_TAGS)
     expect(new Set(tags).size).toBe(tags.length)

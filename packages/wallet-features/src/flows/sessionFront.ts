@@ -162,6 +162,7 @@ import type { OwedRegistration } from "./registration/owedRegistration"
 import { registrationWork, type RegistrationParts } from "./registrationWork"
 import { movesPorts, shareRescanTokens } from "./savings/movesSession"
 import { movePrices, type MovePrices } from "./savings/movePrice"
+import { investRescanTokens, investWithdrawQuotes } from "./invest/investWithdrawFlow"
 import { l2TokenService } from "../token/l2TokenService"
 import { upgradePricing } from "./migration/upgradeRunAccount"
 import { settleOldVersionWithdrawal } from "./withdraw/oldVersionWithdrawals"
@@ -694,6 +695,7 @@ export function sessionFront(
       l1Symbol: (token) => tokenMetadata(page, token).then((m) => m.symbol),
       wake: () => void wake(session.withdrawalTracker),
       readExecutor: page.chain.withdrawalExecutorAt,
+      multiStepExecutor: page.chain.multiStepExecutor,
       chain: page.chain,
       chainName: (chainId) =>
         page.config.features.across?.chains.find((c) => c.chainId === chainId)?.name,
@@ -709,9 +711,10 @@ export function sessionFront(
       strict: true,
     })
     const replay = replayMoves({ ...movesDeps, milestones, settle })
-    const rebuild = withdrawalRescan({ wallet, account, token }, rescan, (account) =>
-      shareRescanTokens(page, account),
-    )
+    const rebuild = withdrawalRescan({ wallet, account, token }, rescan, async (account) => [
+      ...(await shareRescanTokens(page, account)),
+      ...(await investRescanTokens(page, account)),
+    ])
     // A move into a vault the profile does not list binds its rail only once the rescan sights
     // its burn, so the replay counts only after the rescan.
     const savingsReplayed = derived(
@@ -1230,6 +1233,8 @@ export function sessionFront(
       vaultSwapQuote,
       /** What a move costs and lands as the Move funds sheet shows it, priced on those two. */
       movePrice: movePrices(page.query, { moveQuote, vaultSwapQuote }),
+      /** What a withdrawal of an investing asset as ETH costs and pays. */
+      investWithdrawQuote: investWithdrawQuotes(page.query, page),
       /** Each link's status, read again while a page follows it. */
       linkStatus: linkStatuses(
         page.query,

@@ -13,8 +13,8 @@ const SHOWN_AFTER: After = { firstBalance: true }
 
 /**
  * The session's Invest for a view: its assets, each with the units held and their worth.
- * `available`: the profile lists an asset, so Invest counts toward the account's totals, which
- * stay unknown until its lines are read.
+ * `available`: the profile lists an asset or the account holds a delisted one, so Invest counts
+ * toward the account's totals, which stay unknown until its lines are read.
  */
 export function useInvest({
   milestones,
@@ -25,7 +25,7 @@ export function useInvest({
 }): InvestLine & { available: boolean } {
   const shown = useAfter(milestones, SHOWN_AFTER)
   const line = useStore(investLine)
-  return { ...line, available: shown && !!page.config.invest?.length }
+  return { ...line, available: shown && (!!page.config.invest?.length || line.lines.length > 0) }
 }
 
 /** The L1 token of each investing asset, in lowercase; undefined for a visitor and until read. */

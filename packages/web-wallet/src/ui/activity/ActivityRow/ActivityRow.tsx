@@ -377,6 +377,7 @@ function TxRow({ item, now }: { item: RowItem; now: number }) {
 
 function WithdrawalRow({ item, now }: { item: Of<"withdrawal">; now: number }) {
   const { open, actions } = useRowBehavior(item)
+  const { withdrawalUnit } = useActivityHost()
   const { record, intent, registrationTag, delayed, fee, cost } = item
   const migration = intent === "migration"
   // A burn to a backup passkey's deposit address pays for the key; the add has this one row.
@@ -412,7 +413,7 @@ function WithdrawalRow({ item, now }: { item: Of<"withdrawal">; now: number }) {
           ? copy.stuck
           : (fee && backupHoldLine(fee, record.tokenDecimals)) ?? rowTimestamp(item.ts, now)
       }
-      amount={withdrawalHeroAmount(record, fee?.amount ?? cost)}
+      amount={withdrawalHeroAmount(record, fee?.amount ?? cost, withdrawalUnit(record))}
       statusLabel={backup ? backupFeeStatus(item) : phaseLabel(record.phase)}
       avatar={
         record.bridgeOut ? (

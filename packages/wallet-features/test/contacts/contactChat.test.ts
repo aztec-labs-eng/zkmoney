@@ -162,7 +162,13 @@ describe("chatMessageOf", () => {
   const ts = Date.UTC(2026, 1, 3, 11, 15)
   const money = { atomic: 2523n, decimals: 2 }
   const item = (over: Partial<ChatItem> = {}) =>
-    ({ id: "i1", ts, role: "sent-confirmed", amount: { money, sign: "+" }, ...over } as ChatItem)
+    ({
+      id: "i1",
+      ts,
+      role: "sent-confirmed",
+      amount: { money, sign: "+" },
+      ...over,
+    } as ChatItem)
 
   it("dates the bubble, times it, and signs its dollars", () => {
     const one = item({ memo: "lunch" })
@@ -176,6 +182,14 @@ describe("chatMessageOf", () => {
       memo: "lunch",
       item: one,
     })
+  })
+
+  it("counts a bubble that moves an investing asset in the asset's units", () => {
+    const half = { atomic: 5n * 10n ** 17n, decimals: 18 }
+    const withdrawal = item({ amount: { money: half, sign: "-" } })
+
+    expect(chatMessageOf(withdrawal, ts, "ETH").amount).toBe(`-${["0.5", "ETH"].join(" ")}`)
+    expect(chatMessageOf(withdrawal, ts).amount).toBe(`-${usdCents(half)}`)
   })
 
   it("keeps a transfer's state, and reads an amount not known yet as detecting", () => {

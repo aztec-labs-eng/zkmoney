@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import {
   deploymentHoldings,
+  deploymentMultiStepExecutor,
   holdingCatalog,
   pinnedHoldings,
   pinnedOxideDeployment,
@@ -396,6 +397,22 @@ test("an executor feature without a vault is read as no holding", () => {
     "fea-multistep-v6": executorFeature({ multiStepExecutor: ZERO }),
   })
   assert.deepEqual(deploymentHoldings(d).rejected, [])
+})
+
+test("a deployment's executor is its one usable multistep feature, with no vault beside it", () => {
+  const executor = (features) => deploymentMultiStepExecutor(deployment(features).features ?? [])
+  assert.deepEqual(executor({ "fea-multistep-v6": executorFeature() }), {
+    id: "fea-multistep-v6",
+    address: EXECUTOR,
+    adapters: ADAPTERS,
+  })
+  for (const features of [
+    {},
+    { "fea-multistep-v6": executorFeature({ multiStepExecutor: ZERO }) },
+    { "fea-multistep-v6": executorFeature(), "fea-multistep-v6b": executorFeature() },
+  ]) {
+    assert.equal(executor(features), undefined)
+  }
 })
 
 test("a vault whose base is another holding's held token keeps its own line", () => {

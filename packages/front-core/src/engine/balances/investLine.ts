@@ -52,9 +52,11 @@ export function spotPrices(
 export const spotUsd = (units: bigint, decimals: number, price: Pick<AssetPrice, "usd">): bigint =>
   rescale(units * price.usd, decimals + USD_PRICE_DECIMALS, DEFAULT_DECIMALS)
 
-/** One investing asset the profile lists, with what is read of it. */
+/** One investing asset the profile lists or the account still holds, with what is read of it. */
 export interface InvestLineFigures {
   asset: SpotAsset
+  /** The profile no longer lists the asset: the account holds some, and can only withdraw it. */
+  delisted?: true
   /** The units held, in the token's base units; absent until read. */
   units?: bigint
   /** One whole token's dollar price; absent until read. */
@@ -64,7 +66,7 @@ export interface InvestLineFigures {
 }
 
 export interface InvestLine {
-  /** The listed assets, in the profile's order. */
+  /** The listed assets, in the profile's order, then each delisted asset the account holds. */
   lines: InvestLineFigures[]
   /** The assets and the units of each are read. */
   hydrated: boolean
@@ -82,7 +84,10 @@ export const NO_INVEST: ReadonlyStore<InvestLine> = memoryStore<InvestLine>({
 const ready = <T>(state: QueryState<T>): T | undefined =>
   state.status === "ready" ? state.value : undefined
 
-/** The investing assets `listed` names, in its order, from what is already read. */
+/**
+ * The investing assets `listed` names, in its order, then each other asset the account holds, from
+ * what is already read.
+ */
 export function selectInvestLine(
   listed: readonly string[] | undefined,
   assets: QueryState<readonly SpotAsset[]>,
@@ -105,8 +110,12 @@ export function selectInvestLine(
       ...(units !== undefined && price ? { value: spotUsd(units, asset.decimals, price) } : {}),
     }
   }
+  const kept = all.filter((asset) => !shown.includes(asset) && (unitsOf(asset) ?? 0n) > 0n)
   return {
-    lines: shown.map(figures),
+    lines: [
+      ...shown.map(figures),
+      ...kept.map((asset): InvestLineFigures => ({ ...figures(asset), delisted: true })),
+    ],
     hydrated: assets.status === "ready" && shown.every((asset) => unitsOf(asset) !== undefined),
     failed: assets.status === "failed",
   }

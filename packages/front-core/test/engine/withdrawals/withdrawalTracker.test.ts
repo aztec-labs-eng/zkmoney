@@ -291,6 +291,43 @@ describe("withdrawal tracker (chain-watching)", () => {
       expect((await store.get("w1"))?.receivedAmount).toBe("925000")
     })
 
+    it("counts a released unwrap's ETH as what the tip and the fee leave, with no Transfer read", async () => {
+      const store = await seedStore()
+      await store.create({
+        ...submittingRecord("w1"),
+        relayerTip: "100",
+        withdrawalFee: "7",
+        executorUnwrap: {
+          executor: ("0x" + "e7".repeat(20)) as Address,
+          nonce: ("0x" + "77".repeat(32)) as Hex,
+          wethAdapter: ("0x" + "ad".repeat(20)) as Address,
+        },
+      })
+      await store.apply("w1", {
+        type: "mined",
+        l2TxHash: L2TX_1,
+        blockNumber: 100,
+        rawAmount: "1000000",
+      })
+      const reader = makeReader({
+        isSpent: vi.fn(async () => true),
+        resolveL1TxHash: vi.fn(async () => L1TX),
+        receivedIn: vi.fn(async () => 0n),
+      })
+      const tracker = stepper({
+        store,
+        node: makeNode(TxStatus.PROVEN),
+        finalizationReader: reader,
+      })
+      await tracker.syncOnce()
+      await tracker.syncOnce()
+
+      const done = (await store.get("w1"))!
+      expect(done.phase).toBe("done")
+      expect(done.receivedAmount).toBe(String(1_000_000n - 100n - 7n))
+      expect(reader.receivedIn).not.toHaveBeenCalled()
+    })
+
     it("settles a stablecoin withdrawal its recovery account took as recovered, after a failed release lookup", async () => {
       const executor = ("0x" + "5c".repeat(20)) as Hex
       const target = ("0x" + "c3".repeat(20)) as Address

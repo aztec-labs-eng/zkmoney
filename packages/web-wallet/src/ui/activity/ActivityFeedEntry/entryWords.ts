@@ -83,6 +83,7 @@ export interface WordsContext {
     | "upgradePricing"
     | "depositDecimals"
     | "depositUnit"
+    | "withdrawalUnit"
     | "savingsEta"
   >
   config: Parameters<typeof upgradeRunAccount>[0]
@@ -232,7 +233,7 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
         note: delayed
           ? rowCopy.stuck
           : (fee && backupHoldLine(fee, record.tokenDecimals)) || undefined,
-        amount: withdrawalHeroAmount(record, fee?.amount ?? cost),
+        amount: withdrawalHeroAmount(record, fee?.amount ?? cost, host.withdrawalUnit(record)),
       }
     }
     case "withdrawalGroup":

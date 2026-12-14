@@ -32,6 +32,7 @@ import { fmt } from "../../../lib/fmt"
 import { HIDDEN_BALANCE } from "../../parts/format"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { InvestDepositSheet } from "../InvestDepositSheet/InvestDepositSheet"
+import { InvestWithdrawSheet } from "../InvestWithdrawSheet/InvestWithdrawSheet"
 import { PriceChart } from "../PriceChart/PriceChart"
 import copy from "@obsidion/wallet-features/invest/InvestScreen/InvestScreen.copy"
 import styles from "./InvestScreen.module.css"
@@ -111,18 +112,32 @@ function AssetCard({
   symbol,
   hidden,
   onDeposit,
+  onWithdraw,
 }: {
   line: InvestLineFigures
   symbol: string
   hidden: boolean
-  /** Unset while the asset takes no deposit. */
+  /** Unset while the asset takes no deposit, as one the profile no longer lists. */
   onDeposit?: () => void
+  /** Unset while the account holds none of the asset. */
+  onWithdraw?: () => void
 }) {
   const { asset, units, value } = line
   const worth = value ?? (units === 0n ? 0n : undefined)
-  const actions: HomeQuickAction[] = onDeposit
-    ? [{ title: copy.actions.deposit, icon: "arrow-down-line", onClick: onDeposit }]
-    : []
+  const actions: HomeQuickAction[] = [
+    ...(onDeposit
+      ? [{ title: copy.actions.deposit, icon: "arrow-down-line", onClick: onDeposit } as const]
+      : []),
+    ...(onWithdraw
+      ? [
+          {
+            title: copy.actions.withdraw,
+            icon: "arrow-right-up-line",
+            onClick: onWithdraw,
+          } as const,
+        ]
+      : []),
+  ]
   return (
     <BalanceHeroCard
       amount={hidden ? HIDDEN_BALANCE : worth === undefined ? copy.unpriced : usdAtomicFloor(worth)}
@@ -143,8 +158,9 @@ function AssetCard({
 }
 
 /**
- * Invest: each investing asset the profile lists, with its worth, its price and its deposit. A
- * profile that lists none shows what Invest will do, with no way in.
+ * Invest: each investing asset the profile lists, with its worth, its price, its deposit and its
+ * withdrawal, then each delisted asset the account still holds, to withdraw. With neither, it shows
+ * what Invest will do, with no way in.
  */
 export function InvestScreen({
   openMigrationDialog,
@@ -161,21 +177,24 @@ export function InvestScreen({
   const invest = useInvest(session)
   const tokens = useDepositTokens(session)
   const [depositing, setDepositing] = useState<InvestLineFigures>()
+  const [withdrawing, setWithdrawing] = useState<string>()
   const listed = page.config.invest?.length ?? 0
   const symbolOf = ({ asset }: InvestLineFigures) => assetSymbol(page.config.investCopy, asset.id)
   // An account still claiming its name, or one that owes its registration, deposits on the page
   // that carries that step.
   const settled = state.named && !state.claimPending && !state.depositOwed
 
-  if (listed === 0)
+  if (listed === 0 && invest.lines.length === 0)
     return (
       <div className={styles.page} data-testid="invest">
         <PageHeader title={copy.title} />
         <ComingSoonCard icon="coins-line" title={copy.comingSoon} body={copy.body} />
       </div>
     )
-  const first = invest.lines[0]
+  const first = invest.lines.find((line) => !line.delisted)
   const depositCoin = depositing && tokens && investDepositCoin(tokens, depositing.asset)
+  // The line as it reads now: the sheet's balance follows the account's.
+  const withdrawn = invest.lines.find((line) => line.asset.id === withdrawing)
   return (
     <>
       <div
@@ -212,10 +231,13 @@ export function InvestScreen({
             symbol={symbolOf(line)}
             hidden={hidden}
             onDeposit={
-              tokens && investDepositCoin(tokens, line.asset)
+              !line.delisted && tokens && investDepositCoin(tokens, line.asset)
                 ? () =>
                     guard("deposit", () => (settled ? setDepositing(line) : navigate(DEPOSIT_PATH)))
                 : undefined
+            }
+            onWithdraw={
+              line.units ? () => guard("withdraw", () => setWithdrawing(line.asset.id)) : undefined
             }
           />
         ))}
@@ -237,6 +259,9 @@ export function InvestScreen({
           coin={depositCoin}
           onClose={() => setDepositing(undefined)}
         />
+      )}
+      {withdrawn && (
+        <InvestWithdrawSheet line={withdrawn} onClose={() => setWithdrawing(undefined)} />
       )}
     </>
   )

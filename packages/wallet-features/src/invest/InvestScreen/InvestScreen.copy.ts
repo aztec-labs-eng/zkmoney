@@ -8,7 +8,7 @@ export default {
   unpriced: "Not priced yet",
   failed: "Couldn't load your investments. Your balance hasn't changed.",
   retry: "Try again",
-  actions: { deposit: "Deposit" },
+  actions: { deposit: "Deposit", withdraw: "Withdraw" },
   price: "{symbol} price",
   priceFailed: "Couldn't load the price. Trying again shortly.",
   move: {
@@ -21,6 +21,6 @@ export default {
   timeframes: "Chart range",
   soon: {
     title: "Buy and sell are coming soon",
-    body: "Until then, deposit {symbol} from an Ethereum wallet.",
+    body: "Until then, deposit {symbol} from an Ethereum wallet and withdraw it to one.",
   },
 } as const
