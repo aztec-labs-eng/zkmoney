@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { zeroAddress, type Address } from "viem"
+import { zeroAddress, type Address, type Hex } from "viem"
 import { broadcastJobs, nextBroadcast } from "../../../src/engine/deposits/sipaBroadcasts"
 import { isUnfundedSipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
 import {
@@ -50,7 +50,8 @@ async function candidates(w: PipelineWorld) {
   )
 }
 
-describe("resolver payments", () => {
+// Each case derives the whole resolver window of a deployment: 1,440 real addresses.
+describe("resolver payments", { timeout: 60_000 }, () => {
   it("records a funded address as an incoming deposit on the pass that sees it, in the same balance read", async () => {
     const w = await pipelineWorld()
     // One day's addresses fit one Multicall3 chunk: the count shows they add no read of their own.
@@ -77,6 +78,24 @@ describe("resolver payments", () => {
     })
     expect(isUnfundedSipaDeposit(record)).toBe(false)
   })
+
+  it.each([14, 15])(
+    "records, sweeps and credits a quiet day's lone payment at nonce %i",
+    async (nonce) => {
+      const w = await pipelineWorld()
+      const today = (await candidates(w))[0]!.day
+      const paid = (await candidates(w)).find((c) => c.day === today && c.nonce === nonce)
+      expect(paid).toBeDefined()
+      w.pay(paid!.sipaAddress, 25n * ONE)
+
+      await w.scan({ resolverCandidates: await candidates(w) })
+      w.sweep({ address: paid!.sipaAddress, commitment: paid!.recipientHash as Hex }, 5n)
+      const { claimed } = await w.pass()
+
+      expect(claimed).toMatchObject({ claimed: 1, failed: 0 })
+      expect(await w.get(paid!.sipaAddress)).toMatchObject({ phase: "claimed" })
+    },
+  )
 
   it("records the asset that arrived: ETH on any deployment", async () => {
     const w = await pipelineWorld()

@@ -4,7 +4,7 @@
 import type { FrozenDepositDescriptor, FrozenRefundKind, OxideEnvTuple } from "./index.js"
 
 /** The version of this boundary. Change it on any change a built bundle cannot serve. */
-export const SOURCE_GENERATION_PROTOCOL = 11
+export const SOURCE_GENERATION_PROTOCOL = 12
 
 /** The account's passkey. The page signs, so a generation never touches WebAuthn itself. */
 export interface SourcePasskey {
@@ -194,7 +194,10 @@ export interface SourceGenerationSession {
     /** Every source resolver operator with a key it published, decimal coordinates. */
     resolvers: { operator: string; publicKey: { x: string; y: string } }[]
   }): Promise<Record<string, string>>
-  /** `sipa`'s record if a resolver handed it out on days `fromDay`..`toDay`, else empty. */
+  /**
+   * `sipa`'s record if a resolver handed it out on days `fromDay`..`toDay` at a daily nonce from
+   * `nonces.from` to `nonces.to - 1`, else empty.
+   */
   resolverDeposit(o: {
     tuple: OxideEnvTuple
     sipa: string
@@ -202,6 +205,7 @@ export interface SourceGenerationSession {
     resolvers: { x: string; y: string }[]
     fromDay: number
     toDay: number
+    nonces: { from: number; to: number }
   }): Promise<Record<string, string>>
   /** Savings moves recovered from this account's withdrawals on the source token. */
   savingsMoves(o: { tuple: OxideEnvTuple }): Promise<SourceSavingsMove[]>
