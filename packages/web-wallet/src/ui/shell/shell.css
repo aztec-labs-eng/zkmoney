@@ -4099,8 +4099,16 @@ dialog.ww-modal-overlay[data-closing] {
   height: 40px;
 }
 .ww-move-landing__new--contact b {
-  font-size: 16px;
   font-weight: 500;
+}
+.ww-move-landing__new--contact > span:nth-child(2),
+.ww-move-landing__new--wallet > span:nth-child(2) {
+  gap: var(--row-40-text-gap);
+}
+.ww-move-landing__new--contact b,
+.ww-move-landing__new--wallet b {
+  font-size: var(--row-40-title-size);
+  line-height: var(--row-40-title-line-height);
 }
 /* The deposit landing's connect row. */
 .zkm-btn-reset.ww-move-landing__new--wallet {
@@ -4111,12 +4119,7 @@ dialog.ww-modal-overlay[data-closing] {
   width: 40px;
   height: 40px;
 }
-.ww-move-landing__new--wallet b {
-  font-size: 16px;
-}
-.ww-move-landing__new--wallet small {
-  font-size: 13px;
-}
+
 .ww-move-landing__trailing {
   display: flex;
   flex: none;
@@ -4140,6 +4143,11 @@ dialog.ww-modal-overlay[data-closing] {
   gap: 8px;
   font-size: 12px;
   color: var(--text-secondary);
+}
+.ww-move-landing__new--contact small,
+.ww-move-landing__new--wallet small {
+  font-size: var(--row-40-subtitle-size);
+  line-height: var(--row-40-subtitle-line-height);
 }
 .ww-move-landing__plus {
   display: grid;

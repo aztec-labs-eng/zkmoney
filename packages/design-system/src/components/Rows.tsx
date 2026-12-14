@@ -154,7 +154,7 @@ export function ContactRow({
       />
       <span className="zkm-contact-row__text">
         <GradientText
-          size={16}
+          size="var(--row-40-title-size)"
           weight={500}
           className={hasLabel || isL1 ? undefined : "zkm-contact-row__tag"}
         >
@@ -298,7 +298,11 @@ export function ListRow({
             {title}
           </span>
         ) : (
-          <GradientText size={16} weight={500} className="zkm-list-row__title">
+          <GradientText
+            size="var(--row-40-title-size)"
+            weight={500}
+            className="zkm-list-row__title"
+          >
             {title}
           </GradientText>
         )}

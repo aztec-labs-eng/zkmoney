@@ -267,11 +267,23 @@
   --space-16: 16px;
   --space-20: 20px;
 
-  /* ---- Row text: a 40px avatar's row ---- */
-  /* A title, a gap and a subtitle that add up to the 40px avatar beside them. */
-  --row-title-line-height: 20px;
-  --row-text-gap: 4px;
-  --row-subtitle-line-height: 16px;
+  /* ---- Row text: the title and subtitle beside an avatar, one set per avatar size ---- */
+  /* Every avatar row takes its text from the set for its avatar, so one edit here moves them all. */
+  --row-40-title-size: var(--font-size-16);
+  --row-40-title-line-height: 20px;
+  --row-40-text-gap: 4px;
+  --row-40-subtitle-size: var(--font-size-12);
+  --row-40-subtitle-line-height: 16px;
+  --row-36-title-size: var(--font-size-14);
+  --row-36-title-line-height: 18px;
+  --row-36-text-gap: 2px;
+  --row-36-subtitle-size: var(--font-size-12);
+  --row-36-subtitle-line-height: 16px;
+  --row-32-title-size: var(--font-size-14);
+  --row-32-title-line-height: 18px;
+  --row-32-text-gap: 0px;
+  --row-32-subtitle-size: var(--font-size-12);
+  --row-32-subtitle-line-height: 16px;
   --space-24: 24px;
   --space-32: 32px;
   --space-40: 40px;
@@ -1204,9 +1216,6 @@ button.zkm-glass-circle:disabled {
 .zkm-holding-select--plain::before {
   content: none;
 }
-.zkm-holding-select .zkm-holding-row__text {
-  gap: 1px;
-}
 .zkm-holding-select .zkm-holding-row__name {
   gap: var(--space-4);
 }
@@ -1235,7 +1244,7 @@ button.zkm-glass-circle:disabled {
 .zkm-holding-row__text {
   display: grid;
   flex: 1;
-  gap: 2px;
+  gap: var(--row-40-text-gap);
   min-width: 0;
 }
 .zkm-holding-row__name {
@@ -1254,14 +1263,14 @@ button.zkm-glass-circle:disabled {
 }
 .zkm-holding-row__title {
   color: var(--text-primary);
-  font-size: 14px;
+  font-size: var(--row-40-title-size);
   font-weight: 600;
-  line-height: 20px;
+  line-height: var(--row-40-title-line-height);
 }
 .zkm-holding-row__subtitle {
   color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 16px;
+  font-size: var(--row-40-subtitle-size);
+  line-height: var(--row-40-subtitle-line-height);
 }
 .zkm-holding-row__end {
   display: grid;
@@ -1310,7 +1319,7 @@ button.zkm-glass-circle:disabled {
 .zkm-activity-row__who {
   display: flex;
   flex-direction: column;
-  gap: var(--row-text-gap);
+  gap: var(--row-40-text-gap);
   min-width: 0;
   flex: 1 1 0;
 }
@@ -1318,13 +1327,13 @@ button.zkm-glass-circle:disabled {
   display: flex;
   align-items: center;
   gap: 8px;
-  line-height: var(--row-title-line-height);
+  line-height: var(--row-40-title-line-height);
   min-width: 0;
   overflow: hidden;
 }
 .zkm-activity-row__name {
   font-family: var(--font-display);
-  font-size: 16px;
+  font-size: var(--row-40-title-size);
   font-weight: 500;
   color: var(--text-primary);
   overflow: hidden;
@@ -1346,8 +1355,8 @@ button.zkm-glass-circle:disabled {
 }
 .zkm-activity-row__time {
   font-family: var(--font-body);
-  font-size: 12px;
-  line-height: var(--row-subtitle-line-height);
+  font-size: var(--row-40-subtitle-size);
+  line-height: var(--row-40-subtitle-line-height);
   color: var(--text-secondary);
 }
 .zkm-activity-row__right {
@@ -1470,9 +1479,9 @@ button.zkm-glass-circle:disabled {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--row-text-gap);
+  gap: var(--row-40-text-gap);
   min-width: 0;
-  line-height: var(--row-title-line-height);
+  line-height: var(--row-40-title-line-height);
 }
 /* A tag has no break points, so it ends in an ellipsis before the trailing view. */
 .zkm-contact-row__tag {
@@ -1483,8 +1492,8 @@ button.zkm-glass-circle:disabled {
 }
 .zkm-contact-row__subtitle {
   font-family: var(--font-body);
-  font-size: 12px;
-  line-height: var(--row-subtitle-line-height);
+  font-size: var(--row-40-subtitle-size);
+  line-height: var(--row-40-subtitle-line-height);
   color: var(--text-secondary);
 }
 .zkm-contact-row__leading {
@@ -1496,7 +1505,7 @@ button.zkm-glass-circle:disabled {
   height: 40px;
 }
 .zkm-contact-row__status {
-  font-size: 16px;
+  font-size: var(--row-40-title-size);
   font-weight: 500;
   color: var(--text-primary);
 }
@@ -1514,7 +1523,7 @@ button.zkm-glass-circle:disabled {
 .zkm-contact-row__sizer {
   display: flex;
   flex-direction: column;
-  gap: var(--row-text-gap);
+  gap: var(--row-40-text-gap);
   visibility: hidden;
 }
 
@@ -1548,20 +1557,20 @@ button.zkm-glass-circle:disabled {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--row-text-gap);
+  gap: var(--row-40-text-gap);
   min-width: 0;
 }
 .zkm-search-row__title {
   font-family: var(--font-body);
-  font-size: 15px;
+  font-size: var(--row-40-title-size);
   font-weight: 600;
-  line-height: var(--row-title-line-height);
+  line-height: var(--row-40-title-line-height);
   color: var(--ink);
 }
 .zkm-search-row__subtitle {
   font-family: var(--font-body);
-  font-size: 13px;
-  line-height: var(--row-subtitle-line-height);
+  font-size: var(--row-40-subtitle-size);
+  line-height: var(--row-40-subtitle-line-height);
   color: rgba(var(--ink-rgb), 0.6);
 }
 
@@ -1576,14 +1585,17 @@ button.zkm-glass-circle:disabled {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--row-text-gap);
+  gap: var(--row-40-text-gap);
   min-width: 0;
-  line-height: var(--row-title-line-height);
+  line-height: var(--row-40-title-line-height);
+}
+.zkm-list-row__title {
+  font-size: var(--row-40-title-size);
 }
 .zkm-list-row__subtitle {
   font-family: var(--font-body);
-  font-size: 12px;
-  line-height: var(--row-subtitle-line-height);
+  font-size: var(--row-40-subtitle-size);
+  line-height: var(--row-40-subtitle-line-height);
   color: var(--text-secondary);
 }
 .zkm-list-row__floating-trailing {

@@ -9,11 +9,11 @@ One entry of the Activity feed: a 40px tile, a title that names the other side (
 The tile is the `icon` glyph in the primary text color on a neutral disc (`--activity-tile`), as
 Paper's activity rows draw it (p-L-0/17XV-1, 1L6B-1): the glyph names what happened and the badge
 names its state, so the disc carries no color of its own. The row sits on `--surface-activity-row`
-inside a 1px `--border-activity-row` outline. Pass `leading` instead for a vault's coin or a
-chain's mark, at 40px. `badge` puts a small mark on the tile's
-corner, `progress` while the entry is still running (its crescent turns with the design system's
-spinner and stays still under reduced motion), `failed` once it failed, and `waiting` (a clock)
-while it waits on the user; give it a `badgeLabel` so a screen reader hears the state.
+inside a 1px `--border-activity-row` outline. Pass `leading` instead for a vault's coin or a chain's
+mark, at 40px. `badge` puts a small mark on the tile's corner, `progress` while the entry is still
+running (its crescent turns with the design system's spinner and stays still under reduced motion),
+`failed` once it failed, and `waiting` (a clock) while it waits on the user; give it a `badgeLabel`
+so a screen reader hears the state.
 
 `amountTone` colors the figure: `in` green for funds arriving, `out` primary (also for an unsigned
 figure, such as a vault move's), `muted` while in progress, `failed` struck through in the secondary
@@ -36,5 +36,5 @@ in place of a card per row, for a short list such as an asset's Activity.
 with the row's size and the same 6px gap, under one `Shimmer`, so the loaded feed lands without a
 jump.
 
-Its title and subtitle follow the row text standard beside a 40px avatar: `--row-title-line-height`
-(20px), `--row-text-gap` (4px) and `--row-subtitle-line-height` (16px), 40px in all.
+Its title and subtitle take the row text tokens for a 40px avatar, `--row-40-*` in `styles.css`: a
+16px title on a 20px line, a 4px gap and a 12px subtitle on a 16px line.

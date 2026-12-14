@@ -50,7 +50,7 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: var(--row-text-gap);
+  gap: var(--row-40-text-gap);
   min-width: 0;
 }
 /* A long name ends in "…": the icon, the trailing figure and the check keep their size. */
@@ -59,9 +59,9 @@
 }
 .text b {
   overflow: hidden;
-  font-size: 15px;
+  font-size: var(--row-40-title-size);
   font-weight: 600;
-  line-height: var(--row-title-line-height);
+  line-height: var(--row-40-title-line-height);
   color: var(--text-primary);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -80,8 +80,8 @@
   vertical-align: middle;
 }
 .text small {
-  font-size: 12px;
-  line-height: var(--row-subtitle-line-height);
+  font-size: var(--row-40-subtitle-size);
+  line-height: var(--row-40-subtitle-line-height);
   color: var(--text-secondary);
 }
 .text b small {

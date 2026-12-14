@@ -3,7 +3,7 @@ category: Cards
 ---
 
 A referral offer on `--surface-faint` with a `--border-card` outline and a 16px radius: a contacts
-glyph in a 32px disc, a 16px `title` over a 12px `body`, then two 30px capsules (6px over and under,
+glyph in a 32px disc, a 14px `title` over a 12px `body`, then two 30px capsules (6px over and under,
 20px either side, Figma 2601:39557), a neutral Copy link with a copy glyph and a brand-gradient
 Share with a share-box glyph. The capsules share the card's width, so the card fits a 244px column
 beside a `BalanceHeroCard` and a phone's full width alike.
@@ -18,3 +18,6 @@ full width.
 link and its label is only the accessible name.
 
 Use the card for Invite friends on Portfolio, and the row on Wallet.
+
+Its title and subtitle take the row text tokens for a 32px avatar, `--row-32-*` in `styles.css`: a
+14px title on an 18px line, no gap and a 12px subtitle on a 16px line.
