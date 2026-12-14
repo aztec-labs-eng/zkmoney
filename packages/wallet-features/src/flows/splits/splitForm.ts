@@ -22,7 +22,7 @@ export interface SplitPlace {
 /** A named payer: a zk.money tag, or a name a payer picks from the link. */
 export type NamedPayer = Exclude<SplitPayer, { open: true }>
 
-export type SplitStep = "form" | "ways" | "payWays"
+export type SplitStep = "form" | "ways"
 
 /** Why a split command failed: its error's code, if it had one, and the values its words name. */
 export interface SplitFailure {
@@ -39,6 +39,8 @@ export interface SplitScreenState {
   custom: boolean
   /** The requester's own part as typed, with custom amounts. */
   mine: string
+  /** The name the requester goes by on the split's list; empty lists their tag. */
+  myName: string
   /** The account token's decimals, once read. */
   decimals?: number
   /** The saved ways the split shows; unset shows every one. */
@@ -60,11 +62,16 @@ export type SplitScreenEvent =
   | { type: "add"; payer: NamedPayer }
   | { type: "refused"; refusal: AddRefusal }
   | { type: "remove"; place: number }
+  /** A named or open place takes a typed name; an empty one opens the place to anyone. */
+  | { type: "rename"; place: number; name: string }
+  /** The entry being typed changed, so the last refusal no longer applies. */
+  | { type: "typing" }
   /** Custom amounts, each one starting at what the even split gave it. */
   | { type: "custom"; each: string; mine: string }
-  | { type: "even" }
   | { type: "amount"; place: number; value: string }
   | { type: "mine"; value: string }
+  /** The requester's own name; an empty one lists their tag. */
+  | { type: "myName"; name: string }
   | { type: "token"; decimals: number }
   | { type: "step"; step: SplitStep }
   | { type: "way"; id: number; on: boolean; saved: readonly number[] }
@@ -90,6 +97,7 @@ export const splitScreenStart = (total = "", note = ""): SplitScreenState => ({
   places: [OPEN],
   custom: false,
   mine: "",
+  myName: "",
   creating: false,
 })
 
@@ -123,23 +131,25 @@ export function splitScreenTransition(s: SplitScreenState, e: SplitScreenEvent):
     case "refused":
       return { ...s, refusal: e.refusal, checking: undefined }
     case "remove": {
-      if (!places[e.place] || (s.custom && places.length === 1)) return s
+      if (!places[e.place]) return s
       const rest = places.filter((_, i) => i !== e.place)
       return { ...s, places: s.custom ? rest : [...rest, OPEN] }
     }
+    case "rename": {
+      const place = places[e.place]
+      const name = e.name.trim()
+      if (!place || "tag" in place.payer || (name && !isSplitName(name))) return s
+      const payer: SplitPayer = name ? { name } : { open: true }
+      return { ...s, places: places.map((p, i) => (i === e.place ? { ...p, payer } : p)) }
+    }
+    case "typing":
+      return s.refusal ? { ...s, refusal: undefined } : s
     case "custom":
       return {
         ...s,
         custom: true,
         mine: e.mine,
         places: places.map((place) => ({ ...place, amount: e.each })),
-      }
-    case "even":
-      return {
-        ...s,
-        custom: false,
-        mine: "",
-        places: places.map((place) => ({ ...place, amount: "" })),
       }
     case "amount":
       return {
@@ -148,6 +158,10 @@ export function splitScreenTransition(s: SplitScreenState, e: SplitScreenEvent):
       }
     case "mine":
       return { ...s, mine: e.value }
+    case "myName": {
+      const name = e.name.trim()
+      return name && !isSplitName(name) ? s : { ...s, myName: name }
+    }
     case "token":
       return { ...s, decimals: e.decimals }
     case "step":
@@ -184,7 +198,7 @@ export interface SplitFormView {
   back?: bigint
   /** Custom amounts: the bill less every amount typed; negative once they add up to more. */
   left?: bigint
-  /** Custom amounts: the first empty place, which can take what is left. */
+  /** Custom amounts: the one empty place, which can take what is left; none while several are empty. */
   fill?: number
   /** Every amount reads, is more than zero and they add up to the bill. */
   ready: boolean
@@ -220,15 +234,19 @@ export function splitFormView(s: SplitScreenState): SplitFormView {
   const amounts = places.map((place) => amountOf(place.amount, decimals))
   const mine = s.mine.trim() ? amountOf(s.mine, decimals) : 0n
   const left = amounts.reduce<bigint>((sum, a) => sum - (a ?? 0n), total - (mine ?? 0n))
-  const empty = places.findIndex((place) => !place.amount.trim())
+  const empty = places.flatMap((place, i) => (place.amount.trim() ? [] : [i]))
   return {
     total,
     amounts,
     mine,
     back: mine === undefined ? undefined : total - mine,
     left,
-    fill: left > 0n && empty >= 0 ? empty : undefined,
-    ready: mine !== undefined && left === 0n && amounts.every((a) => a !== undefined && a > 0n),
+    fill: left > 0n && empty.length === 1 ? empty[0] : undefined,
+    ready:
+      mine !== undefined &&
+      left === 0n &&
+      places.length > 0 &&
+      amounts.every((a) => a !== undefined && a > 0n),
   }
 }
 
@@ -236,11 +254,8 @@ export function splitFormView(s: SplitScreenState): SplitFormView {
 export const shownWays = (s: Pick<SplitScreenState, "ways">, saved: readonly number[]) =>
   s.ways ? saved.filter((id) => s.ways!.includes(id)) : saved
 
-/**
- * Why a name or tag isn't added: nothing typed, the requester, on the list already, too long, or a
- * tag the registry doesn't hold.
- */
-export type AddRefusal = "empty" | "self" | "already" | "long" | "unregistered"
+/** Why a name or tag isn't added: nothing typed, the requester, on the list already, or too long. */
+export type AddRefusal = "empty" | "self" | "already" | "long"
 
 /**
  * Who a typed entry adds: a tag for `@tag`, else a name. Refused when it is the requester,
@@ -259,6 +274,19 @@ export function payerOf(
     if (s.places.some((p) => "tag" in p.payer && p.payer.tag === tag)) return "already"
     return { tag }
   }
+  return nameOf(value, s)
+}
+
+/**
+ * A typed entry as a name only, such as an @tag the registry doesn't hold, which goes on the list
+ * without its "@".
+ */
+export function nameOf(
+  typed: string,
+  s: Pick<SplitScreenState, "places">,
+): { name: string } | AddRefusal {
+  const value = typed.trim().replace(/^@/, "")
+  if (!value) return "empty"
   if (!isSplitName(value)) return "long"
   const lower = value.toLowerCase()
   if (s.places.some((p) => "name" in p.payer && p.payer.name.toLowerCase() === lower))

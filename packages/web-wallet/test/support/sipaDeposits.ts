@@ -58,7 +58,7 @@ export async function holdAtSipa(sipa: string, amount: bigint): Promise<void> {
     sipaAddress: sipa as SipaDeposit["sipaAddress"],
     phase: "resolved",
     networkId: "0xnet",
-    amount: "0",
+    amountAtomic: "0",
     startTime: Date.now(),
     ...seen,
   } as never)

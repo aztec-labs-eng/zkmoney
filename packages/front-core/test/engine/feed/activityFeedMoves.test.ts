@@ -154,6 +154,7 @@ describe("selectFeed: holding moves", () => {
 
   it("holds Savings' history as loading on a device with no moves until the replay ran", () => {
     expect(feedOf({ movesReplayed: false }).savings.hydrated).toBe(false)
+    expect(feedOf({ movesReplayed: false }, { activating: true }).savings.hydrated).toBe(true)
     expect(feedOf({ movesReplayed: true }).savings.hydrated).toBe(true)
     expect(feedOf({ moves: [move()], movesReplayed: false }).savings.hydrated).toBe(true)
   })

@@ -287,7 +287,7 @@ describe("readResolverDeployments", () => {
       stealthPublicKey: STEALTH_PUBLIC,
     })
 
-  it("serves only the forwarding table the account's operator names, with that deployment's tokens", async () => {
+  it("serves only the deployment whose forwarding table the account's operator names, with its tokens", async () => {
     mocks.readAccountResolution.mockResolvedValue(resolution(DAI_TABLE))
 
     expect(await read(sources)).toEqual([deployment("DAI")])

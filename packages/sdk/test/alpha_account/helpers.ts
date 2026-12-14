@@ -49,15 +49,12 @@ export async function proveAndSendTxRequest(
   node: AztecNode,
   txRequest: TxExecutionRequest,
 ) {
-  const provenTx = await proveTxWithProgress(
-    pxe,
-    txRequest,
-    {
-      scopes: [txRequest.origin],
-      senderForTags: txRequest.origin,
-    },
-    { sync: true },
-  )
+  // The PXE runs with autoSync off, and settled reads need a recent anchor.
+  await pxe.sync()
+  const provenTx = await proveTxWithProgress(pxe, txRequest, {
+    scopes: [txRequest.origin],
+    senderForTags: txRequest.origin,
+  })
   const tx = await provenTx.toTx()
   const txHash = tx.getTxHash()
   await node.sendTx(tx)

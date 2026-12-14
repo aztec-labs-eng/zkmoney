@@ -15,7 +15,7 @@ Each run follows whatever deployment Oxide last published for its target, so a n
 2. **Periphery.** `deploy-oxide-periphery.yml` deploys the root, the resolver and its operator, composes the app deployment and publishes the app manifest (`publication: manifest`).
 3. **Wallet.** `deploy-new-version.yml` deploys every layer of the target, with the environment app manifest (`https://cdn.dev.zk.money/manifest/v6/v6-dev/releases.json` for dev) and the planned Portal as `OXIDE_PORTAL`.
 
-Each step runs only after the one before succeeds. A failed scheduled run posts its target, commit and run link to #obsidion-ci.
+Each step runs only after the one before succeeds. A failed scheduled run posts its target, commit and run link to #obsidion-ci. A run from `main` that succeeds, scheduled or dispatched, posts to #team-obsidion the PRs from the commit of the workflow's previous successful run on `main` to its own, as the Obsidion CI bot (`.github/scripts/deploy-digest.mjs`). A run with no new commits posts nothing.
 
 ## What the plan reads
 
@@ -48,7 +48,7 @@ Two units can keep their current ID:
 
 A replacement's digest covers the ID it replaces, so a later night never returns to an earlier ID. A failed night changes no ID: the next night reads the same current deployment and plans the same IDs.
 
-The wallet pins the Portal of the first bridge key of Oxide's deployment, in sorted order.
+The wallet pins the Portal of the first bridge key of the app, in sorted order. Oxide's deployment may list bridges that the app does not serve, such as staging's `aztec`.
 
 ## Rotating IDs
 
