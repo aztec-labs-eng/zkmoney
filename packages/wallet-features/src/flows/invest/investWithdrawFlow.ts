@@ -7,7 +7,6 @@ import {
   executorRail,
   memoryStore,
   tokenMetadata,
-  TxInFlightError,
   type AddressScreener,
   type ChainReads,
   type QueryEntry,
@@ -98,7 +97,8 @@ export function investWithdrawQuotes(
 /**
  * Burns `quote.amount` of an investing asset for `recipient`: the release unwraps it and pays ETH
  * in one L1 transaction, and the relayer's tip and the protocol fee come out of the burn. Fees that
- * rose past the reviewed quote refuse with `move.quoteChanged` before anything is signed.
+ * rose past the reviewed quote refuse with `move.quoteChanged` before anything is signed. Resolves
+ * once the burn is sent, mined or not.
  */
 export function submitInvestWithdrawal(
   deps: {
@@ -197,10 +197,8 @@ export function submitInvestWithdrawal(
             },
           ),
       })
-      // Sent, not yet mined: the chain settles it, and the tracker follows its record.
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      if (!result) throw new TxInFlightError(record.l2TxHash ?? "", "burn sent, not yet mined")
-      noteSponsoredMine(kit, sponsor)
+      // A burn sent but not yet mined is left to the chain, and the tracker follows its record.
+      if (result) noteSponsoredMine(kit, sponsor)
       return record
     },
   )
@@ -246,8 +244,6 @@ export function openInvestWithdrawFlow(
         await submitInvestWithdrawal({ session, screener, quotes }, request, quote, symbol)
         return true
       } catch (error) {
-        // The burn is with the chain, and Activity follows it.
-        if (error instanceof TxInFlightError) return true
         const requoted = error instanceof WalletError && error.code === "move.quoteChanged"
         if (requoted) quotes(request).refresh()
         else if (!cancelled(error)) failed(error)
