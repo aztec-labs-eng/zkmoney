@@ -15,6 +15,8 @@ final class PasskeyCreator {
   private static let approvalLasts: TimeInterval = 120
   /// The page's `PasskeyRefused`: no sheet came up, as the phone has no passcode.
   static let noScreenLock = #"{"refused":"noScreenLock"}"#
+  /// The page's `PasskeyRefused`: no sheet came up, as iOS has not verified the passkey domain.
+  static let unverifiedDomain = #"{"refused":"unverified"}"#
   /// Counts the confirmed requests, so a passkey asked for in an earlier one never marks a later one.
   private var approvals = 0
   /// iOS refused the running request's passkey: it has not verified the passkey domain for this app.
@@ -42,7 +44,8 @@ final class PasskeyCreator {
   }
 
   /// A new passkey for the name and handle the page wrote, as the page's `PasskeyRegistration` in
-  /// JSON, `null` when the user closed the sheet, or `noScreenLock` on a phone with no passcode.
+  /// JSON, `null` when the user closed the sheet, `noScreenLock` on a phone with no passcode, or
+  /// `unverifiedDomain` when iOS has not verified the passkey domain for this app.
   func create(_ ask: String, in window: UIWindow?) async throws -> String {
     guard let approvedUntil, approvedUntil > Date(),
       UIApplication.shared.applicationState == .active
@@ -59,9 +62,9 @@ final class PasskeyCreator {
         userName: named.userName, userHandle: named.userHandle, for: request)
     } catch is NoScreenLockException {
       return Self.noScreenLock
-    } catch let refused as PasskeyUnverifiedException {
+    } catch is PasskeyUnverifiedException {
       if confirmed, approvals == approval { unverified = true }
-      throw refused
+      return Self.unverifiedDomain
     }
     guard let made else { return "null" }
     created = made.credential

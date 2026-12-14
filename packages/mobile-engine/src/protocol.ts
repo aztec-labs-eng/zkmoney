@@ -119,8 +119,10 @@ export type * from "./protocol/withdraw"
  * `isNew`, `held`, and the profile's `yieldFrom`, `moveBack` and `risk`. Savings adds
  * `moveEta`, how long a move confirmed now takes.
  * Version 43 adds `withdrawOpened`, which the app asks as its Withdraw page opens.
+ * Version 44 adds the app's `unverified` passkey refusal, when iOS has not verified the passkey
+ * domain for the app, and `reportPasskeyUnverified`, which counts a sign-in it refused.
  */
-export type ProtocolVersion = 43
+export type ProtocolVersion = 44
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

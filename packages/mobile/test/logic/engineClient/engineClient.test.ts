@@ -8,7 +8,7 @@ import {
 } from "../../../src/logic/engineClient/engineClient.ts"
 
 const LOADING = {
-  protocol: 43,
+  protocol: 44,
   build: "b",
   network: "sandbox",
   wallet: "loading",
@@ -263,6 +263,26 @@ test("a passkey iOS refused before any sheet names why, in a sign-in and in a si
   const signUp = await client.requestCreating("signUp", null)
   assert.equal(!signUp.ok && signUp.failure.code, "passkey.unverified")
   assert.equal(!signUp.ok && signUp.failure.report, undefined)
+})
+
+test("the page counts a sign-in iOS refused that way once it has posted a state, by how it asked", async () => {
+  const { native, post } = fakeNative(null, coded("WalletEnginePasskeyUnverified"))
+  const counted: string[] = []
+  const client = createEngineClient({
+    ...native,
+    request: (method, params) => (
+      counted.push(`${method} ${params}`), Promise.resolve('{"ok":true,"value":true}')
+    ),
+  })
+  await client.signInWithPasskey("bWF5YQ")
+  assert.deepEqual(counted, [])
+  post(LOADING)
+  post(READY)
+  await client.signInWithPasskey()
+  assert.deepEqual(counted, [
+    'reportPasskeyUnverified {"method":"pinned"}',
+    'reportPasskeyUnverified {"method":"chooser"}',
+  ])
 })
 
 test("the accounts the phone remembers are there from the start, and follow each sign-in", async () => {

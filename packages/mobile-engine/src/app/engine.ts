@@ -30,7 +30,7 @@ import {
   type PasskeyCreation,
 } from "@obsidion/passkey-web"
 import type { AccountKeeper } from "../platform/host"
-import { recordedCeremony } from "../platform/passkeyCeremony"
+import { PasskeyUnverified, recordedCeremony } from "../platform/passkeyCeremony"
 import { until } from "@obsidion/wallet-features/operations/operations"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { failureCode } from "@obsidion/wallet-features/failureCode"
@@ -228,10 +228,14 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 43
+const PROTOCOL: ProtocolVersion = 44
 
 /** The error report's title for pages the phone ended while the account opened (`reportPageLoss`). */
 export const PAGE_LOSS_TITLE = "Wallet page ended while the account opened"
+/** The error report's title for a passkey iOS refused, as it has not verified the passkey domain. */
+export const PASSKEY_UNVERIFIED_TITLE = "iOS has not verified the passkey domain for the app"
+/** The sign-in and sign-up funnels' code for that refusal. */
+const PASSKEY_UNVERIFIED_CODE = "passkey_unverified"
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -329,6 +333,19 @@ export function createEngine(deps: EngineDeps): Engine {
   const prefs = memoryStore(deps.prefs.read())
   // Off until the person says yes, as the web wallet's consent is.
   deps.usage.bindConsent(() => prefs.get().analyticsConsent === true)
+  /**
+   * Reports a passkey iOS refused because it has not verified the passkey domain, once the person
+   * agreed to analytics, since nobody tapped Report. It carries no account detail.
+   */
+  const reportUnverified = async (context: "signIn" | "signUp") => {
+    if (prefs.get().analyticsConsent !== true) return false
+    return deps.usage.report({
+      title: PASSKEY_UNVERIFIED_TITLE,
+      message: "passkey.unverified",
+      context,
+      origin: deps.origin,
+    })
+  }
   /** The failures a reply named for `sendReport`, by their id, oldest first. */
   const reportable = new Map<string, { error: Error; context: string }>()
   const reportIds = new WeakMap<Error, string>()
@@ -865,7 +882,10 @@ export function createEngine(deps: EngineDeps): Engine {
       // As on the web, a closed passkey sheet is no failure, and a passkey's is its own step's.
       const at = !joined.drawn ? "draw" : !joined.held ? "account" : "claim"
       const code = failureCode(e)
-      if (
+      if (e instanceof PasskeyUnverified) {
+        deps.usage.signupEvent("onboarding_failed", { step: at, code: PASSKEY_UNVERIFIED_CODE })
+        void reportUnverified("signUp")
+      } else if (
         code &&
         toFailure(e).code !== "aborted" &&
         !(at === "account" && code.startsWith("passkey_"))
@@ -1052,6 +1072,13 @@ export function createEngine(deps: EngineDeps): Engine {
         context,
         origin: deps.origin,
       })
+    },
+    async reportPasskeyUnverified({ method }) {
+      deps.usage.signupEvent("login_failed", {
+        method: method === "pinned" ? "pinned" : "chooser",
+        code: PASSKEY_UNVERIFIED_CODE,
+      })
+      return reportUnverified("signIn")
     },
     async reportPageLoss({ losses }) {
       if (prefs.get().analyticsConsent !== true) return false
