@@ -394,7 +394,9 @@ describe("the account's scan: balances and boot milestones", () => {
     await h.start()
     head = 102
     h.changed()
-    await vi.advanceTimersByTimeAsync(ANCHOR_STEP_MS)
+    await vi.advanceTimersByTimeAsync(ANCHOR_STEP_MS - 1)
+    expect(h.writes.map((w) => w.anchor)).toEqual([100])
+    await vi.advanceTimersByTimeAsync(1)
     expect(h.writes.map((w) => w.anchor)).toEqual([100, 102])
   })
 

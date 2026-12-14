@@ -109,6 +109,8 @@ describe("ObsidionWallet syncPastTx", () => {
     await wallet.syncPastTx({} as never)
     expect(pxe.sync).not.toHaveBeenCalled()
     const read = wallet.atAnchor(async () => 7n, { fresh: await wallet.pastAnchor({} as never) })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(pxe.sync).not.toHaveBeenCalled()
     release()
     await held
     expect(await read).toEqual({ value: 7n, anchorBlock: 102 })

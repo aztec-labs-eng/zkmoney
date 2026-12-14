@@ -818,8 +818,9 @@ export class ObsidionWallet extends BaseWallet {
   // a populated account). The anchor therefore moves only when a caller needs a newer block:
   //   - `atAnchor(read)` holds the anchor while `read` runs, and returns the block it ran at.
   //   - `atAnchor(read, { fresh: true })` advances first, for a read that needs the chain head.
-  //   - a send is one lease from its entry until submit, so its simulation, attestation and
-  //     proof share one anchor. The lease is fresh unless the send can keep a recent anchor (below).
+  //   - a send holds a lease from its entry until submit, so its simulation, attestation and
+  //     proof share one anchor. The lease is fresh unless the send can keep a recent anchor (below),
+  //     and a send whose pre-simulation fails at a kept anchor runs again in a fresh one.
   //   - every other read runs at the current anchor and never syncs. The session's first read
   //     waits for its first advance: a reloaded PXE holds the anchor the last session left.
   //
