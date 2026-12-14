@@ -177,6 +177,22 @@ describe("recordShown", { timeout: 30_000 }, () => {
     })
   })
 
+  it("finds a name payment past 15 unpaid lookups of a quiet day", async () => {
+    const paid = (
+      await createResolverWindow(RESOLVER_SLOTS)(
+        windowKeys(KEYS),
+        [current],
+        [],
+        CHAIN_DAY * DAY_MS,
+      )
+    ).find((c) => c.day === CHAIN_DAY && c.nonce === 15)!
+    fakeL1(paid.sipaAddress)
+    const { store, addresses } = sipaAddresses(HEAD, async () => [current, earlier])
+
+    expect(await addresses.recordShown(paid.sipaAddress)).toBe(true)
+    expect((await loadRecords(store.view)).map((r) => r.sipaAddress)).toEqual([paid.sipaAddress])
+  })
+
   it("answers false and records nothing for an address on none of the account's sets", async () => {
     const foreign = "0x00000000000000000000000000000000000000bb" as Address
     fakeL1(foreign)
@@ -243,8 +259,8 @@ describe("searchResolverShown", () => {
     ])
   })
 
-  it("records a name payment past 15 unpaid lookups of a quiet day, in the first band", async () => {
-    const paid = await handedOut(CHAIN_DAY, 15)
+  it("starts past the nonces recordShown reads, and records nonce 60 in the first band", async () => {
+    const paid = await handedOut(CHAIN_DAY, 60)
     fakeL1(paid.sipaAddress)
     const { store, addresses } = sipaAddresses(HEAD, async () => [current])
 

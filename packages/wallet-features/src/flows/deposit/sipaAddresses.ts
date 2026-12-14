@@ -502,8 +502,8 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     /**
      * Records `sipa` with its owed broadcast when the resolver handed it out on one of its sets: one
      * band of Settings recovery's search, over every day since the deployment's first and the daily
-     * nonces from `from`. Returns where the next band starts while `sipa` is unfound and nonces
-     * remain, else undefined.
+     * nonces from `from`. It starts past the per-day bound, whose nonces `recordShown` reads. Returns
+     * where the next band starts while `sipa` is unfound and nonces remain, else undefined.
      */
     async searchResolverShown(sipa: Address, from: number): Promise<number | undefined> {
       const [wallet, keys] = await Promise.all([deps.wallet.ready(), deps.keys.ready()])
@@ -513,7 +513,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
       const spans = (await deps.deployments(keys).read()).map((deployment) =>
         resolverSearchSpan(windowKeys(keys), deployment, sipa, firstDay, today),
       )
-      const found = await searchResolverNonces(spans, from)
+      const found = await searchResolverNonces(spans, Math.max(from, RESOLVER_SLOTS.perDay))
       if (!found || "next" in found) return found?.next
       const at = deps.page.now()
       const context = {
