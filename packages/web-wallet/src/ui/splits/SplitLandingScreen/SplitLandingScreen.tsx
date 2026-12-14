@@ -73,6 +73,7 @@ import {
 } from "@obsidion/wallet-features/flows/splits/splitLandingTransition"
 import { useSplitLink } from "@obsidion/wallet-features/flows/splits/useSplitLink"
 import { useSplits } from "@obsidion/wallet-features/flows/splits/useSplits"
+import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { payProblemCopy } from "@obsidion/wallet-features/requests/payProblem"
 import requestCopy from "@obsidion/wallet-features/requests/RequestLandingScreen/RequestLandingScreen.copy"
 import copy from "@obsidion/wallet-features/splits/SplitLandingScreen/SplitLandingScreen.copy"
@@ -289,8 +290,7 @@ function SplitLanding({
   const here = `${pathname}${hash}`
   const countryName = useCountryName()
   const entry = entered?.handle ? normalizeTag(entered.handle) : null
-  // The requester on their own link goes to the split's own page; one this device does not hold
-  // shows as it does to a payer with no account.
+  // The requester on their own link goes to the split's own page, never the payer's.
   const own = entry !== null && entry === split.requester.tag
   // An account it cannot read pays as a visitor does: the page cannot tell which share is theirs.
   const signedIn = !!entered && !own && !visitor
@@ -373,11 +373,13 @@ function SplitLanding({
     </>
   )
 
-  // The requester's own link opens the split's own page, where they see who has paid.
+  // The requester's own link opens the split's own page, where they see who has paid. A split this
+  // device does not hold yet, or splits that failed to load, open the requests list instead.
   if (own && !visitor) {
     const index = ownSplitIndex(ownSplits.records, split)
     if (index !== undefined) return <Navigate to={`/splits/${index}`} replace />
-    if (!ownSplits.loaded) return <BootSplash />
+    if (!ownSplits.loaded && !ownSplits.failed) return <BootSplash />
+    return <Navigate to={REQUESTS_PATH} replace />
   }
   if (signup)
     return (

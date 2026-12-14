@@ -101,7 +101,7 @@ async function open(
     split = SPLIT,
     account = true,
     held,
-  }: { split?: Split; account?: boolean; held?: SplitRecord[] } = {},
+  }: { split?: Split; account?: boolean; held?: RecordSet<SplitRecord> } = {},
 ) {
   const session: Session = openTestSession()
   const rows = (over?: RecordSet<Transaction>) =>
@@ -122,8 +122,7 @@ async function open(
     Object.defineProperty(session, "splits", {
       configurable: true,
       value: {
-        view: memoryStore<RecordSet<SplitRecord>>({ records: held, loaded: true, failed: false })
-          .readonly,
+        view: memoryStore<RecordSet<SplitRecord>>(held).readonly,
       },
     })
   await act(async () =>
@@ -133,6 +132,7 @@ async function open(
         <Routes>
           <Route path="/" element={<p data-testid="home" />} />
           <Route path="/splits/:index" element={<p data-testid="own-split" />} />
+          <Route path="/requests" element={<p data-testid="requests" />} />
           <Route
             path="/split"
             element={<SplitLandingScreen seed={SEED} account={account} node={{} as AztecNode} />}
@@ -169,9 +169,22 @@ it.each([
 
 it("opens the requester's own link on the split's own page", async () => {
   await seedOnboarded({ handle: "honk" }, "localhost")
-  await open({}, { held: [{ ...SPLIT, index: 3, version: 1 }] })
+  await open(
+    {},
+    { held: { records: [{ ...SPLIT, index: 3, version: 1 }], loaded: true, failed: false } },
+  )
   expect(find("own-split")).not.toBeNull()
   expect(entries.at(-1)?.pathname).toBe("/splits/3")
+})
+
+it.each([
+  { case: "holds no matching split", held: { records: [], loaded: true, failed: false } },
+  { case: "failed to load its splits", held: { records: [], loaded: false, failed: true } },
+])("opens the requester's own link on Requests when this device $case", async ({ held }) => {
+  await seedOnboarded({ handle: "honk" }, "localhost")
+  await open({}, { held })
+  expect(find("requests")).not.toBeNull()
+  expect(button(copy.signIn)).toBeUndefined()
 })
 
 it("sends a new account Home once, after the signup it hosts leaves", async () => {
