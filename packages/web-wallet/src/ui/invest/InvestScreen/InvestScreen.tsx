@@ -113,6 +113,7 @@ function AssetPrice({ asset, symbol }: { asset: SpotAsset; symbol: string }) {
             tone={chart.direction}
             label={fmt(copy.chart, { symbol, timeframe })}
             point={point}
+            pointText={pointed && [pointed.price, pointed.when].join(", ")}
             onPoint={setPoint}
           />
         )}

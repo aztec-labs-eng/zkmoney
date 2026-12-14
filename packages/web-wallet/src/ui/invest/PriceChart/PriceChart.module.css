@@ -3,6 +3,11 @@
   color: var(--text-secondary);
   cursor: crosshair;
   touch-action: pan-y;
+  border-radius: 8px;
+}
+.frame:focus-visible {
+  outline: 2px solid var(--text-secondary);
+  outline-offset: 4px;
 }
 .chart {
   display: block;
