@@ -72,7 +72,8 @@ export function openInvestDepositFlow(
     if (!address) return
     if (read?.address !== address) {
       drop()
-      const entries = coins.map((coin) => page.l1Balance(address as Address, coin as Address))
+      const distinct = [...new Set(coins.map((coin) => coin.toLowerCase()))]
+      const entries = distinct.map((coin) => page.l1Balance(address as Address, coin as Address))
       read = { address, entries, offs: entries.map((entry) => entry.subscribe(watch)) }
     }
     held.set(
