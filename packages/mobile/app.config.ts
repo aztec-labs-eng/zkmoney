@@ -111,7 +111,7 @@ const config: ExpoConfig = {
       NSPrivacyCollectedDataTypes: [
         {
           NSPrivacyCollectedDataType: "NSPrivacyCollectedDataTypeOtherFinancialInfo",
-          NSPrivacyCollectedDataTypeLinked: false,
+          NSPrivacyCollectedDataTypeLinked: true,
           NSPrivacyCollectedDataTypeTracking: false,
           NSPrivacyCollectedDataTypePurposes: ["NSPrivacyCollectedDataTypePurposeAnalytics"],
         },
