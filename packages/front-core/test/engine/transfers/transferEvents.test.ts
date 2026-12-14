@@ -494,18 +494,36 @@ describe("transferEvents", () => {
     ])
   })
 
-  it("syncs a snapshot pass on its first chunk only", async () => {
-    const h = harness({ head: 25_000, events: [] })
-    const readSnapshot = vi.fn(async () => ({ events: [], balance: 1n, anchorBlock: 25_000 }))
+  it("under a hold reads at the anchor the wallet holds, at head after a failure, and unheld advances each pass", async () => {
+    let head = 25_000
+    const h = harness({ head: () => head, events: [] })
+    // The wallet's build advanced it to head. Only a fresh read moves the anchor, one sync per move.
+    const pxe = { anchor: head, syncs: 0 }
+    const readSnapshot = async (_from: number, _to: number, opts?: { fresh?: boolean }) => {
+      if (opts?.fresh) {
+        pxe.anchor = head
+        pxe.syncs++
+      }
+      return { events: [], anchorBlock: pxe.anchor }
+    }
     Object.assign(h.source, { readSnapshot })
+    await h.pass({ holdAnchor: true })
+    expect([await h.cursor(), pxe.syncs]).toEqual([25_000, 0])
+    head = 30_000
+    await h.pass({ holdAnchor: true })
+    expect([await h.cursor(), pxe.syncs]).toEqual([25_000, 0])
     await h.pass()
-    expect(readSnapshot.mock.calls).toEqual([
-      [1, 10_001, undefined],
-      [10_001, 20_001, { assumeSynced: true }],
-      [20_001, 25_001, { assumeSynced: true }],
-    ])
-    await h.pass()
-    expect(readSnapshot.mock.calls[3][2]).toBeUndefined()
+    expect([await h.cursor(), pxe.syncs]).toEqual([30_000, 1])
+    // A held anchor whose read failed moves to head on the next pass.
+    head = 35_000
+    const read = h.source.readSnapshot!
+    h.source.readSnapshot = async () => Promise.reject(new Error("anchor gone"))
+    expect((await h.pass({ holdAnchor: true })).complete).toBe(false)
+    h.source.readSnapshot = read
+    await h.pass({ holdAnchor: true })
+    expect([await h.cursor(), pxe.syncs]).toEqual([35_000, 2])
+    await h.pass({ holdAnchor: true })
+    expect(pxe.syncs).toBe(2)
   })
 
   it("moves the anchor to the newest block on a wake's first chunk only", async () => {

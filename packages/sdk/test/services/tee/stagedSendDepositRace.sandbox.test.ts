@@ -2,11 +2,12 @@
  * ZKM-1787: a deposit recorded while the enclave signs a staged TEE send. Proving executes the
  * token again and selects the new deposit, so the proof spends other inputs than the simulation
  * the enclave signed. Before the check, the tx mined, the recipient's and the change notes failed
- * validation, and the consumed deposit was lost. `sendTx` now refuses that proof before submit.
+ * validation, and the consumed deposit was lost.
  *
- * The claim is the production `TokenService.claimSweptDeposit` that the `sipaClaim` task runs,
- * issued while the enclave signs. Both rails are covered: `sendToken`, and `sendTokenSponsored`
- * that the web send uses.
+ * The production claim, `TokenService.claimSweptDeposit` that the `sipaClaim` task runs, reads at
+ * a fresh anchor, so it waits until the send submits. A deposit recorded outside the anchor gate
+ * still changes the proof, and `sendTx` refuses that proof before submit. Both rails are covered:
+ * `sendToken`, and `sendTokenSponsored` that the web send uses.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
@@ -91,6 +92,19 @@ const claim = (user: ObsidionAccount, d: FrozenDepositDescriptor) =>
     recipient: user.getAddress(),
     sharedSecretSalt: Fr.fromString(d.sharedSecretSalt),
   })
+
+/** Records the deposit straight into the PXE, outside the anchor gate. */
+const storeOutsideGate = (user: ObsidionAccount, d: FrozenDepositDescriptor) =>
+  sandbox.tokenContract
+    .withWallet(sandbox.wallet)
+    .methods.store_deposit(
+      new Fr(BigInt(d.messageLeafIndex)),
+      BigInt(d.amount),
+      user.getAddress(),
+      Fr.fromString(d.sharedSecretSalt),
+    )
+    .simulate({ from: user.getAddress() })
+    .then(() => undefined)
 
 /** The real enclave, keeping the nullifiers it signed; `duringSigning` runs and settles while it signs. */
 function recordingSigner(duringSigning?: () => Promise<void>) {
@@ -292,13 +306,38 @@ describe.each(Object.keys(rails) as Rail[])(
     )
 
     it(
-      "refuses the proof before submit, spends nothing, and a retry delivers",
+      "holds a claim issued while the enclave signs until the send submits",
       async () => {
         const funded = await fundTwoDeposits()
         const { user, low, high } = funded
         await claim(user, high)
-        // The sipaClaim task's next run records the lower-index sweep while the send is in flight.
-        expect(await sendAndRead(rail, funded, () => claim(user, low))).toEqual({
+        // The sipaClaim task's next run asks for the lower-index sweep while the send is in flight.
+        let lowClaim: Promise<void> | undefined
+        const result = await sendAndRead(rail, funded, async () => {
+          lowClaim = claim(user, low)
+        })
+        await lowClaim
+
+        // The send proved without the low deposit, so it spent the high one.
+        expect(result).toMatchObject({
+          refusal: undefined,
+          attestedMissing: 0,
+          lowSpent: false,
+          highSpent: true,
+          bobDelta: SEND,
+        })
+        expect(await sandbox.tokenService.getBalance(user)).toBe(LOW + HIGH - SEND)
+      },
+      TIMEOUT * 3,
+    )
+
+    it(
+      "refuses a proof that a deposit recorded outside the gate changed, and a retry delivers",
+      async () => {
+        const funded = await fundTwoDeposits()
+        const { user, low, high } = funded
+        await claim(user, high)
+        expect(await sendAndRead(rail, funded, () => storeOutsideGate(user, low))).toEqual({
           refusal: "SignOutputMismatchError",
           attestedMissing: undefined,
           lowSpent: false,

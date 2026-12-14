@@ -7,7 +7,7 @@ import { createLogger } from "@aztec-labs/foundation/log"
 import type { AztecSQLiteOPFSStore } from "@aztec-labs/kv-store/sqlite-opfs"
 import type { Pace } from "@obsidion/core/cadence"
 import { l1ChainIdForNetwork } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import type { ChainIdentity } from "@obsidion/core/types"
 import type { OpenWallet, ReadonlyStore } from "@obsidion/front-core"
 import {
@@ -129,7 +129,8 @@ async function boot(
     })
     clearDownloadReloads()
     if (!isActiveTab(tab)) return reloading()
-    wallet.syncAhead()
+    // Starts the first anchor while the boot builds the rest. A failure leaves it to the first read.
+    void bestEffort("unknown", wallet.advance())
     return wallet
   } catch (e) {
     if (!isActiveTab(tab)) return reloading()

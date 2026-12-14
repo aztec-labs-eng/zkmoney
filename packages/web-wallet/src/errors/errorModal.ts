@@ -1,4 +1,4 @@
-import { bestEffortSync, toFailure, WalletError } from "@obsidion/core/errors"
+import { bestEffortSync, diagnosticText, toFailure, WalletError } from "@obsidion/core/errors"
 import { errorQueue, type PlatformErrors, type ReadonlyStore } from "@obsidion/front-core"
 import {
   type PasskeyDiagnostics,
@@ -21,7 +21,7 @@ import { reloadPage } from "../platform/storage/pageExit"
 export type ErrorModalPayload = {
   title: string
   message: string
-  /** Raw technical payload, rendered smaller under the message. */
+  /** The error's frames and each cause's, which a copied report carries. Never shown. */
   detail?: string
   /** The error a report describes. A report sends its name, code, scrubbed message and frames. */
   error?: Error
@@ -102,16 +102,13 @@ export function errorPayload(
   const error = raw instanceof Error ? raw : new Error(nonErrorMessage(raw))
   const code = toFailure(raw).code
   const entry: ErrorEntry = errorCatalog[code]
-  const words = errorCopy(raw) ?? (code === "unknown" ? undefined : codeCopy({ code }))
+  const words = errorCopy(raw) ?? codeCopy({ code }) ?? errorCatalog.unknown.words
   const retry =
     entry.retry === "reload" ? reloadRetry : entry.retry === "step" ? options.retry : undefined
   return {
     ...(entry.title
-      ? { title: entry.title, message: words ?? error.message }
-      : {
-          title: options.title ?? "Unexpected error",
-          message: options.message ?? words ?? error.message,
-        }),
+      ? { title: entry.title, message: words }
+      : { title: options.title ?? "Unexpected error", message: options.message ?? words }),
     context,
     ...(entry.link && { link: { label: entry.link, href: LIMITS_DOCS_URL } }),
     ...((entry.severity === "failure" || options.diagnostics) && {
@@ -128,9 +125,9 @@ export function errorPayload(
 function stackWithCauses(error: Error): string | undefined {
   const causes: string[] = []
   for (let cause = error.cause; cause instanceof Error && causes.length < 5; cause = cause.cause) {
-    causes.push(`Caused by: ${cause.stack ?? cause.message}`)
+    causes.push(`Caused by: ${cause.stack ?? diagnosticText(cause)}`)
   }
-  return causes.length ? [error.stack ?? error.message, ...causes].join("\n") : error.stack
+  return causes.length ? [error.stack ?? diagnosticText(error), ...causes].join("\n") : error.stack
 }
 
 function nonErrorMessage(raw: unknown): string {
