@@ -134,7 +134,6 @@ import {
   word,
   type SeededRotations,
 } from "../../support/backupAdd"
-import { testQuery } from "../../support/query"
 import { openTestSession } from "../../support/session"
 import { testQuery } from "../../support/query"
 import { rotationWork } from "../../../../wallet-features/test/flows/backupPasskey/rotationWork"
@@ -374,12 +373,6 @@ beforeEach(async () => {
       return releaseEntry
     },
     backupPasskeyDeps,
-    // The add offers no faster funding: its quote fails.
-    fasterOffer: fasterOffers(
-      testQuery(),
-      () => Promise.reject(new Error("no quote")),
-      () => Date.now(),
-    ),
   })
   localStorage.clear()
   page.extension = "none"
