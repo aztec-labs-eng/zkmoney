@@ -4,7 +4,7 @@ import type { BackupKeyCreation } from "@obsidion/core/types"
 import { base64UrlToBytes, bytesToBase64Url, bytesToHex, hexToBytes } from "@obsidion/passkey-web"
 import { WebAuthnAlphaAuthProvider, type SignChallengeOptions } from "@obsidion/sdk"
 import { makeSignupBackup } from "@obsidion/wallet-features/flows/backupPasskey/signupBackupAdd"
-import { PhoneKeyUnavailable, type NativeSign, type PhoneKeyHost } from "../platform/host"
+import { isPhoneKeyUnavailable, type NativeSign, type PhoneKeyHost } from "../platform/host"
 import type { SecondKey } from "../platform/secondKey"
 import type { MadePhoneKey } from "../protocol"
 import type { PaymentStage } from "./paymentStage"
@@ -167,8 +167,7 @@ export function accountSigner(
       try {
         return await signer.createAuthWit(messageHash, opts)
       } catch (e) {
-        if (signer === own || !(e instanceof Error && e.cause instanceof PhoneKeyUnavailable))
-          throw e
+        if (signer === own || !(e instanceof Error && isPhoneKeyUnavailable(e.cause))) throw e
         return own.createAuthWit(messageHash, opts)
       }
     }
