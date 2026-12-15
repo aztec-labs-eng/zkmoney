@@ -87,8 +87,9 @@ function authPrivateKey(msk: Fr, index: number): Uint8Array {
 const hexToBytes32 = (value: bigint): Uint8Array =>
   Uint8Array.from(Buffer.from(value.toString(16).padStart(64, "0"), "hex"))
 
-export async function deriveAuthKey(msk: Fr, index: number): Promise<CardAuthKey> {
-  const priv = authPrivateKey(msk, index)
+/** The auth key record of a raw secp256k1 private key (64 hex characters). */
+export async function authKeyFromPrivate(privateKeyHex: string): Promise<CardAuthKey> {
+  const priv = Uint8Array.from(Buffer.from(privateKeyHex.replace(/^0x/, ""), "hex"))
   const point = secp256k1.ProjectivePoint.fromPrivateKey(priv).toAffine()
   const mask = (1n << 128n) - 1n
   const limbs: [Fr, Fr, Fr, Fr] = [
@@ -104,6 +105,9 @@ export async function deriveAuthKey(msk: Fr, index: number): Promise<CardAuthKey
     hash: await poseidon2Hash(limbs),
   }
 }
+
+export const deriveAuthKey = (msk: Fr, index: number): Promise<CardAuthKey> =>
+  authKeyFromPrivate(bytesToHex(authPrivateKey(msk, index)))
 
 /** Everything the wallet derives for Vault `index` of the account secret `msk`. */
 export async function deriveVaultSecrets(msk: Fr, index: number): Promise<VaultSecrets> {

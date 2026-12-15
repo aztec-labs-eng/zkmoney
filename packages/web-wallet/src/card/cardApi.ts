@@ -112,6 +112,17 @@ export interface CardApiConfig {
     registryMinAge: number
   }>
 }
+/** Checks a `GET /v1/config` reply: the three contract addresses must be set. */
+export function parseCardApiConfig(value: unknown): CardApiConfig {
+  const v = (value ?? {}) as Partial<CardApiConfig>
+  for (const name of ["token", "batcher", "signerRegistry"] as const) {
+    if (typeof v[name] !== "string" || v[name] === "") {
+      throw new WalletError("card.notReady", `The Card API config has no ${name}`)
+    }
+  }
+  return v as CardApiConfig
+}
+
 export interface RegisterBody {
   vault: string
   vaultSecretKey: string
@@ -161,7 +172,7 @@ export function createCardApi(deps: CardApiDeps) {
     return parsed as T
   }
   return {
-    config: () => call<CardApiConfig>("GET", "/v1/config"),
+    config: async () => parseCardApiConfig(await call<unknown>("GET", "/v1/config")),
     register: (body: RegisterBody) => call<{ ok: true }>("POST", "/v1/register", body),
     applications: {
       submit: (body: {
