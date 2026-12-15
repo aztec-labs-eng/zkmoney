@@ -60,7 +60,7 @@ describe("Card API request signing", () => {
   })
 
   it("turns a refusal into a CardApiError with the server's code", async () => {
-    const { api } = harness({ status: 409, body: { error: { code: "exit_requested", message: "Exit pending" } } })
+    const { api } = harness({ status: 409, body: { error: "exit_requested", message: "Exit pending" } })
     const err = await api.cards.issue().catch((e: unknown) => e)
     expect(err).toMatchObject({
       code: "card.refused",

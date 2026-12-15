@@ -39,7 +39,7 @@ describe("card derivations", () => {
 
   it("stores poseidon2 of the auth key's 128-bit limbs and of the recovery secret", async () => {
     const s = await deriveVaultSecrets(MSK, 2)
-    const point = secp256k1.ProjectivePoint.fromHex(s.authKey.publicKey).toAffine()
+    const point = secp256k1.ProjectivePoint.fromHex(`04${s.authKey.publicKey}`).toAffine()
     const mask = (1n << 128n) - 1n
     const limbs = [point.x >> 128n, point.x & mask, point.y >> 128n, point.y & mask]
     expect(s.authKey.limbs.map((l) => l.toBigInt())).toEqual(limbs)
@@ -47,11 +47,11 @@ describe("card derivations", () => {
     expect((await poseidon2Hash([s.recoverySecret])).equals(s.recoveryHash)).toBe(true)
   })
 
-  it("makes a valid secp256k1 key whose compressed public key matches", async () => {
+  it("makes a valid secp256k1 key whose public key is x || y, as the Card API takes it", async () => {
     const { authKey } = await deriveVaultSecrets(MSK, 0)
-    const pub = secp256k1.getPublicKey(authKey.privateKey, true)
-    expect(Buffer.from(pub).toString("hex")).toBe(authKey.publicKey)
-    expect(authKey.publicKey).toMatch(/^0[23][0-9a-f]{64}$/)
+    const pub = secp256k1.getPublicKey(authKey.privateKey, false)
+    expect(Buffer.from(pub).toString("hex").slice(2)).toBe(authKey.publicKey)
+    expect(authKey.publicKey).toMatch(/^[0-9a-f]{128}$/)
   })
 
   it("refuses an index outside 32 bits", async () => {

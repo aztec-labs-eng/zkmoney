@@ -137,6 +137,32 @@ export interface CardSecretsReply {
   expiryYear: string
 }
 
+/** The card view as the Card API sends it (Card API spec, "Card view"). */
+export interface RawCardView {
+  cardId: string
+  status: CardStatus
+  last4: string
+  locked?: boolean
+  userLocked: boolean
+  providerLocked?: boolean
+  cardHash: string
+  registered: boolean
+}
+
+export const toCardView = (raw: RawCardView): CardView => ({
+  id: raw.cardId,
+  status: raw.status,
+  last4: raw.last4,
+  userLocked: raw.userLocked,
+  registered: raw.registered,
+  vault: "",
+  cardHash: raw.cardHash,
+  issuedAt: 0,
+})
+
+const newClientCardId = (): string =>
+  `card-${bytesToHex(crypto.getRandomValues(new Uint8Array(12)))}`
+
 export function createCardApi(deps: CardApiDeps) {
   async function call<T>(method: "GET" | "POST", path: string, payload?: unknown): Promise<T> {
     const body = payload === undefined ? "" : JSON.stringify(payload)
@@ -162,12 +188,10 @@ export function createCardApi(deps: CardApiDeps) {
       throw cardFailure(res.status, "bad_reply", "The Card API sent a reply that is not JSON")
     }
     if (!res.ok) {
-      const error = (parsed as { error?: { code?: string } } | undefined)?.error
-      throw cardFailure(
-        res.status,
-        error?.code ?? "refused",
-        diagnosticText(error, "message", res.statusText),
-      )
+      // The Card API answers { error: "<code>", message: "<text>" }.
+      const reply = parsed as { error?: string | { code?: string }; message?: string } | undefined
+      const code = typeof reply?.error === "string" ? reply.error : reply?.error?.code
+      throw cardFailure(res.status, code ?? "refused", reply?.message ?? res.statusText)
     }
     return parsed as T
   }
@@ -183,13 +207,22 @@ export function createCardApi(deps: CardApiDeps) {
       me: () => call<ApplicationView>("GET", "/v1/applications/me"),
     },
     cards: {
-      issue: () => call<CardView>("POST", "/v1/cards", {}),
-      list: () => call<{ cards: CardView[] }>("GET", "/v1/cards"),
-      lock: (id: string) => call<CardView>("POST", `/v1/cards/${encodeURIComponent(id)}/lock`, {}),
-      unlock: (id: string) =>
-        call<CardView>("POST", `/v1/cards/${encodeURIComponent(id)}/unlock`, {}),
-      replace: (id: string) =>
-        call<CardView>("POST", `/v1/cards/${encodeURIComponent(id)}/replace`, {}),
+      // A client card id makes a retry find the same card (Card API spec, "POST /v1/cards").
+      issue: async (cardId: string = newClientCardId()) =>
+        toCardView(await call<RawCardView>("POST", "/v1/cards", { cardId })),
+      list: async () => ({
+        cards: (await call<{ cards: RawCardView[] }>("GET", "/v1/cards")).cards.map(toCardView),
+      }),
+      lock: async (id: string) =>
+        toCardView(await call<RawCardView>("POST", `/v1/cards/${encodeURIComponent(id)}/lock`)),
+      unlock: async (id: string) =>
+        toCardView(await call<RawCardView>("POST", `/v1/cards/${encodeURIComponent(id)}/unlock`)),
+      replace: async (id: string, newCardId: string = newClientCardId()) =>
+        toCardView(
+          await call<RawCardView>("POST", `/v1/cards/${encodeURIComponent(id)}/replace`, {
+            cardId: newCardId,
+          }),
+        ),
       secrets: (id: string, sessionId: string) =>
         call<CardSecretsReply>("POST", `/v1/cards/${encodeURIComponent(id)}/secrets`, {
           sessionId,

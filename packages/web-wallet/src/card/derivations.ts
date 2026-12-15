@@ -100,7 +100,8 @@ export async function authKeyFromPrivate(privateKeyHex: string): Promise<CardAut
   ]
   return {
     privateKey: bytesToHex(priv),
-    publicKey: bytesToHex(secp256k1.getPublicKey(priv, true)),
+    // The Card API takes x || y: 64 bytes, no 04 prefix (Card API spec, "Auth").
+    publicKey: bytesToHex(secp256k1.getPublicKey(priv, false)).slice(2),
     limbs,
     hash: await poseidon2Hash(limbs),
   }
