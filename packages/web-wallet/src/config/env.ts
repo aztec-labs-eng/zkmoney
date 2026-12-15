@@ -121,6 +121,8 @@ export type WebWalletConfig = {
   accountServiceUrl: string
   /** Where DefiLlama's coins API answers: the same-origin proxy, which hides the viewer from it. */
   pricesUrl: string
+  /** Where CoinMarketCap's API answers: the same-origin proxy, which adds the API key. */
+  marketUrl: string
   /**
    * Skip the account-service bootstrap-key signature gate. Only valid against an
    * `IS_TEST_MODE=true` instance, whose gate is a pass-through. Defaults ON only
@@ -351,6 +353,7 @@ export function loadConfig(
     // 5060 port (SIP, restricted).
     accountServiceUrl: "/svc/account",
     pricesUrl: "/svc/prices",
+    marketUrl: "/svc/market",
     accountServiceTestMode: resolveAccountServiceTestMode(env, network),
     enclaveUrl: defaultEnclaveUrl(env, network),
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",

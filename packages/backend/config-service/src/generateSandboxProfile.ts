@@ -61,6 +61,8 @@ export interface SandboxInvestAsset {
   bridge: string
   /** Where the wallet reads the asset's dollar price. A sandbox token names the mainnet token it stands for. */
   price: ConfigInvestPortal["price"]
+  /** Where the wallet reads the asset's market figures, as the mainnet coin it stands for. */
+  market?: ConfigInvestPortal["market"]
   words: AssetWords
 }
 
@@ -298,7 +300,17 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
   const invest = Object.entries(input.invest ?? {}).flatMap(([id, asset]) => {
     const bridgeId = `brg-${asset.bridge}-${deployment.label}`
     const bridge = others.find((other) => other.id === bridgeId)
-    return bridge ? [{ id, portal: bridge.portal, price: asset.price, words: asset.words }] : []
+    return bridge
+      ? [
+          {
+            id,
+            portal: bridge.portal,
+            price: asset.price,
+            ...(asset.market ? { market: asset.market } : {}),
+            words: asset.words,
+          },
+        ]
+      : []
   })
   // Without `portals` the wallet takes every bridge that no feature binds as one of Main's.
   const portals: ConfigVersion["portals"] =
@@ -311,7 +323,12 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
             base: base.portal,
             conversion,
           })),
-          invest: invest.map(({ id, portal, price }) => ({ id, portal, price })),
+          invest: invest.map(({ id, portal, price, market }) => ({
+            id,
+            portal,
+            price,
+            ...(market ? { market } : {}),
+          })),
         }
       : undefined
   const listed = { holdings: holdings.map(({ id }) => id), invest: invest.map(({ id }) => id) }

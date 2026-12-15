@@ -70,3 +70,46 @@
   color: var(--text-secondary);
   font-size: 14px;
 }
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-16);
+}
+.fact {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  padding: var(--space-24);
+  border: 1px solid var(--surface-faint);
+  border-radius: 16px;
+}
+.factTitle {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+.factBody {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.factRows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-20);
+  margin: 0;
+  font-size: 14px;
+}
+.factRow {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-16);
+}
+.factRow dt {
+  color: var(--text-secondary);
+}
+.factRow dd {
+  margin: 0;
+  font-weight: 600;
+}

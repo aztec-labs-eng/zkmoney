@@ -22,6 +22,15 @@ export interface PriceSource {
 
 const DEFILLAMA_COIN = /^ethereum:0x[0-9a-fA-F]{40}$/
 
+/**
+ * Where an asset's market figures are read: its market cap, volume and supply. `coinmarketcap`:
+ * CoinMarketCap's numeric `id` of the asset, so a wrapped token can name the coin it stands for.
+ */
+export interface MarketSource {
+  kind: "coinmarketcap"
+  id: number
+}
+
 /** An investing asset the profile names: `portal`'s token, priced in dollars by `price`. */
 export interface InvestPortal {
   /** The asset's id: what the profile's `invest` lists. */
@@ -29,6 +38,8 @@ export interface InvestPortal {
   portal: string
   /** A {@link PriceSource}; an unknown kind or a malformed coin rejects the holding alone. */
   price: { kind: string; coin?: unknown }
+  /** A {@link MarketSource}; an unknown kind or a malformed id drops the market figures alone. */
+  market?: { kind: string; id?: unknown }
 }
 
 export interface SpotHolding {
@@ -41,6 +52,7 @@ export interface SpotHolding {
   /** The asset's bridge: deposits arrive through it and withdrawals leave through it. */
   held: OxideBridge
   price: PriceSource
+  market?: MarketSource
 }
 
 function priceSource({ kind, coin }: InvestPortal["price"]): PriceSource | Problem {
@@ -49,6 +61,14 @@ function priceSource({ kind, coin }: InvestPortal["price"]): PriceSource | Probl
     return { code: "holding.unsupported", detail: `price coin ${String(coin)}` }
   }
   return { kind, coin }
+}
+
+function marketSource(market: InvestPortal["market"]): MarketSource | undefined {
+  if (market?.kind !== "coinmarketcap") return undefined
+  const { id } = market
+  return Number.isSafeInteger(id) && (id as number) > 0
+    ? { kind: "coinmarketcap", id: id as number }
+    : undefined
 }
 
 export interface DeploymentSpotHoldings {
@@ -90,7 +110,7 @@ export function deploymentSpotHoldings(
   const held = savingsTokens(deployment, savings)
   const holdings: SpotHolding[] = []
   const rejected: RejectedHolding[] = []
-  for (const { id, portal, price } of invest) {
+  for (const { id, portal, price, market } of invest) {
     const bridge = bridgeByPortal(deployment, portal)
     if (!bridge) continue
     const taken = ids.has(id)
@@ -105,7 +125,15 @@ export function deploymentSpotHoldings(
       rejected.push({ id, ...read })
     } else {
       held.add(token)
-      holdings.push({ id, kind: "spot", l2Token: bridge.l2Token, held: bridge, price: read })
+      const figures = marketSource(market)
+      holdings.push({
+        id,
+        kind: "spot",
+        l2Token: bridge.l2Token,
+        held: bridge,
+        price: read,
+        ...(figures ? { market: figures } : {}),
+      })
     }
   }
   return { holdings, rejected }

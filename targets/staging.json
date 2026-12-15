@@ -36,7 +36,8 @@
         "price": {
           "kind": "defillama",
           "coin": "ethereum:0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
-        }
+        },
+        "market": { "kind": "coinmarketcap", "id": 1027 }
       }
     ]
   },
@@ -83,7 +84,7 @@
     "eth": {
       "name": "Ether",
       "symbol": "ETH",
-      "about": "The currency of the Ethereum network",
+      "about": "Ether is Ethereum's native coin. It pays network fees on Ethereum.",
       "priceFrom": "DefiLlama",
       "risk": "The price can go up or down"
     }

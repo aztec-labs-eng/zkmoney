@@ -79,9 +79,12 @@ import {
   type FasterWithdrawalQuote,
   trackerRails,
   withdrawalReads,
+  assetMarkets,
   assetPrices,
+  coinmarketcapMarket,
   defillamaPrices,
   spotPrices,
+  type AssetMarketRead,
   type AssetPriceReads,
 } from "@obsidion/front-core/headless"
 import {
@@ -132,6 +135,8 @@ export type PageReadsConfig = Pick<
     features: { across?: AcrossProfile }
     /** Where DefiLlama's coins API answers: the same-origin `/svc/prices` proxy on the web. */
     pricesUrl: string
+    /** Where CoinMarketCap answers: the same-origin `/svc/market` proxy, which adds the key. */
+    marketUrl: string
   }
 
 /**
@@ -408,6 +413,8 @@ export interface PageLoaders {
   ethUsd: () => Promise<bigint>
   /** An investing asset's dollar price, its change over a day and its chart. */
   assetPrices: AssetPriceReads
+  /** An investing asset's market figures, by CoinMarketCap id. */
+  assetMarket: AssetMarketRead
   /** A pay page's request, resolved to its payee's address. */
   accountlessRequest: (packet: RequestInlinePacket) => Promise<AccountlessResolveResult>
   /** What a donation link's recipient has received through the zk.money portal. */
@@ -467,6 +474,7 @@ export function createPageReads(
     query,
     loaders.assetPrices ?? defillamaPrices(config.pricesUrl, dev.now),
   )
+  const markets = assetMarkets(query, loaders.assetMarket ?? coinmarketcapMarket(config.marketUrl))
   const swapStub = loaders.swapQuote
   const activeExecutorTerms: QueryEntry<ExecutorTerms> = swapStub
     ? query<[], ExecutorTerms>("activeExecutorTerms", { load: () => swapStub.executor() })()
@@ -543,6 +551,8 @@ export function createPageReads(
     }),
     /** An investing asset's dollar price, its change over a day and its chart, by DefiLlama coin. */
     assetPrices: prices,
+    /** An investing asset's market cap, volume and supply, by CoinMarketCap id. */
+    assetMarkets: markets,
     /** The dollar price of each of the deployment's investing assets, each read on its own. */
     spotPrices: spotPrices(query, chain.spotAssets, prices),
     /** A demo page's stand-ins for the remote reads no Query holds; empty on any other page. */
