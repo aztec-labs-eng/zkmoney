@@ -1,4 +1,3 @@
-import { useEffect, useMemo } from "react"
 import { Route, Routes } from "react-router-dom"
 import { useStore } from "@obsidion/front-core/react"
 import { EmptyState, PageHeader } from "@obsidion/web-ds"
@@ -6,6 +5,7 @@ import { openCardController } from "@obsidion/wallet-features/flows/card/cardCon
 import copy from "@obsidion/wallet-features/card/card.copy"
 import { cardEnv } from "../../config/card"
 import { useSession } from "../../session/session"
+import { useScreenFlow } from "../parts/useScreenFlow"
 import { CardContext, type CardView } from "./CardContext"
 import { CardHome } from "./CardHome"
 import { RecoveryScreen } from "./RecoveryScreen/RecoveryScreen"
@@ -13,16 +13,14 @@ import { RecoveryScreen } from "./RecoveryScreen/RecoveryScreen"
 /** The Card tab, loaded as its own chunk. The controller lives as long as this component. */
 export function CardRoutes() {
   const session = useSession()
-  const controller = useMemo(
-    () =>
-      openCardController(session, cardEnv(), {
-        secretKey: () => session.page.auth.getSecretKey(),
-        query: session.page.query,
-        now: session.page.now,
-      }),
-    [session],
-  )
-  useEffect(() => () => controller.close(), [controller])
+  const controller = useScreenFlow({ session }, (latest) => {
+    const { page } = latest().session
+    return openCardController(latest().session, cardEnv(), {
+      secretKey: () => page.auth.getSecretKey(),
+      query: page.query,
+      now: page.now,
+    })
+  })
   const entry = useStore(controller.snapshot)
   const view: CardView = {
     controller,

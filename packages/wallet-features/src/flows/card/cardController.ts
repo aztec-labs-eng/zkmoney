@@ -111,6 +111,7 @@ export function openCardController(session: CardSession, env: CardEnv, host: Car
   })
   const snapshot = snapshotQuery()
 
+  let starts = 0
   const action = memoryStore<CardActionState>({ status: "idle" })
   const dispatch = (event: CardActionEvent) => action.set(cardActionTransition(action.get(), event))
   const revealed = memoryStore<CardSecrets | undefined>(undefined)
@@ -194,6 +195,15 @@ export function openCardController(session: CardSession, env: CardEnv, host: Car
     simulator: async () => (env.env === "test" ? (await ready()).api.sim : undefined),
 
     state: derived([action], (state) => state),
-    close: () => kit.close(),
+    /**
+     * Screen flow start: the service closes when the screen goes. A StrictMode replay aborts a start and
+     * starts it again in the same tick, so the close waits for a microtask and the next start cancels it.
+     */
+    start(signal: AbortSignal) {
+      const mine = ++starts
+      signal.addEventListener("abort", () => queueMicrotask(() => starts === mine && kit.close()), {
+        once: true,
+      })
+    },
   }
 }

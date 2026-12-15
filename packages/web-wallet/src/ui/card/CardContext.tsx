@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react"
+import { WalletError } from "@obsidion/front-core"
 import type { CardSnapshot } from "@obsidion/sdk/card"
 import type { CardController } from "@obsidion/wallet-features/flows/card/cardController"
 
@@ -15,6 +16,6 @@ export const CardContext = createContext<CardView | null>(null)
 
 export function useCard(): CardView {
   const view = useContext(CardContext)
-  if (!view) throw new Error("useCard needs a CardContext")
+  if (!view) throw new WalletError("invariant", "useCard needs a CardContext")
   return view
 }
