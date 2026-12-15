@@ -163,6 +163,8 @@ import { registrationWork, type RegistrationParts } from "./registrationWork"
 import { movesPorts, shareRescanTokens } from "./savings/movesSession"
 import { movePrices, type MovePrices } from "./savings/movePrice"
 import { investRescanTokens, investWithdrawQuotes } from "./invest/investWithdrawFlow"
+import { investTradeQuotes } from "./invest/investTradeFlow"
+import type { AssetWords } from "./token/assetUnits"
 import { l2TokenService } from "../token/l2TokenService"
 import { upgradePricing } from "./migration/upgradeRunAccount"
 import { settleOldVersionWithdrawal } from "./withdraw/oldVersionWithdrawals"
@@ -385,7 +387,8 @@ export interface FrontPage
   speedupEstimator: Service<WithdrawalSpeedupEstimator>
   /** A demo page's stand-in reads: the real read where one is missing. */
   loaders?: Partial<Pick<PageLoaders, "fasterOffer">>
-  config: PageReadsConfig & FillDetectorConfig & { nodeEndpointDigest?: string }
+  config: PageReadsConfig &
+    FillDetectorConfig & { nodeEndpointDigest?: string; investCopy: AssetWords }
   chain: PageChain
 }
 
@@ -1252,6 +1255,8 @@ export function sessionFront(
       movePrice: movePrices(page.query, { moveQuote, vaultSwapQuote }),
       /** What a withdrawal of an investing asset as ETH costs and pays. */
       investWithdrawQuote: investWithdrawQuotes(page.query, page),
+      /** What a buy or a sale of an investing asset costs and lands; null for a visitor. */
+      investTradeQuote: moveQuote && investTradeQuotes(moveQuote),
       /** Each link's status, read again while a page follows it. */
       linkStatus: linkStatuses(
         page.query,

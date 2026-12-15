@@ -1,5 +1,6 @@
 import {
   UNREAD,
+  selectInvestIds,
   selectInvestTokens,
   type After,
   type InvestLine,
@@ -40,6 +41,14 @@ export function useInvestTokens({
   page,
 }: Pick<Session, "moveCommands" | "page">): ReadonlySet<string> | undefined {
   return useStore(moveCommands ? page.chain.spotHoldings : UNREAD, selectInvestTokens)
+}
+
+/** The id of each investing asset; undefined for a visitor and until read. */
+export function useInvestIds({
+  moveCommands,
+  page,
+}: Pick<Session, "moveCommands" | "page">): ReadonlySet<string> | undefined {
+  return useStore(moveCommands ? page.chain.spotHoldings : UNREAD, selectInvestIds)
 }
 
 declare module "@obsidion/front-core/headless" {

@@ -1,0 +1,52 @@
+// Proposed copy, pending review.
+export default {
+  buy: {
+    label: "Buy {symbol}",
+    title: "Buy {symbol}",
+    amountField: "Dollars of {symbol} to buy",
+    unit: "USD",
+    from: "Wallet",
+    to: "Invest",
+    arrival: "{symbol} arrives in Invest in {eta}, at the price when your order runs.",
+    waits:
+      "If the price moves more than {percent}% against you first, the order waits and nothing is bought.",
+    confirm: "Buy {symbol}",
+    working: "Buying {symbol}…",
+  },
+  sell: {
+    label: "Sell {symbol}",
+    title: "Sell {symbol}",
+    amountField: "Amount of {symbol} to sell",
+    from: "Invest",
+    to: "Wallet",
+    arrival: "Money arrives in Wallet in {eta}, at the price when your order runs.",
+    waits:
+      "If the price moves more than {percent}% against you first, the order waits and nothing is sold.",
+    confirm: "Sell {symbol}",
+    working: "Selling {symbol}…",
+  },
+  close: "Close",
+  back: "Back",
+  amountLabel: "Amount",
+  available: "Available:",
+  max: "Max",
+  noFigure: "--",
+  overspent: "You have {available}. Enter a lower amount.",
+  limit: "One order takes up to {limit}. Enter a lower amount.",
+  feeNotCovered: "Enter more than the {fee} fee.",
+  feeOverAmount: "Enter more than the fee.",
+  unquoted: "We couldn't price this order. Nothing was sent.",
+  fee: "Fee",
+  /** An amount of the asset beside what it is worth in dollars. */
+  priced: "{amount} ({usd})",
+  receives: "You receive",
+  approx: "≈ {amount}",
+  atLeast: "At least",
+  review: "Review",
+  from: "From",
+  to: "To",
+  amount: "Amount",
+  requoted: "The price moved since your review. Nothing was sent.",
+  /** How long an order takes when the network's timing is not read yet. */
+  fallbackEta: "about 15 min",
+} as const

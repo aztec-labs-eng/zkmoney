@@ -8,7 +8,8 @@ export default {
   unpriced: "Not priced yet",
   failed: "Couldn't load your investments. Your balance hasn't changed.",
   retry: "Try again",
-  actions: { deposit: "Deposit", withdraw: "Withdraw" },
+  // Buy and Sell are proposed copy, pending review.
+  actions: { buy: "Buy", sell: "Sell", deposit: "Deposit", withdraw: "Withdraw" },
   price: "{symbol} price",
   priceFailed: "Couldn't load the price. Trying again shortly.",
   move: {
@@ -30,5 +31,10 @@ export default {
   soon: {
     title: "Buy and sell are coming soon",
     body: "Until then, deposit {symbol} from an Ethereum wallet and withdraw it to one.",
+  },
+  // Proposed copy, pending review: what stands there once the asset is bought and sold.
+  more: {
+    title: "More assets are coming soon",
+    body: "Bitcoin and gold are next.",
   },
 } as const
