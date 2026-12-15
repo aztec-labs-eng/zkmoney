@@ -2,6 +2,7 @@ import { leavePage } from "../../platform/storage/pageExit"
 import { useState, type ReactNode } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
+  ComingSoonPill,
   DestructiveActionButton,
   FeatureCard,
   FeatureCardRow,
@@ -74,10 +75,22 @@ const THEMES = [
   { value: "dark", label: copy.dark, icon: "moon", selectedIcon: "moon-fill" },
 ] as const satisfies readonly { value: Theme; label: string; icon: string; selectedIcon?: string }[]
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({
+  title,
+  badge,
+  children,
+}: {
+  title: string
+  badge?: string
+  children: ReactNode
+}) {
   return (
     <PageSection>
-      <SectionHeader title={title} tone="muted" />
+      <SectionHeader
+        title={title}
+        tone="muted"
+        accessory={badge && <ComingSoonPill label={badge} />}
+      />
       <MenuList ariaLabel={title} density="compact">
         {children}
       </MenuList>
