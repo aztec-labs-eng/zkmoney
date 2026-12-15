@@ -108,13 +108,79 @@ test("a profile with no invest portals, or one whose portal the deployment lacks
   assert.deepEqual(deploymentSpotHoldings({ ...deployment(), features: undefined }), none)
 })
 
-test("a swap route the entry names does not change the holding", () => {
-  const swapped = { ...ETH, base: DAI_PORTAL, conversion: "UniswapV3", maxSlippageBps: 100 }
+const USDC = "0xA0b86991c6218b36c1d19d4a2e9Eb0cE3606eB48"
+const EXECUTOR = "0x00000000000000000000000000000000000000e1"
+const TRADE_ADAPTERS = {
+  makerPsm: "0x00000000000000000000000000000000000000a1",
+  uniswapV3: "0x00000000000000000000000000000000000000a2",
+  portalDeposit: "0x00000000000000000000000000000000000000a3",
+}
+const executorFeature = (adapters = TRADE_ADAPTERS) => ({
+  project: "multistep",
+  bridges: {},
+  contracts: {
+    multiStepExecutor: EXECUTOR,
+    ...Object.fromEntries(Object.entries(adapters).map(([kind, at]) => [`${kind}Adapter`, at])),
+  },
+})
+const tradable = (adapters) =>
+  deployment({ "fea-sky-v6": SKY_FEATURE, "fea-multistep-v6": executorFeature(adapters) })
+const PATH = [{ fee: 500, token: USDC }]
+const TRADED = { ...ETH, base: DAI_PORTAL, conversion: "UniswapV3", path: PATH }
 
-  assert.deepEqual(
-    deploymentSpotHoldings(deployment(), [swapped]),
-    deploymentSpotHoldings(deployment(), [ETH]),
-  )
+test("an entry with a base and a conversion is traded through the deployment's executor", () => {
+  const d = tradable()
+  const [dai] = d.bridges
+  const executor = { id: "fea-multistep-v6", address: EXECUTOR, adapters: TRADE_ADAPTERS }
+  const trade = (entry) => deploymentSpotHoldings(d, [entry]).holdings[0]?.trade
+
+  assert.deepEqual(trade(TRADED), {
+    base: dai,
+    executor,
+    conversion: "UniswapV3",
+    path: PATH,
+    maxSlippageBps: 100,
+  })
+  assert.equal(trade({ ...TRADED, maxSlippageBps: 50 }).maxSlippageBps, 50)
+  assert.equal(trade(ETH), undefined)
+})
+
+test("an entry whose trade the deployment cannot run is rejected with its reason", () => {
+  const { uniswapV3, ...noSwap } = TRADE_ADAPTERS
+  const cases = [
+    [
+      "a conversion it does not run",
+      tradable(),
+      { ...TRADED, conversion: "Curve" },
+      "conversion Curve",
+    ],
+    ["a base with no conversion", tradable(), { ...ETH, base: DAI_PORTAL }, "conversion undefined"],
+    ["a base that is no bridge", tradable(), { ...TRADED, base: GONE }, `base ${GONE}`],
+    ["its own portal as base", tradable(), { ...TRADED, base: WETH_PORTAL }, `base ${WETH_PORTAL}`],
+    ["no path", tradable(), { ...TRADED, path: undefined }, "path"],
+    [
+      "a hop that is no token",
+      tradable(),
+      { ...TRADED, path: [{ fee: 500, token: "usdc" }] },
+      "path",
+    ],
+    ["a slippage out of range", tradable(), { ...TRADED, maxSlippageBps: 0 }, "maxSlippageBps 0"],
+    ["no executor", deployment(), TRADED, "UniswapV3"],
+    ["an executor without the swap", tradable(noSwap), TRADED, "fea-multistep-v6 uniswapV3Adapter"],
+  ]
+  for (const [name, d, entry, detail] of cases) {
+    const { holdings, rejected } = deploymentSpotHoldings(d, [entry, BTC])
+    assert.deepEqual(
+      holdings.map((h) => h.id),
+      ["btc"],
+      name,
+    )
+    assert.deepEqual(
+      rejected.map((r) => [r.id, r.detail]),
+      [["eth", detail]],
+      name,
+    )
+  }
 })
 
 test("an invest portal the wallet cannot read is rejected with its reason, and hides no other", () => {
