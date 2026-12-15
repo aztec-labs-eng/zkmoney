@@ -1,4 +1,5 @@
 import type { EngineFailure, WithdrawCoin } from "@obsidion/mobile-engine/protocol"
+import { selectWithdrawalSpeed } from "@obsidion/wallet-features/withdraw/speedChoice"
 import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AccessibilityInfo, Share, View } from "react-native"
@@ -47,10 +48,11 @@ import { copy as paymentCopy } from "../../logic/payment/payment.copy"
 import { useCopy } from "../../hooks/useCopy"
 import { useEngineReply } from "../../hooks/useEngineReply"
 import {
-  shortAddress,
+  coversWithdrawalTip,
   l1WalletAt,
+  shortAddress,
+  speedOfferSnapshot,
   withdrawCoin,
-  withdrawSpeed,
 } from "../../logic/withdraw/withdraw"
 import type { Reports } from "../../logic/report/report"
 import { AmountForm } from "../AmountForm/AmountForm"
@@ -213,8 +215,15 @@ export function PaySheet({
         : "standard"
       : undefined,
   )
-  const speed = withdrawSpeed(speedOffer, pickedSpeed, balance, baseFee)
-  const fee = speed.totalFee
+  const snapshot = speedOfferSnapshot(speedOffer)
+  const baseFeeAtomic = baseFee !== undefined ? BigInt(baseFee) : undefined
+  const speed = selectWithdrawalSpeed(
+    snapshot,
+    pickedSpeed,
+    coversWithdrawalTip(balance, baseFeeAtomic, snapshot?.faster?.proverTip),
+    baseFeeAtomic,
+  )
+  const fee = speed.totalFeeAtomic !== undefined ? speed.totalFeeAtomic.toString() : undefined
   const proverTip = speed.proverTip > 0n ? speed.proverTip.toString() : undefined
   const feeText = fee && balance ? feeDollars(fee, balance.decimals) : undefined
   const tipText = proverTip && balance ? feeDollars(proverTip, balance.decimals) : undefined

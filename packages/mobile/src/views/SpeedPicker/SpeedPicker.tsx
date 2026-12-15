@@ -1,24 +1,11 @@
-import { etaLabel, type WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
+import { selectSpeedCards } from "@obsidion/wallet-features/withdraw/speedCards"
+import type { WithdrawalSpeedView } from "@obsidion/wallet-features/withdraw/speedChoice"
+import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import speedCopy from "@obsidion/wallet-features/withdraw/WithdrawalSpeedPicker.copy"
-import cardsCopy from "@obsidion/wallet-features/withdraw/WithdrawFlow/SpeedCards/SpeedCards.copy"
 import { Pressable, useWindowDimensions, View } from "react-native"
 import { GroupLabel, opacity, radius, size, space, Text, themedStyles } from "@obsidion/mobile-ds"
 import { feeDollars } from "../../logic/amount/amount"
-import { fill, sentences } from "../../logic/fill/fill"
-import type { WithdrawSpeedState } from "../../logic/withdraw/withdraw"
-import { copy } from "./SpeedPicker.copy"
-
-interface SpeedCardItem {
-  id: WithdrawalSpeed
-  title: string
-  /** First detail line: the ETA, or a loading / unavailable label. */
-  eta?: string
-  /** Second detail line: the tip or "once confirmed". */
-  detail?: string
-  /** Spoken summary for VoiceOver and TalkBack. */
-  spoken: string
-  disabled: boolean
-}
+import { sentences } from "../../logic/fill/fill"
 
 /** Width at or below which cards stack vertically, matching web SpeedCards' 420px breakpoint. */
 const STACK_WIDTH = 420
@@ -33,7 +20,7 @@ export function SpeedPicker({
   decimals,
   onPick,
 }: {
-  speed: WithdrawSpeedState
+  speed: WithdrawalSpeedView
   /** Token decimals for formatting the prover tip. */
   decimals: number
   onPick(speed: WithdrawalSpeed): void
@@ -41,92 +28,37 @@ export function SpeedPicker({
   const styles = useStyles()
   const stacked = useWindowDimensions().width <= STACK_WIDTH
   const { loading, selected, settled, blocked, standardEtaSeconds, faster } = speed
-  const standardEta = standardEtaSeconds !== undefined ? etaLabel(standardEtaSeconds) : undefined
-  const standardSpoken = standardEta ? fill(speedCopy.eta, { eta: standardEta }) : undefined
-  let cards: readonly SpeedCardItem[]
-  if (loading) {
-    cards = [
-      {
-        id: "faster",
-        title: cardsCopy.fast,
-        eta: speedCopy.checking,
-        spoken: sentences(cardsCopy.fast, speedCopy.checking),
-        disabled: true,
-      },
-      {
-        id: "standard",
-        title: cardsCopy.standard,
-        eta: standardEta ?? speedCopy.checking,
-        detail: standardEta ? cardsCopy.onceConfirmed : undefined,
-        spoken: sentences(cardsCopy.standard, standardSpoken ?? speedCopy.checking),
-        disabled: true,
-      },
-    ]
-  } else if (!faster) {
-    cards = [
-      {
-        id: "faster",
-        title: cardsCopy.fast,
-        eta: cardsCopy.unavailable,
-        spoken: sentences(cardsCopy.fast, cardsCopy.unavailable),
-        disabled: true,
-      },
-      {
-        id: "standard",
-        title: cardsCopy.standard,
-        eta: standardEta,
-        detail: standardEta ? cardsCopy.onceConfirmed : undefined,
-        spoken: sentences(cardsCopy.standard, standardSpoken),
-        disabled: false,
-      },
-    ]
-  } else {
-    const fastEta = etaLabel(faster.etaSeconds)
-    const fastTip = settled
-      ? undefined
-      : fill(cardsCopy.tip, { tip: feeDollars(faster.proverTip, decimals) })
-    cards = [
-      {
-        id: "faster",
-        title: cardsCopy.fast,
-        eta: fastEta,
-        detail: fastTip,
-        spoken: sentences(
-          cardsCopy.fast,
-          fastEta,
-          fastTip,
-          blocked ? copy.balanceBlocked : undefined,
-        ),
-        disabled: settled || blocked,
-      },
-      {
-        id: "standard",
-        title: cardsCopy.standard,
-        eta: standardEta,
-        detail: standardEta ? cardsCopy.onceConfirmed : undefined,
-        spoken: sentences(cardsCopy.standard, standardSpoken),
-        disabled: settled,
-      },
-    ]
-  }
+  const view = selectSpeedCards({
+    loading,
+    selected,
+    settled,
+    blocked: blocked ? speedCopy.balanceBlocked : undefined,
+    standardEtaSeconds,
+    fasterEtaSeconds: faster?.etaSeconds,
+    tipLabel: faster ? feeDollars(faster.proverTip.toString(), decimals) : undefined,
+  })
 
   return (
     <View style={styles.section}>
-      <GroupLabel>{cardsCopy.label}</GroupLabel>
+      <GroupLabel>{view.label}</GroupLabel>
       <View
         style={[styles.cards, stacked && styles.stacked]}
         accessibilityRole="radiogroup"
-        accessibilityLabel={cardsCopy.label}
+        accessibilityLabel={view.label}
         accessibilityState={{ busy: loading }}
       >
-        {cards.map((card) => {
-          const checked = card.id === selected
+        {view.cards.map((card) => {
+          const checked = card.id === view.selected
+          const spoken =
+            card.id === "standard"
+              ? sentences(card.title, card.spokenEta ?? card.eta)
+              : sentences(card.title, card.eta, card.detail, card.note)
           return (
             <Pressable
               key={card.id}
               accessibilityRole="radio"
               accessibilityState={{ checked, disabled: card.disabled, busy: loading }}
-              accessibilityLabel={card.spoken}
+              accessibilityLabel={spoken}
               disabled={card.disabled}
               onPress={card.disabled ? undefined : () => onPick(card.id)}
               style={({ pressed }) => [
@@ -155,14 +87,14 @@ export function SpeedPicker({
           )
         })}
       </View>
-      {faster && settled && (
+      {view.settledNote && (
         <Text variant="fine" tone="secondary">
-          {speedCopy.settledNote}
+          {view.settledNote}
         </Text>
       )}
-      {faster && blocked && (
+      {view.blockedNote && (
         <Text variant="fine" tone="secondary">
-          {copy.balanceBlocked}
+          {view.blockedNote}
         </Text>
       )}
     </View>

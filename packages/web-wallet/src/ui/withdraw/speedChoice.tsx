@@ -7,11 +7,12 @@ import type {
   SpeedChoice,
   SpeedOutcome,
 } from "@obsidion/wallet-features/flows/withdraw/useSpeedChoice"
+import speedCopy from "@obsidion/wallet-features/withdraw/WithdrawalSpeedPicker.copy"
 import { WithdrawalSpeedChecking, WithdrawalSpeedPicker } from "./WithdrawalSpeedPicker"
 
-export const FASTER_BLOCKED_COPY = "The amount can't cover the tip"
+export const FASTER_BLOCKED_COPY = speedCopy.amountBlocked
 /** Why Faster is refused where the tip rides on top of the amount. */
-export const BALANCE_TIP_BLOCKED_COPY = "Your balance can't cover the tip"
+export const BALANCE_TIP_BLOCKED_COPY = speedCopy.balanceBlocked
 
 /** The Speed row: checking while the first quote is out, then the choice; nothing without an offer. */
 export function SpeedRow({

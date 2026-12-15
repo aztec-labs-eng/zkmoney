@@ -6,7 +6,7 @@ import type {
   WithdrawCoin,
   WithdrawSpeedOffer,
 } from "@obsidion/mobile-engine/protocol"
-import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
+import type { SpeedOfferSnapshot } from "@obsidion/wallet-features/withdraw/speedChoice"
 import { cents } from "../amount/amount.ts"
 import { chatLines, type ChatLine } from "../contacts/contacts.ts"
 
@@ -23,96 +23,39 @@ export const withdrawCoin = (
 ): WithdrawCoin | undefined =>
   !offered ? "DAI" : picked && offered.includes(picked) ? picked : offered[0]
 
-/** The withdrawal speed choice as the pay sheet shows and submits it. */
-export interface WithdrawSpeedState {
-  /** The first speed quote is still out. */
-  loading: boolean
-  /** Selected option: undefined while loading with no offer yet. */
-  selected: WithdrawalSpeed | undefined
-  /** No tip would save enough time: Fast is selected with no tip and both cards stay disabled. */
-  settled: boolean
-  /** Fast is offered and not settled, but the account's whole balance cannot cover baseFee + tip. */
-  blocked: boolean
-  /** The prover tip this withdrawal carries, in DAI base units (0n for Standard or settled). */
-  proverTip: bigint
-  /** Total fee (baseFee + proverTip) in base units as decimal text, once baseFee is known. */
-  totalFee?: string
-  /** Standard exit's ETA in seconds from now, when known. */
-  standardEtaSeconds?: number
-  /** Fast exit details when an offer stands. */
-  faster?: NonNullable<WithdrawSpeedOffer["faster"]>
+/** Turns the JSON-bridged `WithdrawSpeedOffer` into wallet-features' bigint `SpeedOfferSnapshot`. */
+export function speedOfferSnapshot(
+  offer: WithdrawSpeedOffer | undefined,
+): SpeedOfferSnapshot | undefined {
+  if (!offer) return undefined
+  return {
+    loading: offer.loading,
+    standardEtaSeconds: offer.standardEtaSeconds,
+    ...(offer.faster && {
+      faster: {
+        proverTip: BigInt(offer.faster.proverTip),
+        etaSeconds: offer.faster.etaSeconds,
+        settled: offer.faster.settled,
+      },
+    }),
+  }
 }
 
 /**
- * Resolves the withdrawal speed choice from the page's live `fasterOffer` store and the person's
- * tap. Defaults to Fast whenever an offer stands and the account's balance covers the fee plus
- * tip, matching the web wallet's WithdrawFlow; falls back to Standard when no offer stands or
- * the balance cannot cover the tip.
+ * Whether the account's cent-floored spendable balance exceeds `baseFee + proverTip`, as PaySheet's
+ * whole-cent amount input requires (`checkAmount` in pay.ts). Undefined while balance, baseFee, or
+ * tip is unknown, so an unread quote blocks nothing.
  */
-export function withdrawSpeed(
-  offer: WithdrawSpeedOffer | undefined,
-  picked: WithdrawalSpeed | undefined,
-  balance?: { atomic: string; decimals: number },
-  baseFee?: string,
-): WithdrawSpeedState {
-  const faster = offer?.faster
-  const standardEtaSeconds = offer?.standardEtaSeconds
-  const loading = !offer || (!faster && offer.loading)
-  if (loading) {
-    return {
-      loading: true,
-      selected: undefined,
-      settled: false,
-      blocked: false,
-      proverTip: 0n,
-      totalFee: undefined,
-      standardEtaSeconds,
-    }
-  }
-  if (!faster) {
-    return {
-      loading: false,
-      selected: "standard",
-      settled: false,
-      blocked: false,
-      proverTip: 0n,
-      totalFee: baseFee,
-      standardEtaSeconds,
-    }
-  }
-  if (faster.settled) {
-    return {
-      loading: false,
-      selected: "faster",
-      settled: true,
-      blocked: false,
-      proverTip: 0n,
-      totalFee: baseFee,
-      standardEtaSeconds,
-      faster,
-    }
-  }
-  const tip = BigInt(faster.proverTip)
-  // PaySheet accepts whole-cent amounts, so Fast is only affordable when the cent-floored balance
-  // exceeds baseFee + tip (matching `checkAmount` in pay.ts).
-  const blocked =
-    balance !== undefined &&
-    baseFee !== undefined &&
-    cents(balance.atomic, balance.decimals) * BigInt(`1${"0".repeat(balance.decimals)}`) <=
-      (BigInt(baseFee) + tip) * 100n
-  const selected: WithdrawalSpeed = blocked ? "standard" : picked ?? "faster"
-  const proverTip = selected === "faster" ? tip : 0n
-  const totalFee = baseFee !== undefined ? String(BigInt(baseFee) + proverTip) : undefined
-  return {
-    loading: false,
-    selected,
-    settled: false,
-    blocked,
-    proverTip,
-    totalFee,
-    standardEtaSeconds,
-    faster,
-  }
+export function coversWithdrawalTip(
+  balance: { atomic: string; decimals: number } | undefined,
+  baseFee: bigint | undefined,
+  proverTip: bigint | undefined,
+): boolean | undefined {
+  if (balance === undefined || baseFee === undefined || proverTip === undefined) return undefined
+  return (
+    cents(balance.atomic, balance.decimals) * BigInt(`1${"0".repeat(balance.decimals)}`) >
+    (baseFee + proverTip) * 100n
+  )
 }
 
 /** `0x7a3F…e21C`, as the Paper design's Send to a wallet address names an address. */

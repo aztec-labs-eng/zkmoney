@@ -6,6 +6,8 @@ import {
   opensOnFaster,
   selectFasterBlocked,
   selectSpeedTip,
+  selectWithdrawalSpeed,
+  type SpeedOfferSnapshot,
 } from "../../src/withdraw/speedChoice"
 
 const offer = (proverTip: bigint, measured = true) => ({ proverTip, measured } as FasterWithdrawal)
@@ -52,5 +54,114 @@ describe("selectSpeedTip", () => {
     ["when Faster is refused", ["faster", offer(5n), false, true]],
   ])("burns none %s", (_, args) => {
     expect(selectSpeedTip(...args)).toBe(0n)
+  })
+})
+
+describe("selectWithdrawalSpeed", () => {
+  const baseFee = 50_000n
+  const tip = 500_000n
+  const live: SpeedOfferSnapshot = {
+    loading: false,
+    standardEtaSeconds: 2_400,
+    faster: { proverTip: tip, etaSeconds: 180, settled: false },
+  }
+
+  it("suppresses totalFeeAtomic while the first speed quote is loading", () => {
+    expect(selectWithdrawalSpeed(undefined, undefined, true, baseFee)).toEqual({
+      loading: true,
+      selected: undefined,
+      settled: false,
+      blocked: false,
+      proverTip: 0n,
+      totalFeeAtomic: undefined,
+      standardEtaSeconds: undefined,
+    })
+    expect(
+      selectWithdrawalSpeed({ loading: true, standardEtaSeconds: 2_400 }, undefined, true, baseFee),
+    ).toMatchObject({ loading: true, selected: undefined, totalFeeAtomic: undefined })
+  })
+
+  it("falls back to Standard when no fast offer stands", () => {
+    expect(
+      selectWithdrawalSpeed({ loading: false, standardEtaSeconds: 2_400 }, "faster", true, baseFee),
+    ).toEqual({
+      loading: false,
+      selected: "standard",
+      settled: false,
+      blocked: false,
+      proverTip: 0n,
+      totalFeeAtomic: baseFee,
+      standardEtaSeconds: 2_400,
+    })
+  })
+
+  it("selects Fast with zero tip when the offer is already settled", () => {
+    const settled: SpeedOfferSnapshot = {
+      loading: false,
+      standardEtaSeconds: 200,
+      faster: { proverTip: tip, etaSeconds: 180, settled: true },
+    }
+    expect(selectWithdrawalSpeed(settled, "standard", false, baseFee)).toEqual({
+      loading: false,
+      selected: "faster",
+      settled: true,
+      blocked: false,
+      proverTip: 0n,
+      totalFeeAtomic: baseFee,
+      standardEtaSeconds: 200,
+      faster: settled.faster,
+    })
+  })
+
+  it("opens on Fast when offered and affordable, adding proverTip to totalFeeAtomic", () => {
+    expect(selectWithdrawalSpeed(live, undefined, true, baseFee)).toEqual({
+      loading: false,
+      selected: "faster",
+      settled: false,
+      blocked: false,
+      proverTip: tip,
+      totalFeeAtomic: baseFee + tip,
+      standardEtaSeconds: 2_400,
+      faster: live.faster,
+    })
+  })
+
+  it("drops proverTip when the user picks Standard", () => {
+    expect(selectWithdrawalSpeed(live, "standard", true, baseFee)).toEqual({
+      loading: false,
+      selected: "standard",
+      settled: false,
+      blocked: false,
+      proverTip: 0n,
+      totalFeeAtomic: baseFee,
+      standardEtaSeconds: 2_400,
+      faster: live.faster,
+    })
+  })
+
+  it("does not block Fast while covers or baseFee is unknown", () => {
+    expect(selectWithdrawalSpeed(live, undefined, undefined, undefined)).toEqual({
+      loading: false,
+      selected: "faster",
+      settled: false,
+      blocked: false,
+      proverTip: tip,
+      totalFeeAtomic: undefined,
+      standardEtaSeconds: 2_400,
+      faster: live.faster,
+    })
+  })
+
+  it("blocks Fast and falls back to Standard when covers is false", () => {
+    expect(selectWithdrawalSpeed(live, "faster", false, baseFee)).toEqual({
+      loading: false,
+      selected: "standard",
+      settled: false,
+      blocked: true,
+      proverTip: 0n,
+      totalFeeAtomic: baseFee,
+      standardEtaSeconds: 2_400,
+      faster: live.faster,
+    })
   })
 })
