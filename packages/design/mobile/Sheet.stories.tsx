@@ -21,12 +21,7 @@ function Review({ onClose, typing }: { onClose(): void; typing?: boolean }) {
       <Sheet.Presence>
         {open && (
           <Sheet onClose={close}>
-            <SheetHead
-              title="Send via paylink"
-              mark={<Disc icon="link" />}
-              onBack={close}
-              onClose={close}
-            />
+            <SheetHead title="Send via paylink" mark={<Disc icon="link" />} onBack={close} />
             {typing ? (
               <AmountField
                 label="Amount"

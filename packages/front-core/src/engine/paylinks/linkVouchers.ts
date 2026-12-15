@@ -1,20 +1,29 @@
 import type { Query, QueryEntry, QueryFactory } from "../runtime/query"
-import { within } from "../runtime/runtime"
+import { within, type Needs, type Ready } from "../runtime/runtime"
 
 /**
  * The sponsored transactions a link's escrow still holds, read through `read` with the note's token
- * when a read already found it. A read still out after `deadlineMs` fails, since a timeout is
- * unknown and never an empty voucher. Each new reader reads again: a cash-out spends one.
+ * when a read already found it, once `needs` are ready. A read still out after `deadlineMs` fails,
+ * since a timeout is unknown and never an empty voucher. Each new reader reads again: a cash-out
+ * spends one.
  */
-export function linkVouchers(
+export function linkVouchers<N extends Needs>(
   query: QueryFactory,
-  read: (fragment: string, tokenAddress: string | undefined) => Promise<number>,
+  needs: N,
+  read: (fragment: string, tokenAddress: string | undefined, ready: Ready<N>) => Promise<number>,
 ): Query<[fragment: string, tokenAddress: string | undefined, deadlineMs: number], number> {
-  return query("linkVoucherUses", {
-    load: (fragment, tokenAddress, deadlineMs, signal) =>
-      within(read(fragment, tokenAddress), "link voucher read", { ms: deadlineMs, signal }),
-    stale: 0,
-  })
+  return query<[fragment: string, tokenAddress: string | undefined, deadlineMs: number], number, N>(
+    "linkVoucherUses",
+    {
+      needs,
+      load: (fragment, tokenAddress, deadlineMs, signal, ready) =>
+        within(read(fragment, tokenAddress, ready), "link voucher read", {
+          ms: deadlineMs,
+          signal,
+        }),
+      stale: 0,
+    },
+  )
 }
 
 /**

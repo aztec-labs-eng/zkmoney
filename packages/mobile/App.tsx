@@ -1,9 +1,9 @@
 import Constants from "expo-constants"
 import { StatusBar } from "expo-status-bar"
 import { useState, useSyncExternalStore } from "react"
-import { Appearance, AppState, Linking, Platform } from "react-native"
+import { Appearance, AppState, Linking, Platform, StyleSheet } from "react-native"
+import { GestureHandlerRootView } from "react-native-gesture-handler"
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context"
-import { setBackground } from "@obsidion/mobile-ds"
 import WalletEngine from "./modules/wallet-engine"
 import WalletLinks from "./modules/wallet-engine/links"
 import { createAppearance, type AppearanceChoice } from "./src/logic/appearance/appearance"
@@ -51,7 +51,7 @@ const openedLinks = followOpenedLinks(engine, links, WalletLinks)
 // What iOS's Live Activity, and Android's notification, say of a payment that runs while the person
 // is away from the app. On iOS 26 and later the app holds the payment as a continued processing task
 // under it, which iOS shows in a Live Activity of its own. On iOS the app's own Live Activity, in its
-// design, says the same (docs/mobile/README.md and android.md, "Leaving the app").
+// design, says the same (internal-docs/mobile/README.md and android.md, "Leaving the app").
 const liveActivityWidget =
   LiveActivityWidget &&
   showLiveActivityWidget(LiveActivityWidget, () => AppState.currentState === "active")
@@ -113,13 +113,10 @@ const sends = followSends(engine, {
   },
 })
 
-// The look Settings picked, shown before the first frame: the theme through React Native, which the
-// native module already gave the window at launch, and the background through the design system.
-// Storybook keeps the flat page that its story backgrounds are drawn for.
-function show({ theme, background }: AppearanceChoice) {
-  if (process.env.EXPO_PUBLIC_STORYBOOK_ENABLED === "true") return
+// The theme Settings picked, shown before the first frame through React Native, which the native
+// module already gave the window at launch.
+function show({ theme }: AppearanceChoice) {
   Appearance.setColorScheme(theme === "system" ? "auto" : theme)
-  setBackground(background)
 }
 const appearance = createAppearance(WalletEngine, show)
 const app = WalletEngine.appVersion()
@@ -198,8 +195,19 @@ function App() {
   )
 }
 
+/** The app under Gesture Handler's root view, which its gestures, such as the page dots' swipe, need. */
+function GestureRoot() {
+  return (
+    <GestureHandlerRootView style={styles.root}>
+      <App />
+    </GestureHandlerRootView>
+  )
+}
+
+const styles = StyleSheet.create({ root: { flex: 1 } })
+
 // `pnpm storybook` shows the design system's stories in place of the wallet. A release build
 // inlines the flag and drops this require.
 export default process.env.EXPO_PUBLIC_STORYBOOK_ENABLED === "true"
   ? (require("./.rnstorybook") as typeof import("./.rnstorybook")).default
-  : App
+  : GestureRoot

@@ -37,7 +37,7 @@ interface Props extends LinkSheetProps {
 
 /**
  * A request link: who asks, for how much and why, once the page read it, then the web's checks of
- * it. Send opens the pay sheet on a request that passes them (docs/mobile/README.md, "Paying a
+ * it. Send opens the pay sheet on a request that passes them (internal-docs/mobile/README.md, "Paying a
  * request link"). Log in comes first on a phone that remembers an account, and the browser pays it
  * on one with none.
  */

@@ -12,7 +12,7 @@ import "../../src/ui/shell/shell.css"
 import { Modal } from "../../src/ui/parts/Modal"
 import { RainbowKitModalLayer } from "../../src/ui/shell/RainbowKitModalLayer/RainbowKitModalLayer"
 import { openL1Wallet } from "../../src/session/l1Wallet"
-import { createDialogLayers, DialogLayersContext } from "../../src/ui/parts/dialogLayers"
+import { createDialogLayers, DialogLayersContext } from "../../src/app/dialogLayers"
 
 const config = getDefaultConfig({
   appName: "Modal regression",

@@ -5,6 +5,8 @@ import {
   TICKET_STASH_KEY,
   clearClaimStash,
   clearTicketSignup,
+  offerClaimLink,
+  pastUserClaimLink,
   peekClaimStash,
   peekTicketSignup,
   receivesToAccount,
@@ -28,6 +30,31 @@ const ticket = {
   threshold: "2000000000000000000",
   schedule: { fee: "500000000000000000", minDeposit: "0" },
 }
+
+describe("claim stash — a link the wallet was handed", () => {
+  it("never replaces a link already waiting, and says whether its own is the one stashed", () => {
+    const stash = fakeTabStash()
+    stashClaimLink(stash, "opened")
+    expect(offerClaimLink(stash, "handed")).toBe(false)
+    expect(peekClaimStash(stash)).toBe("opened")
+    clearClaimStash(stash, "opened")
+    expect(offerClaimLink(stash, "handed")).toBe(true)
+    expect(offerClaimLink(stash, "handed")).toBe(true)
+    expect(peekClaimStash(stash)).toBe("handed")
+  })
+
+  it("marks the past-user check's link only while it is the stashed one, until its claim clears", () => {
+    const stash = fakeTabStash()
+    stashClaimLink(stash, "opened")
+    expect(offerClaimLink(stash, "handed", true)).toBe(false)
+    expect(pastUserClaimLink(stash, "handed")).toBe(false)
+    clearClaimStash(stash, "opened")
+    expect(offerClaimLink(stash, "handed", true)).toBe(true)
+    expect(pastUserClaimLink(stash, "handed")).toBe(true)
+    clearClaimStash(stash, "handed")
+    expect(pastUserClaimLink(stash, "handed")).toBe(false)
+  })
+})
 
 describe("claim stash — the ticket-funded signup marker", () => {
   let stash = fakeTabStash()

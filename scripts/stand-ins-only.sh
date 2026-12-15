@@ -1,6 +1,6 @@
 # Sourced by every test runner (scripts/run_test.sh and a package's own): puts stubs for `anvil`, `aztec` (a local
 # network) and `docker` first on the PATH, which fail and say why. Tests run on in-process stand-ins (the light node,
-# the L1 sim, the E2E world); see docs/conventions/test-all.md#goals.
+# the L1 sim, the E2E world); see internal-docs/conventions/test-all.md#goals.
 #
 # Six runners take the stubs off with drop_stand_ins, for infrastructure CI3 provides rather than a test: the v5
 # suite's local network, in its own compose project's container, scripts/postgres-suite.sh and scripts/valkey-suite.sh,

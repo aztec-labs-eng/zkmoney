@@ -23,6 +23,16 @@ export const Option: Story = {
   },
 }
 
+export const SetApart: Story = {
+  args: {
+    leading: <Disc icon="link" shape="tile" size={size.optionMark} />,
+    title: "Not on zk.money?",
+    subtitle: "Share a request link instead",
+    dashed: true,
+    onPress: action("press"),
+  },
+}
+
 export const Found: Story = {
   args: {
     size: "large",
@@ -44,8 +54,21 @@ export const NotAContact: Story = {
   },
 }
 
+export const Setting: Story = {
+  args: {
+    size: "large",
+    leading: <Disc icon="moon" tone="control" size={size.avatar} />,
+    title: "Dark mode",
+    toggle: { on: true, onChange: action("change") },
+  },
+}
+
 export const NotFound: Story = {
-  args: { size: "large", title: "User not found", subtitle: "To find a user type full @tag" },
+  args: {
+    size: "large",
+    title: "No one found with @zorro",
+    subtitle: "Check the spelling, since a @tag must match exactly.",
+  },
 }
 
 export const LookingUp: Story = {

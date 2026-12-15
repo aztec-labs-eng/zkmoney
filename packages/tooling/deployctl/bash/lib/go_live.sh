@@ -8,6 +8,7 @@
 
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/deploy_common.sh"
+source "${DEPLOYCTL}/bash/lib/log_common.sh"
 
 target="" plan_dir="" slot="" current_etag="" promote=false backend=false services="" web=false
 while [ $# -gt 0 ]; do
@@ -30,46 +31,40 @@ services_flag=()
 [ -z "${services}" ] || services_flag=(--services "${services}")
 
 if [ -n "${plan_dir}" ]; then
-  "${config_profile}/compose_config_profile.sh" "${TARGET}" "${commit}" "${slot}"
-  phase "check — the deployed profile against the plan (${TARGET})"
-  "${config_profile}/check_config_profile_against_plan.sh" "${TARGET}" "${plan_dir}/profiles" "${MANIFEST_DIR}"
+  run_logged compose-profile "${config_profile}/compose_config_profile.sh" "${TARGET}" "${commit}" "${slot}"
+  run_logged check-profile "${config_profile}/check_config_profile_against_plan.sh" "${TARGET}" "${plan_dir}/profiles" "${MANIFEST_DIR}"
   # The planned bytes ship, so a wallet baked from the plan carries exactly the published profile.
   cp "${plan_dir}"/profiles/*.json "${MANIFEST_DIR}/"
 fi
 
 if [ "${backend}" = true ]; then
-  phase "backend — images (${TARGET})"
   # Reuses the images built early; builds any this run's apply added, or all of a new tier's.
-  "${DEPLOYCTL}/bash/backend/prepare_backend.sh" --target "${TARGET}" ${services_flag[@]+"${services_flag[@]}"}
+  run_logged prepare-backend "${DEPLOYCTL}/bash/backend/prepare_backend.sh" --target "${TARGET}" ${services_flag[@]+"${services_flag[@]}"}
 fi
 
 roll_env=()
 if [ -n "${plan_dir}" ]; then
-  phase "publish — config-service version (${TARGET})"
-  "${DEPLOYCTL}/bash/config_profile/publish_class_release.sh" "${TARGET}" "${commit}"
+  run_logged publish-class-release "${config_profile}/publish_class_release.sh" "${TARGET}" "${commit}"
   publish_output="$(mktemp)"
   trap 'rm -f "${publish_output}"' EXIT
-  GITHUB_OUTPUT="${publish_output}" "${config_profile}/publish_config_profile.sh" "${TARGET}" "${commit}"
+  GITHUB_OUTPUT="${publish_output}" run_logged publish-profile "${config_profile}/publish_config_profile.sh" "${TARGET}" "${commit}"
   version="$(sed -n 's/^version=//p' "${publish_output}")"
   [ -n "${version}" ] || die "profile publisher returned no version"
   roll_env=(CONFIG_VERSION="${version}")
 fi
 
 if [ "${backend}" = true ]; then
-  phase "backend — roll (${TARGET})"
   # The images were prepared above; deploy_backend.sh would prepare them again.
-  env ${roll_env[@]+"${roll_env[@]}"} "${DEPLOYCTL}/bash/backend/roll_services.sh" "${TARGET}" "${commit}" \
+  run_logged roll-backend env ${roll_env[@]+"${roll_env[@]}"} "${DEPLOYCTL}/bash/backend/roll_services.sh" "${TARGET}" "${commit}" \
     "${services}"
 fi
 
 # The web wallet ships only when the operator asks (no merge- or PR-triggered publishes).
 if [ "${web}" = true ]; then
-  phase "web wallet — publish (${TARGET})"
-  "${DEPLOYCTL}/bash/web/deploy_web.sh" --target "${TARGET}"
+  run_logged publish-wallet "${DEPLOYCTL}/bash/web/deploy_web.sh" --target "${TARGET}"
 fi
 
 # The roll ran on the version published above; promotion only copies those stored bytes to current.
 if [ "${promote}" = true ]; then
-  phase "promote — config-service current (${TARGET})"
-  EXPECTED_CURRENT_ETAG="${current_etag}" "${config_profile}/promote_config_profile.sh" "${TARGET}" "${commit}"
+  EXPECTED_CURRENT_ETAG="${current_etag}" run_logged promote-profile "${config_profile}/promote_config_profile.sh" "${TARGET}" "${commit}"
 fi

@@ -62,19 +62,20 @@ abstract contract DepositSubsidySettlementsFixture is DepositSubsidyGasRowsFixtu
 
   function setUp() public virtual override {
     super.setUp();
-    _applyDepositPolicy(daiSubsidy, "bridges/brg-dai-v6.json");
-    _applyDepositPolicy(susdsSubsidy, "bridges/brg-susds-v6.json");
-    _applyDepositPolicy(steakusdcSubsidy, "bridges/brg-steakusdc-v6.json");
+    _applyDepositPolicy(daiSubsidy, "dai");
+    _applyDepositPolicy(susdsSubsidy, "susds");
+    _applyDepositPolicy(steakusdcSubsidy, "steakusdc");
     _assertTheFeesAreTheSeedFees();
     vm.fee(BASE_FEE);
     vm.txGasPrice(BASE_FEE + TIP);
   }
 
-  function _applyDepositPolicy(DepositSubsidy _subsidy, string memory _bridge) internal {
-    string memory json = _bridgeSeed(_bridge);
-    uint256 profit = vm.parseJsonUint(json, ".policies.deposits.targetRelayerProfit");
-    uint256 cap = vm.parseJsonUint(json, ".policies.deposits.maxSubsidyPerOperation");
-    uint256 minCredit = vm.parseJsonUint(json, ".policies.deposits.minCreditedAmount");
+  function _applyDepositPolicy(DepositSubsidy _subsidy, string memory _row) internal {
+    string memory json = _seed("name-cores/nc-v6.json");
+    string memory config = string.concat(".deployment.depositConfigs.", _row);
+    uint256 profit = vm.parseJsonUint(json, string.concat(config, ".targetRelayerProfit"));
+    uint256 cap = vm.parseJsonUint(json, string.concat(config, ".maxSubsidyPerOperation"));
+    uint256 minCredit = vm.parseJsonUint(json, string.concat(config, ".minCreditedAmount"));
     vm.prank(OWNER);
     _subsidy.setDepositConfig(uint128(profit), uint128(cap), uint128(minCredit));
   }

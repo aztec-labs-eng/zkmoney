@@ -1,11 +1,38 @@
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
-import copy, { links, titles } from "./errorCatalog.copy"
+import copy, {
+  backupRefusalDefault,
+  backupRefusals,
+  links,
+  managerNames,
+  passkey,
+  titles,
+  unnamedProvider,
+} from "./errorCatalog.copy"
 import type { FailureCode } from "./failureCode"
+
+/** Words that `data[by]` picks: its case, else `else`. */
+export interface Choice {
+  readonly by: string
+  readonly cases: Readonly<Record<string, string>>
+  readonly else: string
+}
+
+/** A code's words: one sentence, or pieces joined by single spaces. */
+export type Words = string | readonly (string | Choice)[]
+
+/** A backup refusal's words, which its screen lays out apart. */
+export type BackupWords = {
+  readonly title: string
+  readonly fix: string
+  readonly cleanup?: string
+}
 
 /** What the wallet does with one error code. */
 export interface ErrorEntry {
   /** What the person reads, `{slot}`s filled from the error's data. None: the generic words. */
-  readonly words?: string
+  readonly words?: Words
+  /** Parts of the words a screen lays out apart, each read with `codeCopy(e, part)`. */
+  readonly parts?: Readonly<Record<string, Words>>
   /** The modal's title, where the code has its own. Such a code shows its title and words over the call site's. */
   readonly title?: string
   /** notice: a known refusal, shown in its words with nothing to send. failure: shown with Copy and Report. */
@@ -23,6 +50,17 @@ const failure = { severity: "failure", retry: "step", report: "unknown" } as con
 
 /** A known refusal: its words alone, with no button. */
 const notice = { severity: "notice", retry: "none", report: "unknown" } as const
+
+/** One part of every backup refusal's words, picked by `data.variant`; `end` closes each. */
+const backup = (part: keyof BackupWords, end = ""): Choice => ({
+  by: "variant",
+  cases: Object.fromEntries(
+    Object.entries(backupRefusals).flatMap(([variant, words]: [string, BackupWords]) =>
+      words[part] === undefined ? [] : [[variant, words[part] + end]],
+    ),
+  ),
+  else: part === "cleanup" ? "" : backupRefusalDefault[part] + end,
+})
 
 /** One entry per code, so a code without an entry, or an entry naming no code, fails the typecheck. */
 export const errorCatalog = {
@@ -122,6 +160,11 @@ export const errorCatalog = {
   "connect.invalid": { ...failure, words: copy["connect.invalid"] },
   "connect.tagMismatch": { ...failure, words: copy["connect.tagMismatch"] },
   "connect.unreadable": { ...failure, words: copy["connect.unreadable"] },
+  "connect.unchecked": {
+    ...failure,
+    title: titles["connect.unchecked"],
+    words: copy["connect.unchecked"],
+  },
   "request.undelivered": { ...failure, words: copy["request.undelivered"] },
   "request.undeclined": { ...failure, words: copy["request.undeclined"] },
   "request.unread": { ...failure, words: copy["request.unread"] },
@@ -129,6 +172,8 @@ export const errorCatalog = {
   "request.decimalsMismatch": failure,
   "request.linkInvalid": failure,
   "request.deploymentUnread": failure,
+  "payDetails.invalid": failure,
+  "split.invalid": failure,
   "receive.addressUnread": failure,
   "receive.cardUnsaved": { ...failure, words: copy["receive.cardUnsaved"] },
   "share.linkUncopied": { ...failure, words: copy["share.linkUncopied"] },
@@ -156,6 +201,99 @@ export const errorCatalog = {
   "passkey.clientHintsUnread": failure,
   "passkey.renameRefused": failure,
   "passkey.noScreenLock": { ...notice, words: copy["passkey.noScreenLock"] },
+  "passkey.securityKeyRequired": {
+    ...failure,
+    words: passkey["passkey.securityKeyRequired"],
+    report: "passkey_wrong_device",
+  },
+  "passkey.phoneRequired": {
+    ...failure,
+    words: passkey["passkey.phoneRequired"],
+    report: "passkey_wrong_device",
+  },
+  "passkey.localPasskeyRequired": {
+    ...failure,
+    words: passkey["passkey.localPasskeyRequired"],
+    report: "passkey_wrong_device",
+  },
+  "passkey.deviceBound": {
+    ...failure,
+    words: passkey["passkey.deviceBound"],
+    report: "passkey_device_bound",
+  },
+  "passkey.laptopRefused": {
+    ...failure,
+    words: passkey["passkey.laptopRefused"],
+    report: "passkey_unsupported_provider",
+  },
+  "passkey.securityKeyNoPrf": {
+    ...failure,
+    words: passkey["passkey.securityKeyNoPrf"],
+    report: "passkey_no_key_material",
+  },
+  "passkey.creationIncomplete": {
+    ...failure,
+    words: passkey["passkey.creationIncomplete"],
+    report: "passkey_incomplete_creation",
+  },
+  "passkey.noPrf": {
+    ...failure,
+    words: passkey["passkey.noPrf"],
+    report: "passkey_no_key_material",
+  },
+  "passkey.providerUnsupported": {
+    ...failure,
+    words: passkey["passkey.providerUnsupported"],
+    report: "passkey_unsupported_provider",
+  },
+  "passkey.singleSalt": {
+    ...failure,
+    words: passkey["passkey.singleSalt"],
+    report: "passkey_no_key_material",
+  },
+  "passkey.backupRefused": {
+    ...failure,
+    words: [backup("title", "."), backup("fix"), backup("cleanup")],
+    parts: {
+      title: [backup("title")],
+      fix: [backup("fix")],
+      cleanup: [backup("cleanup")],
+      body: [backup("fix"), backup("cleanup")],
+    },
+  },
+  "passkey.existingBackupRefused": { ...failure, words: passkey["passkey.existingBackupRefused"] },
+  "passkey.noWallet": {
+    ...failure,
+    words: passkey["passkey.noWallet"],
+    report: "passkey_no_wallet",
+  },
+  "passkey.phoneUnreachable": {
+    ...failure,
+    words: passkey["passkey.phoneUnreachable"],
+    report: "passkey_phone_unreachable",
+  },
+  "passkey.credentialRotated": {
+    ...failure,
+    words: passkey["passkey.credentialRotated"],
+    report: "passkey_no_wallet",
+  },
+  "passkey.ambiguous": {
+    ...failure,
+    words: passkey["passkey.ambiguous"],
+    report: "passkey_no_wallet",
+  },
+  "passkey.relatedOrigin": { ...failure, words: passkey["passkey.relatedOrigin"] },
+  "passkey.claimMismatch": {
+    ...failure,
+    words: passkey["passkey.claimMismatch"],
+    report: "passkey_no_wallet",
+  },
+  "passkey.envelopeUnopened": {
+    ...failure,
+    words: passkey["passkey.envelopeUnopened"],
+    report: "backup_envelope_failed",
+  },
+  "passkey.storedAddressMismatch": { ...failure, words: passkey["passkey.storedAddressMismatch"] },
   "deposit.registrationMoved": { ...failure, words: copy["deposit.registrationMoved"] },
   "migration.nameClaimMissing": failure,
   "migration.allowanceSpent": failure,
@@ -179,6 +317,7 @@ export const errorCatalog = {
   "deposit.broadcastDropped": { ...failure, words: copy["deposit.broadcastDropped"] },
   "deposit.sendHeld": { ...failure, words: copy["deposit.sendHeld"] },
   "deposit.holdUnsaved": { ...failure, words: copy["deposit.holdUnsaved"] },
+  "deposit.holdNotDurable": { ...notice, words: copy["deposit.holdNotDurable"] },
   "deposit.broadcastFailed": { ...failure, words: copy["deposit.broadcastFailed"] },
   "deposit.claimUnfinished": failure,
   "deposit.addressRetired": { ...failure, words: copy["deposit.addressRetired"] },
@@ -191,7 +330,7 @@ export const errorCatalog = {
   "price.unavailable": failure,
   "screening.unavailable": failure,
   "withdraw.bridgeBelowFloor": { ...failure, words: copy["withdraw.bridgeBelowFloor"] },
-  "withdraw.escrowRan": { ...failure, words: copy["withdraw.escrowRan"] },
+  "withdraw.escrowRan": { ...notice, words: copy["withdraw.escrowRan"] },
   "withdraw.recoveryAccountMismatch": {
     ...failure,
     words: copy["withdraw.recoveryAccountMismatch"],
@@ -283,6 +422,18 @@ export const errorCatalog = {
   "recovery.notErc20": { ...failure, words: copy["recovery.notErc20"] },
   "recovery.tokenUnread": { ...failure, words: copy["recovery.tokenUnread"] },
   "recovery.noDepositAnyVersion": { ...failure, words: copy["recovery.noDepositAnyVersion"] },
+  "recovery.searchIncomplete": {
+    ...notice,
+    retry: "step",
+    report: null,
+    words: copy["recovery.searchIncomplete"],
+  },
+  "recovery.currentSearchIncomplete": {
+    ...notice,
+    retry: "step",
+    report: null,
+    words: copy["recovery.currentSearchIncomplete"],
+  },
   "recovery.previousVersionUnreadable": {
     ...failure,
     words: copy["recovery.previousVersionUnreadable"],
@@ -335,6 +486,8 @@ export const errorCatalog = {
     words: copy["registration.ticketBelowThreshold"],
   },
   "registration.ticketCannotCover": { ...failure, words: copy["registration.ticketCannotCover"] },
+  "registration.ticketUnproven": failure,
+  "registration.ticketLinkSpent": { ...notice, words: copy["registration.ticketLinkSpent"] },
   "registration.restartWrongWallet": { ...failure, words: copy["registration.restartWrongWallet"] },
   "registration.earnedSameAddress": { ...failure, words: copy["registration.earnedSameAddress"] },
   "registration.fundingUncovered": { ...failure, words: copy["registration.fundingUncovered"] },
@@ -365,6 +518,8 @@ export const errorCatalog = {
   "pastUser.alreadyUsed": failure,
   "pastUser.nameTaken": { ...failure, words: copy["pastUser.nameTaken"] },
   "pastUser.pasteUnread": failure,
+  "pastUser.linkUnread": failure,
+  "pastUser.unscreened": { ...failure, words: copy["pastUser.unscreened"] },
   "refund.registrationChanged": { ...failure, words: copy["refund.registrationChanged"] },
   "refund.depositUnavailable": { ...failure, words: copy["refund.depositUnavailable"] },
   "refund.depositReached": { ...failure, words: copy["refund.depositReached"] },
@@ -395,6 +550,7 @@ export const errorCatalog = {
   },
   "paylink.balanceChanged": { ...failure, words: copy["paylink.balanceChanged"] },
   "paylink.deploymentUnavailable": { ...failure, words: copy["paylink.deploymentUnavailable"] },
+  "paylink.tokenUnread": failure,
   "paylink.refundTokenUnavailable": failure,
   "paylink.voucherSpent": failure,
   "paylink.notCreator": { ...failure, words: copy["paylink.notCreator"] },
@@ -424,6 +580,8 @@ export const errorCatalog = {
     words: copy["backupPasskey.linkWaits"],
   },
   "backupPasskey.upgradeUnfinished": failure,
+  "backupPasskey.savingsMoving": failure,
+  "backupPasskey.savingsUnread": failure,
   "backupPasskey.firstPasskeyRequired": {
     ...failure,
     words: copy["backupPasskey.firstPasskeyRequired"],
@@ -488,14 +646,56 @@ export const errorCatalog = {
   },
   "timeout": failure,
   "aborted": { ...failure, report: null },
+  "contract.missing": { ...failure, report: "contract_missing" },
   "invariant": failure,
   "unknown": { ...failure, words: copy["unknown"] },
 } as const satisfies Record<ErrorCode, ErrorEntry>
 
-/** A `WalletError`'s words, its data filled in; undefined for any other error and a code with none. */
-export function errorCopy(e: unknown): string | undefined {
-  if (!(e instanceof WalletError)) return undefined
-  const data = e.data ?? {}
-  const entry: ErrorEntry = errorCatalog[e.code]
-  return entry.words?.replace(/\{(\w+)\}/g, (slot, name: string) => data[name] ?? slot)
+type Data = Readonly<Record<string, string>>
+
+const orList = (names: readonly string[]): string =>
+  names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`
+
+/**
+ * Slots whose data is not shown as it is: manager ids, a provider that may be unnamed, and a count
+ * of searched addresses.
+ */
+const SLOTS: Readonly<Record<string, (value: string | undefined) => string | undefined>> = {
+  managers: (ids) => ids && orList(ids.split(",").map((id) => managerNames[id] ?? id)),
+  provider: (name) => name ?? unnamedProvider,
+  searched: (count) =>
+    count && /^\d+$/.test(count) ? Number(count).toLocaleString("en-US") : count,
+}
+
+const pick = (piece: string | Choice, data: Data): string => {
+  if (typeof piece === "string") return piece
+  const value = data[piece.by]
+  return value !== undefined && Object.hasOwn(piece.cases, value) ? piece.cases[value]! : piece.else
+}
+
+/** A code's words, or one part of them, its data filled in; undefined where it has none. */
+export function codeCopy(
+  { code, data = {} }: { code: ErrorCode; data?: Data },
+  part?: string,
+): string | undefined {
+  const entry: ErrorEntry = errorCatalog[code]
+  const words = part === undefined ? entry.words : entry.parts?.[part]
+  const text =
+    typeof words === "string"
+      ? words
+      : words
+          ?.map((piece) => pick(piece, data))
+          .filter(Boolean)
+          .join(" ")
+  return text
+    ? text.replace(
+        /\{(\w+)\}/g,
+        (slot, name: string) => SLOTS[name]?.(data[name]) ?? data[name] ?? slot,
+      )
+    : undefined
+}
+
+/** A `WalletError`'s words, or one part, its data filled in; undefined for any other error and a code with none. */
+export function errorCopy(e: unknown, part?: string): string | undefined {
+  return e instanceof WalletError ? codeCopy(e, part) : undefined
 }

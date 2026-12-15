@@ -1,6 +1,7 @@
 /** The past-user check's transition: each step moves only from the one before it. */
 import { describe, expect, it } from "vitest"
 import {
+  pastUserOutcome,
   pastUserPickFree,
   pastUserReducer,
   type PastUserEvent,
@@ -22,6 +23,14 @@ describe("past-user check", () => {
     expect(state).toEqual({ step: "sign", account: OLD, error: "pastUser.unsigned" })
   })
 
+  it("ends a blocked check on its wallet, which no later step moves, until it starts over", () => {
+    const blocked = run({ type: "connected", account: OLD }, { type: "ended", step: "blocked" })
+    expect(blocked).toEqual({ step: "blocked", account: OLD })
+    expect(pastUserReducer(blocked, { type: "signed" })).toEqual(blocked)
+    expect(pastUserReducer(blocked, { type: "confirmed" })).toEqual(blocked)
+    expect(pastUserReducer(blocked, { type: "reset" })).toEqual({ step: "connect" })
+  })
+
   it("ignores a step out of order, and starts over for a new wallet", () => {
     expect(run({ type: "confirmed" }).step).toBe("connect")
     expect(run({ type: "connected", account: OLD }, { type: "confirmed" }).step).toBe("sign")
@@ -30,6 +39,17 @@ describe("past-user check", () => {
       step: "sign",
       account: OLD,
     })
+  })
+
+  it.each([
+    ["passed", { step: "confirmed" }],
+    ["claimed", { step: "claimed" }],
+    ["blocked", { step: "blocked" }],
+    ["none", { step: "connect" }],
+    ["unsigned", { step: "sign", error: "pastUser.unsigned" }],
+    ["failed", { step: "check", error: "pastUser.unchecked" }],
+  ] as const)("reports a check that ended %s", (outcome, state) => {
+    expect(pastUserOutcome(state)).toBe(outcome)
   })
 })
 
@@ -53,6 +73,8 @@ describe("a past user's free pick", () => {
     ["another tag after a shuffle following the grant", verified("first", true), "drawn", false],
     ["another tag after the grant", verified("first", true), "second", false],
     ["a new pick after the grant", verified("first", true), undefined, false],
+    // A proof spent before the check holds no tag: no pick is free.
+    ["a new pick for a proof spent before", verified(undefined, true), undefined, false],
   ] as const)("%s", (_, check, name, free) => {
     expect(pastUserPickFree(check, name)).toBe(free)
   })

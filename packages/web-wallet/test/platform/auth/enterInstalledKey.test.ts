@@ -29,6 +29,7 @@ import {
   unnamedGenerations,
 } from "../../support/freshBrowserSignIn"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
+import { WebPasskeyIdentityMap } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import { cachedMsk } from "../../../src/platform/storage/activeStorage"
 import type { FakePasskeyCeremony } from "../../support/fakePasskeyCeremony"
 
@@ -115,7 +116,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
         tiers: masterKeyOnly(created.secretKey),
         chooser: true,
       }),
-    ).rejects.toMatchObject({ name: "AmbiguousPasskeyError" })
+    ).rejects.toMatchObject({ code: "passkey.ambiguous" })
     expect(ceremony.asserts).toHaveLength(1)
     expect(gate).toHaveBeenCalledTimes(1)
     expect(createObsidionAccount).not.toHaveBeenCalled()
@@ -199,8 +200,12 @@ describe("a sign-in anchored only by the master key adopts the credential's real
       setup.ceremony.opts.attachment = "platform"
       h.service = laptopOver(setup.ceremony, misreports)
       openTestSession({ auth: h.service })
-      const recorded = vi.spyOn(h.service as WebAlphaAuthService, "recordRecoveryMetadata")
-      return { ...setup, recorded }
+      return setup
+    }
+    /** The PRF slot this browser's record of the passkey names after the sign-in. */
+    const recordedSlot = async (credentialId: string) => {
+      const map = new WebPasskeyIdentityMap(testPage().database, "localhost", () => Date.now())
+      return (await map.get(credentialId))?.prfSlot
     }
     const signIn = (wallet: unknown, tiers: AnchorTier[]) =>
       enterWithPasskey(wallet as never, page, undefined, {
@@ -243,21 +248,19 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     }
 
     it("the phone over QR, mislabelled: the anchored candidate is committed, from the QR slot", async () => {
-      const { created, wallet, recorded, createObsidionAccount } = await laptopSignIn(
-        "cross-device",
-      )
+      const { created, wallet, createObsidionAccount } = await laptopSignIn("cross-device")
       const result = await signIn(wallet, masterKeyOnly(created.secretKey))
       expect(result).toMatchObject({ entered: false, reason: "unclaimed" })
       await committedTheAccount(created, createObsidionAccount)
-      expect(recorded.mock.calls[0]?.[0]).toMatchObject({ prfSlot: "first" })
+      expect(await recordedSlot(created.credentialId)).toBe("first")
     })
 
     it("this Mac's own synced copy, honestly labelled: the same account, from the local slot", async () => {
-      const { created, wallet, recorded, createObsidionAccount } = await laptopSignIn("local")
+      const { created, wallet, createObsidionAccount } = await laptopSignIn("local")
       const result = await signIn(wallet, masterKeyOnly(created.secretKey))
       expect(result).toMatchObject({ entered: false, reason: "unclaimed" })
       await committedTheAccount(created, createObsidionAccount)
-      expect(recorded.mock.calls[0]?.[0]).toMatchObject({ prfSlot: "second" })
+      expect(await recordedSlot(created.credentialId)).toBe("second")
     })
 
     it("no anchor for either candidate commits nothing", async () => {
@@ -355,7 +358,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
       const before = held()
       const both: CandidateProbe = async () => "anchored"
       await expect(signIn(wallet, [{ name: "campaign", probes: [both] }])).rejects.toMatchObject({
-        name: "AmbiguousPasskeyError",
+        code: "passkey.ambiguous",
       })
       const down: CandidateProbe = async () => {
         throw new Error("campaign unreachable")

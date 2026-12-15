@@ -1,6 +1,6 @@
 /**
  * The launch screen's Android edits that need no Expo: `withLaunchScreen.js` applies them, and
- * `src/launchScreen.test.ts` runs them on the generated files' text.
+ * `test/launchScreen.test.ts` runs them on the generated files' text.
  */
 
 /**

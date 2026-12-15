@@ -1,7 +1,7 @@
 import { z } from "zod"
 import type { OxideDeployment } from "@obsidion/core/oxide"
 import type { OxideEnvTuple, OxideFeature } from "@obsidion/core/types"
-import { assetSymbol, httpUrl, l1Address, nonEmpty } from "../../fields.js"
+import { assetSymbol, httpUrl, l1Address, nonEmpty, tokenLabel } from "../../fields.js"
 import {
   defineFeature,
   type FeatureContext,
@@ -10,8 +10,8 @@ import {
 } from "../define.js"
 import { resolveOxideRole } from "../oxideRole.js"
 
-type Erc20Token = { symbol: string; address: string; comingSoon?: true }
-type NativeToken = { symbol: string; native: true; comingSoon?: true }
+type Erc20Token = { symbol: string; label?: string; address: string; comingSoon?: true }
+type NativeToken = { symbol: string; label?: string; native: true; comingSoon?: true }
 
 /**
  * An ERC-20 by `address`, or the chain's gas token by `native`. One strict object, not a union of
@@ -21,6 +21,8 @@ type NativeToken = { symbol: string; native: true; comingSoon?: true }
 const inToken = z
   .strictObject({
     symbol: assetSymbol,
+    /** The label shown in place of `symbol`, which still picks the icon and the landing. */
+    label: tokenLabel.optional(),
     address: l1Address.optional(),
     native: z.literal(true).optional(),
     comingSoon: z.literal(true).optional(),
@@ -35,6 +37,7 @@ export const ACROSS_OUT_SYMBOLS = ["USDC", "USDT"] as const
 
 const outToken = z.strictObject({
   symbol: z.enum(ACROSS_OUT_SYMBOLS),
+  label: tokenLabel.optional(),
   address: l1Address,
   comingSoon: z.literal(true).optional(),
 })
@@ -125,7 +128,7 @@ export const acrossFeature = defineFeature({
                 {
                   path: ["chains", index, direction, i],
                   address: token.address,
-                  symbol: token.symbol,
+                  symbol: token.label ?? token.symbol,
                 },
               ]
             : [],

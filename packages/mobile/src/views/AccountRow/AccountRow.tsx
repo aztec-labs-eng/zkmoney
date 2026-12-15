@@ -2,9 +2,11 @@ import { useEffect, useRef } from "react"
 import { Animated, PanResponder, Pressable, View } from "react-native"
 import {
   Avatar,
+  GradientSpinner,
   ListRow,
   opacity,
   radius,
+  size,
   space,
   Text,
   themedStyles,
@@ -16,15 +18,17 @@ import { copy } from "./AccountRow.copy"
 /** How far the row slides to show Remove, and how far a swipe goes before it stays open. */
 const REMOVE_WIDTH = 96
 const OPENS_AT = REMOVE_WIDTH / 2
-/** A move this far across, and more across than down, is a swipe and not the sheet's scroll. */
+/** A move this far across, and more across than down, is a swipe and not the welcome's scroll. */
 const SWIPE_SLOP = 8
 /** A tap the platform reports as a swipe lets go is the swipe's, and opens nothing. */
 const SWIPE_TAP_MS = 400
 
 interface Props {
   tag: string
-  /** Remove shows. The sheet keeps one row open at a time. */
+  /** Remove shows. The welcome keeps one row open at a time. */
   open: boolean
+  /** The app asks for this account's passkey, or Face ID for it: a spinner holds the avatar's place. */
+  busy?: boolean
   onOpen(): void
   /** The person swiped Remove into view, or out of it. */
   onSwipe(open: boolean): void
@@ -32,10 +36,10 @@ interface Props {
 }
 
 /**
- * An account the phone remembers, on the log-in sheet: a tap opens it, and a swipe to the left
- * slides Remove in at its end. VoiceOver and TalkBack offer Remove as the row's action.
+ * An account the phone remembers, on the welcome's Choose an account: a tap opens it, and a swipe to
+ * the left slides Remove in at its end. VoiceOver and TalkBack offer Remove as the row's action.
  */
-export function AccountRow({ tag, open, onOpen, onSwipe, onRemove }: Props) {
+export function AccountRow({ tag, open, busy, onOpen, onSwipe, onRemove }: Props) {
   const styles = useStyles()
   const reduce = useReduceMotion()
   const x = useRef(new Animated.Value(0)).current
@@ -84,7 +88,7 @@ export function AccountRow({ tag, open, onOpen, onSwipe, onRemove }: Props) {
     <View style={styles.frame} {...pan.panHandlers}>
       <ListRow
         size="large"
-        leading={<Avatar name={tag} />}
+        leading={busy ? <GradientSpinner size={size.avatar} /> : <Avatar name={tag} />}
         title={name}
         onPress={() => {
           if (Date.now() - swipedAt.current < SWIPE_TAP_MS) return

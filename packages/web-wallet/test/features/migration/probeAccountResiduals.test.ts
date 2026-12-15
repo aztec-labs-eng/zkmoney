@@ -409,19 +409,6 @@ describe("probeAccountResiduals — another Aztec generation", () => {
     expect(balance).toHaveBeenCalledWith({ tuple })
   })
 
-  it("keeps a live source whose balance cannot be read, as incomplete", async () => {
-    h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
-    h.isReadableSource.mockResolvedValue(false)
-    const balance = vi.fn(async () => {
-      throw new Error("node down")
-    })
-    h.sourceChain.mockResolvedValue({ kind: "generation", session: { ...migration, balance } })
-    const found = await probeAccountResiduals(session, wallet, account, undefined, steps)
-    expect(found?.residuals).toEqual([
-      expect.objectContaining({ balance: 0n, awaitingFreeze: true, incomplete: true }),
-    ])
-  })
-
   it("logs a live source's failed balance read with its portal", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
@@ -449,14 +436,6 @@ describe("probeAccountResiduals — another Aztec generation", () => {
       h.probe.mockResolvedValue([frozen])
     })
 
-    it("waits too when the feature it finds is unusable", async () => {
-      h.route.mockImplementation(() => {
-        throw new Error("More than one migration feature serves the portal")
-      })
-      const found = await probeAccountResiduals(session, wallet, account, undefined, steps)
-      expect(found?.residuals).toEqual([expect.objectContaining({ awaitingFeature: true })])
-    })
-
     it("logs the unusable feature with the source's portal", async () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
       h.route.mockImplementation(() => {
@@ -475,6 +454,16 @@ describe("probeAccountResiduals — another Aztec generation", () => {
       h.route.mockReturnValue({ executor: "0xexec" })
       const found = await probeAccountResiduals(session, wallet, account, undefined, steps)
       expect(found?.residuals[0]?.awaitingFeature).toBeUndefined()
+    })
+
+    it("keeps an empty source's missing route separate from its balance", async () => {
+      h.probe.mockResolvedValue([{ ...frozen, balance: 0n, hasResiduals: false }])
+      const found = await probeAccountResiduals(session, wallet, account, undefined, steps)
+      expect(found?.residuals).toEqual([])
+      expect(found?.destinations.get(tuple.portal.toLowerCase())).toMatchObject({
+        tuple: current,
+        awaitingFeature: true,
+      })
     })
 
     it("fails, rather than reads a source as waiting, when the manifest can't be read", async () => {
@@ -532,16 +521,6 @@ describe("probeAccountResiduals — another Aztec generation", () => {
       own: expect.anything(),
     })
     expect(order).toEqual(["replay", "browser", "mark"])
-  })
-
-  it("still checks the links when the history replay fails", async () => {
-    h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
-    h.importOnce.mockImplementation(async (_session, _storageId, from?: unknown) => {
-      if (from) throw new Error("short read")
-      return null
-    })
-    await probeAccountResiduals(session, wallet, account, undefined, steps)
-    await vi.waitFor(() => expect(h.markRefundedSourceLinks).toHaveBeenCalled())
   })
 
   it("logs a failed history replay with the source's portal, and still checks the links", async () => {

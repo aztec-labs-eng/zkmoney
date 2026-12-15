@@ -39,6 +39,23 @@ describe("ensNames", () => {
     expect(await names(() => null)(addr(6)).read()).toBeNull()
   })
 
+  it("reads a failed lookup again while subscribed", async () => {
+    vi.useFakeTimers()
+    try {
+      const getEnsName = vi.fn<() => Promise<string | null>>()
+      getEnsName.mockRejectedValueOnce(new Error("rpc")).mockResolvedValue("nick.eth")
+      const entry = names(client(getEnsName))(addr(8))
+      const off = entry.subscribe(() => {})
+      await vi.advanceTimersByTimeAsync(0)
+      expect(entry.get().status).toBe("failed")
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(entry.get()).toMatchObject({ status: "ready", value: "nick.eth" })
+      off()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("looks an address up once", async () => {
     const getEnsName = vi.fn(async () => "nick.eth")
     const lookup = names(client(getEnsName))

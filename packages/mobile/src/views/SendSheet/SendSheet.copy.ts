@@ -1,6 +1,6 @@
-/** Proposed, from the Paper design's E3.1. */
 export const copy = {
-  title: "Who’s it for?",
-  yourself: { title: "Yourself", line: "To your own wallet or exchange" },
-  someoneElse: { title: "Someone else", line: "A zk.money user, or anyone with a paylink" },
+  title: "Send",
+  user: { title: "zk.money user", line: "Find someone by their @tag" },
+  paylink: { title: "Paylink", line: "Anyone with the link can claim it" },
+  address: { title: "Wallet address", line: "Withdraw to any Ethereum wallet or exchange" },
 }

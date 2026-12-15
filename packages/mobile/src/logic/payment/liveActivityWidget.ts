@@ -73,7 +73,7 @@ const ignore = () => {}
 
 /**
  * The payment's own Live Activity on iOS, in the Dynamic Island and on the Lock Screen, from its
- * live notification copy (docs/mobile/README.md, "Leaving the app"). It starts with the payment's
+ * live notification copy (internal-docs/mobile/README.md, "Leaving the app"). It starts with the payment's
  * first words, which come while the app is in front, as iOS requires, and it tries again at each
  * new step while iOS refuses it. It ends when the native module says the work ended, as iOS's own
  * card does: at once with the app in front. Otherwise it says how in the Dynamic Island for a few

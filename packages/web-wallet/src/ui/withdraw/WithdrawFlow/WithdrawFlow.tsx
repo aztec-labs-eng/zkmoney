@@ -24,7 +24,6 @@ import {
   RowChevron,
   Spinner,
 } from "@obsidion/web-ds"
-import walletIcon from "../../../assets/deposit/wallet-line.svg"
 import { useAnalytics } from "../../../lib/analytics"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
@@ -47,6 +46,7 @@ import {
   usdFigure,
 } from "../../parts/format"
 import { coinFigure, displayDecimals } from "@obsidion/wallet-features/format"
+import { bridgeTokenLabel } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { LocalPasskeyHint } from "../../identity/LocalPasskeyHint/LocalPasskeyHint"
 import { ChainIcon } from "../../parts/ChainIcon/ChainIcon"
 import {
@@ -92,25 +92,26 @@ import type {
 } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
 import { bridgeOutDecimals } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
-import { verdictFromFacts } from "@obsidion/wallet-features/withdraw/addressFacts"
-import { useAddressFacts } from "@obsidion/wallet-features/flows/withdraw/useAddressFacts"
+import { verdictFromFacts } from "@obsidion/wallet-features/addressFacts"
+import { useAddressFacts } from "@obsidion/wallet-features/flows/useAddressFacts"
 import {
   ETHERFI_RECEIVE_ASSETS,
   etherfiRoutes,
   ETHERFI_SHARE_ADDRESS_URL,
 } from "@obsidion/wallet-features/withdraw/etherfi"
 import { useSavedEtherfiAddress } from "@obsidion/wallet-features/flows/withdraw/useEtherfi"
-import { ETHERFI_CONTACT_NAME } from "@obsidion/wallet-features/flows/withdraw/etherfiContact"
+import { knownDestination } from "@obsidion/wallet-features/withdraw/knownDestinations"
+import { ETHERFI_CONTACT_NAME } from "@obsidion/front-core"
 import etherfiCopy from "@obsidion/wallet-features/withdraw/etherfi.copy"
-import { useEtherfiAddressVerdict } from "@obsidion/wallet-features/flows/withdraw/useEtherfiAddressVerdict"
+import { useEtherfiAddressVerdict } from "@obsidion/wallet-features/flows/useEtherfiAddressVerdict"
 import { networkHasSwapStack } from "@obsidion/front-core"
 import {
   useFreshAddressAvailable,
   useSwapEscrowAvailable,
 } from "@obsidion/wallet-features/flows/withdraw/useSwapAvailability"
-import { PrivacyRingIcon } from "../PrivacyBadge/PrivacyBadge"
-import privacyCopy from "@obsidion/wallet-features/withdraw/PrivacyBadge/PrivacyBadge.copy"
-import type { PrivacyRing } from "@obsidion/wallet-features/withdraw/privacyRing"
+import { PrivacyRingIcon } from "../../parts/PrivacyBadge/PrivacyBadge"
+import privacyCopy from "@obsidion/wallet-features/PrivacyBadge.copy"
+import type { PrivacyRing } from "@obsidion/wallet-features/privacyRing"
 import { FASTER_BLOCKED_COPY } from "../speedChoice"
 import type {
   SpeedChoice,
@@ -118,7 +119,7 @@ import type {
 } from "@obsidion/wallet-features/flows/withdraw/useSpeedChoice"
 import { useFasterWithdrawal } from "@obsidion/wallet-features/flows/withdraw/useFasterWithdrawal"
 import { useWithdrawals } from "@obsidion/wallet-features/flows/withdraw/useWithdrawals"
-import { ratePrivacy } from "@obsidion/wallet-features/withdraw/walletPrivacy"
+import { ratePrivacy } from "@obsidion/wallet-features/walletPrivacy"
 import { etaLabel } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
 import type { WithdrawFlowEntry } from "@obsidion/wallet-features/withdrawEntry"
@@ -187,6 +188,7 @@ const ETHERFI_TONE: Record<
 > = { confirmed: "success", account: "warning", rejected: "error", unknown: "warning" }
 
 const UNRATED: PrivacyRing = { linked: "unknown", activity: "unknown", identity: "unknown" }
+const CLEAR: PrivacyRing = { linked: "clear", activity: "clear", identity: "clear" }
 
 /** An address with its first and last four hex characters picked out. */
 function AddressParts({ address }: { address: Address }) {
@@ -421,6 +423,7 @@ export function WithdrawFlow({
   const v = selectWithdrawQuote(s, quotes, balance)
   const { onL1, coin, fundsAtomic, receivedAtomic, toDecimals } = v
   const coinLogo = { icon: receiveAssetIcon(coin) }
+  const coinLabel = bridgeTokenLabel(page.config, "out", v.chainId, coin)
 
   const networks: PickerNetwork[] = [
     { chainId: l1ChainId, name: chainsCopy.ethereum },
@@ -429,6 +432,7 @@ export function WithdrawFlow({
   const coinsOn = (id: number): Coin[] =>
     v.offered(id).map((symbol) => ({
       symbol,
+      label: bridgeTokenLabel(page.config, "out", id, symbol),
       name: tokenName(symbol),
       icon: <CoinIcon token={{ icon: receiveAssetIcon(symbol) }} size={32} />,
       // Only the connected wallet's balances: a typed or saved address is not read.
@@ -596,7 +600,7 @@ export function WithdrawFlow({
       {/* ether.fi Cash takes funds at its address on its top-up chains; ETH's own card explains. */}
       {v.onContract && !v.ethOnContract && !etherfiCash && (
         <Warning title={copy.amount.contractRisk.title} expanded={!match}>
-          {fmt(copy.amount.contractRisk.body, { token: coin, network: network.name })}
+          {fmt(copy.amount.contractRisk.body, { token: coinLabel, network: network.name })}
         </Warning>
       )}
       {/* Past the amount step a typed From cannot move; a typed To re-solves From instead. */}
@@ -622,9 +626,13 @@ export function WithdrawFlow({
     const summary = privacy && privacySummary(privacy.ring)
     const blocked = screenStatus === "blocked"
     const failed = screenFailed || readFailed
-    // Only a high rating tints the field.
-    const high = !!target && !reading && !blocked && !failed && privacy?.level === "High"
-    const result = !reading && !blocked && !failed && privacy
+    const answered = !!target && !reading && !blocked && !failed
+    // A known destination is named in place of the rating.
+    const known = answered ? knownDestination({ etherfi: etherfiCash }) : undefined
+    const knownCopy = known && copy.address.known[known]
+    // Only a high rating or a known destination tints the field.
+    const high = answered && (!!known || privacy?.level === "High")
+    const result = answered && !known && privacy
     return card(
       copy.title,
       <>
@@ -632,11 +640,14 @@ export function WithdrawFlow({
         <div className="ww-fund__fields">
           <div className="ww-withdraw__field">
             <span>{copy.address.label}</span>
-            <span className={`ww-withdraw__box ${high ? styles.resolved : ""}`}>
+            <span className={`ww-withdraw__box zkm-field-focus ${high ? styles.resolved : ""}`}>
               {target && !ens.name ? (
                 <AddressParts address={target} />
               ) : (
                 <input
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="none"
                   data-autofocus
                   aria-label={copy.address.field}
                   placeholder={copy.address.placeholder}
@@ -679,17 +690,25 @@ export function WithdrawFlow({
             <div
               className={styles.privacy}
               data-level={
-                reading ? undefined : blocked ? "blocked" : failed ? "error" : privacy?.level
+                reading
+                  ? undefined
+                  : blocked
+                  ? "blocked"
+                  : failed
+                  ? "error"
+                  : known
+                  ? "High"
+                  : privacy?.level
               }
             >
               <span className={styles.privacyHead}>
                 <span className={styles.privacyIcon}>
-                  {reading || (!blocked && !failed && !privacy) ? (
+                  {reading || (!blocked && !failed && !known && !privacy) ? (
                     <Spinner size={16} />
                   ) : blocked || failed ? (
                     <Icon name="alert-triangle" size={18} color="currentColor" />
                   ) : (
-                    <PrivacyRingIcon ring={privacy?.ring ?? UNRATED} />
+                    <PrivacyRingIcon ring={known ? CLEAR : privacy?.ring ?? UNRATED} />
                   )}
                 </span>
                 {reading
@@ -698,8 +717,10 @@ export function WithdrawFlow({
                   ? screened.verdict?.reason?.message ?? copy.address.screening.blocked
                   : failed
                   ? copy.address.screening.unreachable
+                  : knownCopy
+                  ? knownCopy.title
                   : privacy
-                  ? privacyCopy.level[privacy.level]
+                  ? privacyCopy.meter[privacy.level]
                   : copy.address.historyChecking}
               </span>
               {!reading && blocked && screened.verdict && (
@@ -717,6 +738,7 @@ export function WithdrawFlow({
                   </button>
                 </p>
               )}
+              {knownCopy && <p>{knownCopy.body}</p>}
               {result && summary && <p>{summary}</p>}
               {result && explorer && (
                 <p>
@@ -729,16 +751,21 @@ export function WithdrawFlow({
             </div>
           )}
           {typed && (
-            <label className="ww-withdraw__field">
+            <div className="ww-withdraw__field">
               <span>{copy.address.name}</span>
-              <span className="ww-withdraw__box">
+              <label className="ww-withdraw__box zkm-field-focus">
                 <input
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="words"
+                  spellCheck={false}
+                  aria-label={copy.address.name}
                   placeholder={copy.address.namePlaceholder}
                   value={typedName}
                   onChange={(e) => setTypedName(e.target.value)}
                 />
-              </span>
-            </label>
+              </label>
+            </div>
           )}
         </div>
         <PrimaryGradientButton
@@ -765,7 +792,7 @@ export function WithdrawFlow({
               }}
             >
               <span className="ww-deposit__connect-icon">
-                <img src={walletIcon} alt="" width={19} height={17} />
+                <Icon name="wallet" size={20} color="#fff" />
               </span>
               <span className="ww-deposit__connect-text">
                 <b>{connected ? copy.address.connected : copy.address.connect}</b>
@@ -806,7 +833,7 @@ export function WithdrawFlow({
                     className="zkm-btn-reset ww-deposit__connect ww-paymethod"
                     style={{ flex: 1, paddingBlock: 12, background: "none" }}
                   >
-                    <Blockie address={savedEtherfi} size={44} />
+                    <Blockie address={savedEtherfi} size={40} />
                     <span className="ww-deposit__connect-text">
                       <b>{ETHERFI_CONTACT_NAME}</b>
                       <L1AddressText address={savedEtherfi} cut />
@@ -849,11 +876,16 @@ export function WithdrawFlow({
               </a>
               <div className="ww-withdraw__field">
                 <span>{ec.field}</span>
-                <span className={`ww-withdraw__box ${target ? styles.resolved : ""}`}>
+                <span
+                  className={`ww-withdraw__box zkm-field-focus ${target ? styles.resolved : ""}`}
+                >
                   {target ? (
                     <AddressParts address={target} />
                   ) : (
                     <input
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="none"
                       data-autofocus
                       aria-label={ec.field}
                       placeholder={ec.placeholder}
@@ -996,7 +1028,7 @@ export function WithdrawFlow({
             : "unknown",
           asset: {
             icon: <CoinIcon token={coinLogo} size={32} badge={coinBadge} />,
-            symbol: coin,
+            symbol: coinLabel,
             detail: network.name,
             onPick: s.donation ? undefined : openPicker,
           },
@@ -1041,7 +1073,7 @@ export function WithdrawFlow({
       )
     const chip = v.chipAtomic
     const gasFigure = usdFigure(formatUnits(chip, DEFAULT_DECIMALS))
-    const lands = { received: receivedShown ?? copy.pending, coin }
+    const lands = { received: receivedShown ?? copy.pending, coin: coinLabel }
     return card(
       copy.gas.title,
       <>
@@ -1138,8 +1170,9 @@ export function WithdrawFlow({
     }
     const speedName = v.fast ? copy.review.fast : copy.review.standard
     const eta = v.etaMinutes
+    // Only a verified link's title names the payee; any other donation names its address.
     const reviewTitle = s.donation
-      ? fmt(copy.review.donateTitle, { title: s.donation.title })
+      ? fmt(copy.review.donateTitle, { title: s.donation.verified ? s.donation.title : short4 })
       : copy.title
     return card(
       reviewTitle,
@@ -1164,7 +1197,7 @@ export function WithdrawFlow({
                   ? []
                   : [
                       {
-                        label: coin,
+                        label: coinLabel,
                         icon: <img src={coinLogo.icon} alt="" width={16} height={16} />,
                       },
                     ]),
@@ -1172,7 +1205,10 @@ export function WithdrawFlow({
             />
           }
           send={fmt(copy.review.send, { amount: amountFigure })}
-          receive={fmt(copy.review.receive, { received: receivedShown ?? copy.pending, coin })}
+          receive={fmt(copy.review.receive, {
+            received: receivedShown ?? copy.pending,
+            coin: coinLabel,
+          })}
           gas={
             v.gasAtomic > 0n
               ? fmt(copy.review.gas, { gas: usdFigure(formatUnits(v.gasAtomic, DEFAULT_DECIMALS)) })
@@ -1203,6 +1239,9 @@ export function WithdrawFlow({
             arrivesInMinutes: v.arrivesIn,
           }}
         />
+        {s.donation && !s.donation.verified && (
+          <Warning title={copy.review.donateUnverified} testId="withdraw-donation-unverified" />
+        )}
         {blockers}
         {s.review.changed && (
           <Warning title={copy.review.feeChanged} testId="withdraw-fee-changed" />
@@ -1267,6 +1306,14 @@ export function WithdrawFlow({
     const { plan: p, chain } = sent
     const bridge = p.route.kind === "bridge"
     const to = p.name ?? shortL1Addr(p.recipient)
+    const { donation } = s
+    // A verified link's title names the payee; any other donation names its address, marked unverified.
+    const payee = donation?.verified ? donation.title : to
+    const donationLine =
+      donation &&
+      (donation.verified
+        ? fmt(copy.done.donationSees, { title: payee })
+        : copy.done.donationUnverified)
     const record = sent.localId ? records.find((r) => r.localId === sent.localId) : undefined
     const phase = record?.phase
     // From the burn's start until the prompt is answered: the build is brief and the prompt follows.
@@ -1289,8 +1336,14 @@ export function WithdrawFlow({
       amount: shownAmount(p.amountAtomic, DEFAULT_DECIMALS, "DAI"),
     })
     const line = fmt(copy.status.line, { amount: sentDai, name: to })
+    const sentLabel = bridgeTokenLabel(
+      page.config,
+      "out",
+      p.route.kind === "bridge" ? p.route.choice.chain.chainId : undefined,
+      p.coin,
+    )
     const landed = (atomic: bigint, decimals: number) =>
-      fmt(copy.done.coin, { received: shownAmount(atomic, decimals, p.coin), coin: p.coin })
+      fmt(copy.done.coin, { received: shownAmount(atomic, decimals, p.coin), coin: sentLabel })
     // Exact on a plain withdrawal or a filled bridge; else the quote's estimate.
     const filled = record?.bridgeOut?.filledAmount
     const quoted = landed(p.receivedAtomic, p.receivedDecimals)
@@ -1319,7 +1372,7 @@ export function WithdrawFlow({
         : delivered === undefined
         ? fmt(copy.done.bodyGas, { amount, name: to, chain, gas: gasFigure })
         : delivered === "0"
-        ? fmt(copy.done.bodyGasSkipped, { amount, name: to, chain, coin: p.coin })
+        ? fmt(copy.done.bodyGasSkipped, { amount, name: to, chain, coin: sentLabel })
         : fmt(copy.done.bodyGasDelivered, {
             amount,
             name: to,
@@ -1328,12 +1381,11 @@ export function WithdrawFlow({
           })
     const blocks: RingStageBlock[] = [
       {
-        // The passkey's note turns to the keep-open banner in place.
         key: "burning",
         title: fmt(copy.status.title, { chain }),
         line,
-        note: prompted ? copy.status.passkey : copy.status.keepOpen,
-        noteTone: prompted ? "wait" : "warning",
+        note: prompted ? copy.status.passkey : undefined,
+        noteTone: "wait",
       },
       {
         key: "releasing",
@@ -1344,25 +1396,21 @@ export function WithdrawFlow({
               : fmt(copy.status.chipAbout, { chip: legChip, minutes: legMinutes }),
           tone: "live",
         },
-        title: s.donation
-          ? fmt(copy.status.donating, { title: s.donation.title })
+        title: donation
+          ? fmt(copy.status.donating, { title: payee })
           : fmt(bridging ? copy.status.bridging : copy.status.releasing, { chain }),
         line: gasFigure
           ? fmt(copy.status.onItsWayGas, { amount: estimate, name: to, gas: gasFigure })
           : fmt(copy.status.onItsWay, { amount: estimate, name: to }),
-        note: s.donation
-          ? fmt(copy.done.donationSees, { title: s.donation.title })
-          : copy.status.note,
+        note: donationLine ?? copy.status.note,
         button: { label: sendCopy.arrived.close, onClick: flow.close },
       },
       {
         key: "done",
-        title: s.donation
-          ? fmt(copy.done.donated, { amount: dollars(p.receivedAtomic), title: s.donation.title })
+        title: donation
+          ? fmt(copy.done.donated, { amount: dollars(p.receivedAtomic), title: payee })
           : fmt(sendCopy.arrived.sentTitle, { amount: sentDai }),
-        line: s.donation
-          ? fmt(copy.done.donationSees, { title: s.donation.title })
-          : doneLine(arrived ?? exact ?? estimate),
+        line: donationLine ?? doneLine(arrived ?? exact ?? estimate),
         // Linked only while shown; a hidden block only reserves space.
         note: fmtNodes(copy.done.note, {
           activity:

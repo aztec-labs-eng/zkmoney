@@ -1,5 +1,6 @@
 import "./donateCard.css"
 import { donationFromQuery } from "@obsidion/sdk/donation"
+import { tierApex } from "../tier"
 import { xBrowser } from "../xBrowser"
 import { parseDollars } from "./donateAmount"
 import { mountDonateCard } from "./donateCard"
@@ -7,8 +8,7 @@ import { mountDonateCard } from "./donateCard"
 const params = new URLSearchParams(location.search)
 // The tier's wallet and config: wallet.zk.money and cdn.zk.money from zk.money, and the staging
 // ones from staging.zk.money.
-const apex = location.hostname.replace(/^www\./, "")
-const tier = apex === "zk.money" || apex.endsWith(".zk.money") ? apex : "zk.money"
+const tier = tierApex(location.hostname)
 const profileUrl = `https://cdn.${tier}/profiles/v6/current.json`
 
 // The card is drawn at 480×480 and scaled to the frame X gives it.

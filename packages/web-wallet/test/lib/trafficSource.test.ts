@@ -67,6 +67,23 @@ describe("a visit handed out of an app's browser", () => {
       "https://wallet.zk.money/claim?via=site&utm_source=x-post",
     )
   })
+
+  it("carries a welcome-back landing's channel in place of the website's, with or without a paylink", () => {
+    window.history.replaceState(null, "", "/?welcome-back&utm_source=email&via=site")
+    const landing = captureLanding(0)
+    expect(landing.attribution()).toEqual({ channel: "welcome_back", source: "email" })
+    // The past-user check drops `welcome-back` from the address, which keeps `via=site`.
+    expect(landing.withSource("https://wallet.zk.money/?utm_source=email&via=site")).toBe(
+      "https://wallet.zk.money/?utm_source=email&via=welcome_back",
+    )
+    const handed = landing.withSource("https://wallet.zk.money/link#abc")
+    expect(handed).toBe("https://wallet.zk.money/link?utm_source=email&via=welcome_back#abc")
+    // The phone's browser holds no stored attribution.
+    localStorage.removeItem("webwallet.attribution")
+    window.history.replaceState(null, "", handed.slice("https://wallet.zk.money".length))
+    expect(captureLanding(0).attribution()).toEqual({ channel: "welcome_back", source: "email" })
+    localStorage.removeItem("webwallet.attribution")
+  })
 })
 
 it("reads a link from zk.money's website as the site channel, keeping the visit's source", () => {
@@ -79,6 +96,13 @@ it("reads a link from zk.money's website as the site channel, keeping the visit'
     source: "x-post",
   })
   expect(attribution("https://wallet.zk.money/?invite=abc&via=site", "").channel).toBe("invite")
+  expect(attribution("https://wallet.zk.money/?welcome-back&via=site", "").channel).toBe(
+    "welcome_back",
+  )
+})
+
+it("reads a split bill's link as the split_link channel", () => {
+  expect(attribution("https://wallet.zk.money/split#abc", "").channel).toBe("split_link")
 })
 
 it("reads an address it cannot parse as a direct visit to no link", () => {
@@ -95,5 +119,17 @@ describe("markTicket", () => {
     expect(landing.attribution().channel).toBe("ticket")
     expect(captureLanding(1_000 + ATTRIBUTION_TTL_MS - 1).attribution().channel).toBe("ticket")
     expect(captureLanding(1_000 + ATTRIBUTION_TTL_MS).attribution().channel).toBe("none")
+  })
+
+  it("keeps a welcome-back visit's channel through the hour's later landings and its ticket", () => {
+    window.history.replaceState(null, "", "/?welcome-back&via=site")
+    captureLanding(1_000)
+    for (const path of ["/?via=site", "/link"]) {
+      window.history.replaceState(null, "", path)
+      expect(captureLanding(2_000).attribution().channel).toBe("welcome_back")
+    }
+    const landing = captureLanding(2_000)
+    landing.markTicket(2_000)
+    expect(landing.attribution().channel).toBe("welcome_back")
   })
 })

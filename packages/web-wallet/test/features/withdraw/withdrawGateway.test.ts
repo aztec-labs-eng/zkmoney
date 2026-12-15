@@ -111,6 +111,8 @@ const D120 = parseUnits("120", 18)
 const { burnContext, planSwapLeg, rescanWithdrawals, submitSponsoredWithdrawal } = await import(
   "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 )
+const { sendPlan } = await import("@obsidion/wallet-features/flows/withdraw/withdrawScreenFlow")
+const { donationWithdraw } = await import("@obsidion/wallet-features/flows/donate/donateFlow")
 const { activeNamespace, switchSession } = await import("../../../src/session/session")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 beforeEach(() => {
@@ -189,6 +191,38 @@ describe("submitSponsoredWithdrawal", () => {
   it("stamps the recipient alias onto the record", async () => {
     const record = await submitSponsoredWithdrawal(deps(), RECIPIENT, D120, vi.fn(), "Rainbow")
     expect(record.recipientAlias).toBe("Rainbow")
+  })
+
+  it("records an unverified donation link's address as the link's, under no name", async () => {
+    const d = deps()
+    const link = { recipient: RECIPIENT, title: "SEAL · Verified by zk.money" }
+    const { chosen } = donationWithdraw(link, D120, 18, 1)
+    const record = await sendPlan(d.session as never)(
+      {
+        recipient: chosen.recipient,
+        name: chosen.name,
+        provenance: chosen.provenance,
+        chainId: 1,
+        coin: "DAI",
+        amountAtomic: D120,
+        gasAtomic: 0n,
+        burnAtomic: D120,
+        receivedAtomic: D120,
+        receivedDecimals: 18,
+        speed: "standard",
+        proverTip: 0n,
+        route: {
+          kind: "direct",
+          quote: { relayerTip: 0n, amountOut: D120, decimals: 18, floorAtomic: 0n },
+        },
+        fresh: false,
+      },
+      d.screener,
+      vi.fn(),
+    )
+    const stored = await withdrawals().get(record.localId)
+    expect(stored?.recipientAlias).toBeUndefined()
+    expect(stored?.recipientProvenance).toBe("donation-link")
   })
 
   it("saves the burn's hash on the record before the node takes it, so a reload can track it", async () => {

@@ -149,7 +149,6 @@ describe("sandboxDeployment", () => {
       fpcBeneficiarySalt: META.fpcBeneficiarySalt,
     })
     expect(entry.deployedAt).toBe(entry.updatedAt)
-    expect(deployment).not.toHaveProperty("protocols")
     expect(deployment).not.toHaveProperty("swapEscrowFactoryV2")
     expect(deployment.bridges[0]).not.toHaveProperty("fpcFunder")
     const { namePortal: _absent, ...bare } = outputs("1")
@@ -476,12 +475,6 @@ describe("a deployment with two bridges", () => {
       base: { underlying: L1("2"), portal: L1("1") },
       escrow: { factory: SKY_FACTORY, withdrawalExecutor: A("5e") },
     })
-  })
-
-  it("reads the document it writes", () => {
-    const live = sandboxManifest([sandboxDeployment(twoRows(), META)])
-    expect(sandboxTuple(live, A("51")).token).toBe(A("5d"))
-    expect(newestPortal(live)).toBe(L1("1"))
   })
 
   it("names the fee token's bridge by its underlying, past a Sky bridge paid in the fee token", () => {

@@ -2,6 +2,7 @@ import { getAddress } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
 import {
+  ETHERFI_CONTACT_NAME,
   memoryStore,
   upsertSavedL1WalletContact,
   type AddressScreener,
@@ -34,7 +35,7 @@ import {
   type BridgeOutAsk,
   type BridgeOutReads,
 } from "./bridgeOutQuote"
-import { ETHERFI_CONTACT_NAME, saveEtherfiAddress } from "./etherfiContact"
+import { saveEtherfiAddress } from "./etherfiContact"
 import { submitFreshAddressWithdrawal } from "./freshAddressGateway"
 import {
   submitSponsoredWithdrawal,
@@ -163,7 +164,11 @@ export function sendPlan(session: WithdrawScreenSession) {
   ): Promise<WithdrawalRecord> => {
     const deps = { screener, session }
     const { route } = plan
-    const recipient = { recipient: plan.recipient, recipientAlias: plan.name }
+    const recipient = {
+      recipient: plan.recipient,
+      recipientAlias: plan.name,
+      recipientProvenance: plan.provenance,
+    }
     if (route.kind === "bridge")
       return submitBridgeOut(
         deps,
@@ -192,6 +197,7 @@ export function sendPlan(session: WithdrawScreenSession) {
       plan.coin,
       route.kind === "swap" ? route.quote : undefined,
       plan.proverTip,
+      plan.provenance,
     )
   }
 }
@@ -452,6 +458,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       if (known) return known
       const store: ReadonlyStore<QueryState<BridgeOutAnswer>> = {
         get: () => entry.get(),
+        // eslint-disable-next-line local/listener-set -- ZKM-1978
         subscribe(listener) {
           let seen: BridgeOutAnswer | undefined
           const check = () => {
@@ -478,6 +485,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       if (known) return known
       const store: ReadonlyStore<QueryState<SwapQuote>> = {
         get: () => entry.get(),
+        // eslint-disable-next-line local/listener-set -- ZKM-1978
         subscribe(listener) {
           let seen: SwapQuote | undefined
           const check = () => {
@@ -551,9 +559,16 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       // A typed To stays; From solves again at the new tip.
       if (moved && s().amount.side === "to") solve()
     },
-    /** The passkey beat of a live burn's hand-off. */
+    /**
+     * The passkey beat of a live burn's hand-off. Once the passkey is done the sheet closes: the
+     * burn runs on, the top notice says to keep the tab open, and the bell carries the rest.
+     */
     beat(beat: SendHandOff["beat"]) {
       dispatch({ type: "signing", signing: beat !== "proving" })
+      if (beat !== "proving" || !s().stage || s().closed) return
+      latest().handOff.current?.leave()
+      dispatch({ type: "closed" })
+      latest().onClose()
     },
     solve,
 

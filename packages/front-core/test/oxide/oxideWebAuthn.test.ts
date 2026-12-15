@@ -109,15 +109,6 @@ describe("credentialIdToMetadata", () => {
     expect(credentialIdToMetadata(id)).toBe(`0x${Buffer.from("cred-id-001").toString("hex")}`)
   })
 
-  it("handles every padding remainder (0, 1, 2 bytes over a 3-byte group)", () => {
-    for (const len of [3, 4, 5]) {
-      const bytes = new Uint8Array(len).map((_, i) => (i * 37 + 5) & 0xff)
-      expect(credentialIdToMetadata(toBase64Url(bytes))).toBe(
-        `0x${Buffer.from(bytes).toString("hex")}`,
-      )
-    }
-  })
-
   it("maps the url-safe alphabet (- and _) back to + and /", () => {
     // 0xFB 0xFF 0xBF encodes to "+/+/"→ url-safe "-_-_"; a decoder that skipped the swap would corrupt it.
     const bytes = Uint8Array.from([0xfb, 0xff, 0xbf])

@@ -9,7 +9,9 @@ import type {
   EngineNotifications,
   EngineReply,
   EngineRequests,
+  EngineSavings,
   EngineState,
+  LoginMethod,
   PageStoreName,
   ProtocolVersion,
   SignedMethod,
@@ -21,7 +23,7 @@ import { followPayment, type EnginePayment } from "../payment/payment.ts"
 import { createReports, type Reports } from "../report/report.ts"
 
 /** The bridge protocol this app speaks: a page that posts another can't serve it. */
-export const PROTOCOL: ProtocolVersion = 26
+export const PROTOCOL: ProtocolVersion = 44
 
 /** The account as the screens read it: the page's, with the Stores the client follows for it. */
 export interface WalletAccount extends EngineAccount {
@@ -33,13 +35,15 @@ export interface WalletAccount extends EngineAccount {
   chats?: EngineChats
   /** The bell. Absent until the page lists it. */
   notifications?: EngineNotifications
+  /** What Savings holds and earns. Absent until the page reads it. */
+  savings?: EngineSavings
 }
 
 /** The page's state, as the screens read it. */
 export type WalletState = Omit<EngineState, "account"> & { account?: WalletAccount }
 
 /** The Stores the client folds into the account. */
-const FOLDED: readonly StoreName[] = ["activity", "contacts", "chats", "notifications"]
+const FOLDED: readonly StoreName[] = ["activity", "contacts", "chats", "notifications", "savings"]
 
 /** The page's own Stores, which it serves with no account signed in (`PageStoreName`). */
 const PAGE_STORES: readonly string[] = [
@@ -186,6 +190,8 @@ const SIGN_IN_FAILURES: Record<string, string> = {
   WalletEngineNoScreenLock: "passkey.noScreenLock",
   // The passkey answered, and the page did not load in time to take the answer.
   WalletEnginePageNotLoaded: "wallet.notReady",
+  // iOS has not verified the passkey domain for the app, so no passkey sheet came up.
+  WalletEnginePasskeyUnverified: "passkey.unverified",
 }
 
 /** The remembered accounts in the native module's JSON, without anything that is not one. */
@@ -243,6 +249,19 @@ export function createEngineClient(native: EngineNative): EngineClient {
     const reply = await ask("request", "storeSubscribe", { id: name, store: name })
     if (!reply.ok && stores.has(name)) failed.add(name)
   }
+  /**
+   * The sign-ins whose passkey iOS refused, as it has not verified the passkey domain for the app,
+   * which the page counts once it has posted a state: a sign-in may come before the page loads. One
+   * the page could not take, as it had not loaded, waits for its next state.
+   */
+  const unverifiedSignIns: LoginMethod[] = []
+  const countUnverified = () => {
+    if (!state) return
+    for (const method of unverifiedSignIns.splice(0))
+      void ask("request", "reportPasskeyUnverified", { method }).then((reply) => {
+        if (!reply.ok && reply.failure.code === "wallet.notReady") unverifiedSignIns.push(method)
+      })
+  }
   /** The page serves the Store `name` now: its own with any page, an account's once one opens. */
   const serves = (name: string) => (PAGE_STORES.includes(name) ? !!state : !!state?.account)
   const take = (json: string | null) => {
@@ -265,6 +284,7 @@ export function createEngineClient(native: EngineNative): EngineClient {
       if (!stores.has(name)) failed.delete(name)
       else if (serves(name)) void subscribeStore(name)
     }
+    countUnverified()
     notify()
   }
   /** After a sign-in or a sign-up, which may have changed the accounts the phone remembers. */
@@ -296,8 +316,17 @@ export function createEngineClient(native: EngineNative): EngineClient {
     try {
       return JSON.parse(await native[via](method, JSON.stringify(params)))
     } catch (e) {
-      // The page could not answer: it has not loaded, or iOS ended its process mid-request.
-      return { ok: false, failure: { code: "wallet.notReady", detail: String(e) } }
+      const code = (e as { code?: unknown } | null)?.code
+      // iOS refused a sign-up's passkey before any sheet came up. Otherwise the page could not take
+      // the request: it has not loaded. Or it took it, and the phone ended its process or a new
+      // page replaced it before it replied, so what it ran may still go on.
+      const failure =
+        code === "WalletEnginePasskeyUnverified"
+          ? "passkey.unverified"
+          : code === "WalletEnginePageLost"
+          ? "wallet.lost"
+          : "wallet.notReady"
+      return { ok: false, failure: { code: failure, detail: String(e) } }
     } finally {
       // A development build's recorded sign-in goes this way, and a sign-up remembers its account.
       if (method === "signIn" || method === "signUp") reread()
@@ -334,6 +363,7 @@ export function createEngineClient(native: EngineNative): EngineClient {
     const contacts = value("contacts")
     const chats = value("chats")
     const notifications = value("notifications")
+    const savings = value("savings")
     return {
       ...state,
       account: {
@@ -342,6 +372,7 @@ export function createEngineClient(native: EngineNative): EngineClient {
         ...(contacts && { contacts }),
         ...(chats && { chats }),
         ...(notifications && { notifications }),
+        ...(savings && { savings }),
       },
     }
   }
@@ -382,7 +413,12 @@ export function createEngineClient(native: EngineNative): EngineClient {
         const reply = await native.signInWithPasskey(credentialId ?? null)
         return reply === null ? undefined : JSON.parse(reply)
       } catch (e) {
-        const named = SIGN_IN_FAILURES[String((e as { code?: unknown } | null)?.code)]
+        const thrown = String((e as { code?: unknown } | null)?.code)
+        if (thrown === "WalletEnginePasskeyUnverified") {
+          unverifiedSignIns.push(credentialId ? "pinned" : "chooser")
+          countUnverified()
+        }
+        const named = SIGN_IN_FAILURES[thrown]
         // Otherwise, with no state the page is gone, and could not take the answer, or never
         // started. With one, iOS could not ask.
         const code = named ?? (state ? "account.unlockFailed" : "wallet.notReady")

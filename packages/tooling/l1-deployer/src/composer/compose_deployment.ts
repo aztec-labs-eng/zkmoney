@@ -9,10 +9,10 @@ import { namehash } from 'viem/ens';
 
 import { type BridgeReceipt, bridgeUnit, readBridge } from '../bridge/bridge_receipt.js';
 import { type BridgesFile, type OxideDeployment, bridgesFileUrl, oxideDeployment, readBridgesFile } from '../bridge/bridges_file.js';
-import { type BridgeSeed, parseSeed } from '../bridge/parse_bridge_seed.js';
 import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
 import { type FeatureRecord, featureUnit } from '../feature/feature_record.js';
 import { createdContractName } from '../feature/feature_seed.js';
+import { type FeesRecord, feesUnit } from '../fees/fees.js';
 import {
   type ForwardingTableReceipt,
   bridgeRole,
@@ -93,16 +93,18 @@ export type BridgeFields = {
   deployedAtBlock: string;
   token: string;
   underlying: string;
-  // The runtime code hash of the underlying token, from the bridge seed.
+  // The runtime code hash of the underlying token, from the bridges file.
   underlyingCodeHash: string;
   portal: string;
   // The runtime code hash of the Portal, from its creation proof.
   portalCodeHash: string;
   l2Token: string;
   l2TokenImmutables: Record<string, unknown>;
-  fpcFunder: string;
-  fpcBeneficiary: string;
-  fpcBeneficiarySalt: string;
+  // The FPC funder and the ClaimFPC that it pays. A bridge without a funder omits them, which the relayer reads as no
+  // funder.
+  fpcFunder?: string;
+  fpcBeneficiary?: string;
+  fpcBeneficiarySalt?: string;
   proverSubsidy: string;
   withdrawalSubsidy: string;
   // The Portal's default executor: withdrawals with the plain payload, the refunds and the withdrawal fee use it.
@@ -154,6 +156,21 @@ export type BridgeEntry = {
   bridges: BridgeFields[];
   // Present only when the deployment has features, keyed by feature ID.
   features?: Record<string, FeatureFields>;
+  // Present only when the deployment has fees.
+  fees?: FeesFields;
+};
+
+// The fees of a deployment: the L2 address of the ClaimFPC that the funder bridges to, the fee asset, and the
+// contracts. The relayer of the bridge with that FPC calls the funder.
+export type FeesFields = {
+  id: string;
+  fpcBeneficiary: string;
+  feeAsset: string;
+  feePool: string;
+  fpcFunderFeePool: string;
+  jar: string;
+  releaser: string;
+  thresholdSetter: string;
 };
 
 export type ChannelEntry = BridgeEntry & {
@@ -245,13 +262,14 @@ export type ComposeRequest = {
   nameCore?: CatalogRef;
   forwardingTable?: CatalogRef;
   operator?: CatalogRef;
+  fees?: CatalogRef;
   // By feature ID.
   features?: Record<string, CatalogRef>;
 };
 
 export type FeatureRecords = { ref: CatalogRef; feature: FeatureRecord };
 
-export type BridgeRecords = { key: string | null; ref: CatalogRef; bridge: BridgeReceipt; seed: BridgeSeed };
+export type BridgeRecords = { key: string | null; ref: CatalogRef; bridge: BridgeReceipt };
 
 // Oxide's half of a deployment comes from its bridges file: the deployment that lists the bridges of the records.
 export type Records = {
@@ -266,6 +284,7 @@ export type Records = {
   nameCore?: NameCoreReceipt;
   forwardingTable?: ForwardingTableReceipt;
   operator?: OperatorReceipt;
+  fees?: FeesRecord;
   features: FeatureRecords[];
 };
 
@@ -292,6 +311,7 @@ export type ComposeRefs = {
   nameCore?: unknown;
   forwardingTable?: unknown;
   operator?: unknown;
+  fees?: unknown;
   features?: Record<string, unknown>;
 };
 
@@ -312,7 +332,7 @@ export function parseRequest(deploymentId: string, type: string, refs: ComposeRe
       return { key, ...parseRevisionRef(ref, environment, 'bridge') };
     });
   requireValue(bridges.length > 0, 'a deployment has at least one bridge');
-  const unit = (value: unknown, kind: 'channel' | 'accounts' | 'nameCore' | 'forwardingTable' | 'operator') =>
+  const unit = (value: unknown, kind: 'channel' | 'accounts' | 'nameCore' | 'forwardingTable' | 'operator' | 'fees') =>
     value === undefined ? undefined : parseRevisionRef(value, environment, kind);
   const others = {
     channel: unit(refs.channel, 'channel'),
@@ -320,6 +340,7 @@ export function parseRequest(deploymentId: string, type: string, refs: ComposeRe
     nameCore: unit(refs.nameCore, 'nameCore'),
     forwardingTable: unit(refs.forwardingTable, 'forwardingTable'),
     operator: unit(refs.operator, 'operator'),
+    fees: unit(refs.fees, 'fees'),
   };
   const features = Object.entries(refs.features ?? {})
     .sort(([a], [b]) => a.localeCompare(b))
@@ -362,7 +383,7 @@ export function resolveRecords(
   const bridges: BridgeRecords[] = request.bridges.map(({ key, ref }) => {
     const bridge = readBridge(store, ref);
     requireCurrentRevision(store, bridgeUnit, bridge.id, ref, `bridge ${bridge.id} reference is not its current revision`);
-    return { key, ref, bridge, seed: parseSeed(store.fetch(bridge.seed)) };
+    return { key, ref, bridge };
   });
   const ids = bridges.map(item => item.bridge.id);
   requireValue(new Set(ids).size === ids.length, 'a deployment names a bridge twice');
@@ -408,6 +429,17 @@ export function resolveRecords(
     }
     return { ref, feature };
   });
+  // The fees fund the ClaimFPC of a bridge of this deployment, so that bridge's relayer calls their funder. A bridge
+  // without an FPC funder has no ClaimFPC.
+  const fees = request.fees && readRecord(store, feesUnit, request.fees);
+  if (fees) {
+    requireCurrentRevision(store, feesUnit, fees.id, request.fees!, `fees ${fees.id} reference is not their current revision`);
+    requireSameL2(fees, first, `fees ${fees.id} are on another L2 than the bridges`);
+    requireValue(
+      bridges.some(item => item.bridge.claimFpc && equalHex(item.bridge.claimFpc.beneficiary, fees.fpcBeneficiary)),
+      `fees ${fees.id} fund the FPC ${fees.fpcBeneficiary}, which no bridge of this deployment has`,
+    );
+  }
   const records: Records = {
     request,
     environment,
@@ -415,6 +447,7 @@ export function resolveRecords(
     oxide,
     bridgesFile: { url: file.url, sha256: file.sha256 },
     chain,
+    ...(fees ? { fees } : {}),
     features,
   };
   if (!request.channel) return records;
@@ -469,15 +502,21 @@ export function resolveRecords(
     `the deployment's bridges (${keys.join(', ')}) are not the forwarding-table rows of name-core ` +
       `(${Object.keys(tableRows).sort().join(', ')})`,
   );
-  for (const { key, ref, bridge, seed } of bridges) {
+  for (const { key, ref, bridge } of bridges) {
     const row = tableRows[key!]!;
     requireSatisfied(nameCore.requires[bridgeRole(key!)], ref, bridge, `name-core binds another bridge than ${bridge.id} for row ${key}`);
     requireValue(row.bridge === bridge.id, `row ${key} serves another bridge than ${bridge.id}`);
     requireValue(equalHex(row.portal, bridge.portal), `row ${key} routes to another Portal than ${bridge.id}`);
-    requireValue(equalHex(row.token, seed.underlyingAddress), `row ${key} lists another token than the Portal holds`);
+    requireValue(equalHex(row.token, bridge.underlying), `row ${key} lists another token than the Portal holds`);
   }
   feeTokenRow(tableRows, nameCoreSeed(nameCore).feeTokenAddress);
   requireValue(equalHex(forwardingTable.rollupVersion, first.rollupVersion), 'the forwarding table is on another L2');
+  // A table that pays the jar of fees needs those fees in the deployment, so the manifest names the funder they pay.
+  if (forwardingTable.requires.fees)
+    requireValue(
+      sameIdentity(forwardingTable.requires.fees, records.fees),
+      `the forwarding table pays the jar of ${forwardingTable.requires.fees.id}, which the deployment does not compose`,
+    );
   // The operator configured its watcher from this exact name-core revision.
   requireSatisfied(operator.requires.nameCore, request.nameCore, nameCore, 'operator serves another name-core revision');
   requireSatisfied(operator.requires.accounts, request.accounts, accounts, 'operator entry lives in other accounts');
@@ -510,9 +549,13 @@ function bridgeFields(records: Records, item: BridgeRecords): BridgeFields {
     portalCodeHash: bridge.portalCodeHash,
     l2Token: bridge.token,
     l2TokenImmutables: bridge.l2TokenImmutables,
-    fpcFunder: bridge.fpcFunder,
-    fpcBeneficiary: bridge.claimFpc.beneficiary,
-    fpcBeneficiarySalt: bridge.claimFpc.salt,
+    ...(bridge.claimFpc
+      ? {
+          fpcFunder: bridge.fpcFunder,
+          fpcBeneficiary: bridge.claimFpc.beneficiary,
+          fpcBeneficiarySalt: bridge.claimFpc.salt,
+        }
+      : {}),
     proverSubsidy: bridge.proverSubsidy,
     withdrawalSubsidy: bridge.withdrawalSubsidy,
     plainWithdrawalExecutor: bridge.plainWithdrawalExecutor,
@@ -545,6 +588,19 @@ function featureFields(feature: FeatureRecord): FeatureFields {
   };
 }
 
+function feesFields(fees: FeesRecord): FeesFields {
+  return {
+    id: fees.id,
+    fpcBeneficiary: fees.fpcBeneficiary,
+    feeAsset: fees.seed.feeAsset.address,
+    feePool: fees.contracts.feePool!.address,
+    fpcFunderFeePool: fees.contracts.fpcFunderFeePool!.address,
+    jar: fees.jar,
+    releaser: fees.releaser,
+    thresholdSetter: fees.contracts.feeJarThresholdSetter!.address,
+  };
+}
+
 // Parses the records into the type's full list of fields.
 export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): Entry {
   const { bridges, oxide } = records;
@@ -570,6 +626,7 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     ...(records.features.length
       ? { features: Object.fromEntries(records.features.map(({ feature }) => [feature.id, featureFields(feature)])) }
       : {}),
+    ...(records.fees ? { fees: feesFields(records.fees) } : {}),
   };
   if (!records.channel) return bridgeEntry;
   const channelEntry: ChannelEntry = {
@@ -657,6 +714,7 @@ function entryRequires(records: Records): Requires {
       records.features.map(({ ref, feature }) => [featureRole(feature.id), dependency('exact', ref, feature)]),
     ),
     ...(request.channel && records.channel ? { channel: dependency('exact', request.channel, records.channel) } : {}),
+    ...(request.fees && records.fees ? { fees: dependency('exact', request.fees, records.fees) } : {}),
     ...(request.accounts && records.accounts && request.nameCore && records.nameCore && request.forwardingTable &&
     records.forwardingTable && request.operator && records.operator
       ? {
@@ -787,7 +845,7 @@ function value(output: string): string {
 // its gadgets run the code their creation proofs recorded and point at that Portal, and its warnings.
 async function liveBridge(records: Records, item: BridgeRecords, rpc: string, warnings: string[]): Promise<void> {
   const { chain } = records;
-  const { bridge, seed } = item;
+  const { bridge } = item;
   requireValue(cast(rpc, ['chain-id']) === String(bridge.l1ChainId), 'L1 RPC chain differs from bridge record');
   requireEqual(cast(rpc, ['block', '0', '--field', 'hash']), bridge.l1GenesisHash, 'L1 genesis');
   const portal = bridge.portal;
@@ -798,7 +856,7 @@ async function liveBridge(records: Records, item: BridgeRecords, rpc: string, wa
   for (const [signature, expected, name] of [
     ['TEE_REGISTRY()(address)', bridge.teeRegistry, 'Portal TeeRegistry'],
     ['L2_TOKEN()(bytes32)', bridge.token, 'Portal L2 token'],
-    ['UNDERLYING()(address)', seed.underlyingAddress, 'Portal underlying'],
+    ['UNDERLYING()(address)', bridge.underlying, 'Portal underlying'],
     ['REGISTRY()(address)', chain.registryAddress, 'Portal Registry'],
     ['ROLLUP()(address)', l2.rollup, 'Portal Rollup'],
     ['INBOX()(address)', l2.inbox, 'Portal Inbox'],
@@ -812,8 +870,6 @@ async function liveBridge(records: Records, item: BridgeRecords, rpc: string, wa
       'unprocessed-deposit verifier',
     ],
     ['TX_AMOUNT_CAP()(uint128)', bridge.txAmountCap, 'Portal transaction amount cap'],
-    ['RATE()(uint256)', seed.rate, 'Portal rate'],
-    ['GLOBAL_LIMIT()(uint256)', seed.globalLimit, 'Portal global limit'],
   ] as [string, unknown, string][])
     requireEqual(value(call(rpc, portal, signature)), expected, name);
   // The gadgets this bridge revision names run the code it recorded and point at this Portal.
@@ -846,7 +902,8 @@ async function liveBridge(records: Records, item: BridgeRecords, rpc: string, wa
     requireEqual(cast(rpc, ['codehash', contract]), proof.codeHash, `${name} code hash`);
     requireEqual(call(rpc, contract, getter), expected, `${name} ${getter.slice(0, getter.indexOf('('))}`);
   }
-  requireEqual(cast(rpc, ['codehash', bridge.fpcFunder]), gadgets.fpcFunder.codeHash, 'FPC funder code hash');
+  if (bridge.fpcFunder)
+    requireEqual(cast(rpc, ['codehash', bridge.fpcFunder]), gadgets.fpcFunder!.codeHash, 'FPC funder code hash');
 
   if (call(rpc, portal, '$frozen()(bool)') === 'true') warnings.push(`portal-frozen:${bridge.id}`);
   const canonical = call(rpc, chain.registryAddress, 'getCanonicalRollup()(address)');
@@ -879,6 +936,20 @@ function liveFeatures(records: Records, rpc: string): void {
       }
     }
   }
+}
+
+// The fee contracts run the code their revision recorded, and the jar still pays the FeePool through the setter.
+function liveFees(records: Records, rpc: string): void {
+  const { fees } = records;
+  if (!fees) return;
+  for (const [id, contract] of Object.entries(fees.contracts))
+    requireEqual(cast(rpc, ['codehash', contract.address]), contract.codeHash, `${fees.id} ${id} code hash`);
+  requireEqual(call(rpc, fees.jar, 'releaser()(address)'), fees.releaser, `${fees.id} fee jar releaser`);
+  requireEqual(
+    call(rpc, fees.releaser, 'configSetter()(address)'),
+    fees.contracts.feeJarThresholdSetter!.address,
+    `${fees.id} fee jar setter`,
+  );
 }
 
 // The TeeRegistry of the bridges accepts the PCR0 that the bridges file lists. Oxide checks its fleet.
@@ -988,7 +1059,7 @@ function l1Receipt(rpc: string, hash: string, to: string): Json {
 export async function verifySmokeEvidence(records: Records, evidence: Json, rpc: string): Promise<void> {
   const { channel, nameCore, operator, accounts } = records;
   requireValue(nameCore && operator && accounts && channel, 'smoke evidence belongs to an app entry');
-  const { bridge, seed } = smokeBridge(records);
+  const { bridge } = smokeBridge(records);
   for (const role of smokeRoles)
     requireValue(sameRef(evidence[role] as CatalogRef, records.request[role]!), `smoke evidence is for another ${role} revision`);
   if (namesSkipped(evidence)) {
@@ -1043,14 +1114,14 @@ export async function verifySmokeEvidence(records: Records, evidence: Json, rpc:
   };
   requireValue(emitted(portal, 'Deposit(bytes32,uint256,bytes32,uint256)'), 'the sweep emitted no Portal deposit');
   requireValue(emitted(sipa, 'Sweep(uint256,uint256)'), 'the relayer transaction did not sweep the test SIPA');
-  requireValue(equalHex(deposit.token, seed.underlyingAddress), 'funded-deposit token differs from Portal underlying');
+  requireValue(equalHex(deposit.token, bridge.underlying), 'funded-deposit token differs from Portal underlying');
   const balances = Array.isArray(deposit.balances) ? deposit.balances.map(value => record(value, 'balance')) : [];
   for (const holder of [sipa, portal]) {
     const balance = balances.find(item => equalHex(item.address, holder));
     requireValue(balance, `missing balance evidence for ${holder}`);
     for (const point of ['before', 'after'] as const) {
       const observed = await client.readContract({
-        address: seed.underlyingAddress.toLowerCase() as Address,
+        address: bridge.underlying.toLowerCase() as Address,
         abi: metadataAbi,
         functionName: 'balanceOf',
         args: [holder.toLowerCase() as Address],
@@ -1132,6 +1203,7 @@ export async function liveChecks(records: Records, store: Store, smoke?: Json, n
   const warnings: string[] = [];
   for (const item of records.bridges) await liveBridge(records, item, rpc, warnings);
   liveFeatures(records, rpc);
+  liveFees(records, rpc);
   liveTeeRegistry(records, rpc);
   if (records.channel) await liveChannel(records, rpc, node);
   if (records.nameCore) {
@@ -1159,6 +1231,7 @@ const refFlags = {
   '--name-core': 'nameCore',
   '--forwarding-table': 'forwardingTable',
   '--operator': 'operator',
+  '--fees': 'fees',
   '--features': 'features',
 } as const;
 
@@ -1166,7 +1239,7 @@ const composeUsage =
   'usage: compose_deployment plan|publish DEPLOYMENT_ID oxide-app OUT_DIR BUCKET --bridges BRIDGE_REFS_JSON ' +
   '--channel CHANNEL_REF --accounts ACCOUNTS_REF --name-core NAME_CORE_REF ' +
   '--forwarding-table FORWARDING_TABLE_REF --operator OPERATOR_REF ' +
-  '[--features FEATURE_REFS_JSON] [--smoke SMOKE_EVIDENCE_JSON | --run-smoke SMOKE_OUT_DIR]';
+  '[--fees FEES_REF] [--features FEATURE_REFS_JSON] [--smoke SMOKE_EVIDENCE_JSON | --run-smoke SMOKE_OUT_DIR]';
 
 const composeOperations = { s3Store, cleanCommit, liveChecks, run, verifySmokeEvidence, liveSmoke };
 
@@ -1199,6 +1272,7 @@ export async function composeDeployment(args: string[], operations = composeOper
       nameCore: read(files.nameCore),
       forwardingTable: read(files.forwardingTable),
       operator: read(files.operator),
+      fees: read(files.fees),
       features: files.features === undefined ? undefined : record(read(files.features), 'feature references'),
     },
     environment,
@@ -1211,7 +1285,7 @@ export async function composeDeployment(args: string[], operations = composeOper
     deploymentId,
     portal: served.bridge.portal,
     rollupVersion: served.bridge.rollupVersion,
-    token: served.seed.underlyingAddress,
+    token: served.bridge.underlying,
   });
   const needsSmoke = smokeRequired(store, records, serving);
   let smoke = smokeFile ? record(parseJson(readFileSync(smokeFile), smokeFile), 'smoke evidence') : undefined;

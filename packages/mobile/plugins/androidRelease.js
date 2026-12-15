@@ -1,6 +1,6 @@
 /**
  * The Android release build's edits that need no Expo: `withAndroidRelease.js` applies them, and
- * `src/androidRelease.test.ts` runs them on the generated file's text.
+ * `test/androidRelease.test.ts` runs them on the generated file's text.
  */
 
 /** The Gradle properties, or else environment variables, that name the key a release build signs with. */

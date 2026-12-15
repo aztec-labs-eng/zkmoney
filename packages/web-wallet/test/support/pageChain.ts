@@ -16,6 +16,11 @@ export function testPageChain(config: WebWalletConfig, deps = testChain(), prime
   return createPageChain(
     config,
     { ...deps, acrossExit, acrossEscrowFactory },
-    openPageChain(config, { ...deps, client }, undefined, primed),
+    openPageChain(
+      config,
+      { ...deps, client, liveProfilePortal: async () => config.oxideProfile.portal },
+      undefined,
+      primed,
+    ),
   )
 }

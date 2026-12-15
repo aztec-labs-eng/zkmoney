@@ -62,6 +62,7 @@ describe("PredicateScreeningService", () => {
     const verdict = await new PredicateScreeningService(CONFIG).screen(ADDRESS)
     expect(verdict).toEqual({
       compliant: false,
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
       reason: { code: "sanctioned", message: "Address is sanctioned" },
     })
   })
@@ -94,14 +95,21 @@ describe("PredicateScreeningService", () => {
     })
   })
 
-  it("omits x-api-key when no key is configured — a key-injecting proxy owns it", async () => {
-    fetchSpy.mockResolvedValue(compliant())
+  it("screens keyless through the proxy with a request that needs no CORS preflight", async () => {
+    // The proxy as the app's page reaches it: a request with any other header or content type
+    // needs a preflight, which the proxy refuses, so the browser reports a network failure.
+    fetchSpy.mockImplementation(async (url, init) => {
+      const headers = Object.entries(init!.headers as Record<string, string>)
+      const simple = headers.every(
+        ([name, value]) => name === "Content-Type" && value === "text/plain",
+      )
+      if (url !== "/svc/predicate/v2/attestation" || !simple) throw new TypeError("Load failed")
+      return compliant()
+    })
     const { apiKey: _key, ...keyless } = CONFIG
-    await new PredicateScreeningService({ ...keyless, baseUrl: "/svc/predicate" }).screen(ADDRESS)
+    const screener = new PredicateScreeningService({ ...keyless, baseUrl: "/svc/predicate" })
 
-    const [url, init] = fetchSpy.mock.calls[0]
-    expect(url).toBe("/svc/predicate/v2/attestation")
-    expect(init!.headers as Record<string, string>).not.toHaveProperty("x-api-key")
+    expect(await screener.screen(ADDRESS)).toEqual({ compliant: true })
   })
 
   it("targets the staging tier through baseUrl", async () => {
@@ -123,6 +131,7 @@ describe("PredicateScreeningService", () => {
   it("throws when the request fails", async () => {
     fetchSpy.mockRejectedValue(new Error("network down"))
     await expect(new PredicateScreeningService(CONFIG).screen(ADDRESS)).rejects.toThrow(
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
       /network down/,
     )
   })

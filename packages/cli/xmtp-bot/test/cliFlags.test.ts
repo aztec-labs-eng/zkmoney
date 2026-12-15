@@ -4,7 +4,6 @@
 
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { buildConfig, createProgram } from "../src/cli.ts"
-import { resolveConfig } from "../src/config.ts"
 
 const KEYS = [
   "XMTP_BOT_CONFIG_PROFILE_URL",
@@ -104,24 +103,5 @@ describe("CLI flags reach the resolved config", () => {
 
   test("a missing profile URL is fatal from the CLI too", async () => {
     await expect(parseAndBuild([])).rejects.toThrow(/XMTP_BOT_CONFIG_PROFILE_URL/)
-  })
-})
-
-describe("the oxide pointer is profile identity, not an override", () => {
-  test("OXIDE_MANIFEST_URL and OXIDE_PORTAL cannot move the pointer in profile mode", async () => {
-    // The bot auto-loads .env from five locations, so an env var here is not "explicit" in any
-    // useful sense — and moving the pointer silently is the split the single-pointer rule exists to
-    // prevent. To point elsewhere on sandbox, edit the sandbox profile.
-    process.env.OXIDE_MANIFEST_URL = "http://stale-from-a-dotenv/x.json"
-    process.env.OXIDE_PORTAL = "0x" + "1".repeat(40)
-
-    const config = await resolveConfig({ configProfileUrl: PROFILE_URL, fetchImpl: serving })
-
-    expect(config.oxidePointer.manifestUrl).toBe("http://localhost:8083/oxide/sandbox.json")
-    expect(config.oxidePointer.portal).toBe(PORTAL)
-    expect(config.oxidePointer.expectedGitSha).toBe("5e839cdbfedb7cba359c20efa0324d52ab3af184")
-
-    delete process.env.OXIDE_MANIFEST_URL
-    delete process.env.OXIDE_PORTAL
   })
 })

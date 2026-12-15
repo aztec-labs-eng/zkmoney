@@ -42,6 +42,7 @@ export function legacyStore<T>(source: StoreSource<T>, initial: T): ReadonlyStor
   }
   return {
     get: state.get,
+    // eslint-disable-next-line local/listener-set -- ZKM-1625
     subscribe(listener) {
       const off = state.subscribe(listener)
       if (watchers++ === 0) {

@@ -64,7 +64,7 @@ export interface SipaProcessingState {
 
 /** Funds sit at the deposit address and no sweep of them has been seen. */
 export function isAwaitingSweep(
-  record: Pick<SipaDeposit, "phase" | "amount" | "sweepTxHash" | "inboxIndex" | "netAmount">,
+  record: Pick<SipaDeposit, "phase" | "amountAtomic" | "sweepTxHash" | "inboxIndex" | "netAmount">,
 ): boolean {
   return (
     (record.phase === "funded" || record.phase === "broadcast" || record.phase === "sweeping") &&

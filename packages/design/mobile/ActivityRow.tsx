@@ -26,8 +26,10 @@ export interface ActivityRowProps {
   amount: string
   /** Its label leads the line under the name, before the time. */
   status?: { label: string; tone: BadgeTone }
-  /** The disc before the name: its glyph, and the tone that badges its corner. */
-  mark: { icon: IconName; tone: ActivityTone }
+  /** The disc before the name: its glyph, and the tone that badges its corner, with the tone's glyph or `badge`. */
+  mark: { icon: IconName; tone: ActivityTone; badge?: IconName }
+  /** The figure is struck out, as its money never moved. Absent, a failed row's is. */
+  struck?: boolean
   /** Buttons under the row, such as Share and Copy. */
   actions?: readonly ActivityRowAction[]
   /** Makes the top of the row a button; the actions stay their own. */
@@ -44,6 +46,7 @@ export function ActivityRow({
   amount,
   status,
   mark,
+  struck = mark.tone === "failed",
   actions = [],
   onPress,
   accessibilityLabel,
@@ -57,7 +60,11 @@ export function ActivityRow({
         <Icon name={mark.icon} size={size.rowGlyph} color={color.textPrimary} />
         {badged && (
           <View style={[styles.badge, { backgroundColor: tones[badged].fill }]}>
-            <Icon name={BADGE[badged]} size={size.badgeIcon} color={tones[badged].glyph} />
+            <Icon
+              name={mark.badge ?? BADGE[badged]}
+              size={size.badgeIcon}
+              color={tones[badged].glyph}
+            />
           </View>
         )}
       </View>
@@ -71,7 +78,7 @@ export function ActivityRow({
       </View>
       <Text
         variant="label"
-        style={[mark.tone === "credit" && styles.credit, mark.tone === "failed" && styles.struck]}
+        style={[mark.tone === "credit" && styles.credit, struck && styles.struck]}
       >
         {amount}
       </Text>

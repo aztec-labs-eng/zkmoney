@@ -1,11 +1,5 @@
 import { WalletError } from "@obsidion/core/errors"
-import {
-  BackupPasskeyRefusedError,
-  ExistingBackupRefusedError,
-  base64UrlToBytes,
-  bytesToBase64Url,
-  decodeUserHandle,
-} from "@obsidion/passkey-web"
+import { base64UrlToBytes, bytesToBase64Url, decodeUserHandle } from "@obsidion/passkey-web"
 import { hexToBytes } from "viem"
 import { recordProtection } from "@obsidion/wallet-features/backupPasskey/protection"
 import {
@@ -163,22 +157,6 @@ export const signupBackup: SignupBackupFront = {
       account: added.account,
       session: added.session,
       passkey: createdPasskey(added.creation),
-    }
-  },
-
-  sameManager: (error) =>
-    error instanceof BackupPasskeyRefusedError && error.kind === "same-manager",
-
-  refusal(error) {
-    if (error instanceof ExistingBackupRefusedError)
-      return { name: error.name, message: error.message }
-    if (!(error instanceof BackupPasskeyRefusedError) || error.kind === "same-manager") return
-    const provider = error.kind === "provider"
-    return {
-      name: provider ? "UnsupportedProviderError" : error.name,
-      message: provider
-        ? [error.copy.fix, error.copy.cleanup].filter(Boolean).join(" ")
-        : error.message,
     }
   },
 }

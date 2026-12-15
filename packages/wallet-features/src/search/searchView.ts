@@ -1,5 +1,5 @@
 import { fmt } from "../fmt"
-import { type Intent, linkLike, type SearchPerson } from "./search"
+import { linkLike, type PayIntent, type SearchPerson } from "./search"
 import copy from "./search.copy"
 
 /** Whom a typed tag names: a contact, or a tag the registry found. */
@@ -8,8 +8,11 @@ export interface Payee {
   name?: string
 }
 
-/** A row a typed send or request offers. A request makes a link anyone can pay, whoever it names. */
-export type Offer = Payee & { kind: Intent["kind"]; title: string }
+/**
+ * A row a typed send or request offers. A request with a tag goes to that person; one without makes
+ * a link anyone can pay.
+ */
+export type Offer = Payee & { kind: PayIntent["kind"]; title: string }
 
 /** What the registry said of a typed tag, as a front's lookup reports it. */
 export interface RegistryLookup {
@@ -28,7 +31,7 @@ export function recentFirst<P extends SearchPerson>(
 }
 
 /** What the registry is asked for: a typed send's tag, or one word, with or without its @. */
-export function registryQuery(query: string, intent: Intent | undefined): string {
+export function registryQuery(query: string, intent: PayIntent | undefined): string {
   if (intent?.tag !== undefined) return intent.tag
   if (linkLike(query) || /\s/.test(query.trim())) return ""
   return query
@@ -40,7 +43,7 @@ export function registryQuery(query: string, intent: Intent | undefined): string
  * stay under a finger. With no tag yet, the suggested people, once recent ones are read.
  */
 export function payeesOf<P extends SearchPerson>(
-  intent: Intent,
+  intent: PayIntent,
   {
     people,
     matches,
@@ -62,42 +65,56 @@ export function payeesOf<P extends SearchPerson>(
 }
 
 /**
- * The rows a typed send or request offers. `shown` writes an amount as the front shows it. A send
- * without an amount names only its payee, and the pay sheet asks for the amount.
+ * The rows a typed send or request offers. `shown` writes an amount as the front shows it. A row
+ * without an amount leaves it to its sheet. Once the account has a tag of its own, `canRequest`, a
+ * send that names a tag offers a request from each person beside the send to them, and a request
+ * goes to the people it names.
  */
 export function offersOf(
-  intent: Intent,
+  intent: PayIntent,
   payees: readonly Payee[],
   shown: (amount: string) => string,
+  canRequest = false,
 ): Offer[] {
-  if (intent.kind === "send") {
-    const { kind, amount } = intent
-    return payees.map((to) => ({
-      ...to,
-      kind,
-      title:
-        amount === undefined
-          ? fmt(copy.sendTo, { tag: to.tag })
-          : fmt(copy.send, { amount: shown(amount), tag: to.tag }),
-    }))
-  }
-  const { kind } = intent
-  const amount = shown(intent.amount)
-  if (payees.length === 0) return [{ tag: "", kind, title: fmt(copy.request, { amount }) }]
-  return payees.map((from) => ({
+  const amount = intent.amount === undefined ? undefined : shown(intent.amount)
+  const send = (to: Payee): Offer => ({
+    ...to,
+    kind: "send",
+    title:
+      amount === undefined
+        ? fmt(copy.sendTo, { tag: to.tag })
+        : fmt(copy.send, { amount, tag: to.tag }),
+  })
+  const request = (from: Payee): Offer => ({
     ...from,
-    kind,
-    title: fmt(copy.requestFrom, { amount, tag: from.tag }),
-  }))
+    kind: "request",
+    title:
+      amount === undefined
+        ? fmt(copy.requestFromAny, { tag: from.tag })
+        : fmt(copy.requestFrom, { amount, tag: from.tag }),
+  })
+  if (intent.kind === "send") {
+    // The people a send suggests before a tag is typed stay sends.
+    if (!canRequest || intent.tag === undefined) return payees.map(send)
+    return payees.flatMap((payee) => [send(payee), request(payee)])
+  }
+  if (canRequest && payees.length > 0) return payees.map(request)
+  if (amount === undefined) return []
+  return [{ tag: "", kind: "request", title: fmt(copy.request, { amount }) }]
 }
 
-/** The row Enter takes. A send takes only the tag typed, never a suggestion or a look-alike. */
+/**
+ * The row Enter takes. A send, or a request that names someone, takes only the tag typed, never a
+ * suggestion or a look-alike. A request link names nobody, so a request also takes one.
+ */
 export function enterTarget<O extends Payee>(
-  intent: Intent | undefined,
+  intent: PayIntent | undefined,
   offers: readonly O[],
 ): O | undefined {
   if (intent?.kind === "send") return offers.find((offer) => offer.tag === intent.tag)
-  return offers[0]
+  if (intent?.tag === undefined) return offers[0]
+  const { tag } = intent
+  return offers.find((offer) => offer.tag === tag || offer.tag === "")
 }
 
 /**
@@ -112,7 +129,7 @@ export function registryRow({
   lookup,
 }: {
   query: string
-  intent: Intent | undefined
+  intent: PayIntent | undefined
   /** Whether a typed send or request offers a row. */
   offered: boolean
   /** Whether the search found people, activity or pages. */

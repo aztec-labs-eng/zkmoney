@@ -2,7 +2,7 @@
   "sources": {
     "assets/brand-tile.svg": "558df6e57c20ed6f0e8864a03a6bc89b5981aceb6203c2b41f3b03cb9fcbf5c1",
     "assets/staging/staging-band.svg": "a450efcceece977efa45abb099e106ab8abdbfd6c2d1d6e26cedaefb9dcb0ba6",
-    "scripts/brand-assets.mjs": "90cba4dc559f0cbaccb508af9e243d351b95a6123334cbcaceab51aaf7e6a5a3"
+    "scripts/brand-assets.mjs": "02ab14256e0dd4f3c6626808394c03bcffd5cf79074b39400cbf84b3b07607f7"
   },
   "rasters": {
     "assets/icon.png": "9a9a322dbcfb19ede6ac3264b2e01f82d36726afd27ef986d4a5ad8e0ba26b29",

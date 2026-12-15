@@ -5,7 +5,7 @@ import UIKit
 
 /// Tells the page when the app leaves and returns to the foreground, and holds background time
 /// while work that iOS would pause runs. On iOS 26 and later it also holds that work as a continued
-/// processing task once the app says what its Live Activity shows (docs/mobile/README.md, "Leaving
+/// processing task once the app says what its Live Activity shows (internal-docs/mobile/README.md, "Leaving
 /// the app").
 @MainActor
 final class AppLifecycle {

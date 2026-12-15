@@ -1,5 +1,5 @@
 // The payment the app queues behind the last one, kept with the account's records so that a
-// restart of the page or the app that drops it can say so (docs/mobile/README.md, "Paying and
+// restart of the page or the app that drops it can say so (internal-docs/mobile/README.md, "Paying and
 // requesting").
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { memoryStore, type Database, type ReadonlyStore } from "@obsidion/front-core/headless"
@@ -11,7 +11,8 @@ const KEY = "mobile/queued"
 export function queuedOf(value: unknown): QueuedPayment | undefined {
   if (typeof value !== "object" || value === null) return undefined
   const { kind, amount, tag, requestId, requesterPin, address } = value as Record<string, unknown>
-  if (kind !== "send" && kind !== "createPaylink" && kind !== "withdraw") return undefined
+  if (kind !== "send" && kind !== "createPaylink" && kind !== "withdraw" && kind !== "moveSavings")
+    return undefined
   if (typeof amount !== "string") return undefined
   if (tag !== undefined && typeof tag !== "string") return undefined
   if (requestId !== undefined && typeof requestId !== "string") return undefined

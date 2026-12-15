@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import { Outlet } from "react-router-dom"
 import { AuroraBackground, GradientText, Icon } from "@obsidion/web-ds"
+import brandCopy from "./brand/brand.copy"
 import "../shell/shell.css"
 
 /**
@@ -18,7 +19,7 @@ export function OnboardingLayout({ children }: { children?: ReactNode }) {
         <div className="ww-onboard__brand-row">
           <Icon name="lock-shield" size={20} color="#A000FF" />
           <GradientText gradient="brand" size={18} weight={700}>
-            zk.money
+            {brandCopy.name}
           </GradientText>
         </div>
       </div>

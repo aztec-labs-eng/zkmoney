@@ -1,5 +1,5 @@
 // The payment the page runs, as far as only the page knows it: the app joins it with the account's
-// Operations (docs/mobile/README.md, "Paying and requesting").
+// Operations (internal-docs/mobile/README.md, "Paying and requesting").
 import { derived, memoryStore, type ReadonlyStore, type Store } from "@obsidion/front-core/headless"
 import type { BusyWork, EngineFailure, PaymentRun } from "../protocol"
 
@@ -14,6 +14,8 @@ export type PaymentEvent =
       requestId?: string
       requesterPin?: string
       address?: string
+      move?: "in" | "out"
+      vault?: string
       /** When a prepared send began, before its request: its Operation began then. */
       startedAt?: number
     }
@@ -56,7 +58,18 @@ export function paymentTransition(
 ): PaymentRun | undefined {
   if (event.kind === "restored") return current ?? event.run
   if (event.kind === "begin") {
-    const { work, flow, amount, tag, requestId, requesterPin, address, startedAt = at } = event
+    const {
+      work,
+      flow,
+      amount,
+      tag,
+      requestId,
+      requesterPin,
+      address,
+      move,
+      vault,
+      startedAt = at,
+    } = event
     return {
       kind: work,
       flow,
@@ -65,6 +78,8 @@ export function paymentTransition(
       ...(requestId && { requestId }),
       ...(requesterPin && { requesterPin }),
       ...(address && { address }),
+      ...(move && { move }),
+      ...(vault && { vault }),
       startedAt,
       step: "preparing",
       since: at,

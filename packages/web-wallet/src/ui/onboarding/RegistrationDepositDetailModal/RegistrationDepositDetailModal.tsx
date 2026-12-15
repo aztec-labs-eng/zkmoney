@@ -1,4 +1,5 @@
 import { Modal } from "../../parts/Modal"
+import { SheetHeader } from "../../parts/SheetHeader/SheetHeader"
 import { useRef, useState, type MutableRefObject } from "react"
 import { Link } from "react-router-dom"
 import {
@@ -27,8 +28,8 @@ import { useSipaRecord } from "@obsidion/wallet-features/flows/sipa/useDepositWa
 import {
   ConfirmationSheetDetailRow,
   StatusBadge,
-  TopNavIconButton,
   type StatusBadgeStyle,
+  TextLink,
 } from "@obsidion/web-ds"
 import { AddressRow, DetectingRow, HashRow, useL1Links, whenLabel } from "../../parts/detailRows"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
@@ -39,8 +40,8 @@ import {
   isGateCancelled,
   openCeremonyGate,
 } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
-import { PasskeyRefusal, type RefusalState } from "../../identity/PasskeyRefusal"
-import { isPasskeyPolicyError } from "@obsidion/passkey-web"
+import { PasskeyRefusal, type RouteRefusal } from "../../identity/PasskeyRefusal"
+import { isPasskeyRefusal } from "@obsidion/core/errors"
 import type { BrowserPasskey } from "../../../platform/browserPlatform"
 import { GateStep } from "../../identity/PhoneSteps"
 import { reusePasskeyAccount } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
@@ -138,19 +139,7 @@ export function RegistrationDepositDetailModal({
   const holdEnds = isTerminalRegistrationPhase(record.phase) ? undefined : reservedUntil(terms, now)
   return (
     <Modal variant="bare" label={copy.label} onClose={close}>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          marginBottom: 8,
-        }}
-      >
-        <span className="zkm-type-title-md" style={{ color: "var(--text-primary)" }}>
-          {copy.title}
-        </span>
-        <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={close} />
-      </div>
+      <SheetHeader title={copy.title} onClose={close} closeLabel={copy.close} />
       <div style={{ textAlign: "center", padding: "16px 0 20px" }}>
         <div style={{ fontSize: 36, fontWeight: 700 }}>{amount || copy.amountFallback}</div>
         <div style={{ marginTop: 10, display: "flex", justifyContent: "center" }}>
@@ -302,7 +291,7 @@ export function ManualSweepAction({
   const [destination, setDestination] = useState("")
   const [notice, setNotice] = useState<string>()
   const [error, setError] = useState<string>()
-  const [refusal, setRefusal] = useState<RefusalState>()
+  const [refusal, setRefusal] = useState<RouteRefusal>()
   const [nudged, setNudged] = useState(false)
   const l1 = useL1Wallet()
   const busy = stage !== "idle" && stage !== "destination"
@@ -387,8 +376,8 @@ export function ManualSweepAction({
       }
       if (isGateCancelled(err) || prompt.cancelled(request)) return
       actionFailed(analytics.fireEvent, "registration_deposit", err)
-      if (isPasskeyPolicyError(err)) {
-        setRefusal({ name: err.name, message: errorMessage(err) })
+      if (err instanceof WalletError && isPasskeyRefusal(err.code)) {
+        setRefusal({ code: err.code, data: err.data, cause: err })
         return
       }
       setError(errorCopy(err) ?? copy.sweepFailed)
@@ -428,26 +417,29 @@ export function ManualSweepAction({
       )}
       {stage === "destination" && (
         <input
-          className="ww-manual-sweep__destination"
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          className="ww-manual-sweep__destination zkm-field-focus"
           placeholder={copy.destination}
           value={destination}
           onChange={(e) => setDestination(e.target.value)}
         />
       )}
       {!refusal && (
-        <button
-          type="button"
-          className="zkm-btn-reset ww-deposit-actions__link"
-          data-testid="manual-sweep"
+        <TextLink
+          testId="manual-sweep"
           onClick={() => void run()}
           disabled={busy || sweepBlocked || (stage === "destination" && !destination)}
+          size={13}
         >
           {busy
             ? stage === "passkey"
               ? notice ?? copy.passkey
               : SWEEP_STAGE_LABELS[stage as L1ExitStage]
             : copy.sweep}
-        </button>
+        </TextLink>
       )}
       {stalled && <WalletPromptNote walletName={l1.walletName} onCancel={cancelPrompt} />}
       {!refusal && !busy && (

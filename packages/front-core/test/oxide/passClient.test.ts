@@ -30,6 +30,7 @@ describe("passClient", () => {
     c.getBlock.mockRejectedValueOnce(new Error("rpc down"))
     const pass = passClient(c.raw)
 
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1682
     await expect(pass.getBlock({ blockNumber: 5n })).rejects.toThrow("rpc down")
     await expect(pass.getBlock({ blockNumber: 5n })).resolves.toMatchObject({ number: 5n })
     expect(c.getBlock).toHaveBeenCalledTimes(2)

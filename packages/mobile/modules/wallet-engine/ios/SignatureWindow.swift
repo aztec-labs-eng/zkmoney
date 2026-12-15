@@ -1,6 +1,6 @@
 import Foundation
 
-/// The one signature each payment the user confirms may have (docs/mobile/README.md, "Signing a
+/// The one signature each payment the user confirms may have (internal-docs/mobile/README.md, "Signing a
 /// payment"). It uses Foundation alone, so a test drives it on virtual time. Android's
 /// `PaymentSigner.kt` follows the same rule.
 @MainActor

@@ -53,6 +53,18 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     outcome: "record",
     ...failures(true),
   },
+  "old-version-withdraw": {
+    ...flows["old-version-withdraw"],
+    icon: "arrow.up.right",
+    outcome: "record",
+    ...failures(false),
+  },
+  "deposit-refund": {
+    ...flows["deposit-refund"],
+    icon: "arrow.up.right",
+    outcome: "record",
+    ...failures(false),
+  },
   "savings": {
     ...flows.savings,
     icon: "arrow.up.right",
@@ -108,6 +120,30 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
       dropped: copy.requestLink.dropped,
     },
     thrown: copy.requestLink.thrown,
+  },
+  "pay-details": {
+    ...flows["pay-details"],
+    icon: "link",
+    outcome: "operation",
+    ...failures(false),
+  },
+  "split": {
+    ...flows.split,
+    icon: "link",
+    outcome: "operation",
+    ...failures(false),
+  },
+  "split-update": {
+    ...flows["split-update"],
+    icon: "link",
+    outcome: "operation",
+    ...failures(false),
+  },
+  "split-cancel": {
+    ...flows["split-cancel"],
+    icon: "link",
+    outcome: "operation",
+    ...failures(false),
   },
   "migration": {
     ...flows.migration,

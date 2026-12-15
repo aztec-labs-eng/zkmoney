@@ -27,6 +27,8 @@ const glyphs = {
   "link": redesignIcons.link,
   "history-clock": redesignIcons["clock-counter-clockwise"],
   "wallet": redesignIcons.wallet,
+  "bank": icons.bank,
+  "chart-line-up": redesignIcons["chart-line-up"],
   "shield-check": redesignIcons["shield-check"],
   "eye": phoneIcons.eye,
   "settings": phoneIcons.settings,
@@ -38,6 +40,7 @@ const glyphs = {
   "clock-outline": icons["clock-outline"],
   "arrow-down-circle": icons["arrow-down-circle"],
   "at": icons.at,
+  "plus": icons.plus,
   "share-box": icons["share-box"],
   "reply": icons.reply,
   "forward": icons.forward,
@@ -56,6 +59,7 @@ const glyphs = {
   "hourglass": icons.hourglass,
   "scan": icons.scan,
   "bell": phoneIcons.bell,
+  "moon": icons.moon,
 } satisfies Record<string, IconGlyph>
 
 export type IconName = keyof typeof glyphs

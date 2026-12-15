@@ -16,9 +16,9 @@ export const copy = {
   beat: {
     /** While the page holds the payment until the last one is in a block. */
     landing: "Waiting for your last payment to land…",
-    preparing: "Preparing transaction…",
+    preparing: "Getting your payment ready…",
     passkey: "Confirm with your passkey",
-    proving: "Proving privately…",
+    proving: "Making your payment private…",
     sending: "Sending to the network…",
   },
   /**
@@ -33,7 +33,10 @@ export const copy = {
       claimPaylink: "Claiming a paylink",
       cancelPaylink: "Canceling a paylink",
       withdraw: "Withdrawing money",
+      moveSavings: "Moving money",
     },
+    /** A move's title by its direction, in place of `title.moveSavings` once the payment names one. */
+    move: { in: "Adding to Savings", out: "Moving to Wallet" },
     /** How the payment ended, as Activity says it, once the node has it or it failed. */
     outcome: { sent: "Sent", failed: "Failed" },
     /**

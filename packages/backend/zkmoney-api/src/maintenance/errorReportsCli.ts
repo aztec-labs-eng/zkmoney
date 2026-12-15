@@ -1,7 +1,7 @@
 /**
  * Manual error-report maintenance. Every command previews by default; `--execute` performs the bounded
  * write. The deployment's OBSIDION_TIER and the database policy row must both match `--environment`.
- * Operations: docs/cloud-console-maintenance.md.
+ * Operations: internal-docs/cloud-console-maintenance.md.
  */
 import "dotenv/config"
 import { readFileSync } from "node:fs"

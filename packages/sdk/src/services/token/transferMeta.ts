@@ -100,6 +100,20 @@ export interface TransferMeta {
   paylinkPayout?: PaylinkPayoutMeta
 }
 
+/**
+ * Request id `id` as a send's reference entry carries it back, the form `decodeTransferMeta`
+ * returns: 64 lowercase hex digits. Undefined for an id the entry cannot carry, one that is not a
+ * field or is zero.
+ */
+export function metaRequestId(id: string): string | undefined {
+  try {
+    const field = Fr.fromHexString(id)
+    return field.isZero() ? undefined : field.toString().toLowerCase()
+  } catch {
+    return undefined
+  }
+}
+
 export function buildTransferMeta(input: TransferMeta): Fr[] {
   const buf = Buffer.alloc(META_CAPACITY)
   buf[0] = TLV_VERSION
@@ -163,20 +177,14 @@ export function buildTransferMeta(input: TransferMeta): Fr[] {
 }
 
 /**
- * Send-path variant: a display or join field never fails the payment. A non-field legacy request
- * id and an invalid tag (over MAX_TAG_LENGTH bytes, or failing the tag charset after
- * lowercase/trim) are dropped; everything else encodes strictly.
+ * Send-path variant: a display or join field never fails the payment. A request id the meta cannot
+ * carry (a non-field legacy id, or zero) and an invalid tag (over MAX_TAG_LENGTH bytes, or failing
+ * the tag charset after lowercase/trim) are dropped; everything else encodes strictly.
  */
 export function buildTransferMetaForSend(input: TransferMeta): Fr[] {
   const out: TransferMeta = {}
-  if (input.requestId) {
-    try {
-      Fr.fromHexString(input.requestId)
-      out.requestId = input.requestId
-    } catch {
-      // legacy non-field id: the payment wins over the join
-    }
-  }
+  const requestId = input.requestId && metaRequestId(input.requestId)
+  if (requestId) out.requestId = requestId
   out.senderTag = lenientTag(input.senderTag)
   out.recipientTag = lenientTag(input.recipientTag)
   if (input.memo) out.memo = input.memo

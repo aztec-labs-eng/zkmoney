@@ -1,11 +1,10 @@
 /** Samsung Pass at sign-up, over the fake ceremony: admitted only on its own Android phone. */
+import type { WalletError } from "@obsidion/core/errors"
 import { describe, expect, it } from "vitest"
 import { bytesToHex } from "../src/ceremony/bytes.js"
 import type { DevicePosture } from "../src/browser/devicePosture.js"
 import { type PasskeyCreationOptions, runPasskeyCreation } from "../src/drivers.js"
 import { parseUserAgent } from "../src/browser/userAgentInfo.js"
-import { UnsupportedProviderError } from "../src/refusals/passkeyErrors.js"
-import { SAMSUNG_PASS_PHONE_COPY } from "../src/refusals/refusalCopy.js"
 import { SAMSUNG_PASS_AAGUID, providerNameFor } from "../src/rules/passkeyProviders.js"
 import { FakePasskeyCeremony, type FakeCeremonyOptions } from "./support/fakePasskeyCeremony.js"
 
@@ -67,8 +66,10 @@ describe("Samsung Pass at sign-up", () => {
   it("is refused over QR before the follow-up read, pointing at the phone", async () => {
     const { ceremony, run } = create("laptop", samsungPass({ route: "cross-device" }))
     const err = await run.catch((e: unknown) => e)
-    expect(err).toBeInstanceOf(UnsupportedProviderError)
-    expect(err).toMatchObject({ providerName: PROVIDER_NAME, advice: SAMSUNG_PASS_PHONE_COPY })
+    expect(err).toMatchObject({
+      code: "passkey.providerUnsupported",
+      data: { provider: PROVIDER_NAME, advice: "samsungPass" },
+    })
     expect(ceremony.assertRequests).toHaveLength(0)
   })
 
@@ -76,15 +77,17 @@ describe("Samsung Pass at sign-up", () => {
     const { run } = create("phone", samsungPass({ route: "local", backupEligible: false }), {
       userAgent: SAMSUNG_INTERNET,
     })
-    await expect(run).rejects.toThrow(expect.objectContaining({ name: "DeviceBoundPasskeyError" }))
+    await expect(run).rejects.toThrow(expect.objectContaining({ code: "passkey.deviceBound" }))
   })
 
   it("is refused on a phone whose browser made no claims, before the follow-up read", async () => {
     const { ceremony, run } = create("phone", samsungPass({ route: "local" }))
     const err = await run.catch((e: unknown) => e)
-    expect(err).toBeInstanceOf(UnsupportedProviderError)
-    expect(err).toMatchObject({ providerName: PROVIDER_NAME })
-    expect((err as UnsupportedProviderError).advice).toBeUndefined()
+    expect(err).toMatchObject({
+      code: "passkey.providerUnsupported",
+      data: { provider: PROVIDER_NAME },
+    })
+    expect((err as WalletError).data?.advice).toBeUndefined()
     expect(ceremony.assertRequests).toHaveLength(0)
   })
 
@@ -93,8 +96,10 @@ describe("Samsung Pass at sign-up", () => {
       localCreation: { managers: ["gpm", "1password"] },
     })
     const err = await run.catch((e: unknown) => e)
-    expect(err).toBeInstanceOf(UnsupportedProviderError)
-    expect(err).toMatchObject({ providerName: PROVIDER_NAME })
-    expect((err as UnsupportedProviderError).advice).toBeUndefined()
+    expect(err).toMatchObject({
+      code: "passkey.providerUnsupported",
+      data: { provider: PROVIDER_NAME },
+    })
+    expect((err as WalletError).data?.advice).toBeUndefined()
   })
 })

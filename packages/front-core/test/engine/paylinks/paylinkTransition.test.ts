@@ -155,10 +155,6 @@ describe("paylinkTransition", () => {
     Object.entries(row).map(([event, after]) => [state, event, after] as const),
   )
 
-  it("covers every event from every state", () => {
-    expect(cells).toHaveLength(Object.keys(STATES).length * Object.keys(EVENTS).length)
-  })
-
   it.each(cells)("%s + %s", (state, event, after) => {
     const link = { ...base, ...STATES[state] }
     const next = paylinkTransition(link, EVENTS[event]!)

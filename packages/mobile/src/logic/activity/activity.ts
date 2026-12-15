@@ -1,8 +1,13 @@
-import type { ActivityItem, EngineActivity } from "@obsidion/mobile-engine/protocol"
+import type {
+  ActivityItem,
+  EngineActivity,
+  EngineSavingsLine,
+  SavingsMoveState,
+} from "@obsidion/mobile-engine/protocol"
 import type { ActivityTone, BadgeTone, IconName } from "@obsidion/mobile-ds"
 import { signed } from "../amount/amount.ts"
 import { fill } from "../fill/fill.ts"
-import { dayLabel } from "../time/time.ts"
+import { dayLabel, rowTime } from "../time/time.ts"
 import { copy } from "./activity.copy.ts"
 
 type Of<K extends ActivityItem["kind"]> = Extract<ActivityItem, { kind: K }>
@@ -24,13 +29,51 @@ export function groupByDay(
   return [...groups]
 }
 
-/** The web wallet's Activity filters. An unpaid request moves no funds, so it is neither way. */
+/**
+ * The Activity page's filters. An unpaid request moves no funds, so it is neither way. Pending also
+ * holds the open paylinks. Failed is a row drawn as failed, such as an expired paylink or a deposit
+ * that needs recovery, or a transaction that failed, such as a withdrawal whose money came back.
+ */
 export function matches(item: ActivityItem, filter: ActivityFilter): boolean {
   const unpaid = item.kind === "request" && !item.paid
   if (filter === "Sent") return item.direction === "out" && !unpaid
   if (filter === "Received") return item.direction === "in" && !unpaid
-  if (filter === "Pending") return item.pending
+  if (filter === "Pending") return item.pending || openPaylink(item)
+  if (filter === "Failed")
+    return rowView(item).status?.tone === "failed" || ("state" in item && item.state === "failed")
+  if (filter === "Savings") return item.kind === "savingsMove"
   return true
+}
+
+/**
+ * Whether `item` is a paylink this account made that is still open: whoever holds its link can
+ * claim it, or the account can take it back.
+ */
+export function openPaylink(item: ActivityItem): boolean {
+  return (
+    item.kind === "paylink" &&
+    item.created &&
+    item.state !== "failed" &&
+    (item.url !== undefined || item.cancellable === true)
+  )
+}
+
+/**
+ * The Activity page's first `limit` rows for `filter`, under their labels: by day, except that
+ * Pending lists the open paylinks first, in a group of their own.
+ */
+export function activityGroups(
+  items: readonly ActivityItem[],
+  filter: ActivityFilter,
+  limit: number,
+  now: number,
+): [string, ActivityItem[]][] {
+  const shown = items.filter((item) => matches(item, filter))
+  if (filter !== "Pending") return groupByDay(shown.slice(0, limit), now)
+  const open = shown.filter(openPaylink).slice(0, limit)
+  const rest = shown.filter((item) => !openPaylink(item)).slice(0, limit - open.length)
+  const first: [string, ActivityItem[]][] = open.length > 0 ? [[copy.openPaylinks, open]] : []
+  return [...first, ...groupByDay(rest, now)]
 }
 
 export interface Badge {
@@ -50,6 +93,10 @@ const TONES: Readonly<Record<string, BadgeTone>> = {
   "Refunded": "cancelled",
   "Pending": "pending",
   "Releasing": "pending",
+  "Moving to Savings": "pending",
+  "Moving to Main Account": "pending",
+  "Switching": "pending",
+  "Delayed": "pending",
   "Swapping": "pending",
   "Awaiting funds": "pending",
   "Receiving": "pending",
@@ -88,16 +135,22 @@ export const figure = (item: ActivityItem): string => item.amount.replace(/^[+-]
 
 /**
  * The figure with the sign of the way the item's money moves the balance, as its row and sheet show
- * it: a pending, failed or cancelled item and an unpaid request keep it (Théo, 2026-12-04).
+ * it: a pending, failed or cancelled item and an unpaid request keep it (Théo, 2026-12-04). A switch
+ * between two vaults moves nothing in or out of the balance, so it keeps the page's unsigned figure.
  */
-export const signedFigure = (item: ActivityItem): string => signed(item.amount, item.direction)
+export const signedFigure = (item: ActivityItem): string =>
+  item.kind === "savingsMove" && item.move === "switch"
+    ? item.amount
+    : signed(item.amount, item.direction)
 
 export interface RowView {
   counterparty: string
   amount: string
   status?: Badge
-  /** The row's disc. */
-  mark: { icon: IconName; tone: ActivityTone }
+  /** The row's disc, and the glyph on its corner where the item's state draws its own. */
+  mark: { icon: IconName; tone: ActivityTone; badge?: IconName }
+  /** The figure is struck out: its money never moved. Absent, a failed item's is. */
+  struck?: boolean
   /** Whoever the funds moved with, or the item's glyph: what its detail sheet shows over its title. */
   avatar: { name: string } | { icon: IconName }
 }
@@ -118,6 +171,52 @@ function markOf(item: ActivityItem, status: Badge | undefined): RowView["mark"] 
   return { icon, tone: item.direction === "in" ? "credit" : "debit" }
 }
 
+/** A Savings move's state that draws its own glyph on the disc's corner, as Paper's frames do. */
+const MOVE_BADGES: Partial<Record<SavingsMoveState, IconName>> = {
+  delayed: "clock",
+  stranded: "alert",
+}
+
+/**
+ * A Savings move's row, past the web's badges: a landed move reads Moved, and one that needs recovery
+ * keeps its figure whole, since its money left.
+ */
+function moveView(item: Of<"savingsMove">, mark: RowView["mark"]): Omit<RowView, "counterparty"> {
+  const status = badge(item.label) ?? (item.state === "done" ? moved : undefined)
+  const glyph = MOVE_BADGES[item.state]
+  return {
+    amount: signedFigure(item),
+    status,
+    mark: glyph ? { ...mark, badge: glyph } : mark,
+    ...(item.state === "stranded" && { struck: false }),
+    avatar: { icon: mark.icon },
+  }
+}
+
+/** A landed move's word, Paper's: the web's row shows none. */
+const moved: Badge = { label: copy.moved, tone: "paid" }
+
+/**
+ * A move's row on the Savings page: its title and figure from Savings' side, and its disc pointing
+ * the way its money moves Savings.
+ */
+export function savingsRowView(item: Of<"savingsMove">): RowView {
+  const { mark } = rowView(item)
+  const into = item.move === "in"
+  const view = moveView(item, {
+    ...mark,
+    ...(item.move !== "switch" && { icon: into ? "arrow-down-left" : "arrow-up-right" }),
+    ...((mark.tone === "credit" || mark.tone === "debit") && {
+      tone: into ? "credit" : "debit",
+    }),
+  })
+  return { ...view, counterparty: item.savings.title, amount: item.savings.amount }
+}
+
+/** The line under a row's name, after its status: a moving move's time left, else when it happened. */
+export const rowWhen = (item: ActivityItem, now: number): string =>
+  (item.kind === "savingsMove" && item.state === "moving" && item.eta) || rowTime(item.ts, now)
+
 /** The badge of a deposit that registered the account's @tag, while no state of its own shows. */
 const registered: Badge = { label: copy.registration, tone: "paid" }
 
@@ -125,7 +224,7 @@ const registered: Badge = { label: copy.registration, tone: "paid" }
 export function rowView(item: ActivityItem): RowView {
   const counterparty = item.title
   const amount = signedFigure(item)
-  const view = ((): Omit<RowView, "mark"> => {
+  const view = ((): Omit<RowView, "mark"> & Partial<Pick<RowView, "mark">> => {
     switch (item.kind) {
       case "transfer":
         return {
@@ -150,18 +249,13 @@ export function rowView(item: ActivityItem): RowView {
           status: badge(item.label) ?? (item.tag ? registered : undefined),
           avatar: { icon: "arrow-down-circle" },
         }
-      case "tagPurchase":
-        return {
-          counterparty,
-          amount,
-          status: { label: fill(copy.tag, { tag: item.tag }), tone: "paid" },
-          avatar: { icon: "at" },
-        }
       case "withdrawal":
         return { counterparty, amount, status: badge(item.label), avatar: { icon: "wallet" } }
+      case "savingsMove":
+        return { counterparty, ...moveView(item, markOf(item, badge(item.label))) }
     }
   })()
-  return { ...view, mark: markOf(item, view.status) }
+  return { mark: markOf(item, view.status), ...view }
 }
 
 export interface SheetHead {
@@ -169,11 +263,20 @@ export interface SheetHead {
   subtitle?: string
 }
 
-/** A detail sheet's title and the line under it, as the web wallet's transaction detail. */
-export function sheetHead(item: ActivityItem): SheetHead {
+/**
+ * A detail sheet's title and the line under it, as the web wallet's transaction detail. A move
+ * between the wallet and Savings names its vault from `vaults`, Savings' lines.
+ */
+export function sheetHead(
+  item: ActivityItem,
+  vaults: readonly EngineSavingsLine[] = [],
+): SheetHead {
   if (item.kind === "deposit" && item.tag) return { title: item.title, subtitle: copy.registration }
-  if (item.kind === "tagPurchase")
-    return { title: item.title, subtitle: fill(copy.subtitle, { tag: item.tag }) }
+  if (item.kind === "savingsMove") {
+    const vault = item.move !== "switch" && vaults.find((line) => line.id === item.vault)?.name
+    const route = item.move === "in" ? copy.route.in : copy.route.out
+    return { title: item.title, ...(vault && { subtitle: fill(route, { vault }) }) }
+  }
   if (item.kind === "deposit" || item.kind === "request") return { title: item.title }
   if (item.kind === "withdrawal")
     return {

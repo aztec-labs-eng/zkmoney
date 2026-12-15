@@ -6,8 +6,11 @@ import type { AztecPaymentRequestContent } from "@obsidion/sdk"
 
 /** Store writes the receiver needs. */
 export interface RequestStoreWrites {
-  /** Insert incoming row; `inserted: false` = duplicate `requestId`. */
-  addIncomingRequest(input: IncomingRequestInput): Promise<{ inserted: boolean }>
+  /**
+   * Insert incoming row; `inserted: false` = duplicate `requestId`, or with `overBudget` a request
+   * too old for the stored-request budgets to keep.
+   */
+  addIncomingRequest(input: IncomingRequestInput): Promise<{ inserted: boolean; overBudget?: true }>
   /** The payer turned the request down; `applied: false` = missing row or not pending. */
   decline(requestId: string): Promise<{ applied: boolean }>
   /**
@@ -20,6 +23,18 @@ export interface RequestStoreWrites {
    * request of theirs, or none sent before `at`.
    */
   remind(requestId: string, requesterTag: string, at: number): Promise<{ applied: boolean }>
+  /**
+   * An outgoing request's payer said they paid with pay method `method`, which marks a plain
+   * request paid and leaves a split share to its requester; `applied: false` = missing row, not a
+   * pending outgoing request the feed lists, or already claimed. `sentAt` dates the claim.
+   */
+  claimPaidAnotherWay(
+    requestId: string,
+    method: number,
+    sentAt: number | undefined,
+  ): Promise<{ applied: boolean }>
+  /** A split share's payer was shown `sipaAddress`; `applied: false` = nothing changed. */
+  setDepositAddress(requestId: string, sipaAddress: string): Promise<{ applied: boolean }>
   /** Row lookup for the binding gate. Required when a binding resolver is wired. */
   findById?(requestId: string): Promise<StoredRequestView | null>
 }
@@ -28,10 +43,7 @@ export interface RequestStoreWrites {
 export interface StoredRequestView {
   contactTag: string
   direction: "outgoing" | "incoming"
-  /** Display amount when atomic fields are absent. */
-  amount?: number
-  amountAtomic?: string
-  tokenDecimals?: number
+  amountAtomic: string
   tokenAddress?: string
 }
 
@@ -51,7 +63,7 @@ export interface RequestSenderPolicy {
 /** Fields for an incoming request row. */
 export interface IncomingRequestInput {
   requestId: string
-  /** Requester's Aztec tag (payee / contact key). */
+  /** Requester's Aztec tag (payee / contact key), normalized. */
   requesterTag: string
   /** Raw amount in base units; `"0"` = any amount. */
   amountAtomic: string
@@ -61,6 +73,8 @@ export interface IncomingRequestInput {
   networkId: string
   note?: string
   expiresAt?: number
+  /** The payer's share of a split bill. */
+  splitShare?: boolean
   /** When the requester sent the message (ms), from the XMTP envelope. */
   sentAt?: number
 }
@@ -90,6 +104,10 @@ export type RequestIgnoreReason =
   | "sender-binding-mismatch"
   /** The sender policy refused the requester. */
   | "sender-not-admitted"
+  /** The requester tag is not one the wallet can claim or look up. */
+  | "invalid-requester-tag"
+  /** Older than every request the stored-request budgets keep. */
+  | "over-budget"
 
 export type RequestDeferReason =
   | "store-write-failure"

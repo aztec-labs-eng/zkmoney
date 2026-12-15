@@ -2,7 +2,7 @@ import XCTest
 
 @testable import WalletEngine
 
-/// The look the app's Settings picked, as the phone keeps it (docs/mobile/README.md, "Settings").
+/// The look the app's Settings picked, as the phone keeps it (internal-docs/mobile/README.md, "Settings").
 /// The rules are the same on Android (`AppearanceChoiceTest.kt`).
 final class AppearanceChoiceTests: XCTestCase {
   func testALaunchTakesTheThemeTheChoiceForces() {

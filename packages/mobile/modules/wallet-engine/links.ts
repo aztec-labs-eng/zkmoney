@@ -6,7 +6,7 @@ type Events = {
 }
 
 /**
- * The links the phone opens the app with, which only the wallet page reads (docs/mobile/README.md,
+ * The links the phone opens the app with, which only the wallet page reads (internal-docs/mobile/README.md,
  * "Links"). The native module holds the link that arrived last until the page answers it, then the
  * one the page answered until `done` or `openInBrowser`.
  */

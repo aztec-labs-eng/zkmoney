@@ -8,8 +8,8 @@ import { ReportAction } from "../ReportAction/ReportAction"
 import { copy } from "./WayInNotice.copy"
 
 /**
- * Wallet's notice on the way in: one tile that changes in place from the boot to the first balance.
- * A boot that failed offers Report.
+ * The way in's notice on Accounts and Wallet: one tile that changes in place from the boot to the
+ * first balance. The welcome shows a boot in trouble with it too. A boot that failed offers Report.
  */
 export function WayInNotice({ notice, reports }: { notice: WalletNotice; reports: Reports }) {
   const props = propsOf(notice)
@@ -40,13 +40,8 @@ function propsOf(notice: WalletNotice): NoticeProps {
         title: failureWords(notice.failure, failureCopy),
         body: copy.retrying,
       }
-    case "passkey":
-      return {
-        icon: "key",
-        busy: true,
-        title: copy.passkey,
-        ...(notice.starting && { body: copy.passkeyStarting }),
-      }
+    case "creating":
+      return { icon: "info", busy: true, title: copy.creating, body: copy.confirmed }
     case "finding":
       return notice.slow
         ? {
@@ -77,7 +72,10 @@ function propsOf(notice: WalletNotice): NoticeProps {
         icon: "hourglass",
         busy: true,
         title: copy.syncing,
-        ...(notice.elapsedMs !== undefined && { aside: elapsed(notice.elapsedMs), body: copy.longSync }),
+        ...(notice.elapsedMs !== undefined && {
+          aside: elapsed(notice.elapsedMs),
+          body: copy.longSync,
+        }),
       }
   }
 }

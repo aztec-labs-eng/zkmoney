@@ -1,9 +1,12 @@
 import type { UnlockMethod } from "../../logic/engineClient/engineClient"
 
-/** `{tag}` is a tag without its @. */
+/**
+ * The way in's words: the welcome screen's (src/views/WelcomeScreen/) and the sheets that rise over
+ * it. `{tag}` is a tag without its @.
+ */
 export const copy = {
   welcomeBack: "Welcome back, @{tag}",
-  logInLine: "With the passkey on this phone",
+  logInLine: "Log in with the passkey on this phone",
   logInAs: "Log in as @{tag}",
   /** Welcome back's button that asks again, by how the phone checks its owner. */
   unlock: {
@@ -23,6 +26,8 @@ export const copy = {
     touchID: "Log in with your passkey once to unlock with Touch ID again.",
     biometrics: "Log in with your passkey once to unlock with fingerprint or face again.",
   } satisfies Record<UnlockMethod["kind"], string>,
+  /** Welcome back's line after the phone ended the wallet twice while the account opened. */
+  stoppedLine: "Your wallet failed to sync twice. Please try again.",
   /** Any passkey of the domain, on this phone or another device. */
   anotherPasskey: "Use another passkey",
   /** The accounts the phone remembers, the last used first. */
@@ -43,19 +48,28 @@ export const copy = {
     cancel: "Cancel",
   },
   closed: "You closed the passkey prompt.",
-  /** passkey-web's title for NoWalletForPasskeyError; the line under it is the error's own words. */
+  /** The title of the `passkey.noWallet` refusal; the line under it is the refusal's own words. */
   noWallet: "No wallet for this passkey",
+  /**
+   * Proposed copy, pending review. The passkey's account is still on the previous version of
+   * zk.money, which only the web wallet upgrades.
+   */
+  notUpgraded: {
+    title: "Upgrade your account",
+    line: "Your account is on an old version of zk.money. Log in on the web to upgrade it. Once complete, log in here again.",
+    open: "Open zk.money",
+  },
   tryAgain: "Try again",
-  /** The landing's title and lead, over a phone that remembers no account. */
+  /** The welcome's title and lead, on a phone that remembers no account. */
   title: "Money that moves privately",
-  lead: "Pay, get paid and save onchain. Your balance and transactions are private by default.",
+  lead: "Send, receive and save. Your balance and activity are private by default.",
   logIn: "Log in",
   create: "Create an account",
   noPasskey: "No zk.money passkey on this phone",
   noPasskeyLine: "Use a passkey saved on another device, or create an account.",
   otherDevice: "Use another device",
-  terms: "TERMS AND CONDITIONS",
-  privacy: "PRIVACY POLICY",
+  terms: "Terms and conditions",
+  privacy: "Privacy policy",
   /** A build with no way to ask for a passkey. */
   unavailable: "This build can't ask for a passkey yet.",
   /** A development build that signs in with a test passkey's recorded answer. */
@@ -74,6 +88,12 @@ export const copy = {
     cancel: "Cancel",
     wrong: "That isn't this account's @tag.",
   },
+  /** A sign-up that failed before the phone saved its passkey. */
+  signUpFailed: "We couldn't create your account.",
+  /** A sign-up that failed after the phone saved its passkey, which the next try reuses. */
+  signUpSaved: "Your passkey is saved, but we couldn't finish your account.",
+  /** Back to Welcome back from the first run the person chose there. */
+  back: "Back",
   /** The demo's link, when the way in offers one in place of the hold on the title. */
   demo: "Try the demo",
   /** After a sign-out whose delete failed. */

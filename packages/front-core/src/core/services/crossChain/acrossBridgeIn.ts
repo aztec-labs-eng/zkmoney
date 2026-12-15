@@ -12,7 +12,7 @@ import {
   type Address,
   type Hex,
 } from "viem"
-import { WalletError } from "../../../engine/errors"
+import { diagnosticText, WalletError } from "../../../engine/errors"
 import type {
   BridgeInDeposit,
   BridgeInDepositLookup,
@@ -499,17 +499,19 @@ export class AcrossBridgeIn implements BridgeInProvider, BridgeInDepositLookup {
   /** `undefined` on 404, which Across answers for a deposit it has not indexed yet. */
   private async get(path: string, name: string): Promise<unknown> {
     const response = await this.fetchImpl(`${this.apiUrl}${path}`, {
+      // eslint-disable-next-line local/timer-in-view -- ZKM-1988
       signal: AbortSignal.timeout(TIMEOUT_MS),
     })
     if (response.status === 404 && name === "deposit status") return undefined
     if (!response.ok) {
       // eslint-disable-next-line local/no-swallow -- ZKM-1988
-      const { code, message } = (await response.json().catch(() => ({}))) as AcrossError
+      const refusal = (await response.json().catch(() => ({}))) as AcrossError
       const status = String(response.status)
+      const text = "message" in refusal ? diagnosticText(refusal) : ""
       throw new WalletError(
-        code === "AMOUNT_TOO_LOW" ? "bridge.belowFee" : "unknown",
-        `Across ${name} returned ${status}${message ? `: ${message}` : ""}`,
-        { data: { status, message: message ?? "" } },
+        refusal.code === "AMOUNT_TOO_LOW" ? "bridge.belowFee" : "unknown",
+        `Across ${name} returned ${status}${text ? `: ${text}` : ""}`,
+        { data: { status } },
       )
     }
     return response.json()

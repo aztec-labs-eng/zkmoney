@@ -1,4 +1,4 @@
-// The paylink the app opened last, as the claim sheet reads it, and its claim (docs/mobile/README.md,
+// The paylink the app opened last, as the claim sheet reads it, and its claim (internal-docs/mobile/README.md,
 // "Claiming a paylink"). The fragment stays in here: the view carries only what the reads found.
 import {
   WALLET_TOKEN_SYMBOL,
@@ -141,7 +141,8 @@ export function linkClaimView(
       }),
     ...(link?.senderTag && { senderTag: link.senderTag }),
     ...(link?.memo && { memo: link.memo }),
-    status: link?.status ?? "unclaimed",
+    // A link in a token no deployment lists can't be claimed, so the sheet shows it as retired.
+    status: link?.status === "unrecognized" ? "retired" : link?.status ?? "unclaimed",
     ...(wait === 0 && { open: true as const }),
     ...(time && wait != null && wait > 0 && { opensAt: openingBlockAt(time, wait, grid) }),
     ...(time && until != null && { closesAt: toSecond(time.at + (until - time.seconds) * 1000) }),
@@ -155,9 +156,8 @@ const lookUp = (page: MobilePage, seed: Uint8Array, signal: AbortSignal) =>
   lookUpShortLink(
     page,
     seed,
-    async (linkSeed, s) => {
-      const wallet = await page.wallet.ready(s)
-      const contractService = await page.contractService.ready(s)
+    { wallet: page.wallet, contractService: page.contractService },
+    async (linkSeed, _signal, { wallet, contractService }) => {
       const params = await resolveShortPaylink({ node: wallet.node, contractService }, linkSeed)
       return params && encodePaylinkInline(params)
     },

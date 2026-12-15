@@ -161,6 +161,36 @@ describe("profile mode", () => {
     expect((await listing(["fea-sky-v6"])).config.holdings).toEqual(["fea-sky-v6"])
   })
 
+  it("carries the version's investing assets and their words, and none where it lists none", async () => {
+    const bare = (await boot(PROFILE_ENV, serve(sandboxProfile()))).config
+    expect([bare.invest, bare.investCopy]).toEqual([undefined, {}])
+    const profile = sandboxProfile()
+    const weth = {
+      id: "weth",
+      portal: "0x5e6142c98d83c8d14b09668d90583e940a646458",
+      base: PORTAL,
+      conversion: "UniswapV3",
+      price: { kind: "chainlink", feed: "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419" },
+      path: [{ fee: 500, token: "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" }],
+    }
+    const words = {
+      name: "Ethereum",
+      symbol: "ETH",
+      about: "Ether",
+      priceFrom: "Chainlink",
+      risk: "High",
+    }
+    Object.assign(profile.versions["0.0.1"], {
+      portals: { main: [PORTAL], savings: [], invest: [weth] },
+      invest: ["weth"],
+      investCopy: { weth: words },
+    })
+    const { config } = await boot(PROFILE_ENV, serve(profile))
+    expect(config.portals?.invest).toEqual([weth])
+    expect(config.invest).toEqual(["weth"])
+    expect(config.investCopy).toEqual({ weth: words })
+  })
+
   it("exposes the version's assets, and none where the document lists none", async () => {
     expect((await boot(PROFILE_ENV, serve(sandboxProfile()))).config.assets).toEqual([])
     const profile = sandboxProfile()
@@ -215,22 +245,6 @@ describe("profile mode", () => {
     expect(result.config.oxideProfile).toEqual(pointer)
     expect(result.contractServiceOptions.oxideEnvProfile).toEqual(pointer)
     expect(result.contractServiceOptions.config?.oxide).toEqual(pointer)
-  })
-
-  it("VITE_OXIDE_* env keys do not move the pointer", async () => {
-    const result = await boot(
-      {
-        ...PROFILE_ENV,
-        VITE_OXIDE_MANIFEST_URL: "http://env-oxide.test/dev.json",
-        VITE_OXIDE_PORTAL: "0x" + "1".repeat(40),
-        VITE_OXIDE_EXPECTED_GIT_SHA: "f".repeat(40),
-      },
-      serve(sandboxProfile()),
-    )
-
-    const pointer = { manifestUrl: "http://profile-oxide.test/sandbox.json", portal: PORTAL }
-    expect(result.config.oxideProfile).toEqual(pointer)
-    expect(result.contractServiceOptions.oxideEnvProfile).toEqual(pointer)
   })
 })
 
@@ -336,8 +350,8 @@ describe("boot failures are fatal — never a silent registry fallback", () => {
 })
 
 /**
- * `vercel-build-deploy.sh` writes every allow-listed key into `.env.production` whether or not the
- * operator set it, so a deployed bundle sees `""` where a test would naturally pass `undefined`.
+ * Builds can contain explicit empty strings for endpoint overrides. This verifies they fall back
+ * to the endpoints from the profile.
  */
 describe("a deployed bundle's empty-string env", () => {
   const DEPLOYED = {
@@ -500,7 +514,10 @@ describe("a host-supplied profile URL", () => {
       const fetchImpl = refuse()
       await expect(
         resolveBootConfig({ env: TESTNET_ENV, fetchImpl, runtime: { configProfileUrl: url } }),
-      ).rejects.toThrow(/zk\.money Desktop is refused: .*(profiles\/<generation>|plain HTTPS)/)
+      ).rejects.toMatchObject({
+        code: "config.invalid",
+        cause: { message: expect.stringMatching(/profiles\/<generation>|plain HTTPS/) },
+      })
       expect(fetchImpl).not.toHaveBeenCalled()
     })
 

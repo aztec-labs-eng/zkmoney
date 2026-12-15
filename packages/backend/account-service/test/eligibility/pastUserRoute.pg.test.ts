@@ -8,10 +8,13 @@ import { resolve } from "node:path"
 import express, { type Express } from "express"
 import { afterAll, beforeEach, describe, expect, it } from "vitest"
 import { privateKeyToAccount } from "viem/accounts"
-import type { Hex } from "viem"
+import { parseSignature, serializeSignature, type Hex } from "viem"
+import { ELIGIBILITY_SIGN_MESSAGE } from "@obsidion/core/constants"
 
 import { createPool } from "../../src/db/pool.js"
 import { PgEligibilityClaimStore } from "../../src/eligibility/PgEligibilityClaimStore.js"
+import { PgPastUserLinkStore } from "../../src/eligibility/PgPastUserLinkStore.js"
+import { signatureNullifier } from "../../src/eligibility/signatureNullifier.js"
 import { PAST_USER_PREIMAGE, createPastUserRouter } from "../../src/eligibility/router.js"
 import { HttpError } from "../../src/httpError.js"
 import { PgNamePolicyStore } from "../../src/stores/PgNamePolicyStore.js"
@@ -33,7 +36,27 @@ const pool = createPool()
 const store = new PgEligibilityClaimStore(pool)
 const policy = new PgNamePolicyStore(pool)
 
-function buildApp(configuredRoot: Hex = root): Express {
+const links = new PgPastUserLinkStore(pool, randomBytes(32))
+const LINK = `https://zk.money/p#past-user-${"x".repeat(40)}`
+const OTHER_LINK = `https://zk.money/p#past-user-${"y".repeat(40)}`
+/** The key whose signature the fixture's proof was made from (the sdk eligibility test's). */
+const pastUser = privateKeyToAccount(`0x${"11".repeat(32)}` as Hex)
+const SIGNATURE = await pastUser.signMessage({ message: ELIGIBILITY_SIGN_MESSAGE })
+const SECP256K1_N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n
+/** The other valid form of `SIGNATURE`, with `s` replaced by `n - s`. */
+const HIGH_S = (() => {
+  const { r, s, yParity } = parseSignature(SIGNATURE)
+  return serializeSignature({
+    r,
+    s: `0x${(SECP256K1_N - BigInt(s)).toString(16)}`,
+    yParity: yParity ^ 1,
+  })
+})()
+
+function buildApp(
+  configuredRoot: Hex = root,
+  linkStore: Pick<PgPastUserLinkStore, "assign"> | null = links,
+): Express {
   const app = express()
   app.use(express.json({ limit: "200kb" }))
   app.use(
@@ -41,7 +64,12 @@ function buildApp(configuredRoot: Hex = root): Express {
     createPastUserRouter(
       { testMode: false, verifiers: [new BootstrapKeyCredential()] },
       disabledLimiters().pastUser,
-      { root: configuredRoot, store },
+      {
+        root: configuredRoot,
+        store,
+        listed: async (address) => address === pastUser.address,
+        ...(linkStore ? { links: linkStore } : {}),
+      },
     ),
   )
   return app
@@ -107,6 +135,99 @@ describe("POST /domain/eligibility/claim", () => {
   }, 60_000)
 })
 
+/** No proof and no key: the plain signature is the whole credential. */
+async function link(base: string, signature: Hex = SIGNATURE) {
+  const res = await fetch(`${base}/domain/eligibility/link`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ signature }),
+  })
+  return { status: res.status, json: (await res.json()) as Record<string, unknown> }
+}
+
+describe("signatureNullifier", () => {
+  it("is the nullifier the circuit returned for the fixture's signature", async () => {
+    expect(await signatureNullifier(SIGNATURE)).toBe(BigInt(nullifier))
+  })
+})
+
+describe("POST /domain/eligibility/link", () => {
+  beforeEach(async () => {
+    await pool.query("TRUNCATE eligibility_claims, entitlements, past_user_links")
+  })
+  afterAll(async () => {
+    await pool.query("TRUNCATE past_user_links")
+  })
+
+  it("hands the address one link, the same one each time, and spends nothing", async () => {
+    await links.importLinks([LINK, OTHER_LINK])
+    await withServer(buildApp(), async (base) => {
+      const first = await link(base)
+      expect(first).toEqual({ status: 200, json: { link: expect.any(String) } })
+      expect(await link(base)).toEqual(first)
+      expect(await claim(base, bootstrap)).toEqual({ status: 200, json: { status: "created" } })
+      // The claim spent the proof: the same link comes back, now marked spent.
+      expect(await link(base)).toEqual({ status: 200, json: { ...first.json, spent: true } })
+    })
+    expect(await links.counts()).toEqual({ remaining: 1, total: 2 })
+  }, 60_000)
+
+  it("hands a link to an address whose signature the campaign spent, in either form", async () => {
+    await links.importLinks([LINK])
+    expect(await store.importClaims([{ category: 1, nullifier: BigInt(nullifier) }])).toBe(1)
+    await withServer(buildApp(), async (base) => {
+      expect(await link(base)).toEqual({ status: 200, json: { link: LINK, spent: true } })
+      expect(await link(base, HIGH_S)).toEqual({ status: 200, json: { link: LINK, spent: true } })
+    })
+  }, 60_000)
+
+  it.each([
+    ["an address off the list", "past_user_not_listed", 404],
+    ["a signature that recovers no address", "past_user_invalid", 400],
+  ])(
+    "refuses %s, handing no link",
+    async (_, error, status) => {
+      await links.importLinks([LINK])
+      const signature =
+        error === "past_user_not_listed"
+          ? await stranger.signMessage({ message: ELIGIBILITY_SIGN_MESSAGE })
+          : (`0x${"00".repeat(65)}` as Hex)
+      await withServer(buildApp(), async (base) => {
+        expect(await link(base, signature)).toEqual({
+          status,
+          json: expect.objectContaining({ error }),
+        })
+      })
+      expect(await links.counts()).toEqual({ remaining: 1, total: 1 })
+    },
+    60_000,
+  )
+
+  const failing = {
+    assign: async () => {
+      throw new Error("database down")
+    },
+  }
+  it.each([
+    ["the supply is empty", links],
+    ["no link store is set", null],
+  ])(
+    "answers no link when %s",
+    async (_, linkStore) => {
+      await withServer(buildApp(root, linkStore), async (base) => {
+        expect(await link(base)).toEqual({ status: 200, json: {} })
+      })
+    },
+    60_000,
+  )
+
+  it("fails the request when the link store fails", async () => {
+    await withServer(buildApp(root, failing), async (base) => {
+      expect((await link(base)).status).toBe(500)
+    })
+  }, 60_000)
+})
+
 const NAME = `0x${"ab".repeat(32)}` as Hex
 const sha = (token: string) => createHash("sha256").update(token, "utf8").digest()
 const nullifierBytes = (n: bigint) => Buffer.from(n.toString(16).padStart(64, "0"), "hex")
@@ -144,8 +265,10 @@ function buildGrantApp(): Express {
       {
         root,
         store,
+        listed: async (address) => address === pastUser.address,
         mintGrant,
         revokeGrant: (nameHash, n) => policy.revokeEarnedGrant(nameHash, nullifierBytes(n)),
+        holdsGrant: (nameHash, n) => policy.holdsEarnedGrant(nameHash, nullifierBytes(n)),
         assertGrantable: async (nameHash) => {
           const open = await policy.checkAvailability(nameHash, Math.floor(Date.now() / 1000))
           if (open.status !== "available") throw new HttpError(409, "this name is not available")
@@ -206,6 +329,15 @@ describe("POST /domain/eligibility/grant", () => {
       expect(await bind(again.json.grantToken)).toBe("earned")
       // Spent on the name, the grant is not re-issued.
       expect((await grant(base, NAME)).status).toBe(409)
+    })
+  }, 60_000)
+
+  it("reports the proof spent only once the grant it holds on a tag is spent", async () => {
+    await withServer(buildGrantApp(), async (base) => {
+      expect((await grant(base, NAME)).status).toBe(200)
+      expect(await link(base)).toEqual({ status: 200, json: {} })
+      await pool.query("UPDATE name_grants SET used_at = now(), used_by = 'bootstrap-key:x'")
+      expect(await link(base)).toEqual({ status: 200, json: { spent: true } })
     })
   }, 60_000)
 
