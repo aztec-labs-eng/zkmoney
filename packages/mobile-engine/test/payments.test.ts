@@ -162,7 +162,7 @@ describe("a request link", () => {
     expect(asked.expiresAt).toBeGreaterThan(NOW + 6 * DAY * 1000)
   })
 
-  it("keeps the request before giving out its link, so Activity lists it", async () => {
+  it("keeps the request before giving out its link, out of Activity until it is handed out", async () => {
     const { made, requests } = payments()
     const { url } = await made.createRequestLink({ amount: "2.5" })
     const [kept] = await requests.all()
@@ -172,10 +172,11 @@ describe("a request link", () => {
       direction: "outgoing",
       status: "pending",
       amountAtomic: "2500000",
+      unlisted: true,
     })
   })
 
-  it("drops from Activity the link a newer one replaces as the person types", async () => {
+  it("cancels the link a newer one replaces as the person types", async () => {
     const { made, requests } = payments()
     const first = packet((await made.createRequestLink({ amount: "2" })).url).requestId
     const second = packet((await made.createRequestLink({ amount: "2.5" })).url).requestId
@@ -218,13 +219,13 @@ describe("handing out a request link", () => {
   const seedOf = (url: string) => decodeLinkFragment(url.slice(url.indexOf("#") + 1))?.seed
 
   /** Payments over `chain`'s short links, with Receive's link made and the app reading it. */
-  async function shown(chain = announcing()) {
-    const { made } = payments({ shortLink: chain.shortLink })
+  async function shown(chain = announcing(), amount = "2.5") {
+    const { made, requests } = payments({ shortLink: chain.shortLink })
     const seen: (RequestLinkShare | undefined)[] = []
     made.requestLink.subscribe(() => seen.push(made.requestLink.get()))
-    const link = await made.createRequestLink({ amount: "2.5" })
+    const link = await made.createRequestLink({ amount })
     const share = () => made.requestLink.get()!
-    return { made, link, share, seen, ...chain }
+    return { made, link, share, seen, requests, ...chain }
   }
 
   it("holds nothing until Receive makes a link", () => {
@@ -243,6 +244,17 @@ describe("handing out a request link", () => {
     expect(made.shareRequestLink(link.id).url).toBe(url)
     expect(announced.map((key) => key.seed)).toEqual([seedOf(url)])
   })
+
+  it.each(["2.5", ""])(
+    "lists the request for %j in Activity once its link is handed out",
+    async (amount) => {
+      const { made, link, requests } = await shown(announcing(), amount)
+      const row = async () => (await requests.all()).find((r) => r.id === link.id)
+      expect((await row())?.unlisted).toBe(true)
+      made.shareRequestLink(link.id)
+      await vi.waitFor(async () => expect((await row())?.unlisted).toBe(false))
+    },
+  )
 
   it("keeps the code on the full link while the short one publishes, and moves it once in a block", async () => {
     const { made, link, share, land } = await shown()

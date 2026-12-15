@@ -10,10 +10,29 @@ export function toastKey(entry: NotificationEntry): string {
 }
 
 /**
+ * A success already shown lists in the bell without a toast: the top notice says each of the user's
+ * own operations is done, and the balance shows it. A failure always toasts.
+ */
+export function selfEvidentSuccess(entry: NotificationEntry): boolean {
+  if (entry.severity !== "success") return false
+  const { about } = entry
+  switch (about.kind) {
+    case "operation":
+      return true
+    case "bridgeEnded":
+      return about.outcome === "done" && !about.migration
+    case "bridgeInEnded":
+    case "oldVersionWithdrawal":
+      return true
+    default:
+      return false
+  }
+}
+
+/**
  * Entries the bell should toast: unread, not yet shown, settled, and either first seen since
  * `since` and not in `backlog`, or seen live by this bell. A live row is status; an entry first seen
- * settled before is the backlog behind the bell. The user's own send never toasts its success: the
- * keep-open notice already said it is sent.
+ * settled before is the backlog behind the bell. A success the balance already shows never toasts.
  */
 export function freshToasts(
   entries: NotificationEntry[],
@@ -25,18 +44,17 @@ export function freshToasts(
     (e) =>
       !e.read &&
       !e.pending &&
-      !(
-        e.about.kind === "operation" &&
-        e.about.record.flow === "send" &&
-        e.severity === "success"
-      ) &&
+      !selfEvidentSuccess(e) &&
       !seen.has(toastKey(e)) &&
       ((e.firstSeenAt >= since && backlog.get(e.id) !== e.firstSeenAt) ||
         seen.has(toastKey({ ...e, pending: true }))),
   )
 }
 
-/** A bell's toasts: the listed entries' keys, the queue (head first) and whether the panel is open. */
+/**
+ * A bell's toasts: the listed entries' keys, the queue (head first), whether the panel is open and
+ * whether something else on the page holds them.
+ */
 export interface Toasts {
   /** Null until the list first hydrates. */
   seen: Set<string> | null
@@ -47,6 +65,8 @@ export interface Toasts {
   backlog: ReadonlyMap<string, number>
   queue: NotificationEntry[]
   open: boolean
+  /** The queue waits, its head unshown, while an open sheet or the keep-open notice asks first. */
+  held: boolean
 }
 
 /** The bell read its list, or its head toast has shown. */
@@ -57,6 +77,7 @@ export type ToastsEvent =
       state: ReadonlyMap<string, NotificationState>
       hydrated: boolean
       open: boolean
+      held: boolean
       since: number
     }
   | { type: "shown" }
@@ -81,6 +102,12 @@ export function toastsTransition(toasts: Toasts, event: ToastsEvent): Toasts {
   if (event.open && !toasts.open && queue.length) queue = []
   const listed = new Set(event.entries.map((e) => e.id))
   if (queue.some((e) => !listed.has(e.id))) queue = queue.filter((e) => listed.has(e.id))
-  if (seen === toasts.seen && queue === toasts.queue && event.open === toasts.open) return toasts
-  return { seen, backlog, queue, open: event.open }
+  if (
+    seen === toasts.seen &&
+    queue === toasts.queue &&
+    event.open === toasts.open &&
+    event.held === toasts.held
+  )
+    return toasts
+  return { seen, backlog, queue, open: event.open, held: event.held }
 }

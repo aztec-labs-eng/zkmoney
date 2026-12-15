@@ -300,13 +300,16 @@ class WalletEngineModule : Module() {
           runCatching { Base64.getUrlDecoder().decode(it) }.getOrNull()
             ?: throw EngineException("WalletEngineRefused", "$it is not a passkey's id in base64url.")
         }
-        val asked = PasskeyPrompt(activity()).ask(request, allowed) ?: return@withContext null
+        val onSecurityKey = allowed != null && SecurityKeyPasskeys.holds(context, allowed)
+        val asked = PasskeyPrompt(activity()).ask(request, allowed, onSecurityKey)
+          ?: return@withContext null
+        if (asked.onSecurityKey) SecurityKeyPasskeys.remember(context, asked.credential)
         host.untilLoaded()
-        val reply = host.request("signIn", asked.first)
+        val reply = host.request("signIn", asked.answer)
         // The passkey of the account the page holds signs its payments. A sign-in the page
         // refused leaves the account it held, and its passkey, as they were.
-        if (accepted(reply)) host.signer.credential = asked.second
-        remember(reply, asked.second.base64url())
+        if (accepted(reply)) host.signer.credential = asked.credential
+        remember(reply, asked.credential.base64url())
         reply
       }
     }

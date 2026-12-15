@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from "react"
-import { ComingSoonPill, Icon } from "@obsidion/web-ds"
+import { ClearButton, ComingSoonPill, Icon } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
+import { useMenuKeys } from "../useMenuKeys"
 import copy from "./PickerList.copy"
 import styles from "./PickerList.module.css"
 
@@ -10,6 +11,8 @@ export interface PickerItem {
   title: string
   /** A ticker beside the title. */
   tag?: string
+  /** Beside the title, such as a vault's rate. */
+  badge?: ReactNode
   /** One detail line: the chain and contract, or how long it takes. */
   detail?: string
   comingSoon?: boolean
@@ -17,6 +20,8 @@ export interface PickerItem {
   trailing?: ReactNode
   /** Replaces the row's `picker-{id}` test id. */
   testId?: string
+  /** Stays in the list whatever the search, such as a way to add what the search missed. */
+  pinned?: boolean
 }
 
 /** One searchable list for every chain or token pick; the chosen row carries the check. */
@@ -28,6 +33,7 @@ export function PickerList({
   section,
   label,
   inPane = false,
+  autoFocus = false,
 }: {
   items: readonly PickerItem[]
   selected?: string
@@ -40,9 +46,13 @@ export function PickerList({
   label?: string
   /** Sits in a flow's pane. */
   inPane?: boolean
+  /** The search box takes focus as the list opens, for a menu opened from a field. */
+  autoFocus?: boolean
 }) {
   const [query, setQuery] = useState("")
   const input = useRef<HTMLInputElement>(null)
+  const rows = useRef<HTMLDivElement>(null)
+  const keys = useMenuKeys(rows, { value: query, onClear: () => setQuery("") })
   // Rows fade in when the options change; the first ones arrive with the list.
   const ids = items.map((item) => item.id).join("\n")
   const [shownIds, setShownIds] = useState(ids)
@@ -54,34 +64,38 @@ export function PickerList({
   const rowClass = `zkm-btn-reset ${styles.row}${swaps ? ` ${styles.rowIn}` : ""}`
   const needle = query.trim().toLowerCase()
   const shown = needle
-    ? items.filter((item) => `${item.title} ${item.tag ?? ""}`.toLowerCase().includes(needle))
+    ? items.filter(
+        (item) => item.pinned || `${item.title} ${item.tag ?? ""}`.toLowerCase().includes(needle),
+      )
     : items
   const heading = typeof section === "function" ? section(shown.length) : section
   return (
     <div className={inPane ? `${styles.list} ${styles.pane}` : styles.list}>
       {searchLabel && (
-        <label className={styles.search}>
+        <label className={`${styles.search} zkm-field-focus`}>
           <Icon name="search" size={18} />
           <input
-            type="search"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
             placeholder={searchLabel}
             aria-label={searchLabel}
             ref={input}
+            autoFocus={autoFocus}
             value={query}
+            onKeyDown={keys}
             onChange={(event) => setQuery(event.target.value)}
           />
           {query && (
-            <button
-              type="button"
-              className={`zkm-btn-reset ${styles.clear}`}
-              aria-label={copy.clear}
+            <ClearButton
+              label={copy.clear}
+              size={14}
               onClick={() => {
                 setQuery("")
                 input.current?.focus()
               }}
-            >
-              <Icon name="x" size={12} strokeWidth={2.2} />
-            </button>
+            />
           )}
         </label>
       )}
@@ -90,7 +104,12 @@ export function PickerList({
           {fmt(copy.noResults, { query: query.trim() })}
         </p>
       ) : (
-        <div className={styles.rows} role="listbox" aria-label={label ?? heading ?? searchLabel}>
+        <div
+          ref={rows}
+          className={styles.rows}
+          role="listbox"
+          aria-label={label ?? heading ?? searchLabel}
+        >
           {heading && <span className={styles.section}>{heading}</span>}
           {shown.map((item) => (
             <button
@@ -108,6 +127,7 @@ export function PickerList({
                 <b>
                   {item.title}
                   {item.tag && <small>{item.tag}</small>}
+                  {item.badge && <span className={styles.badge}>{item.badge}</span>}
                 </b>
                 {item.detail && <small>{item.detail}</small>}
               </span>

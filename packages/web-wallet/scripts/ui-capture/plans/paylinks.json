@@ -1,0 +1,19 @@
+{
+  "scenario": "activity",
+  "bootstrap": "/paylinks?demo=activity&flowFixture=success",
+  "path": "/paylinks?demo=activity&flowFixture=success",
+  "ready": {
+    "testId": "paylinks"
+  },
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 800
+    },
+    {
+      "action": "screenshot",
+      "file": "paylinks.png",
+      "state": "Paylinks, chain time read, Cancel offered"
+    }
+  ]
+}

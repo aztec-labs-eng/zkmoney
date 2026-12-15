@@ -1,6 +1,8 @@
 /**
- * A split's link as a payer with an account opens it: it waits while their sends are unknown, and a
- * signup it hosts leaves before the page sends the new account Home.
+ * A split's link as a payer opens it. A visitor picks their name from the bill, or takes the open
+ * place by its link, or lands on its ways to pay where the list names nobody. With an account it
+ * waits while their sends are unknown, and a signup it hosts leaves before the page sends the new
+ * account Home.
  */
 import { act } from "react"
 import type { Root } from "react-dom/client"
@@ -16,6 +18,7 @@ import {
   type Transaction,
 } from "@obsidion/front-core"
 import copy from "@obsidion/wallet-features/splits/SplitLandingScreen/SplitLandingScreen.copy"
+import { fmt } from "../../../src/lib/fmt"
 import { seedOnboarded, setIdentity } from "../../support/identity"
 import { closeTestSession, pageRoot, seedDeviceKeys } from "../../support/page"
 import { testQuery } from "../../support/query"
@@ -93,6 +96,7 @@ function Signup() {
 /** Opens the split's link in a session whose two sources of sends read as given. */
 async function open(
   sources: { paying?: RecordSet<Transaction>; transfers?: RecordSet<Transaction> } = {},
+  { split = SPLIT, account = true }: { split?: Split; account?: boolean } = {},
 ) {
   const session: Session = openTestSession()
   const rows = (over?: RecordSet<Transaction>) =>
@@ -102,7 +106,7 @@ async function open(
     configurable: true,
     value: {
       ...session.page,
-      splitOf: testQuery()<[string], Split | null>("split", { load: async () => SPLIT }),
+      splitOf: testQuery()<[string], Split | null>("split", { load: async () => split }),
     },
   })
   Object.defineProperty(session, "reads", {
@@ -117,7 +121,7 @@ async function open(
           <Route path="/" element={<p data-testid="home" />} />
           <Route
             path="/split"
-            element={<SplitLandingScreen seed={SEED} account node={{} as AztecNode} />}
+            element={<SplitLandingScreen seed={SEED} account={account} node={{} as AztecNode} />}
           >
             <Route index element={<Signup />} />
           </Route>
@@ -166,4 +170,50 @@ it("sends a new account Home once, after the signup it hosts leaves", async () =
   await act(async () => (find("signup-exit") as HTMLButtonElement).click())
   expect(find("home")).not.toBeNull()
   expect(homes()).toHaveLength(1)
+})
+
+const owed = (payer: Split["shares"][number]["payer"]) =>
+  ({ payer, amountAtomic: 5n * DOLLAR, state: "owed" } as const)
+const landing = () => find("split-landing") as HTMLElement
+const back = () => document.querySelector(`[aria-label="${copy.back}"]`)
+
+it("shows a visitor the bill, who still owes, who paid, and the open place as a link", async () => {
+  const split: Split = {
+    ...SPLIT,
+    shares: [
+      owed({ name: "Bo" }),
+      { ...owed({ name: "Ada" }), state: "paid" },
+      { ...owed({ open: true }), state: "paid" },
+      owed({ open: true }),
+    ],
+  }
+  await open({}, { split, account: false })
+  const text = landing().textContent ?? ""
+  expect(text).toContain("Dinner")
+  expect(text).toContain(fmt(copy.caption, { total: "$25.00", count: 5 }))
+  expect(text).toContain(copy.paidRow)
+  expect(text).toContain(fmt(copy.requesterTag, { tag: "honk" }))
+  expect(document.querySelectorAll('[role="radio"]')).toHaveLength(1)
+  expect(button(copy.continue)?.disabled).toBe(true)
+  await act(async () => button(copy.notOnList)!.click())
+  expect(landing().dataset.step).toBe("route")
+  expect(back()).not.toBeNull()
+})
+
+it("asks a visitor to ask the requester when no place is open", async () => {
+  await open({}, { account: false })
+  expect(button(copy.notOnList)).toBeUndefined()
+  expect(landing().textContent).toContain(fmt(copy.askToAdd, { tag: "honk" }))
+})
+
+it("opens a visitor on the ways to pay where the list names nobody, with no way back", async () => {
+  const split: Split = { ...SPLIT, shares: [owed({ open: true }), owed({ open: true })] }
+  await open({}, { split, account: false })
+  expect(landing().dataset.step).toBe("route")
+  const text = landing().textContent ?? ""
+  expect(text).toContain("$5.00")
+  expect(text).toContain(fmt(copy.yourShareOf, { note: "Dinner" }))
+  expect(text).toContain(copy.howToPay)
+  expect(text).not.toContain("honk")
+  expect(back()).toBeNull()
 })
