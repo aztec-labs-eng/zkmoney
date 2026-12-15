@@ -148,7 +148,7 @@ export async function seedInvest(session: Session): Promise<void> {
     withdrawals.create({
       localId: built.withdrawalLocalId!,
       networkId: ROLLUP,
-      recipient: INVEST_ASSET.trade!.executor.address,
+      recipient: INVEST_ASSET.trade!.executor.address as Address,
       amount: formatUnits(built.amount, 18),
       rawAmount: built.amount.toString(),
       tokenSymbol: built.direction === "in" ? "DAI" : "WETH",
