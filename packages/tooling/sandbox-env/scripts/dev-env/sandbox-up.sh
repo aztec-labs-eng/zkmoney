@@ -45,11 +45,10 @@ REPO_ROOT="$(cd "$HERE/../../../../.." && pwd)"
 . "$HERE/lib.sh"
 
 VENDOR_YP="$REPO_ROOT/vendor/oxide/yarn-project"
-# The node runs the toolchain that `update-versions` pins, as bootstrap-worktree.sh installs it. CI exports it
-# as AZTEC_VERSION. @aztec-labs/builder follows the JS pin: it has to match the JS packages the bindings import.
-AZTEC_VERSION="${AZTEC_VERSION:-$(grep -o -- '--newVersion v\?[0-9a-zA-Z.-]*' "$REPO_ROOT/package.json" | head -1 | awk '{print $2}' | sed 's/^v//')}"
+# The node and @aztec-labs/builder follow the JS pin, as Oxide's local network does. The node's genesis then funds
+# the SponsoredFPC and test accounts that the JS derives. nargo and bb follow the `update-versions` toolchain pin.
 BUILDER_VERSION=$(node -p "require('$SANDBOX_ENV_DIR/package.json').dependencies['@aztec-labs/aztec.js'].replace(/^v/, '')")
-AZTEC_BIN_DIR="$HOME/.aztec/versions/$AZTEC_VERSION/bin"
+AZTEC_BIN="$SANDBOX_ENV_DIR/node_modules/.bin/aztec"
 # anvil and cast where foundryup installs them, as bootstrap-worktree.sh does, so a shell that never
 # sourced its profile finds them too.
 if [ -d "$HOME/.foundry/bin" ]; then PATH="$HOME/.foundry/bin:$PATH"; fi
@@ -271,7 +270,7 @@ else
   # bind, but on macOS a 127.0.0.1 bind wins over our 0.0.0.0 one and every L1 call silently lands
   # on a chain with no P256 precompile. ANVIL_PORT parks it out of the way. A tx waits
   # P2P_MIN_TX_POOL_AGE_MS (2s) before automine builds it, which a node with no peers does not need.
-  P2P_MIN_TX_POOL_AGE_MS=0 ANVIL_PORT=8546 PATH="$AZTEC_BIN_DIR:$PATH" "${DETACH[@]}" aztec start --local-network --l1-rpc-urls http://127.0.0.1:8545 > "$LOG_DIR/aztec.log" 2>&1 &
+  P2P_MIN_TX_POOL_AGE_MS=0 ANVIL_PORT=8546 "${DETACH[@]}" "$AZTEC_BIN" start --local-network --l1-rpc-urls http://127.0.0.1:8545 > "$LOG_DIR/aztec.log" 2>&1 &
   # Readiness is waited on below, after the oxide build. Nothing between here and there touches
   # the node: the manifest guard probes L1, and building @oxide/* and generating
   # noir-contracts.js are compile steps. So its startup runs underneath that work.

@@ -29,6 +29,7 @@
   "dependencies": {
     "@aztec-foundation/bb.js": "v6.2.0",
     "@aztec-labs/accounts": "v6.2.0",
+    "@aztec-labs/aztec": "v6.2.0",
     "@aztec-labs/aztec.js": "v6.2.0",
     "@aztec-labs/ethereum": "v6.2.0",
     "@aztec-labs/foundation": "v6.2.0",

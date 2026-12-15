@@ -1774,6 +1774,9 @@ importers:
       '@aztec-labs/accounts':
         specifier: 6.2.0
         version: 6.2.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/aztec':
+        specifier: 6.2.0
+        version: 6.2.0(patch_hash=72k2nnflfme43xouejlqs47ig4)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/aztec.js':
         specifier: 6.2.0
         version: 6.2.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -2402,7 +2405,7 @@ importers:
     dependencies:
       '@aztec-labs/aztec.js':
         specifier: 6.2.0
-        version: 6.2.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        version: 6.2.0(typescript@5.7.3)
     devDependencies:
       '@types/node':
         specifier: ^22.15.17
@@ -17595,6 +17598,29 @@ snapshots:
       - typescript
       - utf-8-validate
 
+  '@aztec-labs/aztec.js@6.2.0(typescript@5.7.3)':
+    dependencies:
+      '@aztec-foundation/l1-artifacts': 6.2.0
+      '@aztec-labs/constants': 6.2.0
+      '@aztec-labs/entrypoints': 6.2.0(typescript@5.7.3)
+      '@aztec-labs/ethereum': 6.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/foundation': 6.2.0
+      '@aztec-labs/protocol-contracts': 6.2.0(typescript@5.7.3)
+      '@aztec-labs/standard-contracts': 6.2.0(typescript@5.7.3)
+      '@aztec-labs/stdlib': 6.2.0(typescript@5.7.3)
+      axios: 1.17.0
+      buffer: 6.0.3
+      tslib: 2.8.1
+      viem: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.6.7)
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - bufferutil
+      - debug
+      - encoding
+      - supports-color
+      - typescript
+      - utf-8-validate
+
   '@aztec-labs/aztec@6.2.0(patch_hash=72k2nnflfme43xouejlqs47ig4)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
       '@aztec-foundation/bb.js': 6.2.0
@@ -17992,6 +18018,22 @@ snapshots:
       - typescript
       - utf-8-validate
 
+  '@aztec-labs/entrypoints@6.2.0(typescript@5.7.3)':
+    dependencies:
+      '@aztec-labs/constants': 6.2.0
+      '@aztec-labs/foundation': 6.2.0
+      '@aztec-labs/standard-contracts': 6.2.0(typescript@5.7.3)
+      '@aztec-labs/stdlib': 6.2.0(typescript@5.7.3)
+      tslib: 2.8.1
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - bufferutil
+      - debug
+      - encoding
+      - supports-color
+      - typescript
+      - utf-8-validate
+
   '@aztec-labs/epoch-cache@6.2.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
       '@aztec-labs/ethereum': 6.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -18247,6 +18289,23 @@ snapshots:
       - typescript
       - utf-8-validate
 
+  '@aztec-labs/protocol-contracts@6.2.0(typescript@5.7.3)':
+    dependencies:
+      '@aztec-labs/constants': 6.2.0
+      '@aztec-labs/foundation': 6.2.0
+      '@aztec-labs/stdlib': 6.2.0(typescript@5.7.3)
+      buffer: 6.0.3
+      lodash.chunk: 4.2.0
+      lodash.omit: 4.18.0
+      tslib: 2.8.1
+    transitivePeerDependencies:
+      - bufferutil
+      - debug
+      - encoding
+      - supports-color
+      - typescript
+      - utf-8-validate
+
   '@aztec-labs/prover-client@6.2.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
       '@aztec-foundation/noir-types': 6.2.0
@@ -18442,7 +18501,51 @@ snapshots:
       - typescript
       - utf-8-validate
 
+  '@aztec-labs/standard-contracts@6.2.0(typescript@5.7.3)':
+    dependencies:
+      '@aztec-labs/foundation': 6.2.0
+      '@aztec-labs/stdlib': 6.2.0(typescript@5.7.3)
+      buffer: 6.0.3
+      tslib: 2.8.1
+    transitivePeerDependencies:
+      - bufferutil
+      - debug
+      - encoding
+      - supports-color
+      - typescript
+      - utf-8-validate
+
   '@aztec-labs/stdlib@6.2.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)':
+    dependencies:
+      '@aws-sdk/client-s3': 3.1177.0
+      '@aztec-foundation/bb.js': 6.2.0
+      '@aztec-foundation/noir-noirc_abi': 6.2.0
+      '@aztec-labs/blob-lib': 6.2.0
+      '@aztec-labs/constants': 6.2.0
+      '@aztec-labs/ethereum': 6.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/foundation': 6.2.0
+      '@google-cloud/storage': 7.19.0(encoding@0.1.14)
+      axios: 1.17.0
+      buffer: 6.0.3
+      json-stringify-deterministic: 1.0.12
+      lodash.chunk: 4.2.0
+      lodash.isequal: 4.5.0
+      lodash.omit: 4.18.0
+      lodash.times: 4.3.2
+      msgpackr: 1.11.14
+      pako: 2.1.0
+      tslib: 2.8.1
+      viem: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.6.7)
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - bufferutil
+      - debug
+      - encoding
+      - supports-color
+      - typescript
+      - utf-8-validate
+
+  '@aztec-labs/stdlib@6.2.0(typescript@5.7.3)':
     dependencies:
       '@aws-sdk/client-s3': 3.1177.0
       '@aztec-foundation/bb.js': 6.2.0
