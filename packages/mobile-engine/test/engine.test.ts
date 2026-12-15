@@ -44,7 +44,7 @@ import { serve, type PageEntry } from "../src/app/serve"
 import { signIn } from "../src/app/signIn"
 import type { AccountActivity } from "../src/app/activity"
 import { pageUsage } from "../src/platform/usage"
-import { PasskeyUnverified } from "../src/platform/passkeyCeremony"
+import { passkeyUnverified } from "../src/platform/passkeyCeremony"
 import type { BridgedSession } from "../src/app/bridged"
 import type {
   AppEvent,
@@ -1588,7 +1588,7 @@ describe("engine sign-up", () => {
 
   it("counts a passkey iOS refused for an unverified domain under its own code, and reports it with consent", async () => {
     const wallet = booted({ created: () => Promise.resolve(found(account({ tag: DRAWN }))) })
-    const unverified = () => Promise.reject(new PasskeyUnverified())
+    const unverified = () => Promise.reject(passkeyUnverified())
     const page = (open = running(
       () => Promise.resolve(wallet),
       undefined,
