@@ -141,10 +141,10 @@ const ASKED_SHOWN_MS = 4_000
 type Over = { kind: "person"; person: Person } | { kind: "l1Wallet"; address: string }
 
 /**
- * A sheet a press on a page opened: Send's and Receive's first asks, the wallet to connect from Add
- * money, an activity item's detail, a request to a contact, a contact's or saved wallet's rename, an
- * open request's from its bubble, the pay sheet with the account it opened on, since it outlives a
- * page that loses the account, a move to or from Savings with the figure it opens with, or a Savings
+ * A sheet a press on a page opened: Send's and Receive's first asks, the wallet to connect, an
+ * activity item's detail, a request to a contact, a contact's or saved wallet's rename, an open
+ * request's from its bubble, the pay sheet with the account it opened on, since it outlives a page
+ * that loses the account, a move to or from Savings with the figure it opens with, or a Savings
  * vault's details.
  */
 type PageSheet =
