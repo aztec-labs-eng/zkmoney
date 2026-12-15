@@ -30,7 +30,7 @@ import {
   signerFor,
 } from "../src/app/phoneKey"
 import type { PaymentEvent } from "../src/app/paymentStage"
-import { PhoneKeyUnavailable } from "../src/platform/host"
+import { phoneKeyUnavailable } from "../src/platform/host"
 import type { PhoneKeyState } from "../src/protocol"
 import { passkeySigner } from "../src/app/signer"
 
@@ -297,7 +297,7 @@ describe("the key that signs on this phone", () => {
     }
     const phone = {
       ...host({ state: "ready", pubkey: "cd".repeat(64) }),
-      sign: () => Promise.reject(new PhoneKeyUnavailable()),
+      sign: () => Promise.reject(phoneKeyUnavailable()),
     }
     const heard: PaymentEvent[] = []
     const signer = accountSigner([fixture.pubkey, "cd".repeat(64)], passkey, phone, (event) =>
