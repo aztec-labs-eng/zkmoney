@@ -270,12 +270,20 @@ export class CardVaultService {
       deployment.token,
       deployment.batcher,
     )
-    return this.send(
+    await this.send(
       account,
       sponsor,
       [
         { interaction: vaultInit, instance: r.vault },
         { interaction: pocketInit, instance: r.pocket },
+      ],
+      [],
+      "card-vault-deploy",
+    )
+    return this.send(
+      account,
+      sponsor,
+      [
         {
           interaction: r.vaultContract.methods.set_pocket!(secrets.ownerSecret, r.pocket.address),
           instance: r.vault,

@@ -77,8 +77,9 @@ export function useCard(session: CardSession) {
     state,
     getCard: (kycRef: string) =>
       run("Getting your card", async (c) => {
-        const cardId = await applyAndIssue(c, kycRef)
-        await setUpVault(session, c, cardId)
+        const result = await applyAndIssue(c, kycRef)
+        if (!result.issued) throw new Error(`Your application is ${result.status}.`)
+        await setUpVault(session, c, result.cardId)
       }),
     addFunds: (amount: string) => run("Adding funds", (c) => fund(session, c, amount)),
     withdraw: (cents: bigint) => run("Withdrawing", (c) => withdrawNow(session, c, cents)),

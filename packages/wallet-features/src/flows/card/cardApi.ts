@@ -21,6 +21,16 @@ export type CardReply = { status: number; body: Record<string, unknown> }
 
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex")
 
+export class CardApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    readonly body: Record<string, unknown>,
+  ) {
+    super(`Card System refused the request: ${code} (${status})`)
+  }
+}
+
 /** The header that the Card System checks. */
 export function cardAuthHeader(
   seed: Uint8Array,
@@ -53,10 +63,15 @@ export function cardApi(o: CardApiOptions) {
       body: method === "GET" ? undefined : raw,
     })
     const text = await res.text()
-    return {
+    const reply = {
       status: res.status,
       body: text === "" ? {} : (JSON.parse(text) as Record<string, unknown>),
     }
+    // A refused lock, registration or session must never look like a success.
+    if (method !== "GET" && reply.status >= 400) {
+      throw new CardApiError(reply.status, String(reply.body.error ?? "failed"), reply.body)
+    }
+    return reply
   }
   return {
     config: async () =>

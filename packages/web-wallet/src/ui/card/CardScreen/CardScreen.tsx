@@ -10,7 +10,19 @@ const usd = (cents: string | bigint) => {
   const c = BigInt(cents)
   return `$${(c / 100n).toLocaleString("en-US")}.${(c % 100n).toString().padStart(2, "0")}`
 }
-const toCents = (text: string) => BigInt(Math.round(Number(text) * 100))
+/** Parses "12", "12.3" or "12.34" as integer cents, with no floating point. Anything else is refused. */
+const toCents = (text: string): bigint => {
+  const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(text.trim())
+  if (m === null) throw new Error("Enter an amount like 12.34.")
+  return BigInt(m[1]!) * 100n + BigInt((m[2] ?? "").padEnd(2, "0"))
+}
+const cents = (text: string) => {
+  try {
+    return toCents(text)
+  } catch {
+    return undefined
+  }
+}
 
 /** The Card tab (Paper "Card" page, artboard "1 · Card"): spendable, the card, funds, lock, replace, history. */
 export default function CardScreen() {
@@ -98,7 +110,11 @@ export default function CardScreen() {
           buttonStyle="plain"
           isLoading={busy === "Withdrawing"}
           isDisabled={!amount}
-          onClick={() => void card.withdraw(toCents(amount))}
+          isDimmed={cents(amount) === undefined}
+          onClick={() => {
+            const c = cents(amount)
+            if (c !== undefined) void card.withdraw(c)
+          }}
           testId="card-withdraw"
         />
       </div>
@@ -142,7 +158,10 @@ export default function CardScreen() {
               title={copy.withdraw}
               buttonStyle="plain"
               isDisabled={!amount}
-              onClick={() => void card.requestExit(toCents(amount))}
+              onClick={() => {
+                const c = cents(amount)
+                if (c !== undefined) void card.requestExit(c)
+              }}
             />
           )}
         </div>

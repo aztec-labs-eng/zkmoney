@@ -90,25 +90,31 @@ export async function openCard(session: CardSession, signal?: AbortSignal): Prom
   const teeSigner = (kit.tokenService as unknown as { getTeeSigner(): never }).getTeeSigner()
   const service = new CardVaultService(kit.wallet, kit.contractService, kit.tokenService, teeSigner)
   await api.session(kit.account.getAddress().toString())
-  return {
-    api,
-    kit,
-    service,
-    secrets: await vaultSecretsOf(secret, 0),
-    deployment,
-    artifacts: await fetchArtifacts(cardApiUrl),
-  }
+  const secrets = await vaultSecretsOf(secret, 0)
+  const artifacts = await fetchArtifacts(cardApiUrl)
+  // On a fresh device or a cleared PXE, register the derived Vault and Pocket again (B-FR 21). Registration is
+  // idempotent, and a Vault that does not exist yet costs nothing.
+  const registry = await kit.wallet.node.getContract(deployment.registry)
+  if (registry !== undefined) await service.register(secrets, deployment, artifacts, registry)
+  return { api, kit, service, secrets, deployment, artifacts }
 }
 
 const sponsorOf = (session: CardSession, c: CardContext) =>
-  session.page.sponsors.context(c.kit as never, RAIL_REGISTERED)
+  session.page.sponsors.context({ ...c.kit, session } as never, RAIL_REGISTERED)
 
 /** U-FR 1: apply (the KYC proof reference comes from zkPassport; RI-11) and get a card. */
-export async function applyAndIssue(c: CardContext, kycRef: string): Promise<string> {
+export async function applyAndIssue(
+  c: CardContext,
+  kycRef: string,
+): Promise<{ issued: true; cardId: string } | { issued: false; status: string }> {
   const applied = await c.api.apply(kycRef)
-  if (applied.body.status !== "approved") return String(applied.body.status)
+  if (applied.body.status !== "approved")
+    return { issued: false, status: String(applied.body.status) }
   const issued = await c.api.issue()
-  return String(issued.body.cardId)
+  const cardId = issued.body.cardId
+  if (typeof cardId !== "string" || cardId === "")
+    throw new Error("The Card System issued no card.")
+  return { issued: true, cardId }
 }
 
 /** Creates the Vault and Pocket with the card attached, then registers them with the Card System. */
