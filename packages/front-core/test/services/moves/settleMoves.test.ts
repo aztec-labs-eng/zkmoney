@@ -4,8 +4,11 @@ import { settlePass } from "../../../src/core/services/moves/settleMoves"
 import { MOVE_SCAN_MARGIN, MOVE_SCAN_SPAN } from "../../../src/engine/moves/moveScanCursor"
 import type { MoveStore } from "../../../src/engine/moves/moves"
 import { WITHDRAWAL_SUBMIT_TIMEOUT_MS } from "../../../src/engine/withdrawals/withdrawals"
+import { selectActivity, selectHome } from "../../../src/engine/feed/activityFeed"
+import { feedOf } from "../../engine/feedFixtures"
 import { DAI_PORTAL, SKY_HOLDING, VAULT_HOLDING, VAULT_PORTAL } from "./fixtures"
 import {
+  heldMove,
   moveWorld,
   releaseMove,
   runRoute,
@@ -412,6 +415,8 @@ describe("a move whose burn never went out", () => {
     const id = "wdraw_unseeded"
     const record = { ...built, id, withdrawalLocalId: id, quote: sent.quote ?? built.quote! }
     await world.moves.apply(id, { type: "built", record })
+    // A later tab runs the wallet now.
+    world.tab.activeSince = record.startTime + 1
 
     world.clock.now += WITHDRAWAL_SUBMIT_TIMEOUT_MS - 1
     await world.settle()
@@ -431,5 +436,29 @@ describe("a move whose burn never went out", () => {
       phase: "failed",
       failure: { code: "withdrawal.failed" },
     })
+  })
+})
+
+describe("a move whose burn this tab is still sending", () => {
+  it("stays burning while its burn waits behind a background proof past the drop time, then claims", async () => {
+    const { world, move, adding, free } = await heldMove()
+
+    world.clock.now += WITHDRAWAL_SUBMIT_TIMEOUT_MS
+    await world.settle()
+    expect(await world.read(move.id)).toMatchObject({ phase: "burning" })
+    const feed = feedOf({ moves: [...(await world.moves.view.get()).records] })
+    const moving = { id: `move:${move.id}`, pending: true, state: { kind: "proving" } }
+    expect(feed.savings.items).toMatchObject([moving])
+    expect(selectActivity(feed.items, "Pending")).toMatchObject([moving])
+    expect(selectHome(feed).feed).toMatchObject([moving])
+
+    free()
+    const sent = await adding
+    expect(sent).toMatchObject({ id: move.id, phase: "burned" })
+    await runRoute(world, sent, { assets: 97n, deposit: 90n })
+    await world.settle()
+    expect(await world.read(sent.id)).toMatchObject({ phase: "claimed", deposit: { amount: 90n } })
+    expect(await world.account.balance(SKY_HOLDING.base)).toBe(900n)
+    expect(await world.account.balance(SKY_HOLDING.held)).toBe(90n)
   })
 })

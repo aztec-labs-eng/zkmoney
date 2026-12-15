@@ -50,7 +50,7 @@ export const linkedIssues = (body) => [
   ...new Set(
     [
       ...(body ?? "").matchAll(
-        /\b(?:part of|fix(?:es|ed)?|close[sd]?|resolve[sd]?)\s+(ZKM-\d+)\b/gi,
+        /\b(?:part of|fix(?:es|ed)?|close[sd]?|resolve[sd]?)\s+(?:https:\/\/linear\.app\/[\w-]+\/issue\/)?(ZKM-\d+)\b/gi,
       ),
     ].map((match) => match[1].toUpperCase()),
   ),
@@ -77,15 +77,19 @@ export async function responsible(query, { author, body, merger }, team = people
 export const slackEscape = (text) =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
 
+/** Posts text to #obsidion-ci as the CI bot. */
+export const postToCiChannel = (env, text, threadTs) =>
+  postToChannel(env, "C0CFDNFTTEE", text, threadTs)
+
 /**
- * Posts text to #obsidion-ci as the CI bot, in the thread of threadTs when it is given. Links
- * get no previews.
+ * Posts text to channel as the CI bot, in the thread of threadTs when it is given. Links get no
+ * previews.
  */
-export async function postToCiChannel(env, text, threadTs) {
+export async function postToChannel(env, channel, text, threadTs) {
   const reply = await post(
     "https://slack.com/api/chat.postMessage",
     JSON.stringify({
-      channel: "C0CFDNFTTEE",
+      channel,
       text,
       thread_ts: threadTs,
       unfurl_links: false,

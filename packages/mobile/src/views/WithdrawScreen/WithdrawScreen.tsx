@@ -18,9 +18,9 @@ import {
   Text,
   TextButton,
 } from "@obsidion/mobile-ds"
-import { useWithdrawQuote } from "../../hooks/useWithdrawQuote"
+import { useEngineReply } from "../../hooks/useEngineReply"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
-import { fill } from "../../logic/fill/fill"
+import { fill, sentences } from "../../logic/fill/fill"
 import { isEthAddress, shortAddress, l1WalletAt } from "../../logic/withdraw/withdraw"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
@@ -28,8 +28,6 @@ import { copy } from "./WithdrawScreen.copy"
 
 interface Props {
   engine: EngineClient
-  /** Send to yourself offers the account's wallets; Send to an address, from Send, does not. */
-  mode: "yourself" | "anyone"
   /** The wallets the account used, the most recent first. */
   l1Wallets: readonly EngineL1Wallet[]
   onBack(): void
@@ -39,17 +37,24 @@ interface Props {
   onL1Wallet(address: string): void
 }
 
-/** Send to yourself, or to an address: the address a withdrawal pays, and the network it lands on. */
-export function WithdrawScreen({ engine, mode, l1Wallets, onBack, onSend, onL1Wallet }: Props) {
-  const words = mode === "yourself" ? copy.yourself : copy.anyone
+/** Send to a wallet address: the address a withdrawal pays, and the network it lands on. */
+export function WithdrawScreen({ engine, l1Wallets, onBack, onSend, onL1Wallet }: Props) {
   const networks = useWithdrawNetworks(engine)
   const [network, setNetwork] = useState<WithdrawNetwork>()
   const [text, setText] = useState("")
   /** The text came from Paste, so it is checked at once. */
   const [pasted, setPasted] = useState(false)
+  useEffect(() => {
+    void engine.request("withdrawOpened", null)
+  }, [engine])
   const address = text.trim()
-  const { quote, failure, retry } = useWithdrawQuote(
+  const {
+    value: quote,
+    failure,
+    retry,
+  } = useEngineReply(
     engine,
+    "quoteWithdrawal",
     isEthAddress(address) ? { address, chainId: network?.chainId } : undefined,
   )
   const valid = isEthAddress(address) && quote?.valid !== false
@@ -60,16 +65,19 @@ export function WithdrawScreen({ engine, mode, l1Wallets, onBack, onSend, onL1Wa
     (pasted || address.length >= 42 || !/^(0(x[0-9a-fA-F]*)?)?$/.test(address))
   // The warning shows unless the page confirms an earlier withdrawal there.
   const firstTime = !(quote?.valid && !quote.firstTime)
+  const unsupported = !!quote?.valid && !!quote.unsupported
+  const recipientLabel = (!network && l1WalletAt(l1Wallets, address)?.name) || shortAddress(address)
+  const walletLine = fill(copy.l1Wallet, { network: networkName(network) })
 
   return (
     <>
-      <ScreenHeader title={words.title} backLabel={copy.back} onBack={onBack} />
+      <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
       {networks.length > 0 && (
         <NetworkPicker
           label={copy.network}
           change={copy.change}
           options={[
-            { key: ETHEREUM, name: networkName(), line: fill(copy.arrives, { symbol: "DAI" }) },
+            { key: ETHEREUM, name: networkName() },
             ...networks.map((n) => ({
               key: String(n.chainId),
               name: n.name,
@@ -81,9 +89,7 @@ export function WithdrawScreen({ engine, mode, l1Wallets, onBack, onSend, onL1Wa
         />
       )}
       <Field
-        pill
         label={copy.field}
-        placeholder={words.placeholder}
         value={text}
         onChangeText={(typed) => {
           setText(typed)
@@ -114,7 +120,7 @@ export function WithdrawScreen({ engine, mode, l1Wallets, onBack, onSend, onL1Wa
         }
       />
       {/* A saved wallet is one on Ethereum. */}
-      {mode === "yourself" && !network && !text && l1Wallets.length > 0 && (
+      {!network && !text && l1Wallets.length > 0 && (
         <View style={styles.l1Wallets}>
           <Text variant="section" accessibilityRole="header">
             {copy.l1Wallets}
@@ -138,8 +144,8 @@ export function WithdrawScreen({ engine, mode, l1Wallets, onBack, onSend, onL1Wa
           <View style={styles.about}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={copy.send}
-              disabled={!quote?.valid}
+              accessibilityLabel={sentences(copy.send, recipientLabel, walletLine)}
+              disabled={!quote?.valid || unsupported}
               onPress={() => onSend(address, network)}
               style={({ pressed }) => pressed && styles.pressed}
             >
@@ -147,11 +153,9 @@ export function WithdrawScreen({ engine, mode, l1Wallets, onBack, onSend, onL1Wa
                 <View style={styles.who}>
                   <Disc icon="wallet" tone="control" size={size.rowMark} />
                   <View>
-                    <Text variant="label">
-                      {l1WalletAt(l1Wallets, address)?.name ?? shortAddress(address)}
-                    </Text>
+                    <Text variant="label">{recipientLabel}</Text>
                     <Text variant="caption" tone="secondary">
-                      {fill(copy.l1Wallet, { network: networkName(network) })}
+                      {walletLine}
                     </Text>
                   </View>
                 </View>
@@ -160,10 +164,19 @@ export function WithdrawScreen({ engine, mode, l1Wallets, onBack, onSend, onL1Wa
                 </View>
               </Card>
             </Pressable>
-            {firstTime && <Notice compact icon="alert" tone="warn" title={copy.firstTime} />}
+            {unsupported ? (
+              <Notice
+                compact
+                icon="alert"
+                tone="warn"
+                title={fill(copy.etherfiUnsupported, { network: networkName(network) })}
+              />
+            ) : (
+              firstTime && <Notice compact icon="alert" tone="warn" title={copy.firstTime} />
+            )}
           </View>
           {failure && <FailureMessage failure={failure} reports={engine.reports} onRetry={retry} />}
-          {quote?.valid && (
+          {quote?.valid && !unsupported && (
             <View style={styles.foot}>
               <Button title={copy.send} onPress={() => onSend(address, network)} />
             </View>

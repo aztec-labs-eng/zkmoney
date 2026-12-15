@@ -245,7 +245,7 @@ class WalletEngineModule : Module() {
 
     /**
      * What the payment's notification says while it runs, how it ended once it has an `outcome`,
-     * or null once the app has nothing to say (docs/mobile/android.md, "Leaving the app"). It asks
+     * or null once the app has nothing to say (internal-docs/mobile/android.md, "Leaving the app"). It asks
      * for no permission: the person turns notifications on in Settings.
      */
     Function("describeWork") { words: WorkWords? ->

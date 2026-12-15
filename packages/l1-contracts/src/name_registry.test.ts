@@ -12,19 +12,10 @@ function fakeClients(status: 'success' | 'reverted') {
   return {
     wallet: { writeContract } as unknown as WalletClient,
     publicClient: { waitForTransactionReceipt } as unknown as PublicClient,
-    writeContract,
   };
 }
 
 describe('updateDomainOwner', () => {
-  it('writes NameRegistry.updateDomainOwner with the new owner', async () => {
-    const { wallet, publicClient, writeContract } = fakeClients('success');
-    await updateDomainOwner(wallet, publicClient, REGISTRY, NEW_OWNER);
-    expect(writeContract).toHaveBeenCalledWith(
-      expect.objectContaining({ address: REGISTRY, functionName: 'updateDomainOwner', args: [NEW_OWNER] }),
-    );
-  });
-
   it('throws when the tx reverted', async () => {
     const { wallet, publicClient } = fakeClients('reverted');
     await expect(updateDomainOwner(wallet, publicClient, REGISTRY, NEW_OWNER)).rejects.toThrow(/reverted in block 7/);

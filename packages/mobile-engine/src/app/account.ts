@@ -5,6 +5,7 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Pace } from "@obsidion/core/cadence"
 import type { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
+import { loadOxideManifestTuple } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   createOxideL1Reader,
@@ -33,7 +34,7 @@ import {
 import { resolveSignInTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import { lookupPasskeyByTag } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
 import { claimTag } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
-import { defineChain, type Address, type PublicClient } from "viem"
+import { defineChain, parseUnits, type Address, type PublicClient } from "viem"
 import type { NativeSign } from "../platform/host"
 import type { KeptAccount, PasskeyAssertion } from "../protocol"
 import { requestFromContact } from "@obsidion/wallet-features/flows/contacts/contactPay"
@@ -43,13 +44,16 @@ import {
   remindRequestById,
 } from "@obsidion/wallet-features/flows/contacts/requestActions"
 import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
+import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import { shortRequestLink } from "@obsidion/wallet-features/flows/requests/shortRequestLink"
 import { openActivity } from "./activity"
+import { openSavings, savingsFeedContext, unlistedHoldings } from "./savings"
 import { openNotifications } from "./notifications"
 import { openContacts } from "./contacts"
 import { openDeposits } from "./deposits"
 import type { FoundAccount, OpenedAccount } from "./engine"
 import type { ClaimAccount } from "./linkClaim"
+import { retiredRollupsOf, type SourceRollup } from "./retiredRollups"
 import { readScan } from "./scan"
 import type { PaymentStage } from "./paymentStage"
 import { bridgedSession } from "./bridged"
@@ -58,7 +62,18 @@ import { openQueued } from "./queued"
 import { openAccountSession, type MobilePage } from "./session"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
-import { quoteWithdrawal, withdrawNetworks } from "./withdraw"
+import { quoteSavingsMove } from "./savingsMove"
+import {
+  arrivalCommit,
+  isEtherfiAddress,
+  quoteWithdrawal,
+  quoteWithdrawalArrival,
+  savedEtherfi,
+  withdrawCoins,
+  withdrawNetworks,
+  type EtherfiReads,
+  type PayoutReads,
+} from "./withdraw"
 
 /** The booted wallet and what named its chain. */
 export interface WalletContext {
@@ -73,6 +88,8 @@ export interface WalletContext {
   rollupVersion: string
   /** The web wallet a link the account makes opens in. */
   linkOrigin: string
+  /** The config profile's earlier generations, whose rollups an account may not have left. */
+  sourceRollups: readonly SourceRollup[]
   /** The XMTP network the config profile names, which each account's client joins. */
   xmtpEnv: WebXmtpEnv
   /** What each account's Session reads of the page. */
@@ -138,7 +155,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
   const deriveAddress: SignInChain["deriveAddress"] = async (msk, passkeys) =>
     (await wallet.deriveAccountAddress(msk, passkeys)).toString()
 
-  /** What names an account on Ethereum, for this rollup alone, and what this phone already holds. */
+  /**
+   * What names an account on Ethereum, for this rollup alone, what this phone already holds, and
+   * the rollups an account may not have upgraded from.
+   */
   const signInChain = async (
     tuple: OxideEnvTuple,
     held: readonly string[],
@@ -161,6 +181,12 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       ensDomain: required(tuple, "ensDomain"),
       held,
       byTag: (tag) => lookupPasskeyByTag(tag, { page: ctx.page, resolveTag: resolveSignInTag }),
+      retiredRollups: () =>
+        retiredRollupsOf(tuple, ctx.sourceRollups, {
+          listed: () => chain.retiredRollupSources.read(),
+          load: (pin) => loadOxideManifestTuple({ ...pin, network: ctx.network }),
+        }),
+      webWallet: ctx.linkOrigin,
     }
   }
 
@@ -199,10 +225,11 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
         rpcUrls: { default: { http: [ctx.l1RpcUrl] } },
       }),
-      getTuple: () => tuple,
-      oxideClient: () => contracts.getOxideClient(),
+      tuple: chain.oxideTuple,
+      outOfDate: chain.outOfDate,
     })
     const resolveTag = (tag: string) => chain.resolveTag(tag, { fresh: false, signIn: false })
+    const sessionStart = ctx.page.now()
     const session = await openAccountSession(ctx.page, {
       account,
       token: main,
@@ -255,6 +282,14 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       now: page.now,
     })
 
+    const moveTiming = ctx.page.savingsMoveTiming()
+    const savingsFeed = savingsFeedContext(
+      ctx.page.chain.holdings,
+      ctx.page.chain.savingsPrices,
+      session.savingsLine,
+      derived([session.balances.view], (view) => view.readAt),
+      ctx.page.config.holdings,
+    )
     const activity = openActivity({
       // Every row, where the Session's own feed lists Home's newest.
       feed: feedSources(session.feedBase, session.accountSync.transactions),
@@ -266,9 +301,24 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       nodeUrl: ctx.nodeUrl,
       links: ctx.page.platform.links,
       contacts: book,
+      // Until the features document is read, the page can't tell a bridge's fill from a transfer.
+      readsFills: readsBridgeFills(ctx.page.config) || ctx.page.config.featuresUnread,
+      ensName: ctx.page.chain.ensName,
       clock: ctx.page.wallClock,
       chainClock: ctx.page.chainClock,
+      savings: savingsFeed,
+      moveTiming,
     })
+    const savings = openSavings(
+      session.milestones,
+      session.savingsLine,
+      activity.arriving,
+      ctx.page.config.holdingCopy,
+      moveTiming,
+      ctx.page.wallClock,
+      sessionStart,
+      unlistedHoldings(ctx.page.chain.holdings, ctx.page.config.holdings),
+    )
     const contacts = openContacts({
       book,
       transactions: session.accountSync.transactions,
@@ -277,6 +327,14 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     })
 
     const notifications = openNotifications(session, ctx.page, activity.asks, activity.asked)
+    const etherfi: EtherfiReads = { book, etherfiVerdict: ctx.page.etherfiVerdict }
+    const payout: PayoutReads = {
+      arrival: (recipient, amountAtomic, coin) =>
+        arrivalCommit(ctx.page.swapQuote, recipient, amountAtomic, coin),
+      coins: async (recipient) =>
+        withdrawCoins(await ctx.page.chain.oxideTuple.read(), await savedEtherfi(book, recipient)),
+      etherfi: (recipient) => isEtherfiAddress(etherfi, recipient),
+    }
     return {
       ...payments,
       running: session.operations.running,
@@ -285,6 +343,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       notifications,
       contacts,
       deposits: openDeposits(session, tag, account.getAddress().toString()),
+      savings: savings.view,
       bridged: bridgedSession(session, {
         prepare: connected,
         feesTooHigh: ctx.page.highFees.aboveCap,
@@ -294,6 +353,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         decimals,
         book,
         madeLink: activity.madeLink,
+        payout,
       }),
       requests: {
         declineRequest: ({ id }) => declineRequestById(session, id),
@@ -303,10 +363,18 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       feesTooHigh: ctx.page.highFees.aboveCap,
       quoteWithdrawal: (to) =>
         quoteWithdrawal(
-          { chain: ctx.page.chain, withdrawals: session.withdrawals.list, bridge: ctx.page.bridge },
+          {
+            chain: ctx.page.chain,
+            withdrawals: session.withdrawals.list,
+            etherfi,
+            bridge: ctx.page.bridge,
+          },
           to,
         ),
       withdrawNetworks: () => withdrawNetworks(ctx.page),
+      quoteWithdrawalArrival: ({ amount, ...ask }) =>
+        quoteWithdrawalArrival(payout.arrival, ask, parseUnits(amount, decimals)),
+      quoteSavingsMove: (ask) => quoteSavingsMove(session, ask),
       address: recipient.toString(),
       tag,
       kept: {
@@ -370,6 +438,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         if (owed) await session.confirmTag(owed)
       },
       close() {
+        savings.close()
         notifications.close()
         session.close()
       },

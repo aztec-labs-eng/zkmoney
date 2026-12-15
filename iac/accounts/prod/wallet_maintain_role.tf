@@ -6,10 +6,12 @@ data "aws_iam_policy_document" "maintenance" {
       "arn:aws:s3:::obsidion-prod-web-wallet/index.html",
       "arn:aws:s3:::obsidion-prod-web-wallet/link.html",
       "arn:aws:s3:::obsidion-prod-web-wallet/request.html",
+      "arn:aws:s3:::obsidion-prod-web-wallet/split.html",
       "arn:aws:s3:::obsidion-prod-web-wallet/pay.html",
       "arn:aws:s3:::obsidion-prod-web-wallet/index.live.html",
       "arn:aws:s3:::obsidion-prod-web-wallet/link.live.html",
       "arn:aws:s3:::obsidion-prod-web-wallet/request.live.html",
+      "arn:aws:s3:::obsidion-prod-web-wallet/split.live.html",
       "arn:aws:s3:::obsidion-prod-web-wallet/pay.live.html",
     ]
   }
@@ -21,6 +23,7 @@ data "aws_iam_policy_document" "maintenance" {
       "arn:aws:s3:::obsidion-prod-web-wallet/index.live.html",
       "arn:aws:s3:::obsidion-prod-web-wallet/link.live.html",
       "arn:aws:s3:::obsidion-prod-web-wallet/request.live.html",
+      "arn:aws:s3:::obsidion-prod-web-wallet/split.live.html",
       "arn:aws:s3:::obsidion-prod-web-wallet/pay.live.html",
     ]
   }

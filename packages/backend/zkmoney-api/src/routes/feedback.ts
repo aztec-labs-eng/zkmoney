@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto"
+
 import { Router } from "express"
 import rateLimit from "express-rate-limit"
 import { z } from "zod"
@@ -45,12 +47,27 @@ const globalLimiter = rateLimit({
   message: { error: "Ingest at capacity" },
 })
 
-export function emailSubject(f: Feedback): string {
-  if (f.kind === "bug") return "[zk.money] Bug report"
-  return `[zk.money] Feedback${f.rating ? ` — ${f.rating}` : ""}`
+const SNIPPET_CHARS = 60
+
+// Google Groups threads messages by subject, so each submission's subject must be its own: the
+// submission id makes it unique, and a one-line snippet of the text makes the inbox readable.
+export function emailSubject(f: Feedback, submissionId: string): string {
+  const kind = f.kind === "bug" ? "Bug report" : `Feedback${f.rating ? ` — ${f.rating}` : ""}`
+  const line = (f.text ?? "")
+    .replace(/\p{Cf}/gu, "")
+    .replace(/[\s\p{Cc}]+/gu, " ")
+    .trim()
+  const chars = Array.from(line)
+  const snippet =
+    chars.length > SNIPPET_CHARS ? `${chars.slice(0, SNIPPET_CHARS).join("").trimEnd()}…` : line
+  return `[zk.money] ${kind} #${submissionId}${snippet ? ` — ${snippet}` : ""}`
 }
 
-export function emailText(f: Feedback, userAgent: string | undefined): string {
+export function emailText(
+  f: Feedback,
+  userAgent: string | undefined,
+  submissionId: string,
+): string {
   return [
     f.rating ? `Rating: ${f.rating}` : null,
     f.text?.trim() ? `Message:\n${f.text.trim()}` : null,
@@ -58,6 +75,7 @@ export function emailText(f: Feedback, userAgent: string | undefined): string {
     `Platform: ${f.platform ?? "unknown"}`,
     `App version: ${f.app_version ?? "unknown"}`,
     `Report id: ${f.session_id ?? "unknown"}`,
+    `Submission id: ${submissionId}`,
     `User agent: ${userAgent ?? "unknown"}`,
     `Time: ${new Date().toISOString()}`,
   ]
@@ -81,7 +99,11 @@ export function createFeedbackRouter(mailer: Mailer | undefined): Router {
       return
     }
     const userAgent = req.headers["user-agent"]?.slice(0, 256)
-    const sent = await mailer.send(emailSubject(parsed.data), emailText(parsed.data, userAgent))
+    const submissionId = randomBytes(4).toString("hex")
+    const sent = await mailer.send(
+      emailSubject(parsed.data, submissionId),
+      emailText(parsed.data, userAgent, submissionId),
+    )
     if (sent) res.status(204).end()
     else res.status(502).json({ error: "relay failed" })
   })

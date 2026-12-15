@@ -21,7 +21,7 @@ import javax.crypto.spec.GCMParameterSpec
  * wrapped by an AES key of the Android Keystore. The Keystore key never leaves this phone and
  * never enters a backup or a transfer, and Android deletes it on uninstall and on clear data. A
  * copy of the databases anywhere else is ciphertext that nothing reads, which the page deletes
- * before it syncs again (docs/mobile/android.md, "Where keys rest"). Used on the main thread only.
+ * before it syncs again (internal-docs/mobile/android.md, "Where keys rest"). Used on the main thread only.
  */
 internal class StoreKey(context: Context) {
   private companion object {

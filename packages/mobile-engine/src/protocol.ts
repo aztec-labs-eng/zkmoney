@@ -2,7 +2,7 @@
  * The bridge between the wallet page and the app that hosts it. Types only, with no package
  * imports: the app sits outside the workspace and reads these files through a path in its
  * tsconfig. Each area types its state and requests in `protocol/<area>.ts`, and this file joins
- * them (docs/mobile/README.md, "A flow on the bridge"). The one value is the signing policy in
+ * them (internal-docs/mobile/README.md, "A flow on the bridge"). The one value is the signing policy in
  * `protocol/signing.ts`, a literal the build also writes for the app's native module.
  */
 import type {
@@ -20,6 +20,7 @@ import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests, QueuedPayment } from "./protocol/payments"
 import type { EnginePrefs, PrefsRequests } from "./protocol/prefs"
 import type { ReportRequests } from "./protocol/reports"
+import type { SavingsMoveRequests } from "./protocol/savingsMove"
 import type { ScanRequests } from "./protocol/scan"
 import type { EngineSignUp, SignUpRequests } from "./protocol/signUp"
 import type { signedRequests } from "./protocol/signing"
@@ -37,6 +38,8 @@ export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
 export type * from "./protocol/prefs"
 export type * from "./protocol/reports"
+export type * from "./protocol/savings"
+export type * from "./protocol/savingsMove"
 export type * from "./protocol/scan"
 export type * from "./protocol/signUp"
 export type * from "./protocol/stores"
@@ -83,16 +86,51 @@ export type * from "./protocol/withdraw"
  * which `notificationsAction` marks read with `openRequest` and clears with `dismissRequest`.
  * Version 24 adds a request notice's `requestId`, and a contact's reminder as its own notice.
  * Version 25 adds a request's `counterparty` to Activity, the contact it was sent to.
- * Version 26 adds a withdrawal on another chain: `withdrawNetworks`, and `chainId` on
+ * Version 26 adds a failure's `notUpgraded`: the passkey's account is still on the previous
+ * version of zk.money, and the web wallet upgrades it.
+ * Version 27 adds `reportPageLoss`, which reports a page the phone ended while the kept account opened.
+ * Version 28 adds the `savings` Store, the account's Savings as the web's Savings view reads it, and
+ * the `savingsMove` Activity item, a move between the wallet and Savings.
+ * Version 32 drops the `tagPurchase` Activity item: a deposit that registered the account's @tag
+ * is one row with what reached the balance, as the web's activity is since main's #5093. A
+ * failure's `refusal` is named by its `passkey.*` code, since main's #4984 made passkey refusals
+ * error codes. Versions 29 to 31 were held by open PRs when it landed.
+ * Version 33 names a deposit's `from` as the web does: a bridge's depositor, never the relayer that
+ * filled it, and no wallet while its funding is unread. Activity adds `ensNames`, the ENS names of
+ * the wallets its items name.
+ * Version 36 adds the money on its way into Savings, `savings.arriving`, and to a `savingsMove` item
+ * its `vault`, its time left (`eta`), its `fee`, when it landed (`endedAt`), and the web wallet that
+ * recovers a move an old version left unfinished (`recovery`). Next to each Savings rate, the
+ * combined `rate`, the `offered` rate and each line's `rate`, it adds the rate as the web shows it
+ * (`rateText`, `offeredText`). Versions 34 and 35 were held by open PRs when it landed.
+ * Version 37 lets a withdrawal arrive as USDC or USDT: `quoteWithdrawal` names the `coins` an
+ * address takes, `quoteWithdrawalArrival` prices a swapped one, and `withdraw` takes its `coin`.
+ * Version 34 was held by an open PR when it landed.
+ * Version 38 adds a move between the wallet and Savings: `quoteSavingsMove`, the `moveSavings`
+ * payment, and a payment's `move`.
+ * Version 39 names the Activity row a notification opens, `opens`, in place of its `txHash`: a
+ * deposit's, a withdrawal's or a request link's row as well as a transaction's. A Savings move's
+ * row carries its burn's withdrawal id, `burn`.
+ * Version 40 adds the `read` notifications action, which marks a tapped entry read, and `open`
+ * marks a live entry read as its row opens.
+ * Version 41 adds a move quote's `choices`: the vaults the move can go through, which the app's
+ * `holding` picks from, and a move's `vault` on its payment.
+ * Version 42 gives each Savings line what the web's Vault details shows: its asset's `symbol`,
+ * `isNew`, `held`, and the profile's `yieldFrom`, `moveBack` and `risk`. Savings adds
+ * `moveEta`, how long a move confirmed now takes.
+ * Version 43 adds `withdrawOpened`, which the app asks as its Withdraw page opens.
+ * Version 44 adds the app's `unverified` passkey refusal, when iOS has not verified the passkey
+ * domain for the app, and `reportPasskeyUnverified`, which counts a sign-in it refused.
+ * Version 45 adds a withdrawal on another chain: `withdrawNetworks`, and `chainId` on
  * `quoteWithdrawal` and `withdraw`.
  */
-export type ProtocolVersion = 26
+export type ProtocolVersion = 45
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
   code: string
   detail?: string
-  /** A passkey refusal: its stable name, and the wallet's own words for it, shown as they are. */
+  /** A passkey refusal: its `passkey.*` code, and the wallet's own words for it, shown as they are. */
   refusal?: { name: string; message: string }
   /** iOS saved a passkey before the request failed, which the person deletes in the Passwords app. */
   passkeyWritten?: true
@@ -105,9 +143,14 @@ export interface EngineFailure {
    */
   linkCancel?: "spent" | "windowClosed"
   /**
+   * A sign-in whose passkey's account is still on the previous version of zk.money. `webWallet`
+   * upgrades it, and the app opens it once it has. No fault to report.
+   */
+  notUpgraded?: { webWallet: string }
+  /**
    * The id `sendReport` sends this failure under, while the page still holds it. Absent from a
-   * failure that is no fault to report: a closed sheet, a refusal, a phone with no screen lock, or a
-   * network out of reach.
+   * failure that is no fault to report: a closed sheet, a refusal, a phone with no screen lock, an
+   * account not upgraded, or a network out of reach.
    */
   report?: string
 }
@@ -182,6 +225,7 @@ export interface EngineRequests
     PasskeyCreationRequests,
     PrefsRequests,
     ReportRequests,
+    SavingsMoveRequests,
     ScanRequests,
     SignUpRequests,
     StoreRequests,

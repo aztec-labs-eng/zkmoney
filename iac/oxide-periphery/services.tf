@@ -14,6 +14,9 @@ locals {
   l1_observer_token_symbols = lookup(local.target.oxidePeriphery, "l1ObserverTokenSymbols", [])
   # The target's oxidePeriphery.globalMetricsEnabled; without it the collector stays CloudWatch-only.
   global_otel_endpoint = lookup(local.target.oxidePeriphery, "globalMetricsEnabled", false) ? "https://otel.aztec-labs.com" : null
+  # In prod, the deploy role can only create roles that carry its own boundary
+  # (iac/accounts/prod/oxide_periphery_deploy_boundary.tf), so every prod role gets it.
+  permissions_boundary_arn = local.tier == "prod" ? "arn:aws:iam::${local.account_id}:policy/github-actions-oxide-periphery-prod-boundary" : null
 
   zone_name = {
     dev     = "dev.zk.money"
@@ -73,6 +76,8 @@ module "oxide_periphery" {
   resolver_bootstrap = var.resolver_bootstrap
   relayers           = local.releases.relayers
   l1_observer        = local.releases.l1_observer
+
+  permissions_boundary_arn = local.permissions_boundary_arn
 }
 
 # On the facts bus beside the backend's facts (ssm-facts.tf), for the image pipeline.

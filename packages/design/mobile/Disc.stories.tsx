@@ -23,3 +23,5 @@ export const SearchMark: Story = {
 export const Warn: Story = { args: { icon: "alert", tone: "warn", size: size.rowMark } }
 
 export const Bad: Story = { args: { icon: "alert", tone: "bad", size: size.rowMark } }
+
+export const Good: Story = { args: { icon: "check", tone: "good", size: size.rowMark } }

@@ -90,6 +90,11 @@ const DEMO_TOKENS = [
 /** The newest block, which nothing in the demo reads. */
 const BLOCK = 1_024
 
+/** A withdrawal's fee in the demo: $0.05. */
+const DEMO_WITHDRAW_FEE = BigInt("50000000000000000")
+/** From the balance's decimals to USDC's and USDT's six. Built from text, as `**` can't be. */
+const TO_SIX_DECIMALS = BigInt(`1${"0".repeat(DECIMALS - 6)}`)
+
 /** What the demo refuses: a sign-in, a sign-out and a passkey, which would reach a real account. */
 export const REFUSED: EngineFailure = {
   code: "demo.refused",
@@ -232,8 +237,8 @@ export function createDemoEngineClient(
   const pay = async (
     kind: BusyWork,
     { amount, note, requestId }: { amount: string; note?: string; requestId?: string },
-    /** Whom it pays: a tag, a withdrawal's address, or nobody for a paylink. */
-    to: { tag?: string; address?: string },
+    /** Whom it pays: a tag, a withdrawal's address and chain, or nobody for a paylink. */
+    to: { tag?: string; address?: string; chainId?: number },
     listed: (at: number, id: number) => ActivityItem,
     /** A paylink's link, which the payment carries from its start, as the page's does. */
     link?: (id: number) => string,
@@ -340,10 +345,18 @@ export function createDemoEngineClient(
       )
       return { txHash, url: demoLink("paylink", id) }
     },
+    withdrawOpened: async () => null,
     // The demo has sent nowhere before, so every address is a first. Another chain's bridge takes
     // a flat dollar, and lands the rest in the chain's coin, of six decimals.
     async quoteWithdrawal({ chainId, amount }) {
-      if (chainId === undefined) return { valid: true, fee: "50000000000000000", firstTime: true }
+      if (chainId === undefined) {
+        return {
+          valid: true,
+          fee: DEMO_WITHDRAW_FEE.toString(),
+          firstTime: true,
+          coins: ["DAI", "USDC", "USDT"],
+        }
+      }
       if (!amount) return { valid: true, firstTime: true }
       const symbol = DEMO_NETWORKS.find((n) => n.chainId === chainId)?.symbol ?? "USDC"
       const cents = Math.round(Number(amount) * 100)
@@ -356,24 +369,35 @@ export function createDemoEngineClient(
       }
     },
     withdrawNetworks: async () => DEMO_NETWORKS,
-    async withdraw({ amount, address, chainId, someoneElse }) {
+    // A dollar for a dollar, less the fee, in USDC's and USDT's six decimals.
+    quoteWithdrawalArrival: async ({ amount }) => {
+      const left = (atomicOf(amount) ?? 0n) - DEMO_WITHDRAW_FEE
+      return left > 0n ? { atomic: String(left / TO_SIX_DECIMALS), decimals: 6 } : null
+    },
+    async withdraw({ amount, address, chainId }) {
       const network = DEMO_NETWORKS.find((n) => n.chainId === chainId)?.name
-      const { txHash } = await pay("withdraw", { amount }, { address }, (ts, id) => ({
-        id: `demo-withdrawal-${id}`,
-        ts,
-        direction: "out",
-        pending: false,
-        title:
-          account().contacts.l1Wallets.find((w) => same(w.address, address))?.name ??
-          shortAddress(address),
-        amount: figureOf(amount, "-"),
-        kind: "withdrawal",
-        state: "success",
-        address,
-        ...(network && { network }),
-      }))
-      // The last used first, as the page lists them, and only the account's own on Ethereum.
-      if (!network && !someoneElse)
+      const { txHash } = await pay(
+        "withdraw",
+        { amount },
+        { address, ...(chainId !== undefined && { chainId }) },
+        (ts, id) => ({
+          id: `demo-withdrawal-${id}`,
+          ts,
+          direction: "out",
+          pending: false,
+          title:
+            (!network &&
+              account().contacts.l1Wallets.find((w) => same(w.address, address))?.name) ||
+            shortAddress(address),
+          amount: figureOf(amount, "-"),
+          kind: "withdrawal",
+          state: "success",
+          address,
+          ...(network && { network }),
+        }),
+      )
+      // The last used first, as the page lists them, and only on Ethereum.
+      if (!network)
         setL1Wallets((l1Wallets) => [
           l1Wallets.find((w) => same(w.address, address)) ?? { address },
           ...l1Wallets.filter((w) => !same(w.address, address)),
@@ -497,6 +521,8 @@ export function createDemoEngineClient(
     closeLink: async () => null,
     readLinkAgain: async () => refuse("invariant", "the demo holds no paylink to read"),
     claimPaylink: async () => refuse("invariant", "the demo holds no paylink to claim"),
+    quoteSavingsMove: async () => refuse("invariant", "the demo holds no Savings"),
+    moveSavings: async () => refuse("invariant", "the demo holds no Savings"),
     // As the page's, it answers once the cancel is in a block: the money is back in the balance.
     async cancelPaylink({ id }) {
       const link = account().activity.items.find((item) => item.id === id)
@@ -571,6 +597,8 @@ export function createDemoEngineClient(
     // The demo's failures are no faults to report: it sends nothing, and Report reads Sent, as the
     // web wallet's demo mode has it.
     sendReport: async () => true,
+    reportPageLoss: async () => true,
+    reportPasskeyUnverified: async () => true,
   }
 
   async function answer<M extends EngineMethod>(

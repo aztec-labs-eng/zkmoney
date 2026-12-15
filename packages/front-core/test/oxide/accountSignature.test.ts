@@ -90,6 +90,7 @@ describe("account signatures", () => {
           readAuthKeys: async () => [],
         },
       }),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     ).rejects.toThrow("RPC failed")
     expect(sign).not.toHaveBeenCalled()
   })

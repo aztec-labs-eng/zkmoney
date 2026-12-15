@@ -4,6 +4,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { space } from "./tokens"
 
 /**
+ * The space above a sheet's content. iOS draws its grabber inside it, so it leaves 22pt under the
+ * grabber, as Material leaves under the drag handle that Android's sheet draws above it.
+ */
+export const SHEET_TOP = Platform.OS === "ios" ? space[32] : space[24]
+
+/**
  * The most a sheet's content may take: the screen below its top inset and above the keyboard, or
  * above the bottom inset while no keyboard shows. Taller content scrolls within the sheet. Android
  * measures the keyboard from the top of the navigation bar, under which the app draws.

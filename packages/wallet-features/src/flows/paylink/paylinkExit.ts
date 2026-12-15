@@ -24,6 +24,7 @@ import { WalletError } from "@obsidion/core/errors"
 import {
   type AddressScreener,
   bestEffort,
+  type Chain,
   chainOf,
   type ChainSession,
   owePaylinkClaim,
@@ -92,12 +93,12 @@ async function voucherDeps(session: PaylinkExitDeps["session"], fragment: string
  * read again for it.
  */
 export async function linkVoucherUses(
-  session: ChainSession & { page: PaylinkSourcePage & Pick<Page, "sponsors"> },
+  session: { page: PaylinkSourcePage & Pick<Page, "sponsors"> },
+  chain: Chain,
   fragment: string,
   tokenAddress?: string,
 ): Promise<number> {
   const params = decodePaylinkInline(fragment)
-  const chain = await chainOf(session)
   const tuple = tokenAddress
     ? await paylinkTuple(session.page, tokenAddress)
     : (await readPaylinkSource(chain, fragment, session.page)).tuple

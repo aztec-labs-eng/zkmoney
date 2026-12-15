@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** A table of two rows: each sweep settles, prices and claims on its own row. */
 import { describe, expect, it, vi } from "vitest"
-import { formatUnits, type Address } from "viem"
+import type { Address } from "viem"
 import type { HoldingPrice } from "../../../src/core/services/holdings/holdingFigures"
 import { sipaCredits } from "../../../src/core/services/deposits/sipaCredits"
 import { savingsValue } from "../../../src/core/services/savings/savingsMath"
@@ -97,6 +97,30 @@ describe("across two rows", () => {
     expect(await w.cursor(SAVINGS_PORTAL)).toBe(w.l1.head)
   })
 
+  it("claims one row's sweeps while another row's token is still setting up, and reads as the newest", async () => {
+    const w = await twoRows()
+    const { sipa } = await bothSwept(w)
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const tokenServiceFor = async (l2Token: string) => {
+      if (l2Token === DAI_ROW.l2Token) await held
+      return w.l2.tokenService(l2Token)
+    }
+
+    const run = w.pass({ claim: { tokenServiceFor } })
+    await vi.waitFor(() => expect(w.l2.claims.map((c) => c.inboxIndex)).toEqual([8n]))
+    release()
+
+    expect((await run).claimed).toMatchObject({ claimed: 2, failed: 0 })
+    expect(w.l2.claims.map((c) => c.inboxIndex)).toEqual([8n, 7n])
+    // The older sweep landed last, and the record still reads as the newer one.
+    expect(await w.get(sipa.address)).toMatchObject({
+      phase: "claimed",
+      inboxIndex: "8",
+      tokenSymbol: "sUSDS",
+    })
+  })
+
   it("claims each sweep of one address through its own row's token, and ledgers both", async () => {
     const w = await twoRows()
     const { sipa } = await bothSwept(w)
@@ -161,7 +185,7 @@ describe("across two rows", () => {
       tokenAddress: DAI,
       tokenSymbol: "DAI",
       netAmount: (ONE - FEE).toString(),
-      amount: formatUnits(ONE - FEE, 18),
+      amountAtomic: (ONE - FEE).toString(),
       fee: FEE.toString(),
     })
     expect(sipaCredits(record).map((c) => [c.record.tokenAddress, c.record.inboxIndex])).toEqual([
@@ -224,7 +248,12 @@ describe("across two rows", () => {
     const w = await twoRows()
     w.l1.rows.delete(`${SUSDS.toLowerCase()}:1`)
     const sipa = await w.announced(1)
-    await w.saved(sipa, { phase: "sweeping", tokenSymbol: "DAI", fee: FEE.toString(), amount: "1" })
+    await w.saved(sipa, {
+      phase: "sweeping",
+      tokenSymbol: "DAI",
+      fee: FEE.toString(),
+      amountAtomic: "1000000000000000000",
+    })
     w.pay(sipa.address, 5n * ONE, SUSDS)
     w.sweep(sipa, 8n, { t: SUSDS, row: SAVINGS_ROW, credit: 5n * ONE - SAVINGS_FEE })
 
@@ -316,12 +345,12 @@ describe("across two rows", () => {
       phase: "sweeping",
       tokenSymbol: "sUSDS",
       tokenDecimals: 18,
-      amount: "2",
+      amountAtomic: "2000000000000000000",
       fee: SAVINGS_FEE.toString(),
     })
-    // Per row: one fee read, which reads its portal's cap, and one cap read for the window.
+    // Per row: one fee read, which reads only the row, and one cap read for the window.
     expect(w.l1.count({ fn: "rowFor" })).toBe(2)
-    expect(w.l1.count({ fn: "TX_AMOUNT_CAP" })).toBe(4)
+    expect(w.l1.count({ fn: "TX_AMOUNT_CAP" })).toBe(2)
   })
 })
 

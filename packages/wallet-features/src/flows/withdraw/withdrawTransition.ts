@@ -18,10 +18,11 @@ export interface WithdrawSent {
   localId?: string
 }
 
-/** A donation link's withdrawal: its title. Its recipient, network and coin are locked. */
-export interface WithdrawDonation {
-  title: string
-}
+/**
+ * A donation link's withdrawal. Its recipient, network and coin are locked. Only a link zk.money
+ * verified carries a title: any other link's title is the link's own claim, never the payee's name.
+ */
+export type WithdrawDonation = { verified: true; title: string } | { verified: false }
 
 export interface WithdrawState extends WithdrawQuoteState {
   history: WithdrawStep[]

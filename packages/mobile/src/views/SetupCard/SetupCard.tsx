@@ -9,17 +9,20 @@ import { ProgressStep } from "../ProgressStep/ProgressStep"
 import { copy } from "./SetupCard.copy"
 
 /**
- * Wallet's card while the account has no money yet: the account is made, and its first deposit is
+ * Accounts' card while the account has no money yet: the account is made, and its first deposit is
  * left. Once a deposit is on its way, the card follows it in the deposit page's steps.
  */
 export function SetupCard({
   engine,
   tag,
   onAddMoney,
+  testNetwork,
 }: {
   engine: EngineClient
   tag: string
   onAddMoney(): void
+  /** The test network a test build takes deposits on, named where Ethereum would be. */
+  testNetwork?: string
 }) {
   // Subscribing makes the page watch L1 for the account's deposits.
   const store = engine.store("deposits")
@@ -30,7 +33,10 @@ export function SetupCard({
       <Card padding={space[16]} style={styles.card}>
         <Text variant="bodyBold">{copy.arriving}</Text>
         <View>
-          <ProgressStep state="done" title={deposit.steps.received} />
+          <ProgressStep
+            state="done"
+            title={fill(deposit.steps.received, { network: testNetwork ?? deposit.ethereum })}
+          />
           <ProgressStep
             state={stage === "added" ? "done" : "now"}
             title={stage === "added" ? deposit.steps.moved : deposit.steps.moving}
@@ -67,7 +73,7 @@ export function SetupCard({
   )
 }
 
-/** Wallet's card once the first money arrived: the @tag is the account's, to share. */
+/** Accounts' card once the first money arrived: the @tag is the account's, to share. */
 export function TagReadyCard({ tag, onDismiss }: { tag: string; onDismiss(): void }) {
   const onShare = async () => {
     try {

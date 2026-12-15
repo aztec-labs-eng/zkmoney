@@ -40,6 +40,8 @@ export interface MovesDeps {
   moves: MoveStore
   withdrawals: Pick<Withdrawals, "get">
   now: () => number
+  /** When this tab became the wallet's active one: it started no move before then. */
+  activeSince: () => number
 }
 
 /** What settling needs besides the moves' own deps. */
@@ -157,8 +159,10 @@ async function burnEvents(
 ): Promise<{ events: MoveEvent[]; withdrawalId?: Hex }> {
   const burn = await deps.withdrawals.get(localId)
   if (!burn) {
-    // The record is seeded after the move: a move this young may still be proving.
-    const stale = at - startTime >= WITHDRAWAL_SUBMIT_TIMEOUT_MS
+    // The record is seeded after the move, once the burn's turn on the prover comes. This tab
+    // seeds it, or drops the move, itself; one an earlier tab saved can no longer be sent.
+    const earlier = startTime <= deps.activeSince()
+    const stale = earlier && at - startTime >= WITHDRAWAL_SUBMIT_TIMEOUT_MS
     return { events: stale ? [{ type: "dropped", at }] : [] }
   }
   if (burn.phase === "failed") {

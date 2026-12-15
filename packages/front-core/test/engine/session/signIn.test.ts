@@ -3,7 +3,6 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { getContractAddress, type Address } from "viem"
 import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 import { composeWireNameHash } from "../../../src/core/services/wireDomain"
-import { StoredAddressMismatchError } from "../../../src/core/services/selectRecoveredMsk"
 import { deriveBootstrapKey } from "../../../src/oxide/oxideAccountKeys"
 import { signIn, type SignInChain } from "../../../src/engine/session/signIn"
 
@@ -150,6 +149,6 @@ describe("signIn", () => {
   it("refuses a host record that no candidate reproduces", async () => {
     const step = signIn(chainWith({}), { ...answer(), expectedAddress: `0x${"55".repeat(32)}` })
 
-    await expect(step).rejects.toBeInstanceOf(StoredAddressMismatchError)
+    await expect(step).rejects.toMatchObject({ code: "passkey.storedAddressMismatch" })
   })
 })

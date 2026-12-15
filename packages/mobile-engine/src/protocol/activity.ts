@@ -1,4 +1,5 @@
 /** The account's activity: every movement of its funds. */
+import type { EngineDollars, SavingsMoveState } from "./savings"
 
 /**
  * The other side of a transfer, the name the chain verified for it and its L2 address, or the contact
@@ -26,10 +27,7 @@ export type ActivityItem = {
   amount: string
   /** The row's badge. */
   label?: string
-  /**
-   * The transaction and its explorer page: on L2, or for a deposit, and the tag its first payment
-   * bought, the L1 transfer that funded it.
-   */
+  /** The transaction and its explorer page: on L2, or for a deposit the L1 transfer that funded it. */
   tx?: { hash: string; url: string }
   /** What the sender wrote on it. */
   note?: string
@@ -60,7 +58,10 @@ export type ActivityItem = {
     }
   | {
       kind: "deposit"
-      /** The Ethereum wallet that funded it, once its transfer is read. */
+      /**
+       * The wallet that sent it, as the web names it: a bridge's depositor on the chain it left, else
+       * the sender of its funding transfer. Absent until its funding is read, never a bridge's relayer.
+       */
       from?: string
       /** The @tag it registered, which the web names its row by. */
       tag?: string
@@ -71,14 +72,6 @@ export type ActivityItem = {
        * which the web can't recover it either.
        */
       recovery?: { address: string; url: string } | { pending: true }
-    }
-  | {
-      /**
-       * The @tag a registration deposit bought. Its price came out of that deposit before it reached
-       * the balance, so it lists apart, as the web's activity does.
-       */
-      kind: "tagPurchase"
-      tag: string
     }
   | {
       /** A withdrawal to an Ethereum address, which oxide's relayer pays on L1. */
@@ -103,11 +96,40 @@ export type ActivityItem = {
       /** A request link whose payment the page has seen, before it lists as paid. */
       detected?: true
     }
+  | {
+      /**
+       * A move between the wallet and Savings, as the wallet's activity lists it: `in` adds money
+       * to Savings, `out` moves it back, and `switch` moves it between two vaults. Its `amount`
+       * is signed for the wallet's balance. `tx` is its burn on L2.
+       */
+      kind: "savingsMove"
+      move: "in" | "out" | "switch"
+      state: SavingsMoveState
+      /** The move as Savings' own list shows it: its title, and its figure signed for Savings. */
+      savings: { title: string; amount: string }
+      /** The vault it moved into or out of: the id of a line the `savings` Store lists. */
+      vault?: string
+      /** Its burn's withdrawal id, which the burn's notifications name before its hash is known. */
+      burn?: string
+      /** How long it still takes while on its way, in the web's words: "About 12 min left". */
+      eta?: string
+      /** The network fee it paid, in dollars, once its quote and its vault's price are read. */
+      fee?: EngineDollars
+      /** When it landed, in ms since 1970. */
+      endedAt?: number
+      /** A move an old version left unfinished: the web wallet, whose Withdraw recovers it. */
+      recovery?: { url: string }
+    }
 )
 
 /** The account's activity, newest first. */
 export interface EngineActivity {
   items: ActivityItem[]
+  /**
+   * The ENS primary name of each Ethereum wallet the items name (a deposit's `from`, a withdrawal's
+   * `address`), by lowercase address. Absent until one is read.
+   */
+  ensNames?: Record<string, string>
   /** False until the page has read what it stored, so an empty list may not be empty yet. */
   complete: boolean
 }

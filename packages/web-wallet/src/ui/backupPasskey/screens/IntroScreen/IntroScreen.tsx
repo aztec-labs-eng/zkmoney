@@ -47,7 +47,8 @@ export function IntroScreen({ screen, actions }: BackupScreenProps<"intro">) {
       {/* The card's own back slot, beside its close button. */}
       <div className="ww-modal__back">
         <TopNavIconButton
-          icon="chevron-left"
+          variant="sheet"
+          icon="arrow-left"
           ariaLabel={copy.back}
           onClick={() => {
             reportIntroAnswered(telemetry, "back", screen)

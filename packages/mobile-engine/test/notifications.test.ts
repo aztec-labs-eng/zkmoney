@@ -1,11 +1,14 @@
 import {
   createNotifications,
   createOperations,
+  derived,
   memoryBackend,
   memoryStore,
   openDatabase,
   type NotificationEntry,
   type NotificationSources,
+  type OperationRecord,
+  type PaymentRequest,
   type SipaDeposit,
   type TokenTransaction,
   type WithdrawalRecord,
@@ -15,6 +18,7 @@ import { bell } from "@obsidion/wallet-features/notifications/notifications"
 import { describe, expect, it, vi } from "vitest"
 import { notificationItem, openNotifications } from "../src/app/notifications"
 import type { ContactAsk } from "../src/app/requestNotices"
+import type { NotificationItem } from "../src/protocol"
 
 const HASH = `0x${"ab".repeat(32)}`
 
@@ -38,7 +42,7 @@ const receive = (target: NotificationEntry["target"]): NotificationEntry => ({
 })
 
 describe("notificationItem", () => {
-  it("words an entry as the web's bell does, and names the transaction its row opens", () => {
+  it("words an entry as the web's bell does, and names the row it opens by its transaction", () => {
     const entry = receive({ type: "transfer.txDetail", txHash: HASH })
     expect(notificationItem(entry)).toEqual({
       id: entry.id,
@@ -48,22 +52,38 @@ describe("notificationItem", () => {
       icon: "arrow.down.left",
       pending: false,
       read: false,
-      txHash: HASH,
+      opens: { tx: HASH },
     })
   })
 
-  it("names a withdrawal's L2 transaction", () => {
-    const target = {
-      type: "bridge.txDetail",
-      bridgeKind: "withdrawal",
-      sourceId: "w1",
-      l2TxHash: HASH,
-    } as const
-    expect(notificationItem(receive(target)).txHash).toBe(HASH)
+  it.each<{ target: NotificationEntry["target"]; opens: NotificationItem["opens"] }>([
+    { target: { type: "paylink.claimed", txHash: HASH }, opens: { tx: HASH } },
+    { target: { type: "paylink.reclaimable", txHash: HASH }, opens: { tx: HASH } },
+    { target: { type: "reorg.txDetail", txHash: HASH }, opens: { tx: HASH } },
+    {
+      target: { type: "bridge.txDetail", bridgeKind: "deposit", sourceId: "0xab:3" },
+      opens: { deposit: "0xab:3" },
+    },
+    {
+      target: { type: "bridge.txDetail", bridgeKind: "withdrawal", sourceId: "w1" },
+      opens: { withdrawal: "w1" },
+    },
+    {
+      target: { type: "bridge.txDetail", bridgeKind: "withdrawal", sourceId: "w1", l2TxHash: HASH },
+      opens: { withdrawal: "w1", tx: HASH },
+    },
+    { target: { type: "request.share", requestId: "r1" }, opens: { request: "r1" } },
+  ])("names the row the web opens for $target.type: $opens", ({ target, opens }) => {
+    expect(notificationItem(receive(target)).opens).toEqual(opens)
   })
 
-  it("names no transaction for an entry that opens none", () => {
-    expect(notificationItem(receive({ type: "migration.run" }))).not.toHaveProperty("txHash")
+  it.each([
+    { type: "migration.run" },
+    { type: "upgrade.run", run: "runs/1" },
+    { type: "bridgeIn.detail", id: HASH },
+    { type: "transfer.pending" },
+  ] as const)("names no row for an entry the app has none for: $type", (target) => {
+    expect(notificationItem(receive(target))).not.toHaveProperty("opens")
   })
 })
 
@@ -79,6 +99,8 @@ describe("openNotifications", () => {
     bridgeIns: { records: [], hydrated: true },
     upgrades: { items: [], recipients: new Set(), loaded: true },
     moves: [],
+    requests: [],
+    contactTags: new Set(),
     processing: new Map(),
     registrations: [],
     operations: { ended: [], running: [], records: [] },
@@ -162,6 +184,194 @@ describe("openNotifications", () => {
     off()
     list.close()
   })
+
+  it("leaves out a request link that published, and keeps a failed one and a send", async () => {
+    const db = openDatabase(memoryBackend())
+    const notifications = createNotifications({ db, now: () => NOW })
+    const operations = createOperations({ db, now: () => NOW })
+    await Promise.all([notifications.ready, operations.ready])
+    const ended = (
+      operationId: string,
+      flow: string,
+      summary: string,
+      state: "settled" | "failed",
+      at: number,
+    ): OperationRecord => ({ operationId, flow, summary, state, startedAt: at - 1, endedAt: at })
+    const records = [
+      ended("request-link_0x0a_1", "request-link", "$25.00 request link", "settled", NOW - 1),
+      ended("request-link_0x0b_2", "request-link", "$25.00 request link", "failed", NOW - 2),
+      ended("send-3", "send", "$12.00 to @ada", "settled", NOW - 3),
+    ]
+    const seconds = memoryStore(NOW)
+    const sources = { ...SOURCES, operations: { ended: records, running: [], records } }
+    const session = {
+      bell: bell(memoryStore(sources), memoryStore({ settled: true }), notifications, seconds),
+      notifications,
+      operations,
+      db,
+    }
+    const list = openNotifications(
+      session,
+      { now: () => NOW, seconds: seconds.readonly },
+      memoryStore<readonly ContactAsk[]>([]).readonly,
+      memoryStore<readonly string[] | undefined>([]).readonly,
+    )
+    const { items } = list.list.get()
+    expect(items.map(({ id }) => id)).toEqual(["operation:request-link_0x0b_2", "operation:send-3"])
+    expect(items.filter(({ read }) => !read)).toHaveLength(2)
+    list.close()
+  })
+
+  it("leaves out a contact's request, a split share or not, and a payer's word that they paid", async () => {
+    const db = openDatabase(memoryBackend())
+    const notifications = createNotifications({ db, now: () => NOW })
+    const operations = createOperations({ db, now: () => NOW })
+    await Promise.all([notifications.ready, operations.ready])
+    const share: PaymentRequest = {
+      id: `0x${"12".repeat(32)}`,
+      contactTag: "ada",
+      asset: "USDC",
+      direction: "incoming",
+      status: "pending",
+      createdAt: NOW - 1_000,
+      amountAtomic: "10000000",
+      tokenDecimals: 6,
+      splitShare: true,
+    }
+    const asked: PaymentRequest = { ...share, id: `0x${"34".repeat(32)}`, splitShare: undefined }
+    const claimed: PaymentRequest = {
+      ...share,
+      id: `0x${"56".repeat(32)}`,
+      contactTag: "",
+      direction: "outgoing",
+      kind: "link",
+      splitShare: undefined,
+      claimedPaid: { method: 0, at: NOW - 500 },
+    }
+    const send: OperationRecord = {
+      operationId: "send-3",
+      flow: "send",
+      summary: "$12.00 to @ada",
+      state: "settled",
+      startedAt: NOW - 4,
+      endedAt: NOW - 3,
+    }
+    const sources = {
+      ...SOURCES,
+      requests: [share, asked, claimed],
+      contactTags: new Set(["ada"]),
+      operations: { ended: [send], running: [], records: [send] },
+    }
+    const seconds = memoryStore(NOW)
+    const session = {
+      bell: bell(memoryStore(sources), memoryStore({ settled: true }), notifications, seconds),
+      notifications,
+      operations,
+      db,
+    }
+    const list = openNotifications(
+      session,
+      { now: () => NOW, seconds: seconds.readonly },
+      memoryStore<readonly ContactAsk[]>([]).readonly,
+      memoryStore<readonly string[] | undefined>([]).readonly,
+    )
+    const off = list.list.subscribe(() => {})
+    await notifications.observe(
+      [
+        { id: `split-share:${share.id}` },
+        { id: `incoming-request:${asked.id}` },
+        { id: `claimed-paid:${claimed.id}` },
+      ],
+      [],
+      NOW,
+      true,
+    )
+    await vi.waitFor(() =>
+      expect(list.list.get().items.map(({ id }) => id)).toEqual(["operation:send-3"]),
+    )
+    off()
+    list.close()
+  })
+
+  it("marks a tapped entry read on the spot, keeps it listed, and marks a live one read as it opens", async () => {
+    const db = openDatabase(memoryBackend())
+    const notifications = createNotifications({ db, now: () => NOW })
+    const operations = createOperations({ db, now: () => NOW })
+    await Promise.all([notifications.ready, operations.ready])
+    await operations.begin(
+      { operationId: "send-3", flow: "send", summary: "$12.00 to @ada" },
+      NOW - 4,
+    )
+    await operations.apply("send-3", { type: "settled", at: NOW - 3 })
+    const releasing = {
+      localId: "w1",
+      l2TxHash: HASH,
+      recipient: `0x${"0e".repeat(20)}`,
+      phase: "awaiting_proven",
+      amount: "25",
+      startTime: NOW - 2,
+    } as unknown as WithdrawalRecord
+    // The bell reads the operations from their store, as the Session's sources do.
+    const sources = derived(
+      [operations.ended, operations.running, operations.view] as const,
+      (ended, running, { records }): NotificationSources => ({
+        ...SOURCES,
+        withdrawals: { records: [releasing], hydrated: true },
+        operations: { ended, running, records },
+      }),
+    )
+    const seconds = memoryStore(NOW)
+    const session = {
+      bell: bell(sources, memoryStore({ settled: true }), notifications, seconds),
+      notifications,
+      operations,
+      db,
+    }
+    const list = openNotifications(
+      session,
+      { now: () => NOW, seconds: seconds.readonly },
+      memoryStore<readonly ContactAsk[]>([]).readonly,
+      memoryStore<readonly string[] | undefined>([]).readonly,
+    )
+    const off = list.list.subscribe(() => {})
+    const added = {
+      id: "contact:added:0xa",
+      at: NOW - 1,
+      kind: "contactAdded",
+      data: { address: "0xa", contactId: "0xa" },
+    } as const
+    await notifications.record(added)
+    await notifications.observe(
+      [{ id: added.id }, { id: "bridge:withdrawal:w1:inflight" }],
+      [],
+      NOW,
+      true,
+    )
+    const items = () => list.list.get().items.map(({ id, read }) => [id, read])
+    await vi.waitFor(() =>
+      expect(items()).toEqual([
+        ["contact:added:0xa", false],
+        ["bridge:withdrawal:w1:inflight", false],
+        ["operation:send-3", false],
+      ]),
+    )
+
+    list.action({ action: "read", id: added.id })
+    list.action({ action: "read", id: "operation:send-3" })
+    list.action({ action: "open", id: "bridge:withdrawal:w1:inflight" })
+    await vi.waitFor(() =>
+      expect(items()).toEqual([
+        ["contact:added:0xa", true],
+        ["bridge:withdrawal:w1:inflight", true],
+        ["operation:send-3", true],
+      ]),
+    )
+    expect(() => list.action({ action: "read", id: "gone" })).toThrow(
+      expect.objectContaining({ code: "invariant" }),
+    )
+    off()
+    list.close()
+  })
 })
 
 describe("a bridge entry on its way", () => {
@@ -191,7 +401,7 @@ describe("a bridge entry on its way", () => {
   it("leads a deposit's words with its figure signed +, as it adds to the balance", () => {
     const record = {
       phase: "sweeping",
-      amount: "5",
+      amountAtomic: (5n * 10n ** 18n).toString(),
       fee: "500000000000000000",
       tokenDecimals: 18,
       tokenAddress: `0x${"cd".repeat(20)}`,

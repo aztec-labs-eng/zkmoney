@@ -7,6 +7,7 @@ type Field = {
 }[keyof PageChain]
 const FIELDS: Record<Field, true> = {
   oxideTuple: true,
+  outOfDate: true,
   oxideDeployment: true,
   feeTokenBridgeTuple: true,
   deploymentTable: true,

@@ -11,7 +11,7 @@ import android.os.SystemClock
 import expo.modules.core.interfaces.ReactActivityLifecycleListener
 
 /**
- * The app links Android opens the app with (docs/mobile/android.md, "Links"). Nothing here logs a
+ * The app links Android opens the app with (internal-docs/mobile/android.md, "Links"). Nothing here logs a
  * link or an intent, whose text includes the link. Used on the main thread only.
  */
 internal object AppLinks {

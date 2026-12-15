@@ -14,6 +14,7 @@ import type { WithdrawalRecord } from "@obsidion/front-core"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
 import { openTestSession } from "../../support/session"
 import { defaultConfig, closeTestSession, pageRoot } from "../../support/page"
+import sheetCopy from "@obsidion/wallet-features/withdraw/ManualExitSheet.copy"
 
 const h = vi.hoisted(() => ({ selfFinalize: vi.fn() }))
 const CONNECTED = `0x${"cc".repeat(20)}`
@@ -41,6 +42,28 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about the sheet's content.
 vi.mock("@obsidion/web-ds", () => ({
+  TextLink: ({
+    children,
+    href,
+    onClick,
+    disabled,
+    testId,
+  }: {
+    children?: React.ReactNode
+    href?: string
+    onClick?: () => void
+    disabled?: boolean
+    testId?: string
+  }) =>
+    href ? (
+      <a href={href} data-testid={testId} onClick={onClick}>
+        {children}
+      </a>
+    ) : (
+      <button type="button" data-testid={testId} disabled={disabled} onClick={onClick}>
+        {children}
+      </button>
+    ),
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
     <div>
       {label}
@@ -65,6 +88,7 @@ vi.mock("@obsidion/web-ds", () => ({
   RowChevron: () => null,
   Spinner: () => null,
   TopNavIconButton: () => null,
+  SheetHead: ({ title }: { title?: React.ReactNode }) => <h2>{title}</h2>,
 }))
 
 const { WithdrawalExitModal } = await import("../../../src/ui/withdraw/WithdrawalExitModal")
@@ -219,12 +243,7 @@ describe("WithdrawalExitModal", () => {
     document.body.appendChild(container)
     root = pageRoot(container)
     await act(async () => {
-      root.render(
-        <>
-          <WithdrawalExitModal record={record} onClose={vi.fn()} />
-          <SlotProbe />
-        </>,
-      )
+      root.render(<WithdrawalExitModal record={record} onClose={vi.fn()} />)
     })
   })
 
@@ -257,18 +276,14 @@ describe("WithdrawalExitModal", () => {
     const note = () => container.querySelector<HTMLElement>('[data-testid="wallet-prompt-stall"]')
     const finalize = () => act(async () => button("Finalize this withdrawal")!.click())
     const cancel = () => act(async () => note()!.querySelector("button")!.click())
-    const slotOpen = () =>
-      container.querySelector<HTMLElement>('[data-testid="wallet-slot"]')!.dataset.open
     /** A release the wallet holds at its prompt until the test answers for it. */
     const atPrompt = () => {
       const held = {} as {
         resolve: (hash: Hex) => void
         reject: (e: unknown) => void
-        stage: (stage: string) => void
       }
       h.selfFinalize.mockImplementationOnce(
         (_record: unknown, _wallet: unknown, opts: { onStage: (stage: string) => void }) => {
-          held.stage = opts.onStage
           opts.onStage("signing")
           return new Promise<Hex>((resolve, reject) => Object.assign(held, { resolve, reject }))
         },
@@ -282,7 +297,7 @@ describe("WithdrawalExitModal", () => {
     it("offers a way back after 30 seconds, and a late rejection reports nothing", async () => {
       const held = atPrompt()
       await finalize()
-      expect(container.textContent).toContain("Approve the transaction in your wallet")
+      expect(container.textContent).toContain(sheetCopy.stages.signing)
       // The page's clock ticks whole seconds, so the note shows 30 to 31 s into the wait.
       await act(async () => vi.advanceTimersByTime(30_000))
       expect(note()).toBeNull()
@@ -308,15 +323,6 @@ describe("WithdrawalExitModal", () => {
       )
       await act(async () => held.resolve(L1_TX))
       expect(container.textContent).toContain("Withdrawal released")
-    })
-
-    it("frees the slot once the transaction is confirming, before the receipt lands", async () => {
-      const held = atPrompt()
-      await finalize()
-      expect(slotOpen()).toBe("true")
-      await act(async () => held.stage("confirming"))
-      expect(slotOpen()).toBe("false")
-      expect(button("Finalize this withdrawal")).toBeUndefined()
     })
   })
 

@@ -81,18 +81,11 @@ function SettingsRow(row: SettingsRowProps) {
           <Text style={styles.label} importantForAccessibility="no" accessibilityElementsHidden>
             {row.label}
           </Text>
-          <Switch
-            accessibilityLabel={row.label}
-            value={row.on}
+          <SettingSwitch
+            label={row.label}
+            on={row.on}
+            onChange={row.onChange}
             disabled={row.disabled}
-            onValueChange={(on) => {
-              // iOS's switch plays its own haptic, and Android's none.
-              haptic(on ? "toggleOn" : "toggleOff")
-              row.onChange(on)
-            }}
-            trackColor={{ false: color.control, true: color.action }}
-            ios_backgroundColor={color.control}
-            thumbColor={row.on ? color.white : color.textLead}
           />
         </View>
       )
@@ -110,6 +103,41 @@ function SettingsRow(row: SettingsRowProps) {
   }
 }
 
+/**
+ * The switch at the end of a setting's row, which VoiceOver and TalkBack read by the setting's label.
+ * The row hides its own label from them.
+ */
+export function SettingSwitch({
+  label,
+  on,
+  onChange,
+  disabled,
+}: {
+  label: string
+  on: boolean
+  onChange(on: boolean): void
+  disabled?: boolean
+}) {
+  const styles = useStyles()
+  const { color } = usePalette()
+  return (
+    <Switch
+      style={styles.switch}
+      accessibilityLabel={label}
+      value={on}
+      disabled={disabled}
+      onValueChange={(next) => {
+        // iOS's switch plays its own haptic, and Android's none.
+        haptic(next ? "toggleOn" : "toggleOff")
+        onChange(next)
+      }}
+      trackColor={{ false: color.control, true: color.action }}
+      ios_backgroundColor={color.control}
+      thumbColor={on ? color.white : color.textLead}
+    />
+  )
+}
+
 const useStyles = themedStyles(({ color }) => ({
   group: { gap: space[8] },
   tile: { borderRadius: radius[16], backgroundColor: color.tile },
@@ -123,6 +151,8 @@ const useStyles = themedStyles(({ color }) => ({
   },
   label: { flex: 1 },
   value: { flex: 1 },
+  // React Native's iOS switch aligns itself to the top of a row taller than it.
+  switch: { alignSelf: "center" },
   rule: {
     height: StyleSheet.hairlineWidth,
     marginLeft: space[16],

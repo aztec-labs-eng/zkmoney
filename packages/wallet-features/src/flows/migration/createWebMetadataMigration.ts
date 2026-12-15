@@ -19,6 +19,7 @@ import {
 import {
   createLocalMetadataMigrationSource,
   FrozenMetadataMigrationSource,
+  FrozenWithdrawalSource,
   frozenRuntimeFromSourceGeneration,
   migrationRouteFor,
   type ContractService,
@@ -303,7 +304,7 @@ export async function createWebMetadataMigration(params: {
             ),
         }
         const asset = await portalContract(client, context.destination.portal).getUnderlying()
-        return new FrozenMetadataMigrationSource({
+        const opened = {
           ...context,
           client,
           wallet: params.wallet,
@@ -314,7 +315,10 @@ export async function createWebMetadataMigration(params: {
             route && { route, client },
           ),
           destinationAsset: asset.toString() as Address,
-        })
+        }
+        return params.withdrawal
+          ? new FrozenWithdrawalSource(opened)
+          : new FrozenMetadataMigrationSource(opened)
       }
       if (!sourceContext)
         return {

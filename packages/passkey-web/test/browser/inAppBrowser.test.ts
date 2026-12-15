@@ -10,12 +10,12 @@ import {
   currentIsInAppBrowser,
   currentOpenInBrowserHref,
   inAppBrowserRefusal,
-  isAndroidWebViewBrand,
   isIosInAppBrowser,
   isStaleAndroidChrome,
   openInBrowserHref,
 } from "../../src/browser/inAppBrowser.js"
 import { parseUserAgent } from "../../src/browser/userAgentInfo.js"
+import { recordRequestHeld } from "../../src/ceremony/passkeyCeremony.js"
 
 const FLOOR = Number(ANDROID_CHROME_WEBVIEW_FLOOR)
 /** A phone's Chrome at `major`, as Chrome's own user agent reports it. */
@@ -355,7 +355,6 @@ describe("the live browser", () => {
     expect(currentOpenInBrowserHref(page)).toBe("x-safari-https://launch.zk.money/")
     expect(inAppBrowserRefusal({ name: "NotAllowedError", message: "" })).toEqual({
       name: "InAppBrowser",
-      message: "",
     })
 
     vi.stubGlobal("navigator", { userAgent: UA.iosTelegram, standalone: true })
@@ -401,11 +400,6 @@ describe("the Android web-view tells", () => {
     ).toBe(false)
   })
 
-  it("matches the WebView brand", () => {
-    expect(isAndroidWebViewBrand(WEBVIEW_BRANDS)).toBe(true)
-    expect(isAndroidWebViewBrand(CHROME_BRANDS)).toBe(false)
-  })
-
   it("reads the brands as reported: the WebView first, then Chrome, then anything named", () => {
     expect(brandEvidence(WEBVIEW_BRANDS)).toBe("webview")
     expect(brandEvidence([...CHROME_BRANDS, ...WEBVIEW_BRANDS])).toBe("webview")
@@ -445,7 +439,7 @@ describe("inAppBrowserRefusal", () => {
 
   it("reads a closed sheet as the in-app browser only in an iOS web view", () => {
     vi.stubGlobal("navigator", { userAgent: UA.iosX })
-    expect(inAppBrowserRefusal(closed)).toEqual({ name: "InAppBrowser", message: closed.message })
+    expect(inAppBrowserRefusal(closed)).toEqual({ name: "InAppBrowser" })
     for (const userAgent of [UA.iosSafari, UA.androidChromeStale]) {
       vi.stubGlobal("navigator", { userAgent })
       expect(inAppBrowserRefusal(closed)).toBeUndefined()
@@ -458,15 +452,34 @@ describe("inAppBrowserRefusal", () => {
     expect(inAppBrowserRefusal(null)).toBeUndefined()
   })
 
+  it("reads a refusal before any prompt on an iPhone whose check said no as no authenticator", () => {
+    const closedAfter = (heldMs: number) => {
+      const err = new DOMException("closed", "NotAllowedError")
+      recordRequestHeld(err, heldMs)
+      return err
+    }
+    const atOnce = () => closedAfter(200)
+    vi.stubGlobal("navigator", { userAgent: UA.iosSafari })
+    expect(inAppBrowserRefusal(atOnce(), "no")).toEqual({ name: "NoPlatformAuthenticator" })
+    // A prompt that opened, or a check that said yes or never answered, keeps the closed sheet's way.
+    expect(inAppBrowserRefusal(closedAfter(4_000), "no")).toBeUndefined()
+    for (const answer of ["yes", "unknown", undefined] as const)
+      expect(inAppBrowserRefusal(atOnce(), answer)).toBeUndefined()
+    vi.stubGlobal("navigator", { userAgent: UA.iosX })
+    expect(inAppBrowserRefusal(atOnce(), "no")).toEqual({ name: "InAppBrowser" })
+    for (const userAgent of [UA.macSafari, UA.androidChrome]) {
+      vi.stubGlobal("navigator", { userAgent })
+      expect(inAppBrowserRefusal(atOnce(), "no")).toBeUndefined()
+    }
+  })
+
   it("matches by name, so a DOMException and a plain object both count", () => {
     vi.stubGlobal("navigator", { userAgent: UA.macSafari })
     expect(inAppBrowserRefusal(new DOMException("no", "NotSupportedError"))).toEqual({
       name: "NotSupportedError",
-      message: "no",
     })
     expect(inAppBrowserRefusal({ name: "NotSupportedError" })).toEqual({
       name: "NotSupportedError",
-      message: "",
     })
   })
 })

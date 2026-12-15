@@ -1,5 +1,5 @@
 // The payment's Live Activity on iOS: in the Dynamic Island and on the Lock Screen while it runs
-// and the person is away from the app (docs/mobile/README.md, "Leaving the app"). expo-widgets runs
+// and the person is away from the app (internal-docs/mobile/README.md, "Leaving the app"). expo-widgets runs
 // the layout in the widget extension's own runtime, so it reads nothing but its props. Android has
 // no Live Activities, so there is none there.
 import { Platform } from "react-native"

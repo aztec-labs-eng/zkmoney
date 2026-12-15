@@ -41,7 +41,7 @@ export function WelcomeStep({
               <Icon name="user-follow" size={32} color="#fff" />
             </span>
             <h2 className="ww-invite-modal-title ww-invite-modal-title--lg">
-              {resuming ? "Continue your signup" : `Welcome ${tag}!`}
+              {resuming ? "Continue your signup" : `Welcome ${tag}`}
             </h2>
           </div>
         </>

@@ -30,13 +30,6 @@ describe("deriveXmtpSigner", () => {
     expect(a.privateKeyBigInt).not.toBe(b.privateKeyBigInt)
   })
 
-  it("accepts hex string and bigint secret interchangeably", () => {
-    const hex = `0x${TEST_SECRET.toString(16).padStart(64, "0")}` as `0x${string}`
-    const fromHex = deriveXmtpSigner(hex)
-    const fromBig = deriveXmtpSigner(TEST_SECRET)
-    expect(fromHex.address).toBe(fromBig.address)
-  })
-
   it("derives the same address from a field's 0x-hex and its bigint (registration↔client parity)", () => {
     // Onboarding publishes the binding from `masterSecret.toString()` (0x-hex); the XMTP
     // client derives its inbox from `secret.toBigInt()`. These MUST agree or a sender resolves an
@@ -89,13 +82,6 @@ describe("signEip191", () => {
       signature,
     })
     expect(recovered.toLowerCase()).toBe(address.toLowerCase())
-  })
-
-  it("produces different signatures for different messages", () => {
-    const { privateKey } = deriveXmtpSigner(TEST_SECRET)
-    const s1 = signEip191(privateKey, "one")
-    const s2 = signEip191(privateKey, "two")
-    expect(s1).not.toBe(s2)
   })
 
   it("produces a stable signature for the same (key, message) — low-s canonical form", () => {

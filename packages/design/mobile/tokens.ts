@@ -7,7 +7,6 @@ import {
   type TextStyle,
   type TextStyleName,
   type Theme,
-  type TokenName,
 } from "../core/src/tokens"
 
 /**
@@ -20,35 +19,17 @@ import {
 const dark = themeValues("dark")
 
 /**
- * The page's background, as the app's Settings pick it: the redesign's flat page, or Film's or Fine's
- * grain over it. Each has its own page, tile and control colors.
+ * The colors, gradients, tones, badges, stops and shadows of one theme. The page is Film: a grain
+ * that `Backdrop` draws over its color, with tiles and controls tuned to it.
  */
-export const backgrounds = ["flat", "film", "fine"] as const
-export type Background = (typeof backgrounds)[number]
-
-/** The page, tile and control colors under `background`: the redesign's own on the flat page. */
-function surfaces(design: Readonly<Record<TokenName, string>>, background: Background) {
-  if (background === "flat") {
-    return {
-      page: design["surface-page"],
-      tile: design["surface-tile"],
-      control: design["surface-control"],
-    }
-  }
-  return {
-    page: design[`surface-page-${background}`],
-    tile: design[`surface-tile-${background}`],
-    control: design[`surface-control-${background}`],
-  }
-}
-
-/** The colors, gradients, tones, badges, stops and shadows of one theme, under one background. */
-function palette(theme: Theme, background: Background) {
+function palette(theme: Theme) {
   const design = themeValues(theme)
-  const { page, tile, control } = surfaces(design, background)
+  const page = design["surface-page-film"]
+  const tile = design["surface-tile-film"]
+  const control = design["surface-control-film"]
   return {
     color: {
-      /** The page's color: under Film or Fine, its grain's average, which `Backdrop` draws over. */
+      /** The page's color: its grain's average, which `Backdrop` draws over. */
       canvas: page,
       /** A sheet's fill: flat, at the page's color. */
       sheet: page,
@@ -71,6 +52,10 @@ function palette(theme: Theme, background: Background) {
       chip: control,
       /** The dashed rim of a hint row. */
       hintRim: design["border-hint"],
+      /** A toast's fill: the strong text's color, so it stands out from the page in both themes. */
+      toast: design["text-strong"],
+      /** A toast's words and check, in the page's color. */
+      toastText: page,
       divider: control,
       overlay: design["surface-scrim"],
       /** The top bar's fill once a page scrolls under it, which the page's grain, if any, covers. */
@@ -122,19 +107,13 @@ function palette(theme: Theme, background: Background) {
 
 export type Palette = ReturnType<typeof palette>
 
-const inTheme = (theme: Theme): Readonly<Record<Background, Palette>> => ({
-  flat: palette(theme, "flat"),
-  film: palette(theme, "film"),
-  fine: palette(theme, "fine"),
-})
-
 /**
- * Each theme's palette under each background. A component takes the one on screen, through
- * `usePalette` or `themedStyles`.
+ * Each theme's palette. A component takes the one on screen, through `usePalette` or
+ * `themedStyles`.
  */
-export const palettes: Readonly<Record<Theme, Readonly<Record<Background, Palette>>>> = {
-  dark: inTheme("dark"),
-  light: inTheme("light"),
+export const palettes: Readonly<Record<Theme, Palette>> = {
+  dark: palette("dark"),
+  light: palette("light"),
 }
 
 export const space = {
@@ -185,6 +164,12 @@ export const size = {
   emptyList: 72,
   /** The widest a centered lead line runs. */
   readable: 306,
+  /** The launch screen's brand tile, which the welcome screen's carries on from. */
+  launchTile: 120,
+  /** The room the welcome screen's buttons stand in: two, or one at its foot. */
+  welcomeActions: 108,
+  /** The welcome screen's foot, from under its buttons to the screen's bottom edge. */
+  welcomeFoot: 80,
   /** A button that fits its label, such as a sheet's "Got it". */
   compactButton: 168,
   qr: 160,
@@ -195,7 +180,7 @@ export const size = {
   /** The disc leading an activity row, and the badge on its corner. */
   rowMark: 40,
   rowBadge: 22,
-  /** The mark leading an option, such as Send a paylink. */
+  /** The mark leading an option, such as Send's Paylink. */
   optionMark: 40,
   /** The check on a finished payment's sheet. */
   resultMark: 64,
@@ -300,6 +285,8 @@ export const skeleton = {
 export const motion = {
   /** A skeleton giving way to what it stood in for. */
   crossFade: 300,
+  /** The page dots' page fading into the next with Reduce Motion, in place of the slide. */
+  pageFade: 180,
   /** A Shimmer's light crossing it, and then resting off its far side before it crosses again. */
   shimmerSweep: 1500,
   shimmerRest: 500,
@@ -376,4 +363,5 @@ export const type = {
   fine: text("app-fine"),
   fineMed: text("app-fine-med"),
   micro: text("app-micro"),
+  nano: text("app-nano"),
 } as const

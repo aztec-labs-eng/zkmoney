@@ -2,7 +2,8 @@
 // The sign-in cards a browser earns: a Windows manager's advice, and an app's built-in browser.
 import { testErrors } from "../../support/errors"
 import { afterEach, describe, expect, it } from "vitest"
-import { DeviceBoundPasskeyError, NoPrfError } from "@obsidion/passkey-web"
+import { WalletError } from "@obsidion/core/errors"
+import { noPrf, recordRequestHeld } from "@obsidion/passkey-web"
 import copy from "@obsidion/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
 import {
   classifyEntryFailure,
@@ -17,6 +18,7 @@ import { onePasswordCreate, otherCreate } from "../../support/passkeyExtensionSt
 import { remember } from "../../support/signIn"
 import { asBrowser, signInSuite } from "../../support/signInFlow"
 import { testAnalytics } from "../../support/analytics"
+import { pageWithPlatformAuthenticator } from "../../support/platformAuthenticator"
 
 signInSuite()
 
@@ -31,6 +33,8 @@ const UA = {
   // An app's web view on the System WebView, with `wv` stripped: only its Chrome major tells.
   androidChromeStale:
     "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36",
+  iosSafari:
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1",
   iosX: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Twitter for iPhone/10.80",
   iosInstagram:
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 370.0.0.0.0 (iPhone15,2; iOS 18_5; en_US; en; scale=3.00; 1179x2556; 000000000)",
@@ -46,9 +50,9 @@ const unsupported = () =>
   new DOMException("Error connecting to Web Authentication service", "NotSupportedError")
 
 describe("a Windows sign-in refused for want of key material", () => {
-  const noPrf = (attachment?: string) => {
-    const e = new NoPrfError()
-    return attachment ? Object.assign(e, { observed: { credentialId: "id", attachment } }) : e
+  const refused = (attachment?: string) => {
+    const e = noPrf()
+    return attachment ? new WalletError(e.code, e.detail, { data: { ...e.data, attachment } }) : e
   }
   const install = (value: unknown) =>
     Object.defineProperty(navigator, "credentials", { value, configurable: true })
@@ -64,8 +68,8 @@ describe("a Windows sign-in refused for want of key material", () => {
   ] as const)("where this computer answered, %s", (_l, create, advice) => {
     asBrowser(UA.windows)
     install({ create: create() })
-    expect(classify(noPrf("platform")).refusal).toMatchObject({
-      name: "NoPrfError",
+    expect(classify(refused("platform")).refusal).toMatchObject({
+      code: "passkey.noPrf",
       extensionAdvice: advice,
     })
   })
@@ -73,19 +77,19 @@ describe("a Windows sign-in refused for want of key material", () => {
   it("gets no advice when another device answered, when nothing says what answered, or for another refusal", () => {
     asBrowser(UA.windows)
     install({ get: async () => null })
-    expect(classify(noPrf("cross-platform")).refusal?.extensionAdvice).toBeUndefined()
-    expect(classify(noPrf()).refusal?.extensionAdvice).toBeUndefined()
-    const bound = Object.assign(new DeviceBoundPasskeyError(), {
-      observed: { credentialId: "id", attachment: "platform" },
+    expect(classify(refused("cross-platform")).refusal?.extensionAdvice).toBeUndefined()
+    expect(classify(refused()).refusal?.extensionAdvice).toBeUndefined()
+    const bound = new WalletError("passkey.deviceBound", undefined, {
+      data: { attachment: "platform" },
     })
-    expect(classify(bound).refusal).toMatchObject({ name: "DeviceBoundPasskeyError" })
+    expect(classify(bound).refusal).toMatchObject({ code: "passkey.deviceBound" })
     expect(classify(bound).refusal?.extensionAdvice).toBeUndefined()
   })
 
   it("gets no advice on Linux, which has no Windows passkey window", () => {
     asBrowser(UA.linux)
     install({ get: async () => null })
-    expect(classify(noPrf("platform")).refusal?.extensionAdvice).toBeUndefined()
+    expect(classify(refused("platform")).refusal?.extensionAdvice).toBeUndefined()
   })
 })
 
@@ -158,6 +162,23 @@ describe("an app's built-in browser", () => {
     expect(failed.reported).toBeUndefined()
   })
 
+  it("an iPhone sign-in refused before any prompt, where the check said no, gets the no-authenticator card", async () => {
+    const page = await pageWithPlatformAuthenticator(UA.iosSafari, false)
+    const fast = closed()
+    recordRequestHeld(fast, 200)
+    const failed = classifyEntryFailure(
+      { ...page, authErrors: browserAuthErrors },
+      fast,
+      "enter",
+      "alice",
+    )
+    expect(failed).toMatchObject({
+      code: "passkey_prompt_closed",
+      refusal: { name: "NoPlatformAuthenticator" },
+    })
+    expect(failed.reported).toBeUndefined()
+  })
+
   it("a not-supported failure after the passkey committed keeps the re-probe card, reported", () => {
     asBrowser(UA.androidChrome)
     const failed = classify(Object.assign(unsupported(), { committed: true }))
@@ -172,7 +193,7 @@ describe("an app's built-in browser", () => {
     const failed = classify(new Error("boom"))
     expect(failed).toMatchObject({
       reported: true,
-      refusal: { name: "error", message: copy.network },
+      refusal: { name: "error", words: copy.network },
     })
   })
 })

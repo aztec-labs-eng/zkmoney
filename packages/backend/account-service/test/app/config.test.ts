@@ -106,9 +106,9 @@ describe("loadConfig — accepted credentials", () => {
     expect(() => loadConfig(profileFixture())).toThrow(/unknown credential/)
   })
 
-  it("refuses an unknown sub-service name — paymaster/bundler/xauth no longer exist", () => {
+  it("refuses an unknown sub-service name", () => {
     setDevLiveEnv()
-    process.env.ENABLED_SERVICES = "domain,paymaster"
+    process.env.ENABLED_SERVICES = "domain,domian"
     expect(() => loadConfig(profileFixture())).toThrow(/unknown sub-service/)
   })
 })
@@ -527,5 +527,32 @@ describe("loadConfig — domain signer", () => {
 
     process.env.OXIDE_ACCOUNT_L1_RPC_URL = "  https://keyed.example/rpc  "
     expect(loadConfig(profileFixture()).l1RpcUrl).toBe("https://keyed.example/rpc")
+  })
+})
+
+describe("loadConfig — past-user link key", () => {
+  const KEY = "ab".repeat(32)
+
+  it.each([
+    ["unset", undefined, undefined],
+    ["blank", "  ", undefined],
+    ["64 hex characters", ` ${KEY} `, Buffer.from(KEY, "hex")],
+  ])("reads a %s key", (_, raw, expected) => {
+    setDevLiveEnv()
+    if (raw !== undefined) process.env.ACCOUNT_PAST_USER_LINK_KEY = raw
+    expect(loadConfig(profileFixture()).pastUserLinkKey).toEqual(expected)
+  })
+
+  it.each([
+    ["short", "ab".repeat(16)],
+    ["0x-prefixed", `0x${KEY}`],
+    ["base64", Buffer.from(KEY, "hex").toString("base64")],
+    ["not hex", "zz".repeat(32)],
+  ])("refuses a %s key without echoing it", (_, raw) => {
+    setDevLiveEnv()
+    process.env.ACCOUNT_PAST_USER_LINK_KEY = raw
+    expect(() => loadConfig(profileFixture())).toThrow(
+      /^ACCOUNT_PAST_USER_LINK_KEY must be 64 hex characters \(32 bytes, as `openssl rand -hex 32` prints\)$/,
+    )
   })
 })

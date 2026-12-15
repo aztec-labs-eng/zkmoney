@@ -40,6 +40,11 @@ describe("signupTransition", () => {
         inviteNote: { kind: "taken", handle: "bob" },
       },
     ],
+    [
+      "a taken tag, then typing",
+      [{ type: "checking", handle: "bob" }, { type: "checked", taken: true }, { type: "typed" }],
+      { inviteNote: undefined },
+    ],
     ["a free tag", [{ type: "checked", taken: false }], { step: "terms" }],
     [
       "an account dropped for a new tag",
@@ -84,8 +89,8 @@ describe("signupTransition", () => {
     ],
     [
       "a refused create",
-      [{ type: "createFailed", refusal: { name: "Error", message: "" }, toCreate: true }],
-      { step: "create", modalRefusal: { name: "Error", message: "" } },
+      [{ type: "createFailed", refusal: { name: "Error", words: "" }, toCreate: true }],
+      { step: "create", modalRefusal: { name: "Error", words: "" } },
     ],
     [
       "a failed claim",
@@ -145,7 +150,7 @@ describe("signupTransition", () => {
   it("steers back with the notice, ending the op and dropping the last refusal", () => {
     const refused = after(
       { type: "creating", keepWarning: false },
-      { type: "createFailed", refusal: { name: "Error", message: "" } },
+      { type: "createFailed", refusal: { name: "Error", words: "" } },
     )
     expect(
       signupTransition(refused, { type: "steered", step: "tag", note: { kind: "failed" } }),

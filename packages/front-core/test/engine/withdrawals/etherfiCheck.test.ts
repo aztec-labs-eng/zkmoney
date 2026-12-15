@@ -1,7 +1,11 @@
 /** The ether.fi verdict: the factory's top-up registry on Ethereum mainnet and its safe registry on Optimism. */
 import { describe, expect, it, vi } from "vitest"
 import { getAddress } from "viem"
-import { checkEtherfiAddress, ETHERFI_FACTORY } from "../../../src/engine/withdrawals/etherfiCheck"
+import {
+  checkEtherfiAddress,
+  ETHERFI_FACTORY,
+  type EtherfiReader,
+} from "../../../src/engine/withdrawals/etherfiCheck"
 
 const TARGET = getAddress(`0x${"dd".repeat(20)}`)
 const FACTORY = ETHERFI_FACTORY
@@ -22,19 +26,19 @@ describe("checkEtherfiAddress", () => {
   const down = new Error("rpc down")
 
   it("asks the mainnet factory for a top-up contract and the Optimism factory for a safe", async () => {
-    const mainnet = reader(false)
-    const optimism = reader(false)
-    await checkEtherfiAddress(TARGET, { mainnet, optimism })
-    expect(mainnet.readContract).toHaveBeenCalledWith(
-      expect.objectContaining({
-        address: FACTORY,
-        functionName: "isTopUpContract",
-        args: [TARGET],
-      }),
-    )
-    expect(optimism.readContract).toHaveBeenCalledWith(
-      expect.objectContaining({ address: FACTORY, functionName: "isEtherFiSafe", args: [TARGET] }),
-    )
+    /** A chain whose factory knows TARGET through `known` alone. */
+    const registry = (known: string) =>
+      ({
+        readContract: async (call: { address: string; functionName: string; args: unknown[] }) =>
+          call.address === FACTORY && call.functionName === known && call.args[0] === TARGET,
+      } as unknown as EtherfiReader)
+    const none = registry("")
+    await expect(
+      checkEtherfiAddress(TARGET, { mainnet: registry("isTopUpContract"), optimism: none }),
+    ).resolves.toEqual({ kind: "confirmed" })
+    await expect(
+      checkEtherfiAddress(TARGET, { mainnet: none, optimism: registry("isEtherFiSafe") }),
+    ).resolves.toEqual({ kind: "account" })
   })
 
   it.each([

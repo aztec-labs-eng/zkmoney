@@ -21,47 +21,23 @@ import {
 import type { ReadonlyStore } from "../store/store"
 
 const RETRY: Backoff = { baseMs: 4_000, maxMs: 60_000 }
-/** Bounds one connect: an enclave attestation fetch and the L1 binding reads, maybe through proxies. */
-const TEE_CONNECT_MS = 60_000
-
-/** Settles only by rejecting once `signal` aborts: a build with nothing to build yet stays pending. */
-const pendingUntilAborted = (signal: AbortSignal) =>
-  new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)))
 
 /**
  * The TEE co-signer, connected with no account behind it: a visitor cashing a link out signs too.
- * It connects while `when` holds. A source change, such as a manifest roll, reconnects it; a failed
- * connect asks the source to refresh before the retry.
+ * It connects while `when` holds, and a failed connect retries on the backoff.
  */
 export function openTeeSigner(
   source: TeeSignerSource,
   when: ReadonlyStore<boolean>,
 ): Service<RegisteredTeeSigner> {
-  /** Heard from the first connect on, once: the source can follow its manifest only by then. */
-  let heard: (() => void) | undefined
-  const signer: Service<RegisteredTeeSigner> = service(
-    "teeSigner",
-    { from: [], when, retry: RETRY },
-    async (_, signal) => {
-      heard ??= source.subscribe?.(() => signer.retry())
-      try {
-        const connected = await within(source.load(), "TEE signer connect", {
-          ms: TEE_CONNECT_MS,
-          signal,
-        })
-        if (!connected) return pendingUntilAborted(signal)
-        logger.log("[teeSigner] connected", {
-          teeRegistry: connected.teeRegistry.toString(),
-          source: source.label,
-        })
-        return connected
-      } catch (error) {
-        if (!signal.aborted) source.refresh?.()
-        throw error
-      }
-    },
-  )
-  return { ...signer, close: () => (heard?.(), signer.close()) }
+  return service("teeSigner", { from: [], when, retry: RETRY }, async (_, signal) => {
+    const connected = await source.load(signal)
+    logger.log("[teeSigner] connected", {
+      teeRegistry: connected.teeRegistry.toString(),
+      source: source.label,
+    })
+    return connected
+  })
 }
 
 export interface TokenDeps {

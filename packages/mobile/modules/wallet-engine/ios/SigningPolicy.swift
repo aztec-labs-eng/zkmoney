@@ -2,7 +2,7 @@ import Foundation
 
 /// Which of the page's requests may ask for a passkey's signature, read from the `signing.json`
 /// that the page's build writes beside the page (`signedRequests` in its protocol,
-/// docs/mobile/README.md, "Signing a payment").
+/// internal-docs/mobile/README.md, "Signing a payment").
 struct SigningPolicy: Decodable {
   private let requests: [String: Entry]
 

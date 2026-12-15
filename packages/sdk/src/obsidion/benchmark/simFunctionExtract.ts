@@ -1,4 +1,4 @@
-// Sim-side per-function extractor (docs/plans/2026-06-04-001). Pure.
+// Sim-side per-function extractor (internal-docs/plans/2026-06-04-001). Pure.
 //
 // Maps upstream `@aztec-labs/pxe` `SimulationTimings` (returned on
 // `TxSimulationResult.stats`) to the benchmark's per-function sim breakdown.

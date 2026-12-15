@@ -41,7 +41,7 @@ export function NetworkPicker({ label, change, options, current, onPick }: Netwo
       <GroupLabel>{label}</GroupLabel>
       {shown && (
         // No label: one would make the row a single element, and VoiceOver could not reach Change.
-        <ListRow leading={<ChainIcon chain={shown.chain ?? shown.name} size={40} />}>
+        <ListRow leading={<ChainIcon chain={shown.chain ?? shown.name} size={size.rowMark} />}>
           <Text variant="label" style={styles.grow}>
             {shown.name}
           </Text>
@@ -49,6 +49,7 @@ export function NetworkPicker({ label, change, options, current, onPick }: Netwo
             <TextButton
               label={change}
               icon={open ? "chevron-up" : "chevron-down"}
+              expanded={open}
               onPress={() => setOpenFor(open ? undefined : current)}
             />
           )}

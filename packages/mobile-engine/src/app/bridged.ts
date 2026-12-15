@@ -1,16 +1,19 @@
 // The signed-in Session's Stores and payments, as the app reaches them by name.
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   derived,
   loadRecords,
   normalizeTag,
-  requestAmountBucket,
+  savingsMoveFigure,
+  typedAmountBucket,
   upsertSavedL1WalletContact,
   type Contacts,
   within,
   type OperationRecord,
   type PaylinkRecord,
   type QueryEntry,
+  type Session,
 } from "@obsidion/front-core/headless"
 import {
   sendToContact,
@@ -35,18 +38,26 @@ import {
 import type { AddressScreener } from "@obsidion/front-core/headless"
 import { formatUnits, getAddress, isAddress, parseUnits } from "viem"
 import type { BridgedActions, BusyWork, OperationView, PaymentRun } from "../protocol"
+import { moveSavings, type SavingsMoveSession } from "./savingsMove"
 import type { Bridged } from "./storeBridge"
-import { bridgeAsk, type RouteDeps } from "./withdraw"
+import {
+  bridgeAsk,
+  etherfiAcceptsChain,
+  reportedWithdrawal,
+  withdrawalSwap,
+  type PayoutReads,
+  type RouteDeps,
+} from "./withdraw"
 
 // ponytail: the app draws no token logo; the wallet token is a dollar.
-const WALLET_ASSET = { logo: "", price: 1 }
+const WALLET_ASSET = { logo: "" }
 /** How long a payment waits on the fee read before it leaves the payment to the node. */
 export const FEE_READ_MS = 15_000
 
 /**
  * A flow that pays, by the Operation it records. `link` hears a paylink's address once the create
  * names it, before its passkey prompt. `about` says what the payment moves when its params don't:
- * a claim's or a cancel's amount is the link's.
+ * a claim's or a cancel's amount is the link's, and a Savings move's direction.
  */
 export interface BridgedPayment<K extends BusyWork> {
   flow: string
@@ -56,7 +67,7 @@ export interface BridgedPayment<K extends BusyWork> {
     /** Holds the payment at its passkey until it resolves (`sendToContact`'s `confirmGate`). */
     gate?: Promise<unknown>,
   ): Promise<BridgedActions[K]["result"]>
-  about?(params: BridgedActions[K]["params"]): { amount: string; tag?: string }
+  about?(params: BridgedActions[K]["params"]): Pick<PaymentRun, "amount" | "tag" | "move" | "vault">
 }
 
 /** The payments a Session runs itself. A paylink's claim runs on the page's link (`linkClaim.ts`). */
@@ -100,6 +111,8 @@ export interface BridgedDeps {
   book: Pick<Contacts, "upsertL1WalletContact">
   /** The paylink this account made that its activity lists as `id`. */
   madeLink(id: string): PaylinkRecord | undefined
+  /** What a withdrawal can arrive as, and the price its swap commits to. */
+  payout: PayoutReads
 }
 
 /** An Operation's fields that the app reads. */
@@ -120,32 +133,54 @@ const WORK: Record<string, BusyWork> = {
   "withdraw": "withdraw",
   "paylink-claim": "claimPaylink",
   "paylink-reclaim": "cancelPaylink",
+  "savings": "moveSavings",
 }
 
 /**
  * What an Operation the page's payments recorded pays: a send's transfer and a claim's or a cancel's
  * payout name it, a paylink's link record holds its amount, and a withdrawal's record holds it. A
- * send that paid a request pins the account it paid, so Try again pays that account or nothing.
+ * send that paid a request pins the account it paid, so Try again pays that account or nothing. A
+ * Savings move's burn names its move, which says what it took from or gave the wallet.
  */
 async function paidBy(
-  session: Pick<CreateLinkSession, "paylinks"> & Pick<WithdrawSession, "withdrawals">,
+  session: Pick<CreateLinkSession, "paylinks"> &
+    Pick<WithdrawSession, "withdrawals"> &
+    Pick<Session, "moves">,
   op: OperationRecord,
 ): Promise<
   | Pick<
       PaymentRun,
-      "amount" | "tag" | "requestId" | "requesterPin" | "url" | "address" | "chainId"
+      | "amount"
+      | "tag"
+      | "requestId"
+      | "requesterPin"
+      | "url"
+      | "address"
+      | "chainId"
+      | "move"
+      | "vault"
     >
   | undefined
 > {
-  if (op.flow === "withdraw") {
+  if (op.flow === "withdraw" || op.flow === "savings") {
     const record = (await session.withdrawals.all()).find((r) => r.operationId === op.operationId)
-    return (
-      record && {
-        amount: record.amount,
-        address: record.recipient,
-        ...(record.bridgeOut && { chainId: record.bridgeOut.chainId }),
-      }
-    )
+    if (op.flow === "withdraw")
+      return (
+        record && {
+          amount: record.amount,
+          address: record.recipient,
+          ...(record.bridgeOut && { chainId: record.bridgeOut.chainId }),
+        }
+      )
+    const move = record && (await session.moves.get(record.localId))
+    const figure = move && savingsMoveFigure(move, "main")
+    return move && figure !== undefined
+      ? {
+          amount: formatUnits(figure, DEFAULT_DECIMALS),
+          move: move.direction,
+          vault: move.holdingId,
+        }
+      : undefined
   }
   if (op.kind === "send") {
     const { amountAtomic, token, to, toTag, requestId } = op.payload
@@ -172,7 +207,9 @@ async function paidBy(
 export function bridgedSession(
   session: SendSession &
     CreateLinkSession &
-    WithdrawSession & { page: RouteDeps & { chain: BridgeOutReads } },
+    WithdrawSession &
+    SavingsMoveSession &
+    Pick<Session, "moves"> & { page: RouteDeps & { chain: BridgeOutReads } },
   deps: BridgedDeps,
 ): BridgedSession {
   return {
@@ -247,7 +284,7 @@ export function bridgedSession(
             fireRequestPaid(
               session.page.platform.telemetry,
               requesterPin ? "link" : "contact",
-              requestAmountBucket(Number(amount)),
+              typedAmountBucket(amount),
             )
           return sent
         },
@@ -295,43 +332,64 @@ export function bridgedSession(
       },
       withdraw: {
         flow: "withdraw",
-        async run({ amount, address, chainId, lands, someoneElse }) {
+        async run({ amount, address, coin = "DAI", chainId, lands }) {
           // viem's getAddress re-checksums a mistyped address rather than refusing it.
           if (!isAddress(address))
             throw new WalletError("invariant", "the address fails its checksum")
+          if (chainId !== undefined && (!lands || !/^[1-9]\d*$/.test(lands)))
+            throw new WalletError("invariant", "a bridged withdrawal names what lands")
           const recipient = getAddress(address)
-          const amountAtomic = parseUnits(amount, deps.decimals)
+          const burn = parseUnits(amount, deps.decimals)
+          const { page } = session
           const withdrawDeps = { screener: deps.screener, session }
-          if (chainId === undefined) {
-            const record = await submitSponsoredWithdrawal(
+          const record = await reportedWithdrawal(page.platform.telemetry, page.now, async () => {
+            if (chainId === undefined) {
+              const swap = await withdrawalSwap(deps.payout, recipient, burn, coin)
+              return submitSponsoredWithdrawal(
+                withdrawDeps,
+                recipient,
+                burn,
+                () => {},
+                undefined,
+                coin,
+                swap,
+              )
+            }
+            const { chain, token, ask } = await bridgeAsk(page, chainId, burn)
+            if ((await deps.payout.etherfi(recipient)) && !etherfiAcceptsChain(chainId, token))
+              throw new WalletError(
+                "invariant",
+                `an ether.fi Cash address cannot receive ${token} on chain ${chainId}`,
+              )
+            // As the web's send: priced again now, and one that moved against the person goes back.
+            const entry = page.bridge.bridgeOutQuote(ask)
+            entry.refresh()
+            const quote = bridgeOutSendable({ minReceived: BigInt(lands!) }, await entry.read())
+            if (!quote)
+              throw new WalletError("withdraw.bridgeRepriced", "the bridge lands less now")
+            return submitBridgeOut(
               withdrawDeps,
-              recipient,
-              amountAtomic,
+              { chain, token, quote, recipient, amountAtomic: burn },
               () => {},
             )
-            // The burn's hash is stamped when it is submitted.
-            if (!record.l2TxHash) throw new WalletError("invariant", "the burn has no hash")
-            // Best effort, as the web's: the withdrawal stands whether or not the save lands.
-            if (!someoneElse)
-              void upsertSavedL1WalletContact(deps.book, { address: record.recipient })
-            return { txHash: record.l2TxHash }
-          }
-          if (!lands) throw new WalletError("invariant", "a bridged withdrawal names what lands")
-          const { chain, token, ask } = await bridgeAsk(session.page, chainId, amountAtomic)
-          // As the web's send: priced again now, and one that moved against the person goes back.
-          const entry = session.page.bridge.bridgeOutQuote(ask)
-          entry.refresh()
-          const quote = bridgeOutSendable({ minReceived: BigInt(lands) }, await entry.read())
-          if (!quote) throw new WalletError("withdraw.bridgeRepriced", "the bridge lands less now")
-          const record = await submitBridgeOut(
-            withdrawDeps,
-            { chain, token, quote, recipient, amountAtomic },
-            () => {},
-          )
+          })
+          // The burn's hash is stamped when it is submitted.
           if (!record.l2TxHash) throw new WalletError("invariant", "the burn has no hash")
+          // Best effort, as the web's: the withdrawal stands whether or not the save lands.
           // As the web's, an address on another chain is not saved as an Ethereum wallet.
+          if (chainId === undefined)
+            void upsertSavedL1WalletContact(deps.book, { address: record.recipient })
           return { txHash: record.l2TxHash }
         },
+      },
+      moveSavings: {
+        flow: "savings",
+        run: (move) => moveSavings(session, move),
+        about: ({ amount, direction, holding }) => ({
+          amount,
+          move: direction,
+          ...(holding && { vault: holding }),
+        }),
       },
     },
   }

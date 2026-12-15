@@ -16,6 +16,12 @@ export interface WithdrawNetwork {
 }
 
 /**
+ * What a withdrawal to Ethereum arrives as: DAI as the account holds it, or USDC or USDT, which the
+ * deployment's stablecoin withdrawal executor swaps it into on release.
+ */
+export type WithdrawCoin = "DAI" | "USDC" | "USDT"
+
+/**
  * What a withdrawal to an address costs, and whether the account sent there before. Not `valid`
  * when the address fails its checksum. A withdrawal to another chain is priced for its `amount`.
  */
@@ -31,15 +37,45 @@ export type WithdrawQuote =
       fee?: string
       /** No earlier withdrawal of the account went to the address. */
       firstTime: boolean
+      /**
+       * On Ethereum, what the address can receive, the default first. DAI alone where the
+       * deployment swaps nothing. An ether.fi Cash address gets USDC and USDT alone, the only coins
+       * ether.fi credits, so none where the deployment swaps nothing. Absent on another chain.
+       */
+      coins?: WithdrawCoin[]
+      /** The address is an ether.fi Cash account. */
+      etherfi?: true
+      /**
+       * On another chain, the address does not credit deposits there (such as an ether.fi Cash
+       * account off its top-up chains).
+       */
+      unsupported?: true
       /** On another chain, the least that lands there. */
       lands?: { atomic: string; decimals: number; symbol: string }
       /** On another chain, the amount is too small: the least that clears, in base units. */
       minimum?: string
     }
 
+/** A withdrawal of `amount` to `address` that arrives as `coin`. */
+export interface WithdrawArrivalAsk extends WithdrawTo {
+  /** Decimal text in whole tokens, as the pay sheet holds it. */
+  amount: string
+  coin: WithdrawCoin
+}
+
+/**
+ * What a withdrawal would deliver now, in `coin`'s base units as decimal text, with its decimals.
+ * Null when the amount does not cover the fee.
+ */
+export type WithdrawArrival = { atomic: string; decimals: number } | null
+
 export interface WithdrawRequests {
-  /** Reads the fee and the account's earlier withdrawals. It sends nothing. */
+  /** Says the Withdraw page opened, which the page reports as the web's Withdraw page does. */
+  withdrawOpened: { params: null; result: null }
+  /** Reads the fee, the coins the address takes, and the account's earlier withdrawals. It sends nothing. */
   quoteWithdrawal: { params: WithdrawTo & { amount?: string }; result: WithdrawQuote }
+  /** Prices what a swapped withdrawal delivers, as the web's withdrawal does. It sends nothing. */
+  quoteWithdrawalArrival: { params: WithdrawArrivalAsk; result: WithdrawArrival }
   /** The chains beside Ethereum the account's withdrawals can land on. It sends nothing. */
   withdrawNetworks: { params: null; result: WithdrawNetwork[] }
 }

@@ -1,5 +1,5 @@
 import { WalletError } from "@obsidion/core/errors"
-import { createPublicClient, erc20Abi, type Address, type Hex } from "viem"
+import { erc20Abi, type Address, type Hex } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { OxideDeployment, SipaIntentName } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -19,7 +19,7 @@ import {
   createChainReads,
   etherfiDeps,
   l1PublicClient,
-  l1Transport,
+  l1EnsClient,
   type BridgeOutTracking,
   type ChainReads,
   type ChainReadsConfig,
@@ -45,6 +45,8 @@ import {
   type RegistryTagResolution,
   type TagResolver,
   type DepositTokens,
+  type FoundPayDetails,
+  type FoundSplit,
   depositQuotes,
   loadDepositTokens,
   recordedRowToken,
@@ -62,6 +64,9 @@ import {
   type FasterWithdrawalQuote,
   trackerRails,
   withdrawalReads,
+  assetPrices,
+  defillamaPrices,
+  type AssetPriceReads,
 } from "@obsidion/front-core/headless"
 import {
   bridgeInQueries,
@@ -114,6 +119,8 @@ export type PageReadsConfig = Pick<
      */
     sourceRollupNodes?: ReadonlyMap<string, string>
     features: { across?: AcrossProfile }
+    /** Where DefiLlama's coins API answers: the same-origin `/svc/prices` proxy on the web. */
+    pricesUrl: string
   }
 
 /**
@@ -239,11 +246,8 @@ export function createPageChain<E>(
       client,
       now,
       bridgeChainClient: bridgeChainClients(config),
-      ensClient: () => {
-        const chain = l1ChainFor(config.l1ChainId)
-        if (!chain.contracts?.ensUniversalResolver) return null
-        return createPublicClient({ chain, transport: l1Transport(config) })
-      },
+      ensClient: () =>
+        l1EnsClient({ l1Chain: l1ChainFor(config.l1ChainId), l1RpcUrl: config.l1RpcUrl }),
       recordedRowToken: async (pinned, intent, token) =>
         recordedRowToken(config, pinned, intent, token),
     },
@@ -359,12 +363,18 @@ export interface PageLoaders {
   slotGrid: () => Promise<ArrivalGrid>
   /** ETH's price in USD, at the feed's decimals. */
   ethUsd: () => Promise<bigint>
+  /** An investing asset's dollar price, its change over a day and its chart. */
+  assetPrices: AssetPriceReads
   /** A pay page's request, resolved to its payee's address. */
   accountlessRequest: (packet: RequestInlinePacket) => Promise<AccountlessResolveResult>
   /** What a donation link's recipient has received through the zk.money portal. */
   donationTotal: (recipient: Address) => Promise<DonationTotal>
   /** A tag's Registry resolution. */
   resolveTag: TagResolver
+  /** A split by the seed its link carries (0x-hex). */
+  split: (seed: string) => Promise<FoundSplit | null>
+  /** A requester's pay-details record by the seed a link carries (0x-hex). */
+  payDetails: (seed: string) => Promise<FoundPayDetails | null>
 }
 
 /** How often a shown donation total is read again. */
@@ -388,6 +398,8 @@ export function createPageReads(
     bridgeOut: BridgeOutBuilder
     bridgeInProvider?: BridgeInProvider
     loaders?: Partial<PageLoaders>
+    /** The page clock, in ms. */
+    now: () => number
   },
 ) {
   const { config, chain } = facts
@@ -482,6 +494,11 @@ export function createPageReads(
         }),
       poll: DONATION_TOTAL_REFRESH_MS,
     }),
+    /** An investing asset's dollar price, its change over a day and its chart, by DefiLlama coin. */
+    assetPrices: assetPrices(
+      query,
+      loaders.assetPrices ?? defillamaPrices(config.pricesUrl, dev.now),
+    ),
     /** A demo page's stand-ins for the remote reads no Query holds; empty on any other page. */
     loaders,
   }

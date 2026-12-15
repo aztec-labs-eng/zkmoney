@@ -23,7 +23,7 @@ export const copy = {
   },
   failed: {
     title: "Couldn't check this request link",
-    body: "No money moved. Check your connection, then try again.",
+    body: "Check your connection, then try again.",
   },
   /** Over each problem's words, which say why. */
   problem: "Can't use this request link",

@@ -5,10 +5,10 @@
  * fake and Playwright exercises the real one.
  */
 
-import { WalletError, bestEffort, bestEffortSync } from "@obsidion/core/errors"
+import { WalletError, bestEffort, bestEffortSync, diagnosticText } from "@obsidion/core/errors"
 import type { BackupKeyCreation } from "@obsidion/core/types"
-import { RelatedOriginPasskeyError, markPasskeyWritten } from "../refusals/passkeyErrors.js"
-import type { PasskeyExtension } from "../telemetry/passkeyTelemetryVocabulary.js"
+import { markPasskeyWritten, relatedOrigin } from "../refusals/passkeyErrors.js"
+import type { PasskeyExtension } from "@obsidion/core/passkeyTelemetry"
 import { type UserHandleProvenance, encodeUserHandle } from "./userHandle.js"
 import { isRpDomainSuffix } from "../rules/relyingParty.js"
 import { currentUserAgentInfoSync, iosBelowFloor } from "../browser/userAgentInfo.js"
@@ -206,8 +206,6 @@ type TabSlot = {
   turn: Promise<void>
   /** The holder, so a waiter can evict it. */
   active?: { controller: AbortController }
-  /** Told when the tab's request goes out and when it ends. */
-  listeners?: Set<PasskeyRequestListener>
 }
 
 const TAB_SLOT_KEY = "__zkMoneyWebAuthnTabSlot"
@@ -217,18 +215,18 @@ function tabSlot(): TabSlot {
   return (globalScope[TAB_SLOT_KEY] ??= { turn: Promise.resolve() })
 }
 
-/** `kept`: the request goes to a wrapper the page's lock kept aside, not to the browser. */
-type PasskeyRequestListener = (active: boolean, kept: boolean) => void
+/**
+ * The tab's WebAuthn request while it is out. `kept`: it goes to a wrapper the page's lock kept
+ * aside, not to the browser.
+ */
+export type TabPasskeyRequest = { kept: boolean }
 
 /**
- * Subscribe to the tab's WebAuthn request: `true` just before it goes to the browser, `false` once
- * it settles. Called synchronously, so a listener can change the page before the request is seen.
+ * Takes the tab's WebAuthn request just before it goes to the browser, and `undefined` once it
+ * settles. Called synchronously, so the page can change before the request is seen. Whatever it
+ * throws is logged and ignored.
  */
-export function onPasskeyRequest(listener: PasskeyRequestListener): () => void {
-  const listeners = (tabSlot().listeners ??= new Set())
-  listeners.add(listener)
-  return () => listeners.delete(listener)
-}
+export type TabRequestSink = (request: TabPasskeyRequest | undefined) => void
 
 type CredentialCall = "get" | "create"
 
@@ -310,10 +308,8 @@ export function extensionAnswersPasskeys(call: CredentialCall = "get"): boolean 
   return source !== undefined && (scripted(call, source) || ownOverride(call))
 }
 
-function announce(slot: TabSlot, active: boolean, kept = false): void {
-  // A listener never fails a ceremony.
-  for (const listener of slot.listeners ?? [])
-    bestEffortSync("unknown", () => listener(active, kept), undefined)
+function announce(sink: TabRequestSink | undefined, request: TabPasskeyRequest | undefined): void {
+  if (sink) bestEffortSync("unknown", () => sink(request), undefined)
 }
 
 const PENDING_REQUEST_RE = /request is already pending/i
@@ -327,14 +323,11 @@ const EVICTED = Symbol.for("zkMoney.passkeyEvicted")
 const BITWARDEN_RP_REFUSAL_MESSAGE = "'rp.id' cannot be used with the current origin"
 const BITWARDEN_NOT_ALLOWED_MESSAGE = "The operation either timed out or was not allowed."
 
-/** A thrown value's `name` and `message`, each only when it is a string. */
-function describeError(error: unknown): { name?: string; message?: string } {
+/** A thrown value's `name`, when it is a string, and its text; an extension's error may throw on either. */
+function describeError(error: unknown): { name?: string; text?: string } {
   try {
-    const { name, message } = (error ?? {}) as { name?: unknown; message?: unknown }
-    return {
-      name: typeof name === "string" ? name : undefined,
-      message: typeof message === "string" ? message : undefined,
-    }
+    const { name } = (error ?? {}) as { name?: unknown }
+    return { name: typeof name === "string" ? name : undefined, text: diagnosticText(error) }
   } catch {
     return {}
   }
@@ -357,8 +350,8 @@ export const isUnsupportedAlgorithmError = (error: unknown): boolean =>
   error instanceof WalletError && error.code === "passkey.unsupportedAlgorithm"
 
 function isRpRefusal(error: unknown): boolean {
-  const { name, message } = describeError(error)
-  return name === "SecurityError" || message === BITWARDEN_RP_REFUSAL_MESSAGE
+  const { name, text } = describeError(error)
+  return name === "SecurityError" || text === BITWARDEN_RP_REFUSAL_MESSAGE
 }
 
 export type CeremonyTiming = {
@@ -495,8 +488,7 @@ async function issueWithRetries<T>(
       return await request(signal)
     } catch (err) {
       // DOMException is not `instanceof Error` in every realm — match on the message.
-      if (!PENDING_REQUEST_RE.test(String((err as { message?: unknown })?.message ?? err)))
-        throw err
+      if (!PENDING_REQUEST_RE.test(diagnosticText(err))) throw err
       if (attempt >= delaysMs.length)
         throw new WalletError("passkey.tabWedged", undefined, { cause: err })
       await wait(delaysMs[attempt]!, signal)
@@ -511,6 +503,7 @@ async function withTabSlot<T>(
   wait: CeremonyClock["wait"],
   signal: AbortSignal | undefined,
   kept: boolean,
+  sink: TabRequestSink | undefined,
 ): Promise<T> {
   signal?.throwIfAborted()
   const slot = tabSlot()
@@ -543,7 +536,7 @@ async function withTabSlot<T>(
     await awaitDocumentReady(timing.focusWaitMs, controller.signal, wait)
     slot.active = { controller }
     held = true
-    announce(slot, true, kept)
+    announce(sink, { kept })
     return await issueWithRetries(request, controller.signal, timing.pendingRetryDelaysMs, wait)
   } finally {
     signal?.removeEventListener("abort", forward)
@@ -551,7 +544,7 @@ async function withTabSlot<T>(
       // An evicted holder's successor is already out; only the current holder may end the request.
       if (slot.active?.controller === controller) {
         slot.active = undefined
-        announce(slot, false)
+        announce(sink, undefined)
       }
       release()
     } else {
@@ -801,14 +794,14 @@ function rpErrorFor(rpId: string, error: unknown): unknown {
     typeof location !== "undefined" &&
     !isRpDomainSuffix(location.hostname, rpId)
   ) {
-    return new RelatedOriginPasskeyError(error, {
+    return relatedOrigin(error, {
       iosBelowFloor: iosBelowFloor(currentUserAgentInfoSync()),
-      bitwarden: describeError(error).message === BITWARDEN_RP_REFUSAL_MESSAGE,
+      bitwarden: describeError(error).text === BITWARDEN_RP_REFUSAL_MESSAGE,
     })
   }
-  const { name, message } = describeError(error)
-  if (name === "Error" && message === BITWARDEN_NOT_ALLOWED_MESSAGE) {
-    return new DOMException(message, "NotAllowedError")
+  const { name, text } = describeError(error)
+  if (name === "Error" && text === BITWARDEN_NOT_ALLOWED_MESSAGE) {
+    return new DOMException(BITWARDEN_NOT_ALLOWED_MESSAGE, "NotAllowedError")
   }
   return error
 }
@@ -847,6 +840,7 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
     private readonly clock: CeremonyClock,
     private readonly timing: CeremonyTiming = DEFAULT_CEREMONY_TIMING,
     private readonly onRequest?: PasskeyRequestHook,
+    private readonly onTabRequest?: TabRequestSink,
   ) {}
 
   async create(request: PasskeyCreateRequest): Promise<PasskeyCreateResult> {
@@ -895,6 +889,7 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
       this.clock.wait,
       request.signal,
       kept !== undefined,
+      this.onTabRequest,
     )) as PublicKeyCredential | null
     if (!credential)
       throw new WalletError("passkey.noCredential", "Passkey creation returned no credential")
@@ -993,6 +988,7 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
       this.clock.wait,
       request.signal,
       kept !== undefined,
+      this.onTabRequest,
     )) as PublicKeyCredential | null
     if (!credential)
       throw new WalletError("passkey.noCredential", "Passkey assertion returned no credential")

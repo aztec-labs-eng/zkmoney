@@ -59,7 +59,7 @@ export type PaymentRunningStep =
  * The payment the page runs, or ran last, as far as only the page knows it: its steps before its
  * Operation holds the transaction's hash, a paylink's address, and a failure its Operation never
  * recorded. The app joins it with the account's Operations, which say how the transaction ended
- * (docs/mobile/README.md, "Paying and requesting"). A closed passkey sheet sends nothing and leaves
+ * (internal-docs/mobile/README.md, "Paying and requesting"). A closed passkey sheet sends nothing and leaves
  * no payment.
  */
 export interface PaymentRun {
@@ -82,8 +82,10 @@ export interface PaymentRun {
   address?: string
   /** The chain a withdrawal lands on beside Ethereum. */
   chainId?: number
-  /** The withdrawal's address is someone else's, so the account does not save it. */
-  someoneElse?: boolean
+  /** A Savings move's direction: `in` adds to Savings, `out` moves to the wallet. */
+  move?: "in" | "out"
+  /** A Savings move's vault, an `EngineSavingsLine` id, so Try again moves through it again. */
+  vault?: string
   /** When the page began it, in ms since the epoch. Its Operation starts at or after this. */
   startedAt: number
   /** The last step the page heard, and when it began. */
@@ -108,7 +110,7 @@ export interface PaymentRun {
 
 /**
  * A payment the person confirmed while the last one waited for its block. The app asks the page
- * for it once that one lands (docs/mobile/README.md, "Paying and requesting").
+ * for it once that one lands (internal-docs/mobile/README.md, "Paying and requesting").
  */
 export interface QueuedPayment {
   kind: BusyWork
@@ -124,8 +126,6 @@ export interface QueuedPayment {
   address?: string
   /** The chain a withdrawal lands on beside Ethereum. */
   chainId?: number
-  /** The withdrawal's address is someone else's, so the account does not save it. */
-  someoneElse?: boolean
 }
 
 /**
@@ -157,7 +157,7 @@ export interface PaymentRequests {
   /**
    * Hands out the request link `createRequestLink` made last, as `id` names it, and replies with
    * the URL to copy or share. The first hand-out publishes the link's short form: one sponsored
-   * transaction with no passkey, which the bell lists. `requestLink` follows it.
+   * transaction with no passkey, which the bell lists only if it fails. `requestLink` follows it.
    */
   shareRequestLink: { params: { id: string }; result: { url: string } }
   /**

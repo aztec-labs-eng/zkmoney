@@ -9,7 +9,8 @@ import {
 const ROW = {
   id: "req-1",
   contactTag: "alice",
-  amount: 5,
+  amountAtomic: "5000000000000000000",
+  tokenDecimals: 18,
   direction: "outgoing",
   status: "pending",
 } as PaymentRequest

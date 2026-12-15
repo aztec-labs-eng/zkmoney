@@ -1,7 +1,7 @@
 /**
  * The link whose sheet shows: a paylink's claim sheet, or a request link's sheet. It is the app's
  * one entry to a claim or to paying a request link. The page holds the link and its fragment, and
- * the app holds only the id the page gave it (docs/mobile/README.md, "Claiming a paylink" and
+ * the app holds only the id the page gave it (internal-docs/mobile/README.md, "Claiming a paylink" and
  * "Paying a request link").
  *
  * Whatever hands the app one of these links calls `show` with the page's id: the scanner, its paste

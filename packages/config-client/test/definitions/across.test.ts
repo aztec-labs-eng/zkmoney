@@ -95,6 +95,11 @@ describe("the across feature", () => {
       /exactly one of address and native/,
     ],
     [
+      "a label that is no symbol",
+      (d) => (d.features.across.chains[0].out[0].label = "USDC e"),
+      /label/,
+    ],
+    [
       "a key this build does not know on a token",
       (d) => (d.features.across.chains[0].in[0].mockAddedLater = 1),
       /mockAddedLater/,
@@ -117,6 +122,19 @@ describe("the across feature", () => {
 })
 
 describe("what the across feature names on chains", () => {
+  it("names a labeled token by its label, which is its symbol on the chain", () => {
+    const d = changed((d) => {
+      d.features.across.chains[0].in[0].label = "USDC.e"
+      d.features.across.chains[0].out[0].label = "USDC.e"
+    })
+    const across = parseFeaturesDocument(d).features.across!
+    expect(across.chains[0]?.in[0]).toMatchObject({ symbol: "USDC", label: "USDC.e" })
+    expect(acrossFeature.onChain!(across).chains[0]?.tokens.map((t) => t.symbol)).toEqual([
+      "USDC.e",
+      "USDC.e",
+    ])
+  })
+
   it("is its L1 handler and SpokePool, and each chain's contracts and tokens both ways, without native ETH", () => {
     const d = changed((d) => {
       d.features.across.multicallHandler = MOCK_FACTORY

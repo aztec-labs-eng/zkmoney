@@ -1,7 +1,7 @@
-import type { ActivityItem, EngineFailure } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem, DepositToken } from "@obsidion/mobile-engine/protocol"
 import { fmt } from "@obsidion/wallet-features/fmt"
 import notificationsCopy from "@obsidion/wallet-features/notifications/notifications.copy"
-import type { SearchAction } from "@obsidion/wallet-features/search/search"
+import type { MovePlace, SearchAction } from "@obsidion/wallet-features/search/search"
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react"
 import {
   Alert,
@@ -31,7 +31,6 @@ import {
   Pill,
   PinnedHead,
   RoundButton,
-  Sheet,
   size,
   space,
   TabBar,
@@ -43,45 +42,46 @@ import {
 } from "@obsidion/mobile-ds"
 import type { Person } from "../../logic/contacts/contacts"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
-import { failureWords } from "../../logic/failure/failure"
 import { unreadCount } from "../../logic/notifications/notifications"
+import { savingsMovable } from "../../logic/savings/savings"
 import type { LogOutStops } from "../../logic/signOut/signOut"
-import type { BarTab, Page, Tab } from "../../logic/stack/stack"
-import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
+import { BAR_TABS, type BarTab, type Page, type Tab } from "../../logic/stack/stack"
 import type { PayTo } from "../PaySheet/PaySheet"
 import { UniversalSearch } from "../UniversalSearch/UniversalSearch"
 import { copy } from "./Shell.copy"
 
 /**
- * A page with its own head, as someone's page, Activity, Receive, Send, Contacts, Requests,
- * Settings and Notifications have, so the top bar and the tab bar step aside. From iOS 26 the head
- * of a page that scrolls is pinned over the page.
+ * A page with its own head, as someone's page, Activity, Request link, Add money, Send, Request
+ * money, Contacts, Requests, Settings and Notifications have, so the top bar and the tab bar step
+ * aside. From iOS 26 the head of a page that scrolls is pinned over the page.
  */
 const bare = (page: Page) =>
   page === "person" ||
   page === "activity" ||
   page === "notifications" ||
   page === "request" ||
+  page === "addFunds" ||
   page === "deposit" ||
   page === "send" ||
+  page === "ask" ||
   page === "withdraw" ||
-  page === "address" ||
   page === "contacts" ||
   page === "requests" ||
   page === "settings"
 
 const NONE: readonly never[] = []
 
-/** The tab bar shows once it holds a second tab. */
-const TABS: readonly TabBarItem<BarTab>[] = [
-  { name: "wallet", icon: "wallet", label: copy.nav.wallet },
-]
+const TABS: Readonly<Record<BarTab, TabBarItem<BarTab>>> = {
+  accounts: { name: "accounts", icon: "home", label: copy.nav.accounts },
+  wallet: { name: "wallet", icon: "wallet", label: copy.nav.wallet },
+  savings: { name: "savings", icon: "chart-line-up", label: copy.nav.savings },
+}
 
 interface Props {
   engine: EngineClient
   /**
-   * Absent on the way in, while Wallet draws before the account opens: the menu's button shows the
-   * remembered account's avatar, or the brand tile on a first run, and the search takes no typing.
+   * Absent on the way in, before the account opens: the menu's button shows the remembered
+   * account's avatar, or the brand tile on a first run, and the search takes no typing.
    */
   account?: WalletAccount
   /** The open tab's pages, its own page first and the open page last. */
@@ -89,6 +89,8 @@ interface Props {
   onTab(tab: Tab): void
   /** Opens someone the top bar's search found. */
   onOpen(person: Person): void
+  /** Opens the chat with a saved wallet the top bar's search found. */
+  onL1Wallet(address: string): void
   /** Opens Send with a tag in its search, for a pasted pay link. */
   onSend(tag: string): void
   /** Opens the claim sheet on a paylink pasted into the search, which the page holds as `id`. */
@@ -97,6 +99,15 @@ interface Props {
   onPay(to: PayTo): void
   /** Opens Receive for a request typed into the search. */
   onRequest(amount: string): void
+  /**
+   * Opens the chat with a person the search offered and the request sheet over it, with the
+   * account the search found.
+   */
+  onAsk(tag: string, amount?: string, address?: string): void
+  /** Opens the deposit address of a token typed into the search. */
+  onDeposit(token: DepositToken): void
+  /** Opens Add to Savings or Move to Wallet for a move typed into the search. */
+  onMove(to: MovePlace, amount: string): void
   /** Opens an activity item the search found. */
   onDetail(item: ActivityItem): void
   /** Opens a page the search found. */
@@ -105,20 +116,21 @@ interface Props {
   onScan(): void
   /** Opens the bell's page. */
   onNotifications(): void
+  /** Whether Wallet hides the balance, which the search's Hide balance switch changes. */
+  hidden: boolean
+  onHide(hide: boolean): void
+  /** Picks Dark or Light from the search's Dark mode switch. */
+  onDark(dark: boolean): void
   /** A swipe from the left edge can take the open page back, on iOS. */
   swipeBack: boolean
   /** iOS took the open page away at the end of a swipe. */
   onSwipedBack(): void
   signingOut: boolean
-  /** Why the page could not be asked to sign out. */
-  signOutFailure?: EngineFailure
   onSignOut(): void
   /** The payment a log out would stop, which Log out names and waits for. */
   logOutStops?: LogOutStops
   /** The last @tag used on the phone, whose avatar the menu's button shows on the way in. */
   remembered?: string
-  /** Present for a guest, who has no account: the account button logs in. */
-  onLogIn?(): void
   /** Present while the demo runs: each page wears a Demo pill, and the menu offers to leave. */
   onLeaveDemo?(): void
   /**
@@ -126,8 +138,6 @@ interface Props {
    * stays while the pages opened over it are open.
    */
   children(page: Page): ReactNode
-  /** A sheet over the page. */
-  sheet?: ReactNode
   /** Called once per page length as the open page nears its end, so a long list can show more. */
   onEnd?(): void
 }
@@ -142,25 +152,29 @@ export function Shell({
   pages,
   onTab,
   onOpen,
+  onL1Wallet,
   onSend,
   onPaylink,
   onPay,
   onRequest,
+  onAsk,
+  onDeposit,
+  onMove,
   onDetail,
   onAction,
   onScan,
   onNotifications,
+  hidden,
+  onHide,
+  onDark,
   swipeBack,
   onSwipedBack,
   signingOut,
-  signOutFailure,
   onSignOut,
   logOutStops,
   remembered,
-  onLogIn,
   onLeaveDemo,
   children,
-  sheet,
   onEnd,
 }: Props) {
   const styles = useStyles()
@@ -207,10 +221,6 @@ export function Shell({
       ],
     )
   }
-  // The system's menu closes once an item is picked, so a sign-out that could not start says why here.
-  useEffect(() => {
-    if (signOutFailure) Alert.alert(copy.logOutFailed, failureWords(signOutFailure, failureCopy))
-  }, [signOutFailure])
   const menuActions: MenuAction[] = [
     { icon: "gearshape", label: copy.settings, onPress: () => onTab("settings") },
     onLeaveDemo
@@ -227,15 +237,6 @@ export function Shell({
       {!account ? (
         face ? (
           <Avatar name={face} size={size.iconButton} />
-        ) : onLogIn ? (
-          <RoundButton
-            big
-            tone="brand"
-            icon="person"
-            iconSize={size.menuIcon}
-            label={copy.logIn}
-            onPress={onLogIn}
-          />
         ) : (
           <BrandTile size={size.iconButton} />
         )
@@ -263,13 +264,23 @@ export function Shell({
         activity={account?.activity?.items ?? NONE}
         ownTag={account?.tag}
         onOpen={onOpen}
+        onL1Wallet={onL1Wallet}
         onSend={onSend}
         onPaylink={onPaylink}
         onPay={onPay}
         onRequest={onRequest}
+        onAsk={onAsk}
+        onDeposit={onDeposit}
+        onMove={onMove}
         onDetail={onDetail}
         onAction={onAction}
+        hidden={hidden}
+        onHide={onHide}
+        onDark={onDark}
+        onNotifications={onNotifications}
+        onLogOut={onLeaveDemo ? undefined : confirmSignOut}
         disabled={!account}
+        savings={savingsMovable(account?.savings)}
       />
       <RoundButton
         big
@@ -307,10 +318,10 @@ export function Shell({
   return (
     <View style={styles.screen}>
       <TabBar<BarTab>
-        tabs={TABS}
+        tabs={BAR_TABS.map((tab) => TABS[tab])}
         activeTab={open}
         onTabChange={onTab}
-        hidden={TABS.length < 2 || bare(top)}
+        hidden={bare(top)}
       >
         {(holds) =>
           opened.has(holds) && (
@@ -338,7 +349,6 @@ export function Shell({
           )
         }
       </TabBar>
-      <Sheet.Presence>{sheet}</Sheet.Presence>
       {signingOut && account && (
         // Nothing else may start while the page wipes the account.
         <View

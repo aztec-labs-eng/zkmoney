@@ -1,13 +1,5 @@
 import { Linking, Platform, StyleSheet, View } from "react-native"
-import {
-  Avatar,
-  backgrounds,
-  ScreenHeader,
-  SettingsGroup,
-  size,
-  space,
-  Text,
-} from "@obsidion/mobile-ds"
+import { Avatar, ScreenHeader, SettingsGroup, size, space, Text } from "@obsidion/mobile-ds"
 import { useSyncExternalStore, type ReactNode } from "react"
 import type { AppearanceChoice, ThemeChoice } from "../../logic/appearance/appearance"
 import type { UnlockMethod } from "../../logic/engineClient/engineClient"
@@ -46,9 +38,9 @@ export function SettingsScreen({
 }: {
   /** The account's @tag, when it has one. */
   tag?: string
-  /** The theme and background Settings picked. */
+  /** The theme Settings picked. */
   look: AppearanceChoice
-  onLook(change: Partial<AppearanceChoice>): void
+  onLook(choice: AppearanceChoice): void
   /** The balances are hidden, as Wallet's eye hides them. */
   hidden: boolean
   onHide(hide: boolean): void
@@ -90,15 +82,6 @@ export function SettingsScreen({
             label: copy.themes[theme],
             checked: look.theme === theme,
             onPress: () => onLook({ theme }),
-          }))}
-        />
-        <SettingsGroup
-          title={copy.background}
-          rows={backgrounds.map((background) => ({
-            kind: "choice",
-            label: copy.backgrounds[background],
-            checked: look.background === background,
-            onPress: () => onLook({ background }),
           }))}
         />
       </Section>

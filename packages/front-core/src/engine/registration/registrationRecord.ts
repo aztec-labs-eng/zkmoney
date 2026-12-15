@@ -1,5 +1,5 @@
 /**
- * The record behind deposit-gated tag registration (registration-fee.md: registration by deposit),
+ * The record behind deposit-gated tag registration,
  * one per registration SIPA. It is created before the deposit address shows and closed when the
  * Registry settles the name. It holds no bearer material: the NameClaim and the consent signature
  * are re-requestable or re-derivable, so it stays valid in plain storage.
@@ -193,6 +193,8 @@ export interface RegistrationTerms {
   /** The link pays the signed deposit as quoted: no ticket priced it, so a renewal it covers keeps
    *  it bound. */
   paylinkDeposit?: boolean
+  /** The past-user check handed out that link: a tab without it reopens the check. */
+  paylinkPastUser?: boolean
   /** The link's note, base units, and its creator's tag: a review names them once the link reads
    *  as claimed and its note no longer can. */
   paylinkAmount?: string

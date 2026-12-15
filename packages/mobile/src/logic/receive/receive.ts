@@ -16,9 +16,9 @@ const unpaid = (item: ActivityItem) => item.kind === "request" && !item.paid
 /**
  * The account has had no money yet: a $0 balance, and an activity read in full that lists nothing
  * but deposits still on their way and requests no one has paid. A new account's @tag registers with
- * its first deposit, so until that deposit lands Receive waits for it, and Wallet follows it. With
- * no deposit listed, the $0 must be read in full too; a deposit on its way keeps the balance's read
- * open until it lands.
+ * its first deposit, so until that deposit lands Receive waits for it, and Accounts' setup card
+ * follows it. With no deposit listed, the $0 must be read in full too; a deposit on its way keeps
+ * the balance's read open until it lands.
  */
 export function unfunded(account: WalletAccount | undefined) {
   const { balance, activity } = account ?? {}
@@ -40,8 +40,34 @@ export function funded(account: WalletAccount | undefined) {
 }
 
 /**
+ * The account has had no money yet, as Accounts' setup card and Receive read it: `unfunded`, or,
+ * for the account a sign-up opened, anything short of `funded`. A new account has had no money,
+ * so its card shows from Accounts' first frame while the reads that prove its $0 still run: its
+ * activity reads in full only once the scan of its history reaches the chain's head.
+ */
+export function noMoneyYet(account: WalletAccount | undefined, signedUp: boolean) {
+  return unfunded(account) || (signedUp && !!account && !funded(account))
+}
+
+/**
+ * The address of the account a sign-up opened, while it shows no money: `held` is the one kept so
+ * far. The page posts the account a sign-up opened while the app's sign-up still runs, before it
+ * replies. It ends once a read shows money, and once the page holds no account, as after a log out
+ * or a page iOS or Android ended, so an account that opens again waits for its reads.
+ */
+export function signedUpAccount(
+  held: string | undefined,
+  account: WalletAccount | undefined,
+  signingUp: boolean,
+): string | undefined {
+  if (!account || funded(account)) return undefined
+  if (signingUp) return account.address
+  return held === account.address ? held : undefined
+}
+
+/**
  * Where the account's deposit on its way stands, if one is: still moving, or added and not yet in
- * the balance. Before the first money, Wallet follows it.
+ * the balance. Before the first money, Accounts' setup card follows it.
  */
 export function onItsWay(deposits: readonly EngineDeposit[] | undefined) {
   const moving = deposits?.find(({ stage }) => stage === "arriving" || stage === "added")
@@ -79,7 +105,8 @@ export type Network = (typeof NETWORKS)[number]
 
 /**
  * The test network the page's L1 is, by the network the page reports, or none on mainnet and in the
- * demo. Add money names it, and its tokens as test tokens, where it would say Ethereum.
+ * demo. Add money and Accounts' setup card name it where they would say Ethereum, and Add money
+ * names its tokens as test tokens.
  */
 export function testNetworkName(network: string | undefined): string | undefined {
   return network === "testnet" || network === "sandbox" ? copy.testNetworks[network] : undefined

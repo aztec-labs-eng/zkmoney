@@ -2,7 +2,8 @@
 
 A deposit flow is one execution variant (a row of gas.json) of one SIPA type of one forwarding-table row, in an environment
 whose profile is on chain 1. Its fee is the sweep tip that the name-core seed gives the type on the row, and its config is
-the deposit policy of the row's bridge.
+the deposit config that the name-core seed gives the row. A row whose maxSubsidyPerOperation is 0 has no subsidy, so it
+has no flows.
 
 A withdrawal flow is one execution variant of the withdrawals of one bridge with a withdrawal subsidy, in an environment
 whose profile is on chain 1. Its config is the stablecoin withdrawal pricing of the bridge, and its tip is the relayer
@@ -194,15 +195,6 @@ def mainnet_envs() -> list[str]:
     return envs
 
 
-def _bridge(env: str, key: str, tag: str) -> pathlib.Path | None:
-    bridges = BRIDGE_SEEDS / env / "bridges"
-    default = bridges / f"brg-{key}-{tag}.json"
-    if default.exists():
-        return default
-    found = sorted(bridges.glob(f"brg-{key}-*.json"))
-    return found[0] if len(found) == 1 else None
-
-
 def flows() -> tuple[list[Flow], list[str], list[str]]:
     """Each mainnet flow, the problems that leave a flow unchecked, and notes for the log."""
     gas = gas_rows.rows()
@@ -216,11 +208,20 @@ def flows() -> tuple[list[Flow], list[str], list[str]]:
             problems.append(f"{env}: more than one name-core seed gives the sweep fees and the sweep gas ceilings")
             continue
         core = cores[0]
-        tag = core.stem.removeprefix("nc-")
         deployment = json.loads(core.read_text())["deployment"]
         ceilings = {sipa_type: int(gas) for sipa_type, gas in deployment["sweepGasCeilings"].items()}
         fees_by_type = deployment["sweepFees"]
+        configs = deployment.get("depositConfigs", {})
         for key in dict.fromkeys(key for rows in fees_by_type.values() for key in rows):
+            config = configs.get(key)
+            if config is None:
+                problems.append(f"{env} {core.name} row {key}: no deposit config in the name-core seed")
+                continue
+            profit = _number(config["targetRelayerProfit"], f"{core.name} row {key} targetRelayerProfit", problems)
+            cap = _number(config["maxSubsidyPerOperation"], f"{core.name} row {key} maxSubsidyPerOperation", problems)
+            if cap == 0:
+                notes.append(f"{env} {core.name} row {key}: no subsidy (maxSubsidyPerOperation 0)")
+                continue
             for sipa_type, rows in fees_by_type.items():
                 if key not in rows:
                     continue
@@ -232,14 +233,7 @@ def flows() -> tuple[list[Flow], list[str], list[str]]:
                 if sipa_type not in SIPA_TYPES:
                     problems.append(f"{where}: the liveness model covers only {', '.join(SIPA_TYPES)}")
                     continue
-                bridge = _bridge(env, key, tag)
-                if bridge is None:
-                    problems.append(f"{where}: no bridge seed brg-{key}-{tag}.json")
-                    continue
-                policy = json.loads(bridge.read_text())["policies"]["deposits"]
                 fee = _number(fees["sweepTip"], f"{where} sweepTip", problems)
-                profit = _number(policy["targetRelayerProfit"], f"{bridge.name} targetRelayerProfit", problems)
-                cap = _number(policy["maxSubsidyPerOperation"], f"{bridge.name} maxSubsidyPerOperation", problems)
                 variants = {v: g for v, g in gas.items() if g["row"] == key and g["operation"] == sipa_type}
                 if not variants:
                     problems.append(f"{where}: no gas row in gas.json. Add one, with its forge pin")

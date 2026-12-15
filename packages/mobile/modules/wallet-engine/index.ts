@@ -28,7 +28,10 @@ type Events = {
 declare class WalletEngineModule extends NativeModule<Events> {
   /** Starts the page if it is not running, and resolves with the last state it posted. */
   start(): Promise<string | null>
-  /** The page's reply to `method`. Rejects when the page cannot answer. */
+  /**
+   * The page's reply to `method`. Rejects when the page cannot answer, with the code
+   * `WalletEnginePageLost` when it took the request and went away before it replied.
+   */
   request(method: string, params: string): Promise<string>
   /**
    * The page's reply to a payment the user has just confirmed. The page may ask the passkey that
@@ -57,7 +60,8 @@ declare class WalletEngineModule extends NativeModule<Events> {
   /** The account `tag` has registered its @tag, so the way in lists it with the others. */
   rememberRegistered(tag: string): void
   /**
-   * The look the app's Settings picked, `{ theme, background }` as the JSON the app wrote, or null.
+   * The look the app's Settings picked, `{ theme }` as the JSON the app wrote, or null. An earlier
+   * build's JSON may also hold a `background`, which the app ignores.
    * Read at once, so the app draws it on its first frame.
    */
   appearance(): string | null

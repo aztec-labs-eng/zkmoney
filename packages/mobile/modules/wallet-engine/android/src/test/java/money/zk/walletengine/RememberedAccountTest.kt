@@ -5,7 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * The accounts the phone remembers across sign-ins and sign-outs (docs/mobile/README.md, "Signing
+ * The accounts the phone remembers across sign-ins and sign-outs (internal-docs/mobile/README.md, "Signing
  * in"). The rules are the same on iOS (`RememberedAccountTests.swift`).
  */
 class RememberedAccountTest {

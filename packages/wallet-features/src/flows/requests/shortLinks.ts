@@ -3,6 +3,7 @@ import {
   derived,
   memoryStore,
   signerKitOf,
+  type Money,
   type Page,
   type QueryFactory,
   type ReadonlyStore,
@@ -45,9 +46,9 @@ function shortLinkTransition(link: ShortLink, event: ShortLinkEvent): ShortLink 
 
 /** What the short links read and write outside the session's memory. */
 export interface ShortLinkDeps {
-  contractService: Pick<Service<LinkAnnouncer>, "ready">
+  contractService: Service<LinkAnnouncer>
   /** Publishes a request's bytes under its link's key; resolves once the chain includes them. */
-  announce(requestId: string, key: LinkKey, bytes: Uint8Array, amount: number): Promise<void>
+  announce(requestId: string, key: LinkKey, bytes: Uint8Array, amount: Money): Promise<void>
   /** Saves the published link on its request. */
   save(requestId: string, key: LinkKey): Promise<unknown>
 }
@@ -73,14 +74,16 @@ export function shortLinks(query: QueryFactory, deps: ShortLinkDeps) {
     if (next) link.set(next)
     return next !== undefined
   }
-  const enabled = query<[], boolean>("shortLinksEnabled", {
-    load: async (signal) => shortLinksEnabled(await deps.contractService.ready(signal)),
+  const needs = { contractService: deps.contractService }
+  const enabled = query<[], boolean, typeof needs>("shortLinksEnabled", {
+    needs,
+    load: (_signal, { contractService }) => shortLinksEnabled(contractService),
   })()
   return {
     /** The request's link, its key minted on the first read. */
     of: (requestId: string): ReadonlyStore<ShortLink> => linkOf(requestId).readonly,
     /** Hands the request's link out: publishes it unless it is publishing or published. */
-    async publish(requestId: string, bytes: Uint8Array, amount: number): Promise<void> {
+    async publish(requestId: string, bytes: Uint8Array, amount: Money): Promise<void> {
       const link = linkOf(requestId)
       const { key } = link.get()
       if (!apply(link, { type: "publish" })) return

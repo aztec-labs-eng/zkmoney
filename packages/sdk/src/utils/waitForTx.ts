@@ -11,7 +11,7 @@ const reached = (receipt: TxReceipt, status: TxStatus) =>
  * aztec.js's `waitForTx`, its receipt reads waiting on `pace` so an environment that owns the chain
  * can wake them; the options, the grace for DROPPED receipts and the errors are aztec.js's.
  * `interval`, `timeout` and `initialDelay` are in seconds. Why it is a copy, and the test that
- * holds it to aztec.js: docs/conventions/dependency-patches.md.
+ * holds it to aztec.js: internal-docs/conventions/dependency-patches.md.
  */
 export async function waitForTx(
   node: Pick<AztecNode, "getTxReceipt">,

@@ -5,9 +5,9 @@ import { versionCode } from "./plugins/androidRelease.js"
  * Each build of the app. `icons` are its app icons (scripts/brand-assets.mjs), so the two builds
  * look different on one phone. `uploadCertificate` is the SHA-256 of the key that signs the
  * variant's bundles for Google Play, the only key its release build signs with. `linkHosts` are
- * the apex and the wallet host whose links open the app (docs/mobile/README.md, "Links").
+ * the apex and the wallet host whose links open the app (internal-docs/mobile/README.md, "Links").
  * `zkmoneyApi` is zkmoney-api on the variant's tier, which names the oldest build that may still
- * run, and `stores` are the variant's own pages that the Update screen opens (docs/mobile/README.md,
+ * run, and `stores` are the variant's own pages that the Update screen opens (internal-docs/mobile/README.md,
  * "Mandatory updates").
  */
 export const VARIANTS = {
@@ -21,11 +21,12 @@ export const VARIANTS = {
       monochrome: "./assets/staging/adaptive-icon-monochrome.png",
     },
     bundleIdentifier: "money.zk.mobile.staging",
-    passkeyDomain: "staging.zk.money",
+    // The staging app runs on the dev tier, so it shares accounts with wallet.dev.zk.money.
+    passkeyDomain: "dev.zk.money",
     uploadCertificate:
       "FA:AA:FD:87:90:EF:7C:B4:E5:9A:15:6C:41:DD:78:EE:54:6A:F2:7A:0E:28:E6:10:17:AE:F0:F2:B2:92:CA:D6",
-    linkHosts: { apex: "staging.zk.money", wallet: "wallet.staging.zk.money" },
-    zkmoneyApi: "https://api.staging.zk.money",
+    linkHosts: { apex: "dev.zk.money", wallet: "wallet.dev.zk.money" },
+    zkmoneyApi: "https://api.dev.zk.money",
     // Staging ships to TestFlight alone, and to Play's internal track.
     stores: {
       ios: "https://beta.itunes.apple.com/v1/app/6836748899",
@@ -79,7 +80,7 @@ const config: ExpoConfig = {
     // Read through expo-constants (App.tsx, src/logic/appUpdate/appUpdate.ts).
     appUpdate: { minimumVersionUrl: `${zkmoneyApi}/v1/app/minimum-version`, stores },
   },
-  version: "0.1.0",
+  version: "0.1.1",
   orientation: "portrait",
   icon: icons.light,
   userInterfaceStyle: "automatic",
@@ -100,7 +101,7 @@ const config: ExpoConfig = {
       NSFaceIDUsageDescription: "zk.money uses Face ID to open your wallet on this phone.",
       // On iOS 26 and later a payment runs on past the background time as a continued processing
       // task, one identifier each. The mode may be unneeded, which a phone has yet to show
-      // (docs/mobile/README.md, "Leaving the app").
+      // (internal-docs/mobile/README.md, "Leaving the app").
       UIBackgroundModes: ["processing"],
       BGTaskSchedulerPermittedIdentifiers: [`${bundleIdentifier}.work.*`],
     },
@@ -110,7 +111,7 @@ const config: ExpoConfig = {
       NSPrivacyCollectedDataTypes: [
         {
           NSPrivacyCollectedDataType: "NSPrivacyCollectedDataTypeOtherFinancialInfo",
-          NSPrivacyCollectedDataTypeLinked: false,
+          NSPrivacyCollectedDataTypeLinked: true,
           NSPrivacyCollectedDataTypeTracking: false,
           NSPrivacyCollectedDataTypePurposes: ["NSPrivacyCollectedDataTypePurposeAnalytics"],
         },

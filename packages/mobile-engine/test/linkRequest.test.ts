@@ -1,6 +1,7 @@
 import { createPace } from "@obsidion/core/cadence"
 import {
   encodeRequestInline,
+  fixed,
   memoryStore,
   queries,
   requestAmountBucket,
@@ -68,15 +69,13 @@ function booted(network = { down: false }, events: [string, object?][] = []): Re
       visible: memoryStore(true).readonly,
       now: () => NOW,
     }),
-    wallet: { ready: async () => ({ node: {} }) },
+    wallet: fixed("wallet", { node: {} }),
     // The classes a short link's lookup reads: unreadable here, so the lookup never ends.
-    contractService: {
-      ready: async () => ({
-        getKnownClassIds: async () => {
-          throw new Error("node unreachable")
-        },
-      }),
-    },
+    contractService: fixed("contractService", {
+      getKnownClassIds: async () => {
+        throw new Error("node unreachable")
+      },
+    }),
   }
   return { page: page as never, rollupAddress: ROLLUP }
 }
@@ -141,6 +140,13 @@ describe("linkRequestView", () => {
 })
 
 describe("openLinkRequests", () => {
+  it("hands an any-amount link's send the request and its requester's pin", async () => {
+    const { requests } = open(held(fragmentOf({ amount: 0n }), "alice"))
+    await expect.poll(() => requests.view.get()?.pay).toBeDefined()
+    expect(requests.view.get()?.pay).toEqual({ requestId: REQUEST_ID, requesterPin: ALICE })
+    requests.close()
+  })
+
   it("checks a request link before any sign-in, and hands the send what pays it", async () => {
     const { requests, signedIn } = open(held(fragmentOf(), "alice"))
     await expect.poll(() => requests.view.get()?.pay).toBeDefined()
@@ -242,7 +248,13 @@ describe("openLinkRequests", () => {
   })
 
   it("counts an open as the web does: a visitor's once read, an account's once the checks pass, never its own", async () => {
-    const OPENED = ["request_opened", { source: "link", amount_bucket: requestAmountBucket(25) }]
+    const OPENED = [
+      "request_opened",
+      {
+        source: "link",
+        amount_bucket: requestAmountBucket(25n * 10n ** BigInt(DECIMALS), DECIMALS),
+      },
+    ]
     const events: [string, object?][] = []
     const { requests } = open(held(fragmentOf()), undefined, booted({ down: true }, events))
     await expect.poll(() => requests.view.get()?.failed).toBe(true)

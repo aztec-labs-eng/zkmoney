@@ -11,6 +11,7 @@ import { fill, sentences } from "../../logic/fill/fill"
 import {
   droppedNotice,
   noticeHaptic,
+  atNode,
   payeeOf,
   paymentNotice,
   retryOf,
@@ -19,6 +20,7 @@ import {
   type PaymentNotice as Said,
 } from "../../logic/payment/payment"
 import { copy as paymentCopy } from "../../logic/payment/payment.copy"
+import { copy as moveCopy } from "../../logic/savings/savingsMove.copy"
 import { useTick } from "../../hooks/useTick"
 import type { Reports } from "../../logic/report/report"
 import type { PayTo } from "../PaySheet/PaySheet"
@@ -45,6 +47,8 @@ interface Props {
   paymentProgress?(payment: EnginePayment, now: number): number | undefined
   /** Opens the claim sheet again, for a claim that failed while the page still holds its paylink. */
   onClaimAgain?(): void
+  /** Opens the move sheet again with the move's amount, for a move to or from Savings that failed. */
+  onMoveAgain?(direction: "in" | "out", amount: string, vault?: string): void
 }
 
 /**
@@ -63,6 +67,7 @@ export function PaymentNotice({
   onRetry,
   paymentProgress,
   onClaimAgain,
+  onMoveAgain,
 }: Props) {
   const filling = paymentProgress && payment?.step === "proving" && !paused
   useTick(!!filling)
@@ -83,15 +88,40 @@ export function PaymentNotice({
         progress={filling ? paymentProgress(payment, now) : undefined}
         l1Wallets={l1Wallets}
         report={payment?.step === "failed" ? { failure: payment.failure, reports } : undefined}
-        onRetry={payment?.kind === "claimPaylink" ? onClaimAgain : retry && (() => onRetry(retry))}
+        onRetry={
+          payment?.kind === "claimPaylink"
+            ? onClaimAgain
+            : payment?.kind === "moveSavings"
+            ? moveAgain(payment, onMoveAgain)
+            : retry && (() => onRetry(retry))
+        }
       />
       <Tile
         notice={droppedNotice(dropped)}
         l1Wallets={l1Wallets}
-        onRetry={retryDropped && (() => onRetry(retryDropped))}
+        // A dropped move names no direction, and another chain's withdrawal can't reopen its network.
+        onRetry={
+          dropped && dropped.kind !== "moveSavings" && retryDropped
+            ? () => onRetry(retryDropped)
+            : undefined
+        }
       />
     </>
   )
+}
+
+/**
+ * Try again on a move: its sheet, in its direction, with its amount and through its vault. None once
+ * the node had its burn, since the money may have moved.
+ */
+const moveAgain = (
+  payment: EnginePayment,
+  onMoveAgain: Props["onMoveAgain"],
+): (() => void) | undefined => {
+  const { move, amount, vault } = payment
+  return move && onMoveAgain && !atNode(payment)
+    ? () => onMoveAgain(move, amount, vault)
+    : undefined
 }
 
 interface TileProps {
@@ -153,6 +183,7 @@ function wordsOf(
   const payee = payeeOf(notice, l1Wallets)
   const values = { amount: notice.amount, tag: payee ?? "" }
   const link = payee === undefined
+  if (notice.move) return moveWordsOf(notice, notice.move.direction)
   if (notice.claim && notice.kind !== "dropped") {
     const from = notice.tag !== undefined
     switch (notice.kind) {
@@ -183,6 +214,27 @@ function wordsOf(
       return { title: link ? copy.failedLink : copy.failed, body: copy.failedBody }
     case "dropped":
       return { title: fill(link ? copy.droppedLink : copy.dropped, values), body: copy.droppedBody }
+  }
+}
+
+function moveWordsOf(notice: Said, direction: "in" | "out" | undefined) {
+  const values = { amount: notice.amount }
+  switch (notice.kind) {
+    case "running":
+      return {
+        title: fill(direction ? moveCopy.what[direction] : copy.move.running, values),
+        body: beatOf(notice),
+      }
+    case "sent":
+      return { title: direction ? copy.move.sent[direction] : fill(copy.move.running, values) }
+    case "unconfirmed":
+      return { title: copy.move.unconfirmed }
+    case "failed":
+      return notice.move?.reached
+        ? moveCopy.failure.reached
+        : { title: copy.move.failed, body: copy.failedBody }
+    case "dropped":
+      return { title: fill(copy.move.dropped, values), body: copy.droppedBody }
   }
 }
 

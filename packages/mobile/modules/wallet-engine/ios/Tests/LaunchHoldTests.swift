@@ -2,7 +2,7 @@ import XCTest
 
 @testable import WalletEngine
 
-/// When the launch screen gives way (docs/mobile/README.md, "Launch screen"). The same on Android
+/// When the launch screen gives way (internal-docs/mobile/README.md, "Launch screen"). The same on Android
 /// (`LaunchHoldTest.kt`).
 final class LaunchHoldTests: XCTestCase {
   /// The timeouts scheduled, with their delays, run by the test.

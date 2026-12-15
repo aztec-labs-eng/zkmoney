@@ -1,27 +1,20 @@
 import { Modal } from "../parts/Modal"
+import { SheetHeader } from "../parts/SheetHeader/SheetHeader"
 /**
  * Confirm sheet for the two creator-side link recoveries (`creatorLinkActions.ts`): cancel an
  * unclaimed link inside its refund window, or reclaim one whose claim window has closed. Nothing to choose — the
  * row fixed the amount and the destination is the creator's own balance — so this is copy, three
  * facts, and a button.
  *
- * A claim that lands first spends the escrow's nullifier and makes the submit revert; that revert is
- * the one mapped to friendly copy, everything else stays reportable.
+ * A claim that lands first spends the escrow's nullifier and makes the submit revert, which the send
+ * fails as `paylink.alreadySpent`, a code with words of its own. Everything else stays reportable.
  */
 import { useRef, useState } from "react"
 import { WalletError } from "@obsidion/core/errors"
-import {
-  isPaylinkAlreadySpentRevert,
-  isPaylinkWindowRevert,
-  TxInFlightError,
-} from "@obsidion/front-core"
+import { TxInFlightError } from "@obsidion/front-core"
 import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
-import {
-  ConfirmationSheetDetailRow,
-  PrimaryGradientButton,
-  TopNavIconButton,
-} from "@obsidion/web-ds"
+import { ConfirmationSheetDetailRow, PrimaryGradientButton } from "@obsidion/web-ds"
 import { useAnalytics } from "../../lib/analytics"
 import { whenLabel } from "../parts/detailRows"
 import copy from "@obsidion/wallet-features/paylink/LinkRecoverModal/LinkRecoverModal.copy"
@@ -98,12 +91,7 @@ export function LinkRecoverModal({
       actionFailed(analytics.fireEvent, ACTION_TAG[action], e)
       if (left.current) return
       setPhase("form")
-      const code = isPaylinkAlreadySpentRevert(e)
-        ? "paylink.alreadySpent"
-        : isPaylinkWindowRevert(e)
-        ? "paylink.windowClosed"
-        : undefined
-      errors.report(code ? new WalletError(code, undefined, { cause: e }) : e, ACTION_TAG[action])
+      errors.report(e, ACTION_TAG[action])
     }
   }
 
@@ -113,19 +101,7 @@ export function LinkRecoverModal({
         <OperationHandOff onLeave={leave} />
       ) : (
         <>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              marginBottom: 12,
-            }}
-          >
-            <span className="zkm-type-title-sm" style={{ color: "var(--text-primary)" }}>
-              {words.title}
-            </span>
-            <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
-          </div>
+          <SheetHeader title={words.title} onClose={onClose} closeLabel={copy.close} />
 
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>

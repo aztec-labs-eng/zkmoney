@@ -18,7 +18,7 @@ locals {
   apex = var.hosts[0]
   # The short-link paths function/apex-site.js redirects, as iOS 14+ AASA components: an app the
   # AASA lists under applinks opens these links instead of Safari.
-  link_components = [for path in ["/p", "/r", "/connect", "/pay/?*"] : { "/" = path }]
+  link_components = [for path in ["/p", "/r", "/s", "/connect", "/pay/?*"] : { "/" = path }]
 }
 
 resource "aws_cloudfront_function" "apex_links" {

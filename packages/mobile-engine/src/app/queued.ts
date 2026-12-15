@@ -1,5 +1,5 @@
 // The payment the app queues behind the last one, kept with the account's records so that a
-// restart of the page or the app that drops it can say so (docs/mobile/README.md, "Paying and
+// restart of the page or the app that drops it can say so (internal-docs/mobile/README.md, "Paying and
 // requesting").
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { memoryStore, type Database, type ReadonlyStore } from "@obsidion/front-core/headless"
@@ -10,14 +10,22 @@ const KEY = "mobile/queued"
 /** `value` as a queued payment, or undefined when it is not one. */
 export function queuedOf(value: unknown): QueuedPayment | undefined {
   if (typeof value !== "object" || value === null) return undefined
-  const { kind, amount, tag, requestId, requesterPin, address, chainId, someoneElse } =
-    value as Record<string, unknown>
-  if (kind !== "send" && kind !== "createPaylink" && kind !== "withdraw") return undefined
+  const { kind, amount, tag, requestId, requesterPin, address, chainId } = value as Record<
+    string,
+    unknown
+  >
+  if (kind !== "send" && kind !== "createPaylink" && kind !== "withdraw" && kind !== "moveSavings")
+    return undefined
   if (typeof amount !== "string") return undefined
   if (tag !== undefined && typeof tag !== "string") return undefined
   if (requestId !== undefined && typeof requestId !== "string") return undefined
   if (requesterPin !== undefined && typeof requesterPin !== "string") return undefined
   if (address !== undefined && typeof address !== "string") return undefined
+  if (
+    chainId !== undefined &&
+    (typeof chainId !== "number" || !Number.isInteger(chainId) || chainId <= 0)
+  )
+    return undefined
   return {
     kind,
     amount,
@@ -25,8 +33,7 @@ export function queuedOf(value: unknown): QueuedPayment | undefined {
     ...(requestId && { requestId }),
     ...(requestId && requesterPin && { requesterPin }),
     ...(address && { address }),
-    ...(typeof chainId === "number" && { chainId }),
-    ...(someoneElse === true && { someoneElse }),
+    ...(chainId !== undefined && { chainId }),
   }
 }
 

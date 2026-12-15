@@ -85,7 +85,7 @@ export type SignInStep =
 /**
  * Verifies a passkey's answer: the anchors pick its master key, the Registry is read for the
  * account that key opens, and the answer's names are matched against that account's claim. A host
- * record that no longer reproduces from the passkey throws `StoredAddressMismatchError`. An anchor
+ * record that no longer reproduces from the passkey throws `passkey.storedAddressMismatch`. An anchor
  * or a Registry read that cannot answer throws too, so an outage never reads as "not found".
  * `active` is the host's attempt, asked once the anchors answer.
  */

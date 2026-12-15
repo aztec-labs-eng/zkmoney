@@ -1,6 +1,8 @@
 import type {
   ActivityItem,
+  DepositToken,
   EngineContact,
+  EngineFailure,
   EngineReply,
   EngineL1Wallet,
 } from "@obsidion/mobile-engine/protocol"
@@ -8,9 +10,11 @@ import { fmt } from "@obsidion/wallet-features/fmt"
 import copy from "@obsidion/wallet-features/search/search.copy"
 import {
   linkLike,
+  type MovePlace,
   searchResults,
   type SearchAction,
   type SearchResults,
+  type SearchSetting,
 } from "@obsidion/wallet-features/search/search"
 import {
   enterTarget,
@@ -24,35 +28,49 @@ import {
 import { useEffect, useRef, useState } from "react"
 import { Keyboard, ScrollView, StyleSheet, View, type LayoutRectangle } from "react-native"
 import {
+  CoinIcon,
   Disc,
   GroupLabel,
   type IconName,
   ListRow,
+  type ListRowProps,
   SearchBar,
   SearchOverlay,
   ShortcutTile,
   size,
   space,
+  useTheme,
 } from "@obsidion/mobile-ds"
+import { useCopy } from "../../hooks/useCopy"
 import { givenName, type Person } from "../../logic/contacts/contacts"
-import { rowView } from "../../logic/activity/activity"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { shownAmount } from "../../logic/pay/pay"
 import { afterScan, type ScanNext } from "../../logic/scan/scan"
 import { fill } from "../../logic/fill/fill"
-import { exampleL1WalletName, exampleTag, isPaste } from "../../logic/search/search"
+import { searchTokens } from "../../logic/receive/receive"
+import {
+  dateOrderOf,
+  exampleL1WalletName,
+  exampleTag,
+  isPaste,
+  searchRow,
+  settingsOffered,
+} from "../../logic/search/search"
 import {
   shortAddress,
   l1WalletNameAsWord,
   l1WalletSpelled,
   l1WalletsNamed,
+  l1WalletsOffered,
   l1WalletTitle,
 } from "../../logic/withdraw/withdraw"
 import { ActivityItemRow } from "../ActivityItemRow/ActivityItemRow"
 import { ContactItem } from "../ContactItem/ContactItem"
+import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy as scanCopy } from "../ScanScreen/ScanScreen.copy"
 import { copy as searchCopy } from "./UniversalSearch.copy"
 import type { PayTo } from "../PaySheet/PaySheet"
+import { copy as tagCopy } from "../ShareTag/ShareTag.copy"
 import { copy as withdrawCopy } from "../WithdrawScreen/WithdrawScreen.copy"
 import { networkName } from "../WithdrawScreen/WithdrawScreen"
 import { LookupRow, useTagLookup } from "../TagSearch/TagSearch"
@@ -64,11 +82,33 @@ const ICONS: Record<SearchAction, IconName> = {
   contacts: "person",
   activity: "history-clock",
   settings: "settings",
+  addMoney: "arrow-down-circle",
+  withdraw: "arrow-up-right-bold",
+  paylinks: "link",
+  yourCode: "at",
+  accounts: "home",
+  savings: "chart-line-up",
+  addToSavings: "arrow-down-left-bold",
+  moveToWallet: "arrow-up-right-bold",
+}
+const MOVE_ICONS: Record<MovePlace, IconName> = {
+  savings: ICONS.addToSavings,
+  wallet: ICONS.moveToWallet,
+}
+const SETTING_ICONS: Record<SearchSetting, IconName> = {
+  hideBalance: "eye-off",
+  darkMode: "moon",
+  notifications: "bell",
+  logOut: "logout",
 }
 const NO_TARGETS = { people: [], activity: [] }
 /** The empty search's pages, three to a row. */
 const ROW = 3
 const OFFER_ICONS: Record<Offer["kind"], IconName> = { send: ICONS.send, request: ICONS.receive }
+/** The most tokens a typed deposit offers. */
+const TOKENS_SHOWN = 5
+/** The phone's order for a numeric date's day and month, which the search reads "12/3" by. */
+const DATE_ORDER = dateOrderOf()
 
 interface Props {
   engine: EngineClient
@@ -82,18 +122,40 @@ interface Props {
   ownTag?: string
   /** Opens someone the search found. */
   onOpen(person: Person): void
+  /** Opens the chat with a saved wallet the search found. */
+  onL1Wallet(address: string): void
   /** Opens Send with a tag in its search, as a pasted pay link asks. */
   onSend(tag: string): void
   /** Opens the claim sheet on a pasted paylink, which the page holds as `id`. */
   onPaylink(id: string): void
   /** Opens the pay sheet for a typed send, to a tag or a saved wallet. */
   onPay(to: PayTo): void
-  /** Opens Receive for a typed request, with its amount. */
+  /** Opens Receive for a typed request without a tag, with its amount. */
   onRequest(amount: string): void
+  /**
+   * Opens the chat with a person and the request sheet over it, with the amount typed, if any, and
+   * the account the registry found for a tag outside the book.
+   */
+  onAsk(tag: string, amount?: string, address?: string): void
+  /** Opens the deposit address of a token Add money lists. */
+  onDeposit(token: DepositToken): void
+  /** Opens Add to Savings or Move to Wallet for a typed move, with its amount. */
+  onMove(to: MovePlace, amount: string): void
   onDetail(item: ActivityItem): void
   onAction(action: SearchAction): void
+  /** Whether Wallet hides the balance, which the search's Hide balance switch changes in place. */
+  hidden: boolean
+  onHide(hide: boolean): void
+  /** Picks Dark or Light from the search's Dark mode switch. */
+  onDark(dark: boolean): void
+  /** Opens the bell's page. */
+  onNotifications(): void
+  /** Asks to log out, as the menu's Log out does. Absent in the demo, which has no Log out. */
+  onLogOut?(): void
   /** The field takes no typing, while no account is open to search for. */
   disabled?: boolean
+  /** A Savings move can be priced, so the search offers Savings and its moves. */
+  savings: boolean
 }
 
 /** The top bar's search: people, activity, pages, a typed send or request, and a pasted code. */
@@ -105,13 +167,23 @@ export function UniversalSearch({
   activity,
   ownTag,
   onOpen,
+  onL1Wallet,
   onSend,
   onPaylink,
   onPay,
   onRequest,
+  onAsk,
+  onDeposit,
+  onMove,
   onDetail,
   onAction,
+  hidden,
+  onHide,
+  onDark,
+  onNotifications,
+  onLogOut,
   disabled,
+  savings,
 }: Props) {
   const [query, setQuery] = useState("")
   /** The field's text as the last change left it, which the next change is compared with. */
@@ -127,48 +199,67 @@ export function UniversalSearch({
   const [from, setFrom] = useState<LayoutRectangle>()
   const typed = query.trim() !== ""
   const now = Date.now()
-  const shown = typed
-    ? activity.map((item) => ({ ...item, status: rowView(item).status?.label }))
-    : []
+  const shown = typed ? activity.map(searchRow) : []
   const parsed = l1WalletNameAsWord(query, l1Wallets)
-  // "withdraw 20 to etherfi" pays a saved wallet only. A send pays a tag, or a wallet it names.
-  const withdrawal = /^\s*withdraw\s/i.test(query)
+  // A typed withdrawal reads as a send that pays saved wallets only: "withdraw" offers them all,
+  // and "withdraw 20 to etherfi" the one it names. A send pays a tag, or a wallet it names.
+  // Withdraw's page stays offered under the wallets, for an address none of them holds.
+  const withdrawal = /^\s*withdraw\s*$/i.test(query)
+    ? ({ kind: "send" } as const)
+    : /^\s*withdraw\s/i.test(query)
     ? searchResults(parsed.trim().replace(/^withdraw/i, "send"), NO_TARGETS, now).intent
     : undefined
   const found: SearchResults<EngineContact, (typeof shown)[number]> = withdrawal
-    ? { intent: withdrawal, people: [], activity: [], actions: [] }
-    : searchResults(parsed, { people: recentFirst(contacts, recent), activity: shown }, now)
+    ? { intent: withdrawal, people: [], activity: [], actions: ["withdraw"], settings: [] }
+    : searchResults(parsed, { people: recentFirst(contacts, recent), activity: shown }, now, {
+        dateOrder: DATE_ORDER,
+        savings,
+      })
   const { intent } = found
+  const pay = intent?.kind === "send" || intent?.kind === "request" ? intent : undefined
   const lookup = useTagLookup(
     engine,
     contacts,
-    withdrawal ? "" : registryQuery(parsed, intent),
+    withdrawal ? "" : registryQuery(parsed, pay),
     ownTag,
   )
   const link = linkLike(query) ? query.trim() : undefined
   const scanned = useScanned(engine, link, contacts)
 
   const registered = lookup.kind === "add-offer" ? lookup.tag : undefined
-  const payees = intent
-    ? payeesOf(intent, { people: contacts, matches: found.people, recent, registered })
+  const payees = pay
+    ? payeesOf(pay, { people: contacts, matches: found.people, recent, registered })
     : []
-  const offers = intent && !withdrawal ? offersOf(intent, payees, shownAmount) : []
-  // A saved wallet's row names its amount, so a send without one offers tags only.
-  const l1Amount = intent?.kind === "send" ? intent.amount : undefined
+  const offers = pay && !withdrawal ? offersOf(pay, payees, shownAmount, !!ownTag) : []
+  const l1Amount = pay?.kind === "send" ? pay.amount : undefined
   const toL1Wallets =
-    l1Amount === undefined
-      ? []
-      : intent?.tag
-      ? l1WalletsNamed(l1Wallets, intent.tag)
-      : withdrawal
-      ? l1Wallets
+    pay?.kind === "send"
+      ? l1WalletsOffered(l1Wallets, { withdrawal: !!withdrawal, amount: l1Amount, name: pay.tag })
       : []
-  const matched = found.people.length + found.activity.length + found.actions.length > 0
-  const awaitingTag = intent?.kind === "send" && !intent.tag && !withdrawal
+  const paylink = intent?.kind === "paylink" ? intent.amount : undefined
+  const move = intent?.kind === "move" ? intent : undefined
+  const deposits = useDepositTokens(engine, intent?.kind === "deposit")
+  const { tokens } = deposits
+  const typedToken = intent?.kind === "deposit" ? intent.token : undefined
+  const toDeposit =
+    typedToken && tokens ? searchTokens([...tokens], typedToken).slice(0, TOKENS_SHOWN) : []
+  const { copied, copyText } = useCopy()
+  const tagShown = found.copyTag && ownTag ? fill(tagCopy.handle, { tag: ownTag }) : undefined
+  const settings = settingsOffered(found.settings, { logOut: !!onLogOut })
+  const dark = useTheme() === "dark"
+  // A plain query finds saved wallets by name too, each opening its chat.
+  const namedL1Wallets = !intent && typed ? l1WalletsNamed(l1Wallets, query) : []
+  const matched =
+    !!tagShown ||
+    [found.people, found.activity, found.actions, settings, namedL1Wallets].some(
+      (group) => group.length > 0,
+    )
+  const awaitingTag =
+    !!pay && !pay.tag && !withdrawal && (pay.kind === "send" || pay.amount === undefined)
   const registry = registryRow({
     query,
-    intent,
-    offered: offers.length + toL1Wallets.length > 0,
+    intent: pay,
+    offered: offers.length + toL1Wallets.length + toDeposit.length > 0 || !!paylink || !!move,
     matched,
     lookup,
   })
@@ -189,10 +280,14 @@ export function UniversalSearch({
     next?.()
   }
   const take = (offer: Offer) => {
-    if (!intent) return
-    if (intent.kind === "send")
-      leave(() => onPay({ kind: "tag", tag: offer.tag, amount: intent.amount }))
-    else leave(() => onRequest(intent.amount))
+    if (!pay) return
+    const { amount } = pay
+    if (offer.kind === "send") leave(() => onPay({ kind: "tag", tag: offer.tag, amount }))
+    else if (offer.tag) {
+      const { tag } = offer
+      const address = lookup.kind === "add-offer" && lookup.tag === tag ? lookup.address : undefined
+      leave(() => onAsk(tag, amount, address))
+    } else leave(() => onRequest(amount ?? ""))
   }
   const go = (next: ScanNext) => {
     if (next.kind === "send") leave(() => onSend(next.tag))
@@ -205,15 +300,26 @@ export function UniversalSearch({
     go(scanned)
   })
   const withdraw = (l1Wallet: EngineL1Wallet) => {
-    if (!intent) return
-    const { amount } = intent
+    if (!pay) return
+    const { amount } = pay
     leave(() => onPay({ kind: "address", address: l1Wallet.address, amount }))
   }
+  const sendPaylink = (amount: string) => leave(() => onPay({ kind: "link", amount }))
+  const deposit = (token: DepositToken) => leave(() => onDeposit(token))
+  const moveTo = ({ to, amount }: { to: MovePlace; amount: string }) =>
+    leave(() => onMove(to, amount))
   const submit = () => {
-    const target = enterTarget(intent, offers)
-    const l1Wallet =
-      l1Amount !== undefined && intent?.tag ? l1WalletSpelled(l1Wallets, intent.tag) : undefined
-    if (target) take(target)
+    const target = enterTarget(pay, offers)
+    // Enter takes the wallet a typed name spells out, with an amount unless it's a withdrawal.
+    const named = withdrawal || l1Amount !== undefined ? pay?.tag : undefined
+    const l1Wallet = named ? l1WalletSpelled(l1Wallets, named) : undefined
+    const token =
+      toDeposit.find((t) => t.symbol.toLowerCase() === typedToken) ??
+      (toDeposit.length === 1 ? toDeposit[0] : undefined)
+    if (paylink) sendPaylink(paylink)
+    else if (move) moveTo(move)
+    else if (token) deposit(token)
+    else if (target) take(target)
     // A tag being looked up may yet be offered, and it wins over a wallet's name.
     else if (lookup.kind === "looking-up") return
     else if (l1Wallet) withdraw(l1Wallet)
@@ -230,7 +336,7 @@ export function UniversalSearch({
     >
       {offers.map((offer, index) => (
         <IntentRow
-          key={offer.tag}
+          key={`${offer.kind}:${offer.tag}`}
           announce={index === 0}
           icon={OFFER_ICONS[offer.kind]}
           title={offer.title}
@@ -238,31 +344,82 @@ export function UniversalSearch({
           onPress={() => take(offer)}
         />
       ))}
-      {l1Amount !== undefined &&
-        toL1Wallets.map((l1Wallet, index) => (
-          <IntentRow
-            key={l1Wallet.address}
-            announce={offers.length === 0 && index === 0}
-            icon={ICONS.send}
-            title={fill(withdrawal ? searchCopy.withdrawToL1Wallet : searchCopy.sendToL1Wallet, {
-              amount: shownAmount(l1Amount),
-              name: l1WalletTitle(l1Wallet),
-            })}
-            subtitle={
-              l1Wallet.name
-                ? shortAddress(l1Wallet.address)
-                : fill(withdrawCopy.l1Wallet, { network: networkName() })
-            }
-            onPress={() => withdraw(l1Wallet)}
+      {toL1Wallets.map((l1Wallet, index) => (
+        <IntentRow
+          key={l1Wallet.address}
+          announce={offers.length === 0 && index === 0}
+          icon={ICONS.send}
+          title={
+            l1Amount === undefined
+              ? fill(searchCopy.withdrawTo, { name: l1WalletTitle(l1Wallet) })
+              : fill(withdrawal ? searchCopy.withdrawToL1Wallet : searchCopy.sendToL1Wallet, {
+                  amount: shownAmount(l1Amount),
+                  name: l1WalletTitle(l1Wallet),
+                })
+          }
+          subtitle={
+            l1Wallet.name
+              ? shortAddress(l1Wallet.address)
+              : fill(withdrawCopy.l1Wallet, { network: networkName() })
+          }
+          onPress={() => withdraw(l1Wallet)}
+        />
+      ))}
+      {paylink && (
+        <IntentRow
+          icon="link"
+          title={fmt(copy.paylink, { amount: shownAmount(paylink) })}
+          onPress={() => sendPaylink(paylink)}
+        />
+      )}
+      {move && (
+        <IntentRow
+          icon={MOVE_ICONS[move.to]}
+          title={fmt(copy.move[move.to], { amount: shownAmount(move.amount) })}
+          onPress={() => moveTo(move)}
+        />
+      )}
+      {toDeposit.map((token, index) => (
+        <ListRow
+          key={token.address}
+          size="large"
+          leading={<CoinIcon symbol={token.symbol} chain="ethereum" size={size.avatar} />}
+          title={fmt(copy.deposit, { symbol: token.symbol })}
+          subtitle={token.name}
+          announce={index === 0}
+          onPress={() => deposit(token)}
+        />
+      ))}
+      {typedToken && deposits.failure && (
+        <ListRow size="large">
+          <FailureMessage
+            failure={deposits.failure}
+            reports={engine.reports}
+            onRetry={deposits.retry}
+            style={styles.failure}
           />
-        ))}
+        </ListRow>
+      )}
       {scanned && <LinkRow next={scanned} onGo={go} />}
+      {tagShown && (
+        <IntentRow
+          icon={copied === "tag" ? "check" : "copy"}
+          title={copy.copyTag.title}
+          subtitle={tagShown}
+          announce={false}
+          onPress={() => void copyText("tag", tagShown)}
+        />
+      )}
       {!intent && (
         <PeopleSection
           people={found.people}
           onOpen={(contact) => leave(() => onOpen({ tag: contact.tag }))}
         />
       )}
+      <L1WalletsSection
+        l1Wallets={namedL1Wallets}
+        onOpen={(address) => leave(() => onL1Wallet(address))}
+      />
       {registry === "lookup" && (
         <LookupRow
           lookup={lookup}
@@ -277,6 +434,15 @@ export function UniversalSearch({
         items={found.activity}
         now={now}
         onOpen={(item) => leave(() => onDetail(item))}
+      />
+      <SettingsSection
+        settings={settings}
+        hidden={hidden}
+        dark={dark}
+        onHide={onHide}
+        onDark={onDark}
+        onNotifications={() => leave(onNotifications)}
+        onLogOut={() => leave(onLogOut)}
       />
       {typed ? (
         <PagesSection actions={found.actions} onOpen={(action) => leave(() => onAction(action))} />
@@ -314,6 +480,28 @@ export function UniversalSearch({
       </SearchOverlay>
     </>
   )
+}
+
+/** Add money's tokens, read from the page once a typed deposit needs them, or why the read failed. */
+function useDepositTokens(
+  engine: EngineClient,
+  wanted: boolean,
+): { tokens?: readonly DepositToken[]; failure?: EngineFailure; retry(): void } {
+  const [tokens, setTokens] = useState<DepositToken[]>()
+  const [failure, setFailure] = useState<EngineFailure>()
+  useEffect(() => {
+    if (!wanted || tokens || failure) return
+    let current = true
+    void engine.request("depositTokens", null).then((reply) => {
+      if (!current) return
+      if (reply.ok) setTokens(reply.value)
+      else setFailure(reply.failure)
+    })
+    return () => {
+      current = false
+    }
+  }, [engine, wanted, tokens, failure])
+  return { tokens, failure, retry: () => setFailure(undefined) }
 }
 
 /** What a pasted link or code opens, once the scanner's reader has read it. */
@@ -361,6 +549,32 @@ function PeopleSection({
   )
 }
 
+/** The saved wallets whose name the query holds, each opening its chat. */
+function L1WalletsSection({
+  l1Wallets,
+  onOpen,
+}: {
+  l1Wallets: readonly EngineL1Wallet[]
+  onOpen(address: string): void
+}) {
+  if (l1Wallets.length === 0) return null
+  return (
+    <>
+      <GroupLabel>{withdrawCopy.l1Wallets}</GroupLabel>
+      {l1Wallets.map((l1Wallet) => (
+        <ListRow
+          key={l1Wallet.address}
+          size="large"
+          leading={<Disc icon="wallet" tone="control" size={size.rowMark} />}
+          title={l1WalletTitle(l1Wallet)}
+          subtitle={shortAddress(l1Wallet.address)}
+          onPress={() => onOpen(l1Wallet.address)}
+        />
+      ))}
+    </>
+  )
+}
+
 function ActivitySection({
   items,
   now,
@@ -376,6 +590,53 @@ function ActivitySection({
       <GroupLabel>{copy.sections.activity}</GroupLabel>
       {items.map((item) => (
         <ActivityItemRow key={item.id} item={item} now={now} onOpen={onOpen} />
+      ))}
+    </>
+  )
+}
+
+/**
+ * The settings a query names, under Settings' title. Hide balance and Dark mode change in place, with
+ * the search open; Notifications and Log out leave it first.
+ */
+function SettingsSection({
+  settings,
+  hidden,
+  dark,
+  onHide,
+  onDark,
+  onNotifications,
+  onLogOut,
+}: {
+  settings: readonly SearchSetting[]
+  hidden: boolean
+  dark: boolean
+  onHide(hide: boolean): void
+  onDark(dark: boolean): void
+  onNotifications(): void
+  onLogOut(): void
+}) {
+  if (settings.length === 0) return null
+  const toggles: Partial<Record<SearchSetting, ListRowProps["toggle"]>> = {
+    hideBalance: { on: hidden, onChange: onHide },
+    darkMode: { on: dark, onChange: onDark },
+  }
+  const opens: Partial<Record<SearchSetting, () => void>> = {
+    notifications: onNotifications,
+    logOut: onLogOut,
+  }
+  return (
+    <>
+      <GroupLabel>{copy.actions.settings.title}</GroupLabel>
+      {settings.map((setting) => (
+        <ListRow
+          key={setting}
+          size="large"
+          leading={<Disc icon={SETTING_ICONS[setting]} tone="control" size={size.avatar} />}
+          title={copy.settings[setting].title}
+          toggle={toggles[setting]}
+          onPress={opens[setting]}
+        />
       ))}
     </>
   )
@@ -538,4 +799,5 @@ const styles = StyleSheet.create({
   grid: { gap: space[8], padding: space[4] },
   gridRow: { flexDirection: "row", gap: space[8] },
   cell: { flex: 1 },
+  failure: { flex: 1 },
 })

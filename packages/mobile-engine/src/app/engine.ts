@@ -1,4 +1,11 @@
-import { bestEffort, bestEffortSync, toFailure, WalletError } from "@obsidion/core/errors"
+import {
+  bestEffort,
+  bestEffortSync,
+  diagnosticText,
+  isPasskeyRefusal,
+  toFailure,
+  WalletError,
+} from "@obsidion/core/errors"
 import {
   clockPasses,
   debounced,
@@ -17,7 +24,6 @@ import {
   type Usage,
 } from "@obsidion/front-core/headless"
 import {
-  PasskeyPolicyError,
   decodeUserHandle,
   hexToBytes,
   passkeyWritten,
@@ -25,8 +31,9 @@ import {
   type PasskeyCreation,
 } from "@obsidion/passkey-web"
 import type { AccountKeeper } from "../platform/host"
-import { recordedCeremony } from "../platform/passkeyCeremony"
+import { isPasskeyUnverified, recordedCeremony } from "../platform/passkeyCeremony"
 import { until } from "@obsidion/wallet-features/operations/operations"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { failureCode } from "@obsidion/wallet-features/failureCode"
 import {
   isRegistrationStage,
@@ -42,6 +49,7 @@ import type {
   EngineMethod,
   EnginePrefs,
   EngineRequests,
+  EngineSavings,
   EngineSignIn,
   EngineSignUp,
   EngineState,
@@ -49,10 +57,14 @@ import type {
   PasskeyAssertion,
   ProtocolVersion,
   QueuedPayment,
+  SavingsMoveAsk,
+  SavingsMoveQuote,
   Sent,
   SignedInAccount,
   SignInStep,
   SignUpStep,
+  WithdrawArrival,
+  WithdrawArrivalAsk,
   WithdrawNetwork,
   WithdrawQuote,
   WithdrawTo,
@@ -70,6 +82,7 @@ import type { PaymentStage } from "./paymentStage"
 import type { Payments } from "./payments"
 import { queuedOf, type QueuedPayments } from "./queued"
 import { unreachable } from "./reach"
+import { upgradesAt } from "./signIn"
 import type { PageScanReading } from "./scan"
 import type { MobilePage } from "./session"
 import type { AccountNotifications } from "./notifications"
@@ -103,6 +116,8 @@ export interface OpenedAccount extends Payments {
     ) => Promise<EngineRequests[M]["result"]>
   }
   deposits: AccountDeposits
+  /** The account's Savings, as the web's Savings view reads it. */
+  savings: ReadonlyStore<EngineSavings>
   /** Reads a scanned or pasted text against the account and its contacts. */
   readScan(text: string): Promise<PageScanReading>
   /** What a paylink's claim reads of the account: its Session, which the claim pays to. */
@@ -117,10 +132,14 @@ export interface OpenedAccount extends Payments {
   kept: KeptAccount
   /** Whether network fees are above what the ClaimFPC pays, read every minute while subscribed. */
   feesTooHigh: ReadonlyStore<QueryState<boolean>>
-  /** What a withdrawal to an address costs, and whether the account sent there before. */
+  /** What a withdrawal to an address costs, the coins it takes, and whether the account sent there before. */
   quoteWithdrawal(to: WithdrawTo & { amount?: string }): Promise<WithdrawQuote>
+  /** What a swapped withdrawal delivers now. */
+  quoteWithdrawalArrival(ask: WithdrawArrivalAsk): Promise<WithdrawArrival>
   /** The chains beside Ethereum the account's withdrawals land on. */
   withdrawNetworks(): Promise<WithdrawNetwork[]>
+  /** What a move between the wallet and Savings takes, lands and costs, and what stops it. */
+  quoteSavingsMove(ask: SavingsMoveAsk): Promise<SavingsMoveQuote>
   /** The payment the app queues behind the last one, kept so a restart that drops it says so. */
   queued: QueuedPayments
   /**
@@ -195,7 +214,7 @@ export interface EngineDeps {
   /** Where the account's payment stands. The account's signer and the app's prover move it too. */
   payment: PaymentStage
   /** Where the page's usage data, its sign-up funnel and the reports the person sends go. */
-  usage: Pick<Usage, "bindConsent" | "report" | "signupEvent">
+  usage: Pick<Usage, "bindConsent" | "event" | "report" | "signupEvent">
   /** The page's own origin, whose scripts' frames a report keeps. */
   origin: string
 }
@@ -213,7 +232,14 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 26
+const PROTOCOL: ProtocolVersion = 45
+
+/** The error report's title for pages the phone ended while the account opened (`reportPageLoss`). */
+export const PAGE_LOSS_TITLE = "Wallet page ended while the account opened"
+/** The error report's title for a passkey iOS refused, as it has not verified the passkey domain. */
+export const PASSKEY_UNVERIFIED_TITLE = "iOS has not verified the passkey domain for the app"
+/** The sign-in and sign-up funnels' code for that refusal. */
+const PASSKEY_UNVERIFIED_CODE = "passkey_unverified"
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -252,12 +278,19 @@ function keptAccount(params: unknown): KeptAccount {
 // The scan rewrites an equal balance each pass, which the app need not hear again.
 const sameState = (a: EngineState, b: EngineState) => JSON.stringify(a) === JSON.stringify(b)
 
-const failureOf = (e: unknown): EngineFailure => ({
-  ...toFailure(e),
-  ...(e instanceof PasskeyPolicyError && { refusal: { name: e.name, message: e.message } }),
-  ...(passkeyWritten(e) && { passkeyWritten: true as const }),
-  ...(unreachable(e) && { unreachable: true as const }),
-})
+const failureOf = (e: unknown): EngineFailure => {
+  const webWallet = upgradesAt(e)
+  return {
+    ...toFailure(e),
+    ...(e instanceof WalletError &&
+      isPasskeyRefusal(e.code) && {
+        refusal: { name: e.code, message: errorCopy(e) ?? diagnosticText(e) },
+      }),
+    ...(passkeyWritten(e) && { passkeyWritten: true as const }),
+    ...(unreachable(e) && { unreachable: true as const }),
+    ...(webWallet && { notUpgraded: { webWallet } }),
+  }
+}
 
 /** Why a paylink's cancel moved nothing, as wallet-features' recovery reverts say it. */
 const cancelRefusal = (e: unknown): EngineFailure["linkCancel"] =>
@@ -271,10 +304,28 @@ const PREPARED_MS = 45_000
 const PREPARE_AFTER_MS = 500
 
 export function createEngine(deps: EngineDeps): Engine {
+  /** When the page first tried to boot its wallet, its tries, and whether one was reported. */
+  let bootStartedAt: number | undefined
+  let bootAttempts = 0
+  let bootReported = false
   const wallet = service<[], BootedWallet>(
     "wallet",
     { from: [], dispose: (booted) => booted.stop(), retry: BOOT_RETRY },
-    () => deps.boot(),
+    async () => {
+      bootStartedAt ??= deps.now()
+      bootAttempts++
+      const booted = await deps.boot()
+      // The web wallet's count of active wallets: one per page whose wallet boots, so a boot again
+      // over another account's data counts no second time.
+      if (!bootReported) {
+        bootReported = true
+        deps.usage.event("pxe_boot_completed", {
+          duration_ms: Math.round(deps.now() - bootStartedAt),
+          attempts: bootAttempts,
+        })
+      }
+      return booted
+    },
   )
   const opened = memoryStore<OpenedAccount | undefined>(undefined)
   /** When the account in `opened` opened. */
@@ -286,6 +337,22 @@ export function createEngine(deps: EngineDeps): Engine {
   const prefs = memoryStore(deps.prefs.read())
   // Off until the person says yes, as the web wallet's consent is.
   deps.usage.bindConsent(() => prefs.get().analyticsConsent === true)
+  /** The page reported a passkey refused for an unverified domain: one report a page is enough. */
+  let reportedUnverified = false
+  /**
+   * Reports a passkey iOS refused because it has not verified the passkey domain, once a page and
+   * once the person agreed to analytics, since nobody tapped Report. It carries no account detail.
+   */
+  const reportUnverified = async (context: "signIn" | "signUp") => {
+    if (reportedUnverified || prefs.get().analyticsConsent !== true) return false
+    reportedUnverified = true
+    return deps.usage.report({
+      title: PASSKEY_UNVERIFIED_TITLE,
+      message: "passkey.unverified",
+      context,
+      origin: deps.origin,
+    })
+  }
   /** The failures a reply named for `sendReport`, by their id, oldest first. */
   const reportable = new Map<string, { error: Error; context: string }>()
   const reportIds = new WeakMap<Error, string>()
@@ -298,11 +365,13 @@ export function createEngine(deps: EngineDeps): Engine {
     const failure = { ...failureOf(e), ...(linkCancel && { linkCancel }) }
     if (
       !(e instanceof Error) ||
+      isPasskeyUnverified(e) ||
       failure.code === "passkey.noScreenLock" ||
       failure.code === "aborted" ||
       failure.refusal ||
       failure.unreachable ||
-      failure.linkCancel
+      failure.linkCancel ||
+      failure.notUpgraded
     )
       return failure
     let id = reportIds.get(e)
@@ -535,7 +604,7 @@ export function createEngine(deps: EngineDeps): Engine {
   /**
    * Runs one of the Session's payments. One at a time: the sdk holds a send until the one before it
    * is in a block, and the app allows a signature for two minutes from its request
-   * (docs/mobile/README.md, "Signing a payment"). The Operations hold an earlier page's payment too.
+   * (internal-docs/mobile/README.md, "Signing a payment"). The Operations hold an earlier page's payment too.
    * The app holds background time until the payment's Operation holds the hash: from there the chain
    * decides.
    */
@@ -551,14 +620,16 @@ export function createEngine(deps: EngineDeps): Engine {
         tag?: unknown
         address?: unknown
         chainId?: unknown
-        someoneElse?: unknown
+        move?: "in" | "out"
+        vault?: unknown
       }
       const {
         amount,
         tag: typed,
         address,
         chainId,
-        someoneElse,
+        move,
+        vault,
       }: Paid = about?.(params) ?? (params as Paid)
       const { requestId, requesterPin } = params as { requestId?: unknown; requesterPin?: unknown }
       const tag = typeof typed === "string" ? normalizeTag(typed) : null
@@ -572,7 +643,8 @@ export function createEngine(deps: EngineDeps): Engine {
         ...(typeof requesterPin === "string" && requesterPin && { requesterPin }),
         ...(typeof address === "string" && { address }),
         ...(typeof chainId === "number" && { chainId }),
-        ...(someoneElse === true && { someoneElse }),
+        ...(move && { move }),
+        ...(typeof vault === "string" && vault && { vault }),
         ...(ready && { startedAt: ready.at }),
       })
       const startedAt = deps.payment.run.get()?.startedAt ?? deps.now()
@@ -622,6 +694,7 @@ export function createEngine(deps: EngineDeps): Engine {
             contacts: held.contacts.list,
             chats: held.activity.chats,
             deposits: held.deposits.list,
+            savings: held.savings,
             requestLink: held.requestLink,
           },
           actions: {
@@ -634,6 +707,7 @@ export function createEngine(deps: EngineDeps): Engine {
             }),
             cancelPaylink: payment(held, "cancelPaylink", held.bridged.payments.cancelPaylink),
             withdraw: payment(held, "withdraw", held.bridged.payments.withdraw),
+            moveSavings: payment(held, "moveSavings", held.bridged.payments.moveSavings),
           },
         }
       )
@@ -822,10 +896,14 @@ export function createEngine(deps: EngineDeps): Engine {
       deps.usage.signupEvent("wallet_entered", { entry: "direct" })
       return signedUp
     } catch (e) {
-      // As on the web, a closed passkey sheet is no failure, and a passkey's is its own step's.
+      // As on the web, a closed passkey sheet is no failure, and a passkey's is its own step's. iOS's
+      // refusal for an unverified domain is the app's, so it counts here under its own code.
       const at = !joined.drawn ? "draw" : !joined.held ? "account" : "claim"
       const code = failureCode(e)
-      if (
+      if (isPasskeyUnverified(e)) {
+        deps.usage.signupEvent("onboarding_failed", { step: at, code: PASSKEY_UNVERIFIED_CODE })
+        void reportUnverified("signUp")
+      } else if (
         code &&
         toFailure(e).code !== "aborted" &&
         !(at === "account" && code.startsWith("passkey_"))
@@ -948,8 +1026,14 @@ export function createEngine(deps: EngineDeps): Engine {
       asking?.abort()
       return null
     },
+    async withdrawOpened() {
+      deps.usage.event("withdraw_opened", { method: "picker" })
+      return null
+    },
     quoteWithdrawal: async (to) => signedIn().quoteWithdrawal(to),
     withdrawNetworks: async () => signedIn().withdrawNetworks(),
+    quoteWithdrawalArrival: async (ask) => signedIn().quoteWithdrawalArrival(ask),
+    quoteSavingsMove: async (ask) => signedIn().quoteSavingsMove(ask),
     notificationsAction: async (params) => signedIn().notifications.action(params),
     async prepareSend({ send }) {
       draft.set(send && JSON.stringify(send))
@@ -1005,6 +1089,22 @@ export function createEngine(deps: EngineDeps): Engine {
         message: toFailure(error).code,
         error,
         context,
+        origin: deps.origin,
+      })
+    },
+    async reportPasskeyUnverified({ method }) {
+      deps.usage.signupEvent("login_failed", {
+        method: method === "pinned" ? "pinned" : "chooser",
+        code: PASSKEY_UNVERIFIED_CODE,
+      })
+      return reportUnverified("signIn")
+    },
+    async reportPageLoss({ losses }) {
+      if (prefs.get().analyticsConsent !== true) return false
+      return deps.usage.report({
+        title: PAGE_LOSS_TITLE,
+        message: `page.lost x${losses}`,
+        context: "pageLoss",
         origin: deps.origin,
       })
     },

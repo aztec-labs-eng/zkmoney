@@ -28,10 +28,16 @@ describe("linkDeposit", () => {
     })
   })
 
-  it("carries the tip, speed, fee and sender the split committed, for the claim to take", () => {
+  it("carries the tip, speed, fee, sender and past-user mark the split committed, for the claim to take", () => {
     expect(
       linkDeposit(
-        marker({ proverTip: "7", speed: "faster", withdrawalFee: "0", senderTag: "alice" }),
+        marker({
+          proverTip: "7",
+          speed: "faster",
+          withdrawalFee: "0",
+          senderTag: "alice",
+          pastUser: true,
+        }),
       ),
     ).toStrictEqual({
       fragment: PAYLINK_FRAGMENT,
@@ -40,6 +46,7 @@ describe("linkDeposit", () => {
       speed: "faster",
       withdrawalFee: "0",
       senderTag: "alice",
+      pastUser: true,
     })
   })
 

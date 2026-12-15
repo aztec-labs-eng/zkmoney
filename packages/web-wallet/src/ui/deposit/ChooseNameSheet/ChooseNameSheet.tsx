@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import { NO_SERVICE, serviceStatus } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
 import { InviteFriendActions, InviteFriendRow } from "../../invite/InviteFriendRow"
 import { useInvite } from "@obsidion/wallet-features/flows/invite/useInvite"
 import { useAnalytics } from "../../../lib/analytics"
@@ -18,7 +18,7 @@ import { usePastUserCheck } from "@obsidion/wallet-features/flows/registration/u
 import { VerifyPastUserModal } from "../../registration/VerifyPastUserModal/VerifyPastUserModal"
 import { TagPickSheet } from "../../registration/TagPickSheet/TagPickSheet"
 import { useSession } from "../../../session/session"
-import { useOpenDeposit } from "../useOpenDeposit"
+import { useOpenDeposit } from "../../registration/useOpenDeposit"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/deposit/ChooseNameSheet/ChooseNameSheet.copy"
 
@@ -88,7 +88,7 @@ export function ChooseNameSheet({
       )}
       onClose={onClose}
     >
-      {({ name, available, busy, pick, errorNote }) => (
+      {({ name, available, busy, pick, errorNote, malformed, explain }) => (
         <>
           <div
             className="ww-choose-name__routes"
@@ -149,22 +149,20 @@ export function ChooseNameSheet({
                     ? fmt(copy.claim, { name: name ? fmt(copy.claimName, { name }) : "" })
                     : copy.verifyToClaim
                 }
-                isDisabled={!available}
+                isDisabled={!available && !malformed}
+                isDimmed={malformed}
                 isLoading={busy}
                 onClick={() =>
-                  route === "past-user" && !verified
+                  malformed
+                    ? explain()
+                    : route === "past-user" && !verified
                     ? session.pastUser.setOpen(true)
                     : void pick(claimAs(route === "past-user"))
                 }
               />
-              <button
-                type="button"
-                className="zkm-btn-reset ww-deposit__link"
-                disabled={busy}
-                onClick={onClose}
-              >
+              <TextLink disabled={busy} onClick={onClose} inline>
                 {fmt(copy.keep, { tag })}
-              </button>
+              </TextLink>
             </>
           )}
           {verifying && (

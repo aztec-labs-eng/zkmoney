@@ -82,7 +82,6 @@ const { enterWithPasskey } = await import(
 const { isCommittedFailure } = await import(
   "@obsidion/wallet-features/flows/identity/passkeyAccount"
 )
-const { PasskeyMismatchError } = await import("../../../src/platform/auth/passkeyMismatch")
 const { collectOnboardingKeys } = await import("../../../src/session/account")
 const byTag = await import("@obsidion/wallet-features/flows/onboarding/findPasskeyByTag")
 const { diagnoseUnknown } = byTag
@@ -404,7 +403,7 @@ describe("enterWithPasskey under a credential hint", () => {
         tiers: registry,
         hints: hint(a),
       }),
-    ).rejects.toBeInstanceOf(PasskeyMismatchError)
+    ).rejects.toMatchObject({ code: "passkey.claimMismatch" })
     nothingAdopted(wallet)
     expect(await service.rootCredentialId()).toBeUndefined()
     expect(service.isUnlocked()).toBe(false)
@@ -463,7 +462,7 @@ describe("enterWithPasskey under a credential hint", () => {
         tiers: registry,
         hints: hint(a, [rootKey(a), backupKey(b, envelope)]),
       }),
-    ).rejects.toMatchObject({ name: "PasskeyEnvelopeError", reason: "decrypt" })
+    ).rejects.toMatchObject({ code: "passkey.envelopeUnopened", data: { reason: "decrypt" } })
     nothingAdopted(wallet)
     expect(service.isUnlocked()).toBe(false)
   })
@@ -546,12 +545,12 @@ describe("enterWithPasskey under a credential hint", () => {
         tiers: registry,
         hints: hint(a),
       }),
-    ).rejects.toBeInstanceOf(PasskeyMismatchError)
+    ).rejects.toMatchObject({ code: "passkey.claimMismatch" })
     nothingAdopted(wallet)
     expect(service.isUnlocked()).toBe(false)
   })
 
-  it("the service's other refusals keep their class, and a cancelled attempt reads as the cancel", async () => {
+  it("the service's other refusals keep their code, and a cancelled attempt reads as the cancel", async () => {
     const { service, ceremony } = phone()
     const a = await service.createPasskey("@alice")
     ceremony.opts.prfAtAssert = false
@@ -563,7 +562,7 @@ describe("enterWithPasskey under a credential hint", () => {
         tiers: registry,
         hints: hint(a),
       }),
-    ).rejects.toMatchObject({ name: "NoPrfError" })
+    ).rejects.toMatchObject({ code: "passkey.noPrf" })
     ceremony.opts.prfAtAssert = true
     const { gate, controller } = gateFor()
     controller.abort()

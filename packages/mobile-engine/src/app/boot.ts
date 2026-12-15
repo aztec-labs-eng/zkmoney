@@ -2,12 +2,8 @@ import { createLogger } from "@aztec-labs/foundation/log"
 import {
   assertProfilePolicy,
   createArtifactCatalog,
-  featuresUrlOf,
-  fetchFeaturesDocument,
-  FeaturesDocumentError,
   parseNetwork,
   resolveWalletProfile,
-  type Features,
 } from "@obsidion/config-client"
 import { l1ChainIdForNetwork, Network } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
@@ -31,8 +27,10 @@ import type { StoreKey } from "../platform/host"
 import { NativeChonkProver, type NativeProve } from "../platform/nativeProver"
 import { mobilePlatform, refuse } from "../platform/mobilePlatform"
 import { openPageStores } from "../platform/pageStores"
+import { ticketKeys } from "../platform/ticketKeys"
 import { openAccounts, type PageDeps } from "./account"
 import type { EngineConfig } from "./config"
+import { bootFeatures } from "./features"
 import type { BootedWallet } from "./engine"
 import { checkedIdentity } from "./identity"
 import { heardTurns } from "./sendTurns"
@@ -77,8 +75,11 @@ export async function bootWallet(
     network,
   })
   const oxide = assertProfilePolicy(profile, network)
-  // Read beside the boot's other reads; its sign-in waits on it.
-  const features = readFeatures(profileUrl, { profileId: profile.profile.profileId, network })
+  // Read beside the node and L1 checks, so the requests overlap.
+  const features = bootFeatures(
+    { profileUrl, expected: { profileId: profile.profile.profileId, network } },
+    (message) => log.warn(message),
+  )
   const { portal } = oxide
   const node = createNode(profile.nodeUrl, config.nodeApiKey)
   const l1RpcUrl = config.l1RpcUrl ?? profile.version.l1RpcUrl
@@ -130,6 +131,16 @@ export async function bootWallet(
       rpId: page.rpId,
       accountServiceUrl: profile.version.accountServiceUrl,
       accountServiceTestMode: network === Network.SANDBOX,
+      // The live profile's portal, which the page's Reload check compares with the one it booted on.
+      liveProfilePortal: async () =>
+        assertProfilePolicy(
+          await resolveWalletProfile({
+            profileUrl,
+            expectedProfileId: config.expectedProfileId,
+            network,
+          }),
+          network,
+        ).portal,
       contractServiceOptions: {
         source: "profile",
         config: profile.snapshot,
@@ -141,6 +152,9 @@ export async function bootWallet(
   )
   const proverLog = createLogger("pxe:prover")
   try {
+    // Read before the wallet starts, so a failed read leaves no PXE running.
+    const keys = ticketKeys(engine.database)
+    await keys.load()
     engine.openWallet((contractService) =>
       ObsidionWallet.create(
         node,
@@ -149,6 +163,9 @@ export async function bootWallet(
           l1ChainId,
           concurrentContractSyncEnabled: true,
           streamChonkSteps: true,
+          // A first sync's single sync_state run over every tagged log outgrows iOS's per-page memory
+          // limit; paging keeps each run small (internal-docs/conventions/dependency-patches.md).
+          maxTaggedLogsPerSync: 64,
         },
         {
           loggers: { pxe: createLogger("pxe"), prover: proverLog },
@@ -168,16 +185,21 @@ export async function bootWallet(
       ),
     )
     const wallet = await engine.wallet.ready()
+    const { features: served, unread: featuresUnread } = await features
     const shared = mobilePage(
       engine,
       {
         assets: profile.version.assets ?? [],
         portals: profile.version.portals,
+        holdings: profile.version.holdings,
+        holdingCopy: profile.version.holdingCopy ?? {},
+        features: served,
+        featuresUnread,
       },
       profile.profile.shared.rollupVersion,
       node,
       screenerFor(config.predicate, network),
-      await features,
+      keys,
     )
     const accounts = openAccounts(
       {
@@ -189,6 +211,7 @@ export async function bootWallet(
         l1ChainId,
         rollupVersion: String(identity.rollupVersion),
         linkOrigin,
+        sourceRollups: profile.sourceRollups,
         xmtpEnv: profile.profile.shared.xmtpEnv,
         page: shared,
       },
@@ -213,22 +236,6 @@ export async function bootWallet(
     await bestEffort("unknown", store.close())
     await bestEffort("unknown", saved.close())
     throw e
-  }
-}
-
-/** The features beside the profile. A missing or unreadable document turns each off. */
-async function readFeatures(
-  profileUrl: string,
-  expected: { profileId: string; network: Network },
-): Promise<Features> {
-  const url = featuresUrlOf(profileUrl)
-  if (!url) return {}
-  try {
-    return (await fetchFeaturesDocument(url, { expected })).features
-  } catch (e) {
-    if (!(e instanceof FeaturesDocumentError)) throw e
-    createLogger("mobile-engine:boot").warn(`no features (${e.code}): ${e.message}`)
-    return {}
   }
 }
 

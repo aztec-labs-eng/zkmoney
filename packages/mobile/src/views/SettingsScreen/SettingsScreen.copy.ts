@@ -1,4 +1,3 @@
-import type { Background } from "@obsidion/mobile-ds"
 import type { ThemeChoice } from "../../logic/appearance/appearance"
 import type { UnlockMethod } from "../../logic/engineClient/engineClient"
 
@@ -8,8 +7,6 @@ export const copy = {
   appearance: "Appearance",
   theme: "Theme",
   themes: { system: "System", light: "Light", dark: "Dark" } satisfies Record<ThemeChoice, string>,
-  background: "Background",
-  backgrounds: { flat: "Flat", film: "Film", fine: "Fine" } satisfies Record<Background, string>,
   notifications: "Notifications",
   /** The switch, named as the phone's own setting that decides it. */
   showingWork: { ios: "Live Activities", android: "Payment notifications" },

@@ -1,10 +1,15 @@
+import type { EngineBalance } from "@obsidion/mobile-engine/protocol"
+
 // Built from text: a build that lowers `**` to `Math.pow` breaks on a BigInt.
 const tenTo = (power: number) => BigInt(`1${"0".repeat(power)}`)
 
 /** Whole base units in cents, floored, so a figure is never more than the account holds. */
-function cents(atomic: string, decimals: number): bigint {
+export function cents(atomic: string, decimals: number): bigint {
   return (BigInt(atomic) * 100n) / tenTo(decimals)
 }
+
+/** A figure in dollars: whole base units over `decimals`, and whether it can still climb. */
+export type Figure = Pick<EngineBalance, "atomic" | "decimals" | "complete">
 
 /** `$1234.57`: rounded half up to cents and ungrouped, as the web wallet's activity shows a figure. */
 export function exactDollars(atomic: string, decimals: number): string {
@@ -40,7 +45,7 @@ export const decimalText = (value: bigint) =>
 export const feeDollars = (atomic: string, decimals: number) =>
   dollars(String(BigInt(atomic) + tenTo(Math.max(decimals - 2, 0)) - 1n), decimals)
 
-/** `1,234.56` of a coin, floored: what lands is never shown as more than it is. */
+/** `1,234.56` of a coin that is not the balance's, such as the USDC a withdrawal pays out, floored. */
 export const coinAmount = (atomic: string, decimals: number) => dollars(atomic, decimals).slice(1)
 
 /** The balance as an amount field takes it, for MAX. */

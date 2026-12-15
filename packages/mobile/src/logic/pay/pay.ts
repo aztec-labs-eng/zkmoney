@@ -4,6 +4,8 @@ import type {
   EngineFailure,
   EngineReply,
   EngineRequests,
+  WithdrawArrivalAsk,
+  WithdrawCoin,
 } from "@obsidion/mobile-engine/protocol"
 import { decimalText, dollars } from "../amount/amount.ts"
 
@@ -32,11 +34,11 @@ export interface PayForm {
   address?: string
   /** A withdrawal's fee in base units, which comes out of the amount, once the page quotes it. */
   fee?: string
+  /** What a withdrawal arrives as on Ethereum. DAI when absent. */
+  coin?: WithdrawCoin
   /** Another chain a withdrawal lands on, and the least that lands there, as its quote names. */
   chainId?: number
   lands?: string
-  /** The address is someone else's, so it is not saved as the account's wallet. */
-  someoneElse?: boolean
 }
 
 export const EMPTY_FORM: PayForm = { amount: "", target: "tag", tag: "", note: "" }
@@ -59,6 +61,12 @@ function cents(text: string): bigint | undefined {
  * from its separator gets the zero before it, so `.3` reads `0.3`.
  */
 export const amountText = (typed: string) => typed.replace(/[^\d.,]/g, "").replace(/^[.,]/, "0$&")
+
+/** The typed amount as the page takes it, `12.50`, or blank while it is no amount above zero. */
+export function decimalAmount(text: string): string {
+  const value = cents(text)
+  return value === undefined ? "" : decimalText(value)
+}
 
 /** The amount as the screens show it. */
 export const shownAmount = (text: string) => dollars(String(cents(text) ?? 0n), 2)
@@ -116,12 +124,29 @@ export function afterFindTag(reply: EngineReply<"findTag">, typed: string): TagC
 
 type Asked<M extends keyof EngineRequests> = { method: M; params: EngineRequests[M]["params"] }
 
-/** The request a form makes of the page. All but a request link ask the passkey. */
+/**
+ * The request a form makes of the page: a payment, a request link, or a move between the wallet and
+ * Savings. All but a request link ask the passkey.
+ */
 export type PayRequest =
   | Asked<"send">
   | Asked<"withdraw">
   | Asked<"createPaylink">
   | Asked<"createRequestLink">
+  | Asked<"moveSavings">
+
+/**
+ * The price the pay sheet reads for `request`: a withdrawal that arrives as USDC or USDT, while the
+ * form shows. That is before a confirm, and again once an attempt failed or its passkey closed.
+ */
+export function arrivalAsk(
+  request: PayRequest | undefined,
+  formShown: boolean,
+): WithdrawArrivalAsk | undefined {
+  if (!formShown || request?.method !== "withdraw") return undefined
+  const { address, amount, coin } = request.params
+  return coin && coin !== "DAI" ? { address, amount, coin } : undefined
+}
 
 /** The request the form makes as it stands, or nothing while it cannot be sent. */
 export function payRequest(
@@ -130,9 +155,8 @@ export function payRequest(
   tag: TagCheck,
   balance?: Balance,
 ): PayRequest | undefined {
-  const value = cents(form.amount)
   const note = form.note.trim()
-  const payment = { amount: value === undefined ? "" : decimalText(value), ...(note && { note }) }
+  const payment = { amount: decimalAmount(form.amount), ...(note && { note }) }
   if (mode === "request") {
     // A request leaves the balance alone, and asks for any amount when blank or zero, as the web
     // wallet's does.
@@ -143,7 +167,7 @@ export function payRequest(
   if (form.target === "link") return { method: "createPaylink", params: payment }
   // A withdrawal carries no note, and pays only above its fee. To another chain, only once priced.
   if (form.target === "address") {
-    const { address, fee, chainId, lands, someoneElse } = form
+    const { address, fee, coin, chainId, lands } = form
     const bridged = chainId !== undefined
     return address &&
       fee &&
@@ -154,8 +178,8 @@ export function payRequest(
           params: {
             amount: payment.amount,
             address,
+            ...(!bridged && coin && coin !== "DAI" && { coin }),
             ...(bridged && { chainId, lands }),
-            ...(someoneElse && { someoneElse }),
           },
         }
       : undefined
@@ -198,7 +222,11 @@ export function afterPay(
 ): { outcome?: PayOutcome; failure?: EngineFailure } {
   // The user closed the passkey sheet: nothing was sent, and nothing needs saying.
   if (!reply.ok) return reply.failure.code === "aborted" ? {} : { failure: reply.failure }
-  if (request.method === "send" || request.method === "withdraw")
+  if (
+    request.method === "send" ||
+    request.method === "withdraw" ||
+    request.method === "moveSavings"
+  )
     return { outcome: { kind: "sent" } }
   const { url } = reply.value as { url: string }
   return { outcome: { kind: "link", url, asks: request.method === "createRequestLink" } }

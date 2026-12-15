@@ -16,7 +16,7 @@ const m = vi.hoisted(() => ({
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  FrozenMetadataMigrationSource: class {},
+  FrozenWithdrawalSource: class {},
   // One batch per candidate that moves at least the minimum.
   planFrozenSelfRefunds: (o: { candidates: { amount: string }[]; minimumAmount: bigint }) =>
     o.candidates
@@ -53,14 +53,14 @@ vi.mock("../../../../wallet-features/src/flows/withdraw/oldVersionWithdrawals", 
   setProducingOldVersionWithdrawal: m.producing,
 }))
 
-const { FrozenMetadataMigrationSource } = await import("@obsidion/sdk")
+const { FrozenWithdrawalSource } = await import("@obsidion/sdk")
 const { zkMoneyExit } = await import("@obsidion/wallet-features/flows/withdraw/zkMoneyExit")
 
 const TO = `0x${"12".repeat(20)}` as const
 
 function source(name: string, savings: boolean, amounts: bigint[]) {
   const candidates = amounts.map((amount, i) => ({ id: `${name}${i}`, amount: String(amount) }))
-  const frozen = Object.assign(Object.create(FrozenMetadataMigrationSource.prototype), {
+  const frozen = Object.assign(Object.create(FrozenWithdrawalSource.prototype), {
     runtime: { candidates: async () => ({ candidates }) },
     refundTo: vi.fn(
       async (_to, _tip, opts: { skip: Set<string>; onSent(refund: unknown): Promise<void> }) => {

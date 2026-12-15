@@ -16,7 +16,10 @@ import { ChainIcon } from "../../parts/ChainIcon/ChainIcon"
 import daiIcon from "../../../assets/deposit/dai.svg"
 import { OriginTokenIcon } from "../../parts/CoinIcon/CoinIcon"
 import { depositTokenIcon } from "../../parts/CoinIcon/coinIcons"
-import { bridgeCredit } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
+import {
+  bridgeCredit,
+  bridgeTokenLabel,
+} from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { bridgeInPhase } from "@obsidion/wallet-features/deposit/bridgeInView"
 import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
 import copy from "@obsidion/wallet-features/deposit/BridgeInStatus/BridgeInStatus.copy"
@@ -26,6 +29,7 @@ import {
   ringStageSheet,
   type RingStageBlock,
 } from "../../parts/flow/RingStage/RingStage"
+import { usePayeeName } from "../../../session/contacts"
 
 /** The status sheet's spacing, for the card that shows it. */
 export const bridgeInStatusSheet = ringStageSheet
@@ -60,11 +64,20 @@ export function BridgeInStatus({
   onTryAgain: () => void
   onClose: () => void
 }) {
-  const landed = useStore(useSession().sipaDeposits.view, (set) =>
+  const payeeShown = usePayeeName(payee)
+  const { sipaDeposits, page } = useSession()
+  const landed = useStore(sipaDeposits.view, (set) =>
     sipaSweepsReceived(selectSipaDeposit(set, record.recipient)),
   )
   const phase = bridgeInPhase(record, landed)
-  const amount = coinFigure(BigInt(record.inputAmount), record.inputDecimals, record.symbol)
+  const label = (symbol: string) =>
+    bridgeTokenLabel(page.config, "in", record.originChainId, symbol)
+  const amount = coinFigure(
+    BigInt(record.inputAmount),
+    record.inputDecimals,
+    record.symbol,
+    label(record.symbol),
+  )
   // Named as the coin it credits; the amount stays the landing's.
   const credit = bridgeCredit(
     coins,
@@ -91,18 +104,23 @@ export function BridgeInStatus({
       : copy.failed.expired,
     {
       amount,
-      returned: coinFigure(returned.amount, returned.decimals, returned.symbol),
+      returned: coinFigure(
+        returned.amount,
+        returned.decimals,
+        returned.symbol,
+        label(returned.symbol),
+      ),
       chain: chainName,
     },
   )
   const blocks: RingStageBlock[] = [
     {
       key: "bridging",
-      title: payee
-        ? fmt(copy.paying.title, { payee })
-        : fmt(copy.bridging.title, { coin: record.symbol }),
-      line: payee
-        ? fmt(copy.paying.line, { amount, chain: chainName, payee })
+      title: payeeShown
+        ? fmt(copy.paying.title, { payee: payeeShown })
+        : fmt(copy.bridging.title, { coin: label(record.symbol) }),
+      line: payeeShown
+        ? fmt(copy.paying.line, { amount, chain: chainName, payee: payeeShown })
         : fmt(copy.bridging.line, { amount, chain: chainName }),
       noteLines: [
         fillMinutes === undefined
@@ -121,9 +139,11 @@ export function BridgeInStatus({
             : fmt(sendCopy.chipAbout, { chip: sendCopy.arriving.chip, minutes: depositMinutes }),
         tone: "live",
       },
-      title: payee ? fmt(sendCopy.paying.status, { payee }) : sendCopy.arriving.title,
+      title: payeeShown
+        ? fmt(sendCopy.paying.status, { payee: payeeShown })
+        : sendCopy.arriving.title,
       line: fmt(copy.arriving.line, { amount, landing }),
-      note: payee ? fmt(sendCopy.paying.note, { payee }) : sendCopy.arriving.note,
+      note: payeeShown ? fmt(sendCopy.paying.note, { payee: payeeShown }) : sendCopy.arriving.note,
       button: { label: sendCopy.arrived.close, onClick: onClose },
     },
     {

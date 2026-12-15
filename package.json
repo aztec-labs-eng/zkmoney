@@ -13,8 +13,8 @@
     "build-contracts": "packages/contracts/scripts/build_contracts.sh",
     "build:oxide-circuits": "scripts/build-oxide-circuits.sh",
     "bootstrap": "scripts/bootstrap-worktree.sh",
-    "bootstrap:mobile:staging": "packages/mobile/scripts/bootstrap.sh staging",
-    "bootstrap:mobile:android:staging": "packages/mobile/scripts/bootstrap.sh staging --android",
+    "bootstrap:mobile:staging": "packages/mobile/scripts/bootstrap.sh dev",
+    "bootstrap:mobile:android:staging": "packages/mobile/scripts/bootstrap.sh dev --android",
     "metrics:check": "pnpm --filter @obsidion/metrics-policy run check",
     "transfer:anvil": "pnpm --filter @obsidion/sandbox-env transfer:anvil",
     "graph:check": "node packages/tooling/package-graph/check-package-graph.mjs",
@@ -99,14 +99,9 @@
       "@aztec-labs/end-to-end>@aztec-labs/wallets": "6.0.0",
       "@aztec-labs/end-to-end>@aztec-labs/world-state": "6.0.0",
       "@aztec-labs/end-to-end>viem": "2.57.1",
-      "@oxide/deployer>typescript": "5.7.3"
-    },
-    "packageExtensions": {
-      "@vercel/static-build": {
-        "dependencies": {
-          "@vercel/build-utils": "14.0.5"
-        }
-      }
+      "@oxide/deployer>typescript": "5.7.3",
+      "tinypool@<2.1.2": "^2.1.2",
+      "websocket-driver@<0.8.0": "^0.8.0"
     },
     "patchedDependencies": {
       "@aztec-labs/aztec@6.0.0": "patches/@aztec-labs__aztec@6.0.0.patch",

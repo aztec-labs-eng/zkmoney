@@ -15,7 +15,14 @@ export interface GradientHeroCardProps {
  * Campaign hero: brand-gradient panel with centered avatar / title / subtitle
  * and an optional dark footer strip attached below.
  */
-export function GradientHeroCard({ avatar, title, subtitle, footer, className, style }: GradientHeroCardProps) {
+export function GradientHeroCard({
+  avatar,
+  title,
+  subtitle,
+  footer,
+  className,
+  style,
+}: GradientHeroCardProps) {
   return (
     <div className={["zkm-hero-card", className].filter(Boolean).join(" ")} style={style}>
       <div className="zkm-hero-card__body">

@@ -339,6 +339,7 @@ describe("rebuildWithdrawals", () => {
       bridgeOut: {
         provider: "across",
         chainId: 56,
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1984
         chainName: "BNB Chain",
         minReceived: bridge.minReceived.toString(),
         acrossFee: "300000",

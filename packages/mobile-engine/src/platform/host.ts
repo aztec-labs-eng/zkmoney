@@ -45,7 +45,7 @@ export function nativeStores(scope: WebKitScope): ((values: string) => void) | u
 
 /**
  * Tells the app that the page's work began, with true, and that the last of it ended, so the app
- * holds background time in between (docs/mobile/README.md, "Leaving the app"). A plain browser has
+ * holds background time in between (internal-docs/mobile/README.md, "Leaving the app"). A plain browser has
  * no app.
  */
 export function nativeHold(scope: WebKitScope): ((held: boolean) => void) | undefined {
@@ -87,7 +87,7 @@ export function nativeRelease(scope: WebKitScope): (() => Promise<AppRelease>) |
 /** The signed-in passkey's signature over `hash`, or nothing when the user closed its sheet. */
 export type NativeSign = (hash: Uint8Array) => Promise<PasskeySignature | undefined>
 
-/** The app's signer (docs/mobile/README.md, "Signing a payment"). A plain browser has none. */
+/** The app's signer (internal-docs/mobile/README.md, "Signing a payment"). A plain browser has none. */
 export function nativeSign(scope: WebKitScope): NativeSign | undefined {
   const handler = scope.webkit?.messageHandlers?.zkmEngine
   if (!handler) return undefined
@@ -107,7 +107,7 @@ export interface StoreKey {
   forget(): Promise<void>
 }
 
-/** The app's store key (docs/mobile/README.md, "Where keys rest"). A plain browser has none. */
+/** The app's store key (internal-docs/mobile/README.md, "Where keys rest"). A plain browser has none. */
 export function nativeStoreKey(scope: WebKitScope): StoreKey | undefined {
   const handler = scope.webkit?.messageHandlers?.zkmEngine
   if (!handler) return undefined
@@ -134,7 +134,7 @@ export interface AccountKeeper {
 }
 
 /**
- * The app's keeper (docs/mobile/README.md, "Where keys rest"). The app hands the key back itself,
+ * The app's keeper (internal-docs/mobile/README.md, "Where keys rest"). The app hands the key back itself,
  * with the `reopen` request. A plain browser has none.
  */
 export function nativeKeeper(scope: WebKitScope): AccountKeeper | undefined {

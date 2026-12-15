@@ -78,6 +78,7 @@ describe("the account pill's menu", () => {
         </MemoryRouter>,
       ),
     )
-    expect(document.querySelector('[data-testid="cutover-account"]')?.tagName).toBe("SPAN")
+    click('[data-testid="cutover-account"]')
+    expect(document.querySelector('[role="menu"]')).toBeNull()
   })
 })

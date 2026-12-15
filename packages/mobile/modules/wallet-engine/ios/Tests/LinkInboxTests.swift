@@ -2,7 +2,7 @@ import XCTest
 
 @testable import WalletEngine
 
-/// The link the app holds for the wallet page (docs/mobile/README.md, "Links"). The same on
+/// The link the app holds for the wallet page (internal-docs/mobile/README.md, "Links"). The same on
 /// Android (`LinkInboxTest.kt`).
 final class LinkInboxTests: XCTestCase {
   private var clock: TimeInterval = 0
@@ -28,8 +28,8 @@ final class LinkInboxTests: XCTestCase {
     for url in [
       "https://zk.money/p#AAAA",
       "https://wallet.zk.money/link#AAAA",
-      "https://staging.zk.money/r#AAAA",
-      "https://wallet.staging.zk.money/pay/ada",
+      "https://dev.zk.money/r#AAAA",
+      "https://wallet.dev.zk.money/pay/ada",
       "https://Wallet.ZK.money/connect#AAAA",
     ] {
       XCTAssertTrue(receive(url), url)

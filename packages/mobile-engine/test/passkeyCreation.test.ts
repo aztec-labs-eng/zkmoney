@@ -1,6 +1,5 @@
 import { WalletError } from "@obsidion/core/errors"
 import {
-  NoPrfError,
   bytesToHex,
   decodeUserHandle,
   encodeUserHandle,
@@ -9,7 +8,11 @@ import {
 } from "@obsidion/passkey-web"
 import { describe, expect, it } from "vitest"
 import { createPasskey, heldPasskey } from "../src/app/passkeyCreation"
-import { nativeCeremony, recordedCeremony } from "../src/platform/passkeyCeremony"
+import {
+  isPasskeyUnverified,
+  nativeCeremony,
+  recordedCeremony,
+} from "../src/platform/passkeyCeremony"
 import {
   CREDENTIAL,
   FLAGS,
@@ -21,7 +24,7 @@ import {
   registration,
 } from "./support/passkeyAnswers"
 
-const RP_ID = "staging.zk.money"
+const RP_ID = "dev.zk.money"
 const IPHONE =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
 
@@ -88,6 +91,15 @@ describe("creating a passkey through the app", () => {
     expect((failed as WalletError).code).toBe(code)
   })
 
+  it("ends the creation as the app's refusal when iOS has not verified the passkey domain, with no passkey made", async () => {
+    const { posted, ceremony } = app({ create: { refused: "unverified" } })
+    const failed = await create(ceremony).catch((e: unknown) => e)
+    expect(isPasskeyUnverified(failed)).toBe(true)
+    expect(failed).toMatchObject({ code: "invariant" })
+    expect(passkeyWritten(failed)).toBe(false)
+    expect(posted.map((p) => p.kind)).toEqual(["create"])
+  })
+
   it("ends the creation as the app's refusal on a phone with no screen lock, with no passkey made", async () => {
     const { posted, ceremony } = app({ create: { refused: "noScreenLock" } })
     const failed = await create(ceremony).catch((e: unknown) => e)
@@ -117,7 +129,7 @@ describe("creating a passkey through the app", () => {
     const failed = await create(app({ create: registration(), read: bare }).ceremony).catch(
       (e: unknown) => e,
     )
-    expect(failed).toBeInstanceOf(NoPrfError)
+    expect(failed).toMatchObject({ code: "passkey.noPrf" })
     expect(passkeyWritten(failed)).toBe(true)
   })
 

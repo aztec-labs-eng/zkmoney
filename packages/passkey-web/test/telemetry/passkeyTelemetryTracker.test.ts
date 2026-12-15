@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { APPLE_ICLOUD_AAGUID, GPM_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { bytesToHex, hexToBytes } from "../../src/ceremony/bytes.js"
 import { NATIVE_LOCK_KEY } from "../../src/ceremony/nativeLock.js"
@@ -18,7 +19,7 @@ import {
   type PasskeyRequestSignal,
 } from "../../src/ceremony/passkeyCeremony.js"
 import { runPasskeyAssertion, runPasskeyCreation } from "../../src/drivers.js"
-import { UnsupportedProviderError } from "../../src/refusals/passkeyErrors.js"
+import { noPrf, providerUnsupported } from "../../src/refusals/passkeyErrors.js"
 import {
   type PasskeyAttemptContext,
   type PasskeyCeremonyProps,
@@ -30,7 +31,7 @@ import {
   PASSKEY_CEREMONY_ENUM_PROPS,
   PASSKEY_CEREMONY_INTEGER_PROPS,
   type PasskeyPlatformAuthenticator,
-} from "../../src/telemetry/passkeyTelemetryVocabulary.js"
+} from "@obsidion/core/passkeyTelemetry"
 import { parseUserAgent } from "../../src/browser/userAgentInfo.js"
 import { FakePasskeyCeremony } from "../support/fakePasskeyCeremony.js"
 
@@ -217,7 +218,7 @@ describe("wrap", () => {
   it("counts a call that never reached the browser as no prompt", async () => {
     const h = harness()
     const quiet = h.telemetry.wrap(new FakePasskeyCeremony({ aaguid: APPLE_ICLOUD_AAGUID }))
-    const refusal = new UnsupportedProviderError("manager")
+    const refusal = providerUnsupported("manager")
     const error = await caught(
       h.telemetry.track({ ceremony: "create" }, async () => {
         await quiet.create(createRequest())
@@ -388,7 +389,7 @@ describe("one event per attempt", () => {
     const h = harness()
     const steps: Step[] = []
     const ceremony = h.telemetry.wrap(scripted(h.telemetry.requestHook, h.advance, steps))
-    const refusal = new UnsupportedProviderError("manager")
+    const refusal = providerUnsupported("manager")
     const outage = new Error("rpc down")
     const typeError = new TypeError("Cannot read properties of undefined")
 
@@ -646,7 +647,7 @@ describe("each run owns the requests it makes", () => {
   })
 })
 
-describe("the laptop phone check", () => {
+describe("the laptop sheet's note", () => {
   const closed = () => new DOMException("Dismissed", "NotAllowedError")
 
   it("rides on every event the handle sends after the note, later runs included", async () => {
@@ -655,7 +656,7 @@ describe("the laptop phone check", () => {
       scripted(h.telemetry.requestHook, h.advance, [{ error: closed() }, { answer: QR_CREATE }]),
     )
     const handle = h.telemetry.begin({ ceremony: "create" })
-    handle.notePhoneReach("no-hybrid")
+    handle.noteSheet({ reach: "no-hybrid", choice: "computer" })
     await caught(handle.run((own) => own(ceremony).create(createRequest())))
     await handle.run((own) => own(ceremony).create(createRequest()))
     expect(h.sent).toEqual([
@@ -663,8 +664,13 @@ describe("the laptop phone check", () => {
         outcome: "cancelled",
         reason: "prompt_closed",
         phone_reach: "no_hybrid",
+        choice: "computer",
       }),
-      expect.objectContaining({ outcome: "succeeded", phone_reach: "no_hybrid" }),
+      expect.objectContaining({
+        outcome: "succeeded",
+        phone_reach: "no_hybrid",
+        choice: "computer",
+      }),
     ])
   })
 
@@ -674,10 +680,10 @@ describe("the laptop phone check", () => {
       scripted(h.telemetry.requestHook, h.advance, [{ answer: QR_CREATE }, { answer: QR_CREATE }]),
     )
     const ok = h.telemetry.begin({ ceremony: "create" })
-    ok.notePhoneReach("ok")
+    ok.noteSheet({ reach: "ok" })
     await ok.run((own) => own(ceremony).create(createRequest()))
     const floor = h.telemetry.begin({ ceremony: "create" })
-    floor.notePhoneReach("below-floor")
+    floor.noteSheet({ reach: "below-floor" })
     await floor.run((own) => own(ceremony).create(createRequest()))
     expect(h.sent[0]).toMatchObject({ phone_reach: "ok" })
     expect(h.sent[1]).not.toHaveProperty("phone_reach")
@@ -686,7 +692,7 @@ describe("the laptop phone check", () => {
   it("rides on a cancel before any request", () => {
     const h = harness()
     const handle = h.telemetry.begin({ ceremony: "create" })
-    handle.notePhoneReach("unknown")
+    handle.noteSheet({ reach: "unknown" })
     handle.end({ outcome: "cancelled", reason: "in_app_cancel" })
     expect(h.sent).toEqual([
       expect.objectContaining({ reason: "in_app_cancel", prompts: "0", phone_reach: "unknown" }),
@@ -698,7 +704,7 @@ describe("the laptop phone check", () => {
     const first = h.telemetry.begin({ ceremony: "create" })
     first.end({ outcome: "cancelled", reason: "in_app_cancel" })
     const second = h.telemetry.begin({ ceremony: "create" })
-    second.notePhoneReach("ok")
+    second.noteSheet({ reach: "ok" })
     second.end({ outcome: "cancelled", reason: "in_app_cancel" })
     expect(h.sent).toHaveLength(1)
     expect(h.sent[0]).not.toHaveProperty("phone_reach")
@@ -711,7 +717,7 @@ describe("the laptop phone check", () => {
     )
     const handle = h.telemetry.begin({ ceremony: "create" })
     await caught(handle.run((own) => own(ceremony).create(createRequest())))
-    handle.notePhoneReach("ok")
+    handle.noteSheet({ reach: "ok" })
     expect(h.sent).toHaveLength(1)
     expect(h.sent[0]).not.toHaveProperty("phone_reach")
     await caught(handle.run((own) => own(ceremony).create(createRequest())))
@@ -728,7 +734,7 @@ describe("the laptop phone check", () => {
       ]),
     )
     const noted = h.telemetry.begin({ ceremony: "create" })
-    noted.notePhoneReach("ok")
+    noted.noteSheet({ reach: "ok" })
     await noted.run((own) => own(ceremony).create(createRequest()))
     await ceremony.assert(assertRequest())
     expect(h.sent[1]).toMatchObject({ ceremony: "untracked" })
@@ -745,7 +751,7 @@ describe("the laptop phone check", () => {
       ]),
     )
     const noted = h.telemetry.begin({ ceremony: "create" })
-    noted.notePhoneReach("no-hybrid")
+    noted.noteSheet({ reach: "no-hybrid" })
     const replaced = noted.run(async (own) => {
       await late.promise
       return own(ceremony).create(createRequest())
@@ -1051,17 +1057,19 @@ describe("the browser's error name", () => {
   })
 
   it("names a front's own failure other", async () => {
-    class SessionChangedError extends Error {
-      override name = "SessionChangedError"
-    }
     const h = harness({
-      extraNames: { SessionChangedError: { outcome: "failed", reason: "session_lost" } },
+      extraPredicates: [
+        {
+          test: (e) => e instanceof WalletError && e.code === "account.sessionChanged",
+          classification: { outcome: "failed", reason: "session_lost" },
+        },
+      ],
     })
     const ceremony = scripted(h.telemetry.requestHook, h.advance, [{ answer: LOCAL_ASSERT }])
     await caught(
       h.telemetry.track({ ceremony: "unlock" }, async (own) => {
         await own(ceremony).assert(assertRequest())
-        throw new SessionChangedError()
+        throw new WalletError("account.sessionChanged")
       }),
     )
     expect(h.sent).toEqual([
@@ -1073,7 +1081,7 @@ describe("the browser's error name", () => {
     const h = harness()
     const ceremony = scripted(h.telemetry.requestHook, h.advance, [
       { error: new DOMException("closed", "NotAllowedError") },
-      { error: { name: "NoPrfError", message: "no prf" } },
+      { error: noPrf() },
       { error: notReadable() },
       { answer: LOCAL_ASSERT },
     ])
@@ -1131,7 +1139,7 @@ describe("the phone's platform-authenticator answer", () => {
     const held = deferred<never>()
     const ceremony = scripted(h.telemetry.requestHook, h.advance, [
       { answer: QR_CREATE, credentialId: "c1" },
-      { error: { name: "NoPrfError" } },
+      { error: noPrf() },
       { error: new DOMException("closed", "NotAllowedError") },
       { error: new DOMException("x", "NotReadableError") },
       { hold: held.promise },
@@ -1201,6 +1209,18 @@ describe("the phone's platform-authenticator answer", () => {
       expect(other.sent[0]).toMatchObject({ device_class: "phone", os: "ios", os_major: 26 })
       expect(other.sent[0]).not.toHaveProperty("platform_authenticator")
     }
+  })
+
+  it("answers the page's policy with what its phone rows send", async () => {
+    const pending = deferred<PasskeyPlatformAuthenticator>()
+    const h = phone({ platformAuthenticator: () => pending.promise })
+    expect(h.telemetry.platformAuthenticator()).toBeUndefined()
+    pending.resolve("no")
+    await settle()
+    expect(h.telemetry.platformAuthenticator()).toBe("no")
+    const laptop = harness({ platformAuthenticator: () => Promise.resolve("no" as const) })
+    await settle()
+    expect(laptop.telemetry.platformAuthenticator()).toBeUndefined()
   })
 
   it("never holds the Client Hints environment back while it hangs", async () => {
@@ -1278,7 +1298,7 @@ describe("extension", () => {
     const h = harness({ extension: () => "1password" as const })
     await signInOnce(h)
     await createOnce(h, [{ answer: QR_CREATE }])
-    await createOnce(h, [{ answer: QR_CREATE, error: { name: "NoPrfError" } }])
+    await createOnce(h, [{ answer: QR_CREATE, error: noPrf() }])
     await createOnce(h, [{ error: new DOMException("closed", "NotAllowedError") }])
     await createOnce(h, [{ error: new Error("boom") }])
     h.telemetry.begin({ ceremony: "unlock" }).end({ outcome: "refused", reason: "phone_required" })
@@ -1831,7 +1851,7 @@ describe("an unnamed provider's AAGUID", () => {
     await caught(
       h.telemetry.track({ ceremony: "create" }, async () => {
         await ceremony.create(createRequest())
-        throw new UnsupportedProviderError("manager")
+        throw providerUnsupported("manager")
       }),
     )
     expect(h.sent).toEqual([
@@ -2107,7 +2127,7 @@ describe("the drivers over a wrapped ceremony", () => {
         credentialIds: [created.created.credentialId],
       }),
     )
-    await expect(refused).rejects.toMatchObject({ name: "PhoneRequiredError" })
+    await expect(refused).rejects.toMatchObject({ code: "passkey.phoneRequired" })
 
     expect(h.sent).toEqual([
       expect.objectContaining({
@@ -2368,7 +2388,7 @@ describe("where the passkey was made", () => {
     await caught(
       h.telemetry.track({ ceremony: "sign_in" }, async () => {
         await ceremony.assert(assertRequest())
-        throw new UnsupportedProviderError("manager")
+        throw providerUnsupported("manager")
       }),
     )
     await caught(h.telemetry.track({ ceremony: "sign_in" }, () => ceremony.assert(assertRequest())))
