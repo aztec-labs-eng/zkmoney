@@ -19,6 +19,7 @@ import {
   registrationTagForDeposit,
   savingsMoveEta,
   findMoveItem,
+  type MoveItem,
   moveExitOffer,
   selectMoveRecoverable,
   withdrawalExit,
@@ -78,6 +79,13 @@ import { IncomingRequestDetailModal } from "../../requests/IncomingRequestDetail
 import { SharePaySheet, useAddMoneyFor } from "../../splits/SharePaySheet/SharePaySheet"
 import { SharePaylinkModal } from "../../requests/SharePaylinkModal"
 import { SavingsMoveDetailModal } from "../../savings/SavingsMoveDetailModal/SavingsMoveDetailModal"
+import {
+  investOrderRow,
+  slippagePercent,
+  type InvestOrderRow,
+} from "@obsidion/wallet-features/flows/invest/investTrade"
+import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
+import orderCopy from "@obsidion/wallet-features/invest/InvestOrders/InvestOrders.copy"
 import { moveFinalizeDeployment } from "@obsidion/wallet-features/flows/savings/movesSession"
 import { useSavingsMoveTiming } from "@obsidion/wallet-features/flows/savings/useSavingsMoveTiming"
 import { OldVersionRefundExitModal } from "../../withdraw/OldVersionRefundExitModal"
@@ -218,6 +226,10 @@ export interface ActivityHost {
     record: Pick<WithdrawalRecord, "deployment" | "executorUnwrap">,
   ): string | undefined
   savingsEta(move: MoveRecord, burn?: WithdrawalRecord): SavingsMoveEta | undefined
+  /** A trade's row, in its asset's words; undefined for a Savings move and until the asset is read. */
+  orderRow(item: MoveItem): InvestOrderRow | undefined
+  /** The exit a stalled move offers, and the sheet that runs it. */
+  moveExit(item: MoveItem): { offer: "finalize" | "run" | "recover"; start(): void } | undefined
 }
 
 // Kept across hot updates: a re-run module's new context would leave mounted rows outside its host.
@@ -287,6 +299,7 @@ export function ActivityDetailHost({
   const assetUnits = useAssetUnits(session)
   const upgradePricing = useStore(session.upgradePricing)
   const timing = useSavingsMoveTiming(session)
+  const investLines = useStore(session.investLine, (invest) => invest.lines)
   const { wallClock } = useSession().page
   const now = useStore(wallClock)
   const registrationDeposit = useRegistrationDepositEntry(session, {
@@ -367,6 +380,35 @@ export function ActivityDetailHost({
     )
   const savingsEta = (move: MoveRecord, burn?: WithdrawalRecord) =>
     timing ? savingsMoveEta(move, burn, timing, now) : undefined
+  const orderRow = (item: MoveItem) => {
+    const asset = item.trade && investLines.find((line) => line.asset.id === item.move.holdingId)
+    if (!asset) return undefined
+    const slippage = asset.asset.trade?.maxSlippageBps
+    return investOrderRow({
+      move: item.move,
+      state: item.state,
+      asset: {
+        symbol: assetSymbol(session.page.config.investCopy, asset.asset.id),
+        decimals: asset.asset.decimals,
+      },
+      eta: savingsEta(item.move, item.burn),
+      percent: slippage === undefined ? undefined : slippagePercent(slippage),
+    })
+  }
+  const moveExit = (item: MoveItem) => {
+    const { move, burn } = item
+    const rail = {
+      recoverable: selectMoveRecoverable(move, recoverable),
+      runnable: runnable.has(move.rail),
+    }
+    const offer = moveExitOffer(item, rail, now)
+    if (offer === null) return undefined
+    const exit: Exit =
+      offer === "finalize" && burn
+        ? { kind: "withdrawal", record: burn, savings: move.direction === "out" && !item.trade }
+        : { kind: "skyEscrow", move, burn, run: offer === "run" }
+    return { offer, start: () => setSheet({ exit }) }
+  }
 
   const exitFor = (record: WithdrawalRecord, offer: WithdrawalExit): Exit =>
     offer.kind === "finalize"
@@ -451,6 +493,8 @@ export function ActivityDetailHost({
     depositUnit: (record) => depositUnit(assetUnits, record),
     withdrawalUnit: (record) => withdrawalUnit(assetUnits, record),
     savingsEta,
+    orderRow,
+    moveExit,
   }
 
   const withdrawalRecord = (localId: string) =>
@@ -459,7 +503,6 @@ export function ActivityDetailHost({
     )[0]
   const depositItem = (id: string) => depositDetailItem(feed.bridge, id)
   const burns = feed.savingsCsv.burns
-  const moves = feed.savingsCsv.moves
   const moveItem = (id: string) => findMoveItem([...feed.items, ...feed.savings.items], id)
 
   const modal = (): ReactNode => {
@@ -661,11 +704,8 @@ export function ActivityDetailHost({
         const item = moveItem(detail.id)
         if (!item) return null
         const { move, burn } = item
-        const rail = {
-          recoverable: selectMoveRecoverable(move, recoverable),
-          runnable: runnable.has(move.rail),
-        }
-        const offer = moveExitOffer(item, rail, now)
+        const offer = moveExit(item)
+        const order = orderRow(item)
         return (
           <SavingsMoveDetailModal
             move={move}
@@ -675,27 +715,19 @@ export function ActivityDetailHost({
             into={movePrice(move.intoHoldingId)}
             eta={savingsEta(move, burn)}
             onCheckAgain={settleTask ? () => void session.wake(settleTask) : undefined}
+            order={order}
             exit={
-              offer === null
-                ? undefined
-                : {
-                    title: {
-                      finalize: copy.action.finalize,
-                      run: copy.action.runMove,
-                      recover: copy.action.recover,
-                    }[offer],
-                    onStart: () =>
-                      setSheet({
-                        exit:
-                          offer === "finalize" && burn
-                            ? {
-                                kind: "withdrawal",
-                                record: burn,
-                                savings: move.direction === "out",
-                              }
-                            : { kind: "skyEscrow", move, burn, run: offer === "run" },
-                      }),
-                  }
+              offer && {
+                title:
+                  order && offer.offer === "recover"
+                    ? orderCopy.recover
+                    : {
+                        finalize: copy.action.finalize,
+                        run: copy.action.runMove,
+                        recover: copy.action.recover,
+                      }[offer.offer],
+                onStart: offer.start,
+              }
             }
             onWithdraw={() => navigate("/withdraw")}
             onClose={close}
@@ -803,7 +835,7 @@ export function ActivityDetailHost({
           <SwapExitModal
             record={sheet.burn && (burns.get(sheet.burn.localId) ?? sheet.burn)}
             move={{
-              record: moves.find((m) => m.id === sheet.move.id) ?? sheet.move,
+              record: moveItem(sheet.move.id)?.move ?? sheet.move,
               run: sheet.run,
               price: holdingPrices.get(sheet.move.holdingId),
             }}

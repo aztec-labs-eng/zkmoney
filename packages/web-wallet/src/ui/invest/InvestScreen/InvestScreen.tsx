@@ -39,6 +39,10 @@ import { fmt } from "../../../lib/fmt"
 import { HIDDEN_BALANCE } from "../../parts/format"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { InvestDepositSheet } from "../InvestDepositSheet/InvestDepositSheet"
+import { ActivityDetailHost } from "../../activity/ActivityDetailHost/ActivityDetailHost"
+import type { TradeSide } from "@obsidion/wallet-features/flows/invest/investTrade"
+import { InvestOrders } from "../InvestOrders/InvestOrders"
+import { InvestTradeSheet } from "../InvestTradeSheet/InvestTradeSheet"
 import { InvestWithdrawSheet } from "../InvestWithdrawSheet/InvestWithdrawSheet"
 import { PriceChart } from "../PriceChart/PriceChart"
 import copy from "@obsidion/wallet-features/invest/InvestScreen/InvestScreen.copy"
@@ -188,12 +192,18 @@ function AssetCard({
   line,
   symbol,
   hidden,
+  onBuy,
+  onSell,
   onDeposit,
   onWithdraw,
 }: {
   line: InvestLineFigures
   symbol: string
   hidden: boolean
+  /** Unset while the profile names no trade for the asset, or no longer lists it. */
+  onBuy?: () => void
+  /** Unset while the profile names no trade for the asset, or the account holds none of it. */
+  onSell?: () => void
   /** Unset while the asset takes no deposit, as one the profile no longer lists. */
   onDeposit?: () => void
   /** Unset while the account holds none of the asset. */
@@ -202,6 +212,8 @@ function AssetCard({
   const { asset, units, value } = line
   const worth = value ?? (units === 0n ? 0n : undefined)
   const actions: HomeQuickAction[] = [
+    ...(onBuy ? [{ title: copy.actions.buy, icon: "plus", onClick: onBuy } as const] : []),
+    ...(onSell ? [{ title: copy.actions.sell, icon: "minus", onClick: onSell } as const] : []),
     ...(onDeposit
       ? [{ title: copy.actions.deposit, icon: "arrow-down-line", onClick: onDeposit } as const]
       : []),
@@ -239,12 +251,18 @@ function AssetCard({
  * withdrawal, then each delisted asset the account still holds, to withdraw. With neither, it shows
  * what Invest will do, with no way in.
  */
-export function InvestScreen({
-  openMigrationDialog,
-}: {
+export function InvestScreen(props: {
   /** Opens the upgrade dialog, for an account that must upgrade before it deposits. */
   openMigrationDialog: () => void
 }) {
+  return (
+    <ActivityDetailHost>
+      <Invest {...props} />
+    </ActivityDetailHost>
+  )
+}
+
+function Invest({ openMigrationDialog }: { openMigrationDialog: () => void }) {
   const navigate = useNavigate()
   const session = useSession()
   const { database, device, page } = session
@@ -255,6 +273,9 @@ export function InvestScreen({
   const tokens = useDepositTokens(session)
   const [depositing, setDepositing] = useState<InvestLineFigures>()
   const [withdrawing, setWithdrawing] = useState<string>()
+  const [trading, setTrading] = useState<{ asset: string; side: TradeSide }>()
+  const today = useStore(page.wallClock, localDay)
+  const quotes = session.investTradeQuote
   const symbolOf = ({ asset }: InvestLineFigures) => assetSymbol(page.config.investCopy, asset.id)
   // An account still claiming its name, or one that owes its registration, deposits on the page
   // that carries that step.
@@ -271,6 +292,11 @@ export function InvestScreen({
   const depositCoin = depositing && tokens && investDepositCoin(tokens, depositing.asset)
   // The line as it reads now: the sheet's balance follows the account's.
   const withdrawn = invest.lines.find((line) => line.asset.id === withdrawing)
+  const traded = invest.lines.find((line) => line.asset.id === trading?.asset)
+  const trade = (line: InvestLineFigures, side: TradeSide) =>
+    quotes && line.asset.trade
+      ? () => guard("withdraw", () => setTrading({ asset: line.asset.id, side }))
+      : undefined
   return (
     <>
       <div
@@ -306,6 +332,8 @@ export function InvestScreen({
               line={line}
               symbol={symbolOf(line)}
               hidden={hidden}
+              onBuy={line.delisted ? undefined : trade(line, "buy")}
+              onSell={line.units ? trade(line, "sell") : undefined}
               onDeposit={
                 !line.delisted && tokens && investDepositCoin(tokens, line.asset)
                   ? () =>
@@ -320,6 +348,7 @@ export function InvestScreen({
                   : undefined
               }
             />
+            <InvestOrders asset={line.asset.id} now={today} />
             {!line.delisted && (
               <AssetFacts
                 asset={line.asset}
@@ -335,8 +364,14 @@ export function InvestScreen({
               <Icon name="coins-line" size={20} />
             </span>
             <div>
-              <p className={styles.soonTitle}>{copy.soon.title}</p>
-              <p className={styles.soonBody}>{fmt(copy.soon.body, { symbol: symbolOf(first) })}</p>
+              <p className={styles.soonTitle}>
+                {(first.asset.trade ? copy.more : copy.soon).title}
+              </p>
+              <p className={styles.soonBody}>
+                {first.asset.trade
+                  ? copy.more.body
+                  : fmt(copy.soon.body, { symbol: symbolOf(first) })}
+              </p>
             </div>
           </aside>
         )}
@@ -346,6 +381,14 @@ export function InvestScreen({
           asset={depositing.asset}
           coin={depositCoin}
           onClose={() => setDepositing(undefined)}
+        />
+      )}
+      {traded && trading && quotes && (
+        <InvestTradeSheet
+          line={traded}
+          side={trading.side}
+          quotes={quotes}
+          onClose={() => setTrading(undefined)}
         />
       )}
       {withdrawn && (
