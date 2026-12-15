@@ -40,6 +40,11 @@ describe("signupTransition", () => {
         inviteNote: { kind: "taken", handle: "bob" },
       },
     ],
+    [
+      "a taken tag, then typing",
+      [{ type: "checking", handle: "bob" }, { type: "checked", taken: true }, { type: "typed" }],
+      { inviteNote: undefined },
+    ],
     ["a free tag", [{ type: "checked", taken: false }], { step: "terms" }],
     [
       "an account dropped for a new tag",

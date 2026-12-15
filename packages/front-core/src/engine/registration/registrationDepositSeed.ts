@@ -49,7 +49,7 @@ export function makeRegistrationDepositSeeder(
         origin: seed.origin,
         l1ChainId: env.l1ChainId,
         networkId: env.networkId,
-        amount: "0",
+        amountAtomic: "0",
         tokenSymbol: WALLET_TOKEN_SYMBOL,
         startTime: env.now(),
         tokenAddress: env.feeToken as Address,

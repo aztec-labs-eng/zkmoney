@@ -122,13 +122,14 @@ export type * from "./protocol/withdraw"
  * Version 43 adds `withdrawOpened`, which the app asks as its Withdraw page opens.
  * Version 44 adds the app's `unverified` passkey refusal, when iOS has not verified the passkey
  * domain for the app, and `reportPasskeyUnverified`, which counts a sign-in it refused.
- * Version 45 lets a sign-up add a phone key beside its passkey: `signUp`'s `secondKey` waits at the
+ * Version 45 adds a new passkey's `transports`, which tell a sign-up's passkey on a security key.
+ * Version 46 lets a sign-up add a phone key beside its passkey: `signUp`'s `secondKey` waits at the
  * `choosing` step for `signUpAction`, which the sign-up's `passkey` rates, and the `adding` step
  * makes the key.
- * Version 46 says which key a payment asks: its `phoneKey` is set while the phone key, not the
+ * Version 47 says which key a payment asks: its `phoneKey` is set while the phone key, not the
  * passkey, is asked to sign.
  */
-export type ProtocolVersion = 46
+export type ProtocolVersion = 47
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

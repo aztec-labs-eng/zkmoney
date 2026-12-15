@@ -21,6 +21,7 @@ internal class PasskeyCreator {
     var created: ByteArray? = null
     /** Until when, on the same clock, the page may read the passkey it created. */
     var readUntil = 0L
+    var onSecurityKey = false
     var readOnce = false
   }
 
@@ -80,9 +81,11 @@ internal class PasskeyCreator {
     } catch (_: NoScreenLockException) {
       return NO_SCREEN_LOCK
     } ?: return "null"
-    approval.created = made.second
+    approval.created = made.credential
     approval.readUntil = SystemClock.elapsedRealtime() + APPROVAL_LASTS_MS
-    return made.first
+    approval.onSecurityKey = made.onSecurityKey
+    if (made.onSecurityKey) SecurityKeyPasskeys.remember(context, made.credential)
+    return made.answer
   }
 
   /**
@@ -116,7 +119,7 @@ internal class PasskeyCreator {
     if (request == null || front == null) {
       throw EngineException("WalletEngineRefused", "this build cannot ask Android for a passkey")
     }
-    return PasskeyPrompt(front).read(created, request) ?: "null"
+    return PasskeyPrompt(front).read(created, request, approval.onSecurityKey) ?: "null"
   }
 
   private fun noRead() = EngineException("WalletEngineRefused", "no passkey was just created to read")

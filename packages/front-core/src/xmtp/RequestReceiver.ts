@@ -29,7 +29,7 @@ const noopLogger: RequestReceiverLogger = { warn: () => undefined }
 
 /** Verified receive satisfies a request: matching token (when both set) and sufficient amount. Requested `0`/unset = any amount. */
 export function fulfillmentSatisfiesRequest(
-  request: Pick<StoredRequestView, "amount" | "amountAtomic" | "tokenDecimals" | "tokenAddress">,
+  request: Pick<StoredRequestView, "amountAtomic" | "tokenAddress">,
   tx: TokenTransaction,
 ): boolean {
   if (
@@ -39,20 +39,9 @@ export function fulfillmentSatisfiesRequest(
   ) {
     return false
   }
-  // Base-unit compare when both sides carry raw amounts. `tx.token.amount` is a display float
-  // scaled by the sender's wire-asserted decimals, so it must never decide fulfillment on its own —
-  // a payer asserting decimals:0 would let dust satisfy the request. An amount that doesn't parse
-  // satisfies nothing.
+  // An amount that doesn't parse satisfies nothing.
   const owed = request.amountAtomic
-  const paid = tx.amountAtomic
-  if (owed != null && paid != null)
-    return bestEffortSync("unknown", () => BigInt(paid) >= BigInt(owed), false)
-  const requested =
-    request.amountAtomic != null && request.tokenDecimals != null
-      ? Number(request.amountAtomic) / 10 ** request.tokenDecimals
-      : request.amount ?? 0
-  if (!(requested > 0)) return true
-  return tx.token.amount >= requested - requested * 1e-9
+  return bestEffortSync("unknown", () => tx.amountAtomic >= BigInt(owed), false)
 }
 
 export class RequestReceiver {

@@ -11,7 +11,7 @@ export default {
     bank: "Pay {tag} by bank transfer",
     bankHow: "Use your bank app and these details.",
     app: "Pay {tag} on {app}",
-    appHow: "Use your {app} app and this handle.",
+    appHow: "Use your {app} app and these details.",
     crypto: "Pay {tag} on {network}",
     cryptoHow: "Use your wallet and this address.",
     other: "Pay {tag} with {label}",

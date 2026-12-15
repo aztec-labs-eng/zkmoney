@@ -19,6 +19,7 @@ const sources = [
   "PasskeyRetry.swift",
   "PhoneKeyAnswer.swift",
   "RememberedAccount.swift",
+  "SecurityKeyPasskeys.swift",
   "SignatureWindow.swift",
 ]
 

@@ -54,6 +54,8 @@ export interface ContactPayState {
   failedOnce: boolean
   /** Found at send time, from a fresh manifest the cached read may not agree with. */
   refused: boolean
+  /** Where a submit that sent nothing returns: the step it was made from. */
+  returnTo: "amount" | "confirm"
 }
 
 export type ContactPayEvent =
@@ -80,6 +82,7 @@ export const contactPayStart = (route: ContactPayRoute): ContactPayState => ({
   stage: "resolving",
   failedOnce: false,
   refused: false,
+  returnTo: "confirm",
 })
 
 export function contactPayTransition(s: ContactPayState, e: ContactPayEvent): ContactPayState {
@@ -95,15 +98,20 @@ export function contactPayTransition(s: ContactPayState, e: ContactPayEvent): Co
     case "amount":
       return { ...s, phase: "amount" }
     case "working":
-      return { ...s, phase: "working", stage: "resolving" }
+      return {
+        ...s,
+        phase: "working",
+        stage: "resolving",
+        returnTo: s.phase === "amount" ? "amount" : "confirm",
+      }
     case "staged":
       return { ...s, stage: e.stage }
     case "cancelled":
-      return { ...s, phase: "confirm" }
+      return { ...s, phase: s.returnTo }
     case "refused":
-      return { ...s, refused: true, phase: "confirm" }
+      return { ...s, refused: true, phase: s.returnTo }
     case "failed":
-      return { ...s, failedOnce: true, phase: "confirm" }
+      return { ...s, failedOnce: true, phase: s.returnTo }
     case "sent":
       return { ...s, phase: "sent" }
   }

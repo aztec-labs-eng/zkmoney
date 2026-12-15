@@ -28,7 +28,7 @@ vi.mock("viem", async (importOriginal) => ({
 }))
 
 const { useEtherfiAddressVerdict } = await import(
-  "@obsidion/wallet-features/flows/withdraw/useEtherfiAddressVerdict"
+  "@obsidion/wallet-features/flows/useEtherfiAddressVerdict"
 )
 const { openTestSession } = await import("../../support/session")
 

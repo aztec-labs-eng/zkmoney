@@ -420,11 +420,8 @@ function txBase(tx: Transaction): Pick<ActivityCsvRow, "timestampMs" | "aztecTxH
 
 function txMoney(tx: Transaction, walletToken: ActivityCsvToken): Money | undefined {
   if (!("token" in tx) || !tx.token) return undefined
-  const atomic = "amountAtomic" in tx ? tx.amountAtomic : undefined
   return {
-    amount: atomic
-      ? formatUnits(BigInt(atomic), tx.token.decimals)
-      : tx.token.amount.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 18 }),
+    amount: formatUnits(tx.amountAtomic, tx.token.decimals),
     currency: displayTokenSymbol(tx.token.symbol || walletToken.symbol),
   }
 }
