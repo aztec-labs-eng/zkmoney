@@ -86,7 +86,8 @@ export interface InvestPortal {
   base?: string
   /** A {@link SpotConversionKind}; another value is rejected as unsupported. */
   conversion?: string
-  path?: readonly { fee: unknown; token: unknown }[]
+  /** One to four hops, each a fee tier and a token; another shape rejects the holding. */
+  path?: unknown
   maxSlippageBps?: unknown
 }
 
@@ -121,11 +122,24 @@ function marketSource(market: InvestPortal["market"]): MarketSource | undefined 
     : undefined
 }
 
-const isHop = (hop: { fee: unknown; token: unknown }): hop is SwapHop =>
-  Number.isSafeInteger(hop.fee) &&
-  (hop.fee as number) > 0 &&
-  typeof hop.token === "string" &&
-  isWellFormedNonZeroL1Address(hop.token)
+/** The most hops a path holds, and the largest fee tier a hop's `uint24` carries. */
+const MAX_PATH_HOPS = 4
+const MAX_HOP_FEE = 0xffffff
+
+const isHop = (hop: unknown): hop is SwapHop => {
+  if (typeof hop !== "object" || hop === null) return false
+  const { fee, token } = hop as { fee?: unknown; token?: unknown }
+  return (
+    Number.isSafeInteger(fee) &&
+    (fee as number) > 0 &&
+    (fee as number) <= MAX_HOP_FEE &&
+    typeof token === "string" &&
+    isWellFormedNonZeroL1Address(token)
+  )
+}
+
+const isPath = (path: unknown): path is readonly SwapHop[] =>
+  Array.isArray(path) && path.length >= 1 && path.length <= MAX_PATH_HOPS && path.every(isHop)
 
 /** The trade `entry` names on `held`'s deployment; undefined when it names none. */
 function spotTrade(
@@ -140,7 +154,7 @@ function spotTrade(
   const kind = conversion as SpotConversionKind
   const from = base === undefined ? undefined : bridgeByPortal(deployment, base)
   if (!from || from === held) return { code: "holding.unknownBridge", detail: `base ${base}` }
-  if (!path?.length || !path.every(isHop)) {
+  if (!isPath(path)) {
     return { code: "holding.unsupported", detail: "path" }
   }
   const slippage = Number.isSafeInteger(maxSlippageBps) ? (maxSlippageBps as number) : 0
