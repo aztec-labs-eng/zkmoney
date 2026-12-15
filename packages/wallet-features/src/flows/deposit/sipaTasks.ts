@@ -208,9 +208,12 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     wallet: ObsidionWallet,
     recipient: AztecAddress,
     inputs: { tuple: OxideEnvTuple; rows: readonly SipaRow[] },
-    tokenServiceFor?: (l2Token: string) => Promise<Pick<TokenService, "claimSweptDeposit">>,
+    tokenServiceFor?: (
+      l2Token: string,
+    ) => Promise<Pick<TokenService, "storeSweptDeposit" | "getTokenContract">>,
   ) => ({
     store,
+    wallet,
     node: wallet.node as never,
     recipient,
     tuple: inputs.tuple,
@@ -420,7 +423,9 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
      */
     async passFor(
       recipient: AztecAddress,
-      tokenServiceFor: (l2Token: string) => Promise<Pick<TokenService, "claimSweptDeposit">>,
+      tokenServiceFor: (
+        l2Token: string,
+      ) => Promise<Pick<TokenService, "storeSweptDeposit" | "getTokenContract">>,
     ): Promise<{ completed: boolean; scanned?: SipaScanResult; claimed?: SipaClaimResult }> {
       const wallet = deps.wallet.get()
       const keys = deps.keys.get()
