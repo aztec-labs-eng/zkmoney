@@ -96,7 +96,7 @@ import type { Loaded } from "../store/recordSource"
 import type { RecordSet } from "../store/persistentStore"
 import { derived, type ReadonlyStore } from "../store/store"
 import { selectMoveState, type MoveState } from "../moves/moveState"
-import { burnForMove, isMoveSettled, landsIn, type MoveRecord } from "../moves/moveTransition"
+import { isMoveSettled, landsIn, type MoveRecord } from "../moves/moveTransition"
 import { fulfillingReceive, type PaymentRequest } from "../messaging/requests"
 import { rowKey } from "../transfers/transfers"
 
@@ -1019,7 +1019,11 @@ function moveItems(
   const burns = new Set<string>()
   const items = moves.flatMap((move): MoveItem[] => {
     if (move.phase === "dropped") return []
-    const burn = burnForMove(move, withdrawals)
+    const burn = withdrawals.find(
+      (r) =>
+        r.localId === move.withdrawalLocalId ||
+        (move.replayedFrom !== undefined && lower(r.l2TxHash ?? "") === lower(move.replayedFrom)),
+    )
     if (burn) burns.add(burn.localId)
     const state = selectMoveState(move, move.withdrawalLocalId ? burn : undefined, now)
     return [

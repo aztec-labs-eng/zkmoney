@@ -22,7 +22,6 @@ import {
   REORGED,
   derived,
   ensContactNames,
-  l1HistoryContacts,
   linkStatuses,
   linkVouchers,
   liveStore,
@@ -144,11 +143,7 @@ import { resolveTagForCommit, verifyTag } from "./contacts/registryResolution"
 import { movedAccountCatchUp } from "./identity/movedAccountCatchUp"
 import { fundDeposit, type FundDepositParams } from "./deposit/fundDeposit"
 import { bridgeFills, listedBridgeSymbol } from "./deposit/bridgeChains"
-import {
-  bridgeFillDetectors,
-  readsBridgeFills,
-  type FillDetectorConfig,
-} from "./bridgeFillDetectors"
+import { bridgeFillDetectors, type FillDetectorConfig } from "./bridgeFillDetectors"
 import { createSipaAddresses } from "./deposit/sipaAddresses"
 import { payDetailsPublish, payDetailsRebuild } from "./payDetails/payDetails"
 import { splitTasks } from "./splits/splits"
@@ -884,19 +879,7 @@ export function sessionFront(
         ]),
       )
     }
-    return {
-      scan,
-      ports,
-      rails,
-      moves,
-      settle,
-      holding,
-      invest,
-      claim,
-      withdrawalsRescanned: rebuild.rescanned,
-      savingsReplayed,
-      tasks,
-    }
+    return { scan, ports, rails, moves, settle, holding, invest, claim, savingsReplayed, tasks }
   }
   const work =
     signIn && account && token && contacts && balanceStore
@@ -942,26 +925,6 @@ export function sessionFront(
           page: page,
         })
       : null
-  if (signedIn && contacts && work && pipeline) {
-    writers.push(
-      ...tagged("contacts", [
-        l1HistoryContacts({
-          db,
-          contacts,
-          deposits: sipaDeposits.view,
-          bridgeIns: session.bridgeIns.list,
-          withdrawals: withdrawals.list,
-          moves: session.moves.view,
-          withdrawalsRescanned: work.withdrawalsRescanned,
-          replayed: derived(
-            [work.savingsReplayed, pipeline.scanned],
-            (savings, deposits) => savings && deposits,
-          ),
-          readsFills: readsBridgeFills(page.config),
-        }),
-      ]),
-    )
-  }
   if (previousAccount) stops.push(() => previousAccount.stop())
   const railPending: RailQuery = account
     ? sponsoredRail({ wallet, account, contractService }, session)
