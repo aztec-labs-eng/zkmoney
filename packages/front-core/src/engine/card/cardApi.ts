@@ -42,6 +42,8 @@ export interface BindRequest {
   account: string
   authPubKey: string
   epoch: number
+  /** Hex of the nonce in the bind digest. */
+  nonce: string
   passkey: {
     publicKeyX: string
     publicKeyY: string
