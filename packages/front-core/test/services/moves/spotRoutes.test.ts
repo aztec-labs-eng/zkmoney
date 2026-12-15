@@ -119,6 +119,7 @@ describe("spotRoutes", () => {
     const moves = feed.items.flatMap((item) => (item.kind === "move" ? [item] : []))
 
     expect(feed.savings.items.map((item) => item.move.id)).toEqual([saved.id])
+    expect(feed.savingsCsv.moves.map((move) => move.id)).toEqual([saved.id])
     expect(moves.map((item) => [item.move.id, item.trade ?? false]).sort()).toEqual(
       [
         [buy.id, true],

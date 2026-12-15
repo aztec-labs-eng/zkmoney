@@ -1,7 +1,7 @@
 // A traded spot asset on the fake L1: its bridge stands at the fake's vault portal, so the fake
 // executor's runs deposit into it, and its trade swaps through a LitePSM the fake client answers.
 import { getAddress, type Address, type PublicClient } from "viem"
-import { spotRoutes, type SpotRailHolding } from "../../../src/core/services/moves/spotRoutes"
+import { spotRoutes, type SpotRailHolding } from "../../../src/engine/moves/spotRoutes"
 import type { MoveRoutes } from "../../../src/core/services/moves/types"
 import { DAI, FEED, VAULT_HOLDING, type FakeL1 } from "./fixtures"
 

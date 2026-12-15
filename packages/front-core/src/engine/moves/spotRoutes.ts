@@ -10,14 +10,14 @@ import {
   type TradedSpotHolding,
 } from "@obsidion/sdk"
 import { isAddressEqual, zeroHash, type Address } from "viem"
-import type { MoveQuote } from "../../../engine/moves/moveTransition"
+import type { MoveQuote } from "./moveTransition"
 import {
   executorRoutes,
   releasedFunds,
   type ExecutorRoute,
   type ExecutorRoutesDeps,
-} from "./executorRoutes"
-import type { MoveBurn, MoveRoutes } from "./types"
+} from "../../core/services/moves/executorRoutes"
+import type { MoveBurn, MoveRoutes } from "../../core/services/moves/types"
 
 /** A traded spot asset as the executor rail serves it: moved to and from its trade's base. */
 export type SpotRailHolding = TradedSpotHolding & { rail: "executor"; base: OxideBridge }

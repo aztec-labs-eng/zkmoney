@@ -1195,7 +1195,11 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       requests: sources.requests,
       bridgeIns: sources.bridgeIns.records,
     },
-    savingsCsv: { moves, burns, prices: ctx.holdingPrices ?? new Map() },
+    savingsCsv: {
+      moves: moves.filter((move) => !ctx.investIds?.has(move.holdingId)),
+      burns,
+      prices: ctx.holdingPrices ?? new Map(),
+    },
   }
 }
 
