@@ -163,6 +163,45 @@ export const toCardView = (raw: RawCardView): CardView => ({
 const newClientCardId = (): string =>
   `card-${bytesToHex(crypto.getRandomValues(new Uint8Array(12)))}`
 
+/** A transaction and a decline as the Card API sends them (Card API spec, "GET /v1/transactions"). */
+export interface RawTransaction {
+  id: string
+  merchant: string
+  state: "pending" | "settled" | "credit" | "closed"
+  pending: string
+  charged: string
+  credited: string
+  unpaid: string
+  authTime: number
+}
+export interface RawDecline {
+  id: string
+  amount: string
+  reason: string
+  at: number
+}
+
+export const toTransactionView = (t: RawTransaction): TransactionView => ({
+  id: t.id,
+  merchant: t.merchant,
+  amount: t.state === "pending" ? t.pending : t.state === "credit" ? t.credited : t.charged,
+  kind: t.state === "credit" ? "refund" : "purchase",
+  status: t.state === "pending" ? "pending" : "settled",
+  at: t.authTime * 1000,
+  cardLast4: "",
+})
+
+export const toDeclineView = (d: RawDecline): TransactionView => ({
+  id: d.id,
+  merchant: "",
+  amount: d.amount,
+  kind: "purchase",
+  status: "declined",
+  declineReason: d.reason,
+  at: d.at,
+  cardLast4: "",
+})
+
 export function createCardApi(deps: CardApiDeps) {
   async function call<T>(method: "GET" | "POST", path: string, payload?: unknown): Promise<T> {
     const body = payload === undefined ? "" : JSON.stringify(payload)
@@ -229,7 +268,18 @@ export function createCardApi(deps: CardApiDeps) {
         }),
     },
     vault: () => call<VaultView>("GET", "/v1/vault"),
-    transactions: () => call<{ transactions: TransactionView[] }>("GET", "/v1/transactions"),
+    transactions: async () => {
+      const raw = await call<{ transactions: RawTransaction[]; declined?: RawDecline[] }>(
+        "GET",
+        "/v1/transactions",
+      )
+      return {
+        transactions: [
+          ...raw.transactions.map(toTransactionView),
+          ...(raw.declined ?? []).map(toDeclineView),
+        ],
+      }
+    },
     withdrawals: {
       create: (body: { requestId: string; amount: string }) =>
         call<WithdrawalView>("POST", "/v1/withdrawals", body),
