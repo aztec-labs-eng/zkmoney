@@ -4,7 +4,10 @@
  * Otherwise Withdraw may refund an old balance to L1. Without a refund, each action checks
  * the name, tag claim and upgrade it needs before the backup passkey and sponsored rail.
  * An owed deposit can open after the name check; Receive handles unread registrations itself.
- * New links and Savings moves also wait for a backup passkey add to switch the account.
+ * New links and Savings moves also wait for a backup passkey add to switch the account. Before the
+ * tag is claimed, the actions that spend the balance and the Requests page open as usual, so the
+ * account can see what it offers: the balance is empty until the claim lands, so nothing can be
+ * spent.
  */
 import type { ErrorCode } from "@obsidion/core/errors"
 import type { UpgradeState } from "./migration/upgradeState"
@@ -21,7 +24,8 @@ export type WalletAction =
 
 /**
  * - `name`: the account needs a name first.
- * - `home`: the tag claim is still landing; Home shows how far it is.
+ * - `home`: the tag claim is still landing; Home shows how far it is. Never for an action that opens
+ *   before activation.
  * - `upgrade`: the account must upgrade first.
  * - `holding`: whether it must upgrade is not known yet.
  * - `moving`: a backup passkey rotation moves the balance, paying with the note the action pays with.
@@ -74,18 +78,19 @@ export interface ActionState {
  * What each action needs besides the upgrade. `sponsor`: the action pays with the subscription note,
  * so it waits while a backup passkey rotation's balance move spends that note. `switched`: what the
  * action makes is bound to the account that made it and lands after a backup passkey add could
- * switch the account, where nothing claims or reclaims it, so it waits for the switch.
+ * switch the account, where nothing claims or reclaims it, so it waits for the switch. `preview`: the
+ * action opens while the tag claim is landing, with none of the checks after it.
  */
 const NEEDS: Record<
   WalletAction,
-  { name?: true; claim?: true; rail?: true; sponsor?: true; switched?: true }
+  { name?: true; claim?: true; preview?: true; rail?: true; sponsor?: true; switched?: true }
 > = {
-  send: { name: true, claim: true, rail: true, sponsor: true },
-  withdraw: { name: true, claim: true, rail: true, sponsor: true },
-  link: { name: true, claim: true, rail: true, sponsor: true, switched: true },
+  send: { name: true, claim: true, preview: true, rail: true, sponsor: true },
+  withdraw: { name: true, claim: true, preview: true, rail: true, sponsor: true },
+  link: { name: true, claim: true, preview: true, rail: true, sponsor: true, switched: true },
   deposit: { name: true, claim: true },
   receive: { claim: true },
-  requests: { claim: true },
+  requests: { claim: true, preview: true },
   savings: { sponsor: true, switched: true },
   claim: { sponsor: true },
 }
@@ -99,7 +104,7 @@ export function actionVerdict(action: WalletAction, s: ActionState): ActionVerdi
   if (needs.name && !s.named) return "name"
   if (action === "deposit" && s.depositOwed) return "open"
   if (needs.claim && s.claimPending && !(action === "receive" && s.registrationsUnread))
-    return "home"
+    return needs.preview ? "open" : "home"
   if (upgrade) return upgrade
   if (needs.sponsor && s.moving && !s.demo) return "moving"
   if (needs.switched && !s.demo && s.rerootPending !== false)

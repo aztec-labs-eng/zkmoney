@@ -7,6 +7,7 @@ import type { EngineClient, WalletAccount } from "../../logic/engineClient/engin
 import { ContactItem } from "../ContactItem/ContactItem"
 import { NonContactRequestsEntry } from "../NonContactRequests/NonContactRequests"
 import { TagSearch } from "../TagSearch/TagSearch"
+import { copy as own } from "./ContactsScreen.copy"
 
 /** How many recent contacts the page lists, as the web's. */
 const RECENT = 3
@@ -34,7 +35,7 @@ export function ContactsScreen({
   const recent = recentOf(contacts, RECENT)
   return (
     <>
-      <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
+      <ScreenHeader title={copy.title} backLabel={own.back} onBack={onBack} />
       <View style={styles.search}>
         <TagSearch engine={engine} contacts={all} ownTag={account.tag} onOpen={onOpen} />
       </View>
@@ -43,8 +44,8 @@ export function ContactsScreen({
         <EmptyState icon="person" title={copy.emptyTitle} body={copy.emptyBody} />
       ) : (
         <>
-          {recent.length > 0 && <Group label={copy.recent} contacts={recent} onOpen={onOpen} />}
-          {all.length > 0 && <Group label={copy.all} contacts={all} onOpen={onOpen} />}
+          {recent.length > 0 && <Group label={own.recent} contacts={recent} onOpen={onOpen} />}
+          {all.length > 0 && <Group label={copy.sections.all} contacts={all} onOpen={onOpen} />}
         </>
       )}
     </>

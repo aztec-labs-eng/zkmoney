@@ -78,8 +78,7 @@ export function registrationResult(
     userVerified,
     aaguid: readAaguid(authData),
     attestedAaguid: parseAttestedAaguid(authData),
-    // iOS reports no transports for a passkey it creates.
-    transports: undefined,
+    transports: answer.transports,
     userHandle,
   }
 }

@@ -9,7 +9,7 @@ export default {
     checking: "Checking availability…",
     unreadable: "Couldn't check when this link can be claimed. Tap to try again.",
     connecting: "Connecting…",
-    ready: "Slower. Public onchain payment.",
+    ready: "Slower. This payment will be public on the blockchain.",
   },
   /** The zk.money option's second line. */
   account: {
@@ -19,7 +19,7 @@ export default {
     ready: "Instant. Your balance stays private.",
   },
   youWithdrew: "You withdrew",
-  withdrawnTo: "{status} — to {recipient}",
+  withdrawnTo: "{status}, to {recipient}",
   noVoucher: "Log in or sign up to zk.money to receive your payment",
   choose: "Choose how to receive payment",
   private: "Private",
