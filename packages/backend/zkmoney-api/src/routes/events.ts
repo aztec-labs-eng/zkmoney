@@ -447,6 +447,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "registry_unanchored",
     "passkey_key_mismatch",
     "backup_envelope_failed",
+    // The mobile app's sign-in or sign-up, when iOS had not verified the passkey domain for the app.
+    "passkey_unverified",
     "unknown",
     // campaign_reserve_failed (launch-campaign-web, closed set — never free text).
     "taken",
