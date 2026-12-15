@@ -164,7 +164,8 @@ export interface EngineClient {
   phoneKeyAvailable(): boolean
   /**
    * A backup passkey's choice, made from the tap that confirms it: the page may have the phone
-   * create one passkey where the person picked, which never signs in the app. Never rejects.
+   * create one passkey where the person picked, while the sign-up passkey stays the one that
+   * signs. Never rejects.
    */
   requestBackupPasskey<M extends BackupPasskeyMethod>(
     method: M,
