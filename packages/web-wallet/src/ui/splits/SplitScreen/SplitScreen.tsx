@@ -38,7 +38,7 @@ import { StyledQr } from "../../parts/StyledQr"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { CODE_LOGO } from "../../receive/ReceiveCodeFace"
-import { CancelSplitModal } from "../CancelSplitModal/CancelSplitModal"
+import { CancelRequestSheet } from "../../requests/CancelRequestSheet/CancelRequestSheet"
 import { ConfirmShareModal } from "../ConfirmShareModal/ConfirmShareModal"
 import styles from "./SplitScreen.module.css"
 
@@ -306,7 +306,8 @@ export function SplitScreen() {
         />
       )}
       {s.sheet?.kind === "cancel" && (
-        <CancelSplitModal
+        <CancelRequestSheet
+          warning={copy.cancelWarning}
           busy={s.busy}
           failure={failedLine("cancel", copy.cancelFailed)}
           onCancel={() => void flow.cancel()}
