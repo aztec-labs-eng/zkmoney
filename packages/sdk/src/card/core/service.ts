@@ -125,6 +125,7 @@ export class CardVaultService extends ServiceBase {
       handle,
       (vault) => vault.methods.add_card!(commitment, handle.secrets.ownerSecret),
       o,
+      false,
     )
   }
 
@@ -139,6 +140,7 @@ export class CardVaultService extends ServiceBase {
           handle.secrets.ownerSecret,
         ),
       o,
+      false,
     )
   }
 
@@ -165,6 +167,7 @@ export class CardVaultService extends ServiceBase {
       handle,
       (vault) => vault.methods.request_exit!(centsToBaseUnits(amount), handle.secrets.ownerSecret),
       o,
+      false,
     )
   }
 
@@ -182,10 +185,26 @@ export class CardVaultService extends ServiceBase {
     handle: VaultHandle,
     call: (vault: Contract) => ReturnType<Contract["methods"][string]>,
     options?: VaultSendOptions,
+    /** False for a call that moves no token (`add_card`, `set_caps`, `request_exit`): it needs no TEE signature. */
+    movesToken = true,
   ): Promise<{ txHash: string }> {
     const { wallet, account } = this.deps
     const vault = await this.register(handle)
     const user = account.getAddress()
+    if (!movesToken) {
+      const sendOptions = await this.getSendOptions(user, options)
+      const plain = this.sendAndWait(
+        async () => ({ interaction: call(vault) }),
+        (result) => result,
+        {
+          ...options,
+          sendOptions: { ...sendOptions, additionalScopes: [handle.address] },
+          silent: true,
+        },
+      )
+      const { txHash } = await plain.txPromise
+      return { txHash }
+    }
     const [tokenContract, userResolver, vaultMetadata, sendOptions] = await Promise.all([
       this.deps.tokenContract(),
       account.makeSpendMetadataResolver(),

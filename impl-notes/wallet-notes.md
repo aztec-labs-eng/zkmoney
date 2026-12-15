@@ -62,3 +62,11 @@ The harness is `packages/sdk/scripts/card-e2e-harness.ts`. It reads `GET /stack/
 - The run needs `packages/l1-contracts/src/abis/` (generated, git-ignored). The Solidity build fails in this worktree (see above), so the ABIs were copied from another wallet checkout.
 - The user account is the first funded test account of the local network. The harness reuses `setupTest` of the sandbox tests, `LocalEnclave` (vendored) and `TokenService`, with the token immutables from the info route.
 - The harness rebuilds the `LocalTeeSigner` from `enclave.privateKey` and the portal link. It registers the Settler account as a sender before it funds the user.
+- The user account is a test account, so it has no `makeSpendMetadataResolver`. The harness gives the card core a small wrapper that returns the spend-metadata resolver of the test account.
+- The PXE runs with autoSync off. The harness calls `wallet.advance()` before each balance read.
+- Fixed in the wallet: `add_card`, `set_caps` and `request_exit` move no token. They went through the TEE batch, and the enclave step failed with "No accounting effects found". `CardVaultService.send` now sends them as plain calls. `withdraw` and `complete_exit` keep the TEE path.
+- Mismatch of the wire format: `docs api.md` says `POST /v1/vaults` takes `privacyKeys {nhk, ivsk, ovsk, tsk, msgPk, fbPk}`. The Settler in `packages/card-system/src/settler/server.ts` reads `publicKeys` and `privacyKeys.master*`. The wallet now sends both. The Settler or `api.md` should change so that the wallet can drop one.
+
+## Result of the run against the local stack
+
+`scripts/card-e2e.sh` ran to `OK` on a local network and the real Card System services: apply, issue, Vault deploy, `add_card`, Settler registration, fund, deposit visible, co-signed withdrawal mined, and the ledger shows it.

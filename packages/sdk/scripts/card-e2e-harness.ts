@@ -105,7 +105,8 @@ export async function open(): Promise<Harness> {
       throw new Error(`No test account data for deposit claim recipient ${recipient}`)
     return {
       ownerAddressPreimage: account.getCompleteAddress(),
-      masterNullifierHidingKey: (await deriveKeys(accountData.secret)).masterNullifierHidingSecretKey,
+      masterNullifierHidingKey: (await deriveKeys(accountData.secret))
+        .masterNullifierHidingSecretKey,
     }
   }
 
@@ -116,6 +117,8 @@ export async function open(): Promise<Harness> {
   const tokens = BigInt(process.env.CARD_E2E_TOKENS ?? "100")
   const amount = tokens * 10n ** BigInt(immutables.decimals)
   await wallet.registerSender(AztecAddress.fromStringUnsafe(info.config.settlerAccount))
+  // The PXE runs with autoSync off. A read sees a new block only after `advance()`.
+  await wallet.advance()
   const have = await tokenService.getBalance(account).catch(() => 0n)
   if (have < amount) {
     log(`funding ${account.getAddress()} with ${amount} base units`)
@@ -125,11 +128,13 @@ export async function open(): Promise<Harness> {
       body: JSON.stringify({ address: account.getAddress().toString(), amount: amount.toString() }),
     })
     // A failure can mean that an earlier run of this stack already sent the funds, so wait for the balance.
-    if (!fundResponse.ok) log(`funding refused: ${fundResponse.status} ${(await fundResponse.text()).slice(0, 200)}`)
+    if (!fundResponse.ok)
+      log(`funding refused: ${fundResponse.status} ${(await fundResponse.text()).slice(0, 200)}`)
   }
 
   const end = Date.now() + 300_000
   for (;;) {
+    await wallet.advance()
     const balance = await tokenService.getBalance(account).catch((error) => {
       log(`balance read failed: ${String(error).slice(0, 300)}`)
       return 0n
@@ -142,7 +147,11 @@ export async function open(): Promise<Harness> {
 
   return {
     wallet,
-    account,
+    // A test account has no `makeSpendMetadataResolver`: the card core needs it for the user's notes.
+    account: {
+      getAddress: () => account.getAddress(),
+      makeSpendMetadataResolver: async () => resolveSpendMetadata,
+    },
     msk: accountData.secret,
     teeSigner,
     tokenContract: () => tokenService.getTokenContract() as Promise<Contract>,

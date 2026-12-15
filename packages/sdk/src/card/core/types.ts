@@ -78,7 +78,16 @@ export type VaultRegistration = {
   /** The Vault constructor arguments, as JSON: each field a decimal or 0x string. */
   params: Record<string, string>
   salt: string
+  /** The Vault public keys. The Settler implementation reads them from here. */
+  publicKeys: string
   privacyKeys: {
+    /** The Settler implementation reads the `master*` names, and `api.md` has the short names. Both are sent. */
+    masterNullifierHidingSecretKey: string
+    masterIncomingViewingSecretKey: string
+    masterOutgoingViewingSecretKey: string
+    masterTaggingSecretKey: string
+    masterMessageSigningPublicKey: string
+    masterFallbackPublicKey: string
     nhk: string
     ivsk: string
     ovsk: string
