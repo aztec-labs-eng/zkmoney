@@ -461,7 +461,23 @@ export function linkSlice(pin, slice, installName, out) {
   }
 
   const header = writeHeader(pin, out)
-  const object = compileWrapper(pin, bb, out, "zkm_prover.cpp")
+  const object = compileWrapper(pin, bb, out, "zkm_prover.cpp", pin.metal ? ["-DZKM_METAL"] : [])
+  // A pin with `metal` has barretenberg's MSM offload seam, so the GPU takes a share of each
+  // commitment. Zig compiles the glue to barretenberg like the wrapper. Xcode compiles the
+  // Objective-C++ host, which shares only C types with barretenberg.
+  const metal = pin.metal
+    ? [compileWrapper(pin, bb, out, "metal/metal_offload.cpp"), path.join(out, "metal_msm.o")]
+    : []
+  if (pin.metal)
+    xcode(slice, bb.minOs, "clang++", [
+      "-std=c++20",
+      "-O2",
+      "-fobjc-arc",
+      "-c",
+      path.join(pkg, "src/metal/metal_msm.mm"),
+      "-o",
+      metal[1],
+    ])
 
   // bb-external leaves libdeflate, which unpacks the steps, to whoever links it. Zig fails on it
   // for the simulator, so Xcode compiles the sources barretenberg's build fetched.
@@ -483,9 +499,11 @@ export function linkSlice(pin, slice, installName, out) {
     "-o",
     library,
     object,
+    ...metal,
     api,
     bb.library,
     deflate,
+    ...(pin.metal ? ["-framework", "Metal", "-framework", "Foundation"] : []),
     ...pin.appleExports.map((name) => `-Wl,-exported_symbol,_${name}`),
     "-Wl,-dead_strip",
     `-Wl,-install_name,${installName}`,
