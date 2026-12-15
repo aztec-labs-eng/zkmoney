@@ -1,7 +1,7 @@
 // The signed-in account's Session: front-core's stores and the shared Tasks, over the mobile page.
 import { CLAIM_FPC_FUNDING } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
-import { deploymentMultiStepExecutor } from "@obsidion/core/oxide"
+import { bridgeByPortal, deploymentMultiStepExecutor } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   bridgeInRebuild,
@@ -68,6 +68,7 @@ import {
   type AddressScreener,
   type BalanceEntry,
   type Claims,
+  type CorePage,
   type DepositTokensConfig,
   type FeePayerEntry,
   type Page,
@@ -163,7 +164,7 @@ import {
 } from "@obsidion/sdk"
 import type { WebXmtpEnv } from "@obsidion/front-core/opfs"
 import type { HoldingWords } from "@obsidion/config-client"
-import { isAddressEqual, type Address, type Hex } from "viem"
+import type { Hex } from "viem"
 import type { EngineBalance } from "../protocol"
 import { pageMessaging } from "./messaging"
 import { savingsWork } from "./savings"
@@ -233,21 +234,15 @@ export interface SavingsProfile extends ChainReadsConfig {
   holdingCopy: Readonly<Record<string, HoldingWords>>
 }
 
-/** The investing assets the profile lists, in order. Undefined: the profile lists none. */
-export interface InvestProfile {
-  invest: readonly string[] | undefined
-}
-
 /** The signed-in passkey: its keys pay a sponsored send, and its secret makes a paylink. */
 type MobileAuth = SponsorSession & Pick<WithdrawAuth, "getSecretKey">
 
 /**
  * What a Session reads of `page` beyond front-core's page. Each read builds on its first use.
  * `profile` names and orders the tokens a deposit address takes, the vaults its Savings portals
- * define, the holdings Savings lists, with each holding's words, and the investing assets, as the
+ * define, the holdings Savings lists with each one's words, and the investing assets, as the
  * profile has them. Its `features` are the features document's, which name the bridge whose fills
- * fund a deposit, and
- * `featuresUnread` says that document's store could not be reached.
+ * fund a deposit, and `featuresUnread` says that document's store could not be reached.
  * `profileRollupVersion` is the profile's rollup, which tells a paylink made on a retired one.
  * `node` is the page's node client, which reads the rollup's slot grid.
  * `screener` checks a withdrawal's recipient against the policy oxide's relayer enforces.
@@ -257,7 +252,7 @@ export function mobilePage(
   page: Page,
   profile: Pick<DepositTokensConfig, "assets" | "portals"> &
     SavingsProfile &
-    InvestProfile &
+    Pick<CorePage["config"], "invest"> &
     FillDetectorConfig & { featuresUnread: boolean },
   profileRollupVersion: string,
   node: ReturnType<typeof createNode>,
@@ -323,16 +318,12 @@ export function mobilePage(
       paylinkTuple: query<[string], OxideEnvTuple>("paylinkTuple", {
         load: (token) => paylinkTuple({ config, chain: page.chain }, token),
       }),
-      /**
-       * The `MultiStepExecutor` a burn from `tuple` runs a route on, as the web's page chain reads
-       * it: the pinned deployment's, when that deployment lists `tuple`'s portal.
-       */
+      /** The pinned deployment's `MultiStepExecutor`, as the web's page chain reads it. */
       async multiStepExecutor(tuple: OxideEnvTuple) {
         const { deployment } = await page.chain.oxideDeployment.read()
-        const listed = deployment.bridges.some((bridge) =>
-          isAddressEqual(bridge.portal as Address, tuple.portal as Address),
-        )
-        return listed ? deploymentMultiStepExecutor(deployment.features ?? []) : undefined
+        return bridgeByPortal(deployment, tuple.portal)
+          ? deploymentMultiStepExecutor(deployment.features ?? [])
+          : undefined
       },
       /** The co-signer of `token`'s deployment, which a burn out of Savings needs. */
       async teeSignerOfToken(token: string) {

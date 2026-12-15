@@ -1,8 +1,10 @@
 // The balance the app is shown: Main's stored read, complete once read after the deposits settled.
-// And the holdings the page's chain lists, which take in the vaults the profile defines.
+// And the holdings the page's chain lists, which take in the vaults the profile defines, and the
+// MultiStepExecutor it reads for a burn.
 import { createPace } from "@obsidion/core/cadence"
 import { Network } from "@obsidion/core/constants"
 import { pinnedOxideDeployment } from "@obsidion/core/oxide"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   memoryStore,
   queries,
@@ -96,7 +98,8 @@ describe("mobilePage", () => {
     ],
   }
 
-  it("lists a vault the profile's Savings portals define among the chain's holdings", async () => {
+  // The page's chain over the deployment above, pinned at Main.
+  const pinnedChain = () => {
     const pinned = pinnedOxideDeployment(manifest, { portal: MAIN })
     const visible = memoryStore(true).readonly
     const page = {
@@ -119,9 +122,19 @@ describe("mobilePage", () => {
       features: {},
       featuresUnread: false,
     }
-    const { chain } = mobilePage(page, profile, "1", {} as never, {} as never, NO_TICKETS)
-    const { holdings } = await chain.holdings.read()
+    return mobilePage(page, profile, "1", {} as never, {} as never, NO_TICKETS).chain
+  }
+
+  it("lists a vault the profile's Savings portals define among the chain's holdings", async () => {
+    const { holdings } = await pinnedChain().holdings.read()
     expect(holdings.map(({ id }) => id)).toEqual(["steakusdc"])
+  })
+
+  it("reads the deployment's MultiStepExecutor only for a portal the deployment lists", async () => {
+    const chain = pinnedChain()
+    const tuple = (portal: string) => ({ portal } as OxideEnvTuple)
+    expect((await chain.multiStepExecutor(tuple(MAIN)))?.address).toBe(address("e0"))
+    expect(await chain.multiStepExecutor(tuple(address("ff")))).toBeUndefined()
   })
 
   it("reads bridge fills only where the features document names a spoke pool", () => {
