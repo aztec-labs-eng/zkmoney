@@ -43,18 +43,19 @@ export async function deriveVaultSecrets(msk: Fr, index: number): Promise<VaultS
 
 /**
  * The privacy keys the Card System needs to read the Vault. They open the Vault's notes and tag
- * its messages. They do not sign for the Vault: only the controller moves funds. `mssk` and
- * `fsk` are the two further master keys that a v6 PXE registration asks for.
+ * its messages. A v6 PXE registration also asks for the message-signing and fallback keys. The
+ * payload carries only their public keys (`mspk`, `fpk`). Their secret keys sign the refund of a
+ * note after a portal freeze, so the Card System must never hold them.
  */
 export function vaultKeysPayload(
   s: VaultSecrets,
-): VaultKeysPayload & { mssk: string; fsk: string } {
+): VaultKeysPayload & { mspk: string; fpk: string } {
   return {
     nhk: s.keys.masterNullifierHidingSecretKey.toString(),
     ivsk: s.keys.masterIncomingViewingSecretKey.toString(),
     ovsk: s.keys.masterOutgoingViewingSecretKey.toString(),
     tsk: s.keys.masterTaggingSecretKey.toString(),
-    mssk: s.keys.masterMessageSigningSecretKey.toString(),
-    fsk: s.keys.masterFallbackSecretKey.toString(),
+    mspk: s.keys.masterMessageSigningPublicKey.toString(),
+    fpk: s.keys.masterFallbackPublicKey.toString(),
   }
 }

@@ -33,7 +33,7 @@ describe("Vault key derivation", () => {
 
   it("lists the four privacy keys for the Card System and no signing key", async () => {
     const p = vaultKeysPayload(await deriveVaultSecrets(MSK, 0))
-    expect(Object.keys(p).sort()).toEqual(["fsk", "ivsk", "mssk", "nhk", "ovsk", "tsk"])
+    expect(Object.keys(p).sort()).toEqual(["fpk", "ivsk", "mspk", "nhk", "ovsk", "tsk"])
   })
 })
 
