@@ -3,6 +3,7 @@
 // circuit and OxideAccount on L1.
 import { readFileSync } from "node:fs"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
+import { WalletError } from "@obsidion/core/errors"
 import { deriveBootstrapKey, openMasterKey, toWebAuthnAuthArg } from "@obsidion/front-core"
 import { bytesToBase64Url, hexToBytes } from "@obsidion/passkey-web"
 import {
@@ -354,6 +355,10 @@ describe("the key that signs on this phone", () => {
   it.each([
     { name: "a closed prompt", sign: () => Promise.resolve(undefined) },
     { name: "a failed check", sign: () => Promise.reject(new Error("the check failed")) },
+    {
+      name: "another invariant",
+      sign: () => Promise.reject(new WalletError("invariant", "the app read no phone key")),
+    },
   ])("asks no passkey after $name on the phone key", async ({ sign }) => {
     const passkey = { pubkey: fixture.pubkey, sign: vi.fn() }
     const phone = { ...host({ state: "ready", pubkey: "cd".repeat(64) }), sign }
