@@ -52,3 +52,13 @@ Checks run instead of the package builds: `tsc --noEmit` with the `source` condi
 - Desktop artboards of Paper were not read. Screens are single-column.
 - Pixel-level match to Paper: the screens use design-system parts with default spacing, and only `CardArt` has its own CSS.
 - Dispute ("Report a problem"), repay a shortfall, and in-app 3-D Secure contact change have no screen.
+
+## Run against the local stack (harness workarounds)
+
+The harness is `packages/sdk/scripts/card-e2e-harness.ts`. It reads `GET /stack/info` of the stack.
+
+- Fixed in the wallet: the copied `vault-Vault.json` was older than the contracts (artifact of zkmoney-card commit `d4d2333`), and `CardVaultService.deploy` passed a zero `deployer`. aztec.js 6.0.0 refuses a zero deployer, so `universalDeploy: true` is now in the deploy options.
+- `AZTEC_NODE_URL` must equal the `nodeUrl` of the stack when the run starts. `@obsidion/core` reads it when it loads, and `card-e2e.ts` loads it before the harness. The harness fails fast when it differs.
+- The run needs `packages/l1-contracts/src/abis/` (generated, git-ignored). The Solidity build fails in this worktree (see above), so the ABIs were copied from another wallet checkout.
+- The user account is the first funded test account of the local network. The harness reuses `setupTest` of the sandbox tests, `LocalEnclave` (vendored) and `TokenService`, with the token immutables from the info route.
+- The harness rebuilds the `LocalTeeSigner` from `enclave.privateKey` and the portal link. It registers the Settler account as a sender before it funds the user.
