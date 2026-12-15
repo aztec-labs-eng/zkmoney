@@ -206,40 +206,50 @@ export class VaultClient {
     const sig = cosign ? sigBytes(cosign.sig) : new Array<number>(64).fill(0)
     return this.call(index, "addCard", (c) =>
       c.methods.add_card!(
+        this.deps.controller,
         Fr.fromHexString(cosign?.cardKey ?? "0x0"),
         Fr.fromHexString(cosign?.nonce ?? "0x0"),
         BigInt(cosign?.expiry ?? 0),
         sig,
         cosign !== undefined,
+        Fr.random(),
       ),
     )
   }
 
   /** A caps change applies after `USER_CHANGE_DELAY`. */
   setCaps(index: number, perTxn: bigint, perDay: bigint) {
-    return this.call(index, "setCaps", (c) => c.methods.set_caps!(perTxn, perDay))
+    return this.call(index, "setCaps", (c) =>
+      c.methods.set_caps!(this.deps.controller, perTxn, perDay, Fr.random()),
+    )
   }
 
   /** The fast withdrawal: the Card System co-signs the amount, the user's transaction moves it. */
   withdraw(index: number, cosign: WithdrawCosign) {
     return this.call(index, "withdraw", (c) =>
       c.methods.withdraw!(
+        this.deps.controller,
         BigInt(cosign.amount),
         Fr.fromHexString(cosign.nonce),
         BigInt(cosign.expiry),
         sigBytes(cosign.sig),
+        Fr.random(),
       ),
     )
   }
 
   /** The independent withdrawal's first step. It locks the card until `complete_exit`. */
   requestExit(index: number, amount: bigint) {
-    return this.call(index, "requestExit", (c) => c.methods.request_exit!(amount))
+    return this.call(index, "requestExit", (c) =>
+      c.methods.request_exit!(this.deps.controller, amount, Fr.random()),
+    )
   }
 
   /** The independent withdrawal's second step, allowed `EXIT_DELAY` after the request. */
   completeExit(index: number, payHint: bigint) {
-    return this.call(index, "completeExit", (c) => c.methods.complete_exit!(payHint))
+    return this.call(index, "completeExit", (c) =>
+      c.methods.complete_exit!(this.deps.controller, payHint, Fr.random()),
+    )
   }
 
   /** The Vault's own view of itself, read in the PXE with no Card System. */
