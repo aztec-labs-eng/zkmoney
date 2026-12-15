@@ -127,7 +127,9 @@ export function TabBar<K extends string>({
   )
 }
 
-/** A tab's page on iOS: the insets `pageInsets` takes from the screen's and its tab's. */
+/**
+ * Hands a tab's page on iOS the insets `pageInsets` picks, with its tab's read from its provider.
+ */
 function PageInsets({
   screen,
   hidden,

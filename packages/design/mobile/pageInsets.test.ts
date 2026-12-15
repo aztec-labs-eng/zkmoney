@@ -16,18 +16,18 @@ const cases = [
     want: tab,
   },
   {
-    name: "a reused tab provider that reports no insets keeps the screen's",
-    screen,
-    tab: none,
-    hidden: false,
-    want: screen,
-  },
-  {
-    name: "a rail on the right, as on iPhone Duo, stays when the tab reports none",
+    name: "a reused tab provider reporting no insets keeps the screen's, a side rail included",
     screen: railScreen,
     tab: none,
     hidden: false,
     want: railScreen,
+  },
+  {
+    name: "each edge takes the larger of the screen's inset and its tab's",
+    screen: { top: 44, right: 68, bottom: 34, left: 0 },
+    tab: { top: 0, right: 0, bottom: 83, left: 20 },
+    hidden: false,
+    want: { top: 44, right: 68, bottom: 83, left: 20 },
   },
   {
     name: "a hidden bar takes the screen's insets, though its tab keeps the bar's height",
