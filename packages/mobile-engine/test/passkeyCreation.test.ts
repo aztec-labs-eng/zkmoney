@@ -207,6 +207,12 @@ describe("creating a backup passkey through the app", () => {
     expect(failed).toBeInstanceOf(WalletError)
     expect(failed).toMatchObject({ code: "passkey.backupRefused", data: { kind: "same-manager" } })
   })
+
+  it("fails as unverified when iOS has not verified the passkey domain", async () => {
+    const ceremony = app({ create: { refused: "unverified" } }, BACKUP).ceremony
+    const failed = await backup(ceremony).catch((e: unknown) => e)
+    expect(failed).toBeInstanceOf(PasskeyUnverified)
+  })
 })
 
 describe("the held passkey", () => {
