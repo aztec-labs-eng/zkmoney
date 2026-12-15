@@ -36,8 +36,10 @@ function harness(
     head?: () => number
     balance?: () => bigint
     others?: () => Record<string, bigint>
-    /** The anchor a snapshot reads at; 100 when unset. */
-    anchor?: () => number
+    /** The anchor a snapshot reads at, given the read's options; 100 when unset. */
+    anchor?: (read?: { fresh?: boolean }) => number
+    /** The boot settled, so a pass no longer holds the anchor. */
+    settled?: boolean
     /** Polls wait for `changed()`, as in a test world, never for a timer. */
     signalled?: boolean
   } = {},
@@ -51,10 +53,10 @@ function harness(
     blockTimestampMs: async (b: number) => b * 1000,
     anchorBlock: vi.fn(async () => 100),
     listIncoming,
-    readSnapshot: vi.fn(async () => ({
+    readSnapshot: vi.fn(async (_from: number, _to: number, read?: { fresh?: boolean }) => ({
       events: await listIncoming(),
       balances: await readBalances(),
-      anchorBlock: opts.anchor?.() ?? 100,
+      anchorBlock: opts.anchor?.(read) ?? 100,
     })),
     readBalanceSnapshot: vi.fn(async () => ({ balances: await readBalances(), anchorBlock: 101 })),
     warm: vi.fn(),
@@ -108,7 +110,7 @@ function harness(
   })
   const runtime = startRuntime([scan.task], {
     db: openDatabase(memoryBackend()),
-    milestones: { after: async () => true, reached: () => false },
+    milestones: { after: async () => true, reached: () => opts.settled ?? false },
     visible,
     pace,
     now: () => Date.now(),
@@ -381,17 +383,20 @@ describe("the account's scan: balances and boot milestones", () => {
 
   it("reads a block the anchor step held back once its read falls due, where polls wait for a change", async () => {
     let head = 100
-    const stepsAt = Date.now() + ANCHOR_STEP_MS
+    let anchor = 100
     const h = harness({
       head: () => head,
-      // The wallet moves its anchor to head once it has trailed head for a step.
-      anchor: () => (Date.now() >= stepsAt ? head : 100),
+      // Only a fresh read moves the anchor, to head, as the wallet's advance does.
+      anchor: (read) => (read?.fresh ? (anchor = head) : anchor),
       signalled: true,
+      settled: true,
     })
     await h.start()
     head = 102
     h.changed()
-    await vi.advanceTimersByTimeAsync(ANCHOR_STEP_MS)
+    await vi.advanceTimersByTimeAsync(ANCHOR_STEP_MS - 1)
+    expect(h.writes.map((w) => w.anchor)).toEqual([100])
+    await vi.advanceTimersByTimeAsync(1)
     expect(h.writes.map((w) => w.anchor)).toEqual([100, 102])
   })
 

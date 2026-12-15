@@ -48,7 +48,7 @@ Two units can keep their current ID:
 
 A replacement's digest covers the ID it replaces, so a later night never returns to an earlier ID. A failed night changes no ID: the next night reads the same current deployment and plans the same IDs.
 
-The wallet pins the Portal of the first bridge key of Oxide's deployment, in sorted order.
+The wallet pins the Portal of the first bridge key of the app, in sorted order. Oxide's deployment may list bridges that the app does not serve, such as staging's `aztec`.
 
 ## Rotating IDs
 

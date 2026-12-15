@@ -1,5 +1,7 @@
-// Link recovery waits for a new link's create before it runs, and shows a refused one under its code.
+// Link recovery waits for a new link's create before it runs, and shows a refused one under its code
+// alone, never by its text.
 import { act } from "react"
+import { WalletError } from "@obsidion/core/errors"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Root } from "react-dom/client"
 import { asOperation } from "../../support/handOff"
@@ -91,7 +93,9 @@ describe("LinkRecoverModal", () => {
     ],
     ["reclaim", "a closed window", "Invalid expiration timestamp", "paylink.windowClosed"],
   ] as const)("shows a %s refused by %s under its code", async (action, _, text, code) => {
-    h.recoverSponsoredLink.mockRejectedValueOnce(new Error(text))
+    h.recoverSponsoredLink.mockRejectedValueOnce(
+      new WalletError(code, undefined, { cause: new Error(text) }),
+    )
     const shown: ErrorModalPayload[] = []
     const off = onReported((p) => void shown.push(p))
     await render(action)
@@ -106,5 +110,20 @@ describe("LinkRecoverModal", () => {
       },
     ])
     expect(shown[0]?.showReport).toBeUndefined()
+  })
+
+  it("shows a refusal its send left uncoded as an unknown failure, whatever its text", async () => {
+    h.recoverSponsoredLink.mockRejectedValueOnce(
+      new Error("Assertion failed: nullifier already exists"),
+    )
+    const shown: ErrorModalPayload[] = []
+    const off = onReported((p) => void shown.push(p))
+    await render("cancel")
+    await act(async () => button(copy.actions.cancel.cta)?.click())
+    await vi.waitFor(() => expect(shown).toHaveLength(1))
+    off()
+    expect(shown).toMatchObject([
+      { message: errorCatalog.unknown.words, context: "paylink:cancel", showReport: true },
+    ])
   })
 })
