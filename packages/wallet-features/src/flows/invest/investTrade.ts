@@ -7,6 +7,7 @@ import {
   type MoveState,
   type SavingsMoveEta,
 } from "@obsidion/front-core/headless"
+import { DEFAULT_DECIMALS, PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
 import { fmt } from "../../fmt"
 import { assetFigure, usdAtomicFloor } from "../../format"
 import copy from "../../invest/InvestOrders/InvestOrders.copy"
@@ -30,6 +31,15 @@ export interface InvestTradeRequest {
   asset: string
   direction: MoveDirection
   amount: bigint
+}
+
+/**
+ * The most one buy burns: the Wallet bridge's limit per burn, up to the public withdrawal limit,
+ * which the burn holds every withdrawal to at a dollar a token. `cap` unread leaves the public one.
+ */
+export function buyCap(cap: bigint | undefined): bigint {
+  const publicLimit = BigInt(PUBLIC_TX_LIMIT_USD) * 10n ** BigInt(DEFAULT_DECIMALS)
+  return cap !== undefined && cap < publicLimit ? cap : publicLimit
 }
 
 /** `1` for 100 basis points, `0.5` for 50: a slippage as the percent a sentence names. */
@@ -70,99 +80,85 @@ export function selectInvestTradeProblem(
 export interface InvestOrderRow {
   side: TradeSide
   title: string
-  /** What the order waits on, how long it still takes, or how it ended. */
+  /** How long the order still takes, why it has not run, or how it ended. */
   detail: string
-  /** Set while the order waits for the price: the words that lead `detail`. */
-  waiting?: string
-  /** What the order lands, signed, or what it burned while nothing has landed. */
+  /** What the order burned. */
+  burned: string
+  /** What the order lands, unsigned: its deposit, or its quote while `estimate`. */
+  landed?: string
+  /** `landed` is the quote: the route has not run. */
+  estimate?: true
+  /** What the row shows: `landed` as a credit or an estimate, else `burned`. */
   amount: string
-  /** What the order burned, beside what it lands. */
-  spent?: string
   /** Whether the order still runs. */
   open: boolean
 }
 
 /**
  * One order's row. A buy lands the asset for dollars, and a sale dollars for the asset: until the
- * route has run the row shows the quote, then what the deposit landed. An order that waits, failed
- * or was sent back shows what it burned. `percent`: the trade's slippage, as a sentence names it.
+ * route has run the row estimates what it lands from the quote, then credits what the deposit
+ * landed. An order that has not run, failed or was sent back shows what it burned.
  */
 export function investOrderRow({
   move,
   state,
   asset,
   eta,
-  percent,
 }: {
   move: Pick<MoveRecord, "phase" | "direction" | "amount" | "quote" | "deposit" | "recoveredTo">
   state: MoveState
   asset: { symbol: string; decimals: number }
   eta?: SavingsMoveEta
-  percent?: string
 }): InvestOrderRow {
   const side = tradeSide(move.direction)
   const { symbol } = asset
   const units = (amount: bigint) => assetFigure(amount, asset.decimals, symbol)
+  const figure = side === "buy" ? units : usdAtomicFloor
   const burned = side === "buy" ? usdAtomicFloor(move.amount) : units(move.amount)
-  const lands = move.deposit?.amount ?? move.quote?.conversionOut
-  const landed =
-    lands === undefined ? undefined : side === "buy" ? units(lands) : usdAtomicFloor(lands)
-  const credit =
-    landed === undefined
-      ? { amount: burned }
-      : { amount: fmt(copy.credit, { amount: landed }), spent: burned }
+  const deposited = move.deposit?.amount
+  const quoted = move.quote?.conversionOut
+  const lands =
+    deposited !== undefined
+      ? { landed: figure(deposited), amount: fmt(copy.credit, { amount: figure(deposited) }) }
+      : quoted !== undefined
+      ? {
+          landed: figure(quoted),
+          estimate: true as const,
+          amount: fmt(copy.estimate, { amount: figure(quoted) }),
+        }
+      : { amount: burned }
+  const row = (title: string, detail: string, open: boolean, landing = false) => ({
+    side,
+    title,
+    detail,
+    burned,
+    ...(landing ? lands : { amount: burned }),
+    open,
+  })
   const status = savingsMoveStatus(move, state)
   switch (status?.kind) {
     case undefined:
-      return {
-        side,
-        title: fmt(copy.done[side], { symbol }),
-        detail: copy.finished,
-        ...credit,
-        open: false,
-      }
+      return row(fmt(copy.done[side], { symbol }), copy.finished, false, true)
     case "moving":
-      return {
-        side,
-        title: fmt(copy.open[side], { symbol }),
-        detail: eta ? savingsEtaCopy(eta) : copy.usual,
-        ...credit,
-        open: true,
-      }
+      return row(
+        fmt(copy.open[side], { symbol }),
+        eta ? savingsEtaCopy(eta) : copy.usual,
+        true,
+        true,
+      )
     case "delayed":
-      return {
-        side,
-        title: fmt(copy.open[side], { symbol }),
-        waiting: copy.waiting,
-        detail: fmt(copy.waitingBody, { symbol, percent: percent ?? "1" }),
-        amount: burned,
-        open: true,
-      }
+      return row(fmt(copy.open[side], { symbol }), copy.unrun, true)
     case "recovered":
-      return {
-        side,
-        title: fmt(copy.undone[side], { symbol }),
-        detail: move.recoveredTo
+      return row(
+        fmt(copy.undone[side], { symbol }),
+        move.recoveredTo
           ? fmt(copy.recovered, { amount: burned, address: shortL1Addr(move.recoveredTo) })
           : copy.finished,
-        amount: burned,
-        open: false,
-      }
+        false,
+      )
     case "failed":
-      return {
-        side,
-        title: fmt(copy.undone[side], { symbol }),
-        detail: copy.failed,
-        amount: burned,
-        open: false,
-      }
+      return row(fmt(copy.undone[side], { symbol }), copy.failed, false)
     case "stranded":
-      return {
-        side,
-        title: fmt(copy.undone[side], { symbol }),
-        detail: copy.stranded,
-        amount: burned,
-        open: false,
-      }
+      return row(fmt(copy.undone[side], { symbol }), copy.stranded, false)
   }
 }

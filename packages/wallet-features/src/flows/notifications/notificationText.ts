@@ -1,4 +1,5 @@
 /** The words of a bell entry, from its `about`. */
+import orderCopy from "../../invest/InvestOrders/InvestOrders.copy"
 import { formatUnits, parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
@@ -118,12 +119,21 @@ const savingsOf = ({
 }: {
   item: BridgeActivityItem
   move?: BurnMove
-}): { direction: MoveDirection; value?: string; intoHoldingId?: string } | undefined =>
-  item.kind === "bridge.withdrawal" ? item.record.skyMove ?? move : undefined
+}):
+  | { direction: MoveDirection; value?: string; intoHoldingId?: string; trade?: true }
+  | undefined => (item.kind === "bridge.withdrawal" ? item.record.skyMove ?? move : undefined)
 
 /** A swap stays in Savings, so it is not named a move to Main. */
-const savingsLabel = (savings: { direction: MoveDirection; intoHoldingId?: string }) =>
-  savings.intoHoldingId === undefined ? savingsMoveLabel(savings.direction) : copy.bridge.switching
+const savingsLabel = (savings: {
+  direction: MoveDirection
+  intoHoldingId?: string
+  trade?: true
+}) =>
+  savings.trade
+    ? orderCopy.bell[savings.direction]
+    : savings.intoHoldingId === undefined
+    ? savingsMoveLabel(savings.direction)
+    : copy.bridge.switching
 
 const bridgeOutOf = (item: BridgeActivityItem) =>
   item.kind === "bridge.withdrawal" ? item.record.bridgeOut : undefined
@@ -138,7 +148,7 @@ function bridgeAmount(
 ): string {
   const { item } = about
   const savings = savingsOf(about)
-  if (savings?.direction === "out")
+  if (savings?.direction === "out" && !savings.trade)
     return savings.value === undefined ? copy.bridge.fromSavings : dollars(BigInt(savings.value))
   if (item.kind === "bridge.withdrawal") {
     const { amount, tokenDecimals } = item.record
@@ -239,6 +249,8 @@ function bridgeEnded(
       : savings
       ? done
         ? savingsLabel(savings)
+        : savings.trade
+        ? orderCopy.bellFailed
         : copy.bridge.moveFailed
       : item.kind === "bridge.withdrawal"
       ? fmt(recovered ? copy.bridge.recovered : done ? copy.bridge.complete : copy.bridge.failed, {

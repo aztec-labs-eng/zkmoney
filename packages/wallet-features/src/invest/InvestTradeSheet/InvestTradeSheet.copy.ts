@@ -8,8 +8,7 @@ export default {
     from: "Wallet",
     to: "Invest",
     arrival: "{symbol} arrives in Invest in {eta}, at the price when your order runs.",
-    waits:
-      "If the price moves more than {percent}% against you first, the order waits and nothing is bought.",
+    waits: "If the price moves more than {percent}% against you first, nothing is bought.",
     confirm: "Buy {symbol}",
     working: "Buying {symbol}…",
   },
@@ -20,8 +19,7 @@ export default {
     from: "Invest",
     to: "Wallet",
     arrival: "Money arrives in Wallet in {eta}, at the price when your order runs.",
-    waits:
-      "If the price moves more than {percent}% against you first, the order waits and nothing is sold.",
+    waits: "If the price moves more than {percent}% against you first, nothing is sold.",
     confirm: "Sell {symbol}",
     working: "Selling {symbol}…",
   },
@@ -33,10 +31,10 @@ export default {
   noFigure: "--",
   overspent: "You have {available}. Enter a lower amount.",
   limit: "One order takes up to {limit}. Enter a lower amount.",
-  feeNotCovered: "Enter more than the {fee} fee.",
-  feeOverAmount: "Enter more than the fee.",
+  feeNotCovered: "Enter more than the {fee} network fee.",
+  feeOverAmount: "Enter more than the network fee.",
   unquoted: "We couldn't price this order. Nothing was sent.",
-  fee: "Fee",
+  fee: "Network fee",
   /** An amount of the asset beside what it is worth in dollars. */
   priced: "{amount} ({usd})",
   receives: "You receive",

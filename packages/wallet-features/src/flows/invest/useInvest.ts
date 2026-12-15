@@ -1,11 +1,11 @@
 import {
   UNREAD,
-  selectInvestIds,
   selectInvestTokens,
   type After,
   type InvestLine,
   type ReadonlyStore,
   type Session,
+  type SpotAsset,
 } from "@obsidion/front-core/headless"
 import { useAfter, useStore } from "@obsidion/front-core/react"
 
@@ -43,12 +43,17 @@ export function useInvestTokens({
   return useStore(moveCommands ? page.chain.spotHoldings : UNREAD, selectInvestTokens)
 }
 
-/** The id of each investing asset; undefined for a visitor and until read. */
-export function useInvestIds({
+/**
+ * Every investing asset the deployment reads, shown on Invest or not, so a past order keeps its
+ * words; undefined for a visitor and until read.
+ */
+export function useSpotAssets({
   moveCommands,
   page,
-}: Pick<Session, "moveCommands" | "page">): ReadonlySet<string> | undefined {
-  return useStore(moveCommands ? page.chain.spotHoldings : UNREAD, selectInvestIds)
+}: Pick<Session, "moveCommands" | "page">): readonly SpotAsset[] | undefined {
+  return useStore(moveCommands ? page.chain.spotAssets : UNREAD, (assets) =>
+    assets.status === "ready" ? assets.value : undefined,
+  )
 }
 
 declare module "@obsidion/front-core/headless" {

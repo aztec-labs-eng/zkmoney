@@ -1,9 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
 import type { Lookup, MoveQuote, MoveRecord, MoveState } from "@obsidion/front-core/headless"
+import { PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
 import { fmt } from "../../../src/fmt"
 import { assetFigure, usdAtomicFloor } from "../../../src/format"
 import {
+  buyCap,
   investOrderRow,
   selectInvestTradeProblem,
   slippagePercent,
@@ -22,7 +24,8 @@ describe("selectInvestTradeProblem", () => {
     available: bigint | undefined,
     quote: Lookup<MoveQuote> = answered,
     tipsOf: (error: unknown) => bigint | undefined = noTips,
-  ) => selectInvestTradeProblem({ amount, available, cap: CAP }, quote, tipsOf)
+    cap: bigint | null = CAP,
+  ) => selectInvestTradeProblem({ amount, available, cap: cap ?? undefined }, quote, tipsOf)
 
   it.each([
     ["an amount the balance and the limit cover", problem(E18, 2n * E18), undefined],
@@ -41,12 +44,6 @@ describe("selectInvestTradeProblem", () => {
   })
 })
 
-it("limits nothing while the limit is unread: the burn checks it again", () => {
-  const quote: Lookup<MoveQuote> = { status: "waiting", late: false }
-  const input = { amount: CAP + 1n, available: 5n * E18, cap: undefined }
-  expect(selectInvestTradeProblem(input, quote, () => undefined)).toBeUndefined()
-})
-
 describe("slippagePercent", () => {
   it.each([
     [100, "1"],
@@ -58,48 +55,67 @@ describe("slippagePercent", () => {
   })
 })
 
+describe("buyCap", () => {
+  const publicLimit = BigInt(PUBLIC_TX_LIMIT_USD) * E18
+  it.each([
+    ["the bridge's limit under the public one", publicLimit - 1n, publicLimit - 1n],
+    ["the public limit under the bridge's", publicLimit + 1n, publicLimit],
+    ["the public limit while the bridge's is unread", undefined, publicLimit],
+  ])("takes %s", (_name, cap, most) => {
+    expect(buyCap(cap)).toBe(most)
+  })
+})
+
 describe("investOrderRow", () => {
   const asset = { symbol: "ETH", decimals: 18 }
+  const eth = assetFigure(E18 / 20n, 18, "ETH")
   const buy = {
     phase: "burned",
     direction: "in",
     amount: 100n * E18,
     quote: { conversionOut: E18 / 20n },
   } as unknown as MoveRecord
-  const row = (state: MoveState, move: MoveRecord = buy) =>
-    investOrderRow({ move, state, asset, percent: "1" })
+  const row = (state: MoveState, move: MoveRecord = buy) => investOrderRow({ move, state, asset })
 
-  it("names a running buy by the asset it lands, never as a Savings move", () => {
-    expect(row({ kind: "pending" })).toMatchObject({
+  it("estimates what a running buy lands from its quote, never as a credit", () => {
+    expect(row({ kind: "pending" })).toEqual({
       side: "buy",
       title: fmt(copy.open.buy, asset),
       detail: copy.usual,
-      amount: fmt(copy.credit, { amount: assetFigure(E18 / 20n, 18, "ETH") }),
-      spent: usdAtomicFloor(100n * E18),
+      burned: usdAtomicFloor(100n * E18),
+      landed: eth,
+      estimate: true,
+      amount: fmt(copy.estimate, { amount: eth }),
       open: true,
     })
   })
 
-  it("says a delayed order waits for the price, at the trade's slippage", () => {
+  it("says only that a dropped order has not run, and shows what it burned", () => {
     const delayed = row({ kind: "delayed", reason: "relayerDropped", dropped: true })
-    expect(delayed).toMatchObject({
-      waiting: copy.waiting,
-      detail: fmt(copy.waitingBody, { symbol: "ETH", percent: "1" }),
+    expect(delayed).toEqual({
+      side: "buy",
+      title: fmt(copy.open.buy, asset),
+      detail: copy.unrun,
+      burned: usdAtomicFloor(100n * E18),
       amount: usdAtomicFloor(100n * E18),
       open: true,
     })
   })
 
-  it("credits a finished sale in dollars", () => {
+  it("credits a finished sale with the dollars its deposit landed", () => {
     const sale = {
       phase: "claimed",
       direction: "out",
       amount: E18 / 20n,
+      quote: { conversionOut: 71n * E18 },
       deposit: { amount: 70n * E18 },
     } as unknown as MoveRecord
-    expect(row({ kind: "done" }, sale)).toMatchObject({
+    expect(row({ kind: "done" }, sale)).toEqual({
       side: "sell",
       title: fmt(copy.done.sell, asset),
+      detail: copy.finished,
+      burned: eth,
+      landed: usdAtomicFloor(70n * E18),
       amount: fmt(copy.credit, { amount: usdAtomicFloor(70n * E18) }),
       open: false,
     })

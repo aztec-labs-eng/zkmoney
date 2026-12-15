@@ -28,6 +28,7 @@ const landedMoves = (records: readonly MoveRecord[], since: number) =>
       move.phase === "claimed" &&
       move.quote !== undefined &&
       move.intoHoldingId === undefined &&
+      !move.trade &&
       move.endTime !== undefined &&
       move.endTime >= since,
   )
