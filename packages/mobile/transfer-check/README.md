@@ -32,7 +32,7 @@ See [internal-docs/mobile/transfer-check.md](../../../internal-docs/mobile/trans
 
 3. Build and install the Android app as usual (`packages/mobile/scripts/bootstrap.sh <env> --android`).
 
-When the app leaves the screen, `TransferCheckJob` runs in an isolated `:check` process (skipping React Native startup via `plugins/withCheckProcess.js`) and posts notifications on the `Activity` channel (`zkm-activity`). Follow logs with `adb logcat -s WalletTransferCheck:I`.
+When the app leaves the screen, `TransferCheckJob` runs a minute later in an isolated `:check` process (skipping React Native startup via `plugins/withCheckProcess.js`) and again at the pace that Settings' "Check for payments" picked (every 20 minutes, hour, or 3 hours; every hour by default), posting notifications on the `Activity` channel (`zkm-activity`). Follow logs with `adb logcat -s WalletTransferCheck:I`.
 
 ## Run the parity test
 
@@ -89,7 +89,7 @@ The app remembers each event it posted by its id, so it never posts one twice. A
 
 The iOS app runs a background app refresh task (`TransferCheck.swift` in `packages/mobile/modules/wallet-engine/ios`). The page exports the bundle, as [the phones' check](#the-phones-check) says. The app saves it in a file that iOS lets the task read from the first unlock after a restart, and asks once to post notifications.
 
-iOS decides when the task runs, from how often the person opens the app, and often hours apart. It never runs the task on the simulator, or for an app swiped away in the app switcher.
+The task asks iOS to run it no sooner than Settings' "Check for payments" says: 20 minutes, an hour or 3 hours after the last run started or the app last left the screen, and an hour until Settings picks. iOS decides when the task runs, from how often the person opens the app, and often hours apart. It never runs the task on the simulator, or for an app swiped away in the app switcher.
 
 ### Build
 

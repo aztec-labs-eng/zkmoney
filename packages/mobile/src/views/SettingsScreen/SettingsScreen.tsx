@@ -13,6 +13,15 @@ const X_URL = "https://x.com/zk_money"
 
 const THEMES: readonly ThemeChoice[] = ["system", "light", "dark"]
 
+/** TEST ONLY: how often, in minutes, the background check for payments may run. */
+const CHECK_EVERY = [20, 60, 180] as const
+
+/** TEST ONLY: the native module's background check interval. */
+export interface CheckPace {
+  checkEvery(): number
+  setCheckEvery(minutes: number): void
+}
+
 /**
  * TEST ONLY: whether a server's silent pushes wake the app to check for payments
  * (TransferCheck.swift).
@@ -24,9 +33,10 @@ export interface BackgroundChecks {
 
 /**
  * Settings: the account's @tag, then the look, whether the phone shows a payment while the person is
- * away, whether a server wakes the app to check for payments (a test build's), Hide balance, the
- * usage data the phone shares and whether Face ID or a fingerprint opens the wallet, and what the
- * app and the network are, with the web's links, the Terms and the Privacy Policy.
+ * away, whether a server wakes the app to check for payments (a test build's) and how often the
+ * phone checks for payments then, Hide balance, the usage data the phone shares and whether Face ID
+ * or a fingerprint opens the wallet, and what the app and the network are, with the web's links,
+ * the Terms and the Privacy Policy.
  */
 export function SettingsScreen({
   tag,
@@ -41,6 +51,7 @@ export function SettingsScreen({
   onUnlock,
   showingWork,
   backgroundChecks,
+  checkPace,
   network,
   app,
   pageBuild,
@@ -66,6 +77,8 @@ export function SettingsScreen({
   showingWork?: ShowingWork
   /** TEST ONLY: whether a server's silent pushes wake the app. Absent, no switch shows. */
   backgroundChecks?: BackgroundChecks
+  /** TEST ONLY: how often the phone checks for payments while the app is away. Absent: no choice shows. */
+  checkPace?: CheckPace
   /** The network the wallet page runs on, once it has said. */
   network?: string
   /** The app's version and build number. */
@@ -97,10 +110,11 @@ export function SettingsScreen({
           }))}
         />
       </Section>
-      {(showingWork || backgroundChecks) && (
+      {(showingWork || backgroundChecks || checkPace) && (
         <Section label={copy.notifications}>
           {showingWork && <ShowingWorkSwitch showingWork={showingWork} platform={platform} />}
           {backgroundChecks && <BackgroundChecksSwitch checks={backgroundChecks} />}
+          {checkPace && <CheckEveryGroup pace={checkPace} />}
         </Section>
       )}
       <Section label={copy.privacy}>
@@ -195,6 +209,30 @@ function BackgroundChecksSwitch({ checks }: { checks: BackgroundChecks }) {
       />
       <Text variant="caption" tone="secondary">
         {copy.backgroundChecksNote}
+      </Text>
+    </>
+  )
+}
+
+/** TEST ONLY: how often the phone checks for payments while the app is away. */
+function CheckEveryGroup({ pace }: { pace: CheckPace }) {
+  const [every, setEvery] = useState(() => pace.checkEvery())
+  return (
+    <>
+      <SettingsGroup
+        title={copy.checkEvery}
+        rows={CHECK_EVERY.map((minutes) => ({
+          kind: "choice",
+          label: copy.checkEveryChoices[minutes],
+          checked: every === minutes,
+          onPress: () => {
+            pace.setCheckEvery(minutes)
+            setEvery(minutes)
+          },
+        }))}
+      />
+      <Text variant="caption" tone="secondary">
+        {copy.checkEveryNote}
       </Text>
     </>
   )

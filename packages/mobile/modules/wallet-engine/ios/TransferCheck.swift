@@ -67,6 +67,16 @@ enum TransferCheck {
     (id: UUID, started: Date, done: (UIBackgroundFetchResult) -> Void)?
   /// The active work task, cancelled if iOS expires the background run.
   @MainActor private static var work: Task<Void, Never>?
+  /// Where Settings' "Check for payments" pace is kept.
+  private static let everyKey = "transferCheckTest.everyMinutes"
+  private static let defaultEvery = 60
+
+  /// How long after a run starts, or the app leaves the screen, to ask iOS for the next run, in
+  /// minutes, as Settings picked.
+  static var every: Int {
+    get { (UserDefaults.standard.object(forKey: everyKey) as? Int) ?? defaultEvery }
+    set { UserDefaults.standard.set(newValue, forKey: everyKey) }
+  }
 
   static func register() {
     BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) { task in
@@ -98,10 +108,11 @@ enum TransferCheck {
     UserDefaults.standard.removeObject(forKey: "transferCheckTest.seen")
   }
 
-  /// Asks iOS for the next run, which it often starts hours later.
+  /// Asks iOS for the next run `every` minutes from now, replacing any earlier request. iOS often
+  /// starts it hours later.
   private static func schedule() {
     let request = BGAppRefreshTaskRequest(identifier: identifier)
-    request.earliestBeginDate = Date(timeIntervalSinceNow: 5 * 60)
+    request.earliestBeginDate = Date(timeIntervalSinceNow: TimeInterval(every) * 60)
     do {
       try BGTaskScheduler.shared.submit(request)
       log.notice("[background] task scheduled")

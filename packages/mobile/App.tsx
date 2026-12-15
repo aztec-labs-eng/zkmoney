@@ -185,6 +185,7 @@ function App() {
           askEarly={!left}
           showingWork={showingWork}
           backgroundChecks={backgroundChecks}
+          checkPace={demo ? undefined : WalletEngine}
           paymentProgress={paymentProgress}
           demo={{
             open: () => {

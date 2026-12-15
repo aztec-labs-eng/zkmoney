@@ -20,6 +20,11 @@ export const copy = {
   backgroundChecks: "Check for payments while away",
   backgroundChecksNote:
     "A zk.money server asks iOS to wake zk.money a few times an hour to check for payments and notify you. The server gets this iPhone's push token and IP address, not your account.",
+  /** TEST ONLY: how often the phone checks for payments while the app is away. */
+  checkEvery: "Check for payments",
+  checkEveryChoices: { 20: "Every 20 minutes", 60: "Every hour", 180: "Every 3 hours" },
+  checkEveryNote:
+    "How often your phone checks for payments, deposits and withdrawals while zk.money is in the background. Checking more often uses more battery. Your phone may still check less often.",
   privacy: "Privacy",
   hideBalance: "Hide balance",
   usageData: "Share usage data",
