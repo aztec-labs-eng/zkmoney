@@ -35,6 +35,8 @@ import copy from "@obsidion/wallet-features/notifications/notifications.copy"
 const QUIET_MS = 5_000
 /** Wait before retrying an export whose L1 read failed so Ethereum checks recover automatically. */
 const L1_RETRY_MS = 10_000
+/** Cap on exponential backoff while L1 stays unreachable. */
+const L1_RETRY_MAX_MS = 5 * 60_000
 /**
  * L1 blocks to overlap behind the current head so a sweep or withdrawal release that landed
  * between the foreground tracker's last L1 poll and this export is not skipped (~13 min on L1).
@@ -103,8 +105,10 @@ async function l1Inputs(deps: TransferCheckDeps) {
   for (const deposit of own) {
     if (!deposit.rescanFrom) continue
     const rescan = Number(deposit.rescanFrom)
-    if (Number.isFinite(rescan) && rescan >= floorBlock && rescan < l1FromBlock) {
-      l1FromBlock = rescan
+    if (!Number.isFinite(rescan)) continue
+    const bounded = Math.max(floorBlock, rescan)
+    if (bounded < l1FromBlock) {
+      l1FromBlock = bounded
     }
   }
   // Already-claimed or spent deposit message keys so the overlapped L1 scan never re-notifies a
@@ -170,7 +174,9 @@ export function exportTransferChecks(deps: TransferCheckDeps): () => void {
   let pending = new Map<string, { preTag: PreTag; tag: SiloedTag }>()
   let quiet: ReturnType<typeof setTimeout> | undefined
   let l1Retry: ReturnType<typeof setTimeout> | undefined
+  let l1RetryDelay = L1_RETRY_MS
   let exporting = false
+  let exported = false
   let rerun = false
   let stopped = false
   let lastL1: Awaited<ReturnType<typeof l1Inputs>> | undefined
@@ -238,23 +244,28 @@ export function exportTransferChecks(deps: TransferCheckDeps): () => void {
       secret,
       next: highest >= 0 ? highest + 1 : lowest,
     }))
-    const secret = await deps.account.getEncryptionSecret()
-    const book = (await bestEffort("unknown", deps.contacts())) ?? []
     const resolvedL1 = await l1
     if (resolvedL1) {
       lastL1 = resolvedL1
+      l1RetryDelay = L1_RETRY_MS
       clearTimeout(l1Retry)
       l1Retry = undefined
-      if (deps.lastL1Store) {
+      if (!stopped && deps.lastL1Store) {
         void bestEffort("unknown", deps.lastL1Store.set(JSON.stringify(resolvedL1)))
       }
     } else {
       if (!lastL1) lastL1 = await loadPersistedL1()
       if (!stopped) {
         clearTimeout(l1Retry)
-        l1Retry = setTimeout(() => void bestEffort("unknown", runExport()), L1_RETRY_MS)
+        const delay = l1RetryDelay
+        l1RetryDelay = Math.min(l1RetryDelay * 2, L1_RETRY_MAX_MS)
+        l1Retry = setTimeout(() => void bestEffort("unknown", runExport()), delay)
       }
+      if (probes.length === 0 && exported) return
     }
+    if (stopped) return
+    const secret = await deps.account.getEncryptionSecret()
+    const book = (await bestEffort("unknown", deps.contacts())) ?? []
     const bundle = {
       nodeUrl: deps.nodeUrl,
       nodeApiKey: deps.nodeApiKey,
@@ -276,6 +287,7 @@ export function exportTransferChecks(deps: TransferCheckDeps): () => void {
     }
     if (stopped) return
     await handler.postMessage({ kind: "transferCheckBundle", body: JSON.stringify(bundle) })
+    exported = true
   }
 
   const computeTag = deps.computeTag ?? compute
@@ -296,6 +308,8 @@ export function exportTransferChecks(deps: TransferCheckDeps): () => void {
   SiloedTag.compute = wrapped
   return () => {
     stopped = true
+    exported = false
+    l1RetryDelay = L1_RETRY_MS
     lastL1 = undefined
     clearTimeout(quiet)
     clearTimeout(l1Retry)

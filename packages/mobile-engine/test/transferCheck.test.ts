@@ -241,4 +241,80 @@ describe("exportTransferChecks", () => {
       stop2()
     }
   })
+
+  it("backs off L1 retries without reposting an unchanged bundle while L1 stays down", async () => {
+    let l1Calls = 0
+    let failL1 = true
+    const { deps, token } = makeDeps({
+      l1Head: async () => {
+        l1Calls += 1
+        if (failL1) throw new Error("L1 offline")
+        return 2_000n
+      },
+      deposits: async () => [],
+    })
+    const stop = exportTransferChecks(deps)
+    try {
+      const secret = new AppTaggingSecret(new Fr(10n), token, AppTaggingSecretKind.UNCONSTRAINED)
+      await SiloedTag.compute({ extendedSecret: secret, index: 0 })
+      await vi.advanceTimersByTimeAsync(5_000)
+
+      // First export posts L2-only bundle and schedules retry at 10s.
+      expect(posted).toHaveLength(1)
+      expect(l1Calls).toBe(1)
+
+      // 10s retry fails: next delay backs off to 20s and does not repost the unchanged bundle.
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(l1Calls).toBe(2)
+      expect(posted).toHaveLength(1)
+
+      // Another 10s passes: still waiting on the 20s backoff.
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(l1Calls).toBe(2)
+      expect(posted).toHaveLength(1)
+
+      // Remaining 10s completes the 20s backoff; L1 recovers and posts the fresh bundle.
+      failL1 = false
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(l1Calls).toBe(3)
+      expect(posted).toHaveLength(2)
+      const recovered = JSON.parse(posted[1]!.body!) as Record<string, unknown>
+      expect(recovered.l1FromBlock).toBe(1_937)
+    } finally {
+      stop()
+    }
+  })
+
+  it("clamps rescanFrom older than 10,000 blocks to the 10,000-block floor", async () => {
+    const { deps, token } = makeDeps({
+      l1Head: async () => 20_000n,
+      deposits: async () => [
+        {
+          sipaAddress: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          recipientL2Address: new AztecAddress(new Fr(0x5678n)).toString(),
+          messageSecret: "0x01",
+          recipientHash: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          recoveryAddress: "0xcccccccccccccccccccccccccccccccccccccccc",
+          l1ChainId: 1,
+          amountAtomic: "0",
+          tokenSymbol: "USDC",
+          phase: "claimed",
+          startTime: 0,
+          rescanFrom: "100",
+        },
+      ],
+    })
+    const stop = exportTransferChecks(deps)
+    try {
+      const secret = new AppTaggingSecret(new Fr(11n), token, AppTaggingSecretKind.UNCONSTRAINED)
+      await SiloedTag.compute({ extendedSecret: secret, index: 0 })
+      await vi.advanceTimersByTimeAsync(5_000)
+
+      expect(posted).toHaveLength(1)
+      const bundle = JSON.parse(posted[0]!.body!) as Record<string, unknown>
+      expect(bundle.l1FromBlock).toBe(10_001)
+    } finally {
+      stop()
+    }
+  })
 })
