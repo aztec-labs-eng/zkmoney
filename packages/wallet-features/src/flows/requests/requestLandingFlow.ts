@@ -14,6 +14,7 @@ import {
   type DepositTokenFacts,
   type Page,
   type PageChainCore,
+  type PaidClaims,
   type ReadonlyStore,
   type RegistryTagResolution,
   type RequestInlinePacket,
@@ -33,6 +34,7 @@ import {
   signedInLandingTransition,
   type AccountlessPanel,
   type AccountlessPanelEvent,
+  type Claim,
   type RequestWay,
   type RequestWayEvent,
   type SignedInLanding,
@@ -230,6 +232,8 @@ export interface RequestReports {
 export interface AccountlessLandingDeps extends AccountlessRequestDeps {
   page: AccountlessRequestDeps["page"] & Page
   reports?: RequestReports
+  /** What this device told requesters it paid: the page's unless a test replaces it. */
+  claims?: PaidClaims
 }
 
 export interface AccountlessRequestFlow {
@@ -245,6 +249,8 @@ export interface AccountlessRequestFlow {
   back(): void
   /** The payer paid by the way on screen: the requester hears so, and it reads paid at once. */
   sent(): void
+  /** Says again that the payer paid, for a requester who may not have heard. */
+  remind(): void
 }
 
 /** The packet's payee, token and amount, or why the payer can't pay it. */
@@ -318,6 +324,7 @@ export function openAccountlessRequestFlow(deps: AccountlessLandingDeps): Accoun
   const reports: RequestReports = deps.reports ?? {
     paidAnotherWay: (report, method) => reportPaidAnotherWay(page, report, method),
   }
+  const claims = deps.claims ?? page.paidClaims
   const state = memoryStore<AccountlessPanel>({ kind: "loading" })
   const dispatch = (event: AccountlessPanelEvent) =>
     state.set(accountlessPanelTransition(state.get(), event))
@@ -325,6 +332,21 @@ export function openAccountlessRequestFlow(deps: AccountlessLandingDeps): Accoun
   const dispatchWay = (event: RequestWayEvent) => way.set(requestWayTransition(way.get(), event))
   let attempt: Promise<AccountlessPanel> | undefined
   let shown: AbortSignal | undefined
+  /** Tells the requester the payer paid by `method`, and keeps the claim on this device. */
+  const claim = async (method: number): Promise<Claim> => {
+    const { requestId, requesterTag, networkId } = packet
+    // A Receive code names no network: it is the payer page's own, the rollup the tab verified.
+    const network = networkId || (await deps.rollupAddress())
+    await reports.paidAnotherWay({ requestId, requesterTag, networkId: network }, method)
+    const at = page.now()
+    await bestEffort("unknown", claims.save({ requestId, method, at }))
+    return { method, at }
+  }
+  const restore = async (signal: AbortSignal) => {
+    const saved = await claims.get(packet.requestId)
+    if (saved && !signal.aborted)
+      dispatchWay({ type: "claimed", claim: { method: saved.method, at: saved.at } })
+  }
   const follow = () => {
     const resolving = (attempt ??= resolvePanel(deps))
     const signal = shown
@@ -340,6 +362,7 @@ export function openAccountlessRequestFlow(deps: AccountlessLandingDeps): Accoun
     start(signal) {
       shown = signal
       follow()
+      void bestEffort("unknown", restore(signal))
     },
     retry() {
       attempt = undefined
@@ -352,13 +375,19 @@ export function openAccountlessRequestFlow(deps: AccountlessLandingDeps): Accoun
       if (now.step !== "method" || now.report.kind === "sending") return
       const signal = shown
       dispatchWay({ type: "reporting" })
-      const { requestId, requesterTag, networkId } = packet
-      const send = (network: string) =>
-        reports.paidAnotherWay({ requestId, requesterTag, networkId: network }, now.method)
-      // A Receive code names no network: it is the payer page's own, the rollup the tab verified.
-      void (networkId ? send(networkId) : deps.rollupAddress().then(send)).then(
-        () => !signal?.aborted && dispatchWay({ type: "reported" }),
+      void claim(now.method).then(
+        (said) => !signal?.aborted && dispatchWay({ type: "reported", claim: said }),
         (error: unknown) => !signal?.aborted && dispatchWay({ type: "reportFailed", error }),
+      )
+    },
+    remind() {
+      const now = way.get()
+      if (now.step !== "sent" || now.remind?.kind === "sending") return
+      const signal = shown
+      dispatchWay({ type: "reminding" })
+      void claim(now.claim.method).then(
+        (said) => !signal?.aborted && dispatchWay({ type: "reminded", claim: said }),
+        (error: unknown) => !signal?.aborted && dispatchWay({ type: "remindFailed", error }),
       )
     },
   }

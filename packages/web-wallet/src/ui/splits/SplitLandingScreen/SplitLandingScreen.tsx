@@ -79,6 +79,7 @@ import requestCopy from "@obsidion/wallet-features/requests/RequestLandingScreen
 import copy from "@obsidion/wallet-features/splits/SplitLandingScreen/SplitLandingScreen.copy"
 import { useCountryName } from "../../parts/hooks"
 import paid from "../../requests/paidPage.module.css"
+import { PaidClaimNote } from "../../requests/PaidClaimNote/PaidClaimNote"
 import styles from "./SplitLandingScreen.module.css"
 
 interface LandingProps {
@@ -503,6 +504,15 @@ function SplitLanding({
                 note={requestCopy.onlyYouSee}
               />
             </div>
+            {state.claim && (
+              <PaidClaimNote
+                tag={tag}
+                at={state.claim.at}
+                waiting={!split.cancelled && split.shares[state.share]?.state === "owed"}
+                {...(state.remind && { remind: state.remind })}
+                onRemind={flow.remind}
+              />
+            )}
             {accountFoot && <div className={paid.foot}>{accountFoot}</div>}
           </div>
         )

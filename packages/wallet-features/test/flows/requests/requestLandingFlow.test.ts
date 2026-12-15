@@ -3,7 +3,11 @@
 import type { PublicClient } from "viem"
 import { WalletError } from "@obsidion/core/errors"
 import {
+  createPaidClaims,
   encodeRequestInline,
+  memoryBackend,
+  openDatabase,
+  type PaidClaims,
   type RegistryTagResolution,
   type RequestInlinePacket,
 } from "@obsidion/front-core/headless"
@@ -21,7 +25,7 @@ import {
   type SignedInHandOff,
   type RequestReports,
 } from "../../../src/flows/requests/requestLandingFlow"
-import type { RequestReport } from "../../../src/flows/requests/requestReports"
+import { REMIND_AFTER_MS, type RequestReport } from "../../../src/flows/requests/requestReports"
 import { requesterMismatch } from "../../../src/requests/accountlessRequestErrors"
 
 const ROLLUP = "0xrollup"
@@ -60,11 +64,17 @@ function landingPage(status: RegistryTagResolution["status"] = "resolved") {
     now: () => NOW,
     loaders: {},
     platform: {},
+    paidClaims: createPaidClaims({ db: openDatabase(memoryBackend()) }),
   } as unknown as AccountlessLandingDeps["page"]
 }
 
 /** An accountless landing whose each payee resolve is held until the test answers or fails it. */
-function accountless(packet = packetFor(), standing = false, reports?: RequestReports) {
+function accountless(
+  packet = packetFor(),
+  standing = false,
+  reports?: RequestReports,
+  claims?: PaidClaims,
+) {
   const resolves: { answer(r: AccountlessResolveResult): void; fail(e: unknown): void }[] = []
   const resolveRequest = (() =>
     new Promise((answer, fail) =>
@@ -79,6 +89,7 @@ function accountless(packet = packetFor(), standing = false, reports?: RequestRe
     acceptedTokens: async () => [],
     resolveRequest,
     ...(reports && { reports }),
+    ...(claims && { claims }),
   })
   return { flow, resolves }
 }
@@ -246,7 +257,7 @@ describe("an accountless payer who paid another way", () => {
     expect(flow.way.get()).toMatchObject({ step: "method", report: { kind: "sending" } })
     reported[0]!.answer()
     await settle()
-    expect(flow.way.get()).toEqual({ step: "sent" })
+    expect(flow.way.get()).toEqual({ step: "sent", claim: { method: 2, at: NOW } })
   })
 
   it("reports a Receive code's payment on the page's own network, since the code names none", async () => {
@@ -258,7 +269,7 @@ describe("an accountless payer who paid another way", () => {
     flow.payMethod(2)
     flow.sent()
     await settle()
-    expect(flow.way.get()).toEqual({ step: "sent" })
+    expect(flow.way.get()).toEqual({ step: "sent", claim: { method: 2, at: NOW } })
   })
 
   it("keeps the payer on the way's page when the report fails, to send it again", async () => {
@@ -280,7 +291,37 @@ describe("an accountless payer who paid another way", () => {
     refuse = false
     flow.sent()
     await settle()
-    expect(flow.way.get()).toEqual({ step: "sent" })
+    expect(flow.way.get()).toEqual({ step: "sent", claim: { method: 2, at: NOW } })
+  })
+})
+
+describe("an accountless payer who said they paid", () => {
+  it("opens on the paid page again, and says it again an hour later", async () => {
+    const claims = createPaidClaims({ db: openDatabase(memoryBackend()) })
+    const { requestId } = packetFor()
+    const at = NOW - REMIND_AFTER_MS
+    await claims.save({ requestId, method: 2, at })
+    const reported: { method: number; answer(): void }[] = []
+    const { flow } = accountless(
+      packetFor(),
+      false,
+      {
+        paidAnotherWay: (_report, method) =>
+          new Promise((answer) => reported.push({ method, answer: () => answer() })),
+      },
+      claims,
+    )
+    flow.start(new AbortController().signal)
+    await settle()
+    expect(flow.way.get()).toEqual({ step: "sent", claim: { method: 2, at } })
+    flow.remind()
+    flow.remind()
+    await settle()
+    expect(reported.map((r) => r.method)).toEqual([2])
+    reported[0]!.answer()
+    await settle()
+    expect(flow.way.get()).toEqual({ step: "sent", claim: { method: 2, at: NOW } })
+    expect(await claims.get(requestId)).toEqual({ requestId, method: 2, at: NOW })
   })
 })
 

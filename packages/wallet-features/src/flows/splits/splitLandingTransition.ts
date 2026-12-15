@@ -5,7 +5,7 @@
 import type { RequestInlinePacket, Split } from "@obsidion/front-core/headless"
 import type { PayProblem } from "../../requests/payProblem"
 import type { AccountlessResolveResult } from "../requests/accountlessRequest"
-import type { Report } from "../requests/requestLandingTransition"
+import type { Claim, Report } from "../requests/requestLandingTransition"
 import { splitPicker, type SentShare } from "./splitLanding"
 
 /**
@@ -29,7 +29,11 @@ export type SplitLanding =
   | { step: "account"; share: number }
   /** Paying share `share` by the requester's way `method`. */
   | { step: "method"; share: number; method: number; report: Report }
-  | { step: "paid"; share: number }
+  /**
+   * Share `share` paid. `claim`: the payer said they paid it another way, and the requester
+   * confirms it; `remind` is saying it again.
+   */
+  | { step: "paid"; share: number; claim?: Claim; remind?: Report }
   /**
    * The list took share `share` for a signed-in payer without asking, so they go on to pay it from
    * their balance, in Home's pay sheet.
@@ -49,7 +53,12 @@ export type SplitLandingEvent =
   | { type: "method"; method: number }
   | { type: "reporting" }
   | { type: "reportFailed"; error: unknown }
-  | { type: "reported" }
+  | { type: "reported"; claim: Claim }
+  /** This device said earlier that it paid share `share`: the link opens on it paid. */
+  | { type: "claimed"; share: number; claim: Claim }
+  | { type: "reminding" }
+  | { type: "remindFailed"; error: unknown }
+  | { type: "reminded"; claim: Claim }
 
 export function splitLandingTransition(s: SplitLanding, e: SplitLandingEvent): SplitLanding {
   switch (e.type) {
@@ -100,7 +109,23 @@ export function splitLandingTransition(s: SplitLanding, e: SplitLandingEvent): S
         : s
     case "reported":
       return s.step === "method" && s.report.kind === "sending"
-        ? { step: "paid", share: s.share }
+        ? { step: "paid", share: s.share, claim: e.claim }
+        : s
+    case "claimed":
+      return s.step === "pick" || (s.step === "route" && !s.crypto)
+        ? { step: "paid", share: e.share, claim: e.claim }
+        : s
+    case "reminding":
+      return s.step === "paid" && s.claim && s.remind?.kind !== "sending"
+        ? { ...s, remind: { kind: "sending" } }
+        : s
+    case "remindFailed":
+      return s.step === "paid" && s.remind?.kind === "sending"
+        ? { ...s, remind: { kind: "failed", error: e.error } }
+        : s
+    case "reminded":
+      return s.step === "paid" && s.remind?.kind === "sending"
+        ? { step: "paid", share: s.share, claim: e.claim }
         : s
   }
 }

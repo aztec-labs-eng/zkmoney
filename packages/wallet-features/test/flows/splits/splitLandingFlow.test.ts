@@ -6,7 +6,11 @@
 import type { PublicClient } from "viem"
 import { WalletError } from "@obsidion/core/errors"
 import {
+  createPaidClaims,
+  memoryBackend,
+  openDatabase,
   splitShareRequestId,
+  type PaidClaims,
   type RequestInlinePacket,
   type Split,
 } from "@obsidion/front-core/headless"
@@ -25,6 +29,7 @@ import {
 } from "../../../src/flows/splits/splitLandingFlow"
 import { splitLandingStep } from "../../../src/flows/splits/splitLandingTransition"
 import type { ShareReport } from "../../../src/flows/splits/splitReports"
+import { REMIND_AFTER_MS } from "../../../src/flows/requests/requestReports"
 
 const ROLLUP = "0xrollup"
 const L2_TOKEN = `0x${"1b".repeat(32)}`
@@ -66,6 +71,7 @@ const landingPage = () =>
     now: () => NOW,
     loaders: {},
     platform: {},
+    paidClaims: createPaidClaims({ db: openDatabase(memoryBackend()) }),
   } as unknown as SplitLandingDeps["page"])
 
 interface Held<T> {
@@ -81,6 +87,7 @@ function landing({
   sentShare = null,
   reports,
   split = () => SPLIT,
+  claims,
 }: {
   signedIn?: boolean
   payer?: string
@@ -88,6 +95,8 @@ function landing({
   sentShare?: number | null | "unknown"
   reports?: ShareReports
   split?: () => Split
+  /** What this device said it paid before the link opened. */
+  claims?: PaidClaims
 } = {}) {
   const paying: number[] = []
   const resolves: { packet: RequestInlinePacket; answer(r: AccountlessResolveResult): void }[] = []
@@ -111,6 +120,7 @@ function landing({
         depositAddress: hold("address") as ShareReports["depositAddress"],
         paidAnotherWay: hold("method") as ShareReports["paidAnotherWay"],
       },
+      ...(claims && { claims }),
     },
     () => ({
       split: split(),
@@ -458,7 +468,45 @@ describe("paying another way", () => {
     expect(flow.state.get()).toMatchObject({ step: "method", report: { kind: "sending" } })
     sent[0]!.answer()
     await settle()
-    expect(flow.state.get()).toEqual({ step: "paid", share: 0 })
+    expect(flow.state.get()).toEqual({ step: "paid", share: 0, claim: { method: 2, at: NOW } })
+  })
+
+  it("opens again on the share this device said it paid, and says it again an hour later", async () => {
+    const claims = createPaidClaims({ db: openDatabase(memoryBackend()) })
+    const requestId = splitShareRequestId(SEED, 0)
+    await claims.save({ requestId, method: 2, at: NOW - REMIND_AFTER_MS })
+    const { flow, sent } = landing({ claims })
+    await settle()
+    const claim = { method: 2, at: NOW - REMIND_AFTER_MS }
+    expect(flow.state.get()).toEqual({ step: "paid", share: 0, claim })
+    flow.remind()
+    flow.remind()
+    expect(flow.state.get()).toEqual({ step: "paid", share: 0, claim, remind: { kind: "sending" } })
+    await settle()
+    expect(sent.map((s) => s.input)).toEqual([
+      {
+        report: { seed: SEED, share: 0, requesterTag: "honktheg00se", networkId: ROLLUP },
+        method: 2,
+      },
+    ])
+    sent[0]!.answer()
+    await settle()
+    expect(flow.state.get()).toEqual({ step: "paid", share: 0, claim: { method: 2, at: NOW } })
+    expect(await claims.get(requestId)).toEqual({ requestId, method: 2, at: NOW })
+  })
+
+  it("leaves a claimed share the requester confirmed to the list, and sends nothing again", async () => {
+    const claims = createPaidClaims({ db: openDatabase(memoryBackend()) })
+    await claims.save({ requestId: splitShareRequestId(SEED, 0), method: 2, at: 0 })
+    const confirmed = {
+      ...SPLIT,
+      shares: SPLIT.shares.map((s, i) => (i === 0 ? { ...s, state: "paidOutside" as const } : s)),
+    }
+    const { flow, sent } = landing({ claims, split: () => confirmed })
+    await settle()
+    expect(flow.state.get()).toEqual({ step: "pick" })
+    flow.remind()
+    expect(sent).toEqual([])
   })
 
   it("keeps the payer on the way's page when the report fails, to send it again", async () => {

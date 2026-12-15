@@ -9,6 +9,7 @@ import { createConfig } from "wagmi"
 import { QueryClient } from "@tanstack/react-query"
 import {
   createFpcRefuelCursors,
+  createPaidClaims,
   createPageWallet,
   createProver,
   createTurn,
@@ -424,6 +425,7 @@ export function testPage(
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
     fpcRefuel: never("fpcRefuel"),
     fpcRefuelCursors: createFpcRefuelCursors({ db: testCore().database }),
+    paidClaims: createPaidClaims({ db: testCore().database }),
   }
   return page
 }

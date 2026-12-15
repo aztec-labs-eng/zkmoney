@@ -9,15 +9,21 @@ import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { bytesToHex } from "viem"
+import { bytesToHex, hexToBytes } from "viem"
 import {
+  createPaidClaims,
+  memoryBackend,
   memoryStore,
+  openDatabase,
+  splitShareRequestId,
+  type PaidClaims,
   type RecordSet,
   type Session,
   type Split,
   type SplitRecord,
   type Transaction,
 } from "@obsidion/front-core"
+import requestCopy from "@obsidion/wallet-features/requests/RequestLandingScreen/RequestLandingScreen.copy"
 import copy from "@obsidion/wallet-features/splits/SplitLandingScreen/SplitLandingScreen.copy"
 import { fmt } from "../../../src/lib/fmt"
 import { seedOnboarded, setIdentity } from "../../support/identity"
@@ -103,12 +109,14 @@ async function open(
     held,
     published = true,
     arrives = null,
+    claims,
   }: {
     split?: Split
     account?: boolean
     held?: RecordSet<SplitRecord>
     published?: boolean
     arrives?: Split | null
+    claims?: PaidClaims
   } = {},
 ) {
   const session: Session = openTestSession()
@@ -125,6 +133,7 @@ async function open(
       splitArrivalOf: testQuery()<[string], Split | null>("splitArrival", {
         load: async () => arrives,
       }),
+      ...(claims && { paidClaims: claims }),
     },
   })
   Object.defineProperty(session, "reads", {
@@ -273,4 +282,17 @@ it("opens a visitor on the ways to pay where the list names nobody, with no way 
   expect(text).toContain(copy.howToPay)
   expect(text).not.toContain("honk")
   expect(back()).toBeNull()
+})
+
+it("opens a visitor's claimed share as waiting for the requester, with Remind an hour on", async () => {
+  const claims = createPaidClaims({ db: openDatabase(memoryBackend()) })
+  const requestId = splitShareRequestId(hexToBytes(SEED), 1)
+  await claims.save({ requestId, method: 0, at: Date.now() - 2 * 60 * 60_000 })
+  await open({}, { account: false, claims })
+  await act(async () => {})
+  expect(landing().dataset.step).toBe("paid")
+  expect(find("paid-claim")?.textContent).toContain(
+    fmt(requestCopy.waitingConfirm, { tag: "honk" }),
+  )
+  expect(button(fmt(requestCopy.remind, { tag: "honk" }))).toBeDefined()
 })

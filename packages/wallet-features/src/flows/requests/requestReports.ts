@@ -51,3 +51,9 @@ export function reportPaidAnotherWay(
     }),
   )
 }
+
+/** How long a payer waits after saying they paid before they can say it again. */
+export const REMIND_AFTER_MS = 60 * 60_000
+
+/** Whether a payer who last said they paid at `at` can remind the requester at `now`. */
+export const remindable = (at: number, now: number): boolean => now - at >= REMIND_AFTER_MS
