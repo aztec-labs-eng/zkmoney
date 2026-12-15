@@ -465,6 +465,32 @@ export function paymentNotice(
 }
 
 /**
+ * When a "sent" notice ends, or none when the notice does not depend on the clock. Matches
+ * `paymentNotice` so views schedule no timer for paylinks, in-flight claims, or unconfirmed runs.
+ */
+export function noticeUntil(payment: EnginePayment | undefined): number | undefined {
+  if (!payment || payment.kind === "cancelPaylink") return undefined
+  const timed =
+    (payment.step === "sent" &&
+      payment.kind !== "claimPaylink" &&
+      payment.kind !== "createPaylink") ||
+    (payment.kind === "claimPaylink" && payment.step === "settled" && payment.inBlock)
+  return timed ? payment.since + SENT_NOTE_MS : undefined
+}
+
+/**
+ * The stable identity of a payment's outcome notice (`sent` or `failed`), shared by haptics and
+ * VoiceOver so each outcome plays and speaks once even if its words change later.
+ */
+function outcomeKey(
+  payment: EnginePayment | undefined,
+  notice: PaymentNotice | undefined,
+): string | undefined {
+  if (!payment || (notice?.kind !== "sent" && notice?.kind !== "failed")) return undefined
+  return `${notice.kind}:${payment.operationId ?? `${payment.kind}@${payment.since}`}`
+}
+
+/**
  * The haptic the payment notice plays as it turns to a payment's outcome: success once the node has
  * it, failure once it failed. Its key names the outcome and the payment, so each plays once.
  */
@@ -472,10 +498,44 @@ export function noticeHaptic(
   payment: EnginePayment | undefined,
   notice: PaymentNotice | undefined,
 ): { key: string; haptic: "success" | "failure" } | undefined {
-  if (!payment || (notice?.kind !== "sent" && notice?.kind !== "failed")) return undefined
-  return {
-    key: `${notice.kind}:${payment.operationId ?? `${payment.kind}@${payment.since}`}`,
-    haptic: notice.kind === "sent" ? "success" : "failure",
+  const key = outcomeKey(payment, notice)
+  if (!key || (notice?.kind !== "sent" && notice?.kind !== "failed")) return undefined
+  return { key, haptic: notice.kind === "sent" ? "success" : "failure" }
+}
+
+/**
+ * The key of a payment outcome VoiceOver speaks (`sent` or `failed`), keyed on the payment itself
+ * rather than formatted wallet names.
+ */
+export function noticeVoiceKey(
+  payment: EnginePayment | undefined,
+  notice: PaymentNotice | undefined,
+): string | undefined {
+  return outcomeKey(payment, notice)
+}
+
+/** The key of a dropped payment VoiceOver speaks, independent of saved wallet names. */
+export function droppedVoiceKey(dropped: EngineAccount["dropped"]): string | undefined {
+  if (!dropped) return undefined
+  return `dropped:${dropped.kind}:${dropped.amount}:${dropped.tag ?? dropped.address ?? ""}:${
+    dropped.requestId ?? ""
+  }`
+}
+
+/**
+ * Tracks what one mounted `PaymentVoice` has already spoken: returns true once for each new key,
+ * including the key present at mount, and resets once the key clears.
+ */
+export function hearOnce() {
+  let last: string | undefined
+  return (key: string | undefined): boolean => {
+    if (key === undefined) {
+      last = undefined
+      return false
+    }
+    if (key === last) return false
+    last = key
+    return true
   }
 }
 

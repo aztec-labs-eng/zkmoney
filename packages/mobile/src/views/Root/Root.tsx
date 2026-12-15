@@ -1264,7 +1264,7 @@ export function Root({
         }
       </Shell>
       {sheets}
-      {!page.notice && (
+      {!page.welcome && !page.notice && (
         <PaymentVoice
           payment={payment}
           dropped={account?.dropped}

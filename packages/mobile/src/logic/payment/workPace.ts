@@ -202,7 +202,7 @@ export function createWorkPace(native: WorkPaceNative): WorkPace {
 export interface WorkTiming {
   /**
    * The payment's words, and `since`, when its step began by the payment's own clock
-   * (`EnginePayment.since`), which Wallet's ring also runs from.
+   * (`EnginePayment.since`), which the payment notice's ring also runs from.
    */
   saw(words: LiveNotificationCopy | null, since?: number): void
   provedPart(): void

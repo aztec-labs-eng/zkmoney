@@ -4,18 +4,21 @@ import type {
   EngineFailure,
   EngineL1Wallet,
 } from "@obsidion/mobile-engine/protocol"
-import { useEffect, useReducer } from "react"
+import { useEffect, useReducer, useState } from "react"
 import { AccessibilityInfo } from "react-native"
 import { Button, Notice, NoteLine, useHaptic } from "@obsidion/mobile-ds"
 import { fill, sentences } from "../../logic/fill/fill"
 import {
-  droppedNotice,
-  noticeHaptic,
   atNode,
+  droppedNotice,
+  droppedVoiceKey,
+  hearOnce,
+  noticeHaptic,
+  noticeUntil,
+  noticeVoiceKey,
   payeeOf,
   paymentNotice,
   retryOf,
-  SENT_NOTE_MS,
   type EnginePayment,
   type PaymentNotice as Said,
 } from "../../logic/payment/payment"
@@ -70,7 +73,7 @@ export function PaymentNotice({
   onClaimAgain,
   onMoveAgain,
 }: Props) {
-  const filling = paymentProgress && payment?.step === "proving" && !paused
+  const filling = open && paymentProgress && payment?.step === "proving" && !paused
   useTick(!!filling)
   const { notice, lost, now } = useNotices(payment, dropped, activity, paused)
   // Played only while its page shows: under a sheet, a page or the scanner it takes the payment
@@ -117,8 +120,8 @@ export function PaymentVoice({
   paused,
 }: Pick<Props, "payment" | "dropped" | "activity" | "l1Wallets" | "paused">) {
   const { notice, lost } = useNotices(payment, dropped, activity, paused)
-  useHeard(notice, l1Wallets)
-  useHeard(lost, l1Wallets)
+  useHeard(notice, noticeVoiceKey(payment, notice), l1Wallets)
+  useHeard(lost, droppedVoiceKey(dropped), l1Wallets)
   return null
 }
 
@@ -129,10 +132,7 @@ function useNotices(
   activity: EngineActivity | undefined,
   paused: boolean,
 ) {
-  // A send's note shows once the node has it, and a claim's once a block has it.
-  const noted =
-    payment?.step === "sent" || (payment?.kind === "claimPaylink" && payment.step === "settled")
-  const now = useNow(noted ? payment.since + SENT_NOTE_MS : undefined)
+  const now = useNow(noticeUntil(payment))
   return {
     notice: paymentNotice(payment, activity, paused, now),
     lost: droppedNotice(dropped),
@@ -140,16 +140,18 @@ function useNotices(
   }
 }
 
-/** Says a result, a failure or a dropped payment as it comes. */
-function useHeard(notice: Said | undefined, l1Wallets: readonly EngineL1Wallet[] | undefined) {
+/** Says a result, a failure or a dropped payment once per key, even if its words change later. */
+function useHeard(
+  notice: Said | undefined,
+  key: string | undefined,
+  l1Wallets: readonly EngineL1Wallet[] | undefined,
+) {
+  const [hears] = useState(hearOnce)
   const words = notice && wordsOf(notice, l1Wallets)
-  const heard =
-    words && (notice.kind === "sent" || notice.kind === "failed" || notice.kind === "dropped")
-      ? sentences(words.title, words.body)
-      : undefined
+  const heard = key && words ? sentences(words.title, words.body) : undefined
   useEffect(() => {
-    if (heard) AccessibilityInfo.announceForAccessibility(heard)
-  }, [heard])
+    if (hears(key) && heard) AccessibilityInfo.announceForAccessibility(heard)
+  }, [hears, key, heard])
 }
 
 /**
