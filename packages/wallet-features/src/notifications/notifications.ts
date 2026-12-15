@@ -198,8 +198,8 @@ export function notificationSources(
         !registrations.failed &&
         requestsLoaded &&
         (directory.hydrated || directory.failed) &&
-        bugReports.loaded &&
-        !bugReports.failed &&
+        // A fixed report rings whatever its age, so a failed read only delays it and holds no toast.
+        (bugReports.loaded || bugReports.failed) &&
         identity.loaded &&
         started,
     }),

@@ -123,11 +123,14 @@ describe("the bell's sources", () => {
     expect(await read(true, true)).toMatchObject({ loaded: true, contactTags: new Set() })
   })
 
-  it.each<[string, RecordSet<BugReport>]>([
-    ["unread", { records: [], loaded: false, failed: false }],
-    ["failed", { records: [], loaded: true, failed: true }],
-  ])("are not loaded while the bug reports are %s", async (_, bugReports) => {
-    expect((await sourcesOf([], MOVING, false, [], true, undefined, bugReports)).loaded).toBe(false)
+  it.each<[string, RecordSet<BugReport>, boolean]>([
+    ["unread", { records: [], loaded: false, failed: false }, false],
+    ["failed on the first read", { records: [], loaded: false, failed: true }, true],
+    ["failed on a re-read", { records: [], loaded: true, failed: true }, true],
+  ])("are loaded or not while the bug reports are %s", async (_, bugReports, loaded) => {
+    expect((await sourcesOf([], MOVING, false, [], true, undefined, bugReports)).loaded).toBe(
+      loaded,
+    )
   })
 
   it("are loaded when a saved backup add cannot be read, and list no backup add", async () => {
