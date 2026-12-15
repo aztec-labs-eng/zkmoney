@@ -3,6 +3,7 @@ import { GradientText } from "@obsidion/web-ds"
 import { Modal } from "../../Modal"
 import { CornerButton } from "../CornerButton/CornerButton"
 import flowStyles from "../flow.module.css"
+import { SheetHeader } from "../../SheetHeader/SheetHeader"
 import styles from "./FlowCard.module.css"
 
 /**
@@ -40,16 +41,15 @@ export function FlowCard({
     <Modal variant="bare" label={label} className={cls.filter(Boolean).join(" ")} onClose={onClose}>
       {title ? (
         <div className={flowStyles.bar}>
-          {onBack && <CornerButton kind="back" onClick={onBack} />}
-          {titleAside ? (
-            <div className={styles.barHead}>
-              <h2 className={styles.barTitle}>{title}</h2>
-              {titleAside}
-            </div>
-          ) : (
-            <h2 className={styles.barTitle}>{title}</h2>
-          )}
-          <CornerButton kind="close" onClick={onClose} />
+          <SheetHeader
+            align="start"
+            corner
+            title={<span className={styles.barTitle}>{title}</span>}
+            lineHeight={30}
+            aside={titleAside}
+            onBack={onBack}
+            onClose={onClose}
+          />
         </div>
       ) : (
         <>

@@ -20,6 +20,8 @@ export default {
   copied: "Copied",
   cancel: "Cancel request",
   paidCount: "{paid} of {count} paid",
+  /** A split's feed row: how many paid, then the time. */
+  paidCountAt: "{paid} of {count} paid · {time}",
   paidOfOwed: "{paid} of {owed}",
   everyonePaid: "Everyone’s paid",
   fullyPaid: "Anyone who opens the link now sees it’s fully paid.",
@@ -31,12 +33,13 @@ export default {
   saysPaidAmount: "Says they paid {amount} by {method}",
   saysPaidAnotherWay: "Says they paid another way",
   confirm: "Confirm",
+  anyoneCanPay: "Anyone can pay with the link",
   openPlace: "1 more person can pay with the link",
   openPlaces: "{count} more people can pay with the link",
   someone: "Someone",
   notSent: "The request didn't reach their wallet",
   sendAgain: "Send again",
-  confirmTitle: "Did {name}’s payment arrive?",
+  confirmTitle: "Did the payment arrive?",
   confirmBody:
     "{name} says they sent {amount} by {method}. We can’t see bank payments, so check your bank app before you confirm.",
   confirmBodyApp:
@@ -45,7 +48,6 @@ export default {
     "{name} says they sent {amount} another way. We can’t see these payments, so check before you confirm.",
   from: "From",
   amount: "Amount",
-  reference: "Reference",
   paidInto: "Paid into",
   notYet: "Not yet",
   yesArrived: "Yes, it arrived",
@@ -55,6 +57,5 @@ export default {
   keep: "Keep",
   cancelFailed: "Your request wasn't cancelled. Try again.",
   cancelled: "You cancelled this request.",
-  missing: "This split isn't on this device yet.",
   close: "Close",
 } as const

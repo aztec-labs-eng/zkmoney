@@ -8,6 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read # scheduled-deploy.yml's digest reads the previous successful run
   contents: read
   id-token: write
 

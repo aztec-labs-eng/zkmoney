@@ -21,7 +21,7 @@ import {
   type SwapQuote,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
-import { withdrawalsTo } from "@obsidion/wallet-features/withdraw/addressFacts"
+import { withdrawalsTo } from "@obsidion/wallet-features/addressFacts"
 import { ETHERFI_RECEIVE_ASSETS } from "@obsidion/wallet-features/withdraw/etherfi"
 import { withdrawalReceiveAssets } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import type { SwapCommit } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"

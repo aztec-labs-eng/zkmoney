@@ -28,7 +28,7 @@ final class PasskeyCreator {
       throw Refused(errorDescription: "this build cannot ask iOS for a passkey")
     }
     let named = try Creation(ask)
-    let made: (answer: String, credential: Data)?
+    let made: PasskeyPrompt.Asked?
     do {
       made = try await PasskeyPrompt(window: window).create(
         userName: named.userName, userHandle: named.userHandle, for: request)
@@ -39,7 +39,8 @@ final class PasskeyCreator {
       return Self.unverifiedDomain
     }
     guard let made else { return "null" }
-    leave.made(made.credential, for: approval)
+    leave.made(made.credential, onSecurityKey: made.onSecurityKey, for: approval)
+    if made.onSecurityKey { SecurityKeyPasskeys.remember(made.credential) }
     return made.answer
   }
 
@@ -48,14 +49,15 @@ final class PasskeyCreator {
   /// the window it is in by then.
   func read(_ ask: String, in window: () -> UIWindow?) async throws -> String {
     let named = try? JSONDecoder().decode(Read.self, from: Data(ask.utf8))
-    let created = try await leave.read(
+    let (created, onSecurityKey) = try await leave.read(
       named.flatMap { Data(base64url: $0.credentialId) },
       inFront: { UIApplication.shared.applicationState == .active },
       wait: { try await Task.sleep(for: .milliseconds(250)) })
     guard let request = PasskeyRequest.bundled, let window = window() else {
       throw Refused(errorDescription: "this build cannot ask iOS for a passkey")
     }
-    return try await PasskeyPrompt(window: window).read(created, for: request) ?? "null"
+    return try await PasskeyPrompt(window: window).read(
+      created, onSecurityKey: onSecurityKey, for: request) ?? "null"
   }
 
   /// What the page creates a passkey with: the name, and the handle it wrote, in hex.

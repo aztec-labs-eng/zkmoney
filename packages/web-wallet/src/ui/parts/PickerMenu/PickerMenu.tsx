@@ -9,6 +9,10 @@ export interface PickerChoices {
   items: readonly PickerItem[]
   selected?: string
   onPick: (id: string) => void
+  /** Unset, the menu has no search box. */
+  searchLabel?: string
+  /** False leaves focus on the trigger when the menu opens, instead of in the search box. */
+  focusSearch?: boolean
 }
 
 /**
@@ -24,6 +28,8 @@ export function PickerMenu({
   items,
   selected,
   onPick,
+  searchLabel,
+  focusSearch = true,
 }: PickerChoices & {
   anchor: RefObject<HTMLElement | null>
   trigger: RefObject<HTMLElement | null>
@@ -37,11 +43,13 @@ export function PickerMenu({
   usePickerDismiss(true, close.current, anchor, trigger)
   return (
     <div className={styles.hang}>
-      <div className={styles.menu}>
+      <div className={`zkm-menu-surface ${styles.menu}`}>
         <PickerList
           label={label}
           items={items}
           selected={selected}
+          searchLabel={searchLabel}
+          autoFocus={!!searchLabel && focusSearch && matchMedia("(hover: hover)").matches}
           onPick={(id) => {
             trigger.current?.focus()
             onPick(id)

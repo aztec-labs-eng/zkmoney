@@ -3,5 +3,5 @@ export default {
   title: "Not enough balance",
   lead: "You need {need} to add a backup passkey. You have {have}.",
   deposit: "Deposit",
-  add: "Add a backup passkey",
+  add: "Add backup passkey",
 } as const
