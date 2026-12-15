@@ -85,12 +85,17 @@ export interface SignInDeps {
 
 /** What the session's core reads of its page; the front's `SessionParts.page` holds more. */
 export interface CorePage extends Pick<Page, "now" | "pace"> {
-  config: { network: Network; holdings: readonly string[] | undefined }
+  config: {
+    network: Network
+    holdings: readonly string[] | undefined
+    /** The investing assets the wallet shows, in order. */
+    invest: readonly string[] | undefined
+  }
   /** The timing every Savings move shares. */
   savingsMoveTiming: SavingsMoveTimings
   /** The clock the Savings figure ticks on while it shows. */
   savingsEstimateClock: ReadonlyStore<number>
-  chain: Pick<ChainReads, "holdings" | "savingsPrices"> & {
+  chain: Pick<ChainReads, "holdings" | "savingsPrices" | "spotHoldings" | "spotAssets"> & {
     /** The withdrawal tracker's L1 readers; null where the pinned tuple has no withdrawal rails. */
     withdrawalRails(): Service<TrackerRails | null>
   }

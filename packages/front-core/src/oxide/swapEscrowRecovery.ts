@@ -9,15 +9,22 @@
  *     no code, in the same transaction. The signature carries a short deadline: it is submitted at once, and past the
  *     deadline it can no longer divert DAI that reaches the escrow later.
  *
- * Both write the record on confirmation. Pure over injected collaborators so the sequence is
- * testable without a wallet or RPC.
+ * Both write the record on confirmation, from what their tx logged: a run that logged no run writes
+ * nothing, and a recovery that a run after the release beat leaves the record the run's. Pure over
+ * injected collaborators so the sequence is testable without a wallet or RPC.
  */
 
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { Address, Hex } from "viem"
 import { escrowERC20RecoveryDigest } from "@obsidion/l1-contracts/escrow.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
-import type { SwapEscrowReader, SwapRecovery } from "@obsidion/sdk"
+import {
+  loggedBefore,
+  type SwapEscrowReader,
+  type SwapEscrowRecovery,
+  type SwapRecovery,
+  type WithdrawalFinalizationReader,
+} from "@obsidion/sdk"
 import { logger } from "../utils/logger"
 import { WalletError } from "../engine/errors"
 
@@ -25,7 +32,10 @@ import {
   escrowHeldToken,
   escrowLeg,
   escrowRecoverCall,
+  escrowRelease,
   escrowRunCall,
+  isBridgeRefund,
+  type EscrowLeg,
 } from "../core/services/bridge/escrowLeg"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
 import type { Withdrawals } from "../engine/withdrawals/withdrawals"
@@ -43,7 +53,9 @@ export interface SwapEscrowExitChannel {
 export interface SwapEscrowExitDeps {
   record: WithdrawalRecord
   channel: SwapEscrowExitChannel
-  reader: Pick<SwapEscrowReader, "tokenBalance" | "isDeployed">
+  reader: Pick<SwapEscrowReader, "tokenBalance" | "isDeployed" | "executedLog" | "logsIn">
+  /** Reads where the release logged when the record does not keep it yet. */
+  finalization?: Pick<WithdrawalFinalizationReader, "releaseIn">
   store: Pick<Withdrawals, "apply">
 }
 
@@ -71,17 +83,48 @@ function requireLeg(record: WithdrawalRecord) {
 }
 
 /**
- * Guard against an escrow that has already been emptied of `token`: `deployAndExecute` would no-op
- * and `recoverERC20` would revert, either way costing the user a wallet prompt for nothing.
+ * Guard against an escrow that holds no more than `floor` of `token`: `deployAndExecute` no-ops on
+ * a balance its tip uses up and `recoverERC20` reverts on none, either way costing the user a wallet
+ * prompt for nothing.
  */
 export async function requireFunded(
-  deps: Pick<SwapEscrowExitDeps, "reader">,
+  deps: { reader: Pick<SwapEscrowReader, "tokenBalance"> },
   escrow: Address,
   token: Address,
   ran = "This swap has already completed. The record will update shortly.",
+  floor = 0n,
 ): Promise<void> {
-  if ((await deps.reader.tokenBalance(token, escrow)) === 0n)
+  if ((await deps.reader.tokenBalance(token, escrow)) <= floor)
     throw new WalletError("withdraw.escrowRan", ran)
+}
+
+/**
+ * The first run after the record's release, which took what the release paid: what came later is
+ * someone else's. The release's place is the record's, else read from its release tx. Without it,
+ * the first run in the window counts, so an exit refuses rather than write over a run.
+ */
+async function releasedRun(
+  deps: Pick<SwapEscrowExitDeps, "reader" | "finalization">,
+  leg: EscrowLeg,
+  record: WithdrawalRecord,
+) {
+  const { l1TxHash, withdrawalId } = record
+  const release =
+    escrowRelease(record) ??
+    (l1TxHash && withdrawalId
+      ? await deps.finalization?.releaseIn?.(l1TxHash, withdrawalId)
+      : undefined)
+  return deps.reader.executedLog(leg.factory, leg.escrow, release)
+}
+
+/** Refuses an escrow that ran after the record's release, before any wallet prompt. */
+async function requireUnrun(
+  deps: Pick<SwapEscrowExitDeps, "reader" | "finalization">,
+  leg: EscrowLeg,
+  record: WithdrawalRecord,
+): Promise<void> {
+  if (await releasedRun(deps, leg, record))
+    throw new WalletError("withdraw.escrowRan", recordKey(record))
 }
 
 function recordKey(record: WithdrawalRecord): string {
@@ -97,7 +140,8 @@ export async function runSwapEscrowExecute(
 ): Promise<Hex> {
   const { record } = deps
   const leg = requireLeg(record)
-  await requireFunded(deps, leg.escrow, deps.dai)
+  await requireFunded(deps, leg.escrow, deps.dai, undefined, leg.relayerTip)
+  await requireUnrun(deps, leg, record)
   const call = escrowRunCall(leg)
 
   logger.log(`[swapEscrow] executing ${leg.escrow.slice(0, 10)}… (awaiting wallet signature)`)
@@ -106,6 +150,12 @@ export async function runSwapEscrowExecute(
   if (!(await deps.channel.waitForReceipt(hash))) {
     throw new WalletError("tx.failed", `swap transaction ${hash} reverted`)
   }
+  // A run that finds no more than its tip logs nothing, and one that another run beat took DAI
+  // that came later: either way the record is not this tx's.
+  const { executed } = await deps.reader.logsIn(hash, leg.factory, leg.escrow)
+  const first = executed && (await releasedRun(deps, leg, record))
+  if (!executed || (first && first.txHash.toLowerCase() !== executed.txHash.toLowerCase()))
+    throw new WalletError("withdraw.escrowRan", recordKey(record))
   await deps.store.apply(recordKey(record), {
     type: "patch",
     fields: {
@@ -127,7 +177,9 @@ export type EscrowRecoverySigning = Omit<SwapEscrowRecoveryDeps, "record" | "sto
  * not open `recoveryCommitment` (a guaranteed revert) or the escrow holds none of `token`.
  */
 export async function signEscrowRecovery(
-  deps: Omit<EscrowRecoverySigning, "channel" | "dai">,
+  deps: Omit<EscrowRecoverySigning, "channel" | "dai" | "reader"> & {
+    reader: Pick<SwapEscrowReader, "tokenBalance">
+  },
   escrow: Address,
   recoveryCommitment: Hex,
   token: Address,
@@ -159,11 +211,19 @@ export async function signEscrowRecovery(
   return { signature: await deps.signAccount(recovery.account, digest), nonce, deadline }
 }
 
-/** Send what the escrow holds to `target`, signed by the recovery account. */
-export async function runSwapEscrowRecovery(deps: SwapEscrowRecoveryDeps): Promise<Hex> {
+/**
+ * Send what the escrow holds to `target`, signed by the recovery account. Resolves to the escrow's
+ * `EscrowRecovered`: what moved, and where.
+ */
+export async function runSwapEscrowRecovery(
+  deps: SwapEscrowRecoveryDeps,
+): Promise<SwapEscrowRecovery> {
   const { record, recovery } = deps
   const leg = requireLeg(record)
   const token = escrowHeldToken(leg, record, deps.dai)
+  // Once the escrow ran, only a bridge's refund is the withdrawal's to take back.
+  const refund = isBridgeRefund(record)
+  if (!refund) await requireUnrun(deps, leg, record)
   const signed = await signEscrowRecovery(deps, leg.escrow, leg.recoveryCommitment, token)
   const call = escrowRecoverCall(leg, {
     deployed: await deps.reader.isDeployed(leg.escrow),
@@ -184,15 +244,22 @@ export async function runSwapEscrowRecovery(deps: SwapEscrowRecoveryDeps): Promi
   if (!(await deps.channel.waitForReceipt(hash))) {
     throw new WalletError("tx.failed", `recovery transaction ${hash} reverted`)
   }
-  await deps.store.apply(recordKey(record), {
-    type: "patch",
-    fields: {
-      phase: "recovered",
-      recoveryTxHash: hash,
-      recoveryTarget: deps.target,
-      reorgEpoch: record.reorgEpoch,
-    },
-  })
+  const { recovered } = await deps.reader.logsIn(hash, leg.factory, leg.escrow)
+  if (!recovered)
+    throw new WalletError("invariant", `recovery transaction ${hash} logged no recovery`)
+  // A run that landed first took what the release paid; this recovery took only what came after.
+  const ran = refund ? undefined : await releasedRun(deps, leg, record)
+  if (!ran || loggedBefore(recovered, ran)) {
+    await deps.store.apply(recordKey(record), {
+      type: "patch",
+      fields: {
+        phase: "recovered",
+        recoveryTxHash: hash,
+        recoveryTarget: deps.target,
+        reorgEpoch: record.reorgEpoch,
+      },
+    })
+  }
   logger.log(`[swapEscrow] recovered ${leg.escrow.slice(0, 10)}… in tx ${hash}`)
-  return hash
+  return recovered
 }

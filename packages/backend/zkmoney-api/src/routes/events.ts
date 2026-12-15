@@ -62,6 +62,8 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   "withdrawal_self_finalized",
   "withdrawal_swap_executed",
   "withdrawal_swap_recovered",
+  // A move into or out of Savings that landed: its direction and vault, never an amount.
+  "savings_move_completed",
   "deposit_sheet_opened",
   "deposit_address_shown",
   "address_resolve_started",
@@ -180,6 +182,7 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "onboarding_failed",
   "registration_deposit_opened",
   "name_sheet_opened",
+  "past_user_check",
   "name_route_chosen",
   "onboarding_handle_checked",
   "onboarding_account_created",
@@ -232,11 +235,13 @@ const DOCS_PAGES = [
   "trust",
   "privacy",
   "exit",
+  "upgrades",
   "glossary",
   "download",
   "desktop",
   "how-it-works",
   "run-an-enclave",
+  "run-a-relayer",
   "cli",
   "privacy-policy",
   "terms",
@@ -389,6 +394,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "faq_desktop",
     "faq_limits",
     "passkeys_docs",
+    "welcome_back_verify",
     "how_docs",
     "how_trust",
     "footer_get_started",
@@ -441,6 +447,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "registry_unanchored",
     "passkey_key_mismatch",
     "backup_envelope_failed",
+    // The mobile app's sign-in or sign-up, when iOS had not verified the passkey domain for the app.
+    "passkey_unverified",
     "unknown",
     // campaign_reserve_failed (launch-campaign-web, closed set — never free text).
     "taken",
@@ -526,6 +534,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   deposit_intent: BOOL,
   // docs_page_depth: the percent of the page's article shown so far.
   depth: enumOf("25", "50", "75", "100"),
+  // savings_move_completed: into Savings, or out of it to the wallet.
+  direction: enumOf("in", "out"),
   // docs_*: the docs page read, measured or searched from.
   doc: enumOf(...DOCS_PAGES),
   enclave_ms: INT,
@@ -644,6 +654,9 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // Whether onboarding_completed ended with a claimed tag; nameless wallets complete without one.
   named: BOOL,
   notes_used: INT,
+  // marketing_landing_view / marketing_cta_clicked on /welcome-back: the past-user paylinks' count
+  // as the page showed it (marketing-web pastUsers/offer.ts), `loading` before its first read.
+  offer: enumOf("left", "claimed", "unavailable", "loading"),
   // backup_place_chosen: how many places the picker offered.
   options: INT,
   // campaign_phone_help_* and onboarding_phone_handoff_*: the laptop's OS family, in
@@ -673,8 +686,9 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "declined",
     "stuck",
   ),
-  // campaign_landing_view: the plain landing vs the invite-redirect arrival.
-  page: enumOf("landing", "invite"),
+  // campaign_landing_view: the plain landing vs the invite-redirect arrival. marketing_landing_view:
+  // `welcome_back` on the past-user offer's page; the landing page sends none.
+  page: enumOf("landing", "invite", "welcome_back"),
   // campaign_wallet_handoff with transport=plain: why the link carries no sealed material.
   plain_reason: enumOf(
     "sign_in",
@@ -892,6 +906,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // backup_rotation_unreadable: the row marks funds held at its deposit address.
   unswept: BOOL,
   user_witgen_ms: INT,
+  // savings_move_completed: Sky's savings, or a vault by the profile's id.
+  vault: enumOf("sky", "steakhouse-usdc"),
   // campaign_landing_view / campaign_reserved: a page load reached from the in-app card's link
   // outside an app's browser, or a phone's page load reached from the laptop help card's link.
   // `try_anyway` is accepted for cached old pages only; no current page sends it.
@@ -1153,6 +1169,7 @@ const ATTRIBUTION = {
     "pay_page",
     "invite",
     "site",
+    "welcome_back",
     "none",
   ),
   source: enumOf(
@@ -1192,6 +1209,21 @@ export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
     // `entry` only on a ticket signup's passkey requests; a drawn Create wallet click sends none.
     onboarding_create_attempted: { attempt: enumOf("1", "2+"), entry: ENTRY, ...ATTRIBUTION },
     onboarding_tag_drawn: { shuffle: BOOL },
+    // The past-user check's end: how it ended, and whether it earned a paylink still unclaimed.
+    past_user_check: {
+      outcome: enumOf(
+        "passed",
+        "linked",
+        "claimed",
+        "none",
+        "not_found",
+        "blocked",
+        "unsigned",
+        "failed",
+      ),
+      link: BOOL,
+      ...ATTRIBUTION,
+    },
     onboarding_account_created: {
       mode: enumOf("create", "enter"),
       duration_ms: INT,

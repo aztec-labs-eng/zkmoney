@@ -73,9 +73,58 @@ export interface PageChainConfig
   optimismRpcUrl?: string
 }
 
+/**
+ * The largest request body the page's L1 transport sends. publicnode, the production L1 RPC,
+ * refuses a body over 1,000,000 bytes with a 503. This limit leaves 20% of room under that cap and
+ * still holds a full 1000-call balance multicall of about 450 KB.
+ */
+export const L1_REQUEST_BODY_LIMIT = 800_000
+
+const byteLength = (text: string) => new TextEncoder().encode(text).length
+
+/**
+ * `fetch` that sends a JSON-RPC batch over `L1_REQUEST_BODY_LIMIT` as several POSTs at once. The
+ * transport batches every call of a tick, so a sync pass's body passes 1 MB from about 850 deposit
+ * addresses. Calls stay in order, and a call larger than the limit goes alone. The answers return
+ * as one batch. A POST that fails, or answers with anything but a batch, stands for the whole
+ * batch, so the transport fails or retries every call as it would after one such POST.
+ */
+async function boundedBatchFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const body = init?.body
+  if (typeof body !== "string" || byteLength(body) <= L1_REQUEST_BODY_LIMIT)
+    return fetch(input, init)
+  const calls: unknown = JSON.parse(body)
+  if (!Array.isArray(calls)) return fetch(input, init)
+  const parts: string[][] = [[]]
+  // An encoded batch is `[`, the calls joined by `,`, and `]`.
+  let bytes = 2
+  for (const call of calls) {
+    const text = JSON.stringify(call)
+    const size = byteLength(text)
+    const part = parts[parts.length - 1]!
+    if (part.length && bytes + 1 + size > L1_REQUEST_BODY_LIMIT) {
+      parts.push([text])
+      bytes = 2 + size
+    } else {
+      bytes += size + (part.length ? 1 : 0)
+      part.push(text)
+    }
+  }
+  const responses = await Promise.all(
+    parts.map((part) => fetch(input, { ...init, body: `[${part.join(",")}]` })),
+  )
+  const refused = responses.find((response) => !response.ok)
+  if (refused) return refused
+  const answers = (await Promise.all(responses.map((response) => response.json()))) as unknown[]
+  const odd = answers.find((answer) => !Array.isArray(answer))
+  return new Response(JSON.stringify(odd ?? answers.flat()), {
+    headers: { "Content-Type": "application/json" },
+  })
+}
+
 /** The transport every L1 client of the page reads through. */
 export function l1Transport(config: Pick<PageChainConfig, "l1RpcUrl">) {
-  return http(config.l1RpcUrl, { timeout: 15_000, batch: true })
+  return http(config.l1RpcUrl, { timeout: 15_000, batch: true, fetchFn: boundedBatchFetch })
 }
 
 /** One L1 public client over the configured chain and RPC. */

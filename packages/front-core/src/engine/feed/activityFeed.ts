@@ -182,6 +182,8 @@ export interface FeedContext {
   holdingPrices?: ReadonlyMap<string, HoldingPrice>
   /** The holding a deposit swept on an L1 token lands in, by that token in lowercase. */
   savingsTokens?: ReadonlyMap<string, string>
+  /** The L1 token of each investing asset, in lowercase. */
+  investTokens?: ReadonlySet<string>
   /** The holdings are not known yet, so no swept deposit can be placed. */
   savingsUnknown?: boolean
   /** What the account holds on old versions. */
@@ -193,6 +195,11 @@ export interface FeedContext {
    * waiting there, which the Passkeys panel's check finds.
    */
   previousAccount?: string
+  /**
+   * The account is saved but not activated: the chain holds nothing of it yet, so the feed waits
+   * for its saved records only, not for the history scan or the Savings replay.
+   */
+  activating?: boolean
 }
 
 interface Base {
@@ -371,11 +378,11 @@ export interface Feed {
 
 const lower = (value: string) => value.toLowerCase()
 
-/** A request's amount. Rows from before `amountAtomic` carry only the dollar figure. */
-export function requestMoney(request: PaymentRequest): Money {
-  if (request.amountAtomic !== undefined && request.tokenDecimals !== undefined)
-    return { atomic: BigInt(request.amountAtomic), decimals: request.tokenDecimals }
-  return { atomic: BigInt(Math.round(request.amount * 100)), decimals: 2 }
+/** A stored request's or Receive code's amount, as the `Money` a view formats. */
+export function requestMoney(
+  request: Pick<PaymentRequest, "amountAtomic" | "tokenDecimals">,
+): Money {
+  return { atomic: BigInt(request.amountAtomic), decimals: request.tokenDecimals }
 }
 
 const isExpired = (request: PaymentRequest, now: number) =>
@@ -395,7 +402,9 @@ export function isFromNonContact(
   request: Pick<PaymentRequest, "direction" | "contactTag">,
   contactTags: ReadonlySet<string>,
 ): boolean {
-  return request.direction === "incoming" && !contactTags.has(request.contactTag.toLowerCase())
+  return (
+    request.direction === "incoming" && !contactTags.has(request.contactTag.trim().toLowerCase())
+  )
 }
 
 /** The inbox for requests from non-contacts: pending, unexpired, unpaid, newest first. */
@@ -890,6 +899,8 @@ export function arrivingFunds(input: {
   moves: readonly MoveRecord[]
   holdingPrices?: ReadonlyMap<string, HoldingPrice>
   savingsTokens?: ReadonlyMap<string, string>
+  /** The L1 token of each investing asset, in lowercase: a deposit on one credits no dollar balance. */
+  investTokens?: ReadonlySet<string>
   /** A deposit is held until its row can be placed: the balance rises late, never drops. */
   savingsUnknown?: boolean
   rows: readonly Transaction[]
@@ -938,6 +949,8 @@ export function arrivingFunds(input: {
     const upgrade = isAccountMoveSipa(record) || upgrades.has(lower(record.sipaAddress))
     const toPrevious = !!previous && lower(record.recipientL2Address ?? "") === previous
     if (!swept(record) || spent(record) || upgrade || toPrevious || input.savingsUnknown) continue
+    // An investing asset's units show in Invest once its balance holds them.
+    if (input.investTokens?.has(lower(record.tokenAddress ?? ""))) continue
     // A swept record reads as its row's token: a holding's shares, else Main's.
     const holdingId = input.savingsTokens?.get(lower(record.tokenAddress ?? ""))
     if (held(record, holdingId)) continue
@@ -1139,7 +1152,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       sources.bridgeIns.hydrated &&
       movesRead &&
       (ctx.contacts.hydrated || ctx.contacts.failed) &&
-      !sources.catchingUp,
+      (ctx.activating === true || !sources.catchingUp),
     requestsUnavailable: ctx.contacts.failed,
     oldVersionWithdrawalsUnread: sources.oldVersionWithdrawalsUnread === true,
     // The store, not the feed: the feed hides a deposit behind the burn that paid it.
@@ -1149,6 +1162,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       moves,
       holdingPrices: ctx.holdingPrices,
       savingsTokens: ctx.savingsTokens,
+      investTokens: ctx.investTokens,
       savingsUnknown: ctx.savingsUnknown,
       rows,
       balanceReadAt: ctx.balanceReadAt,
@@ -1162,7 +1176,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       items: holdingMoves.items
         .map((item) => ({ ...item, direction: item.move.direction }))
         .sort((a, b) => b.ts - a.ts),
-      hydrated: movesRead && (moves.length > 0 || sources.movesReplayed),
+      hydrated: movesRead && (moves.length > 0 || sources.movesReplayed || ctx.activating === true),
     },
     csv: {
       transactions: rows,
@@ -1210,16 +1224,11 @@ export function selectActivity<T extends Base & { kind?: string }>(
   return items.filter((item) => matchesFilter(item, filter))
 }
 
-/** Requests' boxes: the unpaid ones made by the user, those made to them, and the inbox count. */
-export function selectRequests(
-  feed: Feed,
-  nonContacts: number,
-): { sent: FeedItem[]; received: FeedItem[]; receivedCount: number } {
+/** Requests' boxes: the unpaid ones made by the user and those made to them by contacts. */
+export function selectRequests(feed: Feed): { sent: FeedItem[]; received: FeedItem[] } {
   const unpaid = feed.items.filter(isUnpaidRequest)
-  const received = unpaid.filter(isIncomingRequest)
   return {
     sent: unpaid.filter((item) => !isIncomingRequest(item)),
-    received,
-    receivedCount: received.length + nonContacts,
+    received: unpaid.filter(isIncomingRequest),
   }
 }

@@ -77,7 +77,11 @@ afterEach(() => {
 async function seeded(node: Node = noSplits) {
   const db = openDatabase(memoryBackend())
   const payments = memoryStore({ rows: [], deposits: [], loaded: true, failed: false })
-  const requests = createRequests({ db, payments: payments.readonly })
+  const requests = createRequests({
+    milestones: { reached: () => true },
+    db,
+    payments: payments.readonly,
+  })
   const splits = createSplits({ db })
   const wallet = later<unknown>("wallet")
   const contractService = later<unknown>("contractService")

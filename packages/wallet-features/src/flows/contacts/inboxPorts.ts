@@ -103,12 +103,12 @@ export function createRequestSenderPolicy(
   }
 }
 
-/** Receiver writes over the requests store, via the shared row mapping. */
+/** Receiver writes over the requests store, via the shared row mapping and within its budgets. */
 export function createRequestStoreWrites(store: Requests, now: () => number): RequestStoreWrites {
   return {
     findById: async (requestId: string) => (await store.get(requestId)) ?? null,
     addIncomingRequest: (input: IncomingRequestInput) =>
-      store.addIfAbsent(incomingRequestToRow(input, now())),
+      store.addIncoming(incomingRequestToRow(input, now())),
     decline: (requestId) => store.decline(requestId),
     // Dated by its send time, never ahead of this device's clock.
     claimPaidAnotherWay: (requestId, method, sentAt) =>

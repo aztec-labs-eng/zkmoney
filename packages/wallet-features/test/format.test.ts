@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
 import {
+  assetFigure,
   coinFigure,
   displayDecimals,
   requestAmountLabel,
   toCents,
   usdBalance,
+  usdCharge,
   usdFigure,
   usdFromCents,
 } from "../src/format"
@@ -36,6 +38,16 @@ describe("usdFromCents", () => {
   })
 })
 
+describe("usdCharge", () => {
+  it.each([
+    [123_456n, 4, "$12.34"],
+    [99n, 4, "<$0.01"],
+    [0n, 4, "$0.00"],
+  ])("truncates %s to cents, and never shows a charge as free", (atomic, decimals, text) => {
+    expect(usdCharge(atomic, decimals)).toBe(text)
+  })
+})
+
 describe("usdBalance", () => {
   it("groups a balance string to two decimals, and keeps one that is not a number", () => {
     expect(usdBalance("1234.5")).toBe("$1,234.50")
@@ -45,8 +57,10 @@ describe("usdBalance", () => {
 
 describe("requestAmountLabel", () => {
   it("shows a fixed amount as grouped dollars, and no figure for an any-amount link", () => {
-    expect(requestAmountLabel(1234.5)).toBe(usdBalance("1234.5"))
-    expect(requestAmountLabel(0)).not.toMatch(/\$/)
+    expect(requestAmountLabel({ atomic: 1_234_500_000_000_000_000_000n, decimals: 18 })).toBe(
+      usdBalance("1234.5"),
+    )
+    expect(requestAmountLabel({ atomic: 0n, decimals: 18 })).not.toMatch(/\$/)
   })
 })
 
@@ -80,6 +94,26 @@ describe("displayDecimals", () => {
       expect(displayDecimals(s)).toBe(5)
     for (const s of ["USDC", "DAI", "USDT", "SHIB"]) expect(displayDecimals(s)).toBe(2)
   })
+})
+
+describe("assetFigure", () => {
+  const E18 = 10n ** 18n
+
+  it.each([
+    [0n, 18, "ETH", "0 ETH"],
+    [E18 / 2n, 18, "ETH", "0.5 ETH"],
+    [42_139_999_999_999_999n, 18, "ETH", "0.04213 ETH"],
+    [499_996n * 10n ** 12n, 18, "ETH", "0.49999 ETH"],
+    [1234n * E18, 18, "ETH", "1234 ETH"],
+    [9_999_999_999_999n, 18, "ETH", "<0.00001 ETH"],
+    [25_000_000n, 8, "WBTC", "0.25 WBTC"],
+    [1_999_999n, 6, "USDC", "1.99 USDC"],
+  ])(
+    "floors %s base units to the coin's decimals, never to none",
+    (units, decimals, symbol, text) => {
+      expect(assetFigure(units, decimals, symbol)).toBe(text)
+    },
+  )
 })
 
 describe("coinFigure", () => {

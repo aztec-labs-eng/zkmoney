@@ -444,7 +444,7 @@ simulation stays cheap.
 **How it's wired** (all in the SDK `ObsidionWallet`):
 
 1. `ObsidionWallet.sendTx` runs a **kernelless pre-simulation** before proving.
-2. `simulateTxAssumingSynced` splits the payload; the entrypoint leg goes to
+2. `simulateTxAtAnchor` splits the payload; the entrypoint leg goes to
    `simulateViaStubEntrypoint`, which builds a txRequest with the no-op
    `StubAlphaAuthProvider` (returns a zeroed
    `MAX_WITNESS_LEN` witness — `StubAlphaAuthProvider.ts`) and calls `pxe.simulateTx` with a

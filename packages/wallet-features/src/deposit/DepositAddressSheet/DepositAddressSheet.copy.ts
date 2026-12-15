@@ -1,7 +1,7 @@
 export default {
   label: "Deposit address",
   close: "Close",
-  walletLabel: "Or connect a wallet to fund",
+  walletLabel: "Or connect a wallet to add money",
   arrivalFew: "a few minutes",
   arrivalMinutes: "{minutes} minutes",
   title: {
@@ -41,8 +41,9 @@ export default {
   },
   openActivity: "Open Activity",
   balance: "Balance at this address: ${amount}",
+  balanceUnits: "Balance at this address: {amount}",
   waiting: "Waiting...",
-  copiedCta: "Address copied!",
+  copiedCta: "Address copied",
   copyAgain: "Copy address again",
   limits: "Limits and fees",
   limitNow: "Up to {limit} right now",

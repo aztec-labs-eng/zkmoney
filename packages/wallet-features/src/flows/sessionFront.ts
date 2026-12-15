@@ -7,8 +7,7 @@ import { WalletError } from "@obsidion/core/errors"
 import type { Holding } from "@obsidion/core/oxide"
 import {
   broadcastDeferral,
-  TransferEventScanner,
-  bestEffort,
+  transferEvents,
   bridgeInRebuild,
   oneKeyBalances,
   bridgeInTracker,
@@ -19,6 +18,8 @@ import {
   createXmtpCatchUp,
   backupAddEndingReports,
   claimReversalReports,
+  reorgReports,
+  REORGED,
   derived,
   ensContactNames,
   linkStatuses,
@@ -29,8 +30,8 @@ import {
   mergedRows,
   newLinkVouchers,
   notificationStamps,
-  recordReorgOutcome,
   oldVersionWithdrawalTask,
+  incomingRequestTrim,
   payerApprovals,
   previousAccountFind,
   previousAccountHistory,
@@ -92,8 +93,11 @@ import {
   rotationView,
   savedRotations,
   l1PublicClient,
+  NO_INVEST,
   NO_SAVINGS,
+  investLine,
   savingsLine,
+  type InvestLine,
   type Page,
   type QueryEntry,
   type Session,
@@ -158,6 +162,7 @@ import type { OwedRegistration } from "./registration/owedRegistration"
 import { registrationWork, type RegistrationParts } from "./registrationWork"
 import { movesPorts, shareRescanTokens } from "./savings/movesSession"
 import { movePrices, type MovePrices } from "./savings/movePrice"
+import { investRescanTokens, investWithdrawQuotes } from "./invest/investWithdrawFlow"
 import { l2TokenService } from "../token/l2TokenService"
 import { upgradePricing } from "./migration/upgradeRunAccount"
 import { settleOldVersionWithdrawal } from "./withdraw/oldVersionWithdrawals"
@@ -169,6 +174,7 @@ import {
   type WithdrawAuth,
 } from "./withdraw/withdrawGateway"
 import { withdrawReports } from "./withdraw/withdrawReports"
+import { moveReports } from "./savings/moveReports"
 import { backupReports } from "./backupPasskey/backupReports"
 import { walletOpenedReport } from "./identity/walletOpenedReport"
 import { createContactsByL2 } from "./contacts/inboxPorts"
@@ -250,6 +256,7 @@ function views(
       }),
     ),
     legacy: session.deps.database,
+    milestones,
   })
   const base = feedBase(
     requests,
@@ -363,7 +370,8 @@ interface FrontDevice extends PendingDepositsDevice {
 }
 
 /** What only a front's page holds, which a session's Tasks read beside front-core's `Page`. */
-export interface FrontPage extends Pick<PageReads, "bridgeInProvider" | "bridgeInDeposits"> {
+export interface FrontPage
+  extends Pick<PageReads, "bridgeInProvider" | "bridgeInDeposits" | "spotPrices"> {
   auth: MigrationAuth &
     CatchUpAuth &
     WithdrawAuth &
@@ -414,6 +422,7 @@ interface ReadParts extends RegistrationParts {
   fasterOffer: FasterOffer
   moveCommands: ReturnType<typeof openMoves> | null
   savingsLine: ReadonlyStore<SavingsLine>
+  investLine: ReadonlyStore<InvestLine>
 }
 
 /** The Tasks, named Tasks and parts `sessionFront` builds; the front adds its page's parts. */
@@ -579,6 +588,7 @@ export function sessionFront(
         claims: session.owedClaims,
         telemetry: page.platform.telemetry,
       }),
+      moveReports({ moves: session.moves, telemetry: page.platform.telemetry, now: page.now }),
       ...(session.backupRotations && session.backupFunnel
         ? [
             backupReports({
@@ -593,6 +603,12 @@ export function sessionFront(
     ...tagged("notifications", [
       notificationStamps(sources, page.wallClock, notifications, page.now),
       claimReversalReports(sources, notifications, page.now),
+      reorgReports(
+        transfers.where("reorged", REORGED),
+        withdrawals.list,
+        page.wallClock,
+        notifications,
+      ),
       backupAddEndingReports(sources, notifications),
       ...(fixedBugReports
         ? [bugReportChecks({ reports: session.bugReports, check: fixedBugReports })]
@@ -608,6 +624,7 @@ export function sessionFront(
               rows: derived([signedIn.reads.paying], (rows) => rows.records),
               approve: (address) => contacts.approveAutoAdded(address),
             }),
+            incomingRequestTrim(signedIn.requests),
             ensContactNames(contacts, page.chain.ensName),
           ]
         : [],
@@ -658,8 +675,6 @@ export function sessionFront(
       balanceStore,
       resolveTag: (tag) => resolveTagForCommit(page, tag),
       contactsByL2: () => createContactsByL2(contacts),
-      transactions: () =>
-        mergedRows([transfers.view, open().reads.pending, open().reads.transfers]),
       endpointScope: () => page.config.nodeEndpointDigest,
       secretKey: () => page.auth.getSecretKey(),
       linkFor: (params) => `${page.platform.links.origin}/link#${encodePaylinkInline(params)}`,
@@ -684,6 +699,7 @@ export function sessionFront(
     const moves = openMoves(movesDeps)
     const settle = settleMoves({ ...movesDeps, refreshBalance: () => scan.refreshBalance() })
     const holding = savingsLine(session, account, balanceStore)
+    const invest = investLine(page, account, balanceStore)
     const bound = boundRails(ports)
     const rails = {
       recoverable: derived([bound], recoverableRails),
@@ -696,6 +712,7 @@ export function sessionFront(
       l1Symbol: (token) => tokenMetadata(page, token).then((m) => m.symbol),
       wake: () => void wake(session.withdrawalTracker),
       readExecutor: page.chain.withdrawalExecutorAt,
+      multiStepExecutor: page.chain.multiStepExecutor,
       chain: page.chain,
       chainName: (chainId) =>
         page.config.features.across?.chains.find((c) => c.chainId === chainId)?.name,
@@ -711,9 +728,10 @@ export function sessionFront(
       strict: true,
     })
     const replay = replayMoves({ ...movesDeps, milestones, settle })
-    const rebuild = withdrawalRescan({ wallet, account, token }, rescan, (account) =>
-      shareRescanTokens(page, account),
-    )
+    const rebuild = withdrawalRescan({ wallet, account, token }, rescan, async (account) => [
+      ...(await shareRescanTokens(page, account)),
+      ...(await investRescanTokens(page, account)),
+    ])
     // A move into a vault the profile does not list binds its rail only once the rescan sights
     // its burn, so the replay counts only after the rescan.
     const savingsReplayed = derived(
@@ -729,8 +747,13 @@ export function sessionFront(
           account,
           scan,
           lookup: async (_wallet, account) => {
-            const { holdings } = await page.chain.holdings.read()
-            const tokens = new Map(holdings.map((h) => [h.held.l2Token.toLowerCase(), h.held]))
+            const [{ holdings }, spots] = await Promise.all([
+              page.chain.holdings.read(),
+              page.chain.spotHoldings.read(),
+            ])
+            const tokens = new Map(
+              [...holdings, ...spots].map((h) => [h.held.l2Token.toLowerCase(), h.held]),
+            )
             return [...tokens.values()].map((held) => async () => ({
               tokenService: await l2TokenService(page, account, held.l2Token),
             }))
@@ -821,7 +844,7 @@ export function sessionFront(
             tag: () => session.identity.get().value?.handle,
             endpointScope: () => page.config.nodeEndpointDigest,
             scanner: ({ wallet, token, contractService }, address) =>
-              new TransferEventScanner({
+              transferEvents({
                 source: createTransferEventSource({
                   wallet,
                   tokenAddress: token.metadata.address,
@@ -871,7 +894,7 @@ export function sessionFront(
         ]),
       )
     }
-    return { scan, ports, rails, moves, settle, holding, claim, savingsReplayed, tasks }
+    return { scan, ports, rails, moves, settle, holding, invest, claim, savingsReplayed, tasks }
   }
   const work =
     signIn && account && token && contacts && balanceStore
@@ -929,6 +952,7 @@ export function sessionFront(
       wallet,
       keys: sipaKeys,
       discovery: sipaDiscovery,
+      deployments,
       identity: session.identity,
       railPending,
       wakeBroadcasts,
@@ -1093,8 +1117,6 @@ export function sessionFront(
         operations,
         tracker: session.withdrawalTracker,
         now: page.now,
-        onOutcome: (outcome) =>
-          void bestEffort("unknown", recordReorgOutcome(notifications, outcome, page.now)),
       }),
     ]),
     ...tagged("operations", [operationTasks.settle, operationTasks.interruptedSweep]),
@@ -1228,6 +1250,8 @@ export function sessionFront(
       vaultSwapQuote,
       /** What a move costs and lands as the Move funds sheet shows it, priced on those two. */
       movePrice: movePrices(page.query, { moveQuote, vaultSwapQuote }),
+      /** What a withdrawal of an investing asset as ETH costs and pays. */
+      investWithdrawQuote: investWithdrawQuotes(page.query, page),
       /** Each link's status, read again while a page follows it. */
       linkStatus: linkStatuses(
         page.query,
@@ -1255,6 +1279,8 @@ export function sessionFront(
       savingsReplayed: work?.savingsReplayed ?? NOT_REPLAYED,
       /** The Savings line and its figures; a visitor holds none. */
       savingsLine: work?.holding ?? NO_SAVINGS,
+      /** The investing assets and their figures; a visitor holds none. */
+      investLine: work?.invest ?? NO_INVEST,
       /** What values an upgrade run: the tokens it credits and the Savings share price. */
       upgradePricing: runPricing,
       /** The account's sponsored-transaction allowance; null for a visitor. */

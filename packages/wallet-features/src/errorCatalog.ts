@@ -330,7 +330,7 @@ export const errorCatalog = {
   "price.unavailable": failure,
   "screening.unavailable": failure,
   "withdraw.bridgeBelowFloor": { ...failure, words: copy["withdraw.bridgeBelowFloor"] },
-  "withdraw.escrowRan": { ...failure, words: copy["withdraw.escrowRan"] },
+  "withdraw.escrowRan": { ...notice, words: copy["withdraw.escrowRan"] },
   "withdraw.recoveryAccountMismatch": {
     ...failure,
     words: copy["withdraw.recoveryAccountMismatch"],
@@ -422,6 +422,18 @@ export const errorCatalog = {
   "recovery.notErc20": { ...failure, words: copy["recovery.notErc20"] },
   "recovery.tokenUnread": { ...failure, words: copy["recovery.tokenUnread"] },
   "recovery.noDepositAnyVersion": { ...failure, words: copy["recovery.noDepositAnyVersion"] },
+  "recovery.searchIncomplete": {
+    ...notice,
+    retry: "step",
+    report: null,
+    words: copy["recovery.searchIncomplete"],
+  },
+  "recovery.currentSearchIncomplete": {
+    ...notice,
+    retry: "step",
+    report: null,
+    words: copy["recovery.currentSearchIncomplete"],
+  },
   "recovery.previousVersionUnreadable": {
     ...failure,
     words: copy["recovery.previousVersionUnreadable"],
@@ -474,6 +486,7 @@ export const errorCatalog = {
     words: copy["registration.ticketBelowThreshold"],
   },
   "registration.ticketCannotCover": { ...failure, words: copy["registration.ticketCannotCover"] },
+  "registration.ticketUnproven": failure,
   "registration.ticketLinkSpent": { ...notice, words: copy["registration.ticketLinkSpent"] },
   "registration.restartWrongWallet": { ...failure, words: copy["registration.restartWrongWallet"] },
   "registration.earnedSameAddress": { ...failure, words: copy["registration.earnedSameAddress"] },
@@ -634,6 +647,7 @@ export const errorCatalog = {
   },
   "timeout": failure,
   "aborted": { ...failure, report: null },
+  "contract.missing": { ...failure, report: "contract_missing" },
   "invariant": failure,
   "unknown": { ...failure, words: copy["unknown"] },
 } as const satisfies Record<ErrorCode, ErrorEntry>
@@ -643,10 +657,15 @@ type Data = Readonly<Record<string, string>>
 const orList = (names: readonly string[]): string =>
   names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`
 
-/** Slots whose data is not shown as it is: manager ids, and a provider that may be unnamed. */
+/**
+ * Slots whose data is not shown as it is: manager ids, a provider that may be unnamed, and a count
+ * of searched addresses.
+ */
 const SLOTS: Readonly<Record<string, (value: string | undefined) => string | undefined>> = {
   managers: (ids) => ids && orList(ids.split(",").map((id) => managerNames[id] ?? id)),
   provider: (name) => name ?? unnamedProvider,
+  searched: (count) =>
+    count && /^\d+$/.test(count) ? Number(count).toLocaleString("en-US") : count,
 }
 
 const pick = (piece: string | Choice, data: Data): string => {

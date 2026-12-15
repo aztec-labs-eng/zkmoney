@@ -4,7 +4,7 @@ import { REQUEST_STORAGE_KEY } from "../../../src/core/storages/storage-constant
 import { createTransfers } from "../../../src/engine/transfers/transfers"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend, type MemoryBackend } from "../../../src/engine/store/memoryBackend"
-import { scannedRow } from "../../../src/core/services/transactions/TransferEventScanner"
+import { scannedRow } from "../../../src/engine/transfers/transferEvents"
 import {
   createRequests,
   FUNDING_SKEW_MS,
@@ -33,7 +33,6 @@ const BATCH = "0xbatch"
 const request = (over: Partial<StoredRequest> = {}): StoredRequest => ({
   id: REQ,
   contactTag: "alice",
-  amount: 1,
   asset: "DAI",
   direction: "outgoing",
   status: "pending",
@@ -55,7 +54,7 @@ const receive = (over: Partial<TokenTransaction> = {}): TokenTransaction => ({
   senderL2Address: "0xalice",
   requestId: REQ,
   amountAtomic: 1_000_000n,
-  token: { address: TOKEN, name: "DAI", symbol: "DAI", decimals: 6, logo: "", amount: 1, price: 1 },
+  token: { address: TOKEN, name: "DAI", symbol: "DAI", decimals: 6, logo: "" },
   ...over,
 })
 
@@ -63,7 +62,7 @@ const deposit = (over: Partial<SipaDeposit> = {}) =>
   ({
     sipaAddress: SIPA,
     phase: "claimed",
-    amount: "1",
+    amountAtomic: "1000000",
     netAmount: "1000000",
     sweepTxHash: "0xclaim",
     ...over,
@@ -81,6 +80,7 @@ const NO_PAYMENTS: RequestPayments = { rows: [], deposits: [] }
 async function open(backend: MemoryBackend = memoryBackend()) {
   const payments = memoryStore({ ...NO_PAYMENTS, loaded: true, failed: false })
   const requests = createRequests({
+    milestones: { reached: () => true },
     db: openDatabase(backend),
     payments: payments.readonly,
     legacy: openDatabase(backend),
@@ -96,7 +96,7 @@ describe("requests store", () => {
     const legacy = [
       { ...request({ id: "a" }), status: "fulfilled", fulfillmentTxHash: TX, kind: undefined },
       request({ id: "b", status: "declined" }),
-      request({ id: "a", amount: 9 }),
+      { ...request({ id: "a" }), amountAtomic: "9000000" },
     ]
     backend.entries.set(REQUEST_STORAGE_KEY, JSON.stringify({ requests: legacy }))
     const { requests } = await open(backend)
@@ -125,6 +125,43 @@ describe("requests store", () => {
     backend.entries.set("webwallet.receiveCode.unlisted", JSON.stringify(["other"]))
     const again = (await open(backend)).requests
     expect((await again.get("other"))?.unlisted).toBeUndefined()
+  })
+
+  it("keeps a version 4 store's amounts in base units only, recovering or scaling where it must", async () => {
+    const backend = memoryBackend()
+    backend.entries.set("acct/meta/requests", "4")
+    const { amountAtomic: _, tokenDecimals: __, ...bare } = request()
+    const saved = {
+      both: { ...request({ id: "both" }), amount: 1 },
+      dollars: { ...bare, id: "dollars", amount: 12.5 },
+      decimals: { ...bare, id: "decimals", amount: 12.5, tokenDecimals: 6 },
+      unscaled: { ...bare, id: "unscaled", amount: 12.5, amountAtomic: "12500000" },
+      unmatched: { ...bare, id: "unmatched", amount: 1, amountAtomic: "7" },
+      tiny: { ...bare, id: "tiny", amount: 1e-7 },
+    }
+    for (const [id, row] of Object.entries(saved))
+      backend.entries.set(`acct/requests/${id}`, JSON.stringify(row))
+    const { requests } = await open(backend)
+    expect(await requests.get("both")).toEqual(request({ id: "both" }))
+    expect(await requests.get("dollars")).toEqual({
+      ...bare,
+      id: "dollars",
+      amountAtomic: "12500000000000000000",
+      tokenDecimals: 18,
+    })
+    expect(await requests.get("decimals")).toEqual(
+      request({ id: "decimals", amountAtomic: "12500000", tokenDecimals: 6 }),
+    )
+    expect(await requests.get("unscaled")).toEqual(
+      request({ id: "unscaled", amountAtomic: "12500000", tokenDecimals: 6 }),
+    )
+    expect(await requests.get("unmatched")).toEqual({
+      ...bare,
+      id: "unmatched",
+      amountAtomic: "7",
+      tokenDecimals: 18,
+    })
+    expect((await requests.get("tiny"))?.amountAtomic).toBe("100000000000")
   })
 
   it("moves a request only from pending, and reminds only an outgoing one", async () => {
@@ -212,6 +249,17 @@ describe("requestTransition", () => {
     }
   })
 
+  it("lists an unlisted request once, only while it reads pending", () => {
+    const list = { type: "list" } as const
+    for (const [status, resolved] of STATES) {
+      const next = requestTransition(request({ status, unlisted: true }), list, resolved)
+      expect(next?.unlisted, `${status}/${resolved}`).toBe(
+        resolved === "pending" ? false : undefined,
+      )
+      if (next) expect(requestTransition(next, list, resolved)).toBeUndefined()
+    }
+  })
+
   it("changes only a pending outgoing split share for a payment made another way", () => {
     const share = request({ split: { index: 0, share: 1 }, kind: "link", contactTag: "" })
     const events: RequestEvent[] = [
@@ -243,7 +291,7 @@ describe("requestTransition", () => {
     ).toBeUndefined()
   })
 
-  it("reads a plain request the feed lists paid on its payer's claim, and gives a shown address only to a split share", () => {
+  it("keeps a plain request unpaid on its payer's claim until its requester confirms, and gives a shown address only to a split share", () => {
     const link = request({ kind: "link", contactTag: "" })
     const confirm = { type: "paidOutside" } as const
     const claim = { type: "claimPaid", method: 2, at: 9 } as const
@@ -262,7 +310,8 @@ describe("requestTransition", () => {
     expect(requestTransition(link, confirm, "pending")?.paidOutside).toBe(true)
     const claimed = requestTransition(link, claim, "pending")!
     expect(claimed.claimedPaid).toEqual({ method: 2, at: 9 })
-    expect(resolve([claimed])[REQ]).toMatchObject({
+    expect(resolve([claimed])[REQ]?.status).toBe("pending")
+    expect(resolve([requestTransition(claimed, confirm, "pending")!])[REQ]).toMatchObject({
       status: "fulfilled",
       fulfillmentTxHash: undefined,
     })
@@ -279,6 +328,7 @@ describe("a payment racing a cancel", () => {
     backend.failing.reads = true
     const payments = memoryStore({ ...NO_PAYMENTS, loaded: true, failed: false })
     const requests = createRequests({
+      milestones: { reached: () => true },
       db: openDatabase(backend),
       payments: payments.readonly,
       legacy: openDatabase(backend),
@@ -749,7 +799,11 @@ describe("payerApprovals", () => {
     const transfers = createTransfers({ db: openDatabase(backend), now: () => Date.now() })
     const paying = transfers.where("request", {})
     const payments = derived([paying], (rows) => ({ ...rows, rows: rows.records, deposits: [] }))
-    const requests = createRequests({ db: openDatabase(memoryBackend()), payments })
+    const requests = createRequests({
+      milestones: { reached: () => true },
+      db: openDatabase(memoryBackend()),
+      payments,
+    })
     await requests.add(request())
     const approve = vi.fn(async () => undefined)
     const stop = running({ requests, rows: derived([paying], (rows) => rows.records), approve })

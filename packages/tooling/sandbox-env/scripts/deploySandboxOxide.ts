@@ -65,6 +65,7 @@ import { readForkSky, skyVariables, wardDevAccounts } from "./lib/sandboxFork.js
 import { deployVaults, readSandboxVaults, type SandboxVault } from "./lib/sandboxHoldings.js"
 import { deployMultiStep, mainnetExternals } from "./lib/sandboxMultiStep.js"
 import { MULTI_STEP_KEY, vaultFeature, vaultFeatureKey } from "./lib/holdingFeatures.js"
+import { WETH_DEPOSIT_SWEEP_TIP, WETH_ROW, deployWethBridge } from "./lib/sandboxWeth.js"
 import {
   ACCOUNT_SERVICE_ENV_PATH,
   ETHERPLAN_STATE_DIR,
@@ -1397,10 +1398,11 @@ function runRootCli(
  * Deploys the sandbox on the roots a deployed network runs: Oxide's run_local_bridges deploys the DAI bridge, and
  * zk.money's run_local_root the app on it, with the sandbox's registration terms and domain owner. The sandbox adds
  * what neither root deploys: the ERC-4337 EntryPoint and paymaster, a funded DepositSubsidy for each Portal, the
- * swap-on-withdraw stack, the L2 Broadcaster and the SponsoredFPC, and Sky savings, whose Portal comes from the bridges'
- * PortalFactory and whose row joins the root's table. It prices and funds the root's stablecoin withdrawal subsidy,
- * which the root leaves at a zero cap. It deploys no vault: a vault's moves run through oxide's multistep feature,
- * which oxide#1678 moved into zk.money's root, and run_local_root deploys no feature yet.
+ * swap-on-withdraw stack, the L2 Broadcaster and the SponsoredFPC, and Sky savings and WETH, whose Portals come from
+ * the bridges' PortalFactory and whose rows join the root's table. It prices and funds the root's stablecoin withdrawal
+ * subsidy, which the root leaves at a zero cap. It deploys no vault: a vault's moves run through the whole multistep
+ * feature, which oxide#1678 moved into zk.money's root, and run_local_root deploys no feature yet. With WETH it deploys
+ * that feature's executor and WethAdapter alone, which a withdrawal as ETH runs through.
  */
 export async function deploySandboxOnRoots(params: {
   l1RpcUrl: string
@@ -1409,6 +1411,8 @@ export async function deploySandboxOnRoots(params: {
   pcr0: Buffer
   /** Deploy Sky savings as the deployment's second bridge. */
   sky: boolean
+  /** Deploy WETH as a bridge of the deployment, with the executor that pays its withdrawals out as ETH. */
+  weth: boolean
 }): Promise<OxideSandboxOutputs> {
   console.log("Deploying the local oxide sandbox on the roots.")
   const set = OLD_PATH_KNOBS.filter((name) => env(name))
@@ -1534,19 +1538,19 @@ export async function deploySandboxOnRoots(params: {
       fee: { paymentMethod },
     })
 
-    // Sky's Portal comes from the bridges' factory and shares its TeeRegistry.
+    // Sky's Portal and WETH's come from the bridges' factory and share its TeeRegistry.
     const portalFactory = new PortalFactoryContract(
       extendedClient,
       local.bridgeFactory.portalFactory as Hex,
     )
-    const deployPortal = async (underlying: string) => {
+    const deployPortal = async (underlying: string, txAmountCap = SANDBOX_TX_AMOUNT_CAP) => {
       const deployed = await deployPortalWithToken({
         client: extendedClient,
         factory: portalFactory,
         teeRegistry: EthAddress.fromString(local.bridgeFactory.teeRegistry),
         args: {
           underlying: EthAddress.fromString(underlying),
-          txAmountCap: SANDBOX_TX_AMOUNT_CAP,
+          txAmountCap,
           rate: CAPS_RATE,
           globalLimit: CAPS_GLOBAL_LIMIT,
         },
@@ -1603,9 +1607,45 @@ export async function deploySandboxOnRoots(params: {
         }),
       )
     }
+    // WETH's row takes deposit SIPAs alone, with no beneficiary fee. Its bridge has the periphery every bridge has; a
+    // withdrawal as ETH names the deployment's executor in its burn, which a Portal pays as it pays any executor.
+    const wethRows: Pick<OxideSandboxOutputs, "bridges" | "features"> = {}
+    if (params.weth) {
+      const weth = await deployWethBridge({ client: extendedClient, owner, deployPortal })
+      await addForwardingTableRow(walletClient, publicClient, forwardingTable, {
+        token: weth.weth,
+        portal: weth.portal,
+        factories: [
+          {
+            sipaFactory: factories.depositSIPAFactory,
+            beneficiaryFee: 0n,
+            sweepTip: WETH_DEPOSIT_SWEEP_TIP,
+          },
+        ],
+      })
+      const wethPortal = EthAddress.fromString(weth.portal)
+      const plain = await plainExecutorOf(wethPortal)
+      wethRows.bridges = [
+        {
+          key: WETH_ROW,
+          token: weth.weth,
+          portal: weth.portal,
+          l2Token: weth.l2Token,
+          deployedAtBlock: weth.deployedAtBlock,
+          depositSubsidy: (await depositSubsidyOf(wethPortal)).toString(),
+          withdrawalSubsidy: plain.withdrawalSubsidy.toString(),
+          proverSubsidy: weth.proverSubsidy,
+          plainWithdrawalExecutor: plain.executor.toString(),
+        },
+      ]
+      wethRows.features = { [MULTI_STEP_KEY]: weth.multiStep }
+    }
+    const bridges = [...(skyRows.bridges ?? []), ...(wethRows.bridges ?? [])]
+    const features = { ...skyRows.features, ...wethRows.features }
     return {
       bridgeKey: DAI_ROW,
-      ...skyRows,
+      ...(bridges.length > 0 ? { bridges } : {}),
+      ...(Object.keys(features).length > 0 ? { features } : {}),
       token,
       registry: root.accounts.nameRegistry,
       accountMetadataRegistry: root.accounts.accountMetadataRegistry,
@@ -2181,11 +2221,12 @@ async function main(): Promise<void> {
   pnpm oxide:sandbox:deploy [--manifestPath <path>]   (default ${SANDBOX_MANIFEST_PATH})
 
 This command deploys/configures the local oxide sandbox stack and writes the schema 5
-sandbox manifest: one deployment, label "sandbox", with a DAI bridge and a Sky savings
-(sUSDS) bridge in one forwarding table. Oxide's run_local_bridges deploys the DAI bridge and
-zk.money's run_local_root the app on it; adopting shared contracts, or a mainnet fork, takes
-the old path's own stack. OXIDE_SANDBOX_SKY=0, or adopting shared contracts
-without OXIDE_SANDBOX_SKY=1, deploys DAI alone. If every
+sandbox manifest: one deployment, label "sandbox", with a DAI bridge, a Sky savings
+(sUSDS) bridge and a WETH bridge in one forwarding table. Oxide's run_local_bridges deploys
+the DAI bridge and zk.money's run_local_root the app on it; adopting shared contracts, or a
+mainnet fork, takes the old path's own stack, which has no WETH bridge. OXIDE_SANDBOX_SKY=0,
+or adopting shared contracts without OXIDE_SANDBOX_SKY=1, deploys no Sky savings, and
+OXIDE_SANDBOX_WETH=0 no WETH. If every
 OXIDE_SANDBOX_* output env var is already set, it skips deployment and only writes config
 for the DAI bridge from those supplied addresses.`)
     return
@@ -2243,7 +2284,13 @@ for the DAI bridge from those supplied addresses.`)
         "OXIDE_SANDBOX_VAULTS: a deploy on the roots has no vault, as run_local_root deploys no multistep feature",
       )
     }
-    return deploySandboxOnRoots({ l1RpcUrl, aztecNodeUrl, pcr0: pcr0Bytes(pcr0Hex), sky })
+    return deploySandboxOnRoots({
+      l1RpcUrl,
+      aztecNodeUrl,
+      pcr0: pcr0Bytes(pcr0Hex),
+      sky,
+      weth: env("OXIDE_SANDBOX_WETH", "1") !== "0",
+    })
   }
   const outputs = deployed ? envOutputs() : await deploy()
   const resolverGatewayUrl = requireHttpUrl(
@@ -2273,6 +2320,7 @@ for the DAI bridge from those supplied addresses.`)
     resolverGatewayUrl,
     resolverOperator,
     accountServiceUrl: env("OXIDE_SANDBOX_ACCOUNT_SERVICE_URL", `${hostUrl}:${port(5060)}`),
+    feeJar: feeBeneficiary(),
     ...(await sandboxClaimFpcPin()),
     frozenNotesRefundVkSha256: env("OXIDE_SANDBOX_FROZEN_NOTES_REFUND_VK_SHA256"),
     frozenDepositsRefundVkSha256: env("OXIDE_SANDBOX_FROZEN_DEPOSIT_REFUND_VK_SHA256"),

@@ -30,7 +30,7 @@ exit you can use today.
 
 For funds on the previous zk.money version, on Aztec v5, a copy of the old network is stored
 permanently on Arweave. You can serve it from your own computer and point zk.money Desktop at it.
-See [Funds on the old network](/docs/desktop#old-network).
+See [Funds on the old network](/docs/desktop#old-network). To move those funds to the current version, or to withdraw them, see [Upgrades](/docs/upgrades).
 
 ## 4. If every operator stops operating, including every Oxide enclave
 
@@ -46,8 +46,11 @@ You need an AWS account and a machine type that supports Nitro Enclaves. You mus
 that measures to the approved version. You must send the registration to Ethereum as a set of
 transactions, because the proof check is too large for one transaction, and you pay the network fee
 for all of them. The registry refuses an attestation more than one hour old, so send the
-registration within an hour of starting the enclave. Then you point zk.money Desktop at your own
-enclave.
+registration within an hour of starting the enclave.
 
-For every step, from starting the enclave software to registering it, see [How to run an
-enclave](/docs/run-an-enclave).
+For every step, from building the enclave image to registering it, see
+[Run an enclave](https://oxide.aztec-labs.com/enclave/) in the Oxide documentation.
+
+Then point zk.money Desktop at your own enclave. On the endpoint settings page, set **Enclave URL**
+to the address of the enclave's proxy, without `/rpc`. The wallet runs on an HTTPS page, so the
+address must be HTTPS or a local one, for example an SSH tunnel to `http://localhost:8080`.

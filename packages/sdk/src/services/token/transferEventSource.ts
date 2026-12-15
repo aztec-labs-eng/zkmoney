@@ -1,9 +1,8 @@
 /**
  * Chain-native source of the account's `Transfer` events, both received and sent (the token
  * delivers each transfer to both parties): reads the account-scoped private events of the oxide
- * token and decodes their `meta`. `ObsidionWallet.getPrivateEvents` syncs
- * PXE first, so each scan is also the note-discovery trigger. Consumed by front-core's
- * `TransferEventScanner`. A payout lane is kept only when its keys derive the event's `from` under
+ * token and decodes their `meta`. Consumed by front-core's
+ * `transferEvents`. A payout lane is kept only when its keys derive the event's `from` under
  * the given contract service, so a lane reaching a consumer is a verified paylink claim; without a
  * contract service every payout lane is dropped.
  */
@@ -66,13 +65,13 @@ export interface WalletSyncSnapshot extends WalletBalanceRead {
 }
 
 export interface WalletSyncSource extends TransferEventSource {
-  /** `assumeSynced` reads at PXE's current anchor, for a later range of an already-synced pass. */
+  /** Events and balances at one anchor. `fresh` advances the anchor to the chain head first. */
   readSnapshot(
     fromBlock: number,
     toBlockExclusive: number,
-    opts?: { assumeSynced?: boolean },
+    opts?: { fresh?: boolean },
   ): Promise<WalletSyncSnapshot>
-  /** The balances alone, on one sync. */
+  /** The balances alone, at a fresh anchor. */
   readBalanceSnapshot(): Promise<WalletBalanceRead & { anchorBlock: number }>
 }
 
@@ -152,28 +151,27 @@ export function createWalletSyncSource(deps: {
   return {
     ...createTransferEventSource(deps),
     async readSnapshot(fromBlock, toBlockExclusive, opts) {
-      const { events, projection, anchorBlock } = await deps.wallet.getPrivateEventsSnapshot<
-        TransferEvent,
-        WalletBalanceRead
-      >(
-        OxideTokenContract.events.Transfer,
-        {
-          contractAddress: AztecAddress.fromStringUnsafe(deps.tokenAddress),
-          fromBlock: BlockNumber(fromBlock),
-          toBlock: BlockNumber(toBlockExclusive),
-          scopes: [AztecAddress.fromStringUnsafe(deps.accountAddress)],
-        },
-        deps.readBalances,
-        { ...opts, prepare: deps.prepareToken },
-      )
+      const { value, anchorBlock } = await deps.wallet.atAnchor(async () => {
+        await deps.prepareToken()
+        const events = await deps.wallet.getPrivateEvents<TransferEvent>(
+          OxideTokenContract.events.Transfer,
+          {
+            contractAddress: AztecAddress.fromStringUnsafe(deps.tokenAddress),
+            fromBlock: BlockNumber(fromBlock),
+            toBlock: BlockNumber(toBlockExclusive),
+            scopes: [AztecAddress.fromStringUnsafe(deps.accountAddress)],
+          },
+        )
+        return { events, projection: await deps.readBalances() }
+      }, opts)
       return {
-        events: await decodeEvents(events, deps.contractService),
-        ...projection,
+        events: await decodeEvents(value.events, deps.contractService),
+        ...value.projection,
         anchorBlock,
       }
     },
     async readBalanceSnapshot() {
-      const { value, anchorBlock } = await deps.wallet.getSnapshot(deps.readBalances)
+      const { value, anchorBlock } = await deps.wallet.atAnchor(deps.readBalances, { fresh: true })
       return { ...value, anchorBlock }
     },
   }

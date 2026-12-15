@@ -29,7 +29,7 @@ import {
   type SavedSavingsMove,
   type SkyHoldingRef,
 } from "../../storageMigrations/savingsMoves"
-import { scannedNetworks } from "../services/transactions/TransferEventScanner"
+import { scannedNetworks } from "../../engine/transfers/transferEvents"
 import { logger } from "../../utils/logger"
 import { WalletError } from "../../engine/errors"
 

@@ -2,7 +2,6 @@
  * Shared deposit capacity for an address the wallet shows, read from the bucket of the portal that address forwards
  * to: the target that names the bucket, what a front reads for it, and the eligibility and holds of an amount there.
  */
-import { formatUnits } from "viem"
 import type { SipaPortalTerms } from "@obsidion/sdk"
 import { admitDeposit, type DepositAdmission } from "../../core/services/limits/depositAdmission"
 import { NOMINAL_USD_VALUATION } from "../../core/services/limits/amountLimits"
@@ -77,7 +76,7 @@ export function registrationAdmission(
   if (!record || !read || askAtomic === undefined) return undefined
   const decimals = record.tokenDecimals ?? token.decimals
   const credit = sipaRequiredCredit(
-    { ...record, tokenDecimals: decimals, amount: formatUnits(askAtomic, decimals) },
+    { ...record, tokenDecimals: decimals, amountAtomic: askAtomic.toString() },
     read,
   )
   if (credit.status !== "known") return undefined

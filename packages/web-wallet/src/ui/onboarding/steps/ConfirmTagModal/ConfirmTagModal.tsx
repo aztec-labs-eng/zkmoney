@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from "react"
-import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton, Spinner, TextLink } from "@obsidion/web-ds"
 import { normalizeTag } from "@obsidion/front-core"
 import type { SignInKeyChoice } from "@obsidion/passkey-web"
 import type { RememberedAccount } from "../../../../platform/auth/WebPasskeyIdentityMap"
@@ -83,14 +83,9 @@ function RowKeysAction({
     return (
       <p className="ww-invite-modal-error" role="alert" data-testid="sign-in-account-keys-failed">
         {copy.keysFailed}{" "}
-        <button
-          type="button"
-          className="zkm-btn-reset ww-invite__link"
-          data-testid="sign-in-account-keys-again"
-          onClick={onAgain}
-        >
+        <TextLink testId="sign-in-account-keys-again" onClick={onAgain} inline>
           {copy.tryAgain}
-        </button>
+        </TextLink>
       </p>
     )
   }
@@ -173,6 +168,7 @@ function SignInAction({
   tagKeys,
   disabled,
   canSubmit,
+  dimmed,
   submit,
   submitTitle,
   onShowPasskeys,
@@ -184,6 +180,8 @@ function SignInAction({
   tagKeys?: SignInKeyChoice[]
   disabled: boolean
   canSubmit: boolean
+  /** The tag is not well formed: Login looks disabled, and a tap says what is wrong with it. */
+  dimmed: boolean
   submit: () => void
   submitTitle: string
   onShowPasskeys?: () => void
@@ -235,7 +233,8 @@ function SignInAction({
           type="button"
           className={`zkm-btn-reset zkm-pressable ww-invite-pill ${styles.alt}`}
           data-testid="sign-in-login"
-          disabled={!canSubmit}
+          disabled={!canSubmit && !dimmed}
+          aria-disabled={dimmed || undefined}
           onClick={submit}
         >
           {submitTitle}
@@ -249,7 +248,8 @@ function SignInAction({
       <PrimaryGradientButton
         title={submitTitle}
         testId={start ? "sign-in-login" : undefined}
-        isDisabled={!canSubmit}
+        isDisabled={!canSubmit && !dimmed}
+        isDimmed={dimmed}
         isLoading={start?.busy ?? false}
         onClick={submit}
       />
@@ -290,6 +290,7 @@ export function ConfirmTagModal({
   onClose: () => void
 }) {
   const [own, setOwn] = useState(normalizeTag(initialHandle) ?? "")
+  const [shapeShown, setShapeShown] = useState(false)
   const typed = start ? start.value : own
   const normalised = normalizeTag(typed)
   const valid = normalised !== null
@@ -301,45 +302,38 @@ export function ConfirmTagModal({
   const tagKeys = !selected && start?.submitReady ? start.tagKeys : undefined
   // The confirm role submits any well-formed tag; the start role only the tag that resolved.
   const canSubmit = start ? start.submitReady && !tagKeys && !selected && prepared && !busy : valid
-  const submit = () => canSubmit && onConfirm(typed)
+  // A malformed tag says why only when Login is tapped, so typing does not flash rules.
+  const dimmed = !valid && prepared && !busy && !selected
+  const submit = () => {
+    if (dimmed) return setShapeShown(true)
+    if (canSubmit) onConfirm(typed)
+  }
   const endpointsFoot = start?.onEndpoints && (
     <p className="ww-invite-modal-foot">
       {copy.ownNode}{" "}
-      <button
-        type="button"
-        className="zkm-btn-reset ww-invite__link"
-        data-testid="sign-in-endpoints"
-        disabled={busy}
-        onClick={start.onEndpoints}
-      >
+      <TextLink testId="sign-in-endpoints" disabled={busy} onClick={start.onEndpoints} inline>
         {copy.endpoints}
-      </button>
+      </TextLink>
     </p>
   )
   const foot = start ? (
     <p className="ww-invite-modal-foot">
       {copy.forgotTag}{" "}
-      <button
-        type="button"
-        className="zkm-btn-reset ww-invite__link"
-        data-testid="sign-in-show-passkeys"
+      <TextLink
+        testId="sign-in-show-passkeys"
         disabled={!prepared || busy}
         onClick={onShowPasskeys}
+        inline
       >
         {copy.showPasskeys}
-      </button>
+      </TextLink>
     </p>
   ) : (
     <p className="ww-invite-modal-foot">
       {copy.notYours}{" "}
-      <button
-        type="button"
-        className="zkm-btn-reset ww-invite__link"
-        data-testid="confirm-back"
-        onClick={onBack}
-      >
+      <TextLink testId="confirm-back" onClick={onBack} inline>
         {copy.goBack}
-      </button>
+      </TextLink>
     </p>
   )
   return (
@@ -379,11 +373,15 @@ export function ConfirmTagModal({
             </ul>
           </div>
         )}
-        <label className="ww-invite-field">
+        <div className="ww-invite-field">
           <span className="ww-invite-field__label">{copy.yourTag}</span>
-          <span className="ww-invite-field__input">
+          <label className="ww-invite-field__input zkm-field-focus">
             <span>{copy.at}</span>
             <input
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
               aria-label={copy.yourTag}
               placeholder={copy.placeholder}
               value={typed}
@@ -392,20 +390,25 @@ export function ConfirmTagModal({
               disabled={busy}
               onChange={(e) => {
                 const next = e.target.value.replace(/^@/, "").toLowerCase()
+                setShapeShown(false)
                 if (start) start.onTagChange(next)
                 else setOwn(next)
               }}
               onBlur={start?.onTagBlur}
             />
             <span>{copy.domain}</span>
-          </span>
-        </label>
-        {start && typed && !valid && !start.notice && (
+            {start?.resolving && (
+              <span className={styles.resolving} role="status" aria-label={copy.findingPasskey}>
+                <Spinner size={18} />
+              </span>
+            )}
+          </label>
+        </div>
+        {shapeShown && !valid && !start?.notice && (
           <p className="ww-invite__error" role="alert">
             {tagError(typed, normalised)}
           </p>
         )}
-        {start?.resolving && <p className="ww-invite__checking">{copy.findingPasskey}</p>}
         {start?.notice && (
           <p
             className="ww-invite-modal-error"
@@ -416,29 +419,23 @@ export function ConfirmTagModal({
             {start.notice.kind === "listed" && (
               <>
                 {" "}
-                <button
-                  type="button"
-                  className="zkm-btn-reset ww-invite__link"
-                  data-testid="by-tag-different-passkey"
+                <TextLink
+                  testId="by-tag-different-passkey"
                   disabled={busy}
                   onClick={start.onDifferentPasskey}
+                  inline
                 >
                   {copy.differentPasskey}
-                </button>
+                </TextLink>
                 .
               </>
             )}
             {start.notice.kind === "lookupFailed" && (
               <>
                 {" "}
-                <button
-                  type="button"
-                  className="zkm-btn-reset ww-invite__link"
-                  data-testid="by-tag-retry"
-                  onClick={start.onTagBlur}
-                >
+                <TextLink testId="by-tag-retry" onClick={start.onTagBlur} inline>
                   {copy.tryAgain}
-                </button>{" "}
+                </TextLink>{" "}
                 {copy.orShowPasskeys}
               </>
             )}
@@ -447,14 +444,9 @@ export function ConfirmTagModal({
         {start?.prepared === "failed" && (
           <p className="ww-invite-modal-error" role="alert" data-testid="sign-in-unprepared">
             {copy.unprepared}{" "}
-            <button
-              type="button"
-              className="zkm-btn-reset ww-invite__link"
-              data-testid="sign-in-prepare-again"
-              onClick={start.onPrepareAgain}
-            >
+            <TextLink testId="sign-in-prepare-again" onClick={start.onPrepareAgain} inline>
               {copy.tryAgain}
-            </button>
+            </TextLink>
           </p>
         )}
         {error && (
@@ -468,6 +460,7 @@ export function ConfirmTagModal({
           tagKeys={tagKeys}
           disabled={!prepared || busy}
           canSubmit={canSubmit}
+          dimmed={dimmed}
           submit={submit}
           submitTitle={submitTitle}
           onShowPasskeys={onShowPasskeys}

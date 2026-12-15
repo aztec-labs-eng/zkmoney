@@ -24,6 +24,8 @@ export interface ActivityListRowProps {
   timestamp: string
   /** Signed amount string; a "+" prefix renders green. */
   amount: string
+  /** The amount is words, as a request link's "Any amount": smaller, in the secondary color. */
+  amountMuted?: boolean
   /** Status label under the amount; `STATUS_STYLE` gives its badge. */
   statusLabel?: StatusLabel
   /** Avatar node; defaults to a deterministic gradient-initial avatar from `counterparty`. */
@@ -43,7 +45,7 @@ export const STATUS_STYLE = {
   "Deposit failed": "failed",
   "Expired": "failed",
   "Needs recovery": "failed",
-  "Funds not sent": "failed",
+  "Money not sent": "failed",
   "Cancelled": "cancelled",
   "Recovered": "cancelled",
   "Reclaimed": "cancelled",
@@ -66,9 +68,9 @@ export const STATUS_STYLE = {
   "Waiting for approval": "pending",
   "Approved": "pending",
   // A deposit on its way in.
-  "Awaiting funds": "pending",
+  "Waiting for deposit": "pending",
   "Receiving": "pending",
-  "Crediting": "pending",
+  "Updating balance": "pending",
   // A paylink refund on its way back to the creator.
   "Cancelling": "pending",
   "Reclaiming": "pending",
@@ -107,6 +109,7 @@ export function ActivityListRow({
   counterpartyBadge,
   timestamp,
   amount,
+  amountMuted = false,
   statusLabel,
   avatar,
   avatarIcon,
@@ -124,7 +127,7 @@ export function ActivityListRow({
         <Icon name={avatarIcon} size={20} color="#fff" />
       </div>
     ) : (
-      <GradientInitialAvatar name={counterparty} size={44} />
+      <GradientInitialAvatar name={counterparty} size={40} />
     ))
   const top = (
     <>
@@ -149,8 +152,12 @@ export function ActivityListRow({
       </div>
       <div className="zkm-activity-row__right">
         <span
-          className="zkm-activity-row__amount"
-          style={credit ? { color: "var(--accent-green)" } : undefined}
+          className={
+            amountMuted
+              ? "zkm-activity-row__amount zkm-activity-row__amount--muted"
+              : "zkm-activity-row__amount"
+          }
+          style={credit && !amountMuted ? { color: "var(--accent-green)" } : undefined}
         >
           {amount}
         </span>
@@ -178,8 +185,10 @@ export function ActivityListRow({
             <button
               key={a.title}
               type="button"
-              className={`zkm-btn-reset zkm-pressable zkm-activity-action zkm-activity-action--${
-                a.actionStyle ?? "neutral"
+              className={`zkm-btn-reset zkm-pressable zkm-hover zkm-activity-action ${
+                a.actionStyle === "gradient"
+                  ? "zkm-gradient-button"
+                  : "zkm-activity-action--neutral"
               }`}
               disabled={a.isLoading || a.isDisabled}
               aria-busy={a.isLoading || undefined}

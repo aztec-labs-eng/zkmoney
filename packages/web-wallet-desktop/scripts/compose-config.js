@@ -17,6 +17,7 @@ function composeLauncherConfig(config, metadata) {
         ? config.proxies
         : {
             "/svc/predicate": `https://${hostname}/svc/predicate`,
+            "/svc/prices": `https://${hostname}/svc/prices`,
           },
   }
 }

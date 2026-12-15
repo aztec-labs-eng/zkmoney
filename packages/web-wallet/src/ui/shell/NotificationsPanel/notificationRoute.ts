@@ -3,7 +3,11 @@ import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { pendingTicketRegistration } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/notifications/notifications.copy"
-import { notificationText } from "@obsidion/wallet-features/flows/notifications/notificationText"
+import {
+  notificationText,
+  type ClaimSources,
+} from "@obsidion/wallet-features/flows/notifications/notificationText"
+import type { AssetUnits } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { BUG_REPORTS_PATH } from "../../settings/settingsPaths"
 
 export interface NotificationRoute {
@@ -26,6 +30,8 @@ export interface NotificationRoute {
 export function notificationRoute(
   entry: NotificationEntry,
   session: Pick<Session, "registrations"> & Partial<Pick<Session, "page">>,
+  claims?: ClaimSources,
+  units?: AssetUnits,
 ): NotificationRoute | null {
   const t = entry.target as {
     type: string
@@ -41,7 +47,11 @@ export function notificationRoute(
   }
   if (t.type === "request.share") {
     const requestId = (entry.target as { requestId?: string }).requestId
-    return requestId ? { to: "/activity", state: { openRequestId: requestId } } : null
+    return requestId ? { to: `/request-links/${encodeURIComponent(requestId)}` } : null
+  }
+  if (t.type === "split.detail") {
+    const index = (entry.target as { index?: number }).index
+    return index === undefined ? null : { to: `/splits/${index}` }
   }
   if (t.type === "migration.residuals") return { migration: "residuals" }
   if (t.type === "migration.run") return { migration: "run" }
@@ -57,9 +67,9 @@ export function notificationRoute(
     return tag ? { to: `/claim/${encodeURIComponent(tag)}` } : null
   }
   const bridge = session.page && acrossBridge(session.page.config)
-  const notice = fmt(copy.panel.toast, notificationText(entry, bridge))
+  const notice = fmt(copy.panel.toast, notificationText(entry, bridge, claims, units))
   // A failure alert is stale once a re-inclusion confirms its row or revives its withdrawal. A
-  // withdrawal's failed entry is one; "Funds not sent", an error on the same target, is not.
+  // withdrawal's failed entry is one; "Money not sent", an error on the same target, is not.
   const failure =
     t.type === "reorg.txDetail" || (t.bridgeKind === "withdrawal" && /:failed(:|$)/.test(entry.id))
   const noticeStale: Record<string, string> =
