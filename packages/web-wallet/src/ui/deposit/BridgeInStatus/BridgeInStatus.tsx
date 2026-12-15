@@ -29,6 +29,7 @@ import {
   ringStageSheet,
   type RingStageBlock,
 } from "../../parts/flow/RingStage/RingStage"
+import { usePayeeName } from "../../../session/contacts"
 
 /** The status sheet's spacing, for the card that shows it. */
 export const bridgeInStatusSheet = ringStageSheet
@@ -63,6 +64,7 @@ export function BridgeInStatus({
   onTryAgain: () => void
   onClose: () => void
 }) {
+  const payeeShown = usePayeeName(payee)
   const { sipaDeposits, page } = useSession()
   const landed = useStore(sipaDeposits.view, (set) =>
     sipaSweepsReceived(selectSipaDeposit(set, record.recipient)),
@@ -114,11 +116,11 @@ export function BridgeInStatus({
   const blocks: RingStageBlock[] = [
     {
       key: "bridging",
-      title: payee
-        ? fmt(copy.paying.title, { payee })
+      title: payeeShown
+        ? fmt(copy.paying.title, { payee: payeeShown })
         : fmt(copy.bridging.title, { coin: label(record.symbol) }),
-      line: payee
-        ? fmt(copy.paying.line, { amount, chain: chainName, payee })
+      line: payeeShown
+        ? fmt(copy.paying.line, { amount, chain: chainName, payee: payeeShown })
         : fmt(copy.bridging.line, { amount, chain: chainName }),
       noteLines: [
         fillMinutes === undefined
@@ -137,9 +139,11 @@ export function BridgeInStatus({
             : fmt(sendCopy.chipAbout, { chip: sendCopy.arriving.chip, minutes: depositMinutes }),
         tone: "live",
       },
-      title: payee ? fmt(sendCopy.paying.status, { payee }) : sendCopy.arriving.title,
+      title: payeeShown
+        ? fmt(sendCopy.paying.status, { payee: payeeShown })
+        : sendCopy.arriving.title,
       line: fmt(copy.arriving.line, { amount, landing }),
-      note: payee ? fmt(sendCopy.paying.note, { payee }) : sendCopy.arriving.note,
+      note: payeeShown ? fmt(sendCopy.paying.note, { payee: payeeShown }) : sendCopy.arriving.note,
       button: { label: sendCopy.arrived.close, onClick: onClose },
     },
     {

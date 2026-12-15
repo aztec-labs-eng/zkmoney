@@ -14,7 +14,7 @@ export default {
   },
   tooLong: {
     title: "This passkey can't be a backup",
-    lead: "Its credential id is longer than the account can store. Cancel and use another passkey.",
+    lead: "This passkey can't be used as a backup. Cancel and try another one.",
   },
   changed: {
     title: "Your passkeys changed on another device",
@@ -25,7 +25,7 @@ export default {
     lead: "Something went wrong on our side. Nothing was charged. Try again in a moment.",
   },
   mismatch:
-    "This passkey's signature doesn't match the key this browser recorded for it. Clear this site's data and sign in again.",
+    "This passkey doesn't match the one this browser saved for it. Clear this site's data and sign in again.",
   // Proposed copy, pending review, except `idle`.
   report: {
     idle: "Report a bug",

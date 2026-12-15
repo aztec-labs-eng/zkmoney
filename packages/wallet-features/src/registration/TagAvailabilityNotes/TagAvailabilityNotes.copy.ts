@@ -1,5 +1,4 @@
 export default {
-  checking: "Checking availability…",
   grantBound:
     "This grant is already linked to a passkey. Continue with that passkey to finish signup.",
   beingClaimed: "@{tag} is being claimed by someone else.",

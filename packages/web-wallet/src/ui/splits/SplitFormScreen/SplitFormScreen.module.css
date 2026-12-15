@@ -1,19 +1,9 @@
 .body {
   padding-bottom: var(--space-24);
 }
-.section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
-}
-.logo {
-  flex: none;
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-}
 .stepper {
   gap: var(--space-8);
+  padding-right: var(--space-4);
 }
 .count {
   flex: 1;
@@ -71,6 +61,25 @@
   display: flex;
   align-items: center;
   gap: var(--space-12);
+  padding: var(--space-8) 0;
+}
+/* The list of who pays, as Paper draws it: rows touch, each 8px above and below, and a hairline
+   sets the add row apart. */
+:global(.ww-contacts__group).payees {
+  gap: 0;
+  padding: var(--space-4) var(--space-12);
+}
+.payee {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-8) 0;
+}
+.payees > * + .add {
+  border-top: 1px solid var(--border-hairline);
+}
+.payees .suggestions {
+  padding-bottom: var(--space-4);
 }
 .addInput {
   flex: 1;
@@ -90,5 +99,81 @@
 .suggestions {
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
+  gap: var(--space-4);
+}
+.suggestions > :global(.ww-contacts__label) {
+  padding: 4px 8px 2px;
+}
+/* A contact to add: the whole row adds them. It sits inside the card's edge, so its fill leaves a
+   margin round it, as a submenu's would. */
+:global(.zkm-btn-reset).suggestion {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-8);
+  border-radius: 10px;
+  text-align: left;
+  transition: background-color 0.15s ease;
+}
+/* A tag the lookup found sits in line with the add row, as Looking up and a miss do, and its fill
+   reaches past it to the card's edge. */
+:global(.zkm-btn-reset).suggestion[data-found] {
+  margin: 0 calc(-1 * var(--space-8));
+}
+@media (hover: hover) {
+  :global(.zkm-btn-reset).suggestion:hover:not(:disabled) {
+    background-color: var(--surface-hover);
+  }
+}
+.who {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.who b {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--text-primary);
+}
+.who small {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-secondary);
+}
+/* Fill in sits under the amount, clear of the remove button beside it, 8px below the row's field
+   and 8px above the next row. */
+.fill {
+  margin: -6px 0 var(--space-8);
+  padding-right: 28px;
+}
+/* Looking up and a miss sit in line with the add row above them: the mark centred under the +
+   and the words under the field. Each holds the height of a two-line miss, so one replacing the
+   other moves nothing. */
+.status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  min-height: 52px;
+  padding: var(--space-8) 0;
+  box-sizing: border-box;
+}
+.mark {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+}
+/* The status title steps back: it reports a lookup or a miss, not someone to pick. */
+.status .who b {
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+/* Your share has no remove, so this keeps its amount in line with the others. */
+.clearSpace {
+  width: 16px;
 }
