@@ -1,7 +1,11 @@
 // A traded spot asset on the fake L1: its bridge stands at the fake's vault portal, so the fake
 // executor's runs deposit into it, and its trade swaps through a LitePSM the fake client answers.
 import { getAddress, type Address, type PublicClient } from "viem"
-import { spotRoutes, type SpotRailHolding } from "../../../src/engine/moves/spotRoutes"
+import {
+  spotRoutes,
+  type SpotRailHolding,
+  type SpotRoute,
+} from "../../../src/engine/moves/spotRoutes"
 import type { MoveRoutes } from "../../../src/core/services/moves/types"
 import { DAI, FEED, VAULT_HOLDING, type FakeL1 } from "./fixtures"
 
@@ -64,7 +68,7 @@ function tradingClient(l1: FakeL1): FakeL1["client"] {
 }
 
 /** The spot port over `l1`, its deposits committed as the fake account opens them. */
-export const spotRoutesOver = (l1: FakeL1): MoveRoutes<SpotRailHolding> => ({
+export const spotRoutesOver = (l1: FakeL1): MoveRoutes<SpotRailHolding, SpotRoute> => ({
   ...spotRoutes({ l1: tradingClient(l1), eth: { feed: FEED } }),
   commitment: async (secret, recipient) => l1.commitment(secret, recipient),
 })
