@@ -157,6 +157,8 @@ describe("PaylinkDirect: claim_to_l1", () => {
     tips: L1ClaimTips = ZERO_TIPS,
   ): Promise<{ txHash: TxHash; instance: ContractInstanceWithAddress }> {
     const instance = await escrowInstance(receiverPaylinkService, params)
+    // The claimer reads an escrow the creator's wallet just made.
+    await receiverWallet.advance()
     const result = await receiverPaylinkService.claimPaylinkToL1(params, {
       l1Recipient,
       withdrawal: sandbox.withdrawal,

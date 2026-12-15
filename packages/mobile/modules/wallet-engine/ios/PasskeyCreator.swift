@@ -7,17 +7,21 @@ final class PasskeyCreator {
   private let leave = PasskeyLeave()
   /// The page's `PasskeyRefused`: no sheet came up, as the phone has no passcode.
   static let noScreenLock = #"{"refused":"noScreenLock"}"#
+  /// The page's `PasskeyRefused`: no sheet came up, as iOS has not verified the passkey domain.
+  static let unverifiedDomain = #"{"refused":"unverified"}"#
 
   /// Runs a request the user has just confirmed, during which the page may create one passkey and
-  /// read it once. Gives the page's reply and the passkey it created. One at a time.
+  /// read it once. Gives the page's reply, the passkey it created, and whether iOS refused to
+  /// create it, as it has not verified the passkey domain for this app. One at a time.
   func approving(_ request: () async throws -> String) async throws -> (
-    reply: String, created: Data?
+    reply: String, created: Data?, unverified: Bool
   ) {
     try await leave.approving(request)
   }
 
   /// A new passkey for the name and handle the page wrote, as the page's `PasskeyRegistration` in
-  /// JSON, `null` when the user closed the sheet, or `noScreenLock` on a phone with no passcode.
+  /// JSON, `null` when the user closed the sheet, `noScreenLock` on a phone with no passcode, or
+  /// `unverifiedDomain` when iOS has not verified the passkey domain for this app.
   func create(_ ask: String, in window: UIWindow?) async throws -> String {
     let approval = try leave.create(inFront: UIApplication.shared.applicationState == .active)
     guard let request = PasskeyRequest.bundled, let window else {
@@ -30,6 +34,9 @@ final class PasskeyCreator {
         userName: named.userName, userHandle: named.userHandle, for: request)
     } catch is NoScreenLockException {
       return Self.noScreenLock
+    } catch is PasskeyUnverifiedException {
+      leave.unverified(approval)
+      return Self.unverifiedDomain
     }
     guard let made else { return "null" }
     leave.made(made.credential, for: approval)

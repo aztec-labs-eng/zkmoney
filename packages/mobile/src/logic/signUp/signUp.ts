@@ -55,6 +55,8 @@ export type SignUpTrouble =
   | { kind: "closed" }
   /** The phone has no screen lock, so no passkey sheet came up. Nothing to report. */
   | { kind: "noScreenLock"; failure: EngineFailure }
+  /** iOS has not verified the passkey domain for the app, so no passkey sheet came up. */
+  | { kind: "unverified"; failure: EngineFailure }
   /** passkey-web refused the new passkey, in its own words. */
   | { kind: "refused"; failure: EngineFailure }
   /** The account wasn't created, and no passkey was saved for it. */
@@ -68,6 +70,7 @@ export function troubleOf(signUp: SignUp): SignUpTrouble | undefined {
   const { failure } = signUp
   if (!failure) return undefined
   if (failure.code === "passkey.noScreenLock") return { kind: "noScreenLock", failure }
+  if (failure.code === "passkey.unverified") return { kind: "unverified", failure }
   if (failure.refusal) return { kind: "refused", failure }
   return { kind: passkeySaved(signUp) ? "saved" : "failed", failure }
 }
