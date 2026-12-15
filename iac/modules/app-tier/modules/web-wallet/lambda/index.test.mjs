@@ -492,7 +492,7 @@ test("each tier's seeded prices route admits the wallet's three reads", async ()
 })
 
 // The wallet's market read is written in packages/front-core/src/engine/prices/assetMarket.ts.
-test("each tier's seeded market route admits ETH's read alone, with the CoinMarketCap key", async () => {
+test("each tier's seeded market route admits ETH's read and no unlisted id, with the CoinMarketCap key", async () => {
   const wallet = readFileSync(
     new URL(
       "../../../../../../packages/front-core/src/engine/prices/assetMarket.ts",
@@ -510,7 +510,7 @@ test("each tier's seeded market route admits ETH's read alone, with the CoinMark
     const { handler, sent } = load(priced, Date, { ...PARAMS, PROXY_ROUTES: seeded[tier] })
     assert.equal((await get(handler, `/svc/market${read}`, { id: "1027" })).statusCode, 200, tier)
     // An id the wallet lists no asset for would spend a credit on every uncached value.
-    assert.equal((await get(handler, `/svc/market${read}`, { id: "1" })).statusCode, 400, tier)
+    assert.equal((await get(handler, `/svc/market${read}`, { id: "2" })).statusCode, 400, tier)
     assert.deepEqual(sent, [
       {
         url: `https://pro-api.coinmarketcap.com${read}?id=1027`,
