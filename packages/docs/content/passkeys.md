@@ -1,69 +1,190 @@
 # Passkeys
 
-A [passkey](/docs/glossary#passkey) is a user's zk.money account. This page explains the keys a passkey controls, supported managers, backup passkeys and sign-in troubleshooting.
+Your passkey is your zk.money account. This page has six parts:
+
+- [Signing key and secret key](#signing-and-secret-keys): what each key does.
+- [Supported passkey managers](#which-passkeys-work).
+- [Backup passkeys](#backup-passkeys): a second passkey that also opens your wallet.
+- [Reaching your passkey](#reaching-your-passkey) on each device.
+- [Problems at sign-up](#sign-up-problems).
+- [Problems at sign-in](#sign-in-problems).
 
 ## <span id="signing-and-secret-keys"></span>Signing key and secret key
 
-Each passkey controls two keys:
+Your passkey unlocks the keys to your wallet. Each does a different job:
 
-- [Signing key](/docs/glossary#signing-key): approves every payment and stays inside the device or passkey manager. An account can hold up to two signing keys (the sign-up passkey and one backup). No service, including zk.money, can add or replace them.
-- [Secret key](/docs/glossary#secret-key): reads the private balance and payment history. The passkey derives it with the [WebAuthn PRF extension](https://www.w3.org/TR/webauthn-3/#prf-extension). When a user adds a backup passkey, zk.money stores an encrypted copy on Ethereum that only the backup passkey can open.
+- **Signing key.** Approves every payment. This key is your passkey itself. Its private part stays
+  in the device or password manager that holds it. Your account can have two: the one you signed up
+  with and an optional backup. No one else, including zk.money, can add or replace them.
+- **Secret key.** Reads your balance and your payment history. Your passkey derives it with the
+  [WebAuthn PRF extension](https://www.w3.org/TR/webauthn-3/#prf-extension), which gives a value
+  unique to your passkey. When you add a backup passkey, zk.money locks a copy of this key on
+  Ethereum that only the backup can access.
 
 ## <span id="which-passkeys-work"></span>Supported passkey managers
 
-zk.money supports passkeys saved in:
+zk.money works with a passkey saved in:
 
 - Apple Passwords
 - Google Password Manager
-- 1Password (through the browser extension on a computer)
-- Proton Pass (browser extension on a computer; app version 1.23 or later on iPhone)
-- Windows Hello on Windows 11 (stays on one computer, so add a [backup passkey](#backup-passkeys))
-- Samsung Pass on a Samsung Galaxy phone (sign up on the phone; computers may not reach it over QR)
-- Security keys: YubiKey 5 series; Trezor Model T, Safe 3, Safe 5 or Safe 7 on universal firmware; Ledger Nano S, Nano S Plus, Nano X, Nano Gen5, Flex or Stax with Ledger's Security Key app (enter the tag on sign-in, as Ledger passkeys do not appear under **Show passkeys**)
+- 1Password
+- Proton Pass: on a computer through its browser extension, on a phone through its app. On an
+  iPhone, use version 1.23 or later of the app.
+- Windows Hello, on Windows 11: the passkey stays on this computer only, so add a
+  [backup passkey](#backup-passkeys).
+- Samsung Pass, on a Samsung Galaxy phone: sign up on the phone, in any browser. A computer may not
+  reach a Samsung Pass passkey through the QR code, so expect to open your wallet with it on the
+  phone.
+- a security key (a Ledger's passkey is reached only by typing your tag on the sign-in screen: it
+  does not appear under **Show passkeys**):
+  - YubiKey 5 series
+  - Trezor Model T, Safe 3, Safe 5 or Safe 7, on universal firmware. The Trezor Model One and
+    Bitcoin-only firmware can't make a passkey.
+  - Ledger Nano S, Nano S Plus, Nano X, Nano Gen5, Flex or Stax, with Ledger's Security Key app
 
-zk.money does not support Bitwarden, LastPass or Dashlane yet. Users can request another manager at [bugs@obsidion.xyz](mailto:bugs@obsidion.xyz).
+zk.money doesn't support other passkey managers yet, such as Bitwarden, LastPass or Dashlane. If
+you'd like to use a password manager you do not see on the list, tell us at [bugs@obsidion.xyz](mailto:bugs@obsidion.xyz).
 
 ## <span id="backup-passkeys"></span>Backup passkeys
 
-An account can have a second passkey that opens the same wallet on any device. Save the backup in a different manager from the sign-up passkey. zk.money rejects a backup stored in the same place.
+Your account can have a backup passkey as well as the one you signed up with. Either one opens your
+wallet, on any device. If you lose one, sign in with the other.
 
-**Settings** > **Passkeys** rates account protection as Poor (one passkey on one device), Good (one synced passkey) or Excellent (a backup passkey is active).
+Keep the backup somewhere other than your sign-up passkey. If your sign-up passkey is in Apple
+Passwords, for example, save the backup in 1Password, in Google Password Manager or on a security
+key. zk.money refuses a backup saved in the same place as your sign-up passkey.
 
-<span id="backup-at-sign-up"></span>Adding a backup passkey during sign-up is free. Adding one later costs a network fee.
+**Settings > Passkeys** rates how well your account survives losing a passkey:
 
-<span id="backup-later"></span>To add a backup passkey later, finish any pending deposits, withdrawals or Savings moves first, keep the current passkey available and keep enough balance to cover the network fee:
+- **Poor** when your only passkey stays on one device, such as a security key.
+- **Good** when your only passkey syncs through a password manager.
+- **Excellent** when your account has a backup passkey.
 
-1. Open **Settings** and select **Passkeys**.
-2. Select **Add backup passkey**.
-3. Follow the prompts to save the backup and approve the move with the current passkey.
+### <span id="backup-at-sign-up"></span>Add a backup passkey when you sign up
 
-<span id="backup-new-address"></span>Adding a backup passkey later moves the account to a new address on [the Aztec Network](/docs/glossary#aztec-network) while keeping the same tag. zk.money moves the Wallet and Savings balances automatically. Open paylinks are cancelled and refunded, earlier request links stop working and payments pause until the move finishes. To sweep funds sent later to the earlier address, open **Settings** > **Account activity**, select **Check for money** and approve with the sign-up passkey.
+During account creation you can add a backup passkey. It is free now. If you add one later, you
+pay a network fee.
 
-<span id="backup-sign-in"></span>To sign in with a backup passkey, sign in as usual and choose the backup passkey.
+### <span id="backup-later"></span>Add one later
 
-## <span id="reaching-your-passkey"></span>Reaching a passkey
+In **Settings**, open **Passkeys** and choose **Add a backup passkey**.
 
-zk.money uses the browser's standard passkey prompt. See [passkeys.dev](https://passkeys.dev) for cross-device and security-key guides, or [How to run the desktop app](/docs/desktop) for the desktop app.
+- You will need to have access to your current account passkey.
+- Adding a backup later costs a network fee, so your balance needs to cover it.
+- All ongoing transactions, such as withdrawals, deposits or adding to savings must have completed
+  before you can add a backup.
+- Follow the instructions on the screen.
+
+### <span id="backup-new-address"></span>Your account moves to a new address
+
+A backup passkey becomes part of your account, so adding one later gives your account a new address.
+zk.money moves your balance and your Savings there for you. Your tag stays the same.
+
+- Open paylinks are cancelled, and refunded.
+- Request links you made before stop working. Make new ones.
+- Sending, withdrawing, Savings and paylinks pause until the move finishes.
+- Funds sent later to your old address, such as to a deposit address you shared before, is still
+  accessible. Open **Settings > Account history** and choose **Check for old funds** to move it.
+  This needs your first passkey.
+
+### <span id="backup-sign-in"></span>Signing in with your backup
+
+Sign in as usual and pick your backup passkey. It opens the same wallet, with the same balance and
+Activity.
+
+## <span id="reaching-your-passkey"></span>Reaching your passkey
+
+zk.money uses your browser's standard passkey prompt, so it works the same way as on any other site.
+[passkeys.dev](https://passkeys.dev) explains how passkeys work across devices and security keys. If
+the prompt goes wrong, see [Problems at sign-up](#sign-up-problems).
+
+For zk.money Desktop, see [How to run the desktop app](/docs/desktop).
 
 ## <span id="sign-up-problems"></span>Problems at sign-up
 
-When zk.money refuses a passkey, the on-screen message explains why. Common fixes:
+If zk.money refuses your passkey, the message on screen says what went wrong and what to try. Most
+problems have one of these fixes:
 
-- Use one of the [Supported passkey managers](#which-passkeys-work).
-- Dismiss unsupported password manager pop-ups and use the browser's own prompt.
-- Choose the phone option and scan the QR code.
-- Update the browser or OS: Mac requires Safari 26 or Firefox 139 or later; iPhone requires iOS 18.4 or later.
-- <span id="save-somewhere-else"></span>On a Mac, Apple Passwords requires macOS 15 or later. Update macOS or use another supported manager.
+- **Use a supported passkey manager.** See [Supported passkey managers](#which-passkeys-work).
+- **Ignore other password managers.** If one pops up, close it and use your browser's own prompt.
+- **Use your phone.** Choose the phone option and scan the QR code.
+- **Update your browser or device.** On a Mac, sign-up needs Safari 26 or Firefox 139 or later. On
+  an iPhone, it needs iOS 18.4 or later.
 
-<span id="leftover-passkey"></span>A failed sign-up or backup add may still leave an unused passkey named `auth.zk.money` in the passkey manager. Delete that unused entry before retrying. Never reset a hardware security key to clear one entry, as resetting erases every passkey on the key. Help guides: [Apple iPhone and iPad](https://support.apple.com/104955), [Apple Mac](https://support.apple.com/guide/passwords/mchl77e2cb66/mac), [Google Chrome](https://support.google.com/chrome/answer/13168025), [1Password](https://support.1password.com/save-use-passkeys/), [Bitwarden](https://bitwarden.com/help/storing-passkeys/), Windows Hello (**Settings** > **Accounts** > **Passkeys** > **…** > **Delete passkey**) and [Yubico Authenticator](https://docs.yubico.com/software/yubikey/tools/authenticator/auth-guide/fido2.html).
+A refused sign-up may still save a passkey. See
+[Removing stale or unused passkeys](#leftover-passkey) before you try again.
+
+### <span id="save-somewhere-else"></span>Apple Passwords didn't work
+
+On a Mac, Apple Passwords can hold a wallet's passkey only on macOS 15 or later. Update macOS, or
+save the passkey with another provider.
+
+### <span id="leftover-passkey"></span>Removing Stale or Unused Passkeys
+
+When a sign-up or a backup passkey add fails, your passkey provider may still save the passkey. This
+passkey however does not access any zk.money accounts, so it can be deleted. Look for an entry named
+**auth.zk.money** and delete the correct passkey.
+
+If you used a security key, such as a YubiKey, the passkey is saved on the key itself. Delete it
+with the key maker's app, such as
+[Yubico Authenticator](https://docs.yubico.com/software/yubikey/tools/authenticator/auth-guide/fido2.html).
+Don't reset the key to clear it: a reset deletes every passkey on the key, including the one that
+opens your wallet.
+
+To delete it, follow your passkey manager's help:
+
+- **Apple Passwords:** [iPhone and iPad](https://support.apple.com/104955) or
+  [Mac](https://support.apple.com/guide/passwords/mchl77e2cb66/mac)
+- **Google Password Manager:**
+  [Manage passkeys in Chrome](https://support.google.com/chrome/answer/13168025)
+- **1Password:** [Save and sign in with passkeys](https://support.1password.com/save-use-passkeys/)
+- **Bitwarden:** [Autofill passkeys](https://bitwarden.com/help/storing-passkeys/)
+- **Windows Hello:** open **Settings > Accounts > Passkeys**, then **… > Delete passkey**
+- **YubiKey:**
+  [Yubico Authenticator: Passkeys](https://docs.yubico.com/software/yubikey/tools/authenticator/auth-guide/fido2.html)
 
 ## <span id="sign-in-problems"></span>Problems at sign-in
 
-- <span id="not-offered"></span>Passkey not offered or "Passkey not on this device": choose the QR code option or **Use a different device** with Bluetooth enabled on both devices. Closing the QR window triggers this error.
-- <span id="google-password-manager"></span>Google Password Manager: sign Chrome in to the Google account that holds the passkey and wait a few minutes for a new passkey to sync.
-- Apple Passwords in Chrome on a Mac: allow Chrome in **System Settings** > **Privacy & Security** > **Passkeys Access for Web Browsers**.
-- <span id="1password-extension"></span>1Password on a computer: use the 1Password browser extension. The Windows desktop app cannot supply the secret key.
-- <span id="mac-wrong-key"></span>Mac passkey fails to open the wallet: update to macOS Tahoe 26.4.1 or later, or macOS Sequoia 15.7.5 or later, to avoid a macOS passkey PRF bug.
-- <span id="no-wallet-found"></span>"No wallet for this passkey": select **Show passkeys** and choose another passkey, or enter the tag directly. Before a new tag settles, sign in on the browser that started sign-up. Delete leftover entries from failed sign-ups.
-- <span id="auth-unreachable"></span>"Passkeys unavailable on this site": update the browser (or iOS 18.4 or later on iPhone) and turn off passkey interception in unsupported password manager extensions.
-- Manager guides: [Apple](https://support.apple.com/guide/iphone/use-passkeys-to-sign-in-to-apps-and-websites-iphf538ea8d0/ios), [Google](https://support.google.com/accounts/answer/13548313) and [1Password](https://support.1password.com/save-use-passkeys/).
+### <span id="not-offered"></span>The browser does not offer your passkey, or says "Passkey not on this device"
+
+These are the most common causes, with a fix for each:
+
+- **Your passkey is on your phone.** Choose the QR code option, or **Use a different device**, and
+  scan the code with your phone. Turn on Bluetooth on both devices. If you close the QR code window
+  instead, zk.money says "Passkey not on this device".
+- <span id="google-password-manager"></span>**Google Password Manager.** Sign Chrome in to the
+  Google account that saved your passkey. A new passkey can take a few minutes to reach your
+  computer.
+- **Apple Passwords in Chrome on a Mac.** Allow Chrome in **System Settings > Privacy & Security >
+  Passkeys Access for Web Browsers**.
+- <span id="1password-extension"></span>**1Password on a computer.** Use the 1Password browser
+  extension. On Windows, the 1Password app can't give zk.money your secret key.
+- **An old browser.** Update it.
+
+For anything else, see your passkey manager's own help:
+[Apple](https://support.apple.com/guide/iphone/use-passkeys-to-sign-in-to-apps-and-websites-iphf538ea8d0/ios),
+[Google](https://support.google.com/accounts/answer/13548313) or
+[1Password](https://support.1password.com/save-use-passkeys/).
+
+### <span id="mac-wrong-key"></span>Your Mac's passkey does not open your wallet
+
+Make sure your Mac runs macOS Tahoe 26.4.1 or later, or macOS Sequoia 15.7.5 or later. Earlier
+versions have a passkey PRF bug, so a passkey made on your iPhone can't open your wallet on this
+Mac.
+
+### <span id="no-wallet-found"></span>"No wallet for this passkey"
+
+The passkey you used doesn't open a wallet.
+
+- **You picked a different passkey.** Choose **Show passkeys** and pick another, or type your tag so
+  zk.money asks for the right one.
+- **You signed up recently.** Until your tag is active, sign in on the browser you signed up on.
+- **It's left over from a refused sign-up.** That passkey opens nothing. See
+  [Removing stale or unused passkeys](#leftover-passkey).
+- **You're on a Mac.** See [Your Mac's passkey does not open your wallet](#mac-wrong-key).
+
+### <span id="auth-unreachable"></span>"Passkeys unavailable on this site"
+
+The browser refused the passkey request. Update your browser, or on an iPhone, update to iOS 18.4 or
+later. A password manager's browser extension can also block the request: turn off its passkey
+option for zk.money, or use another browser.

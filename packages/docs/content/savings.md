@@ -1,45 +1,138 @@
 # Savings
 
-Savings is an account inside zk.money that holds private vault shares earning a variable yield. The Wallet account holds funds for everyday payments, while Savings holds funds in a yield vault. Accounts shows both balances and their combined total.
+Savings is a second account inside your wallet that earns a variable rate on the money you move into
+it. Your Main Account is for day-to-day payments. Savings holds your money in a vault, privately,
+and its value ticks up at the vault's current rate while you watch.
 
-## Available vaults
+You can choose between two vaults:
 
-Users can choose between two vaults, each with a variable rate set by its protocol rather than zk.money:
+- **Sky Savings Rate.** Holds shares of Sky's savings vault (sUSDS). Sky's governance sets the rate.
+  The wallet lists its risk as low, backed 1:1 by dollar assets.
+- **Steakhouse Prime on Morpho.** Holds shares of a Morpho vault curated by Steakhouse (steakUSDC).
+  Its yield is interest from USDC loans on Morpho. The wallet lists its risk as medium: the USDC is
+  lent against BTC and ETH collateral.
 
-- Sky Savings Rate: holds shares of Sky's savings vault (`sUSDS`), backed 1:1 by dollar assets (rated low risk in the wallet). Yield comes from Sky's protocol income, mainly overcollateralised lending and US treasury holdings.
-- Steakhouse Prime on Morpho: holds shares of a Morpho vault curated by Steakhouse (`steakUSDC`), earning interest from USDC loans backed by BTC and ETH collateral (rated medium risk in the wallet).
+Each rate is variable and set by the vault, not by zk.money. The Savings screen shows each vault's
+current APY, and **Vault details** shows where its yield comes from, when you can move back, and its
+risk. The Earnings calculator lets you see what a starting amount and a monthly top-up could grow to
+at an assumed rate.
 
-Select a vault on **Savings** to open its Vault details (yield source, risk rating and withdrawal rules), or open **Earnings calculator** to model growth at an assumed rate.
+## How it works
 
-## How Savings works
+Your wallet holds private balances on the Aztec Network: DAI in Main Account, and vault shares in
+Savings, sUSDS for the Sky Savings Rate and steakUSDC for Steakhouse Prime. Each is a private Aztec
+token backed one for one by the real token in its own portal contract on Ethereum: the DAI portal
+behind Main Account, and the sUSDS and steakUSDC portals behind Savings. Moving money between them
+is a round trip through Ethereum.
 
-Wallet holds private DAI on [the Aztec Network](/docs/glossary#aztec-network), and Savings holds private vault shares (`sUSDS` or `steakUSDC`), each backed 1:1 by real tokens in its [Oxide portal](/docs/glossary#oxide-portal) on Ethereum.
+A move into or out of the Sky Savings Rate runs through a single-use escrow, as described below. A
+move into or out of Steakhouse Prime, and a switch from one vault to the other, runs through Oxide's
+multi-step executor instead: one shared contract that the release pays and calls in the same
+Ethereum transaction, which converts the money and deposits it into the other portal.
 
-Moves between Wallet and Savings run through Ethereum: the user signs a withdrawal on the Aztec Network, an [Oxide relayer](/docs/glossary#oxide-relayer) releases the funds, a single-use escrow (for Sky) or Oxide's multi-step executor (for Steakhouse Prime or vault switches) converts and deposits them into the target portal, and the wallet claims the private balance once Ethereum's message settles on the Aztec Network (usually about 40 minutes).
+The accounts show up as one wallet. Home has an account switcher that shows Main Account, Savings,
+and the total of the two. The activity list has a Savings view for the moves.
 
-Each move uses a fresh derived Ethereum address, so observers cannot link it to the user's account; see [Privacy](/docs/privacy). Yield accrues inside the vault share price, so the displayed value ticks up without transactions and zk.money takes no share.
+### What a move does
 
-## Custody and control
+A move into Savings runs in four legs. A move back to Main Account is the same legs in reverse, with
+the vault redeeming shares for DAI instead of taking DAI in.
 
-zk.money is non-custodial. Every move requires the user's [passkey](/docs/glossary#passkey), and the destination and amounts are fixed at signing so no Oxide relayer can redirect funds or exceed its quoted [tip](/docs/glossary#tip). Funds are never pooled by zk.money. If no Oxide relayer runs the Ethereum step, **Activity** lets users finish or recover it from an Ethereum wallet.
+1. **You sign a withdrawal on Aztec.** Your wallet burns the amount from Main Account, with a
+   message to Ethereum naming one destination: a single-use escrow contract whose address is fixed
+   by what you signed. Nothing else can claim that withdrawal.
+2. **A relayer releases the DAI on Ethereum.** The DAI portal pays the withdrawal into the escrow.
+   The relayer is paid a tip from the amount, and cannot send the funds anywhere but the escrow.
+3. **The escrow deposits into Sky.** The escrow, deployed and run in one transaction by whoever runs
+   it, puts the DAI into Sky's savings vault and receives sUSDS shares. It then deposits those
+   shares into the sUSDS portal, with a message to Aztec naming your Savings account as the
+   recipient. The escrow holds nothing afterwards.
+4. **Your wallet claims the shares.** Once Ethereum's message settles on Aztec, usually about 40
+   minutes after you signed, your wallet claims the deposit into Savings. The shares arrive as a
+   private note that only you can see or spend.
 
-## Move funds into or out of Savings
+Nobody along the way learns who owns the funds: the withdrawal, the escrow and the deposit are
+linked to a fresh address derived from your wallet, not to your account. See
+[Privacy](/docs/privacy).
 
-Keep the browser tab open until submission finishes; the rest completes in the background.
+### Where the yield comes from
 
-1. Open **Savings** and select **Add to Savings**, **Move to Wallet** or **Move money**.
-2. Enter an amount (or select **Max**) and review the Network fee and estimated time.
-3. Tick the terms box for zk.money's [Terms of Use](/terms) and the vault terms ([Sky Terms](https://docs.sky.money/legal/skybase-international/terms-of-use), [Sky Risks](https://docs.sky.money/legal/skybase-international/user-risks), [Morpho Terms](https://morpho.org/terms-of-use) and [Morpho Risks](https://docs.morpho.org/learn/resources/risks/)) when adding to Savings.
-4. Select **Confirm move** and approve with the passkey.
+Sky pays the Savings Rate by making each sUSDS share redeem for a little more DAI over time. Your
+Savings balance is your shares priced at the vault's current share price, which is why it ticks up
+on screen without any transaction. No yield is ever sent to you or to zk.money; it is already in the
+shares. Sky earns it from its own protocol income, chiefly overcollateralized lending and US
+treasury holdings, and Sky's governance sets the rate. zk.money takes nothing from it.
 
-Moves into Savings count towards the $5,000 per-withdrawal limit, fees included; see [Limits](/docs/limits). Moves back to Wallet follow only the vault portal's share cap.
+### Who controls the funds
 
-## Costs and limits
+- **Only you hold the keys.** Every move starts with your passkey. zk.money cannot sign for you,
+  cannot start a move, and cannot withdraw from Savings.
+- **The destination is fixed when you sign.** The escrow's address, the amount and your Savings
+  account are all committed in the withdrawal you sign. A relayer can only execute what you fixed;
+  it cannot redirect the funds or take more than its tip.
+- **An escrow that never runs is yours to recover.** If no relayer runs the Ethereum legs, the
+  activity list lets you run them yourself with your own Ethereum wallet, or recover the DAI to an
+  address you name. Recovery is signed by a key only your wallet has.
+- **The funds are never pooled.** Each move has its own escrow, used once. zk.money holds no balance
+  of yours at any point.
 
-Each move pays a Network fee for Ethereum gas tips. Moves into Savings also pay the withdrawal fee for the [fee-paying contract](/docs/glossary#fee-paying-contract); moves out of the Sky Savings Rate pay no protocol fee. Adding to Savings adds the fee on top (except with **Max**), while moving to Wallet deducts it from what lands. Funds cannot be spent during the 40-minute transit, and small or brief deposits may not recover round-trip fees.
+## Moving funds into Savings
+
+1. **Open Savings from Home** and choose **Add to Savings**, or open Move funds and pick the
+   direction. Enter the amount Savings should receive. zk.money quotes the L1 fee and what Main
+   Account pays, which is the amount plus the fee.
+2. **Review.** The sheet shows the amount, the L1 fee, what Main Account pays, and the estimated
+   time, usually about 40 minutes.
+3. **Accept the terms.** Savings is governed by zk.money's [Terms of Use](/terms) and Sky's
+   [Terms of Use](https://docs.sky.money/legal/skybase-international/terms-of-use) and
+   [User Risks](https://docs.sky.money/legal/skybase-international/user-risks) for the Sky
+   Savings Rate, or Morpho's [Terms of Use](https://morpho.org/terms-of-use) and
+   [Risks](https://docs.morpho.org/learn/resources/risks/) for Steakhouse Prime. Tick the box to
+   confirm you have read them. The sheet asks on every move into Savings.
+4. **Confirm with your passkey.** Keep the tab open until the move is sent. After that the move runs
+   on its own, and the activity list shows where it stands.
+
+Moving money back works the same way with **Move to Main Account**. A move into Savings counts as a
+withdrawal from Main Account, so it must stay within the $5,000 limit per withdrawal, fees included;
+see [Limits](/docs/limits). A move back to Main Account is not held to $5,000. It is limited only by
+the vault portal's own maximum per withdrawal, counted in shares.
+
+## What it costs
+
+Each move pays an L1 fee: the Ethereum network fee of the release and of the escrow's run, paid as
+tips to whoever runs them. A move into Savings also pays the same protocol fee as any withdrawal
+from Main Account, which tops up the fee-paying contract. A move out of the Sky Savings Rate pays no
+protocol fee. The sheet shows the fee before you confirm.
+
+A move into Savings pays the fee on top of the amount, so Savings lands what you typed and Main
+Account pays the amount plus the fee. The exception is **MAX**, which moves the whole balance, so
+the fee comes off it and Savings lands a little less. A move back to Main Account takes the fee off
+what lands.
+
+Moving in and back out pays the fee twice. Small amounts, or short stays, may never earn back their
+fees.
+
+## What to watch for
+
+- **A move takes about 40 minutes, and the funds are in transit meanwhile.** They leave one account
+  when the move is confirmed and reach the other once Ethereum's message settles on Aztec. You
+  cannot spend them in between.
+- **Savings is held in vault shares, and its value is quoted in dollars at the vault's share
+  price.** The figure you see is what the shares redeem for at the current price, so a move out
+  lands the quoted amount at that moment's price.
+- **The rate changes.** Sky sets the Savings Rate and can change it at any time. Earnings in the
+  calculator are an illustration at the rate you choose, not a promise.
+- **Savings depends on the same relayers as withdrawals.** If no relayer runs a move, the activity
+  list offers to let you run it yourself, with your own Ethereum wallet and gas, the same way as a
+  late withdrawal; see [Withdraw](/docs/withdraw).
 
 ## Troubleshooting moves
 
-- Savings co-signer unreachable: the [Oxide enclave](/docs/glossary#enclave) co-signing Savings moves is temporarily down. Funds remain untouched; retry shortly.
-- Amount below the Network fee: enter a larger amount or wait for lower Ethereum gas.
-- Delayed move: open it in **Activity** to check its stage and run the Ethereum step manually if needed. For other issues, select **Report a bug** in **Settings**.
+- **"The Savings co-signer isn't reachable."** The enclave that co-signs Savings moves is down. Your
+  funds are where they were. Try again in a moment.
+- **"The amount does not cover the L1 fee."** The sheet shows the fee beside it. Move a larger
+  amount, or wait until Ethereum network fees are lower.
+- **A move is taking longer than the estimate.** Open it from the activity list. It says which leg
+  it is waiting on, and offers to let you run the Ethereum leg yourself after the usual wait.
+
+If none of these is it, Settings in the web wallet has Report a bug, and a place to send feedback.
