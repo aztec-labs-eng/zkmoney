@@ -2,7 +2,8 @@
  * The bell as a selector: entries read off the records and the events, joined with what the user
  * did with each. Nothing here is stored; the view words each entry from its `about`.
  */
-import type { ConfirmationOutcome } from "../../core/services/coordination/ReorgMonitor"
+import { TokenActionEnum } from "@obsidion/core/constants"
+import type { WithdrawalRecord } from "../../core/services/bridge/types"
 import type { OldVersionWithdrawal } from "../../core/migration/OldVersionWithdrawalStorage"
 import { operationIndex } from "../operations/operations"
 import type { OperationRecord } from "../operations/operationTransition"
@@ -41,6 +42,7 @@ import {
 } from "./notificationBridge"
 import {
   isOld,
+  NOTIFICATION_WINDOW_MS,
   type NotificationEvent,
   type Notifications,
   type NotificationState,
@@ -50,6 +52,7 @@ import { isMoveFromPrevious, isReceiveAtPrevious } from "../feed/feedRules"
 import { isFromNonContact } from "../feed/activityFeed"
 import { task, type Task } from "../runtime/runtime"
 import { derived, type ReadonlyStore } from "../store/store"
+import type { RecordSet } from "../store/persistentStore"
 
 export type NotificationSeverity = "info" | "success" | "error"
 
@@ -665,54 +668,108 @@ export function selectNotifications(
   return entries.sort((a, b) => b.timestampMs - a.timestampMs)
 }
 
+const reorgReconfirmedId = (txHash: string, epoch: number) =>
+  `reorg:reconfirmed:${lower(txHash)}:${epoch}`
+
+/** A reorg event the bell does not hold yet, and the event it answers, which must exist first. */
+export type ReorgReport = { event: NotificationEvent; answers?: string }
+
 /**
- * The event a reorg outcome reports, keyed per episode; null where the bell stays quiet. `known`:
- * the bell holds this id, so a re-inclusion answers the failure it reported, even from a page
- * load before.
+ * The reorg events the bell does not hold yet, one per episode, from the records a reorg changed.
+ * `rows` are the transfer rows a reorg demoted or failed. A payment fails once its row failed, or
+ * once a pass found it overdue. It is reconfirmed once included again, if the bell
+ * reported that failure: `answers` names it, and the bell may no longer hold it. A withdrawal's
+ * failure is its record's to report, and its revival is reconfirmed. Only an event from the last
+ * `NOTIFICATION_WINDOW_MS` is new: an older one never rings.
  */
-export function reorgEvent(
-  outcome: ConfirmationOutcome,
-  at: number,
-  known: (id: string) => boolean,
-): NotificationEvent | null {
-  const hash = lower(outcome.txHash)
-  const { txHash } = outcome
-  switch (outcome.type) {
-    case "failed":
-    case "grace-expired":
-      // A withdrawal's failure is its record's to report.
-      if (outcome.type === "failed" && outcome.source === "withdrawal") return null
-      return {
-        id: reorgFailedId(hash, outcome.reorgEpoch),
-        at,
-        kind: "reorg",
-        data: { outcome: "failed", txHash, incoming: !!outcome.incoming },
-      }
-    case "re-confirmed":
-      if (!outcome.hadAlerted && !known(reorgFailedId(hash, outcome.reorgEpoch))) return null
-      return {
-        id: `reorg:reconfirmed:${hash}:${outcome.reorgEpoch ?? 0}`,
-        at,
-        kind: "reorg",
-        data: { outcome: "reconfirmed", txHash, withdrawal: outcome.source === "withdrawal" },
-      }
-    default:
-      return null
+export function reorgEvents(
+  rows: readonly Transaction[],
+  withdrawals: readonly WithdrawalRecord[],
+  events: ReadonlyMap<string, NotificationEvent>,
+  now: number,
+): ReorgReport[] {
+  const due = new Map<string, ReorgReport>()
+  const add = (event: NotificationEvent, answers?: string) => {
+    if (!events.has(event.id)) due.set(event.id, { event, answers })
   }
+  const recent = (at: number) => at >= now - NOTIFICATION_WINDOW_MS
+  // A transaction's rows move together, but a row filed after a reorg starts at epoch 0: the row
+  // the most reorgs moved numbers the transaction's episodes.
+  const byHash = new Map<string, Transaction>()
+  for (const row of rows) {
+    if (!row.txHash || !row.reorgEpoch) continue
+    const held = byHash.get(lower(row.txHash))
+    if (!held || row.reorgEpoch > (held.reorgEpoch ?? 0)) byHash.set(lower(row.txHash), row)
+  }
+  for (const row of byHash.values()) {
+    const { txHash } = row
+    const epoch = row.reorgEpoch ?? 0
+    const failedAt =
+      row.status === "failed" ? row.endTime : row.status === "pending" ? row.overdueAt : undefined
+    if (failedAt !== undefined && recent(failedAt)) {
+      const incoming = "action" in row && row.action === TokenActionEnum.RECEIVE
+      add({
+        id: reorgFailedId(txHash, epoch),
+        at: failedAt,
+        kind: "reorg",
+        data: { outcome: "failed", txHash, incoming },
+      })
+    }
+    if (row.status === "success" && row.endTime !== undefined && recent(row.endTime)) {
+      add(
+        {
+          id: reorgReconfirmedId(txHash, epoch),
+          at: row.endTime,
+          kind: "reorg",
+          data: { outcome: "reconfirmed", txHash, withdrawal: false },
+        },
+        reorgFailedId(txHash, epoch),
+      )
+    }
+  }
+  for (const record of withdrawals) {
+    const { revivedAt } = record
+    if (record.revivedFrom === undefined || !record.l2TxHash || revivedAt === undefined) continue
+    if (!recent(revivedAt)) continue
+    const txHash = record.l2TxHash
+    add({
+      id: reorgReconfirmedId(txHash, record.revivedFrom),
+      at: revivedAt,
+      kind: "reorg",
+      data: { outcome: "reconfirmed", txHash, withdrawal: true },
+    })
+  }
+  return [...due.values()]
 }
 
-/** Records the event a reorg outcome reports, if any. */
-export async function recordReorgOutcome(
+/**
+ * Records each event `reorgEvents` names, on each change of what it reads. One that answers
+ * another is recorded only once the bell has that one.
+ */
+export function reorgReports(
+  reorged: ReadonlyStore<RecordSet<Transaction>>,
+  withdrawals: ReadonlyStore<Loaded<WithdrawalRecord>>,
+  clock: ReadonlyStore<number>,
   notifications: Notifications,
-  outcome: ConfirmationOutcome,
-  now: () => number,
-): Promise<void> {
-  // A re-confirmation answers the failure the bell reported.
-  const failed =
-    outcome.type === "re-confirmed" ? reorgFailedId(outcome.txHash, outcome.reorgEpoch) : undefined
-  const reported = failed !== undefined && (await notifications.has(failed))
-  const event = reorgEvent(outcome, now(), (id) => reported && id === failed)
-  if (event) await notifications.record(event)
+): Task {
+  const due = derived(
+    [reorged, withdrawals, notifications.events, clock] as const,
+    (reorged, withdrawals, events, now) =>
+      reorgEvents(reorged.records, withdrawals.records, events, now),
+    (a, b) => a.length === b.length && a.every((report, i) => report.event.id === b[i]?.event.id),
+  )
+  return task("reorgReports", {
+    needs: {},
+    on: { due },
+    every: "once",
+    backoff: WRITE_BACKOFF,
+    run: async ({ due }) => {
+      for (const { event, answers } of due) {
+        if (answers === undefined || (await notifications.has(answers)))
+          await notifications.record(event)
+      }
+    },
+  })
 }
 
 /** True once the views hold sources: a visitor's open on first read. */

@@ -18,7 +18,7 @@ export type WithdrawalPatch = Partial<WithdrawalRecord> & Pick<WithdrawalRecord,
 
 /**
  * What changes a withdrawal record. The flows and the tracker write `patch` and `mined`, and the
- * tracker writes `unspent`; the reorg monitor writes `demoted`, `revived` and `burnDropped`; boot
+ * tracker writes `unspent`; the reorg pass writes `demoted`, `revived` and `burnDropped`; boot
  * writes `interrupted`; the rescan writes `executorMigrated`. A `patch` or `unspent` carries the
  * record's `reorgEpoch` as its writer read it.
  */
@@ -141,6 +141,8 @@ export function withdrawalTransition(
         ...record,
         phase: "l2_mined",
         reorgEpoch: epoch + 1,
+        revivedFrom: epoch,
+        revivedAt: now,
         phaseEnteredAt: now,
         endTime: undefined,
         failure: undefined,

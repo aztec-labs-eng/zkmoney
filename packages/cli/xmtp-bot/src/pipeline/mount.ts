@@ -167,6 +167,8 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
 
   const scanner: TransferEvents = {
     async pass(ctx, pass) {
+      // `listIncoming` reads at the current anchor and never syncs.
+      await wallet.backend.advance()
       const result = await events.pass(ctx, pass)
       for (const row of result.filed) {
         if (row.action === "send" || row.action === "receive") hooks?.onTransferStored?.(row)
