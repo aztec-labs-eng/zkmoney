@@ -236,6 +236,25 @@ export function keptEscrowRead(
 }
 
 /**
+ * A link's escrow note, read in a lease. The deposit may be newer than this wallet's anchor, and the
+ * note sits in it: the lease is then fresh, and its advance waits for any open lease. The shared
+ * read starts inside the lease, as in the voucher's read.
+ */
+async function readFundedNote(
+  deps: EscrowDeps,
+  escrow: ContractBase,
+  params: PaylinkParams,
+  funding: TxHash | undefined,
+): Promise<RawPaylinkNote> {
+  const fresh = funding !== undefined && (await deps.wallet.pastAnchor(funding))
+  const { value } = await deps.wallet.atAnchor(
+    () => readEscrowNote(deps.wallet, escrow, params, AztecAddress.ZERO),
+    { fresh },
+  )
+  return value
+}
+
+/**
  * A link's escrow note and funding meta, read with no account. What `held` read under the same
  * mined funding tx is kept, so a read again reads only what it lacks. The meta read is fail-open: a
  * note without its transfer still reads.
@@ -250,10 +269,10 @@ export async function readPaylinkEscrow(
   const fundingTx = funding?.txHash.toString()
   const kept = keptEscrowRead(held, funding?.txHash)
   if (kept?.deposit) return kept
-  // The deposit may be newer than this wallet's anchor, and the note and its event sit in it.
-  if (funding) await deps.wallet.syncPastTx(funding.txHash)
   const escrow = Contract.at(instance.address, artifact, deps.wallet)
-  const note = await readEscrowNote(deps.wallet, escrow, params, AztecAddress.ZERO, kept?.note)
+  const note = kept?.note
+    ? await readEscrowNote(deps.wallet, escrow, params, AztecAddress.ZERO, kept.note)
+    : await readFundedNote(deps, escrow, params, funding?.txHash)
   const deposit = await readEscrowDepositMeta(
     deps,
     instance.address,

@@ -543,7 +543,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
             const leave = await reload(banner)
             await openUpgrade(page)
             await page.evaluate(() => ((window as unknown as QaWindow).__approvalGate.armed = true))
-            const resume = modal.getByRole("button", { name: /^Continue approving/ })
+            const resume = modal.getByRole("button", { name: "Restart upgrade" })
             const label = await resume.textContent()
             await resume.click()
             checks.preparingReload = { leave, label }
@@ -560,7 +560,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
             await page.waitForTimeout(15_000)
             const stopped = await runs()
             await openUpgrade(page)
-            await modal.getByRole("button", { name: "Continue upgrade" }).click()
+            await modal.getByRole("button", { name: "Restart upgrade" }).click()
             checks.closed = {
               phase: stopped.funds?.phase,
               bootstrapTx: stopped.registration?.bootstrapTx,
@@ -590,7 +590,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
               continued = true
               stamp(`refused: ${await alert.first().textContent()}`)
               // The record update is approved: A's run asks again from its notes, the first of five.
-              await modal.getByRole("button", { name: "Continue approving (1 of 5)" }).click()
+              await modal.getByRole("button", { name: "Restart upgrade" }).click()
               return now
             }
             if (await alert.count()) return `alert: ${await alert.first().textContent()}`
@@ -617,7 +617,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     // The tab is bound until every batch is sent, and free after.
     expect(checks.arrivingReload).toEqual({ leave: 0 })
     if (process.env.QA_RELOAD_PREPARING === "1")
-      expect(checks.preparingReload).toEqual({ leave: 1, label: "Continue approving (2 of 5)" })
+      expect(checks.preparingReload).toEqual({ leave: 1, label: "Restart upgrade" })
     if (process.env.QA_CLOSE_PREPARING === "1")
       expect(checks.closed).toEqual({ phase: "preparing", bootstrapTx: undefined })
     expect(await approvals()).toEqual({

@@ -23,6 +23,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   createEngine,
   PAGE_LOSS_TITLE,
+  PASSKEY_UNVERIFIED_TITLE,
   type BootedWallet,
   type Engine,
   type EngineDeps,
@@ -38,6 +39,7 @@ import { serve, type PageEntry } from "../src/app/serve"
 import { signIn } from "../src/app/signIn"
 import type { AccountActivity } from "../src/app/activity"
 import { pageUsage } from "../src/platform/usage"
+import { PasskeyUnverified } from "../src/platform/passkeyCeremony"
 import type { BridgedSession } from "../src/app/bridged"
 import type {
   AppEvent,
@@ -1353,6 +1355,41 @@ describe("engine sign-up", () => {
     expect({ draws, names }).toEqual({ draws: 1, names: [DRAWN, DRAWN] })
   })
 
+  it("counts a passkey iOS refused for an unverified domain under its own code, and reports it with consent", async () => {
+    const wallet = booted({ created: () => Promise.resolve(found(account({ tag: DRAWN }))) })
+    const unverified = () => Promise.reject(new PasskeyUnverified())
+    const page = (open = running(
+      () => Promise.resolve(wallet),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet([], [unverified, unverified, unverified]),
+    ))
+    await page.settled()
+    expect(await page.request("signUp")).toMatchObject({ ok: false })
+    await page.request("savePrefs", JSON.stringify({ analyticsConsent: true }))
+    expect(await page.request("signUp")).toMatchObject({ ok: false })
+    await vi.waitFor(() =>
+      expect(page.sent.filter(({ path }) => path === "/svc/usage/error-reports")).toHaveLength(1),
+    )
+    // The failure is no fault the app could report, and one report a page is enough.
+    expect(await page.request("signUp")).toEqual({
+      ok: false,
+      failure: expect.not.objectContaining({ report: expect.anything() }),
+    })
+    expect(page.sent.filter(({ path }) => path === "/svc/usage/error-reports")).toHaveLength(1)
+    expect(funnel(page.sent).filter(([event]) => event === "onboarding_failed")).toEqual([
+      ["onboarding_failed", { step: "account", code: "passkey_unverified" }],
+      ["onboarding_failed", { step: "account", code: "passkey_unverified" }],
+      ["onboarding_failed", { step: "account", code: "passkey_unverified" }],
+    ])
+    expect(page.sent.find(({ path }) => path === "/svc/usage/error-reports")?.body).toMatchObject({
+      title: PASSKEY_UNVERIFIED_TITLE,
+      context: "signUp",
+    })
+  })
+
   it("leaves the way in to a sign-in after the person closed the passkey sheet", async () => {
     const page = (open = running(
       holding(account({ tag: "ada" })),
@@ -2399,6 +2436,56 @@ describe("engine usage and reports", () => {
         }),
       },
     ])
+  })
+
+  it("counts a sign-in iOS refused for an unverified domain, and reports it only with the person's agreement", async () => {
+    const page = (open = running(() => Promise.resolve(booted())))
+    await page.settled()
+    const pinned = await page.request(
+      "reportPasskeyUnverified",
+      JSON.stringify({ method: "pinned" }),
+    )
+    expect(pinned).toEqual({ ok: true, value: false })
+    expect(page.sent).toEqual([
+      {
+        path: "/svc/usage/events",
+        body: expect.objectContaining({
+          event: "login_failed",
+          props: { method: "pinned", code: "passkey_unverified" },
+        }),
+      },
+    ])
+    await page.request("savePrefs", JSON.stringify({ analyticsConsent: true }))
+    page.sent.length = 0
+    const chooser = await page.request(
+      "reportPasskeyUnverified",
+      JSON.stringify({ method: "chooser" }),
+    )
+    expect(chooser).toEqual({ ok: true, value: true })
+    expect(page.sent).toEqual([
+      {
+        path: "/svc/usage/events",
+        body: expect.objectContaining({
+          event: "login_failed",
+          props: { method: "chooser", code: "passkey_unverified" },
+        }),
+      },
+      {
+        path: "/svc/usage/error-reports",
+        body: expect.objectContaining({
+          title: PASSKEY_UNVERIFIED_TITLE,
+          context: "signIn",
+          platform: "ios",
+        }),
+      },
+    ])
+    page.sent.length = 0
+    const again = await page.request(
+      "reportPasskeyUnverified",
+      JSON.stringify({ method: "chooser" }),
+    )
+    expect(again).toEqual({ ok: true, value: false })
+    expect(page.sent.map(({ path }) => path)).toEqual(["/svc/usage/events"])
   })
 
   it("reports a page the phone ended while the account opened, only with the person's agreement", async () => {

@@ -224,7 +224,14 @@ describe("the registration message a sponsored subscribe rides on", () => {
     const sponsor = await claimSponsorContext(
       {
         session: selfPayingSession({ oxideTuple: answered(CURRENT_TUPLE) }),
-        wallet: { pxe: {}, node },
+        wallet: {
+          pxe: {},
+          node,
+          atAnchor: async (read: () => Promise<unknown>) => ({
+            value: await read(),
+            anchorBlock: 0,
+          }),
+        },
         account: { getAddress: () => AztecAddress.fromNumberUnsafe(15) },
         contractService: { getArtifactForContract: vi.fn().mockResolvedValue({}) },
       } as never,
