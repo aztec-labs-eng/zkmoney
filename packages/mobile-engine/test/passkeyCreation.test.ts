@@ -9,7 +9,11 @@ import {
 } from "@obsidion/passkey-web"
 import { describe, expect, it } from "vitest"
 import { createBackupPasskey, createPasskey, heldPasskey } from "../src/app/passkeyCreation"
-import { nativeCeremony, recordedCeremony } from "../src/platform/passkeyCeremony"
+import {
+  nativeCeremony,
+  PasskeyUnverified,
+  recordedCeremony,
+} from "../src/platform/passkeyCeremony"
 import type { PasskeyBackup } from "../src/protocol"
 import {
   CREDENTIAL,
@@ -93,6 +97,14 @@ describe("creating a passkey through the app", () => {
     const failed = await create(app(replies).ceremony).catch((e: unknown) => e)
     expect(failed).toBeInstanceOf(WalletError)
     expect((failed as WalletError).code).toBe(code)
+  })
+
+  it("ends the creation as the app's refusal when iOS has not verified the passkey domain, with no passkey made", async () => {
+    const { posted, ceremony } = app({ create: { refused: "unverified" } })
+    const failed = await create(ceremony).catch((e: unknown) => e)
+    expect(failed).toBeInstanceOf(PasskeyUnverified)
+    expect(passkeyWritten(failed)).toBe(false)
+    expect(posted.map((p) => p.kind)).toEqual(["create"])
   })
 
   it("ends the creation as the app's refusal on a phone with no screen lock, with no passkey made", async () => {
