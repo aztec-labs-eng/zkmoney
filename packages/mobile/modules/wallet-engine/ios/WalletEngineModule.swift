@@ -105,9 +105,13 @@ public final class WalletEngineModule: Module {
         throw Exception(
           name: "WalletEngineRefused", description: "\(method) creates no backup passkey.")
       }
-      return try await host.creator.approving(backup: true) {
+      let (reply, _, unverified) = try await host.creator.approving(backup: true) {
         try await host.request(method: method, params: params)
-      }.reply
+      }
+      // iOS refused the backup before any sheet came up, and the page failed without one: the
+      // request fails with that refusal's code, as a sign-up's does.
+      if unverified, !Self.accepted(reply) { throw PasskeyUnverifiedException() }
+      return reply
     }
 
     /// Where this phone can make a backup passkey now: `securityKey`, `manager`.
