@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { useAnalytics } from "../../lib/analytics"
 import { actionFailed } from "@obsidion/wallet-features/failureCode"
-import { CancelRequestSheet } from "./CancelRequestSheet/CancelRequestSheet"
+import { CancelRequestSheet } from "../parts/CancelRequestSheet/CancelRequestSheet"
 import { cancelRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
 import { useSession } from "../../session/session"
 import copy from "@obsidion/wallet-features/requests/CancelRequestLinkModal/CancelRequestLinkModal.copy"

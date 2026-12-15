@@ -1,6 +1,6 @@
 import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import copy from "@obsidion/wallet-features/requests/CancelRequestSheet/CancelRequestSheet.copy"
-import { Modal } from "../../parts/Modal"
+import { Modal } from "../Modal"
+import copy from "./CancelRequestSheet.copy"
 import styles from "./CancelRequestSheet.module.css"
 
 /** The one sheet that confirms cancelling a request: a link, a split's or a single payer's, or one sent to a tag. */

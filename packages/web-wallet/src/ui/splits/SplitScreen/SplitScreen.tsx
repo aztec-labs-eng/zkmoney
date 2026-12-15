@@ -38,7 +38,7 @@ import { StyledQr } from "../../parts/StyledQr"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { CODE_LOGO } from "../../receive/ReceiveCodeFace"
-import { CancelRequestSheet } from "../../requests/CancelRequestSheet/CancelRequestSheet"
+import { CancelRequestSheet } from "../../parts/CancelRequestSheet/CancelRequestSheet"
 import { ConfirmShareModal } from "../ConfirmShareModal/ConfirmShareModal"
 import styles from "./SplitScreen.module.css"
 

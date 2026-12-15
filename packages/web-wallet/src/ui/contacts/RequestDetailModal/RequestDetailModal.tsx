@@ -21,7 +21,7 @@ import flowStyles from "../../parts/flow/flow.module.css"
 import { settleStep, useStepDir } from "../../parts/flow/useFlowSteps"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { useSession } from "../../../session/session"
-import { CancelRequestSheet } from "../../requests/CancelRequestSheet/CancelRequestSheet"
+import { CancelRequestSheet } from "../../parts/CancelRequestSheet/CancelRequestSheet"
 import {
   openRequestDetailFlow,
   requestDetailFlowDeps,
