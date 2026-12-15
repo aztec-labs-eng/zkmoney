@@ -1,3 +1,5 @@
+import { parseCardConfig } from "@obsidion/wallet-features/card/cardConfig"
+
 /**
  * Feature switches. Those read from the build environment default to off and are turned on with the
  * string "true", the convention the other VITE_ flags follow.
@@ -24,3 +26,10 @@ export const zkMoneyLinkHostEnabled = import.meta.env.VITE_ZK_MONEY_LINK_HOST ==
 
 /** Shows the ether.fi entry on the withdraw landing; set to false to hide it. */
 export const etherfiEntryShown = false
+
+/**
+ * The Card tab's settings (`VITE_CARD_*`). Off by default: `VITE_CARD_ENABLED=true` shows the tab.
+ * Only this small parse loads with the shell. The card screens and clients load when a user opens
+ * the tab.
+ */
+export const cardConfig = parseCardConfig(import.meta.env)

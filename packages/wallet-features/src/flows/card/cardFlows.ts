@@ -221,14 +221,3 @@ export async function recoverVaults(kit: CardKit, candidates?: readonly AztecAdd
   for (const v of found) await kit.vault.register(v.index)
   return found.map((v) => ({ index: v.index, address: v.address.toString() }))
 }
-
-/** The amount typed as a decimal string, in base units; undefined when it is not an amount. */
-export function amountToBase(display: string, decimals: number): bigint | undefined {
-  if (!/^\d+(\.\d+)?$/.test(display.trim())) return undefined
-  try {
-    const v = parseUnits(display.trim(), decimals)
-    return v > 0n ? v : undefined
-  } catch {
-    return undefined
-  }
-}

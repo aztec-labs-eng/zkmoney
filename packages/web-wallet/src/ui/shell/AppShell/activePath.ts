@@ -1,6 +1,7 @@
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import {
   ACTIVITY_PATH,
+  CARD_PATH,
   CONTACTS_PATH,
   INVEST_PATH,
   PAYMENTS_PATH,
@@ -27,6 +28,7 @@ export function activePath(pathname: string): string {
     WALLET_PATH,
     PAYMENTS_PATH,
     SAVINGS_PATH,
+    CARD_PATH,
     INVEST_PATH,
     POTS_PATH,
     ACTIVITY_PATH,

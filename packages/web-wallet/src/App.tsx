@@ -36,6 +36,7 @@ import { EnterAppScreen } from "./ui/onboarding/EnterAppScreen/EnterAppScreen"
 import { useNameClaimPending } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { OnboardingScreen } from "./ui/onboarding/OnboardingScreen/OnboardingScreen"
 import { LinkViewScreen } from "./ui/paylink/LinkViewScreen/LinkViewScreen"
+import { cardConfig } from "./config/features"
 import { ClaimRoute } from "./ui/paylink/PaylinkOnboardingScreen"
 import { NewLinkScreen, newLinkOpener } from "./ui/paylink/NewLinkScreen/NewLinkScreen"
 import { RequestLandingScreen } from "./ui/requests/RequestLandingScreen/RequestLandingScreen"
@@ -105,6 +106,8 @@ const ProfilePanel =
 const DevMock = import.meta.env.DEV
   ? lazy(() => import("./app/devRoutes").then((m) => ({ default: m.DevMock })))
   : null
+// The Card tab loads its code only when a user opens it. With the flag off, nothing here runs.
+const CardScreen = cardConfig.enabled ? lazy(() => import("./ui/card/CardScreen/CardScreen")) : null
 const OnboardingMockList = import.meta.env.DEV
   ? lazy(() => import("./app/devRoutes").then((m) => ({ default: m.OnboardingMockList })))
   : null
@@ -621,6 +624,16 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                         <Route path="wallet" element={<WalletScreen />} />
                                         <Route path="payments" element={<PaymentsScreen />} />
                                         <Route path="savings" element={<SavingsScreen />} />
+                                        {CardScreen && (
+                                          <Route
+                                            path="card"
+                                            element={
+                                              <Suspense fallback={null}>
+                                                <CardScreen />
+                                              </Suspense>
+                                            }
+                                          />
+                                        )}
                                         <Route
                                           path="savings/calculator"
                                           element={<EarningsCalculatorScreen />}

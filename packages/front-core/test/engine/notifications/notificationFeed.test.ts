@@ -545,6 +545,20 @@ describe("the join", () => {
     ])
   })
 
+  it("lists a card notice and opens the Card tab from it", () => {
+    const events = eventMap({
+      id: "card:applicationApproved",
+      at: NOW - 10,
+      kind: "cardNotice",
+      data: { notice: "applicationApproved" },
+    })
+    const s = sources()
+    const [entry] = select(s, seenAll(s, events), events)
+    expect(entry?.id).toBe("card:applicationApproved")
+    expect(entry?.target).toEqual({ type: "card.open" })
+    expect(entry?.severity).toBe("info")
+  })
+
   it("lets a running leg stand for its group's live row", () => {
     const leg = burn({
       localId: "f",

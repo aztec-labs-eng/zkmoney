@@ -1928,6 +1928,9 @@ importers:
       '@aztec-labs/aztec.js':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@obsidion/card':
+        specifier: workspace:*
+        version: link:../card
       '@obsidion/core':
         specifier: workspace:*
         version: link:../core
@@ -2035,6 +2038,9 @@ importers:
       '@noble/hashes':
         specifier: ^1.7.0
         version: 1.8.0
+      '@obsidion/card':
+        specifier: workspace:*
+        version: link:../card
       '@obsidion/config-client':
         specifier: workspace:*
         version: link:../config-client

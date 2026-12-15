@@ -18,6 +18,7 @@ export type IconName =
   | "at"
   | "backspace"
   | "bank"
+  | "credit-card"
   | "bell"
   | "bolt"
   | "bug"
@@ -198,6 +199,7 @@ const SF_ALIASES: Record<string, IconName> = {
   "person.crop.circle.fill": "person-circle",
   "photo": "photo",
   "plus": "plus",
+  "creditcard": "credit-card",
   "qrcode": "qr-code",
   "qrcode.viewfinder": "scan",
   "magnifyingglass": "search",
@@ -360,6 +362,13 @@ const ICONS: Record<IconName, IconDef> = {
     viewBox: "0 0 256 256",
     content: (
       <path d="M24,104H48v64H32a8,8,0,0,0,0,16H224a8,8,0,0,0,0-16H208V104h24a8,8,0,0,0,4.19-14.81l-104-64a8,8,0,0,0-8.38,0l-104,64A8,8,0,0,0,24,104Zm40,0H96v64H64Zm80,0v64H112V104Zm48,64H160V104h32ZM128,41.39,203.74,88H52.26ZM248,208a8,8,0,0,1-8,8H16a8,8,0,0,1,0-16H240A8,8,0,0,1,248,208Z" />
+    ),
+  },
+  // Phosphor "credit-card": the Card tab.
+  "credit-card": {
+    viewBox: "0 0 256 256",
+    content: (
+      <path d="M224,48H32A16,16,0,0,0,16,64V192a16,16,0,0,0,16,16H224a16,16,0,0,0,16-16V64A16,16,0,0,0,224,48Zm0,16V88H32V64Zm0,128H32V104H224v88Zm-16-24a8,8,0,0,1-8,8H168a8,8,0,0,1,0-16h32A8,8,0,0,1,208,168Zm-64,0a8,8,0,0,1-8,8H120a8,8,0,0,1,0-16h16A8,8,0,0,1,144,168Z" />
     ),
   },
   "bell": {

@@ -85,6 +85,31 @@ describe("a new contact's entry", () => {
   })
 })
 
+describe("a card notice's entry", () => {
+  it("words each notice with its own title", () => {
+    const titles = (
+      [
+        "applicationApproved",
+        "applicationDeclined",
+        "cardReady",
+        "cardLocked",
+        "withdrawalReady",
+        "shortfall",
+      ] as const
+    ).map(
+      (notice) =>
+        notificationText({
+          about: {
+            kind: "event",
+            event: { id: notice, at: 0, kind: "cardNotice", data: { notice } },
+          },
+        }).title,
+    )
+    expect(titles).toEqual(Object.values(copy.card).map((w) => w.title))
+    expect(new Set(titles).size).toBe(titles.length)
+  })
+})
+
 describe("a contact's request entry", () => {
   const asked = (claims?: ClaimSources) =>
     notificationText(
