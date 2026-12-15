@@ -94,6 +94,7 @@ import { absent, accountPrefix, refuse } from "../platform/mobilePlatform"
 import { markWalletOpened } from "../platform/walletStore"
 import { walletOpenedReport } from "@obsidion/wallet-features/flows/identity/walletOpenedReport"
 import { withdrawReports } from "@obsidion/wallet-features/flows/withdraw/withdrawReports"
+import { moveReports } from "@obsidion/wallet-features/flows/savings/moveReports"
 import { openMessaging } from "@obsidion/wallet-features/flows/contacts/inbox"
 import { createContactsByL2 } from "@obsidion/wallet-features/flows/contacts/inboxPorts"
 import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
@@ -784,6 +785,7 @@ const mobileFront =
           claims: core.owedClaims,
           telemetry: page.platform.telemetry,
         }),
+        moveReports({ moves: core.moves, telemetry: page.platform.telemetry, now: page.now }),
         ...(messaging?.tasks ?? []),
       ],
       named: registration.named,
