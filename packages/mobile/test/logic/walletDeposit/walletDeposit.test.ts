@@ -1,6 +1,11 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { atomic, checkSend, maxSend, youGet } from "./walletDeposit.ts"
+import {
+  atomic,
+  checkSend,
+  maxSend,
+  youGet,
+} from "../../../src/logic/walletDeposit/walletDeposit.ts"
 
 const SEND = { fee: "0.5", min: "1.5", max: "1000" }
 
