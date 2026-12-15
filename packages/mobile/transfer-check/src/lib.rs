@@ -25,8 +25,8 @@ use serde_json::{json, Value};
 
 use bundle::DEFAULT_WINDOW;
 use field::{fr_be, fr_hex, fr_to_hex, scalar_hex, Fr};
-use l1::L1;
-use node::{make_agent, Node};
+use l1::{L1Log, L1};
+use node::{make_agent, Log, Node};
 use transfer::Transfer;
 
 /// The most L1 blocks one run reads, as sdk `L1_LOG_RANGE_BLOCKS`: about 33 hours.
@@ -77,22 +77,87 @@ pub fn check_transfers(bundle_json: String) -> Result<String, CheckError> {
         .map_err(|e| CheckError::Failed { reason: panic_text(e) })
 }
 
+trait L2Source {
+    fn block_number(&self) -> u64;
+    fn logs_by_tags(&self, tags: &[String], from: u64, to: u64) -> Vec<Vec<Log>>;
+    fn has_nullifier(&self, tx_hash: &str, nullifier: Fr) -> bool;
+    fn message_ready(&self, key: &str) -> bool;
+}
+
+impl L2Source for Node<'_> {
+    fn block_number(&self) -> u64 {
+        Node::block_number(self)
+    }
+
+    fn logs_by_tags(&self, tags: &[String], from: u64, to: u64) -> Vec<Vec<Log>> {
+        Node::logs_by_tags(self, tags, from, to)
+    }
+
+    fn has_nullifier(&self, tx_hash: &str, nullifier: Fr) -> bool {
+        Node::has_nullifier(self, tx_hash, nullifier)
+    }
+
+    fn message_ready(&self, key: &str) -> bool {
+        Node::message_ready(self, key)
+    }
+}
+
+trait L1Source {
+    fn block_number(&self) -> u64;
+    fn deposits(
+        &self,
+        portals: &[String],
+        commitments: &[String],
+        from: u64,
+        to: u64,
+    ) -> Vec<Value>;
+    fn releases(&self, portals: &[String], ids: &[String], from: u64, to: u64) -> Vec<L1Log>;
+}
+
+impl L1Source for L1<'_> {
+    fn block_number(&self) -> u64 {
+        L1::block_number(self)
+    }
+
+    fn deposits(
+        &self,
+        portals: &[String],
+        commitments: &[String],
+        from: u64,
+        to: u64,
+    ) -> Vec<Value> {
+        sipa::deposits(self, portals, commitments, from, to)
+    }
+
+    fn releases(&self, portals: &[String], ids: &[String], from: u64, to: u64) -> Vec<L1Log> {
+        withdrawal::releases(self, portals, ids, from, to)
+    }
+}
+
 fn check(bundle_json: &str) -> String {
-    let mut b: Value = serde_json::from_str(bundle_json).expect("bundle json");
+    let b: Value = serde_json::from_str(bundle_json).expect("bundle json");
+    let node_url = b["nodeUrl"]
+        .as_str()
+        .unwrap_or_else(|| panic!("bundle.nodeUrl"))
+        .to_string();
+    let node_api_key = b["nodeApiKey"].as_str().map(str::to_string);
+    let l1_url = b["l1Url"].as_str().map(str::to_string);
+    let agent = make_agent();
+    let deadline = Some(Instant::now() + TOTAL_BUDGET);
+    let node = Node::with_agent(&node_url, node_api_key.as_deref(), agent.clone(), deadline);
+    let l1_client = l1_url
+        .as_deref()
+        .map(|url| L1::with_agent(url, agent, deadline));
+    check_with(b, &node, l1_client.as_ref().map(|c| c as &dyn L1Source))
+}
+
+fn check_with(mut b: Value, node: &dyn L2Source, l1: Option<&dyn L1Source>) -> String {
     let str_of = |k: &str| b[k].as_str().unwrap_or_else(|| panic!("bundle.{k}"));
     let token = fr_hex(str_of("tokenAddress"));
     let selector = fr_hex(str_of("transferEventSelector"));
     let recipient = fr_hex(str_of("recipient"));
     let address_secret = scalar_hex(str_of("addressSecret"));
     let decimals = b["decimals"].as_u64().expect("bundle.decimals") as u32;
-    let agent = make_agent();
-    let deadline = Some(Instant::now() + TOTAL_BUDGET);
-    let node = Node::with_agent(
-        str_of("nodeUrl"),
-        b["nodeApiKey"].as_str(),
-        agent.clone(),
-        deadline,
-    );
     let from = b["fromBlock"].as_u64().expect("bundle.fromBlock");
     let head = node.block_number();
 
@@ -194,10 +259,8 @@ fn check(bundle_json: &str) -> String {
     }
 
     let mut l1_error = None;
-    if b["l1Url"].is_string() {
-        match catch_unwind(AssertUnwindSafe(|| {
-            l1_events(&b, &node, decimals, agent, deadline)
-        })) {
+    if let Some(l1) = l1 {
+        match catch_unwind(AssertUnwindSafe(|| l1_events(&b, node, l1, decimals))) {
             Ok((found, waiting, remaining_withdrawals, next)) => {
                 events.extend(found);
                 b["pendingDeposits"] = json!(waiting);
@@ -228,12 +291,10 @@ fn check(bundle_json: &str) -> String {
 /// L1 tip, the deposits it cannot claim yet, the unreleased withdrawals, and the next L1 block.
 fn l1_events(
     b: &Value,
-    node: &Node,
+    node: &dyn L2Source,
+    l1: &dyn L1Source,
     decimals: u32,
-    agent: ureq::Agent,
-    deadline: Option<Instant>,
 ) -> (Vec<Value>, Vec<Value>, Vec<Value>, u64) {
-    let l1 = L1::with_agent(b["l1Url"].as_str().unwrap(), agent, deadline);
     let head = l1.block_number();
     // ponytail: a phone off for longer than L1_LOG_RANGE blocks misses what came before them,
     // which the app shows once open. Reading in chunks would find it.
@@ -256,17 +317,19 @@ fn l1_events(
             let portal = [deposit_portal];
             let commitments = strings(&b["sipaCommitments"]);
             for batch in commitments.chunks(MAX_L1_TOPICS) {
-                deposits.extend(sipa::deposits(&l1, &portal, batch, from, head));
+                deposits.extend(l1.deposits(&portal, batch, from, head));
             }
         }
         let portals = strings(&b["portals"]);
         for batch in ids.chunks(MAX_L1_TOPICS) {
-            releases.extend(withdrawal::releases(&l1, &portals, batch, from, head));
+            releases.extend(l1.releases(&portals, batch, from, head));
         }
     }
     let mut events = Vec::new();
     let mut waiting = Vec::new();
-    let mut seen_keys = HashSet::new();
+    // Pre-seed with already-claimed/spent message keys exported by the page so an overlapped L1
+    // block range never re-notifies a deposit the user already claimed in-app.
+    let mut seen_keys: HashSet<String> = strings(&b["knownDepositKeys"]).into_iter().collect();
     for d in deposits {
         let Some(raw_key) = d["messageKey"].as_str() else {
             continue;
@@ -474,5 +537,269 @@ mod tests {
         let mut extra = msg;
         extra.push(Fr::from(1u64));
         assert!(Transfer::decode(&extra, selector).is_none());
+    }
+
+    struct FakeL2 {
+        head: u64,
+        logs_by_tag: std::collections::HashMap<String, Vec<(u64, String, Vec<Fr>)>>,
+        nullifiers: HashSet<(String, Fr)>,
+        ready_messages: HashSet<String>,
+    }
+
+    impl L2Source for FakeL2 {
+        fn block_number(&self) -> u64 {
+            self.head
+        }
+
+        fn logs_by_tags(&self, tags: &[String], from: u64, to: u64) -> Vec<Vec<Log>> {
+            tags.iter()
+                .map(|t| {
+                    self.logs_by_tag
+                        .get(t)
+                        .into_iter()
+                        .flatten()
+                        .filter(|(blk, _, _)| *blk >= from && *blk <= to)
+                        .map(|(blk, tx_hash, fields)| Log {
+                            tx_hash: tx_hash.clone(),
+                            block: json!(blk),
+                            fields: fields.clone(),
+                        })
+                        .collect()
+                })
+                .collect()
+        }
+
+        fn has_nullifier(&self, tx_hash: &str, nullifier: Fr) -> bool {
+            self.nullifiers.contains(&(tx_hash.to_string(), nullifier))
+        }
+
+        fn message_ready(&self, key: &str) -> bool {
+            self.ready_messages.contains(&key.to_lowercase())
+        }
+    }
+
+    struct FakeL1 {
+        head: u64,
+        fail: bool,
+        deposits: Vec<(u64, Value)>,
+        releases: Vec<(u64, String)>,
+    }
+
+    impl L1Source for FakeL1 {
+        fn block_number(&self) -> u64 {
+            assert!(!self.fail, "simulated L1 outage");
+            self.head
+        }
+
+        fn deposits(
+            &self,
+            _portals: &[String],
+            _commitments: &[String],
+            from: u64,
+            to: u64,
+        ) -> Vec<Value> {
+            assert!(!self.fail, "simulated L1 outage");
+            self.deposits
+                .iter()
+                .filter(|(blk, _)| *blk >= from && *blk <= to)
+                .map(|(_, v)| v.clone())
+                .collect()
+        }
+
+        fn releases(&self, _portals: &[String], ids: &[String], from: u64, to: u64) -> Vec<L1Log> {
+            assert!(!self.fail, "simulated L1 outage");
+            self.releases
+                .iter()
+                .filter(|(blk, id)| *blk >= from && *blk <= to && ids.contains(id))
+                .map(|(blk, id)| L1Log {
+                    topics: vec!["0x00".into(), "0x00".into(), id.clone()],
+                    words: vec![],
+                    tx_hash: format!("0xrel{blk}"),
+                    block: *blk,
+                })
+                .collect()
+        }
+    }
+
+    fn make_transfer_log(
+        token: Fr,
+        selector: Fr,
+        secret: Fr,
+        index: u64,
+        address_secret: field::GScalar,
+        from_addr: Fr,
+        to_addr: Fr,
+        amount: u64,
+    ) -> (String, Vec<Fr>, Fr) {
+        let eph_pk = field::point_from_x_positive(Fr::from(1u64)).expect("valid point");
+        let randomness = Fr::from(0x5678u64 + index);
+        let head = Fr::from(2u64) * Fr::from(2u64).pow([64]) + selector;
+        let mut plain = vec![head, randomness, from_addr, to_addr, Fr::from(amount)];
+        plain.extend([Fr::from(0u64); 7]);
+        let commitment = event::siloed_commitment(token, randomness, selector, &plain[2..]);
+        let tag = tags::message(token, secret, index);
+        let mut fields = vec![tag];
+        fields.extend(decrypt::encrypt_for_test(&plain, address_secret, eph_pk, token));
+        (fr_to_hex(&tag), fields, commitment)
+    }
+
+    fn test_bundle(token: Fr, selector: Fr, recipient: Fr, sender_secret: Fr, from_addr: Fr) -> Value {
+        json!({
+            "nodeUrl": "http://unused",
+            "tokenAddress": fr_to_hex(&token),
+            "transferEventSelector": fr_to_hex(&selector),
+            "recipient": fr_to_hex(&recipient),
+            "addressSecret": "0x07",
+            "decimals": 6,
+            "fromBlock": 10,
+            "senders": [{ "secret": fr_to_hex(&sender_secret), "next": 0 }],
+            "names": { fr_to_hex(&from_addr): "@alice" },
+            "notice": { "title": "Payment received", "description": "{amount} from {from}" },
+            "l1Url": "http://unused-l1",
+            "l1FromBlock": 100,
+            "depositPortal": "0x1111111111111111111111111111111111111111",
+            "portals": ["0x1111111111111111111111111111111111111111"],
+            "sipaCommitments": ["0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],
+            "knownDepositKeys": ["0x0000000000000000000000000000000000000000000000000000000000000099"],
+            "pendingDeposits": [],
+            "withdrawals": [{
+                "withdrawalId": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "title": "Withdrawal complete",
+                "description": "Your withdrawal arrived"
+            }],
+            "deposit": { "title": "Deposit complete", "description": "{amount} arrived" }
+        })
+    }
+
+    #[test]
+    fn repeat_run_advances_cursors_and_skips_known_deposits() {
+        let token = Fr::from(0x1234u64);
+        let selector = Fr::from(0x9abcu64);
+        let recipient = Fr::from(20u64);
+        let sender_secret = Fr::from(0x42u64);
+        let alice = Fr::from(10u64);
+        let addr_secret = scalar_hex("0x07");
+
+        let (tag0, fields0, comm0) =
+            make_transfer_log(token, selector, sender_secret, 0, addr_secret, alice, recipient, 2_500_000);
+        let dep_new = "0x0000000000000000000000000000000000000000000000000000000000000001";
+        let dep_claimed = "0x0000000000000000000000000000000000000000000000000000000000000099";
+        let w_id = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+        let mut l2 = FakeL2 {
+            head: 15,
+            logs_by_tag: std::collections::HashMap::from([(tag0, vec![(12, "0xtx1".into(), fields0)])]),
+            nullifiers: HashSet::from([("0xtx1".into(), comm0)]),
+            ready_messages: HashSet::new(), // dep_new not ready on L2 yet
+        };
+        let mut l1 = FakeL1 {
+            head: 110,
+            fail: false,
+            deposits: vec![
+                (100, json!({ "messageKey": dep_claimed, "amount": "9000000" })),
+                (105, json!({ "messageKey": dep_new, "amount": "5000000" })),
+            ],
+            releases: vec![],
+        };
+
+        // Run 1: transfer reports, dep_claimed is skipped via knownDepositKeys, dep_new waits in pendingDeposits.
+        let out1: Value = serde_json::from_str(&check_with(
+            test_bundle(token, selector, recipient, sender_secret, alice),
+            &l2,
+            Some(&l1),
+        ))
+        .unwrap();
+        assert!(out1.get("l1Error").is_none());
+        let events1 = out1["events"].as_array().unwrap();
+        assert_eq!(events1.len(), 1);
+        assert_eq!(events1[0]["kind"], "transfer");
+        assert_eq!(events1[0]["description"], "$2.50 from @alice");
+
+        let bundle1 = out1["bundle"].clone();
+        assert_eq!(bundle1["fromBlock"], 16);
+        assert_eq!(bundle1["senders"][0]["next"], 1);
+        assert_eq!(bundle1["l1FromBlock"], 111);
+        assert_eq!(bundle1["pendingDeposits"].as_array().unwrap().len(), 1);
+        assert_eq!(bundle1["pendingDeposits"][0]["messageKey"], dep_new);
+        assert_eq!(bundle1["withdrawals"].as_array().unwrap().len(), 1);
+
+        // Run 2: feed returned bundle1 verbatim; dep_new is now ready and withdrawal releases.
+        l2.head = 20;
+        l2.ready_messages.insert(dep_new.into());
+        l1.head = 120;
+        l1.releases.push((115, w_id.into()));
+
+        let out2: Value = serde_json::from_str(&check_with(bundle1, &l2, Some(&l1))).unwrap();
+        let events2 = out2["events"].as_array().unwrap();
+        assert_eq!(events2.len(), 2);
+        assert_eq!(events2[0]["kind"], "deposit");
+        assert_eq!(events2[0]["id"], dep_new);
+        assert_eq!(events2[0]["description"], "$5 arrived");
+        assert_eq!(events2[1]["kind"], "withdrawal");
+        assert_eq!(events2[1]["id"], w_id);
+
+        let bundle2 = out2["bundle"].clone();
+        assert_eq!(bundle2["fromBlock"], 21);
+        assert_eq!(bundle2["senders"][0]["next"], 1);
+        assert_eq!(bundle2["l1FromBlock"], 121);
+        assert!(bundle2["pendingDeposits"].as_array().unwrap().is_empty());
+        assert!(bundle2["withdrawals"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn l1_failure_preserves_l1_cursors_and_succeeds_on_retry() {
+        let token = Fr::from(0x1234u64);
+        let selector = Fr::from(0x9abcu64);
+        let recipient = Fr::from(20u64);
+        let sender_secret = Fr::from(0x42u64);
+        let alice = Fr::from(10u64);
+        let addr_secret = scalar_hex("0x07");
+
+        let (tag0, fields0, comm0) =
+            make_transfer_log(token, selector, sender_secret, 0, addr_secret, alice, recipient, 1_000_000);
+        let dep_new = "0x0000000000000000000000000000000000000000000000000000000000000002";
+        let w_id = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+        let l2 = FakeL2 {
+            head: 15,
+            logs_by_tag: std::collections::HashMap::from([(tag0, vec![(12, "0xtx2".into(), fields0)])]),
+            nullifiers: HashSet::from([("0xtx2".into(), comm0)]),
+            ready_messages: HashSet::from([dep_new.into()]),
+        };
+        let mut l1 = FakeL1 {
+            head: 110,
+            fail: true,
+            deposits: vec![(105, json!({ "messageKey": dep_new, "amount": "7000000" }))],
+            releases: vec![(108, w_id.into())],
+        };
+
+        // Run 1: L1 fails, but L2 transfer still reports and L1 cursors stay untouched.
+        let out1: Value = serde_json::from_str(&check_with(
+            test_bundle(token, selector, recipient, sender_secret, alice),
+            &l2,
+            Some(&l1),
+        ))
+        .unwrap();
+        assert!(out1["l1Error"].as_str().unwrap().contains("simulated L1 outage"));
+        assert_eq!(out1["events"].as_array().unwrap().len(), 1);
+        assert_eq!(out1["events"][0]["kind"], "transfer");
+        let bundle1 = out1["bundle"].clone();
+        assert_eq!(bundle1["fromBlock"], 16);
+        assert_eq!(bundle1["senders"][0]["next"], 1);
+        assert_eq!(bundle1["l1FromBlock"], 100);
+        assert_eq!(bundle1["withdrawals"].as_array().unwrap().len(), 1);
+
+        // Run 2: L1 recovers; feeding bundle1 back in finds the deposit and withdrawal without duplicating the transfer.
+        l1.fail = false;
+        let out2: Value = serde_json::from_str(&check_with(bundle1, &l2, Some(&l1))).unwrap();
+        assert!(out2.get("l1Error").is_none());
+        let events2 = out2["events"].as_array().unwrap();
+        assert_eq!(events2.len(), 2);
+        assert_eq!(events2[0]["kind"], "deposit");
+        assert_eq!(events2[0]["id"], dep_new);
+        assert_eq!(events2[1]["kind"], "withdrawal");
+        assert_eq!(events2[1]["id"], w_id);
+        assert_eq!(out2["bundle"]["l1FromBlock"], 111);
+        assert!(out2["bundle"]["withdrawals"].as_array().unwrap().is_empty());
     }
 }

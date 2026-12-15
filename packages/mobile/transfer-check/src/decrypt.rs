@@ -88,6 +88,48 @@ fn aes_decrypt(ct: &[u8], key: &[u8; 16], iv: &[u8; 16]) -> Option<Vec<u8>> {
 }
 
 #[cfg(test)]
+pub(crate) fn encrypt_for_test(
+    plaintext: &[Fr],
+    address_secret: GScalar,
+    eph_pk: Point,
+    app: Fr,
+) -> Vec<Fr> {
+    use aes::cipher::BlockEncryptMut;
+    type Aes128CbcEnc = cbc::Encryptor<aes::Aes128>;
+
+    let encrypt_buf = |plain: &[u8], key: &[u8; 16], iv: &[u8; 16]| -> Vec<u8> {
+        let mut buf = vec![0u8; (plain.len() / 16 + 1) * 16];
+        buf[..plain.len()].copy_from_slice(plain);
+        Aes128CbcEnc::new(key.into(), iv.into())
+            .encrypt_padded_mut::<Pkcs7>(&mut buf, plain.len())
+            .expect("pkcs7 encrypt")
+            .to_vec()
+    };
+
+    let s_app = app_siloed_secret(address_secret, eph_pk, app).expect("shared secret");
+    let [(body_key, body_iv), (header_key, header_iv)] = aes_pairs(s_app);
+    let body_plain: Vec<u8> = plaintext.iter().flat_map(fr_be).collect();
+    let body_ct = encrypt_buf(&body_plain, &body_key, &body_iv);
+    let len = body_ct.len() as u16;
+    let header_ct = encrypt_buf(&len.to_be_bytes(), &header_key, &header_iv);
+    let mut bytes = Vec::with_capacity(header_ct.len() + body_ct.len());
+    bytes.extend_from_slice(&header_ct);
+    bytes.extend_from_slice(&body_ct);
+    while bytes.len() % 31 != 0 {
+        bytes.push(0);
+    }
+    let mut out = Vec::with_capacity(1 + bytes.len() / 31);
+    out.push(eph_pk.x);
+    for (i, chunk) in bytes.chunks(31).enumerate() {
+        let mut be = [0u8; 32];
+        be[1..].copy_from_slice(chunk);
+        let mask = hash_with_sep(&[s_app], DOM_SEP_ECDH_FIELD_MASK + i as u64);
+        out.push(Fr::from_be_bytes_mod_order(&be) + mask);
+    }
+    out
+}
+
+#[cfg(test)]
 mod tests {
     use crate::field::{fr_hex, fr_to_hex, fr_to_scalar, Fr, Point};
     use ark_ec::CurveGroup;

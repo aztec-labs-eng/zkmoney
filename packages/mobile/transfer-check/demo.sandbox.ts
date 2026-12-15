@@ -33,15 +33,15 @@ import {
   L1WithdrawalFinalizationReader,
   TokenService,
   WithdrawFinalizationError,
-} from "../../packages/sdk/src/index.js"
-import { computeStealthRecipientHash } from "../../packages/sdk/src/oxide/token/contentHash.js"
-import { sendEmptyTx } from "../../packages/sdk/src/utils/helper.js"
-import type { ObsidionWalletTest } from "../../packages/sdk/src/obsidion/ObsidionWalletTest.js"
-import { additionalWallet } from "../../packages/sdk/test/utils/helper.js"
+} from "../../sdk/src/index.js"
+import { computeStealthRecipientHash } from "../../sdk/src/oxide/token/contentHash.js"
+import { sendEmptyTx } from "../../sdk/src/utils/helper.js"
+import type { ObsidionWalletTest } from "../../sdk/src/obsidion/ObsidionWalletTest.js"
+import { additionalWallet } from "../../sdk/test/utils/helper.js"
 import {
   l1PortalDeposit,
   setupOxideTokenSandbox,
-} from "../../packages/sdk/test/utils/oxide/oxideTokenSandbox.js"
+} from "../../sdk/test/utils/oxide/oxideTokenSandbox.js"
 
 const N = 20
 const NODE_URL = process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
