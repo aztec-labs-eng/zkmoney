@@ -67,8 +67,15 @@ describe("selectL1HistoryContacts", () => {
   it.each<[string, Partial<L1HistorySources>, string[]]>([
     ["saves a rebuilt burn's recipient", {}, [WALLET]],
     [
-      "skips a burn this device sent, a failed one and one with no hash",
-      { withdrawals: burns({ rebuilt: false }, { phase: "failed" }, { l2TxHash: undefined }) },
+      "skips a burn this device sent, one not yet released, a recovered one and one with no hash",
+      {
+        withdrawals: burns(
+          { rebuilt: false },
+          { phase: "l2_mined" },
+          { phase: "recovered" },
+          { l2TxHash: undefined },
+        ),
+      },
       [],
     ],
     [
@@ -123,6 +130,13 @@ describe("selectL1HistoryContacts", () => {
     ["waits while the moves failed to load", { moves: recordSet([], true) }, []],
   ])("%s", (_, over, expected) => {
     expect(selectL1HistoryContacts(sources(over)).map((c) => c.input.address)).toEqual(expected)
+  })
+
+  it("leaves the last use unset when the burn's time is an estimate", () => {
+    const [found] = selectL1HistoryContacts(
+      sources({ withdrawals: burns({ startTimeEstimated: true }) }),
+    )
+    expect(found.input.lastUsedAt).toBeUndefined()
   })
 })
 

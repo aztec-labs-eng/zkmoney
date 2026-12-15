@@ -59,7 +59,8 @@ export function selectL1HistoryContacts({
   )
   return withdrawals.records.flatMap((record): L1HistoryContact[] => {
     const { recipient, l2TxHash } = record
-    if (!record.rebuilt || !l2TxHash || record.phase === "failed") return []
+    // Only a release that paid the recipient: a burn still in flight may yet be recovered.
+    if (!record.rebuilt || !l2TxHash || record.phase !== "done") return []
     if (record.bridgeOut || record.skyMove || record.vaultMove || record.intent) return []
     if (moveBurns.has(record.localId) || own.has(lower(recipient))) return []
     if (!isAddress(recipient) || isZeroAddress(recipient)) return []
@@ -72,7 +73,8 @@ export function selectL1HistoryContacts({
           address: getAddress(recipient),
           provider: "manual",
           provenance: "saved-recipient",
-          lastUsedAt: record.startTime,
+          // An estimated start is the clock's, not the burn's: it would rank an old one as recent.
+          ...(record.startTimeEstimated ? {} : { lastUsedAt: record.startTime }),
         },
       },
     ]
