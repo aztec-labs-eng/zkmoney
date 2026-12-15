@@ -1,5 +1,5 @@
-// The shapes of the Card System HTTP API (impl-notes/api.md of the zkmoney-card repo). Amounts are USD cents as
-// decimal strings, unless a field says "base units".
+// The shapes of the Card System user API (`packages/card-system/src/user_api.ts` of the zkmoney-card repo). Amounts are
+// USD cents as decimal strings, unless a field says "base units".
 
 export type ApplicationStatus = "pending" | "approved" | "declined"
 
@@ -7,12 +7,12 @@ export type CardStatus = "issuing" | "active" | "closed"
 
 export type DeclineReason =
   | "insufficient_funds"
-  | "cap_per_tx"
+  | "cap_per_transaction"
   | "cap_per_day"
   | "program_ceiling"
   | "card_locked"
   | "card_closed"
-  | "exit_pending"
+  | "withdrawal_pending"
   | "shortfall_unpaid"
   | "restricted"
   | "system"
@@ -25,47 +25,98 @@ export type HoldReason =
 
 export type TxnStatus = "pending" | "settled" | "declined" | "reversed" | "refunded"
 
-/** `GET /v1/config` of the Ledger API: the program constants. It needs no auth. */
+/** `GET /v1/config`: the deployment that every Vault names. It needs no auth. */
 export type CardProgramConfig = {
-  chainId: string | number
-  rollupVersion: string | number
   token: string
-  registry: string
   batcher: string
-  /** The account that makes the Vault notes of settlements and credits. */
-  settlerAccount: string
-  vaultParams: {
-    rateCap: string
-    maxTransfer: string
-    exitDelay: string
-    requestWindow: string
-  }
-  /** Seconds. A caps change applies after this delay. */
-  userChangeDelay: string | number
-  provider: string
+  registry: string
+  /** The base URL of the co-signer, which signs fast withdrawals. */
+  cosigner: string
 }
 
-export type ApplicationRequest = {
-  kycProof: string
-  phone: string
-  email: string
-  country: string
-  disclosuresAcceptedAt: string
-}
-
-export type ApplicationAnswer = { status: ApplicationStatus; applicationId: string }
-
+/** The card the wallet shows. */
 export type CardRecord = {
   cardId: string
   status: CardStatus
+  /** The Card System gives no card digits yet, so this is the end of the provider card ID. */
   last4: string
   userLocked: boolean
   providerLocked: boolean
   systemLocked: boolean
+  /** The address of the Vault that the card names, once the Card System registered it. */
   vault: string | null
+  /** The card is linked to a Vault, and waits for the Vault writer to verify it on L2. */
+  vaultPending: boolean
   replacedBy: string | null
 }
 
+export type CardApplication = { status: ApplicationStatus }
+
+/** A card row of `GET /v1/overview`. */
+export type OverviewCard = {
+  provider_card_id: string
+  status: CardStatus
+  user_locked: boolean
+  system_locked: boolean
+  provider_locked: boolean
+  vault_id: string | number | null
+  pending_vault_id: string | number | null
+}
+
+/** A card transaction row of `GET /v1/overview`. Amounts are cents, times are Unix seconds. */
+export type OverviewTransaction = {
+  provider_txn_id: string
+  authorized_at: string | number
+  merchant: string | null
+  mcc: string | null
+  approved: string
+  margin: string
+  released: string
+  captured: string
+  credited: string
+  final: boolean
+  status: string
+}
+
+export type OverviewDecline = {
+  reason: DeclineReason
+  amount: string
+  decided_at: string | number
+  text: string
+}
+
+export type OverviewVault = {
+  address: string
+  verified: boolean
+  spendable: string
+  withdrawable: string
+  depositsPending: string
+  cardCredit: string
+  pendingPurchases: string
+  owed: string
+  shortfall: string
+  caps: {
+    perTxn: string
+    perDay: string
+    appliesAt: string | number
+    oldPerTxn: string
+    oldPerDay: string
+  }
+  /** `amount` is 0 when no independent withdrawal is open. `recordedAt` is L2 seconds. */
+  exit: { amount: string; recordedAt: string | number }
+}
+
+/** `GET /v1/overview`. */
+export type CardOverview = {
+  /** `received`, `pending`, `approved` or `declined`; `null` before an application. */
+  application: string | null
+  cards: OverviewCard[]
+  vault: OverviewVault | null
+  transactions?: OverviewTransaction[]
+  declines?: OverviewDecline[]
+}
+
+/** The provider's encrypted card data. The Card System has no route for it yet. */
 export type CardSecretsAnswer = {
   encryptedPan: string
   encryptedCvc: string
@@ -73,58 +124,15 @@ export type CardSecretsAnswer = {
   expiry: string
 }
 
-export type VaultRegistration = {
-  vault: string
-  /** The Vault constructor arguments, as JSON: each field a decimal or 0x string. */
-  params: Record<string, string>
-  salt: string
-  privacyKeys: {
-    nhk: string
-    ivsk: string
-    ovsk: string
-    tsk: string
-    msgPk: string
-    fbPk: string
-  }
-  cardId: string
-  cardSalt: string
-}
+export type TransactionMerchant = { name: string; category: string; city?: string; country?: string }
 
-export type CapsWire = { perTx: string; perDay: string }
-
-export type LedgerSummary = {
-  balance: string
-  credit: string
-  reserved: string
-  owed: string
-  withdrawPending: string
-  shortfall: string
-  spendable: string
-  withdrawable: string
-  pendingDeposits: { amount: string; availableAt: string | number }[]
-  holds: { reason: HoldReason; amount: string }[]
-  caps: CapsWire & { pending?: CapsWire & { appliesAt: string | number } }
-  exit?: { amount: string; payoutAt: string | number }
-}
-
-export type CardTransaction = {
-  txnId: string
-  cardId: string
-  status: TxnStatus
-  amount: string
-  localAmount?: string
-  localCurrency?: string
-  fxFee?: string
-  merchant: { name: string; category: string; city?: string; country?: string }
-  authorizedAt: string | number
-  declineReason?: DeclineReason
-}
-
+/** The answer of `POST /v1/withdrawals/cosign`. `amount` is cents, and `expiry` is L2 seconds. */
 export type WithdrawalGrant = {
-  amountBaseUnits: string
+  vault: string
   to: string
-  nonce: string
+  amount: string
   expiry: string | number
+  nonce: string
   signature: string[]
 }
 
@@ -144,8 +152,11 @@ export class CardApiError extends Error {
 /** A refusal that the wallet makes before it calls the Card System or the chain. */
 export class CardClientError extends Error {
   constructor(
-    /** `expired`: the co-signed withdrawal grant ran out before the wallet could send it. */
-    readonly code: "expired",
+    /**
+     * `expired`: the co-signed withdrawal grant ran out before the wallet could send it.
+     * `unsupported`: the Card System has no route for this action.
+     */
+    readonly code: "expired" | "unsupported",
     message: string,
   ) {
     super(message)

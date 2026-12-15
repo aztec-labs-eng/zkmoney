@@ -1,33 +1,23 @@
-// The Card System HTTP client: Card API, Ledger API, the Settler's registration route, and the provider
-// simulator routes of the test panel. Each wallet request carries the CardAuth header.
+// The Card System HTTP client: the user API, the co-signer, and the fake provider's control routes for the test
+// panel. Each wallet request carries the `X-Card-Auth` header.
 import { cardAuthHeader, type CardAuthKey } from "./auth.js"
 import {
   CardApiError,
-  type ApplicationAnswer,
-  type ApplicationRequest,
+  type CardOverview,
   type CardProgramConfig,
-  type CardRecord,
-  type CardSecretsAnswer,
-  type CardTransaction,
-  type LedgerSummary,
-  type VaultRegistration,
   type WithdrawalGrant,
 } from "./types.js"
 
 export type CardServiceUrls = {
-  /** Card API, local port 23101. */
+  /** The user API (`user_api.ts`). It serves `/v1/config`, so the wallet learns the co-signer URL from it. */
   card: string
-  /** Ledger API, local port 23102. */
-  ledger: string
-  /** Settler, local port 23103. */
-  settler: string
-  /** Provider simulator, local port 23110. Only the test panel uses it. */
+  /** The fake provider's control routes. Only the test panel uses them. */
   sim?: string
 }
 
 export type CardApiDeps = {
   urls: CardServiceUrls
-  /** The account's card auth key. Called for each request, so a rotation takes effect at once. */
+  /** The account's card auth key. Called for each request. */
   auth(): Promise<CardAuthKey>
   fetch?: typeof fetch
   /** Unix seconds. */
@@ -41,10 +31,9 @@ export function createCardApi(deps: CardApiDeps) {
   const now = deps.now ?? (() => Math.floor(Date.now() / 1000))
   const urls = {
     card: trimSlash(deps.urls.card),
-    ledger: trimSlash(deps.urls.ledger),
-    settler: trimSlash(deps.urls.settler),
     sim: deps.urls.sim === undefined ? undefined : trimSlash(deps.urls.sim),
   }
+  let cosigner: string | undefined
 
   async function call<T>(
     base: string,
@@ -57,7 +46,7 @@ export function createCardApi(deps: CardApiDeps) {
     const headers: Record<string, string> = {}
     if (text) headers["content-type"] = "application/json"
     if (signed) {
-      headers.authorization = await cardAuthHeader(
+      headers["x-card-auth"] = await cardAuthHeader(
         await deps.auth(),
         { method, path, body: text },
         now(),
@@ -80,9 +69,8 @@ export function createCardApi(deps: CardApiDeps) {
     return parsed as T
   }
 
-  const get = <T>(base: string, path: string) => call<T>(base, "GET", path, undefined, true)
-  const post = <T>(base: string, path: string, body: unknown = {}) =>
-    call<T>(base, "POST", path, body, true)
+  const get = <T>(path: string) => call<T>(urls.card, "GET", path, undefined, true)
+  const post = <T>(path: string, body: unknown = {}) => call<T>(urls.card, "POST", path, body, true)
 
   function simPost<T>(path: string, body: unknown): Promise<T> {
     if (!urls.sim) throw new Error("The provider simulator URL is not set.")
@@ -90,68 +78,54 @@ export function createCardApi(deps: CardApiDeps) {
   }
 
   return {
-    /** The Ledger API's program config. It needs no auth. */
-    config: () => call<CardProgramConfig>(urls.ledger, "GET", "/v1/config", undefined, false),
-    eligibility: (country: string) =>
-      get<{ eligible: boolean }>(
-        urls.card,
-        `/v1/eligibility?country=${encodeURIComponent(country)}`,
-      ),
-    apply: (request: ApplicationRequest) =>
-      post<ApplicationAnswer>(urls.card, "/v1/applications", request),
-    /** `undefined` when the account has not applied. */
-    application: async (): Promise<ApplicationAnswer | undefined> => {
-      try {
-        return await get<ApplicationAnswer>(urls.card, "/v1/applications/me")
-      } catch (error) {
-        if (error instanceof CardApiError && error.status === 404) return undefined
-        throw error
-      }
+    /** The deployment of the Card System. It needs no auth. */
+    config: async (): Promise<CardProgramConfig> => {
+      const config = await call<CardProgramConfig>(urls.card, "GET", "/v1/config", undefined, false)
+      cosigner = trimSlash(config.cosigner)
+      return config
     },
-    issueCard: () =>
-      post<{ cardId: string; status: string; last4: string }>(urls.card, "/v1/cards"),
-    cards: async () => (await get<{ cards: CardRecord[] }>(urls.card, "/v1/cards")).cards,
-    lock: (cardId: string) =>
-      post<{ userLocked: true }>(urls.card, `/v1/cards/${encodeURIComponent(cardId)}/lock`, {
-        reason: "user",
-      }),
-    unlock: (cardId: string) =>
-      post<{ userLocked: false }>(urls.card, `/v1/cards/${encodeURIComponent(cardId)}/unlock`),
-    replace: (cardId: string) =>
-      post<{ cardId: string; last4: string }>(
-        urls.card,
-        `/v1/cards/${encodeURIComponent(cardId)}/replace`,
-      ),
-    secrets: (cardId: string, sessionKey: string) =>
-      post<CardSecretsAnswer>(urls.card, `/v1/cards/${encodeURIComponent(cardId)}/secrets`, {
-        sessionKey,
-      }),
-    registerVault: (registration: VaultRegistration) =>
-      post<{ vault: string; registered: true }>(urls.settler, "/v1/vaults", registration),
-    summary: (vault: string) =>
-      get<LedgerSummary>(urls.ledger, `/v1/vaults/${encodeURIComponent(vault)}/summary`),
-    transactions: async (cardId: string) =>
-      (
-        await get<{ transactions: CardTransaction[] }>(
-          urls.ledger,
-          `/v1/cards/${encodeURIComponent(cardId)}/transactions`,
-        )
-      ).transactions,
-    /** `amount` is USD cents. */
-    withdrawal: (vault: string, amount: string, to: string) =>
-      post<WithdrawalGrant>(urls.ledger, `/v1/vaults/${encodeURIComponent(vault)}/withdrawals`, {
-        amount,
-        to,
-      }),
-    /** The test panel's routes. They change only provider state. */
+    /** The first request binds the card auth key to the account. A repeat returns the same user. */
+    session: (account: string) => post<{ userId: string | number }>("/v1/session", { account }),
+    overview: () => get<CardOverview>("/v1/overview"),
+    /** `acceptedTerms` is `"yes"`. `kycRef` is the KYC proof. */
+    apply: (kycRef: string) =>
+      post<{ status: string }>("/v1/apply", { kycRef, acceptedTerms: "yes" }),
+    issueCard: () => post<{ cardId: string }>("/v1/cards/issue"),
+    /** The Card System has one live card for each account, so no route takes a card ID. */
+    lock: () => post<{ locked: true }>("/v1/cards/lock"),
+    unlock: () => post<{ locked: false }>("/v1/cards/unlock"),
+    replace: () => post<{ cardId: string }>("/v1/cards/replace"),
+    /** `keys` is the JSON of `encodeRegistration`. */
+    registerVault: (registration: {
+      vault: string
+      pocket: string
+      keys: string
+      cardId: string
+    }) => post<{ status: "pending" | "registered" }>("/v1/vaults/register", registration),
+    /** `amount` is USD cents. The co-signer answers a grant that the Vault checks. */
+    cosign: (amount: string, to: string) => {
+      if (!cosigner) throw new Error("Read the config before a withdrawal.")
+      return call<WithdrawalGrant>(
+        cosigner,
+        "POST",
+        "/v1/withdrawals/cosign",
+        { amount, to },
+        true,
+      )
+    },
+    /** The fake provider's control routes. They change only provider state. */
     sim: {
       authorize: (body: { cardId: string; amount: string; mcc?: string; merchant?: string }) =>
-        simPost<{ txnId: string; approved: boolean; reason?: string }>("/sim/authorize", body),
-      settle: (body: { txnId: string; amount?: string }) => simPost<unknown>("/sim/settle", body),
-      refund: (body: { cardId: string; txnId?: string; amount: string }) =>
-        simPost<unknown>("/sim/refund", body),
+        simPost<{ txnId?: string; decision: "approved" | "declined"; code?: string }>(
+          "/sandbox/authorize",
+          body,
+        ),
+      settle: (body: { txnId: string; amount?: string }) =>
+        simPost<unknown>("/sandbox/settle", body),
+      refund: (body: { cardId: string; amount: string }) =>
+        simPost<unknown>("/sandbox/refund", body),
       cardStatus: (body: { cardId: string; status: "locked" | "active" | "canceled" }) =>
-        simPost<unknown>("/sim/card-status", body),
+        simPost<unknown>("/sandbox/card-status", body),
     },
   }
 }

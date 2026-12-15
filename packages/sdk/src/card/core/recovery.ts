@@ -1,8 +1,7 @@
 // Recovery: the wallet finds each Vault from the account secret alone, by scanning Vault indices. No Labs service
 // takes part (user FR 21, system FR 121).
-import type { ContractArtifact } from "@aztec-labs/aztec.js/abi"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import { type VaultConstants, type VaultHandle, vaultHandleOf } from "./vault.js"
+import { type CardArtifacts, type VaultConstants, type VaultHandle, vaultHandleOf } from "./vault.js"
 
 export type FoundVault = { handle: VaultHandle; balance: bigint }
 
@@ -15,7 +14,7 @@ export const DEFAULT_MAX_INDEX = 20
  */
 export async function findVaults(
   deps: {
-    artifact: ContractArtifact
+    artifacts: CardArtifacts
     constants: VaultConstants
     /** Whether the Vault is deployed, and its token balance in base units through the wallet's PXE. */
     probe(handle: VaultHandle): Promise<{ deployed: boolean; balance: bigint }>
@@ -29,7 +28,7 @@ export async function findVaults(
   let empty = 0
   for (let index = 0; index <= maxIndex && empty < gap; index++) {
     options.signal?.throwIfAborted()
-    const handle = await vaultHandleOf(deps.artifact, deps.constants, msk, index)
+    const handle = await vaultHandleOf(deps.artifacts, deps.constants, msk, index)
     const { deployed, balance } = await deps.probe(handle)
     if (deployed || balance > 0n) {
       found.push({ handle, balance })
