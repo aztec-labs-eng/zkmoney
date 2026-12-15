@@ -268,7 +268,11 @@ export function InvestTradeSheet({
           <PrimaryGradientButton
             title={copy.review}
             isDisabled={!quoted}
-            onClick={flow.review}
+            onClick={() => {
+              // The review shows one amount: Max no longer follows the balance.
+              setMaxed(false)
+              flow.review()
+            }}
             style={{ width: "100%", height: 48 }}
           />
         </>

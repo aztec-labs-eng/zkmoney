@@ -699,8 +699,9 @@ export function sessionFront(
       activeSince: () => page.activeSince.get(),
       ports,
     }
-    const moves = openMoves(movesDeps)
-    const settle = settleMoves({ ...movesDeps, refreshBalance: () => scan.refreshBalance() })
+    const refreshBalance = () => scan.refreshBalance()
+    const moves = openMoves({ ...movesDeps, refreshBalance })
+    const settle = settleMoves({ ...movesDeps, refreshBalance })
     const holding = savingsLine(session, account, balanceStore)
     const invest = investLine(page, account, balanceStore)
     const bound = boundRails(ports)

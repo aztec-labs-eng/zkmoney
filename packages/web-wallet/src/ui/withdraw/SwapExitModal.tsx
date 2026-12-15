@@ -110,7 +110,11 @@ export function SwapExitModal({
        * move's destination; recovery sends what its burn released back to L1. `price`: the moved
        * holding's, once read.
        */
-      move: { record: MoveRecord; run: boolean; price?: HoldingPrice }
+      move: {
+        record: MoveRecord
+        run: boolean
+        price?: Pick<HoldingPrice, "shareSymbol" | "shareDecimals">
+      }
     }
 )) {
   const analytics = useAnalytics()

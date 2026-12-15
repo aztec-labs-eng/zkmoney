@@ -381,6 +381,17 @@ export function ActivityDetailHost({
     )
   const savingsEta = (move: MoveRecord, burn?: WithdrawalRecord) =>
     timing ? savingsMoveEta(move, burn, timing, now) : undefined
+  /** The token a recovery pays: a vault's share, or an investing asset under the name Invest shows. */
+  const recoveryPrice = (holdingId: string) => {
+    const spot = spotAssets?.find((asset) => asset.id === holdingId)
+    return (
+      holdingPrices.get(holdingId) ??
+      (spot && {
+        shareSymbol: assetSymbol(session.page.config.investCopy, spot.id),
+        shareDecimals: spot.decimals,
+      })
+    )
+  }
   const orderRow = (item: MoveItem) => {
     const asset = item.trade && spotAssets?.find((spot) => spot.id === item.move.holdingId)
     if (!asset) return undefined
@@ -842,7 +853,7 @@ export function ActivityDetailHost({
             move={{
               record: moveItem(sheet.move.id)?.move ?? sheet.move,
               run: sheet.run,
-              price: holdingPrices.get(sheet.move.holdingId),
+              price: recoveryPrice(sheet.move.holdingId),
             }}
             reason="stuck"
             pace={session.page.pace}

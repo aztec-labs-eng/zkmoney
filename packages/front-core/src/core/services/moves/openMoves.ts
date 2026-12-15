@@ -236,7 +236,13 @@ const served = (ports: MovePorts, holdingId: string) =>
     .get()
     .some((bound) => bound((rail) => railHoldings(rail).some((h) => h.id === holdingId)))
 
-function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> {
+/** What sending moves needs besides the moves' own deps. */
+type SendDeps = MovesDeps & {
+  /** Reads the account's balances again once a burn is mined, so what it spent leaves at once. */
+  refreshBalance?: () => Promise<void>
+}
+
+function movesOf<Watch>(deps: SendDeps, ports: MovePorts<Watch>): Moves<Watch> {
   const { account } = ports
 
   /**
@@ -321,7 +327,9 @@ function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> 
       }
       throw error
     }
-    return (await deps.moves.apply(id, { type: "burnMined" })) ?? built
+    const mined = (await deps.moves.apply(id, { type: "burnMined" })) ?? built
+    if (deps.refreshBalance) void bestEffort("balance.unread", deps.refreshBalance())
+    return mined
   }
 
   return {
@@ -447,7 +455,7 @@ function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> 
 
 /** The account's moves, built once the ports are bound and rebuilt when they change. */
 export function openMoves<Watch = never>(
-  deps: MovesDeps & { ports: Service<MovePorts<Watch>> },
+  deps: SendDeps & { ports: Service<MovePorts<Watch>> },
 ): Service<Moves<Watch>> {
   return service("moves", { from: [deps.ports], retry: "manual" }, async ([ports]) =>
     movesOf(deps, ports),
