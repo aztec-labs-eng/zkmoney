@@ -203,6 +203,16 @@ internal class EngineHost(activity: Activity) {
     content.addView(web, 0, FrameLayout.LayoutParams(1, 1))
   }
 
+  /** Deletes the sealed transfer-check bundle and cancels scheduled jobs under the host's lock. */
+  internal fun forgetTransferCheck(app: Context) {
+    val appContext = app.applicationContext
+    scope.launch {
+      transferCheckMutex.withLock {
+        withContext(Dispatchers.IO) { TransferCheck.deleteBundle(appContext) }
+      }
+    }
+  }
+
   /**
    * Returns once the page can take a request, or throws after two minutes. A sign-in may be asked
    * while the page still loads, and the passkey's answer waits here for it.
@@ -322,6 +332,9 @@ internal class EngineHost(activity: Activity) {
         runCatching {
           transferCheckMutex.withLock {
             withContext(Dispatchers.IO) { TransferCheck.saveBundle(app, text) }
+            if (appAway()) {
+              withContext(Dispatchers.IO) { TransferCheck.scheduleIfIdle(app) }
+            }
           }
         }
           .onSuccess { answer(null, null) }
@@ -347,15 +360,7 @@ internal class EngineHost(activity: Activity) {
           .onFailure { answer(null, it.message ?: "the account could not be kept") }
       }
       kind == "forgetAccount" -> scope.launch {
-        val app = activity.applicationContext
-        runCatching {
-          transferCheckMutex.withLock {
-            withContext(Dispatchers.IO) {
-              TransferCheck.deleteBundle(app)
-              kept.forget()
-            }
-          }
-        }
+        runCatching { withContext(Dispatchers.IO) { kept.forget() } }
           .onSuccess { answer(null, null) }
           .onFailure { answer(null, it.message ?: "the kept account could not be deleted") }
       }

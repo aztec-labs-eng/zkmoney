@@ -7,7 +7,14 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}
-export ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-$SDK/ndk/27.1.12297006}}
+export ANDROID_HOME="$SDK"
+if [ -z "${ANDROID_NDK_HOME:-}" ]; then
+  if [ -n "${ANDROID_NDK_LATEST_HOME:-}" ]; then
+    export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+  elif [ -d "$SDK/ndk/27.1.12297006" ]; then
+    export ANDROID_NDK_HOME="$SDK/ndk/27.1.12297006"
+  fi
+fi
 OUT=../modules/wallet-engine/android/transfer-check
 
 rm -rf "$OUT"

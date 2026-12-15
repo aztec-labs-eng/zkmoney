@@ -58,7 +58,7 @@ internal const val TRANSFER_TAG = "WalletTransferCheck"
  * React Native initialization (plugins/withCheckProcess.js). A run that skips books nothing: the
  * app's next leave starts a new chain (`TransferCheck.schedule`).
  */
-internal class TransferCheckJob : JobService() {
+class TransferCheckJob : JobService() {
   private class ActiveRun(var job: Job? = null, var stopped: Boolean = false)
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -152,6 +152,13 @@ internal object TransferCheck {
     val scheduler = context.getSystemService(JobScheduler::class.java)
     scheduler.cancel(JOB_A)
     scheduler.cancel(JOB_B)
+  }
+
+  /** Starts a check chain if a bundle is stored and no check job is already scheduled. */
+  fun scheduleIfIdle(context: Context) {
+    val scheduler = context.getSystemService(JobScheduler::class.java)
+    if (scheduler.getPendingJob(JOB_A) != null || scheduler.getPendingJob(JOB_B) != null) return
+    schedule(context)
   }
 
   /**

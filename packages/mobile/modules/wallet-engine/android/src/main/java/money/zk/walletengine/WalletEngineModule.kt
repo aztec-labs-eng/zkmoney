@@ -13,7 +13,9 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Base64
 import org.json.JSONObject
@@ -153,7 +155,13 @@ class WalletEngineModule : Module() {
     Function("forgetRememberedAccount") { credentialId: String ->
       val remembered = RememberedAccount.read(context)
       if (remembered.firstOrNull()?.credentialId == credentialId) {
-        TransferCheck.deleteBundle(context)
+        val app = context.applicationContext
+        val currentHost = host
+        if (currentHost != null) {
+          currentHost.forgetTransferCheck(app)
+        } else {
+          CoroutineScope(Dispatchers.IO).launch { TransferCheck.deleteBundle(app) }
+        }
         runCatching { KeptAccount.shared(context).forget() }
       }
       RememberedAccount.write(context, RememberedAccount.removing(credentialId, remembered))
