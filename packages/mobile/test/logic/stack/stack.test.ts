@@ -170,10 +170,12 @@ test("Accounts is a tab: its stack holds the pages opened from it, and back retu
   assert.deepEqual(seen, ["person", "contacts", "send", "accounts"])
 })
 
-test("only Accounts, Wallet and Savings are the tab bar's: Activity opens over them", () => {
+test("only Accounts, Wallet, Savings and Invest are the tab bar's: Activity opens over them", () => {
   assert.deepEqual(
-    (["accounts", "wallet", "savings", "activity", "send", "settings"] as const).filter(isBarTab),
-    ["accounts", "wallet", "savings"],
+    (["accounts", "wallet", "savings", "invest", "activity", "send", "settings"] as const).filter(
+      isBarTab,
+    ),
+    ["accounts", "wallet", "savings", "invest"],
   )
 })
 

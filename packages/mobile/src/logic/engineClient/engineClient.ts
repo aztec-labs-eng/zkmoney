@@ -5,6 +5,7 @@ import type {
   EngineActivity,
   EngineChats,
   EngineContacts,
+  EngineInvest,
   EngineMethod,
   EngineNotifications,
   EngineReply,
@@ -37,13 +38,22 @@ export interface WalletAccount extends EngineAccount {
   notifications?: EngineNotifications
   /** What Savings holds and earns. Absent until the page reads it. */
   savings?: EngineSavings
+  /** The investing assets, such as ETH, and what the account holds of each. Absent until read. */
+  invest?: EngineInvest
 }
 
 /** The page's state, as the screens read it. */
 export type WalletState = Omit<EngineState, "account"> & { account?: WalletAccount }
 
 /** The Stores the client folds into the account. */
-const FOLDED: readonly StoreName[] = ["activity", "contacts", "chats", "notifications", "savings"]
+const FOLDED: readonly StoreName[] = [
+  "activity",
+  "contacts",
+  "chats",
+  "notifications",
+  "savings",
+  "invest",
+]
 
 /** The page's own Stores, which it serves with no account signed in (`PageStoreName`). */
 const PAGE_STORES: readonly string[] = [
@@ -364,6 +374,7 @@ export function createEngineClient(native: EngineNative): EngineClient {
     const chats = value("chats")
     const notifications = value("notifications")
     const savings = value("savings")
+    const invest = value("invest")
     return {
       ...state,
       account: {
@@ -373,6 +384,7 @@ export function createEngineClient(native: EngineNative): EngineClient {
         ...(chats && { chats }),
         ...(notifications && { notifications }),
         ...(savings && { savings }),
+        ...(invest && { invest }),
       },
     }
   }

@@ -29,6 +29,7 @@ const glyphs = {
   "wallet": redesignIcons.wallet,
   "bank": icons.bank,
   "chart-line-up": redesignIcons["chart-line-up"],
+  "coins": redesignIcons.coins,
   "shield-check": redesignIcons["shield-check"],
   "eye": phoneIcons.eye,
   "settings": phoneIcons.settings,

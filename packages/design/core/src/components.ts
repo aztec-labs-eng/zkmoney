@@ -106,6 +106,7 @@ export const components = {
   PaymentMethodGrid: { web: "PaymentMethodGrid" },
   Pill: { native: "Pill" },
   PinnedHead: { native: "PinnedHead" },
+  PriceChart: { native: "PriceChart", note: "the web wallet's Invest PriceChart" },
   ProfileBackground: { web: "ProfileBackground" },
   ProgressSpinner: { web: "ProgressSpinner" },
   PromoBanner: { web: "PromoBanner" },

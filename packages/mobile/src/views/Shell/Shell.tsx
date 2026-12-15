@@ -75,6 +75,7 @@ const TABS: Readonly<Record<BarTab, TabBarItem<BarTab>>> = {
   accounts: { name: "accounts", icon: "home", label: copy.nav.accounts },
   wallet: { name: "wallet", icon: "wallet", label: copy.nav.wallet },
   savings: { name: "savings", icon: "chart-line-up", label: copy.nav.savings },
+  invest: { name: "invest", icon: "coins", label: copy.nav.invest },
 }
 
 interface Props {

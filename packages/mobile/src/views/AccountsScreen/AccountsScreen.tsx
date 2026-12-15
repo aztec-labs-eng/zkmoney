@@ -16,7 +16,7 @@ import {
   Text,
   usePalette,
 } from "@obsidion/mobile-ds"
-import { totalValue, type SavingsAccount } from "../../logic/accounts/accounts"
+import { totalValue, type InvestAccount, type SavingsAccount } from "../../logic/accounts/accounts"
 import { dollars, type Figure } from "../../logic/amount/amount"
 import type { WalletAccount } from "../../logic/engineClient/engineClient"
 import { BalanceHead, ReceiveSend } from "../BalanceHead/BalanceHead"
@@ -48,14 +48,23 @@ interface Props {
   savings?: SavingsAccount
   /** Opens Savings' tab. Without it, the Savings row is not a button. */
   onSavings?(): void
+  /** Invest, once the page has an asset to show: its row shows under Savings', and Total value adds it up. */
+  invest?: InvestAccount
+  /** Opens Invest's tab. */
+  onInvest?(): void
 }
 
 /** Accounts' head: Total value, which adds up every account. */
 export function accountsHead(
   account: WalletAccount | undefined,
   savings: SavingsAccount | undefined,
+  invest: InvestAccount | undefined,
 ): BalancePage {
-  return { label: copy.total, spoken: copy.total, figure: totalValue(account?.balance, savings) }
+  return {
+    label: copy.total,
+    spoken: copy.total,
+    figure: totalValue(account?.balance, savings, invest),
+  }
 }
 
 /**
@@ -76,6 +85,8 @@ export function AccountsScreen({
   onWallet,
   savings,
   onSavings,
+  invest,
+  onInvest,
 }: Props) {
   return (
     <>
@@ -107,6 +118,19 @@ export function AccountsScreen({
                 figure={savings.value}
                 hidden={hidden}
                 onPress={onSavings}
+              />
+            </>
+          )}
+          {invest && (
+            <>
+              <Divider />
+              <AccountLine
+                icon="coins"
+                name={copy.invest}
+                note={invest.note}
+                figure={invest.value}
+                hidden={hidden}
+                onPress={onInvest}
               />
             </>
           )}

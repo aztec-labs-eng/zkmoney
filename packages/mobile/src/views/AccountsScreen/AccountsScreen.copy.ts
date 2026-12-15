@@ -5,6 +5,8 @@ export const copy = {
   accounts: "Accounts",
   wallet: { name: "Wallet", note: "Available to spend" },
   savings: "Savings",
+  /** Paper's Accounts page names Invest so. */
+  invest: "Investments",
   /** An account's figure while the eye hides it, and what VoiceOver says for it. */
   hidden: "$••••••",
   hiddenSpoken: "Hidden",

@@ -48,7 +48,7 @@ import {
   trying,
   type SignUp,
 } from "../../logic/signUp/signUp"
-import { savingsAccount } from "../../logic/accounts/accounts"
+import { investAccount, savingsAccount } from "../../logic/accounts/accounts"
 import {
   back,
   backAction,
@@ -96,6 +96,7 @@ import { NotificationsScreen } from "../NotificationsScreen/NotificationsScreen"
 import { SettingsScreen } from "../SettingsScreen/SettingsScreen"
 import { SetupCard, TagReadyCard } from "../SetupCard/SetupCard"
 import { SavingsMoveSheet } from "../SavingsMoveSheet/SavingsMoveSheet"
+import { InvestScreen, investHead } from "../InvestScreen/InvestScreen"
 import { SavingsScreen, savingsHead } from "../SavingsScreen/SavingsScreen"
 import { Shell } from "../Shell/Shell"
 import { copy as shellCopy } from "../Shell/Shell.copy"
@@ -922,9 +923,10 @@ export function Root({
     />
   )
   const heads: Record<BarTab, BalancePage> = {
-    accounts: accountsHead(account, savingsAccount(account)),
+    accounts: accountsHead(account, savingsAccount(account), investAccount(account)),
     wallet: walletHead(account),
     savings: savingsHead(account?.savings, hidden),
+    invest: investHead(account?.invest),
   }
   const pager: BalancePager = {
     pages: BAR_TABS.map((name) => shellCopy.nav[name]),
@@ -1080,6 +1082,8 @@ export function Root({
                   onWallet={() => open("wallet")}
                   savings={savingsAccount(account)}
                   onSavings={() => open("savings")}
+                  invest={investAccount(account)}
+                  onInvest={() => open("invest")}
                 />
               )}
               {holds === "wallet" && (
@@ -1121,6 +1125,16 @@ export function Root({
                   onVault={(id) => openSheet({ kind: "vault", id })}
                   onViewAll={() => open("activity", "Savings")}
                   moves={{ onAdd: () => openMove("in"), onMoveOut: () => openMove("out") }}
+                />
+              )}
+              {holds === "invest" && (
+                <InvestScreen
+                  engine={engine}
+                  invest={account?.invest}
+                  hidden={hidden}
+                  onHide={onHide}
+                  notice={page.notice ? null : paymentNoticeOn("invest")}
+                  pager={pager}
                 />
               )}
               {holds === "activity" && (

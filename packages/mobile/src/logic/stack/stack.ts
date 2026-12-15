@@ -17,14 +17,14 @@ export type Tab =
  * The tab bar's tabs. Each holds a stack of pages, its own page at the bottom. Every other page,
  * Activity included, opens over the tab it was opened from.
  */
-export type BarTab = "accounts" | "wallet" | "savings"
+export type BarTab = "accounts" | "wallet" | "savings" | "invest"
 
 /** Whether `tab` is one of the tab bar's, whose page has no page under it. */
 export const isBarTab = (tab: Tab): tab is BarTab =>
-  tab === "accounts" || tab === "wallet" || tab === "savings"
+  tab === "accounts" || tab === "wallet" || tab === "savings" || tab === "invest"
 
 /** The tab bar's tabs, in order. They never change: Android's bar draws a tab added later blank. */
-export const BAR_TABS: readonly BarTab[] = ["accounts", "wallet", "savings"]
+export const BAR_TABS: readonly BarTab[] = ["accounts", "wallet", "savings", "invest"]
 
 /**
  * Whether `on`'s own page is on screen, with no page over it and no sheet or scanner (`covered`).
