@@ -10,13 +10,11 @@ import { SITE_ORIGIN } from "./site"
 export type SitePluginOptions = {
   pages: DocPage[]
   faq: FaqRenderOptions
-  /** The network the enclave-images table reads (src/enclaveImages.ts). */
-  enclaveNetwork: "mainnet" | "testnet"
 }
 
 /**
- * The site's own build steps beside Docusaurus: the FAQ page from faq.json, the enclave network
- * constant, and the files the CDN and crawlers read that Docusaurus does not write.
+ * The site's own build steps beside Docusaurus: the FAQ page from faq.json, and the files the CDN
+ * and crawlers read that Docusaurus does not write.
  */
 export default function sitePlugin(context: LoadContext, options: SitePluginOptions): Plugin {
   const contentDir = join(context.siteDir, "content")
@@ -29,14 +27,6 @@ export default function sitePlugin(context: LoadContext, options: SitePluginOpti
     // writes it before the first load.
     async loadContent() {
       writeFaqDoc(contentDir, options.faq)
-    },
-    configureWebpack(_config, _isServer, utils) {
-      const { DefinePlugin } = utils.currentBundler.instance
-      return {
-        plugins: [
-          new DefinePlugin({ __ENCLAVE_NETWORK__: JSON.stringify(options.enclaveNetwork) }),
-        ],
-      }
     },
     async postBuild({ outDir }) {
       // The CDN serves a route from `<route>/index.html` (iac/websites/function), so a page the

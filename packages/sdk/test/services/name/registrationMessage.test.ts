@@ -15,6 +15,7 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { L1Actor, L1ToL2Message, L2Actor } from "@aztec-labs/stdlib/messaging"
 import { computeSecretHash } from "@aztec-labs/stdlib/hash"
+import { toHex } from "viem"
 import {
   REGISTRATION_MESSAGE_SECRET,
   findRegistrationMessage,
@@ -73,13 +74,20 @@ function fakeInbox(
   logs: (InboxMessageSentLog & { l1BlockNumber: bigint })[],
   head = 100_000n,
   maxRange?: bigint,
-): RegistrationInbox & { ranges: [bigint, bigint][]; head: bigint } {
+) {
   const ranges: [bigint, bigint][] = []
   const inbox = {
     address: "0x00000000000000000000000000000000000001b0",
     ranges,
     head,
-    client: { getBlockNumber: async () => inbox.head },
+    fork: 0n,
+    client: {
+      getBlockNumber: async () => inbox.head,
+      getBlock: async (at: { blockNumber: bigint } | { blockTag: "latest" }) => {
+        const number = "blockNumber" in at ? at.blockNumber : inbox.head
+        return { number, hash: toHex((inbox.fork << 64n) + number, { size: 32 }) }
+      },
+    },
     getMessageSentEvents: async (from: bigint, to: bigint) => {
       ranges.push([from, to])
       if (maxRange !== undefined && to - from >= maxRange) throw new Error("range too wide")
@@ -207,6 +215,70 @@ describe("finding the registration message in the inbox", () => {
       [0n, 20_000n],
       [20_001n - 128n, 20_500n],
     ])
+  })
+
+  it("rechecks a pending message without replaying history, and picks up its re-emission", async () => {
+    const logs = [await inboxLeaf({ index: 42n })]
+    const inbox = fakeInbox(logs)
+    const scan = (imported: boolean) =>
+      findRegistrationMessage(inbox, fakeNode(imported), target, { fromBlock: 0n })
+    expect(await scan(false)).toMatchObject({ leafIndex: 42n, status: "pending" })
+    expect(await scan(true)).toMatchObject({ leafIndex: 42n, status: "ready" })
+    expect(inbox.ranges).toEqual([[0n, 100_000n]])
+
+    inbox.head++
+    expect(await scan(false)).toMatchObject({ leafIndex: 42n, status: "pending" })
+    inbox.head++
+    logs.push({ ...(await inboxLeaf({ index: 43n })), l1BlockNumber: inbox.head })
+    expect(await scan(false)).toMatchObject({ leafIndex: 43n, status: "pending" })
+    expect(inbox.ranges.slice(1).every(([from]) => from >= 100_001n - 128n)).toBe(true)
+  })
+
+  it.each([100_000n, 100_001n, 80_000n])(
+    "recovers the earlier attestation when a fork at head %s removes the latest",
+    async (newHead) => {
+      const logs = [await inboxLeaf({ index: 42n }), await inboxLeaf({ index: 900n })]
+      const inbox = fakeInbox(logs)
+      const scan = () => findRegistrationMessage(inbox, fakeNode(false), target, { fromBlock: 0n })
+      expect((await scan())?.leafIndex).toBe(900n)
+      logs.pop()
+      inbox.head = newHead
+      inbox.fork++
+      expect((await scan())?.leafIndex).toBe(42n)
+    },
+  )
+
+  it("discards a scan if its L1 head changes while reading logs", async () => {
+    const logs = [await inboxLeaf({ index: 42n })]
+    const inbox = fakeInbox(logs)
+    const scan = () => findRegistrationMessage(inbox, fakeNode(true), target, { fromBlock: 0n })
+    expect((await scan())?.leafIndex).toBe(42n)
+
+    inbox.head++
+    const read = inbox.getMessageSentEvents
+    inbox.getMessageSentEvents = async (from, to) => {
+      inbox.fork++
+      logs.pop()
+      inbox.getMessageSentEvents = read
+      return read(from, to)
+    }
+    await expect(scan()).rejects.toThrow()
+    expect(await scan()).toBeUndefined()
+  })
+
+  it("keeps a found message within its target, Inbox and scan floor", async () => {
+    const inbox = fakeInbox([await inboxLeaf({ index: 42n })])
+    const scan = (t = target, fromBlock = 0n) =>
+      findRegistrationMessage(inbox, fakeNode(true), t, { fromBlock })
+    expect((await scan())?.leafIndex).toBe(42n)
+    expect(await scan({ ...target, bootstrap: OTHER_OWNER })).toBeUndefined()
+    expect(await scan({ ...target, rollupVersion: ROLLUP_VERSION + 1 })).toBeUndefined()
+    expect(await scan(target, 2_000n)).toBeUndefined()
+    const otherInbox = fakeInbox([])
+    otherInbox.address = "0x00000000000000000000000000000000000001b1"
+    expect(
+      await findRegistrationMessage(otherInbox, fakeNode(true), target, { fromBlock: 0n }),
+    ).toBeUndefined()
   })
 
   it("gives up after the chunk budget", async () => {

@@ -303,6 +303,19 @@ describe("a frozen source on the migration route", () => {
     expect(await source.remainingComplete()).toBe(true)
     expect(f.runtime.candidates).toHaveBeenLastCalledWith({ fresh: true })
   })
+
+  it("abandons an unsent selection when another wallet has already moved it", async () => {
+    const candidates = [note("large")]
+    const f = fixture(candidates)
+    await f.make().prepareRemaining()
+    candidates.length = 0
+    const restarted = f.make()
+    expect(await restarted.state()).toBe("empty")
+    expect(await restarted.observeSubmitted(false)).toBe("replan")
+    await restarted.prepareRemaining()
+    expect(f.saved.get("remaining-0")).toMatchObject({ abandoned: true })
+    expect(await restarted.remainingComplete()).toBe(true)
+  })
 })
 
 describe("frozen migration quote", () => {
