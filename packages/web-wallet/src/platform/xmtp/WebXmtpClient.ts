@@ -140,9 +140,10 @@ export async function sendEncoded<T>(
 }
 
 /**
- * Waits between warm-start attempts. A closed client lets go of the OPFS database a moment after
- * `close()` returns, and WebKit releases a reloaded page's handles lazily, so a build that throws
- * is usually a database still held for a moment, not a missing installation.
+ * Waits between attempts to open the OPFS database: warm-start builds, and the delete of a revoked
+ * installation's database. A closed client lets go of the database a moment after `close()`
+ * returns, and WebKit releases a reloaded page's handles lazily, so a build that throws is usually
+ * a database still held for a moment, not a missing installation.
  */
 export const XMTP_BUILD_RETRY_MS = [1_000, 1_000, 2_000]
 
@@ -259,7 +260,7 @@ async function unlessRevoked(
     inboxId = state.inboxId
   } catch (err) {
     closeQuietly(client)
-    throw err
+    throw new WalletError("messaging.failed", "xmtp inbox state read failed", { cause: err })
   }
   closeQuietly(client)
   console.warn("[xmtp] installation revoked", client.installationId)
@@ -329,6 +330,9 @@ async function freeInstallationSlot(
     state.installations.map((i) => i.id),
   )
   if (signal?.aborted) throw new WalletError("aborted", XMTP_ABANDONED)
+  // With no installation dated, the choice would fall to the one created first.
+  if (!state.installations.some((i) => statuses.get(i.id)?.lifetime))
+    throw new WalletError("messaging.failed", "no xmtp key package statuses")
   const idle = state.installations.reduce((min, i) =>
     lastActive(i, statuses) < lastActive(min, statuses) ? i : min,
   )
