@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use crate::bundle::DEFAULT_WINDOW;
 use crate::decrypt;
 use crate::field::{fr_hex, fr_to_hex, scalar_hex, Fr};
-use crate::format::{event, sender_tag, truncate_middle};
+use crate::format::{event, truncate_middle};
 use crate::handshake;
 use crate::l1::{L1Log, L1};
 use crate::node::{make_agent, Log, Node};
@@ -93,7 +93,10 @@ pub(crate) fn run(bundle_json: &str) -> String {
         .unwrap_or_else(|| panic!("bundle.nodeUrl"))
         .to_string();
     let node_api_key = b["nodeApiKey"].as_str().map(str::to_string);
-    let l1_url = b["l1Url"].as_str().map(str::to_string);
+    let l1_url = b["l1Url"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
     let agent = make_agent();
     let deadline = Some(Instant::now() + TOTAL_BUDGET);
     let node = Node::with_agent(&node_url, node_api_key.as_deref(), agent.clone(), deadline);
@@ -137,7 +140,12 @@ pub(crate) fn check_with(mut b: Value, node: &dyn L2Source, l1: Option<&dyn L1So
             recipient,
         ));
         let mut added = 0usize;
-        for log in node.logs_by_tags(&[announcement], from, head).remove(0) {
+        for log in node
+            .logs_by_tags(&[announcement], from, head)
+            .into_iter()
+            .next()
+            .unwrap_or_default()
+        {
             if added >= MAX_NEW_HANDSHAKES {
                 break;
             }
@@ -160,14 +168,14 @@ pub(crate) fn check_with(mut b: Value, node: &dyn L2Source, l1: Option<&dyn L1So
             .iter()
             .enumerate()
             .flat_map(|(i, &(secret, next))| {
-                (next..next + DEFAULT_WINDOW)
+                (next..next.saturating_add(DEFAULT_WINDOW))
                     .map(move |index| (i, index, fr_to_hex(&tags::message(token, secret, index))))
             })
             .collect();
         let tag_list: Vec<String> = tags.iter().map(|(_, _, t)| t.clone()).collect();
         for ((i, index, _), logs) in tags.iter().zip(node.logs_by_tags(&tag_list, from, head)) {
             if !logs.is_empty() {
-                senders[*i].1 = senders[*i].1.max(index + 1);
+                senders[*i].1 = senders[*i].1.max(index.saturating_add(1));
             }
             for log in logs {
                 let Some(fields) = log.fields.get(1..) else {
@@ -186,13 +194,13 @@ pub(crate) fn check_with(mut b: Value, node: &dyn L2Source, l1: Option<&dyn L1So
                     continue;
                 }
                 verified_senders[*i] = true;
-                // As the bell names a sender: the contact's tag (the page names the zero address, a
-                // mint, as the faucet), then the tag the sender claims, unchecked, then the cut address.
+                // Use only verified contact names from the bundle (including the zero address for
+                // the faucet); ignore sender-asserted Transfer.meta tags so strangers cannot spoof
+                // a contact name on the lock screen.
                 let from = fr_to_hex(&transfer.from);
                 let name = b["names"][&from]
                     .as_str()
                     .map(str::to_string)
-                    .or_else(|| sender_tag(&transfer.meta))
                     .unwrap_or_else(|| truncate_middle(&from, 15));
                 let Ok(amount) = transfer.amount.into_bigint().to_string().parse::<u128>() else {
                     continue;
@@ -223,7 +231,7 @@ pub(crate) fn check_with(mut b: Value, node: &dyn L2Source, l1: Option<&dyn L1So
             Err(e) => l1_error = Some(panic_text(e)),
         }
     }
-    b["fromBlock"] = json!(from.max(head + 1));
+    b["fromBlock"] = json!(from.max(head.saturating_add(1)));
     // Keep all senders from the input bundle, plus newly handshaked senders that delivered an
     // authenticated transfer so spam handshakes never bloat the persisted bundle.
     b["senders"] = senders
@@ -258,7 +266,11 @@ fn l1_events(
         .as_array()
         .map(Vec::as_slice)
         .unwrap_or_default();
-    let ids: Vec<String> = pending.iter().map(|w| lower(&w["withdrawalId"])).collect();
+    let ids: Vec<String> = pending
+        .iter()
+        .map(|w| lower(&w["withdrawalId"]))
+        .collect();
+    let query_ids: Vec<String> = ids.iter().filter(|id| !id.is_empty()).cloned().collect();
     // The swept deposits the page or an earlier run left waiting, then the new ones.
     let mut deposits = b["pendingDeposits"].as_array().cloned().unwrap_or_default();
     let mut releases = vec![];
@@ -273,7 +285,7 @@ fn l1_events(
             }
         }
         let portals = strings(&b["portals"]);
-        for batch in ids.chunks(MAX_L1_TOPICS) {
+        for batch in query_ids.chunks(MAX_L1_TOPICS) {
             releases.extend(l1.releases(&portals, batch, from, head));
         }
     }
@@ -319,7 +331,7 @@ fn l1_events(
             remaining_withdrawals.push(w.clone());
         }
     }
-    (events, waiting, remaining_withdrawals, from.max(head + 1))
+    (events, waiting, remaining_withdrawals, from.max(head.saturating_add(1)))
 }
 
 pub(crate) fn panic_text(e: Box<dyn Any + Send>) -> String {
@@ -329,10 +341,10 @@ pub(crate) fn panic_text(e: Box<dyn Any + Send>) -> String {
         .unwrap_or_else(|| "a panic".into())
 }
 
-/// Each string of a JSON list, lowercased: an absent list is empty.
+/// Each non-empty string of a JSON list, lowercased: an absent list is empty.
 fn strings(v: &Value) -> Vec<String> {
     v.as_array()
-        .map(|a| a.iter().map(lower).collect())
+        .map(|a| a.iter().map(lower).filter(|s| !s.is_empty()).collect())
         .unwrap_or_default()
 }
 

@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use ark_ff::Field;
+use ark_ff::{Field, PrimeField};
 use serde_json::{json, Value};
 
 use crate::check::{check_with, L1Source, L2Source};
@@ -149,7 +149,7 @@ impl L1Source for FakeL1 {
     }
 }
 
-fn make_transfer_log(
+fn make_transfer_log_with_meta(
     token: Fr,
     selector: Fr,
     secret: Fr,
@@ -158,12 +158,13 @@ fn make_transfer_log(
     from_addr: Fr,
     to_addr: Fr,
     amount: u64,
+    meta: [Fr; 7],
 ) -> (String, Vec<Fr>, Fr) {
     let eph_pk = field::point_from_x_positive(Fr::from(1u64)).expect("valid point");
     let randomness = Fr::from(0x5678u64 + index);
     let head = Fr::from(2u64) * Fr::from(2u64).pow([64]) + selector;
     let mut plain = vec![head, randomness, from_addr, to_addr, Fr::from(amount)];
-    plain.extend([Fr::from(0u64); 7]);
+    plain.extend(meta);
     let commitment = event::siloed_commitment(token, randomness, selector, &plain[2..]);
     let tag = tags::message(token, secret, index);
     let mut fields = vec![tag];
@@ -174,6 +175,29 @@ fn make_transfer_log(
         token,
     ));
     (fr_to_hex(&tag), fields, commitment)
+}
+
+fn make_transfer_log(
+    token: Fr,
+    selector: Fr,
+    secret: Fr,
+    index: u64,
+    address_secret: field::GScalar,
+    from_addr: Fr,
+    to_addr: Fr,
+    amount: u64,
+) -> (String, Vec<Fr>, Fr) {
+    make_transfer_log_with_meta(
+        token,
+        selector,
+        secret,
+        index,
+        address_secret,
+        from_addr,
+        to_addr,
+        amount,
+        [Fr::from(0u64); 7],
+    )
 }
 
 fn test_bundle(
@@ -359,4 +383,70 @@ fn l1_failure_preserves_l1_cursors_and_succeeds_on_retry() {
     assert_eq!(events2[1]["id"], w_id);
     assert_eq!(out2["bundle"]["l1FromBlock"], 111);
     assert!(out2["bundle"]["withdrawals"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn ignores_unverified_sender_tag_and_rejects_missing_nullifier() {
+    let token = Fr::from(0x1234u64);
+    let selector = Fr::from(0x9abcu64);
+    let recipient = Fr::from(20u64);
+    let sender_secret = Fr::from(0x42u64);
+    let unknown_sender = Fr::from(0x99u64);
+    let known_contact = Fr::from(10u64);
+    let addr_secret = scalar_hex("0x07");
+
+    // Pack an unverified "t:alice" metadata tag into meta[0] (matching the 31-byte field layout).
+    let mut meta = [Fr::from(0u64); 7];
+    let mut word = [0u8; 31];
+    word[..7].copy_from_slice(b"t:alice");
+    meta[0] = Fr::from_be_bytes_mod_order(&word);
+
+    let (tag0, fields0, comm0) = make_transfer_log_with_meta(
+        token,
+        selector,
+        sender_secret,
+        0,
+        addr_secret,
+        unknown_sender,
+        recipient,
+        3_000_000,
+        meta,
+    );
+    let (tag1, fields1, _comm1) = make_transfer_log(
+        token,
+        selector,
+        sender_secret,
+        1,
+        addr_secret,
+        known_contact,
+        recipient,
+        9_000_000,
+    );
+
+    // tag0 has a valid nullifier; tag1's commitment is omitted to simulate a forged log.
+    let l2 = FakeL2 {
+        head: 15,
+        logs_by_tag: HashMap::from([
+            (tag0, vec![(12, "0xtx_valid".into(), fields0)]),
+            (tag1, vec![(13, "0xtx_forged".into(), fields1)]),
+        ]),
+        nullifiers: HashSet::from([("0xtx_valid".into(), comm0)]),
+        ready_messages: HashSet::new(),
+    };
+
+    let out: Value = serde_json::from_str(&check_with(
+        test_bundle(token, selector, recipient, sender_secret, known_contact),
+        &l2,
+        None,
+    ))
+    .unwrap();
+    let events = out["events"].as_array().unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0]["id"], "0xtx_valid:0");
+    let desc = events[0]["description"].as_str().unwrap();
+    assert!(
+        !desc.contains("alice"),
+        "must not display unverified senderTag: {desc}"
+    );
+    assert_eq!(desc, "$3 from 0x0000...000099");
 }

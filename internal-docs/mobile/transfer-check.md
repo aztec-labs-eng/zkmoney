@@ -22,6 +22,6 @@ This crate implements a narrow subset of Aztec 6.0.0 (`aztec-nr v6.0.0`, `@aztec
 
 An upstream Rust/native non-PXE log-check library is not currently shipped by Aztec, making an upstream seam impractical for mobile background notifications today.
 
-- **Parity / drift test:** `packages/mobile/transfer-check/demo.sandbox.ts` runs against the local Aztec sandbox and asserts exact parity between `transfer-check` and Bob's PXE (`Transfer` and `SIPA` events) plus `@obsidion/sdk` (`L1WithdrawalFinalizationReader` and `isL1ToL2MessageReady`). Unit tests in `src/decrypt.rs` and `src/lib.rs` also lock the ECDH vector and private-event commitment calculation.
+- **Parity / drift test:** `packages/mobile/transfer-check/demo.sandbox.ts` runs against the local Aztec sandbox and asserts exact parity between `transfer-check` and Bob's PXE (`Transfer` and `SIPA` events) plus `@obsidion/sdk` (`L1WithdrawalFinalizationReader` and `isL1ToL2MessageReady`). Unit tests in `src/decrypt.rs`, `src/format.rs`, and `src/check_tests.rs` also lock the ECDH vector, notification formatting, cursor updates, and private-event commitment verification.
 - **Owner:** Mobile team (`@Cheetah0x`).
 - **Removal condition:** Replace the duplicated Aztec derivations once Aztec ships an official lightweight native (Rust/C) log-sync or private-event check library compatible with mobile background memory limits, or once the mobile engine moves to an embeddable native runtime with background support.

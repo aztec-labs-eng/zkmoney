@@ -73,7 +73,11 @@ impl<'a> L1<'a> {
 
 /// A 20-byte address as a 32-byte topic.
 pub fn address_topic(address: &str) -> String {
-    format!("0x{:0>64}", address.trim_start_matches("0x").to_lowercase())
+    let hex = address
+        .strip_prefix("0x")
+        .or_else(|| address.strip_prefix("0X"))
+        .unwrap_or(address);
+    format!("0x{:0>64}", hex.to_lowercase())
 }
 
 /// Parses a 0x-prefixed hex EVM `uint256` word into `u128`, returning `None` if it is malformed or
@@ -94,11 +98,27 @@ pub fn hex_u128(s: &str) -> Option<u128> {
 }
 
 fn hex_u64(v: &Value) -> u64 {
-    u64::from_str_radix(v.as_str().unwrap().trim_start_matches("0x"), 16).unwrap()
+    let raw = v.as_str().unwrap();
+    let hex = raw
+        .strip_prefix("0x")
+        .or_else(|| raw.strip_prefix("0X"))
+        .unwrap_or(raw);
+    u64::from_str_radix(hex, 16).unwrap()
 }
 
 fn parse(log: &Value) -> L1Log {
-    let data = log["data"].as_str().unwrap_or("").trim_start_matches("0x");
+    let raw = log["data"].as_str().unwrap_or("");
+    let data = raw
+        .strip_prefix("0x")
+        .or_else(|| raw.strip_prefix("0X"))
+        .unwrap_or(raw);
+    let words = if data.is_ascii() {
+        (0..data.len() / 64)
+            .map(|i| format!("0x{}", &data[64 * i..64 * (i + 1)]))
+            .collect()
+    } else {
+        vec![]
+    };
     L1Log {
         topics: log["topics"]
             .as_array()
@@ -106,9 +126,7 @@ fn parse(log: &Value) -> L1Log {
             .iter()
             .map(|t| t.as_str().unwrap().to_lowercase())
             .collect(),
-        words: (0..data.len() / 64)
-            .map(|i| format!("0x{}", &data[64 * i..64 * (i + 1)]))
-            .collect(),
+        words,
         tx_hash: log["transactionHash"].as_str().unwrap().to_string(),
         block: hex_u64(&log["blockNumber"]),
     }

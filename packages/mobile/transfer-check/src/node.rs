@@ -64,16 +64,20 @@ impl<'a> Node<'a> {
         if tags.is_empty() || from > to {
             return (0..tags.len()).map(|_| Vec::new()).collect();
         }
+        let to_exclusive = to.checked_add(1).expect("block overflow");
         tags.chunks(MAX_TAGS_PER_CALL)
             .flat_map(|c| {
-                let q = json!({ "tags": c, "fromBlock": from, "toBlock": to + 1 });
+                let q = json!({ "tags": c, "fromBlock": from, "toBlock": to_exclusive });
                 let result = self.rpc("node_getPrivateLogsByTags", json!([q]));
-                result
+                let arr = result
                     .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(parse_logs)
-                    .collect::<Vec<_>>()
+                    .expect("node_getPrivateLogsByTags: array");
+                assert_eq!(
+                    arr.len(),
+                    c.len(),
+                    "node_getPrivateLogsByTags: mismatched length"
+                );
+                arr.iter().map(parse_logs).collect::<Vec<_>>()
             })
             .collect()
     }
@@ -122,6 +126,9 @@ impl<'a> Node<'a> {
             return n;
         }
         let block = self.rpc("node_getBlockData", json!(["latest"]));
+        if block.is_null() {
+            return 0;
+        }
         let tree = &block["header"]["state"]["l1ToL2MessageTree"];
         let n = as_u64(&tree["nextAvailableLeafIndex"]);
         *self.message_tree_next.borrow_mut() = Some(n);
@@ -183,7 +190,7 @@ pub fn send_with(
         .unwrap_or_else(|_| panic!("{method}: response read failed"));
     let resp: Value =
         serde_json::from_str(&text).unwrap_or_else(|_| panic!("{method}: invalid json"));
-    if let Some(e) = resp.get("error") {
+    if let Some(e) = resp.get("error").filter(|v| !v.is_null()) {
         let code = e.get("code").and_then(Value::as_i64).unwrap_or(0);
         let msg = e.get("message").and_then(Value::as_str).unwrap_or("error");
         panic!("{method}: rpc error {code} ({msg})");

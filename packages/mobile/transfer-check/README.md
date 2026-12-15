@@ -6,7 +6,10 @@ See [internal-docs/mobile/transfer-check.md](../../../internal-docs/mobile/trans
 
 ## Files
 
-- `src/lib.rs`: the same modules as a library, and `check_transfers`, which the Android and iOS apps call through UniFFI. It checks transfers, deposits and withdrawals, and words each one as the bell does.
+- `src/lib.rs`: the library entry point (`check_transfers`) and UniFFI scaffolding that the Android and iOS apps call.
+- `src/check.rs`: the background check orchestrator across L2 transfers, SIPA deposits, and L1 withdrawal releases, plus cursor updates.
+- `src/format.rs`: notification wording, dollar formatting, and address truncation.
+- `src/check_tests.rs`: unit tests covering cursors, L1 retry isolation, sender formatting, and private-event commitment verification.
 - `src/main.rs`: the `transfer-check` CLI. It reads the handshakes announced to the recipient since `fromBlock`, adds 20 tags for each, queries `node_getPrivateLogsByTags` with all the tags, and prints each `Transfer` event as JSON. With `--confirm` it also reads `node_getTxEffect` for each event's tx.
 - `src/bundle.rs`: the check bundle. `src/node.rs`: the node's JSON-RPC calls.
 - `src/tags.rs`: message and announcement tags. `src/handshake.rs`: a new sender's tagging secret from its announcement.
@@ -51,7 +54,7 @@ Each run reads the next 20 tags of each sender, from the bundle's `fromBlock` to
 
 The run also reads L1, in one `eth_getLogs` for deposits and one for withdrawals, from the bundle's `l1FromBlock` to the L1 tip. For this, the page adds the L1 URL, the portals and the L1 block after its export to the bundle. It also adds the commitments of the account's deposit addresses, each deposit that the app saw swept but the L2 cannot claim yet, and each withdrawal that the portal has not released yet. A deposit reports once the L2 can claim it, and waits in the bundle's `pendingDeposits` until then. A withdrawal reports at its release. A Savings move is a withdrawal here, because the bell reports the release of its burn. `l1FromBlock` moves past the L1 tip. A failed L1 read leaves the L1 part of the bundle as it was, and the run's payments still report.
 
-The run words each event as the bell does. A payment takes the bell's receive words, with the amount in dollars. It names the sender by the contact's tag, then by the tag the sender claims, then by the cut address. A mint names the faucet. A deposit takes the bell's "Deposit complete" words, with the amount in the portal's `Deposit`. A withdrawal takes the words that the page wrote for its end at export time.
+The run words each event as the bell does. A payment takes the bell's receive words, with the amount in dollars. It names the sender by the contact's tag, or falls back to the truncated address. A mint names the faucet. A deposit takes the bell's "Deposit complete" words, with the amount in the portal's `Deposit`. A withdrawal takes the words that the page wrote for its end at export time.
 
 The app remembers each event it posted by its id, so it never posts one twice. A transfer's id is `<txHash>:<tagIndex>`, a deposit's is its L1→L2 message key, and a withdrawal's is its withdrawal id. It skips events whose `to` is not the account, such as the sender's own copy of a send.
 

@@ -1,8 +1,6 @@
-//! Notification wording, dollar formatting, and sender-tag TLV parsing for `check_transfers`.
+//! Notification wording, dollar formatting, and address truncation for `check_transfers`.
 
 use serde_json::{json, Value};
-
-use crate::field::{fr_be, Fr};
 
 /// An event the app posts: the bell's `template` with `{amount}` in dollars and `{from}` filled.
 pub(crate) fn event(
@@ -42,61 +40,22 @@ pub(crate) fn dollars(atomic: u128, decimals: u32) -> String {
 
 /// `text` cut to `max` characters, with `...` in the middle.
 pub(crate) fn truncate_middle(text: &str, max: usize) -> String {
-    if text.len() <= max {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= max {
         return text.to_string();
     }
+    if max < 3 {
+        return chars[..max].iter().collect();
+    }
     let shown = max - 3;
-    format!(
-        "{}...{}",
-        &text[..(shown + 1) / 2],
-        &text[text.len() - shown / 2..]
-    )
-}
-
-/// The tag the sender claims, as sdk `transferMeta.ts` reads it: entry type 3, at most 31 bytes of
-/// `[a-z0-9_-]`.
-pub(crate) fn sender_tag(meta: &[Fr]) -> Option<String> {
-    entry(meta, 3).filter(|t| {
-        t.len() <= 31
-            && t.bytes()
-                .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-'))
-    })
-}
-
-/// The first non-empty text entry of `kind` in sdk `transferMeta.ts`'s TLV stream: each meta
-/// field's low 31 bytes, version 1.
-fn entry(meta: &[Fr], kind: u8) -> Option<String> {
-    let buf: Vec<u8> = meta.iter().flat_map(|f| fr_be(f)[1..].to_vec()).collect();
-    if buf.first() != Some(&1) {
-        return None;
-    }
-    let mut pos = 1;
-    while pos + 1 < buf.len() && buf[pos] != 0 {
-        let end = pos + 2 + buf[pos + 1] as usize;
-        let value = buf.get(pos + 2..end)?;
-        if buf[pos] == kind && !value.is_empty() {
-            return String::from_utf8(value.to_vec()).ok();
-        }
-        pos = end;
-    }
-    None
+    let head: String = chars[..(shown + 1) / 2].iter().collect();
+    let tail: String = chars[chars.len() - shown / 2..].iter().collect();
+    format!("{head}...{tail}")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ark_ff::PrimeField;
-
-    /// sdk `buildTransferMeta({ senderTag: "alice", memo: "hi" })`.
-    #[test]
-    fn reads_the_sender_tag() {
-        let mut buf = vec![0u8; 7 * 31];
-        buf[..12].copy_from_slice(&[1, 3, 5, b'a', b'l', b'i', b'c', b'e', 1, 2, b'h', b'i']);
-        let meta: Vec<Fr> = buf.chunks(31).map(Fr::from_be_bytes_mod_order).collect();
-        assert_eq!(sender_tag(&meta).as_deref(), Some("alice"));
-        assert_eq!(entry(&meta, 1).as_deref(), Some("hi"));
-        assert_eq!(sender_tag(&[Fr::from(0u64); 7]), None);
-    }
 
     #[test]
     fn words_amounts_and_senders_as_the_bell() {
@@ -108,5 +67,6 @@ mod tests {
         assert_eq!(dollars(u128::MAX, 18), "$340282366920938463463.37");
         assert_eq!(truncate_middle("0x0123456789abcdef", 15), "0x0123...abcdef");
         assert_eq!(truncate_middle("0x0123", 15), "0x0123");
+        assert_eq!(truncate_middle("0x0123", 2), "0x");
     }
 }
