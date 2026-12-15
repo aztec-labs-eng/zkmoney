@@ -163,7 +163,10 @@ export function createCardClient(deps: CardClientDeps) {
         deps.account.toString(),
       )
       if (Number(grant.expiry) <= deps.now())
-        throw new CardClientError("expired", "The withdrawal grant expired before the wallet sent it.")
+        throw new CardClientError(
+          "expired",
+          "The withdrawal grant expired before the wallet sent it.",
+        )
       return vaults.withdraw(handle, grant, options)
     },
 

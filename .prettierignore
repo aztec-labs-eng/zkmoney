@@ -15,3 +15,6 @@ packages/contracts/src/artifacts/lazy/*.ts
 # Build output and vendored sources.
 **/dist/
 vendor/
+
+# Card Vault artifacts: JSON builds from zkmoney-card, and the wrapper that imports them with import attributes.
+packages/sdk/src/card/artifacts/
