@@ -12,7 +12,7 @@ import sitePlugin from "./src/sitePlugin"
 import { SITE_ORIGIN } from "./src/site"
 
 const CONTENT_DIR = fileURLToPath(new URL("./content", import.meta.url))
-// Inter, self-hosted, for the docs' text and headings. The brand keeps Sen.
+// Inter, self-hosted, for body text. Brand and headings use Sen to match the web wallet.
 const INTER_CSS = createRequire(import.meta.url).resolve("@fontsource-variable/inter")
 
 const target = buildTarget(process.env)
@@ -107,7 +107,7 @@ const config: Config = {
   clientModules: ["./src/docsHostRoot.ts", "./src/metricsClient.ts"],
 
   themeConfig: {
-    colorMode: { defaultMode: "dark", disableSwitch: true, respectPrefersColorScheme: false },
+    colorMode: { defaultMode: "dark", disableSwitch: false, respectPrefersColorScheme: false },
     navbar: {
       title: "zk.money",
       // The brand opens the docs index, which is the home page.
@@ -124,14 +124,14 @@ const config: Config = {
     },
     docs: { sidebar: { hideable: false } },
     tableOfContents: { minHeadingLevel: 2, maxHeadingLevel: 3 },
-    // Monochrome code on a faint panel, as the pages always had: no syntax colors.
+    // Monochrome code on a card surface matching the active theme: no syntax colors.
     prism: {
       theme: {
-        plain: { color: "#bfc2d7", backgroundColor: "rgba(255, 255, 255, 0.06)" },
+        plain: { color: "#1b1930", backgroundColor: "rgba(255, 255, 255, 0.8)" },
         styles: [],
       },
       darkTheme: {
-        plain: { color: "#bfc2d7", backgroundColor: "rgba(255, 255, 255, 0.06)" },
+        plain: { color: "#bfc2d7", backgroundColor: "rgba(255, 255, 255, 0.05)" },
         styles: [],
       },
     },
