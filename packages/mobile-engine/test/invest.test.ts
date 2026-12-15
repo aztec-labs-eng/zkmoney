@@ -1,15 +1,18 @@
 // The account's Invest as the app reads it, and the investing assets' tokens the feed keeps out of
-// the dollar balance.
+// the dollar balance, and what an Invest deposit address took in.
 import type {
   InvestLine,
   QueryState,
+  SipaDeposit,
   SpotAsset,
   SpotPriceRead,
 } from "@obsidion/front-core/headless"
 import { memoryStore } from "@obsidion/front-core/headless"
 import type { AssetWords } from "@obsidion/config-client"
 import { describe, expect, it } from "vitest"
+import { getAddress } from "viem"
 import { selectInvestView } from "../src/app/invest"
+import { selectInvestDepositView, type InvestDepositFacts } from "../src/app/investDeposit"
 import { savingsFeedContext } from "../src/app/savings"
 
 const WETH = "0x00000000000000000000000000000000000000e7"
@@ -111,5 +114,46 @@ describe("savingsFeedContext", () => {
 
   it("places no swept deposit until the investing assets are read", () => {
     expect(context(PENDING).savingsUnknown).toBe(true)
+  })
+})
+
+describe("selectInvestDepositView", () => {
+  const PORTAL = "0x00000000000000000000000000000000000000b1"
+  const NATIVE = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
+  const held: InvestDepositFacts = {
+    id: "eth",
+    asset: {
+      held: { underlying: WETH, portal: PORTAL },
+      decimals: 18,
+    } as InvestDepositFacts["asset"],
+    symbol: "WETH",
+    coins: [NATIVE, WETH],
+    // A 0.001 fee, and at most 1 credited.
+    facts: { sweepFeeAtomic: 10n ** 15n, txAmountCap: 10n ** 18n },
+  }
+  const address = "0x00000000000000000000000000000000000000ab"
+  const handed = { address: { address }, failed: false }
+  const ether = (wei: bigint) => String(wei)
+
+  it("shows ether waiting at the address as what Invest gets less the fee, and refuses past the cap", () => {
+    const record = { heldBalances: { [NATIVE.toLowerCase()]: ether(10n ** 17n) } } as SipaDeposit
+    const view = selectInvestDepositView(held, handed, 10n ** 17n, record)
+    expect(view).toMatchObject({ address: getAddress(address), funded: true })
+    expect(view.arriving).toContain("0.099")
+    expect(view.arrived).toBeUndefined()
+    const over = 2n * 10n ** 18n
+    expect(selectInvestDepositView(held, handed, over, record).overLimit).toBe(true)
+  })
+
+  it("shows what reached Invest once the sweep to the asset's portal landed, and not before", () => {
+    const sweep = { portal: PORTAL, netAmount: ether(99n * 10n ** 15n), fee: ether(10n ** 15n) }
+    const swept = { sweeps: [sweep], phase: "sweeping" } as unknown as SipaDeposit
+    expect(selectInvestDepositView(held, handed, 10n ** 17n, swept).arrived).toBeUndefined()
+    const claimed = {
+      ...swept,
+      phase: "claimed",
+      claimedInboxIndexes: [1],
+    } as unknown as SipaDeposit
+    expect(selectInvestDepositView(held, handed, 10n ** 17n, claimed).arrived).toContain("0.099")
   })
 })

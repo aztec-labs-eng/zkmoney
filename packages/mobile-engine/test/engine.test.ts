@@ -152,6 +152,10 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   invest: memoryStore(NO_INVEST).readonly,
   investChart: async () => ({ failed: true }),
   investMarket: async () => null,
+  investDeposit: async () => {
+    throw new Error("no Invest deposit")
+  },
+  investDeposits: memoryStore(undefined).readonly,
   notifications: {
     list: memoryStore({ items: [], requests: [] }).readonly,
     action: () => null,

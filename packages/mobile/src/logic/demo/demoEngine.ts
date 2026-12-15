@@ -492,6 +492,7 @@ export function createDemoEngineClient(
     quoteSavingsMove: async () => refuse("invariant", "the demo holds no Savings"),
     investChart: async () => refuse("invariant", "the demo holds no Invest"),
     investMarket: async () => refuse("invariant", "the demo holds no Invest"),
+    investDeposit: async () => refuse("invariant", "the demo holds no Invest"),
     moveSavings: async () => refuse("invariant", "the demo holds no Savings"),
     // As the page's, it answers once the cancel is in a block: the money is back in the balance.
     async cancelPaylink({ id }) {

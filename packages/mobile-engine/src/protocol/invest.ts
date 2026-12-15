@@ -78,9 +78,44 @@ export interface InvestMarket {
   totalSupply: string
 }
 
+/** What one deposit of an investing asset costs, as the web's Invest deposit sheet shows it. */
+export interface InvestDepositOffer {
+  /** The coin the address takes: ETH where the address wraps it into the asset's token. */
+  coin: string
+  /** The asset's symbol, which a deposit shows as in Invest. */
+  symbol: string
+  /** The network fee and the most one deposit may send, as `0.0004 WETH`. */
+  fee: string
+  max: string
+  /** Whole minutes until a deposit sent now shows in Invest. */
+  minutes: number
+}
+
+/** The Invest deposit address handed out last, and what it took in, in the asset's units. */
+export interface InvestDepositView {
+  id: string
+  /** Checksummed. Absent until handed out, as while too many addresses still publish. */
+  address?: string
+  /** The address could not be derived. */
+  failed?: true
+  /** Funds reached the address. */
+  funded?: true
+  /** What Invest gets, or got, of the funds seen: what they hold less the fee. */
+  arriving?: string
+  /** What reached Invest, once its sweeps landed. */
+  arrived?: string
+  /** The funds waiting there are over the most one deposit may send, so none is credited. */
+  overLimit?: true
+}
+
 export interface InvestRequests {
   /** The chart of the asset `id` over `timeframe`. */
   investChart: { params: { id: string; timeframe: InvestTimeframe }; result: InvestChart }
   /** The asset `id`'s market figures; null when they can't be read. */
   investMarket: { params: { id: string }; result: InvestMarket | null }
+  /**
+   * Hands out the account's deposit address for the asset `id`, which the `investDeposit` Store
+   * then holds. Refused while the account owes its registration deposit.
+   */
+  investDeposit: { params: { id: string }; result: InvestDepositOffer }
 }

@@ -52,6 +52,7 @@ import { openSavings, savingsFeedContext, unlistedHoldings } from "./savings"
 import { openNotifications } from "./notifications"
 import { openContacts } from "./contacts"
 import { openDeposits } from "./deposits"
+import { openInvestDeposits } from "./investDeposit"
 import type { FoundAccount, OpenedAccount } from "./engine"
 import type { ClaimAccount } from "./linkClaim"
 import { retiredRollupsOf, type SourceRollup } from "./retiredRollups"
@@ -325,6 +326,11 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       ctx.page.config.invest,
       ctx.page.config.investCopy,
     )
+    const investDeposits = openInvestDeposits(
+      session,
+      ctx.page.chain.spotAssets,
+      ctx.page.config.investCopy,
+    )
     const contacts = openContacts({
       book,
       transactions: session.accountSync.transactions,
@@ -357,6 +363,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
           ctx.page.config.investCopy,
           ask,
         ),
+      investDeposit: investDeposits.deposit,
+      investDeposits: investDeposits.view,
       bridged: bridgedSession(session, {
         prepare: connected,
         feesTooHigh: ctx.page.highFees.aboveCap,
@@ -451,6 +459,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       close() {
         savings.close()
         invest.close()
+        investDeposits.close()
         notifications.close()
         session.close()
       },

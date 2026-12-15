@@ -5,6 +5,7 @@ export const copy = {
   comingSoon: "Invest is coming soon",
   body: "Buy ether, bitcoin and gold, straight from your wallet.",
   failed: "Couldn't load your investments. Your balance hasn't changed.",
+  actions: { deposit: "Deposit", withdraw: "Withdraw" },
   /** An asset's figure while the eye hides it, and its worth while unpriced. */
   hidden: "$••••••",
   unpriced: "Not priced yet",

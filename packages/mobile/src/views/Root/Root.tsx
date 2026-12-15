@@ -1,4 +1,9 @@
-import type { ActivityItem, DepositToken, PasskeyAssertion } from "@obsidion/mobile-engine/protocol"
+import type {
+  ActivityItem,
+  DepositToken,
+  EngineInvestLine,
+  PasskeyAssertion,
+} from "@obsidion/mobile-engine/protocol"
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react"
 import { Alert, BackHandler } from "react-native"
 import { Sheet, usePageSlide } from "@obsidion/mobile-ds"
@@ -84,6 +89,7 @@ import { RenameSheet, type Renamed } from "../RenameSheet/RenameSheet"
 import { PaySheet, draftSend, openingForm, type PayTo } from "../PaySheet/PaySheet"
 import { AddFundsScreen } from "../AddFundsScreen/AddFundsScreen"
 import { DepositScreen } from "../DepositScreen/DepositScreen"
+import { InvestDepositScreen } from "../InvestDepositScreen/InvestDepositScreen"
 import { ReceiveSheet } from "../ReceiveSheet/ReceiveSheet"
 import { RequestLinkSheet } from "../RequestLinkSheet/RequestLinkSheet"
 import { RequestScreen } from "../RequestScreen/RequestScreen"
@@ -248,6 +254,8 @@ export function Root({
   const [newAccount, setNewAccount] = useState<string>()
   /** The token the deposit address page takes. */
   const [depositToken, setDepositToken] = useState<DepositToken>()
+  /** The investing asset the Invest deposit page buys. */
+  const [investing, setInvesting] = useState<EngineInvestLine>()
   /** What Send's search holds as it opens: a tag the scanner read, else nothing. */
   const [sendQuery, setSendQuery] = useState("")
   const [requestAmount, setRequestAmount] = useState("")
@@ -1135,6 +1143,12 @@ export function Root({
                   onHide={onHide}
                   notice={page.notice ? null : paymentNoticeOn("invest")}
                   pager={pager}
+                  // The first deposit registers the account's @tag, so it goes through Add money.
+                  onDeposit={(line) => {
+                    if (state?.account?.registering) return open("addFunds")
+                    setInvesting(line)
+                    open("investDeposit")
+                  }}
                 />
               )}
               {holds === "activity" && (
@@ -1205,6 +1219,15 @@ export function Root({
                   tabName={shellCopy.nav[bar]}
                   onTab={() => open(bar)}
                   testNetwork={testNetworkName(state?.network)}
+                />
+              )}
+              {holds === "investDeposit" && account && investing && (
+                <InvestDepositScreen
+                  key={investing.id}
+                  engine={engine}
+                  line={investing}
+                  onBack={() => open(bar)}
+                  tabName={shellCopy.nav[bar]}
                 />
               )}
               {holds === "notifications" && account && (

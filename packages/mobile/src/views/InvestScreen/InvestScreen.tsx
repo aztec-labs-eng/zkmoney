@@ -7,6 +7,7 @@ import { useState, type ReactNode } from "react"
 import { StyleSheet, View } from "react-native"
 import {
   ActivityRowSkeleton,
+  Button,
   Card,
   Chip,
   ChipRow,
@@ -42,6 +43,8 @@ interface Props {
   notice?: ReactNode
   /** The tab bar's tabs, as dots under the figure. */
   pager: BalancePager
+  /** Opens the deposit address of an asset the account can deposit. */
+  onDeposit(line: EngineInvestLine): void
 }
 
 /** Invest's head: what the account's investing assets are worth. */
@@ -55,7 +58,7 @@ export function investHead(invest: EngineInvest | undefined): BalancePage {
  * market figures. A delisted asset the account still holds shows its holding and price alone. Until
  * the page has an asset to show, it says Invest is coming.
  */
-export function InvestScreen({ engine, invest, hidden, onHide, notice, pager }: Props) {
+export function InvestScreen({ engine, invest, hidden, onHide, notice, pager, onDeposit }: Props) {
   return (
     <>
       <BalanceHead hidden={hidden} onHide={onHide} pager={pager} />
@@ -66,7 +69,13 @@ export function InvestScreen({ engine, invest, hidden, onHide, notice, pager }: 
         </Card>
       ) : invest?.lines.length ? (
         invest.lines.map((line) => (
-          <AssetSection key={line.id} engine={engine} line={line} hidden={hidden} />
+          <AssetSection
+            key={line.id}
+            engine={engine}
+            line={line}
+            hidden={hidden}
+            onDeposit={() => onDeposit(line)}
+          />
         ))
       ) : invest?.failed ? (
         <Text tone="secondary" accessibilityRole="alert">
@@ -86,10 +95,12 @@ function AssetSection({
   engine,
   line,
   hidden,
+  onDeposit,
 }: {
   engine: EngineClient
   line: EngineInvestLine
   hidden: boolean
+  onDeposit(): void
 }) {
   return (
     <View style={styles.section}>
@@ -98,6 +109,11 @@ function AssetSection({
         <Divider />
         <AssetPrice engine={engine} line={line} />
       </Card>
+      {/* ponytail: every listed asset has a deposit route today (ETH wraps into WETH); gate on the
+          engine's deposit tokens, as the web does, once one has none. */}
+      {!line.delisted && (
+        <Button icon="arrow-down-left-bold" title={copy.actions.deposit} onPress={onDeposit} />
+      )}
       {!line.delisted && <AssetFacts engine={engine} line={line} />}
     </View>
   )

@@ -1,4 +1,4 @@
-import type { EngineInvest } from "@obsidion/mobile-engine/protocol"
+import type { EngineInvest, InvestDepositView } from "@obsidion/mobile-engine/protocol"
 import { cents, type Figure } from "../amount/amount.ts"
 
 /**
@@ -14,4 +14,20 @@ export function investFigure(invest: EngineInvest | undefined): Figure | undefin
     else if (units === undefined || BigInt(units) !== 0n) return undefined
   }
   return { atomic: String(total), decimals: 2, complete: invest.complete }
+}
+
+/**
+ * What the Invest deposit page shows: the address to copy, then to send to, the deposit on its
+ * way, the deposit in Invest, or funds over the most one deposit sends.
+ */
+export type InvestDepositStage = "copy" | "waiting" | "arriving" | "added" | "limit"
+
+export function investDepositStage(
+  copied: boolean,
+  view: InvestDepositView | undefined,
+): InvestDepositStage {
+  if (view?.arrived) return "added"
+  if (view?.overLimit) return "limit"
+  if (view?.funded) return "arriving"
+  return copied ? "waiting" : "copy"
 }

@@ -2,7 +2,7 @@
 import type { EngineActivity } from "./activity"
 import type { EngineChats, EngineContacts } from "./contacts"
 import type { EngineDeposit } from "./deposits"
-import type { EngineInvest } from "./invest"
+import type { EngineInvest, InvestDepositView } from "./invest"
 import type { LinkClaim, LinkRequest } from "./links"
 import type { EngineNotifications } from "./notifications"
 import type { Payment, PaymentRun, RequestLinkShare, Sent, TagQuery } from "./payments"
@@ -59,6 +59,11 @@ export interface BridgedStores {
    * reads it. While the app subscribes, the page reads the prices every minute.
    */
   invest: EngineInvest
+  /**
+   * The Invest deposit address `investDeposit` handed out last, and what it took in. Undefined until
+   * the first. While the app subscribes, the page reads L1 every few seconds.
+   */
+  investDeposit: InvestDepositView | undefined
   /**
    * The paylink the app opened last, until it closes. The page's own Store, which needs no account
    * and outlives a sign-in. Undefined while no paylink is open.

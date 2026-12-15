@@ -124,7 +124,9 @@ export type * from "./protocol/withdraw"
  * Version 44 adds the app's `unverified` passkey refusal, when iOS has not verified the passkey
  * domain for the app, and `reportPasskeyUnverified`, which counts a sign-in it refused.
  * Version 45 adds Invest: the `invest` Store, with each investing asset's units, worth and price,
- * and `investChart` and `investMarket`, which read an asset's chart and market figures.
+ * `investChart` and `investMarket`, which read an asset's chart and market figures, and
+ * `investDeposit` with the `investDeposit` Store, which hand out an asset's deposit address and
+ * watch it.
  */
 export type ProtocolVersion = 45
 

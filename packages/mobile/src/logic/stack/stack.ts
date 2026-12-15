@@ -5,6 +5,7 @@ export type Tab =
   | "request"
   | "addFunds"
   | "deposit"
+  | "investDeposit"
   | "send"
   | "ask"
   | "withdraw"
