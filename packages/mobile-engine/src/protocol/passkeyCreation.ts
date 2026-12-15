@@ -14,7 +14,10 @@ export interface PasskeyRegistration {
   prfFirst?: string
   prfSecond?: string
   attachment?: "platform" | "cross-platform"
-  /** How the authenticator connects, such as `usb` or `nfc`, when the platform reports it. */
+  /**
+   * How the authenticator connects, such as `usb` or `nfc`. The app sends them for a passkey on a
+   * security key alone, which passkey-web tells by them.
+   */
   transports?: string[]
 }
 

@@ -160,16 +160,14 @@ export function openLinkRequests(deps: LinkRequestDeps): LinkRequests {
         ? shortRequestUrl(links, short.seed, network)
         : `${links.requestOrigin(network)}/request#${held.fragment}`,
     })
-    const opened = () => {
-      const amount = requestAmountDisplay(packet)
+    const opened = () =>
       fireRequestOpened(
         page.platform.telemetry,
         "link",
         packet.requestId,
-        requestAmountBucket(amount ? Number(amount) : 0),
+        requestAmountBucket(packet.amountAtomic, packet.tokenDecimals ?? 6),
         packet.requesterTag,
       )
-    }
     // A visitor's open counts once the page reads the request, as the web's pay page counts it.
     if (!deps.account.get()) opened()
     const flow = openSignedInRequestFlow(
@@ -178,14 +176,14 @@ export function openLinkRequests(deps: LinkRequestDeps): LinkRequests {
       () => ({
         // The web's send screen links back to its pay page, which the app has none of.
         link: "",
-        navigate: (_to, { state: { request } }) => {
+        navigate: (_to, { state }) => {
           if (signal.aborted) return
-          set({
-            pay: {
-              requestId: request.id,
-              ...(request.requesterPin && { requesterPin: request.requesterPin }),
-            },
-          })
+          // A set amount hands off as a split's share does, and any amount as the send screen's.
+          const { id, requesterPin } =
+            "request" in state
+              ? state.request
+              : { id: state.openLinkShare.share.id, ...state.openLinkShare.link }
+          set({ pay: { requestId: id, ...(requesterPin && { requesterPin }) } })
           // An account's open counts where the web's send screen counts it: once the checks pass.
           const account = deps.account.get()
           if (account && !ownRequest(packet, account)) opened()

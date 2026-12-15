@@ -1,4 +1,8 @@
-import { APPLE_ICLOUD_AAGUID, GPM_AAGUID } from "@obsidion/core/constants"
+import {
+  APPLE_ICLOUD_AAGUID,
+  GPM_AAGUID,
+  YUBIKEY_5_SERIES_NFC_AAGUID,
+} from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import {
   bytesToHex,
@@ -22,6 +26,7 @@ import {
   X,
   Y,
   attestation,
+  authenticatorData,
   read,
   registration,
 } from "./support/passkeyAnswers"
@@ -84,6 +89,36 @@ describe("creating a passkey through the app", () => {
     expect(decodeUserHandle(hexToBytes(asked!.body.userHandle as string))).toBe("ada")
     expect(made.created.userHandle).toEqual(hexToBytes(asked!.body.userHandle as string))
     for (const { body } of rest) expect(body).toEqual({ credentialId: CREDENTIAL })
+  })
+
+  it("makes it on a security key, which the app names by its transports, and reads it there", async () => {
+    // A key's passkey can't be backed up, and this one evaluates no salts at creation.
+    const flags = 0x01 | 0x04
+    const { posted, ceremony } = app({
+      create: registration({
+        attachment: "cross-platform",
+        transports: ["nfc"],
+        attestationObject: attestation({
+          flags: flags | 0x40,
+          aaguid: YUBIKEY_5_SERIES_NFC_AAGUID,
+        }),
+      }),
+      read: { ...read, attachment: "cross-platform", authenticatorData: authenticatorData(flags) },
+    })
+    const made = await create(ceremony)
+    expect(made.securityKey).toBe(true)
+    expect(made.backupEligible).toBe(false)
+    // Another device's passkey answers in the first slot.
+    expect(made.slot).toBe("first")
+    expect(bytesToHex(made.prfOutput)).toBe(PRF.first)
+    expect(posted.map((p) => p.kind)).toEqual(["create", "read"])
+  })
+
+  it("refuses another device's passkey that names no key's transports, and says it was made", async () => {
+    const answer = registration({ attachment: "cross-platform", prfFirst: PRF.first })
+    const failed = await create(app({ create: answer }).ceremony).catch((e: unknown) => e)
+    expect(failed).toMatchObject({ code: "passkey.localPasskeyRequired" })
+    expect(passkeyWritten(failed)).toBe(true)
   })
 
   it.each([
@@ -181,13 +216,13 @@ describe("creating a backup passkey through the app", () => {
     expect(posted[0]!.body.backup).toEqual(BACKUP)
   })
 
-  it("keeps the transports that tell a security key, which a sign-up's passkey never takes", async () => {
+  it("keeps the transports that tell a security key, for a backup as for a sign-up", async () => {
     const replies = { create: registration({ attachment: "cross-platform", transports: ["usb"] }) }
     const salt = new Uint8Array(32)
     const request = { rpId: RP_ID, rpName: "zk.money", userName: "ada", prfFirstSalt: salt }
     const made = await app(replies, BACKUP).ceremony.create(request)
     expect(made.transports).toEqual(["usb"])
-    expect((await app(replies).ceremony.create(request)).transports).toBeUndefined()
+    expect((await app(replies).ceremony.create(request)).transports).toEqual(["usb"])
   })
 
   it.each([

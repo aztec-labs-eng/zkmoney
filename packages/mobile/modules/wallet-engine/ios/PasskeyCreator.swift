@@ -14,9 +14,10 @@ final class PasskeyCreator {
   /// The page's `PasskeyRefused`: the person picked where the sign-up passkey already is.
   static let excluded = #"{"refused":"excluded"}"#
 
-  /// Where this phone can make a backup passkey: iOS reads a security key's PRF from 26.4 on.
+  /// Where this phone can make a backup passkey: a security key from iOS 26.5 on, when the sign-up
+  /// sheet offers one too (`PasskeyPrompt.keyRegistration`).
   nonisolated static var backupPlaces: [String] {
-    if #available(iOS 26.4, *) { return ["securityKey", "manager"] }
+    if #available(iOS 26.5, *) { return ["securityKey", "manager"] }
     return ["manager"]
   }
 
@@ -43,7 +44,7 @@ final class PasskeyCreator {
     guard (named.backup != nil) == approval.backup else {
       throw Refused(errorDescription: "the page asked for another kind of passkey than this request creates")
     }
-    let made: (answer: String, credential: Data)?
+    let made: PasskeyPrompt.Asked?
     do {
       made = try await PasskeyPrompt(window: window).create(
         userName: named.userName, userHandle: named.userHandle, for: request, backup: named.backup)
@@ -56,7 +57,8 @@ final class PasskeyCreator {
       return Self.excluded
     }
     guard let made else { return "null" }
-    leave.made(made.credential, onSecurityKey: named.backup?.onSecurityKey == true, for: approval)
+    leave.made(made.credential, onSecurityKey: made.onSecurityKey, for: approval)
+    if made.onSecurityKey { SecurityKeyPasskeys.remember(made.credential) }
     return made.answer
   }
 

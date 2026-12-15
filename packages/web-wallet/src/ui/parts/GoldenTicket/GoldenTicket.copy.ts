@@ -2,7 +2,7 @@ export default {
   /** The ticket's name, by variant. */
   kicker: {
     golden: "Golden ticket",
-    paid: "Payment link",
+    paid: "Paylink",
     welcomeBack: "Welcome back",
   },
   admit: "Admit one",

@@ -227,6 +227,14 @@ describe("the signup's lifecycle", () => {
     expect(flow.state.get()).toMatchObject({ handle: "shuffled", chosenTag: "shuffled" })
   })
 
+  it("opens the passkey step under an own tag once the sheet's Continue picks it", async () => {
+    const { flow, io } = await open(undefined, "drawn", {}, true)
+    await flow.chooseOwnTag("mine")
+    expect(flow.state.get()).toMatchObject({ step: "create", handle: "mine", chosenTag: "mine" })
+    await flush()
+    expect(io.makePasskey).toHaveBeenCalledOnce()
+  })
+
   it("says it couldn't pick a tag when a shuffle's draw fails", async () => {
     const drawTag = vi
       .fn<() => Promise<{ tag: string; grantToken: string }>>()
@@ -567,6 +575,26 @@ describe("an activated signup's deposit sheet", () => {
     flow.activateAccount()
     await vi.waitFor(() => expect(navigate).toHaveBeenCalled())
     expect(session.page.depositSheet.get()).toBe(asked)
+  })
+
+  it("is asked for on Home when a signup from another page files its pending record", async () => {
+    const { flow, io, session, navigate } = await open(undefined, "drawn", { next: "/request" })
+    const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
+    const made = {
+      getAddress: () => ({ toString: () => `0x${"cd".repeat(32)}` }),
+      getAuthProvider: () => authProvider,
+    }
+    Object.assign(session.auth, { sessionKeys: async () => ({ secretKey: {}, authProvider }) })
+    io.makePasskey.mockResolvedValueOnce({ credentialId: "made" })
+    io.saveMadeAccount.mockResolvedValueOnce(made)
+    io.claimTag.mockImplementationOnce(async () => {
+      await seedRegistration(pendingRecord())
+      return { kind: "custody", oxideAccount: `0x${"0".repeat(38)}f1` }
+    })
+    flow.activateAccount()
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalled())
+    expect(session.page.depositSheet.get()).toBe(true)
+    expect(navigate).toHaveBeenLastCalledWith("/", expect.anything())
   })
 })
 

@@ -29,7 +29,8 @@ final class PaymentSigner {
       guard let credential, let request = PasskeyRequest.bundled, let window = window(),
         let hash = Data(hex: hash), hash.count == 32
       else { throw Refused(errorDescription: "this build has no passkey to sign with") }
-      return try await PasskeyPrompt(window: window).sign(hash, with: credential, for: request)
+      return try await PasskeyPrompt(window: window).sign(
+        hash, with: credential, onSecurityKey: SecurityKeyPasskeys.holds(credential), for: request)
         ?? "null"
     }
   }

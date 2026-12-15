@@ -40,7 +40,7 @@ describe("RequestsUnavailableNotice", () => {
     await act(async () =>
       root.render(
         <MemoryRouter>
-          <NonContactRequestsScreen />
+          <NonContactRequestsScreen Payer={() => null} />
         </MemoryRouter>,
       ),
     )
@@ -53,7 +53,8 @@ describe("declining a request from someone outside the contact book", () => {
   const pending = (id: string, contactTag: string): StoredRequest => ({
     id,
     contactTag,
-    amount: 42,
+    amountAtomic: "42000000000000000000",
+    tokenDecimals: 18,
     asset: "DAI",
     direction: "incoming",
     status: "pending",
@@ -82,7 +83,7 @@ describe("declining a request from someone outside the contact book", () => {
     await act(async () =>
       root.render(
         <MemoryRouter>
-          <NonContactRequestsScreen />
+          <NonContactRequestsScreen Payer={() => null} />
         </MemoryRouter>,
       ),
     )

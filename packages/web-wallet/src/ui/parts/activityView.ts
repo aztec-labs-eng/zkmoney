@@ -278,6 +278,10 @@ export function txRowView(item: TxItem, now: number): ActivityRowView {
 }
 
 /** A request's figure: signed dollars, or "Any amount" for a link with none. */
-export function requestAmountText(money: Money, sign: "+" | "-", anyWhenZero: boolean): string {
+export function requestAmountText(
+  money: Money,
+  sign: "+" | "-" | "",
+  anyWhenZero: boolean,
+): string {
   return anyWhenZero && money.atomic === 0n ? copy.amount.any : `${sign}${usdCents(money)}`
 }
