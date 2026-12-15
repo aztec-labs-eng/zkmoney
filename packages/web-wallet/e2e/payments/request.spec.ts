@@ -67,7 +67,7 @@ test("request link: minted from Receive, read by a browser with no account", asy
   await expect(visitor.getByRole("button", { name: /Pay with zk.money/ })).toBeEnabled()
   const external = visitor.getByTestId("request-pay-with-wallet")
   await expect(external).toBeEnabled({ timeout: 120_000 })
-  await expect(external).toContainText("Public onchain payment")
+  await expect(external).toContainText("This payment will be public on the blockchain")
 
   // Paying with zk.money wants the wallet: Create account's signup sits behind the boot and shows
   // only once the PXE is up.

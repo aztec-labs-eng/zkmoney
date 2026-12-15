@@ -170,6 +170,10 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
         "no current build sends it; listed only to match the hourly index",
       ],
       [
+        "savings_move_completed",
+        "Savings moves for the Feature parity metric; read ad hoc until a dashboard adds a panel for it",
+      ],
+      [
         "wallet_opened",
         "the all-user daily wallet count; read ad hoc until a dashboard adds a panel for it",
       ],

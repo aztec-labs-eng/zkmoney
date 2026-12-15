@@ -21,6 +21,7 @@ export function InvitationChrome({
   bare = false,
   landing = false,
   pill = true,
+  top = false,
   page,
   children,
 }: {
@@ -32,6 +33,8 @@ export function InvitationChrome({
   landing?: boolean
   /** The early-access pill; off for pages that are not an invitation (the 404). */
   pill?: boolean
+  /** Starts the content under the top bar instead of centering it, as a page that grows does. */
+  top?: boolean
   page: ChromePage
   children: ReactNode
 }) {
@@ -56,7 +59,7 @@ export function InvitationChrome({
           {actions}
         </span>
       </header>
-      <div className="ww-invite__center">{children}</div>
+      <div className={`ww-invite__center${top ? " ww-invite__center--top" : ""}`}>{children}</div>
     </div>
   )
 }

@@ -1,5 +1,5 @@
 export default {
   title: "Help improve zk.money",
-  accept: "Share anonymous data",
+  accept: "Share usage data",
   decline: "No thanks",
 } as const
