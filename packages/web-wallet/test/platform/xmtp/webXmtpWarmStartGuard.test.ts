@@ -195,6 +195,9 @@ describe("WebXmtpClient revoked installation", () => {
     build.mockResolvedValue(fakeClient({ inboxId: INBOX_ID, listed: false }))
     fail()
     await expect(createThroughBackoff(await builtInbox(INBOX_ID))).rejects.toMatchObject({ code })
+    expect(opfsInit).toHaveBeenCalledTimes(
+      code === "invariant" ? 1 : XMTP_BUILD_RETRY_MS.length + 1,
+    )
     expect(create).not.toHaveBeenCalled()
     expectNoCapCheck()
   })
