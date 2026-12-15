@@ -7,10 +7,12 @@ import {
   depositView,
   funded,
   linkCopied,
+  noMoneyYet,
   onItsWay,
   paidRequest,
   requestLinkCode,
   searchTokens,
+  signedUpAccount,
   testNetworkName,
   unfunded,
 } from "../../../src/logic/receive/receive.ts"
@@ -50,6 +52,45 @@ test("an account is funded once it holds money or has moved some", () => {
   assert.equal(funded(account("0", [landed], false)), true)
   assert.equal(funded(account("0", [], false)), false)
   assert.equal(funded(undefined), false)
+})
+
+test("the account a sign-up opened has no money yet while its reads run, until one shows some", () => {
+  // As the page posts it: before its first balance, then a $0 read in full beside an activity
+  // still reading.
+  assert.equal(noMoneyYet({ address: "0xa" } as WalletAccount, true), true)
+  assert.equal(noMoneyYet(account("0", [], false, true), true), true)
+  assert.equal(noMoneyYet(account("0", [], false), true), true)
+  assert.equal(noMoneyYet(account("0", [arriving], false), true), true)
+  assert.equal(noMoneyYet(account("1", [], false), true), false)
+  assert.equal(noMoneyYet(account("0", [transfer], false), true), false)
+  assert.equal(noMoneyYet(undefined, true), false)
+})
+
+test("a sign-up's account is held from its first post while the sign-up runs, until money or none", () => {
+  const opened = { address: "0xa" } as WalletAccount
+  assert.equal(signedUpAccount(undefined, opened, true), "0xa")
+  assert.equal(
+    signedUpAccount(undefined, { ...account("1", [], false), address: "0xa" }, true),
+    undefined,
+  )
+  assert.equal(signedUpAccount("0xa", { ...account("0", [], false), address: "0xa" }, false), "0xa")
+  assert.equal(
+    signedUpAccount("0xa", { ...account("1", [], false), address: "0xa" }, false),
+    undefined,
+  )
+  assert.equal(signedUpAccount("0xa", undefined, false), undefined)
+  assert.equal(signedUpAccount("0xa", { address: "0xb" } as WalletAccount, false), undefined)
+})
+
+test("a sign-in or a reopen holds no sign-up's account", () => {
+  assert.equal(signedUpAccount(undefined, { address: "0xa" } as WalletAccount, false), undefined)
+})
+
+test("another account has no money yet only once its reads prove it", () => {
+  assert.equal(noMoneyYet(account("0", [], false), false), false)
+  assert.equal(noMoneyYet(account("0", []), false), true)
+  assert.equal(noMoneyYet(account("0", [arriving]), false), true)
+  assert.equal(noMoneyYet(account("0", [transfer]), false), false)
 })
 
 test("a deposit on its way is no money yet", () => {
