@@ -58,6 +58,11 @@ export interface VaultClientDeps {
   program: CardProgram
   artifact: VaultArtifactSource
   runner: VaultTxRunner
+  /**
+   * The authwit nonce of each controller call. A call that another contract sends, such as the
+   * sponsor FPC, needs a fresh nonce (the default). A call that the controller sends itself needs 0.
+   */
+  authwitNonce?: () => Fr
 }
 
 const asU128 = (n: bigint) => n
@@ -80,6 +85,10 @@ export class VaultClient {
         throw new WalletError("card.artifactMissing", undefined, { cause })
       },
     ))
+  }
+
+  private nonce(): Fr {
+    return this.deps.authwitNonce?.() ?? Fr.random()
   }
 
   secrets(index: number): Promise<VaultSecrets> {
@@ -212,7 +221,7 @@ export class VaultClient {
         BigInt(cosign?.expiry ?? 0),
         sig,
         cosign !== undefined,
-        Fr.random(),
+        this.nonce(),
       ),
     )
   }
@@ -220,7 +229,7 @@ export class VaultClient {
   /** A caps change applies after `USER_CHANGE_DELAY`. */
   setCaps(index: number, perTxn: bigint, perDay: bigint) {
     return this.call(index, "setCaps", (c) =>
-      c.methods.set_caps!(this.deps.controller, perTxn, perDay, Fr.random()),
+      c.methods.set_caps!(this.deps.controller, perTxn, perDay, this.nonce()),
     )
   }
 
@@ -233,7 +242,7 @@ export class VaultClient {
         Fr.fromHexString(cosign.nonce),
         BigInt(cosign.expiry),
         sigBytes(cosign.sig),
-        Fr.random(),
+        this.nonce(),
       ),
     )
   }
@@ -241,14 +250,14 @@ export class VaultClient {
   /** The independent withdrawal's first step. It locks the card until `complete_exit`. */
   requestExit(index: number, amount: bigint) {
     return this.call(index, "requestExit", (c) =>
-      c.methods.request_exit!(this.deps.controller, amount, Fr.random()),
+      c.methods.request_exit!(this.deps.controller, amount, this.nonce()),
     )
   }
 
   /** The independent withdrawal's second step, allowed `EXIT_DELAY` after the request. */
   completeExit(index: number, payHint: bigint) {
     return this.call(index, "completeExit", (c) =>
-      c.methods.complete_exit!(this.deps.controller, payHint, Fr.random()),
+      c.methods.complete_exit!(this.deps.controller, payHint, this.nonce()),
     )
   }
 
