@@ -35,7 +35,7 @@ export interface EngineContacts {
 
 /**
  * One bubble in a person's chat, as the web wallet's contact page draws it: front-core's
- * `selectContactChat` in wallet-features' `chatMessageOf` and `bubbleViewOf` words.
+ * `selectContactChat` in wallet-features' `chatMessageOf` and `roleBubbleOf` words.
  */
 export interface ChatLine {
   id: string

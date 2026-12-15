@@ -10,11 +10,13 @@ import {
   type PaymentRequest,
 } from "@obsidion/front-core/headless"
 import {
-  bubbleViewOf,
   chatContactOf,
   chatMessageOf,
+  roleBubbleOf,
+  roleBubbleTime,
 } from "@obsidion/wallet-features/contacts/contactChat"
 import { usdCents } from "@obsidion/wallet-features/money"
+import { formatUnits } from "viem"
 import type { ActivityItem, ChatLine } from "../protocol"
 
 const keyOf = (tag: string) => normalizeTag(tag) ?? tag.toLowerCase()
@@ -28,13 +30,13 @@ export function chatLines(
 ): ChatLine[] {
   return selectContactChat(feed, requests, person, now).map((item): ChatLine => {
     const message = chatMessageOf(item, now)
-    const view = bubbleViewOf(item.role)
+    const view = roleBubbleOf(item.role)
     const { source } = item
     const open = view.request && source.kind === "chatRequest" ? source.request : undefined
     return {
       id: item.id,
       day: message.dateLabel,
-      time: message.timeLabel,
+      time: roleBubbleTime(message),
       amount:
         (view.request || view.settled) && item.amount !== "detecting"
           ? usdCents(item.amount.money)
@@ -52,7 +54,7 @@ export function chatLines(
         request: {
           id: open.id,
           incoming: open.direction === "incoming",
-          amount: String(open.amount),
+          amount: formatUnits(BigInt(open.amountAtomic), open.tokenDecimals),
           ...(open.note && { note: open.note }),
           reminded: open.direction === "outgoing" && remindedRecently(open.remindedAt, now),
         },

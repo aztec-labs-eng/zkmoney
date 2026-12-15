@@ -230,7 +230,6 @@ describe("openNotifications", () => {
     const share: PaymentRequest = {
       id: `0x${"12".repeat(32)}`,
       contactTag: "ada",
-      amount: 10,
       asset: "USDC",
       direction: "incoming",
       status: "pending",
@@ -383,7 +382,7 @@ describe("a bridge entry on its way", () => {
   it("leads a deposit's words with its figure signed +, as it adds to the balance", () => {
     const record = {
       phase: "sweeping",
-      amount: "5",
+      amountAtomic: (5n * 10n ** 18n).toString(),
       fee: "500000000000000000",
       tokenDecimals: 18,
       tokenAddress: `0x${"cd".repeat(20)}`,

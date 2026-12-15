@@ -123,7 +123,12 @@ export function openPayments(deps: PaymentsDeps): Payments {
       if (turn === asked)
         shown.set({
           id: row.id,
-          link: deps.shortLink({ requestId: row.id, url, amount: row.amount }),
+          link: deps.shortLink({
+            requestId: row.id,
+            url,
+            amountAtomic: row.amountAtomic,
+            tokenDecimals: row.tokenDecimals,
+          }),
         })
       if (replaced) void bestEffort("unknown", deps.requests.cancel(replaced))
       return { url, id: row.id }

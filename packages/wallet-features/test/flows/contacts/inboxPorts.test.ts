@@ -268,7 +268,8 @@ describe("createRequestStoreWrites", () => {
     await requests.add({
       id: "req-mine",
       contactTag: "alice",
-      amount: 1,
+      amountAtomic: "1000000",
+      tokenDecimals: 6,
       asset: "DAI",
       direction: "outgoing",
       status: "pending",

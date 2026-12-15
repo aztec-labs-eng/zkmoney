@@ -552,6 +552,7 @@ const mobileFront =
       oweFpcRefuel: fees.oweFpcRefuel,
     }
     const wakeBroadcasts = () => void core.wake(broadcasts.task)
+    const deployments = resolverDeployments(page.query, page)
     const deposits = sipaPipeline({
       store: core.sipaDeposits,
       registrations: core.registrations,
@@ -559,7 +560,7 @@ const mobileFront =
       wallet: core.wallet,
       keys: sipaKeys,
       discovery: sipaScanDiscovery,
-      deployments: resolverDeployments(page.query, page),
+      deployments,
       account,
       token,
       milestones,
@@ -586,6 +587,7 @@ const mobileFront =
       wallet: core.wallet,
       keys: sipaKeys,
       discovery: sipaDiscovery,
+      deployments,
       identity: core.identity,
       railPending: sponsoredRail(
         { wallet: core.wallet, account, contractService: core.contractService },

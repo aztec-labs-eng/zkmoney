@@ -5,8 +5,8 @@ import {
   derived,
   loadRecords,
   normalizeTag,
-  requestAmountBucket,
   savingsMoveFigure,
+  typedAmountBucket,
   upsertSavedL1WalletContact,
   type Contacts,
   within,
@@ -258,7 +258,7 @@ export function bridgedSession(
             fireRequestPaid(
               session.page.platform.telemetry,
               requesterPin ? "link" : "contact",
-              requestAmountBucket(Number(amount)),
+              typedAmountBucket(amount),
             )
           return sent
         },

@@ -241,7 +241,13 @@ describe("openLinkRequests", () => {
   })
 
   it("counts an open as the web does: a visitor's once read, an account's once the checks pass, never its own", async () => {
-    const OPENED = ["request_opened", { source: "link", amount_bucket: requestAmountBucket(25) }]
+    const OPENED = [
+      "request_opened",
+      {
+        source: "link",
+        amount_bucket: requestAmountBucket(25n * 10n ** BigInt(DECIMALS), DECIMALS),
+      },
+    ]
     const events: [string, object?][] = []
     const { requests } = open(held(fragmentOf()), undefined, booted({ down: true }, events))
     await expect.poll(() => requests.view.get()?.failed).toBe(true)
