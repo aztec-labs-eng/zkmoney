@@ -1,6 +1,11 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { pairingLink, shortWallet, WALLETS, walletGroups } from "./wallets.ts"
+import {
+  pairingLink,
+  shortWallet,
+  WALLETS,
+  walletGroups,
+} from "../../../src/logic/l1Wallet/wallets.ts"
 
 test("hands the pairing URI to the wallet's app, encoded", () => {
   const rainbow = WALLETS.find((w) => w.name === "Rainbow")!

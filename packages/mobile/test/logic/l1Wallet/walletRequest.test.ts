@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { answerWalletRequest } from "./walletRequest.ts"
+import { answerWalletRequest } from "../../../src/logic/l1Wallet/walletRequest.ts"
 
 const body = JSON.stringify({ method: "eth_chainId" })
 
