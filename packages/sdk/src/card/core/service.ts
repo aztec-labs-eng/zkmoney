@@ -58,6 +58,9 @@ export class CardVaultService extends ServiceBase {
       )
     }
     await wallet.registerContract(instance, registry)
+    // A settle leaves the Vault's change note tagged by the settler. Without this, the PXE does not find it, and
+    // the user cannot see or spend the rest of the Vault (platform fact: register the Card System as a sender).
+    if (config.settler) await wallet.registerSender(AztecAddress.fromStringUnsafe(config.settler))
   }
 
   /** Registers the Vault and its Pocket in this PXE with their secret keys, so the PXE reads their notes. */

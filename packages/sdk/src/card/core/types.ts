@@ -32,6 +32,8 @@ export type CardProgramConfig = {
   registry: string
   /** The base URL of the co-signer, which signs fast withdrawals. */
   cosigner: string
+  /** The settler account. It tags the Vault's change notes of each settle, so the PXE must know it as a sender. */
+  settler?: string
 }
 
 /** The card the wallet shows. */
