@@ -3,6 +3,7 @@ package money.zk.walletengine
 import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.ActivityManager.RunningAppProcessInfo
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.job.JobInfo
 import android.app.job.JobParameters
@@ -172,13 +173,14 @@ internal object TransferCheck {
     Log.i(TRANSFER_TAG, "[foreground] bundle saved: ${JSONObject(bundle).getJSONArray("senders").length()} senders")
   }
 
-  /** Cancels scheduled checks and deletes the sealed bundle and seen event ids. */
+  /** Cancels scheduled checks, deletes the sealed bundle and seen ids, and clears active notices. */
   fun deleteBundle(context: Context) {
     cancel(context)
     runCatching {
       TransferCheckStore.withLock(context, BUNDLE) {
         File(context.noBackupFilesDir, BUNDLE).delete()
         File(context.noBackupFilesDir, SEEN_FILE).delete()
+        ActivityNotice.cancelAll(context)
       }
     }
   }
@@ -192,22 +194,17 @@ internal object TransferCheck {
     }
   }.getOrElse { mutableSetOf() }
 
-  private fun writeSeenIfUnchanged(context: Context, expectedBundle: String, ids: Set<String>): Boolean =
-    runCatching {
-      TransferCheckStore.withLock(context, BUNDLE) {
-        if (TransferCheckStore.read(context, BUNDLE) != expectedBundle) return@withLock false
-        val target = File(context.noBackupFilesDir, SEEN_FILE)
-        val temp = File.createTempFile(SEEN_FILE, ".new", context.noBackupFilesDir)
-        var renamed = false
-        try {
-          temp.writeText(JSONArray(ids.toList()).toString())
-          renamed = temp.renameTo(target)
-        } finally {
-          if (!renamed) temp.delete()
-        }
-        true
-      }
-    }.getOrDefault(false)
+  private fun writeSeenLocked(context: Context, ids: Set<String>) {
+    val target = File(context.noBackupFilesDir, SEEN_FILE)
+    val temp = File.createTempFile(SEEN_FILE, ".new", context.noBackupFilesDir)
+    var renamed = false
+    try {
+      temp.writeText(JSONArray(ids.toList()).toString())
+      renamed = temp.renameTo(target)
+    } finally {
+      if (!renamed) temp.delete()
+    }
+  }
 
   /** Checks for new payments, deposits and withdrawals, and posts each. False when no bundle exists. */
   suspend fun run(app: Context, processAge: Long): Boolean {
@@ -228,24 +225,32 @@ internal object TransferCheck {
       step("check done: ${events.length()} events ($kinds) from ${JSONObject(bundle).getJSONArray("senders").length()} senders")
       result.optString("l1Error").takeIf { it.isNotEmpty() }?.let { step("L1 check failed: $it") }
       for (i in 0 until events.length()) {
-        // Sign-out or account switch deletes or replaces the bundle while the RPC is in flight.
-        val current = withContext(Dispatchers.IO) { TransferCheckStore.read(app, BUNDLE) }
-        if (current != bundle) {
-          keepScheduling = current != null
-          break
-        }
         val event = events.getJSONObject(i)
         val id = event.getString("id")
         if (id in seen) continue
-        val shown = ActivityNotice.post(
-          app, "transfer-check:$id", event.getString("title"), event.getString("description"), System.currentTimeMillis())
-        seen.add(id)
-        val stillUnchanged = withContext(Dispatchers.IO) { writeSeenIfUnchanged(app, bundle, seen) }
-        step(if (shown) "notification posted" else "notification not shown: the app's notifications are off")
-        if (!stillUnchanged) {
-          keepScheduling = withContext(Dispatchers.IO) { TransferCheckStore.hasBundle(app, BUNDLE) }
-          break
+        // Hold the cross-process bundle lock across re-verification, notification post, and seen
+        // persistence so sign-out cannot delete the bundle between the check and the post.
+        val shown = withContext(Dispatchers.IO) {
+          TransferCheckStore.withLock(app, BUNDLE) {
+            val current = TransferCheckStore.read(app, BUNDLE)
+            if (current != bundle) {
+              keepScheduling = current != null
+              return@withLock null
+            }
+            val posted = ActivityNotice.post(
+              app,
+              "${ActivityNotice.TAG_PREFIX}$id",
+              event.getString("title"),
+              event.getString("description"),
+              System.currentTimeMillis(),
+            )
+            seen.add(id)
+            runCatching { writeSeenLocked(app, seen) }
+            posted
+          }
         }
+        if (shown == null) break
+        step(if (shown) "notification posted" else "notification not shown: the app's notifications are off")
       }
       // After the posts, so a run that stops before them finds the same events again. Under a
       // cross-process file lock so sign-out cannot delete the bundle between compare and write.
@@ -271,6 +276,17 @@ internal object TransferCheck {
  */
 internal object ActivityNotice {
   private const val CHANNEL = "zkm-activity"
+  const val TAG_PREFIX = "transfer-check:"
+
+  /** Cancels any active transfer-check notifications so sign-out leaves no old-account alerts. */
+  fun cancelAll(context: Context) {
+    val manager = context.getSystemService(NotificationManager::class.java) ?: return
+    for (active in manager.activeNotifications) {
+      if (active.tag?.startsWith(TAG_PREFIX) == true) {
+        manager.cancel(active.tag, active.id)
+      }
+    }
+  }
 
   /** False when the person has not turned the app's notifications on. */
   @SuppressLint("MissingPermission")

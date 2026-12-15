@@ -34,6 +34,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
@@ -154,6 +156,8 @@ internal class EngineHost(activity: Activity) {
   private val kept = KeptAccount.shared(activity.applicationContext)
   private val prover = ChonkProver.available
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+  /** Serializes transfer-check bundle saves, sign-out deletes, and ON_STOP scheduling in arrival order. */
+  private val transferCheckMutex = Mutex()
   /** The app's requests the page has not answered yet, by id. */
   private val replies = mutableMapOf<String, Pending>()
   private var web: WebView
@@ -178,7 +182,11 @@ internal class EngineHost(activity: Activity) {
         Lifecycle.Event.ON_START -> lifecycle.returned()
         Lifecycle.Event.ON_STOP -> {
           lifecycle.left()
-          scope.launch(Dispatchers.IO) { TransferCheck.schedule(app) }
+          scope.launch {
+            transferCheckMutex.withLock {
+              withContext(Dispatchers.IO) { TransferCheck.schedule(app) }
+            }
+          }
         }
         else -> {}
       }
@@ -311,16 +319,22 @@ internal class EngineHost(activity: Activity) {
         .onFailure { answer(null, it.message ?: "the app's version could not be read") }
       kind == "transferCheckBundle" && text != null -> scope.launch {
         val app = activity.applicationContext
-        runCatching { withContext(Dispatchers.IO) { TransferCheck.saveBundle(app, text) } }
+        runCatching {
+          transferCheckMutex.withLock {
+            withContext(Dispatchers.IO) { TransferCheck.saveBundle(app, text) }
+          }
+        }
           .onSuccess { answer(null, null) }
           .onFailure { answer(null, it.message ?: "the transfer-check bundle could not be saved") }
       }
       kind == "forgetStoreKey" -> scope.launch {
         val app = activity.applicationContext
         runCatching {
-          withContext(Dispatchers.IO) {
-            TransferCheck.deleteBundle(app)
-            storeKey.forget()
+          transferCheckMutex.withLock {
+            withContext(Dispatchers.IO) {
+              TransferCheck.deleteBundle(app)
+              storeKey.forget()
+            }
           }
         }
           .onSuccess { answer(null, null) }
@@ -335,9 +349,11 @@ internal class EngineHost(activity: Activity) {
       kind == "forgetAccount" -> scope.launch {
         val app = activity.applicationContext
         runCatching {
-          withContext(Dispatchers.IO) {
-            TransferCheck.deleteBundle(app)
-            kept.forget()
+          transferCheckMutex.withLock {
+            withContext(Dispatchers.IO) {
+              TransferCheck.deleteBundle(app)
+              kept.forget()
+            }
           }
         }
           .onSuccess { answer(null, null) }
