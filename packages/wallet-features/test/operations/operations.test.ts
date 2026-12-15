@@ -480,6 +480,7 @@ describe("tabLineOf", () => {
     expect(tabLineOf(record("local"), true)).toBe("keep")
     expect(tabLineOf(record("sent"), true)).toBe("safe")
     expect(tabLineOf(record("sent"), false)).toBe("safe")
+    expect(tabLineOf({ ...record("sent"), flow: "migration" }, false)).toBeUndefined()
   })
 
   it("says nothing for a record no flow in this page runs, one that ended, or none", () => {
@@ -523,10 +524,13 @@ describe("selectKeepOpenNotice", () => {
     expect(selectKeepOpenNotice(undefined, [sent], safe.shown, 2_000 + SAFE_SHOWN_MS)).toEqual(none)
   })
 
-  it("shows nothing once the operation failed or went, nor for one it never followed", () => {
+  it("shows nothing after a failure, removal or migration send, nor for a send it never followed", () => {
     const bound = record("local")
     const { shown } = selectKeepOpenNotice(bound, [bound], undefined, 0)
     expect(selectKeepOpenNotice(undefined, [record("failed")], shown, 0)).toEqual(none)
+    expect(
+      selectKeepOpenNotice(undefined, [{ ...record("sent"), flow: "migration" }], shown, 0),
+    ).toEqual(none)
     expect(selectKeepOpenNotice(undefined, [], shown, 0)).toEqual(none)
     expect(selectKeepOpenNotice(undefined, [record("sent")], undefined, 0)).toEqual(none)
   })
