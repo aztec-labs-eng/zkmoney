@@ -110,7 +110,10 @@ public final class WalletEngineModule: Module {
     /// account's, so it goes with that account.
     Function("forgetRememberedAccount") { (credentialId: String) in
       let remembered = RememberedAccount.read()
-      if remembered.first?.credentialId == credentialId { try? KeptAccount.shared.forget() }
+      if remembered.first?.credentialId == credentialId {
+        Task { @MainActor in TransferCheck.delete() }
+        try? KeptAccount.shared.forget()
+      }
       RememberedAccount.write(RememberedAccount.removing(credentialId, from: remembered))
     }
 

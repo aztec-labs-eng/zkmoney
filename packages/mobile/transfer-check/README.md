@@ -17,6 +17,7 @@ See [internal-docs/mobile/transfer-check.md](../../../internal-docs/mobile/trans
 - `vitest.config.mts`: runs the driver from `packages/sdk` and resolves its imports through the sdk package.
 - `uniffi-bindgen.rs`: the UniFFI binding generator that each app's build script runs.
 - `build-android.sh`: builds `libtransfer_check.so` (for `arm64-v8a` and `x86_64`) and generates the Kotlin bindings into `packages/mobile/modules/wallet-engine/android/transfer-check/`.
+- `build-ios.sh`: builds `transfer_checkFFI.xcframework` and generates the Swift bindings into `packages/mobile/modules/wallet-engine/ios/transfer-check/`.
 
 ## Build for Android
 
@@ -82,6 +83,46 @@ The app remembers each event it posted by its id, so it never posts one twice. A
 - A withdrawal reports only if the page saw its id before its last export. The page skips grouped withdrawals, bridge-outs and swaps, which the bell ends after the release.
 - A release that lands before the page's last export, while the page still shows the withdrawal as pending, does not report.
 - A deposit or a release that lands between the page's last export and the app's close shows in the bell and as a notification.
+
+## Run it in the iOS app
+
+The iOS app runs a background app refresh task (`TransferCheck.swift` in `packages/mobile/modules/wallet-engine/ios`). The page exports the bundle, as [the phones' check](#the-phones-check) says. The app saves it in a file that iOS lets the task read from the first unlock after a restart, and asks once to post notifications.
+
+iOS decides when the task runs, from how often the person opens the app, and often hours apart. It never runs the task on the simulator, or for an app swiped away in the app switcher.
+
+### Build
+
+1. Install the Rust targets once: `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`.
+2. Build the library and its bindings. The script writes `transfer_checkFFI.xcframework` and `transfer_check.swift` to `packages/mobile/modules/wallet-engine/ios/transfer-check/`. Git ignores that folder, and `pod install` stops without it. It has no slice for Intel simulators.
+
+   ```shell
+   cd packages/mobile/transfer-check && ./build-ios.sh
+   ```
+
+3. Build the app for the dev environment and install it on the connected iPhone. Copy `packages/mobile-engine/.env.dev.example` to `.env.dev.local` and fill it. Then run, from the repository root:
+
+   ```shell
+   packages/mobile/scripts/bootstrap.sh dev
+   ```
+
+### Run a check
+
+1. Open the app, sign in, and allow notifications. Wait for `[foreground] bundle saved: <n> senders`.
+2. Leave the app with the Home gesture. Do not swipe it away. The app logs `[background] task scheduled`. It logs `task not scheduled` instead when Background App Refresh is off or Low Power Mode is on.
+3. Send the account a payment.
+4. Wait for iOS to run the task. To run it at once, start the app from Xcode before step 1 (Product > Run). Set the `zkmoney` scheme's Run configuration to Release first, because a Debug build needs Metro. After step 3, pause the app (Debug > Pause) and run:
+
+   ```
+   e -l objc -- (void)[[BGTaskScheduler sharedScheduler] _simulateLaunchForTaskWithIdentifier:@"money.zk.mobile.staging.transfer-check"]
+   ```
+
+   Then continue the app. iOS suspends an app soon after it leaves the screen, but not an app that Xcode's debugger started. A debugger attached later cannot run the command.
+
+To read the steps, open Console on the Mac, pick the iPhone, and search for `category:transfer-check`. Each step ends with `at <ms>`, the time since the task started. The first and last steps also give the app's memory footprint and its peak, which iOS counts against the app's limit.
+
+The app starts React Native only when iOS connects the app's scene (`SceneDelegate.swift`), which a launch for the task may skip. The memory lines show which happened.
+
+The limits of [the phones' check](#the-phones-check) hold. The bundle is not sealed with the store key, which iOS opens only while the phone is unlocked. iOS encrypts the file itself with a key that opens at the first unlock after a restart.
 
 ## Derivations
 
