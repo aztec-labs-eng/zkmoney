@@ -87,9 +87,17 @@ export async function createCard(
   await kit.client.register({
     vault: instance.address.toString(),
     keys: vaultKeysPayload(secrets),
-    instance: JSON.stringify(instance, (_k, v: unknown) =>
-      typeof v === "bigint" ? v.toString() : v,
-    ),
+    // Each field as its hex string, so the Card System can rebuild the instance.
+    instance: JSON.stringify({
+      version: instance.version,
+      address: instance.address.toString(),
+      salt: instance.salt.toString(),
+      deployer: instance.deployer.toString(),
+      currentContractClassId: instance.currentContractClassId.toString(),
+      originalContractClassId: instance.originalContractClassId.toString(),
+      initializationHash: instance.initializationHash.toString(),
+      publicKeys: instance.publicKeys.toString(),
+    }),
     keep: opts.keep,
   })
   onStep("card")
