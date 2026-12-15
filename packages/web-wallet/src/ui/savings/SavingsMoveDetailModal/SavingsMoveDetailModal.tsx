@@ -193,6 +193,8 @@ export function SavingsMoveDetailModal({
   const escrow = move.rail === "skyEscrow" ? move.escrow.address : undefined
   const claimed = move.phase === "claimed"
   const recoveryTx = move.l1?.recoveryTx
+  // A release this wallet sent is on its burn; one a relayer sent is read from L1 onto the move.
+  const releaseTx = burn?.finalizeTxHash ?? move.l1?.releaseTx
   // Once the burn is out, what remains is the settle pass, and a way to run it now.
   const crediting = status.badge === "pending" && burn?.phase === "done"
   const stranded = isStrandedMove(move)
@@ -269,12 +271,8 @@ export function SavingsMoveDetailModal({
             url={l2TxUrl(config.network, config.nodeUrl, burn.l2TxHash)}
           />
         )}
-        {burn?.finalizeTxHash && (
-          <DepositHashFact
-            label={copy.fact.releaseTx}
-            hash={burn.finalizeTxHash}
-            url={l1TxUrl(burn.finalizeTxHash)}
-          />
+        {releaseTx && (
+          <DepositHashFact label={copy.fact.releaseTx} hash={releaseTx} url={l1TxUrl(releaseTx)} />
         )}
         {escrow && (
           <DepositHashFact label={copy.fact.escrow} hash={escrow} url={l1AddressUrl(escrow)} />
