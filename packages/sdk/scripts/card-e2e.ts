@@ -8,7 +8,7 @@
  *   CARD_E2E_HARNESS   Path of a module that exports `open()`, which returns the wallet side (see `Harness`). The
  *                      module owns the token, its TEE signer and the funded account of the run, because they
  *                      belong to the pool that the Card System settles through.
- *   CARD_API_URL       User API (default http://127.0.0.1:24102). It serves GET /v1/config, which names the co-signer.
+ *   CARD_API_URL       User API (default http://127.0.0.1:25102). It serves GET /v1/config, which names the co-signer.
  *   CARD_COUNTRY       Country of the application (default GB).
  *   CARD_E2E_FUND      Cents to deposit (default 5000).
  *   CARD_E2E_WITHDRAW  Cents to withdraw (default 1000).
@@ -67,7 +67,7 @@ async function main() {
   try {
     const authKey = await cardAuthSecretOf(harness.msk)
     const api = createCardApi({
-      urls: { card: env("CARD_API_URL", "http://127.0.0.1:24102") },
+      urls: { card: env("CARD_API_URL", "http://127.0.0.1:25102") },
       auth: async () => authKey,
     })
     const config = await api.config()
