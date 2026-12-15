@@ -50,7 +50,9 @@ export class CardVaultService extends ServiceBase {
     const address = AztecAddress.fromStringUnsafe(config.registry)
     const instance = await wallet.node.getContract(address)
     if (!instance) {
-      throw new Error(`The node has no contract at ${address}. The card program is not deployed on this chain.`)
+      throw new Error(
+        `The node has no contract at ${address}. The card program is not deployed on this chain.`,
+      )
     }
     await wallet.registerContract(instance, registry)
     await wallet.registerSender(AztecAddress.fromStringUnsafe(config.settlerAccount))
@@ -69,9 +71,11 @@ export class CardVaultService extends ServiceBase {
       handle.address,
       handle.instance.initializationHash,
     )
-    const leaves = await this.deps.wallet.node.findLeavesIndexes("latest", MerkleTreeId.NULLIFIER_TREE, [
-      nullifier,
-    ])
+    const leaves = await this.deps.wallet.node.findLeavesIndexes(
+      "latest",
+      MerkleTreeId.NULLIFIER_TREE,
+      [nullifier],
+    )
     return leaves.some((leaf) => leaf?.data !== undefined)
   }
 
@@ -80,9 +84,10 @@ export class CardVaultService extends ServiceBase {
     await this.register(handle)
     const token = await this.deps.tokenContract()
     const user = this.deps.account.getAddress()
-    const result = await token.methods
-      .balance_of!(handle.address)
-      .simulate({ from: user, additionalScopes: [handle.address] } as never)
+    const result = await token.methods.balance_of!(handle.address).simulate({
+      from: user,
+      additionalScopes: [handle.address],
+    } as never)
     return BigInt((result as { result: { toString(): string } }).result.toString())
   }
 
@@ -106,14 +111,22 @@ export class CardVaultService extends ServiceBase {
   }
 
   /** Records the card in the Vault. The Settler checks this note before it registers the Vault. */
-  async addCard(handle: VaultHandle, card: { cardId: string; cardSalt: Fr; accountId: Fr }, o?: VaultSendOptions) {
+  async addCard(
+    handle: VaultHandle,
+    card: { cardId: string; cardSalt: Fr; accountId: Fr },
+    o?: VaultSendOptions,
+  ) {
     const commitment = await cardCommitmentOf({
       provider: "rain",
       cardId: card.cardId,
       accountKeyHash: card.accountId,
       salt: card.cardSalt,
     })
-    return this.send(handle, (vault) => vault.methods.add_card!(commitment, handle.secrets.ownerSecret), o)
+    return this.send(
+      handle,
+      (vault) => vault.methods.add_card!(commitment, handle.secrets.ownerSecret),
+      o,
+    )
   }
 
   /** Sets the caps. `perTx` and `perDay` are USD cents. They apply after the change delay. */

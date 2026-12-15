@@ -108,7 +108,8 @@ export function createCardApi(deps: CardApiDeps) {
         throw error
       }
     },
-    issueCard: () => post<{ cardId: string; status: string; last4: string }>(urls.card, "/v1/cards"),
+    issueCard: () =>
+      post<{ cardId: string; status: string; last4: string }>(urls.card, "/v1/cards"),
     cards: async () => (await get<{ cards: CardRecord[] }>(urls.card, "/v1/cards")).cards,
     lock: (cardId: string) =>
       post<{ userLocked: true }>(urls.card, `/v1/cards/${encodeURIComponent(cardId)}/lock`, {

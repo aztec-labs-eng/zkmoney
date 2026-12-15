@@ -15,7 +15,6 @@ export async function cardAuthKeyPair(key: GrumpkinScalar): Promise<CardAuthKey>
   return { key, publicKey: await publicKeyOf(key) }
 }
 
-
 /** The text that the signature covers, before its hash. */
 export function authText(method: string, path: string, ts: number, bodyHash: string): string {
   return `${method} ${path} ${ts} ${bodyHash}`

@@ -1,0 +1,85 @@
+.art {
+  position: relative;
+  width: 300px;
+  height: 189px;
+  border-radius: 16px;
+  background: #181818;
+  overflow: hidden;
+  color: #fff;
+  margin: 0 auto;
+}
+.blob {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(40px);
+  opacity: 0.8;
+}
+.b1 {
+  width: 160px;
+  height: 120px;
+  left: -40px;
+  top: -30px;
+  background: #4d3589;
+}
+.b2 {
+  width: 140px;
+  height: 110px;
+  right: -30px;
+  bottom: -30px;
+  background: #0025ce;
+}
+.b3 {
+  width: 110px;
+  height: 90px;
+  right: 30px;
+  top: 10px;
+  background: #6657eb;
+}
+.b4 {
+  width: 90px;
+  height: 80px;
+  left: 40px;
+  bottom: -20px;
+  background: #9907ff;
+}
+.body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 100%;
+  padding: 16px 20px;
+  box-sizing: border-box;
+}
+.brand {
+  font-size: 20px;
+  font-weight: 600;
+}
+.pan {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 1px;
+}
+.foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.virtual {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.7);
+}
+.network {
+  font-size: 14px;
+  font-weight: 700;
+}
+.pill {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.15);
+  font-size: 12px;
+  font-weight: 600;
+}

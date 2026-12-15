@@ -31,18 +31,20 @@ export async function openSession(providerPublicKey?: string): Promise<SessionKe
       ["encrypt"],
     )
     sessionKey = toBase64(
-      new Uint8Array(await crypto.subtle.encrypt("RSA-OAEP", pub, new TextEncoder().encode(
-        Array.from(raw, (b) => b.toString(16).padStart(2, "0")).join(""),
-      ))),
+      new Uint8Array(
+        await crypto.subtle.encrypt(
+          "RSA-OAEP",
+          pub,
+          new TextEncoder().encode(
+            Array.from(raw, (b) => b.toString(16).padStart(2, "0")).join(""),
+          ),
+        ),
+      ),
     )
   }
   const decrypt = async (text: string, iv: string) =>
     new TextDecoder().decode(
-      await crypto.subtle.decrypt(
-        { name: "AES-GCM", iv: fromBase64(iv) },
-        key,
-        fromBase64(text),
-      ),
+      await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromBase64(iv) }, key, fromBase64(text)),
     )
   return {
     sessionKey,

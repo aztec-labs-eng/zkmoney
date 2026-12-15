@@ -1,0 +1,20 @@
+.select {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.select select {
+  flex: 1;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  appearance: none;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}

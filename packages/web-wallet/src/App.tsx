@@ -105,6 +105,11 @@ const ProfilePanel =
 const DevMock = import.meta.env.DEV
   ? lazy(() => import("./app/devRoutes").then((m) => ({ default: m.DevMock })))
   : null
+// The Card tab and its chunk: a build with VITE_CARD off folds this to null and never emits it.
+const CardRoutes =
+  import.meta.env.VITE_CARD === "true"
+    ? lazy(() => import("./ui/card/CardRoutes").then((m) => ({ default: m.CardRoutes })))
+    : null
 const OnboardingMockList = import.meta.env.DEV
   ? lazy(() => import("./app/devRoutes").then((m) => ({ default: m.OnboardingMockList })))
   : null
@@ -621,6 +626,16 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                         <Route path="wallet" element={<WalletScreen />} />
                                         <Route path="payments" element={<PaymentsScreen />} />
                                         <Route path="savings" element={<SavingsScreen />} />
+                                        {CardRoutes && (
+                                          <Route
+                                            path="card/*"
+                                            element={
+                                              <Suspense fallback={null}>
+                                                <CardRoutes />
+                                              </Suspense>
+                                            }
+                                          />
+                                        )}
                                         <Route
                                           path="savings/calculator"
                                           element={<EarningsCalculatorScreen />}

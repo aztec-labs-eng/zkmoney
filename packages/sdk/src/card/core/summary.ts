@@ -1,5 +1,11 @@
 // Maps the Ledger API summary to the figures that the card screens show. All amounts are USD cents, as bigint.
-import type { CardTransaction, DeclineReason, HoldReason, LedgerSummary, TxnStatus } from "./types.js"
+import type {
+  CardTransaction,
+  DeclineReason,
+  HoldReason,
+  LedgerSummary,
+  TxnStatus,
+} from "./types.js"
 
 export type CardSummary = {
   /** What the user can withdraw now. */

@@ -154,4 +154,3 @@ export async function vaultSpendMetadata(handle: VaultHandle) {
     masterNullifierHidingKey: keys.masterNullifierHidingSecretKey,
   }
 }
-

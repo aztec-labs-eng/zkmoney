@@ -21,7 +21,8 @@ export default {
     title: "Your details",
     lead: "The card provider sends 3-D Secure codes to this phone number and email.",
     kycTitle: "Verify your identity",
-    kycLead: "zkPassport reads your ID on your phone. The verified identity record is shared with the card provider.",
+    kycLead:
+      "zkPassport reads your ID on your phone. The verified identity record is shared with the card provider.",
     kycTest: "This is the test environment. A test proof stands in for zkPassport.",
     kycNone: "Identity verification with zkPassport is not available in this build.",
     email: "Email",
@@ -65,9 +66,11 @@ export default {
     lockSub: "Blocks new purchases",
     locked: "Card locked",
     lockedSub: "New purchases are declined",
-    lockedNote: "Recurring payments and purchases that a merchant already authorized can still go through.",
+    lockedNote:
+      "Recurring payments and purchases that a merchant already authorized can still go through.",
     providerLocked: "The card provider locked this card. You cannot unlock it in the app.",
-    exitLocked: "A withdrawal to your account is pending, so the card is locked. You cannot unlock it in the app.",
+    exitLocked:
+      "A withdrawal to your account is pending, so the card is locked. You cannot unlock it in the app.",
     replace: "Replace card",
     replaceSub: "New number. Your funds stay in the same vault.",
     transactions: "Transactions",
@@ -143,7 +146,8 @@ export default {
     confirm: "Withdraw {amount}",
     done: "The withdrawal was sent to your balance.",
     independent: "Withdraw without Labs",
-    independentLead: "If the card service is down, you can ask the vault to pay you out yourself. It takes {delay} after your request.",
+    independentLead:
+      "If the card service is down, you can ask the vault to pay you out yourself. It takes {delay} after your request.",
   },
   exit: {
     title: "Independent withdrawal",
@@ -202,5 +206,6 @@ export default {
     expired: "The withdrawal approval expired before it was sent. Try again.",
     generic: "Something went wrong. Try again.",
   },
+  time: { now: "now", minutes: "in {n} min", hours: "in {n} h", days: "in {n} d" },
   common: { close: "Close", cancel: "Cancel", done: "Done", back: "Back", max: "Max" },
 } as const
