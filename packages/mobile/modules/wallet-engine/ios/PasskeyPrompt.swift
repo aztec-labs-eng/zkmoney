@@ -12,6 +12,21 @@ final class NoScreenLockException: Exception, @unchecked Sendable {
   override var reason: String { "This phone has no passcode, which a passkey needs." }
 }
 
+/// iOS failed the request twice before any passkey sheet came up: it has not verified that the
+/// passkey domain names this app (`PasskeyRetry`). The app's JavaScript reads it by its code, and
+/// a sign-up's request fails with it in place of the page's reply.
+final class PasskeyUnverifiedException: Exception, @unchecked Sendable {
+  override var code: String { "WalletEnginePasskeyUnverified" }
+  override var reason: String {
+    "iOS has not verified that this app may use the passkey domain's passkeys."
+  }
+}
+
+/// The page reads an error's `localizedDescription`: the reason, then iOS's own words.
+extension PasskeyUnverifiedException: LocalizedError {
+  var errorDescription: String? { description }
+}
+
 /// Asks iOS for a passkey of the build's domain, or for a new one, and gives the passkey's answer
 /// as the page reads it, in JSON.
 @MainActor
@@ -37,14 +52,17 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
     _ request: PasskeyRequest, allowing credential: Data? = nil
   ) async throws -> (answer: String, credential: Data)? {
     try Self.requirePasscode()
-    let assertion = Self.assertion(for: request, over: Self.challenge())
-    if let credential {
-      assertion.allowedCredentials = [
-        ASAuthorizationPlatformPublicKeyCredentialDescriptor(credentialID: credential)
-      ]
+    let passkey: Passkey? = try await performNeedingPasscode {
+      let assertion = Self.assertion(for: request, over: Self.challenge())
+      if let credential {
+        assertion.allowedCredentials = [
+          ASAuthorizationPlatformPublicKeyCredentialDescriptor(credentialID: credential)
+        ]
+      }
+      assertion.prf = .inputValues(Self.salts(of: request))
+      return assertion
     }
-    assertion.prf = .inputValues(Self.salts(of: request))
-    guard let passkey: Passkey = try await performNeedingPasscode(assertion) else { return nil }
+    guard let passkey else { return nil }
     return (try Self.json(passkey), passkey.credentialID)
   }
 
@@ -56,30 +74,34 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
     userName: String, userHandle: Data, for request: PasskeyRequest
   ) async throws -> (answer: String, credential: Data)? {
     try Self.requirePasscode()
-    let provider = ASAuthorizationPlatformPublicKeyCredentialProvider(
-      relyingPartyIdentifier: request.rpId)
-    // Random, as for a sign-in: the page never picks what a passkey signs.
-    let registration = provider.createCredentialRegistrationRequest(
-      challenge: Self.challenge(), name: userName, userID: userHandle)
-    registration.displayName = userName
-    // A PRF read without user verification is another secret.
-    registration.userVerificationPreference = .required
-    registration.prf = .inputValues(Self.salts(of: request))
-    guard let passkey: NewPasskey = try await performNeedingPasscode(registration) else {
-      return nil
+    let passkey: NewPasskey? = try await performNeedingPasscode {
+      let provider = ASAuthorizationPlatformPublicKeyCredentialProvider(
+        relyingPartyIdentifier: request.rpId)
+      // Random, as for a sign-in: the page never picks what a passkey signs.
+      let registration = provider.createCredentialRegistrationRequest(
+        challenge: Self.challenge(), name: userName, userID: userHandle)
+      registration.displayName = userName
+      // A PRF read without user verification is another secret.
+      registration.userVerificationPreference = .required
+      registration.prf = .inputValues(Self.salts(of: request))
+      return registration
     }
+    guard let passkey else { return nil }
     return (try Self.json(created: passkey), passkey.credentialID)
   }
 
   /// The PRF of `credential`, a passkey just created whose creation gave none, as the page's
   /// `PasskeyAssertion`, or nil when the user dismissed the sheet. Only `PasskeyCreator` may ask.
   func read(_ credential: Data, for request: PasskeyRequest) async throws -> String? {
-    let assertion = Self.assertion(for: request, over: Self.challenge())
-    assertion.allowedCredentials = [
-      ASAuthorizationPlatformPublicKeyCredentialDescriptor(credentialID: credential)
-    ]
-    assertion.prf = .inputValues(Self.salts(of: request))
-    guard let passkey: Passkey = try await perform(assertion) else { return nil }
+    let passkey: Passkey? = try await perform {
+      let assertion = Self.assertion(for: request, over: Self.challenge())
+      assertion.allowedCredentials = [
+        ASAuthorizationPlatformPublicKeyCredentialDescriptor(credentialID: credential)
+      ]
+      assertion.prf = .inputValues(Self.salts(of: request))
+      return assertion
+    }
+    guard let passkey else { return nil }
     return try Self.json(passkey)
   }
 
@@ -88,11 +110,14 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
   func sign(
     _ hash: Data, with credential: Data, for request: PasskeyRequest
   ) async throws -> String? {
-    let assertion = Self.assertion(for: request, over: hash)
-    assertion.allowedCredentials = [
-      ASAuthorizationPlatformPublicKeyCredentialDescriptor(credentialID: credential)
-    ]
-    guard let passkey: Passkey = try await perform(assertion) else { return nil }
+    let passkey: Passkey? = try await perform {
+      let assertion = Self.assertion(for: request, over: hash)
+      assertion.allowedCredentials = [
+        ASAuthorizationPlatformPublicKeyCredentialDescriptor(credentialID: credential)
+      ]
+      return assertion
+    }
+    guard let passkey else { return nil }
     return try Self.text(Self.signature(of: passkey))
   }
 
@@ -108,13 +133,13 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
     return (error as? LAError)?.code == .passcodeNotSet
   }
 
-  /// `request`'s answer, as `perform` gives it. A failure on a phone with no passcode is the
-  /// refusal for it: the check before the sheet and the sheet itself can disagree.
+  /// The answer to the request `make` builds, as `perform` gives it. A failure on a phone with no
+  /// passcode is the refusal for it: the check before the sheet and the sheet itself can disagree.
   private func performNeedingPasscode<Answer: ASAuthorizationCredential>(
-    _ request: ASAuthorizationRequest
+    _ make: () -> ASAuthorizationRequest
   ) async throws -> Answer? {
     do {
-      return try await perform(request)
+      return try await perform(make)
     } catch {
       if Self.passcodeMissing() { throw NoScreenLockException() }
       throw error
@@ -155,7 +180,33 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
     return assertion
   }
 
+  /// The answer to the request `make` builds, as `performOnce` gives it, asked once more with a
+  /// new request when iOS has not verified the passkey domain for the app (`PasskeyRetry`).
+  /// Throws `PasskeyUnverifiedException` when iOS fails both that way.
   private func perform<Answer: ASAuthorizationCredential>(
+    _ make: () -> ASAuthorizationRequest
+  ) async throws -> Answer? {
+    do {
+      return try await PasskeyRetry().ask(
+        { try await self.performOnce(make()) }, unverified: Self.unverified,
+        inFront: { UIApplication.shared.applicationState == .active })
+    } catch let unverified as PasskeyRetry.Unverified {
+      throw PasskeyUnverifiedException().causedBy(unverified.cause)
+    }
+  }
+
+  /// Whether iOS failed the request because it has not verified the passkey domain for the app. Its
+  /// words: "Unable to verify webcredentials association of <app> with domain <domain>. Please try
+  /// again in a few seconds."
+  nonisolated private static func unverified(_ error: Error) -> Bool {
+    guard (error as? ASAuthorizationError)?.code == .failed else { return false }
+    let words = error as NSError
+    return [words.localizedFailureReason, words.localizedDescription].contains {
+      $0?.contains("webcredentials") == true
+    }
+  }
+
+  private func performOnce<Answer: ASAuthorizationCredential>(
     _ request: ASAuthorizationRequest
   ) async throws -> Answer? {
     let controller = ASAuthorizationController(authorizationRequests: [request])

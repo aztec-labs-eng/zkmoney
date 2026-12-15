@@ -1,10 +1,11 @@
+# Dev plans only the apex: README.md, Apply.
 variable "environment" {
-  description = "Which tier's websites this run shapes: staging or prod. No default — every invocation says which."
+  description = "Which tier's websites this run shapes: dev, staging or prod. No default — every invocation says which."
   type        = string
 
   validation {
-    condition     = contains(["staging", "prod"], var.environment)
-    error_message = "environment must be \"staging\" or \"prod\"."
+    condition     = contains(["dev", "staging", "prod"], var.environment)
+    error_message = "environment must be \"dev\", \"staging\" or \"prod\"."
   }
 }
 
@@ -12,7 +13,7 @@ variable "environment" {
 data "aws_caller_identity" "current" {
   lifecycle {
     postcondition {
-      condition     = self.account_id == (var.environment == "prod" ? "478111025638" : "482881544723")
+      condition     = self.account_id == local.account_id
       error_message = "Credentials are for account ${self.account_id}, which is not the ${var.environment} account."
     }
   }
@@ -20,7 +21,8 @@ data "aws_caller_identity" "current" {
 
 locals {
   production = var.environment == "prod"
-  domain     = local.production ? "zk.money" : "staging.zk.money"
+  account_id = { dev = "537528034684", staging = "482881544723", prod = "478111025638" }[var.environment]
+  domain     = { dev = "dev.zk.money", staging = "staging.zk.money", prod = "zk.money" }[var.environment]
 }
 
 data "aws_route53_zone" "apex" {
