@@ -113,7 +113,7 @@ import { useSession } from "../../../session/session"
 import { bridgeTokenLabel } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import { useAssetUnits } from "@obsidion/wallet-features/flows/token/useAssetUnits"
-import { depositUnit } from "@obsidion/wallet-features/flows/token/assetUnits"
+import { depositUnit, withdrawalUnit } from "@obsidion/wallet-features/flows/token/assetUnits"
 import {
   routedDetail,
   rowHash,
@@ -210,7 +210,13 @@ export interface ActivityHost {
   /** The decimals of the row a deposit of `token` settles on. */
   depositDecimals(token: string | undefined): number | undefined
   /** The symbol `record` counts in, when it settles in an investing asset's token. */
-  depositUnit(record: Pick<SipaDeposit, "rowToken" | "tokenAddress">): string | undefined
+  depositUnit(
+    record: Pick<SipaDeposit, "rowToken" | "tokenAddress" | "tokenSymbol">,
+  ): string | undefined
+  /** The symbol `record` counts in, when it burned an investing asset's token. */
+  withdrawalUnit(
+    record: Pick<WithdrawalRecord, "deployment" | "executorUnwrap">,
+  ): string | undefined
   savingsEta(move: MoveRecord, burn?: WithdrawalRecord): SavingsMoveEta | undefined
 }
 
@@ -443,6 +449,7 @@ export function ActivityDetailHost({
     upgradePricing,
     depositDecimals: (token) => settlementDecimals(depositTokens, token),
     depositUnit: (record) => depositUnit(assetUnits, record),
+    withdrawalUnit: (record) => withdrawalUnit(assetUnits, record),
     savingsEta,
   }
 
@@ -526,7 +533,12 @@ export function ActivityDetailHost({
             record={record}
             now={now}
             intent={intent}
-            amount={withdrawalHeroAmount(record, fee?.amount ?? item?.cost)}
+            amount={withdrawalHeroAmount(
+              record,
+              fee?.amount ?? item?.cost,
+              withdrawalUnit(assetUnits, record),
+            )}
+            unit={withdrawalUnit(assetUnits, record)}
             fee={fee}
             added={item?.added}
             running={item?.running}

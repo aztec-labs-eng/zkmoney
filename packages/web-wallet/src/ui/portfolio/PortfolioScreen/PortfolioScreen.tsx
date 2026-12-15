@@ -10,6 +10,7 @@ import {
   SectionHeader,
 } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
+import { investOpen } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
@@ -67,6 +68,7 @@ function Portfolio() {
   const { invest: listed = [], investCopy } = session.page.config
   // A live Invest row names the assets it holds.
   const investNames = listed.flatMap((id) => investCopy[id]?.name ?? []).join(", ")
+  const investIsOpen = useStore(session.investLine, (line) => investOpen(listed, line))
   const savings = useSavings(session)
   const claimPending = useNameClaimPending(session)
   const apy = selectSavingsRate(savings, feed.arriving.savingsInto)
@@ -135,7 +137,7 @@ function Portfolio() {
                 iconTone="brand"
                 title={copy.invest.title}
                 subtitle={investNames || copy.invest.subtitle}
-                {...(listed.length
+                {...(investIsOpen
                   ? {
                       value: figure(totals.invest),
                       valueTestId: "invest-balance",

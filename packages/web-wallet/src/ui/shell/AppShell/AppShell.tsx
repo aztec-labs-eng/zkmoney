@@ -19,6 +19,7 @@ import { useRegistrationDepositOwed } from "@obsidion/wallet-features/flows/regi
 import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+import { investOpen } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import type { WalletAction } from "@obsidion/wallet-features/actionGate"
 import { useTagUnpicked } from "@obsidion/wallet-features/flows/onboarding/useTagUnpicked"
@@ -206,6 +207,9 @@ export function SidebarLayout({
   const [feedbackOpen, setFeedbackOpen] = useState(false)
   const [accountMenuOpen, setAccountMenuOpen] = useState(false)
   const analyticsConsent = useStore(session.device, (s) => s.analyticsConsent)
+  const investIsOpen = useStore(session.investLine, (line) =>
+    investOpen(session.page.config.invest, line),
+  )
   const main = useRef<HTMLElement>(null)
   const header = useRef<HTMLDivElement>(null)
   const handoff = useScanNavigation()
@@ -437,10 +441,7 @@ export function SidebarLayout({
         )}
       </SideNavExpandable>
       {navItem(NAV.savings)}
-      {navItem(
-        NAV.invest,
-        session.page.config.invest?.length ? undefined : { comingSoon: copy.nav.comingSoon },
-      )}
+      {navItem(NAV.invest, investIsOpen ? undefined : { comingSoon: copy.nav.comingSoon })}
     </SideNav>
   )
 

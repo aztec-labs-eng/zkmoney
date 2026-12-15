@@ -11,10 +11,16 @@ import { useAfter, useStore } from "@obsidion/front-core/react"
 /** Invest's figures show after the first balance, as Savings' do. */
 const SHOWN_AFTER: After = { firstBalance: true }
 
+/** Whether Invest has an asset to show: one the profile lists, or a delisted one the account holds. */
+export const investOpen = (
+  listed: readonly string[] | undefined,
+  line: Pick<InvestLine, "lines">,
+): boolean => !!listed?.length || line.lines.length > 0
+
 /**
  * The session's Invest for a view: its assets, each with the units held and their worth.
- * `available`: the profile lists an asset, so Invest counts toward the account's totals, which
- * stay unknown until its lines are read.
+ * `available`: Invest is open, so it counts toward the account's totals, which stay unknown until
+ * its lines are read.
  */
 export function useInvest({
   milestones,
@@ -25,7 +31,7 @@ export function useInvest({
 }): InvestLine & { available: boolean } {
   const shown = useAfter(milestones, SHOWN_AFTER)
   const line = useStore(investLine)
-  return { ...line, available: shown && !!page.config.invest?.length }
+  return { ...line, available: shown && investOpen(page.config.invest, line) }
 }
 
 /** The L1 token of each investing asset, in lowercase; undefined for a visitor and until read. */

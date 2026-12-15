@@ -66,7 +66,7 @@ import { MessagingBanner } from "../../contacts/MessagingBanner/MessagingBanner"
 import emptyArt from "../../../assets/contacts/empty-txns.webp"
 import { DepositDetailModal } from "../../parts/DepositDetailModal/DepositDetailModal"
 import { useAssetUnits } from "@obsidion/wallet-features/flows/token/useAssetUnits"
-import { depositUnit } from "@obsidion/wallet-features/flows/token/assetUnits"
+import { chatUnit, depositUnit } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import { TxDetailModal } from "../TxDetailModal/TxDetailModal"
 import { txNoteFor, txRowView, type ActivityRowView } from "../../parts/activityView"
@@ -224,8 +224,8 @@ function ContactDetail() {
     (a, b) => a.today === b.today && sameChat(a.items, b.items),
   )
   const messages = useMemo(
-    () => thread.items.map((item) => chatMessageOf(item, thread.today)),
-    [thread],
+    () => thread.items.map((item) => chatMessageOf(item, thread.today, chatUnit(assetUnits, item))),
+    [thread, assetUnits],
   )
   const [txDetail, setTxDetail] = useState<{ row: ActivityRowView; note?: string }>()
   const withdrawOpen = useActionVerdict(session, "withdraw", demo) === "open"

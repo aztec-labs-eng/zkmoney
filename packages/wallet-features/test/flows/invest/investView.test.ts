@@ -7,6 +7,7 @@ import {
   priceUsd,
   selectChartView,
   selectPriceView,
+  unitsUsd,
 } from "../../../src/flows/invest/investView"
 import { formatDateLabel, formatTimeLabel } from "../../../src/dateLabels"
 
@@ -26,6 +27,22 @@ describe("dayMove", () => {
     [0, { direction: "flat", usd: "$0.00", percent: "0.00" }],
   ] as const)("reads a change of %s hundredths of a percent as dollars moved", (change, move) => {
     expect(dayMove(PRICE, change)).toEqual(move)
+  })
+})
+
+describe("unitsUsd", () => {
+  const E13 = 10n ** 13n
+
+  it.each([
+    // The 0.00007 ETH protocol fee at $1,729.25.
+    [7n * E13, "$0.12"],
+    [50_000n * E13, "$864.62"],
+  ])("prices %s wei at the asset's price", (units, usd) => {
+    expect(unitsUsd(units, 18, PRICE)).toBe(usd)
+  })
+
+  it("names no worth while the price is unread", () => {
+    expect(unitsUsd(7n * E13, 18, undefined)).toBeUndefined()
   })
 })
 

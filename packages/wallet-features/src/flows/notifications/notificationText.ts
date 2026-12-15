@@ -7,6 +7,7 @@ import {
   isZeroAddress,
   normalizeTag,
   tokenAmount,
+  withdrawalAmounts,
   type BridgeActivityItem,
   type BurnMove,
   type ContactRow,
@@ -38,7 +39,7 @@ import { assetFigure, tokenFigure, usdAtomicFloor } from "../../format"
 import { shortL1Addr } from "../l1Address"
 import { fixedCents } from "../../money"
 import copy from "../../notifications/notifications.copy"
-import { depositUnit, type AssetUnits } from "../token/assetUnits"
+import { depositUnit, withdrawalUnit, type AssetUnits } from "../token/assetUnits"
 import { withdrawalFailureText } from "../../withdraw/withdrawalFailure"
 import { shareRequestAmount } from "../../splits/sharePay"
 import shareCopy from "../../splits/SharePaySheet/SharePaySheet.copy"
@@ -136,7 +137,13 @@ function bridgeAmount(
   const savings = savingsOf(about)
   if (savings?.direction === "out")
     return savings.value === undefined ? copy.bridge.fromSavings : dollars(BigInt(savings.value))
-  if (item.kind === "bridge.withdrawal") return dollarsOf(item.record.amount)
+  if (item.kind === "bridge.withdrawal") {
+    const { amount, tokenDecimals } = item.record
+    const unit = withdrawalUnit(units, item.record)
+    return unit
+      ? assetFigure(withdrawalAmounts(item.record).grossAtomic, tokenDecimals, unit)
+      : dollarsOf(amount)
+  }
   // A swapped deposit's amounts are in its row token's units, not the funded token's.
   const { record } = item
   const decimals = record.rowToken ? undefined : record.tokenDecimals

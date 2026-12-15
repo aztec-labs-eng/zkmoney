@@ -199,6 +199,19 @@ describe("withdrawals", () => {
     expect(only({ items: [withdrawal(extra)] })?.type).toBe(type)
   })
 
+  it("counts a released unwrap in ETH, as what its tip and fee leave of the burn", () => {
+    const unwrap = withdrawal({
+      tokenSymbol: "WETH",
+      executorUnwrap: { executor: "0xe7", nonce: "0x77" },
+      withdrawalFee: parseUnits("0.25", 18).toString(),
+      receivedAmount: undefined,
+    })
+    expect(only({ items: [unwrap] })).toMatchObject({
+      sent: { amount: "9.25", currency: "ETH" },
+      fee: { amount: "0.75", currency: "ETH" },
+    })
+  })
+
   it.each(["DAI", "OXDAI"])(
     "sends what arrived, with the rest of the gross burned as the fee, in DAI for a %s record",
     (tokenSymbol) => {

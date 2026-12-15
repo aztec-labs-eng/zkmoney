@@ -300,6 +300,7 @@ describe("a deposit of an investing asset", () => {
     netAmount: `${4999n * E14}`,
     fee: `${E14}`,
     tokenAddress: WETH,
+    tokenSymbol: "WETH",
     tokenDecimals: 18,
   }
   const ended = (units?: ReadonlyMap<string, string>, deposit: object = record) =>
@@ -323,7 +324,10 @@ describe("a deposit of an investing asset", () => {
     expect(ended(new Map([[WETH.toLowerCase(), "ETH"]]))).toBe(
       fmt(copy.bridge.arrived, { amount: figure }),
     )
-    expect(ended()).not.toContain(figure)
+  })
+
+  it("counts wrapped ether as ETH until the assets are read, never as dollars", () => {
+    expect(ended()).toBe(fmt(copy.bridge.arrived, { amount: ["0.4999", "ETH"].join(" ") }))
   })
 
   it("counts ether the address wraps in the asset's units, floored", () => {
@@ -338,5 +342,45 @@ describe("a deposit of an investing asset", () => {
     expect(ended(new Map([[WETH.toLowerCase(), "ETH"]]), wrapped)).toBe(
       fmt(copy.bridge.arrived, { amount: ["0.49999", "ETH"].join(" ") }),
     )
+  })
+})
+
+describe("a withdrawal of an investing asset", () => {
+  const L2_WETH = `0x${"0d".repeat(32)}`
+  const ended = (units?: ReadonlyMap<string, string>) =>
+    notificationText(
+      {
+        about: {
+          kind: "bridgeEnded",
+          item: {
+            kind: "bridge.withdrawal",
+            record: {
+              amount: "0.25",
+              tokenDecimals: 18,
+              phase: "done",
+              recipient: `0x${"b0".repeat(20)}`,
+              deployment: { l2Token: L2_WETH },
+              executorUnwrap: { executor: `0x${"e0".repeat(20)}`, nonce: `0x${"01".repeat(32)}` },
+            },
+          },
+          outcome: "done",
+          migration: false,
+        } as unknown as NotificationEntry["about"],
+      },
+      undefined,
+      undefined,
+      units,
+    ).description
+
+  it("names its burn in the asset's units, never as dollars", () => {
+    const figure = ["0.25", "ETH"].join(" ")
+
+    expect(ended(new Map([[L2_WETH, "ETH"]]))).toBe(
+      fmt(copy.bridge.sentToEthereum, { amount: figure }),
+    )
+  })
+
+  it("counts an unwrap in the ether it pays until the assets are read, never as dollars", () => {
+    expect(ended()).toBe(fmt(copy.bridge.sentToEthereum, { amount: ["0.25", "ETH"].join(" ") }))
   })
 })
