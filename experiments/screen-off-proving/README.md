@@ -40,3 +40,20 @@ PATH="$HOME/Library/Android/sdk/platform-tools:$PATH" ./run.sh
 For each mode, `run.sh` keeps the app in front for 20 seconds, presses the power button, waits `OFF_SECONDS` (300 by default), wakes the phone, and stops the run. `LEAVE=home` presses Home in place of the power button. `MODES` picks the modes. The script tells Android that the cable is out for the length of the runs, because a charging phone never dozes. The full log goes to `out/probe.log`.
 
 The cable can keep some phones from sleeping. When the `none` run shows `slept=0s`, the run is not valid. In that case, run each mode by hand with the cable out: tap the mode, press the power button, wait 5 minutes, wake the phone, and tap `stop`. Then read the log with `adb shell run-as money.zk.screenoff cat files/probe.log`.
+
+## Results
+
+On 2026-12-15 a Pixel 9a (Android 16) ran every mode on its cable, with the screen off for 3 minutes each (`OFF_SECONDS=180`):
+
+| Mode | Importance with the screen off | cpuset | Work away, of the pace in front | Slept |
+|---|---|---|---|---|
+| `none` | 325 | `/background` | 20% | 0 s |
+| `lock` | 325 | `/background` | 19% | 0 s |
+| `service` | 125 | `/foreground` | 92% | 0 s |
+| `both` | 125 | `/foreground` | 91% | 0 s |
+
+- The cable kept the phone awake in every mode, `none` included, so this run does not show sleep.
+- With the screen off, Android moves an app without a foreground service to the background cpuset, which runs only on the small cores. The work ran at a fifth of its pace in front. The short service kept the app in the foreground cpuset, at nearly its full pace.
+- The service started at the moment the screen went off, in `service` and `both`. Turning the screen off counts as leaving the app.
+
+Off the cable on the same day, the phone slept 2.5 seconds after its screen went off, once nothing held a wake lock. A wallet payment with the wake lock (#5460) proved in 19.5 seconds while the screen went off twice, and the lock was held through all of it.
