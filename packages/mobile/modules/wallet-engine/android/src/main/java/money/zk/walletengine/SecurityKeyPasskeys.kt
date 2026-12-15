@@ -4,8 +4,8 @@ import android.content.Context
 import org.json.JSONArray
 
 /**
- * The passkeys this phone has seen on a security key, by id in base64url: one a sign-up made there,
- * or one that answered a sign-in from there. A payment, and a sign-in that names the passkey, ask a
+ * The passkeys this phone has seen on a security key, by id in base64url: one this phone created
+ * there, or one that answered a sign-in from there. A payment, and a sign-in that names the passkey, ask a
  * security key for it (internal-docs/mobile/android.md, "Signing in").
  */
 internal object SecurityKeyPasskeys {
