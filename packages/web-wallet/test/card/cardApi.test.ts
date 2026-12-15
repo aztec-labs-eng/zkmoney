@@ -63,9 +63,10 @@ describe("Card API request signing", () => {
     )
     expect(calls[1]!.init.body).toBe('{"requestId":"0x1","amount":"5"}')
     // The signature covers the exact body that is sent.
-    const sig = (calls[1]!.init.headers as Record<string, string>)["X-Card-Auth"]!.split(".")[2]!
-    const digest = signingPayload("POST", "/v1/withdrawals", 1_800_000_000, calls[1]!.init.body as string)
-    expect(secp256k1.verify(hexToBytes(sig), digest, hexToBytes(PUB))).toBe(true)
+    const [, ts, sig] = (calls[1]!.init.headers as Record<string, string>)["X-Card-Auth"]!.split(".")
+    expect(Number(ts)).toBe(1_800_000_001)
+    const digest = signingPayload("POST", "/v1/withdrawals", Number(ts), calls[1]!.init.body as string)
+    expect(secp256k1.verify(hexToBytes(sig!), digest, hexToBytes(PUB))).toBe(true)
   })
 
   it("turns a refusal into a CardApiError with the server's code", async () => {
