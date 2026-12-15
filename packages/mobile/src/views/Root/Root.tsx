@@ -77,6 +77,7 @@ import { HomeScreen, walletHead } from "../HomeScreen/HomeScreen"
 import { LinkSheet } from "../LinkSheet/LinkSheet"
 import { PaymentNotice } from "../PaymentNotice/PaymentNotice"
 import { AskScreen } from "../AskScreen/AskScreen"
+import { WalletPickerSheet } from "../WalletPickerSheet/WalletPickerSheet"
 import { AskSheet } from "../AskSheet/AskSheet"
 import type { BalancePage, BalancePager } from "../BalanceHead/BalanceHead"
 import { RenameSheet, type Renamed } from "../RenameSheet/RenameSheet"
@@ -104,6 +105,7 @@ import { VaultDetailsSheet } from "../VaultDetailsSheet/VaultDetailsSheet"
 import { WayInNotice } from "../WayInNotice/WayInNotice"
 import { WayInSheet } from "../WayInSheet/WayInSheet"
 import { WelcomeScreen } from "../WelcomeScreen/WelcomeScreen"
+import { useConnectedWallet, useWalletRequests } from "../../logic/l1Wallet/useWalletRequests"
 
 interface Props {
   engine: EngineClient
@@ -139,14 +141,16 @@ const ASKED_SHOWN_MS = 4_000
 type Over = { kind: "person"; person: Person } | { kind: "l1Wallet"; address: string }
 
 /**
- * A sheet a press on a page opened: Send's and Receive's first asks, an activity item's detail, a
- * request to a contact, a contact's or saved wallet's rename, an open request's from
- * its bubble, the pay sheet with the account it opened on, since it outlives a page that loses
- * the account, a move to or from Savings with the figure it opens with, or a Savings vault's details.
+ * A sheet a press on a page opened: Send's and Receive's first asks, the wallet to connect, an
+ * activity item's detail, a request to a contact, a contact's or saved wallet's rename, an open
+ * request's from its bubble, the pay sheet with the account it opened on, since it outlives a page
+ * that loses the account, a move to or from Savings with the figure it opens with, or a Savings
+ * vault's details.
  */
 type PageSheet =
   | { kind: "send" }
   | { kind: "receive" }
+  | { kind: "wallet" }
   | { kind: "detail"; item: ActivityItem }
   | { kind: "ask"; tag: string; amount?: string }
   | { kind: "rename"; renamed: Renamed }
@@ -180,6 +184,8 @@ export function Root({
   paymentProgress,
 }: Props) {
   const state = useSyncExternalStore(engine.subscribe, engine.getState)
+  const wallet = useConnectedWallet()
+  useWalletRequests()
   const claiming = useSyncExternalStore(links.subscribe, links.get)
   const sent = useSyncExternalStore(sends.subscribe, sends.get)
   const payment = useSyncExternalStore(engine.payment.subscribe, engine.payment.get)
@@ -861,6 +867,11 @@ export function Root({
         }}
         onClose={() => closeSheet(pageSheet)}
       />
+    ) : account && pageSheet?.kind === "wallet" ? (
+      <WalletPickerSheet
+        onConnected={() => closeSheet(pageSheet)}
+        onClose={() => closeSheet(pageSheet)}
+      />
     ) : account && pageSheet?.kind === "send" ? (
       <SendSheet
         key={opens}
@@ -1168,6 +1179,8 @@ export function Root({
                     setDepositToken(token)
                     open("deposit")
                   }}
+                  wallet={wallet}
+                  onConnectWallet={() => openSheet({ kind: "wallet" })}
                   onBack={() => open(bar)}
                   testNetwork={testNetworkName(state?.network)}
                 />
