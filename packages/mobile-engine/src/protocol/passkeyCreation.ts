@@ -20,11 +20,13 @@ export interface PasskeyRegistration {
 
 /**
  * The app's answer in place of a passkey's. `noScreenLock`: it opened no passkey sheet, as the phone
- * has no screen lock, which iOS and Android need to create or use a passkey. `excluded`: the
- * manager the person picked holds the passkey a backup's creation excluded.
+ * has no screen lock, which iOS and Android need to create or use a passkey. `unverified`: it
+ * opened no passkey sheet, as iOS has not verified that the passkey domain names the app, after the
+ * app asked twice. `excluded`: the manager the person picked holds the passkey a backup's creation
+ * excluded.
  */
 export interface PasskeyRefused {
-  refused: "noScreenLock" | "excluded"
+  refused: "noScreenLock" | "unverified" | "excluded"
 }
 
 /** Where a backup passkey goes: a security key, or a password manager. */

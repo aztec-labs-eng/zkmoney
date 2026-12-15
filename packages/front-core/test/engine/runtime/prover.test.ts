@@ -2,7 +2,7 @@
  * The page's prover keeps a background SIPA broadcast or upgrade step from colliding with a user's
  * send or with another background proof: background proofs run one at a time and must not start
  * while a user flow runs, a user flow waits out a proof already in flight, and each send waits for
- * the one before it to release the wallet's anchor pin.
+ * the one before it.
  */
 import { beforeEach, describe, expect, it } from "vitest"
 import { ProvingStage } from "@obsidion/core/types"
