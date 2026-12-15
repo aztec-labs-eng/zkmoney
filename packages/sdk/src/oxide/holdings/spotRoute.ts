@@ -1,7 +1,7 @@
 // A spot asset's trade runs on its deployment's `MultiStepExecutor` as a vault's move does: a buy
 // is a move in from its base's bridge, a sale a move out to it, with a swap for a conversion and
 // no terms step.
-import type { SpotHolding, SpotTrade } from "@obsidion/core/oxide"
+import { WRAPPED_ETHER_KEY, type SpotHolding, type SpotTrade } from "@obsidion/core/oxide"
 import { WalletError } from "@obsidion/core/errors"
 import { getAddress } from "viem"
 import type { PublicClient } from "viem"
@@ -49,9 +49,6 @@ export async function readSpotRoute(
   }
 }
 
-/** The bridge key of wrapped ether, the one asset a sale's tip is priced for. */
-const WRAPPED_ETHER = "weth"
-
 /**
  * What the relayer's tip of a trade is priced in: the base's token at par for a buy, and the asset
  * for a sale, where wrapped ether is worth ETH. Throws `holding.unsupported` for a sale of
@@ -63,7 +60,7 @@ export function spotTipToken(
   eth: EthUsdSource,
 ): TipTokenPrice | undefined {
   if (direction === "in") return undefined
-  if (holding.held.key !== WRAPPED_ETHER) {
+  if (holding.held.key !== WRAPPED_ETHER_KEY) {
     throw new WalletError("holding.unsupported", `${holding.id}: no tip price for its token`)
   }
   return { kind: "feed", feed: ethUsdFeedOf(eth), decimals: 18 }

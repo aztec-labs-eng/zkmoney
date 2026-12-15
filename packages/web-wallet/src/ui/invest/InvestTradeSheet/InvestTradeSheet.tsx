@@ -7,11 +7,10 @@ import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { FactBox, PrimaryGradientButton } from "@obsidion/web-ds"
 import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import {
-  TRADE_DIRECTION,
-  buyCap,
+  selectInvestTradeLimits,
   selectInvestTradeProblem,
+  selectInvestTradeRequest,
   slippagePercent,
-  type InvestTradeRequest,
   type TradeSide,
 } from "@obsidion/wallet-features/flows/invest/investTrade"
 import {
@@ -19,7 +18,6 @@ import {
   type InvestTradeQuotes,
 } from "@obsidion/wallet-features/flows/invest/investTradeFlow"
 import { unitsUsd, usdUnits } from "@obsidion/wallet-features/flows/invest/investView"
-import { investWithdrawMax } from "@obsidion/wallet-features/flows/invest/investWithdraw"
 import {
   useCurrentOperation,
   useUserFlowActive,
@@ -101,15 +99,15 @@ export function InvestTradeSheet({
   const spent = buying ? dollars : priced
   const landed = buying ? priced : dollars
 
-  // A buy spends the Wallet's dollars, up to its bridge's limit; a sale the asset, up to its own.
   const decimals = buying ? DEFAULT_DECIMALS : asset.decimals
-  const available = buying
-    ? wallet.readThisSession
-      ? wallet.main?.atomic ?? 0n
-      : undefined
-    : units
-  const cap = buying ? buyCap(walletCap) : asset.txAmountCap
-  const max = investWithdrawMax(available, cap)
+  const limits = selectInvestTradeLimits({
+    side,
+    wallet: { read: wallet.readThisSession, atomic: wallet.main?.atomic },
+    walletCap,
+    units,
+    assetCap: asset.txAmountCap,
+  })
+  const { available, cap, max } = limits
   const maxText =
     max === undefined
       ? undefined
@@ -124,13 +122,9 @@ export function InvestTradeSheet({
   if (maxed && maxText !== undefined && maxText !== amount) setAmount(maxText)
   const typedError = amountError(amount, buying ? undefined : decimals)
   const atomic = amount && !typedError ? parseUnits(amount, decimals) : undefined
-  const fits = atomic !== undefined && atomic > 0n && atomic <= (available ?? 0n) && atomic <= cap
-  const request = useMemo<InvestTradeRequest | undefined>(
-    () =>
-      fits && atomic !== undefined
-        ? { asset: asset.id, direction: TRADE_DIRECTION[side], amount: atomic }
-        : undefined,
-    [asset.id, atomic, fits, side],
+  const request = useMemo(
+    () => selectInvestTradeRequest(asset.id, side, atomic, { available, cap }),
+    [asset.id, atomic, available, cap, side],
   )
   const quote = useLookup(request, quotes, { delayMs: QUOTE_DEBOUNCE_MS })
   const quoted = quote.status === "answered" ? quote.value : undefined

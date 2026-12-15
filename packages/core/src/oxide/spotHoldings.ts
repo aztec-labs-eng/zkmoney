@@ -48,6 +48,9 @@ export const SPOT_CONVERSION_ADAPTERS: Readonly<Record<SpotConversionKind, reado
   UniswapV3: ["makerPsm", "uniswapV3", "portalDeposit"],
 }
 
+/** The bridge key of wrapped ether: the one asset a sale's relayer tip has a price for. */
+export const WRAPPED_ETHER_KEY = "weth"
+
 /** What a trade's floor sits below its quote by, when the profile names none: 1%. */
 export const DEFAULT_MAX_SLIPPAGE_BPS = 100
 const MAX_SLIPPAGE_BPS = 1000
@@ -152,6 +155,9 @@ function spotTrade(
     return { code: "holding.unsupported", detail: `conversion ${String(conversion)}` }
   }
   const kind = conversion as SpotConversionKind
+  if (held.key !== WRAPPED_ETHER_KEY) {
+    return { code: "holding.unsupported", detail: `asset ${held.key}` }
+  }
   const from = base === undefined ? undefined : bridgeByPortal(deployment, base)
   if (!from || from === held) return { code: "holding.unknownBridge", detail: `base ${base}` }
   if (!isPath(path)) {
@@ -204,7 +210,8 @@ function savingsTokens(
  * portals. An entry whose portal the deployment lacks adds none. An entry is rejected when the
  * wallet reads no price of its kind or its coin is malformed, when its id is a feature's, one of
  * `savings`' or an earlier entry's, or when its token is a Savings holding's or an earlier spot
- * holding's, or when it names a trade the deployment cannot run: an unknown conversion, a base
+ * holding's, or when it names a trade the deployment cannot run: an asset other than wrapped ether,
+ * whose sale has no tip price, an unknown conversion, a base
  * that is no other bridge of it, a malformed path or slippage, or an executor without the
  * conversion's adapters. A rejected entry never hides one of another id.
  */

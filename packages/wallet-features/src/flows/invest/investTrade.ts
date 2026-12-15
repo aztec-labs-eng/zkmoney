@@ -42,6 +42,52 @@ export function buyCap(cap: bigint | undefined): bigint {
   return cap !== undefined && cap < publicLimit ? cap : publicLimit
 }
 
+/** What a trade can take: what its source holds, the most one burn takes, and Max. */
+export interface InvestTradeLimits {
+  /** The Wallet's dollars for a buy, the asset for a sale; undefined until read. */
+  available?: bigint
+  cap: bigint
+  /** The lower of `available` and `cap`; undefined until `available` is read. */
+  max?: bigint
+}
+
+/**
+ * A trade sheet's limits. A buy spends the Wallet's dollars, read this session, up to `buyCap` of
+ * the Wallet bridge's limit; a sale spends the asset's `units`, up to its bridge's limit.
+ */
+export function selectInvestTradeLimits(input: {
+  side: TradeSide
+  wallet: { read: boolean; atomic: bigint | undefined }
+  walletCap: bigint | undefined
+  units: bigint | undefined
+  assetCap: bigint
+}): InvestTradeLimits {
+  const { side, wallet, walletCap, units, assetCap } = input
+  const available = side === "buy" ? (wallet.read ? wallet.atomic ?? 0n : undefined) : units
+  const cap = side === "buy" ? buyCap(walletCap) : assetCap
+  const max = available === undefined ? undefined : available > cap ? cap : available
+  return {
+    ...(available === undefined ? {} : { available }),
+    cap,
+    ...(max === undefined ? {} : { max }),
+  }
+}
+
+/**
+ * The trade a typed `amount` asks to price: none until the amount is above zero, within what the
+ * source holds once read, and within the cap.
+ */
+export function selectInvestTradeRequest(
+  asset: string,
+  side: TradeSide,
+  amount: bigint | undefined,
+  { available, cap }: InvestTradeLimits,
+): InvestTradeRequest | undefined {
+  if (amount === undefined || amount <= 0n || available === undefined) return undefined
+  if (amount > available || amount > cap) return undefined
+  return { asset, direction: TRADE_DIRECTION[side], amount }
+}
+
 /** `1` for 100 basis points, `0.5` for 50: a slippage as the percent a sentence names. */
 export function slippagePercent(bps: number): string {
   const hundredths = String(bps % 100)

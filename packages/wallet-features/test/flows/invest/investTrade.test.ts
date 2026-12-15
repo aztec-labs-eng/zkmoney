@@ -7,7 +7,9 @@ import { assetFigure, usdAtomicFloor } from "../../../src/format"
 import {
   buyCap,
   investOrderRow,
+  selectInvestTradeLimits,
   selectInvestTradeProblem,
+  selectInvestTradeRequest,
   slippagePercent,
 } from "../../../src/flows/invest/investTrade"
 import copy from "../../../src/invest/InvestOrders/InvestOrders.copy"
@@ -41,6 +43,84 @@ describe("selectInvestTradeProblem", () => {
     ["a quote on its way", problem(E18, E18, { status: "waiting", late: false }), undefined],
   ])("reads %s", (_name, read, expected) => {
     expect(read).toEqual(expected)
+  })
+})
+
+describe("selectInvestTradeLimits", () => {
+  const PUBLIC = BigInt(PUBLIC_TX_LIMIT_USD) * E18
+  const limits = (
+    side: "buy" | "sell",
+    wallet: { read: boolean; atomic: bigint | undefined },
+    units: bigint | undefined,
+  ) => selectInvestTradeLimits({ side, wallet, walletCap: undefined, units, assetCap: CAP })
+
+  it.each([
+    [
+      "a buy up to the Wallet's dollars",
+      "buy",
+      { read: true, atomic: 10n * E18 },
+      undefined,
+      { available: 10n * E18, cap: PUBLIC, max: 10n * E18 },
+    ],
+    [
+      "a buy past the public limit, held to it",
+      "buy",
+      { read: true, atomic: PUBLIC + E18 },
+      undefined,
+      { available: PUBLIC + E18, cap: PUBLIC, max: PUBLIC },
+    ],
+    [
+      "a buy from an empty Wallet",
+      "buy",
+      { read: true, atomic: undefined },
+      undefined,
+      { available: 0n, cap: PUBLIC, max: 0n },
+    ],
+    [
+      "a buy before the Wallet is read",
+      "buy",
+      { read: false, atomic: 10n * E18 },
+      undefined,
+      { cap: PUBLIC },
+    ],
+    [
+      "a sale up to the units held",
+      "sell",
+      { read: true, atomic: 0n },
+      E18,
+      { available: E18, cap: CAP, max: E18 },
+    ],
+    [
+      "a sale past the bridge's limit, held to it",
+      "sell",
+      { read: true, atomic: 0n },
+      5n * E18,
+      { available: 5n * E18, cap: CAP, max: CAP },
+    ],
+    [
+      "a sale before the units are read",
+      "sell",
+      { read: true, atomic: 0n },
+      undefined,
+      { cap: CAP },
+    ],
+  ] as const)("%s", (_name, side, wallet, units, expected) => {
+    expect(limits(side, wallet, units)).toEqual(expected)
+  })
+})
+
+describe("selectInvestTradeRequest", () => {
+  const LIMITS = { available: 2n * E18, cap: CAP }
+
+  it.each([
+    ["an amount within both", E18, LIMITS, { asset: "eth", direction: "out", amount: E18 }],
+    ["no amount", undefined, LIMITS, undefined],
+    ["a zero amount", 0n, LIMITS, undefined],
+    ["more than the source holds", 3n * E18, LIMITS, undefined],
+    ["more than the cap", E18, { available: 5n * E18, cap: E18 / 2n }, undefined],
+    ["an unread source", E18, { cap: CAP }, undefined],
+  ] as const)("%s", (_name, amount, limits, expected) => {
+    expect(selectInvestTradeRequest("eth", "sell", amount, limits)).toEqual(expected)
   })
 })
 

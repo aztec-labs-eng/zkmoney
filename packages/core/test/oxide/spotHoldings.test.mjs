@@ -198,6 +198,17 @@ test("an entry whose trade the deployment cannot run is rejected with its reason
   }
 })
 
+test("a trade of an asset other than wrapped ether is rejected: its sale has no tip price", () => {
+  const traded = { ...BTC, base: DAI_PORTAL, conversion: "UniswapV3", path: PATH }
+  const { holdings, rejected } = deploymentSpotHoldings(tradable(), [ETH, traded])
+
+  assert.deepEqual(
+    holdings.map((h) => h.id),
+    ["eth"],
+  )
+  assert.deepEqual(rejected, [{ id: "btc", code: "holding.unsupported", detail: "asset wbtc" }])
+})
+
 test("an invest portal the wallet cannot read is rejected with its reason, and hides no other", () => {
   const cases = [
     ["a price kind it does not read", { ...ETH, price: { kind: "chainlink" } }, "price chainlink"],
