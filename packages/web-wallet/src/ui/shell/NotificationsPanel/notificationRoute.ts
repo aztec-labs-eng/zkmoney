@@ -8,6 +8,7 @@ import {
   type ClaimSources,
 } from "@obsidion/wallet-features/flows/notifications/notificationText"
 import type { AssetUnits } from "@obsidion/wallet-features/flows/token/assetUnits"
+import { BUG_REPORTS_PATH } from "../../settings/settingsPaths"
 
 export interface NotificationRoute {
   /** Where the tap lands; unset when it opens something over the current screen. */
@@ -57,6 +58,7 @@ export function notificationRoute(
   if (t.type === "withdraw.oldVersion") return { to: "/activity" }
   if (t.type === "backup.add") return { to: "/activity", state: { openPasskeys: true } }
   if (t.type === "previous.move") return { to: "/settings", state: { openAccountHistory: true } }
+  if (t.type === "bugReport.list") return { to: BUG_REPORTS_PATH }
   if (t.type === "registration.pending") {
     // A payment link's registration is Home's: its claim runs there and its review reports it, so
     // the wizard's deposit ask is never the place to land.
