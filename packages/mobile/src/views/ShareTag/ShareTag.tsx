@@ -1,12 +1,14 @@
 import { Pressable, StyleSheet, View } from "react-native"
 import { Icon, opacity, radius, space, Text, usePalette } from "@obsidion/mobile-ds"
 import { useCopy } from "../../hooks/useCopy"
+import { fill } from "../../logic/fill/fill"
 import { copy } from "./ShareTag.copy"
 
-/** The account's tag on a chip that copies `<tag>.zk.money`. */
+/** The account's @tag on a chip that copies it. */
 export function ShareTag({ tag }: { tag: string }) {
   const { copied, copyText } = useCopy()
   const { color } = usePalette()
+  const handle = fill(copy.handle, { tag })
   return (
     <View style={styles.row}>
       <Text variant="caption" tone="secondary">
@@ -15,14 +17,11 @@ export function ShareTag({ tag }: { tag: string }) {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={copy.copyTag}
-        onPress={() => void copyText("tag", `${tag}${copy.tagDomain}`)}
+        onPress={() => void copyText("tag", handle)}
         style={({ pressed }) => [styles.shrink, pressed && styles.pressed]}
       >
         <View style={[styles.chip, { backgroundColor: color.control, borderColor: color.divider }]}>
-          <Text variant="captionMed" tone="secondary">
-            <Text variant="captionBold">{tag}</Text>
-            {copy.tagDomain}
-          </Text>
+          <Text variant="captionBold">{handle}</Text>
           <Icon name={copied ? "check" : "copy"} size={16} color={color.textPrimary} />
         </View>
       </Pressable>

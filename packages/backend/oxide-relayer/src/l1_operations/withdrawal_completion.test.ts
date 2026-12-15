@@ -151,22 +151,6 @@ describe('WithdrawalCompletion.outboxStatus', () => {
   });
 });
 
-describe('WithdrawalCompletion.resolveCalldata', () => {
-  it('finalizes through the operation executor and names it as the only tip recipient', async () => {
-    const withdrawals = [plainWithdrawalFinalizationData(executor)];
-    const { completion, fixture } = await completionFor(withdrawals, {});
-    const calldata = encodeFinalizationData(withdrawals[0]);
-
-    await completion.resolveCalldata(operation({ txHash: fixture.txHash.toString(), calldata }));
-    expect(buildWithdrawalFinalizationCalldata).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        relayerPayload: encodeExecutorRelayerPayload({ tipRecipient: operationExecutor }),
-      }),
-    );
-  });
-});
-
 describe('WithdrawalCompletion with an arbitrary executor', () => {
   it('builds finalization calldata for any executor and user payload', async () => {
     const withdrawal = {

@@ -12,6 +12,7 @@ import {
   commitQRHandshake,
   navigateIdFor,
   previewQRHandshake,
+  type ConnectTagRecord,
   type Contact,
   type HandshakeInlinePacket,
   type QRHandshakePreview,
@@ -34,12 +35,13 @@ export type ConnectPreview = QRHandshakePreview
 export type ConnectPreviewResult =
   | { kind: "confirm"; preview: ConnectPreview }
   | { kind: "self-scan" }
-  | { kind: "error"; code: ErrorCode }
+  /** `detail`: what went wrong, for a report only. */
+  | { kind: "error"; code: ErrorCode; detail?: string }
 
 export interface ConnectPreviewDeps {
   decodeInline: (packet: string) => HandshakeInlinePacket
-  /** scanCore's registry cross-check contract: record | null (non-discoverable) | throws (transient). */
-  verifyTag?: (tag: string) => Promise<{ l2Address?: string; xmtpAddress?: string } | null>
+  /** scanCore's registry read of the packet's tag; throws on a transient failure. */
+  verifyTag?: (tag: string) => Promise<ConnectTagRecord>
   ownTag?: string
   ownL2Address?: string
 }

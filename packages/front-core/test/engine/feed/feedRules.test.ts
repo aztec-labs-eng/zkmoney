@@ -37,7 +37,7 @@ const stuck = {
   recipientHash: `0x${"02".repeat(32)}`,
   recoveryAddress: "0x000000000000000000000000000000000000b0b0",
   l1ChainId: 11155111,
-  amount: "18",
+  amountAtomic: "18000000000000000000",
   tokenSymbol: "DAI",
   phase: "sweeping",
   startTime: NOW - 10 * 60_000,
@@ -126,7 +126,7 @@ describe("depositDetailOffer", () => {
     expect(
       depositDetailOffer({ ...fresh, phase: "pendingClaim", inboxIndex: "7", netAmount: "17" }, at),
     ).toBeNull()
-    expect(depositDetailOffer({ ...stuck, phase: "broadcast", amount: "0" }, at)).toBeNull()
+    expect(depositDetailOffer({ ...stuck, phase: "broadcast", amountAtomic: "0" }, at)).toBeNull()
   })
 
   it("offers nothing on a backup passkey's deposit address, whose panel recovers it", () => {
@@ -432,7 +432,12 @@ describe("backupFee", () => {
 
   // The address cannot be swept twice, so later money reopens its record for recovery.
   it("keeps the price when money reaches the address after its sweep", () => {
-    const reopened = { ...credit, phase: "recoverable", amount: "0.3", fee: cents(5n) } as const
+    const reopened = {
+      ...credit,
+      phase: "recoverable",
+      amountAtomic: cents(30n),
+      fee: cents(5n),
+    } as const
     expect(backupFee(funding, [], reopened)).toEqual(returned)
   })
 
@@ -608,22 +613,39 @@ describe("notification target -> bridge row", () => {
 })
 
 describe("moveExitOffer", () => {
-  const burned = { phase: "burned" } as const
+  const burned = { phase: "burned", rail: "skyEscrow" } as const
   const both = { recoverable: true, runnable: true }
   const recoverOnly = { recoverable: true, runnable: false }
   const neither = { recoverable: false, runnable: false }
+  const dropped = { kind: "delayed", reason: "relayerDropped", dropped: true } as const
+  const proven = {
+    localId: "w1",
+    l2TxHash: "0xburn",
+    startTime: 0,
+    phaseEnteredAt: 0,
+    phase: "finalizing_l1",
+  } as WithdrawalRecord
 
   it("offers a stalled burn's finalize, then the recovery once the relayer dropped its release", () => {
     const later = Date.now() + 365 * 24 * 3_600_000
-    const burn = { localId: "w1", l2TxHash: "0xburn", startTime: 0, phaseEnteredAt: 0 }
     const pending = { kind: "pending" } as const
-    const dropped = { kind: "delayed", reason: "relayerDropped", dropped: true } as const
-    const proven = { ...burn, phase: "finalizing_l1" } as WithdrawalRecord
     const item = (state: MoveState, b?: WithdrawalRecord) => ({ state, move: burned, burn: b })
     expect(moveExitOffer(item(pending, proven), neither, later)).toBe("finalize")
     expect(moveExitOffer(item(pending, proven), both, 1)).toBeNull()
     expect(moveExitOffer(item(dropped), recoverOnly, later)).toBe("recover")
     expect(moveExitOffer(item(dropped), neither, later)).toBeNull()
+  })
+
+  it("offers a dropped vault move's recovery before its finalize, and a Sky move's finalize", () => {
+    const later = Date.now() + 365 * 24 * 3_600_000
+    // A Sky escrow holds nothing to recover until the release; a vault move's recovery is the release.
+    expect(moveExitOffer({ state: dropped, move: burned, burn: proven }, both, later)).toBe(
+      "finalize",
+    )
+    const vaultMove = { ...burned, rail: "executor" } as const
+    expect(
+      moveExitOffer({ state: dropped, move: vaultMove, burn: proven }, recoverOnly, later),
+    ).toBe("recover")
   })
 
   it("offers the run once a release funded the escrow and nobody ran it within a swap's wait", () => {
@@ -635,13 +657,13 @@ describe("moveExitOffer", () => {
     // Its run sheet offers recovery too, so a rail that cannot recover offers no run.
     const runOnly = { recoverable: false, runnable: true }
     expect(moveExitOffer({ state: pending, move: burned, burn: spent }, runOnly, stuck)).toBeNull()
-    const ran = { phase: "released" } as const
+    const ran = { ...burned, phase: "released" } as const
     expect(moveExitOffer({ state: pending, move: ran, burn: spent }, both, stuck)).toBeNull()
   })
 
   it("offers no exit for a retired version's move, as that version offered none", () => {
     const later = Date.now() + 365 * 24 * 3_600_000
-    const migrated = { phase: "migrated", releasedAt: 0 } as const
+    const migrated = { ...burned, phase: "migrated", releasedAt: 0 } as const
     expect(moveExitOffer({ state: { kind: "done" }, move: migrated }, both, later)).toBeNull()
   })
 })

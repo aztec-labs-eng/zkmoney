@@ -1,18 +1,22 @@
 import { bestEffortSync } from "@obsidion/core/errors"
 import { currentIsInAppBrowser, currentIsXInAppBrowser } from "@obsidion/passkey-web"
+import { PAST_USER_PARAM } from "@obsidion/wallet-features/flows/registration/pastUserCheck"
 import { deviceStorage } from "../platform/storage/rollupStorage"
 
 /**
  * The link a visitor arrived on. `ticket` is a payment link that pays for the account; `site` is
- * a link on zk.money's own website (marketing-web).
+ * a link on zk.money's own website (marketing-web); `welcome_back` is a link that opens the
+ * past-user check.
  */
 export const CHANNELS = [
   "paylink",
   "ticket",
   "request_link",
+  "split_link",
   "pay_page",
   "invite",
   "site",
+  "welcome_back",
   "none",
 ] as const
 export type Channel = (typeof CHANNELS)[number]
@@ -63,12 +67,17 @@ function referrerSource(host: string | undefined): TrafficSource {
 }
 
 function channelOf(url: URL): Channel {
+  const via = url.searchParams.get("via")
+  // The wallet's own hand-off names a welcome-back visit, whatever link it carries.
+  if (via === "welcome_back") return via
   const path = url.pathname.replace(/\/+$/, "")
   if (path === "/link" || path === "/p") return "paylink"
   if (path === "/request" || path === "/r") return "request_link"
+  if (path === "/split") return "split_link"
   if (path.startsWith("/pay/")) return "pay_page"
   if (url.searchParams.has("invite")) return "invite"
-  if (url.searchParams.get("via") === "site") return "site"
+  if (url.searchParams.has(PAST_USER_PARAM)) return "welcome_back"
+  if (via === "site") return "site"
   return "none"
 }
 
@@ -121,34 +130,38 @@ function store(value: Attribution, now: number): void {
 export interface Landing {
   attribution(): Attribution
   /**
-   * `url` with the landing's source as its utm_source and a website landing's `via=site`, each
-   * unless it has one. An app's browser keeps its storage and referrer to itself, so the phone's
-   * browser sees only what the link carries.
+   * `url` with the landing's source as its utm_source and a website or welcome-back landing's
+   * channel as its `via`, each unless it has one. An app's browser keeps its storage and referrer
+   * to itself, so the phone's browser sees only what the link carries.
    */
   withSource(url: string): string
   /** Puts the landing's source in the address bar, which an app's own Open in browser menu opens. */
   stamp(): void
-  /** A payment link turned out to pay for the account. */
+  /** A payment link turned out to pay for the account. A welcome-back visit keeps its channel. */
   markTicket(now: number): void
 }
 
 /**
  * Runs once before routing, which can drop the landing URL's query on a redirect. Each field this
  * visit leaves untagged keeps the value from a visit in the last hour, so a reload or a second tab
- * stays attributed.
+ * stays attributed. A welcome-back visit keeps its channel for that hour: the paylink, website
+ * link or ticket its signup passes through is part of it.
  */
 export function captureLanding(now: number): Landing {
   const current = attribution(window.location.href, document.referrer, currentIsXInAppBrowser())
   const stored = readStored(now)
   let landing: Attribution = {
-    channel: current.channel !== "none" ? current.channel : stored.channel,
+    channel:
+      current.channel === "none" || stored.channel === "welcome_back"
+        ? stored.channel
+        : current.channel,
     source: current.source !== "direct" ? current.source : stored.source,
   }
   // Only a tagged visit restarts the hour; untagged visits read it without extending it.
   if (current.channel !== "none" || current.source !== "direct") store(landing, now)
   const withSource = (url: string): string => {
-    const site = landing.channel === "site"
-    if (landing.source === "direct" && !site) return url
+    const via = landing.channel === "site" || landing.channel === "welcome_back"
+    if (landing.source === "direct" && !via) return url
     let parsed: URL
     try {
       parsed = new URL(url)
@@ -158,7 +171,9 @@ export function captureLanding(now: number): Landing {
     const params = parsed.searchParams
     if (landing.source !== "direct" && !params.has("utm_source"))
       params.set("utm_source", landing.source)
-    if (site && !params.has("via")) params.set("via", "site")
+    // A website link's `via=site` gives way to the welcome-back visit it started.
+    if (via && (!params.has("via") || landing.channel === "welcome_back"))
+      params.set("via", landing.channel)
     const href = parsed.toString()
     return href === new URL(url).toString() ? url : href
   }
@@ -173,7 +188,7 @@ export function captureLanding(now: number): Landing {
     withSource,
     stamp,
     markTicket(at) {
-      landing = { ...landing, channel: "ticket" }
+      if (landing.channel !== "welcome_back") landing = { ...landing, channel: "ticket" }
       store(landing, at)
     },
   }

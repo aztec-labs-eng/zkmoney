@@ -181,7 +181,7 @@ function l2Items(feed: Feed, addresses: ReadonlySet<string | undefined>, tag: st
     const memo = (tx as { memo?: string }).memo
     return [
       {
-        id: tx.txHash || tx.id,
+        id: item.id,
         ts: tx.timestamp,
         role: `${send ? "sent" : "received"}-${status}`,
         status: shown(status),

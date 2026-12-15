@@ -24,3 +24,8 @@ output "l1_observer" {
   description = "The observer's substrate and function."
   value       = merge(module.l1_observer, module.observer)
 }
+
+output "observer" {
+  description = "The observer's function alone. Its release record waits for this, not for the substrate's alarms and dashboard."
+  value       = module.observer
+}

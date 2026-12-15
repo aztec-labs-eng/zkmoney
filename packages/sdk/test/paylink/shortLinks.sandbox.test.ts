@@ -220,7 +220,7 @@ describe("short links (e2e)", () => {
         sponsor: sponsorOn(voucherRail),
       }
       expect(await paylinkVoucherUses(deps, resolved!)).toBe(1)
-      const txHash = await exitPaylinkWithVoucher({
+      const exit = await exitPaylinkWithVoucher({
         ...deps,
         withdrawal: sandbox.withdrawal,
         params: resolved!,
@@ -228,7 +228,8 @@ describe("short links (e2e)", () => {
         signer: sandbox.teeSigner,
         l1Recipient: L1_RECIPIENT,
       })
-      expect(txHash).toBeTruthy()
+      // The wallet records the burn's figures from the spent note.
+      expect(exit.amount).toBe(PAYLINK_AMOUNT)
     },
     TIMEOUT,
   )

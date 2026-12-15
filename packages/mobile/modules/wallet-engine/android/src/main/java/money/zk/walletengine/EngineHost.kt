@@ -43,7 +43,7 @@ internal const val TAG = "WalletEngine"
 /**
  * In release builds too: the payment's steps the app described, the work service's start and end,
  * the page's work, its Store posts and the native proof's end while the app is away. Steps and
- * outcomes only, never the words (docs/mobile/android.md, "Leaving the app").
+ * outcomes only, never the words (internal-docs/mobile/android.md, "Leaving the app").
  */
 internal const val WORK_TAG = "WalletEngineWork"
 
@@ -160,7 +160,7 @@ internal class EngineHost(activity: Activity) {
   private val prover = ChonkProver.available
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   /** The app's requests the page has not answered yet, by id. */
-  private val replies = mutableMapOf<String, CompletableDeferred<String>>()
+  private val replies = mutableMapOf<String, Pending>()
   private var web: WebView
 
   init {
@@ -210,7 +210,7 @@ internal class EngineHost(activity: Activity) {
   suspend fun request(method: String, params: String): String {
     val id = UUID.randomUUID().toString()
     val reply = CompletableDeferred<String>()
-    replies[id] = reply
+    replies[id] = Pending(reply, taken = entered)
     try {
       web.evaluateJavascript(call(id, method, params)) { sent ->
         if (sent != "true") reply.completeExceptionally(notLoaded())
@@ -303,7 +303,7 @@ internal class EngineHost(activity: Activity) {
         creator.create(text, activity, activity.applicationContext)
       }
       kind == "read" && text != null -> respond(answer) {
-        creator.read(text, activity, activity.applicationContext)
+        creator.read(text, { activity }, activity.applicationContext)
       }
       kind == "l1" && text != null -> {
         lastL1 += 1
@@ -405,7 +405,7 @@ internal class EngineHost(activity: Activity) {
 
   /** The page's answer to one of the app's requests. */
   private fun settle(body: JSONObject) {
-    val reply = replies[body.optString("reply")] ?: return
+    val reply = replies[body.optString("reply")]?.reply ?: return
     when {
       body.has("error") -> reply.completeExceptionally(
         EngineException("WalletEngineReply", body.optString("error")))
@@ -423,7 +423,10 @@ internal class EngineHost(activity: Activity) {
     entered = false
     signer.credential = null
     lifecycle.pageReplaced()
-    for (reply in replies.values) reply.completeExceptionally(notLoaded())
+    // The last page took these requests and went away before it replied. One asked before it had
+    // entered never reached it.
+    for (pending in replies.values)
+      pending.reply.completeExceptionally(if (pending.taken) lost() else notLoaded())
     // A page that went away waits for no wallet.
     l1Replies.clear()
   }
@@ -444,6 +447,13 @@ internal class EngineHost(activity: Activity) {
   }
 
   private fun notLoaded() = EngineException("WalletEngineReply", "the wallet page has not loaded")
+
+  /** What the page ran may go on in the page that loads next, which restores a payment. */
+  private fun lost() =
+    EngineException("WalletEnginePageLost", "the wallet page went away before it replied")
+
+  /** A request the page has not answered, and whether a page that had entered took it. */
+  private class Pending(val reply: CompletableDeferred<String>, val taken: Boolean)
 
   private inner class Client : WebViewClient() {
     override fun shouldInterceptRequest(

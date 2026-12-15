@@ -90,3 +90,49 @@ export type KeptTurn = "due" | "opening" | "over"
  */
 export const keptDue = (turn: KeptTurn, state: WalletState | undefined, signIn: SignIn) =>
   turn === "due" && !!state && !state.account && !state.signIn && !signIn.busy
+
+/** How long after Face ID or a fingerprint opened the kept account a lost page counts against it. */
+export const OPENING_MS = 120_000
+
+/** Pages lost in a row while the kept account opened, after which the app stops asking by itself. */
+export const LOSSES_TO_STOP = 2
+
+/**
+ * The pages iOS or Android ended while the kept account opened: within `OPENING_MS` of the last
+ * time Face ID or a fingerprint opened it. A page that runs out of memory on the account's first
+ * sync ends the same way each time, so asking again by itself would only loop.
+ */
+export interface PageLosses {
+  /** When Face ID or a fingerprint last opened the kept account, in ms since the epoch. */
+  unlockedAt?: number
+  count: number
+}
+
+export const NO_LOSSES: PageLosses = { count: 0 }
+
+/** Face ID or a fingerprint let the app open the kept account at `now`. */
+export const unlocked = (losses: PageLosses, now: number): PageLosses => ({
+  ...losses,
+  unlockedAt: now,
+})
+
+/**
+ * The losses once the page posted `after` over `before`. A page that went within `OPENING_MS` of
+ * the unlock counts, and one that lived past it clears the count. Any other post changes nothing.
+ */
+export function afterPost(
+  losses: PageLosses,
+  before: WalletState | undefined,
+  after: WalletState | undefined,
+  now: number,
+): PageLosses {
+  if (!before || after) return losses
+  const { unlockedAt } = losses
+  if (unlockedAt === undefined || now - unlockedAt >= OPENING_MS) {
+    return losses.count === 0 ? losses : NO_LOSSES
+  }
+  return { count: losses.count + 1 }
+}
+
+/** The page went while the account opened too often in a row: the app asks only on a tap. */
+export const stoppedAsking = ({ count }: PageLosses) => count >= LOSSES_TO_STOP

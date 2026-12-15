@@ -18,7 +18,7 @@ import {
   nativeLockScript,
   printsNative,
 } from "../../src/ceremony/nativeLock.js"
-import { PASSKEY_NATIVE_LOCKS } from "../../src/telemetry/passkeyTelemetryVocabulary.js"
+import { PASSKEY_NATIVE_LOCKS } from "@obsidion/core/passkeyTelemetry"
 import {
   BITWARDEN_CREATE,
   ONEPASSWORD_HOOK,

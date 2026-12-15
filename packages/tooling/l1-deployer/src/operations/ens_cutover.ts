@@ -5,7 +5,7 @@ import { labelhash, namehash, normalize } from 'viem/ens';
 
 import { type AppEntry, entryUnit, isApp, publishEntry } from '../composer/compose_deployment.js';
 import { publicEnvironmentPrefix, readPublic, writePublic } from '../composer/publish_deployment_manifest.js';
-import { checkAccount } from '../lib/aws_param_helpers.js';
+import { checkAccount, manifestBucket, resolve } from '../lib/aws_param_helpers.js';
 import { record, requireValue, stringField } from '../lib/commands.js';
 import { parseUnitId } from '../lib/unit_id.js';
 import { readCurrent, s3Store } from '../lib/unit_record.js';
@@ -121,7 +121,13 @@ export async function ensCutover(args: string[]): Promise<void> {
   try {
     const { input, environment, client, signer, journal } = context;
     checkAccount(environment.name);
-    const bucket = stringField(process.env.RELEASE_BUCKET, 'RELEASE_BUCKET');
+    const records =
+      process.env.RELEASE_BUCKET ??
+      stringField(
+        resolve(environment.name, undefined, ['RELEASE_BUCKET']).get('RELEASE_BUCKET')?.value,
+        'RELEASE_BUCKET',
+      );
+    const bucket = manifestBucket(environment.name);
     const id = parseUnitId('entry', input.deploymentId);
     const major = stringField(input.majorVersion, 'majorVersion', /^[1-9][0-9]*$/);
     const expectedLabel = stringField(
@@ -135,7 +141,7 @@ export async function ensCutover(args: string[]): Promise<void> {
     requireValue(version === 1 || version === 2, 'registryVersion must be 1 or 2');
     const previous = operatorAddress(input.expectedResolver, 'expected ENS resolver');
     const metadata = { ensDomain: domain, ensNode: namehash(domain) };
-    const store = s3Store(bucket, environment.name);
+    const store = s3Store(records, environment.name);
     const currentEntry = () => {
       const current = readCurrent(store, entryUnit, id);
       requireValue(current && isApp(current.record.entry), `${id} has no app deployment entry`);
@@ -232,16 +238,18 @@ export async function ensCutover(args: string[]): Promise<void> {
         );
       }
       const current = currentEntry();
-      const {
-        kind: _kind,
-        id: _id,
-        environment: _environment,
-        anchorSha256: _anchor,
-        previous: _previous,
-        ...candidate
-      } = current.record;
-      candidate.entry = { ...current.entry, ...metadata, updatedAt: new Date().toISOString() };
-      publishEntry(store, { current, candidate, changed: true });
+      if (current.entry.ensDomain !== domain || current.entry.ensNode !== metadata.ensNode) {
+        const {
+          kind: _kind,
+          id: _id,
+          environment: _environment,
+          anchorSha256: _anchor,
+          previous: _previous,
+          ...candidate
+        } = current.record;
+        candidate.entry = { ...current.entry, ...metadata, updatedAt: new Date().toISOString() };
+        publishEntry(store, { current, candidate, changed: true });
+      }
       const amended = currentEntry();
       requireValue(
         amended.entry.ensDomain === domain && amended.entry.ensNode === metadata.ensNode,
@@ -260,7 +268,6 @@ export async function ensCutover(args: string[]): Promise<void> {
       ...metadata,
       publicKeys: keys,
       label: expectedLabel,
-      republish: `gh workflow run deployment-manifest-publish.yml --ref <ref> -f environment=${environment.name} -f deployment_id=${id} -f major_version=${major} -f version_bump=patch`,
     });
   } finally {
     context.close();

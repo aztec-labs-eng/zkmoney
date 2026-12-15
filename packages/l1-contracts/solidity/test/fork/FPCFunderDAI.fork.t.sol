@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-import {Vm} from "forge-std/Vm.sol";
-import {console2} from "forge-std/console2.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {IERC20 as OzIERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
@@ -78,22 +76,5 @@ contract FPCFunderDAIForkTest is MainnetForkFixture {
     assertEq(payout, bounty);
     assertEq(DAI.balanceOf(address(this)), bounty);
     assertEq(DAI.balanceOf(address(executor)), 0);
-  }
-
-  function test_MeasureFundGasDirect() external {
-    funder.swapAndDepositAsFeeJuice();
-    console2.log("swapAndDepositAsFeeJuice direct, cold net gas", _lastCallNetGas());
-  }
-
-  function test_MeasureFundGasViaExecutor() external {
-    executor.execute(
-      address(funder), abi.encodeCall(IFPCFunder.swapAndDepositAsFeeJuice, ()), OzIERC20(address(DAI)), 0, 0, 0
-    );
-    console2.log("swapAndDepositAsFeeJuice via executor, cold net gas", _lastCallNetGas());
-  }
-
-  function _lastCallNetGas() internal view returns (uint256) {
-    Vm.Gas memory g = vm.lastCallGas();
-    return uint256(int256(uint256(g.gasTotalUsed)) - int256(g.gasRefunded));
   }
 }

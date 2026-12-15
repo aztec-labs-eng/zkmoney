@@ -28,6 +28,13 @@
           "beneficiaryFee": "0"
         }
       }
+    },
+    "depositConfigs": {
+      "dai": {
+        "targetRelayerProfit": "0",
+        "maxSubsidyPerOperation": "0",
+        "minCreditedAmount": "0"
+      }
     }
   }
 }

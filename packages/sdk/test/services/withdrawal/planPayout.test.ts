@@ -1,16 +1,15 @@
-// What `planPayout` plans for each burn the wallet made before vault moves is pinned as a digest
-// of everything it returns, captured before the vault move option existed.
-import { createHash } from "node:crypto"
 import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
+import { decodePlainWithdrawalPayload } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
 import {
   StablecoinWithdrawalRoute,
   decodeStablecoinWithdrawalPayload,
 } from "@obsidion/l1-contracts/stablecoin_withdrawal_executor.js"
 import { BroadcasterContract, getBroadcasterArtifact } from "@obsidion/contracts"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { getAddress, type Address, type Hex } from "viem"
 import { buildAcrossBridgeOut } from "../../../src/oxide/escrow/acrossBridgeOnWithdraw.js"
@@ -75,115 +74,140 @@ const l1 = (escrow?: Address) =>
       functionName === "FEE" ? FEE : escrow,
   } as never)
 
-async function digest(payout: PlannedPayout): Promise<string> {
-  const broadcasts = await Promise.all(
-    payout.broadcasts.map(async (interaction) =>
-      (
-        await interaction.request()
-      ).calls.map((call) => ({
-        to: call.to.toString(),
-        selector: call.selector.toString(),
-        args: call.args.map((arg) => arg.toString()),
-      })),
-    ),
-  )
-  const { finalizationRequest: request } = payout
-  const plain = {
-    executor: payout.plainWithdrawal.executor.toString(),
-    fee: payout.plainWithdrawal.fee.toString(),
-    userPayload: payout.userPayload.toString("hex"),
-    finalizationRequest: {
-      broadcaster: request.broadcaster.address.toString(),
-      portal: request.portal.toString(),
-      payoutToken: request.payoutToken.toString(),
-    },
-    memo: payout.memo.toString("hex"),
-    broadcasts,
-  }
-  return createHash("sha256").update(JSON.stringify(plain)).digest("hex")
+/** The contract each L2 call of the payout's broadcasts goes to. */
+async function broadcastTargets(payout: PlannedPayout): Promise<string[]> {
+  const requests = await Promise.all(payout.broadcasts.map((interaction) => interaction.request()))
+  return requests.flatMap(({ calls }) => calls.map((call) => call.to.toString()))
 }
 
-async function plan(recipient: EthAddress, options: WithdrawalOptions): Promise<string> {
-  const payout = await planPayout(wallet, service, token, { from, recipient, amount }, options)
-  expect(payout.executor).toEqual(payout.plainWithdrawal.executor)
-  return digest(payout)
-}
-
-async function plainPlan() {
-  return plan(EthAddress.fromString(`0x${"66".repeat(20)}`), { tuple, l1: l1() })
-}
-
-async function swapPlan() {
-  const swap = planSwapOnWithdraw({
-    swapEscrowFactoryV2: tuple.swapEscrowFactoryV2 as Address,
-    output: "USDC",
-    l1Recipient: getAddress(`0x${"b0".repeat(20)}`),
-    recovery,
-    amount,
-    withdrawalFee: FEE,
-    withdrawalRelayerTip: 0n,
-    proverTip: 0n,
-    relayerTip: 5n * 10n ** 18n,
-    nonce,
-  })
-  return plan(EthAddress.fromString(swap.escrow), { tuple, l1: l1(swap.escrow), swap })
-}
-
-async function skyPlan() {
-  const move = buildSkyEscrowMove({
-    broadcaster: await broadcaster(),
-    factory: getAddress(`0x${"fb".repeat(20)}`),
-    dai: tuple.token as Address,
-    from,
-    portal: tuple.portal as Address,
-    executor: { address: getAddress(`0x${"e5".repeat(20)}`), fee: 0n },
-    amount,
-    route: SkyRoute.Stake,
-    recipientCommitment: `0x${"2c".repeat(32)}`,
-    recovery,
-    nonce,
-    escrowTip: 3n * 10n ** 18n,
-    releaseTip: 10n ** 18n,
-  })
-  return plan(EthAddress.fromString(move.escrow), { tuple, l1: l1(), escrow: move.options })
-}
-
-async function bridgePlan() {
-  const out = buildAcrossBridgeOut({
-    broadcaster: await broadcaster(),
-    l2Broadcaster: AztecAddress.fromBigIntUnsafe(12n).toString(),
-    factory: getAddress(`0x${"fc".repeat(20)}`),
-    dai: tuple.token as Address,
-    portal: tuple.portal as Address,
-    executor: { address: tuple.plainWithdrawalExecutor as Address, fee: FEE },
-    from,
-    amount,
-    withdrawalRelayerTip: 10n ** 18n,
-    proverTip: 0n,
-    token: "USDT",
-    chainId: 8453,
-    recipient: getAddress(`0x${"b1".repeat(20)}`),
-    acrossFee: 250_000n,
-    minReceived: 98_000_000n,
-    relayerTip: 2n * 10n ** 18n,
-    recovery,
-    nonce,
-  })
-  return plan(EthAddress.fromString(out.escrow), { tuple, l1: l1(), escrow: out.escrowOptions })
-}
+const PLAIN_EXECUTOR = EthAddress.fromString(tuple.plainWithdrawalExecutor!)
 
 describe("planPayout", () => {
-  it.each([
-    [
-      "plain withdrawal",
-      plainPlan,
-      "339481d2cd89dfed4cbf8bdb07a18852c9e34581229955700149641ffb244340",
-    ],
-    ["swap", swapPlan, "29265b3e1eaf7e5a3a395c0d27f818fd8aec224389c67922861bfb1d81693e89"],
-    ["Sky move", skyPlan, "4d9677ab9be3ae514bf57a77f6cd0f11d840daf7e711b83bb3dd2dac93efdc13"],
-    ["bridge-out", bridgePlan, "b4bcfc51970d410bdb057f5d3623139aca8a6e14b7855353690cfffd1ac9fae5"],
-  ])("plans a %s exactly as before vault moves", async (_, planned, pinned) => {
-    expect(await planned()).toBe(pinned)
+  it("burns to the recipient through the plain executor, with nothing riding the tx", async () => {
+    const recipient = EthAddress.fromString(`0x${"66".repeat(20)}`)
+    const burn = { from, recipient, amount }
+    const payout = await planPayout(wallet, service, token, burn, { tuple, l1: l1() })
+    expect(payout.executor).toEqual(PLAIN_EXECUTOR)
+    expect(payout.plainWithdrawal).toEqual({ executor: PLAIN_EXECUTOR, fee: FEE })
+    expect(decodePlainWithdrawalPayload(payout.userPayload)).toEqual({
+      recipient,
+      relayerTip: WITHDRAW_RELAYER_TIP,
+    })
+    expect((payout.finalizationRequest.broadcaster as BroadcasterContract).address).toEqual(
+      BROADCASTER,
+    )
+    expect(payout.finalizationRequest.portal).toEqual(EthAddress.fromString(tuple.portal))
+    expect(payout.finalizationRequest.payoutToken).toEqual(EthAddress.fromString(tuple.token))
+    expect(payout.memo).toEqual(Buffer.alloc(0))
+    expect(payout.broadcasts).toEqual([])
+  })
+
+  it("burns a swap to its escrow, broadcasts the escrow's swap and names the swap in the memo", async () => {
+    const swap = planSwapOnWithdraw({
+      swapEscrowFactoryV2: tuple.swapEscrowFactoryV2 as Address,
+      output: "USDC",
+      l1Recipient: getAddress(`0x${"b0".repeat(20)}`),
+      recovery,
+      amount,
+      withdrawalFee: FEE,
+      withdrawalRelayerTip: 0n,
+      proverTip: 0n,
+      relayerTip: 5n * 10n ** 18n,
+      nonce,
+    })
+    const escrow = EthAddress.fromString(swap.escrow)
+    const burn = { from, recipient: escrow, amount }
+    const payout = await planPayout(wallet, service, token, burn, {
+      tuple,
+      l1: l1(swap.escrow),
+      swap,
+    })
+    expect(payout.executor).toEqual(PLAIN_EXECUTOR)
+    expect(payout.plainWithdrawal).toEqual({ executor: PLAIN_EXECUTOR, fee: FEE })
+    expect(decodePlainWithdrawalPayload(payout.userPayload)).toEqual({
+      recipient: escrow,
+      relayerTip: WITHDRAW_RELAYER_TIP,
+    })
+    expect(decodeWithdrawalMemo(payout.memo)).toEqual({
+      swap: {
+        output: "USDC",
+        recipient: getAddress(`0x${"b0".repeat(20)}`),
+        factory: tuple.swapEscrowFactoryV2,
+        recoveryCommitment: swap.escrowArgs.recoveryCommitment,
+        relayerTip: 5n * 10n ** 18n,
+        nonce,
+        daiForGas: 0n,
+        minEthForGas: 0n,
+      },
+    })
+    expect(await broadcastTargets(payout)).toEqual([BROADCASTER.toString()])
+  })
+
+  it("burns a Sky move to its escrow through the move's executor, at the fee it was priced with", async () => {
+    const move = buildSkyEscrowMove({
+      broadcaster: await broadcaster(),
+      factory: getAddress(`0x${"fb".repeat(20)}`),
+      dai: tuple.token as Address,
+      from,
+      portal: tuple.portal as Address,
+      executor: { address: getAddress(`0x${"e5".repeat(20)}`), fee: 0n },
+      amount,
+      route: SkyRoute.Stake,
+      recipientCommitment: `0x${"2c".repeat(32)}`,
+      recovery,
+      nonce,
+      escrowTip: 3n * 10n ** 18n,
+      releaseTip: 10n ** 18n,
+    })
+    const burn = { from, recipient: EthAddress.fromString(move.escrow), amount }
+    const payout = await planPayout(wallet, service, token, burn, {
+      tuple,
+      l1: l1(),
+      escrow: move.options,
+    })
+    const skyExecutor = EthAddress.fromString(`0x${"e5".repeat(20)}`)
+    expect(payout.executor).toEqual(skyExecutor)
+    expect(payout.plainWithdrawal).toEqual({ executor: skyExecutor, fee: 0n })
+    expect(payout.userPayload).toEqual(move.options.userPayload)
+    expect(decodeWithdrawalMemo(payout.memo)).toEqual(move.options.memo)
+    expect(await broadcastTargets(payout)).toEqual([BROADCASTER.toString()])
+  })
+
+  it("broadcasts a bridge-out's run through the broadcaster of the deployment that runs it", async () => {
+    const runner = AztecAddress.fromBigIntUnsafe(12n)
+    const out = buildAcrossBridgeOut({
+      broadcaster: await broadcaster(),
+      l2Broadcaster: runner.toString(),
+      factory: getAddress(`0x${"fc".repeat(20)}`),
+      dai: tuple.token as Address,
+      portal: tuple.portal as Address,
+      executor: { address: tuple.plainWithdrawalExecutor as Address, fee: FEE },
+      from,
+      amount,
+      withdrawalRelayerTip: 10n ** 18n,
+      proverTip: 0n,
+      token: "USDT",
+      chainId: 8453,
+      recipient: getAddress(`0x${"b1".repeat(20)}`),
+      acrossFee: 250_000n,
+      minReceived: 98_000_000n,
+      relayerTip: 2n * 10n ** 18n,
+      recovery,
+      nonce,
+    })
+    const burn = { from, recipient: EthAddress.fromString(out.escrow), amount }
+    const payout = await planPayout(wallet, service, token, burn, {
+      tuple,
+      l1: l1(),
+      escrow: out.escrowOptions,
+    })
+    expect(payout.plainWithdrawal).toEqual({ executor: PLAIN_EXECUTOR, fee: FEE })
+    expect(payout.userPayload).toEqual(out.escrowOptions.userPayload)
+    expect(decodeWithdrawalMemo(payout.memo)).toEqual(out.escrowOptions.memo)
+    expect((payout.finalizationRequest.broadcaster as BroadcasterContract).address).toEqual(
+      BROADCASTER,
+    )
+    expect(await broadcastTargets(payout)).toEqual([runner.toString()])
   })
 })
 

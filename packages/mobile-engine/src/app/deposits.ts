@@ -43,7 +43,7 @@ import { registrationDepositOwed } from "@obsidion/wallet-features/flows/registr
 import { registrationDepositTarget } from "@obsidion/wallet-features/flows/registration/registrationDepositTarget"
 import { until } from "@obsidion/wallet-features/operations/operations"
 import { SIPA_POOL_MAX_AGE_MS } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
-import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
+import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitWords"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
 import type {
@@ -265,7 +265,9 @@ export function openDeposits(session: Session, tag: string, account: string): Ac
       ])
       const now = page.now()
       const seconds = depositArrivalSeconds({ nowSeconds: now / 1000, ...grid })
-      const max = usdFigureGrouped(formatUnits(facts.txAmountCap, row.decimals))
+      // The published limit, as the web shows it. The portal's cap sits above it to leave room for
+      // a swap or fees.
+      const max = formatPublicLimit()
       // A registration still owed its deposit takes it at its own address, whose sweep registers
       // the tag: its fee is the registration's, and its least is the registration's ask.
       if (registrationDepositOwed(session)) {

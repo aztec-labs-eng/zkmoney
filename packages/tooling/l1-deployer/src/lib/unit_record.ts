@@ -123,6 +123,7 @@ const directories: Record<UnitKind, string> = {
   forwardingTable: 'forwarding-table',
   operator: 'resolver-operator',
   feature: 'feature',
+  fees: 'fees',
   entry: 'entry',
 };
 const kindNames: Record<UnitKind, string> = {
@@ -136,6 +137,7 @@ const kindNames: Record<UnitKind, string> = {
   forwardingTable: 'forwarding table',
   operator: 'resolver operator',
   feature: 'feature',
+  fees: 'fees',
   entry: 'deployment',
 };
 

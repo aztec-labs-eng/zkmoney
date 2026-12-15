@@ -1,10 +1,8 @@
 import { describe, expect, it, vi } from "vitest"
-import { ProverSubsidyAbi } from "@oxide/l1-contracts/artifacts.js"
 import { quoteProverTip } from "@obsidion/app-client/partial_epoch_proof_profit.js"
 import type { PublicClient } from "viem"
 
 import { PROVER_TIP_STEP, quoteWithdrawalProverTip } from "../../../src/oxide/tip/proverTipQuote.js"
-import { ethUsdFeedOf } from "../../../src/oxide/tip/tipQuote.js"
 import { withMulticall } from "../../utils/withMulticall.js"
 
 const SUBSIDY = `0x${"22".repeat(20)}` as const
@@ -18,13 +16,19 @@ function client({
   updatedAt = NOW - 60n,
   subsidy = 0n,
 }: { gasPrice?: bigint; answer?: bigint; updatedAt?: bigint; subsidy?: bigint } = {}) {
-  const readContract = vi.fn(async ({ functionName }: { functionName: string }) =>
-    functionName === "latestRoundData"
-      ? [1n, answer, 0n, updatedAt, 1n]
-      : functionName === "decimals"
-      ? 8
-      : subsidy,
-  )
+  // The ETH/USD feed's reads, and `SUBSIDY`'s quote for one claim.
+  const readContract = async (read: {
+    address: string
+    functionName: string
+    args?: readonly unknown[]
+  }) => {
+    if (read.functionName === "latestRoundData") return [1n, answer, 0n, updatedAt, 1n]
+    if (read.functionName === "decimals") return 8
+    if (read.address === SUBSIDY && read.functionName === "quoteSubsidy" && read.args?.[0] === 1n) {
+      return subsidy
+    }
+    throw new Error(`unexpected read ${read.functionName} on ${read.address}`)
+  }
   return withMulticall({
     readContract,
     getGasPrice: vi.fn(async () => gasPrice),
@@ -71,27 +75,10 @@ describe("quoteWithdrawalProverTip", () => {
     expect(later.proverTip).toBeGreaterThan(first.proverTip)
   })
 
-  it("reads the chain's ETH/USD feed", async () => {
-    const c = client()
-    await quote(c)
-
-    expect(c.readContract.mock.calls[0]![0]).toMatchObject({
-      address: ethUsdFeedOf({ chainId: 1n }),
-      functionName: "latestRoundData",
-    })
-  })
-
   it("subtracts the prover subsidy for one claim", async () => {
     const subsidy = 5n * 10n ** 18n
-    const c = client({ gasPrice: 100n * GWEI, subsidy })
-    const result = await quote(c, SUBSIDY)
+    const result = await quote(client({ gasPrice: 100n * GWEI, subsidy }), SUBSIDY)
 
-    expect(c.readContract).toHaveBeenCalledWith({
-      address: SUBSIDY,
-      abi: ProverSubsidyAbi,
-      functionName: "quoteSubsidy",
-      args: [1n],
-    })
     expect(result.subsidy).toBe(subsidy)
     expect(result.proverTip).toBe(toCents(upstreamTip(100n * GWEI, { subsidy })))
   })
@@ -119,15 +106,6 @@ describe("quoteWithdrawalProverTip", () => {
   it("quotes zero when the subsidy covers the proof", async () => {
     const result = await quote(client({ subsidy: 10n ** 21n }), SUBSIDY)
     expect(result.proverTip).toBe(0n)
-  })
-
-  it("reads no subsidy where the deployment has none", async () => {
-    const c = client()
-    await quote(c)
-    expect(c.readContract.mock.calls.map(([call]) => call.functionName)).toEqual([
-      "latestRoundData",
-      "decimals",
-    ])
   })
 
   it("refuses a stale price feed", async () => {

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 
 const { open } = vi.hoisted(() => ({ open: vi.fn() }))
+// eslint-disable-next-line no-restricted-syntax -- ZKM-2188
 vi.mock("@aztec-labs/kv-store/sqlite-opfs", async () => ({
   ...(await vi.importActual<object>("@aztec-labs/kv-store/sqlite-opfs")),
   AztecSQLiteOPFSStore: { open },

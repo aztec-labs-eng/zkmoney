@@ -18,7 +18,7 @@ const h = vi.hoisted(() => ({
   price: undefined as unknown,
 }))
 
-const { backupMoveTokens, moveCap, moveValue, readMoveBalances } = await import(
+const { backupMoveTokens, moveValue, readMoveBalances } = await import(
   "@obsidion/wallet-features/flows/backupPasskey/backupMoveTokens"
 )
 const { moveSummary } = await import("@obsidion/wallet-features/flows/backupPasskey/fundingFigures")
@@ -54,13 +54,6 @@ describe("backupMoveTokens", () => {
   it("moves every holding's shares after Main's, so no vault is left behind", async () => {
     h.holdings = Promise.resolve(holdingsOf(SAVINGS, { l2Token: "0xvault" }, { l2Token: "0xMAIN" }))
     expect(await backupMoveTokens(reads)).toEqual(["0xmain", "0xsavings", "0xvault"])
-  })
-})
-
-describe("moveCap", () => {
-  it("is each token's own portal's cap, looked up when asked", async () => {
-    expect(await moveCap(reads, "0xmain")).toBe(2n * DAI)
-    expect(await moveCap(reads, "0xSAVINGS")).toBe(7n * DAI)
   })
 })
 

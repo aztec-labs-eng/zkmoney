@@ -1,6 +1,7 @@
 /** The hook's no-double-send guard: one announce per request, across remounts and racing taps. */
 import { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { closeTestSession, pageRoot } from "../../support/page"
 
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex")
@@ -10,21 +11,22 @@ const h = vi.hoisted(() => ({
   announced: [] as string[],
 }))
 const wallet = { sendTx: h.sendTx }
-const account = { getAddress: () => "0xuser" }
+const account = { getAddress: () => AztecAddress.fromStringUnsafe(`0x${"0b".repeat(32)}`) }
 
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   buildClaimSponsorPayload: async () => ({}),
   claimFpcSponsoredFee: () => ({}),
   shortLinksEnabled: async () => h.enabled,
-  linkAnnounceInteraction: async (
+  linkAnnounceInteractions: async (
     _wallet: unknown,
     _contractService: unknown,
     _kind: number,
     key: { seed: Uint8Array },
+    payloads: readonly Uint8Array[],
   ) => {
     h.announced.push(hex(key.seed))
-    return { request: async () => ({ calls: [] }) }
+    return payloads.map(() => ({ request: async () => ({ calls: [] }) }))
   },
 }))
 
@@ -42,7 +44,8 @@ const { openTestSession } = await import("../../support/session")
 let CODE = {
   requestId: "0x0a1b",
   url: "https://wallet.zk.money/pay/someone#oWFhAQ",
-  amount: 0,
+  amountAtomic: "0",
+  tokenDecimals: 18,
   expiresAt: 0,
 }
 let requests = 0

@@ -109,7 +109,7 @@ export class MigrationRelayer {
     while (Date.now() < end) {
       if (this.worker.exitCode != null)
         throw new Error(`Relayer exited with ${this.worker.exitCode}`)
-      const status = JSON.parse(await readFile(this.statusPath, "utf8").catch(() => "{}"))
+      const status = JSON.parse(await readFile(this.statusPath, "utf8"))
       if (status.ready) return
       await new Promise((done) => setTimeout(done, 200))
     }

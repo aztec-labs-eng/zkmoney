@@ -62,7 +62,7 @@ describe("useRegistrationSpeed", () => {
   const quoting = (load: () => Promise<FasterWithdrawalQuote>) => {
     void openTestSession({
       wallet: {},
-      fasterOffer: fasterOffers(testQuery(), load, () => Date.now()),
+      fasterOffer: fasterOffers(testQuery(), {}, load, () => Date.now()),
     })
   }
   const render = (props: Partial<Parameters<typeof useRegistrationSpeed>[1]>) =>

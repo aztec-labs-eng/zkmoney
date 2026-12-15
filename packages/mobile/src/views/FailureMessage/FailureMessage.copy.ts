@@ -5,6 +5,8 @@ export const copy: FailureCopy = {
   byCode: {
     "config.invalid": "The app's settings are wrong.",
     "wallet.notReady": "The wallet is still starting. Try again in a moment.",
+    // The page took the request and went away before it answered, so it may still finish.
+    "wallet.lost": "It's still pending. Wait for it to finish before you try again.",
     "account.unlockFailed": "That passkey couldn't sign in.",
     "tx.failed": "The payment didn't go through.",
     "operation.running": "Another payment is on its way. Wait for it to finish.",
@@ -12,6 +14,8 @@ export const copy: FailureCopy = {
     "passkey.none": "There's no zk.money passkey on this phone.",
     "passkey.noScreenLock":
       "This phone has no screen lock, which a passkey needs. Set one in Settings, then try again.",
+    "passkey.unverified":
+      "This iPhone hasn't confirmed that zk.money can use your passkey yet. Try again later.",
     "contact.unregistered": "No account uses that @tag.",
     // Proposed copy, pending review: the web wallet's words for a payee who has not upgraded.
     "contact.notUpgraded": "They haven't upgraded yet. Try again once they do.",

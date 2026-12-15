@@ -1,0 +1,25 @@
+# Sandbox troubleshooting
+
+Many sandbox failures show as silence: the wallet accepts an action and nothing arrives. Match the symptom here before you change code.
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| "Couldn't claim your tag. Bad Gateway"; vite logs `http proxy error: /domain/sign … ECONNREFUSED` | the dev server started without `ACCOUNT_SERVICE_TARGET`, so the proxy targets 8060 | restart it with the command in [Bring-up and ports](stack.md#bring-up-and-ports) |
+| `fund:sipa` keeps sending empty txs and the wallet never credits | funded an address the wallet isn't waiting on | fund the address from the wallet's copy button |
+| Deposit accepted, never credited; resolver logs `broadcast failed … Insufficient fee payer balance` | the resolver's L2 account ran out of fee juice | `pnpm --filter @obsidion/sandbox-env oxide:sandbox:fund-resolver` |
+| Registration deposit stuck "Waiting to be swept"; relayer logs `deposit_sweep_deferred` / `gas_estimate_failed` | the claim expired (`RegistrationController__TermsExpired()`); the ticker runs the chain clock fast | claims are signed with a 24h window (`OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS`); on an older stack, restart and onboard again |
+| The wallet refuses to prove a refund (stub circuit) | refund circuits not extracted | [Rebuild after switching branches](stack.md#rebuild-after-switching-branches), step 3 |
+| Blank page, or a `SyntaxError` / "sourcemap points to missing source files" | stale `dist` from another branch or pin | [Rebuild after switching branches](stack.md#rebuild-after-switching-branches) |
+| Nothing on 5070; `servers.log` says `all mode requires OXIDE_RESOLVER_REDIS_URL` | no redis | start Docker; the launcher runs redis from `packages/tooling/sandbox-env/resolver-service/docker-compose.yml` |
+| `servers.log` says `error: unknown option '--env-registry'` | `oxide-relayer/run.sh` drifted from the relayer CLI | rename the flag in `run.sh`; see `packages/backend/oxide-relayer/src/cli/options.ts` |
+| `fund:sipa` errors `at/below deposit fee` | amount under the 0.25 DAI fee | raise `--amount`, or pass `--allowBelowFee` |
+| `no wallet is registered as "<tag>.sandbox.oxide"` | tag never claimed, or a different handle | check the handle, or pass `--sipa <address>` |
+| Withdrawal burns, nothing lands on L1; relayer logs `l1_operation_deferred` (`evaluation_error` / `unprofitable`) | stack deployed before the relayer price-feed etch | start a fresh chain (`pnpm sandbox:down --wipe && pnpm sandbox:up`), or run the escrow by hand ([swap-on-withdraw](wallet-flows.md#worked-example-swap-on-withdraw)) |
+| Deposits and messages hang with no error | nothing produces L2 blocks | `pnpm --filter @obsidion/sandbox-env sandbox:drive-blocks` (`AZTEC_NODE_URL=http://localhost:8081` for rollup 2) |
+| Onboarding reverts `AA23` | anvil without the P256 precompile | restart anvil with `--odyssey` (Foundry ≤1.3) or `--hardfork osaka` |
+| Services point at dead contracts after a chain restart | stale generated manifest | start a fresh chain (`pnpm sandbox:down --wipe && pnpm sandbox:up`) |
+| After login to a v5 source, `Failed to fetch dynamically imported module` for `generations/v5/index.js`; vite warned `The Aztec v5 source generation is not built` | no v5 bundle in this checkout, so the dev server returns the HTML page for the import | fetch or build the bundle, then restart the dev server with `REQUIRE_SOURCE_GENERATIONS=true` (it reads the bundle only at startup); see [Local migration setup](migration.md#local-migration-setup) |
+| The public URL answers `Blocked request. This host ("…") is not allowed` | `SANDBOX_PUBLIC_ORIGIN` is unset or names another host | [Serve the wallet at a public URL](public-url.md), step 2 |
+| At the public URL, passkey creation fails with `SecurityError` about the RP ID | the page is open at a host other than `SANDBOX_PUBLIC_ORIGIN`, such as `localhost` | open the URL `SANDBOX_PUBLIC_ORIGIN` names |
+| With `SANDBOX_PUBLIC_ORIGIN` set, the dev server stops with `VITE_PASSKEY_RP_ID "…" conflicts with local: expected localhost` | passkey-web's `dist` predates the local RP rule; the vite config loads it once per process | `pnpm build:passkey-web`, then stop the dev server and start it again |
+| `oxide:sandbox:deploy` fails `ERR_MODULE_NOT_FOUND` for `noir-contracts.js/dest/Broadcaster.js` | the generated Oxide bindings are absent; `build:tooling` does not build them | `pnpm sandbox:up`, whose step 3 builds them |

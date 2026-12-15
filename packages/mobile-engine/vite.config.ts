@@ -53,7 +53,7 @@ const passkeyRpId = (mode: string) =>
   selectWebPasskeyRpId(loadEnv(mode, import.meta.dirname, "VITE_"))
 
 // The usage proxy the build reports to: the one of its tier (VITE_METRICS_ENVIRONMENT), whose origin
-// the page names, since it posts from its own (docs/mobile/README.md#usage-data-and-error-reports).
+// the page names, since it posts from its own (internal-docs/mobile/README.md#usage-data-and-error-reports).
 function checkUsageUrl(mode: string, command: string) {
   const { analyticsUrl } = metricsBuildTarget(
     loadEnv(mode, import.meta.dirname, "VITE_"),
@@ -66,7 +66,7 @@ function checkUsageUrl(mode: string, command: string) {
     )
 }
 
-// The app reads this file from its bundle to ask a passkey (docs/mobile/README.md#signing-in).
+// The app reads this file from its bundle to ask a passkey (internal-docs/mobile/README.md#signing-in).
 function passkeyRequestAsset(rpId: string): Plugin {
   return {
     name: "passkey-request-asset",
@@ -82,7 +82,7 @@ function passkeyRequestAsset(rpId: string): Plugin {
 }
 
 // The app's native module reads this file to know which requests may ask for a signature
-// (docs/mobile/README.md#signing-a-payment).
+// (internal-docs/mobile/README.md#signing-a-payment).
 const signingPolicyAsset: Plugin = {
   name: "signing-policy-asset",
   apply: "build",
@@ -101,7 +101,7 @@ export default defineConfig(({ command, mode }) => {
     define: {
       // Aztec reads the log level when its modules load.
       "process.env.LOG_LEVEL": JSON.stringify(process.env.PXE_LOG_LEVEL ?? "info"),
-      // The kv-store patch's test switch (docs/conventions/dependency-patches.md), off in this bundle.
+      // The kv-store patch's test switch (internal-docs/conventions/dependency-patches.md), off in this bundle.
       "globalThis.__KV_SKIP_VALUE_HASH": "false",
       "__PAGE_BUILD__": JSON.stringify(`${new Date().toISOString().slice(0, 16)}Z`),
       // The page asks the app for the native prover of its own Aztec version.

@@ -3,6 +3,7 @@ import { Network, createClassArtifactResolver } from "@obsidion/sdk"
 import {
   assertProfilePolicy,
   createArtifactCatalog,
+  loadWalletFeatures,
   parseNetwork,
   retiredRollupNodes,
   resolveWalletProfile,
@@ -10,6 +11,8 @@ import {
   type WalletSourceRollup,
   type WalletSourceRollupIssue,
   type Features,
+  type AssetWords,
+  type ConfigInvestPortal,
   type ConfigVersion,
   type HoldingWords,
   type WalletProfileBoot,
@@ -28,7 +31,6 @@ import { CLAIM_FPC_FUNDING, l1ChainIdForNetwork, PASSKEY_RP_NAME } from "@obsidi
 import type { SavingsPortal } from "@obsidion/core/oxide"
 import type { ContractServiceOptions, OxideEnvProfile } from "@obsidion/core/types"
 import { assertHostProfileUrl } from "./hostProfileUrl"
-import { loadWalletFeatures } from "./walletFeatures"
 import { WalletError, type PredicateScreeningConfig } from "@obsidion/front-core"
 import type { Chain } from "viem/chains"
 import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
@@ -40,6 +42,9 @@ export type ProfileAsset = NonNullable<ConfigVersion["assets"]>[number]
 export type { HoldingWords }
 /** What the wallet calls each holding, by holding id. */
 export type HoldingCopy = Readonly<Record<string, HoldingWords>>
+export type { AssetWords }
+/** What the wallet calls each investing asset, by its id. */
+export type InvestCopy = Readonly<Record<string, AssetWords>>
 
 /** Who chose an endpoint's URL, and whether it normalizes to the build/profile default's. */
 export interface EndpointProvenance {
@@ -116,6 +121,8 @@ export type WebWalletConfig = {
    */
   claimFpcAddress?: string
   accountServiceUrl: string
+  /** Where DefiLlama's coins API answers: the same-origin proxy, which hides the viewer from it. */
+  pricesUrl: string
   /**
    * Skip the account-service bootstrap-key signature gate. Only valid against an
    * `IS_TEST_MODE=true` instance, whose gate is a pass-through. Defaults ON only
@@ -148,9 +155,19 @@ export type WebWalletConfig = {
    */
   holdings: readonly string[] | undefined
   /** What the profile says each portal is. Undefined: the manifest's features split the rows. */
-  portals: { main: readonly string[]; savings: readonly SavingsPortal[] } | undefined
+  portals:
+    | {
+        main: readonly string[]
+        savings: readonly SavingsPortal[]
+        invest?: readonly ConfigInvestPortal[]
+      }
+    | undefined
   /** Empty where the profile carries none. */
   holdingCopy: HoldingCopy
+  /** The investing assets the wallet shows, in order. Undefined: the profile lists none. */
+  invest: readonly string[] | undefined
+  /** Empty where the profile carries none. */
+  investCopy: InvestCopy
 }
 
 /**
@@ -187,10 +204,9 @@ function defaultEnclaveUrl(env: Record<string, string | undefined>, network: Net
 
 /**
  * Screening arms on the verification hash; the chain then becomes mandatory too. The API key is
- * optional: the AWS slot's same-origin `/svc/predicate` proxy injects it server-side, while a
- * direct dial (dev `.env.local`, the Vercel slot's pass-through rewrite) bakes it via
- * `VITE_PREDICATE_API_KEY`. A committed `VITE_PREDICATE_CHAIN`/`_BASE_URL` alone is inert, not a
- * misconfiguration. Predicate serves no CORS headers, so the default base is the same-origin
+ * optional. The deployed same-origin `/svc/predicate` proxy injects it server-side. Direct
+ * development calls read `VITE_PREDICATE_API_KEY`. A committed `VITE_PREDICATE_CHAIN`/`_BASE_URL`
+ * alone is inert. Predicate serves no CORS headers, so the default base is the same-origin
  * `/svc/predicate` proxy (vite dev/preview; the deployed slot's CDN behavior/rewrite — its
  * upstream is what picks the Predicate tier there). `VITE_PREDICATE_BASE_URL` overrides for a
  * direct dial.
@@ -307,6 +323,8 @@ export type BaseWebWalletConfig = Omit<
   | "holdings"
   | "portals"
   | "holdingCopy"
+  | "invest"
+  | "investCopy"
 >
 
 export function loadConfig(
@@ -334,6 +352,7 @@ export function loadConfig(
     // Same-origin dev-server proxy (vite.config.ts) — browsers refuse the raw
     // 5060 port (SIP, restricted).
     accountServiceUrl: "/svc/account",
+    pricesUrl: "/svc/prices",
     accountServiceTestMode: resolveAccountServiceTestMode(env, network),
     enclaveUrl: defaultEnclaveUrl(env, network),
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",
@@ -465,6 +484,8 @@ function mergeProfileConfig(
     holdings: boot.version.holdings,
     portals: boot.version.portals,
     holdingCopy: boot.version.holdingCopy ?? {},
+    invest: boot.version.invest,
+    investCopy: boot.version.investCopy ?? {},
   }
 }
 

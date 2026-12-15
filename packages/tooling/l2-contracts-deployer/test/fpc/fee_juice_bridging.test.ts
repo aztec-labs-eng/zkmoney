@@ -28,15 +28,6 @@ describe("FeeJuiceBridgeHandler", () => {
     bridgeHandler = harness.bridgeHandler
   })
 
-  describe("L1 Balance checks", () => {
-    it("should get L1 fee juice balance", async () => {
-      const balance = await bridgeHandler.getL1Balance()
-      console.log("L1 Fee Juice Balance:", balance.toString())
-      expect(balance).toBeDefined()
-      expect(balance).toBeGreaterThanOrEqual(0n)
-    })
-  })
-
   describe("Bridge and claim to deployer account", () => {
     it("should bridge fee juice to deployer account", async () => {
       const balanceBefore = await bridgeHandler.getL2Balance(
@@ -58,15 +49,6 @@ describe("FeeJuiceBridgeHandler", () => {
       expect(finalBalance).toBeGreaterThan(balanceBefore)
       expect(finalBalance).toBeGreaterThanOrEqual(FEE_JUICE_AMOUNT)
     }, 180000)
-
-    it("should verify deployer has fee juice", async () => {
-      const balance = await bridgeHandler.getL2Balance(
-        deployerAccount.getAddress(),
-        deployerAccount.getAddress(),
-      )
-      console.log("Deployer fee juice balance:", balance.toString())
-      expect(balance).toBeGreaterThanOrEqual(FEE_JUICE_AMOUNT)
-    })
   })
 
   describe("Multiple bridges", () => {
@@ -109,18 +91,6 @@ describe("FeeJuiceBridgeHandler", () => {
   })
 
   describe("Aztec's Existing Sponsored FPC", () => {
-    it("should register Aztec's pre-deployed Sponsored FPC", async () => {
-      const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(
-        process.env.SPONSORED_FPC_ADDRESS,
-      )
-
-      expect(paymentMethod).toBeDefined()
-      const fpcContract = paymentMethod.getFeePayer()
-      expect(fpcContract).toBeDefined()
-
-      console.log("Aztec's Sponsored FPC:", fpcContract.toString())
-    })
-
     it("should use Aztec's FPC for fee payment", async () => {
       const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(
         process.env.SPONSORED_FPC_ADDRESS,

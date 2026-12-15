@@ -13,7 +13,6 @@ import {
   type PlatformL1Wallet,
 } from "@obsidion/front-core"
 import {
-  AmbiguousPasskeyError,
   bytesToBase64Url,
   currentDevicePosture,
   passkeysSupported,
@@ -22,16 +21,12 @@ import {
   inAppBrowserRefusal,
   isBlockedPromptError,
   isPasskeyCancelled,
-  isPasskeyPolicyError,
   isPhysicalOnly,
-  LaptopPasskeyRefusedError,
   mayStartLaptopCeremony,
-  NoPrfError,
-  NoWalletForPasskeyError,
   isNoCredentialError,
   passkeyExtensionFor,
   passkeyWritten,
-  PhoneUnreachableError,
+  phoneUnreachable,
   providerNameFor,
   routeForChoice,
   signInKeyChoices,
@@ -50,20 +45,15 @@ import { errorMessage } from "../errors/catalog"
 import { reportEnv } from "../errors/errorModal"
 import { sendErrorReport } from "../errors/shareErrorReport"
 import { noteBackupSignIn, type BackupSignInFacts } from "../telemetry/backupSignIn"
-import { PasskeyMismatchError } from "../platform/auth/passkeyMismatch"
 import { PHONE_CREATION, signUpSheetOptions } from "../platform/auth/signUpSheetOptions"
 import { desktopBridgeChannel, injectedWalletChannel } from "../session/l1ExitChannels"
-import {
-  backupRefusal,
-  sameManagerRefused,
-  securityKeyWithoutPrf,
-} from "../platform/auth/backupCreation"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
 import type { BrowserHost } from "../platform/browserPlatform"
 import { clearSessionEverywhere, NO_SESSION } from "../platform/storage/activeStorage"
 import { stageDeviceKeys } from "../platform/storage/deviceKeys"
 import { platformStorage } from "../platform/storage/platformStorage"
 import { leavePage } from "../platform/storage/pageExit"
+import { tabStash } from "../platform/storage/tabStash"
 import type { Analytics } from "../lib/analytics"
 import { backupPasskeyOutcomeFor } from "../lib/backupPasskeyTelemetry"
 import { enteredIdentity, saveIdentity } from "../session/account"
@@ -90,19 +80,15 @@ export function browserHost(
     passkey: {
       unprobed: { reach: "unknown", creation: PHONE_CREATION },
       mayStartLaptopCeremony,
-      phoneUnreachable: () => new PhoneUnreachableError(),
+      phoneUnreachable: () => phoneUnreachable(),
       routeForChoice,
       // Only the ticket sheet's pick is re-checked, and a pick never is the phone's link, whose
       // Continue starts nothing: a phone the gate finds out of reach must not pass as one.
       sheetOptions: (input) => signUpSheetOptions({ ...input, phoneLink: false }),
       isCancelled: (error) => isPasskeyCancelled(error),
-      isRefusal: (error): error is Error => isPasskeyPolicyError(error),
       passkeyTelemetry: { begin: (context) => analytics.passkeys.tracker.begin(context) },
       backupPasskeyOutcomeFor: (error) => backupPasskeyOutcomeFor(error),
       written: (error) => passkeyWritten(error),
-      backupRefusal: (error) => backupRefusal(error),
-      securityKeyWithoutPrf: (error) => securityKeyWithoutPrf(error),
-      sameManagerRefused: (error) => sameManagerRefused(error),
       base64Url: (bytes) => bytesToBase64Url(bytes),
       rename: (rpId, userHandle, name) => renamePasskey(rpId, base64UrlToBytes(userHandle), name),
       providerName: (aaguid) => providerNameFor(aaguid),
@@ -111,14 +97,10 @@ export function browserHost(
       onWindows: () => currentUserAgentInfoSync().osFamily === "windows",
       extension: () => passkeyExtensionFor(),
       macCopyMayBeWrong: (answer) => currentMacCopyMayBeWrong(answer),
-      inAppRefusal: (error) => inAppBrowserRefusal(error),
+      inAppRefusal: (error) =>
+        inAppBrowserRefusal(error, analytics.passkeys.tracker.platformAuthenticator()),
       blockedPrompt: (error) => isBlockedPromptError(error),
-      noPrfManager: (error) => (error instanceof NoPrfError ? error.manager : undefined),
-      appleRefusedHere: (error) =>
-        error instanceof LaptopPasskeyRefusedError && error.appleRefusedHere,
       keyChoices: (keys) => signInKeyChoices(keys),
-      ambiguousPasskey: () => new AmbiguousPasskeyError(),
-      noWalletForPasskey: () => new NoWalletForPasskeyError(),
       noCredential: (error) => isNoCredentialError(error),
       onPhone: () => currentDevicePosture() === "phone",
       supported: () => passkeysSupported(),
@@ -139,7 +121,13 @@ export function browserHost(
       enteredIdentity: (identity, passkeyMap, rpId) => enteredIdentity(identity, passkeyMap, rpId),
       reloadIfSessionSwitched: (session, l2Address) => reloadIfSessionSwitched(session, l2Address),
     },
-    navigation: { leavePage: () => leavePage("/claim"), leaveTo: (path) => leavePage(path) },
+    navigation: {
+      leavePage: () => {
+        tabStash.set("webwallet.loggingOut", "")
+        return leavePage("/claim")
+      },
+      leaveTo: (path) => leavePage(path),
+    },
     storage: platformStorage,
     errors: {
       logoutFailed: (error, retry) =>
@@ -148,7 +136,7 @@ export function browserHost(
           "identity:logout",
           retry ? { retry: { label: logoutCopy.retry, run: retry } } : {},
         ),
-      passkeyMismatch: () => new PasskeyMismatchError(),
+      passkeyMismatch: () => new WalletError("passkey.claimMismatch"),
       report,
       send: ({ passkeyError, ...report }) =>
         sendErrorReport(

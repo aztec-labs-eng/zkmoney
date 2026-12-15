@@ -11,7 +11,7 @@ import {
   upgradeStopText,
 } from "../../src/migration/upgradeCopy"
 import { errorCopy } from "../../src/cutover/cutoverCopy"
-import catalogCopy from "../../src/errorCatalog.copy"
+import { codeCopy } from "../../src/errorCatalog"
 
 describe("recipientNotUpgradedCopy.payHint", () => {
   it("names the recipient by tag", () => {
@@ -35,7 +35,8 @@ describe("a halted upgrade", () => {
   it.each([
     { halt: "reverted" },
     { halt: "recipient", fundsSent: true },
-    { halt: "account", fundsSent: true },
+    { halt: "submission", fundsSent: true },
+    { halt: "account", bootstrapTx: "0x1" },
   ] as const)("asks for a report, not another try, once it cannot go on: %o", (stop) => {
     const record = stopped(stop)
     const text = upgradeStopText(record, hardHalt(record))
@@ -50,17 +51,24 @@ describe("a halted upgrade", () => {
       upgradeStopText(stopped({ stale: true }), false),
     )
     expect(continueLabel(record)).toBe(continueLabel(stopped({})))
+    const moved = stopped({ halt: "account", fundsSent: true, allowance: "registered" })
+    expect(reopenScreen(moved, hardHalt(moved))).toBe("finish")
   })
 })
 
 describe("a waiting upgrade", () => {
-  it("says why it waits, in the subsidy's words", () => {
-    const record = stopped({
-      phase: "waiting",
-      waitReason: ["migration.priceStale", "migration.subsidyLow"],
-    })
-    expect(upgradePhaseText(record)).toBe(
-      [catalogCopy["migration.priceStale"], catalogCopy["migration.subsidyLow"]].join(" "),
+  it("reads each code as codeCopy gives it, pieces included, and skips a code with no words", () => {
+    const text = upgradePhaseText(
+      stopped({
+        phase: "waiting",
+        waitReason: ["migration.priceStale", "passkey.phoneUnreachable", "passkey.setUnread"],
+      }),
+    )
+    expect(text).toBe(
+      [
+        codeCopy({ code: "migration.priceStale" }),
+        codeCopy({ code: "passkey.phoneUnreachable" }),
+      ].join(" "),
     )
   })
 

@@ -1,7 +1,7 @@
 package money.zk.walletengine
 
 /**
- * The link the phone opened the app with, held for the wallet page (docs/mobile/android.md,
+ * The link the phone opened the app with, held for the wallet page (internal-docs/mobile/android.md,
  * "Links"). A paylink's fragment is a bearer secret, so a link goes from here to the page or to the
  * browser, and never to JavaScript or a log. It holds the link that arrived last until the page
  * answers it, and then the link the page answered until the app is done with it, so a page that

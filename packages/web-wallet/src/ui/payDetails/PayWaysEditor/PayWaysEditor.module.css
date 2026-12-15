@@ -1,0 +1,54 @@
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-20);
+}
+/* A 32px tile holds its label and description with no gap between them. */
+.editor :global(.zkm-settings-row--described) {
+  row-gap: 0;
+  align-content: center;
+}
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+.detailText {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The side navigation's 44px brand tile, drawn at the 32px of the other tiles. */
+.brand {
+  display: flex;
+  flex: none;
+  width: 32px;
+  height: 32px;
+}
+.brand > * {
+  transform: scale(0.7273);
+  transform-origin: top left;
+}
+.actions {
+  display: flex;
+  gap: var(--space-20);
+}
+.actions > * {
+  flex: 1;
+}
+/* A saved way's edit, then its check. */
+.trailing {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+}
+.trailing .edit {
+  height: 32px;
+  padding: 0 var(--space-4);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--text-muted);
+}

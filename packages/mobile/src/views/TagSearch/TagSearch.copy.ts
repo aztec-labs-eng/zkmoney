@@ -4,7 +4,10 @@ export const copy = {
   placeholder: "Search @tag",
   lookingUp: "Looking up…",
   found: { subtitle: "zk.money", aside: "Not a contact", open: "Open @{tag}" },
-  notFound: { title: "User not found", lead: "To find a user type full @tag" },
+  notFound: {
+    title: "No one found with @{tag}",
+    lead: "Check the spelling, since a @tag must match exactly.",
+  },
   // Proposed copy, pending review: the web wallet's words for a payee who has not upgraded.
   notUpgraded: {
     title: "@{tag} hasn't upgraded yet",

@@ -6,5 +6,5 @@ export default {
   current: "Your current passkey",
   unregistered: "Keys appear once the account is registered.",
   cancelled: "Cancelled",
-  add: "Add a backup passkey",
+  add: "Add backup passkey",
 } as const

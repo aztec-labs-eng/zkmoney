@@ -24,6 +24,7 @@ jobs:
         include:
           - { kind: preview }
           - { kind: prod-preview }
+          - { kind: dev-preview }
     uses: ./.github/workflows/cleanup-preview-app.yml
     with:
       kind: ${{ matrix.kind }}

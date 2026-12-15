@@ -34,17 +34,17 @@ import { useSession } from "../../session/session"
 import { ChainIcon } from "../parts/ChainIcon/ChainIcon"
 import backupFunding from "@obsidion/wallet-features/withdraw/backupFunding.copy"
 import { migrationAmounts } from "@obsidion/front-core"
-import { TabLine } from "../operations/TabLine"
 import { waitingNote } from "@obsidion/wallet-features/withdraw/waitingNote"
 import {
   WITHDRAWAL_RECEIVE_ASSETS,
   withdrawalReceiveAsset,
 } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import { receiveAssetIcon } from "./withdrawAssetIcons/withdrawAssetIcons"
+import { bridgeTokenLabel } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { l2TxUrl, originAddressUrl } from "../../lib/explorer"
 import rowCopy from "../parts/ActivityRow.copy"
 import { l1Links, whenLabel } from "../parts/detailRows"
-import copy from "./WithdrawalDetailModal.copy"
+import copy from "@obsidion/wallet-features/withdraw/WithdrawalDetailModal.copy"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import { fmt } from "../../lib/fmt"
 import { tokenAmount, usdFigure } from "../parts/format"
@@ -93,30 +93,33 @@ export function withdrawalStatus(
     return { ...status, label: WITHDRAWAL_PHASE_COPY.submitting.proving ?? status.label }
   }
   if (record.phase === "finalizing_l1" && record.finalizeTxHash) {
-    return { ...status, label: "Waiting for your finalization" }
+    return { ...status, label: copy.waiting.finalization }
   }
   // The shared table names Ethereum; a bridge-out is released toward its destination.
   if (record.bridgeOut && RELEASING_PHASES.has(record.phase)) {
     return { ...status, label: fmt(copy.releasingTo, { chain: record.bridgeOut.chainName }) }
   }
   if (record.phase === "swapping" && record.swapExecuteTxHash) {
-    return { ...status, label: "Waiting for your swap" }
+    return { ...status, label: copy.waiting.swap }
   }
   if (record.phase === "recoverable" && record.recoveryTxHash) {
-    return { ...status, label: "Waiting for your recovery", badge: "pending" }
+    return { ...status, label: copy.waiting.recovery, badge: "pending" }
   }
   return status
 }
 
 /**
- * The row's and the sheet's figure, in dollars like the balance: the burn, or a backup passkey
- * add's fee, which the burn overstates by the hold sent on top.
+ * The row's and the sheet's figure, in dollars like the balance: the burn, or what it cost where
+ * the burn overstates that by money sent back, as a backup passkey add's hold or a registration's
+ * return. `cost` is in base units.
  */
 export function withdrawalHeroAmount(
   record: Pick<WithdrawalRecord, "amount" | "tokenDecimals">,
-  fee?: BackupFee,
+  cost?: bigint,
 ): string {
-  return `-${usdFigure(fee ? formatUnits(fee.amount, record.tokenDecimals) : record.amount)}`
+  return `-${usdFigure(
+    cost === undefined ? record.amount : formatUnits(cost, record.tokenDecimals),
+  )}`
 }
 
 export function WithdrawalDetailModal({
@@ -181,6 +184,8 @@ export function WithdrawalDetailModal({
   const tokenOption = swapOption ?? WITHDRAWAL_RECEIVE_ASSETS.find((o) => o.symbol === burnedSymbol)
   // The Token row: the burned coin, then what the recipient receives where that differs.
   const receivedSymbol = tokenOption?.symbol ?? burnedSymbol
+  const landedLabel = (symbol: string) =>
+    bridgeTokenLabel(config, "out", record.bridgeOut?.chainId, symbol)
   const burned = WITHDRAWAL_RECEIVE_ASSETS.find((o) => o.symbol === burnedSymbol)
   const burnedIcon = burned && receiveAssetIcon(burned.id)
   const burnedHop = {
@@ -211,9 +216,9 @@ export function WithdrawalDetailModal({
     ? originAddressUrl(bridgeOut.chainId, record.recipient)
     : l1AddressUrl(record.recipient)
   const recipientAlias = registration
-    ? "Registration address"
+    ? copy.recipientAlias.registration
     : backup
-    ? "Backup passkey deposit address"
+    ? copy.recipientAlias.backup
     : record.recipientAlias
 
   // Where the burn went and what it moved.
@@ -258,7 +263,7 @@ export function WithdrawalDetailModal({
                 : [
                     burnedHop,
                     {
-                      label: receivedSymbol,
+                      label: landedLabel(receivedSymbol),
                       icon: tokenOption && (
                         <img src={receiveAssetIcon(tokenOption.id)} alt="" width={16} height={16} />
                       ),
@@ -337,12 +342,12 @@ export function WithdrawalDetailModal({
       variant="create"
       label={
         registration
-          ? "Registration details"
+          ? copy.titles.registration
           : backup
           ? backupFundingTitle({ recovery, added }, rowCopy.counterparty.backupPasskeyFee)
           : record.source === "paylink"
-          ? "Paylink withdrawal details"
-          : "Withdrawal details"
+          ? copy.titles.paylink
+          : copy.titles.withdrawal
       }
       className="ww-sheet ww-sheet--detail"
       onClose={onClose}
@@ -418,7 +423,8 @@ export function WithdrawalDetailModal({
               <DepositFact label={copy.facts.arrivesAsGas}>
                 <b>
                   {usdFigure(swap.gas.daiDisplay)}
-                  {swap.gas.ethOutDisplay && ` ≈ ${tokenAmount(swap.gas.ethOutDisplay)} ETH`}
+                  {swap.gas.ethOutDisplay &&
+                    fmt(copy.ethOut, { amount: tokenAmount(swap.gas.ethOutDisplay) })}
                 </b>
               </DepositFact>
             )}
@@ -475,7 +481,7 @@ export function WithdrawalDetailModal({
                   }
                 >
                   <b>
-                    {tokenAmount(estimate.outDisplay)} {swapOption.symbol}
+                    {tokenAmount(estimate.outDisplay)} {landedLabel(swapOption.symbol)}
                   </b>
                 </DepositFact>
               </>
@@ -485,10 +491,9 @@ export function WithdrawalDetailModal({
       </div>
 
       {note && <p className="ww-sheet__note">{note}</p>}
-      <TabLine operationId={record.operationId} />
       {onCheckAgain && (
         <PrimaryGradientButton
-          title="Check again"
+          title={copy.checkAgain}
           buttonStyle={exit ? "secondary" : undefined}
           onClick={onCheckAgain}
         />

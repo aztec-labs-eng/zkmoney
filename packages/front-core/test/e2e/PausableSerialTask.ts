@@ -22,7 +22,8 @@ export class PausableSerialTask {
       if (this.paused) return
       await this.task()
     })
-    this.tail = run.catch(() => {})
+    // `run` hands its failure to the caller; the tail only orders the next run after it.
+    this.tail = Promise.allSettled([run]).then(() => undefined)
     return run
   }
 

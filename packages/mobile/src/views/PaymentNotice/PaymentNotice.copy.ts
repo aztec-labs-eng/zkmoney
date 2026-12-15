@@ -1,6 +1,8 @@
+import { copy as paymentCopy } from "../../logic/payment/payment.copy.ts"
+
 /** `{amount}` is dollars and `{tag}` a tag with its @, or a withdrawal's short address. */
 export const copy = {
-  beat: { proving: "Proving privately…", sending: "Sending…" },
+  beat: { proving: paymentCopy.beat.proving, sending: "Sending…" },
   sent: "Sent to {tag}",
   sentBody: "On its way.",
   /** Five minutes passed with no block and no drop, and the page still watches the payment. */
@@ -14,6 +16,17 @@ export const copy = {
   droppedLink: "Your {amount} paylink wasn't created.",
   droppedBody: "zk.money restarted before it could complete. Your money stays on your account.",
   tryAgain: "Try again",
+  /**
+   * A move to or from Savings, beyond the frames, which draw none. While it runs, it shows the move
+   * sheet's words for it.
+   */
+  move: {
+    running: "Moving {amount}",
+    sent: { in: "On its way to Savings", out: "On its way to Wallet" },
+    unconfirmed: "Your move is not confirmed yet. New payments wait until it does.",
+    failed: "The move didn't go through.",
+    dropped: "Your {amount} move wasn't made.",
+  },
   /** A paylink's claim. `{tag}` is its sender, with the @. */
   claim: {
     running: "Claiming {amount} from {tag}",

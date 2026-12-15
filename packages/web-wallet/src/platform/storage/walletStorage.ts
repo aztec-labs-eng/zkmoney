@@ -292,7 +292,7 @@ function commitEntry(entry: Entry): Promise<void> {
   return settled
 }
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
+// eslint-disable-next-line no-restricted-syntax, local/listener-set -- ZKM-1625
 const commitListeners = new Set<(ops: readonly WalletOp[]) => void>()
 
 function background(ops: readonly WalletOp[]): void {
@@ -430,6 +430,7 @@ export const opfsBackend: DatabaseBackend = {
   getMany: async (keys) => openDb().getMany(keys),
   range: async (prefix, opts) => openDb().range(prefix, opts),
   apply: async (ops) => enqueue(ops),
+  durable: walletStoreIsPersistent,
 }
 
 /** Reads of other databases in flight, by store generation and key. */

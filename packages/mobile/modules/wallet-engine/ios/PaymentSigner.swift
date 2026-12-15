@@ -2,7 +2,7 @@ import ExpoModulesCore
 import UIKit
 
 /// Has the passkey that signed in sign a transaction's hash for the page, once for each payment
-/// the user confirms (docs/mobile/README.md, "Signing a payment").
+/// the user confirms (internal-docs/mobile/README.md, "Signing a payment").
 @MainActor
 final class PaymentSigner {
   /// The passkey that signed in. The page never names one.

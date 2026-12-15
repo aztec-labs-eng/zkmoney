@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Files each test that failed on main in Linear, assigned to the person responsible for the
- * commit's PR, and pings them in #obsidion-ci (docs/conventions/test-all.md#flaky-tests). ci3.yml
+ * commit's PR, and pings them in #obsidion-ci (internal-docs/conventions/test-all.md#flaky-tests). ci3.yml
  * runs one main run at a time, so two filers never race. It fails the job when it cannot file or
  * ping, so a broken filer shows.
  */

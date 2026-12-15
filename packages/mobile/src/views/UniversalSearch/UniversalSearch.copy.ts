@@ -2,6 +2,8 @@
 export const copy = {
   sendToL1Wallet: "Send {amount} to {name}",
   withdrawToL1Wallet: "Withdraw {amount} to {name}",
+  /** Proposed: a typed withdrawal without an amount, which the pay sheet asks for next. */
+  withdrawTo: "Withdraw to {name}",
   /** Proposed: a pasted paylink, which opens its claim sheet. */
   paylink: "View paylink",
   /** The cross that empties the field. */

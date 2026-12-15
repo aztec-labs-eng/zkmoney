@@ -7,7 +7,7 @@ import org.json.JSONObject
 
 /**
  * What the app asks a passkey with, read from the `passkey.json` that the page's build writes
- * beside the page (docs/mobile/README.md, "Signing in").
+ * beside the page (internal-docs/mobile/README.md, "Signing in").
  */
 internal class PasskeyRequest(
   val rpId: String,

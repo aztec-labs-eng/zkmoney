@@ -40,7 +40,7 @@ describe("funding", () => {
       expect(result).toMatchObject({ discovered: 1, active: 1 })
       expect(await w.get(sipa.address)).toMatchObject({
         phase: "sweeping",
-        amount: "5",
+        amountAtomic: "5000000",
         tokenAddress: USDC,
         tokenSymbol: "USDC",
         tokenDecimals: 6,
@@ -92,7 +92,7 @@ describe("funding", () => {
 
     expect(await w.get(sipa.address)).toMatchObject({
       phase: "recoverable",
-      amount: "0.5",
+      amountAtomic: "500000",
       tokenAddress: USDC,
       tokenSymbol: "USDC",
     })
@@ -136,7 +136,7 @@ describe("funding", () => {
 
       expect(await w.get(sipa.address)).toMatchObject({
         phase: settled ? "claimed" : "pendingClaim",
-        amount: "4",
+        amountAtomic: "4000000000000000000",
         tokenAddress: DAI,
         tokenSymbol: "DAI",
         tokenDecimals: 18,
@@ -154,7 +154,7 @@ describe("funding", () => {
       phase: "claimed",
       claimedInboxIndexes: ["7"],
       netAmount: "990000",
-      amount: "0.99",
+      amountAtomic: "990000000000000000",
       fundingTxHash: `0x${"0f".repeat(32)}`,
       fundingFromAddress: TARGET,
       fundingTokenSymbol: "USDC",
@@ -219,8 +219,8 @@ describe("pricing", () => {
       fee: REGISTRATION_FEE.toString(),
     })
     expect(await w.get(b.address)).toMatchObject({ phase: "sweeping", fee: FEE.toString() })
-    // One cap read for the window, one inside the one fee read.
-    expect(w.l1.count({ fn: "TX_AMOUNT_CAP" })).toBe(2)
+    // One cap read for the window; the fee read reads only the row.
+    expect(w.l1.count({ fn: "TX_AMOUNT_CAP" })).toBe(1)
   })
 
   it.each([
@@ -265,7 +265,7 @@ describe("pricing", () => {
     expect(result).toMatchObject({ discovered: 1, failed: 0 })
     const record = (await w.get(sipa.address))!
     // An unread fee prices the window at zero, under which dust reads as sweepable.
-    expect(record).toMatchObject({ phase: "broadcast", amount: "0.0005" })
+    expect(record).toMatchObject({ phase: "broadcast", amountAtomic: "500000000000000" })
     expect(record.fee).toBeUndefined()
   })
 
@@ -277,7 +277,7 @@ describe("pricing", () => {
 
     await w.scan()
     const record = (await w.get(sipa.address))!
-    expect(record).toMatchObject({ phase: "broadcast", amount: "0.5" })
+    expect(record).toMatchObject({ phase: "broadcast", amountAtomic: "500000000000000000" })
     expect(record.fee).toBeUndefined()
 
     w.l1.failing = () => false
@@ -298,7 +298,10 @@ describe("pricing", () => {
 
     await w.scan({ registrationScheduleFor: () => null })
 
-    expect(await w.get(a.address)).toMatchObject({ phase: "recoverable", amount: "0.0005" })
+    expect(await w.get(a.address)).toMatchObject({
+      phase: "recoverable",
+      amountAtomic: "500000000000000",
+    })
   })
 
   it("recovers a registration SIPA no schedule can ever sweep", async () => {
@@ -315,7 +318,10 @@ describe("pricing", () => {
     const result = await w.scan({ registrationScheduleFor: () => "unsweepable" })
 
     expect(result).toMatchObject({ recoverable: 1 })
-    expect(await w.get(a.address)).toMatchObject({ phase: "recoverable", amount: "1" })
+    expect(await w.get(a.address)).toMatchObject({
+      phase: "recoverable",
+      amountAtomic: "1000000000000000000",
+    })
   })
 
   it("classifies a SIPA this wallet never registered on the fee alone", async () => {
@@ -348,12 +354,13 @@ describe("pricing", () => {
     const [a, b] = [await w.announced(1), await w.announced(2)]
     w.pay(a.address, 5n * FEE)
     w.pay(b.address, 5n * FEE)
-    let failures = 1
+    // The pass's prefetch reads the fee first, and fails; the first event's own read fails too.
+    let failures = 2
     w.l1.failing = (c) => c.fn === "rowFor" && failures-- > 0
 
     await w.scan()
 
-    expect(w.l1.count({ fn: "rowFor" })).toBe(2)
+    expect(w.l1.count({ fn: "rowFor" })).toBe(3)
     const fees = [(await w.get(a.address))?.fee, (await w.get(b.address))?.fee]
     expect(fees.sort()).toEqual([FEE.toString(), undefined])
   })
@@ -363,7 +370,7 @@ describe("exits", () => {
   it("settles a recoverable SIPA emptied without a sweep as recovered", async () => {
     const w = await pipelineWorld()
     const sipa = await w.announced(1)
-    await w.saved(sipa, { phase: "recoverable", startTime: 1, amount: "0.4" })
+    await w.saved(sipa, { phase: "recoverable", startTime: 1, amountAtomic: "400000000000000000" })
 
     await w.scan()
 
@@ -377,14 +384,14 @@ describe("exits", () => {
     const w = await pipelineWorld()
     const sipa = await w.announced(1)
     // A token fee priced on an earlier pass must not price the ETH.
-    await w.saved(sipa, { phase: "broadcast", startTime: 1, amount: "0", fee: "140" })
+    await w.saved(sipa, { phase: "broadcast", startTime: 1, amountAtomic: "0", fee: "140" })
     w.l1.setBalance(sipa.address, zeroAddress, 10n ** 16n)
 
     expect(await w.scan()).toMatchObject({ recoverable: 1 })
     const record = (await w.get(sipa.address))!
     expect(record).toMatchObject({
       phase: "recoverable",
-      amount: "0.01",
+      amountAtomic: "10000000000000000",
       tokenAddress: zeroAddress,
       tokenSymbol: "ETH",
       tokenDecimals: 18,
@@ -399,7 +406,7 @@ describe("exits", () => {
       phase: "claimed" as const,
       startTime: 1,
       endTime: 2,
-      amount: "14.75",
+      amountAtomic: "14750000000000000000",
       netAmount: "14750000000000000000",
       fee: "250000000000000000",
       tokenSymbol: "DAI",
@@ -418,7 +425,7 @@ describe("exits", () => {
   it("settles a SIPA its recovery emptied as recovered, stamping its tx", async () => {
     const w = await pipelineWorld()
     const sipa = await w.announced(1)
-    await w.saved(sipa, { phase: "sweeping", startTime: 1, amount: "15" })
+    await w.saved(sipa, { phase: "sweeping", startTime: 1, amountAtomic: "15000000000000000000" })
     w.pay(sipa.address, 15n * ONE)
     const recovery = w.l1.transfer(DAI, sipa.address, TARGET, 15n * ONE, w.l1.head - 10n)
 

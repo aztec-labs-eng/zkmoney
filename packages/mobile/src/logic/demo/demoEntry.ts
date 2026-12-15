@@ -4,31 +4,35 @@ import {
   type AppearanceChoice,
 } from "../appearance/appearance.ts"
 import type { EngineClient, UnlockMethod, WalletState } from "../engineClient/engineClient.ts"
-import type { WalletSheet } from "../walletFirst/walletFirst.ts"
+import type { WalletFirst } from "../walletFirst/walletFirst.ts"
 import { followSends, type Sends } from "../payment/sends.ts"
 import { createDemoEngineClient, type DemoClock } from "./demoEngine.ts"
 
-/** How the way in opens the demo: a hold on its sheet's head, or a link under its buttons. */
+/** How the way in opens the demo: a hold on its title, or a link under its buttons. */
 export type DemoEntry = { kind: "hold"; ms: number } | { kind: "link" }
 
 /**
- * The way in's entry to the demo, which the App Review notes describe: press and hold the sheet's
+ * The way in's entry to the demo, which the App Review notes describe: press and hold the welcome's
  * title for 2 seconds, then let go. `{ kind: "link" }` shows a Try the demo link in its place.
  */
 export const DEMO_ENTRY: DemoEntry = { kind: "hold", ms: 2_000 }
 
 /**
- * Every sheet the way in shows while nobody is signed in and no sign-in runs opens the demo: a
- * first run's, Welcome back, No wallet for this passkey and No zk.money passkey on this phone, so a
- * reviewer who tapped Log in first still finds it. A page that holds an account or runs a sign-in
- * never offers it, so the demo never takes an account's place. A page that hasn't posted its first
- * state counts as neither, though no sheet shows before it has.
+ * The welcome opens the demo while nobody is signed in and the app asks the phone for nothing: a
+ * first run's, Welcome back and Choose an account. So do the sheets that rise over it, No wallet for
+ * this passkey and No zk.money passkey on this phone among them, so a reviewer who tapped Log in
+ * first still finds it. A page that holds an account or runs a sign-in never offers it, so the demo
+ * never takes an account's place. Nor does a welcome that waits for the page's first state, which
+ * shows no title yet, or a first run held for a sign-up whose account the page opened, which the
+ * demo would drop.
  */
 export function offersDemo(
   state: WalletState | undefined,
-  sheet: WalletSheet | undefined,
+  { welcome, sheet }: Pick<WalletFirst, "welcome" | "sheet">,
 ): boolean {
-  return !!sheet && !state?.account && !state?.signIn
+  const held = welcome?.kind === "firstRun" && !!welcome.held
+  const shown = !!sheet || (!!welcome?.ready && !welcome.asking && !held)
+  return shown && !state?.account && !state?.signIn
 }
 
 /** What the app runs while the demo does, in place of the wallet page and the phone's look. */

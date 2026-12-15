@@ -205,7 +205,7 @@ export async function withClaimRetry<T>(
   }
 }
 
-/** The name-policy 409: the name is reserved by another user (registration-fee.md Campaign). */
+/** The name-policy 409: the name is reserved by another user. */
 export function isNameReserved(err: unknown): boolean {
   const data = accountServiceRefusal(err)
   return Number(data?.status) === 409 && data?.reason === "name_reserved"
@@ -515,6 +515,16 @@ export class AccountServiceClient {
     nameHash: Hex
   }): Promise<{ grantToken: string; expiresAt: number }> {
     return this.post("/domain/eligibility/grant", req)
+  }
+
+  /**
+   * POST /domain/eligibility/link — open; the paylink the signer of the campaign message holds, the
+   * same one each time, spending nothing, and `spent` when a proof of that signature was spent
+   * before. The plain signature is the credential. A signer off the list is refused with 404
+   * `past_user_not_listed`.
+   */
+  async pastUserLink(req: { signature: Hex }): Promise<{ link?: string; spent?: boolean }> {
+    return this.post("/domain/eligibility/link", req)
   }
 
   /** Existing status-only view for callers that do not need the simultaneous blocklist state. */

@@ -1,4 +1,5 @@
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { diagnosticText } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   ACROSS_INPUT_DECIMALS,
@@ -27,6 +28,7 @@ import { fillReader } from "../deposit/bridgeChains"
 /** A token a withdrawal can land on a bridge chain. */
 export interface BridgeOutTokenProfile {
   symbol: BridgeOutToken
+  label?: string
   address: string
 }
 
@@ -72,7 +74,7 @@ export interface BridgeOutChain {
   provider: BridgeOutProviderId
   l2Token: string
   chain: BridgeOutChainProfile
-  tokens: { symbol: BridgeOutToken; address: Address }[]
+  tokens: { symbol: BridgeOutToken; label?: string; address: Address }[]
 }
 
 /** The bridge-out providers a page can build, in the order their routes list. */
@@ -107,7 +109,11 @@ export function bridgeOutChains(
       chain,
       tokens: (chain.out ?? [])
         .filter((token) => acrossBridgeRoute(token.symbol, chain.chainId))
-        .map((token) => ({ symbol: token.symbol, address: token.address as Address })),
+        .map((token) => ({
+          symbol: token.symbol,
+          ...(token.label !== undefined && { label: token.label }),
+          address: token.address as Address,
+        })),
     }))
     .filter((route) => route.tokens.length > 0)
 }
@@ -130,7 +136,7 @@ export const isBridgeBelowFloor = (e: unknown): e is WalletError & { data: { flo
  * once oxide-client throws typed escrow-floor errors.
  */
 export function belowFloorCost(e: unknown): bigint | undefined {
-  const message = e instanceof Error ? e.message : ""
+  const message = e instanceof Error ? diagnosticText(e) : ""
   const tip = /^relayerTip \((\d+)\) must be below the escrow funding/.exec(message)?.[1]
   if (tip !== undefined) return BigInt(tip)
   const across =

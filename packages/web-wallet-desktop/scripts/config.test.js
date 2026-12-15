@@ -23,6 +23,7 @@ for (const [pageHostname, passkeyRpId] of [
     assert.equal(config.hostname, pageHostname)
     assert.equal(config.passkeyRpId, passkeyRpId)
     assert.equal(config.localPort, pageHostname === "localhost" ? 5173 : 0)
+    assert.ok(config.proxies["/svc/prices"], "a price read must reach a price source")
   })
 }
 test("refuses metadata without a page hostname", () => {
@@ -84,9 +85,9 @@ test("OBSIDION_ENCLAVE_TARGET retargets only a build that proxies the enclave", 
   }
 })
 
-for (const [pageHostname, passkeyRpId] of [
-  ["wallet.zk.money", "auth.zk.money"],
-  ["wallet.staging.zk.money", "staging.zk.money"],
+for (const [pageHostname, passkeyRpId, passkeyHostname] of [
+  ["wallet.zk.money", "auth.zk.money", "auth.zk.money"],
+  ["wallet.staging.zk.money", "staging.zk.money", undefined],
 ]) {
   test(`rebuilding ${pageHostname} for localhost preserves defaults and forwards local services`, async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "desktop-rebuild-"))
@@ -115,8 +116,10 @@ for (const [pageHostname, passkeyRpId] of [
       writeLauncherConfig(root)
       const hosted = loadConfig(root)
       assert.equal(hosted.hostname, pageHostname)
+      assert.equal(hosted.passkeyHostname, passkeyHostname)
       assert.deepEqual(hosted.proxies, {
         "/svc/predicate": `https://${pageHostname}/svc/predicate`,
+        "/svc/prices": `https://${pageHostname}/svc/prices`,
       })
 
       fs.writeFileSync(
@@ -127,6 +130,7 @@ for (const [pageHostname, passkeyRpId] of [
       const local = loadConfig(root)
       assert.equal(local.hostname, "localhost")
       assert.equal(local.passkeyRpId, "localhost")
+      assert.equal(local.passkeyHostname, undefined)
       assert.deepEqual(local.proxies, localDefaults.proxies)
       assert.equal(fs.readFileSync(path.join(root, "config/default.json"), "utf8"), defaultsText)
 

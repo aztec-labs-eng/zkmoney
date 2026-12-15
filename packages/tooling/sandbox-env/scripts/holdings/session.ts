@@ -84,9 +84,11 @@ export async function startSession(parts: SessionParts) {
   // The process's own age: the times the engine's log prints.
   const sinceLoad = () => performance.now()
   const milestones = createMilestones({ catchUp: createCatchUp(), sinceLoad })
-  const deps = { db, moves, withdrawals, now }
+  // The process is the wallet's one tab: it started no move before it began.
+  const startedAt = now()
+  const deps = { db, moves, withdrawals, now, activeSince: () => startedAt }
   const settle = settleMoves({ ...deps, refreshBalance, ports })
-  const replay = replayMoves({ ...deps, ports, milestones, settle })
+  const { task: replay } = replayMoves({ ...deps, ports, milestones, settle })
   const query = queries(clock)
   const token = query<[Address], TokenFacts>("token", { load: (address) => parts.token(address) })
   const runtime = startRuntime([...parts.tasks, settle, replay], {

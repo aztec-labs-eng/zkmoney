@@ -25,7 +25,6 @@ const passkey: PasskeyPolicy = {
     selected: preferred ?? "computer",
   }),
   isCancelled: () => false,
-  isRefusal: (_error): _error is Error => false,
   passkeyTelemetry: {
     begin: () => {
       throw new Error("the gate begins no passkey attempt")
@@ -33,9 +32,6 @@ const passkey: PasskeyPolicy = {
   },
   backupPasskeyOutcomeFor: () => "failed",
   written: () => false,
-  backupRefusal: () => undefined,
-  securityKeyWithoutPrf: () => false,
-  sameManagerRefused: () => false,
   base64Url: () => "",
   rename: () => {},
   providerName: () => undefined,
@@ -46,11 +42,7 @@ const passkey: PasskeyPolicy = {
   macCopyMayBeWrong: () => false,
   inAppRefusal: () => undefined,
   blockedPrompt: () => false,
-  noPrfManager: () => undefined,
-  appleRefusedHere: () => false,
   keyChoices: () => undefined,
-  ambiguousPasskey: () => new Error("ambiguous"),
-  noWalletForPasskey: () => new Error("no wallet"),
   noCredential: () => false,
   onPhone: () => false,
   supported: () => true,

@@ -1,5 +1,6 @@
 import {
   passThroughScreener,
+  createMoveStore,
   createOperations,
   createPaylinks,
   createWithdrawals,
@@ -35,6 +36,7 @@ const bridgedWith = (over: Partial<BridgedDeps> = {}, records?: OperationRecord[
     decimals: 18,
     book: { upsertL1WalletContact: async () => ({} as never) },
     madeLink: () => undefined,
+    payout: { arrival: async () => undefined, coins: async () => [] },
     ...over,
   })
 
@@ -58,6 +60,19 @@ it("names a cancel by its link's amount, and refuses an id the activity lists no
   expect(cancelPaylink.about?.({ id: "0xl1" })).toEqual({ amount: "5" })
   await expect(cancelPaylink.run({ id: "0xother" }, () => {})).rejects.toMatchObject({
     code: "invariant",
+  })
+})
+
+it("names a Savings move by the figure its review showed, its direction and its vault", () => {
+  const { moveSavings } = bridgedWith().payments
+  expect(moveSavings.about?.({ direction: "out", amount: "21" })).toEqual({
+    amount: "21",
+    move: "out",
+  })
+  expect(moveSavings.about?.({ direction: "out", holding: "steak", amount: "21" })).toEqual({
+    amount: "21",
+    move: "out",
+    vault: "steak",
   })
 })
 
@@ -124,7 +139,8 @@ describe("the payment an earlier page left", () => {
     const operations = createOperations({ db, now: () => PAGE })
     const paylinks = createPaylinks({ db, transfers: { ready: Promise.resolve() } })
     const withdrawals = createWithdrawals({ db, now: () => PAGE })
-    const { lastPayment } = bridgedSession({ operations, paylinks, withdrawals } as never, {
+    const moves = createMoveStore(db)
+    const { lastPayment } = bridgedSession({ operations, paylinks, withdrawals, moves } as never, {
       prepare: async () => {},
       feesTooHigh: feeCap(false),
       tag: "ada",
@@ -133,6 +149,7 @@ describe("the payment an earlier page left", () => {
       decimals: 18,
       book: { upsertL1WalletContact: async () => ({} as never) },
       madeLink: () => undefined,
+      payout: { arrival: async () => undefined, coins: async () => [] },
     })
     /** A $25 send to @bob begun at `at`, paying the request `requestId`, then moved by `events`. */
     const pays = async (requestId: string | undefined, at: number, ...events: OperationEvent[]) => {
@@ -174,7 +191,20 @@ describe("the payment an earlier page left", () => {
       } as OnNetwork<WithdrawalRecord>)
       for (const event of events) await operations.apply(operationId, event)
     }
-    return { operations, paylinks, send, pays, withdraw, lastPayment: () => lastPayment(PAGE) }
+    /** A move of 20 shares out of Savings, quoted to land $20.75, begun at `at` and sent. */
+    const moveOut = async (at: number) => {
+      const id = `move-${at}`
+      await operations.begin({ operationId: id, flow: "savings", summary: "$21 to Main" }, at)
+      const quote = { conversionOut: units(2075n) / 100n, expectedOut: units(21n) }
+      const built = { id, holdingId: "sky", direction: "out", amount: units(20n), quote }
+      await moves.apply(id, { type: "built", record: built as never })
+      await withdrawals.create({ localId: id, operationId: id, networkId: "1" } as never)
+      for (const event of [PROVED, SENT]) await operations.apply(id, event)
+    }
+    return {
+      ...{ operations, paylinks, send, pays, withdraw, moveOut },
+      lastPayment: () => lastPayment(PAGE),
+    }
   }
   const RECIPIENT = `0x${"ab".repeat(20)}`
   const SEND = { kind: "send", flow: "send", amount: "25", tag: "bob", startedAt: 1_000 }
@@ -218,6 +248,22 @@ describe("the payment an earlier page left", () => {
       flow: "withdraw",
       amount: "25",
       address: RECIPIENT,
+      startedAt: 1_000,
+      step: "sending",
+      since: 2_000,
+      restored: true,
+    })
+  })
+
+  it("rebuilds a Savings move with what it gave the wallet, its direction and its vault", async () => {
+    const earlier = account()
+    await earlier.moveOut(1_000)
+    expect(await earlier.lastPayment()).toEqual({
+      kind: "moveSavings",
+      flow: "savings",
+      amount: "20.75",
+      move: "out",
+      vault: "sky",
       startedAt: 1_000,
       step: "sending",
       since: 2_000,

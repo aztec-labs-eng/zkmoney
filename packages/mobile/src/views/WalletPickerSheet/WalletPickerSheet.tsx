@@ -6,6 +6,7 @@ import {
   GradientSpinner,
   GroupLabel,
   ListRow,
+  Sheet,
   SheetHead,
   Text,
   TextButton,
@@ -20,14 +21,12 @@ import { copy, LEARN_MORE_URL } from "./WalletPickerSheet.copy"
 
 const LOGO = 28
 
-/** Connect a wallet (B1), in the receive sheet: the wallets on this phone, then the popular ones, paired over WalletConnect. */
+/** Connect a wallet (B1), over Add money: the wallets on this phone, then the popular ones, paired over WalletConnect. */
 export function WalletPickerSheet({
   onConnected,
-  onBack,
   onClose,
 }: {
   onConnected(): void
-  onBack(): void
   onClose(): void
 }) {
   const wallet = useConnectedWallet()
@@ -76,8 +75,8 @@ export function WalletPickerSheet({
     />
   )
   return (
-    <>
-      <SheetHead title={copy.title} onBack={onBack} onClose={onClose} />
+    <Sheet onClose={onClose}>
+      <SheetHead title={copy.title} />
       {pairing && (
         <Text tone="secondary" align="center">
           {fill(copy.opening, { wallet: pairing })}
@@ -120,7 +119,7 @@ export function WalletPickerSheet({
           onPress={() => void disconnect()}
         />
       )}
-    </>
+    </Sheet>
   )
 }
 

@@ -84,7 +84,6 @@ export function CancelLink({ run, item, reports, onKeep, onClose }: Props) {
       <SheetHead
         title={step.kind === "confirm" ? copy.title : signed(amount, "in")}
         mark={<Disc icon="link" size={size.optionMark} />}
-        onClose={run.closable ? onClose : undefined}
       />
       <View style={styles.body}>
         <Body
@@ -106,12 +105,16 @@ const cancelFailureCopy = {
   byCode: { ...failureCopy.byCode, ...copy.failed.byCode },
 }
 
-/** A failed cancel's words: why it moved nothing, or why it failed and that nothing moved. */
+/**
+ * A failed cancel's words: why it moved nothing, or why it failed and that nothing moved, unless the
+ * page went away before it replied.
+ */
 function failedWords({ linkCancel, ...failure }: EngineFailure) {
   if (linkCancel) return copy[linkCancel]
+  const why = failureWords(failure, cancelFailureCopy)
   return {
     title: copy.failed.title,
-    body: sentences(failureWords(failure, cancelFailureCopy), copy.failed.body),
+    body: failure.code === "wallet.lost" ? why : sentences(why, copy.failed.body),
   }
 }
 

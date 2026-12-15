@@ -14,6 +14,7 @@ import { fmt } from "@obsidion/wallet-features/fmt"
 import { closeTestSession, pageRoot } from "../../support/page"
 import { setIdentity } from "../../support/identity"
 import { pendingRecord, seedRegistration } from "../../support/registrationFixtures"
+import { checkUpgradeLock } from "@obsidion/wallet-features/flows/migration/upgradeLock"
 
 vi.stubGlobal(
   "ResizeObserver",
@@ -26,6 +27,7 @@ vi.stubGlobal(
 
 const { openTestSession } = await import("../../support/session")
 const { ReceiveScreen } = await import("../../../src/ui/receive/ReceiveScreen/ReceiveScreen")
+const { ShellActionsContext } = await import("../../../src/ui/shell/AppShell/AppShell")
 const { ContactDetailScreen } = await import(
   "../../../src/ui/activity/ContactDetailScreen/ContactDetailScreen"
 )
@@ -55,6 +57,7 @@ beforeEach(async () => {
     pending: true,
   })
   await seedRegistration(record)
+  await checkUpgradeLock(session.page, record.l2Address)
   await act(() => session.withdrawals.all())
   await vi.waitFor(() => expect(session.owedRegistration.get()?.needsCheck).toBe(false))
   container = document.createElement("div")
@@ -97,7 +100,21 @@ async function opensHomeSheet(press: () => HTMLElement | null | undefined) {
 
 describe("the ways into the deposit, over an unfunded registration", () => {
   it("Receive's not-yet-active code opens Home's deposit sheet", async () => {
-    await render("/receive", "/receive", <ReceiveScreen />)
+    await render(
+      "/receive",
+      "/receive",
+      // Receive reads the shell's Scan entry point; the shell itself is mobileShell's.
+      <ShellActionsContext.Provider
+        value={{
+          openReceive: () => {},
+          openScanner: () => {},
+          scannerAvailable: false,
+          logOut: () => {},
+        }}
+      >
+        <ReceiveScreen />
+      </ShellActionsContext.Provider>,
+    )
     await opensHomeSheet(() => container.querySelector<HTMLElement>(".ww-receive__qr--empty"))
   })
 
@@ -107,15 +124,11 @@ describe("the ways into the deposit, over an unfunded registration", () => {
       address: L1_CONTACT,
       addressKind: "ethereum-l1",
     })
-    await render(
-      `/contacts/${L1_CONTACT}`,
-      "/contacts/:idOrTag",
-      <ContactDetailScreen />,
-    )
+    await render(`/contacts/${L1_CONTACT}`, "/contacts/:idOrTag", <ContactDetailScreen />)
     // The secondary button is a glass panel with the button role.
     await opensHomeSheet(() =>
       [...container.querySelectorAll<HTMLElement>("[role='button'], button")].find(
-        (b) => b.textContent === contactCopy.actions.receive,
+        (b) => b.textContent === contactCopy.actions.deposit,
       ),
     )
   })

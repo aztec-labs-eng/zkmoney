@@ -5,8 +5,9 @@
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { MSK_PRF_SALT } from "@obsidion/core/constants"
+import type { WalletError } from "@obsidion/core/errors"
 import type { PrfSlot } from "@obsidion/core/types"
-import { PasskeyEnvelopeError, sealMasterKey } from "@obsidion/front-core"
+import { sealMasterKey } from "@obsidion/front-core"
 import { describe, expect, it } from "vitest"
 import { openBackupEnvelope } from "../../../src/platform/auth/backupEnvelope"
 import {
@@ -54,8 +55,8 @@ const open = (
 
 const failure = async (run: Promise<unknown>) => {
   const err = await run.catch((e: unknown) => e)
-  expect(err).toBeInstanceOf(PasskeyEnvelopeError)
-  return (err as PasskeyEnvelopeError).reason
+  expect(err).toMatchObject({ code: "passkey.envelopeUnopened" })
+  return (err as WalletError).data?.reason
 }
 
 describe("openBackupEnvelope", () => {

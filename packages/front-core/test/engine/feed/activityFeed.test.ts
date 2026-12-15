@@ -68,6 +68,19 @@ describe("selectFeed", () => {
     })
   })
 
+  it("lists each transfer a transaction carries as its own row", () => {
+    const items = feedOf({
+      rows: [
+        tx({ action: "receive", txHash: "0xr", amountAtomic: 1n }),
+        tx({ action: "receive", txHash: "0xr", id: "0xr:1", amountAtomic: 2n }),
+      ],
+    }).items
+    expect(items.map((i) => [i.id, i.kind === "tx" && i.tx.amountAtomic])).toEqual([
+      ["0xr", 1n],
+      ["0xr:1", 2n],
+    ])
+  })
+
   it("lists one row for a link's round trip, and the paid link for the receive that paid it", () => {
     const link = request({
       id: "link",
@@ -183,7 +196,7 @@ describe("selectFeed", () => {
     const empty = deposit({
       sipaAddress: addr("04"),
       phase: "broadcast",
-      amount: "0",
+      amountAtomic: "0",
       netAmount: undefined,
     })
     const feed = feedOf({
@@ -217,7 +230,7 @@ describe("selectFeed", () => {
     const arrival = deposit({
       sipaAddress: addr("0a"),
       phase: "broadcast",
-      amount: "0",
+      amountAtomic: "0",
       netAmount: undefined,
       startTime: NOW - 9 * HOUR,
     })
@@ -241,7 +254,8 @@ describe("selectFeed", () => {
     expect(feed.items[0]).toMatchObject({ pending: true, direction: "out", unsent: false })
   })
 
-  it("files a registration's tag price as its own row, under the claimed deposit", () => {
+  // Activity adds up to the balance: the tag's price is part of the one row's fee.
+  it("files a registration that paid for its tag as one row", () => {
     const record = deposit({ registrationFee: (3n * E18).toString() } as never)
     const feed = feedOf(
       { deposits: [record] },
@@ -251,23 +265,9 @@ describe("selectFeed", () => {
         },
       },
     )
-    const [row, tag] = feed.items
-    expect(row).toMatchObject({ kind: "deposit", intent: "registration", tag: "ada" })
-    expect(tag).toMatchObject({ kind: "tagPurchase", ts: row.ts - 1, direction: "out" })
-  })
-
-  // Activity adds up to the balance: the registration row reads what landed plus the tag's price.
-  it("gives a registration row the price its tag purchase row takes back off", () => {
-    const record = deposit({ registrationFee: (3n * E18).toString() } as never)
-    const registrations = {
-      records: [{ sipaAddress: record.sipaAddress, tag: "ada", phase: "confirmed" } as never],
-    }
-    const items = (d: SipaDeposit) => feedOf({ deposits: [d] }, { registrations }).items
-    const [row, tag] = items(record)
-    expect(tag).toMatchObject({ kind: "tagPurchase", price: (5n * E18) / 2n })
-    expect(row).toMatchObject({ kind: "deposit", tagPrice: (5n * E18) / 2n })
-    // No purchase row until the deposit is claimed, so nothing to add back.
-    expect(items({ ...record, phase: "pendingClaim" })[0]).not.toHaveProperty("tagPrice")
+    expect(feed.items).toEqual([
+      expect.objectContaining({ kind: "deposit", intent: "registration", tag: "ada" }),
+    ])
   })
 
   it("keeps the registration row unless a burn from this wallet paid it", () => {
@@ -371,7 +371,7 @@ describe("selectFeed", () => {
       status,
       startTime: NOW - HOUR,
     })
-    const unfunded = deposit({ phase: "broadcast", amount: "0", netAmount: undefined })
+    const unfunded = deposit({ phase: "broadcast", amountAtomic: "0", netAmount: undefined })
 
     it("lists a bridge-in while it bridges, and once it comes back", () => {
       const [pending] = feedOf({ bridgeIns: [bridged("pending")] }).items
@@ -586,6 +586,13 @@ describe("selectFeed", () => {
     expect(feedOf({ catchingUp: true }).hydrated).toBe(false)
     expect(feedOf().hydrated).toBe(true)
   })
+
+  it("waits for the saved records only before the account is activated", () => {
+    expect(feedOf({ catchingUp: true }, { activating: true }).hydrated).toBe(true)
+    expect(
+      feedOf({ catchingUp: true, bridgeInsHydrated: false }, { activating: true }).hydrated,
+    ).toBe(false)
+  })
 })
 
 describe("selectors over the feed", () => {
@@ -606,13 +613,9 @@ describe("selectors over the feed", () => {
     expect(selectActivity(feed.items, "Pending").map((i) => i.id)).toEqual(["req", "mine"])
   })
 
-  it("splits Requests into what the user asked and what they owe, counting the inbox", () => {
-    const boxes = selectRequests(feed, 2)
-    expect([kinds(boxes.sent), kinds(boxes.received), boxes.receivedCount]).toEqual([
-      ["request:mine"],
-      ["request:req"],
-      3,
-    ])
+  it("splits Requests into what the user asked and what they owe", () => {
+    const boxes = selectRequests(feed)
+    expect([kinds(boxes.sent), kinds(boxes.received)]).toEqual([["request:mine"], ["request:req"]])
   })
 })
 
@@ -622,6 +625,7 @@ describe("nonContactInbox", () => {
       request({ id: "old", contactTag: "mina", createdAt: NOW - 3 * HOUR }),
       request({ id: "new", contactTag: "mina", createdAt: NOW - HOUR }),
       request({ id: "contact", contactTag: "ADA" }),
+      request({ id: "padded", contactTag: "  ada" }),
       request({ id: "auto", contactTag: "bo" }),
       request({ id: "mine", contactTag: "mina", direction: "outgoing" }),
       request({ id: "paid", contactTag: "mina", status: "fulfilled" }),

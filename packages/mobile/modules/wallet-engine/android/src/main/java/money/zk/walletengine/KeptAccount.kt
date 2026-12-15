@@ -72,7 +72,7 @@ internal interface KeptAccountVault {
 
 /**
  * The signed-in account's key, so a launch opens the account with a fingerprint or face instead of
- * its passkey (docs/mobile/android.md, "Where keys rest"). The page hands the record over after a
+ * its passkey (internal-docs/mobile/android.md, "Where keys rest"). The page hands the record over after a
  * sign-in and the module hands it back to the page at the next launch, so the app's JavaScript
  * never holds it. It is kept only while the phone has a strong fingerprint or face set up: `ready`
  * is asked before each read and each write, and a phone that lost it loses the record. Android

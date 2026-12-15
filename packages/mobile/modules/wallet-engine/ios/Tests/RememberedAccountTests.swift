@@ -2,7 +2,7 @@ import XCTest
 
 @testable import WalletEngine
 
-/// The accounts the phone remembers across sign-ins and sign-outs (docs/mobile/README.md,
+/// The accounts the phone remembers across sign-ins and sign-outs (internal-docs/mobile/README.md,
 /// "Signing in"). The rules are the same on Android (`RememberedAccountTest.kt`).
 final class RememberedAccountTests: XCTestCase {
   private let ada = RememberedAccount(tag: "ada", credentialId: "a1")

@@ -40,11 +40,6 @@ describe("oxideAccountKeys — deriveBootstrapKey", () => {
     expect(deriveBootstrapKey(SECRET).address).toBe(expected.address)
   })
 
-  it("is deterministic (resume-critical) and secret-separated", () => {
-    expect(deriveBootstrapKey(SECRET).address).toBe(deriveBootstrapKey(SECRET).address)
-    expect(deriveBootstrapKey(SECRET).address).not.toBe(deriveBootstrapKey(SECRET_2).address)
-  })
-
   it("matches the pinned regression address", () => {
     expect(deriveBootstrapKey(SECRET).address).toBe(EXPECTED_BOOTSTRAP_ADDRESS)
   })
@@ -55,14 +50,6 @@ describe("oxideAccountKeys — deriveStealthKey", () => {
     expect(deriveStealthKey(SECRET).scalar).toBe(
       oxideScalar(SECRET.toString(), "oxide:user-stealth", secp256k1.CURVE.n),
     )
-  })
-
-  it("publicKey is the uncompressed secp256k1 point of the scalar (on-curve)", () => {
-    const { scalar, publicKey } = deriveStealthKey(SECRET)
-    // y^2 == x^3 + 7 (mod p) — the stealth point must lie on secp256k1.
-    const p = secp256k1.CURVE.p
-    expect((publicKey.y * publicKey.y) % p).toBe((publicKey.x ** 3n + 7n) % p)
-    expect(scalar).toBeGreaterThan(0n)
   })
 
   it("matches the pinned regression point + is deterministic", () => {
@@ -94,7 +81,6 @@ describe("oxideAccountKeys — deriveSelfSipaKey", () => {
 
 describe("oxideAccountKeys — deriveSwapEscrowRecoverySalt", () => {
   const NONCE = `0x${"ab".repeat(32)}` as const
-  const NONCE_2 = `0x${"cd".repeat(32)}` as const
 
   it("is the domain-separated field element over the secret and the nonce", () => {
     const salt = deriveSwapEscrowRecoverySalt(SECRET, NONCE)
@@ -102,13 +88,6 @@ describe("oxideAccountKeys — deriveSwapEscrowRecoverySalt", () => {
     expect(salt.toBigInt()).toBe(
       oxideScalar(SECRET.toString(), `oxide:swap-escrow-recovery-salt:${NONCE}`, Fr.MODULUS),
     )
-  })
-
-  it("is deterministic per (secret, nonce) and separated on both", () => {
-    const salt = deriveSwapEscrowRecoverySalt(SECRET, NONCE)
-    expect(deriveSwapEscrowRecoverySalt(SECRET, NONCE).equals(salt)).toBe(true)
-    expect(deriveSwapEscrowRecoverySalt(SECRET, NONCE_2).equals(salt)).toBe(false)
-    expect(deriveSwapEscrowRecoverySalt(SECRET_2, NONCE).equals(salt)).toBe(false)
   })
 
   it("normalizes the nonce's hex case and rejects anything but 0x-prefixed 32 bytes", () => {

@@ -7,15 +7,28 @@ export const copy = {
     sending: "Sending",
     receiving: "Receiving",
   },
-  filters: { All: "All", Sent: "Sent", Received: "Received", Pending: "Pending" },
+  filters: {
+    All: "All",
+    Sent: "Sent",
+    Received: "Received",
+    /** Money on its way, and the paylinks this account made that are still open. */
+    Pending: "Pending",
+    Failed: "Failed",
+    /** Moves between the wallet and Savings. */
+    Savings: "Savings",
+  },
+  /** The group Pending lists first: paylinks this account made that it can still take back. */
+  openPaylinks: "Open paylinks",
   type: { send: "Send", receive: "Receive" },
   title: { sent: "Sent", received: "Received" },
   linkTitle: { sent: "Send via paylink", unsettled: "Paylink" },
   subtitle: "{tag}.zk.money",
   /** A deposit that registered the account's @tag, as the web's row badges it. */
   registration: "Registration",
-  /** The tag a tag purchase bought, as the web's row badges it. */
-  tag: "@{tag}",
+  /** A Savings move that landed, as Paper's Savings frames word its row. */
+  moved: "Moved",
+  /** Where a Savings move went, under its sheet's title, as Paper's S4 words it. */
+  route: { in: "Wallet to {vault}", out: "{vault} to Wallet" },
   expiry: {
     none: "--",
     expired: "Expired",

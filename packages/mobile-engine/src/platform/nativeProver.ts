@@ -34,7 +34,7 @@ export interface NativeStream {
 export type NativeProve = ((steps: Uint8Array) => Promise<NativeProof>) & { stream?: NativeStream }
 
 /**
- * The app's native prover of this build's Aztec major (docs/mobile/README.md, "The bridge").
+ * The app's native prover of this build's Aztec major (internal-docs/mobile/README.md, "The bridge").
  * Absent in a plain browser, and in an app that carries no prover of that version. `proved` runs
  * once the app replies with a proof, which ends a payment's proving step.
  */
@@ -82,7 +82,7 @@ function fields({ proof, compressed }: NativeProof): Uint8Array[] {
 
 /**
  * The PXE's own prover, with a transaction's Chonk proof made by the app's native prover in place
- * of bb.js (docs/mobile/README.md, "Proving").
+ * of bb.js (internal-docs/mobile/README.md, "Proving").
  */
 export class NativeChonkProver extends BBLazyPrivateKernelProver {
   /** The proof being streamed: its steps, the stream they go to, and each step's failure, if any. */

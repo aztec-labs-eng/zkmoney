@@ -1,0 +1,219 @@
+/**
+ * A split's link as a payer opens it. A visitor picks their name from the bill, or takes the open
+ * place by its link, or lands on its ways to pay where the list names nobody. With an account it
+ * waits while their sends are unknown, and a signup it hosts leaves before the page sends the new
+ * account Home.
+ */
+import { act } from "react"
+import type { Root } from "react-dom/client"
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import { bytesToHex } from "viem"
+import {
+  memoryStore,
+  type RecordSet,
+  type Session,
+  type Split,
+  type Transaction,
+} from "@obsidion/front-core"
+import copy from "@obsidion/wallet-features/splits/SplitLandingScreen/SplitLandingScreen.copy"
+import { fmt } from "../../../src/lib/fmt"
+import { seedOnboarded, setIdentity } from "../../support/identity"
+import { closeTestSession, pageRoot, seedDeviceKeys } from "../../support/page"
+import { testQuery } from "../../support/query"
+
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+)
+
+const { openTestSession } = await import("../../support/session")
+const { SplitLandingScreen } = await import(
+  "../../../src/ui/splits/SplitLandingScreen/SplitLandingScreen"
+)
+
+const DOLLAR = 10n ** 6n
+const SEED = bytesToHex(new Uint8Array(32).fill(7))
+const SPLIT: Split = {
+  createdAt: 1_800_000_000_000,
+  note: "Dinner",
+  token: { address: `0x${"1b".repeat(32)}`, decimals: 6, symbol: "USDC" },
+  requester: { tag: "honk" },
+  mineAtomic: 5n * DOLLAR,
+  shares: [
+    { payer: { tag: "sam" }, amountAtomic: 5n * DOLLAR, state: "owed" },
+    { payer: { name: "Bo" }, amountAtomic: 5n * DOLLAR, state: "owed" },
+  ],
+  cancelled: false,
+}
+const UNREAD: RecordSet<Transaction> = { records: [], loaded: false, failed: true }
+
+let host: HTMLDivElement
+let root: Root
+let entries: { pathname: string; state: unknown }[]
+
+beforeEach(async () => {
+  await setIdentity(null)
+  await seedDeviceKeys({ passkeyMap: null })
+  entries = []
+  host = document.createElement("div")
+  document.body.append(host)
+  root = pageRoot(host)
+})
+
+afterEach(async () => {
+  await act(async () => root.unmount())
+  host.remove()
+  closeTestSession()
+})
+
+/** Every location the router shows, in order. */
+function Trail() {
+  const { pathname, state } = useLocation()
+  entries.push({ pathname, state })
+  return null
+}
+
+/** The signup the page hosts: its exit replaces the entry with its own state, as `go` does. */
+function Signup() {
+  const navigate = useNavigate()
+  const { pathname, hash, state } = useLocation()
+  const { next } = state as { next: string }
+  return (
+    <button
+      type="button"
+      data-testid="signup-exit"
+      onClick={() => navigate({ pathname, hash }, { replace: true, state: { next } })}
+    />
+  )
+}
+
+/** Opens the split's link in a session whose two sources of sends read as given. */
+async function open(
+  sources: { paying?: RecordSet<Transaction>; transfers?: RecordSet<Transaction> } = {},
+  { split = SPLIT, account = true }: { split?: Split; account?: boolean } = {},
+) {
+  const session: Session = openTestSession()
+  const rows = (over?: RecordSet<Transaction>) =>
+    memoryStore<RecordSet<Transaction>>(over ?? { records: [], loaded: true, failed: false })
+      .readonly
+  Object.defineProperty(session, "page", {
+    configurable: true,
+    value: {
+      ...session.page,
+      splitOf: testQuery()<[string], Split | null>("split", { load: async () => split }),
+    },
+  })
+  Object.defineProperty(session, "reads", {
+    configurable: true,
+    value: { ...session.reads, paying: rows(sources.paying), transfers: rows(sources.transfers) },
+  })
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={["/split"]}>
+        <Trail />
+        <Routes>
+          <Route path="/" element={<p data-testid="home" />} />
+          <Route
+            path="/split"
+            element={<SplitLandingScreen seed={SEED} account={account} node={{} as AztecNode} />}
+          >
+            <Route index element={<Signup />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    ),
+  )
+  await act(async () => {})
+}
+
+const find = (id: string) => document.querySelector(`[data-testid="${id}"]`)
+const button = (title: string) =>
+  Array.from(document.querySelectorAll<HTMLButtonElement>("button, [role=button]")).find(
+    (b) => b.textContent === title,
+  )
+const homes = () => entries.filter((e, i) => e.pathname === "/" && entries[i - 1]?.pathname !== "/")
+
+it.each([
+  { failed: "neither", sources: {}, home: true, held: undefined },
+  { failed: "the request rows", sources: { paying: UNREAD }, home: false, held: true },
+  { failed: "this device's sends", sources: { transfers: UNREAD }, home: false, held: true },
+])(
+  "holds a signed-in payer on the list while a source of sends has failed: $failed",
+  async ({ sources, home, held }) => {
+    await seedOnboarded({ handle: "sam" }, "localhost")
+    await open(sources)
+    expect(!!find("home")).toBe(home)
+    expect(button(copy.continue)?.disabled).toBe(held)
+  },
+)
+
+it("sends a new account Home once, after the signup it hosts leaves", async () => {
+  await open()
+  const press = (b: Element | null | undefined) => act(async () => (b as HTMLButtonElement).click())
+  await press(document.querySelector('[role="radio"]'))
+  await press(button(copy.continue))
+  await press(
+    Array.from(document.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes(copy.zkMoney),
+    ),
+  )
+  await press(button(copy.createAccount))
+  await act(async () => seedOnboarded({ handle: "sam" }, "localhost"))
+  expect(find("signup-exit")).not.toBeNull()
+  expect(homes()).toHaveLength(0)
+  await act(async () => (find("signup-exit") as HTMLButtonElement).click())
+  expect(find("home")).not.toBeNull()
+  expect(homes()).toHaveLength(1)
+})
+
+const owed = (payer: Split["shares"][number]["payer"]) =>
+  ({ payer, amountAtomic: 5n * DOLLAR, state: "owed" } as const)
+const landing = () => find("split-landing") as HTMLElement
+const back = () => document.querySelector(`[aria-label="${copy.back}"]`)
+
+it("shows a visitor the bill, who still owes, who paid, and the open place as a link", async () => {
+  const split: Split = {
+    ...SPLIT,
+    shares: [
+      owed({ name: "Bo" }),
+      { ...owed({ name: "Ada" }), state: "paid" },
+      { ...owed({ open: true }), state: "paid" },
+      owed({ open: true }),
+    ],
+  }
+  await open({}, { split, account: false })
+  const text = landing().textContent ?? ""
+  expect(text).toContain("Dinner")
+  expect(text).toContain(fmt(copy.caption, { total: "$25.00", count: 5 }))
+  expect(text).toContain(copy.paidRow)
+  expect(text).toContain(fmt(copy.requesterTag, { tag: "honk" }))
+  expect(document.querySelectorAll('[role="radio"]')).toHaveLength(1)
+  expect(button(copy.continue)?.disabled).toBe(true)
+  await act(async () => button(copy.notOnList)!.click())
+  expect(landing().dataset.step).toBe("route")
+  expect(back()).not.toBeNull()
+})
+
+it("asks a visitor to ask the requester when no place is open", async () => {
+  await open({}, { account: false })
+  expect(button(copy.notOnList)).toBeUndefined()
+  expect(landing().textContent).toContain(fmt(copy.askToAdd, { tag: "honk" }))
+})
+
+it("opens a visitor on the ways to pay where the list names nobody, with no way back", async () => {
+  const split: Split = { ...SPLIT, shares: [owed({ open: true }), owed({ open: true })] }
+  await open({}, { split, account: false })
+  expect(landing().dataset.step).toBe("route")
+  const text = landing().textContent ?? ""
+  expect(text).toContain("$5.00")
+  expect(text).toContain(fmt(copy.yourShareOf, { note: "Dinner" }))
+  expect(text).toContain(copy.howToPay)
+  expect(text).not.toContain("honk")
+  expect(back()).toBeNull()
+})

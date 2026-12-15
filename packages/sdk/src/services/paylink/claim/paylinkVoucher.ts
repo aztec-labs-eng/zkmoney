@@ -57,7 +57,14 @@ export async function readPaylinkEscrowNote(
 ): Promise<PaylinkNoteView> {
   const { instance, artifact } = await registerEscrow(deps, params)
   const escrow = Contract.at(instance.address, artifact, deps.wallet)
-  return buildPaylinkNoteView(await readEscrowNote(deps.wallet, escrow, params))
+  // At the chain head: a visitor has no transfer scan to move the anchor to a note that just landed.
+  // The lease comes first, as in `PaylinkService`: a shared read started outside a lease would wait
+  // for the advance, and the advance for the lease that joined it.
+  const { value: note } = await deps.wallet.atAnchor(
+    () => readEscrowNote(deps.wallet, escrow, params),
+    { fresh: true },
+  )
+  return buildPaylinkNoteView(note)
 }
 
 /** Sponsored txs the link's escrow still holds on the voucher rail: how many exits it can pay for. */

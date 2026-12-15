@@ -185,6 +185,17 @@ describe("selectSavingsLine", () => {
       expect(selectSavingsEarned(unpriced)).toBeUndefined()
     })
 
+    it("gives each vault's row what that vault earned, and none while its cost is unknown", () => {
+      const rows = selectHoldingRows(lines([put, listedPut]), {})
+      expect(rows.map((r) => [r.id, r.earned])).toEqual([
+        [LISTED.id, 2n * WAD],
+        [HELD.id, 2n * WAD],
+      ])
+      const [listed, unlisted] = selectHoldingRows(lines([put]), {})
+      expect(listed).not.toHaveProperty("earned")
+      expect(unlisted).toMatchObject({ earned: 2n * WAD })
+    })
+
     it("adds what a carried value gained to what the value read had earned", () => {
       const carried = selectSavingsEarned(lines([put, listedPut]), (p) => p.value + WAD)
       expect(carried).toBe(6n * WAD)
@@ -338,6 +349,32 @@ describe("a vault's line beside Sky's", () => {
     expect(unread.hydrated).toBe(false)
     // An empty line is worth nothing at any price.
     expect(savingsTotal(select(held(5n * WAD, 0n), failed))).toBe(10n * WAD)
+  })
+
+  it("reads an account on a deployment that lists no line as loaded once its shares are read", () => {
+    const pending = { status: "pending", refreshing: false } as const
+    const none = selectSavingsLine([], ready(holdings), pending, held(0n, 0n), SCOPE, [], [])
+    expect(none.lines).toEqual([])
+    expect(none.hydrated).toBe(true)
+    const unreadShares = selectSavingsLine(
+      [],
+      ready(holdings),
+      pending,
+      held(0n, undefined),
+      SCOPE,
+      [],
+      [],
+    )
+    expect(unreadShares.lines).toEqual([])
+    expect(unreadShares.hydrated).toBe(false)
+    const unreadDeployment = selectSavingsLine([], pending, pending, balances, SCOPE, [], [])
+    expect(unreadDeployment.hydrated).toBe(false)
+    const noAccount = selectSavingsLine([], ready(holdings), pending, balances, undefined, [], [])
+    expect(noAccount.hydrated).toBe(false)
+    const noHoldings = { holdings: [], rejected: [] }
+    expect(
+      selectSavingsLine([], ready(noHoldings), pending, balances, undefined, [], []).hydrated,
+    ).toBe(true)
   })
 
   describe("the rate Savings shows", () => {

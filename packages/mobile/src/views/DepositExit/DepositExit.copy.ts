@@ -6,5 +6,6 @@ export const copy = {
   /** `{address}` is the connected wallet's. */
   recoverTo: exit.recoverTo,
   approve: exit.stage.recover.signing,
-  backToWallet: "Back to wallet",
+  /** `{tab}` is the name of a tab in the tab bar. */
+  backTo: "Back to {tab}",
 }

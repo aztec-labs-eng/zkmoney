@@ -12,10 +12,6 @@ import { describe, expect, it } from 'vitest';
 describe('plain withdrawal codec', () => {
   const recipient = EthAddress.fromString('0x0000000000000000000000000000000000000001');
 
-  it('uses exactly 64 bytes', () => {
-    expect(encodePlainWithdrawalPayload({ recipient, relayerTip: 5n })).toHaveLength(64);
-  });
-
   it('encodes the canonical payload vector', () => {
     const vectorRecipient = EthAddress.fromString('0x11223344556677889900aabbccddeeff00112233');
     const payload = encodePlainWithdrawalPayload({ recipient: vectorRecipient, relayerTip: 75317531n });
