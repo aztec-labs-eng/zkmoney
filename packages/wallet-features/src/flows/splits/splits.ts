@@ -33,8 +33,10 @@ import { bundledLinkLocator, linkRecordPayloads, LinkKind, type LinkKey } from "
 import { flowCancelled } from "../../operations/flowCancelled"
 import { runBegunOperation, type BegunOptions } from "../../operations/operations"
 import { CODE_ADDRESS_MAX_AGE_MS } from "../../receive/receiveCode"
+import { fmt } from "../../fmt"
 import copy from "../../splits/splits.copy"
 import { requestBroadcaster } from "../contacts/inbox"
+import { payAmount } from "../requests/payMethods"
 import { verifyTag } from "../contacts/registryResolution"
 import { resolveXmtpAddress } from "../contacts/requestActions"
 import { announceOutgoingRequest } from "../contacts/requestFlow"
@@ -57,6 +59,8 @@ type SignerKit = Awaited<ReturnType<typeof signerKitOf>>
 /** A new split as its screen settles it: every amount in the account token's base units. */
 export interface NewSplit {
   note: string
+  /** The name the requester goes by on the split's list; unset lists their tag. */
+  myName?: string
   mineAtomic: bigint
   shares: readonly { payer: SplitPayer; amountAtomic: bigint }[]
   /** The pay methods the split shows; none shows no other ways to pay. */
@@ -91,9 +95,21 @@ export async function splitUrl(session: SplitSession, index: number): Promise<st
   return shortSplitUrl(session.page.platform.links, seed, session.network)
 }
 
-/** A split version's publish, as the bell lists it. */
-const publishing = (operationId: string) =>
-  ({ operationId, flow: "split", summary: copy.summary } as const)
+/**
+ * A split version's publish, as the bell lists it: the first creates its link, a later one updates
+ * it or, for a cancelled split, cancels it.
+ */
+const publishing = (operationId: string, split: Split, flow: "split" | "split-update") =>
+  ({
+    operationId,
+    flow: split.cancelled ? "split-cancel" : flow,
+    summary: fmt(copy.summary, {
+      total: payAmount(
+        split.token.decimals,
+        split.shares.reduce((sum, s) => sum + s.amountAtomic, split.mineAtomic),
+      ),
+    }),
+  } as const)
 
 /** A saved version of a split, and the Operation that publishes it. */
 interface Saved {
@@ -199,7 +215,11 @@ export async function createSplit(session: SplitSession, input: NewSplit): Promi
     createdAt: Math.floor(session.page.now() / 1000) * 1000,
     note: input.note.trim(),
     token: { address: info.address, decimals: info.decimals, symbol: info.symbol },
-    requester: { tag: identity.handle, ...(identity.address && { address: identity.address }) },
+    requester: {
+      tag: identity.handle,
+      ...(identity.address && { address: identity.address }),
+      ...(input.myName && { name: input.myName }),
+    },
     mineAtomic: input.mineAtomic,
     shares: input.shares.map(({ payer, amountAtomic }) => ({ payer, amountAtomic, state: "owed" })),
     ...(payDetails && { payDetails }),
@@ -215,7 +235,7 @@ export async function createSplit(session: SplitSession, input: NewSplit): Promi
   const operationId = operationIdOf(index, version)
   const networkId = kit.wallet.networkId
   const rows = splitShareRows(split, index, key.seed, networkId)
-  await beginPublish(session, publishing(operationId), async (w) => {
+  await beginPublish(session, publishing(operationId, split, "split"), async (w) => {
     const saved = await store.apply({ type: "saved", index, version, operationId, ...split }, w)
     for (const row of rows) await session.requests.add(row, w)
     return saved
@@ -316,7 +336,12 @@ async function republish(
     )
     return
   }
-  await beginPublish(session, publishing(next.operationId), (w) => save(session, next, w), BY_TASK)
+  await beginPublish(
+    session,
+    publishing(next.operationId, next.split, "split-update"),
+    (w) => save(session, next, w),
+    BY_TASK,
+  )
   await publish(session, kit, next, BY_TASK)
 }
 
@@ -356,7 +381,7 @@ async function saveCancel(
   }
   await beginPublish(
     session,
-    publishing(next.operationId),
+    publishing(next.operationId, next.split, "split-update"),
     async (w) => {
       if (next.ahead)
         await adopt(session, index, next.key.seed, next.ahead, kit.wallet.networkId, w)

@@ -80,7 +80,7 @@ export function FrozenDepositRefundModal({
             />
             <ConfirmationSheetDetailRow
               label={copy.to}
-              value={target ? shortL1Addr(target) : "—"}
+              value={target ? shortL1Addr(target) : "--"}
             />
             <ConfirmationSheetDetailRow label={copy.network} value={config.l1Chain.name} />
           </div>
@@ -105,7 +105,7 @@ export function FrozenDepositRefundModal({
           flowCancelled(session.page.platform),
           {
             operationId: crypto.randomUUID(),
-            flow: "withdraw",
+            flow: "deposit-refund",
             summary: fmt(copy.operationSummary, {
               amount: tokenFigure(formatUnits(frozen.amount, frozen.decimals), frozen.symbol),
             }),

@@ -2,7 +2,9 @@
  * Receive's live code: one minted request per address, kept until it is paid. The address comes
  * ready from the deposit pool; with none ready the code carries no address until one is.
  */
+import { WalletError } from "@obsidion/core/errors"
 import type { MintedRequestLink, ReceiveCode, ReceiveCodes } from "@obsidion/front-core/headless"
+import { plainDecimal } from "../money"
 
 type Address = `0x${string}`
 
@@ -37,6 +39,8 @@ export interface CodeDeps {
     args: CodeForm & { sipaAddress?: Address; durationMs: number; now: number },
   ): Promise<MintedRequestLink>
   cancel(requestId: string): Promise<unknown>
+  /** Lists the request in Requests. */
+  list(requestId: string): Promise<unknown>
   /** The code's request is fulfilled or its address took a deposit. */
   paid(code: ReceiveCode): Promise<boolean>
 }
@@ -64,8 +68,9 @@ export function codeNeedsReplacing(code: ReceiveCode, now: number, requester?: s
 }
 
 /**
- * Mints the code anew. An unpaid code it replaces is cancelled, so it leaves the requests list; a
- * paid one stays for its fulfillment.
+ * Mints the code anew. An unpaid code it replaces is cancelled unless it was handed out: only a code
+ * handed out replaces the one Requests lists. A paid one stays for its fulfillment, and the handed-out
+ * code it leaves behind goes, as its address is spent.
  */
 export async function replaceCode(
   deps: CodeDeps,
@@ -82,22 +87,46 @@ export async function replaceCode(
   const code: ReceiveCode = {
     requestId: minted.row.id,
     url: minted.url,
-    amount: minted.row.amount,
+    amountAtomic: minted.row.amountAtomic,
+    tokenDecimals: minted.row.tokenDecimals,
     note: minted.note,
     address: next.ready?.address,
     day: next.ready?.day,
     expiresAt: minted.row.expiresAt ?? now + CODE_LIFETIME_MS,
     requester: minted.row.requesterAddress,
+    ...(!next.previousPaid && previous?.listed && { listed: previous.listed }),
   }
   await deps.codes.put(deps.id, code)
-  if (previous && !next.previousPaid) await deps.cancel(previous.requestId)
+  if (!previous) return code
+  if (!next.previousPaid) {
+    if (previous.requestId !== previous.listed) await deps.cancel(previous.requestId)
+  } else if (previous.listed && previous.listed !== previous.requestId) {
+    await deps.cancel(previous.listed)
+  }
   return code
+}
+
+/** The code was handed out: Requests lists it in place of the one handed out before. */
+export async function listCode(deps: CodeDeps, requestId: string): Promise<ReceiveCode> {
+  const code = await deps.codes.get(deps.id)
+  if (!code) throw new WalletError("wallet.notReady", "no receive code")
+  if (code.requestId !== requestId || code.listed === requestId) return code
+  await deps.list(requestId)
+  await deps.codes.put(deps.id, { ...code, listed: requestId })
+  if (code.listed) await deps.cancel(code.listed)
+  return { ...code, listed: requestId }
 }
 
 const BLANK_FORM: CodeForm = { amountInput: "", noteInput: "" }
 
+/** The code's amount as its form shows it; "" for any amount. */
+export function codeAmountInput(code: Pick<ReceiveCode, "amountAtomic" | "tokenDecimals">): string {
+  const atomic = BigInt(code.amountAtomic)
+  return atomic > 0n ? plainDecimal({ atomic, decimals: code.tokenDecimals }) : ""
+}
+
 const formOf = (code: ReceiveCode | null): CodeForm => ({
-  amountInput: code && code.amount > 0 ? String(code.amount) : "",
+  amountInput: code ? codeAmountInput(code) : "",
   noteInput: code?.note ?? "",
 })
 
@@ -119,7 +148,11 @@ export async function currentCode(deps: CodeDeps, now: number): Promise<ReceiveC
 /** The code Receive opens on: an amount or note from an earlier visit is cleared, the address kept. */
 export async function openCode(deps: CodeDeps, now: number): Promise<ReceiveCode> {
   const code = await deps.codes.get(deps.id)
-  if (!code || (code.amount === 0 && !code.note) || codeIsStale(code, now, deps.requester))
+  if (
+    !code ||
+    (BigInt(code.amountAtomic) === 0n && !code.note) ||
+    codeIsStale(code, now, deps.requester)
+  )
     return currentCode(deps, now)
   if (await deps.paid(code)) return nextCode(deps, code, now)
   return clearCode(deps, now)

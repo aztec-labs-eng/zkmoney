@@ -648,6 +648,7 @@ const mobileFront =
           now: page.now,
         })
       : null
+    const deployments = resolverDeployments(page.query, page)
     const deposits = sipaPipeline({
       store: core.sipaDeposits,
       registrations: core.registrations,
@@ -655,7 +656,7 @@ const mobileFront =
       wallet: core.wallet,
       keys: sipaKeys,
       discovery: sipaScanDiscovery,
-      deployments: resolverDeployments(page.query, page),
+      deployments,
       account,
       token,
       milestones,
@@ -686,6 +687,7 @@ const mobileFront =
       wallet: core.wallet,
       keys: sipaKeys,
       discovery: sipaDiscovery,
+      deployments,
       identity: core.identity,
       railPending,
       wakeBroadcasts,

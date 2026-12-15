@@ -14,10 +14,10 @@ final class PasskeyLeaveTests: XCTestCase {
   private let passkey = Data(repeating: 1, count: 16)
 
   /// The passkey created at 30 s for the request that runs.
-  private func create() throws {
+  private func create(onSecurityKey: Bool = false) throws {
     let approval = try leave.create(inFront: !away(time))
     time = 30
-    leave.made(passkey, onSecurityKey: false, for: approval)
+    leave.made(passkey, onSecurityKey: onSecurityKey, for: approval)
   }
 
   /// The page's read of `named`, which waits a second between looks, and fails rather than hangs
@@ -48,6 +48,16 @@ final class PasskeyLeaveTests: XCTestCase {
     }
     XCTAssertEqual(reply.reply, "read")
     XCTAssertEqual(reply.created, passkey)
+    XCTAssertEqual(reads, [30])
+  }
+
+  /// A sign-up's passkey made on a security key is read on that key.
+  func testReadOnTheSecurityKeyItWasMadeOn() async throws {
+    let reply = try await leave.approving {
+      try create(onSecurityKey: true)
+      return await read()
+    }
+    XCTAssertEqual(reply.reply, "read on a security key")
     XCTAssertEqual(reads, [30])
   }
 
