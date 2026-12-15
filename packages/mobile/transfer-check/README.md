@@ -19,6 +19,21 @@ See [internal-docs/mobile/transfer-check.md](../../../internal-docs/mobile/trans
 - `demo.sandbox.ts`: the end-to-end driver on the local sandbox, and the export step.
 - `vitest.config.mts`: runs the driver from `packages/sdk` and resolves its imports through the sdk package.
 - `uniffi-bindgen.rs`: the UniFFI binding generator that each app's build script runs.
+- `build-android.sh`: builds `libtransfer_check.so` (for `arm64-v8a` and `x86_64`) and generates the Kotlin bindings into `packages/mobile/modules/wallet-engine/android/transfer-check/`.
+
+## Build for Android
+
+1. Install the Rust targets and `cargo-ndk` once:
+   `rustup target add aarch64-linux-android x86_64-linux-android && cargo install cargo-ndk`.
+2. Build the native library and Kotlin bindings (git-ignored under `modules/wallet-engine/android/transfer-check/`):
+
+   ```shell
+   cd packages/mobile/transfer-check && ./build-android.sh
+   ```
+
+3. Build and install the Android app as usual (`packages/mobile/scripts/bootstrap.sh <env> --android`).
+
+When the app leaves the screen, `TransferCheckJob` runs in an isolated `:check` process (skipping React Native startup via `plugins/withCheckProcess.js`) and posts notifications on the `Activity` channel (`zkm-activity`). Follow logs with `adb logcat -s WalletTransferCheck:I`.
 
 ## Run the parity test
 

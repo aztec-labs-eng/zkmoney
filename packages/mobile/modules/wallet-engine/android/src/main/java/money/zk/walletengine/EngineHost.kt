@@ -176,7 +176,10 @@ internal class EngineHost(activity: Activity) {
     process.addObserver(LifecycleEventObserver { _, event ->
       when (event) {
         Lifecycle.Event.ON_START -> lifecycle.returned()
-        Lifecycle.Event.ON_STOP -> lifecycle.left()
+        Lifecycle.Event.ON_STOP -> {
+          lifecycle.left()
+          scope.launch(Dispatchers.IO) { TransferCheck.schedule(app) }
+        }
         else -> {}
       }
     })
@@ -306,9 +309,23 @@ internal class EngineHost(activity: Activity) {
       kind == "app" -> runCatching { AppVersion.of(activity.applicationContext).json() }
         .onSuccess { answer(it, null) }
         .onFailure { answer(null, it.message ?: "the app's version could not be read") }
-      kind == "forgetStoreKey" -> runCatching { storeKey.forget() }
-        .onSuccess { answer(null, null) }
-        .onFailure { answer(null, it.message ?: "the store key could not be deleted") }
+      kind == "transferCheckBundle" && text != null -> scope.launch {
+        val app = activity.applicationContext
+        runCatching { withContext(Dispatchers.IO) { TransferCheck.saveBundle(app, text) } }
+          .onSuccess { answer(null, null) }
+          .onFailure { answer(null, it.message ?: "the transfer-check bundle could not be saved") }
+      }
+      kind == "forgetStoreKey" -> scope.launch {
+        val app = activity.applicationContext
+        runCatching {
+          withContext(Dispatchers.IO) {
+            TransferCheck.deleteBundle(app)
+            storeKey.forget()
+          }
+        }
+          .onSuccess { answer(null, null) }
+          .onFailure { answer(null, it.message ?: "the store key could not be deleted") }
+      }
       // The Keystore may sit in StrongBox, whose calls are slow for the main thread.
       kind == "keepAccount" && text != null -> scope.launch {
         runCatching { withContext(Dispatchers.IO) { kept.keep(text) } }
@@ -316,7 +333,13 @@ internal class EngineHost(activity: Activity) {
           .onFailure { answer(null, it.message ?: "the account could not be kept") }
       }
       kind == "forgetAccount" -> scope.launch {
-        runCatching { withContext(Dispatchers.IO) { kept.forget() } }
+        val app = activity.applicationContext
+        runCatching {
+          withContext(Dispatchers.IO) {
+            TransferCheck.deleteBundle(app)
+            kept.forget()
+          }
+        }
           .onSuccess { answer(null, null) }
           .onFailure { answer(null, it.message ?: "the kept account could not be deleted") }
       }
