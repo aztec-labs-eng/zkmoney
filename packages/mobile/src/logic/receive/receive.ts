@@ -105,7 +105,8 @@ export type Network = (typeof NETWORKS)[number]
 
 /**
  * The test network the page's L1 is, by the network the page reports, or none on mainnet and in the
- * demo. Add money names it, and its tokens as test tokens, where it would say Ethereum.
+ * demo. Add money and Accounts' setup card name it where they would say Ethereum, and Add money
+ * names its tokens as test tokens.
  */
 export function testNetworkName(network: string | undefined): string | undefined {
   return network === "testnet" || network === "sandbox" ? copy.testNetworks[network] : undefined
