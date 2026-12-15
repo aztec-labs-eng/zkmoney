@@ -277,7 +277,7 @@ export type CreatingMethod = "createPasskey" | "signUp"
 /** The requests that ask the app to make a phone key. */
 export type PhoneKeyMethod = "signUpAction" | "keyAddCreate"
 
-/** The requests that ask the app to create a backup passkey, which never signs in the app. */
+/** The requests that ask the app for a backup passkey, beside the passkey that signs. */
 export type BackupPasskeyMethod = "signUpAction" | "keyAddCreate"
 
 export type EngineReply<M extends EngineMethod> =
