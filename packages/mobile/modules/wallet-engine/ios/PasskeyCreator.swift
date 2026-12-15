@@ -9,9 +9,10 @@ final class PasskeyCreator {
   static let noScreenLock = #"{"refused":"noScreenLock"}"#
 
   /// Runs a request the user has just confirmed, during which the page may create one passkey and
-  /// read it once. Gives the page's reply and the passkey it created. One at a time.
+  /// read it once. Gives the page's reply, the passkey it created, and whether iOS refused to
+  /// create it, as it has not verified the passkey domain for this app. One at a time.
   func approving(_ request: () async throws -> String) async throws -> (
-    reply: String, created: Data?
+    reply: String, created: Data?, unverified: Bool
   ) {
     try await leave.approving(request)
   }
@@ -30,6 +31,9 @@ final class PasskeyCreator {
         userName: named.userName, userHandle: named.userHandle, for: request)
     } catch is NoScreenLockException {
       return Self.noScreenLock
+    } catch let refused as PasskeyUnverifiedException {
+      leave.unverified(approval)
+      throw refused
     }
     guard let made else { return "null" }
     leave.made(made.credential, for: approval)
