@@ -69,7 +69,9 @@ export interface PreviousAccountParts {
   pipeline: {
     passFor(
       recipient: AztecAddress,
-      tokenServiceFor: (l2Token: string) => Promise<Pick<TokenService, "claimSweptDeposit">>,
+      tokenServiceFor: (
+        l2Token: string,
+      ) => Promise<Pick<TokenService, "storeSweptDeposit" | "getTokenContract">>,
     ): Promise<{ completed: boolean }>
     historyFor(recipient: AztecAddress): Promise<{ completed: boolean }>
   } | null

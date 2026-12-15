@@ -119,8 +119,9 @@ module "app_tier" {
   web_wallet_waf_count_mode          = var.web_wallet_waf_count_mode
   web_wallet_waf_rate_limit_per_5min = var.web_wallet_waf_rate_limit_per_5min
   web_wallet_geo_enforce             = var.environment == "prod"
-  # The mobile app build that opens the tier's wallet links as universal links.
-  web_wallet_ios_link_apps = var.environment == "prod" ? ["YL5MS3Z639.money.zk.mobile"] : var.environment == "staging" ? ["YL5MS3Z639.money.zk.mobile.staging"] : []
+  # The mobile app build that opens the tier's wallet links as universal links: the store build on
+  # prod, the staging build on dev and staging.
+  web_wallet_ios_link_apps = var.environment == "prod" ? ["YL5MS3Z639.money.zk.mobile"] : ["YL5MS3Z639.money.zk.mobile.staging"]
   # The same build on Android, with the keys that sign it: Google Play's three app signing keys for
   # the store build (as iac/websites lists them), the team's staging key for the staging build.
   web_wallet_android_link_apps = var.environment == "prod" ? [
@@ -132,9 +133,9 @@ module "app_tier" {
         "4F:E5:AC:52:ED:29:7A:65:4E:70:7D:70:2A:BE:D5:A4:22:4D:F7:AC:EB:42:DE:45:F7:B2:E3:AF:E7:59:B5:9F",
       ]
     },
-    ] : var.environment == "staging" ? [
+    ] : [
     { package_name = "money.zk.mobile.staging", sha256_cert_fingerprints = ["FA:AA:FD:87:90:EF:7C:B4:E5:9A:15:6C:41:DD:78:EE:54:6A:F2:7A:0E:28:E6:10:17:AE:F0:F2:B2:92:CA:D6"] },
-  ] : []
+  ]
 
   # Each tier feeds account-service from its profile document: the image boots from
   # CONFIG_PROFILE_URL and has no other address source.

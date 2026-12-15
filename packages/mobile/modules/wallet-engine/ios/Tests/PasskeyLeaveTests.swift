@@ -248,4 +248,39 @@ final class PasskeyLeaveTests: XCTestCase {
     }.reply
     XCTAssertEqual(reply, noRead)
   }
+
+  /// iOS's refusal for an unverified passkey domain marks only the request whose passkey it was.
+  func testUnverifiedMarksItsOwnRequest() async throws {
+    var earlier: PasskeyLeave.Approval?
+    let refused = try await leave.approving {
+      earlier = try leave.create(inFront: true)
+      leave.unverified(earlier!)
+      return ""
+    }
+    XCTAssertTrue(refused.unverified)
+    XCTAssertNil(refused.created)
+    let next = try await leave.approving {
+      leave.unverified(earlier!)
+      try create()
+      return ""
+    }
+    XCTAssertFalse(next.unverified)
+    XCTAssertEqual(next.created, passkey)
+  }
+
+  /// iOS's refusal at a backup's creation marks the backup's request, and the sign-up's runs on.
+  func testUnverifiedBackupLeavesTheSignUp() async throws {
+    let reply = try await leave.approving {
+      try createSignUpPasskey()
+      let backup = try await leave.approving(backup: true) {
+        let approval = try leave.create(inFront: true)
+        leave.unverified(approval)
+        return ""
+      }
+      XCTAssertTrue(backup.unverified)
+      return ""
+    }
+    XCTAssertFalse(reply.unverified)
+    XCTAssertEqual(reply.created, signUpPasskey)
+  }
 }

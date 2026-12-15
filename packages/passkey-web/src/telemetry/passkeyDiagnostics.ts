@@ -6,7 +6,7 @@
  * the answer's PRF results become byte lengths.
  */
 
-import { WalletError, bestEffort } from "@obsidion/core/errors"
+import { WalletError, bestEffort, diagnosticText } from "@obsidion/core/errors"
 import {
   type DevicePosture,
   type TouchSnapshot,
@@ -155,14 +155,12 @@ const browserError = (name: string): boolean =>
 
 function errorOf(error: unknown): PasskeyDiagnostics["outcome"]["error"] {
   if (typeof error !== "object" || error === null) return undefined
-  const { name, message } = error as { name?: unknown; message?: unknown }
+  const { name } = error as { name?: unknown }
   const label = typeof name === "string" ? labelOf(name) : undefined
   if (!label) return undefined
   return {
     name: label,
-    ...(browserError(name as string) && typeof message === "string"
-      ? { message: message.slice(0, MESSAGE_MAX) }
-      : {}),
+    ...(browserError(name as string) && { message: diagnosticText(error).slice(0, MESSAGE_MAX) }),
   }
 }
 
