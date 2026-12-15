@@ -4,9 +4,9 @@ import type { Query, QueryFactory } from "../runtime/query"
 
 /**
  * How often shown market figures are read again. The `/svc/market` proxy keeps an answer as long,
- * which holds each Lambda instance to about 1,500 CoinMarketCap credits a month per asset.
+ * which holds each Lambda instance to about 120 CoinMarketCap credits a month per asset.
  */
-const MARKET_REFRESH_MS = 30 * 60_000
+const MARKET_REFRESH_MS = 6 * 60 * 60_000
 
 /** A market figure is a whole number of hundredths: of a dollar, or of a token for a supply. */
 export const MARKET_FIGURE_DECIMALS = 2

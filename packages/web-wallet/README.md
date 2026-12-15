@@ -160,7 +160,7 @@ coins API with no viewer header, and answers a repeated read from memory for a m
 server proxies the same path (target via `PRICES_TARGET`).
 `GET /svc/market/*` reads an Invest asset's market cap, volume and supply from CoinMarketCap's
 latest quote. The proxy adds the `CMC_API_KEY` bundle param as `X-CMC_PRO_API_KEY` and keeps each
-answer for 30 minutes. The dev server proxies the same path with `CMC_API_KEY` from its environment
+answer for 6 hours. The dev server proxies the same path with `CMC_API_KEY` from its environment
 (target via `MARKET_TARGET`); without a key, Invest hides its Asset info.
 Predicate needs the proxy because its API
 sends no CORS headers at all; the allowlist is deliberately exact paths, and for a GET anchored patterns of its
