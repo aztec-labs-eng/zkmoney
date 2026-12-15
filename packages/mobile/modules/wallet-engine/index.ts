@@ -58,7 +58,7 @@ declare class WalletEngineModule extends NativeModule<Events> {
   requestBackupPasskey(method: string, params: string): Promise<string>
   /**
    * Where this phone can make a backup passkey now, read at once: on a security key, which iOS
-   * offers from 26.4, or in another password manager.
+   * offers from 26.5, or in another password manager.
    */
   backupPasskeyPlaces(): ("securityKey" | "manager")[]
   /**
