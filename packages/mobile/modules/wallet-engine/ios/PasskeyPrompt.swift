@@ -227,12 +227,11 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
       challenge: challenge(), displayName: userName, name: userName, userID: userHandle)
     // The account verifies a P-256 key alone.
     registration.credentialParameters = [.init(algorithm: .ES256)]
-    registration.residentKeyPreference = .required
+    registration.residentKeyPreference = signUp == nil ? .required : .preferred
     if let signUp {
       registration.excludedCredentials = [
         KeyDescriptor(credentialID: signUp, transports: KeyDescriptor.Transport.allSupported)
       ]
-      registration.residentKeyPreference = .preferred
     }
     registration.userVerificationPreference = .required
     if #available(iOS 26.5, *) { registration.prf = .inputValues(salts(of: request)) }
