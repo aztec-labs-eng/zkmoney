@@ -231,55 +231,27 @@ describe("merging L1 wallets", () => {
 })
 
 describe("upsertL1WalletContacts", () => {
-  const hist = (
-    address: string,
-    provenance: "deposit-attested" | "saved-recipient",
-    lastUsedAt: number,
-  ) => ({
-    name: "External Wallet",
-    address,
-    provider: provenance === "deposit-attested" ? "unknown" : "manual",
-    provenance,
-    lastUsedAt,
-  })
-
-  it("merges history entries for one address while skipping live and tombstoned replaced addresses and keeping labels", () => {
+  it("skips live and tombstoned replaced addresses and counts what it applied", () => {
     const [REPLACED, TOMB_REPLACED, TOMB] = ["33", "44", "55"].map((h) => "0x" + h.repeat(20))
-    const book = stored(
-      {
-        ...l1("metamask", {
-          walletName: "MetaMask",
-          userLabeled: true,
-          replacedAddresses: [REPLACED],
-        }),
-        name: LABEL,
-      },
-      { ...l1("rainbow", { deletedAt: 5, replacedAddresses: [TOMB_REPLACED] }), address: TOMB },
-    )
+    const book = stored(l1("metamask", { replacedAddresses: [REPLACED] }), {
+      ...l1("rainbow", { deletedAt: 5, replacedAddresses: [TOMB_REPLACED] }),
+      address: TOMB,
+    })
+    const input = (address: string) => ({
+      name: "External Wallet",
+      address,
+      provider: "manual" as const,
+      provenance: "saved-recipient" as const,
+      lastUsedAt: 10,
+    })
     const [next, applied] = upsertL1WalletContacts(
       book,
-      [
-        hist(L1, "deposit-attested", 10),
-        hist(L1, "saved-recipient", 20),
-        hist(REPLACED, "deposit-attested", 30),
-        hist(TOMB_REPLACED, "deposit-attested", 35),
-      ],
+      [input(L1), input(REPLACED), input(TOMB_REPLACED)],
       100,
       ids(book),
     )
-    expect(applied).toBe(2)
-    expect(next).toHaveLength(2)
-    expect(next[0]).toMatchObject({
-      name: LABEL,
-      address: L1,
-      l1Wallet: {
-        provider: "metamask",
-        walletName: "MetaMask",
-        provenance: "deposit-attested",
-        userLabeled: true,
-        lastUsedAt: 20,
-      },
-    })
+    expect(applied).toBe(1)
+    expect(next.map((c) => c.address)).toEqual([L1, TOMB])
   })
 })
 

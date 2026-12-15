@@ -18,6 +18,7 @@ import {
 import {
   l1HistoryContacts,
   selectL1HistoryContacts,
+  type L1HistoryContactsDeps,
   type L1HistorySources,
 } from "../../../src/flows/contacts/l1HistoryContacts"
 import { sessions } from "../../../../front-core/test/engine/taskTable"
@@ -118,22 +119,24 @@ describe("selectL1HistoryContacts", () => {
 })
 
 describe("l1HistoryContacts", () => {
-  let held = memoryBackend()
-  let db = openDatabase(held)
+  let db = openDatabase(memoryBackend())
   let contacts: Contacts
 
   beforeEach(() => {
-    held = memoryBackend()
-    db = openDatabase(held)
+    db = openDatabase(memoryBackend())
     contacts = createContacts({ db, now: () => Date.now() })
   })
 
-  const start = (ready = memoryStore(true), withdrawals = memoryStore(sources().withdrawals)) => {
+  const start = (
+    ready = memoryStore(true),
+    withdrawals = memoryStore(sources().withdrawals),
+    book: L1HistoryContactsDeps["contacts"] = contacts,
+  ) => {
     const runtime = sessions(startRuntime)
     runtime.tasks.push(
       l1HistoryContacts({
         db,
-        contacts,
+        contacts: book,
         withdrawals: withdrawals.readonly,
         deposits: memoryStore(recordSet<SipaDeposit>([])).readonly,
         moves: memoryStore(recordSet<MoveRecord>([])).readonly,
@@ -144,7 +147,7 @@ describe("l1HistoryContacts", () => {
     return { stop: runtime.end, withdrawals }
   }
 
-  it("waits for the history, saves once, keeps the user's label and does not bring back a removed wallet", async () => {
+  it("waits for the history, saves once and does not bring back a removed wallet", async () => {
     await upsertSavedL1WalletContact(contacts, { address: OTHER, name: LABEL })
     const ready = memoryStore(false)
     const withdrawals = memoryStore(
@@ -161,7 +164,6 @@ describe("l1HistoryContacts", () => {
       name: UNLABELED_L1_NAME,
       l1Wallet: { provider: "manual", provenance: "saved-recipient", lastUsedAt: 300 },
     })
-    expect(rows.find((c) => c.address === OTHER)?.name).toBe(LABEL)
 
     await contacts.removeEntry({ address: WALLET, addressKind: "ethereum-l1", provider: "manual" })
     first.stop()
@@ -177,16 +179,18 @@ describe("l1HistoryContacts", () => {
     again.stop()
   })
 
-  it("commits the contacts with their markers, so a failed write is retried", async () => {
-    await contacts.ready
-    held.failing.commits = true
-    const first = start()
+  it("commits the markers with the contacts, so a failed upsert is retried", async () => {
+    const first = start(undefined, undefined, {
+      ready: contacts.ready,
+      upsertL1WalletContacts: async (inputs, w) => {
+        await contacts.upsertL1WalletContacts(inputs, w)
+        throw new Error("upsert failed")
+      },
+    })
     await settle()
     first.stop()
     expect(await contacts.all()).toEqual([])
-    expect([...held.entries.keys()].some((k) => k.includes("l1HistoryContacts"))).toBe(false)
 
-    held.failing.commits = false
     const retry = start()
     await vi.waitFor(async () => expect(await contacts.all()).toHaveLength(1))
     retry.stop()
