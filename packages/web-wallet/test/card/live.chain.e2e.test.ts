@@ -123,11 +123,23 @@ live("card live chain e2e", () => {
       }
 
       // The API follows the L2 clock, which runs ahead of the wall clock.
-      const clock = await (await fetch(`${need("CARD_LIVE_SIM").replace(/\/$/, "")}/sim/clock`)).json()
-      const read0 = Date.now()
+      // Read the L2-following clock again every 2 s: the local L2 clock runs faster than the wall clock.
+      const clockUrl = `${need("CARD_LIVE_SIM").replace(/\/$/, "")}/sim/clock`
+      let clockNow = ((await (await fetch(clockUrl)).json()) as { now: number }).now
+      let read0 = Date.now()
+      const clockTimer = setInterval(() => {
+        void fetch(clockUrl)
+          .then((r) => r.json() as Promise<{ now: number }>)
+          .then((c) => {
+            clockNow = c.now
+            read0 = Date.now()
+          })
+          .catch(() => {})
+      }, 2000)
+      clockTimer.unref?.()
       const api = createCardApi({
         baseUrl: need("CARD_LIVE_API").replace(/\/$/, ""),
-        nowSeconds: () => Math.floor(clock.now + (Date.now() - read0) / 1000),
+        nowSeconds: () => Math.floor(clockNow + (Date.now() - read0) / 1000),
         fetch: (url, init) => fetch(url, init),
         key: await authKeyFromPrivate(need("CARD_LIVE_AUTH_PRIV")),
       })

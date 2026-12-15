@@ -23,10 +23,22 @@ live("card live e2e", () => {
    * refuses an auth skew over 120 s. So the client's clock is the server's, read once, plus the
    * wall time that has passed since.
    */
+  // The API follows the L2 clock, which runs faster than the wall clock on a local network. Read it again every
+  // 2 s so the auth time stays within the API's 120 s window.
   const serverClock = async () => {
-    const res = await fetch(`${need("CARD_LIVE_SIM").replace(/\/$/, "")}/sim/clock`)
-    const { now } = (await res.json()) as { now: number }
-    const read = Date.now()
+    const url = `${need("CARD_LIVE_SIM").replace(/\/$/, "")}/sim/clock`
+    let now = ((await (await fetch(url)).json()) as { now: number }).now
+    let read = Date.now()
+    const timer = setInterval(() => {
+      void fetch(url)
+        .then((r) => r.json() as Promise<{ now: number }>)
+        .then((c) => {
+          now = c.now
+          read = Date.now()
+        })
+        .catch(() => {})
+    }, 2000)
+    timer.unref?.()
     return () => Math.floor(now + (Date.now() - read) / 1000)
   }
   const client = async () =>
