@@ -1,5 +1,6 @@
 import { useNavigate } from "react-router-dom"
-import { selectRequests } from "@obsidion/front-core"
+import { selectRequestRows } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import {
   ActivityFeedSkeleton,
   CountBadge,
@@ -48,11 +49,15 @@ function Requests() {
   const activationFirst = useActivationFirst()
   const { feed } = useActivityHost()
   const others = useNonContactInbox().requests.length
-  const splits = useSplits(useSession()).records
-  const { sent, received } = selectRequests(feed)
+  const session = useSession()
+  const splits = useSplits(session).records
+  // The second clock runs only while a cancelled request's row is still going.
+  const now = useStore(session.page.seconds, (s) => (feed.cancelled.length > 0 ? s : 0))
+  const { sent, received, leaving } = selectRequestRows(feed, now)
   // A split's unpaid shares list as one entry, which opens the split.
   const receivedListed = withSplitEntries(received, splits)
   const sentListed = withSplitEntries(sent, splits)
+  const sentCount = sent.length - leaving.size
   const { hydrated } = feed
   const nothing =
     received.length === 0 && others === 0 && sent.length === 0 && !feed.requestsUnavailable
@@ -103,14 +108,14 @@ function Requests() {
               title={copy.sent}
               as="h3"
               tone="muted"
-              accessory={<CountBadge count={sent.length} size="sm" tone="neutral" />}
+              accessory={<CountBadge count={sentCount} size="sm" tone="neutral" />}
             />
             <RowGroup>
               {sentListed.map((item) =>
                 item.kind === "split" ? (
                   <SplitRow key={item.id} entry={item} />
                 ) : item.kind === "request" ? (
-                  <RequestFeedEntry key={item.id} item={item} />
+                  <RequestFeedEntry key={item.id} item={item} leaving={leaving.has(item.id)} />
                 ) : (
                   <ActivityRow key={item.id} item={item} />
                 ),

@@ -109,8 +109,8 @@
   --surface-empty-icon: rgba(var(--ink-rgb), 0.06); /* the disc behind an EmptyState glyph */
   --surface-disc: rgba(var(--ink-rgb), 0.2); /* the disc behind a settings row's glyph */
   --surface-menu: var(
-    --surface-sheet
-  ); /* a dropdown menu or popover over the page: the modal's fill */
+    --palette-neutral-800
+  ); /* a dropdown menu or popover over the page, Paper p-Q-5 1F7C-5 */
   --surface-search: var(--surface-card); /* a page's large search field */
   --surface-sheet-card: var(--surface-card); /* a card or field on a sheet, Paper p-L-0 */
   --surface-sheet-pill: var(--surface-strong); /* a pill or chip on such a card */

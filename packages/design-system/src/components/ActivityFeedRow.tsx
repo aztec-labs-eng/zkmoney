@@ -37,6 +37,11 @@ export interface ActivityFeedRowProps {
   onClick?: () => void
   ariaLabel?: string
   testId?: string
+  /**
+   * The row is going, as a request just cancelled: dimmed with no buttons and no tap, it folds
+   * away toward its middle after 2s. The list drops it once it has.
+   */
+  leaving?: boolean
 }
 
 function ActionButton({ action }: { action: TransactionRowAction }) {
@@ -72,10 +77,14 @@ export function ActivityFeedRow({
   badgeLabel,
   actions = [],
   trailingActions = [],
-  onClick,
+  onClick: click,
   ariaLabel,
   testId,
+  leaving = false,
 }: ActivityFeedRowProps) {
+  const onClick = leaving ? undefined : click
+  const pills = leaving ? [] : trailingActions
+  const below = leaving ? [] : actions
   const lead = (
     <>
       <span className="zkm-feed-row__tile-wrap">
@@ -116,12 +125,15 @@ export function ActivityFeedRow({
       <div className="zkm-feed-row__main">{body}</div>
     )
   return (
-    <div className="zkm-feed-row" data-testid={testId}>
-      {trailingActions.length > 0 ? (
+    <div
+      className={leaving ? "zkm-feed-row zkm-feed-row--leaving" : "zkm-feed-row"}
+      data-testid={testId}
+    >
+      {pills.length > 0 ? (
         <div className="zkm-feed-row__line">
           {main(lead)}
           <span className="zkm-feed-row__pills">
-            {trailingActions.map((a) => (
+            {pills.map((a) => (
               <ActionButton key={a.title} action={a} />
             ))}
           </span>
@@ -135,9 +147,9 @@ export function ActivityFeedRow({
           </>,
         )
       )}
-      {actions.length > 0 && (
+      {below.length > 0 && (
         <div className="zkm-activity-row__actions">
-          {actions.map((a) => (
+          {below.map((a) => (
             <ActionButton key={a.title} action={a} />
           ))}
         </div>

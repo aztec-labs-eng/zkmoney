@@ -36,7 +36,7 @@ import { savedTagName } from "@obsidion/wallet-features/contactName"
 import { useContactDirectory } from "../../../session/contacts"
 
 /** How deep each step sits, so a step back swaps the other way. */
-const STEP_DEPTH = { detail: 0, confirm: 1, cancelled: 2 } as const
+const STEP_DEPTH = { detail: 0, confirm: 1 } as const
 
 const STATUS_VIEW: Record<PaymentRequest["status"], { label: string; badge: StatusBadgeStyle }> = {
   pending: { label: copy.status.pending, badge: "awaitingClaim" },
@@ -45,24 +45,9 @@ const STATUS_VIEW: Record<PaymentRequest["status"], { label: string; badge: Stat
   cancelled: { label: copy.status.cancelled, badge: "cancelled" },
 }
 
-/** Post-cancel beat; the host closes it after a moment. */
-export function RequestCancelledModal() {
-  return (
-    <Modal variant="create" label={copy.cancel.done} step="cancelled">
-      <div className="ww-create-modal__body">
-        <div className={styles.cancelConfirm}>
-          <Icon name="x" size={28} color="var(--accent-pink)" />
-          <span className={styles.cancelConfirmTitle}>{copy.cancel.done}</span>
-        </div>
-      </div>
-    </Modal>
-  )
-}
-
 /**
  * Detail sheet for a payment request in the contact chat (ULT-671 page 5): the stored row's
- * fields plus, for an open outgoing request, a cancel chain (confirm → local flip → "Request
- * cancelled"). Cancelling only flips the local row — the peer's copy stays until an XMTP cancel
+ * fields plus, for an open outgoing request, a cancel chain (confirm, local flip, close). Cancelling only flips the local row — the peer's copy stays until an XMTP cancel
  * signal exists. `initialStep="confirm"` enters at the confirm sheet (the bubble's and the
  * activity rows' inline Cancel). `tag` falls back to the stored row's contact tag when the caller
  * doesn't know the counterparty (a feed row).
@@ -121,8 +106,6 @@ export function RequestDetailModal({
       </Modal>,
     )
   }
-
-  if (step === "cancelled") return steps(<RequestCancelledModal />)
 
   if (step === "confirm") {
     return steps(

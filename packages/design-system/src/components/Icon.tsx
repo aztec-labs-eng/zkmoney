@@ -24,6 +24,7 @@ export type IconName =
   | "calendar-x"
   | "chat-bubble"
   | "check"
+  | "check-bold"
   | "check-circle"
   | "check-seal"
   | "chevron-down"
@@ -403,6 +404,12 @@ const ICONS: Record<IconName, IconDef> = {
     ),
   },
   "check": { stroke: true, content: <path d="M20 6L9 17l-5-5" /> },
+  "check-bold": {
+    viewBox: "0 0 256 256",
+    content: (
+      <path d="M232.49,80.49l-128,128a12,12,0,0,1-17,0l-56-56a12,12,0,1,1,17-17L96,183,215.51,63.51a12,12,0,0,1,17,17Z" />
+    ),
+  },
   "check-circle": {
     content: (
       <path fillRule="evenodd" d={`${disc}M10.6 15.9l-4.2-4.2 1.4-1.4 2.8 2.8 5.6-5.6 1.4 1.4z`} />
@@ -546,7 +553,7 @@ const ICONS: Record<IconName, IconDef> = {
     content: (
       <path
         fillRule="evenodd"
-        d={`M13.7 3.9c-.8-1.3-2.6-1.3-3.4 0L1.6 18.6c-.8 1.4.1 3.1 1.7 3.1h17.4c1.6 0 2.5-1.7 1.7-3.1zM11 9h2v5.5h-2zM11 16.5h2v2.4h-2z`}
+        d={`M13.7 3.2c-.8-1.3-2.6-1.3-3.4 0L1.6 17.9c-.8 1.4.1 3.1 1.7 3.1h17.4c1.6 0 2.5-1.7 1.7-3.1zM11 8.3h2v5.5h-2zM11 15.8h2v2.4h-2z`}
       />
     ),
   },

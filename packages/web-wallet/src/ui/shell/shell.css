@@ -14,9 +14,6 @@
   --ww-shadow-consent: 0 24px 80px rgba(0, 0, 0, 0.55); /* the analytics consent card */
 
   /* The wallet's own surfaces. */
-  --ww-surface-menu: var(
-    --surface-sheet
-  ); /* the phone menu and the account menu: the modal's fill */
   --ww-surface-slide: rgba(255, 255, 255, 0.1); /* home quick-action slides */
   --ww-surface-slide-fresh: linear-gradient(
     90deg,
@@ -5854,6 +5851,10 @@ details[open] .ww-withdraw__warning-chevron {
   background: var(--surface-dark);
   box-shadow: var(--shadow-menu);
   overflow: hidden;
+}
+/* The desktop popover takes the menus' lighter fill; the phone's full sheet keeps the page's. */
+:is(.ww-shell, .ww-invite) .ww-notifications:not(.ww-modal) {
+  background: var(--surface-menu);
 }
 /* Colored like the bell ring: gold while the tab must stay open, green after. */
 .ww-tabline {

@@ -7,7 +7,6 @@ export default {
   },
   cancel: {
     action: "Cancel request",
-    done: "Request cancelled",
   },
   title: "Request",
   handle: "{handle}.zk.money",

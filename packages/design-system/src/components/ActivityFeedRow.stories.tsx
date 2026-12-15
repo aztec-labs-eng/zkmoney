@@ -123,6 +123,16 @@ export const PaylinkActions: Story = {
   },
 }
 
+/** A request link just cancelled on Requests: dimmed, its buttons gone, folding away after 2s. */
+export const Leaving: Story = {
+  args: {
+    ...(PaylinkActions.args as Story["args"]),
+    title: "Dinner",
+    subtitle: "Unpaid · 12 Nov, 10:24",
+    leaving: true,
+  },
+}
+
 /** The same deposit on a phone, with the button under it. */
 export const SweepNeededPhone: Story = {
   args: {

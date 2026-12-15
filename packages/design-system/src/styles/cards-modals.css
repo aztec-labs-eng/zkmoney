@@ -3616,6 +3616,28 @@
   border-radius: var(--radius-12);
   background: var(--surface-activity-row);
 }
+/* A row that is going, as a request just cancelled: dimmed, then after 2s it folds toward its middle
+   and its room closes. */
+.zkm-feed-row--leaving {
+  overflow: hidden;
+  opacity: 0.4;
+  interpolate-size: allow-keywords;
+  animation: zkm-feed-row-leave 400ms ease-in 2s forwards;
+}
+@keyframes zkm-feed-row-leave {
+  to {
+    height: 0;
+    padding-block: 0;
+    border-top-width: 0;
+    opacity: 0;
+    transform: scaleY(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .zkm-feed-row--leaving {
+    animation-duration: 1ms;
+  }
+}
 .zkm-feed-row__main {
   display: flex;
   align-items: center;

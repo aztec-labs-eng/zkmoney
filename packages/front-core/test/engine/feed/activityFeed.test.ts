@@ -7,6 +7,7 @@ import {
   nonContactInbox,
   selectActivity,
   selectHome,
+  selectRequestRows,
   selectRequests,
 } from "../../../src/engine/feed/activityFeed"
 import { createBridgeIns } from "../../../src/engine/deposits/bridgeIns"
@@ -616,6 +617,27 @@ describe("selectors over the feed", () => {
   it("splits Requests into what the user asked and what they owe", () => {
     const boxes = selectRequests(feed)
     expect([kinds(boxes.sent), kinds(boxes.received)]).toEqual([["request:mine"], ["request:req"]])
+  })
+
+  it("keeps a request cancelled 3s ago in its place on Requests, leaving, and drops it after", () => {
+    const cancelled = request({
+      id: "gone",
+      direction: "outgoing",
+      status: "cancelled",
+      cancelledAt: NOW - 1000,
+      createdAt: NOW - HOUR,
+    })
+    const withCancel = feedOf({
+      requests: [request(), request({ id: "mine", direction: "outgoing" }), cancelled],
+    })
+    expect(withCancel.items.map((i) => i.id)).not.toContain("gone")
+    expect(selectRequests(withCancel).sent.map((i) => i.id)).toEqual(["mine"])
+    const rows = selectRequestRows(withCancel, NOW)
+    expect(rows.sent.map((i) => i.id)).toEqual(["gone", "mine"])
+    expect([...rows.leaving]).toEqual(["gone"])
+    const later = selectRequestRows(withCancel, NOW + 2000)
+    expect(later.sent.map((i) => i.id)).toEqual(["mine"])
+    expect(later.leaving.size).toBe(0)
   })
 })
 

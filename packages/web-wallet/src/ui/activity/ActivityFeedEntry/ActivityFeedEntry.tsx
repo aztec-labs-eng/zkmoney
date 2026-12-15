@@ -177,7 +177,14 @@ export function SavingsFeedEntry({
  * it; on a wider desktop they sit after the amount. A request to you offers View, which opens it to pay, beside Decline. Nothing has
  * moved yet, so the amount is unsigned and uncolored.
  */
-export function RequestFeedEntry({ item }: { item: Of<"request"> }) {
+export function RequestFeedEntry({
+  item,
+  leaving = false,
+}: {
+  item: Of<"request">
+  /** Just cancelled: the row dims and folds away (Requests). */
+  leaving?: boolean
+}) {
   const row = useRequestRow(item)
   const today = useStore(useSession().page.wallClock, localDay)
   const { open, link, tag, counterparty, status, amount, anyAmount } = row
@@ -210,6 +217,7 @@ export function RequestFeedEntry({ item }: { item: Of<"request"> }) {
       trailingActions={compact ? undefined : actions}
       onClick={open}
       ariaLabel={rowCopy.aria.request}
+      leaving={leaving}
     />
   )
 }

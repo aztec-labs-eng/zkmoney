@@ -1,12 +1,10 @@
 /**
  * The request detail sheet's flow: it loads the request's row once per open, and runs the cancel
- * chain (confirm, local flip, "Request cancelled", then close).
+ * chain (confirm, local flip, then close).
  */
 import { toFailure } from "@obsidion/core/errors"
 import {
-  clockPasses,
   memoryStore,
-  type Page,
   type PaymentRequest,
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
@@ -18,9 +16,6 @@ import {
   type RequestDetailState,
 } from "./requestDetailTransition"
 
-/** The "Request cancelled" beat, before the sheet closes. */
-const CANCELLED_BEAT_MS = 1600
-
 export interface RequestDetailDeps {
   requestId: string
   initialStep: "detail" | "confirm"
@@ -30,8 +25,6 @@ export interface RequestDetailDeps {
   cancel(id: string): Promise<boolean>
   /** Where a failed cancel's event and report go. */
   platform: Pick<WalletPlatform, "telemetry" | "errors">
-  /** The page's clock, which the cancelled beat waits on. */
-  clock: Pick<Page, "now" | "seconds">
 }
 
 /** The flow's services from the session it runs in. */
@@ -46,7 +39,6 @@ export function requestDetailFlowDeps(
     all: () => session.requests.all(),
     cancel: (id) => cancelRequestById(session, id),
     platform: session.page.platform,
-    clock: session.page,
   }
 }
 
@@ -61,7 +53,6 @@ export function openRequestDetailFlow(deps: RequestDetailDeps, latest: () => Req
   const s = () => state.get()
   const dispatch = (event: RequestDetailEvent) => state.set(requestDetailTransition(s(), event))
   const find = async () => (await deps.all()).find((r) => r.id === deps.requestId)
-  let shown: AbortSignal | undefined
 
   return {
     state: state.readonly,
@@ -70,7 +61,6 @@ export function openRequestDetailFlow(deps: RequestDetailDeps, latest: () => Req
      * failed read leaves its code, which the sheet shows.
      */
     start(signal: AbortSignal) {
-      shown = signal
       void find().then(
         (row) => {
           if (signal.aborted) return
@@ -93,13 +83,7 @@ export function openRequestDetailFlow(deps: RequestDetailDeps, latest: () => Req
       dispatch({ type: "cancelling" })
       try {
         if (await deps.cancel(deps.requestId)) {
-          dispatch({ type: "cancelled" })
-          // The sheet going drops the beat.
-          if (!shown || shown.aborted) return
-          const { clock } = deps
-          void clockPasses(clock.seconds, clock.now() + CANCELLED_BEAT_MS, shown).then(
-            (passed) => passed && latest().onClose(),
-          )
+          latest().onClose()
           return
         }
         // Lost the race to a terminal status: show what the row became.

@@ -34,6 +34,10 @@ between groups. The row stays clickable but takes no pointer fill; only its acti
 worth in dollars under an asset amount. `ActivityFeedGroup` holds rows as one card divided by lines,
 in place of a card per row, for a short list such as an asset's Activity.
 
+`leaving` lets a row go, as Requests does with a request just cancelled: it dims to 40% with no
+buttons and no tap, and after 2s it folds toward its middle while its room closes. The list drops
+the row once it has folded.
+
 `ActivityFeedSkeleton` stands in for the feed while it loads: a date label over `rows` placeholders
 with the row's size and the same 6px gap, under one `Shimmer`, so the loaded feed lands without a
 jump.
