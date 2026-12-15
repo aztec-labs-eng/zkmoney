@@ -15,7 +15,7 @@ import {
   nativePhoneKey,
   nativeSign,
   nativeStoreKey,
-  PhoneKeyUnavailable,
+  isPhoneKeyUnavailable,
 } from "../src/platform/host"
 import { mobilePlatform, type MobilePlatformDeps } from "../src/platform/mobilePlatform"
 import { secondKeyMap } from "../src/platform/secondKey"
@@ -180,9 +180,10 @@ describe("native phone key", () => {
     expect(posted).toEqual([{ kind: "signPhoneKey", body: "00ff10" }])
   })
 
-  it("throws PhoneKeyUnavailable when the phone can't approve the key now", async () => {
+  it("throws the phone key's unavailable error when the phone can't approve the key now", async () => {
     const { phoneKey } = asked(JSON.stringify({ unavailable: true }))
-    await expect(phoneKey.sign(new Uint8Array([1]))).rejects.toBeInstanceOf(PhoneKeyUnavailable)
+    const failed = await phoneKey.sign(new Uint8Array([1])).catch((e: unknown) => e)
+    expect(isPhoneKeyUnavailable(failed)).toBe(true)
   })
 })
 
