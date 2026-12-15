@@ -48,7 +48,7 @@ describe("a payment to the old account while signed out", () => {
     expect(await w.scan({ republishes: false })).toMatchObject({ republished: 0 })
     await w.claim({ tokenServiceFor: undefined })
     const kept = (await w.get(sipa.address))!
-    expect(kept).toMatchObject({ phase: "claimed", amount: "0.9" })
+    expect(kept).toMatchObject({ phase: "claimed", amountAtomic: "900000000000000000" })
     const later = Date.now() + STUCK_SWEEP_MS
     // A replayed deposit shows once the bridge-in rebuild has read its funding receipt.
     expect(feed({ ...kept, funding: "plain" }, later)).toMatchObject([
@@ -61,7 +61,7 @@ describe("a payment to the old account while signed out", () => {
     expect(await w.scan()).toMatchObject({ republished: 1 })
     expect(await w.get(sipa.address)).toMatchObject({
       phase: "sweeping",
-      amount: "0.5",
+      amountAtomic: "500000000000000000",
       broadcast: { state: "queued" },
     })
   })

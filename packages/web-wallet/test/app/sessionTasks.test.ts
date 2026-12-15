@@ -140,6 +140,7 @@ describe("an account session's tasks", () => {
       "previousAccountScan",
       "provingMarks",
       "withdrawReports",
+      "moveReports",
       "backupReports",
       "notificationStamps",
       "claimReversalReports",

@@ -1,6 +1,6 @@
-import type { ReactNode } from "react"
+import { type ReactNode, useState } from "react"
 import { useStore } from "@obsidion/front-core/react"
-import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
+import { GradientText, Spinner, TopNavIconButton } from "@obsidion/web-ds"
 import { errorMessage } from "../../../errors/catalog"
 import { useSession } from "../../../session/session"
 import { Modal } from "../../parts/Modal"
@@ -14,8 +14,17 @@ import copy from "@obsidion/wallet-features/registration/TagPickSheet/TagPickShe
 import styles from "./TagPickSheet.module.css"
 
 type Flow = ReturnType<typeof openTagPickFlow>
-/** `errorNote`: the pick's error, for a host that shows it with its actions. */
-type View = ReturnType<Flow["view"]["get"]> & { pick: Flow["pick"]; errorNote: ReactNode }
+/**
+ * `errorNote`: the pick's error, for a host that shows it with its actions. `malformed`: the typed
+ * tag is not well formed, so the host's button looks disabled and its tap calls `explain`, which
+ * says why under the field.
+ */
+type View = ReturnType<Flow["view"]["get"]> & {
+  pick: Flow["pick"]
+  errorNote: ReactNode
+  malformed: boolean
+  explain: () => void
+}
 
 /** A tag pick over `tagPickFlow`; each host brings its words, its pick and its actions. */
 export function TagPickSheet(props: {
@@ -41,18 +50,26 @@ export function TagPickSheet(props: {
   )
   const state = useStore(flow.view)
   const { typed, name, status, checking, available, busy, error } = state
+  const [shapeShown, setShapeShown] = useState(false)
   const errorNote = error !== undefined && (
     <p className="ww-invite__error" role="alert">
       {errorMessage(error)}
     </p>
   )
-  const view = { ...state, pick: flow.pick, errorNote }
+  const malformed = name === null && !busy
+  const view = {
+    ...state,
+    pick: flow.pick,
+    errorNote,
+    malformed,
+    explain: () => setShapeShown(true),
+  }
   const Field = props.fieldLabel ? "label" : "div"
   const onClose = busy ? undefined : props.onClose
   return (
     <Modal variant="bare" className={props.className} label={props.label} onClose={onClose}>
       <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
+        <TopNavIconButton variant="sheet" icon="x" ariaLabel={copy.close} onClick={onClose} />
       </div>
       {props.art}
       <GradientText size={24} weight={700}>
@@ -60,7 +77,7 @@ export function TagPickSheet(props: {
       </GradientText>
       <Field className={styles.name}>
         {props.fieldLabel && <span className="ww-invite-field__label">{props.fieldLabel}</span>}
-        <span className={`ww-invite-field__input ${styles.field}`}>
+        <span className={`ww-invite-field__input zkm-field-focus ${styles.field}`}>
           <span>{copy.at}</span>
           <input
             aria-label={props.input.label}
@@ -72,9 +89,13 @@ export function TagPickSheet(props: {
             autoCorrect="off"
             autoCapitalize="none"
             spellCheck={false}
-            onChange={(e) => flow.type(e.target.value)}
+            onChange={(e) => {
+              setShapeShown(false)
+              flow.type(e.target.value)
+            }}
           />
           {props.adornment?.(view)}
+          {checking && <Spinner size={16} />}
         </span>
         {available && name ? (
           <p className={styles.ok}>{props.available(name)}</p>
@@ -82,8 +103,8 @@ export function TagPickSheet(props: {
           <TagAvailabilityNotes
             typed={typed}
             valid={name !== null}
+            shapeShown={shapeShown}
             availability={status}
-            checking={checking}
             resuming={false}
           />
         )}

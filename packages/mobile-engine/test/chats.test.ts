@@ -41,7 +41,8 @@ const sent = (over: Partial<Transaction> = {}): Transaction =>
 const request = (over: Partial<StoredRequest>): StoredRequest => ({
   id: "req",
   contactTag: "ada",
-  amount: 10,
+  amountAtomic: (10n * E18).toString(),
+  tokenDecimals: 18,
   asset: "DAI",
   direction: "outgoing",
   status: "pending",
@@ -86,11 +87,11 @@ describe("chatLines", () => {
         request({
           id: "asked",
           direction: "incoming",
-          amount: 4,
+          amountAtomic: (4n * E18).toString(),
           note: "pizza",
           createdAt: NOW - HOUR,
         }),
-        request({ id: "asking", amount: 10 }),
+        request({ id: "asking" }),
       ],
     )
 

@@ -1,4 +1,5 @@
 import type { Pace } from "@obsidion/core/cadence"
+import { SheetHeader } from "../parts/SheetHeader/SheetHeader"
 import { Modal } from "../parts/Modal"
 /**
  * The confirm sheet for sending funds out from the user's own L1 wallet, such as a withdrawal no
@@ -7,7 +8,7 @@ import { Modal } from "../parts/Modal"
 import { useState, type ReactNode } from "react"
 import type { Hex } from "viem"
 import type { Config } from "wagmi"
-import { DoubleCheckIcon, PrimaryGradientButton, Spinner, TopNavIconButton } from "@obsidion/web-ds"
+import { DoubleCheckIcon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1Links } from "../parts/detailRows"
 import { useCopy } from "../parts/hooks"
@@ -146,21 +147,11 @@ export function ManualExitSheet({
 
   return (
     <Modal variant="bare" label={label} onClose={phase === "working" ? undefined : onClose}>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          marginBottom: 12,
-        }}
-      >
-        <span className="zkm-type-title-sm" style={{ color: "var(--text-primary)" }}>
-          {phase === "done" ? doneTitle : title}
-        </span>
-        {phase !== "working" && (
-          <TopNavIconButton icon="x" ariaLabel={sheetCopy.close} onClick={onClose} />
-        )}
-      </div>
+      <SheetHeader
+        title={phase === "done" ? doneTitle : title}
+        onClose={phase === "working" ? undefined : onClose}
+        closeLabel={sheetCopy.close}
+      />
 
       {phase === "form" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>

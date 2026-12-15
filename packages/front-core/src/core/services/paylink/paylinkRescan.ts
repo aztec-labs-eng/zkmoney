@@ -156,7 +156,7 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkR
       networkId: deps.networkId,
       txHash: event.txHash,
       flavor: event.paylinkCreated.flavor,
-      token: usdToken(deps, event.amount),
+      token: buildTokenInTxService(deps.token),
       amountAtomic: BigInt(event.amount),
       timestamp,
       blockNumber: event.blockNumber,
@@ -315,7 +315,7 @@ async function writePayout(
     networkId: deps.networkId,
     txHash: payout.txHash,
     flavor: funding.paylinkCreated!.flavor,
-    token: usdToken(deps, payout.amount),
+    token: buildTokenInTxService(deps.token),
     amountAtomic: BigInt(payout.amount),
     timestamp,
     blockNumber: payout.blockNumber,
@@ -327,11 +327,6 @@ async function writePayout(
 
 async function blockTime(deps: PaylinkRescanDeps, blockNumber: number): Promise<number> {
   return (await deps.source.blockTimestampMs(blockNumber)) ?? deps.now()
-}
-
-/** Single USD-pegged asset; the activity feed multiplies amount × price, as the create rows do. */
-function usdToken(deps: PaylinkRescanDeps, rawAmount: string) {
-  return { ...buildTokenInTxService({ ...deps.token, rawAmount }), price: 1 }
 }
 
 function block(raw: string | undefined): number | undefined {

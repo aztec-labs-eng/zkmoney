@@ -15,7 +15,14 @@ export interface PromoBannerProps {
  * Brand-gradient promo banner (e.g. "Invite friends and earn up to $50."):
  * icon + title with a dismiss ✕, darker CTA footer row with a chevron.
  */
-export function PromoBanner({ icon = "gift", title, ctaLabel, onCta, onDismiss, className }: PromoBannerProps) {
+export function PromoBanner({
+  icon = "gift",
+  title,
+  ctaLabel,
+  onCta,
+  onDismiss,
+  className,
+}: PromoBannerProps) {
   return (
     <div className={["zkm-promo", className].filter(Boolean).join(" ")}>
       <div className="zkm-promo__body">
@@ -24,7 +31,12 @@ export function PromoBanner({ icon = "gift", title, ctaLabel, onCta, onDismiss, 
         </span>
         <span className="zkm-promo__title">{title}</span>
         {onDismiss && (
-          <button type="button" className="zkm-btn-reset zkm-promo__dismiss" onClick={onDismiss} aria-label="Dismiss">
+          <button
+            type="button"
+            className="zkm-btn-reset zkm-promo__dismiss"
+            onClick={onDismiss}
+            aria-label="Dismiss"
+          >
             <Icon name="x" size={12} strokeWidth={2.5} />
           </button>
         )}

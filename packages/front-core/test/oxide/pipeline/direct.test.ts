@@ -76,7 +76,7 @@ describe("a direct migration deposit", () => {
     expect(w.l1.count({ fn: "rowFor" })).toBe(0)
     expect(w.l1.count({ method: "eth_getBalance" })).toBe(0)
     const record = (await w.get(key))!
-    expect(record).toMatchObject({ phase: "broadcast", amount: "0" })
+    expect(record).toMatchObject({ phase: "broadcast", amountAtomic: "0" })
     expect(record.rescanFrom).toBeUndefined()
   })
 
@@ -196,7 +196,7 @@ describe("a direct deposit's announcement", () => {
       recipientL2Address: RECIPIENT.toString(),
       direct: { recipientCommitment: commitment.toLowerCase() },
       fee: "0",
-      amount: "0",
+      amountAtomic: "0",
     })
     // The same pass read it with every SIPA, by its commitment alone.
     expect(record.observedFrom).toBeDefined()
