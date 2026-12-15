@@ -5,15 +5,19 @@ import {
   savingsVaultSwapQuote,
   savingsVaultSwapTargets,
 } from "./savings-seed"
+import { INVEST_ID, investFixture, investQuote } from "./invest-seed"
 export * from "@obsidion/front-core/headless"
 
 type Key = [holdingId: string, direction: actual.MoveDirection, amount: bigint]
 
 /** A move's quote from the savings fixture: the demo builds no account to price one on L1. */
 export const moveQuotes: typeof actual.moveQuotes = (query, ports) =>
-  savingsFixture()
+  savingsFixture() || investFixture()
     ? query<Key, actual.MoveQuote>("moveQuote", {
-        load: async (holdingId, direction, amount) => savingsQuote(holdingId, direction, amount),
+        load: async (holdingId, direction, amount) =>
+          holdingId === INVEST_ID
+            ? investQuote(direction, amount)
+            : savingsQuote(holdingId, direction, amount),
         stale: actual.MOVE_QUOTE_STALE_MS,
       })
     : actual.moveQuotes(query, ports)
@@ -32,3 +36,10 @@ export const vaultSwapTargets: typeof actual.vaultSwapTargets = (rails) => {
   const fixture = savingsFixture()
   return fixture ? savingsVaultSwapTargets(fixture) : actual.vaultSwapTargets(rails)
 }
+
+/**
+ * The demo builds no moves port, so no rail offers a recovery: the invest fixture's dropped order
+ * shows its way out on the executor rail a traded asset moves on.
+ */
+export const recoverableRails: typeof actual.recoverableRails = (rails) =>
+  investFixture() ? new Set(["executor"]) : actual.recoverableRails(rails)

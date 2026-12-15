@@ -1,0 +1,60 @@
+{
+  "scenario": "fresh",
+  "bootstrap": "/invest?demo=fresh&flowFixture=success&savingsFixture=funded&investFixture=trade",
+  "path": "/invest?demo=fresh&flowFixture=success&savingsFixture=funded&investFixture=trade",
+  "ready": { "testId": "invest-orders" },
+  "steps": [
+    {
+      "action": "screenshot",
+      "file": "invest.png",
+      "state": "Invest with a tradable asset and its orders"
+    },
+    { "action": "reachable", "role": "button", "name": "Send to Ethereum", "exact": true },
+    {
+      "action": "screenshot",
+      "file": "invest-orders.png",
+      "state": "Invest's orders: one running, one that has not run"
+    },
+    { "action": "reachable", "role": "button", "name": "Buy", "exact": true },
+    { "action": "click", "role": "button", "name": "Buy", "exact": true },
+    { "action": "fill", "label": "Dollars of ETH to buy", "value": "100" },
+    {
+      "action": "waitFor",
+      "selector": "[role=\"dialog\"] button:has-text(\"Review\"):not([disabled])"
+    },
+    { "action": "screenshot", "file": "buy-form.png", "state": "Buy ETH, an amount quoted" },
+    { "action": "click", "role": "button", "name": "Review", "exact": true },
+    { "action": "waitFor", "role": "button", "name": "Buy ETH", "exact": true },
+    { "action": "screenshot", "file": "buy-review.png", "state": "Buy ETH, the review" },
+    { "action": "click", "role": "button", "name": "Back", "exact": true },
+    { "action": "fill", "label": "Dollars of ETH to buy", "value": "999999" },
+    { "action": "waitFor", "testId": "invest-trade-problem" },
+    {
+      "action": "screenshot",
+      "file": "buy-error.png",
+      "state": "Buy ETH, more than the Wallet holds"
+    },
+    { "action": "click", "role": "button", "name": "Close", "exact": true },
+    { "action": "click", "role": "button", "name": "Sell", "exact": true },
+    { "action": "fill", "label": "Amount of ETH to sell", "value": "0.1" },
+    {
+      "action": "waitFor",
+      "selector": "[role=\"dialog\"] button:has-text(\"Review\"):not([disabled])"
+    },
+    { "action": "screenshot", "file": "sell-form.png", "state": "Sell ETH, an amount quoted" },
+    { "action": "click", "role": "button", "name": "Review", "exact": true },
+    { "action": "waitFor", "role": "button", "name": "Sell ETH", "exact": true },
+    { "action": "screenshot", "file": "sell-review.png", "state": "Sell ETH, the review" },
+    {
+      "action": "goto",
+      "path": "/activity?demo=fresh&flowFixture=success&savingsFixture=funded&investFixture=trade"
+    },
+    { "action": "waitFor", "text": "Bought ETH" },
+    {
+      "action": "screenshot",
+      "file": "activity.png",
+      "state": "Activity with a finished buy among its rows"
+    }
+  ],
+  "finalScreenshot": false
+}
