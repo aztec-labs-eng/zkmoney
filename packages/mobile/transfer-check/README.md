@@ -167,6 +167,29 @@ The server's other settings are environment variables:
 - `PUSH_EVERY_MINUTES`: 20 by default. Apple asks for no more than 2 or 3 silent pushes an hour.
 - `PORT`: 8787 by default.
 - `TOKENS_FILE`: `push-tokens.json` beside the server by default, which git ignores. The server drops a token when APNs answers 410 or `BadDeviceToken`.
+- `PUSH_KIND`: `silent` by default. `alert` sends the alert push of [Show a payment from an alert push](#show-a-payment-from-an-alert-push).
+- `ALERT_LEVEL`: the alert push's interruption level, `active` by default. `passive` tests whether iOS honors the extension raising a payment to `active`.
+
+### Show a payment from an alert push
+
+With `PUSH_KIND=alert`, the server sends a visible placeholder alert, "Checking for new payments", in place of the silent push. iOS hands it to the app's notification service extension, `TransferCheckService`, which runs the same check apart from the app, even after a swipe in the app switcher. The extension then changes the alert:
+
+- A payment that no earlier run showed: the payment's text, at the `active` level. Each other new payment gets its own notification.
+- Nothing new, or no check bundle to read: the placeholder, at the `passive` level and with no sound. iOS adds it to Notification Center without lighting the screen.
+- A failed check, or no time left after about 30 seconds: the first payment the check found, else the placeholder as the server sent it.
+
+Without Apple's notification filtering entitlement, the extension cannot drop the alert, so every push leaves a notification.
+
+A build that names a push server adds the extension (`packages/mobile/plugins/withTransferCheckService.js`). It reads the check bundle from the App Group that the app shares with its widget, where the app keeps it. Console logs `no App Group container` when a process cannot open the group. The first build signs the extension's App ID only with Xcode's provisioning updates, such as `xcodebuild -allowProvisioningUpdates` or a build from Xcode.
+
+1. Start the server with alerts:
+
+   ```shell
+   PUSH_KIND=alert APNS_KEY_FILE=~/AuthKey_ABC123.p8 APNS_KEY_ID=ABC123 node push-server.mts
+   ```
+
+2. Follow steps 3 to 5 of [Wake the app with a silent push](#wake-the-app-with-a-silent-push). iOS shows the alert only while the app is away, because the app sets no notification delegate that would show it in front.
+3. In Console, the extension's lines start with `alert push started` and end with what it did, such as `check finished: nothing new, passive`.
 
 ## Derivations
 

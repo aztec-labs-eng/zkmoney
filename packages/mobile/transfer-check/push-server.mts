@@ -5,6 +5,10 @@
  * (TransferCheck.swift). The push is blind: it carries nothing, and the server knows no account, so
  * it pushes every iPhone each time.
  *
+ * TEST ONLY (branch test/transfer-check-ios-nse). With PUSH_KIND=alert it sends a visible
+ * placeholder alert instead, which the app's notification service extension (TransferCheckService)
+ * rewrites with what the check finds. iOS runs the extension even for an app that was force-quit.
+ *
  * README.md, "Wake the app with a silent push", says how to run it. Node 24 runs it as it is.
  */
 import { createPrivateKey, sign } from "node:crypto"
@@ -33,6 +37,22 @@ if (!(minutes > 0 && minutes * 60_000 <= 2 ** 31 - 1)) {
 }
 const port = Number(env("PORT", "8787"))
 const tokensFile = env("TOKENS_FILE", join(import.meta.dirname, "push-tokens.json"))
+const kind = env("PUSH_KIND", "silent")
+if (!["silent", "alert"].includes(kind)) throw new Error("Set PUSH_KIND to silent or alert")
+// passive tests whether iOS honors the extension raising a found payment to active.
+const level = env("ALERT_LEVEL", "active")
+if (!["active", "passive"].includes(level)) throw new Error("Set ALERT_LEVEL to active or passive")
+// The extension leaves this text, at this level, when its check fails or runs out of time.
+const alert = {
+  "aps": {
+    "alert": { title: "zk.money", body: "Checking for new payments" },
+    "sound": "default",
+    "mutable-content": 1,
+    "interruption-level": level,
+  },
+  "transfer-check": 1,
+}
+const silent = { aps: { "content-available": 1 } }
 
 const tokens = new Set<string>(
   existsSync(tokensFile) ? (JSON.parse(readFileSync(tokensFile, "utf8")) as string[]) : [],
@@ -73,8 +93,8 @@ function push(session: ClientHttp2Session, token: string): Promise<void> {
       ":path": `/3/device/${token}`,
       "authorization": `bearer ${providerToken()}`,
       "apns-topic": topic,
-      "apns-push-type": "background",
-      "apns-priority": "5",
+      "apns-push-type": kind === "alert" ? "alert" : "background",
+      "apns-priority": kind === "alert" ? "10" : "5",
     })
     let status = 0
     let body = ""
@@ -93,7 +113,7 @@ function push(session: ClientHttp2Session, token: string): Promise<void> {
         log(`dropped ${short(token)}`)
       }
     })
-    request.end(JSON.stringify({ aps: { "content-available": 1 } }))
+    request.end(JSON.stringify(kind === "alert" ? alert : silent))
   })
 }
 
@@ -125,6 +145,6 @@ createServer((request, response) => {
     }
     response.writeHead(204).end()
   })
-}).listen(port, () => log(`listening on ${port}, pushing every ${minutes} minutes`))
+}).listen(port, () => log(`listening on ${port}, ${kind} pushes every ${minutes} minutes`))
 
 setInterval(round, minutes * 60_000)

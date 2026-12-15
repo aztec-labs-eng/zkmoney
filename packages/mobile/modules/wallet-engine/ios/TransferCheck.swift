@@ -18,6 +18,9 @@ import UserNotifications
  * TEST ONLY (branch test/transfer-check-ios-push). A silent push from packages/mobile/transfer-check's
  * push server also starts a check, once the person turns it on in Settings, in a build that names
  * the server (app.config.ts). The README's "Wake the app with a silent push" says how to run it.
+ *
+ * TEST ONLY (branch test/transfer-check-ios-nse). The run itself lives in TransferCheckRun.swift,
+ * which the app's notification service extension (TransferCheckService) shares.
  */
 
 /// Registers the task while the app launches, as iOS requires, and runs a check for a silent push.
@@ -54,14 +57,7 @@ public final class TransferCheckAppDelegateSubscriber: ExpoAppDelegateSubscriber
 
 enum TransferCheck {
   private static let identifier = "\(Bundle.main.bundleIdentifier ?? "money.zk.mobile").transfer-check"
-  private static let log = Logger(
-    subsystem: Bundle.main.bundleIdentifier ?? "money.zk.mobile", category: "transfer-check")
-  /// Dedicated directory marked excluded from iCloud/iTunes backup before writing files inside.
-  private static var dir: URL { .applicationSupportDirectory.appending(path: "transfer-check", directoryHint: .isDirectory) }
-  /// The bundle, readable from the first unlock after a restart, and kept out of backups.
-  private static var file: URL { dir.appending(path: "bundle") }
-  /// The ids of the events a run already posted, stored alongside the bundle out of backups.
-  private static var seenFile: URL { dir.appending(path: "seen") }
+  private static let log = TransferCheckRun.log
   /// Legacy single-file path from earlier builds, cleaned up on save/delete.
   private static var legacyFile: URL { .applicationSupportDirectory.appending(path: "transfer-check-bundle") }
   /// The run in progress, so a run ends once whether it finishes or expires, and a trigger that
@@ -90,60 +86,23 @@ enum TransferCheck {
       forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
     ) { _ in
       MainActor.assumeIsolated {
-        if hasBundle() { schedule() }
+        if TransferCheckRun.hasBundle() { schedule() }
       }
     }
   }
 
   /// Saves the bundle the page sent, and asks once to post notifications.
   @MainActor static func save(_ bundle: String) throws {
-    try write(bundle)
+    try TransferCheckRun.write(bundle)
     try? FileManager.default.removeItem(at: legacyFile)
+    TransferCheckRun.removeOld()
     UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
-    log.notice("[foreground] bundle saved: \(senders(bundle)) senders")
-  }
-
-  private static func ensureDir() throws {
-    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    var values = URLResourceValues()
-    values.isExcludedFromBackup = true
-    var url = dir
-    try url.setResourceValues(values)
-  }
-
-  private static func write(_ bundle: String) throws {
-    try ensureDir()
-    try Data(bundle.utf8).write(
-      to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-  }
-
-  private static func hasBundle() -> Bool {
-    FileManager.default.fileExists(atPath: file.path)
-  }
-
-  private static func readSeen() -> Set<String> {
-    guard let data = try? Data(contentsOf: seenFile),
-      let ids = try? JSONSerialization.jsonObject(with: data) as? [String]
-    else { return [] }
-    return Set(ids)
-  }
-
-  private static func writeSeen(_ ids: Set<String>) {
-    try? ensureDir()
-    guard let data = try? JSONSerialization.data(withJSONObject: Array(ids)) else { return }
-    try? data.write(
-      to: seenFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-  }
-
-  private static func senders(_ bundle: String) -> Int {
-    let object = try? JSONSerialization.jsonObject(with: Data(bundle.utf8)) as? [String: Any]
-    return (object?["senders"] as? [Any])?.count ?? 0
+    log.notice("[foreground] bundle saved: \(TransferCheckRun.senders(bundle)) senders")
   }
 
   @MainActor static func delete() {
     BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
-    try? FileManager.default.removeItem(at: file)
-    try? FileManager.default.removeItem(at: seenFile)
+    TransferCheckRun.delete()
     try? FileManager.default.removeItem(at: legacyFile)
     // Remove legacy UserDefaults key if present from an earlier build.
     UserDefaults.standard.removeObject(forKey: "transferCheckTest.seen")
@@ -200,7 +159,9 @@ enum TransferCheck {
     let id = UUID()
     let started = Date()
     running = (id, started, done)
-    step("\(trigger) started, \(footprint())", since: started)
+    TransferCheckRun.step("\(trigger) started, \(TransferCheckRun.footprint())", since: started)
+    // `delete` cancels this request and runs on the main actor too, so none outlives a sign-out.
+    if TransferCheckRun.hasBundle() { schedule() }
     work = Task { @MainActor in
       let (outcome, result) = await check(since: started)
       end(id, outcome, result: result)
@@ -214,7 +175,7 @@ enum TransferCheck {
     guard let run = running, run.id == id else { return }
     running = nil
     work = nil
-    step("\(outcome), \(footprint())", since: run.started)
+    TransferCheckRun.step("\(outcome), \(TransferCheckRun.footprint())", since: run.started)
     run.done(result)
   }
 
@@ -270,121 +231,26 @@ enum TransferCheck {
     log.error("[push] no APNs token: \(String(describing: error), privacy: .public)")
   }
 
-  /// Runs the blocking Rust FFI call off Swift's cooperative thread pool.
-  private static func runCheckOffPool(_ bundleJson: String) async throws -> String {
-    try await withCheckedThrowingContinuation { continuation in
-      DispatchQueue.global(qos: .utility).async {
-        do {
-          continuation.resume(returning: try checkTransfers(bundleJson: bundleJson))
-        } catch {
-          continuation.resume(throwing: error)
-        }
-      }
-    }
-  }
-
-  /// Runs the check and posts its new events. Returns the outcome to log, and `.newData` only when
-  /// it found an event that no earlier run posted.
+  /// Runs the check and posts its new events as notifications. Returns the outcome to log, and
+  /// `.newData` only when it found an event that no earlier run posted.
   private static func check(since started: Date) async -> (String, UIBackgroundFetchResult) {
-    // Atomically snapshot the bundle, read seen ids, and schedule the next run on MainActor so
-    // delete() cannot land between reading the bundle and scheduling.
-    let initial: (String, Set<String>)? = await MainActor.run {
-      guard let text = try? String(contentsOf: file, encoding: .utf8) else { return nil }
-      schedule()
-      return (text, readSeen())
-    }
-    guard let (text, initialSeen) = initial else {
-      return ("skipped: no bundle; open the account in the app first", .noData)
-    }
-    var seen = initialSeen
-    var answer: UIBackgroundFetchResult = .noData
-    do {
-      let found = try await runCheckOffPool(text)
-      guard !Task.isCancelled else { return ("expired", .failed) }
-      let result = try JSONSerialization.jsonObject(with: Data(found.utf8)) as? [String: Any] ?? [:]
-      let events = result["events"] as? [[String: Any]] ?? []
-      let kinds = events.map { $0["kind"] as? String ?? "?" }
-      step(
-        "check done: \(events.count) events (\(kinds.joined(separator: ", "))) from \(senders(text)) senders",
-        since: started)
-      if let reason = result["l1Error"] as? String {
-        stepPrivate("L1 check failed: \(reason)", since: started)
-      }
-      let center = UNUserNotificationCenter.current()
-      let allowed = await center.notificationSettings().authorizationStatus == .authorized
-      for event in events {
-        guard !Task.isCancelled else { return ("expired", .failed) }
-        // Sign-out or account switch deletes or replaces the bundle while the check runs.
-        let unchanged = await MainActor.run {
-          (try? String(contentsOf: file, encoding: .utf8)) == text
-        }
-        guard unchanged else { break }
-        guard let id = event["id"] as? String, let title = event["title"] as? String,
-          let body = event["description"] as? String
-        else { continue }
-        guard !seen.contains(id) else { continue }
-        answer = .newData
-        let content = UNMutableNotificationContent()
-        content.title = title
-        content.body = body
-        content.sound = .default
-        // `add` throws when the app's notifications are off.
-        if allowed {
-          try await center.add(
-            UNNotificationRequest(identifier: "transfer-check:\(id)", content: content, trigger: nil))
-          step("notification posted", since: started)
-        } else {
-          step("notification not shown: the app's notifications are off", since: started)
-        }
-        let nextSeen = seen.union([id])
-        let stillUnchanged = await MainActor.run { () -> Bool in
-          guard (try? String(contentsOf: file, encoding: .utf8)) == text else { return false }
-          writeSeen(nextSeen)
-          return true
-        }
-        guard stillUnchanged else { break }
-        seen = nextSeen
-      }
-      guard !Task.isCancelled else { return ("expired", .failed) }
-      // After the posts, so a run that stops before them finds the same events again. Only over the
-      // bundle this run read: the page may have saved a new one, or sign-out deleted it. On the main
-      // actor, where `save` and `delete` run, so neither lands between the compare and the write.
-      if let moved = result["bundle"] {
-        let data = try JSONSerialization.data(withJSONObject: moved)
-        try await MainActor.run {
-          if (try? String(contentsOf: file, encoding: .utf8)) == text {
-            try write(String(decoding: data, as: UTF8.self))
-          }
-        }
-      }
-      return ("check finished", answer)
-    } catch {
-      stepPrivate("failed: \(error)", since: started)
-      return ("failed", .failed)
-    }
-  }
-
-  private static func step(_ text: String, since started: Date) {
-    let ms = Int(Date().timeIntervalSince(started) * 1000)
-    log.notice("[transfer-check] \(text, privacy: .public) at \(ms) ms")
-  }
-
-  private static func stepPrivate(_ text: String, since started: Date) {
-    let ms = Int(Date().timeIntervalSince(started) * 1000)
-    log.notice("[transfer-check] \(text, privacy: .private) at \(ms) ms")
-  }
-
-  /// The app's memory as iOS counts it against its limit: now, and the most since it started.
-  private static func footprint() -> String {
-    var info = task_vm_info_data_t()
-    var count = mach_msg_type_number_t(
-      MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
-    let result = withUnsafeMutablePointer(to: &info) {
-      $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-        task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+    let center = UNUserNotificationCenter.current()
+    // `add` throws when the app's notifications are off.
+    let allowed = await center.notificationSettings().authorizationStatus == .authorized
+    let (outcome, found) = await TransferCheckRun.check(since: started) { id, title, body in
+      let content = UNMutableNotificationContent()
+      content.title = title
+      content.body = body
+      content.sound = .default
+      if allowed {
+        try await center.add(
+          UNNotificationRequest(identifier: "transfer-check:\(id)", content: content, trigger: nil))
+        TransferCheckRun.step("notification posted", since: started)
+      } else {
+        TransferCheckRun.step(
+          "notification not shown: the app's notifications are off", since: started)
       }
     }
-    guard result == KERN_SUCCESS else { return "memory unknown" }
-    return "memory \(info.phys_footprint >> 20) MB, peak \(info.ledger_phys_footprint_peak >> 20) MB"
+    return (outcome, found.map { $0 ? .newData : .noData } ?? .failed)
   }
 }
