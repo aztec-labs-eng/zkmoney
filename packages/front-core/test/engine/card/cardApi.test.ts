@@ -73,6 +73,7 @@ describe("card API requests", () => {
       account: ACCOUNT,
       authPubKey: "04",
       epoch: 2,
+      nonce: "00",
       passkey: {
         publicKeyX: "",
         publicKeyY: "",

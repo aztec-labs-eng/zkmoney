@@ -64,7 +64,7 @@ function put(out: Uint8Array, at: number, value: bigint, width: number, max: big
 }
 
 /** The record's 113 signed bytes. */
-export function encodeRecord(r: CardRecord): Uint8Array {
+export function encodeCardRecord(r: CardRecord): Uint8Array {
   const out = new Uint8Array(RECORD_MESSAGE_BYTES)
   let at = put(out, 0, r.card, 32, FIELD_248_MAX)
   at = put(out, at, r.txn, 32, FIELD_248_MAX)
@@ -77,7 +77,7 @@ export function encodeRecord(r: CardRecord): Uint8Array {
 }
 
 /** What the provider key signs: `sha256` of the record's bytes. */
-export const recordDigest = (r: CardRecord): Uint8Array => sha256(encodeRecord(r))
+export const recordDigest = (r: CardRecord): Uint8Array => sha256(encodeCardRecord(r))
 
 /** What the co-signer key signs. */
 export function cosignDigest(c: CosignInput): Uint8Array {

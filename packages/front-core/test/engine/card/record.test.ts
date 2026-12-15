@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import {
   RECORD_MESSAGE_BYTES,
   cosignDigest,
-  encodeRecord,
+  encodeCardRecord,
   providerHash,
   recordDigest,
   type CardRecord,
@@ -31,7 +31,7 @@ describe("providerHash", () => {
 
 describe("record encoding", () => {
   it("lays out 113 bytes: card, txn, times, totals, version", () => {
-    const bytes = encodeRecord(RECORD)
+    const bytes = encodeCardRecord(RECORD)
     expect(bytes.length).toBe(RECORD_MESSAGE_BYTES)
     expect(bytesToHex(bytes)).toBe(
       "002d8df806d7ba398e8d3f598c0f7b87f6c2df3c93c3e0098f97e9a7ce34ec9e" +
@@ -51,11 +51,11 @@ describe("record encoding", () => {
   })
 
   it("refuses a total that does not fit 128 bits", () => {
-    expect(() => encodeRecord({ ...RECORD, debited: 1n << 128n })).toThrow()
+    expect(() => encodeCardRecord({ ...RECORD, debited: 1n << 128n })).toThrow()
   })
 
   it("refuses a card hash wider than 248 bits", () => {
-    expect(() => encodeRecord({ ...RECORD, card: 1n << 248n })).toThrow()
+    expect(() => encodeCardRecord({ ...RECORD, card: 1n << 248n })).toThrow()
   })
 })
 
