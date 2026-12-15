@@ -74,7 +74,7 @@ async function savedDeposit(record: Pick<SipaDeposit, "sipaAddress"> & Partial<S
       recoveryAddress: "",
       l1ChainId: foundry.id,
       networkId: "0x01",
-      amount: "1",
+      amountAtomic: (10n ** 18n).toString(),
       tokenSymbol: "TOK",
       startTime: 0,
       ...record,

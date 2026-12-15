@@ -38,7 +38,7 @@ it("opens each visit on a plain code once Receive shows, keeping its address", a
   expect(r.minted).toHaveLength(1)
   r.show()
   await vi.advanceTimersByTimeAsync(0)
-  expect(r.code()).toMatchObject({ amount: 0, note: undefined, address: addr(1) })
+  expect(r.code()).toMatchObject({ amountAtomic: "0", note: undefined, address: addr(1) })
   await vi.advanceTimersByTimeAsync(30_000)
   expect(r.minted).toHaveLength(2)
 })
@@ -73,7 +73,7 @@ it("mints the next code at once after a payment, and keeps it while the receipt 
   r.visits.apply({ type: "paid", visit: r.visits.visit.get().id, requestId: paid.requestId })
   await r.wake()
   const next = r.code()
-  expect(next).toMatchObject({ amount: 0, address: undefined })
+  expect(next).toMatchObject({ amountAtomic: "0", address: undefined })
   expect(next?.requestId).not.toBe(paid.requestId)
   await vi.advanceTimersByTimeAsync(30_000)
   expect(r.code()).toBe(next)
@@ -93,7 +93,11 @@ it("replaces a code pinned to the account a move leaves at once, keeping its amo
   )
   r.deps.requester = "0xnew"
   await r.wake()
-  expect(r.code()).toMatchObject({ amount: 5, requester: "0xnew", address: addr(6) })
+  expect(r.code()).toMatchObject({
+    amountAtomic: "5000000000000000000",
+    requester: "0xnew",
+    address: addr(6),
+  })
 })
 
 it("takes turns with the screen's writes, so two mints never run at once", async () => {
@@ -120,7 +124,7 @@ it("takes turns with the screen's writes, so two mints never run at once", async
   await priced
   await vi.advanceTimersByTimeAsync(0)
   expect(most).toBe(1)
-  expect(r.code()).toMatchObject({ amount: 5, address: addr(7) })
+  expect(r.code()).toMatchObject({ amountAtomic: "5000000000000000000", address: addr(7) })
 })
 
 it("never starts a pass still waiting for its turn when Receive goes, and finishes the write that started", async () => {
@@ -143,7 +147,7 @@ it("never starts a pass still waiting for its turn when Receive goes, and finish
   await vi.advanceTimersByTimeAsync(10_000)
   leave()
   open()
-  await expect(priced).resolves.toMatchObject({ amount: 5 })
+  await expect(priced).resolves.toMatchObject({ amountAtomic: "5000000000000000000" })
   await vi.advanceTimersByTimeAsync(10_000)
   expect(r.minted.map((m) => m.amountInput)).toEqual(["", "5"])
 })

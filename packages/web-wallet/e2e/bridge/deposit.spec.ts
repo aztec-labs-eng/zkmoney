@@ -45,8 +45,10 @@ test("deposit: a one-time address is swept into a spendable balance", async ({ c
 
   // The credit is a real feed entry, not just a number on the card.
   await navigateTo(page, "Activity")
-  // Scoped to the content column: every one of these labels is also a sidebar entry.
-  await expect(page.getByRole("main").getByText("Deposit").first()).toBeVisible({ timeout: 60_000 })
+  // Scoped to the content column: a row is titled by its source, so find it by its button.
+  await expect(
+    page.getByRole("main").getByRole("button", { name: "Open deposit details" }).first(),
+  ).toBeVisible({ timeout: 60_000 })
 
   // One-time means one-time: the next visit must not reissue the address just funded, and copying
   // the new one moves the sheet on to waiting for funds.
