@@ -63,6 +63,15 @@ describe("the hand-off", () => {
     expect(w.beats).toEqual(["signing"])
   })
 
+  it("opens on the signing beat when a passkey prompt is already up", async () => {
+    const w = await world("handoff", "op-1", { started: false })
+    w.signing.start()
+    w.flow.start(w.shown.signal)
+    expect(w.flow.state.get().beat).toBe("signing")
+    w.signing.end()
+    expect(w.leaves()).toBe(1)
+  })
+
   it("leaves at proving start when the flow has no ceremony, and marks the operation handed off", async () => {
     const w = await world("handoff", "op-1")
     w.pass(5_000)
