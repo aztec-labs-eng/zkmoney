@@ -6,6 +6,7 @@ import { SIGN, withoutSign, withSign } from "./signedAmount"
 import { Text } from "./Text"
 import { radius, space, type } from "./tokens"
 import { themedStyles, usePalette } from "./theme"
+import { useSheetAutoFocus } from "./useSheetAutoFocus"
 
 export interface AmountFieldProps {
   value: string
@@ -41,20 +42,30 @@ export function AmountField({
   const styles = useStyles()
   const { color } = usePalette()
   const [focused, setFocused] = useState(false)
+  const focus = useSheetAutoFocus(autoFocus, editable)
   return (
     <View style={styles.field}>
       <View style={[styles.card, focused && styles.focus, !!error && styles.error]}>
         <TextInput
+          ref={focus.ref}
           value={withSign(value)}
-          onChangeText={(text) => onChangeText(withoutSign(text))}
+          onChangeText={(text) => {
+            focus.onTyped()
+            onChangeText(withoutSign(text))
+          }}
           accessibilityLabel={label}
           placeholder={placeholder}
           keyboardType="decimal-pad"
-          autoFocus={autoFocus}
+          autoFocus={focus.autoFocus}
           editable={editable}
           autoCorrect={false}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
+          onFocus={() => {
+            focus.onFocus()
+            setFocused(true)
+          }}
+          onBlur={() => {
+            if (focus.onBlur()) setFocused(false)
+          }}
           placeholderTextColor={color.textSecondary}
           selectionColor={color.fieldFocus}
           style={styles.figure}

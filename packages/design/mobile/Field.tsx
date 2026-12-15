@@ -4,6 +4,7 @@ import { Announced } from "./Announced"
 import { Text } from "./Text"
 import { radius, size, space, type } from "./tokens"
 import { themedStyles, usePalette } from "./theme"
+import { useSheetAutoFocus } from "./useSheetAutoFocus"
 
 export interface FieldProps
   extends Pick<
@@ -56,6 +57,7 @@ export function Field({
   const styles = useStyles()
   const { color } = usePalette()
   const [focused, setFocused] = useState(false)
+  const focus = useSheetAutoFocus(input.autoFocus, input.editable)
   return (
     <View style={styles.field}>
       {!pill && (
@@ -86,11 +88,22 @@ export function Field({
         )}
         <TextInput
           {...input}
+          ref={focus.ref}
+          autoFocus={focus.autoFocus}
+          onChangeText={(text) => {
+            focus.onTyped()
+            input.onChangeText?.(text)
+          }}
           accessibilityLabel={label}
           autoCorrect={autoCorrect}
           returnKeyType={NUMBER_PADS.has(input.keyboardType) ? undefined : "done"}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
+          onFocus={() => {
+            focus.onFocus()
+            setFocused(true)
+          }}
+          onBlur={() => {
+            if (focus.onBlur()) setFocused(false)
+          }}
           placeholderTextColor={color.textSecondary}
           selectionColor={color.fieldFocus}
           style={styles.input}
