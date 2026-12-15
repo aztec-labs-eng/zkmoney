@@ -655,17 +655,28 @@ export function transferEvents(deps: TransferEventsDeps): TransferEvents {
 
   /**
    * The sender's mirror of `attributeSender`: the recipient tag it wrote into its own event copy
-   * becomes a contact once the registry resolves it to the on-chain `to`. The row keeps the raw
-   * address either way; contact history resolves the display name from it.
+   * becomes an approved contact once the registry resolves it to the on-chain `to`. An existing
+   * `autoAdded` row for `to` is approved without a registry read. The row keeps the raw address
+   * either way; contact history resolves the display name from it.
    */
   async function adoptRecipient(
     event: ScannedTransferEvent,
     ctx: TransferScanContext,
   ): Promise<void> {
-    if (!event.recipientTag) return
     const contact = await bestEffort("unknown", deps.contacts.findByL2Address(event.to))
-    if (contact?.tag) return
-    await adoptTag(event.recipientTag, event.to, ctx)
+    if (contact?.tag) {
+      if (contact.autoAdded) {
+        const approved = deps.contacts.registerL2?.({
+          tag: contact.tag,
+          l2Address: event.to,
+          approve: true,
+        })
+        if (approved) await bestEffort("contact.unsaved", approved)
+      }
+      return
+    }
+    if (!event.recipientTag) return
+    await adoptTag(event.recipientTag, event.to, ctx, true)
   }
 
   /** Registers `tag` as a contact when the registry resolves it to `l2Address`; throws on transport failure. */
@@ -673,13 +684,16 @@ export function transferEvents(deps: TransferEventsDeps): TransferEvents {
     tag: string,
     l2Address: string,
     ctx: TransferScanContext,
+    approve = false,
   ): Promise<boolean> {
     const resolved = await deps.tags.resolveL2(tag, ctx.networkId)
     if (!resolved || resolved.l2Address.toLowerCase() !== l2Address.toLowerCase()) {
       logger.warn(`${LOG_PREFIX} tag "${tag}" does not resolve to ${l2Address}; using address`)
       return false
     }
-    const added = deps.contacts.registerL2?.({ tag, l2Address })
+    const added = deps.contacts.registerL2?.(
+      approve ? { tag, l2Address, approve: true } : { tag, l2Address },
+    )
     if (added) await bestEffort("contact.unsaved", added)
     return true
   }

@@ -380,6 +380,70 @@ describe("requests from a sender added from a transfer", () => {
     expect(await receiver.process(packet)).toEqual({ status: "accepted", kind: "request" })
     expect(await listedAsNonContact()).toBe(true)
   })
+
+  it("promotes an auto-added sender on a synced outgoing send without a recipientTag or registry read", async () => {
+    const { contacts, receiver } = await afterTransfer(false)
+    const txStorage = await freshTxStorage(memStorage())
+    const sendToAlice = scannedEvent({
+      txHash: `0x${"cd".repeat(32)}`,
+      from: ACCOUNT_L2,
+      to: SENDER_L2,
+      senderTag: "bob",
+      recipientTag: undefined,
+      blockNumber: 6,
+    })
+    // A failing resolver proves promoting an already-vouched autoAdded contact never hits the registry.
+    const scanner = transferEvents({
+      now: () => Date.now(),
+      source: {
+        headBlock: async () => 10,
+        listIncoming: async () => [sendToAlice],
+        blockTimestampMs: async (b) => b * 1000,
+      },
+      db: dbOf.get(txStorage)!,
+      transactionStore: txStorage,
+      tags: { resolveL2: async () => Promise.reject(new Error("registry down")) },
+      contacts: createContactsByL2(contacts),
+      token: { address: TOKEN, symbol: "DAI", decimals: 6 },
+    })
+    expect((await scanner.pass(scanContext)).complete).toBe(true)
+
+    const alice = (await contacts.all()).find((c) => c.tag === "alice")
+    expect(alice).toMatchObject({ name: "alice", address: SENDER_L2, verified: true })
+    expect(alice?.autoAdded).toBeUndefined()
+    expect(await receiver.process(packet)).toEqual({ status: "accepted", kind: "request" })
+  })
+
+  it("adds a synced outgoing send directly as an approved contact without overwriting a local alias", async () => {
+    const contacts = testContacts()
+    const txStorage = await freshTxStorage(memStorage())
+    const sendToAlice = scannedEvent({
+      txHash: `0x${"ef".repeat(32)}`,
+      from: ACCOUNT_L2,
+      to: SENDER_L2,
+      senderTag: "bob",
+      recipientTag: "alice",
+      blockNumber: 6,
+    })
+    const scanner = scannerOver(txStorage, createContactsByL2(contacts), [sendToAlice])
+    await scanner.pass(scanContext)
+
+    const [added] = await contacts.all()
+    expect(added).toMatchObject({ name: "alice", tag: "alice", address: SENDER_L2, verified: true })
+    expect(added.autoAdded).toBeUndefined()
+
+    await contacts.modifyEntry({ ...added, name: "Ally" }, { address: SENDER_L2 })
+    const secondSend = scannedEvent({
+      txHash: `0x${"fe".repeat(32)}`,
+      from: ACCOUNT_L2,
+      to: SENDER_L2,
+      senderTag: "bob",
+      recipientTag: "alice",
+      blockNumber: 7,
+    })
+    await scannerOver(txStorage, createContactsByL2(contacts), [secondSend]).pass(scanContext)
+    expect((await contacts.all())[0].name).toBe("Ally")
+  })
 })
 
 describe("createTagForwardResolver", () => {

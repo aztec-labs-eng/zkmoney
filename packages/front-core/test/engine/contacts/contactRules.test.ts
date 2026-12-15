@@ -10,6 +10,7 @@ import {
   removeEntry,
   updateL1WalletContact,
   upsertL1WalletContact,
+  upsertL1WalletContacts,
   type Contact,
   type StoredContact,
 } from "../../../src/engine/contacts/contacts"
@@ -210,6 +211,59 @@ describe("merging L1 wallets", () => {
       1,
     )
     expect(next[0].name).toBe(LABEL)
+  })
+})
+
+describe("upsertL1WalletContacts", () => {
+  const hist = (
+    address: string,
+    provenance: "deposit-attested" | "saved-recipient",
+    lastUsedAt: number,
+  ) => ({
+    name: "External Wallet",
+    address,
+    provider: provenance === "deposit-attested" ? "unknown" : "manual",
+    provenance,
+    lastUsedAt,
+  })
+
+  it("merges history entries for one address while skipping live and tombstoned replaced addresses and keeping labels", () => {
+    const [REPLACED, TOMB_REPLACED, TOMB] = ["33", "44", "55"].map((h) => "0x" + h.repeat(20))
+    const book = stored(
+      {
+        ...l1("metamask", {
+          walletName: "MetaMask",
+          userLabeled: true,
+          replacedAddresses: [REPLACED],
+        }),
+        name: LABEL,
+      },
+      { ...l1("rainbow", { deletedAt: 5, replacedAddresses: [TOMB_REPLACED] }), address: TOMB },
+    )
+    const [next, applied] = upsertL1WalletContacts(
+      book,
+      [
+        hist(L1, "deposit-attested", 10),
+        hist(L1, "saved-recipient", 20),
+        hist(REPLACED, "deposit-attested", 30),
+        hist(TOMB_REPLACED, "deposit-attested", 35),
+      ],
+      100,
+      ids(book),
+    )
+    expect(applied).toBe(2)
+    expect(next).toHaveLength(2)
+    expect(next[0]).toMatchObject({
+      name: LABEL,
+      address: L1,
+      l1Wallet: {
+        provider: "metamask",
+        walletName: "MetaMask",
+        provenance: "deposit-attested",
+        userLabeled: true,
+        lastUsedAt: 20,
+      },
+    })
   })
 })
 

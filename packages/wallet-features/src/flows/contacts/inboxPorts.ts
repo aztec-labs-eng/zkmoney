@@ -28,18 +28,19 @@ type ContactReads = { all(): Promise<readonly Contact[]> }
 /**
  * Contact lookup + auto-add for transfer attribution. The lookup names only a contact whose tag the
  * Registry vouched for at that address: a scanned code's unconfirmed tag never labels a transfer
- * the scanner files. `registerL2`: a first-time verified sender (tag registry-resolved and proven
+ * the scanner files. `registerL2`: a verified counterparty (tag registry-resolved and proven
  * against the on-chain event) is added to the contact book via the idempotent `addOrMergeContact` —
  * an existing colliding row wins unchanged, EXCEPT a `pending-handshake` row, which that method
  * replaces outright. This path skips those, so an unsolicited transfer can never finish a handshake
- * the user is still waiting on. The row is `autoAdded`: a transfer does not make the sender a
- * contact who may send requests.
+ * the user is still waiting on. Receives save the row as `autoAdded` so an incoming transfer does
+ * not let a stranger bypass the request filter; sends pass `approve: true` to save or promote a
+ * full contact.
  */
 export function createContactsByL2(
   contacts: ContactReads & Pick<Contacts, "addOrMergeContact">,
 ): ContactsByL2 {
   return {
-    async findByL2Address(addr: string): Promise<{ tag: string } | null> {
+    async findByL2Address(addr: string): Promise<{ tag: string; autoAdded?: boolean } | null> {
       const needle = addr.toLowerCase()
       const match = (await bestEffort("contact.unavailable", contacts.all()))?.find(
         (e) =>
@@ -48,9 +49,17 @@ export function createContactsByL2(
           e.address.toLowerCase() === needle &&
           tagVouched(e),
       )
-      return match?.tag ? { tag: match.tag } : null
+      return match?.tag ? { tag: match.tag, ...(match.autoAdded && { autoAdded: true }) } : null
     },
-    async registerL2({ tag, l2Address }: { tag: string; l2Address: string }): Promise<void> {
+    async registerL2({
+      tag,
+      l2Address,
+      approve,
+    }: {
+      tag: string
+      l2Address: string
+      approve?: boolean
+    }): Promise<void> {
       // A stranger who claims a tag the user is mid-handshake with could otherwise take over that
       // contact by sending dust: the merge REPLACES a pending row on a tag/name collision.
       const needle = tag.toLowerCase()
@@ -68,7 +77,7 @@ export function createContactsByL2(
         addressKind: "aztec-l2",
         tag,
         verified: true,
-        autoAdded: true,
+        ...(!approve && { autoAdded: true }),
       })
     },
   }
