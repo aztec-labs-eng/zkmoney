@@ -635,9 +635,10 @@ function Picker({
         onClick={flow.next}
       />
       {open !== undefined ? (
-        <button
-          type="button"
-          className={`zkm-btn-reset ${styles.notListed}`}
+        <TextLink
+          size={13}
+          gradient
+          className={styles.notListed}
           disabled={checking}
           onClick={() => {
             if (picker.places) return onPlaces()
@@ -646,7 +647,7 @@ function Picker({
           }}
         >
           {copy.notOnList}
-        </button>
+        </TextLink>
       ) : (
         picker.ask && <p className="ww-invite-modal-foot">{picker.ask}</p>
       )}

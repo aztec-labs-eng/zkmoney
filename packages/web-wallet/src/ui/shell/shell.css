@@ -2828,11 +2828,6 @@ dialog.ww-modal-overlay[data-closing] {
   left: 12px;
   border-top: 1px solid var(--border-hairline);
 }
-@media (hover: hover) {
-  .ww-contacts__group.ww-lined-list > * + button.zkm-settings-row:hover::before {
-    content: none;
-  }
-}
 .ww-contacts__trailing {
   display: flex;
   align-items: center;
@@ -7382,7 +7377,8 @@ details[open] .ww-withdraw__warning-chevron {
   font-size: 13px;
 }
 
-/* The pay page: the summary unboxed, a green "Free" pill, a blue log-in link, one card when wide. */
+/* The pay page: the summary unboxed and a green "Free" pill, on the bare page at every width, as
+   Paper p-Q-5 1HC9-7 draws it: no card round it. */
 .ww-invite__content--pay .ww-paylink-summary {
   padding: 0;
   background: none;
@@ -7405,15 +7401,7 @@ details[open] .ww-withdraw__warning-chevron {
 
 @media (min-width: 641px) {
   .ww-invite__content--pay {
-    width: min(560px, 100%);
-    padding: 40px 48px;
-    border-radius: 24px;
-    background: rgba(var(--canvas-rgb), 0.72);
-    box-shadow: inset 0 0 0 1px var(--border-hairline);
-  }
-  .ww-invite__content--pay > .ww-invite__back {
-    top: 16px;
-    left: 16px;
+    width: min(528px, 100%);
   }
 }
 

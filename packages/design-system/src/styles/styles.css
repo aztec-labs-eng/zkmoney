@@ -606,6 +606,12 @@
    Primitives
    ============================================================ */
 
+/* A link takes its surroundings' color, never the browser's blue; TextLink and the classes that
+   style a link set its own. */
+:where(a) {
+  color: inherit;
+}
+
 .zkm-btn-reset {
   border: none;
   background: none;
