@@ -1,3 +1,4 @@
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   MARKET_FIGURE_DECIMALS,
   USD_PRICE_DECIMALS,
@@ -22,6 +23,20 @@ export const unitsUsd = (
   decimals: number,
   price: Pick<AssetPrice, "usd"> | undefined,
 ): string | undefined => (price ? usdCharge(spotUsd(units, decimals, price)) : undefined)
+
+/**
+ * The units of a token with `decimals` that `usd` dollars, at `DEFAULT_DECIMALS`, buy at `price`,
+ * rounded down. Absent while the price is unread or zero.
+ */
+export const usdUnits = (
+  usd: bigint,
+  decimals: number,
+  price: Pick<AssetPrice, "usd"> | undefined,
+): bigint | undefined =>
+  price && price.usd > 0n
+    ? (usd * 10n ** BigInt(decimals + USD_PRICE_DECIMALS)) /
+      (price.usd * 10n ** BigInt(DEFAULT_DECIMALS))
+    : undefined
 
 /** How a price moved over a day, as a view shows it. */
 export interface DayMove {

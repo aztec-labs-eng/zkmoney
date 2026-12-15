@@ -22,6 +22,8 @@ export default {
   amountLabel: "Amount",
   amountField: "Amount of {symbol} to withdraw",
   available: "Available:",
+  /** The amount's unit beside its worth in dollars, under the field. */
+  unitWorth: "{unit} · ≈ {worth}",
   max: "Max",
   noFigure: "--",
   overspent: "You have {available}. Enter a lower amount.",

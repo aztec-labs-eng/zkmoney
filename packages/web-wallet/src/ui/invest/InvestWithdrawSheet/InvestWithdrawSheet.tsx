@@ -90,6 +90,7 @@ export function InvestWithdrawSheet({
     setAmount(formatUnits(max, asset.decimals))
   const typedError = amountError(amount, asset.decimals)
   const atomic = amount && !typedError ? parseUnits(amount, asset.decimals) : undefined
+  const worth = atomic === undefined ? undefined : unitsUsd(atomic, asset.decimals, line.price)
   const fits =
     atomic !== undefined && atomic > 0n && atomic <= (units ?? 0n) && atomic <= asset.txAmountCap
   const request = useMemo<InvestWithdrawRequest | undefined>(
@@ -272,7 +273,7 @@ export function InvestWithdrawSheet({
                     setAmount(decimalInput(e.target.value))
                   }}
                 />
-                <small>{symbol}</small>
+                <small>{worth ? fmt(copy.unitWorth, { unit: symbol, worth }) : symbol}</small>
               </span>
               <span className="ww-withdraw__amount-side">
                 <button

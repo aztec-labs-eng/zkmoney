@@ -18,7 +18,7 @@ import {
   openInvestTradeFlow,
   type InvestTradeQuotes,
 } from "@obsidion/wallet-features/flows/invest/investTradeFlow"
-import { unitsUsd } from "@obsidion/wallet-features/flows/invest/investView"
+import { unitsUsd, usdUnits } from "@obsidion/wallet-features/flows/invest/investView"
 import { investWithdrawMax } from "@obsidion/wallet-features/flows/invest/investWithdraw"
 import {
   useCurrentOperation,
@@ -190,7 +190,18 @@ export function InvestTradeSheet({
     value: quoted ? fmt(copy.approx, { amount: landed(quoted.conversionOut) }) : copy.noFigure,
   }
   const arrival = fmt(words.arrival, { symbol, eta })
-  const worth = buying || atomic === undefined ? undefined : unitsUsd(atomic, decimals, line.price)
+  const unit = buying ? copy.buy.unit : symbol
+  // What the typed amount comes to: the asset a buy's dollars get, or a sale's worth in dollars.
+  const bought =
+    buying && atomic !== undefined ? usdUnits(atomic, asset.decimals, line.price) : undefined
+  const worth =
+    atomic === undefined
+      ? undefined
+      : buying
+      ? bought === undefined
+        ? undefined
+        : unitsOf(bought)
+      : unitsUsd(atomic, decimals, line.price)
   const dismiss = phase === "working" ? undefined : onClose
 
   return (
@@ -244,7 +255,7 @@ export function InvestTradeSheet({
                     setAmount(decimalInput(e.target.value))
                   }}
                 />
-                <small>{buying ? copy.buy.unit : worth ?? symbol}</small>
+                <small>{worth ? fmt(copy.unitWorth, { unit, worth }) : unit}</small>
               </span>
               <span className="ww-withdraw__amount-side">
                 <button

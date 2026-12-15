@@ -10,6 +10,7 @@ import {
   selectMarketView,
   selectPriceView,
   unitsUsd,
+  usdUnits,
 } from "../../../src/flows/invest/investView"
 import { formatDateLabel, formatTimeLabel } from "../../../src/dateLabels"
 
@@ -80,6 +81,20 @@ describe("unitsUsd", () => {
 
   it("names no worth while the price is unread", () => {
     expect(unitsUsd(7n * E13, 18, undefined)).toBeUndefined()
+  })
+})
+
+describe("usdUnits", () => {
+  it.each([
+    // $100 at $1,729.25 buys 0.0578 ETH, rounded down to the wei.
+    [100n * 10n ** 18n, 18, 57_828_538_383_692_352n],
+  ])("converts %s dollars into the asset's units", (usd, decimals, units) => {
+    expect(usdUnits(usd, decimals, PRICE)).toBe(units)
+  })
+
+  it("names no amount while the price is unread or zero", () => {
+    expect(usdUnits(10n ** 18n, 18, undefined)).toBeUndefined()
+    expect(usdUnits(10n ** 18n, 18, { usd: 0n })).toBeUndefined()
   })
 })
 

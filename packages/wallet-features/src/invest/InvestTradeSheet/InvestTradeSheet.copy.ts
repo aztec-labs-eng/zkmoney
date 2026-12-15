@@ -37,6 +37,8 @@ export default {
   fee: "Network fee",
   /** An amount of the asset beside what it is worth in dollars. */
   priced: "{amount} ({usd})",
+  /** The amount's unit beside what it comes to in the other unit, under the field. */
+  unitWorth: "{unit} · ≈ {worth}",
   receives: "You receive",
   approx: "≈ {amount}",
   atLeast: "At least",
