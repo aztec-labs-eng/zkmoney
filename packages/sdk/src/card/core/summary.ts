@@ -88,6 +88,10 @@ export type TransactionRow = {
   amount: bigint
   merchant: TransactionMerchant
   authorizedAt: number
+  /** The Card System gives no foreign-currency figures yet. */
+  localAmount?: string
+  localCurrency?: string
+  fxFee?: bigint
   declineReason?: DeclineReason
 }
 

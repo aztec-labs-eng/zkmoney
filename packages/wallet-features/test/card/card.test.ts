@@ -55,15 +55,9 @@ const summary: CardSummary = {
 describe("card stage", () => {
   it("follows the application, the card and its vault", () => {
     expect(stageOf(snapshot({}))).toBe("get")
-    expect(stageOf(snapshot({ application: { status: "pending" } }))).toBe(
-      "pending",
-    )
-    expect(stageOf(snapshot({ application: { status: "declined" } }))).toBe(
-      "declined",
-    )
-    expect(stageOf(snapshot({ application: { status: "approved" } }))).toBe(
-      "setup",
-    )
+    expect(stageOf(snapshot({ application: { status: "pending" } }))).toBe("pending")
+    expect(stageOf(snapshot({ application: { status: "declined" } }))).toBe("declined")
+    expect(stageOf(snapshot({ application: { status: "approved" } }))).toBe("setup")
     expect(stageOf(snapshot({ card }))).toBe("setup")
     expect(stageOf(snapshot({ card: { ...card, vault: "0x1" } }))).toBe("card")
   })
@@ -110,7 +104,9 @@ describe("card figures", () => {
 
   it("words each hold and each decline reason", () => {
     expect(holdLines(summary)).toEqual([{ reason: copy.holds.open_purchase, amount: "$37.40" }])
-    expect(declineWords({ declineReason: "cap_per_tx" })).toBe(copy.decline.cap_per_tx)
+    expect(declineWords({ declineReason: "cap_per_transaction" })).toBe(
+      copy.decline.cap_per_transaction,
+    )
     expect(declineWords({})).toBeUndefined()
   })
 

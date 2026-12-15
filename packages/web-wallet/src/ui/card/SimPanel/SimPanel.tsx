@@ -41,9 +41,7 @@ export function SimPanel() {
       <PrimaryGradientButton
         title={copy.test.refund}
         buttonStyle="secondary"
-        onClick={() =>
-          void sim((api) => api.refund({ cardId, amount }))
-        }
+        onClick={() => void sim((api) => api.refund({ cardId, amount }))}
       />
       <PrimaryGradientButton
         title={copy.test.lockProvider}
