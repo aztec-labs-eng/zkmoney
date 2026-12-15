@@ -3,7 +3,8 @@ import Foundation
 /// The leave a sign-up the user has just confirmed gives the page: create one passkey, then read
 /// that passkey's PRF once (internal-docs/mobile/README.md, "Creating a passkey"). It uses
 /// Foundation alone, so a test drives it on virtual time. Android's `PasskeyCreator.kt` follows the
-/// same rule.
+/// same rule. It also marks a request whose passkey iOS refused to create for an unverified passkey
+/// domain, which only iOS reports.
 @MainActor
 final class PasskeyLeave {
   /// The page asks for the passkey as soon as the request starts, and for the read as soon as the
@@ -18,6 +19,8 @@ final class PasskeyLeave {
     /// The passkey the request created: the only one its read may name.
     fileprivate var created: Data?
     fileprivate var read = false
+    /// iOS refused to create the request's passkey, as it has not verified the passkey domain.
+    fileprivate var unverified = false
 
     fileprivate init(until: Date) {
       self.until = until
@@ -31,17 +34,17 @@ final class PasskeyLeave {
     self.now = now
   }
 
-  /// Runs a request the user has just confirmed, and gives its reply and the passkey it created.
-  /// One at a time.
+  /// Runs a request the user has just confirmed, and gives its reply, the passkey it created, and
+  /// whether iOS refused to create it, as it has not verified the passkey domain. One at a time.
   func approving(_ request: () async throws -> String) async throws
-    -> (reply: String, created: Data?)
+    -> (reply: String, created: Data?, unverified: Bool)
   {
     guard signUp == nil else { throw Refused(errorDescription: "a sign-up is still running") }
     let approval = Approval(until: now().addingTimeInterval(Self.lasts))
     signUp = approval
     defer { signUp = nil }
     let reply = try await request()
-    return (reply, approval.created)
+    return (reply, approval.created, approval.unverified)
   }
 
   /// Takes the running request's one passkey. The sheet comes up only while the app is in front.
@@ -51,6 +54,12 @@ final class PasskeyLeave {
     }
     approval.asked = true
     return approval
+  }
+
+  /// iOS refused to create `approval`'s passkey before any sheet came up, as it has not verified
+  /// the passkey domain for this app.
+  func unverified(_ approval: Approval) {
+    approval.unverified = true
   }
 
   /// The passkey iOS has just created for `approval`, which the page may read within the same

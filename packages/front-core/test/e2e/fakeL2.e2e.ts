@@ -47,4 +47,16 @@ describe("the fake L2 against the sandbox", () => {
   it("reads a deposit's message as ready once a block holds it", async () => {
     expect(await ready(deposit.messageKey)).toEqual([true, true])
   })
+
+  it("reads a fresh lease at the node's head, and a plain lease at the anchor it holds", async () => {
+    const head = Number(await sandbox.node.getBlockNumber())
+    fake.block = head
+    for (const wallet of [sandbox.wallet, fake.wallet]) {
+      const fresh = await wallet.atAnchor(async () => undefined, { fresh: true })
+      fake.block = head + 1
+      const held = await wallet.atAnchor(async () => undefined)
+      expect(fresh.anchorBlock).toBeGreaterThanOrEqual(head)
+      expect(held.anchorBlock).toBe(fresh.anchorBlock)
+    }
+  })
 })

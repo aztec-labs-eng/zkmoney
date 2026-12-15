@@ -235,7 +235,7 @@ async function openPage() {
     pxeBoot(
       {} as never,
       target,
-      async () => ({ wallet: true, node: {}, syncAhead: () => {} } as never),
+      async () => ({ wallet: true, node: {}, advance: async () => {} } as never),
       page.tabState,
       page.analytics,
       page.now,
