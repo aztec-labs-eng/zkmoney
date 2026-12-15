@@ -119,20 +119,21 @@ export interface PhoneKeyHost {
   make(): Promise<MadePhoneKey | undefined>
   /**
    * The phone key's signature over `hash`, or nothing when the person closed the prompt. Throws
-   * `PhoneKeyUnavailable` while Face ID or the fingerprint check can't approve it, such as in a
+   * `phoneKeyUnavailable()` while Face ID or the fingerprint check can't approve it, such as in a
    * lockout, which leaves the payment's one signature to the passkey.
    */
   sign: NativeSign
 }
 
-/** The phone can't approve its phone key now, so it made no signature. */
-export class PhoneKeyUnavailable extends Error {
-  override name = "PhoneKeyUnavailable"
+/** The phone can't approve its phone key now, so it made no signature (`isPhoneKeyUnavailable`). */
+export const phoneKeyUnavailable = () =>
+  new WalletError("invariant", "Face ID or the fingerprint check can't approve the phone key now", {
+    data: { kind: "phoneKeyUnavailable" },
+  })
 
-  constructor() {
-    super("Face ID or the fingerprint check can't approve the phone key now")
-  }
-}
+/** Whether `e` is the phone's refusal to approve its phone key now (`phoneKeyUnavailable`). */
+export const isPhoneKeyUnavailable = (e: unknown) =>
+  e instanceof WalletError && e.code === "invariant" && e.data?.kind === "phoneKeyUnavailable"
 
 /** The app's phone key. A plain browser has none. */
 export function nativePhoneKey(scope: WebKitScope): PhoneKeyHost | undefined {
@@ -154,7 +155,7 @@ export function nativePhoneKey(scope: WebKitScope): PhoneKeyHost | undefined {
         "signPhoneKey",
         Buffer.from(hash).toString("hex"),
       )
-      if (answer && "unavailable" in answer) throw new PhoneKeyUnavailable()
+      if (answer && "unavailable" in answer) throw phoneKeyUnavailable()
       return answer
     },
   }
