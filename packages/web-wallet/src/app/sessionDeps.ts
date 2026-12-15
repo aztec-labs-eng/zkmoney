@@ -140,7 +140,11 @@ import {
   type PageReads,
 } from "@obsidion/wallet-features/flows/pageChain"
 import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
-import { splitReads, type SplitReads } from "@obsidion/wallet-features/flows/splits/splits"
+import {
+  splitArrivals,
+  splitReads,
+  type SplitReads,
+} from "@obsidion/wallet-features/flows/splits/splits"
 import {
   payDetailsReads,
   type PayDetailsReads,
@@ -214,6 +218,8 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   slotGrid: QueryEntry<ArrivalGrid>
   /** A split by the seed its link carries (0x-hex); a visitor with no account reads it too. */
   splitOf: SplitReads
+  /** The same split, read every few seconds until it first lands: a link opened before its publish. */
+  splitArrivalOf: SplitReads
   /** A requester's pay-details record by the seed a link carries (0x-hex). */
   payDetailsOf: PayDetailsReads
   /** What a SIPA of the pinned table accepts for each intent. */
@@ -470,6 +476,9 @@ export function openPage(
     splitOf: loaders?.split
       ? query<[string], FoundSplit | null>("split", { load: loaders.split })
       : splitReads(query, pageNode),
+    splitArrivalOf: loaders?.split
+      ? query<[string], FoundSplit | null>("splitArrival", { load: loaders.split })
+      : splitArrivals(query, pageNode),
     payDetailsOf: loaders?.payDetails
       ? query<[string], FoundPayDetails | null>("payDetails", { load: loaders.payDetails })
       : payDetailsReads(query, pageNode),

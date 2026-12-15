@@ -527,3 +527,21 @@ export function splitReads(
 }
 
 export type SplitReads = ReturnType<typeof splitReads>
+
+/** How often a split link opened before its publish landed looks for it again. */
+const SPLIT_ARRIVAL_POLL_MS = 5_000
+
+/**
+ * A split by its link's seed, read until it is first found: a link shared before its publish landed
+ * opens within seconds of it, where `splitReads` would wait out its minute.
+ */
+export function splitArrivals(
+  query: QueryFactory,
+  node: () => Pick<AztecNode, "getPrivateLogsByTags">,
+): SplitReads {
+  return query<[string], FoundSplit | null>("splitArrival", {
+    load: (seed) => readSplit(node(), bundledLinkLocator, hexToBytes(seed as Hex)),
+    poll: SPLIT_ARRIVAL_POLL_MS,
+    final: (found) => found !== null,
+  })
+}

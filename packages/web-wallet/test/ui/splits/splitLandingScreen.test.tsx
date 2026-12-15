@@ -101,7 +101,15 @@ async function open(
     split = SPLIT,
     account = true,
     held,
-  }: { split?: Split; account?: boolean; held?: RecordSet<SplitRecord> } = {},
+    published = true,
+    arrives = null,
+  }: {
+    split?: Split
+    account?: boolean
+    held?: RecordSet<SplitRecord>
+    published?: boolean
+    arrives?: Split | null
+  } = {},
 ) {
   const session: Session = openTestSession()
   const rows = (over?: RecordSet<Transaction>) =>
@@ -111,7 +119,12 @@ async function open(
     configurable: true,
     value: {
       ...session.page,
-      splitOf: testQuery()<[string], Split | null>("split", { load: async () => split }),
+      splitOf: testQuery()<[string], Split | null>("split", {
+        load: async () => (published ? split : null),
+      }),
+      splitArrivalOf: testQuery()<[string], Split | null>("splitArrival", {
+        load: async () => arrives,
+      }),
     },
   })
   Object.defineProperty(session, "reads", {
@@ -185,6 +198,16 @@ it.each([
   await open({}, { held })
   expect(find("requests")).not.toBeNull()
   expect(button(copy.signIn)).toBeUndefined()
+})
+
+it("waits on a link opened before its split is on chain, and shows it once it lands", async () => {
+  await open({}, { published: false, account: false })
+  expect(find("split-not-ready")?.textContent).toContain(copy.notReady)
+  await act(async () => root.unmount())
+  root = pageRoot(host)
+  await open({}, { published: false, arrives: SPLIT, account: false })
+  expect(find("split-not-ready")).toBeNull()
+  expect(find("split-landing")).not.toBeNull()
 })
 
 it("sends a new account Home once, after the signup it hosts leaves", async () => {
