@@ -150,6 +150,20 @@ describe("selectFeed: holding moves", () => {
     ])
   })
 
+  it("shows a trade in Activity as a trade, and never among Savings' moves or its export", () => {
+    const buy = move({ id: "buy", holdingId: "eth", trade: true, withdrawalLocalId: "w-buy" })
+    const saved = move({ id: "saved" })
+    const feed = feedOf({ moves: [buy, saved] })
+    const moves = feed.items.flatMap((item) => (item.kind === "move" ? [item] : []))
+
+    expect(moves.map((item) => [item.move.id, item.trade ?? false]).sort()).toEqual([
+      ["buy", true],
+      ["saved", false],
+    ])
+    expect(feed.savings.items.map((item) => item.move.id)).toEqual(["saved"])
+    expect(feed.savingsCsv.moves.map((item) => item.id)).toEqual(["saved"])
+  })
+
   it("holds Savings' history as loading on a device with no moves until the replay ran", () => {
     expect(feedOf({ movesReplayed: false }).savings.hydrated).toBe(false)
     expect(feedOf({ movesReplayed: false }, { activating: true }).savings.hydrated).toBe(true)

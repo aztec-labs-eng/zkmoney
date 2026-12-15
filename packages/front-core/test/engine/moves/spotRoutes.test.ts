@@ -2,10 +2,15 @@
 import type { Address, Hex } from "viem"
 import { describe, expect, it } from "vitest"
 import type { MoveDirection, MoveQuote } from "../../../src/engine/moves/moveTransition"
-import { feedOf } from "../../engine/feedFixtures"
-import { DAI_PORTAL, VAULT_B_HOLDING, VAULT_B_PORTAL, VAULT_PORTAL, fakeL1 } from "./fixtures"
-import { moveWorld } from "./moveWorld"
-import { SPOT_HOLDING, spotRoutesOver } from "./spotFixtures"
+import {
+  DAI_PORTAL,
+  VAULT_B_HOLDING,
+  VAULT_B_PORTAL,
+  VAULT_PORTAL,
+  fakeL1,
+} from "../../services/moves/fixtures"
+import { moveWorld } from "../../services/moves/moveWorld"
+import { SPOT_HOLDING, spotRoutesOver } from "../../services/moves/spotFixtures"
 
 const ETH = SPOT_HOLDING.id
 const VAULT = VAULT_B_HOLDING.id
@@ -51,17 +56,21 @@ describe("spotRoutes", () => {
     },
   )
 
-  it("builds a burn with the floor the person reviewed while the swap still clears it", async () => {
+  it("builds a burn with the higher of the reviewed floor and the fresh quote's, while the swap clears the reviewed one", async () => {
     const routes = spotRoutesOver(fakeL1())
     const quote = await routes.quote(await routes.read(SPOT_HOLDING), "in", AMOUNT)
     const reviewed: MoveQuote = { ...quote, conversionOut: 100n, conversionMinOut: 99n }
 
-    expect(routes.requote?.(reviewed, { ...quote, conversionOut: 99n })).toMatchObject({
+    const lower = { ...quote, conversionOut: 99n, conversionMinOut: 98n }
+    expect(routes.requote?.(reviewed, lower)).toMatchObject({
       conversionOut: 99n,
       conversionMinOut: 99n,
       relayerTip: quote.relayerTip,
     })
     expect(routes.requote?.(reviewed, { ...quote, conversionOut: 98n })).toBeUndefined()
+    expect(
+      routes.requote?.(reviewed, { ...quote, conversionOut: 110n, conversionMinOut: 108n }),
+    ).toMatchObject({ conversionOut: 110n, conversionMinOut: 108n })
   })
 
   it("refuses a trade whose swap fell under the reviewed floor, before sending", async () => {
@@ -106,26 +115,6 @@ describe("spotRoutes", () => {
       unsaved: [VAULT, "out"],
     })
     expect((await fresh.replay()).written).toBe(0)
-  })
-
-  it("shows a trade in Activity as a trade, and never among the Savings moves", async () => {
-    const world = await tradingWorld()
-    const buy = await world.service.add(ETH, AMOUNT, "op-1")
-    const saved = await world.service.add(VAULT, AMOUNT, "op-2")
-    const feed = feedOf(
-      { moves: [...(await world.moves.view.get()).records] },
-      { investIds: new Set([ETH]) },
-    )
-    const moves = feed.items.flatMap((item) => (item.kind === "move" ? [item] : []))
-
-    expect(feed.savings.items.map((item) => item.move.id)).toEqual([saved.id])
-    expect(feed.savingsCsv.moves.map((move) => move.id)).toEqual([saved.id])
-    expect(moves.map((item) => [item.move.id, item.trade ?? false]).sort()).toEqual(
-      [
-        [buy.id, true],
-        [saved.id, false],
-      ].sort(),
-    )
   })
 
   it("recovers a trade whose route never ran through the rail that serves it", async () => {

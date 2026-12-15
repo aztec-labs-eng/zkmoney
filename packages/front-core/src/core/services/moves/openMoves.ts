@@ -287,6 +287,7 @@ function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> 
       id,
       holdingId: holding.id,
       direction,
+      ...(routes.trade ? { trade: true as const } : {}),
       ...(to ? { intoHoldingId: to.holding.id } : {}),
       amount,
       nonce,

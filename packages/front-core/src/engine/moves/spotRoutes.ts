@@ -1,6 +1,7 @@
 // A spot asset's trades run on the `executor` rail as a vault's moves do: a buy is a move in from
 // the asset's base, a sale a move out to it. The route swaps where a vault's deposits or redeems,
-// so a run is read from its deposit alone.
+// so a run is read from its deposit alone. A sale deposits into the base's portal, as a vault's move
+// out on that base does: `replayMoves` asks a port only of the burns from its own holdings' bridges.
 import type { OxideBridge, SpotHolding } from "@obsidion/core/oxide"
 import {
   encodeWithdrawalMemo,
@@ -9,7 +10,7 @@ import {
   spotTipToken,
   type TradedSpotHolding,
 } from "@obsidion/sdk"
-import { isAddressEqual, zeroHash, type Address } from "viem"
+import { zeroHash, type Address } from "viem"
 import type { MoveQuote } from "./moveTransition"
 import {
   executorRoutes,
@@ -17,7 +18,7 @@ import {
   type ExecutorRoute,
   type ExecutorRoutesDeps,
 } from "../../core/services/moves/executorRoutes"
-import type { MoveBurn, MoveRoutes } from "../../core/services/moves/types"
+import type { MoveRoutes } from "../../core/services/moves/types"
 
 /** A traded spot asset as the executor rail serves it: moved to and from its trade's base. */
 export type SpotRailHolding = TradedSpotHolding & { rail: "executor"; base: OxideBridge }
@@ -40,6 +41,7 @@ export function spotRoutes(
   const { vaultSwap, ...vaults } = executorRoutes(deps)
   return {
     ...vaults,
+    trade: true,
 
     read: async (holding) => {
       const route = await readSpotRoute(l1, holding)
@@ -75,12 +77,19 @@ export function spotRoutes(
       }
     },
 
-    // A price moves between review and send. The burn keeps the floor the person reviewed while
-    // the swap still clears it, so they get at least what the review showed.
+    // A price moves between review and send. While the swap still clears the floor the person
+    // reviewed, the burn takes the higher of that floor and the fresh quote's own: they get at
+    // least what the review showed, and a better price never leaves more than the slippage open.
     requote: (reviewed, fresh) =>
       fresh.conversionOut < reviewed.conversionMinOut
         ? undefined
-        : { ...fresh, conversionMinOut: reviewed.conversionMinOut },
+        : {
+            ...fresh,
+            conversionMinOut:
+              fresh.conversionMinOut > reviewed.conversionMinOut
+                ? fresh.conversionMinOut
+                : reviewed.conversionMinOut,
+          },
 
     outcome: (route, move, _range, signal) => {
       const funds = {
@@ -92,14 +101,6 @@ export function spotRoutes(
       }
       return releasedFunds(l1, funds, signal)
     },
-
-    // A buy deposits into the asset's portal and a sale into its base's. A vault on the same base
-    // takes a sale's portal for its own, so a replay asks each port only of burns from its bridges.
-    owns: (route, burn): burn is MoveBurn<"executor"> =>
-      burn.rail === "executor" &&
-      [route.base.portal, route.held.portal].some((portal) =>
-        isAddressEqual(portal, burn.destination),
-      ),
 
     assetsOf: async (_route, amount) => amount,
   }

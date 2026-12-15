@@ -144,14 +144,6 @@ export const selectInvestTokens = (
   return all && new Set(all.map((asset) => asset.held.underlying.toLowerCase()))
 }
 
-/** The id of each investing asset; undefined until the assets are read. */
-export const selectInvestIds = (
-  assets: QueryState<readonly SpotHolding[]>,
-): ReadonlySet<string> | undefined => {
-  const all = ready(assets)
-  return all && new Set(all.map((asset) => asset.id))
-}
-
 /** What the Invest line reads of its page. */
 export interface InvestPage {
   config: { network: string | undefined; invest: readonly string[] | undefined }

@@ -184,8 +184,6 @@ export interface FeedContext {
   savingsTokens?: ReadonlyMap<string, string>
   /** The L1 token of each investing asset, in lowercase. */
   investTokens?: ReadonlySet<string>
-  /** The id of each investing asset: a move of one is a trade, and no Savings move. */
-  investIds?: ReadonlySet<string>
   /** The holdings are not known yet, so no swept deposit can be placed. */
   savingsUnknown?: boolean
   /** What the account holds on old versions. */
@@ -1019,7 +1017,6 @@ function moveItems(
   moves: readonly MoveRecord[],
   withdrawals: readonly WithdrawalRecord[],
   now: number,
-  investIds: ReadonlySet<string> | undefined,
 ): { items: MoveItem[]; burns: ReadonlySet<string> } {
   const burns = new Set<string>()
   const items = moves.flatMap((move): MoveItem[] => {
@@ -1043,7 +1040,7 @@ function moveItems(
         move,
         ...(burn ? { burn } : {}),
         state,
-        ...(investIds?.has(move.holdingId) ? { trade: true as const } : {}),
+        ...(move.trade ? { trade: true as const } : {}),
       },
     ]
   })
@@ -1059,7 +1056,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
   const deposits = sources.deposits.records
   const withdrawals = sources.withdrawals.records
   const moves = sources.moves.records
-  const holdingMoves = moveItems(moves, withdrawals, now, ctx.investIds)
+  const holdingMoves = moveItems(moves, withdrawals, now)
   const groups = withdrawalGroupsOf(withdrawals)
   const upgradeRuns = upgradeRunsOf(bridge)
   const views = bridge.filter((item): item is DepositView => item.kind === "bridge.sipaDeposit")
@@ -1196,7 +1193,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       bridgeIns: sources.bridgeIns.records,
     },
     savingsCsv: {
-      moves: moves.filter((move) => !ctx.investIds?.has(move.holdingId)),
+      moves: moves.filter((move) => !move.trade),
       burns,
       prices: ctx.holdingPrices ?? new Map(),
     },

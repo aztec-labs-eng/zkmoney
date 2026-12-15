@@ -152,6 +152,8 @@ export interface MoveRoutes<
   quote: (route: R, direction: MoveDirection, amount: bigint) => Promise<Q>
   /** The burn `quote` priced. */
   build: (route: R, args: MoveArgs, quote: Q) => BuiltBurn<H["rail"]>
+  /** The port's holdings are investing assets: each move of one is recorded as a trade. */
+  trade?: true
   /**
    * The quote a burn is built with when the person reviewed `reviewed` and the route now prices
    * `fresh`; undefined when what they reviewed no longer holds. Without it, a burn is built with
