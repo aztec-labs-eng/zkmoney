@@ -14,14 +14,14 @@ export function DepositExit({
   deposit,
   wallet,
   onConnectWallet,
-  onBack,
+  tab,
 }: {
   engine: EngineClient
   deposit: EngineDeposit
   wallet?: string
   onConnectWallet(): void
-  /** Back to wallet, where the card is a page's. */
-  onBack?(): void
+  /** The tab Add money opened over, which the card's last button goes back to. */
+  tab?: { name: string; open(): void }
 }) {
   const [asking, setAsking] = useState(false)
   const [failure, setFailure] = useState<EngineFailure>()
@@ -62,12 +62,12 @@ export function DepositExit({
           )}
         </View>
       )}
-      {onBack && (
+      {tab && (
         <View style={styles.button}>
           <Button
             buttonStyle={offered ? "secondary" : undefined}
-            title={copy.backToWallet}
-            onPress={onBack}
+            title={fill(copy.backTo, { tab: tab.name })}
+            onPress={tab.open}
           />
         </View>
       )}

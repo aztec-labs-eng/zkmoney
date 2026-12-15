@@ -176,7 +176,7 @@ export function DepositScreen({
           deposit={deposit}
           wallet={wallet}
           onConnectWallet={onConnectWallet}
-          onBack={onBack}
+          tab={{ name: tabName, open: onTab }}
         />
       )}
       {offer && !showsAddress && !exiting && (
