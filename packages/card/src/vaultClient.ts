@@ -20,6 +20,11 @@ export interface CardProgram {
   settlement: AztecAddress
   signerRegistry: AztecAddress
   cosigner: PublicPoint
+  /**
+   * The Card System's accounts that send into a Vault: the Vault Manager's. The PXE finds notes
+   * that an account made through the tags of its registered senders, so each is registered here.
+   */
+  senders?: AztecAddress[]
   defaultCaps: { perTxn: bigint; perDay: bigint }
 }
 
@@ -46,7 +51,7 @@ export interface FoundVault {
 }
 
 export interface VaultClientDeps {
-  wallet: Pick<ObsidionWallet, "registerContract" | "node">
+  wallet: Pick<ObsidionWallet, "registerContract" | "registerSender" | "node">
   msk: Fr
   /** The user's L2 address: the controller of a new Vault. */
   controller: AztecAddress
@@ -155,6 +160,9 @@ export class VaultClient {
       this.instanceAt(index),
     ])
     await this.deps.wallet.registerContract(instance, artifact, secrets.secret)
+    for (const sender of this.deps.program.senders ?? []) {
+      await this.deps.wallet.registerSender(sender)
+    }
     return { instance }
   }
 

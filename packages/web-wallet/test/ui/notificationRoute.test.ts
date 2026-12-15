@@ -36,3 +36,9 @@ describe("a backup add's notification", () => {
     })
   })
 })
+
+describe("a card notice", () => {
+  it("opens the Card tab", () => {
+    expect(notificationRoute(entry({ type: "card.open" }), session)).toEqual({ to: "/card" })
+  })
+})

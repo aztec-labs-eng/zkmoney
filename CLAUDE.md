@@ -46,6 +46,7 @@ parses, fetches or maps a config profile               → config-client
 browser passkey policy or a WebAuthn ceremony          → passkey-web
 Noir, contract codegen or the artifact loader          → contracts
 calls contract.methods.X() or models on-chain types    → sdk
+the Card System's HTTP client and its Vault's calls      → card
 Store, Service, Query, Coordinator, Runtime, HTTP client → front-core
 opens the PXE store or wallet database over OPFS       → front-core/opfs
 browser Noir prover                                    → front-core/noir
@@ -63,6 +64,7 @@ All under `packages/`:
 
 - The chain and its two leaves, above.
 - `service-runtime`: backend boot-time secrets and retries. `metrics-policy`: analytics target stamping and audit.
+- `card`: the Card System client: the card-api HTTP client, the Vault's keys and contract calls. It sits above `sdk` and below `wallet-features`, and the Card tab loads it on demand.
 - `oxide-build`: the build-only adapter for the vendored Oxide workspace.
 - `l1-contracts`: zk.money's L1 Solidity and the TypeScript that deploys and calls it.
 - `app-client`: the app half of Oxide's client.

@@ -30,7 +30,12 @@ export interface CardFlowDeps {
   artifact: VaultArtifactSource
 }
 
-const missing = (e: unknown) => e instanceof WalletError && e.data?.status === "404"
+/**
+ * A 404 says the account has nothing there yet. A 401 says the card auth key is not bound yet: the
+ * account has not applied on this address, and applying binds it.
+ */
+const missing = (e: unknown) =>
+  e instanceof WalletError && (e.data?.status === "404" || e.data?.status === "401")
 
 /** A route that answers 404 before the account has anything there reads as nothing. */
 async function orNothing<T>(read: Promise<T>): Promise<T | null> {

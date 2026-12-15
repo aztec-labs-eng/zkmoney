@@ -6,6 +6,8 @@ export interface CardProgramJson {
   settlement: string
   signerRegistry: string
   cosigner: { x: string; y: string }
+  /** The Vault Manager's L2 addresses, registered as note senders. */
+  senders?: string[]
   /** Default caps in token base units, as decimal strings. */
   caps: { perTxn: string; perDay: string }
 }

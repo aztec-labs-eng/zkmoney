@@ -34,6 +34,7 @@ export function programOf(config: CardConfig): CardProgram {
     settlement: AztecAddress.fromStringUnsafe(p.settlement),
     signerRegistry: AztecAddress.fromStringUnsafe(p.signerRegistry),
     cosigner: p.cosigner,
+    senders: (p.senders ?? []).map((a) => AztecAddress.fromStringUnsafe(a)),
     defaultCaps: { perTxn: BigInt(p.caps.perTxn), perDay: BigInt(p.caps.perDay) },
   }
 }

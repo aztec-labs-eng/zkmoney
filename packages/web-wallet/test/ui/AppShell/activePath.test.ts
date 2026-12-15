@@ -8,6 +8,7 @@ describe("activePath", () => {
     ["/", "/"],
     ["/wallet", "/wallet"],
     ["/savings", "/savings"],
+    ["/card", "/card"],
     ["/invest", "/invest"],
     ["/pots", "/pots"],
     ["/activity", "/activity"],
