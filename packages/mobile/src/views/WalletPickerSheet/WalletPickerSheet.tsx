@@ -21,7 +21,7 @@ import { copy, LEARN_MORE_URL } from "./WalletPickerSheet.copy"
 
 const LOGO = 28
 
-/** Connect a wallet (B1), over Add money: the wallets on this phone, then the popular ones, paired over WalletConnect. */
+/** Connect a wallet (B1), in a sheet of its own: the wallets on this phone, then the popular ones, paired over WalletConnect. */
 export function WalletPickerSheet({
   onConnected,
   onClose,
