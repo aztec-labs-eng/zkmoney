@@ -1201,7 +1201,8 @@ export function Root({
                   key={depositToken.address}
                   engine={engine}
                   token={depositToken}
-                  wallet={wallet?.address}
+                  wallet={wallet}
+                  to={account.tag}
                   onConnectWallet={() => openSheet({ kind: "wallet" })}
                   onBack={() => open("addFunds")}
                   tabName={shellCopy.nav[bar]}
