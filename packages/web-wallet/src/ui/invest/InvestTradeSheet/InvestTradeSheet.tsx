@@ -8,6 +8,7 @@ import { FactBox, PrimaryGradientButton } from "@obsidion/web-ds"
 import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import {
   TRADE_DIRECTION,
+  buyCap,
   selectInvestTradeProblem,
   slippagePercent,
   type InvestTradeRequest,
@@ -107,8 +108,8 @@ export function InvestTradeSheet({
       ? wallet.main?.atomic ?? 0n
       : undefined
     : units
-  const cap = buying ? walletCap : asset.txAmountCap
-  const max = cap === undefined ? available : investWithdrawMax(available, cap)
+  const cap = buying ? buyCap(walletCap) : asset.txAmountCap
+  const max = investWithdrawMax(available, cap)
   const maxText =
     max === undefined
       ? undefined
@@ -123,11 +124,7 @@ export function InvestTradeSheet({
   if (maxed && maxText !== undefined && maxText !== amount) setAmount(maxText)
   const typedError = amountError(amount, buying ? undefined : decimals)
   const atomic = amount && !typedError ? parseUnits(amount, decimals) : undefined
-  const fits =
-    atomic !== undefined &&
-    atomic > 0n &&
-    atomic <= (available ?? 0n) &&
-    (cap === undefined || atomic <= cap)
+  const fits = atomic !== undefined && atomic > 0n && atomic <= (available ?? 0n) && atomic <= cap
   const request = useMemo<InvestTradeRequest | undefined>(
     () =>
       fits && atomic !== undefined

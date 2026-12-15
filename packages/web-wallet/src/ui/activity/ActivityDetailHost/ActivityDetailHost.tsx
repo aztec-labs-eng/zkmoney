@@ -81,9 +81,9 @@ import { SharePaylinkModal } from "../../requests/SharePaylinkModal"
 import { SavingsMoveDetailModal } from "../../savings/SavingsMoveDetailModal/SavingsMoveDetailModal"
 import {
   investOrderRow,
-  slippagePercent,
   type InvestOrderRow,
 } from "@obsidion/wallet-features/flows/invest/investTrade"
+import { useSpotAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
 import tradeCopy from "@obsidion/wallet-features/invest/InvestTradeSheet/InvestTradeSheet.copy"
 import orderCopy from "@obsidion/wallet-features/invest/InvestOrders/InvestOrders.copy"
@@ -300,7 +300,7 @@ export function ActivityDetailHost({
   const assetUnits = useAssetUnits(session)
   const upgradePricing = useStore(session.upgradePricing)
   const timing = useSavingsMoveTiming(session)
-  const investLines = useStore(session.investLine, (invest) => invest.lines)
+  const spotAssets = useSpotAssets(session)
   const { wallClock } = useSession().page
   const now = useStore(wallClock)
   const registrationDeposit = useRegistrationDepositEntry(session, {
@@ -382,18 +382,16 @@ export function ActivityDetailHost({
   const savingsEta = (move: MoveRecord, burn?: WithdrawalRecord) =>
     timing ? savingsMoveEta(move, burn, timing, now) : undefined
   const orderRow = (item: MoveItem) => {
-    const asset = item.trade && investLines.find((line) => line.asset.id === item.move.holdingId)
+    const asset = item.trade && spotAssets?.find((spot) => spot.id === item.move.holdingId)
     if (!asset) return undefined
-    const slippage = asset.asset.trade?.maxSlippageBps
     return investOrderRow({
       move: item.move,
       state: item.state,
       asset: {
-        symbol: assetSymbol(session.page.config.investCopy, asset.asset.id),
-        decimals: asset.asset.decimals,
+        symbol: assetSymbol(session.page.config.investCopy, asset.id),
+        decimals: asset.decimals,
       },
       eta: savingsEta(item.move, item.burn),
-      percent: slippage === undefined ? undefined : slippagePercent(slippage),
     })
   }
   const moveExit = (item: MoveItem) => {

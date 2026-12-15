@@ -20,11 +20,10 @@ export function InvestOrderRow({
   onRecover?: () => void
   onOpen: () => void
 }) {
-  const line = [row.waiting, row.detail].filter(Boolean).join(" ")
   return (
     <ActivityListRow
       counterparty={row.title}
-      timestamp={`${line} · ${rowTimestamp(startTime, now)}`}
+      timestamp={`${row.detail} · ${rowTimestamp(startTime, now)}`}
       amount={row.amount}
       avatarIcon={row.side === "buy" ? "plus" : "minus"}
       className={styles.row}

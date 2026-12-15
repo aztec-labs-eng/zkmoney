@@ -94,13 +94,14 @@ export interface MoveOrderWords {
   title: string
   from: string
   to: string
-  /** Set while the order waits for the price: the words that lead `detail`. */
-  waiting?: string
   detail: string
-  /** What the order lands, signed, or what it burned while nothing has landed. */
-  amount: string
-  /** What the order burned, beside what it lands. */
-  spent?: string
+  /** What the order burned. */
+  burned: string
+  /** What the order lands, unsigned: its deposit, or its quote while `estimate`. */
+  landed?: string
+  estimate?: true
+  /** Whether the order still runs. */
+  open: boolean
 }
 
 /**
@@ -152,7 +153,7 @@ export function SavingsMoveDetailModal({
   const read = moveStatus(move, state)
   // An order's status is its row's title, and what it waits on its row's line.
   const { reason: delay, ...status } = order
-    ? { ...read, label: order.title, reason: order.waiting && order.detail }
+    ? { ...read, label: order.title, reason: read.reason && order.detail }
     : read
   const vaultSwapFigure = vaultSwapped ? vaultSwapFigures(move, price, intoPrice) : undefined
   const quoted = vaultSwapFigure ? vaultSwapFigure.left : move.quote && moveValue(move, price)
@@ -176,7 +177,7 @@ export function SavingsMoveDetailModal({
     ? savingsMoveFigure(move, into ? "savings" : "main", price)
     : undefined
   const received = order
-    ? order.spent && order.amount.replace(/^\+/, "")
+    ? order.landed && (order.estimate ? fmt(copy.about, { amount: order.landed }) : order.landed)
     : landed === undefined
     ? undefined
     : usdAtomicFloor(landed)
@@ -212,11 +213,7 @@ export function SavingsMoveDetailModal({
       </span>
       <div className="ww-sheet__title">
         <GradientText size={32} weight={700}>
-          {order
-            ? order.spent ?? order.amount
-            : moved === undefined
-            ? copy.noFigure
-            : usdAtomicFloor(moved)}
+          {order ? order.burned : moved === undefined ? copy.noFigure : usdAtomicFloor(moved)}
         </GradientText>
         <small>{fmt(copy.subtitle, { from, to, when: whenLabel(move.startTime, today) })}</small>
       </div>
