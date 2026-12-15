@@ -108,6 +108,10 @@ const DevMock = import.meta.env.DEV
 const OnboardingMockList = import.meta.env.DEV
   ? lazy(() => import("./app/devRoutes").then((m) => ({ default: m.OnboardingMockList })))
   : null
+// The card tab, behind `VITE_CARD_API_URL`: a literal comparison, so a build without it drops the chunk.
+const CardRoute = import.meta.env.VITE_CARD_API_URL
+  ? lazy(() => import("./ui/card/CardRoute").then((m) => ({ default: m.CardRoute })))
+  : null
 import { ActivityScreen } from "./ui/activity/ActivityScreen/ActivityScreen"
 import { WalletScreen } from "./ui/wallet/WalletScreen/WalletScreen"
 import { SavingsScreen } from "./ui/savingsAccount/SavingsScreen/SavingsScreen"
@@ -627,6 +631,16 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                         />
                                         <Route path="invest" element={<InvestScreen />} />
                                         <Route path="pots" element={<PotsScreen />} />
+                                        {CardRoute && (
+                                          <Route
+                                            path="card"
+                                            element={
+                                              <Suspense fallback={null}>
+                                                <CardRoute />
+                                              </Suspense>
+                                            }
+                                          />
+                                        )}
                                         <Route path="settings" element={<SettingsScreen />} />
                                         <Route path="activity" element={<ActivityScreen />} />
                                         <Route path="paylinks" element={<PaylinksScreen />} />

@@ -1,0 +1,114 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+  width: 100%;
+  max-width: var(--shell-content-width);
+}
+.hero {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+.heading {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 28px;
+  line-height: 1.15;
+  color: var(--text-primary);
+}
+.body {
+  margin: 0;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+.art {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 300px;
+  max-width: 100%;
+  aspect-ratio: 300 / 189;
+  padding: var(--space-16);
+  border-radius: var(--radius-16);
+  background: var(--gradient-brand);
+  color: var(--on-brand-text-primary);
+}
+.artBrand {
+  font-weight: 700;
+}
+.artNumber {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+}
+.balance {
+  font-family: var(--font-display);
+  font-size: 44px;
+  line-height: 1;
+  color: var(--text-primary);
+}
+.sub {
+  color: var(--text-secondary);
+  font-size: var(--font-size-14);
+}
+.actions {
+  display: flex;
+  gap: var(--space-12);
+}
+.actions > * {
+  flex: 1;
+}
+.group {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-16);
+  background: var(--surface-card);
+}
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  padding: var(--space-16);
+  border: 0;
+  border-bottom: 1px solid var(--border-hairline);
+  background: none;
+  color: var(--text-primary);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.row:last-child {
+  border-bottom: 0;
+}
+.rowText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding: var(--space-16);
+  border-radius: var(--radius-16);
+  background: var(--surface-card);
+}
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+.tx {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-12);
+  padding: var(--space-12) 0;
+  border-bottom: 1px solid var(--border-hairline);
+}
+.credit {
+  color: var(--accent-green);
+}
+.mono {
+  font-variant-numeric: tabular-nums;
+}

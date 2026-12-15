@@ -50,6 +50,15 @@ export type NotificationEvent = { id: string; at: number } & (
   | { kind: "reclaimable"; data: { txHash: string } }
   | { kind: "migrationResiduals"; data: { items: ResidualItem[] } }
   | { kind: "migrationRun"; data: { stop: UpgradeStop } }
+  /** A card event the user should see: the Card API's answer that changed since the page last looked. */
+  | {
+      kind: "card"
+      data: {
+        what: "declined" | "withdrawn" | "exitReady" | "approved" | "denied"
+        /** The amount in token base units, as a decimal string, when the event has one. */
+        amount?: string
+      }
+    }
   /** A backup add's ending the bell listed, kept once the add's record is gone. */
   | {
       kind: "backupAddEnded"

@@ -144,6 +144,15 @@ export default {
     paymentConfirmedDescription:
       "A payment we said had failed went through after all. You don't need to do anything.",
   },
+  card: {
+    declined: "Card purchase declined",
+    withdrawn: "Card withdrawal done",
+    exitReady: "Your independent withdrawal is ready",
+    approved: "Card application approved",
+    denied: "Card application not approved",
+    amount: "{amount} USD. Open the Card tab.",
+    open: "Open the Card tab.",
+  },
   contactAdded: {
     title: "New contact",
     description: "{who} connected using your link",

@@ -50,6 +50,7 @@ export function notificationRoute(
     const index = (entry.target as { index?: number }).index
     return index === undefined ? null : { to: `/splits/${index}` }
   }
+  if (t.type === "card.open") return { to: "/card" }
   if (t.type === "migration.residuals") return { migration: "residuals" }
   if (t.type === "migration.run") return { migration: "run" }
   if (t.type === "withdraw.oldVersion") return { to: "/activity" }

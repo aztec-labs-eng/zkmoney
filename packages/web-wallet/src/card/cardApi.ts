@@ -96,6 +96,22 @@ export interface WithdrawalView {
   amount: string
   status: "reserved" | "executed" | "failed" | "expired"
 }
+/** What a Vault is wired to at deploy, and the provider key for the card details session. */
+export interface CardApiConfig {
+  token: string
+  batcher: string
+  signerRegistry: string
+  /** The provider's public key (PEM) for the encrypted card-details session. */
+  providerPublicKey: string
+  /** Vault delays in seconds; absent fields keep the Vault defaults. */
+  delays?: Partial<{
+    requestWindow: number
+    userChange: number
+    exit: number
+    authExpiry: number
+    registryMinAge: number
+  }>
+}
 export interface RegisterBody {
   vault: string
   vaultSecretKey: string
@@ -135,13 +151,17 @@ export function createCardApi(deps: CardApiDeps) {
       throw cardFailure(res.status, "bad_reply", "The Card API sent a reply that is not JSON")
     }
     if (!res.ok) {
-      const { code = "refused", message = res.statusText } =
-        (parsed as { error?: { code?: string; message?: string } } | undefined)?.error ?? {}
-      throw cardFailure(res.status, code, message)
+      const error = (parsed as { error?: { code?: string } } | undefined)?.error
+      throw cardFailure(
+        res.status,
+        error?.code ?? "refused",
+        diagnosticText(error, "message", res.statusText),
+      )
     }
     return parsed as T
   }
   return {
+    config: () => call<CardApiConfig>("GET", "/v1/config"),
     register: (body: RegisterBody) => call<{ ok: true }>("POST", "/v1/register", body),
     applications: {
       submit: (body: {

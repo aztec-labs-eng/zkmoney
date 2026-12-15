@@ -339,6 +339,13 @@ function eventText(
         description: fmt(copy.contactAdded.description, { who }),
       }
     }
+    case "card": {
+      const { what, amount } = event.data
+      return {
+        title: copy.card[what],
+        description: amount ? fmt(copy.card.amount, { amount }) : copy.card.open,
+      }
+    }
     case "claimReversed":
       return {
         title: copy.paylink.claimReverted,

@@ -14,6 +14,7 @@ import {
   refusedStatus,
   type ApplicationView,
   type CardApi,
+  type CardApiConfig,
   type CardView,
   type VaultView,
 } from "./cardApi"
@@ -26,7 +27,7 @@ import {
 } from "./cardState"
 import { deriveVaultSecrets, type CardAuthKey, type VaultSecrets } from "./derivations"
 import { parseUsd } from "./money"
-import type { CardVaultClient } from "./vaultClient"
+import { DEFAULT_DELAYS, type CardVaultClient, type VaultWiring } from "./vaultClient"
 
 /** The most Vault indexes `recover` scans: a person rarely holds more than one. */
 export const MAX_RECOVERY_SCAN = 8
@@ -35,20 +36,30 @@ export interface CardControllerDeps {
   /** The account secret, from the unlocked session. */
   msk(): Promise<Fr>
   /** The L2 address of the account; the Vault's controller. */
-  accountAddress: string
+  accountAddress(): Promise<string>
   createApi(key: CardAuthKey): CardApi
-  vault: CardVaultClient
+  /** Builds the Vault client over the config that the controller reads from the Card API. */
+  createVault(wiring: () => Promise<VaultWiring>): CardVaultClient
   /** Produces the identity proof bound to the application hash. */
   identityProof(applicationHash: string): Promise<string>
   /** The provider's public key for the encrypted card-details session. */
-  providerPublicKey(): string
+  providerPublicKey?: string
   /** The default caps of a new Vault, base units. */
   defaultCaps: { perTxn: bigint; perDay: bigint }
-  /** Seconds. Use the L2 clock where the chain is local. */
-  now(): number
-  /** A fresh random field. */
-  randomField(): Fr
+  /** Tells the page's notification bell about a change the user should see. */
+  notify(notice: CardNotice): void
 }
+
+/** What the bell shows about the card. `id` is stable, so a repeat rings once. */
+export interface CardNotice {
+  id: string
+  what: "declined" | "withdrawn" | "exitReady" | "approved" | "denied"
+  amount?: string
+  /** Unix seconds of the fact. */
+  at: number
+}
+
+const NOTICE_WINDOW_SECONDS = 24 * 3600
 
 export interface CardViewState {
   status: "loading" | "ready" | "failed"
@@ -95,9 +106,25 @@ export function createCardController(
   const set = (patch: Partial<CardViewState>) => store.set({ ...store.get(), ...patch })
 
   let secrets: VaultSecrets | undefined
+  let config: CardApiConfig | undefined
+  const wiring = async (): Promise<VaultWiring> => {
+    config ??= await need().api.config()
+    return {
+      token: config.token,
+      batcher: config.batcher,
+      signerRegistry: config.signerRegistry,
+      delays: { ...DEFAULT_DELAYS, ...config.delays },
+    }
+  }
+  const vaultClient = deps.createVault(wiring)
   let api: CardApi | undefined
   let pending: PendingChange[] = []
   let vaultAddress: string | undefined
+
+  const providerKey = async () => {
+    config ??= await need().api.config()
+    return config.providerPublicKey || deps.providerPublicKey || ""
+  }
 
   async function open(index: number) {
     secrets = await deriveVaultSecrets(await deps.msk(), index)
@@ -136,7 +163,7 @@ export function createCardController(
         transactions: [],
         withdrawals: [],
         pending,
-        now: deps.now(),
+        now: await vaultClient.l2Time(),
       }
     }
     vaultAddress = vault.vault
@@ -146,7 +173,7 @@ export function createCardController(
       api.transactions(),
       api.withdrawals.list(),
     ])
-    const now = deps.now()
+    const now = await vaultClient.l2Time()
     pending = pending.filter((p) => p.kind === "exit" || p.effectiveAt > now - 1)
     return {
       registered: true,
@@ -160,9 +187,54 @@ export function createCardController(
     }
   }
 
+  /** Rings the bell for what changed since the last snapshot of this page. */
+  function announce(before: CardSnapshot | undefined, after: CardSnapshot) {
+    for (const t of after.transactions) {
+      if (t.status === "declined" && t.at > after.now - NOTICE_WINDOW_SECONDS) {
+        deps.notify({ id: `card:declined:${t.id}`, what: "declined", amount: t.amount, at: t.at })
+      }
+    }
+    if (!before) return
+    if (before.application.status === "pending" && after.application.status === "approved") {
+      deps.notify({ id: "card:application:approved", what: "approved", at: after.now })
+    }
+    if (before.application.status === "pending" && after.application.status === "denied") {
+      deps.notify({ id: "card:application:denied", what: "denied", at: after.now })
+    }
+    for (const w of before.withdrawals) {
+      const now = after.withdrawals.find((x) => x.id === w.id)
+      if (w.status === "reserved" && now?.status === "executed") {
+        deps.notify({
+          id: `card:withdrawn:${w.id}`,
+          what: "withdrawn",
+          amount: w.amount,
+          at: after.now,
+        })
+      }
+    }
+    for (const exit of after.pending) {
+      const was = before.pending.find((p) => p.kind === "exit" && p.exitIndex === exit.exitIndex)
+      if (
+        exit.kind === "exit" &&
+        was &&
+        before.now < exit.effectiveAt &&
+        after.now >= exit.effectiveAt
+      ) {
+        deps.notify({
+          id: `card:exit:${exit.exitIndex}`,
+          what: "exitReady",
+          ...(exit.amount !== undefined ? { amount: exit.amount.toString() } : {}),
+          at: after.now,
+        })
+      }
+    }
+  }
+
   async function refresh() {
+    const before = store.get().snapshot
     const snapshot = await readSnapshot()
     set({ status: "ready", snapshot, screen: screenState(snapshot) })
+    announce(before, snapshot)
   }
 
   const cardOf = (): CardView => {
@@ -211,15 +283,19 @@ export function createCardController(
         const { secrets, api } = need()
         const snapshot = store.get().snapshot
         if (!snapshot?.registered) {
-          const deployed = await deps.vault.deploy(secrets, deps.defaultCaps)
+          const deployed = await vaultClient.deploy(secrets, deps.defaultCaps)
           vaultAddress = deployed.address
           await api.register({
             vault: deployed.address,
             vaultSecretKey: secrets.vaultSecret.toString(),
-            accountAddress: deps.accountAddress,
+            accountAddress: await deps.accountAddress(),
           })
         }
-        const text = JSON.stringify({ country, account: deps.accountAddress, vault: vaultAddress })
+        const text = JSON.stringify({
+          country,
+          account: await deps.accountAddress(),
+          vault: vaultAddress,
+        })
         const applicationHash = bytesToHex(sha256(utf8ToBytes(text)))
         const signature = secp256k1.sign(applicationHash, secrets.authKey.privateKey, {
           lowS: true,
@@ -241,7 +317,7 @@ export function createCardController(
     registerCard: () =>
       run("register-card", async () => {
         const card = cardOf()
-        await deps.vault.requestCard(card.vault, card.cardHash)
+        await vaultClient.requestCard(card.vault, card.cardHash)
         await refresh()
       }),
 
@@ -249,7 +325,7 @@ export function createCardController(
       run("fund", async () => {
         const vault = need() && vaultAddress
         if (!vault) throw new WalletError("card.notReady", "No Vault yet")
-        await deps.vault.fund(vault, amountOf(amountUsd))
+        await vaultClient.fund(vault, amountOf(amountUsd))
         await refresh()
       }),
 
@@ -259,9 +335,8 @@ export function createCardController(
         const vault = vaultAddress
         if (!vault) throw new WalletError("card.notReady", "No Vault yet")
         const amount = amountOf(amountUsd)
-        const nonce = deps.randomField()
-        await deps.vault.requestWithdrawal(vault, amount, nonce)
-        await api.withdrawals.create({ requestId: nonce.toString(), amount: amount.toString() })
+        const { requestId } = await vaultClient.requestWithdrawal(vault, amount)
+        await api.withdrawals.create({ requestId: requestId.toString(), amount: amount.toString() })
         await refresh()
       }),
 
@@ -273,7 +348,7 @@ export function createCardController(
         const exitIndex =
           (store.get().snapshot?.vault?.exits?.length ?? 0) +
           pending.filter((p) => p.kind === "exit").length
-        const sent = await deps.vault.requestExit(vault, amount)
+        const sent = await vaultClient.requestExit(vault, amount)
         pending = [...pending, { kind: "exit", effectiveAt: sent.payoutAt, amount, exitIndex }]
         await refresh()
       }),
@@ -284,10 +359,10 @@ export function createCardController(
         const vault = vaultAddress
         if (!exit || !vault || exit.exitIndex === undefined)
           throw new WalletError("card.notReady", "No exit to complete")
-        if (deps.now() < exit.effectiveAt) {
+        if ((await vaultClient.l2Time()) < exit.effectiveAt) {
           throw new WalletError("card.tooEarly")
         }
-        await deps.vault.completeExit(vault, exit.exitIndex, exit.amount ?? 0n)
+        await vaultClient.completeExit(vault, exit.exitIndex, exit.amount ?? 0n)
         pending = pending.filter((p) => p !== exit)
         await refresh()
       }),
@@ -296,7 +371,7 @@ export function createCardController(
       run("caps", async () => {
         const vault = need() && vaultAddress
         if (!vault) throw new WalletError("card.notReady", "No Vault yet")
-        const sent = await deps.vault.setCaps(vault, {
+        const sent = await vaultClient.setCaps(vault, {
           perTxn: amountOf(perTxnUsd),
           perDay: amountOf(perDayUsd),
         })
@@ -317,7 +392,7 @@ export function createCardController(
         const { api } = need()
         const replaced = await api.cards.replace(cardOf().id)
         // The new card joins the same Vault through a co-signed request.
-        if (vaultAddress) await deps.vault.requestCard(vaultAddress, replaced.cardHash)
+        if (vaultAddress) await vaultClient.requestCard(vaultAddress, replaced.cardHash)
         set({ details: undefined })
         await refresh()
       }),
@@ -325,7 +400,7 @@ export function createCardController(
     showDetails: () =>
       run("details", async () => {
         const { api } = need()
-        const session = await createSecretsSession(deps.providerPublicKey())
+        const session = await createSecretsSession(await providerKey())
         const reply = await api.cards.secrets(cardOf().id, session.sessionId)
         set({ details: await session.open(reply) })
       }),

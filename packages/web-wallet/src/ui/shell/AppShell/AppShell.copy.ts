@@ -10,6 +10,7 @@ export default {
     requestsCount: "{count} waiting on you",
     savings: "Savings",
     invest: "Invest",
+    card: "Card",
     activity: "Activity",
     contacts: "Contacts",
     settings: "Settings",

@@ -7,6 +7,7 @@ import {
   createCardController as create,
   INITIAL_CARD_STATE,
   type CardControllerDeps,
+  type CardNotice,
   type CardViewState,
 } from "../../src/card/cardController"
 import { deriveVaultSecrets } from "../../src/card/derivations"
@@ -29,6 +30,7 @@ const createCardController = (deps: CardControllerDeps) => create(deps, testStor
 
 function world() {
   const log: string[] = []
+  const notices: CardNotice[] = []
   const state = {
     registered: false,
     application: { status: "none" as "none" | "pending" | "approved" | "denied" },
@@ -50,6 +52,7 @@ function world() {
   const known = new Set<string>()
   const unknown = () => cardFailure(404, "not_registered", "unknown key")
   const api = {
+    config: async () => ({ token: "0xt", batcher: "0xb", signerRegistry: "0xr", providerPublicKey: "" }),
     register: async () => {
       log.push("api.register")
       state.registered = true
@@ -102,15 +105,17 @@ function world() {
         state.withdrawals.push({ id: "w1", requestId: b.requestId, amount: b.amount, status: "reserved" })
         return state.withdrawals[0]!
       },
-      list: async () => ({ withdrawals: state.withdrawals }),
+      list: async () => ({ withdrawals: state.withdrawals.map((x) => ({ ...x })) }),
     },
   } as unknown as CardApi
+  let clock = 1_000
   const chain: VaultChain = {
-    l2Time: async () => 1_000,
+    l2Time: async () => clock,
     deployVault: async () => {
       log.push("chain.deploy")
       return { address: "0xvault", txHash: "0x1" }
     },
+    controllerIndex: async () => 0,
     callVault: async (_v, method) => {
       log.push(`chain.${method}`)
       if (method === "request_card") state.cards = state.cards.map((c) => ({ ...c, registered: true }))
@@ -122,10 +127,9 @@ function world() {
       return { txHash: "0x3" }
     },
   }
-  let clock = 1_000
   const deps: CardControllerDeps = {
     msk: async () => new Fr(42n),
-    accountAddress: "0xaccount",
+    accountAddress: async () => "0xaccount",
     createApi: (key) => ({
       ...api,
       register: async (b) => {
@@ -137,14 +141,12 @@ function world() {
         return api.vault()
       },
     }),
-    vault: createCardVaultClient(chain),
+    createVault: (wiring) => createCardVaultClient(chain, { randomField: () => new Fr(7n), wiring }),
     identityProof: async () => "proof",
-    providerPublicKey: () => "",
     defaultCaps: { perTxn: 100n * WEI, perDay: 500n * WEI },
-    now: () => clock,
-    randomField: () => new Fr(7n),
+    notify: (n) => void notices.push(n),
   }
-  return { deps, log, state, known, advance: (s: number) => (clock += s) }
+  return { deps, log, state, known, notices, advance: (s: number) => (clock += s) }
 }
 
 describe("card controller", () => {
@@ -259,5 +261,42 @@ describe("card controller", () => {
     await c.load()
     expect(c.state.get().screen.kind).not.toBe("apply")
     expect(c.state.get().vaultIndex).toBe(1)
+  })
+
+  it("rings the bell once when the application is decided and when a reserved withdrawal executes", async () => {
+    const { w, c } = await ready()
+    await c.withdraw("20")
+    w.state.withdrawals[0]!.status = "executed" as never
+    await c.refresh()
+    await c.refresh()
+    expect(w.notices.filter((n) => n.what === "withdrawn").map((n) => n.id)).toEqual([
+      expect.stringMatching(/^card:withdrawn:/),
+    ])
+  })
+
+  it("rings the bell for a pending application that the provider approved", async () => {
+    const w = world()
+    const c = createCardController(w.deps)
+    await c.load()
+    await c.apply("MX")
+    w.state.application.status = "approved"
+    await c.refresh()
+    expect(w.notices.map((n) => n.what)).toEqual(["approved"])
+  })
+
+  it("fails the load on a server error instead of showing the apply screen", async () => {
+    const w = world()
+    const c = createCardController({
+      ...w.deps,
+      createApi: (key) => ({
+        ...w.deps.createApi(key),
+        vault: async () => {
+          throw cardFailure(500, "boom", "down")
+        },
+      }),
+    })
+    await c.load()
+    expect(c.state.get().status).toBe("failed")
+    expect(c.state.get().error?.code).toBe("card.refused")
   })
 })

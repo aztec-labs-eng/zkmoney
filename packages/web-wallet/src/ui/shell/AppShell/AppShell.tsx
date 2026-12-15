@@ -60,6 +60,7 @@ import { NonContactRequestsBadge } from "../../requests/NonContactRequestsScreen
 import { createContext, useContext, useMemo } from "react"
 import {
   ACTIVITY_PATH,
+  CARD_PATH,
   CONTACTS_PATH,
   INVEST_PATH,
   PAYMENTS_PATH,
@@ -132,6 +133,7 @@ const NAV = {
   requests: { label: copy.nav.requests, icon: "arrow-up-down-line", path: REQUESTS_PATH },
   savings: { label: copy.nav.savings, icon: "line-chart-line", path: SAVINGS_PATH },
   invest: { label: copy.nav.invest, icon: "coins-line", path: INVEST_PATH },
+  card: { label: copy.nav.card, icon: "bank", path: CARD_PATH },
   activity: { label: copy.nav.activity, icon: "history-line", path: ACTIVITY_PATH },
   contacts: { label: copy.nav.contacts, icon: "contacts-book-line", path: CONTACTS_PATH },
   settings: { label: copy.nav.settings, icon: "settings", path: "/settings" },
@@ -438,6 +440,7 @@ export function SidebarLayout({
       </SideNavExpandable>
       {navItem(NAV.savings)}
       {navItem(NAV.invest, { comingSoon: copy.nav.comingSoon })}
+      {import.meta.env.VITE_CARD_API_URL && navItem(NAV.card)}
     </SideNav>
   )
 
