@@ -18,6 +18,7 @@ const sources = [
   "PasskeyLeave.swift",
   "PasskeyRetry.swift",
   "RememberedAccount.swift",
+  "SecurityKeyPasskeys.swift",
   "SignatureWindow.swift",
 ]
 
