@@ -39,7 +39,7 @@ export interface PaymentsDeps {
   /** Main's token. */
   token: Pick<TokenService, "fetchTokenInformation">
   /** The Session's request links. */
-  requests: RequestLinkStore & Pick<Requests, "cancel">
+  requests: RequestLinkStore & Pick<Requests, "cancel" | "list">
   /** Reads the account a name in its registered form is registered to. */
   resolveTag(tag: string): Promise<RegistryTagResolution>
   /** The account's name, which a request link asks for. */
@@ -61,7 +61,8 @@ export interface Payments {
   findTag(query: TagQuery): Promise<FoundTag>
   createRequestLink(request: Payment): Promise<{ url: string; id: string }>
   /**
-   * Hands out the link `createRequestLink` made last: its first hand-out publishes its short form.
+   * Hands out the link `createRequestLink` made last and lists its request in Activity. Its first
+   * hand-out publishes its short form.
    * `publishing` comes with the hand-out that started the publish, and reads true until it ends.
    */
   shareRequestLink(id: string): { url: string; publishing?: ReadonlyStore<boolean> }
@@ -80,7 +81,8 @@ export const paylinkUrl = (origin: string, link: PaylinkParams) =>
 export function openPayments(deps: PaymentsDeps): Payments {
   /**
    * Receive makes a new request link as the person types, which replaces the one before. Only this
-   * page knows which is newest, so a replaced link stays listed after a relaunch.
+   * page knows which is newest, so a link from before a relaunch stays pending, and in Activity if
+   * it was handed out.
    */
   let asked = 0
   /** The newest link, which Receive shows, and its short form. */
@@ -118,7 +120,7 @@ export function openPayments(deps: PaymentsDeps): Payments {
         // The link carries no deposit address.
         async () => undefined,
       )
-      // As the web's Receive code: a replaced link leaves Activity. A paid one stays paid.
+      // A replaced link is cancelled, which takes a handed-out one off Activity. A paid one stays paid.
       const replaced = turn === asked ? shown.get()?.id : row.id
       if (turn === asked)
         shown.set({
@@ -139,6 +141,7 @@ export function openPayments(deps: PaymentsDeps): Payments {
       if (made?.id !== id) throw new WalletError("invariant", "the page shows another request link")
       const { view, publish } = made.link
       const before = view.get().status
+      void bestEffort("storage.unavailable", deps.requests.list(id))
       publish()
       const { url, status } = view.get()
       if (before === "publishing" || status !== "publishing") return { url }
