@@ -40,18 +40,22 @@ import { copy } from "./TxDetailSheet.copy"
 /**
  * A transaction's detail, as the web wallet's sheet shows it: what moved, when, its hash, its status.
  * A paylink the account can still cancel offers Cancel link, whose confirmation takes the sheet's
- * place. A deposit no sweep can move says so, and sends the person to the web wallet's Recover.
+ * place. A deposit no sweep can move says so, and offers Recover through the connected wallet beside
+ * the web wallet's Recover.
  */
 export function TxDetailSheet({
   engine,
   item,
   onClose,
   contact,
+  onRecover,
   vaults,
 }: {
   engine: EngineClient
   item: ActivityItem
   onClose(): void
+  /** Opens a stuck deposit's recovery. */
+  onRecover?(): void
   /** The page its mark opens: the counterparty's, or the wallet a bridge moved funds with. */
   contact?: { name: string; open(): void }
   /** Savings' lines, which name the vault a move went into or out of. */
@@ -135,6 +139,9 @@ export function TxDetailSheet({
         ]
       : [[copy.row.amount, shown], ...note, [copy.row.date, date], hash, "divider", badge]
   const url = item.kind === "paylink" ? item.url : undefined
+  const recoverable =
+    item.kind === "deposit" &&
+    ((item.deposit.stage === "stuck" && !!item.deposit.exit) || item.deposit.stage === "recovering")
   const cancellable = item.kind === "paylink" && item.cancellable
   const recovery = item.kind === "deposit" ? item.recovery : undefined
   // A move an old version left unfinished is recovered on the web, as a stuck deposit is.
@@ -178,6 +185,9 @@ export function TxDetailSheet({
             <Button icon="copy" title={copy.copyPaylink} onPress={() => void copyLink(url)} />
           </View>
         </View>
+      )}
+      {recoverable && onRecover && (
+        <Button buttonStyle="gradient" title={copy.recover} onPress={onRecover} />
       )}
       {cancellable && (
         <Button buttonStyle="danger" title={copy.cancelLink} onPress={() => setCancelling(true)} />

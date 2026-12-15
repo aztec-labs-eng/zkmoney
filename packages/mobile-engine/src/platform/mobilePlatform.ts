@@ -5,7 +5,9 @@ import { toFailure, WalletError } from "@obsidion/core/errors"
 import {
   frontAskRules,
   stageIdentity,
+  walletExitChannel,
   type DatabaseBackend,
+  type L1Exits,
   type PlatformErrors,
   type PlatformL1Wallet,
   type PlatformTelemetry,
@@ -15,6 +17,7 @@ import {
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
 import { NodeContractServiceStorage } from "@obsidion/sdk"
+import type { PublicClient } from "viem"
 
 const log = createLogger("mobile-engine:platform")
 
@@ -133,6 +136,9 @@ export interface MobilePlatformDeps {
   linkOrigin: string
   /** The wallet the app connected. A plain browser has none. */
   l1Wallet?: PlatformL1Wallet
+  l1ChainId: number
+  /** Polls an exit's receipt: a wallet behind WalletConnect may answer no reads. */
+  l1PublicClient: PublicClient
   /** Where the page's events and the reports a flow sends go. */
   usage: Usage
   /** The page's own origin, whose scripts' frames a report keeps. */
@@ -142,6 +148,19 @@ export interface MobilePlatformDeps {
 /** The engine's platform in the app's web view. */
 export function mobilePlatform(deps: MobilePlatformDeps): WalletPlatform {
   const { network, databaseBackend, visible, pace, now, linkOrigin, l1Wallet, usage, origin } = deps
+  // ponytail: no helper page in the app; the connected wallet is the only exit.
+  const l1 = absent<L1Exits>("l1", {
+    viaHelperPage: () => false,
+    ...(l1Wallet && {
+      walletChannel: (opts) =>
+        walletExitChannel(l1Wallet, {
+          chainId: deps.l1ChainId,
+          publicClient: deps.l1PublicClient,
+          pace,
+          ...opts,
+        }),
+    }),
+  })
   return {
     databaseBackend,
     // An artifact memo for the page's life: every address comes from the profile at each boot.
@@ -179,7 +198,7 @@ export function mobilePlatform(deps: MobilePlatformDeps): WalletPlatform {
     identityMap,
     authErrors: absent("authErrors"),
     l1Wallet: l1Wallet ?? absent("l1Wallet"),
-    l1: absent("l1"),
+    l1,
     registrationAsks,
   }
 }

@@ -1,4 +1,5 @@
 /** The account's activity: every movement of its funds. */
+import type { EngineDeposit } from "./deposits"
 import type { EngineDollars, SavingsMoveState } from "./savings"
 
 /**
@@ -63,11 +64,14 @@ export type ActivityItem = {
        * the sender of its funding transfer. Absent until its funding is read, never a bridge's relayer.
        */
       from?: string
+      /** Where it stands, and the recovery it offers. */
+      deposit: EngineDeposit
       /** The @tag it registered, which the web names its row by. */
       tag?: string
       /**
        * A deposit no sweep can move, marked Needs recovery: the address it sits at, and the web
-       * wallet, whose Recover sends it to an Ethereum wallet. The app has no recovery of its own.
+       * wallet, whose Recover sends it to an Ethereum wallet. The app's own Recover, through the
+       * connected wallet, reads `deposit.exit`.
        * `pending` while the page lacks the deposit's message secret, half the recovery key, without
        * which the web can't recover it either.
        */

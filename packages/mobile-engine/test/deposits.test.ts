@@ -1,22 +1,24 @@
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { SipaDeposit } from "@obsidion/front-core/headless"
 import { describe, expect, it } from "vitest"
+import { STUCK_SWEEP_MS } from "@obsidion/front-core/headless"
 import { SIPA_POOL_MAX_AGE_MS } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { engineDeposit, onPinnedRoute, shownUnfunded } from "../src/app/deposits"
 
 const DAI = 10n ** 18n
+const NOW = 10 * STUCK_SWEEP_MS
 
 const record = (over: Partial<SipaDeposit>) =>
   ({ sipaAddress: "0xABC", amountAtomic: "0", tokenSymbol: "DAI", ...over } as SipaDeposit)
 
 describe("engineDeposit", () => {
   it("waits on a fresh address, and shows funds seen on L1 before a sweep as arriving", () => {
-    expect(engineDeposit(record({ phase: "resolved" }))).toEqual({
+    expect(engineDeposit(record({ phase: "resolved" }), NOW)).toEqual({
       address: "0xabc",
       stage: "waiting",
     })
     expect(
-      engineDeposit(record({ phase: "resolved", amountAtomic: (500n * DAI).toString() })),
+      engineDeposit(record({ phase: "resolved", amountAtomic: (500n * DAI).toString() }), NOW),
     ).toMatchObject({
       stage: "arriving",
       sent: "$500",
@@ -25,19 +27,58 @@ describe("engineDeposit", () => {
 
   it("credits the sent figure less the fee once the sweep names it", () => {
     const swept = { netAmount: String((4995n * DAI) / 10n), fee: String((5n * DAI) / 10n) }
-    expect(engineDeposit(record({ phase: "pendingClaim", ...swept }))).toMatchObject({
+    expect(engineDeposit(record({ phase: "pendingClaim", ...swept }), NOW)).toMatchObject({
       stage: "arriving",
       sent: "$500",
       fee: "$0.50",
       credited: "$499.50",
     })
-    expect(engineDeposit(record({ phase: "claimed", ...swept })).stage).toBe("added")
+    expect(engineDeposit(record({ phase: "claimed", ...swept }), NOW).stage).toBe("added")
   })
 
-  it("is stuck once the sweep cannot go on", () => {
+  it("is stuck once the sweep cannot go on, offering recovery once its key is known", () => {
     expect(
-      engineDeposit(record({ phase: "recoverable", amountAtomic: DAI.toString() })).stage,
-    ).toBe("stuck")
+      engineDeposit(record({ phase: "recoverable", amountAtomic: DAI.toString() }), NOW),
+    ).toEqual({
+      address: "0xabc",
+      stage: "stuck",
+      sent: "$1",
+    })
+    const unsweepable = record({
+      phase: "recoverable",
+      amountAtomic: DAI.toString(),
+      messageSecret: "0x1",
+    })
+    expect(engineDeposit(unsweepable, NOW)).toMatchObject({
+      stage: "stuck",
+      exit: { reason: "unsweepable" },
+    })
+  })
+
+  it("offers no recovery for a registration's deposit, which the page does not recover", () => {
+    const registration = record({
+      phase: "recoverable",
+      amountAtomic: DAI.toString(),
+      messageSecret: "0x1",
+      intent: "registration",
+    })
+    expect(engineDeposit(registration, NOW).exit).toBeUndefined()
+  })
+
+  it("is stuck once a sweep sits past its stuck time", () => {
+    const sweeping = (startTime: number) =>
+      record({ phase: "sweeping", amountAtomic: DAI.toString(), messageSecret: "0x1", startTime })
+    expect(engineDeposit(sweeping(NOW - STUCK_SWEEP_MS + 1), NOW).stage).toBe("arriving")
+    expect(engineDeposit(sweeping(NOW - STUCK_SWEEP_MS), NOW)).toMatchObject({
+      stage: "stuck",
+      exit: { reason: "stuck" },
+    })
+  })
+
+  it("is recovering once its recovery is sent, and recovered once Ethereum confirms it", () => {
+    const sent = { amountAtomic: DAI.toString(), recoveryTxHash: "0x2" } as const
+    expect(engineDeposit(record({ phase: "recoverable", ...sent }), NOW).stage).toBe("recovering")
+    expect(engineDeposit(record({ phase: "recovered", ...sent }), NOW).stage).toBe("recovered")
   })
 })
 
