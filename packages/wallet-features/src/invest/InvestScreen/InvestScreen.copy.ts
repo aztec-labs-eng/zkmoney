@@ -33,8 +33,5 @@ export default {
     body: "Until then, deposit {symbol} from an Ethereum wallet and withdraw it to one.",
   },
   // Proposed copy, pending review: what stands there once the asset is bought and sold.
-  more: {
-    title: "More assets are coming soon",
-    body: "Bitcoin and gold are next.",
-  },
+  more: { title: "More assets coming soon" },
 } as const

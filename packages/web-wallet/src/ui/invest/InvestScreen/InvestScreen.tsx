@@ -361,11 +361,11 @@ export function InvestScreen({
               <p className={styles.soonTitle}>
                 {(first.asset.trade ? copy.more : copy.soon).title}
               </p>
-              <p className={styles.soonBody}>
-                {first.asset.trade
-                  ? copy.more.body
-                  : fmt(copy.soon.body, { symbol: symbolOf(first) })}
-              </p>
+              {!first.asset.trade && (
+                <p className={styles.soonBody}>
+                  {fmt(copy.soon.body, { symbol: symbolOf(first) })}
+                </p>
+              )}
             </div>
           </aside>
         )}
