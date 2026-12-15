@@ -1,0 +1,187 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { Fr } from "@aztec-labs/foundation/curves/bn254"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { AppTaggingSecret, AppTaggingSecretKind, SiloedTag } from "@aztec-labs/stdlib/logs"
+import { exportTransferChecks, type TransferCheckDeps } from "../src/app/transferCheck"
+
+describe("exportTransferChecks", () => {
+  const originalWindow = globalThis.window
+  const posted: Array<{ kind: string; body?: string }> = []
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    posted.length = 0
+    ;(globalThis as unknown as { window: unknown }).window = {
+      webkit: {
+        messageHandlers: {
+          zkmEngine: {
+            postMessage: async (msg: { kind: string; body?: string }) => {
+              posted.push(msg)
+              return null
+            },
+          },
+        },
+      },
+    }
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    if (originalWindow === undefined) {
+      delete (globalThis as unknown as { window?: unknown }).window
+    } else {
+      globalThis.window = originalWindow
+    }
+  })
+
+  function makeDeps(overrides: Partial<TransferCheckDeps> = {}): {
+    deps: TransferCheckDeps
+    token: AztecAddress
+  } {
+    const token = new AztecAddress(new Fr(0x1234n))
+    const recipient = new AztecAddress(new Fr(0x5678n))
+    const mainPortal = "0x1111111111111111111111111111111111111111" as const
+    const foreignPortal = "0x2222222222222222222222222222222222222222" as const
+    const deps: TransferCheckDeps = {
+      account: {
+        getAddress: () => recipient,
+        getEncryptionSecret: async () => new Fr(0x99n),
+      } as unknown as TransferCheckDeps["account"],
+      token,
+      node: {
+        getPrivateLogsByTags: async ({ tags }: { tags: unknown[] }) => tags.map(() => []),
+      } as unknown as TransferCheckDeps["node"],
+      pxe: {
+        getSyncedBlockHeader: async () => ({ globalVariables: { blockNumber: 42 } }),
+      } as unknown as TransferCheckDeps["pxe"],
+      nodeUrl: "https://node.example",
+      decimals: 6,
+      contacts: async () => [],
+      l1Url: "https://l1.example",
+      l1Head: async () => 1_000n,
+      deployment: async () =>
+        ({
+          pinned: { portal: mainPortal },
+          deployment: { bridges: [{ portal: mainPortal }] },
+        } as unknown as Awaited<ReturnType<TransferCheckDeps["deployment"]>>),
+      deposits: async () => [
+        {
+          sipaAddress: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          recipientL2Address: recipient.toString(),
+          messageSecret: "0x01",
+          recipientHash: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          recoveryAddress: "0xcccccccccccccccccccccccccccccccccccccccc",
+          l1ChainId: 1,
+          amountAtomic: "0",
+          tokenSymbol: "USDC",
+          phase: "claimed",
+          startTime: 0,
+          rescanFrom: "900",
+          sweeps: [
+            {
+              inboxIndex: "1",
+              sweepTxHash: "0x10",
+              netAmount: "100",
+              messageKey: "0x00000000000000000000000000000000000000000000000000000000000000aa",
+            },
+          ],
+          pendingSweeps: [
+            {
+              inboxIndex: "2",
+              amount: "200",
+              messageKey: "0x00000000000000000000000000000000000000000000000000000000000000bb",
+              blockNumber: "995",
+              sweepTxHash: "0x20",
+              portal: mainPortal,
+            },
+            {
+              inboxIndex: "3",
+              amount: "300",
+              messageKey: "0x00000000000000000000000000000000000000000000000000000000000000cc",
+              blockNumber: "996",
+              sweepTxHash: "0x30",
+              portal: foreignPortal,
+            },
+            {
+              inboxIndex: "4",
+              amount: "400",
+              messageKey: "0x00000000000000000000000000000000000000000000000000000000000000dd",
+              blockNumber: "997",
+              sweepTxHash: "0x40",
+              portal: mainPortal,
+              spent: true,
+            },
+          ],
+        },
+      ],
+      withdrawals: async () => [],
+      moves: async () => [],
+      computeTag: async (preTag) => new SiloedTag(new Fr(BigInt(preTag.index + 1))),
+      ...overrides,
+    }
+    return { deps, token }
+  }
+
+  it("overlaps l1FromBlock, exports knownDepositKeys, and retains last L1 inputs on failure", async () => {
+    let failL1 = false
+    const { deps, token } = makeDeps({
+      l1Head: async () => {
+        if (failL1) throw new Error("L1 RPC down")
+        return 1_000n
+      },
+    })
+    const stop = exportTransferChecks(deps)
+    try {
+      const secret = new AppTaggingSecret(new Fr(7n), token, AppTaggingSecretKind.UNCONSTRAINED)
+      await SiloedTag.compute({ extendedSecret: secret, index: 0 })
+      await vi.advanceTimersByTimeAsync(5_000)
+
+      expect(posted).toHaveLength(1)
+      const first = JSON.parse(posted[0]!.body!) as Record<string, unknown>
+      expect(first.l1Url).toBe("https://l1.example")
+      // Honors rescanFrom (900) when lower than head + 1 - 64 (937).
+      expect(first.l1FromBlock).toBe(900)
+      expect(first.pendingDeposits).toEqual([
+        {
+          messageKey: "0x00000000000000000000000000000000000000000000000000000000000000bb",
+          amount: "200",
+        },
+      ])
+      expect(first.knownDepositKeys).toEqual([
+        "0x00000000000000000000000000000000000000000000000000000000000000aa",
+        "0x00000000000000000000000000000000000000000000000000000000000000dd",
+      ])
+
+      // Transient L1 failure on the next export keeps the last good L1 inputs instead of clearing them.
+      failL1 = true
+      await SiloedTag.compute({ extendedSecret: secret, index: 1 })
+      await vi.advanceTimersByTimeAsync(5_000)
+
+      expect(posted).toHaveLength(2)
+      const second = JSON.parse(posted[1]!.body!) as Record<string, unknown>
+      expect(second.l1Url).toBe("https://l1.example")
+      expect(second.l1FromBlock).toBe(900)
+      expect(second.pendingDeposits).toEqual(first.pendingDeposits)
+      expect(second.knownDepositKeys).toEqual(first.knownDepositKeys)
+    } finally {
+      stop()
+    }
+  })
+
+  it("uses the 64-block overlap when no rescanFrom is set", async () => {
+    const { deps, token } = makeDeps({ deposits: async () => [] })
+    const stop = exportTransferChecks(deps)
+    try {
+      const secret = new AppTaggingSecret(new Fr(8n), token, AppTaggingSecretKind.UNCONSTRAINED)
+      await SiloedTag.compute({ extendedSecret: secret, index: 0 })
+      await vi.advanceTimersByTimeAsync(5_000)
+
+      expect(posted).toHaveLength(1)
+      const bundle = JSON.parse(posted[0]!.body!) as Record<string, unknown>
+      expect(bundle.l1FromBlock).toBe(937)
+      expect(bundle.knownDepositKeys).toEqual([])
+    } finally {
+      stop()
+    }
+  })
+})

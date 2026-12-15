@@ -33,6 +33,13 @@ import copy from "@obsidion/wallet-features/notifications/notifications.copy"
 
 /** No tag computed for this long after one: the sync ended. */
 const QUIET_MS = 5_000
+/**
+ * L1 blocks to overlap behind the current head so a sweep or withdrawal release that landed
+ * between the foreground tracker's last L1 poll and this export is not skipped (~13 min on L1).
+ */
+const L1_OVERLAP_BLOCKS = 64
+/** Maximum L1 block lookback the native check reads in one run (`L1_LOG_RANGE` in lib.rs). */
+const L1_LOG_RANGE = 10_000
 
 export interface TransferCheckDeps {
   account: ObsidionAccount
@@ -51,6 +58,8 @@ export interface TransferCheckDeps {
   deposits: () => Promise<readonly SipaDeposit[]>
   withdrawals: () => Promise<readonly WithdrawalRecord[]>
   moves: () => Promise<readonly (BurnMove & { withdrawalLocalId?: string })[]>
+  /** Optional tag computation implementation (defaults to `SiloedTag.compute`). */
+  computeTag?: (preTag: PreTag) => Promise<SiloedTag>
 }
 
 /** The L1 checks' part of the bundle. */
@@ -81,13 +90,40 @@ async function l1Inputs(deps: TransferCheckDeps) {
       ...pending.flatMap((r) => (r.deployment?.portal ? [r.deployment.portal.toLowerCase()] : [])),
     ]),
   ]
+  const headNum = Number(head)
+  const floorBlock = Math.max(0, headNum - (L1_LOG_RANGE - 1))
+  let l1FromBlock = Math.max(0, headNum + 1 - L1_OVERLAP_BLOCKS)
+  for (const deposit of own) {
+    if (!deposit.rescanFrom) continue
+    const rescan = Number(deposit.rescanFrom)
+    if (Number.isFinite(rescan) && rescan >= floorBlock && rescan < l1FromBlock) {
+      l1FromBlock = rescan
+    }
+  }
+  // Already-claimed or spent deposit message keys so the overlapped L1 scan never re-notifies a
+  // deposit the user already claimed in-app.
+  const knownDepositKeys = [
+    ...new Set([
+      ...own.flatMap((d) =>
+        (d.sweeps ?? []).flatMap((sweep) =>
+          sweep.messageKey ? [sweep.messageKey.toLowerCase()] : [],
+        ),
+      ),
+      ...own.flatMap((d) =>
+        (d.pendingSweeps ?? []).flatMap((sweep) =>
+          sweep.spent ? [sweep.messageKey.toLowerCase()] : [],
+        ),
+      ),
+    ]),
+  ]
   return {
     l1Url: deps.l1Url,
-    l1FromBlock: Number(head) + 1,
+    l1FromBlock,
     // Deposits read only the account's own token, so each amount is in its decimals.
     depositPortal: pinned.portal,
     portals,
     sipaCommitments: own.map((d) => d.recipientHash),
+    knownDepositKeys,
     // Swept deposits on the main portal that the L2 cannot claim yet. A spent one settles with no claim.
     pendingDeposits: own
       .flatMap((d) => d.pendingSweeps ?? [])
@@ -129,6 +165,7 @@ export function exportTransferChecks(deps: TransferCheckDeps): () => void {
   let exporting = false
   let rerun = false
   let stopped = false
+  let lastL1: Awaited<ReturnType<typeof l1Inputs>> | undefined
 
   const runExport = async () => {
     if (exporting) {
@@ -184,6 +221,8 @@ export function exportTransferChecks(deps: TransferCheckDeps): () => void {
     }))
     const secret = await deps.account.getEncryptionSecret()
     const book = (await bestEffort("unknown", deps.contacts())) ?? []
+    const resolvedL1 = await l1
+    if (resolvedL1) lastL1 = resolvedL1
     const bundle = {
       nodeUrl: deps.nodeUrl,
       nodeApiKey: deps.nodeApiKey,
@@ -201,16 +240,17 @@ export function exportTransferChecks(deps: TransferCheckDeps): () => void {
         ),
       },
       notice: copy.receive,
-      ...(await l1),
+      ...lastL1,
     }
     if (stopped) return
     await handler.postMessage({ kind: "transferCheckBundle", body: JSON.stringify(bundle) })
   }
 
+  const computeTag = deps.computeTag ?? compute
   // ponytail: wraps stdlib, as the demo does, so the bundle holds exactly the PXE's secrets. The
   // account opened last replaces the wrapper.
   const wrapped = async (preTag: PreTag) => {
-    const tag = await compute(preTag)
+    const tag = await computeTag(preTag)
     if (stopped) return tag
     // zk.money sends with unconstrained delivery only, the one kind the check computes tags for.
     const { app, kind } = preTag.extendedSecret
@@ -224,6 +264,7 @@ export function exportTransferChecks(deps: TransferCheckDeps): () => void {
   SiloedTag.compute = wrapped
   return () => {
     stopped = true
+    lastL1 = undefined
     clearTimeout(quiet)
     if (SiloedTag.compute === wrapped) SiloedTag.compute = compute
   }
