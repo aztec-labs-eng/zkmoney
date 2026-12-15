@@ -1,7 +1,7 @@
 /**
  * The account on a rollup a cutover left is opened once per node from the session's key pair: a
  * session signing with another key re-signs it, a failed re-sign keeps the account as it was, and
- * an account that is not the session's opens nothing.
+ * an account that is not the session's opens nothing. Its PXE stops before the page leaves.
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { sandboxConfig } from "../support/seedBootConfig"
@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   providerFor: vi.fn(),
   create: vi.fn(),
   createObsidionAccount: vi.fn(),
+  stop: vi.fn(async () => {}),
   opfs: { createPxeStore: async () => ({ close: async () => {} }) },
 }))
 
@@ -27,6 +28,7 @@ vi.mock("@obsidion/front-core/opfs", async (load) => ({ ...(await load<object>()
 
 const config = await sandboxConfig()
 const { openSourceRollupWallet } = await import("../../src/platform/sourceRollupWallet")
+const { leavePage } = await import("../../src/platform/storage/pageExit")
 
 const A = "a1".repeat(64)
 const signerOf = (key: string) => ({
@@ -57,7 +59,10 @@ function setup(keys: ReturnType<typeof session>) {
     accountOn(authProvider),
   )
   h.create.mockReset()
-  h.create.mockResolvedValue({ createObsidionAccount: h.createObsidionAccount })
+  h.create.mockResolvedValue({
+    createObsidionAccount: h.createObsidionAccount,
+    pxe: { stop: h.stop },
+  })
   return `https://node-${++nodes}.example`
 }
 
@@ -101,6 +106,32 @@ describe("the source rollup wallet", () => {
     })
     expect(await open(node, accountOn(alice.authProvider))).toBe(first)
     expect(h.createObsidionAccount).toHaveBeenCalledTimes(1)
+  })
+
+  it("stops its PXE before the page leaves, once an open in flight ends", async () => {
+    const alice = session()
+    const node = setup(alice)
+    const order: string[] = []
+    const stop = async () => void order.push("pxe")
+    let opened!: () => void
+    h.create.mockReturnValueOnce(
+      new Promise((resolve) => {
+        opened = () => resolve({ createObsidionAccount: h.createObsidionAccount, pxe: { stop } })
+      }),
+    )
+    vi.stubGlobal("location", { assign: () => order.push("navigate") })
+    try {
+      const opening = open(node, accountOn(alice.authProvider))
+      const leaving = leavePage("/claim")
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(order).toEqual([])
+      opened()
+      await opening
+      await leaving
+      expect(order).toEqual(["pxe", "navigate"])
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
 

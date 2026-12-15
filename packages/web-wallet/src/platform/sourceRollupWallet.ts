@@ -10,6 +10,7 @@ import { barretenbergWasm } from "./barretenberg"
 import type { SourceChainKeys } from "@obsidion/front-core"
 import { rootSigner } from "@obsidion/wallet-features/flows/identity/rootSigner"
 import { createPxeStore } from "@obsidion/front-core/opfs"
+import { beforePageExit } from "./storage/pageExit"
 
 export interface SourceRollupWallet {
   wallet: ObsidionWallet
@@ -41,9 +42,14 @@ export async function openSourceRollupWallet(
   const { account } = active
   let signed = opened.get(nodeUrl)
   if (!signed) {
-    signed = open(config, nodeUrl, active, auth)
-    opened.set(nodeUrl, signed)
-    signed.catch(() => opened.delete(nodeUrl))
+    const opening = open(config, nodeUrl, active, auth)
+    const offExit = beforePageExit(() => stopOnceOpen(opening))
+    opened.set(nodeUrl, opening)
+    opening.catch(() => {
+      opened.delete(nodeUrl)
+      offExit()
+    })
+    signed = opening
   }
   const held = await signed
   if (held.signer === account.getAuthProvider()) return held.source
@@ -53,6 +59,12 @@ export async function openSourceRollupWallet(
   opened.set(nodeUrl, resigned)
   resigned.catch(() => opened.set(nodeUrl, first))
   return (await resigned).source
+}
+
+/** Stops the PXE before a page exit, after an open in flight: it writes its own OPFS store. */
+async function stopOnceOpen(opening: Promise<Signed>): Promise<void> {
+  const [held] = await Promise.allSettled([opening])
+  if (held.status === "fulfilled") await held.value.source.wallet.pxe.stop()
 }
 
 async function signedAs(
