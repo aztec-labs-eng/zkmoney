@@ -130,7 +130,6 @@ internal object TransferCheck {
    */
   private const val JOB_A = 0x5a4b5301
   private const val JOB_B = 0x5a4b5302
-  private const val DELAY_MS = 60_000L
   /** Where Settings' "Check for payments" pace is kept, and the job extra that carries it. */
   private const val EVERY = "transferCheck.everyMinutes"
   private const val DEFAULT_EVERY_MINUTES = 60
@@ -146,11 +145,17 @@ internal object TransferCheck {
     walletPreferences(context).edit().putInt(EVERY, minutes).apply()
   }
 
-  /** The app left the screen: books the first run a minute later if a bundle is stored. */
+  /**
+   * Starts a chain: books the first run one Settings interval later if a bundle is stored. A run
+   * already booked at that pace stays, since it is due sooner, so visits to the app don't delay it.
+   */
   fun schedule(context: Context) {
     if (!TransferCheckStore.hasBundle(context, BUNDLE)) return
-    context.getSystemService(JobScheduler::class.java).cancel(JOB_B)
-    enqueue(context, DELAY_MS, JOB_A, every(context))
+    val scheduler = context.getSystemService(JobScheduler::class.java)
+    val minutes = every(context)
+    if (listOf(JOB_A, JOB_B).any { scheduler.getPendingJob(it)?.extras?.getInt(EVERY) == minutes }) return
+    scheduler.cancel(JOB_B)
+    enqueue(context, minutes * 60_000L, JOB_A, minutes)
   }
 
   /** Books the next run after `ran` took `ranMs` with the app still away. */
@@ -175,12 +180,13 @@ internal object TransferCheck {
 
   /**
    * Books a JobScheduler job with `NETWORK_TYPE_ANY`, which lifts Android's background network
-   * restriction (`APP_BACKGROUND`) while the job runs.
+   * restriction (`APP_BACKGROUND`) while the job runs. It stays booked across a restart of the phone.
    */
   private fun enqueue(context: Context, delayMs: Long, id: Int, everyMinutes: Int) {
     val job = JobInfo.Builder(id, ComponentName(context, TransferCheckJob::class.java))
       .setMinimumLatency(delayMs)
       .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+      .setPersisted(true)
       // The interval rides down the chain: the `:check` process can't read the app's preferences fresh.
       .setExtras(PersistableBundle().apply { putInt(EVERY, everyMinutes) })
       .build()
