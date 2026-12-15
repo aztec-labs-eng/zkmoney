@@ -1,13 +1,271 @@
-import { ComingSoonCard, PageHeader } from "@obsidion/web-ds"
-import copy from "./InvestScreen.copy"
+import { useState } from "react"
+import { useNavigate } from "react-router-dom"
+import {
+  BalanceHeroCard,
+  ComingSoonCard,
+  Icon,
+  PageHeader,
+  SegmentedControl,
+  Shimmer,
+  SkeletonBlock,
+  TextLink,
+  type HomeQuickAction,
+} from "@obsidion/web-ds"
+import {
+  PRICE_TIMEFRAMES,
+  type InvestLineFigures,
+  type PriceTimeframe,
+  type SpotAsset,
+} from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
+import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
+import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
+import { useInvest } from "@obsidion/wallet-features/flows/invest/useInvest"
+import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
+import { investDepositCoin } from "@obsidion/wallet-features/flows/invest/investDeposit"
+import {
+  chartPointView,
+  selectChartView,
+  selectPriceView,
+} from "@obsidion/wallet-features/flows/invest/investView"
+import { localDay } from "@obsidion/wallet-features/dateLabels"
+import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
+import { assetFigure, usdAtomicFloor } from "@obsidion/wallet-features/format"
+import { useSession } from "../../../session/session"
+import { savePrefs } from "../../../platform/storage/deviceKeys"
+import { fmt } from "../../../lib/fmt"
+import { HIDDEN_BALANCE } from "../../parts/format"
+import { useScreenFlow } from "../../parts/useScreenFlow"
+import { InvestDepositSheet } from "../InvestDepositSheet/InvestDepositSheet"
+import { PriceChart } from "../PriceChart/PriceChart"
+import copy from "@obsidion/wallet-features/invest/InvestScreen/InvestScreen.copy"
 import styles from "./InvestScreen.module.css"
 
-/** Invest until it ships: what it will do, with no way in yet. */
-export function InvestScreen() {
+/** Where a deposit goes while the account is not ready for one: the page that says what it waits on. */
+const DEPOSIT_PATH = "/deposit"
+
+const OPENS_ON: PriceTimeframe = "1D"
+
+const TIMEFRAMES = PRICE_TIMEFRAMES.map((value) => ({ value, label: value }))
+
+/** An asset's price, how it moved today, and its chart over a timeframe the user picks. */
+function AssetPrice({ asset, symbol }: { asset: SpotAsset; symbol: string }) {
+  const { assetPrices, wallClock } = useSession().page
+  const { coin } = asset.price
+  const [timeframe, setTimeframe] = useState(OPENS_ON)
+  const [point, setPoint] = useState<number>()
+  const today = useStore(wallClock, localDay)
+  const price = selectPriceView(
+    useStore(assetPrices.price(coin)),
+    useStore(assetPrices.dayChange(coin)),
+  )
+  const chart = selectChartView(useStore(assetPrices.chart(coin, timeframe)))
+  // The chart's point under the pointer, shown in place of the live price while it is there.
+  const pointed =
+    typeof chart === "object" && point !== undefined
+      ? chartPointView(chart, point, timeframe, today)
+      : undefined
+  const { move } = price
   return (
-    <div className={styles.page} data-testid="invest">
-      <PageHeader title={copy.title} />
-      <ComingSoonCard icon="coins-line" title={copy.comingSoon} body={copy.body} />
+    <div className={styles.price}>
+      <p className={styles.label}>{fmt(copy.price, { symbol })}</p>
+      {pointed ? (
+        <p className={styles.figure} data-testid="invest-chart-price">
+          {pointed.price}
+        </p>
+      ) : price.failed ? (
+        <p className={styles.note} role="status" data-testid="invest-price-failed">
+          {copy.priceFailed}
+        </p>
+      ) : price.price === undefined ? (
+        <Shimmer active>
+          <SkeletonBlock width={180} height={38} radius={8} />
+        </Shimmer>
+      ) : (
+        <p className={styles.figure} data-testid="invest-price">
+          {price.price}
+        </p>
+      )}
+      {pointed ? (
+        <p className={styles.note} data-testid="invest-chart-when">
+          {pointed.when}
+        </p>
+      ) : (
+        move && (
+          <p className={`${styles.note} ${styles[move.direction] ?? ""}`} data-testid="invest-move">
+            {move.direction === "flat" ? copy.move.flat : fmt(copy.move[move.direction], move)}
+          </p>
+        )
+      )}
+      <div className={styles.chart}>
+        {chart === "failed" ? (
+          <p className={styles.note} role="status" data-testid="invest-chart-failed">
+            {copy.chartFailed}
+          </p>
+        ) : chart === undefined ? (
+          <Shimmer active>
+            <SkeletonBlock width="100%" height={180} radius={12} />
+          </Shimmer>
+        ) : (
+          <PriceChart
+            prices={chart.prices}
+            tone={chart.direction}
+            label={fmt(copy.chart, { symbol, timeframe })}
+            point={point}
+            pointText={pointed && [pointed.price, pointed.when].join(", ")}
+            onPoint={setPoint}
+          />
+        )}
+      </div>
+      <div className={styles.range}>
+        <SegmentedControl
+          variant="pills"
+          options={TIMEFRAMES}
+          value={timeframe}
+          onChange={(next) => {
+            setPoint(undefined)
+            setTimeframe(next)
+          }}
+          ariaLabel={copy.timeframes}
+        />
+      </div>
     </div>
+  )
+}
+
+/** One investing asset: what the account holds of it and its worth, its actions, and its price. */
+function AssetCard({
+  line,
+  symbol,
+  hidden,
+  onDeposit,
+}: {
+  line: InvestLineFigures
+  symbol: string
+  hidden: boolean
+  /** Unset while the asset takes no deposit. */
+  onDeposit?: () => void
+}) {
+  const { asset, units, value } = line
+  const worth = value ?? (units === 0n ? 0n : undefined)
+  const actions: HomeQuickAction[] = onDeposit
+    ? [{ title: copy.actions.deposit, icon: "arrow-down-line", onClick: onDeposit }]
+    : []
+  return (
+    <BalanceHeroCard
+      amount={hidden ? HIDDEN_BALANCE : worth === undefined ? copy.unpriced : usdAtomicFloor(worth)}
+      loading={!hidden && units === undefined}
+      amountTestId="invest-value"
+      caption={
+        <span data-testid="invest-units">
+          {hidden || units === undefined
+            ? fmt(copy.price, { symbol })
+            : assetFigure(units, asset.decimals, symbol)}
+        </span>
+      }
+      actions={actions}
+    >
+      <AssetPrice asset={asset} symbol={symbol} />
+    </BalanceHeroCard>
+  )
+}
+
+/**
+ * Invest: each investing asset the profile lists, with its worth, its price and its deposit. A
+ * profile that lists none shows what Invest will do, with no way in.
+ */
+export function InvestScreen({
+  openMigrationDialog,
+}: {
+  /** Opens the upgrade dialog, for an account that must upgrade before it deposits. */
+  openMigrationDialog: () => void
+}) {
+  const navigate = useNavigate()
+  const session = useSession()
+  const { database, device, page } = session
+  const state = useActionState(session, page.demo.active())
+  const guard = useScreenFlow({ state, page, openMigrationDialog }, openActionGuard).press
+  const hidden = useStore(device, (s) => s.hideBalances)
+  const invest = useInvest(session)
+  const tokens = useDepositTokens(session)
+  const [depositing, setDepositing] = useState<InvestLineFigures>()
+  const listed = page.config.invest?.length ?? 0
+  const symbolOf = ({ asset }: InvestLineFigures) => assetSymbol(page.config.investCopy, asset.id)
+  // An account still claiming its name, or one that owes its registration, deposits on the page
+  // that carries that step.
+  const settled = state.named && !state.claimPending && !state.depositOwed
+
+  if (listed === 0)
+    return (
+      <div className={styles.page} data-testid="invest">
+        <PageHeader title={copy.title} />
+        <ComingSoonCard icon="coins-line" title={copy.comingSoon} body={copy.body} />
+      </div>
+    )
+  const first = invest.lines[0]
+  const depositCoin = depositing && tokens && investDepositCoin(tokens, depositing.asset)
+  return (
+    <>
+      <div
+        className={styles.page}
+        data-testid="invest"
+        data-hydrated={invest.hydrated || undefined}
+      >
+        <PageHeader
+          title={copy.title}
+          currency={copy.currency}
+          hideBalance={{
+            hidden,
+            label: copy.toggleBalance,
+            onToggle: () => void savePrefs(database, { hideBalances: String(!hidden) }),
+          }}
+        />
+        {invest.lines.length === 0 &&
+          (invest.failed ? (
+            <p className={styles.note} role="status" data-testid="invest-failed">
+              {copy.failed}{" "}
+              <TextLink testId="invest-retry" onClick={page.chain.spotAssets.refresh} inline>
+                {copy.retry}
+              </TextLink>
+            </p>
+          ) : (
+            <Shimmer active>
+              <SkeletonBlock width="100%" height={420} radius={16} />
+            </Shimmer>
+          ))}
+        {invest.lines.map((line) => (
+          <AssetCard
+            key={line.asset.id}
+            line={line}
+            symbol={symbolOf(line)}
+            hidden={hidden}
+            onDeposit={
+              tokens && investDepositCoin(tokens, line.asset)
+                ? () =>
+                    guard("deposit", () => (settled ? setDepositing(line) : navigate(DEPOSIT_PATH)))
+                : undefined
+            }
+          />
+        ))}
+        {first && (
+          <aside className={styles.soon} data-testid="invest-soon">
+            <span className={styles.soonIcon}>
+              <Icon name="coins-line" size={20} />
+            </span>
+            <div>
+              <p className={styles.soonTitle}>{copy.soon.title}</p>
+              <p className={styles.soonBody}>{fmt(copy.soon.body, { symbol: symbolOf(first) })}</p>
+            </div>
+          </aside>
+        )}
+      </div>
+      {depositing && depositCoin && (
+        <InvestDepositSheet
+          asset={depositing.asset}
+          coin={depositCoin}
+          onClose={() => setDepositing(undefined)}
+        />
+      )}
+    </>
   )
 }

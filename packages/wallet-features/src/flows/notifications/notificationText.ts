@@ -34,10 +34,11 @@ import { rowLabels, stepCounter } from "../../backupPasskey/screens/AddTracker/t
 import { operationText, type FailureWords } from "../../operations/operationEntries"
 import { withdrawalSent } from "../withdraw/oldVersionWithdrawals"
 import { fmt } from "../../fmt"
-import { tokenFigure, usdAtomicFloor } from "../../format"
+import { assetFigure, tokenFigure, usdAtomicFloor } from "../../format"
 import { shortL1Addr } from "../l1Address"
 import { fixedCents } from "../../money"
 import copy from "../../notifications/notifications.copy"
+import { depositUnit, type AssetUnits } from "../token/assetUnits"
 import { withdrawalFailureText } from "../../withdraw/withdrawalFailure"
 import { shareRequestAmount } from "../../splits/sharePay"
 import shareCopy from "../../splits/SharePaySheet/SharePaySheet.copy"
@@ -127,7 +128,10 @@ const bridgeOutOf = (item: BridgeActivityItem) =>
  * The figure a bridge entry names: a withdrawal its burn, a deposit what credits the balance (a
  * recovery returns the whole balance), ETH in ETH, a move out of Savings its dollar value.
  */
-function bridgeAmount(about: { item: BridgeActivityItem; move?: BurnMove }): string {
+function bridgeAmount(
+  about: { item: BridgeActivityItem; move?: BurnMove },
+  units?: AssetUnits,
+): string {
   const { item } = about
   const savings = savingsOf(about)
   if (savings?.direction === "out")
@@ -135,8 +139,17 @@ function bridgeAmount(about: { item: BridgeActivityItem; move?: BurnMove }): str
   if (item.kind === "bridge.withdrawal") return dollarsOf(item.record.amount)
   // A swapped deposit's amounts are in its row token's units, not the funded token's.
   const { record } = item
-  const amounts = depositAmounts(record, record.rowToken ? undefined : record.tokenDecimals)
-  const figure = record.phase === "recovered" ? amounts.grossDisplay : amounts.netDisplay
+  const decimals = record.rowToken ? undefined : record.tokenDecimals
+  const amounts = depositAmounts(record, decimals)
+  const recovered = record.phase === "recovered"
+  const unit = depositUnit(units, record)
+  if (unit)
+    return assetFigure(
+      recovered ? amounts.grossAtomic : amounts.netAtomic,
+      decimals ?? DEFAULT_DECIMALS,
+      unit,
+    )
+  const figure = recovered ? amounts.grossDisplay : amounts.netDisplay
   return isNativeEth(item.record.tokenAddress)
     ? fmt(copy.bridge.eth, { amount: tokenAmount(figure) })
     : dollarsOf(figure)
@@ -165,7 +178,10 @@ function withdrawalLive(phase: WithdrawalPhase, destination: string | undefined)
     : WITHDRAWAL_PHASE_COPY[phase].live ?? ""
 }
 
-function bridgeLive(about: Extract<NotificationAbout, { kind: "bridgeLive" }>): NotificationText {
+function bridgeLive(
+  about: Extract<NotificationAbout, { kind: "bridgeLive" }>,
+  units?: AssetUnits,
+): NotificationText {
   const { item, migration, reason } = about
   const savings = savingsOf(about)
   const withdrawal = item.kind === "bridge.withdrawal"
@@ -181,7 +197,7 @@ function bridgeLive(about: Extract<NotificationAbout, { kind: "bridgeLive" }>): 
       ? copy.bridge.paylinkWithdrawalLive
       : copy.bridge.withdrawalLive
     : copy.bridge.depositLive
-  const amount = bridgeAmount(about)
+  const amount = bridgeAmount(about, units)
   if (savings) return { title, description: amount }
   const label = reason
     ? processingReasonCopy[reason].short
@@ -191,7 +207,10 @@ function bridgeLive(about: Extract<NotificationAbout, { kind: "bridgeLive" }>): 
   return { title, description: fmt(copy.bridge.live, { amount, label }) }
 }
 
-function bridgeEnded(about: Extract<NotificationAbout, { kind: "bridgeEnded" }>): NotificationText {
+function bridgeEnded(
+  about: Extract<NotificationAbout, { kind: "bridgeEnded" }>,
+  units?: AssetUnits,
+): NotificationText {
   const { item, outcome, migration } = about
   const done = outcome === "done"
   const recovered = item.record.phase === "recovered"
@@ -222,7 +241,7 @@ function bridgeEnded(about: Extract<NotificationAbout, { kind: "bridgeEnded" }>)
       : copy.bridge.depositFailed
   const failure = item.kind === "bridge.withdrawal" ? withdrawalFailureText(item.record) : undefined
   if (!done) return { title, description: failure ?? copy.bridge.tapForDetails }
-  const amount = bridgeAmount(about)
+  const amount = bridgeAmount(about, units)
   // A move's release is in; the move itself finishes when the destination claims the deposit.
   const description = recovered
     ? fmt(copy.bridge.returned, { amount })
@@ -414,20 +433,22 @@ export const toastLine = (text: NotificationText): string =>
 
 /**
  * `bridge` names a bridge-in's origin chain; `claims` names who says they paid, and how, and its
- * contacts name a tag by the name the account saved for it.
+ * contacts name a tag by the name the account saved for it. `units` names the investing assets,
+ * whose deposits read in their own units.
  */
 export function notificationText(
   entry: Pick<NotificationEntry, "about">,
   bridge?: BridgeChains,
   claims?: ClaimSources,
+  units?: AssetUnits,
 ): NotificationText {
   const { about } = entry
   const contacts = claims?.contacts ?? []
   switch (about.kind) {
     case "bridgeLive":
-      return bridgeLive(about)
+      return bridgeLive(about, units)
     case "bridgeEnded":
-      return bridgeEnded(about)
+      return bridgeEnded(about, units)
     case "upgradeRun": {
       const { run, done, value } = about
       const n = run.legs.length

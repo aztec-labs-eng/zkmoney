@@ -93,8 +93,11 @@ import {
   rotationView,
   savedRotations,
   l1PublicClient,
+  NO_INVEST,
   NO_SAVINGS,
+  investLine,
   savingsLine,
+  type InvestLine,
   type Page,
   type QueryEntry,
   type Session,
@@ -364,7 +367,8 @@ interface FrontDevice extends PendingDepositsDevice {
 }
 
 /** What only a front's page holds, which a session's Tasks read beside front-core's `Page`. */
-export interface FrontPage extends Pick<PageReads, "bridgeInProvider" | "bridgeInDeposits"> {
+export interface FrontPage
+  extends Pick<PageReads, "bridgeInProvider" | "bridgeInDeposits" | "spotPrices"> {
   auth: MigrationAuth &
     CatchUpAuth &
     WithdrawAuth &
@@ -415,6 +419,7 @@ interface ReadParts extends RegistrationParts {
   fasterOffer: FasterOffer
   moveCommands: ReturnType<typeof openMoves> | null
   savingsLine: ReadonlyStore<SavingsLine>
+  investLine: ReadonlyStore<InvestLine>
 }
 
 /** The Tasks, named Tasks and parts `sessionFront` builds; the front adds its page's parts. */
@@ -678,6 +683,7 @@ export function sessionFront(
     const moves = openMoves(movesDeps)
     const settle = settleMoves({ ...movesDeps, refreshBalance: () => scan.refreshBalance() })
     const holding = savingsLine(session, account, balanceStore)
+    const invest = investLine(page, account, balanceStore)
     const bound = boundRails(ports)
     const rails = {
       recoverable: derived([bound], recoverableRails),
@@ -723,8 +729,13 @@ export function sessionFront(
           account,
           scan,
           lookup: async (_wallet, account) => {
-            const { holdings } = await page.chain.holdings.read()
-            const tokens = new Map(holdings.map((h) => [h.held.l2Token.toLowerCase(), h.held]))
+            const [{ holdings }, spots] = await Promise.all([
+              page.chain.holdings.read(),
+              page.chain.spotHoldings.read(),
+            ])
+            const tokens = new Map(
+              [...holdings, ...spots].map((h) => [h.held.l2Token.toLowerCase(), h.held]),
+            )
             return [...tokens.values()].map((held) => async () => ({
               tokenService: await l2TokenService(page, account, held.l2Token),
             }))
@@ -865,7 +876,7 @@ export function sessionFront(
         ]),
       )
     }
-    return { scan, ports, rails, moves, settle, holding, claim, savingsReplayed, tasks }
+    return { scan, ports, rails, moves, settle, holding, invest, claim, savingsReplayed, tasks }
   }
   const work =
     signIn && account && token && contacts && balanceStore
@@ -1248,6 +1259,8 @@ export function sessionFront(
       savingsReplayed: work?.savingsReplayed ?? NOT_REPLAYED,
       /** The Savings line and its figures; a visitor holds none. */
       savingsLine: work?.holding ?? NO_SAVINGS,
+      /** The investing assets and their figures; a visitor holds none. */
+      investLine: work?.invest ?? NO_INVEST,
       /** What values an upgrade run: the tokens it credits and the Savings share price. */
       upgradePricing: runPricing,
       /** The account's sponsored-transaction allowance; null for a visitor. */

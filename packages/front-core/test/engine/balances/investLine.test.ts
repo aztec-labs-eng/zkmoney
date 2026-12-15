@@ -1,0 +1,156 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest"
+import type { OxideBridge } from "@obsidion/core/oxide"
+import type { BalanceEntry } from "../../../src/engine/balances/balances"
+import {
+  investTotal,
+  selectInvestLine,
+  spotPrices,
+  type SpotAsset,
+  type SpotPriceRead,
+} from "../../../src/engine/balances/investLine"
+import { assetPrices, type AssetPriceReads } from "../../../src/engine/prices/assetPrices"
+import { createPace } from "@obsidion/core/cadence"
+import { queries, type QueryState } from "../../../src/engine/runtime/query"
+import type { RecordSet } from "../../../src/engine/store/persistentStore"
+import { memoryStore } from "../../../src/engine/store/store"
+
+const SCOPE = "sandbox:0xaccount"
+const E18 = 10n ** 18n
+/** $2,000 and $60,000, at 8 decimals. */
+const ETH_USD = 2_000_00000000n
+const BTC_USD = 60_000_00000000n
+
+const asset = (id: string, l2Token: string, decimals: number): SpotAsset => ({
+  id,
+  kind: "spot",
+  l2Token,
+  held: { underlying: `0x${l2Token.slice(2).repeat(20)}`, l2Token } as OxideBridge,
+  price: { kind: "defillama", coin: `ethereum:${id}` },
+  decimals,
+  txAmountCap: 3n * 10n ** BigInt(decimals),
+})
+const ETH = asset("eth", "0xe1", 18)
+const BTC = asset("btc", "0xb2", 8)
+
+const ready = <T>(value: T): QueryState<T> => ({ status: "ready", value, refreshing: false })
+const pending = { status: "pending", refreshing: true } as const
+const priced = (asset: SpotAsset, usd: bigint): SpotPriceRead => ({ asset, usd, at: 100 })
+
+const balances = (...held: [token: string, atomic: bigint][]) =>
+  ({
+    records: held.map(([token, atomic]) => ({ scope: SCOPE, token, atomic })),
+    loaded: true,
+    failed: false,
+  } as RecordSet<BalanceEntry>)
+
+describe("selectInvestLine", () => {
+  it("values each listed asset's units at its price, in the profile's order", () => {
+    const line = selectInvestLine(
+      ["btc", "eth"],
+      ready([ETH, BTC]),
+      ready([priced(ETH, ETH_USD), priced(BTC, BTC_USD)]),
+      balances(["0xe1", E18 / 2n], ["0xb2", 25_000_000n]),
+      SCOPE,
+    )
+
+    expect(line.hydrated).toBe(true)
+    expect(line.lines).toEqual([
+      {
+        asset: BTC,
+        units: 25_000_000n,
+        price: { usd: BTC_USD, at: 100 },
+        value: 15_000n * E18,
+      },
+      {
+        asset: ETH,
+        units: E18 / 2n,
+        price: { usd: ETH_USD, at: 100 },
+        value: 1_000n * E18,
+      },
+    ])
+  })
+
+  it("leaves out an asset the profile does not list, held or not", () => {
+    const held = balances(["0xe1", 0n], ["0xb2", 1n])
+    const line = selectInvestLine(["eth"], ready([ETH, BTC]), pending, held, SCOPE)
+
+    expect(line.lines.map(({ asset }) => asset.id)).toEqual(["eth"])
+    expect(line.hydrated).toBe(true)
+  })
+
+  it("gives units no value while their price is unread or its read failed", () => {
+    const held = balances(["0xe1", E18])
+    const unread = selectInvestLine(["eth"], ready([ETH]), pending, held, SCOPE)
+    const failed = selectInvestLine(
+      ["eth"],
+      ready([ETH]),
+      ready([{ asset: ETH, failed: true }]),
+      held,
+      SCOPE,
+    )
+
+    for (const { lines } of [unread, failed]) {
+      expect(lines).toEqual([{ asset: ETH, units: E18 }])
+    }
+  })
+
+  it("is not hydrated until the assets and every asset's units are read", () => {
+    const hydrated = (assets: QueryState<readonly SpotAsset[]>, scope: string | undefined) =>
+      selectInvestLine(["eth"], assets, pending, balances(["0xe1", 0n]), scope).hydrated
+
+    expect(hydrated(pending, SCOPE)).toBe(false)
+    expect(hydrated(ready([ETH]), undefined)).toBe(false)
+    expect(hydrated(ready([ETH]), SCOPE)).toBe(true)
+  })
+
+  it("reports a failed read of the assets, never an account with none", () => {
+    const failed = { status: "failed", refreshing: false, error: new Error("rpc") } as const
+    const line = selectInvestLine(["eth"], failed, pending, balances(), SCOPE)
+
+    expect(line).toEqual({ lines: [], hydrated: false, failed: true })
+  })
+})
+
+describe("investTotal", () => {
+  const line = (units: bigint, value?: bigint) => ({
+    asset: ETH,
+    units,
+    ...(value === undefined ? {} : { value }),
+  })
+
+  it.each([
+    ["adds each asset's value", [line(1n, 5n), line(2n, 7n)], true, 12n],
+    ["counts an unpriced asset the account holds none of as nothing", [line(0n)], true, 0n],
+    ["is unknown while units are unpriced", [line(1n, 5n), line(2n)], true, undefined],
+    ["is unknown until the lines are hydrated", [line(1n, 5n)], false, undefined],
+  ])("%s", (_name, lines, hydrated, total) => {
+    expect(investTotal({ lines, hydrated, failed: false })).toBe(total)
+  })
+})
+
+describe("spotPrices", () => {
+  it("reads each asset's price on its own, so one failed read fails only its asset", async () => {
+    const query = queries({
+      pace: createPace(),
+      visible: memoryStore(true).readonly,
+      now: () => Date.now(),
+    })
+    const reads: AssetPriceReads = {
+      price: (coin) =>
+        coin === ETH.price.coin
+          ? Promise.resolve({ usd: ETH_USD, at: 100 })
+          : Promise.reject(new Error("no price")),
+      dayChange: () => Promise.resolve(0),
+      chart: () => Promise.resolve([]),
+    }
+    const assets = query<[], readonly SpotAsset[]>("assets", { load: async () => [ETH, BTC] })()
+
+    const read = await spotPrices(query, assets, assetPrices(query, reads)).read()
+
+    expect(read).toEqual([
+      { asset: ETH, usd: ETH_USD, at: 100 },
+      { asset: BTC, failed: true },
+    ])
+  })
+})

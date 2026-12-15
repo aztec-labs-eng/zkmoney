@@ -290,3 +290,53 @@ describe("the earlier address's move", () => {
     expect(new Set(texts.map((t) => t.description)).size).toBe(3)
   })
 })
+
+describe("a deposit of an investing asset", () => {
+  const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+  const E14 = 10n ** 14n
+  const record = {
+    phase: "claimed",
+    amountAtomic: `${4999n * E14}`,
+    netAmount: `${4999n * E14}`,
+    fee: `${E14}`,
+    tokenAddress: WETH,
+    tokenDecimals: 18,
+  }
+  const ended = (units?: ReadonlyMap<string, string>, deposit: object = record) =>
+    notificationText(
+      {
+        about: {
+          kind: "bridgeEnded",
+          item: { kind: "bridge.sipaDeposit", record: deposit },
+          outcome: "done",
+          migration: false,
+        } as unknown as NotificationEntry["about"],
+      },
+      undefined,
+      undefined,
+      units,
+    ).description
+
+  it("names what arrived in the asset's units, never as dollars", () => {
+    const figure = ["0.4999", "ETH"].join(" ")
+
+    expect(ended(new Map([[WETH.toLowerCase(), "ETH"]]))).toBe(
+      fmt(copy.bridge.arrived, { amount: figure }),
+    )
+    expect(ended()).not.toContain(figure)
+  })
+
+  it("counts ether the address wraps in the asset's units, floored", () => {
+    const NATIVE = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
+    const wrapped = {
+      ...record,
+      netAmount: `${499_996n * 10n ** 12n}`,
+      tokenAddress: NATIVE,
+      rowToken: WETH,
+    }
+
+    expect(ended(new Map([[WETH.toLowerCase(), "ETH"]]), wrapped)).toBe(
+      fmt(copy.bridge.arrived, { amount: ["0.49999", "ETH"].join(" ") }),
+    )
+  })
+})
