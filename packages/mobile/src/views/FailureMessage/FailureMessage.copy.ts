@@ -14,9 +14,8 @@ export const copy: FailureCopy = {
     "passkey.none": "There's no zk.money passkey on this phone.",
     "passkey.noScreenLock":
       "This phone has no screen lock, which a passkey needs. Set one in Settings, then try again.",
-    // Proposed copy, pending review: iOS opened no passkey sheet, as it has not verified the app.
     "passkey.unverified":
-      "This iPhone hasn't confirmed that zk.money can use your passkey yet. This can take a few hours after you install the app. Try again later.",
+      "This iPhone hasn't confirmed that zk.money can use your passkey yet. Try again later.",
     "contact.unregistered": "No account uses that @tag.",
     // Proposed copy, pending review: the web wallet's words for a payee who has not upgraded.
     "contact.notUpgraded": "They haven't upgraded yet. Try again once they do.",
