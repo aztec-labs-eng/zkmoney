@@ -4,6 +4,7 @@
  */
 import {
   fulfillingReceive,
+  type OperationRecord,
   type PayMethod,
   type PaymentRequest,
   type SipaDeposit,
@@ -48,13 +49,30 @@ export interface SplitPageView {
   /** What each open place asks that nobody has paid or said they paid yet, in the split's order. */
   openAmounts: readonly bigint[]
   everyonePaid: boolean
+  /** A cancelled split's cancel: published, still on its way, or its publish failed. */
+  cancel?: SplitCancel
 }
+
+/** Where a cancel stands: the link only reads cancelled once the cancelled version is sent. */
+export type SplitCancel = "cancelled" | "cancelling" | "failed"
 
 export interface SplitPageSources {
   requests: readonly PaymentRequest[]
   deposits: readonly SipaDeposit[]
   rows: readonly Transaction[]
   methods: readonly PayMethod[]
+  /** The Operations that publish each split version. */
+  operations: readonly OperationRecord[]
+}
+
+function cancelOf(
+  record: SplitRecord,
+  operations: readonly OperationRecord[],
+): SplitCancel | undefined {
+  if (!record.cancelled) return undefined
+  const op = record.operationId && operations.find((r) => r.operationId === record.operationId)
+  if (!op) return "cancelled"
+  return op.state === "failed" ? "failed" : op.state === "local" ? "cancelling" : "cancelled"
 }
 
 const lower = (value: string) => value.toLowerCase()
@@ -108,7 +126,7 @@ const statusOf = (request: PaymentRequest): ShareStatus =>
  */
 export function requestLinkRow(
   request: PaymentRequest,
-  sources: Omit<SplitPageSources, "requests">,
+  sources: Omit<SplitPageSources, "requests" | "operations">,
 ): SplitShareRow {
   const status = statusOf(request)
   const method = sources.methods.find((m) => m.id === request.claimedPaid?.method)
@@ -156,5 +174,6 @@ export function splitPageView(record: SplitRecord, sources: SplitPageSources): S
     ],
     openAmounts: open.map((row) => row.amount),
     everyonePaid: unpaid.length === 0,
+    ...(record.cancelled && { cancel: cancelOf(record, sources.operations) }),
   }
 }

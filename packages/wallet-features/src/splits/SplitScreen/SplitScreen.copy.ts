@@ -57,5 +57,8 @@ export default {
   keep: "Keep",
   cancelFailed: "Your request wasn't cancelled. Try again.",
   cancelled: "You cancelled this request.",
+  cancelling: "Cancelling this request…",
+  notCancelled: "This request isn't cancelled yet. The link still works.",
+  tryAgain: "Try again",
   close: "Close",
 } as const

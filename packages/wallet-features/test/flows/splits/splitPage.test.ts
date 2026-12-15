@@ -1,6 +1,7 @@
 /** A split's page: each share's status from its request, and how a paid one was paid. */
 import { expect, it } from "vitest"
 import type {
+  OperationRecord,
   PaymentRequest,
   SipaDeposit,
   SplitRecord,
@@ -58,7 +59,23 @@ const sources = {
   deposits: [deposit({ sipaAddress: "0xsipa", startTime: 3_000, fundingFromAddress: "0xFUND" })],
   rows: [receive({ txHash: "0xAA", timestamp: 4_000, from: "ada" })],
   methods: [{ id: 4, kind: "app" as const, app: "revolut" as const, handle: "joe" }],
+  operations: [],
 }
+
+it("reads a cancel as cancelled only once its publish is sent", () => {
+  const cancelled: SplitRecord = { ...record, cancelled: true, operationId: "op" }
+  const at = (state: OperationRecord["state"]) =>
+    splitPageView(cancelled, {
+      ...sources,
+      operations: [{ operationId: "op", state } as OperationRecord],
+    }).cancel
+  expect(at("local")).toBe("cancelling")
+  expect(at("failed")).toBe("failed")
+  expect(at("sent")).toBe("cancelled")
+  expect(at("settled")).toBe("cancelled")
+  expect(splitPageView({ ...record, cancelled: true }, sources).cancel).toBe("cancelled")
+  expect(splitPageView(record, sources).cancel).toBeUndefined()
+})
 
 it("counts the paid shares and what they add up to", () => {
   expect(splitPageView(record, sources)).toMatchObject({
