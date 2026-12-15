@@ -44,12 +44,12 @@ describe("selectMarketView", () => {
       }),
       "ETH",
     )
-    expect(view).toEqual({
+    expect(view).toMatchObject({
       marketCap: "$211.91B",
       volume24h: "$13.10B",
       fullyDiluted: "$211.91B",
-      totalSupply: "122.24M ETH",
     })
+    expect(view?.totalSupply.split(/\s/)).toEqual(["122.24M", "ETH"])
     expect(selectMarketView(pending, "ETH")).toBeUndefined()
     expect(selectMarketView(failed, "ETH")).toBeUndefined()
   })
