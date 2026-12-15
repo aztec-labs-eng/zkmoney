@@ -193,11 +193,12 @@ export class VaultClient {
     return deploy.request()
   }
 
-  /** Deploys the Vault at `index` with its own keys, then registers them. */
+  /** Registers the Vault's keys at `index`, then deploys the Vault with them. */
   async deploy(index: number): Promise<{ address: AztecAddress; txHash: string }> {
     const instance = await this.instanceAt(index)
-    const { txHash } = await this.deps.runner.run(await this.deployPayload(index), "deploy")
+    // The private constructor writes notes that the Vault owns, so the PXE needs the Vault's keys first.
     await this.register(index)
+    const { txHash } = await this.deps.runner.run(await this.deployPayload(index), "deploy")
     return { address: instance.address, txHash }
   }
 
