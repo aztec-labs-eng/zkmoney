@@ -12,7 +12,6 @@ import {
   StatusBadge,
   type StatusBadgeStyle,
 } from "@obsidion/web-ds"
-import cancelArt from "../../../assets/contacts/cancel-request.webp"
 import { l2TxUrl } from "../../../lib/explorer"
 import { rowTimestamp, shortAddr, usdBalance } from "../../parts/format"
 import { Modal, ModalSteps } from "../../parts/Modal"
@@ -22,6 +21,7 @@ import flowStyles from "../../parts/flow/flow.module.css"
 import { settleStep, useStepDir } from "../../parts/flow/useFlowSteps"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { useSession } from "../../../session/session"
+import { CancelRequestSheet } from "../../requests/CancelRequestSheet/CancelRequestSheet"
 import {
   openRequestDetailFlow,
   requestDetailFlowDeps,
@@ -43,34 +43,6 @@ const STATUS_VIEW: Record<PaymentRequest["status"], { label: string; badge: Stat
   fulfilled: { label: copy.status.fulfilled, badge: "paid" },
   declined: { label: copy.status.declined, badge: "failed" },
   cancelled: { label: copy.status.cancelled, badge: "cancelled" },
-}
-
-/** The one confirm sheet every request-cancel path goes through. */
-export function CancelRequestConfirmModal({
-  busy,
-  onConfirm,
-  onClose,
-}: {
-  busy: boolean
-  onConfirm: () => void
-  onClose: () => void
-}) {
-  return (
-    <Modal variant="create" label={copy.cancel.title} step="confirm" onClose={onClose}>
-      <div className="ww-create-modal__body">
-        <div className={styles.cancelConfirm}>
-          <img src={cancelArt} alt="" width={139} height={140} />
-          <span className={styles.cancelConfirmTitle}>{copy.cancel.title}</span>
-        </div>
-        <PrimaryGradientButton
-          title={busy ? copy.cancel.cancelling : copy.cancel.action}
-          buttonStyle="danger"
-          isDisabled={busy}
-          onClick={onConfirm}
-        />
-      </div>
-    </Modal>
-  )
 }
 
 /** Post-cancel beat; the host closes it after a moment. */
@@ -154,9 +126,10 @@ export function RequestDetailModal({
 
   if (step === "confirm") {
     return steps(
-      <CancelRequestConfirmModal
+      <CancelRequestSheet
+        step="confirm"
         busy={busy}
-        onConfirm={() => void flow.cancel()}
+        onCancel={() => void flow.cancel()}
         onClose={onClose}
       />,
     )

@@ -1,7 +1,7 @@
 .reviewCardDivider {
   border-top: 1px solid var(--border-hairline);
 }
-/* Request detail modal: the cancel-confirm art card. */
+/* Request detail modal: the centered card of the "Request cancelled" beat and of a failed load. */
 .cancelConfirm {
   display: flex;
   flex-direction: column;

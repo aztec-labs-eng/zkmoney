@@ -6,8 +6,6 @@ export default {
     cancelled: "Cancelled",
   },
   cancel: {
-    title: "Cancel request?",
-    cancelling: "Cancelling…",
     action: "Cancel request",
     done: "Request cancelled",
   },
