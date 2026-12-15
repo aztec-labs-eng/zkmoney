@@ -1038,6 +1038,7 @@ export function Root({
                             engine={engine}
                             tag={tag}
                             onAddMoney={() => open("addFunds")}
+                            testNetwork={testNetworkName(state?.network)}
                           />
                         )}
                         {tagReady && (
