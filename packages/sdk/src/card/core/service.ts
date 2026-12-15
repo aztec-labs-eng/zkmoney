@@ -174,8 +174,10 @@ export class CardVaultService extends ServiceBase {
     } as never).send({
       ...sendOptions,
       additionalScopes: [target.address],
-      skipClassPublication: true,
-      skipInstancePublication: true,
+      // The Vault has public functions (its exit list), so its instance must be published. aztec.js skips a class
+      // that is already published. The Pocket has none, so it stays private.
+      skipClassPublication: artifact.name !== "Vault",
+      skipInstancePublication: artifact.name !== "Vault",
       universalDeploy: true,
     } as never)
   }
