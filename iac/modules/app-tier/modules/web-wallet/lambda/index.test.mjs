@@ -22,6 +22,12 @@ const ROUTES = {
     upstream: "https://other.test",
     paths: ["/x"],
   },
+  prices: {
+    upstream: "https://prices.test",
+    get: ["/(prices/current|percentage|chart)/ethereum:0x[0-9a-fA-F]{40}"],
+    query: { period: "24h|1h", span: "[0-9]{1,3}", start: "[0-9]{10}" },
+    cacheSeconds: 60,
+  },
 }
 const PARAMS = {
   PROXY_ROUTES: JSON.stringify(ROUTES),
@@ -43,7 +49,7 @@ const OTHER_LOCATION = {
   "cloudfront-viewer-time-zone": "America/Los_Angeles",
 }
 
-function load(reply = () => new Response(null, { status: 204 })) {
+function load(reply = () => new Response(null, { status: 204 }), clock = Date, params = PARAMS) {
   const source = readFileSync(new URL("./index.mjs", import.meta.url), "utf8")
     .replace(/import .* from "@aws-sdk\/client-ssm";/, "")
     .replace("export const handler", "const handler")
@@ -52,7 +58,7 @@ function load(reply = () => new Response(null, { status: 204 })) {
     SSMClient: class {
       async send() {
         return {
-          Parameters: Object.entries(PARAMS).map(([Name, Value]) => ({
+          Parameters: Object.entries(params).map(([Name, Value]) => ({
             Name: `/t/${Name}`,
             Value,
           })),
@@ -61,6 +67,7 @@ function load(reply = () => new Response(null, { status: 204 })) {
     },
     GetParametersByPathCommand: class {},
     process: { env: { SECRETS_PATH: "/t/", ORIGIN_VERIFY } },
+    Date: clock,
     fetch: async (url, init) => {
       sent.push({ url, headers: { ...init.headers } })
       return reply()
@@ -279,6 +286,184 @@ test("refuses a caller without CloudFront's origin credential before any upstrea
   })
   assert.equal(response.statusCode, 403)
   assert.equal(sent.length, 0)
+})
+
+const COIN = `ethereum:0x${"c0".repeat(20)}`
+const VIEWER = {
+  "x-origin-verify": ORIGIN_VERIFY,
+  "x-forwarded-for": "192.0.2.1",
+  "x-obsidion-viewer-ip": "192.0.2.1",
+  "cloudfront-viewer-country": "US",
+  "cookie": "session=1",
+}
+const get = (handler, rawPath, queryStringParameters) =>
+  handler({
+    rawPath,
+    queryStringParameters,
+    headers: VIEWER,
+    requestContext: { http: { method: "GET" } },
+  })
+const priced = () => new Response('{"coins":{}}', { headers: { "content-type": "text/json" } })
+
+test("a GET reaches the upstream with the query it keeps and no viewer header", async () => {
+  const { handler, sent } = load(priced)
+  const response = await get(handler, `/svc/prices/chart/${COIN}`, {
+    start: "1797170400",
+    span: "24",
+    period: "1h",
+    end: "0",
+  })
+
+  assert.equal(response.statusCode, 200)
+  assert.equal(response.body, '{"coins":{}}')
+  assert.deepEqual(
+    { ...response.headers },
+    { "content-type": "application/json", "cache-control": "no-store" },
+  )
+  assert.deepEqual(sent, [
+    { url: `https://prices.test/chart/${COIN}?period=1h&span=24&start=1797170400`, headers: {} },
+  ])
+})
+
+test("a repeated GET is answered from memory until its answer is older than cacheSeconds", async () => {
+  let now = 1_000_000
+  const { handler, sent } = load(priced, { now: () => now })
+  const path = `/svc/prices/prices/current/${COIN}`
+
+  const first = await get(handler, path)
+  now += 59_000
+  assert.deepEqual(await get(handler, path), first)
+  assert.equal(sent.length, 1)
+  await get(handler, path, { span: "7" })
+  assert.equal(sent.length, 2)
+  now += 1_000
+  await get(handler, path)
+  assert.equal(sent.length, 3)
+})
+
+test("the oldest kept answer makes room for a new one", async () => {
+  const { handler, sent } = load(priced)
+  const read = (i) =>
+    get(handler, `/svc/prices/chart/${COIN}`, { start: String(1_000_000_000 + i) })
+
+  for (let i = 0; i <= 500; i++) await read(i)
+  assert.equal(sent.length, 501)
+  await read(500)
+  await read(1)
+  assert.equal(sent.length, 501)
+  await read(0)
+  assert.equal(sent.length, 502)
+})
+
+test("a GET's failed answer is passed on and kept for five seconds, so a throttled upstream rests", async () => {
+  let now = 1_000_000
+  const failed = () => Response.json({ error: "slow down" }, { status: 429 })
+  const { handler, sent } = load(failed, { now: () => now })
+  const path = `/svc/prices/prices/current/${COIN}`
+
+  const response = await get(handler, path)
+  assert.equal(response.statusCode, 429)
+  assert.equal(response.body, '{"error":"slow down"}')
+  assert.equal(response.headers["cache-control"], "no-store")
+  now += 4_999
+  assert.deepEqual(await get(handler, path), response)
+  assert.equal(sent.length, 1)
+  now += 1
+  await get(handler, path)
+  assert.equal(sent.length, 2)
+})
+
+test("an upstream that never answers, or drops its body, is a failed answer, kept like one", async () => {
+  const dropped = () =>
+    new Response(
+      new ReadableStream({ start: (controller) => controller.error(new Error("reset")) }),
+      {
+        headers: { "content-type": "application/json" },
+      },
+    )
+  for (const reply of [() => Promise.reject(new Error("timeout")), dropped]) {
+    const { handler, sent } = load(reply)
+    const path = `/svc/prices/prices/current/${COIN}`
+
+    const response = await get(handler, path)
+    assert.equal(response.statusCode, 502)
+    assert.equal(response.body, '{"error":"prices upstream"}')
+    assert.deepEqual(await get(handler, path), response)
+    assert.equal(sent.length, 1)
+  }
+})
+
+test("an upstream answer that is not JSON never reaches the browser", async () => {
+  const html = (status) => () =>
+    new Response("<script>alert(1)</script>", { status, headers: { "content-type": "text/html" } })
+  for (const [upstream, status] of [
+    [200, 502],
+    [403, 403],
+  ]) {
+    const { handler } = load(html(upstream))
+    const path = `/svc/prices/prices/current/${COIN}`
+    const response = await get(handler, path)
+
+    assert.equal(response.statusCode, status)
+    assert.equal(response.headers["content-type"], "application/json")
+    assert.equal(response.body, '{"error":"prices upstream"}')
+    assert.deepEqual(await get(handler, path), response)
+  }
+})
+
+test("refuses a GET no pattern allows, and any GET on a route without patterns", async () => {
+  const { handler, sent } = load(priced)
+  for (const [path, status, query] of [
+    ["/svc/prices/prices/current/ethereum:0x12", 404],
+    [`/svc/prices/prices/historical/1/${COIN}`, 404],
+    [`/svc/prices/chart/${COIN}/../../admin`, 404],
+    [`/svc/prices/x/chart/${COIN}`, 404],
+    [`/svc/prices/chart/${COIN}`, 400, { period: "<script>" }],
+    [`/svc/prices/chart/${COIN}`, 400, { span: "24&start=1" }],
+    [`/svc/prices/chart/${COIN}`, 400, { period: "1h", start: "17" }],
+    ["/svc/usage/events", 405],
+    ["/svc/predicate/v2/attestation", 405],
+    ["/svc/nowhere/x", 405],
+  ]) {
+    assert.equal((await get(handler, path, query)).statusCode, status, path)
+  }
+  assert.equal((await call(handler, `/svc/prices/chart/${COIN}`)).statusCode, 404)
+  assert.equal(sent.length, 0)
+})
+
+// The wallet's reads are written in packages/front-core/src/engine/prices/assetPrices.ts and the
+// route that admits them is seeded from the manifest: a drift between the two answers 400 or 404.
+// The chart periods and spans are read from the wallet's own table.
+test("each tier's seeded prices route admits the wallet's three reads", async () => {
+  const wallet = readFileSync(
+    new URL(
+      "../../../../../../packages/front-core/src/engine/prices/assetPrices.ts",
+      import.meta.url,
+    ),
+    "utf8",
+  )
+  const charts = [...wallet.matchAll(/span: (\d+), period: "(\w+)"/g)].map(([, span, period]) => ({
+    span,
+    period,
+  }))
+  assert.ok(charts.length > 0, "no chart period read from assetPrices.ts")
+  const manifest = JSON.parse(
+    readFileSync(new URL("../../../../../secrets/manifest.json", import.meta.url), "utf8"),
+  )
+  const seeded = manifest.entries.find((entry) => entry.path === "web-wallet/PROXY_ROUTES").default
+  const weth = "ethereum:0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+  for (const tier of ["dev", "staging", "prod"]) {
+    const { handler, sent } = load(priced, Date, { ...PARAMS, PROXY_ROUTES: seeded[tier] })
+    for (const [path, query] of [
+      [`/prices/current/${weth}`],
+      [`/percentage/${weth}`, { period: "24h", timestamp: "1797253920" }],
+      ...charts.map((chart) => [`/chart/${weth}`, { ...chart, start: "1766016000" }]),
+    ]) {
+      assert.equal((await get(handler, `/svc/prices${path}`, query)).statusCode, 200, tier + path)
+    }
+    assert.equal(sent.length, 2 + charts.length)
+    assert.ok(sent.every(({ url }) => url.startsWith("https://coins.llama.fi/")))
+  }
 })
 
 // The API edge strips headers it does not list, and zkmoney-api reads one fixed name. A drift in either

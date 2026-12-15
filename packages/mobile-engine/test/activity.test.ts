@@ -141,7 +141,12 @@ const deposit = (record: Partial<SipaDeposit>): FeedItem =>
     direction: "in",
     pending: false,
     kind: "deposit",
-    record: { sipaAddress: "0xs", amount: "10", tokenSymbol: "DAI", ...record } as SipaDeposit,
+    record: {
+      sipaAddress: "0xs",
+      amountAtomic: (10n * DAI).toString(),
+      tokenSymbol: "DAI",
+      ...record,
+    } as SipaDeposit,
     intent: "deposit",
     offer: null,
   } as FeedItem)
@@ -232,8 +237,8 @@ describe("activityItems", () => {
       [
         deposit({ phase: "claimed", ...net }),
         deposit({ phase: "recovered", ...net }),
-        deposit({ phase: "funded", amount: "0.01", tokenAddress: ZERO_L1 }),
-        deposit({ phase: "resolved", amount: "0" }),
+        deposit({ phase: "funded", amountAtomic: (DAI / 100n).toString(), tokenAddress: ZERO_L1 }),
+        deposit({ phase: "resolved", amountAtomic: "0" }),
       ],
       url,
     )
@@ -560,7 +565,8 @@ describe("openActivity", () => {
     ({
       id,
       contactTag,
-      amount: 10,
+      amountAtomic: (10n * DAI).toString(),
+      tokenDecimals: 18,
       asset: "DAI",
       direction: "incoming",
       status: "pending",
@@ -631,7 +637,13 @@ describe("openActivity", () => {
     const funder = `0x${"4D".repeat(20)}`
     const unnamed = `0x${"8e".repeat(20)}`
     const funded = (sipaAddress: string, walletAddress: string) =>
-      ({ sipaAddress, phase: "claimed", amount: "1", startTime: 1, walletAddress } as SipaDeposit)
+      ({
+        sipaAddress,
+        phase: "claimed",
+        amountAtomic: DAI.toString(),
+        startTime: 1,
+        walletAddress,
+      } as SipaDeposit)
     const { activity } = opened([], [], {
       deposits: [funded("0xs1", funder), funded("0xs2", unnamed)],
       names: { [funder.toLowerCase()]: "bob.eth" },
@@ -694,7 +706,7 @@ describe("openActivity", () => {
     const record = {
       sipaAddress: "0x5e",
       phase: "claimed",
-      amount: "23",
+      amountAtomic: (23n * DAI).toString(),
       netAmount: (20n * DAI).toString(),
       fee: "0",
       registrationFee: (3n * DAI).toString(),
@@ -722,7 +734,7 @@ describe("openActivity", () => {
     const stuck = {
       sipaAddress: `0x${"87".repeat(20)}`,
       phase: "recoverable",
-      amount: "100",
+      amountAtomic: (100n * DAI).toString(),
       messageSecret: "0x5ec",
       startTime: (nowSec - 60) * 1000,
     } as Partial<SipaDeposit> as SipaDeposit
@@ -788,7 +800,7 @@ describe("openActivity", () => {
       ...sources([]),
       requests: [
         asked("from-ada", "ada", 60, { note: "Dinner", remindedAt: reminded }),
-        asked("from-ada-again", "ada", 30, { amount: 4.5 }),
+        asked("from-ada-again", "ada", 30, { amountAtomic: ((45n * DAI) / 10n).toString() }),
         asked("from-bob", "bob", 20),
         asked("declined-by-me", "ada", 10, { status: "declined" }),
         asked("to-ada", "ada", 10, { direction: "outgoing", remindedAt: reminded }),

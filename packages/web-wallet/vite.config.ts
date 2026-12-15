@@ -56,6 +56,13 @@ function backendProxies(target: Setting, mounts: Record<string, string>) {
       // The page sends text/plain; Predicate reads JSON, as the deployed proxy sends it.
       headers: { "content-type": "application/json" },
     },
+    // DefiLlama's token prices. A deployed slot reaches them through the CloudFront service proxy,
+    // which keeps the viewer's address from DefiLlama.
+    "/svc/prices": {
+      target: target("PRICES_TARGET", "https://coins.llama.fi"),
+      changeOrigin: true,
+      rewrite: (path: string) => path.replace(/^\/svc\/prices/, ""),
+    },
     // zkmoney-api (analytics + error reports). The AWS slot serves this path from its CDN's
     // svc-proxy Lambda; here it lets a local prod-mode build bake VITE_ZKMONEY_API_URL=/svc/usage.
     "/svc/usage": {

@@ -107,10 +107,11 @@ internal class PasskeyCreator {
       if (asked == null || e.domError !is InvalidStateError) throw e
       return EXCLUDED
     } ?: return "null"
-    approval.created = made.second
+    approval.created = made.credential
     approval.readUntil = SystemClock.elapsedRealtime() + APPROVAL_LASTS_MS
-    approval.onSecurityKey = asked?.onSecurityKey == true
-    return made.first
+    approval.onSecurityKey = made.onSecurityKey
+    if (made.onSecurityKey) SecurityKeyPasskeys.remember(context, made.credential)
+    return made.answer
   }
 
   /**

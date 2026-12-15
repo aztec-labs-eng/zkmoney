@@ -73,8 +73,8 @@ final class PasskeyLeave {
     approval.unverified = true
   }
 
-  /// The passkey iOS has just created for `approval`, which the page may read within the same
-  /// length of time from now.
+  /// The passkey iOS has just created for `approval`, on this phone or on a security key, which the
+  /// page may read within the same length of time from now.
   func made(_ credential: Data, onSecurityKey: Bool, for approval: Approval) {
     approval.created = credential
     approval.onSecurityKey = onSecurityKey
@@ -82,10 +82,10 @@ final class PasskeyLeave {
   }
 
   /// Takes the one read of the passkey the running request created, which the page names as
-  /// `named`, and gives that passkey and whether it is on a security key. iOS makes the app
-  /// active again only after the creation's sheet has gone, and the page asks for the read at
-  /// once. So while the app is not in front, the read calls `wait` between looks, until the app
-  /// is back or the window runs out. A read whose request ended while it waited is refused.
+  /// `named`, and gives that passkey and whether it is on a security key. iOS makes the app active
+  /// again only after the creation's sheet has gone, and the page asks for the read at once. So
+  /// while the app is not in front, the read calls `wait` between looks, until the app is back or
+  /// the window runs out. A read whose request ended while it waited is refused.
   func read(
     _ named: Data?, inFront: () -> Bool, wait: () async throws -> Void
   ) async throws -> (credential: Data, onSecurityKey: Bool) {

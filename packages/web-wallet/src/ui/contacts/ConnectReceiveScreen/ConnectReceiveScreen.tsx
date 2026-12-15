@@ -20,6 +20,7 @@ import { stashInboundConnect, takeConnectStash } from "@obsidion/wallet-features
 import copy from "@obsidion/wallet-features/contacts/ConnectReceiveScreen/ConnectReceiveScreen.copy"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { fmt } from "../../../lib/fmt"
+import { l2ContactLabel } from "@obsidion/wallet-features/contactName"
 
 const handleOf = (contact: Contact) => (contact.tag ? `@${contact.tag}` : contact.name)
 
@@ -50,7 +51,7 @@ export function ConnectReceiveScreen() {
     switch (state.kind) {
       case "loading":
         return (
-          <Modal variant="create" label={copy.title} onClose={dismiss}>
+          <Modal variant="create" label={copy.title} step={state.kind} onClose={dismiss}>
             <div className="ww-connect__status">
               <Spinner size={20} />
               {copy.verifying}
@@ -59,17 +60,17 @@ export function ConnectReceiveScreen() {
         )
       case "self-scan":
         return (
-          <Modal variant="create" label={copy.title} onClose={dismiss}>
+          <Modal variant="create" label={copy.title} step={state.kind} onClose={dismiss}>
             <div className="ww-connect__status">{copy.ownCode}</div>
           </Modal>
         )
       case "conflict":
         return (
-          <Modal variant="create" label={copy.title} onClose={dismiss}>
+          <Modal variant="create" label={copy.title} step={state.kind} onClose={dismiss}>
             <div className="ww-connect__status">
               {fmt(copy.conflict, {
                 scanned: handleOf(state.scanned),
-                existing: handleOf(state.existing),
+                existing: l2ContactLabel(state.existing) ?? handleOf(state.existing),
               })}
             </div>
           </Modal>
@@ -82,7 +83,12 @@ export function ConnectReceiveScreen() {
         const handle = handleOf(contact)
         const avatarKey = contact.tag ?? contact.name
         return (
-          <Modal variant="create" label={copy.title} onClose={adding ? undefined : dismiss}>
+          <Modal
+            variant="create"
+            label={copy.title}
+            step={state.kind}
+            onClose={adding ? undefined : dismiss}
+          >
             <div className="ww-create-modal__body">
               <div className="ww-create-modal__head">
                 <GradientInitialAvatar

@@ -47,7 +47,11 @@ export function AmountSourceCard({
         </span>
       </div>
       <div className="zkm-amount-source__row">
-        <GradientInitialAvatar name={senderName} colors={senderAvatarColors ?? DEFAULT_AVATAR_COLORS} size={40} />
+        <GradientInitialAvatar
+          name={senderName}
+          colors={senderAvatarColors ?? DEFAULT_AVATAR_COLORS}
+          size={40}
+        />
         <span className="zkm-amount-source__id">
           <span className="zkm-amount-source__name">{senderName}</span>
           <span className="zkm-amount-source__handle">{senderHandle}</span>
@@ -122,14 +126,21 @@ export function TransferAmountCard({
         </span>
       </div>
       <div className="zkm-amount-source__row">
-        <GradientInitialAvatar name={person.name} colors={person.colors ?? DEFAULT_AVATAR_COLORS} size={40} />
+        <GradientInitialAvatar
+          name={person.name}
+          colors={person.colors ?? DEFAULT_AVATAR_COLORS}
+          size={40}
+        />
         <span className="zkm-amount-source__id">
           <span className="zkm-amount-source__name">{person.name}</span>
           <span className="zkm-amount-source__handle">{person.handle}</span>
         </span>
         <span className="zkm-row-spacer" />
         <span className="zkm-amount-source__trailing">
-          <span className="zkm-amount-source__amount" style={amountColor ? { color: amountColor } : undefined}>
+          <span
+            className="zkm-amount-source__amount"
+            style={amountColor ? { color: amountColor } : undefined}
+          >
             {amount}
           </span>
           {amountCaption && <span className="zkm-amount-source__caption">{amountCaption}</span>}
