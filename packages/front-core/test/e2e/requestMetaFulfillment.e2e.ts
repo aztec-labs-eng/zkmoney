@@ -83,7 +83,6 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
     return {
       id: Fr.random().toString(),
       contactTag: "alice",
-      amount: Number(AMOUNT_HUMAN),
       asset: "DAI",
       direction: "outgoing",
       status: "pending",
@@ -140,8 +139,6 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
           symbol: "DAI",
           decimals: tokenDecimals,
           logo: "",
-          amount: Number(AMOUNT_HUMAN),
-          price: 0,
         },
         timestamp: Date.now(),
         blockNumber: sent.blockNumber,

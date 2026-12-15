@@ -5,7 +5,7 @@ export default {
   to: "To",
   network: "Network",
   ethereum: "Ethereum",
-  legs: { gas: "Gas", funds: "Funds" },
+  legs: { gas: "Network fee ETH", funds: "Money" },
   fundsUnsent:
-    "Only the gas reached this address. The funds stayed in your balance, so you can withdraw them again.",
+    "Only the ETH for network fees reached this address. The rest of your money stayed in your balance, so you can withdraw it again.",
 } as const

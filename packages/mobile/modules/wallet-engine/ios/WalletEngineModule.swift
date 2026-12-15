@@ -263,7 +263,11 @@ public final class WalletEngineModule: Module {
         return credential
       }
       let prompt = PasskeyPrompt(window: window)
-      guard let asked = try await prompt.ask(request, allowing: allowed) else { return nil }
+      let onSecurityKey = allowed.map { SecurityKeyPasskeys.holds($0) } ?? false
+      guard
+        let asked = try await prompt.ask(request, allowing: allowed, onSecurityKey: onSecurityKey)
+      else { return nil }
+      if asked.onSecurityKey { SecurityKeyPasskeys.remember(asked.credential) }
       try await host.untilLoaded()
       let reply = try await host.request(method: "signIn", params: asked.answer)
       // The passkey of the account the page holds signs its payments. A sign-in the page

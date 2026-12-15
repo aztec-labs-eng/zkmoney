@@ -82,7 +82,7 @@ const sent = (requestId: string): Transaction =>
     kind: "send",
     payload: {
       networkId: "net",
-      token: { ...TOKEN, name: "DAI", logo: "", amount: 1, price: 1 },
+      token: { ...TOKEN, name: "DAI", logo: "" },
       amountAtomic: AMOUNT,
       to: ALICE,
       toTag: "alice",
@@ -153,7 +153,6 @@ describe("a request id and the send that paid it", () => {
     const request: StoredRequest = {
       id,
       contactTag: "alice",
-      amount: 1,
       asset: "DAI",
       direction: "outgoing",
       status: "pending",

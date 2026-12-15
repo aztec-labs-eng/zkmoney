@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { parseRequestAmount } from "../../../src/engine/transfers/requestAmount"
+import { parseRequestAmount, typedAmountBucket } from "../../../src/engine/transfers/requestAmount"
 import { normalizeAmountInput as decimalInput } from "../../../src/utils/amountInput"
 
 describe("parseRequestAmount", () => {
@@ -38,4 +38,19 @@ describe("request amount safety", () => {
       expect(parseRequestAmount(decimalInput(input))).toBeNull()
     },
   )
+})
+
+describe("typedAmountBucket", () => {
+  it.each([
+    ["", "any"],
+    ["ten", "any"],
+    ["0", "any"],
+    ["$4.99", "<5"],
+    ["3.333333", "<5"],
+    ["999.99", "<1k"],
+    ["1000", ">=1k"],
+    ["9007199254740993", ">=1k"],
+  ])("buckets %j as %s", (input, bucket) => {
+    expect(typedAmountBucket(input)).toBe(bucket)
+  })
 })
