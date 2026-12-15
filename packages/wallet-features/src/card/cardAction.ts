@@ -7,6 +7,7 @@ export type CardActionName =
   | "fund"
   | "withdraw"
   | "requestExit"
+  | "closeExit"
   | "completeExit"
   | "caps"
   | "lock"

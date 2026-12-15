@@ -1,7 +1,7 @@
 // The card tab's controller for one session: the card client as a Service, the snapshot as a polled Query, and the
 // commands of each flow. The client builds only once the wallet, account, token and TEE signer are ready. Nothing
 // here fakes a chain, a Vault or a balance.
-import { Fr } from "@aztec-labs/aztec.js/fields"
+import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Session } from "@obsidion/front-core/headless"
 import {
   derived,
@@ -69,14 +69,15 @@ export function openCardController(session: CardSession, env: CardEnv, host: Car
       signal.throwIfAborted()
       const msk = await host.secretKey()
       if (!msk) throw new WalletError("wallet.notReady", "no account secret")
-      const authKey = await sdk.cardAuthKeyPair(await sdk.cardAuthKeyOf(msk, new Fr(0)))
+      const authKey = await sdk.cardAuthSecretOf(msk)
       const api = sdk.createCardApi({ urls: env.urls, auth: async () => authKey })
       const config = await api.config()
+      const artifacts = { vault: sdk.vaultArtifact(), pocket: sdk.pocketArtifact() }
       const vaults = new sdk.CardVaultService({
         wallet,
         teeSigner,
         account: accountValue,
-        artifact: sdk.vaultArtifact(),
+        artifacts,
         tokenContract: () => tokenService.getTokenContract(),
       })
       await vaults.registerProgram(config, sdk.registryArtifact())
@@ -85,7 +86,7 @@ export function openCardController(session: CardSession, env: CardEnv, host: Car
         api,
         vaults,
         config,
-        vaultArtifact: sdk.vaultArtifact(),
+        artifacts,
         msk,
         account: accountValue.getAddress(),
         sendToken: async (to, amount, options) => {
@@ -160,10 +161,10 @@ export function openCardController(session: CardSession, env: CardEnv, host: Car
 
     /** Issues the card, then sets up and registers its Vault. A retry resumes where it stopped. */
     setup: () =>
-      run("setup", async ({ client, api }, step) => {
+      run("setup", async ({ client }, step) => {
         step("issue")
         const issued = await client.issueCard()
-        const record = (await api.cards()).find((card) => card.cardId === issued.cardId)
+        const record = (await client.cards()).find((card) => card.cardId === issued.cardId)
         if (!record) throw new WalletError("invariant", "the issued card is not in the card list")
         step("vault")
         await client.setupVault(record)
@@ -172,13 +173,15 @@ export function openCardController(session: CardSession, env: CardEnv, host: Car
     fund: (cents: bigint) => run("fund", ({ client }) => client.fund(cents)),
     withdraw: (cents: bigint) => run("withdraw", ({ client }) => client.withdraw(cents)),
     requestExit: (cents: bigint) => run("requestExit", ({ client }) => client.requestExit(cents)),
+    closeExit: () => run("closeExit", ({ client }) => client.closeExit()),
     completeExit: (cents: bigint) =>
       run("completeExit", ({ client }) => client.completeExit(cents)),
     setCaps: (caps: { perTx: bigint; perDay: bigint }) =>
       run("caps", ({ client }) => client.setCaps(caps)),
-    lock: (cardId: string) => run("lock", ({ client }) => client.lock(cardId)),
-    unlock: (cardId: string) => run("unlock", ({ client }) => client.unlock(cardId)),
-    replace: (cardId: string) => run("replace", ({ client }) => client.replace(cardId)),
+    // The Card System has one live card for each account, so these calls need no card ID.
+    lock: (_cardId: string) => run("lock", ({ client }) => client.lock()),
+    unlock: (_cardId: string) => run("unlock", ({ client }) => client.unlock()),
+    replace: (_cardId: string) => run("replace", ({ client }) => client.replace()),
 
     async reveal(cardId: string) {
       const secrets = await run("reveal", ({ client }) => client.reveal(cardId))

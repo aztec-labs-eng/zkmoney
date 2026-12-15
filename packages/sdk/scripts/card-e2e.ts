@@ -8,9 +8,7 @@
  *   CARD_E2E_HARNESS   Path of a module that exports `open()`, which returns the wallet side (see `Harness`). The
  *                      module owns the token, its TEE signer and the funded account of the run, because they
  *                      belong to the pool that the Card System settles through.
- *   CARD_LEDGER_URL    Ledger API (default http://127.0.0.1:23102). It serves GET /v1/config.
- *   CARD_API_URL       Card API (default http://127.0.0.1:23101).
- *   CARD_SETTLER_URL   Settler (default http://127.0.0.1:23103).
+ *   CARD_API_URL       User API (default http://127.0.0.1:24102). It serves GET /v1/config, which names the co-signer.
  *   CARD_COUNTRY       Country of the application (default GB).
  *   CARD_E2E_FUND      Cents to deposit (default 5000).
  *   CARD_E2E_WITHDRAW  Cents to withdraw (default 1000).
@@ -23,15 +21,14 @@ import type { ObsidionWallet } from "../src/obsidion/ObsidionWallet.js"
 import {
   type CardAccount,
   CardVaultService,
-  cardAuthKeyOf,
-  cardAuthKeyPair,
+  cardAuthSecretOf,
   createCardApi,
   createCardClient,
+  pocketArtifact,
   registryArtifact,
   testKycProvider,
   vaultArtifact,
 } from "../src/card/index.js"
-import { Fr as FrValue } from "@aztec-labs/aztec.js/fields"
 
 /** What the harness module gives the run. */
 export type Harness = {
@@ -68,22 +65,19 @@ async function main() {
   if (!harnessPath) throw new Error("Set CARD_E2E_HARNESS to the harness module.")
   const harness: Harness = await (await import(harnessPath)).open()
   try {
-    const authKey = await cardAuthKeyPair(await cardAuthKeyOf(harness.msk, new FrValue(0)))
+    const authKey = await cardAuthSecretOf(harness.msk)
     const api = createCardApi({
-      urls: {
-        card: env("CARD_API_URL", "http://127.0.0.1:23101"),
-        ledger: env("CARD_LEDGER_URL", "http://127.0.0.1:23102"),
-        settler: env("CARD_SETTLER_URL", "http://127.0.0.1:23103"),
-      },
+      urls: { card: env("CARD_API_URL", "http://127.0.0.1:24102") },
       auth: async () => authKey,
     })
     const config = await api.config()
     log(`program config: token ${config.token}, registry ${config.registry}`)
+    const artifacts = { vault: vaultArtifact(), pocket: pocketArtifact() }
     const vaults = new CardVaultService({
       wallet: harness.wallet,
       teeSigner: harness.teeSigner,
       account: harness.account,
-      artifact: vaultArtifact(),
+      artifacts,
       tokenContract: harness.tokenContract,
     })
     await vaults.registerProgram(config, registryArtifact())
@@ -91,7 +85,7 @@ async function main() {
       api,
       vaults,
       config,
-      vaultArtifact: vaultArtifact(),
+      artifacts,
       msk: harness.msk,
       account: harness.account.getAddress(),
       sendToken: (to, amount) => harness.sendToken(to, amount),
@@ -100,22 +94,20 @@ async function main() {
     })
 
     const country = env("CARD_COUNTRY", "GB")
-    if (!(await client.eligibility(country)).eligible)
-      throw new Error(`${country} is not eligible.`)
     await client.apply({ phone: "+447700900000", email: "e2e@example.com", country })
     await until("approval", async () =>
-      (await api.application())?.status === "approved" ? true : undefined,
+      (await client.snapshot()).application?.status === "approved" ? true : undefined,
     )
     log("application approved")
     const card = await client.issueCard()
     log(`card ${card.cardId} issued`)
     const record = await until("the card record", async () =>
-      (await api.cards()).find((c) => c.cardId === card.cardId),
+      (await client.cards()).find((c) => c.cardId === card.cardId),
     )
     const vault = await client.setupVault(record)
     log(`vault ${vault.address} deployed and registered`)
-    await until("the Settler registration", async () =>
-      (await api.cards()).find((c) => c.cardId === card.cardId)?.vault ? true : undefined,
+    await until("the Vault writer to verify the Vault", async () =>
+      (await client.cards()).find((c) => c.cardId === card.cardId)?.vault ? true : undefined,
     )
 
     const fund = BigInt(env("CARD_E2E_FUND", "5000"))

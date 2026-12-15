@@ -42,7 +42,7 @@ export function SimPanel() {
         title={copy.test.refund}
         buttonStyle="secondary"
         onClick={() =>
-          void sim((api) => api.refund({ cardId, ...(txnId ? { txnId } : {}), amount }))
+          void sim((api) => api.refund({ cardId, amount }))
         }
       />
       <PrimaryGradientButton

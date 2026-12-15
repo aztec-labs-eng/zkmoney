@@ -25,6 +25,7 @@ const card = {
   providerLocked: false,
   systemLocked: false,
   vault: null as string | null,
+  vaultPending: false,
   replacedBy: null,
 }
 const snapshot = (over: Partial<CardSnapshot>): CardSnapshot => ({
@@ -54,13 +55,13 @@ const summary: CardSummary = {
 describe("card stage", () => {
   it("follows the application, the card and its vault", () => {
     expect(stageOf(snapshot({}))).toBe("get")
-    expect(stageOf(snapshot({ application: { status: "pending", applicationId: "a" } }))).toBe(
+    expect(stageOf(snapshot({ application: { status: "pending" } }))).toBe(
       "pending",
     )
-    expect(stageOf(snapshot({ application: { status: "declined", applicationId: "a" } }))).toBe(
+    expect(stageOf(snapshot({ application: { status: "declined" } }))).toBe(
       "declined",
     )
-    expect(stageOf(snapshot({ application: { status: "approved", applicationId: "a" } }))).toBe(
+    expect(stageOf(snapshot({ application: { status: "approved" } }))).toBe(
       "setup",
     )
     expect(stageOf(snapshot({ card }))).toBe("setup")
@@ -69,7 +70,7 @@ describe("card stage", () => {
 
   it("marks each setup step", () => {
     const states = (s: CardSnapshot) => setupSteps(s).map((step) => step.state)
-    expect(states(snapshot({ application: { status: "approved", applicationId: "a" } }))).toEqual([
+    expect(states(snapshot({ application: { status: "approved" } }))).toEqual([
       "done",
       "current",
       "todo",
