@@ -100,13 +100,12 @@ export class CardVaultService extends ServiceBase {
     await Contract.deploy(wallet, artifact, [constructorArg(handle.params)], "constructor", {
       publicKeys,
       salt: handle.secrets.salt,
-      deployer: AztecAddress.ZERO,
+      universalDeploy: true,
     } as never).send({
       ...sendOptions,
       additionalScopes: [handle.address],
       skipClassPublication: true,
       skipInstancePublication: true,
-      universalDeploy: true,
     } as never)
   }
 
