@@ -450,9 +450,10 @@ export function withdrawalStepper(
         : withdrawalRecipients(record).viaEscrow && swapEscrowReader
         ? "swapping"
         : "done"
+      // An unwrap pays ETH, which no Transfer log counts: a reader takes what its tips leave.
       const received = recovery
         ? recovery.amount
-        : phase === "done" && l1TxHash
+        : phase === "done" && l1TxHash && !record.executorUnwrap
         ? await reader.receivedIn?.(l1TxHash, record.recipient)
         : undefined
       const payout = record.stablecoinPayout

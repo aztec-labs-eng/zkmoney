@@ -70,7 +70,7 @@ export async function readHoldingDeployment(
 /**
  * Throws `move.routeMismatch` unless the withdrawal pays the manifest's executor and its route pays
  * and calls only the executor's adapters, so a stale or foreign deployment never receives a move.
- * A transfer may also pay `feeJar`, the deployment's fee jar, which takes a bridge-out's fee.
+ * A transfer may also pay `feeJar`, the deployment's fee jar, which takes a withdrawal's protocol fee.
  */
 export function assertRouteOnExecutor(
   withdrawal: { executor: Address; payload: MultiStepPayload },

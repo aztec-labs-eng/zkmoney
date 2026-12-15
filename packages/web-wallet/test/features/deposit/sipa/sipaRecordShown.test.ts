@@ -121,7 +121,8 @@ function sipaAddresses(
   return { store, addresses }
 }
 
-describe("recordShown", () => {
+// The resolver window reads every nonce up to the per-day bound, so a case derives thousands.
+describe("recordShown", { timeout: 30_000 }, () => {
   const resolverKey = secp256k1.ProjectivePoint.BASE.multiply(5n).toAffine()
   const current: ResolverDeployment = {
     ...selfDeployment(TUPLE, IMPLEMENTATION, RECOVERY, [
@@ -176,6 +177,23 @@ describe("recordShown", () => {
     })
   })
 
+  // Nonce 59 is the last a first band leaves to this search, so the count it reports starts at 0.
+  it.each([15, 59])("finds a quiet day's lone name payment at nonce %i", async (nonce) => {
+    const paid = (
+      await createResolverWindow(RESOLVER_SLOTS)(
+        windowKeys(KEYS),
+        [current],
+        [],
+        CHAIN_DAY * DAY_MS,
+      )
+    ).find((c) => c.day === CHAIN_DAY && c.nonce === nonce)!
+    fakeL1(paid.sipaAddress)
+    const { store, addresses } = sipaAddresses(HEAD, async () => [current, earlier])
+
+    expect(await addresses.recordShown(paid.sipaAddress)).toBe(true)
+    expect((await loadRecords(store.view)).map((r) => r.sipaAddress)).toEqual([paid.sipaAddress])
+  })
+
   it("answers false and records nothing for an address on none of the account's sets", async () => {
     const foreign = "0x00000000000000000000000000000000000000bb" as Address
     fakeL1(foreign)
@@ -194,6 +212,113 @@ describe("recordShown", () => {
     })
 
     await expect(addresses.recordShown(foreign)).rejects.toBe(rpcDown)
+    expect(await loadRecords(store.view)).toEqual([])
+  })
+})
+
+describe("searchResolverShown", () => {
+  const resolverKey = secp256k1.ProjectivePoint.BASE.multiply(5n).toAffine()
+  const current: ResolverDeployment = {
+    ...selfDeployment(TUPLE, IMPLEMENTATION, RECOVERY, [
+      { address: TOKEN, symbol: "DAI", decimals: 18 },
+    ])!,
+    resolverPublicKey: { x: resolverKey.x, y: resolverKey.y },
+  }
+  const earlier: ResolverDeployment = {
+    ...current,
+    sipaFactory: "0x00000000000000000000000000000000000000f0",
+    forwardingTable: "0x00000000000000000000000000000000000000fa",
+    implementation: "0x00000000000000000000000000000000000000e0",
+  }
+  const HEAD = BigInt((CHAIN_DAY * DAY_MS + 60_000) / 1000)
+  /** The address the resolver hands out on `deployment` at chain day `day` and daily nonce `nonce`. */
+  const handedOut = async (day: number, nonce: number, deployment = current) => {
+    const slots = { ...RESOLVER_SLOTS, nonce: (slot: number) => nonce + slot, lookahead: 1 }
+    const window = await createResolverWindow(slots)(
+      windowKeys(KEYS),
+      [deployment],
+      [],
+      CHAIN_DAY * DAY_MS,
+    )
+    return window.find((c) => c.day === day)!
+  }
+
+  it("records a name payment past the window on a set the deployment replaced", async () => {
+    const paid = await handedOut(CHAIN_DAY - 1, 60, earlier)
+    fakeL1(paid.sipaAddress)
+    const { store, addresses } = sipaAddresses(HEAD, async () => [earlier, current])
+
+    expect(await addresses.searchResolverShown(paid.sipaAddress, 0)).toBeUndefined()
+    expect(await loadRecords(store.view)).toEqual([
+      expect.objectContaining({
+        sipaAddress: paid.sipaAddress,
+        origin: expect.objectContaining({
+          sipaFactory: earlier.sipaFactory,
+          forwardingTable: earlier.forwardingTable,
+        }),
+      }),
+    ])
+  })
+
+  it("starts past the nonces recordShown reads, and records nonce 60 in the first band", async () => {
+    const paid = await handedOut(CHAIN_DAY, 60)
+    fakeL1(paid.sipaAddress)
+    const { store, addresses } = sipaAddresses(HEAD, async () => [current])
+
+    expect(await addresses.searchResolverShown(paid.sipaAddress, 0)).toBeUndefined()
+    expect(await loadRecords(store.view)).toEqual([
+      expect.objectContaining({
+        sipaAddress: paid.sipaAddress,
+        messageSecret: paid.messageSecret,
+        recipientHash: paid.recipientHash,
+        broadcast: expect.objectContaining({ kind: "deposit", state: "queued" }),
+      }),
+    ])
+  })
+
+  it("records a name payment at daily nonce 999,990 from the band that reaches it", async () => {
+    const paid = await handedOut(CHAIN_DAY - 1, 999_990)
+    fakeL1(paid.sipaAddress)
+    const { store, addresses } = sipaAddresses(HEAD, async () => [current])
+
+    expect(await addresses.searchResolverShown(paid.sipaAddress, 999_985)).toBeUndefined()
+    expect((await loadRecords(store.view)).map((r) => r.sipaAddress)).toEqual([paid.sipaAddress])
+  })
+
+  // One whole band: about a minute of derivation.
+  it(
+    "reports how many addresses of each day it has covered from nonce 0",
+    { timeout: 180_000 },
+    async () => {
+      const foreign = "0x00000000000000000000000000000000000000bb" as Address
+      fakeL1(foreign)
+      const { store, addresses } = sipaAddresses(HEAD, async () => [current])
+
+      // Nonces 0 to 59 are recordShown's, then the 9,216 of each of the deployment's 2 days that fit
+      // one band.
+      expect(await addresses.searchResolverShown(foreign, 0)).toBe(9_276)
+      expect(await loadRecords(store.view)).toEqual([])
+    },
+  )
+
+  it("records nothing, and has no band left, past the last nonce", async () => {
+    const foreign = "0x00000000000000000000000000000000000000bb" as Address
+    fakeL1(foreign)
+    const { store, addresses } = sipaAddresses(HEAD, async () => [current])
+
+    expect(await addresses.searchResolverShown(foreign, 999_995)).toBeUndefined()
+    expect(await loadRecords(store.view)).toEqual([])
+  })
+
+  it("fails, recording nothing, when the resolver's sets cannot be read", async () => {
+    const foreign = "0x00000000000000000000000000000000000000bb" as Address
+    fakeL1(foreign)
+    const rpcDown = new Error("rpc down")
+    const { store, addresses } = sipaAddresses(HEAD, async () => {
+      throw rpcDown
+    })
+
+    await expect(addresses.searchResolverShown(foreign, 0)).rejects.toBe(rpcDown)
     expect(await loadRecords(store.view)).toEqual([])
   })
 })

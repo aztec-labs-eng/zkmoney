@@ -64,6 +64,14 @@ Caveats:
 - The day is the browser's own UTC date, and the timestamp is the hour the API received it, so a browser with a wrong clock can land a ping on another day.
 - Builds before this event send nothing, so counts start with the release that ships it.
 
+## Savings moves
+
+`savings_move_completed` counts the moves into and out of Savings that landed, one event per move. No panel reads it yet.
+
+When it fires. Once, from the device that made the move, in the session that sees it claimed. A failed, recovered or dropped move, a swap between vaults and a move rebuilt from its burn on chain, such as another device's, send nothing. A move claimed before that session began is never sent, whether or not an earlier session sent it, and neither is one claimed while consent is off.
+
+What it carries. It rides the usage stream, so only a consenting device sends it. Its `direction` is `in` or `out`, and its `vault` is `sky` for Sky's savings, whatever its feature id in the deployment, or the vault's holding id, such as `steakhouse-usdc`. It carries no amount: the chain already gives the counts and the volume. A holding id the API's `FORWARDED_PROPS` does not list reaches PostHog without its `vault`.
+
 ## Dashboards
 
 Sixteen dashboards — one per funnel, the signup funnel and its conversion view, acquisition, cross-flow activation, passkey results, backup passkeys, wallet geography, the v5 to v6 upgrade, the marketing site, and the docs site — plus the Health panels. Panels are Trends/Funnel insights over the named events unless a HogQL note says otherwise.

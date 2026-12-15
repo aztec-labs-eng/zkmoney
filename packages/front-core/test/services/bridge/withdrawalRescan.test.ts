@@ -470,6 +470,39 @@ describe("rebuildWithdrawals", () => {
     })
   })
 
+  it("rebuilds an unwrap as a withdrawal to the address its route pays, with its fee", async () => {
+    const store = await newStore()
+    const [unwrap] = EVENTS
+    await rebuildWithdrawals({
+      now: () => Date.now(),
+      networkId: "0xnet",
+      source: makeSource([
+        {
+          ...unwrap!,
+          l1Recipient: EXECUTOR,
+          withdrawalFee: 7n,
+          executorUnwrap: { recipient: RECIPIENT, fee: 7n, nonce: NONCE },
+        },
+      ]),
+      store,
+      tokenSymbol: "WETH",
+      tokenDecimals: 18,
+    })
+
+    const record = (await store.byHash(ESCROW_TX))!
+    expect(record).toMatchObject({
+      recipient: RECIPIENT,
+      relayerTip: TIP.toString(),
+      withdrawalFee: "7",
+      executorUnwrap: { executor: EXECUTOR, nonce: NONCE },
+    })
+    expect(withdrawalRecipients(record)).toEqual({
+      release: EXECUTOR,
+      final: RECIPIENT,
+      viaEscrow: false,
+    })
+  })
+
   it("rebuilds only the burns it keeps", async () => {
     const store = await newStore()
     const created = await rebuildWithdrawals({
@@ -532,5 +565,7 @@ describe("isMoveBurn", () => {
     expect(isMoveBurn({ executor: EXECUTOR, executorBridge: {} as never }, holdings)).toBe(false)
     // The executor of a deployment with no vault is no move's.
     expect(isMoveBurn({ executor: EXECUTOR }, holdings.slice(0, 1))).toBe(false)
+    // A burn the scan read as an unwrap pays the same executor, and is a withdrawal.
+    expect(isMoveBurn({ executor: EXECUTOR, executorUnwrap: {} as never }, holdings)).toBe(false)
   })
 })

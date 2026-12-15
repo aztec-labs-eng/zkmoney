@@ -10,6 +10,7 @@ import {
   SectionHeader,
 } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
+import { investOpen } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
@@ -34,7 +35,7 @@ import {
   useActivityHost,
 } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../parts/format"
-import { SAVINGS_PATH, WALLET_PATH } from "../../shell/navPaths"
+import { INVEST_PATH, SAVINGS_PATH, WALLET_PATH } from "../../shell/navPaths"
 import { fmt } from "../../../lib/fmt"
 import { BalanceHero } from "../BalanceHero/BalanceHero"
 import copy from "./PortfolioScreen.copy"
@@ -64,6 +65,10 @@ function Portfolio() {
   const hidden = useStore(device, (s) => s.hideBalances)
   const { feed } = useActivityHost()
   const totals = useAccountTotals(feed)
+  const { invest: listed = [], investCopy } = session.page.config
+  // A live Invest row names the assets it holds.
+  const investNames = listed.flatMap((id) => investCopy[id]?.name ?? []).join(", ")
+  const investIsOpen = useStore(session.investLine, (line) => investOpen(listed, line))
   const savings = useSavings(session)
   const claimPending = useNameClaimPending(session)
   const apy = selectSavingsRate(savings, feed.arriving.savingsInto)
@@ -131,8 +136,15 @@ function Portfolio() {
                 icon="coins-line"
                 iconTone="brand"
                 title={copy.invest.title}
-                subtitle={copy.invest.subtitle}
-                comingSoon={copy.comingSoon}
+                subtitle={investNames || copy.invest.subtitle}
+                {...(investIsOpen
+                  ? {
+                      value: figure(totals.invest),
+                      valueTestId: "invest-balance",
+                      valueBusy: totals.syncing,
+                      onClick: () => navigate(INVEST_PATH),
+                    }
+                  : { comingSoon: copy.comingSoon })}
               />
             </MenuList>
           </Section>

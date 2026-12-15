@@ -69,6 +69,9 @@ export type AnalyticsEvent =
   | "withdrawal_self_finalized"
   | "withdrawal_swap_executed"
   | "withdrawal_swap_recovered"
+  // ── Savings (wallet-features flows/savings/moveReports.ts) ── One per move into or out of
+  // Savings this device made, once it landed: its `direction` and `vault`, never an amount.
+  | "savings_move_completed"
   // ── SIPA deposit funnel (ULT-502) ── `deposit_address_shown` fires when an address becomes
   // visible (`pooled` separates a landed pool entry from an address still publishing); the resolve
   // pair times the address's resolve and the publish pair the sponsored broadcast behind it. Stage

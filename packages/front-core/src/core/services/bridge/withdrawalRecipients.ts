@@ -5,7 +5,8 @@ import type { WithdrawalRecord } from "./types"
  * Who a withdrawal pays — on chain, and in the end.
  *
  * A direct withdrawal has one answer to both. A swap-on-withdraw has two: the portal releases DAI
- * to a counterfactual escrow, and a later L1 operation swaps and pays the recipient. Every
+ * to a counterfactual escrow, and a later L1 operation swaps and pays the recipient. An unwrap to
+ * ETH has two as well: the portal releases WETH to the executor, which pays the recipient. Every
  * consumer that names an address — the burn, the release-tx lookup, the detail sheet, the
  * self-finalize helper page — has to pick the right one, so the pick is made once here.
  */
@@ -20,7 +21,7 @@ export interface WithdrawalRecipients {
 
 type WithdrawalRecipientFields = Pick<
   WithdrawalRecord,
-  "recipient" | "swapOutput" | "swapEscrow" | "bridgeOut"
+  "recipient" | "swapOutput" | "swapEscrow" | "bridgeOut" | "executorUnwrap"
 >
 
 export function withdrawalRecipients(record: WithdrawalRecipientFields): WithdrawalRecipients {
@@ -30,7 +31,8 @@ export function withdrawalRecipients(record: WithdrawalRecipientFields): Withdra
   // record still has, rather than showing escrow copy over a recipient address.
   const escrow = record.swapOutput ? record.swapEscrow : undefined
   return {
-    release: escrow ?? record.bridgeOut?.executor ?? record.recipient,
+    release:
+      escrow ?? record.bridgeOut?.executor ?? record.executorUnwrap?.executor ?? record.recipient,
     final: record.recipient,
     viaEscrow: escrow !== undefined,
   }

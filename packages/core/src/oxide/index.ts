@@ -42,6 +42,7 @@ export { OxideManifestValidationError } from "./validation.js"
 export * from "./deployment.js"
 export * from "./holdings.js"
 export * from "./profileHoldings.js"
+export * from "./spotHoldings.js"
 export { sipaFactoryFor, sipaGenerationOf, sipaGenerations } from "./sipaGenerations.js"
 
 function isRecord(value: unknown): value is Record<string, unknown> {
