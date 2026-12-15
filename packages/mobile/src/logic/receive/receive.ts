@@ -40,6 +40,32 @@ export function funded(account: WalletAccount | undefined) {
 }
 
 /**
+ * The account has had no money yet, as Accounts' setup card and Receive read it: `unfunded`, or,
+ * for the account a sign-up opened, anything short of `funded`. A new account has had no money,
+ * so its card shows from Accounts' first frame while the reads that prove its $0 still run: its
+ * activity reads in full only once the scan of its history reaches the chain's head.
+ */
+export function noMoneyYet(account: WalletAccount | undefined, signedUp: boolean) {
+  return unfunded(account) || (signedUp && !!account && !funded(account))
+}
+
+/**
+ * The address of the account a sign-up opened, while it shows no money: `held` is the one kept so
+ * far. The page posts the account a sign-up opened while the app's sign-up still runs, before it
+ * replies. It ends once a read shows money, and once the page holds no account, as after a log out
+ * or a page iOS or Android ended, so an account that opens again waits for its reads.
+ */
+export function signedUpAccount(
+  held: string | undefined,
+  account: WalletAccount | undefined,
+  signingUp: boolean,
+): string | undefined {
+  if (!account || funded(account)) return undefined
+  if (signingUp) return account.address
+  return held === account.address ? held : undefined
+}
+
+/**
  * Where the account's deposit on its way stands, if one is: still moving, or added and not yet in
  * the balance. Before the first money, Accounts' setup card follows it.
  */
