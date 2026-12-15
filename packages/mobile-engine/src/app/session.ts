@@ -1,6 +1,7 @@
 // The signed-in account's Session: front-core's stores and the shared Tasks, over the mobile page.
 import { CLAIM_FPC_FUNDING } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
+import { deploymentMultiStepExecutor } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   bridgeInRebuild,
@@ -162,7 +163,7 @@ import {
 } from "@obsidion/sdk"
 import type { WebXmtpEnv } from "@obsidion/front-core/opfs"
 import type { HoldingWords } from "@obsidion/config-client"
-import type { Hex } from "viem"
+import { isAddressEqual, type Address, type Hex } from "viem"
 import type { EngineBalance } from "../protocol"
 import { pageMessaging } from "./messaging"
 import { savingsWork } from "./savings"
@@ -232,14 +233,20 @@ export interface SavingsProfile extends ChainReadsConfig {
   holdingCopy: Readonly<Record<string, HoldingWords>>
 }
 
+/** The investing assets the profile lists, in order. Undefined: the profile lists none. */
+export interface InvestProfile {
+  invest: readonly string[] | undefined
+}
+
 /** The signed-in passkey: its keys pay a sponsored send, and its secret makes a paylink. */
 type MobileAuth = SponsorSession & Pick<WithdrawAuth, "getSecretKey">
 
 /**
  * What a Session reads of `page` beyond front-core's page. Each read builds on its first use.
  * `profile` names and orders the tokens a deposit address takes, the vaults its Savings portals
- * define, and the holdings Savings lists, with each holding's words, as the profile has them. Its
- * `features` are the features document's, which name the bridge whose fills fund a deposit, and
+ * define, the holdings Savings lists, with each holding's words, and the investing assets, as the
+ * profile has them. Its `features` are the features document's, which name the bridge whose fills
+ * fund a deposit, and
  * `featuresUnread` says that document's store could not be reached.
  * `profileRollupVersion` is the profile's rollup, which tells a paylink made on a retired one.
  * `node` is the page's node client, which reads the rollup's slot grid.
@@ -250,6 +257,7 @@ export function mobilePage(
   page: Page,
   profile: Pick<DepositTokensConfig, "assets" | "portals"> &
     SavingsProfile &
+    InvestProfile &
     FillDetectorConfig & { featuresUnread: boolean },
   profileRollupVersion: string,
   node: ReturnType<typeof createNode>,
@@ -299,6 +307,8 @@ export function mobilePage(
       // The page bridges nothing to another chain.
       acrossEscrowFactory: refuse("bridge-out escrow"),
       holdings: reads.holdings,
+      spotHoldings: reads.spotHoldings,
+      spotAssets: reads.spotAssets,
       savingsPrices: reads.savingsPrices,
       holdingPrice: reads.holdingPrice,
       ensName: reads.ensName,
@@ -313,6 +323,17 @@ export function mobilePage(
       paylinkTuple: query<[string], OxideEnvTuple>("paylinkTuple", {
         load: (token) => paylinkTuple({ config, chain: page.chain }, token),
       }),
+      /**
+       * The `MultiStepExecutor` a burn from `tuple` runs a route on, as the web's page chain reads
+       * it: the pinned deployment's, when that deployment lists `tuple`'s portal.
+       */
+      async multiStepExecutor(tuple: OxideEnvTuple) {
+        const { deployment } = await page.chain.oxideDeployment.read()
+        const listed = deployment.bridges.some((bridge) =>
+          isAddressEqual(bridge.portal as Address, tuple.portal as Address),
+        )
+        return listed ? deploymentMultiStepExecutor(deployment.features ?? []) : undefined
+      },
       /** The co-signer of `token`'s deployment, which a burn out of Savings needs. */
       async teeSignerOfToken(token: string) {
         const [bridge, { portal }] = await Promise.all([
@@ -516,6 +537,7 @@ const mobileFront =
       NO_PREVIOUS_MOVE,
       requests,
       derived([contacts.view], selectContactDirectory),
+      core.bugReports.list,
     )
     const transactions = mergedRows([transfers.where("time", { reverse: true }), reads.transfers])
     const { scan, paylinks } = accountScan({
@@ -646,6 +668,7 @@ const mobileFront =
       l1Symbol: async (address) => (await tokenMetadata(page, address)).symbol,
       wake: () => void core.wake(core.withdrawalTracker),
       readExecutor: page.chain.withdrawalExecutorAt,
+      multiStepExecutor: page.chain.multiStepExecutor,
       chain: page.chain,
       // The page bridges no withdrawal to another chain.
       chainName: () => undefined,
