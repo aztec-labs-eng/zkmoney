@@ -319,7 +319,7 @@ describe("openNotifications", () => {
     list.close()
   })
 
-  it("leaves out a contact's split share", async () => {
+  it("leaves out a contact's request, a split share or not, and a payer's word that they paid", async () => {
     const db = openDatabase(memoryBackend())
     const notifications = createNotifications({ db, now: () => NOW })
     const operations = createOperations({ db, now: () => NOW })
@@ -327,7 +327,6 @@ describe("openNotifications", () => {
     const share: PaymentRequest = {
       id: `0x${"12".repeat(32)}`,
       contactTag: "ada",
-      amount: 10,
       asset: "USDC",
       direction: "incoming",
       status: "pending",
@@ -335,6 +334,16 @@ describe("openNotifications", () => {
       amountAtomic: "10000000",
       tokenDecimals: 6,
       splitShare: true,
+    }
+    const asked: PaymentRequest = { ...share, id: `0x${"34".repeat(32)}`, splitShare: undefined }
+    const claimed: PaymentRequest = {
+      ...share,
+      id: `0x${"56".repeat(32)}`,
+      contactTag: "",
+      direction: "outgoing",
+      kind: "link",
+      splitShare: undefined,
+      claimedPaid: { method: 0, at: NOW - 500 },
     }
     const send: OperationRecord = {
       operationId: "send-3",
@@ -346,7 +355,7 @@ describe("openNotifications", () => {
     }
     const sources = {
       ...SOURCES,
-      requests: [share],
+      requests: [share, asked, claimed],
       contactTags: new Set(["ada"]),
       operations: { ended: [send], running: [], records: [send] },
     }
@@ -364,7 +373,16 @@ describe("openNotifications", () => {
       memoryStore<readonly string[] | undefined>([]).readonly,
     )
     const off = list.list.subscribe(() => {})
-    await notifications.observe([{ id: `split-share:${share.id}` }], [], NOW, true)
+    await notifications.observe(
+      [
+        { id: `split-share:${share.id}` },
+        { id: `incoming-request:${asked.id}` },
+        { id: `claimed-paid:${claimed.id}` },
+      ],
+      [],
+      NOW,
+      true,
+    )
     await vi.waitFor(() =>
       expect(list.list.get().items.map(({ id }) => id)).toEqual(["operation:send-3"]),
     )
@@ -480,7 +498,7 @@ describe("a bridge entry on its way", () => {
   it("leads a deposit's words with its figure signed +, as it adds to the balance", () => {
     const record = {
       phase: "sweeping",
-      amount: "5",
+      amountAtomic: (5n * 10n ** 18n).toString(),
       fee: "500000000000000000",
       tokenDecimals: 18,
       tokenAddress: `0x${"cd".repeat(20)}`,

@@ -5,13 +5,13 @@
  * latest render: the share, the link it came from, the proving report and the sheet's close.
  */
 import { formatUnits } from "viem"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   accountKitOf,
   amountBucket,
   lapTimer,
   memoryStore,
   normalizeTag,
+  requestAmountBucket,
   TxInFlightError,
   WalletError,
   type Page,
@@ -42,7 +42,7 @@ export interface SharePayDeps {
     args: Extract<ContactPayArgs, { mode: "send" }>,
     onStage: (stage: PayStage) => void,
   ): Promise<{ txHash?: string; contactUnsaved?: boolean }>
-  /** The wallet token's logo and price, which a send's row keeps. */
+  /** The wallet token's logo, which a send's row keeps. */
   walletAsset: WalletAsset
   /** Where the flow's events and errors go, and how it tells a closed passkey prompt. */
   platform: Pick<WalletPlatform, "telemetry" | "errors" | "passkey">
@@ -61,10 +61,10 @@ export function sharePayFlowDeps(session: ContactSession, walletAsset: WalletAss
   }
 }
 
-/** A share as the flow pays it: a request the account holds, or a share on a split's link. */
+/** A request as the flow pays it: one the account holds, or one on a request's or split's link. */
 export type PayableShare = Pick<
   PaymentRequest,
-  "id" | "contactTag" | "note" | "amountAtomic" | "tokenDecimals"
+  "id" | "contactTag" | "note" | "amountAtomic" | "tokenDecimals" | "splitShare"
 >
 
 /**
@@ -80,17 +80,15 @@ export interface SharePayInputs {
   share: PayableShare
   /** Set for a share opened from its split's link. */
   link?: ShareLink
-  /** Paying the link share adds its requester to the contacts, as the sheet says. */
+  /** Paying adds the requester to the contacts, as the sheet or the request before it says. */
   savesRequester?: boolean
   outcome: ProvingOutcome
   /** Closes the sheet. A send already sent runs on, and the bell carries it. */
   close(): void
 }
 
-/** The share's request bucket, as `requestAmountBucket` reads its dollars. */
 function shareBucket(share: PayableShare): string {
-  const atomic = BigInt(share.amountAtomic ?? 0)
-  return atomic > 0n ? amountBucket(atomic, share.tokenDecimals ?? DEFAULT_DECIMALS) : "any"
+  return requestAmountBucket(BigInt(share.amountAtomic), share.tokenDecimals)
 }
 
 export function openSharePayFlow(deps: SharePayDeps, latest: () => SharePayInputs) {
@@ -132,8 +130,8 @@ export function openSharePayFlow(deps: SharePayDeps, latest: () => SharePayInput
       cancelled = false
       const cancellation = new WalletError("aborted", "Cancelled")
       const elapsed = lapTimer(deps.clock.now)
-      const decimals = share.tokenDecimals ?? DEFAULT_DECIMALS
-      const atomic = BigInt(share.amountAtomic ?? 0)
+      const decimals = share.tokenDecimals
+      const atomic = BigInt(share.amountAtomic)
       try {
         const senderTag = deps.self()
         if (!senderTag) throw new WalletError("contact.unavailable")
@@ -153,7 +151,7 @@ export function openSharePayFlow(deps: SharePayDeps, latest: () => SharePayInput
                   ...(link.requesterPin && { requesterPin: link.requesterPin }),
                 }
               : { id: share.id },
-            ...(link && savesRequester && { saveUnsavedRequester: true }),
+            ...(savesRequester && { saveUnsavedRequester: true }),
             walletAsset: deps.walletAsset,
           },
           (stage) => {

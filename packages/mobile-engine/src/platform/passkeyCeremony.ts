@@ -59,12 +59,10 @@ export function assertionResult(answer: PasskeyAssertion): PasskeyAssertResult {
 /**
  * A new passkey's answer, as passkey-web reads one. The key, the flags and the provider's id come
  * from the attestation object, as the browser ceremony reads them when its accessors fail.
- * `transports` tell a security key from a manager.
  */
 export function registrationResult(
   answer: PasskeyRegistration,
   userHandle: Uint8Array,
-  transports?: string[],
 ): PasskeyCreateResult {
   const authData = authDataFromAttestation(hexToBytes(answer.attestationObject))
   const pubkey = authData && p256FromAuthData(authData)
@@ -82,7 +80,7 @@ export function registrationResult(
     userVerified,
     aaguid: readAaguid(authData),
     attestedAaguid: parseAttestedAaguid(authData),
-    transports,
+    transports: answer.transports,
     userHandle,
   }
 }
@@ -127,8 +125,7 @@ export function nativeCeremony(
       })
       // The passkey exists from here on, so a refusal says so.
       try {
-        // A sign-up's passkey takes none, so its route reads as it always has.
-        return registrationResult(answer, userHandle, backup && answer.transports)
+        return registrationResult(answer, userHandle)
       } catch (e) {
         throw markPasskeyWritten(e)
       }

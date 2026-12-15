@@ -95,11 +95,12 @@ function wordsOf(entry: NotificationEntry, keys?: AddedKeys) {
 /**
  * Whether the app's bell lists an entry. A request link that published is left out (Théo,
  * 2026-12-07). A link that failed to publish stays: it tells the person to share again. A contact's
- * split share is left out too: an owed one lists as a request notice, and the bell lists no paid
- * request.
+ * request, a split share or not, is left out too: an owed one lists as a request notice, and the
+ * bell lists no paid request. So is a payer's word that they paid another way, which the app's
+ * links and requests offer no way to give.
  */
 function listedInBell({ about }: NotificationEntry): boolean {
-  if (about.kind === "splitShare") return false
+  if (about.kind === "incomingRequest" || about.kind === "claimedPaid") return false
   return !(
     about.kind === "operation" &&
     about.record.flow === "request-link" &&
@@ -161,7 +162,7 @@ export function openNotifications(
   adds?: { attempts: ReadonlyStore<readonly string[]>; phoneKeyListed: boolean },
 ): AccountNotifications {
   const shown = memoryStore(false)
-  const flow = openBellFlow({ session, open: shown.readonly, clock }, () => ({}))
+  const flow = openBellFlow({ session, open: shown.readonly, clock }, () => ({ held: false }))
   const stop = new AbortController()
   flow.start(stop.signal)
   const requests = openRequestNotices(asks, asked, session.db)

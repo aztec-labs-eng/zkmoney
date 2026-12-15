@@ -2,6 +2,7 @@ import type { Network } from "@obsidion/core/constants"
 import {
   derived,
   NO_SERVICE,
+  requestMoney,
   serviceStatus,
   type LinkOrigins,
   type Page,
@@ -79,7 +80,7 @@ export function shortRequestLink(
     /** Publishes the link unless the session can't, or it is publishing or published. */
     publish() {
       if (bytes && publishable.get())
-        void session.shortLinks.publish(request.requestId, bytes, request.amount)
+        void session.shortLinks.publish(request.requestId, bytes, requestMoney(request))
     },
   }
 }

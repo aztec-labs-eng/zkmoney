@@ -6,7 +6,7 @@ import type { ReactNode } from "react"
 import { ProvingStage } from "@obsidion/core/types"
 import { selectSipaDeposit } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { Spinner } from "@obsidion/web-ds"
+import { Spinner, TextLink } from "@obsidion/web-ds"
 import { useSession } from "../../../session/session"
 import { broadcastStatus } from "@obsidion/wallet-features/broadcasts/broadcastStatus"
 import copy from "@obsidion/wallet-features/broadcasts/BroadcastStatusRow/BroadcastStatusRow.copy"
@@ -50,18 +50,17 @@ export function BroadcastStatusRow({
       {working && <Spinner size={12} />}
       <span>{line}</span>
       {status === "retrying" && (
-        <button
-          type="button"
-          className="zkm-btn-reset ww-send-to__link"
-          data-testid="broadcast-retry"
+        <TextLink
+          testId="broadcast-retry"
           onClick={() =>
             void sipaDeposits
               .apply(address, { type: "broadcastRetry" })
               .then(() => wake(tasks.sipaBroadcasts))
           }
+          inline
         >
           {copy.retry}
-        </button>
+        </TextLink>
       )}
     </div>
   )

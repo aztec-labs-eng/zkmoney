@@ -5,6 +5,7 @@
  * payments and milestones held by the test.
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
 import {
   createRequests,
   incomingRequestTrim,
@@ -32,7 +33,6 @@ const bytesOf = (text: string) => new TextEncoder().encode(text).length
 const incoming = (n: number, over: Partial<StoredRequest> = {}): StoredRequest => ({
   id: id(n),
   contactTag: "mina",
-  amount: 1,
   asset: "USDC",
   direction: "incoming",
   status: "pending",
@@ -47,7 +47,7 @@ const incoming = (n: number, over: Partial<StoredRequest> = {}): StoredRequest =
 })
 
 /** A request from `tag` with every field at its wire cap, its note in three-byte characters. */
-const large = (n: number, tag = "mina") =>
+const large = (n: number, tag = "m".repeat(MAX_TAG_LENGTH)) =>
   incoming(n, {
     contactTag: tag,
     asset: "S".repeat(16),
@@ -81,7 +81,7 @@ const paying = (n: number): TokenTransaction => ({
 })
 
 /** Writes `rows` straight into storage at `version`, as the build that saved them would have. */
-function preload(backend: MemoryBackend, rows: StoredRequest[], version = "4") {
+function preload(backend: MemoryBackend, rows: StoredRequest[], version = "5") {
   for (const row of rows) backend.entries.set(`${PREFIX}${row.id}`, encodeRecord(row))
   backend.entries.set("acct/meta/requests", version)
 }
@@ -384,7 +384,8 @@ describe("requests store v4 migration", () => {
     expect(await requests.get(id(3))).toEqual({
       id: id(3),
       contactTag: "mina",
-      amount: 0,
+      amountAtomic: "0",
+      tokenDecimals: 6,
       asset: "USDC",
       direction: "incoming",
       status: "declined",

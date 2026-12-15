@@ -12,6 +12,7 @@ import {
   type SipaDeposit,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
+import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
 import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
 import {
   depositAttribution,
@@ -42,7 +43,7 @@ const deposit = (phase: SIPADepositPhase, sweepTxHash?: Hex): SipaDeposit =>
     recipientHash: "0x02",
     recoveryAddress: `0x${"bb".repeat(20)}`,
     l1ChainId: 11155111,
-    amount: "18",
+    amountAtomic: "18000000000000000000",
     tokenSymbol: "DAI",
     phase,
     startTime: 1,
@@ -77,14 +78,18 @@ describe("depositStatus", () => {
     expect(depositStatus(deposit("sweeping", SWEEP_TX)).badge).toBe("pending")
   })
 
-  it("reads Awaiting funds, Receiving, Crediting, then Completed", () => {
-    expect(depositStatus(deposit("resolved")).label).toBe("Awaiting funds")
-    expect(depositStatus({ ...deposit("broadcast"), amount: "0" }).label).toBe("Awaiting funds")
+  it("reads Waiting for deposit, Receiving, Updating balance, then Completed", () => {
+    expect(depositStatus(deposit("resolved")).label).toBe(DEPOSIT_PHASE_COPY.resolved.status)
+    expect(depositStatus({ ...deposit("broadcast"), amountAtomic: "0" }).label).toBe(
+      DEPOSIT_PHASE_COPY.resolved.status,
+    )
     for (const phase of ["funding", "funded", "broadcast", "sweeping"] as const) {
       expect(depositStatus(deposit(phase)).label, phase).toBe("Receiving")
     }
     expect(depositStatus(deposit("sweeping", SWEEP_TX)).label).toBe("Receiving")
-    expect(depositStatus(deposit("pendingClaim")).label).toBe("Crediting")
+    expect(depositStatus(deposit("pendingClaim")).label).toBe(
+      DEPOSIT_PHASE_COPY.pendingClaim.status,
+    )
     expect(depositStatus(deposit("claimed")).label).toBe("Completed")
   })
 })
@@ -107,10 +112,12 @@ describe("depositRowStatusLabel", () => {
   })
 
   it("names where a deposit still moving is, with a badge the row draws", () => {
-    expect(depositRowStatusLabel(deposit("resolved"))).toBe("Awaiting funds")
+    expect(depositRowStatusLabel(deposit("resolved"))).toBe(DEPOSIT_PHASE_COPY.resolved.pill)
     expect(depositRowStatusLabel(deposit("broadcast"))).toBe("Receiving")
     expect(depositRowStatusLabel(deposit("sweeping"))).toBe("Receiving")
-    expect(depositRowStatusLabel(deposit("pendingClaim"))).toBe("Crediting")
+    expect(depositRowStatusLabel(deposit("pendingClaim"))).toBe(
+      DEPOSIT_PHASE_COPY.pendingClaim.pill,
+    )
     for (const phase of DEPOSIT_PHASES) {
       const label = depositRowStatusLabel(deposit(phase))
       if (label) expect(statusBadgeStyle(label), phase).toBeDefined()
@@ -277,7 +284,7 @@ describe("a deposit's detail headline and gross", () => {
     expect(depositGrossFigure(deposit("funded"))).toBe("$18")
     const eth: SipaDeposit = {
       ...deposit("funded"),
-      amount: "0.123456789",
+      amountAtomic: "123456789000000000",
       tokenAddress: "0x0000000000000000000000000000000000000000",
     }
     expect(depositGrossFigure(eth)).toBe("0.123456789 ETH") // debt-check-ignore: a figure, not copy
