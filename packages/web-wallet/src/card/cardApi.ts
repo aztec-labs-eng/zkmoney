@@ -203,9 +203,14 @@ export const toDeclineView = (d: RawDecline): TransactionView => ({
 })
 
 export function createCardApi(deps: CardApiDeps) {
+  // The API refuses a signature that it already saw, and the signing is deterministic, so two equal requests in one
+  // second would collide. Each request takes a later second than the one before (Card API spec, "Auth").
+  let lastTs = 0
   async function call<T>(method: "GET" | "POST", path: string, payload?: unknown): Promise<T> {
     const body = payload === undefined ? "" : JSON.stringify(payload)
-    const header = authHeader(deps.key, method, path, deps.nowSeconds(), body)
+    const ts = Math.max(deps.nowSeconds(), lastTs + 1)
+    lastTs = ts
+    const header = authHeader(deps.key, method, path, ts, body)
     let res: Response
     try {
       res = await deps.fetch(deps.baseUrl + path, {

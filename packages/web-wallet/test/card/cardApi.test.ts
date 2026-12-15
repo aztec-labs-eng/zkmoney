@@ -43,6 +43,15 @@ describe("Card API request signing", () => {
     expect(signingPayload("GET", "/v1/cards", 1, "{}")).not.toEqual(base)
   })
 
+  it("never signs two requests with the same time, so a quick repeat is not a replay", async () => {
+    const { api, calls } = harness({ body: { cards: [] } })
+    await api.cards.list()
+    await api.cards.list()
+    const tsOf = (i: number) =>
+      String((calls[i].init.headers as Record<string, string>)["X-Card-Auth"]).split(".")[1]
+    expect(Number(tsOf(1))).toBeGreaterThan(Number(tsOf(0)))
+  })
+
   it("sends the header on each call and the JSON body only for a body", async () => {
     const { api, calls } = harness({ body: { cards: [] } })
     await api.cards.list()
