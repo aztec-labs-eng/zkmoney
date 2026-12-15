@@ -265,7 +265,7 @@ export function useRequestRow(item: Of<"request">) {
       : role === "outgoingContact"
       ? [
           {
-            title: copy.action.cancel,
+            title: copy.action.cancelRequest,
             onClick: () => host.open({ kind: "cancelRequest", id: request.id }),
           },
           {
@@ -278,7 +278,7 @@ export function useRequestRow(item: Of<"request">) {
         ]
       : [
           {
-            title: copy.action.cancel,
+            title: copy.action.cancelRequest,
             onClick: () => host.open({ kind: "cancelLink", id: request.id }),
           },
           {

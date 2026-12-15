@@ -27,7 +27,7 @@ export function SplitRow({ entry }: { entry: SplitEntry }) {
           : fmt(copy.paidCountAt, { paid: entry.paidCount ?? 0, count: entry.count, time })
       }
       amount={requestAmountText(entry.amount, "+", false).replace(/^\+/, "")}
-      icon="receipt"
+      icon="link"
       onClick={() => navigate(`/splits/${entry.index}`)}
       ariaLabel={rowCopy.aria.split}
     />

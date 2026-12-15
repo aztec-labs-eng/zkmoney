@@ -23,11 +23,11 @@ color, and `words` smaller in the secondary color for an amount that is words, a
 "Any amount".
 
 A row that needs the user, such as a withdrawal to finalize, takes `actions` under it, styled as
-`ActivityListRow`'s. On a desktop, pass the actions as `trailingActions` instead: small capsules
-just before the amount, 8px apart, while the rest of the row still opens the entry. Give a second
-action the neutral style. `trailingActionsPlacement="afterAmount"` moves them after the amount at
-the full button size, for a list whose rows are mostly their actions, as Paylinks' Cancel and Copy
-link. Put a list of rows in a `RowGroup` under a `SectionHeader tone="muted"` date label, with 24px
+`ActivityListRow`'s. On a desktop, pass the actions as `trailingActions` instead: 36px capsules
+just before the amount, 12px apart and 24px clear of it, so the amounts of every row line up at the
+end, as Paper p-D-0 23EU-4 draws Cancel link and Copy link. The rest of the row still opens the
+entry. Give the first action the neutral style and name what it cancels, as "Cancel link" or
+"Cancel request". Put a list of rows in a `RowGroup` under a `SectionHeader tone="muted"` date label, with 24px
 between groups. The row stays clickable but takes no pointer fill; only its action buttons do.
 
 `amountDetail` puts a second, smaller line under the amount in the secondary color, such as its

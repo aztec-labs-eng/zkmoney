@@ -296,7 +296,7 @@ export function SplitScreen() {
               <div className={styles.actions}>
                 <PrimaryGradientButton
                   title={copy.cancel}
-                  buttonStyle="danger"
+                  buttonStyle="secondary"
                   onClick={flow.openCancel}
                 />
                 {phone ? (

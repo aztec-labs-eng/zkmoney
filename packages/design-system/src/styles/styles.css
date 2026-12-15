@@ -1437,13 +1437,6 @@ button.zkm-glass-circle:disabled {
 .zkm-activity-action--neutral {
   background: var(--surface-strong);
 }
-.zkm-activity-action--sm {
-  flex: none;
-  height: auto;
-  padding: var(--space-6) var(--space-14);
-  font-weight: 500;
-  line-height: 1.2;
-}
 .zkm-activity-action:disabled:not([aria-busy]) {
   opacity: 0.5;
 }

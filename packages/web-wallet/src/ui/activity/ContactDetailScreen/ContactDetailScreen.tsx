@@ -450,7 +450,7 @@ function ContactDetail() {
       const state = remindStateOf(m.id, requests.find((r) => r.id === m.id)?.remindedAt)
       return [
         {
-          label: copy.actions.cancel,
+          label: copy.actions.cancelRequest,
           onClick: () => setRequestDetail({ id: m.id, step: "confirm" }),
         },
         {

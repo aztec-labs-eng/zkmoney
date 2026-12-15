@@ -249,7 +249,7 @@ function RequestLinkPage({ request, back }: { request: PaymentRequest; back: () 
               <div className={styles.actions}>
                 <PrimaryGradientButton
                   title={copy.cancel}
-                  buttonStyle="danger"
+                  buttonStyle="secondary"
                   onClick={() => setCancelling(true)}
                 />
                 <PrimaryGradientButton

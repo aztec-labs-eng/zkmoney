@@ -11,6 +11,7 @@ export default {
     pay: "Pay",
     send: "Send",
     cancel: "Cancel",
+    cancelRequest: "Cancel request",
     request: "Request",
     requesting: "Requesting…",
     deposit: "Deposit",

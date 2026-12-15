@@ -96,7 +96,8 @@ export function PaylinkEntry({
     ...(row.creatorAction
       ? [
           {
-            title: row.creatorAction === "reclaim" ? rowCopy.action.reclaim : rowCopy.action.cancel,
+            title:
+              row.creatorAction === "reclaim" ? rowCopy.action.reclaim : rowCopy.action.cancelLink,
             onClick: () => host.linkRecovery(item),
           },
         ]
@@ -123,7 +124,6 @@ export function PaylinkEntry({
       icon="link"
       actions={phone ? actions : []}
       trailingActions={phone ? undefined : actions}
-      trailingActionsPlacement="afterAmount"
       onClick={() => host.open({ kind: "tx", item })}
       ariaLabel={rowCopy.aria.transaction}
     />

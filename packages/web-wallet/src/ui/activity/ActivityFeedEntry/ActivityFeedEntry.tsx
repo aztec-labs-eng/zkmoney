@@ -113,7 +113,7 @@ function Entry({ item, words, type }: { item: FeedItem; words: EntryWords; type:
           ? "in"
           : "out"
       }
-      icon={GLYPH[type]}
+      icon={words.glyph ?? GLYPH[type]}
       leading={words.coin ? <CoinIcon token={{ icon: words.coin }} size={40} /> : undefined}
       badge={
         (recovery ? "recovery" : words.badge?.state) ??
@@ -208,7 +208,6 @@ export function RequestFeedEntry({ item }: { item: Of<"request"> }) {
       }
       actions={compact ? actions : []}
       trailingActions={compact ? undefined : actions}
-      trailingActionsPlacement="afterAmount"
       onClick={open}
       ariaLabel={rowCopy.aria.request}
     />

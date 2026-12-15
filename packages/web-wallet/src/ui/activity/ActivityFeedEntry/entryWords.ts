@@ -71,6 +71,8 @@ export interface EntryWords {
   neutral?: true
   /** A deposit that waits on a manual sweep. */
   sweep?: true
+  /** The tile's glyph where the kind of activity does not give it: a paylink's link. */
+  glyph?: string
   /** The tile's badge where the state alone does not give it: a delayed move's clock. */
   badge?: { state: "waiting"; label: string }
 }
@@ -190,6 +192,7 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
       const sending = item.kind === "tx" && item.pending
       return {
         title: viaLink ? copy.title.paylink : row.counterparty,
+        ...(viaLink && { glyph: "link" }),
         label: sending ? undefined : row.statusLabel,
         note: sending
           ? item.direction === "in"

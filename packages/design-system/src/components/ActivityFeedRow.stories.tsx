@@ -107,7 +107,7 @@ export const TwoActions: Story = {
   },
 }
 
-/** An unclaimed paylink on the Paylinks page: its Cancel and Copy link after the amount. */
+/** An unclaimed paylink on the Paylinks page: its Cancel link and Copy link before the amount. */
 export const PaylinkActions: Story = {
   args: {
     title: "Paylink",
@@ -116,9 +116,8 @@ export const PaylinkActions: Story = {
     icon: "link",
     badge: "waiting",
     badgeLabel: "Unclaimed",
-    trailingActionsPlacement: "afterAmount",
     trailingActions: [
-      { title: "Cancel", actionStyle: "neutral" },
+      { title: "Cancel link", actionStyle: "neutral" },
       { title: "Copy link", actionStyle: "gradient" },
     ],
   },

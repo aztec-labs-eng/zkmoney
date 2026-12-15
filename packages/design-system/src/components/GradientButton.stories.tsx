@@ -33,7 +33,6 @@ export const OneFill: Story = {
           { title: "Decline", onClick: noop },
           { title: "View", actionStyle: "gradient", onClick: noop },
         ]}
-        trailingActionsPlacement="afterAmount"
       />
       <PrimaryGradientButton title="Send" onClick={noop} />
     </div>

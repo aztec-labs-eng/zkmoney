@@ -3622,7 +3622,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: var(--space-14);
+  gap: var(--space-16);
   min-width: 0;
 }
 .zkm-feed-row__line > .zkm-feed-row__main {
@@ -3633,20 +3633,22 @@
   position: absolute;
   inset: 0;
 }
+/* The row's buttons before its amount, as Paper p-D-0 23EU-4: 36px capsules 12px apart, 24px clear
+   of the amount, so the amounts line up at the end of every row. */
 .zkm-feed-row__pills {
   position: relative;
   z-index: 1;
   display: flex;
   flex: none;
-  gap: var(--space-8);
+  gap: var(--space-12);
+  padding-right: var(--space-8);
 }
-.zkm-feed-row__pills--after {
-  margin-left: var(--space-2);
-}
-.zkm-feed-row__pills--after .zkm-activity-action {
+.zkm-feed-row__pills .zkm-activity-action {
   flex: none;
-  padding-inline: var(--space-24);
+  height: 36px;
+  padding-inline: var(--space-16);
   font-weight: 500;
+  line-height: 20px;
 }
 .zkm-feed-row__tile-wrap {
   position: relative;

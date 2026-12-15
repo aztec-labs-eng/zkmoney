@@ -29,26 +29,23 @@ export interface ActivityFeedRowProps {
   badgeLabel?: string
   /** Buttons under the row, for a row that needs the user, such as Recover. */
   actions?: readonly TransactionRowAction[]
-  /** Small buttons just before the amount, in place of `actions` where the row has room. */
-  trailingActions?: readonly TransactionRowAction[]
   /**
-   * "afterAmount" puts `trailingActions` after the amount at the full button size, for a list
-   * whose rows are mostly their actions, as Paylinks' Cancel and Copy link. Default "beforeAmount".
+   * Buttons just before the amount, in place of `actions` where the row has room, so every row's
+   * amount lines up at the end, as Paper p-D-0 23EU-4 draws Cancel link and Copy link.
    */
-  trailingActionsPlacement?: "beforeAmount" | "afterAmount"
+  trailingActions?: readonly TransactionRowAction[]
   onClick?: () => void
   ariaLabel?: string
   testId?: string
 }
 
-function ActionButton({ action, size }: { action: TransactionRowAction; size?: "sm" }) {
+function ActionButton({ action }: { action: TransactionRowAction }) {
   return (
     <button
       type="button"
       className={[
         "zkm-btn-reset zkm-pressable zkm-hover zkm-activity-action",
         action.actionStyle === "gradient" ? "zkm-gradient-button" : "zkm-activity-action--neutral",
-        size && `zkm-activity-action--${size}`,
       ]
         .filter(Boolean)
         .join(" ")}
@@ -75,7 +72,6 @@ export function ActivityFeedRow({
   badgeLabel,
   actions = [],
   trailingActions = [],
-  trailingActionsPlacement = "beforeAmount",
   onClick,
   ariaLabel,
   testId,
@@ -121,22 +117,12 @@ export function ActivityFeedRow({
     )
   return (
     <div className="zkm-feed-row" data-testid={testId}>
-      {trailingActions.length > 0 && trailingActionsPlacement === "afterAmount" ? (
-        <div className="zkm-feed-row__line">
-          {main(lead)}
-          {figure}
-          <span className="zkm-feed-row__pills zkm-feed-row__pills--after">
-            {trailingActions.map((a) => (
-              <ActionButton key={a.title} action={a} />
-            ))}
-          </span>
-        </div>
-      ) : trailingActions.length > 0 ? (
+      {trailingActions.length > 0 ? (
         <div className="zkm-feed-row__line">
           {main(lead)}
           <span className="zkm-feed-row__pills">
             {trailingActions.map((a) => (
-              <ActionButton key={a.title} action={a} size="sm" />
+              <ActionButton key={a.title} action={a} />
             ))}
           </span>
           {figure}
