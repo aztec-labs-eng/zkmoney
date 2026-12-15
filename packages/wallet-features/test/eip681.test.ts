@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest"
-import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "../src/eip681"
+import {
+  buildErc20TransferUri,
+  buildErc20TransferUriWithoutAmount,
+  buildEthTransferUriWithoutAmount,
+} from "../src/eip681"
 
 const TOKEN = `0x${"22".repeat(20)}` as const
 const SIPA = `0x${"aa".repeat(20)}` as const
@@ -12,5 +16,6 @@ describe("eip681", () => {
     expect(buildErc20TransferUriWithoutAmount({ token: TOKEN, chainId: 1, to: SIPA })).toBe(
       `ethereum:${TOKEN}@1/transfer?address=${SIPA}`,
     )
+    expect(buildEthTransferUriWithoutAmount({ chainId: 1, to: SIPA })).toBe(`ethereum:${SIPA}@1`)
   })
 })

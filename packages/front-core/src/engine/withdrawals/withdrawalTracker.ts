@@ -450,11 +450,12 @@ export function withdrawalStepper(
         : withdrawalRecipients(record).viaEscrow && swapEscrowReader
         ? "swapping"
         : "done"
-      // An executor swap pays ETH, which no Transfer log counts: the WETH adapter's unwrap does.
+      // An executor swap pays ETH, which no Transfer log counts: the WETH adapter's unwrap does. An
+      // unwrap pays ETH too, and nothing counts it: a reader takes what its tips leave.
       const ethFrom = record.executorSwap?.wethAdapter
       const received = recovery
         ? recovery.amount
-        : phase === "done" && l1TxHash
+        : phase === "done" && l1TxHash && !record.executorUnwrap
         ? ethFrom
           ? await reader.ethUnwrappedIn?.(l1TxHash, ethFrom)
           : await reader.receivedIn?.(l1TxHash, record.recipient)

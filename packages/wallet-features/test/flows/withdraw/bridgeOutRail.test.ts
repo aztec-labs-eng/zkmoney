@@ -41,7 +41,7 @@ describe("bridgeOutRail", () => {
         deployment: {
           executor: EXECUTOR,
           portal: TUPLE.portal,
-          dai: TUPLE.token,
+          token: TUPLE.token,
           feeJar: at(0x6a),
         },
       },

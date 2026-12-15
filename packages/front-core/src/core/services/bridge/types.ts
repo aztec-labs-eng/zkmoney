@@ -220,6 +220,18 @@ export interface WithdrawalRecord {
     /** The adapter that unwraps the WETH: its WETH `Withdrawal` log counts the ETH the release paid. */
     wethAdapter: Address
   }
+  /**
+   * A withdrawal of wrapped ether as ETH on the deployment's `MultiStepExecutor`: the burn pays
+   * `executor`, whose release unwraps what the tips leave and pays it to `recipient`. A recipient
+   * that refuses ETH reverts the release, and the recovery account can then `recover` the WETH.
+   * No Transfer log counts the ETH, so the record holds no `receivedAmount`: a released unwrap
+   * paid what its tips and fee leave of the burn.
+   */
+  executorUnwrap?: {
+    executor: Address
+    /** What the recovery salt derives from. */
+    nonce: Hex
+  }
 
   /** The vault move a burn funds through the multi-step executor; its move record holds the rest. */
   vaultMove?: {

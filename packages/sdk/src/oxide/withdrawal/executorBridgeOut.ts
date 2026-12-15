@@ -7,7 +7,6 @@
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import type { MultiStepExecutor } from "@obsidion/core/oxide"
 import { WalletError } from "@obsidion/core/errors"
 import { buildMultiStepWithdrawal } from "@obsidion/app-client/executors/multi_step_withdrawal.js"
 import { ACROSS_FILL_DEADLINE_OFFSET } from "@obsidion/app-client/quotes/providers/across.js"
@@ -41,17 +40,8 @@ import { executorAdapter } from "../holdings/holdingDeployment.js"
 import { routeTip, simulateExecutorRoute, type QuoteClient } from "../holdings/moveQuote.js"
 import { MOVE_RECOVERY_CHUNKS } from "../holdings/moveRoute.js"
 import { PAR_TIP_TOKEN, type EthUsdSource } from "../tip/tipQuote.js"
+import type { ExecutorRouteDeployment } from "./executorUnwrap.js"
 import { withdrawalRecoveryChunks } from "./plainWithdrawal.js"
-
-/** What a route on the executor runs on: a bridge-out or a withdrawal as ETH. */
-export interface ExecutorRouteDeployment {
-  executor: MultiStepExecutor
-  /** The bridge's portal, which releases the burn to the executor. */
-  portal: Address
-  dai: Address
-  /** What the protocol fee pays: the manifest's `fees.jar`. */
-  feeJar: Address
-}
 
 /** Where a bridge-out lands and what Across keeps of it. */
 export interface ExecutorBridgeOutTerms {
@@ -177,7 +167,7 @@ export async function quoteExecutorBridgeOut(
     simulateExecutorRoute(
       client,
       { executor: deployment.executor.address as Address },
-      { portal: deployment.portal, token: deployment.dai },
+      { portal: deployment.portal, token: deployment.token },
       // The payload holds the fee's transfer to the fee jar ahead of the route's.
       {
         ...route,
@@ -300,7 +290,7 @@ function compileExecutorBridgeOut(
 ): CompiledRoute {
   const across = acrossBridgeRoute(terms.token, terms.chainId)
   if (!across) throw new Error(`Across has no ${terms.token} route to chain ${terms.chainId}`)
-  const { executor, dai } = deployment
+  const { executor, token: dai } = deployment
   const { makerPsm, curve, across: acrossAdapter } = adapters({
     chainId: 1n,
     configs: {

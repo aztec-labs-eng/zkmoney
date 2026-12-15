@@ -48,6 +48,14 @@ describe("selectAccountTotals", () => {
     expect(totals).toMatchObject({ total: 7n, savings: undefined })
   })
 
+  it.each([
+    { name: "priced", investValue: 4n, total: 11n },
+    { name: "unpriced", investValue: undefined, total: undefined },
+  ])("adds Invest where the account sees an asset: $name", ({ investValue, total }) => {
+    const totals = selectAccountTotals(view(7n), { ...input, investAvailable: true, investValue })
+    expect(totals).toMatchObject({ total, invest: investValue })
+  })
+
   it("is unknown until Main is known", () => {
     expect(selectAccountTotals(view(7n, false), input).total).toBeUndefined()
   })

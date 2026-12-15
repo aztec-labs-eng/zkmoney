@@ -19,6 +19,8 @@ const FIELDS: Record<Field, true> = {
   currentTxAmountCap: true,
   activeWithdrawalExecutor: true,
   holdings: true,
+  spotHoldings: true,
+  spotAssets: true,
   savingsPrice: true,
   savingsPrices: true,
 }

@@ -12,7 +12,7 @@
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { bestEffortSync, isPasskeyRefusal, toFailure, type Failure } from "@obsidion/core/errors"
-import { bridgeUnderlying, type MultiStepExecutor } from "@obsidion/core/oxide"
+import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, Hex, PublicClient } from "viem"
 import { formatUnits } from "viem"
@@ -171,8 +171,8 @@ export interface RescanDeps
   /** Rejects a pass that skipped a burn whose executor it could not read, after rebuilding the rest. */
   strict?: boolean
   readExecutor: ExecutorReads["withdrawalExecutorAt"]
-  /** The `MultiStepExecutor` whose bridge-outs a token's burns may pay. */
-  multiStepExecutor(tuple: OxideEnvTuple): Promise<MultiStepExecutor | undefined>
+  /** The `MultiStepExecutor` whose bridge-outs and unwraps a token's burns may pay. */
+  multiStepExecutor: MultiStepExecutorReads["multiStepExecutor"]
   chain: WithdrawChain
 }
 
@@ -280,7 +280,6 @@ async function rescanToken(
     // The L1 token the burned amounts count, not the L2 token's own symbol.
     deps.l1Symbol(bridgeUnderlying(deployment) as Address),
   ])
-  const multiStepExecutor = executor?.address as Address | undefined
   // Reading the token's events runs its sync, which needs its immutables stored in this PXE.
   await tokenService.getTokenContract()
   const rebuilt = await rebuildWithdrawals({
@@ -294,7 +293,8 @@ async function rescanToken(
           forget()
           throw err
         }),
-      multiStepExecutor,
+      multiStepExecutor: executor?.address as Address | undefined,
+      feeJar: deployment.feeJar as Address | undefined,
       onSighted: deps.onSighted,
     }),
     store: deps.store,
@@ -862,22 +862,31 @@ async function submitSponsoredWithdrawalFlow(
 }
 
 /**
+ * Screens `recipient` at the commit point, before any record or burn exists: oxide's relayer
+ * enforces the same policy at batching time, where a blocked recipient means a burned-but-never-
+ * finalized withdrawal. A screener throw (verdict unknown) also aborts: fail closed. For a swap
+ * or an unwrap the burn pays an escrow or the executor, so this screen on the address the funds
+ * end at is the only meaningful one.
+ */
+export async function assertRecipientAllowed(
+  screener: AddressScreener,
+  recipient: Address,
+  chainId?: number,
+): Promise<void> {
+  const verdict = await screener.screen(recipient, chainId)
+  if (verdict.compliant) return
+  const reason = verdict.reason?.message
+  throw reason
+    ? new WalletError("withdraw.addressRefused", reason, { data: { reason } })
+    : new WalletError("withdraw.addressBlocked")
+}
+
+/**
  * What a sponsored burn to `recipient` settles against, read before any record exists. A
  * bridge-out names `chainId`, the chain its recipient is screened on.
  */
 export async function burnContext(deps: WithdrawKit, recipient: Address, chainId?: number) {
-  // Re-screen at the commit point, before any record or burn exists: oxide's relayer enforces
-  // the same policy at batching time, where a blocked recipient means a burned-but-never-
-  // finalized withdrawal. A screener throw (verdict unknown) also aborts — fail closed. For a
-  // swap withdrawal the burn recipient is a fresh counterfactual escrow, so this screen on the
-  // swap-output recipient is the only meaningful one.
-  const verdict = await deps.screener.screen(recipient, chainId)
-  if (!verdict.compliant) {
-    const reason = verdict.reason?.message
-    throw reason
-      ? new WalletError("withdraw.addressRefused", reason, { data: { reason } })
-      : new WalletError("withdraw.addressBlocked")
-  }
+  await assertRecipientAllowed(deps.screener, recipient, chainId)
 
   const token = await deps.tokenService.fetchTokenInformation()
   const sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
