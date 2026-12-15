@@ -9,8 +9,8 @@ import {
 import { describe, expect, it } from "vitest"
 import { createPasskey, heldPasskey } from "../src/app/passkeyCreation"
 import {
+  isPasskeyUnverified,
   nativeCeremony,
-  PasskeyUnverified,
   recordedCeremony,
 } from "../src/platform/passkeyCeremony"
 import {
@@ -94,7 +94,8 @@ describe("creating a passkey through the app", () => {
   it("ends the creation as the app's refusal when iOS has not verified the passkey domain, with no passkey made", async () => {
     const { posted, ceremony } = app({ create: { refused: "unverified" } })
     const failed = await create(ceremony).catch((e: unknown) => e)
-    expect(failed).toBeInstanceOf(PasskeyUnverified)
+    expect(isPasskeyUnverified(failed)).toBe(true)
+    expect(failed).toMatchObject({ code: "invariant" })
     expect(passkeyWritten(failed)).toBe(false)
     expect(posted.map((p) => p.kind)).toEqual(["create"])
   })
