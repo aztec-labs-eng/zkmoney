@@ -135,7 +135,7 @@ export type PageReadsConfig = Pick<
     features: { across?: AcrossProfile }
     /** Where DefiLlama's coins API answers: the same-origin `/svc/prices` proxy on the web. */
     pricesUrl: string
-    /** Where CoinMarketCap's API answers: the same-origin `/svc/market` proxy, which holds its key. */
+    /** Where CoinMarketCap answers: the same-origin `/svc/market` proxy, which adds the key. */
     marketUrl: string
   }
 

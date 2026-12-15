@@ -49,6 +49,7 @@ const KEPT_ANSWERS = 500;
 // How long a route that keeps answers keeps a failed one, so a throttled upstream is not asked
 // again by every wallet's poll.
 const FAILED_ANSWER_MS = 5_000;
+// Each route's kept answers apart, so reads on one route never push another's out.
 const answers = new Map();
 let bundle = null;
 let bundleAt = 0;
@@ -113,7 +114,9 @@ async function get(route, name, subpath, query, params) {
   }
   const url = `${route.upstream}${subpath}${kept.length ? `?${kept.join("&")}` : ""}`;
   const maxAge = (route.cacheSeconds ?? 0) * 1000;
-  const held = answers.get(url);
+  if (!answers.has(name)) answers.set(name, new Map());
+  const routeAnswers = answers.get(name);
+  const held = routeAnswers.get(url);
   if (held && Date.now() < held.until) return held.answer;
   const headers = injected(route, params);
   if (!headers) return json(503, { error: `${name} upstream credential unavailable` });
@@ -137,8 +140,8 @@ async function get(route, name, subpath, query, params) {
     .catch(() => json(502, { error: `${name} upstream` }));
   const keptFor = answer.statusCode === 200 ? maxAge : Math.min(maxAge, FAILED_ANSWER_MS);
   if (keptFor > 0) {
-    if (answers.size >= KEPT_ANSWERS) answers.delete(answers.keys().next().value);
-    answers.set(url, { until: Date.now() + keptFor, answer });
+    if (routeAnswers.size >= KEPT_ANSWERS) routeAnswers.delete(routeAnswers.keys().next().value);
+    routeAnswers.set(url, { until: Date.now() + keptFor, answer });
   }
   return answer;
 }

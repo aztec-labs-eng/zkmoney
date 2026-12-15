@@ -26,6 +26,7 @@ describe("compactFigure", () => {
     [12_224_000_000n, "122.24M"],
     [1_000_000_000_000_00n, "1.00T"],
     [123_456n, "1.23K"],
+    [99_999_999_999n, "999.99M"],
     [95_025n, "950.25"],
   ])("shows %s hundredths in its largest magnitude, truncated", (figure, shown) => {
     expect(compactFigure(figure)).toBe(shown)
@@ -43,10 +44,12 @@ describe("selectMarketView", () => {
       }),
       "ETH",
     )
-    expect(view?.marketCap).toBe("$211.91B")
-    expect(view?.volume24h).toBe("$13.10B")
-    expect(view?.totalSupply).toContain(compactFigure(12_224_000_000n))
-    expect(view?.totalSupply).toContain("ETH")
+    expect(view).toEqual({
+      marketCap: "$211.91B",
+      volume24h: "$13.10B",
+      fullyDiluted: "$211.91B",
+      totalSupply: "122.24M ETH",
+    })
     expect(selectMarketView(pending, "ETH")).toBeUndefined()
     expect(selectMarketView(failed, "ETH")).toBeUndefined()
   })

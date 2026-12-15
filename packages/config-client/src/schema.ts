@@ -102,9 +102,9 @@ const swapHop = z.strictObject({ fee: z.int().min(1).max(999_999), token: l1Addr
  * An investing asset: `portal`'s token, priced in dollars by `price`. With `base` and
  * `conversion`, it is bought from `base`'s token; without them, it is only deposited and
  * withdrawn. `market` names where its market cap, volume and supply are read; without it, the
- * wallet shows none. `conversion`, `price.kind` and `market.kind` are open, so a kind a later build adds does not fail
- * this parse. The bounds on `path`, `pairs` and `maxSlippageBps` hold for every kind: a kind that
- * needs others carries them under a new key.
+ * wallet shows none. `conversion`, `price.kind` and `market.kind` are open, so a kind a later
+ * build adds does not fail this parse. The bounds on `path`, `pairs` and `maxSlippageBps` hold
+ * for every kind: a kind that needs others carries them under a new key.
  */
 const investPortal = z.strictObject({
   id: featureId,
