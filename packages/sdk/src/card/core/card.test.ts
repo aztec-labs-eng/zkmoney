@@ -1,115 +1,75 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { poseidon2Hash } from "@aztec-labs/foundation/crypto/poseidon"
-import { Schnorr } from "@aztec-labs/foundation/crypto/schnorr"
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { poseidon2Hash as zkpassportPoseidon2 } from "@zkpassport/poseidon2"
 import { describe, expect, it } from "vitest"
 import { createCardApi } from "./api.js"
-import { authText, cardAuthHeader, cardAuthKeyPair } from "./auth.js"
-import {
-  OWNER_DOMAIN,
-  accountIdOf,
-  cardAuthKeyOf,
-  cardCommitmentOf,
-  publicKeyOf,
-  vaultSecretsOf,
-  withdrawMessageOf,
-} from "./keys.js"
+import { authText, cardAuthHeader } from "./auth.js"
+import { cardAuthPublicKeyOf, cardAuthSecretOf, cardHashOf, vaultSecretsOf } from "./keys.js"
 import { centsToBaseUnits, centsToDollars, dollarsToCents } from "./money.js"
-import { summaryOf, transactionRows } from "./summary.js"
 import { sha256Hex } from "./sha256.js"
-import { CardApiError } from "./types.js"
+import { applicationOf, cardRecordsOf, summaryOf, transactionRows } from "./summary.js"
+import { CardApiError, type CardOverview, type OverviewVault } from "./types.js"
 
-// Fixed vectors. Each value comes from running `packages/vault-client/src/keys.ts` of the zkmoney-card repo
-// (c5-signerless-1, commit 3dfab00) with node.
+// Fixed vectors. Each value comes from running `packages/chain/src/keys.ts`, `cardHashOf` and
+// `cardAuthHeader` of `user_api.ts` in the zkmoney-card repo (branch c5-coord) with node.
 const MSK = new Fr(0x1234567890abcdefn)
 const f = (h: string) => Fr.fromString(h)
 
-describe("card keys match the zkmoney-card vault-client", () => {
+describe("card keys match the zkmoney-card chain package", () => {
   it("derives the secrets of Vault 0 and Vault 1", async () => {
     const v0 = await vaultSecretsOf(MSK, 0)
     expect(v0.secretKey).toEqual(
-      f("0x0991e7dd2e7518234d89c702d9aa31cd77e5c44bbd0fd592779328de9632a0df"),
+      f("0x04217c4740002283eef9aed962533e2c551ef698aed7f90df8b7cc159a238395"),
     )
-    expect(v0.salt).toEqual(f("0x28e1965588c0ca6967b08e7405952f88c8bf5bd12001b3db8db4d2c99bc1aecf"))
+    expect(v0.salt).toEqual(f("0x25a5a2f492ef5596d2d03802526be0ec7bbe87dd4228a007946cec7dbcb2bf38"))
     expect(v0.ownerSecret).toEqual(
-      f("0x2b7bec7d5f49edb8feab90d616130cbc9d70f80fe40db801bec31ce2944e13d1"),
+      f("0x05d1688d72cdb83c3d2204a5819f87b66ceb3186c65927ff5c1cfef13154190e"),
     )
     expect(v0.ownerHash).toEqual(
-      f("0x1e8c074fda8a72f774ba23eecd356c488f904da1d84ae875b46836f6bf66759e"),
+      f("0x21ebc21e27d924410975b2d69a2bd9472c123e2a8474eb3196df4e17386e2c2f"),
+    )
+    expect(v0.pocketSecretKey).toEqual(
+      f("0x25cc4be99c14ad0d84a94eddc74666dee8c343719084291c3bc64ea297b41332"),
+    )
+    expect(v0.pocketSalt).toEqual(
+      f("0x28770937e50e4620650e4c905344567996edc83585ccd980c99b28b6488e18b8"),
     )
     const v1 = await vaultSecretsOf(MSK, 1)
     expect(v1.secretKey).toEqual(
-      f("0x0e45e18a4bb1e22275e274424b5c169020774c098265b90992a6f17e5a8df26d"),
+      f("0x117fb9b09ffe9574ddd035cdffa09a2e3b9ad85d4c79c233687cc6b5f350f233"),
     )
     expect(v1.ownerHash).toEqual(
-      f("0x19dd37be8a6cc6770b67c01864d00f79127e9101d76f72f68157992232da61ae"),
+      f("0x0081b0550dd89642cbb737f9124374731da4a8857140041e74c3341ebdc8db9a"),
     )
   })
 
-  it("derives the card auth key, its public key and the account ID", async () => {
-    const key = await cardAuthKeyOf(MSK, new Fr(0))
-    expect(key.toString()).toBe(
-      "0x1e6f05fa21905c7bc711fd9dc21c038ab0042369a891ecae41fb479098c4680b",
+  it("derives the card auth secret and the card hash", async () => {
+    expect(Buffer.from(await cardAuthSecretOf(MSK)).toString("hex")).toBe(
+      "824d606e1df14808d616ac427473b2b4f1b37cec881013402a9edc305bc04b0e",
     )
-    const pub = await publicKeyOf(key)
-    expect(pub.x).toEqual(f("0x02409246e96a322d11f7e1e24922d0be7d642ba49798aea2799995243b2fc757"))
-    expect(pub.y).toEqual(f("0x0685b834ce0ea72f86bddf44033faf48f0845cbf3c74dd6d3f4c1e4ffeb080d9"))
-    expect(await accountIdOf(pub)).toEqual(
-      f("0x1ec1afd2a8157f734cbefc7464f76d7cc8d5cf8bafa900a87345875813a4d02d"),
+    expect(await cardHashOf("card_123")).toEqual(
+      f("0x04b3a4dd3735b7e68e26431013c374b1f4d1af51d03cce2589b1fc42c39da275"),
     )
-  })
-
-  it("hashes the withdrawal message and the card commitment", async () => {
-    const vault = new AztecAddress(new Fr(0xaaan))
-    const to = new AztecAddress(new Fr(0xbbbn))
-    expect(
-      await withdrawMessageOf({ vault, amount: 5000n, to, nonce: new Fr(7), expiry: 1700000000n }),
-    ).toEqual(f("0x18d04277796aa806aa45a35eca663c2750a4b1dfef5878e4bd6b0ac12771c856"))
-    const accountKeyHash = f("0x1ec1afd2a8157f734cbefc7464f76d7cc8d5cf8bafa900a87345875813a4d02d")
-    expect(
-      await cardCommitmentOf({
-        provider: "rain",
-        cardId: "card_123",
-        accountKeyHash,
-        salt: new Fr(9),
-      }),
-    ).toEqual(f("0x262f2dc08012e23f637a4e4e4978011920875413d2baf7b2b41d0f6bc7072f59"))
-  })
-
-  it("agrees with an independent Poseidon2 implementation on the owner hash", async () => {
-    const owner = f("0x2b7bec7d5f49edb8feab90d616130cbc9d70f80fe40db801bec31ce2944e13d1")
-    const ours = await poseidon2Hash([OWNER_DOMAIN, owner])
-    const theirs = zkpassportPoseidon2([OWNER_DOMAIN.toBigInt(), owner.toBigInt()])
-    expect(ours.toBigInt()).toBe(theirs)
-    expect(ours).toEqual(f("0x1e8c074fda8a72f774ba23eecd356c488f904da1d84ae875b46836f6bf66759e"))
   })
 })
 
-describe("CardAuth header", () => {
-  it("signs the method, path, time and body hash, and the signature verifies", async () => {
-    const key = await cardAuthKeyOf(MSK, new Fr(0))
-    const auth = await cardAuthKeyPair(key)
-    const body = JSON.stringify({ a: 1 })
-    const header = await cardAuthHeader(
-      auth,
-      { method: "POST", path: "/v1/cards", body },
-      1700000000,
+describe("X-Card-Auth header", () => {
+  it("matches the header that the zkmoney-card cardAuthHeader makes", async () => {
+    const secret = await cardAuthSecretOf(MSK)
+    expect(cardAuthPublicKeyOf(secret)).toBe(
+      "33fbbb6e74ba2c85f99cfa9003b2f99523a84fc9e3becd3b3dca9dd8f1d41b19",
     )
-    const [scheme, token] = header.split(" ")
-    expect(scheme).toBe("CardAuth")
-    const [x, y, ts, sig] = token!.split(".")
-    expect(ts).toBe("1700000000")
-    expect(Fr.fromString(x!)).toEqual(auth.publicKey.x)
-    expect(Fr.fromString(y!)).toEqual(auth.publicKey.y)
-    expect(sig).toHaveLength(128)
-    const text = authText("POST", "/v1/cards", 1700000000, await sha256Hex(body))
-    const { poseidon2HashBytes } = await import("@aztec-labs/foundation/crypto/poseidon")
-    const digest = await poseidon2HashBytes(Buffer.from(text, "utf8"))
-    const { SchnorrSignature } = await import("@aztec-labs/foundation/crypto/schnorr")
-    const parsed = new SchnorrSignature(Buffer.from(sig!, "hex"))
-    const point = await new Schnorr().computePublicKey(key)
-    expect(await new Schnorr().verifySignature(digest, point, parsed)).toBe(true)
+    expect(
+      await cardAuthHeader(
+        secret,
+        { method: "POST", path: "/v1/cards/issue", body: JSON.stringify({ a: 1 }) },
+        1700000000,
+      ),
+    ).toBe(
+      "33fbbb6e74ba2c85f99cfa9003b2f99523a84fc9e3becd3b3dca9dd8f1d41b19.1700000000.2c98486b86ea461219cfd47436de36cbc595f15466ad9ca2985e737df9500e328abc31f02392f9ec160f5e81e60fd528a09b3cc59c78767ad162c84081cd7a03",
+    )
+  })
+
+  it("covers the method, path, time and body hash", () => {
+    expect(authText("GET", "/v1/overview", 5, "ab")).toBe("GET /v1/overview 5 ab")
   })
 
   it("hashes the empty body with SHA-256", async () => {
@@ -120,111 +80,140 @@ describe("CardAuth header", () => {
 })
 
 describe("Card API client", () => {
-  const key = cardAuthKeyOf(MSK, new Fr(0)).then(cardAuthKeyPair)
-  const urls = { card: "http://c/", ledger: "http://l", settler: "http://s", sim: "http://m" }
+  const urls = { card: "http://c/", sim: "http://m" }
+  const auth = async () => cardAuthSecretOf(MSK)
 
-  it("sends signed requests and parses answers", async () => {
+  it("sends signed requests to the user API and reads the co-signer URL from the config", async () => {
     const seen: { url: string; init: RequestInit }[] = []
     const api = createCardApi({
       urls,
-      auth: () => key,
+      auth,
       now: () => 1700000000,
       fetch: (async (url: string, init: RequestInit) => {
         seen.push({ url, init })
-        return new Response(JSON.stringify({ eligible: true }), { status: 200 })
+        const body = url.endsWith("/v1/config")
+          ? { token: "0x1", batcher: "0x2", registry: "0x3", cosigner: "http://cos/" }
+          : { vault: "0x1" }
+        return new Response(JSON.stringify(body), { status: 200 })
       }) as never,
     })
-    expect(await api.eligibility("GB")).toEqual({ eligible: true })
-    expect(seen[0]!.url).toBe("http://c/v1/eligibility?country=GB")
-    expect((seen[0]!.init.headers as Record<string, string>).authorization).toMatch(/^CardAuth /)
+    await api.config()
+    expect((seen[0]!.init.headers as Record<string, string>)["x-card-auth"]).toBeUndefined()
+    await api.overview()
+    expect(seen[1]!.url).toBe("http://c/v1/overview")
+    expect((seen[1]!.init.headers as Record<string, string>)["x-card-auth"]).toMatch(
+      /^[0-9a-f]{64}\.1700000000\.[0-9a-f]{128}$/,
+    )
+    await api.cosign("500", "0x9")
+    expect(seen[2]!.url).toBe("http://cos/v1/withdrawals/cosign")
+    expect(seen[2]!.init.body).toBe(JSON.stringify({ amount: "500", to: "0x9" }))
   })
 
-  it("turns a 404 on the application into undefined and other refusals into CardApiError", async () => {
-    let status = 404
+  it("turns a refusal into CardApiError", async () => {
     const api = createCardApi({
       urls,
-      auth: () => key,
+      auth,
       fetch: (async () =>
-        new Response(JSON.stringify({ error: status === 404 ? "none" : "exceeds_withdrawable" }), {
-          status,
-        })) as never,
+        new Response(JSON.stringify({ error: "no_session" }), { status: 401 })) as never,
     })
-    expect(await api.application()).toBeUndefined()
-    status = 409
-    await expect(api.withdrawal("0x1", "100", "0x2")).rejects.toMatchObject({
-      status: 409,
-      code: "exceeds_withdrawable",
-    })
-    await expect(api.withdrawal("0x1", "100", "0x2")).rejects.toBeInstanceOf(CardApiError)
+    await expect(api.overview()).rejects.toBeInstanceOf(CardApiError)
+    await expect(api.overview()).rejects.toMatchObject({ status: 401, code: "no_session" })
   })
 
-  it("sends simulator calls with no CardAuth header", async () => {
+  it("sends control calls to the fake provider with no auth header", async () => {
     const seen: RequestInit[] = []
+    const urlsSeen: string[] = []
     const api = createCardApi({
       urls,
-      auth: () => key,
-      fetch: (async (_url: string, init: RequestInit) => {
+      auth,
+      fetch: (async (url: string, init: RequestInit) => {
+        urlsSeen.push(url)
         seen.push(init)
-        return new Response(JSON.stringify({ txnId: "t1", approved: true }), { status: 200 })
+        return new Response(JSON.stringify({ decision: "approved", txnId: "t1" }), { status: 200 })
       }) as never,
     })
     expect(await api.sim.authorize({ cardId: "c", amount: "100" })).toMatchObject({
-      approved: true,
+      decision: "approved",
     })
-    expect((seen[0]!.headers as Record<string, string>).authorization).toBeUndefined()
+    expect(urlsSeen[0]).toBe("http://m/sandbox/authorize")
+    expect((seen[0]!.headers as Record<string, string>)["x-card-auth"]).toBeUndefined()
   })
 })
 
-describe("summary mapping", () => {
-  it("maps cents, holds, pending deposits and pending caps", () => {
-    const summary = summaryOf({
-      balance: "10000",
-      credit: "500",
-      reserved: "1200",
-      owed: "300",
-      withdrawPending: "0",
-      shortfall: "0",
-      spendable: "8000",
-      withdrawable: "7500",
-      pendingDeposits: [{ amount: "2500", availableAt: 1700000600 }],
-      holds: [{ reason: "open_purchase", amount: "1200" }],
-      caps: {
-        perTx: "50000",
-        perDay: "100000",
-        pending: { perTx: "20000", perDay: "40000", appliesAt: "1700086400" },
-      },
-      exit: { amount: "4000", payoutAt: 1700090000 },
-    })
+const vault: OverviewVault = {
+  address: "0xabc",
+  verified: true,
+  spendable: "8000",
+  withdrawable: "7500",
+  depositsPending: "2500",
+  cardCredit: "500",
+  pendingPurchases: "1200",
+  owed: "300",
+  shortfall: "0",
+  caps: { perTxn: "20000", perDay: "40000", appliesAt: "1700086400", oldPerTxn: "50000", oldPerDay: "100000" },
+  exit: { amount: "4000", recordedAt: "1700000000" },
+}
+
+describe("overview mapping", () => {
+  it("maps cents, holds, deposits, pending caps and the exit", () => {
+    const summary = summaryOf(vault, 1700000000)
     expect(summary.availableFunds).toBe(7500n)
     expect(summary.totalSpendable).toBe(8000n)
     expect(summary.pendingPurchases).toBe(1500n)
-    expect(summary.pendingDeposits).toEqual([{ amount: 2500n, availableAt: 1700000600 }])
-    expect(summary.caps.pending).toEqual({ perTx: 20000n, perDay: 40000n, appliesAt: 1700086400 })
-    expect(summary.exit).toEqual({ amount: 4000n, payoutAt: 1700090000 })
+    expect(summary.balance).toBe(9200n)
+    expect(summary.holds).toEqual([{ reason: "open_purchase", amount: 1200n }])
+    expect(summary.pendingDeposits).toEqual([{ amount: 2500n, availableAt: 0 }])
+    expect(summary.caps).toEqual({
+      perTx: 50000n,
+      perDay: 100000n,
+      pending: { perTx: 20000n, perDay: 40000n, appliesAt: 1700086400 },
+    })
+    expect(summary.exit).toEqual({ amount: 4000n, payoutAt: 1700000000 + 25 * 3600 })
   })
 
-  it("orders transactions newest first and keeps decline reasons", () => {
-    const rows = transactionRows([
+  it("shows the new caps once they apply, and no exit when none is open", () => {
+    const summary = summaryOf({ ...vault, exit: { amount: "0", recordedAt: "0" } }, 1700086400)
+    expect(summary.caps).toEqual({ perTx: 20000n, perDay: 40000n })
+    expect(summary.exit).toBeUndefined()
+  })
+
+  it("reads the application status and the card rows", () => {
+    expect(applicationOf(null)).toBeUndefined()
+    expect(applicationOf("received")).toEqual({ status: "pending" })
+    expect(applicationOf("approved")).toEqual({ status: "approved" })
+    const overview: CardOverview = {
+      application: "approved",
+      vault,
+      cards: [
+        { provider_card_id: "card-a-1111", status: "closed", user_locked: false, system_locked: false, provider_locked: false, vault_id: "1", pending_vault_id: null },
+        { provider_card_id: "card-b-2222", status: "active", user_locked: true, system_locked: false, provider_locked: false, vault_id: null, pending_vault_id: "1" },
+      ],
+    }
+    const cards = cardRecordsOf(overview)
+    expect(cards[0]).toMatchObject({ replacedBy: "card-b-2222", vault: "0xabc" })
+    expect(cards[1]).toMatchObject({ replacedBy: null, vault: null, vaultPending: true, userLocked: true, last4: "2222" })
+  })
+
+  it("orders purchases and declines newest first and keeps decline reasons", () => {
+    const rows = transactionRows(
       {
-        txnId: "a",
-        cardId: "c",
-        status: "settled",
-        amount: "100",
-        merchant: { name: "A", category: "x" },
-        authorizedAt: 10,
+        application: "approved",
+        cards: [],
+        vault,
+        transactions: [
+          { provider_txn_id: "a", authorized_at: "10", merchant: "A", mcc: "5411", approved: "100", margin: "0", released: "0", captured: "100", credited: "0", final: true, status: "completed" },
+          { provider_txn_id: "p", authorized_at: "15", merchant: "P", mcc: null, approved: "50", margin: "0", released: "0", captured: "0", credited: "0", final: false, status: "pending" },
+        ],
+        declines: [{ reason: "cap_per_transaction", amount: "200", decided_at: "20", text: "Over the limit." }],
       },
-      {
-        txnId: "b",
-        cardId: "c",
-        status: "declined",
-        amount: "200",
-        merchant: { name: "B", category: "y" },
-        authorizedAt: 20,
-        declineReason: "cap_per_tx",
-      },
+      "c",
+    )
+    expect(rows.map((row) => [row.status, row.amount])).toEqual([
+      ["declined", 200n],
+      ["pending", 50n],
+      ["settled", 100n],
     ])
-    expect(rows.map((row) => row.id)).toEqual(["b", "a"])
-    expect(rows[0]!.declineReason).toBe("cap_per_tx")
+    expect(rows[0]!.declineReason).toBe("cap_per_transaction")
   })
 })
 
