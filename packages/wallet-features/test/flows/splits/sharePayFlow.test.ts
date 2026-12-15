@@ -79,6 +79,7 @@ function world(link?: ShareLink, savesRequester?: boolean) {
     ...(savesRequester !== undefined && { savesRequester }),
     outcome: { start() {}, updateStage() {}, finish() {}, cancel() {} },
     close: () => void closed++,
+    toWallet: () => {},
   }))
   flow.start(new AbortController().signal)
   /** Starts a pay and waits for its send to reach the fake. */

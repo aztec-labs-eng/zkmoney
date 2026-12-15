@@ -118,6 +118,8 @@ export interface ContactPayInputs {
   note: string
   outcome: ProvingOutcome
   navigate: Navigate & ((delta: -1) => void)
+  /** Past the hand-off: where the send's running row shows. */
+  toWallet: () => void
 }
 
 export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPayInputs) {
@@ -241,7 +243,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
     leave() {
       left = true
       latest().outcome.finish()
-      finish()
+      latest().toWallet()
     },
 
     async submit() {

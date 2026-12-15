@@ -85,6 +85,8 @@ export interface SharePayInputs {
   outcome: ProvingOutcome
   /** Closes the sheet. A send already sent runs on, and the bell carries it. */
   close(): void
+  /** Past the hand-off: where the send's running row shows. */
+  toWallet(): void
 }
 
 function shareBucket(share: PayableShare): string {
@@ -117,9 +119,10 @@ export function openSharePayFlow(deps: SharePayDeps, latest: () => SharePayInput
 
     /** The send outlives the sheet: its operation's row reports the end. */
     leave() {
-      const { outcome, close } = latest()
+      const { outcome, close, toWallet } = latest()
       outcome.finish()
       close()
+      toWallet()
     },
 
     async pay() {

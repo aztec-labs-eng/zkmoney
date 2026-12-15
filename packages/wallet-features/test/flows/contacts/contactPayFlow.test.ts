@@ -92,6 +92,7 @@ function world(route: Partial<ContactPayRoute> = {}, over: Partial<ContactPayDep
     },
     navigate: ((to: string | number, options?: { replace?: boolean }) =>
       void went.push(options ? [to, options] : to)) as ContactPayInputs["navigate"],
+    toWallet: () => void went.push("wallet"),
   }
   const flow = openContactPayFlow(deps, () => inputs)
   const shown = new AbortController()
@@ -431,7 +432,7 @@ describe("a submit", () => {
     w.flow.leave()
     paying.reject(new Error("node down"))
     await done
-    expect(w.went).toEqual([["/contacts/alice", { replace: true }]])
+    expect(w.went).toEqual(["wallet"])
     expect(w.reported).toEqual([])
   })
 })

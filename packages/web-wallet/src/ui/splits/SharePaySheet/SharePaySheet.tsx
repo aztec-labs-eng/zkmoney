@@ -44,6 +44,7 @@ import { contactBook } from "../../../session/contacts"
 import { useOpenSession, useSession } from "../../../session/session"
 import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
+import { useToWallet } from "../../operations/OperationHandOff/useToWallet"
 import styles from "./SharePaySheet.module.css"
 
 /**
@@ -116,8 +117,9 @@ function ShareSheet({
 }) {
   const session = useSession()
   const outcome = useProvingOutcome("send")
+  const toWallet = useToWallet()
   const flow = useScreenFlow(
-    { share, ...(link && { link }), savesRequester, outcome, close: onClose },
+    { share, ...(link && { link }), savesRequester, outcome, close: onClose, toWallet },
     (latest) =>
       openSharePayFlow(
         sharePayFlowDeps(session, resolveAssetConstants(session.network).DAI),
