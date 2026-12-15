@@ -109,7 +109,7 @@ export function moveWords(
   { host, vaults }: Pick<WordsContext, "host" | "vaults">,
 ): EntryWords {
   const { move, state } = item
-  const order = host.orderRow(item)
+  const order = item.trade ? host.orderRow(item) : undefined
   if (order)
     return {
       title: order.title,
