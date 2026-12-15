@@ -1,7 +1,7 @@
 // The wallet's sign-in over a passkey's answer, for a device that has never held the account and
 // for a new account this phone holds before its @tag registers. It reads Ethereum and sends nothing.
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
-import { bestEffort, WalletError } from "@obsidion/core/errors"
+import { bestEffort, diagnosticText, WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple, PrfSlot } from "@obsidion/core/types"
 import {
   answeringKey,
@@ -208,7 +208,7 @@ async function backupAccount(
     credentialId: assertion.credentialId,
   }).catch((e: unknown) => {
     if (e instanceof WalletError && e.code === "passkey.envelopeUnopened")
-      throw new WalletError("account.unlockFailed", e.message)
+      throw new WalletError("account.unlockFailed", diagnosticText(e))
     throw e
   })
   const slot = envelopeSlot(parsed.envelope)

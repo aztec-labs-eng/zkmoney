@@ -33,16 +33,18 @@ export const TRANSFER_SCAN_FULL_PASS_MS = 60_000
 const REFRESH_WAIT_MS = 60_000
 
 export interface BalanceReader {
-  readBalanceAssumingSynced(): Promise<bigint>
+  /** The balance at the PXE's current anchor. The scan reads it inside its own lease. */
+  getBalance(): Promise<bigint>
 }
 
 /**
  * The transfer scan, one pass per run: every 5 s while the page is visible, paused while hidden,
  * backing off to a minute while passes fail. A pass held only by events it cannot read yet keeps
  * the 5 s cadence. A pass reads no events while head stands where the last full pass left it, until
- * that pass is a minute old. A wake runs a full pass. After a pass the anchor step held back,
- * `dueMs` names when its read falls due, and the next run comes then at the latest, though no wake
- * does.
+ * that pass is a minute old. A wake runs a full pass. Until `settled` a pass reads at the boot's
+ * anchor: a payment that lands meanwhile shows on the first pass after it. After a pass the anchor
+ * step held back, `dueMs` names when its read falls due, and the next run comes then at the latest,
+ * though no wake does.
  */
 export function transferScanTask<const N extends Needs>(
   needs: N,
@@ -62,7 +64,12 @@ export function transferScanTask<const N extends Needs>(
       // A pass that throws or reads short leaves no full pass behind: the next one reads again.
       last = undefined
       const result = await pass(
-        { signal: ctx.signal, idleAt: fresh ? held.head : undefined, full: ctx.woken },
+        {
+          signal: ctx.signal,
+          idleAt: fresh ? held.head : undefined,
+          full: ctx.woken,
+          holdAnchor: !ctx.reached("settled"),
+        },
         ctx,
       )
       if (result.error !== undefined) throw result.error
@@ -178,10 +185,10 @@ export function transferScan(deps: TransferScanDeps): TransferScan {
         balances[address] = atomic
         readAt[address] = deps.now()
       }
-      stamp(token.metadata.address, await token.readBalanceAssumingSynced(account))
+      stamp(token.metadata.address, await token.getBalance(account))
       // Another token's failed read leaves Main's standing; the next pass reads it again.
       for (const [address, reader] of others) {
-        const atomic = await bestEffort("balance.unread", reader.readBalanceAssumingSynced())
+        const atomic = await bestEffort("balance.unread", reader.getBalance())
         if (atomic !== undefined) stamp(address, atomic)
       }
       return { balances, readAt }
