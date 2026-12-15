@@ -29,7 +29,7 @@ export const copy = {
   backupPasskey: {
     title: "Add a backup passkey",
     both: "On a security key or another password manager. Works on any device.",
-    // Not in the table: for an iPhone that can't use a security key's PRF, below iOS 26.4.
+    // Not in the table: for an iPhone that can't use a security key's PRF, below iOS 26.5.
     manager: "In another password manager. Works on any device.",
   },
   /** Where the backup passkey goes (P1.2). */
