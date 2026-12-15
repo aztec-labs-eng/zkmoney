@@ -1,0 +1,230 @@
+/**
+ * Exports the native transfer-check bundle (`packages/mobile/transfer-check`) to the mobile host
+ * after each PXE sync. It holds the PXE's own tagging secrets, recorded as it syncs, each with the
+ * index of the sender's next payment. The background transfer-check job scans the next 20 tags of
+ * each and moves the index past each one it finds.
+ *
+ * The bundle also holds the bell's transfer copy and each contact's tag by address, so the job's
+ * notification reads as the bell's does. A contact's tag is one the transfer scanner checked in the
+ * registry before it saved the contact. The zero address, a mint, is the faucet.
+ *
+ * For the L1 checks it holds the account's deposit addresses, by the commitment the portal's
+ * `Deposit` names, and each withdrawal still to be released, with the words the bell shows once it
+ * is. A Savings move is a withdrawal here, as its burn's release is in the bell.
+ */
+
+import { BlockNumber } from "@aztec-labs/foundation/branded-types"
+import { chunk } from "@aztec-labs/foundation/collection"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { MAX_RPC_LEN } from "@aztec-labs/stdlib/interfaces/api-limit"
+import { AppTaggingSecretKind, SiloedTag, type PreTag } from "@aztec-labs/stdlib/logs"
+import { bestEffort } from "@obsidion/core/errors"
+import type { PinnedOxideDeployment } from "@obsidion/core/oxide"
+import {
+  LIVE_WITHDRAWAL_PHASES,
+  withdrawalRecipients,
+  type BurnMove,
+  type SipaDeposit,
+  type WithdrawalRecord,
+} from "@obsidion/front-core/headless"
+import { OxideTokenContract, type ObsidionAccount, type ObsidionWallet } from "@obsidion/sdk"
+import { notificationText } from "@obsidion/wallet-features/flows/notifications/notificationText"
+import copy from "@obsidion/wallet-features/notifications/notifications.copy"
+
+/** No tag computed for this long after one: the sync ended. */
+const QUIET_MS = 5_000
+
+export interface TransferCheckDeps {
+  account: ObsidionAccount
+  token: AztecAddress
+  node: ObsidionWallet["node"]
+  pxe: ObsidionWallet["pxe"]
+  nodeUrl: string
+  nodeApiKey?: string
+  decimals: number
+  /** The account's contacts, read at each export. */
+  contacts: () => Promise<readonly { address: string; tag?: string }[]>
+  l1Url: string
+  l1Head: () => Promise<bigint>
+  deployment: () => Promise<PinnedOxideDeployment>
+  /** The account's records, read at each export. */
+  deposits: () => Promise<readonly SipaDeposit[]>
+  withdrawals: () => Promise<readonly WithdrawalRecord[]>
+  moves: () => Promise<readonly (BurnMove & { withdrawalLocalId?: string })[]>
+}
+
+/** The L1 checks' part of the bundle. */
+async function l1Inputs(deps: TransferCheckDeps) {
+  const [head, { deployment, pinned }, deposits, withdrawals, moves] = await Promise.all([
+    deps.l1Head(),
+    deps.deployment(),
+    deps.deposits(),
+    deps.withdrawals(),
+    deps.moves(),
+  ])
+  // ponytail: the bell names a group as one, and ends a bridge-out or a swap after its release, so
+  // the job skips them.
+  const pending = withdrawals.filter(
+    (r) =>
+      r.withdrawalId &&
+      LIVE_WITHDRAWAL_PHASES.has(r.phase) &&
+      !r.intent &&
+      !r.groupId &&
+      !withdrawalRecipients(r).viaEscrow,
+  )
+  // A registration's or a new passkey's address pays something other than the balance.
+  const own = deposits.filter((d) => d.recipientHash && !d.intent && !d.direct)
+  const depositPortal = pinned.portal.toLowerCase()
+  const portals = [
+    ...new Set([
+      ...deployment.bridges.map((b) => b.portal.toLowerCase()),
+      ...pending.flatMap((r) => (r.deployment?.portal ? [r.deployment.portal.toLowerCase()] : [])),
+    ]),
+  ]
+  return {
+    l1Url: deps.l1Url,
+    l1FromBlock: Number(head) + 1,
+    // Deposits read only the account's own token, so each amount is in its decimals.
+    depositPortal: pinned.portal,
+    portals,
+    sipaCommitments: own.map((d) => d.recipientHash),
+    // Swept deposits on the main portal that the L2 cannot claim yet. A spent one settles with no claim.
+    pendingDeposits: own
+      .flatMap((d) => d.pendingSweeps ?? [])
+      .filter(
+        (sweep) => !sweep.spent && (!sweep.portal || sweep.portal.toLowerCase() === depositPortal),
+      )
+      .map(({ messageKey, amount }) => ({ messageKey: messageKey.toLowerCase(), amount })),
+    withdrawals: pending.map((record) => {
+      const move = record.vaultMove && moves.find((m) => m.withdrawalLocalId === record.localId)
+      const words = notificationText({
+        about: {
+          kind: "bridgeEnded",
+          item: { kind: "bridge.withdrawal", record: { ...record, phase: "done" } },
+          outcome: "done",
+          migration: false,
+          ...(move && { move }),
+        },
+      })
+      return { withdrawalId: record.withdrawalId, ...words }
+    }),
+    deposit: { title: copy.bridge.depositComplete, description: copy.bridge.arrived },
+  }
+}
+
+const compute = SiloedTag.compute.bind(SiloedTag)
+
+/**
+ * Exports the bundle of the account just opened after each sync, in the app on either platform.
+ * Returns the stop the account calls as it closes, so no export lands after a sign-out.
+ */
+export function exportTransferChecks(deps: TransferCheckDeps): () => void {
+  const handler =
+    typeof window === "undefined" ? undefined : window.webkit?.messageHandlers?.zkmEngine
+  if (!handler) return () => {}
+  /** Each secret's lowest index the PXE asked for, and its highest index with a log. */
+  const secrets = new Map<string, { lowest: number; highest: number }>()
+  let pending = new Map<string, { preTag: PreTag; tag: SiloedTag }>()
+  let quiet: ReturnType<typeof setTimeout> | undefined
+  let exporting = false
+  let rerun = false
+  let stopped = false
+
+  const runExport = async () => {
+    if (exporting) {
+      rerun = true
+      return
+    }
+    exporting = true
+    try {
+      do {
+        rerun = false
+        await exportBundle()
+      } while (rerun && !stopped && pending.size > 0)
+    } finally {
+      exporting = false
+    }
+  }
+
+  const exportBundle = async () => {
+    // Transfers still export when an L1 read fails.
+    const l1 = bestEffort("unknown", l1Inputs(deps))
+    const probes = [...pending.entries()]
+    pending = new Map()
+    let fromBlock: ReturnType<typeof BlockNumber>
+    let logs: Awaited<ReturnType<ObsidionWallet["node"]["getPrivateLogsByTags"]>>
+    try {
+      // The block after the PXE's synced one, not the node's tip: the sync stops a few blocks
+      // short of the tip, and a handshake or payment in that gap is the job's to find. The lookups
+      // stop before it, so a payment past it never moves its sender's index here.
+      const synced = await deps.pxe.getSyncedBlockHeader()
+      fromBlock = BlockNumber(synced.globalVariables.blockNumber + 1)
+      const batches = chunk(probes, MAX_RPC_LEN).map((batch) =>
+        deps.node.getPrivateLogsByTags({ tags: batch.map(([, p]) => p.tag), toBlock: fromBlock }),
+      )
+      logs = (await Promise.all(batches)).flat()
+    } catch (error) {
+      // Re-queue probes that were not processed so a transient RPC blip does not drop senders.
+      for (const [k, v] of probes) {
+        if (!pending.has(k)) pending.set(k, v)
+      }
+      throw error
+    }
+    probes.forEach(([, { preTag }], i) => {
+      const key = preTag.extendedSecret.secret.toString()
+      const entry = secrets.get(key) ?? { lowest: preTag.index, highest: -1 }
+      entry.lowest = Math.min(entry.lowest, preTag.index)
+      if (logs[i]!.length > 0) entry.highest = Math.max(entry.highest, preTag.index)
+      secrets.set(key, entry)
+    })
+    // A secret with no log yet starts where the PXE starts: past its highest aged index.
+    const senders = [...secrets].map(([secret, { lowest, highest }]) => ({
+      secret,
+      next: highest >= 0 ? highest + 1 : lowest,
+    }))
+    const secret = await deps.account.getEncryptionSecret()
+    const book = (await bestEffort("unknown", deps.contacts())) ?? []
+    const bundle = {
+      nodeUrl: deps.nodeUrl,
+      nodeApiKey: deps.nodeApiKey,
+      tokenAddress: deps.token.toString(),
+      recipient: deps.account.getAddress().toString(),
+      addressSecret: secret.toString(),
+      transferEventSelector: OxideTokenContract.events.Transfer.eventSelector.toString(),
+      decimals: deps.decimals,
+      fromBlock: Number(fromBlock),
+      senders,
+      names: {
+        [AztecAddress.ZERO.toString()]: copy.receive.faucet,
+        ...Object.fromEntries(
+          book.flatMap((c) => (c.tag ? [[c.address.toLowerCase(), c.tag]] : [])),
+        ),
+      },
+      notice: copy.receive,
+      ...(await l1),
+    }
+    if (stopped) return
+    await handler.postMessage({ kind: "transferCheckBundle", body: JSON.stringify(bundle) })
+  }
+
+  // ponytail: wraps stdlib, as the demo does, so the bundle holds exactly the PXE's secrets. The
+  // account opened last replaces the wrapper.
+  const wrapped = async (preTag: PreTag) => {
+    const tag = await compute(preTag)
+    if (stopped) return tag
+    // zk.money sends with unconstrained delivery only, the one kind the check computes tags for.
+    const { app, kind } = preTag.extendedSecret
+    if (app.equals(deps.token) && kind === AppTaggingSecretKind.UNCONSTRAINED) {
+      pending.set(tag.toString(), { preTag, tag })
+      clearTimeout(quiet)
+      quiet = setTimeout(() => void bestEffort("unknown", runExport()), QUIET_MS)
+    }
+    return tag
+  }
+  SiloedTag.compute = wrapped
+  return () => {
+    stopped = true
+    clearTimeout(quiet)
+    if (SiloedTag.compute === wrapped) SiloedTag.compute = compute
+  }
+}
