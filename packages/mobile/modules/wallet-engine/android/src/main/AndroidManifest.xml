@@ -26,5 +26,12 @@
       android:name=".WorkService"
       android:exported="false"
       android:foregroundServiceType="shortService" />
+    <!-- Background transfer-check job in its own `:check` process, which skips React Native
+         startup (plugins/withCheckProcess.js) to stay within tight background memory limits. -->
+    <service
+      android:name=".TransferCheckJob"
+      android:process=":check"
+      android:exported="false"
+      android:permission="android.permission.BIND_JOB_SERVICE" />
   </application>
 </manifest>
