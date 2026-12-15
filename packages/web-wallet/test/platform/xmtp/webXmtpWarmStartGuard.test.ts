@@ -1,18 +1,21 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { deriveBootstrapKey } from "@obsidion/front-core"
-import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   BACKEND,
   BOOTSTRAP_ADDRESS,
+  CAP_ERROR,
   INBOX_ID,
   MSK,
+  MSK_B,
+  build,
   builtInbox,
   constructed,
   create,
   createBackend,
   createThroughBackoff,
   createWith,
+  deleteFile,
   expectNoCapCheck,
   fakeClient,
   fetchInboxStates,
@@ -22,33 +25,22 @@ import {
   installations,
   keyPackagesOf,
   memoryInbox,
+  opfsClose,
+  opfsInit,
   pageNow,
-  resetSdk,
   revokeInstallations,
   stamped,
-  build,
+  useFakeSdk,
 } from "../../support/fakeXmtpSdk"
 
 vi.mock("@xmtp/browser-sdk", async () => (await import("../../support/fakeXmtpSdk")).sdkModule)
 
 import { XMTP_BUILD_RETRY_MS, type WebXmtpClient } from "../../../src/platform/xmtp/WebXmtpClient"
 
-const MSK_B = new Fr(2n)
 /** Where an older build kept the inbox's revoke stamp; the inbox store carries it. */
 const REVOKED_AT_KEY = `xmtp.v2.revokedAt.${INBOX_ID}`
 
-const CAP_ERROR = new Error(
-  "Cannot register a new installation because the InboxID 81e13de9204a0 has already registered 10/10 installations. Please revoke existing installations first.",
-)
-
-beforeEach(() => {
-  resetSdk()
-  vi.spyOn(console, "warn").mockImplementation(() => {})
-})
-
-afterEach(() => {
-  vi.restoreAllMocks()
-})
+useFakeSdk()
 
 describe("WebXmtpClient warm-start registration guard", () => {
   it("cold-starts via Client.create when no inboxId is cached for this account", async () => {
@@ -152,6 +144,77 @@ describe("WebXmtpClient warm-start registration guard", () => {
     expect(revokeInstallations).toHaveBeenCalledTimes(1)
     expect(create).toHaveBeenCalledTimes(1)
     expect(client.isFirstInstallation).toBe(true)
+  })
+})
+
+describe("WebXmtpClient revoked installation", () => {
+  it("deletes the database of an installation the network no longer lists and registers anew", async () => {
+    const revoked = fakeClient({ inboxId: INBOX_ID, listed: false })
+    build.mockResolvedValue(revoked)
+    const fresh = fakeClient({ inboxId: INBOX_ID })
+    create.mockResolvedValue(fresh)
+    inboxWith(installations(10))
+    const client = await createWith(await builtInbox(INBOX_ID))
+    expect(revoked.close).toHaveBeenCalledTimes(1)
+    expect(deleteFile).toHaveBeenCalledWith(`xmtp-local-${INBOX_ID}.db3`)
+    const order = [revoked.close, deleteFile, create].map((fn) => fn.mock.invocationCallOrder[0]!)
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+    expect(revokeInstallations).toHaveBeenCalledTimes(1)
+    expect(fresh.register).toHaveBeenCalledTimes(1)
+    expect(client.isFirstInstallation).toBe(true)
+  })
+
+  it("fails the start and keeps the database when the network cannot list the inbox", async () => {
+    const err = new Error("network down")
+    const cached = fakeClient({ inboxId: INBOX_ID, fetchInboxState: () => Promise.reject(err) })
+    build.mockResolvedValue(cached)
+    await expect(createWith(await builtInbox(INBOX_ID))).rejects.toMatchObject({
+      code: "messaging.failed",
+      cause: err,
+    })
+    expect(cached.close).toHaveBeenCalledTimes(1)
+    expect(deleteFile).not.toHaveBeenCalled()
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it("deletes the database once the closed client lets go of it", async () => {
+    build.mockResolvedValue(fakeClient({ inboxId: INBOX_ID, listed: false }))
+    create.mockResolvedValue(fakeClient({ inboxId: INBOX_ID }))
+    opfsInit.mockRejectedValueOnce(new Error("pool busy")).mockResolvedValue(undefined)
+    const client = await createThroughBackoff(await builtInbox(INBOX_ID))
+    expect(opfsInit).toHaveBeenCalledTimes(2)
+    expect(opfsClose).toHaveBeenCalledTimes(2)
+    expect(deleteFile).toHaveBeenCalledTimes(1)
+    expect(client.isFirstInstallation).toBe(true)
+  })
+
+  it.each([
+    ["it could not delete", () => opfsInit.mockRejectedValue(new Error()), "messaging.failed"],
+    ["not at the path it deletes", () => deleteFile.mockResolvedValue(false), "invariant"],
+  ])("never registers over a database %s", async (_, fail, code) => {
+    build.mockResolvedValue(fakeClient({ inboxId: INBOX_ID, listed: false }))
+    fail()
+    await expect(createThroughBackoff(await builtInbox(INBOX_ID))).rejects.toMatchObject({ code })
+    expect(create).not.toHaveBeenCalled()
+    expectNoCapCheck()
+  })
+
+  it("keeps the database when abandoned during the check", async () => {
+    const ac = new AbortController()
+    const revoked = fakeClient({
+      inboxId: INBOX_ID,
+      fetchInboxState: async () => {
+        ac.abort()
+        return { inboxId: INBOX_ID, installations: [] }
+      },
+    })
+    build.mockResolvedValue(revoked)
+    await expect(createWith(await builtInbox(INBOX_ID), MSK, ac.signal)).rejects.toThrow(
+      "abandoned",
+    )
+    expect(revoked.close).toHaveBeenCalledTimes(1)
+    expect(deleteFile).not.toHaveBeenCalled()
+    expect(create).not.toHaveBeenCalled()
   })
 })
 

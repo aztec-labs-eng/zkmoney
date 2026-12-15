@@ -1,4 +1,4 @@
-import { expect, vi } from "vitest"
+import { afterEach, beforeEach, expect, vi } from "vitest"
 import {
   createClock,
   createXmtpInbox,
@@ -11,9 +11,8 @@ import {
 import { Fr } from "@aztec-labs/aztec.js/fields"
 
 /**
- * A fake `@xmtp/browser-sdk` for WebXmtpClient's tests, with what they build from it. A test file
- * mocks the SDK with `vi.mock("@xmtp/browser-sdk", async () => (await import(<this file>)).sdkModule)`
- * and calls `resetSdk` before each test.
+ * A fake `@xmtp/browser-sdk` for WebXmtpClient's tests, with what they build from it. The test
+ * file mocks the SDK with `sdkModule` and calls `useFakeSdk` once.
  */
 
 export const build = vi.fn()
@@ -62,9 +61,14 @@ export const sdkModule = {
 }
 
 export const MSK = new Fr(0x1d2e6d495f21b28eb37e21e0dbbbd45dc18ed2eb2785be076d1c1d18c9c0efbbn)
+export const MSK_B = new Fr(2n)
 export const BOOTSTRAP_ADDRESS = deriveBootstrapKey(MSK).address
 export const BACKEND = { kind: "backend" }
 export const INBOX_ID = "inbox-full"
+
+export const CAP_ERROR = new Error(
+  "Cannot register a new installation because the InboxID 81e13de9204a0 has already registered 10/10 installations. Please revoke existing installations first.",
+)
 
 /** The account's XMTP inbox store over a memory database holding `legacy` keys. */
 export function memoryInbox(legacy: Record<string, string> = {}): XmtpInbox {
@@ -178,8 +182,18 @@ export function expectNoCapCheck() {
   expect(revokeInstallations).not.toHaveBeenCalled()
 }
 
-/** Resets every fake to an empty network that answers each call. */
-export function resetSdk() {
+/** Before each test, resets every fake to an empty network that answers each call. */
+export function useFakeSdk() {
+  beforeEach(() => {
+    resetSdk()
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+}
+
+function resetSdk() {
   for (const mock of [
     build,
     create,
