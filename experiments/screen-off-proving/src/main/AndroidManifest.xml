@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+
+  <application android:label="Screen-off probe">
+    <!-- Shown over the lock screen, so run.sh can start a run after it wakes the phone. -->
+    <activity
+      android:name=".ProbeActivity"
+      android:exported="true"
+      android:launchMode="singleTask"
+      android:showWhenLocked="true">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity>
+
+    <!-- The wallet's WorkService type (WorkService.kt). -->
+    <service
+      android:name=".KeepService"
+      android:exported="false"
+      android:foregroundServiceType="shortService" />
+  </application>
+</manifest>
