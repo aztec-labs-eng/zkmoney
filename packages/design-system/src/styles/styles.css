@@ -854,10 +854,18 @@ button.zkm-glass-circle:disabled {
     var(--brand-disabled-base);
   color: var(--brand-disabled-text);
 }
+/* Paper p-Q-5 a2L6E: a flat dark red capsule with a pink label, no edge. */
 .zkm-primary-btn--danger {
-  background: color-mix(in srgb, var(--accent-pink) 5%, transparent);
-  box-shadow: inset 0 0 0 1px var(--border-hairline);
+  background: var(--surface-pink);
+  box-shadow: none;
   color: var(--accent-pink);
+}
+/* Two buttons side by side and equally wide, the safe choice first, as a confirm sheet's Keep and
+   Cancel request. */
+.zkm-btn-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-12);
 }
 /* After the base disabled rule, so the label keeps its color and only the opacity dims it. */
 .zkm-primary-btn--plain {

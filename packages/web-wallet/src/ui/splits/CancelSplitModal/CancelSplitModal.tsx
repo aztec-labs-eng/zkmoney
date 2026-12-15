@@ -25,18 +25,20 @@ export function CancelSplitModal({
       <div className={styles.body}>
         <p className={styles.text}>{copy.cancelWarning}</p>
         {failure && <span className="ww-receive__error">{failure}</span>}
-        <PrimaryGradientButton
-          title={copy.cancel}
-          buttonStyle="danger"
-          isLoading={busy}
-          onClick={onCancel}
-        />
-        <PrimaryGradientButton
-          title={copy.keep}
-          buttonStyle="secondary"
-          isDisabled={busy}
-          onClick={onClose}
-        />
+        <div className="zkm-btn-pair">
+          <PrimaryGradientButton
+            title={copy.keep}
+            buttonStyle="secondary"
+            isDisabled={busy}
+            onClick={onClose}
+          />
+          <PrimaryGradientButton
+            title={copy.cancel}
+            buttonStyle="danger"
+            isLoading={busy}
+            onClick={onCancel}
+          />
+        </div>
       </div>
     </Modal>
   )

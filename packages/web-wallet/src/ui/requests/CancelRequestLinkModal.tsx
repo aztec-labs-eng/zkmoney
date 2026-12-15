@@ -58,18 +58,20 @@ export function CancelRequestLinkModal({
             <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
               {copy.warning}
             </p>
-            <PrimaryGradientButton
-              title={busy ? copy.cancelling : copy.cancel}
-              buttonStyle="danger"
-              isLoading={busy}
-              onClick={() => void cancel()}
-            />
-            <PrimaryGradientButton
-              title={copy.keep}
-              buttonStyle="secondary"
-              isDisabled={busy}
-              onClick={onClose}
-            />
+            <div className="zkm-btn-pair">
+              <PrimaryGradientButton
+                title={copy.keep}
+                buttonStyle="secondary"
+                isDisabled={busy}
+                onClick={onClose}
+              />
+              <PrimaryGradientButton
+                title={busy ? copy.cancelling : copy.cancel}
+                buttonStyle="danger"
+                isLoading={busy}
+                onClick={() => void cancel()}
+              />
+            </div>
           </>
         )}
       </div>

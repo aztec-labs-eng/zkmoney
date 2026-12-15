@@ -62,14 +62,12 @@ export function CancelRequestConfirmModal({
           <img src={cancelArt} alt="" width={139} height={140} />
           <span className={styles.cancelConfirmTitle}>{copy.cancel.title}</span>
         </div>
-        <button
-          type="button"
-          className={`zkm-btn-reset zkm-pressable ${styles.dangerBtn}`}
-          disabled={busy}
+        <PrimaryGradientButton
+          title={busy ? copy.cancel.cancelling : copy.cancel.action}
+          buttonStyle="danger"
+          isDisabled={busy}
           onClick={onConfirm}
-        >
-          {busy ? copy.cancel.cancelling : copy.cancel.action}
-        </button>
+        />
       </div>
     </Modal>
   )
@@ -253,13 +251,11 @@ export function RequestDetailModal({
         </div>
       )}
       {row.direction === "outgoing" && row.status === "pending" && !onRemind && (
-        <button
-          type="button"
-          className={`zkm-btn-reset zkm-pressable ${styles.dangerBtn}`}
+        <PrimaryGradientButton
+          title={copy.cancel.action}
+          buttonStyle="danger"
           onClick={flow.confirm}
-        >
-          {copy.cancel.action}
-        </button>
+        />
       )}
     </Modal>,
   )
