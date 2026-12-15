@@ -33,7 +33,7 @@ See [internal-docs/mobile/transfer-check.md](../../../internal-docs/mobile/trans
 
 3. Build and install the Android app as usual (`packages/mobile/scripts/bootstrap.sh <env> --android`).
 
-When the app leaves the screen, `TransferCheckJob` runs in an isolated `:check` process (skipping React Native startup via `plugins/withCheckProcess.js`) and posts notifications on the `Activity` channel (`zkm-activity`). Follow logs with `adb logcat -s WalletTransferCheck:I`.
+When the app leaves the screen, `TransferCheckJob` runs a minute later in an isolated `:check` process (skipping React Native startup via `plugins/withCheckProcess.js`) and again at the pace Settings' "Check for payments" picked (every 20 minutes, every hour, or every 3 hours; every hour by default), posting notifications on the `Activity` channel (`zkm-activity`). Follow logs with `adb logcat -s WalletTransferCheck:I`.
 
 ## Run the parity test
 

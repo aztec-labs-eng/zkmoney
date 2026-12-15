@@ -11,6 +11,7 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
+import android.os.PersistableBundle
 import android.os.Process
 import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
@@ -107,7 +108,7 @@ class TransferCheckJob : JobService() {
     val started = SystemClock.elapsedRealtime()
     val checked = TransferCheck.run(applicationContext, started - Process.getStartElapsedRealtime())
     if (checked && !onScreen()) {
-      TransferCheck.scheduleNext(applicationContext, SystemClock.elapsedRealtime() - started, params.jobId)
+      TransferCheck.scheduleNext(applicationContext, SystemClock.elapsedRealtime() - started, params)
     }
   }
 
@@ -130,21 +131,32 @@ internal object TransferCheck {
   private const val JOB_A = 0x5a4b5301
   private const val JOB_B = 0x5a4b5302
   private const val DELAY_MS = 60_000L
-  private const val REPEAT_MS = 5 * 60_000L
+  /** Where Settings' "Check for payments" pace is kept, and the job extra that carries it. */
+  private const val EVERY = "transferCheck.everyMinutes"
+  private const val DEFAULT_EVERY_MINUTES = 60
 
   private const val BUNDLE = "transfer-check-bundle"
   private const val SEEN_FILE = "transfer-check-seen"
+
+  /** How often a run starts while the app stays away, in minutes, as Settings picked. Each run books the next. */
+  fun every(context: Context): Int = walletPreferences(context).getInt(EVERY, DEFAULT_EVERY_MINUTES)
+
+  /** Keeps Settings' choice. The app's next leave starts a chain at the new pace. */
+  fun setEvery(context: Context, minutes: Int) {
+    walletPreferences(context).edit().putInt(EVERY, minutes).apply()
+  }
 
   /** The app left the screen: books the first run a minute later if a bundle is stored. */
   fun schedule(context: Context) {
     if (!TransferCheckStore.hasBundle(context, BUNDLE)) return
     context.getSystemService(JobScheduler::class.java).cancel(JOB_B)
-    enqueue(context, DELAY_MS, JOB_A)
+    enqueue(context, DELAY_MS, JOB_A, every(context))
   }
 
-  /** Books the next run after `ranId` took `ranMs` with the app still away. */
-  fun scheduleNext(context: Context, ranMs: Long, ranId: Int) {
-    enqueue(context, maxOf(0L, REPEAT_MS - ranMs), if (ranId == JOB_A) JOB_B else JOB_A)
+  /** Books the next run after `ran` took `ranMs` with the app still away. */
+  fun scheduleNext(context: Context, ranMs: Long, ran: JobParameters) {
+    val minutes = ran.extras.getInt(EVERY, DEFAULT_EVERY_MINUTES)
+    enqueue(context, maxOf(0L, minutes * 60_000L - ranMs), if (ran.jobId == JOB_A) JOB_B else JOB_A, minutes)
   }
 
   /** Cancels any pending transfer-check jobs. */
@@ -165,10 +177,12 @@ internal object TransferCheck {
    * Books a JobScheduler job with `NETWORK_TYPE_ANY`, which lifts Android's background network
    * restriction (`APP_BACKGROUND`) while the job runs.
    */
-  private fun enqueue(context: Context, delayMs: Long, id: Int) {
+  private fun enqueue(context: Context, delayMs: Long, id: Int, everyMinutes: Int) {
     val job = JobInfo.Builder(id, ComponentName(context, TransferCheckJob::class.java))
       .setMinimumLatency(delayMs)
       .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+      // The interval rides down the chain: the `:check` process can't read the app's preferences fresh.
+      .setExtras(PersistableBundle().apply { putInt(EVERY, everyMinutes) })
       .build()
     context.getSystemService(JobScheduler::class.java).schedule(job)
     Log.i(TRANSFER_TAG, "[transfer-check] job scheduled in ${delayMs / 1000}s")

@@ -237,6 +237,17 @@ class WalletEngineModule : Module() {
       AppearanceChoice.apply(context, json)
     }
 
+    /** How often the background job checks for payments, in minutes, as Settings picked. */
+    Function("checkEvery") {
+      TransferCheck.every(context)
+    }
+
+    /** Keeps how often the background job checks, from the app's next leave. */
+    Function("setCheckEvery") { minutes: Int ->
+      if (minutes !in 1..1440) throw EngineException("WalletEngineRefused", "The check interval must be 1 to 1440 minutes.")
+      TransferCheck.setEvery(context, minutes)
+    }
+
     /** The pace the app learned of each payment's steps, as the app wrote it in JSON, or null. */
     Function("workPace") {
       walletPreferences(context).getString(WORK_PACE, null)

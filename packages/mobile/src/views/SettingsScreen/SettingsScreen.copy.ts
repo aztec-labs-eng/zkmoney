@@ -16,6 +16,11 @@ export const copy = {
     android:
       "Shows a payment's progress in a notification while you're away from zk.money. Your phone's settings keep this choice.",
   },
+  /** How often the phone checks for payments while the app is away. */
+  checkEvery: "Check for payments",
+  checkEveryChoices: { 20: "Every 20 minutes", 60: "Every hour", 180: "Every 3 hours" },
+  checkEveryNote:
+    "How often your phone checks for payments, deposits and withdrawals while zk.money is in the background. Checking more often uses more battery. Your phone may still check less often.",
   privacy: "Privacy",
   hideBalance: "Hide balance",
   usageData: "Share usage data",
