@@ -7,7 +7,6 @@ import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/u
 import { useOpenDeposit } from "../../registration/useOpenDeposit"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { MoveFundsSheet } from "../../savings/MoveFundsSheet/MoveFundsSheet"
-import { useSavings } from "@obsidion/wallet-features/flows/savings/useSavings"
 import { useSession } from "../../../session/session"
 import { useDemoMode } from "../../../dev/demoFlag"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
@@ -21,7 +20,7 @@ const splitCents = (text: string) => {
 
 /**
  * The balance hero with the wallet's actions, shared by Accounts and Wallet: Deposit, Request,
- * Send, Move and Withdraw, without Request on a phone, and Move only where a move can happen.
+ * Send, Move and Withdraw, without Request on a phone.
  */
 export function BalanceHero(props: {
   figure: string
@@ -42,7 +41,6 @@ export function BalanceHero(props: {
     openActionGuard,
   ).press
   const openDeposit = useOpenDeposit()
-  const savings = useSavings(session)
   const phone = usePhoneLayout()
   const [moving, setMoving] = useState(false)
 
@@ -66,15 +64,11 @@ export function BalanceHero(props: {
       icon: "arrow-right-up-line",
       onClick: () => guard("send", () => navigate("/send")),
     },
-    ...(savings.available
-      ? [
-          {
-            title: copy.actions.move,
-            icon: "arrow-left-right-fill",
-            onClick: () => guard("savings", () => setMoving(true)),
-          },
-        ]
-      : []),
+    {
+      title: copy.actions.move,
+      icon: "arrow-left-right-fill",
+      onClick: () => guard("savings", () => setMoving(true)),
+    },
     {
       title: copy.actions.withdraw,
       icon: "expand-right-line",

@@ -485,6 +485,19 @@ export function MoveFundsSheet({
       />
     )
   }
+  // Savings' side before its vault is read: the move waits on it, and the sheet opens anyway.
+  const savingsPending = (
+    <MoveSide
+      side="to"
+      label={copy.to}
+      icon={<AccountIcon icon="line-chart-line" />}
+      title={copy.savings}
+      ring
+      items={[]}
+      selected={undefined}
+      onPick={() => {}}
+    />
+  )
   const fromCard =
     direction === "in"
       ? walletSide("from", [walletItem, ...outRows.map(toRow)], (id) => {
@@ -499,11 +512,12 @@ export function MoveFundsSheet({
         )
   const toCard =
     direction === "in"
-      ? row &&
-        vaultSide("to", row, inRows.map(toRow), (id) => {
-          setChosen(id)
-          setMaxed(false)
-        })
+      ? row
+        ? vaultSide("to", row, inRows.map(toRow), (id) => {
+            setChosen(id)
+            setMaxed(false)
+          })
+        : savingsPending
       : intoRow
       ? vaultSide("to", intoRow, [walletItem, ...destinations.map(toRow)], pickDestination)
       : walletSide("to", [walletItem, ...destinations.map(toRow)], pickDestination)
@@ -535,7 +549,10 @@ export function MoveFundsSheet({
   const eta = live ? etaPhrase(live.seconds) : copy.fallbackEta
   const arrival =
     landing?.rate === undefined
-      ? fmt(copy.arrives.plain, { account: landing ? vaultName(landing) : copy.main, eta })
+      ? fmt(copy.arrives.plain, {
+          account: landing ? vaultName(landing) : direction === "in" ? copy.savings : copy.main,
+          eta,
+        })
       : fmt(copy.arrives.earning, {
           account: direction === "in" ? copy.savings : vaultName(landing),
           eta,
@@ -588,7 +605,13 @@ export function MoveFundsSheet({
               <span>{copy.amountLabel}</span>
               <span>
                 {copy.available}{" "}
-                <b>{available === undefined ? copy.noFigure : usdAtomicFloor(available)}</b>
+                <b>
+                  {available !== undefined
+                    ? usdAtomicFloor(available)
+                    : wallet.readThisSession && savings.hydrated
+                    ? copy.noFigure
+                    : loading(usdAtomicFloor(0n))}
+                </b>
               </span>
             </span>
             <label
