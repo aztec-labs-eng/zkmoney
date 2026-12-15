@@ -28,7 +28,7 @@ export default {
     receives: "{account} receives",
     shares: "Shares",
     aztecTx: "Aztec ID",
-    releaseTx: "Release ID",
+    releaseTx: "Ethereum ID",
     escrow: "Escrow",
     recoveryTx: "Recovery ID",
   },
