@@ -1,4 +1,4 @@
-import { bestEffort, WalletError } from "@obsidion/core/errors"
+import { bestEffort, diagnosticText, WalletError } from "@obsidion/core/errors"
 import type { Eip1193 } from "@obsidion/front-core/headless"
 import type { EngineState, KeptAccount, PasskeySignature } from "../protocol"
 
@@ -166,7 +166,7 @@ export function nativeL1(scope: WebKitScope): Eip1193 | undefined {
     async request({ method, params }) {
       const body = JSON.stringify({ method, params })
       const reply = JSON.parse(String(await handler.postMessage({ kind: "l1", body }))) as L1Reply
-      if ("error" in reply) throw Object.assign(new Error(reply.error.message), reply.error)
+      if ("error" in reply) throw Object.assign(new Error(diagnosticText(reply.error)), reply.error)
       return reply.result
     },
   }
