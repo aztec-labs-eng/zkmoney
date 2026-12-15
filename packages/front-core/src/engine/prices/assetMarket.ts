@@ -8,6 +8,9 @@ import type { Query, QueryFactory } from "../runtime/query"
  */
 const MARKET_REFRESH_MS = 6 * 60 * 60_000
 
+/** How soon a failed read is tried again, so a passing error does not hide the figures for hours. */
+const MARKET_RETRY = { baseMs: 5_000, maxMs: 5 * 60_000 }
+
 /** A market figure is a whole number of hundredths: of a dollar, or of a token for a supply. */
 export const MARKET_FIGURE_DECIMALS = 2
 
@@ -84,5 +87,5 @@ export function coinmarketcapMarket(
 export type AssetMarkets = Query<[id: number], AssetMarket>
 
 export function assetMarkets(query: QueryFactory, read: AssetMarketRead): AssetMarkets {
-  return query("assetMarket", { load: read, poll: MARKET_REFRESH_MS })
+  return query("assetMarket", { load: read, poll: MARKET_REFRESH_MS, retry: MARKET_RETRY })
 }
