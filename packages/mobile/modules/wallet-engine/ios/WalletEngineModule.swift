@@ -110,7 +110,10 @@ public final class WalletEngineModule: Module {
     /// account's, so it goes with that account.
     Function("forgetRememberedAccount") { (credentialId: String) in
       let remembered = RememberedAccount.read()
-      if remembered.first?.credentialId == credentialId { try? KeptAccount.shared.forget() }
+      if remembered.first?.credentialId == credentialId {
+        Task { @MainActor in TransferCheck.delete() }
+        try? KeptAccount.shared.forget()
+      }
       RememberedAccount.write(RememberedAccount.removing(credentialId, from: remembered))
     }
 
@@ -169,6 +172,21 @@ public final class WalletEngineModule: Module {
         throw Exception(
           name: "WalletEngineRefused", description: "The appearance to keep is not a JSON object.")
       }
+    }
+
+    /// TEST ONLY: how often the background task asks to check for payments, in minutes, as Settings
+    /// picked.
+    Function("checkEvery") { () -> Int in
+      TransferCheck.every
+    }
+
+    /// TEST ONLY: keeps how often the background task asks to check, from the app's next leave.
+    Function("setCheckEvery") { (minutes: Int) throws in
+      guard (1...1440).contains(minutes) else {
+        throw Exception(
+          name: "WalletEngineRefused", description: "The check interval must be 1 to 1440 minutes.")
+      }
+      TransferCheck.every = minutes
     }
 
     /// The app's version and build number, from its bundle.

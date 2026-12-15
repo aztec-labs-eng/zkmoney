@@ -211,6 +211,9 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
     case ("app", _):
       answer(replyHandler) { try AppVersion.bundled.json() }
     case ("forgetStoreKey", _):
+      // TEST ONLY: a wipe also drops the transfer-check bundle, which holds the account's address
+      // secret, as on Android (TransferCheck.swift).
+      TransferCheck.delete()
       do {
         try StoreKey.forget()
         replyHandler(nil, nil)
@@ -224,7 +227,16 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
       } catch {
         replyHandler(nil, error.localizedDescription)
       }
+    // TEST ONLY: the bundle the transfer-check background task reads (TransferCheck.swift).
+    case ("transferCheckBundle", let bundle?):
+      do {
+        try TransferCheck.save(bundle)
+        replyHandler(nil, nil)
+      } catch {
+        replyHandler(nil, error.localizedDescription)
+      }
     case ("forgetAccount", _):
+      TransferCheck.delete()
       do {
         try KeptAccount.shared.forget()
         replyHandler(nil, nil)
