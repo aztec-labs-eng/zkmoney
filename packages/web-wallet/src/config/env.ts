@@ -8,6 +8,8 @@ import {
   type WalletSourceRollup,
   type WalletSourceRollupIssue,
   type Features,
+  type AssetWords,
+  type ConfigInvestPortal,
   type ConfigVersion,
   type HoldingWords,
   type WalletProfileBoot,
@@ -38,6 +40,9 @@ export type ProfileAsset = NonNullable<ConfigVersion["assets"]>[number]
 export type { HoldingWords }
 /** What the wallet calls each holding, by holding id. */
 export type HoldingCopy = Readonly<Record<string, HoldingWords>>
+export type { AssetWords }
+/** What the wallet calls each investing asset, by its id. */
+export type InvestCopy = Readonly<Record<string, AssetWords>>
 
 /** Who chose an endpoint's URL, and whether it normalizes to the build/profile default's. */
 export interface EndpointProvenance {
@@ -114,6 +119,8 @@ export type WebWalletConfig = {
    */
   claimFpcAddress?: string
   accountServiceUrl: string
+  /** Where DefiLlama's coins API answers: the same-origin proxy, which hides the viewer from it. */
+  pricesUrl: string
   /**
    * Skip the account-service bootstrap-key signature gate. Only valid against an
    * `IS_TEST_MODE=true` instance, whose gate is a pass-through. Defaults ON only
@@ -146,9 +153,19 @@ export type WebWalletConfig = {
    */
   holdings: readonly string[] | undefined
   /** What the profile says each portal is. Undefined: the manifest's features split the rows. */
-  portals: { main: readonly string[]; savings: readonly SavingsPortal[] } | undefined
+  portals:
+    | {
+        main: readonly string[]
+        savings: readonly SavingsPortal[]
+        invest?: readonly ConfigInvestPortal[]
+      }
+    | undefined
   /** Empty where the profile carries none. */
   holdingCopy: HoldingCopy
+  /** The investing assets the wallet shows, in order. Undefined: the profile lists none. */
+  invest: readonly string[] | undefined
+  /** Empty where the profile carries none. */
+  investCopy: InvestCopy
 }
 
 /**
@@ -304,6 +321,8 @@ export type BaseWebWalletConfig = Omit<
   | "holdings"
   | "portals"
   | "holdingCopy"
+  | "invest"
+  | "investCopy"
 >
 
 export function loadConfig(
@@ -331,6 +350,7 @@ export function loadConfig(
     // Same-origin dev-server proxy (vite.config.ts) — browsers refuse the raw
     // 5060 port (SIP, restricted).
     accountServiceUrl: "/svc/account",
+    pricesUrl: "/svc/prices",
     accountServiceTestMode: resolveAccountServiceTestMode(env, network),
     enclaveUrl: defaultEnclaveUrl(env, network),
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",
@@ -462,6 +482,8 @@ function mergeProfileConfig(
     holdings: boot.version.holdings,
     portals: boot.version.portals,
     holdingCopy: boot.version.holdingCopy ?? {},
+    invest: boot.version.invest,
+    investCopy: boot.version.investCopy ?? {},
   }
 }
 

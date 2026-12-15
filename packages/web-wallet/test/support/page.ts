@@ -285,7 +285,7 @@ export function testPage(
     chain,
     demo: testDemo(),
     dialogs: testDialogs(),
-    ...createPageReads({ config, chain }, query, { bridgeOut: chain.bridgeOut }),
+    ...createPageReads({ config, chain }, query, { bridgeOut: chain.bridgeOut, now }),
     auth: pageAuth,
     visible,
     pace,
