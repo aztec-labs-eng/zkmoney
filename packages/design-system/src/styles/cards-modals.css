@@ -3616,13 +3616,25 @@
   border-radius: var(--radius-12);
   background: var(--surface-activity-row);
 }
-/* A row that is going, as a request just cancelled: dimmed, then after 2s it folds toward its middle
-   and its room closes. */
+/* A row that is going: dimmed, then it folds toward its middle and its room closes, after 2s for a
+   request just cancelled or at once. A first row's fold takes the next row's divider with it, so no
+   line is left at the group's top. */
 .zkm-feed-row--leaving {
   overflow: hidden;
   opacity: 0.4;
   interpolate-size: allow-keywords;
-  animation: zkm-feed-row-leave 400ms ease-in 2s forwards;
+}
+.zkm-feed-row--leaving-later {
+  animation: zkm-feed-row-leave 500ms ease-in 2s forwards;
+}
+.zkm-feed-row--leaving-now {
+  animation: zkm-feed-row-leave 500ms ease-in forwards;
+}
+.zkm-row-group > .zkm-feed-row--leaving-later:first-child + * {
+  animation: zkm-feed-row-divider-leave 500ms ease-in 2s forwards;
+}
+.zkm-row-group > .zkm-feed-row--leaving-now:first-child + * {
+  animation: zkm-feed-row-divider-leave 500ms ease-in forwards;
 }
 @keyframes zkm-feed-row-leave {
   to {
@@ -3633,8 +3645,14 @@
     transform: scaleY(0);
   }
 }
+@keyframes zkm-feed-row-divider-leave {
+  to {
+    border-top-color: transparent;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  .zkm-feed-row--leaving {
+  .zkm-feed-row--leaving,
+  .zkm-row-group > .zkm-feed-row--leaving:first-child + * {
     animation-duration: 1ms;
   }
 }

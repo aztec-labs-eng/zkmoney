@@ -1794,6 +1794,10 @@ dialog.ww-modal-overlay[data-closing] {
   .ww-shell .ww-topbar .zkm-search-field__input {
     min-width: 3ch;
   }
+  /* The phone header's search sits on the header glass with no edge; focus still rings it. */
+  .ww-shell .ww-topbar .zkm-search-field {
+    --field-edge: transparent;
+  }
   /* A plain dim: a blur would repaint the screen on every frame of the sheet's slide. The sheet scrolls
      within itself, so the overlay is clipped: a dialog scrolls to reveal what it focuses, which would
      pull a sheet that is still below the screen up and drop it back. */

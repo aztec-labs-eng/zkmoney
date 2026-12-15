@@ -38,10 +38,11 @@ export interface ActivityFeedRowProps {
   ariaLabel?: string
   testId?: string
   /**
-   * The row is going, as a request just cancelled: dimmed with no buttons and no tap, it folds
-   * away toward its middle after 2s. The list drops it once it has.
+   * The row is going: dimmed with no buttons and no tap, it folds away toward its middle in 0.5s,
+   * `later` after 2s, as a request just cancelled, or `now`. `held` keeps it dimmed, as a split while
+   * its cancel publishes. The list drops it once it has folded.
    */
-  leaving?: boolean
+  leaving?: "later" | "now" | "held"
 }
 
 function ActionButton({ action }: { action: TransactionRowAction }) {
@@ -80,7 +81,7 @@ export function ActivityFeedRow({
   onClick: click,
   ariaLabel,
   testId,
-  leaving = false,
+  leaving,
 }: ActivityFeedRowProps) {
   const onClick = leaving ? undefined : click
   const pills = leaving ? [] : trailingActions
@@ -126,7 +127,11 @@ export function ActivityFeedRow({
     )
   return (
     <div
-      className={leaving ? "zkm-feed-row zkm-feed-row--leaving" : "zkm-feed-row"}
+      className={
+        leaving
+          ? `zkm-feed-row zkm-feed-row--leaving zkm-feed-row--leaving-${leaving}`
+          : "zkm-feed-row"
+      }
       data-testid={testId}
     >
       {pills.length > 0 ? (

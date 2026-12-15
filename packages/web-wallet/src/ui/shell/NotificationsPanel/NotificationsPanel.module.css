@@ -43,3 +43,9 @@
   gap: var(--space-12);
   margin-left: auto;
 }
+/* The desktop list's rows pad themselves; its empty box keeps the same room from the panel's edges. */
+@media (min-width: 641px) {
+  :is(:global(.ww-shell), :global(.ww-invite)) .notificationsList > :global(.zkm-empty-state) {
+    margin: var(--space-8) var(--space-16);
+  }
+}

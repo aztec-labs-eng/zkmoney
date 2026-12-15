@@ -30,6 +30,7 @@ export function SplitRow({ entry }: { entry: SplitEntry }) {
       icon="link"
       onClick={() => navigate(`/splits/${entry.index}`)}
       ariaLabel={rowCopy.aria.split}
+      leaving={entry.going}
     />
   )
 }

@@ -8,14 +8,14 @@ One entry of the Activity feed: a 40px tile, a title that names the other side (
 
 The tile is the `icon` glyph in the primary text color on a neutral disc (`--activity-tile`), as
 Paper's activity rows draw it (p-L-0/17XV-1, 1L6B-1): the glyph names what happened and the badge
-names its state, so the disc carries no color of its own. On its own the row sits on `--surface-activity-row`
-inside a 1px `--border-activity-row` outline; in a `RowGroup` it drops both and the group draws the
-card and the dividers. Pass `leading` instead for a vault's coin or a chain's
-mark, at 40px. `badge` puts a small mark on the tile's corner, `progress` while the entry is still
-running (its notched circle turns with the design system's spinner and stays still under reduced motion),
-`failed` once it failed, `waiting` (a clock) while it waits, and `recovery` (a warning triangle)
-when it needs recovering; give it a `badgeLabel`
-so a screen reader hears the state.
+names its state, so the disc carries no color of its own. On its own the row sits on
+`--surface-activity-row` inside a 1px `--border-activity-row` outline; in a `RowGroup` it drops both
+and the group draws the card and the dividers. Pass `leading` instead for a vault's coin or a
+chain's mark, at 40px. `badge` puts a small mark on the tile's corner, `progress` while the entry is
+still running (its notched circle turns with the design system's spinner and stays still under
+reduced motion), `failed` once it failed, `waiting` (a clock) while it waits, and `recovery` (a
+warning triangle) when it needs recovering; give it a `badgeLabel` so a screen reader hears the
+state.
 
 `amountTone` colors the figure: `in` green for funds arriving, `out` primary (also for an unsigned
 figure, such as a vault move's), `muted` while in progress, `failed` struck through in the secondary
@@ -23,20 +23,21 @@ color, and `words` smaller in the secondary color for an amount that is words, a
 "Any amount".
 
 A row that needs the user, such as a withdrawal to finalize, takes `actions` under it, styled as
-`ActivityListRow`'s. On a desktop, pass the actions as `trailingActions` instead: 36px capsules
-just before the amount, 12px apart and 24px clear of it, so the amounts of every row line up at the
-end, as Paper p-D-0 23EU-4 draws Cancel link and Copy link. The rest of the row still opens the
-entry. Give the first action the neutral style and name what it cancels, as "Cancel link" or
-"Cancel request". Put a list of rows in a `RowGroup` under a `SectionHeader tone="muted"` date label, with 24px
-between groups. The row stays clickable but takes no pointer fill; only its action buttons do.
+`ActivityListRow`'s. On a desktop, pass the actions as `trailingActions` instead: 36px capsules just
+before the amount, 12px apart and 24px clear of it, so the amounts of every row line up at the end,
+as Paper p-D-0 23EU-4 draws Cancel link and Copy link. The rest of the row still opens the entry.
+Give the first action the neutral style and name what it cancels, as "Cancel link" or "Cancel
+request". Put a list of rows in a `RowGroup` under a `SectionHeader tone="muted"` date label, with
+24px between groups. The row stays clickable but takes no pointer fill; only its action buttons do.
 
 `amountDetail` puts a second, smaller line under the amount in the secondary color, such as its
 worth in dollars under an asset amount. `ActivityFeedGroup` holds rows as one card divided by lines,
 in place of a card per row, for a short list such as an asset's Activity.
 
-`leaving` lets a row go, as Requests does with a request just cancelled: it dims to 40% with no
-buttons and no tap, and after 2s it folds toward its middle while its room closes. The list drops
-the row once it has folded.
+`leaving` lets a row go: it dims to 40% with no buttons and no tap, then folds toward its middle in
+0.5s while its room closes, and the divider under it goes with it. `later` folds after 2s, as
+Requests does with a request just cancelled; `now` folds at once; `held` stays dimmed, as a split
+while its cancel publishes. The list drops the row once it has folded.
 
 `ActivityFeedSkeleton` stands in for the feed while it loads: a date label over `rows` placeholders
 with the row's size and the same 6px gap, under one `Shimmer`, so the loaded feed lands without a

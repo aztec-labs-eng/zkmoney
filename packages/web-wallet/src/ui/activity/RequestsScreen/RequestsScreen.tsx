@@ -25,6 +25,7 @@ import { useActivationFirst } from "../../shell/useActivationFirst"
 import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import copy from "@obsidion/wallet-features/activity/RequestsScreen/RequestsScreen.copy"
 import { useSplits } from "@obsidion/wallet-features/flows/splits/useSplits"
+import { useCancellingSplits } from "@obsidion/wallet-features/flows/splits/useCancellingSplits"
 import { withSplitEntries } from "@obsidion/wallet-features/splits/splitFeed"
 import { useSession } from "../../../session/session"
 import { SplitRow } from "../../splits/SplitRow/SplitRow"
@@ -56,11 +57,13 @@ function Requests() {
   const { sent, received, leaving } = selectRequestRows(feed, now)
   // A split's unpaid shares list as one entry, which opens the split.
   const receivedListed = withSplitEntries(received, splits)
-  const sentListed = withSplitEntries(sent, splits)
+  // A split being cancelled no longer lists its shares: its row stays while the cancel publishes.
+  const cancelling = useCancellingSplits(session, splits)
+  const sentListed = [...withSplitEntries(sent, splits), ...cancelling].sort((a, b) => b.ts - a.ts)
   const sentCount = sent.length - leaving.size
   const { hydrated } = feed
   const nothing =
-    received.length === 0 && others === 0 && sent.length === 0 && !feed.requestsUnavailable
+    received.length === 0 && others === 0 && sentListed.length === 0 && !feed.requestsUnavailable
 
   return (
     <div className={styles.page} data-testid="requests">
@@ -121,7 +124,7 @@ function Requests() {
                 ),
               )}
             </RowGroup>
-            {sent.length === 0 && <EmptyState body={copy.emptySent} />}
+            {sentListed.length === 0 && <EmptyState body={copy.emptySent} />}
           </Section>
         </>
       )}

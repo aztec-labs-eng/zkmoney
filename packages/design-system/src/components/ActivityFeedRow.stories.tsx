@@ -129,8 +129,13 @@ export const Leaving: Story = {
     ...(PaylinkActions.args as Story["args"]),
     title: "Dinner",
     subtitle: "Unpaid · 12 Nov, 10:24",
-    leaving: true,
+    leaving: "later",
   },
+}
+
+/** A split while its cancel publishes: dimmed until the snackbar says it is sent. */
+export const LeavingHeld: Story = {
+  args: { ...(Leaving.args as Story["args"]), leaving: "held" },
 }
 
 /** The same deposit on a phone, with the button under it. */

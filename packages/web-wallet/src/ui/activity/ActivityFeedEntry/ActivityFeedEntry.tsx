@@ -217,7 +217,7 @@ export function RequestFeedEntry({
       trailingActions={compact ? undefined : actions}
       onClick={open}
       ariaLabel={rowCopy.aria.request}
-      leaving={leaving}
+      leaving={leaving ? "later" : undefined}
     />
   )
 }

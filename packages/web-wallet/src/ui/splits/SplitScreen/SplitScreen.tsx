@@ -307,7 +307,6 @@ export function SplitScreen() {
       )}
       {s.sheet?.kind === "cancel" && (
         <CancelRequestSheet
-          warning={copy.cancelWarning}
           busy={s.busy}
           failure={failedLine("cancel", copy.cancelFailed)}
           onCancel={() => void flow.cancel()}

@@ -45,7 +45,6 @@ export function CancelRequestLinkModal({
 
   return (
     <CancelRequestSheet
-      warning={copy.warning}
       busy={busy}
       failure={failed ? copy.failed : undefined}
       gone={gone}

@@ -5,7 +5,6 @@ import styles from "./CancelRequestSheet.module.css"
 
 /** The one sheet that confirms cancelling a request: a link, a split's or a single payer's, or one sent to a tag. */
 export function CancelRequestSheet({
-  warning,
   busy,
   failure,
   gone = false,
@@ -13,8 +12,6 @@ export function CancelRequestSheet({
   onCancel,
   onClose,
 }: {
-  /** What cancelling does to this link. */
-  warning?: string
   busy: boolean
   /** Why the last cancel failed, in words. */
   failure?: string
@@ -32,7 +29,7 @@ export function CancelRequestSheet({
         <TopNavIconButton variant="sheet" icon="x" ariaLabel={copy.close} onClick={onClose} />
       </div>
       <div className={styles.body}>
-        {(gone || warning) && <p className={styles.text}>{gone ? copy.gone : warning}</p>}
+        <p className={styles.text}>{gone ? copy.gone : copy.warning}</p>
         {failure && <span className="ww-receive__error">{failure}</span>}
         {gone ? (
           <PrimaryGradientButton title={copy.close} buttonStyle="secondary" onClick={onClose} />
