@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { CardSnapshot, CardSummary } from "@obsidion/sdk/card"
+import copy from "../../src/card/card.copy"
+import { fmt } from "../../src/fmt"
 import { cardActionTransition } from "../../src/card/cardAction"
 import { formatCents, parseDollars, splitCents, untilLabel } from "../../src/card/cardFormat"
 import {
@@ -42,15 +44,25 @@ const summary: CardSummary = {
   balance: 45000n,
   holds: [{ reason: "open_purchase", amount: 3740n }],
   pendingDeposits: [],
-  caps: { perTx: 50000n, perDay: 100000n, pending: { perTx: 20000n, perDay: 40000n, appliesAt: 1000 + 7200 } },
+  caps: {
+    perTx: 50000n,
+    perDay: 100000n,
+    pending: { perTx: 20000n, perDay: 40000n, appliesAt: 1000 + 7200 },
+  },
 }
 
 describe("card stage", () => {
   it("follows the application, the card and its vault", () => {
     expect(stageOf(snapshot({}))).toBe("get")
-    expect(stageOf(snapshot({ application: { status: "pending", applicationId: "a" } }))).toBe("pending")
-    expect(stageOf(snapshot({ application: { status: "declined", applicationId: "a" } }))).toBe("declined")
-    expect(stageOf(snapshot({ application: { status: "approved", applicationId: "a" } }))).toBe("setup")
+    expect(stageOf(snapshot({ application: { status: "pending", applicationId: "a" } }))).toBe(
+      "pending",
+    )
+    expect(stageOf(snapshot({ application: { status: "declined", applicationId: "a" } }))).toBe(
+      "declined",
+    )
+    expect(stageOf(snapshot({ application: { status: "approved", applicationId: "a" } }))).toBe(
+      "setup",
+    )
     expect(stageOf(snapshot({ card }))).toBe("setup")
     expect(stageOf(snapshot({ card: { ...card, vault: "0x1" } }))).toBe("card")
   })
@@ -58,10 +70,18 @@ describe("card stage", () => {
   it("marks each setup step", () => {
     const states = (s: CardSnapshot) => setupSteps(s).map((step) => step.state)
     expect(states(snapshot({ application: { status: "approved", applicationId: "a" } }))).toEqual([
-      "done", "current", "todo", "todo",
+      "done",
+      "current",
+      "todo",
+      "todo",
     ])
     expect(states(snapshot({ card }))).toEqual(["done", "done", "current", "todo"])
-    expect(states(snapshot({ card: { ...card, vault: "0x1" } }))).toEqual(["done", "done", "done", "current"])
+    expect(states(snapshot({ card: { ...card, vault: "0x1" } }))).toEqual([
+      "done",
+      "done",
+      "done",
+      "current",
+    ])
   })
 })
 
@@ -77,10 +97,10 @@ describe("card figures", () => {
   })
 
   it("labels the time left from the clock it is given", () => {
-    expect(untilLabel(1000, 1000)).toBe("now")
-    expect(untilLabel(1000 + 600, 1000)).toBe("in 10 min")
-    expect(untilLabel(1000 + 7200, 1000)).toBe("in 2 h")
-    expect(untilLabel(1000 + 172800, 1000)).toBe("in 2 d")
+    expect(untilLabel(1000, 1000)).toBe(copy.time.now)
+    expect(untilLabel(1000 + 600, 1000)).toBe(fmt(copy.time.minutes, { n: 10 }))
+    expect(untilLabel(1000 + 7200, 1000)).toBe(fmt(copy.time.hours, { n: 2 }))
+    expect(untilLabel(1000 + 172800, 1000)).toBe(fmt(copy.time.days, { n: 2 }))
   })
 
   it("splits the hero into available, held and total", () => {
@@ -88,8 +108,8 @@ describe("card figures", () => {
   })
 
   it("words each hold and each decline reason", () => {
-    expect(holdLines(summary)).toEqual([{ reason: "An open purchase is waiting to settle", amount: "$37.40" }])
-    expect(declineWords({ declineReason: "cap_per_tx" })).toBe("Above your per-purchase cap")
+    expect(holdLines(summary)).toEqual([{ reason: copy.holds.open_purchase, amount: "$37.40" }])
+    expect(declineWords({ declineReason: "cap_per_tx" })).toBe(copy.decline.cap_per_tx)
     expect(declineWords({})).toBeUndefined()
   })
 
@@ -101,7 +121,10 @@ describe("card figures", () => {
 
 describe("caps, exit and locks", () => {
   it("shows a caps change as pending until it applies", () => {
-    expect(capsView(summary, 1000).pending).toMatchObject({ perTx: 20000n, when: "in 2 h" })
+    expect(capsView(summary, 1000).pending).toMatchObject({
+      perTx: 20000n,
+      when: fmt(copy.time.hours, { n: 2 }),
+    })
     expect(capsView(summary, 1000 + 7200).pending).toBeUndefined()
   })
 
@@ -114,14 +137,16 @@ describe("caps, exit and locks", () => {
 
   it("blocks the unlock for a provider block and for a pending exit", () => {
     expect(lockedByOther(card, summary)).toBeUndefined()
-    expect(lockedByOther({ ...card, providerLocked: true }, summary)).toMatch(/provider/)
-    expect(lockedByOther(card, { ...summary, exit: { amount: 1n, payoutAt: 1 } })).toMatch(/withdrawal/)
+    expect(lockedByOther({ ...card, providerLocked: true }, summary)).toBe(copy.card.providerLocked)
+    expect(lockedByOther(card, { ...summary, exit: { amount: 1n, payoutAt: 1 } })).toBe(
+      copy.card.exitLocked,
+    )
   })
 
   it("words a Card System refusal", () => {
-    expect(errorWords({ code: "exceeds_withdrawable" })).toMatch(/more than you can withdraw/)
-    expect(errorWords(new Error("The withdrawal grant expired before the wallet sent it."))).toMatch(/expired/)
-    expect(errorWords(new Error("x"))).toMatch(/Something went wrong/)
+    expect(errorWords({ code: "exceeds_withdrawable" })).toBe(copy.errors.exceeds_withdrawable)
+    expect(errorWords({ code: "expired" })).toBe(copy.errors.expired)
+    expect(errorWords(new Error("x"))).toBe(copy.errors.generic)
   })
 })
 
@@ -132,9 +157,16 @@ describe("card action transition", () => {
     expect(cardActionTransition(state, { type: "start", name: "withdraw" })).toBe(state)
     state = cardActionTransition(state, { type: "step", step: "send" })
     expect(state).toEqual({ status: "working", name: "fund", step: "send" })
-    expect(cardActionTransition(state, { type: "finish" })).toEqual({ status: "done", name: "fund" })
+    expect(cardActionTransition(state, { type: "finish" })).toEqual({
+      status: "done",
+      name: "fund",
+    })
     const error = new Error("no")
-    expect(cardActionTransition(state, { type: "fail", error })).toEqual({ status: "failed", name: "fund", error })
+    expect(cardActionTransition(state, { type: "fail", error })).toEqual({
+      status: "failed",
+      name: "fund",
+      error,
+    })
     expect(cardActionTransition({ status: "idle" }, { type: "finish" })).toEqual({ status: "idle" })
   })
 })

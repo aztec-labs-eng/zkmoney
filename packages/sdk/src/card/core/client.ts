@@ -11,7 +11,12 @@ import { centsToBaseUnits } from "./money.js"
 import { findVaults, type FoundVault } from "./recovery.js"
 import { openSession, type CardSecrets } from "./session.js"
 import { summaryOf, transactionRows, type CardSummary, type TransactionRow } from "./summary.js"
-import type { ApplicationAnswer, CardProgramConfig, CardRecord } from "./types.js"
+import {
+  CardClientError,
+  type ApplicationAnswer,
+  type CardProgramConfig,
+  type CardRecord,
+} from "./types.js"
 import type { CardVaultService, VaultSendOptions } from "./service.js"
 import { type VaultHandle, vaultConstantsOf, vaultHandleOf, vaultRegistrationOf } from "./vault.js"
 
@@ -27,7 +32,11 @@ export type CardClientDeps = {
   /** The user's zk.money account address: where a withdrawal pays. */
   account: AztecAddress
   /** One Oxide token transfer from the user's own balance. `amount` is in base units. */
-  sendToken(to: AztecAddress, amount: bigint, options?: VaultSendOptions): Promise<{ txHash: string }>
+  sendToken(
+    to: AztecAddress,
+    amount: bigint,
+    options?: VaultSendOptions,
+  ): Promise<{ txHash: string }>
   kyc?: KycProvider
   /** Unix seconds. */
   now(): number
@@ -88,7 +97,11 @@ export function createCardClient(deps: CardClientDeps) {
   /** Records `card` in the Vault, then registers the Vault with the Settler. Both steps are safe to repeat. */
   async function linkCard(handle: VaultHandle, card: CardRecord, options?: VaultSendOptions) {
     const cardSalt = await cardSaltOf(handle.index, card.cardId)
-    await vaults.addCard(handle, { cardId: card.cardId, cardSalt, accountId: await accountId() }, options)
+    await vaults.addCard(
+      handle,
+      { cardId: card.cardId, cardSalt, accountId: await accountId() },
+      options,
+    )
     await api.registerVault(await vaultRegistrationOf(handle, { cardId: card.cardId, cardSalt }))
   }
 
@@ -144,8 +157,13 @@ export function createCardClient(deps: CardClientDeps) {
     /** The fast withdrawal: the Ledger API co-signs, then the wallet sends the Vault call before the expiry. */
     async withdraw(cents: bigint, options?: VaultSendOptions) {
       const handle = await vaultOfCards(await api.cards())
-      const grant = await api.withdrawal(handle.address.toString(), cents.toString(), deps.account.toString())
-      if (Number(grant.expiry) <= deps.now()) throw new Error("The withdrawal grant expired before the wallet sent it.")
+      const grant = await api.withdrawal(
+        handle.address.toString(),
+        cents.toString(),
+        deps.account.toString(),
+      )
+      if (Number(grant.expiry) <= deps.now())
+        throw new CardClientError("expired", "The withdrawal grant expired before the wallet sent it.")
       return vaults.withdraw(handle, grant, options)
     },
 
@@ -156,7 +174,12 @@ export function createCardClient(deps: CardClientDeps) {
 
     /** The independent withdrawal, step 2, after the delay. No Card System call. */
     async completeExit(cents: bigint, options?: VaultSendOptions) {
-      return vaults.completeExit(await vaultOfCards(await api.cards()), cents, deps.account, options)
+      return vaults.completeExit(
+        await vaultOfCards(await api.cards()),
+        cents,
+        deps.account,
+        options,
+      )
     },
 
     async setCaps(caps: { perTx: bigint; perDay: bigint }, options?: VaultSendOptions) {

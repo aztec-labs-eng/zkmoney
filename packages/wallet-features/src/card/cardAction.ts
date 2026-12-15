@@ -29,7 +29,10 @@ export type CardActionEvent =
   | { type: "reset" }
 
 /** The state after `event`, or the same state when the event does not apply. */
-export function cardActionTransition(state: CardActionState, event: CardActionEvent): CardActionState {
+export function cardActionTransition(
+  state: CardActionState,
+  event: CardActionEvent,
+): CardActionState {
   switch (event.type) {
     case "start":
       return state.status === "working" ? state : { status: "working", name: event.name }

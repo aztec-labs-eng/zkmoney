@@ -140,3 +140,15 @@ export class CardApiError extends Error {
     this.name = "CardApiError"
   }
 }
+
+/** A refusal that the wallet makes before it calls the Card System or the chain. */
+export class CardClientError extends Error {
+  constructor(
+    /** `expired`: the co-signed withdrawal grant ran out before the wallet could send it. */
+    readonly code: "expired",
+    message: string,
+  ) {
+    super(message)
+    this.name = "CardClientError"
+  }
+}

@@ -49,7 +49,11 @@ export type Harness = {
 const env = (name: string, fallback: string) => process.env[name] ?? fallback
 const log = (line: string) => console.log(`[card-e2e] ${line}`)
 
-async function until<T>(what: string, read: () => Promise<T | undefined>, seconds = 300): Promise<T> {
+async function until<T>(
+  what: string,
+  read: () => Promise<T | undefined>,
+  seconds = 300,
+): Promise<T> {
   const end = Date.now() + seconds * 1000
   for (;;) {
     const value = await read()
@@ -96,9 +100,12 @@ async function main() {
     })
 
     const country = env("CARD_COUNTRY", "GB")
-    if (!(await client.eligibility(country)).eligible) throw new Error(`${country} is not eligible.`)
+    if (!(await client.eligibility(country)).eligible)
+      throw new Error(`${country} is not eligible.`)
     await client.apply({ phone: "+447700900000", email: "e2e@example.com", country })
-    await until("approval", async () => ((await api.application())?.status === "approved" ? true : undefined))
+    await until("approval", async () =>
+      (await api.application())?.status === "approved" ? true : undefined,
+    )
     log("application approved")
     const card = await client.issueCard()
     log(`card ${card.cardId} issued`)
@@ -115,10 +122,14 @@ async function main() {
     const funded = await client.fund(fund)
     log(`funded ${fund} cents in ${funded.txHash}`)
     const withdraw = BigInt(env("CARD_E2E_WITHDRAW", "1000"))
-    const summary = await until("a withdrawable balance", async () => {
-      const { summary } = await client.snapshot()
-      return summary && summary.availableFunds >= withdraw ? summary : undefined
-    }, 900)
+    const summary = await until(
+      "a withdrawable balance",
+      async () => {
+        const { summary } = await client.snapshot()
+        return summary && summary.availableFunds >= withdraw ? summary : undefined
+      },
+      900,
+    )
     log(`available ${summary.availableFunds} cents, spendable ${summary.totalSpendable} cents`)
     const sent = await client.withdraw(withdraw)
     log(`withdrew ${withdraw} cents in ${sent.txHash}`)

@@ -24,7 +24,7 @@ import {
   type CardActionEvent,
   type CardActionName,
   type CardActionState,
-} from "./cardAction"
+} from "../../card/cardAction"
 
 /** The card environment of the build: `test` allows the test KYC proof and the simulator panel. */
 export interface CardEnv {
@@ -60,7 +60,10 @@ export function openCardController(session: CardSession, env: CardEnv, host: Car
 
   const kit: Service<CardKit> = service(
     "cardKit",
-    { from: [session.wallet, account, token, session.teeSigner] as const, retry: { baseMs: 4_000, maxMs: 60_000 } },
+    {
+      from: [session.wallet, account, token, session.teeSigner] as const,
+      retry: { baseMs: 4_000, maxMs: 60_000 },
+    },
     async ([wallet, accountValue, tokenService, teeSigner], signal) => {
       const sdk = await import("@obsidion/sdk/card")
       signal.throwIfAborted()
@@ -161,7 +164,7 @@ export function openCardController(session: CardSession, env: CardEnv, host: Car
         step("issue")
         const issued = await client.issueCard()
         const record = (await api.cards()).find((card) => card.cardId === issued.cardId)
-        if (!record) throw new Error("The card is not in the card list yet.")
+        if (!record) throw new WalletError("invariant", "the issued card is not in the card list")
         step("vault")
         await client.setupVault(record)
       }),
@@ -169,8 +172,10 @@ export function openCardController(session: CardSession, env: CardEnv, host: Car
     fund: (cents: bigint) => run("fund", ({ client }) => client.fund(cents)),
     withdraw: (cents: bigint) => run("withdraw", ({ client }) => client.withdraw(cents)),
     requestExit: (cents: bigint) => run("requestExit", ({ client }) => client.requestExit(cents)),
-    completeExit: (cents: bigint) => run("completeExit", ({ client }) => client.completeExit(cents)),
-    setCaps: (caps: { perTx: bigint; perDay: bigint }) => run("caps", ({ client }) => client.setCaps(caps)),
+    completeExit: (cents: bigint) =>
+      run("completeExit", ({ client }) => client.completeExit(cents)),
+    setCaps: (caps: { perTx: bigint; perDay: bigint }) =>
+      run("caps", ({ client }) => client.setCaps(caps)),
     lock: (cardId: string) => run("lock", ({ client }) => client.lock(cardId)),
     unlock: (cardId: string) => run("unlock", ({ client }) => client.unlock(cardId)),
     replace: (cardId: string) => run("replace", ({ client }) => client.replace(cardId)),

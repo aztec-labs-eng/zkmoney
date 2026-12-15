@@ -149,12 +149,15 @@ describe("card client", () => {
   it("makes the independent withdrawal calls with no Card System call", async () => {
     const requestExit = vi.fn(async () => ({ txHash: "0x4" }))
     const completeExit = vi.fn(async () => ({ txHash: "0x5" }))
-    const api = new Proxy({ cards: async () => [] }, {
-      get: (target, key) => {
-        if (key in target) return (target as never)[key]
-        throw new Error(`Card System call ${String(key)}`)
+    const api = new Proxy(
+      { cards: async () => [] },
+      {
+        get: (target, key) => {
+          if (key in target) return (target as never)[key]
+          throw new Error(`Card System call ${String(key)}`)
+        },
       },
-    })
+    )
     const client = createCardClient({
       api: api as never,
       vaults: { requestExit, completeExit } as never,
@@ -207,7 +210,11 @@ describe("card number session", () => {
       btoa(
         String.fromCharCode(
           ...new Uint8Array(
-            await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(text)),
+            await crypto.subtle.encrypt(
+              { name: "AES-GCM", iv },
+              key,
+              new TextEncoder().encode(text),
+            ),
           ),
         ),
       )

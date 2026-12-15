@@ -1,4 +1,6 @@
 // Display figures of the card tab. Amounts are USD cents as bigint. A float never touches one.
+import { fmt } from "../fmt"
+import copy from "./card.copy"
 
 /** `123456n` becomes `$1,234.56`. */
 export function formatCents(cents: bigint): string {
@@ -22,13 +24,13 @@ export function parseDollars(text: string): bigint | undefined {
   return BigInt(match[1]!) * 100n + BigInt((match[2] ?? "").padEnd(2, "0") || "0")
 }
 
-/** `1700000000` seconds as a short local label for `now` seconds: `in 2h`, `in 3d`, `now`. */
+/** `1700000000` seconds as a short local label for `now` seconds: the words of `copy.time`. */
 export function untilLabel(atSeconds: number, nowSeconds: number): string {
   const left = atSeconds - nowSeconds
-  if (left <= 0) return "now"
-  if (left < 3600) return `in ${Math.max(1, Math.ceil(left / 60))} min`
-  if (left < 86400) return `in ${Math.ceil(left / 3600)} h`
-  return `in ${Math.ceil(left / 86400)} d`
+  if (left <= 0) return copy.time.now
+  if (left < 3600) return fmt(copy.time.minutes, { n: Math.max(1, Math.ceil(left / 60)) })
+  if (left < 86400) return fmt(copy.time.hours, { n: Math.ceil(left / 3600) })
+  return fmt(copy.time.days, { n: Math.ceil(left / 86400) })
 }
 
 /** The last four digits of a card as the Card System gives them, shown as `•••• 4821`. */

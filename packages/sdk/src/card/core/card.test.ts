@@ -28,18 +28,30 @@ const f = (h: string) => Fr.fromString(h)
 describe("card keys match the zkmoney-card vault-client", () => {
   it("derives the secrets of Vault 0 and Vault 1", async () => {
     const v0 = await vaultSecretsOf(MSK, 0)
-    expect(v0.secretKey).toEqual(f("0x0991e7dd2e7518234d89c702d9aa31cd77e5c44bbd0fd592779328de9632a0df"))
+    expect(v0.secretKey).toEqual(
+      f("0x0991e7dd2e7518234d89c702d9aa31cd77e5c44bbd0fd592779328de9632a0df"),
+    )
     expect(v0.salt).toEqual(f("0x28e1965588c0ca6967b08e7405952f88c8bf5bd12001b3db8db4d2c99bc1aecf"))
-    expect(v0.ownerSecret).toEqual(f("0x2b7bec7d5f49edb8feab90d616130cbc9d70f80fe40db801bec31ce2944e13d1"))
-    expect(v0.ownerHash).toEqual(f("0x1e8c074fda8a72f774ba23eecd356c488f904da1d84ae875b46836f6bf66759e"))
+    expect(v0.ownerSecret).toEqual(
+      f("0x2b7bec7d5f49edb8feab90d616130cbc9d70f80fe40db801bec31ce2944e13d1"),
+    )
+    expect(v0.ownerHash).toEqual(
+      f("0x1e8c074fda8a72f774ba23eecd356c488f904da1d84ae875b46836f6bf66759e"),
+    )
     const v1 = await vaultSecretsOf(MSK, 1)
-    expect(v1.secretKey).toEqual(f("0x0e45e18a4bb1e22275e274424b5c169020774c098265b90992a6f17e5a8df26d"))
-    expect(v1.ownerHash).toEqual(f("0x19dd37be8a6cc6770b67c01864d00f79127e9101d76f72f68157992232da61ae"))
+    expect(v1.secretKey).toEqual(
+      f("0x0e45e18a4bb1e22275e274424b5c169020774c098265b90992a6f17e5a8df26d"),
+    )
+    expect(v1.ownerHash).toEqual(
+      f("0x19dd37be8a6cc6770b67c01864d00f79127e9101d76f72f68157992232da61ae"),
+    )
   })
 
   it("derives the card auth key, its public key and the account ID", async () => {
     const key = await cardAuthKeyOf(MSK, new Fr(0))
-    expect(key.toString()).toBe("0x1e6f05fa21905c7bc711fd9dc21c038ab0042369a891ecae41fb479098c4680b")
+    expect(key.toString()).toBe(
+      "0x1e6f05fa21905c7bc711fd9dc21c038ab0042369a891ecae41fb479098c4680b",
+    )
     const pub = await publicKeyOf(key)
     expect(pub.x).toEqual(f("0x02409246e96a322d11f7e1e24922d0be7d642ba49798aea2799995243b2fc757"))
     expect(pub.y).toEqual(f("0x0685b834ce0ea72f86bddf44033faf48f0845cbf3c74dd6d3f4c1e4ffeb080d9"))
@@ -56,7 +68,12 @@ describe("card keys match the zkmoney-card vault-client", () => {
     ).toEqual(f("0x18d04277796aa806aa45a35eca663c2750a4b1dfef5878e4bd6b0ac12771c856"))
     const accountKeyHash = f("0x1ec1afd2a8157f734cbefc7464f76d7cc8d5cf8bafa900a87345875813a4d02d")
     expect(
-      await cardCommitmentOf({ provider: "rain", cardId: "card_123", accountKeyHash, salt: new Fr(9) }),
+      await cardCommitmentOf({
+        provider: "rain",
+        cardId: "card_123",
+        accountKeyHash,
+        salt: new Fr(9),
+      }),
     ).toEqual(f("0x262f2dc08012e23f637a4e4e4978011920875413d2baf7b2b41d0f6bc7072f59"))
   })
 
@@ -74,7 +91,11 @@ describe("CardAuth header", () => {
     const key = await cardAuthKeyOf(MSK, new Fr(0))
     const auth = await cardAuthKeyPair(key)
     const body = JSON.stringify({ a: 1 })
-    const header = await cardAuthHeader(auth, { method: "POST", path: "/v1/cards", body }, 1700000000)
+    const header = await cardAuthHeader(
+      auth,
+      { method: "POST", path: "/v1/cards", body },
+      1700000000,
+    )
     const [scheme, token] = header.split(" ")
     expect(scheme).toBe("CardAuth")
     const [x, y, ts, sig] = token!.split(".")
@@ -147,7 +168,9 @@ describe("Card API client", () => {
         return new Response(JSON.stringify({ txnId: "t1", approved: true }), { status: 200 })
       }) as never,
     })
-    expect(await api.sim.authorize({ cardId: "c", amount: "100" })).toMatchObject({ approved: true })
+    expect(await api.sim.authorize({ cardId: "c", amount: "100" })).toMatchObject({
+      approved: true,
+    })
     expect((seen[0]!.headers as Record<string, string>).authorization).toBeUndefined()
   })
 })
@@ -182,7 +205,14 @@ describe("summary mapping", () => {
 
   it("orders transactions newest first and keeps decline reasons", () => {
     const rows = transactionRows([
-      { txnId: "a", cardId: "c", status: "settled", amount: "100", merchant: { name: "A", category: "x" }, authorizedAt: 10 },
+      {
+        txnId: "a",
+        cardId: "c",
+        status: "settled",
+        amount: "100",
+        merchant: { name: "A", category: "x" },
+        authorizedAt: 10,
+      },
       {
         txnId: "b",
         cardId: "c",

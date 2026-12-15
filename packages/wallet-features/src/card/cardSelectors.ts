@@ -4,13 +4,7 @@ import copy from "./card.copy"
 import { formatCents, untilLabel } from "./cardFormat"
 
 /** Which screen the card tab shows. */
-export type CardStage =
-  | "get"
-  | "apply"
-  | "pending"
-  | "declined"
-  | "setup"
-  | "card"
+export type CardStage = "get" | "apply" | "pending" | "declined" | "setup" | "card"
 
 export function stageOf(snapshot: CardSnapshot): CardStage {
   const { application, card } = snapshot
@@ -46,7 +40,8 @@ export type Hero = {
 }
 
 export function heroOf(summary: CardSummary): Hero {
-  const held = summary.balance > summary.availableFunds ? summary.balance - summary.availableFunds : 0n
+  const held =
+    summary.balance > summary.availableFunds ? summary.balance - summary.availableFunds : 0n
   return { available: summary.availableFunds, held, total: summary.balance }
 }
 
@@ -127,6 +122,5 @@ export function errorWords(error: unknown): string {
   if (typeof code === "string" && code in copy.errors) {
     return copy.errors[code as keyof typeof copy.errors]
   }
-  if (error instanceof Error && /expired/i.test(error.message)) return copy.errors.expired
   return copy.errors.generic
 }
