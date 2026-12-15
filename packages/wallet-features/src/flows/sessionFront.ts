@@ -142,6 +142,7 @@ import { rotationExecutor } from "./broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "./broadcasts/slotExecutor"
 import { resolveTagForCommit, verifyTag } from "./contacts/registryResolution"
 import { movedAccountCatchUp } from "./identity/movedAccountCatchUp"
+import { l1HistoryContacts } from "./contacts/l1HistoryContacts"
 import { fundDeposit, type FundDepositParams } from "./deposit/fundDeposit"
 import { bridgeFills, listedBridgeSymbol } from "./deposit/bridgeChains"
 import { bridgeFillDetectors, type FillDetectorConfig } from "./bridgeFillDetectors"
@@ -948,6 +949,23 @@ export function sessionFront(
           page: page,
         })
       : null
+  if (contacts && work && pipeline) {
+    writers.push(
+      ...tagged("contacts", [
+        l1HistoryContacts({
+          db,
+          contacts,
+          withdrawals: withdrawals.list,
+          deposits: sipaDeposits.view,
+          moves: session.moves.view,
+          ready: derived(
+            [work.savingsReplayed, pipeline.scanComplete],
+            (replayed, scanned) => replayed && scanned,
+          ),
+        }),
+      ]),
+    )
+  }
   if (previousAccount) stops.push(() => previousAccount.stop())
   const railPending: RailQuery = account
     ? sponsoredRail({ wallet, account, contractService }, session)
