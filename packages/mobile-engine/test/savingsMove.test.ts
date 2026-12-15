@@ -33,13 +33,23 @@ const STEAK_WORDS = {
 /** Dollars as the bridge carries them. */
 const usd = (atomic: bigint) => ({ atomic: atomic.toString(), decimals: 18 })
 
+/** A line whose moves the ledger has not counted yet. */
+const LEDGER = { basis: 0n, counted: 0, shares: 0n, excluded: [] }
+
 /** Sky's vault, where 100 shares redeem for $105 of USDS. */
 const sky = (exitOnly = false) =>
   ({
     line: { id: SKY, exitOnly, held: { portal: `0x${"0b".repeat(20)}` } },
     price: { assetSymbol: "USDS", assetDecimals: 18, rate: RATE },
     shares: 100n * ONE,
-    position: { shares: 100n * ONE, value: 105n * ONE, assetDecimals: 18, rate: RATE },
+    position: {
+      shares: 100n * ONE,
+      value: 105n * ONE,
+      assetDecimals: 18,
+      shareDecimals: 18,
+      rate: RATE,
+    },
+    ledger: LEDGER,
   } as unknown as SavingsLineFigures)
 
 /** Steakhouse's vault, after Sky's, where `held` shares are worth $1.20 each in USDC. */
@@ -48,7 +58,14 @@ const steak = (held: bigint) =>
     line: { id: STEAK, exitOnly: false, held: { portal: `0x${"0c".repeat(20)}` } },
     price: { assetSymbol: "USDC", assetDecimals: 18, rate: STEAK_RATE },
     shares: held,
-    position: { shares: held, value: (held * 6n) / 5n, assetDecimals: 18, rate: STEAK_RATE },
+    position: {
+      shares: held,
+      value: (held * 6n) / 5n,
+      assetDecimals: 18,
+      shareDecimals: 18,
+      rate: STEAK_RATE,
+    },
+    ledger: LEDGER,
   } as unknown as SavingsLineFigures)
 
 /**

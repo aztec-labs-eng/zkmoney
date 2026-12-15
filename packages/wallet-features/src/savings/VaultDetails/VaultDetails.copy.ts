@@ -8,6 +8,7 @@ export default {
   },
   moveBack: "{when} · {eta}",
   add: "Add to this vault",
-  out: "Move to Main Account",
-  move: "Move funds",
+  // Proposed copy, pending review.
+  out: "Move to Wallet",
+  move: "Move money",
 } as const

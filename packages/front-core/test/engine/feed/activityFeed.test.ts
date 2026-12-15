@@ -196,7 +196,7 @@ describe("selectFeed", () => {
     const empty = deposit({
       sipaAddress: addr("04"),
       phase: "broadcast",
-      amount: "0",
+      amountAtomic: "0",
       netAmount: undefined,
     })
     const feed = feedOf({
@@ -230,7 +230,7 @@ describe("selectFeed", () => {
     const arrival = deposit({
       sipaAddress: addr("0a"),
       phase: "broadcast",
-      amount: "0",
+      amountAtomic: "0",
       netAmount: undefined,
       startTime: NOW - 9 * HOUR,
     })
@@ -371,7 +371,7 @@ describe("selectFeed", () => {
       status,
       startTime: NOW - HOUR,
     })
-    const unfunded = deposit({ phase: "broadcast", amount: "0", netAmount: undefined })
+    const unfunded = deposit({ phase: "broadcast", amountAtomic: "0", netAmount: undefined })
 
     it("lists a bridge-in while it bridges, and once it comes back", () => {
       const [pending] = feedOf({ bridgeIns: [bridged("pending")] }).items
@@ -586,6 +586,13 @@ describe("selectFeed", () => {
     expect(feedOf({ catchingUp: true }).hydrated).toBe(false)
     expect(feedOf().hydrated).toBe(true)
   })
+
+  it("waits for the saved records only before the account is activated", () => {
+    expect(feedOf({ catchingUp: true }, { activating: true }).hydrated).toBe(true)
+    expect(
+      feedOf({ catchingUp: true, bridgeInsHydrated: false }, { activating: true }).hydrated,
+    ).toBe(false)
+  })
 })
 
 describe("selectors over the feed", () => {
@@ -606,13 +613,9 @@ describe("selectors over the feed", () => {
     expect(selectActivity(feed.items, "Pending").map((i) => i.id)).toEqual(["req", "mine"])
   })
 
-  it("splits Requests into what the user asked and what they owe, counting the inbox", () => {
-    const boxes = selectRequests(feed, 2)
-    expect([kinds(boxes.sent), kinds(boxes.received), boxes.receivedCount]).toEqual([
-      ["request:mine"],
-      ["request:req"],
-      3,
-    ])
+  it("splits Requests into what the user asked and what they owe", () => {
+    const boxes = selectRequests(feed)
+    expect([kinds(boxes.sent), kinds(boxes.received)]).toEqual([["request:mine"], ["request:req"]])
   })
 })
 

@@ -230,7 +230,6 @@ describe("createRequestStoreWrites", () => {
     expect(rows[0]).toMatchObject({
       id: "req-1",
       contactTag: "alice",
-      amount: 5,
       asset: "DAI",
       direction: "incoming",
       status: "pending",
@@ -269,7 +268,8 @@ describe("createRequestStoreWrites", () => {
     await requests.add({
       id: "req-mine",
       contactTag: "alice",
-      amount: 1,
+      amountAtomic: "1000000",
+      tokenDecimals: 6,
       asset: "DAI",
       direction: "outgoing",
       status: "pending",
@@ -349,7 +349,8 @@ describe("createRequestStoreWrites", () => {
     await requests.add({
       id: requestId,
       contactTag: "",
-      amount: 1,
+      amountAtomic: "1000000000000000000",
+      tokenDecimals: 18,
       asset: "DAI",
       direction: "outgoing",
       status: "pending",
