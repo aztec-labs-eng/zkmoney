@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react"
+import { Fragment, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   BalanceHeroCard,
@@ -39,9 +39,7 @@ import { fmt } from "../../../lib/fmt"
 import { HIDDEN_BALANCE } from "../../parts/format"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { InvestDepositSheet } from "../InvestDepositSheet/InvestDepositSheet"
-import { ActivityDetailHost } from "../../activity/ActivityDetailHost/ActivityDetailHost"
 import type { TradeSide } from "@obsidion/wallet-features/flows/invest/investTrade"
-import { InvestOrders } from "../InvestOrders/InvestOrders"
 import { InvestTradeSheet } from "../InvestTradeSheet/InvestTradeSheet"
 import { InvestWithdrawSheet } from "../InvestWithdrawSheet/InvestWithdrawSheet"
 import { PriceChart } from "../PriceChart/PriceChart"
@@ -251,18 +249,15 @@ function AssetCard({
  * withdrawal, then each delisted asset the account still holds, to withdraw. With neither, it shows
  * what Invest will do, with no way in.
  */
-export function InvestScreen(props: {
+export function InvestScreen({
+  openMigrationDialog,
+  orders,
+}: {
   /** Opens the upgrade dialog, for an account that must upgrade before it deposits. */
   openMigrationDialog: () => void
+  /** An asset's orders that still run, which Activity draws. */
+  orders?: (asset: string) => ReactNode
 }) {
-  return (
-    <ActivityDetailHost>
-      <Invest {...props} />
-    </ActivityDetailHost>
-  )
-}
-
-function Invest({ openMigrationDialog }: { openMigrationDialog: () => void }) {
   const navigate = useNavigate()
   const session = useSession()
   const { database, device, page } = session
@@ -274,7 +269,6 @@ function Invest({ openMigrationDialog }: { openMigrationDialog: () => void }) {
   const [depositing, setDepositing] = useState<InvestLineFigures>()
   const [withdrawing, setWithdrawing] = useState<string>()
   const [trading, setTrading] = useState<{ asset: string; side: TradeSide }>()
-  const today = useStore(page.wallClock, localDay)
   const quotes = session.investTradeQuote
   const symbolOf = ({ asset }: InvestLineFigures) => assetSymbol(page.config.investCopy, asset.id)
   // An account still claiming its name, or one that owes its registration, deposits on the page
@@ -348,7 +342,7 @@ function Invest({ openMigrationDialog }: { openMigrationDialog: () => void }) {
                   : undefined
               }
             />
-            <InvestOrders asset={line.asset.id} now={today} />
+            {orders?.(line.asset.id)}
             {!line.delisted && (
               <AssetFacts
                 asset={line.asset}

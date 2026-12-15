@@ -31,7 +31,7 @@ import { useSession } from "../../../session/session"
 import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
 import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
 import { taggedPayerName } from "@obsidion/wallet-features/splits/splitPayer"
-import { InvestOrderRow } from "../../invest/InvestOrders/InvestOrders"
+import { InvestOrderEntry } from "../InvestOrders/InvestOrders"
 import { SavingsMoveRow } from "../../savings/SavingsMoveRow/SavingsMoveRow"
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import { upgradeRunTitle } from "@obsidion/wallet-features/migration/upgradeCopy"
@@ -692,7 +692,7 @@ export function ActivityRow({ item, compact = false }: { item: FeedItem; compact
       return <WithdrawalRow item={item} now={today} />
     case "move":
       return item.trade ? (
-        <InvestOrderRow item={item} now={today} />
+        <InvestOrderEntry item={item} now={today} />
       ) : (
         <SavingsMoveRow
           move={item.move}

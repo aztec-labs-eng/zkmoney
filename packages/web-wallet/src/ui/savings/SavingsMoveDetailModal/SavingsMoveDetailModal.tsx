@@ -34,8 +34,6 @@ import { savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
 import { useSession } from "../../../session/session"
 import { withdrawalFailureText } from "@obsidion/wallet-features/withdraw/withdrawalFailure"
 import copy from "@obsidion/wallet-features/savings/SavingsMoveDetailModal/SavingsMoveDetailModal.copy"
-import type { InvestOrderRow } from "@obsidion/wallet-features/flows/invest/investTrade"
-import tradeCopy from "@obsidion/wallet-features/invest/InvestTradeSheet/InvestTradeSheet.copy"
 import styles from "./SavingsMoveDetailModal.module.css"
 
 /**
@@ -91,6 +89,20 @@ function burnFailureReason(burn: WithdrawalRecord, keptIn: string): string | und
   return dropped ? copy.dropped : undefined
 }
 
+/** What an investing asset's order says in place of a Savings move's words. */
+export interface MoveOrderWords {
+  title: string
+  from: string
+  to: string
+  /** Set while the order waits for the price: the words that lead `detail`. */
+  waiting?: string
+  detail: string
+  /** What the order lands, signed, or what it burned while nothing has landed. */
+  amount: string
+  /** What the order burned, beside what it lands. */
+  spent?: string
+}
+
 /**
  * A move between Main and Savings, or a swap between two vaults: its legs, figures and status,
  * with its burn and escrow as links.
@@ -118,8 +130,8 @@ export function SavingsMoveDetailModal({
   into?: HoldingPrice
   /** How long the move still takes, while it is in flight. */
   eta?: SavingsMoveEta
-  /** A buy or a sale of an investing asset, in its row's words: no Savings move. */
-  order?: InvestOrderRow
+  /** A buy or a sale of an investing asset, in its own words: no Savings move. */
+  order?: MoveOrderWords
   onCheckAgain?: () => void
   /** The withdrawal sheet's exit for a burn the relayer has not released: finalize it by hand. */
   exit?: { title: string; onStart: () => void }
@@ -135,14 +147,8 @@ export function SavingsMoveDetailModal({
   const vault = (held?: HoldingPrice) =>
     held ? fmt(shared.vaultName, { symbol: held.assetSymbol }) : copy.savings
   const held = vault(price)
-  const from = order ? tradeCopy[order.side].from : vaultSwapped || !into ? held : copy.main
-  const to = order
-    ? tradeCopy[order.side].to
-    : vaultSwapped
-    ? vault(intoPrice)
-    : into
-    ? held
-    : copy.main
+  const from = order ? order.from : vaultSwapped || !into ? held : copy.main
+  const to = order ? order.to : vaultSwapped ? vault(intoPrice) : into ? held : copy.main
   const read = moveStatus(move, state)
   // An order's status is its row's title, and what it waits on its row's line.
   const { reason: delay, ...status } = order

@@ -1,0 +1,7 @@
+.orders {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--surface-faint);
+  border-radius: 16px;
+  padding: var(--space-4) var(--space-16);
+}

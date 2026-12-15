@@ -85,6 +85,7 @@ import {
   type InvestOrderRow,
 } from "@obsidion/wallet-features/flows/invest/investTrade"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
+import tradeCopy from "@obsidion/wallet-features/invest/InvestTradeSheet/InvestTradeSheet.copy"
 import orderCopy from "@obsidion/wallet-features/invest/InvestOrders/InvestOrders.copy"
 import { moveFinalizeDeployment } from "@obsidion/wallet-features/flows/savings/movesSession"
 import { useSavingsMoveTiming } from "@obsidion/wallet-features/flows/savings/useSavingsMoveTiming"
@@ -715,7 +716,13 @@ export function ActivityDetailHost({
             into={movePrice(move.intoHoldingId)}
             eta={savingsEta(move, burn)}
             onCheckAgain={settleTask ? () => void session.wake(settleTask) : undefined}
-            order={order}
+            order={
+              order && {
+                ...order,
+                from: tradeCopy[order.side].from,
+                to: tradeCopy[order.side].to,
+              }
+            }
             exit={
               offer && {
                 title:
