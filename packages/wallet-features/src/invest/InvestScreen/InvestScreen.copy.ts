@@ -19,6 +19,14 @@ export default {
   chart: "{symbol} price, {timeframe}",
   chartFailed: "Couldn't load the chart. Trying again shortly.",
   timeframes: "Chart range",
+  about: "About {symbol}",
+  market: {
+    title: "Asset info",
+    marketCap: "Market cap",
+    volume: "24h volume",
+    fullyDiluted: "Fully diluted value",
+    supply: "Total supply",
+  },
   soon: {
     title: "Buy and sell are coming soon",
     body: "Until then, deposit {symbol} from an Ethereum wallet and withdraw it to one.",

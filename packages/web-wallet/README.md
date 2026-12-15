@@ -158,6 +158,10 @@ bundle), `/svc/usage/*` forwards to zkmoney-api with `x-metrics-key` injected th
 `GET /svc/prices/*` forwards a token's price, 24-hour change and chart reads to DefiLlama's
 coins API with no viewer header, and answers a repeated read from memory for a minute. The dev
 server proxies the same path (target via `PRICES_TARGET`).
+`GET /svc/market/*` reads an Invest asset's market cap, volume and supply from CoinMarketCap's
+latest quote. The proxy adds the `CMC_API_KEY` bundle param as `X-CMC_PRO_API_KEY` and keeps each
+answer for 15 minutes. The dev server proxies the same path with `CMC_API_KEY` from its environment
+(target via `MARKET_TARGET`); without a key, Invest hides its Asset info.
 Predicate needs the proxy because its API
 sends no CORS headers at all; the allowlist is deliberately exact paths, and for a GET anchored patterns of its
 path and of each query value, so the app origin never becomes an open proxy. (Predicate's production API serves every chain, Sepolia included, so the

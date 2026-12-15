@@ -2,10 +2,12 @@
 import { describe, expect, it } from "vitest"
 import type { AssetPrice, QueryState } from "@obsidion/front-core/headless"
 import {
+  compactFigure,
   dayMove,
   chartPointView,
   priceUsd,
   selectChartView,
+  selectMarketView,
   selectPriceView,
   unitsUsd,
 } from "../../../src/flows/invest/investView"
@@ -17,6 +19,38 @@ const PRICE: AssetPrice = { usd: 172_925_000_000n, at: 100 }
 const ready = <T>(value: T): QueryState<T> => ({ status: "ready", value, refreshing: false })
 const pending = { status: "pending", refreshing: true } as const
 const failed = { status: "failed", error: new Error("down"), refreshing: false } as const
+
+describe("compactFigure", () => {
+  it.each([
+    [21_191_234_567_890n, "211.91B"],
+    [12_224_000_000n, "122.24M"],
+    [1_000_000_000_000_00n, "1.00T"],
+    [123_456n, "1.23K"],
+    [95_025n, "950.25"],
+  ])("shows %s hundredths in its largest magnitude, truncated", (figure, shown) => {
+    expect(compactFigure(figure)).toBe(shown)
+  })
+})
+
+describe("selectMarketView", () => {
+  it("shows the market figures in dollars and the supply in the asset's symbol, once read", () => {
+    const view = selectMarketView(
+      ready({
+        marketCapUsd: 21_191_234_567_890n,
+        volume24hUsd: 1_310_456_789_010n,
+        fullyDilutedUsd: 21_191_234_567_900n,
+        totalSupply: 12_224_000_000n,
+      }),
+      "ETH",
+    )
+    expect(view?.marketCap).toBe("$211.91B")
+    expect(view?.volume24h).toBe("$13.10B")
+    expect(view?.totalSupply).toContain(compactFigure(12_224_000_000n))
+    expect(view?.totalSupply).toContain("ETH")
+    expect(selectMarketView(pending, "ETH")).toBeUndefined()
+    expect(selectMarketView(failed, "ETH")).toBeUndefined()
+  })
+})
 
 describe("dayMove", () => {
   it.each([

@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { Fragment, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   BalanceHeroCard,
@@ -13,6 +13,7 @@ import {
 } from "@obsidion/web-ds"
 import {
   PRICE_TIMEFRAMES,
+  UNREAD,
   type InvestLineFigures,
   type PriceTimeframe,
   type SpotAsset,
@@ -26,6 +27,7 @@ import { investDepositCoin } from "@obsidion/wallet-features/flows/invest/invest
 import {
   chartPointView,
   selectChartView,
+  selectMarketView,
   selectPriceView,
 } from "@obsidion/wallet-features/flows/invest/investView"
 import { localDay } from "@obsidion/wallet-features/dateLabels"
@@ -130,6 +132,53 @@ function AssetPrice({ asset, symbol }: { asset: SpotAsset; symbol: string }) {
           ariaLabel={copy.timeframes}
         />
       </div>
+    </div>
+  )
+}
+
+/** What an asset is, from the profile's words, and its market figures once read. */
+function AssetFacts({
+  asset,
+  symbol,
+  about,
+}: {
+  asset: SpotAsset
+  symbol: string
+  about?: string
+}) {
+  const { assetMarkets } = useSession().page
+  const market = selectMarketView(
+    useStore(asset.market ? assetMarkets(asset.market.id) : UNREAD),
+    symbol,
+  )
+  if (!about && !market) return null
+  const rows = market && [
+    { label: copy.market.marketCap, value: market.marketCap },
+    { label: copy.market.volume, value: market.volume24h },
+    { label: copy.market.fullyDiluted, value: market.fullyDiluted },
+    { label: copy.market.supply, value: market.totalSupply },
+  ]
+  return (
+    <div className={styles.facts}>
+      {about && (
+        <section className={styles.fact} data-testid="invest-about">
+          <h2 className={styles.factTitle}>{fmt(copy.about, { symbol })}</h2>
+          <p className={styles.factBody}>{about}</p>
+        </section>
+      )}
+      {rows && (
+        <section className={styles.fact} data-testid="invest-market">
+          <h2 className={styles.factTitle}>{copy.market.title}</h2>
+          <dl className={styles.factRows}>
+            {rows.map(({ label, value }) => (
+              <div key={label} className={styles.factRow}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
     </div>
   )
 }
@@ -252,21 +301,33 @@ export function InvestScreen({
             </Shimmer>
           ))}
         {invest.lines.map((line) => (
-          <AssetCard
-            key={line.asset.id}
-            line={line}
-            symbol={symbolOf(line)}
-            hidden={hidden}
-            onDeposit={
-              !line.delisted && tokens && investDepositCoin(tokens, line.asset)
-                ? () =>
-                    guard("deposit", () => (settled ? setDepositing(line) : navigate(DEPOSIT_PATH)))
-                : undefined
-            }
-            onWithdraw={
-              line.units ? () => guard("withdraw", () => setWithdrawing(line.asset.id)) : undefined
-            }
-          />
+          <Fragment key={line.asset.id}>
+            <AssetCard
+              line={line}
+              symbol={symbolOf(line)}
+              hidden={hidden}
+              onDeposit={
+                !line.delisted && tokens && investDepositCoin(tokens, line.asset)
+                  ? () =>
+                      guard("deposit", () =>
+                        settled ? setDepositing(line) : navigate(DEPOSIT_PATH),
+                      )
+                  : undefined
+              }
+              onWithdraw={
+                line.units
+                  ? () => guard("withdraw", () => setWithdrawing(line.asset.id))
+                  : undefined
+              }
+            />
+            {!line.delisted && (
+              <AssetFacts
+                asset={line.asset}
+                symbol={symbolOf(line)}
+                about={page.config.investCopy?.[line.asset.id]?.about}
+              />
+            )}
+          </Fragment>
         ))}
         {first && (
           <aside className={styles.soon} data-testid="invest-soon">

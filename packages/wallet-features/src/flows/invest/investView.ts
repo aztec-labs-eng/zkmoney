@@ -1,6 +1,8 @@
 import {
+  MARKET_FIGURE_DECIMALS,
   USD_PRICE_DECIMALS,
   spotUsd,
+  type AssetMarket,
   type AssetPrice,
   type PriceTimeframe,
   type QueryState,
@@ -66,6 +68,53 @@ export function selectPriceView(
     price: priceUsd(price.value.usd),
     ...(change.status === "ready" ? { move: dayMove(price.value, change.value) } : {}),
     failed: false,
+  }
+}
+
+/** Each magnitude a market figure is shown in, largest first, by its power of ten. */
+const MAGNITUDES = [
+  { exponent: 12, suffix: "T" },
+  { exponent: 9, suffix: "B" },
+  { exponent: 6, suffix: "M" },
+  { exponent: 3, suffix: "K" },
+] as const
+
+/**
+ * `211.91B`: a market figure at `MARKET_FIGURE_DECIMALS`, in its largest magnitude with two
+ * decimals, truncated; under a thousand, as `950.25`.
+ */
+export function compactFigure(figure: bigint): string {
+  const scale = 10n ** BigInt(MARKET_FIGURE_DECIMALS)
+  const magnitude = MAGNITUDES.find(({ exponent }) => figure >= 10n ** BigInt(exponent) * scale)
+  const hundredths = magnitude
+    ? (figure * 100n) / (10n ** BigInt(magnitude.exponent) * scale)
+    : (figure * 100n) / scale
+  const shown = `${(hundredths / 100n).toLocaleString("en-US")}.${String(
+    hundredths % 100n,
+  ).padStart(2, "0")}`
+  return `${shown}${magnitude?.suffix ?? ""}`
+}
+
+/** What a screen shows of an asset's market figures, as `$211.91B` and `122.24M ETH`. */
+export interface MarketView {
+  marketCap: string
+  volume24h: string
+  fullyDiluted: string
+  totalSupply: string
+}
+
+/** The figures a screen shows; undefined until read, and while a failed read holds none. */
+export function selectMarketView(
+  market: QueryState<AssetMarket>,
+  symbol: string,
+): MarketView | undefined {
+  if (market.status !== "ready") return undefined
+  const { marketCapUsd, volume24hUsd, fullyDilutedUsd, totalSupply } = market.value
+  return {
+    marketCap: `$${compactFigure(marketCapUsd)}`,
+    volume24h: `$${compactFigure(volume24hUsd)}`,
+    fullyDiluted: `$${compactFigure(fullyDilutedUsd)}`,
+    totalSupply: `${compactFigure(totalSupply)} ${symbol}`,
   }
 }
 

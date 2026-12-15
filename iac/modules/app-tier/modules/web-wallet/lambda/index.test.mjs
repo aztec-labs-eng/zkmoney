@@ -28,11 +28,19 @@ const ROUTES = {
     query: { period: "24h|1h", span: "[0-9]{1,3}", start: "[0-9]{10}" },
     cacheSeconds: 60,
   },
+  market: {
+    upstream: "https://market.test",
+    get: ["/v2/cryptocurrency/quotes/latest"],
+    query: { id: "[0-9]{1,7}" },
+    headers: { "x-cmc_pro_api_key": "CMC_API_KEY" },
+    cacheSeconds: 900,
+  },
 }
 const PARAMS = {
   PROXY_ROUTES: JSON.stringify(ROUTES),
   ZKMONEY_METRICS_KEY: "k".repeat(64),
   PREDICATE_API_KEY: "predicate-key",
+  CMC_API_KEY: "cmc-key",
 }
 
 // Every viewer location header the managed origin request policy adds, besides the two kept.
@@ -325,6 +333,23 @@ test("a GET reaches the upstream with the query it keeps and no viewer header", 
   ])
 })
 
+test("a GET carries its route's credential, and is refused before any upstream call without it", async () => {
+  const { handler, sent } = load(priced)
+  const path = "/svc/market/v2/cryptocurrency/quotes/latest"
+  assert.equal((await get(handler, path, { id: "1027" })).statusCode, 200)
+  assert.deepEqual(sent, [
+    {
+      url: "https://market.test/v2/cryptocurrency/quotes/latest?id=1027",
+      headers: { "x-cmc_pro_api_key": "cmc-key" },
+    },
+  ])
+
+  const keyless = load(priced, Date, { ...PARAMS, CMC_API_KEY: "" })
+  const refused = await get(keyless.handler, path, { id: "1027" })
+  assert.equal(refused.statusCode, 503)
+  assert.equal(keyless.sent.length, 0)
+})
+
 test("a repeated GET is answered from memory until its answer is older than cacheSeconds", async () => {
   let now = 1_000_000
   const { handler, sent } = load(priced, { now: () => now })
@@ -463,6 +488,33 @@ test("each tier's seeded prices route admits the wallet's three reads", async ()
     }
     assert.equal(sent.length, 2 + charts.length)
     assert.ok(sent.every(({ url }) => url.startsWith("https://coins.llama.fi/")))
+  }
+})
+
+// The wallet's market read is written in packages/front-core/src/engine/prices/assetMarket.ts.
+test("each tier's seeded market route admits the wallet's read, with the CoinMarketCap key", async () => {
+  const wallet = readFileSync(
+    new URL(
+      "../../../../../../packages/front-core/src/engine/prices/assetMarket.ts",
+      import.meta.url,
+    ),
+    "utf8",
+  )
+  const [, read] = wallet.match(/`\$\{baseUrl\}(\/[^?`]+)\?id=/) ?? []
+  assert.ok(read, "no market read found in assetMarket.ts")
+  const manifest = JSON.parse(
+    readFileSync(new URL("../../../../../secrets/manifest.json", import.meta.url), "utf8"),
+  )
+  const seeded = manifest.entries.find((entry) => entry.path === "web-wallet/PROXY_ROUTES").default
+  for (const tier of ["dev", "staging", "prod"]) {
+    const { handler, sent } = load(priced, Date, { ...PARAMS, PROXY_ROUTES: seeded[tier] })
+    assert.equal((await get(handler, `/svc/market${read}`, { id: "1027" })).statusCode, 200, tier)
+    assert.deepEqual(sent, [
+      {
+        url: `https://pro-api.coinmarketcap.com${read}?id=1027`,
+        headers: { "X-CMC_PRO_API_KEY": "cmc-key" },
+      },
+    ])
   }
 })
 

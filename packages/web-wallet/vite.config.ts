@@ -63,6 +63,14 @@ function backendProxies(target: Setting, mounts: Record<string, string>) {
       changeOrigin: true,
       rewrite: (path: string) => path.replace(/^\/svc\/prices/, ""),
     },
+    // CoinMarketCap's market figures, keyed by CMC_API_KEY. Without a key CoinMarketCap refuses and
+    // Invest hides its Asset info. A deployed slot's service proxy adds its own key.
+    "/svc/market": {
+      target: target("MARKET_TARGET", "https://pro-api.coinmarketcap.com"),
+      changeOrigin: true,
+      rewrite: (path: string) => path.replace(/^\/svc\/market/, ""),
+      headers: { "X-CMC_PRO_API_KEY": process.env.CMC_API_KEY ?? "" },
+    },
     // zkmoney-api (analytics + error reports). The AWS slot serves this path from its CDN's
     // svc-proxy Lambda; here it lets a local prod-mode build bake VITE_ZKMONEY_API_URL=/svc/usage.
     "/svc/usage": {
