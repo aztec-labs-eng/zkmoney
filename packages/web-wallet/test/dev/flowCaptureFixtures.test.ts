@@ -6,12 +6,7 @@ import { operationRows, type PaylinkTransaction, type Session } from "@obsidion/
 import { activeNamespace } from "../../src/session/session"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import { decodePaylinkInline } from "@obsidion/sdk"
-import {
-  captureDemo,
-  captureOn,
-  fixtureState,
-  operation,
-} from "../../scripts/ui-capture/fixtures/control"
+import { captureDemo, captureOn, operation } from "../../scripts/ui-capture/fixtures/control"
 import {
   capturePaylinkRows,
   claimSponsoredLink,
@@ -187,7 +182,7 @@ describe("capture service boundary contracts", () => {
           tag: "ada",
           senderTag: "bob",
           amountDisplay: "24",
-          walletAsset: { logo: "", price: 1 },
+          walletAsset: { logo: "" },
         },
         (stage) => {
           if (stage === "proving") throw cancelled
@@ -216,8 +211,6 @@ describe("capture service boundary contracts", () => {
             name: "DAI",
             symbol: "DAI",
             decimals: 18,
-            amount: 7,
-            price: 1,
             logo: "",
           },
         },
@@ -232,7 +225,7 @@ describe("capture service boundary contracts", () => {
           tag: "ada",
           senderTag: "bob",
           amountDisplay: "24",
-          walletAsset: { logo: "", price: 1 },
+          walletAsset: { logo: "" },
         },
         () => {},
       ),
@@ -285,16 +278,8 @@ describe("capture service boundary contracts", () => {
     ])
   })
 
-  it("requires demo plus an explicit fixture, rejects unknown controls, and clears the latch", async () => {
-    expect(fixtureState()).toBe("success")
-    state("off")
-    expect(fixtureState()).toBeNull()
-    vi.stubGlobal("location", new URL("http://localhost/?demo=activity"))
-    expect(fixtureState()).toBeNull()
-    state("unknown")
-    expect(() => fixtureState()).toThrow("Unknown flow fixture")
+  it("refuses to read paylink rows without an active flow fixture", async () => {
     demo.enabled = false
-    expect(fixtureState()).toBeNull()
     await expect(capturePaylinkRows()).rejects.toThrow("requires an active flow fixture")
   })
 
@@ -377,7 +362,7 @@ describe("capture service boundary contracts", () => {
         emailPaymentAction: PaylinkActionEnum.CLAIM,
         status: "success",
         txHash: value,
-        token: { amount: 100 },
+        amountAtomic: 100n * 10n ** 18n,
       })
       expect(value).toMatch(/^0x[0-9a-f]{64}$/)
       expect(value).not.toBe(funding)

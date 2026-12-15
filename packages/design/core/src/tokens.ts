@@ -743,6 +743,14 @@ export const textStyles = {
     note: "a notification's time",
     platforms: ["native"],
   },
+  "app-nano": {
+    font: "font-body",
+    size: 10,
+    weight: 400,
+    leading: 14,
+    note: "the way in's terms and privacy policy links",
+    platforms: ["native"],
+  },
 } as const satisfies Record<string, TextStyle>
 
 export type TextStyleName = keyof typeof textStyles

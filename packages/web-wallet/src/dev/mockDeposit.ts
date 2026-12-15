@@ -307,6 +307,9 @@ export function originLoaders(config: Pick<WebWalletConfig, "features">): DemoMo
   }
 }
 
+/** What every mock deposit sends, in whole tokens. */
+const SENT = "500"
+
 /** A sent deposit's record at `phase`, as the store would have it. */
 function sentRecord(
   sent: SentDeposit,
@@ -317,12 +320,12 @@ function sentRecord(
 ) {
   const start = now - 4 * 60_000
   const fee = parseUnits("0.85", decimals)
-  const gross = parseUnits(sent.amount, decimals)
+  const gross = parseUnits(SENT, decimals)
   return {
     networkId: DEMO_NETWORK_ID,
     sipaAddress: sent.address,
     phase,
-    amount: sent.amount,
+    amountAtomic: gross.toString(),
     fee: fee.toString(),
     ...(phase !== "funding" && { netAmount: (gross - fee).toString() }),
     tokenSymbol: sent.tokenSymbol,
@@ -349,7 +352,7 @@ function sentRecord(
 const sweepOf = (record: SipaDeposit) => ({
   inboxIndex: "0",
   sweepTxHash: `0x${"5e".repeat(32)}` as Hex,
-  netAmount: record.netAmount ?? record.amount,
+  netAmount: record.netAmount ?? record.amountAtomic,
 })
 
 /** The mock named `name`, its origin from `?network=` and `?coin=`; undefined for no such mock. */
@@ -389,7 +392,7 @@ export function depositMock(
       const sent: SentDeposit = {
         address: SIPA,
         txHash: TX,
-        amount: "500",
+        amountAtomic: parseUnits(SENT, coin.decimals),
         tokenSymbol: coin.symbol,
         tokenAddress: coin.address,
         tokenDecimals: coin.decimals,

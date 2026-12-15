@@ -1,11 +1,9 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { PASSKEY_RP_NAME } from "@obsidion/core/constants"
 import type { SignInRoute } from "@obsidion/core/types"
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort, isPasskeyRefusal } from "@obsidion/core/errors"
 import {
   DOMAIN_SEPARATORS,
-  PasskeyEnvelopeError,
-  StoredAddressMismatchError,
   answeringKey,
   candidateCredentialIds,
   deriveKeyFromSecret,
@@ -15,6 +13,7 @@ import {
   type AccountPasskeys,
   type BeginRecoveryResult,
   isUnsettled,
+  judgedMismatch,
   type MismatchVerdict,
   type Observation,
   type RecoverResult,
@@ -29,12 +28,12 @@ import {
   within,
 } from "@obsidion/front-core"
 import {
+  appleRefusedHere,
   type BackupAddChoice,
   type CeremonyObserver,
   type DevicePosture,
   LAPTOP_LOCAL_HINTS,
   type LaptopCreation,
-  LaptopPasskeyRefusedError,
   type ExistingBackupPasskey,
   type PasskeyAssertResult,
   type PasskeyAttachment,
@@ -43,7 +42,6 @@ import {
   type PasskeyRequestScope,
   type PhoneReach,
   type PrfCandidates,
-  RotatedCredentialError,
   type SignUpChoice,
   type UserAgentInfo,
   appleKeyAtCreation,
@@ -57,7 +55,6 @@ import {
   currentPhoneReach,
   impliedKeyTransports,
   isPasskeyCancelled,
-  isPasskeyPolicyError,
   isPhysicalOnly,
   preferredSlot,
   recordPasskeyEnvironment,
@@ -171,15 +168,29 @@ type RecoveryAsk = {
   chosen?: { transports?: readonly string[] }
 }
 
-/** A `StoredAddressMismatchError` the wallet tagged with which verdict the screens should render. */
-export const mismatchVerdictOf = (err: unknown): MismatchVerdict | undefined =>
-  err instanceof StoredAddressMismatchError
-    ? (err as { verdict?: MismatchVerdict }).verdict
-    : undefined
+/** The data the wallet put on a stored-address mismatch for the screens. */
+const mismatchData = (err: unknown) =>
+  err instanceof WalletError && err.code === "passkey.storedAddressMismatch" ? err.data : undefined
 
-/** The observation an error from a recovery carries, when it carries one. */
-export const observedOf = (err: unknown): Observation | undefined =>
-  typeof err === "object" && err ? (err as { observed?: Observation }).observed : undefined
+/** A stored-address mismatch's verdict, which picks the card the screens render. */
+export const mismatchVerdictOf = (err: unknown): MismatchVerdict | undefined => {
+  const verdict = mismatchData(err)?.verdict
+  return verdict === "wrong-key" || verdict === "not-reproduced" ? verdict : undefined
+}
+
+/** How the passkey behind a stored-address mismatch was reached. */
+export const observedOf = (
+  err: unknown,
+): Pick<Observation, "attachment" | "recordAaguid"> | undefined => {
+  const data = mismatchData(err)
+  if (!data) return undefined
+  const { attachment, recordAaguid } = data
+  return {
+    attachment:
+      attachment === "platform" || attachment === "cross-platform" ? attachment : undefined,
+    recordAaguid,
+  }
+}
 
 /** The assertion succeeded, but the hinted key is not one its signature recovers to, or not this browser's record's. */
 const hintedKeyMismatch = () =>
@@ -711,7 +722,7 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
   private async openingRecord(credentialId: string): Promise<RecoveryMetadata | undefined> {
     const record = await this.identityMap.get(credentialId)
     if (record && (!opensWallet(record) || !memberOf(setOf(record), record.pubkey))) {
-      throw new RotatedCredentialError()
+      throw new WalletError("passkey.credentialRotated")
     }
     return record
   }
@@ -815,7 +826,7 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
       })
       return { candidates: { [slot]: msk }, backupFacts }
     } catch (err) {
-      if (err instanceof PasskeyEnvelopeError)
+      if (err instanceof WalletError && err.code === "passkey.envelopeUnopened")
         noteBackupSignIn(this.analytics, "failed", backupFacts)
       throw this.withObservation(err, assertion, steered, record)
     }
@@ -1187,8 +1198,7 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
     const { created, slot, prfOutput, securityKey, backupEligible, nonDiscoverable } =
       await (localCreation ? countingLocalRefusals(this.database, creating) : creating).catch(
         (err: unknown) => {
-          if (err instanceof LaptopPasskeyRefusedError && err.appleRefusedHere)
-            this.appleRefused = true
+          if (err instanceof WalletError && appleRefusedHere(err)) this.appleRefused = true
           throw err
         },
       )
@@ -1623,10 +1633,11 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
         )
       }
     } catch (err) {
-      if (backupFacts && !(err instanceof PasskeyEnvelopeError)) {
+      if (backupFacts && !(err instanceof WalletError && err.code === "passkey.envelopeUnopened")) {
         const facts = recovered?.backupFacts ?? backupFacts
         if (isPasskeyCancelled(err)) noteBackupSignIn(this.analytics, "cancelled", facts)
-        else if (isPasskeyPolicyError(err)) noteBackupSignIn(this.analytics, "refused", facts)
+        else if (err instanceof WalletError && isPasskeyRefusal(err.code))
+          noteBackupSignIn(this.analytics, "refused", facts)
         else noteBackupSignIn(this.analytics, "failed", facts)
       }
       throw err
@@ -1681,22 +1692,27 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
    * the right card. Any other error passes through untouched.
    */
   private tagRecordMismatch(err: unknown, recovered: RecoverResult): unknown {
-    if (!(err instanceof StoredAddressMismatchError)) return err
-    return Object.assign(err, {
-      verdict: this.mismatchVerdict(recovered),
-      observed: recovered.observed,
-    })
+    if (!(err instanceof WalletError && err.code === "passkey.storedAddressMismatch")) return err
+    return judgedMismatch(err, this.mismatchVerdict(recovered), recovered.observed)
   }
 
-  /** Attach which device answered to an early refusal so the screen can diagnose it. */
+  /** Attach which device answered to an early refusal's data so the screen can diagnose it. */
   private withObservation(
     err: unknown,
     assertion: PasskeyAssertResult,
     steered = false,
     record?: RecoveryMetadata,
   ): unknown {
-    const observed = this.observationOf(assertion, steered, record)
-    return typeof err === "object" && err ? Object.assign(err, { observed }) : err
+    if (!(err instanceof WalletError)) return err
+    const { attachment, recordAaguid } = this.observationOf(assertion, steered, record)
+    return new WalletError(err.code, err.detail, {
+      cause: err,
+      data: {
+        ...err.data,
+        ...(attachment && { attachment }),
+        ...(recordAaguid && { recordAaguid }),
+      },
+    })
   }
 
   /**
@@ -1740,7 +1756,8 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
     if (record?.backup) {
       // The record's envelope names the key; the backup gate does not apply to a key that opens one.
       const pubkeyCandidates = await candidatePubkeys(assertion)
-      if (!pubkeyCandidates.includes(normalKey(record.pubkey))) throw new RotatedCredentialError()
+      if (!pubkeyCandidates.includes(normalKey(record.pubkey)))
+        throw new WalletError("passkey.credentialRotated")
       const { account, envelope } = envelopeOf(record.backup)
       const route = asked?.unlock ? "unlock" : "enter"
       const opened = await this.openedCandidate(
@@ -1774,7 +1791,8 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
     const userHandle = decodeUserHandle(assertion.userHandle)
     if (record) {
       // A record whose key the signature cannot have come from is another credential's.
-      if (!pubkeyCandidates.includes(normalKey(record.pubkey))) throw new RotatedCredentialError()
+      if (!pubkeyCandidates.includes(normalKey(record.pubkey)))
+        throw new WalletError("passkey.credentialRotated")
       return this.recovered({
         assertion,
         candidates,

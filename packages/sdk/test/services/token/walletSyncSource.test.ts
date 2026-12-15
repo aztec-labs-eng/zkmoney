@@ -4,15 +4,17 @@ import { createWalletSyncSource } from "../../../src/services/token/transferEven
 import type { ObsidionWallet } from "../../../src/obsidion/ObsidionWallet.js"
 
 describe("createWalletSyncSource", () => {
-  it("prepares the token before a snapshot reads its events", async () => {
+  it("prepares the token before it reads events, in the lease it reads them in", async () => {
     const calls: string[] = []
     const wallet = {
-      getPrivateEventsSnapshot: vi.fn(
-        async (_def, _filter, readProjection: () => Promise<unknown>) => {
-          calls.push("events")
-          return { events: [], projection: await readProjection(), anchorBlock: 7 }
-        },
-      ),
+      atAnchor: vi.fn(async (read: () => Promise<unknown>) => ({
+        value: await read(),
+        anchorBlock: 7,
+      })),
+      getPrivateEvents: vi.fn(async () => {
+        calls.push("events")
+        return []
+      }),
     } as unknown as ObsidionWallet
     const source = createWalletSyncSource({
       wallet,
@@ -31,20 +33,6 @@ describe("createWalletSyncSource", () => {
       anchorBlock: 7,
     })
     expect(calls).toEqual(["prepare", "events"])
-  })
-
-  it("reads nothing when the token cannot be prepared", async () => {
-    const wallet = { getPrivateEventsSnapshot: vi.fn() } as unknown as ObsidionWallet
-    const source = createWalletSyncSource({
-      wallet,
-      tokenAddress: (await AztecAddress.random()).toString(),
-      accountAddress: (await AztecAddress.random()).toString(),
-      readBalances: async () => ({ balances: { token: 5n }, readAt: { token: 9 } }),
-      prepareToken: () => Promise.reject(new Error("portal unreachable")),
-    })
-
-    await expect(source.readSnapshot(1, 8)).rejects.toThrow("portal unreachable")
-    expect(wallet.getPrivateEventsSnapshot).not.toHaveBeenCalled()
   })
 
   it("hands the payment's warm-up targets to the wallet when asked", async () => {

@@ -5,7 +5,7 @@ export type AppScreen =
   | { name: "outdated"; protocol: unknown }
   | { name: "home"; account: WalletAccount }
   /**
-   * No account is open: Wallet draws from the first frame all the same, and the way in fills it.
+   * No account is open: the shell draws from the first frame anyway, and the way in fills it.
    * The page may be loading, booting, failing to boot, or opening an account a passkey answered for.
    */
   | { name: "wayIn" }

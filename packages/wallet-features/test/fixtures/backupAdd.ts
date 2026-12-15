@@ -26,7 +26,6 @@ export class ClosedPrompt extends Error {}
 export const BACKUP_PASSKEY: BackupScreenPasskey = {
   isCancelled: (error) => error instanceof ClosedPrompt,
   written: () => false,
-  backupRefusal: () => undefined,
   providerName: (aaguid) => (aaguid === BITWARDEN.aaguid ? BITWARDEN.name : undefined),
 }
 

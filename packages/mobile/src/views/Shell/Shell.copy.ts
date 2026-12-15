@@ -1,10 +1,8 @@
 import type { LogOutStops } from "../../logic/signOut/signOut"
 
 export const copy = {
-  nav: { wallet: "Wallet" },
+  nav: { accounts: "Accounts", wallet: "Wallet", savings: "Savings" },
   openMenu: "Open menu",
-  /** A guest's account button, which brings back the way in's sheet. */
-  logIn: "Log in",
   scan: "Scan QR code",
   settings: "Settings",
   logOut: "Log out",
@@ -13,6 +11,11 @@ export const copy = {
   loggingOut: "Logging out",
   /** Over the reason the page could not be asked to sign out. */
   logOutFailed: "Couldn't log out",
+  /** Where the app's words for a failure don't fit a log out. */
+  logOutByCode: {
+    // The page went away before it logged out.
+    "wallet.lost": "The log out didn't finish. Try again.",
+  },
   /** The log out question once the account's @tag stopped registering: logging out loses it. */
   logOutLost: {
     title: "Log out and lose this account?",
@@ -33,7 +36,7 @@ export const copy = {
   /** In place of the log out question while the page still proves or sends a payment. */
   logOutWait: {
     title: "Wait for your payment",
-    body: ({ kind, amount, tag }: LogOutStops) => {
+    body: ({ kind, amount, tag, move }: LogOutStops) => {
       switch (kind) {
         case "send":
           return tag
@@ -45,6 +48,12 @@ export const copy = {
           return `Your ${amount} paylink is still being created. Log out once it's ready.`
         case "cancelPaylink":
           return `Your ${amount} paylink is still being cancelled. Log out once it's cancelled.`
+        case "moveSavings":
+          return move === "out"
+            ? `Your ${amount} move to Wallet is still being sent. Log out once it's sent.`
+            : move === "in"
+            ? `Your ${amount} move to Savings is still being sent. Log out once it's sent.`
+            : `Your ${amount} move is still being sent. Log out once it's sent.`
       }
     },
     ok: "OK",

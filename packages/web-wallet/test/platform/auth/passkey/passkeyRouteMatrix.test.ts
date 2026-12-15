@@ -87,7 +87,7 @@ describe("route × manager: refusals", () => {
     )
     // The same answer with no route picked is still the phone's rule.
     await expect(service(ceremony, "laptop").createPasskey("@a")).rejects.toMatchObject({
-      name: "PhoneRequiredError",
+      code: "passkey.phoneRequired",
     })
   })
 })

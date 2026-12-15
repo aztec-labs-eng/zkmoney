@@ -1,5 +1,5 @@
 // What the page hears of the app's lifecycle, and the work it asks the app to hold background time
-// for (docs/mobile/README.md, "Leaving the app").
+// for (internal-docs/mobile/README.md, "Leaving the app").
 import type { Pace } from "@obsidion/core/cadence"
 import { bestEffortSync } from "@obsidion/core/errors"
 import { memoryStore, type ReadonlyStore } from "@obsidion/front-core/headless"

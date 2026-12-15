@@ -1,6 +1,6 @@
 import { useRef, useState } from "react"
 import { bestEffort } from "@obsidion/core/errors"
-import { GradientSpinner, Icon } from "@obsidion/web-ds"
+import { GradientSpinner, Icon, TextLink } from "@obsidion/web-ds"
 import { L1AddressText } from "../../parts/L1AddressText"
 import copy from "@obsidion/wallet-features/registration/PastUserAddressInput/PastUserAddressInput.copy"
 import { ADDRESS_RE, type LookupState } from "@obsidion/wallet-features/registration/pastUser"
@@ -20,6 +20,11 @@ export function PastUserAddressInput(props: {
   state: LookupState
   /** The connected wallet: the eligible card asks to connect it when it is a different one. */
   connected: boolean
+  /**
+   * The screening of a listed address: only a cleared one shows as eligible, and a refused one
+   * shows neither the tick nor the card.
+   */
+  verdict: "checking" | "cleared" | "refused"
   onAddress: (address: string) => void
   /** Runs the lookup again after it failed; the same address pasted again changes nothing. */
   onRetry?: () => void
@@ -41,15 +46,20 @@ export function PastUserAddressInput(props: {
   // A complete address shows truncated; clicking it hands editing back.
   const showRaw = !ADDRESS_RE.test(address) || editing
   const bad = state.kind === "not-found" || state.kind === "error" || state.kind === "invalid"
+  const eligible = state.kind === "found" && props.verdict === "cleared"
+  const spinning =
+    state.kind === "loading" || (state.kind === "found" && props.verdict === "checking")
 
   return (
     <div className="ww-verify-field">
       <p className="ww-verify-field__label">
         {state.kind === "found" ? copy.label.found : copy.label.check}
       </p>
-      <div className="ww-verify-field__input" data-error={bad || undefined}>
+      <div className="ww-verify-field__input zkm-field-focus" data-error={bad || undefined}>
         {showRaw ? (
           <input
+            autoCorrect="off"
+            autoCapitalize="none"
             ref={inputRef}
             aria-label={copy.inputLabel}
             placeholder={copy.placeholder}
@@ -80,9 +90,9 @@ export function PastUserAddressInput(props: {
             <FormattedAddress address={address} />
           </button>
         )}
-        {state.kind === "loading" && <GradientSpinner size={18} />}
-        {state.kind === "found" && <Icon name="check" size={20} color="var(--accent-green)" />}
-        {address && state.kind !== "loading" && state.kind !== "found" && (
+        {spinning && <GradientSpinner size={18} />}
+        {eligible && <Icon name="check" size={20} color="var(--accent-green)" />}
+        {address && !spinning && !eligible && (
           <button
             type="button"
             className="zkm-btn-reset ww-verify-field__clear"
@@ -104,17 +114,12 @@ export function PastUserAddressInput(props: {
       {state.kind === "error" && (
         <p className="ww-verify-field__error">
           {copy.error}{" "}
-          <button
-            type="button"
-            className="zkm-btn-reset ww-invite__link"
-            data-testid="past-user-retry"
-            onClick={props.onRetry}
-          >
+          <TextLink testId="past-user-retry" onClick={props.onRetry} inline>
             {copy.tryAgain}
-          </button>
+          </TextLink>
         </p>
       )}
-      {state.kind === "found" && (
+      {eligible && (
         <div className="ww-verify-field__eligible">
           <b>{props.connected ? copy.ready : copy.connect}</b>
           <span>{copy.eligible}</span>

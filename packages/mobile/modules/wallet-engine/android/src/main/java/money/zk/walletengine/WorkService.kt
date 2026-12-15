@@ -27,7 +27,7 @@ import androidx.core.os.bundleOf
 /**
  * Keeps the app running while it is away and the page's work, or a native proof, runs: a
  * foreground service of type `shortService`, which Android ends after about 3 minutes
- * (docs/mobile/android.md, "Leaving the app"). Used on the main thread only.
+ * (internal-docs/mobile/android.md, "Leaving the app"). Used on the main thread only.
  */
 class WorkService : Service() {
   companion object {

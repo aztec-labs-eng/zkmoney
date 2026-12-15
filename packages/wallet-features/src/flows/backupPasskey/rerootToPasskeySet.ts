@@ -5,6 +5,7 @@ import type {
 } from "@obsidion/front-core/headless"
 import { WalletError } from "@obsidion/front-core/headless"
 import type { AlphaAuthProvider, ObsidionAccount, RecoveryMetadata } from "@obsidion/sdk"
+import type { SavingsState } from "./backupPasskeyFacts"
 
 /** How a re-root ends once the session it started on is gone: nothing more is saved or shown. */
 export const sessionChanged = () => new WalletError("aborted", "the session changed")
@@ -43,6 +44,11 @@ export interface RerootDeps {
   moveIdentity(account: ObsidionAccount): Promise<void>
   /** Hands the page the account it now runs on. */
   switchAccount(account: ObsidionAccount): void
+  /**
+   * Where the account's Savings moves stand: a deposit that lands after the switch is paid to the
+   * one-key address, which nothing here claims.
+   */
+  savings(): SavingsState
 }
 
 const sameHex = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
@@ -151,7 +157,9 @@ export async function moveToPasskeySet(
 /**
  * Makes this browser the two-key wallet once the key is installed: the account moves to the set
  * the signed change names, and the identity follows. Every step is written again on a resume; none
- * is undone. The deposit gateway rebuilds its account from the new signer on its next pass.
+ * is undone. The deposit gateway rebuilds its account from the new signer on its next pass. Until
+ * it has switched, it stops while the Savings moves are unread or one has yet to land, and a later
+ * resume goes on.
  */
 export async function rerootToPasskeySet(
   deps: RerootDeps,
@@ -165,6 +173,13 @@ export async function rerootToPasskeySet(
   const signed = record.rotation?.expectedKeys[0]?.key
   if (signed && !sameHex(`${signed.qx.slice(2)}${signed.qy.slice(2)}`, deps.root.pubkeyHex)) {
     throw new WalletError("account.firstPasskeyRequired")
+  }
+  if (!record.reroot?.switched) {
+    const savings = deps.savings()
+    if (savings === "unread")
+      throw new WalletError("backupPasskey.savingsUnread", "the Savings moves are unread")
+    if (savings === "moving")
+      throw new WalletError("backupPasskey.savingsMoving", "a Savings move has yet to land")
   }
   const account = await moveToPasskeySet(deps, {
     backup: { ...backup, envelopeHex: backup.envelopeHex },

@@ -1,6 +1,8 @@
 import { useState } from "react"
+import { errorMessage } from "../errors/catalog"
 import { reloadPage } from "../platform/storage/pageExit"
 import { clearConfigDraft, hasConfigDraft } from "./configDraft"
+import copy from "./PreviewDraftRecovery.copy"
 
 export function PreviewDraftRecovery() {
   const [error, setError] = useState<string>()
@@ -11,7 +13,8 @@ export function PreviewDraftRecovery() {
       clearConfigDraft("profile")
       await reloadPage()
     } catch (cause) {
-      setError((cause as Error).message)
+      console.warn("[config-draft]", cause)
+      setError(errorMessage(cause))
     }
   }
 
@@ -22,7 +25,7 @@ export function PreviewDraftRecovery() {
         onClick={() => void clear()}
         style={{ minHeight: 44, padding: "0 20px", fontSize: 16 }}
       >
-        Use live config profile
+        {copy.useLive}
       </button>
       {error && <p role="alert">{error}</p>}
     </>

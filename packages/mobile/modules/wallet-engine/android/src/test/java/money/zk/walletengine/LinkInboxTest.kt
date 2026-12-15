@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The link the app holds for the wallet page (docs/mobile/android.md, "Links"). The same on iOS (`LinkInboxTests.swift`). */
+/** The link the app holds for the wallet page (internal-docs/mobile/android.md, "Links"). The same on iOS (`LinkInboxTests.swift`). */
 class LinkInboxTest {
   private var clock = 0L
   private var heard = 0
@@ -27,8 +27,8 @@ class LinkInboxTest {
     for (url in listOf(
       "https://zk.money/p#AAAA",
       "https://wallet.zk.money/link#AAAA",
-      "https://staging.zk.money/r#AAAA",
-      "https://wallet.staging.zk.money/pay/ada",
+      "https://dev.zk.money/r#AAAA",
+      "https://wallet.dev.zk.money/pay/ada",
       "https://Wallet.ZK.money/connect#AAAA",
     )) {
       assertTrue(url, receive(url))

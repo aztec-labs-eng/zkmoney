@@ -1,10 +1,10 @@
 export default {
   available: "Available:",
   amount: "Amount",
-  overspent: "Balance not enough",
-  max: "MAX",
+  overspent: "You don't have enough money for this. Enter a lower amount.",
+  max: "Max",
   note: "Add note (optional)",
   notePlaceholder: "e.g. dinner",
-  send: "Send funds",
-  request: "Request funds",
+  send: "Send money",
+  request: "Send request",
 } as const

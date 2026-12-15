@@ -164,3 +164,8 @@ variable "otel_collector" {
   description = "The environment's OTel collector: the OTLP/HTTP metrics URL and the security group producers send to."
   type        = object({ metrics_endpoint_url = string, security_group_id = string })
 }
+variable "permissions_boundary_arn" {
+  description = "Permissions boundary of every IAM role here. Null leaves the roles without one."
+  type        = string
+  default     = null
+}

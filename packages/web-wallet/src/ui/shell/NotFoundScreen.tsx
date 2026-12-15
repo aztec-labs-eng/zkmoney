@@ -1,6 +1,7 @@
 import { useNavigate } from "react-router-dom"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
 import { useSession } from "../../session/session"
+import copy from "./NotFoundScreen.copy"
 
 /** Catch-all for unknown routes. Mounted outside AccountGate so it never waits on PXE boot. */
 export function NotFoundScreen() {
@@ -8,19 +9,17 @@ export function NotFoundScreen() {
   return (
     <InvitationChrome pill={false} page={useSession().page}>
       <div className="ww-invite__content" data-testid="not-found">
-        <span className="ww-invite__pill">ERROR 404</span>
+        <span className="ww-invite__pill">{copy.pill}</span>
         <h1 className="ww-invite__title" style={{ marginTop: 20 }}>
-          Page not found
+          {copy.title}
         </h1>
-        <p className="ww-invite__subtitle">
-          The page you&rsquo;re looking for doesn&rsquo;t exist or has moved.
-        </p>
+        <p className="ww-invite__subtitle">{copy.body}</p>
         <button
           type="button"
           className="ww-invite__unlock"
           onClick={() => navigate("/", { replace: true })}
         >
-          Go to wallet
+          {copy.goToWallet}
         </button>
       </div>
     </InvitationChrome>

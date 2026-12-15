@@ -8,6 +8,7 @@ import {
   pageTokenServices,
   passThroughScreener,
   PredicateScreeningService,
+  screenerOf,
   screenings,
   syncCatchUp,
   type BridgeInProvider,
@@ -26,7 +27,6 @@ import {
   type Service,
   type TeeSignerSource,
   type WithdrawalSpeedupEstimator,
-  valueOf,
   createSignupStash,
   type SignupStash,
   type TokenServices,
@@ -44,7 +44,7 @@ import { createNode, Network, TokenService, type ObsidionWallet } from "@obsidio
 import { sessionTasks } from "@obsidion/wallet-features/flows/sessionTasks"
 import type { Config } from "wagmi"
 import { QueryClient } from "@tanstack/react-query"
-import { createPublicClient, type Address } from "viem"
+import { createPublicClient, type Address, type Hex } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import type { PhoneReach, UserAgentInfo } from "@obsidion/passkey-web"
@@ -58,6 +58,7 @@ import { createClaims, type Claims } from "@obsidion/front-core"
 import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import type { OnboardingMock } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
 import { createAnalytics, type Analytics } from "../lib/analytics"
+import { createDialogLayers, type DialogLayers } from "./dialogLayers"
 import type { ErrorModal } from "../errors/errorModal"
 import { createDemoMode, type DemoMode } from "../dev/demoFlag"
 import { captureLanding } from "../lib/trafficSource"
@@ -93,7 +94,7 @@ import { deviceState, type Device, type DeviceState } from "../platform/storage/
 import { SIPA_SLOTS_PREFIX, WEB_STORAGE_PREFIX } from "../platform/storage/storageKeys"
 import { tabStash } from "../platform/storage/tabStash"
 import type { PageTheme } from "../platform/storage/theme"
-import { bindTestDatabase } from "../platform/storage/walletStorage"
+import { bindTestDatabase, opfsBackend } from "../platform/storage/walletStorage"
 import { pagePace } from "../platform/pagePace"
 import {
   pastUserListing,
@@ -104,6 +105,7 @@ import {
 import {
   browserPlatform,
   browserProvers,
+  documentVisibility,
   type BrowserPasskey,
   type BrowserPlatform,
 } from "../platform/browserPlatform"
@@ -138,12 +140,20 @@ import {
   type PageReads,
 } from "@obsidion/wallet-features/flows/pageChain"
 import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
+import { splitReads, type SplitReads } from "@obsidion/wallet-features/flows/splits/splits"
+import {
+  payDetailsReads,
+  type PayDetailsReads,
+} from "@obsidion/wallet-features/flows/payDetails/payDetails"
+import type { FoundPayDetails, FoundSplit } from "@obsidion/front-core"
 import { phoneReach, userAgentClaims } from "../platform/userAgent"
-import type { NoirWasm } from "../platform/noirProver"
+import { pageNoirWasm, type NoirWasm } from "@obsidion/front-core/noir"
 import type { DepositStart } from "@obsidion/wallet-features/deposit/depositStart"
 import type { WithdrawStart } from "@obsidion/wallet-features/flows/withdraw/withdrawStart"
 import type { PayStart } from "@obsidion/wallet-features/requests/payStart"
-import { pageNoirWasm } from "../platform/noirWasmStart"
+import type { RequestReports } from "@obsidion/wallet-features/flows/requests/requestLandingFlow"
+import type { ShareReports } from "@obsidion/wallet-features/flows/splits/splitLandingFlow"
+import type { ChainIdentity } from "@obsidion/core/types"
 import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 import { createWalletPrompt, type WalletPrompt } from "@obsidion/front-core"
 import { signInDeps } from "./signInDeps"
@@ -155,7 +165,6 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   /** The resolved config ContractService was built from. */
   config: WebWalletConfig
   chain: PageChain
-  liveProfilePortal: WebBootConfig["liveProfilePortal"]
   auth: WebAlphaAuthService
   /** Loaded once the wallet database opens (`ActiveTabGate`, the demo seed). */
   device: Device
@@ -166,6 +175,8 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   signup: SignupStash
   /** Home's deposit sheet is asked for: the page's overlay waits on it until the sheet mounts. */
   depositSheet: Store<boolean>
+  /** Later was chosen on the Reload prompt: no screen shows it again until the page reloads. */
+  reloadLater: Store<boolean>
   /** What a sign-in takes of the session it starts in. */
   signInDeps: typeof signInDeps
   /** What this build hands a signup on a page that no platform member answers. */
@@ -188,6 +199,8 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   demo: DemoMode
   /** The wallet entry's: every view before the Page reads the same one. */
   analytics: Analytics
+  /** The wallet entry's: the page's passkey ceremonies report the tab's request to it. */
+  dialogs: DialogLayers
   /** The pre-sign-in screens' holds on the endpoints pill, which a reload would cut short. */
   endpointHolds: Store<number>
   /** The cache the L1 wallet's React hooks read through. */
@@ -199,6 +212,10 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   checkpointedTip: CheckpointedTip
   /** The rollup's slot grid. */
   slotGrid: QueryEntry<ArrivalGrid>
+  /** A split by the seed its link carries (0x-hex); a visitor with no account reads it too. */
+  splitOf: SplitReads
+  /** A requester's pay-details record by the seed a link carries (0x-hex). */
+  payDetailsOf: PayDetailsReads
   /** What a SIPA of the pinned table accepts for each intent. */
   depositTokens: (intent: SipaIntentName) => QueryEntry<DepositTokens>
   /** This browser's claims, probed when a view first reads them. */
@@ -252,6 +269,13 @@ export interface PageScreens {
   deposit?: DepositStart
   withdraw?: WithdrawStart
   pay?: PayStart
+  /** What stands in for the pay page's report of a payment made another way. */
+  payReports?: RequestReports
+  /**
+   * A split's link: its seed (0x-hex), whether the demo account opens it as a payer rather than a
+   * visitor, and what stands in for the payer's reports and rollup.
+   */
+  split?: { seed: Hex; account?: true; reports: ShareReports; chainIdentity: ChainIdentity }
 }
 
 /** The boot's result: the resolved config and the page built over it. */
@@ -262,25 +286,33 @@ export function openPage(
   {
     primed,
     pace = pagePace(),
+    visible = documentVisibility(),
     freshOrigin = createFreshOrigin(),
     demo = createDemoMode(),
     analytics = createAnalytics(captureLanding(wallNow()), demo),
+    dialogs = createDialogLayers(),
     errors,
     l1Wallet: devL1Wallet,
+    teeSignerSource: devTeeSigner,
     bridgeInProvider,
     loaders,
+    chainClock: demoChainClock,
     now: demoNow,
     ...dev
   }: Pick<Page, "onboardingMock" | "demoDepositAddress" | "screens"> & {
     primed?: PrimedReads
     /** The boot's, so the configuration read and the page's polls wait on one pace. */
     pace?: Pace
+    /** The boot's: whether the tab is shown, which the page's polls pause on. */
+    visible?: ReadonlyStore<boolean>
     /** The wallet entry's, which the boot started checking before this page existed. */
     freshOrigin?: FreshOrigin
     /** The wallet entry's, which the views before this page already read. */
     demo?: DemoMode
     /** The wallet entry's, which the views before this page already send through. */
     analytics?: Analytics
+    /** The wallet entry's, which the sheets before this page already follow. */
+    dialogs?: DialogLayers
     /** The wallet entry's, which the views before this page already report through. */
     errors: ErrorModal
     /** A demo page's bridge in place of the profile's. */
@@ -289,8 +321,12 @@ export function openPage(
     loaders?: Partial<PageLoaders>
     /** A demo page's fake wallet, built over the page's pace and wagmi config. */
     l1Wallet?: (page: Pick<Page, "pace" | "wagmi">) => L1Wallet
+    /** A demo page's TEE signer source in place of the enclave's. */
+    teeSignerSource?: TeeSignerSource
     /** A demo test's clock in place of this browser's. */
     now?: () => number
+    /** A demo page's chain time in place of the node's, which a demo page has none of. */
+    chainClock?: ChainClock
   },
 ): Page {
   const wagmi = wagmiConfig(config, demo)
@@ -298,15 +334,21 @@ export function openPage(
   const current = currentSession()
   const host = browserHost(current, analytics, errors.report)
   const platform = {
-    ...browserPlatform(config.network, pace, {
+    ...browserPlatform(config, pace, visible, {
       ...host,
       provers: browserProvers(noirWasm, host.telemetry, () => engine),
       l1Wallet: browserL1Wallet(wagmi),
       l1: browserL1Exits(config, wagmi, pace, () => engine),
     }),
     ...(demoNow && { now: demoNow }),
+    // A demo keeps its database in memory and moves no money, so its holds count as kept.
+    ...(demo.active() && { databaseBackend: { ...opfsBackend, durable: () => true } }),
   }
-  const engine = openEnginePage(platform, { ...config, contractServiceOptions }, primed)
+  const engine = openEnginePage(
+    platform,
+    { ...config, contractServiceOptions, liveProfilePortal },
+    primed,
+  )
   const { database, prover, query, now, contractService } = engine
   bindTestDatabase(database)
   const core = {
@@ -319,7 +361,14 @@ export function openPage(
   analytics.passkeys.bindClock(ceremonyClock({ now, seconds: engine.seconds }))
   const auth = createAuthService(
     config,
-    { ...core, signing: prover.signing, analytics, now, seconds: engine.seconds },
+    {
+      ...core,
+      signing: prover.signing,
+      analytics,
+      now,
+      seconds: engine.seconds,
+      passkeyRequest: dialogs.passkeyRequest,
+    },
     () => followSavedSession(core.device, sessions),
   )
   const chain = createPageChain(
@@ -328,26 +377,40 @@ export function openPage(
     loaders?.resolveTag ? { ...engine.chain, resolveTag: loaders.resolveTag } : engine.chain,
   )
   // The Main token's co-signer; it shares every token's fleet signers.
-  const teeSignerSource = createOxideTeeSignerSource({
-    l1RpcUrl: config.l1RpcUrl,
-    l1Chain: config.l1Chain,
-    transformEnclaveUrl: (url) => fleetUrl(config, { enclaveUrl: url }),
-    connect: (fleet, portal) => chain.connectFleetSigner(fleet, portal).ready(),
-    oxideClient: () => valueOf(contractService)?.getOxideClient(),
-  })
+  const teeSignerSource =
+    devTeeSigner ??
+    createOxideTeeSignerSource({
+      l1RpcUrl: config.l1RpcUrl,
+      l1Chain: config.l1Chain,
+      transformEnclaveUrl: (url) => fleetUrl(config, { enclaveUrl: url }),
+      connect: (fleet, portal) => chain.connectFleetSigner(fleet, portal).ready(),
+      tuple: chain.oxideTuple,
+      outOfDate: chain.outOfDate,
+    })
   const tabState = memoryStore<TabState>("pending")
   const { wallet } = engine
+  const speedupEstimator = pageSpeedupEstimator(wallet, config, now)
   // The page's own node client, for reads a view starts before or without the wallet.
   let node: AztecNode | undefined
+  const pageNode = () => (node ??= createNode(config.nodeUrl, config.nodeApiKey))
+  const claims = createClaims()
+  const screening = screenings(
+    query,
+    loaders?.screening
+      ? { screen: loaders.screening }
+      : config.predicate
+      ? new PredicateScreeningService(config.predicate)
+      : passThroughScreener,
+  )
   const page: Page = {
     ...engine,
     config,
     chain,
-    liveProfilePortal,
     ...core,
     auth,
     signup: createSignupStash(tabStash),
     depositSheet: memoryStore(false),
+    reloadLater: memoryStore(false),
     signInDeps,
     signupFront,
     pastUser: createPastUser(
@@ -361,8 +424,11 @@ export function openPage(
       config,
       now,
       platform.l1Wallet,
+      claims,
+      screenerOf(screening),
+      host.telemetry,
     ),
-    claims: createClaims(),
+    claims,
     verifyTag: (tag) => verifyTag(page, tag),
     rollup: rollupMigrationStores(platform.storage.account),
     walletPrompt: createWalletPrompt(),
@@ -392,14 +458,21 @@ export function openPage(
     freshOrigin,
     demo,
     analytics,
+    dialogs,
     endpointHolds: memoryStore(0),
     queryClient: new QueryClient(),
     tokenServices: pageTokenServices(wallet),
-    chainClock: chainClock(query, wallet, now),
+    chainClock: demoChainClock ?? chainClock(query, wallet, now),
     checkpointedTip: checkpointedTip(query, wallet),
     slotGrid: loaders?.slotGrid
       ? query<[], ArrivalGrid>("slotGrid", { load: loaders.slotGrid })()
-      : slotGrids(query, () => (node ??= createNode(config.nodeUrl, config.nodeApiKey))),
+      : slotGrids(query, pageNode),
+    splitOf: loaders?.split
+      ? query<[string], FoundSplit | null>("split", { load: loaders.split })
+      : splitReads(query, pageNode),
+    payDetailsOf: loaders?.payDetails
+      ? query<[string], FoundPayDetails | null>("payDetails", { load: loaders.payDetails })
+      : payDetailsReads(query, pageNode),
     depositTokens: depositTokenReads(query, { config, chain }),
     userAgent: userAgentClaims(query),
     phoneReach: phoneReach(query, auth),
@@ -413,20 +486,13 @@ export function openPage(
     l1Balance: l1Balances(query, (account, token) =>
       readL1DepositTokenBalance(account, token, { config, chain }),
     ),
-    screening: screenings(
-      query,
-      loaders?.screening
-        ? { screen: loaders.screening }
-        : config.predicate
-        ? new PredicateScreeningService(config.predicate)
-        : passThroughScreener,
-    ),
+    screening,
     ensAddress: loaders?.ensAddress
       ? query<[name: string], Address | null>("ensAddress", { load: loaders.ensAddress, stale: 0 })
       : ensAddresses(query, () => chain.ensClient()),
     notificationsOpen: memoryStore(false),
-    speedupEstimator: pageSpeedupEstimator(wallet, config, now),
-    savingsMoveTiming: savingsMoveTimings(query, () => page),
+    speedupEstimator,
+    savingsMoveTiming: savingsMoveTimings(query, { wallet, speedupEstimator }),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, engine.visible),
     fpcRefuel: pageFpcRefuel(
       wallet,
@@ -445,6 +511,7 @@ export function openPage(
       bridgeOut: chain.bridgeOut,
       bridgeInProvider,
       loaders,
+      now,
     }),
     ...dev,
   }

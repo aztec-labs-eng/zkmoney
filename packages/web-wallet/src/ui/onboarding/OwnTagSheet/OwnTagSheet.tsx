@@ -1,4 +1,4 @@
-import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
 import { PAY_PRICE } from "../../deposit/ChooseNameSheet/ChooseNameSheet"
 import { TagPickSheet } from "../../registration/TagPickSheet/TagPickSheet"
 import { useSession } from "../../../session/session"
@@ -54,40 +54,30 @@ export function OwnTagSheet(props: {
       available={() => copy.available}
       onClose={props.onClose}
     >
-      {({ available, busy, pick }) => (
+      {({ available, busy, pick, malformed, explain }) => (
         <>
           <PrimaryGradientButton
             title={props.submitLabel}
             testId="own-tag-sign-up"
-            isDisabled={!available}
+            isDisabled={!available && !malformed}
+            isDimmed={malformed}
             isLoading={busy}
-            onClick={() => void pick(props.onPick)}
+            onClick={() => (malformed ? explain() : void pick(props.onPick))}
           />
           {props.onVerify && !props.free && (
             <p className="ww-invite-modal-foot">
               {copy.usedBefore}{" "}
-              <button
-                type="button"
-                className="zkm-btn-reset ww-invite__link"
-                data-testid="own-tag-verify"
-                disabled={busy}
-                onClick={props.onVerify}
-              >
+              <TextLink testId="own-tag-verify" disabled={busy} onClick={props.onVerify} inline>
                 {copy.verify}
-              </button>
+              </TextLink>
             </p>
           )}
           {props.onLogIn && (
             <p className="ww-invite-modal-foot">
               {copy.haveAccount}{" "}
-              <button
-                type="button"
-                className="zkm-btn-reset ww-invite__link"
-                disabled={busy}
-                onClick={props.onLogIn}
-              >
+              <TextLink disabled={busy} onClick={props.onLogIn} inline>
                 {copy.signIn}
-              </button>
+              </TextLink>
             </p>
           )}
         </>

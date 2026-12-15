@@ -1,6 +1,7 @@
 // Oxide's relayer prices an L1 operation from an `eth_simulateV1` run with a state override, and the
 // wallet prices a swap-on-withdraw tip the same way, so every L1 RPC the wallet runs on must serve both.
 
+import { diagnosticText } from "../errors/index.js"
 import type { FetchFunction } from "../types/index.js"
 
 /** The RPC answered that it does not serve `eth_simulateV1`. */
@@ -56,10 +57,10 @@ export async function assertL1RpcSimulates(
       throw new Error(`HTTP ${response.status}`)
     body = (await response.json()) as typeof body
   } catch (e) {
-    throw new Error(`L1 RPC ${host}: eth_simulateV1 probe failed: ${(e as Error).message}`)
+    throw new Error(`L1 RPC ${host}: eth_simulateV1 probe failed: ${diagnosticText(e)}`)
   }
   if (Array.isArray(body.result)) return
-  const detail = body.error?.message ?? "no result"
+  const detail = body.error ? diagnosticText(body.error) : "no result"
   if (body.error?.code === JSON_RPC_METHOD_NOT_FOUND) {
     throw new L1RpcSimulationUnsupportedError(host, detail)
   }

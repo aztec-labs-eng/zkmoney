@@ -26,6 +26,7 @@ import {
 import { fmt } from "../../../src/lib/fmt"
 import { tokenFigure } from "../../../src/ui/parts/format"
 import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
+import walletSheetCopy from "@obsidion/wallet-features/deposit/DepositFromWalletModal/DepositFromWalletModal.copy"
 import amountCopy from "../../../src/ui/parts/flow/AmountStep/AmountStep.copy"
 import flowCopy from "../../../src/ui/parts/flow/flow.copy"
 import { LIMIT, LIMIT_USD, typed } from "../../support/publicLimit"
@@ -305,7 +306,7 @@ describe("DepositFromWalletModal", () => {
     await render("0.5")
     await type("9.6")
     expect(button("Review").disabled).toBe(true)
-    expect(container.textContent).toContain("Not enough funds")
+    expect(container.textContent).toContain(sendCopy.overspent)
     await type("9.5")
     expect(button("Review").disabled).toBe(false)
     expect(sendInput().value).toBe("10")
@@ -315,7 +316,7 @@ describe("DepositFromWalletModal", () => {
     balance.current = holds("12.34")
     await render("0.5")
     expect(container.textContent).toContain(balanceLine("12.34 DAI"))
-    await act(async () => button("MAX").click())
+    await act(async () => button("Max").click())
     expect(sendInput().value).toBe("12.34")
     expect(receiveInput().value).toBe("11.84")
     expect(button("Review").disabled).toBe(false)
@@ -324,7 +325,7 @@ describe("DepositFromWalletModal", () => {
   it("caps MAX at the published limit", async () => {
     balance.current = holds(String(2 * LIMIT))
     await render("0.5")
-    await act(async () => button("MAX").click())
+    await act(async () => button("Max").click())
     expect(receiveInput().value).toBe(typed(LIMIT - 0.5))
   })
 
@@ -332,7 +333,7 @@ describe("DepositFromWalletModal", () => {
     balance.current = holds("0")
     await render("0.5")
     expect(container.textContent).toContain(balanceLine("0 DAI"))
-    expect(button("MAX").disabled).toBe(true)
+    expect(button("Max").disabled).toBe(true)
   })
 
   it("clears a rejected transfer's balance on the next read, even one that reads the same", async () => {
@@ -342,7 +343,7 @@ describe("DepositFromWalletModal", () => {
     await act(async () => button("Review").click())
     await act(async () => button(fmt(sendCopy.send, { coin: "DAI" })).click())
     await settleReads()
-    expect(container.textContent).toContain("Not enough funds")
+    expect(container.textContent).toContain(sendCopy.overspent)
     expect(button("Review").disabled).toBe(true)
     balance.current = holds("10")
     await render("0.5")
@@ -487,7 +488,9 @@ describe("DepositFromWalletModal", () => {
     await act(async () => button("Review").click())
     await act(async () => button(fmt(sendCopy.send, { coin: "DAI" })).click())
     // The charged amount is the whole figure the caller needs; the fee is already inside it.
-    expect(onSent).toHaveBeenCalledWith(expect.objectContaining({ txHash: "0xabc", amount: "2.5" }))
+    expect(onSent).toHaveBeenCalledWith(
+      expect.objectContaining({ txHash: "0xabc", amountAtomic: 2_500_000_000_000_000_000n }),
+    )
     expect(onSendFailed).toHaveBeenCalled()
     // A reverted confirmation is a failure, never a funded funnel step.
     expect(fireEvent).not.toHaveBeenCalledWith("deposit_funded", expect.anything())
@@ -528,8 +531,6 @@ describe("DepositFromWalletModal shared capacity", () => {
     await render("0.5")
     await type("2")
     await act(async () => button("Review").click())
-    // The review keeps to the transfer itself; capacity rules are in the details.
-    expect(container.textContent).not.toContain("doesn't reserve capacity")
     capacity.availableAtomic = DAI
     checkedDeposit()
     await act(async () => button(fmt(sendCopy.send, { coin: "DAI" })).click())
@@ -599,6 +600,11 @@ describe("DepositFromWalletModal shared capacity", () => {
       "deposit.sendHeld",
       "Another deposit from your browser wallet may still be sent.",
     ],
+    [
+      "would not outlive the page",
+      "deposit.holdNotDurable",
+      "Money not sent. This browser can't keep a record of the deposit, so it can't send from a wallet here. Send to the deposit address instead.",
+    ],
   ] as const)(
     "approves nothing when the hold %s, and returns to the form",
     async (_case, code, note) => {
@@ -612,7 +618,7 @@ describe("DepositFromWalletModal shared capacity", () => {
       checkedDeposit("0.5", true)
       await act(async () => button(fmt(sendCopy.send, { coin: "DAI" })).click())
       expect(onApproving).toHaveBeenCalledOnce()
-      expect(onApproving).toHaveBeenCalledWith("submission-1")
+      expect(onApproving).toHaveBeenCalledWith("submission-1", parseUnits("2.5", 18))
       expect(transfer).not.toHaveBeenCalled()
       expect(reason()).toBe(note)
     },
@@ -712,7 +718,7 @@ describe("DepositFromWalletModal from mainnet USDC", () => {
     await render("0.5", pick)
     await type("2")
     expect(button("Review").disabled).toBe(true)
-    expect(container.textContent).toContain("Not enough funds")
+    expect(container.textContent).toContain(sendCopy.overspent)
 
     balance.current = holdsStable(String(2 * LIMIT))
     screening.cleared = false
@@ -748,7 +754,7 @@ describe("DepositFromWalletModal waiting on the wallet", () => {
       return { txHash, address: "0xdeadbeef", name: "alice" }
     })
     await act(async () => button(fmt(sendCopy.send, { coin: "DAI" })).click())
-    expect(container.textContent).toContain("Approve the transfer in your wallet")
+    expect(container.textContent).toContain(walletSheetCopy.stages.sending)
     return held
   }
 

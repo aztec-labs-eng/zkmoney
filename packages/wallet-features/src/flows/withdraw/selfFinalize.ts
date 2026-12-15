@@ -17,9 +17,9 @@ import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { Wallet } from "@aztec-labs/aztec.js/wallet"
 import { displayTokenSymbol } from "@obsidion/core/constants"
-import type { ErrorCode } from "@obsidion/core/errors"
+import { diagnosticText, type ErrorCode } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { Address, Hex, PublicClient } from "viem"
+import { BaseError, ExecutionRevertedError, type Address, type Hex, type PublicClient } from "viem"
 import {
   buildWithdrawFinalizationCall,
   isWithdrawalSpent,
@@ -159,19 +159,28 @@ export async function selfFinalizeWithdrawal(
     call = await deps.build(record.l2TxHash, deps.channel.target)
   } catch (err) {
     if (!(err instanceof WithdrawFinalizationError)) throw err
-    throw new WalletError(FINALIZATION_FAILURES[err.reason], err.message, { cause: err })
+    throw new WalletError(FINALIZATION_FAILURES[err.reason], undefined, { cause: err })
   }
 
-  const hash = await deps.channel.sendTransaction(call.to, call.data)
-  if (!(await deps.channel.waitForReceipt(hash))) {
-    // A relayer that released it while this transaction was in flight is the likely revert.
-    if (
-      await bestEffort("withdraw.releaseUnread", isSpent(deps.l1, deps.portal, call.withdrawalId))
-    ) {
-      throw new WalletError("withdraw.alreadyReleased", call.withdrawalId)
-    }
-    throw new WalletError("withdraw.finalizeReverted", undefined, { data: { hash } })
+  // A relayer that released it first is the likely revert, otherwise the route the release runs
+  // refused it.
+  const reverted = async (detail: string) =>
+    (await bestEffort("withdraw.releaseUnread", isSpent(deps.l1, deps.portal, call.withdrawalId)))
+      ? new WalletError("withdraw.alreadyReleased", call.withdrawalId)
+      : new WalletError("withdraw.finalizeReverted", detail)
+  let hash: Hex
+  try {
+    hash = await deps.channel.sendTransaction(call.to, call.data)
+  } catch (err) {
+    // The injected wallet's channel estimates gas by running the release, so one that reverts fails
+    // here, before anything is sent. Only the node's revert detail is kept: the errors around it
+    // carry the calldata, which the error report would show.
+    const revert = err instanceof BaseError && err.walk((e) => e instanceof ExecutionRevertedError)
+    if (!(revert instanceof ExecutionRevertedError)) throw err
+    throw await reverted(diagnosticText(revert, "details"))
   }
+  if (!(await deps.channel.waitForReceipt(hash)))
+    throw await reverted(`finalization ${hash} reverted`)
   // Deliberately phase-preserving: only the tracker's `isSpent` pass may write `done`, and it needs
   // to see the release on chain. Read the phase and the epoch back rather than echoing the
   // snapshot: the tracker can write `done` or demote the record while the receipt is awaited, and

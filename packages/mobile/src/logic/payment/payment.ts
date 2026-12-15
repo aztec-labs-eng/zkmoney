@@ -29,11 +29,11 @@ export const INCLUDED_WAIT_MS = 5 * 60_000
 
 /**
  * The payment the account runs, or the last it ran, from its request until its transaction is in a
- * block (docs/mobile/README.md, "Paying and requesting"). A closed passkey sheet sends nothing and
+ * block (internal-docs/mobile/README.md, "Paying and requesting"). A closed passkey sheet sends nothing and
  * leaves no payment.
  */
 export type EnginePayment = {
-  /** The request that pays: a send to a name, a withdrawal, or a paylink. */
+  /** The request that pays: a send to a name, a withdrawal, a paylink, or a move to or from Savings. */
   kind: BusyWork
   /** Decimal text in whole tokens, as the request gave it. */
   amount: string
@@ -47,6 +47,10 @@ export type EnginePayment = {
   address?: string
   /** A paylink's address, once its flow names it. */
   url?: string
+  /** A Savings move's direction: `in` adds to Savings, `out` moves to the wallet. */
+  move?: "in" | "out"
+  /** A Savings move's vault, which Try again moves through again. */
+  vault?: string
   /** When the step began, in ms since the epoch, by the phone's clock. */
   since: number
   /** Its Operation, once it began. The feed lists it by this id until it holds the hash. */
@@ -104,6 +108,8 @@ export function paymentOf(
     ...(run.requesterPin && { requesterPin: run.requesterPin }),
     ...(run.address && { address: run.address }),
     ...(run.url && { url: run.url }),
+    ...(run.move && { move: run.move }),
+    ...(run.vault && { vault: run.vault }),
     ...(operation && { operationId: operation.operationId }),
   }
   const txHash = operation?.txHash
@@ -230,7 +236,9 @@ export const holdsNext = (payment: EnginePayment | undefined) =>
 
 /** A paylink's claim and its cancel bring money in. */
 const bringsIn = (payment: EnginePayment) =>
-  payment.kind === "claimPaylink" || payment.kind === "cancelPaylink"
+  payment.kind === "claimPaylink" ||
+  payment.kind === "cancelPaylink" ||
+  (payment.kind === "moveSavings" && payment.move === "out")
 
 /**
  * What the account can still pay: its balance, less the last payment while the page holds the next
@@ -303,18 +311,48 @@ export function sheetBeat(payment: EnginePayment | undefined): SheetBeat {
   return step === "sent" || step === "settled" ? "sending" : step
 }
 
+/** The node has the payment's transaction, so it may land whatever the page replied. */
+export const atNode = (payment: EnginePayment) =>
+  payment.step === "sent" ||
+  payment.step === "settled" ||
+  (payment.step === "failed" && payment.during === "sent")
+
 /** Where a paylink stands once its sheet shows the link. */
-export type LinkConfirmation = "pending" | "confirmed" | "failed"
+export type LinkStanding =
+  /** Unknown while the page went away before it replied, and the next has not said where it stands. */
+  | { kind: "pending" | "confirmed" | "unknown" }
+  /** It failed before the node had it, or the node dropped it, so its money stayed in the balance. */
+  | { kind: "unsent"; failure: EngineFailure }
 
 /**
- * A paylink's standing, from the payment that made it: pending until its transaction is in a block,
- * also past the five minutes after which the page still watches it, and failed once its Operation
- * failed. Nothing for a payment that is no paylink.
+ * A paylink's standing, from the payment that made it and the page's reply: pending until its
+ * transaction is in a block, also past the five minutes after which the page still watches it.
+ * Once the node has the transaction, a failed reply can't say nothing moved, so its Operation says
+ * how it ends, as a cancel's does. Nor can a reply the page never gave (`wallet.lost`): the page
+ * that loads next restores the payment. Until then the sheet follows the payment as it last saw it,
+ * since a page that goes away empties its Stores.
  */
-export function linkConfirmation(payment: EnginePayment | undefined): LinkConfirmation | undefined {
-  if (payment?.kind !== "createPaylink") return undefined
-  if (payment.step === "failed") return "failed"
-  return payment.step === "settled" && payment.inBlock ? "confirmed" : "pending"
+export function linkStanding({
+  payment,
+  last,
+  failure,
+  linked,
+}: {
+  payment: EnginePayment | undefined
+  /** The payment as the sheet last saw it. */
+  last: EnginePayment | undefined
+  failure: EngineFailure | undefined
+  /** The page replied with the link, which it does once the paylink is in a block. */
+  linked: boolean
+}): LinkStanding {
+  if (!payment && linked) return { kind: "confirmed" }
+  const followed = payment ?? last
+  const link = followed?.kind === "createPaylink" ? followed : undefined
+  if (link?.step === "failed") return { kind: "unsent", failure: link.failure }
+  if (failure && !(link && atNode(link)))
+    return failure.code === "wallet.lost" ? { kind: "unknown" } : { kind: "unsent", failure }
+  if (!link) return { kind: "unknown" }
+  return link.step === "settled" && link.inBlock ? { kind: "confirmed" } : { kind: "pending" }
 }
 
 /** The page lists the payment in its activity: its Operation's row, or its transaction's. */
@@ -335,9 +373,14 @@ export interface PaymentAbout {
   address?: string
   /** A paylink's claim, which brings money in from `tag`, its sender. */
   claim?: true
+  /**
+   * A move to or from Savings, and its direction once the payment names it. `reached`: it failed
+   * after the node had its burn, so its money may have moved.
+   */
+  move?: { direction?: "in" | "out"; reached?: true }
 }
 
-type Payee = Pick<EnginePayment, "amount" | "tag" | "address">
+type Payee = Pick<EnginePayment, "amount" | "tag" | "address" | "move">
 
 /**
  * How the words name whom a payment pays: `@tag`, a saved wallet's name else a short address, or
@@ -353,6 +396,9 @@ const aboutOf = (payment: Payee & Pick<EnginePayment, "kind">): PaymentAbout => 
   ...(payment.tag && { tag: payment.tag }),
   ...(payment.address && { address: payment.address }),
   ...(payment.kind === "claimPaylink" && { claim: true }),
+  ...(payment.kind === "moveSavings" && {
+    move: payment.move ? { direction: payment.move } : {},
+  }),
 })
 
 /** What Wallet's notice says of the payment it carries, under Receive and Send. */
@@ -363,7 +409,10 @@ export type PaymentNotice = PaymentAbout &
     | { kind: "sent" }
     /** The page stopped waiting for a block that never came. */
     | { kind: "unconfirmed" }
-    /** It failed once Wallet carried it. Its funds stayed where they were. */
+    /**
+     * It failed once Wallet carried it. Its funds stayed where they were, unless a move's `reached`
+     * says its money may have moved.
+     */
     | { kind: "failed" }
     /** The person queued it, and a restart of the page or the app dropped it before it went. */
     | { kind: "dropped" }
@@ -402,7 +451,11 @@ export function paymentNotice(
         ? undefined
         : { ...about, kind: "unconfirmed" }
     case "failed":
-      return { ...about, kind: "failed" }
+      return {
+        ...about,
+        kind: "failed",
+        ...(about.move && atNode(payment) && { move: { ...about.move, reached: true as const } }),
+      }
     default:
       return undefined
   }

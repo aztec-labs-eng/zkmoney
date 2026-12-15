@@ -3,19 +3,36 @@
   "tier": "staging",
   "awsAccountId": "482881544723",
   "awsRegion": "eu-west-2",
-  "network": "testnet",
+  "network": "mainnet",
   "ssmPrefix": "/obsidion/staging",
-  "l1RpcUrl": "https://ethereum-sepolia-rpc.publicnode.com",
-  "l1ChainId": 11155111,
+  "l1RpcUrl": "https://ethereum-rpc.publicnode.com",
+  "l1ChainId": 1,
   "domain": "staging.zk.money",
   "zkmoneyApi": true,
-  "claimFpcMaxFeePerGas": "1000000000000000",
   "shared": {
     "xmtpEnv": "dev",
-    "rollupVersion": "679261766"
+    "rollupVersion": "2070860440"
   },
+  "portals": {
+    "main": ["0x5A97eE89b45628441D2884a2Ce274BeEbe8D0Eb8"],
+    "savings": [
+      {
+        "id": "fea-sky-c43bd418",
+        "portal": "0x0DFA38E9eC8aA6c86657e8D1b12E8ECE7297a94a",
+        "base": "0x5A97eE89b45628441D2884a2Ce274BeEbe8D0Eb8",
+        "conversion": "DaiUsds"
+      },
+      {
+        "id": "steakhouse-usdc",
+        "portal": "0x87f1857A0229d86669e3662746794c8203b47Cb5",
+        "base": "0x5A97eE89b45628441D2884a2Ce274BeEbe8D0Eb8",
+        "conversion": "Psm"
+      }
+    ]
+  },
+  "holdings": ["fea-sky-c43bd418", "steakhouse-usdc"],
   "holdingCopy": {
-    "fea-sky-v6b": {
+    "fea-sky-c43bd418": {
       "rateName": "Sky Savings Rate",
       "yieldFrom": "Sky Savings Rate, set by Sky governance",
       "moveBack": "Any time",
@@ -31,6 +48,24 @@
           "url": "https://docs.sky.money/legal/skybase-international/user-risks"
         }
       ]
+    },
+    "steakhouse-usdc": {
+      "rateName": "Steakhouse Prime on Morpho",
+      "new": true,
+      "yieldFrom": "Interest from USDC loans on Morpho",
+      "moveBack": "Any time",
+      "risk": "Medium · lent against BTC and ETH collateral, curated by Steakhouse",
+      "provider": "Morpho",
+      "terms": [
+        {
+          "label": "Terms of Use",
+          "url": "https://morpho.org/terms-of-use"
+        },
+        {
+          "label": "Risks",
+          "url": "https://docs.morpho.org/learn/resources/risks/"
+        }
+      ]
     }
   },
   "oxidePeriphery": {
@@ -40,13 +75,17 @@
     "catalogPrefix": "oxide/v6-staging/",
     "ciAllowedRefs": ["refs/heads/main", "refs/heads/next"],
     "chain": {
-      "genesisHash": "0x25a5cc106eea7138acab33231d7160d69cb777ee0c2c553fcddf5138993e6dd9",
-      "registryAddress": "0xa0bfb1b494fb49041e5c6e8c2c1be09cd171c6ba",
-      "registryCodeHash": "0xa6f9db74a1a5cfba93197f11187a697b9ee16f09b1fd9599092e4879e1310439"
+      "genesisHash": "0xd4e56740f876aef8c010b86a40d5f56745a118d0906a34e69aec8c0db1cb8fa3",
+      "registryAddress": "0x35b22e09Ee0390539439E24f06Da43D83f90e298",
+      "registryCodeHash": "0x7c4e241c9ac6d2d77919675d4bf60b01af766f3941800867f0a076bdc98dfabe"
     },
     "allowAccountsAdoption": true,
     "allowUnprofitableRelayer": true,
-    "sharedSeeds": false,
+    "relayerFunding": { "minimumWei": "10000000000000000", "targetWei": "30000000000000000" },
+    "sharedSeeds": true,
+    "nightly": {
+      "features": ["sky", "multistep", "swap", "across", "cctp"]
+    },
     "globalMetricsEnabled": true,
     "bridgeSite": "https://v6-stg.staging.oxide.zk.money/v6/v6-staging/"
   }

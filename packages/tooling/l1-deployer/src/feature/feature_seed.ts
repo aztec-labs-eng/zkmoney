@@ -42,11 +42,6 @@ export function featureModuleDirectory(project: string): string {
   return path.join(root, 'etherplan/modules/features', project);
 }
 
-// The root's module call of a project: `fee-pool` becomes `feePool`.
-export function featureModuleCallName(project: string): string {
-  return project.replace(/-([a-z0-9])/g, (_, next: string) => next.toUpperCase());
-}
-
 // The name of a contract that the constructor of `contract` created, after its getter: `<id><Getter>`. A getter in
 // capitals, such as SUBSIDY, becomes Subsidy.
 export function createdContractName(contract: string, getter: string): string {
@@ -159,27 +154,6 @@ export function parseMigrationSubsidyConfig(variables: FeatureSeed['variables'])
   );
 }
 
-// The spender terms of the fee-pool funder. A rate cap below the minimum leaves the funder unable to fund, so the run
-// stops before apply.
-export function requireFeePoolSpenderTerms(variables: FeatureSeed['variables']): void {
-  const minimum = requireUintDecimal(variables, 'minFundableBalance', 256);
-  const rateCap = requireUintDecimal(variables, 'amountPerPeriod', 192);
-  const period = requireUintDecimal(variables, 'period', 64);
-  const idleTimeout = requireUintDecimal(variables, 'idleTimeout', 64);
-  const activeUntil = requireUintDecimal(variables, 'activeUntil', 64);
-  requireUintDecimal(variables, 'reserve', 192);
-  requireValue(minimum > 0n, 'feature variable minFundableBalance must be nonzero');
-  requireValue(activeUntil < 2n ** 64n - 1n, 'feature variable activeUntil must be below the uint64 maximum');
-  requireValue(
-    activeUntil > BigInt(Math.floor(Date.now() / 1000)),
-    'feature variable activeUntil must be in the future',
-  );
-  requireValue(period > 0n, 'feature variable period must be nonzero');
-  requireValue(idleTimeout > 0n, 'feature variable idleTimeout must be nonzero');
-  requireValue(rateCap >= period, 'feature variable amountPerPeriod must refill at least one wei per second of period');
-  requireValue(rateCap >= minimum, 'feature variable amountPerPeriod must be at least minFundableBalance');
-}
-
 // The seed file of one feature.
 export function readFeatureSeedFile(environment: unknown, featureId: unknown): FeatureSeedFile {
   return parseFeatureSeedFile(parseJson(readFileSync(featureSeedPath(environment, featureId)), 'feature seed'));
@@ -211,19 +185,6 @@ export function withFeatureBridges(file: FeatureSeedFile, bridges: Record<string
     return [role, bridges[key]!];
   });
   return parseFeatureSeed({ ...file, bridges: Object.fromEntries(ids) });
-}
-
-// FeePool cannot update a listed spender, so a later revision that changed these would record terms the pool lacks.
-export function requireSameFeePoolSpenderTerms(
-  before: FeatureSeed['variables'],
-  after: FeatureSeed['variables'],
-  id: string,
-): void {
-  for (const name of ['amountPerPeriod', 'period', 'idleTimeout', 'activeUntil', 'reserve'])
-    requireValue(
-      before[name] === after[name],
-      `feature ${id} cannot change ${name}: the pool keeps the funder's first terms; a renewal needs a new funder`,
-    );
 }
 
 function requireUintDecimal(variables: FeatureSeed['variables'], name: string, bits: number): bigint {

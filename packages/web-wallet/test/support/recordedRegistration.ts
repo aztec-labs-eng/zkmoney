@@ -58,7 +58,7 @@ export async function seedRecordedRegistration(input: {
           },
         }),
     l1ChainId: input.l1ChainId,
-    amount: "0",
+    amountAtomic: "0",
     tokenSymbol: "DAI",
     startTime: Date.now(),
     tokenAddress: input.token as Address,

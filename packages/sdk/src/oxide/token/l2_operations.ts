@@ -24,7 +24,7 @@ export interface L2SubmitContext {
   /** Absent → the sender pays from its own fee-juice balance. */
   paymentMethod?: FeePaymentMethod
   /**
-   * Time-perf benchmark correlation key (docs/plans/2026-06-03-001). Set ONLY
+   * Time-perf benchmark correlation key (internal-docs/plans/2026-06-03-001). Set ONLY
    * on the benchmark path; when present (and the flag is on), the staged
    * finalizer built by `buildTeeOperation` contributes the TEE leg (the
    * `enclave` phase) to the `benchmarkRegistry` under this id so it

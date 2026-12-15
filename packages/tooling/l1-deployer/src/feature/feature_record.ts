@@ -66,7 +66,7 @@ function featureBridgeRoles(requires: Requires): string[] {
     .sort();
 }
 
-function parseContracts(value: unknown): Record<string, FeatureContract> {
+export function parseFeatureContracts(value: unknown): Record<string, FeatureContract> {
   return Object.fromEntries(
     Object.entries(record(value, 'feature contracts'))
       .sort(([a], [b]) => a.localeCompare(b))
@@ -144,7 +144,7 @@ export const featureUnit: UnitSpec<FeatureBody> = {
       rollupVersion: seed.rollupVersion,
       rollup: stringField(r.rollup, 'feature rollup', address),
       seed,
-      contracts: parseContracts(r.contracts),
+      contracts: parseFeatureContracts(r.contracts),
     };
   },
 };

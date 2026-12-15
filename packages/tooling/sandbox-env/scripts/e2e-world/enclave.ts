@@ -1,7 +1,7 @@
 // The E2E world's mock enclave: tee-enclave's worker pool behind keys derived from a seed, with no TCP server.
 // A copy of how tee-enclave's startEnclave and createEnclaveKeyMaterial build it. Oxide cannot take the seed or the
 // in-process start, because any change to the enclave's sources changes its image's PCR0
-// (docs/conventions/dependency-patches.md).
+// (internal-docs/conventions/dependency-patches.md).
 import { createHash } from "node:crypto"
 import { Buffer32 } from "@aztec-labs/foundation/buffer"
 import { DhkemP256HkdfSha256 } from "@hpke/core"

@@ -1,7 +1,6 @@
 import { APPLE_ICLOUD_AAGUID, YUBIKEY_5_NFC_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
 import { describe, expect, it } from "vitest"
-import { PhoneRequiredError } from "../../src/refusals/passkeyErrors.js"
-import { localManagersClause, providerNameFor } from "../../src/rules/passkeyProviders.js"
+import { providerNameFor } from "../../src/rules/passkeyProviders.js"
 import {
   EVERY_SIGN_IN_ROUTE,
   checkAssertionRoute,
@@ -19,8 +18,6 @@ import {
   signInKeyChoices,
   slotForAttachment,
 } from "../../src/rules/slotRule.js"
-
-const SIGN_UP = new PhoneRequiredError({ ceremony: "create" }).message
 
 describe("the slot rule", () => {
   it("binds a local answer to second and a cross-device answer to first", () => {
@@ -170,10 +167,10 @@ describe("the creation route rule", () => {
     }
     // Each refusal names the device the ceremony was already using.
     expect(() => checkCreationRoute("laptop", "platform", false)).toThrow(
-      expect.objectContaining({ name: "PhoneRequiredError" }),
+      expect.objectContaining({ code: "passkey.phoneRequired" }),
     )
     expect(() => checkCreationRoute("laptop", "platform", true)).toThrow(
-      expect.objectContaining({ name: "SecurityKeyRequiredError" }),
+      expect.objectContaining({ code: "passkey.securityKeyRequired" }),
     )
   })
 
@@ -182,7 +179,7 @@ describe("the creation route rule", () => {
     expect(() => checkCreationRoute("phone", "cross-platform", true)).not.toThrow()
     // Another phone over QR: cross-platform, but not a key.
     expect(() => checkCreationRoute("phone", "cross-platform", false)).toThrow(
-      expect.objectContaining({ name: "LocalPasskeyRequiredError" }),
+      expect.objectContaining({ code: "passkey.localPasskeyRequired" }),
     )
   })
 
@@ -190,7 +187,7 @@ describe("the creation route rule", () => {
     // A key creation whose chained assertion comes back local is sent back to the key, never to a
     // QR code that a phone creation would refuse anyway.
     expect(() => checkCreationRoute("phone", "platform", true)).toThrow(
-      expect.objectContaining({ name: "SecurityKeyRequiredError" }),
+      expect.objectContaining({ code: "passkey.securityKeyRequired" }),
     )
   })
 
@@ -198,7 +195,7 @@ describe("the creation route rule", () => {
     for (const posture of ["phone", "laptop"] as const) {
       for (const securityKey of [true, false]) {
         expect(() => checkCreationRoute(posture, undefined, securityKey)).toThrow(
-          expect.objectContaining({ name: expect.stringMatching(/RequiredError$/) }),
+          expect.objectContaining({ code: expect.stringMatching(/Required$/) }),
         )
       }
     }
@@ -207,28 +204,26 @@ describe("the creation route rule", () => {
   it("names what answered a laptop only when the browser reported this device", () => {
     const answered = "Bitwarden"
     expect(() => checkCreationRoute("laptop", "platform", false, answered)).toThrow(
-      expect.objectContaining({ name: "PhoneRequiredError", providerName: answered }),
+      expect.objectContaining({
+        code: "passkey.phoneRequired",
+        data: { variant: "named", provider: answered },
+      }),
     )
     // An unreported answer says nothing about the device, so the name is dropped and the sign-up
     // wording says where to create the passkey.
     expect(() => checkCreationRoute("laptop", undefined, false, answered)).toThrow(
-      expect.objectContaining({
-        name: "PhoneRequiredError",
-        providerName: undefined,
-        message: SIGN_UP,
-      }),
+      expect.objectContaining({ code: "passkey.phoneRequired", data: { variant: "create" } }),
     )
   })
 
   it("ends a laptop's refusal with the advice it is given, and only then", () => {
-    const advice = "Add this site to the manager's excluded domains."
-    const named = new PhoneRequiredError({ providerName: "Bitwarden" }).message
-    const advised = new PhoneRequiredError({ providerName: "Bitwarden", advice }).message
+    const advice = { advice: "bitwarden", host: "wallet.test.zk.money" } as const
+    const named = { variant: "named", provider: "Bitwarden" }
     expect(() =>
       checkCreationRoute("laptop", "platform", false, "Bitwarden", undefined, advice),
-    ).toThrow(expect.objectContaining({ message: advised }))
+    ).toThrow(expect.objectContaining({ data: { ...named, ...advice } }))
     expect(() => checkCreationRoute("laptop", "platform", false, "Bitwarden")).toThrow(
-      expect.objectContaining({ message: named }),
+      expect.objectContaining({ data: named }),
     )
   })
 })
@@ -239,11 +234,7 @@ describe("the assertion route rule", () => {
     for (const attachment of ["platform", undefined] as const) {
       // A sign-in carries no provider id, so it never names one.
       expect(() => checkAssertionRoute("laptop", attachment)).toThrow(
-        expect.objectContaining({
-          name: "PhoneRequiredError",
-          providerName: undefined,
-          message: new PhoneRequiredError().message,
-        }),
+        expect.objectContaining({ code: "passkey.phoneRequired", data: {} }),
       )
     }
   })
@@ -259,7 +250,7 @@ describe("the assertion route rule", () => {
     expect(() => checkAssertionRoute("laptop", "cross-platform", true)).not.toThrow()
     // An unreported attachment is refused even with the opt-in: nothing may pick a slot from it.
     expect(() => checkAssertionRoute("laptop", undefined, true)).toThrow(
-      expect.objectContaining({ name: "PhoneRequiredError" }),
+      expect.objectContaining({ code: "passkey.phoneRequired" }),
     )
   })
 })
@@ -289,15 +280,18 @@ describe("the laptop's own route", () => {
     expect(() =>
       checkCreationRoute("laptop", "cross-platform", false, undefined, managers),
     ).toThrow(
-      expect.objectContaining({ name: "LaptopPasskeyRefusedError", kind: "not-local", managers }),
+      expect.objectContaining({
+        code: "passkey.laptopRefused",
+        data: { kind: "not-local", tail: "local", managers: "apple,gpm" },
+      }),
     )
   })
 
   it("refuses an unreported attachment with copy that names the managers, not the phone route", () => {
     expect(() => checkCreationRoute("laptop", undefined, false, undefined, managers)).toThrow(
       expect.objectContaining({
-        name: "PhoneRequiredError",
-        message: expect.stringContaining(localManagersClause(managers)),
+        code: "passkey.phoneRequired",
+        data: { variant: "local", tail: "local", managers: "apple,gpm" },
       }),
     )
   })

@@ -373,6 +373,12 @@ export function demoState(now: number): WalletState {
       activity: { items, complete: true },
       notifications: { items: [], requests: demoNotices(demoAsks(now)) },
       contacts: { all, l1Wallets: [], recent: recentTags(items, all), complete: true },
+      savings: {
+        shown: false,
+        complete: true,
+        balance: { atomic: "0", decimals: DECIMALS },
+        lines: [],
+      },
       chats: demoChats(items, demoAsks(now), now),
     },
     prefs: { hideBalances: false, biometricUnlock: true },

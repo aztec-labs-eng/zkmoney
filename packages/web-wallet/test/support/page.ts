@@ -1,5 +1,5 @@
 import { createPace } from "@obsidion/core/cadence"
-import { BrowserPasskeyCeremony } from "@obsidion/passkey-web"
+import { BrowserPasskeyCeremony, DEFAULT_CEREMONY_TIMING } from "@obsidion/passkey-web"
 import { ceremonyClock } from "../../src/platform/auth/ceremonyClock"
 import { createElement } from "react"
 import type { Root } from "react-dom/client"
@@ -26,6 +26,7 @@ import {
   pageTokenServices,
   passThroughScreener,
   queries,
+  screenerOf,
   screenings,
   service,
   type AddressScreener,
@@ -94,7 +95,7 @@ import { deviceState, writeDeviceKeys, type Device } from "../../src/platform/st
 import { opfsBackend } from "../../src/platform/storage/walletStorage"
 import { rollupMigrationStores } from "@obsidion/wallet-features/flows/migration/rollupMigrationStores"
 import { webStorage } from "../../src/platform/storage/WebStorageAdapter"
-import { pageNoirWasm } from "../../src/platform/noirWasmStart"
+import { pageNoirWasm } from "@obsidion/front-core/noir"
 import { chainClock, checkpointedTip } from "@obsidion/front-core"
 import { SAVINGS_ESTIMATE_TICK_MS } from "@obsidion/front-core"
 import { networkReadiness } from "@obsidion/wallet-features/flows/cutover/networkReadiness"
@@ -102,7 +103,7 @@ import { l1PublicClient } from "../../src/config/oxideTuple"
 import { createWalletPrompt } from "@obsidion/front-core"
 import type { TabState } from "../../src/platform/storage/activeTab"
 import { createFreshOrigin } from "../../src/platform/storage/freshOrigin"
-import { uiRoot } from "./uiRoot"
+import { testDialogs, uiRoot } from "./uiRoot"
 import { testAnalytics } from "./analytics"
 import { testErrors } from "./errors"
 import { testDemo } from "./demo"
@@ -201,8 +202,17 @@ export const testAuth = (options: Partial<WebAlphaAuthServiceOptions> = {}) =>
     ...options,
   })
 
-/** The browser's ceremony on a clock like the page's, as the page's auth service builds one. */
-export const testCeremony = () => new BrowserPasskeyCeremony(ceremonyClock(testClock))
+/**
+ * The browser's ceremony on a clock like the page's, reporting to the suite's dialog layers, as the
+ * page's auth service builds one.
+ */
+export const testCeremony = () =>
+  new BrowserPasskeyCeremony(
+    ceremonyClock(testClock),
+    DEFAULT_CEREMONY_TIMING,
+    undefined,
+    testDialogs().passkeyRequest,
+  )
 
 /** No connectors: a suite connects no L1 wallet. */
 export const testWagmi = createConfig({
@@ -252,11 +262,12 @@ export function testPage(
   const pageAuth = (auth as WebAlphaAuthService) ?? testAuth()
   // Read on a proof's first call: a suite that mocks the prover names no init.
   const noirWasm = pageNoirWasm()
-  const provers = browserProvers(
-    noirWasm,
-    browserHost(testCore().current, testCore().analytics, testErrors().report).telemetry,
-    () => page,
-  )
+  const telemetry = browserHost(
+    testCore().current,
+    testCore().analytics,
+    testErrors().report,
+  ).telemetry
+  const provers = browserProvers(noirWasm, telemetry, () => page)
   // Suites run as the active tab; takeover suites revoke it.
   const tabState = memoryStore<TabState>("active")
   const wallet = createPageWallet({ contractService: {} as never })
@@ -265,16 +276,18 @@ export function testPage(
   const visible = memoryStore(true).readonly
   const now = () => Date.now()
   const query = queries({ pace, visible, now })
+  const screening = screenings(query, passThroughScreener)
   const theme = pageTheme({ dataset: {} })
   const chain = testPageChain(config, { query, database: testCore().database, now }, primed)
   const leaving = memoryStore<Leaving>("no")
+  const claims = createClaims()
   const page: Page = {
     ...testCore(),
     config,
     chain,
     demo: testDemo(),
-    ...createPageReads({ config, chain }, query, { bridgeOut: chain.bridgeOut }),
-    liveProfilePortal: async () => config.oxideProfile.portal,
+    dialogs: testDialogs(),
+    ...createPageReads({ config, chain }, query, { bridgeOut: chain.bridgeOut, now }),
     auth: pageAuth,
     visible,
     pace,
@@ -299,6 +312,7 @@ export function testPage(
     activeSince: memoryStore(performance.timeOrigin),
     signup: createSignupStash(tabStash),
     depositSheet: memoryStore(false),
+    reloadLater: memoryStore(false),
     signInDeps,
     signupFront,
     pastUser: createPastUser(
@@ -312,8 +326,11 @@ export function testPage(
       config,
       now,
       { isRejection: isWalletRejection },
+      claims,
+      screenerOf(screening),
+      telemetry,
     ),
-    claims: createClaims(),
+    claims,
     verifyTag: (tag) => verifyTag(page, tag),
     rollup: rollupMigrationStores(webStorage),
     prover: createProver({ now: () => Date.now() }),
@@ -359,8 +376,12 @@ export function testPage(
     switchTo: () => {
       throw new Error("testPage switches no session")
     },
-    // A suite's page reaches no fleet signer and builds no contract service.
-    teeSignerSource: { label: "test", load: async () => undefined },
+    // A suite's page reaches no fleet signer: a connect waits until the service drops it.
+    teeSignerSource: {
+      label: "test",
+      load: (signal) =>
+        new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))),
+    },
     wagmi: testWagmi,
     l1Wallet: openL1Wallet({ wagmi: testWagmi, report: testErrors().report }),
     ...wallet,
@@ -398,11 +419,13 @@ export function testPage(
     ),
     // A suite's page reads no L1 balance.
     l1Balance: l1Balances(query, () => new Promise<never>(() => {})),
-    screening: screenings(query, passThroughScreener),
+    screening,
     ensAddress: ensAddresses(query, () => page.chain.ensClient()),
     notificationsOpen: memoryStore(false),
     speedupEstimator: never("speedupEstimator"),
     savingsMoveTiming: query<[], never>("savingsMoveTiming", { load: () => new Promise(() => {}) }),
+    splitOf: query<[string], never>("split", { load: () => new Promise(() => {}) }),
+    payDetailsOf: query<[string], never>("payDetails", { load: () => new Promise(() => {}) }),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
     fpcRefuel: never("fpcRefuel"),
     fpcRefuelCursors: createFpcRefuelCursors({ db: testCore().database }),

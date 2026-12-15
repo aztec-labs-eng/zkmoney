@@ -3,25 +3,33 @@ package money.zk.walletengine
 import android.app.Activity
 import android.content.Context
 import android.os.SystemClock
+import kotlinx.coroutines.delay
 import org.json.JSONObject
 
 /**
  * Has Android create a passkey for the page, once for each sign-up the user starts, and read the
- * new passkey's PRF once when its creation gave none (docs/mobile/README.md, "Creating a
+ * new passkey's PRF once when its creation gave none (internal-docs/mobile/README.md, "Creating a
  * passkey"). Used on the main thread only.
  */
 internal class PasskeyCreator {
-  /** Until when, in `SystemClock.elapsedRealtime`, the confirmed request may ask for its one passkey. */
-  private var approvedUntil: Long? = null
-  private var confirmed = false
-  /** The passkey the running request created: the only one its read may name. */
-  private var created: ByteArray? = null
-  private var readOnce = false
+  /** One confirmed request's leave to create a passkey and read it once. */
+  private class Approval(
+    /** Until when, in `SystemClock.elapsedRealtime`, the request may ask for its one passkey. */
+    var until: Long?,
+  ) {
+    /** The passkey the request created: the only one its read may name. */
+    var created: ByteArray? = null
+    /** Until when, on the same clock, the page may read the passkey it created. */
+    var readUntil = 0L
+    var readOnce = false
+  }
+
+  private var signUp: Approval? = null
 
   companion object {
     /**
-     * The page asks for the passkey as soon as the request starts, so a sheet that comes up later
-     * was not asked for.
+     * The page asks for the passkey as soon as the request starts, and for the read as soon as the
+     * passkey is made, so a sheet that comes up later was not asked for.
      */
     private const val APPROVAL_LASTS_MS = 120_000L
 
@@ -34,17 +42,14 @@ internal class PasskeyCreator {
    * read it once. Gives the page's reply and the passkey it created. One at a time.
    */
   suspend fun approving(request: suspend () -> String): Pair<String, ByteArray?> {
-    if (confirmed) throw EngineException("WalletEngineRefused", "a sign-up is still running")
-    confirmed = true
-    approvedUntil = SystemClock.elapsedRealtime() + APPROVAL_LASTS_MS
+    if (signUp != null) throw EngineException("WalletEngineRefused", "a sign-up is still running")
+    val approval = Approval(SystemClock.elapsedRealtime() + APPROVAL_LASTS_MS)
+    signUp = approval
     try {
       val reply = request()
-      return reply to created
+      return reply to approval.created
     } finally {
-      confirmed = false
-      approvedUntil = null
-      created = null
-      readOnce = false
+      signUp = null
     }
   }
 
@@ -53,11 +58,12 @@ internal class PasskeyCreator {
    * JSON, `null` when the user closed the sheet, or `NO_SCREEN_LOCK` on a phone with no screen lock.
    */
   suspend fun create(ask: String, activity: Activity?, context: Context): String {
-    val until = approvedUntil
-    if (until == null || until <= SystemClock.elapsedRealtime() || !inFront(activity)) {
+    val approval = signUp
+    val until = approval?.until ?: 0L
+    if (approval == null || until <= SystemClock.elapsedRealtime() || !inFront(activity)) {
       throw EngineException("WalletEngineRefused", "no confirmed sign-up is waiting for a passkey")
     }
-    approvedUntil = null
+    approval.until = null
     val request = PasskeyRequest.bundled(context)
     if (request == null || activity == null) {
       throw EngineException("WalletEngineRefused", "this build cannot ask Android for a passkey")
@@ -74,28 +80,44 @@ internal class PasskeyCreator {
     } catch (_: NoScreenLockException) {
       return NO_SCREEN_LOCK
     } ?: return "null"
-    created = made.second
+    approval.created = made.second
+    approval.readUntil = SystemClock.elapsedRealtime() + APPROVAL_LASTS_MS
     return made.first
   }
 
   /**
    * The PRF of the passkey the running request created, as the page's `PasskeyAssertion` in JSON,
-   * or `null` when the user closed the sheet.
+   * or `null` when the user closed the sheet. The page asks as the creation's sheet goes, which
+   * can be before Android resumes the app's activity, so the read waits for the activity in front,
+   * within two minutes of the creation, and reads `activity` once it is back.
    */
-  suspend fun read(ask: String, activity: Activity?, context: Context): String {
-    val created = created
-    if (!confirmed || created == null || readOnce || !inFront(activity)) {
-      throw EngineException("WalletEngineRefused", "no passkey was just created to read")
+  suspend fun read(ask: String, activity: () -> Activity?, context: Context): String {
+    val approval = signUp
+    val created = approval?.created
+    if (approval == null || created == null || approval.readOnce ||
+      approval.readUntil <= SystemClock.elapsedRealtime()
+    ) {
+      throw noRead()
     }
-    readOnce = true
+    approval.readOnce = true
     val named = runCatching { JSONObject(ask).opt("credentialId") }.getOrNull()
     if (named != created.base64url()) {
       throw EngineException("WalletEngineRefused", "the page named another passkey than the one just created")
     }
+    // The request may end while the read waits.
+    val open = { signUp === approval && approval.readUntil > SystemClock.elapsedRealtime() }
+    while (!inFront(activity())) {
+      if (!open()) throw noRead()
+      delay(250)
+    }
+    if (!open()) throw noRead()
     val request = PasskeyRequest.bundled(context)
-    if (request == null || activity == null) {
+    val front = activity()
+    if (request == null || front == null) {
       throw EngineException("WalletEngineRefused", "this build cannot ask Android for a passkey")
     }
-    return PasskeyPrompt(activity).read(created, request) ?: "null"
+    return PasskeyPrompt(front).read(created, request) ?: "null"
   }
+
+  private fun noRead() = EngineException("WalletEngineRefused", "no passkey was just created to read")
 }

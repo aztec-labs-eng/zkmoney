@@ -30,7 +30,7 @@ export AZTEC_VERSION=$(grep -m 1 '"update-versions":' package.json | grep -o -- 
 export test_cmds_file=/tmp/test_cmds
 # The toolchain's bin, for a cache miss's compile.
 export PATH=$HOME/.aztec/current/bin:$PATH
-# On CI the guard stands in front of the toolchain: CI compiles no Noir (docs/conventions/pinned-contracts.md).
+# On CI the guard stands in front of the toolchain: CI compiles no Noir (internal-docs/conventions/pinned-contracts.md).
 if [ "${CI:-0}" -eq 1 ]; then
   export NOIR_COMPILE_GUARD_DIR=$root/.test-all/noir-compile-guard
   "$root/.github/scripts/install-noir-compile-guard.sh" "$NOIR_COMPILE_GUARD_DIR"
@@ -263,6 +263,8 @@ function web_deps_outputs {
   for d in $(web_deps_dirs); do [ -d "$d/dist" ] && echo "$d/dist"; done
   # The ABIs that @obsidion/l1-contracts' build generates from its forge output: consumers typecheck its source.
   echo packages/l1-contracts/src/abis
+  # The forge output itself: l1-deployer's unit tests derive addresses from its artifacts, such as FPCFunderDAI's.
+  echo packages/l1-contracts/solidity/out
 }
 function build_web_deps {
   pnpm $(web_deps_filters) --filter '!@obsidion/oxide-build' -r --if-present run build
@@ -314,8 +316,7 @@ function e2e_world {
 
 # The other web apps' production builds. Nothing here reads them; a bundle that does not build fails here, not in its
 # deploy.
-app_dirs=(packages/auth-web packages/desktop-download-web packages/marketing-web packages/mobile-engine
-  packages/web-faucet)
+app_dirs=(packages/auth-web packages/docs packages/marketing-web packages/mobile-engine)
 function app_builds_patterns {
   web_deps_patterns
   printf '^%s/\n' "${app_dirs[@]}"
@@ -339,9 +340,10 @@ function v5_deps_patterns {
   printf '%s\n' "${roots[@]}" '^packages/generation-v5/' '^packages/core/src/types/sourceGeneration\.ts$' \
     '^packages/migration-lib/migration/sources\.json$'
 }
-# A push that changes the bundle inputs starts ci-generation-v5 beside this run, and it publishes the new bundle about
-# 12 minutes in. So a push run (no PR_NUMBER) waits, up to 30 minutes, while that commit's ci-generation-v5 run is
-# unfinished; fetch.mjs exits 2 while the bundle is absent. A PR run never gets a published bundle, so it fails at once.
+# A commit that changes the bundle inputs starts ci-generation-v5 beside this run. On a push it publishes the new bundle
+# about 12 minutes in. A PR's bundle is published only once main has it, so a PR run takes the bundle that its own
+# commit's ci-generation-v5 run built and kept as an artifact. So a CI run waits, up to 30 minutes, while that commit's
+# ci-generation-v5 run is unfinished; fetch.mjs exits 2 while the bundle is absent.
 function v5_bundle_building {
   curl -fsS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
     "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/ci-generation-v5.yml/runs?head_sha=$(git rev-parse HEAD)" |
@@ -353,15 +355,21 @@ function fetch_v5_bundle {
   while true; do
     # Checked before the fetch, so a run that finishes in between still has its bundle fetched.
     building=0
-    if [ "${CI:-0}" = 1 ] && [ -z "${PR_NUMBER:-}" ] && [ "$SECONDS" -lt "$deadline" ] && v5_bundle_building; then
+    if [ "${CI:-0}" = 1 ] && [ "$SECONDS" -lt "$deadline" ] && v5_bundle_building; then
       building=1
     fi
     code=0
     (cd packages/generation-v5 && node scripts/fetch.mjs) || code=$?
+    if [ "$code" = 2 ] && [ -n "${PR_NUMBER:-}" ]; then
+      code=0
+      (cd packages/generation-v5 && node scripts/fetch.mjs --run "$(git rev-parse HEAD)") || code=$?
+      # Out of CI3's cache, which then holds only published bundles: a push to main fetches the bundle it publishes.
+      if [ "$code" = 0 ]; then export NO_CACHE_UPLOAD=1; fi
+    fi
     if [ "$code" -ne 2 ] || [ "$building" = 0 ]; then
       return "$code"
     fi
-    echo_stderr "Waiting for ci-generation-v5 to publish the bundle..."
+    echo_stderr "Waiting for ci-generation-v5 to build the bundle..."
     sleep 60
   done
 }

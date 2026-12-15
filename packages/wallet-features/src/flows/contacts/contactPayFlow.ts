@@ -6,12 +6,11 @@
 import {
   accountContacts,
   accountKitOf,
-  amountBucket,
   bestEffort,
   clockPasses,
   lapTimer,
   memoryStore,
-  requestAmountBucket,
+  typedAmountBucket,
   TxInFlightError,
   WalletError,
   type Contact,
@@ -77,7 +76,7 @@ export interface ContactPayDeps {
     args: ContactPayArgs,
     onStage: (stage: PayStage) => void,
   ): Promise<{ txHash?: string; contactUnsaved?: boolean }>
-  /** The wallet token's logo and price, which a send's row keeps. */
+  /** The wallet token's logo, which a send's row keeps. */
   walletAsset: WalletAsset
   /** Where the flow's events and failures go, and how it tells a closed passkey prompt. */
   platform: Pick<WalletPlatform, "telemetry" | "errors" | "passkey">
@@ -114,9 +113,8 @@ export function contactPayFlowDeps(
 
 /** What the flow reads from the latest render. */
 export interface ContactPayInputs {
-  /** The amount as typed, and as a number. */
+  /** The amount as typed. */
   amount: string
-  parsed: number
   note: string
   outcome: ProvingOutcome
   navigate: Navigate & ((delta: -1) => void)
@@ -197,7 +195,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
         telemetry,
         requestSource,
         request.id,
-        requestAmountBucket(request.amount),
+        typedAmountBucket(request.amount),
         request.tag,
       )
     } else if (isSend) {
@@ -228,6 +226,12 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
       dispatch({ type: "amount" })
     },
 
+    /** A plain send has no review: Send money asks for the passkey straight from the amount. */
+    sendNow() {
+      if (!route.request) telemetry.event("send_amount_confirmed")
+      return this.submit()
+    },
+
     /** Offered while the send resolves the recipient: it stops before proving starts. */
     cancel() {
       cancelled = true
@@ -241,7 +245,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
     },
 
     async submit() {
-      const { amount, parsed, note, outcome } = latest()
+      const { amount, note, outcome } = latest()
       const signal = shown
       if (s().failedOnce) telemetry.event("retry_clicked", { flow: isSend ? "send" : "request" })
       if (isSend) outcome.start("resolving")
@@ -253,7 +257,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
       const fireSendSubmitted = (props: { duration_ms: number } | { in_flight: true }) =>
         telemetry.event("send_submitted", {
           ...props,
-          amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
+          amount_bucket: typedAmountBucket(amount),
           // Lets the contact-send funnel exclude fulfilling sends (they enter via request_opened,
           // not send_contact_selected) while volume counts keep every send.
           fulfills_request: !!route.request,
@@ -290,13 +294,13 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
         // split rides tx_timing (flow "send").
         if (result.txHash) {
           fireSendSubmitted({ duration_ms: elapsed() })
-          if (route.request) fireRequestPaid(telemetry, requestSource, requestAmountBucket(parsed))
+          if (route.request) fireRequestPaid(telemetry, requestSource, typedAmountBucket(amount))
         }
         if (result.contactUnsaved) errors.report(new WalletError("contact.unsaved"), "contact:save")
         if (isSend) return
         telemetry.event("request_created", {
           source: "contact",
-          amount_bucket: requestAmountBucket(parsed),
+          amount_bucket: typedAmountBucket(amount),
         })
         dispatch({ type: "sent" })
         // The screen going drops the beat.

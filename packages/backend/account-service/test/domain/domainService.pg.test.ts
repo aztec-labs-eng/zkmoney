@@ -22,8 +22,12 @@ import type {
   TermsGrant,
 } from "../../src/stores/PgNamePolicyStore.js"
 import { HttpError } from "../../src/httpError.js"
+import { createPool } from "../../src/db/pool.js"
 import { createApp } from "../../app.js"
+import { createTermsConsumedReader } from "../../src/clients.js"
 import { domainOnlyConfig } from "../harness/config.js"
+import { PROVIDER_KEY, consoleOutput, failedProviderRead } from "../harness/failingProvider.js"
+import { withServer } from "../harness/withServer.js"
 
 const TERMS_CONTRACT = `0x${"33".repeat(20)}` as Address
 
@@ -54,6 +58,10 @@ const TERMS_CONFIG: DomainConfig = {
 const FACTORY = `0x${"22".repeat(20)}` as Address
 const BOOTSTRAP = "0xABebE3ce3c1382633b13f0EE11e3E07CbA852C58" as Address
 const PREDICTED = "0x723d5b12Ed8E61334199BFa29d0CC2B0BCfcd921" as Address
+
+/** The error the terms ledger's usedTermsNonces read throws when its keyed provider fails. */
+const failedTermsRead = () =>
+  failedProviderRead((client) => createTermsConsumedReader(client, TERMS_CONTRACT)(1n))
 
 /** TERMS_CONFIG with a registrable reduced schedule and the factory the owner check predicts with. */
 const REDUCED_CONFIG: DomainConfig = {
@@ -477,17 +485,21 @@ describe("DomainService — signed registration terms", () => {
   })
 
   it("degrades to no terms, without failing the claim, when the terms store errors", async () => {
-    const { service } = makeService(undefined, undefined, { config: TERMS_CONFIG })
-    ;(
-      service as unknown as { policy: { getOrCreateTerms: ReturnType<typeof vi.fn> } }
-    ).policy.getOrCreateTerms = vi.fn(async () => {
-      throw new Error("connection reset")
+    const failure = await failedTermsRead()
+    const { service } = makeService(undefined, undefined, {
+      config: TERMS_CONFIG,
+      getOrCreateTerms: () => Promise.reject(failure),
     })
-    vi.spyOn(console, "error").mockImplementation(() => {})
-    const out = await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
-    expect(out.signature).toBe(SIG)
-    expect(out.terms).toBeUndefined()
-    vi.restoreAllMocks()
+    let out: Awaited<ReturnType<DomainService["signName"]>> | undefined
+    const logs = await consoleOutput(async () => {
+      out = await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
+    })
+    expect(out?.signature).toBe(SIG)
+    expect(out?.terms).toBeUndefined()
+    expect(logs).toMatch(
+      /^\[domain\] terms issuance failed, continuing without terms: [^]*compute units per second/,
+    )
+    expect(logs).not.toContain(PROVIDER_KEY)
   })
 })
 
@@ -545,6 +557,26 @@ describe("DomainService — drawn names", () => {
       grantKind: "drawn",
     })
     await expect(signDrawn(service)).rejects.toMatchObject({ status: 503 })
+  })
+
+  it("refuses a drawn sign with a retryable 503 when its terms read fails", async () => {
+    const failure = await failedTermsRead()
+    const { service } = makeService(undefined, undefined, {
+      config: REDUCED_CONFIG,
+      grantKind: "drawn",
+      getOrCreateTerms: () => Promise.reject(failure),
+    })
+    const logs = await consoleOutput(() =>
+      expect(signDrawn(service)).rejects.toMatchObject({
+        status: 503,
+        message: "registration terms unavailable",
+        options: { retryAfterSec: 15 },
+      }),
+    )
+    expect(logs).toMatch(
+      /^\[domain\] terms issuance failed for a drawn name: [^]*compute units per second/,
+    )
+    expect(logs).not.toContain(PROVIDER_KEY)
   })
 
   it("draws a free name under the caller's domain, skipping one someone holds", async () => {
@@ -697,34 +729,77 @@ describe("/domain/sign — the two 429 classes are distinguishable on the wire",
 })
 
 describe("createApp — domain-only clock wiring", () => {
-  it("wires chainNow from a configured L1 RPC without dialing it at boot", async () => {
-    // The RPC is unreachable; resolving proves viem clients dial lazily, so building the clock
-    // client is boot-safe even against a dead endpoint.
+  // Names no other suite writes, so the database half of the probe answers for them alone.
+  const UNTOUCHED_NAME = `0x${"5e".repeat(32)}` as Hex
+  const HELD_NAME = `0x${"5f".repeat(32)}` as Hex
+  const OWNED_NAME = `0x${"6a".repeat(32)}` as Hex
+
+  it("boots against an unreachable L1 RPC and refuses a probe it cannot read the chain for", async () => {
+    // Resolving proves viem clients dial lazily, so building the clock client is boot-safe even
+    // against a dead endpoint.
     const { domainService, shutdown } = await createApp(
       domainOnlyConfig({ l1RpcUrl: "http://127.0.0.1:1" }),
     )
     try {
-      expect(domainService).not.toBeNull()
-      expect(
-        (domainService as unknown as { chainNow?: () => Promise<number> }).chainNow,
-      ).toBeDefined()
-      expect(
-        (domainService as unknown as { nameRegistered?: unknown }).nameRegistered,
-      ).toBeDefined()
+      await expect(domainService!.checkAvailability(UNTOUCHED_NAME)).rejects.toMatchObject({
+        status: 503,
+        options: { retryAfterSec: 15 },
+      })
     } finally {
       await shutdown()
     }
   })
 
-  it("leaves the wall clock in place when no L1 RPC is configured", async () => {
+  it("reads the probe's clock and the registry from the configured L1 RPC", async () => {
+    // The chain runs a day ahead of the wall clock, and its registry owns OWNED_NAME alone.
+    const chainNow = Math.floor(Date.now() / 1000) + 86_400
+    const node = express().use(express.json())
+    node.post("/", (req, res) => {
+      const { id, method, params } = req.body as { id: number; method: string; params: unknown }
+      const owner = JSON.stringify(params).includes(OWNED_NAME.slice(2)) ? "33" : "00"
+      const result =
+        method === "eth_getBlockByNumber"
+          ? { number: "0x1", timestamp: `0x${chainNow.toString(16)}` }
+          : `0x${owner.repeat(20).padStart(64, "0")}`
+      res.json({ jsonrpc: "2.0", id, result })
+    })
+    const pool = createPool()
+    // A hold live on the wall clock and lapsed on the chain's.
+    await pool.query(
+      "INSERT INTO name_reservations (name_hash, key_id, deadline) VALUES ($1, 'k', $2)",
+      [Buffer.from(HELD_NAME.slice(2), "hex"), String(chainNow - 3600)],
+    )
+    try {
+      await withServer(node, async (l1RpcUrl) => {
+        const { domainService, shutdown } = await createApp(domainOnlyConfig({ l1RpcUrl }))
+        try {
+          await expect(domainService!.checkAvailability(HELD_NAME)).resolves.toEqual({
+            status: "available",
+            blocked: false,
+          })
+          await expect(domainService!.checkAvailability(OWNED_NAME)).resolves.toEqual({
+            status: "reserved",
+            blocked: false,
+          })
+        } finally {
+          await shutdown()
+        }
+      })
+    } finally {
+      await pool.query("DELETE FROM name_reservations WHERE name_hash = $1", [
+        Buffer.from(HELD_NAME.slice(2), "hex"),
+      ])
+      await pool.end()
+    }
+  })
+
+  it("answers from the wall clock and the database alone when no L1 RPC is configured", async () => {
     const { domainService, shutdown } = await createApp(domainOnlyConfig())
     try {
-      expect(
-        (domainService as unknown as { chainNow?: () => Promise<number> }).chainNow,
-      ).toBeUndefined()
-      expect(
-        (domainService as unknown as { nameRegistered?: unknown }).nameRegistered,
-      ).toBeUndefined()
+      await expect(domainService!.checkAvailability(UNTOUCHED_NAME)).resolves.toEqual({
+        status: "available",
+        blocked: false,
+      })
     } finally {
       await shutdown()
     }

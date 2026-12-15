@@ -48,6 +48,8 @@ export function requireRootPlan(plan: Plan, inputs: Json): void {
       } else if (module === 'forwardingTable') {
         const table = record(record(inputs.forwardingTables, 'forwarding tables')[key], `evidence of table ${key}`);
         if (table.previous !== null) requirePermanentContracts('forwarding-table', resources);
+      } else if (module === 'fees') {
+        if (record(inputs.fees, 'evidence of the fees').previous !== null) requirePermanentContracts('fees', resources);
       }
     } catch (error) {
       throw new Error(`${String(module)}${key && `[${key}]`}: ${(error as Error).message}`);

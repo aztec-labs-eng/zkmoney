@@ -44,3 +44,9 @@ export function readClaimFpcSeed(environment: string, bridgeId: string): BridgeC
   requireValue(existsSync(file), `missing checked-in ClaimFPC seed: ${file}`);
   return parseClaimFpc(parseJson(readFileSync(file), 'ClaimFPC seed'));
 }
+
+// A bridge without a ClaimFPC seed deploys no FPC funder.
+export function findClaimFpcSeed(environment: string, bridgeId: string): BridgeClaimFpc | null {
+  const file = claimFpcSeedFile(environment, bridgeId);
+  return existsSync(file) ? parseClaimFpc(parseJson(readFileSync(file), 'ClaimFPC seed')) : null;
+}

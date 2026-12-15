@@ -134,6 +134,14 @@ describe.each(Object.entries(tries))("a refused batch the wallet was asked to %s
     },
   )
 
+  it("reads the node's refusal of max fees under the block's as sponsorship.feesTooHigh", async () => {
+    const failure = new Error(
+      "Invalid tx: Insufficient fee per gas (maxFee=da:10000000000000,l2:10000000000000 required=da:0,l2:11184955600000)",
+    )
+    const refused = run(new FailingWallet(failure), await batch(1, "sponsor"))
+    await expect(refused).rejects.toMatchObject({ code: "sponsorship.feesTooHigh", cause: failure })
+  })
+
   it("keeps any other failure, and a refusal of a batch the ClaimFPC does not pay for", async () => {
     const down = new Error("node unreachable")
     await expect(run(new FailingWallet(down), await batch(1, "sponsor"))).rejects.toBe(down)

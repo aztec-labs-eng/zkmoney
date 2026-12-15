@@ -3,7 +3,7 @@
   "viewport": "402x879,1280x832",
   "path": "/settings?flowFixture=success&backupFixture=failed-closed",
   "ready": {
-    "selector": ".ww-settings__user"
+    "selector": "[data-testid=settings]"
   },
   "steps": [
     {
@@ -27,7 +27,7 @@
     },
     {
       "action": "waitFor",
-      "selector": ".ww-settings__user"
+      "selector": "[data-testid=settings]"
     },
     {
       "action": "click",
@@ -73,7 +73,7 @@
     },
     {
       "action": "waitFor",
-      "selector": ".ww-settings__user"
+      "selector": "[data-testid=settings]"
     },
     {
       "action": "click",
@@ -96,7 +96,7 @@
     },
     {
       "action": "waitFor",
-      "selector": ".ww-settings__user"
+      "selector": "[data-testid=settings]"
     },
     {
       "action": "click",
@@ -119,7 +119,7 @@
     },
     {
       "action": "waitFor",
-      "selector": ".ww-settings__user"
+      "selector": "[data-testid=settings]"
     },
     {
       "action": "click",

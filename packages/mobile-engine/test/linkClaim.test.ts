@@ -74,6 +74,12 @@ describe("linkClaimView", () => {
       { status: "expired" },
     ],
     [
+      "a link in a token no deployment lists as retired, which can't be claimed",
+      read({ readSettled: true, link: link({ status: "unrecognized" }) }),
+      true,
+      { status: "retired" },
+    ],
+    [
       "an amount the reads found while they go on",
       read({ link: link({ amount: "25" }) }),
       true,

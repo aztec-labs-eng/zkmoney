@@ -2,8 +2,8 @@
 import { WalletError } from "@obsidion/core/errors"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { namehash } from "viem/ens"
-import { PasskeyEnvelopeError } from "@obsidion/front-core"
-import { PhoneRequiredError } from "@obsidion/passkey-web"
+import { envelopeUnopened } from "@obsidion/front-core"
+import { phoneRequired } from "@obsidion/passkey-web"
 import { savedIdentity } from "../../support/identity"
 import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import {
@@ -174,7 +174,7 @@ describe("a bound grant", () => {
     io.enterWithPasskey.mockResolvedValueOnce(nameless(session))
     flow.login()
     await flush()
-    expect(flow.state.get().refusal?.name).toBe("DifferentPasskeyError")
+    expect(flow.state.get().refusal).toMatchObject({ name: "DifferentPasskeyError" })
     expect(navigate).not.toHaveBeenCalled()
     expect(io.reservedNameHashes).not.toHaveBeenCalled()
   })
@@ -187,7 +187,7 @@ describe("a bound grant", () => {
     flow.login()
     await flush()
     const { refusal } = flow.state.get()
-    expect(refusal?.name).toBe("error")
+    expect(refusal).toMatchObject({ name: "error" })
     expect(flow.retryable(refusal!)).toBe(true)
     expect(io.report).not.toHaveBeenCalled()
     const attempts = io.enterWithPasskey.mock.calls.length
@@ -243,8 +243,8 @@ describe("the confirm step", () => {
 describe("the cards' ways on", () => {
   it.each([
     ["an unconfirmed record", unknownResult({ addresses: [FOUND.l2Address] })],
-    ["a policy refusal", new PhoneRequiredError()],
-    ["a backup envelope that did not open", new PasskeyEnvelopeError("unverified")],
+    ["a policy refusal", phoneRequired()],
+    ["a backup envelope that did not open", envelopeUnopened("unverified")],
   ])("%s keeps a retry that pins again with no second read", async (_l, outcome) => {
     const { flow, io, lastEntry, entered } = await found()
     if (outcome instanceof Error) io.enterWithPasskey.mockRejectedValueOnce(outcome)
@@ -283,7 +283,7 @@ describe("the cards' ways on", () => {
     flow.login()
     await flush()
     const { refusal } = flow.state.get()
-    expect(refusal?.name).toBe("PasskeyNotOnDeviceError")
+    expect(refusal).toMatchObject({ name: "PasskeyNotOnDeviceError" })
     expect(flow.retryable(refusal!)).toBe(false)
     expect(failures().at(-1)).toEqual(["enter:by-tag", "passkey_not_on_device"])
     expect(io.report).not.toHaveBeenCalled()
@@ -328,7 +328,7 @@ describe("the cards' ways on", () => {
     )
     flow.login()
     await flush()
-    expect(flow.state.get().refusal).toMatchObject({ verdict: "wrong-key" })
+    expect(flow.state.get().refusal).toMatchObject({ data: { verdict: "wrong-key" } })
     flow.showPasskeys()
     await flush()
     expect(lastEntry()).toMatchObject({ chooser: true, restoreCache: false })
@@ -340,7 +340,7 @@ describe("the cards' ways on", () => {
     flow.showPasskeys()
     await flush()
     const { refusal } = flow.state.get()
-    expect(refusal?.name).toBe("PasskeySetUnreadError")
+    expect(refusal).toMatchObject({ code: "passkey.setUnread" })
     expect(flow.retryable(refusal!)).toBe(false)
     flow.back()
     expect(flow.state.get()).toMatchObject({ refusal: undefined, shown: true })

@@ -22,7 +22,7 @@ import type { LocalManager } from "./laptopCreation.js"
 import type { DevicePosture } from "../browser/devicePosture.js"
 import type { OsFamily, UserAgentInfo } from "../browser/userAgentInfo.js"
 import type { PasskeyAttachment } from "../ceremony/passkeyCeremony.js"
-import type { PasskeyProvider } from "../telemetry/passkeyTelemetryVocabulary.js"
+import type { PasskeyProvider } from "@obsidion/core/passkeyTelemetry"
 
 /**
  * Which passkey providers may create a wallet, and what to call the ones that may not.
@@ -78,7 +78,7 @@ export const PROTON_PASS_AAGUID = "50726f74-6f6e-5061-7373-50726f746f6e"
 const PROVIDERS: Readonly<Record<string, { name: string; slug: PasskeyProvider }>> = {
   "adce0002-35bc-c60a-648b-0b25f1f05503": { name: "Chrome", slug: "chrome_profile" },
   // Chromium's profile store on any build without Google branding, named for the commonest one.
-  "b5397666-4885-aa6b-cebf-e52262a439a2": { name: "Brave", slug: "other" },
+  "b5397666-4885-aa6b-cebf-e52262a439a2": { name: "Brave", slug: "chromium_profile" },
   ...Object.fromEntries(
     APPLE_ICLOUD_AAGUIDS.map((id) => [
       id,
@@ -116,7 +116,10 @@ const PROVIDERS: Readonly<Record<string, { name: string; slug: PasskeyProvider }
   [PROTON_PASS_AAGUID]: { name: PROTON_PASS, slug: "proton_pass" },
   [SAMSUNG_PASS_AAGUID]: { name: "Samsung Pass", slug: "samsung_pass" },
   // Windows' synced provider, a plugin beside Windows Hello: named, not admitted.
-  "d3452668-01fd-4c12-926c-83a4204853aa": { name: "Microsoft Password Manager", slug: "other" },
+  "d3452668-01fd-4c12-926c-83a4204853aa": {
+    name: "Microsoft Password Manager",
+    slug: "microsoft_password_manager",
+  },
 }
 
 /**
@@ -267,26 +270,6 @@ export const LOCAL_MANAGER_AAGUIDS: Readonly<Record<LocalManager, readonly strin
   "windows_hello": WINDOWS_HELLO_AAGUIDS,
   "1password": [ONEPASSWORD_AAGUID],
   "proton": [PROTON_PASS_AAGUID],
-}
-
-/**
- * What the copy calls each of them, with what Google Password Manager needs first and where Proton
- * Pass can be reached: only the sheet's own option calls its extension.
- */
-export const LOCAL_MANAGER_NAMES: Readonly<Record<LocalManager, string>> = {
-  "apple": "Apple Passwords",
-  "gpm": "Google Password Manager (sign in to Chrome first)",
-  "windows_hello": WINDOWS_HELLO,
-  "1password": "1Password",
-  // Proposed copy, pending review.
-  "proton": `${PROTON_PASS} (its browser extension, where the sheet offers it)`,
-}
-
-/** "Apple Passwords or Google Password Manager (sign in to Chrome first)", for a sentence. */
-export function localManagersClause(managers: readonly LocalManager[]): string {
-  const names = managers.map((m) => LOCAL_MANAGER_NAMES[m])
-  if (names.length <= 1) return names[0] ?? "a supported password manager"
-  return `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`
 }
 
 /** The manager a laptop may create on that reports this id, when one does. */

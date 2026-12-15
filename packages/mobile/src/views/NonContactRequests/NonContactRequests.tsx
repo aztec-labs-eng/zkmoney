@@ -53,7 +53,7 @@ export function NonContactRequestsEntry({
           ))}
         </View>
       }
-      title={copy.title}
+      title={copy.entryTitle}
       subtitle={requestersLine(asks)}
       aside={String(asks.length)}
       onPress={onPress}
@@ -108,7 +108,7 @@ export function NonContactRequestsScreen({
       {failed && <Announced tone="bad">{own.declineAllFailed}</Announced>}
       {asks.length === 0 ? (
         <Text variant="caption" tone="secondary" align="center">
-          {copy.empty}
+          {copy.empty.allowed}
         </Text>
       ) : (
         <View style={styles.list}>

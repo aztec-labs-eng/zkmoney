@@ -133,6 +133,7 @@ describe("the unpublished slot cap", () => {
       wallet: fixed("wallet", { node: { getBlock } } as never),
       keys: fixed("keys", { recipient: { toString: () => USER } } as never),
       discovery: () => fixed("discovery", {} as never),
+      deployments: () => ({ read: async () => [] } as never),
       identity: memoryStore<IdentityView>({ value: null, loaded: true, failed: false }).readonly,
       railPending: memoryStore({ status: "pending", refreshing: false } as const).readonly,
       wakeBroadcasts: () => {},

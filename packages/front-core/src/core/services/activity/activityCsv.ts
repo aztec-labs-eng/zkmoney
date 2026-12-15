@@ -16,7 +16,7 @@ import { fundingKeys, isLinkFunding } from "../../../engine/paylinks/paylinks"
 import type { PaymentRequest } from "../../../engine/messaging/requests"
 import type { ActivityItem } from "../../../engine/feed/feedRules"
 import { bridgeInPaying } from "../../../engine/deposits/bridgeIns"
-import { depositFunder } from "../../../engine/deposits/depositFunding"
+import { depositSender } from "../../../engine/deposits/depositFunding"
 import type { BridgeInRecord } from "../crossChain/types"
 import type { WithdrawalRecord } from "../bridge/types"
 import { withdrawalAmounts, withdrawalOutput } from "../bridge/withdrawalAmounts"
@@ -420,11 +420,8 @@ function txBase(tx: Transaction): Pick<ActivityCsvRow, "timestampMs" | "aztecTxH
 
 function txMoney(tx: Transaction, walletToken: ActivityCsvToken): Money | undefined {
   if (!("token" in tx) || !tx.token) return undefined
-  const atomic = "amountAtomic" in tx ? tx.amountAtomic : undefined
   return {
-    amount: atomic
-      ? formatUnits(BigInt(atomic), tx.token.decimals)
-      : tx.token.amount.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 18 }),
+    amount: formatUnits(tx.amountAtomic, tx.token.decimals),
     currency: displayTokenSymbol(tx.token.symbol || walletToken.symbol),
   }
 }
@@ -508,13 +505,18 @@ function depositRows(record: SipaDeposit, ctx: ItemContext): ActivityCsvRow[] {
       : ctx.requestPayments.has(paymentKey(address, sweep.inboxIndex))
       ? "request"
       : "deposit")
-  const bridged = bridgeInPaying(ctx.bridgeIns, record.sipaAddress)
-  const funder = depositFunder(record, ctx.readsFills)
-  const counterparty: Counterparty | undefined = bridged
-    ? { address: bridged.depositor, network: ctx.chainName(bridged.originChainId) || undefined }
-    : funder
-    ? { address: funder, network: "Ethereum" }
-    : undefined
+  const sender = depositSender(
+    record,
+    bridgeInPaying(ctx.bridgeIns, record.sipaAddress),
+    ctx.readsFills,
+  )
+  const counterparty: Counterparty | undefined = sender && {
+    address: sender.address,
+    network:
+      sender.originChainId === undefined
+        ? "Ethereum"
+        : ctx.chainName(sender.originChainId) || undefined,
+  }
   return settledSweeps(record).map((sweep, i) => {
     // As in `creditOf`: a sweep that names no token credited the wallet token.
     const currency = sweep.tokenSymbol || ctx.walletToken.symbol

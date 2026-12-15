@@ -2,7 +2,7 @@ package money.zk.walletengine
 
 /**
  * Tells the page when the app leaves and returns to the foreground, and keeps the app running
- * while work that Android could stop runs (docs/mobile/android.md, "Leaving the app"). Android
+ * while work that Android could stop runs (internal-docs/mobile/android.md, "Leaving the app"). Android
  * comes in through three functions, so JVM tests drive it. Used on the main thread only.
  */
 internal class AppLifecycle(

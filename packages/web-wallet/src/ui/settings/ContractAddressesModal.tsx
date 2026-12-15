@@ -1,5 +1,5 @@
 import { GradientText } from "@obsidion/web-ds"
-import { serviceStatus, UNREAD } from "@obsidion/front-core"
+import { serviceStatus } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { errorMessage } from "../../errors/catalog"
 import { fmt } from "../../lib/fmt"
@@ -44,8 +44,7 @@ function AddressRow({ row }: { row: Row }) {
 export function ContractAddressesModal({ onClose }: { onClose: () => void }) {
   const session = useSession()
   const contracts = useStore(session.contractService, serviceStatus) === "ready"
-  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
-  const state = useStore(contracts ? session.contractAddresses(walletBuilt) : UNREAD)
+  const state = useStore(session.contractAddresses())
   const groups = !contracts ? [] : state.status === "ready" ? state.value : undefined
 
   return (

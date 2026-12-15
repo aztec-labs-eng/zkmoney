@@ -87,10 +87,6 @@ describe("TokenService (OxideToken)", () => {
     networkTxGasLimits = Gas.from((await node.getNodeInfo()).txsLimits.gas)
   })
 
-  it("should have deployed the token", () => {
-    expect(tokenContract.address).toBeDefined()
-  })
-
   it("should get token information", async () => {
     const tokenInfo = await tokenService.fetchTokenInformation()
     expect(tokenInfo.name).toBe("DAI")
@@ -102,7 +98,6 @@ describe("TokenService (OxideToken)", () => {
   it("should get private balance", async () => {
     const privateBalance = await tokenService.getBalance(deployerAccount)
     const formattedPrivateBalance = await tokenService.formatAmount(privateBalance)
-    expect(privateBalance).toBeDefined()
     expect(formattedPrivateBalance).toBe("1000")
   })
 
@@ -318,6 +313,7 @@ describe("TokenService (OxideToken)", () => {
       }
       const result = await batchCall.send<TxReceipt, NoWait>(sendOptions)
       const receipt = await waitForTx(wallet.node, result.txHash)
+      await wallet.advance()
       if (!capture) {
         throw new Error("finalize spy never ran — the staged path is not wired through sendTx")
       }

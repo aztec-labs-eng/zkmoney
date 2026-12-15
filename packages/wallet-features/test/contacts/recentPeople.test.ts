@@ -10,7 +10,7 @@ const contact = (tag: string, byte: string): ContactRow => ({
   address: addr(byte),
   addressKind: "aztec-l2",
 })
-const token = { name: "Dai", symbol: "DAI", amount: 1, price: 1 }
+const token = { name: "Dai", symbol: "DAI" }
 const send = (to: string, timestamp: number, toTag?: string): Transaction =>
   ({ action: "send", token, to, toTag, timestamp, status: "success" } as Transaction)
 const request = (contactTag: string, createdAt: number): PaymentRequest =>

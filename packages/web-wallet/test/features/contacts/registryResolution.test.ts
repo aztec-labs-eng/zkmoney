@@ -1,7 +1,7 @@
 /**
  * The web registry-resolution binder's manifest freshness contract: debounced type-ahead
  * resolutions share ONE manifest fetch via the process tuple cache, while the commit path
- * (add-contact confirm, handshake verifyTag) refetches — a manifest rotated between resolution and
+ * (add-contact confirm, a connect's or a request's tag check) refetches — a manifest rotated between resolution and
  * commit surfaces as staleRollup instead of persisting the stale record.
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
@@ -154,6 +154,7 @@ async function loadBinder() {
     resolveSignInTag: (tag: string) => binder.resolveSignInTag(page, tag),
     resolveSignInTagForCommit: (tag: string) => binder.resolveSignInTagForCommit(page, tag),
     verifyTag: (tag: string) => binder.verifyTag(page, tag),
+    readTagForCommit: (tag: string) => binder.readTagForCommit(page, tag),
   }
 }
 
@@ -228,6 +229,7 @@ describe("web registry resolution binder", () => {
     expect((await binder.resolveTagViaRegistry("olduser")).status).toBe("staleRollup")
     expect((await binder.resolveTagForCommit("olduser")).status).toBe("staleRollup")
     expect(await binder.verifyTag("olduser")).toBeNull()
+    expect((await binder.readTagForCommit("olduser")).status).toBe("staleRollup")
   }, 30_000)
 
   it("sign-in still refuses a tag on a rollup the manifest does not list", async () => {
@@ -245,8 +247,15 @@ describe("web registry resolution binder", () => {
     state.manifestDown = true
     expect((await binder.resolveSignInTag("alice")).status).toBe("resolved")
 
-    state.recordRollupVersion = 3n
-    await expect(binder.resolveSignInTag("olduser")).rejects.toThrow(/503/)
+    // A minute on, the manifest the tuple came from is no longer reused, so the list reads it again.
+    vi.useFakeTimers({ toFake: ["Date"] })
+    try {
+      vi.setSystemTime(Date.now() + 60_000)
+      state.recordRollupVersion = 3n
+      await expect(binder.resolveSignInTag("olduser")).rejects.toThrow(/503/)
+    } finally {
+      vi.useRealTimers()
+    }
   }, 30_000)
 
   it("verifyTag maps non-discoverable to null and surfaces the identity when resolved", async () => {
@@ -257,6 +266,7 @@ describe("web registry resolution binder", () => {
       xmtpAddress: BOOTSTRAP,
     })
     expect(await binder.verifyTag("not a valid tag!")).toBeNull()
+    expect(await binder.readTagForCommit("not a valid tag!")).toEqual({ status: "notFound" })
 
     state.account = ZERO
     expect(await binder.verifyTag("ghost")).toBeNull()

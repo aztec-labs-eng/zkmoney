@@ -28,12 +28,14 @@ const copy = (): Plugin => ({
 
 export default defineConfig({
   plugins: [copy(), seo()],
-  // The donation card X frames (/xcard/donate/) is its own page beside the site.
+  // The donation card X frames (/xcard/donate/) and the past-user offer (/welcome-back/) are their
+  // own pages beside the site.
   build: {
     rollupOptions: {
       input: {
         main: join(__dirname, "index.html"),
         xcard: join(__dirname, "xcard/donate/index.html"),
+        pastUsers: join(__dirname, "welcome-back/index.html"),
       },
     },
   },

@@ -9,6 +9,7 @@ import type { Server } from "node:http"
 import express from "express"
 
 import { parseUserAgent } from "../../../../passkey-web/src/browser/userAgentInfo.ts"
+import { noPrf } from "../../../../passkey-web/src/refusals/passkeyErrors.ts"
 import {
   type PasskeyDiagnostics,
   passkeyDiagnosticsFor,
@@ -90,7 +91,7 @@ const input = {
       prf: { enabled: false },
     },
   },
-  error: Object.assign(new Error("no prf"), { name: "NoPrfError" }),
+  error: noPrf(),
   classification: { outcome: "refused", reason: "no_prf" },
   sameError: true,
   capabilities: {

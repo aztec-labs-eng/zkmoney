@@ -19,7 +19,7 @@ function passkey() {
   const { x, y } = publicKey.export({ format: "jwk" })
   const sign_: NativeSign = (hash) => {
     const authenticatorData = Buffer.concat([
-      sha256(Buffer.from("staging.zk.money")),
+      sha256(Buffer.from("dev.zk.money")),
       Buffer.from([0x1d, 0, 0, 0, 0]),
     ])
     const clientDataJSON = Buffer.from(

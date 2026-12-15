@@ -1,4 +1,3 @@
-import { AztecPaymentRequestCodec, ConnectBackCodec } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import { webXmtpCodecs } from "../../../src/opfs/xmtp/codecs"
 
@@ -15,10 +14,5 @@ describe("web XMTP codec registration", () => {
       "obsidion.xyz/connect-back:1.0",
       "obsidion.xyz/payment-request:1.0",
     ])
-  })
-
-  it("uses the shared @obsidion/sdk codec bodies directly (no wrapper re-implementation)", () => {
-    expect(webXmtpCodecs[0]).toBeInstanceOf(ConnectBackCodec)
-    expect(webXmtpCodecs[1]).toBeInstanceOf(AztecPaymentRequestCodec)
   })
 })

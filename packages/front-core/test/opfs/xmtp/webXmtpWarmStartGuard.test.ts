@@ -44,6 +44,7 @@ function FakeClient(options: unknown) {
   return client
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-2188
 vi.mock("@xmtp/browser-sdk", () => ({
   Client: Object.assign(FakeClient, { create, fetchInboxStates, revokeInstallations }),
   createBackend,
@@ -134,7 +135,8 @@ async function createThroughBackoff(inbox: XmtpInbox, signal?: AbortSignal) {
   vi.useFakeTimers()
   try {
     const pending = createWith(inbox, MSK, signal)
-    pending.catch(() => {})
+    // Marks the rejection handled while the timers run; awaiting `pending` still throws it.
+    void Promise.allSettled([pending])
     await vi.runAllTimersAsync()
     return await pending
   } finally {
@@ -624,7 +626,8 @@ describe("WebXmtpClient abandoned cold start", () => {
     vi.useFakeTimers()
     try {
       const pending = createWith(memoryInbox(), MSK, ac.signal)
-      pending.catch(() => {})
+      // Marks the rejection handled while the timers run; awaiting `pending` still throws it.
+      void Promise.allSettled([pending])
       await vi.advanceTimersByTimeAsync(0)
       expect(createBackend).toHaveBeenCalledTimes(1)
       ac.abort()

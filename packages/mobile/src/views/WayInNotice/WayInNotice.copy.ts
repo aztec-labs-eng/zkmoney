@@ -7,9 +7,8 @@ export const copy = {
   offlineBody: "Check your internet connection. Trying again automatically.",
   /** Under why a boot failed, while the page tries again. */
   retrying: "Trying again automatically.",
-  passkey: "Waiting for your passkey…",
-  /** While the wallet boots behind the passkey sheet. */
-  passkeyStarting: "zk.money keeps starting while you confirm.",
+  /** A sign-up whose passkey the phone saved, while the page opens the account. */
+  creating: "Creating your account…",
   finding: "Finding your account",
   slow: "The network is slow to answer. Still trying.",
   clearing: "Clearing the last account from this phone",

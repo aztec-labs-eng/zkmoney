@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {console2} from "forge-std/console2.sol";
 import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
@@ -438,25 +437,6 @@ contract SkyEscrowTest is SkyTestBase {
     SkyEscrow(escrow).recoverERC20(RECOVERY_SALT, escrowOwner, signature, target, address(dai), REQUEST_NONCE, deadline);
 
     assertEq(dai.balanceOf(target), 50e18);
-  }
-
-  function test_GivenBothRoutes_ThenTheRunGasIsMeasured() external {
-    SkyEscrow.Args memory stake = _args(0);
-    dai.mint(escrowFactory.predictEscrowAddress(stake), 100e18);
-    vm.prank(RELAYER);
-    uint256 before = gasleft();
-    escrowFactory.deployAndExecute(stake);
-    uint256 stakeGas = before - gasleft();
-
-    SkyEscrow.Args memory unstake = _args(1);
-    dai.mint(escrowFactory.predictEscrowAddress(unstake), 100e18);
-    vm.prank(RELAYER);
-    before = gasleft();
-    escrowFactory.deployAndExecute(unstake);
-    uint256 unstakeGas = before - gasleft();
-
-    console2.log("mocks: SkyEscrowFactory.deployAndExecute, stake route, gas:", stakeGas);
-    console2.log("mocks: SkyEscrowFactory.deployAndExecute, unstake route, gas:", unstakeGas);
   }
 
   function test_GivenAFrozenDaiPortal_WhenAnUnstakeRuns_ThenItRevertsAndTheOwnerRecovers() external {

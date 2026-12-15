@@ -1,6 +1,6 @@
 import type { EngineL1Wallet } from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Pressable, StyleSheet, View } from "react-native"
 import {
   Button,
@@ -17,7 +17,7 @@ import {
   Text,
   TextButton,
 } from "@obsidion/mobile-ds"
-import { useWithdrawQuote } from "../../hooks/useWithdrawQuote"
+import { useEngineReply } from "../../hooks/useEngineReply"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { isEthAddress, shortAddress, l1WalletAt } from "../../logic/withdraw/withdraw"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
@@ -34,16 +34,20 @@ interface Props {
   onL1Wallet(address: string): void
 }
 
-/** Send to yourself: the Ethereum address a withdrawal pays. */
+/** Send to a wallet address: the Ethereum address a withdrawal pays. */
 export function WithdrawScreen({ engine, l1Wallets, onBack, onSend, onL1Wallet }: Props) {
   const [text, setText] = useState("")
   /** The text came from Paste, so it is checked at once. */
   const [pasted, setPasted] = useState(false)
+  useEffect(() => {
+    void engine.request("withdrawOpened", null)
+  }, [engine])
   const address = text.trim()
-  const { quote, failure, retry } = useWithdrawQuote(
-    engine,
-    isEthAddress(address) ? address : undefined,
-  )
+  const {
+    value: quote,
+    failure,
+    retry,
+  } = useEngineReply(engine, "quoteWithdrawal", isEthAddress(address) ? { address } : undefined)
   const valid = isEthAddress(address) && quote?.valid !== false
   // A typed address gets words only once it is as long as one, or holds what none holds.
   const invalid =
@@ -57,9 +61,7 @@ export function WithdrawScreen({ engine, l1Wallets, onBack, onSend, onL1Wallet }
     <>
       <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
       <Field
-        pill
         label={copy.field}
-        placeholder={copy.placeholder}
         value={text}
         onChangeText={(typed) => {
           setText(typed)

@@ -1,7 +1,7 @@
 {
   "contract": "zkmoney-error-reports-read",
   "version": 1,
-  "documentation": "docs/cloud-console-read-contract.md",
+  "documentation": "internal-docs/cloud-console-read-contract.md",
   "postgres": { "minimumMajorVersion": 15 },
   "schema": "public",
   "view": {

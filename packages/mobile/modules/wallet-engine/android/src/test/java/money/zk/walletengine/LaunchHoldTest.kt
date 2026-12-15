@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** When the launch screen gives way (docs/mobile/README.md, "Launch screen"). The same on iOS (`LaunchHoldTests.swift`). */
+/** When the launch screen gives way (internal-docs/mobile/README.md, "Launch screen"). The same on iOS (`LaunchHoldTests.swift`). */
 class LaunchHoldTest {
   /** The timeouts scheduled, with their delays, run by the test. */
   private val timeouts = mutableListOf<Pair<Long, () -> Unit>>()

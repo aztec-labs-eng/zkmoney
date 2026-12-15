@@ -25,6 +25,8 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
   /// The page has put its entry on `window` since it last loaded: it posts its first state right
   /// after.
   private var loaded = false
+  /// Counts the pages that went away, so a request can tell that its page went before it replied.
+  private var pagesGone = 0
   /// Signs the payments the page sends.
   let signer = PaymentSigner()
   /// Creates the passkey a sign-up asks for.
@@ -111,15 +113,31 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
     }
   }
 
-  /// The page's reply to `method`, as JSON. Throws while the page has no entry on `window`.
+  /// The page's reply to `method`, as JSON. Throws while the page has no entry on `window`, and
+  /// throws `WalletEnginePageLost` when the page took the request and went away before it replied:
+  /// what it ran may go on in the page that loads next.
   func request(method: String, params: String) async throws -> String {
     let body = """
       const entry = window.\(Self.bridge)
       if (!entry) throw new Error("the wallet page has not loaded")
       return entry.request(method, params)
       """
-    let reply = try await web.callAsyncJavaScript(
-      body, arguments: ["method": method, "params": params], in: nil, contentWorld: .page)
+    let asked = pagesGone
+    let took = loaded
+    let reply: Any?
+    do {
+      reply = try await web.callAsyncJavaScript(
+        body, arguments: ["method": method, "params": params], in: nil, contentWorld: .page)
+    } catch {
+      // WebKit gets no result from a page whose process ended, nor from one a new page replaced. A
+      // page that had not loaded when asked took nothing.
+      let unanswered = (error as? WKError)?.code == .javaScriptResultTypeIsUnsupported
+      guard took && (pagesGone != asked || unanswered) else { throw error }
+      throw Exception(
+        name: "WalletEnginePageLost",
+        description: "The wallet page went away before it replied.",
+        code: "WalletEnginePageLost")
+    }
     guard let reply = reply as? String else {
       throw Exception(
         name: "WalletEngineReply", description: "The wallet page replied without text.")
@@ -192,7 +210,7 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
     case ("create", let ask?):
       answer(replyHandler) { [web, creator] in try await creator.create(ask, in: web.window) }
     case ("read", let ask?):
-      answer(replyHandler) { [web, creator] in try await creator.read(ask, in: web.window) }
+      answer(replyHandler) { [web, creator] in try await creator.read(ask, in: { web.window }) }
     case ("l1", let json?):
       lastL1 += 1
       l1Replies[lastL1] = replyHandler
@@ -275,6 +293,7 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
   /// A page that loads holds no account: after a sign-out, or after iOS ended the last one's
   /// process.
   func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+    pagesGone += 1
     loaded = false
     signer.credential = nil
     dropL1()
@@ -283,6 +302,7 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
 
   /// iOS kills a web view's process under memory pressure; the page boots again on its saved data.
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    pagesGone += 1
     loaded = false
     dropL1()
     lifecycle.pageReplaced()

@@ -15,7 +15,7 @@ export interface IconTileProps {
   onPress(): void
 }
 
-/** A round tile with an icon over its label, such as a saved wallet on Send to yourself. */
+/** A round tile with an icon over its label, such as a saved wallet on Send to a wallet address. */
 export function IconTile({
   icon,
   label,

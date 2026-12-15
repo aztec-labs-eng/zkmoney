@@ -1,11 +1,13 @@
-// The Stores the app reads and the actions it calls by name (docs/mobile/README.md, "The bridge").
+// The Stores the app reads and the actions it calls by name (internal-docs/mobile/README.md, "The bridge").
 import type { EngineActivity } from "./activity"
 import type { EngineChats, EngineContacts } from "./contacts"
 import type { EngineDeposit } from "./deposits"
 import type { LinkClaim, LinkRequest } from "./links"
 import type { EngineNotifications } from "./notifications"
 import type { Payment, PaymentRun, RequestLinkShare, Sent, TagQuery } from "./payments"
-import type { WithdrawTo } from "./withdraw"
+import type { EngineSavings } from "./savings"
+import type { SavingsMove } from "./savingsMove"
+import type { WithdrawCoin, WithdrawTo } from "./withdraw"
 
 /**
  * A user transaction's Operation, as the app reads it: the fields of front-core's `OperationRecord`
@@ -49,6 +51,8 @@ export interface BridgedStores {
   requestLink: RequestLinkShare | undefined
   /** The account's deposit addresses. While the app subscribes, the page reads L1 every few seconds. */
   deposits: RecordsView<EngineDeposit>
+  /** The account's Savings: what its vaults hold and earn, as the web's Savings view reads it. */
+  savings: EngineSavings
   /**
    * The paylink the app opened last, until it closes. The page's own Store, which needs no account
    * and outlives a sign-in. Undefined while no paylink is open.
@@ -108,7 +112,14 @@ export interface BridgedActions {
   cancelPaylink: { params: { id: string }; result: Sent }
   /**
    * wallet-features' `submitSponsoredWithdrawal`: burns the amount on L2 for `address`, which
-   * oxide's relayer pays on L1, less its fee. It asks for one signature.
+   * oxide's relayer pays on L1, less its fee. A `coin` other than DAI is swapped on release, at
+   * a minimum just under the page's quote when the burn is built. It asks for one signature.
    */
-  withdraw: { params: Pick<Payment, "amount"> & WithdrawTo; result: Sent }
+  withdraw: { params: Pick<Payment, "amount"> & WithdrawTo & { coin?: WithdrawCoin }; result: Sent }
+  /**
+   * front-core's `Moves.add` or `Moves.withdraw`, as the web's move sheet runs them: burns the move
+   * on L2 for its route to land in Savings or the wallet, refused before its passkey when its quote
+   * would be. It asks for one signature, and resolves once the burn is in a block.
+   */
+  moveSavings: { params: SavingsMove; result: Sent }
 }

@@ -26,7 +26,12 @@ import {
 
 const ORIGIN = "https://wallet.test"
 const LINKS = { origin: ORIGIN, linkHost: false, requestOrigin: () => ORIGIN }
-const REQUEST = { requestId: "r1", url: `${ORIGIN}/pay/ada#AQID`, amount: 2.5 }
+const REQUEST = {
+  requestId: "r1",
+  url: `${ORIGIN}/pay/ada#AQID`,
+  amountAtomic: "2500000000000000000",
+  tokenDecimals: 18,
+}
 
 /** The seed a short URL carries. */
 const seedOf = (url: string) => decodeLinkFragment(url.slice(url.indexOf("#") + 1))?.seed

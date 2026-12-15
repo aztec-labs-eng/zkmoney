@@ -34,8 +34,12 @@ interface Props {
   /** The Ethereum wallet the app connected, which a stuck deposit recovers to. */
   wallet?: string
   onConnectWallet(): void
-  /** Back, and Back to wallet: the page sits over Wallet. */
+  /** Back to Add money, where the token was picked. */
   onBack(): void
+  /** The name of the tab Add money opened over, which the button after the deposit names. */
+  tabName: string
+  /** Back to that tab, once the deposit is on its way. */
+  onTab(): void
   /** The test network a test build takes deposits on, named where Ethereum would be. */
   testNetwork?: string
 }
@@ -47,6 +51,8 @@ export function DepositScreen({
   wallet,
   onConnectWallet,
   onBack,
+  tabName,
+  onTab,
   testNetwork,
 }: Props) {
   const [offer, setOffer] = useState<DepositOffer>()
@@ -189,7 +195,7 @@ export function DepositScreen({
             />
           </View>
           <View style={styles.button}>
-            <Button title={copy.backToWallet} onPress={onBack} />
+            <Button title={fill(copy.backTo, { tab: tabName })} onPress={onTab} />
           </View>
         </Card>
       )}

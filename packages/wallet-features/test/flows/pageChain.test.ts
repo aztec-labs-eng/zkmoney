@@ -106,7 +106,12 @@ function testPageChain(
   return createPageChain(
     pageConfig,
     { ...deps, acrossExit: () => undefined, acrossEscrowFactory: () => undefined },
-    openPageChain(pageConfig, { ...deps, client }, undefined, primed),
+    openPageChain(
+      pageConfig,
+      { ...deps, client, liveProfilePortal: async () => pageConfig.oxideProfile.portal },
+      undefined,
+      primed,
+    ),
   )
 }
 
@@ -236,6 +241,7 @@ describe("createPageChain", () => {
     }
     const every = {
       oxideTuple: reads.oxideTuple,
+      outOfDate: reads.outOfDate,
       oxideDeployment: reads.oxideDeployment,
       feeTokenBridgeTuple: reads.feeTokenBridgeTuple,
       deploymentTable: reads.deploymentTable,

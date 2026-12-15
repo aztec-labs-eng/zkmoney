@@ -118,7 +118,7 @@ describe("the remembered accounts", () => {
     })
     flow.chooseAccount(flow.remembered().candidates[0]!)
     await flush()
-    expect(flow.state.get().refusal?.name).toBe("PasskeyKeyMismatchError")
+    expect(flow.state.get().refusal).toMatchObject({ name: "PasskeyKeyMismatchError" })
     expect(failures().at(-1)).toEqual(["enter:by-tag", "passkey_key_mismatch"])
   })
 

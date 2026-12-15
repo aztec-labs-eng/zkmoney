@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 import { Platform } from "react-native"
 import {
   type EdgeInsets,
@@ -8,12 +8,15 @@ import {
 } from "react-native-safe-area-context"
 import { Tabs, type TabsScreenItemAppearanceIOS } from "react-native-screens"
 import { SafeAreaView } from "react-native-screens/experimental"
+import { pageInsets } from "./pageInsets"
 import { type } from "./tokens"
 import { usePalette } from "./theme"
 
 /** The tab icons, drawn from design-core's glyphs by `pnpm tab-icons`, under the names Icon gives them. */
 const icons = {
+  "home": require("./assets/tabs/home.png"),
   "wallet": require("./assets/tabs/wallet.png"),
+  "chart-line-up": require("./assets/tabs/chart-line-up.png"),
   "history-clock": require("./assets/tabs/history-clock.png"),
 }
 
@@ -57,7 +60,9 @@ export function TabBar<K extends string>({
   const page = (content: ReactNode) =>
     Platform.OS === "ios" ? (
       <SafeAreaProvider>
-        <PageInsets screen={hidden ? screen : undefined}>{content}</PageInsets>
+        <PageInsets screen={screen} hidden={hidden}>
+          {content}
+        </PageInsets>
       </SafeAreaProvider>
     ) : (
       <SafeAreaView
@@ -122,12 +127,20 @@ export function TabBar<K extends string>({
   )
 }
 
-/** A tab's page on iOS: its tab's safe area, which counts the bar, or `screen`'s in its place. */
-function PageInsets({ screen, children }: { screen?: EdgeInsets; children: ReactNode }) {
+/**
+ * Hands a tab's page on iOS the insets `pageInsets` picks, with its tab's read from its provider.
+ */
+function PageInsets({
+  screen,
+  hidden,
+  children,
+}: {
+  screen: EdgeInsets
+  hidden?: boolean
+  children: ReactNode
+}) {
   const tab = useSafeAreaInsets()
-  return (
-    <SafeAreaInsetsContext.Provider value={screen ?? tab}>
-      {children}
-    </SafeAreaInsetsContext.Provider>
-  )
+  const { top, right, bottom, left } = pageInsets(screen, tab, hidden ?? false)
+  const insets = useMemo(() => ({ top, right, bottom, left }), [top, right, bottom, left])
+  return <SafeAreaInsetsContext.Provider value={insets}>{children}</SafeAreaInsetsContext.Provider>
 }

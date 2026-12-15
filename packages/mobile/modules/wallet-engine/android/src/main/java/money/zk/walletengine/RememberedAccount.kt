@@ -8,7 +8,7 @@ import org.json.JSONObject
  * An account the phone remembers, so the way in can offer it before any passkey: by its @tag and
  * its passkey's id as base64url. `registering` while its @tag waits for the first deposit that
  * registers it: until then only this phone's data opens it, so the way in offers it alone
- * (docs/mobile/README.md, "Signing in").
+ * (internal-docs/mobile/README.md, "Signing in").
  */
 internal data class RememberedAccount(
   val tag: String,
