@@ -834,6 +834,9 @@ export function sessionFront(
           : [],
       ),
     ]
+    // The previous account's burns and deposit addresses are read, or there is none.
+    const previousBurns = memoryStore(false)
+    const previousDeposits = memoryStore(false)
     if (previousAccount) {
       tasks.push(
         ...tagged("previousAccount", [
@@ -841,7 +844,11 @@ export function sessionFront(
           previousAccountHistory({
             wallet,
             account,
-            read: (ready) => previousAccount.readHistory(ready),
+            read: async (ready) => {
+              const read = await previousAccount.readHistory(ready)
+              if (read) previousDeposits.set(true)
+              return read
+            },
           }),
           previousAccountScan({
             now: page.now,
@@ -849,7 +856,11 @@ export function sessionFront(
             account,
             token,
             contractService,
-            previousAccount: (ready) => previousAccount.registeredAddress(ready),
+            previousAccount: async (ready) => {
+              const found = await previousAccount.registeredAddress(ready)
+              if (!found) previousBurns.set(true)
+              return found
+            },
             tag: () => session.identity.get().value?.handle,
             endpointScope: () => page.config.nodeEndpointDigest,
             scanner: ({ wallet, token, contractService }, address) =>
@@ -897,13 +908,33 @@ export function sessionFront(
             },
             burns: async ({ wallet, token }, address) => {
               deployed = (await page.chain.holdings.read()).holdings
-              return previousRescan(wallet, address, [{ tokenService: token }])
+              await previousRescan(wallet, address, [{ tokenService: token }])
+              previousBurns.set(true)
             },
           }),
         ]),
       )
+    } else {
+      previousBurns.set(true)
+      previousDeposits.set(true)
     }
-    return { scan, ports, rails, moves, settle, holding, invest, claim, savingsReplayed, tasks }
+    const previousRead = derived(
+      [previousBurns.readonly, previousDeposits.readonly],
+      (burns, deposits) => burns && deposits,
+    )
+    return {
+      scan,
+      ports,
+      rails,
+      moves,
+      settle,
+      holding,
+      invest,
+      claim,
+      savingsReplayed,
+      previousRead,
+      tasks,
+    }
   }
   const work =
     signIn && account && token && contacts && balanceStore
@@ -959,8 +990,8 @@ export function sessionFront(
           deposits: sipaDeposits.view,
           moves: session.moves.view,
           ready: derived(
-            [work.savingsReplayed, pipeline.scanComplete],
-            (replayed, scanned) => replayed && scanned,
+            [work.savingsReplayed, work.previousRead, pipeline.scanComplete],
+            (replayed, previous, scanned) => replayed && previous && scanned,
           ),
         }),
       ]),

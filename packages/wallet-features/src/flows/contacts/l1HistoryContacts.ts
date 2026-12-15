@@ -1,4 +1,5 @@
 import { getAddress, isAddress } from "viem"
+import { VERIFIED_DONATION_RECIPIENTS } from "@obsidion/sdk"
 import {
   UNLABELED_L1_NAME,
   burnForMove,
@@ -36,8 +37,10 @@ export interface L1HistoryContact {
 /**
  * The L1 wallets the account's rebuilt burns paid: withdrawals another device sent, so this one
  * never saved their recipient. A burn that paid the wallet's own deposit address or a Savings move,
- * or that bridged out to another chain, names no Ethereum wallet. A deposit's funder is never one:
- * nothing on chain tells the user's wallet from a payer's.
+ * that bridged out to another chain, or that donated to a verified recipient names no Ethereum
+ * wallet. A deposit's funder is never one: nothing on chain tells the user's wallet from a payer's.
+ * Nor does it tell a donation to an unverified link, or an ether.fi address the user chose not to
+ * save, from a withdrawal: both are saved.
  */
 export function selectL1HistoryContacts({
   withdrawals,
@@ -60,6 +63,7 @@ export function selectL1HistoryContacts({
     if (record.bridgeOut || record.skyMove || record.vaultMove || record.intent) return []
     if (moveBurns.has(record.localId) || own.has(lower(recipient))) return []
     if (!isAddress(recipient) || isZeroAddress(recipient)) return []
+    if (getAddress(recipient) in VERIFIED_DONATION_RECIPIENTS) return []
     return [
       {
         key: lower(l2TxHash),
@@ -82,8 +86,9 @@ export interface L1HistoryContactsDeps {
   deposits: ReadonlyStore<RecordSet<SipaDeposit>>
   moves: ReadonlyStore<RecordSet<MoveRecord>>
   /**
-   * The history that rules burns out is in: the withdrawal rescan and the move replay passed, and
-   * the last deposit scan read every deposit address.
+   * The history that rules burns out is in: the withdrawal rescan and the move replay passed, the
+   * last deposit scan read every deposit address, and a rotated wallet's previous account's burns
+   * and deposit addresses are read.
    */
   ready: ReadonlyStore<boolean>
 }

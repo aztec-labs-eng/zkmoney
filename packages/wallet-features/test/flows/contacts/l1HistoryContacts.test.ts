@@ -1,5 +1,6 @@
 import { getAddress, type Hash } from "viem"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { VERIFIED_DONATION_RECIPIENTS } from "@obsidion/sdk"
 import {
   UNLABELED_L1_NAME,
   createContacts,
@@ -108,6 +109,13 @@ describe("selectL1HistoryContacts", () => {
             direct: { recipientCommitment: TX_B, executor: EXECUTOR },
           } as SipaDeposit,
         ]),
+      },
+      [],
+    ],
+    [
+      "skips a donation to a verified recipient",
+      {
+        withdrawals: burns({ recipient: getAddress(Object.keys(VERIFIED_DONATION_RECIPIENTS)[0]) }),
       },
       [],
     ],
