@@ -1,4 +1,6 @@
-.body {
+/* Paper 1CE9-4: 16px from the card to the code, 20px from the code to the buttons. */
+:global(.ww-receive__body).body {
+  gap: var(--space-16);
   padding-bottom: var(--space-24);
 }
 .card {
@@ -24,15 +26,11 @@
   font-size: 16px;
   color: var(--text-primary);
 }
-.links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-16);
-}
 .actions {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: var(--space-20);
+  gap: var(--space-16);
+  margin-top: var(--space-4);
 }
 .fullyPaid {
   display: flex;

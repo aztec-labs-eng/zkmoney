@@ -8,6 +8,7 @@ import {
   IconCircle,
   InfoBox,
   PrimaryGradientButton,
+  QrShareCard,
   SettingsRow,
   TopNavIconButton,
 } from "@obsidion/web-ds"
@@ -254,45 +255,19 @@ export function SplitScreen() {
             </>
           ) : (
             <>
-              <div className="ww-request-anyone__code">
-                <button
-                  type="button"
-                  className={`zkm-btn-reset ww-request-anyone__qr${
-                    s.url ? "" : " ww-deposit-sheet__qr--pulse"
-                  }`}
-                  aria-label={copy.fullScreen}
-                  disabled={!s.url}
-                  onClick={() => setFull(true)}
-                >
-                  {s.url && <StyledQr value={s.url} icon={CODE_LOGO} label={eyebrow} size={128} />}
-                </button>
-                <span className="ww-request-anyone__text">
-                  <b>{eyebrow}</b>
-                  <span>{howToPay}</span>
-                  <span className={styles.links}>
-                    <button
-                      type="button"
-                      className="zkm-btn-reset zkm-gradient-link ww-receive__full"
-                      disabled={!s.url}
-                      onClick={() => setFull(true)}
-                    >
-                      <Icon name="qr-code" size={14} />
-                      {copy.fullScreen}
-                    </button>
-                    {!phone && (
-                      <button
-                        type="button"
-                        className="zkm-btn-reset zkm-gradient-link ww-receive__full"
-                        disabled={!s.url}
-                        onClick={() => void share()}
-                      >
-                        <Icon name="share" size={14} />
-                        {copy.share}
-                      </button>
-                    )}
-                  </span>
-                </span>
-              </div>
+              <QrShareCard
+                code={
+                  s.url && <StyledQr value={s.url} icon={CODE_LOGO} label={eyebrow} size={144} />
+                }
+                title={eyebrow}
+                body={howToPay}
+                expandLabel={copy.fullScreen}
+                codeLabel={copy.fullScreen}
+                onExpand={() => setFull(true)}
+                shareLabel={phone ? undefined : copy.share}
+                onShare={phone ? undefined : () => void share()}
+                pending={!s.url}
+              />
               <div className={styles.actions}>
                 <PrimaryGradientButton
                   title={copy.cancel}

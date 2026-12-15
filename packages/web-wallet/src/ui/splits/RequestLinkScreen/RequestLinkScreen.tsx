@@ -7,6 +7,7 @@ import {
   IconCircle,
   InfoBox,
   PrimaryGradientButton,
+  QrShareCard,
   SecondaryPage,
   SettingsRow,
   TopNavIconButton,
@@ -207,45 +208,21 @@ function RequestLinkPage({ request, back }: { request: PaymentRequest; back: () 
             </>
           ) : (
             <>
-              <div className="ww-request-anyone__code">
-                <button
-                  type="button"
-                  className={`zkm-btn-reset ww-request-anyone__qr${
-                    link.url ? "" : " ww-deposit-sheet__qr--pulse"
-                  }`}
-                  aria-label={copy.fullScreen}
-                  disabled={!link.url}
-                  onClick={() => setFull(true)}
-                >
-                  {link.url && (
-                    <StyledQr value={link.url} icon={CODE_LOGO} label={copy.scanToPay} size={128} />
-                  )}
-                </button>
-                <span className="ww-request-anyone__text">
-                  <b>{copy.scanToPay}</b>
-                  <span>{methods.length > 0 ? copy.howToPay : copy.howToPayNoWays}</span>
-                  <span className={styles.links}>
-                    <button
-                      type="button"
-                      className="zkm-btn-reset zkm-gradient-link ww-receive__full"
-                      disabled={!link.url}
-                      onClick={() => setFull(true)}
-                    >
-                      <Icon name="qr-code" size={14} />
-                      {copy.fullScreen}
-                    </button>
-                    <button
-                      type="button"
-                      className="zkm-btn-reset zkm-gradient-link ww-receive__full"
-                      disabled={!link.url}
-                      onClick={() => void share()}
-                    >
-                      <Icon name="share" size={14} />
-                      {copy.share}
-                    </button>
-                  </span>
-                </span>
-              </div>
+              <QrShareCard
+                code={
+                  link.url && (
+                    <StyledQr value={link.url} icon={CODE_LOGO} label={copy.scanToPay} size={144} />
+                  )
+                }
+                title={copy.scanToPay}
+                body={methods.length > 0 ? copy.howToPay : copy.howToPayNoWays}
+                expandLabel={copy.fullScreen}
+                codeLabel={copy.fullScreen}
+                onExpand={() => setFull(true)}
+                shareLabel={copy.share}
+                onShare={() => void share()}
+                pending={!link.url}
+              />
               <div className={styles.actions}>
                 <PrimaryGradientButton
                   title={copy.cancel}

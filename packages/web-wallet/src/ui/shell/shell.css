@@ -7405,8 +7405,8 @@ details[open] .ww-withdraw__warning-chevron {
   }
 }
 
-/* The split and other-ways-to-pay pages' shared pieces: a text action in the link gradient, the
-   link card's code and words, and a request row's pill action. */
+/* The split and other-ways-to-pay pages' shared pieces: a text action in the link gradient and a
+   request row's pill action. */
 .zkm-btn-reset.ww-receive__full {
   display: inline-flex;
   align-items: center;
@@ -7415,47 +7415,6 @@ details[open] .ww-withdraw__warning-chevron {
   font-size: 13px;
   font-weight: 600;
   line-height: 16px;
-}
-.ww-request-anyone__code {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 14px;
-  border-radius: 22px;
-  background: var(--surface-sheet-card);
-  box-shadow: inset 0 0 0 1px var(--border-sheet-card);
-}
-.zkm-btn-reset.ww-request-anyone__qr {
-  flex: none;
-  width: 176px;
-  height: 176px;
-  box-sizing: border-box;
-  padding: 10px;
-  border-radius: 14px;
-  background: var(--qr-surface);
-  line-height: 0;
-}
-/* On the white light card the tile needs an edge to read as the tappable code. */
-:root[data-theme="light"] .zkm-btn-reset.ww-request-anyone__qr {
-  box-shadow: inset 0 0 0 1px var(--border-hairline);
-}
-.ww-request-anyone__qr svg {
-  width: 100%;
-  height: 100%;
-}
-.ww-request-anyone__text {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  min-width: 0;
-  font-size: 14px;
-  line-height: 1.45;
-  color: var(--text-secondary);
-}
-.ww-request-anyone__text b {
-  font-size: 17px;
-  color: var(--text-primary);
 }
 .ww-shell .zkm-btn-reset.ww-noncontacts__action {
   padding: 8px 24px;

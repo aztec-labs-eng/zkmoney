@@ -2268,11 +2268,17 @@
   line-height: 1.3;
   color: var(--text-secondary);
 }
+.zkm-qr-card__links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-16);
+  padding-top: var(--space-4);
+}
 .zkm-qr-card__expand {
   display: inline-flex;
   align-items: center;
   gap: var(--space-6);
-  padding-top: var(--space-4);
   font-size: var(--font-size-13);
   font-weight: 500;
   color: var(--text-primary);
