@@ -21,6 +21,16 @@ import type {
 } from "../protocol"
 import type { WebKitScope } from "./host"
 
+/**
+ * The app opened no passkey sheet, as iOS has not verified that the passkey domain names the app: a
+ * fault of the phone, which a sign-up counts under its own code.
+ */
+export class PasskeyUnverified extends WalletError {
+  constructor() {
+    super("invariant", "the app opened no sheet: iOS has not verified the passkey domain for it")
+  }
+}
+
 /** A passkey's answer to an assertion, as passkey-web reads one. */
 export function assertionResult(answer: PasskeyAssertion): PasskeyAssertResult {
   const authenticatorData = hexToBytes(answer.authenticatorData)
@@ -88,8 +98,10 @@ export function nativeCeremony(scope: WebKitScope): PasskeyCeremony | undefined 
     // The app replies with JSON text, as it takes the page's: `null` for a closed sheet.
     const answer = JSON.parse(String(reply)) as T | PasskeyRefused | null
     if (!answer) throw new WalletError("aborted", "the passkey sheet was closed")
-    if ("refused" in answer)
+    if ("refused" in answer) {
+      if (answer.refused === "unverified") throw new PasskeyUnverified()
       throw new WalletError("passkey.noScreenLock", "the app opened no sheet: no screen lock")
+    }
     return answer
   }
   return {
