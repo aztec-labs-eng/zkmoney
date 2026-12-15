@@ -138,6 +138,10 @@ export type WebWalletConfig = {
   predicate?: PredicateScreeningConfig
   /** The version's assets, the wallet token among them. Empty where the profile lists none. */
   assets: ProfileAsset[]
+  /** `VITE_CARD_API_URL`: the Card System user API. No value: the Card tab shows "not configured". */
+  cardApiUrl?: string
+  /** `VITE_CARD_COSIGNER_URL`: the Card System cosigner. */
+  cardCosignerUrl?: string
   /** The wallet features on top of the profile's deployment, from the features document. */
   features: Features
   /**
@@ -313,6 +317,8 @@ export function loadConfig(
   const l1ChainId = l1ChainIdForNetwork(network)
   return {
     network,
+    cardApiUrl: env.VITE_CARD_API_URL || undefined,
+    cardCosignerUrl: env.VITE_CARD_COSIGNER_URL || undefined,
     nodeUrl: env.VITE_NODE_URL ?? "http://localhost:8080",
     nodeApiKey: env.VITE_NODE_API_KEY || undefined,
     sourceRollupApiKey: env.VITE_V5_ARCHIVE_NODE_API_KEY || env.VITE_NODE_API_KEY || undefined,

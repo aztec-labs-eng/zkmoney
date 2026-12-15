@@ -78,6 +78,8 @@ import { PortfolioScreen } from "./ui/portfolio/PortfolioScreen/PortfolioScreen"
 import { PaymentsScreen } from "./ui/payments/PaymentsScreen/PaymentsScreen"
 import { PAYLINKS_PATH, PAYMENTS_PATH } from "./ui/shell/navPaths"
 import { InvestScreen } from "./ui/invest/InvestScreen/InvestScreen"
+// Card screens and their code load only when the user opens the tab (NFR 39).
+const CardScreen = lazy(() => import("./ui/card/CardScreen/CardScreen"))
 import { PotsScreen } from "./ui/pots/PotsScreen/PotsScreen"
 import { BakedProfileNotice, CustomProfileNotice } from "./ui/shell/ConfigNotice"
 import { BootErrorScreen } from "./ui/shell/BootErrorScreen"
@@ -626,6 +628,14 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                           element={<EarningsCalculatorScreen />}
                                         />
                                         <Route path="invest" element={<InvestScreen />} />
+                                        <Route
+                                          path="card"
+                                          element={
+                                            <Suspense fallback={null}>
+                                              <CardScreen />
+                                            </Suspense>
+                                          }
+                                        />
                                         <Route path="pots" element={<PotsScreen />} />
                                         <Route path="settings" element={<SettingsScreen />} />
                                         <Route path="activity" element={<ActivityScreen />} />

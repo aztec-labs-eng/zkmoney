@@ -23,7 +23,8 @@
     "@obsidion/core": "workspace:*",
     "@obsidion/front-core": "workspace:*",
     "@obsidion/sdk": "workspace:*",
-    "viem": "2.57.1"
+    "viem": "2.57.1",
+    "@noble/curves": "^1.7.0"
   },
   "devDependencies": {
     "@aztec-labs/foundation": "v6.0.0",
