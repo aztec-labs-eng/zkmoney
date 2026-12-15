@@ -35,8 +35,6 @@ export interface StoredRequest {
   id: string
   /** Bare tag (no leading `@`, no `.zk.money`); empty for a link. */
   contactTag: string
-  /** USD amount as a number. */
-  amount: number
   asset: string
   direction: RequestDirection
   status: StoredStatus
@@ -45,9 +43,9 @@ export interface StoredRequest {
   kind?: RequestKind
   tokenAddress?: string
   /** Base units, stringified. `"0"` is any amount. */
-  amountAtomic?: string
+  amountAtomic: string
   /** The exponent `amountAtomic` was scaled by. */
-  tokenDecimals?: number
+  tokenDecimals: number
   expiresAt?: number
   networkId?: string
   /** Requester's tag at mint time, preferred when re-minting a share URL. */
@@ -68,7 +66,7 @@ export interface StoredRequest {
   sentAt?: number
   /** The payment's tx hash; unset while a paying send has none yet. Stored only on `paid`. */
   fulfillmentTxHash?: string
-  /** A Receive code minted without an amount: kept out of the requests the feed lists. */
+  /** A Receive code not handed out yet: kept out of the requests the feed lists. */
   unlisted?: boolean
   /** Its payer was made a full contact. Set once, so a payer deleted since stays deleted. */
   payerApproved?: boolean
@@ -76,12 +74,12 @@ export interface StoredRequest {
   shortLink?: string
   /** A share of one of the account's split bills: the split's index, and the share's place in it. */
   split?: { index: number; share: number }
-  /**
-   * Paid another way: its payer said so on a plain request, or its requester confirmed a split
-   * share. It reads paid, with no payment to show.
-   */
+  /** Paid another way, as its requester confirmed. It reads paid, with no payment to show. */
   paidOutside?: boolean
-  /** Its payer said they paid with the requester's pay method `method`, at `at`. */
+  /**
+   * Its payer said they paid with the requester's pay method `method`, at `at`. It stays unpaid
+   * until its requester confirms the payment arrived.
+   */
   claimedPaid?: { method: number; at: number }
   /** An incoming request for this account's share of someone's split bill. */
   splitShare?: boolean
@@ -134,6 +132,8 @@ export interface Requests {
   markReminderReceived(id: string, reminder: ReminderReceived): Promise<{ applied: boolean }>
   markPayerApproved(id: string): Promise<{ applied: boolean }>
   setShortLink(id: string, shortLink: string): Promise<{ applied: boolean }>
+  /** Lists a Receive code's request once it is handed out. */
+  list(id: string): Promise<{ applied: boolean }>
   /** The requester confirmed a split share was paid another way. */
   /** With `w`, it joins that transaction. */
   markPaidOutside(id: string, w?: Write): Promise<{ applied: boolean }>
@@ -151,7 +151,7 @@ type SipaEvidence = Pick<
   SipaDeposit,
   | "phase"
   | "sipaAddress"
-  | "amount"
+  | "amountAtomic"
   | "netAmount"
   | "fee"
   | "sweepTxHash"
@@ -176,7 +176,7 @@ function sipaPayments(record: SipaEvidence): SipaEvidence[] {
     .map((sweep) => ({
       phase: "claimed" as const,
       sipaAddress: record.sipaAddress,
-      amount: "0",
+      amountAtomic: sweep.netAmount,
       netAmount: sweep.netAmount,
       sweepTxHash: sweep.sweepTxHash,
       inboxIndex: sweep.inboxIndex,
@@ -223,6 +223,7 @@ export type RequestEvent =
   | ({ type: "reminderReceived" } & ReminderReceived)
   | { type: "payerApproved" }
   | { type: "shortLink"; shortLink: string }
+  | { type: "list" }
   | { type: "paidOutside" }
   | { type: "claimPaid"; method: number; at: number }
   | { type: "depositAddress"; sipaAddress: string }
@@ -273,6 +274,8 @@ export function requestTransition(
         ? { ...row, remindedAt: at, sentAt: event.sentAt }
         : undefined
     }
+    case "list":
+      return row.unlisted ? { ...row, unlisted: false } : undefined
   }
   if (row.direction !== "outgoing" || row.unlisted) return undefined
   switch (event.type) {
@@ -280,8 +283,7 @@ export function requestTransition(
       return { ...row, paidOutside: true }
     case "claimPaid": {
       if (row.claimedPaid) return undefined
-      const claimed = { ...row, claimedPaid: { method: event.method, at: event.at } }
-      return row.split ? claimed : { ...claimed, paidOutside: true }
+      return { ...row, claimedPaid: { method: event.method, at: event.at } }
     }
     case "depositAddress":
       return !row.split || lower(row.sipaAddress) === lower(event.sipaAddress)
@@ -294,7 +296,7 @@ export function createRequests({ db, payments, legacy, milestones }: RequestsDep
   const PREFIX = "acct/requests"
   const store = persistentStore<StoredRequest>(db, {
     prefix: PREFIX,
-    version: 4,
+    version: 5,
     id: (request) => request.id,
     migrate: (from, w) => migrateRequests(from, w, { db, prefix: PREFIX, legacy }),
     load: "all",
@@ -402,6 +404,7 @@ export function createRequests({ db, payments, legacy, milestones }: RequestsDep
     markReminderReceived: (id, reminder) => apply(id, { type: "reminderReceived", ...reminder }),
     markPayerApproved: (id) => apply(id, { type: "payerApproved" }),
     setShortLink: (id, shortLink) => apply(id, { type: "shortLink", shortLink }),
+    list: (id) => apply(id, { type: "list" }),
     markPaidOutside: (id, w) => apply(id, { type: "paidOutside" }, w),
     claimPaidAnotherWay: (id, method, at) => apply(id, { type: "claimPaid", method, at }),
     setDepositAddress: (id, sipaAddress) => apply(id, { type: "depositAddress", sipaAddress }),

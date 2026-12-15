@@ -1,11 +1,14 @@
 /** The editor's model of the account's other ways to pay: adding, changing and removing a method. */
 import { expect, it } from "vitest"
 import { MAX_PAY_METHODS, type PayDetails, type PayMethod } from "@obsidion/front-core/headless"
+import { fmt } from "../../../src/fmt"
+import copy from "../../../src/payDetails/payWays.copy"
 import {
   bankDraft,
   defaultBankCountry,
   draftInCountry,
   draftOf,
+  missingField,
   payWayAccount,
   payWayDetail,
   payWayName,
@@ -90,6 +93,20 @@ it("names each way once in the summary", () => {
   expect(payWaysSummary(all)).toBe([payWayName(all[0]!), payWayName(all[2]!)].join(", "))
 })
 
+it("lists at most three names in the summary, then says there are more", () => {
+  const apps = (["revolut", "paypal", "venmo", "wise"] as const).map((app) => ({
+    ...revolut,
+    app,
+  }))
+  const methods = apps.reduce<PayDetails | undefined>(
+    (details, app) => saved(withPayWay(details, app)),
+    undefined,
+  )!.methods
+  const names = methods.map(payWayName)
+  expect(payWaysSummary(methods.slice(0, 3))).toBe(names.slice(0, 3).join(", "))
+  expect(payWaysSummary(methods)).toBe(fmt(copy.andMore, { names: names.slice(0, 3).join(", ") }))
+})
+
 it("prints a sort code with its dashes beside the holder and account", () => {
   const [method] = saved(withPayWay(undefined, gb)).methods
   expect(payWayDetail(method!).split(" · ")).toEqual([gb.name, "60-16-13", "31926819"])
@@ -119,11 +136,41 @@ it("keeps a format the next country takes, else uses that country's first", () =
   expect(draftInCountry(bankDraft("CZ"), "US").format).toBe("us")
 })
 
-it("edits a bank or an app method, and no other kind", () => {
+it("edits a bank, an app or a named method, and no other kind", () => {
   expect(draftOf({ id: 1, kind: "crypto", network: "evm", address: "0x1" })).toBeUndefined()
   expect(draftOf({ id: 1, kind: "app", app: "wise", handle: "joe" })).toEqual({
     kind: "app",
     app: "wise",
     handle: "joe",
   })
+  expect(draftOf({ id: 1, kind: "other", label: "Venmo", details: "@joe" })).toEqual({
+    kind: "other",
+    label: "Venmo",
+    details: "@joe",
+  })
+})
+
+it("asks for a named method's name, then its details, and saves it once both are there", () => {
+  const venmo: PayWayDraft = { kind: "other", label: "", details: "" }
+  expect(missingField(venmo)).toBe("label")
+  expect(missingField({ ...venmo, label: "Venmo" })).toBe("details")
+  const done: PayWayDraft = { kind: "other", label: "Venmo", details: "@joe" }
+  expect(missingField(done)).toBeUndefined()
+  expect(draftOf(saved(withPayWay(undefined, done)).methods[0]!)).toEqual(done)
+})
+
+it("opens a saved account's numbers for editing as its row prints them, and saves them back", () => {
+  const typed: PayWayDraft = { ...gb, fields: { sortCode: "01-02-03", account: "31926819" } }
+  const method = saved(withPayWay(undefined, typed)).methods[0]!
+  const draft = draftOf(method)
+  expect(draft).toEqual({ ...typed, fields: { sortCode: "01-02-03", account: "31926819" } })
+  expect(saved(withPayWay(undefined, draft!)).methods[0]).toEqual(method)
+  const iban: PayWayDraft = {
+    kind: "bank",
+    country: "DE",
+    format: "iban",
+    name: "Joe Andrews",
+    fields: { iban: "DE89 3704 0044 0532 0130 00" },
+  }
+  expect(draftOf(saved(withPayWay(undefined, iban)).methods[0]!)).toEqual(iban)
 })

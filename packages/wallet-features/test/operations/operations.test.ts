@@ -524,10 +524,29 @@ describe("selectKeepOpenNotice", () => {
     expect(selectKeepOpenNotice(undefined, [sent], safe.shown, 2_000 + SAFE_SHOWN_MS)).toEqual(none)
   })
 
-  it("shows nothing after a failure, removal or migration send, nor for a send it never followed", () => {
+  it("says it failed for a moment once the operation it followed failed", () => {
     const bound = record("local")
     const { shown } = selectKeepOpenNotice(bound, [bound], undefined, 0)
-    expect(selectKeepOpenNotice(undefined, [record("failed")], shown, 0)).toEqual(none)
+    const failed = record("failed")
+    const said = selectKeepOpenNotice(undefined, [failed], shown, 1_000)
+    expect(said.notice).toEqual({ operation: failed, line: "failed" })
+    expect(selectKeepOpenNotice(undefined, [failed], said.shown, 1_000 + SAFE_SHOWN_MS)).toEqual(
+      none,
+    )
+    expect(selectKeepOpenNotice(undefined, [failed], undefined, 0)).toEqual(none)
+  })
+
+  it("holds the keep line while a flow that let go of the tab has yet to record its ending", () => {
+    const bound = record("local")
+    const { shown } = selectKeepOpenNotice(bound, [bound], undefined, 0)
+    const held = selectKeepOpenNotice(undefined, [bound], shown, 1_000)
+    expect(held.notice).toEqual({ operation: bound, line: "keep" })
+    expect(held.shown).toBe(shown)
+  })
+
+  it("shows nothing once the operation went, nor for one it never followed", () => {
+    const bound = record("local")
+    const { shown } = selectKeepOpenNotice(bound, [bound], undefined, 0)
     expect(
       selectKeepOpenNotice(undefined, [{ ...record("sent"), flow: "migration" }], shown, 0),
     ).toEqual(none)

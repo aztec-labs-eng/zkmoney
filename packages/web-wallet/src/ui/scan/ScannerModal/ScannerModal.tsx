@@ -1,3 +1,4 @@
+import { Icon } from "@obsidion/web-ds"
 import { useId, useRef, useState, type FormEvent } from "react"
 import { PhoneIcon } from "../../parts/PhoneIcon"
 import { Modal } from "../../parts/Modal"
@@ -131,7 +132,7 @@ export function ScannerModal(props: ScannerModalProps) {
           aria-label={copy.close}
           onClick={close}
         >
-          <PhoneIcon name="x" size={24} color="rgba(var(--ink-rgb), 0.6)" />
+          <Icon name="x" size={24} color="rgba(var(--ink-rgb), 0.6)" />
         </button>
         {controls?.torch && (
           <button
@@ -175,29 +176,29 @@ export function ScannerModal(props: ScannerModalProps) {
             )}
           </div>
         )}
+        {/* Over the preview, so the camera list showing up never resizes it. */}
+        {!!controls?.alternatives.length && (
+          <label className={styles.camera}>
+            {copy.camera}
+            <select
+              aria-label={copy.camera}
+              value={controls.deviceId ?? ""}
+              onChange={(event) => retry(event.target.value)}
+            >
+              <option value={controls.deviceId ?? ""}>{copy.currentCamera}</option>
+              {controls.alternatives.map((device) => (
+                <option key={device.deviceId} value={device.deviceId}>
+                  {device.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
-      {controls && (
-        <p className={styles.hint} role="status">
-          {message}
-        </p>
-      )}
-      {!!controls?.alternatives.length && (
-        <label className={styles.camera}>
-          {copy.camera}
-          <select
-            aria-label={copy.camera}
-            value={controls.deviceId ?? ""}
-            onChange={(event) => retry(event.target.value)}
-          >
-            <option value={controls.deviceId ?? ""}>{copy.currentCamera}</option>
-            {controls.alternatives.map((device) => (
-              <option key={device.deviceId} value={device.deviceId}>
-                {device.label}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
+      {/* The hint's line is held from the start, so the preview keeps its size as the camera starts. */}
+      <p className={styles.hint} role="status">
+        {controls && message}
+      </p>
 
       <div className={styles.actions}>
         {props.onShare && (
@@ -217,7 +218,9 @@ export function ScannerModal(props: ScannerModalProps) {
           <label htmlFor={fieldId}>{copy.pasteLabel}</label>
           <div className={styles.pasteRow}>
             <input
+              autoCorrect="off"
               id={fieldId}
+              className="zkm-field-focus"
               type="text"
               value={text}
               onChange={(event) => setText(event.target.value)}
@@ -231,7 +234,7 @@ export function ScannerModal(props: ScannerModalProps) {
             />
             <button
               type="submit"
-              className={`zkm-on-brand ${styles.continue}`}
+              className={`zkm-gradient-button zkm-on-brand ${styles.continue}`}
               disabled={!text.trim() || busy || departing}
             >
               {copy.continue}
