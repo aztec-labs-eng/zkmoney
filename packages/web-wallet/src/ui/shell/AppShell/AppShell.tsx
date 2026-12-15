@@ -533,7 +533,7 @@ export function SidebarLayout({
                   {phone && noticeHost}
                 </div>
               )}
-              {pageHeader && noticeHost}
+              {pageHeader && <div className={styles.pageNotice}>{noticeHost}</div>}
               <Outlet />
             </div>
           </main>
