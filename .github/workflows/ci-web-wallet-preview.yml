@@ -205,6 +205,12 @@ jobs:
           VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_CHAIN }}
           # Dev previews run without screening, like the dev wallet. The others always screen.
           VITE_PREDICATE_DISABLED: ${{ needs.guard.outputs.target == 'dev' && 'true' || '' }}
+          # The card tab, on dev previews only: the dev Card System (zkmoney-card infra/card-dev) and its provider
+          # simulator. The simulator's token is not baked in: the user pastes it in the card test panel.
+          VITE_CARD: ${{ needs.guard.outputs.target == 'dev' && 'true' || '' }}
+          VITE_CARD_ENV: ${{ needs.guard.outputs.target == 'dev' && 'test' || '' }}
+          VITE_CARD_API_URL: ${{ needs.guard.outputs.target == 'dev' && 'https://card-api.dev.zk.money' || '' }}
+          VITE_CARD_SIM_URL: ${{ needs.guard.outputs.target == 'dev' && 'https://card-sim.dev.zk.money' || '' }}
           # Registration asks in 18-dp DAI; unset falls back to @obsidion/core's REGISTRATION_ASK_DEPOSIT_TOTAL.
           VITE_REGISTRATION_ASK_DEPOSIT_TOTAL: ${{ vars.WEB_WALLET_REGISTRATION_ASK_DEPOSIT_TOTAL }}
           VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL:

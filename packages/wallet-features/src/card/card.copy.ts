@@ -196,6 +196,8 @@ export default {
     lockProvider: "Lock at provider",
     unlockProvider: "Unlock at provider",
     amount: "Amount (cents)",
+    simToken: "Simulator token",
+    simTokenHint: "Paste the provider simulator's token. It stays in this browser.",
   },
   errors: {
     exceeds_withdrawable: "That is more than you can withdraw now.",

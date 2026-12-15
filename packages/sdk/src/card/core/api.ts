@@ -41,9 +41,10 @@ export function createCardApi(deps: CardApiDeps) {
     path: string,
     body: unknown,
     signed: boolean,
+    extra: Record<string, string> = {},
   ): Promise<T> {
     const text = body === undefined ? "" : JSON.stringify(body)
-    const headers: Record<string, string> = {}
+    const headers: Record<string, string> = { ...extra }
     if (text) headers["content-type"] = "application/json"
     if (signed) {
       headers["x-card-auth"] = await cardAuthHeader(
@@ -74,7 +75,9 @@ export function createCardApi(deps: CardApiDeps) {
 
   function simPost<T>(path: string, body: unknown): Promise<T> {
     if (!urls.sim) throw new Error("The provider simulator URL is not set.")
-    return call<T>(urls.sim, "POST", path, body, false)
+    // The simulator's control routes need its token. The user pastes it in the test panel; it stays in this browser.
+    const token = simToken()
+    return call<T>(urls.sim, "POST", path, body, false, token ? { "x-sim-token": token } : {})
   }
 
   return {
@@ -131,3 +134,24 @@ export function createCardApi(deps: CardApiDeps) {
 }
 
 export type CardApi = ReturnType<typeof createCardApi>
+
+const SIM_TOKEN_KEY = "zkmoney.card.simToken"
+
+/** The provider simulator's token, from this browser's storage. A build never contains it. */
+export function simToken(): string | undefined {
+  try {
+    return globalThis.localStorage?.getItem(SIM_TOKEN_KEY) ?? undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Saves or clears the provider simulator's token in this browser. */
+export function setSimToken(token: string): void {
+  try {
+    if (token) globalThis.localStorage?.setItem(SIM_TOKEN_KEY, token)
+    else globalThis.localStorage?.removeItem(SIM_TOKEN_KEY)
+  } catch {
+    // No storage: the panel cannot call the simulator.
+  }
+}
