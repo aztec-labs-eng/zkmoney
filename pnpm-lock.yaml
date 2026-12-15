@@ -1870,6 +1870,9 @@ importers:
       '@aztec-labs/accounts':
         specifier: 6.2.0
         version: 6.2.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/aztec':
+        specifier: 6.2.0
+        version: 6.2.0(patch_hash=72k2nnflfme43xouejlqs47ig4)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/aztec.js':
         specifier: 6.2.0
         version: 6.2.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)

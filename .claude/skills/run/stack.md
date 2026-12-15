@@ -124,7 +124,7 @@ Because idempotency is against the chain, a restarted sandbox is handled on the 
 ```bash
 # Start the chain first
 anvil --odyssey --host 0.0.0.0 --port 8545 --chain-id 31337
-aztec start --local-network --l1-rpc-urls http://127.0.0.1:8545
+pnpm --filter @obsidion/sandbox-env exec aztec start --local-network --l1-rpc-urls http://127.0.0.1:8545
 # Once the node answers
 curl -s -X POST http://127.0.0.1:8545 -H "Content-Type: application/json" \
   -d '{"jsonrpc":"2.0","method":"anvil_removeBlockTimestampInterval","params":[],"id":1}'
