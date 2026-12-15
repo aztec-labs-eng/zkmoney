@@ -190,6 +190,9 @@
 }
 
 /* StepperField: a TextField whose box holds the figure in the display face and the two steps. */
+.zkm-stepper {
+  --shadow-field-focus: 0 0 0 0 transparent;
+}
 .zkm-stepper .zkm-field__box {
   height: auto;
   padding: var(--space-8) var(--space-8) var(--space-8) var(--space-16);

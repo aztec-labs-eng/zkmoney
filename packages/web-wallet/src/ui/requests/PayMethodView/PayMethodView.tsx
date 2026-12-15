@@ -65,7 +65,7 @@ export function PayMethodView({
           {report && (
             <PrimaryGradientButton
               title={copy.method.sent}
-              {...(open && { buttonStyle: "dark" as const })}
+              {...(open && { buttonStyle: "secondary" as const })}
               isLoading={report.sending}
               isDisabled={report.sending}
               onClick={report.send}

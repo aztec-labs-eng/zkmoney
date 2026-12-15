@@ -5,11 +5,11 @@ import { Icon } from "./Icon"
 export interface PrimaryGradientButtonProps {
   title: string
   /**
-   * "gradient" = brand purple→cyan primary; "secondary" = charcoal liquid-glass capsule with a lit
-   * rim; "dark" = clear liquid-glass capsule over content; "danger" = pink capsule; "plain" = flat
+   * "gradient" = brand purple→cyan primary; "secondary" = flat `--surface-strong` capsule with no
+   * border, for the action beside or under the primary; "danger" = pink capsule; "plain" = flat
    * gray capsule for a sheet whose only action is to close it.
    */
-  buttonStyle?: "gradient" | "secondary" | "dark" | "danger" | "plain"
+  buttonStyle?: "gradient" | "secondary" | "danger" | "plain"
   /** Leading icon name (e.g. "share", "copy"). */
   leadingIcon?: string
   /** The leading icon's size in px, where it is a glyph rather than an arrow, as Share's 20. */
@@ -27,21 +27,8 @@ export interface PrimaryGradientButtonProps {
   testId?: string
 }
 
-/** Tint and optics of the liquid-glass capsules. Only "dark" bends the backdrop, and only in
- *  Chrome/Edge (backdrop-filter: url); otherwise the glass is frost + tint + edge light. */
+/** Tint and optics of the "secondary" capsule's glass: flat, no bend, no rim. */
 const GLASS_STYLES = {
-  dark: {
-    tint: "var(--glass-tint)",
-    optics: {
-      strength: 0.05,
-      bend: 0.45,
-      curvature: 0.3,
-      dispersion: 0.32,
-      frost: 6,
-      sheen: 0.32,
-      brightness: 0,
-    },
-  },
   secondary: {
     tint: "var(--glass-secondary-tint)",
     optics: {
@@ -81,7 +68,7 @@ export function PrimaryGradientButton({
       {trailingIcon && <Icon name={trailingIcon} size={trailingSize} />}
     </span>
   )
-  if (buttonStyle === "dark" || buttonStyle === "secondary") {
+  if (buttonStyle === "secondary") {
     const glass = GLASS_STYLES[buttonStyle]
     return (
       <Glass

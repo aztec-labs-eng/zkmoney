@@ -125,7 +125,7 @@ export function InvitationStep({
         {onLogIn && (
           <p className="ww-invite-modal-foot">
             {copy.haveAccount}{" "}
-            <TextLink onClick={onLogIn} inline>
+            <TextLink onClick={onLogIn} inline gradient>
               {copy.logIn}
             </TextLink>
           </p>
@@ -186,7 +186,7 @@ export function InvitationStep({
       {onLogIn && (
         <p className="ww-invite__footer">
           {copy.haveAccount}{" "}
-          <TextLink onClick={onLogIn} inline>
+          <TextLink onClick={onLogIn} inline gradient>
             {copy.logIn}
           </TextLink>
         </p>

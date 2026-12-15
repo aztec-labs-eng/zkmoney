@@ -73,7 +73,7 @@ export function OwnTagSheet(props: {
           {props.onLogIn && (
             <p className="ww-invite-modal-foot">
               {copy.haveAccount}{" "}
-              <TextLink disabled={busy} onClick={props.onLogIn} inline>
+              <TextLink disabled={busy} onClick={props.onLogIn} inline gradient>
                 {copy.signIn}
               </TextLink>
             </p>

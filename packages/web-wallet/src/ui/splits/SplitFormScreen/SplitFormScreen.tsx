@@ -396,19 +396,22 @@ export function SplitFormScreen() {
           {s.places.map((_, i) => person(i))}
           {addRow}
         </div>
+        {view.total !== undefined && view.left !== undefined && (
+          <span className={`${styles.note} ${styles.under}`}>
+            {view.left > 0n
+              ? fmtNodes(copy.leftToAssign, {
+                  left: <b>{usd(view.left)}</b>,
+                  total: usd(view.total),
+                })
+              : view.left < 0n
+              ? fmt(copy.overAssigned, { over: usd(-view.left) })
+              : fmtNodes(copy.addsUp, {
+                  total: <b>{usd(view.total)}</b>,
+                  back: <b className={styles.back}>{usd(view.back ?? 0n)}</b>,
+                })}
+          </span>
+        )}
       </div>
-      {view.total !== undefined && view.left !== undefined && (
-        <span className={styles.note}>
-          {view.left > 0n
-            ? fmtNodes(copy.leftToAssign, { left: <b>{usd(view.left)}</b>, total: usd(view.total) })
-            : view.left < 0n
-            ? fmt(copy.overAssigned, { over: usd(-view.left) })
-            : fmtNodes(copy.addsUp, {
-                total: <b>{usd(view.total)}</b>,
-                back: <b className={styles.back}>{usd(view.back ?? 0n)}</b>,
-              })}
-        </span>
-      )}
     </>
   ) : (
     <>

@@ -22,6 +22,11 @@
   line-height: 1.5;
   color: var(--text-secondary);
 }
+/* Under the list of who pays, 8px below it, as Paper p-Q-5 1707-1 sets the sum. */
+.under {
+  padding-top: var(--space-4);
+  line-height: 16px;
+}
 .note b {
   color: var(--text-primary);
 }

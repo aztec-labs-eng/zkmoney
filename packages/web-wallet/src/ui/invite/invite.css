@@ -6,7 +6,7 @@
   box-shadow: inset 0 0 0 1px var(--border-hairline);
 }
 .zkm-btn-reset.ww-choose-name__route[aria-checked="false"]:hover {
-  box-shadow: inset 0 0 0 1px var(--surface-strong);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
 }
 .ww-invite-row {
   display: flex;
@@ -30,7 +30,7 @@
   transition: box-shadow 0.15s;
 }
 .zkm-btn-reset.ww-invite-row__link:hover:not(:disabled) {
-  box-shadow: inset 0 0 0 1px var(--surface-strong);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
 }
 .ww-invite-row__link > span:first-child {
   flex: 1;

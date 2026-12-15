@@ -3,8 +3,8 @@ category: Forms
 ---
 
 A labeled amount with minus and plus buttons, as the earnings calculator's "Start with" and "Add
-every month". It is a `TextField`: the same label, box, resting edge and focus ring as every other
-input. The ring shows while the figure is being typed, not when minus or plus has focus. Inside the box the figure sits at 20px in the display face, typed into directly, with two
+every month". It is a `TextField`: the same label, box and resting edge as every other
+input, but no focus ring, whether the figure or minus or plus has focus. Inside the box the figure sits at 20px in the display face, typed into directly, with two
 40px round buttons after it. `decrementLabel` and `incrementLabel` name the buttons; `atMinimum`
 disables minus, as at zero.
 

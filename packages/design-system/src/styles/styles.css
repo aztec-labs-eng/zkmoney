@@ -73,7 +73,6 @@
   --surface-track: #0f100f; /* progressTrackBackground / cardImagePlaceholder */
   --surface-raised: var(--palette-neutral-800); /* fields, menus and chips over a sheet */
   --surface-popover: var(--palette-neutral-800); /* dropdown lists */
-  --glass-tint: rgba(16, 16, 20, 0.35); /* under the "dark" capsule's glass */
   --glass-secondary-tint: var(--surface-strong); /* the "secondary" capsule's fill */
   /* The pinned top bar's glass once the page slides under it, on a phone and a desktop alike. */
   --glass-header: rgba(var(--canvas-rgb), 0.6);
@@ -413,7 +412,6 @@
   --badge-failed-ink: var(--palette-red-600);
   --badge-waiting: var(--surface-warning);
   --tile-wait: var(--palette-gold-700);
-  --glass-tint: rgba(var(--ink-rgb), 0.06);
   --glass-secondary-tint: var(--surface-strong);
   --glass-header: rgba(var(--canvas-rgb), 0.65);
   --brand-disabled-base: var(--palette-white);
