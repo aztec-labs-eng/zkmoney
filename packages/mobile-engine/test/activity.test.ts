@@ -522,7 +522,7 @@ describe("a withdrawal", () => {
     const sentWith = "Sent with"
     const savedName = "Savings wallet"
     const titled = (item: FeedItem, contacts: ContactRow[] = []) =>
-      activityItems([item], url, { rows: [], contacts }, undefined, undefined, undefined, {
+      activityItems([item], url, { rows: [], contacts, now: 0 }, undefined, undefined, undefined, {
         readsFills: false,
         names: { [L1_WALLET]: ensName },
       })[0]

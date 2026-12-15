@@ -98,7 +98,15 @@ test("a status word finds an item in the Activity page's states, and failed by i
       { ...out, label: "Expired", kind: "paylink", state: "success", created: true },
       ["sent", "failed"],
     ],
-    [{ ...into, label: "Needs recovery", kind: "deposit" }, ["received", "failed"]],
+    [
+      {
+        ...into,
+        label: "Needs recovery",
+        kind: "deposit",
+        deposit: { address: "0xs", stage: "stuck" },
+      },
+      ["received", "failed"],
+    ],
     // A withdrawal whose money came back failed, though its badge says Recovered.
     [
       { ...out, label: "Recovered", kind: "withdrawal", state: "failed", address: "0x1" },
