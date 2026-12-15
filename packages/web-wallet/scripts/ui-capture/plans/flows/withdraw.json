@@ -62,11 +62,11 @@
     {
       "action": "screenshot",
       "file": "gas.png",
-      "state": "Optional ETH for gas"
+      "state": "Optional ETH for network fees"
     },
     {
       "action": "click",
-      "selector": "[role=\"group\"][aria-label=\"ETH for gas\"] button:has-text(\"None\")"
+      "selector": "[role=\"group\"][aria-label=\"ETH for network fees\"] button:has-text(\"None\")"
     },
     {
       "action": "click",

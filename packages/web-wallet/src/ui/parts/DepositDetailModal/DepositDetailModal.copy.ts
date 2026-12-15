@@ -1,7 +1,7 @@
 export default {
   from: "From",
-  txHash: "Tx hash",
-  bridgeTx: "Bridge tx",
+  txHash: "Payment ID",
+  bridgeTx: "Cross-chain ID",
   ethereum: "Ethereum",
   // Proposed: a registration's tag price, listed apart from the fee, as the deposit terms name it.
   tagPrice: "Tag price",

@@ -35,7 +35,7 @@ function Sheet({
   return (
     <Modal variant="bare" label={title} className="ww-modal--create ww-feedback" onClose={onClose}>
       <div className="ww-modal__close">
-        <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
+        <TopNavIconButton variant="sheet" icon="x" ariaLabel={copy.close} onClick={onClose} />
       </div>
       <GradientText
         className="ww-feedback__title"
@@ -140,7 +140,11 @@ export function FeedbackModal({ onClose, ...usageData }: { onClose: () => void }
             </Field>
             <Field label={copy.feedback.more}>
               <textarea
-                className="ww-feedback__textarea"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="sentences"
+                spellCheck={true}
+                className="ww-feedback__textarea zkm-field-focus"
                 placeholder={copy.feedback.placeholder}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
@@ -176,7 +180,11 @@ export function BugReportModal({ onClose, ...usageData }: { onClose: () => void 
           <div className="ww-feedback__body">
             <Field label={copy.bug.describe}>
               <textarea
-                className="ww-feedback__textarea"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="sentences"
+                spellCheck={true}
+                className="ww-feedback__textarea zkm-field-focus"
                 placeholder={copy.bugPlaceholder}
                 value={text}
                 onChange={(e) => setText(e.target.value)}

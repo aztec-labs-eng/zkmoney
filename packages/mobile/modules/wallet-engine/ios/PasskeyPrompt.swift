@@ -48,48 +48,54 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
   private typealias KeyPasskey = ASAuthorizationSecurityKeyPublicKeyCredentialAssertion
   private typealias NewKeyPasskey = ASAuthorizationSecurityKeyPublicKeyCredentialRegistration
   private typealias KeyDescriptor = ASAuthorizationSecurityKeyPublicKeyCredentialDescriptor
+  /// A passkey's answer as the page reads it, its id, and whether a security key gave it.
+  typealias Asked = (answer: String, credential: Data, onSecurityKey: Bool)
 
   init(window: UIWindow) {
     self.window = window
   }
 
-  /// A sign-in: the passkey's answer as the page's `PasskeyAssertion`, with the passkey's id, or
-  /// nil when the user dismissed the sheet. With `credential`, iOS offers that passkey alone;
-  /// without, every passkey of the domain, another device's included. Throws
-  /// `NoScreenLockException` on a phone with no passcode.
+  /// A sign-in: the passkey's answer as the page's `PasskeyAssertion`, or nil when the user
+  /// dismissed the sheet. With `credential`, iOS offers that passkey alone, from a security key
+  /// when `onSecurityKey`; without, every passkey of the domain, another device's included, and
+  /// from iOS 26.5 on, a security key's. Throws `NoScreenLockException` on a phone with no passcode.
   func ask(
-    _ request: PasskeyRequest, allowing credential: Data? = nil
-  ) async throws -> (answer: String, credential: Data)? {
+    _ request: PasskeyRequest, allowing credential: Data?, onSecurityKey: Bool
+  ) async throws -> Asked? {
     try Self.requirePasscode()
-    let passkey: Passkey? = try await performNeedingPasscode {
-      let assertion = Self.assertion(for: request, over: Self.challenge())
+    let answered = try await performNeedingPasscode {
       if let credential {
-        assertion.allowedCredentials = [
-          ASAuthorizationPlatformPublicKeyCredentialDescriptor(credentialID: credential)
+        return [
+          Self.only(
+            credential, onSecurityKey: onSecurityKey, for: request, over: Self.challenge(), prf: true)
         ]
       }
+      let assertion = Self.assertion(for: request, over: Self.challenge())
       assertion.prf = .inputValues(Self.salts(of: request))
-      return assertion
+      guard #available(iOS 26.5, *) else { return [assertion] }
+      let key = Self.keyAssertion(for: request, over: Self.challenge(), allowing: nil)
+      key.prf = .inputValues(Self.salts(of: request))
+      return [assertion, key]
     }
-    guard let passkey else { return nil }
-    let answer = try Self.json(passkey, Self.attachment(passkey.attachment), passkey.prf)
-    return (answer, passkey.credentialID)
+    return try Self.asserted(answered)
   }
 
-  /// A new passkey for `userName`, as the page's `PasskeyRegistration`, with the passkey's id, or
-  /// nil when the user dismissed the sheet. The page wrote `userHandle`; iOS stores it with the
-  /// passkey and hands it back at each sign-in. A `backup` passkey goes on a security key or in a
-  /// manager other than the sign-up passkey's. Throws `NoScreenLockException` on a phone with no
-  /// passcode.
+  /// A new passkey for `userName`, as the page's `PasskeyRegistration`, or nil when the user
+  /// dismissed the sheet. The page wrote `userHandle`; iOS stores it with the passkey and hands it
+  /// back at each sign-in. From iOS 26.5 on, the sheet also offers a security key
+  /// (`keyRegistration`). A `backup` passkey goes on a security key or in a manager other than the
+  /// sign-up passkey's. Throws `NoScreenLockException` on a phone with no passcode.
   func create(
     userName: String, userHandle: Data, for request: PasskeyRequest, backup: PasskeyBackup? = nil
-  ) async throws -> (answer: String, credential: Data)? {
+  ) async throws -> Asked? {
     try Self.requirePasscode()
-    if let backup, backup.onSecurityKey {
-      return try await createOnSecurityKey(
-        userName: userName, userHandle: userHandle, excluding: backup.exclude, for: request)
-    }
-    let passkey: NewPasskey? = try await performNeedingPasscode {
+    let made = try await performNeedingPasscode {
+      if let backup, backup.onSecurityKey {
+        return [
+          Self.keyRegistration(
+            userName: userName, userHandle: userHandle, for: request, excluding: backup.exclude)
+        ]
+      }
       let provider = ASAuthorizationPlatformPublicKeyCredentialProvider(
         relyingPartyIdentifier: request.rpId)
       // Random, as for a sign-in: the page never picks what a passkey signs.
@@ -104,92 +110,58 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
         registration.excludedCredentials = [
           ASAuthorizationPlatformPublicKeyCredentialDescriptor(credentialID: backup.exclude)
         ]
+        return [registration]
       }
-      return registration
+      guard #available(iOS 26.5, *) else { return [registration] }
+      let key = Self.keyRegistration(
+        userName: userName, userHandle: userHandle, for: request, excluding: nil)
+      return [registration, key]
     }
-    guard let passkey else { return nil }
-    let answer = try Self.json(
-      created: passkey, Self.attachment(passkey.attachment), passkey.prf)
-    return (answer, passkey.credentialID)
+    guard let made else { return nil }
+    switch made {
+    case let passkey as NewPasskey:
+      let answer = try Self.json(
+        created: passkey, Self.attachment(passkey.attachment), passkey.prf)
+      return (answer, passkey.credentialID, false)
+    case let passkey as NewKeyPasskey:
+      var prf: ASAuthorizationPublicKeyCredentialPRFRegistrationOutput?
+      if #available(iOS 26.5, *) { prf = passkey.prf }
+      let transports = passkey.transports.map(\.rawValue)
+      let answer = try Self.json(created: passkey, "cross-platform", prf, transports: transports)
+      return (answer, passkey.credentialID, true)
+    default:
+      throw Self.notAPasskey
+    }
   }
 
-  /// A backup passkey on a security key, as `create` gives one. iOS evaluates a key's PRF from 26.4
-  /// on.
-  private func createOnSecurityKey(
-    userName: String, userHandle: Data, excluding signUp: Data, for request: PasskeyRequest
-  ) async throws -> (answer: String, credential: Data)? {
-    let passkey: NewKeyPasskey? = try await performNeedingPasscode {
-      let provider = ASAuthorizationSecurityKeyPublicKeyCredentialProvider(
-        relyingPartyIdentifier: request.rpId)
-      let registration = provider.createCredentialRegistrationRequest(
-        challenge: Self.challenge(), displayName: userName, name: userName, userID: userHandle)
-      // The account verifies a P-256 key alone.
-      registration.credentialParameters = [.init(algorithm: .ES256)]
-      registration.excludedCredentials = [Self.onKey(signUp)]
-      // A key with no room left for a discoverable passkey still makes one.
-      registration.residentKeyPreference = .preferred
-      registration.userVerificationPreference = .required
-      if #available(iOS 26.4, *) { registration.prf = .inputValues(Self.salts(of: request)) }
-      return registration
-    }
-    guard let passkey else { return nil }
-    var prf: ASAuthorizationPublicKeyCredentialPRFRegistrationOutput?
-    if #available(iOS 26.4, *) { prf = passkey.prf }
-    let transports = passkey.transports.map(\.rawValue)
-    let answer = try Self.json(created: passkey, "cross-platform", prf, transports: transports)
-    return (answer, passkey.credentialID)
-  }
-
-  /// The PRF of `credential`, a passkey just created whose creation gave none, as the page's
-  /// `PasskeyAssertion`, or nil when the user dismissed the sheet. Only `PasskeyCreator` may ask.
+  /// The PRF of `credential`, a passkey just created whose creation gave none, on this phone or on
+  /// a security key, as the page's `PasskeyAssertion`, or nil when the user dismissed the sheet.
+  /// Only `PasskeyCreator` may ask.
   func read(
     _ credential: Data, onSecurityKey: Bool, for request: PasskeyRequest
   ) async throws -> String? {
-    if onSecurityKey { return try await readOnSecurityKey(credential, for: request) }
-    let passkey: Passkey? = try await perform {
-      let assertion = Self.assertion(for: request, over: Self.challenge())
-      assertion.allowedCredentials = [
-        ASAuthorizationPlatformPublicKeyCredentialDescriptor(credentialID: credential)
+    let answered = try await perform {
+      [
+        Self.only(
+          credential, onSecurityKey: onSecurityKey, for: request, over: Self.challenge(), prf: true)
       ]
-      assertion.prf = .inputValues(Self.salts(of: request))
-      return assertion
     }
-    guard let passkey else { return nil }
-    return try Self.json(passkey, Self.attachment(passkey.attachment), passkey.prf)
+    return try Self.asserted(answered)?.answer
   }
 
-  /// The PRF of `credential`, a backup passkey just created on a security key, as `read` gives it.
-  private func readOnSecurityKey(
-    _ credential: Data, for request: PasskeyRequest
-  ) async throws -> String? {
-    let passkey: KeyPasskey? = try await perform {
-      let provider = ASAuthorizationSecurityKeyPublicKeyCredentialProvider(
-        relyingPartyIdentifier: request.rpId)
-      let assertion = provider.createCredentialAssertionRequest(challenge: Self.challenge())
-      assertion.allowedCredentials = [Self.onKey(credential)]
-      assertion.userVerificationPreference = .required
-      if #available(iOS 26.4, *) { assertion.prf = .inputValues(Self.salts(of: request)) }
-      return assertion
-    }
-    guard let passkey else { return nil }
-    var prf: ASAuthorizationPublicKeyCredentialPRFAssertionOutput?
-    if #available(iOS 26.4, *) { prf = passkey.prf }
-    return try Self.json(passkey, "cross-platform", prf)
-  }
-
-  /// `credential`'s signature over a transaction's hash, as the page's `PasskeySignature`, or
-  /// nil when the user dismissed the sheet. Only `PaymentSigner` may ask.
+  /// `credential`'s signature over a transaction's hash, from a security key when `onSecurityKey`,
+  /// as the page's `PasskeySignature`, or nil when the user dismissed the sheet. Only
+  /// `PaymentSigner` may ask.
   func sign(
-    _ hash: Data, with credential: Data, for request: PasskeyRequest
+    _ hash: Data, with credential: Data, onSecurityKey: Bool, for request: PasskeyRequest
   ) async throws -> String? {
-    let passkey: Passkey? = try await perform {
-      let assertion = Self.assertion(for: request, over: hash)
-      assertion.allowedCredentials = [
-        ASAuthorizationPlatformPublicKeyCredentialDescriptor(credentialID: credential)
-      ]
-      return assertion
+    let answered = try await perform {
+      [Self.only(credential, onSecurityKey: onSecurityKey, for: request, over: hash, prf: false)]
     }
-    guard let passkey else { return nil }
+    guard let answered else { return nil }
+    guard let passkey = answered as? any ASAuthorizationPublicKeyCredentialAssertion else {
+      throw Self.notAPasskey
+    }
     return try Self.text(Self.signature(of: passkey))
   }
 
@@ -205,11 +177,11 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
     return (error as? LAError)?.code == .passcodeNotSet
   }
 
-  /// The answer to the request `make` builds, as `perform` gives it. A failure on a phone with no
+  /// The answer to the requests `make` builds, as `perform` gives it. A failure on a phone with no
   /// passcode is the refusal for it: the check before the sheet and the sheet itself can disagree.
-  private func performNeedingPasscode<Answer: ASAuthorizationCredential>(
-    _ make: () -> ASAuthorizationRequest
-  ) async throws -> Answer? {
+  private func performNeedingPasscode(
+    _ make: () -> [ASAuthorizationRequest]
+  ) async throws -> ASAuthorizationCredential? {
     do {
       return try await perform(make)
     } catch {
@@ -242,9 +214,66 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
     ]
   }
 
-  /// `credential` on a security key, over whichever way the phone reaches one.
-  private static func onKey(_ credential: Data) -> KeyDescriptor {
-    .init(credentialID: credential, transports: KeyDescriptor.Transport.allSupported)
+  /// A new passkey on a security key. iOS gives a key's PRF as other devices do from 26.5 on: 26.4
+  /// gave it still encrypted (WebKit bug 311099), a value that opens the account on that iPhone
+  /// alone. A backup's passkey excludes the sign-up passkey's key, and a key with no room left for
+  /// a discoverable passkey still makes one.
+  private static func keyRegistration(
+    userName: String, userHandle: Data, for request: PasskeyRequest, excluding signUp: Data?
+  ) -> ASAuthorizationSecurityKeyPublicKeyCredentialRegistrationRequest {
+    let provider = ASAuthorizationSecurityKeyPublicKeyCredentialProvider(
+      relyingPartyIdentifier: request.rpId)
+    let registration = provider.createCredentialRegistrationRequest(
+      challenge: challenge(), displayName: userName, name: userName, userID: userHandle)
+    // The account verifies a P-256 key alone.
+    registration.credentialParameters = [.init(algorithm: .ES256)]
+    registration.residentKeyPreference = .required
+    if let signUp {
+      registration.excludedCredentials = [
+        KeyDescriptor(credentialID: signUp, transports: KeyDescriptor.Transport.allSupported)
+      ]
+      registration.residentKeyPreference = .preferred
+    }
+    registration.userVerificationPreference = .required
+    if #available(iOS 26.5, *) { registration.prf = .inputValues(salts(of: request)) }
+    return registration
+  }
+
+  /// A request for `credential` alone, over `challenge`: of a security key when `onSecurityKey`,
+  /// else of this phone. With `prf`, it carries the wallet's salts, which a key takes from iOS 26.5
+  /// on.
+  private static func only(
+    _ credential: Data, onSecurityKey: Bool, for request: PasskeyRequest, over challenge: Data,
+    prf: Bool
+  ) -> ASAuthorizationRequest {
+    if onSecurityKey {
+      let key = keyAssertion(for: request, over: challenge, allowing: credential)
+      if prf, #available(iOS 26.5, *) { key.prf = .inputValues(salts(of: request)) }
+      return key
+    }
+    let phone = assertion(for: request, over: challenge)
+    phone.allowedCredentials = [
+      ASAuthorizationPlatformPublicKeyCredentialDescriptor(credentialID: credential)
+    ]
+    if prf { phone.prf = .inputValues(salts(of: request)) }
+    return phone
+  }
+
+  /// A security key's assertion over `challenge`, of `credential` alone when one is named.
+  private static func keyAssertion(
+    for request: PasskeyRequest, over challenge: Data, allowing credential: Data?
+  ) -> ASAuthorizationSecurityKeyPublicKeyCredentialAssertionRequest {
+    let provider = ASAuthorizationSecurityKeyPublicKeyCredentialProvider(
+      relyingPartyIdentifier: request.rpId)
+    let assertion = provider.createCredentialAssertionRequest(challenge: challenge)
+    if let credential {
+      // Over whichever way the phone reaches a key.
+      assertion.allowedCredentials = [
+        KeyDescriptor(credentialID: credential, transports: KeyDescriptor.Transport.allSupported)
+      ]
+    }
+    assertion.userVerificationPreference = .required
+    return assertion
   }
 
   private static func assertion(
@@ -259,12 +288,12 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
     return assertion
   }
 
-  /// The answer to the request `make` builds, as `performOnce` gives it, asked once more with a
-  /// new request when iOS has not verified the passkey domain for the app (`PasskeyRetry`).
-  /// Throws `PasskeyUnverifiedException` when iOS fails both that way.
-  private func perform<Answer: ASAuthorizationCredential>(
-    _ make: () -> ASAuthorizationRequest
-  ) async throws -> Answer? {
+  /// The answer to the requests `make` builds, as `performOnce` gives it, asked once more with new
+  /// requests when iOS has not verified the passkey domain for the app (`PasskeyRetry`). Throws
+  /// `PasskeyUnverifiedException` when iOS fails both that way.
+  private func perform(
+    _ make: () -> [ASAuthorizationRequest]
+  ) async throws -> ASAuthorizationCredential? {
     do {
       return try await PasskeyRetry().ask(
         { try await self.performOnce(make()) }, unverified: Self.unverified,
@@ -285,25 +314,25 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
     }
   }
 
-  private func performOnce<Answer: ASAuthorizationCredential>(
-    _ request: ASAuthorizationRequest
-  ) async throws -> Answer? {
-    let controller = ASAuthorizationController(authorizationRequests: [request])
+  /// The answer to one of `requests`, which iOS offers in one sheet, or nil when the user dismissed
+  /// it.
+  private func performOnce(
+    _ requests: [ASAuthorizationRequest]
+  ) async throws -> ASAuthorizationCredential? {
+    let controller = ASAuthorizationController(authorizationRequests: requests)
     controller.delegate = self
     controller.presentationContextProvider = self
     self.controller = controller
-    let credential: ASAuthorizationCredential? = try await withCheckedThrowingContinuation {
-      continuation in
+    return try await withCheckedThrowingContinuation { continuation in
       answered = continuation
       controller.performRequests()
     }
-    guard let credential else { return nil }
-    guard let answer = credential as? Answer else {
-      throw Exception(
-        name: "WalletEnginePasskeyAnswer",
-        description: "iOS answered with something other than a passkey.")
-    }
-    return answer
+  }
+
+  private static var notAPasskey: Exception {
+    Exception(
+      name: "WalletEnginePasskeyAnswer",
+      description: "iOS answered with something other than a passkey.")
   }
 
   func authorizationController(
@@ -328,6 +357,22 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
     controller = nil
     answered?.resume(with: result)
     answered = nil
+  }
+
+  /// An assertion's answer, from this phone or from a security key, as `ask` gives it.
+  private static func asserted(_ credential: ASAuthorizationCredential?) throws -> Asked? {
+    guard let credential else { return nil }
+    switch credential {
+    case let passkey as Passkey:
+      let answer = try json(passkey, attachment(passkey.attachment), passkey.prf)
+      return (answer, passkey.credentialID, false)
+    case let passkey as KeyPasskey:
+      var prf: ASAuthorizationPublicKeyCredentialPRFAssertionOutput?
+      if #available(iOS 26.5, *) { prf = passkey.prf }
+      return (try json(passkey, "cross-platform", prf), passkey.credentialID, true)
+    default:
+      throw notAPasskey
+    }
   }
 
   /// The page's `PasskeyAssertion`: bytes as hex, and the credential id as base64url.

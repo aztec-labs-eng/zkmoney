@@ -40,3 +40,8 @@ export const Expanded: Story = {
 export const Only: Story = {
   args: { ...WithChange.args, onChange: undefined },
 }
+
+/** The side a move leaves: a plain hairline, no ring. */
+export const Plain: Story = {
+  args: { ...WithChange.args, ring: false },
+}
