@@ -96,6 +96,7 @@ export async function createCard(
       currentContractClassId: instance.currentContractClassId.toString(),
       originalContractClassId: instance.originalContractClassId.toString(),
       initializationHash: instance.initializationHash.toString(),
+      immutablesHash: instance.immutablesHash.toString(),
       publicKeys: instance.publicKeys.toString(),
     }),
     keep: opts.keep,
