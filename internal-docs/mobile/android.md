@@ -66,6 +66,7 @@ These have not run on an Android phone:
 - **The PRF read**, which runs only when a creation gives no PRF outputs. The person then confirms a second time.
 - **A sign-up and a payment with the new passkey.**
 - **A passkey on a security key**: its creation, its read, a sign-in and a payment.
+- **A backup passkey**, in another manager or on a security key, and the `excluded` refusal of a manager or key that holds the sign-up passkey.
 
 A failed creation leaves the passkey on the phone, where the person deletes it in their passkey provider, such as Google Password Manager. passkey-web's phone route refuses a new passkey whose answer names no attachment, and that passkey stays on the phone too.
 
