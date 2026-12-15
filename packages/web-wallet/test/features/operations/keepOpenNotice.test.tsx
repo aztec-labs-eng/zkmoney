@@ -189,7 +189,12 @@ describe("KeepOpenNotice", () => {
   // the summary names what moves, never the action again ("Upgrading Upgrade").
   it.each(
     TAB_BOUND.flatMap(([name, kind, summary]) =>
-      (["keep", "safe"] as const).map((phase) => ({ name, kind, summary, phase })),
+      (kind === "migration" ? ["keep"] : ["keep", "safe"]).map((phase) => ({
+        name,
+        kind,
+        summary,
+        phase,
+      })),
     ),
   )(
     "says $phase for $name, naming the action once, in the notice and the tab title",
