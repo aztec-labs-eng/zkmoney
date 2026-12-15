@@ -264,7 +264,9 @@ async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends
     }
   }
   // A burn this device saw land that the node does not list yet is read on a later pass.
-  if (landed.some((m) => m.rail === routes.rail && !known.has(lower(m.nonce)))) result.unread = true
+  const served = (m: MoveRecord) => vaultSwapped.some(({ holding }) => holding.id === m.holdingId)
+  if (landed.some((m) => m.rail === routes.rail && served(m) && !known.has(lower(m.nonce))))
+    result.unread = true
   await rebindRail(deps, routes, vaultSwapped, head, signal)
   return result
 }

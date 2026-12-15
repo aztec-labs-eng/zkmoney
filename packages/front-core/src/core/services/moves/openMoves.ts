@@ -258,14 +258,18 @@ function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> 
       into && routes.read(into.holding),
     ])
     const to = into && intoRoute && { ...into, route: intoRoute }
-    const [quote, scanFrom] = await Promise.all([
+    const [fresh, scanFrom] = await Promise.all([
       to ? to.vaultSwaps.quote(route, to.route, amount) : routes.quote(route, direction, amount),
       routes.head(),
     ])
-    if (reviewed && quote.conversionOut < reviewed.conversionOut) {
+    const requote =
+      routes.requote ??
+      ((held: MoveQuote, now: Q) => (now.conversionOut < held.conversionOut ? undefined : now))
+    const quote = reviewed ? requote(reviewed, fresh) : fresh
+    if (!quote) {
       throw new WalletError(
         "move.quoteChanged",
-        `${quote.conversionOut} < ${reviewed.conversionOut}`,
+        `${fresh.conversionOut} < ${reviewed?.conversionOut}`,
       )
     }
     const nonce = bytesToHex(crypto.getRandomValues(new Uint8Array(32)))

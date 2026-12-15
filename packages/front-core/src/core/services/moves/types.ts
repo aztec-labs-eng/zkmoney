@@ -86,7 +86,7 @@ export interface FoundRelease extends L1Log {
 /**
  * `ran`: the route ran on what the move's release paid, and its `deposit` into the destination
  * portal is the move's; the vault took in, moving in, or paid out, moving out, `assets` of its
- * asset. `recovered`: `token` went back to `to`.
+ * asset. A spot asset's trade has no vault: its `assets` is what its deposit landed. `recovered`: `token` went back to `to`.
  */
 export type MoveOutcome =
   | { kind: "ran"; assets: bigint; deposit: FoundDeposit }
@@ -152,6 +152,12 @@ export interface MoveRoutes<
   quote: (route: R, direction: MoveDirection, amount: bigint) => Promise<Q>
   /** The burn `quote` priced. */
   build: (route: R, args: MoveArgs, quote: Q) => BuiltBurn<H["rail"]>
+  /**
+   * The quote a burn is built with when the person reviewed `reviewed` and the route now prices
+   * `fresh`; undefined when what they reviewed no longer holds. Without it, a burn is built with
+   * `fresh` unless its conversion returns less than `reviewed`'s.
+   */
+  requote?: (reviewed: MoveQuote, fresh: Q) => Q | undefined
   /** What the route's portal deposit commits to: it opens to `secret` and `recipient`. */
   commitment: (secret: Fr, recipient: AztecAddress) => Promise<Hex>
   /**
