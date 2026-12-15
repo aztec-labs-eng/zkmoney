@@ -1,4 +1,4 @@
-import { useMemo } from "react"
+import { useMemo, type ReactNode } from "react"
 import { Spinner } from "@obsidion/web-ds"
 import { encode } from "uqr"
 
@@ -39,6 +39,7 @@ function inFinder(x: number, y: number, n: number): boolean {
 export function StyledQr({
   value,
   icon,
+  mark,
   size = 128,
   label,
   busy = false,
@@ -46,14 +47,17 @@ export function StyledQr({
   value: string
   /** An image for the center; raises the error correction so the covered modules are spare. */
   icon?: string
+  /** In place of `icon`, an element laid over the center, such as the zk.money tile. */
+  mark?: ReactNode
   /** A spinner in the center's place, drawn over the code so the compositor animates it. */
   busy?: boolean
   size?: number
   label?: string
 }) {
+  const centered = !!icon || !!mark
   const svg = useMemo(() => {
-    const { data, size: n } = encode(value, { ecc: icon ? "H" : "M", border: 0 })
-    const logo = icon ? Math.round(n * LOGO_SHARE) : 0
+    const { data, size: n } = encode(value, { ecc: centered ? "H" : "M", border: 0 })
+    const logo = centered ? Math.round(n * LOGO_SHARE) : 0
     const logoStart = Math.floor((n - logo) / 2)
     const inLogo = (x: number, y: number) =>
       logo > 0 && x >= logoStart && x < logoStart + logo && y >= logoStart && y < logoStart + logo
@@ -64,18 +68,18 @@ export function StyledQr({
         dots += `<circle cx="${x + 0.5}" cy="${y + 0.5}" r="0.44" fill="${DARK}"/>`
       }
     }
-    const art = icon
+    const art = centered
       ? `<rect x="${logoStart}" y="${logoStart}" width="${logo}" height="${logo}" rx="${
           logo / 2
         }" fill="#fff"/>` +
-        (busy
+        (busy || !icon
           ? ""
           : `<image href="${icon}" x="${logoStart + 0.5}" y="${logoStart + 0.5}" width="${
               logo - 1
             }" height="${logo - 1}"/>`)
       : ""
     return { n, body: finders(n) + dots + art }
-  }, [value, icon, busy])
+  }, [value, icon, busy, centered])
   const code = (
     <svg
       viewBox={`0 0 ${svg.n} ${svg.n}`}
@@ -88,7 +92,14 @@ export function StyledQr({
       dangerouslySetInnerHTML={{ __html: svg.body }}
     />
   )
-  if (!busy || !icon) return code
+  if (mark && !busy)
+    return (
+      <span className="ww-qr-mark">
+        {code}
+        <span className="ww-qr-mark__center">{mark}</span>
+      </span>
+    )
+  if (!busy || !centered) return code
   return (
     <span className="ww-qr-busy">
       {code}

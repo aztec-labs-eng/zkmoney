@@ -132,7 +132,6 @@ export const components = {
   SheetCard: { web: "SheetCard" },
   SheetDragHandle: { web: "SheetDragHandle" },
   SheetHead: { native: "SheetHead" },
-  SheetLink: { web: "SheetLink" },
   SheetShell: { web: "SheetShell" },
   SheetSurface: { web: "SheetSurface" },
   Shimmer: { web: "Shimmer", native: "Shimmer" },

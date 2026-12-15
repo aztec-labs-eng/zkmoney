@@ -1,4 +1,4 @@
-import { ProtectionLevelText, RowChevron, SettingsRow, StatusBadge } from "@obsidion/web-ds"
+import { MenuListRow, ProtectionLevelText, StatusBadge } from "@obsidion/web-ds"
 import { selectAddBadge } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { fmt } from "../../../lib/fmt"
 import { useBackupRotation } from "@obsidion/wallet-features/flows/backupPasskey/useBackupRotations"
@@ -19,24 +19,21 @@ export function PasskeysRow({ onClick }: { onClick: () => void }) {
       : undefined
 
   return (
-    <SettingsRow
+    <MenuListRow
       icon="passkey"
-      label={copy.label}
-      description={synced}
+      title={copy.label}
+      subtitle={
+        synced ??
+        (!addBadge && protection?.row === "level" ? (
+          <ProtectionLevelText level={protection.level}>
+            {fmt(copy.passkeysProtection, { level: levels[protection.level] })}
+          </ProtectionLevelText>
+        ) : undefined)
+      }
+      wrap
       onClick={onClick}
-      trailing={
-        <>
-          {addBadge ? (
-            <StatusBadge label={copy.addBadge[addBadge]} badgeStyle="pending" />
-          ) : (
-            protection?.row === "level" && (
-              <ProtectionLevelText level={protection.level}>
-                {fmt(copy.passkeysProtection, { level: levels[protection.level] })}
-              </ProtectionLevelText>
-            )
-          )}
-          <RowChevron />
-        </>
+      value={
+        addBadge ? <StatusBadge label={copy.addBadge[addBadge]} badgeStyle="pending" /> : undefined
       }
     />
   )
