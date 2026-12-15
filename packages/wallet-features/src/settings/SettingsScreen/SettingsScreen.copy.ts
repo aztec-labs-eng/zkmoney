@@ -8,7 +8,6 @@ export default {
   general: "General",
   security: "Security",
   paymentRequests: "Requests",
-  newBadge: "New",
   others: "Others",
   socials: "Socials",
   advanced: "Advanced",
