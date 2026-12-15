@@ -4,7 +4,7 @@ title: Local patches to dependencies
 
 # Local patches to dependencies
 
-The workspace patches five dependencies through pnpm (`pnpm.patchedDependencies` in the root
+The workspace patches four dependencies through pnpm (`pnpm.patchedDependencies` in the root
 `package.json`, the diffs under `patches/`). Patching `@aztec-labs/*` is the exception the
 [boundary rule (CLAUDE.md)](../../CLAUDE.md#dont-copy-oxideaztec-logic-to-work-around-a-boundary)
 allows only with a rationale, an upstream issue or fix, a test that fails when the patch stops
@@ -15,20 +15,12 @@ named below fail until it is redone or removed. Patches that exist for tests cha
 a test-only switch is set or proving is off, so the shipped wallet, which proves, behaves as the
 unpatched package does. The PXE's expiration rule is the exception, as its section says.
 
-## `@aztec-labs/aztec@6.0.0`
+## `@aztec-labs/aztec@6.2.0`
 
 The deployment planner (`planDeployment`) has a page of its own:
 [Aztec deploy-plan patch](./aztec-deploy-plan-patch.md).
 
-## `@aztec-labs/pxe@6.0.0`
-
-### Self-sends are only sends to the sender itself
-
-- **What**: `PrivateExecutionOracle` treats an unconstrained delivery as a self-send only when the
-  recipient is the sender. Unpatched, a send to any other account in the same PXE counts as one.
-- **Why**: a high-priority fix that cannot wait for the next PXE release (#3212).
-- **Upstream**: [aztec-node#602](https://github.com/aztec-labs-eng/aztec-node/pull/602).
-- **Removal**: drop the hunk when the pinned PXE release includes #602.
+## `@aztec-labs/pxe@6.2.0`
 
 ### Kernelless proving when proving is off
 
@@ -53,7 +45,7 @@ The deployment planner (`planDeployment`) has a page of its own:
 - **Owner and removal**: nventuro, through the upstream issue. Drop the hunks when the PXE proves
   kernelless with proving off and its simulator takes the expiration as the kernels do.
 
-## `@aztec-labs/kv-store@6.0.0`
+## `@aztec-labs/kv-store@6.2.0`
 
 - **What**: with `__KV_SKIP_VALUE_HASH` set, the OPFS store's map, singleton and array rows skip
   hashing their value. The hash column only keeps those rows unique under the
@@ -67,21 +59,6 @@ The deployment planner (`planDeployment`) has a page of its own:
   nothing for these row kinds.
 - **Owner and removal**: nventuro, through the upstream issue. Drop it when kv-store stops hashing
   these rows.
-
-## `@aztec-labs/sqlite3mc-wasm@6.0.0`
-
-- **What**: the OPFS SAH-pool VFS answers `xCheckReservedLock` with "not locked" instead of always
-  "locked", so SQLite rolls back a hot journal left by a tab that died mid-transaction.
-- **Why**: unpatched, such a database reads as malformed ("data damaged"), which the wallet
-  reports as a corrupt store. The pool opens one connection per database, so "not locked" is
-  correct.
-- **Gate**: none; this is a product fix and ships.
-- **Test**: the claim recovery E2E test (`e2e/onboarding/claim.spec.ts`) fails without it.
-- **Upstream**: fixed in SQLite (forum post b2fbb61642; check-ins 9168a6f1be on trunk and
-  ea1d55e202e6 on branch-3.53), not yet released. [aztec-node#661](https://github.com/aztec-labs-eng/aztec-node/issues/661), item 4, asks Aztec to rebuild
-  sqlite3mc-wasm on a SQLite release with the fix.
-- **Owner and removal**: nventuro, through the upstream issue. Drop it when the pinned `@aztec-labs/sqlite3mc-wasm` is built on a SQLite
-  release that includes those check-ins.
 
 ## `@ethereumjs/vm@10.1.3`
 
@@ -106,7 +83,7 @@ Not a pnpm patch, but the same boundary rule applies, so it is recorded here too
 - **Upstream**: none is possible without a PCR0 migration.
 - **Owner and removal**: ZKM-1807. Delete the copy when an enclave release that migrates PCR0 anyway takes the seed and the in-process start.
 
-## Copies of `@aztec-labs/aztec.js@6.0.0` code
+## Copies of `@aztec-labs/aztec.js@6.2.0` code
 
 Not a patch, but the same boundary rule applies, so the copies are recorded here too.
 

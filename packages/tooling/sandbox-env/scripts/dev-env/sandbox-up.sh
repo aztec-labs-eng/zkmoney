@@ -45,10 +45,10 @@ REPO_ROOT="$(cd "$HERE/../../../../.." && pwd)"
 . "$HERE/lib.sh"
 
 VENDOR_YP="$REPO_ROOT/vendor/oxide/yarn-project"
-# The node, aztec-nargo and @aztec-labs/builder all have to be the repo's pinned SDK version: bindings
-# codegen'd by one @aztec-labs/builder against another's artifacts don't typecheck. Read the pin rather
-# than hardcoding it so a `pnpm bump` can't leave this behind. CI exports AZTEC_VERSION already.
-AZTEC_VERSION="${AZTEC_VERSION:-$(node -p "require('$SANDBOX_ENV_DIR/package.json').dependencies['@aztec-labs/aztec.js'].replace(/^v/, '')")}"
+# The node runs the toolchain that `update-versions` pins, as bootstrap-worktree.sh installs it. CI exports it
+# as AZTEC_VERSION. @aztec-labs/builder follows the JS pin: it has to match the JS packages the bindings import.
+AZTEC_VERSION="${AZTEC_VERSION:-$(grep -o -- '--newVersion v\?[0-9a-zA-Z.-]*' "$REPO_ROOT/package.json" | head -1 | awk '{print $2}' | sed 's/^v//')}"
+BUILDER_VERSION=$(node -p "require('$SANDBOX_ENV_DIR/package.json').dependencies['@aztec-labs/aztec.js'].replace(/^v/, '')")
 AZTEC_BIN_DIR="$HOME/.aztec/versions/$AZTEC_VERSION/bin"
 # anvil and cast where foundryup installs them, as bootstrap-worktree.sh does, so a shell that never
 # sourced its profile finds them too.
@@ -380,11 +380,11 @@ if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/Broadcaster.js" ] || [ "$(cat "$NC_
   # silently link the nightly builder. Both pnpm layouts are candidates — bare, and peer-suffixed.
   builder_dir=""
   for candidate in \
-    "$REPO_ROOT"/node_modules/.pnpm/@aztec-labs+builder@"$AZTEC_VERSION"/node_modules/@aztec-labs/builder \
-    "$REPO_ROOT"/node_modules/.pnpm/@aztec-labs+builder@"$AZTEC_VERSION"_*/node_modules/@aztec-labs/builder; do
+    "$REPO_ROOT"/node_modules/.pnpm/@aztec-labs+builder@"$BUILDER_VERSION"/node_modules/@aztec-labs/builder \
+    "$REPO_ROOT"/node_modules/.pnpm/@aztec-labs+builder@"$BUILDER_VERSION"_*/node_modules/@aztec-labs/builder; do
     [ -d "$candidate" ] && { builder_dir="$candidate"; break; }
   done
-  [ -n "$builder_dir" ] || { echo "@aztec-labs/builder@$AZTEC_VERSION not in the pnpm store — run \`pnpm install\`"; exit 1; }
+  [ -n "$builder_dir" ] || { echo "@aztec-labs/builder@$BUILDER_VERSION not in the pnpm store — run \`pnpm install\`"; exit 1; }
   # `ln -sfn TARGET DIR` when DIR already exists as a directory (oxide's own yarn-installed
   # @aztec-labs/builder) creates DIR/builder instead of replacing DIR. generate-types.sh then keeps
   # running the vendor dest against current nargo artifacts and dies in getStorageLayout.
