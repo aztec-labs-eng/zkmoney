@@ -18,6 +18,7 @@ function composeLauncherConfig(config, metadata) {
         : {
             "/svc/predicate": `https://${hostname}/svc/predicate`,
             "/svc/prices": `https://${hostname}/svc/prices`,
+            "/svc/market": `https://${hostname}/svc/market`,
           },
   }
 }
