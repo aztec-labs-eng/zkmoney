@@ -66,7 +66,7 @@ const RAIL: SipaDeposit = {
   tokenAddress: TOKEN,
   tokenSymbol: "DAI",
   l1ChainId: 11155111,
-  amount: "0",
+  amountAtomic: "0",
   startTime: 1,
 }
 
@@ -419,7 +419,9 @@ describe("a refund submitted in an earlier session", () => {
     expect(railNow()).toMatchObject({ phase: "recoverable" })
     expect(railNow().recoveryTxHash).toBeUndefined()
     balance.mockResolvedValue(5n * DAI)
-    await expect(stores.recovery.prepare(RECORD, "0xnet")).resolves.toMatchObject({ amount: "5" })
+    await expect(stores.recovery.prepare(RECORD, "0xnet")).resolves.toMatchObject({
+      amountAtomic: (5n * DAI).toString(),
+    })
     expect(heal).toHaveBeenCalledWith("0xnet")
   })
 
@@ -512,7 +514,7 @@ describe("a mainnet address funded in a swapped stable", () => {
     await expect(stores.recovery.prepare(record, "0xnet")).resolves.toMatchObject({
       tokenAddress: USDC,
       tokenDecimals: 6,
-      amount: "5",
+      amountAtomic: "5000000",
     })
     await stores.recovery.confirmed(SIPA, USDC, HASH, async () => moved(usdc) as never)
     expect(stores.recovery.refunded(record)).toBe(true)

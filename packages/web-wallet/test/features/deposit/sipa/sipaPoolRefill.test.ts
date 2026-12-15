@@ -40,7 +40,7 @@ describe("sipaPool", () => {
       recoveryAddress: "",
       l1ChainId: 31337,
       networkId: "0xnet",
-      amount: "0",
+      amountAtomic: "0",
       tokenSymbol: "DAI",
       phase: "broadcast",
       startTime: 1,
@@ -77,6 +77,7 @@ describe("sipaPool", () => {
       wallet: fixed("wallet", { node: { getBlock }, networkId: "0xnet" } as never),
       keys: fixed("keys", { recipient: { toString: () => ACCOUNT } } as never),
       discovery: () => fixed("discovery", {} as never),
+      deployments: () => ({ read: async () => [] } as never),
       identity: memoryStore({
         value: { handle: "alice", address: ACCOUNT, claimedAt: 1 },
         loaded: true,

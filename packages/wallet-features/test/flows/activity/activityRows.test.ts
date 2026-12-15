@@ -9,7 +9,7 @@ const deposit = (phase: SipaDeposit["phase"], extra: Partial<SipaDeposit> = {}):
   ({
     sipaAddress: `0x${"11".repeat(20)}`,
     recipientL2Address: `0x${"0a".repeat(32)}`,
-    amount: "18",
+    amountAtomic: (18n * 10n ** 18n).toString(),
     tokenSymbol: "DAI",
     phase,
     startTime: 1,
@@ -17,6 +17,8 @@ const deposit = (phase: SipaDeposit["phase"], extra: Partial<SipaDeposit> = {}):
   } as SipaDeposit)
 
 const ETH = { tokenAddress: "0x0000000000000000000000000000000000000000" } as const
+const ETH_GROSS = "0.123456789"
+const ethAtomic = (123456789n * 10n ** 9n).toString()
 
 describe("depositRowAmount", () => {
   it("credits what landed, a registration's tag price taken off", () => {
@@ -33,7 +35,7 @@ describe("depositRowAmount", () => {
   })
 
   it("shows an ETH deposit's gross, trimmed", () => {
-    const eth = deposit("funded", { ...ETH, amount: "0.123456789" })
+    const eth = deposit("funded", { ...ETH, amountAtomic: ethAtomic })
     expect(depositRowAmount(eth, false)).toBe(depositGrossFigure(eth, "row"))
   })
 })
@@ -41,9 +43,9 @@ describe("depositRowAmount", () => {
 describe("depositGrossFigure", () => {
   it("shows a stable in dollars and ETH in ETH, trimmed only on a row", () => {
     expect(depositGrossFigure(deposit("funded"))).toBe(usdFigure("18"))
-    const eth = deposit("funded", { ...ETH, amount: "0.123456789" })
-    expect(depositGrossFigure(eth)).toContain(eth.amount)
-    expect(depositGrossFigure(eth, "row")).toContain(tokenAmount("0.123456789"))
+    const eth = deposit("funded", { ...ETH, amountAtomic: ethAtomic })
+    expect(depositGrossFigure(eth)).toContain(ETH_GROSS)
+    expect(depositGrossFigure(eth, "row")).toContain(tokenAmount(ETH_GROSS))
     expect(depositGrossFigure(eth, "row")).not.toBe(depositGrossFigure(eth))
   })
 })

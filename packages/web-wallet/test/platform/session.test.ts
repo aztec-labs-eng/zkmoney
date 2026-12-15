@@ -29,8 +29,6 @@ const token = {
   symbol: "USD",
   decimals: 6,
   logo: "",
-  amount: 1,
-  price: 1,
 }
 /** A chain row, keyed by its hash. */
 const chainRow = (txHash: string) => ({
@@ -226,7 +224,6 @@ describe("switchSession", () => {
     await open.requests.add({
       id: "0xreq",
       contactTag: "bob",
-      amount: 1,
       amountAtomic: "1000000",
       tokenDecimals: 6,
       asset: "USD",

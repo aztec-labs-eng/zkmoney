@@ -174,7 +174,7 @@ describe("transactions", () => {
     const row = only({
       transactions: [
         tx("receive", {
-          amountAtomic: parseUnits("3.25", 18).toString(),
+          amountAtomic: parseUnits("3.25", 18),
           from: "alice",
           memo: "rent",
         }),
@@ -548,7 +548,7 @@ describe("a 6-decimal token", () => {
       ...EMPTY,
       walletToken: USDC,
       transactions: [
-        tx("send", { token: { ...TOKEN, symbol: "", decimals: 6 }, amountAtomic: "2500000" }),
+        tx("send", { token: { ...TOKEN, symbol: "", decimals: 6 }, amountAtomic: 2_500_000n }),
       ],
       items: [
         deposit({

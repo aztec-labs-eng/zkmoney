@@ -69,6 +69,9 @@ export type AnalyticsEvent =
   | "withdrawal_self_finalized"
   | "withdrawal_swap_executed"
   | "withdrawal_swap_recovered"
+  // ── Savings (wallet-features flows/savings/moveReports.ts) ── One per move into or out of
+  // Savings this device made, once it landed: its `direction` and `vault`, never an amount.
+  | "savings_move_completed"
   // ── SIPA deposit funnel (ULT-502) ── `deposit_address_shown` fires when an address becomes
   // visible (`pooled` separates a landed pool entry from an address still publishing); the resolve
   // pair times the address's resolve and the publish pair the sponsored broadcast behind it. Stage
@@ -206,8 +209,7 @@ export const appVersion = (import.meta.env.VITE_APP_VERSION as string | undefine
  * wallet count) are spelled out under the Settings toggle and on the docs privacy page. Paylink events
  * carry amount ranges and a hashed link identifier, so no copy may promise that amounts are never sent.
  */
-export const ANALYTICS_CONSENT_COPY =
-  "Help us to improve this product by sharing anonymous usage data."
+export const ANALYTICS_CONSENT_COPY = "Help us improve zk.money by sharing usage data."
 
 /** Coarse breakpoint bucket stamped on every event — mobile/tablet/desktop split, nothing finer. */
 export function viewportBucket(): "sm" | "md" | "lg" {

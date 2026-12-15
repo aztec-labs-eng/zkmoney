@@ -55,7 +55,7 @@ export function UpgradeRunDetailModal({
 }) {
   const total = upgradeRunValue(run, pricing)
   const figure = (amount: bigint | undefined) =>
-    amount === undefined ? "—" : usdFigure(formatUnits(amount, DEFAULT_DECIMALS))
+    amount === undefined ? "--" : usdFigure(formatUnits(amount, DEFAULT_DECIMALS))
   return (
     <Modal
       variant="create"
@@ -68,7 +68,7 @@ export function UpgradeRunDetailModal({
       </span>
       <div className="ww-sheet__title">
         <GradientText size={32} weight={700}>
-          {total === undefined ? "—" : `+${figure(total)}`}
+          {total === undefined ? "--" : `+${figure(total)}`}
         </GradientText>
         <small>
           {title} · {whenLabel(run.time, now)}

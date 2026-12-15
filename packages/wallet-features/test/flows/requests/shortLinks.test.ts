@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest"
 import { shortLinks } from "../../../src/flows/requests/shortLinks"
 
 const BYTES = new Uint8Array([1, 2, 3])
+/** An any-amount request. */
+const ANY = { atomic: 0n, decimals: 18 }
 
 /** The part over an announce the case lands or fails, recording each announce and save. */
 function links() {
@@ -35,10 +37,10 @@ describe("shortLinks", () => {
     const { part, announced, saved, land } = links()
     const { key } = part.of("r1").get()
     expect(part.of("r1").get()).toEqual({ key, status: "idle" })
-    const published = part.publish("r1", BYTES, 0)
+    const published = part.publish("r1", BYTES, ANY)
     land()
     await published
-    await part.publish("r1", BYTES, 0)
+    await part.publish("r1", BYTES, ANY)
     expect(part.of("r1").get()).toEqual({ key, status: "ready" })
     expect(announced).toEqual([key])
     expect(saved).toEqual([key])
@@ -47,13 +49,13 @@ describe("shortLinks", () => {
   it("a failed announce leaves a fresh key, which the next hand-out publishes", async () => {
     const { part, announced, saved, land, fail } = links()
     const { key } = part.of("r1").get()
-    const failed = part.publish("r1", BYTES, 0)
+    const failed = part.publish("r1", BYTES, ANY)
     fail(new Error("rejected"))
     await failed
     const fresh = part.of("r1").get()
     expect(fresh.status).toBe("failed")
     expect(fresh.key).not.toEqual(key)
-    const retried = part.publish("r1", BYTES, 0)
+    const retried = part.publish("r1", BYTES, ANY)
     land()
     await retried
     expect(announced).toEqual([key, fresh.key])

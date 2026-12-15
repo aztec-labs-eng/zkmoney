@@ -302,7 +302,7 @@ resource "aws_cloudfront_distribution" "this" {
     origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id
     response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
 
-    # The gate covers proxy paths except the two public metrics POST routes on the wallet alias.
+    # The gate covers proxy paths except the public POST routes and the price GETs on the wallet alias.
     function_association {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.viewer_request.arn

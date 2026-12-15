@@ -1,8 +1,7 @@
 import type { ReactNode } from "react"
 import { Modal } from "../parts/Modal"
-import { GradientText } from "@obsidion/web-ds"
+import { GradientText, Icon } from "@obsidion/web-ds"
 import { CornerButton } from "../parts/flow/CornerButton/CornerButton"
-import walletLineIcon from "../../assets/deposit/wallet-line.svg"
 import { shortL1Addr } from "../parts/format"
 import { GradientQrCard } from "../parts/GradientQrCard"
 
@@ -32,7 +31,7 @@ export function DepositQrSheet({
         <CornerButton kind="close" onClick={onClose} />
       </div>
       <span className="ww-deposit__connect-icon ww-deposit-warning__icon">
-        <img src={walletLineIcon} alt="" width={32} height={29} />
+        <Icon name="wallet" size={32} color="#fff" />
       </span>
       <GradientText size={24} weight={700}>
         {title}

@@ -1,7 +1,6 @@
 // @vitest-environment node
 // A claim that restarts a refunded registration, or replaces one nothing reached, at the earned price.
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { formatUnits } from "viem"
 import {
   broadcastJob,
   canManualRegistrationSweep,
@@ -99,7 +98,7 @@ beforeEach(async () => {
     messageSecret: HASH,
     recoveryAddress: OWNER,
     recipientHash: HASH,
-    amount: formatUnits(REFUND, 18),
+    amountAtomic: REFUND.toString(),
     recoveryTxHash: HASH,
     startTime: 1,
   })
@@ -228,7 +227,7 @@ describe("a restart from a refund", () => {
       earnedExpected: true,
     })
     // The rail starts the address over: the old recovery is evidence, not the new deposit's state.
-    expect(viewedSipaDeposit(OLD)).toMatchObject({ phase: "broadcast", amount: "0" })
+    expect(viewedSipaDeposit(OLD)).toMatchObject({ phase: "broadcast", amountAtomic: "0" })
     expect(viewedSipaDeposit(OLD)?.recoveryTxHash).toBeUndefined()
     // Once the rail reads it empty, the resumed registration asks again.
     await holdAtSipa(OLD, 0n)
