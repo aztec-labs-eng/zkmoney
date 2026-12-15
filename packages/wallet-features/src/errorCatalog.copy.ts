@@ -20,6 +20,12 @@ export default {
   "account.firstPasskeyRequired": "Use your first passkey to approve this change",
   "passkey.signerKeyMismatch":
     "This passkey doesn't match the one this browser saved for it. Clear this site's data and sign in again.",
+  // Proposed: card errors.
+  "card.unavailable": "This isn't available yet.",
+  "card.refused": "The card service couldn't do this right now. Try again later.",
+  "card.unbound": "Your card session ended. Unlock the card tab to continue.",
+  "card.apiFailed": "The card service didn't answer. Try again.",
+  "card.vaultUnavailable": "The card vault isn't available on this network yet.",
   "tx.overGasLimit": "The network can't process this payment, so nothing was sent.",
   "withdrawal.interrupted":
     "This withdrawal was interrupted before it finished. The amount is still in your balance.",
