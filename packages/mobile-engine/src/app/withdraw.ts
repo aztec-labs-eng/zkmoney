@@ -1,9 +1,11 @@
-// What a withdrawal to an address costs and delivers, before the person confirms it.
-import { bestEffort, WalletError } from "@obsidion/core/errors"
+// What a withdrawal to an address costs and delivers, and the web's events around its send.
+import { bestEffort, bestEffortSync, WalletError } from "@obsidion/core/errors"
 import {
   ACTIVE_SOURCE,
+  amountBucket,
   isEtherfiCash,
   isEtherfiContact,
+  lapTimer,
   routeFee,
   withdrawalExecutor,
   within,
@@ -12,13 +14,14 @@ import {
   type ExecutorReads,
   type Loaded,
   type PageChainCore,
+  type PlatformTelemetry,
   type QueryEntry,
   type ReadonlyStore,
   type SwapKey,
   type SwapQuote,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
-import { withdrawalsTo } from "@obsidion/wallet-features/withdraw/addressFacts"
+import { withdrawalsTo } from "@obsidion/wallet-features/addressFacts"
 import { ETHERFI_RECEIVE_ASSETS } from "@obsidion/wallet-features/withdraw/etherfi"
 import { withdrawalReceiveAssets } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import type { SwapCommit } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
@@ -173,4 +176,31 @@ export async function withdrawalSwap(
   const swap = await reads.arrival(recipient, amountAtomic, coin)
   if (!swap) throw new WalletError("withdraw.swapFeeUnavailable", coin)
   return swap
+}
+
+/**
+ * Runs `send` between the web's withdraw funnel events, as the web's withdraw screen sends them:
+ * `withdraw_confirmed` as the person confirms, and `withdraw_submitted` once the burn is sent. A
+ * send that fails or that the person cancels reports no submit. A report that throws stops no
+ * withdrawal, and never fails one whose burn went out.
+ */
+export async function reportedWithdrawal(
+  telemetry: Pick<PlatformTelemetry, "event">,
+  now: () => number,
+  send: () => Promise<WithdrawalRecord>,
+): Promise<WithdrawalRecord> {
+  bestEffortSync("unknown", () => telemetry.event("withdraw_confirmed"), undefined)
+  const elapsed = lapTimer(now)
+  const record = await send()
+  bestEffortSync(
+    "unknown",
+    () =>
+      telemetry.event("withdraw_submitted", {
+        // Only a mined burn's duration spans the confirm to the mine.
+        duration_ms: record.phase === "submitting" ? undefined : elapsed(),
+        amount_bucket: amountBucket(BigInt(record.rawAmount ?? 0), record.tokenDecimals),
+      }),
+    undefined,
+  )
+  return record
 }

@@ -6,8 +6,7 @@
 import { WalletError } from "@obsidion/core/errors"
 import type { Holding } from "@obsidion/core/oxide"
 import {
-  TransferEventScanner,
-  bestEffort,
+  transferEvents,
   bridgeInRebuild,
   oneKeyBalances,
   bridgeInTracker,
@@ -18,6 +17,8 @@ import {
   createXmtpCatchUp,
   backupAddEndingReports,
   claimReversalReports,
+  reorgReports,
+  REORGED,
   derived,
   ensContactNames,
   linkStatuses,
@@ -28,8 +29,8 @@ import {
   mergedRows,
   newLinkVouchers,
   notificationStamps,
-  recordReorgOutcome,
   oldVersionWithdrawalTask,
+  incomingRequestTrim,
   payerApprovals,
   previousAccountFind,
   previousAccountHistory,
@@ -164,6 +165,7 @@ import {
   type WithdrawAuth,
 } from "./withdraw/withdrawGateway"
 import { withdrawReports } from "./withdraw/withdrawReports"
+import { moveReports } from "./savings/moveReports"
 import { backupReports } from "./backupPasskey/backupReports"
 import { walletOpenedReport } from "./identity/walletOpenedReport"
 import { createContactsByL2 } from "./contacts/inboxPorts"
@@ -245,6 +247,7 @@ function views(
       }),
     ),
     legacy: session.deps.database,
+    milestones,
   })
   const base = feedBase(
     requests,
@@ -541,6 +544,7 @@ export function sessionFront(
         claims: session.owedClaims,
         telemetry: page.platform.telemetry,
       }),
+      moveReports({ moves: session.moves, telemetry: page.platform.telemetry, now: page.now }),
       ...(session.backupRotations && session.backupFunnel
         ? [
             backupReports({
@@ -555,6 +559,12 @@ export function sessionFront(
     ...tagged("notifications", [
       notificationStamps(sources, page.wallClock, notifications, page.now),
       claimReversalReports(sources, notifications, page.now),
+      reorgReports(
+        transfers.where("reorged", REORGED),
+        withdrawals.list,
+        page.wallClock,
+        notifications,
+      ),
       backupAddEndingReports(sources, notifications),
     ]),
     ...tagged(
@@ -567,6 +577,7 @@ export function sessionFront(
               rows: derived([signedIn.reads.paying], (rows) => rows.records),
               approve: (address) => contacts.approveAutoAdded(address),
             }),
+            incomingRequestTrim(signedIn.requests),
             ensContactNames(contacts, page.chain.ensName),
           ]
         : [],
@@ -617,8 +628,6 @@ export function sessionFront(
       balanceStore,
       resolveTag: (tag) => resolveTagForCommit(page, tag),
       contactsByL2: () => createContactsByL2(contacts),
-      transactions: () =>
-        mergedRows([transfers.view, open().reads.pending, open().reads.transfers]),
       endpointScope: () => page.config.nodeEndpointDigest,
       secretKey: () => page.auth.getSecretKey(),
       lastFeeSponsor: page.sponsors.lastFeeSponsor,
@@ -781,7 +790,7 @@ export function sessionFront(
             tag: () => session.identity.get().value?.handle,
             endpointScope: () => page.config.nodeEndpointDigest,
             scanner: ({ wallet, token, contractService }, address) =>
-              new TransferEventScanner({
+              transferEvents({
                 source: createTransferEventSource({
                   wallet,
                   tokenAddress: token.metadata.address,
@@ -889,6 +898,7 @@ export function sessionFront(
       wallet,
       keys: sipaKeys,
       discovery: sipaDiscovery,
+      deployments,
       identity: session.identity,
       railPending,
       wakeBroadcasts,
@@ -1053,8 +1063,6 @@ export function sessionFront(
         operations,
         tracker: session.withdrawalTracker,
         now: page.now,
-        onOutcome: (outcome) =>
-          void bestEffort("unknown", recordReorgOutcome(notifications, outcome, page.now)),
       }),
     ]),
     ...tagged("operations", [operationTasks.settle, operationTasks.interruptedSweep]),

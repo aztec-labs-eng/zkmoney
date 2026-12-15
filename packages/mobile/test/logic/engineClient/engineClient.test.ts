@@ -8,7 +8,7 @@ import {
 } from "../../../src/logic/engineClient/engineClient.ts"
 
 const LOADING = {
-  protocol: 42,
+  protocol: 44,
   build: "b",
   network: "sandbox",
   wallet: "loading",
@@ -252,6 +252,57 @@ test("a sign-in names a phone with no passkey, one with no screen lock, and a pa
   post(LOADING)
   const notLoaded = await late.signInWithPasskey()
   assert.equal(notLoaded && !notLoaded.ok && notLoaded.failure.code, "wallet.notReady")
+})
+
+test("a passkey iOS refused before any sheet names why, in a sign-in and in a sign-up", async () => {
+  const native = fakeNative(null, coded("WalletEnginePasskeyUnverified")).native
+  const client = createEngineClient(native)
+  const signIn = await client.signInWithPasskey()
+  assert.equal(signIn && !signIn.ok && signIn.failure.code, "passkey.unverified")
+  assert.equal(signIn && !signIn.ok && signIn.failure.report, undefined)
+  const signUp = await client.requestCreating("signUp", null)
+  assert.equal(!signUp.ok && signUp.failure.code, "passkey.unverified")
+  assert.equal(!signUp.ok && signUp.failure.report, undefined)
+})
+
+test("the page counts a sign-in iOS refused that way once it has posted a state, by how it asked", async () => {
+  const { native, post } = fakeNative(null, coded("WalletEnginePasskeyUnverified"))
+  const counted: string[] = []
+  // The first page can't take the count, as a page that has not loaded can't.
+  let loaded = false
+  const client = createEngineClient({
+    ...native,
+    request: (method, params) => {
+      counted.push(`${method} ${params}`)
+      if (loaded) return Promise.resolve('{"ok":true,"value":true}')
+      loaded = true
+      return Promise.reject(coded("WalletEnginePageNotLoaded"))
+    },
+  })
+  await client.signInWithPasskey("bWF5YQ")
+  assert.deepEqual(counted, [])
+  post(LOADING)
+  await new Promise((resolve) => setImmediate(resolve))
+  post(READY)
+  post(READY)
+  await client.signInWithPasskey()
+  assert.deepEqual(counted, [
+    'reportPasskeyUnverified {"method":"pinned"}',
+    'reportPasskeyUnverified {"method":"pinned"}',
+    'reportPasskeyUnverified {"method":"chooser"}',
+  ])
+})
+
+test("the page counts no sign-in iOS refused for another reason", async () => {
+  const { native, post } = fakeNative(null, coded("WalletEngineNoPasskey"))
+  const counted: string[] = []
+  const client = createEngineClient({
+    ...native,
+    request: (method) => (counted.push(method), Promise.resolve('{"ok":true,"value":true}')),
+  })
+  post(READY)
+  await client.signInWithPasskey()
+  assert.deepEqual(counted, [])
 })
 
 test("the accounts the phone remembers are there from the start, and follow each sign-in", async () => {

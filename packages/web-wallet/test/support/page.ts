@@ -261,11 +261,12 @@ export function testPage(
   const pageAuth = (auth as WebAlphaAuthService) ?? testAuth()
   // Read on a proof's first call: a suite that mocks the prover names no init.
   const noirWasm = pageNoirWasm()
-  const provers = browserProvers(
-    noirWasm,
-    browserHost(testCore().current, testCore().analytics, testErrors().report).telemetry,
-    () => page,
-  )
+  const telemetry = browserHost(
+    testCore().current,
+    testCore().analytics,
+    testErrors().report,
+  ).telemetry
+  const provers = browserProvers(noirWasm, telemetry, () => page)
   // Suites run as the active tab; takeover suites revoke it.
   const tabState = memoryStore<TabState>("active")
   const wallet = createPageWallet({ contractService: {} as never })
@@ -285,7 +286,7 @@ export function testPage(
     chain,
     demo: testDemo(),
     dialogs: testDialogs(),
-    ...createPageReads({ config, chain }, query, { bridgeOut: chain.bridgeOut }),
+    ...createPageReads({ config, chain }, query, { bridgeOut: chain.bridgeOut, now }),
     auth: pageAuth,
     visible,
     pace,
@@ -326,6 +327,7 @@ export function testPage(
       { isRejection: isWalletRejection },
       claims,
       screenerOf(screening),
+      telemetry,
     ),
     claims,
     verifyTag: (tag) => verifyTag(page, tag),

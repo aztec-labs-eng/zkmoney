@@ -21,6 +21,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   createEngine,
   PAGE_LOSS_TITLE,
+  PASSKEY_UNVERIFIED_TITLE,
   type BootedWallet,
   type Engine,
   type EngineDeps,
@@ -36,6 +37,7 @@ import { serve, type PageEntry } from "../src/app/serve"
 import { signIn } from "../src/app/signIn"
 import type { AccountActivity } from "../src/app/activity"
 import { pageUsage } from "../src/platform/usage"
+import { passkeyUnverified } from "../src/platform/passkeyCeremony"
 import type { BridgedSession } from "../src/app/bridged"
 import type {
   AppEvent,
@@ -237,7 +239,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 42, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 44, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -1350,6 +1352,41 @@ describe("engine sign-up", () => {
     expect({ draws, names }).toEqual({ draws: 1, names: [DRAWN, DRAWN] })
   })
 
+  it("counts a passkey iOS refused for an unverified domain under its own code, and reports it with consent", async () => {
+    const wallet = booted({ created: () => Promise.resolve(found(account({ tag: DRAWN }))) })
+    const unverified = () => Promise.reject(passkeyUnverified())
+    const page = (open = running(
+      () => Promise.resolve(wallet),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet([], [unverified, unverified, unverified]),
+    ))
+    await page.settled()
+    expect(await page.request("signUp")).toMatchObject({ ok: false })
+    await page.request("savePrefs", JSON.stringify({ analyticsConsent: true }))
+    expect(await page.request("signUp")).toMatchObject({ ok: false })
+    await vi.waitFor(() =>
+      expect(page.sent.filter(({ path }) => path === "/svc/usage/error-reports")).toHaveLength(1),
+    )
+    // The failure is no fault the app could report, and one report a page is enough.
+    expect(await page.request("signUp")).toEqual({
+      ok: false,
+      failure: expect.not.objectContaining({ report: expect.anything() }),
+    })
+    expect(page.sent.filter(({ path }) => path === "/svc/usage/error-reports")).toHaveLength(1)
+    expect(funnel(page.sent).filter(([event]) => event === "onboarding_failed")).toEqual([
+      ["onboarding_failed", { step: "account", code: "passkey_unverified" }],
+      ["onboarding_failed", { step: "account", code: "passkey_unverified" }],
+      ["onboarding_failed", { step: "account", code: "passkey_unverified" }],
+    ])
+    expect(page.sent.find(({ path }) => path === "/svc/usage/error-reports")?.body).toMatchObject({
+      title: PASSKEY_UNVERIFIED_TITLE,
+      context: "signUp",
+    })
+  })
+
   it("leaves the way in to a sign-in after the person closed the passkey sheet", async () => {
     const page = (open = running(
       holding(account({ tag: "ada" })),
@@ -2106,6 +2143,62 @@ describe("engine usage and reports", () => {
     expect(page.usage.enabled()).toBe(true)
   })
 
+  /** The events the page sent to the usage proxy, with consent or without. */
+  const events = (page: ReturnType<typeof running>) =>
+    page.sent.filter((s) => s.path === "/svc/usage/events").map((s) => s.body)
+  /** Sent on the consented stream, which names the install. */
+  const consented = (event: string, props: object) =>
+    expect.objectContaining({ event, platform: "ios", session_id: expect.any(String), props })
+  const AGREED = { ...NONE_SET, analyticsConsent: true }
+
+  it("counts the wallet the page boots as the web's pxe_boot_completed, once, with its tries", async () => {
+    vi.useFakeTimers()
+    let tries = 0
+    const boot = () =>
+      ++tries === 1 ? Promise.reject(new Error("disk full")) : Promise.resolve(booted())
+    const page = (open = running(boot, undefined, AGREED))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(events(page)).toEqual([])
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(page.states.at(-1)?.wallet).toBe("ready")
+    expect(events(page)).toEqual([
+      consented("pxe_boot_completed", { duration_ms: 2_000, attempts: 2 }),
+    ])
+  })
+
+  it("counts a page's wallet once, though a sign-in boots it again over another account's data", async () => {
+    const boots = [
+      () => Promise.resolve(booted({ find: () => Promise.resolve(found(account(), true)) })),
+      holding(account({ tag: "fresh" })),
+    ]
+    const page = (open = running(() => boots.shift()!(), undefined, AGREED))
+    await page.settled()
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({ ok: true })
+    expect(boots).toEqual([])
+    const boot = events(page).filter((e) => e.event === "pxe_boot_completed")
+    expect(boot).toEqual([
+      consented("pxe_boot_completed", { duration_ms: expect.any(Number), attempts: 1 }),
+    ])
+  })
+
+  it("counts no boot the person has not agreed to share", async () => {
+    const page = (open = running(() => Promise.resolve(booted())))
+    await page.settled()
+    expect(events(page)).toEqual([])
+  })
+
+  it("reports each opening of the Withdraw page as the web's picker, only with the person's agreement", async () => {
+    const page = (open = running(() => Promise.resolve(booted())))
+    await page.settled()
+    expect(await page.request("withdrawOpened")).toEqual({ ok: true, value: null })
+    expect(events(page)).toEqual([])
+    await page.request("savePrefs", JSON.stringify({ analyticsConsent: true }))
+    await page.request("withdrawOpened")
+    await page.request("withdrawOpened")
+    const opened = consented("withdraw_opened", { method: "picker" })
+    expect(events(page)).toEqual([opened, opened])
+  })
+
   it("names a failed boot for the app's Report, and sends it with the app's release", async () => {
     vi.useFakeTimers()
     const page = (open = running(() => Promise.reject(new Error("disk full"))))
@@ -2128,6 +2221,56 @@ describe("engine usage and reports", () => {
         }),
       },
     ])
+  })
+
+  it("counts a sign-in iOS refused for an unverified domain, and reports it only with the person's agreement", async () => {
+    const page = (open = running(() => Promise.resolve(booted())))
+    await page.settled()
+    const pinned = await page.request(
+      "reportPasskeyUnverified",
+      JSON.stringify({ method: "pinned" }),
+    )
+    expect(pinned).toEqual({ ok: true, value: false })
+    expect(page.sent).toEqual([
+      {
+        path: "/svc/usage/events",
+        body: expect.objectContaining({
+          event: "login_failed",
+          props: { method: "pinned", code: "passkey_unverified" },
+        }),
+      },
+    ])
+    await page.request("savePrefs", JSON.stringify({ analyticsConsent: true }))
+    page.sent.length = 0
+    const chooser = await page.request(
+      "reportPasskeyUnverified",
+      JSON.stringify({ method: "chooser" }),
+    )
+    expect(chooser).toEqual({ ok: true, value: true })
+    expect(page.sent).toEqual([
+      {
+        path: "/svc/usage/events",
+        body: expect.objectContaining({
+          event: "login_failed",
+          props: { method: "chooser", code: "passkey_unverified" },
+        }),
+      },
+      {
+        path: "/svc/usage/error-reports",
+        body: expect.objectContaining({
+          title: PASSKEY_UNVERIFIED_TITLE,
+          context: "signIn",
+          platform: "ios",
+        }),
+      },
+    ])
+    page.sent.length = 0
+    const again = await page.request(
+      "reportPasskeyUnverified",
+      JSON.stringify({ method: "chooser" }),
+    )
+    expect(again).toEqual({ ok: true, value: false })
+    expect(page.sent.map(({ path }) => path)).toEqual(["/svc/usage/events"])
   })
 
   it("reports a page the phone ended while the account opened, only with the person's agreement", async () => {

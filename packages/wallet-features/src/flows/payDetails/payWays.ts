@@ -14,11 +14,19 @@ import {
   type PayApp,
   type PayDetails,
   type PayMethod,
+  type PayMethodField,
   type PayMethodInput,
   type PayMethodProblems,
 } from "@obsidion/front-core/headless"
 import { fmt } from "../../fmt"
 import copy from "../../payDetails/payWays.copy"
+import { bankEntry, bankFieldText } from "./bankEntry"
+
+/** The app a new app's form opens on. */
+export const DEFAULT_PAY_APP: PayApp = "paypal"
+
+/** The default app's name, as "PayPal". */
+export const defaultPayAppName = (): string => copy.apps[DEFAULT_PAY_APP]
 
 /** What the method is called: "Bank transfer", the app's name, or the label its owner gave it. */
 export function payWayName(method: PayMethod): string {
@@ -44,26 +52,29 @@ export const payWayTitle = (method: PayMethod, countryName: (code: string) => st
 export const payWayInline = (method: PayMethod): string =>
   method.kind === "bank" ? copy.bankInline : payWayName(method)
 
-/** The account's ways as one line, each name once: "Bank transfer, Revolut". */
-export const payWaysSummary = (methods: readonly PayMethod[]): string =>
-  [...new Set(methods.map(payWayName))].join(", ")
+/** The most names the summary lists before "and more". */
+const SUMMARY_NAMES = 3
 
-/** A sort code as banks print it: "60-16-13". */
-const sortCode = (value: string) => value.replace(/(\d{2})(?=\d)/g, "$1-")
+/** The ways as one line, each name once, at most three: "Bank transfer, Revolut, PayPal, and more". */
+export function payWaysSummary(methods: readonly PayMethod[]): string {
+  const names = [...new Set(methods.map(payWayName))]
+  const listed = names.slice(0, SUMMARY_NAMES).join(", ")
+  return names.length > SUMMARY_NAMES ? fmt(copy.andMore, { names: listed }) : listed
+}
 
-/** An IBAN in groups of four, as banks print it. */
-const grouped = (iban: string) => iban.replace(/(.{4})(?=.)/g, "$1 ")
+type BankMethod = Extract<PayMethod, { kind: "bank" }>
 
-const shown = (key: BankFieldKey, value: string) =>
-  key === "sortCode" ? sortCode(value) : key === "iban" ? grouped(value) : value
+/** A bank number as its banks print it: a sort code "60-16-13", an IBAN in groups of four. */
+const shown = (method: Pick<BankMethod, "format" | "country">, key: BankFieldKey, value: string) =>
+  bankFieldText(bankEntry(key, method.format, method.country), value)
 
 /** A bank account's numbers as its banks print them: a Czech or Slovak one as "1020905952/5500". */
-function bankNumbers(method: Extract<PayMethod, { kind: "bank" }>): string[] {
+function bankNumbers(method: BankMethod): string[] {
   const { fields } = method
   if (method.format === "czLocal") return [`${fields.account}/${fields.bankCode}`]
   return BANK_FORMATS[method.format].fields.flatMap((field) => {
     const value = fields[field.key]
-    return value ? [shown(field.key, value)] : []
+    return value ? [shown(method, field.key, value)] : []
   })
 }
 
@@ -86,10 +97,8 @@ export function payWayAccount(method: PayMethod): string {
   if (method.kind !== "bank") return payWayDetail(method)
   const { fields } = method
   if (method.format === "czLocal") return [method.name, ...bankNumbers(method)].join(" · ")
-  const account = fields.account ?? fields.iban ?? fields.clabe ?? fields.cbu ?? fields.details
-  return account
-    ? `${method.name} · ${shown(fields.account ? "account" : "iban", account)}`
-    : method.name
+  const key = (["account", "iban", "clabe", "cbu", "details"] as const).find((k) => fields[k])
+  return key ? `${method.name} · ${shown(method, key, fields[key]!)}` : method.name
 }
 
 /** The country a new bank account defaults to: the first of the device's locales that names one. */
@@ -111,6 +120,8 @@ export type PayWayDraft =
       fields: Partial<Record<BankFieldKey, string>>
     }
   | { kind: "app"; app: PayApp; handle: string }
+  /** A way the account names itself: its name and what a payer needs. */
+  | { kind: "other"; label: string; details: string }
 
 export type BankDraft = Extract<PayWayDraft, { kind: "bank" }>
 
@@ -123,13 +134,24 @@ export const bankDraft = (country: string): BankDraft => ({
   fields: {},
 })
 
-/** The form of a saved method; a method no form edits has none. */
+/**
+ * The form of a saved method; a method no form edits has none. A bank account's numbers read as
+ * the field lays them out while they are typed, not as stored digits.
+ */
 export function draftOf(method: PayMethod): PayWayDraft | undefined {
   if (method.kind === "bank") {
-    const { country, format, name, fields } = method
+    const { country, format, name } = method
+    const fields = Object.fromEntries(
+      Object.entries(method.fields).map(([key, value]) => [
+        key,
+        shown(method, key as BankFieldKey, value),
+      ]),
+    )
     return { kind: "bank", country, format, name, fields }
   }
   if (method.kind === "app") return { kind: "app", app: method.app, handle: method.handle }
+  if (method.kind === "other")
+    return { kind: "other", label: method.label, details: method.details }
   return undefined
 }
 
@@ -137,6 +159,18 @@ export function draftOf(method: PayMethod): PayWayDraft | undefined {
 export function draftInCountry(draft: BankDraft, country: string): BankDraft {
   const formats = bankFormatsFor(country)
   return { ...draft, country, format: formats.includes(draft.format) ? draft.format : formats[0]! }
+}
+
+/** The first field the form still needs filled, in the order the form shows them; none once all are. */
+export function missingField(draft: PayWayDraft): PayMethodField | undefined {
+  if (draft.kind === "app") return draft.handle.trim() ? undefined : "handle"
+  if (draft.kind === "other")
+    return !draft.label.trim() ? "label" : !draft.details.trim() ? "details" : undefined
+  if (!draft.country) return "country"
+  if (!draft.name.trim()) return "name"
+  return BANK_FORMATS[draft.format].fields.find(
+    (field) => !field.optional && !draft.fields[field.key]?.trim(),
+  )?.key
 }
 
 export type PayWaySave =
@@ -161,7 +195,9 @@ export function withPayWay(
   const input: PayMethodInput =
     draft.kind === "bank"
       ? { ...draft, fields: { ...draft.fields } }
-      : { kind: "app", app: draft.app, handle: draft.handle }
+      : draft.kind === "app"
+      ? { kind: "app", app: draft.app, handle: draft.handle }
+      : { kind: "other", label: draft.label, details: draft.details }
   const parsed = parsePayMethod(nextId, input)
   if ("problems" in parsed) return parsed
   const saved =

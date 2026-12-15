@@ -58,13 +58,13 @@ function links(env: Record<string, string>) {
     scheme?: string
     domains: string[]
     urlTypes: unknown[]
-    filters: { autoVerify: boolean; data: { scheme: string; host: string }[] }[]
+    filters: { autoVerify: boolean; data: { scheme: string; host: string; path?: string }[] }[]
   }
 }
 
 test("each EAS profile opens links on its own variant's apex and wallet host, over https alone", () => {
   const hosts: Record<string, string[]> = {
-    staging: ["staging.zk.money", "wallet.staging.zk.money"],
+    staging: ["dev.zk.money", "wallet.dev.zk.money"],
     production: ["zk.money", "wallet.zk.money"],
   }
   for (const [name, profile] of Object.entries<{ env: Record<string, string> }>(eas.build)) {
@@ -88,6 +88,16 @@ test("each EAS profile opens links on its own variant's apex and wallet host, ov
   }
 })
 
+test("the staging page makes its paylinks on the host that opens them in the staging build", () => {
+  const start = workflow.indexOf("- name: Build the page for staging")
+  const step = workflow.slice(start, workflow.indexOf("- name:", start + 1))
+  const paylinks = links(eas.build.staging.env)
+    .filters.flatMap(({ data }) => data)
+    .find(({ path }) => path === "/link")
+  assert.ok(paylinks, "the staging build opens /link")
+  assert.equal(step.match(/VITE_LINK_ORIGIN: (\S+)/)?.[1], `https://${paylinks.host}`)
+})
+
 /** The mandatory update check's settings when app.config.ts loads with `env`. */
 function appUpdate(env: Record<string, string>) {
   const script =
@@ -102,7 +112,7 @@ function appUpdate(env: Record<string, string>) {
 
 test("each EAS profile checks its own tier's minimum and sends an update to its own app's store page", () => {
   const expected: Record<string, { api: string; package: string }> = {
-    staging: { api: "https://api.staging.zk.money", package: "money.zk.mobile.staging" },
+    staging: { api: "https://api.dev.zk.money", package: "money.zk.mobile.staging" },
     production: { api: "https://api.zk.money", package: "money.zk.mobile" },
   }
   for (const [name, profile] of Object.entries<{ env: Record<string, string> }>(eas.build)) {

@@ -26,6 +26,7 @@ import {
   etherfiVerdicts,
   fixed,
   highFees,
+  incomingRequestTrim,
   keyedService,
   linkStatuses,
   linkVouchers,
@@ -41,9 +42,10 @@ import {
   pageTicketOffer,
   pageTokenServices,
   railRows,
-  recordReorgOutcome,
   registrationFunnel,
   reorg,
+  reorgReports,
+  REORGED,
   resolverDeployments,
   rotationView,
   SAVINGS_ESTIMATE_TICK_MS,
@@ -91,6 +93,7 @@ import type { MovePrices } from "@obsidion/wallet-features/flows/savings/movePri
 import { absent, accountPrefix, refuse } from "../platform/mobilePlatform"
 import { markWalletOpened } from "../platform/walletStore"
 import { walletOpenedReport } from "@obsidion/wallet-features/flows/identity/walletOpenedReport"
+import { withdrawReports } from "@obsidion/wallet-features/flows/withdraw/withdrawReports"
 import { openMessaging } from "@obsidion/wallet-features/flows/contacts/inbox"
 import { createContactsByL2 } from "@obsidion/wallet-features/flows/contacts/inboxPorts"
 import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
@@ -480,6 +483,7 @@ const mobileFront =
           failed: rows.failed || sipa.failed,
         }),
       ),
+      milestones,
     })
     const base = feedBase(
       requests,
@@ -519,7 +523,6 @@ const mobileFront =
       balanceStore,
       resolveTag: sync.resolveTag,
       contactsByL2: () => createContactsByL2(contacts),
-      transactions: () => transactions,
       endpointScope: () => undefined,
       secretKey: () => auth.getSecretKey(),
       lastFeeSponsor: page.sponsors.lastFeeSponsor,
@@ -549,6 +552,7 @@ const mobileFront =
       oweFpcRefuel: fees.oweFpcRefuel,
     }
     const wakeBroadcasts = () => void core.wake(broadcasts.task)
+    const deployments = resolverDeployments(page.query, page)
     const deposits = sipaPipeline({
       store: core.sipaDeposits,
       registrations: core.registrations,
@@ -556,7 +560,7 @@ const mobileFront =
       wallet: core.wallet,
       keys: sipaKeys,
       discovery: sipaScanDiscovery,
-      deployments: resolverDeployments(page.query, page),
+      deployments,
       account,
       token,
       milestones,
@@ -583,6 +587,7 @@ const mobileFront =
       wallet: core.wallet,
       keys: sipaKeys,
       discovery: sipaDiscovery,
+      deployments,
       identity: core.identity,
       railPending: sponsoredRail(
         { wallet: core.wallet, account, contractService: core.contractService },
@@ -744,17 +749,22 @@ const mobileFront =
           withdrawals: core.withdrawals,
           operations: core.operations,
           tracker: core.withdrawalTracker,
-          onOutcome: (outcome) =>
-            void bestEffort("unknown", recordReorgOutcome(notifications, outcome, page.now)),
           now: page.now,
         }),
         notificationStamps(bellSources, page.wallClock, notifications, page.now),
         claimReversalReports(bellSources, notifications, page.now),
+        reorgReports(
+          transfers.where("reorged", REORGED),
+          core.withdrawals.list,
+          page.wallClock,
+          notifications,
+        ),
         backupAddEndingReports(bellSources, notifications),
         operations.provingMarks,
         operations.settle,
         operations.interruptedSweep,
         fees.refuels,
+        incomingRequestTrim(requests),
         // Names each saved wallet the user left unnamed after its ENS name.
         ensContactNames(contacts, page.chain.ensName),
         ...registration.tasks,
@@ -765,6 +775,14 @@ const mobileFront =
           now: page.now,
           telemetry: page.platform.telemetry,
           markWalletOpened,
+        }),
+        // The web's withdraw funnel from each withdrawal's L1 leg, and the link claims it owes.
+        withdrawReports({
+          page,
+          withdrawals: core.withdrawals,
+          funnel: core.withdrawFunnel,
+          claims: core.owedClaims,
+          telemetry: page.platform.telemetry,
         }),
         ...(messaging?.tasks ?? []),
       ],

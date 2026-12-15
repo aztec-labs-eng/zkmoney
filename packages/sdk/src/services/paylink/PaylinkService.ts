@@ -1090,14 +1090,18 @@ export class PaylinkService extends ServiceBase {
   }
 
   /**
-   * Discover the paylink escrow note in the PXE via the contract's `sync_note()` utility.
+   * Discover the paylink escrow note in the PXE via the contract's `sync_note()` utility, at the
+   * chain head: the note may have landed in the last block.
    */
   public async sync_note(
     params: PaylinkParams,
     account: Account = this.sender,
   ): Promise<PaylinkNoteView> {
     const { contract } = await this.reconstructPaylinkContract(params)
-    return this.noteView(contract, params, account)
+    const { value } = await this.wallet.atAnchor(() => this.noteView(contract, params, account), {
+      fresh: true,
+    })
+    return value
   }
 
   /**
@@ -1143,7 +1147,14 @@ export class PaylinkService extends ServiceBase {
       params,
       fundingOf(read),
     )
-    const note = await this.noteView(contract, params, account, read?.note)
+    // At the chain head: a visitor has no transfer scan to move the anchor to a note that just landed.
+    const note = read
+      ? await this.noteView(contract, params, account, read.note)
+      : (
+          await this.wallet.atAnchor(() => this.noteView(contract, params, account), {
+            fresh: true,
+          })
+        ).value
     const deposit = read
       ? read.deposit
       : await this.readDepositMetaOf(instance, depositTxHash, note.tokenAddress).catch(

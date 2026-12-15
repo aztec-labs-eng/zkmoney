@@ -198,7 +198,10 @@ function normalizeTag(input: string): string | null {
   }
 }
 
-/** The tag's only validator, so it rejects rather than sanitizes. The bot runs no registry check. */
+/**
+ * The tag's only validator, so it rejects rather than sanitizes: the scan reads an invalid tag as
+ * unregistered, which skips the Registry cross-check.
+ */
 function asTag(value: unknown, Err: new (message: string) => Error): string {
   if (typeof value !== "string" || normalizeTag(value) !== value) throw new Err("Invalid tag")
   return value

@@ -947,6 +947,13 @@ describe("POST /events", () => {
     }
   })
 
+  it("forwards every direction and vault a landed Savings move sends", () => {
+    expect(WALLET_USAGE_EVENTS.has("savings_move_completed")).toBe(true)
+    for (const direction of ["in", "out"])
+      for (const vault of ["sky", "steakhouse-usdc"])
+        expect(sanitizeForwardedProps({ direction, vault })).toEqual({ direction, vault })
+  })
+
   describe("backup passkey events", () => {
     const sid = "3b9f2c1a-4d5e-4f60-8a7b-9c0d1e2f3a4b"
     const aaguid = "11111111-2222-3333-4444-555555555555"
@@ -1785,6 +1792,23 @@ describe("POST /events", () => {
           { step: "draw", code: "tag_taken" },
           { mode: "create", duration_ms: 1235, route: "paid" },
           { shuffle: true },
+        ])
+      })
+
+      it("keeps the app's code for a passkey iOS refused before any sheet", async () => {
+        await postHandoff({
+          event: "login_failed",
+          platform: "ios",
+          props: { method: "pinned", code: "passkey_unverified" },
+        })
+        await postHandoff({
+          event: "onboarding_failed",
+          platform: "ios",
+          props: { step: "account", code: "passkey_unverified" },
+        })
+        expect(insertParams().map((params) => JSON.parse(params[5] as string))).toEqual([
+          { method: "pinned", code: "passkey_unverified" },
+          { step: "account", code: "passkey_unverified" },
         ])
       })
 

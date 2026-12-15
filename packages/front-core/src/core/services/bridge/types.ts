@@ -103,7 +103,15 @@ export interface WithdrawalRecord {
   reorgEpoch?: number
 
   /**
-   * The record failed because its burn read as dropped or reverted. The reorg monitor returns it
+   * The `reorgEpoch` of the dropped-burn failure the last revival answered: the bell reports it.
+   */
+  revivedFrom?: number
+
+  /** When the last revival returned the record to tracking. */
+  revivedAt?: number
+
+  /**
+   * The record failed because its burn read as dropped or reverted. The reorg pass returns it
    * to tracking if the burn is later seen included.
    */
   droppedBurn?: boolean
@@ -343,6 +351,12 @@ export interface WithdrawalRecord {
 
   /** L1 tx hash of the release (set best-effort at `done`; omitted when ambiguous). */
   l1TxHash?: Hex
+
+  /**
+   * Where `l1TxHash` logs the release, its block as a decimal string. Anyone can fund and run an
+   * escrow, so a run or recovery is this withdrawal's only when logged after it.
+   */
+  releasedIn?: { blockNumber: string; logIndex: number }
 
   /** What `l1TxHash` transferred to `recipient`, raw token units: the amount that arrived. */
   receivedAmount?: string

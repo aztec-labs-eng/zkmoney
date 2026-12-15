@@ -18,11 +18,11 @@ import {
   type WalletAccount,
 } from "../../logic/engineClient/engineClient"
 import { failureWords } from "../../logic/failure/failure"
-import { signInRoute } from "../../logic/passkey/passkey"
+import { routeNote, signInRoute } from "../../logic/passkey/passkey"
 import { paymentRow, type EnginePayment } from "../../logic/payment/payment"
 import type { ShowingWork } from "../../logic/payment/showingWork"
 import type { ActivityFilter } from "../../logic/activity/activity"
-import { funded, testNetworkName, unfunded } from "../../logic/receive/receive"
+import { funded, noMoneyYet, signedUpAccount, testNetworkName } from "../../logic/receive/receive"
 import type { MoveDirection } from "../../logic/savings/savingsMove"
 import { screenFor } from "../../logic/screen/screen"
 import { NO_PAGE_SHEET, sheetAfter } from "../../logic/sheet/sheet"
@@ -243,6 +243,8 @@ export function Root({
    * the @tag is theirs, until dismissed.
    */
   const [setupFor, setSetupFor] = useState<string>()
+  /** The address of the account a sign-up opened, while it shows no money (`signedUpAccount`). */
+  const [newAccount, setNewAccount] = useState<string>()
   /** The token the deposit address page takes. */
   const [depositToken, setDepositToken] = useState<DepositToken>()
   /** What Send's search holds as it opens: a tag the scanner read, else nothing. */
@@ -262,13 +264,16 @@ export function Root({
   const screen = screenFor(state)
   if (screen.name === "home" && mayAskEarly) setMayAskEarly(false)
   if (screen.name === "home" && elsewhere) setElsewhere(false)
-  if (state?.account && unfunded(state.account) && setupFor !== state.account.tag)
-    setSetupFor(state.account.tag)
+  const signedUp = signedUpAccount(newAccount, state?.account, !!signUp?.busy)
+  if (signedUp !== newAccount) setNewAccount(signedUp)
+  const noMoney = noMoneyYet(state?.account, signedUp !== undefined)
+  if (state?.account && noMoney && setupFor !== state.account.tag) setSetupFor(state.account.tag)
   const tagReady = !!setupFor && state?.account?.tag === setupFor && funded(state.account)
   const reached = signUp && reach(signUp, state?.signUp?.step)
   if (reached !== signUp) setSignUp(reached)
   const hidden = !!state?.prefs?.hideBalances
   const route = signInRoute(engine.passkeyDomain, state?.network, testPasskey)
+  const note = routeNote(state?.network, route)
   useTick(
     (!!state?.signIn && state.signIn.step !== "needsTag") ||
       (!!state?.account && !state.account.balance),
@@ -304,8 +309,7 @@ export function Root({
    * Receive: who the money comes from. An account with no money yet adds its own, since its @tag
    * takes payments only once the first deposit registers it.
    */
-  const onReceive = () =>
-    unfunded(state?.account) ? open("addFunds") : openSheet({ kind: "receive" })
+  const onReceive = () => (noMoney ? open("addFunds") : openSheet({ kind: "receive" }))
 
   useEffect(() => {
     engine.start().catch((e: unknown) => setNotHosted(String(e)))
@@ -419,7 +423,7 @@ export function Root({
     setSignOut(SIGNED_IN)
   }
 
-  const awaitingDeposit = !!state?.account?.tag && unfunded(state?.account)
+  const awaitingDeposit = !!state?.account?.tag && noMoney
   useEffect(() => {
     // Until the first money, the page watches Ethereum for the account's deposits, whichever tab is
     // open, as the setup card on Accounts does while it shows.
@@ -580,7 +584,7 @@ export function Root({
     open("request")
   }
   /** Receive's QR code and link, or Add money while the @tag takes no payments yet. */
-  const openYourCode = () => (unfunded(state?.account) ? open("addFunds") : openRequest())
+  const openYourCode = () => (noMoney ? open("addFunds") : openRequest())
   const openContacts = () => {
     if (tab !== "contacts" && tab !== "requests") setContactsFrom(tab)
     open("contacts")
@@ -877,6 +881,7 @@ export function Root({
         sheet={page.sheet}
         reports={engine.reports}
         route={route?.kind}
+        routeNote={note}
         onLogIn={() => void onSignIn(last?.credentialId)}
         onAnotherPasskey={() => void onSignIn()}
         onCreate={() => void onSignUp()}
@@ -938,6 +943,7 @@ export function Root({
           welcome={page.welcome}
           reports={engine.reports}
           route={route?.kind}
+          routeNote={note}
           dataStayed={signOut.dataStayed}
           onCreate={() => void onSignUp()}
           onLogIn={() => void onSignIn(last?.credentialId)}
@@ -1051,11 +1057,12 @@ export function Root({
                       <WayInNotice notice={page.notice} reports={engine.reports} />
                     ) : (
                       <>
-                        {tag && unfunded(state?.account) ? (
+                        {tag && noMoney ? (
                           <SetupCard
                             engine={engine}
                             tag={tag}
                             onAddMoney={() => open("addFunds")}
+                            testNetwork={testNetworkName(state?.network)}
                           />
                         ) : null}
                         {tag && tagReady ? (

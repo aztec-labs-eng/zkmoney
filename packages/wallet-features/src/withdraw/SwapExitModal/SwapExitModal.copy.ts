@@ -1,15 +1,16 @@
 export default {
   started: "Started",
   to: "To",
-  runSwap: "Run the swap now",
-  runMove: "Run the move now",
+  runSwap: "Run swap now",
+  runMove: "Run move now",
   moveRun:
-    "No relayer has run this move. You can run it yourself: the funds go on to {to}, the tip this move set aside for whoever runs it comes back to your wallet, and you pay only the gas. If a relayer gets there first this transaction completes without doing anything.",
+    "No relayer has run this move. You can run it yourself: the money goes on to {to}, the tip this move set aside for whoever runs it comes back to your wallet, and you pay only the gas. If a relayer gets there first this transaction completes without doing anything.",
   moveRecoverInstead: "Or send the DAI to an Ethereum address instead of moving it.",
   moveSent: "Move sent on",
   moveSentTo: "Sent on to {to}. It shows there once it is claimed.",
+  // {symbol} is DAI or the vault's share token.
   moveRecover:
-    "No relayer has run this move, and none will. Send the DAI to an Ethereum address instead.",
+    "No relayer has run this move, and none will. Send the {symbol} to an Ethereum address instead.",
   /** The exit the wallet asks the user to approve, filling `{run}` in `stages.execute`. */
   run: {
     move: "move",
@@ -27,11 +28,13 @@ export default {
     confirming: "Waiting for Ethereum confirmation",
   },
   swapRun:
-    "No relayer has run this swap. You can run it yourself: the recipient is paid in the asset you chose, the tip this withdrawal set aside for whoever runs it comes back to your wallet, and you pay only the gas. If a relayer gets there first this transaction completes without doing anything.",
+    "No relayer has run this swap. You can run it yourself: the recipient is paid in the token you chose, the tip this withdrawal set aside for whoever runs it comes back to your wallet, and you pay only the gas. If a relayer gets there first this transaction completes without doing anything.",
   swapRecoverInstead: "Or send the DAI to an Ethereum address instead of swapping it.",
   savings: "Savings",
   mainAccount: "Main Account",
-  moveFunds: "the move's funds",
+  moveFunds: "the move's money",
+  // What a move out recovers while its share symbol is unread.
+  shares: "vault shares",
   failed: {
     move: "Move failed",
     swap: "Swap failed",
@@ -56,7 +59,7 @@ export default {
   addressPlaceholder: "0x…",
   invalidAddress: "That isn't a valid Ethereum address",
   recoverWarning:
-    "Anyone can submit the transaction, but only this address receives the {symbol}, so check it carefully.",
+    "Anyone can submit it, but only this address receives the {symbol}, so check it carefully.",
   checkingAddress: "Checking address…",
   addressBlocked: "This address can't be used here. Use a different one.",
   addressUnverified:
@@ -71,6 +74,6 @@ export default {
   swapped: "Swapped to {output} and sent to {recipient}.",
   recovered: "{amount} sent to {address}.",
   chosenAddress: "the address you chose",
-  transactionId: "Transaction ID",
+  transactionId: "Ethereum ID",
   done: "Done",
 } as const

@@ -547,6 +547,7 @@ describe.each(MODES)("metadata migration through the real relayer", (mode) => {
     await controller.advance(true)
     expect(controller.getSnapshot()?.error).toBeUndefined()
     expect(controller.getSnapshot()?.bootstrapTx).toBeDefined()
+    const submittedPlan = controller.getSnapshot()!.plan!
     // Both the relayer and the wallet restart between publication and settlement.
     await relayer.restart()
     controller = await restartWallet()
@@ -568,7 +569,7 @@ describe.each(MODES)("metadata migration through the real relayer", (mode) => {
       // The ledger's subscription serves the run, which sends none of its own.
       expect(controller.getSnapshot()?.subscriptionTx).toBeUndefined()
     }
-    const plan = JSON.parse(controller.getSnapshot()!.plan!) as {
+    const plan = JSON.parse(submittedPlan) as {
       fromBlock: string
       recordUpdate: string
     }
@@ -762,6 +763,6 @@ describe.each(MODES)("metadata migration through the real relayer", (mode) => {
       additionalScopes: [user.getAddress()],
       fee: claimFpcSponsoredFee(registeredRail.policy, innerCalls),
     })
-    expect((await service.observe(controller.getSnapshot()!)).recurringSponsorship).toBe(true)
+    expect(await service.observeSubmitted(controller.getSnapshot()!)).toEqual({ kind: "complete" })
   })
 })

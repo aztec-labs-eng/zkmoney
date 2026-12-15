@@ -583,6 +583,8 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
           sendOptsFor(restored, messageRail),
         )
 
+        // The use landed through the fresh wallet, so the reading wallet moves to its block.
+        await wallet.advance()
         const usesAfter = Number(
           (
             await fpcContract.methods

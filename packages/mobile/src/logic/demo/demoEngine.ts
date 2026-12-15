@@ -338,6 +338,7 @@ export function createDemoEngineClient(
       )
       return { txHash, url: demoLink("paylink", id) }
     },
+    withdrawOpened: async () => null,
     // The demo has sent nowhere before, so every address is a first.
     quoteWithdrawal: async () => ({
       valid: true,
@@ -565,6 +566,7 @@ export function createDemoEngineClient(
     // web wallet's demo mode has it.
     sendReport: async () => true,
     reportPageLoss: async () => true,
+    reportPasskeyUnverified: async () => true,
   }
 
   async function answer<M extends EngineMethod>(

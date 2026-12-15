@@ -5,8 +5,8 @@ import {
   derived,
   loadRecords,
   normalizeTag,
-  requestAmountBucket,
   savingsMoveFigure,
+  typedAmountBucket,
   upsertSavedL1WalletContact,
   type Contacts,
   within,
@@ -35,10 +35,10 @@ import { formatUnits, getAddress, isAddress, parseUnits } from "viem"
 import type { BridgedActions, BusyWork, OperationView, PaymentRun } from "../protocol"
 import { moveSavings, type SavingsMoveSession } from "./savingsMove"
 import type { Bridged } from "./storeBridge"
-import { withdrawalSwap, type PayoutReads } from "./withdraw"
+import { reportedWithdrawal, withdrawalSwap, type PayoutReads } from "./withdraw"
 
 // ponytail: the app draws no token logo; the wallet token is a dollar.
-const WALLET_ASSET = { logo: "", price: 1 }
+const WALLET_ASSET = { logo: "" }
 /** How long a payment waits on the fee read before it leaves the payment to the node. */
 export const FEE_READ_MS = 15_000
 
@@ -258,7 +258,7 @@ export function bridgedSession(
             fireRequestPaid(
               session.page.platform.telemetry,
               requesterPin ? "link" : "contact",
-              requestAmountBucket(Number(amount)),
+              typedAmountBucket(amount),
             )
           return sent
         },
@@ -312,16 +312,19 @@ export function bridgedSession(
             throw new WalletError("invariant", "the address fails its checksum")
           const recipient = getAddress(address)
           const burn = parseUnits(amount, deps.decimals)
-          const swap = await withdrawalSwap(deps.payout, recipient, burn, coin)
-          const record = await submitSponsoredWithdrawal(
-            { screener: deps.screener, session },
-            recipient,
-            burn,
-            () => {},
-            undefined,
-            coin,
-            swap,
-          )
+          const { page } = session
+          const record = await reportedWithdrawal(page.platform.telemetry, page.now, async () => {
+            const swap = await withdrawalSwap(deps.payout, recipient, burn, coin)
+            return submitSponsoredWithdrawal(
+              { screener: deps.screener, session },
+              recipient,
+              burn,
+              () => {},
+              undefined,
+              coin,
+              swap,
+            )
+          })
           // The burn's hash is stamped when it is submitted.
           if (!record.l2TxHash) throw new WalletError("invariant", "the burn has no hash")
           // Best effort, as the web's: the withdrawal stands whether or not the save lands.
