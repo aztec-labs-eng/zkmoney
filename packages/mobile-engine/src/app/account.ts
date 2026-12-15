@@ -250,6 +250,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       held: page.payment.holdsTasks,
     })
     // Exports the background transfer-check bundle to the native host after each sync.
+    const l1CacheKey = `acct/transferCheckL1/${account.getAddress().toString().toLowerCase()}`
     const stopTransferChecks = exportTransferChecks({
       account,
       token: AztecAddress.fromStringUnsafe(mainToken),
@@ -265,6 +266,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       deposits: () => session.sipaDeposits.byRecipient(account.getAddress().toString()),
       withdrawals: () => session.withdrawals.all(),
       moves: () => session.moves.open(),
+      lastL1Store: {
+        get: () => ctx.page.database.get(l1CacheKey),
+        set: (value) => ctx.page.database.write(async (w) => w.put(l1CacheKey, value)),
+      },
     })
     const { teeSigner } = session
     // The TEE signer connects as the account opens, as the web wallet's does once it boots, so the

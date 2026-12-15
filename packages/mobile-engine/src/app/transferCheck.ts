@@ -33,6 +33,8 @@ import copy from "@obsidion/wallet-features/notifications/notifications.copy"
 
 /** No tag computed for this long after one: the sync ended. */
 const QUIET_MS = 5_000
+/** Wait before retrying an export whose L1 read failed so Ethereum checks recover automatically. */
+const L1_RETRY_MS = 10_000
 /**
  * L1 blocks to overlap behind the current head so a sweep or withdrawal release that landed
  * between the foreground tracker's last L1 poll and this export is not skipped (~13 min on L1).
@@ -60,6 +62,11 @@ export interface TransferCheckDeps {
   moves: () => Promise<readonly (BurnMove & { withdrawalLocalId?: string })[]>
   /** Optional tag computation implementation (defaults to `SiloedTag.compute`). */
   computeTag?: (preTag: PreTag) => Promise<SiloedTag>
+  /** Optional persistent store for the last successful L1 inputs across app restarts. */
+  lastL1Store?: {
+    get: () => Promise<string | undefined>
+    set: (value: string) => Promise<void>
+  }
 }
 
 /** The L1 checks' part of the bundle. */
@@ -162,10 +169,22 @@ export function exportTransferChecks(deps: TransferCheckDeps): () => void {
   const secrets = new Map<string, { lowest: number; highest: number }>()
   let pending = new Map<string, { preTag: PreTag; tag: SiloedTag }>()
   let quiet: ReturnType<typeof setTimeout> | undefined
+  let l1Retry: ReturnType<typeof setTimeout> | undefined
   let exporting = false
   let rerun = false
   let stopped = false
   let lastL1: Awaited<ReturnType<typeof l1Inputs>> | undefined
+
+  const loadPersistedL1 = async (): Promise<Awaited<ReturnType<typeof l1Inputs>> | undefined> => {
+    if (!deps.lastL1Store) return undefined
+    const raw = await bestEffort("unknown", deps.lastL1Store.get())
+    if (!raw) return undefined
+    try {
+      return JSON.parse(raw) as Awaited<ReturnType<typeof l1Inputs>>
+    } catch {
+      return undefined
+    }
+  }
 
   const runExport = async () => {
     if (exporting) {
@@ -222,7 +241,20 @@ export function exportTransferChecks(deps: TransferCheckDeps): () => void {
     const secret = await deps.account.getEncryptionSecret()
     const book = (await bestEffort("unknown", deps.contacts())) ?? []
     const resolvedL1 = await l1
-    if (resolvedL1) lastL1 = resolvedL1
+    if (resolvedL1) {
+      lastL1 = resolvedL1
+      clearTimeout(l1Retry)
+      l1Retry = undefined
+      if (deps.lastL1Store) {
+        void bestEffort("unknown", deps.lastL1Store.set(JSON.stringify(resolvedL1)))
+      }
+    } else {
+      if (!lastL1) lastL1 = await loadPersistedL1()
+      if (!stopped) {
+        clearTimeout(l1Retry)
+        l1Retry = setTimeout(() => void bestEffort("unknown", runExport()), L1_RETRY_MS)
+      }
+    }
     const bundle = {
       nodeUrl: deps.nodeUrl,
       nodeApiKey: deps.nodeApiKey,
@@ -266,6 +298,7 @@ export function exportTransferChecks(deps: TransferCheckDeps): () => void {
     stopped = true
     lastL1 = undefined
     clearTimeout(quiet)
+    clearTimeout(l1Retry)
     if (SiloedTag.compute === wrapped) SiloedTag.compute = compute
   }
 }

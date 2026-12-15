@@ -184,4 +184,61 @@ describe("exportTransferChecks", () => {
       stop()
     }
   })
+
+  it("loads persisted L1 inputs when the first read after reopening fails, then retries", async () => {
+    let saved: string | undefined
+    const lastL1Store = {
+      get: async () => saved,
+      set: async (value: string) => {
+        saved = value
+      },
+    }
+
+    // Session 1: succeeds and persists L1 inputs.
+    const { deps: deps1, token } = makeDeps({ lastL1Store })
+    const stop1 = exportTransferChecks(deps1)
+    try {
+      const secret = new AppTaggingSecret(new Fr(9n), token, AppTaggingSecretKind.UNCONSTRAINED)
+      await SiloedTag.compute({ extendedSecret: secret, index: 0 })
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(posted).toHaveLength(1)
+      expect(saved).toBeDefined()
+    } finally {
+      stop1()
+    }
+
+    // Session 2 (reopen): first L1 read fails; falls back to persisted L1 inputs, then retries.
+    posted.length = 0
+    let failL1 = true
+    const { deps: deps2 } = makeDeps({
+      lastL1Store,
+      l1Head: async () => {
+        if (failL1) throw new Error("L1 RPC down on reopen")
+        return 1_200n
+      },
+      deposits: async () => [],
+    })
+    const stop2 = exportTransferChecks(deps2)
+    try {
+      const secret = new AppTaggingSecret(new Fr(9n), token, AppTaggingSecretKind.UNCONSTRAINED)
+      await SiloedTag.compute({ extendedSecret: secret, index: 1 })
+      await vi.advanceTimersByTimeAsync(5_000)
+
+      expect(posted).toHaveLength(1)
+      const fallback = JSON.parse(posted[0]!.body!) as Record<string, unknown>
+      expect(fallback.l1Url).toBe("https://l1.example")
+      expect(fallback.l1FromBlock).toBe(900)
+
+      // L1 recovers; retry timer fires automatically without needing another PXE sync.
+      failL1 = false
+      await vi.advanceTimersByTimeAsync(10_000)
+
+      expect(posted).toHaveLength(2)
+      const recovered = JSON.parse(posted[1]!.body!) as Record<string, unknown>
+      expect(recovered.l1Url).toBe("https://l1.example")
+      expect(recovered.l1FromBlock).toBe(1_137)
+    } finally {
+      stop2()
+    }
+  })
 })
