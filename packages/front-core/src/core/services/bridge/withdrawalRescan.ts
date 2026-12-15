@@ -24,15 +24,20 @@ import type { WithdrawalDeployment, WithdrawalRecord } from "./types"
 
 /**
  * Whether a burn funds a Savings move: a Sky burn's memo names it, and a vault burn pays the move
- * executor of one of the deployment's `holdings`, unless the scan read it as a bridge-out or a swap.
+ * executor of one of the deployment's `holdings`, unless the scan read it as a bridge-out, a swap
+ * or an unwrap.
  */
 export const isMoveBurn = (
-  burn: Pick<ScannedWithdrawEvent, "sky" | "executor" | "executorBridge" | "executorSwap">,
+  burn: Pick<
+    ScannedWithdrawEvent,
+    "sky" | "executor" | "executorBridge" | "executorSwap" | "executorUnwrap"
+  >,
   holdings: readonly Holding[],
 ): boolean =>
   burn.sky !== undefined ||
   (burn.executorBridge === undefined &&
     burn.executorSwap === undefined &&
+    burn.executorUnwrap === undefined &&
     holdings.some(
       (holding) =>
         holding.rail === "executor" &&
@@ -118,7 +123,7 @@ function rebuiltRecord(
   deps: WithdrawalRescanDeps,
   startTimeEstimated: boolean,
 ): OnNetwork<WithdrawalRecord> {
-  const { swap, sky, bridge, stablecoin, executorBridge, executorSwap } = event
+  const { swap, sky, bridge, stablecoin, executorBridge, executorSwap, executorUnwrap } = event
   return {
     localId: newWithdrawalLocalId(deps.now()),
     networkId: deps.networkId,
@@ -129,6 +134,7 @@ function rebuiltRecord(
       bridge?.recipient ??
       executorBridge?.recipient ??
       executorSwap?.recipient ??
+      executorUnwrap?.recipient ??
       event.l1Recipient,
     recipientProvenance: "saved-recipient",
     amount: formatUnits(event.amount, deps.tokenDecimals),
@@ -209,6 +215,9 @@ function rebuiltRecord(
           },
           relayerTip: "0",
         }
+      : {}),
+    ...(executorUnwrap
+      ? { executorUnwrap: { executor: event.executor, nonce: executorUnwrap.nonce } }
       : {}),
     ...(stablecoin
       ? {

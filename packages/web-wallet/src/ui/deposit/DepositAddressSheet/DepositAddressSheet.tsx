@@ -163,6 +163,7 @@ export function spottedStage(
  */
 export function DepositAddressSheet({
   token,
+  tokenUnits = false,
   chainId,
   chainName,
   phase,
@@ -198,6 +199,8 @@ export function DepositAddressSheet({
   onClose,
 }: {
   token: DepositTokenOption
+  /** The coin is no dollar coin: the address's balance reads in the coin's own units. */
+  tokenUnits?: boolean
   chainId: number
   chainName: string
   phase: DepositSheetPhase
@@ -439,7 +442,7 @@ export function DepositAddressSheet({
           ) : phase === "waiting" ? (
             card(
               <WaitingBlock
-                line={fmt(copy.balance, {
+                line={fmt(tokenUnits ? copy.balanceUnits : copy.balance, {
                   amount: tokenAmountLabel(balance, decimals, symbol),
                 })}
                 lastReadAt={lastReadAt}

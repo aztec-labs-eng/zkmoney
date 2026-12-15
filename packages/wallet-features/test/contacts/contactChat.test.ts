@@ -178,6 +178,13 @@ describe("chatMessageOf", () => {
     })
   })
 
+  it("counts a bubble that moves an investing asset in the asset's units", () => {
+    const half = { atomic: 5n * 10n ** 17n, decimals: 18 }
+    const withdrawal = item({ amount: { money: half, sign: "-" } })
+
+    expect(chatMessageOf(withdrawal, ts, "ETH").amount).toBe(`-${["0.5", "ETH"].join(" ")}`)
+  })
+
   it("keeps a transfer's state, and reads an amount not known yet as detecting", () => {
     const read = chatMessageOf(item({ status: "needsRecovery", amount: "detecting" }), ts)
     expect(read.status).toBe("needsRecovery")

@@ -87,10 +87,11 @@ export interface WithdrawalOptions {
     withdrawalFee: bigint
   }
   /**
-   * A vault move `buildMove` built, or a bridge-out `buildExecutorBridgeOut` built: the burn pays
-   * `operation`'s executor, the deployment's `MultiStepExecutor`, which the burn's recipient names,
-   * under a route through `executor`'s adapters and to the deployment's fee jar. Its memo names the
-   * move or the bridge-out. Nothing rides the burn tx.
+   * A vault move `buildMove` built, a bridge-out `buildExecutorBridgeOut` built, or an unwrap
+   * `buildExecutorUnwrap` built: the burn pays `operation`'s executor, the deployment's
+   * `MultiStepExecutor`, which the burn's recipient names, under a route through `executor`'s
+   * adapters and to the deployment's fee jar. Its memo names the move, the bridge-out or the
+   * unwrap. Nothing rides the burn tx.
    */
   multiStep?: { operation: WithdrawOperation; executor: MultiStepExecutor }
   /**
@@ -192,7 +193,8 @@ export interface PlannedBurn {
  * Plan a burn of `amount` from `from` to `recipient`, and the finalization request the same tx broadcasts. A
  * stablecoin payout settles into the deployment's stablecoin withdrawal executor, whose subsidy the request targets.
  * Any other burn settles into the plain withdrawal executor: a swap or escrow withdrawal pays the escrow `recipient`
- * names and broadcasts the escrow's run too. A vault move or an executor bridge-out pays the `MultiStepExecutor`
+ * names and broadcasts the escrow's run too. A vault move, an executor bridge-out or an executor unwrap pays the
+ * `MultiStepExecutor`
  * `recipient` names, and is refused beside an escrow or a swap.
  */
 export async function planPayout(

@@ -41,7 +41,7 @@ export async function executorRail(
     deployment: {
       executor,
       portal: requireTupleField(tuple, "portal") as Address,
-      dai: requireTupleField(tuple, "token") as Address,
+      token: requireTupleField(tuple, "token") as Address,
       feeJar: tuple.feeJar as Address,
     },
   }

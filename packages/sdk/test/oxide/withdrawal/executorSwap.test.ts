@@ -23,7 +23,7 @@ const ADAPTERS = {
 const DEPLOYMENT = {
   executor: { id: "fea-multistep-v6", address: at(0xe0), adapters: ADAPTERS },
   portal: at(0xb0),
-  dai: MAINNET_DAI.toString() as Address,
+  token: MAINNET_DAI.toString() as Address,
   feeJar: at(0x6a),
 }
 const RECOVERY = at(0x7e)

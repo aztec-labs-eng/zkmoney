@@ -79,6 +79,13 @@ import {
   type FasterWithdrawalQuote,
   trackerRails,
   withdrawalReads,
+  assetMarkets,
+  assetPrices,
+  coinmarketcapMarket,
+  defillamaPrices,
+  spotPrices,
+  type AssetMarketRead,
+  type AssetPriceReads,
 } from "@obsidion/front-core/headless"
 import {
   bridgeInQueries,
@@ -126,6 +133,10 @@ export type PageReadsConfig = Pick<
      */
     sourceRollupNodes?: ReadonlyMap<string, string>
     features: { across?: AcrossProfile }
+    /** Where DefiLlama's coins API answers: the same-origin `/svc/prices` proxy on the web. */
+    pricesUrl: string
+    /** Where CoinMarketCap answers: the same-origin `/svc/market` proxy, which adds the key. */
+    marketUrl: string
   }
 
 /**
@@ -159,7 +170,7 @@ export interface PageChain extends PageChainCore, ChainReads {
    */
   acrossEscrowFactory(tuple: OxideEnvTuple): Promise<string | undefined>
   /**
-   * The `MultiStepExecutor` a burn from `tuple` bridges out through: the pinned deployment's, when
+   * The `MultiStepExecutor` a burn from `tuple` runs a route on: the pinned deployment's, when
    * that deployment lists `tuple`'s portal; undefined elsewhere.
    */
   multiStepExecutor(tuple: OxideEnvTuple): Promise<MultiStepExecutor | undefined>
@@ -400,6 +411,10 @@ export interface PageLoaders {
   slotGrid: () => Promise<ArrivalGrid>
   /** ETH's price in USD, at the feed's decimals. */
   ethUsd: () => Promise<bigint>
+  /** An investing asset's dollar price, its change over a day and its chart. */
+  assetPrices: AssetPriceReads
+  /** An investing asset's market figures, by CoinMarketCap id. */
+  assetMarket: AssetMarketRead
   /** A pay page's request, resolved to its payee's address. */
   accountlessRequest: (packet: RequestInlinePacket) => Promise<AccountlessResolveResult>
   /** What a donation link's recipient has received through the zk.money portal. */
@@ -433,6 +448,8 @@ export function createPageReads(
     bridgeOut: BridgeOutBuilder
     bridgeInProvider?: BridgeInProvider
     loaders?: Partial<PageLoaders>
+    /** The page clock, in ms. */
+    now: () => number
   },
 ) {
   const { config, chain } = facts
@@ -453,6 +470,11 @@ export function createPageReads(
   )
   const bridgeInProvider = fixed("bridgeInProvider", source.provider)
   const bridgeInDeposits = fixed("bridgeInDeposits", source.deposits)
+  const prices = assetPrices(
+    query,
+    loaders.assetPrices ?? defillamaPrices(config.pricesUrl, dev.now),
+  )
+  const markets = assetMarkets(query, loaders.assetMarket ?? coinmarketcapMarket(config.marketUrl))
   const swapStub = loaders.swapQuote
   const activeExecutorTerms: QueryEntry<ExecutorTerms> = swapStub
     ? query<[], ExecutorTerms>("activeExecutorTerms", { load: () => swapStub.executor() })()
@@ -527,6 +549,12 @@ export function createPageReads(
         }),
       poll: DONATION_TOTAL_REFRESH_MS,
     }),
+    /** An investing asset's dollar price, its change over a day and its chart, by DefiLlama coin. */
+    assetPrices: prices,
+    /** An investing asset's market cap, volume and supply, by CoinMarketCap id. */
+    assetMarkets: markets,
+    /** The dollar price of each of the deployment's investing assets, each read on its own. */
+    spotPrices: spotPrices(query, chain.spotAssets, prices),
     /** A demo page's stand-ins for the remote reads no Query holds; empty on any other page. */
     loaders,
   }

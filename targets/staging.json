@@ -28,6 +28,17 @@
         "base": "0x5A97eE89b45628441D2884a2Ce274BeEbe8D0Eb8",
         "conversion": "Psm"
       }
+    ],
+    "invest": [
+      {
+        "id": "eth",
+        "portal": "0xf8C85A40C4ef394a680ED22972fbF68861c070A3",
+        "price": {
+          "kind": "defillama",
+          "coin": "ethereum:0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+        },
+        "market": { "kind": "coinmarketcap", "id": 1027 }
+      }
     ]
   },
   "holdings": ["fea-sky-c43bd418", "steakhouse-usdc"],
@@ -66,6 +77,16 @@
           "url": "https://docs.morpho.org/learn/resources/risks/"
         }
       ]
+    }
+  },
+  "invest": ["eth"],
+  "investCopy": {
+    "eth": {
+      "name": "Ether",
+      "symbol": "ETH",
+      "about": "Ether is Ethereum's native coin. It pays network fees on Ethereum.",
+      "priceFrom": "DefiLlama",
+      "risk": "The price can go up or down"
     }
   },
   "oxidePeriphery": {

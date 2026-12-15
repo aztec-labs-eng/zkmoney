@@ -37,7 +37,8 @@ import {
 import { MOVE_RECOVERY_CHUNKS } from "../holdings/moveRoute.js"
 import type { RelayerTipEstimate } from "../tip/l1OperationQuote.js"
 import { PAR_TIP_TOKEN, type EthUsdSource } from "../tip/tipQuote.js"
-import { stableConversionMinOut, type ExecutorRouteDeployment } from "./executorBridgeOut.js"
+import { stableConversionMinOut } from "./executorBridgeOut.js"
+import type { ExecutorRouteDeployment } from "./executorUnwrap.js"
 import { withdrawalRecoveryChunks } from "./plainWithdrawal.js"
 
 /** The executor's adapters the ETH route calls. */
@@ -152,7 +153,7 @@ export async function quoteExecutorSwap(
     simulateExecutorRoute(
       client,
       { executor: deployment.executor.address as Address },
-      { portal: deployment.portal, token: deployment.dai },
+      { portal: deployment.portal, token: deployment.token },
       // The payload holds the fee's transfer to the fee jar ahead of the route's.
       {
         ...route,
@@ -239,7 +240,7 @@ function executorSwapAdapters(deployment: ExecutorRouteDeployment) {
 }
 
 function psmOf(deployment: ExecutorRouteDeployment) {
-  return { address: getAddress(PSM_MAINNET.litePsm), stable: deployment.dai, gem: USDC }
+  return { address: getAddress(PSM_MAINNET.litePsm), stable: deployment.token, gem: USDC }
 }
 
 /** The route the remainder runs: the PSM, the Uniswap V3 swap, then the unwrap to `recipient`. */
@@ -248,7 +249,7 @@ function compileExecutorSwap(
   terms: { recipient: Address; usdcMinOut: bigint; minOut: bigint },
 ): CompiledRoute {
   const { makerPsm, uniswapV3, weth } = executorSwapAdapters(deployment)
-  return withdrawalRoute({ token: deployment.dai }).remainder((lane) =>
+  return withdrawalRoute({ token: deployment.token }).remainder((lane) =>
     lane
       .step(makerPsm.buyGem({ psm: psmOf(deployment), minOut: terms.usdcMinOut }))
       .step(uniswapV3.exactIn({ path: USDC_TO_WETH, minOut: terms.minOut }))
