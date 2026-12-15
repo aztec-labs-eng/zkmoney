@@ -1,92 +1,45 @@
 # Settings
 
-Settings in the web wallet is where you change how zk.money behaves on this browser, recover funds
-that are stuck at a deposit address, and reset the wallet's local data. This page covers the three
-settings people ask about most. The rest of the screen has:
+Settings controls browser preferences, passkey security, payment request filtering, deposit recovery and local data reset. Open **Settings** from the account menu at the top right on desktop, or from the account icon at the top left on a phone.
 
-- **Report a bug** and **Provide feedback to improve zk.money**.
-- **General:** Hide balance, Share anonymous usage data, Light mode, your Tag (with **Change** while
-  you can still change it), Passkeys, the Network you are on, Sponsored transactions, and Limits.
-- **Others** and **Socials:** links to the FAQs and to zk.money on X.
-- **Advanced:** Contract addresses, and **Endpoints**, where you can set your own Aztec node, old
-  network node, Ethereum RPC and enclave on this browser. See [Exiting zk.money](/docs/exit).
+## Settings overview
 
-## Requests from people not in your contacts
+- Feedback cards: **Help us improve zk.money** and **Report a bug** (also reachable via **Give feedback** in the desktop sidebar).
+- General: Tag (with **Change** while eligible), **Hide balance**, **Share usage data** and Appearance (**Light** or **Dark** theme).
+- Security: **Passkeys** (backup passkey setup and protection rating) and **Account activity** (checks earlier account addresses for funds after adding a backup passkey).
+- Requests: **Allow requests from people not in your contacts**.
+- Others and Socials: **FAQs**, **Sponsored payments**, **Limits** and **Follow us on X**.
+- Advanced: Network, L2 address, **Contract addresses**, **Endpoints** (custom node for [the Aztec Network](/docs/glossary#aztec-network), old network node, Ethereum RPC and [Oxide enclave](/docs/glossary#enclave); see [Exiting zk.money](/docs/exit)), **Recover a deposit** and **Clear local data**.
+- **Log out** at the bottom of the screen.
 
-Anyone who knows your tag can ask you for funds. Settings has a toggle, **Allow requests from
-people not in your contacts**, that decides what happens to those requests. It is on by default.
+## Requests from non-contacts
 
-**With the toggle on**, requests from people who are not in your contacts go to a separate inbox,
-**Requests**. You reach it from the pending count under the toggle, from Contacts, or from the
-Pending filter in Activity, where the whole inbox shows as one entry. The requests themselves never
-show in your Activity feed or in your notifications, so a stranger cannot fill your feed. From the
-inbox you can pay a request or decline it, and there is a **Decline all** for the whole list. Paying
-a request adds the person to your contacts, so their next request reaches you like any contact's.
+Anyone who knows a user's [tag](/docs/glossary#tag) can send a [payment request](/docs/glossary#payment-request). **Allow requests from people not in your contacts** is on by default.
 
-**With the toggle off**, the inbox says requests from people outside your contacts are turned off,
-and nothing from them reaches you. Requests from your contacts are not affected either way.
+When enabled, requests from non-contacts go to a separate **Requests** inbox (reachable from **Settings**, **Contacts** or **Requests**) and never appear in the main Activity feed or notifications. Users can pay a request, decline it for free or select **Decline all**. Paying a request adds the sender to **Contacts**.
 
-A request only ever asks. Nothing moves until you pay it, and declining is free.
+When disabled, non-contact requests are blocked while requests from existing contacts continue normally.
 
 ## Recover a deposit
 
-**Recover a Deposit** in Settings sends a token that is stuck at one of your deposit addresses out
-to an Ethereum address you control. Use it when the normal exits in your activity list do not apply:
-for example, when someone sent a token zk.money does not accept to one of your deposit addresses,
-or sent ETH there.
+**Recover a deposit** moves unsupported tokens or ETH stuck at a user's [deposit address](/docs/glossary#deposit-address) out to an Ethereum address. For ordinary late or capped deposits, use the exits in **Activity** instead; see [Deposit](/docs/deposit).
 
-1. **Open Recover a Deposit.** The sheet is titled "Recover a deposit token". Enter the deposit
-   address, and the address of the token that is stuck there. If the deposit address is from the
-   previous zk.money version, on Aztec v5, turn on **This address is from before v6, the current
-   version**. Choose **Continue**. zk.money checks that the address is one of this wallet's deposit
-   addresses and that it holds that token.
-2. **Enter the Ethereum address that should receive the funds**, and connect the Ethereum wallet
-   that will pay the gas. zk.money Desktop opens a page in your regular browser for
-   this step; see [How to run the desktop app](/docs/desktop).
-3. **Confirm the transaction in your Ethereum wallet.** The recovery moves the token you
-   named, and any token zk.money accepts for deposits that is still at the address, in one
-   transaction, plus any ETH the address can recover. The
-   activity list shows what was recovered and where it went.
+Sign in with the [passkey](/docs/glossary#passkey) that created the deposit address, wait for syncing to finish and connect an Ethereum mainnet wallet with ETH for gas.
 
-What to watch for:
+1. Open **Settings**, go to Advanced and select **Recover a deposit**.
+2. Enter the deposit address and stuck token address (toggle **This address is from before v6, the current version** if the address came from the previous zk.money version on the Aztec Network), then select **Continue**.
+3. Enter the destination Ethereum address and connect the Ethereum wallet paying gas (the desktop app opens a browser page for this step; see [How to run the desktop app](/docs/desktop)).
+4. Confirm the Ethereum transaction to recover the named token, any supported deposit tokens still at the address and any recoverable ETH.
 
-- **The recovery is signed by the wallet that made the deposit address.** Sign in with the same
-  passkey, on a device where the wallet has finished syncing, before you try. If zk.money is still
-  looking up the deposit's details, wait and try again.
-- **Your Ethereum wallet must be on Ethereum mainnet.** A deposit address on another network
-  cannot be recovered from here.
-- **You pay the gas.** The recovery is an ordinary Ethereum transaction from your wallet.
-- **Some deposit addresses cannot recover ETH.** If zk.money says so, report it with Report a bug
-  in Settings.
-
-For a deposit that is simply late, or one that was refused because it was over the cap or below the
-fee, use the exits in your activity list instead; [Deposit](/docs/deposit) describes them.
+Some deposit addresses cannot recover ETH; if zk.money reports this, select **Report a bug** in **Settings**.
 
 ## Clear local data
 
-**Clear local data** in Settings resets the wallet on this browser. It signs every account out of
-zk.money on this browser and deletes the wallet's local data: contacts, activity, and anything still
-pending, like a tag registration or a deposit that has not settled. Your passkey and everything on
-chain stay as they are, so signing in again with your passkey brings back your accounts, your
-balance and your payment history from the network.
+**Clear local data** signs every account out of this browser and deletes local wallet data. Passkeys and on-chain balances remain intact, so signing in again restores accounts, balances and payment history from the Aztec Network.
 
-Use it when:
+Close all other zk.money tabs before clearing, as open tabs lock the local database.
 
-- zk.money will not start on this browser and says its local database is damaged. The start screen
-  then sends you to the same reset page.
-- You are handing the browser to someone else and want nothing of yours left in it.
+1. Open **Settings**, go to Advanced and select **Clear local data**.
+2. Review the warning and select **Clear data** to confirm.
 
-Before you clear, close any other zk.money tabs or windows. The reset cannot remove data that
-another tab is using, and tells you what it could not clear. Opening the reset page alone deletes nothing:
-it asks first, and **Clear data** is the only button that does anything.
-
-What may not come back:
-
-- **Contacts** are kept on this browser. Note the tags you pay often before you clear.
-- **A tag registration or deposit that has not settled** may lose its local record. The funds are
-  on the network and zk.money finds settled deposits again when you sign in, but a registration
-  still in flight may have to be started over.
-- **Settings** on this browser, including the requests toggle above and any custom endpoints,
-  return to their defaults.
-
-On zk.money Desktop, deleting the desktop app's data folder has the same effect.
+Use this option when the local database is damaged or before handing a browser to someone else. Local contacts, browser settings (including custom endpoints) and unsettled local records for in-flight tag registrations or deposits may not return after clearing. In the desktop app, deleting the app's data folder has the same effect.
