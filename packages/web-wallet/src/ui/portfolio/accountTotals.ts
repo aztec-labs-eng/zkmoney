@@ -1,10 +1,11 @@
-import type { Feed } from "@obsidion/front-core"
+import { investTotal, type Feed } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useUpgradeLock } from "@obsidion/wallet-features/flows/migration/useUpgradeLock"
 import { useSession } from "../../session/session"
 import { useDemoMode } from "../../dev/demoFlag"
 import { useSavingsEstimate } from "@obsidion/wallet-features/flows/savings/useSavingsEstimate"
 import { useSavings } from "@obsidion/wallet-features/flows/savings/useSavings"
+import { useInvest } from "@obsidion/wallet-features/flows/invest/useInvest"
 import {
   selectAccountTotals,
   type AccountTotals,
@@ -23,6 +24,7 @@ export function useAccountTotals(feed: Pick<Feed, "arriving" | "upgradesLoaded">
   )
   const savings = useSavings(session)
   const estimate = useSavingsEstimate(session, savings, false)
+  const invest = useInvest(session)
   return selectAccountTotals(view, {
     arriving: feed.arriving,
     upgradesLoaded: feed.upgradesLoaded,
@@ -34,5 +36,7 @@ export function useAccountTotals(feed: Pick<Feed, "arriving" | "upgradesLoaded">
     },
     savingsAvailable: savings.available,
     savingsValue: estimate.value,
+    investAvailable: invest.available,
+    investValue: investTotal(invest),
   })
 }

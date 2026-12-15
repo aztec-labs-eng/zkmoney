@@ -247,6 +247,19 @@ describe("withdrawals", () => {
     })
   })
 
+  it("counts a released unwrap in ETH, as what its tip and fee leave of the burn", () => {
+    const unwrap = withdrawal({
+      tokenSymbol: "WETH",
+      executorUnwrap: { executor: "0xe7", nonce: "0x77" },
+      withdrawalFee: parseUnits("0.25", 18).toString(),
+      receivedAmount: undefined,
+    })
+    expect(only({ items: [unwrap] })).toMatchObject({
+      sent: { amount: "9.25", currency: "ETH" },
+      fee: { amount: "0.75", currency: "ETH" },
+    })
+  })
+
   it.each(["DAI", "OXDAI"])(
     "sends what arrived, with the rest of the gross burned as the fee, in DAI for a %s record",
     (tokenSymbol) => {
@@ -406,6 +419,16 @@ describe("deposits across rows", () => {
     const paidInEth = { phase: "recoverable", tokenSymbol: "ETH", tokenDecimals: 18 } as const
     const row = only({ items: [deposit({ ...paidInEth, sweeps: [sweptBeforeRows] })] })
     expect(row?.received).toEqual({ amount: "19", currency: "DAI" })
+  })
+
+  it("reports wrapped ether as ETH, with its fee", () => {
+    const ether = { tokenSymbol: "WETH", tokenDecimals: 18 }
+    const swept = sweep("7", "0.5", "0.4999", { ...ether, fundingTokenSymbol: "ETH" })
+    const row = only({ items: [deposit({ ...ether, sweeps: [swept] })] })
+    expect([row?.received, row?.fee]).toEqual([
+      { amount: "0.5", currency: "ETH" },
+      { amount: "0.0001", currency: "ETH" },
+    ])
   })
 
   it("reports a past payment split out of its address's record once, among the record's sweeps", () => {

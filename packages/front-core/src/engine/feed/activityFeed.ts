@@ -182,6 +182,8 @@ export interface FeedContext {
   holdingPrices?: ReadonlyMap<string, HoldingPrice>
   /** The holding a deposit swept on an L1 token lands in, by that token in lowercase. */
   savingsTokens?: ReadonlyMap<string, string>
+  /** The L1 token of each investing asset, in lowercase. */
+  investTokens?: ReadonlySet<string>
   /** The holdings are not known yet, so no swept deposit can be placed. */
   savingsUnknown?: boolean
   /** What the account holds on old versions. */
@@ -897,6 +899,8 @@ export function arrivingFunds(input: {
   moves: readonly MoveRecord[]
   holdingPrices?: ReadonlyMap<string, HoldingPrice>
   savingsTokens?: ReadonlyMap<string, string>
+  /** The L1 token of each investing asset, in lowercase: a deposit on one credits no dollar balance. */
+  investTokens?: ReadonlySet<string>
   /** A deposit is held until its row can be placed: the balance rises late, never drops. */
   savingsUnknown?: boolean
   rows: readonly Transaction[]
@@ -945,6 +949,8 @@ export function arrivingFunds(input: {
     const upgrade = isAccountMoveSipa(record) || upgrades.has(lower(record.sipaAddress))
     const toPrevious = !!previous && lower(record.recipientL2Address ?? "") === previous
     if (!swept(record) || spent(record) || upgrade || toPrevious || input.savingsUnknown) continue
+    // An investing asset's units show in Invest once its balance holds them.
+    if (input.investTokens?.has(lower(record.tokenAddress ?? ""))) continue
     // A swept record reads as its row's token: a holding's shares, else Main's.
     const holdingId = input.savingsTokens?.get(lower(record.tokenAddress ?? ""))
     if (held(record, holdingId)) continue
@@ -1156,6 +1162,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       moves,
       holdingPrices: ctx.holdingPrices,
       savingsTokens: ctx.savingsTokens,
+      investTokens: ctx.investTokens,
       savingsUnknown: ctx.savingsUnknown,
       rows,
       balanceReadAt: ctx.balanceReadAt,

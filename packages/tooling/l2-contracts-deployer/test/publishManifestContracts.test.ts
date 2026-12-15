@@ -27,7 +27,7 @@ const NETWORK = STAGING.network
 const SLOT = "0.0.3"
 const SHA = "a".repeat(40)
 const MANIFEST_URL = "https://env-registry.example/staging.v4.json"
-// The Portals the staging target names: DAI, Sky's savings and the Steakhouse vault's.
+// The Portals the staging target names: DAI, Sky's savings, the Steakhouse vault's and WETH's.
 const stagingSavings = (conversion: string) =>
   STAGING.portals.savings.find((entry: { conversion: string }) => entry.conversion === conversion)
 const PORTAL = STAGING.portals.main[0]
@@ -38,6 +38,9 @@ const VAULT_PORTAL = stagingSavings("Psm").portal
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
 const SUSDS = "0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD"
 const STEAKUSDC = "0xbeef088055857739C12CD3765F20b7679Def0f51"
+const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+// The live v6-staging WETH bridge, not the target's portal, so a mistyped target fails.
+const WETH_PORTAL = "0xf8C85A40C4ef394a680ED22972fbF68861c070A3"
 const OXIDE_SHA = "d".repeat(40)
 
 const address = (byte: string) => "0x" + byte.repeat(20)
@@ -189,6 +192,7 @@ const serveStaging = (
       bridge("dai", PORTAL, DAI),
       bridge("susds", SKY_PORTAL, SUSDS),
       bridge("steakusdc", VAULT_PORTAL, STEAKUSDC),
+      bridge("weth", WETH_PORTAL, WETH),
     ],
     features,
   )
@@ -380,8 +384,10 @@ describe("contracts publish: composition", () => {
     const version = composed().versions["0.1.0"]
     expect(version).not.toHaveProperty("network")
     expect(version).not.toHaveProperty("slot")
-    // The target's own portals and holdings are profile fields, not envelope metadata.
-    const fromTarget = ["holdings", "portals"].filter((field) => field in STAGING)
+    // The target's own portals, holdings and Invest assets are profile fields, not envelope metadata.
+    const fromTarget = ["holdings", "portals", "invest", "investCopy"].filter(
+      (field) => field in STAGING,
+    )
     expect(Object.keys(version).sort()).toEqual(
       [
         "assets",
@@ -414,6 +420,7 @@ describe("contracts publish: the target's portals and holdings", () => {
       portal: "0x4a29C4b0ED569621f0B38Aa2EF7633A950207bDf",
       token: "0xbeef088055857739C12CD3765F20b7679Def0f51",
     },
+    weth: { portal: "0x1343b7E36E0B1aA3d6682BCB772196e24363e416", token: WETH },
   }
   const BRIDGES = Object.entries(LIVE).map(([key, { portal, token }]) => bridge(key, portal, token))
   const FEATURES = {

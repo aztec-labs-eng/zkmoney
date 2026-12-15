@@ -217,6 +217,14 @@ function deploymentExecutor(
   return { code: "holding.noExecutor", detail: feature.id }
 }
 
+/** The deployment's one usable `MultiStepExecutor`; undefined where it has none. */
+export function deploymentMultiStepExecutor(
+  features: readonly OxideFeature[],
+): MultiStepExecutor | undefined {
+  const read = deploymentExecutor(features, [])
+  return "code" in read ? undefined : read
+}
+
 /** A vault: its shares on their bridge, moved to and from its base through the executor. */
 function vaultHolding(
   deployment: OxideDeployment,
