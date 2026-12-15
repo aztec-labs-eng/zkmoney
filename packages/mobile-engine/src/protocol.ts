@@ -130,10 +130,10 @@ export type * from "./protocol/withdraw"
  * makes the key.
  * Version 47 says which key a payment asks: its `phoneKey` is set while the phone key, not the
  * passkey, is asked to sign.
- * Version 47 adds `accountProtection`, the open account's keys for Settings, and a kept account's
+ * Version 48 adds `accountProtection`, the open account's keys for Settings, and a kept account's
  * `passkey`, which rates the passkey that signed in.
  */
-export type ProtocolVersion = 47
+export type ProtocolVersion = 48
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
