@@ -126,7 +126,8 @@ export type * from "./protocol/withdraw"
  * Version 45 adds Invest: the `invest` Store, with each investing asset's units, worth and price,
  * `investChart` and `investMarket`, which read an asset's chart and market figures, and
  * `investDeposit` with the `investDeposit` Store, which hand out an asset's deposit address and
- * watch it.
+ * watch it, and `quoteInvestWithdrawal` with the `investWithdraw` payment, which withdraw an asset
+ * as ETH.
  */
 export type ProtocolVersion = 45
 

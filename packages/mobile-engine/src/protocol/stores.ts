@@ -2,7 +2,12 @@
 import type { EngineActivity } from "./activity"
 import type { EngineChats, EngineContacts } from "./contacts"
 import type { EngineDeposit } from "./deposits"
-import type { EngineInvest, InvestDepositView } from "./invest"
+import type {
+  EngineInvest,
+  InvestDepositView,
+  InvestWithdrawAsk,
+  InvestWithdrawFigures,
+} from "./invest"
 import type { LinkClaim, LinkRequest } from "./links"
 import type { EngineNotifications } from "./notifications"
 import type { Payment, PaymentRun, RequestLinkShare, Sent, TagQuery } from "./payments"
@@ -133,4 +138,10 @@ export interface BridgedActions {
    * would be. It asks for one signature, and resolves once the burn is in a block.
    */
   moveSavings: { params: SavingsMove; result: Sent }
+  /**
+   * wallet-features' `submitInvestWithdrawal`: burns an investing asset for `address`, whose release
+   * unwraps it and pays ETH, at the fees `reviewed` priced. Refused with `move.quoteChanged` before
+   * its passkey when the relayer now takes more. It asks for one signature.
+   */
+  investWithdraw: { params: InvestWithdrawAsk & { reviewed: InvestWithdrawFigures }; result: Sent }
 }

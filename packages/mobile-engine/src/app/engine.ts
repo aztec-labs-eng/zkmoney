@@ -54,6 +54,7 @@ import type {
   InvestChart,
   InvestDepositOffer,
   InvestDepositView,
+  InvestWithdrawQuote,
   InvestMarket,
   EngineSignIn,
   EngineSignUp,
@@ -132,6 +133,10 @@ export interface OpenedAccount extends Payments {
   investDeposit(ask: EngineRequests["investDeposit"]["params"]): Promise<InvestDepositOffer>
   /** The Invest deposit address handed out last, and what it took in. */
   investDeposits: ReadonlyStore<InvestDepositView | undefined>
+  /** What an Invest withdrawal as ETH costs and pays, and what stops it. */
+  quoteInvestWithdrawal(
+    ask: EngineRequests["quoteInvestWithdrawal"]["params"],
+  ): Promise<InvestWithdrawQuote>
   /** Reads a scanned or pasted text against the account and its contacts. */
   readScan(text: string): Promise<PageScanReading>
   /** What a paylink's claim reads of the account: its Session, which the claim pays to. */
@@ -712,6 +717,7 @@ export function createEngine(deps: EngineDeps): Engine {
             }),
             cancelPaylink: payment(held, "cancelPaylink", held.bridged.payments.cancelPaylink),
             withdraw: payment(held, "withdraw", held.bridged.payments.withdraw),
+            investWithdraw: payment(held, "investWithdraw", held.bridged.payments.investWithdraw),
             moveSavings: payment(held, "moveSavings", held.bridged.payments.moveSavings),
           },
         }
@@ -1041,6 +1047,7 @@ export function createEngine(deps: EngineDeps): Engine {
     investChart: async (ask) => signedIn().investChart(ask),
     investMarket: async (ask) => signedIn().investMarket(ask),
     investDeposit: async (ask) => signedIn().investDeposit(ask),
+    quoteInvestWithdrawal: async (ask) => signedIn().quoteInvestWithdrawal(ask),
     notificationsAction: async (params) => signedIn().notifications.action(params),
     async prepareSend({ send }) {
       draft.set(send && JSON.stringify(send))

@@ -53,6 +53,7 @@ import { openNotifications } from "./notifications"
 import { openContacts } from "./contacts"
 import { openDeposits } from "./deposits"
 import { openInvestDeposits } from "./investDeposit"
+import { quoteInvestWithdrawal } from "./investWithdraw"
 import type { FoundAccount, OpenedAccount } from "./engine"
 import type { ClaimAccount } from "./linkClaim"
 import { retiredRollupsOf, type SourceRollup } from "./retiredRollups"
@@ -326,6 +327,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       ctx.page.config.invest,
       ctx.page.config.investCopy,
     )
+    const investLine = (id: string) => invest.view.get().lines.find((line) => line.id === id)
     const investDeposits = openInvestDeposits(
       session,
       ctx.page.chain.spotAssets,
@@ -365,6 +367,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         ),
       investDeposit: investDeposits.deposit,
       investDeposits: investDeposits.view,
+      quoteInvestWithdrawal: (ask) => quoteInvestWithdrawal({ session, line: investLine }, ask),
       bridged: bridgedSession(session, {
         prepare: connected,
         feesTooHigh: ctx.page.highFees.aboveCap,
@@ -375,6 +378,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         book,
         madeLink: activity.madeLink,
         payout,
+        investLine,
       }),
       requests: {
         declineRequest: ({ id }) => declineRequestById(session, id),

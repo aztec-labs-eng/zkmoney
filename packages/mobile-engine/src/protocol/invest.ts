@@ -108,6 +108,54 @@ export interface InvestDepositView {
   overLimit?: true
 }
 
+/** An Invest withdrawal as ETH, as its sheet holds it. */
+export interface InvestWithdrawAsk {
+  id: string
+  /** An Ethereum address, as the person typed or pasted it. */
+  address: string
+  /** Decimal text in the asset's whole units, as the person typed it. */
+  amount: string
+}
+
+/** What a withdrawal costs and pays, in the asset's base units as decimal text: the web's quote. */
+export interface InvestWithdrawFigures {
+  /** What the balance burns. */
+  amount: string
+  /** The relayer's tip, taken out of the burn. */
+  networkFee: string
+  /** The least tip the relayer takes now. */
+  relayerFloor: string
+  /** The deployment's fee, taken out of the burn. */
+  protocolFee: string
+  /** What the address gets. */
+  receives: string
+}
+
+/**
+ * Why a withdrawal can't go as typed, as the web's sheet says it: more than the units held, more
+ * than one withdrawal takes, fees that leave nothing (`feeText` names them when known), or a price
+ * that failed, as it does for an address that can't take ETH.
+ */
+export type InvestWithdrawProblem =
+  | { kind: "overspent" }
+  | { kind: "limit" }
+  | { kind: "fee"; feeText?: string }
+  | { kind: "unquoted" }
+
+/** What the Invest withdraw sheet shows for an ask. */
+export interface InvestWithdrawQuote {
+  /** The most one withdrawal takes, as the amount field holds it. Absent while the units are unread. */
+  max?: string
+  /** The most one withdrawal takes, as `10 ETH`. */
+  limitText: string
+  problem?: InvestWithdrawProblem
+  /** The price, once the address and the amount are complete and nothing stops the withdrawal. */
+  figures?: InvestWithdrawFigures
+  /** The fees together and what the address gets, as `0.0004 ETH`. With `figures`. */
+  feeText?: string
+  receivesText?: string
+}
+
 export interface InvestRequests {
   /** The chart of the asset `id` over `timeframe`. */
   investChart: { params: { id: string; timeframe: InvestTimeframe }; result: InvestChart }
@@ -118,4 +166,6 @@ export interface InvestRequests {
    * then holds. Refused while the account owes its registration deposit.
    */
   investDeposit: { params: { id: string }; result: InvestDepositOffer }
+  /** Prices an Invest withdrawal as ETH, as the web's withdraw sheet does. It sends nothing. */
+  quoteInvestWithdrawal: { params: InvestWithdrawAsk; result: InvestWithdrawQuote }
 }

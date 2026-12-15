@@ -135,6 +135,7 @@ const bridged = (
       about: () => ({ amount: "5" }),
     },
     withdraw: { flow: "withdraw", run: () => Promise.resolve(SENT) },
+    investWithdraw: { flow: "withdraw", run: () => Promise.resolve(SENT) },
     moveSavings: {
       flow: "savings",
       run: () => Promise.resolve(SENT),
@@ -156,6 +157,9 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
     throw new Error("no Invest deposit")
   },
   investDeposits: memoryStore(undefined).readonly,
+  quoteInvestWithdrawal: async () => {
+    throw new Error("no Invest withdrawal")
+  },
   notifications: {
     list: memoryStore({ items: [], requests: [] }).readonly,
     action: () => null,
