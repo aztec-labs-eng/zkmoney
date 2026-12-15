@@ -9,6 +9,8 @@ final class PasskeyCreator {
   private let leave = PasskeyLeave()
   /// The page's `PasskeyRefused`: no sheet came up, as the phone has no passcode.
   static let noScreenLock = #"{"refused":"noScreenLock"}"#
+  /// The page's `PasskeyRefused`: no sheet came up, as iOS has not verified the passkey domain.
+  static let unverifiedDomain = #"{"refused":"unverified"}"#
   /// The page's `PasskeyRefused`: the person picked where the sign-up passkey already is.
   static let excluded = #"{"refused":"excluded"}"#
 
@@ -19,16 +21,19 @@ final class PasskeyCreator {
   }
 
   /// Runs a request the user has just confirmed, during which the page may create one passkey and
-  /// read it once: a backup passkey when `backup`. Gives the page's reply and the passkey it
-  /// created. One of each kind at a time.
+  /// read it once: a backup passkey when `backup`. Gives the page's reply, the passkey it created,
+  /// and whether iOS refused to create it, as it has not verified the passkey domain for this app.
+  /// One of each kind at a time.
   func approving(backup isBackup: Bool = false, _ request: () async throws -> String) async throws
-    -> (reply: String, created: Data?)
+    -> (reply: String, created: Data?, unverified: Bool)
   {
     try await leave.approving(backup: isBackup, request)
   }
 
   /// A new passkey for the name and handle the page wrote, as the page's `PasskeyRegistration` in
-  /// JSON, `null` when the user closed the sheet, or a `PasskeyRefused`.
+  /// JSON, `null` when the user closed the sheet, or a `PasskeyRefused`: `noScreenLock` on a phone
+  /// with no passcode, `unverifiedDomain` when iOS has not verified the passkey domain for this app,
+  /// or `excluded` when a backup's place already holds the sign-up passkey.
   func create(_ ask: String, in window: UIWindow?) async throws -> String {
     let approval = try leave.create(inFront: UIApplication.shared.applicationState == .active)
     guard let request = PasskeyRequest.bundled, let window else {
@@ -44,6 +49,9 @@ final class PasskeyCreator {
         userName: named.userName, userHandle: named.userHandle, for: request, backup: named.backup)
     } catch is NoScreenLockException {
       return Self.noScreenLock
+    } catch is PasskeyUnverifiedException {
+      leave.unverified(approval)
+      return Self.unverifiedDomain
     } catch ASAuthorizationError.matchedExcludedCredential {
       return Self.excluded
     }

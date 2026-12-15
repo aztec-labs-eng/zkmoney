@@ -198,6 +198,7 @@ async function signedUp(
     deriveAccountAddress: derive,
     createObsidionAccount: async () => account,
     getPrivateEvents: async () => events,
+    atAnchor: async (read: () => Promise<unknown>) => ({ value: await read(), anchorBlock: 0 }),
     // The PXE holds the token that sent the event.
     pxe: {
       getContractInstance: async () => ({ originalContractClassId: "0xc1a55" }),

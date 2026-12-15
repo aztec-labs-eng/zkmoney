@@ -44,7 +44,11 @@ const walletWithEventsOf = (recipient: string) => {
         ]
       : [],
   )
-  const wallet = { networkId: "0xnet", getPrivateEvents } as never
+  const wallet = {
+    networkId: "0xnet",
+    getPrivateEvents,
+    atAnchor: async (read: () => Promise<unknown>) => ({ value: await read(), anchorBlock: 0 }),
+  } as never
   return { wallet, getPrivateEvents }
 }
 

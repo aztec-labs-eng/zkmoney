@@ -109,14 +109,12 @@ it("account holder claims a direct paylink as ETH through the running relayer", 
       { output: "ETH", amount: 20n * 10n ** 18n, recipient: l1Recipient, deductions },
     )
     const deposit = await fundOxideDeposit(creator.account.getAddress().toString(), amount)
-    await (
-      await creator.token.getTokenContract()
-    ).methods.store_deposit!(
-      new Fr(BigInt(deposit.leafIndex)),
-      BigInt(deposit.amount),
-      creator.account.getAddress(),
-      Fr.fromString(deposit.messageSecret),
-    ).simulate({ from: creator.account.getAddress() })
+    await creator.token.claimSweptDeposit({
+      inboxIndex: BigInt(deposit.leafIndex),
+      amount: BigInt(deposit.amount),
+      recipient: creator.account.getAddress(),
+      sharedSecretSalt: Fr.fromString(deposit.messageSecret),
+    })
     const link = await creator.paylink.createSponsoredPaylink(
       {
         amount,

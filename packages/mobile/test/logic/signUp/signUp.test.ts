@@ -56,6 +56,13 @@ test("a phone with no screen lock says so, before the passkey exists", () => {
   assert.equal(troubleOf(trying(refused)), undefined)
 })
 
+test("a passkey iOS refused before any sheet says so, before the passkey exists", () => {
+  const failure = { code: "passkey.unverified" }
+  const refused = afterSignUp(reach(trying(OFFERED), "creating"), failure)
+  assert.deepEqual(troubleOf(refused), { kind: "unverified", failure })
+  assert.equal(troubleOf(trying(refused)), undefined)
+})
+
 test("passkey-web's refusal keeps its own words", () => {
   const refused = afterSignUp(reach(trying(OFFERED), "creating"), REFUSED)
   assert.deepEqual(troubleOf(refused), { kind: "refused", failure: REFUSED })

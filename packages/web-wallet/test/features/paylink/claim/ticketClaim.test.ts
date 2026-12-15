@@ -527,7 +527,9 @@ it.each([
   ],
   [
     "a window that has not opened",
-    new Error("execution reverted: window not open"),
+    new WalletError("paylink.windowNotOpen", undefined, {
+      cause: new Error("execution reverted: window not open"),
+    }),
     "paylink.windowNotOpen",
   ],
 ] as const)("keeps %s's code as the link's reason", async (_, error, code) => {
