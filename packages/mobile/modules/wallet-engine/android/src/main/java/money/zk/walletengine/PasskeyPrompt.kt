@@ -97,6 +97,11 @@ internal class PasskeyPrompt(private val activity: Activity) {
       // passkey the page refuses once it is made.
       else -> JSONObject().put("residentKey", "required").put("requireResidentKey", true)
     }
+    val hints = when {
+      backup == null -> JSONArray().put("client-device").put("security-key")
+      backup.onSecurityKey -> JSONArray().put("security-key")
+      else -> JSONArray().put("client-device")
+    }
     val options = JSONObject()
       // Random, as for a sign-in: the page never picks what a passkey signs.
       .put("challenge", encode(challenge()))
@@ -110,14 +115,13 @@ internal class PasskeyPrompt(private val activity: Activity) {
       .put("pubKeyCredParams", JSONArray().put(JSONObject().put("type", "public-key").put("alg", -7)))
       // A PRF read without user verification is another secret.
       .put("authenticatorSelection", selection.put("userVerification", "required"))
-      .put("hints", JSONArray().put("client-device").put("security-key"))
+      .put("hints", hints)
       .put("attestation", "none")
       .put("extensions", JSONObject().put("prf", prf(request)))
     if (backup != null) {
       // The manager or key that holds the sign-up passkey refuses, so the person picks another one.
       val signUp = JSONObject().put("type", "public-key").put("id", encode(backup.exclude))
       options.put("excludeCredentials", JSONArray().put(signUp))
-        .put("hints", JSONArray().put(if (backup.onSecurityKey) "security-key" else "client-device"))
     }
     val created = try {
       CredentialManager.create(activity)
