@@ -1,5 +1,5 @@
-// Each person's chat on their contact page, as the web wallet's contact page builds it: front-core's
-// `selectContactChat` over the feed and the requests, in wallet-features' bubbles.
+// Each person's chat on their contact page: front-core's `selectContactChat` over the feed and the
+// requests, as the web wallet's contact page reads them, in wallet-features' `roleBubbleOf` bubbles.
 import {
   normalizeTag,
   remindedRecently,

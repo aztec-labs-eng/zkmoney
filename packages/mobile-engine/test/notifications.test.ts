@@ -222,7 +222,7 @@ describe("openNotifications", () => {
     list.close()
   })
 
-  it("leaves out a contact's split share", async () => {
+  it("leaves out a contact's request, a split share or not, and a payer's word that they paid", async () => {
     const db = openDatabase(memoryBackend())
     const notifications = createNotifications({ db, now: () => NOW })
     const operations = createOperations({ db, now: () => NOW })
@@ -238,6 +238,16 @@ describe("openNotifications", () => {
       tokenDecimals: 6,
       splitShare: true,
     }
+    const asked: PaymentRequest = { ...share, id: `0x${"34".repeat(32)}`, splitShare: undefined }
+    const claimed: PaymentRequest = {
+      ...share,
+      id: `0x${"56".repeat(32)}`,
+      contactTag: "",
+      direction: "outgoing",
+      kind: "link",
+      splitShare: undefined,
+      claimedPaid: { method: 0, at: NOW - 500 },
+    }
     const send: OperationRecord = {
       operationId: "send-3",
       flow: "send",
@@ -248,7 +258,7 @@ describe("openNotifications", () => {
     }
     const sources = {
       ...SOURCES,
-      requests: [share],
+      requests: [share, asked, claimed],
       contactTags: new Set(["ada"]),
       operations: { ended: [send], running: [], records: [send] },
     }
@@ -266,7 +276,16 @@ describe("openNotifications", () => {
       memoryStore<readonly string[] | undefined>([]).readonly,
     )
     const off = list.list.subscribe(() => {})
-    await notifications.observe([{ id: `split-share:${share.id}` }], [], NOW, true)
+    await notifications.observe(
+      [
+        { id: `split-share:${share.id}` },
+        { id: `incoming-request:${asked.id}` },
+        { id: `claimed-paid:${claimed.id}` },
+      ],
+      [],
+      NOW,
+      true,
+    )
     await vi.waitFor(() =>
       expect(list.list.get().items.map(({ id }) => id)).toEqual(["operation:send-3"]),
     )

@@ -38,7 +38,7 @@ import type { Bridged } from "./storeBridge"
 import { reportedWithdrawal, withdrawalSwap, type PayoutReads } from "./withdraw"
 
 // ponytail: the app draws no token logo; the wallet token is a dollar.
-const WALLET_ASSET = { logo: "", price: 1 }
+const WALLET_ASSET = { logo: "" }
 /** How long a payment waits on the fee read before it leaves the payment to the node. */
 export const FEE_READ_MS = 15_000
 
