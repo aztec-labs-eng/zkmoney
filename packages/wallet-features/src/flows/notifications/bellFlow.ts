@@ -1,5 +1,5 @@
 /**
- * A bell's flow: its toasts, one at a time on the page clock, the read marks a closing panel
+ * A bell's flow: its toasts, one at a time on the page clock and none while held, the read marks a closing panel
  * leaves, and the list's commands. A bell for a page that is not the wallet reads its scope from
  * the latest render, and lists again when the scope's key changes.
  */
@@ -66,6 +66,8 @@ export interface BellDeps {
 
 export interface BellInputs {
   scope?: NotificationScope
+  /** Whether an open sheet or the keep-open notice holds the toasts. */
+  held: boolean
 }
 
 export type BellFlow = ReturnType<typeof openBellFlow>
@@ -75,13 +77,27 @@ export function openBellFlow({ session, open, clock }: BellDeps, latest: () => B
   const { bell, notifications, operations } = session
   // Entries first seen after the bell mounted pop a toast; the backlog stays behind the bell.
   const since = clock.now()
-  const state = memoryStore<Toasts>({ seen: null, backlog: new Map(), queue: [], open: open.get() })
+  const state = memoryStore<Toasts>({
+    seen: null,
+    backlog: new Map(),
+    queue: [],
+    open: open.get(),
+    held: latest().held,
+  })
   const dispatch = (event: ToastsEvent) => state.set(toastsTransition(state.get(), event))
   const list = () => selectBellList(bell.get(), latest().scope)
   const relist = () => {
     const { entries, state: rows, stamped } = list()
     const hydrated = operations.view.get().loaded && stamped
-    dispatch({ type: "list", entries, state: rows, hydrated, open: open.get(), since })
+    dispatch({
+      type: "list",
+      entries,
+      state: rows,
+      hydrated,
+      open: open.get(),
+      held: latest().held,
+      since,
+    })
   }
   const read = (operationId: string) =>
     void bestEffort("unknown", operations.apply(operationId, { type: "read", at: clock.now() }))
@@ -106,15 +122,15 @@ export function openBellFlow({ session, open, clock }: BellDeps, latest: () => B
   return {
     state: state.readonly,
     /**
-     * Lists again under the latest scope. The Stores the flow watches don't change with the scope,
-     * so a new scope reaches the toasts only through this.
+     * Lists again under the latest scope and hold. The Stores the flow watches don't change with
+     * either, so a new one reaches the toasts only through this.
      */
     relist,
     dismiss,
     /**
      * Opening an entry: an operation's is marked read, and so are the old-version funds row and a
-     * waiting upgrade's, which stay while those do, and a split share's, which stays to say once
-     * it is paid. Any other is cleared.
+     * waiting upgrade's, which stay while those do, and a contact's request, which stays to say
+     * once it is paid. Any other is cleared.
      */
     opened(entry: NotificationEntry) {
       const operationId = operationIdOf(entry.id)
@@ -122,7 +138,7 @@ export function openBellFlow({ session, open, clock }: BellDeps, latest: () => B
       else if (
         entry.target.type === "migration.residuals" ||
         entry.target.type === "migration.run" ||
-        entry.target.type === "split.share"
+        entry.target.type === "request.pay"
       )
         void bestEffort("unknown", notifications.markRead([entry.id]))
       else if (!entry.pending) void bestEffort("unknown", notifications.dismiss([entry.id]))
@@ -141,9 +157,11 @@ export function openBellFlow({ session, open, clock }: BellDeps, latest: () => B
         beat?.stop()
         beat = undefined
       }
-      // The head toast leaves on the first tick at or past its time; a new head starts its own.
+      // The head toast leaves on the first tick at or past its time; a new head starts its own, and
+      // a held one starts its whole time again once released.
       const arm = () => {
-        const head = state.get().queue[0]
+        const { queue, held } = state.get()
+        const head = held ? undefined : queue[0]
         if (beat?.head === head) return
         stopBeat()
         if (!head) return

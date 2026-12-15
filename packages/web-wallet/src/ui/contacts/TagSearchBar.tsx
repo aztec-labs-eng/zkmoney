@@ -1,16 +1,19 @@
-import { useId, useRef, useState } from "react"
+import { useId, useRef, useState, type InputHTMLAttributes } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { normalizeTag } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { WalletError } from "@obsidion/core/errors"
 import { useContactDirectory } from "../../session/contacts"
 import { useSession } from "../../session/session"
 import {
+  ClearButton,
   ContactRow,
   GradientSpinner,
   Icon,
   IconCircle,
   ListRow,
   RowChevron,
+  SearchField,
   avatarColors,
 } from "@obsidion/web-ds"
 import { PhoneIcon } from "../parts/PhoneIcon"
@@ -18,6 +21,8 @@ import { usePhoneLayout } from "../parts/usePhoneLayout"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import {
   filterContacts,
+  searchShows,
+  type InlinePanelState,
   shownContactName,
   shownContactTag,
 } from "@obsidion/wallet-features/contacts/contactsView"
@@ -27,10 +32,12 @@ import {
   openContactSearchFlow,
 } from "@obsidion/wallet-features/flows/contacts/contactSearchFlow"
 import { useDomEffect } from "../parts/useDomEffect"
+import { useMenuKeys } from "../parts/useMenuKeys"
 import { useScreenFlow } from "../parts/useScreenFlow"
 import { fmt } from "../../lib/fmt"
 import { errorMessage } from "../../errors/catalog"
 import copy from "@obsidion/wallet-features/contacts/TagSearchBar.copy"
+import searchCopy from "@obsidion/wallet-features/contacts/RecipientSearch/RecipientSearch.copy"
 
 /**
  * Top-bar @tag search: the Contacts search (local filter + inline registry resolution) in a pill
@@ -42,11 +49,14 @@ export function TagSearchBar({
   onDismiss,
   initialQuery = "",
   placeholder = copy.search,
+  field = false,
 }: {
   autoFocus?: boolean
   onDismiss?: () => void
   initialQuery?: string
   placeholder?: string
+  /** The design system's search field with no suffix: the side navigation's, and the phone top bar's. */
+  field?: boolean
 } = {}) {
   const phone = usePhoneLayout()
   const navigate = useNavigate()
@@ -57,6 +67,7 @@ export function TagSearchBar({
   const [focused, setFocused] = useState(false)
   const resultId = useId()
   const root = useRef<HTMLDivElement>(null)
+  const results = useRef<HTMLDivElement>(null)
   const session = useSession()
   const search = useScreenFlow({ query }, (latest) =>
     openContactSearchFlow(contactSearchFlowDeps(session), latest),
@@ -101,56 +112,93 @@ export function TagSearchBar({
   const go = (id: string) => {
     setQuery("")
     setFocused(false)
+    input.current?.blur()
     navigate(`/contacts/${encodeURIComponent(id)}`)
   }
 
-  const filtered = query.trim() ? filterContacts(contacts, query) : []
-  const panel = inline.panel
-  const open = focused && (filtered.length > 0 || panel.kind !== "none")
+  const matching = query.trim() ? filterContacts(contacts, query) : []
+  const ownTag = useStore(session.identity, (s) => s.value?.handle)
+  const shows = searchShows(contacts, query, matching.length, inline.panel, ownTag)
+  const filtered = shows === "results" ? matching : []
+  const panel: InlinePanelState = shows === "results" ? inline.panel : { kind: "none" }
+  const own = shows === "own"
+  const open = focused && shows !== "idle"
+
+  const keys = useMenuKeys(results, { value: query, onClear: () => setQuery("") })
+
+  const inputProps = {
+    "type": "search",
+    "aria-label": copy.search,
+    "aria-controls": open ? resultId : undefined,
+    autoFocus,
+    placeholder,
+    "inputMode": "search",
+    "autoComplete": "off",
+    "autoCorrect": "off",
+    "autoCapitalize": "none",
+    "spellCheck": false,
+    "value": query,
+    "onChange": (e) => {
+      setQuery(e.target.value)
+      setFocused(true)
+    },
+    "onFocus": () => setFocused(true),
+    "onKeyDown": (e) => {
+      if (e.key === "Escape" && !query) {
+        e.stopPropagation()
+        dismiss()
+        onDismiss?.()
+        return
+      }
+      keys(e)
+    },
+  } satisfies InputHTMLAttributes<HTMLInputElement>
+
+  const clearButton = query ? (
+    <ClearButton
+      label={searchCopy.clear}
+      size={14}
+      onClick={() => {
+        setQuery("")
+        input.current?.focus()
+      }}
+    />
+  ) : undefined
 
   return (
     <div
-      className="ww-search"
+      className={field ? "ww-search-field" : "ww-search"}
       ref={root}
       onBlur={(event) => {
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node))
           dismiss()
       }}
     >
-      {phone ? (
-        <PhoneIcon name="search-field" size={18} color="var(--text-primary)" />
+      {field ? (
+        <SearchField ref={input} {...inputProps} trailing={clearButton} />
       ) : (
-        <Icon name="search" size={18} />
+        <>
+          {phone ? (
+            <PhoneIcon name="search-field" size={18} color="var(--text-primary)" />
+          ) : (
+            <Icon name="search" size={18} />
+          )}
+          <input ref={input} {...inputProps} />
+          <span className="ww-search__suffix">{copy.suffix}</span>
+          {clearButton}
+        </>
       )}
-      <input
-        ref={input}
-        type="search"
-        aria-label={copy.search}
-        aria-controls={open ? resultId : undefined}
-        autoFocus={autoFocus}
-        placeholder={placeholder}
-        inputMode="search"
-        autoComplete="off"
-        autoCorrect="off"
-        autoCapitalize="none"
-        spellCheck={false}
-        value={query}
-        onChange={(e) => {
-          setQuery(e.target.value)
-          setFocused(true)
-        }}
-        onFocus={() => setFocused(true)}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            e.stopPropagation()
-            dismiss()
-            onDismiss?.()
-          }
-        }}
-      />
-      <span className="ww-search__suffix">{copy.suffix}</span>
       {open && (
-        <div className="ww-search__results" id={resultId} role="region" aria-label={copy.results}>
+        <div
+          ref={results}
+          className="zkm-menu-surface ww-search__results"
+          id={resultId}
+          role="region"
+          aria-label={copy.results}
+          // The field keeps focus through a press on a result. On a phone, losing it would drop the
+          // keyboard mid-tap, and the page that moves under the finger loses the click.
+          onMouseDown={(e) => e.preventDefault()}
+        >
           {filtered.map((c) => (
             <ContactRow
               key={c.id}
@@ -161,15 +209,33 @@ export function TagSearchBar({
               colors={avatarColors(shownContactTag(c))}
               trailing={
                 phone ? (
-                  <PhoneIcon name="chevron-right" size={16} color="var(--text-secondary)" />
+                  <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
                 ) : undefined
               }
               onClick={() => go(c.id)}
             />
           ))}
-          {panel.kind === "looking-up" && (
+          {own && (
+            <ListRow
+              className="ww-search__row ww-search__row--static"
+              title={searchCopy.own}
+              subtitle={searchCopy.ownHint}
+              leading={<IconCircle name="person" glyphSize={24} />}
+            />
+          )}
+          {shows === "no-one" && (
+            <ListRow
+              className="ww-search__row ww-search__row--static"
+              title={copy.notFound}
+              subtitle={copy.notFoundHint}
+              leading={<IconCircle name="user-unfollow" glyphSize={24} />}
+            />
+          )}
+          {shows === "looking-up" && (
             <div className="ww-search__row ww-search__row--static">
-              <GradientSpinner size={48} />
+              <span className="ww-search__spinner">
+                <GradientSpinner size={30} />
+              </span>
               <span className="ww-search__status">{copy.lookingUp}</span>
             </div>
           )}
@@ -188,7 +254,7 @@ export function TagSearchBar({
                   <span className="ww-search__trailing">
                     {copy.notContact}
                     {phone ? (
-                      <PhoneIcon name="chevron-right" size={16} color="var(--text-secondary)" />
+                      <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
                     ) : (
                       <RowChevron />
                     )}
@@ -196,14 +262,6 @@ export function TagSearchBar({
                 }
               />
             </button>
-          )}
-          {panel.kind === "no-user-found" && (
-            <ListRow
-              className="ww-search__row ww-search__row--static"
-              title={copy.notFound}
-              subtitle={copy.notFoundHint}
-              leading={<IconCircle name="user-unfollow" glyphSize={24} />}
-            />
           )}
           {panel.kind === "failed" && (
             <div className="ww-search__row ww-search__row--static">
@@ -232,7 +290,7 @@ export function TagSearchBar({
                 leading={<IconCircle name="user-unfollow" glyphSize={24} />}
                 trailing={
                   phone ? (
-                    <PhoneIcon name="chevron-right" size={16} color="var(--text-secondary)" />
+                    <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
                   ) : (
                     <RowChevron />
                   )
@@ -247,6 +305,7 @@ export function TagSearchBar({
               onClick={() => {
                 setQuery("")
                 setFocused(false)
+                input.current?.blur()
                 navigate("/contacts")
               }}
             >
@@ -256,7 +315,7 @@ export function TagSearchBar({
                 leading={<IconCircle name="person" glyphSize={24} />}
                 trailing={
                   phone ? (
-                    <PhoneIcon name="chevron-right" size={16} color="var(--text-secondary)" />
+                    <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
                   ) : (
                     <RowChevron />
                   )

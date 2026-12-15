@@ -15,6 +15,6 @@ export default {
   delay: {
     relayerDropped: "Taking longer than usual",
   },
-  noFigure: "—",
+  noFigure: "--",
   open: "Open move details",
 } as const

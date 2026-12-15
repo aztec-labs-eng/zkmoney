@@ -116,7 +116,7 @@ describe("claimErrorMessage", () => {
 
   it("does not call a paylink shortfall a failed tag claim", () => {
     expect(claimErrorMessage(new WalletError("registration.ticketCannotCover"))).toBe(
-      "Couldn't finish signup with this payment. this payment cannot cover the account deposit. Try again.",
+      "Couldn't finish signup with this payment. This payment doesn't cover the account deposit. Try again.",
     )
     for (const code of [
       "registration.ticketRefused",

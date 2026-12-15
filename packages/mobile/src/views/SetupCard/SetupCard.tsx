@@ -16,10 +16,13 @@ export function SetupCard({
   engine,
   tag,
   onAddMoney,
+  testNetwork,
 }: {
   engine: EngineClient
   tag: string
   onAddMoney(): void
+  /** The test network a test build takes deposits on, named where Ethereum would be. */
+  testNetwork?: string
 }) {
   // Subscribing makes the page watch L1 for the account's deposits.
   const store = engine.store("deposits")
@@ -30,7 +33,10 @@ export function SetupCard({
       <Card padding={space[16]} style={styles.card}>
         <Text variant="bodyBold">{copy.arriving}</Text>
         <View>
-          <ProgressStep state="done" title={deposit.steps.received} />
+          <ProgressStep
+            state="done"
+            title={fill(deposit.steps.received, { network: testNetwork ?? deposit.ethereum })}
+          />
           <ProgressStep
             state={stage === "added" ? "done" : "now"}
             title={stage === "added" ? deposit.steps.moved : deposit.steps.moving}

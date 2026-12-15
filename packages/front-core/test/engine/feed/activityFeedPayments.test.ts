@@ -36,9 +36,12 @@ describe("a past payment split out of its record", () => {
     const past = feed.items.find(
       (i): i is Extract<FeedItem, { kind: "deposit" }> => i.kind === "deposit" && !!i.payment,
     )!
-    expect(past).toMatchObject({ payment: "7", record: { phase: "claimed", amount: "4" } })
+    expect(past).toMatchObject({
+      payment: "7",
+      record: { phase: "claimed", amountAtomic: "4000000" },
+    })
     const opened = depositDetailItem(feed.bridge, depositDetailId(past))
-    expect(opened?.record).toMatchObject({ inboxIndex: "7", amount: "4" })
+    expect(opened?.record).toMatchObject({ inboxIndex: "7", amountAtomic: "4000000" })
   })
 
   it("opens each payment's row on that payment's detail, and keeps it when the address is paid again", () => {
@@ -56,7 +59,7 @@ describe("a past payment split out of its record", () => {
       tokenAddress: SUSDS,
       tokenSymbol: "sUSDS",
       tokenDecimals: 18,
-      amount: "2",
+      amountAtomic: "2000000000000000000",
       netAmount: (2n * E18).toString(),
       inboxIndex: "8",
       sweeps: [sweep("7", DAI, "DAI", 5n * E18), sweep("8", SUSDS, "sUSDS", 2n * E18)],
@@ -64,9 +67,9 @@ describe("a past payment split out of its record", () => {
     const feed = feedOf({ deposits: [twice] })
     const rows = feed.items.flatMap((i) => (i.kind === "deposit" ? [i] : []))
     const opened = rows.map((row) => depositDetailItem(feed.bridge, depositDetailId(row))?.record)
-    expect(opened.map((r) => [r?.tokenSymbol, r?.amount]).sort()).toEqual([
-      ["DAI", "5"],
-      ["sUSDS", "2"],
+    expect(opened.map((r) => [r?.tokenSymbol, r?.amountAtomic]).sort()).toEqual([
+      ["DAI", "5000000000000000000"],
+      ["sUSDS", "2000000000000000000"],
     ])
 
     const ids = rows.map(depositDetailId)
@@ -74,18 +77,20 @@ describe("a past payment split out of its record", () => {
       ...twice,
       tokenAddress: DAI,
       tokenSymbol: "DAI",
-      amount: "3",
+      amountAtomic: "3000000000000000000",
       netAmount: (3n * E18).toString(),
       inboxIndex: "9",
       sweeps: [...(twice.sweeps ?? []), sweep("9", DAI, "DAI", 3n * E18)],
     } as never)
     const bridge = feedOf({ deposits: [later] }).bridge
     const reopened = ids.map((id) => depositDetailItem(bridge, id)?.record)
-    expect(reopened.map((r) => [r?.tokenSymbol, r?.amount]).sort()).toEqual([
-      ["DAI", "5"],
-      ["sUSDS", "2"],
+    expect(reopened.map((r) => [r?.tokenSymbol, r?.amountAtomic]).sort()).toEqual([
+      ["DAI", "5000000000000000000"],
+      ["sUSDS", "2000000000000000000"],
     ])
-    expect(depositDetailItem(bridge, twice.sipaAddress)?.record.amount).toBe("3")
+    expect(depositDetailItem(bridge, twice.sipaAddress)?.record.amountAtomic).toBe(
+      "3000000000000000000",
+    )
   })
 })
 
@@ -114,7 +119,7 @@ describe("an address paid twice", () => {
     tokenAddress: DAI,
     tokenSymbol: "DAI",
     tokenDecimals: 18,
-    amount: "9.75",
+    amountAtomic: "9750000000000000000",
     netAmount: first.netAmount,
     fee: first.fee,
     inboxIndex: "7",
@@ -128,18 +133,22 @@ describe("an address paid twice", () => {
   const paidAgain = deposit({
     ...once,
     phase: "sweeping",
-    amount: "7",
+    amountAtomic: "7000000000000000000",
     netAmount: undefined,
     sweepTxHash: undefined,
     startTime: SECOND_AT - 60_000,
     endTime: undefined,
   } as never)
   // 0.05 DAI in again, under the sweep fee: never swept.
-  const tooSmall = deposit({ ...paidAgain, phase: "recoverable", amount: "0.05" } as never)
+  const tooSmall = deposit({
+    ...paidAgain,
+    phase: "recoverable",
+    amountAtomic: "50000000000000000",
+  } as never)
   const swept = deposit({
     ...paidAgain,
     phase: "pendingClaim",
-    amount: "6.75",
+    amountAtomic: "6750000000000000000",
     netAmount: second.netAmount,
     inboxIndex: "8",
     sweepTxHash: second.sweepTxHash,
@@ -155,7 +164,7 @@ describe("an address paid twice", () => {
   const reorged = deposit({
     ...swept,
     phase: "sweeping",
-    amount: "9.75",
+    amountAtomic: "9750000000000000000",
     netAmount: first.netAmount,
     inboxIndex: "7",
     sweepTxHash: first.sweepTxHash,
@@ -173,22 +182,22 @@ describe("an address paid twice", () => {
 
   const rows = (record: SipaDeposit) =>
     feedOf({ deposits: [record] }).items.flatMap((i) =>
-      i.kind === "deposit" ? [[i.id, i.record.amount, i.pending]] : [],
+      i.kind === "deposit" ? [[i.id, i.record.amountAtomic, i.pending]] : [],
     )
 
   it("keeps the first payment's row through the second's sweep and claim", () => {
-    expect(rows(once)).toEqual([[SIPA, "9.75", false]])
+    expect(rows(once)).toEqual([[SIPA, "9750000000000000000", false]])
     expect(rows(paidAgain)).toEqual([
-      [SIPA, "7", true],
-      [`${SIPA}:7`, "9.75", false],
+      [SIPA, "7000000000000000000", true],
+      [`${SIPA}:7`, "9750000000000000000", false],
     ])
     expect(rows(swept)).toEqual([
-      [SIPA, "6.75", true],
-      [`${SIPA}:7`, "9.75", false],
+      [SIPA, "6750000000000000000", true],
+      [`${SIPA}:7`, "9750000000000000000", false],
     ])
     expect(rows(twice)).toEqual([
-      [SIPA, "6.75", false],
-      [`${SIPA}:7`, "9.75", false],
+      [SIPA, "6750000000000000000", false],
+      [`${SIPA}:7`, "9750000000000000000", false],
     ])
   })
 
@@ -212,11 +221,18 @@ describe("an address paid twice", () => {
     const past = feed.items.find((i): i is Extract<FeedItem, { kind: "deposit" }> =>
       i.id.endsWith(":7"),
     )!
-    expect(depositDetailItem(feed.bridge, depositDetailId(past))?.record.amount).toBe("9.75")
+    expect(depositDetailItem(feed.bridge, depositDetailId(past))?.record.amountAtomic).toBe(
+      "9750000000000000000",
+    )
     const hit = findBridgeItem(feed.bridge, { openDepositAddress: `${SIPA.toLowerCase()}:7` })!
     const target = bridgeDetailTarget(hit) as { address: string }
-    expect(depositDetailItem(feed.bridge, target.address)?.record.amount).toBe("9.75")
-    expect(findBridgeItem(feed.bridge, { openDepositAddress: SIPA })?.record.amount).toBe("6.75")
+    expect(depositDetailItem(feed.bridge, target.address)?.record.amountAtomic).toBe(
+      "9750000000000000000",
+    )
+    expect(
+      (findBridgeItem(feed.bridge, { openDepositAddress: SIPA })?.record as SipaDeposit)
+        .amountAtomic,
+    ).toBe("6750000000000000000")
   })
 
   it("shows a paid link as the payment that paid it, and a later payment there as a deposit", () => {

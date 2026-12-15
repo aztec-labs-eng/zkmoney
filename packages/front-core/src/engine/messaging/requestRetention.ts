@@ -22,8 +22,18 @@ export const INCOMING_REQUEST_BUDGETS = {
  * requester and its date. The wallet never shows a declined incoming request.
  */
 export function declinedIncoming(row: StoredRequest): StoredRequest {
-  const { id, contactTag, asset, direction, createdAt, kind } = row
-  return { id, contactTag, amount: 0, asset, direction, status: "declined", createdAt, kind }
+  const { id, contactTag, asset, direction, createdAt, kind, tokenDecimals } = row
+  return {
+    id,
+    contactTag,
+    amountAtomic: "0",
+    tokenDecimals,
+    asset,
+    direction,
+    status: "declined",
+    createdAt,
+    kind,
+  }
 }
 
 const storedBytes = (row: StoredRequest) => new TextEncoder().encode(encodeRecord(row)).length

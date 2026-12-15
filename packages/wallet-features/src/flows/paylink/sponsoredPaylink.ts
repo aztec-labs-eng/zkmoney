@@ -336,7 +336,7 @@ export async function redeemPendingDeposits(
 /** The wallet token as a link's record, and its claim's or refund's row, show it. */
 async function linkToken(
   deps: ReadyPaylinkDeps<CreateLinkSession>,
-  amount: { atomic: bigint; human: number } | undefined,
+  amount: bigint | undefined,
 ): Promise<TokenInTxService> {
   const token = await deps.tokenService.fetchTokenInformation()
   return {
@@ -344,10 +344,7 @@ async function linkToken(
     name: token.name,
     address: token.address,
     logo: "",
-    amount: amount?.human ?? 0,
     decimals: token.decimals,
-    // Single USD-pegged asset; the activity feed multiplies amount × price.
-    price: 1,
     hasUnknownAmount: amount === undefined,
   }
 }
@@ -359,14 +356,14 @@ async function payout(
   deps: ReadyPaylinkDeps,
   kind: Payout["kind"],
   params: PaylinkParams,
-  amount: { atomic: bigint; human: number } | undefined,
+  amount: bigint | undefined,
 ): Promise<Payout> {
   return {
     kind,
     payload: {
       networkId: deps.wallet.networkId.toLowerCase(),
       token: await linkToken(deps, amount),
-      amountAtomic: String(amount?.atomic ?? 0n),
+      amountAtomic: String(amount ?? 0n),
       flavor: params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct",
       linkId: linkIdFor(params),
     },
@@ -379,7 +376,7 @@ async function startPayout(
   deps: ReadyPaylinkDeps,
   kind: Payout["kind"],
   params: PaylinkParams,
-  amount: { atomic: bigint; human: number } | undefined,
+  amount: bigint | undefined,
 ): Promise<void> {
   await op.transfer(await payout(deps, kind, params, amount))
 }
@@ -816,7 +813,7 @@ async function createSponsoredLinkFlow(
   const { network } = input.session.page.config
   const { links } = input.session.page.platform
   const decimals = tokenDecimalsForNetwork(network)
-  const { atomic: amount, human } = parseEscrowAmount(amountDisplay, decimals)
+  const { atomic: amount } = parseEscrowAmount(amountDisplay, decimals)
   const stores = deps.session
   const sponsorRead = deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
   const [sponsor, voucherRail, masterSecret, chainSeconds, token] = await Promise.all([
@@ -829,7 +826,7 @@ async function createSponsoredLinkFlow(
     // The windows start at this read, before the passkey ceremony: a slow approval and proving
     // both shorten the grace period the creator is promised.
     latestChainSeconds(deps.wallet.node),
-    linkToken(deps, { atomic: amount, human }),
+    linkToken(deps, amount),
     // The sponsor read syncs the PXE. Before that sync, `store_deposit` can miss a parked deposit,
     // and the create then has no funds behind it.
     sponsorRead.then(() => redeemPendingDeposits(deps.session, deps)),
@@ -1026,13 +1023,7 @@ async function claimSponsoredLinkFlow(
   const decimals = tokenDecimalsForNetwork(input.session.page.config.network)
   op.describe(linkSummary(note && formatUnits(note.amount, decimals)))
   const { operationId } = op
-  await startPayout(
-    op,
-    deps,
-    "paylink-claim",
-    params,
-    note && { atomic: note.amount, human: Number(formatUnits(note.amount, decimals)) },
-  )
+  await startPayout(op, deps, "paylink-claim", params, note?.amount)
   const { sponsor, voucherRail } = await prepare(
     claimRail(deps, params, Boolean(opts?.fundRegistration)),
   )
@@ -1894,7 +1885,7 @@ async function recoverSponsoredLinkFlow(
   }
   const decimals = tokenDecimalsForNetwork(liveDeps.session.page.config.network)
   // The link carries no amount; the create row does.
-  const rowAmount = row?.token?.amount
+  const rowAmount = row?.token ? formatUnits(row.amountAtomic, row.token.decimals) : undefined
   op.describe(linkSummary(rowAmount))
   const { operationId } = op
   // The row's amount, and the token a retired deployment refunds.
@@ -1903,7 +1894,7 @@ async function recoverSponsoredLinkFlow(
     deps,
     "paylink-refund",
     params,
-    row && rowAmount !== undefined ? { atomic: row.amountAtomic, human: rowAmount } : undefined,
+    row && rowAmount !== undefined ? row.amountAtomic : undefined,
   )
   onStage?.("proving")
   const account = deps.account.getAddress().toString()

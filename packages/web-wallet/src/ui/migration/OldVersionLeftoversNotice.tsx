@@ -22,7 +22,7 @@ export function OldVersionLeftoversNotice({ left }: { left: OldVersionLeftovers 
       <Icon name="information-line" size={16} />
       {`Still on the old version: ${parts.join(" and ")}. `}
       {withdrawable
-        ? "Withdraw sends the Savings move's funds to an Ethereum address."
+        ? "Withdraw sends the Savings move's money to an Ethereum address."
         : "They are safe there, but this version can't move them yet."}
     </p>
   )
