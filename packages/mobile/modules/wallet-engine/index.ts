@@ -147,6 +147,13 @@ declare class WalletEngineModule extends NativeModule<Events> {
    * the app ask; otherwise, and always on iOS, it opens the app's page in the phone's settings.
    */
   changeShowingWork?(): void
+  /**
+   * TEST ONLY: whether a server's silent pushes wake the app to check for payments, on an iPhone
+   * whose build names a push server. Null otherwise.
+   */
+  backgroundChecks?(): boolean | null
+  /** TEST ONLY: turns them on, which registers the iPhone with the push server, or off. */
+  setBackgroundChecks?(on: boolean): void
 }
 
 export default requireNativeModule<WalletEngineModule>("WalletEngine")

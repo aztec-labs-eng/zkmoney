@@ -18,6 +18,7 @@ See [internal-docs/mobile/transfer-check.md](../../../internal-docs/mobile/trans
 - `uniffi-bindgen.rs`: the UniFFI binding generator that each app's build script runs.
 - `build-android.sh`: builds `libtransfer_check.so` (for `arm64-v8a` and `x86_64`) and generates the Kotlin bindings into `packages/mobile/modules/wallet-engine/android/transfer-check/`.
 - `build-ios.sh`: builds `transfer_checkFFI.xcframework` and generates the Swift bindings into `packages/mobile/modules/wallet-engine/ios/transfer-check/`.
+- `push-server.mts`: the server whose silent pushes wake the iOS app to run its check.
 
 ## Build for Android
 
@@ -123,6 +124,46 @@ To read the steps, open Console on the Mac, pick the iPhone, and search for `cat
 The app starts React Native only when iOS connects the app's scene (`SceneDelegate.swift`), which a launch for the task may skip. The memory lines show which happened.
 
 The limits of [the phones' check](#the-phones-check) hold. The bundle is not sealed with the store key, which iOS opens only while the phone is unlocked. iOS encrypts the file itself with a key that opens at the first unlock after a restart.
+
+### Wake the app with a silent push
+
+A server can wake the app, in place of iOS's scheduler. `push-server.mts` keeps the APNs token of each iPhone that turned on **Check for payments while away** in Settings. Every 20 minutes it sends each one a silent push, and the app runs the same check as the task. The push carries nothing, and the server knows no account, so it pushes every iPhone. iOS may still hold back or drop a silent push. It delivers none to an app swiped away in the app switcher, or after the switch is turned off.
+
+A push to an app that iOS ended, and that nobody swiped away, starts the app in the background. Its memory lines show whether React Native started.
+
+1. Create an APNs key. In Apple Developer, open Certificates, IDs & Profiles > Keys, and add a key with Apple Push Notifications service (APNs). Download its `.p8` file and note its key ID.
+2. Start the server on the Mac. Give it an https address that the iPhone can reach, such as an ngrok tunnel:
+
+   ```shell
+   cd packages/mobile/transfer-check
+   APNS_KEY_FILE=~/AuthKey_ABC123.p8 APNS_KEY_ID=ABC123 node push-server.mts
+   ```
+
+   Then, in a second terminal:
+
+   ```shell
+   ngrok http 8787
+   ```
+
+3. Build the app with that address, as [Build](#build) step 3 does. The build adds the Push Notifications capability. If signing fails, add it to the App ID in Xcode, under Signing & Capabilities.
+
+   ```shell
+   TRANSFER_CHECK_PUSH_SERVER=https://<the tunnel's host> packages/mobile/scripts/bootstrap.sh dev
+   ```
+
+4. Open the app, sign in, and turn on **Check for payments while away** in Settings. The app logs `[push] token registered`, and the server logs `registered <token>`.
+5. Leave the app with the Home gesture. To push at once, run `curl -X POST localhost:8787/push`. The app logs `push started`, then the steps of [Run a check](#run-a-check). It runs no check for a push that comes while the app is open.
+
+A failed registration shows only in the app's `[push]` lines in Console. Turning the switch off, or signing out, stops the pushes to the app.
+
+The server's other settings are environment variables:
+
+- `APNS_TEAM_ID`: the app's team, `YL5MS3Z639` by default.
+- `APNS_TOPIC`: the app's bundle ID, `money.zk.mobile.staging` by default.
+- `APNS_HOST`: the sandbox by default, for a build that Xcode signs for development. A TestFlight or App Store build needs `https://api.push.apple.com`.
+- `PUSH_EVERY_MINUTES`: 20 by default. Apple asks for no more than 2 or 3 silent pushes an hour.
+- `PORT`: 8787 by default.
+- `TOKENS_FILE`: `push-tokens.json` beside the server by default, which git ignores. The server drops a token when APNs answers 410 or `BadDeviceToken`.
 
 ## Derivations
 

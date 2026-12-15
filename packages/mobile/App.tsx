@@ -96,6 +96,16 @@ const paymentProgress = PROGRESS
 // only the phone's settings change (src/logic/payment/showingWork.ts).
 const showingWork = followShowingWork(WalletEngine, AppState)
 
+// TEST ONLY: Settings' switch for transfer-check's silent pushes, on an iPhone whose build names a
+// push server (TransferCheck.swift).
+const backgroundChecks =
+  WalletEngine.backgroundChecks?.() != null
+    ? {
+        get: () => WalletEngine.backgroundChecks?.() === true,
+        set: (on: boolean) => WalletEngine.setBackgroundChecks?.(on),
+      }
+    : undefined
+
 // Wallet carries a claim once its passkey answered, as it does a send (src/logic/links/claims.ts).
 followClaims(engine.store("linkClaim"), engine.payment, links)
 
@@ -174,6 +184,7 @@ function App() {
           testPasskey={testPasskey}
           askEarly={!left}
           showingWork={showingWork}
+          backgroundChecks={backgroundChecks}
           paymentProgress={paymentProgress}
           demo={{
             open: () => {

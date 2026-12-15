@@ -1,6 +1,6 @@
 import { Linking, Platform, StyleSheet, View } from "react-native"
 import { Avatar, ScreenHeader, SettingsGroup, size, space, Text } from "@obsidion/mobile-ds"
-import { useSyncExternalStore, type ReactNode } from "react"
+import { useState, useSyncExternalStore, type ReactNode } from "react"
 import type { AppearanceChoice, ThemeChoice } from "../../logic/appearance/appearance"
 import type { UnlockMethod } from "../../logic/engineClient/engineClient"
 import { PRIVACY_URL, TERMS_URL } from "../../logic/legal/legal"
@@ -14,10 +14,19 @@ const X_URL = "https://x.com/zk_money"
 const THEMES: readonly ThemeChoice[] = ["system", "light", "dark"]
 
 /**
+ * TEST ONLY: whether a server's silent pushes wake the app to check for payments
+ * (TransferCheck.swift).
+ */
+export interface BackgroundChecks {
+  get(): boolean
+  set(on: boolean): void
+}
+
+/**
  * Settings: the account's @tag, then the look, whether the phone shows a payment while the person is
- * away, Hide balance, the usage data the phone shares and whether Face ID or a fingerprint opens the
- * wallet, and what the app and the network are, with the web's links, the Terms and the Privacy
- * Policy.
+ * away, whether a server wakes the app to check for payments (a test build's), Hide balance, the
+ * usage data the phone shares and whether Face ID or a fingerprint opens the wallet, and what the
+ * app and the network are, with the web's links, the Terms and the Privacy Policy.
  */
 export function SettingsScreen({
   tag,
@@ -31,6 +40,7 @@ export function SettingsScreen({
   unlockOn,
   onUnlock,
   showingWork,
+  backgroundChecks,
   network,
   app,
   pageBuild,
@@ -54,6 +64,8 @@ export function SettingsScreen({
   onUnlock(on: boolean): void
   /** Whether the phone shows a payment while the person is away, which only its settings change. */
   showingWork?: ShowingWork
+  /** TEST ONLY: whether a server's silent pushes wake the app. Absent, no switch shows. */
+  backgroundChecks?: BackgroundChecks
   /** The network the wallet page runs on, once it has said. */
   network?: string
   /** The app's version and build number. */
@@ -85,7 +97,12 @@ export function SettingsScreen({
           }))}
         />
       </Section>
-      {showingWork && <ShowingWorkSection showingWork={showingWork} platform={platform} />}
+      {(showingWork || backgroundChecks) && (
+        <Section label={copy.notifications}>
+          {showingWork && <ShowingWorkSwitch showingWork={showingWork} platform={platform} />}
+          {backgroundChecks && <BackgroundChecksSwitch checks={backgroundChecks} />}
+        </Section>
+      )}
       <Section label={copy.privacy}>
         <SettingsGroup
           rows={[
@@ -131,7 +148,7 @@ export function SettingsScreen({
 }
 
 /** Whether the phone shows a payment while the person is away, on a phone that can say. */
-function ShowingWorkSection({
+function ShowingWorkSwitch({
   showingWork,
   platform,
 }: {
@@ -140,7 +157,7 @@ function ShowingWorkSection({
 }) {
   const shown = useSyncExternalStore(showingWork.subscribe, showingWork.get)
   return (
-    <Section label={copy.notifications}>
+    <>
       <SettingsGroup
         rows={[
           {
@@ -154,7 +171,32 @@ function ShowingWorkSection({
       <Text variant="caption" tone="secondary">
         {copy.showingWorkNote[platform]}
       </Text>
-    </Section>
+    </>
+  )
+}
+
+/** TEST ONLY: the switch that registers the iPhone for a server's silent pushes. */
+function BackgroundChecksSwitch({ checks }: { checks: BackgroundChecks }) {
+  const [on, setOn] = useState(checks.get)
+  return (
+    <>
+      <SettingsGroup
+        rows={[
+          {
+            kind: "switch",
+            label: copy.backgroundChecks,
+            on,
+            onChange: (next: boolean) => {
+              checks.set(next)
+              setOn(next)
+            },
+          },
+        ]}
+      />
+      <Text variant="caption" tone="secondary">
+        {copy.backgroundChecksNote}
+      </Text>
+    </>
   )
 }
 

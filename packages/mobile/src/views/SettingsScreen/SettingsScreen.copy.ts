@@ -16,6 +16,10 @@ export const copy = {
     android:
       "Shows a payment's progress in a notification while you're away from zk.money. Your phone's settings keep this choice.",
   },
+  /** TEST ONLY: the switch for a server's silent pushes, and what it does under it. */
+  backgroundChecks: "Check for payments while away",
+  backgroundChecksNote:
+    "A zk.money server asks iOS to wake zk.money a few times an hour to check for payments and notify you. The server gets this iPhone's push token and IP address, not your account.",
   privacy: "Privacy",
   hideBalance: "Hide balance",
   usageData: "Share usage data",
