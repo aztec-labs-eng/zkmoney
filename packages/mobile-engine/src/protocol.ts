@@ -13,6 +13,7 @@ import type {
 } from "./protocol/account"
 import type { ContactRequests } from "./protocol/contacts"
 import type { DepositRequests } from "./protocol/deposits"
+import type { InvestRequests } from "./protocol/invest"
 import type { EngineBusy } from "./protocol/lifecycle"
 import type { LinkRequests } from "./protocol/links"
 import type { NotificationRequests } from "./protocol/notifications"
@@ -39,6 +40,7 @@ export type * from "./protocol/payments"
 export type * from "./protocol/prefs"
 export type * from "./protocol/reports"
 export type * from "./protocol/savings"
+export type * from "./protocol/invest"
 export type * from "./protocol/savingsMove"
 export type * from "./protocol/scan"
 export type * from "./protocol/signUp"
@@ -121,8 +123,10 @@ export type * from "./protocol/withdraw"
  * Version 43 adds `withdrawOpened`, which the app asks as its Withdraw page opens.
  * Version 44 adds the app's `unverified` passkey refusal, when iOS has not verified the passkey
  * domain for the app, and `reportPasskeyUnverified`, which counts a sign-in it refused.
+ * Version 45 adds Invest: the `invest` Store, with each investing asset's units, worth and price,
+ * and `investChart` and `investMarket`, which read an asset's chart and market figures.
  */
-export type ProtocolVersion = 44
+export type ProtocolVersion = 45
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -218,6 +222,7 @@ export interface EngineRequests
     PaymentRequests,
     ContactRequests,
     DepositRequests,
+    InvestRequests,
     LinkRequests,
     NotificationRequests,
     PasskeyCreationRequests,

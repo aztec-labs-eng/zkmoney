@@ -47,6 +47,7 @@ import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import { shortRequestLink } from "@obsidion/wallet-features/flows/requests/shortRequestLink"
 import { openActivity } from "./activity"
+import { investChart, investMarket, openInvest } from "./invest"
 import { openSavings, savingsFeedContext, unlistedHoldings } from "./savings"
 import { openNotifications } from "./notifications"
 import { openContacts } from "./contacts"
@@ -282,6 +283,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     const moveTiming = ctx.page.savingsMoveTiming()
     const savingsFeed = savingsFeedContext(
       ctx.page.chain.holdings,
+      ctx.page.chain.spotHoldings,
       ctx.page.chain.savingsPrices,
       session.savingsLine,
       derived([session.balances.view], (view) => view.readAt),
@@ -316,6 +318,13 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       sessionStart,
       unlistedHoldings(ctx.page.chain.holdings, ctx.page.config.holdings),
     )
+    const invest = openInvest(
+      session.milestones,
+      session.investLine,
+      ctx.page,
+      ctx.page.config.invest,
+      ctx.page.config.investCopy,
+    )
     const contacts = openContacts({
       book,
       transactions: session.accountSync.transactions,
@@ -339,6 +348,15 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       contacts,
       deposits: openDeposits(session, tag, account.getAddress().toString()),
       savings: savings.view,
+      invest: invest.view,
+      investChart: (ask) =>
+        investChart({ ...ctx.page, spotAssets: ctx.page.chain.spotAssets }, ask),
+      investMarket: (ask) =>
+        investMarket(
+          { ...ctx.page, spotAssets: ctx.page.chain.spotAssets },
+          ctx.page.config.investCopy,
+          ask,
+        ),
       bridged: bridgedSession(session, {
         prepare: connected,
         feesTooHigh: ctx.page.highFees.aboveCap,
@@ -432,6 +450,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       },
       close() {
         savings.close()
+        invest.close()
         notifications.close()
         session.close()
       },

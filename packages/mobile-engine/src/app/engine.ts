@@ -49,7 +49,10 @@ import type {
   EngineMethod,
   EnginePrefs,
   EngineRequests,
+  EngineInvest,
   EngineSavings,
+  InvestChart,
+  InvestMarket,
   EngineSignIn,
   EngineSignUp,
   EngineState,
@@ -117,6 +120,12 @@ export interface OpenedAccount extends Payments {
   deposits: AccountDeposits
   /** The account's Savings, as the web's Savings view reads it. */
   savings: ReadonlyStore<EngineSavings>
+  /** The account's Invest, as the web's Invest page reads it. */
+  invest: ReadonlyStore<EngineInvest>
+  /** The chart of an investing asset over a timeframe. */
+  investChart(ask: EngineRequests["investChart"]["params"]): Promise<InvestChart>
+  /** An investing asset's market figures; null when they can't be read. */
+  investMarket(ask: EngineRequests["investMarket"]["params"]): Promise<InvestMarket | null>
   /** Reads a scanned or pasted text against the account and its contacts. */
   readScan(text: string): Promise<PageScanReading>
   /** What a paylink's claim reads of the account: its Session, which the claim pays to. */
@@ -229,7 +238,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 44
+const PROTOCOL: ProtocolVersion = 45
 
 /** The error report's title for pages the phone ended while the account opened (`reportPageLoss`). */
 export const PAGE_LOSS_TITLE = "Wallet page ended while the account opened"
@@ -683,6 +692,7 @@ export function createEngine(deps: EngineDeps): Engine {
             chats: held.activity.chats,
             deposits: held.deposits.list,
             savings: held.savings,
+            invest: held.invest,
             requestLink: held.requestLink,
           },
           actions: {
@@ -1021,6 +1031,8 @@ export function createEngine(deps: EngineDeps): Engine {
     quoteWithdrawal: async (to) => signedIn().quoteWithdrawal(to),
     quoteWithdrawalArrival: async (ask) => signedIn().quoteWithdrawalArrival(ask),
     quoteSavingsMove: async (ask) => signedIn().quoteSavingsMove(ask),
+    investChart: async (ask) => signedIn().investChart(ask),
+    investMarket: async (ask) => signedIn().investMarket(ask),
     notificationsAction: async (params) => signedIn().notifications.action(params),
     async prepareSend({ send }) {
       draft.set(send && JSON.stringify(send))

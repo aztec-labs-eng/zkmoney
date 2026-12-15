@@ -19,6 +19,12 @@ export interface EngineConfig {
    * reports to (`vite.config.ts`). Without it the page sends none.
    */
   usageUrl?: string
+  /**
+   * The wallet proxy's price and market routes Invest reads, as absolute URLs, since the page reads
+   * from its own origin. Without them Invest shows no price.
+   */
+  pricesUrl?: string
+  marketUrl?: string
 }
 
 type Env = Partial<
@@ -33,7 +39,9 @@ type Env = Partial<
     | "VITE_PREDICATE_CHAIN"
     | "VITE_PREDICATE_API_KEY"
     | "VITE_PREDICATE_BASE_URL"
-    | "VITE_ZKMONEY_API_URL",
+    | "VITE_ZKMONEY_API_URL"
+    | "VITE_PRICES_URL"
+    | "VITE_MARKET_URL",
     string
   >
 >
@@ -56,5 +64,7 @@ export function readEngineConfig(env: Env): EngineConfig {
       },
     }),
     usageUrl: env.VITE_ZKMONEY_API_URL?.replace(/\/$/, "") || undefined,
+    pricesUrl: env.VITE_PRICES_URL?.replace(/\/$/, "") || undefined,
+    marketUrl: env.VITE_MARKET_URL?.replace(/\/$/, "") || undefined,
   }
 }

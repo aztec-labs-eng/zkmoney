@@ -119,6 +119,7 @@ describe("mobilePage", () => {
       holdings: ["steakusdc"],
       holdingCopy: {},
       invest: undefined,
+      investCopy: {},
       features: {},
       featuresUnread: false,
     }
@@ -153,6 +154,7 @@ describe("mobilePage", () => {
       holdings: [],
       holdingCopy: {},
       invest: undefined,
+      investCopy: {},
     }
     const configOf = (features: { across?: { spokePool?: string } }) =>
       mobilePage(

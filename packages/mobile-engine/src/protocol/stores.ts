@@ -2,6 +2,7 @@
 import type { EngineActivity } from "./activity"
 import type { EngineChats, EngineContacts } from "./contacts"
 import type { EngineDeposit } from "./deposits"
+import type { EngineInvest } from "./invest"
 import type { LinkClaim, LinkRequest } from "./links"
 import type { EngineNotifications } from "./notifications"
 import type { Payment, PaymentRun, RequestLinkShare, Sent, TagQuery } from "./payments"
@@ -53,6 +54,11 @@ export interface BridgedStores {
   deposits: RecordsView<EngineDeposit>
   /** The account's Savings: what its vaults hold and earn, as the web's Savings view reads it. */
   savings: EngineSavings
+  /**
+   * The account's Invest: each investing asset's units, worth and price, as the web's Invest page
+   * reads it. While the app subscribes, the page reads the prices every minute.
+   */
+  invest: EngineInvest
   /**
    * The paylink the app opened last, until it closes. The page's own Store, which needs no account
    * and outlives a sign-in. Undefined while no paylink is open.

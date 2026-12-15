@@ -34,6 +34,7 @@ function session() {
       chats: memoryStore({ byTag: {}, nonContact: [], complete: true }).readonly,
       deposits: memoryStore({ records: [], loaded: true, failed: false }).readonly,
       savings: memoryStore({ shown: false, complete: true, lines: [] }).readonly,
+      invest: memoryStore({ available: false, complete: true, failed: false, lines: [] }).readonly,
       requestLink: memoryStore(undefined).readonly,
     },
     actions: {

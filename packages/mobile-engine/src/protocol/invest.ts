@@ -1,0 +1,86 @@
+/** The account's Invest: the investing assets it can hold, such as ETH, with their prices. */
+import type { EngineDollars } from "./savings"
+
+/** A chart's span, as front-core's `PRICE_TIMEFRAMES` name them. */
+export type InvestTimeframe = "1H" | "1D" | "1W" | "1M" | "1Y"
+
+/** How a price moved over a day, as wallet-features' `dayMove` words it. */
+export interface InvestDayMove {
+  direction: "up" | "down" | "flat"
+  /** The dollars one token moved by, unsigned, as `$75.35`. */
+  usd: string
+  /** The percent it moved by, unsigned, as `4.18`. */
+  percent: string
+}
+
+/** One investing asset the profile lists or the account still holds. */
+export interface EngineInvestLine {
+  id: string
+  /** What the wallet calls the token, as `ETH`: the profile's symbol, else the id in capitals. */
+  symbol: string
+  /** The profile's words for it: absent for an asset the profile no longer lists. */
+  words?: {
+    name: string
+    about: string
+    /** Where the dollar price comes from, as `DefiLlama`. */
+    priceFrom: string
+    risk: string
+  }
+  /** The profile no longer lists it: the account holds some, and can only withdraw it. */
+  delisted?: true
+  /** The units held, in the token's base units as decimal text; absent until read. */
+  units?: string
+  /** The token's decimals, which `units` counts in. */
+  decimals: number
+  /** `units` as the web shows them, as `0.0523 ETH`; absent until read. */
+  unitsText?: string
+  /** What the units are worth; absent while unread or unpriced. */
+  value?: EngineDollars
+  /** One whole token's price, as `$1,729.25`; absent until read. */
+  price?: string
+  /** Absent until the price and its day's change are both read. */
+  move?: InvestDayMove
+  /** The price read failed and no earlier price is held. */
+  priceFailed?: true
+}
+
+/** The account's Invest, as the web's Invest page reads it. */
+export interface EngineInvest {
+  /** Invest has an asset to show and the first balance is read. Until then the app shows it coming. */
+  available: boolean
+  /** The assets and the units of each are read. */
+  complete: boolean
+  /** The assets' read failed, with none read before. */
+  failed: boolean
+  lines: EngineInvestLine[]
+}
+
+/** A chart's point, as the web's chart shows it once scrubbed. */
+export interface InvestChartPoint {
+  /** The price at 8 decimals, as decimal text, which the app plots. */
+  usd: string
+  /** The price as `$1,729.25`. */
+  price: string
+  /** When it was priced, as `14 December, 09:00`, or `14 December 2026` on a span of days. */
+  when: string
+}
+
+/** A chart of an asset's price, oldest point first. */
+export type InvestChart =
+  | { direction: InvestDayMove["direction"]; points: InvestChartPoint[] }
+  | { failed: true }
+
+/** An asset's market figures, as the web's Asset info shows them: `$211.91B`, `122.24M ETH`. */
+export interface InvestMarket {
+  marketCap: string
+  volume24h: string
+  fullyDiluted: string
+  totalSupply: string
+}
+
+export interface InvestRequests {
+  /** The chart of the asset `id` over `timeframe`. */
+  investChart: { params: { id: string; timeframe: InvestTimeframe }; result: InvestChart }
+  /** The asset `id`'s market figures; null when they can't be read. */
+  investMarket: { params: { id: string }; result: InvestMarket | null }
+}

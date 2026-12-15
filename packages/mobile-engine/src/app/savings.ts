@@ -16,6 +16,7 @@ import {
   savingsMoveStatus,
   selectHoldingPrices,
   selectHoldingRows,
+  selectInvestTokens,
   selectOfferedRate,
   selectSavingsEstimate,
   selectSavingsListed,
@@ -65,7 +66,8 @@ export type SavingsSession = MovesSession &
  * The account's moves and Savings line, wired as the web's Session wires them (wallet-features'
  * `sessionFront.ts`, `accountWork`): the moves' ports over the account, the commands that start a
  * move, the Tasks that carry each one on and rebuild the ones another device made, the lookup that
- * adds each holding's shares to the balance scan, and the quotes a move is priced on.
+ * adds each holding's shares and each investing asset's units to the balance scan, and the quotes
+ * a move is priced on.
  */
 export function savingsWork(
   session: SavingsSession,
@@ -89,8 +91,13 @@ export function savingsWork(
     account,
     scan,
     lookup: async (_wallet, account) => {
-      const { holdings } = await page.chain.holdings.read()
-      const tokens = new Map(holdings.map((h) => [h.held.l2Token.toLowerCase(), h.held]))
+      const [{ holdings }, spots] = await Promise.all([
+        page.chain.holdings.read(),
+        page.chain.spotHoldings.read(),
+      ])
+      const tokens = new Map(
+        [...holdings, ...spots].map((h) => [h.held.l2Token.toLowerCase(), h.held]),
+      )
       return [...tokens.values()].map((held) => async () => ({
         tokenService: await l2TokenService(page, account, held.l2Token),
       }))
@@ -114,28 +121,33 @@ export function savingsWork(
 /** What the activity's feed reads of Savings, as the web's `useFeed` gives it. */
 export type SavingsFeedContext = Pick<
   FeedContext,
-  "balanceReadAt" | "holdingPrices" | "savingsTokens" | "savingsUnknown"
+  "balanceReadAt" | "holdingPrices" | "savingsTokens" | "investTokens" | "savingsUnknown"
 >
 
 /**
  * What the feed needs to place Savings' money: each holding's price, when Main and each holding's
- * shares were last read, and the holding a deposit on a holding's token lands in.
+ * shares were last read, the holding a deposit on a holding's token lands in, and the investing
+ * assets' tokens, whose deposits credit no dollar balance.
  */
 export function savingsFeedContext(
   holdings: ReadonlyStore<Parameters<typeof selectSavingsTokens>[0]>,
+  spots: ReadonlyStore<Parameters<typeof selectInvestTokens>[0]>,
   prices: ReadonlyStore<QueryState<readonly SavingsPriceRead[]>>,
   line: ReadonlyStore<SavingsLine>,
   mainReadAt: ReadonlyStore<number | undefined>,
   listed: readonly string[] | undefined,
 ): ReadonlyStore<SavingsFeedContext> {
   return derived(
-    [holdings, prices, line, mainReadAt] as const,
-    (deployment, read, { sharesReadAt }, main): SavingsFeedContext => {
+    [holdings, spots, prices, line, mainReadAt] as const,
+    (deployment, assets, read, { sharesReadAt }, main): SavingsFeedContext => {
       const savingsTokens = selectSavingsTokens(deployment, listed)
+      const investTokens = selectInvestTokens(assets)
       return {
         balanceReadAt: { ...(main !== undefined && { main }), holdings: sharesReadAt },
         holdingPrices: selectHoldingPrices(deployment, read),
-        ...(savingsTokens ? { savingsTokens } : { savingsUnknown: true }),
+        ...(savingsTokens && { savingsTokens }),
+        ...(investTokens && { investTokens }),
+        ...((!savingsTokens || !investTokens) && { savingsUnknown: true }),
       }
     },
   )

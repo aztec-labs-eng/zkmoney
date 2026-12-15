@@ -156,6 +156,8 @@ The state's balance says `complete: true` only after the claim replayed every de
 
 The page publishes nothing. It builds no broadcast **Task**, so a deposit sent to the account's name waits at its address until the web wallet publishes it. Once it is published and swept, the page's claim stores it. The shared scan still records each broadcast it owes. If someone pays an address the page already claimed, its Activity row goes back to pending until the web wallet publishes the address again.
 
+An investing asset, such as ETH, is read as Savings' shares are. The balance lookup adds its token to the scan (`src/app/savings.ts`), and the `invest` Store shows its units, their worth and its price, as the web's Invest page reads them (`src/app/invest.ts`). `investChart` and `investMarket` read an asset's chart and market figures. Activity keeps a deposit of an investing asset out of the dollar balance, as the web's feed does. The page reads prices and market figures through the wallet proxy's `/svc/prices` and `/svc/market` routes, which the EAS workflow names (`VITE_PRICES_URL`, `VITE_MARKET_URL`). A build that names none shows no price. The proxy names the app's origins only in its answers on the usage and predicate routes, so the app reads no price until it names them on these routes too.
+
 ## Paying and requesting
 
 A signed-in account can send to a name, send to an Ethereum address, make a paylink and make a request link (`src/app/payments.ts`). A send, a withdrawal and a paylink run the web wallet's flows in the account's **Session**, and each records an **Operation**.
