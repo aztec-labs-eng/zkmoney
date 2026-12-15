@@ -12,7 +12,7 @@ export const copy = {
     balance: "Balance {amount}",
     max: pay.max,
     youGet: "You get ≈ {amount}",
-    feeLine: "Fee {fee} · About {minutes} min",
+    feeLine: "Deposit fee {fee} · About {minutes} min",
     review: "Review",
   },
   check: {
@@ -28,7 +28,7 @@ export const copy = {
     from: "From",
     to: "To",
     youSend: "You send",
-    fee: "Fee",
+    fee: "Deposit fee",
     arrivesIn: "Arrives in",
     minutes: "About {minutes} min",
     youGet: "You get",
