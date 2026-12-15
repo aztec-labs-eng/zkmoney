@@ -6,7 +6,6 @@
  */
 import { getAddress, isAddress } from "viem"
 import { BANK_FORMATS, bankFormatsFor, isBankCountry, type BankFieldKey } from "./bankFormats"
-import { PAY_APPS } from "./payApps"
 import {
   MAX_METHOD_ID,
   PAY_FIELD_MAX,
@@ -87,9 +86,7 @@ export function parsePayMethod(id: number, input: PayMethodInput): PayMethodPars
       }
       case "app": {
         const { app } = input
-        const handle = text("handle", input.handle, PAY_FIELD_MAX.handle, (h) =>
-          PAY_APPS[app].valid(h),
-        )
+        const handle = text("handle", input.handle, PAY_FIELD_MAX.handle)
         return { id, kind: "app", app, handle }
       }
       case "crypto": {

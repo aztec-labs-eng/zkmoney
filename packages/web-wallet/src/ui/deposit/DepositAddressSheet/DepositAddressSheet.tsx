@@ -467,7 +467,7 @@ export function DepositAddressSheet({
             <>
               <PrimaryGradientButton
                 title={copiedNow ? copy.copiedCta : copy.copy}
-                leadingIcon={copiedNow ? "check" : "file-copy"}
+                leadingIcon={copiedNow ? "check" : "copy"}
                 isDisabled={!canCopy}
                 onClick={onCopy}
                 className="ww-deposit-sheet__cta"

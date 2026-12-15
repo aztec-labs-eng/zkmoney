@@ -20,6 +20,7 @@ import type { ReadonlyStore } from "../store/store"
 import {
   decodeSipaDeposits,
   KEY_SIPA_DEPOSITS,
+  sipaInBaseUnits,
   migrateSipaDeposits,
 } from "../../storageMigrations/sipaDeposits"
 
@@ -190,8 +191,8 @@ export interface SipaDeposit {
   l1ChainId: number
   /** L2 network the record was created on: see `OnNetwork`. */
   networkId?: string
-  /** Decimal display amount (gross before the sweep, net once known). */
-  amount: string
+  /** Raw units of `tokenDecimals`: the funded balance before the sweep, the credited net after. */
+  amountAtomic: string
   /** Token ticker for display. */
   tokenSymbol: string
   phase: SIPADepositPhase
@@ -453,7 +454,8 @@ export function storedSipaDeposits(db: {
     const raw = db.get(k)
     if (raw === null || raw === undefined) continue
     const record = decodeRecord(raw) as SipaDeposit
-    if (typeof record?.sipaAddress === "string") out.set(sipaDepositId(record.sipaAddress), record)
+    if (typeof record?.sipaAddress === "string")
+      out.set(sipaDepositId(record.sipaAddress), sipaInBaseUnits(record))
   }
   for (const [id, record] of decodeSipaDeposits(db.get(KEY_SIPA_DEPOSITS) ?? undefined)) {
     if (!out.has(id)) out.set(id, record)
@@ -520,7 +522,7 @@ export function createSipaDeposits(deps: SipaDepositsDeps): SipaDeposits {
   const { db } = deps
   const store = persistentStore<SipaDeposit, "recipient">(db, {
     prefix: PREFIX,
-    version: 5,
+    version: 6,
     id: (record) => sipaDepositId(record.sipaAddress),
     migrate: (from, w) =>
       migrateSipaDeposits(from, w, { db, prefix: PREFIX, legacy: deps.legacy, now: deps.now }),
