@@ -31,7 +31,7 @@ import {
   type PasskeyCreation,
 } from "@obsidion/passkey-web"
 import type { AccountKeeper } from "../platform/host"
-import { PasskeyUnverified, recordedCeremony } from "../platform/passkeyCeremony"
+import { isPasskeyUnverified, recordedCeremony } from "../platform/passkeyCeremony"
 import { until } from "@obsidion/wallet-features/operations/operations"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { failureCode } from "@obsidion/wallet-features/failureCode"
@@ -362,7 +362,7 @@ export function createEngine(deps: EngineDeps): Engine {
     const failure = { ...failureOf(e), ...(linkCancel && { linkCancel }) }
     if (
       !(e instanceof Error) ||
-      e instanceof PasskeyUnverified ||
+      isPasskeyUnverified(e) ||
       failure.code === "passkey.noScreenLock" ||
       failure.code === "aborted" ||
       failure.refusal ||
@@ -888,7 +888,7 @@ export function createEngine(deps: EngineDeps): Engine {
       // refusal for an unverified domain is the app's, so it counts here under its own code.
       const at = !joined.drawn ? "draw" : !joined.held ? "account" : "claim"
       const code = failureCode(e)
-      if (e instanceof PasskeyUnverified) {
+      if (isPasskeyUnverified(e)) {
         deps.usage.signupEvent("onboarding_failed", { step: at, code: PASSKEY_UNVERIFIED_CODE })
         void reportUnverified("signUp")
       } else if (
