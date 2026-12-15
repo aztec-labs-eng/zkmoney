@@ -14,7 +14,7 @@ final class NoScreenLockException: Exception, @unchecked Sendable {
 
 /// iOS failed the request twice before any passkey sheet came up: it has not verified that the
 /// passkey domain names this app (`PasskeyRetry`). The app's JavaScript reads it by its code, and
-/// a sign-up's request fails with it in place of the page's reply.
+/// a sign-up's or a backup passkey's request fails with it in place of the page's reply.
 final class PasskeyUnverifiedException: Exception, @unchecked Sendable {
   override var code: String { "WalletEnginePasskeyUnverified" }
   override var reason: String {

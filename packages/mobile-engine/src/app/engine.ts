@@ -1062,7 +1062,9 @@ export function createEngine(deps: EngineDeps): Engine {
     const second = await waiting.seal(backup).catch((e: unknown) => {
       // The web refuses a backup whose id no backup key carries: the person picks another place.
       throw e instanceof BackupCredentialIdLengthError
-        ? markPasskeyWritten(new WalletError("passkey.backupRefused", e.message, { cause: e }))
+        ? markPasskeyWritten(
+            new WalletError("passkey.backupRefused", diagnosticText(e), { cause: e }),
+          )
         : e
     })
     return {
