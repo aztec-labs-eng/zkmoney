@@ -327,9 +327,20 @@ export class VaultService extends ServiceBase {
     return this.sendTokenOps([{ call, scopes: [vault.address] }], vault, options)
   }
 
-  /** Starts an independent withdrawal. No Card System call is needed. */
-  requestExit(vault: UserVault, amountUnits: bigint, options?: MethodOptions): Promise<SendResult> {
-    return this.sendPlain(vault.contract.methods.request_exit!(amountUnits), vault.address, options)
+  /**
+   * Starts an independent withdrawal. No Card System call is needed. Exits are numbered: a new exit needs the
+   * previous one finished, and `index` is the number of exits that this Vault has finished (0 for the first).
+   */
+  requestExit(
+    vault: UserVault,
+    amountUnits: bigint,
+    options?: MethodOptions & { index?: number },
+  ): Promise<SendResult> {
+    return this.sendPlain(
+      vault.contract.methods.request_exit!(amountUnits, options?.index ?? 0),
+      vault.address,
+      options,
+    )
   }
 
   /** Finishes an independent withdrawal after the exit delay. No Card System call is needed. */

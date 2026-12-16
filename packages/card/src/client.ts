@@ -193,7 +193,7 @@ export class CardClient {
   }
 
   /** Independent withdrawal, step 1. It makes no Card System call. */
-  requestExit(vault: UserVault, amountUnits: bigint, options?: MethodOptions) {
+  requestExit(vault: UserVault, amountUnits: bigint, options?: MethodOptions & { index?: number }) {
     return this.vaults.requestExit(vault, amountUnits, options)
   }
 
