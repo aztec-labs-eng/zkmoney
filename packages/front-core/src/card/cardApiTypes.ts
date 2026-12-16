@@ -46,6 +46,9 @@ export interface PrivacyKeys {
   ovsk: string
   /** Not in api.md: the tagging key, which a PXE needs to register the Vault with its keys. */
   tsk?: string
+  /** `Point.toString()` of the master message-signing and fallback public keys. */
+  mspk?: string
+  fbpk?: string
   /** The Vault's address salt and `PublicKeys.toString()`, which the Card System needs to register its keys. */
   salt?: string
   publicKeys?: string

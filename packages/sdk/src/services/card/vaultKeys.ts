@@ -52,6 +52,9 @@ export interface VaultKeyMaterial {
     masterIncomingViewingSecretKey: GrumpkinScalar
     masterOutgoingViewingSecretKey: GrumpkinScalar
     masterTaggingSecretKey: GrumpkinScalar
+    /** Public points that the Card System PXE needs, with the secret keys, to register the Vault. */
+    masterMessageSigningPublicKey: { toString(): string }
+    masterFallbackPublicKey: { toString(): string }
   }
 }
 
@@ -84,6 +87,8 @@ export async function deriveVaultKeys(masterSecret: Fr, index: number): Promise<
       masterIncomingViewingSecretKey: keys.masterIncomingViewingSecretKey,
       masterOutgoingViewingSecretKey: keys.masterOutgoingViewingSecretKey,
       masterTaggingSecretKey: keys.masterTaggingSecretKey,
+      masterMessageSigningPublicKey: keys.masterMessageSigningPublicKey,
+      masterFallbackPublicKey: keys.masterFallbackPublicKey,
     },
   }
 }

@@ -72,6 +72,9 @@ describe("Vault keys", () => {
     expect(keys.privacyKeys.masterNullifierHidingSecretKey).toBeDefined()
     expect(keys.privacyKeys.masterIncomingViewingSecretKey).toBeDefined()
     expect(keys.privacyKeys.masterOutgoingViewingSecretKey).toBeDefined()
+    expect(keys.privacyKeys.masterTaggingSecretKey).toBeDefined()
+    expect(keys.privacyKeys.masterMessageSigningPublicKey.toString()).toMatch(/^0x/)
+    expect(keys.privacyKeys.masterFallbackPublicKey.toString()).toMatch(/^0x/)
   })
 })
 

@@ -143,6 +143,8 @@ export async function registerVaultWithCardSystem(deps: CardDeps, vault: VaultHa
         ivsk: privacyKeys.masterIncomingViewingSecretKey.toString(),
         ovsk: privacyKeys.masterOutgoingViewingSecretKey.toString(),
         tsk: privacyKeys.masterTaggingSecretKey.toString(),
+        mspk: privacyKeys.masterMessageSigningPublicKey.toString(),
+        fbpk: privacyKeys.masterFallbackPublicKey.toString(),
         salt: salt.toString(),
         publicKeys: publicKeys.toString(),
         recovery: {

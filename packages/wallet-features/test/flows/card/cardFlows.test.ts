@@ -53,6 +53,8 @@ function vaultHandle(
         masterIncomingViewingSecretKey: text("0xivsk"),
         masterOutgoingViewingSecretKey: text("0xovsk"),
         masterTaggingSecretKey: text("0xtsk"),
+        masterMessageSigningPublicKey: text("0xmspk"),
+        masterFallbackPublicKey: text("0xfbpk"),
       },
     },
   } as unknown as VaultHandle
@@ -226,6 +228,9 @@ describe("create and fund", () => {
         nhk: "0xnhk",
         ivsk: "0xivsk",
         ovsk: "0xovsk",
+        tsk: "0xtsk",
+        mspk: "0xmspk",
+        fbpk: "0xfbpk",
         salt: "0xsalt3",
         publicKeys: "0xpublic3",
       },
