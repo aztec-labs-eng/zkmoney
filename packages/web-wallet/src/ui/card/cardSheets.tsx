@@ -71,7 +71,11 @@ function Chips({ onPick }: { onPick: (fraction: number) => void }) {
         ["50%", 0.5],
         ["Max", 1],
       ].map(([label, fraction]) => (
-        <button key={label as string} className={styles.chip} onClick={() => onPick(fraction as number)}>
+        <button
+          key={label as string}
+          className={styles.chip}
+          onClick={() => onPick(fraction as number)}
+        >
           {label}
         </button>
       ))}
@@ -79,7 +83,8 @@ function Chips({ onPick }: { onPick: (fraction: number) => void }) {
   )
 }
 
-const dollars = (cents: bigint): string => `${cents / 100n}.${String(cents % 100n).padStart(2, "0")}`
+const dollars = (cents: bigint): string =>
+  `${cents / 100n}.${String(cents % 100n).padStart(2, "0")}`
 
 /** An amount field in USD, with the chips of a known maximum. */
 export function AmountField(props: {
@@ -104,7 +109,11 @@ export function AmountField(props: {
           <div className={styles.sheetNote}>
             {copy.addFunds.available}: {money(props.maxCents)}
           </div>
-          <Chips onPick={(f) => props.onChange(dollars((props.maxCents! * BigInt(Math.round(f * 100))) / 100n))} />
+          <Chips
+            onPick={(f) =>
+              props.onChange(dollars((props.maxCents! * BigInt(Math.round(f * 100))) / 100n))
+            }
+          />
         </>
       )}
     </>
@@ -123,17 +132,31 @@ export function AddFundsSheet({ controller, overview, deps, onClose }: SheetProp
     <Modal title={copy.addFunds.title} onClose={onClose}>
       <div className={styles.sheet} data-testid="card-add-sheet">
         <div className={styles.facts}>
-          <div className={styles.fact}><span>{copy.addFunds.from}</span><span /></div>
-          <div className={styles.fact}><span>{copy.addFunds.to}</span><span>{money(vault.finalBalanceCents)}</span></div>
+          <div className={styles.fact}>
+            <span>{copy.addFunds.from}</span>
+            <span />
+          </div>
+          <div className={styles.fact}>
+            <span>{copy.addFunds.to}</span>
+            <span>{money(vault.finalBalanceCents)}</span>
+          </div>
         </div>
-        <AmountField label={copy.addFunds.amount} value={amount} onChange={setAmount} maxCents={balance} error={tooMuch ? copy.errors.generic : undefined} />
+        <AmountField
+          label={copy.addFunds.amount}
+          value={amount}
+          onChange={setAmount}
+          maxCents={balance}
+          error={tooMuch ? copy.errors.generic : undefined}
+        />
         <div className={styles.sheetNote}>{copy.addFunds.note}</div>
         <Problem error={error} />
         <PrimaryGradientButton
           title={cents ? `${copy.addFunds.submit} ${money(cents)}` : copy.addFunds.submit}
           isLoading={busy}
           isDisabled={!cents || cents <= 0n || tooMuch}
-          onClick={() => run(() => controller.topUp(vault.address, centsToUnits(cents!, deps.unitsPerCent)))}
+          onClick={() =>
+            run(() => controller.topUp(vault.address, centsToUnits(cents!, deps.unitsPerCent)))
+          }
           testId="card-add-submit"
         />
       </div>
@@ -141,7 +164,13 @@ export function AddFundsSheet({ controller, overview, deps, onClose }: SheetProp
   )
 }
 
-export function WithdrawSheet({ controller, overview, deps, onClose, onIndependent }: SheetProps & { onIndependent: () => void }) {
+export function WithdrawSheet({
+  controller,
+  overview,
+  deps,
+  onClose,
+  onIndependent,
+}: SheetProps & { onIndependent: () => void }) {
   const vault = cardVault(overview)
   const [amount, setAmount] = useState("")
   const { busy, error, run } = useRun(onClose)
@@ -154,7 +183,12 @@ export function WithdrawSheet({ controller, overview, deps, onClose, onIndepende
   return (
     <Modal title={copy.withdrawSheet.title} onClose={onClose}>
       <div className={styles.sheet} data-testid="card-withdraw-sheet">
-        <AmountField label={copy.addFunds.amount} value={amount} onChange={setAmount} maxCents={BigInt(balance.withdrawableCents)} />
+        <AmountField
+          label={copy.addFunds.amount}
+          value={amount}
+          onChange={setAmount}
+          maxCents={BigInt(balance.withdrawableCents)}
+        />
         <div className={styles.facts}>
           <div className={styles.fact}>
             <span>{copy.withdrawSheet.available}</span>
@@ -171,7 +205,9 @@ export function WithdrawSheet({ controller, overview, deps, onClose, onIndepende
               {copy.withdrawSheet.notAvailable} · {money(heldBack)}
             </div>
             {rows.map((reason) => (
-              <div key={reason} className={styles.sheetNote}>{fundsReasonWords(reason)}</div>
+              <div key={reason} className={styles.sheetNote}>
+                {fundsReasonWords(reason)}
+              </div>
             ))}
           </div>
         )}
@@ -180,10 +216,18 @@ export function WithdrawSheet({ controller, overview, deps, onClose, onIndepende
           title={cents ? `${copy.withdrawSheet.submit} ${money(cents)}` : copy.withdrawSheet.submit}
           isLoading={busy}
           isDisabled={!cents || cents <= 0n}
-          onClick={() => run(() => controller.fastWithdraw(vault.address, centsToUnits(cents!, deps.unitsPerCent)))}
+          onClick={() =>
+            run(() =>
+              controller.fastWithdraw(vault.address, centsToUnits(cents!, deps.unitsPerCent)),
+            )
+          }
           testId="card-withdraw-submit"
         />
-        <button className={styles.linkButton} onClick={onIndependent} data-testid="card-withdraw-independent">
+        <button
+          className={styles.linkButton}
+          onClick={onIndependent}
+          data-testid="card-withdraw-independent"
+        >
           {copy.withdrawSheet.independent} · {copy.withdrawSheet.independentBlurb}
         </button>
       </div>
@@ -197,8 +241,7 @@ export function IndependentSheet({ controller, overview, deps, onClose }: SheetP
   const { busy, error, run } = useRun(onClose)
   if (!vault) return null
   const chain = overview.chain[vault.address.toLowerCase()]
-  const clock = Math.floor(Date.now() / 1000)
-  const stage = exitStage(chain?.exit, clock)
+  const stage = exitStage(chain?.exit, overview.l2Seconds)
   const cents = usdToCents(amount)
   const requestedHere = stage.kind === "waiting" || stage.kind === "due"
   return (
@@ -219,7 +262,12 @@ export function IndependentSheet({ controller, overview, deps, onClose }: SheetP
         {!requestedHere && (
           <>
             <div className={styles.sheetNote}>{copy.independent.body}</div>
-            <AmountField label={copy.independent.amount} value={amount} onChange={setAmount} maxCents={BigInt(vault.finalBalanceCents)} />
+            <AmountField
+              label={copy.independent.amount}
+              value={amount}
+              onChange={setAmount}
+              maxCents={BigInt(vault.finalBalanceCents)}
+            />
           </>
         )}
         <Problem error={error} />
@@ -235,7 +283,11 @@ export function IndependentSheet({ controller, overview, deps, onClose }: SheetP
             title={copy.independent.submit}
             isLoading={busy}
             isDisabled={!cents || cents <= 0n}
-            onClick={() => run(() => controller.requestExit(vault.address, centsToUnits(cents!, deps.unitsPerCent)))}
+            onClick={() =>
+              run(() =>
+                controller.requestExit(vault.address, centsToUnits(cents!, deps.unitsPerCent)),
+              )
+            }
             testId="card-exit-request"
           />
         )}
@@ -248,7 +300,7 @@ export function CapsSheet({ controller, overview, onClose }: SheetProps) {
   const vault = cardVault(overview)
   const { busy, error, run } = useRun(onClose)
   const status = vault
-    ? capsStatus(vault, overview.chain[vault.address.toLowerCase()], Math.floor(Date.now() / 1000))
+    ? capsStatus(vault, overview.chain[vault.address.toLowerCase()], overview.l2Seconds)
     : undefined
   const [perTxn, setPerTxn] = useState(status ? dollars(BigInt(status.perTxnCents)) : "")
   const [perDay, setPerDay] = useState(status ? dollars(BigInt(status.perDayCents)) : "")
@@ -261,13 +313,28 @@ export function CapsSheet({ controller, overview, onClose }: SheetProps) {
     <Modal title={copy.capsSheet.title} onClose={onClose}>
       <div className={styles.sheet} data-testid="card-caps-sheet">
         <div className={styles.sheetNote}>{copy.capsSheet.body}</div>
-        <TextField label={copy.capsSheet.perPurchase} value={perTxn} onChange={setPerTxn} inputMode="decimal" suffix="USD" />
-        <TextField label={copy.capsSheet.perDay} value={perDay} onChange={setPerDay} inputMode="decimal" suffix="USD" />
-        <div className={styles.sheetNote}>{copy.capsSheet.programLimit}: {money(ceiling)}</div>
+        <TextField
+          label={copy.capsSheet.perPurchase}
+          value={perTxn}
+          onChange={setPerTxn}
+          inputMode="decimal"
+          suffix="USD"
+        />
+        <TextField
+          label={copy.capsSheet.perDay}
+          value={perDay}
+          onChange={setPerDay}
+          inputMode="decimal"
+          suffix="USD"
+        />
+        <div className={styles.sheetNote}>
+          {copy.capsSheet.programLimit}: {money(ceiling)}
+        </div>
         {status.pending && (
           <div className={styles.notice} data-testid="card-caps-pending">
             <div className={styles.factStrong}>{copy.capsSheet.pendingTitle}</div>
-            {copy.card.perPurchase} {money(status.pending.perTxnCents)}, {copy.card.perDay} {money(status.pending.perDayCents)} · {whenLabel(status.pending.fromSeconds)}
+            {copy.card.perPurchase} {money(status.pending.perTxnCents)}, {copy.card.perDay}{" "}
+            {money(status.pending.perDayCents)} · {whenLabel(status.pending.fromSeconds)}
           </div>
         )}
         {invalid && <div className={styles.sheetNote}>{copy.capsSheet.invalid}</div>}
@@ -276,7 +343,9 @@ export function CapsSheet({ controller, overview, onClose }: SheetProps) {
           title={copy.capsSheet.save}
           isLoading={busy}
           isDisabled={invalid}
-          onClick={() => run(() => controller.setCaps(vault.address, { perTxnCents: txn!, perDayCents: day! }))}
+          onClick={() =>
+            run(() => controller.setCaps(vault.address, { perTxnCents: txn!, perDayCents: day! }))
+          }
           testId="card-caps-save"
         />
       </div>
@@ -304,7 +373,11 @@ export function ReplaceSheet({ controller, overview, onClose }: SheetProps) {
           onClick={() => run(() => controller.replace(card.id))}
           testId="card-replace-confirm"
         />
-        <PrimaryGradientButton title={copy.replaceSheet.cancel} buttonStyle="secondary" onClick={onClose} />
+        <PrimaryGradientButton
+          title={copy.replaceSheet.cancel}
+          buttonStyle="secondary"
+          onClick={onClose}
+        />
       </div>
     </Modal>
   )
@@ -317,7 +390,7 @@ export function MoreSheet({ controller, deps, overview, onClose }: SheetProps) {
   const { busy, error, run } = useRun(() => undefined)
   const [note, setNote] = useState<ReactNode>()
   return (
-    <Modal title="More" onClose={onClose}>
+    <Modal title={copy.more} onClose={onClose}>
       <div className={styles.sheet} data-testid="card-more-sheet">
         {view === "menu" && (
           <>
@@ -344,8 +417,18 @@ export function MoreSheet({ controller, deps, overview, onClose }: SheetProps) {
                 testId="card-report"
               />
             )}
-            <PrimaryGradientButton title={copy.card.pastCards} buttonStyle="secondary" onClick={() => setView("past")} testId="card-past" />
-            <PrimaryGradientButton title={copy.card.recover} buttonStyle="secondary" onClick={() => setView("recover")} testId="card-recover" />
+            <PrimaryGradientButton
+              title={copy.card.pastCards}
+              buttonStyle="secondary"
+              onClick={() => setView("past")}
+              testId="card-past"
+            />
+            <PrimaryGradientButton
+              title={copy.card.recover}
+              buttonStyle="secondary"
+              onClick={() => setView("recover")}
+              testId="card-recover"
+            />
             {note && <div className={styles.notice}>{note}</div>}
             <Problem error={error} />
           </>
@@ -386,12 +469,25 @@ export function TransactionSheet({ row, onClose }: { row: TimelineRow; onClose: 
     <Modal title={row.title} onClose={onClose}>
       <div className={styles.sheet} data-testid="card-tx-sheet">
         <div className={styles.facts}>
-          <div className={styles.fact}><span>{copy.status[row.status] ?? copy.statusOther}</span><span className={styles.factStrong}>{money(Math.abs(row.cents))}</span></div>
-          <div className={styles.fact}><span>{whenLabel(row.atSeconds)}</span><span /></div>
-          {row.shortfallCents > 0 && <div className={styles.fact}><span>Not paid yet</span><span>{money(row.shortfallCents)}</span></div>}
+          <div className={styles.fact}>
+            <span>{copy.status[row.status] ?? copy.statusOther}</span>
+            <span className={styles.factStrong}>{money(Math.abs(row.cents))}</span>
+          </div>
+          <div className={styles.fact}>
+            <span>{whenLabel(row.atSeconds)}</span>
+            <span />
+          </div>
+          {row.shortfallCents > 0 && (
+            <div className={styles.fact}>
+              <span>{copy.notPaidYet}</span>
+              <span>{money(row.shortfallCents)}</span>
+            </div>
+          )}
         </div>
         {row.status === "declined" && (
-          <div className={styles.error} data-testid="card-tx-decline">{declineWords(row.declineCode)}</div>
+          <div className={styles.error} data-testid="card-tx-decline">
+            {declineWords(row.declineCode)}
+          </div>
         )}
       </div>
     </Modal>

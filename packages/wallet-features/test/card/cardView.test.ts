@@ -48,6 +48,7 @@ const overview = (over: Partial<CardOverview> = {}): CardOverview => ({
   transactions: {},
   decisions: [],
   chain: {},
+  l2Seconds: 0,
   ...over,
 })
 

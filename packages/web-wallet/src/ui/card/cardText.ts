@@ -4,12 +4,16 @@ import copy from "@obsidion/wallet-features/card/card.copy"
 import { withdrawRefusal } from "@obsidion/wallet-features/flows/card/cardFlows"
 import { usdFromCents } from "@obsidion/wallet-features/format"
 
-export const money = (cents: number | bigint): string => usdFromCents(BigInt(Math.trunc(Number(cents))))
+export const money = (cents: number | bigint): string =>
+  usdFromCents(BigInt(Math.trunc(Number(cents))))
 
 /** `$412` and `60`, as the balance figure draws them. */
 export function figureParts(cents: number): { dollars: string; cents: string } {
   const whole = Math.trunc(cents / 100)
-  return { dollars: `$${whole.toLocaleString("en-US")}`, cents: `.${String(cents % 100).padStart(2, "0")}` }
+  return {
+    dollars: `$${whole.toLocaleString("en-US")}`,
+    cents: `.${String(cents % 100).padStart(2, "0")}`,
+  }
 }
 
 /** The L2 time and date of a unix-seconds value, in the device's time zone. */

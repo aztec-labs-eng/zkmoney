@@ -21,6 +21,8 @@ export interface CardOverview {
   decisions: Decision[]
   /** What the Vault itself shows: the caps, controller, cards and exit. Missing while it cannot be read. */
   chain: Record<string, VaultView>
+  /** The L2 clock at the read, in unix seconds. The caps and the exit follow it, not the wall clock. */
+  l2Seconds: number
 }
 
 async function bestEffort<T>(read: () => Promise<T>): Promise<T | undefined> {
@@ -64,5 +66,14 @@ export async function loadOverview(
       if (state) views[summary.address.toLowerCase()] = state
     }),
   )
-  return { application, vaults, cards, transactions, decisions, chain: views }
+  const l2 = await bestEffort(() => chain.l2Now())
+  return {
+    application,
+    vaults,
+    cards,
+    transactions,
+    decisions,
+    chain: views,
+    l2Seconds: l2 === undefined ? 0 : Number(l2),
+  }
 }

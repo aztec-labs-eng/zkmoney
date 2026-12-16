@@ -25,19 +25,25 @@ export default function CardRoute() {
 }
 
 function CardTab({ config }: { config: CardConfig }) {
-  const wallet = useCardWallet(config)
-  if (wallet.kind === "loading") {
-    return <div className={styles.centered} data-testid="card-loading">{copy.loading}</div>
-  }
-  if (wallet.kind === "failed") {
+  const { state: wallet, retry } = useCardWallet(config)
+  if (wallet.status === "pending") {
     return (
-      <div className={styles.centered} data-testid="card-failed">
-        <div className={styles.error}>{copy.loadFailed} {failureWords(wallet.error)}</div>
-        <PrimaryGradientButton title={copy.retry} onClick={wallet.retry} />
+      <div className={styles.centered} data-testid="card-loading">
+        {copy.loading}
       </div>
     )
   }
-  return <CardStages wallet={wallet.wallet} config={config} />
+  if (wallet.status === "failed") {
+    return (
+      <div className={styles.centered} data-testid="card-failed">
+        <div className={styles.error}>
+          {copy.loadFailed} {failureWords(wallet.error)}
+        </div>
+        <PrimaryGradientButton title={copy.retry} onClick={retry} />
+      </div>
+    )
+  }
+  return <CardStages wallet={wallet.value} config={config} />
 }
 
 function CardStages({ wallet, config }: { wallet: CardWallet; config: CardConfig }) {
@@ -46,11 +52,15 @@ function CardStages({ wallet, config }: { wallet: CardWallet; config: CardConfig
   if (!state.overview) {
     return state.kind === "failed" ? (
       <div className={styles.centered} data-testid="card-failed">
-        <div className={styles.error}>{copy.loadFailed} {failureWords(state.error)}</div>
+        <div className={styles.error}>
+          {copy.loadFailed} {failureWords(state.error)}
+        </div>
         <PrimaryGradientButton title={copy.retry} onClick={() => void controller.refresh()} />
       </div>
     ) : (
-      <div className={styles.centered} data-testid="card-loading">{copy.loading}</div>
+      <div className={styles.centered} data-testid="card-loading">
+        {copy.loading}
+      </div>
     )
   }
   const { overview } = state

@@ -1,6 +1,13 @@
 /** The words of the card tab. Selectors return the codes that these tables name. */
 const copy = {
   nav: "Card",
+  brand: "zk.money",
+  network: "VISA",
+  more: "More",
+  on: "On",
+  off: "Off",
+  notPaidYet: "Not paid yet",
+  countryPlaceholder: "MX",
   title: "Card",
   loading: "Loading your card",
   retry: "Try again",

@@ -15,14 +15,18 @@ import { failureWords } from "./cardText"
  * the Card System sees the events like the provider's own, and the Vault pays or refunds on chain.
  * The provider's card id comes from the Vault's own card list.
  */
-export function TestPanel(props: { config: CardConfig; overview: CardOverview; controller: CardController }) {
+export function TestPanel(props: {
+  config: CardConfig
+  overview: CardOverview
+  controller: CardController
+}) {
   const { config, overview, controller } = props
   const sim = useMemo(
     () => createFakeRainSim({ baseUrl: config.fakeRainUrl!, fetch: (...args) => fetch(...args) }),
     [config.fakeRainUrl],
   )
   const vault = cardVault(overview)
-  const cards = vault ? (overview.chain[vault.address.toLowerCase()]?.cards ?? []) : []
+  const cards = vault ? overview.chain[vault.address.toLowerCase()]?.cards ?? [] : []
   const [picked, setPicked] = useState<string | undefined>()
   const providerCard = picked ?? cards.at(-1)?.cardId
   const [amount, setAmount] = useState("10.00")
@@ -57,7 +61,12 @@ export function TestPanel(props: { config: CardConfig; overview: CardOverview; c
           </button>
         ))}
       </div>
-      <TextField label={copy.testPanel.amount} value={amount} onChange={setAmount} inputMode="decimal" />
+      <TextField
+        label={copy.testPanel.amount}
+        value={amount}
+        onChange={setAmount}
+        inputMode="decimal"
+      />
       <TextField label={copy.testPanel.merchant} value={merchant} onChange={setMerchant} />
       <div className={styles.testRow}>
         <PrimaryGradientButton
@@ -67,7 +76,11 @@ export function TestPanel(props: { config: CardConfig; overview: CardOverview; c
           testId="card-test-purchase"
           onClick={() =>
             run("purchase", async () => {
-              const out = await sim.purchase({ cardId: providerCard!, cents: Number(cents), merchant })
+              const out = await sim.purchase({
+                cardId: providerCard!,
+                cents: Number(cents),
+                merchant,
+              })
               setTxn(out.txnId)
               return out
             })

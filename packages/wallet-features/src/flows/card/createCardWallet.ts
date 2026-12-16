@@ -38,7 +38,8 @@ export interface CardWalletArgs {
   fetch?: typeof fetch
   /** Unix milliseconds. */
   now(): number
-  sleep(ms: number): Promise<void>
+  /** The page pace: the flows wait on it while they poll the Card System. */
+  pace: { wait(ms: number): Promise<void> }
   nonce(): string
 }
 
@@ -86,7 +87,7 @@ export function createCardWallet(args: CardWalletArgs): CardWallet {
     }),
     auth,
     now: args.now,
-    sleep: args.sleep,
+    sleep: (ms) => args.pace.wait(ms),
     unitsPerCent: BigInt(config.unitsPerCent),
   }
   return { controller: createCardController(deps), deps }

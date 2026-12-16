@@ -342,6 +342,22 @@ describe("withdrawals", () => {
     ])
   })
 
+  it("waits and asks again while a payment of the Vault is in flight", async () => {
+    const { system, chainCalls, deps } = setup()
+    let asks = 0
+    system.routes.set(`POST /vaults/${vault.instance.address}/withdrawals`, () =>
+      ++asks < 3
+        ? { status: 409, body: { error: "payment_in_progress" } }
+        : {
+            status: 200,
+            body: { nonce: "9", expiry: 1, units: "5", signature: { r: "1", s: "2" } },
+          },
+    )
+    await fastWithdraw(deps, vault, 5n)
+    expect(asks).toBe(3)
+    expect(chainCalls).toEqual([["withdraw", 5n, "9"]])
+  })
+
   it("reports what is available when the Card System refuses, and sends no transaction", async () => {
     const { system, chainCalls, deps } = setup()
     system.routes.set(`POST /vaults/${vault.instance.address}/withdrawals`, () => ({

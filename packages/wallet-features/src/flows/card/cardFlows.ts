@@ -181,6 +181,8 @@ export async function recoverVaults(deps: CardDeps): Promise<VaultHandle[]> {
 }
 
 const POLL_MS = 2_000
+const PAYMENT_RETRY_MS = 3_000
+const PAYMENT_RETRIES = 40
 
 /** Waits until the Card System has seen the Vault's funds on L2, which it needs before it issues a card (SH-SFR-3). */
 export async function waitUntilFunded(
@@ -273,24 +275,37 @@ export async function fastWithdraw(
   const address = vault.instance.address.toString()
   for (const part of splitAmount(units, await deps.chain.maxNoteAmount())) {
     let permit
-    try {
-      permit = await withCardAuth(deps, () => deps.api.requestWithdrawal(address, part.toString()))
-    } catch (error) {
-      const refusal = cardRefusal(error)
-      if (refusal?.status === 409 && refusal.error === "not_available") {
-        const body = refusal.data as { availableUnits?: string; reasons?: string[] } | undefined
-        throw new WalletError(
-          "card.withdrawNotAvailable",
-          "the Card System cannot co-sign this amount",
-          {
-            data: {
-              availableUnits: body?.availableUnits ?? "0",
-              reasons: (body?.reasons ?? []).join(","),
-            },
-          },
+    for (let attempt = 0; permit === undefined; attempt++) {
+      try {
+        permit = await withCardAuth(deps, () =>
+          deps.api.requestWithdrawal(address, part.toString()),
         )
+      } catch (error) {
+        const refusal = cardRefusal(error)
+        // A payment of the Vault is in flight: the Card System sends none while a co-signed withdrawal is open.
+        if (
+          refusal?.status === 409 &&
+          refusal.error === "payment_in_progress" &&
+          attempt < PAYMENT_RETRIES
+        ) {
+          await deps.sleep(PAYMENT_RETRY_MS)
+          continue
+        }
+        if (refusal?.status === 409 && refusal.error === "not_available") {
+          const body = refusal.data as { availableUnits?: string; reasons?: string[] } | undefined
+          throw new WalletError(
+            "card.withdrawNotAvailable",
+            "the Card System cannot co-sign this amount",
+            {
+              data: {
+                availableUnits: body?.availableUnits ?? "0",
+                reasons: (body?.reasons ?? []).join(","),
+              },
+            },
+          )
+        }
+        throw error
       }
-      throw error
     }
     await deps.chain.withdraw(vault, {
       amount: BigInt(permit.units),
