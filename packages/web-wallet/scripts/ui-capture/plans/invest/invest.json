@@ -106,6 +106,29 @@
       "state": "The Ether page while 0.5 ETH arrives: Withdraw off with its reason"
     },
     {
+      "action": "scroll",
+      "selector": ".ww-main",
+      "top": "end"
+    },
+    {
+      "action": "waitFor",
+      "testId": "asset-activity"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "ether-arriving-lower.png",
+      "state": "The Ether page while 0.5 ETH arrives: its Activity, the arriving row first"
+    },
+    {
+      "action": "scroll",
+      "selector": ".ww-main",
+      "top": 0
+    },
+    {
       "action": "click",
       "role": "button",
       "name": "Notifications",

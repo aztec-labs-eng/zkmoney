@@ -3634,6 +3634,37 @@
 .zkm-feed-row__amount--failed {
   text-decoration: line-through;
 }
+.zkm-feed-row__figure {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--row-text-gap);
+}
+.zkm-feed-row__amount-detail {
+  font-family: var(--font-body);
+  font-size: var(--font-size-12);
+  line-height: var(--row-subtitle-line-height);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.zkm-feed-group {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-16);
+  background: var(--surface-faint);
+}
+.zkm-feed-group > .zkm-feed-row {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  padding: var(--space-14) var(--space-16);
+}
+.zkm-feed-group > .zkm-feed-row + .zkm-feed-row {
+  border-top: 1px solid var(--border-card);
+}
 .zkm-feed-row__amount--words {
   font-family: var(--font-body);
   font-size: var(--font-size-14);
