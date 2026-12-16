@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import {
   devicePasskeyFacts,
   memoryBackend,
@@ -37,6 +38,22 @@ describe("engine config", () => {
     expect(multiPasskeyOf({ VITE_PASSKEY_ENVIRONMENT: "production" })).toBe(false)
     expect(multiPasskeyOf({ VITE_PASSKEY_ENVIRONMENT: "dev" })).toBe(true)
     expect(multiPasskeyOf({})).toBe(true)
+  })
+
+  it("offers it in the page the staging app bundles, and not in production's", () => {
+    const workflow = readFileSync(
+      new URL("../../../.github/workflows/mobile-eas.yml", import.meta.url),
+      "utf8",
+    )
+    /** The passkey environment the release workflow builds `variant`'s page with. */
+    const environment = (variant: string) => {
+      const start = workflow.indexOf(`- name: Build the page for ${variant}`)
+      const step = workflow.slice(start, workflow.indexOf("- name:", start + 1))
+      return step.match(/VITE_PASSKEY_ENVIRONMENT: (\S+)/)?.[1]
+    }
+    expect([environment("staging"), environment("production")]).toEqual(["dev", "production"])
+    expect(multiPasskeyOf({ VITE_PASSKEY_ENVIRONMENT: environment("staging") })).toBe(true)
+    expect(multiPasskeyOf({ VITE_PASSKEY_ENVIRONMENT: environment("production") })).toBe(false)
   })
 })
 
