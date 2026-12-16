@@ -176,6 +176,7 @@ function App() {
           sends={demo?.sends ?? sends}
           appearance={demo?.appearance ?? appearance}
           app={app}
+          multiPasskey={multiPasskey}
           testPasskey={testPasskey}
           askEarly={!left}
           showingWork={showingWork}

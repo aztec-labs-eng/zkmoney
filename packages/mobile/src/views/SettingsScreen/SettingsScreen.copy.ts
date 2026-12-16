@@ -25,11 +25,14 @@ export const copy = {
     touchID: "Unlock with Touch ID",
     biometrics: "Unlock with fingerprint or face",
   } satisfies Record<UnlockMethod["kind"], string>,
-  /**
-   * Under the switch: what it does, and what still asks. Proposed copy, pending review: a phone key
-   * approves payments in the passkey's place.
-   */
+  /** Under the switch: what it does, and what still asks for the passkey. */
   unlockNote:
+    "Opens your wallet on this phone without your passkey. Sending money still asks for your passkey.",
+  /**
+   * The same with the multi-passkey flow, where a phone key may approve a payment in the passkey's
+   * place. Proposed copy, pending review.
+   */
+  unlockNoteSecondKey:
     "Opens your wallet on this phone without your passkey. Sending money still asks you to confirm.",
   /** Under the switch, off, while the phone has none set up. */
   unlockSetUp: {
