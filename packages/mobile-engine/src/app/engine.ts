@@ -761,9 +761,10 @@ export function createEngine(deps: EngineDeps): Engine {
    * A key's add moves the account to its key set. Once the switch is saved, the page opens again
    * on the set's account, where the add's Task goes on. With Face ID or fingerprint unlock on, the
    * app keeps that account; with it off, the page opens on sign-in, and the account's next sign-in
-   * goes on with the add.
+   * goes on with the add. A page without the multi-passkey flow runs no add, so it follows none.
    */
   const followMove = (held: OpenedAccount) => {
+    if (!deps.multiPasskey) return () => {}
     let reloading = false
     const moved = () => {
       const next = held.moved.get()
@@ -1139,6 +1140,7 @@ export function createEngine(deps: EngineDeps): Engine {
     createPasskey: ({ name }) => createPasskey(deps.ceremony, name),
     signUp: (params) => signUp(deps.ceremony, deps.multiPasskey ? params?.secondKey : undefined),
     async signUpAction(choice) {
+      multiPasskeyOnly()
       const waiting = choosing
       if (!waiting) throw new WalletError("invariant", "no sign-up waits for a second key")
       if (waiting.adding) throw new WalletError("operation.running", "a second key is being added")
