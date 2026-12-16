@@ -10,7 +10,7 @@ import {
   type QueryState,
 } from "@obsidion/front-core/headless"
 import { formatDateLabel, formatTimeLabel } from "../../dateLabels"
-import { usdAtomicFloor, usdCharge } from "../../format"
+import { assetFigure, usdAtomicFloor, usdCharge } from "../../format"
 
 /** `$1,729.25`: a dollar price at `USD_PRICE_DECIMALS`, the cents truncated. */
 export const priceUsd = (usd: bigint): string => usdAtomicFloor(usd, USD_PRICE_DECIMALS)
@@ -38,6 +38,22 @@ export const usdUnits = (
     ? (usd * 10n ** BigInt(decimals + USD_PRICE_DECIMALS)) /
       (price.usd * 10n ** BigInt(DEFAULT_DECIMALS))
     : undefined
+
+/**
+ * What a trade's typed `amount` comes to at `price`: the asset a buy's dollars get, or a sale's
+ * units' worth in dollars. Absent while the amount or the price is unread.
+ */
+export const tradeEquivalent = (
+  side: "buy" | "sell",
+  amount: bigint | undefined,
+  asset: { decimals: number; symbol: string },
+  price: Pick<AssetPrice, "usd"> | undefined,
+): string | undefined => {
+  if (amount === undefined) return undefined
+  if (side === "sell") return unitsUsd(amount, asset.decimals, price)
+  const units = usdUnits(amount, asset.decimals, price)
+  return units === undefined ? undefined : assetFigure(units, asset.decimals, asset.symbol)
+}
 /** `4.18`: hundredths of a percent, unsigned, as a view shows them. */
 const percentText = (hundredths: number): string => {
   const abs = Math.abs(hundredths)

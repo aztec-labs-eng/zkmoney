@@ -17,7 +17,7 @@ import {
   openInvestTradeFlow,
   type InvestTradeQuotes,
 } from "@obsidion/wallet-features/flows/invest/investTradeFlow"
-import { unitsUsd, usdUnits } from "@obsidion/wallet-features/flows/invest/investView"
+import { tradeEquivalent, unitsUsd } from "@obsidion/wallet-features/flows/invest/investView"
 import {
   useCurrentOperation,
   useUserFlowActive,
@@ -185,17 +185,7 @@ export function InvestTradeSheet({
   }
   const arrival = fmt(words.arrival, { symbol, eta })
   const unit = buying ? copy.buy.unit : symbol
-  // What the typed amount comes to: the asset a buy's dollars get, or a sale's worth in dollars.
-  const bought =
-    buying && atomic !== undefined ? usdUnits(atomic, asset.decimals, line.price) : undefined
-  const worth =
-    atomic === undefined
-      ? undefined
-      : buying
-      ? bought === undefined
-        ? undefined
-        : unitsOf(bought)
-      : unitsUsd(atomic, decimals, line.price)
+  const worth = tradeEquivalent(side, atomic, { decimals: asset.decimals, symbol }, line.price)
   const dismiss = phase === "working" ? undefined : onClose
 
   return (
