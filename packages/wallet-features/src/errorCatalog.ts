@@ -78,6 +78,11 @@ export const errorCatalog = {
   "withdrawal.inactiveTab": { ...failure, words: copy["withdrawal.inactiveTab"] },
   "withdrawal.failed": { ...failure, words: copy["withdrawal.failed"] },
   "withdrawal.stepUnfinished": failure,
+  "card.unavailable": { ...notice, words: copy["card.unavailable"] },
+  "card.refused": { ...notice, words: copy["card.refused"] },
+  "card.unbound": { ...failure, words: copy["card.unbound"] },
+  "card.apiFailed": { ...failure, words: copy["card.apiFailed"] },
+  "card.vaultUnavailable": { ...failure, words: copy["card.vaultUnavailable"] },
   "operation.running": { ...failure, words: copy["operation.running"] },
   "operation.sent": { ...failure, words: copy["operation.sent"] },
   "sponsorship.paused": {

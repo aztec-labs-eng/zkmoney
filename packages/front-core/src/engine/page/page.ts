@@ -875,6 +875,8 @@ export interface PageIdentityConfig extends PageChainConfig {
   accountServiceUrl: string
   /** account-service runs without its attestation gate: the wallet neither asks it for a reservation nor confirms one. */
   accountServiceTestMode: boolean
+  /** The Card API the card tab calls; absent where the build has no card program. */
+  cardApiUrl?: string
 }
 
 /** The resolved config the page's engine reads. */

@@ -67,6 +67,7 @@ export type NotificationTarget =
   | { type: "paylink.reclaimable"; txHash: string }
   | { type: "reorg.txDetail"; txHash: string }
   | { type: "contact.added"; contactId: string }
+  | { type: "card.open" }
   | { type: "migration.residuals" }
   | { type: "migration.run" }
   | { type: "registration.pending"; tag: string }
@@ -556,6 +557,10 @@ function eventEntry(
       const target = { type: "contact.added", contactId: event.data.contactId } as const
       return entry("success", "person.crop.circle.badge.plus", target)
     }
+    case "cardEvent":
+      return entry(/fraud|shortfall|closed/.test(event.data.event) ? "error" : "info", "bank", {
+        type: "card.open",
+      })
     case "claimReversed":
       return entry("info", "arrow.uturn.backward", {
         type: "paylink.claimed",

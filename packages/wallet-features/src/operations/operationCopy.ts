@@ -77,6 +77,12 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     outcome: "record",
     ...failures(true),
   },
+  "card": {
+    ...flows.card,
+    icon: "arrow.up.right",
+    outcome: "operation",
+    ...failures(true),
+  },
   "paylink-create": {
     ...flows["paylink-create"],
     icon: "link",

@@ -18,6 +18,16 @@ export type ErrorCode =
   | "withdrawal.failed"
   /** One withdrawal's tracking step failed this pass; `detail` is its L2 hash. */
   | "withdrawal.stepUnfinished"
+  /** The program does not offer this yet (the Card API answered 501); `detail` is its code. */
+  | "card.unavailable"
+  /** The Card System refused the request with a reason; `data.reason` is its code. */
+  | "card.refused"
+  /** The card auth key is not bound, or the Card API rejected it. */
+  | "card.unbound"
+  /** The Card API did not answer, or answered with an error; `detail` names the call. */
+  | "card.apiFailed"
+  /** The Vault contract artifact or its deployment is not available to this wallet. */
+  | "card.vaultUnavailable"
   | "operation.running"
   | "operation.sent"
   | "sponsorship.paused"

@@ -8,6 +8,8 @@ export default {
     requests: "Requests",
     // Proposed copy, pending review.
     requestsCount: "{count} waiting on you",
+    // Proposed: where Card sits in the navigation is not designed yet.
+    card: "Card",
     savings: "Savings",
     invest: "Invest",
     activity: "Activity",

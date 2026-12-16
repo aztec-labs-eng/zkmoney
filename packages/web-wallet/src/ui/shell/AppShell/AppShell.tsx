@@ -62,6 +62,7 @@ import { createContext, useContext, useMemo } from "react"
 import {
   ACTIVITY_PATH,
   CONTACTS_PATH,
+  CARD_PATH,
   INVEST_PATH,
   PAYMENTS_PATH,
   PORTFOLIO_PATH,
@@ -131,6 +132,7 @@ const NAV = {
   wallet: { label: copy.nav.wallet, icon: "wallet", path: WALLET_PATH },
   payments: { label: copy.nav.payments, icon: "plus", path: PAYMENTS_PATH },
   requests: { label: copy.nav.requests, icon: "arrow-up-down-line", path: REQUESTS_PATH },
+  card: { label: copy.nav.card, icon: "bank", path: CARD_PATH },
   savings: { label: copy.nav.savings, icon: "line-chart-line", path: SAVINGS_PATH },
   invest: { label: copy.nav.invest, icon: "coins-line", path: INVEST_PATH },
   activity: { label: copy.nav.activity, icon: "history-line", path: ACTIVITY_PATH },
@@ -138,7 +140,14 @@ const NAV = {
   settings: { label: copy.nav.settings, icon: "settings", path: "/settings" },
 } satisfies Record<string, NavItem>
 /** Phone tab bar (Figma 3263:2289). The Payments page itself is in the desktop side nav only. */
-const NAV_TABS: NavItem[] = [NAV.portfolio, NAV.wallet, NAV.savings, NAV.invest, NAV.activity]
+const NAV_TABS: NavItem[] = [
+  NAV.portfolio,
+  NAV.wallet,
+  NAV.card,
+  NAV.savings,
+  NAV.invest,
+  NAV.activity,
+]
 /** Wallet's own pages, under it in the navigation. */
 const WALLET_PAGES: readonly string[] = [WALLET_PATH, PAYMENTS_PATH, REQUESTS_PATH]
 /** How far the page slides under the phone header before its glass is whole. */
@@ -440,6 +449,7 @@ export function SidebarLayout({
           },
         )}
       </SideNavExpandable>
+      {navItem(NAV.card)}
       {navItem(NAV.savings)}
       {navItem(NAV.invest, investIsOpen ? undefined : { comingSoon: copy.nav.comingSoon })}
     </SideNav>

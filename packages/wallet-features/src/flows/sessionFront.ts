@@ -98,6 +98,7 @@ import {
   investLine,
   savingsLine,
   type InvestLine,
+  latestChainSeconds,
   type Page,
   type QueryEntry,
   type Session,
@@ -141,6 +142,9 @@ import { rotationExecutor } from "./broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "./broadcasts/slotExecutor"
 import { resolveTagForCommit, verifyTag } from "./contacts/registryResolution"
 import { movedAccountCatchUp } from "./identity/movedAccountCatchUp"
+import { cardNotifications } from "./card/cardNotifications"
+import { openCardPart, type CardPart } from "./card/cardPart"
+import type { CardArtifactSource, CardHost } from "./card/openCard"
 import { fundDeposit, type FundDepositParams } from "./deposit/fundDeposit"
 import { bridgeFills, listedBridgeSymbol } from "./deposit/bridgeChains"
 import { bridgeFillDetectors, type FillDetectorConfig } from "./bridgeFillDetectors"
@@ -460,6 +464,8 @@ export interface FrontPorts {
    * needs it.
    */
   fixedBugReports?: FixedBugReports
+  /** The card Vault's contract artifact, which the card tab loads when it first needs a Vault. */
+  cardArtifact?: CardArtifactSource
 }
 
 /**
@@ -530,6 +536,35 @@ export function sessionFront(
     return built
   }
   const signedIn = signIn ? open() : undefined
+  /** The card part, built on its first read. */
+  const card = memoryStore<CardPart | undefined>(undefined)
+  const cardOpened = derived([card], (part) => part !== undefined)
+  const cardEvents = cardNotifications({
+    card: () => card.get(),
+    opened: cardOpened,
+    notifications,
+    now: page.now,
+  })
+  const openCardOnce = () => {
+    const built =
+      card.get() ??
+      openCardPart(
+        {
+          account,
+          wallet,
+          token,
+          teeSigner: core.teeSigner,
+          operations: core.operations,
+          assetsWanted: core.assetsWanted,
+          chainSeconds: async () => latestChainSeconds((await wallet.ready()).node),
+          auth: page.auth,
+          page,
+        } satisfies CardHost,
+        front.cardArtifact,
+      )
+    card.set(built)
+    return built
+  }
   /** Where the account's inbox stands in its catch-up: "idle" while none runs. */
   const xmtpCatchUp = createXmtpCatchUp()
   /** The account's XMTP client and its inbox, while the page shows and once the first balance is read. */
@@ -1150,6 +1185,7 @@ export function sessionFront(
     tasks: [
       ...[...tasks, ...writers].filter(([group]) => runs(group)).map(([, task]) => task),
       ...(front.tasks?.(core) ?? []),
+      ...(signIn ? [cardEvents] : []),
     ],
     named: {
       bridgeInTracker: bridgeIns.tracker,
@@ -1318,6 +1354,10 @@ export function sessionFront(
       /** Settings → Account history. */
       get accountHistory() {
         return open().accountHistory
+      },
+      /** The card tab's engine and commands, built when the tab first reads them. */
+      get card() {
+        return openCardOnce()
       },
     },
     close() {

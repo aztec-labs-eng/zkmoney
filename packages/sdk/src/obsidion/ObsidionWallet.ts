@@ -562,7 +562,7 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   // TODO: use this with the simulation results
-  protected async getGasSettings(): Promise<GasSettings> {
+  async getGasSettings(): Promise<GasSettings> {
     // Block base fee, not the min-fee floor, or the tx is dropped as underpriced.
     const maxFeesPerGas = (await getBlockBaseMaxFees(this.node)).mul(FEE_MULTIPLIER)
     // gasLimits = the network's per-tx admission limit.
