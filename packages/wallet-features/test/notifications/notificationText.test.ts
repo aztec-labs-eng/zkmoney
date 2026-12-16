@@ -20,6 +20,10 @@ import {
 } from "../../src/flows/notifications/notificationText"
 import { payWayInline } from "../../src/flows/payDetails/payWays"
 import { shareRequestAmount } from "../../src/splits/sharePay"
+import { assetFigure } from "../../src/format"
+import { formatTimeLabel } from "../../src/dateLabels"
+import { arrivalAt } from "../../src/flows/invest/investAsset"
+import { DEPOSIT_PHASE_COPY } from "../../src/depositPhase"
 
 const ZERO = "0x" + "0".repeat(40)
 const SENDER = "0x" + "12ab".repeat(16)
@@ -50,11 +54,11 @@ function received(
 const from = (who: string, amount = "$5.00") => fmt(copy.receive.description, { amount, from: who })
 
 describe("a received payment's entry", () => {
-  it("quotes dollars to two places, whole ones too, grouped by thousands", () => {
+  it("quotes dollars to two places, whole ones too, grouped by thousands, floored", () => {
     expect(received({ from: "alice" }).description).toBe(from("@alice"))
     expect(received({ from: "alice" }, 2_500_000n).description).toBe(from("@alice", "$2.50"))
-    expect(received({ from: "alice" }, 1_234_565_000n).description).toBe(
-      from("@alice", "$1,234.57"),
+    expect(received({ from: "alice" }, 1_234_569_999n).description).toBe(
+      from("@alice", "$1,234.56"),
     )
   })
 
@@ -419,23 +423,26 @@ describe("a deposit on its way to an investing asset", () => {
       units,
       clock,
     ).description
-  const label = (text: string) => text.slice(text.indexOf(" · ") + 3)
+  const ether = assetFigure(10n ** 17n * 5n, 18, "ETH")
+  const line = (amount: string, label: string) => fmt(copy.bridge.live, { amount, label })
 
   it("names Investments and when it arrives while that is ahead", () => {
-    const text = label(live({ grid, now: SINCE }))
-    expect(text).not.toBe(copy.bridge.arrivesInvestmentsSoon)
-    expect(text.startsWith(copy.bridge.arrivesInvestments.split("{time}")[0]!)).toBe(true)
+    const time = formatTimeLabel(arrivalAt(grid, SINCE))
+    expect(live({ grid, now: SINCE })).toBe(
+      line(ether, fmt(copy.bridge.arrivesInvestments, { time })),
+    )
   })
 
   it.each([
     ["the slot grid is unread", undefined],
     ["the time has passed", { grid, now: SINCE + 86_400_000 }],
   ])("names Investments alone while %s", (_, clock) => {
-    expect(label(live(clock))).toBe(copy.bridge.arrivesInvestmentsSoon)
+    expect(live(clock)).toBe(line(ether, copy.bridge.arrivesInvestmentsSoon))
   })
 
-  it("says nothing of Investments for a deposit that lands in Wallet", () => {
-    const text = label(live({ grid, now: SINCE }, "0x6B175474E89094C44Da98b954EedeAC495271d0F"))
-    expect(text.startsWith(copy.bridge.arrivesInvestmentsSoon)).toBe(false)
+  it("gives a deposit that lands in Wallet its phase's live words", () => {
+    expect(live({ grid, now: SINCE }, "0x6B175474E89094C44Da98b954EedeAC495271d0F")).toBe(
+      line(ether, DEPOSIT_PHASE_COPY.sweeping.live!),
+    )
   })
 })
