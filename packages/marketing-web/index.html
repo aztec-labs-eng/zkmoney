@@ -87,7 +87,7 @@
         <nav class="nav__links" aria-label="{{nav.label}}">
           <a href="#tags">{{nav.features}}</a>
           <a href="#privacy">{{nav.privacy}}</a>
-          <a href="#oxide">{{nav.security}}</a>
+          <a href="#passkeys">{{nav.security}}</a>
           <a href="#faq">{{nav.faq}}</a>
         </nav>
         <div class="nav__actions">
@@ -113,7 +113,7 @@
         <nav class="nav__menu-links" aria-label="{{nav.label}}">
           <a href="#tags">{{nav.features}} <svg viewBox="0 0 256 256" width="18" height="18" fill="currentColor" aria-hidden="true" focusable="false"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z" /></svg></a>
           <a href="#privacy">{{nav.privacy}} <svg viewBox="0 0 256 256" width="18" height="18" fill="currentColor" aria-hidden="true" focusable="false"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z" /></svg></a>
-          <a href="#oxide">{{nav.security}} <svg viewBox="0 0 256 256" width="18" height="18" fill="currentColor" aria-hidden="true" focusable="false"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z" /></svg></a>
+          <a href="#passkeys">{{nav.security}} <svg viewBox="0 0 256 256" width="18" height="18" fill="currentColor" aria-hidden="true" focusable="false"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z" /></svg></a>
           <a href="#faq">{{nav.faq}} <svg viewBox="0 0 256 256" width="18" height="18" fill="currentColor" aria-hidden="true" focusable="false"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z" /></svg></a>
         </nav>
         <a class="nav__menu-early" data-cta="menu_waitlist" href="/waitlist/">
@@ -393,10 +393,6 @@
                   <p class="savings__label">{{savings.rateLabel}}</p>
                   <p class="savings__rate"><span class="savings__dot" aria-hidden="true"></span><strong class="savings__rate-value">{{savings.rate}}</strong> <span class="savings__unit">{{savings.perYear}}</span></p>
                 </div>
-              </div>
-              <div class="savings__group savings__group--years">
-                <p class="savings__label" id="savings-years-label">{{savings.yearsLabel}}</p>
-                <div class="savings__years" role="group" aria-labelledby="savings-years-label" data-savings-years></div>
               </div>
               <p class="savings__result">
                 <span class="savings__could">{{savings.couldHave}}</span>
@@ -728,7 +724,7 @@
               </div>
               <div class="start__bottom">
                 <p class="start__price">{{start.random.price}}</p>
-                <a class="btn btn--primary start__cta" data-cta="start_random_wallet" href="https://wallet.zk.money">{{createAccount}}</a>
+                <a class="btn btn--primary start__cta" data-cta="start_random_wallet" href="https://wallet.zk.money">{{start.random.cta}}</a>
               </div>
             </article>
             <article class="start__plan start__plan--own" aria-labelledby="start-own-title">
@@ -1026,8 +1022,8 @@
         <div class="closing__stage" aria-hidden="true" data-closing-stage>
           <img class="closing__phone-lying" src="/home/phone-lying.webp" alt="" aria-hidden="true" width="2000" height="471" loading="lazy" data-closing-phone />
           <span class="closing__phone" data-closing-phone><img src="/home/app-screen.webp" alt="" aria-hidden="true" width="804" height="1750" loading="lazy" /></span>
-          <img class="closing__icon" src="/home/app-icon-float.webp" alt="" aria-hidden="true" width="420" height="444" loading="lazy" data-closing-logo />
-          <img class="closing__dollar" src="/home/dollar-3d.webp" alt="" aria-hidden="true" width="420" height="667" loading="lazy" data-closing-logo />
+          <img class="closing__dollar closing__dollar--left" src="/home/dollar-3d.webp" alt="" aria-hidden="true" width="420" height="667" loading="lazy" data-closing-logo />
+          <img class="closing__dollar closing__dollar--right" src="/home/dollar-3d.webp" alt="" aria-hidden="true" width="420" height="667" loading="lazy" data-closing-logo />
         </div>
       </section>
       <!-- /closing -->

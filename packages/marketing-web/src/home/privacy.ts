@@ -199,7 +199,7 @@ export function mountPrivacy(root: HTMLElement, reduceMotion: boolean) {
     if (changed) startSweep(next === "you")
   }
 
-  track.classList.add("privacy__switch--live")
+  if (!reduceMotion) track.classList.add("privacy__switch--live")
   moveThumb()
   requestAnimationFrame(() => requestAnimationFrame(() => track.classList.add("privacy__switch--ready")))
   document.fonts?.ready.then(moveThumb)
@@ -208,15 +208,22 @@ export function mountPrivacy(root: HTMLElement, reduceMotion: boolean) {
   let timer = 0
   let auto = !reduceMotion
   let onScreen = false
+  let wasAway = false
   let hovered = false
   let focused = false
-  const schedule = (delay = CYCLE_MS) => {
+  const schedule = (delay = CYCLE_MS, restartOnEntry = false) => {
     window.clearTimeout(timer)
-    if (auto && onScreen && !document.hidden && !hovered && !focused)
-      timer = window.setTimeout(() => {
-        show(view === "you" ? "chain" : "you")
-        schedule()
-      }, delay)
+    if (!auto || !onScreen || document.hidden || hovered || focused) return
+    if (restartOnEntry) {
+      if (wasAway) {
+        wasAway = false
+        show("chain")
+      }
+    }
+    timer = window.setTimeout(() => {
+      show(view === "you" ? "chain" : "you")
+      schedule()
+    }, delay)
   }
   const stopAuto = () => {
     auto = false
@@ -257,8 +264,10 @@ export function mountPrivacy(root: HTMLElement, reduceMotion: boolean) {
 
   new IntersectionObserver(
     ([entry]) => {
-      onScreen = entry.intersectionRatio >= 0.35
-      schedule(FIRST_MS)
+      const on = entry.intersectionRatio >= 0.35
+      if (!on && onScreen) wasAway = true
+      onScreen = on
+      schedule(FIRST_MS, on)
     },
     { threshold: [0, 0.35] },
   ).observe(demo)

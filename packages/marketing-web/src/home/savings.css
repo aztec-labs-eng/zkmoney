@@ -62,39 +62,6 @@
   gap: 8px;
 }
 
-/* Year controls only exist once the script adds them, so the group stays hidden without it. */
-.savings__group--years {
-  display: none;
-  margin-bottom: 12px;
-}
-
-.savings__group--years.savings__years-ready {
-  display: flex;
-}
-
-.savings__years {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.savings__year {
-  padding: 8px 14px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--paper);
-  color: var(--muted);
-  font-size: 14px;
-  line-height: 18px;
-  cursor: pointer;
-}
-
-.savings__year[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: #ffffff;
-}
-
 .savings__label {
   color: var(--muted);
   font-size: 14px;

@@ -1,7 +1,6 @@
 import { savings } from "./savings.copy"
 
-const YEAR_OPTIONS = [1, 5, 10, 30]
-const DEFAULT_YEARS = 10
+const YEARS = 10
 const RATE = Number.parseFloat(savings.rate) / 100
 
 const usd = (v: number) =>
@@ -14,8 +13,8 @@ export function balance(monthly: number, months: number) {
   return r ? (monthly * (g - 1)) / r : monthly * months
 }
 
-/** The total counts up over 700ms when it first scrolls into view and whenever the amount or the
- * number of years changes. The bars grow in and follow the same numbers. */
+/** The total counts up over 700ms when it first scrolls into view and whenever the amount changes.
+ * The bars grow in and follow the same numbers. */
 export function mountSavings(root: HTMLElement, reduceMotion: boolean) {
   const field = root.querySelector<HTMLElement>("[data-savings-field]")
   const input = root.querySelector<HTMLInputElement>("[data-savings-monthly]")
@@ -25,7 +24,6 @@ export function mountSavings(root: HTMLElement, reduceMotion: boolean) {
   const earned = root.querySelector<HTMLElement>("[data-savings-earned]")
   const announce = root.querySelector<HTMLElement>("[data-savings-announce]")
   const chart = root.querySelector<HTMLElement>("[data-savings-chart]")
-  const yearsWrap = root.querySelector<HTMLElement>("[data-savings-years]")
   const yearsText = root.querySelector<HTMLElement>("[data-savings-years-text]")
   const result = total?.parentElement
   if (
@@ -37,14 +35,13 @@ export function mountSavings(root: HTMLElement, reduceMotion: boolean) {
     !earned ||
     !announce ||
     !chart ||
-    !yearsWrap ||
     !yearsText ||
     !result
   )
     return
   const bars = Array.from(chart.children) as HTMLElement[]
   const animate = !reduceMotion && "IntersectionObserver" in window
-  let years = DEFAULT_YEARS
+  const years = YEARS
   let monthly = Number(input.value) || 0
   let shown = 0
   let counting = 0
@@ -77,7 +74,7 @@ export function mountSavings(root: HTMLElement, reduceMotion: boolean) {
       bar.style.setProperty("--earn", ((balance(monthly, m) - put) / scale).toFixed(4))
     })
     earned.textContent = "+" + usd(end - monthly * months)
-    yearsText.textContent = `in ${years} ${years === 1 ? savings.yearOne : savings.yearMany},`
+    yearsText.textContent = `in ${years} ${savings.yearMany},`
   }
 
   const countTo = (to: number) => {
@@ -113,27 +110,6 @@ export function mountSavings(root: HTMLElement, reduceMotion: boolean) {
       announce.textContent = result.textContent!.replace(/\s+/g, " ").trim()
     }, 600)
   }
-
-  const yearButtons: HTMLButtonElement[] = []
-  YEAR_OPTIONS.forEach((option) => {
-    const button = document.createElement("button")
-    button.type = "button"
-    button.className = "savings__year"
-    button.textContent = `${option} ${option === 1 ? savings.yearOne : savings.yearMany}`
-    button.setAttribute("aria-pressed", String(option === years))
-    button.addEventListener("click", () => {
-      years = option
-      touched = true
-      yearButtons.forEach((b, i) =>
-        b.setAttribute("aria-pressed", String(YEAR_OPTIONS[i] === years)),
-      )
-      paint()
-      announceSoon()
-    })
-    yearsWrap.append(button)
-    yearButtons.push(button)
-  })
-  yearsWrap.closest(".savings__group")?.classList.add("savings__years-ready")
 
   input.addEventListener("input", () => {
     const digits = input.value
