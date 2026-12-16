@@ -22,9 +22,9 @@ import {
 } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import {
   bridgeInCoinFigure,
-  bridgeInInvested,
   bridgeInLandingSymbol,
   bridgeInPhase,
+  bridgeLandsInvested,
 } from "@obsidion/wallet-features/deposit/bridgeInView"
 import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
 import copy from "@obsidion/wallet-features/deposit/BridgeInStatus/BridgeInStatus.copy"
@@ -35,6 +35,7 @@ import {
   type RingStageBlock,
 } from "../../parts/flow/RingStage/RingStage"
 import { usePayeeName } from "../../../session/contacts"
+import { useInvestTokens } from "@obsidion/wallet-features/flows/invest/useInvest"
 
 /** The status sheet's spacing, for the card that shows it. */
 export const bridgeInStatusSheet = ringStageSheet
@@ -70,12 +71,14 @@ export function BridgeInStatus({
   onClose: () => void
 }) {
   const payeeShown = usePayeeName(payee)
-  const { sipaDeposits, page } = useSession()
+  const session = useSession()
+  const { sipaDeposits, page } = session
+  const investTokens = useInvestTokens(session)
   const landed = useStore(sipaDeposits.view, (set) =>
     sipaSweepsReceived(selectSipaDeposit(set, record.recipient)),
   )
   const phase = bridgeInPhase(record, landed)
-  const invested = bridgeInInvested(record)
+  const invested = bridgeLandsInvested(record.outputToken, investTokens)
   const label = (symbol: string) =>
     bridgeTokenLabel(page.config, "in", record.originChainId, symbol)
   const amount = coinFigure(

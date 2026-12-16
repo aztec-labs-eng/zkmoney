@@ -390,9 +390,11 @@ async function bridgedOf(
   const token = deposit.swap?.bridged ?? deposit.wrapped
   if (!token) return undefined
   const listed = contracts.bridged.get(request.originChainId) ?? new Map<string, Address>()
-  const symbol =
+  const read =
     [...listed].find(([, address]) => isAddressEqual(address, token))?.[0] ??
     body.steps?.bridge?.tokenIn?.symbol
+  // The wallet names wrapped ether ETH, as it names the ether a native deposit sends.
+  const symbol = deposit.wrapped && read === "WETH" ? "ETH" : read
   if (!symbol) return undefined
   let amount = deposit.amount
   if (deposit.swap) {

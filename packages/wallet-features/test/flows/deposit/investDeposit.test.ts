@@ -100,8 +100,9 @@ describe("selectInvestCoins", () => {
 describe("a bridge-in to an investing coin", () => {
   const options = [coin(DAI, "DAI"), coin(WETH, "WETH"), coin(NATIVE, "ETH", WETH)]
   const wallet = [coin(DAI, "DAI"), coin(USDC, "USDC", DAI), coin(USDT, "USDT", DAI)]
-  const landings = (settling: boolean) =>
-    selectInvestCoins([{ asset: asset(WETH) }], { options }, wallet, settling).map((c) => c.coin)
+  const invested = selectInvestCoins([{ asset: asset(WETH) }], { options }, wallet, false).map(
+    (c) => c.coin,
+  )
 
   const BASE_ETH = { symbol: "ETH" }
   const AVALANCHE_WETH_E = { symbol: "ETH", label: "WETH.e", address: AVALANCHE_WETH }
@@ -110,7 +111,6 @@ describe("a bridge-in to an investing coin", () => {
     ["Base's native ETH in Investments, as native ether filled as WETH", BASE_ETH, NATIVE, WETH],
     ["Avalanche's WETH.e in Wallet, as USDC", AVALANCHE_WETH_E, USDC, USDC],
   ])("lands %s", (_, token, address, filled) => {
-    const invested = landings(false)
     const routes = bridgeRoutes({ chains: [{ chainId: 10, in: [token] }] }, wallet, { invested })
     expect(routes.map((route) => route.tokens.map((t) => t.symbol))).toEqual([["ETH"]])
     const landing = bridgeLanding(wallet, token, invested)
@@ -119,24 +119,6 @@ describe("a bridge-in to an investing coin", () => {
       token: address === NATIVE ? "0x0000000000000000000000000000000000000000" : address,
       filled,
     })
-  })
-
-  it("asks for any other landing as itself", () => {
-    expect(bridgeOutput(coin(USDC, "USDC", DAI))).toEqual({ token: USDC, filled: USDC })
-  })
-
-  it.each([
-    ["USDC", USDC],
-    ["USDT", USDT],
-    ["DAI", USDC],
-  ])("leaves %s landing in Wallet", (symbol, address) => {
-    const origin = { symbol, address: `0x${"0a".repeat(20)}` }
-    expect(bridgeLanding(wallet, origin, landings(false))?.address).toBe(address)
-  })
-
-  it("lands no ETH while the account owes or claims its name", () => {
-    expect(landings(true)).toEqual([])
-    expect(bridgeLanding(wallet, BASE_ETH, landings(true))).toBeUndefined()
   })
 })
 

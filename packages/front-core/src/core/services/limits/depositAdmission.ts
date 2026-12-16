@@ -3,6 +3,7 @@
  * credits what lands less the row's fee, in the row's settlement token, against `TX_AMOUNT_CAP`
  * and shared capacity; a route only sets what lands and what the user sends for it.
  */
+import { isNativeEth } from "@obsidion/sdk"
 import type { RequiredCredit } from "../../../oxide/portalCapacityEligibility"
 import {
   checkProtocolCeiling,
@@ -13,8 +14,11 @@ import {
 
 /** The row the sweep deposits into, whichever route funds it. */
 export interface DepositLanding {
-  /** The coin that lands; `swapped` when the sweep converts it before the portal credits it. */
-  token: { symbol: string; decimals: number; settlesIn: string; swapped: boolean }
+  /**
+   * The coin that lands; `swapped` when the sweep converts it before the portal credits it. Ether
+   * is swapped but credits 1:1: the sweep wraps it into the row's WETH.
+   */
+  token: { address?: string; symbol: string; decimals: number; settlesIn: string; swapped: boolean }
   /** What the sweep keeps from what lands, base units of `token`. */
   depositFeeAtomic: bigint
   /** The row's `TX_AMOUNT_CAP()`, in settlement-token units; undefined until read. */
@@ -54,7 +58,8 @@ export function admitDeposit(landing: DepositLanding, ask: DepositAsk): DepositA
   const { token, depositFeeAtomic: fee, txAmountCap, minimumAtomic } = landing
   const { landedAtomic: landed, gross } = ask
   const receive = landed > fee ? landed - fee : 0n
-  const creditAtomic = token.swapped ? undefined : receive
+  const wrapped = token.address !== undefined && isNativeEth(token.address)
+  const creditAtomic = token.swapped && !wrapped ? undefined : receive
   const required: RequiredCredit =
     creditAtomic === undefined
       ? { status: "unknown" }

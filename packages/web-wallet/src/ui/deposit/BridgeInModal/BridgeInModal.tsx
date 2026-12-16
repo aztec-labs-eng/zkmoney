@@ -2,7 +2,6 @@ import { useMemo, useState } from "react"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import {
   UNREAD,
-  admitDeposit,
   depositTokenValuation,
   type BridgeInQuote,
   type BridgeInQuoteRequest,
@@ -32,21 +31,23 @@ import amountCopy from "../../parts/flow/AmountStep/AmountStep.copy"
 import { DepositReview } from "../DepositReview/DepositReview"
 import { breakdown, FeeInfoButton, type FeeRow } from "../../parts/FeeBreakdown/FeeBreakdown"
 import { BridgeInStatus, bridgeInStatusSheet } from "../BridgeInStatus/BridgeInStatus"
+import { bridgeLandsInvested } from "@obsidion/wallet-features/deposit/bridgeInView"
 import { bridgeChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import {
   bridgeCharged,
-  bridgeCoinFees,
   bridgeCredit,
   bridgeDepositFee,
+  bridgeAdmission,
   bridgeInputFor,
+  bridgeMinimum,
   bridgeOutput,
+  bridgeOwnUnitsFigures,
   bridgeReceived,
   bridgeLanding,
   bridgeRefusedFee,
   bridgeSize,
   bridgeUsdValue,
   bridgeRoutes,
-  bridgeValuation,
   isNativeToken,
   tokenAddress,
 } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
@@ -214,9 +215,12 @@ export function BridgeInModal({
   const origin = route?.tokens.find((t) => t.symbol === symbol && !t.comingSoon)
   const originCoin = coins.find((c) => c.symbol === symbol)
   const landing = bridgeLanding(coins, origin, invested)
-  // An investing asset's landing has no published limit or minimum, only the portal's, as on L1.
-  const investing = !!landing && invested.includes(landing)
-  // It counts in its own units, as ETH does: its figures and fees read in them, never in dollars.
+  const investing =
+    !!landing &&
+    bridgeLandsInvested(
+      bridgeOutput(landing).filled,
+      invested.map((c) => c.settlesIn),
+    )
   const ownUnits = !!landing && countsInOwnUnits(landing.symbol)
   const originLabel = origin ? tokenLabel(origin) : symbol ?? ""
   // The sheet names what is credited; quotes, limits and the send stay in the landing coin.
@@ -344,26 +348,22 @@ export function BridgeInModal({
   // The portal's say on the quote: what most lands against the cap and capacity, what is sent
   // against the published limit at the quote's own rate.
   const txAmountCap = useRowTxAmountCap(session, landing?.settlesIn)
-  const minimumAtomic = fixed || !landing || investing ? 0n : parseUnits("1", landing.decimals)
+  const minimumAtomic = bridgeMinimum(landing, { fixed, investing })
   const landingValuation =
     landing &&
     depositTokenValuation({ accepted: coins.map((c) => c.address), token: landing.address })
   const admit =
     landing && sweepFee && inDecimals !== undefined
       ? (q: BridgeInQuote) =>
-          admitDeposit(
-            { token: landing, depositFeeAtomic: sweepFee.atomic, txAmountCap, minimumAtomic },
-            {
-              landedAtomic: q.expectedOutputAmount,
-              ...(!investing && {
-                gross: {
-                  atomic: bridgeCharged(q, fixed),
-                  decimals: inDecimals,
-                  valuation: bridgeValuation(q, landingValuation, inDecimals, outDecimals),
-                },
-              }),
-            },
-          )
+          bridgeAdmission(q, landing, {
+            fixed,
+            investing,
+            depositFeeAtomic: sweepFee.atomic,
+            txAmountCap,
+            inDecimals,
+            outDecimals,
+            valuation: landingValuation,
+          })
       : undefined
   const admission = quote && admit?.(quote)
   const capacity = useFundingCapacity(session, {
@@ -459,14 +459,20 @@ export function BridgeInModal({
           depositFee,
         })
   const feeDollars = (q: BridgeInQuote) => (ownUnits ? q.feeUsd : fees(q).bridge)
-  /** The whole fee and its parts, in the landing's own units: the bridge's, then the deposit fee. */
-  const coinFees = (q: BridgeInQuote) =>
-    ownUnits && sweepFee ? bridgeCoinFees(q, sweepFee.atomic) : undefined
-  const landingFigure = (atomic: bigint) => coinFigure(atomic, outDecimals, landing?.symbol ?? "")
+  const own = (q: BridgeInQuote) =>
+    ownUnits && landing && sweepFee && inDecimals !== undefined
+      ? bridgeOwnUnitsFigures(q, {
+          fixed: fixedAmount !== undefined,
+          depositFeeAtomic: sweepFee.atomic,
+          landing,
+          origin: { symbol: symbol ?? "", label: originLabel, decimals: inDecimals },
+        })
+      : undefined
   /** The whole fee in dollars, decimal: the bridge's plus the deposit fee, a dollar coin's. */
   const wholeDollars = (q: BridgeInQuote) => fees(q).whole
   const totalValue = (q: BridgeInQuote) => {
-    if (ownUnits) return inFigure(charged(q))
+    const figures = own(q)
+    if (figures) return figures.total
     const usd = !dollars
       ? bridgeUsdValue(q, charged(q), outDecimals)
       : inDecimals !== undefined
@@ -477,21 +483,19 @@ export function BridgeInModal({
   /** The whole fee; unpriced, nothing lands and the bridge's fee alone shows, in the origin coin. */
   const feeValue = (q: BridgeInQuote) => {
     if (depositFee === undefined) return undefined
-    const own = coinFees(q)
-    if (own) return landingFigure(own.whole)
+    const figures = own(q)
+    if (figures) return figures.whole
     const usd = wholeDollars(q)
     return usd !== undefined ? usdFigure(usd) : inFigure(q.fee)
   }
   const feeInfo = (q: BridgeInQuote) => {
-    const own = coinFees(q)
-    if (own) {
+    const figures = own(q)
+    if (figures) {
       const rows: FeeRow[] = [
-        { label: copy.fees.bridging, value: landingFigure(own.bridge) },
-        { label: copy.fees.deposit, value: landingFigure(own.deposit) },
+        { label: copy.fees.bridging, value: figures.bridge },
+        { label: copy.fees.deposit, value: figures.deposit },
       ]
-      return (
-        <FeeInfoButton rows={rows} total={landingFigure(own.whole)} testId="bridge-in-fee-info" />
-      )
+      return <FeeInfoButton rows={rows} total={figures.whole} testId="bridge-in-fee-info" />
     }
     const usd = feeDollars(q)
     if (usd === undefined || depositFee === undefined) return undefined

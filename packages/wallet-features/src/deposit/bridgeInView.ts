@@ -34,21 +34,27 @@ export function bridgeInLandingSymbol(record: Pick<BridgeInRecord, "outputSymbol
 }
 
 /**
- * Whether a bridge-in lands in Investments: its coin counts in its own units, as ETH does, and no
- * Wallet coin is one.
+ * Whether a bridge-in that fills as `outputToken` lands in Investments: one of `investTokens`, the
+ * investing assets' L1 tokens, is that token.
  */
-export function bridgeInInvested(record: Pick<BridgeInRecord, "outputSymbol">): boolean {
-  return countsInOwnUnits(bridgeInLandingSymbol(record))
+export function bridgeLandsInvested(
+  outputToken: string | undefined,
+  investTokens: Iterable<string> | undefined,
+): boolean {
+  if (!outputToken || !investTokens) return false
+  const token = outputToken.toLowerCase()
+  return [...investTokens].some((t) => t.toLowerCase() === token)
 }
 
 /**
- * What a bridge-in lands, in its coin's own units where it lands in Investments. Undefined for a
- * dollar coin, which each view figures its own way.
+ * What a bridge-in lands, in its coin's own units where it counts in them, such as ETH. Undefined
+ * for a dollar coin, which each view figures its own way.
  */
 export function bridgeInCoinFigure(
   record: Pick<BridgeInRecord, "outputAmount" | "outputDecimals" | "outputSymbol">,
 ): string | undefined {
-  return bridgeInInvested(record)
-    ? coinFigure(BigInt(record.outputAmount), record.outputDecimals, bridgeInLandingSymbol(record))
+  const symbol = bridgeInLandingSymbol(record)
+  return countsInOwnUnits(symbol)
+    ? coinFigure(BigInt(record.outputAmount), record.outputDecimals, symbol)
     : undefined
 }

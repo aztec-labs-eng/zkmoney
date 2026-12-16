@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest"
 import type { BridgeInRecord } from "@obsidion/front-core/headless"
 import {
   bridgeInCoinFigure,
-  bridgeInInvested,
   bridgeInLandingSymbol,
+  bridgeLandsInvested,
   bridgeInPaid,
   bridgeInPhase,
 } from "../../src/deposit/bridgeInView"
@@ -30,13 +30,27 @@ describe("a bridge-in's status", () => {
 
 describe("what a bridge-in lands as", () => {
   it.each([
-    ["WETH", "ETH", true, "0.0998 ETH"],
-    ["ETH", "ETH", true, "0.0998 ETH"],
-    ["USDC", "USDC", false, undefined],
-  ] as const)("%s lands as %s, in Investments %s", (outputSymbol, symbol, invested, figure) => {
+    ["WETH", "ETH", "0.0998 ETH"],
+    ["ETH", "ETH", "0.0998 ETH"],
+    ["USDC", "USDC", undefined],
+  ] as const)("%s reads as %s", (outputSymbol, symbol, figure) => {
     const record = { outputSymbol, outputAmount: "99800000000000000", outputDecimals: 18 }
     expect(bridgeInLandingSymbol(record)).toBe(symbol)
-    expect(bridgeInInvested(record)).toBe(invested)
     expect(bridgeInCoinFigure(record)).toBe(figure)
+  })
+})
+
+describe("bridgeLandsInvested", () => {
+  const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+  const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+  const investTokens = new Set([WETH.toLowerCase()])
+
+  it.each([
+    ["a fill of an investing asset's token", WETH, investTokens, true],
+    ["a fill of a Wallet coin", USDC, investTokens, false],
+    ["a record from before fills were kept", undefined, investTokens, false],
+    ["a fill before the investing assets are read", WETH, undefined, false],
+  ] as const)("names %s: %s", (_, outputToken, tokens, invested) => {
+    expect(bridgeLandsInvested(outputToken, tokens)).toBe(invested)
   })
 })

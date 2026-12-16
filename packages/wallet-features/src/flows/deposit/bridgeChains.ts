@@ -35,7 +35,9 @@ import {
   type TokenDecimals,
   type UsdValuation,
   type DepositTokenOption,
+  type DepositAdmission,
   type Page,
+  admitDeposit,
 } from "@obsidion/front-core/headless"
 import { assetAmount, coinFigure, countsInOwnUnits, usdFigure } from "../../format"
 import { groupedCents } from "../../groupedCents"
@@ -256,15 +258,15 @@ export const addDollars = (a: string, b: string) =>
 /** The tokens Across carries as themselves into Wallet; it swaps any other origin into USDC. */
 const BRIDGE_CARRIED: readonly string[] = ["USDC", "USDT"]
 
-/** The gas tokens that land only in an investing asset of their own, as themselves, never swapped into USDC. */
+/** The gas tokens that land as themselves in an investing asset of their own, where one takes them. */
 const BRIDGE_INVESTED: readonly string[] = ["ETH"]
 
 /**
  * The deposit option a bridge-in of `token` lands as. A chain's own ETH lands as the investing
- * asset's landing of the same symbol in `invested`, else nowhere. Any other token, a contract
- * named ETH such as Avalanche's WETH.e among them, lands as the coin of the same symbol when
- * Across carries it as itself and the table offers it, else as USDC. The SIPA swaps the landing
- * where its row does.
+ * asset's landing of the same symbol in `invested`. Any other token, a contract named ETH such as a
+ * chain's WETH among them, and a chain's own ETH no investing asset takes, lands as the coin of the
+ * same symbol when Across carries it as itself and the table offers it, else as USDC. The SIPA
+ * swaps the landing where its row does.
  */
 export const bridgeLanding = (
   coins: readonly DepositTokenOption[],
@@ -273,9 +275,12 @@ export const bridgeLanding = (
 ) => {
   if (!token) return undefined
   const { symbol } = token
-  if (!token.address && BRIDGE_INVESTED.includes(symbol))
-    return invested.find((c) => c.symbol === symbol)
+  const investing =
+    !token.address && BRIDGE_INVESTED.includes(symbol)
+      ? invested.find((c) => c.symbol === symbol)
+      : undefined
   return (
+    investing ??
     (BRIDGE_CARRIED.includes(symbol) ? coins.find((c) => c.symbol === symbol) : undefined) ??
     coins.find((c) => c.symbol === "USDC")
   )
@@ -405,6 +410,88 @@ export const bridgeCharged = (
   quote: Pick<BridgeInQuote, "inputAmount" | "maxInputAmount">,
   request: boolean,
 ) => (request ? quote.maxInputAmount : quote.inputAmount)
+
+/**
+ * The least a bridge-in landing as `landing` must bring to the private balance: a dollar of it. A
+ * request's exact amount has none, nor has an investing asset, which only the portal limits, as on
+ * L1.
+ */
+export function bridgeMinimum(
+  landing: Pick<DepositTokenOption, "decimals"> | undefined,
+  { fixed, investing }: { fixed: boolean; investing: boolean },
+): bigint {
+  return fixed || !landing || investing ? 0n : parseUnits("1", landing.decimals)
+}
+
+/**
+ * The portal's answer for `quote` landing as `landing`: the cap and capacity on what lands, and the
+ * published limit on what is sent at the quote's own rate. An investing asset has no published
+ * limit.
+ */
+export function bridgeAdmission(
+  quote: Pick<
+    BridgeInQuote,
+    "expectedOutputAmount" | "inputAmount" | "maxInputAmount" | "fee" | "outputAmount"
+  >,
+  landing: DepositTokenOption,
+  o: {
+    fixed: boolean
+    investing: boolean
+    depositFeeAtomic: bigint
+    txAmountCap?: bigint
+    inDecimals: number
+    outDecimals: number
+    valuation?: UsdValuation
+  },
+): DepositAdmission {
+  return admitDeposit(
+    {
+      token: landing,
+      depositFeeAtomic: o.depositFeeAtomic,
+      txAmountCap: o.txAmountCap,
+      minimumAtomic: bridgeMinimum(landing, o),
+    },
+    {
+      landedAtomic: quote.expectedOutputAmount,
+      ...(!o.investing && {
+        gross: {
+          atomic: bridgeCharged(quote, o.fixed),
+          decimals: o.inDecimals,
+          valuation: bridgeValuation(quote, o.valuation, o.inDecimals, o.outDecimals),
+        },
+      }),
+    },
+  )
+}
+
+/**
+ * A quote's fee and total read in a landing that counts in its own units, as ETH does: the
+ * bridge's cut, the deposit fee and their sum in the landing coin, and what the wallet is charged
+ * in the origin coin.
+ */
+export function bridgeOwnUnitsFigures(
+  quote: Pick<BridgeInQuote, "fee" | "inputAmount" | "maxInputAmount" | "outputAmount">,
+  o: {
+    fixed: boolean
+    depositFeeAtomic: bigint
+    landing: { symbol: string; decimals: number }
+    origin: { symbol: string; label?: string; decimals: number }
+  },
+): { bridge: string; deposit: string; whole: string; total: string } {
+  const fees = bridgeCoinFees(quote, o.depositFeeAtomic)
+  const figure = (atomic: bigint) => coinFigure(atomic, o.landing.decimals, o.landing.symbol)
+  return {
+    bridge: figure(fees.bridge),
+    deposit: figure(fees.deposit),
+    whole: figure(fees.whole),
+    total: coinFigure(
+      bridgeCharged(quote, o.fixed),
+      o.origin.decimals,
+      o.origin.symbol,
+      o.origin.label,
+    ),
+  }
+}
 
 /**
  * The whole fee an amount Across refuses would pay, as a figure: the typed amount times their ratio

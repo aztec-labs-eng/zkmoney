@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest"
 import { BaseError, HttpRequestError, LimitExceededRpcError, TimeoutError } from "viem"
 import type { BridgeInQuote, DepositTokenOption } from "@obsidion/front-core/headless"
 import {
+  bridgeAdmission,
   bridgeCharged,
   bridgeCoinFees,
+  bridgeMinimum,
+  bridgeOwnUnitsFigures,
   bridgeCredit,
   bridgeDepositFee,
   bridgeDollarFee,
@@ -20,6 +23,7 @@ import {
   isUnreachable,
   preferredBridgeChain,
 } from "../../../src/flows/deposit/bridgeChains"
+import { coinFigure } from "../../../src/format"
 
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
 const USDT = "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2"
@@ -124,20 +128,18 @@ describe("bridgeLanding", () => {
     ["WBTC as USDC", coins, token("WBTC"), coins[1]],
     ["USDT as USDC where the table offers no USDT", coins.slice(0, 2), token("USDT"), coins[1]],
     ["a chain's own ETH as the ETH investing coin", coins, native("ETH"), eth],
-    ["a contract named ETH, such as Avalanche's WETH.e, as USDC", coins, token("ETH"), coins[1]],
+    ["a contract named ETH, such as a chain's WETH, as USDC", coins, token("ETH"), coins[1]],
   ])("lands %s", (_, offered, origin, landing) => {
     expect(bridgeLanding(offered, origin, invested)).toBe(landing)
+  })
+
+  it("lands a chain's own ETH as USDC while no investing asset takes it", () => {
+    expect(bridgeLanding(coins, native("ETH"), [])).toBe(coins[1])
   })
 
   it.each([
     ["DAI with no USDC", [coin("DAI")], token("DAI"), invested],
     ["USDT with no USDC", [coin("DAI")], token("USDT"), invested],
-    [
-      "a chain's own ETH while no investing coin is listed, never as USDC",
-      coins,
-      native("ETH"),
-      [],
-    ],
     ["no token", coins, undefined, invested],
   ])("lands nothing for %s", (_, offered, origin, investedCoins) => {
     expect(bridgeLanding(offered, origin, investedCoins)).toBeUndefined()
@@ -226,7 +228,7 @@ describe("bridgeRoutes", () => {
       [coin("ETH")],
       ["USDC", "ETH", "USDT"],
     ],
-    ["leaves ETH out with no investing landing", [], ["USDC", "USDT"]],
+    ["still lists ETH with no investing landing, which lands as USDC", [], ["USDC", "ETH", "USDT"]],
   ])("%s", (_, invested, symbols) => {
     const routes = bridgeRoutes(bridge, [coin("USDC")], { invested })
     expect(routes[0]!.tokens.map((t) => t.symbol)).toEqual(symbols)
@@ -512,5 +514,69 @@ describe("isUnreachable", () => {
     ["a plain error", new Error("rpc down"), false],
   ])("%s is unreachable: %s", (_, error, unreachable) => {
     expect(isUnreachable(error)).toBe(unreachable)
+  })
+})
+
+describe("a bridge-in of ETH to Investments", () => {
+  const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+  const NATIVE = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
+  /** The native coin the ETH deposit address asks for; the sweep wraps it into WETH. */
+  const ether = {
+    address: NATIVE,
+    symbol: "ETH",
+    decimals: 18,
+    settlesIn: WETH,
+    swapped: true,
+  } as DepositTokenOption
+  const FEE = 270_000_000_000_000n
+  const CAP = 300_000_000_000_000_000n
+  /** Base ETH to L1 as Across quoted 0.1 ETH. */
+  const quote = {
+    inputAmount: 100_000_000_000_000_000n,
+    maxInputAmount: 100_000_000_000_000_000n,
+    fee: 171_386_925_577_438n,
+    outputAmount: 99_828_613_074_422_562n,
+    expectedOutputAmount: 99_828_613_074_422_562n,
+  }
+
+  it.each([
+    ["a deposit to Wallet", { fixed: false, investing: false }, 10n ** 18n],
+    ["a request's exact amount", { fixed: true, investing: false }, 0n],
+    ["a deposit to Investments", { fixed: false, investing: true }, 0n],
+  ])("asks a dollar's minimum of %s, or none", (_, o, minimum) => {
+    expect(bridgeMinimum({ decimals: 18 }, o)).toBe(minimum)
+  })
+
+  it.each([
+    ["admits a quote under the cap", quote.expectedOutputAmount, undefined],
+    ["refuses a quote over the cap", CAP + FEE + 1n, "protocol"],
+  ])("%s, with no published limit", (_, landed, problem) => {
+    const admission = bridgeAdmission({ ...quote, expectedOutputAmount: landed }, ether, {
+      fixed: false,
+      investing: true,
+      depositFeeAtomic: FEE,
+      txAmountCap: CAP,
+      inDecimals: 18,
+      outDecimals: 18,
+    })
+    expect(admission.problem).toBe(problem)
+    expect(admission.creditAtomic).toBe(landed - FEE)
+    expect(admission.maxLandedAtomic).toBe(CAP + FEE)
+  })
+
+  it("reads its fees and total in ETH", () => {
+    expect(
+      bridgeOwnUnitsFigures(quote, {
+        fixed: false,
+        depositFeeAtomic: FEE,
+        landing: ether,
+        origin: { symbol: "ETH", decimals: 18 },
+      }),
+    ).toEqual({
+      bridge: coinFigure(171_386_925_577_438n, 18, "ETH"),
+      deposit: coinFigure(FEE, 18, "ETH"),
+      whole: coinFigure(441_386_925_577_438n, 18, "ETH"),
+      total: coinFigure(quote.inputAmount, 18, "ETH"),
+    })
   })
 })
