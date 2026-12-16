@@ -1139,6 +1139,7 @@ export function createEngine(deps: EngineDeps): Engine {
     createPasskey: ({ name }) => createPasskey(deps.ceremony, name),
     signUp: (params) => signUp(deps.ceremony, deps.multiPasskey ? params?.secondKey : undefined),
     async signUpAction(choice) {
+      multiPasskeyOnly()
       const waiting = choosing
       if (!waiting) throw new WalletError("invariant", "no sign-up waits for a second key")
       if (waiting.adding) throw new WalletError("operation.running", "a second key is being added")
