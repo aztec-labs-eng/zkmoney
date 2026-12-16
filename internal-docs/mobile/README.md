@@ -271,7 +271,7 @@ An account with one key can add its second later, from Settings › Account prot
 - **The page opens again on the key set's account.** Once the add saved its switch, the page keeps the key set's account for Face ID, and reloads. With Face ID off for the app, the reload opens on sign-in. A key that fails to keep leaves the page as it is, since the one-key account would move again. The add's records stay in the namespace the account was opened in, so the reload finds its unfinished move.
 - **Paylinks made elsewhere count too.** The add waits for the Session's paylink sweep, which rebuilds the open paylinks the web made, as the web's add does.
 - **A funding held at the deposit address shows, and the app doesn't recover it.** The web's recovery runs over its own record of the add. Until that attempt ends, the account stays switching, so new paylinks and Savings moves wait.
-- **A cancelled phone key gives way to the next.** The phone deletes a phone key only in the request that made it. After a cancel, the key stays in the account's slot and no account lists it, and the account's next phone key takes its place. While the add runs, it holds its key, so the page makes no other in that slot.
+- **A cancelled add's phone key gives way to the next.** The phone deletes a phone key only in the request that made it. After a cancel, the key stays in the account's slot and no account lists it, and the account's next phone key takes its place. While the add runs, it holds its key, so the page makes no other in that slot.
 
 ## Proving
 
