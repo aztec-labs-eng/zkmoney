@@ -255,7 +255,20 @@ describe("a deposit's landing", () => {
     expect(target).not.toHaveProperty("landing")
   })
 
-  it("leaves a failed deposit on its detail", () => {
-    expect(targets(deposit("failed", { endTime: NOW - 1_000 }))[0]).not.toHaveProperty("landing")
+  // A migration's exit to the deposit address makes its arrival the migration's.
+  const exit = burn({ intent: "migration", recipient: addr("d3") })
+  const arrived = { endTime: NOW - 1_000 }
+  it.each([
+    ["a failed deposit", deposit("failed", arrived), []],
+    ["a recovered deposit", deposit("recovered", arrived), []],
+    ["a migration's arrival", deposit("claimed", arrived), [exit]],
+  ])("leaves %s on its detail", (_, record, withdrawals) => {
+    const [target] = deriveNotifications(
+      sources({ deposits: loaded([record]), withdrawals: hydrated(withdrawals) }),
+      new Map(),
+      NOW,
+    ).map((e) => e.target)
+    expect(target).toMatchObject({ type: "bridge.txDetail", bridgeKind: "deposit" })
+    expect(target).not.toHaveProperty("landing")
   })
 })

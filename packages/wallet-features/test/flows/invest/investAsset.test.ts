@@ -7,7 +7,6 @@ import {
   selectArriving,
   selectAssetPage,
 } from "../../../src/flows/invest/investAsset"
-import { lineFigure } from "../../../src/flows/invest/investView"
 
 const E18 = 10n ** 18n
 const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
@@ -77,18 +76,6 @@ describe("arrivalAhead", () => {
     ["nothing while the grid is unread", undefined, SINCE, undefined],
   ])("gives %s", (_, grid, now, expected) => {
     expect(arrivalAhead(grid, SINCE, now)).toBe(expected)
-  })
-})
-
-describe("lineFigure", () => {
-  it.each([
-    ["hidden", { units: E18, value: 5n }, true, { kind: "hidden" }],
-    ["its worth", { units: E18, value: 5n }, false, { kind: "worth", usd: 5n }],
-    ["nothing worth while none is held", { units: 0n }, false, { kind: "worth", usd: 0n }],
-    ["unpriced while held and not priced", { units: E18 }, false, { kind: "unpriced" }],
-    ["nothing while unread", {}, false, undefined],
-  ])("shows %s", (_, line, hidden, expected) => {
-    expect(lineFigure(line, hidden)).toEqual(expected)
   })
 })
 

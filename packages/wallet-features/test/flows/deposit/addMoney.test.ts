@@ -21,7 +21,7 @@ describe("addMoneyNetworkMinutes", () => {
     ["the L1, from its slot grid", 1, 7, 7],
     ["the L1 while the grid is unread", 1, undefined, undefined],
     ["another network, which has no estimate", 8453, 7, undefined],
-  ])("times %s", (_, chainId, minutes, seconds) => {
-    expect(addMoneyNetworkMinutes(chainId, 1, minutes)).toBe(seconds)
+  ])("times %s", (_, chainId, minutes, expected) => {
+    expect(addMoneyNetworkMinutes(chainId, 1, minutes)).toBe(expected)
   })
 })
