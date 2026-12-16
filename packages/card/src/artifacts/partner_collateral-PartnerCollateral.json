@@ -12868,6 +12868,22 @@
                         ],
                         "kind": "struct"
                       }
+                    },
+                    {
+                      "name": "binding_keys",
+                      "value": {
+                        "fields": [
+                          {
+                            "name": "slot",
+                            "value": {
+                              "kind": "integer",
+                              "sign": false,
+                              "value": "0000000000000000000000000000000000000000000000000000000000000009"
+                            }
+                          }
+                        ],
+                        "kind": "struct"
+                      }
                     }
                   ],
                   "kind": "struct"
