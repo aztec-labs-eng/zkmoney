@@ -50,7 +50,6 @@
   box-sizing: border-box;
   height: 40px;
   padding: 0 var(--space-14) 0 var(--space-12);
-  border: 1px solid var(--border-hairline);
   border-radius: var(--radius-full);
   background: var(--surface-segment);
 }
@@ -90,10 +89,6 @@ button.zkm-privacy-rating:focus-visible {
   gap: 10px;
   min-width: 0;
   max-width: 100%;
-  padding: var(--space-4) var(--space-14) var(--space-4) var(--space-4);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-full);
-  background: rgba(var(--ink-rgb), 0.06);
   font-family: var(--font-body);
 }
 .zkm-identity-pill__text {

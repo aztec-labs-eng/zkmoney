@@ -56,8 +56,8 @@
   --canvas-rgb: 24, 24, 24;
 
   /* ---- Surfaces ---- */
-  --surface-bubble-out: rgba(168, 204, 244, 0.12); /* a payment the user sent */
-  --surface-bubble-in: rgba(168, 229, 193, 0.12); /* a payment or request a contact sent */
+  --surface-bubble-out: var(--surface-card); /* a payment the user sent */
+  --surface-bubble-in: var(--surface-card); /* a payment or request a contact sent */
   --privacy-weak-rgb: 245, 197, 66; /* a privacy ring's weak tone: at risk, or Medium */
   --privacy-unknown: var(--palette-neutral-500); /* a privacy ring segment with no answer */
   --surface-canvas: var(--palette-neutral-950); /* the page */
@@ -192,6 +192,7 @@
 
   /* ---- Borders ---- */
   --border-hairline: var(--palette-neutral-700); /* dividers */
+  --border-row-hover: rgba(var(--ink-rgb), 0.05); /* the dividers above and below a lit row */
   --border-solid: var(--palette-neutral-700);
   --border-card: transparent; /* card and list outlines on the shell: none, the fill sets a card off */
   --border-panel: transparent; /* the side navigation's edge: none, its fill sets it off */
@@ -427,8 +428,6 @@
 
   --accent-gold-rgb: 138, 93, 6;
   --privacy-weak-rgb: var(--accent-gold-rgb);
-  --surface-bubble-out: color-mix(in srgb, var(--palette-blue-500) 8%, transparent);
-  --surface-bubble-in: rgba(6, 112, 66, 0.08);
   --accent-green-rgb: 28, 122, 71;
   --accent-pink-rgb: 169, 50, 50;
   --accent-pink: var(--palette-red-600);
@@ -1338,8 +1337,8 @@ button.zkm-glass-circle:disabled {
 .zkm-row-group.zkm-row-group > * + * {
   border-top: 1px solid var(--border-hairline);
 }
-/* A row's pointer fill spans the card, its sides included, under the divider above it, and takes
-   the card's corners on the first and last row. */
+/* A row's pointer fill stops 8px inside the card's sides, with 8px corners, and the dividers above
+   and below a lit row fade to --border-row-hover. */
 .zkm-row-group > * {
   position: relative;
   isolation: isolate;
@@ -1347,26 +1346,37 @@ button.zkm-glass-circle:disabled {
 .zkm-row-group > *::before {
   content: "";
   position: absolute;
-  inset: 0 calc(-1 * var(--space-16));
+  inset: 0 calc(-1 * var(--space-8));
   z-index: -1;
+  border-radius: var(--radius-8);
   pointer-events: none;
-}
-.zkm-row-group > :first-child::before {
-  border-top-left-radius: var(--radius-16);
-  border-top-right-radius: var(--radius-16);
-}
-.zkm-row-group > :last-child::before {
-  border-bottom-left-radius: var(--radius-16);
-  border-bottom-right-radius: var(--radius-16);
 }
 @media (hover: hover) {
   .zkm-row-group > .zkm-hover.zkm-hover:hover {
     background-image: none;
   }
-  .zkm-row-group > .zkm-hover:hover:where(:not(:disabled, [aria-disabled="true"]))::before,
-  .zkm-row-group > :has(> button.zkm-feed-row__main:hover)::before,
-  .zkm-row-group > :has(> .zkm-feed-row__line > button.zkm-feed-row__main:hover)::before {
+  .zkm-row-group
+    > :is(
+      .zkm-hover:hover:where(:not(:disabled, [aria-disabled="true"])),
+      :has(> button.zkm-feed-row__main:hover),
+      :has(> .zkm-feed-row__line > button.zkm-feed-row__main:hover)
+    )::before {
     background: var(--surface-hover);
+  }
+  .zkm-row-group
+    > :is(
+      .zkm-hover:hover:where(:not(:disabled, [aria-disabled="true"])),
+      :has(> button.zkm-feed-row__main:hover),
+      :has(> .zkm-feed-row__line > button.zkm-feed-row__main:hover)
+    ),
+  .zkm-row-group
+    > :is(
+      .zkm-hover:hover:where(:not(:disabled, [aria-disabled="true"])),
+      :has(> button.zkm-feed-row__main:hover),
+      :has(> .zkm-feed-row__line > button.zkm-feed-row__main:hover)
+    )
+    + * {
+    border-top-color: var(--border-row-hover);
   }
 }
 
