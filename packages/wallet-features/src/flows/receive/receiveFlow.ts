@@ -21,7 +21,6 @@ import {
 import {
   clearCode,
   codeAmountInput,
-  listCode,
   openCode,
   setCodeAmount,
   type CodeDeps,
@@ -82,8 +81,6 @@ export interface ReceiveFlow {
    * only while the screen still shows.
    */
   requestContact(tag: string): Promise<void>
-  /** The code was copied, shared or shown full screen: Requests lists it from now on. */
-  handOut(requestId: string): void
   start(signal: AbortSignal): void
 }
 
@@ -196,13 +193,6 @@ export function openReceiveFlow(
     }),
     setAmount: (value) => dispatch({ type: "amount", value: normalizeAmountInput(value) }),
     setNote: (value) => dispatch({ type: "note", value }),
-    handOut(requestId) {
-      // Finishes after the screen goes: a link handed out stays listed.
-      void bestEffort(
-        "storage.unavailable",
-        write((deps) => listCode(deps, requestId), new AbortController().signal),
-      )
-    },
     async requestContact(tag) {
       const signal = current
       const { amount, note } = screen.get()

@@ -64,8 +64,8 @@ export interface NewSplit {
   myName?: string
   mineAtomic: bigint
   shares: readonly { payer: SplitPayer; amountAtomic: bigint }[]
-  /** The pay methods the split shows; none shows no other ways to pay. */
-  ways: readonly number[]
+  /** The pay methods the split shows; none shows no other ways to pay, and unset every one shown. */
+  ways?: readonly number[]
 }
 
 export interface CreatedSplit {
@@ -150,6 +150,17 @@ async function pastHeld(store: Splits): Promise<number> {
   return held.length ? Math.max(...held.map((r) => r.index)) + 1 : 0
 }
 
+/**
+ * The index the account's next split takes, and its link: a link handed out before its split is
+ * saved. `createSplit` takes the index.
+ */
+export async function nextSplitLink(
+  session: SplitSession,
+): Promise<{ index: number; url: string }> {
+  const index = await nextIndex(session, await signerKitOf(session))
+  return { index, url: await splitUrl(session, index) }
+}
+
 /** The first index past every split this device holds and the chain has. */
 async function nextIndex(session: SplitSession, kit: SignerKit): Promise<number> {
   let index = await pastHeld(storeOf(session))
@@ -187,12 +198,17 @@ async function announceShares(
 }
 
 /**
- * Saves a new split under the account's next index: the split and its share requests in one write,
- * then its publish as an Operation, then each tagged share's request to its payer. An open place
- * is paid at the split's own deposit address, when the account has one ready. A tag with no
- * account refuses the split before anything is saved.
+ * Saves a new split under the account's next index, or under `at` from `nextSplitLink`: the split
+ * and its share requests in one write, then its publish as an Operation, then each tagged share's
+ * request to its payer. An open place is paid at the split's own deposit address, when the account
+ * has one ready. A tag with no account, or an `at` another split took, refuses the split before
+ * anything is saved.
  */
-export async function createSplit(session: SplitSession, input: NewSplit): Promise<CreatedSplit> {
+export async function createSplit(
+  session: SplitSession,
+  input: NewSplit,
+  at?: number,
+): Promise<CreatedSplit> {
   const store = storeOf(session)
   const identity = session.identity.get().value
   if (!identity?.handle || !session.token)
@@ -211,7 +227,7 @@ export async function createSplit(session: SplitSession, input: NewSplit): Promi
         )
       : null
   const origin = ready ? (await session.sipaDeposits.get(ready.address))?.origin : undefined
-  const payDetails = input.ways.length ? await payDetailsRef(session, input.ways) : undefined
+  const payDetails = input.ways?.length === 0 ? undefined : await payDetailsRef(session, input.ways)
   const split: Split = {
     createdAt: Math.floor(session.page.now() / 1000) * 1000,
     note: input.note.trim(),
@@ -230,7 +246,9 @@ export async function createSplit(session: SplitSession, input: NewSplit): Promi
   }
   // Refuse a split the record could not hold before anything is saved.
   encodeSplit(split)
-  const index = await nextIndex(session, kit)
+  if (at !== undefined && at < (await pastHeld(store)))
+    throw new WalletError("unknown", `split ${at} is taken`)
+  const index = at ?? (await nextIndex(session, kit))
   const key = await keyAt(session, index)
   const version = 1
   const operationId = operationIdOf(index, version)
