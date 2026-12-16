@@ -16,6 +16,7 @@ import copy from "../../splits/SplitLandingScreen/SplitLandingScreen.copy"
 import { shareSentIn, type SentRows } from "../../splits/sharePay"
 import type { ContactPayRouteState } from "../contacts/contactPayTransition"
 import { payAmount, type PayAsk } from "../requests/payMethods"
+import type { Claim } from "../requests/requestLandingTransition"
 import type { PayableShare, ShareLink } from "./sharePayFlow"
 
 /**
@@ -274,10 +275,16 @@ export function settledAmount(split: Pick<Split, "token" | "shares">): {
   return { amount: total.slice(0, dot), cents: total.slice(dot) }
 }
 
-/** A share a signed-in payer opened from its split's link, as Home's pay sheet takes it. */
+/**
+ * A share a signed-in payer opened from its split's or request's link, as Home's pay sheet takes it.
+ * `claim`: this device said the payer paid it another way, so the sheet opens on its paid page.
+ */
 export interface LinkShare {
   share: PayableShare
   link: ShareLink
+  claim?: Claim
+  /** A request's long link: the payer can't remind the requester of a payment from it. */
+  longLink?: true
 }
 
 /** The router state a split's link sends a signed-in payer Home with: the share's pay sheet. */
@@ -303,7 +310,7 @@ export function hostsSignup(state: unknown): boolean {
  * Share `share` of the split `seed` names, as a signed-in payer pays it from their balance: the
  * request it fulfills, and the requester's address the link pins.
  */
-export function linkShare(split: Split, seed: Uint8Array, share: number): LinkShare {
+export function linkShare(split: Split, seed: Uint8Array, share: number, claim?: Claim): LinkShare {
   const { token, requester, note } = split
   return {
     share: {
@@ -316,6 +323,7 @@ export function linkShare(split: Split, seed: Uint8Array, share: number): LinkSh
       ...(note && { note }),
     },
     link: { ...(requester.address && { requesterPin: requester.address }) },
+    ...(claim && { claim }),
   }
 }
 

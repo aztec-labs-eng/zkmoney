@@ -2,28 +2,20 @@
 import type { PayProblem } from "../../requests/payProblem"
 import type { AccountlessResolveResult } from "./accountlessRequest"
 
-/**
- * A signed-in payer's landing: checking until it hands off to the send screen, why it can't, or the
- * paid page of a payment this device already said it made another way.
- */
+/** A signed-in payer's landing: checking until it hands off to the send screen, or why it can't. */
 export type SignedInLanding =
   | { kind: "checking" }
-  | { kind: "paid"; claim: Claim }
   | { kind: "problem"; problem: PayProblem }
   /** The checks failed for a reason that isn't the request's. */
   | { kind: "failed" }
 
-export type SignedInLandingEvent =
-  | { type: "problem"; problem: PayProblem }
-  | { type: "failed" }
-  | { type: "claimed"; claim: Claim }
+export type SignedInLandingEvent = { type: "problem"; problem: PayProblem } | { type: "failed" }
 
 export function signedInLandingTransition(
   s: SignedInLanding,
   e: SignedInLandingEvent,
 ): SignedInLanding {
   if (s.kind !== "checking") return s
-  if (e.type === "claimed") return { kind: "paid", claim: e.claim }
   return e.type === "problem" ? { kind: "problem", problem: e.problem } : { kind: "failed" }
 }
 

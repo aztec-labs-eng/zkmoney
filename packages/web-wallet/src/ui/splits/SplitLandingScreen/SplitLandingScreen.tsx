@@ -55,6 +55,11 @@ import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import { resolveAccountlessRequest } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
 import { payMethodPage } from "@obsidion/wallet-features/flows/requests/payMethods"
 import {
+  cameFromPaid,
+  fromPaidPath,
+} from "@obsidion/wallet-features/flows/requests/requestLandingFlow"
+import type { Claim } from "@obsidion/wallet-features/flows/requests/requestLandingTransition"
+import {
   anyAmountSend,
   billTitle,
   hostsSignup,
@@ -294,7 +299,7 @@ function SplitLanding({
 }) {
   const analytics = useAnalytics()
   const navigate = useNavigate()
-  const { pathname, hash } = useLocation()
+  const { pathname, hash, search } = useLocation()
   const session = useSession()
   const { page, reads } = session
   const ownSplits = useSplits(session)
@@ -319,8 +324,8 @@ function SplitLanding({
   const [signup, setSignup] = useState(false)
   // A payer not on the list picks which open place to take, when their amounts differ.
   const [placing, setPlacing] = useState(false)
-  const toSheet = (share: number): LinkShareRoute => ({
-    openLinkShare: linkShare(split, hexToBytes(seed), share),
+  const toSheet = (share: number, claim?: Claim): LinkShareRoute => ({
+    openLinkShare: linkShare(split, hexToBytes(seed), share, claim),
   })
   // A share the payer picked stays behind Home, so Back returns to the list.
   const payShare = (share: number) => navigate("/", { state: toSheet(share) })
@@ -355,12 +360,14 @@ function SplitLanding({
   const dir = useStepDirection(view)
   const stepRef = useViewSwap(view, dir)
   const tag = split.requester.tag
-  const signIn = () => navigate("/enter", { state: { next: here } })
+  // From the paid page, signing in or up carries the paid query, so the account opens Home bare.
+  const returnTo = state.step === "paid" ? fromPaidPath(pathname, hash) : here
+  const signIn = () => navigate("/enter", { state: { next: returnTo } })
   // Signup comes back here, and the new account goes on to pay its share.
   const startSignup = () => {
     setSignup(true)
-    const hosting: SplitSignupRoute = { next: here, signup: true }
-    navigate({ pathname, hash }, { replace: true, state: hosting })
+    const hosting: SplitSignupRoute = { next: returnTo, signup: true }
+    navigate(returnTo, { replace: true, state: hosting })
   }
   const back = (
     <span className="ww-invite__back">
@@ -408,6 +415,14 @@ function SplitLanding({
     }
     return <Navigate to="/" replace state={toSheet(state.share)} />
   }
+  // A share this device said it paid another way is never asked for again. Right after signing in
+  // from its paid page Home opens bare; opened again, its sheet opens on its paid page.
+  if (signedIn && state.step === "paid" && state.claim)
+    return cameFromPaid(search) ? (
+      <Navigate to="/" replace />
+    ) : (
+      <Navigate to="/" replace state={toSheet(state.share, state.claim)} />
+    )
 
   const body = () => {
     switch (state.step) {

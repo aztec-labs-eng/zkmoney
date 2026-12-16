@@ -46,6 +46,9 @@
   gap: var(--space-12);
   width: 100%;
 }
+.remindLink {
+  align-self: center;
+}
 .remind :global(.ww-invite-modal-foot),
 .remind :global(.ww-invite-modal-error) {
   margin: 0;

@@ -101,6 +101,19 @@ async function standingProblem(payee: Promise<RegistryTagResolution>): Promise<P
   return status === "resolved" ? null : "unknownPayee"
 }
 
+/**
+ * The query a link's paid page signs in or signs up through, so the landing knows the payer just
+ * said they paid and opens Home bare.
+ */
+export const FROM_PAID = "paid"
+
+/** `path` and `hash` with the paid page's query, for a sign-in or signup from that page. */
+export const fromPaidPath = (pathname: string, hash: string): string =>
+  `${pathname}?${FROM_PAID}${hash}`
+
+/** Whether the landing's query says the payer came from its paid page. */
+export const cameFromPaid = (search: string): boolean => new URLSearchParams(search).has(FROM_PAID)
+
 /** The request the contact send screen opens on, in its router state. */
 export interface LinkRequest {
   id: string
@@ -120,7 +133,10 @@ export interface LinkRequest {
  */
 export type SignedInHandOff = LinkPayRoute | { request: LinkRequest }
 
-/** A set amount's pay sheet over Home, in the router state a split's link opens its share with. */
+/**
+ * A set amount's pay sheet over Home, in the router state a split's link opens its share with. A
+ * payment this device said it made another way opens the sheet on its paid page.
+ */
 export interface LinkPayRoute {
   openLinkShare: {
     share: {
@@ -131,13 +147,18 @@ export interface LinkPayRoute {
       note?: string
     }
     link: { requesterPin?: string }
+    claim?: Claim
+    longLink?: true
   }
 }
 
 export interface SignedInRequestInputs {
-  navigate: (to: string, options: { replace: true; state: SignedInHandOff }) => void
+  /** No `state`: Home with nothing over it. */
+  navigate: (to: string, options: { replace: true; state?: SignedInHandOff }) => void
   /** The landing's path and fragment, which the send screen links back to. */
   link: string
+  /** The payer signed in from the link's paid page, so the payment they said they made is done. */
+  fromPaid: boolean
 }
 
 export interface SignedInRequestFlow {
@@ -147,8 +168,8 @@ export interface SignedInRequestFlow {
 
 /**
  * A signed-in payer's landing: check the link, then hand it to its pay sheet or the send screen. A
- * payment this device already said it made another way opens its paid page instead, so the payer
- * is never asked to pay it again.
+ * payment this device already said it made another way is never asked for again: the pay sheet
+ * opens on its paid page, and right after signing in from the link's paid page, Home opens bare.
  */
 export function openSignedInRequestFlow(
   {
@@ -172,7 +193,6 @@ export function openSignedInRequestFlow(
         claims.get(packet.requestId),
       ])
       if (signal.aborted) return
-      if (saved) return dispatch({ type: "claimed", claim: { method: saved.method, at: saved.at } })
       const found = standing
         ? payeeProblem
         : validateRequestPacket(
@@ -181,7 +201,8 @@ export function openSignedInRequestFlow(
             page.now(),
           )
       if (found) return dispatch({ type: "problem", problem: found })
-      const { navigate, link } = latest()
+      const { navigate, link, fromPaid } = latest()
+      if (saved && fromPaid) return navigate("/", { replace: true })
       const requesterPin = packet.requesterAddress ?? packet.requesterPin
       if (packet.amountAtomic > 0n)
         return navigate("/", {
@@ -196,6 +217,7 @@ export function openSignedInRequestFlow(
                 ...(packet.note && { note: packet.note }),
               },
               link: { ...(requesterPin && { requesterPin }) },
+              ...(saved && { claim: { method: saved.method, at: saved.at }, longLink: true }),
             },
           },
         })
@@ -343,8 +365,16 @@ export function openAccountlessRequestFlow(deps: AccountlessLandingDeps): Accoun
   const dispatchWay = (event: RequestWayEvent) => way.set(requestWayTransition(way.get(), event))
   let attempt: Promise<AccountlessPanel> | undefined
   let shown: AbortSignal | undefined
-  const claim = (method: number) =>
-    sayPaid({ page, packet, rollupAddress: deps.rollupAddress, reports, claims }, method)
+  /** Tells the requester the payer paid by `method`, and keeps the claim on this device. */
+  const claim = async (method: number): Promise<Claim> => {
+    const { requestId, requesterTag, networkId } = packet
+    // A Receive code names no network: it is the payer page's own, the rollup the tab verified.
+    const network = networkId || (await deps.rollupAddress())
+    await reports.paidAnotherWay({ requestId, requesterTag, networkId: network }, method)
+    const at = page.now()
+    await bestEffort("unknown", claims.save({ requestId, method, at }))
+    return { method, at }
+  }
   const restore = async (signal: AbortSignal) => {
     const saved = await claims.get(packet.requestId)
     if (saved && !signal.aborted)
@@ -384,30 +414,6 @@ export function openAccountlessRequestFlow(deps: AccountlessLandingDeps): Accoun
       )
     },
   }
-}
-
-/** Tells the requester the payer paid by `method`, and keeps the claim on this device. */
-async function sayPaid(
-  {
-    page,
-    packet,
-    rollupAddress,
-    reports,
-    claims,
-  }: Pick<LandingDeps, "packet" | "rollupAddress"> & {
-    page: Pick<Page, "now">
-    reports: RequestReports
-    claims: Pick<PaidClaims, "save">
-  },
-  method: number,
-): Promise<Claim> {
-  const { requestId, requesterTag, networkId } = packet
-  // A Receive code names no network: it is the payer page's own, the rollup the tab verified.
-  const network = networkId || (await rollupAddress())
-  await reports.paidAnotherWay({ requestId, requesterTag, networkId: network }, method)
-  const at = page.now()
-  await bestEffort("unknown", claims.save({ requestId, method, at }))
-  return { method, at }
 }
 
 /** The paid page's line: who the payer paid, and how much. */

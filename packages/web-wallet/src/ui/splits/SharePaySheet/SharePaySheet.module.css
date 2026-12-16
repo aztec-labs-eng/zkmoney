@@ -7,3 +7,7 @@
   border-radius: 50%;
   background: var(--accent-green);
 }
+/* Remind under Done, an hour after the payer said they paid another way. */
+.remind {
+  align-self: center;
+}

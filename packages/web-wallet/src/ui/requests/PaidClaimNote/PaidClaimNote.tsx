@@ -4,7 +4,7 @@
  * over the paid page's lead, set apart from it.
  */
 import { useStore } from "@obsidion/front-core/react"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { TextLink } from "@obsidion/web-ds"
 import type { Report } from "@obsidion/wallet-features/flows/requests/requestLandingTransition"
 import { remindable } from "@obsidion/wallet-features/flows/requests/requestReports"
 import copy from "@obsidion/wallet-features/requests/RequestLandingScreen/RequestLandingScreen.copy"
@@ -36,13 +36,9 @@ export function PaidClaimNote({
           {errorMessage(remind.error)}
         </p>
       )}
-      <PrimaryGradientButton
-        title={fmt(copy.remind, { tag })}
-        buttonStyle="secondary"
-        isLoading={sending}
-        isDisabled={sending}
-        onClick={onRemind}
-      />
+      <TextLink className={paid.remindLink} disabled={sending} onClick={onRemind}>
+        {fmt(copy.remind, { tag })}
+      </TextLink>
     </div>
   )
 }
