@@ -1,7 +1,5 @@
 import { savings } from "./savings.copy"
 
-/** The worked example starts from $1,000, so $100 a month for 10 years gives the design's total. */
-const START = 1000
 const YEARS = 10
 const RATE = Number.parseFloat(savings.rate) / 100
 
@@ -12,7 +10,7 @@ const usd = (v: number) =>
 export function balance(monthly: number, months: number) {
   const r = Math.expm1(Math.log1p(RATE) / 12)
   const g = (1 + r) ** months
-  return START * g + (r ? (monthly * (g - 1)) / r : monthly * months)
+  return r ? (monthly * (g - 1)) / r : monthly * months
 }
 
 /** Recomputes the total, the earnings and the bars as the monthly amount changes. */
@@ -50,13 +48,14 @@ export function mountSavings(root: HTMLElement, reduceMotion: boolean) {
 
   const paint = () => {
     const end = balance(monthly, months)
+    const scale = end || 1
     bars.forEach((bar, i) => {
       const m = (months * (i + 1)) / bars.length
-      const put = START + monthly * m
-      bar.style.setProperty("--add", (put / end).toFixed(4))
-      bar.style.setProperty("--earn", ((balance(monthly, m) - put) / end).toFixed(4))
+      const put = monthly * m
+      bar.style.setProperty("--add", (put / scale).toFixed(4))
+      bar.style.setProperty("--earn", ((balance(monthly, m) - put) / scale).toFixed(4))
     })
-    earned.textContent = "+" + usd(end - START - monthly * months)
+    earned.textContent = "+" + usd(end - monthly * months)
     cancelAnimationFrame(counting)
     paintTotal(end)
     fit()
