@@ -1,4 +1,8 @@
-import { Contract, type ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
+import {
+  Contract,
+  type ContractFunctionInteraction,
+  type SendInteractionOptions,
+} from "@aztec-labs/aztec.js/contracts"
 import { publishInstance } from "@aztec-labs/aztec.js/deployment"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { TxReceipt } from "@aztec-labs/aztec.js/tx"
@@ -7,6 +11,9 @@ import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { ContractInitializationStatus } from "@aztec-labs/aztec.js/wallet"
 import type { Capsule } from "@aztec-labs/stdlib/tx"
+import type { FeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import { DEFAULT_CONTRACTS, Network } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import type {
@@ -15,7 +22,7 @@ import type {
   SpendMetadataResolver,
 } from "../../oxide/index.js"
 import { type MethodOptions, ServiceBase } from "../ServiceBase.js"
-import { resolveFeePaymentMethod } from "../helpers/feeResolution.js"
+import { ObsidionFeeJuicePaymentMethod } from "../../feePaymentMethod/obsidion_feepayment_method.js"
 import { buildTeeOperation, requireSpendMetadataResolver } from "../tee/teeOperation.js"
 import { buildTokenOperationCall } from "../tee/tokenOperationCall.js"
 import { buildTransferMetaForSend } from "../token/transferMeta.js"
@@ -126,8 +133,26 @@ export class CardVaultService extends ServiceBase {
     return Contract.at(vault.address, this.artifact, this.wallet)
   }
 
+  /**
+   * The SponsorFPC the network's profile publishes, as the fee payer. The wallet has no default one,
+   * and ClaimFPC does not fit: it calls the Vault itself, and the Vault takes its calls from the
+   * cardholder only. A sponsor anyone can drain never pays on mainnet, so there the card is
+   * unavailable until its fees have an owner.
+   */
+  private async feePaymentMethod(): Promise<FeePaymentMethod> {
+    const { contractService } = this.wallet
+    const { address } = await contractService.getContractRecord(DEFAULT_CONTRACTS.sponsorFPC)
+    if (!address || contractService.getNetwork() === Network.MAINNET)
+      throw new WalletError("card.vaultUnavailable", "no SponsorFPC pays for Vault transactions")
+    await contractService.registerContractWithAddress(address, DEFAULT_CONTRACTS.sponsorFPC)
+    return new ObsidionFeeJuicePaymentMethod(address, await this.wallet.getGasSettings())
+  }
+
   private async sendOptions(vault: CardVaultHandle, options?: VaultOptions) {
-    const base = await this.getSendOptions(this.user.getAddress(), options)
+    const base: SendInteractionOptions = options?.sendOptions ?? {
+      from: this.user.getAddress(),
+      fee: { paymentMethod: await this.feePaymentMethod() },
+    }
     return {
       ...base,
       from: this.user.getAddress(),
@@ -161,7 +186,7 @@ export class CardVaultService extends ServiceBase {
   ): Promise<CardVaultSend> {
     const sendOptions = await this.sendOptions(vault, options)
     const user = this.user.getAddress()
-    const paymentMethod = await resolveFeePaymentMethod(options, undefined, this.wallet, user)
+    const paymentMethod = sendOptions.fee?.paymentMethod
     const resolveSpendMetadata = cardVaultResolver(
       vault,
       requireSpendMetadataResolver(options ?? {}, "CardVaultService"),
