@@ -45,7 +45,7 @@ const card = {
   // The Card System repo's own copy of the test accounts, so that its wallets accept them.
   accounts: (await import(createRequire(`${CARD}/e2e/package.json`).resolve("@aztec-labs/accounts/testing"))) as typeof import("@aztec-labs/accounts/testing"),
 }
-const { mineBlock, warpL2TimeBy } = card.chain
+const { mineBlock, warpAndSettle } = card.chain
 
 const RESULTS = process.env.CARD_RESULTS ?? "wallet-results.json"
 const ARTIFACTS = process.env.CARD_ARTIFACTS ?? `${CARD}/contracts/target`
@@ -127,7 +127,7 @@ try {
     await r.setRecordKey(0, card.record.publicKeyOf(providerKey)).send({ from: operator.account })
     await r.setRecordKey(1, card.record.publicKeyOf(tlsKey)).send({ from: operator.account })
     await r.setCosignerKey(card.record.publicKeyOf(cosignerKey)).send({ from: operator.account })
-    await warpL2TimeBy(6 * 3600 + 120)
+    await warpAndSettle(6 * 3600 + 120)
     await mineBlock()
     await mineBlock()
     return r.address
@@ -394,15 +394,16 @@ try {
     return o.vaults.length
   }, false)
   await step("independent withdrawal: request, card lock, collect after the delay", async () => {
+    await mineBlock() // a fresh anchor for the direct change
     await controller.requestExit(vaultAddress, 100n * TOKEN)
-    await warpL2TimeBy(3700)
+    await warpAndSettle(3700)
     await mineBlock()
     await settle(3)
     const o = await view()
     check(liveCard(o)?.locked, "card not locked after the exit request")
     const early = await controller.completeExit(vaultAddress).then(() => "paid", (e: Error) => e.message.slice(0, 100))
     check(early !== "paid", "collected before the payout time")
-    await warpL2TimeBy(42 * 86400 + 600)
+    await warpAndSettle(42 * 86400 + 600)
     await mineBlock()
     await mineBlock()
     const before = await card.pool.read.balanceOf(user)
