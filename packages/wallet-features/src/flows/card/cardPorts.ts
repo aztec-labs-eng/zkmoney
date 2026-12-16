@@ -61,6 +61,8 @@ export interface CardChain {
     },
   ): Promise<TxResult>
   setCaps(vault: VaultHandle, caps: { perTxnCents: bigint; perDayCents: bigint }): Promise<TxResult>
+  /** Takes control of the Vault for this account with the recovery key (DP-8); applies after the user-change delay. */
+  recoverController(vault: VaultHandle, nonce: bigint): Promise<TxResult>
   readState(vault: VaultHandle): Promise<VaultView>
 }
 

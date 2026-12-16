@@ -7,6 +7,7 @@ import {
   cardChip,
   cardStage,
   cardVault,
+  controlStatus,
   exitStage,
   heldBackRows,
   liveCard,
@@ -306,5 +307,29 @@ describe("amounts", () => {
     expect(usdToCents("1.234")).toBeUndefined()
     expect(usdToCents("-5")).toBeUndefined()
     expect(usdToCents("abc")).toBeUndefined()
+  })
+})
+
+describe("control of a Vault", () => {
+  const note = (current: string, pending: string, pendingFrom: bigint) => ({
+    current,
+    pending,
+    pendingFrom,
+  })
+
+  it("is yours, another's, or unknown", () => {
+    expect(controlStatus(note("0xA", "0x0", 0n), "0xa", 5)).toEqual({ kind: "yours" })
+    expect(controlStatus(note("0xB", "0x0", 0n), "0xa", 5)).toEqual({ kind: "other" })
+    expect(controlStatus(undefined, "0xa", 5)).toEqual({ kind: "unknown" })
+  })
+
+  it("keeps the old controller until the pending change starts, then moves", () => {
+    expect(controlStatus(note("0xB", "0xA", 100n), "0xa", 99)).toEqual({
+      kind: "pending",
+      fromSeconds: 100,
+      mine: true,
+    })
+    expect(controlStatus(note("0xB", "0xA", 100n), "0xa", 100)).toEqual({ kind: "yours" })
+    expect(controlStatus(note("0xA", "0xB", 100n), "0xa", 100)).toEqual({ kind: "other" })
   })
 })

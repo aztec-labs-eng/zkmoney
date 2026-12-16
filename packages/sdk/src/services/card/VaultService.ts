@@ -30,6 +30,7 @@ import { vaultConstructorArgs, vaultInstance } from "./vaultKeys.js"
 import { registerVault } from "./vaultRegistration.js"
 import type { VaultVersion } from "./vaultRecovery.js"
 import { composeSpendMetadataResolvers, makeVaultSpendMetadataResolver } from "./vaultSpendMetadata.js"
+import { signRecovery } from "./vaultRecoverySigning.js"
 import { vaultSignatureArg } from "./vaultSignature.js"
 import { packCardId, readVault, type VaultView } from "./vaultViews.js"
 
@@ -268,6 +269,24 @@ export class VaultService extends ServiceBase {
           BigInt(permit.expiry),
           vaultSignatureArg(permit.signature),
         ),
+      options,
+    )
+  }
+
+  /**
+   * Takes control of the Vault from the recovery key, sent from the account that becomes its controller
+   * (DP-8). The change applies after the user-change delay, and the old controller stays current until then.
+   */
+  async recoverController(vault: VaultHandle, newController: AztecAddress, nonce: bigint, options?: Call) {
+    const signature = await signRecovery(vault.keys.recovery.secretKey, {
+      vault: vault.instance.address.toBigInt(),
+      newController: newController.toBigInt(),
+      nonce,
+    })
+    return this.callVault(
+      vault,
+      (methods) =>
+        methods.recover_controller!(newController, new Fr(nonce), vaultSignatureArg(signature)),
       options,
     )
   }

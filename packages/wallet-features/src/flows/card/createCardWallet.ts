@@ -87,7 +87,7 @@ export function createCardWallet(args: CardWalletArgs): CardWallet {
     }),
     auth,
     now: args.now,
-    sleep: (ms) => args.pace.wait(ms),
+    sleep: args.pace.wait.bind(args.pace),
     unitsPerCent: BigInt(config.unitsPerCent),
   }
   return { controller: createCardController(deps), deps }

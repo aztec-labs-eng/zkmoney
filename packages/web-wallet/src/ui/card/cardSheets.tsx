@@ -8,6 +8,7 @@ import {
   capsStatus,
   cardVault,
   centsToUnits,
+  controlStatus,
   exitStage,
   heldBackRows,
   liveCard,
@@ -450,6 +451,41 @@ export function MoreSheet({ controller, deps, overview, onClose }: SheetProps) {
             <div className={styles.sheetNote} data-testid="card-recover-found">
               {copy.recovery.found}: {overview.vaults.length}
             </div>
+            {overview.vaults.map((v) => {
+              const note = overview.chain[v.address.toLowerCase()]?.controller
+              const status = controlStatus(
+                note && {
+                  current: note.current.toString(),
+                  pending: note.pending.toString(),
+                  pendingFrom: note.pendingFrom,
+                },
+                deps.auth.account,
+                overview.l2Seconds,
+              )
+              return (
+                <div key={v.address} className={styles.group} data-testid="card-control">
+                  <span className={styles.rowTitle}>{copy.recovery.control}</span>
+                  <span className={styles.rowBlurb}>
+                    {status.kind === "yours" && copy.recovery.controlYours}
+                    {status.kind === "other" && copy.recovery.controlOther}
+                    {status.kind === "pending" &&
+                      `${
+                        status.mine
+                          ? copy.recovery.controlPending
+                          : copy.recovery.controlPendingOther
+                      } ${whenLabel(status.fromSeconds)}`}
+                  </span>
+                  {status.kind === "other" && (
+                    <PrimaryGradientButton
+                      title={copy.recovery.take}
+                      isLoading={busy}
+                      onClick={() => run(() => controller.takeControl(v.address))}
+                      testId="card-take-control"
+                    />
+                  )}
+                </div>
+              )
+            })}
             <Problem error={error} />
             <PrimaryGradientButton
               title={copy.recovery.run}

@@ -15,6 +15,7 @@ import {
   createAndFundVault,
   fastWithdraw,
   issueCard,
+  recoverControl,
   recoverVaults,
   replaceCard,
   topUpVault,
@@ -100,6 +101,9 @@ function setup(
     ),
     setCaps: async (_vault, caps) => (
       chainCalls.push(["setCaps", caps.perTxnCents, caps.perDayCents]), { txHash: "0x7" }
+    ),
+    recoverController: async (_vault, nonce) => (
+      chainCalls.push(["recoverController", nonce]), { txHash: "0x8" }
     ),
     readState: async () => ({
       controller: {} as never,
@@ -425,5 +429,14 @@ describe("recovery", () => {
       ["register", 2],
     ])
     expect(system.calls.filter((c) => c.method === "POST" && c.path === "/vaults")).toHaveLength(2)
+  })
+})
+
+describe("recovery of control", () => {
+  it("asks the chain to take control with a nonce from the clock", async () => {
+    const { chainCalls, deps } = setup()
+    deps.now = () => 1234
+    await recoverControl(deps, vaultHandle(0))
+    expect(chainCalls).toEqual([["recoverController", 1234n]])
   })
 })

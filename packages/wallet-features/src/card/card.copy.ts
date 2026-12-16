@@ -188,6 +188,12 @@ const copy = {
     body: "Your vaults come from your account secret. This looks for them on the network and registers them again.",
     run: "Find vaults",
     found: "Vaults found",
+    control: "Control of this vault",
+    controlYours: "This account controls the vault.",
+    controlOther: "Another account controls this vault. Take control with your account secret.",
+    controlPending: "Control moves to this account at",
+    controlPendingOther: "Control moves to another account at",
+    take: "Take control",
   },
   working: {
     "applying": "Sending your application",

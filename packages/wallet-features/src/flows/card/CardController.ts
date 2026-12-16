@@ -17,6 +17,7 @@ import {
   fastWithdraw,
   issueCard,
   lockCard,
+  recoverControl,
   recoverVaults,
   replaceCard,
   requestIndependentWithdrawal,
@@ -64,6 +65,8 @@ export interface CardController {
   completeExit(vault: string): Promise<void>
   setCaps(vault: string, caps: { perTxnCents: bigint; perDayCents: bigint }): Promise<void>
   recover(): Promise<void>
+  /** Takes control of a Vault with the recovery key. */
+  takeControl(vault: string): Promise<void>
 }
 
 export function createCardController(deps: CardDeps): CardController {
@@ -159,6 +162,8 @@ export function createCardController(deps: CardDeps): CardController {
       act("setting-caps", async () => {
         await setSpendingCaps(deps, await need(address), caps)
       }),
+    takeControl: (address) =>
+      act("recovering", async () => recoverControl(deps, await need(address))),
     recover: () =>
       act("recovering", async () => {
         for (const vault of await recoverVaults(deps)) remember(vault)

@@ -261,3 +261,32 @@ export function applicationState(
   if (status === "declined" || status === "refused") return "declined"
   return "approved"
 }
+
+export type ControlStatus =
+  | { kind: "yours" }
+  | { kind: "pending"; fromSeconds: number; mine: boolean }
+  | { kind: "other" }
+  | { kind: "unknown" }
+
+/**
+ * Who controls a Vault now, from its controller note and the L2 clock. A change to this account is pending
+ * until the user-change delay passes: the old controller stays current until then (B-C-4).
+ */
+export function controlStatus(
+  controller: { current: string; pending: string; pendingFrom: bigint } | undefined,
+  account: string,
+  l2Seconds: number,
+): ControlStatus {
+  if (!controller) return { kind: "unknown" }
+  const same = (a: string) => a.toLowerCase() === account.toLowerCase()
+  const due = controller.pendingFrom !== 0n && BigInt(l2Seconds) >= controller.pendingFrom
+  const effective = due ? controller.pending : controller.current
+  if (controller.pendingFrom !== 0n && !due) {
+    return {
+      kind: "pending",
+      fromSeconds: Number(controller.pendingFrom),
+      mine: same(controller.pending),
+    }
+  }
+  return same(effective) ? { kind: "yours" } : { kind: "other" }
+}

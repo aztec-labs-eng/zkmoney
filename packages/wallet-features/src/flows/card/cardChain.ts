@@ -97,6 +97,8 @@ export function createCardChain(deps: CardChainDeps): CardChain {
           perDay: caps.perDayCents,
         }),
       ),
+    recoverController: async (vault, nonce) =>
+      done(await service.recoverController(await ready(vault), account.getAddress(), nonce)),
     readState: async (vault) => service.readState(await ready(vault)),
   }
 }

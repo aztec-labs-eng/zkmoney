@@ -362,3 +362,14 @@ export function setSpendingCaps(
 ) {
   return deps.chain.setCaps(vault, caps)
 }
+
+// ── Recovery of control ──────────────────────────────────────────────────────
+
+/**
+ * Makes this account the controller of a Vault whose old controller it no longer has, from the account secret
+ * alone (B-UFR-23, DP-8): the recovery key signs, and this account sends. The change is pending until the
+ * user-change delay passes, and the old controller stays current until then. The nonce is one use.
+ */
+export async function recoverControl(deps: CardDeps, vault: VaultHandle): Promise<void> {
+  await deps.chain.recoverController(vault, BigInt(deps.now()))
+}
