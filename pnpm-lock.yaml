@@ -340,6 +340,9 @@ importers:
       '@aztec-labs/accounts':
         specifier: 6.2.0
         version: 6.2.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/accounts-6.0.0':
+        specifier: npm:@aztec-labs/accounts@6.0.0
+        version: '@aztec-labs/accounts@6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)'
       '@aztec-labs/stdlib':
         specifier: 6.2.0
         version: 6.2.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -1467,6 +1470,9 @@ importers:
       '@aztec-labs/accounts':
         specifier: 6.2.0
         version: 6.2.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/accounts-6.0.0':
+        specifier: npm:@aztec-labs/accounts@6.0.0
+        version: '@aztec-labs/accounts@6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)'
       '@aztec-labs/aztec.js':
         specifier: 6.2.0
         version: 6.2.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -1699,6 +1705,9 @@ importers:
       '@aztec-labs/accounts':
         specifier: 6.2.0
         version: 6.2.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/accounts-6.0.0':
+        specifier: npm:@aztec-labs/accounts@6.0.0
+        version: '@aztec-labs/accounts@6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)'
       '@aztec-labs/aztec.js':
         specifier: 6.2.0
         version: 6.2.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -1785,6 +1794,9 @@ importers:
       '@aztec-labs/accounts':
         specifier: 6.2.0
         version: 6.2.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/accounts-6.0.0':
+        specifier: npm:@aztec-labs/accounts@6.0.0
+        version: '@aztec-labs/accounts@6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)'
       '@aztec-labs/aztec':
         specifier: 6.2.0
         version: 6.2.0(patch_hash=72k2nnflfme43xouejlqs47ig4)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -3376,6 +3388,10 @@ packages:
   '@aztec-foundation/wsdb@6.2.0':
     resolution: {integrity: sha512-P+Z8uE+pZUT8MHAeLhPsACvKUkwE6kc8QsgCQkQnsBI0U7uOK/AD30EbNV0JORzjVOnZPAZc1d0BmESJcF5E6g==}
     hasBin: true
+
+  '@aztec-labs/accounts@6.0.0':
+    resolution: {integrity: sha512-q3A/4CzwJdagmaZoa1onm0HEJl53utBugX4z6q/OK232+3m6yGvb8Gu+VeHYbWnLQp+4kQxiMQ/G+4wLQOaZkw==}
+    engines: {node: '>=20.16'}
 
   '@aztec-labs/accounts@6.2.0':
     resolution: {integrity: sha512-CnIP3oGv6Ykn0T/GdoKIpET56Z66HOguqIbLP/bKaAUAMkDDgmJ1A/KXJJmcL9/FWmYUS10vlnZ/JBtEoU0E2A==}
@@ -17412,6 +17428,22 @@ snapshots:
       '@aztec-foundation/wsdb-darwin-x64': 6.2.0
       '@aztec-foundation/wsdb-linux-arm64': 6.2.0
       '@aztec-foundation/wsdb-linux-x64': 6.2.0
+
+  '@aztec-labs/accounts@6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)':
+    dependencies:
+      '@aztec-labs/aztec.js': 6.2.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/entrypoints': 6.2.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/foundation': 6.2.0
+      '@aztec-labs/stdlib': 6.2.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      buffer: 6.0.3
+      tslib: 2.8.1
+    transitivePeerDependencies:
+      - bufferutil
+      - debug
+      - encoding
+      - supports-color
+      - typescript
+      - utf-8-validate
 
   '@aztec-labs/accounts@6.2.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
