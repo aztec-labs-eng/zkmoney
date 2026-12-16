@@ -8,6 +8,7 @@ import { getAddress, zeroAddress, type Address, type Hash, type PublicClient } f
 import { SIPA_SWAP_MAX_SLIPPAGE_BPS } from "@obsidion/core/constants"
 import { NATIVE_ETH as ROUTE_ETH } from "@obsidion/l1-contracts/deposit_tokens.js"
 import {
+  isNativeEth,
   readSipaFundingStatus,
   type SipaFundingStatus,
   type SipaFundingTransfer,
@@ -32,10 +33,7 @@ export const NATIVE_ETH: SipaFundingToken = { address: zeroAddress, symbol: "ETH
 /** The marker a deposit route names ETH by, which a mainnet SIPA swaps to WETH. */
 const ETH_ROUTE_MARKER = getAddress(ROUTE_ETH.toString())
 
-export const isNativeEth = (address: string | undefined): boolean => {
-  const lower = address?.toLowerCase()
-  return lower === zeroAddress || lower === ETH_ROUTE_MARKER.toLowerCase()
-}
+export { isNativeEth }
 
 /** The token a sweep names for `token`: the route's marker for ETH, which the SIPA wraps, else `token`. */
 export const sweepTokenOf = (token: Address): Address =>
