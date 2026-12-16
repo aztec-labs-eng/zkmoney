@@ -54,12 +54,19 @@ export interface DepositAdmission {
   readonly [admitted]: true
 }
 
+/**
+ * Whether the portal credits exactly what lands of `token`: an unswapped coin, or ether, which the
+ * sweep wraps 1:1 into the row's WETH.
+ */
+export function creditsExactly(token: { address?: string; swapped: boolean }): boolean {
+  return !token.swapped || (token.address !== undefined && isNativeEth(token.address))
+}
+
 export function admitDeposit(landing: DepositLanding, ask: DepositAsk): DepositAdmission {
   const { token, depositFeeAtomic: fee, txAmountCap, minimumAtomic } = landing
   const { landedAtomic: landed, gross } = ask
   const receive = landed > fee ? landed - fee : 0n
-  const wrapped = token.address !== undefined && isNativeEth(token.address)
-  const creditAtomic = token.swapped && !wrapped ? undefined : receive
+  const creditAtomic = creditsExactly(token) ? receive : undefined
   const required: RequiredCredit =
     creditAtomic === undefined
       ? { status: "unknown" }

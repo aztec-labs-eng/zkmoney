@@ -2,6 +2,7 @@ import { useMemo, useState } from "react"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import {
   UNREAD,
+  creditsExactly,
   depositTokenValuation,
   type BridgeInQuote,
   type BridgeInQuoteRequest,
@@ -370,7 +371,7 @@ export function BridgeInModal({
     rowToken: landing?.settlesIn,
     amountAtomic: admission?.creditAtomic,
     decimals: outDecimals,
-    exactCredit: !landing?.swapped,
+    exactCredit: !landing || creditsExactly(landing),
     mode: "editable",
     symbol: settlement?.symbol ?? "",
     sentSymbol: landing?.symbol ?? "",

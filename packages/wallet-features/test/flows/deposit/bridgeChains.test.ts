@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest"
 import { BaseError, HttpRequestError, LimitExceededRpcError, TimeoutError } from "viem"
-import type { BridgeInQuote, DepositTokenOption } from "@obsidion/front-core/headless"
+import {
+  creditsExactly,
+  fundingEligibility,
+  type BridgeInQuote,
+  type DepositTokenOption,
+} from "@obsidion/front-core/headless"
 import {
   bridgeAdmission,
   bridgeCharged,
@@ -24,6 +29,7 @@ import {
   preferredBridgeChain,
 } from "../../../src/flows/deposit/bridgeChains"
 import { coinFigure } from "../../../src/format"
+import { fundingCapacityView, fundingRequired } from "../../../src/limits/fundingCapacity"
 
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
 const USDT = "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2"
@@ -562,6 +568,55 @@ describe("a bridge-in of ETH to Investments", () => {
     expect(admission.problem).toBe(problem)
     expect(admission.creditAtomic).toBe(landed - FEE)
     expect(admission.maxLandedAtomic).toBe(CAP + FEE)
+  })
+
+  it("is held when it fits the cap but not the shared capacity", () => {
+    const admission = bridgeAdmission(quote, ether, {
+      fixed: false,
+      investing: true,
+      depositFeeAtomic: FEE,
+      txAmountCap: CAP,
+      inDecimals: 18,
+      outDecimals: 18,
+    })
+    const now = 1_800_000_000_000
+    const key = { chainId: 1, portal: NATIVE, token: WETH } as const
+    const required = fundingRequired(WETH, {
+      amountAtomic: admission.creditAtomic,
+      decimals: 18,
+      exactCredit: creditsExactly(ether),
+    })
+    const eligibility = fundingEligibility({
+      state: {
+        status: "fresh",
+        key,
+        fetchedAt: now,
+        snapshot: {
+          ...key,
+          decimals: 18,
+          blockNumber: 1n,
+          blockTimestamp: BigInt(now / 1000),
+          rateAtomicPerSecond: 1n,
+          globalLimitAtomic: CAP,
+          availableAtomic: quote.expectedOutputAmount / 2n,
+          txAmountCapAtomic: CAP,
+        },
+      },
+      required,
+      now,
+      staleAfterMs: 60_000,
+    })
+    expect(admission.problem).toBeUndefined()
+    expect(eligibility.kind).toBe("exceeds-available")
+    expect(
+      fundingCapacityView({
+        eligibility,
+        mode: "editable",
+        symbol: "ETH",
+        sentSymbol: "ETH",
+        exactCredit: creditsExactly(ether),
+      }).canFund,
+    ).toBe(false)
   })
 
   it("reads its fees and total in ETH", () => {

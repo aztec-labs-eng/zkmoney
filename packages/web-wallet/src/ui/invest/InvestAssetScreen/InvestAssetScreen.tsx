@@ -102,7 +102,11 @@ function AssetPage({
   const [change] = useDayChanges(page, [line])
   const actions = useInvestActions(openMigrationDialog)
   const deposits = useStore(session.sipaDeposits.view, (view) => view.records)
-  const arriving = useMemo(() => selectArriving(deposits, asset), [deposits, asset])
+  const bridgeIns = useStore(session.bridgeIns.list, (list) => list.records)
+  const arriving = useMemo(
+    () => selectArriving(deposits, asset, bridgeIns),
+    [deposits, asset, bridgeIns],
+  )
   const grid = useStore(arriving ? page.slotGrid : UNREAD)
   const now = useStore(page.wallClock)
   const hero = selectAssetPage({

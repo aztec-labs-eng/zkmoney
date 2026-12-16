@@ -106,6 +106,20 @@ describe("readSipaFunding of ETH", () => {
     expect(funding.token).toBe(token)
     expect(funding.status).toMatchObject({ balance, sweepable: true })
   })
+
+  it("holds ether by its own balance when no sweep is priced", async () => {
+    const funding = await readSipaFunding(client({}), {
+      sipa: "0xdead",
+      routes: sweepOrder,
+      decided: false,
+      balances: new Map([
+        [WETH.address, 30n],
+        ["0x0000000000000000000000000000000000000000", 50n],
+      ]),
+    })
+    expect(funding.token).toBe(ETH)
+    expect(funding.status.balance).toBe(50n)
+  })
 })
 
 describe("readSipaFunding across rows", () => {

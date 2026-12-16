@@ -137,7 +137,8 @@ const comparable = (funding: Pick<SipaFunding, "status"> & { settlesIn: SipaFund
  * The token a sweep of `sipa` takes: the first sweepable route in list order, otherwise the
  * largest balance, so dust in one token never hides funding in another. Each route's window is its
  * own row's fee and cap, in that row's units. `accepted` narrows `sweepable` to a schedule's floor.
- * An unpriced floor (`decided: false`) makes `sweepable` meaningless, so the largest balance wins.
+ * An unpriced floor (`decided: false`) makes `sweepable` meaningless, so the largest balance wins,
+ * each token's balance alone.
  * Every token is read at once: a slow read of one never delays a deposit that already shows in
  * another, and a failed read of one never hides a sweepable balance in another; it is rethrown
  * only when no token answers the sweep.
@@ -167,7 +168,7 @@ export async function readSipaFunding(
     const status = await readSipaTokenFunding(publicClient, {
       sipa: params.sipa,
       token: route.token.address,
-      settlesIn: settlesIn.address,
+      settlesIn: decided ? settlesIn.address : undefined,
       fee: route.fee,
       txAmountCap: route.txAmountCap,
       balanceScale: 10n ** BigInt(shift),

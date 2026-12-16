@@ -1,6 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import type { FeedItem, QueryState, SipaDeposit } from "@obsidion/front-core/headless"
+import type {
+  BridgeInRecord,
+  FeedItem,
+  QueryState,
+  SipaDeposit,
+} from "@obsidion/front-core/headless"
 import {
   arrivalAhead,
   arrivalAt,
@@ -19,6 +24,7 @@ const SINCE = 1_797_000_000_000
 
 const deposit = (over: Partial<SipaDeposit> = {}): SipaDeposit =>
   ({
+    sipaAddress: "0x00000000000000000000000000000000000000bb",
     phase: "sweeping",
     amountAtomic: String(E18 / 2n),
     tokenAddress: NATIVE,
@@ -65,6 +71,54 @@ describe("selectArriving", () => {
     ["nothing for a deposit of another token", [deposit({ rowToken: DAI })], undefined],
   ])("sums %s", (_, records, expected) => {
     expect(selectArriving(records, ETH)).toEqual(expected)
+  })
+
+  const SIPA = "0x00000000000000000000000000000000000000aa"
+  const bridging = (over: Partial<BridgeInRecord> = {}): BridgeInRecord =>
+    ({
+      status: "pending",
+      recipient: SIPA,
+      outputToken: WETH,
+      outputAmount: String(E18 / 4n),
+      outputDecimals: 18,
+      startTime: SINCE - 5,
+      ...over,
+    } as BridgeInRecord)
+  const unfunded = deposit({ sipaAddress: SIPA, phase: "broadcast", amountAtomic: "0" })
+
+  it.each([
+    [
+      "a bridge-in of WETH still crossing to an unfunded address",
+      [unfunded],
+      [bridging()],
+      { units: E18 / 4n, since: SINCE - 5 },
+    ],
+    [
+      "a funded address once, not again for its bridge-in",
+      [deposit({ sipaAddress: SIPA })],
+      [bridging()],
+      { units: E18 / 2n, since: SINCE },
+    ],
+    [
+      "nothing for a bridge-in that filled",
+      [unfunded],
+      [bridging({ status: "filled" })],
+      undefined,
+    ],
+    [
+      "nothing for a bridge-in of a dollar coin",
+      [unfunded],
+      [bridging({ outputToken: DAI })],
+      undefined,
+    ],
+    [
+      "nothing for a bridge-in that pays someone else",
+      [unfunded],
+      [bridging({ pays: { payee: "ada" } as never })],
+      undefined,
+    ],
+  ])("sums %s", (_, records, bridgeIns, expected) => {
+    expect(selectArriving(records, ETH, bridgeIns)).toEqual(expected)
   })
 })
 

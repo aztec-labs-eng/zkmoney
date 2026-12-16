@@ -13,8 +13,26 @@ import {
   floorToTypeable,
   type CapacityEligibility,
   type PortalCapacityState,
+  type RequiredCredit,
   type UnknownCapacityPolicy,
 } from "@obsidion/front-core/headless"
+
+/**
+ * What the portal would credit for `amountAtomic`, in `token`, the capacity store's settlement
+ * token: known only where `exactCredit` says the portal credits that amount.
+ */
+export function fundingRequired(
+  token: string | undefined,
+  {
+    amountAtomic,
+    decimals,
+    exactCredit,
+  }: { amountAtomic?: bigint; decimals: number; exactCredit: boolean },
+): RequiredCredit {
+  return token && exactCredit && amountAtomic !== undefined
+    ? { status: "known", atomic: amountAtomic, token, decimals }
+    : { status: "unknown" }
+}
 
 /** `editable`: the user types the amount. `fixed`: a request fixes it. `address`: no amount; never gates sharing. */
 export type FundingMode = "editable" | "fixed" | "address"
