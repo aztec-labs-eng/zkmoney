@@ -10,4 +10,6 @@ export default {
   /** An order the relayer gave up on: its detail sends the money to an Ethereum address. */
   unrun: "Hasn't run yet",
   estimate: "≈{amount}",
+  // Proposed copy, pending review: a deposit whose money went back to Ethereum.
+  recovered: "Recovered to Ethereum · {date}",
 } as const

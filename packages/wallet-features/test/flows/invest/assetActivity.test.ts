@@ -118,6 +118,11 @@ describe("selectAssetActivity", () => {
       deposit("d", SINCE, true, "recoverable"),
       { kind: "deposit", status: "failed" },
     ],
+    [
+      "a deposit sent back to Ethereum as recovered, unsigned",
+      deposit("d", SINCE, false, "recovered"),
+      { kind: "deposit", status: "recovered", sign: "" },
+    ],
   ])("reads %s", (_, item, expected) => {
     const [row] = rows([item])
     expect(row).toMatchObject(expected)

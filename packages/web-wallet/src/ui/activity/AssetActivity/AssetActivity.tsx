@@ -38,6 +38,8 @@ function AssetActivityEntry({ row, now }: { row: AssetActivityRow; now: number }
       : fmt(copy.arriving, { time: formatTimeLabel(arriving.at) })
     : status === "unrun"
     ? copy.unrun
+    : status === "recovered"
+    ? fmt(copy.recovered, { date: rowDateLabel(row.ts, now) })
     : rowDateLabel(row.ts, now)
   const approx = (amount: string, of: "figure" | "usd") =>
     estimate === of ? fmt(copy.estimate, { amount }) : amount
@@ -49,7 +51,7 @@ function AssetActivityEntry({ row, now }: { row: AssetActivityRow; now: number }
       subtitle={subtitle}
       amount={`${row.sign}${figure ?? usd ?? ""}`}
       amountTone={
-        status === "pending" || status === "unrun"
+        status === "pending" || status === "unrun" || status === "recovered"
           ? "muted"
           : status === "failed"
           ? "failed"
