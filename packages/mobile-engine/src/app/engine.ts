@@ -1179,7 +1179,10 @@ export function createEngine(deps: EngineDeps): Engine {
     }
   }
   const handlers: Handlers = {
-    storeSubscribe: async (params) => bridge.subscribe(params),
+    storeSubscribe: async (params) => {
+      if (params.store === "keyAdd") multiPasskeyOnly()
+      return bridge.subscribe(params)
+    },
     storeUnsubscribe: async (params) => bridge.unsubscribe(params),
     blockNumber: async () => (await wallet.ready()).blockNumber(),
     signIn: (assertion) => enter((booted) => booted.find(assertion)),
