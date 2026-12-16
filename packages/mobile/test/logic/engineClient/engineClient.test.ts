@@ -166,10 +166,11 @@ test("production's client sends none of the multi-passkey flow's requests, and m
   const refused = [
     await client.requestPhoneKey("signUpAction", { action: "phoneKey" }),
     await client.request("signUpAction", { action: "skip" }),
+    await client.request("accountProtection", null),
   ]
   assert.deepEqual(
     refused.map((reply) => !reply.ok && reply.failure.code),
-    ["invariant", "invariant"],
+    ["invariant", "invariant", "invariant"],
   )
   assert.deepEqual(reached, [])
   assert.deepEqual(await client.request("findTag", { tag: "bob" }), {

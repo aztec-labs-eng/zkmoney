@@ -434,6 +434,23 @@ describe("engine state", () => {
 })
 
 describe("engine account", () => {
+  it.each([
+    [true, { ok: true, value: { second: "phoneKey" } }],
+    [false, { ok: false, failure: { code: "invariant" } }],
+  ])(
+    "reads the account's keys only in a page with the multi-passkey flow (%s)",
+    async (multiPasskey, reply) => {
+      const held = account({ protection: () => Promise.resolve({ second: "phoneKey" as const }) })
+      const page = (open = running(holding(held), undefined, undefined, undefined, undefined, {
+        ...BROWSER,
+        multiPasskey,
+      }))
+      await page.settled()
+      await page.request("signIn", SIGN_IN)
+      expect(await page.request("accountProtection")).toMatchObject(reply)
+    },
+  )
+
   it("shows the account and its balance, and bridges the activity and contacts its Session read", async () => {
     vi.useFakeTimers()
     const figure = memoryStore<EngineBalance | undefined>(undefined)

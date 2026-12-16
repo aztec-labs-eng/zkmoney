@@ -233,7 +233,10 @@ const revive = (_key: string, value: unknown) =>
     : value
 
 /** The requests of the multi-passkey flow, which a build without it never sends. */
-const MULTI_PASSKEY: ReadonlySet<EngineMethod> = new Set<EngineMethod>(["signUpAction"])
+const MULTI_PASSKEY: ReadonlySet<EngineMethod> = new Set<EngineMethod>([
+  "signUpAction",
+  "accountProtection",
+])
 
 /**
  * `multiPasskey`: the build shows the multi-passkey flow, as `app.config.ts` sets it for its
