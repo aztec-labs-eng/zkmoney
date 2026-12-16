@@ -19,6 +19,7 @@ import { useCardAction } from "../useCardAction"
 import { AddFundsSheet } from "./AddFundsSheet"
 import { CapsSheet } from "./CapsSheet"
 import { CardArt } from "./CardArt"
+import { ContactForm } from "./ContactForm"
 import { HolderBanner } from "./HolderBanner"
 import { RepaySheet } from "./RepaySheet"
 import { ReplaceSheet } from "./ReplaceSheet"
@@ -171,6 +172,7 @@ export function CardHome({
         )}
       </div>
       <History cards={data.cards ?? []} />
+      <ContactForm card={card} />
       {sheet === "addFunds" && (
         <AddFundsSheet card={card} vault={vault} last4={row.last4} onClose={close} />
       )}
