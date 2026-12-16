@@ -204,3 +204,10 @@ export const holder = {
   recoverButton: "Recover card access",
   pending: "Card access moves to this account at {time}.",
 } as const
+
+export const contact = {
+  title: "Contact details",
+  hint: "We pass your new phone and email to the card provider. We store neither.",
+  button: "Update contact details",
+  done: "Updated",
+} as const
