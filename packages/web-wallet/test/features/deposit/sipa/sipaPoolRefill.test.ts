@@ -2,7 +2,6 @@
 import { createPace } from "@obsidion/core/cadence"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
-import { deploymentOfTuples, type OxideDeploymentTable } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   createSipaDeposits,
@@ -20,10 +19,10 @@ import {
 } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { defaultConfig } from "../../../support/page"
 import { answered } from "../../../support/query"
+import { oneRowTableRead, POOL_TOKEN } from "../../../support/sipaPoolTable"
 
 const ACCOUNT = `0x${"a1".repeat(32)}`
 const POOLED = "0x00000000000000000000000000000000000000c1"
-const TOKEN = `0x${"d4".repeat(20)}` as Address
 const TUPLE = {
   rollupVersion: "7",
   portal: "0x00000000000000000000000000000000000000a0",
@@ -32,31 +31,6 @@ const TUPLE = {
 
 let stop: (() => void) | undefined
 afterEach(() => stop?.())
-
-/** The pinned table: one row, whose token a deposit SIPA routes. */
-function table(): OxideDeploymentTable {
-  const deployment = deploymentOfTuples([
-    {
-      ...TUPLE,
-      version: "v6",
-      gitSha: "",
-      timestamp: "2026-10-14T00:00:00.000Z",
-      deployedAt: "2026-10-14T00:00:00.000Z",
-      token: TOKEN,
-      underlying: TOKEN,
-      feeToken: TOKEN,
-      l2Token: `0x${"0c".repeat(32)}`,
-      enclaveUrl: "https://enclave.example/rpc",
-      pcr0: "",
-      depositSubsidy: `0x${"5b".repeat(20)}`,
-    },
-  ])
-  const terms = { sweepTip: 1n, beneficiaryFee: 0n }
-  return {
-    deployment,
-    rows: [{ bridge: deployment.bridges[0]!, intents: { deposit: terms }, txAmountCap: 1n }],
-  }
-}
 
 /** A page whose pool holds one landed address whose broadcast routes `tokens`. */
 async function pool(tokens: Address[] | undefined) {
@@ -96,11 +70,10 @@ async function pool(tokens: Address[] | undefined) {
   const store = createSipaDeposits({ db, account: true, now: () => Date.now() })
   // The fill's first L2 read: it shows the refill started, and holds it there.
   const getBlock = vi.fn(() => new Promise<never>(() => {}))
-  const deployed = answered(table())
   const addresses = createSipaAddresses({
     page: {
       config: defaultConfig,
-      chain: { oxideTuple: answered(TUPLE), sipaDeploymentTable: () => deployed },
+      chain: { oxideTuple: answered(TUPLE), sipaDeploymentTable: oneRowTableRead(TUPLE) },
       now: () => Date.now(),
     } as never,
     store,
@@ -131,7 +104,7 @@ async function pool(tokens: Address[] | undefined) {
 
 describe("sipaPool", () => {
   it("refills as soon as a hand-out takes the pooled address, not on its next tick", async () => {
-    const { addresses, runtime, getBlock } = await pool([TOKEN])
+    const { addresses, runtime, getBlock } = await pool([POOL_TOKEN])
     // Boot's run finds the pool full and fills nothing.
     await runtime.wake(addresses.pool)
     expect(getBlock).not.toHaveBeenCalled()
