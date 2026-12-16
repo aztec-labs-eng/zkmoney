@@ -167,7 +167,7 @@ export default {
   "recovery.depositEmpty": "This deposit address holds none of that token.",
   // Proposed copy, pending review.
   "recovery.rejected":
-    "Ethereum refused this recovery, so nothing was sent and no money moved. Try again in a few minutes.",
+    "Ethereum refused this recovery. Nothing was sent and no money moved. Check the deposit and try again.",
   "recovery.signedOut": "Sign in to look up this deposit.",
   "sweep.detailsPending":
     "This wallet is still looking up this deposit's details. You can add it to your balance once it has them.",
