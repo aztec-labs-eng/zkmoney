@@ -273,7 +273,6 @@ button.ww-cutover__account {
   border-radius: 50%;
   background: var(--gradient-brand);
   color: #fff;
-  box-shadow: 0 0 17px 5px rgba(0, 0, 0, 0.1);
 }
 .ww-cutover__badge[data-size="80"] {
   width: 80px;

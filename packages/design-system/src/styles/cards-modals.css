@@ -570,7 +570,6 @@
   height: 64px;
   border-radius: var(--radius-full);
   background: var(--gradient-brand);
-  box-shadow: 0 0 17px 5px rgba(0, 0, 0, 0.1);
 }
 .zkm-sheet-shell--title-inset .zkm-sheet-shell__title {
   padding-inline: 32px;
@@ -1999,10 +1998,6 @@
   --qr-surface: #ffffff; /* a QR code's tile: white in every theme, so any camera reads it */
   --size-qr-card-code: 160px; /* QrShareCard's code tile */
   --size-qr-card-code-phone: 132px; /* the same tile on a phone */
-  --shadow-tile: 0 0 22px rgba(0, 0, 0, 0.05); /* a large quick-action tile */
-}
-:root[data-theme="light"] {
-  --shadow-tile: 0 0 22px rgba(var(--ink-rgb), 0.06);
 }
 
 /* ---- PageHeader ---- */
@@ -2316,7 +2311,7 @@
   height: 64px;
   border: 1px solid var(--border-card);
   border-radius: var(--radius-16);
-  box-shadow: var(--shadow-tile), var(--shadow-raised);
+  box-shadow: var(--shadow-raised);
 }
 .zkm-quick-actions--lg .zkm-quick-action--disabled .zkm-quick-action__tile {
   border-color: var(--border-strong);
@@ -2766,7 +2761,6 @@
   width: 32px;
   height: 32px;
   background: var(--surface-disc);
-  box-shadow: var(--shadow-disc);
 }
 .zkm-menu-list--compact .zkm-menu-row__icon svg {
   width: 16px;
