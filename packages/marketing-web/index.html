@@ -407,16 +407,317 @@
 
       <!-- send -->
       <section class="section send" id="send" data-section="paylinks" aria-labelledby="send-title">
-        <div class="wrap">
-          <h2 class="title" id="send-title">{{send.title}}</h2>
+        <div class="wrap send__inner">
+          <div class="send__intro">
+            <h2 class="title send__title" id="send-title">{{send.titleA}} <br />{{send.titleB}}</h2>
+            <p class="lede send__lede">{{send.lede}}</p>
+          </div>
+          <ol class="send__steps" aria-label="{{send.stepsLabel}}" data-send-steps>
+            <li class="send__step is-on" data-send-step>
+              <span class="send__bar" aria-hidden="true"></span>
+              <h3 class="send__head" id="send-step-create">
+                <span class="send__tile" aria-hidden="true">
+                  <svg viewBox="0 0 256 256" width="20" height="20"><path d="M165.66,90.34a8,8,0,0,1,0,11.32l-64,64a8,8,0,0,1-11.32-11.32l64-64A8,8,0,0,1,165.66,90.34ZM215.6,40.4a56,56,0,0,0-79.2,0L106.34,70.45a8,8,0,0,0,11.32,11.32l30.06-30a40,40,0,0,1,56.57,56.56l-30.07,30.06a8,8,0,0,0,11.31,11.32L215.6,119.6a56,56,0,0,0,0-79.2ZM138.34,174.22l-30.06,30.06a40,40,0,1,1-56.56-56.57l30.05-30.05a8,8,0,0,0-11.32-11.32L40.4,136.4a56,56,0,0,0,79.2,79.2l30.06-30.07a8,8,0,0,0-11.32-11.31Z" /></svg>
+                </span>
+                {{send.steps.create.title}}
+              </h3>
+              <p class="send__text" id="send-step-create-text">{{send.steps.create.text}}</p>
+            </li>
+            <li class="send__step" data-send-step>
+              <span class="send__bar" aria-hidden="true"></span>
+              <h3 class="send__head" id="send-step-share">
+                <span class="send__tile" aria-hidden="true">
+                  <svg viewBox="0 0 256 256" width="20" height="20"><path d="M227.32,28.68a16,16,0,0,0-15.66-4.08l-.15,0L19.57,82.84a16,16,0,0,0-2.49,29.8L102,154l41.3,84.87A15.86,15.86,0,0,0,157.74,248q.69,0,1.38-.06a15.88,15.88,0,0,0,14-11.51l58.2-191.94c0-.05,0-.1,0-.15A16,16,0,0,0,227.32,28.68ZM157.83,231.85l-.05.14,0-.07-40.06-82.3,48-48a8,8,0,0,0-11.31-11.31l-48,48L24.08,98.25l-.07,0,.14,0L216,40Z" /></svg>
+                </span>
+                {{send.steps.share.title}}
+              </h3>
+              <p class="send__text" id="send-step-share-text">{{send.steps.share.text}}</p>
+            </li>
+            <li class="send__step" data-send-step>
+              <span class="send__bar" aria-hidden="true"></span>
+              <h3 class="send__head" id="send-step-claim">
+                <span class="send__tile" aria-hidden="true">
+                  <svg viewBox="0 0 256 256" width="20" height="20"><path d="M230.33,141.06a24.43,24.43,0,0,0-21.24-4.23l-41.84,9.62A28,28,0,0,0,140,112H89.94a31.82,31.82,0,0,0-22.63,9.37L44.69,144H16A16,16,0,0,0,0,160v40a16,16,0,0,0,16,16H120a7.93,7.93,0,0,0,1.94-.24l64-16a6.94,6.94,0,0,0,1.19-.4L226,182.82l.44-.2a24.6,24.6,0,0,0,3.93-41.56ZM16,160H40v40H16Zm203.43,8.21-38,16.18L119,200H56V155.31l22.63-22.62A15.86,15.86,0,0,1,89.94,128H140a12,12,0,0,1,0,24H112a8,8,0,0,0,0,16h32a8.32,8.32,0,0,0,1.79-.2l67-15.41.31-.08a8.6,8.6,0,0,1,6.3,15.9ZM164,96a36,36,0,0,0,5.9-.48,36,36,0,1,0,28.22-47A36,36,0,1,0,164,96Zm60-12a20,20,0,1,1-20-20A20,20,0,0,1,224,84ZM164,40a20,20,0,0,1,19.25,14.61,36,36,0,0,0-15,24.93A20.42,20.42,0,0,1,164,80a20,20,0,0,1,0-40Z" /></svg>
+                </span>
+                {{send.steps.claim.title}}
+              </h3>
+              <p class="send__text" id="send-step-claim-text">{{send.steps.claim.text}}</p>
+            </li>
+          </ol>
+          <div class="send__stage">
+            <div class="send__card" data-send-card>
+              <div class="send__state is-on" id="send-state-create" data-send-state>
+                <div class="send__body" aria-hidden="true">
+                  <div class="send__card-head">
+                    <span class="send__eyebrow">{{send.card.eyebrow}}</span>
+                    <span class="send__muted">{{send.card.sending}}</span>
+                    <span class="send__amount">{{send.card.amount}}<span class="send__cents">{{send.card.cents}}</span></span>
+                    <span class="send__muted">{{send.card.note}}</span>
+                  </div>
+                  <span class="send__pill send__pop" style="--d: 150ms">
+                    <svg viewBox="0 0 256 256" width="16" height="16" class="send__pill-link"><path d="M137.54,186.36a8,8,0,0,1,0,11.31l-9.94,10A56,56,0,0,1,48.38,128.4L72.5,104.28A56,56,0,0,1,149.31,102a8,8,0,1,1-10.64,12,40,40,0,0,0-54.85,1.63L59.7,139.72a40,40,0,0,0,56.58,56.58l9.94-9.94A8,8,0,0,1,137.54,186.36Zm70.08-138a56.08,56.08,0,0,0-79.22,0l-9.94,9.95a8,8,0,0,0,11.32,11.31l9.94-9.94a40,40,0,0,1,56.58,56.58L172.18,140.4A40,40,0,0,1,117.33,142,8,8,0,1,0,106.69,154a56,56,0,0,0,76.81-2.26l24.12-24.12A56.08,56.08,0,0,0,207.62,48.38Z" /></svg>
+                    <span class="send__pill-text">{{send.card.link}}</span>
+                    <svg viewBox="0 0 256 256" width="16" height="16" class="send__pill-copy"><path d="M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H168a8,8,0,0,0,8-8V176h40a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32ZM160,208H48V96H160Zm48-48H176V88a8,8,0,0,0-8-8H96V48H208Z" /></svg>
+                  </span>
+                  <span class="send__actions send__pop" style="--d: 300ms">
+                    <span class="send__action send__action--primary">{{send.card.share}}</span>
+                    <span class="send__action">{{send.card.copy}}</span>
+                  </span>
+                </div>
+              </div>
+              <div class="send__state" id="send-state-share" data-send-state>
+                <div class="send__body send__body--chat" aria-hidden="true">
+                  <span class="send__contact">
+                    <span class="send__avatar">{{send.card.initial}}</span>
+                    <span class="send__contact-name">{{send.card.contact}}</span>
+                    <span class="send__time">{{send.card.now}}</span>
+                  </span>
+                  <span class="send__bubble send__pop" style="--d: 200ms">{{send.card.message}}</span>
+                  <span class="send__bubble send__bubble--link send__pop" style="--d: 650ms">
+                    <span class="send__url">{{send.card.link}}</span>
+                    <span class="send__preview">
+                      <img src="/home/app-icon.webp" alt="" aria-hidden="true" width="44" height="44" loading="lazy" />
+                      <span class="send__preview-text">
+                        <span class="send__preview-title">{{send.card.preview}}</span>
+                        <span class="send__preview-host">{{send.card.host}}</span>
+                      </span>
+                    </span>
+                  </span>
+                  <span class="send__bubble send__bubble--mine send__pop" style="--d: 1500ms">{{send.card.reply}}</span>
+                </div>
+              </div>
+              <div class="send__state" id="send-state-claim" data-send-state>
+                <div class="send__body" aria-hidden="true">
+                  <div class="send__card-head">
+                    <span class="send__eyebrow">{{send.card.eyebrow}}</span>
+                    <span class="send__muted">{{send.card.sentYou}}</span>
+                    <span class="send__amount send__amount--sm">{{send.card.amount}}<span class="send__cents">{{send.card.cents}}</span></span>
+                  </div>
+                  <span class="send__choose">
+                    <span class="send__choose-label">{{send.card.choose}}</span>
+                    <span class="send__option send__option--on">
+                      <span class="send__option-icon">
+                        <svg viewBox="0 0 256 256" width="18" height="18"><path d="M216,64H56a8,8,0,0,1,0-16H192a8,8,0,0,0,0-16H56A24,24,0,0,0,32,56V184a24,24,0,0,0,24,24H216a16,16,0,0,0,16-16V80A16,16,0,0,0,216,64Zm0,128H56a8,8,0,0,1-8-8V78.63A23.84,23.84,0,0,0,56,80H216Zm-48-60a12,12,0,1,1,12,12A12,12,0,0,1,168,132Z" /></svg>
+                      </span>
+                      <span class="send__option-text">
+                        <span class="send__option-title">{{send.card.zk}}</span>
+                        <span class="send__option-note">{{send.card.zkText}}</span>
+                      </span>
+                      <span class="send__radio"></span>
+                    </span>
+                    <span class="send__option">
+                      <span class="send__option-icon">
+                        <svg viewBox="0 0 256 256" width="18" height="18"><path d="M222.29,123.06l-88-112a8,8,0,0,0-12.58,0l-88,112a8,8,0,0,0,0,9.88l88,112a8,8,0,0,0,12.58,0l88-112A8,8,0,0,0,222.29,123.06ZM136,39.13l67.42,85.8L136,155.58ZM120,155.58,52.58,124.93,120,39.13Zm0,17.57v43.72l-53.43-68Zm16,0,53.43-24.29-53.43,68Z" /></svg>
+                      </span>
+                      <span class="send__option-text">
+                        <span class="send__option-title">{{send.card.eth}}</span>
+                        <span class="send__option-note">{{send.card.ethText}}</span>
+                      </span>
+                      <span class="send__radio"></span>
+                    </span>
+                  </span>
+                  <span class="send__action send__action--primary send__action--wide">{{send.card.receive}}</span>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
       <!-- /send -->
 
       <!-- receive -->
       <section class="section receive" id="receive" data-section="receive" aria-labelledby="receive-title">
-        <div class="wrap">
-          <h2 class="title" id="receive-title">{{receive.title}}</h2>
+        <div class="wrap receive__inner">
+          <div class="receive__copy">
+            <div class="receive__intro">
+              <h2 class="title receive__title" id="receive-title">{{receive.titleA}} <br />{{receive.titleB}}</h2>
+              <p class="lede receive__lede">{{receive.lede}}</p>
+            </div>
+            <ul class="receive__uses" aria-label="{{receive.usesLabel}}" data-receive-uses>
+              <li class="receive__use is-on" data-receive-use>
+                <span class="receive__bar" aria-hidden="true"></span>
+                <div class="receive__body">
+                  <h3 class="receive__head" id="receive-use-friends">
+                    <span class="receive__tile" aria-hidden="true">
+                      <svg viewBox="0 0 256 256" width="20" height="20"><path d="M104,40H56A16,16,0,0,0,40,56v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,104,40Zm0,64H56V56h48v48Zm0,32H56a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,104,136Zm0,64H56V152h48v48ZM200,40H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40Zm0,64H152V56h48v48Zm-64,72V144a8,8,0,0,1,16,0v32a8,8,0,0,1-16,0Zm80-16a8,8,0,0,1-8,8H184v40a8,8,0,0,1-8,8H144a8,8,0,0,1,0-16h24V144a8,8,0,0,1,16,0v8h24A8,8,0,0,1,216,160Zm0,32v16a8,8,0,0,1-16,0V192a8,8,0,0,1,16,0Z" /></svg>
+                    </span>
+                    {{receive.uses.friends.title}}
+                  </h3>
+                  <p class="receive__text" id="receive-use-friends-text">{{receive.uses.friends.text}}</p>
+                </div>
+              </li>
+              <li class="receive__use" data-receive-use>
+                <span class="receive__bar" aria-hidden="true"></span>
+                <div class="receive__body">
+                  <h3 class="receive__head" id="receive-use-split">
+                    <span class="receive__tile" aria-hidden="true">
+                      <svg viewBox="0 0 256 256" width="20" height="20"><path d="M72,104a8,8,0,0,1,8-8h96a8,8,0,0,1,0,16H80A8,8,0,0,1,72,104Zm8,40h96a8,8,0,0,0,0-16H80a8,8,0,0,0,0,16ZM232,56V208a8,8,0,0,1-11.58,7.15L192,200.94l-28.42,14.21a8,8,0,0,1-7.16,0L128,200.94,99.58,215.15a8,8,0,0,1-7.16,0L64,200.94,35.58,215.15A8,8,0,0,1,24,208V56A16,16,0,0,1,40,40H216A16,16,0,0,1,232,56Zm-16,0H40V195.06l20.42-10.22a8,8,0,0,1,7.16,0L96,199.06l28.42-14.22a8,8,0,0,1,7.16,0L160,199.06l28.42-14.22a8,8,0,0,1,7.16,0L216,195.06Z" /></svg>
+                    </span>
+                    {{receive.uses.split.title}}
+                  </h3>
+                  <p class="receive__text" id="receive-use-split-text">{{receive.uses.split.text}}</p>
+                </div>
+              </li>
+              <li class="receive__use" data-receive-use>
+                <span class="receive__bar" aria-hidden="true"></span>
+                <div class="receive__body">
+                  <h3 class="receive__head" id="receive-use-work">
+                    <span class="receive__tile" aria-hidden="true">
+                      <svg viewBox="0 0 256 256" width="20" height="20"><path d="M216,56H176V48a24,24,0,0,0-24-24H104A24,24,0,0,0,80,48v8H40A16,16,0,0,0,24,72V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V72A16,16,0,0,0,216,56ZM96,48a8,8,0,0,1,8-8h48a8,8,0,0,1,8,8v8H96ZM216,72v41.61A184,184,0,0,1,128,136a184.07,184.07,0,0,1-88-22.38V72Zm0,128H40V131.64A200.19,200.19,0,0,0,128,152a200.25,200.25,0,0,0,88-20.37V200ZM104,112a8,8,0,0,1,8-8h32a8,8,0,0,1,0,16H112A8,8,0,0,1,104,112Z" /></svg>
+                    </span>
+                    {{receive.uses.work.title}}
+                  </h3>
+                  <p class="receive__text" id="receive-use-work-text">{{receive.uses.work.text}}</p>
+                </div>
+              </li>
+            </ul>
+          </div>
+          <div class="receive__stage">
+            <div class="receive__scene receive__scene--friends is-on" id="receive-scene-friends" data-receive-scene>
+              <div class="receive__art" aria-hidden="true">
+                <div class="receive__card receive__pay">
+                  <div class="receive__pay-head">
+                    <span class="receive__card-title">{{receive.friends.title}}</span>
+                    <span class="receive__muted">{{receive.friends.hint}}</span>
+                  </div>
+                  <div class="receive__qr">
+                    <svg viewBox="0 0 200 200" width="140" height="140">
+                      <path d="M64 0h8v8h-8zM80 0h8v8h-8zM88 0h8v8h-8zM112 0h8v8h-8zM96 8h8v8h-8zM104 8h8v8h-8zM128 8h8v8h-8zM72 16h8v8h-8zM96 16h8v8h-8zM88 24h8v8h-8zM96 24h8v8h-8zM112 24h8v8h-8zM120 24h8v8h-8zM128 24h8v8h-8zM64 32h8v8h-8zM72 32h8v8h-8zM112 32h8v8h-8zM120 32h8v8h-8zM72 40h8v8h-8zM80 40h8v8h-8zM96 40h8v8h-8zM104 40h8v8h-8zM112 40h8v8h-8zM72 48h8v8h-8zM80 48h8v8h-8zM88 48h8v8h-8zM96 48h8v8h-8zM104 48h8v8h-8zM112 48h8v8h-8zM64 56h8v8h-8zM80 56h8v8h-8zM8 64h8v8h-8zM24 64h8v8h-8zM40 64h8v8h-8zM48 64h8v8h-8zM56 64h8v8h-8zM152 64h8v8h-8zM168 64h8v8h-8zM176 64h8v8h-8zM184 64h8v8h-8zM192 64h8v8h-8zM8 72h8v8h-8zM24 72h8v8h-8zM32 72h8v8h-8zM48 72h8v8h-8zM176 72h8v8h-8zM184 72h8v8h-8zM192 72h8v8h-8zM0 80h8v8h-8zM8 80h8v8h-8zM24 80h8v8h-8zM40 80h8v8h-8zM56 80h8v8h-8zM144 80h8v8h-8zM152 80h8v8h-8zM168 80h8v8h-8zM176 80h8v8h-8zM184 80h8v8h-8zM16 88h8v8h-8zM32 88h8v8h-8zM136 88h8v8h-8zM144 88h8v8h-8zM152 88h8v8h-8zM168 88h8v8h-8zM0 96h8v8h-8zM8 96h8v8h-8zM16 96h8v8h-8zM32 96h8v8h-8zM56 96h8v8h-8zM176 96h8v8h-8zM184 96h8v8h-8zM8 104h8v8h-8zM16 104h8v8h-8zM24 104h8v8h-8zM48 104h8v8h-8zM144 104h8v8h-8zM160 104h8v8h-8zM168 104h8v8h-8zM176 104h8v8h-8zM24 112h8v8h-8zM40 112h8v8h-8zM48 112h8v8h-8zM152 112h8v8h-8zM160 112h8v8h-8zM168 112h8v8h-8zM176 112h8v8h-8zM24 120h8v8h-8zM40 120h8v8h-8zM48 120h8v8h-8zM136 120h8v8h-8zM152 120h8v8h-8zM160 120h8v8h-8zM176 120h8v8h-8zM184 120h8v8h-8zM40 128h8v8h-8zM152 128h8v8h-8zM160 128h8v8h-8zM168 128h8v8h-8zM176 128h8v8h-8zM184 128h8v8h-8zM192 128h8v8h-8zM80 136h8v8h-8zM88 136h8v8h-8zM96 136h8v8h-8zM112 136h8v8h-8zM120 136h8v8h-8zM136 136h8v8h-8zM160 136h8v8h-8zM168 136h8v8h-8zM176 136h8v8h-8zM184 136h8v8h-8zM72 144h8v8h-8zM96 144h8v8h-8zM104 144h8v8h-8zM120 144h8v8h-8zM128 144h8v8h-8zM136 144h8v8h-8zM160 144h8v8h-8zM176 144h8v8h-8zM184 144h8v8h-8zM192 144h8v8h-8zM64 152h8v8h-8zM72 152h8v8h-8zM80 152h8v8h-8zM88 152h8v8h-8zM96 152h8v8h-8zM128 152h8v8h-8zM176 152h8v8h-8zM184 152h8v8h-8zM192 152h8v8h-8zM64 160h8v8h-8zM136 160h8v8h-8zM144 160h8v8h-8zM168 160h8v8h-8zM176 160h8v8h-8zM184 160h8v8h-8zM96 168h8v8h-8zM104 168h8v8h-8zM120 168h8v8h-8zM168 168h8v8h-8zM64 176h8v8h-8zM80 176h8v8h-8zM88 176h8v8h-8zM96 176h8v8h-8zM112 176h8v8h-8zM136 176h8v8h-8zM160 176h8v8h-8zM168 176h8v8h-8zM184 176h8v8h-8zM192 176h8v8h-8zM64 184h8v8h-8zM72 184h8v8h-8zM96 184h8v8h-8zM104 184h8v8h-8zM128 184h8v8h-8zM136 184h8v8h-8zM152 184h8v8h-8zM184 184h8v8h-8zM192 184h8v8h-8zM128 192h8v8h-8zM136 192h8v8h-8zM152 192h8v8h-8zM168 192h8v8h-8zM176 192h8v8h-8z" />
+                      <rect x="3" y="3" width="50" height="50" rx="14" fill="none" stroke="currentColor" stroke-width="6" />
+                      <rect x="16" y="16" width="24" height="24" rx="6" />
+                      <rect x="147" y="3" width="50" height="50" rx="14" fill="none" stroke="currentColor" stroke-width="6" />
+                      <rect x="160" y="16" width="24" height="24" rx="6" />
+                      <rect x="3" y="147" width="50" height="50" rx="14" fill="none" stroke="currentColor" stroke-width="6" />
+                      <rect x="16" y="160" width="24" height="24" rx="6" />
+                    </svg>
+                    <span class="receive__qr-badge">
+                      <img src="/home/app-icon.webp" alt="" aria-hidden="true" width="44" height="44" loading="lazy" />
+                    </span>
+                  </div>
+                  <span class="receive__tag">{{receive.friends.tag}}<span class="receive__tag-host">{{receive.friends.host}}</span></span>
+                  <span class="receive__pill">
+                    <svg viewBox="0 0 256 256" width="16" height="16" class="receive__pill-link"><path d="M240,88.23a54.43,54.43,0,0,1-16,37L189.25,160a54.27,54.27,0,0,1-38.63,16h-.05A54.63,54.63,0,0,1,96,119.84a8,8,0,0,1,16,.45A38.62,38.62,0,0,0,150.58,160h0a38.39,38.39,0,0,0,27.31-11.31l34.75-34.75a38.63,38.63,0,0,0-54.63-54.63l-11,11A8,8,0,0,1,135.7,59l11-11A54.65,54.65,0,0,1,224,48,54.86,54.86,0,0,1,240,88.23ZM109,185.66l-11,11A38.41,38.41,0,0,1,70.6,208h0a38.63,38.63,0,0,1-27.29-65.94L78,107.31A38.63,38.63,0,0,1,144,135.71a8,8,0,0,0,16,.45A54.86,54.86,0,0,0,144,96a54.65,54.65,0,0,0-77.27,0L32,130.75A54.62,54.62,0,0,0,70.56,224h0a54.28,54.28,0,0,0,38.64-16l11-11A8,8,0,0,0,109,185.66Z" /></svg>
+                    <span class="receive__pill-text">{{receive.friends.link}}</span>
+                    <svg viewBox="0 0 256 256" width="16" height="16" class="receive__pill-copy"><path d="M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H168a8,8,0,0,0,8-8V176h40a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32ZM160,208H48V96H160Zm48-48H176V88a8,8,0,0,0-8-8H96V48H208Z" /></svg>
+                  </span>
+                </div>
+                <div class="receive__toast receive__toast--first receive__pop" style="--d: 500ms">
+                  <span class="receive__toast-icon">
+                    <svg viewBox="0 0 256 256" width="20" height="20"><path d="M197.66,69.66,83.31,184H168a8,8,0,0,1,0,16H64a8,8,0,0,1-8-8V88a8,8,0,0,1,16,0v84.69L186.34,58.34a8,8,0,0,1,11.32,11.32Z" /></svg>
+                  </span>
+                  <span class="receive__toast-text">
+                    <span class="receive__toast-title">{{receive.friends.first}}</span>
+                    <span class="receive__toast-note">{{receive.friends.firstNote}}</span>
+                  </span>
+                </div>
+                <div class="receive__toast receive__toast--second receive__pop" style="--d: 1300ms">
+                  <span class="receive__toast-icon">
+                    <svg viewBox="0 0 256 256" width="20" height="20"><path d="M197.66,69.66,83.31,184H168a8,8,0,0,1,0,16H64a8,8,0,0,1-8-8V88a8,8,0,0,1,16,0v84.69L186.34,58.34a8,8,0,0,1,11.32,11.32Z" /></svg>
+                  </span>
+                  <span class="receive__toast-text">
+                    <span class="receive__toast-title">{{receive.friends.second}}</span>
+                    <span class="receive__toast-note">{{receive.friends.secondNote}}</span>
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div class="receive__scene receive__scene--split" id="receive-scene-split" data-receive-scene>
+              <div class="receive__art" aria-hidden="true">
+                <div class="receive__card receive__split">
+                  <div class="receive__card-head">
+                    <span class="receive__eyebrow">{{receive.split.eyebrow}}</span>
+                    <span class="receive__card-title">{{receive.split.name}}</span>
+                    <span class="receive__muted">{{receive.split.summary}}</span>
+                  </div>
+                  <div class="receive__progress">
+                    <span class="receive__progress-row">
+                      <span class="receive__count">{{receive.split.count}}</span>
+                      <span class="receive__sum">{{receive.split.sum}}</span>
+                    </span>
+                    <span class="receive__meter"><span class="receive__fill"></span></span>
+                  </div>
+                  <div class="receive__people">
+                    <div class="receive__person">
+                      <span class="receive__avatar">{{receive.split.you.initial}}</span>
+                      <span class="receive__who">
+                        <span class="receive__who-name">{{receive.split.you.name}}</span>
+                        <span class="receive__who-note">{{receive.split.you.note}}</span>
+                      </span>
+                      <span class="receive__share">{{receive.split.share}}</span>
+                      <span class="receive__status"><svg viewBox="0 0 256 256" width="13" height="13"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z" /></svg></span>
+                    </div>
+                    <div class="receive__person">
+                      <span class="receive__avatar">{{receive.split.gmkai.initial}}</span>
+                      <span class="receive__who">
+                        <span class="receive__who-name">{{receive.split.gmkai.name}}</span>
+                        <span class="receive__who-note">{{receive.split.gmkai.note}}</span>
+                      </span>
+                      <span class="receive__share">{{receive.split.share}}</span>
+                      <span class="receive__status receive__pop" style="--d: 400ms"><svg viewBox="0 0 256 256" width="13" height="13"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z" /></svg></span>
+                    </div>
+                    <div class="receive__person">
+                      <span class="receive__avatar">{{receive.split.mira.initial}}</span>
+                      <span class="receive__who">
+                        <span class="receive__who-name">{{receive.split.mira.name}}</span>
+                        <span class="receive__who-note">{{receive.split.mira.note}}</span>
+                      </span>
+                      <span class="receive__share">{{receive.split.share}}</span>
+                      <span class="receive__status receive__pop" style="--d: 900ms"><svg viewBox="0 0 256 256" width="13" height="13"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z" /></svg></span>
+                    </div>
+                    <div class="receive__person">
+                      <span class="receive__avatar">{{receive.split.ben.initial}}</span>
+                      <span class="receive__who">
+                        <span class="receive__who-name">{{receive.split.ben.name}}</span>
+                        <span class="receive__who-note">{{receive.split.ben.note}}</span>
+                      </span>
+                      <span class="receive__share receive__share--due">{{receive.split.share}}</span>
+                      <span class="receive__status receive__status--due"></span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="receive__scene receive__scene--work" id="receive-scene-work" data-receive-scene>
+              <div class="receive__art" aria-hidden="true">
+                <div class="receive__toast receive__wallet">
+                  <span class="receive__toast-icon receive__toast-icon--wallet">
+                    <svg viewBox="0 0 256 256" width="20" height="20"><path d="M216,64H56a8,8,0,0,1,0-16H192a8,8,0,0,0,0-16H56A24,24,0,0,0,32,56V184a24,24,0,0,0,24,24H216a16,16,0,0,0,16-16V80A16,16,0,0,0,216,64Zm0,128H56a8,8,0,0,1-8-8V78.63A23.84,23.84,0,0,0,56,80H216Zm-48-60a12,12,0,1,1,12,12A12,12,0,0,1,168,132Z" /></svg>
+                  </span>
+                  <span class="receive__toast-text">
+                    <span class="receive__toast-title">{{receive.work.wallet}}</span>
+                    <span class="receive__toast-note">{{receive.work.walletLabel}}</span>
+                  </span>
+                </div>
+                <div class="receive__card receive__request">
+                  <div class="receive__card-head">
+                    <span class="receive__eyebrow">{{receive.work.eyebrow}}</span>
+                    <span class="receive__card-title">{{receive.work.name}}</span>
+                  </div>
+                  <span class="receive__request-amount">{{receive.work.amount}}</span>
+                  <span class="receive__request-hint">{{receive.work.hint}}</span>
+                  <span class="receive__request-foot">
+                    <span class="receive__request-icon">
+                      <svg viewBox="0 0 256 256" width="18" height="18"><path d="M216,48V88a8,8,0,0,1-16,0V67.31L156.28,111A8,8,0,0,1,145,99.72L188.69,56H168a8,8,0,0,1,0-16h40A8,8,0,0,1,216,48Zm-8,112a8,8,0,0,0-8,8v20.69L53.66,42.34A8,8,0,0,0,42.34,53.66L188.69,200H168a8,8,0,0,0,0,16h40a8,8,0,0,0,8-8V168A8,8,0,0,0,208,160ZM99.72,145,42.34,202.34a8,8,0,0,0,11.32,11.32L111,156.28A8,8,0,0,0,99.72,145Z" /></svg>
+                    </span>
+                    <span class="receive__who">
+                      <span class="receive__request-label">{{receive.work.address}}</span>
+                      <span class="receive__who-note">{{receive.work.addressValue}}</span>
+                    </span>
+                    <span class="receive__chip receive__pop" style="--d: 600ms">{{receive.work.status}}</span>
+                  </span>
+                </div>
+                <div class="receive__toast receive__toast--paid receive__pop" style="--d: 1100ms">
+                  <span class="receive__toast-icon">
+                    <svg viewBox="0 0 256 256" width="20" height="20"><path d="M197.66,69.66,83.31,184H168a8,8,0,0,1,0,16H64a8,8,0,0,1-8-8V88a8,8,0,0,1,16,0v84.69L186.34,58.34a8,8,0,0,1,11.32,11.32Z" /></svg>
+                  </span>
+                  <span class="receive__toast-text">
+                    <span class="receive__toast-title">{{receive.work.toast}}</span>
+                    <span class="receive__toast-note">{{receive.work.name}}</span>
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
       <!-- /receive -->
