@@ -8,7 +8,7 @@ import { useSession } from "../../../session/session"
 import { ACTIVITY_PATH } from "../../shell/navPaths"
 import { useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 import { ActivityFeedEntry } from "../ActivityFeedEntry/ActivityFeedEntry"
-import { InvestOrders } from "../InvestOrders/InvestOrders"
+import { InvestOrders, isOpenOrder } from "../InvestOrders/InvestOrders"
 import { useVaultFaces } from "../../savings/vaultFaces"
 import styles from "./AssetActivity.module.css"
 
@@ -16,47 +16,44 @@ import styles from "./AssetActivity.module.css"
 const PREVIEW_ROWS = 3
 
 /**
- * An investing asset's orders that still run, then its newest activity, with View all opening
- * Activity filtered to it.
+ * An investing asset's Activity: its orders that still run, then its newest other rows, with View
+ * all opening Activity filtered to it.
  */
 export function AssetActivity({ asset }: { asset: Pick<SpotAsset, "id" | "held"> }) {
   const navigate = useNavigate()
   const { page } = useSession()
-  const { feed } = useActivityHost()
+  const { feed, orderRow } = useActivityHost()
   const vaultNames = useVaultFaces()
   const now = useStore(page.wallClock)
   const rows = selectActivity(feed, feed.items, { ...NO_FILTERS, asset: asset.id }, now, [
     asset,
   ]).items
-  const preview = !feed.hydrated || rows.length > 0
+  const open = rows.flatMap((item) => (isOpenOrder(item, orderRow) ? [item] : []))
+  const rest = rows.filter((item) => !isOpenOrder(item, orderRow))
+  if (feed.hydrated && rows.length === 0) return null
   return (
-    <>
-      <InvestOrders asset={asset.id} />
-      {preview && (
-        <Section>
-          <SectionHeader
-            title={copy.title}
-            action={
-              feed.hydrated
-                ? {
-                    label: copy.viewAll,
-                    onClick: () =>
-                      navigate(`${ACTIVITY_PATH}?asset=${encodeURIComponent(asset.id)}`),
-                  }
-                : undefined
-            }
+    <Section>
+      <SectionHeader
+        title={copy.title}
+        action={
+          feed.hydrated
+            ? {
+                label: copy.viewAll,
+                onClick: () => navigate(`${ACTIVITY_PATH}?asset=${encodeURIComponent(asset.id)}`),
+              }
+            : undefined
+        }
+      />
+      <InvestOrders open={open} />
+      <div className={styles.rows}>
+        {rest.slice(0, PREVIEW_ROWS).map((item) => (
+          <ActivityFeedEntry
+            key={item.id}
+            item={item}
+            source={{ vaults: vaultNames, config: page.config, ensNames: page.chain.ensName }}
           />
-          <div className={styles.rows}>
-            {rows.slice(0, PREVIEW_ROWS).map((item) => (
-              <ActivityFeedEntry
-                key={item.id}
-                item={item}
-                source={{ vaults: vaultNames, config: page.config, ensNames: page.chain.ensName }}
-              />
-            ))}
-          </div>
-        </Section>
-      )}
-    </>
+        ))}
+      </div>
+    </Section>
   )
 }

@@ -1,4 +1,4 @@
-import type { MoveItem } from "@obsidion/front-core"
+import type { FeedItem, MoveItem } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { localDay } from "@obsidion/wallet-features/dateLabels"
 import copy from "@obsidion/wallet-features/invest/InvestOrders/InvestOrders.copy"
@@ -24,17 +24,15 @@ export function InvestOrderEntry({ item, now }: { item: MoveItem; now: number })
   )
 }
 
-/** An asset's orders that still run, under its card. Nothing while it has none. */
-export function InvestOrders({ asset }: { asset: string }) {
-  const { feed, orderRow } = useActivityHost()
+/** Whether `item` is a trade whose order still runs. */
+export const isOpenOrder = (
+  item: FeedItem,
+  orderRow: (item: MoveItem) => { open: boolean } | undefined,
+): item is MoveItem => item.kind === "move" && item.trade === true && orderRow(item)?.open === true
+
+/** An asset's orders that still run, atop its activity. Nothing while it has none. */
+export function InvestOrders({ open }: { open: readonly MoveItem[] }) {
   const today = useStore(useSession().page.wallClock, localDay)
-  const open = feed.items.filter(
-    (item): item is MoveItem =>
-      item.kind === "move" &&
-      item.trade === true &&
-      item.move.holdingId === asset &&
-      orderRow(item)?.open === true,
-  )
   if (open.length === 0) return null
   return (
     <section className={styles.orders} aria-label={copy.list} data-testid="invest-orders">
