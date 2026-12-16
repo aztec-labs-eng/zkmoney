@@ -89,7 +89,7 @@ describe("PredicateScreeningService", () => {
 
   it("screens a chain Predicate does not name on the build's L1", async () => {
     fetchSpy.mockResolvedValue(compliant())
-    await new PredicateScreeningService(CONFIG).screen(ADDRESS, 10)
+    await new PredicateScreeningService(CONFIG).screen(ADDRESS, 424242)
     expect(JSON.parse(fetchSpy.mock.calls[0][1]!.body as string)).toMatchObject({
       chain: "sepolia",
     })

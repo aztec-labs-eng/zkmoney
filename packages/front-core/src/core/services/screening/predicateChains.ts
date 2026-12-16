@@ -5,6 +5,7 @@ export const PREDICATE_CHAINS: Readonly<Record<number, string>> = {
   8453: "base",
   84532: "base-sepolia",
   42161: "arbitrum",
+  10: "optimism",
   999: "hyperliquid",
   43114: "avalanche",
   56: "bsc",
