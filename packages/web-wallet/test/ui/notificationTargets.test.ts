@@ -79,7 +79,7 @@ describe("notification target -> activity detail", () => {
     ).toMatchObject({ openTxHash: "0xt", openTxRow: "0xt:1" })
   })
 
-  it("opens an investing asset's page for a deposit that lands in it, else the deposit's detail", () => {
+  it("opens where an arrived deposit landed: its investing asset's page, else Wallet", () => {
     const WETH = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"
     const assets = [{ id: "eth", held: { underlying: WETH } }] as never
     const landing = (settlesIn: string) =>
@@ -92,9 +92,18 @@ describe("notification target -> activity detail", () => {
     expect(notificationRoute(landing(WETH), session, undefined, undefined, assets)).toEqual({
       to: "/invest/eth",
     })
+    expect(notificationRoute(landing("0xdai"), session, undefined, undefined, assets)).toEqual({
+      to: "/wallet",
+    })
+  })
+
+  it("opens a deposit's detail while it names no landing, or the assets are unread", () => {
+    const WETH = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"
+    const assets = [{ id: "eth", held: { underlying: WETH } }] as never
+    const deposit = { type: "bridge.txDetail", bridgeKind: "deposit", sourceId: SIPA.toLowerCase() }
     for (const route of [
-      notificationRoute(landing("0xdai"), session, undefined, undefined, assets),
-      notificationRoute(landing(WETH), session),
+      notificationRoute(entry(deposit as never), session, undefined, undefined, assets),
+      notificationRoute(entry({ ...deposit, landing: { settlesIn: WETH } } as never), session),
     ])
       expect(route).toMatchObject({
         to: "/activity",

@@ -30,9 +30,10 @@ import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { openTicketClaimReview } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { useClaimSources } from "@obsidion/wallet-features/flows/notifications/useClaimSources"
 import { useAssetUnits } from "@obsidion/wallet-features/flows/token/useAssetUnits"
-import { useSpotAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
+import { useLandingAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { useContactDirectory } from "../../../session/contacts"
-import { landingOf, notificationRoute } from "./notificationRoute"
+import { notificationLanding } from "@obsidion/wallet-features/flows/notifications/notificationLanding"
+import { notificationRoute } from "./notificationRoute"
 import styles from "./NotificationsPanel.module.css"
 import { savedTagName } from "@obsidion/wallet-features/contactName"
 
@@ -47,8 +48,8 @@ const ICON: Record<string, string> = {
   "arrow.down.left": "receive",
   "arrow.up.right": "send",
   "link": "link",
-  "checkmark.circle": "check-circle",
-  "checkmark.circle.fill": "check-circle",
+  "checkmark.circle": "check",
+  "checkmark.circle.fill": "check",
   "exclamationmark.triangle": "alert-triangle",
   "exclamationmark.triangle.fill": "alert-triangle",
   "arrow.uturn.backward": "reply",
@@ -67,7 +68,7 @@ export function useRouteOpener(): EntryOpener {
   const session = useSession()
   const claims = useClaimSources(session, useContactDirectory().contacts)
   const units = useAssetUnits(session)
-  const assets = useSpotAssets(session)
+  const assets = useLandingAssets(session)
   const { paylinkSweep: sweep } = session
   return useCallback(
     (entry: NotificationEntry) => {
@@ -123,16 +124,7 @@ export function NotificationsPanel({
 
   const content = (
     <>
-      {phone && <div className="ww-shell__glow" aria-hidden />}
       <div className={styles.notificationsHead}>
-        {phone && (
-          <TopNavIconButton
-            variant="sheet"
-            icon="arrow-left"
-            ariaLabel={copy.panel.close}
-            onClick={onClose}
-          />
-        )}
         <span className={styles.notificationsTitle}>{copy.panel.title}</span>
         <span className={styles.notificationsHeadActions}>
           {unreadCount > 0 && (
@@ -150,6 +142,14 @@ export function NotificationsPanel({
             >
               {copy.panel.clearAll}
             </button>
+          )}
+          {phone && (
+            <TopNavIconButton
+              variant="sheet"
+              icon="x"
+              ariaLabel={copy.panel.close}
+              onClick={onClose}
+            />
           )}
         </span>
       </div>
@@ -190,7 +190,7 @@ function EntryRow({
   const units = useAssetUnits(session)
   const grid = useStore(entry.about.kind === "bridgeLive" ? session.page.slotGrid : UNREAD)
   const now = useStore(session.page.wallClock)
-  const assets = useSpotAssets(session)
+  const assets = useLandingAssets(session)
   const { title, description } = notificationText(
     entry,
     acrossBridge(session.page.config),
@@ -219,7 +219,7 @@ function EntryRow({
       status={entry.pending ? "pending" : entry.read || share ? undefined : "unread"}
       statusLabel={entry.pending ? copy.panel.pending : copy.panel.unread}
       onOpen={() => onOpen(entry)}
-      chevron={landingOf(entry, assets) !== undefined}
+      chevron={notificationLanding(entry, assets) !== undefined}
       action={
         share?.status === "pending" && (
           <button

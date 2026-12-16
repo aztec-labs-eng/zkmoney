@@ -13,3 +13,8 @@ export const useSpotAssets: typeof actual.useSpotAssets = (session) => {
   const read = actual.useSpotAssets(session)
   return investFixture() ? [INVEST_ASSET] : read
 }
+
+export const useLandingAssets: typeof actual.useLandingAssets = (session) => {
+  const read = actual.useLandingAssets(session)
+  return investFixture() ? [INVEST_ASSET] : read
+}

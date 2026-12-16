@@ -232,11 +232,16 @@ describe("a deposit's landing", () => {
       (e) => e.target,
     )
 
-  it("names the token it settles in while on its way and once arrived, which opens that account", () => {
-    expect(targets(deposit("sweeping"))).toMatchObject([{ landing: { settlesIn: WETH } }])
+  it("names the token it settles in once arrived, which opens that account", () => {
     expect(targets(deposit("claimed", { endTime: NOW - 1_000 }))).toMatchObject([
       { landing: { settlesIn: WETH } },
     ])
+  })
+
+  it("leaves a deposit still on its way on its detail", () => {
+    const [target] = targets(deposit("sweeping"))
+    expect(target).toMatchObject({ type: "bridge.txDetail", bridgeKind: "deposit" })
+    expect(target).not.toHaveProperty("landing")
   })
 
   it("leaves a deposit held up for a reason on its detail, which says why", () => {
