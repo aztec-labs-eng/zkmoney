@@ -7,4 +7,6 @@ export default {
   arriving: "Arriving around {time}",
   arrivingSoon: "Arriving soon",
   inProgress: "In progress",
+  // Proposed copy, pending review: a deposit whose money went back to Ethereum.
+  recovered: "Recovered to Ethereum · {date}",
 } as const

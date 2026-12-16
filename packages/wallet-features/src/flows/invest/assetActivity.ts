@@ -14,8 +14,11 @@ const MINUS = "\u2212"
 export interface AssetActivityRow {
   item: FeedItem
   kind: "deposit" | "withdraw"
-  /** `pending` while it runs, `done` once it landed, `failed` once it stopped. */
-  status: "pending" | "done" | "failed"
+  /**
+   * `pending` while it runs, `done` once it landed, `failed` once it stopped. `recovered`: a deposit
+   * whose money went back to Ethereum.
+   */
+  status: "pending" | "done" | "failed" | "recovered"
   /** The feed item's time, ms epoch. */
   ts: number
   /**
@@ -23,8 +26,11 @@ export interface AssetActivityRow {
    * coming. Absent once it ends, and on a withdrawal.
    */
   arriving?: { at: number | undefined }
-  /** `+` for a deposit, U+2212 for a withdrawal. */
-  sign: "+" | typeof MINUS
+  /**
+   * `+` for a deposit, U+2212 for a withdrawal. A recovered deposit is unsigned, as Activity shows
+   * it: its money never came in.
+   */
+  sign: "+" | typeof MINUS | ""
   /** What it moves, at two to four decimals, floored, with its symbol: `0.50 ETH`, `<0.0001 ETH`. */
   figure: string
   /** The amount's worth in dollars; undefined while the price is unread. */
@@ -43,6 +49,8 @@ function rowOf(
       status:
         record.phase === "failed" || record.phase === "recoverable"
           ? "failed"
+          : record.phase === "recovered"
+          ? "recovered"
           : item.pending
           ? "pending"
           : "done",
@@ -100,7 +108,7 @@ export function selectAssetActivity({
         ...(status === "pending" && kind === "deposit"
           ? { arriving: { at: arrivalAhead(grid, since, now) } }
           : {}),
-        sign: kind === "deposit" ? "+" : MINUS,
+        sign: status === "recovered" ? "" : kind === "deposit" ? "+" : MINUS,
         figure: assetFigure(units, asset.decimals, asset.symbol, PLACES),
         usd: unitsUsd(units, asset.decimals, price),
       },

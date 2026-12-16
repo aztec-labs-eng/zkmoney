@@ -29,6 +29,8 @@ function AssetActivityEntry({ row, now }: { row: AssetActivityRow; now: number }
     ? arriving.at === undefined
       ? copy.arrivingSoon
       : fmt(copy.arriving, { time: formatTimeLabel(arriving.at) })
+    : status === "recovered"
+    ? fmt(copy.recovered, { date: rowDateLabel(row.ts, now) })
     : rowDateLabel(row.ts, now)
   return (
     <ActivityFeedRow
@@ -36,7 +38,7 @@ function AssetActivityEntry({ row, now }: { row: AssetActivityRow; now: number }
       subtitle={subtitle}
       amount={`${row.sign}${row.figure}`}
       amountTone={
-        status === "pending"
+        status === "pending" || status === "recovered"
           ? "muted"
           : status === "failed"
           ? "failed"
