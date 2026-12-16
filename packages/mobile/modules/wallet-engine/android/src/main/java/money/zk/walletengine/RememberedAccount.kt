@@ -5,20 +5,51 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
+ * A passkey of a remembered account, by its id as base64url. `backup` for one the web wallet added,
+ * not the passkey the account signed up with.
+ */
+internal data class RememberedPasskey(val credentialId: String, val backup: Boolean = false) {
+  /** As the app reads it: `{ credentialId, backup? }`. */
+  fun json(): JSONObject {
+    val fields = JSONObject().put("credentialId", credentialId)
+    return if (backup) fields.put("backup", true) else fields
+  }
+
+  companion object {
+    /** The passkeys `listed` names, empty for anything but a list of them. */
+    fun parse(listed: Any?): List<RememberedPasskey> {
+      val items = listed as? JSONArray ?: return emptyList()
+      return (0 until items.length()).mapNotNull { index ->
+        val fields = items.optJSONObject(index)
+        val credentialId = fields?.opt("credentialId") as? String
+        if (credentialId.isNullOrEmpty()) null
+        else RememberedPasskey(credentialId, fields.opt("backup") == true)
+      }
+    }
+  }
+}
+
+/**
  * An account the phone remembers, so the way in can offer it before any passkey: by its @tag and
- * its passkey's id as base64url. `registering` while its @tag waits for the first deposit that
- * registers it: until then only this phone's data opens it, so the way in offers it alone
- * (internal-docs/mobile/README.md, "Signing in").
+ * the id of the passkey that last logged in to it, as base64url. `passkeys` lists every passkey of
+ * the account the page named, so the way in can offer the others too. `registering` while its @tag
+ * waits for the first deposit that registers it: until then only this phone's data opens it, so the
+ * way in offers it alone (internal-docs/mobile/README.md, "Signing in").
  */
 internal data class RememberedAccount(
   val tag: String,
   val credentialId: String,
   val registering: Boolean = false,
+  val passkeys: List<RememberedPasskey> = emptyList(),
 ) {
-  /** As the app reads it: `{ tag, credentialId, registering? }`. */
+  /** As the app reads it: `{ tag, credentialId, registering?, passkeys? }`. */
   fun json(): JSONObject {
     val fields = JSONObject().put("tag", tag).put("credentialId", credentialId)
-    return if (registering) fields.put("registering", true) else fields
+    if (registering) fields.put("registering", true)
+    if (passkeys.isNotEmpty()) {
+      fields.put("passkeys", JSONArray().apply { passkeys.forEach { put(it.json()) } })
+    }
+    return fields
   }
 
   companion object {
@@ -28,10 +59,10 @@ internal data class RememberedAccount(
 
     /**
      * The accounts the phone remembers once the page answered a sign-in or a sign-up by
-     * `credentialId` with `reply`, an `EngineReply`: the account it opened first, as the last used.
-     * A sign-up's account registers its @tag later. A sign-in the page refused leaves `remembered`.
-     * An account with no tag leaves none: the phone never offers an account first that isn't the
-     * last that signed in.
+     * `credentialId` with `reply`, an `EngineReply`: the account it opened first, as the last
+     * used, with the passkeys the reply names, else the ones the phone knew. A sign-up's account
+     * registers its @tag later. A sign-in the page refused leaves `remembered`. An account with no
+     * tag leaves none: the phone never offers an account first that isn't the last that signed in.
      */
     fun after(
       reply: String,
@@ -41,14 +72,21 @@ internal data class RememberedAccount(
     ): List<RememberedAccount> {
       val fields = runCatching { JSONObject(reply) }.getOrNull() ?: return remembered
       if (fields.opt("ok") != true) return remembered
-      val tag = fields.optJSONObject("value")?.opt("tag") as? String
+      val value = fields.optJSONObject("value")
+      val tag = value?.opt("tag") as? String
       if (tag.isNullOrEmpty()) return emptyList()
       val before = remembered.firstOrNull { it.tag == tag }
-      val opened = RememberedAccount(tag, credentialId, signingUp || before?.registering == true)
+      val named = RememberedPasskey.parse(value?.opt("passkeys"))
+      val opened = RememberedAccount(
+        tag,
+        credentialId,
+        signingUp || before?.registering == true,
+        named.ifEmpty { before?.passkeys.orEmpty() },
+      )
       return listOf(opened) + remembered.filter { it.tag != tag && it.credentialId != credentialId }
     }
 
-    /** `remembered` without the account whose passkey is `credentialId`. */
+    /** `remembered` without the account whose last used passkey is `credentialId`. */
     fun removing(credentialId: String, remembered: List<RememberedAccount>) =
       remembered.filter { it.credentialId != credentialId }
 
@@ -65,7 +103,12 @@ internal data class RememberedAccount(
       val tag = fields?.opt("tag") as? String
       val credentialId = fields?.opt("credentialId") as? String
       if (tag.isNullOrEmpty() || credentialId.isNullOrEmpty()) return null
-      return RememberedAccount(tag, credentialId, fields.opt("registering") == true)
+      return RememberedAccount(
+        tag,
+        credentialId,
+        fields.opt("registering") == true,
+        RememberedPasskey.parse(fields.opt("passkeys")),
+      )
     }
 
     /**

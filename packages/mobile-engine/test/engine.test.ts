@@ -222,6 +222,7 @@ const booted = (over: Partial<BootedWallet> = {}): BootedWallet => ({
   find: () => Promise.resolve(found()),
   reopen: () => Promise.resolve(found()),
   drawTag: () => Promise.resolve({ tag: DRAWN, grantToken: GRANT }),
+  passkeysOf: () => Promise.resolve([]),
   created: () => Promise.resolve(found()),
   stop: () => Promise.resolve(),
   ...over,
@@ -239,7 +240,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 45, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 46, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -450,6 +451,66 @@ describe("engine account", () => {
     expect([page.posted("a")?.a, page.posted("c")?.c]).toEqual([NOTHING_YET, NOBODY])
     figure.set({ ...DAI, complete: false })
     expect(page.balance()).toEqual({ ...DAI, complete: false })
+  })
+
+  /** The sign-up passkey and a backup, as a tag's read names them. */
+  const PASSKEYS = [
+    { credentialId: "c2lnbi11cA" },
+    { credentialId: "YmFja3Vw", backup: true },
+  ] as const
+  const ada = { address: ADDRESS, tag: "ada" }
+  /** A wallet whose sign-in and reopen open @ada, and whose read of its passkeys is `passkeysOf`. */
+  const reading = (passkeysOf?: BootedWallet["passkeysOf"]) => () => {
+    const opens = () => Promise.resolve(found(account({ tag: "ada" })))
+    return Promise.resolve(
+      booted({ find: opens, reopen: opens, ...(passkeysOf && { passkeysOf }) }),
+    )
+  }
+
+  it("hands the app the account's passkeys with the sign-in's reply", async () => {
+    const asked: string[] = []
+    const passkeysOf = (tag: string) => (asked.push(tag), Promise.resolve(PASSKEYS))
+    const page = (open = running(reading(passkeysOf)))
+    expect(await page.request("signIn", SIGN_IN)).toEqual({
+      ok: true,
+      value: { ...ada, passkeys: PASSKEYS },
+    })
+    expect(asked).toEqual(["ada"])
+  })
+
+  it("hands the app the account's passkeys with a reopen's reply", async () => {
+    const passkeysOf = () => Promise.resolve(PASSKEYS)
+    const page = (open = running(reading(passkeysOf)))
+    expect(await page.request("reopen", REOPEN)).toEqual({
+      ok: true,
+      value: { ...ada, passkeys: PASSKEYS },
+    })
+  })
+
+  it("opens the account without its passkeys when the page can't read them", async () => {
+    const passkeysOf = () => Promise.reject(new WalletError("unknown"))
+    const page = (open = running(reading(passkeysOf)))
+    expect(await page.request("signIn", SIGN_IN)).toEqual({ ok: true, value: ada })
+  })
+
+  it("answers without the passkeys once their read outlasts the account's opening by 2 seconds", async () => {
+    vi.useFakeTimers()
+    const passkeysOf = () => new Promise<never>(() => {})
+    const page = (open = running(reading(passkeysOf)))
+    let reply: unknown
+    void page.request("signIn", SIGN_IN).then((answered) => (reply = answered))
+    await vi.advanceTimersByTimeAsync(1_900)
+    expect(reply).toBeUndefined()
+    // The account shows with the reply, so the phone knows its passkey before anything signs.
+    expect(page.states.at(-1)?.account).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(reply).toEqual({ ok: true, value: ada })
+    expect(page.states.at(-1)?.account?.address).toBe(ada.address)
+  })
+
+  it("leaves out a list with no passkey", async () => {
+    const page = (open = running(reading()))
+    expect(await page.request("signIn", SIGN_IN)).toEqual({ ok: true, value: ada })
   })
 
   /** Each step a sign-in posted, once per step. */

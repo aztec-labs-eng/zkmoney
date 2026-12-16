@@ -47,14 +47,15 @@ declare class WalletEngineModule extends NativeModule<Events> {
   /** The bundled page's passkey domain, null when it names none. */
   passkeyDomain(): string | null
   /**
-   * The accounts the phone remembers, `[{ tag, credentialId, registering? }]` as JSON, the last
-   * used first. Each sign-in or sign-up that opens an account with a tag puts it first, and a
-   * sign-out keeps it. `registering` from a sign-up until `rememberRegistered`.
+   * The accounts the phone remembers, `[{ tag, credentialId, registering?, passkeys? }]` as JSON,
+   * the last used first. Each sign-in or sign-up that opens an account with a tag puts it first,
+   * and a sign-out keeps it. `registering` from a sign-up until `rememberRegistered`. `passkeys`
+   * once a sign-in's or a reopen's reply named the account's passkeys.
    */
   rememberedAccounts(): string
   /**
-   * Forgets the account whose passkey is `credentialId`, and the key the phone kept when that is
-   * the last used account's.
+   * Forgets the account whose last used passkey is `credentialId`, and the key the phone kept when
+   * that is the last used account's.
    */
   forgetRememberedAccount(credentialId: string): void
   /** The account `tag` has registered its @tag, so the way in lists it with the others. */

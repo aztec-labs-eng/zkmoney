@@ -60,7 +60,7 @@ import { bridgedSession } from "./bridged"
 import { openPayments, paylinkUrl } from "./payments"
 import { openQueued } from "./queued"
 import { openAccountSession, type MobilePage } from "./session"
-import { signIn, type SignInChain, type SignedIn } from "./signIn"
+import { listedPasskeys, signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
 import { quoteSavingsMove } from "./savingsMove"
 import { exportTransferChecks } from "./transferCheck"
@@ -152,6 +152,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
 
   const deriveAddress: SignInChain["deriveAddress"] = async (msk, passkeys) =>
     (await wallet.deriveAccountAddress(msk, passkeys)).toString()
+  const byTag = (tag: string) =>
+    lookupPasskeyByTag(tag, { page: ctx.page, resolveTag: resolveSignInTag })
 
   /**
    * What names an account on Ethereum, for this rollup alone, what this phone already holds, and
@@ -178,7 +180,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       },
       ensDomain: required(tuple, "ensDomain"),
       held,
-      byTag: (tag) => lookupPasskeyByTag(tag, { page: ctx.page, resolveTag: resolveSignInTag }),
+      byTag,
       retiredRollups: () =>
         retiredRollupsOf(tuple, ctx.sourceRollups, {
           listed: () => chain.retiredRollupSources.read(),
@@ -479,6 +481,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     },
     /** A @tag for a new account, and the grant its claim spends. */
     drawTag: () => drawTag(ctx.page),
+    /** The passkeys the account under `tag` names by id on Ethereum. */
+    passkeysOf: async (tag: string) => listedPasskeys(await byTag(tag)),
     /** The new account a sign-up's passkey makes: its PRF derives the master key, and it holds that one passkey. */
     async created(creation: PasskeyCreation): Promise<FoundAccount> {
       const tuple = await chain.oxideTuple.read()

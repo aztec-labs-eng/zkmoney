@@ -1,9 +1,9 @@
 // Sign-in over a software passkey and an Ethereum that exists only in the tests.
 import { randomBytes } from "node:crypto"
-import type { OxideL1Reader } from "@obsidion/front-core/headless"
+import { credentialIdToMetadata, type OxideL1Reader } from "@obsidion/front-core/headless"
 import type { Address } from "viem"
 import { describe, expect, it } from "vitest"
-import { signIn, type SignInChain } from "../src/app/signIn"
+import { listedPasskeys, signIn, type SignInChain } from "../src/app/signIn"
 import {
   ENS_DOMAIN,
   FACTORY,
@@ -280,5 +280,38 @@ describe("signIn with an account still on the previous version", () => {
     const key = passkey()
     const refused = signIn(await read(key), key.assert())
     await expect(refused).rejects.toMatchObject({ code: "passkey.noWallet" })
+  })
+})
+
+describe("listedPasskeys", () => {
+  it("names the sign-up passkey and a backup by the ids a sign-in asks for", async () => {
+    const root = passkey()
+    const backup = passkey()
+    const read = await chain(await backedUpAccountOf(root, backup)).byTag("ada")
+    expect(listedPasskeys(read)).toEqual([
+      { credentialId: root.credentialId },
+      { credentialId: backup.credentialId, backup: true },
+    ])
+  })
+
+  it("names the one passkey of an account without a backup", async () => {
+    const root = passkey()
+    const metadata = { [root.pubkey]: credentialIdToMetadata(root.credentialId) }
+    const read = await chain({ ...(await accountOf(root)), metadata }).byTag("ada")
+    expect(listedPasskeys(read)).toEqual([{ credentialId: root.credentialId }])
+  })
+
+  it("leaves out a phone key, which signs payments and never logs in", async () => {
+    const root = passkey()
+    const phoneKey = {
+      ...passkey(),
+      credentialId: Buffer.concat([Buffer.from("zkpk"), randomBytes(12)]).toString("base64url"),
+    }
+    const read = await chain(await backedUpAccountOf(root, phoneKey)).byTag("ada")
+    expect(listedPasskeys(read)).toEqual([{ credentialId: root.credentialId }])
+  })
+
+  it("names none for a tag no account holds", async () => {
+    expect(listedPasskeys(await chain().byTag("ada"))).toEqual([])
   })
 })

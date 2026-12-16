@@ -23,7 +23,7 @@ import { followPayment, type EnginePayment } from "../payment/payment.ts"
 import { createReports, type Reports } from "../report/report.ts"
 
 /** The bridge protocol this app speaks: a page that posts another can't serve it. */
-export const PROTOCOL: ProtocolVersion = 45
+export const PROTOCOL: ProtocolVersion = 46
 
 /** The account as the screens read it: the page's, with the Stores the client follows for it. */
 export interface WalletAccount extends EngineAccount {
@@ -52,15 +52,31 @@ const PAGE_STORES: readonly string[] = [
 ] satisfies readonly PageStoreName[]
 
 /**
- * An account the phone remembers, by its @tag and its passkey's id (base64url). The native module
- * puts the account each sign-in or sign-up opens first, and a sign-out keeps it, so a launch can
- * offer the accounts before any passkey. `registering` from a sign-up until the app tells the
- * module its @tag registered: until then only this phone's data opens it.
+ * A passkey of a remembered account, by its id (base64url). `backup` for one the web wallet added,
+ * not the passkey the account signed up with.
+ */
+export interface RememberedPasskey {
+  credentialId: string
+  backup?: true
+}
+
+/**
+ * An account the phone remembers, by its @tag and the id (base64url) of the passkey that last
+ * logged in to it. The native module puts the account each sign-in or sign-up opens first, and a
+ * sign-out keeps it, so a launch can offer the accounts before any passkey. `registering` from a
+ * sign-up until the app tells the module its @tag registered: until then only this phone's data
+ * opens it.
  */
 export interface RememberedAccount {
   tag: string
   credentialId: string
   registering?: true
+  /**
+   * Every passkey of the account the page named at a log-in. Absent until one names them, as for
+   * an account remembered by an earlier build, and for a new account, whose one passkey is
+   * `credentialId`'s.
+   */
+  passkeys?: readonly RememberedPasskey[]
 }
 
 /** How the phone checks its owner: Face ID or Touch ID on iOS, `biometrics` on Android. */
@@ -118,7 +134,10 @@ export interface EngineClient {
    * `forgetRemembered` and `rememberRegistered` do.
    */
   getRemembered(): readonly RememberedAccount[]
-  /** Forgets the account whose passkey is `credentialId`. An account signed in stays signed in. */
+  /**
+   * Forgets the account whose last used passkey is `credentialId`. An account signed in stays
+   * signed in.
+   */
   forgetRemembered(credentialId: string): void
   /** The account `tag` has registered its @tag, so the way in lists it with the others. */
   rememberRegistered(tag: string): void
@@ -194,6 +213,16 @@ const SIGN_IN_FAILURES: Record<string, string> = {
   WalletEnginePasskeyUnverified: "passkey.unverified",
 }
 
+/** The passkeys in a remembered account's `passkeys`, without anything that is not one. */
+function passkeysFrom(listed: unknown): RememberedPasskey[] {
+  if (!Array.isArray(listed)) return []
+  return listed.flatMap((item: unknown) => {
+    const { credentialId, backup } = (item ?? {}) as Partial<RememberedPasskey>
+    if (typeof credentialId !== "string" || !credentialId) return []
+    return [{ credentialId, ...(backup === true && { backup }) }]
+  })
+}
+
 /** The remembered accounts in the native module's JSON, without anything that is not one. */
 function rememberedFrom(json: string): readonly RememberedAccount[] {
   let items: unknown
@@ -204,10 +233,18 @@ function rememberedFrom(json: string): readonly RememberedAccount[] {
   }
   if (!Array.isArray(items)) return []
   return items.flatMap((item: unknown) => {
-    const { tag, credentialId, registering } = (item ?? {}) as Partial<RememberedAccount>
+    const { tag, credentialId, registering, passkeys } = (item ?? {}) as Partial<RememberedAccount>
     if (typeof tag !== "string" || !tag || typeof credentialId !== "string" || !credentialId)
       return []
-    return [{ tag, credentialId, ...(registering === true && { registering }) }]
+    const listed = passkeysFrom(passkeys)
+    return [
+      {
+        tag,
+        credentialId,
+        ...(registering === true && { registering }),
+        ...(listed.length > 0 && { passkeys: listed }),
+      },
+    ]
   })
 }
 

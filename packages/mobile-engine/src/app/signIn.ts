@@ -10,6 +10,7 @@ import {
   deriveBootstrapKey,
   envelopeSlot,
   generationFactories,
+  installedCredentials,
   isZeroHash,
   openMasterKey,
   readInstalledPasskeyKey,
@@ -19,6 +20,7 @@ import {
   type OxideL1Reader,
 } from "@obsidion/front-core/headless"
 import {
+  base64UrlToBytes,
   candidatePubkeys,
   candidatesFrom,
   decodeUserHandle,
@@ -30,7 +32,7 @@ import { deriveMskFromPrfOutput, predictAccountAddressLocally } from "@obsidion/
 import type { Address } from "viem"
 import type { PasskeyByTagLookup } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
 import { assertionResult } from "../platform/passkeyCeremony"
-import type { PasskeyAssertion } from "../protocol"
+import type { AccountPasskey, PasskeyAssertion } from "../protocol"
 
 /** What the sign-in reads the chain through. */
 export interface SignInChain {
@@ -310,4 +312,27 @@ async function heldAccount(
   const { msk, address } = match.step.key
   const { pubkeyHex } = match
   return { msk, address, pubkeyHex, passkeys: [pubkeyHex], tag, name: () => undefined }
+}
+
+/** The first bytes of a phone key's credential id, `zkpk`. A phone key signs payments only. */
+const PHONE_KEY_MARK = [0x7a, 0x6b, 0x70, 0x6b]
+
+const isPhoneKey = (credentialId: string) => {
+  const bytes = base64UrlToBytes(credentialId)
+  return PHONE_KEY_MARK.every((byte, i) => bytes[i] === byte)
+}
+
+/**
+ * The passkeys a tag's read names, by the ids the web asks for (`installedCredentials`): the one
+ * the account signed up with, and each backup. A phone key is left out, since it never logs in.
+ * None for a read that found no account, or one it could not finish.
+ */
+export function listedPasskeys(read: PasskeyByTagLookup): AccountPasskey[] {
+  if (read.kind !== "resolved") return []
+  const listed = new Map<string, AccountPasskey>()
+  for (const { credentialId, backup } of installedCredentials(read.keys)) {
+    if (listed.has(credentialId) || isPhoneKey(credentialId)) continue
+    listed.set(credentialId, { credentialId, ...(backup && { backup: true as const }) })
+  }
+  return [...listed.values()]
 }

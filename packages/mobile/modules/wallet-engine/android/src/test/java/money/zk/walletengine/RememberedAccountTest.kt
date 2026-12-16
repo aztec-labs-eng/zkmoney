@@ -57,6 +57,24 @@ class RememberedAccountTest {
   }
 
   @Test
+  fun `a sign-in keeps the passkeys its reply names`() {
+    val named =
+      """{"ok":true,"value":{"address":"0x1","tag":"bob","passkeys":""" +
+        """[{"credentialId":"b1"},{"credentialId":"b2","backup":true},{"credentialId":""},{}]}}"""
+    val both = listOf(RememberedPasskey("b1"), RememberedPasskey("b2", backup = true))
+    val signedIn = RememberedAccount.after(named, "b2", listOf(ada))
+    assertEquals(listOf(RememberedAccount("bob", "b2", passkeys = both), ada), signedIn)
+    // A reply that names none, as a sign-up's or a read that failed, keeps the ones the phone knew.
+    val again = RememberedAccount.after(opensBob, "b1", signedIn)
+    assertEquals(listOf(RememberedAccount("bob", "b1", passkeys = both), ada), again)
+    val registering = RememberedAccount("bob", "b1", registering = true, passkeys = both)
+    assertEquals(
+      listOf(RememberedAccount("bob", "b1", passkeys = both)),
+      RememberedAccount.registered("bob", listOf(registering)),
+    )
+  }
+
+  @Test
   fun `removing an account keeps the others`() {
     assertEquals(listOf(bob), RememberedAccount.removing("a1", listOf(bob, ada)))
     assertEquals(listOf(ada), RememberedAccount.removing("b2", listOf(bob, ada)))
@@ -72,6 +90,14 @@ class RememberedAccountTest {
     assertEquals(true, items.getJSONObject(0).get("registering"))
     assertEquals(setOf("tag", "credentialId"), items.getJSONObject(1).keys().asSequence().toSet())
     assertEquals(listOf(registering, ada), RememberedAccount.parse(json, null))
+    val withBackup =
+      RememberedAccount("cat", "c1", passkeys = listOf(RememberedPasskey("c1"), RememberedPasskey("c2", true)))
+    val kept = RememberedAccount.json(listOf(withBackup))
+    val passkeys = JSONArray(kept).getJSONObject(0).getJSONArray("passkeys")
+    assertEquals(setOf("credentialId"), passkeys.getJSONObject(0).keys().asSequence().toSet())
+    assertEquals("c2", passkeys.getJSONObject(1).get("credentialId"))
+    assertEquals(true, passkeys.getJSONObject(1).get("backup"))
+    assertEquals(listOf(withBackup), RememberedAccount.parse(kept, null))
     assertEquals(listOf(ada), RememberedAccount.parse("""[{"tag":"ada","credentialId":"a1"},{},1]""", null))
     for (list in listOf("", "{}", "not json")) {
       assertEquals(list, emptyList<RememberedAccount>(), RememberedAccount.parse(list, null))

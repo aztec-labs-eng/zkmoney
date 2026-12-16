@@ -40,6 +40,7 @@ import {
   type SignupStage,
 } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import type {
+  AccountPasskey,
   AppEvent,
   BridgedActions,
   BridgedMethod,
@@ -53,6 +54,7 @@ import type {
   EngineSignIn,
   EngineSignUp,
   EngineState,
+  EnteredAccount,
   KeptAccount,
   PasskeyAssertion,
   ProtocolVersion,
@@ -177,6 +179,8 @@ export interface BootedWallet
   reopen(kept: KeptAccount): Promise<FoundAccount>
   /** A @tag account-service draws for a new account. */
   drawTag(): Promise<DrawnTag>
+  /** The passkeys the account under `tag` names by id on Ethereum. */
+  passkeysOf(tag: string): Promise<readonly AccountPasskey[]>
   /** The new account a sign-up's passkey makes. */
   created(creation: PasskeyCreation): Promise<FoundAccount>
   /** Closes the PXE's store and the wallet's. A second call does nothing. */
@@ -229,7 +233,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 45
+const PROTOCOL: ProtocolVersion = 46
 
 /** The error report's title for pages the phone ended while the account opened (`reportPageLoss`). */
 export const PAGE_LOSS_TITLE = "Wallet page ended while the account opened"
@@ -299,6 +303,10 @@ const HELD_REPORTS = 20
 const PREPARED_MS = 45_000
 /** How long the pay form holds still before the page prepares its send. */
 const PREPARE_AFTER_MS = 500
+/** How long a sign-in's reply waits, once its account opened, for the account's passkeys. */
+const PASSKEYS_WAIT_MS = 2_000
+
+const pause = (ms: number) => new Promise<undefined>((done) => setTimeout(done, ms))
 
 export function createEngine(deps: EngineDeps): Engine {
   /** When the page first tried to boot its wallet, its tries, and whether one was reported. */
@@ -759,7 +767,7 @@ export function createEngine(deps: EngineDeps): Engine {
   const enter = async (
     find: (booted: BootedWallet) => Promise<FoundAccount>,
     kept = false,
-  ): Promise<SignedInAccount> => {
+  ): Promise<EnteredAccount> => {
     if (entered) throw new WalletError("invariant", "an account has signed in on this page")
     entered = true
     const first: SignInStep = kept ? "opening" : "finding"
@@ -771,7 +779,7 @@ export function createEngine(deps: EngineDeps): Engine {
     try {
       // The app may ask while the wallet boots, and its answer waits here.
       step(valueOf(wallet) ? first : "waiting")
-      const booted = await wallet.ready()
+      let booted = await wallet.ready()
       step(first)
       let found = await find(booted)
       const { name } = found
@@ -791,12 +799,19 @@ export function createEngine(deps: EngineDeps): Engine {
           // Also after a failed wipe, whose wallet has stopped.
           wallet.retry()
         }
-        found = await find(await wallet.ready())
+        booted = await wallet.ready()
+        found = await find(booted)
         if (found.stale)
           throw new WalletError("invariant", "the emptied PXE still holds another account")
       }
       step("opening")
-      return await publish(await found.open(tag))
+      // Read while the account opens, which takes longer, and waited for only a moment after, so
+      // the reply still follows the account's state at once.
+      const listed = bestEffort("unknown", booted.passkeysOf(tag))
+      const opened = await found.open(tag)
+      const passkeys = await Promise.race([listed, pause(PASSKEYS_WAIT_MS)])
+      const signedIn = await publish(opened)
+      return { ...signedIn, ...(passkeys && passkeys.length > 0 && { passkeys }) }
     } catch (e) {
       entered = false
       throw e

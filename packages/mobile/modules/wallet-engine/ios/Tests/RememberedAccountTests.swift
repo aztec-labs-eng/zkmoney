@@ -54,6 +54,24 @@ final class RememberedAccountTests: XCTestCase {
     }
   }
 
+  func testASignInKeepsThePasskeysItsReplyNames() {
+    let named =
+      #"{"ok":true,"value":{"address":"0x1","tag":"bob","passkeys":"#
+      + #"[{"credentialId":"b1"},{"credentialId":"b2","backup":true},{"credentialId":""},{}]}}"#
+    let both = [
+      RememberedPasskey(credentialId: "b1"), RememberedPasskey(credentialId: "b2", backup: true),
+    ]
+    let signedIn = RememberedAccount.after(reply: named, credentialId: "b2", remembered: [ada])
+    XCTAssertEqual(signedIn, [RememberedAccount(tag: "bob", credentialId: "b2", passkeys: both), ada])
+    // A reply that names none, as a sign-up's or a read that failed, keeps the ones the phone knew.
+    let again = RememberedAccount.after(reply: opensBob, credentialId: "b1", remembered: signedIn)
+    XCTAssertEqual(again, [RememberedAccount(tag: "bob", credentialId: "b1", passkeys: both), ada])
+    XCTAssertEqual(
+      RememberedAccount.registered("bob", in: [RememberedAccount(
+        tag: "bob", credentialId: "b1", registering: true, passkeys: both)]),
+      [RememberedAccount(tag: "bob", credentialId: "b1", passkeys: both)])
+  }
+
   func testRemovingAnAccountKeepsTheOthers() {
     XCTAssertEqual(RememberedAccount.removing("a1", from: [bob, ada]), [bob])
     XCTAssertEqual(RememberedAccount.removing("b2", from: [bob, ada]), [ada])
@@ -75,6 +93,19 @@ final class RememberedAccountTests: XCTestCase {
     XCTAssertEqual(fields[0]["tag"] as? String, "bob")
     XCTAssertEqual(fields[0]["registering"] as? Bool, true)
     XCTAssertEqual(fields[1] as? [String: String], ["tag": "ada", "credentialId": "a1"])
+    let withBackup = RememberedAccount(
+      tag: "cat", credentialId: "c1",
+      passkeys: [
+        RememberedPasskey(credentialId: "c1"), RememberedPasskey(credentialId: "c2", backup: true),
+      ])
+    RememberedAccount.write([withBackup], to: defaults)
+    XCTAssertEqual(RememberedAccount.read(from: defaults), [withBackup])
+    let listed = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(XCTUnwrap(RememberedAccount.json([withBackup])).utf8))
+        as? [[String: Any]])
+    XCTAssertEqual(listed[0]["passkeys"] as? [NSDictionary], [
+      ["credentialId": "c1"], ["credentialId": "c2", "backup": true],
+    ])
     RememberedAccount.write([], to: defaults)
     XCTAssertEqual(RememberedAccount.read(from: defaults), [])
     defaults.set("{}", forKey: "money.zk.wallet.remembered-accounts")

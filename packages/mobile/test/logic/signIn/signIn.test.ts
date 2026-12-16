@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { WalletAccount, WalletState } from "../../../src/logic/engineClient/engineClient.ts"
 import {
+  accountPasskeys,
   afterPost,
   afterSignIn,
   asked,
@@ -12,6 +13,7 @@ import {
   OPENING_MS,
   registeredTag,
   rememberedTag,
+  rememberedWith,
   settle,
   stoppedAsking,
   unlocked,
@@ -72,6 +74,48 @@ test("the app answers the ask for a @tag with a remembered one only for that acc
     undefined,
   )
   assert.equal(rememberedTag(asks, IDLE, remembered), undefined)
+})
+
+test("the app answers the ask for a @tag for any passkey the remembered account lists", () => {
+  const backup = { credentialId: "backup", backup: true } as const
+  const remembered = [
+    { tag: "maya", credentialId: "signup", passkeys: [{ credentialId: "signup" }, backup] },
+  ]
+  const asks = { step: "needsTag", since: 7 } as const
+  assert.equal(rememberedTag(asks, asking(7, "backup"), remembered), "maya")
+})
+
+test("a remembered account offers the passkey that last logged in first, then the others it lists", () => {
+  const signup = { credentialId: "signup" }
+  const backup = { credentialId: "backup", backup: true } as const
+  assert.deepEqual(accountPasskeys({ credentialId: "signup" }), [signup])
+  assert.deepEqual(accountPasskeys({ credentialId: "backup", passkeys: [signup, backup] }), [
+    backup,
+    signup,
+  ])
+  assert.deepEqual(accountPasskeys({ credentialId: "signup", passkeys: [signup, backup] }), [
+    signup,
+    backup,
+  ])
+  // A list read before the last log-in's passkey was added still offers that passkey.
+  assert.deepEqual(accountPasskeys({ credentialId: "new", passkeys: [signup] }), [
+    { credentialId: "new" },
+    signup,
+  ])
+})
+
+test("a passkey's id finds the remembered account that lists it", () => {
+  const maya = {
+    tag: "maya",
+    credentialId: "signup",
+    passkeys: [{ credentialId: "signup" }, { credentialId: "backup", backup: true as const }],
+  }
+  const leo = { tag: "leo", credentialId: "leo" }
+  assert.equal(rememberedWith([leo, maya], "backup"), maya)
+  assert.equal(rememberedWith([leo, maya], "signup"), maya)
+  assert.equal(rememberedWith([leo, maya], "leo"), leo)
+  assert.equal(rememberedWith([leo, maya], "other"), undefined)
+  assert.equal(rememberedWith([leo, maya], undefined), undefined)
 })
 
 test("the phone hears a new account's @tag registered once the page says so and has read its balance", () => {

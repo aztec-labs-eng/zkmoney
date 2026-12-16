@@ -122,8 +122,10 @@ export type * from "./protocol/withdraw"
  * Version 44 adds the app's `unverified` passkey refusal, when iOS has not verified the passkey
  * domain for the app, and `reportPasskeyUnverified`, which counts a sign-in it refused.
  * Version 45 adds a new passkey's `transports`, which tell a sign-up's passkey on a security key.
+ * Version 46 adds the account's `passkeys` to a sign-in's and a reopen's reply, so the phone
+ * remembers each passkey of the account, not only the one that logged in.
  */
-export type ProtocolVersion = 45
+export type ProtocolVersion = 46
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
