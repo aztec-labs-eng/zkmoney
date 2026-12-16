@@ -1,3 +1,4 @@
+import { receive } from "./receive.copy"
 import { mountTabs } from "./tabs"
 
 const ACTIVATE_KEYS = [
@@ -162,7 +163,12 @@ export function mountReceive(root: HTMLElement, reduceMotion: boolean) {
       cell.amount.classList.toggle("is-unpaid", !on)
     }
     const show = (n: number) => {
-      count.textContent = n === rows.length ? "Everyone's paid" : `${n} of ${rows.length} paid`
+      count.textContent =
+        n === rows.length
+          ? receive.split.everyonePaid
+          : receive.split.paidCount
+              .replace("{n}", String(n))
+              .replace("{total}", String(rows.length))
       count.classList.toggle("is-complete", n === rows.length)
       sum.textContent = `$${n * shareValue} of $${total}`
       fill.style.width = `${n * (100 / rows.length)}%`
@@ -252,7 +258,7 @@ export function mountReceive(root: HTMLElement, reduceMotion: boolean) {
       reset() {
         draw()
         pop(toast, false)
-        status.textContent = "Not paid yet"
+        status.textContent = receive.work.notPaid
         status.classList.add("is-wait")
         trail.style.transition = "none"
         trail.style.strokeDashoffset = String(length)

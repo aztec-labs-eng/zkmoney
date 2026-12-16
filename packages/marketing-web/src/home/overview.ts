@@ -139,6 +139,8 @@ function translateOf(el: HTMLElement) {
 /** The flow card's headline types between adding and sending while the card mirrors: the network
  * pills and the balance trade sides, the connectors flip, and particles sweep along them. The
  * markup is the resting "Add money from" state, so the section reads complete without the script. */
+import { overview } from "./overview.copy"
+
 export function mountOverview(root: HTMLElement, reduceMotion: boolean) {
   const flow = root.querySelector<HTMLElement>("[data-overview-flow]")
   if (!flow || reduceMotion || !("IntersectionObserver" in window)) return
@@ -318,7 +320,7 @@ export function mountOverview(root: HTMLElement, reduceMotion: boolean) {
 
   const setPhase = (next: boolean) => {
     out = next
-    typeTo(out ? "Send money to" : "Add money from")
+    typeTo(out ? overview.titleAlt : overview.titleA)
     for (const svg of svgs) {
       svg.classList.add("is-fading")
       window.setTimeout(() => svg.classList.toggle("is-flipped", out), 300)

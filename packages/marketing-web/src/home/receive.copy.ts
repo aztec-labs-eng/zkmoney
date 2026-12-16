@@ -34,6 +34,8 @@ export const receive = {
     name: "Team dinner",
     summary: "$120 split 4 ways",
     count: "3 of 4 paid",
+    paidCount: "{n} of {total} paid",
+    everyonePaid: "Everyone’s paid",
     sum: "$90 of $120",
     share: "$30",
     you: { initial: "H", name: "You", note: "@hodlpanda.zk.money" },
@@ -51,6 +53,7 @@ export const receive = {
     address: "New address",
     addressValue: "0x3b7e…91fd",
     status: "Paid",
+    notPaid: "Not paid yet",
     toast: "Received $500 from 0x8f3a…c21b",
   },
 } as const

@@ -41,5 +41,7 @@ export const send = {
     eth: "Ethereum wallet",
     ethText: "Public on the blockchain",
     receive: "Receive",
+    received: "Received",
+    creating: "Creating your paylink…",
   },
 } as const
