@@ -246,7 +246,7 @@ describe("upsertL1WalletContacts", () => {
     })
     const [next, applied] = upsertL1WalletContacts(
       book,
-      [input(L1), input(REPLACED), input(TOMB_REPLACED)],
+      [L1, REPLACED, TOMB_REPLACED].map(input),
       100,
       ids(book),
     )
