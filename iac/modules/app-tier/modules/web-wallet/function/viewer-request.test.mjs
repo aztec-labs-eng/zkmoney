@@ -403,8 +403,10 @@ test("metrics and screening: only the three exact POST paths on the wallet alias
   }
 })
 
-test("prices: a GET under /svc/prices/ on the wallet alias bypasses basic auth, and nothing else there does", async () => {
+test("prices: a GET under /svc/prices/ or /svc/market/ on the wallet alias bypasses basic auth, and nothing else there does", async () => {
   const handler = load({ "basic-auth": CREDENTIAL })
+  const market = "/svc/market/v2/cryptocurrency/quotes/latest"
+  assert.equal((await handler(request(CANONICAL, market))).uri, market)
   const path = "/svc/prices/chart/ethereum:0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
   const out = await handler(request(CANONICAL, path))
   assert.equal(out.uri, path)
@@ -416,7 +418,7 @@ test("prices: a GET under /svc/prices/ on the wallet alias bypasses basic auth, 
   for (const host of ["wallet-pr-12.staging.zk.money", "d123.cloudfront.net", undefined]) {
     assert.equal((await handler(request(host, path))).statusCode, 401, String(host))
   }
-  for (const other of ["/svc/prices", "/svc/pricesx/chart", "/svc/usage/events", "/svc/predicate/v2/attestation"]) {
+  for (const other of ["/svc/prices", "/svc/pricesx/chart", "/svc/market", "/svc/usage/events", "/svc/predicate/v2/attestation"]) {
     assert.equal((await handler(request(CANONICAL, other))).statusCode, 401, other)
   }
 })

@@ -5,6 +5,7 @@
  * scheduled-deploy.yml runs it after the wallet deploys.
  */
 
+import { readFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 import { postToChannel, slackEscape } from "./ci-linear.mjs"
 
@@ -71,16 +72,27 @@ function counts(items) {
 /**
  * The Slack message for a deploy of target by run, or null when it shipped nothing new. previous is
  * the head commit of the workflow's last successful run, or null when there is none, and commits are
- * the commits from previous to the run's head.
+ * the commits from previous to the run's head. It ends with a link to the target's wallet.
  */
-export function digest({ repoUrl, target, run, previous, commits, maxLines = MAX_LINES }) {
+export function digest({
+  repoUrl,
+  walletUrl,
+  target,
+  run,
+  previous,
+  commits,
+  maxLines = MAX_LINES,
+}) {
   const head = run.head_sha
+  const checkOut = `Check out the changes at <${walletUrl}>`
   const attempt = run.run_attempt > 1 ? `, attempt ${run.run_attempt}` : ""
   const when = `${EVENTS[run.event] ?? run.event} run, ${utc(run.run_started_at)}${attempt}`
   if (previous === null) {
     return [
       `*${link(run.html_url, `zk.money ${target} deploy — deployed ${short(head)}`)}*`,
       `\`${short(head)}\` · ${when} · no earlier successful run to compare with`,
+      "",
+      checkOut,
     ].join("\n")
   }
   const items = firstParentLine(commits, head).map(entry)
@@ -112,6 +124,7 @@ export function digest({ repoUrl, target, run, previous, commits, maxLines = MAX
   if (shown < items.length) {
     lines.push("", `…and ${items.length - shown} more in the ${link(compare, "compare view")}`)
   }
+  lines.push("", checkOut)
   return lines.join("\n")
 }
 
@@ -142,6 +155,12 @@ export async function shipped(get, repo, runId) {
   return { run, previous, commits }
 }
 
+/** A target's wallet, at the host iac/modules/app-tier/web-wallet.tf gives it: wallet.<domain>. */
+function walletUrl(target) {
+  const { domain } = JSON.parse(readFileSync(`targets/${target}.json`, "utf8"))
+  return `https://wallet.${domain}`
+}
+
 async function githubGet(env, path) {
   const response = await fetch(`${env.GITHUB_API_URL}${path}`, {
     headers: {
@@ -164,7 +183,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       env.GITHUB_RUN_ID,
     )
     const repoUrl = `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}`
-    const text = digest({ repoUrl, target: env.TARGET, run, previous, commits })
+    const text = digest({
+      repoUrl,
+      walletUrl: walletUrl(env.TARGET),
+      target: env.TARGET,
+      run,
+      previous,
+      commits,
+    })
     if (text === null) console.log("deploy-digest: nothing new since the last successful deploy")
     else await postToChannel(env, env.DIGEST_CHANNEL, text)
   } catch (error) {
