@@ -1,32 +1,94 @@
 import { useNavigate } from "react-router-dom"
-import { Section, SectionHeader } from "@obsidion/web-ds"
-import type { SpotAsset } from "@obsidion/front-core"
+import { ActivityFeedGroup, ActivityFeedRow, Section, SectionHeader } from "@obsidion/web-ds"
+import { UNREAD, type InvestLineFigures } from "@obsidion/front-core"
 import { NO_FILTERS, selectActivity } from "@obsidion/wallet-features/flows/activity/activityView"
+import {
+  selectAssetActivity,
+  type AssetActivityRow,
+} from "@obsidion/wallet-features/flows/invest/assetActivity"
+import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
+import { formatTimeLabel, rowDateLabel } from "@obsidion/wallet-features/dateLabels"
 import { useStore } from "@obsidion/front-core/react"
 import copy from "@obsidion/wallet-features/activity/AssetActivity/AssetActivity.copy"
+import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { ACTIVITY_PATH } from "../../shell/navPaths"
 import { useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
-import { ActivityFeedEntry } from "../ActivityFeedEntry/ActivityFeedEntry"
-import { useVaultFaces } from "../../savings/vaultFaces"
-import styles from "./AssetActivity.module.css"
+import { useRowBehavior } from "../ActivityRow/ActivityRow"
 
 /** The rows the preview shows before View all. */
 const PREVIEW_ROWS = 3
 
+const ICON = { deposit: "arrow-down-line", withdraw: "arrow-right-up-line" } as const
+
+/** One row of the asset's activity: its detail opens on a press. */
+function AssetActivityEntry({
+  row,
+  symbol,
+  now,
+}: {
+  row: AssetActivityRow
+  symbol: string
+  now: number
+}) {
+  const { open } = useRowBehavior(row.item)
+  const { kind, status, arriving } = row
+  const subtitle = arriving
+    ? arriving.at === undefined
+      ? copy.arrivingSoon
+      : fmt(copy.arriving, { time: formatTimeLabel(arriving.at) })
+    : rowDateLabel(row.ts, now)
+  return (
+    <ActivityFeedRow
+      title={copy.kind[kind]}
+      subtitle={subtitle}
+      amount={`${row.sign}${row.figure} ${symbol}`}
+      amountTone={
+        status === "pending"
+          ? "muted"
+          : status === "failed"
+          ? "failed"
+          : kind === "deposit"
+          ? "in"
+          : "out"
+      }
+      amountDetail={row.usd}
+      icon={ICON[kind]}
+      tone={kind === "deposit" ? "in" : "out"}
+      badge={status === "pending" ? "progress" : undefined}
+      badgeLabel={status === "pending" ? copy.inProgress : undefined}
+      onClick={open}
+      ariaLabel={`${copy.kind[kind]}, ${subtitle}`}
+      testId="asset-activity-row"
+    />
+  )
+}
+
 /**
- * An investing asset's newest activity, with View all opening Activity filtered to it. Shows
- * nothing once the feed is read and holds no row of the asset.
+ * An investing asset's newest activity as one card, what still runs first, with View all opening
+ * Activity filtered to it. Shows nothing once the feed is read and holds no row of the asset.
  */
-export function AssetActivity({ asset }: { asset: Pick<SpotAsset, "id" | "held"> }) {
+export function AssetActivity({ line }: { line: InvestLineFigures }) {
   const navigate = useNavigate()
   const { page } = useSession()
   const { feed } = useActivityHost()
-  const vaultNames = useVaultFaces()
   const now = useStore(page.wallClock)
-  const rows = selectActivity(feed, feed.items, { ...NO_FILTERS, asset: asset.id }, now, [
+  const { asset } = line
+  const symbol = assetSymbol(page.config.investCopy, asset.id)
+  const items = selectActivity(feed, feed.items, { ...NO_FILTERS, asset: asset.id }, now, [
     asset,
   ]).items
+  // The slot grid times a deposit on its way: read only while one is.
+  const coming = items.some((item) => item.kind === "deposit" && item.pending)
+  const grid = useStore(coming ? page.slotGrid : UNREAD)
+  const rows = selectAssetActivity({
+    items,
+    asset,
+    price: line.price,
+    grid: grid.status === "ready" ? grid.value : undefined,
+    now,
+    limit: PREVIEW_ROWS,
+  })
   if (feed.hydrated && rows.length === 0) return null
   return (
     <Section>
@@ -41,15 +103,13 @@ export function AssetActivity({ asset }: { asset: Pick<SpotAsset, "id" | "held">
             : undefined
         }
       />
-      <div className={styles.rows}>
-        {rows.slice(0, PREVIEW_ROWS).map((item) => (
-          <ActivityFeedEntry
-            key={item.id}
-            item={item}
-            source={{ vaults: vaultNames, config: page.config, ensNames: page.chain.ensName }}
-          />
-        ))}
-      </div>
+      {rows.length > 0 && (
+        <ActivityFeedGroup testId="asset-activity">
+          {rows.map((row) => (
+            <AssetActivityEntry key={row.item.id} row={row} symbol={symbol} now={now} />
+          ))}
+        </ActivityFeedGroup>
+      )}
     </Section>
   )
 }

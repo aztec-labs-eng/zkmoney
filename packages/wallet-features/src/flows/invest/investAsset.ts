@@ -39,6 +39,16 @@ export interface AssetArriving {
   since: number
 }
 
+/** `atomic` of a token with `from` decimals, in an asset's `to` decimals. */
+export const rescale = (atomic: bigint, from: number, to: number): bigint =>
+  to >= from ? atomic * 10n ** BigInt(to - from) : atomic / 10n ** BigInt(from - to)
+
+/** What a deposit pays, in its asset's base units. */
+export const depositUnits = (
+  { amountAtomic, tokenDecimals }: Pick<SipaDeposit, "amountAtomic" | "tokenDecimals">,
+  decimals: number,
+): bigint => rescale(BigInt(amountAtomic), tokenDecimals ?? decimals, decimals)
+
 /** The deposits still on their way that settle in `asset`; undefined when none is. */
 export function selectArriving(
   records: readonly SipaDeposit[],
@@ -49,11 +59,8 @@ export function selectArriving(
   for (const record of records) {
     if (isSettledSipaPhase(record.phase)) continue
     if (!same(depositSettlesIn(record), asset.held.underlying)) continue
-    const { amountAtomic, tokenDecimals = asset.decimals, startTime } = record
-    const shift = asset.decimals - tokenDecimals
-    const atomic = BigInt(amountAtomic)
-    units += shift >= 0 ? atomic * 10n ** BigInt(shift) : atomic / 10n ** BigInt(-shift)
-    since = Math.min(since, startTime)
+    units += depositUnits(record, asset.decimals)
+    since = Math.min(since, record.startTime)
   }
   return since === Infinity ? undefined : { units, since }
 }
