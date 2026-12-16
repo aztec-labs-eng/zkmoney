@@ -100,7 +100,7 @@ import { SendSheet } from "../SendSheet/SendSheet"
 import { L1WalletScreen } from "../L1WalletScreen/L1WalletScreen"
 import { WithdrawScreen } from "../WithdrawScreen/WithdrawScreen"
 import { NotificationsScreen } from "../NotificationsScreen/NotificationsScreen"
-import { SettingsScreen } from "../SettingsScreen/SettingsScreen"
+import { SettingsScreen, type CheckPace } from "../SettingsScreen/SettingsScreen"
 import { AccountProtectionScreen } from "../AccountProtectionScreen/AccountProtectionScreen"
 import { SetupCard, TagReadyCard } from "../SetupCard/SetupCard"
 import { SavingsMoveSheet } from "../SavingsMoveSheet/SavingsMoveSheet"
@@ -135,6 +135,8 @@ interface Props {
   demo: { open(): void; leave(): void }
   /** Whether the phone shows a payment while the person is away, for Settings' switch. */
   showingWork?: ShowingWork
+  /** How often the phone checks for payments while the app is away, for Settings. */
+  checkPace?: CheckPace
   /** How far a proving payment has likely come, for the payment notice. None, a spinner. */
   paymentProgress?(payment: EnginePayment, now: number): number | undefined
   /**
@@ -197,6 +199,7 @@ export function Root({
   demo,
   askEarly,
   showingWork,
+  checkPace,
   paymentProgress,
 }: Props) {
   const state = useSyncExternalStore(engine.subscribe, engine.getState)
@@ -1325,6 +1328,7 @@ export function Root({
                   protection={keys}
                   onProtection={() => open("protection")}
                   showingWork={showingWork}
+                  checkPace={checkPace}
                   network={state?.network}
                   app={app}
                   pageBuild={state?.build}
