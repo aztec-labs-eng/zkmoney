@@ -166,7 +166,12 @@ export function mountOverview(root: HTMLElement, reduceMotion: boolean) {
     caret = document.createElement("span")
     caret.className = "overview__caret"
     caret.setAttribute("aria-hidden", "true")
-    heading.replaceChildren(verb, caret, document.createElement("br"), document.createTextNode(lines[1] ?? ""))
+    heading.replaceChildren(
+      verb,
+      caret,
+      document.createElement("br"),
+      document.createTextNode(lines[1] ?? ""),
+    )
   }
 
   let typing = 0
@@ -276,7 +281,9 @@ export function mountOverview(root: HTMLElement, reduceMotion: boolean) {
   let focused = false
 
   const plan = (first: boolean) => {
-    spawnAt = networks.map((_, i) => (first ? FIRST_SPAWN : LATER_SPAWN) + i * 0.18 + Math.random() * 0.5)
+    spawnAt = networks.map(
+      (_, i) => (first ? FIRST_SPAWN : LATER_SPAWN) + i * 0.18 + Math.random() * 0.5,
+    )
   }
 
   const burst = (x: number, y: number, glyphs: number) => {
@@ -322,10 +329,13 @@ export function mountOverview(root: HTMLElement, reduceMotion: boolean) {
 
   const frame = () => {
     const now = performance.now()
-    const dt = Math.min(0.05, Math.max(0, (now - last) / 1000))
+    const elapsed = Math.max(0, (now - last) / 1000)
+    // Particles keep a small step so they never jump. The phase follows the wall clock, so the
+    // headline still flips on time when the browser drops frames.
+    const dt = Math.min(0.05, elapsed)
     last = now
     clock += dt
-    phaseT += dt
+    phaseT += elapsed
     if (!paths) sample()
     if (phaseT * 1000 >= PHASE_MS) {
       phaseT = 0
