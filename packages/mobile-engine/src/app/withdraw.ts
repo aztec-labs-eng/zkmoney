@@ -196,10 +196,14 @@ export async function quoteWithdrawal(
   // Under the withdrawal's own fee and relayer tip nothing reaches the escrow, so probe above them
   // to price the escrow tip and Across fee, as the web's withdraw quote does.
   const fixedFee = routeFee(0n, plain).floorAtomic
-  const probe = atomic <= fixedFee
-  const answer = await deps.bridge
-    .bridgeOutQuote(probe ? { ...ask, amount: fixedFee + BRIDGE_FLOOR_PROBE } : ask)
-    .read()
+  const read = (amount: bigint) => deps.bridge.bridgeOutQuote({ ...ask, amount }).read()
+  let probe = atomic <= fixedFee
+  // Across refuses too small an amount without naming its least, so the probe prices it.
+  const answer = await read(probe ? fixedFee + BRIDGE_FLOOR_PROBE : atomic).catch((e: unknown) => {
+    if (!(e instanceof WalletError && e.code === "bridge.belowFee")) throw e
+    probe = true
+    return read(fixedFee + BRIDGE_FLOOR_PROBE)
+  })
   if (probe || !answer.quote) {
     return {
       valid: true,

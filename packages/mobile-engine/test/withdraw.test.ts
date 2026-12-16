@@ -1,4 +1,5 @@
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import {
   memoryStore,
   passThroughScreener,
@@ -483,6 +484,31 @@ describe("a withdrawal to another chain", () => {
       valid: true,
       firstTime: true,
       minimum: expectedMinimum.toString(),
+    })
+  })
+
+  it("probes for the least when Across refuses the amount, counting Across's least deposit", async () => {
+    const fixedFee = 1n + WITHDRAW_RELAYER_TIP
+    const probeAmount = fixedFee + 100n * 10n ** 18n
+    const { deps, asked } = page((ask) => {
+      if (ask.amount !== probeAmount) throw new WalletError("bridge.belowFee", "too low")
+      return {
+        quote: {
+          withdrawalFee: 1n,
+          proverTip: 0n,
+          tip: { relayerTip: 1n },
+          acrossFee: 10_000n,
+          minDeposit: 500_200n,
+          minReceived: 99_000_000n,
+        },
+      } as never
+    })
+    const quote = await quoteWithdrawal(deps, { address: ADDRESS, chainId: BASE, amount: "1" })
+    expect(asked.map((ask) => ask.amount)).toEqual([10n ** 18n, probeAmount])
+    expect(quote).toEqual({
+      valid: true,
+      firstTime: true,
+      minimum: (fixedFee + 1n + 500_200n * 10n ** 12n).toString(),
     })
   })
 
