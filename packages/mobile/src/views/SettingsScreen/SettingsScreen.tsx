@@ -1,6 +1,6 @@
 import { Linking, Platform, StyleSheet, View } from "react-native"
 import { Avatar, ScreenHeader, SettingsGroup, size, space, Text } from "@obsidion/mobile-ds"
-import { useSyncExternalStore, type ReactNode } from "react"
+import { useState, useSyncExternalStore, type ReactNode } from "react"
 import type { AppearanceChoice, ThemeChoice } from "../../logic/appearance/appearance"
 import type { UnlockMethod } from "../../logic/engineClient/engineClient"
 import { PRIVACY_URL, TERMS_URL } from "../../logic/legal/legal"
@@ -13,11 +13,20 @@ const X_URL = "https://x.com/zk_money"
 
 const THEMES: readonly ThemeChoice[] = ["system", "light", "dark"]
 
+/** How often, in minutes, the background check for payments may run. */
+const CHECK_EVERY = [20, 60, 180] as const
+
+/** The native module's background check interval. */
+export interface CheckPace {
+  checkEvery(): number
+  setCheckEvery(minutes: number): void
+}
+
 /**
  * Settings: the account's @tag, then the look, whether the phone shows a payment while the person is
- * away, Hide balance, the usage data the phone shares and whether Face ID or a fingerprint opens the
- * wallet, and what the app and the network are, with the web's links, the Terms and the Privacy
- * Policy.
+ * away and how often the phone checks for payments then, Hide balance, the usage data the phone
+ * shares and whether Face ID or a fingerprint opens the wallet, and what the app and the network
+ * are, with the web's links, the Terms and the Privacy Policy.
  */
 export function SettingsScreen({
   tag,
@@ -32,6 +41,7 @@ export function SettingsScreen({
   onUnlock,
   multiPasskey,
   showingWork,
+  checkPace,
   network,
   app,
   pageBuild,
@@ -57,6 +67,8 @@ export function SettingsScreen({
   multiPasskey: boolean
   /** Whether the phone shows a payment while the person is away, which only its settings change. */
   showingWork?: ShowingWork
+  /** How often the phone checks for payments while the app is away. Absent: no choice shows. */
+  checkPace?: CheckPace
   /** The network the wallet page runs on, once it has said. */
   network?: string
   /** The app's version and build number. */
@@ -88,7 +100,12 @@ export function SettingsScreen({
           }))}
         />
       </Section>
-      {showingWork && <ShowingWorkSection showingWork={showingWork} platform={platform} />}
+      {(showingWork || checkPace) && (
+        <Section label={copy.notifications}>
+          {showingWork && <ShowingWorkSwitch showingWork={showingWork} platform={platform} />}
+          {checkPace && <CheckEveryGroup pace={checkPace} />}
+        </Section>
+      )}
       <Section label={copy.privacy}>
         <SettingsGroup
           rows={[
@@ -138,7 +155,7 @@ export function SettingsScreen({
 }
 
 /** Whether the phone shows a payment while the person is away, on a phone that can say. */
-function ShowingWorkSection({
+function ShowingWorkSwitch({
   showingWork,
   platform,
 }: {
@@ -147,7 +164,7 @@ function ShowingWorkSection({
 }) {
   const shown = useSyncExternalStore(showingWork.subscribe, showingWork.get)
   return (
-    <Section label={copy.notifications}>
+    <>
       <SettingsGroup
         rows={[
           {
@@ -161,7 +178,31 @@ function ShowingWorkSection({
       <Text variant="caption" tone="secondary">
         {copy.showingWorkNote[platform]}
       </Text>
-    </Section>
+    </>
+  )
+}
+
+/** How often the phone checks for payments while the app is away. */
+function CheckEveryGroup({ pace }: { pace: CheckPace }) {
+  const [every, setEvery] = useState(() => pace.checkEvery())
+  return (
+    <>
+      <SettingsGroup
+        title={copy.checkEvery}
+        rows={CHECK_EVERY.map((minutes) => ({
+          kind: "choice",
+          label: copy.checkEveryChoices[minutes],
+          checked: every === minutes,
+          onPress: () => {
+            pace.setCheckEvery(minutes)
+            setEvery(minutes)
+          },
+        }))}
+      />
+      <Text variant="caption" tone="secondary">
+        {copy.checkEveryNote}
+      </Text>
+    </>
   )
 }
 
