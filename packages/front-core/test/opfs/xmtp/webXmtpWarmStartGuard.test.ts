@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest"
-import { deriveBootstrapKey } from "../../../src/headless"
+import { deriveBootstrapKey } from "../../../src/oxide/oxideAccountKeys"
 import {
   BACKEND,
   BOOTSTRAP_ADDRESS,

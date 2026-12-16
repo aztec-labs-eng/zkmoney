@@ -1,13 +1,9 @@
 import { afterEach, beforeEach, expect, vi } from "vitest"
-import {
-  createClock,
-  createXmtpInbox,
-  deriveBootstrapKey,
-  memoryBackend,
-  openDatabase,
-  type FieldLike,
-  type XmtpInbox,
-} from "../../src/headless"
+import { createXmtpInbox, type XmtpInbox } from "../../src/engine/messaging/xmtpInbox"
+import { createClock } from "../../src/engine/store/clock"
+import { openDatabase } from "../../src/engine/store/database"
+import { memoryBackend } from "../../src/engine/store/memoryBackend"
+import { deriveBootstrapKey, type FieldLike } from "../../src/oxide/oxideAccountKeys"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 
 /**
@@ -168,7 +164,8 @@ export async function createThroughBackoff(inbox: XmtpInbox, signal?: AbortSigna
   vi.useFakeTimers()
   try {
     const pending = createWith(inbox, MSK, signal)
-    pending.catch(() => {})
+    // Marks the rejection handled while the timers run; awaiting `pending` still throws it.
+    void Promise.allSettled([pending])
     await vi.runAllTimersAsync()
     return await pending
   } finally {
@@ -186,7 +183,9 @@ export function expectNoCapCheck() {
 export function useFakeSdk() {
   beforeEach(() => {
     resetSdk()
-    vi.spyOn(console, "warn").mockImplementation(() => {})
+    vi.spyOn(console, "warn")
+      .mockClear()
+      .mockImplementation(() => {})
   })
   afterEach(() => {
     vi.restoreAllMocks()
