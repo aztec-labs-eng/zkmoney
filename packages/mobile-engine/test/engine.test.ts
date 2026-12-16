@@ -1024,6 +1024,24 @@ describe("engine kept account", () => {
     expect(asked).toEqual([["keep", KEPT], "forget"])
     expect(page.reloads()).toBe(1)
   })
+
+  it("a sign-out deletes the data whatever a key's add says, in a page built without the multi-passkey flow", async () => {
+    const { keeper, asked } = keeping()
+    const removeData = async () => void asked.push("removeData")
+    const page = (open = running(
+      holding(account({ adding: memoryStore(true).readonly })),
+      removeData,
+      NONE_SET,
+      false,
+      keeper,
+      { ...BROWSER, multiPasskey: false },
+    ))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("signOut")).toEqual({ ok: true, value: null })
+    expect(asked).toEqual([["keep", KEPT], "forget", "removeData"])
+    expect(page.reloads()).toBe(1)
+  })
 })
 
 describe("engine sign-in of a new account whose @tag still registers", () => {
@@ -2144,6 +2162,24 @@ describe("engine payments", () => {
     await page.request("signIn", SIGN_IN)
     expect(await page.request(kind, PAYMENT)).toMatchObject({ ok: false, failure: { code } })
     expect(await page.request("send", PAYMENT)).toMatchObject({ ok: true })
+  })
+
+  it("holds no payment for a key's add in a page built without the multi-passkey flow", async () => {
+    const held = account({
+      moving: memoryStore(true).readonly,
+      switching: memoryStore(true).readonly,
+    })
+    const page = (open = running(holding(held), undefined, undefined, false, undefined, {
+      ...BROWSER,
+      multiPasskey: false,
+    }))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(page.states.at(-1)?.account?.moving).toBeUndefined()
+    expect(await page.request("send", PAYMENT)).toMatchObject({ ok: true })
+    expect(await page.request("createPaylink", '{"amount":"5"}')).toMatchObject({ ok: true })
+    const move = { direction: "out", amount: "21" }
+    expect(await page.request("moveSavings", JSON.stringify(move))).toMatchObject({ ok: true })
   })
 
   it("says the account's @tag is registering until its registration lands", async () => {
