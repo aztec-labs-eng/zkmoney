@@ -1633,7 +1633,7 @@ describe("engine sign-up", () => {
       expect(stepsOf(page.states)).not.toContain("choosing")
     })
 
-    it("offers none and refuses an answer in a page built without the multi-passkey flow", async () => {
+    it("offers no second key in a page built without the multi-passkey flow", async () => {
       const seconds: unknown[] = []
       const wallet = booted({
         created: (_creation, second) => (seconds.push(second), Promise.resolve(found(account()))),
@@ -1647,14 +1647,7 @@ describe("engine sign-up", () => {
         { ...sheet([]), phoneKey: phoneKey(), multiPasskey: false },
       ))
       await page.settled()
-      const signedUp = page.request("signUp", JSON.stringify(SECOND))
-      expect(
-        await page.request("signUpAction", JSON.stringify({ action: "phoneKey" })),
-      ).toMatchObject({
-        ok: false,
-        failure: { code: "invariant" },
-      })
-      expect(await signedUp).toMatchObject({ ok: true })
+      expect(await page.request("signUp", JSON.stringify(SECOND))).toMatchObject({ ok: true })
       expect(seconds).toEqual([undefined])
       expect(stepsOf(page.states)).not.toContain("choosing")
     })

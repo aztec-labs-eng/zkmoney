@@ -215,8 +215,8 @@ export interface EngineDeps {
   /** A new passkey for `name` over `ceremony`, under the build's domain (`passkeyCreation.ts`). */
   createPasskey(ceremony: PasskeyCeremony, name: string): Promise<PasskeyCreation>
   /**
-   * The build offers the multi-passkey flow. Without it a sign-up offers no second key, as in a
-   * page built for production's passkeys (`config.ts`).
+   * The build offers the multi-passkey flow. Without it a sign-up offers no second key and the page
+   * refuses the flow's requests, as a page built for production's passkeys does (`config.ts`).
    */
   multiPasskey?: boolean
   /** The app's phone key, which a sign-up may add as its second key. A plain browser has none. */
@@ -849,6 +849,10 @@ export function createEngine(deps: EngineDeps): Engine {
         adding: boolean
       }
     | undefined
+  /** Refuses a request of the multi-passkey flow in a page built without it. */
+  const multiPasskeyOnly = () => {
+    if (!deps.multiPasskey) throw new WalletError("invariant", "the page has no multi-passkey flow")
+  }
   /**
    * Whether this phone may make a phone key: it holds none, or one that signs no more. Another
    * account may list a key that still signs, and the phone keeps one key.
@@ -1033,6 +1037,7 @@ export function createEngine(deps: EngineDeps): Engine {
     signUp: (params) =>
       signUp(deps.ceremony, deps.multiPasskey === true && params?.secondKey === true),
     async signUpAction(choice) {
+      multiPasskeyOnly()
       const waiting = choosing
       if (!waiting) throw new WalletError("invariant", "no sign-up waits for a second key")
       if (waiting.adding) throw new WalletError("operation.running", "a phone key is being made")
