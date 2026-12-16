@@ -44,7 +44,7 @@ export const copy = {
     end: ".",
   },
   confirm: { in: "Add to Savings", out: "Move to Wallet" },
-  /** Under the passkey's title while the move asks for it, and Wallet's notice while it runs. */
+  /** Under the passkey's title while the move asks for it, and the payment notice while it runs. */
   what: { in: "Adding {amount} to Savings", out: "Moving {amount} to Wallet" },
   /** Under the passkey while it asks. */
   lands: {

@@ -29,7 +29,10 @@ interface Props {
   /** The figures show as dots, as the web wallet's eye hides them. */
   hidden: boolean
   onHide(hidden: boolean): void
-  /** Under Receive and Send: where the way in stands, then a new account's setup card. */
+  /**
+   * Under Receive and Send: where the way in stands, then a new account's setup card and a
+   * payment's notice.
+   */
   notice?: ReactNode
   /** Receive opens once the account does. */
   receive: boolean
@@ -57,7 +60,8 @@ export function accountsHead(
 
 /**
  * The Accounts page, the tab bar's first: what every account holds together, Receive and Send, a
- * new account's setup card, and the accounts, each with its figure, which opens its tab.
+ * new account's setup card and a payment's notice, and the accounts, each with its figure, which
+ * opens its tab.
  */
 export function AccountsScreen({
   account,

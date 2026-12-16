@@ -120,6 +120,7 @@ for (const [pageHostname, passkeyRpId, passkeyHostname] of [
       assert.deepEqual(hosted.proxies, {
         "/svc/predicate": `https://${pageHostname}/svc/predicate`,
         "/svc/prices": `https://${pageHostname}/svc/prices`,
+        "/svc/market": `https://${pageHostname}/svc/market`,
       })
 
       fs.writeFileSync(

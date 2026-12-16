@@ -10,6 +10,8 @@ export const ABOUT_THIS_WAIT = "About this wait"
 
 export const LIMIT_TITLE = "Maximum per payment"
 export const LIMIT_ROW = { send: "Per send", deposit: "Per deposit", withdrawal: "Per withdrawal" }
+export const assetDepositRow = (symbol: string) => `Per ${symbol} deposit`
+export const assetWithdrawalRow = (symbol: string) => `Per ${symbol} withdrawal`
 
 export const LIMIT_NOTE = "No daily limit or total balance limit."
 

@@ -91,6 +91,7 @@ vi.mock("../../../src/session/session", async (importOriginal) => {
     rows: [],
     links: [],
     oldVersionWithdrawals: [],
+    bugReports: [],
     rotations: [],
     deposits: { records: [], loaded: true, failed: false },
     withdrawals: { records: [], hydrated: true },
@@ -222,8 +223,12 @@ vi.mock("../../../src/session/session", async (importOriginal) => {
     balanceStore: stored.balances,
     rotationMarks,
     registrations,
-    // The bug report sheet reads the usage data consent.
+    // The bug report sheet reads the usage data consent, and saves the report it sends.
     device: core.memoryStore({ analyticsConsent: false }).readonly,
+    bugReports: core.createBugReports({
+      db: core.openDatabase(core.memoryBackend()),
+      now: () => Date.now(),
+    }),
     savingsLine: { get: () => h.savings, subscribe: () => () => {} },
     // A Query entry: the views see it unread, and the boot choice reads it.
     metadataRecordState: () => ({

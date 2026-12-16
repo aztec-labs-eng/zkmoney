@@ -32,6 +32,7 @@ const sources = (
   rows: [],
   links: [],
   oldVersionWithdrawals: [],
+  bugReports: [],
   bridgeIns: { records: [], hydrated: true },
   deposits: { records: [], hydrated: true },
   withdrawals: { records: [], hydrated: true },
