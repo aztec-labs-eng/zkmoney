@@ -83,33 +83,36 @@ describe.runIf(env !== undefined)("card flow driven by the wallet code (local ne
       if (!env) return
       const msk = Fr.fromString(env.accountSecret)
       const pk = passkey(env.origin, env.rpId)
-      const session = openCardSession({
-        apiUrl: env.cardApiUrl,
-        fetch: ((url: string, init?: RequestInit) =>
-          fetch(url, {
-            ...init,
-            headers: { ...(init?.headers as Record<string, string>), origin: env.origin },
-          })) as typeof fetch,
-        now: () => Date.now(),
-        account: () => env.account,
-        secretKey: async () => new Uint8Array(msk.toBuffer()),
-        passkey: async () => pk,
-        accountInstance: async () => {
-          const { x, y } = await pk.publicKey()
-          return {
-            address: env.account,
-            passkeyX: Buffer.from(x).toString("hex"),
-            passkeyY: Buffer.from(y).toString("hex"),
-          }
-        },
-        random: (n) => crypto.getRandomValues(new Uint8Array(n)),
-        chain: { vaultAt: async () => undefined as never, exists: async () => false },
-        query: queries({
-          pace: createPace(),
-          visible: memoryStore(true).readonly,
+      // A new device runs a new session with the same account secret and no stored state.
+      const openSession = () =>
+        openCardSession({
+          apiUrl: env.cardApiUrl,
+          fetch: ((url: string, init?: RequestInit) =>
+            fetch(url, {
+              ...init,
+              headers: { ...(init?.headers as Record<string, string>), origin: env.origin },
+            })) as typeof fetch,
           now: () => Date.now(),
-        }),
-      })
+          account: () => env.account,
+          secretKey: async () => new Uint8Array(msk.toBuffer()),
+          passkey: async () => pk,
+          accountInstance: async () => {
+            const { x, y } = await pk.publicKey()
+            return {
+              address: env.account,
+              passkeyX: Buffer.from(x).toString("hex"),
+              passkeyY: Buffer.from(y).toString("hex"),
+            }
+          },
+          random: (n) => crypto.getRandomValues(new Uint8Array(n)),
+          chain: { vaultAt: async () => undefined as never, exists: async () => false },
+          query: queries({
+            pace: createPace(),
+            visible: memoryStore(true).readonly,
+            now: () => Date.now(),
+          }),
+        })
+      const session = openSession()
       const step = async <T>(name: string, fn: () => Promise<T>): Promise<T> => {
         try {
           const r = await fn()
@@ -228,6 +231,15 @@ describe.runIf(env !== undefined)("card flow driven by the wallet code (local ne
         const txns = await api.transactions(vault)
         expect(txns.length).toBeGreaterThan(0)
       })
+      await step(
+        "a second device with the same account secret uses the card with no new bind",
+        async () => {
+          const other = openSession()
+          expect(await other.start()).toEqual({ status: "ready" })
+          const s = await other.api().summary(vault)
+          expect(s.final).toBeGreaterThan(0n)
+        },
+      )
       await step("a co-signed withdrawal of $10, checked by the wallet", async () => {
         // The co-signer refuses while a payment is in flight or a deposit is not final; both clear by themselves.
         let co: Awaited<ReturnType<typeof api.cosignWithdraw>> | undefined
