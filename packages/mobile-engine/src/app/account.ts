@@ -70,6 +70,7 @@ import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import {
   accountPhoneKey,
   accountSigner,
+  listed,
   phoneKeysFor,
   phoneKeySlot,
   sealSecondKey,
@@ -422,11 +423,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     })
 
     // The account's keys stay the same for the page's life: an add's switch reloads it.
-    const phonePubkey =
-      phone && (await accountPhoneKey(phone.host, phone.slot, found.passkeys))?.pubkey
+    const phoneKey = phone && (await accountPhoneKey(phone.host, phone.slot, found.passkeys))
     const notifications = openNotifications(session, ctx.page, activity.asks, activity.asked, {
       attempts: derived([rotationView(session)], (view) => phoneKeyAttempts(view.records)),
-      phoneKeyListed: !!phonePubkey && found.passkeys.some((key) => same(key, phonePubkey)),
+      phoneKeyListed: listed(found.passkeys, phoneKey?.pubkey),
     })
     const kept: KeptAccount = {
       version: 1,
