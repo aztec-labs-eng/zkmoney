@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 import { Navigate, useNavigate, useParams } from "react-router-dom"
 import {
   BalanceHeroCard,
@@ -28,11 +28,7 @@ import {
   selectPriceView,
   worthMove,
 } from "@obsidion/wallet-features/flows/invest/investView"
-import {
-  arrivalAt,
-  movesAsset,
-  selectArriving,
-} from "@obsidion/wallet-features/flows/invest/investAsset"
+import { arrivalAt, selectArriving } from "@obsidion/wallet-features/flows/invest/investAsset"
 import { formatTimeLabel, localDay } from "@obsidion/wallet-features/dateLabels"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { assetFigure, usdAtomicFloor } from "@obsidion/wallet-features/format"
@@ -41,13 +37,7 @@ import { useSession } from "../../../session/session"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { fmt } from "../../../lib/fmt"
 import { HIDDEN_BALANCE, splitCents } from "../../parts/format"
-import { ACTIVITY_PATH, INVEST_PATH } from "../../shell/navPaths"
-import {
-  ActivityDetailHost,
-  useActivityHost,
-} from "../../activity/ActivityDetailHost/ActivityDetailHost"
-import { ActivityFeedEntry } from "../../activity/ActivityFeedEntry/ActivityFeedEntry"
-import { useVaultFaces } from "../../savings/vaultFaces"
+import { INVEST_PATH } from "../../shell/navPaths"
 import { InvestSheets, useInvestActions } from "../InvestSheets/InvestSheets"
 import { PriceChart } from "../PriceChart/PriceChart"
 import styles from "./InvestAssetScreen.module.css"
@@ -56,21 +46,18 @@ const OPENS_ON: PriceTimeframe = "1D"
 
 const TIMEFRAMES = PRICE_TIMEFRAMES.map((value) => ({ value, label: value }))
 
-/** The rows of the asset's activity the page shows before View all. */
-const PREVIEW_ROWS = 3
-
 /** A resource's address as its tile shows it: no scheme and no trailing slash. */
 const shownUrl = (url: string) => url.replace(/^https:\/\//, "").replace(/\/$/, "")
 
 /** An investing asset's page: what the account holds of it, its market, what it is, and its activity. */
 export function InvestAssetScreen({
   openMigrationDialog,
-  orders,
+  activity,
 }: {
   /** Opens the upgrade dialog, for an account that must upgrade before it deposits. */
   openMigrationDialog: () => void
-  /** The asset's orders that still run, which Activity draws. */
-  orders?: (asset: string) => ReactNode
+  /** The asset's activity, which Activity draws. */
+  activity?: (asset: SpotAsset) => ReactNode
 }) {
   const { assetId } = useParams()
   const invest = useInvest(useSession())
@@ -83,21 +70,17 @@ export function InvestAssetScreen({
         <SkeletonBlock width="100%" height={420} radius={16} />
       </Shimmer>
     )
-  return (
-    <ActivityDetailHost>
-      <AssetPage line={line} openMigrationDialog={openMigrationDialog} orders={orders} />
-    </ActivityDetailHost>
-  )
+  return <AssetPage line={line} openMigrationDialog={openMigrationDialog} activity={activity} />
 }
 
 function AssetPage({
   line,
   openMigrationDialog,
-  orders,
+  activity,
 }: {
   line: InvestLineFigures
   openMigrationDialog: () => void
-  orders?: (asset: string) => ReactNode
+  activity?: (asset: SpotAsset) => ReactNode
 }) {
   const navigate = useNavigate()
   const session = useSession()
@@ -109,8 +92,8 @@ function AssetPage({
   const name = words?.name ?? symbol
   const [change] = useDayChanges(page, [line])
   const actions = useInvestActions(openMigrationDialog)
-  const { feed } = useActivityHost()
-  const arriving = selectArriving(feed.items, asset)
+  const deposits = useStore(session.sipaDeposits.view, (view) => view.records)
+  const arriving = useMemo(() => selectArriving(deposits, asset), [deposits, asset])
   const grid = useStore(arriving ? page.slotGrid : UNREAD)
   const held = (units ?? 0n) > 0n
   const onBuy = actions.buy(line)
@@ -155,8 +138,6 @@ function AssetPage({
     (grid.status === "ready"
       ? fmt(copy.arriving, { time: formatTimeLabel(arrivalAt(grid.value, arriving.since)) })
       : copy.arrivingSoon)
-  const rows = feed.items.filter((item) => movesAsset(item, asset))
-  const vaultNames = useVaultFaces()
   return (
     <>
       <div className={styles.page} data-testid="invest-asset" data-asset={asset.id}>
@@ -205,7 +186,6 @@ function AssetPage({
             )}
           </BalanceHeroCard>
         </div>
-        {orders?.(asset.id)}
         <Section>
           <SectionHeader title={copy.marketTitle} />
           <AssetPrice asset={asset} symbol={symbol} />
@@ -217,31 +197,7 @@ function AssetPage({
           about={words?.about}
           resources={words?.resources}
         />
-        {(!feed.hydrated || rows.length > 0) && (
-          <Section>
-            <SectionHeader
-              title={copy.activity}
-              action={
-                feed.hydrated
-                  ? {
-                      label: copy.viewAll,
-                      onClick: () =>
-                        navigate(`${ACTIVITY_PATH}?asset=${encodeURIComponent(asset.id)}`),
-                    }
-                  : undefined
-              }
-            />
-            <div className={styles.rows}>
-              {rows.slice(0, PREVIEW_ROWS).map((item) => (
-                <ActivityFeedEntry
-                  key={item.id}
-                  item={item}
-                  source={{ vaults: vaultNames, config: page.config, ensNames: page.chain.ensName }}
-                />
-              ))}
-            </div>
-          </Section>
-        )}
+        {activity?.(asset)}
       </div>
       <InvestSheets sheets={actions.sheets} onClose={actions.close} />
     </>

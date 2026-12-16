@@ -34,6 +34,4 @@ export default {
     down: "↓ {percent}% today",
   },
   resources: "Resources",
-  activity: "Activity",
-  viewAll: "View all",
 } as const
