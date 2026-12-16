@@ -1194,6 +1194,7 @@ export function Root({
                             tag={tag}
                             onAddMoney={() => open("addFunds")}
                             testNetwork={testNetworkName(state?.network)}
+                            spoken={multiPasskey}
                           />
                         ) : null}
                         {tag && tagReady ? (
@@ -1322,6 +1323,7 @@ export function Root({
                   tabName={shellCopy.nav[bar]}
                   onTab={() => open(bar)}
                   testNetwork={testNetworkName(state?.network)}
+                  spoken={multiPasskey}
                 />
               )}
               {holds === "notifications" && account && (

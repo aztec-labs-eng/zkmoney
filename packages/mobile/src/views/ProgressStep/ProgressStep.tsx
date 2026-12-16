@@ -24,9 +24,14 @@ export function ProgressStep({
   spoken?: boolean
 }) {
   const { color } = usePalette()
-  const label = [title, line, copy[state]].filter(Boolean).join(", ")
   return (
-    <View style={styles.step} {...(spoken && { accessible: true, accessibilityLabel: label })}>
+    <View
+      style={styles.step}
+      {...(spoken && {
+        accessible: true,
+        accessibilityLabel: [title, line, copy[state]].filter(Boolean).join(", "),
+      })}
+    >
       <View style={styles.rail}>
         {state === "done" ? (
           <View style={[styles.dot, { backgroundColor: color.good }]}>
