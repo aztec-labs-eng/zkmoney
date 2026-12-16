@@ -275,6 +275,8 @@ describe("createPageChain", () => {
       paylinkExecutor: reads.paylinkExecutor(FEE_TOKEN),
       paylinkTuple: reads.paylinkTuple(FEE_TOKEN),
       holdings: reads.holdings,
+      spotHoldings: reads.spotHoldings,
+      spotAssets: reads.spotAssets,
       holdingPrice: reads.holdingPrice({ held: DEPLOYMENT.pinned }),
       savingsPrice: reads.savingsPrice,
       savingsPrices: reads.savingsPrices,
@@ -298,6 +300,7 @@ describe("createPageChain", () => {
         | keyof typeof services
         | "teeSignerOfToken"
         | "acrossEscrowFactory"
+        | "multiStepExecutor"
         | "resolveTag"
       >,
       QueryEntry<unknown>

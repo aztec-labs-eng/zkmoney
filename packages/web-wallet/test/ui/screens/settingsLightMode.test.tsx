@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import type { Session } from "@obsidion/front-core"
 import { SettingsScreen } from "../../../src/ui/settings/SettingsScreen"
 import { ShellActionsContext } from "../../../src/ui/shell/AppShell/AppShell"
-import copy from "../../../src/ui/settings/SettingsScreen.copy"
+import copy from "@obsidion/wallet-features/settings/SettingsScreen/SettingsScreen.copy"
 import { openTestSession } from "../../support/session"
 import { closeTestSession, pageRoot } from "../../support/page"
 
