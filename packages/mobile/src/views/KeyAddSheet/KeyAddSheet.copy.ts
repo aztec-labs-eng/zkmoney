@@ -181,9 +181,9 @@ export const copy = {
     title: doneScreen.title,
     lead: (key: AddedKey | undefined, phone: Phone) =>
       key === "backupPasskey"
-        ? "If you lose your passkey, your backup passkey opens your account."
+        ? "If you lose your sign-up passkey, your backup passkey opens your account."
         : key === "phoneKey"
-        ? `If you lose your passkey, ${here(phone)} still opens your account.`
+        ? `If you lose your sign-up passkey, ${here(phone)} still opens your account.`
         : secondKey.ready.sentence.unsynced,
     cost: doneScreen.cost,
     done: doneScreen.done,
