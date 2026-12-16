@@ -4,7 +4,7 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { exceedsBalance, NO_SERVICE, serviceStatus } from "@obsidion/front-core"
 import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { useStore } from "@obsidion/front-core/react"
-import { FocusAmount, FocusSheet, Icon, PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
+import { FocusAmount, FocusSheet, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import {
   linkShareSavesRequester,
   openSharePayFlow,
@@ -26,7 +26,6 @@ import { linkSharePaid, sharePayWords } from "@obsidion/wallet-features/splits/s
 import payCopy from "@obsidion/wallet-features/contacts/PayConfirmForm.copy"
 import splitCopy from "@obsidion/wallet-features/splits/SplitScreen/SplitScreen.copy"
 import copy from "@obsidion/wallet-features/splits/SharePaySheet/SharePaySheet.copy"
-import requestCopy from "@obsidion/wallet-features/requests/RequestLandingScreen/RequestLandingScreen.copy"
 import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
 import {
   SponsoredActionNotice,
@@ -222,15 +221,19 @@ function ShareSheet({
                 {errorMessage(reminder.report.error)}
               </span>
             )}
-            <PrimaryGradientButton title={splitCopy.done} onClick={onClose} />
-            {(remindDue || reminder?.report.kind === "sending") && (
-              <TextLink
-                className={styles.remind}
-                disabled={reminder?.report.kind === "sending"}
-                onClick={flow.remind}
-              >
-                {fmt(requestCopy.remind, { tag: share.contactTag })}
-              </TextLink>
+            {remindDue || reminder?.report.kind === "sending" ? (
+              <div className={styles.actions}>
+                <PrimaryGradientButton
+                  title={copy.remind}
+                  buttonStyle="secondary"
+                  isLoading={reminder?.report.kind === "sending"}
+                  isDisabled={reminder?.report.kind === "sending"}
+                  onClick={flow.remind}
+                />
+                <PrimaryGradientButton title={splitCopy.done} onClick={onClose} />
+              </div>
+            ) : (
+              <PrimaryGradientButton title={splitCopy.done} onClick={onClose} />
             )}
           </div>
         </>
