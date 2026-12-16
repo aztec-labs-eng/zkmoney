@@ -49,7 +49,7 @@ export default {
   /** The paid page's pill once the payer said they paid another way. Proposed copy, pending review. */
   youPaidTag: "You paid @{tag} {amount}",
   payPrivately: "Pay privately next time",
-  /** Over Remind while the requester hasn't confirmed a split share. Proposed copy. */
+  /** Over Remind while the requester hasn't confirmed the payment. Proposed copy. */
   waitingConfirm: "Waiting for @{tag} to confirm",
   /** Says the paid claim again, an hour after the last time. Proposed copy. */
   remind: "Remind @{tag}",

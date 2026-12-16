@@ -499,7 +499,6 @@ function SplitLanding({
               <PaidClaimNote
                 tag={tag}
                 at={state.claim.at}
-                waiting
                 {...(state.remind && { remind: state.remind })}
                 onRemind={flow.remind}
               />

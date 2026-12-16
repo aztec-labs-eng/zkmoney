@@ -16,15 +16,12 @@ import paid from "../paidPage.module.css"
 export function PaidClaimNote({
   tag,
   at,
-  waiting = false,
   remind,
   onRemind,
 }: {
   tag: string
   /** When the payer last told the requester. */
   at: number
-  /** The requester confirms the payment, and hasn't yet. */
-  waiting?: boolean
   remind?: Report
   onRemind: () => void
 }) {
@@ -33,7 +30,7 @@ export function PaidClaimNote({
   if (!due && !sending) return null
   return (
     <div className={paid.remind} data-testid="paid-claim">
-      {waiting && <p className="ww-invite-modal-foot">{fmt(copy.waitingConfirm, { tag })}</p>}
+      <p className="ww-invite-modal-foot">{fmt(copy.waitingConfirm, { tag })}</p>
       {remind?.kind === "failed" && (
         <p className="ww-invite-modal-error" role="alert">
           {errorMessage(remind.error)}

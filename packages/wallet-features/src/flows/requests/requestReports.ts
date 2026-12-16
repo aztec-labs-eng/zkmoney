@@ -1,8 +1,7 @@
 /**
  * What a payer with no account tells a request's requester, over a messaging client under a fresh
- * key nobody keeps. A payment made another way reads paid on a plain request as soon as its
- * requester's wallet hears it, and on a split share it waits for the requester to confirm it. Only a
- * claimed deposit pays a request at its address.
+ * key nobody keeps. A payment made another way waits for the requester to confirm it, on a plain
+ * request as on a split share. Only a claimed deposit pays a request at its address.
  */
 import { WalletError } from "@obsidion/core/errors"
 import { RequestBroadcaster, type BroadcastStatus, type Page } from "@obsidion/front-core/headless"
