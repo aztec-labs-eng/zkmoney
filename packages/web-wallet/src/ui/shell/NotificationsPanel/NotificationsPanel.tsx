@@ -32,7 +32,7 @@ import { useClaimSources } from "@obsidion/wallet-features/flows/notifications/u
 import { useAssetUnits } from "@obsidion/wallet-features/flows/token/useAssetUnits"
 import { useSpotAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { useContactDirectory } from "../../../session/contacts"
-import { notificationRoute, opensLanding } from "./notificationRoute"
+import { landingOf, notificationRoute } from "./notificationRoute"
 import styles from "./NotificationsPanel.module.css"
 import { savedTagName } from "@obsidion/wallet-features/contactName"
 
@@ -189,12 +189,14 @@ function EntryRow({
   const claims = useClaimSources(session, useContactDirectory().contacts)
   const units = useAssetUnits(session)
   const grid = useStore(entry.about.kind === "bridgeLive" ? session.page.slotGrid : UNREAD)
+  const now = useStore(session.page.wallClock)
+  const assets = useSpotAssets(session)
   const { title, description } = notificationText(
     entry,
     acrossBridge(session.page.config),
     claims,
     units,
-    grid.status === "ready" ? grid.value : undefined,
+    grid.status === "ready" ? { grid: grid.value, now } : undefined,
   )
   // A contact's request names its requester, and an owed one is paid from its row.
   const share = entry.about.kind === "incomingRequest" ? entry.about.request : undefined
@@ -217,7 +219,7 @@ function EntryRow({
       status={entry.pending ? "pending" : entry.read || share ? undefined : "unread"}
       statusLabel={entry.pending ? copy.panel.pending : copy.panel.unread}
       onOpen={() => onOpen(entry)}
-      chevron={opensLanding(entry)}
+      chevron={landingOf(entry, assets) !== undefined}
       action={
         share?.status === "pending" && (
           <button

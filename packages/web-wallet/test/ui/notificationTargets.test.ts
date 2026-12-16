@@ -72,7 +72,14 @@ describe("notification target -> activity detail", () => {
     })
   })
 
-  it("opens where a deposit lands once the assets are read: the asset's page, else Wallet", () => {
+  it("opens a tx row's detail by its hash and row", () => {
+    expect(
+      notificationRoute(entry({ type: "transfer.txDetail", txHash: "0xt", row: "0xt:1" }), session)
+        ?.state,
+    ).toMatchObject({ openTxHash: "0xt", openTxRow: "0xt:1" })
+  })
+
+  it("opens an investing asset's page for a deposit that lands in it, else the deposit's detail", () => {
     const WETH = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"
     const assets = [{ id: "eth", held: { underlying: WETH } }] as never
     const landing = (settlesIn: string) =>
@@ -85,14 +92,14 @@ describe("notification target -> activity detail", () => {
     expect(notificationRoute(landing(WETH), session, undefined, undefined, assets)).toEqual({
       to: "/invest/eth",
     })
-    expect(notificationRoute(landing("0xdai"), session, undefined, undefined, assets)).toEqual({
-      to: "/wallet",
-    })
-    expect(notificationRoute(landing(WETH), session)).toMatchObject({ to: "/activity" })
-    expect(
-      notificationRoute(entry({ type: "transfer.txDetail", txHash: "0xt", row: "0xt:1" }), session)
-        ?.state,
-    ).toMatchObject({ openTxHash: "0xt", openTxRow: "0xt:1" })
+    for (const route of [
+      notificationRoute(landing("0xdai"), session, undefined, undefined, assets),
+      notificationRoute(landing(WETH), session),
+    ])
+      expect(route).toMatchObject({
+        to: "/activity",
+        state: { openDepositAddress: SIPA.toLowerCase() },
+      })
   })
 
   it("asks for a link recheck from a sent link's entry, and from no other", () => {

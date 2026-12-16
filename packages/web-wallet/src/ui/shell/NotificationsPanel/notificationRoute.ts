@@ -10,7 +10,7 @@ import {
 import type { AssetUnits } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { landingAsset } from "@obsidion/wallet-features/flows/invest/investAsset"
 import { BUG_REPORTS_PATH } from "../../settings/settingsPaths"
-import { INVEST_PATH, WALLET_PATH } from "../navPaths"
+import { INVEST_PATH } from "../navPaths"
 
 export interface NotificationRoute {
   /** Where the tap lands; unset when it opens something over the current screen. */
@@ -25,14 +25,19 @@ export interface NotificationRoute {
   recheckLinks?: boolean
 }
 
-/** Whether the entry opens the account its deposit lands in, as a page of its own. */
-export const opensLanding = (entry: Pick<NotificationEntry, "target">): boolean =>
-  !!(entry.target as { landing?: object }).landing
+/** The investing asset a deposit entry opens, where it lands in one; undefined otherwise. */
+export function landingOf(
+  entry: Pick<NotificationEntry, "target">,
+  assets: readonly Pick<SpotAsset, "id" | "held">[] | undefined,
+): string | undefined {
+  const { landing } = entry.target as { landing?: { settlesIn?: string } }
+  return landing && assets ? landingAsset(landing.settlesIn, assets) : undefined
+}
 
 /**
  * Where a row tap lands: a mutual add opens the contact, funds on an old version the migration
- * dialog, a request link's publish its sheet, a deposit on its way or arrived the account it lands
- * in, everything else the matching activity detail.
+ * dialog, a request link's publish its sheet, a deposit on its way to or arrived in an investing
+ * asset that asset's page, everything else the matching activity detail.
  */
 export function notificationRoute(
   entry: NotificationEntry,
@@ -50,7 +55,6 @@ export function notificationRoute(
     bridgeKind?: string
     sourceId?: string
     contactId?: string
-    landing?: { settlesIn?: string }
   }
   if (t.type === "contact.added") {
     return t.contactId ? { to: `/contacts/${encodeURIComponent(t.contactId)}` } : null
@@ -84,10 +88,8 @@ export function notificationRoute(
     t.type === "reorg.txDetail" || (t.bridgeKind === "withdrawal" && /:failed(:|$)/.test(entry.id))
   const noticeStale: Record<string, string> =
     failure && entry.severity === "error" ? { noticeStaleOn: "success" } : {}
-  if (t.type === "bridge.txDetail" && t.landing && assets) {
-    const asset = landingAsset(t.landing.settlesIn, assets)
-    return { to: asset ? `${INVEST_PATH}/${encodeURIComponent(asset)}` : WALLET_PATH }
-  }
+  const asset = landingOf(entry, assets)
+  if (asset) return { to: `${INVEST_PATH}/${encodeURIComponent(asset)}` }
   if (t.type === "bridgeIn.detail") {
     const id = (entry.target as { id?: string }).id
     return id ? { to: "/activity", state: { openBridgeIn: id, notice } } : null

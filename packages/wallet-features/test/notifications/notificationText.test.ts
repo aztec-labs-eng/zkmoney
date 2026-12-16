@@ -384,3 +384,55 @@ describe("a withdrawal of an investing asset", () => {
     expect(ended()).toBe(fmt(copy.bridge.sentToEthereum, { amount: ["0.25", "ETH"].join(" ") }))
   })
 })
+
+describe("a deposit on its way to an investing asset", () => {
+  const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+  const NATIVE = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
+  const SINCE = 1_797_000_000_000
+  const grid = { l1GenesisTime: 0, slotDuration: 1 }
+  const units = new Map([[WETH.toLowerCase(), "ETH"]])
+  const live = (clock?: { grid: typeof grid; now: number }, token = WETH) =>
+    notificationText(
+      {
+        about: {
+          kind: "bridgeLive",
+          item: {
+            kind: "bridge.sipaDeposit",
+            record: {
+              phase: "sweeping",
+              amountAtomic: `${10n ** 17n * 5n}`,
+              tokenAddress: NATIVE,
+              rowToken: token,
+              tokenSymbol: "ETH",
+              tokenDecimals: 18,
+              startTime: SINCE,
+            },
+          },
+          migration: false,
+        } as unknown as NotificationEntry["about"],
+      },
+      undefined,
+      undefined,
+      units,
+      clock,
+    ).description
+  const label = (text: string) => text.slice(text.indexOf(" · ") + 3)
+
+  it("names Investments and when it arrives while that is ahead", () => {
+    const text = label(live({ grid, now: SINCE }))
+    expect(text).not.toBe(copy.bridge.arrivesInvestmentsSoon)
+    expect(text.startsWith(copy.bridge.arrivesInvestments.split("{time}")[0]!)).toBe(true)
+  })
+
+  it.each([
+    ["the slot grid is unread", undefined],
+    ["the time has passed", { grid, now: SINCE + 86_400_000 }],
+  ])("names Investments alone while %s", (_, clock) => {
+    expect(label(live(clock))).toBe(copy.bridge.arrivesInvestmentsSoon)
+  })
+
+  it("says nothing of Investments for a deposit that lands in Wallet", () => {
+    const text = label(live({ grid, now: SINCE }, "0x6B175474E89094C44Da98b954EedeAC495271d0F"))
+    expect(text.startsWith(copy.bridge.arrivesInvestmentsSoon)).toBe(false)
+  })
+})
