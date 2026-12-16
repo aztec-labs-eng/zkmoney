@@ -72,8 +72,8 @@ export type EngineKeyAdd =
   /** A read failed: `keyAdd`'s `retryRead` reads it again. */
   | { screen: "unreadable"; read: "keys" | "records" | "deps" | "entry" }
   /**
-   * P4.4: the account's keys, `count` of them on L1. `phoneKey` while this phone may make a phone
-   * key, and `checking` while the add's conditions are read after `start`.
+   * P4.4: the account's keys, `count` of them on L1. `phoneKey` while this phone may make the
+   * account a phone key, and `checking` while the add's conditions are read after `start`.
    */
   | { screen: "keys"; count: number; phoneKey: boolean; checking: boolean; busy: boolean }
   /** P1.7: what the add costs and how long it takes, before its first prompt. */
