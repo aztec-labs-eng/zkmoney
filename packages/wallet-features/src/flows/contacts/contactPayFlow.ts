@@ -193,13 +193,9 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
   const report = () => {
     const { request } = route
     if (request) {
-      fireRequestOpened(
-        telemetry,
-        requestSource,
-        request.id,
-        typedAmountBucket(request.amount),
-        request.tag,
-      )
+      fireRequestOpened(telemetry, requestSource, request.id, typedAmountBucket(request.amount), {
+        tag: request.tag,
+      })
     } else if (isSend) {
       telemetry.event("send_contact_selected")
     }

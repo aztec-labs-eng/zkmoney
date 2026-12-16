@@ -50,6 +50,7 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   "request_opened",
   "request_paid",
   "request_declined",
+  "split_created",
   "proving_cancelled",
   "proving_abandoned",
   "proving_leave_prompted",
@@ -62,6 +63,8 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   "withdrawal_self_finalized",
   "withdrawal_swap_executed",
   "withdrawal_swap_recovered",
+  // A move into or out of Savings that landed: its direction and vault, never an amount.
+  "savings_move_completed",
   "deposit_sheet_opened",
   "deposit_address_shown",
   "address_resolve_started",
@@ -445,6 +448,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "registry_unanchored",
     "passkey_key_mismatch",
     "backup_envelope_failed",
+    // The mobile app's sign-in or sign-up, when iOS had not verified the passkey domain for the app.
+    "passkey_unverified",
     "unknown",
     // campaign_reserve_failed (launch-campaign-web, closed set — never free text).
     "taken",
@@ -530,6 +535,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   deposit_intent: BOOL,
   // docs_page_depth: the percent of the page's article shown so far.
   depth: enumOf("25", "50", "75", "100"),
+  // savings_move_completed: into Savings, or out of it to the wallet.
+  direction: enumOf("in", "out"),
   // docs_*: the docs page read, measured or searched from.
   doc: enumOf(...DOCS_PAGES),
   enclave_ms: INT,
@@ -789,6 +796,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   ),
   // migration_completed: page loads that saw the upgrade between its start and its end.
   sessions: INT,
+  // split_created: how many payers the split lists besides its requester.
+  shares: enumOf("1", "2", "3", "4", "5+"),
   // backup_failure_answered: the failure sheet shown.
   sheet: enumOf("closed", "refused", "changed", "failed", "fees", "damaged", "mismatch"),
   // campaign_phone_help_*: how long the passkey request was open before it closed.
@@ -827,6 +836,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   ),
   // backup_pay_submitted: the speed picked.
   speed: enumOf("standard", "faster"),
+  // request_opened / request_paid / request_declined: the request is a split bill's share.
+  split: BOOL,
   // admission_checked: which surface ran the verify.
   surface: enumOf("gate", "enter", "onboarding"),
   stage: enumOf(
@@ -900,6 +911,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // backup_rotation_unreadable: the row marks funds held at its deposit address.
   unswept: BOOL,
   user_witgen_ms: INT,
+  // savings_move_completed: Sky's savings, or a vault by the profile's id.
+  vault: enumOf("sky", "steakhouse-usdc"),
   // campaign_landing_view / campaign_reserved: a page load reached from the in-app card's link
   // outside an app's browser, or a phone's page load reached from the laptop help card's link.
   // `try_anyway` is accepted for cached old pages only; no current page sends it.

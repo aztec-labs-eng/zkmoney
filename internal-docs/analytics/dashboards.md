@@ -64,6 +64,14 @@ Caveats:
 - The day is the browser's own UTC date, and the timestamp is the hour the API received it, so a browser with a wrong clock can land a ping on another day.
 - Builds before this event send nothing, so counts start with the release that ships it.
 
+## Savings moves
+
+`savings_move_completed` counts the moves into and out of Savings that landed, one event per move. No panel reads it yet.
+
+When it fires. Once, from the device that made the move, in the session that sees it claimed. A failed, recovered or dropped move, a swap between vaults and a move rebuilt from its burn on chain, such as another device's, send nothing. A move claimed before that session began is never sent, whether or not an earlier session sent it, and neither is one claimed while consent is off.
+
+What it carries. It rides the usage stream, so only a consenting device sends it. Its `direction` is `in` or `out`, and its `vault` is `sky` for Sky's savings, whatever its feature id in the deployment, or the vault's holding id, such as `steakhouse-usdc`. It carries no amount: the chain already gives the counts and the volume. A holding id the API's `FORWARDED_PROPS` does not list reaches PostHog without its `vault`.
+
 ## Dashboards
 
 Sixteen dashboards — one per funnel, the signup funnel and its conversion view, acquisition, cross-flow activation, passkey results, backup passkeys, wallet geography, the v5 to v6 upgrade, the marketing site, and the docs site — plus the Health panels. Panels are Trends/Funnel insights over the named events unless a HogQL note says otherwise.
@@ -143,7 +151,7 @@ Every acquisition step carries `channel` (the link landed on) and `source` (utm 
 | Signups and logins by week | HogQL bars: accounts saved with a new passkey and logins on the login screen | `onboarding_account_created`, `login_succeeded` |
 | Login failures | HogQL table, last 30 days, by `method` (`chooser` \| `pinned`) and `code` | `login_failed` |
 
-### 2. Send (contact send + pay-a-request)
+### 2. Send (contact send + pay-a-request + split bills)
 
 | Panel                             | Insight                                                                                                                                                                              | Events                                                               |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
@@ -154,6 +162,9 @@ Every acquisition step carries `channel` (the link landed on) and `source` (utm 
 | Pay-a-request funnel (payer side) | Funnel, breakdown by `source` (`contact` / `link` / `pay_page`, the standing pay page a scanned payment code opens); an Ethereum payment carries `route = ethereum`                                                                                                                                   | `request_opened` → `request_paid`                                    |
 | Decline rate                      | HogQL: `request_declined` / (`request_paid` + `request_declined`) per week, over contact requests only: links and the pay page cannot be declined                                                                                                           | `request_declined`, `request_paid`                                   |
 | Created→paid rate                 | HogQL: weekly count(`request_paid`) / count(`request_created`), contact requests only — a cross-device _rate_, not a per-request join. Links are left out: a code shown and scanned in person is paid without being handed out                                                                       | `request_created`, `request_paid`                                    |
+| Split bills                       | Trends, weekly: `split_created` on the requester's device once a split is saved, and `request_opened` and `request_paid` filtered `split = true` on the payers'. Counts from different devices, not a funnel. A payer with no account reports nothing | `split_created`, `request_opened`, `request_paid` |
+| Splits by number of payers        | Trends, weekly, breakdown by `shares`: the payers a split lists besides its requester (`1` to `4`, or `5+`). `split_created` also carries the total's `amount_bucket` | `split_created` |
+| Split share funnel (payer side)   | Funnel, both steps filtered `split = true`, breakdown by `source`: `contact` is a share the payer was tagged in, opened in their wallet; `link` is a share opened from the split's link. A declined share sends `request_declined` with `split` too | `request_opened` → `request_paid` |
 | Send failures                     | Trends, breakdown by `code`, `action` in (`contact:send`, `contact:request`)                                                                                                         | `action_failed`                                                      |
 
 ### 3. Withdraw

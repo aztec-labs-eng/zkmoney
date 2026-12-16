@@ -42,6 +42,7 @@ export { OxideManifestValidationError } from "./validation.js"
 export * from "./deployment.js"
 export * from "./holdings.js"
 export * from "./profileHoldings.js"
+export * from "./spotHoldings.js"
 export { sipaFactoryFor, sipaGenerationOf, sipaGenerations } from "./sipaGenerations.js"
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -63,6 +64,12 @@ function requireHttpUrl(value: unknown, field: string): string {
     )
   }
   return value
+}
+
+/** The `jar` of a deployment's `fees`, which every deployment of the l1-deployer has. */
+function feeJar(fees: unknown): string | undefined {
+  if (!isRecord(fees) || fees.jar === undefined) return undefined
+  return requireNonZeroL1Address(fees.jar, "fees.jar")
 }
 
 function optionalString(value: unknown): string | undefined {
@@ -355,6 +362,7 @@ export function parseDeployment(entry: Record<string, unknown>): {
     fpcFunder: optionalString(entry.fpcFunder),
     fpcBeneficiary: optionalString(entry.fpcBeneficiary),
     fpcBeneficiarySalt: optionalString(entry.fpcBeneficiarySalt),
+    feeJar: feeJar(entry.fees),
   }
   const prior = parsePriorSipaGenerations(entry, timestampMs)
   if (prior.length) tuple.priorSipaGenerations = prior

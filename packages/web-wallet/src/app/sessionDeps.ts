@@ -520,6 +520,7 @@ export function openPage(
       bridgeOut: chain.bridgeOut,
       bridgeInProvider,
       loaders,
+      now,
     }),
     ...dev,
   }

@@ -179,6 +179,9 @@ Wait until Home shows the notes, then run this.`)
   if (!resolverGatewayUrl) {
     throw new Error("the retiring sandbox deployment carries no resolverGatewayUrl")
   }
+  // Both stacks pay one fee jar: the sandbox's fee beneficiary.
+  const { feeJar } = retiringTuple
+  if (!feeJar) throw new Error("the retiring sandbox deployment carries no fees.jar")
   const resolverOperator = await ensureSandboxResolver({
     l1RpcUrl,
     accountMetadataRegistry: outputs.accountMetadataRegistry as Address,
@@ -202,6 +205,7 @@ Wait until Home shows the notes, then run this.`)
     accountServiceUrl: str(retiring.accountServiceUrl),
     fpcBeneficiary: str(retiring.fpcBeneficiary),
     fpcBeneficiarySalt: str(retiring.fpcBeneficiarySalt),
+    feeJar,
   })
   const rolled = upsertDeployment(live, rolledIn)
   const rolledPortal = rolledIn.bridges.at(-1)!.portal
