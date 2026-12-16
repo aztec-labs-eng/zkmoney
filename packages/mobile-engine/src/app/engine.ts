@@ -672,12 +672,15 @@ export function createEngine(deps: EngineDeps): Engine {
     async (params: BridgedActions[K]["params"]): Promise<BridgedActions[K]["result"]> => {
       // The app asks for the payment it queued, so the page no longer keeps it, whatever comes of it.
       void bestEffort("unknown", held.queued.asked())
-      // A key's add spends the sponsored note while it moves the balance, as the web's action gate says.
-      if (held.moving.get()) throw new WalletError("backupPasskey.balanceMoving")
-      if (held.switching.get() && (kind === "createPaylink" || kind === "moveSavings"))
-        throw new WalletError(
-          kind === "moveSavings" ? "backupPasskey.savingsWaits" : "backupPasskey.linkWaits",
-        )
+      // A key's add spends the sponsored note while it moves the balance, as the web's action gate
+      // says. A page without the multi-passkey flow runs no add.
+      if (deps.multiPasskey) {
+        if (held.moving.get()) throw new WalletError("backupPasskey.balanceMoving")
+        if (held.switching.get() && (kind === "createPaylink" || kind === "moveSavings"))
+          throw new WalletError(
+            kind === "moveSavings" ? "backupPasskey.savingsWaits" : "backupPasskey.linkWaits",
+          )
+      }
       const ready = takePrepared(kind, params)
       if (paying || (!ready && othersRunning(held))) throw new WalletError("operation.running")
       type Paid = {
@@ -795,9 +798,10 @@ export function createEngine(deps: EngineDeps): Engine {
    * A key's add moves the account to its key set. Once the switch is saved, the page opens again
    * on the set's account, where the add's Task goes on. With Face ID or fingerprint unlock on, the
    * app keeps that account; with it off, the page opens on sign-in, and the account's next sign-in
-   * goes on with the add.
+   * goes on with the add. A page without the multi-passkey flow runs no add, so it follows none.
    */
   const followMove = (held: OpenedAccount) => {
+    if (!deps.multiPasskey) return () => {}
     let reloading = false
     const moved = () => {
       const next = held.moved.get()
@@ -848,8 +852,10 @@ export function createEngine(deps: EngineDeps): Engine {
     stopRegistering = held.registering.subscribe(() => registering.set(held.registering.get()))
     unregistered.set(held.unregistered.get())
     stopUnregistered = held.unregistered.subscribe(() => unregistered.set(held.unregistered.get()))
-    moving.set(held.moving.get())
-    stopMoving = held.moving.subscribe(() => moving.set(held.moving.get()))
+    if (deps.multiPasskey) {
+      moving.set(held.moving.get())
+      stopMoving = held.moving.subscribe(() => moving.set(held.moving.get()))
+    }
     fees.set(held.feesTooHigh.get())
     stopFees = held.feesTooHigh.subscribe(() => fees.set(held.feesTooHigh.get()))
     opened.set(held)
@@ -1213,8 +1219,9 @@ export function createEngine(deps: EngineDeps): Engine {
       stopMove()
       const held = opened.get()
       // The same account's next sign-in finds a running add's records and goes on with its move,
-      // which nothing else makes once they are gone.
-      const adding = held?.adding.get() === true
+      // which nothing else makes once they are gone. A page without the multi-passkey flow runs no
+      // add.
+      const adding = !!deps.multiPasskey && held?.adding.get() === true
       held?.close()
       try {
         // The kept key goes first: it would open the account again at the next launch. The data
@@ -1234,6 +1241,7 @@ export function createEngine(deps: EngineDeps): Engine {
     createPasskey: ({ name }) => createPasskey(deps.ceremony, name),
     signUp: (params) => signUp(deps.ceremony, deps.multiPasskey ? params?.secondKey : undefined),
     async signUpAction(choice) {
+      multiPasskeyOnly()
       const waiting = choosing
       if (!waiting) throw new WalletError("invariant", "no sign-up waits for a second key")
       if (waiting.adding) throw new WalletError("operation.running", "a second key is being added")
