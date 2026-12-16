@@ -8,6 +8,13 @@ import { WalletError } from "../errors"
 import { memoryStore, type ReadonlyStore } from "../store/store"
 import type { QueryEntry, QueryFactory } from "../runtime/query"
 import { bindDigest, cardAuthPublicKey, deriveCardAuthKey } from "./cardAuth"
+
+/** The Card API takes the WebAuthn fields as base64url. */
+const base64url = (bytes: Uint8Array): string =>
+  btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "")
 import { createCardApi, type CardApi } from "./cardApi"
 import type {
   AuthSalt,
@@ -203,12 +210,15 @@ export function openCardSession(deps: CardSessionDeps): CardSession {
       const { sk, salt } = key!
       const passkey = await deps.passkey()
       if (!passkey) throw new WalletError("passkey.noWallet")
-      const nonce = deps.random(16)
+      // The Card System binds the salt as the UTF-8 of its hex text, and the epoch as an 8-byte big-endian
+      // nonce (zkmoney-card packages/record bindDigest). The bytes must match, or the bind fails.
+      const nonce = new Uint8Array(8)
+      new DataView(nonce.buffer).setBigUint64(0, BigInt(salt.epoch))
       const authPubKey = cardAuthPublicKey(sk)
       const challenge = bindDigest({
         account: deps.account(),
         authPubKey,
-        serverSalt: salt.salt,
+        serverSalt: new TextEncoder().encode(bytesToHex(salt.salt)),
         nonce,
       })
       const [{ x, y }, assertion] = await Promise.all([
@@ -223,9 +233,9 @@ export function openCardSession(deps: CardSessionDeps): CardSession {
         passkey: {
           publicKeyX: bytesToHex(x),
           publicKeyY: bytesToHex(y),
-          authenticatorData: bytesToHex(assertion.authenticatorData),
-          clientDataJSON: bytesToHex(assertion.clientDataJSON),
-          signature: bytesToHex(assertion.signature),
+          authenticatorData: base64url(assertion.authenticatorData),
+          clientDataJSON: base64url(assertion.clientDataJSON),
+          signature: base64url(assertion.signature),
         },
         accountInstance: await deps.accountInstance(),
       })
