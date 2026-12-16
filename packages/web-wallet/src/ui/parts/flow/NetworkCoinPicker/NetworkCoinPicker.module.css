@@ -16,3 +16,55 @@
   display: flex;
   border-radius: 50%;
 }
+.networkSection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin-bottom: var(--space-16);
+}
+.sectionLabel {
+  font-size: var(--font-size-12);
+  color: var(--text-secondary);
+}
+:global(.zkm-btn-reset).networkRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-12);
+  border-radius: var(--radius-12);
+  background: var(--surface-sheet-card);
+  text-align: start;
+}
+.networkRow > :first-child {
+  flex: none;
+}
+.networkText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.networkText b,
+.networkText small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.networkText b {
+  font-size: var(--font-size-16);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.networkText small {
+  font-size: var(--font-size-12);
+  color: var(--text-secondary);
+}
+.change {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-4);
+  font-size: var(--font-size-14);
+  font-weight: 500;
+  color: var(--link-to);
+}
