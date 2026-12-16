@@ -5,6 +5,7 @@ import {
   decodeSplit,
   encodeSplit,
   isAnyAmountRequest,
+  isSplitRequest,
   MAX_SPLIT_NAME_BYTES,
   MAX_SPLIT_SHARES,
   type Split,
@@ -99,7 +100,12 @@ describe("splitCodec", () => {
       shares: [{ payer: { open: true }, amountAtomic: 0n, state: "owed" }],
     })
     expect(isAnyAmountRequest(any)).toBe(true)
+    expect(isSplitRequest(any)).toBe(true)
     expect(decodeSplit(encodeSplit(any))).toEqual(any)
+    const set = { ...any, shares: [{ ...any.shares[0]!, amountAtomic: 5n }] }
+    expect(isSplitRequest(set)).toBe(true)
+    expect(isAnyAmountRequest(set)).toBe(false)
+    expect(isSplitRequest({ ...set, mineAtomic: 1n })).toBe(false)
   })
 
   it("refuses a share of nothing beside the requester's own part or another share", () => {

@@ -11,7 +11,7 @@ import {
   parseEscrowAmount,
   type ReadonlyStore,
 } from "@obsidion/front-core/headless"
-import { createSplit, nextSplitLink, type SplitSession } from "../splits/splits"
+import { createSplit, nextSplitLink, type SplitSession } from "./splits"
 
 /** The form a request link asks for: an amount ("" for any amount) and a note. */
 export interface RequestLinkForm {

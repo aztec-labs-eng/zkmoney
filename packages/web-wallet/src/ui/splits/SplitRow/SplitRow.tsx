@@ -3,6 +3,7 @@ import { ActivityFeedRow } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
 import { localDay } from "@obsidion/wallet-features/dateLabels"
 import type { SplitEntry } from "@obsidion/wallet-features/splits/splitFeed"
+import linkCopy from "@obsidion/wallet-features/splits/RequestLinkScreen/RequestLinkScreen.copy"
 import copy from "@obsidion/wallet-features/splits/SplitScreen/SplitScreen.copy"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
@@ -20,13 +21,13 @@ export function SplitRow({ entry }: { entry: SplitEntry }) {
   const time = rowTimestamp(entry.ts, today)
   return (
     <ActivityFeedRow
-      title={entry.note || copy.untitled}
+      title={entry.note || (entry.request ? linkCopy.untitled : copy.untitled)}
       subtitle={
-        entry.count === undefined
+        entry.count === undefined || entry.request
           ? time
           : fmt(copy.paidCountAt, { paid: entry.paidCount ?? 0, count: entry.count, time })
       }
-      amount={requestAmountText(entry.amount, "+", false).replace(/^\+/, "")}
+      amount={requestAmountText(entry.amount, "+", !!entry.request).replace(/^\+/, "")}
       icon="receipt"
       tone="wait"
       onClick={() => navigate(`/splits/${entry.index}`)}

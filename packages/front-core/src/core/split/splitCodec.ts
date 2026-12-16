@@ -109,14 +109,15 @@ function hexBytes(hex: string | undefined, length: number): Uint8Array {
   return hexToBytes(hex as Hex)
 }
 
-/**
- * A request for any amount: one open share of zero, and no part of the requester's own. Every other
- * share asks for more than zero.
- */
-export function isAnyAmountRequest(split: Pick<Split, "shares" | "mineAtomic">): boolean {
+/** A split a request link publishes: one open share, and no part of the requester's own. */
+export function isSplitRequest(split: Pick<Split, "shares" | "mineAtomic">): boolean {
   const [only, ...rest] = split.shares
-  const open = !!only && rest.length === 0 && "open" in only.payer
-  return open && only.amountAtomic === 0n && split.mineAtomic === 0n
+  return !!only && rest.length === 0 && "open" in only.payer && split.mineAtomic === 0n
+}
+
+/** A request for any amount: its one open share asks zero. Every other share asks more. */
+export function isAnyAmountRequest(split: Pick<Split, "shares" | "mineAtomic">): boolean {
+  return isSplitRequest(split) && split.shares[0]!.amountAtomic === 0n
 }
 
 function encodeShare({ payer, amountAtomic, state }: SplitShare, any: boolean): unknown[] {
