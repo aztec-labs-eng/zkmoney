@@ -6,7 +6,7 @@ import { WebAuthnAlphaAuthProvider, type SignChallengeOptions } from "@obsidion/
 import { makeSignupBackup } from "@obsidion/wallet-features/flows/backupPasskey/signupBackupAdd"
 import { isPhoneKeyUnavailable, type NativeSign, type PhoneKeyHost } from "../platform/host"
 import type { SecondKey } from "../platform/secondKey"
-import type { MadePhoneKey } from "../protocol"
+import type { MadePhoneKey, PhoneKeyState } from "../protocol"
 import type { PaymentStage } from "./paymentStage"
 import type { MobilePage } from "./session"
 import { passkeySigner } from "./signer"
@@ -81,29 +81,102 @@ export async function sealSecondKey(
   }
 }
 
+/** What a slot's hash starts with, before the account's master key. */
+const SLOT_DOMAIN = new TextEncoder().encode("zk.money phone key slot")
+
+/**
+ * The slot of the phone key of the account whose master key is `msk`: the first 16 bytes of a hash
+ * of it, as hex. Each account on the phone has a slot of its own, and the master key stays the same
+ * when a key's add moves the account to a new address.
+ */
+export async function phoneKeySlot(msk: Fr): Promise<string> {
+  const named = new Uint8Array([...SLOT_DOMAIN, ...msk.toBuffer()])
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", named))
+  return bytesToHex(hash.subarray(0, 16))
+}
+
+/** The slot of the one key a phone made before accounts had slots. */
+const SLOTLESS = ""
+
+/** An account's phone key, and the slot it sits in. */
+export type AccountPhoneKey = PhoneKeyState & { slot: string }
+
+const listed = (passkeys: readonly string[], pubkey: string | undefined) =>
+  !!pubkey && passkeys.some((key) => key.toLowerCase() === pubkey.toLowerCase())
+
+/**
+ * The phone key of the account in `slot`, which lists `passkeys`: the key in its slot, else the
+ * key a phone made before accounts had slots, when the account lists it. Undefined when the phone
+ * can't say.
+ */
+export async function accountPhoneKey(
+  host: PhoneKeyHost | undefined,
+  slot: string,
+  passkeys: readonly string[],
+): Promise<AccountPhoneKey | undefined> {
+  const own = host && (await bestEffort("unknown", host.state(slot)))
+  if (!host || !own) return undefined
+  if (own.state !== "none") return { ...own, slot }
+  const slotless = await bestEffort("unknown", host.state(SLOTLESS))
+  return slotless && listed(passkeys, slotless.pubkey)
+    ? { ...slotless, slot: SLOTLESS }
+    : { ...own, slot }
+}
+
+/**
+ * Whether the account in `slot`, which lists `passkeys`, may make a phone key: it has none, one that
+ * signs no more, or one in its slot that it doesn't list, which a sign-up or an add stopped before
+ * it ended left. The new key takes that one's place. False when the phone can't say.
+ */
+export async function phoneKeyFree(
+  host: PhoneKeyHost | undefined,
+  slot: string,
+  passkeys: readonly string[],
+): Promise<boolean> {
+  const key = await accountPhoneKey(host, slot, passkeys)
+  if (!key) return false
+  return key.state === "none" || key.state === "invalidated" || !listed(passkeys, key.pubkey)
+}
+
+/**
+ * The keys of the phone keys an account with one of the master keys `msks` may list beside its
+ * passkey: each one's slot's, and the key a phone made before accounts had slots. A new account
+ * this phone holds may list one.
+ */
+export async function phoneKeysFor(
+  host: PhoneKeyHost | undefined,
+  msks: readonly Fr[],
+): Promise<string[]> {
+  if (!host) return []
+  const slots = [...(await Promise.all(msks.map(phoneKeySlot))), SLOTLESS]
+  const reads = await Promise.all(slots.map((slot) => bestEffort("unknown", host.state(slot))))
+  return reads.flatMap((read) => (read?.pubkey ? [read.pubkey] : []))
+}
+
 /** A key that signs for the account: its 64 bytes x‖y hex, and the app's signer for it. */
 export interface Signer {
   pubkey: string
   sign: NativeSign | undefined
 }
 
-/**
- * The phone key this phone holds, while it can sign: not after Face ID or the fingerprints changed.
- * A phone that can't say signs with the passkey.
- */
-export async function readyPhoneKey(host: PhoneKeyHost | undefined): Promise<Signer | undefined> {
-  const read = host && (await bestEffort("unknown", host.state()))
-  return host && read?.state === "ready" && read.pubkey
-    ? { pubkey: read.pubkey, sign: host.sign }
-    : undefined
+/** An account's phone key on this phone: the app's phone keys, and the account's slot. */
+export interface AccountPhone {
+  host: PhoneKeyHost
+  slot: string
 }
 
 /**
- * The key of the phone key this phone holds, whether or not it can sign: a new account this phone
- * made may list it beside its passkey.
+ * The account's phone key, while it can sign: not after Face ID or the fingerprints changed. A
+ * phone that can't say signs with the passkey.
  */
-export async function phoneKeyOf(host: PhoneKeyHost | undefined): Promise<string | undefined> {
-  return host && (await bestEffort("unknown", host.state()))?.pubkey
+export async function readyPhoneKey(
+  phone: AccountPhone | undefined,
+  passkeys: readonly string[],
+): Promise<Signer | undefined> {
+  const key = phone && (await accountPhoneKey(phone.host, phone.slot, passkeys))
+  return phone && key?.state === "ready" && key.pubkey
+    ? { pubkey: key.pubkey, sign: (hash) => phone.host.sign(key.slot, hash) }
+    : undefined
 }
 
 /** What signs for the account of `passkeys`: the phone key when the account lists it, else `passkey`. */
@@ -128,7 +201,7 @@ export function signerFor(
 export function accountSigner(
   passkeys: readonly string[],
   passkey: Signer,
-  phone: PhoneKeyHost | undefined,
+  phone: AccountPhone | undefined,
   hear: PaymentStage["hear"],
   rooted: () => boolean = () => false,
 ): WebAuthnAlphaAuthProvider {
@@ -150,7 +223,7 @@ export function accountSigner(
   // A signature over a challenge goes with the key its caller read just before, as Oxide's does.
   let read: WebAuthnAlphaAuthProvider | undefined
   const picked = async () => {
-    const ready = passkeys.length > 1 ? await readyPhoneKey(phone) : undefined
+    const ready = passkeys.length > 1 ? await readyPhoneKey(phone, passkeys) : undefined
     const signer = signerFor(passkeys, ready, passkey)
     return signer === passkey
       ? own
