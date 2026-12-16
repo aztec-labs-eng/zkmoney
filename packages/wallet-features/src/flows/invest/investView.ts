@@ -39,6 +39,24 @@ const dayBefore = (value: bigint, change: number): bigint => {
   return from > 0n ? (value * 10_000n) / from : value
 }
 
+/** What a line shows for its worth. */
+export type LineFigure =
+  | { kind: "hidden" }
+  | { kind: "unpriced" }
+  /** At `DEFAULT_DECIMALS`: its value, or nothing when none of the asset is held. */
+  | { kind: "worth"; usd: bigint }
+
+/** What `line` shows for its worth; undefined while its units are unread. */
+export function lineFigure(
+  { units, value }: Pick<InvestLineFigures, "units" | "value">,
+  hidden: boolean,
+): LineFigure | undefined {
+  if (hidden) return { kind: "hidden" }
+  const worth = value ?? (units === 0n ? 0n : undefined)
+  if (worth !== undefined) return { kind: "worth", usd: worth }
+  return units === undefined ? undefined : { kind: "unpriced" }
+}
+
 /** How a price moved over a day, as a view shows it. */
 export interface DayMove {
   direction: "up" | "down" | "flat"

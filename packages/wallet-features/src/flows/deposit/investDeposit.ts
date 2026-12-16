@@ -4,6 +4,7 @@ import {
   type DepositDisplayFacts,
   type DepositTokenOption,
   type DepositTokens,
+  type InvestLineFigures,
   type SipaDeposit,
   type SpotAsset,
 } from "@obsidion/front-core/headless"
@@ -20,6 +21,30 @@ export function investDepositCoin(
 ): DepositTokenOption | undefined {
   const coins = tokens.options.filter((coin) => same(coin.settlesIn, asset.held.underlying))
   return coins.find((coin) => isNativeEth(coin.address)) ?? coins.find((coin) => !coin.swapped)
+}
+
+/** A coin Add money offers that lands in an investing asset. */
+export interface InvestCoin {
+  asset: SpotAsset
+  coin: DepositTokenOption
+}
+
+/**
+ * The coins Add money lists after Wallet's that land in an investing asset: one per listed asset
+ * the table takes, none Wallet already lists. None while the account owes or claims its name, which
+ * deposits through Wallet's own steps.
+ */
+export function selectInvestCoins(
+  lines: readonly Pick<InvestLineFigures, "asset" | "delisted">[],
+  tokens: Pick<DepositTokens, "options">,
+  offered: readonly Pick<DepositTokenOption, "symbol">[],
+  settling: boolean,
+): InvestCoin[] {
+  if (settling) return []
+  return lines.flatMap(({ asset, delisted }) => {
+    const coin = !delisted && investDepositCoin(tokens, asset)
+    return coin && !offered.some((c) => c.symbol === coin.symbol) ? [{ asset, coin }] : []
+  })
 }
 
 /** What a deposit address has taken in of an investing asset, in the asset's base units. */

@@ -69,8 +69,9 @@ export function useInvestTokens({
 }
 
 /**
- * Every investing asset the deployment reads, shown on Invest or not, so a past order keeps its
- * words; undefined for a visitor and until read.
+ * Every investing asset the deployment reads, listed on Investments or not: Activity's asset
+ * filter names its rows by it, and a deposit's notification opens the asset it lands in.
+ * Undefined for a visitor and until read.
  */
 export function useSpotAssets({
   moveCommands,

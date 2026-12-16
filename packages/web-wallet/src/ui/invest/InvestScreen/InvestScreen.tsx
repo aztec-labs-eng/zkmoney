@@ -6,7 +6,6 @@ import {
   MenuList,
   MenuListRow,
   PageHeader,
-  PrimaryGradientButton,
   Section,
   SectionHeader,
   Shimmer,
@@ -22,7 +21,7 @@ import {
   useDayChanges,
   useInvest,
 } from "@obsidion/wallet-features/flows/invest/useInvest"
-import { selectDayMove } from "@obsidion/wallet-features/flows/invest/investView"
+import { lineFigure, selectDayMove } from "@obsidion/wallet-features/flows/invest/investView"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { assetFigure, usdAtomicFloor } from "@obsidion/wallet-features/format"
 import { useSession } from "../../../session/session"
@@ -127,8 +126,8 @@ export function InvestScreen({
           ) : (
             <MenuList ariaLabel={copy.assets}>
               {invest.lines.map((line, index) => {
-                const { asset, units, value } = line
-                const worth = value ?? (units === 0n ? 0n : undefined)
+                const { asset, units } = line
+                const figure = lineFigure(line, hidden)
                 return (
                   <MenuListRow
                     key={asset.id}
@@ -143,18 +142,16 @@ export function InvestScreen({
                         : assetFigure(units, asset.decimals, symbolOf(line))
                     }
                     value={
-                      hidden ? (
+                      figure?.kind === "hidden" ? (
                         HIDDEN_BALANCE
-                      ) : worth === undefined ? (
-                        units === undefined ? undefined : (
-                          copy.unpriced
-                        )
-                      ) : (
+                      ) : figure?.kind === "unpriced" ? (
+                        copy.unpriced
+                      ) : figure?.kind === "worth" ? (
                         <WorthAndMove
-                          worth={usdAtomicFloor(worth)}
+                          worth={usdAtomicFloor(figure.usd)}
                           move={selectDayMove([line], [changes[index]!])}
                         />
-                      )
+                      ) : undefined
                     }
                     valueBusy={units === undefined}
                     valueTestId={`invest-value-${asset.id}`}
@@ -181,11 +178,6 @@ export function InvestScreen({
             }
             title={copy.beta.title}
             body={copy.beta.body}
-            action={
-              <div className={styles.join}>
-                <PrimaryGradientButton title={copy.beta.join} testId="invest-join-beta" />
-              </div>
-            }
           />
         </div>
       </div>
