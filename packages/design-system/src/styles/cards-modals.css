@@ -3228,9 +3228,9 @@
   justify-content: center;
   width: 58px;
   height: 58px;
-  border: 1.5px dashed var(--text-muted);
+  border: 1.5px dashed var(--brand-disabled-text);
   border-radius: var(--radius-full);
-  background: var(--surface-faint);
+  background: var(--surface-canvas);
   color: var(--text-secondary);
 }
 
