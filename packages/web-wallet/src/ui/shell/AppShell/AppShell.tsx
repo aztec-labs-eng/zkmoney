@@ -62,6 +62,7 @@ import {
   ACTIVITY_PATH,
   CONTACTS_PATH,
   INVEST_PATH,
+  CARD_PATH,
   PAYMENTS_PATH,
   PORTFOLIO_PATH,
   SAVINGS_PATH,
@@ -69,6 +70,7 @@ import {
 } from "../navPaths"
 import "../shell.css"
 import styles from "./AppShell.module.css"
+import { isCardConfigured } from "../../card/cardEnv"
 import copy from "./AppShell.copy"
 import { fmt } from "../../../lib/fmt"
 import { useDomEffect, useDomLayoutEffect } from "../../parts/useDomEffect"
@@ -134,10 +136,13 @@ const NAV = {
   invest: { label: copy.nav.invest, icon: "coins-line", path: INVEST_PATH },
   activity: { label: copy.nav.activity, icon: "history-line", path: ACTIVITY_PATH },
   contacts: { label: copy.nav.contacts, icon: "contacts-book-line", path: CONTACTS_PATH },
+  card: { label: copy.nav.card, icon: "wallet", path: CARD_PATH },
   settings: { label: copy.nav.settings, icon: "settings", path: "/settings" },
 } satisfies Record<string, NavItem>
 /** Phone tab bar (Figma 3263:2289). The Payments page itself is in the desktop side nav only. */
 const NAV_TABS: NavItem[] = [NAV.portfolio, NAV.wallet, NAV.savings, NAV.invest, NAV.activity]
+/** A build with a card service puts Card in the tab bar, where Invest, which is not open yet, was. */
+const TABS = isCardConfigured() ? NAV_TABS.map((t) => (t === NAV.invest ? NAV.card : t)) : NAV_TABS
 /** Wallet's own pages, under it in the navigation. */
 const WALLET_PAGES: readonly string[] = [WALLET_PATH, PAYMENTS_PATH, REQUESTS_PATH]
 /** How far the page slides under the phone header before its glass is whole. */
@@ -438,6 +443,7 @@ export function SidebarLayout({
       </SideNavExpandable>
       {navItem(NAV.savings)}
       {navItem(NAV.invest, { comingSoon: copy.nav.comingSoon })}
+      {isCardConfigured() && navItem(NAV.card)}
     </SideNav>
   )
 
@@ -487,7 +493,7 @@ export function SidebarLayout({
   const tabBar = phone && unlocked && !pageHeader && (
     <nav className="ww-tabbar" aria-label={copy.quickNav}>
       <TabBar
-        tabs={NAV_TABS.map((item) => ({ name: item.path, label: item.label, icon: item.icon }))}
+        tabs={TABS.map((item) => ({ name: item.path, label: item.label, icon: item.icon }))}
         activeTab={WALLET_PAGES.includes(active) ? WALLET_PATH : active}
         onTabChange={go}
         gap={0}

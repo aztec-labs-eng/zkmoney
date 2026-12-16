@@ -2041,6 +2041,9 @@ importers:
       '@noble/hashes':
         specifier: ^1.7.0
         version: 1.8.0
+      '@obsidion/card':
+        specifier: workspace:*
+        version: link:../card
       '@obsidion/config-client':
         specifier: workspace:*
         version: link:../config-client

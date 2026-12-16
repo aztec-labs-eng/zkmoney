@@ -147,6 +147,25 @@ export class CardClient {
     return this.api.issue(vault.address.toString(), createTxHash)
   }
 
+  /**
+   * Waits until the Card System lists the card as active: adding it needs the provider's binding. The wait polls the
+   * wall clock, so a caller in a test world passes its own `sleep`.
+   */
+  async waitForActiveCard(
+    cardId: string,
+    opts: { timeoutMs?: number; pollMs?: number; sleep?: (ms: number) => Promise<void> } = {},
+  ): Promise<CardRow> {
+    const { timeoutMs = 90_000, pollMs = 2_000 } = opts
+    const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
+    const stop = Date.now() + timeoutMs
+    for (;;) {
+      const row = (await this.api.cards()).find((c) => c.cardId === cardId)
+      if (row?.status === "active") return row
+      if (Date.now() > stop) throw new Error(`The card ${cardId} was not active in ${timeoutMs} ms.`)
+      await sleep(pollMs)
+    }
+  }
+
   /** Adds the card to the Vault with the card binding and the Card System's co-signature. */
   async addCard(vault: UserVault, cardId: string, options?: MethodOptions): Promise<{ txHash: string }> {
     const binding = await this.api.binding(cardId)
@@ -207,8 +226,8 @@ export class CardClient {
   }
 
   /** Sets the caps in cents. They stay pending until the user change delay ends. */
-  setCaps(vault: UserVault, perTxnUnits: bigint, perDayUnits: bigint, options?: MethodOptions) {
-    return this.vaults.setCaps(vault, perTxnUnits, perDayUnits, options)
+  setCaps(vault: UserVault, perTxnCents: bigint, perDayCents: bigint, options?: MethodOptions) {
+    return this.vaults.setCaps(vault, perTxnCents, perDayCents, options)
   }
 
   summary(vault: UserVault): Promise<VaultSummary> {
@@ -231,6 +250,17 @@ export class CardClient {
     const { cardId } = await this.api.replace(oldCardId)
     const { txHash } = await this.addCard(vault, cardId, options)
     return { cardId, txHash }
+  }
+
+  /** The Vault with `address`, found among the first `maxIndex` indexes of this account. Derivation only: no sync. */
+  async openVaultAt(address: string, maxIndex = 16): Promise<UserVault | undefined> {
+    const artifacts = await loadCardArtifacts()
+    for (let index = 0; index < maxIndex; index++) {
+      const keys = await vaultKeysOf(this.accountSecret, index)
+      const instance = await vaultInstance(this.opts.chain.program, keys, artifacts.vault)
+      if (BigInt(address) === instance.address.toBigInt()) return this.vaults.openVault(keys)
+    }
+    return undefined
   }
 
   /**

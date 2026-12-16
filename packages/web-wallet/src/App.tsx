@@ -101,6 +101,8 @@ const ProfilePanel =
   import.meta.env.VITE_PROFILER === "true"
     ? lazy(() => import("./profiling/ProfilePanel").then((m) => ({ default: m.ProfilePanel })))
     : null
+// The card tab. Its chunk, and the card package under it, load when the user opens the tab (NFR 39).
+const CardScreen = lazy(() => import("./ui/card/CardScreen"))
 // Dev `/dev/mock/<area>/<name>` pages; a production build folds this to null and drops the chunk.
 const DevMock = import.meta.env.DEV
   ? lazy(() => import("./app/devRoutes").then((m) => ({ default: m.DevMock })))
@@ -108,6 +110,7 @@ const DevMock = import.meta.env.DEV
 const OnboardingMockList = import.meta.env.DEV
   ? lazy(() => import("./app/devRoutes").then((m) => ({ default: m.OnboardingMockList })))
   : null
+import { isCardConfigured } from "./ui/card/cardEnv"
 import { ActivityScreen } from "./ui/activity/ActivityScreen/ActivityScreen"
 import { WalletScreen } from "./ui/wallet/WalletScreen/WalletScreen"
 import { SavingsScreen } from "./ui/savingsAccount/SavingsScreen/SavingsScreen"
@@ -627,6 +630,16 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                         />
                                         <Route path="invest" element={<InvestScreen />} />
                                         <Route path="pots" element={<PotsScreen />} />
+                                        {isCardConfigured() && (
+                                          <Route
+                                            path="card"
+                                            element={
+                                              <Suspense fallback={null}>
+                                                <CardScreen />
+                                              </Suspense>
+                                            }
+                                          />
+                                        )}
                                         <Route path="settings" element={<SettingsScreen />} />
                                         <Route path="activity" element={<ActivityScreen />} />
                                         <Route path="paylinks" element={<PaylinksScreen />} />

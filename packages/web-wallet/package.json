@@ -46,6 +46,7 @@
     "@aztec-labs/stdlib": "v6.0.0",
     "@noble/curves": "^1.7.0",
     "@noble/hashes": "^1.7.0",
+    "@obsidion/card": "workspace:*",
     "@obsidion/config-client": "workspace:*",
     "@obsidion/contracts": "workspace:*",
     "@obsidion/core": "workspace:*",
