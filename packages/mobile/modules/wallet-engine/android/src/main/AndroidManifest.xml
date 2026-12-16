@@ -7,6 +7,8 @@
   <!-- The payment's notification while the app is away, from Android 16 as a Live Update (WorkService.kt). -->
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+  <!-- Keeps the background payment check booked across a restart of the phone (TransferCheck.kt). -->
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
   <!-- The browsers an app link goes on to (AppLinks.kt). -->
   <queries>
     <intent>

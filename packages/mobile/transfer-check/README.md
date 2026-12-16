@@ -33,7 +33,7 @@ See [internal-docs/mobile/transfer-check.md](../../../internal-docs/mobile/trans
 
 3. Build and install the Android app as usual (`packages/mobile/scripts/bootstrap.sh <env> --android`).
 
-When the app leaves the screen, `TransferCheckJob` runs in an isolated `:check` process (skipping React Native startup via `plugins/withCheckProcess.js`) and posts notifications on the `Activity` channel (`zkm-activity`). Follow logs with `adb logcat -s WalletTransferCheck:I`.
+While the app is away, `TransferCheckJob` runs in an isolated `:check` process, which skips React Native startup (`plugins/withCheckProcess.js`). It runs at the pace Settings' "Check for payments" picked: every 20 minutes, every hour (the default) or every 3 hours. The first run comes one interval after the app leaves the screen. A visit to the app or a restart of the phone keeps a run already booked at the same pace. Each run posts its notifications on the `Activity` channel (`zkm-activity`). Follow logs with `adb logcat -s WalletTransferCheck:I`. To run a check now, leave the app and run `adb shell cmd jobscheduler run -f money.zk.mobile.staging <id>` with the booked job's id. The ids are 1514885889 (`JOB_A`) and 1514885890 (`JOB_B`), and only one is booked at a time. `adb shell cmd jobscheduler get-job-state money.zk.mobile.staging <id>` says which. A production build's package is `money.zk.mobile`.
 
 ## Run the parity test
 
