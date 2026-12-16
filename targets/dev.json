@@ -14,6 +14,28 @@
     "xmtpEnv": "dev",
     "rollupVersion": "679261766"
   },
+  "portals": {
+    "main": ["0xa9604F4C0f27937D9e8D2534308F104b8f625afd"],
+    "savings": [
+      {
+        "id": "fea-sky-0468b991",
+        "portal": "0x7D4e1F7358277717958b248c86A42B8f469ce8D3",
+        "base": "0xa9604F4C0f27937D9e8D2534308F104b8f625afd",
+        "conversion": "DaiUsds"
+      }
+    ],
+    "invest": [
+      {
+        "id": "eth",
+        "portal": "0x87Aae1283F63105739e2026F222c1ac9427A3Dc2",
+        "price": {
+          "kind": "defillama",
+          "coin": "ethereum:0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+        },
+        "market": { "kind": "coinmarketcap", "id": 1027 }
+      }
+    ]
+  },
   "holdingCopy": {
     "fea-sky-0468b991": {
       "rateName": "Sky Savings Rate",
@@ -31,6 +53,16 @@
           "url": "https://docs.sky.money/legal/skybase-international/user-risks"
         }
       ]
+    }
+  },
+  "invest": ["eth"],
+  "investCopy": {
+    "eth": {
+      "name": "Ether",
+      "symbol": "ETH",
+      "about": "Ether is Ethereum's native coin. It pays network fees on Ethereum.",
+      "priceFrom": "DefiLlama",
+      "risk": "The price can go up or down"
     }
   },
   "oxidePeriphery": {

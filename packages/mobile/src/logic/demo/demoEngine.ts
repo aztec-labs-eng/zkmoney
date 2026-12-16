@@ -17,6 +17,7 @@ import type {
   WalletAccount,
   WalletState,
 } from "../engineClient/engineClient.ts"
+import { openRequestLink } from "../activity/activity.ts"
 import type { EnginePayment } from "../payment/payment.ts"
 import { createReports } from "../report/report.ts"
 import { shortAddress } from "../withdraw/withdraw.ts"
@@ -428,7 +429,8 @@ export function createDemoEngineClient(
       return done
     },
     async cancelRequest({ id }) {
-      const done = changeAsk(id, false, () => undefined)
+      const link = account().activity.items.some((item) => item.id === id && openRequestLink(item))
+      const done = changeAsk(id, false, () => undefined) || link
       setAccount((current) => ({
         ...current,
         activity: {
