@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { passkeyChoices } from "../../../src/logic/passkeyChoice/passkeyChoice.ts"
+import { choicesFor, passkeyChoices } from "../../../src/logic/passkeyChoice/passkeyChoice.ts"
 
 const signUp = { credentialId: "c2lnbnVw" }
 const backup = { credentialId: "YmFja3Vw", backup: true as const }
@@ -49,4 +49,17 @@ test("a last used passkey the page did not name has no role", () => {
     role: "unknown",
     lastUsed: true,
   })
+})
+
+test("a Log in that names an account lists only that account's passkeys", () => {
+  const choices = passkeyChoices(
+    { credentialId: signUp.credentialId, passkeys: [signUp, backup] },
+    [],
+  )
+  assert.ok(choices)
+  const choosing = { tag: "other", choices }
+  assert.equal(choicesFor(choosing, "other"), choices)
+  assert.equal(choicesFor(choosing, "last"), undefined)
+  assert.equal(choicesFor(choosing, undefined), undefined)
+  assert.equal(choicesFor(undefined, "last"), undefined)
 })

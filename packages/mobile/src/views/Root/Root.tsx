@@ -62,7 +62,7 @@ import {
   type Tab,
   type Where,
 } from "../../logic/stack/stack"
-import { passkeyChoices, type PasskeyChoice } from "../../logic/passkeyChoice/passkeyChoice"
+import { choicesFor, passkeyChoices, type Choosing } from "../../logic/passkeyChoice/passkeyChoice"
 import { askingOf, walletFirst, type KeptMissed } from "../../logic/walletFirst/walletFirst"
 import { wayIn } from "../../logic/wayIn/wayIn"
 import { AccountsScreen, accountsHead } from "../AccountsScreen/AccountsScreen"
@@ -215,7 +215,7 @@ export function Root({
   /** The person chose another account on a one-account Welcome back, until an account opens. */
   const [elsewhere, setElsewhere] = useState(false)
   /** The remembered account whose passkeys Log in lists, until the person picks one or a way in starts. */
-  const [choosing, setChoosing] = useState<{ tag: string; choices: readonly PasskeyChoice[] }>()
+  const [choosing, setChoosing] = useState<Choosing>()
   /** The tab the bar shows. The app opens on Accounts, and the way in draws there. */
   const [bar, setBar] = useState<BarTab>("accounts")
   const [tab, setTab] = useState<Tab>(bar)
@@ -780,7 +780,7 @@ export function Root({
       link: claiming,
       remembered: last?.tag,
       signingIn: !!state?.signIn,
-      choices: choosing?.choices,
+      choices: choicesFor(choosing, last?.tag),
       onLogIn: () => onLogIn(last),
       onChoose,
       onClose: () => {

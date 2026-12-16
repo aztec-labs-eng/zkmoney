@@ -17,6 +17,16 @@ export interface PasskeyChoice {
   securityKey?: true
 }
 
+/** Log in's open list of passkeys, for the account `tag` names. */
+export interface Choosing {
+  tag: string
+  choices: readonly PasskeyChoice[]
+}
+
+/** The passkeys `choosing` lists for `tag`'s Log in, none while it lists another account's. */
+export const choicesFor = (choosing: Choosing | undefined, tag: string | undefined) =>
+  choosing && choosing.tag === tag ? choosing.choices : undefined
+
 /**
  * The passkeys Log in offers for `account`, the last used first, or none for an account with one
  * passkey, which Log in asks for at once. `onSecurityKey` names the passkeys the phone has seen
