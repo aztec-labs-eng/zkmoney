@@ -1032,6 +1032,18 @@
 .zkm-info-box--success .zkm-info-box__title {
   color: var(--accent-green);
 }
+.zkm-info-box--action {
+  align-items: center;
+}
+.zkm-btn-reset.zkm-info-box__action {
+  flex: none;
+  height: 36px;
+  padding: 0 var(--space-12);
+  font-size: var(--font-size-13);
+  font-weight: 600;
+  line-height: 16px;
+  box-shadow: none;
+}
 
 /* Choice card */
 .zkm-choice-card {

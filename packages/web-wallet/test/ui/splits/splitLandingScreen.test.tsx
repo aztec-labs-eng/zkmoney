@@ -309,5 +309,5 @@ it("opens a visitor's claimed share on its paid page, with Remind an hour on", a
   expect(find("paid-claim")?.textContent).toContain(
     fmt(requestCopy.waitingConfirm, { tag: "honk" }),
   )
-  expect(button(fmt(requestCopy.remind, { tag: "honk" }))).toBeDefined()
+  expect(button(requestCopy.remind)).toBeDefined()
 })
