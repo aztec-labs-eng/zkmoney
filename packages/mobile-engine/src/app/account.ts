@@ -61,7 +61,7 @@ import { openPayments, paylinkUrl } from "./payments"
 import { openQueued } from "./queued"
 import { openAccountSession, type MobilePage } from "./session"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
-import { accountSigner, phoneKeyOf, sealPhoneKey } from "./phoneKey"
+import { accountSigner, phoneKeysFor, phoneKeySlot, sealPhoneKey } from "./phoneKey"
 import { answerFacts, passkeyFacts, protectionOf } from "./protection"
 import { quoteSavingsMove } from "./savingsMove"
 import { exportTransferChecks } from "./transferCheck"
@@ -207,11 +207,13 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     second?: SecondKey,
   ): Promise<OpenedAccount> => {
     const { backup, passkey } = found
+    // The account's phone key sits in its own slot on this phone.
+    const phone = page.phoneKey && { host: page.phoneKey, slot: await phoneKeySlot(found.msk) }
     const signerOver = (passkeys: readonly string[]) =>
       accountSigner(
         passkeys,
         { pubkey: found.pubkeyHex, sign: page.sign },
-        page.phoneKey,
+        phone,
         page.payment.hear,
       )
     const provider = signerOver(found.passkeys)
@@ -418,7 +420,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
           pubkeyHex: found.pubkeyHex,
           ...(backup && { backup }),
           ...(passkey && { passkey }),
-          phoneKey: page.phoneKey,
+          ...(phone && { phoneKey: phone }),
           byTag: () => lookupPasskeyByTag(tag, { page: ctx.page, resolveTag: resolveSignInTag }),
         }),
       readScan: async (text) =>
@@ -487,7 +489,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         other.address.toString(),
       )
       const found = await signIn(
-        { ...(await signInChain(tuple, held)), phoneKey: await phoneKeyOf(page.phoneKey) },
+        {
+          ...(await signInChain(tuple, held)),
+          phoneKeys: (msks) => phoneKeysFor(page.phoneKey, msks),
+        },
         assertion,
       )
       return {
@@ -500,6 +505,9 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     },
     /** A @tag for a new account, and the grant its claim spends. */
     drawTag: () => drawTag(ctx.page),
+    /** The phone key slot of the account a sign-up's passkey makes, named by its master key. */
+    phoneKeySlot: (creation: PasskeyCreation) =>
+      phoneKeySlot(deriveMskFromPrfOutput(creation.prfOutput)),
     /** Seals the master key a sign-up's passkey derives to a made phone key, as its second key. */
     sealPhoneKey: (creation: PasskeyCreation, made: MadePhoneKey, signal: AbortSignal) =>
       sealPhoneKey(ctx.page, deriveMskFromPrfOutput(creation.prfOutput), made, signal),

@@ -1,8 +1,8 @@
 import ExpoModulesCore
 import UIKit
 
-/// Has the phone make a phone key for the page, once for each choice the user confirms, and reads
-/// the page the phone key's state (`PhoneKey.swift`).
+/// Has the phone make a phone key for the page, once for each choice the user confirms, in the
+/// slot of the account it is for, and reads the page each slot's key (`PhoneKey.swift`).
 @MainActor
 final class PhoneKeyMaker {
   /// What iOS shows under Touch ID while it makes the key. Face ID shows the app's own words.
@@ -15,8 +15,9 @@ final class PhoneKeyMaker {
   private var confirmed = false
   /// The confirmed requests so far, which tell a make whether its own still runs.
   private var runs = 0
-  /// The request whose make made the phone key, which may delete it while it still runs.
-  private var madeIn: Int?
+  /// The request whose make made a phone key, and its slot: the request may delete it while it
+  /// still runs.
+  private var made: (run: Int, slot: PhoneKeySlot)?
 
   /// Runs a request the user has just confirmed, during which the page may have the phone make one
   /// phone key. One at a time. A key made for a request whose page went away is deleted.
@@ -38,40 +39,42 @@ final class PhoneKeyMaker {
     }
   }
 
-  /// A new phone key as the page's `MadePhoneKey` in JSON, or `null` when the user closed the
-  /// sheet.
-  func make() async throws -> String {
+  /// A new phone key in the slot the page names, as the page's `MadePhoneKey` in JSON, or `null`
+  /// when the user closed the sheet.
+  func make(_ named: String) async throws -> String {
+    guard let slot = PhoneKeySlot(named) else { throw Refused(errorDescription: "no such slot") }
     guard let approvedUntil, approvedUntil > Date(),
       UIApplication.shared.applicationState == .active
     else { throw Refused(errorDescription: "no confirmed choice is waiting for a phone key") }
     self.approvedUntil = nil
     let run = runs
-    guard let made = try await PhoneKey.make(reason: Self.reason) else { return "null" }
+    guard let key = try await PhoneKey.make(in: slot, reason: Self.reason) else { return "null" }
     // Its request ended during the sheet, so no account will list the key.
     guard confirmed, run == runs else {
-      try? await Task.detached { try PhoneKey.forget() }.value
+      try? await Task.detached { try PhoneKey.forget(slot) }.value
       throw Refused(errorDescription: "the choice ended while the phone key was being made")
     }
-    madeIn = run
+    made = (run, slot)
     return try Self.json(
-      Read(state: nil, credentialId: made.credentialId, pubkey: made.pubkey, secret: made.secret))
+      Read(state: nil, credentialId: key.credentialId, pubkey: key.pubkey, secret: key.secret))
   }
 
   /// Deletes the key this request's make made, whose seal failed: no account lists it.
   func forget() async throws -> String {
-    guard confirmed, madeIn == runs else {
+    guard confirmed, let made, made.run == runs else {
       throw Refused(errorDescription: "no phone key of this choice to delete")
     }
-    madeIn = nil
-    try await Task.detached { try PhoneKey.forget() }.value
+    self.made = nil
+    try await Task.detached { try PhoneKey.forget(made.slot) }.value
     return "null"
   }
 
-  /// The phone key's state as the page's `PhoneKeyState` in JSON, read with no sheet. It reads the
-  /// Keychain, so it runs off the main thread.
-  nonisolated static func state() throws -> String {
-    let state = PhoneKey.state()
-    let credential = state == .none ? nil : PhoneKey.credential()
+  /// The key in the slot the page names, as the page's `PhoneKeyState` in JSON, read with no
+  /// sheet. It reads the Keychain, so it runs off the main thread.
+  nonisolated static func state(_ named: String) throws -> String {
+    guard let slot = PhoneKeySlot(named) else { throw Refused(errorDescription: "no such slot") }
+    let state = PhoneKey.state(slot)
+    let credential = state == .none ? nil : PhoneKey.credential(slot)
     return try json(
       Read(
         state: state.rawValue, credentialId: credential?.credentialId, pubkey: credential?.pubkey,
