@@ -2883,10 +2883,6 @@
   flex: none;
   color: var(--text-secondary);
 }
-.zkm-notification-row__done {
-  flex: none;
-  color: var(--accent-green);
-}
 /* A narrow row puts the time under the text, so the text keeps the width a long amount needs. */
 @container notification-row (max-width: 300px) {
   .zkm-notification-row__open {
@@ -2924,7 +2920,7 @@
   opacity: 1;
 }
 .zkm-notification-row:has(.zkm-notification-row__dismiss:is(:hover, :focus-visible))
-  .zkm-notification-row__dot {
+  :is(.zkm-notification-row__dot, .zkm-notification-row__chevron) {
   opacity: 0;
 }
 /* No pointer to rest on the row: a touch screen has no clear button, and Clear all clears. */
