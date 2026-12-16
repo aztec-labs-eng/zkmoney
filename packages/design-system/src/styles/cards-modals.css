@@ -1596,8 +1596,9 @@
   min-height: 48px;
   flex: none;
   padding: var(--space-12) var(--space-16);
-  /* Its edge and focus ring are the shared input edge (styles.css, "The one input edge"). */
-  --field-edge: transparent;
+  /* Its edge and focus ring are the shared input edge (styles.css, "The one input edge"). It has an
+     edge only on a block of its own fill, a card or a menu. */
+  --field-edge: var(--block-well-edge, transparent);
   border-radius: var(--radius-12);
   background: var(--surface-faint);
   color: var(--text-secondary);
@@ -1644,7 +1645,6 @@
   gap: var(--space-12);
   height: 56px;
   padding: 0 var(--space-8) 0 var(--space-20);
-  --field-edge: var(--border-search);
   border-radius: var(--radius-full);
   background: var(--surface-search);
   -webkit-backdrop-filter: blur(16px);
