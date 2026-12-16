@@ -69,17 +69,30 @@
   gap: 0;
   min-width: 0;
 }
+/* A long name ends in "…": the icon, the trailing figure and the check keep their size. */
+.row > :first-child {
+  flex: none;
+}
 .text b {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
+  overflow: hidden;
   font-size: 15px;
   font-weight: 600;
   color: var(--text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.text b > * + *,
+.text b > small {
+  margin-left: 6px;
+}
+.text > small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .badge {
   display: inline-flex;
-  align-self: center;
+  vertical-align: middle;
 }
 .text small {
   font-size: 12px;
@@ -98,6 +111,7 @@
 }
 .check {
   display: grid;
+  flex: none;
   place-items: center;
   width: 20px;
   height: 20px;

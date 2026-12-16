@@ -52,7 +52,8 @@ import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { useNotificationsPanelOpen } from "../NotificationsPanel/NotificationsPanel"
 import { NotificationsBell } from "../NotificationsBell/NotificationsBell"
 import { useStore } from "@obsidion/front-core/react"
-import { useOpenDeposit } from "../../registration/useOpenDeposit"
+import { asksAddMoney, useOpenDeposit } from "../../registration/useOpenDeposit"
+import { DepositScreen } from "../../deposit/DepositScreen/DepositScreen"
 import { useDemoMode } from "../../../dev/demoFlag"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { useReceivedRequestCount } from "../../requests/receivedRequestCount"
@@ -543,6 +544,17 @@ export function SidebarLayout({
           </main>
           {tabBar}
           {unlocked && <AnalyticsConsentPrompt />}
+          {unlocked && asksAddMoney(location.state) && (
+            <DepositScreen
+              over={{
+                onClose: () =>
+                  navigate(`${location.pathname}${location.search}`, {
+                    replace: true,
+                    state: null,
+                  }),
+              }}
+            />
+          )}
           {logoutPrompt && (
             <LogoutPrompt kind={logoutPrompt} onClose={() => setLogoutPrompt(null)} />
           )}

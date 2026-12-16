@@ -1027,8 +1027,9 @@ const ICONS: Record<IconName, IconDef> = {
     stroke: true,
     content: (
       <path
-        strokeWidth={1.6}
-        d="M8.5 5.5h7l1.5 5H7l1.5-5zM3.5 13.5h7l1.5 5H2l1.5-5zM13.5 13.5h7l1.5 5H12l1.5-5z"
+        strokeWidth={2}
+        strokeLinejoin="round"
+        d="M9.75 5h4.5l1.75 5.5H8zM4.25 13.5h4.5L10.5 19H2.5zM15.25 13.5h4.5L21.5 19h-8z"
       />
     ),
   },

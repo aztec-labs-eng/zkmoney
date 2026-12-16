@@ -55,6 +55,34 @@ describe("readSipaFunding", () => {
   })
 })
 
+describe("readSipaFunding of ETH", () => {
+  const WETH: SipaFundingToken = { address: "0x5", symbol: "WETH", decimals: 18 }
+  const ETH: SipaFundingToken = {
+    address: "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE",
+    symbol: "ETH",
+    decimals: 18,
+  }
+  const wethRow = [WETH, ETH].map((token) => ({
+    token,
+    settlesIn: WETH,
+    fee: 10n,
+    txAmountCap: DAI_CAP,
+  }))
+
+  it("takes the ETH the balance reader keeps under the zero address for the route's marker", async () => {
+    const funding = await readSipaFunding(client({ [WETH.address]: 0n }), {
+      sipa: "0xdead",
+      routes: wethRow,
+      balances: new Map([
+        [WETH.address, 0n],
+        ["0x0000000000000000000000000000000000000000", 50n],
+      ]),
+    })
+    expect(funding.token).toBe(ETH)
+    expect(funding.status).toMatchObject({ balance: 50n, sweepable: true })
+  })
+})
+
 describe("readSipaFunding across rows", () => {
   it("prices each token on its own row's fee and cap", async () => {
     // sUSDS clears its own row's fee, which is larger than DAI's.

@@ -1215,6 +1215,7 @@ function DepositScreenBody({
       }}
       token={token}
       onPickToken={steps.pickToken}
+      onConnect={bridgeMode || l1.account ? undefined : () => void l1.connect()}
       routes={canBridge && bridge ? bridgeRoutes(bridge, coins) : []}
       steps={opening?.steps}
       startChainId={opening?.origin?.chainId}

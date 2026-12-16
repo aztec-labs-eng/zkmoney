@@ -35,6 +35,7 @@ import {
   sipaRowKey,
   readSipaFundingStatus,
   readSipaPortalTerms,
+  SipaRouteMissingError,
 } from "@obsidion/sdk"
 import copy from "../../sipa/selfSweep.copy"
 
@@ -114,11 +115,11 @@ export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Pr
         tokenMetadata(opts.session.page, t).then((m) => m.decimals),
       )
     : sweepRowOf(await loadDepositTokens(opts.session.page, sipaIntentName(route.intent)), token)
-  if (!row) {
-    throw record.tokenSymbol
-      ? new WalletError("sweep.noRoute", undefined, { data: { symbol: record.tokenSymbol } })
-      : new WalletError("sweep.noRouteUnnamed")
-  }
+  const noRoute = (cause?: unknown) =>
+    record.tokenSymbol
+      ? new WalletError("sweep.noRoute", undefined, { cause, data: { symbol: record.tokenSymbol } })
+      : new WalletError("sweep.noRouteUnnamed", undefined, { cause })
+  if (!row) throw noRoute()
   const [implementation, terms] = await Promise.all([
     record.origin
       ? Promise.resolve(record.origin.implementation)
@@ -127,6 +128,8 @@ export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Pr
       forwardingTable: route.forwardingTable,
       rowKey: route.rowKey,
       token: row.rowToken,
+    }).catch((err: unknown) => {
+      throw err instanceof SipaRouteMissingError ? noRoute(err) : err
     }),
   ])
   const cap = terms.txAmountCap

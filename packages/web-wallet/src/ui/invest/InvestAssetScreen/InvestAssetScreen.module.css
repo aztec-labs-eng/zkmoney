@@ -9,14 +9,6 @@
 .waiting :global(.zkm-balance-hero__whole) {
   color: var(--text-secondary);
 }
-/* Withdraw while the deposit arrives: an outline with no fill, and a muted label. */
-.waiting :global(.zkm-quick-action--disabled .zkm-quick-action__tile) {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--border-strong);
-}
-.waiting :global(.zkm-quick-action--disabled .zkm-quick-action__caption) {
-  color: var(--text-muted);
-}
 .caption {
   display: flex;
   flex-direction: column;

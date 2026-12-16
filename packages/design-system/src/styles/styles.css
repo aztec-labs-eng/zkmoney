@@ -924,8 +924,13 @@ button.zkm-glass-circle:disabled {
 .zkm-quick-action--disabled {
   cursor: default;
 }
+/* A disabled tile has no fill, an outline, and its icon and caption in the disabled ink. */
+.zkm-quick-action--disabled .zkm-quick-action__tile {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
 .zkm-quick-action--disabled .zkm-quick-action__caption {
-  color: #565656;
+  color: var(--brand-disabled-text);
 }
 
 .zkm-amount-chips {

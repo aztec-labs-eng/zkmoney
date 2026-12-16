@@ -1,7 +1,7 @@
 /** Which day a date label reads as today comes from the caller's clock, never the device's. */
 import { describe, expect, it } from "vitest"
 import copy from "../src/dateLabels.copy"
-import { formatDateLabel, localDay } from "../src/dateLabels"
+import { formatDateLabel, localDay, rowDateLabel } from "../src/dateLabels"
 
 const at = (day: number, hour: number, minute = 0) =>
   new Date(2026, 11, day, hour, minute).getTime()
@@ -12,6 +12,15 @@ describe("formatDateLabel", () => {
     expect(formatDateLabel(at(2, 23, 55), now)).toBe(copy.today)
     expect(formatDateLabel(at(1, 23, 55), now)).toBe(copy.yesterday)
     expect(formatDateLabel(at(2, 23, 55), at(3, 0, 5))).toBe(copy.yesterday)
+  })
+})
+
+describe("rowDateLabel", () => {
+  it("gives today's and yesterday's rows their time, and an older row its full date", () => {
+    const now = at(14, 18)
+    expect(rowDateLabel(at(14, 16, 34), now).split(/,\s/)).toEqual([copy.today, "16:34"])
+    expect(rowDateLabel(at(13, 9, 5), now).split(/,\s/)).toEqual([copy.yesterday, "09:05"])
+    expect(rowDateLabel(at(12, 9), now).split(/\s/)).toEqual(["12", "Dec", "2026"])
   })
 })
 

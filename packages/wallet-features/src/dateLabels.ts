@@ -35,6 +35,18 @@ export function formatDateLabel(timestamp: number, now: number): string {
   return `${day} ${month}`
 }
 
+/**
+ * `Today, 16:34` or `Yesterday, 09:12`, and an older day as `12 Dec 2026`, for a short list that is
+ * not grouped by day.
+ */
+export function rowDateLabel(timestamp: number, now: number): string {
+  const day = formatDateLabel(timestamp, now)
+  if (day === copy.today || day === copy.yesterday) return `${day}, ${formatTimeLabel(timestamp)}`
+  const date = new Date(timestamp)
+  const month = date.toLocaleString("en-US", { month: "short" })
+  return `${date.getDate()} ${month} ${date.getFullYear()}`
+}
+
 export function formatTimeLabel(timestamp: number): string {
   const date = new Date(timestamp)
   const hh = date.getHours().toString().padStart(2, "0")

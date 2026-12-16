@@ -64,7 +64,7 @@ export function InvestAssetScreen({
   /** Opens the upgrade dialog, for an account that must upgrade before it deposits. */
   openMigrationDialog: () => void
   /** The asset's activity, which Activity draws. */
-  activity?: (asset: SpotAsset) => ReactNode
+  activity?: (line: InvestLineFigures) => ReactNode
 }) {
   const { assetId } = useParams()
   const session = useSession()
@@ -92,7 +92,7 @@ function AssetPage({
 }: {
   line: InvestLineFigures
   openMigrationDialog: () => void
-  activity?: (asset: SpotAsset) => ReactNode
+  activity?: (line: InvestLineFigures) => ReactNode
 }) {
   const navigate = useNavigate()
   const session = useSession()
@@ -206,7 +206,7 @@ function AssetPage({
           about={words?.description ?? words?.about}
           resources={words?.resources}
         />
-        {activity?.(asset)}
+        {activity?.(line)}
       </div>
       <InvestSheets sheets={actions.sheets} onClose={actions.close} />
     </>

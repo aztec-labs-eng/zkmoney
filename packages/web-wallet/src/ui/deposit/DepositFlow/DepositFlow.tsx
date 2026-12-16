@@ -32,6 +32,11 @@ import { DepositPrivacyDisclaimer } from "../DepositPrivacyDisclaimer/DepositPri
 import walletCopy from "@obsidion/wallet-features/deposit/ChangeWalletPicker/ChangeWalletPicker.copy"
 import copy from "@obsidion/wallet-features/deposit/DepositFlow/DepositFlow.copy"
 import styles from "./DepositFlow.module.css"
+import {
+  addMoneyNetworkMinutes,
+  orderAddMoneyTokens,
+} from "@obsidion/wallet-features/flows/deposit/addMoney"
+import { useDepositArrivalMinutes } from "@obsidion/wallet-features/flows/deposit/useDepositArrivalMinutes"
 import type { DepositTokenOption } from "@obsidion/front-core"
 import type { SavedL1Wallet } from "@obsidion/front-core"
 import type {
@@ -119,6 +124,7 @@ export function DepositFlow({
   onWallet,
   sheet,
   walletPicker,
+  onConnect,
   onClose,
 }: {
   l1ChainId: number
@@ -171,9 +177,13 @@ export function DepositFlow({
   sheet: (nav: DepositFlowNav) => DepositFlowSheet | undefined
   /** The wallet picker's rows; `close` returns to the sheet under it. */
   walletPicker?: (close: () => void) => ReactNode
+  /** Connects an L1 wallet from the picker's header, while none is connected. */
+  onConnect?: () => void
   onClose: () => void
 }) {
-  const { device, database } = useSession()
+  const session = useSession()
+  const { device, database } = session
+  const l1Minutes = useDepositArrivalMinutes(session)
   const first: DepositFlowStep = intro ? "intro" : "pick"
   const [history, setHistory] = useState<DepositFlowStep[]>(steps ?? [first])
   const [chainId, setChainId] = useState(startChainId ?? l1ChainId)
@@ -185,9 +195,17 @@ export function DepositFlow({
   const [opened, setOpened] = useState(0)
   const lastNetwork = lastDepositNetwork(useStore(device).lastDepositNetwork)
 
+  const timed = (chainId: number, name: string): PickerNetwork => {
+    const minutes = addMoneyNetworkMinutes(chainId, l1ChainId, l1Minutes)
+    return {
+      chainId,
+      name,
+      ...(minutes === undefined ? {} : { eta: fmt(copy.networkEta, { minutes }) }),
+    }
+  }
   const networks: PickerNetwork[] = [
-    { chainId: l1ChainId, name: chainName },
-    ...routes.map(({ chain }) => ({ chainId: chain.chainId, name: chain.name })),
+    timed(l1ChainId, chainName),
+    ...routes.map(({ chain }) => timed(chain.chainId, chain.name)),
   ]
   const balance = (id: number, address: Address, coinSymbol: string, label = coinSymbol) =>
     account && (
@@ -203,7 +221,7 @@ export function DepositFlow({
     )
   const coinsOn = (id: number, size = 32): Coin[] =>
     id === l1ChainId
-      ? [...coins, ...investCoins].map((coin) => ({
+      ? orderAddMoneyTokens([...coins, ...investCoins]).map((coin) => ({
           symbol: coin.symbol,
           name: tokenName(coin.symbol),
           icon: <CoinIcon token={coin} size={size} />,
@@ -387,9 +405,22 @@ export function DepositFlow({
   )
 
   const pickerTitle = labels?.from ?? copy.title
-  const walletAside = intent === "wallet" && wallet && (
-    <WalletPill wallet={wallet.name} address={wallet.address} />
-  )
+  const walletAside =
+    intent === "wallet" && wallet ? (
+      <WalletPill wallet={wallet.name} address={wallet.address} />
+    ) : (
+      !wallet &&
+      onConnect && (
+        <button
+          type="button"
+          className={`zkm-btn-reset zkm-pressable zkm-hover ${styles.connect}`}
+          data-testid="deposit-connect-wallet"
+          onClick={onConnect}
+        >
+          {copy.connectWallet}
+        </button>
+      )
+    )
   const picker = () => {
     if (mode === "wallet" && walletPicker) {
       const close = () => setPicking(null)
@@ -409,6 +440,8 @@ export function DepositFlow({
         networks={networks}
         coinsOn={coinsOn}
         current={{ chainId: network.chainId }}
+        selected={coin.symbol}
+        networkRow
         onPick={choose}
         onBack={back}
         onClose={onClose}
@@ -492,10 +525,14 @@ export function DepositFlow({
           networks={networks}
           coinsOn={coinsOn}
           current={{ chainId: firstNetwork }}
+          selected={firstNetwork === network.chainId ? coin.symbol : undefined}
+          networkRow
           onPick={(chain, symbol) => {
+            const invested = chain === l1ChainId && investCoins.find((c) => c.symbol === symbol)
+            if (invested) return onInvestCoin?.(invested)
             if (pick(chain, symbol)) proceed(chain)
           }}
-          onBack={history.length > 1 ? back : undefined}
+          onBack={history.length > 1 ? back : onClose}
           onClose={onClose}
         />
       )
