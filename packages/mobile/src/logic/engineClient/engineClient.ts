@@ -232,7 +232,17 @@ const revive = (_key: string, value: unknown) =>
     ? BigInt((value as { $bigint: string }).$bigint)
     : value
 
-export function createEngineClient(native: EngineNative): EngineClient {
+/** The requests of the multi-passkey flow, which a build without it never sends. */
+const MULTI_PASSKEY: ReadonlySet<EngineMethod> = new Set<EngineMethod>(["signUpAction"])
+
+/**
+ * `multiPasskey`: the build shows the multi-passkey flow, as `app.config.ts` sets it for its
+ * variant. Without it the client sends none of the flow's requests, and the phone makes no phone key.
+ */
+export function createEngineClient(
+  native: EngineNative,
+  { multiPasskey = false }: { multiPasskey?: boolean } = {},
+): EngineClient {
   let state: EngineState | undefined
   /** `state` with the account's Stores. Undefined while stale. */
   let view: WalletState | undefined
@@ -326,6 +336,8 @@ export function createEngineClient(native: EngineNative): EngineClient {
     method: string,
     params: unknown,
   ) => {
+    if (!multiPasskey && MULTI_PASSKEY.has(method as EngineMethod))
+      return { ok: false, failure: { code: "invariant", detail: `this build has no ${method}` } }
     try {
       return JSON.parse(await native[via](method, JSON.stringify(params)))
     } catch (e) {
@@ -417,7 +429,7 @@ export function createEngineClient(native: EngineNative): EngineClient {
     requestSigned: (method, params) => ask("requestSigned", method, params),
     requestCreating: (method, params) => ask("requestCreating", method, params),
     requestPhoneKey: (method, params) => ask("requestPhoneKey", method, params),
-    phoneKeyAvailable: () => native.phoneKeyAvailable(),
+    phoneKeyAvailable: () => multiPasskey && native.phoneKeyAvailable(),
     passkeyDomain: native.passkeyDomain() ?? undefined,
     store,
     payment: followPayment(store("paymentRun"), store("operations")),
