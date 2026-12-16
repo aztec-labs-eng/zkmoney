@@ -164,7 +164,7 @@
 
 @media (min-width: 900px) {
   .section.tags {
-    padding-block: clamp(120px, 11.1vw, 160px) clamp(120px, 12.5vw, 180px);
+    padding-block: 160px 180px;
   }
 
   .tags__inner {

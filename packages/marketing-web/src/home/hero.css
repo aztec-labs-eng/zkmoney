@@ -159,6 +159,7 @@
   .hero {
     margin-top: -96px;
     padding-top: 96px;
+    padding-bottom: 40px;
     background: var(--night);
   }
 
@@ -215,8 +216,7 @@
 
   .hero__stage {
     height: 500px;
-    margin-top: -32px;
-    margin-bottom: -108px;
+    margin-top: 0;
   }
 
   .hero__dollar {

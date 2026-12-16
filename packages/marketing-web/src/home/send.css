@@ -488,7 +488,7 @@
 
 @media (min-width: 900px) {
   .section.send {
-    padding: 118px 0 180px;
+    padding: 120px 0 180px;
   }
 
   /* The artboard puts the copy and steps on the left and the 640px scene on the right. */
@@ -506,7 +506,6 @@
     display: flex;
     flex-direction: column;
     gap: 40px;
-    min-height: 640px;
   }
 
   .send__intro {
@@ -599,8 +598,8 @@
   .send__stage {
     grid-area: stage;
     width: 100%;
+    height: 640px;
     min-height: 0;
-    aspect-ratio: 1;
     padding: 0;
     border-radius: 40px;
   }
