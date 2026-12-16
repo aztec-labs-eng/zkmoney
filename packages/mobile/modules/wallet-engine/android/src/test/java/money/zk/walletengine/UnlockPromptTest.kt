@@ -2,7 +2,7 @@ package money.zk.walletengine
 
 import androidx.fragment.app.FragmentActivity
 import javax.crypto.Cipher
-import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -16,40 +16,47 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * The unlock's wait for its screen, as Android moves that screen while the app is away. A wait that
- * never ends leaves the app on its loading screen, so each case has a short timeout.
+ * How the unlock's wait for its screen ends while the app is away: at the screen's next resume, or
+ * as cancelled once Android closes it.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class UnlockPromptTest {
   private val cipher = Cipher.getInstance("AES/GCM/NoPadding")
 
+  private fun started() = Robolectric.buildActivity(FragmentActivity::class.java).create().start()
+
   @Test
-  fun androidClosingTheScreenEndsTheWaitingUnlockAsCancelled() = runTest(timeout = 5.seconds) {
-    val screen = Robolectric.buildActivity(FragmentActivity::class.java).create().start()
+  fun androidClosingTheScreenEndsTheWaitingUnlockAsCancelled() = runTest {
+    val screen = started()
     val unlock = async { UnlockPrompt(screen.get()).check(cipher, "ada") }
     runCurrent()
     assertFalse(unlock.isCompleted)
 
     screen.stop().destroy()
-    assertEquals(UnlockCheck.CANCELLED, unlock.await())
+    runCurrent()
+    assertEquals(UnlockCheck.CANCELLED, unlock.getCompleted())
   }
 
   @Test
-  fun anUnlockOnAClosedScreenEndsAsCancelled() = runTest(timeout = 5.seconds) {
-    val screen = Robolectric.buildActivity(FragmentActivity::class.java).create().start()
+  fun anUnlockOnAClosedScreenEndsAsCancelled() = runTest {
+    val screen = started()
     screen.stop().destroy()
-    assertEquals(UnlockCheck.CANCELLED, UnlockPrompt(screen.get()).check(cipher, "ada"))
+    val unlock = async { UnlockPrompt(screen.get()).check(cipher, "ada") }
+    runCurrent()
+    assertEquals(UnlockCheck.CANCELLED, unlock.getCompleted())
   }
 
   @Test
-  fun theWaitEndsOnceTheScreenComesToTheFront() = runTest(timeout = 5.seconds) {
-    val screen = Robolectric.buildActivity(FragmentActivity::class.java).create().start()
+  fun theWaitEndsOnceTheScreenComesToTheFront() = runTest {
+    val screen = started()
     val front = async { awaitInFront(screen.get()) }
     runCurrent()
     assertFalse(front.isCompleted)
 
     screen.resume()
-    assertTrue(front.await())
+    runCurrent()
+    assertTrue(front.getCompleted())
   }
 }
