@@ -22,15 +22,7 @@ const PREVIEW_ROWS = 3
 const ICON = { deposit: "arrow-down-line", withdraw: "arrow-right-up-line" } as const
 
 /** One row of the asset's activity: its detail opens on a press. */
-function AssetActivityEntry({
-  row,
-  symbol,
-  now,
-}: {
-  row: AssetActivityRow
-  symbol: string
-  now: number
-}) {
+function AssetActivityEntry({ row, now }: { row: AssetActivityRow; now: number }) {
   const { open } = useRowBehavior(row.item)
   const { kind, status, arriving } = row
   const subtitle = arriving
@@ -42,7 +34,7 @@ function AssetActivityEntry({
     <ActivityFeedRow
       title={copy.kind[kind]}
       subtitle={subtitle}
-      amount={`${row.sign}${row.figure} ${symbol}`}
+      amount={`${row.sign}${row.figure}`}
       amountTone={
         status === "pending"
           ? "muted"
@@ -83,7 +75,7 @@ export function AssetActivity({ line }: { line: InvestLineFigures }) {
   const grid = useStore(coming ? page.slotGrid : UNREAD)
   const rows = selectAssetActivity({
     items,
-    asset,
+    asset: { decimals: asset.decimals, symbol },
     price: line.price,
     grid: grid.status === "ready" ? grid.value : undefined,
     now,
@@ -106,7 +98,7 @@ export function AssetActivity({ line }: { line: InvestLineFigures }) {
       {rows.length > 0 && (
         <ActivityFeedGroup testId="asset-activity">
           {rows.map((row) => (
-            <AssetActivityEntry key={row.item.id} row={row} symbol={symbol} now={now} />
+            <AssetActivityEntry key={row.item.id} row={row} now={now} />
           ))}
         </ActivityFeedGroup>
       )}

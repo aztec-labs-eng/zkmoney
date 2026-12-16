@@ -1,11 +1,11 @@
 import { parseUnits } from "viem"
 import type { ArrivalGrid, AssetPrice, FeedItem } from "@obsidion/front-core/headless"
+import { assetFigure } from "../../format"
 import { arrivalAhead, depositUnits, rescale } from "./investAsset"
 import { unitsUsd } from "./investView"
 
-/** The most decimals an activity amount shows, and the fewest. */
-const MAX_PLACES = 4
-const MIN_PLACES = 2
+/** The fewest and most decimals an activity amount shows. */
+const PLACES = { min: 2, max: 4 }
 
 /** U+2212, the minus sign an amount that leaves shows. */
 const MINUS = "\u2212"
@@ -25,22 +25,10 @@ export interface AssetActivityRow {
   arriving?: { at: number | undefined }
   /** `+` for a deposit, U+2212 for a withdrawal. */
   sign: "+" | typeof MINUS
-  /** The units it moves, at two to four decimals, floored: `0.50`. */
+  /** What it moves, at two to four decimals, floored, with its symbol: `0.50 ETH`, `<0.0001 ETH`. */
   figure: string
   /** The amount's worth in dollars; undefined while the price is unread. */
   usd: string | undefined
-}
-
-/** `0.5` as `0.50`, `0.029091` as `0.029`: floored to four decimals, at least two shown. */
-export function activityFigure(units: bigint, decimals: number): string {
-  const places = Math.min(MAX_PLACES, decimals)
-  const scale = 10n ** BigInt(places)
-  const shown = units / 10n ** BigInt(decimals - places)
-  const fraction = String(shown % scale)
-    .padStart(places, "0")
-    .replace(/0+$/, "")
-    .padEnd(Math.min(MIN_PLACES, places), "0")
-  return `${shown / scale}${fraction ? `.${fraction}` : ""}`
 }
 
 /** Where `item` stands, and what it moves of the asset; undefined for an item of another kind. */
@@ -93,7 +81,7 @@ export function selectAssetActivity({
   limit,
 }: {
   items: readonly FeedItem[]
-  asset: { decimals: number }
+  asset: { decimals: number; symbol: string }
   price: Pick<AssetPrice, "usd"> | undefined
   grid: ArrivalGrid | undefined
   now: number
@@ -113,7 +101,7 @@ export function selectAssetActivity({
           ? { arriving: { at: arrivalAhead(grid, since, now) } }
           : {}),
         sign: kind === "deposit" ? "+" : MINUS,
-        figure: activityFigure(units, asset.decimals),
+        figure: assetFigure(units, asset.decimals, asset.symbol, PLACES),
         usd: unitsUsd(units, asset.decimals, price),
       },
     ]

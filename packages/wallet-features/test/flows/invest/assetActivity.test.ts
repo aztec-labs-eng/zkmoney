@@ -1,24 +1,26 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
 import type { AssetPrice, FeedItem } from "@obsidion/front-core/headless"
-import { activityFigure, selectAssetActivity } from "../../../src/flows/invest/assetActivity"
+import { selectAssetActivity } from "../../../src/flows/invest/assetActivity"
 import { arrivalAt } from "../../../src/flows/invest/investAsset"
 
 const E18 = 10n ** 18n
 const GRID = { l1GenesisTime: 0, slotDuration: 1 }
 const SINCE = 1_797_000_000_000
-const ETH = { decimals: 18 }
+const ETH = { decimals: 18, symbol: "ETH" }
+/** `0.50` in ether, as a row shows it. */
+const eth = (figure: string) => [figure, "ETH"].join(" ")
 /** $3,424.80 at 8 decimals. */
 const PRICE: AssetPrice = { usd: 342_480_000_000n, at: 0 }
 
-const deposit = (id: string, ts: number, pending: boolean, phase = "claimed") =>
+const deposit = (id: string, ts: number, pending: boolean, phase = "claimed", atomic = E18 / 2n) =>
   ({
     id,
     ts,
     kind: "deposit",
     direction: "in",
     pending,
-    record: { phase, amountAtomic: String(E18 / 2n), tokenDecimals: 18, startTime: ts },
+    record: { phase, amountAtomic: String(atomic), tokenDecimals: 18, startTime: ts },
   } as unknown as FeedItem)
 
 const withdrawal = (id: string, ts: number, phase = "done", raw: string | undefined = "3") =>
@@ -47,17 +49,6 @@ const rows = (items: FeedItem[], over: { now?: number; price?: AssetPrice } = {}
     limit: 3,
   })
 
-describe("activityFigure", () => {
-  it.each([
-    [E18 / 2n, "0.50"],
-    [29_091_000_000_000_000n, "0.029"],
-    [12n * E18, "12.00"],
-    [E18 / 3n, "0.3333"],
-  ])("shows %s wei at two to four decimals, floored", (units, figure) => {
-    expect(activityFigure(units, 18)).toBe(figure)
-  })
-})
-
 describe("selectAssetActivity", () => {
   it("lists a deposit on its way first, with when it arrives, then the newest", () => {
     const list = rows([
@@ -72,7 +63,7 @@ describe("selectAssetActivity", () => {
       status: "pending",
       arriving: { at: arrivalAt(GRID, SINCE - 20_000) },
       sign: "+",
-      figure: "0.50",
+      figure: eth("0.50"),
       usd: "$1,712.40",
     })
   })
@@ -81,24 +72,33 @@ describe("selectAssetActivity", () => {
     [
       "a finished deposit",
       deposit("d", SINCE, false),
-      { kind: "deposit", status: "done", sign: "+", figure: "0.50" },
+      { kind: "deposit", status: "done", sign: "+", figure: eth("0.50") },
     ],
     [
       "a withdrawal, with U+2212",
       withdrawal("w", SINCE),
-      { kind: "withdraw", status: "done", sign: "\u2212", figure: "0.30", usd: "$1,027.44" },
+      { kind: "withdraw", status: "done", sign: "\u2212", figure: eth("0.30"), usd: "$1,027.44" },
     ],
     [
       "a withdrawal read from its display amount",
       withdrawal("w", SINCE, "done", undefined),
-      { figure: "0.30" },
+      { figure: eth("0.30") },
     ],
     ["a failed withdrawal", withdrawal("w", SINCE, "failed"), { status: "failed" }],
     ["a failed deposit", deposit("d", SINCE, false, "failed"), { status: "failed" }],
+    [
+      "a deposit waiting on recovery as failed",
+      deposit("d", SINCE, true, "recoverable"),
+      { kind: "deposit", status: "failed" },
+    ],
   ])("reads %s", (_, item, expected) => {
     const [row] = rows([item])
     expect(row).toMatchObject(expected)
     expect(row?.arriving).toBeUndefined()
+  })
+
+  it("shows a deposit too small for its places as less than the smallest, never as none", () => {
+    expect(rows([deposit("d", SINCE, false, "claimed", 10n)])[0]?.figure).toBe(eth("<0.0001"))
   })
 
   it("says only that a late deposit is coming", () => {
