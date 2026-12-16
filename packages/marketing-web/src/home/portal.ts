@@ -361,7 +361,8 @@ export async function startPortal(
     renderer.setSize(w, h, false)
     composer.setSize(w, h)
     camera.aspect = w / h
-    camera.position.z = 12.5 * Math.max(1, 2.7 / camera.aspect)
+    // Phones frame the portal closer and let the coins run off the sides.
+    camera.position.z = 12.5 * Math.max(1, (w < 900 ? 1.7 : 2.7) / camera.aspect)
     camera.updateProjectionMatrix()
     pMat.uniforms.uScale.value = h * renderer.getPixelRatio() * 0.022
   }

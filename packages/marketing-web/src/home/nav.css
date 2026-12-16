@@ -40,6 +40,18 @@
   box-shadow: 0 0 0 1px rgb(255 255 255 / 0.14);
 }
 
+@media (max-width: 359px) {
+  .nav__brand {
+    gap: 8px;
+    font-size: 20px;
+  }
+
+  .nav__brand img {
+    width: 36px;
+    height: 36px;
+  }
+}
+
 .nav__links {
   display: none;
 }
