@@ -145,9 +145,19 @@ export interface SignedInRequestFlow {
   start(signal: AbortSignal): void
 }
 
-/** A signed-in payer's landing: check the link, then hand it to its pay sheet or the send screen. */
+/**
+ * A signed-in payer's landing: check the link, then hand it to its pay sheet or the send screen. A
+ * payment this device already said it made another way opens its paid page instead, so the payer
+ * is never asked to pay it again.
+ */
 export function openSignedInRequestFlow(
-  { page, packet, standing, rollupAddress }: LandingDeps,
+  {
+    page,
+    packet,
+    standing,
+    rollupAddress,
+    claims,
+  }: LandingDeps & { claims: Pick<PaidClaims, "get"> },
   latest: () => SignedInRequestInputs,
 ): SignedInRequestFlow {
   const state = memoryStore<SignedInLanding>({ kind: "checking" })
@@ -155,12 +165,14 @@ export function openSignedInRequestFlow(
     state.set(signedInLandingTransition(state.get(), event))
   const check = async (signal: AbortSignal) => {
     try {
-      const [rollup, tuple, payeeProblem] = await Promise.all([
+      const [rollup, tuple, payeeProblem, saved] = await Promise.all([
         rollupAddress(),
         page.chain.oxideTuple.read(),
         standing ? standingProblem(resolveTagForCommit(page, packet.requesterTag)) : null,
+        claims.get(packet.requestId),
       ])
       if (signal.aborted) return
+      if (saved) return dispatch({ type: "claimed", claim: { method: saved.method, at: saved.at } })
       const found = standing
         ? payeeProblem
         : validateRequestPacket(
