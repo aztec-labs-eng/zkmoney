@@ -42,18 +42,95 @@
 }
 
 .nav {
-  position: sticky;
-  top: 0;
+  position: relative;
   z-index: 50;
   color: #ffffff;
-  transition: background-color 0.25s ease, box-shadow 0.25s ease;
 }
 
-.nav--scrolled {
-  background: rgb(20 20 20 / 0.88);
-  box-shadow: 0 1px 0 rgb(255 255 255 / 0.06);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+/* The bar that slides in once the hero scrolls away. main.ts clones the nav into it and paints it
+   light or dark to match the section under it. */
+.topbar {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 50;
+  background: rgb(255 255 255 / 0.92);
+  box-shadow: 0 1px 0 rgb(29 30 33 / 0.06);
+  backdrop-filter: saturate(1.6) blur(18px);
+  -webkit-backdrop-filter: saturate(1.6) blur(18px);
+  color: var(--ink);
+  visibility: hidden;
+  transform: translateY(-110%);
+  transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1), background-color 0.35s ease,
+    visibility 0s 0.45s;
+}
+
+.topbar.is-on {
+  visibility: visible;
+  transform: translateY(0);
+  transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1), background-color 0.35s ease;
+}
+
+.topbar .nav__bar {
+  height: 64px;
+}
+
+.topbar .nav__brand {
+  color: var(--ink);
+}
+
+.topbar .nav__brand img {
+  box-shadow: 0 0 0 1px rgb(29 30 33 / 0.08);
+}
+
+.topbar .nav__toggle {
+  background: #e8e8eb;
+  color: var(--ink);
+}
+
+.topbar .nav__sign-in {
+  background: #e8e8eb;
+  color: var(--ink);
+}
+
+.topbar.is-dark {
+  background: rgb(30 30 30 / 0.85);
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.08);
+}
+
+.topbar.is-dark .nav__brand {
+  color: #ffffff;
+}
+
+.topbar.is-dark .nav__toggle {
+  background: #2a2a2a;
+  color: var(--night-ink);
+}
+
+.topbar.is-dark .nav__sign-in {
+  background: var(--night-control);
+  color: var(--night-ink);
+}
+
+@media (min-width: 900px) {
+  .topbar .nav__bar {
+    height: 76px;
+  }
+
+  .topbar .nav__links a {
+    color: #6a6b71;
+  }
+
+  .topbar .nav__links a:hover {
+    color: var(--ink);
+  }
+
+  .topbar.is-dark .nav__links a {
+    color: var(--night-muted);
+  }
+
+  .topbar.is-dark .nav__links a:hover {
+    color: #ffffff;
+  }
 }
 
 .nav__bar {
@@ -108,6 +185,10 @@
   height: 40px;
   padding-inline: 16px;
   font-size: 14px;
+}
+
+.nav__sign-in.btn--dark {
+  display: inline-flex;
 }
 
 .nav__create {
@@ -267,5 +348,11 @@
   .nav__toggle,
   .nav__menu {
     display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .topbar {
+    transition: none;
   }
 }
