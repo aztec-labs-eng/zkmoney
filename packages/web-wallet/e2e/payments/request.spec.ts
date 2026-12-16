@@ -47,7 +47,8 @@ test("request link: minted from Receive, read by a browser with no account", asy
   // The QR's long link, handed to a browser with nothing in it. Copy hands out a published link
   // instead, which request-short.spec.ts pays.
   const url = await page.locator("svg[data-uri*='#']").first().getAttribute("data-uri")
-  expect(url).toContain("#")
+  expect(new URL(url!).pathname).toMatch(/^\/pay\/[^/]+$/)
+  expect(new URL(url!).hash.length).toBeGreaterThan(1)
 
   const visitorContext = await browser.newContext({ baseURL })
   const visitor = await visitorContext.newPage()
