@@ -15,7 +15,7 @@ phone, or kept on a YubiKey 5, Trezor or Ledger security key. [Passkeys](/docs/p
 when it does not work.
 
 If you lose your passkey and have no [backup passkey](/docs/passkeys#backup-passkeys), you lose the
-wallet. There is no escrow and no reset. Read [Trust model](/docs/trust) before you put funds into zk.money.
+wallet. There is no escrow and no reset. Read the [system overview](/docs/trust) before you add money.
 
 ## Your tag
 
@@ -23,9 +23,7 @@ Your tag is the name people pay you by, like `bob.zk.money`. zk.money starts you
 tag, which is free. You can keep it, shuffle it for another, or choose any name that is not already
 taken. A small number of names are reserved; see below.
 
-Claiming a tag records it alongside your account address as a public pair on Ethereum, **although
-no one can see the transfers, amounts, or participants in the transactions that occur on the
-zk.money system, inside of the Aztec Network.** See [Privacy](/docs/privacy).
+Anyone who knows your tag can look up your wallet address on Ethereum, but not your balance. See [Privacy](/docs/privacy) for what the deposit that registers your tag reveals.
 
 ## Reserved names
 
@@ -36,8 +34,7 @@ A reserved name can be claimed only by messaging the zk.money account on X,
 [@zk_money](https://x.com/zk_money), from the X account whose handle exactly matches the reserved
 tag. If the handle matches, you will be sent a claim link for that tag.
 
-Reserved names are the only exception. Every other tag is first come, first served; see
-[Trust model](/docs/trust).
+Reserved names are the only exception. Every other tag is first come, first served.
 
 ## What you need to get started
 

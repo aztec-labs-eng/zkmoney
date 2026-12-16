@@ -69,8 +69,7 @@ withdrawal to a fresh address.
 
 ## <span id="fresh-address"></span>Withdrawing to a fresh address
 
-Withdrawing to an address you already use ties that address's history to the withdrawal on the
-public chain. A fresh address has no history, so nothing connects the funds back to you.
+Withdrawing to an address you already use connects the withdrawal to its earlier activity. A new address avoids that link, but [the amount and time are still public](/docs/privacy).
 
 1. **Make a new address in your Ethereum wallet.** The Withdraw screen shows where the option is
    in MetaMask, Rabby and Rainbow. Copy the new address.
@@ -131,7 +130,7 @@ The fee is shown on the review before you confirm, and comes out of the amount y
   at the limit; the fees come out of it. Read [Limits](/docs/limits) for more details.
 - **Withdrawals need a live Oxide enclave to co-sign.** zk.money runs one by default, so there is
   nothing for you to set up. If none is running, withdrawals wait until one is. See
-  [Trust model](/docs/trust).
+  [System overview](/docs/trust).
 
 ## Troubleshooting failed withdrawals
 

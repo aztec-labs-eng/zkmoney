@@ -51,9 +51,7 @@ the vault redeeming shares for DAI instead of taking DAI in.
    minutes after you signed, your wallet claims the deposit into Savings. The shares arrive as a
    private note that only you can see or spend.
 
-Nobody along the way learns who owns the funds: the withdrawal, the escrow and the deposit are
-linked to a fresh address derived from your wallet, not to your account. See
-[Privacy](/docs/privacy).
+Ethereum shows the vault, the amount and the shares bought or sold, but not your tag or total balance. See [Privacy](/docs/privacy).
 
 ### Where the yield comes from
 
