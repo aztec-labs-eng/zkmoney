@@ -35,7 +35,7 @@ export interface VaultRecordArgs {
   authTime: bigint
   debited: bigint
   credited: bigint
-  issuedAt: bigint
+  revision: bigint
   sig: Uint8Array
   keySlot: number
 }
@@ -433,5 +433,5 @@ const recordArg = (r: VaultRecordArgs) => ({
   auth_time: r.authTime,
   debited: r.debited,
   credited: r.credited,
-  issued_at: r.issuedAt,
+  revision: r.revision,
 })

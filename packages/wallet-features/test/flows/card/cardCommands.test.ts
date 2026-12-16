@@ -294,7 +294,7 @@ describe("shortfall, cardholder and fraud", () => {
         authTime: 3n,
         debited: 4n,
         credited: 0n,
-        issuedAt: 5n,
+        revision: 5n,
         sig: new Uint8Array(64),
         keySlot: 0,
       },

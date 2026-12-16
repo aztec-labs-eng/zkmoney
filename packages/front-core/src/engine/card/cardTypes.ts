@@ -166,7 +166,7 @@ export interface Shortfall {
     authTime: bigint
     debited: bigint
     credited: bigint
-    issuedAt: bigint
+    revision: bigint
     sig: Uint8Array
     keySlot: number
   }

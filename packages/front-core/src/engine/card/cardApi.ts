@@ -223,7 +223,7 @@ export function parseShortfall(v: unknown): Shortfall {
       authTime: big(rec.authTime),
       debited: big(rec.debited),
       credited: big(rec.credited),
-      issuedAt: big(rec.issuedAt),
+      revision: big(rec.revision),
       sig: unhex(text(r.sig)),
       keySlot: num(r.keySlot),
     },

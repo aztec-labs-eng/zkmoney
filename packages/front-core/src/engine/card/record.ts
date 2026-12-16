@@ -20,7 +20,7 @@ export interface CardRecord {
   debited: bigint
   /** The absolute total the transaction credited. */
   credited: bigint
-  issuedAt: bigint
+  revision: bigint
 }
 
 /** A record, its P-256 signature (r ‖ s, low-s) and the registry slot of the key that signed it. */
@@ -74,7 +74,7 @@ export function encodeCardRecord(r: CardRecord): Uint8Array {
   at = put(out, at, r.authTime, 8, U64_MAX)
   at = put(out, at, r.debited, 16, U128_MAX)
   at = put(out, at, r.credited, 16, U128_MAX)
-  at = put(out, at, r.issuedAt, 8, U64_MAX)
+  at = put(out, at, r.revision, 8, U64_MAX)
   out[at] = r.version
   return out
 }

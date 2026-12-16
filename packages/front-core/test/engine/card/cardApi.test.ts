@@ -164,7 +164,7 @@ describe("card API shapes", () => {
                 authTime: "10",
                 debited: "9",
                 credited: "2",
-                issuedAt: "11",
+                revision: "11",
               },
               sig: "0a0b",
               keySlot: 1,
