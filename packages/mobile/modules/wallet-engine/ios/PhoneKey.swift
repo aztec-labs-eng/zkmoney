@@ -21,11 +21,12 @@ final class PhoneKeyInvalidatedException: Exception, @unchecked Sendable {
 /// seals the account's master key under it. The secret is a Keychain item behind the same faces or
 /// fingers. A marker item that opens with no check holds the credential id, the public key and the
 /// Face ID or Touch ID state of the time, so the app reads the key's state without a sheet. All
-/// three are this phone's alone and open on no other phone. The words of each sheet come from the
+/// three are this phone's alone and open on no other phone. Each account has a key of its own, in
+/// its slot (`PhoneKeySlot`), and every call names the slot. The words of each sheet come from the
 /// app. `make` and `sign` run off the main thread, as Apple asks of Keychain calls, and so
 /// should every other call.
 enum PhoneKey {
-  /// Whether this phone holds a phone key, and whether it still signs.
+  /// Whether a slot holds a phone key, and whether it still signs.
   enum State: String {
     case none
     case ready
@@ -54,12 +55,12 @@ enum PhoneKey {
 
   private static let name = "money.zk.wallet.phone-key"
 
-  /// The Secure Enclave key.
-  private static var key: [String: Any] {
+  /// The slot's Secure Enclave key.
+  private static func key(_ slot: PhoneKeySlot) -> [String: Any] {
     [
       kSecClass as String: kSecClassKey,
       kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
-      kSecAttrApplicationTag as String: Data(name.utf8),
+      kSecAttrApplicationTag as String: Data(slot.keyTag.utf8),
     ]
   }
 
@@ -80,11 +81,11 @@ enum PhoneKey {
       && LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
   }
 
-  /// The phone key's state, read with no sheet. A change of faces or fingers shows as a new hash
-  /// of the set, and the removal of all of them as none set up.
-  static func state() -> State {
-    guard let marker = marker() else { return .none }
-    guard hasKey() else { return .invalidated }
+  /// The slot's phone key's state, read with no sheet. A change of faces or fingers shows as a new
+  /// hash of the set, and the removal of all of them as none set up.
+  static func state(_ slot: PhoneKeySlot) -> State {
+    guard let marker = marker(slot) else { return .none }
+    guard hasKey(slot) else { return .invalidated }
     let context = LAContext()
     var error: NSError?
     if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) {
@@ -94,19 +95,17 @@ enum PhoneKey {
     return (error as? LAError)?.code == .biometryNotEnrolled ? .invalidated : .unavailable
   }
 
-  /// The phone key's credential id as base64url and public key as hex, read with no sheet.
-  static func credential() -> (credentialId: String, pubkey: String)? {
-    marker().map { ($0.credentialId, $0.pubkey) }
+  /// The slot's phone key's credential id as base64url and public key as hex, read with no sheet.
+  static func credential(_ slot: PhoneKeySlot) -> (credentialId: String, pubkey: String)? {
+    marker(slot).map { ($0.credentialId, $0.pubkey) }
   }
 
   /// Asks once for the person's Face ID or Touch ID, with `reason` on the sheet, then makes a phone
-  /// key in place of an earlier one that signs no more. Refused while a key may still sign, which
-  /// another account may list. Nil when the sheet was closed. A failure leaves no part of the new
-  /// key.
-  static func make(reason: String) async throws -> Made? {
-    guard [State.none, State.invalidated].contains(state()) else {
-      throw refused("this phone already has a phone key")
-    }
+  /// key in `slot`, in place of the slot's earlier key: the page makes one only for an account
+  /// that lists none of the slot's. The empty slot takes no new key. Nil when the sheet was closed,
+  /// which leaves the earlier key as it was. A failure leaves no part of the new key.
+  static func make(in slot: PhoneKeySlot, reason: String) async throws -> Made? {
+    guard !slot.name.isEmpty else { throw refused("a new phone key goes in an account's slot") }
     let context = LAContext()
     // No passcode button: Face ID or Touch ID alone.
     context.localizedFallbackTitle = ""
@@ -116,11 +115,11 @@ enum PhoneKey {
     } catch let error where closed(error) {
       return nil
     }
-    try forget()
+    try forget(slot)
     do {
-      return try made(after: context)
+      return try made(in: slot, after: context)
     } catch {
-      try? forget()
+      try? forget(slot)
       throw error
     }
   }
@@ -129,14 +128,16 @@ enum PhoneKey {
   /// in a lockout: no signature was made, and the page asks the passkey instead.
   static let unavailableAnswer = "{\"unavailable\":true}"
 
-  /// The phone key's signature over a transaction's `hash`, as a passkey of `rpId` would give it:
-  /// the page's `PasskeySignature` in JSON. One Face ID or Touch ID sheet, with `reason` on it. Nil
-  /// when the sheet was closed, and `unavailableAnswer` while Face ID or Touch ID can't approve it.
-  /// Throws `PhoneKeyInvalidatedException` when the key signs no more.
-  static func sign(_ hash: Data, rpId: String, reason: String) async throws -> String? {
+  /// The slot's phone key's signature over a transaction's `hash`, as a passkey of `rpId` would
+  /// give it: the page's `PasskeySignature` in JSON. One Face ID or Touch ID sheet, with `reason`
+  /// on it. Nil when the sheet was closed, and `unavailableAnswer` while Face ID or Touch ID can't
+  /// approve it. Throws `PhoneKeyInvalidatedException` when the key signs no more.
+  static func sign(_ hash: Data, in slot: PhoneKeySlot, rpId: String, reason: String) async throws
+    -> String?
+  {
     guard hash.count == 32 else { throw refused("a transaction's hash is 32 bytes") }
-    switch state() {
-    case .none: throw refused("this phone has no phone key")
+    switch state(slot) {
+    case .none: throw refused("this slot has no phone key")
     case .invalidated: throw PhoneKeyInvalidatedException()
     case .unavailable: return unavailableAnswer
     case .ready: break
@@ -151,10 +152,10 @@ enum PhoneKey {
     let signature: Data
     do {
       signature = try await signing(
-        authenticatorData + Data(SHA256.hash(data: clientDataJSON)), with: context)
+        authenticatorData + Data(SHA256.hash(data: clientDataJSON)), in: slot, with: context)
     } catch {
       if closed(error) { return nil }
-      switch state() {
+      switch state(slot) {
       case .invalidated: throw PhoneKeyInvalidatedException()
       case .unavailable: return unavailableAnswer
       default: throw error
@@ -164,18 +165,18 @@ enum PhoneKey {
       authenticatorData: authenticatorData, clientDataJSON: clientDataJSON, signature: signature)
   }
 
-  /// Deletes the key, the secret and the marker. The marker goes last, so a key whose delete
-  /// failed reads as invalidated, never as ready.
-  static func forget() throws {
-    for query in [key, item("secret"), item("marker")] {
+  /// Deletes the slot's key, secret and marker, and no other slot's. The marker goes last, so a key
+  /// whose delete failed reads as invalidated, never as ready.
+  static func forget(_ slot: PhoneKeySlot) throws {
+    for query in [key(slot), item(slot.secret), item(slot.marker)] {
       let status = SecItemDelete(query as CFDictionary)
       guard status == errSecSuccess || status == errSecItemNotFound else { throw failure(status) }
     }
   }
 
-  /// The key, the secret and the marker, made once `context` passed the check, which the secret's
+  /// The slot's key, secret and marker, made once `context` passed the check, which the secret's
   /// item takes so nothing asks again.
-  private static func made(after context: LAContext) throws -> Made {
+  private static func made(in slot: PhoneKeySlot, after context: LAContext) throws -> Made {
     let keyAccess = try access([.privateKeyUsage, .biometryCurrentSet])
     let attributes: [String: Any] = [
       kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
@@ -183,7 +184,7 @@ enum PhoneKey {
       kSecAttrTokenID as String: kSecAttrTokenIDSecureEnclave,
       kSecPrivateKeyAttrs as String: [
         kSecAttrIsPermanent as String: true,
-        kSecAttrApplicationTag as String: Data(name.utf8),
+        kSecAttrApplicationTag as String: Data(slot.keyTag.utf8),
         kSecAttrAccessControl as String: keyAccess,
       ],
     ]
@@ -201,7 +202,7 @@ enum PhoneKey {
     let secret = try random(32)
     let secretAccess = try access(.biometryCurrentSet)
     try add(
-      item("secret").merging([
+      item(slot.secret).merging([
         kSecValueData as String: secret,
         kSecAttrAccessControl as String: secretAccess,
         kSecUseAuthenticationContext as String: context,
@@ -212,7 +213,7 @@ enum PhoneKey {
       biometry: context.domainState.biometry.stateHash)
     let saved = try JSONEncoder().encode(marker)
     try add(
-      item("marker").merging([
+      item(slot.marker).merging([
         kSecValueData as String: saved,
         kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
       ]) { $1 })
@@ -220,19 +221,24 @@ enum PhoneKey {
       credentialId: marker.credentialId, pubkey: marker.pubkey, secret: PhoneKeyAnswer.hex(secret))
   }
 
-  /// Signs `data` with the Secure Enclave key, which brings up the sheet `context` words. The call
-  /// waits for the person, so it holds a thread of its own rather than one of the tasks' threads.
-  private static func signing(_ data: Data, with context: LAContext) async throws -> Data {
+  /// Signs `data` with the slot's Secure Enclave key, which brings up the sheet `context` words.
+  /// The call waits for the person, so it holds a thread of its own rather than one of the tasks'
+  /// threads.
+  private static func signing(_ data: Data, in slot: PhoneKeySlot, with context: LAContext)
+    async throws -> Data
+  {
     try await withCheckedThrowingContinuation { done in
       DispatchQueue.global(qos: .userInitiated).async {
-        done.resume(with: Result { try Self.signature(over: data, with: context) })
+        done.resume(with: Result { try Self.signature(over: data, in: slot, with: context) })
       }
     }
   }
 
-  private static func signature(over data: Data, with context: LAContext) throws -> Data {
+  private static func signature(over data: Data, in slot: PhoneKeySlot, with context: LAContext)
+    throws -> Data
+  {
     var found: CFTypeRef?
-    let query = key.merging([
+    let query = key(slot).merging([
       kSecAttrKeyClass as String: kSecAttrKeyClassPrivate,
       kSecReturnRef as String: true,
       kSecMatchLimit as String: kSecMatchLimitOne,
@@ -248,10 +254,10 @@ enum PhoneKey {
     return signature
   }
 
-  /// The marker, read with no sheet. Nil when there is none, or while the phone is locked.
-  private static func marker() -> Marker? {
+  /// The slot's marker, read with no sheet. Nil when there is none, or while the phone is locked.
+  private static func marker(_ slot: PhoneKeySlot) -> Marker? {
     var found: CFTypeRef?
-    let query = item("marker").merging([
+    let query = item(slot.marker).merging([
       kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne,
     ]) { $1 }
     guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess,
@@ -260,11 +266,11 @@ enum PhoneKey {
     return try? JSONDecoder().decode(Marker.self, from: data)
   }
 
-  /// Whether the Secure Enclave key is there, asked with no sheet.
-  private static func hasKey() -> Bool {
+  /// Whether the slot's Secure Enclave key is there, asked with no sheet.
+  private static func hasKey(_ slot: PhoneKeySlot) -> Bool {
     let quiet = LAContext()
     quiet.interactionNotAllowed = true
-    let query = key.merging([
+    let query = key(slot).merging([
       kSecAttrKeyClass as String: kSecAttrKeyClassPrivate,
       kSecMatchLimit as String: kSecMatchLimitOne,
       kSecUseAuthenticationContext as String: quiet,
