@@ -33,7 +33,7 @@ import org.json.JSONObject
 /** How a check of the person's fingerprint or face ended. */
 internal enum class UnlockCheck {
   PASSED,
-  /** The person closed it, or it timed out. */
+  /** No answer: the person closed the sheet, it timed out, or Android closed the app's screen. */
   CANCELLED,
   /** The person chose their passkey. */
   FALLBACK,
@@ -46,7 +46,7 @@ internal sealed interface KeptOpening {
   data class Record(val record: String) : KeptOpening
   /** None is kept: the app asks for the passkey. */
   data object None : KeptOpening
-  /** The person closed the check: the app offers it again beside the passkey. */
+  /** The check ended with no answer: the app offers it again beside the passkey. */
   data object Cancelled : KeptOpening
   /** The person chose their passkey: the app asks for it. */
   data object Fallback : KeptOpening
