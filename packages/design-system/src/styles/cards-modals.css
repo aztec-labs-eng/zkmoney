@@ -2808,7 +2808,7 @@
 }
 
 /* ---- NotificationRow ---- */
-/* Figma 2685:43538: a full-width row, 12px 20px, 12px between the 36px brand disc, the text and the
+/* Figma 2685:43538: a full-width row, 12px 20px, 12px between the 36px accent disc, the text and the
    meta; the meta is the 11px time, then 8px to the 6px green unread dot or the spinner, which end at
    the row's padding. Leila, 24 Nov: the clear button shows only while the pointer is on the dot,
    in its place, with no fill: a 24px target centered on the status box. */
