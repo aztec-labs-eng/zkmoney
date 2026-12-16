@@ -76,13 +76,18 @@ describe("Vault keys", () => {
 })
 
 describe("Vault address", () => {
-  it("passes the config as the constructor's four arguments", () => {
-    expect(vaultConstructorArgs(CONFIG)).toEqual([
-      CONFIG.token,
-      CONFIG.pca,
-      CONFIG.registry,
-      10n ** 16n,
-    ])
+  it("passes the config and the recovery key as the constructor's five arguments", async () => {
+    const keys = await deriveVaultKeys(MSK, 0)
+    const args = vaultConstructorArgs(CONFIG, keys.recovery.publicKey)
+    expect(args.slice(0, 4)).toEqual([CONFIG.token, CONFIG.pca, CONFIG.registry, 10n ** 16n])
+    expect(args[4]).toMatchObject({ enabled: true })
+  })
+
+  it("derives the recovery key as the Card System does", async () => {
+    const keys = await deriveVaultKeys(MSK, 0)
+    expect(keys.recovery.publicKey.x.toString(16)).toBe(
+      "a0352d2610df473f0dc6afa90d1ca66d408a5009f9dd827ca149c9b2fb655526",
+    )
   })
 
   it("matches the address that the Card System computes for the same artifact", async () => {
@@ -90,11 +95,11 @@ describe("Vault address", () => {
     const keys = await deriveVaultKeys(MSK, 0)
     const instance = await vaultInstance(artifact, CONFIG, keys)
     expect(instance.address.toString()).toBe(
-      "0x101ea201c010dc064db111aeaaa952fe0c80b89382b248abf50ff5515d1228ca",
+      "0x11cb9d566c6f8b085ef1eb1a27f820caad856021efde646d1c7100a0a237e5b5",
     )
     const second = await vaultInstance(artifact, CONFIG, await deriveVaultKeys(MSK, 1))
     expect(second.address.toString()).toBe(
-      "0x20c188395f0f19b5c06ce05a5c91d3a023531366a0b6ae3a9985006a4ccafdde",
+      "0x2e741c44539918c88e540ecdd229424b896ecb30e736fbbd91b1d72835809b27",
     )
   })
 

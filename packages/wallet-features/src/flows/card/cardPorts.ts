@@ -54,6 +54,7 @@ export interface CardChain {
     vault: VaultHandle,
     permit: {
       cardId: string
+      replacedCardId?: string | null
       nonce: string
       expiry: number
       signature: { r: string; s: string }

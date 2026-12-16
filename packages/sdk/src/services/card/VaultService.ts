@@ -129,7 +129,7 @@ export class VaultService extends ServiceBase {
     const deployment = Contract.deploy(
       deps.wallet,
       vault.version.artifact,
-      vaultConstructorArgs(vault.version.config),
+      vaultConstructorArgs(vault.version.config, vault.keys.recovery.publicKey),
       "constructor",
       { publicKeys: vault.keys.publicKeys, salt: vault.keys.salt, universalDeploy: true },
     )
@@ -243,16 +243,26 @@ export class VaultService extends ServiceBase {
   /** Adds a card at once, with the Card System's co-signature (B-UFR-32). `cardId` is the provider's. */
   addCardCosigned(
     vault: VaultHandle,
-    permit: { cardId: string; nonce: string | bigint; expiry: number | bigint; signature: CoSignature },
+    permit: {
+      cardId: string
+      /** The provider id of the card that this one replaces; the Vault retires it. */
+      replacedCardId?: string | null
+      nonce: string | bigint
+      expiry: number | bigint
+      signature: CoSignature
+    },
     options?: Call,
   ) {
     const [cardLo, cardHi] = packCardId(permit.cardId)
+    const [replacedLo, replacedHi] = permit.replacedCardId ? packCardId(permit.replacedCardId) : [0n, 0n]
     return this.callVault(
       vault,
       (methods) =>
         methods.add_card_cosigned!(
           cardLo,
           cardHi,
+          replacedLo,
+          replacedHi,
           toField(permit.nonce),
           BigInt(permit.expiry),
           vaultSignatureArg(permit.signature),

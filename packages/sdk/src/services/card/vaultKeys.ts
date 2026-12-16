@@ -13,12 +13,15 @@ import {
   getContractInstanceFromInstantiationParams,
 } from "@aztec-labs/stdlib/contract"
 import { deriveKeys, type PublicKeys } from "@aztec-labs/stdlib/keys"
+import { secp256k1 } from "@noble/curves/secp256k1"
 import type { GrumpkinScalar } from "@aztec-labs/foundation/curves/grumpkin"
 
 // The Card System's domains (`packages/l2/src/domains.ts` of the card repo): "vault-secret" and
 // "vault-salt". The wallet and the Card System compute the same keys, so these are frozen.
 export const VAULT_SECRET_DOMAIN = 0x7661756c742d736563726574n
 export const VAULT_SALT_DOMAIN = 0x7661756c742d73616c74n
+export const VAULT_RECOVERY_DOMAIN = 0x7661756c742d7265636f76657279n
+const K1_ORDER = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n
 
 /** The most Vault indexes the wallet derives for one account. Recovery stops at a gap, below this. */
 export const MAX_VAULT_INDEXES = 64
@@ -37,6 +40,11 @@ export interface VaultKeyMaterial {
   /** Seeds every key of the Vault. The Card System never gets it. */
   secretKey: Fr
   salt: Fr
+  /**
+   * The k1 recovery key of the Vault (DP-8): its public key is in the constructor, and the secret key signs
+   * `recover_controller`. The Card System gets only the public key.
+   */
+  recovery: { secretKey: Uint8Array; publicKey: { x: bigint; y: bigint } }
   publicKeys: PublicKeys
   /** The three keys that let a PXE read and spend the Vault's notes. The Card System holds them. */
   privacyKeys: {
@@ -61,10 +69,15 @@ export async function deriveVaultKeys(masterSecret: Fr, index: number): Promise<
     poseidon2Hash([VAULT_SALT_DOMAIN, masterSecret, BigInt(index)]),
   ])
   const keys = await deriveKeys(secretKey)
+  const recoveryHash = await poseidon2Hash([VAULT_RECOVERY_DOMAIN, masterSecret, BigInt(index)])
+  const scalar = (recoveryHash.toBigInt() % (K1_ORDER - 1n)) + 1n
+  const recoverySecret = Uint8Array.from(Buffer.from(scalar.toString(16).padStart(64, "0"), "hex"))
+  const point = secp256k1.ProjectivePoint.fromPrivateKey(recoverySecret).toAffine()
   return {
     index,
     secretKey,
     salt,
+    recovery: { secretKey: recoverySecret, publicKey: { x: point.x, y: point.y } },
     publicKeys: keys.publicKeys,
     privacyKeys: {
       masterNullifierHidingSecretKey: keys.masterNullifierHidingSecretKey,
@@ -75,9 +88,15 @@ export async function deriveVaultKeys(masterSecret: Fr, index: number): Promise<
   }
 }
 
+/** A k1 public key as the contract's `KeyEntry`: each coordinate as `[hi, lo]` 128-bit halves. */
+export function keyEntryArg(key: { x: bigint; y: bigint }, enabled = true) {
+  const mask = (1n << 128n) - 1n
+  return { x: [key.x >> 128n, key.x & mask], y: [key.y >> 128n, key.y & mask], enabled }
+}
+
 /** The constructor arguments of a Vault, in the order of its `constructor`. */
-export function vaultConstructorArgs(config: VaultConfig): [AztecAddress, AztecAddress, AztecAddress, bigint] {
-  return [config.token, config.pca, config.registry, config.unitsPerCent]
+export function vaultConstructorArgs(config: VaultConfig, recovery: { x: bigint; y: bigint }) {
+  return [config.token, config.pca, config.registry, config.unitsPerCent, keyEntryArg(recovery)]
 }
 
 /**
@@ -88,11 +107,11 @@ export function vaultConstructorArgs(config: VaultConfig): [AztecAddress, AztecA
 export function vaultInstance(
   artifact: ContractArtifact,
   config: VaultConfig,
-  keys: Pick<VaultKeyMaterial, "salt" | "publicKeys">,
+  keys: Pick<VaultKeyMaterial, "salt" | "publicKeys" | "recovery">,
 ): Promise<ContractInstanceWithAddress> {
   return getContractInstanceFromInstantiationParams(artifact, {
     constructorArtifact: "constructor",
-    constructorArgs: vaultConstructorArgs(config),
+    constructorArgs: vaultConstructorArgs(config, keys.recovery.publicKey),
     salt: keys.salt,
     publicKeys: keys.publicKeys,
     deployer: AztecAddress.ZERO,

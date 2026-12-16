@@ -145,6 +145,10 @@ export async function registerVaultWithCardSystem(deps: CardDeps, vault: VaultHa
         tsk: privacyKeys.masterTaggingSecretKey.toString(),
         salt: salt.toString(),
         publicKeys: publicKeys.toString(),
+        recovery: {
+          x: `0x${vault.keys.recovery.publicKey.x.toString(16).padStart(64, "0")}`,
+          y: `0x${vault.keys.recovery.publicKey.y.toString(16).padStart(64, "0")}`,
+        },
       },
     }),
   )

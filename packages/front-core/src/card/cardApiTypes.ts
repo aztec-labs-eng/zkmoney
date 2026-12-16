@@ -49,6 +49,8 @@ export interface PrivacyKeys {
   /** The Vault's address salt and `PublicKeys.toString()`, which the Card System needs to register its keys. */
   salt?: string
   publicKeys?: string
+  /** The Vault's k1 recovery public key, each coordinate as hex (DP-8). */
+  recovery?: { x: string; y: string }
 }
 
 export interface RegisterVaultRequest {
@@ -109,6 +111,8 @@ export interface WithdrawalPermit {
 /** The co-signature of a card addition, with the provider card id that the Vault stores. */
 export interface CardAddPermit {
   cardId: string
+  /** The provider id of the card that this one replaces, if any. */
+  replacedCardId?: string | null
   vault: string
   nonce: string
   expiry: number

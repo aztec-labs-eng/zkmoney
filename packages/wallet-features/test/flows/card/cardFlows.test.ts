@@ -46,6 +46,7 @@ function vaultHandle(
     keys: {
       index,
       salt: text(`0xsalt${index}`),
+      recovery: { publicKey: { x: 0xabcn, y: 0xdefn } },
       publicKeys: text(`0xpublic${index}`),
       privacyKeys: {
         masterNullifierHidingSecretKey: text("0xnhk"),
