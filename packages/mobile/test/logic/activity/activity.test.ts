@@ -524,7 +524,7 @@ test("a request link's badge reads as waiting until paid, and only a paid one co
   }
 })
 
-test("only an unpaid request link can be cancelled from its sheet", () => {
+test("only an open request link with no payment seen can be cancelled from its sheet", () => {
   const request = (fields: { paid: boolean; link: boolean; detected?: true }): ActivityItem => ({
     ...at,
     direction: "in",
@@ -542,7 +542,7 @@ test("only an unpaid request link can be cancelled from its sheet", () => {
       request({ paid: false, link: false }),
       transfer("in", { tag: "bob" }),
     ].map(openRequestLink),
-    [true, true, false, false, false],
+    [true, false, false, false, false],
   )
 })
 

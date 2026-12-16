@@ -397,11 +397,12 @@ test("a chat's open requests are answered in memory: declined, reminded or cance
 
 test("an unpaid request link in Activity is cancelled in memory, once", async () => {
   const { client, account } = demo()
-  const link = () =>
-    account().activity!.items.find((item) => item.kind === "request" && item.link && !item.paid)
-  const { id } = link()!
+  const listed = (id: string) => account().activity!.items.some((item) => item.id === id)
+  const { id } = account().activity!.items.find(
+    (item) => item.kind === "request" && item.link && !item.paid,
+  )!
   assert.deepEqual(await client.request("cancelRequest", { id }), { ok: true, value: true })
-  assert.equal(link(), undefined)
+  assert.equal(listed(id), false)
   assert.deepEqual(await client.request("cancelRequest", { id }), { ok: true, value: false })
 })
 

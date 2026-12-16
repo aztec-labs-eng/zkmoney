@@ -46,11 +46,11 @@ export function matches(item: ActivityItem, filter: ActivityFilter): boolean {
 }
 
 /**
- * Whether `item` is a request link this account made that nobody has paid yet. Activity lists a
- * request only while it is open, so the account can still cancel it.
+ * Whether `item` is a request link this account made that is still open, with no payment to it seen
+ * yet, so the account can cancel it.
  */
 export function openRequestLink(item: ActivityItem): boolean {
-  return item.kind === "request" && item.link && !item.paid
+  return item.kind === "request" && item.link && !item.paid && !item.detected
 }
 
 /**

@@ -48,7 +48,8 @@ import { copy } from "./TxDetailSheet.copy"
 /**
  * A transaction's detail, as the web wallet's sheet shows it: what moved, when, its hash, its status.
  * A paylink the account can still cancel offers Cancel link, whose confirmation takes the sheet's
- * place. An unpaid request link offers Cancel request, which asks first as the web's does. A deposit no sweep can move says so, and sends the person to the web wallet's Recover.
+ * place. An open request link offers Cancel request, which asks first in an alert, in the web's
+ * words. A deposit no sweep can move says so, and sends the person to the web wallet's Recover.
  */
 export function TxDetailSheet({
   engine,
@@ -191,22 +192,22 @@ export function TxDetailSheet({
       {cancellable && (
         <Button buttonStyle="danger" title={copy.cancelLink} onPress={() => setCancelling(true)} />
       )}
-      {openRequestLink(item) && (
-        <>
-          {request.problem &&
-            (typeof request.problem === "string" ? (
-              <Announced tone="bad">{request.problem}</Announced>
-            ) : (
-              <FailureMessage failure={request.problem} reports={engine.reports} />
-            ))}
-          <Button
-            buttonStyle="danger"
-            title={cancelCopy.cancel}
-            busy={request.busy}
-            onPress={request.confirm}
-          />
-        </>
-      )}
+      {openRequestLink(item) &&
+        (request.gone ? (
+          <Announced tone="secondary">{cancelCopy.gone}</Announced>
+        ) : (
+          <>
+            {request.failure && (
+              <FailureMessage failure={request.failure} reports={engine.reports} />
+            )}
+            <Button
+              buttonStyle="danger"
+              title={cancelCopy.cancel}
+              busy={request.busy}
+              onPress={request.confirm}
+            />
+          </>
+        ))}
       {recovery && (
         <>
           <View style={styles.stack}>
@@ -241,24 +242,25 @@ export function TxDetailSheet({
 /**
  * Cancels an open request link once the person confirms, in the web's words: the page drops the
  * request, and the sheet closes as Activity stops listing it. A request already paid or cancelled
- * says so.
+ * says so in place of the button.
  */
 function useCancelRequest(engine: EngineClient, id: string, onClose: () => void) {
   const [busy, setBusy] = useState(false)
-  const [problem, setProblem] = useState<string | EngineFailure>()
+  const [failure, setFailure] = useState<EngineFailure>()
+  const [gone, setGone] = useState(false)
   // One question at a time: a second tap before the first shows would ask twice.
   const asking = useRef(false)
   const cancel = async () => {
     setBusy(true)
-    setProblem(undefined)
+    setFailure(undefined)
     const reply = await engine.request("cancelRequest", { id })
     setBusy(false)
-    if (!reply.ok) return setProblem(reply.failure)
-    if (!reply.value) return setProblem(cancelCopy.gone)
+    if (!reply.ok) return setFailure(reply.failure)
+    if (!reply.value) return setGone(true)
     onClose()
   }
   const confirm = () => {
-    if (asking.current || busy) return
+    if (asking.current) return
     asking.current = true
     const answered = () => {
       asking.current = false
@@ -275,7 +277,7 @@ function useCancelRequest(engine: EngineClient, id: string, onClose: () => void)
       },
     ])
   }
-  return { busy, problem, confirm }
+  return { busy, failure, gone, confirm }
 }
 
 /**
