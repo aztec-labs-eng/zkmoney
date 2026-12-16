@@ -12,9 +12,9 @@ import { payeeOf, paymentFigure, reached, sheetBeat, type EnginePayment } from "
 /**
  * What iOS's Live Activity, on iOS 26 and later, and Android's notification say of a payment that
  * runs while the person is away from the app: the work, which for a send or a withdrawal names its
- * amount and payee as Wallet's card does, a saved wallet by its name, and for a paylink its amount,
- * its step, and how many of its two steps, proving and sending, are done for the bar. Once the
- * page's work for it ended, its `outcome`: `sent` once the node has it, or `failed`.
+ * amount and payee as the payment notice does, a saved wallet by its name, and for a paylink its
+ * amount, its step, and how many of its two steps, proving and sending, are done for the bar. Once
+ * the page's work for it ended, its `outcome`: `sent` once the node has it, or `failed`.
  */
 export interface LiveNotificationCopy {
   title: string
