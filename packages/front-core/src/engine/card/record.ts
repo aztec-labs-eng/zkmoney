@@ -38,10 +38,13 @@ const U128_MAX = (1n << 128n) - 1n
 const FIELD_248_MAX = (1n << 248n) - 1n
 
 /** What a co-signature authorizes. */
-export type CosignAction = "withdraw" | "addCard"
-const ACTION_CODE: Record<CosignAction, number> = { withdraw: 1, addCard: 2 }
+export type CosignAction = "withdraw" | "addCard" | "recover"
+const ACTION_CODE: Record<CosignAction, number> = { withdraw: 1, addCard: 2, recover: 4 }
 
-/** The fields the co-signer signs over. `arg` and `arg2` are card hashes, or 0n. */
+/**
+ * The fields the co-signer signs over. For `addCard`, `arg` is the card hash and `arg2` the hash of
+ * the card it replaces, or 0n. For `recover`, `arg` is the new cardholder address.
+ */
 export interface CosignInput {
   /** The Vault's address, a 32-byte field element. */
   vault: bigint

@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest"
 import {
   createOperations,
+  RECOVERY_WINDOW_SECONDS,
   createProver,
+  deriveRecoveryKey,
   memoryBackend,
   openDatabase,
+  recoveryKeyArg,
+  signRecovery,
   type CardRow,
   type Shortfall,
 } from "@obsidion/front-core/headless"
@@ -11,6 +15,8 @@ import { cardCommands, withdrawChunks } from "../../../src/flows/card/cardComman
 import type { CardFeature } from "../../../src/flows/card/openCard"
 
 const NOW_MS = 1_700_000_000_000
+const CHAIN_SECONDS = NOW_MS / 1000
+const MSK = Uint8Array.from({ length: 32 }, (_, i) => i)
 const T = 10n ** 18n
 const VAULT = "0xaaa1"
 const NEXT_VAULT = "0xbbb1"
@@ -30,6 +36,7 @@ const CALL = {
   createAndFund: "vault.createAndFund",
   addCardCosigned: "vault.addCardCosigned",
   withdraw: "vault.withdraw",
+  publish: "vault.publishInstance",
 } as const
 
 const card = (id: string, cardHash: bigint): CardRow => ({
@@ -48,7 +55,9 @@ const card = (id: string, cardHash: bigint): CardRow => ({
 })
 
 /** The calls, in order, that the commands made to the Card API and the Vault. */
-function world(opts: { maxNote?: bigint; cosignHash?: (card: string) => bigint } = {}) {
+function world(
+  opts: { maxNote?: bigint; cosignHash?: (card: string) => bigint; published?: boolean } = {},
+) {
   const log: unknown[][] = []
   const sent: unknown[] = []
   const refreshed: string[] = []
@@ -62,11 +71,12 @@ function world(opts: { maxNote?: bigint; cosignHash?: (card: string) => bigint }
       log.push([CALL.replace, id])
       return card(NEW, 7n)
     },
-    cosignAddCard: async (id: string) => {
-      log.push([CALL.cosignAdd, id])
+    cosignAddCard: async (id: string, _vault: string, retire?: bigint) => {
+      log.push([CALL.cosignAdd, id, retire])
       const hash = opts.cosignHash?.(id) ?? (id === NEW ? 7n : 5n)
       return {
         cardHash: hash,
+        retire: retire ?? 0n,
         nonce: 1n,
         expiry: BigInt(NOW_MS / 1000 + 600),
         keySlot: 1,
@@ -99,12 +109,15 @@ function world(opts: { maxNote?: bigint; cosignHash?: (card: string) => bigint }
     }
   const service = {
     register: async () => undefined,
+    isPublished: async () => opts.published ?? true,
+    publishInstance: send(CALL.publish),
     maxNoteAmount: async () => opts.maxNote,
     createAndFund: send(CALL.createAndFund),
     addCardCosigned: send(CALL.addCardCosigned),
     withdraw: send(CALL.withdraw),
     repay: send("vault.repay"),
     setCardholder: send("vault.setCardholder"),
+    recover: send("vault.recover"),
   }
   const now = () => NOW_MS
   const feature = {
@@ -125,7 +138,10 @@ function world(opts: { maxNote?: bigint; cosignHash?: (card: string) => bigint }
         service,
         handle: async (index: number) => ({
           index,
-          address: { toString: () => (index === 0 ? VAULT : `0xbbb${index}`) },
+          address: {
+            toString: () => (index === 0 ? VAULT : `0xbbb${index}`),
+            toBigInt: () => BigInt(index + 1),
+          },
           secret: { toString: () => `0xsecret${index}` },
           instance: { salt: 3n },
         }),
@@ -135,12 +151,14 @@ function world(opts: { maxNote?: bigint; cosignHash?: (card: string) => bigint }
     host: {
       account: {
         ready: async () => ({
-          getAddress: () => ({ toString: () => "0xuser" }),
+          getAddress: () => ({ toString: () => "0xuser", toBigInt: () => 0xa11cen }),
           makeSpendMetadataResolver: () => undefined,
           makeDepositSpendMetadataResolver: () => undefined,
         }),
       },
       assetsWanted: { set: () => undefined },
+      chainSeconds: async () => CHAIN_SECONDS,
+      auth: { sessionKeys: async () => ({ secretKey: { toBuffer: () => Buffer.from(MSK) } }) },
       operations: createOperations({ db: openDatabase(memoryBackend()), now }),
       page: {
         now,
@@ -176,10 +194,15 @@ describe("create the Vault", () => {
     const { vault } = await commands.createVault({ amount: 50n * T, perTxn: 1n, perDay: 2n })
     expect(vault).toBe(NEXT_VAULT)
     expect(log).toEqual([[CALL.createAndFund], [CALL.announce, NEXT_VAULT, 1]])
-    const [handle, setup, amount] = sent[0] as [{ index: number }, { cardholder: unknown }, bigint]
+    const [handle, setup, amount] = sent[0] as [
+      { index: number },
+      { cardholder: unknown; recovery: unknown },
+      bigint,
+    ]
     expect(handle.index).toBe(1)
     expect(String(setup.cardholder)).toBe("0xuser")
     expect(amount).toBe(50n * T)
+    expect(setup.recovery).toEqual(recoveryKeyArg(deriveRecoveryKey(MSK)))
   })
 })
 
@@ -188,9 +211,19 @@ describe("add a card", () => {
     const { commands, log } = world()
     await commands.addCard(card(OLD, 5n))
     expect(log).toEqual([
-      [CALL.cosignAdd, OLD],
+      [CALL.cosignAdd, OLD, undefined],
       [CALL.addCardCosigned],
       [CALL.register, VAULT, expect.stringContaining("secret"), true],
+    ])
+  })
+
+  it("publishes the Vault instance before its first card", async () => {
+    const { commands, log } = world({ published: false })
+    await commands.addCard(card(OLD, 5n))
+    expect(log.slice(0, 3)).toEqual([
+      [CALL.publish],
+      [CALL.cosignAdd, OLD, undefined],
+      [CALL.addCardCosigned],
     ])
   })
 
@@ -199,7 +232,7 @@ describe("add a card", () => {
     await expect(commands.addCard(card(OLD, 5n))).rejects.toMatchObject({
       code: "card.refused",
     })
-    expect(log).toEqual([[CALL.cosignAdd, OLD]])
+    expect(log).toEqual([[CALL.cosignAdd, OLD, undefined]])
   })
 
   it("replaces a card by adding the new card to the same Vault", async () => {
@@ -207,7 +240,7 @@ describe("add a card", () => {
     await commands.replace(card(OLD, 5n))
     expect(log.slice(0, 3)).toEqual([
       [CALL.replace, OLD],
-      [CALL.cosignAdd, NEW],
+      [CALL.cosignAdd, NEW, 5n],
       [CALL.addCardCosigned],
     ])
   })
@@ -225,6 +258,26 @@ describe("fast withdrawal", () => {
       [CALL.cosignWithdraw, 50n * T],
       [CALL.withdraw],
     ])
+  })
+})
+
+describe("recover access", () => {
+  it("signs this account as the new cardholder with the recovery key of the account secret", async () => {
+    const { commands, sent } = world()
+    await commands.recover(VAULT)
+    const [handle, input] = sent[0] as [
+      { address: { toBigInt(): bigint } },
+      { newCardholder: { toBigInt(): bigint }; nonce: bigint; expiry: bigint; sig: Uint8Array },
+    ]
+    expect(input.expiry).toBe(BigInt(CHAIN_SECONDS) + BigInt(RECOVERY_WINDOW_SECONDS))
+    // The signature is deterministic, so the same inputs under the recovery key give the same bytes.
+    const expected = signRecovery(deriveRecoveryKey(MSK), {
+      vault: handle.address.toBigInt(),
+      newCardholder: input.newCardholder.toBigInt(),
+      nonce: input.nonce,
+      expiry: input.expiry,
+    })
+    expect(input.sig).toEqual(expected)
   })
 })
 

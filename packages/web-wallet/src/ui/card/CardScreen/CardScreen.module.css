@@ -1,0 +1,234 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+  width: 100%;
+  max-width: var(--shell-content-width);
+}
+
+.hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-16);
+  padding: var(--space-8) 0;
+}
+
+.title {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--text-secondary);
+  font-size: var(--font-size-14);
+}
+
+.figure {
+  display: flex;
+  align-items: baseline;
+  gap: 2px;
+  color: var(--text-primary);
+  font-family: var(--font-display);
+}
+
+.dollars {
+  font-size: 48px;
+  font-weight: 600;
+  line-height: 58px;
+}
+
+.cents {
+  color: var(--text-secondary);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.held {
+  color: var(--text-secondary);
+  font-size: var(--font-size-14);
+}
+
+.cardArt {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 300px;
+  max-width: 100%;
+  height: 189px;
+  padding: 20px;
+  overflow: hidden;
+  border-radius: var(--radius-16);
+  background: #181818;
+  box-shadow: 0 8px 24px rgb(var(--ink-rgb) / 20%);
+  color: #fff;
+}
+
+.cardArt[data-state="locked"],
+.cardArt[data-state="cancelled"] {
+  filter: grayscale(1);
+  opacity: 0.8;
+}
+
+.cardBrand {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.cardFoot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cardNumber {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 1px;
+}
+
+.cardMeta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 1px;
+}
+
+.actions {
+  display: flex;
+  gap: var(--space-16);
+  width: 100%;
+}
+
+.actions > * {
+  flex: 1;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding: var(--space-16);
+  border-radius: var(--radius-16);
+  background: var(--surface-faint);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-16);
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.rowText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rowTitle {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.rowHint {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.listHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  padding: 0 var(--space-16);
+  border-radius: var(--radius-16);
+  background: var(--surface-faint);
+}
+
+.txn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-16);
+  padding: var(--space-12) 0;
+  border: 0;
+  border-bottom: 1px solid var(--border-hairline);
+  background: none;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.txn:last-child {
+  border-bottom: 0;
+}
+
+.amount {
+  font-size: 16px;
+  font-weight: 600;
+  white-space: pre;
+}
+
+.amount[data-tone="credit"] {
+  color: var(--accent-green);
+}
+
+.amount[data-tone="struck"] {
+  color: var(--text-secondary);
+  text-decoration: line-through;
+}
+
+.sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+
+.lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.line {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-16);
+  font-size: 14px;
+}
+
+.muted {
+  color: var(--text-secondary);
+  font-size: var(--font-size-14);
+}
+
+.error {
+  color: var(--accent-pink);
+  font-size: var(--font-size-14);
+}
+
+.quick {
+  display: flex;
+  gap: var(--space-8);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}

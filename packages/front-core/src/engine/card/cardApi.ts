@@ -200,6 +200,7 @@ export function parseAddCardCosign(v: unknown): AddCardCosign {
   const j = obj(v)
   return {
     cardHash: typeof j.cardHash === "string" ? hexToBigint(j.cardHash) : 0n,
+    retire: typeof j.retire === "string" ? hexToBigint(j.retire) : 0n,
     nonce: big(j.nonce),
     expiry: big(j.expiry),
     keySlot: num(j.keySlot, COSIGNER_SLOT),
@@ -269,7 +270,7 @@ export interface CardApi {
   notifications(since: number): Promise<readonly CardNotice[]>
   announceVault(vault: string, index: number): Promise<void>
   issue(vault: string): Promise<CardRow>
-  cosignAddCard(cardId: string, vault: string): Promise<AddCardCosign>
+  cosignAddCard(cardId: string, vault: string, retireCardHash?: bigint): Promise<AddCardCosign>
   registerVault(
     vault: string,
     request: { vaultSecret: string; instance: unknown; keep: boolean },
@@ -347,7 +348,9 @@ export function createCardApi(deps: CardApiDeps): CardApi {
       await call("GET", "/health", { signed: false })
     },
     async salt() {
-      const j = obj(await call("GET", `/auth/salt?account=${enc(deps.account())}`, { signed: false }))
+      const j = obj(
+        await call("GET", `/auth/salt?account=${enc(deps.account())}`, { signed: false }),
+      )
       return { salt: unhex(text(j.salt)), epoch: num(j.epoch) }
     },
     async bind(request) {
@@ -381,8 +384,12 @@ export function createCardApi(deps: CardApiDeps): CardApi {
     async issue(vault) {
       return parseCard(obj(await post("/cards/issue", { vault })).card)
     },
-    async cosignAddCard(cardId, vault) {
-      return parseAddCardCosign(await post(`/cards/${enc(cardId)}/cosign-add`, { vault }))
+    async cosignAddCard(cardId, vault, retireCardHash) {
+      const body =
+        retireCardHash === undefined || retireCardHash === 0n
+          ? { vault }
+          : { vault, retireCardHash: `0x${retireCardHash.toString(16)}` }
+      return parseAddCardCosign(await post(`/cards/${enc(cardId)}/cosign-add`, body))
     },
     async registerVault(vault, request) {
       await post(`/vaults/${enc(vault)}/register`, request)

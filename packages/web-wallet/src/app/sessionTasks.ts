@@ -10,6 +10,7 @@ import { sessionFront, type FrontPorts } from "@obsidion/wallet-features/flows/s
 import type { SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
 import type { DemoMode } from "../dev/demoFlag"
 import { fixedBugReports } from "../lib/feedback"
+import { cardArtifactSource } from "./cardArtifacts"
 import { contractAddresses } from "../session/contractAddresses"
 import { signedInAccount } from "../session/session"
 import { reloadIfSessionSwitched } from "../session/sessionReload"
@@ -30,6 +31,7 @@ export const webPorts = (demo: Pick<DemoMode, "active">, network: Network): Fron
   demo,
   markWalletOpened,
   fixedBugReports: fixedBugReports(demo, network),
+  cardArtifact: cardArtifactSource(),
 })
 
 /**

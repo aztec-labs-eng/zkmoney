@@ -1,4 +1,5 @@
-import { Contract, type ContractFunctionInteraction, type DeployMethod } from "@aztec-labs/aztec.js/contracts"
+import { Contract, type ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
+import { publishInstance } from "@aztec-labs/aztec.js/deployment"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { TxReceipt } from "@aztec-labs/aztec.js/tx"
 import { type Account } from "@aztec-labs/aztec.js/account"
@@ -39,11 +40,21 @@ export interface VaultRecordArgs {
   keySlot: number
 }
 
+/** A P-256 public key in the 128-bit halves the Vault takes. */
+export interface VaultKeyArg {
+  x_hi: bigint
+  x_lo: bigint
+  y_hi: bigint
+  y_lo: bigint
+}
+
 export interface CardVaultSetup {
   /** The account address that becomes the cardholder. */
   cardholder: AztecAddress
   perTxn: bigint
   perDay: bigint
+  /** The recovery key: the Vault accepts a new cardholder signed by it. */
+  recovery: VaultKeyArg
 }
 
 /** A sent call: its hash once the node takes it, and its receipt once it is mined. */
@@ -60,11 +71,11 @@ type VaultOptions = MethodOptions<{
 const bytes = (b: Uint8Array): number[] => Array.from(b)
 
 /**
- * A deploy as a batch member. The TEE batch only passes its unsigned calls on to `BatchCall`, which
- * takes any contract interaction, but its parameter type names the function call.
+ * A deploy's calls as a batch member. The TEE batch only passes its unsigned calls on to
+ * `BatchCall`, which takes an execution payload too, but its parameter type names the function call.
  */
-const asInteraction = (deploy: DeployMethod): ContractFunctionInteraction =>
-  deploy as unknown as ContractFunctionInteraction
+const asInteraction = (calls: unknown): ContractFunctionInteraction =>
+  calls as ContractFunctionInteraction
 
 /**
  * Calls of the card Vault (design.md 2.3). The Vault's function names and argument lists come from
@@ -93,6 +104,16 @@ export class CardVaultService extends ServiceBase {
   async register(vault: CardVaultHandle): Promise<void> {
     await this.wallet.registerContract(vault.instance, this.artifact, vault.secret)
     await this.wallet.registerSender(vault.address)
+  }
+
+  /** Whether the node holds the Vault's instance: the public functions need it. */
+  async isPublished(vault: CardVaultHandle): Promise<boolean> {
+    return (await this.wallet.node.getContract(vault.address)) !== undefined
+  }
+
+  /** Publishes the Vault's instance, in its own transaction. */
+  async publishInstance(vault: CardVaultHandle, options?: VaultOptions) {
+    return this.plain(vault, publishInstance(this.wallet, vault.instance), options)
   }
 
   /** Whether the Vault's constructor ran on chain. The Vault must be registered first. */
@@ -211,11 +232,22 @@ export class CardVaultService extends ServiceBase {
       },
     )
     const contract = this.contract(vault)
-    const setupCall = contract.methods.setup!(setup.cardholder, setup.perTxn, setup.perDay)
+    const setupCall = contract.methods.setup!(
+      setup.cardholder,
+      setup.perTxn,
+      setup.perDay,
+      setup.recovery,
+    )
+    // The program published the Vault's class, and the account entrypoint takes five calls: the
+    // instance is published in its own transaction, before the first card is added.
+    const deployCalls = await deploy.request({
+      skipClassPublication: true,
+      skipInstancePublication: true,
+    })
     return this.tee(
       vault,
       [this.transferToVault(vault, amount)],
-      [asInteraction(deploy), setupCall],
+      [asInteraction(deployCalls), setupCall],
       options,
     )
   }
@@ -237,18 +269,44 @@ export class CardVaultService extends ServiceBase {
     return this.plain(vault, this.contract(vault).methods.set_cardholder!(next), options)
   }
 
-  /** Adds a card on the Card System's co-signature. */
+  /** Adds a card on the Card System's co-signature, and retires the card it replaces. */
   addCardCosigned(
     vault: CardVaultHandle,
-    cosign: { cardHash: bigint; nonce: bigint; expiry: bigint; keySlot: number; sig: Uint8Array },
+    cosign: {
+      cardHash: bigint
+      retire: bigint
+      nonce: bigint
+      expiry: bigint
+      keySlot: number
+      sig: Uint8Array
+    },
     options?: VaultOptions,
   ) {
     const call = this.contract(vault).methods.add_card_cosigned!(
       cosign.cardHash,
+      cosign.retire,
       cosign.nonce,
       cosign.expiry,
       cosign.keySlot,
       bytes(cosign.sig),
+    )
+    return this.plain(vault, call, options)
+  }
+
+  /**
+   * Moves the Vault to a new cardholder on the recovery key's signature: for a user who lost every
+   * passkey. The change waits for its delay, as `set_cardholder` does.
+   */
+  recover(
+    vault: CardVaultHandle,
+    input: { newCardholder: AztecAddress; nonce: bigint; expiry: bigint; sig: Uint8Array },
+    options?: VaultOptions,
+  ) {
+    const call = this.contract(vault).methods.recover!(
+      input.newCardholder,
+      input.nonce,
+      input.expiry,
+      bytes(input.sig),
     )
     return this.plain(vault, call, options)
   }

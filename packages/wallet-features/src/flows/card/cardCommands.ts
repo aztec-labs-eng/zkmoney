@@ -8,7 +8,11 @@ import { WalletError } from "@obsidion/core/errors"
 import {
   checkAddCardCosign,
   checkWithdrawCosign,
+  deriveRecoveryKey,
   nextVaultIndex,
+  RECOVERY_WINDOW_SECONDS,
+  recoveryKeyArg,
+  signRecovery,
   type ApplicationRequest,
   type CardRow,
   type Shortfall,
@@ -27,8 +31,16 @@ export interface CardCommands {
   /** Creates the next Vault with its first funds, in one transaction, and tells the Card System. */
   createVault(input: { amount: bigint; perTxn: bigint; perDay: bigint }): Promise<{ vault: string }>
   issueCard(vault: string): Promise<CardRow>
-  /** Adds an issued card to its Vault on the Card System's co-signature, then registers the Vault. */
-  addCard(card: CardRow): Promise<void>
+  /**
+   * Adds an issued card to its Vault on the Card System's co-signature, retiring the card it
+   * replaces, then registers the Vault.
+   */
+  addCard(card: CardRow, retire?: CardRow): Promise<void>
+  /**
+   * For a user who lost every passkey: the recovery key, derived from the account secret, makes this
+   * account the cardholder. The change waits for the Vault's delay.
+   */
+  recover(vault: string): Promise<void>
   addFunds(vault: string, amount: bigint): Promise<void>
   /** A fast withdrawal. A large amount takes several co-signed transactions. */
   withdraw(vault: string, amount: bigint): Promise<void>
@@ -60,7 +72,7 @@ type Opened = Awaited<ReturnType<CardFeature["vaults"]["open"]>>
 export function cardCommands(feature: CardFeature): CardCommands {
   const { session, vaults, host } = feature
   const cancelled = flowCancelled(host.page.platform)
-  const seconds = () => Math.floor(host.page.now() / 1000)
+  const seconds = () => host.chainSeconds()
 
   /** The Vault of an address the account owns, registered with this PXE. */
   async function vaultOf(
@@ -116,12 +128,16 @@ export function cardCommands(feature: CardFeature): CardCommands {
     keep: true,
   })
 
-  const addCard: CardCommands["addCard"] = async (card) => {
-    const { handle } = await vaultOf(card.vault)
+  const addCard: CardCommands["addCard"] = async (card, retire) => {
+    const { handle, service } = await vaultOf(card.vault)
+    // The Vault's public functions need its instance on chain: publish it before the first card.
+    if (!(await service.isPublished(handle)))
+      await vaultTx("Publish card vault", (opts, svc) => svc.publishInstance(handle, opts))
+    const asked = { cardHash: card.cardHash, retire: retire?.cardHash ?? 0n }
     const cosign = checkAddCardCosign(
-      card.cardHash,
-      await session.api().cosignAddCard(card.id, card.vault),
-      seconds(),
+      asked,
+      await session.api().cosignAddCard(card.id, card.vault, retire?.cardHash),
+      await seconds(),
     )
     await vaultTx("Add card to vault", (opts, svc) => svc.addCardCosigned(handle, cosign, opts))
     await session.api().registerVault(card.vault, registerBody(handle))
@@ -141,11 +157,13 @@ export function cardCommands(feature: CardFeature): CardCommands {
       const { handle } = await vaults.open()
       const vault = await handle(index)
       const account = await host.account?.ready()
-      if (!account) throw new WalletError("account.locked")
+      const keys = await host.auth.sessionKeys()
+      if (!account || !keys) throw new WalletError("account.locked")
+      const recovery = recoveryKeyArg(deriveRecoveryKey(new Uint8Array(keys.secretKey.toBuffer())))
       await vaultTx("Create card vault", (opts, svc) =>
         svc.createAndFund(
           vault,
-          { cardholder: account.getAddress(), perTxn, perDay },
+          { cardholder: account.getAddress(), perTxn, perDay, recovery },
           amount,
           opts,
         ),
@@ -171,7 +189,7 @@ export function cardCommands(feature: CardFeature): CardCommands {
         const cosign = checkWithdrawCosign(
           chunk,
           await session.api().cosignWithdraw(vault, chunk),
-          seconds(),
+          await seconds(),
         )
         await vaultTx("Withdraw from card", (opts, svc) => svc.withdraw(handle, cosign, opts))
       }
@@ -209,6 +227,30 @@ export function cardCommands(feature: CardFeature): CardCommands {
       )
       feature.cardholder(vault).refresh()
     },
+    async recover(vault) {
+      const { handle } = await vaultOf(vault)
+      const account = await host.account?.ready()
+      const keys = await host.auth.sessionKeys()
+      if (!account || !keys) throw new WalletError("account.locked")
+      const key = deriveRecoveryKey(new Uint8Array(keys.secretKey.toBuffer()))
+      const nonce = BigInt(
+        `0x${Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+          b.toString(16).padStart(2, "0"),
+        ).join("")}`,
+      )
+      const expiry = BigInt(await seconds()) + BigInt(RECOVERY_WINDOW_SECONDS)
+      const newCardholder = account.getAddress()
+      const sig = signRecovery(key, {
+        vault: handle.address.toBigInt(),
+        newCardholder: newCardholder.toBigInt(),
+        nonce,
+        expiry,
+      })
+      await vaultTx("Recover card access", (opts, svc) =>
+        svc.recover(handle, { newCardholder, nonce, expiry, sig }, opts),
+      )
+      feature.cardholder(vault).refresh()
+    },
     async setLock(card, locked) {
       await session.api().setLock(card.id, locked)
       session.cards.refresh()
@@ -216,7 +258,7 @@ export function cardCommands(feature: CardFeature): CardCommands {
     async replace(card) {
       const next = await session.api().replace(card.id)
       session.cards.refresh()
-      await addCard(next)
+      await addCard(next, card)
     },
     async cancel(card) {
       await session.api().cancel(card.id)

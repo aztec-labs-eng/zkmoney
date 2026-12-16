@@ -25,14 +25,24 @@ describe("withdraw co-signature check", () => {
 })
 
 describe("add card co-signature check", () => {
-  const cosign = { cardHash: 5n, nonce: 1n, expiry: BigInt(NOW + 180), keySlot: 1, sig: SIG }
+  const cosign = {
+    cardHash: 5n,
+    retire: 4n,
+    nonce: 1n,
+    expiry: BigInt(NOW + 180),
+    keySlot: 1,
+    sig: SIG,
+  }
 
-  it("takes a co-signature for the card asked", () => {
-    expect(checkAddCardCosign(5n, cosign, NOW)).toBe(cosign)
+  it("takes a co-signature for the card and the retirement asked", () => {
+    expect(checkAddCardCosign({ cardHash: 5n, retire: 4n }, cosign, NOW)).toBe(cosign)
   })
 
-  it("refuses a co-signature for another card", () => {
-    expect(() => checkAddCardCosign(6n, cosign, NOW)).toThrow(
+  it("refuses a co-signature for another card or another retirement", () => {
+    expect(() => checkAddCardCosign({ cardHash: 6n, retire: 4n }, cosign, NOW)).toThrow(
+      expect.objectContaining({ code: "card.refused" }),
+    )
+    expect(() => checkAddCardCosign({ cardHash: 5n, retire: 0n }, cosign, NOW)).toThrow(
       expect.objectContaining({ code: "card.refused" }),
     )
   })

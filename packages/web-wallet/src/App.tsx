@@ -110,6 +110,10 @@ const DevMock = import.meta.env.DEV
 const OnboardingMockList = import.meta.env.DEV
   ? lazy(() => import("./app/devRoutes").then((m) => ({ default: m.OnboardingMockList })))
   : null
+// The card tab loads on its first visit: no other screen pays for its code.
+const CardScreen = lazy(() =>
+  import("./ui/card/CardScreen/CardScreen").then((m) => ({ default: m.CardScreen })),
+)
 import { ActivityScreen } from "./ui/activity/ActivityScreen/ActivityScreen"
 import { WalletScreen } from "./ui/wallet/WalletScreen/WalletScreen"
 import { SavingsScreen } from "./ui/savingsAccount/SavingsScreen/SavingsScreen"
@@ -622,6 +626,14 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                         )}
                                         <Route path="wallet" element={<WalletScreen />} />
                                         <Route path="payments" element={<PaymentsScreen />} />
+                                        <Route
+                                          path="card"
+                                          element={
+                                            <Suspense fallback={null}>
+                                              <CardScreen />
+                                            </Suspense>
+                                          }
+                                        />
                                         <Route path="savings" element={<SavingsScreen />} />
                                         <Route
                                           path="savings/calculator"
