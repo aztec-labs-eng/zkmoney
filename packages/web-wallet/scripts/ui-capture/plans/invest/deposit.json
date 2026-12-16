@@ -1,15 +1,34 @@
 {
   "scenario": "fresh",
   "fixtureTime": "2026-12-15T16:36:00.000Z",
-  "bootstrap": "/deposit?demo=fresh&flowFixture=success&investFixture=held",
-  "path": "/deposit?demo=fresh&flowFixture=success&investFixture=held",
+  "bootstrap": "/?demo=fresh&flowFixture=success&investFixture=held",
+  "path": "/?demo=fresh&flowFixture=success&investFixture=held",
   "ready": {
-    "testId": "deposit-show-address"
+    "testId": "portfolio"
   },
   "steps": [
     {
       "action": "click",
-      "testId": "deposit-show-address"
+      "role": "button",
+      "name": "Deposit",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=deposit-network-change], [data-testid^=deposit-chain-] >> nth=0"
+    },
+    {
+      "action": "wait",
+      "ms": 500
+    },
+    {
+      "action": "screenshot",
+      "file": "add-money-open.png",
+      "state": "Add money as it opens"
+    },
+    {
+      "action": "click",
+      "selector": "[data-testid=deposit-network-change], [data-testid^=deposit-chain-] >> nth=0"
     },
     {
       "action": "click",
@@ -17,16 +36,16 @@
     },
     {
       "action": "waitFor",
-      "testId": "picker-ETH"
+      "selector": "[data-testid=picker-ETH]:not([disabled])"
     },
     {
       "action": "wait",
-      "ms": 400
+      "ms": 500
     },
     {
       "action": "screenshot",
       "file": "add-money.png",
-      "state": "Add money: Ether listed after the stablecoins"
+      "state": "Add money on Ethereum: its time, the flat token list"
     },
     {
       "action": "click",
@@ -34,7 +53,7 @@
     },
     {
       "action": "wait",
-      "ms": 1500
+      "ms": 4000
     },
     {
       "action": "screenshot",

@@ -1,6 +1,8 @@
 export default {
   label: "Deposit",
   title: "Add money",
+  // Proposed copy, pending review: the picker header's chip.
+  connectWallet: "Connect wallet",
   /** The intro step a payment opens on. */
   intro: {
     from: "Deposit from",
