@@ -7,6 +7,7 @@ import {
   bridgeInPaid,
   bridgeInPhase,
 } from "../../src/deposit/bridgeInView"
+import { selectAssetUnits } from "../../src/flows/token/assetUnits"
 
 const pays = { payee: "bob", requestId: "r" }
 
@@ -53,5 +54,16 @@ describe("bridgeLandsInvested", () => {
     ["a fill before the investing assets are read", WETH, undefined, false],
   ] as const)("names %s: %s", (_, outputToken, tokens, invested) => {
     expect(bridgeLandsInvested(outputToken, tokens)).toBe(invested)
+  })
+  it("names a WETH fill invested from the deployment's ETH holding, as a session reads it", () => {
+    const holding = {
+      id: "eth",
+      held: { underlying: WETH, l2Token: "0x00000000000000000000000000000000000000e2" },
+    }
+    const units = selectAssetUnits(
+      { status: "ready", value: [holding], refreshing: false } as never,
+      {},
+    )
+    expect(bridgeLandsInvested(WETH, units?.keys())).toBe(true)
   })
 })

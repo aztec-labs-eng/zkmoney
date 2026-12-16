@@ -57,7 +57,9 @@ export const INVEST_WORDS = {
 }
 
 export const WETH: Address = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
-const PORTAL: Address = "0xde1100000000000000000000000000000000e7e0"
+/** The ETH row's cap on one credit, as staging's forwarding table reads it. */
+export const ETH_ROW_CAP = 3n * 10n ** 17n
+export const PORTAL: Address = "0xde1100000000000000000000000000000000e7e0"
 const EXECUTOR: Address = "0x0e5e000000000000000000000000000000000e5e"
 /** $3,424.80 a token, at the price's 8 decimals. */
 const USD = 342_480_000_000n

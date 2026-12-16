@@ -1,14 +1,13 @@
 import { formatUnits } from "viem"
 import {
-  selectInvestTokens,
   selectSipaDeposit,
   sipaSweepsReceived,
-  UNREAD,
   type BridgeInRecord,
   bridgeInReturned,
   type DepositTokenOption,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
+import { useAssetUnits } from "@obsidion/wallet-features/flows/token/useAssetUnits"
 import { tokenFigure } from "../../parts/format"
 import { coinFigure } from "@obsidion/wallet-features/format"
 import { Link } from "react-router-dom"
@@ -74,16 +73,13 @@ export function BridgeInStatus({
   const payeeShown = usePayeeName(payee)
   const session = useSession()
   const { sipaDeposits, page } = session
-  // The investing assets' L1 tokens, read as Investments reads them; none for a visitor.
-  const investTokens = useStore(
-    session.moveCommands ? page.chain.spotHoldings : UNREAD,
-    selectInvestTokens,
-  )
+  // The investing assets' tokens, as the bell reads them; none for a visitor.
+  const units = useAssetUnits(session)
   const landed = useStore(sipaDeposits.view, (set) =>
     sipaSweepsReceived(selectSipaDeposit(set, record.recipient)),
   )
   const phase = bridgeInPhase(record, landed)
-  const invested = bridgeLandsInvested(record.outputToken, investTokens)
+  const invested = bridgeLandsInvested(record.outputToken, units?.keys())
   const label = (symbol: string) =>
     bridgeTokenLabel(page.config, "in", record.originChainId, symbol)
   const amount = coinFigure(

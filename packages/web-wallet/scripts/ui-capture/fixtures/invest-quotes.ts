@@ -1,7 +1,7 @@
 import { formatUnits } from "viem"
 import * as actual from "../../../../front-core/src/engine/deposits/depositQuotes"
 import type { DepositDisplayFacts } from "../../../../front-core/src/engine/deposits/depositTokens"
-import { investFixture, WETH } from "./invest-seed"
+import { ETH_ROW_CAP, investFixture, WETH } from "./invest-seed"
 export * from "../../../../front-core/src/engine/deposits/depositQuotes"
 
 /** The ETH row's sweep fee and cap, as staging's forwarding table reads them. */
@@ -10,7 +10,7 @@ const ROW: DepositDisplayFacts = {
   fee: formatUnits(FEE, 18),
   token: WETH,
   sweepFeeAtomic: FEE,
-  txAmountCap: 3n * 10n ** 17n,
+  txAmountCap: ETH_ROW_CAP,
 }
 
 /** Under the invest fixture the ETH row quotes from the fixture: the demo deployment has no such row. */

@@ -228,8 +228,13 @@ const ETH_LANDING = {
 }
 /** 0.1 ETH in, under the ETH portal's cap of one deposit. */
 const ETH_AMOUNTS = { input: "0.1", output: "0.0998", fee: "0.0002" }
+/** What a native deposit bridges, and Across refunds: the origin chain's WETH. */
+const ETH_BRIDGED = { symbol: "WETH", amount: parseUnits("0.1", 18).toString(), decimals: 18 }
 
-/** A sent bridge-in at `status`, landing as `landing`; 500 in, 499.5 out unless `amounts` says otherwise. */
+/**
+ * A sent bridge-in at `status`, landing as `landing`; 500 in, 499.5 out unless `amounts` says
+ * otherwise. `bridged` is what the deposit carries, and a refund returns, where the coin was wrapped.
+ */
 export function mockBridgeRecord(
   chainId: number,
   symbol: string,
@@ -237,6 +242,7 @@ export function mockBridgeRecord(
   status: BridgeStatus,
   now: number,
   amounts = { input: "500", output: "499.5", fee: "0.5" },
+  bridged?: BridgeInRecord["bridged"],
 ): Omit<BridgeInRecord, "id"> {
   const unit = (amount: string, decimals: number) => parseUnits(amount, decimals).toString()
   const decimals = decimalsOf(symbol)
@@ -254,6 +260,7 @@ export function mockBridgeRecord(
     outputSymbol: landing.symbol,
     outputDecimals: landing.decimals,
     ...(landing.address && { outputToken: landing.address }),
+    ...(bridged && { bridged }),
     status,
     startTime: start,
     ...(status !== "pending" && { endTime: start + 60_000 }),
@@ -447,6 +454,7 @@ export function depositMock(
             bridgeIn.status,
             now,
             symbol === "ETH" ? ETH_AMOUNTS : undefined,
+            symbol === "ETH" ? ETH_BRIDGED : undefined,
           ),
         )
         bridgeSent = record?.id
