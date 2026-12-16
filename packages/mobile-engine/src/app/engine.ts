@@ -940,7 +940,7 @@ export function createEngine(deps: EngineDeps): Engine {
         creation: PasskeyCreation
         /** The second keys the page offers. */
         phoneKey: boolean
-        /** The new account's phone key slot, while the page offers a phone key. */
+        /** The new account's phone key slot, when the app offers a phone key. */
         slot?: string
         backupPasskey: boolean
         /** Seals the account's key to the second key. */
@@ -1082,9 +1082,23 @@ export function createEngine(deps: EngineDeps): Engine {
     }
   }
   /**
-   * Whether `held` may make a phone key for a later add: its slot holds none it lists or a running
-   * add of its holds (`phoneKeyFree`).
+   * Has the app make a phone key in `phone`'s slot and hands it to `save`. The phone deletes it
+   * again when `save` refuses it, since no account lists it then.
    */
+  const savePhoneKey = async <T>(
+    phone: AccountPhone,
+    save: (creation: BackupKeyCreation) => Promise<T>,
+  ): Promise<T> => {
+    const made = await phone.host.make(phone.slot)
+    if (!made) throw new WalletError("aborted", "the phone key prompt was closed")
+    try {
+      return await save(phoneKeyCreation(made))
+    } catch (e) {
+      await bestEffort("unknown", phone.host.forget())
+      throw e
+    }
+  }
+  /** `phoneKeyFree` for `held`'s slot, keys and running add. */
   const phoneKeyFreeFor = (held: OpenedAccount) =>
     held.phone
       ? phoneKeyFree(
@@ -1108,14 +1122,7 @@ export function createEngine(deps: EngineDeps): Engine {
     if (key.key === "phoneKey") {
       if (!phone || !(await phoneKeyFreeFor(held)))
         throw new WalletError("invariant", "this phone can't make a phone key")
-      const made = await phone.host.make(phone.slot)
-      if (!made) throw new WalletError("aborted", "the phone key prompt was closed")
-      try {
-        return await save(phoneKeyCreation(made))
-      } catch (e) {
-        await bestEffort("unknown", phone.host.forget())
-        throw e
-      }
+      return savePhoneKey(phone, save)
     }
     if (key.key !== "backupPasskey" || (key.where !== "securityKey" && key.where !== "manager"))
       throw new WalletError("invariant", "a key's add makes a phone key or a backup passkey")
@@ -1154,15 +1161,7 @@ export function createEngine(deps: EngineDeps): Engine {
   const addPhoneKey = async (waiting: NonNullable<typeof choosing>): Promise<SecondKey> => {
     const { phoneKey } = deps
     if (!phoneKey || !waiting.slot) throw new WalletError("invariant", "no app to make a phone key")
-    const made = await phoneKey.make(waiting.slot)
-    if (!made) throw new WalletError("aborted", "the phone key prompt was closed")
-    try {
-      return await waiting.seal(phoneKeyCreation(made))
-    } catch (e) {
-      // No account lists a key whose seal failed.
-      await bestEffort("unknown", phoneKey.forget())
-      throw e
-    }
+    return savePhoneKey({ host: phoneKey, slot: waiting.slot }, waiting.seal)
   }
   /**
    * Has the app create a backup passkey `where` the person picked, outside the sign-up passkey's
