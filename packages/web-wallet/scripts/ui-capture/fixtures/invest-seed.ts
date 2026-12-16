@@ -93,7 +93,7 @@ export const INVEST_COIN: DepositTokenOption = {
 const price: AssetPrice = { usd: USD, at: 1_797_350_000 }
 
 export function investLine(kind: InvestFixture): InvestLine {
-  const units = kind === "held" ? HELD : 0n
+  const units = kind === "arriving" ? 0n : HELD
   return {
     lines: [{ asset: INVEST_ASSET, units, price, value: spotUsd(units, 18, price) }],
     hydrated: true,
@@ -168,7 +168,7 @@ export async function seedInvest(session: Session, kind: InvestFixture): Promise
     deployment: { portal: PORTAL, l2Token: INVEST_ASSET.held.l2Token as Hex, executor: EXECUTOR },
     executorUnwrap: { executor: EXECUTOR, nonce: field("6e") as Hex },
   })
-  if (kind === "held") {
+  if (kind !== "arriving") {
     await landed("d4", 250n * UNIT, now - 5.5 * 60 * MINUTE, DEMO_L1_TOKEN as Address)
     await landed("d3", HELD, now - 2 * MINUTE)
     return

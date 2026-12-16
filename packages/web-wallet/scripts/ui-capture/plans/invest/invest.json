@@ -49,8 +49,7 @@
     {
       "action": "screenshot",
       "file": "ether-held.png",
-      "state": "The Ether page, held",
-      "fullPage": true
+      "state": "The Ether page, held"
     },
     {
       "action": "scroll",
@@ -67,6 +66,29 @@
       "state": "The Ether page, held: About, Resources and Activity"
     },
     {
+      "action": "click",
+      "role": "button",
+      "name": "View all",
+      "exact": true
+    },
+    {
+      "action": "waitForUrl",
+      "url": "**/activity?asset=eth*"
+    },
+    {
+      "action": "waitFor",
+      "selector": "text=+0.5 ETH"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "activity-eth.png",
+      "state": "View all: Activity filtered to ETH"
+    },
+    {
       "action": "goto",
       "path": "/invest/eth?demo=fresh&flowFixture=success&investFixture=arriving"
     },
@@ -81,8 +103,7 @@
     {
       "action": "screenshot",
       "file": "ether-arriving.png",
-      "state": "The Ether page while 0.5 ETH arrives: Withdraw off with its reason",
-      "fullPage": true
+      "state": "The Ether page while 0.5 ETH arrives: Withdraw off with its reason"
     },
     {
       "action": "click",
@@ -101,20 +122,7 @@
     {
       "action": "screenshot",
       "file": "bell-arriving.png",
-      "state": "The bell while 0.5 ETH arrives: it names Investments"
-    },
-    {
-      "action": "goto",
-      "path": "/activity?asset=eth&demo=fresh&flowFixture=success&investFixture=held"
-    },
-    {
-      "action": "wait",
-      "ms": 800
-    },
-    {
-      "action": "screenshot",
-      "file": "activity-eth.png",
-      "state": "Activity filtered to ETH"
+      "state": "The bell while 0.5 ETH arrives"
     }
   ]
 }

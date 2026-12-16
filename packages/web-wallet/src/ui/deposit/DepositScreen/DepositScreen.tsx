@@ -27,10 +27,8 @@ import pausedCopy from "@obsidion/wallet-features/registration/registrationPause
 import { useUserFlowActive } from "@obsidion/wallet-features/flows/operations/useOperations"
 import errorWords from "@obsidion/wallet-features/errorCatalog.copy"
 import { useAnalytics } from "../../../lib/analytics"
-import {
-  selectInvestCoins,
-  type InvestCoin,
-} from "@obsidion/wallet-features/flows/deposit/investDeposit"
+import type { InvestCoin } from "@obsidion/wallet-features/flows/deposit/investDeposit"
+import { useInvestCoins } from "@obsidion/wallet-features/flows/deposit/useInvestCoins"
 import { InvestDepositSheet } from "../InvestDepositSheet/InvestDepositSheet"
 import { useBack, writeClipboard } from "../../parts/hooks"
 import { shortL1Addr, tokenFigure, usdFigure } from "../../parts/format"
@@ -221,7 +219,6 @@ function DepositScreenBody({
   const back = useBack("/")
   const session = useSession()
   const assetUnits = useAssetUnits(session)
-  const invest = useStore(session.investLine)
   const [investing, setInvesting] = useState<InvestCoin>()
   const handle = useStore(session.identity).value?.handle
   // The gate is effectful, not cosmetic: while the registration is unconfirmed, deriving and
@@ -352,7 +349,7 @@ function DepositScreenBody({
     [holds, steps],
   )
   const coins = tokens.offered
-  const investCoins = selectInvestCoins(invest.lines, tokens, coins, owed || claiming)
+  const investCoins = useInvestCoins(session, tokens, coins, owed || claiming)
   const settlement = settlementOf(tokens, token)
   const flow = screen.picking
   const closeFlow = () => (onClose ? onClose() : steps.pick("closed"))
