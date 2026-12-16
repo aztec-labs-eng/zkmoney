@@ -208,7 +208,7 @@ test("card tab as a brand-new user", async ({ browser }) => {
   if (opened) {
     await page.waitForTimeout(5_000)
     await record(page, "card tab settled")
-    const safe = /^(get a card|get started|apply|continue|next|start|set up|setup|verify|accept|agree)/i
+    const safe = /^(get a card|get started|apply|continue|next|start|set up|setup|verify|accept|agree|unlock card|send application)/i
     const stop = /fund|deposit|add funds|top up|pay|send|confirm payment/i
     for (let i = 0; i < 6; i++) {
       const buttons = page.getByTestId("card").getByRole("button")
@@ -224,9 +224,20 @@ test("card tab as a brand-new user", async ({ browser }) => {
         )
         break
       }
+      // The application form: a test phone, a test email, and the dev KYC token that the simulator approves.
+      for (const [label, value] of [
+        ["Phone", "+447700900123"],
+        ["Email", "card-smoke@example.com"],
+        ["Identity check token", "approve-smoke"],
+      ] as const) {
+        const field = page.getByTestId("card").getByLabel(label)
+        if ((await field.count()) > 0 && !(await field.first().inputValue().catch(() => "x")))
+          await field.first().fill(value).catch(() => undefined)
+      }
       const clicked = await step(page, `card: ${target}`, async () => {
         await page.getByTestId("card").getByRole("button", { name: target }).first().click({ timeout: 10_000 })
-        await page.waitForTimeout(4_000)
+        // Unlock signs with the passkey, and the application waits for the provider: give each step time.
+        await page.waitForTimeout(15_000)
       })
       if (!clicked) {
         summary.push(`STOP: control "${target}" failed.`)
