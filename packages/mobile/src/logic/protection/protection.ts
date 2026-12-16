@@ -39,6 +39,14 @@ export const levelOf = ({ passkey, second }: EngineProtection, rating: Pick<Rati
   rating.level({ passkeys: signing(second), deviceBound: passkey?.deviceBound })
 
 /**
+ * Which of the account's two passkeys logged in on this phone: its first, made at sign-up, or a
+ * backup it added. None while the account has one passkey, beside a phone key or alone, since
+ * there is nothing to tell apart.
+ */
+export const loggedInWith = ({ backup, second }: EngineProtection) =>
+  second === "passkey" ? (backup ? "backup" : "signUp") : undefined
+
+/**
  * The account's protection card, rated as the web rates it. The sentence is the web's, except
  * where the phone key decides it, and for a passkey on this phone alone. A phone key that stopped
  * rates as the passkey alone.

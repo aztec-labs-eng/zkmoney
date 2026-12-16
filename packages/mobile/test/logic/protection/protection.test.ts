@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { EngineProtection } from "@obsidion/mobile-engine/protocol"
 import {
+  loggedInWith,
   protectionView,
   type ProtectionCopy,
   type Rating,
@@ -71,4 +72,29 @@ test("rates the account by its keys, in the web's words except where the phone k
   ]
   for (const [what, protection, shown] of cases)
     assert.deepEqual(protectionView(protection, WEB, COPY), shown, what)
+})
+
+test("names the passkey that logged in only when the account has two passkeys", () => {
+  const cases: [string, EngineProtection, ReturnType<typeof loggedInWith>][] = [
+    ["the first passkey, beside a backup", { passkey: SYNCED, second: "passkey" }, "signUp"],
+    [
+      "the backup, beside the first",
+      { passkey: SYNCED, backup: true, second: "passkey" },
+      "backup",
+    ],
+    ["one passkey", { passkey: SYNCED }, undefined],
+    ["a passkey beside this phone's phone key", { passkey: SYNCED, second: "phoneKey" }, undefined],
+    [
+      "a passkey beside another phone's phone key",
+      { passkey: SYNCED, second: "otherPhone" },
+      undefined,
+    ],
+    [
+      "a passkey beside a key the chain didn't name",
+      { passkey: SYNCED, second: "unread" },
+      undefined,
+    ],
+  ]
+  for (const [what, protection, passkey] of cases)
+    assert.equal(loggedInWith(protection), passkey, what)
 })

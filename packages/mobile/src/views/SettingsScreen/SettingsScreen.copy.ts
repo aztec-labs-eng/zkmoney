@@ -7,6 +7,14 @@ export const copy = {
   security: "Security",
   // Proposed copy, pending review: P4.3's row, under the card's title.
   protection: "Account protection",
+  /**
+   * Under the @tag, on an account with two passkeys: the one that logged in on this phone.
+   * Proposed copy, pending review: ZKT-1226's 2.3.
+   */
+  loggedIn: {
+    signUp: "Logged in with your sign-up passkey",
+    backup: "Logged in with your backup passkey",
+  },
   appearance: "Appearance",
   theme: "Theme",
   themes: { system: "System", light: "Light", dark: "Dark" } satisfies Record<ThemeChoice, string>,

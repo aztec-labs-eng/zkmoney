@@ -1,6 +1,7 @@
 import { Linking, Platform, StyleSheet, View } from "react-native"
 import {
   Avatar,
+  NoteLine,
   protectionInk,
   ScreenHeader,
   SettingsGroup,
@@ -16,7 +17,7 @@ import type { AppearanceChoice, ThemeChoice } from "../../logic/appearance/appea
 import type { UnlockMethod } from "../../logic/engineClient/engineClient"
 import { PRIVACY_URL, TERMS_URL } from "../../logic/legal/legal"
 import type { ShowingWork } from "../../logic/payment/showingWork"
-import { levelOf } from "../../logic/protection/protection"
+import { levelOf, loggedInWith } from "../../logic/protection/protection"
 import { RATING } from "../AccountProtectionScreen/AccountProtectionScreen"
 import { copy } from "./SettingsScreen.copy"
 
@@ -40,7 +41,8 @@ export interface CheckPace {
  * away and how often the phone checks for payments then, Hide balance, the usage data the phone
  * shares and whether Face ID or a fingerprint opens the wallet, and what the app and the network
  * are, with the web's links, the Terms and the Privacy Policy. With the multi-passkey flow, Account
- * protection leads, with the Face ID switch beside it.
+ * protection leads, with the Face ID switch beside it, and on an account with two passkeys a line
+ * under the @tag says which one logged in on this phone.
  */
 export function SettingsScreen({
   tag,
@@ -102,6 +104,8 @@ export function SettingsScreen({
 }) {
   const platform = Platform.OS === "ios" ? "ios" : "android"
   const level = protection && levelOf(protection, RATING)
+  const passkey = multiPasskey && protection ? loggedInWith(protection) : undefined
+  const loggedIn = passkey && copy.loggedIn[passkey]
   const unlockRows: SettingsRowProps[] = unlock
     ? [
         {
@@ -126,11 +130,16 @@ export function SettingsScreen({
     <>
       <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
       {tag && (
-        <View style={styles.head} accessible accessibilityLabel={`@${tag}`}>
+        <View
+          style={styles.head}
+          accessible
+          accessibilityLabel={loggedIn ? `@${tag}, ${loggedIn}` : `@${tag}`}
+        >
           <Avatar name={tag} size={size.profileAvatar} />
           <Text variant="title" align="center">
             @{tag}
           </Text>
+          {loggedIn && <NoteLine icon="key" label={loggedIn} tile />}
         </View>
       )}
       {multiPasskey && (

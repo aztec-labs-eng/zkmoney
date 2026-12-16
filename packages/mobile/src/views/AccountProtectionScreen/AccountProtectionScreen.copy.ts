@@ -1,3 +1,4 @@
+import keys from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
 import type { ProtectionKey } from "@obsidion/mobile-engine/protocol"
 import type { UnlockMethod } from "../../logic/engineClient/engineClient"
 import type { ProtectionCopy } from "../../logic/protection/protection"
@@ -13,6 +14,8 @@ type Phone = UnlockMethod["kind"]
 const anyDevice = "Works on any device"
 // Not in the table: a backup passkey signed in on this phone, or the account has one.
 const backupPasskey = "Backup passkey"
+// ZKT-1226's 2.1: the web's name for the account's first passkey, beside a backup. P4 says Passkey.
+const signUpPasskey = keys.roles["sign-up"]
 
 export const copy = {
   back: "Back",
@@ -39,13 +42,17 @@ export const copy = {
           "Your account has 2 keys. On this phone, only your passkey works."
         : "Your account has 2 keys. On this iPhone, only your passkey works.",
   }),
-  /** The name of the passkey that signed in on this phone. */
-  passkey: (backup: boolean) => (backup ? backupPasskey : secondKey.ready.passkey),
+  /**
+   * The name of the passkey that signed in on this phone. Beside a backup, the account's first is
+   * its sign-up passkey.
+   */
+  passkey: (backup: boolean, second?: ProtectionKey) =>
+    backup ? backupPasskey : second === "passkey" ? signUpPasskey : secondKey.ready.passkey,
   /** The second key's name. Beside a backup that signed in, the passkey is the account's first. */
   keyName: (key: ProtectionKey, backup: boolean): string => {
     switch (key) {
       case "passkey":
-        return backup ? secondKey.ready.passkey : backupPasskey
+        return backup ? signUpPasskey : backupPasskey
       case "unread":
         // Not in the table: a key the chain didn't name.
         return "Second key"
@@ -53,6 +60,10 @@ export const copy = {
         return secondKey.ready.phoneKey
     }
   },
+  // ZKT-1226's 2.1: the badge on the passkey that logged in on this phone, and on this phone's
+  // phone key, which approves payments here.
+  loggedIn: "Logged in",
+  approvesPayments: "Approves payments",
   /** Where the account's passkey lives, under its name. */
   passkeyPlace: {
     ...secondKey.passkeyPlace,

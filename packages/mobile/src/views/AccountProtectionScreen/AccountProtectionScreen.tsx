@@ -32,9 +32,11 @@ import { copy } from "./AccountProtectionScreen.copy"
 export const RATING: Rating = { level: protectionLevel, sentence: protectionSentence }
 
 /**
- * Account protection, from Settings: the account's level on the web's card, then its keys. A key
- * that doesn't work on this phone, another phone's phone key or this phone's once Face ID changed,
- * shows dimmed. An account with one key offers a second (P4.4), and an add under way shows its step.
+ * Account protection, from Settings: the account's level on the web's card, then its keys. On an
+ * account with two, a badge marks the passkey that logged in on this phone, and another this phone's
+ * phone key, which approves payments here. A key that doesn't work on this phone, another phone's
+ * phone key or this phone's once Face ID changed, shows dimmed. An account with one key offers a
+ * second (P4.4), and an add under way shows its step.
  */
 export function AccountProtectionScreen({
   engine,
@@ -99,25 +101,23 @@ function Keys({
 }) {
   const { level, sentence } = protectionView(protection, RATING, copy.card(method))
   const { passkey, backup, second } = protection
-  const rows: SettingsRowProps[] = [
-    {
-      kind: "item",
-      label: copy.passkey(!!backup),
-      icon: "key",
-      detail: passkeyPlace(passkey, copy.passkeyPlace),
-    },
-    ...(second
-      ? [
-          {
-            kind: "item",
-            label: copy.keyName(second, !!backup),
-            icon: second === "passkey" || second === "unread" ? "key" : phoneKeyIcon(method),
-            detail: copy.keyPlace(second, method),
-            dimmed: second === "stopped" || second === "otherPhone",
-          } as const,
-        ]
-      : []),
-  ]
+  const signedIn: SettingsRowProps = {
+    kind: "item",
+    label: copy.passkey(!!backup, second),
+    icon: "key",
+    detail: passkeyPlace(passkey, copy.passkeyPlace),
+    ...(second && { badge: { label: copy.loggedIn, tone: "paid", icon: "check" } }),
+  }
+  const other: SettingsRowProps | undefined = second && {
+    kind: "item",
+    label: copy.keyName(second, !!backup),
+    icon: second === "passkey" || second === "unread" ? "key" : phoneKeyIcon(method),
+    detail: copy.keyPlace(second, method),
+    dimmed: second === "stopped" || second === "otherPhone",
+    ...(second === "phoneKey" && { badge: { label: copy.approvesPayments, tone: "cancelled" } }),
+  }
+  // One order, whichever passkey logged in: the first passkey, the backup, then the phone key.
+  const rows = !other ? [signedIn] : backup ? [other, signedIn] : [signedIn, other]
   return (
     <>
       <ProtectionCard level={level} title={protectionCopy.title} levelLabel={levels[level]}>
