@@ -21,7 +21,6 @@ const LOOP = SPACING * COUNT
 const END_X = 2.4
 const GLYPHS = "0123456789"
 const DOLLAR_WIDTH = 2
-const DOLLAR_HEIGHT = DOLLAR_WIDTH * (667 / 420)
 const BACKGROUND = 0x1e1e1e
 
 const PASS_VERTEX = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`
