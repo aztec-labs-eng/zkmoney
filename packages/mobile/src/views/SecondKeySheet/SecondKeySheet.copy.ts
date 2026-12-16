@@ -56,7 +56,7 @@ export const copy = {
     /** `line` takes `{manager}`, the example, which the sheet leaves out where the passkey is. */
     manager: { title: "Another password manager", line: "Like {manager}.", example: "1Password" },
     /** The sign-up passkey's manager, which can't hold the backup. */
-    held: "Already holds your passkey. A backup there adds no protection.",
+    held: "Already holds your sign-up passkey. A backup there adds no protection.",
     note: "Your backup is part of your account from the start, so it never has to move.",
   },
   notNow: "Not now",
