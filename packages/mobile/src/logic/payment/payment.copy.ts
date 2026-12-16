@@ -1,6 +1,6 @@
 import type { UnlockMethod } from "../engineClient/engineClient.ts"
 
-/** A payment's words that Wallet and the pay sheet share, beside the activity's own. */
+/** A payment's words that the payment notice and the pay sheet share, beside the activity's own. */
 export const copy = {
   /** Whom a send pays, over its beat. `{amount}` is dollars and `{tag}` a tag with its @. */
   sending: "Sending {amount} to {tag}",

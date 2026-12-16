@@ -83,8 +83,8 @@ if (WalletEngine.describeWork) {
   })
 }
 
-// Wallet's ring on a proving payment, at this phone's pace in front, until the person leaves the
-// app during the step, when that pace no longer says how far it has come.
+// The payment notice's ring on a proving payment, at this phone's pace in front, until the person
+// leaves the app during the step, when that pace no longer says how far it has come.
 const paymentProgress = PROGRESS
   ? (payment: EnginePayment, now: number) =>
       timing.leftDuring(payment.since)

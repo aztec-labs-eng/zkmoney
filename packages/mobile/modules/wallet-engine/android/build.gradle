@@ -12,6 +12,9 @@ android {
     versionCode 1
     versionName '0.0.1'
   }
+  testOptions {
+    unitTests.includeAndroidResources = true
+  }
 }
 
 dependencies {
@@ -34,4 +37,7 @@ dependencies {
   testImplementation "org.json:json:20260814"
   // The signer's window on virtual time, at the module's coroutines version.
   testImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2"
+  // Drives Android components such as WorkService and the merged manifest in JVM tests.
+  // Supports up to API 35 on Java 17, so test classes pin @Config(sdk = [...]).
+  testImplementation "org.robolectric:robolectric:4.14.1"
 }
