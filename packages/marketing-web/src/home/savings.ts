@@ -1,6 +1,7 @@
 import { savings } from "./savings.copy"
 
-const YEARS = 10
+const YEAR_OPTIONS = [1, 5, 10, 30]
+const DEFAULT_YEARS = 10
 const RATE = Number.parseFloat(savings.rate) / 100
 
 const usd = (v: number) =>
@@ -13,7 +14,8 @@ export function balance(monthly: number, months: number) {
   return r ? (monthly * (g - 1)) / r : monthly * months
 }
 
-/** Recomputes the total, the earnings and the bars as the monthly amount changes. */
+/** The total counts up over 700ms when it first scrolls into view and whenever the amount or the
+ * number of years changes. The bars grow in and follow the same numbers. */
 export function mountSavings(root: HTMLElement, reduceMotion: boolean) {
   const field = root.querySelector<HTMLElement>("[data-savings-field]")
   const input = root.querySelector<HTMLInputElement>("[data-savings-monthly]")
@@ -23,12 +25,28 @@ export function mountSavings(root: HTMLElement, reduceMotion: boolean) {
   const earned = root.querySelector<HTMLElement>("[data-savings-earned]")
   const announce = root.querySelector<HTMLElement>("[data-savings-announce]")
   const chart = root.querySelector<HTMLElement>("[data-savings-chart]")
+  const yearsWrap = root.querySelector<HTMLElement>("[data-savings-years]")
+  const yearsText = root.querySelector<HTMLElement>("[data-savings-years-text]")
   const result = total?.parentElement
-  if (!field || !input || !total || !whole || !cents || !earned || !announce || !chart || !result)
+  if (
+    !field ||
+    !input ||
+    !total ||
+    !whole ||
+    !cents ||
+    !earned ||
+    !announce ||
+    !chart ||
+    !yearsWrap ||
+    !yearsText ||
+    !result
+  )
     return
   const bars = Array.from(chart.children) as HTMLElement[]
-  const months = YEARS * 12
+  const animate = !reduceMotion && "IntersectionObserver" in window
+  let years = DEFAULT_YEARS
   let monthly = Number(input.value) || 0
+  let shown = 0
   let counting = 0
   let announcing = 0
   let touched = false
@@ -46,8 +64,11 @@ export function mountSavings(root: HTMLElement, reduceMotion: boolean) {
     if (over > 1) total.style.setProperty("--fit", (1 / over).toFixed(3))
   }
 
-  const paint = () => {
-    const end = balance(monthly, months)
+  const endBalance = () => balance(monthly, years * 12)
+
+  const paintBars = () => {
+    const months = years * 12
+    const end = endBalance()
     const scale = end || 1
     bars.forEach((bar, i) => {
       const m = (months * (i + 1)) / bars.length
@@ -56,10 +77,63 @@ export function mountSavings(root: HTMLElement, reduceMotion: boolean) {
       bar.style.setProperty("--earn", ((balance(monthly, m) - put) / scale).toFixed(4))
     })
     earned.textContent = "+" + usd(end - monthly * months)
-    cancelAnimationFrame(counting)
-    paintTotal(end)
-    fit()
+    yearsText.textContent = `in ${years} ${years === 1 ? savings.yearOne : savings.yearMany},`
   }
+
+  const countTo = (to: number) => {
+    cancelAnimationFrame(counting)
+    const from = shown
+    const t0 = performance.now()
+    const step = (t: number) => {
+      const k = Math.min(1, (t - t0) / 700)
+      shown = from + (to - from) * (1 - (1 - k) ** 3)
+      paintTotal(shown)
+      fit()
+      if (k < 1) counting = requestAnimationFrame(step)
+      else shown = to
+    }
+    counting = requestAnimationFrame(step)
+  }
+
+  const paint = () => {
+    paintBars()
+    if (!animate) {
+      cancelAnimationFrame(counting)
+      shown = endBalance()
+      paintTotal(shown)
+      fit()
+      return
+    }
+    countTo(endBalance())
+  }
+
+  const announceSoon = () => {
+    clearTimeout(announcing)
+    announcing = window.setTimeout(() => {
+      announce.textContent = result.textContent!.replace(/\s+/g, " ").trim()
+    }, 600)
+  }
+
+  const yearButtons: HTMLButtonElement[] = []
+  YEAR_OPTIONS.forEach((option) => {
+    const button = document.createElement("button")
+    button.type = "button"
+    button.className = "savings__year"
+    button.textContent = `${option} ${option === 1 ? savings.yearOne : savings.yearMany}`
+    button.setAttribute("aria-pressed", String(option === years))
+    button.addEventListener("click", () => {
+      years = option
+      touched = true
+      yearButtons.forEach((b, i) =>
+        b.setAttribute("aria-pressed", String(YEAR_OPTIONS[i] === years)),
+      )
+      paint()
+      announceSoon()
+    })
+    yearsWrap.append(button)
+    yearButtons.push(button)
+  })
+  yearsWrap.closest(".savings__group")?.classList.add("savings__years-ready")
 
   input.addEventListener("input", () => {
     const digits = input.value
@@ -70,10 +144,7 @@ export function mountSavings(root: HTMLElement, reduceMotion: boolean) {
     monthly = Number(digits) || 0
     touched = true
     paint()
-    clearTimeout(announcing)
-    announcing = window.setTimeout(() => {
-      announce.textContent = result.textContent!.replace(/\s+/g, " ").trim()
-    }, 600)
+    announceSoon()
   })
   input.addEventListener("blur", () => {
     if (input.value === "") input.value = "0"
@@ -83,10 +154,15 @@ export function mountSavings(root: HTMLElement, reduceMotion: boolean) {
   })
   window.addEventListener("resize", fit)
 
-  paint()
-  if (reduceMotion || !("IntersectionObserver" in window)) return
+  paintBars()
+  if (!animate) {
+    shown = endBalance()
+    paintTotal(shown)
+    fit()
+    return
+  }
 
-  // First view: the total counts up and the bars grow in, each as it scrolls into view.
+  // First view: the total counts up from zero and the bars grow, each as it scrolls into view.
   const once = (el: Element, run: () => void) => {
     const io = new IntersectionObserver(
       ([entry]) => {
@@ -101,15 +177,13 @@ export function mountSavings(root: HTMLElement, reduceMotion: boolean) {
   root.classList.add("savings--idle")
   paintTotal(0)
   once(total, () => {
-    if (touched) return
-    const to = balance(monthly, months)
-    const t0 = performance.now()
-    const step = (t: number) => {
-      const k = Math.min(1, (t - t0) / 900)
-      paintTotal(to * (1 - (1 - k) ** 3))
-      if (k < 1) counting = requestAnimationFrame(step)
+    if (touched) {
+      shown = endBalance()
+      paintTotal(shown)
+      fit()
+      return
     }
-    counting = requestAnimationFrame(step)
+    countTo(endBalance())
   })
   once(chart, () => root.classList.remove("savings--idle"))
 }
