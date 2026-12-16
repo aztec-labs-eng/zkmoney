@@ -22,6 +22,7 @@
   "dependencies": {
     "@aws-sdk/client-kms": "^3.620.0",
     "@aztec-labs/accounts": "v6.2.0",
+    "@aztec-labs/accounts-6.0.0": "npm:@aztec-labs/accounts@6.0.0",
     "@aztec-labs/aztec": "v6.2.0",
     "@aztec-labs/aztec.js": "v6.2.0",
     "@aztec-labs/ethereum": "v6.2.0",

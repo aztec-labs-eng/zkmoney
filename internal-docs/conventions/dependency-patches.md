@@ -106,3 +106,13 @@ Not a patch, but the same boundary rule applies, so the copies are recorded here
 - **Upstream**: [aztec-node#661](https://github.com/aztec-labs-eng/aztec-node/issues/661), item 1.
 - **Owner and removal**: nventuro, through the upstream issue. Delete both copies when the pinned
   aztec.js lets a caller supply the wait between reads, and pass the pace there.
+
+## The operator accounts' `@aztec-labs/accounts@6.0.0` classes
+
+Not a patch, but the same boundary rule applies, so it is recorded here too.
+
+- **What**: the operator and admin accounts use the Schnorr classes of `@aztec-labs/accounts@6.0.0`, installed as `@aztec-labs/accounts-6.0.0` beside the 6.2.0 package. l1-deployer's `OperatorWallet` gives them to the deploy tooling's `EmbeddedWallet`. `seed_aws_params`, the sdk's `ObsidionWalletBackend`, l2-contracts-deployer's `ADMIN_ACCOUNT_ARTIFACT` and config-service's published admin artifact import them directly. The 6.0.0 Schnorr JavaScript is identical to 6.2.0's. Only the compiled artifacts differ.
+- **Why**: 6.2.0 recompiles the Schnorr account contracts with Noir 1.0.0, which moves their class ids and so every address derived from them. The operators' addresses are recorded in AWS, in on-chain roles and in the manifest, and they hold funds.
+- **Test**: `packages/tooling/l1-deployer/src/test/test_operator_accounts.ts` and the admin case in `packages/tooling/l2-contracts-deployer/test/manifestSlice.test.ts` hold the 6.0.0 class ids. They fail when the alias moves.
+- **Upstream**: none applies. A recompiled contract is a new class by design.
+- **Owner and removal**: ZKM-2717. Remove the alias when a migration moves the operators to new accounts, funds them and hands over their roles.
