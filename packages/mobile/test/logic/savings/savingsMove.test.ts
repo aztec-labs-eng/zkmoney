@@ -28,6 +28,7 @@ import {
   reviewHead,
   reviewProblems,
   reviewRows,
+  reviewTerms,
 } from "../../../src/logic/savings/savingsMove.ts"
 
 const usd = (dollars: number) => ({ atomic: String(Math.round(dollars * 1e6)), decimals: 6 })
@@ -323,19 +324,34 @@ test("the move on its way names what left and what lands", () => {
   ])
 })
 
-test("a move in goes only with the vault's terms ticked, and names the vault it accepts", () => {
+test("a move in goes once the vault's terms are accepted, whether ticked now or remembered", () => {
   const ask = moveAsk("in", { amount: "1000", max: false })
   assert.equal(moveRequest(ask, IN, undefined), undefined)
+  assert.deepEqual(reviewTerms("in", IN), SKY.terms)
   assert.deepEqual(moveRequest(ask, IN, "sky"), {
     ...ask,
     direction: "in",
     holding: "sky",
     terms: "sky",
   })
-  assert.equal(moveRequest(ask, { ...IN, vault: { id: "sky" } }, "sky"), undefined)
+  // Once remembered for this vault, the review hides the terms box and confirms without ticking.
+  const remembered: SavingsMoveQuote = { ...IN, vault: { ...SKY, termsAccepted: true } }
+  assert.equal(reviewTerms("in", remembered), undefined)
+  assert.deepEqual(moveRequest(ask, remembered, undefined), {
+    ...ask,
+    direction: "in",
+    holding: "sky",
+    terms: "sky",
+  })
+  // Even if marked accepted, a vault without terms words still cannot take funds.
+  assert.equal(
+    moveRequest(ask, { ...IN, vault: { id: "sky", termsAccepted: true } }, "sky"),
+    undefined,
+  )
   // Terms ticked for one vault never stand for another's.
   assert.equal(moveRequest(ask, { ...IN, vault: { ...SKY, id: "fea-sky" } }, "sky"), undefined)
   const out = moveAsk("out", { amount: "500", max: false })
+  assert.equal(reviewTerms("out", OUT), undefined)
   // The move goes through the vault its review named, whichever the page would pick by then.
   assert.deepEqual(moveRequest(out, OUT, undefined), { ...out, direction: "out", holding: "sky" })
 })
