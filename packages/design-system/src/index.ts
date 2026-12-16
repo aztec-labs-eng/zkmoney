@@ -277,7 +277,6 @@ export {
 } from "./components/SegmentedControl"
 export { FilterChips, type FilterChipOption, type FilterChipsProps } from "./components/FilterChips"
 export {
-  ActivityFeedGroup,
   ActivityFeedRow,
   ActivityFeedSkeleton,
   type ActivityFeedRowProps,

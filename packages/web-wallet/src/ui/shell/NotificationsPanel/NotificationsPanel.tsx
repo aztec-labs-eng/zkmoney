@@ -80,17 +80,36 @@ const FLOW_GLYPH: Record<string, string> = {
   "migration-arrival": DEPOSIT,
 }
 
-/** An entry's glyph: a transaction's arrow becomes its kind's activity glyph. */
+/** A finished item's glyph, as Paper 01M90XKNP5ZJ91DYCJ72SGT4T8 bH35 draws one: a check. */
+const DONE = "check-bold"
+
+/**
+ * An entry's glyph: a finished transaction takes the check, and a running one its kind's activity
+ * glyph, so every arrow in the bell is one the activity feed draws.
+ */
 function entryGlyph(entry: NotificationEntry): string {
   const icon = ICON[entry.icon] ?? "bell"
   if (icon !== "send" && icon !== "receive") return icon
+  if (!entry.pending && entry.severity === "success") return DONE
   const { about } = entry
-  if (about.kind === "operation") return FLOW_GLYPH[about.record.flow] ?? icon
-  if (about.kind === "oldVersionWithdrawal") return WITHDRAWAL
-  if (about.kind === "receive") return RECEIVED
-  if (about.kind === "bridgeInEnded") return DEPOSIT
-  if (about.kind === "paymentBridgeEnded") return SENT
-  return icon
+  switch (about.kind) {
+    case "operation":
+      return FLOW_GLYPH[about.record.flow] ?? (icon === "send" ? SENT : RECEIVED)
+    case "bridgeLive":
+    case "bridgeEnded":
+      if (about.item.kind !== "bridge.withdrawal") return DEPOSIT
+      return about.item.record.skyMove || about.move ? SENT : WITHDRAWAL
+    case "oldVersionWithdrawal":
+      return WITHDRAWAL
+    case "registrationLive":
+    case "upgradeRun":
+    case "bridgeInEnded":
+      return DEPOSIT
+    case "paymentBridgeEnded":
+      return SENT
+    default:
+      return icon === "send" ? SENT : RECEIVED
+  }
 }
 
 /** What opening an entry does; null when it has nothing to open here. */

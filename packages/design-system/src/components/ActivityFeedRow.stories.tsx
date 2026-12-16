@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
 import {
-  ActivityFeedGroup,
   ActivityFeedRow,
   ActivityFeedSkeleton,
+  RowGroup,
   SectionHeader,
 } from "@obsidion/web-ds"
 
@@ -179,7 +179,7 @@ export const Loading: Story = {
 export const OneCard: Story = {
   args: { title: "Deposit", subtitle: "Arriving around 16:35", amount: "+0.50 ETH" },
   render: () => (
-    <ActivityFeedGroup>
+    <RowGroup>
       <ActivityFeedRow
         title="Deposit"
         subtitle="Arriving around 16:35"
@@ -208,6 +208,6 @@ export const OneCard: Story = {
         icon="arrow-down"
         onClick={() => undefined}
       />
-    </ActivityFeedGroup>
+    </RowGroup>
   ),
 }

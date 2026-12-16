@@ -163,15 +163,6 @@ export function ActivityFeedRow({
   )
 }
 
-/** Feed rows as one card, divided by lines, in place of a card per row. */
-export function ActivityFeedGroup({ children, testId }: { children: ReactNode; testId?: string }) {
-  return (
-    <div className="zkm-feed-group" data-testid={testId}>
-      {children}
-    </div>
-  )
-}
-
 /**
  * The feed while it loads: a date label over `rows` placeholders the size of an
  * `ActivityFeedRow`, spaced as loaded rows are, so nothing moves when the feed arrives. `label`

@@ -5,15 +5,20 @@ export interface RowGroupProps {
   children: ReactNode
   ariaLabel?: string
   className?: string
+  testId?: string
 }
 
 /**
- * Status rows in one card (Paper p-D-0 224A-4): the card fill, 16px corners and sides, each row 12px
- * over and under, a hairline between rows. The rows take no pointer fill; only their buttons do.
+ * Status rows in one card (Paper p-D-0 224A-4): the card fill and 16px corners, each row 12px over
+ * and under and 16px in, and a full-width hairline between rows.
  */
-export function RowGroup({ children, ariaLabel, className }: RowGroupProps) {
+export function RowGroup({ children, ariaLabel, className, testId }: RowGroupProps) {
   return (
-    <div className={["zkm-row-group", className].filter(Boolean).join(" ")} aria-label={ariaLabel}>
+    <div
+      className={["zkm-row-group", className].filter(Boolean).join(" ")}
+      aria-label={ariaLabel}
+      data-testid={testId}
+    >
       {children}
     </div>
   )

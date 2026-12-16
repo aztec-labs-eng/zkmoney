@@ -32,8 +32,7 @@ request". Put a list of rows in a `RowGroup` under a `SectionHeader tone="muted"
 button.
 
 `amountDetail` puts a second, smaller line under the amount in the secondary color, such as its
-worth in dollars under an asset amount. `ActivityFeedGroup` holds rows as one card divided by lines,
-in place of a card per row, for a short list such as an asset's Activity.
+worth in dollars under an asset amount.
 
 `leaving` lets a row go: it dims to 40% with no buttons and no tap, then folds toward its middle in
 0.35s while its room closes, and the divider under it goes with it. `later` folds after 1.5s, as

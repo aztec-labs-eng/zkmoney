@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom"
-import { ActivityFeedGroup, ActivityFeedRow, Section, SectionHeader } from "@obsidion/web-ds"
+import { ActivityFeedRow, RowGroup, Section, SectionHeader } from "@obsidion/web-ds"
 import { UNREAD, type InvestLineFigures } from "@obsidion/front-core"
 import { NO_FILTERS, selectActivity } from "@obsidion/wallet-features/flows/activity/activityView"
 import {
@@ -97,11 +97,11 @@ export function AssetActivity({ line }: { line: InvestLineFigures }) {
         }
       />
       {rows.length > 0 && (
-        <ActivityFeedGroup testId="asset-activity">
+        <RowGroup testId="asset-activity">
           {rows.map((row) => (
             <AssetActivityEntry key={row.item.id} row={row} now={now} />
           ))}
-        </ActivityFeedGroup>
+        </RowGroup>
       )}
     </Section>
   )
