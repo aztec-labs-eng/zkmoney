@@ -34,6 +34,7 @@ function inputs(): NightlyInputs {
       bridges: {
         susds: { id: 'brg-susds-globals', token: hex('e', 40), portal: hex('f', 40) },
         dai: { id: 'brg-dai-globals', token: '0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334', portal: hex('d', 40) },
+        weth: { id: 'brg-weth-globals', token: '0xfff9976782d46cc05630d1f6ebab18b2324d6b14', portal: hex('8', 40) },
       },
     },
     nameOwner: hex('a', 40),
@@ -129,7 +130,7 @@ test('the same inputs plan the same IDs, each its seed name and a hyphen-free la
     assert.match(id, /^[a-z-]+-[0-9a-f]{8}$/, name);
     assert.equal(seedName(environment, id), name);
   }
-  assert.deepEqual(first.bridgeIds, { dai: 'brg-dai-globals', susds: 'brg-susds-globals' });
+  assert.deepEqual(first.bridgeIds, { dai: 'brg-dai-globals', susds: 'brg-susds-globals', weth: 'brg-weth-globals' });
   assert.deepEqual(planNightlyIds(config, inputs(), published(first, inputs())), first);
 });
 
