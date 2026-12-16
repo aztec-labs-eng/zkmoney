@@ -10,11 +10,12 @@ aspect ratio); color inherits from text color unless `color` is set.
 Paper draws Phosphor, and the glyphs it draws use Phosphor's regular weight on its 256 grid:
 `house`, `wallet`, `receipt`, `arrows-down-up`, `coins` (Savings), `chart-line-up` (Investments),
 `clock-counter-clockwise`, `address-book`, `bell`, `qr-code`, `user`, `user-plus`, `search`, `eye`,
-`eye-off`, `arrow-down`, `arrow-down-left`, `arrow-up-right`, `arrow-line-right`,
-`arrows-left-right`, `arrow-square-out`, `copy`, `check`, `plus`, `x`, `arrow-left`, and the carets
-`chevron-left`, `chevron-right`, `chevron-up` and `chevron-down`. `heart-fill` is the filled weight.
-The phone's quick actions use the bold weight: `arrow-down-bold`, `arrow-up-right-bold` and
-`arrow-line-right-bold`. Reach for these names so the wallet stays one family.
+`eye-off`, `arrow-down`, `arrow-down-left`, `arrow-up-right`, `arrow-line-right`, `arrow-square-out`
+(share), `copy`, `check`, `plus`, `x`, `arrow-left`, and the carets `chevron-left`, `chevron-right`,
+`chevron-up` and `chevron-down`. `heart-fill` is the filled weight. Quick actions on a phone use the
+bold weight: `arrow-down-bold`, `arrow-down-left-bold`, `arrow-up-right-bold` and
+`arrow-line-right-bold`. A move into Savings takes Receive's `arrow-down-left`, and a move to the
+Wallet takes Send's `arrow-up-right`. Reach for these names so the wallet stays one family.
 
 The filter glyphs traced from the Activity frames keep their own stroke weight at any size:
 `equalizer-line` (the Filters pill, 16px) and `edit-line` (the pencil on a chosen custom range,

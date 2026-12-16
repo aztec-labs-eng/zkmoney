@@ -58,6 +58,7 @@ import { ACTIVITY_PATH } from "../../shell/navPaths"
 import { fmt } from "../../../lib/fmt"
 import copy from "./SavingsScreen.copy"
 import styles from "./SavingsScreen.module.css"
+import { usePhoneLayout } from "../../parts/usePhoneLayout"
 
 /** Rows the activity section shows before its "View all". */
 const PREVIEW_ROWS = 3
@@ -192,6 +193,7 @@ function Savings() {
   // A move in needs a vault the profile still lists; with none, only a move out can go.
   const canAdd = savingsOffered && (savings.lines.length === 0 || moveInLine(savings) !== undefined)
   const [sheet, setSheet] = useState<Sheet | null>(null)
+  const phone = usePhoneLayout()
   const openMove = (direction: MoveDirection) => guard("savings", () => setSheet(direction))
   const openVaultMove = (move: MoveDirection, holdingId: string) =>
     guard("savings", () => setSheet({ move, holdingId }))
@@ -204,13 +206,19 @@ function Savings() {
 
   const actions: HomeQuickAction[] = [
     ...(canAdd
-      ? [{ title: copy.actions.add, icon: "arrow-down", onClick: () => openMove("in") }]
+      ? [
+          {
+            title: copy.actions.add,
+            icon: phone ? "arrow-down-left-bold" : "arrow-down-left",
+            onClick: () => openMove("in"),
+          },
+        ]
       : []),
     // Shown and enabled with nothing held too, as Wallet's Withdraw at a zero balance: its sheet
     // opens with nothing available, and Review stays off.
     {
       title: vaultSwappable ? copy.actions.moveFunds : copy.actions.moveOut,
-      icon: "arrows-left-right",
+      icon: phone ? "arrow-up-right-bold" : "arrow-up-right",
       onClick: () => openMove("out"),
     },
   ]

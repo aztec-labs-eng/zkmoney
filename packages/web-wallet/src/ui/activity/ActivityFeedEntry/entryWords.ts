@@ -134,6 +134,7 @@ export function moveWords(
     })
   return {
     coin: vaults.get(lands)?.coin,
+    glyph: into ? "arrow-down-left" : "arrow-up-right",
     title: route ? moveRowCopy.switched : vaultTitle(lands),
     label:
       status?.kind === "failed"

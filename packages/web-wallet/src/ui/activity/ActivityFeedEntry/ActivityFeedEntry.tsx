@@ -40,7 +40,7 @@ const GLYPH: Record<ActivityType, string> = {
   received: "arrow-down-left",
   deposits: "arrow-down",
   withdrawals: "arrow-line-right",
-  moves: "arrows-left-right",
+  moves: "arrow-up-right",
 }
 
 /** What a feed entry reads from the wallet, handed down by the feature that renders it. */

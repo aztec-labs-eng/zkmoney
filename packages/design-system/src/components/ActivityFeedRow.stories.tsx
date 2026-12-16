@@ -50,7 +50,7 @@ export const Move: Story = {
     title: "USDS vault",
     subtitle: "Moving from Wallet · About 25 min left",
     amount: "$2,000.00",
-    icon: "arrows-left-right",
+    icon: "arrow-up-right",
     badge: "progress",
   },
 }

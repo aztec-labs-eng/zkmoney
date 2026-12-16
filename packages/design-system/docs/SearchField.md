@@ -11,8 +11,9 @@ and an `aria-label`; `className` styles the frame. Autocomplete, autocorrect, au
 spellcheck are off unless a prop turns one on.
 
 `suffix` shows muted text after the input, such as ".zk.money" on a tag search. `size="sm"` is the
-navigation's 44px field with a `--border-field` edge, in `SideNav`'s `search` slot on wide screens
-and in `TopBar`'s `leading` slot on a phone.
+navigation's 44px field with a `--border-field` edge, in `SideNav`'s `search` slot on wide screens,
+where it is a capsule (Paper 01M90XKNP5ZJ91DYCJ72SGT4T8 b9EG), and in `TopBar`'s `leading` slot on a
+phone, with 12px corners.
 
 While it is typed in, it draws the shared text-field focus, a 1px `--shadow-field-focus` ring in the
 indigo accent (#5762EA), the same as `TextField` and every other input. The ring is also the

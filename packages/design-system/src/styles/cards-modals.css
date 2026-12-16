@@ -1633,6 +1633,10 @@
   padding: 0 var(--space-16);
   --field-edge: var(--border-field);
 }
+/* The side navigation's field is a capsule, as Paper 01M90XKNP5ZJ91DYCJ72SGT4T8 b9EG draws it. */
+.zkm-side-nav .zkm-search-field--sm {
+  border-radius: var(--radius-full);
+}
 .zkm-search-field--sm .zkm-search-field__input {
   line-height: 1.43;
 }
@@ -1779,6 +1783,11 @@
   box-shadow: inset 0 0 0 1px var(--border-panel);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+}
+/* On the desktop top bar the controls are capsules, as Paper 01M90XKNP5ZJ91DYCJ72SGT4T8 b94F. */
+.zkm-top-bar .zkm-top-nav-icon--outline,
+.zkm-top-bar .zkm-account-pill--plain {
+  border-radius: var(--radius-full);
 }
 /* A modal's back or close (Paper p-L-0 160V-1): a 36px disc. */
 .zkm-top-nav-icon.zkm-top-nav-icon--sheet {
@@ -1984,7 +1993,6 @@
   --space-6: 6px; /* inside the shell's small capsules */
   --space-10: 10px;
   --space-14: 14px; /* between the invite card's glyph and its text */
-  --surface-icon-strong: rgba(var(--ink-rgb), 0.2); /* the invite card's glyph disc */
   --space-48: 48px;
   --space-64: 64px;
   --qr-surface: #ffffff; /* a QR code's tile: white in every theme, so any camera reads it */
@@ -2437,7 +2445,7 @@
   width: 32px;
   height: 32px;
   border-radius: var(--radius-full);
-  background: var(--surface-icon-strong);
+  background: var(--avatar-other);
   color: var(--text-primary);
 }
 .zkm-invite-card__text {

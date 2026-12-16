@@ -166,7 +166,7 @@ export function SettingsScreen() {
               ? [
                   {
                     label: sharing.copied ? copy.profile.copied : copy.profile.shareLink,
-                    icon: "share",
+                    icon: "arrow-square-out",
                     onClick: () => void sharing.share(),
                   },
                 ]

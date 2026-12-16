@@ -4,7 +4,7 @@ import { BalanceHeroCard } from "@obsidion/web-ds"
 const actions = [
   { title: "Deposit", icon: "arrow-down" },
   { title: "Send", icon: "arrow-up-right" },
-  { title: "Move", icon: "arrows-left-right" },
+  { title: "Move", icon: "arrow-up-right" },
   { title: "Withdraw", icon: "arrow-line-right" },
 ]
 
@@ -42,7 +42,7 @@ export const Earning: Story = {
     captionTone: "positive",
     actions: [
       { title: "Add funds", icon: "arrow-down" },
-      { title: "Move to Wallet", icon: "arrows-left-right" },
+      { title: "Move to Wallet", icon: "arrow-up-right" },
     ],
   },
 }

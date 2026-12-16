@@ -8,7 +8,7 @@ export interface TransactionRowAction {
   title: string
   /** "neutral" = translucent capsule; "gradient" = brand gradient capsule. */
   actionStyle?: "neutral" | "gradient"
-  /** Optional leading icon (the app uses "share"). */
+  /** Optional leading icon (the app uses "arrow-square-out"). */
   icon?: string
   /** A spinner in place of the label, and no taps, while the action runs. */
   isLoading?: boolean

@@ -61,7 +61,7 @@ export function QrShareCard({
               disabled={pending}
               onClick={onShare}
             >
-              <Icon name="share" size={14} />
+              <Icon name="arrow-square-out" size={14} />
               {shareLabel}
             </button>
           )}

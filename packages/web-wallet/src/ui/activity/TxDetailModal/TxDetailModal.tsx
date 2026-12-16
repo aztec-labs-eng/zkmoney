@@ -313,7 +313,7 @@ export function TxDetailModal({
                 <PrimaryGradientButton
                   title={copy.share}
                   buttonStyle="secondary"
-                  leadingIcon="share"
+                  leadingIcon="arrow-square-out"
                   onClick={() => {
                     // A dismissed share sheet rejects too.
                     void bestEffort(

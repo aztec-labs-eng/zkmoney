@@ -10,7 +10,7 @@ export interface PrimaryGradientButtonProps {
    * gray capsule for a sheet whose only action is to close it.
    */
   buttonStyle?: "gradient" | "secondary" | "danger" | "plain"
-  /** Leading icon name (e.g. "share", "copy"). */
+  /** Leading icon name (e.g. "arrow-square-out", "copy"). */
   leadingIcon?: string
   /** The leading icon's size in px, where it is a glyph rather than an arrow, as Share's 20. */
   leadingIconSize?: number

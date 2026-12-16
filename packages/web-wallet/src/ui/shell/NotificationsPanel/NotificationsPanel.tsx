@@ -63,7 +63,6 @@ const SENT = "arrow-up-right"
 const RECEIVED = "arrow-down-left"
 const DEPOSIT = "arrow-down"
 const WITHDRAWAL = "arrow-line-right"
-const MOVE = "arrows-left-right"
 
 /** Each operation flow's activity glyph; a flow not listed keeps its own icon. */
 const FLOW_GLYPH: Record<string, string> = {
@@ -72,8 +71,8 @@ const FLOW_GLYPH: Record<string, string> = {
   "old-version-withdraw": WITHDRAWAL,
   "paylink-claim-l1": WITHDRAWAL,
   "deposit-refund": WITHDRAWAL,
-  "savings": MOVE,
-  "backup-move": MOVE,
+  "savings": SENT,
+  "backup-move": SENT,
   "paylink-claim": RECEIVED,
   "paylink-reclaim": RECEIVED,
   "deposit": DEPOSIT,

@@ -469,7 +469,7 @@ export const AllComponents: Story = {
               amount="-$50.00"
               statusLabel="Unclaimed"
               actions={[
-                { title: "Share", icon: "share", actionStyle: "gradient" },
+                { title: "Share", icon: "arrow-square-out", actionStyle: "gradient" },
                 { title: "Cancel", actionStyle: "neutral" },
               ]}
             />

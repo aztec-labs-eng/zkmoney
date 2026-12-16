@@ -37,7 +37,7 @@ export const Large: Story = {
     actions: [
       { title: "Deposit", icon: "arrow-down" },
       { title: "Send", icon: "arrow-up-right" },
-      { title: "Move", icon: "arrows-left-right" },
+      { title: "Move", icon: "arrow-up-right" },
       { title: "Withdraw", icon: "arrow-line-right" },
     ],
   },

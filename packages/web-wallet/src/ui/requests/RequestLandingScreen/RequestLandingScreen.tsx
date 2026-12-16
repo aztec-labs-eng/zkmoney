@@ -592,7 +592,7 @@ function AccountlessRequest({
             <p className="ww-invite-modal-foot">{copy.ownPreview}</p>
             <PrimaryGradientButton
               title={copied ? copy.copied : copy.shareLink}
-              leadingIcon="share"
+              leadingIcon="arrow-square-out"
               buttonStyle="secondary"
               onClick={() => void share()}
             />

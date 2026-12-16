@@ -656,8 +656,14 @@
     background-image: linear-gradient(var(--surface-hover), var(--surface-hover)),
       var(--zkm-hover-base, none);
   }
-  /* Where the pointer target is a button inside a card, the card takes the fill: a quick action's
-     tile rather than tile and caption together. A status row takes none; only its buttons do. */
+  /* Where the pointer target is a button inside a card, the card takes the fill: a status row
+     outside a RowGroup, a quick action's tile rather than tile and caption together. */
+  .zkm-feed-row:not(.zkm-row-group > *):has(> button.zkm-feed-row__main:hover),
+  .zkm-feed-row:not(.zkm-row-group > *):has(
+      > .zkm-feed-row__line > button.zkm-feed-row__main:hover
+    ) {
+    background-image: linear-gradient(var(--surface-hover), var(--surface-hover));
+  }
   .zkm-quick-action:not(:disabled, .zkm-quick-action--disabled):hover .zkm-quick-action__tile {
     background-image: linear-gradient(var(--surface-hover), var(--surface-hover));
   }
@@ -1332,9 +1338,35 @@ button.zkm-glass-circle:disabled {
 .zkm-row-group.zkm-row-group > * + * {
   border-top: 1px solid var(--border-hairline);
 }
+/* A row's pointer fill spans the card, its sides included, under the divider above it, and takes
+   the card's corners on the first and last row. */
+.zkm-row-group > * {
+  position: relative;
+  isolation: isolate;
+}
+.zkm-row-group > *::before {
+  content: "";
+  position: absolute;
+  inset: 0 calc(-1 * var(--space-16));
+  z-index: -1;
+  pointer-events: none;
+}
+.zkm-row-group > :first-child::before {
+  border-top-left-radius: var(--radius-16);
+  border-top-right-radius: var(--radius-16);
+}
+.zkm-row-group > :last-child::before {
+  border-bottom-left-radius: var(--radius-16);
+  border-bottom-right-radius: var(--radius-16);
+}
 @media (hover: hover) {
   .zkm-row-group > .zkm-hover.zkm-hover:hover {
     background-image: none;
+  }
+  .zkm-row-group > .zkm-hover:hover:where(:not(:disabled, [aria-disabled="true"]))::before,
+  .zkm-row-group > :has(> button.zkm-feed-row__main:hover)::before,
+  .zkm-row-group > :has(> .zkm-feed-row__line > button.zkm-feed-row__main:hover)::before {
+    background: var(--surface-hover);
   }
 }
 

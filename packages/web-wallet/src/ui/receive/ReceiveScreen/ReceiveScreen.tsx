@@ -374,7 +374,7 @@ export function ReceiveScreen() {
             <PrimaryGradientButton
               title={copy.share}
               buttonStyle="secondary"
-              leadingIcon="share"
+              leadingIcon="arrow-square-out"
               leadingIconSize={20}
               isDisabled={!code || form.updating}
               onClick={() => {

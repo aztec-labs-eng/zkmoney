@@ -277,7 +277,7 @@ export function SplitScreen() {
                 {phone ? (
                   <PrimaryGradientButton
                     title={copy.share}
-                    leadingIcon="share"
+                    leadingIcon="arrow-square-out"
                     isDisabled={!s.url}
                     onClick={() => void share()}
                   />

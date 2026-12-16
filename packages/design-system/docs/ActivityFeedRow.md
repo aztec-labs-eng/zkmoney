@@ -28,7 +28,8 @@ before the amount, 12px apart and 24px clear of it, so the amounts of every row 
 as Paper p-D-0 23EU-4 draws Cancel link and Copy link. The rest of the row still opens the entry.
 Give the first action the neutral style and name what it cancels, as "Cancel link" or "Cancel
 request". Put a list of rows in a `RowGroup` under a `SectionHeader tone="muted"` date label, with
-24px between groups. The row stays clickable but takes no pointer fill; only its action buttons do.
+24px between groups. A pointer over the row lights it, and over an action button lights only the
+button.
 
 `amountDetail` puts a second, smaller line under the amount in the secondary color, such as its
 worth in dollars under an asset amount. `ActivityFeedGroup` holds rows as one card divided by lines,

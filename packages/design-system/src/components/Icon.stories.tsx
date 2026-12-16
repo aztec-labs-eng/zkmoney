@@ -36,7 +36,7 @@ const NAMES = [
   "clock",
   "copy",
   "copy",
-  "share",
+  "arrow-square-out",
   "trash",
 ]
 
@@ -67,7 +67,6 @@ const SHELL_NAMES = [
   "house",
   "wallet",
   "plus",
-  "arrows-left-right",
   "chart-line-up",
   "coins",
   "safe-line",

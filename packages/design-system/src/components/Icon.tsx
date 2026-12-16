@@ -80,7 +80,6 @@ export type IconName =
   | "qr-scan"
   | "search"
   | "send"
-  | "share"
   | "receipt"
   | "share-forward"
   | "spam"
@@ -129,7 +128,6 @@ export type IconName =
   | "arrow-down-left"
   | "arrow-up-right"
   | "arrow-line-right"
-  | "arrows-left-right"
   | "chart-line-up"
   | "house"
   | "arrows-down-up"
@@ -140,6 +138,7 @@ export type IconName =
   | "user-plus"
   | "arrow-square-out"
   | "arrow-down-bold"
+  | "arrow-down-left-bold"
   | "arrow-up-right-bold"
   | "arrow-line-right-bold"
 
@@ -198,10 +197,10 @@ const SF_ALIASES: Record<string, IconName> = {
   "qrcode.viewfinder": "scan",
   "magnifyingglass": "search",
   "paperplane.fill": "send",
-  "square.and.arrow.up": "share",
+  "square.and.arrow.up": "arrow-square-out",
   "square.and.arrow.down": "download",
   "printer": "print",
-  "share": "share",
+  "share": "arrow-square-out",
   "trash.fill": "trash",
   "tray.and.arrow.down.fill": "tray-deposit",
   "tray.and.arrow.up.fill": "tray-withdraw",
@@ -763,13 +762,6 @@ const ICONS: Record<IconName, IconDef> = {
       <path d="M26.9061 0.918664L19.635 26.367C19.4338 27.0715 19.001 27.1035 18.6789 26.4595L12.6038 14.3094L0.501044 9.46833C-0.178529 9.1965 -0.170115 8.7897 0.546445 8.55085L25.9948 0.0680907C26.6993 -0.166789 27.1034 0.227624 26.9061 0.918664ZM23.3176 3.77137L7.02012 9.20388L14.5356 12.2101L18.5898 20.3185L23.3176 3.77137Z" />
     ),
   },
-  // Phosphor "share-network": every Share action.
-  "share": {
-    viewBox: "0 0 256 256",
-    content: (
-      <path d="M176,160a39.89,39.89,0,0,0-28.62,12.09l-46.1-29.63a39.8,39.8,0,0,0,0-28.92l46.1-29.63a40,40,0,1,0-8.66-13.45l-46.1,29.63a40,40,0,1,0,0,55.82l46.1,29.63A40,40,0,1,0,176,160Zm0-128a24,24,0,1,1-24,24A24,24,0,0,1,176,32ZM64,152a24,24,0,1,1,24-24A24,24,0,0,1,64,152Zm112,72a24,24,0,1,1,24-24A24,24,0,0,1,176,224Z" />
-    ),
-  },
   // Phosphor "receipt": Split this amount with friends.
   "receipt": {
     viewBox: "0 0 256 256",
@@ -1059,12 +1051,6 @@ const ICONS: Record<IconName, IconDef> = {
       <path d="M189.66,122.34a8,8,0,0,1,0,11.32l-72,72a8,8,0,0,1-11.32-11.32L164.69,136H32a8,8,0,0,1,0-16H164.69L106.34,61.66a8,8,0,0,1,11.32-11.32ZM216,32a8,8,0,0,0-8,8V216a8,8,0,0,0,16,0V40A8,8,0,0,0,216,32Z" />
     ),
   },
-  "arrows-left-right": {
-    viewBox: "0 0 256 256",
-    content: (
-      <path d="M213.66,181.66l-32,32a8,8,0,0,1-11.32-11.32L188.69,184H48a8,8,0,0,1,0-16H188.69l-18.35-18.34a8,8,0,0,1,11.32-11.32l32,32A8,8,0,0,1,213.66,181.66Zm-139.32-64a8,8,0,0,0,11.32-11.32L67.31,88H208a8,8,0,0,0,0-16H67.31L85.66,53.66A8,8,0,0,0,74.34,42.34l-32,32a8,8,0,0,0,0,11.32Z" />
-    ),
-  },
   "chart-line-up": {
     viewBox: "0 0 256 256",
     content: (
@@ -1123,6 +1109,12 @@ const ICONS: Record<IconName, IconDef> = {
     viewBox: "0 0 256 256",
     content: (
       <path d="M208.49,152.49l-72,72a12,12,0,0,1-17,0l-72-72a12,12,0,0,1,17-17L116,187V40a12,12,0,0,1,24,0V187l51.51-51.52a12,12,0,0,1,17,17Z" />
+    ),
+  },
+  "arrow-down-left-bold": {
+    viewBox: "0 0 256 256",
+    content: (
+      <path d="M200.49,72.48,93,180h75a12,12,0,0,1,0,24H64a12,12,0,0,1-12-12V88a12,12,0,0,1,24,0v75L183.51,55.51a12,12,0,0,1,17,17Z" />
     ),
   },
   "arrow-up-right-bold": {
