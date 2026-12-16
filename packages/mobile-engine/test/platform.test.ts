@@ -6,7 +6,7 @@ import {
 } from "@obsidion/front-core/headless"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { bootWallet } from "../src/app/boot"
-import { readEngineConfig } from "../src/app/config"
+import { multiPasskeyOf, readEngineConfig } from "../src/app/config"
 import {
   nativeHold,
   nativeHost,
@@ -31,6 +31,12 @@ describe("engine config", () => {
   it("takes the usage proxy without its trailing slash", () => {
     const env = { VITE_ZKMONEY_API_URL: "https://wallet.dev.zk.money/svc/usage/" }
     expect(readEngineConfig(env).usageUrl).toBe("https://wallet.dev.zk.money/svc/usage")
+  })
+
+  it("offers the multi-passkey flow in every build but one for production's passkeys", () => {
+    expect(multiPasskeyOf({ VITE_PASSKEY_ENVIRONMENT: "production" })).toBe(false)
+    expect(multiPasskeyOf({ VITE_PASSKEY_ENVIRONMENT: "dev" })).toBe(true)
+    expect(multiPasskeyOf({})).toBe(true)
   })
 })
 
