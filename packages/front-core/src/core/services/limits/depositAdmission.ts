@@ -81,7 +81,7 @@ export function admitDeposit(landing: DepositLanding, ask: DepositAsk): DepositA
       ? "public"
       : checkProtocolCeiling(creditAtomic, txAmountCap) === "over"
       ? "protocol"
-      : receive < minimumAtomic
+      : receive < minimumAtomic || creditAtomic === 0n
       ? "minimum"
       : undefined
   // The published limit in landing units, at this ask's own ratio of what lands to what is sent.

@@ -147,6 +147,8 @@ describe("admitDeposit on an investing asset", () => {
     ["refuses a wei over the cap plus the fee", eth("0.30027") + 1n, "protocol"],
     ["refuses a landing well over the cap", eth("1"), "protocol"],
     ["admits a landing under a dollar, with no minimum", eth("0.0003"), undefined],
+    ["refuses a landing the fee takes whole", eth("0.00027"), "minimum"],
+    ["admits a landing one wei over the fee", eth("0.00027") + 1n, undefined],
   ])("%s", (_, atomic, problem) => {
     const at = landed(atomic)
     expect(at.problem).toBe(problem)
