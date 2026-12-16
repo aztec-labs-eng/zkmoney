@@ -143,8 +143,6 @@ export interface SignedInRequestInputs {
 export interface SignedInRequestFlow {
   state: ReadonlyStore<SignedInLanding>
   start(signal: AbortSignal): void
-  /** Says again that the payer paid, for a requester who may not have heard. */
-  remind(): void
 }
 
 /**
@@ -159,18 +157,12 @@ export function openSignedInRequestFlow(
     standing,
     rollupAddress,
     claims,
-    reports,
-  }: LandingDeps & {
-    page: Pick<Page, "now">
-    claims: Pick<PaidClaims, "get" | "save">
-    reports: RequestReports
-  },
+  }: LandingDeps & { claims: Pick<PaidClaims, "get"> },
   latest: () => SignedInRequestInputs,
 ): SignedInRequestFlow {
   const state = memoryStore<SignedInLanding>({ kind: "checking" })
   const dispatch = (event: SignedInLandingEvent) =>
     state.set(signedInLandingTransition(state.get(), event))
-  let shown: AbortSignal | undefined
   const check = async (signal: AbortSignal) => {
     try {
       const [rollup, tuple, payeeProblem, saved] = await Promise.all([
@@ -230,18 +222,7 @@ export function openSignedInRequestFlow(
   return {
     state: state.readonly,
     start(signal) {
-      shown = signal
       void check(signal)
-    },
-    remind() {
-      const now = state.get()
-      if (now.kind !== "paid" || now.remind?.kind === "sending") return
-      const signal = shown
-      dispatch({ type: "reminding" })
-      void sayPaid({ page, packet, rollupAddress, reports, claims }, now.claim.method).then(
-        (said) => !signal?.aborted && dispatch({ type: "reminded", claim: said }),
-        (error: unknown) => !signal?.aborted && dispatch({ type: "remindFailed", error }),
-      )
     },
   }
 }
