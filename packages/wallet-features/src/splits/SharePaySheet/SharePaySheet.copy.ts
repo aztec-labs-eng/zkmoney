@@ -14,4 +14,6 @@ export default {
   seenUntitled: "{name} will see your share as paid.",
   /** Proposed: a request that is no split share. */
   seenRequest: "{name} will see their request as paid.",
+  /** Beside Done, an hour after the payer said they paid another way. Proposed. */
+  remind: "Remind",
 } as const
