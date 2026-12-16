@@ -8,8 +8,8 @@ import { versionCode } from "./plugins/androidRelease.js"
  * the apex and the wallet host whose links open the app (internal-docs/mobile/README.md, "Links").
  * `zkmoneyApi` is zkmoney-api on the variant's tier, which names the oldest build that may still
  * run, and `stores` are the variant's own pages that the Update screen opens (internal-docs/mobile/README.md,
- * "Mandatory updates"). `multiPasskey` shows the multi-passkey flow: a second key at sign-up,
- * Account protection and a later key's add.
+ * "Mandatory updates"). `features` are the features the variant's build turns on, which the app
+ * reads as `src/logic/features/features.ts` says.
  */
 export const VARIANTS = {
   staging: {
@@ -33,7 +33,7 @@ export const VARIANTS = {
       ios: "https://beta.itunes.apple.com/v1/app/6836748899",
       android: "https://play.google.com/store/apps/details?id=money.zk.mobile.staging",
     },
-    multiPasskey: true,
+    features: { multiPasskey: true },
   },
   production: {
     icons: {
@@ -54,8 +54,8 @@ export const VARIANTS = {
       ios: "https://apps.apple.com/app/id6838345195",
       android: "https://play.google.com/store/apps/details?id=money.zk.mobile",
     },
-    // Off in production for now (Théo, 2026-12-16).
-    multiPasskey: false,
+    // Off in production until the multi-passkey flow ships there (Théo, 2026-12-16).
+    features: { multiPasskey: false },
   },
 }
 
@@ -71,7 +71,7 @@ const {
   linkHosts,
   zkmoneyApi,
   stores,
-  multiPasskey,
+  features,
 } = VARIANTS[variant as keyof typeof VARIANTS]
 const now = new Date()
 
@@ -92,7 +92,7 @@ const config: ExpoConfig = {
     // Read through expo-constants (App.tsx, src/logic/appUpdate/appUpdate.ts).
     appUpdate: { minimumVersionUrl: `${zkmoneyApi}/v1/app/minimum-version`, stores },
     // Read through expo-constants (App.tsx), and fixed for the build.
-    multiPasskey,
+    features,
   },
   version: "0.1.1",
   orientation: "portrait",
@@ -113,7 +113,7 @@ const config: ExpoConfig = {
       CFBundleURLTypes: [],
       // The words under iOS's question the first time the app asks for Face ID. A phone key's
       // payments are proposed copy.
-      NSFaceIDUsageDescription: multiPasskey
+      NSFaceIDUsageDescription: features.multiPasskey
         ? "zk.money uses Face ID to open your wallet and approve payments on this phone."
         : "zk.money uses Face ID to open your wallet on this phone.",
       // On iOS 26 and later a payment runs on past the background time as a continued processing
