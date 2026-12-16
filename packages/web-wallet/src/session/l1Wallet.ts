@@ -2,19 +2,14 @@
  * The page's connected L1 wallet over wagmi: a live Store of its accounts and chain, the commands
  * that change it, and a viem walletClient for the transfers it signs.
  */
-import {
-  BaseError,
-  ChainMismatchError,
-  ProviderDisconnectedError,
-  UserRejectedRequestError,
-  createWalletClient,
-  custom,
-  type Hex,
-} from "viem"
+import { createWalletClient, custom, type Hex } from "viem"
 import type { Config } from "wagmi"
 import {
   UNLABELED_L1_NAME,
   batch,
+  isWalletRejection,
+  withoutWalletNamespace,
+  type Eip1193,
   derived,
   liveStore,
   memoryStore,
@@ -35,62 +30,8 @@ import {
   switchChain as wagmiSwitchChain,
   watchAccount,
 } from "wagmi/actions"
-import { WalletError, bestEffort, diagnosticText } from "@obsidion/core/errors"
+import { WalletError, bestEffort } from "@obsidion/core/errors"
 import { walletChainFor } from "@obsidion/wallet-features/flows/walletChains"
-
-type Eip1193 = { request: (args: { method: string; params?: unknown[] }) => Promise<unknown> }
-
-// Some wallets behind WalletConnect reject with a generic code and only say so in the message.
-const REJECTION_MESSAGE =
-  /^(the )?user (has )?(rejected|denied|cancell?ed)\b|\b(rejected|denied|cancell?ed) by (the )?user\b/i
-
-/** True when the user dismissed the wallet's prompt, however deeply viem wrapped it. */
-export function isWalletRejection(err: unknown): boolean {
-  if (err instanceof BaseError) {
-    return (
-      err.walk(
-        (e) =>
-          e instanceof UserRejectedRequestError ||
-          (e instanceof BaseError && REJECTION_MESSAGE.test(diagnosticText(e, "details"))),
-      ) !== null
-    )
-  }
-  const { code } = (err ?? {}) as { code?: unknown }
-  return code === UserRejectedRequestError.code || REJECTION_MESSAGE.test(diagnosticText(err))
-}
-
-const WALLETCONNECT_USER_DISCONNECTED = 6000
-const DISCONNECT_MESSAGE = /^user disconnected\.?$/i
-
-export function isWalletDisconnect(err: unknown): boolean {
-  if (!err || typeof err !== "object") return false
-  const { code, cause } = err as Record<string, unknown>
-  return (
-    code === ProviderDisconnectedError.code ||
-    code === WALLETCONNECT_USER_DISCONNECTED ||
-    DISCONNECT_MESSAGE.test(diagnosticText(err, "details")) ||
-    DISCONNECT_MESSAGE.test(diagnosticText(err)) ||
-    isWalletDisconnect(cause)
-  )
-}
-
-export function isWrongNetwork(err: unknown): boolean {
-  return err instanceof BaseError && err.walk((e) => e instanceof ChainMismatchError) !== null
-}
-
-/**
- * viem retries a failed eth_sendTransaction as wallet_sendTransaction. WalletConnect forwards that to
- * its public RPC, whose error then replaces the wallet's own, a rejection included. Refusing it here
- * makes viem rethrow the original.
- */
-function withoutWalletNamespace(provider: Eip1193): Eip1193 {
-  return {
-    request: (args) =>
-      args.method === "wallet_sendTransaction"
-        ? Promise.reject({ code: -32601, message: "Method not found" })
-        : provider.request(args),
-  }
-}
 
 /**
  * The connected wallet, but only if it can actually be called: wagmi will hand back a

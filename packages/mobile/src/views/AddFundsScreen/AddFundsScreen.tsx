@@ -20,6 +20,8 @@ import {
 } from "@obsidion/mobile-ds"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
+import type { Connected } from "../../logic/l1Wallet/walletConnect"
+import { shortWallet } from "../../logic/l1Wallet/wallets"
 import {
   CONNECT_WALLET,
   NETWORKS,
@@ -35,6 +37,8 @@ interface Props {
   engine: EngineClient
   /** Opens the deposit address page for the token. */
   onPick(token: DepositToken): void
+  /** The wallet the app is connected to; its chip opens the picker to change it. */
+  wallet?: Connected
   /** Absent while the build has no Connect wallet path. */
   onConnectWallet?(): void
   onBack(): void
@@ -43,7 +47,14 @@ interface Props {
 }
 
 /** Add money's page: the network, and the token a deposit address on Ethereum takes. */
-export function AddFundsScreen({ engine, onPick, onConnectWallet, onBack, testNetwork }: Props) {
+export function AddFundsScreen({
+  engine,
+  onPick,
+  wallet,
+  onConnectWallet,
+  onBack,
+  testNetwork,
+}: Props) {
   const [tokens, setTokens] = useState<DepositToken[]>()
   const [failure, setFailure] = useState<EngineFailure>()
   const [attempt, setAttempt] = useState(0)
@@ -74,7 +85,11 @@ export function AddFundsScreen({ engine, onPick, onConnectWallet, onBack, testNe
     <>
       <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
       {CONNECT_WALLET && onConnectWallet && (
-        <Chip label={copy.connectWallet} active={false} onPress={onConnectWallet} />
+        <Chip
+          label={wallet ? `${wallet.name} · ${shortWallet(wallet.address)}` : copy.connectWallet}
+          active={false}
+          onPress={onConnectWallet}
+        />
       )}
       <View style={styles.group}>
         <GroupLabel>{copy.network}</GroupLabel>

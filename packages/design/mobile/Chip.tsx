@@ -23,7 +23,7 @@ export function Chip({
       onPress={onPress}
       style={({ pressed }) => [styles.chip, active && styles.on, pressed && pressable.pressed]}
     >
-      <Text variant="chip" tone={active ? "white" : "secondary"}>
+      <Text variant="chip" tone={active ? "white" : "secondary"} numberOfLines={1}>
         {label}
       </Text>
     </Pressable>
@@ -39,6 +39,7 @@ export function ChipRow({ children }: { children: ReactNode }) {
 const useStyles = themedStyles(({ color, gradient }) => ({
   row: { flexDirection: "row", flexWrap: "wrap", gap: space[8] },
   chip: {
+    flexShrink: 1,
     paddingVertical: space[8],
     paddingHorizontal: space[16],
     borderRadius: radius.full,
