@@ -27,6 +27,7 @@ import {
 import {
   chartPointView,
   selectChartView,
+  selectRangeMove,
   selectMarketView,
   selectPriceView,
 } from "@obsidion/wallet-features/flows/invest/investView"
@@ -230,17 +231,16 @@ function AssetPrice({ asset, symbol }: { asset: SpotAsset; symbol: string }) {
   const [timeframe, setTimeframe] = useState(OPENS_ON)
   const [point, setPoint] = useState<number>()
   const today = useStore(wallClock, localDay)
-  const price = selectPriceView(
-    useStore(assetPrices.price(coin)),
-    useStore(assetPrices.dayChange(coin)),
-  )
+  const priceRead = useStore(assetPrices.price(coin))
+  const changeRead = useStore(assetPrices.dayChange(coin))
+  const price = selectPriceView(priceRead, changeRead)
   const chart = selectChartView(useStore(assetPrices.chart(coin, timeframe)))
+  const move = selectRangeMove(priceRead, changeRead, chart, timeframe)
   // The chart's point under the pointer, shown in place of the live price while it is there.
   const pointed =
     typeof chart === "object" && point !== undefined
       ? chartPointView(chart, point, timeframe, today)
       : undefined
-  const { move } = price
   return (
     <div className={styles.card}>
       <div className={styles.priceHead}>
@@ -276,9 +276,10 @@ function AssetPrice({ asset, symbol }: { asset: SpotAsset; symbol: string }) {
                 className={`${styles.note} ${styles[move.direction] ?? ""}`}
                 data-testid="invest-move"
               >
-                {move.direction === "flat"
-                  ? copy.move.flat
-                  : fmt(copy.priceMove[move.direction], move)}
+                {fmt(copy.priceMove[move.direction], {
+                  percent: move.percent,
+                  range: copy.range[move.range],
+                })}
               </p>
             )
           )}
