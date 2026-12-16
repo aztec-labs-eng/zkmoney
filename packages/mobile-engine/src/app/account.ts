@@ -63,7 +63,7 @@ import { openPayments, paylinkUrl } from "./payments"
 import { openQueued } from "./queued"
 import { openAccountSession, type MobilePage } from "./session"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
-import { accountSigner, phoneKeyOf, sealSecondKey } from "./phoneKey"
+import { accountSigner, phoneKeysFor, phoneKeySlot, sealSecondKey } from "./phoneKey"
 import { answerFacts, passkeyFacts, protectionOf } from "./protection"
 import { quoteSavingsMove } from "./savingsMove"
 import { exportTransferChecks } from "./transferCheck"
@@ -263,10 +263,12 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
   ): Promise<OpenedAccount> => {
     const { backup, passkey } = found
     const own = { pubkey: found.pubkeyHex, sign: page.sign }
+    // The account's phone key sits in its own slot on this phone.
+    const phone = page.phoneKey && { host: page.phoneKey, slot: await phoneKeySlot(found.msk) }
     /** Whether a key's add runs on the account, once its Session reads its records. */
     let addRuns = () => false
     const signerOver = (passkeys: readonly string[]) =>
-      accountSigner(passkeys, own, page.phoneKey, page.payment.hear, () => addRuns())
+      accountSigner(passkeys, own, phone, page.payment.hear, () => addRuns())
     const provider = signerOver(found.passkeys)
     const account = await wallet.createObsidionAccount(found.msk, provider)
     const recipient = account.getAddress()
@@ -477,7 +479,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
           pubkeyHex: found.pubkeyHex,
           ...(backup && { backup }),
           ...(passkey && { passkey }),
-          phoneKey: page.phoneKey,
+          ...(phone && { phoneKey: phone }),
           byTag: () => lookupPasskeyByTag(tag, { page: ctx.page, resolveTag: resolveSignInTag }),
         }),
       readScan: async (text) =>
@@ -546,7 +548,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         other.address.toString(),
       )
       const found = await signIn(
-        { ...(await signInChain(tuple, held)), phoneKey: await phoneKeyOf(page.phoneKey) },
+        {
+          ...(await signInChain(tuple, held)),
+          phoneKeys: (msks) => phoneKeysFor(page.phoneKey, msks),
+        },
         assertion,
       )
       return {
@@ -559,6 +564,9 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     },
     /** A @tag for a new account, and the grant its claim spends. */
     drawTag: () => drawTag(ctx.page),
+    /** The phone key slot of the account a sign-up's passkey makes, named by its master key. */
+    phoneKeySlot: (creation: PasskeyCreation) =>
+      phoneKeySlot(deriveMskFromPrfOutput(creation.prfOutput)),
     /** Seals the master key a sign-up's passkey derives to its second key. */
     sealSecondKey: (creation: PasskeyCreation, second: BackupKeyCreation, signal: AbortSignal) =>
       sealSecondKey(ctx.page, deriveMskFromPrfOutput(creation.prfOutput), second, signal),

@@ -46,8 +46,20 @@ const read = (key: InstalledPasskey): PasskeyByTagLookup => ({
   moreKeys: true,
 })
 
-const phone = (state: PhoneKeyState): PhoneKeyHost =>
-  ({ state: () => Promise.resolve(state) } as unknown as PhoneKeyHost)
+/** This account's phone key slot, and another account's. */
+const SLOT = "ab".repeat(16)
+const ELSEWHERE = "cd".repeat(16)
+
+/** A phone whose slots hold `slots`' keys, as this account sees it from `slot`. */
+const phoneWith = (slots: Record<string, PhoneKeyState>, slot = SLOT) => ({
+  host: {
+    state: (named: string) => Promise.resolve(slots[named] ?? { state: "none" }),
+  } as unknown as PhoneKeyHost,
+  slot,
+})
+
+/** A phone that holds `state` in this account's slot. */
+const phone = (state: PhoneKeyState) => phoneWith({ [SLOT]: state })
 
 const sources = (over: Partial<ProtectionSources>): ProtectionSources => ({
   passkeys: [PASSKEY, OTHER],
@@ -77,6 +89,19 @@ describe("an account's protection", () => {
       { passkey: SYNCED, second: "stopped" },
     ],
     [
+      "this phone's key from before slots, which the account lists",
+      { phoneKey: phoneWith({ "": { state: "ready", pubkey: OTHER } }) },
+      { passkey: SYNCED, second: "phoneKey" },
+    ],
+    [
+      "another phone's phone key, while another account's sits in its own slot here",
+      {
+        phoneKey: phoneWith({ [ELSEWHERE]: { state: "ready", pubkey: "c3".repeat(64) } }),
+        byTag: () => Promise.resolve(read(backupOf(PHONE_ID))),
+      },
+      { passkey: SYNCED, second: "otherPhone" },
+    ],
+    [
       "another phone's phone key, by its credential id's mark",
       { byTag: () => Promise.resolve(read(backupOf(PHONE_ID))) },
       { passkey: SYNCED, second: "otherPhone" },
@@ -84,7 +109,12 @@ describe("an account's protection", () => {
     [
       "a phone key, while this phone's didn't read",
       {
-        phoneKey: { state: () => Promise.reject(new Error("no reply")) } as unknown as PhoneKeyHost,
+        phoneKey: {
+          host: {
+            state: () => Promise.reject(new Error("no reply")),
+          } as unknown as PhoneKeyHost,
+          slot: SLOT,
+        },
         byTag: () => Promise.resolve(read(backupOf(PHONE_ID))),
       },
       { passkey: SYNCED, second: "unread" },
@@ -117,6 +147,33 @@ describe("an account's protection", () => {
     ],
   ])("%s", async (_what, over, shown) => {
     expect(await protectionOf(sources(over))).toStrictEqual(shown)
+  })
+})
+
+describe("two accounts' protection on one phone", () => {
+  const SECOND = "c3".repeat(64)
+  /** Each account's sources: its passkey and its phone key, in its own slot. */
+  const accounts = (slots: Record<string, PhoneKeyState>) => [
+    sources({ passkeys: [PASSKEY, OTHER], phoneKey: phoneWith(slots, SLOT) }),
+    sources({ passkeys: [PASSKEY, SECOND], phoneKey: phoneWith(slots, ELSEWHERE) }),
+  ]
+
+  it("names each account's own phone key", async () => {
+    const both = accounts({
+      [SLOT]: { state: "ready", pubkey: OTHER },
+      [ELSEWHERE]: { state: "ready", pubkey: SECOND },
+    })
+    for (const account of both)
+      expect(await protectionOf(account)).toMatchObject({ second: "phoneKey" })
+  })
+
+  it("shows both stopped once a Face ID change stopped both", async () => {
+    const both = accounts({
+      [SLOT]: { state: "invalidated", pubkey: OTHER },
+      [ELSEWHERE]: { state: "invalidated", pubkey: SECOND },
+    })
+    for (const account of both)
+      expect(await protectionOf(account)).toMatchObject({ second: "stopped" })
   })
 })
 
