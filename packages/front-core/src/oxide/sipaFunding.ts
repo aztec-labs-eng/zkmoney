@@ -41,7 +41,7 @@ export interface SipaFunding {
   token: SipaFundingToken
   status: SipaFundingStatus
   /** Every token whose balance a sweep would move now; none when the sweep is undecided. */
-  sweepable: Address[]
+  sweepableTokens: Address[]
 }
 
 const sameToken = (a: SipaFundingToken, b: SipaFundingToken) =>
@@ -138,7 +138,7 @@ export async function readSipaFunding(
   return {
     token: best.token,
     status: best.status,
-    sweepable: decided
+    sweepableTokens: decided
       ? answers.filter((answer) => answer.status.sweepable).map((answer) => answer.token.address)
       : [],
   }

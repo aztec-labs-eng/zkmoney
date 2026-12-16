@@ -1732,7 +1732,7 @@ async function scanOne(due: DueScan): Promise<void> {
     const {
       token: fundedWith,
       status: funding,
-      sweepable,
+      sweepableTokens,
     } = await readSipaFunding(deps.publicClient, {
       sipa: sipaAddress,
       routes,
@@ -1816,7 +1816,7 @@ async function scanOne(due: DueScan): Promise<void> {
       deps.store.apply(sipaAddress, { type: "broadcastRepublish", sinceBlock, at: run.now })
     } else if (funding.balance > 0n) {
       observe(deps, sipaAddress, { phase: "sweeping", ...funded, ...scanned })
-      await republishIfOverdue(deps, run, sipaAddress, sweepable)
+      await republishIfOverdue(deps, run, sipaAddress, sweepableTokens)
     } else {
       // No sweep moves ETH, so any at a never-swept address is the user's to recover. The sweep
       // window is only the recent blocks, so a claimed deposit reads as unswept here too. A failed
@@ -2076,11 +2076,11 @@ async function republishIfOverdue(
   deps: PassDeps,
   run: SyncRunContext,
   sipa: Address,
-  sweepable: readonly Address[],
+  sweepableTokens: readonly Address[],
 ) {
   const record = deps.store.get(sipa)
   if (deps.republishes === false || !record) return
-  const missing = sweepable.some((token) => uncovered(record, token, deps.tuple))
+  const missing = sweepableTokens.some((token) => uncovered(record, token, deps.tuple))
   if (!missing && run.now - record.startTime < SWEEP_OVERDUE_MS) return
   if (record.republishAskedAt && run.now - record.republishAskedAt < REPUBLISH_INTERVAL_MS) return
   const sinceBlock = await republishFrom(run)
