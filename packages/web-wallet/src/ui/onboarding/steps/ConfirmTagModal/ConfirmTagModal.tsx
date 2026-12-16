@@ -239,7 +239,12 @@ function SignInAction({
           aria-disabled={dimmed || undefined}
           onClick={submit}
         >
-          {start.slow ? <Spinner size={14} /> : submitTitle}
+          <span className={start.slow ? styles.held : undefined}>{submitTitle}</span>
+          {start.slow && (
+            <span className={styles.spinner}>
+              <Spinner size={14} />
+            </span>
+          )}
         </button>
         {endpoints}
       </>
