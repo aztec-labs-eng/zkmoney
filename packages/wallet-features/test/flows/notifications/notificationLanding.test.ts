@@ -48,8 +48,11 @@ describe("notificationDone", () => {
       ...over,
     } as NotificationEntry)
 
-  it("checks off finished work that opens no landing", () => {
-    expect(notificationDone(entry(), undefined)).toBe(true)
+  it.each([
+    ["a Sent row", entry()],
+    ["a receive", entry({ about: { kind: "receive" } as never })],
+  ])("checks off %s that finished and opens no landing", (_, at) => {
+    expect(notificationDone(at, undefined)).toBe(true)
   })
 
   it.each([
@@ -58,6 +61,7 @@ describe("notificationDone", () => {
     ["a failure", entry({ severity: "error" }), undefined],
     ["a note", entry({ severity: "info" }), undefined],
     ["a request the row pays", entry({ about: { kind: "incomingRequest" } as never }), undefined],
+    ["a fixed bug report", entry({ about: { kind: "bugReportFixed" } as never }), undefined],
   ])("leaves out %s", (_, at, landing) => {
     expect(notificationDone(at, landing)).toBe(false)
   })

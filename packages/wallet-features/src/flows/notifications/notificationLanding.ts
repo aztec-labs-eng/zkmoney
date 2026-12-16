@@ -23,8 +23,32 @@ export function notificationLanding(
 }
 
 /**
- * Whether an entry's row ends in a check: work that finished well and opens no landing, which
- * would end it in a chevron. A request still owed, which the row pays from, takes none.
+ * Whether an entry reports money that moved, and so ends in a check once it finished. A notice,
+ * such as a fixed bug report, a registration or a request owed, takes none.
+ */
+const MOVES_MONEY: Record<NotificationEntry["about"]["kind"], boolean> = {
+  bridgeLive: true,
+  bridgeEnded: true,
+  upgradeRun: true,
+  receive: true,
+  paylinkClaimed: true,
+  operation: true,
+  oldVersionWithdrawal: true,
+  bridgeInEnded: true,
+  paymentBridgeEnded: true,
+  previousMove: true,
+  registrationLive: false,
+  registrationEnded: false,
+  backupAdd: false,
+  bugReportFixed: false,
+  incomingRequest: false,
+  claimedPaid: false,
+  event: false,
+}
+
+/**
+ * Whether an entry's row ends in a check: money that finished moving and opens no landing, which
+ * would end it in a chevron, as Sent and Received rows do.
  */
 export function notificationDone(
   entry: Pick<NotificationEntry, "severity" | "pending" | "about">,
@@ -34,6 +58,6 @@ export function notificationDone(
     entry.severity === "success" &&
     !entry.pending &&
     landing === undefined &&
-    entry.about.kind !== "incomingRequest"
+    MOVES_MONEY[entry.about.kind]
   )
 }
