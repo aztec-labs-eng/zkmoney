@@ -56,10 +56,11 @@ import { ExternalWalletPayModal } from "../ExternalWalletPayModal"
 import { OtherWays } from "../OtherWays/OtherWays"
 import { PayMethodView } from "../PayMethodView/PayMethodView"
 import { payMethodPage, requestAsk } from "@obsidion/wallet-features/flows/requests/payMethods"
-import { reportPaidAnotherWay } from "@obsidion/wallet-features/flows/requests/requestReports"
 import { usePayMethods } from "@obsidion/wallet-features/flows/requests/usePayMethods"
 import { requestAmountDisplay } from "@obsidion/wallet-features/flows/requests/requestLink"
 import {
+  cameFromPaid,
+  fromPaidPath,
   landingPacket,
   openAccountlessRequestFlow,
   openSignedInRequestFlow,
@@ -248,10 +249,11 @@ function SignedInRequest({
   chainIdentity?: ChainIdentity
 }) {
   const navigate = useNavigate()
-  const { pathname, hash } = useLocation()
+  const { pathname, hash, search } = useLocation()
   const { page } = useSession()
   const { analytics } = page
-  const flow = useScreenFlow({ navigate, link: `${pathname}${hash}` }, (latest) =>
+  const inputs = { navigate, link: `${pathname}${hash}`, fromPaid: cameFromPaid(search) }
+  const flow = useScreenFlow(inputs, (latest) =>
     openSignedInRequestFlow(
       {
         page,
@@ -259,9 +261,6 @@ function SignedInRequest({
         standing,
         rollupAddress: () => rollupAddressOf(analytics, page, node, chainIdentity),
         claims: page.paidClaims,
-        reports: {
-          paidAnotherWay: (report, method) => reportPaidAnotherWay(page, report, method),
-        },
       },
       latest,
     ),
@@ -270,32 +269,6 @@ function SignedInRequest({
 
   // The boot screen stays up through the hand-off to the send screen.
   if (landing.kind === "checking") return <BootSplash />
-  if (landing.kind === "paid")
-    return (
-      <InvitationChrome page={page}>
-        <div
-          className="ww-invite__content ww-invite__content--landing ww-invite__content--pay"
-          data-testid="request-paid"
-        >
-          <div className={paid.top}>
-            <PaidPill label={requestPaidTitle(packet)} mine />
-            <PaidClaimNote
-              tag={packet.requesterTag}
-              at={landing.claim.at}
-              {...(landing.remind && { remind: landing.remind })}
-              onRemind={flow.remind}
-            />
-          </div>
-          <h1 className={paid.heading}>{copy.payPrivately}</h1>
-          <PrivatePaymentCard
-            fromLabel={copy.from}
-            toLabel={copy.to}
-            caption={copy.privatePayment}
-            note={copy.onlyYouSee}
-          />
-        </div>
-      </InvitationChrome>
-    )
   return (
     <InvitationChrome page={page}>
       <div
@@ -414,10 +387,12 @@ function AccountlessRequest({
 
   const result = state.kind === "resolved" ? state.result : undefined
   const refused = state.kind === "problem" && refusesRequester(state.problem)
-  // Signup returns here, where the identity branch hands the request to the send flow.
-  const startSignup = () => {
+  // Signup returns here, where the identity branch hands the request to the send flow. From the
+  // paid page it carries the paid query, so the new account opens Home bare.
+  const startSignup = (fromPaid = false) => {
     setSignup(true)
-    navigate({ pathname, hash }, { replace: true, state: { next: here } })
+    const next = fromPaid ? fromPaidPath(pathname, hash) : here
+    navigate(next, { replace: true, state: { next } })
   }
 
   if (signup) {
@@ -452,7 +427,7 @@ function AccountlessRequest({
             <PrimaryGradientButton
               title={copy.createAccount}
               buttonStyle="dark"
-              onClick={startSignup}
+              onClick={() => startSignup()}
             />
           </div>
           <p className="ww-invite-modal-foot">
@@ -487,13 +462,15 @@ function AccountlessRequest({
           />
           {!signedIn && (
             <div className={paid.foot}>
-              <PrimaryGradientButton title={copy.createAccount} onClick={startSignup} />
+              <PrimaryGradientButton title={copy.createAccount} onClick={() => startSignup(true)} />
               <p className="ww-invite-modal-foot">
                 {copy.alreadyHaveAccount}{" "}
                 <button
                   type="button"
                   className="zkm-btn-reset ww-invite__link"
-                  onClick={() => navigate("/enter", { state: { next: here } })}
+                  onClick={() =>
+                    navigate("/enter", { state: { next: fromPaidPath(pathname, hash) } })
+                  }
                 >
                   {copy.logIn}
                 </button>

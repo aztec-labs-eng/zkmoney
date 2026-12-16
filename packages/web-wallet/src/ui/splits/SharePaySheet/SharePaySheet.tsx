@@ -4,7 +4,7 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { exceedsBalance, NO_SERVICE, serviceStatus } from "@obsidion/front-core"
 import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { useStore } from "@obsidion/front-core/react"
-import { FocusAmount, FocusSheet, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { FocusAmount, FocusSheet, Icon, PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
 import {
   linkShareSavesRequester,
   openSharePayFlow,
@@ -13,6 +13,8 @@ import {
   type ShareLink,
 } from "@obsidion/wallet-features/flows/splits/sharePayFlow"
 import type { LinkShare } from "@obsidion/wallet-features/flows/splits/splitLanding"
+import type { Claim } from "@obsidion/wallet-features/flows/requests/requestLandingTransition"
+import { remindable } from "@obsidion/wallet-features/flows/requests/requestReports"
 import {
   useCurrentOperation,
   useUserFlowActive,
@@ -24,6 +26,7 @@ import { linkSharePaid, sharePayWords } from "@obsidion/wallet-features/splits/s
 import payCopy from "@obsidion/wallet-features/contacts/PayConfirmForm.copy"
 import splitCopy from "@obsidion/wallet-features/splits/SplitScreen/SplitScreen.copy"
 import copy from "@obsidion/wallet-features/splits/SharePaySheet/SharePaySheet.copy"
+import requestCopy from "@obsidion/wallet-features/requests/RequestLandingScreen/RequestLandingScreen.copy"
 import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
 import {
   SponsoredActionNotice,
@@ -83,12 +86,13 @@ export function SharePaySheet(
         {...(props.onAddMoney && { onAddMoney: props.onAddMoney })}
       />
     ) : null
-  const { share, link } = props.linkShare
+  const { share, link, claim } = props.linkShare
   return (
     <ShareSheet
       share={share}
       link={link}
-      fulfilled={linkSharePaid(tagged, [sending, paying], id)}
+      {...(claim && { claim })}
+      fulfilled={!!claim || linkSharePaid(tagged, [sending, paying], id)}
       savesRequester={linkShareSavesRequester(contacts, share.contactTag, link.requesterPin)}
       onClose={props.onClose}
       {...(props.onAddMoney && { onAddMoney: props.onAddMoney })}
@@ -99,6 +103,7 @@ export function SharePaySheet(
 function ShareSheet({
   share,
   link,
+  claim,
   fulfilled,
   savesRequester = false,
   intro,
@@ -107,6 +112,8 @@ function ShareSheet({
 }: {
   share: PayableShare
   link?: ShareLink
+  /** This device said the payer paid it another way. */
+  claim?: Claim
   /** Paid already: `undefined` while that is not known yet. */
   fulfilled: boolean | undefined
   /** The payment adds the requester to the contacts. A link's sheet says so. */
@@ -119,7 +126,15 @@ function ShareSheet({
   const outcome = useProvingOutcome("send")
   const toWallet = useToWallet()
   const flow = useScreenFlow(
-    { share, ...(link && { link }), savesRequester, outcome, close: onClose, toWallet },
+    {
+      share,
+      ...(link && { link }),
+      ...(claim && { claim }),
+      savesRequester,
+      outcome,
+      close: onClose,
+      toWallet,
+    },
     (latest) =>
       openSharePayFlow(
         sharePayFlowDeps(session, resolveAssetConstants(session.network).DAI),
@@ -127,6 +142,12 @@ function ShareSheet({
       ),
   )
   const s = useStore(flow.state)
+  const reminder = useStore(flow.reminder)
+  // An hour after the payer last said they paid another way, they can say it again.
+  const remindDue = useStore(
+    session.page.wallClock,
+    (now) => !!reminder && remindable(reminder.at, now),
+  )
   const balance = useStore(session.balances.view)
   const decimals = useStore(session.mainToken)?.decimals ?? DEFAULT_DECIMALS
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
@@ -196,7 +217,21 @@ function ShareSheet({
             }
           />
           <div className="ww-pay__form">
+            {reminder?.report.kind === "failed" && (
+              <span className="ww-pay__error" role="alert">
+                {errorMessage(reminder.report.error)}
+              </span>
+            )}
             <PrimaryGradientButton title={splitCopy.done} onClick={onClose} />
+            {(remindDue || reminder?.report.kind === "sending") && (
+              <TextLink
+                className={styles.remind}
+                disabled={reminder?.report.kind === "sending"}
+                onClick={flow.remind}
+              >
+                {fmt(requestCopy.remind, { tag: share.contactTag })}
+              </TextLink>
+            )}
           </div>
         </>
       ) : (

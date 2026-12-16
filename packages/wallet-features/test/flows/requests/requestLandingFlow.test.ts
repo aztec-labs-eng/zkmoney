@@ -100,15 +100,16 @@ function signedIn({
   standing = false,
   status = "resolved" as RegistryTagResolution["status"],
   rollupAddress = async () => ROLLUP,
-  claims = createPaidClaims({ db: openDatabase(memoryBackend()) }),
-  reports = { paidAnotherWay: async () => {} } as RequestReports,
+  claims = createPaidClaims({ db: openDatabase(memoryBackend()) }) as Pick<PaidClaims, "get">,
+  fromPaid = false,
 } = {}) {
-  const handedOff: { to: string; state: SignedInHandOff }[] = []
+  const handedOff: { to: string; state?: SignedInHandOff }[] = []
   const flow = openSignedInRequestFlow(
-    { page: landingPage(status), packet, standing, rollupAddress, claims, reports },
+    { page: landingPage(status), packet, standing, rollupAddress, claims },
     () => ({
-      navigate: (to, { state }) => void handedOff.push({ to, state }),
+      navigate: (to, { state }) => void handedOff.push({ to, ...(state && { state }) }),
       link: "/request#fragment",
+      fromPaid,
     }),
   )
   return { flow, handedOff }
@@ -328,33 +329,31 @@ describe("an accountless payer who said they paid", () => {
 })
 
 describe("a signed-in payer's landing", () => {
-  it("opens on the paid page of a payment this device said it made another way", async () => {
+  it("opens the pay sheet on its paid page for a payment this device said it made another way", async () => {
     const claims = createPaidClaims({ db: openDatabase(memoryBackend()) })
     await claims.save({ requestId: packetFor().requestId, method: 2, at: NOW })
     const { flow, handedOff } = signedIn({ claims })
     flow.start(new AbortController().signal)
     await settle()
-    expect(handedOff).toEqual([])
-    expect(flow.state.get()).toEqual({ kind: "paid", claim: { method: 2, at: NOW } })
+    expect(handedOff).toMatchObject([
+      { to: "/", state: { openLinkShare: { claim: { method: 2, at: NOW } } } },
+    ])
   })
 
-  it("says the claim again on Remind from its paid page", async () => {
+  it("opens Home bare right after signing in from the paid page", async () => {
     const claims = createPaidClaims({ db: openDatabase(memoryBackend()) })
-    const { requestId } = packetFor()
-    await claims.save({ requestId, method: 2, at: NOW - REMIND_AFTER_MS })
-    const methods: number[] = []
-    const { flow } = signedIn({
-      claims,
-      reports: { paidAnotherWay: async (_report, method) => void methods.push(method) },
-    })
+    await claims.save({ requestId: packetFor().requestId, method: 2, at: NOW })
+    const { flow, handedOff } = signedIn({ claims, fromPaid: true })
     flow.start(new AbortController().signal)
     await settle()
-    flow.remind()
-    flow.remind()
+    expect(handedOff).toEqual([{ to: "/" }])
+  })
+
+  it("hands an unpaid request to its pay sheet even from the paid page's query", async () => {
+    const { flow, handedOff } = signedIn({ fromPaid: true })
+    flow.start(new AbortController().signal)
     await settle()
-    expect(methods).toEqual([2])
-    expect(flow.state.get()).toEqual({ kind: "paid", claim: { method: 2, at: NOW } })
-    expect(await claims.get(requestId)).toEqual({ requestId, method: 2, at: NOW })
+    expect(handedOff[0]?.state).toHaveProperty("openLinkShare")
   })
 
   it("hands a set amount that passes its checks to its pay sheet over Home", async () => {
