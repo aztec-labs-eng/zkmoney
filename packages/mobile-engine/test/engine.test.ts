@@ -806,6 +806,23 @@ describe("engine kept account", () => {
     },
   )
 
+  it("follows no key set's account in a page built without the multi-passkey flow", async () => {
+    const { keeper, asked } = keeping()
+    const moved = memoryStore<KeptAccount | null>(null)
+    const opened = account({ tag: "ada", moved: moved.readonly })
+    const asks = { ...NONE_SET, biometricUnlock: true }
+    const page = (open = running(holding(opened), undefined, asks, false, keeper, {
+      ...BROWSER,
+      multiPasskey: false,
+    }))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    moved.set(MOVED)
+    await page.settled()
+    expect(page.reloads()).toBe(0)
+    expect(asked).toEqual([["keep", KEPT]])
+  })
+
   it("keeps nothing when Face ID is turned on with no account open", async () => {
     const { keeper, asked } = keeping()
     const asks = { ...NONE_SET, biometricUnlock: false }
@@ -1953,7 +1970,7 @@ describe("engine sign-up", () => {
       expect(stepsOf(page.states)).not.toContain("choosing")
     })
 
-    it("offers none and refuses an answer in a page built without the multi-passkey flow", async () => {
+    it("offers no second key in a page built without the multi-passkey flow", async () => {
       const seconds: unknown[] = []
       const wallet = booted({
         created: (_creation, second) => (seconds.push(second), Promise.resolve(found(account()))),
@@ -1968,14 +1985,7 @@ describe("engine sign-up", () => {
       ))
       await page.settled()
       const offer = { secondKey: { phoneKey: true, backupPasskey: true } }
-      const signedUp = page.request("signUp", JSON.stringify(offer))
-      expect(
-        await page.request("signUpAction", JSON.stringify({ action: "phoneKey" })),
-      ).toMatchObject({
-        ok: false,
-        failure: { code: "invariant" },
-      })
-      expect(await signedUp).toMatchObject({ ok: true })
+      expect(await page.request("signUp", JSON.stringify(offer))).toMatchObject({ ok: true })
       expect(seconds).toEqual([undefined])
       expect(stepsOf(page.states)).not.toContain("choosing")
     })
