@@ -121,17 +121,22 @@ describe("card session", () => {
     expect(bind.authPubKey).toBe(authPubKey)
     expect(bind.epoch).toBe(3)
     // The fake passkey signs the challenge as its signature, so it shows what was asked of it.
+    // The Card System's layout: the salt's hex text as UTF-8, and the epoch as an 8-byte big-endian nonce.
+    const nonce = new Uint8Array(8)
+    new DataView(nonce.buffer).setBigUint64(0, 3n)
+    const digest = bindDigest({
+      account: ACCOUNT,
+      authPubKey,
+      serverSalt: new TextEncoder().encode(bytesToHex(SALT)),
+      nonce,
+    })
     expect(bind.passkey.signature).toBe(
-      bytesToHex(
-        bindDigest({
-          account: ACCOUNT,
-          authPubKey,
-          serverSalt: SALT,
-          nonce: new Uint8Array(16).fill(4),
-        }),
-      ),
+      btoa(String.fromCharCode(...digest))
+        .replace(/\+/g, "-")
+        .replace(/\//g, "_")
+        .replace(/=+$/, ""),
     )
-    expect(bind.nonce).toBe("04".repeat(16))
+    expect(bind.nonce).toBe(bytesToHex(nonce))
     expect(s.auth.get()).toEqual({ status: "ready" })
     // The next signed call carries a header.
     await s.api().config()
