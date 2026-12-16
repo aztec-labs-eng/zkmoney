@@ -249,7 +249,7 @@ export function SettingsScreen() {
         />
       </Section>
 
-      <Section title={copy.paymentRequests} badge={copy.newBadge}>
+      <Section title={copy.paymentRequests}>
         <MenuListRow
           icon="contacts-line"
           title={copy.nonContact.title}

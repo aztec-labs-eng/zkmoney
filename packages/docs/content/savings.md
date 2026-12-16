@@ -88,7 +88,8 @@ treasury holdings, and Sky's governance sets the rate. zk.money takes nothing fr
    [User Risks](https://docs.sky.money/legal/skybase-international/user-risks) for the Sky
    Savings Rate, or Morpho's [Terms of Use](https://morpho.org/terms-of-use) and
    [Risks](https://docs.morpho.org/learn/resources/risks/) for Steakhouse Prime. Tick the box to
-   confirm you have read them. The sheet asks on every move into Savings.
+   confirm you have read them. The sheet asks on your first move into each vault on this device,
+   and again when the vault's terms change.
 4. **Confirm with your passkey.** Keep the tab open until the move is sent. After that the move runs
    on its own, and the activity list shows where it stands.
 

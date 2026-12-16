@@ -46,6 +46,14 @@ export function matches(item: ActivityItem, filter: ActivityFilter): boolean {
 }
 
 /**
+ * Whether `item` is a request link this account made that is still open, with no payment to it seen
+ * yet, so the account can cancel it.
+ */
+export function openRequestLink(item: ActivityItem): boolean {
+  return item.kind === "request" && item.link && !item.paid && !item.detected
+}
+
+/**
  * Whether `item` is a paylink this account made that is still open: whoever holds its link can
  * claim it, or the account can take it back.
  */
