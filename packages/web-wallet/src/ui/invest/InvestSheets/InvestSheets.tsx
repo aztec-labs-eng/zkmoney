@@ -39,11 +39,11 @@ export function useInvestActions(openMigrationDialog: () => void) {
   // An account still claiming its name, or one that owes its registration, deposits on the page
   // that carries that step.
   const settled = state.named && !state.claimPending && !state.depositOwed
-  const trade = (line: InvestLineFigures, side: TradeSide) =>
-    session.investTradeQuote && line.asset.trade
-      ? () => guard("trade", () => setSheets({ trading: { asset: line.asset.id, side } }))
-      : undefined
   return {
+    /** Whether the session quotes trades of `line`'s asset. */
+    tradable: (line: InvestLineFigures) => !!session.investTradeQuote && !!line.asset.trade,
+    trade: (line: InvestLineFigures, side: TradeSide) => () =>
+      guard("trade", () => setSheets({ trading: { asset: line.asset.id, side } })),
     sheets,
     close: () => setSheets({}),
     deposit: (line: InvestLineFigures | undefined) =>
@@ -53,9 +53,6 @@ export function useInvestActions(openMigrationDialog: () => void) {
               settled ? setSheets({ depositing: line.asset.id }) : navigate(DEPOSIT_PATH),
             )
         : undefined,
-    buy: (line: InvestLineFigures | undefined) =>
-      line && !line.delisted ? trade(line, "buy") : undefined,
-    sell: (line: InvestLineFigures | undefined) => (line?.units ? trade(line, "sell") : undefined),
     withdraw: (line: InvestLineFigures | undefined) =>
       line?.units
         ? () => guard("withdraw", () => setSheets({ withdrawing: line.asset.id }))

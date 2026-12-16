@@ -98,20 +98,29 @@ export interface AssetPage {
    * shows why. `none` leaves it out.
    */
   withdraw: "on" | "off" | "none"
+  /** Buy shows while the asset trades and is listed. */
+  buy: boolean
+  /** Sell shows while the asset trades and some is held. */
+  sell: boolean
   /** A deposit on its way: when it arrives, ms epoch, or undefined to say only that it is coming. */
   arriving: { at: number | undefined } | undefined
 }
 
-/** The holding card of an asset `line`'s page, from what is arriving, the day's change and the clock. */
+/**
+ * The holding card of an asset `line`'s page, from what is arriving, the day's change and the clock.
+ * `tradable`: the session quotes trades and the profile names one for the asset.
+ */
 export function selectAssetPage({
   line,
+  tradable,
   hidden,
   arriving,
   change,
   grid,
   now,
 }: {
-  line: Pick<InvestLineFigures, "units" | "value">
+  line: Pick<InvestLineFigures, "units" | "value" | "delisted">
+  tradable: boolean
   hidden: boolean
   arriving: AssetArriving | undefined
   change: QueryState<number> | undefined
@@ -131,6 +140,8 @@ export function selectAssetPage({
         ? worthMove(value, change.value)
         : undefined,
     withdraw: held ? "on" : waiting ? "off" : "none",
+    buy: tradable && !line.delisted,
+    sell: tradable && held,
     arriving: arriving && { at: arrivalAhead(grid, arriving.since, now) },
   }
 }

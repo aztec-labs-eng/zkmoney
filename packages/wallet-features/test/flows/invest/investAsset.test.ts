@@ -83,6 +83,7 @@ describe("selectAssetPage", () => {
   const page = (over: Partial<Parameters<typeof selectAssetPage>[0]> = {}) =>
     selectAssetPage({
       line: { units: E18 / 2n, value: 1_712n * E18 },
+      tradable: true,
       hidden: false,
       arriving: undefined,
       change: ready(121),
@@ -128,6 +129,14 @@ describe("selectAssetPage", () => {
       { withdraw: "none" },
     ],
     ["unread", { line: {} }, { figure: undefined, units: undefined, withdraw: "none" }],
+    ["held and tradable: Buy and Sell", {}, { buy: true, sell: true }],
+    ["none held: Buy, no Sell", { line: { units: 0n, value: 0n } }, { buy: true, sell: false }],
+    [
+      "delisted: Sell, no Buy",
+      { line: { units: E18, value: 5n, delisted: true as const } },
+      { buy: false, sell: true },
+    ],
+    ["not tradable: neither", { tradable: false }, { buy: false, sell: false }],
   ])("%s", (_, over, expected) => {
     expect(page(over)).toMatchObject(expected)
   })
