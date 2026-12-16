@@ -47,6 +47,7 @@ import {
   txRow,
 } from "@obsidion/wallet-features/flows/activity/activityRows"
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
+import { depositUnit, type AssetUnits } from "@obsidion/wallet-features/flows/token/assetUnits"
 import type { ActivityItem, Counterparty, EngineActivity, EngineChats } from "../protocol"
 import { chatLines, chatPeople } from "./chats"
 import { recordDecimals } from "./deposits"
@@ -83,6 +84,8 @@ export interface ActivityDeps {
   savings: ReadonlyStore<SavingsFeedContext>
   /** The rollup's timing, which counts down a Savings move's time left. */
   moveTiming: ReadonlyStore<QueryState<SavingsMoveTiming>>
+  /** The investing assets' symbols, which an investing asset's deposit counts in. */
+  units: ReadonlyStore<AssetUnits | undefined>
 }
 
 export interface AccountActivity {
@@ -145,8 +148,8 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
     deps.ensName,
   )
   const read = derived(
-    [selected, names, deps.moveTiming, deps.clock] as const,
-    (selection, ensNames, timing, now) => {
+    [selected, names, deps.moveTiming, deps.clock, deps.units] as const,
+    (selection, ensNames, timing, now, units) => {
       const { sources, rows, feed, savings } = selection
       const items = activityItems(
         feed.items,
@@ -157,6 +160,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         savings.holdingPrices,
         { readsFills: deps.readsFills, names: ensNames },
         { ...(timing.status === "ready" && { timing: timing.value }), now },
+        units,
       )
       return { ...selection, items, ensNames }
     },
@@ -326,6 +330,8 @@ export function activityItems(
   wallets: { readsFills: boolean; names: WalletNames } = { readsFills: false, names: {} },
   /** What a Savings move's time left is counted from. */
   moves: Omit<MoveRowContext, "webWallet"> = {},
+  /** The investing assets' symbols: an investing asset's deposit reads in its own units. */
+  units?: AssetUnits,
 ): ActivityItem[] {
   const listed = items.flatMap((item): ActivityItem[] => {
     const base = { id: item.id, ts: item.ts, direction: item.direction, pending: item.pending }
@@ -373,7 +379,7 @@ export function activityItems(
       }
       case "deposit": {
         const { record, tag } = item
-        const row = depositRow(item, recordDecimals(record))
+        const row = depositRow(item, recordDecimals(record), depositUnit(units, record))
         const from = depositWallet(item, wallets.readsFills)
         return [
           {

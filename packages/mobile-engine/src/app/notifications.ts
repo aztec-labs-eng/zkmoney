@@ -14,6 +14,7 @@ import {
   selectBellList,
 } from "@obsidion/wallet-features/flows/notifications/bellFlow"
 import { notificationText } from "@obsidion/wallet-features/flows/notifications/notificationText"
+import type { AssetUnits } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { operationIdOf } from "@obsidion/wallet-features/operations/operationEntries"
 import type {
   EngineNotifications,
@@ -32,11 +33,12 @@ export interface AccountNotifications {
 /**
  * An entry's words, as the web's bell says them. A deposit or a withdrawal on its way leads with its
  * figure, which here takes the sign of the way its money moves the balance, as every figure the app
- * shows on its own does (Théo, 2026-12-04). A Savings move and an upgrade keep the web's words.
+ * shows on its own does (Théo, 2026-12-04). A Savings move and an upgrade keep the web's words. An
+ * investing asset's deposit or withdrawal reads in the asset's `units`.
  */
-function wordsOf(entry: NotificationEntry) {
+function wordsOf(entry: NotificationEntry, units?: AssetUnits) {
   // The page bridges no chain in, so no entry names an origin chain.
-  const words = notificationText(entry)
+  const words = notificationText(entry, undefined, undefined, units)
   const { about } = entry
   if (about.kind !== "bridgeLive" || about.migration) return words
   const { item } = about
@@ -85,11 +87,11 @@ function opensOf(target: NotificationEntry["target"]): NotificationOpens | undef
 }
 
 /** An entry as the app lists it. */
-export function notificationItem(entry: NotificationEntry): NotificationItem {
+export function notificationItem(entry: NotificationEntry, units?: AssetUnits): NotificationItem {
   const opens = opensOf(entry.target)
   return {
     id: entry.id,
-    ...wordsOf(entry),
+    ...wordsOf(entry, units),
     ts: entry.timestampMs,
     severity: entry.severity,
     icon: entry.icon,
@@ -101,13 +103,14 @@ export function notificationItem(entry: NotificationEntry): NotificationItem {
 
 /**
  * `asks`: the open requests the account's contacts sent it, newest first. `asked`: the ids of every
- * open request sent to it, once read.
+ * open request sent to it, once read. `units`: the investing assets' symbols.
  */
 export function openNotifications(
   session: Pick<Session, "bell" | "notifications" | "operations" | "db">,
   clock: Pick<Page, "now" | "seconds">,
   asks: ReadonlyStore<readonly ContactAsk[]>,
   asked: ReadonlyStore<readonly string[] | undefined>,
+  units: ReadonlyStore<AssetUnits | undefined>,
 ): AccountNotifications {
   const shown = memoryStore(false)
   const flow = openBellFlow({ session, open: shown.readonly, clock }, () => ({ held: false }))
@@ -130,9 +133,11 @@ export function openNotifications(
     else void bestEffort("unknown", session.notifications.markRead([id]))
   }
   const list = derived(
-    [session.bell, requests.list] as const,
-    (bell, requests): EngineNotifications => ({
-      items: selectBellList(bell).entries.filter(listedInBell).map(notificationItem),
+    [session.bell, requests.list, units] as const,
+    (bell, requests, assetUnits): EngineNotifications => ({
+      items: selectBellList(bell)
+        .entries.filter(listedInBell)
+        .map((entry) => notificationItem(entry, assetUnits)),
       requests,
     }),
     (a, b) => JSON.stringify(a) === JSON.stringify(b),

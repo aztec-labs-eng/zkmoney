@@ -1,6 +1,6 @@
 /**
- * What the mobile app's activity rows and detail sheets say about a feed item, by the web wallet's
- * rules in `ui/parts/activityView.ts`, until the web moves onto it.
+ * What the mobile app's activity rows and detail sheets say about a feed item. The web wallet takes
+ * its deposit figures from here. The rest follows the web's rules in `ui/parts/activityView.ts`.
  */
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS, PaylinkActionEnum } from "@obsidion/core/constants"
@@ -30,7 +30,7 @@ import { DEPOSIT_PHASE_COPY } from "../../depositPhase"
 import { PAYLINK_ROW_STATUS, PAYLINK_ROW_TITLE } from "../../paylink/paylinkRow"
 import { fmt } from "../../fmt"
 import { truncateMiddle } from "../../truncateMiddle"
-import { usdFigure } from "../../format"
+import { assetFigure, usdFigure } from "../../format"
 import { usdCents } from "../../money"
 
 export const DETECTING_AMOUNT = copy.amount.detecting
@@ -88,16 +88,23 @@ export interface ActivityRow {
 }
 
 /**
- * A deposit's gross: ETH sent by mistake in ETH, the stables in dollars. The detail sheet shows
- * every ETH digit; a row trims them, or a long figure squeezes out the row's label.
+ * A deposit's gross: ETH sent by mistake in ETH, an investing asset in its `unit`, the stables in
+ * dollars. The detail sheet shows every digit of a coin; a row trims them, or a long figure
+ * squeezes out the row's label.
  */
 export function depositGrossFigure(
   record: SipaDeposit,
   precision: "full" | "row" = "full",
   /** The row token's, which the record's amounts are in. */
-  decimals?: number,
+  decimals: number = DEFAULT_DECIMALS,
+  /** The symbol the row token counts in, when it is an investing asset's. */
+  unit?: string,
 ): string {
-  const { grossDisplay } = depositAmounts(record, decimals)
+  const { grossAtomic, grossDisplay } = depositAmounts(record, decimals)
+  if (unit)
+    return precision === "row"
+      ? assetFigure(grossAtomic, decimals, unit)
+      : `${grossDisplay} ${unit}`
   if (!isNativeEth(record.tokenAddress)) return usdFigure(grossDisplay)
   return `${precision === "row" ? tokenAmount(grossDisplay) : grossDisplay} ETH`
 }
@@ -112,14 +119,18 @@ export function depositRowAmount(
   record: SipaDeposit,
   exitable: boolean,
   /** The row token's, which the record's amounts are in. */
-  decimals?: number,
+  decimals: number = DEFAULT_DECIMALS,
+  /** The symbol the row token counts in, when it is an investing asset's. */
+  unit?: string,
 ): string {
   const amounts = depositAmounts(record, decimals)
-  const gross = depositGrossFigure(record, "row", decimals)
+  const gross = depositGrossFigure(record, "row", decimals, unit)
   if (neverCreditsL2(record.phase)) return gross
   // An exact net needs a stored fee or a stored net; crediting a record with neither hands the user the fee.
   if ((amounts.feeKnown || record.netAmount != null) && amounts.netAtomic > 0n)
-    return `+${usdFigure(formatUnits(amounts.netAtomic, decimals ?? DEFAULT_DECIMALS))}`
+    return `+${
+      unit ? assetFigure(amounts.netAtomic, decimals, unit) : usdFigure(amounts.netDisplay)
+    }`
   // A gross of zero on a phase still headed for L2 means the L1 amount is not read yet, never a real zero.
   return exitable || amounts.grossAtomic > 0n ? gross : DETECTING_AMOUNT
 }
@@ -133,8 +144,11 @@ export const depositRowStatusLabel = (record: SipaDeposit): string | undefined =
 
 type DepositItem = Extract<FeedItem, { kind: "deposit" }>
 
-/** A deposit row's figure and badge. `decimals`: the row token's, which its amounts are in. */
-export function depositRow(item: DepositItem, decimals?: number) {
+/**
+ * A deposit row's figure and badge. `decimals`: the row token's, which its amounts are in. `unit`:
+ * the symbol it counts in, when it is an investing asset's.
+ */
+export function depositRow(item: DepositItem, decimals?: number, unit?: string) {
   const { arriving, record } = item
   if (arriving)
     return {
@@ -145,7 +159,7 @@ export function depositRow(item: DepositItem, decimals?: number) {
       statusLabel: copy.status.pending,
     }
   return {
-    amount: depositRowAmount(record, !!item.offer, decimals),
+    amount: depositRowAmount(record, !!item.offer, decimals, unit),
     statusLabel: depositRowStatusLabel(record),
   }
 }

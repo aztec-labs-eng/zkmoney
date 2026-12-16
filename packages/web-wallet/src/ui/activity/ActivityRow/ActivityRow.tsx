@@ -45,8 +45,8 @@ import { useL1Links } from "../../parts/detailRows"
 import { rowTimestamp, shortL1Addr, tokenFigure, usdFigure } from "../../parts/format"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { ChainIcon } from "../../parts/ChainIcon/ChainIcon"
+import { depositRowAmount } from "@obsidion/wallet-features/flows/activity/activityRows"
 import {
-  depositRowAmount,
   depositRowStatusLabel,
   requestAmountText,
   rowView,

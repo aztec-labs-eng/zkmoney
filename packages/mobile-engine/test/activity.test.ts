@@ -21,6 +21,8 @@ import copy from "@obsidion/wallet-features/activity/activityRow.copy"
 import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
 import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
 import { DETECTING_AMOUNT } from "@obsidion/wallet-features/flows/activity/activityRows"
+import type { AssetUnits } from "@obsidion/wallet-features/flows/token/assetUnits"
+import { assetFigure } from "@obsidion/wallet-features/format"
 import { encodeLinkFragment, LinkKind } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import { activityItems, openActivity } from "../src/app/activity"
@@ -35,6 +37,7 @@ const ZERO = `0x${"00".repeat(32)}`
 const ZERO_L1 = `0x${"00".repeat(20)}` as const
 const DAI = 10n ** 18n
 const url = (hash: string) => `https://explorer.test/tx-effects/${hash}`
+const NO_UNITS = memoryStore<AssetUnits | undefined>(undefined).readonly
 
 /** ENS primary names by lowercase address, each read already; the rest have none. */
 const ens =
@@ -604,6 +607,7 @@ describe("openActivity", () => {
       tag?: string
       registrations?: RegistrationRef[]
       names?: Record<string, string>
+      units?: AssetUnits
     } = {},
   ) => {
     const chainClock = memoryStore<ChainTime | undefined>(undefined)
@@ -623,6 +627,7 @@ describe("openActivity", () => {
       clock: memoryStore(1).readonly,
       savings: memoryStore({}).readonly,
       moveTiming: UNTIMED,
+      units: memoryStore(account.units).readonly,
     })
     return { activity, chainClock }
   }
@@ -700,6 +705,25 @@ describe("openActivity", () => {
     expect(linkItem(activity)).toMatchObject({
       url: `https://wallet.test/link#${encodeLinkFragment(LinkKind.Paylink, seed)}`,
     })
+  })
+
+  it("reads an investing asset's deposit in the asset's units, never as dollars", () => {
+    const WETH = `0x${"c0".repeat(20)}` as const
+    const netAtomic = 4999n * 10n ** 14n
+    const record = {
+      sipaAddress: "0x5e",
+      phase: "claimed",
+      amountAtomic: (5n * 10n ** 17n).toString(),
+      netAmount: netAtomic.toString(),
+      fee: (10n ** 14n).toString(),
+      rowToken: WETH,
+      startTime: (nowSec - 60) * 1000,
+    } as Partial<SipaDeposit> as SipaDeposit
+    const { activity } = opened([], [], { deposits: [record], units: new Map([[WETH, "ETH"]]) })
+    const off = activity.list.subscribe(() => {})
+    const [row] = activity.list.get().items
+    off()
+    expect(row.amount).toBe(`+${assetFigure(netAtomic, 18, "ETH")}`)
   })
 
   it("lists a deposit that bought the account's tag as the web does, as one row of what landed", () => {
@@ -780,6 +804,7 @@ describe("openActivity", () => {
       clock: memoryStore(nowSec * 1000).readonly,
       savings: memoryStore({}).readonly,
       moveTiming: UNTIMED,
+      units: NO_UNITS,
     })
     const off = activity.chats.subscribe(() => {})
     expect(activity.chats.get().nonContact).toEqual([])
@@ -821,6 +846,7 @@ describe("openActivity", () => {
       clock: memoryStore(nowSec * 1000).readonly,
       savings: memoryStore({}).readonly,
       moveTiming: UNTIMED,
+      units: NO_UNITS,
     })
     const off = activity.asks.subscribe(() => {})
     expect(activity.asks.get()).toEqual([])

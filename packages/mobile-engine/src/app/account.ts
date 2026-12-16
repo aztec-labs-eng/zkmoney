@@ -46,6 +46,7 @@ import {
 import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import { shortRequestLink } from "@obsidion/wallet-features/flows/requests/shortRequestLink"
+import { selectAssetUnits } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { openActivity } from "./activity"
 import { investChart, investMarket, openInvest } from "./invest"
 import { openSavings, savingsFeedContext, unlistedHoldings } from "./savings"
@@ -291,6 +292,9 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       derived([session.balances.view], (view) => view.readAt),
       ctx.page.config.holdings,
     )
+    const units = derived([ctx.page.chain.spotHoldings], (assets) =>
+      selectAssetUnits(assets, ctx.page.config.investCopy),
+    )
     const activity = openActivity({
       // Every row, where the Session's own feed lists Home's newest.
       feed: feedSources(session.feedBase, session.accountSync.transactions),
@@ -309,6 +313,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       chainClock: ctx.page.chainClock,
       savings: savingsFeed,
       moveTiming,
+      units,
     })
     const savings = openSavings(
       session.milestones,
@@ -340,7 +345,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       resolveFresh: (tag) => chain.resolveTag(tag, { fresh: true, signIn: false }),
     })
 
-    const notifications = openNotifications(session, ctx.page, activity.asks, activity.asked)
+    const notifications = openNotifications(session, ctx.page, activity.asks, activity.asked, units)
     const payout: PayoutReads = {
       arrival: (recipient, amountAtomic, coin) =>
         arrivalCommit(ctx.page.swapQuote, recipient, amountAtomic, coin),

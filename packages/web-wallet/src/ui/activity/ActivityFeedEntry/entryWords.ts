@@ -35,8 +35,8 @@ import {
 import { BRIDGE_IN_LABEL, phaseLabel } from "../ActivityRow/ActivityRow"
 import type { ActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 import rowCopy from "../../parts/ActivityRow.copy"
+import { depositRowAmount } from "@obsidion/wallet-features/flows/activity/activityRows"
 import {
-  depositRowAmount,
   depositRowStatusLabel,
   requestAmountText,
   rowView,

@@ -2,17 +2,13 @@
  * What the activity rows and their detail sheets say about a feed item: words from the row copy,
  * dollars from base units.
  */
-import { formatUnits } from "viem"
-import { DEFAULT_DECIMALS, PaylinkActionEnum } from "@obsidion/core/constants"
+import { PaylinkActionEnum } from "@obsidion/core/constants"
 import type { StatusLabel } from "@obsidion/web-ds"
 import {
   depositFunder,
-  depositAmounts,
   failureReason,
   FUNDING_STATUS,
-  isNativeEth,
   isZeroAddress,
-  neverCreditsL2,
   shownSipaPhase,
   upgradeRunStep,
   validateAddress,
@@ -34,8 +30,7 @@ import { upgradeStepLabel } from "@obsidion/wallet-features/migration/upgradeSte
 import { PAYLINK_ROW_STATUS, PAYLINK_ROW_TITLE } from "@obsidion/wallet-features/paylink/paylinkRow"
 import { fmt } from "../../lib/fmt"
 import copy from "./ActivityRow.copy"
-import { rowTimestamp, tokenAmount, usdFigure } from "./format"
-import { assetFigure } from "@obsidion/wallet-features/format"
+import { rowTimestamp } from "./format"
 import { usdCents } from "@obsidion/wallet-features/money"
 import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
 
@@ -127,54 +122,6 @@ export function depositHeadline(
     title: record.walletName?.trim() || undefined,
     address: depositAttribution(record, readsFills).funder,
   }
-}
-
-/**
- * A deposit's gross: ETH sent by mistake in ETH, an investing asset in its `unit`, the stables in
- * dollars. The detail sheet shows every digit of a coin; a row trims them, or a long figure
- * squeezes out the row's label.
- */
-export function depositGrossFigure(
-  record: SipaDeposit,
-  precision: "full" | "row" = "full",
-  /** The row token's, which the record's amounts are in. */
-  decimals?: number,
-  /** The symbol the row token counts in, when it is an investing asset's. */
-  unit?: string,
-): string {
-  const { grossAtomic, grossDisplay } = depositAmounts(record, decimals)
-  if (unit)
-    return precision === "row"
-      ? assetFigure(grossAtomic, decimals ?? DEFAULT_DECIMALS, unit)
-      : `${grossDisplay} ${unit}`
-  if (!isNativeEth(record.tokenAddress)) return usdFigure(grossDisplay)
-  return `${precision === "row" ? tokenAmount(grossDisplay) : grossDisplay} ETH`
-}
-
-/**
- * The figure a deposit shows in the feed. The leading "+" is what renders an amount as a credit, so
- * only a deposit whose net is on its way into the L2 balance carries one — the rest show the whole
- * sum that sits at (or left) the deposit address, unsigned. `exitable` records show that gross for
- * want of a net.
- */
-export function depositRowAmount(
-  record: SipaDeposit,
-  exitable: boolean,
-  /** The row token's, which the record's amounts are in. */
-  decimals?: number,
-  /** The symbol the row token counts in, when it is an investing asset's. */
-  unit?: string,
-): string {
-  const amounts = depositAmounts(record, decimals)
-  const gross = depositGrossFigure(record, "row", decimals, unit)
-  if (neverCreditsL2(record.phase)) return gross
-  // An exact net needs a stored fee or a stored net; crediting a record with neither hands the user the fee.
-  if ((amounts.feeKnown || record.netAmount != null) && amounts.netAtomic > 0n)
-    return unit
-      ? `+${assetFigure(amounts.netAtomic, decimals ?? DEFAULT_DECIMALS, unit)}`
-      : `+${usdFigure(formatUnits(amounts.netAtomic, decimals ?? DEFAULT_DECIMALS))}`
-  // A gross of zero on a phase still headed for L2 means the L1 amount is not read yet, never a real zero.
-  return exitable || amounts.grossAtomic > 0n ? gross : DETECTING_AMOUNT
 }
 
 /**
