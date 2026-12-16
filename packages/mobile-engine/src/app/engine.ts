@@ -214,6 +214,11 @@ export interface EngineDeps {
   ceremony: PasskeyCeremony | undefined
   /** A new passkey for `name` over `ceremony`, under the build's domain (`passkeyCreation.ts`). */
   createPasskey(ceremony: PasskeyCeremony, name: string): Promise<PasskeyCreation>
+  /**
+   * The build offers the multi-passkey flow. Without it a sign-up offers no second key, as in a
+   * page built for production's passkeys (`config.ts`).
+   */
+  multiPasskey?: boolean
   /** The app's phone key, which a sign-up may add as its second key. A plain browser has none. */
   phoneKey?: PhoneKeyHost
   /** The phone's settings, kept apart from the data a sign-out deletes. */
@@ -1025,7 +1030,8 @@ export function createEngine(deps: EngineDeps): Engine {
       return null
     },
     createPasskey: ({ name }) => createPasskey(deps.ceremony, name),
-    signUp: (params) => signUp(deps.ceremony, params?.secondKey === true),
+    signUp: (params) =>
+      signUp(deps.ceremony, deps.multiPasskey === true && params?.secondKey === true),
     async signUpAction(choice) {
       const waiting = choosing
       if (!waiting) throw new WalletError("invariant", "no sign-up waits for a second key")
