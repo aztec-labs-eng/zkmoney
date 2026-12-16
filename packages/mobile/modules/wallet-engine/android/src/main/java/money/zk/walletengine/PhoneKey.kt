@@ -151,9 +151,9 @@ internal class PhoneKey(private val context: Context, private val slot: PhoneKey
 
   /**
    * Makes a phone key in the slot, in place of the slot's earlier key, behind one sheet for a
-   * strong fingerprint or face that also seals the secret: the page makes one only for an account
-   * that lists none of the slot's. The empty slot takes no new key. Null when the sheet was closed,
-   * which leaves the earlier key as it was. A failure leaves no part of the new key.
+   * strong fingerprint or face that also seals the secret. The empty slot takes no new key. Null
+   * when the sheet was closed, which leaves the earlier key as it was. A failure leaves no part of
+   * the new key.
    */
   suspend fun make(
     activity: FragmentActivity,
