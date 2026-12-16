@@ -322,7 +322,7 @@
   .savings__panel {
     gap: 0;
     width: min(100% - 80px, var(--content) + 160px);
-    min-height: 720px;
+    height: 720px;
     margin-inline: auto;
     padding: 72px clamp(40px, (100% - var(--content)) / 2 - 40px, 80px) 0;
     border-radius: 40px;

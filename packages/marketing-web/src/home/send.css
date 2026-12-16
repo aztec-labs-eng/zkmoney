@@ -488,13 +488,36 @@
 
 @media (min-width: 900px) {
   .section.send {
-    padding-top: 40px;
-    padding-bottom: clamp(120px, 12.5vw, 180px);
+    padding: 118px 0 180px;
   }
 
+  /* The artboard puts the copy and steps on the left and the 640px scene on the right. */
   .send__inner {
-    gap: 56px;
-    max-width: none;
+    display: grid;
+    grid-template-areas: "copy stage";
+    grid-template-columns: minmax(0, 480fr) minmax(0, 640fr);
+    align-items: start;
+    column-gap: 80px;
+    max-width: 1200px;
+  }
+
+  .send__copy {
+    grid-area: copy;
+    display: flex;
+    flex-direction: column;
+    gap: 40px;
+    min-height: 640px;
+  }
+
+  .send__intro {
+    align-items: flex-start;
+    align-self: start;
+    text-align: left;
+  }
+
+  .send__steps {
+    align-self: end;
+    gap: 0;
   }
 
   .send .send__title {
@@ -503,22 +526,91 @@
     letter-spacing: -0.045em;
   }
 
-  .send__steps {
+  .send__lede {
+    max-width: 460px;
+  }
+
+  .send__step {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 340px));
-    justify-content: center;
-    gap: 40px;
+    grid-template-columns: 2px minmax(0, 1fr);
+    column-gap: 28px;
+  }
+
+  .send__step .send__text {
+    display: none;
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .send__step.is-on .send__text {
+    display: block;
+  }
+
+  .send__head {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .send__bar {
+    grid-column: 1;
+    grid-row: 1 / 3;
+    flex-shrink: 0;
+    width: 2px;
+    height: auto;
+  }
+
+  .send__bar::after {
+    transform: scaleY(0);
+  }
+
+  .send__step.is-on .send__bar::after {
+    transform: none;
+  }
+
+  .send__head {
+    gap: 16px;
+    font-size: 24px;
+    line-height: 30px;
+    letter-spacing: -0.02em;
+  }
+
+  .send__step .send__head {
+    padding-top: 22px;
+  }
+
+  .send__step .send__text {
+    padding-bottom: 22px;
+    padding-left: 56px;
+  }
+
+  .send__step .send__head,
+  .send__step .send__text {
+    border-bottom: 0;
+  }
+
+  .send__step {
+    border-bottom: 1px solid var(--send-rule);
+  }
+
+  .send__step:last-child {
+    border-bottom: 0;
   }
 
   .send__stage {
-    min-height: 620px;
-    padding: 40px;
-    overflow: clip;
+    grid-area: stage;
+    width: 100%;
+    min-height: 0;
+    aspect-ratio: 1;
+    padding: 0;
     border-radius: 40px;
   }
 
   .send__card {
+    position: absolute;
+    top: 50%;
+    left: 50%;
     width: 360px;
+    translate: -50% -50%;
   }
 }
 
