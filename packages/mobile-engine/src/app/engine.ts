@@ -233,6 +233,11 @@ export interface EngineDeps {
     ceremony: PasskeyCeremony,
     request: { name: string; signUpAaguid?: string; where: BackupPlace },
   ): Promise<BackupPasskeyCreation>
+  /**
+   * The build offers the multi-passkey flow. Without it a sign-up offers no second key and the page
+   * refuses the flow's requests, as a page built for production's passkeys does (`config.ts`).
+   */
+  multiPasskey?: boolean
   /** The app's phone key, which a sign-up may add as its second key. A plain browser has none. */
   phoneKey?: PhoneKeyHost
   /** The phone's settings, kept apart from the data a sign-out deletes. */
@@ -896,6 +901,10 @@ export function createEngine(deps: EngineDeps): Engine {
         adding: boolean
       }
     | undefined
+  /** Refuses a request of the multi-passkey flow in a page built without it. */
+  const multiPasskeyOnly = () => {
+    if (!deps.multiPasskey) throw new WalletError("invariant", "the page has no multi-passkey flow")
+  }
   /**
    * Whether this phone may make a phone key: it holds none, or one that signs no more. Another
    * account may list a key that still signs, and the phone keeps one key.
@@ -1128,7 +1137,7 @@ export function createEngine(deps: EngineDeps): Engine {
       return null
     },
     createPasskey: ({ name }) => createPasskey(deps.ceremony, name),
-    signUp: (params) => signUp(deps.ceremony, params?.secondKey),
+    signUp: (params) => signUp(deps.ceremony, deps.multiPasskey ? params?.secondKey : undefined),
     async signUpAction(choice) {
       const waiting = choosing
       if (!waiting) throw new WalletError("invariant", "no sign-up waits for a second key")
@@ -1294,7 +1303,10 @@ export function createEngine(deps: EngineDeps): Engine {
         origin: deps.origin,
       })
     },
-    accountProtection: () => signedIn().protection(),
+    accountProtection: async () => {
+      multiPasskeyOnly()
+      return signedIn().protection()
+    },
     depositTokens: async () => signedIn().deposits.tokens(),
     depositAddress: async ({ token }) => signedIn().deposits.address(token),
   }
