@@ -5,7 +5,6 @@ import { mountMetrics } from "./metrics"
 // Progressive touches only: the page reads and links without JavaScript. The "js" class gates every
 // style that hides something until a script can show it, so it is set here, not in the page head.
 document.documentElement.classList.add("js")
-mountMetrics(document)
 
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches
 
@@ -13,19 +12,42 @@ const nav = document.querySelector<HTMLElement>("[data-nav]")
 const toggle = document.querySelector<HTMLButtonElement>("[data-nav-toggle]")
 const menu = document.querySelector<HTMLElement>("[data-nav-menu]")
 const close = document.querySelector<HTMLButtonElement>("[data-nav-close]")
+const hero = document.querySelector<HTMLElement>(".hero")
+
+// The hero carries its own nav. A compact copy slides in once the hero scrolls away, light over
+// light sections and dark over the night ones, like the prototype.
+const topbar = document.createElement("div")
+topbar.className = "topbar"
+topbar.inert = true
+const topbarBar = nav?.querySelector<HTMLElement>(".nav__bar")?.cloneNode(true) as
+  | HTMLElement
+  | undefined
+if (topbarBar) {
+  topbar.append(topbarBar)
+  document.body.append(topbar)
+}
+const topToggle = topbar.querySelector<HTMLButtonElement>("[data-nav-toggle]")
+const toggles = [toggle, topToggle].filter(Boolean) as HTMLButtonElement[]
+
+mountMetrics(document)
 
 // The phone menu covers the page, so the page behind it stops scrolling while it is open.
+let lastToggle = toggle
 function setMenu(open: boolean) {
   if (!nav || !toggle || !menu || open === !menu.hidden) return
   menu.hidden = !open
   nav.classList.toggle("nav--open", open)
   document.documentElement.classList.toggle("menu-open", open)
-  toggle.setAttribute("aria-expanded", String(open))
+  for (const t of toggles) t.setAttribute("aria-expanded", String(open))
   if (open) close?.focus()
-  else toggle.focus()
+  else lastToggle?.focus()
 }
 
-toggle?.addEventListener("click", () => setMenu(true))
+for (const t of toggles)
+  t.addEventListener("click", () => {
+    lastToggle = t
+    setMenu(true)
+  })
 close?.addEventListener("click", () => setMenu(false))
 menu?.querySelectorAll("a").forEach((a) => a.addEventListener("click", () => setMenu(false)))
 document.addEventListener("keydown", (e) => {
@@ -35,10 +57,27 @@ window.matchMedia("(min-width: 900px)").addEventListener("change", (e) => {
   if (e.matches) setMenu(false)
 })
 
-// Darker nav once the page scrolls under it.
-const onScroll = () => nav?.classList.toggle("nav--scrolled", window.scrollY > 24)
-onScroll()
-window.addEventListener("scroll", onScroll, { passive: true })
+const darkSections = [".hero", ".oxide", ".closing"]
+  .map((s) => document.querySelector<HTMLElement>(s))
+  .filter(Boolean) as HTMLElement[]
+let topbarOn = false
+function syncTopbar() {
+  const show = window.scrollY > (hero?.offsetHeight ?? 640) * 0.6
+  if (show !== topbarOn) {
+    topbarOn = show
+    topbar.classList.toggle("is-on", show)
+    topbar.inert = !show
+  }
+  const y = 36
+  const dark = darkSections.some((el) => {
+    const r = el.getBoundingClientRect()
+    return r.top <= y && r.bottom >= y
+  })
+  topbar.classList.toggle("is-dark", dark)
+}
+syncTopbar()
+window.addEventListener("scroll", syncTopbar, { passive: true })
+window.addEventListener("resize", syncTopbar)
 
 const pending = new Set(document.querySelectorAll<HTMLElement>(".reveal"))
 
