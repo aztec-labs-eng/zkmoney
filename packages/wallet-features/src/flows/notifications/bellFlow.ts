@@ -1,6 +1,7 @@
 /**
  * A bell's flow: its toasts, one at a time on the page clock and none while held, the read marks a closing panel
- * leaves, and the list's commands. A bell for a page that is not the wallet reads its scope from
+ * leaves, and the list's commands. A panel closed by opening one of its entries marks only that
+ * one read, so the bell keeps its dot while others are new. A bell for a page that is not the wallet reads its scope from
  * the latest render, and lists again when the scope's key changes.
  */
 import {
@@ -85,6 +86,8 @@ export function openBellFlow({ session, open, clock }: BellDeps, latest: () => B
     held: latest().held,
   })
   const dispatch = (event: ToastsEvent) => state.set(toastsTransition(state.get(), event))
+  /** An entry was opened from the open panel: the close that follows leaves the rest unread. */
+  let openedFromPanel = false
   const list = () => selectBellList(bell.get(), latest().scope)
   const relist = () => {
     const { entries, state: rows, stamped } = list()
@@ -127,21 +130,12 @@ export function openBellFlow({ session, open, clock }: BellDeps, latest: () => B
      */
     relist,
     dismiss,
-    /**
-     * Opening an entry: an operation's is marked read, and so are the old-version funds row and a
-     * waiting upgrade's, which stay while those do, and a contact's request, which stays to say
-     * once it is paid. Any other is cleared.
-     */
+    /** Opening an entry marks it read; it stays listed until cleared. */
     opened(entry: NotificationEntry) {
+      if (open.get()) openedFromPanel = true
       const operationId = operationIdOf(entry.id)
       if (operationId) read(operationId)
-      else if (
-        entry.target.type === "migration.residuals" ||
-        entry.target.type === "migration.run" ||
-        entry.target.type === "request.pay"
-      )
-        void bestEffort("unknown", notifications.markRead([entry.id]))
-      else if (!entry.pending) void bestEffort("unknown", notifications.dismiss([entry.id]))
+      else void bestEffort("unknown", notifications.markRead([entry.id]))
     },
     /** Running operations and live rows stay: their work has not ended. */
     clearAll() {
@@ -175,9 +169,10 @@ export function openBellFlow({ session, open, clock }: BellDeps, latest: () => B
         state.subscribe(arm),
         bell.subscribe(relist),
         operations.view.subscribe(relist),
-        // Every close, from the bell, the panel or the shell, marks what the list showed read.
+        // Every other close, from the bell, the panel or the shell, marks what the list showed read.
         open.subscribe(() => {
-          if (wasOpen && !open.get()) markAllRead()
+          if (wasOpen && !open.get() && !openedFromPanel) markAllRead()
+          if (!open.get()) openedFromPanel = false
           wasOpen = open.get()
           relist()
         }),

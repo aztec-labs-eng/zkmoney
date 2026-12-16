@@ -47,12 +47,15 @@ function received(
     claims,
   )
 }
-const from = (who: string, amount = "$5") => fmt(copy.receive.description, { amount, from: who })
+const from = (who: string, amount = "$5.00") => fmt(copy.receive.description, { amount, from: who })
 
 describe("a received payment's entry", () => {
-  it("quotes whole dollars bare and cents to two places", () => {
+  it("quotes dollars to two places, whole ones too, grouped by thousands", () => {
     expect(received({ from: "alice" }).description).toBe(from("@alice"))
     expect(received({ from: "alice" }, 2_500_000n).description).toBe(from("@alice", "$2.50"))
+    expect(received({ from: "alice" }, 1_234_565_000n).description).toBe(
+      from("@alice", "$1,234.57"),
+    )
   })
 
   it("names a tag by the name the account saved for it", () => {

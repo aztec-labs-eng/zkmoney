@@ -37,9 +37,8 @@ import { rowLabels, stepCounter } from "../../backupPasskey/screens/AddTracker/t
 import { operationText, type FailureWords } from "../../operations/operationEntries"
 import { withdrawalSent } from "../withdraw/oldVersionWithdrawals"
 import { fmt } from "../../fmt"
-import { assetFigure, tokenFigure, usdAtomicFloor } from "../../format"
+import { assetFigure, tokenFigure, usdAtomicFloor, usdFromCents } from "../../format"
 import { shortL1Addr } from "../l1Address"
-import { fixedCents } from "../../money"
 import copy from "../../notifications/notifications.copy"
 import { depositUnit, withdrawalUnit, type AssetUnits } from "../token/assetUnits"
 import { withdrawalFailureText } from "../../withdraw/withdrawalFailure"
@@ -65,10 +64,11 @@ export interface NotificationText {
   toast?: string
 }
 
-/** "$5" or "$2.50": the wallet quotes every figure in dollars. */
+/** "$250.00" or "$1,234.56", rounded half up to cents: the wallet quotes every figure in dollars. */
 function dollars(atomic: bigint, decimals: number = DEFAULT_DECIMALS): string {
-  const unit = 10n ** BigInt(decimals)
-  return atomic % unit === 0n ? `$${atomic / unit}` : `$${fixedCents({ atomic, decimals })}`
+  const step = 10n ** BigInt(Math.max(decimals - 2, 0))
+  const cents = decimals >= 2 ? (atomic + step / 2n) / step : atomic * 10n ** BigInt(2 - decimals)
+  return usdFromCents(cents)
 }
 
 function dollarsOf(display: string): string {
