@@ -5,9 +5,9 @@ import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
 import { useRef, useState } from "react"
 import { Alert, StyleSheet, View } from "react-native"
 import {
-  Announced,
   Avatar,
   Button,
+  Callout,
   type DetailItem,
   DetailRows,
   Sheet,
@@ -17,6 +17,7 @@ import {
 } from "@obsidion/mobile-ds"
 import { bubbleFigure } from "../../logic/contacts/contacts"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
+import { splitWords } from "../../logic/failure/failure"
 import { fill } from "../../logic/fill/fill"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import type { PaidRequest } from "../PaySheet/PaySheet"
@@ -161,13 +162,16 @@ export function RequestSheet({
         subtitle={who.title}
         mark={<Avatar name={who.initial} size={size.sheetAvatar} />}
         markAction={
-          contact && { label: fill(txCopy.openContact, { name: contact.name }), onPress: contact.open }
+          contact && {
+            label: fill(txCopy.openContact, { name: contact.name }),
+            onPress: contact.open,
+          }
         }
       />
       <DetailRows rows={rows} />
       {problem &&
         (typeof problem === "string" ? (
-          <Announced tone="bad">{problem}</Announced>
+          <Callout tone="bad" {...splitWords(problem)} announce />
         ) : (
           <FailureMessage failure={problem} reports={engine.reports} />
         ))}

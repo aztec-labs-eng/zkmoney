@@ -502,12 +502,14 @@ export function Root({
     return out
   }
 
-  /** A remembered account, chosen on the welcome: Face ID for the one the phone kept, else its passkey. */
+  /**
+   * A remembered account, chosen on the welcome: Face ID for the one the phone kept, else its
+   * passkey. A wallet that stopped twice opens by the passkey, as its tile says.
+   */
   const onOpenAccount = (tag: string) => {
     const chosen = remembered.find((one) => one.tag === tag)
     if (!chosen) return
-    const again = missed === "cancelled" || missed === "stopped"
-    if (chosen === last && again && engine.keepsAccount()) void onReopen()
+    if (chosen === last && missed === "cancelled" && engine.keepsAccount()) void onReopen()
     else void onSignIn(chosen.credentialId)
   }
 
