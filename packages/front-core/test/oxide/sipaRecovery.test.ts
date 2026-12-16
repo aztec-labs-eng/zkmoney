@@ -28,6 +28,7 @@ vi.mock("@aztec-labs/foundation/eth-address", () => ({
   EthAddress: { fromString: (value: string) => ({ toString: () => value.toLowerCase() }) },
 }))
 
+import { BaseError, ExecutionRevertedError } from "viem"
 import { runSipaRecovery } from "../../src/oxide/sipaRecovery"
 
 const SIPA = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -146,6 +147,26 @@ describe("runSipaRecovery", () => {
       SIPA,
       expect.objectContaining({ token: expect.objectContaining({ tokenAddress: TOKEN }) }),
     )
+  })
+
+  it("recovers ETH once, by the zero address, when the tokens name it by the route's marker too", async () => {
+    const marker = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
+    const zero = "0x0000000000000000000000000000000000000000"
+    const { deps } = makeDeps({ tokens: [marker, TOKEN, zero] })
+    await runSipaRecovery(deps)
+    const [{ recoveries }] = mocks.buildSipaRecoverCall.mock.calls[0] as [
+      { recoveries: { token: string }[] },
+    ]
+    expect(recoveries.map((r) => r.token)).toEqual([zero, TOKEN])
+  })
+
+  it("names a recovery the node refuses as reverting, and stamps nothing", async () => {
+    const revert = new BaseError("gas estimate failed", {
+      cause: new ExecutionRevertedError({ message: "Multicall3: call failed" }),
+    })
+    const { deps, store } = makeDeps({ sendTransaction: vi.fn(async () => Promise.reject(revert)) })
+    await expect(runSipaRecovery(deps)).rejects.toMatchObject({ code: "recovery.rejected" })
+    expect(store.apply).not.toHaveBeenCalled()
   })
 
   it("submits nothing when a later token's signature fails", async () => {

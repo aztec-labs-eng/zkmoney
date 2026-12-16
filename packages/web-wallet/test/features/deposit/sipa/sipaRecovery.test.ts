@@ -177,6 +177,25 @@ describe("recoverSipaDeposit", () => {
     })
   })
 
+  // On mainnet the WETH row lists ETH by the route's marker, so the accepted tokens name it too.
+  const ETH_MARKER = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE" as Address
+  const ROUTE_ETH = { address: ETH_MARKER, symbol: "ETH", decimals: 18 }
+
+  it("recovers an ETH deposit named by the route's marker with one recoverETH, never recoverERC20", async () => {
+    const rec = record({ ...ETH_RECORD, tokenAddress: ETH_MARKER, ...ACCOUNT })
+    const d = deps(balances(), [DAI, ROUTE_ETH], 10n ** 16n)
+    await expect(recoverSipaDeposit(rec, d)).resolves.toBe(HASH)
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ tokens: [zeroAddress] }))
+  })
+
+  it("refuses the ETH of a legacy deposit address, though the accepted tokens list it", async () => {
+    const d = deps(balances(), [DAI, ROUTE_ETH], 10n ** 16n)
+    await expect(
+      recoverSipaDeposit(record({ ...ETH_RECORD, tokenAddress: ETH_MARKER }), d),
+    ).rejects.toMatchObject({ code: "recovery.ethUnsupported" })
+    expect(run).not.toHaveBeenCalled()
+  })
+
   it("moves the accepted token that holds the funds, not the one the record names", async () => {
     const rec = record({ tokenAddress: TUPLE_TOKEN })
     const readBalance = balances({ [TYPED]: 5_000_000n })
@@ -248,6 +267,17 @@ describe("recoverSipaDeposit", () => {
       })
       expect(settling.live.phase).toBe("claimed")
       expect(settling.live.recoveryTxHash).toBeUndefined()
+    })
+
+    it("recovers ETH named in Settings from an account's address, and refuses it from a legacy one", async () => {
+      const eth = { address: zeroAddress, symbol: "ETH", decimals: 18 }
+      const account = { ...record({ tokenAddress: TUPLE_TOKEN }), ...ACCOUNT }
+      const d = { ...deps(balances(), [DAI, ROUTE_ETH], 10n ** 16n), stranded: eth }
+      await expect(recoverSipaDeposit(account, d)).resolves.toBe(HASH)
+      expect(run.mock.lastCall?.[0]).toMatchObject({ tokens: [zeroAddress] })
+      await expect(
+        recoverSipaDeposit(record({ tokenAddress: TUPLE_TOKEN }), d),
+      ).rejects.toMatchObject({ code: "recovery.ethUnsupported" })
     })
 
     it("refuses when the address no longer holds it", async () => {
