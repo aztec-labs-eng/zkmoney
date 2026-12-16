@@ -55,6 +55,7 @@ pnpm --filter @obsidion/mobile-engine build --mode "$MODE"
 # From the root: packages/mobile is its own pnpm workspace.
 if $PROVER && $ANDROID; then pnpm --filter @obsidion/mobile-prover build:android v6
 elif $PROVER; then pnpm --filter @obsidion/mobile-prover build:xcframework v6; fi
+if $ANDROID; then packages/mobile/transfer-check/build-android.sh; fi
 
 cd packages/mobile
 pnpm install --frozen-lockfile
