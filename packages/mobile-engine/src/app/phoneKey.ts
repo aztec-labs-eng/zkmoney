@@ -101,7 +101,8 @@ const SLOTLESS = ""
 /** An account's phone key, and the slot it sits in. */
 export type AccountPhoneKey = PhoneKeyState & { slot: string }
 
-const listed = (passkeys: readonly string[], pubkey: string | undefined) =>
+/** Whether `passkeys` lists `pubkey`. */
+export const listed = (passkeys: readonly string[], pubkey: string | undefined) =>
   !!pubkey && passkeys.some((key) => key.toLowerCase() === pubkey.toLowerCase())
 
 /**
@@ -118,16 +119,14 @@ export async function accountPhoneKey(
   if (!host || !own) return undefined
   if (own.state !== "none") return { ...own, slot }
   const slotless = await bestEffort("unknown", host.state(SLOTLESS))
-  return slotless && listed(passkeys, slotless.pubkey)
-    ? { ...slotless, slot: SLOTLESS }
-    : { ...own, slot }
+  if (!slotless) return undefined
+  return listed(passkeys, slotless.pubkey) ? { ...slotless, slot: SLOTLESS } : { ...own, slot }
 }
 
 /**
- * Whether the account in `slot`, which lists `passkeys`, may make a phone key: it has none, one that
- * signs no more, or one in its slot that it doesn't list and that no running add of its holds
- * (`adding`, the add's credential id), which a sign-up or an add stopped before it ended left. The
- * new key takes that one's place. False when the phone can't say.
+ * Whether the account in `slot`, which lists `passkeys`, may make a phone key: it has none, one
+ * that signs no more, or one in its slot that it doesn't list and that no running add of its holds
+ * (`adding`, the add's credential id), which the new key replaces. False when the phone can't say.
  */
 export async function phoneKeyFree(
   host: PhoneKeyHost | undefined,
@@ -188,8 +187,7 @@ export function signerFor(
   phone: Signer | undefined,
   passkey: Signer,
 ): Signer {
-  const listed = phone && passkeys.some((key) => key.toLowerCase() === phone.pubkey.toLowerCase())
-  return listed ? phone : passkey
+  return phone && listed(passkeys, phone.pubkey) ? phone : passkey
 }
 
 /**
