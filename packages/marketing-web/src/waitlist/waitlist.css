@@ -1,0 +1,796 @@
+/* The waitlist pages: /mobile-app/, /card/ and /beta/. Below 900px they follow the 390 phone
+   artboards, from 900px the 1440 desktop ones. */
+@import "../home/base.css";
+
+[hidden] {
+  display: none !important;
+}
+
+.wl {
+  --wl-field: var(--night-raised);
+  --wl-edge: var(--night-control);
+  --wl-error: #fe708b;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100svh;
+  background: var(--night);
+  color: #ffffff;
+  overflow-wrap: anywhere;
+}
+
+/* Top bar */
+
+.wl-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 72px;
+  padding-inline: var(--gutter);
+}
+
+.wl-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 24px;
+  line-height: 30px;
+  letter-spacing: -0.6px;
+  text-decoration: none;
+}
+
+.wl-brand img {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px #ffffff24;
+}
+
+.wl-top__back {
+  display: none;
+  color: var(--night-muted);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 20px;
+  text-decoration: none;
+}
+
+.wl-top__back:hover {
+  color: var(--night-ink);
+}
+
+/* Layout: the art above the copy on phones, beside it from 900px. The art may run past the content
+   column, never past the page. */
+.wl-main {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  padding-bottom: 32px;
+  overflow-x: clip;
+}
+
+.wl-main__copy {
+  min-width: 0;
+  padding-inline: var(--gutter);
+}
+
+/* Pitch and form */
+
+.wl-pitch {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 8px;
+}
+
+.wl-pitch__title {
+  font-size: clamp(34px, 10.77vw, 42px);
+  font-weight: 400;
+  line-height: 1.095;
+  letter-spacing: -0.045em;
+}
+
+.wl-pitch__lede {
+  color: var(--night-muted);
+  font-size: 17px;
+  line-height: 26px;
+}
+
+.wl-form {
+  padding-top: 12px;
+}
+
+.wl-form__row,
+.wl-form--stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.wl-input {
+  width: 100%;
+  min-width: 0;
+  height: 56px;
+  padding-inline: 22px;
+  border: 1px solid var(--wl-edge);
+  border-radius: 999px;
+  background: var(--wl-field);
+  color: var(--night-ink);
+  font: inherit;
+  font-size: 17px;
+  line-height: 22px;
+}
+
+.wl-input::placeholder {
+  color: var(--night-muted);
+  opacity: 1;
+}
+
+.wl-input:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.wl-input[aria-invalid="true"] {
+  border-color: var(--wl-error);
+}
+
+.wl-input[aria-invalid="true"]:focus-visible {
+  box-shadow: 0 0 0 1px var(--wl-error);
+}
+
+.wl-select {
+  position: relative;
+}
+
+.wl-select .wl-input {
+  padding-right: 54px;
+  appearance: none;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+/* The placeholder option is the only one a required select can be invalid on. */
+.wl-select .wl-input:invalid {
+  color: var(--night-muted);
+}
+
+.wl-select option {
+  background: var(--night-raised);
+  color: var(--night-ink);
+}
+
+.wl-select svg {
+  position: absolute;
+  top: 50%;
+  right: 22px;
+  translate: 0 -50%;
+  color: var(--night-muted);
+  pointer-events: none;
+}
+
+.wl-form__submit {
+  width: 100%;
+  margin-top: 4px;
+  font-size: 17px;
+  line-height: 22px;
+}
+
+/* An empty error takes no room, so it stays in the page as a live region. */
+.wl-form__error {
+  padding-inline: 22px;
+  color: var(--wl-error);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.wl-form__error:not(:empty) {
+  margin-top: 8px;
+}
+
+/* Joined */
+
+.wl-joined {
+  display: flex;
+  flex-direction: column;
+  gap: 36px;
+  padding-block: 28px 24px;
+}
+
+.wl-joined__head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.wl-joined__done {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin-bottom: 8px;
+  border: 1px solid var(--night-control);
+  border-radius: 16px;
+  background: var(--night-raised);
+  color: var(--positive);
+}
+
+.wl-joined__title {
+  font-size: 32px;
+  font-weight: 400;
+  line-height: 38px;
+  letter-spacing: -0.04em;
+}
+
+.wl-joined__title:focus {
+  outline: none;
+}
+
+.wl-joined__body {
+  color: var(--night-muted);
+  font-size: 18px;
+  line-height: 28px;
+}
+
+.wl-joined__body:not([data-filled]) {
+  opacity: 0;
+}
+
+.wl-joined__email {
+  color: var(--night-ink);
+}
+
+.wl-joined__next {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.wl-joined__label,
+.wl-more__title {
+  color: var(--night-ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.wl-steps {
+  counter-reset: wl-step;
+}
+
+.wl-step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 3px 0 0 46px;
+  counter-increment: wl-step;
+}
+
+.wl-step::before {
+  content: counter(wl-step);
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--night-control);
+  border-radius: 50%;
+  color: var(--night-muted);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.wl-step:first-child {
+  padding-bottom: 26px;
+}
+
+.wl-step:first-child::before {
+  border-color: var(--night-ink);
+  background: var(--night-ink);
+  color: var(--night);
+}
+
+/* The rail from the first dot down to the next. */
+.wl-step:first-child::after {
+  content: "";
+  position: absolute;
+  top: 34px;
+  bottom: 0;
+  left: 13.5px;
+  width: 1px;
+  background: var(--night-control);
+}
+
+.wl-step__title {
+  color: var(--night-muted);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.wl-step:first-child .wl-step__title {
+  color: var(--night-ink);
+}
+
+.wl-step__body {
+  color: var(--night-muted);
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.wl-step__cta {
+  height: 48px;
+  margin-top: 10px;
+  padding-inline: 24px;
+  font-size: 16px;
+  line-height: 20px;
+}
+
+.wl-more {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 28px;
+  border-top: 1px solid var(--night-card);
+}
+
+.wl-more__head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wl-more__hint {
+  color: var(--night-muted);
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.wl-more__links {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wl-more__link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 48px;
+  border: 1px solid var(--night-control);
+  border-radius: 999px;
+  color: var(--night-ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+  text-decoration: none;
+  transition: background-color 0.2s ease;
+}
+
+.wl-more__link:hover {
+  background: var(--night-raised);
+}
+
+/* Art: absolute layers placed in the artboard's own pixels. --u is one artboard pixel: 390 wide on
+   phones, 600 wide from 900px. */
+
+.wl-visual {
+  position: relative;
+  order: -1;
+  aspect-ratio: 390 / 380;
+  container-type: inline-size;
+  pointer-events: none;
+  user-select: none;
+}
+
+.wl-visual > *,
+.wl-phone img {
+  --u: calc(100cqw / 390);
+}
+
+.wl[data-state="joined"] .wl-visual {
+  display: none;
+}
+
+.wl-visual__glow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: calc(280 * var(--u));
+  background: radial-gradient(ellipse 50% 50% at 50% 50%, #ffffff12 0%, #ffffff00 72%);
+}
+
+.wl-art,
+.wl-phone,
+.wl-sticker {
+  position: absolute;
+  left: calc(var(--x) * var(--u));
+  top: calc(var(--y) * var(--u));
+  rotate: var(--r);
+  transform-origin: 0 0;
+}
+
+.wl-art {
+  width: calc(var(--w) * var(--u));
+}
+
+.wl-phone {
+  --x: 120;
+  --y: 14;
+  --r: 7deg;
+  display: flex;
+  width: calc(170 * var(--u));
+  height: calc(352 * var(--u));
+  padding: calc(7 * var(--u));
+  border: 1px solid #ffffff2e;
+  border-radius: calc(32 * var(--u));
+  background: #0e0e10;
+  box-shadow: 0 calc(30 * var(--u)) calc(60 * var(--u)) calc(-20 * var(--u)) #000000e6;
+}
+
+.wl-phone img {
+  width: 100%;
+  height: 100%;
+  border-radius: calc(26 * var(--u));
+  object-fit: cover;
+  object-position: center top;
+}
+
+.wl-art--icon {
+  --x: 70;
+  --y: 215;
+  --w: 124;
+  --r: -10deg;
+}
+
+.wl-art--black {
+  --x: 160;
+  --y: 55;
+  --w: 205;
+  --r: -6deg;
+  --card: url("/waitlist/card-black.webp");
+  --sweep-at: -4.3s;
+}
+
+.wl-art--clear {
+  --x: 135;
+  --y: 205;
+  --w: 196;
+  --r: 12deg;
+  --card: url("/waitlist/card-clear.webp");
+  --sweep-at: -2s;
+}
+
+.wl-art--silver {
+  --x: 25;
+  --y: 120;
+  --w: 255;
+  --r: -34deg;
+  --card: url("/waitlist/card-silver.webp");
+  --sweep-at: -7s;
+}
+
+.wl-card img {
+  width: 100%;
+}
+
+/* A band of light that crosses each card in turn, inside the card's own outline. */
+.wl-card__sweep {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  mask: var(--card) center / 100% 100% no-repeat;
+  mix-blend-mode: screen;
+}
+
+.wl-card__sweep::before {
+  content: "";
+  position: absolute;
+  top: -40%;
+  bottom: -40%;
+  left: 0;
+  width: 36%;
+  background: linear-gradient(90deg, #ffffff00, #ffffff47 50%, #ffffff00);
+  rotate: 18deg;
+  translate: -160% 0;
+}
+
+.wl-art--dollar {
+  --x: 214;
+  --y: 150;
+  --w: 112;
+  --r: 12deg;
+}
+
+.wl-art--ether {
+  --x: 86;
+  --y: 26;
+  --w: 170;
+  --r: -8deg;
+}
+
+.wl-sticker {
+  --x: 212;
+  --y: 40;
+  --r: 9deg;
+  display: flex;
+  align-items: center;
+  gap: calc(10 * var(--u));
+  height: calc(56 * var(--u));
+  padding-inline: calc(22 * var(--u));
+  border-radius: 999px;
+  background: var(--night-ink);
+  box-shadow: 0 calc(20 * var(--u)) calc(40 * var(--u)) calc(-12 * var(--u)) #000000b3;
+  color: var(--ink);
+  font-size: calc(22 * var(--u));
+  font-weight: 600;
+  line-height: 1.27;
+  white-space: nowrap;
+}
+
+.wl-sticker svg {
+  width: calc(22 * var(--u));
+  height: calc(22 * var(--u));
+  color: var(--accent);
+}
+
+/* Fine print */
+
+.wl-foot {
+  padding: 24px var(--gutter);
+  border-top: 1px solid var(--night-raised);
+  color: var(--night-muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.wl-foot a {
+  text-decoration-thickness: 1px;
+  text-underline-position: from-font;
+}
+
+.wl-foot a:hover {
+  color: var(--night-ink);
+}
+
+.wl[data-state="joined"] .wl-foot {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wl-joined__body {
+    transition: opacity 0.3s ease;
+  }
+
+  .wl-card {
+    animation: wl-float 7s ease-in-out var(--sweep-at) infinite alternate;
+  }
+
+  .wl-card__sweep::before {
+    animation: wl-sweep 9s cubic-bezier(0.45, 0, 0.55, 1) var(--sweep-at) infinite;
+  }
+}
+
+@keyframes wl-float {
+  from {
+    translate: 0 calc(-6 * var(--u));
+  }
+  to {
+    translate: 0 calc(6 * var(--u));
+  }
+}
+
+@keyframes wl-sweep {
+  0% {
+    translate: -160% 0;
+  }
+  20%,
+  100% {
+    translate: 380% 0;
+  }
+}
+
+@media (min-width: 900px) {
+  .wl-top {
+    height: 96px;
+    padding-inline: 48px;
+  }
+
+  .wl-top__back {
+    display: inline;
+  }
+
+  .wl-main {
+    display: grid;
+    grid-template-columns: minmax(0, 560px) min(600px, 41.67vw);
+    justify-content: space-between;
+    align-items: center;
+    column-gap: 40px;
+    padding-inline: max(var(--gutter), (100% - var(--content)) / 2);
+    padding-bottom: 60px;
+  }
+
+  .wl-main__copy {
+    padding-inline: 0;
+  }
+
+  .wl-pitch {
+    max-width: 540px;
+    gap: 24px;
+    padding-top: 0;
+  }
+
+  .wl-pitch__title {
+    font-size: clamp(44px, 4.72vw, 68px);
+    line-height: 1.059;
+  }
+
+  .wl-pitch__lede {
+    max-width: 470px;
+    font-size: 19px;
+    line-height: 30px;
+  }
+
+  .wl-form {
+    padding-top: 16px;
+  }
+
+  /* The email and its button share one pill. */
+  .wl-form--inline .wl-form__row {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding: 6px;
+    border: 1px solid var(--wl-edge);
+    border-radius: 999px;
+    background: var(--wl-field);
+  }
+
+  .wl-form--inline .wl-input {
+    flex: 1;
+    height: 52px;
+    padding: 0 0 0 20px;
+    border: 0;
+    background: none;
+  }
+
+  .wl-form--inline .wl-input:focus-visible {
+    box-shadow: none;
+  }
+
+  .wl-form--inline .wl-form__row:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+
+  .wl-form--inline .wl-form__row:has([aria-invalid="true"]) {
+    border-color: var(--wl-error);
+  }
+
+  .wl-form--inline .wl-form__row:has([aria-invalid="true"]):focus-within {
+    box-shadow: 0 0 0 1px var(--wl-error);
+  }
+
+  .wl-form--inline .wl-form__submit {
+    width: auto;
+    height: 52px;
+    margin-top: 0;
+    padding-inline: 26px;
+  }
+
+  .wl-form--inline .wl-form__error {
+    padding-inline: 27px;
+  }
+
+  .wl-joined {
+    padding-block: 0;
+  }
+
+  .wl-joined__title {
+    font-size: clamp(40px, 3.33vw, 48px);
+    line-height: 1.125;
+  }
+
+  .wl-more__head {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 8px;
+  }
+
+  .wl-more__links {
+    flex-direction: row;
+    gap: 12px;
+  }
+
+  .wl-more__link {
+    flex: 1 1 0;
+    padding-inline: 12px;
+  }
+
+  .wl-visual {
+    order: 0;
+    aspect-ratio: 1;
+  }
+
+  .wl[data-state="joined"] .wl-visual {
+    display: block;
+  }
+
+  .wl-visual > *,
+  .wl-phone img {
+    --u: calc(100cqw / 600);
+  }
+
+  .wl-visual__glow {
+    height: 100%;
+  }
+
+  .wl-phone {
+    --x: 200;
+    --y: 19;
+    width: calc(272 * var(--u));
+    height: calc(562 * var(--u));
+    padding: calc(10 * var(--u));
+    border-radius: calc(48 * var(--u));
+    box-shadow: 0 calc(50 * var(--u)) calc(90 * var(--u)) calc(-30 * var(--u)) #000000e6;
+  }
+
+  .wl-phone img {
+    border-radius: calc(38 * var(--u));
+  }
+
+  .wl-art--icon {
+    --x: 70;
+    --y: 345;
+    --w: 190;
+  }
+
+  .wl-art--black {
+    --x: 250;
+    --y: 0;
+    --w: 430;
+  }
+
+  .wl-art--clear {
+    --x: 165;
+    --y: 330;
+    --w: 410;
+  }
+
+  .wl-art--silver {
+    --x: -25;
+    --y: 150;
+    --w: 530;
+  }
+
+  .wl-art--dollar {
+    --x: 385;
+    --y: 245;
+    --w: 150;
+  }
+
+  .wl-art--ether {
+    --x: 115;
+    --y: 100;
+    --w: 236;
+  }
+
+  .wl-sticker {
+    --x: 300;
+    --y: 92;
+  }
+
+  .wl-foot {
+    padding-inline: 48px;
+  }
+}

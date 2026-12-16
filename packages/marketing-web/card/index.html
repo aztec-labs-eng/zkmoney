@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#141414" />
+    <meta name="color-scheme" content="dark" />
+    <title>{{waitlist.card.title}}</title>
+    <meta name="description" content="{{waitlist.card.lede}}" />
+    <link rel="canonical" href="https://zk.money/card/" />
+    <link rel="icon" type="image/png" sizes="180x180" href="/favicon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <meta property="og:site_name" content="zk.money" />
+    <meta property="og:title" content="{{waitlist.card.title}}" />
+    <meta property="og:description" content="{{waitlist.card.lede}}" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://zk.money/card/" />
+    <meta property="og:image" content="https://zk.money/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="{{meta.imageAlt}}" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="{{waitlist.card.title}}" />
+    <meta name="twitter:description" content="{{waitlist.card.lede}}" />
+    <meta name="twitter:image" content="https://zk.money/og.png" />
+    <link rel="preload" as="font" type="font/ttf" href="/fonts/Sen-VariableFont.ttf" crossorigin />
+    <link rel="stylesheet" href="/src/waitlist/waitlist.css" />
+  </head>
+  <body class="wl" data-waitlist="card">
+    <header class="wl-top">
+      <a class="wl-brand" href="/" aria-label="{{waitlist.home}}">
+        <img src="/home/app-icon.webp" alt="" aria-hidden="true" width="44" height="44" />
+        <span>zk.money</span>
+      </a>
+      <a class="wl-top__back" href="/">{{waitlist.back}}</a>
+    </header>
+
+    <main class="wl-main">
+      <div class="wl-main__copy">
+        <div class="wl-pitch" data-pitch>
+          <h1 class="wl-pitch__title">
+            {{waitlist.card.headline}} <br />{{waitlist.card.headlineEnd}}
+          </h1>
+          <p class="wl-pitch__lede">{{waitlist.card.lede}}</p>
+          <form class="wl-form wl-form--stack" data-form novalidate>
+            <div>
+              <label class="sr-only" for="wl-email">{{waitlist.emailLabel}}</label>
+              <input
+                class="wl-input"
+                id="wl-email"
+                type="email"
+                autocomplete="email"
+                autocapitalize="off"
+                spellcheck="false"
+                placeholder="{{waitlist.emailPlaceholder}}"
+                aria-describedby="wl-email-error wl-fine-print"
+                required
+                data-email
+              />
+              <p
+                class="wl-form__error"
+                id="wl-email-error"
+                aria-live="polite"
+                data-error="email"
+              ></p>
+            </div>
+            <div>
+              <label class="sr-only" for="wl-region">{{waitlist.card.regionLabel}}</label>
+              <div class="wl-select">
+                <select
+                  class="wl-input"
+                  id="wl-region"
+                  aria-describedby="wl-region-error"
+                  required
+                  data-region
+                >
+                  <option value="" disabled selected>{{waitlist.card.regionPlaceholder}}</option>
+                  <option value="east-asia-pacific">
+                    {{waitlist.card.regions.eastAsiaPacific}}
+                  </option>
+                  <option value="europe-central-asia">
+                    {{waitlist.card.regions.europeCentralAsia}}
+                  </option>
+                  <option value="latin-america-caribbean">
+                    {{waitlist.card.regions.latinAmerica}}
+                  </option>
+                  <option value="middle-east-north-africa">
+                    {{waitlist.card.regions.middleEast}}
+                  </option>
+                  <option value="north-america">{{waitlist.card.regions.northAmerica}}</option>
+                  <option value="south-asia">{{waitlist.card.regions.southAsia}}</option>
+                  <option value="sub-saharan-africa">
+                    {{waitlist.card.regions.subSaharanAfrica}}
+                  </option>
+                </select>
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 256 256"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M216.49,104.49l-80,80a12,12,0,0,1-17,0l-80-80a12,12,0,0,1,17-17L128,159l71.51-71.52a12,12,0,0,1,17,17Z"
+                  />
+                </svg>
+              </div>
+              <p
+                class="wl-form__error"
+                id="wl-region-error"
+                aria-live="polite"
+                data-error="region"
+              ></p>
+            </div>
+            <div>
+              <button class="btn btn--primary wl-form__submit" type="submit">
+                {{waitlist.card.join}}
+              </button>
+              <p class="wl-form__error" aria-live="polite" data-error="form"></p>
+            </div>
+          </form>
+        </div>
+
+        <section class="wl-joined" aria-labelledby="wl-joined-title" data-joined hidden>
+          <div class="wl-joined__head">
+            <span class="wl-joined__done" aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 256 256" fill="currentColor">
+                <path
+                  d="M232.49,80.49l-128,128a12,12,0,0,1-17,0l-56-56a12,12,0,1,1,17-17L96,183,215.51,63.51a12,12,0,0,1,17,17Z"
+                />
+              </svg>
+            </span>
+            <h2 class="wl-joined__title" id="wl-joined-title" tabindex="-1" data-joined-title>
+              {{waitlist.card.joinedTitle}}
+            </h2>
+            <p class="wl-joined__body" aria-live="polite" data-joined-body>
+              {{waitlist.joinedBefore}}
+              <span class="wl-joined__email" data-joined-email></span> {{waitlist.card.joinedAfter}}
+              <span data-joined-region></span>.
+            </p>
+          </div>
+          <div class="wl-joined__next">
+            <h3 class="wl-joined__label">{{waitlist.next}}</h3>
+            <ol class="wl-steps">
+              <li class="wl-step">
+                <p class="wl-step__title">{{waitlist.now}}</p>
+                <p class="wl-step__body">{{waitlist.card.nowBody}}</p>
+                <a class="btn btn--primary wl-step__cta" href="https://wallet.zk.money"
+                  >{{waitlist.createAccount}}</a
+                >
+              </li>
+              <li class="wl-step">
+                <p class="wl-step__title">{{waitlist.card.laterTitle}}</p>
+                <p class="wl-step__body">{{waitlist.card.laterBody}}</p>
+              </li>
+            </ol>
+          </div>
+          <div class="wl-more">
+            <div class="wl-more__head">
+              <h3 class="wl-more__title">{{waitlist.more}}</h3>
+              <p class="wl-more__hint">{{waitlist.moreHint}}</p>
+            </div>
+            <div class="wl-more__links">
+              <a class="wl-more__link" href="/mobile-app/">
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 256 256"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M176,16H80A24,24,0,0,0,56,40V216a24,24,0,0,0,24,24h96a24,24,0,0,0,24-24V40A24,24,0,0,0,176,16ZM72,64H184V192H72Zm8-32h96a8,8,0,0,1,8,8v8H72V40A8,8,0,0,1,80,32Zm96,192H80a8,8,0,0,1-8-8v-8H184v8A8,8,0,0,1,176,224Z"
+                  />
+                </svg>
+                {{waitlist.joinApp}}
+              </a>
+              <a class="wl-more__link" href="/beta/">
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 256 256"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M197.58,129.06,146,110l-19-51.62a15.92,15.92,0,0,0-29.88,0L78,110l-51.62,19a15.92,15.92,0,0,0,0,29.88L78,178l19,51.62a15.92,15.92,0,0,0,29.88,0L146,178l51.62-19a15.92,15.92,0,0,0,0-29.88ZM137,164.22a8,8,0,0,0-4.74,4.74L112,223.85,91.78,169A8,8,0,0,0,87,164.22L32.15,144,87,123.78A8,8,0,0,0,91.78,119L112,64.15,132.22,119a8,8,0,0,0,4.74,4.74L191.85,144ZM144,40a8,8,0,0,1,8-8h16V16a8,8,0,0,1,16,0V32h16a8,8,0,0,1,0,16H184V64a8,8,0,0,1-16,0V48H152A8,8,0,0,1,144,40ZM248,88a8,8,0,0,1-8,8h-8v8a8,8,0,0,1-16,0V96h-8a8,8,0,0,1,0-16h8V72a8,8,0,0,1,16,0v8h8A8,8,0,0,1,248,88Z"
+                  />
+                </svg>
+                {{waitlist.joinBeta}}
+              </a>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="wl-visual wl-visual--card" aria-hidden="true">
+        <div class="wl-visual__glow"></div>
+        <div class="wl-art wl-art--black wl-card">
+          <img src="/waitlist/card-black.webp" alt="" aria-hidden="true" width="860" height="692" />
+          <span class="wl-card__sweep"></span>
+        </div>
+        <div class="wl-art wl-art--clear wl-card">
+          <img src="/waitlist/card-clear.webp" alt="" aria-hidden="true" width="820" height="625" />
+          <span class="wl-card__sweep"></span>
+        </div>
+        <div class="wl-art wl-art--silver wl-card">
+          <img
+            src="/waitlist/card-silver.webp"
+            alt=""
+            aria-hidden="true"
+            width="1060"
+            height="836"
+          />
+          <span class="wl-card__sweep"></span>
+        </div>
+      </div>
+    </main>
+
+    <footer class="wl-foot">
+      <p id="wl-fine-print">
+        {{waitlist.card.finePrint}} {{waitlist.agree}}
+        <a href="https://docs.zk.money/terms">{{waitlist.terms}}</a> {{waitlist.and}}
+        <a href="https://docs.zk.money/privacy-policy">{{waitlist.privacyPolicy}}</a>.
+      </p>
+    </footer>
+
+    <script type="module" src="/src/waitlist/main.ts"></script>
+  </body>
+</html>

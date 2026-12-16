@@ -1,0 +1,258 @@
+import { existsSync, readFileSync } from "node:fs"
+import { dirname, join, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+import { JSDOM } from "jsdom"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { fillCopy } from "../../src/fillCopy"
+import { emailProblem } from "../../src/waitlist/email"
+import type { Signup } from "../../src/waitlist/signup"
+import { mountWaitlist } from "../../src/waitlist/waitlist"
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
+
+const PAGES = [
+  { list: "app", folder: "mobile-app" },
+  { list: "card", folder: "card" },
+  { list: "beta", folder: "beta" },
+] as const
+
+const html = (folder: string) => fillCopy(readFileSync(join(root, folder, "index.html"), "utf-8"))
+
+describe("emailProblem", () => {
+  it.each([
+    ["maria@example.com", undefined],
+    ["  maria@example.com  ", undefined],
+    ["first.last+news@mail.example.co.uk", undefined],
+    ["o'neil@example.org", undefined],
+    ["", "missing"],
+    ["   ", "missing"],
+    ["maria", "invalid"],
+    ["maria@", "invalid"],
+    ["@example.com", "invalid"],
+    ["maria@example", "invalid"],
+    ["maria@example.c", "invalid"],
+    ["maria@@example.com", "invalid"],
+    ["maria @example.com", "invalid"],
+    ["maria@example..com", "invalid"],
+    ["maria@-example.com", "invalid"],
+    ["maria@example.com.", "invalid"],
+    [`${"a".repeat(250)}@example.com`, "invalid"],
+  ])("reads %j as %s", (value, problem) => {
+    expect(emailProblem(value)).toBe(problem)
+  })
+})
+
+describe.each(PAGES)("the $folder page", ({ list, folder }) => {
+  const document = new JSDOM(html(folder)).window.document as unknown as Document
+  const anchors = Array.from(document.querySelectorAll<HTMLAnchorElement>("a[href]"))
+  const meta = (selector: string) => document.querySelector(selector)?.getAttribute("content")
+
+  it("signs up to its own list, with one h1 that reads as one sentence", () => {
+    expect(document.body.dataset.waitlist).toBe(list)
+    expect(document.querySelectorAll("h1")).toHaveLength(1)
+    for (const br of document.querySelectorAll("h1 br"))
+      expect(br.previousSibling?.textContent).toMatch(/\s$/)
+  })
+
+  it("links only to real pages on this site, the wallet and the legal pages, over https", () => {
+    for (const a of anchors) {
+      const href = a.getAttribute("href")!
+      if (href.startsWith("/")) {
+        expect(existsSync(join(root, href, "index.html")), href).toBe(true)
+        continue
+      }
+      const url = new URL(href)
+      expect(url.protocol, href).toBe("https:")
+      expect(["wallet.zk.money", "docs.zk.money"], href).toContain(url.hostname)
+      expect(a.getAttribute("target"), href).toBeNull()
+    }
+  })
+
+  it("sends Create account to the wallet and offers the other two lists once joined", () => {
+    const joined = document.querySelector<HTMLElement>("[data-joined]")!
+    const links = Array.from(joined.querySelectorAll("a"), (a) => a.getAttribute("href"))
+    const others = PAGES.filter((page) => page.list !== list).map((page) => `/${page.folder}/`)
+    expect(links).toEqual(["https://wallet.zk.money", ...others])
+  })
+
+  it("references only images that ship in public/, hidden from screen readers when decorative", () => {
+    const images = Array.from(document.querySelectorAll("img"))
+    expect(images.length).toBeGreaterThan(0)
+    for (const img of images) {
+      const src = img.getAttribute("src")!
+      expect(existsSync(join(root, "public", src)), src).toBe(true)
+      expect(img.getAttribute("alt"), src).toBe("")
+      expect(img.getAttribute("aria-hidden"), src).toBe("true")
+    }
+    for (const link of document.querySelectorAll('link[rel~="icon"], link[rel="preload"]'))
+      expect(existsSync(join(root, "public", link.getAttribute("href")!))).toBe(true)
+  })
+
+  it("labels every field and names none, so a submit without JavaScript sends nothing", () => {
+    const controls = Array.from(document.querySelectorAll("input, select"))
+    expect(controls.length).toBe(list === "card" ? 2 : 1)
+    for (const control of controls) {
+      expect(document.querySelector(`label[for="${control.id}"]`), control.id).not.toBeNull()
+      expect(control.hasAttribute("name"), control.id).toBe(false)
+    }
+  })
+
+  it("shows the form and hides the joined state before its script runs", () => {
+    expect(document.querySelector<HTMLElement>("[data-pitch]")!.hidden).toBe(false)
+    expect(document.querySelector<HTMLElement>("[data-joined]")!.hidden).toBe(true)
+  })
+
+  it("carries its own canonical address and matching search and social metadata", () => {
+    const address = `https://zk.money/${folder}/`
+    expect(document.querySelector("link[rel=canonical]")?.getAttribute("href")).toBe(address)
+    expect(meta('meta[property="og:url"]')).toBe(address)
+    expect(meta('meta[property="og:image"]')).toBe("https://zk.money/og.png")
+    expect(meta('meta[property="og:title"]')).toBe(document.title)
+    expect(meta('meta[name="twitter:title"]')).toBe(document.title)
+    const description = meta('meta[name="description"]')
+    expect(description).toBeTruthy()
+    expect(meta('meta[property="og:description"]')).toBe(description)
+    expect(meta('meta[name="twitter:description"]')).toBe(description)
+  })
+})
+
+describe("the form", () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  interface Mount {
+    folder?: string
+    submit?: (signup: Signup) => Promise<void>
+    recalled?: string
+  }
+
+  function mount({ folder = "mobile-app", submit, recalled }: Mount = {}) {
+    const { window } = new JSDOM(html(folder))
+    const document = window.document
+    const signups: Signup[] = []
+    const remembered: string[] = []
+    mountWaitlist({
+      root: document.body,
+      submit:
+        submit ??
+        (async (signup) => {
+          signups.push(signup)
+        }),
+      recall: () => recalled,
+      remember: (email) => void remembered.push(email),
+    })
+    const field = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!
+    const email = field<HTMLInputElement>("[data-email]")
+    const region = document.querySelector<HTMLSelectElement>("[data-region]")
+    return {
+      document,
+      signups,
+      remembered,
+      email,
+      region,
+      error: (name: string) => field(`[data-error="${name}"]`).textContent,
+      joined: () => !field("[data-joined]").hidden && field("[data-pitch]").hidden,
+      type: (control: HTMLInputElement | HTMLSelectElement, value: string) => {
+        control.value = value
+        control.dispatchEvent(new window.Event(control.tagName === "SELECT" ? "change" : "input"))
+      },
+      send: async () => {
+        field<HTMLFormElement>("[data-form]").requestSubmit()
+        await vi.runAllTimersAsync()
+      },
+    }
+  }
+
+  it.each([
+    ["no email", ""],
+    ["an address without a domain", "maria@"],
+  ])("keeps the form on %s, says what to fix and focuses the email", async (_, value) => {
+    const page = mount()
+    page.type(page.email, value)
+    await page.send()
+    expect(page.joined()).toBe(false)
+    expect(page.signups).toEqual([])
+    expect(page.error("email")).not.toBe("")
+    expect(page.email.getAttribute("aria-invalid")).toBe("true")
+    expect(page.document.activeElement).toBe(page.email)
+  })
+
+  it("clears an email error as soon as the address is fixed", async () => {
+    const page = mount()
+    page.type(page.email, "maria@example")
+    await page.send()
+    page.type(page.email, "maria@example.com")
+    expect(page.error("email")).toBe("")
+    expect(page.email.hasAttribute("aria-invalid")).toBe(false)
+  })
+
+  it("asks the Card list for a region, focusing the first field to fix", async () => {
+    const page = mount({ folder: "card" })
+    await page.send()
+    expect(page.error("email")).not.toBe("")
+    expect(page.error("region")).not.toBe("")
+    expect(page.document.activeElement).toBe(page.email)
+
+    page.type(page.email, "maria@example.com")
+    await page.send()
+    expect(page.joined()).toBe(false)
+    expect(page.error("region")).not.toBe("")
+    expect(page.document.activeElement).toBe(page.region)
+  })
+
+  it.each([
+    ["mobile-app", { list: "app", email: "maria@example.com" }],
+    ["beta", { list: "beta", email: "maria@example.com" }],
+    ["card", { list: "card", email: "maria@example.com", region: "europe-central-asia" }],
+  ])("on the %s page submits the sign-up and shows the joined state", async (folder, signup) => {
+    const page = mount({ folder })
+    page.type(page.email, "  maria@example.com ")
+    if (page.region) page.type(page.region, "europe-central-asia")
+    await page.send()
+    expect(page.signups).toEqual([signup])
+    expect(page.joined()).toBe(true)
+    expect(page.document.body.dataset.state).toBe("joined")
+    expect(page.document.activeElement).toBe(page.document.querySelector("[data-joined-title]"))
+    const body = page.document.querySelector("[data-joined-body]")!.textContent!
+    expect(body).toContain("maria@example.com")
+    if (page.region) expect(body).toContain(page.region.selectedOptions[0].text)
+    expect(page.remembered).toEqual(["maria@example.com"])
+  })
+
+  it("stays on the form and says so when the sign-up fails", async () => {
+    const page = mount({ submit: async () => Promise.reject(new Error("offline")) })
+    page.type(page.email, "maria@example.com")
+    await page.send()
+    expect(page.joined()).toBe(false)
+    expect(page.error("form")).not.toBe("")
+    expect(page.remembered).toEqual([])
+  })
+
+  it("sends one sign-up while the first is still pending", async () => {
+    let finish!: () => void
+    let sent = 0
+    const page = mount({
+      submit: () => {
+        sent++
+        return new Promise((done) => (finish = done))
+      },
+    })
+    page.type(page.email, "maria@example.com")
+    await page.send()
+    await page.send()
+    expect(sent).toBe(1)
+    finish()
+    await vi.runAllTimersAsync()
+    expect(page.joined()).toBe(true)
+  })
+
+  it("fills in the email the visitor joined another list with", () => {
+    expect(mount({ recalled: "maria@example.com" }).email.value).toBe("maria@example.com")
+    expect(mount().email.value).toBe("")
+  })
+})

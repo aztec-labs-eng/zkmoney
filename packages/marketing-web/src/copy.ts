@@ -11,6 +11,7 @@ import { send } from "./home/send.copy"
 import { start } from "./home/start.copy"
 import { tags } from "./home/tags.copy"
 import pastUsers from "./pastUsers/pastUsers.copy"
+import waitlist from "./waitlist/waitlist.copy"
 
 export const copy = {
   meta: {
@@ -62,4 +63,5 @@ export const copy = {
     close: "Close",
   },
   pastUsers,
+  waitlist,
 } as const
