@@ -47,7 +47,8 @@ export const INVEST_WORDS = {
   [INVEST_ID]: {
     name: "Ether",
     symbol: "ETH",
-    about:
+    about: "Ether is Ethereum's native coin. It pays network fees on Ethereum.",
+    description:
       "Ethereum is a public blockchain that runs apps with no company in the middle. Ether (ETH) is its coin. It pays the network fees, and people stake it to help secure the network. Its price changes through the day, so your ETH can go up or down in value.",
     priceFrom: "DefiLlama",
     risk: "The price can go up or down",

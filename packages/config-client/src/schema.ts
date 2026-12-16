@@ -87,8 +87,9 @@ const assetWords = z.strictObject({
   name: words,
   /** What the wallet calls the token, which may differ from the token's own symbol. */
   symbol: assetSymbol,
-  /** What the asset is, in one paragraph. */
-  about: prose,
+  about: words,
+  /** What the asset is, in one paragraph; a build that reads it shows it in place of `about`. */
+  description: prose.optional(),
   /** Where the dollar price comes from. */
   priceFrom: words,
   risk: words,
