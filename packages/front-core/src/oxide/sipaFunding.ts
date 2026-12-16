@@ -49,6 +49,8 @@ function heldOf(balances: ReadonlyMap<string, bigint> | undefined, token: Addres
 export interface SipaFunding {
   token: SipaFundingToken
   status: SipaFundingStatus
+  /** Every token whose balance a sweep would move now; none when the sweep is undecided. */
+  sweepableTokens: Address[]
 }
 
 const sameToken = (a: SipaFundingToken, b: SipaFundingToken) =>
@@ -128,7 +130,7 @@ export async function readSipaTokenFunding(
 }
 
 /** A balance in its row's units, comparable across rows of different decimals. */
-const comparable = (funding: SipaFunding & { settlesIn: SipaFundingToken }) =>
+const comparable = (funding: Pick<SipaFunding, "status"> & { settlesIn: SipaFundingToken }) =>
   funding.status.scaledBalance * 10n ** BigInt(Math.max(36 - funding.settlesIn.decimals, 0))
 
 /**
@@ -186,7 +188,13 @@ export async function readSipaFunding(
   if (!sweepable && failed) throw failed.reason
   const best =
     sweepable ?? answers.reduce((best, next) => (comparable(next) > comparable(best) ? next : best))
-  return { token: best.token, status: best.status }
+  return {
+    token: best.token,
+    status: best.status,
+    sweepableTokens: decided
+      ? answers.filter((answer) => answer.status.sweepable).map((answer) => answer.token.address)
+      : [],
+  }
 }
 
 /**

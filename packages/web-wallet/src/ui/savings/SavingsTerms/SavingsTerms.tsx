@@ -24,14 +24,17 @@ const linkList = (terms: HoldingWords["terms"]) =>
 
 /**
  * The acceptance a move into Savings needs before it can be confirmed: our terms and those of the
- * vault's provider, from the profile's words for it, and one box.
+ * vault's provider, from the profile's words for it, and one box. The box hides once the account
+ * `remembered` accepting them; the terms still show.
  */
 export function SavingsTermsAccept({
   words,
+  remembered,
   accepted,
   onChange,
 }: {
   words: HoldingWords
+  remembered: boolean
   accepted: boolean
   onChange: (accepted: boolean) => void
 }) {
@@ -45,10 +48,12 @@ export function SavingsTermsAccept({
           providerTerms: linkList(words.terms),
         })}
       </p>
-      <label className={`ww-deposit-warning__again ${styles.accept}`}>
-        <input type="checkbox" checked={accepted} onChange={(e) => onChange(e.target.checked)} />
-        {copy.accept}
-      </label>
+      {!remembered && (
+        <label className={`ww-deposit-warning__again ${styles.accept}`}>
+          <input type="checkbox" checked={accepted} onChange={(e) => onChange(e.target.checked)} />
+          {copy.accept}
+        </label>
+      )}
     </div>
   )
 }
