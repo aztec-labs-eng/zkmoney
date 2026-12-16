@@ -229,7 +229,23 @@ describe.runIf(env !== undefined)("card flow driven by the wallet code (local ne
         expect(txns.length).toBeGreaterThan(0)
       })
       await step("a co-signed withdrawal of $10, checked by the wallet", async () => {
-        const co = await api.cosignWithdraw(vault, 1000n)
+        // The co-signer refuses while a payment is in flight or a deposit is not final; both clear by themselves.
+        let co: Awaited<ReturnType<typeof api.cosignWithdraw>> | undefined
+        for (let i = 0; i < 120 && !co; i++) {
+          try {
+            co = await api.cosignWithdraw(vault, 1000n)
+          } catch (e) {
+            if (
+              !/PAYMENT_IN_FLIGHT|NOT_WITHDRAWABLE/.test(
+                String((e as Error).message) + JSON.stringify(e),
+              )
+            )
+              throw e
+            await post(`${env.helperUrl}/chain/tick`, {})
+            await new Promise((r) => setTimeout(r, 1000))
+          }
+        }
+        if (!co) throw new Error("the co-signer never signed")
         checkWithdrawCosign(co.amount, co, Math.floor(Date.now() / 1000) - 3600)
         await post(`${env.helperUrl}/chain/withdraw`, {
           index: 0,
