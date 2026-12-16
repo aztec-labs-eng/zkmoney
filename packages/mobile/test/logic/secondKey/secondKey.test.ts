@@ -74,7 +74,7 @@ test("creates the picked backup passkey until the account opens, then rates it o
   const KEY = { manager: "YubiKey 5 NFC", securityKey: true, deviceBound: true }
   const both = ["securityKey", "manager"] as const
   const making = { passkey: SYNCED, where: "securityKey" as const, added: false }
-  // The page offers no phone key here, as on a phone that holds one.
+  // The page offers no phone key here, as on a phone that can't read the new account's slot.
   const { phoneKey: _offered, ...noPhoneKey } = at("adding")
   assert.deepEqual(secondKeyView(noPhoneKey, making, undefined, false, both), {
     kind: "choosing",

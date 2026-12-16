@@ -1083,7 +1083,7 @@ export function createEngine(deps: EngineDeps): Engine {
   }
   /**
    * Has the app make a phone key in `phone`'s slot and hands it to `save`. The phone deletes it
-   * again when `save` refuses it, since no account lists it then.
+   * when `save` refuses it, since no account lists it then.
    */
   const savePhoneKey = async <T>(
     phone: AccountPhone,
@@ -1109,9 +1109,8 @@ export function createEngine(deps: EngineDeps): Engine {
         )
       : Promise.resolve(false)
   /**
-   * Makes the key a later add asks for and hands it to `save`: a phone key in the account's slot,
-   * which the phone deletes again when `save` refuses it, or a backup passkey outside the passkey
-   * that signed in.
+   * Makes the key a later add asks for and hands it to `save`: a phone key in the account's slot
+   * (`savePhoneKey`), or a backup passkey outside the passkey that signed in.
    */
   const makeKey = async <T>(
     held: OpenedAccount,
