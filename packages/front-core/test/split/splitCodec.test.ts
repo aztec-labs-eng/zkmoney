@@ -4,6 +4,7 @@ import { MAX_LINK_RECORD_BYTES, TRANSFER_MEMO_MAX_BYTES } from "@obsidion/sdk"
 import {
   decodeSplit,
   encodeSplit,
+  isAnyAmountRequest,
   MAX_SPLIT_NAME_BYTES,
   MAX_SPLIT_SHARES,
   type Split,
@@ -90,6 +91,25 @@ describe("splitCodec", () => {
     ]) {
       expect(() => encodeSplit(bad)).toThrow(rejected)
     }
+  })
+
+  it("round-trips a request for any amount: one open share of zero, with no part of its own", () => {
+    const any = split({
+      mineAtomic: 0n,
+      shares: [{ payer: { open: true }, amountAtomic: 0n, state: "owed" }],
+    })
+    expect(isAnyAmountRequest(any)).toBe(true)
+    expect(decodeSplit(encodeSplit(any))).toEqual(any)
+  })
+
+  it("refuses a share of nothing beside the requester's own part or another share", () => {
+    const open = { payer: { open: true }, amountAtomic: 0n, state: "owed" } as const
+    for (const bad of [
+      split({ mineAtomic: 1n, shares: [open] }),
+      split({ mineAtomic: 0n, shares: [open, { ...open, amountAtomic: 1n }] }),
+      split({ mineAtomic: 0n, shares: [{ ...open, payer: { tag: "ada" } }] }),
+    ])
+      expect(() => encodeSplit(bad)).toThrow(rejected)
   })
 
   it("rejects a malformed record", () => {

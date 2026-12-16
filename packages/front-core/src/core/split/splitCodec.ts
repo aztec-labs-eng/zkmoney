@@ -7,7 +7,8 @@
  * "token" is [address, decimals, symbol]; "requester" is [tag, L2 address or null], with the name
  * the requester goes by as a third entry when they gave one. A share is
  * [payer, who, amount, state]: "payer" is 1 for a zk.money tag, 2 for a name and 3 for an open place
- * that whoever is not on the list takes, with "who" empty. "state" is 0 owed, 1 paid in zk.money or
+ * that whoever is not on the list takes, with "who" empty. An amount of zero is "any amount", which
+ * only a request's one open share asks: its payer picks the amount. "state" is 0 owed, 1 paid in zk.money or
  * by crypto wallet, 2 paid another way and confirmed by the requester. "payDetails" is
  * [seed, [method id, …]] or null, and "deposit" is [address, deployment tag] or null.
  *
@@ -29,7 +30,7 @@ export type ShareState = "owed" | "paid" | "paidOutside"
 
 export interface SplitShare {
   payer: SplitPayer
-  /** Base units of the split's token; more than zero. */
+  /** Base units of the split's token; zero only for any amount (`isAnyAmountRequest`). */
   amountAtomic: bigint
   state: ShareState
 }
@@ -108,16 +109,27 @@ function hexBytes(hex: string | undefined, length: number): Uint8Array {
   return hexToBytes(hex as Hex)
 }
 
-function encodeShare({ payer, amountAtomic, state }: SplitShare): unknown[] {
+/**
+ * A request for any amount: one open share of zero, and no part of the requester's own. Every other
+ * share asks for more than zero.
+ */
+export function isAnyAmountRequest(split: Pick<Split, "shares" | "mineAtomic">): boolean {
+  const [only, ...rest] = split.shares
+  const open = !!only && rest.length === 0 && "open" in only.payer
+  return open && only.amountAtomic === 0n && split.mineAtomic === 0n
+}
+
+function encodeShare({ payer, amountAtomic, state }: SplitShare, any: boolean): unknown[] {
   const code = "tag" in payer ? PAYERS.tag : "name" in payer ? PAYERS.name : PAYERS.open
   const who = "tag" in payer ? payer.tag : "name" in payer ? payer.name : ""
   if ("tag" in payer ? !isTag(who) : "name" in payer ? !isSplitName(who) : false) invalid("payer")
-  return [code, who, amountBytes(amountAtomic, true), STATES.indexOf(state)]
+  return [code, who, amountBytes(amountAtomic, !any), STATES.indexOf(state)]
 }
 
 export function encodeSplit(split: Split): Uint8Array {
   if (split.shares.length === 0 || split.shares.length > MAX_SPLIT_SHARES) invalid("share count")
   if (!isNote(split.note)) invalid("note")
+  const any = isAnyAmountRequest(split)
   const { token, requester, payDetails, deposit } = split
   if (!isDecimals(token.decimals) || !isSymbol(token.symbol)) invalid("token")
   if (!isTag(requester.tag)) invalid("requester")
@@ -139,7 +151,7 @@ export function encodeSplit(split: Split): Uint8Array {
         ...(requester.name !== undefined ? [requester.name] : []),
       ],
       amountBytes(split.mineAtomic, false),
-      split.shares.map(encodeShare),
+      split.shares.map((share) => encodeShare(share, any)),
       payDetails ? [hexBytes(payDetails.seed, SEED_BYTES), [...payDetails.methods]] : null,
       deposit
         ? [
@@ -167,7 +179,7 @@ function readBytes(value: unknown, length: number): Hex {
   return bytesToHex(value)
 }
 
-function readShare(entry: unknown): SplitShare {
+function readShare(entry: unknown, any: boolean): SplitShare {
   if (!Array.isArray(entry) || entry.length !== 4) return invalid()
   const [code, who, amount, stateCode] = entry as unknown[]
   const state = typeof stateCode === "number" ? STATES[stateCode] : undefined
@@ -177,7 +189,21 @@ function readShare(entry: unknown): SplitShare {
   else if (code === PAYERS.name && isSplitName(who)) payer = { name: plainText(who) }
   else if (code === PAYERS.open && who === "") payer = { open: true }
   else return invalid()
-  return { payer, amountAtomic: readAmount(amount, true), state }
+  return { payer, amountAtomic: readAmount(amount, !any), state }
+}
+
+/** One open share of zero asks for any amount, so long as the requester has no part of their own. */
+function readShares(shares: unknown[], mine: unknown): SplitShare[] {
+  const [only] = shares
+  const any =
+    shares.length === 1 &&
+    Array.isArray(only) &&
+    only[0] === PAYERS.open &&
+    only[2] instanceof Uint8Array &&
+    only[2].length === 0 &&
+    mine instanceof Uint8Array &&
+    mine.length === 0
+  return shares.map((share) => readShare(share, any))
 }
 
 export function decodeSplit(bytes: Uint8Array): Split {
@@ -215,7 +241,7 @@ export function decodeSplit(bytes: Uint8Array): Split {
       ...(name !== undefined && { name: plainText(name as string) }),
     },
     mineAtomic: readAmount(mine, false),
-    shares: (shares as unknown[]).map(readShare),
+    shares: readShares(shares as unknown[], mine),
     cancelled: cancelled as boolean,
   }
   if (payDetails !== null) {
