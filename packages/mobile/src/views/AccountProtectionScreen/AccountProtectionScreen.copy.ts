@@ -1,4 +1,3 @@
-import keys from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
 import type { ProtectionKey } from "@obsidion/mobile-engine/protocol"
 import type { UnlockMethod } from "../../logic/engineClient/engineClient"
 import type { ProtectionCopy } from "../../logic/protection/protection"
@@ -14,8 +13,8 @@ type Phone = UnlockMethod["kind"]
 const anyDevice = "Works on any device"
 // Not in the table: a backup passkey signed in on this phone, or the account has one.
 const backupPasskey = "Backup passkey"
-// ZKT-1226's 2.1: the web's name for the account's first passkey, beside a backup. P4 says Passkey.
-const signUpPasskey = keys.roles["sign-up"]
+// The account's first passkey while it has no second key to tell it from.
+const onlyPasskey = "Passkey"
 
 export const copy = {
   back: "Back",
@@ -39,20 +38,20 @@ export const copy = {
     passkeyOnly:
       phone === "biometrics"
         ? // Not in the table: P4.5's sentence, for Android.
-          "Your account has 2 keys. On this phone, only your passkey works."
-        : "Your account has 2 keys. On this iPhone, only your passkey works.",
+          "Your account has 2 keys. On this phone, only your sign-up passkey works."
+        : "Your account has 2 keys. On this iPhone, only your sign-up passkey works.",
   }),
   /**
-   * The name of the passkey that signed in on this phone. Beside a backup, the account's first is
-   * its sign-up passkey.
+   * The name of the passkey that signed in on this phone. Beside a second key, the account's first
+   * is its sign-up passkey.
    */
   passkey: (backup: boolean, second?: ProtectionKey) =>
-    backup ? backupPasskey : second === "passkey" ? signUpPasskey : secondKey.ready.passkey,
+    backup ? backupPasskey : second ? secondKey.ready.passkey : onlyPasskey,
   /** The second key's name. Beside a backup that signed in, the passkey is the account's first. */
   keyName: (key: ProtectionKey, backup: boolean): string => {
     switch (key) {
       case "passkey":
-        return backup ? signUpPasskey : backupPasskey
+        return backup ? secondKey.ready.passkey : backupPasskey
       case "unread":
         // Not in the table: a key the chain didn't name.
         return "Second key"
