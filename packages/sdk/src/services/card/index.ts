@@ -1,0 +1,7 @@
+export * from "./vaultKeys.js"
+export * from "./vaultRecovery.js"
+export * from "./vaultRegistration.js"
+export * from "./vaultSignature.js"
+export * from "./vaultSpendMetadata.js"
+export * from "./VaultService.js"
+export * from "./vaultViews.js"

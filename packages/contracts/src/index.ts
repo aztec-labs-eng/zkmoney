@@ -9,3 +9,4 @@ export * from "./claimFpcGas.js"
 // DEFAULT_CONTRACTS, etc. all stay reachable through
 // @obsidion/contracts.
 export * from "./services/index.js"
+export * from "./cardVault.js"

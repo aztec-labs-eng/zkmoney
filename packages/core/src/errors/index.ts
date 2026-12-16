@@ -59,6 +59,12 @@ export type ErrorCode =
   | "accountService.refused"
   /** account-service answered with a body the wallet cannot read; `detail` names the route. */
   | "accountService.malformed"
+  /** The Card System refused a request: `data` has `status`, `error` (its code) and `body` (its JSON). */
+  | "card.refused"
+  /** The Card System answered with a body the wallet cannot read. */
+  | "card.malformed"
+  /** A Card System call needs the card auth key, which is not bound in this session. */
+  | "card.unbound"
   /** The key owns more than one registered account; `detail` names them. */
   | "identity.ambiguous"
   /** This device cannot tell which account the key owns; `detail` says why. */
