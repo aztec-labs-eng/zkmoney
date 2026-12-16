@@ -74,6 +74,6 @@ export default {
   swapped: "Swapped to {output} and sent to {recipient}.",
   recovered: "{amount} sent to {address}.",
   chosenAddress: "the address you chose",
-  l1Tx: "Ethereum tx",
+  l1Tx: "Ethereum Tx",
   done: "Done",
 } as const
