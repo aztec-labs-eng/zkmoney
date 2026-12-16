@@ -4,7 +4,7 @@
  * in each. The Card System's API client is front-core's `CardApiClient`.
  */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type { BindProof, CardApiClient } from "@obsidion/front-core/headless"
+import type { BindProof, CardApiClient, NotificationEvent } from "@obsidion/front-core/headless"
 import type { FoundVault, VaultHandle, VaultView } from "@obsidion/sdk"
 
 /** The account that signs the bind of the card auth key. */
@@ -76,4 +76,6 @@ export interface CardDeps {
   sleep(ms: number): Promise<void>
   /** Token base units per US cent: the Vault config's `unitsPerCent`. */
   unitsPerCent: bigint
+  /** Records the card facts for the bell. Optional: a driver has no bell. */
+  notify?(events: NotificationEvent[]): Promise<void>
 }

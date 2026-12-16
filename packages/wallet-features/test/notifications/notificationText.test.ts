@@ -290,3 +290,34 @@ describe("the earlier address's move", () => {
     expect(new Set(texts.map((t) => t.description)).size).toBe(3)
   })
 })
+
+describe("a card entry", () => {
+  const text = (data: Parameters<typeof notificationText>[0] extends never ? never : unknown) =>
+    notificationText({
+      about: { kind: "event", event: { id: "k", at: 0, kind: "card", data: data as never } },
+    })
+
+  it("names the merchant and the amount of a purchase", () => {
+    expect(text({ what: "purchase", cents: 3740, merchant: "Taqueria" })).toEqual({
+      title: copy.card.purchase,
+      description: fmt(copy.card.purchaseDescription, { merchant: "Taqueria", amount: "$37.40" }),
+    })
+  })
+
+  it("gives a decline its reason in plain words, and an unknown reason a fallback", () => {
+    expect(text({ what: "declined", cents: 599, reason: "per_day_cap" }).description).toContain(
+      copy.card.reasons.per_day_cap,
+    )
+    expect(text({ what: "declined", cents: 1, reason: "nope" }).description).toContain(
+      copy.card.reasonFallback,
+    )
+  })
+
+  it("words a refund, a lock by the Card System and a withdrawal that is ready", () => {
+    expect(text({ what: "refund", cents: 1200 }).description).toBe(
+      fmt(copy.card.refundDescription, { amount: "$12.00" }),
+    )
+    expect(text({ what: "locked", reason: "independent_withdrawal" }).title).toBe(copy.card.locked)
+    expect(text({ what: "exitReady" }).title).toBe(copy.card.exitReady)
+  })
+})

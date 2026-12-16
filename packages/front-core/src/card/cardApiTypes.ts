@@ -173,7 +173,7 @@ export interface Application {
   countryOfResidence: string
 }
 
-export type ApplicationStatus = "received" | "pending" | "approved" | "declined" | "refused"
+export type ApplicationStatus = "issued" | "received" | "pending" | "approved" | "declined" | "refused"
 
 export interface ApplicationResult {
   status: ApplicationStatus

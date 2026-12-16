@@ -66,6 +66,7 @@ export type NotificationTarget =
   | { type: "paylink.reclaimable"; txHash: string }
   | { type: "reorg.txDetail"; txHash: string }
   | { type: "contact.added"; contactId: string }
+  | { type: "card.open" }
   | { type: "migration.residuals" }
   | { type: "migration.run" }
   | { type: "registration.pending"; tag: string }
@@ -540,6 +541,12 @@ function eventEntry(
       const { txHash } = event.data
       const link = links.find((l) => !!l.txHash && lower(l.txHash) === lower(txHash))
       return entry("info", "clock.arrow.circlepath", { type: "paylink.reclaimable", txHash }, link)
+    }
+    case "card": {
+      const { what } = event.data
+      const target = { type: "card.open" } as const
+      if (what === "declined" || what === "locked") return entry("error", "exclamationmark.triangle", target)
+      return entry(what === "exitReady" ? "info" : "success", "checkmark.circle", target)
     }
     case "migrationResiduals":
       return entry("info", "clock.arrow.circlepath", { type: "migration.residuals" })

@@ -33,6 +33,7 @@ import { itemNote } from "../migration/residualNotes"
 import { rowLabels, stepCounter } from "../../backupPasskey/screens/AddTracker/trackerSteps"
 import { operationText, type FailureWords } from "../../operations/operationEntries"
 import { withdrawalSent } from "../withdraw/oldVersionWithdrawals"
+import { usdFromCents } from "../../format"
 import { fmt } from "../../fmt"
 import { tokenFigure, usdAtomicFloor } from "../../format"
 import { shortL1Addr } from "../l1Address"
@@ -330,6 +331,32 @@ function eventText(
       return withdrawal
         ? { title: r.withdrawalResumed, description: r.withdrawalResumedDescription }
         : { title: r.paymentConfirmed, description: r.paymentConfirmedDescription }
+    }
+    case "card": {
+      const { what, cents = 0, merchant, reason } = event.data
+      const c = copy.card
+      const amount = usdFromCents(BigInt(cents))
+      const place = merchant ?? c.merchantFallback
+      const why = (reason && c.reasons[reason]) || c.reasonFallback
+      switch (what) {
+        case "purchase":
+          return {
+            title: c.purchase,
+            description: fmt(c.purchaseDescription, { merchant: place, amount }),
+          }
+        case "declined":
+          return {
+            title: c.declined,
+            description: fmt(c.declinedDescription, { merchant: place, amount, reason: why }),
+          }
+        case "refund":
+          return { title: c.refund, description: fmt(c.refundDescription, { amount }) }
+        case "locked":
+          return { title: c.locked, description: fmt(c.lockedDescription, { reason: why }) }
+        case "exitReady":
+          return { title: c.exitReady, description: c.exitReadyDescription }
+      }
+      return { title: c.purchase, description: "" }
     }
     case "contactAdded": {
       const { tag, address } = event.data

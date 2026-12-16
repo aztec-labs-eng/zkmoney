@@ -47,6 +47,10 @@ export function cardWalletService(session: Session, config: CardConfig): Service
         now: session.page.now,
         pace: session.page.pace,
         nonce: randomNonce,
+        // The card facts ring in the bell. `record` keeps the first word of a fact, so a reload rings none twice.
+        notify: async (events) => {
+          for (const event of events) await session.notifications.record(event)
+        },
       })
       await card.controller.refresh()
       return card

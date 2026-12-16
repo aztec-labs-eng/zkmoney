@@ -34,6 +34,14 @@ export type ResidualItem =
 /** Why a stopped upgrade waits for the user. */
 export type UpgradeStop = "failed" | "needsApproval" | "needsAttention" | "paused"
 
+export interface CardNotification {
+  what: "purchase" | "declined" | "refund" | "locked" | "exitReady"
+  cents?: number
+  merchant?: string
+  /** A decline's reason code, or a lock's reason code. */
+  reason?: string
+}
+
 /** A fact the bell reports that no record holds. */
 export type NotificationEvent = { id: string; at: number } & (
   | {
@@ -50,6 +58,11 @@ export type NotificationEvent = { id: string; at: number } & (
   | { kind: "reclaimable"; data: { txHash: string } }
   | { kind: "migrationResiduals"; data: { items: ResidualItem[] } }
   | { kind: "migrationRun"; data: { stop: UpgradeStop } }
+  /**
+   * What the card tab reports (SH-SFR-21): a purchase, a decline and its reason code, a refund, a lock by
+   * the Card System, or an independent withdrawal that is ready to collect. `cents` is the amount.
+   */
+  | { kind: "card"; data: CardNotification }
   /** A backup add's ending the bell listed, kept once the add's record is gone. */
   | {
       kind: "backupAddEnded"

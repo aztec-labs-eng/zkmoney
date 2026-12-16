@@ -41,6 +41,8 @@ export interface CardWalletArgs {
   /** The page pace: the flows wait on it while they poll the Card System. */
   pace: { wait(ms: number): Promise<void> }
   nonce(): string
+  /** The bell: records the card facts. */
+  notify?: CardDeps["notify"]
 }
 
 export interface CardWallet {
@@ -89,6 +91,7 @@ export function createCardWallet(args: CardWalletArgs): CardWallet {
     now: args.now,
     sleep: args.pace.wait.bind(args.pace),
     unitsPerCent: BigInt(config.unitsPerCent),
+    ...(args.notify && { notify: args.notify }),
   }
   return { controller: createCardController(deps), deps }
 }

@@ -39,6 +39,7 @@ export function notificationRoute(
     sourceId?: string
     contactId?: string
   }
+  if (t.type === "card.open") return { to: "/card" }
   if (t.type === "contact.added") {
     return t.contactId ? { to: `/contacts/${encodeURIComponent(t.contactId)}` } : null
   }

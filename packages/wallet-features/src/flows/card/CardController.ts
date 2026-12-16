@@ -4,7 +4,7 @@
  * again, so nothing here is persisted. One action runs at a time, because two of the user's L2
  * transactions on one note conflict (platform facts).
  */
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError, bestEffort } from "@obsidion/core/errors"
 import { memoryStore, type ReadonlyStore } from "@obsidion/front-core/headless"
 import type { Application, VaultSummary } from "@obsidion/front-core/headless"
 import type { VaultHandle } from "@obsidion/sdk"
@@ -25,6 +25,7 @@ import {
   topUpVault,
   unlockCard,
 } from "./cardFlows"
+import { cardEvents } from "./cardNotifications"
 import { loadOverview, type CardOverview } from "./cardOverview"
 import type { CardDeps } from "./cardPorts"
 
@@ -99,6 +100,8 @@ export function createCardController(deps: CardDeps): CardController {
         handleOf(summary.address),
       )
       state.set({ kind: "ready", overview, busy: running, failed: undefined })
+      // A bell that cannot take the entries must not fail the tab: they come again with the next read.
+      if (deps.notify) await bestEffort("unknown", deps.notify(cardEvents(overview, deps.now())))
     } catch (error) {
       state.set({ kind: "failed", overview: before, error })
     }
