@@ -242,20 +242,8 @@ export function SplitScreen() {
             </div>
           </section>
           {resendFailed && <span className="ww-receive__error">{resendFailed}</span>}
-          {view.cancel === "failed" ? (
-            <>
-              <span className="ww-receive__error">{copy.notCancelled}</span>
-              <PrimaryGradientButton
-                title={copy.tryAgain}
-                buttonStyle="secondary"
-                isLoading={s.busy}
-                onClick={() => void flow.cancel()}
-              />
-            </>
-          ) : view.cancel ? (
-            <span className="ww-receive__hint">
-              {view.cancel === "cancelling" ? copy.cancelling : copy.cancelled}
-            </span>
+          {view.cancelled ? (
+            <span className="ww-receive__hint">{copy.cancelled}</span>
           ) : view.everyonePaid ? (
             <>
               <span className={`ww-receive__hint ${styles.fullyPaid}`}>

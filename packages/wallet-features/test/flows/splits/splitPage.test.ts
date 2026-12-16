@@ -62,19 +62,19 @@ const sources = {
   operations: [],
 }
 
-it("reads a cancel as cancelled only once its publish is sent", () => {
+it("reads a cancel as cancelled only once its publish is sent, and a failed one as not cancelled", () => {
   const cancelled: SplitRecord = { ...record, cancelled: true, operationId: "op" }
   const at = (state: OperationRecord["state"]) =>
     splitPageView(cancelled, {
       ...sources,
       operations: [{ operationId: "op", state } as OperationRecord],
-    }).cancel
-  expect(at("local")).toBe("cancelling")
-  expect(at("failed")).toBe("failed")
-  expect(at("sent")).toBe("cancelled")
-  expect(at("settled")).toBe("cancelled")
-  expect(splitPageView({ ...record, cancelled: true }, sources).cancel).toBe("cancelled")
-  expect(splitPageView(record, sources).cancel).toBeUndefined()
+    }).cancelled
+  expect(at("local")).toBe(false)
+  expect(at("failed")).toBe(false)
+  expect(at("sent")).toBe(true)
+  expect(at("settled")).toBe(true)
+  expect(splitPageView({ ...record, cancelled: true }, sources).cancelled).toBe(true)
+  expect(splitPageView(record, sources).cancelled).toBe(false)
 })
 
 it("counts the paid shares and what they add up to", () => {

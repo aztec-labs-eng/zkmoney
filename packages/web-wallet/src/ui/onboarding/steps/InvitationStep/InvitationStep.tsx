@@ -137,7 +137,9 @@ export function InvitationStep({
   return (
     <div className="ww-invite__content">
       <h1 className="ww-invite__title">{copy.title}</h1>
-      <p className="ww-invite__subtitle">{valid ? copy.startInteracting : copy.createYours}</p>
+      <p className="ww-invite__subtitle">
+        {submittable ? copy.startInteracting : copy.createYours}
+      </p>
       <form className={`${styles.inputRow} zkm-field-focus`} onSubmit={submit}>
         <input
           autoComplete="off"

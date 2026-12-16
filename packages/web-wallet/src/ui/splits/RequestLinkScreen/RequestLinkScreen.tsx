@@ -183,6 +183,8 @@ function RequestLinkPage({ request, back }: { request: PaymentRequest; back: () 
   )
 
   const open = !paid && !cancelled
+  // The requester cancelled it here: on to Requests, as a split's page goes.
+  if (cancelling && cancelled) return <Navigate to={REQUESTS_PATH} replace />
   return (
     <>
       <SecondaryPage

@@ -49,12 +49,12 @@ export interface SplitPageView {
   /** What each open place asks that nobody has paid or said they paid yet, in the split's order. */
   openAmounts: readonly bigint[]
   everyonePaid: boolean
-  /** A cancelled split's cancel: published, still on its way, or its publish failed. */
-  cancel?: SplitCancel
+  /**
+   * The split's cancel is sent. Until then, or when it failed, the page reads as before it, so the
+   * requester can cancel again.
+   */
+  cancelled: boolean
 }
-
-/** Where a cancel stands: the link only reads cancelled once the cancelled version is sent. */
-export type SplitCancel = "cancelled" | "cancelling" | "failed"
 
 export interface SplitPageSources {
   requests: readonly PaymentRequest[]
@@ -65,14 +65,10 @@ export interface SplitPageSources {
   operations: readonly OperationRecord[]
 }
 
-function cancelOf(
-  record: SplitRecord,
-  operations: readonly OperationRecord[],
-): SplitCancel | undefined {
-  if (!record.cancelled) return undefined
+function cancelSent(record: SplitRecord, operations: readonly OperationRecord[]): boolean {
+  if (!record.cancelled) return false
   const op = record.operationId && operations.find((r) => r.operationId === record.operationId)
-  if (!op) return "cancelled"
-  return op.state === "failed" ? "failed" : op.state === "local" ? "cancelling" : "cancelled"
+  return !op || (op.state !== "local" && op.state !== "failed")
 }
 
 const lower = (value: string) => value.toLowerCase()
@@ -174,6 +170,6 @@ export function splitPageView(record: SplitRecord, sources: SplitPageSources): S
     ],
     openAmounts: open.map((row) => row.amount),
     everyonePaid: unpaid.length === 0,
-    ...(record.cancelled && { cancel: cancelOf(record, sources.operations) }),
+    cancelled: cancelSent(record, sources.operations),
   }
 }
