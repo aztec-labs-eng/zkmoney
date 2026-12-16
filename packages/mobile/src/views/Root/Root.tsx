@@ -62,6 +62,7 @@ import {
   BAR_TABS,
   isBarTab,
   stackOf,
+  tabOpen,
   type BarTab,
   type Opener,
   type Tab,
@@ -82,7 +83,7 @@ import { FeesNotice } from "../FeesNotice/FeesNotice"
 import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
 import { HomeScreen, walletHead } from "../HomeScreen/HomeScreen"
 import { LinkSheet } from "../LinkSheet/LinkSheet"
-import { PaymentNotice } from "../PaymentNotice/PaymentNotice"
+import { PaymentNotice, PaymentVoice } from "../PaymentNotice/PaymentNotice"
 import { AskScreen } from "../AskScreen/AskScreen"
 import { AskSheet } from "../AskSheet/AskSheet"
 import type { BalancePage, BalancePager } from "../BalanceHead/BalanceHead"
@@ -132,7 +133,7 @@ interface Props {
   demo: { open(): void; leave(): void }
   /** Whether the phone shows a payment while the person is away, for Settings' switch. */
   showingWork?: ShowingWork
-  /** How far a proving payment has likely come, for Wallet's notice. None, a spinner. */
+  /** How far a proving payment has likely come, for the payment notice. None, a spinner. */
   paymentProgress?(payment: EnginePayment, now: number): number | undefined
   /**
    * The launch may ask the remembered account's passkey by itself. Not back from the demo: the way in
@@ -979,7 +980,30 @@ export function Root({
   ) : (
     sheet
   )
-  const walletOpen = tab === "wallet" && !over && !topSheet && !scanning
+  /** A sheet or the scanner is over the page. */
+  const covered = !!topSheet || scanning
+  const walletOpen = tabOpen("wallet", where, covered)
+  /**
+   * The payment's notice under `on`'s balance, so it shows on whichever tab the person opens.
+   * `PaymentVoice`, beside the tabs, says its result once.
+   */
+  const paymentNoticeOn = (on: BarTab) => (
+    <PaymentNotice
+      payment={payment}
+      dropped={account?.dropped}
+      activity={account?.activity}
+      l1Wallets={account?.contacts?.l1Wallets}
+      paused={paused}
+      reports={engine.reports}
+      open={tabOpen(on, where, covered)}
+      onRetry={pay}
+      paymentProgress={paymentProgress}
+      onClaimAgain={
+        claiming?.carried ? () => links.show({ ...claiming, carried: undefined }) : undefined
+      }
+      onMoveAgain={openMove}
+    />
+  )
   const heads: Record<BarTab, BalancePage> = {
     accounts: accountsHead(account, savingsAccount(account)),
     wallet: walletHead(account),
@@ -1114,21 +1138,22 @@ export function Root({
                   notice={
                     page.notice ? (
                       <WayInNotice notice={page.notice} reports={engine.reports} />
-                    ) : tag ? (
+                    ) : (
                       <>
-                        {noMoney && (
+                        {tag && noMoney ? (
                           <SetupCard
                             engine={engine}
                             tag={tag}
                             onAddMoney={() => open("addFunds")}
                             testNetwork={testNetworkName(state?.network)}
                           />
-                        )}
-                        {tagReady && (
+                        ) : null}
+                        {tag && tagReady ? (
                           <TagReadyCard tag={tag} onDismiss={() => setSetupFor(undefined)} />
-                        )}
+                        ) : null}
+                        {paymentNoticeOn("accounts")}
                       </>
-                    ) : null
+                    )
                   }
                   receive={page.receive}
                   send={page.send}
@@ -1152,23 +1177,7 @@ export function Root({
                       <>
                         {engine.demo && <DemoNotice />}
                         {account?.feesTooHigh && <FeesNotice />}
-                        <PaymentNotice
-                          payment={payment}
-                          dropped={account?.dropped}
-                          activity={account?.activity}
-                          l1Wallets={account?.contacts?.l1Wallets}
-                          paused={paused}
-                          reports={engine.reports}
-                          open={walletOpen}
-                          onRetry={pay}
-                          paymentProgress={paymentProgress}
-                          onClaimAgain={
-                            claiming?.carried
-                              ? () => links.show({ ...claiming, carried: undefined })
-                              : undefined
-                          }
-                          onMoveAgain={openMove}
-                        />
+                        {paymentNoticeOn("wallet")}
                       </>
                     )
                   }
@@ -1189,6 +1198,7 @@ export function Root({
                   activity={account?.activity}
                   hidden={hidden}
                   onHide={onHide}
+                  notice={page.notice ? null : paymentNoticeOn("savings")}
                   pager={pager}
                   onOpen={openDetail}
                   onVault={(id) => openSheet({ kind: "vault", id })}
@@ -1346,6 +1356,15 @@ export function Root({
         }
       </Shell>
       {sheets}
+      {!page.welcome && !page.notice && (
+        <PaymentVoice
+          payment={payment}
+          dropped={account?.dropped}
+          activity={account?.activity}
+          l1Wallets={account?.contacts?.l1Wallets}
+          paused={paused}
+        />
+      )}
       {scanning && account && (
         <ScanScreen
           engine={engine}

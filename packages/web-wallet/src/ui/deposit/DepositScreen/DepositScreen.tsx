@@ -56,6 +56,8 @@ import { CornerButton } from "../../parts/flow/CornerButton/CornerButton"
 import { DepositCoinModal, DepositTokensStatus } from "../DepositCoinModal/DepositCoinModal"
 import { useDemoMode } from "../../../dev/demoFlag"
 import { DepositDetailModal } from "../../parts/DepositDetailModal/DepositDetailModal"
+import { useAssetUnits } from "@obsidion/wallet-features/flows/token/useAssetUnits"
+import { depositUnit } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { sentDepositRecord } from "@obsidion/wallet-features/deposit/sentDepositRecord"
 import { AddressLimitsDetail } from "../AddressLimits"
 import { ADDRESS_RECHECK_NOTE, swapCapacityNote } from "@obsidion/wallet-features/limits/limitsCopy"
@@ -211,6 +213,7 @@ function DepositScreenBody({
   const navigate = useNavigate()
   const back = useBack("/")
   const session = useSession()
+  const assetUnits = useAssetUnits(session)
   const handle = useStore(session.identity).value?.handle
   // The gate is effectful, not cosmetic: while the registration is unconfirmed, deriving and
   // publishing a deposit address for a name that may be lost must not happen at all.
@@ -898,6 +901,7 @@ function DepositScreenBody({
         session={session}
         readsFills={readsBridgeFills(config)}
         record={record}
+        unit={depositUnit(assetUnits, record)}
         onClose={onDone}
       />
     ) : (
@@ -927,6 +931,7 @@ function DepositScreenBody({
           session={session}
           readsFills={readsBridgeFills(config)}
           record={arrivedShown}
+          unit={depositUnit(assetUnits, arrivedShown)}
           onClose={() => {
             steps.arrivalClosed(arrivedShown.sipaAddress)
             void clearHold({ address: arrivedShown.sipaAddress })
@@ -954,6 +959,7 @@ function DepositScreenBody({
             session={session}
             readsFills={readsBridgeFills(config)}
             record={sentRecord}
+            unit={depositUnit(assetUnits, sentRecord)}
             onClose={() => {
               steps.shut("sent")
               // A registration's deposit is in flight: asking for it again risks a second payment.
