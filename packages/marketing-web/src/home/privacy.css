@@ -53,43 +53,6 @@
   vertical-align: -2px;
 }
 
-.privacy__points {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  width: 100%;
-  max-width: 560px;
-  padding-top: 16px;
-}
-
-.privacy__point {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 22px;
-  border-radius: 20px;
-  background: #f7f7f9;
-}
-
-.privacy__icon {
-  flex-shrink: 0;
-  color: var(--accent);
-}
-
-.privacy__point-title {
-  margin-top: 12px;
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 24px;
-}
-
-.privacy__point-text {
-  color: var(--muted);
-  font-size: 15px;
-  line-height: 22px;
-}
-
 .privacy__demo {
   position: relative;
   display: flex;
@@ -373,43 +336,48 @@
 
 @media (min-width: 900px) {
   .section.privacy {
-    padding-block: clamp(120px, 13.9vw, 200px) 70px;
+    padding-block: 200px 0;
   }
 
   .privacy__inner {
-    gap: 64px;
+    gap: 0;
   }
 
   .privacy__header {
     gap: 24px;
+    width: min(860px, 100%);
   }
 
   .privacy .privacy__title {
-    font-size: clamp(56px, 5.56vw, 80px);
-    line-height: 1.05;
+    font-size: 80px;
+    line-height: 84px;
   }
 
   .privacy .privacy__lede {
+    width: 100%;
     max-width: 780px;
   }
 
-  .privacy__points {
-    flex-direction: row;
-    gap: 20px;
-    max-width: 1180px;
-    padding-top: 0;
-  }
-
-  .privacy__point {
-    flex: 1 1 0;
-    gap: 12px;
-    padding: 32px 28px;
-    border-radius: 24px;
-    background: #fafafa;
-  }
-
   .privacy__demo {
+    flex-shrink: 0;
+    height: 600px;
     padding-top: 56px;
+  }
+
+  .privacy__switch {
+    width: 327px;
+  }
+
+  .privacy__view {
+    flex-shrink: 0;
+  }
+
+  .privacy__view:first-of-type {
+    width: 113px;
+  }
+
+  .privacy__view:last-of-type {
+    width: 200px;
   }
 
   /* An absolute line height, as in the design: the smaller cents then sit low and deepen the line. */
@@ -425,11 +393,16 @@
   }
 
   .privacy__scene {
-    gap: 12px;
+    gap: 8px;
+  }
+
+  .privacy__balance {
+    height: 255px;
   }
 
   .privacy__card {
     width: 560px;
+    margin-top: 4px;
     padding: 22px 26px 0;
   }
 }
