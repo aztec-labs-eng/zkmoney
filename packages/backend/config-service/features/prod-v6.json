@@ -165,11 +165,6 @@
               "symbol": "DAI",
               "label": "DAI.e",
               "address": "0xd586E7F844cEa2F87f50152665BCbc2C279D8d70"
-            },
-            {
-              "symbol": "ETH",
-              "label": "WETH.e",
-              "address": "0x49D5c2BdFfac6CE2BFdB6640F4F80f226bc10bAB"
             }
           ],
           "out": [
@@ -201,11 +196,6 @@
               "symbol": "USDT",
               "label": "USDT0",
               "address": "0xe7cd86e13AC4309349F30B3435a9d337750fC82D"
-            },
-            {
-              "symbol": "ETH",
-              "label": "WETH",
-              "address": "0xEE8c0E9f1BFFb4Eb878d8f15f368A02a35481242"
             }
           ],
           "out": [
