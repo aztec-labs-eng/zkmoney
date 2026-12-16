@@ -79,10 +79,8 @@ import { IncomingRequestDetailModal } from "../../requests/IncomingRequestDetail
 import { SharePaySheet, useAddMoneyFor } from "../../splits/SharePaySheet/SharePaySheet"
 import { SharePaylinkModal } from "../../requests/SharePaylinkModal"
 import { SavingsMoveDetailModal } from "../../savings/SavingsMoveDetailModal/SavingsMoveDetailModal"
-import {
-  investOrderRow,
-  type InvestOrderRow,
-} from "@obsidion/wallet-features/flows/invest/investTrade"
+import { investOrderRow } from "@obsidion/wallet-features/flows/invest/investTrade"
+import { investOrderWords, type InvestOrderWords } from "../InvestOrderRow/orderWords"
 import { useSpotAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
 import tradeCopy from "@obsidion/wallet-features/invest/InvestTradeSheet/InvestTradeSheet.copy"
@@ -228,7 +226,7 @@ export interface ActivityHost {
   ): string | undefined
   savingsEta(move: MoveRecord, burn?: WithdrawalRecord): SavingsMoveEta | undefined
   /** A trade's row, in its asset's words; undefined for a Savings move and until the asset is read. */
-  orderRow(item: MoveItem): InvestOrderRow | undefined
+  orderRow(item: MoveItem): InvestOrderWords | undefined
   /** The exit a stalled move offers, and the sheet that runs it. */
   moveExit(item: MoveItem): { offer: "finalize" | "run" | "recover"; start(): void } | undefined
 }
@@ -395,15 +393,13 @@ export function ActivityDetailHost({
   const orderRow = (item: MoveItem) => {
     const asset = item.trade && spotAssets?.find((spot) => spot.id === item.move.holdingId)
     if (!asset) return undefined
-    return investOrderRow({
+    const symbol = assetSymbol(session.page.config.investCopy, asset.id)
+    const row = investOrderRow({
       move: item.move,
       state: item.state,
-      asset: {
-        symbol: assetSymbol(session.page.config.investCopy, asset.id),
-        decimals: asset.decimals,
-      },
-      eta: savingsEta(item.move, item.burn),
+      asset: { symbol, decimals: asset.decimals },
     })
+    return investOrderWords(row, item.move, symbol, savingsEta(item.move, item.burn))
   }
   const moveExit = (item: MoveItem) => {
     const { move, burn } = item

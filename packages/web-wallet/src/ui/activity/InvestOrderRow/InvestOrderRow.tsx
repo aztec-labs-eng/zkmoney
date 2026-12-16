@@ -1,8 +1,8 @@
 import { ActivityListRow } from "@obsidion/web-ds"
-import type { InvestOrderRow as OrderRow } from "@obsidion/wallet-features/flows/invest/investTrade"
 import copy from "@obsidion/wallet-features/invest/InvestOrders/InvestOrders.copy"
 import { rowTimestamp } from "../../parts/format"
 import styles from "./InvestOrderRow.module.css"
+import type { InvestOrderWords } from "./orderWords"
 
 /** One order's row. An order that waits past the relayer's patience offers its way out. */
 export function InvestOrderRow({
@@ -12,7 +12,7 @@ export function InvestOrderRow({
   onRecover,
   onOpen,
 }: {
-  row: OrderRow
+  row: InvestOrderWords
   startTime: number
   /** Which day reads as today. */
   now: number

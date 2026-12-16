@@ -2,7 +2,6 @@
 import { describe, expect, it } from "vitest"
 import type { Lookup, MoveQuote, MoveRecord, MoveState } from "@obsidion/front-core/headless"
 import { PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
-import { fmt } from "../../../src/fmt"
 import { assetFigure, usdAtomicFloor } from "../../../src/format"
 import {
   buyCap,
@@ -12,7 +11,6 @@ import {
   selectInvestTradeRequest,
   slippagePercent,
 } from "../../../src/flows/invest/investTrade"
-import copy from "../../../src/invest/InvestOrders/InvestOrders.copy"
 
 const E18 = 10n ** 18n
 const CAP = 3n * E18
@@ -149,6 +147,7 @@ describe("buyCap", () => {
 describe("investOrderRow", () => {
   const asset = { symbol: "ETH", decimals: 18 }
   const eth = assetFigure(E18 / 20n, 18, "ETH")
+  const dollars = usdAtomicFloor(100n * E18)
   const buy = {
     phase: "burned",
     direction: "in",
@@ -157,32 +156,27 @@ describe("investOrderRow", () => {
   } as unknown as MoveRecord
   const row = (state: MoveState, move: MoveRecord = buy) => investOrderRow({ move, state, asset })
 
-  it("estimates what a running buy lands from its quote, never as a credit", () => {
+  it("estimates what a running buy lands from its quote, never as a deposit", () => {
     expect(row({ kind: "pending" })).toEqual({
       side: "buy",
-      title: fmt(copy.open.buy, asset),
-      detail: copy.usual,
-      burned: usdAtomicFloor(100n * E18),
+      status: "open",
+      burned: dollars,
       landed: eth,
       estimate: true,
-      amount: fmt(copy.estimate, { amount: eth }),
       open: true,
     })
   })
 
-  it("says only that a dropped order has not run, and shows what it burned", () => {
-    const delayed = row({ kind: "delayed", reason: "relayerDropped", dropped: true })
-    expect(delayed).toEqual({
+  it("keeps a dropped order open as unrun, landing nothing", () => {
+    expect(row({ kind: "delayed", reason: "relayerDropped", dropped: true })).toEqual({
       side: "buy",
-      title: fmt(copy.open.buy, asset),
-      detail: copy.unrun,
-      burned: usdAtomicFloor(100n * E18),
-      amount: usdAtomicFloor(100n * E18),
+      status: "unrun",
+      burned: dollars,
       open: true,
     })
   })
 
-  it("credits a finished sale with the dollars its deposit landed", () => {
+  it("lands a finished sale's deposit, not its quote", () => {
     const sale = {
       phase: "claimed",
       direction: "out",
@@ -192,11 +186,9 @@ describe("investOrderRow", () => {
     } as unknown as MoveRecord
     expect(row({ kind: "done" }, sale)).toEqual({
       side: "sell",
-      title: fmt(copy.done.sell, asset),
-      detail: copy.finished,
+      status: "done",
       burned: eth,
       landed: usdAtomicFloor(70n * E18),
-      amount: fmt(copy.credit, { amount: usdAtomicFloor(70n * E18) }),
       open: false,
     })
   })

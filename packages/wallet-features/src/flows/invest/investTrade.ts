@@ -5,14 +5,9 @@ import {
   type MoveQuote,
   type MoveRecord,
   type MoveState,
-  type SavingsMoveEta,
 } from "@obsidion/front-core/headless"
 import { DEFAULT_DECIMALS, PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
-import { fmt } from "../../fmt"
 import { assetFigure, usdAtomicFloor } from "../../format"
-import copy from "../../invest/InvestOrders/InvestOrders.copy"
-import { savingsEtaCopy } from "../../savings/savingsEta"
-import { shortL1Addr } from "../l1Address"
 
 /** `buy`: dollars from the Wallet for the asset. `sell`: the asset for dollars to the Wallet. */
 export type TradeSide = "buy" | "sell"
@@ -122,89 +117,63 @@ export function selectInvestTradeProblem(
   return fee === undefined ? { kind: "unquoted" } : { kind: "fee", fee }
 }
 
-/** What one order's row says, on Invest and in Activity. */
+/**
+ * Where an order stands. `open`: it runs. `unrun`: the relayer gave up on its release. `recovered`:
+ * its money went to an Ethereum address in place of its route.
+ */
+export type InvestOrderStatus = "open" | "unrun" | "done" | "recovered" | "failed" | "stranded"
+
+/** One order's row, on Investments and in Activity: a view words its status. */
 export interface InvestOrderRow {
   side: TradeSide
-  title: string
-  /** How long the order still takes, why it has not run, or how it ended. */
-  detail: string
+  status: InvestOrderStatus
   /** What the order burned. */
   burned: string
   /** What the order lands, unsigned: its deposit, or its quote while `estimate`. */
   landed?: string
   /** `landed` is the quote: the route has not run. */
   estimate?: true
-  /** What the row shows: `landed` as a credit or an estimate, else `burned`. */
-  amount: string
   /** Whether the order still runs. */
   open: boolean
 }
 
+const ORDER_STATUS = {
+  moving: "open",
+  delayed: "unrun",
+  recovered: "recovered",
+  failed: "failed",
+  stranded: "stranded",
+} as const satisfies Record<string, InvestOrderStatus>
+
 /**
  * One order's row. A buy lands the asset for dollars, and a sale dollars for the asset: until the
- * route has run the row estimates what it lands from the quote, then credits what the deposit
- * landed. An order that has not run, failed or was sent back shows what it burned.
+ * route has run the row estimates what it lands from the quote, then what the deposit landed. An
+ * order that has not run, failed or was sent back lands nothing.
  */
 export function investOrderRow({
   move,
   state,
   asset,
-  eta,
 }: {
-  move: Pick<MoveRecord, "phase" | "direction" | "amount" | "quote" | "deposit" | "recoveredTo">
+  move: Pick<MoveRecord, "phase" | "direction" | "amount" | "quote" | "deposit">
   state: MoveState
   asset: { symbol: string; decimals: number }
-  eta?: SavingsMoveEta
 }): InvestOrderRow {
   const side = tradeSide(move.direction)
-  const { symbol } = asset
-  const units = (amount: bigint) => assetFigure(amount, asset.decimals, symbol)
+  const units = (amount: bigint) => assetFigure(amount, asset.decimals, asset.symbol)
   const figure = side === "buy" ? units : usdAtomicFloor
   const burned = side === "buy" ? usdAtomicFloor(move.amount) : units(move.amount)
+  const kind = savingsMoveStatus(move, state)?.kind
+  const status: InvestOrderStatus = kind === undefined ? "done" : ORDER_STATUS[kind]
   const deposited = move.deposit?.amount
   const quoted = move.quote?.conversionOut
-  const lands =
-    deposited !== undefined
-      ? { landed: figure(deposited), amount: fmt(copy.credit, { amount: figure(deposited) }) }
-      : quoted !== undefined
-      ? {
-          landed: figure(quoted),
-          estimate: true as const,
-          amount: fmt(copy.estimate, { amount: figure(quoted) }),
-        }
-      : { amount: burned }
-  const row = (title: string, detail: string, open: boolean, landing = false) => ({
-    side,
-    title,
-    detail,
-    burned,
-    ...(landing ? lands : { amount: burned }),
-    open,
-  })
-  const status = savingsMoveStatus(move, state)
-  switch (status?.kind) {
-    case undefined:
-      return row(fmt(copy.done[side], { symbol }), copy.finished, false, true)
-    case "moving":
-      return row(
-        fmt(copy.open[side], { symbol }),
-        eta ? savingsEtaCopy(eta) : copy.usual,
-        true,
-        true,
-      )
-    case "delayed":
-      return row(fmt(copy.open[side], { symbol }), copy.unrun, true)
-    case "recovered":
-      return row(
-        fmt(copy.undone[side], { symbol }),
-        move.recoveredTo
-          ? fmt(copy.recovered, { amount: burned, address: shortL1Addr(move.recoveredTo) })
-          : copy.finished,
-        false,
-      )
-    case "failed":
-      return row(fmt(copy.undone[side], { symbol }), copy.failed, false)
-    case "stranded":
-      return row(fmt(copy.undone[side], { symbol }), copy.stranded, false)
-  }
+  const landing = status === "done" || status === "open"
+  const lands = !landing
+    ? {}
+    : deposited !== undefined
+    ? { landed: figure(deposited) }
+    : quoted !== undefined
+    ? { landed: figure(quoted), estimate: true as const }
+    : {}
+  return { side, status, burned, ...lands, open: status === "open" || status === "unrun" }
 }
