@@ -96,3 +96,30 @@ it("dims a split while its cancel runs, folds it once a view saw it sent, and li
     ["a", "split:undefined"],
   )
 })
+
+it("lists a cancelling split once, however many of its shares are still open", () => {
+  const cancelled = {
+    index: 1,
+    shares: [{}, {}, {}],
+    cancelled: true,
+    operationId: "op",
+  } as unknown as SplitRecord
+  const listed = withSplitEntries(
+    [
+      request("s0", 5, { index: 1, share: 0 }),
+      request("a", 4),
+      request("s1", 5, { index: 1, share: 1 }),
+      request("s2", 5, { index: 1, share: 2 }),
+    ],
+    [cancelled],
+  )
+  const op = (state: OperationRecord["state"]) =>
+    ({ operationId: "op", state } as unknown as OperationRecord)
+  const ids = (r: { listed: ReturnType<typeof withSplitEntries> }) => r.listed.map((i) => i.id)
+  const held = withCancellingSplits(listed, [cancelled], [op("local")], NO_SPLIT_CANCELS, 0)
+  expect(ids(held)).toEqual(["split_1", "a"])
+  expect(ids(withCancellingSplits(listed, [cancelled], [op("sent")], held.seen, 1))).toEqual([
+    "split_1",
+    "a",
+  ])
+})
