@@ -108,6 +108,16 @@ test("card tab as a brand-new user", async ({ browser }) => {
   const page = await context.newPage()
   const pageErrors: string[] = []
   page.on("pageerror", (error) => pageErrors.push(oneLine(error.message)))
+  // Each Card API and simulator call, with its status: the card tab's setup depends on them.
+  page.on("response", (response) => {
+    const url = response.url()
+    if (/card-(api|sim)\./.test(url))
+      pageErrors.push(`card call: ${response.request().method()} ${url.replace(/^https?:\/\/[^/]+/, "")} -> ${response.status()}`)
+  })
+  page.on("requestfailed", (request) => {
+    if (/card-(api|sim)\./.test(request.url()))
+      pageErrors.push(`card call failed: ${request.method()} ${request.url()} ${request.failure()?.errorText ?? ""}`)
+  })
   page.on("console", (message) => {
     if (message.type() === "error") pageErrors.push(`console: ${oneLine(message.text())}`)
   })

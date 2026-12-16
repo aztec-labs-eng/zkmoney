@@ -197,6 +197,9 @@ export function openCardSession(deps: CardSessionDeps): CardSession {
       await derive()
       try {
         await signed.config()
+        // /config answers any caller. A signed call tells whether the Card System knows this card auth key, so a
+        // new account sees the bind step (found by the run c6 preview smoke test).
+        await signed.application()
         auth.set({ status: "ready" })
       } catch (e) {
         if (!(e instanceof WalletError && e.code === "card.unbound")) throw e
