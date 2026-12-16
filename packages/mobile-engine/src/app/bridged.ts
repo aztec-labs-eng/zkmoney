@@ -131,9 +131,9 @@ const WORK: Record<string, BusyWork> = {
  * What an Operation the page's payments recorded pays: a send's transfer and a claim's or a cancel's
  * payout name it, a paylink's link record holds its amount, and a withdrawal's record holds it, in
  * the units it burned. An investing asset's withdrawal records the same flow as one of dollars, and
- * its record's unwrap tells it apart. A
- * send that paid a request pins the account it paid, so Try again pays that account or nothing. A
- * Savings move's burn names its move, which says what it took from or gave the wallet.
+ * its record's unwrap tells it apart. A send that paid a request pins the account it paid, so Try
+ * again pays that account or nothing. A Savings move's burn names its move, which says what it took
+ * from or gave the wallet.
  */
 async function paidBy(
   session: Pick<CreateLinkSession, "paylinks"> &

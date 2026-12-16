@@ -144,14 +144,20 @@ export type InvestWithdrawProblem =
 
 /** What the Invest withdraw sheet shows for an ask. */
 export interface InvestWithdrawQuote {
-  /** The most one withdrawal takes, as the amount field holds it. Absent while the units are unread. */
+  /** The most one withdrawal takes, as the amount field holds it. None until the units are read. */
   max?: string
   /** The most one withdrawal takes, as `10 ETH`. */
   limitText: string
   problem?: InvestWithdrawProblem
+  /** The address fails its checksum. */
+  addressInvalid?: true
   /** The price, once the address and the amount are complete and nothing stops the withdrawal. */
   figures?: InvestWithdrawFigures
-  /** The fees together and what the address gets, as `0.0004 ETH`. With `figures`. */
+  /**
+   * What the balance burns, the fees together and what the address gets, as `0.0004 ETH`. With
+   * `figures`.
+   */
+  amountText?: string
   feeText?: string
   receivesText?: string
 }

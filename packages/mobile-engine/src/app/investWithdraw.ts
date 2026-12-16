@@ -1,7 +1,7 @@
 // What a withdrawal of an investing asset as ETH costs and pays, and its burn, as the web's Invest
 // withdraw sheet prices and sends it.
 import { WalletError } from "@obsidion/core/errors"
-import type { AddressScreener } from "@obsidion/front-core/headless"
+import { decimalPlaces, isDecimalAmount, type AddressScreener } from "@obsidion/front-core/headless"
 import {
   investWithdrawFee,
   investWithdrawMax,
@@ -16,7 +16,7 @@ import {
 } from "@obsidion/wallet-features/flows/invest/investWithdrawFlow"
 import { assetFigure } from "@obsidion/wallet-features/format"
 import { tipsOf } from "@obsidion/wallet-features/savings/moveFee"
-import { formatUnits, getAddress, isAddress, parseUnits, type Address } from "viem"
+import { formatUnits, getAddress, isAddress, parseUnits } from "viem"
 import type {
   EngineInvestLine,
   InvestWithdrawAsk,
@@ -32,11 +32,11 @@ export interface InvestWithdrawDeps {
   line(id: string): EngineInvestLine | undefined
 }
 
-/** The typed amount in base units; undefined while it is empty or not a number. */
-function typedUnits(amount: string, decimals: number): bigint | undefined {
-  if (!/^\d*\.?\d*$/.test(amount) || !/\d/.test(amount)) return undefined
-  return parseUnits(amount, decimals)
-}
+/** The typed amount in base units; undefined while it is empty, not a number, or too precise. */
+const typedUnits = (amount: string, decimals: number): bigint | undefined =>
+  isDecimalAmount(amount) && decimalPlaces(amount) <= decimals
+    ? parseUnits(amount, decimals)
+    : undefined
 
 const figuresOf = (quote: Quote): InvestWithdrawFigures => ({
   amount: quote.amount.toString(),
@@ -63,8 +63,9 @@ function lineOf(deps: InvestWithdrawDeps, id: string): EngineInvestLine {
 /**
  * What the sheet shows for `ask`: the most one withdrawal takes, the first problem the web's sheet
  * would show, and, once the address passes its checksum and the amount fits the units held, the
- * price of its release to the address. A price that fails is the web's `unquoted` problem, or `fee`
- * when the fees leave nothing.
+ * price of its release to the address. `addressInvalid` marks an address that fails its checksum,
+ * whatever the amount. A price that fails is the web's `unquoted` problem, or `fee` when fees leave
+ * nothing.
  */
 export async function quoteInvestWithdrawal(
   deps: InvestWithdrawDeps,
@@ -74,7 +75,7 @@ export async function quoteInvestWithdrawal(
   const { symbol, decimals, units: held } = lineOf(deps, ask.id)
   const asset = (await chain.spotAssets.read()).find(({ id }) => id === ask.id)
   if (!asset) throw new WalletError("invariant", `no investing asset ${ask.id}`)
-  const cap = await chain.txAmountCap(asset.held.portal as Address).read()
+  const cap = asset.txAmountCap
   const units = held === undefined ? undefined : BigInt(held)
   const max = investWithdrawMax(units, cap)
   const amount = typedUnits(ask.amount, decimals)
@@ -85,20 +86,23 @@ export async function quoteInvestWithdrawal(
           ...(problem.fee !== undefined && { feeText: assetFigure(problem.fee, decimals, symbol) }),
         }
       : problem
+  const addressInvalid = !!ask.address && !isAddress(ask.address)
   const base = {
     limitText: assetFigure(cap, decimals, symbol),
     ...(max !== undefined && { max: formatUnits(max, decimals) }),
+    ...(addressInvalid && { addressInvalid: true as const }),
   }
   const input = { amount, units, cap }
   const early = selectInvestWithdrawProblem(input, { status: "idle" }, tipsOf)
   if (early) return { ...base, problem: shown(early) }
-  if (!amount || units === undefined || !isAddress(ask.address)) return base
+  if (!amount || units === undefined || !ask.address || addressInvalid) return base
   const request = { asset: ask.id, amount, recipient: getAddress(ask.address) }
   try {
     const quote = await deps.session.investWithdrawQuote(request).read()
     return {
       ...base,
       figures: figuresOf(quote),
+      amountText: assetFigure(quote.amount, decimals, symbol),
       feeText: assetFigure(investWithdrawFee(quote), decimals, symbol),
       receivesText: assetFigure(quote.receives, decimals, symbol),
     }

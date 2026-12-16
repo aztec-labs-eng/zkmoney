@@ -1,13 +1,13 @@
 import type {
+  EngineFailure,
   EngineInvestLine,
-  InvestWithdrawFigures,
   InvestWithdrawProblem,
   InvestWithdrawQuote,
 } from "@obsidion/mobile-engine/protocol"
 import webCopy from "@obsidion/wallet-features/invest/InvestWithdrawSheet/InvestWithdrawSheet.copy"
 import * as Clipboard from "expo-clipboard"
 import { useEffect, useState, useSyncExternalStore } from "react"
-import { AccessibilityInfo } from "react-native"
+import { AccessibilityInfo, StyleSheet, View } from "react-native"
 import {
   Button,
   DetailRows,
@@ -18,19 +18,25 @@ import {
   Sheet,
   SheetHead,
   size,
+  space,
+  Text,
   TextButton,
+  type DetailItem,
 } from "@obsidion/mobile-ds"
 import { useEngineReply } from "../../hooks/useEngineReply"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
+import { amountText } from "../../logic/pay/pay"
 import { fill } from "../../logic/fill/fill"
-import { atNode, paymentSince, sheetBeat } from "../../logic/payment/payment"
+import { atNode, paymentSince, sheetBeat, type EnginePayment } from "../../logic/payment/payment"
 import type { Sends } from "../../logic/payment/sends"
-import { isEthAddress, shortAddress } from "../../logic/withdraw/withdraw"
-import { copy as savingsCopy } from "../../logic/savings/savingsMove.copy"
-import { AmountForm } from "../AmountForm/AmountForm"
+import { addressTypo, isEthAddress, shortAddress } from "../../logic/withdraw/withdraw"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { Held, Wait } from "../PaySheet/PaySheet"
 import { copy as payCopy } from "../PaySheet/PaySheet.copy"
+import { copy } from "./InvestWithdrawSheet.copy"
+
+/** How long the form holds still before the page prices it, as the web's sheet waits. */
+const QUOTE_DELAY_MS = 400
 
 interface Props {
   engine: EngineClient
@@ -52,7 +58,7 @@ interface Props {
  * the asset, priced by the page, then its review, the passkey, and the withdrawal on its way. The
  * address gets ETH. It goes through the pay sheet's queue (`Sends`), so it waits for the last
  * payment and asks the passkey only with the app in front. Its figures are the asset's, never
- * dollars, so Wallet's payment notice leaves it to this sheet.
+ * dollars, and Wallet shows no notice for it, so the sheet stays until the page sends the burn.
  */
 export function InvestWithdrawSheet({
   engine,
@@ -78,53 +84,77 @@ export function InvestWithdrawSheet({
   const [amount, setAmount] = useState(resumed?.amount ?? "")
   const [maxed, setMaxed] = useState(false)
   const [step, setStep] = useState<"form" | "review">(mine ? "review" : "form")
-  /** The figures the person confirmed, which the withdrawal on its way shows. */
-  const [reviewed, setReviewed] = useState<InvestWithdrawFigures | undefined>(resumed?.reviewed)
+  /** The price the person confirmed, which the withdrawal on its way shows. */
+  const [reviewed, setReviewed] = useState<InvestWithdrawQuote>()
   const typed = address.trim()
-  const ask = { id: line.id, address: typed, amount }
-  const quoted = useEngineReply(engine, "quoteInvestWithdrawal", ask)
+  // The page checks the checksum once the address is whole, so a typed one asks nothing before.
+  const ask = { id: line.id, address: isEthAddress(typed) ? typed : "", amount }
+  const quoted = useEngineReply(engine, "quoteInvestWithdrawal", ask, undefined, QUOTE_DELAY_MS)
   const quote = quoted.value
-  /** The last quote for any ask, so Max and the limit stay while the next one is priced. */
-  const [last, setLast] = useState<InvestWithdrawQuote>()
+  /**
+   * The last price for any ask and the address it read, which the form shows while the next one is
+   * priced.
+   */
+  const [last, setLast] = useState<{ address: string; quote: InvestWithdrawQuote }>()
   useEffect(() => {
-    if (quote) setLast(quote)
-  }, [quote])
-  const max = (quote ?? last)?.max
+    // A quote answers this render's ask only, so its address is this render's.
+    if (quote) setLast({ address: ask.address, quote })
+  }, [quote, ask.address])
+  const shown = quote ?? last?.quote
+  /** The page said the address in the field fails its checksum. */
+  const checksumFailed = !!typed && last?.address === typed && !!last.quote.addressInvalid
+  const max = shown?.max
   // While Max stands the withdrawal takes every unit it may.
   useEffect(() => {
     if (maxed && max !== undefined && max !== amount) setAmount(max)
   }, [maxed, max, amount])
   const ours = went ? paymentSince(payment, went.at) : undefined
-  const failure = refused ?? (ours?.step === "failed" ? ours.failure : undefined)
+  /** The run as this ask last saw it, kept should iOS end the page, which empties its Stores. */
+  const [lastRun, setLastRun] = useState<EnginePayment>()
+  useEffect(() => {
+    if (ours) setLastRun(ours)
+  }, [ours])
+  const seen = ours ?? lastRun
+  const failure = refused ?? (seen?.step === "failed" ? seen.failure : undefined)
   // The page reads the price again after a refusal, so the review shows the new one.
   const { retry } = quoted
   useEffect(() => {
     if (refused) retry()
   }, [refused, retry])
   /** The network had the withdrawal's burn before it failed, so its funds may have moved. */
-  const reached = !!failure && !!ours && atNode(ours)
-  const working = !!went && !went.result && !went.carried
-  const onItsWay = !!went && !failure && (outcome?.kind === "sent" || !!went.carried)
+  const reached = !!failure && !!seen && atNode(seen)
+  const working = !!went && !went.result
+  const onItsWay = !!went && !failure && outcome?.kind === "sent"
   useEffect(() => {
     if (signedOut && !working && !onItsWay) onClose()
   }, [signedOut, working, onItsWay, onClose])
 
-  const what = fill(webCopy.summaryAmount, { amount: `${amount} ${symbol}` })
+  /** What the account holds, absent while the eye hides it. */
+  const held = hidden ? undefined : line.unitsText ?? webCopy.noFigure
+  const priced = quote?.figures ? quote : undefined
+  const sentFigure = (reviewed ?? priced)?.amountText ?? `${amount} ${symbol}`
+  const what = fill(webCopy.summaryAmount, { amount: sentFigure })
   const cancel = () => {
     if (sends.cancel()) onClose()
   }
-  const figures = quote?.figures
   const onConfirm = () => {
-    if (!figures) return
-    setReviewed(figures)
+    if (!priced?.figures) return
+    setReviewed(priced)
     onConfirmed?.()
-    sends.pay({ method: "investWithdraw", params: { ...ask, reviewed: figures } })
+    sends.pay({ method: "investWithdraw", params: { ...ask, reviewed: priced.figures } })
   }
 
+  if (reached) {
+    return (
+      <Sheet onClose={onClose}>
+        <Unsure failure={failure} reports={engine.reports} onClose={onClose} />
+      </Sheet>
+    )
+  }
   if (onItsWay) {
     return (
       <Sheet onClose={onClose}>
-        <OnItsWay symbol={symbol} receives={quote?.receivesText} onDone={onClose} />
+        <OnItsWay symbol={symbol} receives={(reviewed ?? priced)?.receivesText} onDone={onClose} />
       </Sheet>
     )
   }
@@ -153,39 +183,46 @@ export function InvestWithdrawSheet({
     )
   }
 
-  if (step === "review" && (figures || reviewed)) {
+  if (step === "review") {
+    const rowsOf = priced ?? reviewed
     return (
       <Sheet onClose={onClose}>
         <SheetHead
           title={fill(webCopy.title, { symbol })}
-          onBack={
-            reached
-              ? undefined
-              : () => {
-                  sends.clear()
-                  setStep("form")
-                }
-          }
+          onBack={() => {
+            sends.clear()
+            setStep("form")
+          }}
           onClose={onClose}
         />
         <DetailRows
           rows={[
             { label: webCopy.from, value: webCopy.invest },
             { label: webCopy.to, value: shortAddress(typed), spoken: typed },
-            { label: webCopy.amount, value: `${amount} ${symbol}` },
-            { label: webCopy.fee, value: quote?.feeText ?? webCopy.noFigure },
-            { label: webCopy.receives, value: quote?.receivesText ?? webCopy.noFigure },
+            { label: webCopy.amount, value: rowsOf?.amountText ?? webCopy.noFigure },
+            ...priceRows(rowsOf),
           ]}
         />
+        {/* A price read again after a refusal can find the withdrawal no longer fits. */}
+        {quote?.problem && (
+          <Text variant="caption" tone="bad">
+            {problemWords(quote.problem, held, quote.limitText)}
+          </Text>
+        )}
         <NoteLine icon="info" label={webCopy.arrival} />
-        {failure && <FailureMessage failure={failure} reports={engine.reports} />}
+        {failure && (
+          <FailureMessage
+            failure={failure}
+            reports={engine.reports}
+            words={refusalWords(failure, held, shown?.limitText)}
+          />
+        )}
         {quoted.failure && (
           <FailureMessage failure={quoted.failure} reports={engine.reports} onRetry={retry} />
         )}
-        {/* A burn the network had may have moved the funds, so a second confirm could pay twice. */}
         <Button
           title={fill(webCopy.confirm, { symbol })}
-          isDisabled={!figures || reached}
+          isDisabled={!priced}
           busy={!quote && !quoted.failure}
           onPress={onConfirm}
         />
@@ -193,76 +230,100 @@ export function InvestWithdrawSheet({
     )
   }
 
-  const invalid = !!typed && (typed.length >= 42 || !/^(0(x[0-9a-fA-F]*)?)?$/.test(typed))
-  const complete = isEthAddress(typed) && amount !== ""
-  const units = hidden ? payCopy.hidden : line.unitsText ?? webCopy.noFigure
+  // The last price's problem stands while the next is priced, so the words don't blink as it types.
+  const problem = amount ? shown?.problem : undefined
+  const pricing = isEthAddress(typed) && amount !== "" && !quote && !quoted.failure
   return (
     <Sheet onClose={onClose}>
-      <AmountForm
-        title={fill(webCopy.title, { symbol })}
-        onClose={onClose}
-        amount={amount}
-        onAmount={(next) => {
+      <SheetHead title={fill(webCopy.title, { symbol })} onClose={onClose} />
+      <Field
+        label={webCopy.address.label}
+        placeholder={webCopy.address.placeholder}
+        value={address}
+        onChangeText={setAddress}
+        autoCapitalize="none"
+        autoCorrect={false}
+        error={addressTypo(typed) || checksumFailed ? webCopy.address.invalid : undefined}
+        trailing={
+          address ? (
+            <TextButton label={webCopy.address.clear} onPress={() => setAddress("")} />
+          ) : (
+            <TextButton
+              label={webCopy.address.paste}
+              onPress={() =>
+                void Clipboard.getStringAsync().then((text) => setAddress(text.trim()))
+              }
+            />
+          )
+        }
+      />
+      <Field
+        label={webCopy.amountLabel}
+        aside={
+          <Text
+            variant="caption"
+            tone="secondary"
+            accessibilityLabel={hidden ? `${webCopy.available} ${payCopy.hiddenSpoken}` : undefined}
+          >
+            {webCopy.available} <Text variant="captionBold">{held ?? copy.hidden}</Text>
+          </Text>
+        }
+        placeholder="0.00"
+        keyboardType="decimal-pad"
+        value={amount}
+        onChangeText={(text) => {
+          // Some decimal pads type a comma. One point, and no more places than the asset has.
+          const next = amountText(text).replace(/,/g, ".")
+          const [, places, extra] = next.split(".")
+          if (extra !== undefined || (places?.length ?? 0) > line.decimals) return
           setMaxed(false)
           setAmount(next)
         }}
-        available={{
-          text: `${webCopy.available} ${units}`,
-          label: hidden ? `${webCopy.available} ${payCopy.hiddenSpoken}` : undefined,
-        }}
-        action={max ? { label: webCopy.max, onPress: () => setMaxed(true) } : undefined}
-        limit={amount && quote?.problem ? problemWords(quote.problem, line, quote) : undefined}
-        submit={webCopy.review}
-        ready={!!figures}
-        busy={complete && !quote && !quoted.failure}
-        onSubmit={() => setStep("review")}
-      >
-        <Field
-          label={webCopy.address.label}
-          placeholder={webCopy.address.placeholder}
-          value={address}
-          onChangeText={setAddress}
-          autoCapitalize="none"
-          error={invalid && !isEthAddress(typed) ? webCopy.address.invalid : undefined}
-          trailing={
-            address ? (
-              <TextButton label={webCopy.address.clear} onPress={() => setAddress("")} />
-            ) : (
-              <TextButton
-                label={webCopy.address.paste}
-                onPress={() => void Clipboard.getStringAsync().then((text) => setAddress(text))}
-              />
-            )
-          }
-        />
-        {figures && (
-          <DetailRows
-            rows={[
-              { label: webCopy.fee, value: quote?.feeText ?? webCopy.noFigure },
-              { label: webCopy.receives, value: quote?.receivesText ?? webCopy.noFigure },
-            ]}
-          />
-        )}
-        <NoteLine icon="info" label={webCopy.arrival} />
-        {quoted.failure && (
-          <FailureMessage failure={quoted.failure} reports={engine.reports} onRetry={retry} />
-        )}
-      </AmountForm>
+        error={problem && problemWords(problem, held, shown?.limitText)}
+        trailing={
+          <View style={styles.unit}>
+            <Text variant="label" tone="secondary">
+              {symbol}
+            </Text>
+            {max && <TextButton label={webCopy.max} onPress={() => setMaxed(true)} />}
+          </View>
+        }
+      />
+      {shown?.figures && <DetailRows rows={priceRows(shown)} />}
+      <NoteLine icon="info" label={webCopy.arrival} />
+      {quoted.failure && (
+        <FailureMessage failure={quoted.failure} reports={engine.reports} onRetry={retry} />
+      )}
+      <Button
+        title={webCopy.review}
+        isDisabled={!priced}
+        busy={pricing}
+        onPress={() => setStep("review")}
+      />
     </Sheet>
   )
 }
 
-/** Why the amount can't go, as the web's sheet says it. */
+/** The fee and what the address gets, as the asset's figures. */
+const priceRows = (quote: InvestWithdrawQuote | undefined): DetailItem[] => [
+  { label: webCopy.fee, value: quote?.feeText ?? webCopy.noFigure },
+  { label: webCopy.receives, value: quote?.receivesText ?? webCopy.noFigure },
+]
+
+/**
+ * Why the amount can't go, as the web's sheet says it. `held` is what the account holds, absent
+ * while the eye hides it, and `limit` the most one withdrawal takes.
+ */
 function problemWords(
   problem: InvestWithdrawProblem,
-  line: EngineInvestLine,
-  quote: InvestWithdrawQuote,
+  held: string | undefined,
+  limit: string | undefined,
 ): string {
   switch (problem.kind) {
     case "overspent":
-      return fill(webCopy.overspent, { available: line.unitsText ?? webCopy.noFigure })
+      return held ? fill(webCopy.overspent, { available: held }) : payCopy.overspentHidden
     case "limit":
-      return fill(webCopy.limit, { limit: quote.limitText })
+      return fill(webCopy.limit, { limit: limit ?? webCopy.noFigure })
     case "fee":
       return problem.feeText
         ? fill(webCopy.feeNotCovered, { fee: problem.feeText })
@@ -272,7 +333,23 @@ function problemWords(
   }
 }
 
-/** The withdrawal passed its passkey and is on its way to the address. */
+/** A refusal at the burn in the web's words, when it has some for it: nothing was sent. */
+function refusalWords(
+  failure: EngineFailure,
+  held: string | undefined,
+  limit: string | undefined,
+): string | undefined {
+  switch (failure.code) {
+    case "move.quoteChanged":
+      return webCopy.requoted
+    case "move.overspent":
+      return problemWords({ kind: "overspent" }, held, limit)
+    case "move.overNetworkLimit":
+      return problemWords({ kind: "limit" }, held, limit)
+  }
+}
+
+/** The page sent the burn: the withdrawal is on its way to the address. */
 function OnItsWay({
   symbol,
   receives,
@@ -282,7 +359,7 @@ function OnItsWay({
   receives?: string
   onDone(): void
 }) {
-  const title = fill(webCopy.working, { symbol })
+  const title = fill(copy.onItsWay, { symbol })
   // VoiceOver's focus was on the wait, which is gone.
   useEffect(() => {
     AccessibilityInfo.announceForAccessibility(title)
@@ -297,7 +374,46 @@ function OnItsWay({
         onClose={onDone}
       />
       {receives && <DetailRows rows={[{ label: webCopy.receives, value: receives }]} />}
-      <Button title={savingsCopy.done.button} onPress={onDone} />
+      <Button title={copy.done} onPress={onDone} />
     </>
   )
 }
+
+/**
+ * The withdrawal failed after the network had its burn, so its funds may have moved: Activity
+ * shows where they went. The sheet offers no Try again, which could withdraw twice.
+ */
+function Unsure({
+  failure,
+  reports,
+  onClose,
+}: {
+  failure: EngineFailure
+  reports: EngineClient["reports"]
+  onClose(): void
+}) {
+  useEffect(() => {
+    haptic("failure")
+  }, [])
+  return (
+    <>
+      <SheetHead
+        mark={<Disc icon="alert" tone="warn" size={size.waitMark} />}
+        title={copy.reached.title}
+        onClose={onClose}
+      />
+      <FailureMessage
+        failure={failure}
+        reports={reports}
+        words={copy.reached.body}
+        style={styles.unsure}
+      />
+      <Button title={copy.done} onPress={onClose} />
+    </>
+  )
+}
+
+const styles = StyleSheet.create({
+  unit: { flexDirection: "row", alignItems: "center", gap: space[8] },
+  unsure: { alignItems: "center", gap: space[8] },
+})

@@ -45,7 +45,7 @@ export interface Sends {
 }
 
 /** The payments Wallet carries once their passkey answered: the rest wait for the page's reply. */
-const CARRIED = new Set<PayRequest["method"]>(["send", "withdraw", "moveSavings", "investWithdraw"])
+const CARRIED = new Set<PayRequest["method"]>(["send", "withdraw", "moveSavings"])
 
 /** Whether the passkey can ask now: the app is in front, with the pay sheet's payment on screen. */
 export interface AppFocus {
@@ -95,7 +95,8 @@ export function followSends(
         : await engine.requestSigned(request.method, request.params)
     if (queue !== mine || current?.step !== "asked") return
     const result = afterPay(request, reply)
-    set({ ...current, result, ...(result.outcome?.kind === "sent" && { carried: true as const }) })
+    const carried = result.outcome?.kind === "sent" && CARRIED.has(request.method)
+    set({ ...current, result, ...(carried && { carried: true as const }) })
   }
   const follow = () => {
     if (current?.step === "asked") {

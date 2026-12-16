@@ -123,20 +123,26 @@ function AssetSection({
         <Divider />
         <AssetPrice engine={engine} line={line} />
       </Card>
-      {/* ponytail: every listed asset has a deposit route today (ETH wraps into WETH); gate on the
-          engine's deposit tokens, as the web does, once one has none. */}
-      {!line.delisted && (
-        <Button icon="arrow-down-left-bold" title={copy.actions.deposit} onPress={onDeposit} />
-      )}
-      {/* As the web's, a delisted asset the account holds can still be withdrawn. */}
-      {!!line.units && BigInt(line.units) > 0n && (
-        <Button
-          icon="arrow-up-right-bold"
-          buttonStyle="secondary"
-          title={copy.actions.withdraw}
-          onPress={onWithdraw}
-        />
-      )}
+      <View style={styles.actions}>
+        {/* ponytail: every listed asset has a deposit route today (ETH wraps into WETH); gate on
+            the engine's deposit tokens, as the web does, once one has none. */}
+        {!line.delisted && (
+          <View style={styles.action}>
+            <Button icon="arrow-down-left-bold" title={copy.actions.deposit} onPress={onDeposit} />
+          </View>
+        )}
+        {/* As the web's, a delisted asset the account holds can still be withdrawn. */}
+        {!!line.units && BigInt(line.units) > 0n && (
+          <View style={styles.action}>
+            <Button
+              icon="arrow-up-right-bold"
+              buttonStyle="secondary"
+              title={copy.actions.withdraw}
+              onPress={onWithdraw}
+            />
+          </View>
+        )}
+      </View>
       {!line.delisted && <AssetFacts engine={engine} line={line} />}
     </View>
   )
@@ -319,6 +325,8 @@ const DISC = 40
 
 const styles = StyleSheet.create({
   section: { gap: space[12] },
+  actions: { flexDirection: "row", gap: space[16] },
+  action: { flex: 1 },
   line: { flexDirection: "row", alignItems: "center", gap: space[16], padding: space[16] },
   text: { flex: 1, gap: space[2] },
   price: { gap: space[4], padding: space[16] },

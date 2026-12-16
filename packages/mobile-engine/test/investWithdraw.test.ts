@@ -20,8 +20,9 @@ const depsWith = (price: () => Promise<typeof QUOTE> = async () => QUOTE) => ({
   session: {
     page: {
       chain: {
-        spotAssets: { read: async () => [{ id: "eth", held: { portal: "0xportal" } }] },
-        txAmountCap: () => ({ read: async () => 10n * ETH }),
+        spotAssets: {
+          read: async () => [{ id: "eth", txAmountCap: 10n * ETH }],
+        },
       },
     },
     investWithdrawQuote: () => ({ read: price }),
@@ -32,8 +33,13 @@ const depsWith = (price: () => Promise<typeof QUOTE> = async () => QUOTE) => ({
 describe("quoteInvestWithdrawal", () => {
   it("prices nothing until the address passes its checksum, then what the release pays", async () => {
     const deps = depsWith()
-    const typing = await quoteInvestWithdrawal(deps, { id: "eth", address: "0xab", amount: "1" })
-    expect(typing).toEqual({ max: "2", limitText: "10 ETH" })
+    const typing = await quoteInvestWithdrawal(deps, { id: "eth", address: "", amount: "1" })
+    expect(typing.figures).toBeUndefined()
+    expect(typing.problem).toBeUndefined()
+    const mistyped = `0x${"aB".repeat(20)}`
+    const bad = await quoteInvestWithdrawal(deps, { id: "eth", address: mistyped, amount: "1" })
+    expect(bad.addressInvalid).toBe(true)
+    expect(bad.figures).toBeUndefined()
     const priced = await quoteInvestWithdrawal(deps, { id: "eth", address: RECIPIENT, amount: "1" })
     expect(priced.figures).toMatchObject({
       amount: ETH.toString(),
@@ -50,6 +56,14 @@ describe("quoteInvestWithdrawal", () => {
     })
     expect(over.problem).toEqual({ kind: "overspent" })
     expect(over.figures).toBeUndefined()
+    // More places than the asset has would round, so it prices nothing.
+    const precise = `0.${"1".repeat(19)}`
+    const rounded = await quoteInvestWithdrawal(depsWith(), {
+      id: "eth",
+      address: RECIPIENT,
+      amount: precise,
+    })
+    expect(rounded.figures).toBeUndefined()
     const fees = depsWith(async () => {
       throw tipsExceedAmount(ETH / 10_000n, ETH / 1000n)
     })

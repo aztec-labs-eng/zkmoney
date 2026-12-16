@@ -10,6 +10,10 @@ import { chatLines, type ChatLine } from "../contacts/contacts.ts"
 /** An Ethereum address as pasted: 0x and 40 hex digits. `quoteWithdrawal` checks its checksum. */
 export const isEthAddress = (text: string) => /^0x[0-9a-fA-F]{40}$/.test(text)
 
+/** Text that can't become an Ethereum address: one's length but not one, or what none holds. */
+export const addressTypo = (text: string) =>
+  !isEthAddress(text) && (text.length >= 42 || !/^(0(x[0-9a-fA-F]*)?)?$/.test(text))
+
 /**
  * The coin a withdrawal arrives as: the one picked while the address takes it, else the first the
  * page offers, which is its default. DAI until the page answers, and none when it offers none.

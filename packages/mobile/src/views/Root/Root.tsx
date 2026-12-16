@@ -163,7 +163,8 @@ type PageSheet =
   | { kind: "pay"; to: PayTo; account: WalletAccount }
   | { kind: "move"; direction: MoveDirection; amount?: string; holding?: string }
   | { kind: "vault"; id: string }
-  | { kind: "investWithdraw"; id: string }
+  /** The line as it was opened, which stays once a delisted asset is withdrawn in full. */
+  | { kind: "investWithdraw"; line: EngineInvestLine }
 
 const logOutFailureCopy = {
   ...failureCopy,
@@ -553,8 +554,8 @@ export function Root({
   const holding = paying ?? moving ?? investWithdrawing
   useEffect(() => {
     if (!holding) return
-    // A link that came while this pay or move sheet held a payment waits for it to close, however
-    // it closes.
+    // A link that came while this pay, move or Invest withdraw sheet held a payment waits for it to
+    // close, however it closes.
     return () => links.hold(false)
   }, [holding, links])
   const closePay = useCallback(() => {
@@ -575,8 +576,8 @@ export function Root({
     setActivityFilter(filter)
   }
   // Wallet carries a claim or a send once its passkey answered (src/logic/links/claims.ts,
-  // src/logic/payment/sends.ts), and a send's sheet closes on it. A move's sheet and an Invest
-  // withdrawal's stay, and say it is on its way.
+  // src/logic/payment/sends.ts), and a send's sheet closes on it. A move's sheet stays, and says
+  // the move is on its way.
   useWhenTrue(!!claiming?.carried, () => open("wallet"))
   // A payment that stopped while its sheet was away, on a sign-out, leaves nothing to show.
   useWhenTrue(sent?.step !== "asked" && !!sent?.stopped, () => {
@@ -585,10 +586,7 @@ export function Root({
     closeInvestWithdraw()
   })
   useWhenTrue(
-    sent?.step === "asked" &&
-      !!sent.carried &&
-      sent.request.method !== "moveSavings" &&
-      sent.request.method !== "investWithdraw",
+    sent?.step === "asked" && !!sent.carried && sent.request.method !== "moveSavings",
     () => {
       closePay()
       open("wallet")
@@ -627,7 +625,9 @@ export function Root({
   // A vault's details follow its line, and go while Savings doesn't list it, as the web's do.
   const vaultLine = vaultSheet && account?.savings?.lines.find((line) => line.id === vaultSheet.id)
   const investWithdrawn =
-    investWithdrawing && account?.invest?.lines.find((line) => line.id === investWithdrawing.id)
+    investWithdrawing &&
+    (account?.invest?.lines.find((line) => line.id === investWithdrawing.line.id) ??
+      investWithdrawing.line)
   const where: Where = { bar, tab, contactsFrom, person: !!over }
   const openPerson = (next: Person) => setOver({ kind: "person", person: next })
   /**
@@ -1173,7 +1173,10 @@ export function Root({
                     setInvesting(line)
                     open("investDeposit")
                   }}
-                  onWithdraw={(line) => openSheet({ kind: "investWithdraw", id: line.id })}
+                  onWithdraw={(line) => {
+                    sends.clear()
+                    openSheet({ kind: "investWithdraw", line })
+                  }}
                 />
               )}
               {holds === "activity" && (
