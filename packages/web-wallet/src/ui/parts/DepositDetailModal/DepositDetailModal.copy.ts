@@ -1,10 +1,12 @@
 export default {
   from: "From",
-  txHash: "Tx Hash",
+  txHash: "Deposit tx",
   /** A bridged deposit's send, on the chain it left from, such as Base. */
-  originTx: "{chain} Tx Hash",
+  originTx: "{chain} tx",
   /** A bridged deposit's arrival, which lands on Ethereum. */
-  bridgeTx: "Ethereum Tx Hash",
+  bridgeTx: "Ethereum tx",
+  sweepTx: "Add to balance tx",
+  recoveryTx: "Recovery tx",
   ethereum: "Ethereum",
   // Proposed: a registration's tag price, listed apart from the fee, as the deposit terms name it.
   tagPrice: "Tag price",

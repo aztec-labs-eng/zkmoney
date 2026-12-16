@@ -528,11 +528,6 @@ test(
             if (kind === "preparedPaylink") {
               const claim = page.getByRole("dialog", { name: "Claim your payment", exact: true })
               assert.equal(
-                await claim.getByText("Tx Hash", { exact: true }).count(),
-                0,
-                "prepared link has no funding transaction row",
-              )
-              assert.equal(
                 await claim.getByRole("link").count(),
                 0,
                 "prepared link has no funding transaction link",

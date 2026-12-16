@@ -223,7 +223,7 @@ export function ManualExitSheet({
             </p>
           </div>
           {hashes.map((hash) => (
-            <HashRow key={hash} label={sheetCopy.transactionId} hash={hash} url={l1TxUrl(hash)} />
+            <HashRow key={hash} label={sheetCopy.l1Tx} hash={hash} url={l1TxUrl(hash)} />
           ))}
           <PrimaryGradientButton title={sheetCopy.done} onClick={onClose} />
         </div>

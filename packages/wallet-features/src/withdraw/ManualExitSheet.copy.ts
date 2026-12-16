@@ -10,6 +10,6 @@ export default {
     "A page opened in your regular browser at {url}. If nothing appeared, {copyLink} and open it there yourself.",
   copied: "copied",
   copyLink: "copy link",
-  transactionId: "Ethereum Tx Hash",
+  l1Tx: "Ethereum tx",
   done: "Done",
 } as const

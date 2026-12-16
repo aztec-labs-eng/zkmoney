@@ -111,7 +111,7 @@ export default {
       "{amount} is on its way into your private balance. It should arrive within a few minutes.",
     recovered: "{amount} sent to {target}.",
     yourWallet: "your wallet",
-    tx: "Ethereum Tx Hash",
+    tx: "Ethereum tx",
     action: "Done",
   },
 } as const

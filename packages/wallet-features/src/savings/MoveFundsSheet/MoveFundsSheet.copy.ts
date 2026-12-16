@@ -59,7 +59,7 @@ export default {
   },
   earnedRestarts:
     "Your earnings so far stay in your balance. Earned starts again in the new vault.",
-  /** A figure not known yet, as an unpaid request's Tx Hash. */
+  /** A figure not known yet, as an unpaid request's Transaction ID. */
   noFigure: "--",
   rate: "{apy} APY",
   separator: " · ",
