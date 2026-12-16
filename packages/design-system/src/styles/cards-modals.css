@@ -2045,7 +2045,7 @@
   .zkm-page-header--back:has(.zkm-page-header__trailing) {
     flex-wrap: wrap;
   }
-  .zkm-page-header--back .zkm-page-header__heading {
+  .zkm-page-header--back:has(.zkm-page-header__trailing) .zkm-page-header__heading {
     flex: 1 1 0;
   }
   .zkm-page-header--back .zkm-page-header__trailing {
@@ -2289,6 +2289,10 @@
   border: 1px solid var(--border-card);
   border-radius: var(--radius-16);
   box-shadow: var(--shadow-tile), var(--shadow-raised);
+}
+.zkm-quick-actions--lg .zkm-quick-action--disabled .zkm-quick-action__tile {
+  border-color: var(--border-strong);
+  box-shadow: none;
 }
 .zkm-quick-actions--lg .zkm-quick-action__caption {
   line-height: 1.4;
