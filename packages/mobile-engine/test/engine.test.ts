@@ -62,8 +62,9 @@ import type {
   RequestLinkShare,
 } from "../src/protocol"
 import { accountOf, chain, handleNaming, passkey } from "./support/signInWorld"
-import type { AccountKeeper } from "../src/platform/host"
+import type { AccountKeeper, PhoneKeyHost } from "../src/platform/host"
 import { read, registration } from "./support/passkeyAnswers"
+import { sessionOf } from "./support/keyAddSession"
 
 const ROLLUP = "0xa85233c63b9ee964add6f2cffe00fd84eb32338f"
 const BLOCK = 42
@@ -500,6 +501,47 @@ describe("engine account", () => {
     expect(await page.request(method, JSON.stringify(params))).toMatchObject({
       ok: false,
       failure: { code: "invariant" },
+    })
+  })
+
+  describe("a later add's phone key", () => {
+    const PHONE = { credentialId: "phone", pubkey: "ef".repeat(64) }
+    /** The app's phone keys, as `slots` holds them, with a prompt the person closes. */
+    const phoneKeys = (slots: Record<string, Awaited<ReturnType<PhoneKeyHost["state"]>>>) => ({
+      forget: vi.fn(() => Promise.resolve()),
+      state: (slot: string) => Promise.resolve(slots[slot] ?? { state: "none" as const }),
+      make: vi.fn((_slot: string) => Promise.resolve(undefined)),
+      sign: () => Promise.resolve(undefined),
+    })
+    /** Has the add of the account whose slot is `SLOT`, and which lists `passkeys`, ask for one. */
+    const asking = async (host: PhoneKeyHost, passkeys = KEPT.passkeys) => {
+      const held = account({
+        kept: { ...KEPT, passkeys },
+        phone: { host, slot: SLOT },
+        claim: { session: sessionOf().session, deps: {} as never },
+      })
+      const page = (open = running(holding(held)))
+      await page.settled()
+      await page.request("signIn", SIGN_IN)
+      await page.request("keyAddCreate", JSON.stringify({ key: "phoneKey" }))
+    }
+
+    it("is made in the account's own slot while another account's key sits on the phone", async () => {
+      const host = phoneKeys({ ["cd".repeat(16)]: { state: "ready", ...PHONE } })
+      await asking(host)
+      expect(host.make).toHaveBeenCalledExactlyOnceWith(SLOT)
+    })
+
+    it("is not made while the account's own key signs", async () => {
+      const host = phoneKeys({ [SLOT]: { state: "ready", ...PHONE } })
+      await asking(host, [...KEPT.passkeys, PHONE.pubkey])
+      expect(host.make).not.toHaveBeenCalled()
+    })
+
+    it("takes the place of the account's key a Face ID change stopped", async () => {
+      const host = phoneKeys({ [SLOT]: { state: "invalidated", ...PHONE } })
+      await asking(host, [...KEPT.passkeys, PHONE.pubkey])
+      expect(host.make).toHaveBeenCalledExactlyOnceWith(SLOT)
     })
   })
 
