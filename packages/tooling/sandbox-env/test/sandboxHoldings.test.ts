@@ -195,6 +195,7 @@ describe("a deployment with a vault", () => {
     accountServiceUrl: "http://localhost:5060",
     fpcBeneficiary: L2("d"),
     fpcBeneficiarySalt: L2("e"),
+    feeJar: L1("f"),
   }
   const doc = sandboxManifest([sandboxDeployment(outputs, meta)])
 

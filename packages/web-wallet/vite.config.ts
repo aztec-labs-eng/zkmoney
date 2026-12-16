@@ -40,6 +40,9 @@ const crossOriginIsolation = {
   "Cross-Origin-Embedder-Policy": "require-corp",
 }
 
+/** The wallet's market read, the one CoinMarketCap call the dev server makes with its key. */
+const MARKET_READ = /^\/svc\/market\/v2\/cryptocurrency\/quotes\/latest\?id=\d{1,7}$/
+
 // The service mounts (serviceMounts.ts), plus two proxies that do more than forward.
 function backendProxies(target: Setting, mounts: Record<string, string>) {
   return {
@@ -63,6 +66,17 @@ function backendProxies(target: Setting, mounts: Record<string, string>) {
       changeOrigin: true,
       rewrite: (path: string) => path.replace(/^\/svc\/prices/, ""),
     },
+    // CoinMarketCap's market figures, keyed by CMC_API_KEY. Without a key CoinMarketCap refuses and
+    // Invest hides its Asset info. A deployed slot's service proxy adds its own key. Only the
+    // wallet's one read goes through, so a preview URL cannot spend the key on other calls.
+    "/svc/market": {
+      target: target("MARKET_TARGET", "https://pro-api.coinmarketcap.com"),
+      changeOrigin: true,
+      rewrite: (path: string) => path.replace(/^\/svc\/market/, ""),
+      headers: { "X-CMC_PRO_API_KEY": target("CMC_API_KEY", "") },
+      bypass: (req) =>
+        req.method === "GET" && MARKET_READ.test(req.url ?? "") ? undefined : false,
+    } satisfies ProxyOptions,
     // zkmoney-api (analytics + error reports). The AWS slot serves this path from its CDN's
     // svc-proxy Lambda; here it lets a local prod-mode build bake VITE_ZKMONEY_API_URL=/svc/usage.
     "/svc/usage": {
