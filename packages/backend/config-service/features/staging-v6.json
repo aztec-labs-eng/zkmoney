@@ -90,6 +90,40 @@
           ]
         },
         {
+          "chainId": 10,
+          "name": "Optimism",
+          "etaMinutes": 2,
+          "rpcUrl": "https://mainnet.optimism.io",
+          "in": [
+            {
+              "symbol": "USDC",
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85"
+            },
+            {
+              "symbol": "USDT",
+              "address": "0x94b008aA00579c1307B0EF2c499aD98a8ce58e58"
+            },
+            {
+              "symbol": "ETH",
+              "native": true
+            }
+          ],
+          "out": [
+            {
+              "symbol": "USDC",
+              "address": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85"
+            },
+            {
+              "symbol": "USDT",
+              "address": "0x94b008aA00579c1307B0EF2c499aD98a8ce58e58"
+            }
+          ],
+          "contracts": [
+            "0x6f26Bf09B1C792e3228e5467807a900A503c0281",
+            "0x97CCDBea4632140639aD5eA9b944aa034eb15fD4"
+          ]
+        },
+        {
           "chainId": 999,
           "name": "HyperEVM",
           "etaMinutes": 2,
