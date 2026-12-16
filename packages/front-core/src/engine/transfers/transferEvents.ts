@@ -666,11 +666,7 @@ export function transferEvents(deps: TransferEventsDeps): TransferEvents {
     const contact = await bestEffort("unknown", deps.contacts.findByL2Address(event.to))
     if (contact?.tag) {
       if (contact.autoAdded) {
-        const approved = deps.contacts.registerL2?.({
-          tag: contact.tag,
-          l2Address: event.to,
-          approve: true,
-        })
+        const approved = deps.contacts.approveL2?.(event.to)
         if (approved) await bestEffort("contact.unsaved", approved)
       }
       return

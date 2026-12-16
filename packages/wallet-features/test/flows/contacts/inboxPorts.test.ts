@@ -95,6 +95,7 @@ function scannerOver(
   txStorage: Transfers,
   contacts: ReturnType<typeof createContactsByL2>,
   events: ScannedTransferEvent[],
+  resolveL2 = tags.resolveL2,
 ): TransferEvents {
   return transferEvents({
     now: () => Date.now(),
@@ -105,7 +106,7 @@ function scannerOver(
     },
     db: dbOf.get(txStorage)!,
     transactionStore: txStorage,
-    tags,
+    tags: { resolveL2 },
     contacts,
     token: { address: TOKEN, symbol: "DAI", decimals: 6 },
   })
@@ -119,8 +120,10 @@ const scanContext = {
 
 function contactStoreFake(entries: Contact[]) {
   const writes: Contact[] = []
+  const approved: string[] = []
   return {
     writes,
+    approved,
     all: async () => entries,
     addEntry: async (e: Contact) => {
       writes.push(e)
@@ -128,6 +131,10 @@ function contactStoreFake(entries: Contact[]) {
     addOrMergeContact: async (e: Contact) => {
       writes.push(e)
       return e
+    },
+    approveAutoAdded: async (l2Address: string) => {
+      approved.push(l2Address)
+      return undefined
     },
   }
 }
@@ -179,10 +186,36 @@ describe("createContactsByL2", () => {
       addressKind: "aztec-l2",
       provenance: "qr-scan",
     }
-    const unconfirmed = createContactsByL2(contactStoreFake([{ ...scanned, verified: false }]))
+    const unconfirmed = createContactsByL2(
+      contactStoreFake([{ ...scanned, verified: false, autoAdded: true }]),
+    )
     expect(await unconfirmed.findByL2Address(SENDER_L2)).toBeNull()
     const confirmed = createContactsByL2(contactStoreFake([{ ...scanned, verified: true }]))
     expect(await confirmed.findByL2Address(SENDER_L2)).toEqual({ tag: "alice" })
+    const autoAdded = createContactsByL2(
+      contactStoreFake([{ ...scanned, verified: true, autoAdded: true }]),
+    )
+    expect(await autoAdded.findByL2Address(SENDER_L2)).toEqual({ tag: "alice", autoAdded: true })
+  })
+
+  it("skips pending-handshake name collisions in registerL2 and promotes by address in approveL2", async () => {
+    const store = testContacts()
+    await store.addEntry({
+      name: "A lice",
+      address: "0xpending",
+      addressKind: "pending-handshake",
+      tag: "other",
+    })
+    const port = createContactsByL2(store)
+    await port.registerL2!({ tag: "alice", l2Address: SENDER_L2, approve: true })
+    expect(await store.all()).toHaveLength(1)
+
+    await port.registerL2!({ tag: "carol", l2Address: SENDER_L2 })
+    expect((await store.all()).find((c) => c.tag === "carol")?.autoAdded).toBe(true)
+
+    await port.approveL2!(SENDER_L2)
+    expect((await store.all()).find((c) => c.tag === "carol")?.autoAdded).toBeUndefined()
+    expect((await store.all())[0].addressKind).toBe("pending-handshake")
   })
 })
 
@@ -382,7 +415,9 @@ describe("requests from a sender added from a transfer", () => {
   })
 
   it("promotes an auto-added sender on a synced outgoing send without a recipientTag or registry read", async () => {
-    const { contacts, receiver } = await afterTransfer(false)
+    const { contacts, receiver, listedAsNonContact } = await afterTransfer(false)
+    const [existing] = await contacts.all()
+    await contacts.modifyEntry({ ...existing, name: "Ally" }, { address: SENDER_L2 })
     const txStorage = await freshTxStorage(memStorage())
     const sendToAlice = scannedEvent({
       txHash: `0x${"cd".repeat(32)}`,
@@ -393,25 +428,16 @@ describe("requests from a sender added from a transfer", () => {
       blockNumber: 6,
     })
     // A failing resolver proves promoting an already-vouched autoAdded contact never hits the registry.
-    const scanner = transferEvents({
-      now: () => Date.now(),
-      source: {
-        headBlock: async () => 10,
-        listIncoming: async () => [sendToAlice],
-        blockTimestampMs: async (b) => b * 1000,
-      },
-      db: dbOf.get(txStorage)!,
-      transactionStore: txStorage,
-      tags: { resolveL2: async () => Promise.reject(new Error("registry down")) },
-      contacts: createContactsByL2(contacts),
-      token: { address: TOKEN, symbol: "DAI", decimals: 6 },
-    })
+    const scanner = scannerOver(txStorage, createContactsByL2(contacts), [sendToAlice], async () =>
+      Promise.reject(new Error("registry down")),
+    )
     expect((await scanner.pass(scanContext)).complete).toBe(true)
 
     const alice = (await contacts.all()).find((c) => c.tag === "alice")
-    expect(alice).toMatchObject({ name: "alice", address: SENDER_L2, verified: true })
+    expect(alice).toMatchObject({ name: "Ally", address: SENDER_L2, verified: true })
     expect(alice?.autoAdded).toBeUndefined()
     expect(await receiver.process(packet)).toEqual({ status: "accepted", kind: "request" })
+    expect(await listedAsNonContact()).toBe(false)
   })
 
   it("adds a synced outgoing send directly as an approved contact without overwriting a local alias", async () => {
@@ -425,8 +451,10 @@ describe("requests from a sender added from a transfer", () => {
       recipientTag: "alice",
       blockNumber: 6,
     })
-    const scanner = scannerOver(txStorage, createContactsByL2(contacts), [sendToAlice])
-    await scanner.pass(scanContext)
+    expect(
+      (await scannerOver(txStorage, createContactsByL2(contacts), [sendToAlice]).pass(scanContext))
+        .complete,
+    ).toBe(true)
 
     const [added] = await contacts.all()
     expect(added).toMatchObject({ name: "alice", tag: "alice", address: SENDER_L2, verified: true })
@@ -441,7 +469,13 @@ describe("requests from a sender added from a transfer", () => {
       recipientTag: "alice",
       blockNumber: 7,
     })
-    await scannerOver(txStorage, createContactsByL2(contacts), [secondSend]).pass(scanContext)
+    const secondScanner = scannerOver(
+      txStorage,
+      createContactsByL2(contacts),
+      [secondSend],
+      async () => Promise.reject(new Error("registry down")),
+    )
+    expect((await secondScanner.pass(scanContext)).complete).toBe(true)
     expect((await contacts.all())[0].name).toBe("Ally")
   })
 })

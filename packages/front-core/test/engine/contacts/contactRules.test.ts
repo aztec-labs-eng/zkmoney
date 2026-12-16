@@ -3,6 +3,7 @@ import {
   addEntry,
   addOrMergeContact,
   approveAutoAdded,
+  approveAutoAddedMany,
   contactIds,
   importContacts,
   isValidContact,
@@ -153,6 +154,21 @@ describe("approveAutoAdded", () => {
     const [next, result] = approveAutoAdded(book, address)
     expect(result !== undefined).toBe(approved)
     expect(next[0].autoAdded).toBe(approved ? undefined : book[0].autoAdded)
+  })
+})
+
+describe("approveAutoAddedMany", () => {
+  it("approves matching autoAdded L2 rows case-insensitively and ignores non-L2 or empty targets", () => {
+    const book = stored(
+      l2({ address: A, autoAdded: true }),
+      l2({ name: "bob", tag: "bob", address: B }),
+      { name: "Wallet", address: A, addressKind: "ethereum-l1", autoAdded: true },
+      { name: "Pending", address: A, addressKind: "pending-handshake", autoAdded: true },
+    )
+    expect(approveAutoAddedMany(book, [])[1]).toBe(0)
+    const [next, count] = approveAutoAddedMany(book, [A.toUpperCase(), B])
+    expect(count).toBe(1)
+    expect(next.map((c) => c.autoAdded)).toEqual([undefined, undefined, true, true])
   })
 })
 

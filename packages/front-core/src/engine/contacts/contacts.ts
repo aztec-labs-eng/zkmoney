@@ -827,6 +827,32 @@ export function approveAutoAdded(
   return [next, approved]
 }
 
+/**
+ * Makes every wallet-added L2 row whose address is in `l2Addresses` a full contact. Resolves to
+ * how many rows changed.
+ */
+export function approveAutoAddedMany(
+  book: readonly StoredContact[],
+  l2Addresses: Iterable<string>,
+): Changed<number> {
+  const targets = new Set<string>()
+  for (const addr of l2Addresses) targets.add(normalizeAddress(addr))
+  if (targets.size === 0) return [[...book], 0]
+  let count = 0
+  const next = book.map((entry) => {
+    if (
+      entry.autoAdded &&
+      addressKindOf(entry) === "aztec-l2" &&
+      targets.has(normalizeAddress(entry.address))
+    ) {
+      count += 1
+      return withoutAutoAdded(entry)
+    }
+    return entry
+  })
+  return [next, count]
+}
+
 export function modifyEntry(
   book: readonly StoredContact[],
   entry: Contact,
@@ -878,6 +904,8 @@ export interface Contacts {
   updateL1WalletContact(input: UpdateL1WalletContactInput): Promise<Contact>
   addOrMergeContact(entry: Contact): Promise<Contact>
   approveAutoAdded(l2Address: string): Promise<Contact | undefined>
+  /** {@link approveAutoAddedMany}; with `w`, inside that write, once `ready` settled. */
+  approveAutoAddedMany(l2Addresses: readonly string[], w?: Write): Promise<number>
   modifyEntry(entry: Contact, original: ContactIdentity): Promise<void>
   removeEntry(target: ContactIdentity): Promise<void>
 }
@@ -940,6 +968,8 @@ export function createContacts({
       change((book, at, id) => updateL1WalletContact(book, input, at, id)),
     addOrMergeContact: (entry) => change((book, _, id) => addOrMergeContact(book, entry, id)),
     approveAutoAdded: (address) => change((book) => approveAutoAdded(book, address)),
+    approveAutoAddedMany: (addresses, w) =>
+      change((book) => approveAutoAddedMany(book, addresses), w),
     modifyEntry: (entry, original) => change((book) => modifyEntry(book, entry, original)),
     removeEntry: (target) => change((book) => removeEntry(book, target)),
   }

@@ -30,6 +30,8 @@ export function event(overrides: Partial<ScannedTransferEvent> = {}): ScannedTra
 /** A scanner over a seeded transfer store and a scripted event source. */
 export function harness(opts: {
   contactTag?: string
+  contactAutoAdded?: boolean
+  approveThrows?: () => boolean
   events?: ScannedTransferEvent[]
   head?: number | (() => number)
   /** PXE synced block; unset means the source has no anchorBlock. */
@@ -64,6 +66,7 @@ export function harness(opts: {
     return record(row, recordOpts, w)
   })
   const registered: { tag: string; l2Address: string; approve?: boolean }[] = []
+  const approved: string[] = []
   const listIncoming = vi.fn(async (a: number, b: number) =>
     opts.list ? opts.list(a, b) : opts.events ?? [],
   )
@@ -84,8 +87,15 @@ export function harness(opts: {
       resolveL2: opts.resolve ?? (async (tag) => (tag === "alice" ? { l2Address: ALICE } : null)),
     },
     contacts: {
-      findByL2Address: async () => (opts.contactTag ? { tag: opts.contactTag } : null),
+      findByL2Address: async () =>
+        opts.contactTag
+          ? { tag: opts.contactTag, ...(opts.contactAutoAdded && { autoAdded: true }) }
+          : null,
       registerL2: async (args) => void registered.push(args),
+      approveL2: async (l2Address) => {
+        if (opts.approveThrows?.()) throw STORE_WRITE_FAILED
+        approved.push(l2Address)
+      },
     },
     token: TOKEN,
     sourceTimeoutMs: opts.sourceTimeoutMs,
@@ -103,6 +113,7 @@ export function harness(opts: {
     payouts,
     transfers,
     registered,
+    approved,
     listIncoming,
     cursor,
     backend,
