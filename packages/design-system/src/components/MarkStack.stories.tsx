@@ -43,6 +43,6 @@ export const Capped: Story = {
 export const InACard: Story = {
   args: Held.args,
   render: (args) => (
-    <ComingSoonCard icon="coins-line" art={<MarkStack {...args} />} title="More coming soon" />
+    <ComingSoonCard icon="coins" art={<MarkStack {...args} />} title="More coming soon" />
   ),
 }

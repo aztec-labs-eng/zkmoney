@@ -186,8 +186,7 @@ export const OneCard: Story = {
         amount="+0.50 ETH"
         amountTone="muted"
         amountDetail="$1,712.40"
-        icon="arrow-down-line"
-        tone="in"
+        icon="arrow-down"
         badge="progress"
         badgeLabel="In progress"
         onClick={() => undefined}
@@ -197,7 +196,7 @@ export const OneCard: Story = {
         subtitle="12 Dec 2026"
         amount="−0.30 ETH"
         amountDetail="$1,008.27"
-        icon="arrow-right-up-line"
+        icon="arrow-up-right"
         onClick={() => undefined}
       />
       <ActivityFeedRow
@@ -206,8 +205,7 @@ export const OneCard: Story = {
         amount="+0.20 ETH"
         amountTone="in"
         amountDetail="$668.54"
-        icon="arrow-down-line"
-        tone="in"
+        icon="arrow-down"
         onClick={() => undefined}
       />
     </ActivityFeedGroup>

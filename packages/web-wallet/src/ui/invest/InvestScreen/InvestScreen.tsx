@@ -76,9 +76,7 @@ export function InvestScreen({
   const onDeposit = actions.deposit(invest.lines.find((line) => !line.delisted))
   const onWithdraw = actions.withdraw(invest.lines.find((line) => line.units))
   const heroActions: HomeQuickAction[] = [
-    ...(onDeposit
-      ? [{ title: copy.actions.deposit, icon: "arrow-down", onClick: onDeposit }]
-      : []),
+    ...(onDeposit ? [{ title: copy.actions.deposit, icon: "arrow-down", onClick: onDeposit }] : []),
     ...(onWithdraw
       ? [{ title: copy.actions.withdraw, icon: "arrow-up-right", onClick: onWithdraw }]
       : []),

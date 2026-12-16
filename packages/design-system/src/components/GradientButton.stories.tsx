@@ -28,7 +28,7 @@ export const OneFill: Story = {
         title="Bo"
         subtitle="Requested · Today, 10:19"
         amount="$24.00"
-        icon="arrow-up-line"
+        icon="arrow-up"
         trailingActions={[
           { title: "Decline", onClick: noop },
           { title: "View", actionStyle: "gradient", onClick: noop },

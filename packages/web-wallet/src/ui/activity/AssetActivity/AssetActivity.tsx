@@ -19,7 +19,7 @@ import { useRowBehavior } from "../ActivityRow/ActivityRow"
 /** The rows the preview shows before View all. */
 const PREVIEW_ROWS = 3
 
-const ICON = { deposit: "arrow-down-line", withdraw: "arrow-right-up-line" } as const
+const ICON = { deposit: "arrow-down", withdraw: "arrow-up-right" } as const
 
 /** One row of the asset's activity: its detail opens on a press. */
 function AssetActivityEntry({ row, now }: { row: AssetActivityRow; now: number }) {
@@ -48,7 +48,6 @@ function AssetActivityEntry({ row, now }: { row: AssetActivityRow; now: number }
       }
       amountDetail={row.usd}
       icon={ICON[kind]}
-      tone={kind === "deposit" ? "in" : "out"}
       badge={status === "pending" ? "progress" : undefined}
       badgeLabel={status === "pending" ? copy.inProgress : undefined}
       onClick={open}

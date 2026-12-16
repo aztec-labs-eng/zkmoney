@@ -118,14 +118,12 @@ function AssetPage({
   // Money on its way can't leave yet: Withdraw shows, off, with why.
   const waiting = hero.withdraw === "off"
   const heroActions: HomeQuickAction[] = [
-    ...(onDeposit
-      ? [{ title: copy.actions.deposit, icon: "arrow-down-line", onClick: onDeposit }]
-      : []),
+    ...(onDeposit ? [{ title: copy.actions.deposit, icon: "arrow-down", onClick: onDeposit }] : []),
     ...(hero.withdraw !== "none"
       ? [
           {
             title: copy.actions.withdraw,
-            icon: "arrow-right-up-line",
+            icon: "arrow-up-right",
             onClick: onWithdraw,
             disabled: waiting,
           },
