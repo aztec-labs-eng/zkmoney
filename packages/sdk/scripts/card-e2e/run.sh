@@ -19,21 +19,25 @@ cp "$CARD_REPO"/contracts/target/*.json "$snapshot"/
 (cd "$wallet" && pnpm --filter @obsidion/contracts run build >/dev/null)
 export ANVIL_PORT=22545 AZTEC_PORT=22080 AZTEC_NODE_URL=http://localhost:22080 L1_RPC_URL=http://localhost:22545
 export CARD_ARTIFACTS=$snapshot CARD_RESULTS=$log/wallet-results-$stamp.json
+ports='( sport = :22080 or sport = :22545 or sport = :22880 )'
+# Refuse to start on busy ports: then every listener on them after the start is this run's network.
+if [ -n "$(ss -ltnH "$ports")" ]; then echo "run.sh: ports 22080/22545/22880 are busy; not starting" >&2; exit 1; fi
 setsid aztec start --local-network --node-debug --port 22080 --admin-port 22880 >"$log/wallet-network-$stamp.log" 2>&1 &
 net=$!
-# aztec start runs the node and anvil in a process group of their own. Stop every group that listens on our ports.
+ours=""
+# Stops the process groups that this run started: the setsid group and the groups recorded at start.
 stop_network() {
 	kill -- -"$net" 2>/dev/null || true
-	for pid in $(ss -ltnpH '( sport = :22080 or sport = :22545 or sport = :22880 )' | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u); do
-		pgid=$(ps -o pgid= -p "$pid" | tr -d ' ')
-		[ -n "$pgid" ] && kill -- -"$pgid" 2>/dev/null || true
-	done
+	for pgid in $ours; do kill -- -"$pgid" 2>/dev/null || true; done
 	rm -rf "$snapshot"
 }
 trap stop_network EXIT
 for _ in $(seq 1 180); do
 	curl -sf -X POST -H 'content-type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"node_getNodeInfo","params":[]}' http://localhost:22080 >/dev/null && break
 	sleep 2
+done
+for pid in $(ss -ltnpH "$ports" | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u); do
+	ours="$ours $(ps -o pgid= -p "$pid" | tr -d ' ')"
 done
 cd "$sdk"
 node --conditions=source --import tsx scripts/card-e2e/walletRun.ts 2>&1 | tee "$log/wallet-driver-$stamp.log"
