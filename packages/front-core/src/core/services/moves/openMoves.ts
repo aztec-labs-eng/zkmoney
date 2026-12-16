@@ -275,7 +275,8 @@ function movesOf<Watch>(deps: SendDeps, ports: MovePorts<Watch>): Moves<Watch> {
     if (!quote) {
       throw new WalletError(
         "move.quoteChanged",
-        `${fresh.conversionOut} < ${reviewed?.conversionOut}`,
+        `reviewed ${reviewed?.conversionOut}, floor ${reviewed?.conversionMinOut}, ` +
+          `now ${fresh.conversionOut}`,
       )
     }
     const nonce = bytesToHex(crypto.getRandomValues(new Uint8Array(32)))

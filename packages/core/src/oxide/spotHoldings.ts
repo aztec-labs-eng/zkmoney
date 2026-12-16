@@ -144,7 +144,10 @@ const isHop = (hop: unknown): hop is SwapHop => {
 const isPath = (path: unknown): path is readonly SwapHop[] =>
   Array.isArray(path) && path.length >= 1 && path.length <= MAX_PATH_HOPS && path.every(isHop)
 
-/** The trade `entry` names on `held`'s deployment; undefined when it names none. */
+/**
+ * The trade the profile's `InvestPortal` names for `held`, on `deployment`; undefined when it names
+ * none.
+ */
 function spotTrade(
   deployment: OxideDeployment,
   held: OxideBridge,

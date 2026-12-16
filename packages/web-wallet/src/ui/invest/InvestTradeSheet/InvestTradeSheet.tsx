@@ -58,7 +58,7 @@ const PHASE_DEPTH = { form: 0, review: 1, working: 2 } as const
 /**
  * A buy or a sale of an investing asset: the amount, in dollars for a buy and in the asset for a
  * sale, a review of what the network fee leaves and the least the order lands, then the burn. The
- * person leaves once the burn is with the chain, and Invest follows the order from there.
+ * person leaves once the burn is with the chain, and Investments follows the order from there.
  */
 export function InvestTradeSheet({
   line,

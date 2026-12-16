@@ -379,7 +379,10 @@ export function ActivityDetailHost({
     )
   const savingsEta = (move: MoveRecord, burn?: WithdrawalRecord) =>
     timing ? savingsMoveEta(move, burn, timing, now) : undefined
-  /** The token a recovery pays: a vault's share, or an investing asset under the name Invest shows. */
+  /**
+   * The token a recovery pays: a vault's share, or an investing asset under the name Investments
+   * shows.
+   */
   const recoveryPrice = (holdingId: string) => {
     const spot = spotAssets?.find((asset) => asset.id === holdingId)
     return (
