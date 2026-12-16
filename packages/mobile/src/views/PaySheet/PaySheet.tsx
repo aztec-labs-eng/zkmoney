@@ -101,8 +101,8 @@ interface Props {
 }
 
 const IDLE: TagCheck = { status: "idle" }
-/** How often a shown price is read again: the page's swap quotes go stale as often. */
-const ARRIVAL_REFRESH_MS = 30_000
+/** How often a shown price is read again: the page's swap and bridge quotes go stale as often. */
+const QUOTE_REFRESH_MS = 30_000
 /** How long typing rests before another chain's withdrawal is priced. */
 const PRICE_PAUSE_MS = 400
 
@@ -176,6 +176,7 @@ export function PaySheet({
   const askedAt = went?.at
   /** The page has not replied, or replied that it sent what Wallet now carries: the sheet waits. */
   const working = !!went && (!went.result || !!went.carried)
+  const formShown = waitingSince === undefined && !working
   const { outcome, failure } = went?.result ?? {}
   const asked = to.kind === "tag" ? to.request : undefined
   const fixed = fixedAmount(to)
@@ -213,13 +214,13 @@ export function PaySheet({
   )
   const landingCoin = network && networkCoin(network, picked)
   const landing = landingCoin?.symbol
-  // Another chain's quote is for a spendable amount, once typing rests.
+  // Another chain's quote is for a spendable amount after typing rests, and refreshes while shown.
   const over = checkAmount(amount, balance) === "over"
   const typed = network && !over ? pricedAmount(amount) : undefined
   const quoted = useEngineReply(
     engine,
     "quoteWithdrawal",
-    address && !networkPending
+    address && !networkPending && formShown
       ? {
           address,
           chainId: network?.chainId,
@@ -227,7 +228,7 @@ export function PaySheet({
           ...(typed && { amount: typed }),
         }
       : undefined,
-    undefined,
+    typed ? QUOTE_REFRESH_MS : undefined,
     typed ? PRICE_PAUSE_MS : 0,
   )
   // The bridge's new price, for the next confirm to carry.
@@ -278,8 +279,8 @@ export function PaySheet({
   const arriving = useEngineReply(
     engine,
     "quoteWithdrawalArrival",
-    arrivalAsk(request, waitingSince === undefined && !working),
-    ARRIVAL_REFRESH_MS,
+    arrivalAsk(request, formShown),
+    QUOTE_REFRESH_MS,
   )
   const arrival = arriving.value
   // Each edit tells the page the send it makes: the page runs it up to its passkey once the form
