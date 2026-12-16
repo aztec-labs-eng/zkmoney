@@ -27,13 +27,19 @@ export function faqPage(html: string) {
   }
 }
 
+/** The pages search engines should index: the homepage and the waitlist pages. */
+const PAGES = ["/", "/mobile-app/", "/card/", "/beta/"]
+
 export function sitemap(lastmod: string) {
+  const urls = PAGES.map(
+    (page) => `  <url>
+    <loc>https://zk.money${page}</loc>
+    <lastmod>${lastmod}</lastmod>
+  </url>`,
+  ).join("\n")
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url>
-    <loc>https://zk.money/</loc>
-    <lastmod>${lastmod}</lastmod>
-  </url>
+${urls}
 </urlset>
 `
 }

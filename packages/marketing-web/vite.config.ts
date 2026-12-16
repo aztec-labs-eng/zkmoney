@@ -28,8 +28,8 @@ const copy = (): Plugin => ({
 
 export default defineConfig({
   plugins: [copy(), seo()],
-  // The donation card X frames (/xcard/donate/) and the past-user offer (/welcome-back/) are their
-  // own pages beside the site.
+  // The donation card X frames (/xcard/donate/), the past-user offer (/welcome-back/) and the
+  // waitlist pages (/mobile-app/, /card/, /beta/) are their own pages beside the site.
   build: {
     rollupOptions: {
       input: {

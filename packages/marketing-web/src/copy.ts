@@ -27,6 +27,12 @@ export const copy = {
   github: "Source on GitHub",
   newTab: " (opens in a new tab)",
   trustModel: "Trust model",
+  strip: {
+    tag: "Early access",
+    copy: "The mobile app and zk.money Card are on the way.",
+    copyShort: "The app and Card are on the way.",
+    join: "Join the list",
+  },
   nav: {
     menu: "Menu",
     close: "Close menu",
@@ -35,10 +41,12 @@ export const copy = {
     privacy: "Privacy",
     how: "How it works",
     faq: "FAQ",
+    early: "The app and Card are on the way",
   },
   hero: {
     title: "A private wallet for onchain money",
     lede: "Own your money, but privately. Send, receive, save and invest smarter.",
+    card: "Card early access",
     promisesLabel: "At a glance",
     promises: {
       seed: "No seed phrase",
@@ -63,6 +71,7 @@ export const copy = {
     title: "A private wallet,",
     titleEnd: "in your pocket",
     lede: "The zk.money app for iPhone and Android is coming soon.",
+    join: "Join the waitlist",
   },
   footer: {
     tagline: "Built on the Aztec Network.",
