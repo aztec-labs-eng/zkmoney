@@ -77,8 +77,8 @@ export type BridgeTarget =
       bridgeKind: "deposit"
       sourceId: string
       /**
-       * Set when the entry opens where the deposit lands rather than its detail: on its way or
-       * arrived. `settlesIn` is the lowercased L1 token it settles in, which names the account.
+       * Set when the entry opens where the deposit landed rather than its detail: once it arrived.
+       * `settlesIn` is the lowercased L1 token it settles in, which names the account.
        */
       landing?: { settlesIn?: string }
     }
@@ -363,7 +363,7 @@ export function bridgeEntries(sources: BridgeSources, now: number): BridgeEntry[
       severity: "info",
       icon: item.kind === "bridge.withdrawal" ? "arrow.up.right" : "arrow.down.left",
       pending: true,
-      target: targetOf(item, !migration && !live.reason),
+      target: targetOf(item),
     })
   }
   // The upgrade is complete only once no run is still to arrive or approved and unsent.

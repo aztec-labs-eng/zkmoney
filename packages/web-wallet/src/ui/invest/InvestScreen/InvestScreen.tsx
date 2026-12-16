@@ -162,12 +162,12 @@ export function InvestScreen({
             </MenuList>
           )}
         </Section>
-        <div className={styles.beta}>
+        <div className={styles.moreSoon}>
           <ComingSoonCard
             icon="plus"
             art={
               <MarkStack
-                label={copy.beta.marks}
+                label={copy.moreSoon.marks}
                 marks={[
                   ...held.map((line) => ({
                     art: <CoinIcon token={{ symbol: symbolOf(line) }} size={64} />,
@@ -176,8 +176,8 @@ export function InvestScreen({
                 ]}
               />
             }
-            title={copy.beta.title}
-            body={copy.beta.body}
+            title={copy.moreSoon.title}
+            body={copy.moreSoon.body}
           />
         </div>
       </div>

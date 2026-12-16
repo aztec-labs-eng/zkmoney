@@ -11,7 +11,7 @@
   font-size: 14px;
 }
 @media (max-width: 640px) {
-  .beta :global(.zkm-coming-soon-card) {
+  .moreSoon :global(.zkm-coming-soon-card) {
     padding: var(--space-48) var(--space-24);
   }
 }

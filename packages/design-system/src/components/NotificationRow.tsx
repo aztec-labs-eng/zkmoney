@@ -3,7 +3,7 @@ import { Spinner } from "./Effects"
 import { Icon } from "./Icon"
 
 export interface NotificationRowProps {
-  /** The glyph on the brand disc. */
+  /** The glyph on the accent disc. */
   icon: string
   /** In the disc's place, such as the avatar of the person the notification is about. */
   avatar?: ReactNode
@@ -24,6 +24,8 @@ export interface NotificationRowProps {
   onOpen?: () => void
   /** Ends an openable row with a chevron, for one that opens a page, such as where money landed. */
   chevron?: boolean
+  /** Ends a finished row that opens no page with a small check, in the chevron's place. */
+  done?: boolean
   /** Clears the notification; the button shows over the status dot while the pointer is on it. */
   onDismiss?: () => void
   /** The clear button's accessible name; required with `onDismiss`. */
@@ -31,9 +33,10 @@ export interface NotificationRowProps {
 }
 
 /**
- * One notification in the bell's panel (Figma 2685:43538): a 36px brand disc, the title over its
- * description, and the time with its status dot or spinner at the trailing edge. The clear button
- * takes the dot's place while the pointer is on it.
+ * One notification in the bell's panel (Figma 2685:43538): a 36px accent disc, the title over its
+ * description, and the time with its status dot or spinner at the trailing edge. An openable row
+ * takes the pointer's hover fill and presses in; the clear button takes the dot's place while the
+ * pointer is on it.
  */
 export function NotificationRow({
   icon,
@@ -47,6 +50,7 @@ export function NotificationRow({
   statusLabel,
   onOpen,
   chevron,
+  done,
   onDismiss,
   dismissLabel,
 }: NotificationRowProps) {
@@ -77,13 +81,23 @@ export function NotificationRow({
         {chevron && onOpen && (
           <Icon name="chevron-right" size={16} className="zkm-notification-row__chevron" />
         )}
+        {done && !(chevron && onOpen) && (
+          <Icon name="check" size={12} className="zkm-notification-row__done" />
+        )}
       </span>
     </>
   )
   return (
-    <div className="zkm-notification-row" role={onOpen ? undefined : "status"}>
+    <div
+      className={["zkm-notification-row", onOpen && "zkm-hover"].filter(Boolean).join(" ")}
+      role={onOpen ? undefined : "status"}
+    >
       {onOpen ? (
-        <button type="button" className="zkm-btn-reset zkm-notification-row__open" onClick={onOpen}>
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-pressable zkm-notification-row__open"
+          onClick={onOpen}
+        >
           {body}
         </button>
       ) : (
