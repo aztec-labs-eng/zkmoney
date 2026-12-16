@@ -14,9 +14,11 @@ export default {
   caption: "Across all assets",
   assets: "Assets",
   move: { up: "↑ {percent}%", down: "↓ {percent}%" },
-  beta: {
+  moreSoon: {
     title: "More coming soon",
-    body: "Join the beta mailing list to hear when stocks, commodities and more arrive.",
+    // Approved copy.
+    body: "Stocks, commodities and more are on their way to Investments.",
+    // Proposed copy, pending review.
     marks: "Ether, stocks, commodities and more",
   },
 } as const
