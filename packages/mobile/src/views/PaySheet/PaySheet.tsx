@@ -1,4 +1,4 @@
-import type { EngineFailure, WithdrawCoin, WithdrawNetwork } from "@obsidion/mobile-engine/protocol"
+import type { EngineFailure, WithdrawCoin } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AccessibilityInfo, Share, View } from "react-native"
 import {
@@ -62,8 +62,7 @@ import { copy } from "./PaySheet.copy"
  */
 export type PayTo = (
   | { kind: "tag"; tag: string; request?: PaidRequest }
-  /** `network` is another chain the funds land on; undefined is Ethereum. */
-  | { kind: "address"; address: string; network?: WithdrawNetwork }
+  | { kind: "address"; address: string }
   | { kind: "link" }
 ) & {
   /**
@@ -196,8 +195,18 @@ export function PaySheet({
   const toTag = to.kind === "tag"
   const address = to.kind === "address" ? to.address : undefined
   const tag: TagCheck = toTag ? { status: "payable", tag: to.tag, typed: to.tag } : IDLE
-  /** The network the funds land on, which the person picks here: undefined is Ethereum. */
-  const [network, setNetwork] = useState(to.kind === "address" ? to.network : undefined)
+  const networks = useWithdrawNetworks(engine)
+  /**
+   * The chain the funds land on, which the person picks here: undefined is Ethereum. A sheet that
+   * returns with a send's form returns on that send's chain too, or it would send the same amount
+   * to Ethereum.
+   */
+  const [chainId, setChainId] = useState(
+    sent?.request.method === "withdraw" ? sent.request.params.chainId : undefined,
+  )
+  const network = networks?.find((n) => n.chainId === chainId)
+  /** A chain picked before the page lists it: nothing is priced or sent until it is listed. */
+  const networkPending = chainId !== undefined && !network
   /** The coin the person picked: the default until they pick one the network or address takes. */
   const [picked, setPicked] = useState<WithdrawCoin | undefined>(
     sent?.request.method === "withdraw" ? sent.request.params.coin : undefined,
@@ -210,7 +219,7 @@ export function PaySheet({
   const quoted = useEngineReply(
     engine,
     "quoteWithdrawal",
-    address
+    address && !networkPending
       ? {
           address,
           chainId: network?.chainId,
@@ -238,7 +247,6 @@ export function PaySheet({
   const lands = offer?.lands
   const minimum = offer?.minimum
   const coin = network ? landing : withdrawCoin(offer?.coins, picked)
-  const networks = useWithdrawNetworks(engine)
   // Ethereum's coins come with its quote, so they stay listed while another chain is picked.
   const [ethereumCoins, setEthereumCoins] = useState<readonly WithdrawCoin[]>()
   useEffect(() => {
@@ -248,7 +256,7 @@ export function PaySheet({
   const swapped = !network && !!coin && coin !== "DAI"
   // On Ethereum, an address offered no coin takes no withdrawal; off it, an unsupported address takes none.
   const request =
-    !unsupported && (network || coin)
+    !unsupported && !networkPending && (network || coin)
       ? payRequest(
           "send",
           {
@@ -497,12 +505,13 @@ export function PaySheet({
               })}
           />
         )}
-        {address && (
+        {/* Not while the chain is pending, which would show Ethereum in its place. */}
+        {address && !networkPending && (
           <WithdrawRoute
             networks={networks}
             network={network}
             onNetwork={(n) => {
-              setNetwork(n)
+              setChainId(n?.chainId)
               setPicked(undefined)
             }}
             coins={coins}

@@ -391,8 +391,9 @@ export function createDemoEngineClient(
       const left = (atomicOf(amount) ?? 0n) - DEMO_WITHDRAW_FEE
       return left > 0n ? { atomic: String(left / TO_SIX_DECIMALS), decimals: 6 } : null
     },
-    async withdraw({ amount, address, chainId }) {
-      const network = DEMO_NETWORKS.find((n) => n.chainId === chainId)?.name
+    async withdraw({ amount, address, chainId, coin }) {
+      const bridged = DEMO_NETWORKS.find((n) => n.chainId === chainId)
+      const network = bridged?.name
       const { txHash } = await pay(
         "withdraw",
         { amount },
@@ -411,6 +412,7 @@ export function createDemoEngineClient(
           state: "success",
           address,
           ...(network && { network }),
+          coin: bridged ? networkCoin(bridged, coin)?.label ?? "USDC" : coin ?? "DAI",
         }),
       )
       // The last used first, as the page lists them, and only on Ethereum.

@@ -513,6 +513,23 @@ describe("a withdrawal", () => {
     expect(unnamed).toMatchObject({ title: sentWith })
   })
 
+  it("names the network and the coin it arrives as", () => {
+    const listed = (record: object) => {
+      const item = withdrawal() as Extract<FeedItem, { kind: "withdrawal" }>
+      return activityItems([{ ...item, record: { ...item.record, ...record } }], url, {
+        rows: [],
+        contacts: [],
+      })[0]
+    }
+    const plain = listed({})
+    expect(plain).toMatchObject({ coin: "DAI" })
+    expect(plain).not.toHaveProperty("network")
+    expect(listed({ stablecoinPayout: { output: "USDT" } })).toMatchObject({ coin: "USDT" })
+    expect(
+      listed({ swapOutput: "USDC", bridgeOut: { chainId: 8453, chainName: "Base" } }),
+    ).toMatchObject({ coin: "USDC", network: "Base" })
+  })
+
   it("takes the wallet's ENS name where the user saved none", () => {
     const ensName = "alice.eth"
     const sentWith = "Sent with"

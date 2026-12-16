@@ -122,7 +122,8 @@ export type * from "./protocol/withdraw"
  * Version 44 adds the app's `unverified` passkey refusal, when iOS has not verified the passkey
  * domain for the app, and `reportPasskeyUnverified`, which counts a sign-in it refused.
  * Version 45 adds a withdrawal on another chain: `withdrawNetworks` with each chain's coins, and
- * `chainId` on `quoteWithdrawal` and `withdraw`, whose `coin` then picks what lands.
+ * `chainId` on `quoteWithdrawal` and `withdraw`, whose `coin` then picks what lands. A withdrawal in
+ * Activity names its `network` and the `coin` it arrives as.
  */
 export type ProtocolVersion = 45
 

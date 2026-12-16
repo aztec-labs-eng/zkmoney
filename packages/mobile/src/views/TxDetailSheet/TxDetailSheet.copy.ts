@@ -9,8 +9,10 @@ export const copy = {
     amount: "Amount",
     status: "Status",
     linkExpiry: "Link expiry",
-    /** Proposed: the chain a withdrawal landed on, when not Ethereum. */
+    /** Proposed: the chain a withdrawal landed on, Ethereum included. */
     network: "Network",
+    /** Proposed: the coin a withdrawal arrived as, as the pay sheet's Token card names it. */
+    token: "Token",
   },
   /** `{tag}` is the counterparty's tag. */
   /** `{name}` is the counterparty's @tag, or the name or short address of the bridged wallet. */

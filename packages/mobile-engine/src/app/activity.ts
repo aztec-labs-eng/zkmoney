@@ -434,6 +434,7 @@ export function activityItems(
                 : "pending",
             address: record.recipient,
             ...(record.bridgeOut && { network: record.bridgeOut.chainName }),
+            coin: record.stablecoinPayout?.output ?? record.swapOutput ?? "DAI",
           },
         ]
       }
