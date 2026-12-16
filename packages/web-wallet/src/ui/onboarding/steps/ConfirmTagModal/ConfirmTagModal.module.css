@@ -1,6 +1,18 @@
 :global(.zkm-btn-reset).alt {
+  position: relative;
   display: block;
   margin: 12px auto 0;
+}
+/* The label keeps the pill's width while the spinner shows over it. */
+.held {
+  visibility: hidden;
+}
+.spinner {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 /* The sign-in screen's remembered accounts: five rows tall, the rest scroll inside the box. */
 .list {
