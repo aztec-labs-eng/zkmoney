@@ -23,12 +23,12 @@ import {
   type SplitRecord,
   type TokenTransaction,
   type WithdrawalPhase,
+  bridgeInReturned,
   INTERRUPTED_ERRORS,
   shownSipaPhase,
 } from "@obsidion/front-core/headless"
 import { savingsMoveLabel } from "../../savings/savingsMoveLabel"
 import { bridgeInCoinFigure, bridgeLandsInvested } from "../../deposit/bridgeInView"
-import { bridgeInRefund } from "../deposit/bridgeInRefund"
 import processingReasonCopy from "../../deposit/processingReason.copy"
 import { WITHDRAWAL_PHASE_COPY } from "../../withdraw/withdrawalPhase"
 import { DEPOSIT_PHASE_COPY } from "../../depositPhase"
@@ -349,7 +349,7 @@ function bridgeInEnded(
     formatUnits(BigInt(record.inputAmount), record.inputDecimals),
     record.symbol,
   )
-  const back = bridgeInRefund(record)
+  const back = bridgeInReturned(record)
   const returned = tokenFigure(formatUnits(back.amount, back.decimals), back.symbol)
   const network =
     bridge?.chains.find((c) => c.chainId === record.originChainId)?.name ?? words.otherChain

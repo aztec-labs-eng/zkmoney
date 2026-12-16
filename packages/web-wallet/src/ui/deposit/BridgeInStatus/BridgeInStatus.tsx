@@ -5,6 +5,7 @@ import {
   sipaSweepsReceived,
   UNREAD,
   type BridgeInRecord,
+  bridgeInReturned,
   type DepositTokenOption,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
@@ -27,7 +28,6 @@ import {
   bridgeInPhase,
   bridgeLandsInvested,
 } from "@obsidion/wallet-features/deposit/bridgeInView"
-import { bridgeInRefund } from "@obsidion/wallet-features/flows/deposit/bridgeInRefund"
 import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
 import copy from "@obsidion/wallet-features/deposit/BridgeInStatus/BridgeInStatus.copy"
 import {
@@ -107,7 +107,7 @@ export function BridgeInStatus({
     arriving ?? (credit?.approx ? fmt(sendCopy.arrived.approx, { amount: figure }) : figure)
 
   // A refund of another token than the one sent names both.
-  const returned = bridgeInRefund(record)
+  const returned = bridgeInReturned(record)
   const failedLine = fmt(
     record.status === "failed"
       ? copy.failed.notSent

@@ -2,6 +2,7 @@ import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { StatusLabel } from "@obsidion/web-ds"
 import {
+  bridgeInReturned,
   savingsMoveFigure,
   savingsMoveStatus,
   upgradeRunValue,
@@ -19,7 +20,6 @@ import { fmt } from "../../../lib/fmt"
 import { upgradeRunTitle } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { upgradeRunAccount } from "@obsidion/wallet-features/flows/migration/upgradeRunAccount"
 import { bridgeInCoinFigure, bridgeInPaid } from "@obsidion/wallet-features/deposit/bridgeInView"
-import { bridgeInRefund } from "@obsidion/wallet-features/flows/deposit/bridgeInRefund"
 import { withdrawalSent } from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
 import { savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
 import moveCopy from "@obsidion/wallet-features/savings/savingsMove.copy"
@@ -304,7 +304,7 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
     case "bridgeIn": {
       const { record, pays } = item
       const back = record.status !== "pending" && record.status !== "filled"
-      const returned = bridgeInRefund(record)
+      const returned = bridgeInReturned(record)
       return {
         title: pays
           ? taggedPayerName(pays.payee, ctx.contacts ?? [])

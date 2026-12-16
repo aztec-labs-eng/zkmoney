@@ -45,8 +45,6 @@ export interface BridgeInQuote {
     symbol: string
     amount: bigint
     decimals: number
-    /** Only wrapped, as a native deposit is: the coin sent, under its wrapped token's name. */
-    wrapped?: true
   }
   fillSeconds: number
   /** ms; the bridge call reverts once mined after this. Undefined when the provider names none. */
@@ -153,8 +151,6 @@ export interface BridgeInRecord {
     symbol: string
     amount: string
     decimals: number
-    /** Only wrapped, as a native deposit is: the coin sent, under its wrapped token's name. */
-    wrapped?: true
   }
   /** `signing` until the wallet returns the call's hash or the chain shows where its nonce went. */
   status: "signing" | BridgeInStatus["status"]

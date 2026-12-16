@@ -405,7 +405,7 @@ async function bridgedOf(
       cause: e,
     })
   })
-  return { symbol, amount, decimals: places, ...(!deposit.swap && { wrapped: true as const }) }
+  return { symbol, amount, decimals: places }
 }
 
 /** Across's error body. Its amounts are only in `message`, which is never parsed. */

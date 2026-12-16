@@ -317,8 +317,9 @@ export const bridgeCredit = (
 
 /**
  * How the sheet treats `landing`: whether it lands in Investments, one of `investTokens`, whether it
- * counts in its own units, as ETH does, and what Across is asked to deliver. `filledAs` is set only
- * where the fill carries another token than the one asked for.
+ * counts in its own units, as ETH does, whether the portal credits exactly what lands, which capacity
+ * is checked against, and what Across is asked to deliver. `filledAs` is set only where the fill
+ * carries another token than the one asked for.
  */
 export function bridgeLandingView(
   landing: DepositTokenOption | undefined,
@@ -326,13 +327,15 @@ export function bridgeLandingView(
 ): {
   investing: boolean
   ownUnits: boolean
+  exactCredit: boolean
   output?: { token: Address; filled: Address; filledAs?: Address }
 } {
-  if (!landing) return { investing: false, ownUnits: false }
+  if (!landing) return { investing: false, ownUnits: false, exactCredit: true }
   const { token, filled } = bridgeOutput(landing)
   return {
     investing: bridgeLandsInvested(filled, investTokens),
     ownUnits: countsInOwnUnits(landing.symbol),
+    exactCredit: creditsExactly(landing),
     output: { token, filled, ...(filled !== token && { filledAs: filled }) },
   }
 }

@@ -2,7 +2,6 @@ import { useMemo, useState } from "react"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import {
   UNREAD,
-  creditsExactly,
   depositTokenValuation,
   type BridgeInQuote,
   type BridgeInQuoteRequest,
@@ -212,7 +211,7 @@ export function BridgeInModal({
   const origin = route?.tokens.find((t) => t.symbol === symbol && !t.comingSoon)
   const originCoin = coins.find((c) => c.symbol === symbol)
   const landing = bridgeLanding(coins, origin, invested)
-  const { investing, ownUnits, output } = bridgeLandingView(
+  const { investing, ownUnits, exactCredit, output } = bridgeLandingView(
     landing,
     invested.map((c) => c.settlesIn),
   )
@@ -363,7 +362,7 @@ export function BridgeInModal({
     rowToken: landing?.settlesIn,
     amountAtomic: admission?.creditAtomic,
     decimals: outDecimals,
-    exactCredit: !landing || creditsExactly(landing),
+    exactCredit,
     mode: "editable",
     symbol: settlement?.symbol ?? "",
     sentSymbol: landing?.symbol ?? "",

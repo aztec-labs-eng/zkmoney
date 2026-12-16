@@ -219,7 +219,6 @@ describe("AcrossBridgeIn quote checks", () => {
       symbol: "WETH",
       amount: 5_025_000n,
       decimals: 18,
-      wrapped: true,
     })
     expect(await quoted(native(), CONTRACTS, nativeRequest)).not.toHaveProperty("bridged")
     expect(

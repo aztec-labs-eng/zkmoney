@@ -11,6 +11,7 @@ import { bridgeInFigures } from "../../../src/flows/deposit/bridgeInQuoteView"
 const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
 const NATIVE = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
 const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
 const ZERO = "0x0000000000000000000000000000000000000000"
 /** The native coin the ETH deposit address asks for; the sweep wraps it into WETH. */
 const ether = {
@@ -44,21 +45,52 @@ describe("bridgeLandingView", () => {
       "ether into Investments, asked for by the zero address and filled as WETH",
       ether,
       [WETH.toLowerCase()],
-      { investing: true, ownUnits: true, output: { token: ZERO, filled: WETH, filledAs: WETH } },
+      {
+        investing: true,
+        ownUnits: true,
+        exactCredit: true,
+        output: { token: ZERO, filled: WETH, filledAs: WETH },
+      },
     ],
     [
       "ether into Wallet where no investing asset takes WETH",
       ether,
       [],
-      { investing: false, ownUnits: true, output: { token: ZERO, filled: WETH, filledAs: WETH } },
+      {
+        investing: false,
+        ownUnits: true,
+        exactCredit: true,
+        output: { token: ZERO, filled: WETH, filledAs: WETH },
+      },
     ],
     [
       "a dollar coin into Wallet, asked for and filled as itself",
       usdc,
       [WETH],
-      { investing: false, ownUnits: false, output: { token: USDC, filled: USDC } },
+      {
+        investing: false,
+        ownUnits: false,
+        exactCredit: true,
+        output: { token: USDC, filled: USDC },
+      },
     ],
-    ["nothing without a landing", undefined, [WETH], { investing: false, ownUnits: false }],
+    [
+      "a swapped dollar coin, whose credit the market rate decides",
+      { ...usdc, settlesIn: DAI, swapped: true } as DepositTokenOption,
+      [WETH],
+      {
+        investing: false,
+        ownUnits: false,
+        exactCredit: false,
+        output: { token: USDC, filled: USDC },
+      },
+    ],
+    [
+      "nothing without a landing",
+      undefined,
+      [WETH],
+      { investing: false, ownUnits: false, exactCredit: true },
+    ],
   ])("reads %s", (_, landing, investTokens, view) => {
     expect(bridgeLandingView(landing, investTokens)).toEqual(view)
   })
