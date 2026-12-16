@@ -198,6 +198,9 @@ jobs:
           # Staging has no swap stack; previews still show the fresh-address screens for review.
           VITE_FRESH_ADDRESS_SHOWCASE: "true"
           VITE_APP_VERSION: ${{ github.event.pull_request.head.sha }}
+          # The card tab of the card dev preview (run c6): the dev Card System and its provider simulator.
+          VITE_CARD_API_URL: ${{ needs.guard.outputs.target == 'dev' && 'https://card-api.dev.zk.money' || '' }}
+          VITE_CARD_SIM_URL: ${{ needs.guard.outputs.target == 'dev' && 'https://card-sim.dev.zk.money' || '' }}
           # Contract artifacts ship without their debug data (vite.config.ts).
           STRIP_CONTRACT_DEBUG: "true"
           VITE_PREDICATE_VERIFICATION_HASH:
