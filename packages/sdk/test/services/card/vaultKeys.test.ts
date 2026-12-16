@@ -77,7 +77,12 @@ describe("Vault keys", () => {
 
 describe("Vault address", () => {
   it("passes the config as the constructor's four arguments", () => {
-    expect(vaultConstructorArgs(CONFIG)).toEqual([CONFIG.token, CONFIG.pca, CONFIG.registry, 10n ** 16n])
+    expect(vaultConstructorArgs(CONFIG)).toEqual([
+      CONFIG.token,
+      CONFIG.pca,
+      CONFIG.registry,
+      10n ** 16n,
+    ])
   })
 
   it("matches the address that the Card System computes for the same artifact", async () => {

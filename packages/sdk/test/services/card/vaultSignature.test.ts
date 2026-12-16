@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest"
-import { vaultSignatureArg, splitCompactSignature } from "../../../src/services/card/vaultSignature.js"
+import {
+  vaultSignatureArg,
+  splitCompactSignature,
+} from "../../../src/services/card/vaultSignature.js"
 import { packCardId, unpackCardId } from "../../../src/services/card/vaultViews.js"
 import { splitAmount } from "../../../src/services/card/VaultService.js"
 import { effectiveCaps, effectiveController } from "../../../src/services/card/vaultViews.js"
@@ -8,7 +11,12 @@ describe("Vault co-signature", () => {
   it("splits r and s into the 128-bit halves of the contract's Signature", () => {
     const r = (0x1234n << 128n) | 0x5678n
     const s = (0x9abcn << 128n) | 0xdef0n
-    expect(vaultSignatureArg({ r, s })).toEqual({ r_lo: 0x5678n, r_hi: 0x1234n, s_lo: 0xdef0n, s_hi: 0x9abcn })
+    expect(vaultSignatureArg({ r, s })).toEqual({
+      r_lo: 0x5678n,
+      r_hi: 0x1234n,
+      s_lo: 0xdef0n,
+      s_hi: 0x9abcn,
+    })
   })
 
   it("takes the decimal strings of the Card System and 0x hex", () => {
@@ -69,12 +77,21 @@ describe("splitAmount", () => {
 })
 
 describe("pending changes", () => {
-  const caps = { perTxn: 100n, perDay: 200n, pendingPerTxn: 300n, pendingPerDay: 400n, pendingFrom: 1000n }
+  const caps = {
+    perTxn: 100n,
+    perDay: 200n,
+    pendingPerTxn: 300n,
+    pendingPerDay: 400n,
+    pendingFrom: 1000n,
+  }
 
   it("applies pending caps only from their time", () => {
     expect(effectiveCaps(caps, 999n)).toEqual({ perTxn: 100n, perDay: 200n })
     expect(effectiveCaps(caps, 1000n)).toEqual({ perTxn: 300n, perDay: 400n })
-    expect(effectiveCaps({ ...caps, pendingFrom: 0n }, 5000n)).toEqual({ perTxn: 100n, perDay: 200n })
+    expect(effectiveCaps({ ...caps, pendingFrom: 0n }, 5000n)).toEqual({
+      perTxn: 100n,
+      perDay: 200n,
+    })
   })
 
   it("keeps the old controller until the new one applies", () => {

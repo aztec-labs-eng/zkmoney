@@ -60,6 +60,7 @@ import { NonContactRequestsBadge } from "../../requests/NonContactRequestsScreen
 import { createContext, useContext, useMemo } from "react"
 import {
   ACTIVITY_PATH,
+  CARD_PATH,
   CONTACTS_PATH,
   INVEST_PATH,
   PAYMENTS_PATH,
@@ -67,6 +68,7 @@ import {
   SAVINGS_PATH,
   WALLET_PATH,
 } from "../navPaths"
+import { cardConfig } from "../../../config/features"
 import "../shell.css"
 import styles from "./AppShell.module.css"
 import copy from "./AppShell.copy"
@@ -131,13 +133,16 @@ const NAV = {
   payments: { label: copy.nav.payments, icon: "plus", path: PAYMENTS_PATH },
   requests: { label: copy.nav.requests, icon: "arrow-up-down-line", path: REQUESTS_PATH },
   savings: { label: copy.nav.savings, icon: "line-chart-line", path: SAVINGS_PATH },
+  card: { label: copy.nav.card, icon: "bank", path: CARD_PATH },
   invest: { label: copy.nav.invest, icon: "coins-line", path: INVEST_PATH },
   activity: { label: copy.nav.activity, icon: "history-line", path: ACTIVITY_PATH },
   contacts: { label: copy.nav.contacts, icon: "contacts-book-line", path: CONTACTS_PATH },
   settings: { label: copy.nav.settings, icon: "settings", path: "/settings" },
 } satisfies Record<string, NavItem>
 /** Phone tab bar (Figma 3263:2289). The Payments page itself is in the desktop side nav only. */
-const NAV_TABS: NavItem[] = [NAV.portfolio, NAV.wallet, NAV.savings, NAV.invest, NAV.activity]
+const NAV_TABS: NavItem[] = cardConfig
+  ? [NAV.portfolio, NAV.wallet, NAV.card, NAV.savings, NAV.activity]
+  : [NAV.portfolio, NAV.wallet, NAV.savings, NAV.invest, NAV.activity]
 /** Wallet's own pages, under it in the navigation. */
 const WALLET_PAGES: readonly string[] = [WALLET_PATH, PAYMENTS_PATH, REQUESTS_PATH]
 /** How far the page slides under the phone header before its glass is whole. */
@@ -437,6 +442,7 @@ export function SidebarLayout({
         )}
       </SideNavExpandable>
       {navItem(NAV.savings)}
+      {cardConfig && navItem(NAV.card)}
       {navItem(NAV.invest, { comingSoon: copy.nav.comingSoon })}
     </SideNav>
   )

@@ -1,3 +1,5 @@
+import { parseCardConfig } from "@obsidion/wallet-features/flows/card/cardConfig"
+
 /**
  * Feature switches. Those read from the build environment default to off and are turned on with the
  * string "true", the convention the other VITE_ flags follow.
@@ -24,3 +26,10 @@ export const zkMoneyLinkHostEnabled = import.meta.env.VITE_ZK_MONEY_LINK_HOST ==
 
 /** Shows the ether.fi entry on the withdraw landing; set to false to hide it. */
 export const etherfiEntryShown = false
+
+/**
+ * The Card System's addresses (`VITE_CARD_CONFIG`, JSON: see `parseCardConfig`). With none, the card
+ * tab is off. With `fakeRainUrl` in it, a test environment shows the test panel, which creates
+ * provider events only (NFR-40).
+ */
+export const cardConfig = parseCardConfig(import.meta.env.VITE_CARD_CONFIG as string | undefined)

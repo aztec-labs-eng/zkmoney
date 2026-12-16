@@ -3,7 +3,11 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { computeSiloedPrivateInitializationNullifier } from "@aztec-labs/stdlib/hash"
 import { loadCardVaultArtifact } from "@obsidion/contracts"
 import { describe, expect, it } from "vitest"
-import { deriveVaultKeys, vaultInstance, type VaultConfig } from "../../../src/services/card/vaultKeys.js"
+import {
+  deriveVaultKeys,
+  vaultInstance,
+  type VaultConfig,
+} from "../../../src/services/card/vaultKeys.js"
 import {
   scanVaults,
   type VaultScanNode,
@@ -25,7 +29,11 @@ async function nodeWith(
 ): Promise<{ node: VaultScanNode; probes: () => number }> {
   const present = new Set<string>()
   for (const { version, index } of vaults) {
-    const instance = await vaultInstance(version.artifact, version.config, await deriveVaultKeys(MSK, index))
+    const instance = await vaultInstance(
+      version.artifact,
+      version.config,
+      await deriveVaultKeys(MSK, index),
+    )
     const nullifier = await computeSiloedPrivateInitializationNullifier(
       instance.address,
       instance.initializationHash,

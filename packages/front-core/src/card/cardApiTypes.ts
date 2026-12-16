@@ -25,9 +25,11 @@ export interface BindProof {
   /** Fr hex; omitted for zero. An alpha account's is the hash of its passkey set. */
   immutablesHash?: string
   signature: string
-  /** Alpha accounts: the passkey set's slots (Fr hex), which hash to `immutablesHash`. */
-  passkeySlots?: string[]
-  /** Alpha accounts: the whole auth witness as hex bytes, which carries the signature's scheme data. */
+  /** Alpha accounts: the passkey set's 8 slots (Fr hex), which hash to `immutablesHash`. */
+  passkeySet?: string[]
+  /** Alpha accounts: the class ID of the account contract (Fr hex). It fixes the signature scheme. */
+  classId?: string
+  /** Alpha accounts: the 500 fields of the auth witness, each as 32 bytes big-endian, concatenated, as hex. */
   witness?: string
 }
 

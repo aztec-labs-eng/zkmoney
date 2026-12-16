@@ -8,22 +8,14 @@ import { Schnorr } from "@aztec-labs/foundation/crypto/schnorr"
 import type { GrumpkinScalar } from "@aztec-labs/foundation/curves/grumpkin"
 import type { PublicKeys } from "@aztec-labs/aztec.js/keys"
 import type { BindProof } from "@obsidion/front-core/headless"
-import { pubkeyHexOf, type ObsidionAccount } from "@obsidion/sdk"
+import { buildAlphaBindProof, type ObsidionAccount } from "@obsidion/sdk"
 import type { CardAuthSigner } from "./cardPorts"
-
-/** Where the passkey-set slots start in an alpha account's auth witness (`PASSKEY_SET_INDEX`). */
-const ALPHA_SLOTS_AT = 485
-/** Where the signing key's scheme data starts in the witness: after the key's x and y. */
-const ALPHA_SIGNATURE_AT = 64
-
-const hexOfBytes = (values: readonly Fr[]): string =>
-  values.map((v) => Number(v.toBigInt()).toString(16).padStart(2, "0")).join("")
 
 /**
  * The wallet's alpha account, signing with the session's passkey provider. The proof carries the
- * account's instance data (salt, public keys, the passkey set's hash and slots) and the whole witness:
- * the server rebuilds the address from them, finds the signing key in the set, and checks the
- * signature over the field. The Card System's verifier for kind `alpha` is not built yet (RI-8).
+ * account's instance data (class ID, salt, public keys) and the whole auth witness, whose passkey-set
+ * slots hash to the account's `immutables_hash`. The server rebuilds the address, finds the signing
+ * key in the set, and checks the signature over the field (`verifyAlphaBind`, RI-8).
  */
 export function alphaBindSigner(args: {
   account: ObsidionAccount
@@ -33,23 +25,7 @@ export function alphaBindSigner(args: {
   return {
     account: account.getAddress().toString(),
     masterSecret: args.masterSecret,
-    async signBind(field): Promise<BindProof> {
-      const provider = account.getAuthProvider()
-      const witness = await provider.createAuthWit(new Fr(field))
-      const instance = await account.getContractInstance()
-      const set = await account.getPasskeySet()
-      const slots = set.slots.map((s) => s.toString())
-      return {
-        accountKind: "alpha",
-        signingPublicKey: await pubkeyHexOf(provider),
-        salt: instance.salt.toString(),
-        publicKeys: instance.publicKeys.toString(),
-        immutablesHash: instance.immutablesHash.toString(),
-        signature: hexOfBytes(witness.witness.slice(ALPHA_SIGNATURE_AT, ALPHA_SLOTS_AT)),
-        passkeySlots: slots,
-        witness: hexOfBytes(witness.witness),
-      }
-    },
+    signBind: (field): Promise<BindProof> => buildAlphaBindProof(account, field),
   }
 }
 
