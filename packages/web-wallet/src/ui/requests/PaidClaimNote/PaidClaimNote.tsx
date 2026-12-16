@@ -1,10 +1,10 @@
 /**
- * A payer who said they paid another way, an hour after they last said so: a button that says it
- * again, for a requester who may not have heard, under what the requester still has to do. It sits
- * over the paid page's lead, set apart from it.
+ * A payer who said they paid another way, an hour after they last said so: a note that the
+ * requester still has to confirm, with a button that says it again for a requester who may not
+ * have heard. It sits over the paid page's lead, set apart from it.
  */
 import { useStore } from "@obsidion/front-core/react"
-import { TextLink } from "@obsidion/web-ds"
+import { InfoBox } from "@obsidion/web-ds"
 import type { Report } from "@obsidion/wallet-features/flows/requests/requestLandingTransition"
 import { remindable } from "@obsidion/wallet-features/flows/requests/requestReports"
 import copy from "@obsidion/wallet-features/requests/RequestLandingScreen/RequestLandingScreen.copy"
@@ -30,15 +30,17 @@ export function PaidClaimNote({
   if (!due && !sending) return null
   return (
     <div className={paid.remind} data-testid="paid-claim">
-      <p className="ww-invite-modal-foot">{fmt(copy.waitingConfirm, { tag })}</p>
+      <InfoBox
+        icon="clock-outline"
+        action={{ title: copy.remind, onClick: onRemind, disabled: sending }}
+      >
+        {fmt(copy.waitingConfirm, { tag })}
+      </InfoBox>
       {remind?.kind === "failed" && (
         <p className="ww-invite-modal-error" role="alert">
           {errorMessage(remind.error)}
         </p>
       )}
-      <TextLink className={paid.remindLink} disabled={sending} onClick={onRemind}>
-        {fmt(copy.remind, { tag })}
-      </TextLink>
     </div>
   )
 }
