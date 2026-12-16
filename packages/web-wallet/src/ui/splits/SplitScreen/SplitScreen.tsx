@@ -6,6 +6,7 @@ import {
   SecondaryPage,
   Icon,
   IconCircle,
+  InfoBox,
   PrimaryGradientButton,
   SettingsRow,
   TopNavIconButton,
@@ -243,7 +244,7 @@ export function SplitScreen() {
           </section>
           {resendFailed && <span className="ww-receive__error">{resendFailed}</span>}
           {view.cancelled ? (
-            <span className="ww-receive__hint">{copy.cancelled}</span>
+            <InfoBox>{copy.cancelled}</InfoBox>
           ) : view.everyonePaid ? (
             <>
               <span className={`ww-receive__hint ${styles.fullyPaid}`}>

@@ -32,6 +32,17 @@
 .foot {
   width: 100%;
 }
+/* Remind, over the lead and set well apart from it, so the two read as separate sections. */
+.remind {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  width: 100%;
+  padding-bottom: var(--space-24);
+}
+.remind :global(.ww-invite-modal-error) {
+  margin: 0;
+}
 .foot :global(.ww-invite-modal-foot) {
   margin: 0;
 }

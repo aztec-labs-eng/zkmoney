@@ -495,6 +495,14 @@ function SplitLanding({
         return (
           <div className={paid.page}>
             <PaidPill label={paidTitle(split, state.share)} mine />
+            {state.claim && !split.cancelled && split.shares[state.share]?.state === "owed" && (
+              <PaidClaimNote
+                tag={tag}
+                at={state.claim.at}
+                {...(state.remind && { remind: state.remind })}
+                onRemind={flow.remind}
+              />
+            )}
             <div className={paid.lead}>
               <h1 className={paid.heading}>{requestCopy.payPrivately}</h1>
               <PrivatePaymentCard
@@ -504,15 +512,6 @@ function SplitLanding({
                 note={requestCopy.onlyYouSee}
               />
             </div>
-            {state.claim && (
-              <PaidClaimNote
-                tag={tag}
-                at={state.claim.at}
-                waiting={!split.cancelled && split.shares[state.share]?.state === "owed"}
-                {...(state.remind && { remind: state.remind })}
-                onRemind={flow.remind}
-              />
-            )}
             {accountFoot && <div className={paid.foot}>{accountFoot}</div>}
           </div>
         )

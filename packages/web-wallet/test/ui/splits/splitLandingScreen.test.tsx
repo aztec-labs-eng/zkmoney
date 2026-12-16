@@ -284,15 +284,12 @@ it("opens a visitor on the ways to pay where the list names nobody, with no way 
   expect(back()).toBeNull()
 })
 
-it("opens a visitor's claimed share as waiting for the requester, with Remind an hour on", async () => {
+it("opens a visitor's claimed share on its paid page, with Remind an hour on", async () => {
   const claims = createPaidClaims({ db: openDatabase(memoryBackend()) })
   const requestId = splitShareRequestId(hexToBytes(SEED), 1)
   await claims.save({ requestId, method: 0, at: Date.now() - 2 * 60 * 60_000 })
   await open({}, { account: false, claims })
   await act(async () => {})
   expect(landing().dataset.step).toBe("paid")
-  expect(find("paid-claim")?.textContent).toContain(
-    fmt(requestCopy.waitingConfirm, { tag: "honk" }),
-  )
   expect(button(fmt(requestCopy.remind, { tag: "honk" }))).toBeDefined()
 })

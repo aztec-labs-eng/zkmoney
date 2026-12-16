@@ -441,19 +441,18 @@ function AccountlessRequest({
       <InvitationChrome page={page}>
         <div className="ww-invite__content ww-invite__content--landing ww-invite__content--pay">
           <PaidPill label={requestPaidTitle(packet)} mine />
+          <PaidClaimNote
+            tag={packet.requesterTag}
+            at={way.claim.at}
+            {...(way.remind && { remind: way.remind })}
+            onRemind={flow.remind}
+          />
           <h1 className={paid.heading}>{copy.payPrivately}</h1>
           <PrivatePaymentCard
             fromLabel={copy.from}
             toLabel={copy.to}
             caption={copy.privatePayment}
             note={copy.onlyYouSee}
-          />
-          <PaidClaimNote
-            tag={packet.requesterTag}
-            at={way.claim.at}
-            waiting={false}
-            {...(way.remind && { remind: way.remind })}
-            onRemind={flow.remind}
           />
           {!signedIn && (
             <div className={paid.foot}>

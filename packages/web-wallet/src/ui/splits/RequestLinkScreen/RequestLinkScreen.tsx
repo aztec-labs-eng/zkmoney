@@ -5,6 +5,7 @@ import {
   GradientInitialAvatar,
   Icon,
   IconCircle,
+  InfoBox,
   PrimaryGradientButton,
   SecondaryPage,
   SettingsRow,
@@ -196,7 +197,7 @@ function RequestLinkPage({ request, back }: { request: PaymentRequest; back: () 
         <div className={`ww-receive__body ${styles.body}`}>
           <section className={styles.card}>{payerRow}</section>
           {cancelled ? (
-            <span className="ww-receive__hint">{copy.cancelled}</span>
+            <InfoBox>{copy.cancelled}</InfoBox>
           ) : paid ? (
             <>
               <span className={`ww-receive__hint ${styles.fullyPaid}`}>
