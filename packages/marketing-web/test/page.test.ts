@@ -53,6 +53,14 @@ describe("links", () => {
     }
   })
 
+  it("points Security at the Your key is you section", () => {
+    const security = Array.from(
+      document.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Site"] a'),
+    ).filter((a) => a.textContent?.trim() === "Security")
+    expect(security.length).toBeGreaterThan(0)
+    for (const a of security) expect(a.getAttribute("href")).toBe("#passkeys")
+  })
+
   it("sends every create-account and sign-in call to action to the wallet", () => {
     const wallet = anchors.filter((a) => /_(wallet|sign_in)$/.test(a.dataset.cta ?? ""))
     expect(wallet.length).toBeGreaterThanOrEqual(2)
@@ -152,6 +160,17 @@ describe("search metadata", () => {
     expect(app.description).toBe(meta('meta[name="description"]'))
   })
 
+  it("keeps general waitlist entry points separate from campaign pages", () => {
+    const general = Array.from(document.querySelectorAll<HTMLAnchorElement>("a")).filter((a) =>
+      ["strip_waitlist", "menu_waitlist", "closing_waitlist", "footer_waitlist"].includes(
+        a.dataset.cta ?? "",
+      ),
+    )
+    expect(general.length).toBe(4)
+    for (const a of general) expect(a.getAttribute("href")).toBe("/waitlist/")
+    expect(document.querySelector('[data-cta="hero_card"]')?.getAttribute("href")).toBe("/card/")
+  })
+
   it("builds FAQPage from every FAQ item", () => {
     const faq = faqPage(html)
     const items = Array.from(document.querySelectorAll(".faq__item"))
@@ -185,7 +204,21 @@ describe("no-script page", () => {
   })
 })
 
+describe("closing artwork", () => {
+  it("uses the same dollar on both sides of the phone", () => {
+    const dollars = Array.from(document.querySelectorAll<HTMLImageElement>("[data-closing-logo]"))
+    expect(dollars).toHaveLength(2)
+    for (const img of dollars) expect(img.getAttribute("src")).toBe("/home/dollar-3d.webp")
+  })
+})
+
 describe("copy", () => {
+  it("removes the Savings year tabs and keeps the ten-year result", () => {
+    expect(document.querySelector("[data-savings-years]")).toBeNull()
+    expect(document.querySelector(".savings__years")).toBeNull()
+    expect(document.querySelector("[data-savings-years-text]")?.textContent).toContain("10")
+  })
+
   it("uses US spelling and says funds, not money, for product actions", () => {
     const text = document.body.textContent ?? ""
     expect(text).not.toMatch(/\b(authorise|finalise|colour|behaviour|centre)\b/i)
