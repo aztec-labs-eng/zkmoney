@@ -4,6 +4,7 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   bestEffort,
   savingsVaultSwapGain,
+  termsAccepted,
   UNREAD,
   type MoveDirection,
   type SavingsMoveTiming,
@@ -180,10 +181,14 @@ export function MoveFundsSheet({
   const [requote, setRequote] = useState<{ request: MovePriceRequest; again: MovePriceRequest }>()
   /** Why the review shows figures other than the ones confirmed. */
   const [requoted, setRequoted] = useState<string>()
-  // Funds going into a vault need its terms accepted here, each time; a move out is the user's own
-  // funds coming back. Kept by that vault: one provider's terms never stand for another's.
+  // Funds going into a vault need its terms accepted, here or on an earlier move into it; a move
+  // out is the user's own funds coming back. Kept by that vault: one provider's terms never stand
+  // for another's.
+  const remembered = useStore(session.savingsTerms.view, ({ records }) =>
+    termsAccepted(records, termsRow),
+  )
   const [acceptedFor, setAcceptedFor] = useState<string>()
-  const accepted = termsRow !== undefined && acceptedFor === termsRow.id
+  const accepted = termsRow !== undefined && (remembered || acceptedFor === termsRow.id)
   const termsNeeded = (direction === "in" || intoRow !== undefined) && !accepted
   const left = useRef(false)
   const outcome = useProvingOutcome("savings")
@@ -361,6 +366,7 @@ export function MoveFundsSheet({
     setPhase("working")
     const operationId = moveOperationId()
     try {
+      if (termsRow) await bestEffort("unknown", session.savingsTerms.accept(termsRow))
       const moves = await session.moveCommands?.ready()
       if (!moves) throw new WalletError("account.locked", "moves need a signed-in account")
       if (intoFigures) {
@@ -704,6 +710,7 @@ export function MoveFundsSheet({
             {termsRow?.words && (
               <SavingsTermsAccept
                 words={termsRow.words}
+                remembered={remembered}
                 accepted={accepted}
                 onChange={(on) => setAcceptedFor(on ? termsRow.id : undefined)}
               />

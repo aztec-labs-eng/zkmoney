@@ -3,17 +3,11 @@ import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { passThroughScreener } from "@obsidion/front-core"
-import { ScreeningProvider } from "@obsidion/front-core/react"
+import { memoryStore, passThroughScreener } from "@obsidion/front-core"
+import { ScreeningProvider, useStore } from "@obsidion/front-core/react"
 import type { Hex } from "viem"
 import { COPIED_MS } from "@obsidion/wallet-features/flows/deposit/depositScreenFlow"
-import {
-  defaultConfig,
-  testScreenings,
-  closeTestSession,
-  openedTestSession,
-  pageRoot,
-} from "../../support/page"
+import { defaultConfig, testScreenings, closeTestSession, pageRoot } from "../../support/page"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const FIRST = `0x${"a1".repeat(20)}`
@@ -111,7 +105,12 @@ vi.mock("../../../src/ui/deposit/DepositFromWalletModal/DepositFromWalletModal",
 }))
 
 const { DepositScreen } = await import("../../../src/ui/deposit/DepositScreen/DepositScreen")
-const { DepositOver } = await import("../../../src/ui/deposit/DepositOver/DepositOver")
+/** Whether Deposit's modal is open, as Add money's router state holds it in the app. */
+const depositing = memoryStore(false)
+function DepositOver() {
+  const open = useStore(depositing)
+  return open ? <DepositScreen over={{ onClose: () => depositing.set(false) }} /> : null
+}
 const { backToMethod, closeFlow, openDepositSheet, depositAddressSheet, pickL1Coin } = await import(
   "../../support/depositFlow"
 )
@@ -163,7 +162,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(text))
   /** The deposit modal, opened as Deposit opens it. */
   const render = async () => {
-    openedTestSession()!.page.depositModal.set(true)
+    depositing.set(true)
     await act(async () => {
       root.render(
         <MemoryRouter>
@@ -176,18 +175,13 @@ describe("DepositScreen after an unresolved desktop send", () => {
     for (let i = 0; i < 3; i++) await act(async () => {})
   }
   /** Deposit pressed: the modal opens on its first step, whose picks lead to the method step. */
-  const startDeposit = () => act(async () => openedTestSession()!.page.depositModal.set(true))
+  const startDeposit = () => act(async () => depositing.set(true))
   /** The method step's wallet row: back from the open sheet, else from the first step again. */
   const toWalletMethod = async () => {
     const row = await backToMethod()
     if (row) return row
     await closeFlow()
     await startDeposit()
-    console.log(
-      "DBG",
-      openedTestSession()!.page.depositModal.get(),
-      openSheets().map((d) => d.textContent?.slice(0, 200)),
-    )
     await pickL1Coin("TEST")
     return backToMethod()
   }
@@ -405,7 +399,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
       id: "send",
     })
     // Deposit, closed and opened again, waits on that send.
-    await act(async () => openedTestSession()!.page.depositModal.set(false))
+    await act(async () => depositing.set(false))
     await startDeposit()
     expect(byTestId("deposit-send-unresolved")!.textContent).toContain(shortL1Addr(SECOND))
   })

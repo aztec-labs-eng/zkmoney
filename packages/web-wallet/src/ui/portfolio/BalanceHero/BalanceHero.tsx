@@ -9,13 +9,8 @@ import { useScreenFlow } from "../../parts/useScreenFlow"
 import { useSession } from "../../../session/session"
 import { useDemoMode } from "../../../dev/demoFlag"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
+import { splitCents } from "../../parts/format"
 import copy from "./BalanceHero.copy"
-
-/** A dollar figure split at its cents, as the hero sets them. */
-const splitCents = (text: string) => {
-  const dot = text.lastIndexOf(".")
-  return dot < 0 ? { amount: text } : { amount: text.slice(0, dot), fraction: text.slice(dot) }
-}
 
 /**
  * The balance hero with the wallet's actions, shared by Accounts and Wallet: Deposit, Receive,
