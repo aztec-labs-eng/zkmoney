@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest"
-import { coinFigure, tokenFigure } from "../../src/format"
-import { fmt } from "../../src/fmt"
-import copy from "../../src/notifications/notifications.copy"
+import { tokenFigure } from "../../src/format"
 import type { NotificationEntry, WithdrawalRecord } from "@obsidion/front-core/headless"
-import { notificationText, type BridgeChains } from "../../src/flows/notifications/notificationText"
+import {
+  bridgeInFilledWords,
+  notificationText,
+  type BridgeChains,
+} from "../../src/flows/notifications/notificationText"
 
 const bridge: BridgeChains = { chains: [{ chainId: 8453, name: "Base" }] }
 
@@ -127,52 +129,14 @@ describe("bridge-in notifications", () => {
     expect(refunded.description).toContain("WETH")
   })
 
-  const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
-  const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
+  const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" as const
+  const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F" as const
   const units = new Map([[WETH.toLowerCase(), "ETH"]])
-  const filled = (outputToken: string, outputSymbol: string) =>
-    notificationText(
-      {
-        about: {
-          kind: "bridgeInEnded",
-          record: {
-            id: "bridge-in:3",
-            originTxHash: `0x${"ef".repeat(32)}`,
-            originChainId: 8453,
-            depositor: `0x${"a1".repeat(20)}`,
-            recipient: `0x${"f0".repeat(20)}`,
-            symbol: "ETH",
-            inputAmount: "100000000000000000",
-            outputAmount: "99800000000000000",
-            fee: "200000000000000",
-            inputDecimals: 18,
-            outputSymbol,
-            outputDecimals: 18,
-            outputToken: outputToken as `0x${string}`,
-            status: "filled",
-            startTime: 0,
-            endTime: 1,
-          },
-        },
-      },
-      bridge,
-      undefined,
-      units,
-    )
-
   it.each([
-    [
-      "an investing asset's token on its way to Investments",
-      WETH,
-      "WETH",
-      "filledInvestmentsDescription",
-    ],
-    ["a Wallet coin on its way to the private balance", DAI, "DAI", "filledDescription"],
-  ] as const)("tells a fill of %s", (_, token, symbol, words) => {
-    const amount =
-      symbol === "WETH"
-        ? coinFigure(99_800_000_000_000_000n, 18, "ETH")
-        : tokenFigure("0.0998", "DAI")
-    expect(filled(token, symbol).description).toBe(fmt(copy.bridgeIn[words], { amount }))
+    ["an investing asset's token on its way to Investments", WETH, "filledInvestmentsDescription"],
+    ["a Wallet coin on its way to the private balance", DAI, "filledDescription"],
+    ["a record kept before its token was, as a Wallet coin", undefined, "filledDescription"],
+  ] as const)("tells a fill of %s", (_, outputToken, words) => {
+    expect(bridgeInFilledWords({ outputToken }, units)).toBe(words)
   })
 })

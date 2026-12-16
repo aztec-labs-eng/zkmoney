@@ -166,6 +166,9 @@ function dueDeposits(
  * first, then the longest unread, so one that keeps failing or waiting holds no other back. A pass
  * where every read failed backs off; one left only waiting on a bridge runs again after
  * {@link FILL_LOOKUP_WAIT_MS}. A lookup past its deadline ends unasked.
+ *
+ * A fill of native ether is not rebuilt. The SpokePool unwraps it and pays the deposit address in
+ * ether, which emits no `Transfer`, so the deposit has no `fundingTxHash` to read a fill from.
  */
 export function bridgeInRebuild(deps: BridgeInRebuildDeps): Task {
   /** The turn each deposit address was last read on. */

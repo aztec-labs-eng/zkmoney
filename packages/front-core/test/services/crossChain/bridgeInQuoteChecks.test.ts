@@ -215,7 +215,12 @@ describe("AcrossBridgeIn quote checks", () => {
       nativeRequest,
       decimalsOf([WETH]),
     )
-    expect(wrapped.bridged).toEqual({ symbol: "ETH", amount: 5_025_000n, decimals: 18 })
+    expect(wrapped.bridged).toEqual({
+      symbol: "WETH",
+      amount: 5_025_000n,
+      decimals: 18,
+      wrapped: true,
+    })
     expect(await quoted(native(), CONTRACTS, nativeRequest)).not.toHaveProperty("bridged")
     expect(
       await quoted({ ...quoteFixture, ...steps({ tokenIn: { symbol: "USDC" } }) }),

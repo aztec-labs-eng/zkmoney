@@ -229,6 +229,7 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
           destinationChainId: request.destinationChainId,
           outputToken: request.outputToken,
           outputSymbol: request.outputSymbol,
+          ...(request.filledAs && { filledAs: request.filledAs }),
           depositor: account,
           recipient: to,
           ...(fixed

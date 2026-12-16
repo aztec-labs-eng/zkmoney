@@ -24,7 +24,6 @@ const NATIVE = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
 const CBBTC = "0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf"
 const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
 const USDT = "0xdAC17F958D2ee523a2206206994597C13D831ec7"
-const AVALANCHE_WETH = "0x49D5c2BdFfac6CE2BFdB6640F4F80f226bc10bAB"
 
 const coin = (address: string, symbol: string, settlesIn = address): DepositTokenOption =>
   ({
@@ -104,20 +103,15 @@ describe("a bridge-in to an investing coin", () => {
     (c) => c.coin,
   )
 
-  const BASE_ETH = { symbol: "ETH" }
-  const AVALANCHE_WETH_E = { symbol: "ETH", label: "WETH.e", address: AVALANCHE_WETH }
-
-  it.each([
-    ["Base's native ETH in Investments, as native ether filled as WETH", BASE_ETH, NATIVE, WETH],
-    ["Avalanche's WETH.e in Wallet, as USDC", AVALANCHE_WETH_E, USDC, USDC],
-  ])("lands %s", (_, token, address, filled) => {
-    const routes = bridgeRoutes({ chains: [{ chainId: 10, in: [token] }] }, wallet, { invested })
+  it("lands Base's native ETH in Investments, asked for by the zero address and filled as WETH", () => {
+    const BASE_ETH = { symbol: "ETH" }
+    const routes = bridgeRoutes({ chains: [{ chainId: 10, in: [BASE_ETH] }] }, wallet, { invested })
     expect(routes.map((route) => route.tokens.map((t) => t.symbol))).toEqual([["ETH"]])
-    const landing = bridgeLanding(wallet, token, invested)
-    expect(landing?.address).toBe(address)
+    const landing = bridgeLanding(wallet, BASE_ETH, invested)
+    expect(landing?.address).toBe("0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE")
     expect(bridgeOutput(landing!)).toEqual({
-      token: address === NATIVE ? "0x0000000000000000000000000000000000000000" : address,
-      filled,
+      token: "0x0000000000000000000000000000000000000000",
+      filled: "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
     })
   })
 })

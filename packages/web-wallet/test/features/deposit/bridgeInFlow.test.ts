@@ -277,6 +277,24 @@ describe("bridging in", () => {
     )
   })
 
+  it("sends ether out as the WETH the review quoted it to be filled as", async () => {
+    const w = world()
+    const NATIVE = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE" as Address
+    const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" as Address
+    const etherOut = {
+      ...request({ inputAmount: 20_000_000n }),
+      outputToken: NATIVE,
+      outputSymbol: "ETH",
+      filledAs: WETH,
+    } as BridgeInQuoteRequest
+    await reviewAndSend(w, etherOut)
+    expect(provider).toHaveBeenLastCalledWith(
+      expect.objectContaining({ outputToken: NATIVE, filledAs: WETH, recipient: FRESH }),
+    )
+    expect(sent.map((tx) => tx.data)).toEqual(["0xa0", "0xb0"])
+    expect(await w.saved()).toMatchObject({ status: "pending", originTxHash: DEPOSIT })
+  })
+
   it("asks no wallet and saves nothing until the depositor clears screening", async () => {
     const w = world()
     await reviewAndSend(w, request({ inputAmount: 20_000_000n }), { cleared: false })

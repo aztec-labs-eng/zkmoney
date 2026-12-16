@@ -38,8 +38,10 @@ import {
   type DepositAdmission,
   type Page,
   admitDeposit,
+  creditsExactly,
 } from "@obsidion/front-core/headless"
 import { assetAmount, coinFigure, countsInOwnUnits, usdFigure } from "../../format"
+import { bridgeLandsInvested } from "../../deposit/bridgeInView"
 import { groupedCents } from "../../groupedCents"
 
 /** A token a bridge chain carries in: its contract, else the chain's gas token. */
@@ -167,7 +169,7 @@ export function bridgeUsdValue(
 }
 
 /** `atomic` of a bridge-in's origin coin in the landing coin's base units, at the quote's own rate. */
-export function bridgeLandedValue(
+function bridgeLandedValue(
   bridged: { fee: bigint; inputAmount: bigint; outputAmount: bigint },
   atomic: bigint,
 ): bigint | undefined {
@@ -180,7 +182,7 @@ export function bridgeLandedValue(
  * A bridge-in's fees in the base units of a landing that counts in its own units, such as ETH: the
  * bridge's cut at the quote's own rate, and the deposit fee the sweep keeps.
  */
-export function bridgeCoinFees(
+function bridgeCoinFees(
   quote: Pick<BridgeInQuote, "fee" | "inputAmount" | "outputAmount">,
   depositFeeAtomic: bigint,
 ): { bridge: bigint; deposit: bigint; whole: bigint } {
@@ -310,8 +312,30 @@ export const bridgeCredit = (
 ) =>
   landing && {
     coin: coins.find((c) => isAddressEqual(c.address, landing.settlesIn)) ?? landing,
-    approx: landing.swapped,
+    approx: !creditsExactly(landing),
   }
+
+/**
+ * How the sheet treats `landing`: whether it lands in Investments, one of `investTokens`, whether it
+ * counts in its own units, as ETH does, and what Across is asked to deliver. `filledAs` is set only
+ * where the fill carries another token than the one asked for.
+ */
+export function bridgeLandingView(
+  landing: DepositTokenOption | undefined,
+  investTokens: readonly string[],
+): {
+  investing: boolean
+  ownUnits: boolean
+  output?: { token: Address; filled: Address; filledAs?: Address }
+} {
+  if (!landing) return { investing: false, ownUnits: false }
+  const { token, filled } = bridgeOutput(landing)
+  return {
+    investing: bridgeLandsInvested(filled, investTokens),
+    ownUnits: countsInOwnUnits(landing.symbol),
+    output: { token, filled, ...(filled !== token && { filledAs: filled }) },
+  }
+}
 
 /** An RPC that refused, rate-limited or timed out a read. */
 export const isUnreachable = (e: unknown) =>

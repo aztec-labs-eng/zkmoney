@@ -7,6 +7,7 @@ import {
 } from "../../../src/core/services/limits/amountLimits"
 import {
   admitDeposit,
+  creditsExactly,
   type DepositLanding,
 } from "../../../src/core/services/limits/depositAdmission"
 
@@ -156,5 +157,24 @@ describe("admitDeposit on an investing asset", () => {
       token: WETH,
       decimals: 18,
     })
+  })
+})
+
+describe("creditsExactly", () => {
+  it.each([
+    ["the row's own token", { address: DAI, swapped: false }, true],
+    [
+      "ether, which the sweep wraps 1:1",
+      { address: "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE", swapped: true },
+      true,
+    ],
+    [
+      "a coin the sweep swaps at the market rate",
+      { address: "0x00000000000000000000000000000000000000c1", swapped: true },
+      false,
+    ],
+    ["a swapped coin with no address", { swapped: true }, false],
+  ])("credits %s exactly: %s", (_, token, exact) => {
+    expect(creditsExactly(token)).toBe(exact)
   })
 })

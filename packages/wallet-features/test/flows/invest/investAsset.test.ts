@@ -100,9 +100,21 @@ describe("selectArriving", () => {
       { units: E18 / 2n, since: SINCE },
     ],
     [
-      "nothing for a bridge-in that filled",
+      "a bridge-in that filled to an address not yet funded",
       [unfunded],
       [bridging({ status: "filled" })],
+      { units: E18 / 4n, since: SINCE - 5 },
+    ],
+    [
+      "nothing for a bridge-in whose address was funded and settled",
+      [deposit({ sipaAddress: SIPA, phase: "claimed" })],
+      [bridging({ status: "filled" })],
+      undefined,
+    ],
+    [
+      "nothing for a bridge-in that was refunded",
+      [unfunded],
+      [bridging({ status: "refunded" })],
       undefined,
     ],
     [

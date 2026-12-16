@@ -20,7 +20,6 @@ import { fixedCents } from "@obsidion/wallet-features/money"
 import {
   assetFigure,
   coinFigure,
-  countsInOwnUnits,
   displayDecimals,
   tokenLabel,
 } from "@obsidion/wallet-features/format"
@@ -32,7 +31,6 @@ import amountCopy from "../../parts/flow/AmountStep/AmountStep.copy"
 import { DepositReview } from "../DepositReview/DepositReview"
 import { breakdown, FeeInfoButton, type FeeRow } from "../../parts/FeeBreakdown/FeeBreakdown"
 import { BridgeInStatus, bridgeInStatusSheet } from "../BridgeInStatus/BridgeInStatus"
-import { bridgeLandsInvested } from "@obsidion/wallet-features/deposit/bridgeInView"
 import { bridgeChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import {
   bridgeCharged,
@@ -41,13 +39,11 @@ import {
   bridgeAdmission,
   bridgeInputFor,
   bridgeMinimum,
-  bridgeOutput,
-  bridgeOwnUnitsFigures,
   bridgeReceived,
   bridgeLanding,
+  bridgeLandingView,
   bridgeRefusedFee,
   bridgeSize,
-  bridgeUsdValue,
   bridgeRoutes,
   isNativeToken,
   tokenAddress,
@@ -68,7 +64,7 @@ import {
   type BridgeInStep,
 } from "@obsidion/wallet-features/flows/deposit/bridgeInTransition"
 import {
-  bridgeInFees,
+  bridgeInFigures,
   selectQuote,
 } from "@obsidion/wallet-features/flows/deposit/bridgeInQuoteView"
 import { useRowTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
@@ -216,13 +212,10 @@ export function BridgeInModal({
   const origin = route?.tokens.find((t) => t.symbol === symbol && !t.comingSoon)
   const originCoin = coins.find((c) => c.symbol === symbol)
   const landing = bridgeLanding(coins, origin, invested)
-  const investing =
-    !!landing &&
-    bridgeLandsInvested(
-      bridgeOutput(landing).filled,
-      invested.map((c) => c.settlesIn),
-    )
-  const ownUnits = !!landing && countsInOwnUnits(landing.symbol)
+  const { investing, ownUnits, output } = bridgeLandingView(
+    landing,
+    invested.map((c) => c.settlesIn),
+  )
   const originLabel = origin ? tokenLabel(origin) : symbol ?? ""
   // The sheet names what is credited; quotes, limits and the send stay in the landing coin.
   const credit = bridgeCredit(coins, landing)
@@ -303,9 +296,8 @@ export function BridgeInModal({
 
   // A quote for what was typed, priced to a placeholder recipient until the address is taken.
   const routeId = route?.chain.chainId
-  const output = landing && bridgeOutput(landing)
   const landingAddress = output?.token
-  const filledAs = output?.filled
+  const filledAs = output?.filledAs
   const landingSymbol = landing?.symbol
   const inputAmount = size.request?.inputAmount
   const outputAmount = size.request?.outputAmount
@@ -318,7 +310,7 @@ export function BridgeInModal({
       destinationChainId: l1ChainId,
       outputToken: landingAddress,
       outputSymbol: landingSymbol,
-      ...(filledAs && filledAs !== landingAddress && { filledAs }),
+      ...(filledAs && { filledAs }),
       depositor: account,
       recipient: account,
     }
@@ -416,7 +408,7 @@ export function BridgeInModal({
     })
   }
   const send = () => {
-    if (!quote || !quoteRequest || !quoteKey || !origin || !landing || !admit) return
+    if (!quote || !quoteRequest || !quoteKey || !origin || !landing || !output || !admit) return
     if (depositFee === undefined || inDecimals === undefined) return
     void flow.send({
       cleared,
@@ -431,7 +423,7 @@ export function BridgeInModal({
         inputDecimals: inDecimals,
         outputSymbol: landing.symbol,
         outputDecimals: outDecimals,
-        outputToken: bridgeOutput(landing).filled,
+        outputToken: output.filled,
       },
       feeUsd: feeDollars,
       ...(paying && {
@@ -448,57 +440,34 @@ export function BridgeInModal({
     inDecimals === undefined ? undefined : coinFigure(atomic, inDecimals, symbol ?? "", originLabel)
   // A dollar coin reads in dollars; ETH or BTC reads in its own units.
   const dollars = coins.some((c) => c.symbol === symbol)
-  /** The bridge's fee in dollars, decimal: a dollar coin's loss to what lands, else its price. */
-  const fees = (q: BridgeInQuote) =>
-    inDecimals === undefined
-      ? {}
-      : bridgeInFees(q, {
+  const figures = (q: BridgeInQuote) =>
+    landing && inDecimals !== undefined
+      ? bridgeInFigures(q, {
           fixed: fixedAmount !== undefined,
           dollars,
-          inDecimals,
-          outDecimals,
-          depositFee,
-        })
-  const feeDollars = (q: BridgeInQuote) => (ownUnits ? q.feeUsd : fees(q).bridge)
-  const own = (q: BridgeInQuote) =>
-    ownUnits && landing && sweepFee && inDecimals !== undefined
-      ? bridgeOwnUnitsFigures(q, {
-          fixed: fixedAmount !== undefined,
-          depositFeeAtomic: sweepFee.atomic,
+          ownUnits,
           landing,
           origin: { symbol: symbol ?? "", label: originLabel, decimals: inDecimals },
+          depositFee:
+            depositFee !== undefined && sweepFee
+              ? { shown: depositFee, atomic: sweepFee.atomic }
+              : undefined,
         })
       : undefined
-  /** The whole fee in dollars, decimal: the bridge's plus the deposit fee, a dollar coin's. */
-  const wholeDollars = (q: BridgeInQuote) => fees(q).whole
-  const totalValue = (q: BridgeInQuote) => {
-    const figures = own(q)
-    if (figures) return figures.total
-    const usd = !dollars
-      ? bridgeUsdValue(q, charged(q), outDecimals)
-      : inDecimals !== undefined
-      ? formatUnits(charged(q), inDecimals)
-      : undefined
-    return usd !== undefined ? usdFigure(usd) : inFigure(charged(q))
-  }
+  const feeDollars = (q: BridgeInQuote) => figures(q)?.bridgeUsd
+  const totalValue = (q: BridgeInQuote) => figures(q)?.total
   /** The whole fee; unpriced, nothing lands and the bridge's fee alone shows, in the origin coin. */
-  const feeValue = (q: BridgeInQuote) => {
-    if (depositFee === undefined) return undefined
-    const figures = own(q)
-    if (figures) return figures.whole
-    const usd = wholeDollars(q)
-    return usd !== undefined ? usdFigure(usd) : inFigure(q.fee)
-  }
+  const feeValue = (q: BridgeInQuote) => figures(q)?.whole
   const feeInfo = (q: BridgeInQuote) => {
-    const figures = own(q)
-    if (figures) {
+    const shown = figures(q)
+    if (shown?.parts && shown.whole) {
       const rows: FeeRow[] = [
-        { label: copy.fees.bridging, value: figures.bridge },
-        { label: copy.fees.deposit, value: figures.deposit },
+        { label: copy.fees.bridging, value: shown.parts.bridge },
+        { label: copy.fees.deposit, value: shown.parts.deposit },
       ]
-      return <FeeInfoButton rows={rows} total={figures.whole} testId="bridge-in-fee-info" />
+      return <FeeInfoButton rows={rows} total={shown.whole} testId="bridge-in-fee-info" />
     }
-    const usd = feeDollars(q)
+    const usd = shown?.bridgeUsd
     if (usd === undefined || depositFee === undefined) return undefined
     const kept = parseUnits(depositFee, 18)
     const whole = parseUnits(usd, 18) + kept

@@ -41,7 +41,13 @@ export interface BridgeInQuote {
   /** `fee` in dollars, decimal, where the provider prices it. */
   feeUsd?: string
   /** What the deposit bridges, and a refund returns, when the input is swapped or wrapped first. */
-  bridged?: { symbol: string; amount: bigint; decimals: number }
+  bridged?: {
+    symbol: string
+    amount: bigint
+    decimals: number
+    /** Only wrapped, as a native deposit is: the coin sent, under its wrapped token's name. */
+    wrapped?: true
+  }
   fillSeconds: number
   /** ms; the bridge call reverts once mined after this. Undefined when the provider names none. */
   expiresAt?: number
@@ -143,7 +149,13 @@ export interface BridgeInRecord {
   /** The L1 token that lands; unset on a record kept before the token was. */
   outputToken?: Address
   /** What the bridge carries, and a refund returns, where it is not `symbol`. Base units. */
-  bridged?: { symbol: string; amount: string; decimals: number }
+  bridged?: {
+    symbol: string
+    amount: string
+    decimals: number
+    /** Only wrapped, as a native deposit is: the coin sent, under its wrapped token's name. */
+    wrapped?: true
+  }
   /** `signing` until the wallet returns the call's hash or the chain shows where its nonce went. */
   status: "signing" | BridgeInStatus["status"]
   fillTxHash?: Hex

@@ -30,11 +30,12 @@ describe("a bridge-in's status", () => {
 
 describe("what a bridge-in lands as", () => {
   it.each([
-    ["WETH", "ETH", "0.0998 ETH"],
-    ["ETH", "ETH", "0.0998 ETH"],
-    ["USDC", "USDC", undefined],
-  ] as const)("%s reads as %s", (outputSymbol, symbol, figure) => {
-    const record = { outputSymbol, outputAmount: "99800000000000000", outputDecimals: 18 }
+    ["WETH", "99800000000000000", "ETH", "0.0998 ETH"],
+    ["ETH", "99800000000000000", "ETH", "0.0998 ETH"],
+    ["ETH", "99999999999999999", "ETH", "0.09999 ETH"],
+    ["USDC", "99800000000000000", "USDC", undefined],
+  ] as const)("%s of %s reads as %s", (outputSymbol, outputAmount, symbol, figure) => {
+    const record = { outputSymbol, outputAmount, outputDecimals: 18 }
     expect(bridgeInLandingSymbol(record)).toBe(symbol)
     expect(bridgeInCoinFigure(record)).toBe(figure)
   })

@@ -1,7 +1,7 @@
 /** How a bridge-in's status reads in its sheet and its Activity row. */
 import { displayTokenSymbol } from "@obsidion/core/constants"
 import type { BridgeInRecord } from "@obsidion/front-core/headless"
-import { coinFigure, countsInOwnUnits } from "../format"
+import { assetFigure, countsInOwnUnits } from "../format"
 
 type Status = Pick<BridgeInRecord, "status" | "pays">
 
@@ -47,14 +47,14 @@ export function bridgeLandsInvested(
 }
 
 /**
- * What a bridge-in lands, in its coin's own units where it counts in them, such as ETH. Undefined
- * for a dollar coin, which each view figures its own way.
+ * What a bridge-in lands, floored in its coin's own units where it counts in them, such as ETH, as
+ * the asset page shows it. Undefined for a dollar coin, which each view figures its own way.
  */
 export function bridgeInCoinFigure(
   record: Pick<BridgeInRecord, "outputAmount" | "outputDecimals" | "outputSymbol">,
 ): string | undefined {
   const symbol = bridgeInLandingSymbol(record)
   return countsInOwnUnits(symbol)
-    ? coinFigure(BigInt(record.outputAmount), record.outputDecimals, symbol)
+    ? assetFigure(BigInt(record.outputAmount), record.outputDecimals, symbol)
     : undefined
 }

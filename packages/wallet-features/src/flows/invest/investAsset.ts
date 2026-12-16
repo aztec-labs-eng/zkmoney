@@ -59,7 +59,7 @@ export const depositUnits = (
 /**
  * The deposits still on their way that settle in `asset`; undefined when none is. A deposit waiting
  * on its owner's recovery, or one whose address was never funded, is not on its way. A bridge-in of
- * the asset's token still crossing is, until its address shows the funds.
+ * the asset's token is, pending or filled, until its address shows the funds, as the feed shows it.
  */
 export function selectArriving(
   records: readonly SipaDeposit[],
@@ -70,15 +70,15 @@ export function selectArriving(
   let since = Infinity
   const funded = new Set<string>()
   for (const record of records) {
-    if (isSettledSipaPhase(record.phase) || record.phase === "recoverable") continue
     if (isUnfundedSipaDeposit(record)) continue
     funded.add(record.sipaAddress.toLowerCase())
+    if (isSettledSipaPhase(record.phase) || record.phase === "recoverable") continue
     if (!same(depositSettlesIn(record), asset.held.underlying)) continue
     units += depositUnits(record, asset.decimals)
     since = Math.min(since, record.startTime)
   }
   for (const bridge of bridgeIns) {
-    if (bridge.pays || bridge.status !== "pending") continue
+    if (bridge.pays || (bridge.status !== "pending" && bridge.status !== "filled")) continue
     if (!same(bridge.outputToken, asset.held.underlying)) continue
     if (funded.has(bridge.recipient.toLowerCase())) continue
     units += rescale(BigInt(bridge.outputAmount), bridge.outputDecimals, asset.decimals)

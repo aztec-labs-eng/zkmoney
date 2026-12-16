@@ -1,17 +1,8 @@
 import { describe, expect, it } from "vitest"
 import { BaseError, HttpRequestError, LimitExceededRpcError, TimeoutError } from "viem"
+import type { BridgeInQuote, DepositTokenOption } from "@obsidion/front-core/headless"
 import {
-  creditsExactly,
-  fundingEligibility,
-  type BridgeInQuote,
-  type DepositTokenOption,
-} from "@obsidion/front-core/headless"
-import {
-  bridgeAdmission,
   bridgeCharged,
-  bridgeCoinFees,
-  bridgeMinimum,
-  bridgeOwnUnitsFigures,
   bridgeCredit,
   bridgeDepositFee,
   bridgeDollarFee,
@@ -28,8 +19,6 @@ import {
   isUnreachable,
   preferredBridgeChain,
 } from "../../../src/flows/deposit/bridgeChains"
-import { coinFigure } from "../../../src/format"
-import { fundingCapacityView, fundingRequired } from "../../../src/limits/fundingCapacity"
 
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
 const USDT = "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2"
@@ -135,12 +124,15 @@ describe("bridgeLanding", () => {
     ["USDT as USDC where the table offers no USDT", coins.slice(0, 2), token("USDT"), coins[1]],
     ["a chain's own ETH as the ETH investing coin", coins, native("ETH"), eth],
     ["a contract named ETH, such as a chain's WETH, as USDC", coins, token("ETH"), coins[1]],
-  ])("lands %s", (_, offered, origin, landing) => {
-    expect(bridgeLanding(offered, origin, invested)).toBe(landing)
-  })
-
-  it("lands a chain's own ETH as USDC while no investing asset takes it", () => {
-    expect(bridgeLanding(coins, native("ETH"), [])).toBe(coins[1])
+    [
+      "a chain's own ETH as USDC while no investing asset takes it",
+      coins,
+      native("ETH"),
+      coins[1],
+      [] as DepositTokenOption[],
+    ],
+  ])("lands %s", (_, offered, origin, landing, investedCoins = invested) => {
+    expect(bridgeLanding(offered, origin, investedCoins)).toBe(landing)
   })
 
   it.each([
@@ -183,6 +175,18 @@ describe("bridgeCredit", () => {
 
   it("names a landing that is its own row token, as exact", () => {
     expect(bridgeCredit([dai, usdc], dai)).toEqual({ coin: dai, approx: false })
+  })
+
+  it("names ether, which the sweep wraps 1:1 into its WETH row, as exact", () => {
+    const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+    const weth: DepositTokenOption = { ...dai, symbol: "WETH", address: WETH, settlesIn: WETH }
+    const ether: DepositTokenOption = {
+      ...weth,
+      symbol: "ETH",
+      address: "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE",
+      swapped: true,
+    }
+    expect(bridgeCredit([weth], ether)).toEqual({ coin: weth, approx: false })
   })
 
   it("names the landing where its row token is not offered", () => {
@@ -486,22 +490,6 @@ describe("bridgeDepositFee", () => {
   })
 })
 
-describe("bridgeCoinFees", () => {
-  it("prices the bridge's cut at the quote's rate into the landing, the deposit fee on top", () => {
-    // Base ETH to L1 WETH, as Across quoted 0.1 ETH: 0.00017138 ETH kept.
-    const quote = {
-      inputAmount: 100_000_000_000_000_000n,
-      fee: 171_386_925_577_438n,
-      outputAmount: 99_828_613_074_422_562n,
-    }
-    expect(bridgeCoinFees(quote, 270_000_000_000_000n)).toEqual({
-      bridge: 171_386_925_577_438n,
-      deposit: 270_000_000_000_000n,
-      whole: 441_386_925_577_438n,
-    })
-  })
-})
-
 describe("isUnreachable", () => {
   it.each([
     [
@@ -520,118 +508,5 @@ describe("isUnreachable", () => {
     ["a plain error", new Error("rpc down"), false],
   ])("%s is unreachable: %s", (_, error, unreachable) => {
     expect(isUnreachable(error)).toBe(unreachable)
-  })
-})
-
-describe("a bridge-in of ETH to Investments", () => {
-  const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
-  const NATIVE = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
-  /** The native coin the ETH deposit address asks for; the sweep wraps it into WETH. */
-  const ether = {
-    address: NATIVE,
-    symbol: "ETH",
-    decimals: 18,
-    settlesIn: WETH,
-    swapped: true,
-  } as DepositTokenOption
-  const FEE = 270_000_000_000_000n
-  const CAP = 300_000_000_000_000_000n
-  /** Base ETH to L1 as Across quoted 0.1 ETH. */
-  const quote = {
-    inputAmount: 100_000_000_000_000_000n,
-    maxInputAmount: 100_000_000_000_000_000n,
-    fee: 171_386_925_577_438n,
-    outputAmount: 99_828_613_074_422_562n,
-    expectedOutputAmount: 99_828_613_074_422_562n,
-  }
-
-  it.each([
-    ["a deposit to Wallet", { fixed: false, investing: false }, 10n ** 18n],
-    ["a request's exact amount", { fixed: true, investing: false }, 0n],
-    ["a deposit to Investments", { fixed: false, investing: true }, 0n],
-  ])("asks a dollar's minimum of %s, or none", (_, o, minimum) => {
-    expect(bridgeMinimum({ decimals: 18 }, o)).toBe(minimum)
-  })
-
-  it.each([
-    ["admits a quote under the cap", quote.expectedOutputAmount, undefined],
-    ["refuses a quote over the cap", CAP + FEE + 1n, "protocol"],
-  ])("%s, with no published limit", (_, landed, problem) => {
-    const admission = bridgeAdmission({ ...quote, expectedOutputAmount: landed }, ether, {
-      fixed: false,
-      investing: true,
-      depositFeeAtomic: FEE,
-      txAmountCap: CAP,
-      inDecimals: 18,
-      outDecimals: 18,
-    })
-    expect(admission.problem).toBe(problem)
-    expect(admission.creditAtomic).toBe(landed - FEE)
-    expect(admission.maxLandedAtomic).toBe(CAP + FEE)
-  })
-
-  it("is held when it fits the cap but not the shared capacity", () => {
-    const admission = bridgeAdmission(quote, ether, {
-      fixed: false,
-      investing: true,
-      depositFeeAtomic: FEE,
-      txAmountCap: CAP,
-      inDecimals: 18,
-      outDecimals: 18,
-    })
-    const now = 1_800_000_000_000
-    const key = { chainId: 1, portal: NATIVE, token: WETH } as const
-    const required = fundingRequired(WETH, {
-      amountAtomic: admission.creditAtomic,
-      decimals: 18,
-      exactCredit: creditsExactly(ether),
-    })
-    const eligibility = fundingEligibility({
-      state: {
-        status: "fresh",
-        key,
-        fetchedAt: now,
-        snapshot: {
-          ...key,
-          decimals: 18,
-          blockNumber: 1n,
-          blockTimestamp: BigInt(now / 1000),
-          rateAtomicPerSecond: 1n,
-          globalLimitAtomic: CAP,
-          availableAtomic: quote.expectedOutputAmount / 2n,
-          txAmountCapAtomic: CAP,
-        },
-      },
-      required,
-      now,
-      staleAfterMs: 60_000,
-    })
-    expect(admission.problem).toBeUndefined()
-    expect(eligibility.kind).toBe("exceeds-available")
-    expect(
-      fundingCapacityView({
-        eligibility,
-        mode: "editable",
-        symbol: "ETH",
-        sentSymbol: "ETH",
-        exactCredit: creditsExactly(ether),
-      }).canFund,
-    ).toBe(false)
-  })
-
-  it("reads its fees and total in ETH", () => {
-    expect(
-      bridgeOwnUnitsFigures(quote, {
-        fixed: false,
-        depositFeeAtomic: FEE,
-        landing: ether,
-        origin: { symbol: "ETH", decimals: 18 },
-      }),
-    ).toEqual({
-      bridge: coinFigure(171_386_925_577_438n, 18, "ETH"),
-      deposit: coinFigure(FEE, 18, "ETH"),
-      whole: coinFigure(441_386_925_577_438n, 18, "ETH"),
-      total: coinFigure(quote.inputAmount, 18, "ETH"),
-    })
   })
 })

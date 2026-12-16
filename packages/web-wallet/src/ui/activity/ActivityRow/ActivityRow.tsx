@@ -19,7 +19,6 @@ import {
   type FeedItem,
   type WithdrawalExit,
   type WithdrawalRecord,
-  bridgeInReturned,
 } from "@obsidion/front-core"
 import processingReasonCopy from "@obsidion/wallet-features/deposit/processingReason.copy"
 import withdrawalPhaseCopy from "@obsidion/wallet-features/withdraw/withdrawalPhase.copy"
@@ -35,6 +34,7 @@ import { SavingsMoveRow } from "../../savings/SavingsMoveRow/SavingsMoveRow"
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import { upgradeRunTitle } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { bridgeInCoinFigure, bridgeInPaid } from "@obsidion/wallet-features/deposit/bridgeInView"
+import { bridgeInRefund } from "@obsidion/wallet-features/flows/deposit/bridgeInRefund"
 import { bridgeTokenLabel } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { upgradeRunAccount } from "@obsidion/wallet-features/flows/migration/upgradeRunAccount"
 import {
@@ -621,7 +621,7 @@ function BridgeInRow({ item, now }: { item: Of<"bridgeIn">; now: number }) {
   const { record, pays } = item
   const { contacts } = useContactDirectory()
   const back = record.status !== "pending" && record.status !== "filled"
-  const returned = bridgeInReturned(record)
+  const returned = bridgeInRefund(record)
   return (
     <ActivityListRow
       counterparty={pays ? taggedPayerName(pays.payee, contacts) : copy.counterparty.bridgeIn}
