@@ -67,7 +67,13 @@ import { openPayments, paylinkUrl } from "./payments"
 import { openQueued } from "./queued"
 import { openAccountSession, type MobilePage } from "./session"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
-import { accountSigner, phoneKeysFor, phoneKeySlot, sealSecondKey } from "./phoneKey"
+import {
+  accountPhoneKey,
+  accountSigner,
+  phoneKeysFor,
+  phoneKeySlot,
+  sealSecondKey,
+} from "./phoneKey"
 import { answerFacts, passkeyFacts, protectionOf } from "./protection"
 import { phoneKeyAttempts } from "./phoneKeyAdds"
 import { quoteSavingsMove } from "./savingsMove"
@@ -416,10 +422,11 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     })
 
     // The account's keys stay the same for the page's life: an add's switch reloads it.
-    const phone = await phoneKeyOf(page.phoneKey)
+    const phonePubkey =
+      phone && (await accountPhoneKey(phone.host, phone.slot, found.passkeys))?.pubkey
     const notifications = openNotifications(session, ctx.page, activity.asks, activity.asked, {
       attempts: derived([rotationView(session)], (view) => phoneKeyAttempts(view.records)),
-      phoneKeyListed: !!phone && found.passkeys.some((key) => same(key, phone)),
+      phoneKeyListed: !!phonePubkey && found.passkeys.some((key) => same(key, phonePubkey)),
     })
     const kept: KeptAccount = {
       version: 1,
