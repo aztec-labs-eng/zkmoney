@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
+import { featuresOf } from "../src/logic/features/features.ts"
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const eas = JSON.parse(readFileSync(resolve(app, "eas.json"), "utf8"))
@@ -128,25 +129,26 @@ test("each EAS profile checks its own tier's minimum and sends an update to its 
   }
 })
 
-/** Whether the build shows the multi-passkey flow, and Face ID's words, when app.config.ts loads with `env`. */
-function multiPasskey(env: Record<string, string>) {
+/** The features the app reads, and Face ID's words, when app.config.ts loads with `env`. */
+function features(env: Record<string, string>) {
   const script =
-    'const { extra, ios } = (await import("./app.config.ts")).default; console.log(JSON.stringify({ on: extra.multiPasskey, faceID: ios.infoPlist.NSFaceIDUsageDescription }))'
+    'const { extra, ios } = (await import("./app.config.ts")).default; console.log(JSON.stringify({ extra, faceID: ios.infoPlist.NSFaceIDUsageDescription }))'
   const out = execFileSync(
     process.execPath,
     ["--no-warnings", "--input-type=module", "-e", script],
     { cwd: app, env: { ...process.env, ...env }, encoding: "utf8" },
   )
-  return JSON.parse(out) as { on: unknown; faceID: string }
+  const { extra, faceID } = JSON.parse(out) as { extra: unknown; faceID: string }
+  return { ...featuresOf(extra), faceID }
 }
 
 test("only the staging build shows the multi-passkey flow, and production's Face ID words name no payment", () => {
-  assert.deepEqual(multiPasskey(eas.build.staging.env), {
-    on: true,
+  assert.deepEqual(features(eas.build.staging.env), {
+    multiPasskey: true,
     faceID: "zk.money uses Face ID to open your wallet and approve payments on this phone.",
   })
-  assert.deepEqual(multiPasskey(eas.build.production.env), {
-    on: false,
+  assert.deepEqual(features(eas.build.production.env), {
+    multiPasskey: false,
     faceID: "zk.money uses Face ID to open your wallet on this phone.",
   })
 })
