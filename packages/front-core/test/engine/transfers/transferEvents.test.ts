@@ -221,7 +221,7 @@ describe("transferEvents", () => {
     })
     await h.pass()
     expect(h.adds.map((a) => a.to)).toEqual([ALICE, MALLORY])
-    expect(h.registered).toEqual([{ tag: "alice", l2Address: ALICE }])
+    expect(h.registered).toEqual([{ tag: "alice", l2Address: ALICE, approve: true }])
   })
 
   it.each([
@@ -243,7 +243,7 @@ describe("transferEvents", () => {
       up = true
       expect((await h.pass()).complete).toBe(true)
       expect(h.adds).toEqual([expect.objectContaining({ action: "send", to: ALICE })])
-      expect(h.registered).toEqual([{ tag: "alice", l2Address: ALICE }])
+      expect(h.registered).toEqual([{ tag: "alice", l2Address: ALICE, approve: true }])
     },
   )
 

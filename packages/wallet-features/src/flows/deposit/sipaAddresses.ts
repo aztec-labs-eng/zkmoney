@@ -60,6 +60,8 @@ import {
   requireTupleField,
   sipaOriginOf,
   type Page,
+  bestEffort,
+  depositTokenRoutes,
 } from "@obsidion/front-core/headless"
 import { addressesPublishing } from "../../deposit/addressesPublishing"
 import type { DepositAddress } from "../../sipa/depositTarget"
@@ -96,19 +98,39 @@ export function sipaPoolDeployment(tuple: OxideEnvTuple): string {
   return `${tuple.rollupVersion}:${requireTupleField(tuple, "portal").toLowerCase()}`
 }
 
+/** The lowercase tokens a deposit SIPA of the pinned `tuple`'s forwarding table routes. */
+export async function sipaPoolRouteTokens(page: SipaPage, tuple: OxideEnvTuple): Promise<string[]> {
+  const forwardingTable = requireTupleField(tuple, "forwardingTable")
+  const table = await page.chain.sipaDeploymentTable(forwardingTable).read()
+  return depositTokenRoutes(table, page.config.l1ChainId, "deposit").map((r) =>
+    r.token.toLowerCase(),
+  )
+}
+
 /**
  * Whether `record` is in `account`'s pool for `tuple`: broadcast ahead of need on its deployment,
- * under its forwarding table, shown to nobody, and derived after `oldestDay`.
+ * under its forwarding table, shown to nobody, and derived after `oldestDay`. A landed one also
+ * routes every token of `routeTokens`, the table's deposit tokens: the relayer sweeps only what the
+ * broadcast named, so an address broadcast before the table gained a token would strand it. An
+ * unknown set on either side does not qualify. A fill not landed yet still qualifies: a queued one
+ * reads the table when it sends, and the scan republishes one sent with fewer tokens at once when
+ * funds arrive in a token it misses.
  */
 export function inSipaPool(
   record: SipaDeposit,
   account: string,
   tuple: OxideEnvTuple,
   oldestDay: number,
+  routeTokens: readonly string[] | undefined,
 ): boolean {
   const origin = record.origin
   const table = origin && origin.protocol !== "legacy-eoa" ? origin.forwardingTable : undefined
+  const sent = record.broadcast?.tokens
+  const covers =
+    record.broadcast?.state !== "landed" ||
+    (!!routeTokens && !!sent && routeTokens.every((t) => sent.includes(t as Address)))
   return (
+    covers &&
     record.broadcast?.kind === "pool" &&
     record.slot?.deployment === sipaPoolDeployment(tuple) &&
     record.slot.day > oldestDay &&
@@ -313,7 +335,8 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
 
   /**
    * Hands out the account's oldest pooled address, landed ones first, else a fill still proving when
-   * `filling`: one write takes it out of the pool and makes its broadcast the user's.
+   * `filling`: one write takes it out of the pool and makes its broadcast the user's. A failed read
+   * of the table's tokens hands out no landed one.
    */
   const handOutPooled = async (
     account: string,
@@ -323,8 +346,11 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
   ) => {
     const oldestDay = (deps.page.now() - maxAgeMs) / DAY_MS
     const proving = (r: SipaDeposit) => (r.broadcast?.state === "landed" ? 0 : 1)
+    const routeTokens = await bestEffort("unknown", sipaPoolRouteTokens(deps.page, tuple))
     const pool = (await loadRecords(store.view))
-      .filter((r) => inSipaPool(r, account, tuple, oldestDay) && (filling || !proving(r)))
+      .filter(
+        (r) => inSipaPool(r, account, tuple, oldestDay, routeTokens) && (filling || !proving(r)),
+      )
       .sort((a, b) => proving(a) - proving(b) || a.broadcast!.createdAt - b.broadcast!.createdAt)
     return store.handOut(
       pool.map((r) => r.sipaAddress),
@@ -345,8 +371,9 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     const tuple = await deps.page.chain.oxideTuple.read()
     const oldestDay = (deps.page.now() - maxAgeMs) / DAY_MS
     const account = keys.recipient.toString()
+    const routeTokens = await sipaPoolRouteTokens(deps.page, tuple)
     const pooled = (await loadRecords(store.view)).filter((r) =>
-      inSipaPool(r, account, tuple, oldestDay),
+      inSipaPool(r, account, tuple, oldestDay, routeTokens),
     ).length
     if (pooled >= SIPA_POOL_TARGET) return
     await deriveSlot(wallet, tuple, keys, { kind: "pool", deployment: sipaPoolDeployment(tuple) })
