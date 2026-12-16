@@ -151,7 +151,7 @@ Every acquisition step carries `channel` (the link landed on) and `source` (utm 
 | Signups and logins by week | HogQL bars: accounts saved with a new passkey and logins on the login screen | `onboarding_account_created`, `login_succeeded` |
 | Login failures | HogQL table, last 30 days, by `method` (`chooser` \| `pinned`) and `code` | `login_failed` |
 
-### 2. Send (contact send + pay-a-request)
+### 2. Send (contact send + pay-a-request + split bills)
 
 | Panel                             | Insight                                                                                                                                                                              | Events                                                               |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
@@ -162,6 +162,9 @@ Every acquisition step carries `channel` (the link landed on) and `source` (utm 
 | Pay-a-request funnel (payer side) | Funnel, breakdown by `source` (`contact` / `link` / `pay_page`, the standing pay page a scanned payment code opens); an Ethereum payment carries `route = ethereum`                                                                                                                                   | `request_opened` → `request_paid`                                    |
 | Decline rate                      | HogQL: `request_declined` / (`request_paid` + `request_declined`) per week, over contact requests only: links and the pay page cannot be declined                                                                                                           | `request_declined`, `request_paid`                                   |
 | Created→paid rate                 | HogQL: weekly count(`request_paid`) / count(`request_created`), contact requests only — a cross-device _rate_, not a per-request join. Links are left out: a code shown and scanned in person is paid without being handed out                                                                       | `request_created`, `request_paid`                                    |
+| Split bills                       | Trends, weekly: `split_created` on the requester's device once a split is saved, and `request_opened` and `request_paid` filtered `split = true` on the payers'. Counts from different devices, not a funnel. A payer with no account reports nothing | `split_created`, `request_opened`, `request_paid` |
+| Splits by number of payers        | Trends, weekly, breakdown by `shares`: the payers a split lists besides its requester (`1` to `4`, or `5+`). `split_created` also carries the total's `amount_bucket` | `split_created` |
+| Split share funnel (payer side)   | Funnel, both steps filtered `split = true`, breakdown by `source`: `contact` is a share the payer was tagged in, opened in their wallet; `link` is a share opened from the split's link. A declined share sends `request_declined` with `split` too | `request_opened` → `request_paid` |
 | Send failures                     | Trends, breakdown by `code`, `action` in (`contact:send`, `contact:request`)                                                                                                         | `action_failed`                                                      |
 
 ### 3. Withdraw
