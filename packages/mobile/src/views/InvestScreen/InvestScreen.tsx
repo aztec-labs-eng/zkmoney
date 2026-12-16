@@ -45,6 +45,8 @@ interface Props {
   pager: BalancePager
   /** Opens the deposit address of an asset the account can deposit. */
   onDeposit(line: EngineInvestLine): void
+  /** Opens the withdraw sheet of an asset the account holds some of. */
+  onWithdraw(line: EngineInvestLine): void
 }
 
 /** Invest's head: what the account's investing assets are worth. */
@@ -58,7 +60,16 @@ export function investHead(invest: EngineInvest | undefined): BalancePage {
  * market figures. A delisted asset the account still holds shows its holding and price alone. Until
  * the page has an asset to show, it says Invest is coming.
  */
-export function InvestScreen({ engine, invest, hidden, onHide, notice, pager, onDeposit }: Props) {
+export function InvestScreen({
+  engine,
+  invest,
+  hidden,
+  onHide,
+  notice,
+  pager,
+  onDeposit,
+  onWithdraw,
+}: Props) {
   return (
     <>
       <BalanceHead hidden={hidden} onHide={onHide} pager={pager} />
@@ -75,6 +86,7 @@ export function InvestScreen({ engine, invest, hidden, onHide, notice, pager, on
             line={line}
             hidden={hidden}
             onDeposit={() => onDeposit(line)}
+            onWithdraw={() => onWithdraw(line)}
           />
         ))
       ) : invest?.failed ? (
@@ -96,11 +108,13 @@ function AssetSection({
   line,
   hidden,
   onDeposit,
+  onWithdraw,
 }: {
   engine: EngineClient
   line: EngineInvestLine
   hidden: boolean
   onDeposit(): void
+  onWithdraw(): void
 }) {
   return (
     <View style={styles.section}>
@@ -113,6 +127,15 @@ function AssetSection({
           engine's deposit tokens, as the web does, once one has none. */}
       {!line.delisted && (
         <Button icon="arrow-down-left-bold" title={copy.actions.deposit} onPress={onDeposit} />
+      )}
+      {/* As the web's, a delisted asset the account holds can still be withdrawn. */}
+      {!!line.units && BigInt(line.units) > 0n && (
+        <Button
+          icon="arrow-up-right-bold"
+          buttonStyle="secondary"
+          title={copy.actions.withdraw}
+          onPress={onWithdraw}
+        />
       )}
       {!line.delisted && <AssetFacts engine={engine} line={line} />}
     </View>
@@ -209,7 +232,9 @@ function AssetPrice({ engine, line }: { engine: EngineClient; line: EngineInvest
         move && (
           <Text
             variant="captionMed"
-            tone={move.direction === "up" ? "good" : move.direction === "down" ? "bad" : "secondary"}
+            tone={
+              move.direction === "up" ? "good" : move.direction === "down" ? "bad" : "secondary"
+            }
           >
             {move.direction === "flat"
               ? copy.move.flat

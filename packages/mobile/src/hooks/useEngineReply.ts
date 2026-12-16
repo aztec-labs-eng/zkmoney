@@ -1,5 +1,5 @@
 import type { EngineFailure, EngineMethod, EngineRequests } from "@obsidion/mobile-engine/protocol"
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import type { EngineClient } from "../logic/engineClient/engineClient"
 
 /**
@@ -37,13 +37,10 @@ export function useEngineReply<M extends EngineMethod>(
     }
     // `key` stands for `params`, which a render builds afresh.
   }, [engine, method, key, refreshMs, attempt])
+  const retry = useCallback(() => {
+    setReply(undefined)
+    setAttempt((n) => n + 1)
+  }, [])
   const mine = reply?.key === key ? reply : undefined
-  return {
-    value: mine?.value,
-    failure: mine?.failure,
-    retry: () => {
-      setReply(undefined)
-      setAttempt((n) => n + 1)
-    },
-  }
+  return { value: mine?.value, failure: mine?.failure, retry }
 }

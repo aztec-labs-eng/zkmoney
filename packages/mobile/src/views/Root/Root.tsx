@@ -102,6 +102,7 @@ import { NotificationsScreen } from "../NotificationsScreen/NotificationsScreen"
 import { SettingsScreen } from "../SettingsScreen/SettingsScreen"
 import { SetupCard, TagReadyCard } from "../SetupCard/SetupCard"
 import { SavingsMoveSheet } from "../SavingsMoveSheet/SavingsMoveSheet"
+import { InvestWithdrawSheet } from "../InvestWithdrawSheet/InvestWithdrawSheet"
 import { InvestScreen, investHead } from "../InvestScreen/InvestScreen"
 import { SavingsScreen, savingsHead } from "../SavingsScreen/SavingsScreen"
 import { Shell } from "../Shell/Shell"
@@ -162,6 +163,7 @@ type PageSheet =
   | { kind: "pay"; to: PayTo; account: WalletAccount }
   | { kind: "move"; direction: MoveDirection; amount?: string; holding?: string }
   | { kind: "vault"; id: string }
+  | { kind: "investWithdraw"; id: string }
 
 const logOutFailureCopy = {
   ...failureCopy,
@@ -240,6 +242,7 @@ export function Root({
   const paying = pageSheet?.kind === "pay" ? pageSheet : undefined
   const moving = pageSheet?.kind === "move" ? pageSheet : undefined
   const vaultSheet = pageSheet?.kind === "vault" ? pageSheet : undefined
+  const investWithdrawing = pageSheet?.kind === "investWithdraw" ? pageSheet : undefined
   const detail = pageSheet?.kind === "detail" ? pageSheet : undefined
   const askedSheet = pageSheet?.kind === "request" ? pageSheet : undefined
   const asked = askedSheet?.request
@@ -547,7 +550,7 @@ export function Root({
     // A pay sheet that closed, or that a sheet opened in its place, leaves no send to prepare.
     return () => void engine.request("prepareSend", {})
   }, [engine, payOpen])
-  const holding = paying ?? moving
+  const holding = paying ?? moving ?? investWithdrawing
   useEffect(() => {
     if (!holding) return
     // A link that came while this pay or move sheet held a payment waits for it to close, however
@@ -560,6 +563,9 @@ export function Root({
   const closeMove = useCallback(() => {
     if (moving) changeSheet({ close: moving })
   }, [moving])
+  const closeInvestWithdraw = useCallback(() => {
+    if (investWithdrawing) changeSheet({ close: investWithdrawing })
+  }, [investWithdrawing])
   /** Opens a tab's own page, or a page over the open tab's. Activity opens on `filter`. */
   const open = (next: Tab, filter: ActivityFilter = "All") => {
     if (isBarTab(next)) setBar(next)
@@ -569,16 +575,20 @@ export function Root({
     setActivityFilter(filter)
   }
   // Wallet carries a claim or a send once its passkey answered (src/logic/links/claims.ts,
-  // src/logic/payment/sends.ts), and a send's sheet closes on it. A move's sheet stays, and says
-  // the move is on its way.
+  // src/logic/payment/sends.ts), and a send's sheet closes on it. A move's sheet and an Invest
+  // withdrawal's stay, and say it is on its way.
   useWhenTrue(!!claiming?.carried, () => open("wallet"))
   // A payment that stopped while its sheet was away, on a sign-out, leaves nothing to show.
   useWhenTrue(sent?.step !== "asked" && !!sent?.stopped, () => {
     closePay()
     closeMove()
+    closeInvestWithdraw()
   })
   useWhenTrue(
-    sent?.step === "asked" && !!sent.carried && sent.request.method !== "moveSavings",
+    sent?.step === "asked" &&
+      !!sent.carried &&
+      sent.request.method !== "moveSavings" &&
+      sent.request.method !== "investWithdraw",
     () => {
       closePay()
       open("wallet")
@@ -616,6 +626,8 @@ export function Root({
     account?.chats?.byTag[asked.tag.toLowerCase()]?.find((line) => line.request?.id === asked.id)
   // A vault's details follow its line, and go while Savings doesn't list it, as the web's do.
   const vaultLine = vaultSheet && account?.savings?.lines.find((line) => line.id === vaultSheet.id)
+  const investWithdrawn =
+    investWithdrawing && account?.invest?.lines.find((line) => line.id === investWithdrawing.id)
   const where: Where = { bar, tab, contactsFrom, person: !!over }
   const openPerson = (next: Person) => setOver({ kind: "person", person: next })
   /**
@@ -794,6 +806,18 @@ export function Root({
         paused={paused}
         sends={sends}
         onClose={closeMove}
+        onConfirmed={() => links.hold(true)}
+      />
+    ) : investWithdrawn ? (
+      <InvestWithdrawSheet
+        key={opens}
+        engine={engine}
+        line={investWithdrawn}
+        signedOut={!state?.account}
+        hidden={hidden}
+        paused={paused}
+        sends={sends}
+        onClose={closeInvestWithdraw}
         onConfirmed={() => links.hold(true)}
       />
     ) : link?.kind === "missing" ? (
@@ -1149,6 +1173,7 @@ export function Root({
                     setInvesting(line)
                     open("investDeposit")
                   }}
+                  onWithdraw={(line) => openSheet({ kind: "investWithdraw", id: line.id })}
                 />
               )}
               {holds === "activity" && (

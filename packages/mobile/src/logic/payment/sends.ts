@@ -45,7 +45,7 @@ export interface Sends {
 }
 
 /** The payments Wallet carries once their passkey answered: the rest wait for the page's reply. */
-const CARRIED = new Set<PayRequest["method"]>(["send", "withdraw", "moveSavings"])
+const CARRIED = new Set<PayRequest["method"]>(["send", "withdraw", "moveSavings", "investWithdraw"])
 
 /** Whether the passkey can ask now: the app is in front, with the pay sheet's payment on screen. */
 export interface AppFocus {
@@ -127,7 +127,9 @@ export function followSends(
       set(waiting)
       follow()
       const { method, params } = request
-      if (current !== waiting || !holdsNext(payment.get()) || method === "createRequestLink") return
+      if (current !== waiting || !holdsNext(payment.get())) return
+      // The page's queue keeps no reviewed fees, so an Invest withdrawal waits on its sheet.
+      if (method === "createRequestLink" || method === "investWithdraw") return
       kept = true
       void engine.request("queueAction", {
         action: "hold",
