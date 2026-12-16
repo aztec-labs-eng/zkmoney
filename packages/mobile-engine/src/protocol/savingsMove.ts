@@ -24,6 +24,8 @@ export interface SavingsMoveVault {
   rate?: string
   /** A move in only: the provider whose terms the person accepts, and its terms. */
   terms?: { provider: string; links: TermsLink[] }
+  /** A move in only: this account already accepted this vault's terms on this phone. */
+  termsAccepted?: true
 }
 
 /** Why a move can't go, as wallet-features' `savingsMoveProblems` says it. */
@@ -74,7 +76,7 @@ export interface SavingsMoveQuote {
 
 /**
  * A move the person confirmed on its review. `amount` is the figure the review showed, MAX's under
- * `max`. Money going in names the vault whose terms the person accepted there, each time.
+ * `max`. Funds going in name the vault whose terms the person accepted.
  */
 export type SavingsMove = SavingsMoveAsk &
   ({ direction: "in"; terms: string } | { direction: "out" })
