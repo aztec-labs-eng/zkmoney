@@ -256,12 +256,16 @@ describe("the asset filter", () => {
     kind: "withdrawal",
     record: { phase: "done", deployment: { l2Token: L2.toUpperCase().replace("0X", "0x") } },
   })
-  const items = [...main, wrapped, unwrapped]
+  const trade = (id: string, ts: number, holdingId: string) =>
+    item(id, ts, { kind: "move", trade: true, state: { kind: "done" }, move: { holdingId } })
+  const bought = trade("bought", at(11, 7), "eth")
+  const otherBuy = trade("otherBuy", at(11, 6), "btc")
+  const items = [...main, wrapped, unwrapped, bought, otherBuy]
 
-  it("lists what moves the asset, under the Wallet, with its chip", () => {
+  it("lists what moves the asset, its trades among them, under the Wallet, with its chip", () => {
     const filters = { ...NO_FILTERS, asset: "eth" }
     const list = selectActivity(feed, items, filters, now, [eth])
-    expect(list.items.map((i) => i.id)).toEqual(["wrapped", "unwrapped"])
+    expect(list.items.map((i) => i.id)).toEqual(["wrapped", "unwrapped", "bought"])
     expect(activeFilters(filters)).toEqual([{ kind: "asset", value: "eth" }])
   })
 
