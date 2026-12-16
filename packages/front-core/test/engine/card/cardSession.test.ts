@@ -26,6 +26,7 @@ interface Call {
 function cardApi(bound: boolean) {
   const calls: Call[] = []
   let isBound = bound
+  const server = { salt: SALT, epoch: 3 }
   const fetchFn = (async (url: string, init?: RequestInit) => {
     const path = new URL(url).pathname + new URL(url).search
     const headers = (init?.headers ?? {}) as Record<string, string>
@@ -35,7 +36,8 @@ function cardApi(bound: boolean) {
       auth: headers["x-card-auth"],
       body: init?.body as string | undefined,
     })
-    if (path.startsWith("/auth/salt")) return Response.json({ salt: bytesToHex(SALT), epoch: 3 })
+    if (path.startsWith("/auth/salt"))
+      return Response.json({ salt: bytesToHex(server.salt), epoch: server.epoch })
     if (path === "/auth/bind") {
       isBound = true
       return Response.json({ ok: true })
@@ -44,7 +46,16 @@ function cardApi(bound: boolean) {
     if (path === "/config") return Response.json({ pca: "0xpca", rateCap: "10" })
     return Response.json({})
   }) as unknown as typeof fetch
-  return { calls, fetch: fetchFn }
+  return {
+    calls,
+    fetch: fetchFn,
+    /** A passkey change rotates the salt: the old key is no longer bound. */
+    rotate(salt: Uint8Array, epoch: number) {
+      server.salt = salt
+      server.epoch = epoch
+      isBound = false
+    },
+  }
 }
 
 function session(api: ReturnType<typeof cardApi>, over: Partial<CardSessionDeps> = {}) {
@@ -125,6 +136,23 @@ describe("card session", () => {
     // The next signed call carries a header.
     await s.api().config()
     expect(api.calls.filter((c) => c.path === "/config").at(-1)!.auth).toBeDefined()
+  })
+
+  it("binds again after a passkey change rotates the salt, with the new epoch and key", async () => {
+    const api = cardApi(false)
+    const s = session(api)
+    await s.start()
+    await s.bind()
+    const rotated = Uint8Array.from([9, 9, 9, 9])
+    api.rotate(rotated, 4)
+    const again = session(api)
+    await expect(again.start()).resolves.toEqual({ status: "unbound" })
+    await again.bind()
+    const binds = api.calls.filter((c) => c.path === "/auth/bind").map((c) => JSON.parse(c.body!))
+    expect(binds[1].epoch).toBe(4)
+    expect(binds[1].authPubKey).toBe(cardAuthPublicKey(deriveCardAuthKey(MSK, rotated)))
+    expect(binds[1].authPubKey).not.toBe(binds[0].authPubKey)
+    expect(again.auth.get()).toEqual({ status: "ready" })
   })
 
   it("refuses to start while the wallet is locked", async () => {

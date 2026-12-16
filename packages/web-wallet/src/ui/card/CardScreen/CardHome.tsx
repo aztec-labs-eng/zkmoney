@@ -19,6 +19,7 @@ import { useCardAction } from "../useCardAction"
 import { AddFundsSheet } from "./AddFundsSheet"
 import { CapsSheet } from "./CapsSheet"
 import { CardArt } from "./CardArt"
+import { HolderBanner } from "./HolderBanner"
 import { RepaySheet } from "./RepaySheet"
 import { ReplaceSheet } from "./ReplaceSheet"
 import { TransactionSheet } from "./TransactionSheet"
@@ -81,6 +82,7 @@ export function CardHome({
           />
         </div>
       </div>
+      <HolderBanner card={card} vault={vault} now={data.now} />
       {notice && <Warning tone={notice.tone} title={notice.text} />}
       {summary.shortfall > 0n && (
         <Warning tone="error" title={sheets.blockShortfall}>

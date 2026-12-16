@@ -142,6 +142,7 @@ import { rotationExecutor } from "./broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "./broadcasts/slotExecutor"
 import { resolveTagForCommit, verifyTag } from "./contacts/registryResolution"
 import { movedAccountCatchUp } from "./identity/movedAccountCatchUp"
+import { cardNotifications } from "./card/cardNotifications"
 import { openCardPart, type CardPart } from "./card/cardPart"
 import type { CardArtifactSource, CardHost } from "./card/openCard"
 import { fundDeposit, type FundDepositParams } from "./deposit/fundDeposit"
@@ -537,6 +538,13 @@ export function sessionFront(
   const signedIn = signIn ? open() : undefined
   /** The card part, built on its first read. */
   const card = memoryStore<CardPart | undefined>(undefined)
+  const cardOpened = derived([card], (part) => part !== undefined)
+  const cardEvents = cardNotifications({
+    card: () => card.get(),
+    opened: cardOpened,
+    notifications,
+    now: page.now,
+  })
   const openCardOnce = () => {
     const built =
       card.get() ??
@@ -1177,6 +1185,7 @@ export function sessionFront(
     tasks: [
       ...[...tasks, ...writers].filter(([group]) => runs(group)).map(([, task]) => task),
       ...(front.tasks?.(core) ?? []),
+      ...(signIn ? [cardEvents] : []),
     ],
     named: {
       bridgeInTracker: bridgeIns.tracker,

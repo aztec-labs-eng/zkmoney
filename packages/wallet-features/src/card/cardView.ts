@@ -14,7 +14,14 @@ import type {
 import { formatDateLabel, formatTimeLabel } from "../dateLabels"
 import { fmt } from "../fmt"
 import { usdFromCents } from "../format"
-import copy, { declineFallback, declines, detail, sheets, status } from "./card.copy"
+import copy, {
+  declineFallback,
+  declines,
+  detail,
+  holder as holderCopy,
+  sheets,
+  status,
+} from "./card.copy"
 
 /** Base units in one cent: the card token has 18 decimals. */
 const UNITS_PER_CENT = 10n ** 16n
@@ -329,5 +336,35 @@ export function exitView(summary: VaultSummary, nowSeconds: number): ExitView | 
       amount: usdUnits(left),
       time: `${formatDateLabel(at, at)}, ${formatTimeLabel(at)}`,
     }),
+  }
+}
+
+export interface HolderView {
+  /** The Vault's cardholder is not this account. */
+  elsewhere: boolean
+  /** When the pending change to this account applies, in unix seconds. */
+  pendingAt: number | undefined
+  pendingLine: string | undefined
+}
+
+const sameAddress = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
+
+/** Whether this account is the Vault's cardholder, and a change that waits to name it. */
+export function holderView(
+  holder: { current: string; next: string | undefined; nextFrom: bigint },
+  account: string,
+  now: number,
+): HolderView {
+  const pending = holder.next !== undefined && sameAddress(holder.next, account)
+  const at = pending ? Number(holder.nextFrom) * 1000 : undefined
+  return {
+    elsewhere: !sameAddress(holder.current, account),
+    pendingAt: pending ? Number(holder.nextFrom) : undefined,
+    pendingLine:
+      at === undefined
+        ? undefined
+        : fmt(holderCopy.pending, {
+            time: `${formatDateLabel(at, now)}, ${formatTimeLabel(at)}`,
+          }),
   }
 }

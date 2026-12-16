@@ -47,6 +47,8 @@ export type NotificationEvent = { id: string; at: number } & (
     }
   | { kind: "contactAdded"; data: { address: string; contactId: string; tag?: string } }
   | { kind: "claimReversed"; data: { txHash: string } }
+  /** A card event the Card System reports: `event` is its kind, `args` fill the words. */
+  | { kind: "cardEvent"; data: { event: string; cardId?: string; args: Record<string, string> } }
   | { kind: "reclaimable"; data: { txHash: string } }
   | { kind: "migrationResiduals"; data: { items: ResidualItem[] } }
   | { kind: "migrationRun"; data: { stop: UpgradeStop } }
