@@ -129,8 +129,8 @@ The fee is shown on the review before you confirm, and comes out of the amount y
   is signed and refuses a withdrawal over the cap. MAX on the sheet is your whole balance, capped
   at the limit; the fees come out of it. Read [Limits](/docs/limits) for more details.
 - **Withdrawals need a live Oxide enclave to co-sign.** zk.money runs one by default, so there is
-  nothing for you to set up. If none is running, withdrawals wait until one is. See
-  [System overview](/docs/trust).
+  nothing for you to set up. If none is running, withdrawals wait until one is, or you
+  [run your own](/docs/exit#own-enclave).
 
 ## Troubleshooting failed withdrawals
 

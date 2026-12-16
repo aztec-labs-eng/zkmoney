@@ -31,7 +31,7 @@ Sending does not reserve capacity: if it runs out first, the deposit waits at th
 until capacity refills, and your money is not lost.
 Try again later, or send them back to an Ethereum address you control from your activity list.
 
-The caps limit how much money is at risk if the [checks on payments](/docs/trust) fail.
+The caps limit how much is at risk if both the Aztec Network and an Oxide enclave fail. See the [trust model](/docs/trust#attacks).
 
 ## What it costs
 

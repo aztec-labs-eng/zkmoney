@@ -44,7 +44,7 @@ describe("the crawler files", () => {
     const text = llmsIndex(pages, ORIGIN)
     expect(text).toContain("## Overview\n\n- [Overview](https://docs.zk.money/docs): What it is.")
     expect(text).toContain(
-      "## About the system\n\n- [Overview](https://docs.zk.money/docs/trust): Who can do what.",
+      "## About the system\n\n- [Trust model](https://docs.zk.money/docs/trust): Who can do what.",
     )
     expect(text).toContain("(https://docs.zk.money/llms-full.txt)")
   })
