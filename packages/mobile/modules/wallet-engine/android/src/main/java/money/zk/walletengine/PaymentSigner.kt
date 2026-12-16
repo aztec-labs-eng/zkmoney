@@ -39,7 +39,8 @@ internal class PaymentSigner {
       if (credential == null || request == null || front == null || bytes?.size != 32) {
         throw EngineException("WalletEngineRefused", "this build has no passkey to sign with")
       }
-      PasskeyPrompt(front).sign(bytes, credential, request) ?: "null"
+      val onSecurityKey = SecurityKeyPasskeys.holds(context, credential)
+      PasskeyPrompt(front).sign(bytes, credential, request, onSecurityKey) ?: "null"
     }
 
   /**
