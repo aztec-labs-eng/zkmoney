@@ -1,5 +1,11 @@
 import type { Address } from "viem"
 
+/**
+ * Oldest published address a code or a split's open place shows: the relayer stops waiting on an
+ * unfunded one soon after.
+ */
+export const CODE_ADDRESS_MAX_AGE_MS = 2 * 86_400_000
+
 export interface DepositAddress {
   /** The L1 SIPA address a sender funds. */
   address: Address

@@ -29,6 +29,7 @@ import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView
 import { taggedPayerName } from "@obsidion/wallet-features/splits/splitPayer"
 import linkCopy from "@obsidion/wallet-features/splits/RequestLinkScreen/RequestLinkScreen.copy"
 import copy from "@obsidion/wallet-features/splits/SplitScreen/SplitScreen.copy"
+import coinLogo from "../../../assets/receive/coin.webp"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { useContactDirectory } from "../../../session/contacts"
 import type { SplitLocationState } from "../../../session/routeStates"
@@ -39,7 +40,6 @@ import { useBack, useLinkSharing } from "../../parts/hooks"
 import { StyledQr } from "../../parts/StyledQr"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { useScreenFlow } from "../../parts/useScreenFlow"
-import { CODE_LOGO } from "../../receive/ReceiveCodeFace"
 import { CancelSplitModal } from "../CancelSplitModal/CancelSplitModal"
 import { ConfirmShareModal } from "../ConfirmShareModal/ConfirmShareModal"
 import styles from "./SplitScreen.module.css"
@@ -296,7 +296,7 @@ export function SplitScreen() {
                   disabled={!s.url}
                   onClick={() => setFull(true)}
                 >
-                  {s.url && <StyledQr value={s.url} icon={CODE_LOGO} label={eyebrow} size={128} />}
+                  {s.url && <StyledQr value={s.url} icon={coinLogo} label={eyebrow} size={128} />}
                 </button>
                 <span className="ww-request-anyone__text">
                   <b>{eyebrow}</b>
@@ -386,7 +386,7 @@ export function SplitScreen() {
             <div className="ww-receive__card">
               <span className="ww-receive__eyebrow">{eyebrow}</span>
               <span className="ww-receive__qr">
-                <StyledQr value={s.url} icon={CODE_LOGO} label={eyebrow} size={236} />
+                <StyledQr value={s.url} icon={coinLogo} label={eyebrow} size={236} />
               </span>
             </div>
           </div>,
