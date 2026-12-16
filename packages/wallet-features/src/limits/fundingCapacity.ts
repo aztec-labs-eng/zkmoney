@@ -6,6 +6,7 @@
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
 import { formatUnits } from "viem"
 import * as copy from "./limitsCopy"
+import { assetFigure, countsInOwnUnits } from "../format"
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
 import {
   capacityFinding,
@@ -46,8 +47,12 @@ export interface FundingCapacityView {
   availableAmount?: string
 }
 
-/** `12,400.5 DAI`, rounded down to cents so a shown amount never exceeds the real one. */
+/**
+ * `12,400.5 DAI`, rounded down to cents so a shown amount never exceeds the real one; a coin that
+ * counts in its own units, such as ETH, rounds down to its display decimals.
+ */
 export function capacityAmount(atomic: bigint, decimals: number, symbol: string): string {
+  if (countsInOwnUnits(symbol)) return assetFigure(atomic, decimals, symbol)
   const cents =
     decimals > 2 ? atomic / 10n ** BigInt(decimals - 2) : atomic * 10n ** BigInt(2 - decimals)
   const whole = (cents / 100n).toLocaleString("en-US")

@@ -13,7 +13,9 @@ import {
   selectInvestDepositLimits,
   selectInvestDepositOutcome,
   selectInvestCoins,
+  selectInvestBridgeLandings,
 } from "../../../src/flows/deposit/investDeposit"
+import { bridgeLanding, bridgeRoutes } from "../../../src/flows/deposit/bridgeChains"
 
 const E18 = 10n ** 18n
 const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
@@ -21,6 +23,9 @@ const WBTC = "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599"
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
 const NATIVE = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
 const CBBTC = "0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf"
+const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+const USDT = "0xdAC17F958D2ee523a2206206994597C13D831ec7"
+const AVALANCHE_WETH = "0x49D5c2BdFfac6CE2BFdB6640F4F80f226bc10bAB"
 
 const coin = (address: string, symbol: string, settlesIn = address): DepositTokenOption =>
   ({
@@ -90,6 +95,47 @@ describe("selectInvestCoins", () => {
     ["nothing while the account settles its name", [line(WETH)], [], true, []],
   ])("lists %s", (_, lines, offered, settling, expected) => {
     expect(symbols(lines, { options }, offered, settling)).toEqual(expected)
+  })
+})
+
+describe("selectInvestBridgeLandings", () => {
+  const options = [coin(DAI, "DAI"), coin(WETH, "WETH"), coin(NATIVE, "ETH", WETH)]
+  const wallet = [coin(DAI, "DAI"), coin(USDC, "USDC", DAI), coin(USDT, "USDT", DAI)]
+  const landings = (settling: boolean) =>
+    selectInvestBridgeLandings(
+      { options },
+      selectInvestCoins([{ asset: asset(WETH) }], { options }, wallet, settling),
+    )
+  /** Ether's landing: the WETH row itself, which Across delivers and the sweep takes as it is. */
+  const ETH_LANDING = {
+    address: WETH,
+    symbol: "ETH",
+    decimals: 18,
+    settlesIn: WETH,
+    swapped: false,
+  }
+
+  it.each([
+    ["Base's native ETH", { symbol: "ETH", native: true }],
+    ["Avalanche's WETH.e", { symbol: "ETH", label: "WETH.e", address: AVALANCHE_WETH }],
+  ])("lands %s as the ETH investing coin, carried as WETH", (_, token) => {
+    const invested = landings(false)
+    const routes = bridgeRoutes({ chains: [{ chainId: 10, in: [token] }] }, wallet, { invested })
+    expect(routes.map((route) => route.tokens.map((t) => t.symbol))).toEqual([["ETH"]])
+    expect(bridgeLanding(wallet, "ETH", invested)).toEqual(ETH_LANDING)
+  })
+
+  it.each([
+    ["USDC", USDC],
+    ["USDT", USDT],
+    ["DAI", USDC],
+  ])("leaves %s landing in Wallet", (symbol, address) => {
+    expect(bridgeLanding(wallet, symbol, landings(false))?.address).toBe(address)
+  })
+
+  it("lands no ETH while the account owes or claims its name", () => {
+    expect(landings(true)).toEqual([])
+    expect(bridgeLanding(wallet, "ETH", landings(true))).toBeUndefined()
   })
 })
 

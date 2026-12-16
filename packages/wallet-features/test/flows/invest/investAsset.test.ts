@@ -1,9 +1,10 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import type { QueryState, SipaDeposit } from "@obsidion/front-core/headless"
+import type { FeedItem, QueryState, SipaDeposit } from "@obsidion/front-core/headless"
 import {
   arrivalAhead,
   arrivalAt,
+  movesAsset,
   selectArriving,
   selectAssetPage,
 } from "../../../src/flows/invest/investAsset"
@@ -64,6 +65,21 @@ describe("selectArriving", () => {
     ["nothing for a deposit of another token", [deposit({ rowToken: DAI })], undefined],
   ])("sums %s", (_, records, expected) => {
     expect(selectArriving(records, ETH)).toEqual(expected)
+  })
+})
+
+describe("movesAsset", () => {
+  const bridgeIn = (outputToken: string | undefined, pays?: object) =>
+    ({ kind: "bridgeIn", record: { outputToken }, ...(pays && { pays }) } as unknown as FeedItem)
+
+  it.each([
+    ["a bridge-in that lands its WETH", bridgeIn(WETH), true],
+    ["a bridge-in that lands a dollar coin", bridgeIn(DAI), false],
+    ["a bridge-in kept before its token was", bridgeIn(undefined), false],
+    ["a bridge-in that pays someone else", bridgeIn(WETH, { payee: "ada" }), false],
+    ["a deposit of ether, which settles in WETH", { kind: "deposit", record: deposit() }, true],
+  ])("moves Ether for %s: %s", (_, item, moves) => {
+    expect(movesAsset(item as FeedItem, ETH)).toBe(moves)
   })
 })
 

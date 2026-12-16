@@ -61,7 +61,7 @@ export const INVEST_WORDS = {
   },
 }
 
-const WETH: Address = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+export const WETH: Address = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
 const PORTAL: Address = "0xde1100000000000000000000000000000000e7e0"
 const EXECUTOR: Address = "0x0e5e000000000000000000000000000000000e5e"
 /** $3,424.80 a token, at the price's 8 decimals. */
@@ -86,6 +86,15 @@ export const INVEST_ASSET = {
 export const INVEST_COIN: DepositTokenOption = {
   address: zeroAddress,
   symbol: "ETH",
+  decimals: 18,
+  settlesIn: WETH,
+  swapped: false,
+}
+
+/** The asset's row token, which a bridge-in of ether lands as. */
+export const INVEST_ROW: DepositTokenOption = {
+  address: WETH,
+  symbol: "WETH",
   decimals: 18,
   settlesIn: WETH,
   swapped: false,

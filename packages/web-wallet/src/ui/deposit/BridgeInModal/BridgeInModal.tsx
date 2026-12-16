@@ -17,18 +17,25 @@ import { PickerList } from "../../parts/PickerList/PickerList"
 import { ChainIcon } from "../../parts/ChainIcon/ChainIcon"
 import { amountError, floorAtomic, floorTo, shortL1Addr, usdFigure } from "../../parts/format"
 import { fixedCents } from "@obsidion/wallet-features/money"
-import { coinFigure, displayDecimals, tokenLabel } from "@obsidion/wallet-features/format"
+import {
+  assetFigure,
+  coinFigure,
+  countsInOwnUnits,
+  displayDecimals,
+  tokenLabel,
+} from "@obsidion/wallet-features/format"
 import { groupedCents } from "@obsidion/wallet-features/groupedCents"
 import { useSession } from "../../../session/session"
 import { CoinIcon, OriginTokenIcon } from "../../parts/CoinIcon/CoinIcon"
 import { AmountStep } from "../../parts/flow/AmountStep/AmountStep"
 import amountCopy from "../../parts/flow/AmountStep/AmountStep.copy"
 import { DepositReview } from "../DepositReview/DepositReview"
-import { breakdown, FeeInfoButton } from "../../parts/FeeBreakdown/FeeBreakdown"
+import { breakdown, FeeInfoButton, type FeeRow } from "../../parts/FeeBreakdown/FeeBreakdown"
 import { BridgeInStatus, bridgeInStatusSheet } from "../BridgeInStatus/BridgeInStatus"
 import { bridgeChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import {
   bridgeCharged,
+  bridgeCoinFees,
   bridgeCredit,
   bridgeDepositFee,
   bridgeInputFor,
@@ -102,6 +109,7 @@ export function BridgeInModal({
   l1ChainId,
   l1ChainName,
   coins,
+  invested = [],
   origin: picked,
   carried,
   onCarry,
@@ -137,6 +145,8 @@ export function BridgeInModal({
   l1ChainName: string
   /** The L1 deposit tokens: a bridge-in lands as the one {@link bridgeLanding} picks. */
   coins: DepositTokenOption[]
+  /** What a bridge-in lands as in each investing asset Add money lists, ETH's among them. */
+  invested?: DepositTokenOption[]
   /** The chain and token to start from, where they were picked before this sheet. */
   origin?: { chainId: number; symbol: string }
   /** The amount typed on another sheet, which this one starts from. */
@@ -166,8 +176,8 @@ export function BridgeInModal({
   // A request's exact amount lands only from its own token.
   const fixed = fixedAmount !== undefined
   const routes = useMemo(
-    () => bridgeRoutes(bridge, coins, { sameToken: fixed }),
-    [bridge, coins, fixed],
+    () => bridgeRoutes(bridge, coins, { sameToken: fixed, invested }),
+    [bridge, coins, fixed, invested],
   )
   const session = useSession()
   const { page } = session
@@ -202,7 +212,11 @@ export function BridgeInModal({
   const symbol = picked?.symbol ?? s.token
   const origin = route?.tokens.find((t) => t.symbol === symbol && !t.comingSoon)
   const originCoin = coins.find((c) => c.symbol === symbol)
-  const landing = bridgeLanding(coins, origin?.symbol)
+  const landing = bridgeLanding(coins, origin?.symbol, invested)
+  // An investing asset's landing has no published limit or minimum, only the portal's, as on L1.
+  const investing = !!landing && invested.includes(landing)
+  // It counts in its own units, as ETH does: its figures and fees read in them, never in dollars.
+  const ownUnits = !!landing && countsInOwnUnits(landing.symbol)
   const originLabel = origin ? tokenLabel(origin) : symbol ?? ""
   // The sheet names what is credited; quotes, limits and the send stay in the landing coin.
   const credit = bridgeCredit(coins, landing)
@@ -271,7 +285,9 @@ export function BridgeInModal({
     inDecimals,
     outDecimals,
     needed: sweepFee?.needed,
-    originSwap,
+    // An investing landing comes through Across's handler, whose exact-output message drains the
+    // surplus to Across: it is quoted from what is sent too.
+    originSwap: originSwap || investing,
     rate: s.rate && s.rate.origin === feeOrigin ? s.rate.quote : undefined,
   })
   const { toTyped, exactOutput, sendsAll, typed: typedAtomic, output: outputAtomic } = size
@@ -325,7 +341,7 @@ export function BridgeInModal({
   // The portal's say on the quote: what most lands against the cap and capacity, what is sent
   // against the published limit at the quote's own rate.
   const txAmountCap = useRowTxAmountCap(session, landing?.settlesIn)
-  const minimumAtomic = fixed || !landing ? 0n : parseUnits("1", landing.decimals)
+  const minimumAtomic = fixed || !landing || investing ? 0n : parseUnits("1", landing.decimals)
   const landingValuation =
     landing &&
     depositTokenValuation({ accepted: coins.map((c) => c.address), token: landing.address })
@@ -336,11 +352,13 @@ export function BridgeInModal({
             { token: landing, depositFeeAtomic: sweepFee.atomic, txAmountCap, minimumAtomic },
             {
               landedAtomic: q.expectedOutputAmount,
-              gross: {
-                atomic: bridgeCharged(q, fixed),
-                decimals: inDecimals,
-                valuation: bridgeValuation(q, landingValuation, inDecimals, outDecimals),
-              },
+              ...(!investing && {
+                gross: {
+                  atomic: bridgeCharged(q, fixed),
+                  decimals: inDecimals,
+                  valuation: bridgeValuation(q, landingValuation, inDecimals, outDecimals),
+                },
+              }),
             },
           )
       : undefined
@@ -376,6 +394,7 @@ export function BridgeInModal({
     const minimum = sweepFee?.arriving(q.outputAmount).atomic
     if (minimum === undefined || !credit) return undefined
     const atomic = bridgeReceived(minimum, toTyped ? typedAtomic : undefined)
+    if (ownUnits) return assetFigure(atomic, outDecimals, credit.coin.symbol)
     return `${groupedCents(formatUnits(atomic, outDecimals)) ?? "0"} ${credit.coin.symbol}`
   }
   const landedText = (atomic: bigint) => {
@@ -408,6 +427,7 @@ export function BridgeInModal({
         inputDecimals: inDecimals,
         outputSymbol: landing.symbol,
         outputDecimals: outDecimals,
+        outputToken: landing.address,
       },
       feeUsd: feeDollars,
       ...(paying && {
@@ -435,10 +455,15 @@ export function BridgeInModal({
           outDecimals,
           depositFee,
         })
-  const feeDollars = (q: BridgeInQuote) => fees(q).bridge
+  const feeDollars = (q: BridgeInQuote) => (ownUnits ? q.feeUsd : fees(q).bridge)
+  /** The whole fee and its parts, in the landing's own units: the bridge's, then the deposit fee. */
+  const coinFees = (q: BridgeInQuote) =>
+    ownUnits && sweepFee ? bridgeCoinFees(q, sweepFee.atomic) : undefined
+  const landingFigure = (atomic: bigint) => coinFigure(atomic, outDecimals, landing?.symbol ?? "")
   /** The whole fee in dollars, decimal: the bridge's plus the deposit fee, a dollar coin's. */
   const wholeDollars = (q: BridgeInQuote) => fees(q).whole
   const totalValue = (q: BridgeInQuote) => {
+    if (ownUnits) return inFigure(charged(q))
     const usd = !dollars
       ? bridgeUsdValue(q, charged(q), outDecimals)
       : inDecimals !== undefined
@@ -449,10 +474,22 @@ export function BridgeInModal({
   /** The whole fee; unpriced, nothing lands and the bridge's fee alone shows, in the origin coin. */
   const feeValue = (q: BridgeInQuote) => {
     if (depositFee === undefined) return undefined
+    const own = coinFees(q)
+    if (own) return landingFigure(own.whole)
     const usd = wholeDollars(q)
     return usd !== undefined ? usdFigure(usd) : inFigure(q.fee)
   }
   const feeInfo = (q: BridgeInQuote) => {
+    const own = coinFees(q)
+    if (own) {
+      const rows: FeeRow[] = [
+        { label: copy.fees.bridging, value: landingFigure(own.bridge) },
+        { label: copy.fees.deposit, value: landingFigure(own.deposit) },
+      ]
+      return (
+        <FeeInfoButton rows={rows} total={landingFigure(own.whole)} testId="bridge-in-fee-info" />
+      )
+    }
     const usd = feeDollars(q)
     if (usd === undefined || depositFee === undefined) return undefined
     const kept = parseUnits(depositFee, 18)
@@ -494,12 +531,14 @@ export function BridgeInModal({
       ? floorTo(charged(quote), inDecimals, fromPlaces)
       : ""
     : amount
-  // What lands is a dollar coin: cents, as the fee rounds them.
+  // What lands is a dollar coin: cents, as the fee rounds them; ETH: its display decimals.
   const toShown = toTyped
     ? amount
-    : landed
-    ? fixedCents({ atomic: landed.atomic, decimals: outDecimals })
-    : ""
+    : !landed
+    ? ""
+    : ownUnits
+    ? floorTo(landed.atomic, outDecimals, displayDecimals(landing?.symbol ?? ""))
+    : fixedCents({ atomic: landed.atomic, decimals: outDecimals })
   const short = balance !== undefined && !!quote && charged(quote) > balance
   const feeQuote =
     quote ?? (quoting && lastQuote && lastQuote.origin === feeOrigin ? lastQuote.quote : undefined)
@@ -520,6 +559,7 @@ export function BridgeInModal({
           symbol: symbol ?? "",
           label: originLabel,
           depositFee: depositFee ?? "0",
+          ...(ownUnits && landing && { landing: landing.symbol }),
         })
   // The amount cannot cover the whole fee: nothing reaches the private funds, or Across says so.
   const belowFee =
@@ -615,7 +655,7 @@ export function BridgeInModal({
         asset: {
           icon: <CoinIcon token={settlement ?? coins[0]} size={32} badge="brand" />,
           symbol: settlement?.symbol ?? "",
-          detail: brandCopy.name,
+          detail: investing ? bridgeCopy.investments : brandCopy.name,
         },
       }}
       errors={[typedError, short && copy.short].filter((e): e is string => !!e)}
@@ -675,7 +715,9 @@ export function BridgeInModal({
       title={title}
       from={from}
       to={toLabel ?? (handle ? fmt(copy.to, { handle }) : copy.toFallback)}
-      toDetail={!toLabel && handle ? copy.toFallback : undefined}
+      toDetail={
+        investing ? bridgeCopy.landsInInvestments : !toLabel && handle ? copy.toFallback : undefined
+      }
       token={[
         {
           label: originLabel,

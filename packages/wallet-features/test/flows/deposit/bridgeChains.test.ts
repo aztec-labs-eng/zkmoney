@@ -3,6 +3,7 @@ import { BaseError, HttpRequestError, LimitExceededRpcError, TimeoutError } from
 import type { BridgeInQuote, DepositTokenOption } from "@obsidion/front-core/headless"
 import {
   bridgeCharged,
+  bridgeCoinFees,
   bridgeCredit,
   bridgeDepositFee,
   bridgeDollarFee,
@@ -110,21 +111,28 @@ const coin = (symbol: string, swapped = false) => ({ symbol, swapped } as Deposi
 
 describe("bridgeLanding", () => {
   const coins = [coin("DAI"), coin("USDC", true), coin("USDT", true)]
+  /** ETH's investing landing: the asset's WETH row, named ETH. */
+  const eth = coin("ETH")
+  const invested = [eth]
 
-  it("lands USDC and USDT as themselves, and any other token as USDC", () => {
-    expect(bridgeLanding(coins, "USDC")).toBe(coins[1])
-    expect(bridgeLanding(coins, "USDT")).toBe(coins[2])
-    expect(bridgeLanding(coins, "DAI")).toBe(coins[1])
-    expect(bridgeLanding(coins, "ETH")).toBe(coins[1])
-    expect(bridgeLanding(coins, "WBTC")).toBe(coins[1])
-    expect(bridgeLanding(coins.slice(0, 2), "USDT")).toBe(coins[1])
+  it.each([
+    ["USDC as itself", coins, "USDC", coins[1]],
+    ["USDT as itself", coins, "USDT", coins[2]],
+    ["DAI as USDC", coins, "DAI", coins[1]],
+    ["WBTC as USDC", coins, "WBTC", coins[1]],
+    ["USDT as USDC where the table offers no USDT", coins.slice(0, 2), "USDT", coins[1]],
+    ["ETH as the ETH investing coin", coins, "ETH", eth],
+  ])("lands %s", (_, offered, symbol, landing) => {
+    expect(bridgeLanding(offered, symbol, invested)).toBe(landing)
   })
 
-  it("lands nothing where the table offers no USDC for a token Across swaps", () => {
-    expect(bridgeLanding([coin("DAI")], "DAI")).toBeUndefined()
-    expect(bridgeLanding([coin("DAI")], "ETH")).toBeUndefined()
-    expect(bridgeLanding([coin("DAI")], "USDT")).toBeUndefined()
-    expect(bridgeLanding(coins, undefined)).toBeUndefined()
+  it.each([
+    ["DAI with no USDC", [coin("DAI")], "DAI", invested],
+    ["USDT with no USDC", [coin("DAI")], "USDT", invested],
+    ["ETH while no investing coin is listed, never as USDC", coins, "ETH", []],
+    ["no token", coins, undefined, invested],
+  ])("lands nothing for %s", (_, offered, symbol, investedCoins) => {
+    expect(bridgeLanding(offered, symbol, investedCoins)).toBeUndefined()
   })
 })
 
@@ -183,7 +191,7 @@ describe("bridgeRoutes", () => {
   }
 
   it("lists the chains with a token to bridge now, in profile order, every token with a landing", () => {
-    const routes = bridgeRoutes(bridge, [coin("USDC")])
+    const routes = bridgeRoutes(bridge, [coin("USDC")], { invested: [coin("ETH")] })
     expect(routes.map((r) => r.chain.name)).toEqual(["Base", "Arbitrum"])
     expect(routes[1]!.tokens.map((t) => t.symbol)).toEqual(["ETH", "USDC"])
   })
@@ -199,6 +207,18 @@ describe("bridgeRoutes", () => {
     const routes = bridgeRoutes(bridge, [coin("USDC")], { sameToken: true })
     expect(routes.map((r) => r.chain.name)).toEqual(["Base", "Arbitrum"])
     expect(routes[0]!.tokens.map((t) => t.symbol)).toEqual(["USDC"])
+  })
+
+  it.each([
+    [
+      "lists ETH beside the stablecoins with its investing landing",
+      [coin("ETH")],
+      ["USDC", "ETH", "USDT"],
+    ],
+    ["leaves ETH out with no investing landing", [], ["USDC", "USDT"]],
+  ])("%s", (_, invested, symbols) => {
+    const routes = bridgeRoutes(bridge, [coin("USDC")], { invested })
+    expect(routes[0]!.tokens.map((t) => t.symbol)).toEqual(symbols)
   })
 })
 
@@ -369,6 +389,14 @@ describe("bridgeRefusedFee", () => {
     fee: 0n,
     outputAmount: 3000n * 10n ** 18n,
   } as BridgeInQuote
+  const ethRate = { inputAmount: 10n ** 18n, fee: 0n, outputAmount: 10n ** 18n } as BridgeInQuote
+  /** An ETH landing: 18 decimals, its deposit fee in ETH. */
+  const eth = {
+    refused: { amount: 10n ** 15n, fee: 10n ** 15n },
+    inDecimals: 18,
+    depositFee: "0.0003",
+    landing: "ETH",
+  }
 
   it.each([
     ["a dollar coin's whole fee in dollars", {}, "$3.71"],
@@ -386,6 +414,16 @@ describe("bridgeRefusedFee", () => {
       "another coin's bridge fee in that coin without a quote",
       { dollars: false, inDecimals: 18, typed: 10n ** 15n, symbol: "ETH" },
       "0.0011 ETH",
+    ],
+    [
+      "an ETH landing's whole fee in ETH at the last quote's rate",
+      { dollars: false, typed: 10n ** 15n, symbol: "ETH", rate: ethRate, ...eth },
+      "0.0013 ETH",
+    ],
+    [
+      "an ETH landing's exact output fee in ETH",
+      { dollars: false, exactOutput: true, output: 10n ** 15n, symbol: "ETH", ...eth },
+      "0.0013 ETH",
     ],
     ["nothing without a refusal", { refused: undefined }, undefined],
     ["nothing for a zero amount", { refused: { amount: 0n, fee: 1n } }, undefined],
@@ -413,6 +451,35 @@ describe("bridgeDepositFee", () => {
 
   it("asks to land the target plus the deposit fee", () => {
     expect(needed(2_220_000_000_000_000_000n)).toBe(2_620_000_000_000_000_000n)
+  })
+
+  it("reaches Investments in ETH's own decimals, less its deposit fee in ETH", () => {
+    const { atomic, arriving: arrivingEth } = bridgeDepositFee(
+      { symbol: "ETH", decimals: 18 },
+      "0.00027",
+    )
+    expect(atomic).toBe(270_000_000_000_000n)
+    expect(arrivingEth(99_828_613_074_422_562n)).toEqual({
+      atomic: 99_558_613_074_422_562n,
+      amount: "0.09955",
+      symbol: "ETH",
+    })
+  })
+})
+
+describe("bridgeCoinFees", () => {
+  it("prices the bridge's cut at the quote's rate into the landing, the deposit fee on top", () => {
+    // Base ETH to L1 WETH, as Across quoted 0.1 ETH: 0.00017138 ETH kept.
+    const quote = {
+      inputAmount: 100_000_000_000_000_000n,
+      fee: 171_386_925_577_438n,
+      outputAmount: 99_828_613_074_422_562n,
+    }
+    expect(bridgeCoinFees(quote, 270_000_000_000_000n)).toEqual({
+      bridge: 171_386_925_577_438n,
+      deposit: 270_000_000_000_000n,
+      whole: 441_386_925_577_438n,
+    })
   })
 })
 

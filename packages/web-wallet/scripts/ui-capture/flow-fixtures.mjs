@@ -46,6 +46,7 @@ export function flowFixturePlugin(walletDir) {
       ["../../wallet-features/src/flows/sipa/useDepositTokens.ts", "invest-tokens.ts"],
       ["../../wallet-features/src/flows/token/useAssetUnits.ts", "asset-units.ts"],
       ["../../wallet-features/src/flows/deposit/useInvestCoins.ts", "invest-coins.ts"],
+      ["../../front-core/src/engine/deposits/depositQuotes.ts", "invest-quotes.ts"],
       ["../../front-core/src/engine/paylinks/ticketOffer.ts", "golden-ticket-offer.ts"],
       ["ui/portfolio/accountTotals.ts", "account-totals.ts"],
     ].map(([source, fixture]) => [

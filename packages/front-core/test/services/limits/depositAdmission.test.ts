@@ -126,3 +126,32 @@ describe("admitDeposit on a bridge-in", () => {
     expect(admitDeposit(capped, ask(usdc("1000"), landed)).maxLandedAtomic).toBe(dai("500") + FEE)
   })
 })
+
+describe("admitDeposit on an investing asset", () => {
+  /** Staging's ETH row: a 0.3 ETH cap on one credit, 0.00027 ETH kept by the sweep. */
+  const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+  const eth = (display: string) => parseUnits(display, 18)
+  const ether: DepositLanding = {
+    token: { symbol: "ETH", decimals: 18, settlesIn: WETH, swapped: false },
+    depositFeeAtomic: eth("0.00027"),
+    txAmountCap: eth("0.3"),
+    minimumAtomic: 0n,
+  }
+  const landed = (atomic: bigint) => admitDeposit(ether, { landedAtomic: atomic })
+
+  it.each([
+    ["admits the cap plus the fee, with no published limit", eth("0.30027"), undefined],
+    ["refuses a wei over the cap plus the fee", eth("0.30027") + 1n, "protocol"],
+    ["admits a landing under a dollar, with no minimum", eth("0.0003"), undefined],
+  ])("%s", (_, atomic, problem) => {
+    const at = landed(atomic)
+    expect(at.problem).toBe(problem)
+    expect(at.maxLandedAtomic).toBe(eth("0.30027"))
+    expect(at.required).toEqual({
+      status: "known",
+      atomic: atomic - eth("0.00027"),
+      token: WETH,
+      decimals: 18,
+    })
+  })
+})

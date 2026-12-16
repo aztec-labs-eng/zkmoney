@@ -36,7 +36,7 @@ import {
   type DepositTokenOption,
   type Page,
 } from "@obsidion/front-core/headless"
-import { coinFigure, usdFigure } from "../../format"
+import { assetAmount, coinFigure, countsInOwnUnits, usdFigure } from "../../format"
 import { groupedCents } from "../../groupedCents"
 
 /** A token a bridge chain carries in: its contract, else the chain's gas token. */
@@ -104,19 +104,22 @@ export const isNativeToken = (address: Address) => isAddressEqual(address, zeroA
 
 /**
  * The chains a bridge-in can start from, in profile order: a chain lists the tokens that have a
- * landing in `coins`, its gas token among them, and needs one it can bridge now. `sameToken` keeps
- * the tokens that land as themselves, the only ones that can land an exact amount.
+ * landing in `coins` or `invested`, its gas token among them, and needs one it can bridge now.
+ * `sameToken` keeps the tokens that land as themselves, the only ones that can land an exact amount.
  */
 export function bridgeRoutes<C extends BridgeChain>(
   bridge: { chains: readonly C[] },
   coins: DepositTokenOption[],
-  { sameToken = false }: { sameToken?: boolean } = {},
+  {
+    sameToken = false,
+    invested = [],
+  }: { sameToken?: boolean; invested?: readonly DepositTokenOption[] } = {},
 ): BridgeRoute<C>[] {
   return bridge.chains
     .map((chain) => ({
       chain,
       tokens: chain.in.filter((t) => {
-        const landing = bridgeLanding(coins, t.symbol)
+        const landing = bridgeLanding(coins, t.symbol, invested)
         return landing && (!sameToken || landing.symbol === t.symbol)
       }),
     }))
@@ -156,9 +159,30 @@ export function bridgeUsdValue(
   atomic: bigint,
   outputDecimals: number,
 ): string | undefined {
+  const landed = bridgeLandedValue(bridged, atomic)
+  return landed === undefined ? undefined : formatUnits(landed, outputDecimals)
+}
+
+/** `atomic` of a bridge-in's origin coin in the landing coin's base units, at the quote's own rate. */
+export function bridgeLandedValue(
+  bridged: { fee: bigint; inputAmount: bigint; outputAmount: bigint },
+  atomic: bigint,
+): bigint | undefined {
   const sent = bridged.inputAmount - bridged.fee
   if (sent <= 0n) return undefined
-  return formatUnits((atomic * bridged.outputAmount) / sent, outputDecimals)
+  return (atomic * bridged.outputAmount) / sent
+}
+
+/**
+ * A bridge-in's fees in the base units of a landing that counts in its own units, such as ETH: the
+ * bridge's cut at the quote's own rate, and the deposit fee the sweep keeps.
+ */
+export function bridgeCoinFees(
+  quote: Pick<BridgeInQuote, "fee" | "inputAmount" | "outputAmount">,
+  depositFeeAtomic: bigint,
+): { bridge: bigint; deposit: bigint; whole: bigint } {
+  const bridge = bridgeLandedValue(quote, quote.fee) ?? 0n
+  return { bridge, deposit: depositFeeAtomic, whole: bridge + depositFeeAtomic }
 }
 
 /**
@@ -214,7 +238,9 @@ export function bridgeDepositFee(
       const atomic = landed > fee ? landed - fee : 0n
       return {
         atomic,
-        amount: groupedCents(formatUnits(atomic, landing.decimals)) ?? "0",
+        amount: countsInOwnUnits(landing.symbol)
+          ? assetAmount(atomic, landing.decimals, landing.symbol)
+          : groupedCents(formatUnits(atomic, landing.decimals)) ?? "0",
         symbol: landing.symbol,
       }
     },
@@ -226,17 +252,27 @@ export function bridgeDepositFee(
 export const addDollars = (a: string, b: string) =>
   formatUnits(parseUnits(a, 18) + parseUnits(b, 18), 18)
 
-/** The tokens Across carries as themselves; it swaps any other origin into USDC. */
+/** The tokens Across carries as themselves into Wallet; it swaps any other origin into USDC. */
 const BRIDGE_CARRIED: readonly string[] = ["USDC", "USDT"]
 
+/** The tokens that land only in an investing asset of their own, never swapped into USDC. */
+const BRIDGE_INVESTED: readonly string[] = ["ETH"]
+
 /**
- * The deposit option a bridge-in of `symbol` lands as: the one of the same symbol when Across
- * carries it as itself and the table offers it, else USDC. The SIPA swaps the landing where its
- * row does.
+ * The deposit option a bridge-in of `symbol` lands as. ETH lands as the investing asset's landing
+ * of the same symbol in `invested`, else nowhere. Any other token lands as the coin of the same
+ * symbol when Across carries it as itself and the table offers it, else as USDC. The SIPA swaps
+ * the landing where its row does.
  */
-export const bridgeLanding = (coins: readonly DepositTokenOption[], symbol: string | undefined) =>
+export const bridgeLanding = (
+  coins: readonly DepositTokenOption[],
+  symbol: string | undefined,
+  invested: readonly DepositTokenOption[] = [],
+) =>
   symbol === undefined
     ? undefined
+    : BRIDGE_INVESTED.includes(symbol)
+    ? invested.find((c) => c.symbol === symbol)
     : (BRIDGE_CARRIED.includes(symbol) ? coins.find((c) => c.symbol === symbol) : undefined) ??
       coins.find((c) => c.symbol === "USDC")
 
@@ -353,8 +389,8 @@ export const bridgeCharged = (
 
 /**
  * The whole fee an amount Across refuses would pay, as a figure: the typed amount times their ratio
- * plus `depositFee`, in dollars at the landing coin or `rate`'s, else the bridge's share alone in the
- * origin coin.
+ * plus `depositFee`, in dollars at the landing coin or `rate`'s, or in a `landing` that counts in its
+ * own units, else the bridge's share alone in the origin coin.
  */
 export function bridgeRefusedFee({
   refused,
@@ -368,6 +404,7 @@ export function bridgeRefusedFee({
   symbol,
   label,
   depositFee,
+  landing,
 }: {
   refused: { amount: bigint; fee: bigint } | undefined
   typed: bigint | undefined
@@ -381,11 +418,21 @@ export function bridgeRefusedFee({
   rate?: BridgeInQuote
   symbol: string
   label?: string
-  /** The deposit fee, decimal in the landing coin, a dollar coin. */
+  /** The deposit fee, decimal in the landing coin. */
   depositFee: string
+  /** The landing coin's symbol, where it counts in its own units, such as ETH. */
+  landing?: string
 }): string | undefined {
   if (!refused || !typed || refused.amount === 0n) return undefined
   const share = (atomic: bigint) => (atomic * refused.fee) / refused.amount
+  if (landing) {
+    const landed = exactOutput
+      ? share(output ?? typed)
+      : rate && bridgeLandedValue(rate, share(typed))
+    return landed === undefined
+      ? coinFigure(share(typed), inDecimals, symbol, label)
+      : coinFigure(landed + parseUnits(depositFee, outDecimals), outDecimals, landing)
+  }
   const whole = (usd: string) => usdFigure(addDollars(usd, depositFee))
   if (exactOutput) return whole(formatUnits(share(output ?? typed), outDecimals))
   if (dollars) return whole(formatUnits(share(typed), inDecimals))

@@ -27,8 +27,11 @@ export interface DepositLanding {
 export interface DepositAsk {
   /** Base units of the landing token. */
   landedAtomic: bigint
-  /** What leaves the user's wallet, fees included, in the coin sent: the published limit counts it. */
-  gross: { atomic: bigint; decimals: number; valuation?: UsdValuation }
+  /**
+   * What leaves the user's wallet, fees included, in the coin sent: the published limit counts it.
+   * Unset where no published limit applies, as for an investing asset, which only the portal caps.
+   */
+  gross?: { atomic: bigint; decimals: number; valuation?: UsdValuation }
 }
 
 export type DepositProblem = "minimum" | "public" | "protocol" | "valuation"
@@ -56,7 +59,9 @@ export function admitDeposit(landing: DepositLanding, ask: DepositAsk): DepositA
     creditAtomic === undefined
       ? { status: "unknown" }
       : { status: "known", atomic: creditAtomic, token: token.settlesIn, decimals: token.decimals }
-  const publicLimit = checkPublicLimit(gross.atomic, gross.decimals, gross.valuation)
+  const publicLimit = gross
+    ? checkPublicLimit(gross.atomic, gross.decimals, gross.valuation)
+    : "within"
   const problem =
     publicLimit === "valuation-unavailable"
       ? "valuation"
@@ -68,9 +73,9 @@ export function admitDeposit(landing: DepositLanding, ask: DepositAsk): DepositA
       ? "minimum"
       : undefined
   // The published limit in landing units, at this ask's own ratio of what lands to what is sent.
-  const limit = publicLimitAtomic(gross.decimals, gross.valuation)
+  const limit = gross && publicLimitAtomic(gross.decimals, gross.valuation)
   const byPublic =
-    limit === undefined
+    !gross || limit === undefined
       ? undefined
       : gross.atomic === landed
       ? limit
@@ -79,8 +84,11 @@ export function admitDeposit(landing: DepositLanding, ask: DepositAsk): DepositA
       : undefined
   const byCap =
     creditAtomic !== undefined && txAmountCap !== undefined ? txAmountCap + fee : undefined
-  const maxLandedAtomic =
-    byPublic !== undefined && byCap !== undefined && byCap < byPublic ? byCap : byPublic
+  const maxLandedAtomic = !gross
+    ? byCap
+    : byPublic !== undefined && byCap !== undefined && byCap < byPublic
+    ? byCap
+    : byPublic
   return {
     ...(creditAtomic !== undefined && { creditAtomic }),
     required,

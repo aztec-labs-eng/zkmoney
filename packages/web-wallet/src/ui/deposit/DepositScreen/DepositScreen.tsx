@@ -27,7 +27,10 @@ import pausedCopy from "@obsidion/wallet-features/registration/registrationPause
 import { useUserFlowActive } from "@obsidion/wallet-features/flows/operations/useOperations"
 import errorWords from "@obsidion/wallet-features/errorCatalog.copy"
 import { useAnalytics } from "../../../lib/analytics"
-import type { InvestCoin } from "@obsidion/wallet-features/flows/deposit/investDeposit"
+import {
+  selectInvestBridgeLandings,
+  type InvestCoin,
+} from "@obsidion/wallet-features/flows/deposit/investDeposit"
 import { useInvestCoins } from "@obsidion/wallet-features/flows/deposit/useInvestCoins"
 import { InvestDepositSheet } from "../InvestDepositSheet/InvestDepositSheet"
 import { useBack, writeClipboard } from "../../parts/hooks"
@@ -350,6 +353,7 @@ function DepositScreenBody({
   )
   const coins = tokens.offered
   const investCoins = useInvestCoins(session, tokens, coins, owed || claiming)
+  const investLandings = selectInvestBridgeLandings(tokens, investCoins)
   const settlement = settlementOf(tokens, token)
   const flow = screen.picking
   const closeFlow = () => (onClose ? onClose() : steps.pick("closed"))
@@ -999,6 +1003,7 @@ function DepositScreenBody({
         l1ChainId={l1ChainId}
         l1ChainName={chainName}
         coins={coins}
+        invested={investLandings}
         carried={carried}
         onCarry={steps.carry}
         recipient={bridgeRecipient}
@@ -1216,7 +1221,7 @@ function DepositScreenBody({
       token={token}
       onPickToken={steps.pickToken}
       onConnect={bridgeMode || l1.account ? undefined : () => void l1.connect()}
-      routes={canBridge && bridge ? bridgeRoutes(bridge, coins) : []}
+      routes={canBridge && bridge ? bridgeRoutes(bridge, coins, { invested: investLandings }) : []}
       steps={opening?.steps}
       startChainId={opening?.origin?.chainId}
       startSymbol={opening?.origin?.symbol}

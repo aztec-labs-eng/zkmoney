@@ -27,6 +27,7 @@ import {
   shownSipaPhase,
 } from "@obsidion/front-core/headless"
 import { savingsMoveLabel } from "../../savings/savingsMoveLabel"
+import { bridgeInCoinFigure } from "../../deposit/bridgeInView"
 import processingReasonCopy from "../../deposit/processingReason.copy"
 import { WITHDRAWAL_PHASE_COPY } from "../../withdraw/withdrawalPhase"
 import { DEPOSIT_PHASE_COPY } from "../../depositPhase"
@@ -305,10 +306,12 @@ function bridgeInEnded(
   const { record } = about
   const words = copy.bridgeIn
   if (record.status === "filled") {
-    const amount = tokenFigure(
-      formatUnits(BigInt(record.outputAmount), record.outputDecimals),
-      record.outputSymbol,
-    )
+    const amount =
+      bridgeInCoinFigure(record) ??
+      tokenFigure(
+        formatUnits(BigInt(record.outputAmount), record.outputDecimals),
+        record.outputSymbol,
+      )
     return record.pays
       ? {
           title: copy.paymentBridge.filled,
