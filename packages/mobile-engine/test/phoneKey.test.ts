@@ -534,6 +534,17 @@ describe("each account's phone key, in its own slot", () => {
     expect(await phoneKeyFree(undefined, a, ["00"])).toBe(false)
   })
 
+  it("says nothing while the phone can't read the key from before slots", async () => {
+    const a = await phoneKeySlot(first)
+    const host: PhoneKeyHost = {
+      ...phone({}),
+      state: (slot) =>
+        slot ? Promise.resolve({ state: "none" }) : Promise.reject(new Error("no answer")),
+    }
+    expect(await accountPhoneKey(host, a, [OLD])).toBeUndefined()
+    expect(await phoneKeyFree(host, a, [OLD])).toBe(false)
+  })
+
   it("reads the keys a sign-in's master keys may list: their slots', and the one from before slots", async () => {
     const [a, b] = [await phoneKeySlot(first), await phoneKeySlot(second)]
     const host = phone({ [a]: key(A), [b]: key(B), "": key(OLD) })
