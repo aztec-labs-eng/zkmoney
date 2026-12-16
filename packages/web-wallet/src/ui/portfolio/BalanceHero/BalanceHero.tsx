@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react"
+import type { ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import { BalanceHeroCard, type HomeQuickAction } from "@obsidion/web-ds"
 import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
@@ -6,7 +6,6 @@ import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { useOpenDeposit } from "../../registration/useOpenDeposit"
 import { useScreenFlow } from "../../parts/useScreenFlow"
-import { MoveFundsSheet } from "../../savings/MoveFundsSheet/MoveFundsSheet"
 import { useSession } from "../../../session/session"
 import { useDemoMode } from "../../../dev/demoFlag"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
@@ -19,8 +18,8 @@ const splitCents = (text: string) => {
 }
 
 /**
- * The balance hero with the wallet's actions, shared by Accounts and Wallet: Deposit, Request,
- * Send, Move and Withdraw, without Request on a phone.
+ * The balance hero with the wallet's actions, shared by Accounts and Wallet: Deposit, Receive,
+ * Send and Withdraw, without Receive on a phone.
  */
 export function BalanceHero(props: {
   figure: string
@@ -42,7 +41,6 @@ export function BalanceHero(props: {
   ).press
   const openDeposit = useOpenDeposit()
   const phone = usePhoneLayout()
-  const [moving, setMoving] = useState(false)
 
   const actions: HomeQuickAction[] = [
     {
@@ -65,11 +63,6 @@ export function BalanceHero(props: {
       onClick: () => guard("send", () => navigate("/send")),
     },
     {
-      title: copy.actions.move,
-      icon: "arrow-left-right-fill",
-      onClick: () => guard("savings", () => setMoving(true)),
-    },
-    {
       title: copy.actions.withdraw,
       icon: "expand-right-line",
       onClick: () => guard("withdraw", () => navigate("/withdraw")),
@@ -88,7 +81,6 @@ export function BalanceHero(props: {
       >
         {props.children}
       </BalanceHeroCard>
-      {moving && <MoveFundsSheet direction="in" onClose={() => setMoving(false)} />}
     </>
   )
 }

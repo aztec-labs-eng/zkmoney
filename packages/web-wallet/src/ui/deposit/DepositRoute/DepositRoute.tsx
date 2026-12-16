@@ -5,10 +5,9 @@ import { useOpenRegistration } from "@obsidion/wallet-features/flows/registratio
 import { useSession } from "../../../session/session"
 import { Opened } from "../../parts/useScreenFlow"
 import { BootSplash } from "../../shell/PxeBoot/PxeBoot"
-import { DepositScreen } from "../DepositScreen/DepositScreen"
 
 /**
- * The deposit page, which never shows an owed registration: its way in leads where
+ * `/deposit` behind its gate: there is no deposit page, so it opens Home with the deposit where
  * `selectDepositRoute` sends it once the open registration's stage is known.
  */
 export function DepositRoute() {
@@ -16,13 +15,12 @@ export function DepositRoute() {
   const open = useOpenRegistration(session)
   const to = useStore(session.owedRegistration, selectDepositRoute)
   if (open?.record && open.stage === undefined) return <BootSplash inShell />
-  if (to === "/")
-    return (
-      <>
-        <Navigate to="/" replace />
-        <Opened key="deposit-sheet" fire={() => session.page.depositSheet.set(true)} />
-      </>
-    )
-  if (to !== "/deposit") return <Navigate to={to} replace />
-  return <DepositScreen />
+  if (to !== "/" && to !== "modal") return <Navigate to={to} replace />
+  const opened = to === "/" ? session.page.depositSheet : session.page.depositModal
+  return (
+    <>
+      <Navigate to="/" replace />
+      <Opened key="deposit-sheet" fire={() => opened.set(true)} />
+    </>
+  )
 }

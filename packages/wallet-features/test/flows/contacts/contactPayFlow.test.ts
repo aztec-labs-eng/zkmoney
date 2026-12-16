@@ -92,7 +92,7 @@ function world(route: Partial<ContactPayRoute> = {}, over: Partial<ContactPayDep
     },
     navigate: ((to: string | number, options?: { replace?: boolean }) =>
       void went.push(options ? [to, options] : to)) as ContactPayInputs["navigate"],
-    toWallet: () => void went.push("wallet"),
+    toStatus: () => void went.push("wallet"),
   }
   const flow = openContactPayFlow(deps, () => inputs)
   const shown = new AbortController()

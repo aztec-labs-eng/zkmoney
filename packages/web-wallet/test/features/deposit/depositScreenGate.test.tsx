@@ -149,15 +149,13 @@ describe("DepositScreen — claiming gate", () => {
     return { upsert: patch }
   }
 
-  /** `start` opens on the flow's first step, whose picks lead to the method step. */
-  const render = (start = false) =>
+  /** The deposit modal, on the flow's first step, whose picks lead to the method step. */
+  const render = () =>
     act(async () => {
       root.render(
-        <MemoryRouter
-          initialEntries={[{ pathname: "/deposit", state: start ? { startDeposit: true } : null }]}
-        >
+        <MemoryRouter>
           <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
-            <DepositScreen />
+            <DepositScreen over={{ onClose: vi.fn() }} />
           </ScreeningProvider>
         </MemoryRouter>,
       )
@@ -305,13 +303,13 @@ describe("DepositScreen — claiming gate", () => {
     expect(depositAddress).not.toHaveBeenCalled()
   })
 
-  it("keeps /deposit the deposit page with nothing owed", async () => {
+  it("sends /deposit with nothing owed to Home with the deposit modal", async () => {
     localStorage.clear()
     await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     await renderRoute()
 
-    await vi.waitFor(() => expect(container.querySelector(".ww-move-landing")).not.toBeNull())
-    expect(byId("home")).toBeNull()
+    await vi.waitFor(() => expect(byId("home")).not.toBeNull())
+    expect(openedTestSession()!.page.depositModal.get()).toBe(true)
     expect(openedTestSession()!.page.depositSheet.get()).toBe(false)
   })
 
@@ -447,7 +445,7 @@ describe("DepositScreen — claiming gate", () => {
     await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     // A pool hit gives the sheet an address to fund without a derivation.
     depositAddress.mockResolvedValueOnce({ address: "0xp001ed", name: "alice.oxide.eth" })
-    await render(true)
+    await render()
     await openCoin()
 
     const connect = await backToMethod()

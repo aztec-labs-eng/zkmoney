@@ -307,6 +307,7 @@ export function testPage(
     activeSince: memoryStore(performance.timeOrigin),
     signup: createSignupStash(tabStash),
     depositSheet: memoryStore(false),
+    depositModal: memoryStore(false),
     reloadLater: memoryStore(false),
     signInDeps,
     signupFront,

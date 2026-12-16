@@ -557,7 +557,7 @@ function ContactDetail() {
   // The deposit opens over this page too, unless an owed registration sends it elsewhere.
   const deposit = () =>
     guard("deposit", () =>
-      selectDepositRoute(session.owedRegistration.get()) === "/deposit"
+      selectDepositRoute(session.owedRegistration.get()) === "modal"
         ? setDepositing(true)
         : openDeposit(),
     )

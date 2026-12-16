@@ -53,6 +53,7 @@ import { useNotificationsPanelOpen } from "../NotificationsPanel/NotificationsPa
 import { NotificationsBell } from "../NotificationsBell/NotificationsBell"
 import { useStore } from "@obsidion/front-core/react"
 import { useOpenDeposit } from "../../registration/useOpenDeposit"
+import { DepositOver } from "../../deposit/DepositOver/DepositOver"
 import { useDemoMode } from "../../../dev/demoFlag"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { useReceivedRequestCount } from "../../requests/receivedRequestCount"
@@ -100,7 +101,13 @@ export function AppShell({ notice }: { notice?: ReactNode }) {
 function LeaveHold() {
   const { leaving } = useSession()
   const state = useStore(leaving)
-  if (state === "no") return <Outlet />
+  if (state === "no")
+    return (
+      <>
+        <Outlet />
+        <DepositOver />
+      </>
+    )
   if (state !== "stuck") return <BootSplash label={logoutCopy.loggingOut} />
   return (
     <div role="alert" data-testid="leave-stuck" style={BOOT_ERROR_LAYOUT}>

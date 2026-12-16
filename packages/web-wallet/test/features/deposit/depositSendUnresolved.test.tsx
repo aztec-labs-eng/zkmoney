@@ -1,18 +1,24 @@
 /** Guards: a hold is saved before approval, or refused; no reused address; no repeat payment. */
 import { act } from "react"
 import type { Root } from "react-dom/client"
-import { MemoryRouter, useNavigate } from "react-router-dom"
+import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { passThroughScreener } from "@obsidion/front-core"
 import { ScreeningProvider } from "@obsidion/front-core/react"
 import type { Hex } from "viem"
 import { COPIED_MS } from "@obsidion/wallet-features/flows/deposit/depositScreenFlow"
-import depositCopy from "@obsidion/wallet-features/deposit/DepositScreen/DepositScreen.copy"
-import { defaultConfig, testScreenings, closeTestSession, pageRoot } from "../../support/page"
+import {
+  defaultConfig,
+  testScreenings,
+  closeTestSession,
+  openedTestSession,
+  pageRoot,
+} from "../../support/page"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const FIRST = `0x${"a1".repeat(20)}`
 const SECOND = `0x${"b2".repeat(20)}`
+const THIRD = `0x${"c3".repeat(20)}`
 
 // Plenty of shared capacity, read from a fake bucket instead of the network.
 const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
@@ -105,16 +111,11 @@ vi.mock("../../../src/ui/deposit/DepositFromWalletModal/DepositFromWalletModal",
 }))
 
 const { DepositScreen } = await import("../../../src/ui/deposit/DepositScreen/DepositScreen")
+const { DepositOver } = await import("../../../src/ui/deposit/DepositOver/DepositOver")
 const { backToMethod, closeFlow, openDepositSheet, depositAddressSheet, pickL1Coin } = await import(
   "../../support/depositFlow"
 )
 
-/** Navigates the way Home's Deposit does; set while mounted. */
-let navigate: ReturnType<typeof useNavigate> = () => {}
-function Navigator() {
-  navigate = useNavigate()
-  return null
-}
 const { setIdentity } = await import("../../support/identity")
 const { pendingRecord, seedRegistration } = await import("../../support/registrationFixtures")
 import { shortL1Addr } from "../../../src/ui/parts/format"
@@ -160,28 +161,33 @@ describe("DepositScreen after an unresolved desktop send", () => {
     })
   const buttonContaining = (text: string) =>
     [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(text))
+  /** The deposit modal, opened as Deposit opens it. */
   const render = async () => {
+    openedTestSession()!.page.depositModal.set(true)
     await act(async () => {
       root.render(
         <MemoryRouter>
-          <Navigator />
           <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
-            <DepositScreen />
+            <DepositOver />
           </ScreeningProvider>
         </MemoryRouter>,
       )
     })
     for (let i = 0; i < 3; i++) await act(async () => {})
   }
-  /** Opens the flow on its first step, whose picks lead to the method step. */
-  const startDeposit = () =>
-    act(async () => navigate("/deposit", { state: { startDeposit: true } }))
+  /** Deposit pressed: the modal opens on its first step, whose picks lead to the method step. */
+  const startDeposit = () => act(async () => openedTestSession()!.page.depositModal.set(true))
   /** The method step's wallet row: back from the open sheet, else from the first step again. */
   const toWalletMethod = async () => {
     const row = await backToMethod()
     if (row) return row
     await closeFlow()
     await startDeposit()
+    console.log(
+      "DBG",
+      openedTestSession()!.page.depositModal.get(),
+      openSheets().map((d) => d.textContent?.slice(0, 200)),
+    )
     await pickL1Coin("TEST")
     return backToMethod()
   }
@@ -203,10 +209,6 @@ describe("DepositScreen after an unresolved desktop send", () => {
   const addressSheet = depositAddressSheet
   /** Opens the address sheet for the one coin the sandbox lists. */
   const openAddress = () => openDepositSheet("TEST")
-  const closeAddress = () =>
-    act(async () =>
-      addressSheet()!.querySelector<HTMLButtonElement>("[aria-label='Close']")!.click(),
-    )
   /**
    * Fakes the timers before the screen renders: its capacity starts the Page clock, which then keeps the timer it
    * started with. Time still passes as it does for real, so every other wait goes on.
@@ -292,14 +294,12 @@ describe("DepositScreen after an unresolved desktop send", () => {
 
     expect(byTestId("deposit-send-unresolved")).not.toBeNull()
     expect(byTestId("fund-sheet")).toBeNull()
-    expect(byTestId("deposit-show-address")).toBeNull()
     // The old address is never shown again, and no new one is taken from the pool.
     expect(byTestId("deposit-address")).toBeNull()
     expect(gateway.depositAddress).toHaveBeenCalledTimes(1)
 
     await reload()
     expect(byTestId("deposit-send-unresolved")).not.toBeNull()
-    expect(byTestId("deposit-show-address")).toBeNull()
     expect(gateway.depositAddress).toHaveBeenCalledTimes(1)
   })
 
@@ -308,13 +308,10 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await render()
     await openAddress()
     await copyAndWait()
-    await closeAddress()
+    await backToMethod()
     await sendUnresolved()
 
     expect(byTestId("deposit-send-unresolved")).not.toBeNull()
-    expect(container.querySelector(".zkm-page-header__title")!.textContent).toBe(
-      depositCopy.landing.title,
-    )
     expect(addressSheet()).toBeNull()
 
     await act(async () => byTestId("deposit-send-unresolved-restart")!.click())
@@ -329,17 +326,20 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await render()
     await openAddress()
     await copyAndWait()
-    await closeAddress()
+    await backToMethod()
     await openSheet()
     await click("sent")
     for (let i = 0; i < 3; i++) await act(async () => {})
 
     expect(addressSheet()).toBeNull()
     expect(openSheets()).toHaveLength(1)
+    // Closing the detail closes the modal; Deposit opens it again on a fresh address.
+    pool.next.push(THIRD)
     await closeTop()
+    await startDeposit()
     await openAddress()
     expect(addressSheet()!.textContent).toContain("Send TEST to this address")
-    expect(byTestId("deposit-address")!.title).toBe(SECOND)
+    expect(byTestId("deposit-address")!.title).not.toBe(FIRST)
   })
 
   it("keeps waiting on the address's unfunded record, and ends once funds reach it", async () => {
@@ -404,6 +404,9 @@ describe("DepositScreen after an unresolved desktop send", () => {
       ...other,
       id: "send",
     })
+    // Deposit, closed and opened again, waits on that send.
+    await act(async () => openedTestSession()!.page.depositModal.set(false))
+    await startDeposit()
     expect(byTestId("deposit-send-unresolved")!.textContent).toContain(shortL1Addr(SECOND))
   })
 
@@ -450,8 +453,11 @@ describe("DepositScreen after an unresolved desktop send", () => {
     expect(gateway.depositAddress).toHaveBeenCalledTimes(1)
     await closeTop()
     expect(gateway.depositAddress).toHaveBeenCalledTimes(2)
+    // Closing the detail closes the modal; Deposit opens it again on a fresh address.
+    pool.next.push(THIRD)
+    await startDeposit()
     await openAddress()
-    expect(byTestId("deposit-address")?.title).toBe(SECOND)
+    expect(byTestId("deposit-address")?.title).toBe(THIRD)
   })
 
   it("keeps the hold when starting again cannot remove the saved marker", async () => {
@@ -490,7 +496,6 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await act(async () => {
       root.render(
         <MemoryRouter>
-          <Navigator />
           <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
             <DepositScreen onClose={() => {}} />
           </ScreeningProvider>

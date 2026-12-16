@@ -84,17 +84,20 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
 
   const parsed = parseAmount(amount)
   const toWallet = useToWallet()
-  const flow = useScreenFlow(
-    { amount, note, outcome, navigate, toWallet: () => toWallet(true) },
-    (latest) =>
-      openContactPayFlow(
-        contactPayFlowDeps(
-          session,
-          { ...routerState, mode, idOrTag: idOrTag ?? "" },
-          resolveAssetConstants(session.network).DAI,
-        ),
-        latest,
+  const fromChat = routerState?.from === "detail"
+  const toStatus = () =>
+    fromChat
+      ? navigate(`/contacts/${encodeURIComponent(idOrTag ?? "")}`, { replace: true })
+      : toWallet(true)
+  const flow = useScreenFlow({ amount, note, outcome, navigate, toStatus }, (latest) =>
+    openContactPayFlow(
+      contactPayFlowDeps(
+        session,
+        { ...routerState, mode, idOrTag: idOrTag ?? "" },
+        resolveAssetConstants(session.network).DAI,
       ),
+      latest,
+    ),
   )
   const s = useStore(flow.state)
   const { entry, lookupFailure, phase, refused } = s

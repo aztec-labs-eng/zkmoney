@@ -1,4 +1,4 @@
-import { HostedFrame } from "../../parts/Modal"
+import { HostedFrame, ModalSteps } from "../../parts/Modal"
 import flowStyles from "../../parts/flow/flow.module.css"
 import { useStepDir } from "../../parts/flow/useFlowSteps"
 import type { ReactNode } from "react"
@@ -1280,15 +1280,18 @@ export function OnboardingScreen({
       {!draftTag && !routeHandle && verifying && (
         <VerifyPastUserModal claim={claimName} onChoose={() => flow.picking(true)} />
       )}
+      {/* On the page's overlay, so the pick slides on into the passkey sheet. */}
       {s.pickingName && !verifying && (
-        <OwnTagSheet
-          free={pastUserPickFree(pastUserVerified)}
-          submitLabel={copy.continue}
-          onVerify={() => pastUser.setOpen(true)}
-          onClose={() => flow.picking(false)}
-          onPick={flow.chooseOwnTag}
-          onLogIn={flow.logIn}
-        />
+        <ModalSteps hosted label={copy.sheetLabel} className={flowStyles.stepped}>
+          <OwnTagSheet
+            free={pastUserPickFree(pastUserVerified)}
+            submitLabel={copy.continue}
+            onVerify={() => pastUser.setOpen(true)}
+            onClose={() => flow.picking(false)}
+            onPick={flow.chooseOwnTag}
+            onLogIn={flow.logIn}
+          />
+        </ModalSteps>
       )}
       {draftTag ? (
         <ActivationDraft

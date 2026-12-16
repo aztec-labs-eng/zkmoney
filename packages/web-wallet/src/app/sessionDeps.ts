@@ -179,6 +179,8 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   signup: SignupStash
   /** Home's deposit sheet is asked for: the page's overlay waits on it until the sheet mounts. */
   depositSheet: Store<boolean>
+  /** Deposit was pressed with nothing owed: its modal shows over the page that is showing. */
+  depositModal: Store<boolean>
   /** Later was chosen on the Reload prompt: no screen shows it again until the page reloads. */
   reloadLater: Store<boolean>
   /** What a sign-in takes of the session it starts in. */
@@ -416,6 +418,7 @@ export function openPage(
     auth,
     signup: createSignupStash(tabStash),
     depositSheet: memoryStore(false),
+    depositModal: memoryStore(false),
     reloadLater: memoryStore(false),
     signInDeps,
     signupFront,

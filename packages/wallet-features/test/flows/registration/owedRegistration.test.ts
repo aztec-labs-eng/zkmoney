@@ -118,7 +118,7 @@ describe("selectDepositRoute", () => {
       { record: open, needsCheck: true },
       "/claim/alice",
     ],
-    ["the deposit page with nothing owed", null, "/deposit"],
+    ["the deposit modal with nothing owed", null, "modal"],
   ] as const)("leads to %s", (_, owed, to) => {
     expect(selectDepositRoute(owed)).toBe(to)
   })
