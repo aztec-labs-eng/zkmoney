@@ -1,6 +1,14 @@
 import { parseUnits } from "viem"
-import type { ArrivalGrid, AssetPrice, FeedItem } from "@obsidion/front-core/headless"
+import type {
+  ArrivalGrid,
+  AssetPrice,
+  FeedItem,
+  MoveItem,
+  SavingsMoveEta,
+} from "@obsidion/front-core/headless"
+import { usdAtomicFloor } from "../../format"
 import { arrivalAhead, depositUnits, rescale } from "./investAsset"
+import { orderStatus, tradeSide } from "./investTrade"
 import { unitsUsd } from "./investView"
 
 /** The most decimals an activity amount shows, and the fewest. */
@@ -13,22 +21,33 @@ const MINUS = "\u2212"
 /** One row of an investing asset's activity, as its page lists it. */
 export interface AssetActivityRow {
   item: FeedItem
-  kind: "deposit" | "withdraw"
-  /** `pending` while it runs, `done` once it landed, `failed` once it stopped. */
-  status: "pending" | "done" | "failed"
+  kind: "deposit" | "withdraw" | "buy" | "sell"
+  /**
+   * `pending` while it runs, `done` once it landed, `failed` once it stopped. `unrun`: an order the
+   * relayer gave up on, whose money its detail sends to an Ethereum address.
+   */
+  status: "pending" | "unrun" | "done" | "failed"
   /** When it started, ms epoch. */
   ts: number
   /**
-   * While a deposit runs: when it should arrive, ms epoch, or undefined to say only that it is
-   * coming. Absent once it ends, and on a withdrawal.
+   * While a deposit or an order runs: when it should arrive, ms epoch, or undefined to say only
+   * that it is coming. Absent once it ends, and on a withdrawal.
    */
   arriving?: { at: number | undefined }
-  /** `+` for a deposit, U+2212 for a withdrawal. */
+  /** `+` for what comes in, a deposit or a buy; U+2212 for what leaves. */
   sign: "+" | typeof MINUS
-  /** The units it moves, at two to four decimals, floored: `0.50`. */
-  figure: string
-  /** The amount's worth in dollars; undefined while the price is unread. */
+  /**
+   * The units it moves, at two to four decimals, floored: `0.50`. Undefined on a buy whose quote
+   * and deposit are both unread.
+   */
+  figure: string | undefined
+  /**
+   * Its worth in dollars: what an order traded, else the amount at the price. Undefined while that
+   * is unread.
+   */
   usd: string | undefined
+  /** Which figure a running order takes from its quote: what a buy lands, or what a sale does. */
+  estimate?: "figure" | "usd"
 }
 
 /** `0.5` as `0.50`, `0.029091` as `0.029`: floored to four decimals, at least two shown. */
@@ -80,9 +99,50 @@ function rowOf(
   return undefined
 }
 
+const ORDER_ROW_STATUS = {
+  open: "pending",
+  unrun: "unrun",
+  done: "done",
+  recovered: "failed",
+  failed: "failed",
+  stranded: "failed",
+} as const
+
 /**
- * An investing asset's activity rows from the feed `items` that move it, those still running first,
- * then the newest; at most `limit`.
+ * A trade's row. A buy brings the asset in for the dollars it burned, and a sale burns the asset for
+ * dollars: what lands is the deposit, or the quote until the route has run.
+ */
+function orderRow(
+  item: MoveItem,
+  decimals: number,
+  eta: SavingsMoveEta | undefined,
+  now: number,
+): AssetActivityRow {
+  const { move } = item
+  const side = tradeSide(move.direction)
+  const status = ORDER_ROW_STATUS[orderStatus(move, item.state)]
+  const landed = move.deposit?.amount ?? move.quote?.conversionOut
+  const quoted = move.deposit === undefined && landed !== undefined && status === "pending"
+  const units = side === "buy" ? landed : move.amount
+  const dollars = side === "buy" ? move.amount : landed
+  return {
+    item,
+    kind: side,
+    status,
+    ts: item.ts,
+    ...(status === "pending"
+      ? { arriving: { at: eta === undefined ? undefined : now + eta.seconds * 1000 } }
+      : {}),
+    sign: side === "buy" ? "+" : MINUS,
+    figure: units === undefined ? undefined : activityFigure(units, decimals),
+    usd: dollars === undefined ? undefined : usdAtomicFloor(dollars),
+    ...(quoted ? { estimate: side === "buy" ? ("figure" as const) : ("usd" as const) } : {}),
+  }
+}
+
+/**
+ * An investing asset's activity rows from the feed `items` that move it, those still running or
+ * waiting on its owner first, then the newest; at most `limit`. `orderEta` times a running order.
  */
 export function selectAssetActivity({
   items,
@@ -91,6 +151,7 @@ export function selectAssetActivity({
   grid,
   now,
   limit,
+  orderEta,
 }: {
   items: readonly FeedItem[]
   asset: { decimals: number }
@@ -98,8 +159,11 @@ export function selectAssetActivity({
   grid: ArrivalGrid | undefined
   now: number
   limit: number
+  orderEta: (item: MoveItem) => SavingsMoveEta | undefined
 }): AssetActivityRow[] {
   const rows = items.flatMap((item): AssetActivityRow[] => {
+    if (item.kind === "move")
+      return item.trade ? [orderRow(item, asset.decimals, orderEta(item), now)] : []
     const row = rowOf(item, asset.decimals)
     if (!row) return []
     const { kind, status, units, since } = row
@@ -118,6 +182,7 @@ export function selectAssetActivity({
       },
     ]
   })
-  const running = (row: AssetActivityRow) => (row.status === "pending" ? 0 : 1)
+  const running = (row: AssetActivityRow) =>
+    row.status === "pending" || row.status === "unrun" ? 0 : 1
   return rows.sort((a, b) => running(a) - running(b) || b.ts - a.ts).slice(0, limit)
 }

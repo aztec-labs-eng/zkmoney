@@ -145,6 +145,12 @@ const ORDER_STATUS = {
   stranded: "stranded",
 } as const satisfies Record<string, InvestOrderStatus>
 
+/** Where the order of `move` stands. */
+export function orderStatus(move: Pick<MoveRecord, "phase">, state: MoveState): InvestOrderStatus {
+  const kind = savingsMoveStatus(move, state)?.kind
+  return kind === undefined ? "done" : ORDER_STATUS[kind]
+}
+
 /**
  * One order's row. A buy lands the asset for dollars, and a sale dollars for the asset: until the
  * route has run the row estimates what it lands from the quote, then what the deposit landed. An
@@ -163,8 +169,7 @@ export function investOrderRow({
   const units = (amount: bigint) => assetFigure(amount, asset.decimals, asset.symbol)
   const figure = side === "buy" ? units : usdAtomicFloor
   const burned = side === "buy" ? usdAtomicFloor(move.amount) : units(move.amount)
-  const kind = savingsMoveStatus(move, state)?.kind
-  const status: InvestOrderStatus = kind === undefined ? "done" : ORDER_STATUS[kind]
+  const status = orderStatus(move, state)
   const deposited = move.deposit?.amount
   const quoted = move.quote?.conversionOut
   const landing = status === "done" || status === "open"

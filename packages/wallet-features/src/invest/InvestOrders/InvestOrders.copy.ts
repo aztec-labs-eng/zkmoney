@@ -1,6 +1,5 @@
 // Proposed copy, pending review.
 export default {
-  list: "Orders",
   open: { buy: "Buying {symbol}", sell: "Selling {symbol}" },
   done: { buy: "Bought {symbol}", sell: "Sold {symbol}" },
   undone: { buy: "{symbol} not bought", sell: "{symbol} not sold" },

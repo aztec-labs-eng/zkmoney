@@ -37,6 +37,28 @@ const withdrawal = (id: string, ts: number, phase = "done", raw: string | undefi
     },
   } as unknown as FeedItem)
 
+/** A trade: `in` buys $100 of ETH, `out` sells 0.05 ETH, quoted at 0.029 ETH and $170. */
+const order = (id: string, ts: number, direction: "in" | "out", state: object, deposit?: bigint) =>
+  ({
+    id,
+    ts,
+    kind: "move",
+    trade: true,
+    pending: true,
+    state,
+    move: {
+      phase: deposit === undefined ? "burned" : "claimed",
+      direction,
+      amount: direction === "in" ? 100n * E18 : E18 / 20n,
+      quote: { conversionOut: direction === "in" ? 29_100_000_000_000_000n : 170n * E18 },
+      ...(deposit === undefined ? {} : { deposit: { amount: deposit } }),
+      startTime: ts,
+    },
+  } as unknown as FeedItem)
+
+/** A running order's remaining time. */
+const ETA = { seconds: 900, remaining: true }
+
 const rows = (items: FeedItem[], over: { now?: number; price?: AssetPrice } = {}) =>
   selectAssetActivity({
     items,
@@ -45,6 +67,7 @@ const rows = (items: FeedItem[], over: { now?: number; price?: AssetPrice } = {}
     grid: GRID,
     now: over.now ?? SINCE,
     limit: 3,
+    orderEta: () => ETA,
   })
 
 describe("activityFigure", () => {
@@ -111,5 +134,52 @@ describe("selectAssetActivity", () => {
     const list = rows([deposit("d", SINCE, false), other], { price: undefined })
     expect(list).toHaveLength(1)
     expect(list[0]?.usd).toBeUndefined()
+  })
+
+  it("estimates a running buy's ETH from its quote, arriving after its time", () => {
+    const [row] = rows([order("buy", SINCE, "in", { kind: "pending" })])
+    expect(row).toMatchObject({
+      kind: "buy",
+      status: "pending",
+      arriving: { at: SINCE + ETA.seconds * 1000 },
+      sign: "+",
+      figure: "0.0291",
+      usd: "$100.00",
+      estimate: "figure",
+    })
+  })
+
+  it("estimates what a running sale lands in dollars, its ETH exact", () => {
+    const [row] = rows([order("sell", SINCE, "out", { kind: "pending" })])
+    expect(row).toMatchObject({ kind: "sell", sign: "\u2212", figure: "0.05", estimate: "usd" })
+    expect(row?.usd).toBe("$170.00")
+  })
+
+  it("reads a finished order from its deposit, with no estimate", () => {
+    const [row] = rows([order("buy", SINCE, "in", { kind: "done" }, 3n * 10n ** 16n)])
+    expect(row).toMatchObject({ kind: "buy", status: "done", figure: "0.03" })
+    expect(row?.arriving).toBeUndefined()
+    expect(row?.estimate).toBeUndefined()
+  })
+
+  it("lists a sale that hasn't run with what runs, ahead of finished rows, once", () => {
+    const dropped = { kind: "delayed", reason: "relayerDropped", dropped: true }
+    const list = rows([
+      deposit("old", SINCE - 1_000, false),
+      order("unrun", SINCE - 50_000, "out", dropped),
+      order("running", SINCE - 9_000, "in", { kind: "pending" }),
+      order("failed", SINCE - 2_000, "in", { kind: "failed" }),
+    ])
+    expect(list.map((r) => [r.item.id, r.status])).toEqual([
+      ["running", "pending"],
+      ["unrun", "unrun"],
+      ["old", "done"],
+    ])
+    expect(list[1]?.arriving).toBeUndefined()
+  })
+
+  it("leaves a Savings move out", () => {
+    const savings = { ...order("s", SINCE, "in", { kind: "done" }), trade: undefined } as FeedItem
+    expect(rows([savings])).toEqual([])
   })
 })

@@ -3,13 +3,28 @@
   "bootstrap": "/invest/eth?demo=fresh&flowFixture=success&savingsFixture=funded&investFixture=trade",
   "path": "/invest/eth?demo=fresh&flowFixture=success&savingsFixture=funded&investFixture=trade",
   "ready": {
-    "testId": "invest-orders"
+    "testId": "asset-activity"
   },
   "steps": [
     {
       "action": "screenshot",
       "file": "ether-trade.png",
-      "state": "The Ether page with Buy and Sell beside Deposit and Withdraw, and its orders"
+      "state": "The Ether page with Buy and Sell beside Deposit and Withdraw, and its orders in Activity"
+    },
+    {
+      "action": "reachable",
+      "testId": "asset-activity"
+    },
+    {
+      "action": "screenshot",
+      "file": "invest-orders.png",
+      "state": "The Ether page's Activity: a buy on its way, a sale that hasn't run and a finished buy, in one list"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Sell, Hasn't run yet",
+      "exact": true
     },
     {
       "action": "reachable",
@@ -19,8 +34,14 @@
     },
     {
       "action": "screenshot",
-      "file": "invest-orders.png",
-      "state": "The Ether page's orders: one running, one that has not run"
+      "file": "sell-unrun-detail.png",
+      "state": "The sale that hasn't run, its detail offering Send to Ethereum"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Close",
+      "exact": true
     },
     {
       "action": "reachable",
