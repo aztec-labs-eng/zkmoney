@@ -2,7 +2,10 @@ import { createPace } from "@obsidion/core/cadence"
 import { WalletError } from "@obsidion/core/errors"
 import type { HoldingWords } from "@obsidion/config-client"
 import {
+  createSavingsTerms,
+  memoryBackend,
   memoryStore,
+  openDatabase,
   queries,
   type MoveQuote,
   type MoveRecord,
@@ -116,6 +119,7 @@ function world({
     movePrice: movePrices(query, { moveQuote, vaultSwapQuote: null }),
     moveQuote,
     moveCommands: { ready: () => Promise.resolve(moves) },
+    savingsTerms: createSavingsTerms({ db: openDatabase(memoryBackend()) }),
     withdrawals: {
       get: (id: string) => Promise.resolve(id === "burn-1" ? { l2TxHash: "0xb1" } : undefined),
     },
@@ -340,5 +344,16 @@ describe("moveSavings", () => {
     moves.add.mockRejectedValueOnce(new WalletError("move.quoteChanged"))
     await expect(moveSavings(session, ADD)).rejects.toMatchObject({ code: "move.quoteChanged" })
     expect((await quoteSavingsMove(session, IN)).price?.fee).toEqual(usd(ONE / 2n))
+  })
+
+  it("remembers a vault's terms once a move into it is confirmed, for that vault only", async () => {
+    const { session } = world({ steak: 10n * ONE })
+    const accepted = async (ask: SavingsMoveAsk) =>
+      (await quoteSavingsMove(session, ask)).vault?.termsAccepted
+    expect(await accepted(IN)).toBeUndefined()
+
+    await moveSavings(session, ADD)
+    expect(await accepted(IN)).toBe(true)
+    expect(await accepted({ ...IN, holding: STEAK })).toBeUndefined()
   })
 })
