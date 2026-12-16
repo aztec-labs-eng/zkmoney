@@ -44,8 +44,8 @@ const failed = (failure: EngineFailure | undefined) =>
   failure && failure.code !== "aborted" ? failure : undefined
 
 /**
- * A claim the node may hold. Wallet's notice carries it from the passkey's answer on, so the sheet
- * shows it only on its way there, or failed, after Try again.
+ * A claim the node may hold. The payment notice carries it from the passkey's answer on, so the
+ * sheet shows it only on its way there, or failed, after Try again.
  */
 const sentClaim = (payment: EnginePayment | undefined): ClaimStep =>
   payment?.kind === "claimPaylink" && payment.step === "failed"

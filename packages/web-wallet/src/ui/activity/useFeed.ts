@@ -17,6 +17,7 @@ import {
   useHoldingPrices,
   useSavingsTokens,
 } from "@obsidion/wallet-features/flows/savings/useSavings"
+import { useInvestTokens } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { useContactDirectory } from "../../session/contacts"
 import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
 import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
@@ -61,7 +62,9 @@ export function useFeed({
   const holdingPrices = useHoldingPrices(session)
   // Pending until the deployment's holdings are read.
   const savingsTokens = useSavingsTokens(session)
-  const savingsUnknown = savingsTokens === undefined
+  const investTokens = useInvestTokens(session)
+  // A deposit is placed once both are read: an investing asset's must never count as dollars.
+  const savingsUnknown = savingsTokens === undefined || investTokens === undefined
   const rotations = rotationView(session)
   const oneKeyAccount = useStore(rotations, (set) => oneKeyToRead(set.records, address))
   const oneKey = useStore(oneKeyAccount ? session.oneKeyBalances(oneKeyAccount) : UNREAD, (state) =>
@@ -95,6 +98,7 @@ export function useFeed({
       balanceReadAt: { main: mainReadAt, holdings: sharesReadAt },
       holdingPrices,
       savingsTokens,
+      investTokens,
       savingsUnknown,
       oldVersions: { main: oldMain, savings: oldSavings },
       backupMove: { main: moveMain, shares: moveShares },
@@ -115,6 +119,7 @@ export function useFeed({
     sharesReadAt,
     holdingPrices,
     savingsTokens,
+    investTokens,
     savingsUnknown,
     oldMain,
     oldSavings,

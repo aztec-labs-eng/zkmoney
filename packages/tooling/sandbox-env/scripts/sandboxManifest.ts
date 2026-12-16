@@ -161,6 +161,8 @@ interface SandboxDeploymentMeta {
   accountServiceUrl: string
   fpcBeneficiary: string
   fpcBeneficiarySalt: string
+  /** What a withdrawal's protocol fee pays: the manifest's `fees.jar`. */
+  feeJar: string
   frozenNotesRefundVkSha256?: string
   frozenDepositsRefundVkSha256?: string
   unprocessedDepositRefundVkSha256?: string
@@ -208,7 +210,8 @@ function stablecoinContracts(bridge: SandboxBridgeOutputs): Record<string, strin
   }
 }
 
-const bridgeId = (key: string, label: string): string => `brg-${key}-${label}`
+/** The ID of the bridge on row `key` of the deployment `label`. */
+export const bridgeId = (key: string, label: string): string => `brg-${key}-${label}`
 
 const feeTokenBridgeOf = (outputs: OxideSandboxOutputs): SandboxBridgeOutputs => ({
   key: outputs.bridgeKey,
@@ -293,6 +296,7 @@ export function sandboxDeployment(
       : {}),
     forwardingTable: outputs.forwardingTable,
     feeToken: outputs.feeToken,
+    fees: { jar: meta.feeJar },
     nameRegistry: outputs.registry,
     accountMetadataRegistry: outputs.accountMetadataRegistry,
     ...optional("registrationController", outputs.registrationController),
@@ -315,6 +319,7 @@ export function sandboxDeployment(
     accountServiceUrl: meta.accountServiceUrl,
     bridges: bridges.map((bridge) => ({
       portal: bridge.portal,
+      key: bridge.key,
       bridgeId: bridgeId(bridge.key, label),
       deployedAtBlock: bridge.deployedAtBlock ?? meta.deployedAtBlock,
       token: bridge.token,
