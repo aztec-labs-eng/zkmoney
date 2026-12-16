@@ -2,6 +2,7 @@ import {
   depositArrivalSeconds,
   depositSettlesIn,
   isSettledSipaPhase,
+  isUnfundedSipaDeposit,
   type ArrivalGrid,
   type FeedItem,
   type InvestLineFigures,
@@ -49,7 +50,10 @@ export const depositUnits = (
   decimals: number,
 ): bigint => rescale(BigInt(amountAtomic), tokenDecimals ?? decimals, decimals)
 
-/** The deposits still on their way that settle in `asset`; undefined when none is. */
+/**
+ * The deposits still on their way that settle in `asset`; undefined when none is. A deposit waiting
+ * on its owner's recovery, or one whose address was never funded, is not on its way.
+ */
 export function selectArriving(
   records: readonly SipaDeposit[],
   asset: Pick<SpotAsset, "held" | "decimals">,
@@ -57,7 +61,8 @@ export function selectArriving(
   let units = 0n
   let since = Infinity
   for (const record of records) {
-    if (isSettledSipaPhase(record.phase)) continue
+    if (isSettledSipaPhase(record.phase) || record.phase === "recoverable") continue
+    if (isUnfundedSipaDeposit(record)) continue
     if (!same(depositSettlesIn(record), asset.held.underlying)) continue
     units += depositUnits(record, asset.decimals)
     since = Math.min(since, record.startTime)

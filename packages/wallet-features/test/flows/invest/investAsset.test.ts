@@ -47,6 +47,21 @@ describe("selectArriving", () => {
       { units: E18, since: SINCE - 5 },
     ],
     ["nothing once a deposit settles", [deposit({ phase: "claimed" })], undefined],
+    [
+      "nothing for an ETH deposit waiting on recovery",
+      [deposit({ phase: "recoverable" })],
+      undefined,
+    ],
+    [
+      "nothing for a WETH deposit waiting on recovery",
+      [deposit({ phase: "recoverable", tokenAddress: WETH })],
+      undefined,
+    ],
+    [
+      "nothing for an address that names a token but was never funded",
+      [deposit({ phase: "broadcast", amountAtomic: "0" })],
+      undefined,
+    ],
     ["nothing for a deposit of another token", [deposit({ rowToken: DAI })], undefined],
   ])("sums %s", (_, records, expected) => {
     expect(selectArriving(records, ETH)).toEqual(expected)
