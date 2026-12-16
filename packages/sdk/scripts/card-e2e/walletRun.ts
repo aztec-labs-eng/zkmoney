@@ -53,14 +53,34 @@ const PG_URL = process.env.PG_URL ?? "postgres://postgres:postgres@127.0.0.1:224
 const NODE = process.env.AZTEC_NODE_URL ?? "http://localhost:22080"
 const TOKEN = 10n ** 18n
 
+// Only plain objects, arrays and primitives. A class instance or a proxy (a viem contract) becomes a tag, so no
+// getter of it runs while the results are written.
+function plain(v: unknown, depth = 0): unknown {
+  if (typeof v === "bigint") return v.toString()
+  if (v === null || typeof v !== "object") return v
+  if (depth > 6) return "<deep>"
+  if (Array.isArray(v)) return v.map((x) => plain(x, depth + 1))
+  if (v instanceof Date) return v.toISOString()
+  if (Object.getPrototypeOf(v) !== Object.prototype) return "<object>"
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plain(x, depth + 1)]))
+}
 const results: { step: string; ok: boolean; s: number; detail?: unknown }[] = []
 const save = () =>
   writeFileSync(RESULTS, JSON.stringify(results, (_k, v) => (typeof v === "bigint" ? v.toString() : v), 2))
-async function step<T>(name: string, fn: () => Promise<T>, critical = true): Promise<T | undefined> {
+// Steps that later steps need. Any other failed step is recorded and the run goes on, so one run shows every failure.
+const CRITICAL = new Set([
+  "deploy pool",
+  "deploy registry and set keys",
+  "deploy the Partner Collateral account",
+  "publish the Vault class",
+  "apply through the wallet: bind the card auth key, then the application",
+  "create and fund the Vault (400 tokens), register it, and issue the card",
+])
+async function step<T>(name: string, fn: () => Promise<T>, critical = CRITICAL.has(name)): Promise<T | undefined> {
   const t = performance.now()
   try {
     const out = await fn()
-    results.push({ step: name, ok: true, s: Math.round(performance.now() - t) / 1000, detail: out })
+    results.push({ step: name, ok: true, s: Math.round(performance.now() - t) / 1000, detail: plain(out) })
     console.log(`STEP ok   ${name} (${((performance.now() - t) / 1000).toFixed(1)} s)`)
     save()
     return out
@@ -113,7 +133,7 @@ try {
     return r.address
   })
   const pcaKeys = await card.l2.pcaKeysOf(Fr.random() as never, Fr.random() as never)
-  const pcaInstance = await card.l2.deployPca(
+  const pcaInstance = await step("deploy the Partner Collateral account", async () => card.l2.deployPca(
     cardMember,
     artifacts,
     {
@@ -123,10 +143,14 @@ try {
       l1Executor: settlement.destination.executor,
       l1UserPayloadHash: new Fr(getUserPayloadHash(settlement.destination.userPayload)) as never,
       pushRound: 100n * TOKEN,
+      // The PCA trusts only Vaults of this class.
+      vaultClassId: await card.l2.vaultClassIdOf(artifacts),
     },
     pcaKeys,
-  )
+  ))
   const pca = (pcaInstance as unknown as { address: never }).address
+  // The Vault's exit signal is public state, so the Vault class is published once.
+  await step("publish the Vault class", () => card.l2.publishVaultClass(operator.wallet as never, operator.account, artifacts))
   await user.wallet.registerContract(pcaInstance as never, artifacts.pca)
   const vaultConfig = { token: pool.token, pca, registry: registry as never, unitsPerCent: card.l2.UNITS_PER_CENT }
   const l2 = new card.runtime.AztecL2({ card: cardMember, artifacts, vaultConfig: vaultConfig as never, pca, push: settlement.destination, finalTip: "proven" })
@@ -208,6 +232,14 @@ try {
     addCardCosigned: (vault, p) =>
       tx(sendFrom(vc(vault).addCardCosigned(p.cardId, BigInt(p.nonce), p.expiry, { r: BigInt(p.signature.r), s: BigInt(p.signature.s) }, p.replacedCardId ?? undefined), vault)),
     setCaps: (vault, caps) => tx(sendFrom(vc(vault).setCaps(caps.perTxnCents, caps.perDayCents), vault)),
+    recoverController: async (vault, nonce) => {
+      const { keys: cardKeys } = await toCard(vault.keys.index)
+      const vault32 = BigInt(vault.instance.address.toString())
+      const controller = BigInt(user.account.toString())
+      const digest = await card.l2.recoverDigest({ vault: vault32, newController: controller, nonce })
+      const sig = card.record.signDigest(digest, cardKeys.recovery.secretKey)
+      return tx(sendFrom(vc(vault).recoverController(user.account as never, nonce, sig), vault))
+    },
     readState: async (vault) => {
       const c = vc(vault)
       const [controller, caps, exit, cards] = await Promise.all([c.controller(), c.caps(), c.exit(), c.cards()])
