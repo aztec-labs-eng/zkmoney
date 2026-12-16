@@ -230,6 +230,7 @@ export async function bootWallet(
       reopen: accounts.reopen,
       drawTag: accounts.drawTag,
       created: accounts.created,
+      phoneKeySlot: accounts.phoneKeySlot,
       sealSecondKey: accounts.sealSecondKey,
       addNote: () => addNote(shared.database),
       noteAdd: (tag) => shared.database.write(async (w) => stageAddNote(w, tag)),

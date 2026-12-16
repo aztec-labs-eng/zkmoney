@@ -329,11 +329,11 @@ internal class EngineHost(activity: Activity) {
         creator.read(text, { activity }, activity.applicationContext)
       }
       // The Keystore may sit in StrongBox, whose calls are slow for the main thread.
-      kind == "phoneKey" -> respond(answer) {
-        withContext(Dispatchers.IO) { PhoneKeyMaker.state(activity.applicationContext) }
+      kind == "phoneKey" && text != null -> respond(answer) {
+        withContext(Dispatchers.IO) { PhoneKeyMaker.state(activity.applicationContext, text) }
       }
-      kind == "makePhoneKey" -> respond(answer) {
-        phoneKeys.make(activity, activity.applicationContext)
+      kind == "makePhoneKey" && text != null -> respond(answer) {
+        phoneKeys.make(activity, activity.applicationContext, text)
       }
       kind == "forgetPhoneKey" -> respond(answer) { phoneKeys.forget(activity.applicationContext) }
       kind == "signPhoneKey" && text != null -> respond(answer) {

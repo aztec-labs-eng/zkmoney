@@ -85,7 +85,7 @@ import type { AccountContacts } from "./contacts"
 import type { AccountDeposits } from "./deposits"
 import type { Lifecycle } from "./lifecycle"
 import { heldPasskey } from "./passkeyCreation"
-import { phoneKeyCreation } from "./phoneKey"
+import { phoneKeyCreation, phoneKeyFree, type AccountPhone } from "./phoneKey"
 import { isPhoneKeyId, passkeyFacts } from "./protection"
 import type { BridgedPayment, BridgedSession } from "./bridged"
 import { openLinkClaims, type ClaimAccount } from "./linkClaim"
@@ -145,6 +145,8 @@ export interface OpenedAccount extends Payments {
   bridged: BridgedSession
   /** What opens it again without its passkey, which the app keeps on the phone. */
   kept: KeptAccount
+  /** The account's phone key on this phone, in the app's phone keys, at the account's slot. */
+  phone?: AccountPhone
   /** `kept` moved to the key set a key's add switched the account to, once the switch is saved. */
   moved: ReadonlyStore<KeptAccount | null>
   /** A key's add moves the balance, which a payment's sponsored note would spend from under it. */
@@ -210,6 +212,8 @@ export interface BootedWallet
   drawTag(): Promise<DrawnTag>
   /** The new account a sign-up's passkey makes, with `second` beside it when the sign-up added one. */
   created(creation: PasskeyCreation, second?: SecondKey): Promise<FoundAccount>
+  /** The phone key slot of the account a sign-up's passkey makes. */
+  phoneKeySlot(creation: PasskeyCreation): Promise<string>
   /** Seals the master key a sign-up's passkey derives to its second key. */
   sealSecondKey(
     creation: PasskeyCreation,
@@ -1014,6 +1018,8 @@ export function createEngine(deps: EngineDeps): Engine {
         creation: PasskeyCreation
         /** The second keys the page offers. */
         phoneKey: boolean
+        /** The new account's phone key slot, while the page offers a phone key. */
+        slot?: string
         backupPasskey: boolean
         /** Seals the account's key to the second key. */
         seal(second: BackupKeyCreation): Promise<SecondKey>
@@ -1025,14 +1031,6 @@ export function createEngine(deps: EngineDeps): Engine {
   /** Refuses a request of the multi-passkey flow in a page built without it. */
   const multiPasskeyOnly = () => {
     if (!deps.multiPasskey) throw new WalletError("invariant", "the page has no multi-passkey flow")
-  }
-  /**
-   * Whether this phone may make a phone key: it holds none, or one that signs no more. Another
-   * account may list a key that still signs, and the phone keeps one key.
-   */
-  const phoneKeyFree = async () => {
-    const read = deps.phoneKey && (await bestEffort("unknown", deps.phoneKey.state()))
-    return read?.state === "none" || read?.state === "invalidated"
   }
   /** When the app first offered this page's sign-up, which the sign-up funnel times it from. */
   let offeredAt: number | undefined
@@ -1078,10 +1076,12 @@ export function createEngine(deps: EngineDeps): Engine {
         joined.creation = await deps.createPasskey(ceremony, tag)
       }
       const choose = joined.second === undefined
-      const phoneKey = choose && offer?.phoneKey === true && (await phoneKeyFree())
+      const creation = joined.creation
+      const slot =
+        choose && offer?.phoneKey === true ? await booted.phoneKeySlot(creation) : undefined
+      const phoneKey = !!slot && (await phoneKeyFree(deps.phoneKey, slot, []))
       const backupPasskey = offer?.backupPasskey === true
       if (choose && (phoneKey || backupPasskey)) {
-        const creation = joined.creation
         const shown = { tag, passkey: passkeyFacts(creation), ...(phoneKey && { phoneKey }) }
         const choiceFrom = deps.now()
         step("choosing", shown)
@@ -1090,6 +1090,7 @@ export function createEngine(deps: EngineDeps): Engine {
             tag,
             creation,
             phoneKey,
+            ...(slot && { slot }),
             backupPasskey,
             seal: (second) => booted.sealSecondKey(creation, second, new AbortController().signal),
             chose,
@@ -1162,24 +1163,38 @@ export function createEngine(deps: EngineDeps): Engine {
     }
   }
   /**
-   * Makes the key a later add asks for and hands it to `save`: a phone key, which the phone deletes
-   * again when `save` refuses it, or a backup passkey outside the passkey that signed in.
+   * Whether `held` may make a phone key for a later add: its slot holds none it lists or a running
+   * add of its holds (`phoneKeyFree`).
+   */
+  const phoneKeyFreeFor = (held: OpenedAccount) =>
+    held.phone
+      ? phoneKeyFree(
+          held.phone.host,
+          held.phone.slot,
+          held.kept.passkeys,
+          keyAddOf(held).adding.get(),
+        )
+      : Promise.resolve(false)
+  /**
+   * Makes the key a later add asks for and hands it to `save`: a phone key in the account's slot,
+   * which the phone deletes again when `save` refuses it, or a backup passkey outside the passkey
+   * that signed in.
    */
   const makeKey = async <T>(
-    kept: KeptAccount,
+    held: OpenedAccount,
     key: KeyAddKey,
     save: (creation: BackupKeyCreation) => Promise<T>,
   ): Promise<T> => {
+    const { kept, phone } = held
     if (key.key === "phoneKey") {
-      const { phoneKey } = deps
-      if (!phoneKey || !(await phoneKeyFree()))
+      if (!phone || !(await phoneKeyFreeFor(held)))
         throw new WalletError("invariant", "this phone can't make a phone key")
-      const made = await phoneKey.make()
+      const made = await phone.host.make(phone.slot)
       if (!made) throw new WalletError("aborted", "the phone key prompt was closed")
       try {
         return await save(phoneKeyCreation(made))
       } catch (e) {
-        await bestEffort("unknown", phoneKey.forget())
+        await bestEffort("unknown", phone.host.forget())
         throw e
       }
     }
@@ -1197,7 +1212,7 @@ export function createEngine(deps: EngineDeps): Engine {
     const add = openKeyAdd<KeyAddKey>({
       session: held.claim.session,
       masterKey: () => hexToBytes(held.kept.msk),
-      create: (key, save) => makeKey(held.kept, key, save),
+      create: (key, save) => makeKey(held, key, save),
       // Its records' read again keeps the person signed in, as the switch's reload does.
       reload: () =>
         void bestEffort("unknown", deps.keeper?.handOff(held.kept) ?? Promise.resolve()).then(() =>
@@ -1208,13 +1223,14 @@ export function createEngine(deps: EngineDeps): Engine {
     return add
   }
   /**
-   * Whether this phone may make a phone key, read again whenever the add's saved key changes: a
-   * phone key made for an attempt stays on the phone after a cancel.
+   * Whether the account may make a phone key, read again whenever the add's saved key changes: a
+   * phone key made for an attempt stays in the account's slot after a cancel, and the next make
+   * takes its place.
    */
   const phoneKeyMayOf = (held: OpenedAccount) =>
     liveStore(false, {
       whileSubscribed: (set) => {
-        const read = () => void phoneKeyFree().then(set)
+        const read = () => void phoneKeyFreeFor(held).then(set)
         read()
         return keyAddOf(held).adding.subscribe(read)
       },
@@ -1222,13 +1238,13 @@ export function createEngine(deps: EngineDeps): Engine {
   /** Has the app make a phone key, and seals the account's key to it. */
   const addPhoneKey = async (waiting: NonNullable<typeof choosing>): Promise<SecondKey> => {
     const { phoneKey } = deps
-    if (!phoneKey) throw new WalletError("invariant", "no app to make a phone key")
-    const made = await phoneKey.make()
+    if (!phoneKey || !waiting.slot) throw new WalletError("invariant", "no app to make a phone key")
+    const made = await phoneKey.make(waiting.slot)
     if (!made) throw new WalletError("aborted", "the phone key prompt was closed")
     try {
       return await waiting.seal(phoneKeyCreation(made))
     } catch (e) {
-      // No account lists a key whose seal failed, and it would hold the phone's one key.
+      // No account lists a key whose seal failed.
       await bestEffort("unknown", phoneKey.forget())
       throw e
     }

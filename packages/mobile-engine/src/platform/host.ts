@@ -105,24 +105,24 @@ export function nativeSign(scope: WebKitScope): NativeSign | undefined {
   }
 }
 
-/** The app's phone key (`protocol/phoneKey.ts`). */
+/** The app's phone keys, one in each account's slot (`protocol/phoneKey.ts`). */
 export interface PhoneKeyHost {
   /** Deletes the key `make` made, while the person's choice that made it still runs. */
   forget(): Promise<void>
-  /** The phone key this phone holds, read with no prompt. */
-  state(): Promise<PhoneKeyState>
+  /** The phone key in `slot`, read with no prompt. */
+  state(slot: string): Promise<PhoneKeyState>
   /**
-   * Makes a phone key with one Face ID glance or fingerprint, or nothing when the person closed the
-   * prompt. It replaces only a key that signs no more, and the app makes one only while the
-   * person's choice runs.
+   * Makes a phone key in `slot` with one Face ID glance or fingerprint, in place of the slot's
+   * earlier key, or nothing when the person closed the prompt. The app makes one only while the
+   * person's choice runs, and none in the empty slot.
    */
-  make(): Promise<MadePhoneKey | undefined>
+  make(slot: string): Promise<MadePhoneKey | undefined>
   /**
-   * The phone key's signature over `hash`, or nothing when the person closed the prompt. Throws
-   * `phoneKeyUnavailable()` while Face ID or the fingerprint check can't approve it, such as in a
-   * lockout, which leaves the payment's one signature to the passkey.
+   * The signature over `hash` of the phone key in `slot`, or nothing when the person closed the
+   * prompt. Throws `phoneKeyUnavailable()` while Face ID or the fingerprint check can't approve it,
+   * such as in a lockout, which leaves the payment's one signature to the passkey.
    */
-  sign: NativeSign
+  sign(slot: string, hash: Uint8Array): ReturnType<NativeSign>
 }
 
 /** The phone can't approve its phone key now, so it made no signature (`isPhoneKeyUnavailable`). */
@@ -144,16 +144,16 @@ export function nativePhoneKey(scope: WebKitScope): PhoneKeyHost | undefined {
     (JSON.parse(String(await handler.postMessage({ kind, body }))) as T | null) ?? undefined
   return {
     forget: async () => void (await ask("forgetPhoneKey")),
-    async state() {
-      const read = await ask<PhoneKeyState>("phoneKey")
+    async state(slot) {
+      const read = await ask<PhoneKeyState>("phoneKey", slot)
       if (!read) throw new WalletError("invariant", "the app read no phone key state")
       return read
     },
-    make: () => ask<MadePhoneKey>("makePhoneKey"),
-    async sign(hash) {
+    make: (slot) => ask<MadePhoneKey>("makePhoneKey", slot),
+    async sign(slot, hash) {
       const answer = await ask<PasskeySignature | { unavailable: true }>(
         "signPhoneKey",
-        Buffer.from(hash).toString("hex"),
+        JSON.stringify({ slot, hash: Buffer.from(hash).toString("hex") }),
       )
       if (answer && "unavailable" in answer) throw phoneKeyUnavailable()
       return answer

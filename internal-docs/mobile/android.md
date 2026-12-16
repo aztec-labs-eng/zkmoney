@@ -81,7 +81,7 @@ The page can ask while the app's activity is not in front: behind the notificati
 - **Waiting does not extend the window.** A signature still waiting when the two minutes run out is refused, and no sheet comes up when the app returns.
 - **The wait belongs to its payment.** A signature whose confirmed request ended while it waited is refused, even when another payment was confirmed since. That payment's own signature still gets its sheet.
 
-The phone key signs inside the same window, in `PaymentSigner.signPhoneKey`, behind Android's sheet for a strong fingerprint or face ([The phone key](./README.md#the-phone-key)). Android says only from the sheet that the check can't approve the key now: locked after too many tries, its sensor busy, or waiting for a security update. The phone key then answers unavailable, and the passkey signs the payment instead.
+The phone key in the slot the page names signs inside the same window, in `PaymentSigner.signPhoneKey`, behind Android's sheet for a strong fingerprint or face ([The phone key](./README.md#the-phone-key)). Android says only from the sheet that the check can't approve the key now: locked after too many tries, its sensor busy, or waiting for a security update. The phone key then answers unavailable, and the passkey signs the payment instead.
 
 Each refusal says "no confirmed payment is waiting for a signature", as a request outside the window does. The rule sits in `SigningWindow` (`PaymentSigner.kt`), which has no Android types.
 
