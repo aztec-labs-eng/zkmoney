@@ -117,7 +117,8 @@ export async function accountPhoneKey(
 ): Promise<AccountPhoneKey | undefined> {
   const own = host && (await bestEffort("unknown", host.state(slot)))
   if (!host || !own) return undefined
-  if (own.state !== "none") return { ...own, slot }
+  // Only an account with two keys may list the key from before slots.
+  if (own.state !== "none" || passkeys.length < 2) return { ...own, slot }
   const slotless = await bestEffort("unknown", host.state(SLOTLESS))
   if (!slotless) return undefined
   return listed(passkeys, slotless.pubkey) ? { ...slotless, slot: SLOTLESS } : { ...own, slot }
