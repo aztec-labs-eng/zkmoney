@@ -15,7 +15,7 @@ export const receive = {
     },
     work: {
       title: "For onchain work",
-      text: "Send a request link for bounties and freelance jobs. Each request uses a new address, so your payments aren’t tied to one public address.",
+      text: "Send a request link for bounties and freelance jobs. Each request uses a new address, so no one can link your payments.",
     },
   },
   friends: {

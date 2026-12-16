@@ -631,13 +631,14 @@
     display: grid;
     grid-template-areas: "stage copy";
     grid-template-columns: minmax(0, 640fr) minmax(340px, 480fr);
-    align-items: center;
+    align-items: start;
     column-gap: clamp(40px, 5.556vw, 80px);
     max-width: none;
   }
 
   .receive__copy {
     grid-area: copy;
+    padding-top: 48px;
   }
 
   .receive .receive__title {

@@ -402,7 +402,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "start_random_wallet",
     "start_tag_wallet",
     "start_fees",
-    "how_privacy",
+
     "closing_wallet",
     "closing_waitlist",
     "footer_waitlist",
@@ -414,8 +414,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "faq_limits",
     "passkeys_docs",
     "welcome_back_verify",
-    "how_docs",
-    "how_trust",
+
     "footer_get_started",
     "footer_docs",
     "footer_privacy",
@@ -811,7 +810,6 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "passkeys",
     "oxide",
     "start",
-    "how",
     "faq",
     "closing",
     "footer",

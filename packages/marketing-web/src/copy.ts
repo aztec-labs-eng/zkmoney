@@ -1,5 +1,4 @@
 import { faq } from "./home/faq.copy"
-import { how } from "./home/how.copy"
 import { invest } from "./home/invest.copy"
 import { overview } from "./home/overview.copy"
 import { oxide } from "./home/oxide.copy"
@@ -65,7 +64,6 @@ export const copy = {
   passkeys,
   oxide,
   start,
-  how,
   faq,
   closing: {
     title: "A private wallet,",

@@ -6,16 +6,16 @@ export const send = {
   stepsLabel: "How a paylink works",
   steps: {
     create: {
-      title: "Create a paylink",
+      title: "From friends",
       text: "Pick an amount and add a note. No asking for wallet addresses.",
     },
     share: {
       title: "Share it anywhere",
-      text: "Send it in a chat, by email or as a QR code. The money waits in the link, privately.",
+      text: "Add the total and who's in. Everyone picks their name from one link and pays their share.",
     },
     claim: {
       title: "They claim it",
-      text: "They get the money, but never see your wallet address, balance or other payments.",
+      text: "Send a request link for bounties and freelance jobs. Each request uses a new address, so no one can link your payments.",
     },
   },
   card: {
