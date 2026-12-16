@@ -588,7 +588,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     if (chainTime !== undefined) result.chainTime = Number(chainTime) * 1000
     await adoptStrays(deps, run, planned, strays)
     // A funded window address is recorded now; the next pass reads its history. Nobody else
-    // publishes it, so it owes its broadcast, unless it holds only ETH, which no sweep moves.
+    // publishes it, so it owes its broadcast, unless it holds only ETH that no route sweeps.
     for (const candidate of candidates) {
       const balances = held.get(candidate.sipaAddress.toLowerCase())
       if (!balances || deps.store.get(candidate.sipaAddress)) continue
@@ -1814,7 +1814,7 @@ async function scanOne(due: DueScan): Promise<void> {
       observe(deps, sipaAddress, { phase: "sweeping", ...funded, ...scanned })
       await republishIfOverdue(deps, run, sipaAddress)
     } else {
-      // No sweep moves ETH, so any at a never-swept address is the user's to recover. The sweep
+      // ETH no route sweeps, at a never-swept address, is the user's to recover. The sweep
       // window is only the recent blocks, so a claimed deposit reads as unswept here too. A failed
       // read throws: falling through would heal a `recoverable` ETH record to `recovered`.
       const stored = deps.store.get(sipaAddress) ?? record
