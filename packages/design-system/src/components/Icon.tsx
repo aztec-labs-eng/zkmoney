@@ -32,7 +32,6 @@ export type IconName =
   | "chevron-right"
   | "chevron-up"
   | "clock"
-  | "clock-outline"
   | "history-clock"
   | "refresh"
   | "earn"
@@ -434,12 +433,9 @@ const ICONS: Record<IconName, IconDef> = {
     ),
   },
   "clock": {
-    viewBox: "0 0 21 21",
+    viewBox: "0 0 256 256",
     content: (
-      <path
-        fillRule="evenodd"
-        d="M10.5 0C16.299 0 21 4.701 21 10.5C21 16.299 16.299 21 10.5 21C4.701 21 0 16.299 0 10.5C0 4.701 4.701 0 10.5 0ZM10.5 3C9.879 3 9.375 3.504 9.375 4.125L9.375 10.5C9.375 11.121 9.879 11.625 10.5 11.625L15.375 11.625C15.996 11.625 16.5 11.121 16.5 10.5C16.5 9.879 15.996 9.375 15.375 9.375L11.625 9.375L11.625 4.125C11.625 3.504 11.121 3 10.5 3Z"
-      />
+      <path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm64-88a8,8,0,0,1-8,8H128a8,8,0,0,1-8-8V72a8,8,0,0,1,16,0v48h48A8,8,0,0,1,192,128Z" />
     ),
   },
   // Remix "calculator-fill": the Calculator tile.
@@ -859,13 +855,7 @@ const ICONS: Record<IconName, IconDef> = {
       <path d="M21 9.5v3c0 2.485-4.03 4.5-9 4.5s-9-2.015-9-4.5v-3c0 2.485 4.03 4.5 9 4.5s9-2.015 9-4.5zm-18 5c0 2.485 4.03 4.5 9 4.5s9-2.015 9-4.5v3c0 2.485-4.03 4.5-9 4.5s-9-2.015-9-4.5v-3zm9-2.5c-4.97 0-9-2.015-9-4.5S7.03 3 12 3s9 2.015 9 4.5S16.97 12 12 12z" />
     ),
   },
-  /* Chat status pills (Figma time-line / struck share-forward-fill). */
-  "clock-outline": {
-    viewBox: "0 0 10 10",
-    content: (
-      <path d="M5 10C2.23857 10 0 7.7614 0 5C0 2.23857 2.23857 0 5 0C7.7614 0 10 2.23857 10 5C10 7.7614 7.7614 10 5 10ZM5 9C7.20915 9 9 7.20915 9 5C9 2.79086 7.20915 1 5 1C2.79086 1 1 2.79086 1 5C1 7.20915 2.79086 9 5 9ZM5.5 5H7.5V6H4.5V2.5H5.5V5Z" />
-    ),
-  },
+  /* Chat status pills (Figma struck share-forward-fill). */
   "reply-slash": {
     viewBox: "0 0 12 12",
     content: (
