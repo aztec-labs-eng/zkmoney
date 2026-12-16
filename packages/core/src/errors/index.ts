@@ -607,6 +607,7 @@ export type ErrorCode =
   | "backupPasskey.balanceMoving"
   /** A Savings move waits for the backup passkey being added. */
   | "backupPasskey.savingsWaits"
+  | "backupPasskey.tradeWaits"
   /** A new paylink waits for the backup passkey being added. */
   | "backupPasskey.linkWaits"
   /** An upgrade run has yet to finish: a backup add would move the account out from under it. */

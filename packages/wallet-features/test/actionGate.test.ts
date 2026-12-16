@@ -27,6 +27,7 @@ const ACTIONS: Action[] = [
   "link",
   "requests",
   "savings",
+  "trade",
   "claim",
 ]
 
@@ -144,34 +145,34 @@ describe("whether an action may start", () => {
       expect(actionVerdict(action, { ...ready, railPending: undefined })).toBe("checking")
       expect(actionVerdict(action, { ...ready, railPending: true })).toBe("registering")
     }
-    for (const action of ["deposit", "receive", "requests", "savings", "claim"] as const)
+    for (const action of ["deposit", "receive", "requests", "savings", "trade", "claim"] as const)
       expect(actionVerdict(action, { ...ready, railPending: true })).toBe("open")
   })
 
-  it("holds a new link and a Savings move, and nothing else, while a backup passkey add has yet to switch the account", () => {
+  it("holds a new link, a Savings move and a trade, and nothing else, while a backup passkey add has yet to switch the account", () => {
     const adding = { ...ready, rerootPending: true }
-    for (const action of ["link", "savings"] as const) {
+    for (const action of ["link", "savings", "trade"] as const) {
       expect(actionVerdict(action, adding)).toBe("backup")
       expect(actionVerdict(action, { ...adding, upgrade: "offered" })).toBe("upgrade")
       expect(actionVerdict(action, { ...adding, demo: true })).toBe("open")
     }
-    for (const action of ACTIONS.filter((a) => a !== "link" && a !== "savings"))
+    for (const action of ACTIONS.filter((a) => !["link", "savings", "trade"].includes(a)))
       expect(actionVerdict(action, adding)).toBe("open")
   })
 
-  it("checks a new link and a Savings move while the rotations are not read, never opening them", () => {
+  it("checks a new link, a Savings move and a trade while the rotations are not read, never opening them", () => {
     const unread = { ...ready, rerootPending: undefined }
-    for (const action of ["link", "savings"] as const) {
+    for (const action of ["link", "savings", "trade"] as const) {
       expect(actionVerdict(action, unread)).toBe("checking")
       expect(actionVerdict(action, { ...unread, demo: true })).toBe("open")
     }
-    for (const action of ACTIONS.filter((a) => a !== "link" && a !== "savings"))
+    for (const action of ACTIONS.filter((a) => !["link", "savings", "trade"].includes(a)))
       expect(actionVerdict(action, unread)).toBe("open")
   })
 
   it("pauses only the actions that spend through the sponsor while a balance moves", () => {
     const moving = { ...ready, moving: true }
-    for (const action of ["send", "withdraw", "link", "savings", "claim"] as const) {
+    for (const action of ["send", "withdraw", "link", "savings", "trade", "claim"] as const) {
       expect(actionVerdict(action, moving)).toBe("moving")
       expect(actionVerdict(action, { ...moving, demo: true })).toBe("open")
     }
@@ -198,6 +199,7 @@ describe("whether an action may start", () => {
     expect(actionWaitCode("send", "moving")).toBe("backupPasskey.balanceMoving")
     expect(actionWaitCode("savings", "moving")).toBe("backupPasskey.balanceMoving")
     expect(actionWaitCode("savings", "backup")).toBe("backupPasskey.savingsWaits")
+    expect(actionWaitCode("trade", "backup")).toBe("backupPasskey.tradeWaits")
     expect(actionWaitCode("link", "backup")).toBe("backupPasskey.linkWaits")
     for (const verdict of [
       "open",

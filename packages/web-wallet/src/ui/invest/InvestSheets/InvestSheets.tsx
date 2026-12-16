@@ -41,7 +41,7 @@ export function useInvestActions(openMigrationDialog: () => void) {
   const settled = state.named && !state.claimPending && !state.depositOwed
   const trade = (line: InvestLineFigures, side: TradeSide) =>
     session.investTradeQuote && line.asset.trade
-      ? () => guard("withdraw", () => setSheets({ trading: { asset: line.asset.id, side } }))
+      ? () => guard("trade", () => setSheets({ trading: { asset: line.asset.id, side } }))
       : undefined
   return {
     sheets,

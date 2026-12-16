@@ -366,6 +366,9 @@ export default {
   // Proposed: new copy for a Savings move held while an add has yet to switch the account.
   "backupPasskey.savingsWaits":
     "Money moved in or out of Savings now couldn't reach your account once your backup passkey is added. Finish adding it in Settings first.",
+  // Proposed copy, pending review: a buy or sale held while an add has yet to switch the account.
+  "backupPasskey.tradeWaits":
+    "A buy or sale made now couldn't reach your account once your backup passkey is added. Finish adding it in Settings first.",
   "backupPasskey.linkWaits":
     "A paylink made now couldn't be cancelled or reclaimed once your backup passkey is added. Finish adding it in Settings first.",
   "identity.logoutFailed": "Couldn't sign out. Try again.",
@@ -388,6 +391,8 @@ export const titles = {
   // Proposed: new copy for a Savings move held while an add has yet to switch the account.
   "backupPasskey.savingsWaits": "Finish adding your backup passkey",
   "backupPasskey.linkWaits": "Finish adding your backup passkey",
+  // Proposed copy, pending review.
+  "backupPasskey.tradeWaits": "Finish adding your backup passkey",
   "browser.outOfMemory": "Not enough memory",
   "passkey.tabWedged": "Passkey request still open",
   "connect.unchecked": "Contact not added",
