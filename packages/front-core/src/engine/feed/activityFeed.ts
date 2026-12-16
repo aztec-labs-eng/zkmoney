@@ -339,6 +339,8 @@ export interface Arriving extends ArrivingFunds {
   vaultSwapping: ReadonlyMap<string, bigint>
   /** `savings` by the holding the funds land in. Older versions' funds name no holding. */
   savingsInto: ReadonlyMap<string, bigint>
+  /** The dollars each buy of an investing asset spent, until it lands. */
+  invest: bigint
 }
 
 /** Main's atomic units, and each holding's shares by holding id. */
@@ -893,7 +895,9 @@ function groupItems(groups: readonly WithdrawalGroup[], now: number): FeedItem[]
  * its deposit into the balance already. An upgrade's own deposits never count: the upgrade lock
  * holds Home's figure until the balance holds them. A backup passkey add's move counts until the
  * balance holds each chunk, each holding's shares at its own price. Shares of a holding with no
- * price yet count as nothing: no other holding's price stands in.
+ * price yet count as nothing: no other holding's price stands in. A buy of an investing asset
+ * counts in `invest` at the dollars it spent, once its burn has left Main, until it lands; a sale
+ * counts in Main as a move out does.
  */
 export function arrivingFunds(input: {
   deposits: readonly SipaDeposit[]
@@ -917,6 +921,7 @@ export function arrivingFunds(input: {
   const upgrades = input.upgradeRecipients ?? new Set<string>()
   let main = (input.oldVersions?.main ?? 0n) + (backupMove?.main ?? 0n)
   let savings = input.oldVersions?.savings ?? 0n
+  let invest = 0n
   const vaultSwapping = new Map<string, bigint>()
   const savingsInto = new Map<string, bigint>()
   const into = (holdingId: string, usd: bigint) => {
@@ -973,6 +978,12 @@ export function arrivingFunds(input: {
   const burnById = new Map(burns.map((burn) => [burn.localId, burn] as const))
   for (const move of moves) {
     if (move.replayedFrom !== undefined) continue
+    if (move.trade && move.direction === "in") {
+      const local = move.withdrawalLocalId
+      if (!isMoveSettled(move) && local !== undefined && left(burnById.get(local)))
+        invest += move.amount
+      continue
+    }
     const holding = landsIn(move)
     const claimedAt = move.phase === "claimed" ? move.endTime : undefined
     const unread = claimedAt !== undefined && readAt(holding) < claimedAt
@@ -1003,7 +1014,7 @@ export function arrivingFunds(input: {
     const scale = DEFAULT_DECIMALS - decimals
     main += scale >= 0 ? tx.amountAtomic * 10n ** BigInt(scale) : tx.amountAtomic
   }
-  return { main, savings, vaultSwapping, savingsInto }
+  return { main, savings, vaultSwapping, savingsInto, invest }
 }
 
 const SETTLED_MOVE: ReadonlySet<MoveState["kind"]> = new Set(["done", "failed", "recovered"])

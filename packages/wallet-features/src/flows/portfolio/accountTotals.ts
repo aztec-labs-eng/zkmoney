@@ -5,7 +5,10 @@ export interface AccountTotals {
   main: { shown: bigint | undefined; known: boolean; updating: boolean }
   /** Savings as last read plus funds arriving, or what the upgrade will land while held. */
   savings: bigint | undefined
-  /** The investing assets' worth as last read; undefined until every asset held is priced. */
+  /**
+   * The investing assets' worth as last read plus the dollars buys spent that have yet to land;
+   * undefined until every asset held is priced.
+   */
   invest: bigint | undefined
   /**
    * Main, Savings and Invest together, once each is known. Savings counts where the deployment has
@@ -34,7 +37,7 @@ export function selectAccountTotals(
     investAvailable = false,
     investValue,
   }: {
-    arriving: Pick<Feed["arriving"], "main" | "savings">
+    arriving: Pick<Feed["arriving"], "main" | "savings" | "invest">
     upgradesLoaded: boolean
     lock: { checked: boolean; held: boolean; main?: bigint; savings?: bigint }
     savingsAvailable: boolean
@@ -58,7 +61,8 @@ export function selectAccountTotals(
     ? undefined
     : savingsValue + arriving.savings
   const mainKnown = main.known && main.shown !== undefined
-  const invest = investAvailable ? investValue : undefined
+  const invest =
+    investAvailable && investValue !== undefined ? investValue + arriving.invest : undefined
   const parts = [
     mainKnown ? main.shown : undefined,
     ...(savingsAvailable ? [savings] : []),

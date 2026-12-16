@@ -16,7 +16,7 @@ const view = (main: bigint | null, known = true): BalanceView => ({
 })
 
 const input = {
-  arriving: { main: 0n, savings: 0n },
+  arriving: { main: 0n, savings: 0n, invest: 0n },
   upgradesLoaded: true,
   lock: { checked: true, held: false },
   savingsAvailable: true,
@@ -25,7 +25,13 @@ const input = {
 
 describe("selectAccountTotals", () => {
   it.each([
-    { name: "both known", main: 10n, savings: 5n, arriving: { main: 2n, savings: 1n }, total: 18n },
+    {
+      name: "both known",
+      main: 10n,
+      savings: 5n,
+      arriving: { main: 2n, savings: 1n, invest: 0n },
+      total: 18n,
+    },
     {
       name: "Savings unread",
       main: 10n,
@@ -49,12 +55,22 @@ describe("selectAccountTotals", () => {
   })
 
   it.each([
-    { name: "priced", investValue: 4n, total: 11n },
-    { name: "unpriced", investValue: undefined, total: undefined },
-  ])("adds Invest where the account sees an asset: $name", ({ investValue, total }) => {
-    const totals = selectAccountTotals(view(7n), { ...input, investAvailable: true, investValue })
-    expect(totals).toMatchObject({ total, invest: investValue })
-  })
+    { name: "priced", investValue: 4n, buying: 0n, invest: 4n, total: 11n },
+    { name: "priced, with a buy in flight", investValue: 4n, buying: 3n, invest: 7n, total: 14n },
+    { name: "unpriced", investValue: undefined, buying: 3n, invest: undefined, total: undefined },
+  ])(
+    "adds Invest where the account sees an asset: $name",
+    ({ investValue, buying, invest, total }) => {
+      const arriving = { ...input.arriving, invest: buying }
+      const totals = selectAccountTotals(view(7n), {
+        ...input,
+        arriving,
+        investAvailable: true,
+        investValue,
+      })
+      expect(totals).toMatchObject({ total, invest })
+    },
+  )
 
   it("is unknown until Main is known", () => {
     expect(selectAccountTotals(view(7n, false), input).total).toBeUndefined()
