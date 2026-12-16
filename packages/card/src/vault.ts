@@ -28,6 +28,7 @@ import {
   type VaultKeys,
 } from "./derive.js"
 import { keyArg, sigArg, type P256PublicKey } from "./p256.js"
+import { exitProgress, type ExitProgress } from "./exit.js"
 import { vaultSpendResolver } from "./spend.js"
 
 export type Cosignature = {
@@ -328,19 +329,65 @@ export class VaultService extends ServiceBase {
   }
 
   /**
-   * Starts an independent withdrawal. No Card System call is needed. Exits are numbered: a new exit needs the
-   * previous one finished, and `index` is the number of exits that this Vault has finished (0 for the first).
+   * Starts an independent withdrawal. No Card System call is needed. Exits are numbered, and the index comes from the
+   * chain: the number of open-exit nullifiers, which needs the previous exit finished. A caller can pass its own.
    */
-  requestExit(
+  async requestExit(
     vault: UserVault,
     amountUnits: bigint,
     options?: MethodOptions & { index?: number },
   ): Promise<SendResult> {
-    return this.sendPlain(
-      vault.contract.methods.request_exit!(amountUnits, options?.index ?? 0),
-      vault.address,
-      options,
-    )
+    let index = options?.index
+    if (index === undefined) {
+      const progress = await exitProgress(this.wallet.node, vault.address, vault.keys.secretKey)
+      if (progress.kind === "open") {
+        throw new Error(`Exit ${progress.openIndex} of this Vault is still open. Finish it before a new request.`)
+      }
+      index = progress.nextIndex
+    }
+    return this.sendPlain(vault.contract.methods.request_exit!(amountUnits, index), vault.address, options)
+  }
+
+  /** The Vault's token balance, read from this PXE. */
+  async balance(vault: UserVault): Promise<bigint> {
+    await this.wallet.advance()
+    const r = await this.chain.tokenContract.methods.balance_of!(vault.address).simulate({
+      from: this.account.getAddress(),
+      additionalScopes: [vault.address],
+    })
+    return BigInt((r as { result: { toString(): string } }).result.toString())
+  }
+
+  /** The time of the latest block, in seconds. The Vault's exit delay counts in this clock. */
+  async chainTime(): Promise<bigint> {
+    const block = await this.wallet.node.getBlockData("latest")
+    if (!block) throw new Error("The node has no block.")
+    return BigInt(block.header.globalVariables.timestamp)
+  }
+
+  /** What the independent withdrawal screen needs, from the chain alone. */
+  async exitStatus(vault: UserVault): Promise<{
+    balanceUnits: bigint
+    exits: VaultView["exits"]
+    progress: ExitProgress
+    now: bigint
+  }> {
+    const [view, balanceUnits, progress, now] = await Promise.all([
+      this.view(vault),
+      this.balance(vault),
+      exitProgress(this.wallet.node, vault.address, vault.keys.secretKey),
+      this.chainTime(),
+    ])
+    return { balanceUnits, exits: view.exits, progress, now }
+  }
+
+  /** The hash of the transaction that created the Vault: the one that wrote its first note. */
+  async creationTxHash(vault: UserVault): Promise<string> {
+    await this.wallet.advance()
+    const notes = await this.wallet.getNotes({ contractAddress: vault.address, owner: vault.address, scopes: [vault.address] })
+    const first = [...notes].sort((a, b) => Number(a.l2BlockNumber) - Number(b.l2BlockNumber))[0]
+    if (!first) throw new Error("This PXE holds no note of the Vault, so it cannot find its creation transaction.")
+    return first.txHash.toString()
   }
 
   /** Finishes an independent withdrawal after the exit delay. No Card System call is needed. */

@@ -35,11 +35,11 @@ const program = {
   maxTransferUnits: MAX,
 }
 
-function service() {
+function service(node: unknown = {}) {
   const wallet = {
     registerContract: vi.fn(async () => {}),
     getDefaultSendOptions: vi.fn(async () => ({ from: addr(1n) })),
-    node: {},
+    node,
   }
   const account = {
     getAddress: () => addr(1n),
@@ -90,6 +90,26 @@ describe("VaultService", () => {
     await service().deposit(addr(77n), MAX + 1n)
     expect(sent).toHaveLength(1)
     expect(sent[0]!.operations.map((o) => o.kind)).toEqual(["transfer", "transfer"])
+  })
+
+  it("numbers a new exit from the chain: 0 with none, 1 after the first is done, a refusal while one is open", async () => {
+    const { exitNullifier, EXIT_OPEN, EXIT_DONE } = await import("../src/exit.js")
+    const keys = await vaultKeysOf(new Fr(9n), 0)
+    const requested: unknown[][] = []
+    const vault = {
+      address: addr(55n),
+      keys,
+      contract: { methods: { request_exit: (...a: unknown[]) => (requested.push(a), { with: () => ({}) }) } },
+    } as never
+    const siloed = await exitNullifier(addr(55n), keys.secretKey)
+    const nodeWith = async (marks: [bigint, number][]) => {
+      const set = new Set((await Promise.all(marks.map(([k, i]) => siloed(k, i)))).map((f) => f.toString()))
+      return { getNullifierMembershipWitness: async (_: string, n: Fr) => (set.has(n.toString()) ? {} : undefined) }
+    }
+    await service(await nodeWith([])).requestExit(vault, 5n)
+    await service(await nodeWith([[EXIT_OPEN, 0], [EXIT_DONE, 0]])).requestExit(vault, 5n)
+    expect(requested.map((a) => a[1])).toEqual([0, 1])
+    await expect(service(await nodeWith([[EXIT_OPEN, 0]])).requestExit(vault, 5n)).rejects.toThrow(/still open/)
   })
 
   it("spends the Vault's notes through an outer call that has the Vault in scope", async () => {

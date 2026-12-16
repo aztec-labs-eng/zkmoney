@@ -91,6 +91,30 @@ export class CardClient {
     return this.opts.chain.account.getAddress()
   }
 
+  /** Token units per cent of the program. */
+  get unitsPerCent(): bigint {
+    return this.opts.chain.program.unitsPerCent
+  }
+
+  /** The Vault at `index` if it exists on chain, else undefined. Reads the chain only. */
+  async existingVault(index: number): Promise<UserVault | undefined> {
+    await this.vaults.registerProgram()
+    const vault = await this.vaults.openVault(await vaultKeysOf(this.accountSecret, index))
+    try {
+      await this.vaults.view(vault)
+      return vault
+    } catch {
+      return undefined
+    }
+  }
+
+  /** Whether the Vault holds the card (the card field of the provider binding) on chain. */
+  async cardAdded(vault: UserVault, cardId: string): Promise<boolean> {
+    const binding = await this.api.binding(cardId)
+    const { cards } = await this.vaults.view(vault)
+    return cards.some((c) => c.card === BigInt(binding.card))
+  }
+
   /** The account's instance in the wire form: the Card API checks its preimage against the account address. */
   private async accountInstance(): Promise<AccountInstance> {
     return instanceToWire(await this.opts.chain.account.getContractInstance())

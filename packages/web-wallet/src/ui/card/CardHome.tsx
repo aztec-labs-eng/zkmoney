@@ -32,8 +32,9 @@ import { useOpened } from "../parts/useScreenFlow"
 import copy from "./CardScreen.copy"
 import styles from "./CardScreen.module.css"
 import { cardErrorText } from "./errorText"
+import { ExitPanel } from "./ExitPanel"
 import { SandboxPanel } from "./SandboxPanel"
-import { useAction } from "./useAction"
+import { onSuccess, useAction } from "./useAction"
 import type { CardEnv } from "./cardEnv"
 
 type Panel = "none" | "addFunds" | "withdraw" | "caps" | "more" | "txn"
@@ -66,17 +67,27 @@ const dollars = (cents: string | bigint) => `$${formatCents(cents)}`
 export function CardHome({ client, env }: { client: CardClient; env: CardEnv }) {
   const [data, setData] = useState<Loaded | undefined>(undefined)
   const [panel, setPanel] = useState<Panel>("none")
+  const [loadedAt, setLoadedAt] = useState(0)
+  const { page } = useSession()
   const [selected, setSelected] = useState<Transaction | undefined>(undefined)
   const load = useAction()
   const toggle = useAction()
   const reload = useCallback(async () => {
     const next = await load.run(() => loadHome(client))
-    if (next) setData(next)
-  }, [client, load])
+    if (next) {
+      setData(next.value)
+      setLoadedAt(Math.floor(page.now() / 1000))
+    }
+  }, [client, load, page])
   useOpened(() => void reload())
 
   if (load.error !== undefined && !data)
-    return <InfoBox tone="alert">{cardErrorText(load.error)}</InfoBox>
+    return (
+      <div className={styles.stack}>
+        <InfoBox tone="alert">{cardErrorText(load.error)}</InfoBox>
+        <ExitPanel client={client} onDone={reload} />
+      </div>
+    )
   if (!data) return <Spinner />
   const { card, summary, txns } = data
   const number = card.last4
@@ -91,6 +102,12 @@ export function CardHome({ client, env }: { client: CardClient; env: CardEnv }) 
   const shortfall = BigInt(summary.shortfallCents) > 0n
   return (
     <div className={styles.stack}>
+      {load.error !== undefined && (
+        <InfoBox tone="alert" title={copy.home.stale}>
+          {fmt(copy.home.staleLine, { time: utcClock(BigInt(loadedAt)) })}{" "}
+          {cardErrorText(load.error)}
+        </InfoBox>
+      )}
       <div className={styles.hero}>
         <span className={styles.muted}>
           {copy.home.card}
@@ -335,7 +352,7 @@ function RepayButton({ client, data, env, onDone }: PanelProps & { env: CardEnv 
               // The repayment is a plain deposit.
               await client.repay(data.vault, centsToUnits(cents, BigInt(env.program.unitsPerCent)))
             })
-            .then(onDone)
+            .then(onSuccess(onDone))
         }
       />
     </>
@@ -344,13 +361,8 @@ function RepayButton({ client, data, env, onDone }: PanelProps & { env: CardEnv 
 
 function Withdraw({ client, data, env, onDone }: PanelProps & { env: CardEnv }) {
   const fast = useAction()
-  const independent = useAction()
   const { summary, vault } = data
   const rate = BigInt(env.program.unitsPerCent)
-  const exit = summary.exit
-  const { page } = useSession()
-  const exitReady =
-    exit !== undefined && BigInt(exit.payoutAt) <= BigInt(Math.floor(page.now() / 1000))
   return (
     <div className={styles.stack}>
       <AmountForm
@@ -366,42 +378,7 @@ function Withdraw({ client, data, env, onDone }: PanelProps & { env: CardEnv }) 
           await onDone()
         }}
       />
-      <h3>{copy.withdraw.independent}</h3>
-      <span className={styles.muted}>{copy.withdraw.independentNote}</span>
-      {independent.error !== undefined && (
-        <InfoBox tone="alert">{cardErrorText(independent.error)}</InfoBox>
-      )}
-      {exit ? (
-        <>
-          <InfoBox>
-            {exitReady
-              ? copy.withdraw.exitReady
-              : fmt(copy.withdraw.exitWaiting, { time: utcClock(exit.payoutAt) })}
-          </InfoBox>
-          {exitReady && (
-            <PrimaryGradientButton
-              title={copy.withdraw.finishExit}
-              isLoading={independent.busy}
-              onClick={() =>
-                void independent
-                  .run(() => client.finishExit(vault, BigInt(exit.amountUnits)))
-                  .then(onDone)
-              }
-            />
-          )}
-        </>
-      ) : (
-        <PrimaryGradientButton
-          title={copy.withdraw.requestExit}
-          buttonStyle="secondary"
-          isLoading={independent.busy}
-          onClick={() =>
-            void independent
-              .run(() => client.requestExit(vault, BigInt(summary.availableCents) * rate))
-              .then(onDone)
-          }
-        />
-      )}
+      <ExitPanel client={client} vault={vault} onDone={onDone} />
     </div>
   )
 }
@@ -450,7 +427,7 @@ function Caps({ client, data, onDone }: PanelProps) {
         onClick={() =>
           a !== undefined &&
           b !== undefined &&
-          void action.run(() => client.setCaps(data.vault, a, b)).then(onDone)
+          void action.run(() => client.setCaps(data.vault, a, b)).then(onSuccess(onDone))
         }
       />
     </div>
@@ -471,14 +448,14 @@ function More({ client, data, onDone }: PanelProps) {
         label={copy.more.replace}
         description={copy.more.replaceNote}
         onClick={() =>
-          void action.run(() => client.replaceCard(data.vault, card.cardId)).then(onDone)
+          void action.run(() => client.replaceCard(data.vault, card.cardId)).then(onSuccess(onDone))
         }
       />
       <SettingsRow
         label={copy.more.report}
         description={copy.more.reportNote}
         onClick={() =>
-          void action.run(() => client.api.reportUnauthorized(card.cardId)).then(onDone)
+          void action.run(() => client.api.reportUnauthorized(card.cardId)).then(onSuccess(onDone))
         }
       />
       <SettingsRow
@@ -503,7 +480,7 @@ function More({ client, data, onDone }: PanelProps) {
               }
               setNote(fmt(copy.more.recovered, { count: String(found.length) }))
             })
-            .then(onDone)
+            .then(onSuccess(onDone))
         }
       />
       {past.length > 0 && <h4>{copy.more.pastCards}</h4>}

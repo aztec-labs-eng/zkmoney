@@ -10,6 +10,10 @@ export default {
     body: "Nothing was changed. Try again in a moment.",
     retry: "Try again",
   },
+  offline: {
+    title: "The card service is not reachable",
+    body: "You can still withdraw from your vault without it.",
+  },
   intro: {
     title: "Cards are available in Mexico",
     points: [
@@ -55,6 +59,9 @@ export default {
     failed: "Something went wrong",
     failedBody: "Nothing was set up unless a step above says it finished. Try again.",
     tryAgain: "Try again",
+    finish: "Finish setting up my card",
+    resumeNote:
+      "Your vault already exists. This finishes the steps that are left. It adds no funds.",
   },
   home: {
     card: "Card",
@@ -86,6 +93,8 @@ export default {
     transactions: "Transactions",
     noTransactions: "No transactions yet",
     refresh: "Refresh",
+    stale: "These figures may be out of date",
+    staleLine: "The refresh failed. The balance shown is from {time} UTC.",
     back: "Back",
   },
   addFunds: {
@@ -101,11 +110,21 @@ export default {
     amount: "Amount (USD)",
     button: "Withdraw {amount}",
     independent: "Withdraw without zk.money",
-    independentNote: "Takes about 25 hours and locks your card. It does not use the card service.",
+    independentNote:
+      "Takes 42 days from your request and locks your card. It works without the card service.",
+    vaultBalance: "In your vault: {amount}",
+    noVault: "No card vault was found for this account.",
     requestExit: "Start withdrawal",
-    finishExit: "Finish withdrawal",
-    exitWaiting: "Your withdrawal pays out after {time} UTC.",
-    exitReady: "The delay has ended. You can finish the withdrawal.",
+    requestAll: "Start withdrawal of everything",
+    finishExit: "Withdraw {amount}",
+    finishAll: "Withdraw all available",
+    exitAmount: "Amount (USD)",
+    exitWaiting: "Your withdrawal pays out after {time} UTC. That is 42 days after the request.",
+    exitReady: "The 42 days have passed. You can withdraw up to {amount} now.",
+    exitRest:
+      "What you leave in the request stays there, with the same date, for a later withdrawal.",
+    exitBusy: "A withdrawal is already open. Finish it before you start another.",
+    exitStale: "These figures may be out of date. The last read of the chain failed.",
   },
   caps: {
     title: "Spending caps",

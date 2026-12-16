@@ -100,3 +100,9 @@ export function utcClock(seconds: string | bigint): string {
   const d = new Date(Number(BigInt(seconds)) * 1000)
   return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`
 }
+
+/** A unix second value as `YYYY-MM-DD HH:MM` in UTC. */
+export function utcDateTime(seconds: string | bigint): string {
+  const d = new Date(Number(BigInt(seconds)) * 1000)
+  return `${d.toISOString().slice(0, 10)} ${utcClock(seconds)}`
+}

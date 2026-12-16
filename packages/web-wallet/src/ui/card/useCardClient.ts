@@ -12,7 +12,8 @@ export type CardConnection =
   | { kind: "unavailable" }
   | { kind: "connecting" }
   | { kind: "failed"; error: unknown }
-  | { kind: "ready"; client: CardClient; env: CardEnv }
+  /** `bindError` is set when the Card System could not bind: the chain-only exit still works. */
+  | { kind: "ready"; client: CardClient; env: CardEnv; bindError?: unknown }
 
 /**
  * Builds the card client from the open session once the wallet, account, token and enclave signer are up: the real
@@ -61,8 +62,17 @@ export function useCardClient(): CardConnection {
           accountSecret: new Fr(keys.secretKey.toBigInt()),
           passkey: await walletPasskey(keys.authProvider),
         })
-        await client.bind()
-        setState({ kind: "ready", client, env })
+        // A Card System outage must not hide the independent withdrawal, which needs no service.
+        const bindError = await client.bind().then(
+          () => undefined,
+          (error: unknown) => ({ error }),
+        )
+        setState({
+          kind: "ready",
+          client,
+          env,
+          ...(bindError ? { bindError: bindError.error } : {}),
+        })
       } catch (error) {
         setState({ kind: "failed", error })
       }

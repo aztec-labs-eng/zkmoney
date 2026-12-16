@@ -6,7 +6,8 @@ import { fmt } from "../../lib/fmt"
 import { useSession } from "../../session/session"
 import { useOpened } from "../parts/useScreenFlow"
 import { CardHome } from "./CardHome"
-import { setUpCard, type SetupStep } from "./setupFlow"
+import { setUpCard, setupUnfinished, type SetupStep } from "./setupFlow"
+import { ExitPanel } from "./ExitPanel"
 import copy from "./CardScreen.copy"
 import styles from "./CardScreen.module.css"
 import { cardErrorText } from "./errorText"
@@ -34,7 +35,17 @@ export default function CardScreen() {
           {copy.failed.body}
         </InfoBox>
       )}
-      {connection.kind === "ready" && <CardFlow client={connection.client} env={connection.env} />}
+      {connection.kind === "ready" && connection.bindError !== undefined && (
+        <>
+          <InfoBox title={copy.offline.title} tone="alert">
+            {copy.offline.body} {cardErrorText(connection.bindError)}
+          </InfoBox>
+          <ExitPanel client={connection.client} />
+        </>
+      )}
+      {connection.kind === "ready" && connection.bindError === undefined && (
+        <CardFlow client={connection.client} env={connection.env} />
+      )}
     </div>
   )
 }
@@ -44,13 +55,15 @@ type Phase =
   | { kind: "intro" }
   | { kind: "apply" }
   | { kind: "status"; application: ApplicationState }
-  | { kind: "setup" }
+  | { kind: "setup"; resume?: boolean }
   | { kind: "home" }
 
 /** The step the account is at: no application, an application, an approved one with no card, or a card. */
 async function findPhase(client: CardClient): Promise<Phase> {
   const cards = await client.cards()
-  if (cards.some((c) => c.status !== "cancelled")) return { kind: "home" }
+  if (cards.some((c) => c.status !== "cancelled")) {
+    return (await setupUnfinished(client)) ? { kind: "setup", resume: true } : { kind: "home" }
+  }
   const application = await client
     .application()
     .catch((e: { status?: number }) => (e.status === 404 ? undefined : Promise.reject(e)))
@@ -65,15 +78,18 @@ function CardFlow({ client, env }: { client: CardClient; env: CardEnv }) {
   const load = useAction()
   const refresh = useCallback(async () => {
     const next = await load.run(() => findPhase(client))
-    if (next) setPhase(next)
+    if (next) setPhase(next.value)
   }, [client, load])
   useOpened(() => void refresh())
 
   if (load.error)
     return (
-      <InfoBox tone="alert" title={copy.failed.title}>
-        {cardErrorText(load.error)}
-      </InfoBox>
+      <div className={styles.stack}>
+        <InfoBox tone="alert" title={copy.offline.title}>
+          {copy.offline.body} {cardErrorText(load.error)}
+        </InfoBox>
+        <ExitPanel client={client} />
+      </div>
     )
   switch (phase.kind) {
     case "loading":
@@ -85,7 +101,7 @@ function CardFlow({ client, env }: { client: CardClient; env: CardEnv }) {
     case "status":
       return <ApplicationStatus application={phase.application} onRefresh={() => void refresh()} />
     case "setup":
-      return <Setup client={client} env={env} onDone={() => void refresh()} />
+      return <Setup client={client} env={env} resume={phase.resume} onDone={() => void refresh()} />
     case "home":
       return <CardHome client={client} env={env} />
   }
@@ -193,7 +209,17 @@ function ApplicationStatus({
 
 type Step = SetupStep
 
-function Setup({ client, env, onDone }: { client: CardClient; env: CardEnv; onDone: () => void }) {
+function Setup({
+  client,
+  env,
+  resume = false,
+  onDone,
+}: {
+  client: CardClient
+  env: CardEnv
+  resume?: boolean
+  onDone: () => void
+}) {
   const [amount, setAmount] = useState("")
   const [retain, setRetain] = useState(false)
   const [step, setStep] = useState<Step | undefined>(undefined)
@@ -202,9 +228,13 @@ function Setup({ client, env, onDone }: { client: CardClient; env: CardEnv; onDo
   const cents = parseDollars(amount)
 
   const start = async () => {
-    if (cents === undefined) return
+    if (cents === undefined && !resume) return
     const ok = await action.run(() =>
-      setUpCard(client, { units: cents * unitsPerCent, retainKeys: retain }, { onStep: setStep }),
+      setUpCard(
+        client,
+        { units: (cents ?? 0n) * unitsPerCent, retainKeys: retain },
+        { onStep: setStep },
+      ),
     )
     setStep(undefined)
     if (ok) onDone()
@@ -213,15 +243,19 @@ function Setup({ client, env, onDone }: { client: CardClient; env: CardEnv; onDo
   return (
     <div className={styles.stack}>
       <h2>{copy.setup.title}</h2>
-      <label className={styles.field}>
-        {copy.setup.amount}
-        <input
-          className={styles.input}
-          inputMode="decimal"
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-        />
-      </label>
+      {resume ? (
+        <InfoBox>{copy.setup.resumeNote}</InfoBox>
+      ) : (
+        <label className={styles.field}>
+          {copy.setup.amount}
+          <input
+            className={styles.input}
+            inputMode="decimal"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+          />
+        </label>
+      )}
       <label>
         <input type="checkbox" checked={retain} onChange={(e) => setRetain(e.target.checked)} />{" "}
         {copy.setup.retainKeys}
@@ -239,11 +273,13 @@ function Setup({ client, env, onDone }: { client: CardClient; env: CardEnv; onDo
       )}
       <PrimaryGradientButton
         title={
-          cents === undefined
+          resume
+            ? copy.setup.finish
+            : cents === undefined
             ? copy.setup.tryAgain
             : fmt(copy.setup.button, { amount: (Number(cents) / 100).toFixed(2) })
         }
-        isDisabled={cents === undefined || cents === 0n}
+        isDisabled={!resume && (cents === undefined || cents === 0n)}
         isLoading={action.busy}
         onClick={() => void start()}
       />
