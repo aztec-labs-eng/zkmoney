@@ -5,7 +5,11 @@
  * the app's JavaScript never holds the secret.
  */
 
-/** The phone key this phone holds, read with no prompt. */
+/**
+ * The phone key in one slot, read with no prompt. Each account on the phone has a slot of its own:
+ * a hash of its master key as 32 hex characters (`phoneKeySlot`). The empty slot holds the one key
+ * a phone made before accounts had slots.
+ */
 export interface PhoneKeyState {
   /**
    * `invalidated` when the phone's Face ID or fingerprints changed since the key was made, so it
