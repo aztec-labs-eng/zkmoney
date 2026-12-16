@@ -18,10 +18,11 @@ describe("orderAddMoneyTokens", () => {
 
 describe("addMoneyNetworkMinutes", () => {
   it.each([
-    ["the L1, from its slot grid", 1, 7, 7],
-    ["the L1 while the grid is unread", 1, undefined, undefined],
-    ["another network, which has no estimate", 8453, 7, undefined],
-  ])("times %s", (_, chainId, minutes, expected) => {
-    expect(addMoneyNetworkMinutes(chainId, 1, minutes)).toBe(expected)
+    ["the L1, from its slot grid", undefined, 7, 7],
+    ["the L1 while the grid is unread", undefined, undefined, undefined],
+    ["a bridged network, its bridge time added to the L1's", { etaMinutes: 2 }, 7, 9],
+    ["a bridged network while the grid is unread", { etaMinutes: 2 }, undefined, undefined],
+  ])("times %s", (_, bridged, minutes, expected) => {
+    expect(addMoneyNetworkMinutes(bridged, minutes)).toBe(expected)
   })
 })

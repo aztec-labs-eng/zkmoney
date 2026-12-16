@@ -195,8 +195,12 @@ export function DepositFlow({
   const [opened, setOpened] = useState(0)
   const lastNetwork = lastDepositNetwork(useStore(device).lastDepositNetwork)
 
-  const timed = (chainId: number, name: string): PickerNetwork => {
-    const minutes = addMoneyNetworkMinutes(chainId, l1ChainId, l1Minutes)
+  const timed = (
+    chainId: number,
+    name: string,
+    bridged?: { etaMinutes: number },
+  ): PickerNetwork => {
+    const minutes = addMoneyNetworkMinutes(bridged, l1Minutes)
     return {
       chainId,
       name,
@@ -205,7 +209,7 @@ export function DepositFlow({
   }
   const networks: PickerNetwork[] = [
     timed(l1ChainId, chainName),
-    ...routes.map(({ chain }) => timed(chain.chainId, chain.name)),
+    ...routes.map(({ chain }) => timed(chain.chainId, chain.name, chain)),
   ]
   const balance = (id: number, address: Address, coinSymbol: string, label = coinSymbol) =>
     account && (
