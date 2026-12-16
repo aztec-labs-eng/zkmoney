@@ -157,6 +157,8 @@ describe("native signer", () => {
 })
 
 describe("native phone key", () => {
+  /** An account's slot. */
+  const SLOT = "ab".repeat(16)
   const asked = (reply: string) => {
     const posted: unknown[] = []
     const zkmEngine = {
@@ -178,9 +180,9 @@ describe("native phone key", () => {
   it("reads the key's state, and refuses a reply that holds none", async () => {
     const ready = { state: "ready", credentialId: "id", pubkey: "cd".repeat(64) }
     const { posted, phoneKey } = asked(JSON.stringify(ready))
-    expect(await phoneKey.state()).toEqual(ready)
-    expect(posted).toEqual([{ kind: "phoneKey" }])
-    await expect(asked("null").phoneKey.state()).rejects.toMatchObject({ code: "invariant" })
+    expect(await phoneKey.state(SLOT)).toEqual(ready)
+    expect(posted).toEqual([{ kind: "phoneKey", body: SLOT }])
+    await expect(asked("null").phoneKey.state(SLOT)).rejects.toMatchObject({ code: "invariant" })
   })
 
   it.each([
@@ -192,20 +194,22 @@ describe("native phone key", () => {
     { name: "nothing when the prompt was closed", reply: "null", answer: undefined },
   ])("asks the app to make a key and gives back $name", async ({ reply, answer }) => {
     const { posted, phoneKey } = asked(reply)
-    expect(await phoneKey.make()).toEqual(answer)
-    expect(posted).toEqual([{ kind: "makePhoneKey" }])
+    expect(await phoneKey.make(SLOT)).toEqual(answer)
+    expect(posted).toEqual([{ kind: "makePhoneKey", body: SLOT }])
   })
 
-  it("sends the app the hash to sign as hex", async () => {
+  it("sends the app the slot whose key signs, and the hash as hex", async () => {
     const signature = { authenticatorData: "aa", clientDataJSON: "7b7d", signature: "30" }
     const { posted, phoneKey } = asked(JSON.stringify(signature))
-    expect(await phoneKey.sign(new Uint8Array([0, 255, 16]))).toEqual(signature)
-    expect(posted).toEqual([{ kind: "signPhoneKey", body: "00ff10" }])
+    expect(await phoneKey.sign(SLOT, new Uint8Array([0, 255, 16]))).toEqual(signature)
+    expect(posted).toEqual([
+      { kind: "signPhoneKey", body: JSON.stringify({ slot: SLOT, hash: "00ff10" }) },
+    ])
   })
 
   it("throws the phone key's unavailable error when the phone can't approve the key now", async () => {
     const { phoneKey } = asked(JSON.stringify({ unavailable: true }))
-    const failed = await phoneKey.sign(new Uint8Array([1])).catch((e: unknown) => e)
+    const failed = await phoneKey.sign(SLOT, new Uint8Array([1])).catch((e: unknown) => e)
     expect(isPhoneKeyUnavailable(failed)).toBe(true)
   })
 })

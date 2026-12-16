@@ -76,6 +76,8 @@ const SIGN_IN = JSON.stringify(ASSERTION)
 /** The tag a sign-up draws, and the grant its claim spends. */
 const DRAWN = "brave-otter-42"
 const GRANT = "grant"
+/** The phone key slot of the account a sign-up makes. */
+const SLOT = "ab".repeat(16)
 /** A new passkey, as the app's sheet makes it. The fake wallet reads none of it. */
 const CREATION = { created: { credentialId: "new" } } as PasskeyCreation
 /** What the app kept of the account a passkey opened. */
@@ -226,6 +228,7 @@ const booted = (over: Partial<BootedWallet> = {}): BootedWallet => ({
   reopen: () => Promise.resolve(found()),
   drawTag: () => Promise.resolve({ tag: DRAWN, grantToken: GRANT }),
   created: () => Promise.resolve(found()),
+  phoneKeySlot: () => Promise.resolve(SLOT),
   sealPhoneKey: () => Promise.reject(new Error("no phone key")),
   stop: () => Promise.resolve(),
   ...over,
@@ -1611,15 +1614,20 @@ describe("engine sign-up", () => {
       expect(seconds).toEqual([SEALED])
     })
 
-    // Another account may list it.
     it.each(["ready", "unavailable"] as const)(
-      "offers no second key while the phone holds a %s phone key",
+      "offers a phone key while another account's %s key sits in its slot, and makes one in the new account's",
       async (state) => {
+        const slots = new Map([["cd".repeat(16), { state, pubkey: "ef".repeat(64) }]])
+        const held = {
+          ...phoneKey(),
+          state: (slot: string) => Promise.resolve(slots.get(slot) ?? { state: "none" as const }),
+          make: vi.fn((_slot: string) => Promise.resolve(MADE)),
+        }
         const seconds: unknown[] = []
         const wallet = booted({
           created: (_creation, second) => (seconds.push(second), Promise.resolve(found(account()))),
+          sealPhoneKey: () => Promise.resolve(SEALED),
         })
-        const held = { ...phoneKey(), state: () => Promise.resolve({ state, pubkey: MADE.pubkey }) }
         const page = (open = running(
           () => Promise.resolve(wallet),
           undefined,
@@ -1629,11 +1637,34 @@ describe("engine sign-up", () => {
           { ...sheet([]), phoneKey: held },
         ))
         await page.settled()
-        expect(await page.request("signUp", JSON.stringify(SECOND))).toMatchObject({ ok: true })
-        expect(seconds).toEqual([undefined])
-        expect(stepsOf(page.states)).not.toContain("choosing")
+        const signedUp = page.request("signUp", JSON.stringify(SECOND))
+        await atChoosing(page)
+        await page.request("signUpAction", JSON.stringify({ action: "phoneKey" }))
+        expect(await signedUp).toMatchObject({ ok: true })
+        expect(held.make).toHaveBeenCalledExactlyOnceWith(SLOT)
+        expect(seconds).toEqual([SEALED])
       },
     )
+
+    it("offers no second key while the phone can't read the new account's slot", async () => {
+      const seconds: unknown[] = []
+      const wallet = booted({
+        created: (_creation, second) => (seconds.push(second), Promise.resolve(found(account()))),
+      })
+      const unread = { ...phoneKey(), state: () => Promise.reject(new Error("no answer")) }
+      const page = (open = running(
+        () => Promise.resolve(wallet),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { ...sheet([]), phoneKey: unread },
+      ))
+      await page.settled()
+      expect(await page.request("signUp", JSON.stringify(SECOND))).toMatchObject({ ok: true })
+      expect(seconds).toEqual([undefined])
+      expect(stepsOf(page.states)).not.toContain("choosing")
+    })
 
     it("refuses an answer when no sign-up waits for a second key", async () => {
       const { page } = signingUp()

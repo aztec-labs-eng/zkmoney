@@ -8,8 +8,8 @@ import {
   type PasskeyCreation,
 } from "@obsidion/passkey-web"
 import type { PasskeyByTagLookup } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
-import type { PhoneKeyHost } from "../platform/host"
 import type { EngineProtection, PasskeyAssertion, ProtectionKey, SignUpPasskey } from "../protocol"
+import { accountPhoneKey, type AccountPhone } from "./phoneKey"
 
 /** The first bytes of every phone key's credential id, `zkpk`, which name it on the account. */
 const PHONE_KEY_MARK = [0x7a, 0x6b, 0x70, 0x6b]
@@ -52,7 +52,8 @@ export interface ProtectionSources {
   pubkeyHex: string
   backup?: true
   passkey?: SignUpPasskey
-  phoneKey?: PhoneKeyHost
+  /** The account's phone key on this phone. */
+  phoneKey?: AccountPhone
   /** The account's keys on L1, under its @tag. */
   byTag(): Promise<PasskeyByTagLookup>
 }
@@ -73,7 +74,8 @@ export async function protectionOf(sources: ProtectionSources): Promise<EnginePr
 }
 
 async function secondKey(sources: ProtectionSources, other: string): Promise<ProtectionKey> {
-  const phone = sources.phoneKey && (await bestEffort("unknown", sources.phoneKey.state()))
+  const { phoneKey } = sources
+  const phone = phoneKey && (await accountPhoneKey(phoneKey.host, phoneKey.slot, sources.passkeys))
   if (phone?.pubkey && same(phone.pubkey, other))
     return phone.state === "invalidated" ? "stopped" : "phoneKey"
   const read = await bestEffort("unknown", sources.byTag())

@@ -10,8 +10,9 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /**
- * Has the phone make a phone key for the page, once for each choice the user confirms, and reads
- * the page the phone key's state (`PhoneKey.kt`). Used on the main thread only.
+ * Has the phone make a phone key for the page, once for each choice the user confirms, in the slot
+ * of the account it is for, and reads the page each slot's key (`PhoneKey.kt`). Used on the main
+ * thread only.
  */
 internal class PhoneKeyMaker {
   /** Until when, in `SystemClock.elapsedRealtime`, the confirmed request may ask for its one key. */
@@ -19,8 +20,10 @@ internal class PhoneKeyMaker {
   private var confirmed = false
   /** The confirmed requests so far, which tell a make whether its own still runs. */
   private var runs = 0
-  /** The request whose make made the phone key, which may delete it while it still runs. */
+  /** The request whose make made a phone key, which may delete it while it still runs. */
   private var madeIn: Int? = null
+  /** The slot of the key `madeIn`'s make made. */
+  private var madeSlot: PhoneKeySlot? = null
 
   companion object {
     /** The sheet's title while the phone makes its key. */
@@ -33,9 +36,16 @@ internal class PhoneKeyMaker {
      */
     private const val APPROVAL_LASTS_MS = 120_000L
 
-    /** The phone key's state as the page's `PhoneKeyState` in JSON, read with no sheet. */
-    fun state(context: Context): String {
-      val key = PhoneKey(context)
+    /** The slot `named` names, or a refusal. */
+    private fun slot(named: String) =
+      PhoneKeySlot.of(named) ?: throw EngineException("WalletEngineRefused", "no such slot")
+
+    /**
+     * The key in the slot the page names, as the page's `PhoneKeyState` in JSON, read with no
+     * sheet.
+     */
+    fun state(context: Context, named: String): String {
+      val key = PhoneKey(context, slot(named))
       val state = key.state()
       val read = JSONObject().put("state", state.name.lowercase())
       if (state != PhoneKey.State.NONE) {
@@ -68,8 +78,12 @@ internal class PhoneKeyMaker {
     }
   }
 
-  /** A new phone key as the page's `MadePhoneKey` in JSON, or `null` when the user closed the sheet. */
-  suspend fun make(activity: Activity, context: Context): String {
+  /**
+   * A new phone key in the slot the page names, as the page's `MadePhoneKey` in JSON, or `null`
+   * when the user closed the sheet.
+   */
+  suspend fun make(activity: Activity, context: Context, named: String): String {
+    val slot = slot(named)
     val until = approvedUntil
     if (until == null || until <= SystemClock.elapsedRealtime() || !inFront(activity)) {
       throw EngineException("WalletEngineRefused", "no confirmed choice is waiting for a phone key")
@@ -78,7 +92,7 @@ internal class PhoneKeyMaker {
     val window = activity as? FragmentActivity ?: throw EngineException(
       "WalletEngineNoWindow", "The app has no window to show the fingerprint sheet in.")
     val run = runs
-    val key = PhoneKey(context)
+    val key = PhoneKey(context, slot)
     val made = key.make(window, TITLE, null, CANCEL) ?: return "null"
     // Its request ended during the sheet, so no account will list the key.
     if (!confirmed || run != runs) {
@@ -86,6 +100,7 @@ internal class PhoneKeyMaker {
       throw EngineException("WalletEngineRefused", "the choice ended while the phone key was being made")
     }
     madeIn = run
+    madeSlot = slot
     return JSONObject()
       .put("credentialId", made.credentialId)
       .put("pubkey", made.pubkey)
@@ -95,11 +110,13 @@ internal class PhoneKeyMaker {
 
   /** Deletes the key this request's make made, whose seal failed: no account lists it. */
   suspend fun forget(context: Context): String {
-    if (!confirmed || madeIn != runs) {
+    val slot = madeSlot
+    if (!confirmed || madeIn != runs || slot == null) {
       throw EngineException("WalletEngineRefused", "no phone key of this choice to delete")
     }
     madeIn = null
-    withContext(NonCancellable + Dispatchers.IO) { PhoneKey(context).forget() }
+    madeSlot = null
+    withContext(NonCancellable + Dispatchers.IO) { PhoneKey(context, slot).forget() }
     return "null"
   }
 }
