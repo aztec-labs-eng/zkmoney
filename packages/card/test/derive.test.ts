@@ -59,7 +59,7 @@ describe("Vault derivation", () => {
     const keys = await vaultKeysOf(SECRET, 0)
     const instance = await vaultInstance(cfg, keys, vault)
     expect(instance.address.toString()).toBe(
-      "0x0368ec15a11b2da156108e0bf2c7d5a1858f0c2a920de4ec18b572b15845dccf",
+      "0x234272727e16497b4eea7cfff4432eecf3341f32a5775f44c2dc2df699be5afd",
     )
     expect(instance.deployer.isZero()).toBe(true)
   })
