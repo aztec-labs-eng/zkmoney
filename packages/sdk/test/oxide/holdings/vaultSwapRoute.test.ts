@@ -143,7 +143,7 @@ describe("buildVaultSwap", () => {
     const built = buildVaultSwap(from, to, vaultSwapArgs())
     expect(built.operation.executor.toString()).toBe(EXECUTOR.toLowerCase())
     expect(() =>
-      assertRouteOnExecutor({ executor: EXECUTOR, payload: built.payload }, MULTI_STEP),
+      assertRouteOnExecutor({ executor: EXECUTOR, payload: built.payload }, MULTI_STEP, undefined),
     ).not.toThrow()
     const read = readVaultMove(
       {
