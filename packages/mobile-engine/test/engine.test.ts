@@ -1168,7 +1168,9 @@ describe("engine kept account", () => {
     const addNote = async () => (notes.push("read"), "ada")
     const noteAdd = async (tag: string | undefined) => void notes.push(tag)
     const held = account({ tag: "bob", addRuns: memoryStore<boolean | undefined>(true).readonly })
-    const find = () => Promise.resolve(found(held, true))
+    // Another account's data is on the phone, which the sign-in deletes first.
+    let finds = 0
+    const find = () => Promise.resolve(found(held, finds++ === 0))
     const page = (open = running(
       () => Promise.resolve(booted({ addNote, noteAdd, find })),
       removeData,
