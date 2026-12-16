@@ -13,7 +13,6 @@ export default {
   // Proposed copy, pending review.
   caption: "Across all assets",
   assets: "Assets",
-  move: { up: "↑ {percent}%", down: "↓ {percent}%" },
   moreSoon: {
     title: "More coming soon",
     // Approved copy.

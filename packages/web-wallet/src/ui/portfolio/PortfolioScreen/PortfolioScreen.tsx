@@ -43,7 +43,7 @@ import { HIDDEN_BALANCE, usdAtomicFloor } from "../../parts/format"
 import { INVEST_PATH, SAVINGS_PATH, WALLET_PATH } from "../../shell/navPaths"
 import { fmt } from "../../../lib/fmt"
 import { BalanceHero } from "../BalanceHero/BalanceHero"
-import { WorthAndMove } from "../../invest/WorthAndMove/WorthAndMove"
+import { WorthAndMove } from "../../parts/WorthAndMove/WorthAndMove"
 import copy from "./PortfolioScreen.copy"
 import styles from "./PortfolioScreen.module.css"
 
