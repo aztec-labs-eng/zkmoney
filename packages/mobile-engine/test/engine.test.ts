@@ -891,6 +891,23 @@ describe("engine kept account", () => {
     })
   })
 
+  it("follows no key set's account in a page built without the multi-passkey flow", async () => {
+    const { keeper, asked } = keeping()
+    const moved = memoryStore<KeptAccount | null>(null)
+    const opened = account({ tag: "ada", moved: moved.readonly })
+    const asks = { ...NONE_SET, biometricUnlock: true }
+    const page = (open = running(holding(opened), undefined, asks, false, keeper, {
+      ...BROWSER,
+      multiPasskey: false,
+    }))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    moved.set(MOVED)
+    await page.settled()
+    expect(page.reloads()).toBe(0)
+    expect(asked).toEqual([["keep", KEPT]])
+  })
+
   it("keeps nothing when Face ID is turned on with no account open", async () => {
     const { keeper, asked } = keeping()
     const asks = { ...NONE_SET, biometricUnlock: false }
@@ -1142,6 +1159,24 @@ describe("engine kept account", () => {
     expect(await page.request("signIn", SIGN_IN)).toMatchObject(refused)
     expect(asked).toEqual([])
     expect(page.reloads()).toBe(0)
+  })
+
+  it("a sign-out deletes the data whatever a key's add says, in a page built without the multi-passkey flow", async () => {
+    const { keeper, asked } = keeping()
+    const removeData = async () => void asked.push("removeData")
+    const page = (open = running(
+      holding(account({ adding: memoryStore(true).readonly })),
+      removeData,
+      NONE_SET,
+      false,
+      keeper,
+      { ...BROWSER, multiPasskey: false },
+    ))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("signOut")).toEqual({ ok: true, value: null })
+    expect(asked).toEqual([["keep", KEPT], "forget", "removeData"])
+    expect(page.reloads()).toBe(1)
   })
 })
 
@@ -2111,7 +2146,7 @@ describe("engine sign-up", () => {
       expect(stepsOf(page.states)).not.toContain("choosing")
     })
 
-    it("offers none and refuses an answer in a page built without the multi-passkey flow", async () => {
+    it("offers no second key in a page built without the multi-passkey flow", async () => {
       const seconds: unknown[] = []
       const wallet = booted({
         created: (_creation, second) => (seconds.push(second), Promise.resolve(found(account()))),
@@ -2126,14 +2161,7 @@ describe("engine sign-up", () => {
       ))
       await page.settled()
       const offer = { secondKey: { phoneKey: true, backupPasskey: true } }
-      const signedUp = page.request("signUp", JSON.stringify(offer))
-      expect(
-        await page.request("signUpAction", JSON.stringify({ action: "phoneKey" })),
-      ).toMatchObject({
-        ok: false,
-        failure: { code: "invariant" },
-      })
-      expect(await signedUp).toMatchObject({ ok: true })
+      expect(await page.request("signUp", JSON.stringify(offer))).toMatchObject({ ok: true })
       expect(seconds).toEqual([undefined])
       expect(stepsOf(page.states)).not.toContain("choosing")
     })
@@ -2292,6 +2320,24 @@ describe("engine payments", () => {
     await page.request("signIn", SIGN_IN)
     expect(await page.request(kind, PAYMENT)).toMatchObject({ ok: false, failure: { code } })
     expect(await page.request("send", PAYMENT)).toMatchObject({ ok: true })
+  })
+
+  it("holds no payment for a key's add in a page built without the multi-passkey flow", async () => {
+    const held = account({
+      moving: memoryStore(true).readonly,
+      switching: memoryStore(true).readonly,
+    })
+    const page = (open = running(holding(held), undefined, undefined, false, undefined, {
+      ...BROWSER,
+      multiPasskey: false,
+    }))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(page.states.at(-1)?.account?.moving).toBeUndefined()
+    expect(await page.request("send", PAYMENT)).toMatchObject({ ok: true })
+    expect(await page.request("createPaylink", '{"amount":"5"}')).toMatchObject({ ok: true })
+    const move = { direction: "out", amount: "21" }
+    expect(await page.request("moveSavings", JSON.stringify(move))).toMatchObject({ ok: true })
   })
 
   it("says the account's @tag is registering until its registration lands", async () => {
