@@ -83,7 +83,7 @@ describe("VaultService", () => {
     expect(transfers[0]).toEqual([MAX, MAX])
     expect(transfers.slice(1).flat()).toEqual([MAX, MAX, MAX, MAX, 5n])
     expect(transfers.slice(1).every((t) => t.length <= 3)).toBe(true)
-    expect(transfers.flat().reduce((n, a) => n + (a ?? 0n), 0n)).toBe(6n * MAX + 5n)
+    expect(transfers.flat().reduce<bigint>((total, a) => total + (a ?? 0n), 0n)).toBe(6n * MAX + 5n)
   })
 
   it("makes a deposit a plain transfer with no Vault call", async () => {
