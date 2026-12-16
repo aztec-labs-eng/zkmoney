@@ -5,7 +5,9 @@ import { getAddress, type Address } from "viem"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { TxHash } from "@aztec-labs/stdlib/tx"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { encodePlainWithdrawalPayload } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
+import { buildExecutorUnwrap } from "../../../src/oxide/withdrawal/executorUnwrap.js"
 import { stablecoinUserPayload } from "../../../src/services/withdrawal/plainWithdrawal.js"
 import { readRecoveredWithdrawals } from "../../../src/services/withdrawal/withdrawEventSource.js"
 import { encodeWithdrawalMemo } from "../../../src/services/withdrawal/withdrawalMemo.js"
@@ -153,6 +155,78 @@ describe("readRecoveredWithdrawals", () => {
     })
     expect(scan).toEqual({ withdrawals: [], unread: [] })
     expect(reads).toBe(0)
+  })
+
+  it("reads an unwrap on the deployment's MultiStepExecutor off its route, and no other's", async () => {
+    const [burn] = recovered.withdrawals
+    const wethAdapter = getAddress(`0x${"ad".repeat(20)}`)
+    const jar = getAddress(`0x${"6a".repeat(20)}`)
+    const recipient = getAddress(`0x${"b0".repeat(20)}`)
+    const nonce = `0x${"77".repeat(32)}` as const
+    const { operation } = buildExecutorUnwrap(
+      {
+        executor: { id: "fea-multistep", address: EXECUTOR, adapters: { weth: wethAdapter } },
+        portal: PORTAL,
+        token: getAddress(`0x${"c0".repeat(20)}`),
+        feeJar: jar,
+      },
+      {
+        from: AztecAddress.fromNumberUnsafe(2),
+        amount: 1_000n,
+        proverTip: 0n,
+        relayerTip: 30n,
+        fee: 7n,
+        recipient,
+        recovery: { salt: new Fr(3n), account: getAddress(`0x${"0b".repeat(20)}`) },
+        nonce,
+      },
+    )
+    const unwrapped = {
+      withdrawals: [
+        {
+          ...burn!,
+          finalizationData: {
+            executor: operation.executor,
+            amount: operation.amount,
+            proverTip: operation.proverTip,
+            userPayload: operation.userPayload,
+          },
+          memo: operation.recoveryMemo,
+        },
+      ],
+      failures: [],
+    } as unknown as typeof recovered
+    const scan = (deps: { multiStepExecutor?: Address; feeJar?: Address }) =>
+      readRecoveredWithdrawals(unwrapped, {
+        node,
+        portal: PORTAL,
+        readExecutor: async () => {
+          throw new Error("no PORTAL on a MultiStepExecutor")
+        },
+        ...deps,
+      })
+
+    expect(await scan({ multiStepExecutor: EXECUTOR, feeJar: jar })).toEqual({
+      withdrawals: [
+        expect.objectContaining({
+          txHash: TX.toString(),
+          executor: EXECUTOR,
+          amount: 1_000n,
+          relayerTip: 30n,
+          withdrawalFee: 7n,
+          executorUnwrap: { recipient, fee: 7n, nonce },
+        }),
+      ],
+      unread: [],
+    })
+    // Another executor's burn, or a fee paid elsewhere than the fee jar, is no unwrap of this deployment's.
+    for (const deps of [
+      {},
+      { multiStepExecutor: PORTAL, feeJar: jar },
+      { multiStepExecutor: EXECUTOR, feeJar: PORTAL },
+    ]) {
+      expect(await scan(deps)).toEqual({ withdrawals: [], unread: [] })
+    }
   })
 
   const failingDeps = (sighted: string[]) => ({
