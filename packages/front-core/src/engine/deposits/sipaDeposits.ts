@@ -362,6 +362,11 @@ export interface SipaBroadcast {
   /** The last attempt's failure. */
   failure?: Failure
   wait?: SipaBroadcastWait
+  /**
+   * The lowercase tokens the last broadcast sent routes a sweep of. Unset when it is unknown: a
+   * broadcast sent before the wallet recorded them, or one sent elsewhere.
+   */
+  tokens?: Address[]
 }
 
 /** A record's broadcast with its lowercase address: what an executor runs. */
