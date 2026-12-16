@@ -145,13 +145,16 @@ export function WelcomeScreen({
       ? copy.stoppedLine
       : copy.relearnLine[unlock.method]
   // While the app asks the phone, or before the welcome is ready, its actions and links take no tap.
+  // "none" makes a native view and "auto" lets it flatten, so the actions view and every links row
+  // keep collapsable={false}: Android loses a view that flattens just after it mounts and later
+  // comes back, then crashes when it unmounts (react/react-native#60018).
   const taps = asking || !ready ? "none" : "auto"
   const asks = (kind: NonNullable<typeof asking>["kind"], tag?: string) =>
     asking?.kind === kind &&
     (tag === undefined || (asking.kind === "account" && asking.tag === tag))
   // A link that asks the phone spins in the links' place.
   const linked = (ways: ReactNode) => (
-    <View style={styles.row} pointerEvents={taps}>
+    <View style={styles.row} pointerEvents={taps} collapsable={false}>
       {asks("anyPasskey") || asks("signUp") ? <GradientSpinner size={size.menuIcon} /> : ways}
     </View>
   )
@@ -185,7 +188,7 @@ export function WelcomeScreen({
         </View>
       )
       links = (
-        <View style={styles.row}>
+        <View style={styles.row} collapsable={false}>
           <LinkRow
             links={[
               { label: copy.terms, onPress: () => void Linking.openURL(TERMS_URL) },
@@ -348,7 +351,9 @@ export function WelcomeScreen({
           </Animated.View>
         </View>
         <Animated.View style={{ opacity: entrance.shown }} {...hidden}>
-          <View pointerEvents={taps}>{actions}</View>
+          <View pointerEvents={taps} collapsable={false}>
+            {actions}
+          </View>
           <View
             style={[
               styles.foot,

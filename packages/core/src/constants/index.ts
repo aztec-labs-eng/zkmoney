@@ -665,6 +665,14 @@ export const AZTEC_NODE_API_KEY = _env("AZTEC_NODE_API_KEY") || undefined
 export const MAINNET_ENTRY_POINT = "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108"
 export const MAINNET_ENS_DOMAIN = "zk.money"
 
+// ── Withdrawal fees ──────────────────────────────────────────────────
+
+/**
+ * The protocol fee a withdrawal on the multi-step executor pays the deployment's fee jar, by the
+ * bridge key of the token it burns, in that token's base units. Wrapped ether's is 0.00007 ETH.
+ */
+export const WITHDRAWAL_FEES: Readonly<Record<string, bigint>> = { weth: 7n * 10n ** 13n }
+
 // ── Service ports ────────────────────────────────────────────────────
 // Default ports for backend services. Each service composes
 // `process.env.PORT || SERVICE_PORTS.<service>` at use site; the env

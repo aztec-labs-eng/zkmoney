@@ -23,3 +23,8 @@ export function buildErc20TransferUriWithoutAmount(opts: {
 }): string {
   return `ethereum:${opts.token}@${opts.chainId}/transfer?address=${opts.to}`
 }
+
+/** An ether transfer (`ethereum:<to>@<chainId>`); the amount is entered in the sending wallet. */
+export function buildEthTransferUriWithoutAmount(opts: { chainId: number; to: Address }): string {
+  return `ethereum:${opts.to}@${opts.chainId}`
+}

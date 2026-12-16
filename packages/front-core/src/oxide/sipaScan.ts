@@ -83,6 +83,7 @@ import {
 } from "./sipaRows"
 import {
   firstFunding,
+  isNativeEth,
   NATIVE_ETH,
   inRowUnits,
   readSipaFunding,
@@ -1670,8 +1671,12 @@ async function scanOne(due: DueScan): Promise<void> {
 
   // What the address holds now in tokens its intent settles, swept or not: what the registration
   // tick and the screens read.
-  const held = heldBalance(observed.balances, sipaIntentRows(deps.rows, intent)).toString()
-  observe(deps, sipaAddress, { heldBalance: held })
+  const rows = sipaIntentRows(deps.rows, intent)
+  const held = heldBalance(observed.balances, rows).toString()
+  observe(deps, sipaAddress, {
+    heldBalance: held,
+    heldBalances: heldByToken(observed.balances, rows),
+  })
 
   if (sweeps.length === 0 && (deps.store.get(sipaAddress) ?? record)?.direct) {
     // A direct deposit's key holds nothing and nothing sweeps it: until its deposit is seen, the
@@ -2111,6 +2116,24 @@ function heldBalance(balances: ReadonlyMap<string, bigint>, rows: readonly SipaR
     }
   }
   return best.held
+}
+
+/** What `balances` hold of each token `rows` accept, by lowercased token; tokens holding none are left out. */
+function heldByToken(
+  balances: ReadonlyMap<string, bigint>,
+  rows: readonly SipaRow[],
+): Record<string, string> {
+  const held: Record<string, string> = {}
+  for (const row of rows) {
+    for (const token of [row.token, ...row.swapped]) {
+      const key = token.address.toLowerCase()
+      // The balance reader keeps ether under the zero address, where a row names it by the route's marker.
+      const balance =
+        balances.get(key) ?? (isNativeEth(key) ? balances.get(NATIVE_ETH.address) : undefined) ?? 0n
+      if (balance > 0n) held[key] = balance.toString()
+    }
+  }
+  return held
 }
 
 /** The row a record's stored fee was priced on: its funds' row, or before any funds, the default one. */

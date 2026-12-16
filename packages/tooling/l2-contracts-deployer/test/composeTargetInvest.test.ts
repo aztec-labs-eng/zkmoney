@@ -184,7 +184,7 @@ describe("contracts publish: the target's investing assets", () => {
     ],
     [
       "a listed asset with no words",
-      { ...INVEST, investCopy: undefined },
+      { ...INVEST, investCopy: {} },
       BRIDGES,
       "investing asset eth has no words in investCopy",
     ],
