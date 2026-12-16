@@ -10,7 +10,8 @@ export type Command = { alias: string } & (
   | { name: "swap"; from: string; into: string; amount: string; wait: boolean }
   | { name: "recover"; id: string; to?: Address }
   | { name: "account create"; replace: boolean }
-  | { name: "account fund"; amount: string }
+  | { name: "account fund"; amount: string; bridge?: string }
+  | { name: "account balance"; bridge?: string }
 )
 
 const refuse = (why: string): never => {
@@ -30,6 +31,7 @@ function flags(argv: readonly string[]) {
         "amount": { type: "string" },
         "id": { type: "string" },
         "to": { type: "string" },
+        "bridge": { type: "string" },
         "no-wait": { type: "boolean", default: false },
         "replace": { type: "boolean", default: false },
       },
@@ -50,6 +52,11 @@ export function parseCommand(argv: readonly string[]): Command {
   const amount = () => {
     const typed = need("amount")
     return /^\d+(\.\d+)?$/.test(typed) ? typed : refuse(`--amount ${typed} is not an amount`)
+  }
+  // A forwarding-table row key, as a bridge's ID carries it.
+  const bridge = () => {
+    const row = values.bridge
+    return row === undefined || /^[a-z0-9]+$/.test(row) ? row : refuse(`--bridge ${row} is no row`)
   }
   switch (name) {
     case "list":
@@ -77,7 +84,9 @@ export function parseCommand(argv: readonly string[]): Command {
     case "account create":
       return { alias, name, replace: values.replace }
     case "account fund":
-      return { alias, name, amount: amount() }
+      return { alias, name, amount: amount(), bridge: bridge() }
+    case "account balance":
+      return { alias, name, bridge: bridge() }
     default:
       return refuse(`unknown command: ${name || "(none)"}`)
   }
