@@ -274,7 +274,7 @@ describe("recoverSipaDeposit", () => {
       const account = { ...record({ tokenAddress: TUPLE_TOKEN }), ...ACCOUNT }
       const d = { ...deps(balances(), [DAI, ROUTE_ETH], 10n ** 16n), stranded: eth }
       await expect(recoverSipaDeposit(account, d)).resolves.toBe(HASH)
-      expect(run.mock.lastCall?.[0]).toMatchObject({ tokens: [zeroAddress] })
+      expect(run).toHaveBeenLastCalledWith(expect.objectContaining({ tokens: [zeroAddress] }))
       await expect(
         recoverSipaDeposit(record({ tokenAddress: TUPLE_TOKEN }), d),
       ).rejects.toMatchObject({ code: "recovery.ethUnsupported" })
