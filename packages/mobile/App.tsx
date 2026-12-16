@@ -14,6 +14,7 @@ import {
 } from "./src/logic/appUpdate/appUpdate"
 import { startDemo, type DemoSession } from "./src/logic/demo/demoEntry"
 import { createEngineClient } from "./src/logic/engineClient/engineClient"
+import { featuresOf } from "./src/logic/features/features"
 import { createLinks } from "./src/logic/links/links"
 import { followClaims } from "./src/logic/links/claims"
 import { followOpenedLinks } from "./src/logic/links/opened"
@@ -34,10 +35,9 @@ import LiveActivityWidget from "./src/views/LiveActivityWidget/LiveActivityWidge
 import { Root } from "./src/views/Root/Root"
 import { UpdateScreen } from "./src/views/UpdateScreen/UpdateScreen"
 
-// Whether this build shows the multi-passkey flow: `app.config.ts` turns it on in the staging
-// variant and off in production, and nothing turns it on at run time.
-const multiPasskey =
-  (Constants.expoConfig?.extra as { multiPasskey?: boolean } | undefined)?.multiPasskey === true
+// The features this build turns on, which `app.config.ts` sets for its variant. Nothing turns one on
+// at run time.
+const { multiPasskey } = featuresOf(Constants.expoConfig?.extra)
 
 // One per app: the native module holds the one web view the wallet runs in.
 const engine = createEngineClient(WalletEngine, { multiPasskey })
