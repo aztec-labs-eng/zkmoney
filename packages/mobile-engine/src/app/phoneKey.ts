@@ -185,8 +185,7 @@ export function signerFor(
   phone: Signer | undefined,
   passkey: Signer,
 ): Signer {
-  const listed = phone && passkeys.some((key) => key.toLowerCase() === phone.pubkey.toLowerCase())
-  return listed ? phone : passkey
+  return phone && listed(passkeys, phone.pubkey) ? phone : passkey
 }
 
 /**
