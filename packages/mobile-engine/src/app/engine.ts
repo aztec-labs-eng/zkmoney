@@ -867,7 +867,7 @@ export function createEngine(deps: EngineDeps): Engine {
         creation: PasskeyCreation
         /** The second keys the page offers. */
         phoneKey: boolean
-        /** The new account's phone key slot, while the page offers a phone key. */
+        /** The new account's phone key slot, when the app offers a phone key. */
         slot?: string
         backupPasskey: boolean
         /** Seals the account's key to the second key. */
