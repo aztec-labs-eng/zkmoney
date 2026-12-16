@@ -313,6 +313,42 @@ describe("DepositAddressSheet over a withheld address", () => {
     await act(async () => root.unmount())
     container.remove()
   })
+
+  it.each([
+    { limitNow: "$1", head: fmt(sheetCopy.limitNow, { limit: "$1" }) },
+    { limitNow: undefined, head: sheetCopy.limitPending },
+  ])("heads its limits row with $limitNow as what fits now", async ({ limitNow, head }) => {
+    const container = document.createElement("div")
+    document.body.appendChild(container)
+    const root = pageRoot(container)
+    await act(async () =>
+      root.render(
+        <MemoryRouter>
+          <DepositAddressSheet
+            token={dai}
+            chainId={1}
+            chainName="Ethereum"
+            phase="ready"
+            address={ADDRESS}
+            paymentUri={`ethereum:${MAINNET_DAI}/transfer?address=${ADDRESS}`}
+            canCopy
+            copied={false}
+            onCopy={() => {}}
+            balance={0n}
+            checking={false}
+            onCheck={() => {}}
+            limitNow={limitNow}
+            limits={<span />}
+            onPayWithWallet={() => {}}
+            onClose={() => {}}
+          />
+        </MemoryRouter>,
+      ),
+    )
+    expect(byTestId("address-limits")!.querySelector("b")!.textContent).toBe(head)
+    await act(async () => root.unmount())
+    container.remove()
+  })
 })
 
 describe("DepositAddressSheet over a paused registration", () => {

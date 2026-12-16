@@ -92,6 +92,7 @@
 }
 .aboutText {
   margin: 0;
+  white-space: pre-line;
   color: var(--text-secondary);
   font-size: 14px;
   line-height: 1.6;
@@ -116,60 +117,8 @@
   font-weight: 600;
   white-space: nowrap;
 }
-.resources {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-12);
-  padding-top: var(--space-20);
-  border-top: 1px solid var(--border-hairline);
-}
-.subtitle {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-}
-.tiles {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-12);
-}
-.tile {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-8);
-  min-width: 0;
-  padding: var(--space-12) var(--space-16);
-  border-radius: 12px;
-  background: var(--surface-faint);
-  color: var(--text-primary);
-  text-decoration: none;
-}
-.tileText {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
-}
-.tileLabel,
-.tileUrl {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.tileLabel {
-  font-size: 13px;
-  font-weight: 600;
-}
-.tileUrl {
-  color: var(--text-secondary);
-  font-size: 12px;
-}
 @media (max-width: 640px) {
   .aboutBody {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .tiles {
     grid-template-columns: minmax(0, 1fr);
   }
   .reason {

@@ -55,14 +55,9 @@ export const INVEST_WORDS = {
     symbol: "ETH",
     about: "Ether is Ethereum's native coin. It pays network fees on Ethereum.",
     description:
-      "Ethereum is a public blockchain that runs apps with no company in the middle. Ether (ETH) is its coin. It pays the network fees, and people stake it to help secure the network. Its price changes through the day, so your ETH can go up or down in value.",
+      "Ethereum is the decentralized world computer. Ether is the native coin that powers the network. Hold it privately here, on zk.money.\n\nDigital assets such as Ether (ETH) are subject to price volatility.",
     priceFrom: "DefiLlama",
     risk: "The price can go up or down",
-    resources: [
-      { label: "Whitepaper", url: "https://ethereum.org/whitepaper" },
-      { label: "GitHub", url: "https://github.com/ethereum" },
-      { label: "Website", url: "https://ethereum.org" },
-    ],
   },
 }
 

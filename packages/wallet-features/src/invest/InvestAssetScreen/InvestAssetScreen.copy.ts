@@ -30,8 +30,15 @@ export default {
   unit: "1 {symbol}",
   priceLabel: "Price",
   priceMove: {
-    up: "↑ {percent}% today",
-    down: "↓ {percent}% today",
+    up: "↑ {percent}% {range}",
+    down: "↓ {percent}% {range}",
+    flat: "No change {range}",
   },
-  resources: "Resources",
+  range: {
+    "1H": "in the past hour",
+    "1D": "today",
+    "1W": "in the past week",
+    "1M": "in the past month",
+    "1Y": "in the past year",
+  },
 } as const

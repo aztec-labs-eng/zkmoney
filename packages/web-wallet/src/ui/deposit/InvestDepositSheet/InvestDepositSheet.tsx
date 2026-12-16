@@ -89,7 +89,6 @@ export function InvestDepositSheet({
   // Without the fee nothing may be sent: the sheet could not say what a deposit credits.
   const ready = !!address && facts !== undefined
   const checked = eligibility.kind === "amount-unknown"
-  const limitNow = limits ? units(limits.now ?? limits.max) : copy.limits.pending
 
   return (
     <DepositAddressSheet
@@ -137,7 +136,7 @@ export function InvestDepositSheet({
       limitLabel={limits && units(limits.max)}
       arrived={landed ? units(funds.credited) : undefined}
       arrivalMinutes={minutes}
-      limitNow={limitNow}
+      limitNow={limits && units(limits.now ?? limits.max)}
       capacityNote={
         checked && eligibility.zero
           ? copy.capacityZero

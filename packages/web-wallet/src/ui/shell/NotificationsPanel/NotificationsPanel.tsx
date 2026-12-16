@@ -32,10 +32,7 @@ import { useClaimSources } from "@obsidion/wallet-features/flows/notifications/u
 import { useAssetUnits } from "@obsidion/wallet-features/flows/token/useAssetUnits"
 import { useLandingAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { useContactDirectory } from "../../../session/contacts"
-import {
-  notificationDone,
-  notificationLanding,
-} from "@obsidion/wallet-features/flows/notifications/notificationLanding"
+import { notificationLanding } from "@obsidion/wallet-features/flows/notifications/notificationLanding"
 import { notificationRoute } from "./notificationRoute"
 import styles from "./NotificationsPanel.module.css"
 import { savedTagName } from "@obsidion/wallet-features/contactName"
@@ -220,7 +217,6 @@ function EntryRow({
       statusLabel={entry.pending ? copy.panel.pending : copy.panel.unread}
       onOpen={() => onOpen(entry)}
       chevron={landing !== undefined}
-      done={notificationDone(entry, landing)}
       action={
         share?.status === "pending" && (
           <button

@@ -96,8 +96,6 @@ const assetWords = z.strictObject({
   /** Who issues the token, named in its terms. */
   provider: words.optional(),
   terms: z.array(termsLink).min(1).max(4).optional(),
-  /** Pages about the asset itself, such as its whitepaper and website, each opened in a new tab. */
-  resources: z.array(termsLink).min(1).max(4).optional(),
 })
 
 export type AssetWords = z.infer<typeof assetWords>
