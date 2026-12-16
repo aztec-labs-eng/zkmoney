@@ -1,7 +1,9 @@
 import { formatUnits } from "viem"
 import {
+  selectInvestTokens,
   selectSipaDeposit,
   sipaSweepsReceived,
+  UNREAD,
   type BridgeInRecord,
   bridgeInReturned,
   type DepositTokenOption,
@@ -35,7 +37,6 @@ import {
   type RingStageBlock,
 } from "../../parts/flow/RingStage/RingStage"
 import { usePayeeName } from "../../../session/contacts"
-import { useInvestTokens } from "@obsidion/wallet-features/flows/invest/useInvest"
 
 /** The status sheet's spacing, for the card that shows it. */
 export const bridgeInStatusSheet = ringStageSheet
@@ -73,7 +74,11 @@ export function BridgeInStatus({
   const payeeShown = usePayeeName(payee)
   const session = useSession()
   const { sipaDeposits, page } = session
-  const investTokens = useInvestTokens(session)
+  // The investing assets' L1 tokens, read as Investments reads them; none for a visitor.
+  const investTokens = useStore(
+    session.moveCommands ? page.chain.spotHoldings : UNREAD,
+    selectInvestTokens,
+  )
   const landed = useStore(sipaDeposits.view, (set) =>
     sipaSweepsReceived(selectSipaDeposit(set, record.recipient)),
   )
