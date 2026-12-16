@@ -14,11 +14,12 @@ export const orderAddMoneyTokens = <T extends { symbol: string }>(tokens: readon
     .map(({ token }) => token)
 
 /**
- * About how many minutes a deposit on network `chainId` takes: the L1's from the rollup's slot
- * grid, `l1Minutes`. Undefined for a network with no estimate, which shows none.
+ * About how many minutes a deposit takes on a network: the L1's, `l1Minutes` from the rollup's
+ * slot grid, plus the bridge's `etaMinutes` for a `bridged` network. Undefined while `l1Minutes`
+ * is unread, which shows no estimate.
  */
 export const addMoneyNetworkMinutes = (
-  chainId: number,
-  l1ChainId: number,
+  bridged: { etaMinutes: number } | undefined,
   l1Minutes: number | undefined,
-): number | undefined => (chainId === l1ChainId ? l1Minutes : undefined)
+): number | undefined =>
+  l1Minutes === undefined ? undefined : l1Minutes + (bridged?.etaMinutes ?? 0)
