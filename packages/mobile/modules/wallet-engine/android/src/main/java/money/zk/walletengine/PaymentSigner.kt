@@ -11,6 +11,7 @@ import kotlin.coroutines.resume
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
 
 /**
  * Has the passkey that signed in sign a transaction's hash for the page, once for each payment
@@ -50,13 +51,20 @@ internal class PaymentSigner {
     }
 
   /**
-   * The phone key's signature over `hash`, as `sign` gives the passkey's, from the same window:
-   * each payment has one signature, from either key. `null` when the user closed the sheet. While
-   * the fingerprint or face check can't approve the key, such as after too many tries, it answers
+   * The signature over a hash of the phone key in a slot, which `asked` names in JSON as `slot`
+   * and `hash`, as `sign` gives the passkey's, from the same window: each payment has one
+   * signature, from either key. `null` when the user closed the sheet. While the fingerprint or
+   * face check can't approve the key, such as after too many tries, it answers
    * `PhoneKey.UNAVAILABLE_ANSWER` and leaves the signature to the passkey.
    */
-  suspend fun signPhoneKey(hash: String, activity: () -> Activity?, context: Context): String =
-    window.sign(
+  suspend fun signPhoneKey(asked: String, activity: () -> Activity?, context: Context): String {
+    val ask = runCatching { JSONObject(asked) }.getOrNull()
+    val slot = (ask?.opt("slot") as? String)?.let(PhoneKeySlot::of)
+    val hash = ask?.opt("hash") as? String
+    if (slot == null || hash == null) {
+      throw EngineException("WalletEngineRefused", "a phone key's signature names its slot and hash")
+    }
+    return window.sign(
       { inFront(activity()) },
       { deadline -> awaitFront(activity, deadline) },
       { it != PhoneKey.UNAVAILABLE_ANSWER },
@@ -67,9 +75,10 @@ internal class PaymentSigner {
       if (request == null || front == null || bytes == null) {
         throw EngineException("WalletEngineRefused", "this build has no passkey domain to sign for")
       }
-      PhoneKey(context).sign(front, bytes, request.rpId, PHONE_KEY_TITLE, null, PhoneKeyMaker.CANCEL)
-        ?: "null"
+      PhoneKey(context, slot)
+        .sign(front, bytes, request.rpId, PHONE_KEY_TITLE, null, PhoneKeyMaker.CANCEL) ?: "null"
     }
+  }
 
   /**
    * Whether the app's current activity comes in front before `deadline`, on

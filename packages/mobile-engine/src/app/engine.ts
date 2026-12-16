@@ -83,7 +83,7 @@ import type { AccountContacts } from "./contacts"
 import type { AccountDeposits } from "./deposits"
 import type { Lifecycle } from "./lifecycle"
 import { heldPasskey } from "./passkeyCreation"
-import { phoneKeyCreation } from "./phoneKey"
+import { phoneKeyCreation, phoneKeyFree } from "./phoneKey"
 import { passkeyFacts } from "./protection"
 import type { BridgedPayment, BridgedSession } from "./bridged"
 import { openLinkClaims, type ClaimAccount } from "./linkClaim"
@@ -193,6 +193,8 @@ export interface BootedWallet
   drawTag(): Promise<DrawnTag>
   /** The new account a sign-up's passkey makes, with `second` beside it when the sign-up added one. */
   created(creation: PasskeyCreation, second?: SecondKey): Promise<FoundAccount>
+  /** The phone key slot of the account a sign-up's passkey makes. */
+  phoneKeySlot(creation: PasskeyCreation): Promise<string>
   /** Seals the master key a sign-up's passkey derives to its second key. */
   sealSecondKey(
     creation: PasskeyCreation,
@@ -865,6 +867,8 @@ export function createEngine(deps: EngineDeps): Engine {
         creation: PasskeyCreation
         /** The second keys the page offers. */
         phoneKey: boolean
+        /** The new account's phone key slot, while the page offers a phone key. */
+        slot?: string
         backupPasskey: boolean
         /** Seals the account's key to the second key. */
         seal(second: BackupKeyCreation): Promise<SecondKey>
@@ -876,14 +880,6 @@ export function createEngine(deps: EngineDeps): Engine {
   /** Refuses a request of the multi-passkey flow in a page built without it. */
   const multiPasskeyOnly = () => {
     if (!deps.multiPasskey) throw new WalletError("invariant", "the page has no multi-passkey flow")
-  }
-  /**
-   * Whether this phone may make a phone key: it holds none, or one that signs no more. Another
-   * account may list a key that still signs, and the phone keeps one key.
-   */
-  const phoneKeyFree = async () => {
-    const read = deps.phoneKey && (await bestEffort("unknown", deps.phoneKey.state()))
-    return read?.state === "none" || read?.state === "invalidated"
   }
   /** When the app first offered this page's sign-up, which the sign-up funnel times it from. */
   let offeredAt: number | undefined
@@ -927,10 +923,12 @@ export function createEngine(deps: EngineDeps): Engine {
         joined.creation = await deps.createPasskey(ceremony, tag)
       }
       const choose = joined.second === undefined
-      const phoneKey = choose && offer?.phoneKey === true && (await phoneKeyFree())
+      const creation = joined.creation
+      const slot =
+        choose && offer?.phoneKey === true ? await booted.phoneKeySlot(creation) : undefined
+      const phoneKey = !!slot && (await phoneKeyFree(deps.phoneKey, slot, []))
       const backupPasskey = offer?.backupPasskey === true
       if (choose && (phoneKey || backupPasskey)) {
-        const creation = joined.creation
         const shown = { tag, passkey: passkeyFacts(creation), ...(phoneKey && { phoneKey }) }
         const choiceFrom = deps.now()
         step("choosing", shown)
@@ -939,6 +937,7 @@ export function createEngine(deps: EngineDeps): Engine {
             tag,
             creation,
             phoneKey,
+            ...(slot && { slot }),
             backupPasskey,
             seal: (second) => booted.sealSecondKey(creation, second, new AbortController().signal),
             chose,
@@ -1012,13 +1011,13 @@ export function createEngine(deps: EngineDeps): Engine {
   /** Has the app make a phone key, and seals the account's key to it. */
   const addPhoneKey = async (waiting: NonNullable<typeof choosing>): Promise<SecondKey> => {
     const { phoneKey } = deps
-    if (!phoneKey) throw new WalletError("invariant", "no app to make a phone key")
-    const made = await phoneKey.make()
+    if (!phoneKey || !waiting.slot) throw new WalletError("invariant", "no app to make a phone key")
+    const made = await phoneKey.make(waiting.slot)
     if (!made) throw new WalletError("aborted", "the phone key prompt was closed")
     try {
       return await waiting.seal(phoneKeyCreation(made))
     } catch (e) {
-      // No account lists a key whose seal failed, and it would hold the phone's one key.
+      // No account lists a key whose seal failed.
       await bestEffort("unknown", phoneKey.forget())
       throw e
     }
