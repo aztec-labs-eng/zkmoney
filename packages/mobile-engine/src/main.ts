@@ -1,7 +1,7 @@
 import { createPace } from "@obsidion/core/cadence"
 import { bestEffort } from "@obsidion/core/errors"
 import { bootWallet } from "./app/boot"
-import { readEngineConfig } from "./app/config"
+import { multiPasskeyOf, readEngineConfig } from "./app/config"
 import { createEngine } from "./app/engine"
 import { createLifecycle } from "./app/lifecycle"
 import { createPaymentStage } from "./app/paymentStage"
@@ -44,7 +44,9 @@ async function openPage() {
   const payment = createPaymentStage(now)
   const prove = nativeProve(window, __AZTEC_MAJOR__, () => payment.hear({ kind: "proved" }))
   const storeKey = nativeStoreKey(window)
-  const phoneKey = nativePhoneKey(window)
+  // A page without the multi-passkey flow reads, makes and signs with no phone key.
+  const multiPasskey = multiPasskeyOf(import.meta.env)
+  const phoneKey = multiPasskey ? nativePhoneKey(window) : undefined
   const engine = createEngine({
     build: __PAGE_BUILD__,
     network: config.network,
@@ -73,6 +75,7 @@ async function openPage() {
     reload: () => setTimeout(() => location.reload()),
     postStores: nativeStores(window),
     ceremony: nativeCeremony(window),
+    multiPasskey,
     phoneKey,
     createPasskey: (ceremony, name) =>
       createPasskey(ceremony, { rpId: __PASSKEY_RP_ID__, name, userAgent: navigator.userAgent }),

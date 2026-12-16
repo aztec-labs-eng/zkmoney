@@ -34,8 +34,13 @@ import LiveActivityWidget from "./src/views/LiveActivityWidget/LiveActivityWidge
 import { Root } from "./src/views/Root/Root"
 import { UpdateScreen } from "./src/views/UpdateScreen/UpdateScreen"
 
+// Whether this build shows the multi-passkey flow: `app.config.ts` turns it on in the staging
+// variant and off in production, and nothing turns it on at run time.
+const multiPasskey =
+  (Constants.expoConfig?.extra as { multiPasskey?: boolean } | undefined)?.multiPasskey === true
+
 // One per app: the native module holds the one web view the wallet runs in.
-const engine = createEngineClient(WalletEngine)
+const engine = createEngineClient(WalletEngine, { multiPasskey })
 
 // The paylink or request link whose sheet shows, by the page's id. A link the phone opened the app
 // with comes in through `links.show`, as a scanned one does (src/logic/links/links.ts).

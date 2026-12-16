@@ -128,6 +128,29 @@ test("each EAS profile checks its own tier's minimum and sends an update to its 
   }
 })
 
+/** Whether the build shows the multi-passkey flow, and Face ID's words, when app.config.ts loads with `env`. */
+function multiPasskey(env: Record<string, string>) {
+  const script =
+    'const { extra, ios } = (await import("./app.config.ts")).default; console.log(JSON.stringify({ on: extra.multiPasskey, faceID: ios.infoPlist.NSFaceIDUsageDescription }))'
+  const out = execFileSync(
+    process.execPath,
+    ["--no-warnings", "--input-type=module", "-e", script],
+    { cwd: app, env: { ...process.env, ...env }, encoding: "utf8" },
+  )
+  return JSON.parse(out) as { on: unknown; faceID: string }
+}
+
+test("only the staging build shows the multi-passkey flow, and production's Face ID words name no payment", () => {
+  assert.deepEqual(multiPasskey(eas.build.staging.env), {
+    on: true,
+    faceID: "zk.money uses Face ID to open your wallet and approve payments on this phone.",
+  })
+  assert.deepEqual(multiPasskey(eas.build.production.env), {
+    on: false,
+    faceID: "zk.money uses Face ID to open your wallet on this phone.",
+  })
+})
+
 test("EAS builds the app with the Xcode that the release workflow builds the prover with", () => {
   const prover = workflow.match(/Xcode_(\d+\.\d+)\.app/)?.[1]
   for (const [name, profile] of Object.entries<{ ios: { image: string } }>(eas.build)) {
