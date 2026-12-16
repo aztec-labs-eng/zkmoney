@@ -102,10 +102,10 @@ declare class WalletEngineModule extends NativeModule<Events> {
   /**
    * Asks for Face ID, Touch ID, or a fingerprint or face once the app is in front, then hands the
    * account the phone kept to the page's `reopen`, once the page has loaded. `opened` carries the
-   * page's reply. `cancelled` when the person closed the check, `fallback` when they chose their
-   * passkey, `invalidated` when the key no longer opens and is gone, and `none` when the phone
-   * keeps none. The key goes from the Keychain or the Keystore to the page and never reaches
-   * JavaScript. Its passkey signs the account's payments from then on.
+   * page's reply. `cancelled` when the check ended with no answer, as when the person closed it,
+   * `fallback` when they chose their passkey, `invalidated` when the key no longer opens and is
+   * gone, and `none` when the phone keeps none. The key goes from the Keychain or the Keystore to
+   * the page and never reaches JavaScript. Its passkey signs the account's payments from then on.
    */
   openKeptAccount(): Promise<
     | { outcome: "opened"; reply: string }
