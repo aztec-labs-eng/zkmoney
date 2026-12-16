@@ -38,6 +38,7 @@ const sources = (over: Partial<NotificationSources> = {}): NotificationSources =
   rows: [],
   links: [],
   oldVersionWithdrawals: [],
+  bugReports: [],
   rotations: [],
   bridgeIns: hydrated([]),
   deposits: loaded([]),

@@ -104,6 +104,7 @@ describe("openNotifications", () => {
     processing: new Map(),
     registrations: [],
     operations: { ended: [], running: [], records: [] },
+    bugReports: [],
     loaded: true,
   }
   const NOW = 1_800_000_000_000
