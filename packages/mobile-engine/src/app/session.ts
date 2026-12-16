@@ -79,6 +79,7 @@ import {
   type RegistryTagResolution,
   type Session,
   type SignupStash,
+  type SipaDeposit,
   type SipaProcessingState,
   type SponsorSession,
   type StoredRecoveryMetadata,
@@ -125,7 +126,12 @@ import {
 } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import { sipaPipeline } from "@obsidion/wallet-features/flows/deposit/sipaTasks"
 import { backupChainReads } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyFacts"
-import { readOneKeyAccount } from "@obsidion/wallet-features/flows/backupPasskey/backupMoveTokens"
+import {
+  readOneKeyAccount,
+  sharesUsd,
+} from "@obsidion/wallet-features/flows/backupPasskey/backupMoveTokens"
+import { PreviousAccountWatcher } from "@obsidion/wallet-features/flows/backupPasskey/previousAccountWatcher"
+import { previousAccountTasks } from "@obsidion/wallet-features/flows/backupPasskey/previousAccountTasks"
 import { registrationCustody } from "@obsidion/wallet-features/flows/registration/openRegistration"
 import {
   registrationWork,
@@ -151,7 +157,11 @@ import {
 import { linkVoucherUses } from "@obsidion/wallet-features/flows/paylink/paylinkExit"
 import { paylinkTuple } from "@obsidion/wallet-features/flows/paylink/paylinkSource"
 import { TICKET_CLAIM_IO, ticketClaim } from "@obsidion/wallet-features/flows/paylink/ticketClaim"
-import { sessionTasks, type SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
+import {
+  sessionTasks,
+  type AccountReads,
+  type SessionFront,
+} from "@obsidion/wallet-features/flows/sessionTasks"
 import { sessionShortLinks } from "@obsidion/wallet-features/flows/requests/shortLinks"
 import {
   rescanWithdrawals,
@@ -436,7 +446,7 @@ export function mobilePage(
 const NOTHING_WAITS = memoryStore<ReadonlyMap<string, SipaProcessingState>>(new Map()).readonly
 /** The page runs no upgrade, so the bell values none. */
 const NO_PRICING = memoryStore<UpgradePricing>({ settled: true }).readonly
-/** The page reads no account history, so the bell reports no earlier address's funds. */
+/** The page offers no move from the previous account, so the bell reports none of its funds. */
 const NO_PREVIOUS_MOVE = memoryStore(undefined).readonly
 
 /**
@@ -458,15 +468,20 @@ export function shownBalance(
 
 /**
  * From when a balance read counts as complete: once the claim replayed every swept deposit, or the
- * wait for that replay ran out, and none waits on L2; after `readsFrom`.
+ * wait for that replay ran out, and none to `account` waits on L2; after `readsFrom`. A deposit to
+ * a rotated wallet's previous account never lands in this balance.
  */
 export function depositsSettled(
   replayedOrWaited: boolean,
-  deposits: { records: readonly { phase: string }[] },
+  deposits: { records: readonly Pick<SipaDeposit, "phase" | "recipientL2Address">[] },
   readsFrom: number | undefined,
+  account: string,
 ): number | undefined {
-  if (!replayedOrWaited || deposits.records.some((d) => d.phase === "pendingClaim"))
-    return undefined
+  const own = account.toLowerCase()
+  const waits = deposits.records.some(
+    (d) => d.phase === "pendingClaim" && d.recipientL2Address.toLowerCase() === own,
+  )
+  if (!replayedOrWaited || waits) return undefined
   return readsFrom ?? 0
 }
 
@@ -525,7 +540,8 @@ const mobileFront =
   (core, accountScan, { fees, operations }) => {
     const { account, balanceStore, contacts, transfers, milestones } = core
     const device = mobileDevice(page.ticketKeys, passkeyMap, auth.credentialId, core.deps.namespace)
-    if (!account || !balanceStore || !contacts)
+    const accountAddress = core.deps.openedAddress()
+    if (!account || !balanceStore || !contacts || !accountAddress)
       throw new WalletError("invariant", "the Session has no account")
     // Built already: the Session's token waits until a payment or a request to a contact asks for it.
     const token = fixed("scanToken", main.token)
@@ -580,7 +596,7 @@ const mobileFront =
       core.bugReports.list,
     )
     const transactions = mergedRows([transfers.where("time", { reverse: true }), reads.transfers])
-    const { scan, paylinks } = accountScan({
+    const scanReads: AccountReads = {
       account,
       token,
       balanceStore,
@@ -590,7 +606,8 @@ const mobileFront =
       secretKey: () => auth.getSecretKey(),
       lastFeeSponsor: page.sponsors.lastFeeSponsor,
       linkFor: sync.linkFor,
-    })
+    }
+    const { scan, paylinks } = accountScan(scanReads)
     // What the deposit Tasks tell the shown balance: their replay ran or its wait ran out, and the
     // time a read must follow, the Session's start until a claim reads the balance again.
     const replayed = memoryStore(false)
@@ -780,6 +797,15 @@ const mobileFront =
       now: page.now,
     })
     const stops: (() => void)[] = []
+    // A rotated wallet's previous account, whose history Activity lists. Nothing here checks or
+    // moves it.
+    const previousAccount = new PreviousAccountWatcher({
+      session: sponsored,
+      saved: core.savedPreviousAccount,
+      pipeline: deposits,
+      savingsValue: (token, shares) => sharesUsd(page.chain, token, shares),
+    })
+    stops.push(() => previousAccount.stop())
     const xmtpCatchUp = createXmtpCatchUp()
     /** Whether the account's first balance is read: the client's build waits for it, as the web's does. */
     const balanceRead = memoryStore(false)
@@ -868,6 +894,12 @@ const mobileFront =
         moveReports({ moves: core.moves, telemetry: page.platform.telemetry, now: page.now }),
         ...(messaging?.tasks ?? []),
         ...(rotation ? [rotation.work.task] : []),
+        ...previousAccountTasks({
+          watcher: previousAccount,
+          session: core,
+          reads: scanReads,
+          rescan: rescanDeps,
+        }),
       ],
       named: registration.named,
       parts: {
@@ -942,7 +974,7 @@ const mobileFront =
             (records, deposits, done, readAt) =>
               shownBalance(
                 selectEntry(records, main.scope, main.token.metadata.address),
-                depositsSettled(done, deposits, readAt),
+                depositsSettled(done, deposits, readAt, accountAddress),
                 sync.display,
               ),
           ),

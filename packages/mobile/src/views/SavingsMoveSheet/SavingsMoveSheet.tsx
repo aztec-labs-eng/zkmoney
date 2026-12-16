@@ -51,6 +51,7 @@ import {
   reviewHead,
   reviewProblems,
   reviewRows,
+  reviewTerms,
   shownQuote,
   sourceQuote,
   vaultChoices,
@@ -349,7 +350,7 @@ function Review({
   onAccept(accepted: boolean): void
   onBack(): void
   onClose(): void
-  /** The move can go: priced with no problem, and its terms ticked on a move in. */
+  /** The move can go: priced with no problem, and its terms accepted on a move in. */
   ready: boolean
   /** The page is pricing the move again, so the button spins, still off, until the new price is in. */
   pricing: boolean
@@ -358,7 +359,7 @@ function Review({
   children?: ReactNode
 }) {
   const { title, subtitle } = reviewHead(direction, quote, lines)
-  const terms = direction === "in" ? quote.vault?.terms : undefined
+  const terms = reviewTerms(direction, quote)
   return (
     <>
       <SheetHead title={title} subtitle={subtitle} onBack={onBack} onClose={onClose} />
