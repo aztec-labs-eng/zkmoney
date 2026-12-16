@@ -1,6 +1,6 @@
 // The HTTP client of the Card API (api.md). Every call except the two auth calls carries the card auth signature.
 import { signRequest, type BindBody } from "./auth.js"
-import type { P256Signer } from "./p256.js"
+import { toHex, type P256Signer } from "./p256.js"
 import type { WireInstance, WireKeys } from "./wire.js"
 
 export type FetchResponse = { status: number; text(): Promise<string> }
@@ -110,9 +110,16 @@ export type CardApiOptions = {
   account: string
   /** The co-signer's base URL, when it is not the Card API's. */
   cosignUrl?: string
+  /** Sends a fresh random `x-card-nonce` with each signed request, and signs it. */
+  requestNonce?: boolean
   fetch?: FetchLike
   /** Wall clock in seconds. */
   now?: () => number
+}
+
+/** 16 random bytes as hex. */
+function randomNonce(): string {
+  return toHex(crypto.getRandomValues(new Uint8Array(16)))
 }
 
 const defaultFetch: FetchLike = (url, init) => fetch(url, init)
@@ -154,7 +161,15 @@ export class CardApi {
       if (!this.key) throw new Error("The card auth key is not set. Bind the account first.")
       Object.assign(
         headers,
-        signRequest(this.key, this.opts.account, method, path, text, this.now()),
+        signRequest(
+          this.key,
+          this.opts.account,
+          method,
+          path,
+          text,
+          this.now(),
+          this.opts.requestNonce ? randomNonce() : undefined,
+        ),
       )
     }
     const res = await this.doFetch(`${base}${path}`, {

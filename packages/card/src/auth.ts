@@ -41,16 +41,26 @@ export function bindChallenge(account: bigint, pub: P256PublicKey, nonce: string
   return sha256(concat(utf8(DOMAIN_CARD_BIND), be(account, 32), pub.x, pub.y, fromHex(nonce)))
 }
 
-/** `sha256(method || "\n" || path || "\n" || hex(sha256(body)) || "\n" || time)`. */
-export function requestDigest(method: string, path: string, body: string, time: number): Uint8Array {
+/**
+ * `sha256(method || "\n" || path || "\n" || hex(sha256(body)) || "\n" || time)`. With a `nonce` (a fresh random hex
+ * string per request), the signed text ends with `"\n" || nonce`, and the request carries it as `x-card-nonce`.
+ */
+export function requestDigest(
+  method: string,
+  path: string,
+  body: string,
+  time: number,
+  nonce?: string,
+): Uint8Array {
   const bodyHash = toHex(sha256(utf8(body)))
-  return sha256(utf8(`${method}\n${path}\n${bodyHash}\n${time}`))
+  return sha256(utf8(`${method}\n${path}\n${bodyHash}\n${time}${nonce ? `\n${nonce}` : ""}`))
 }
 
 export type SignedHeaders = {
   "x-card-account": string
   "x-card-time": string
   "x-card-sig": string
+  "x-card-nonce"?: string
 }
 
 export function signRequest(
@@ -60,11 +70,13 @@ export function signRequest(
   path: string,
   body: string,
   time: number,
+  nonce?: string,
 ): SignedHeaders {
   return {
     "x-card-account": account,
     "x-card-time": String(time),
-    "x-card-sig": toBase64Url(key.signDigest(requestDigest(method, path, body, time))),
+    "x-card-sig": toBase64Url(key.signDigest(requestDigest(method, path, body, time, nonce))),
+    ...(nonce ? { "x-card-nonce": nonce } : {}),
   }
 }
 

@@ -42,6 +42,8 @@ export type CardClientOptions = {
   baseUrl: string
   /** The co-signer's base URL, when it is not the Card API's. */
   cosignUrl?: string
+  /** Signs and sends `x-card-nonce` with each request. */
+  requestNonce?: boolean
   /** The account secret: the card auth key and every Vault derive from it. */
   accountSecret: Fr
   /** The real passkey signer (or a software one on a dev account). */
@@ -77,6 +79,7 @@ export class CardClient {
     this.api = new CardApi({
       baseUrl: opts.baseUrl,
       cosignUrl: opts.cosignUrl,
+      requestNonce: opts.requestNonce,
       account: opts.chain.account.getAddress().toString(),
       fetch: opts.fetch,
       now: opts.now,

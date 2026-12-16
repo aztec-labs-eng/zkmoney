@@ -2,7 +2,8 @@
 // Every step logs PASS or FAIL to WALLET_E2E_LOG. A failed step skips the steps that depend on it.
 import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
-import type { Contract } from "@aztec-labs/aztec.js/contracts"
+import { loadContractArtifact } from "@aztec-labs/aztec.js/abi"
+import { Contract } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
@@ -16,7 +17,6 @@ import {
   DEFAULT_CONTRACTS,
   Network,
   NodeContractServiceStorage,
-  TokenService,
   WebAuthnAlphaAuthProvider,
   getSponsoredFPCInstance,
   getSponsoredFeePaymentMethod,
@@ -60,6 +60,9 @@ const stack = JSON.parse(readFileSync(process.env.STACK_JSON ?? `${SCRATCH}/stac
 /** Anvil's account at index 3 (the stack's own services use the lower ones). */
 const L1_KEY = "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6" as const
 const RAIN_KEY = "write-key"
+const POOL_TOKEN_ARTIFACT =
+  process.env.POOL_TOKEN_ARTIFACT ??
+  "/data/worktrees/zkmoney-card/c6-record-3/target/pool/oxide_token_contract-OxideToken.json"
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 writeFileSync(LOG, `wallet e2e ${new Date().toISOString()}\n`)
@@ -112,7 +115,6 @@ describe("wallet card client on the local network", () => {
       account?: ObsidionAccount
       accountSecret?: Fr
       tokenContract?: Contract
-      tokenService?: TokenService
       card?: CardClient
       decimals?: number
       vault?: Awaited<ReturnType<CardClient["createAndFundVault"]>>
@@ -180,9 +182,13 @@ describe("wallet card client on the local network", () => {
         DEFAULT_CONTRACTS.oxideToken,
         AztecAddress.fromStringUnsafe(stack.token),
       )
-      state.tokenService = await TokenService.create(wallet, state.account!, AztecAddress.fromStringUnsafe(stack.token))
-      state.tokenContract = await state.tokenService.getTokenContract()
-      state.decimals = (await state.tokenService.fetchTokenInformation()).decimals
+      // The local pool's token is built from the card repo's Oxide pin, so its address follows that artifact. The
+      // run registers the token with the pool's artifact. The wallet app uses its own artifact.
+      const token = AztecAddress.fromStringUnsafe(stack.token)
+      const artifact = loadContractArtifact(JSON.parse(readFileSync(POOL_TOKEN_ARTIFACT, "utf8")))
+      await wallet.ensureTokenImmutablesStored(wallet.contractService, token, artifact)
+      state.tokenContract = Contract.at(token, artifact, wallet)
+      state.decimals = (await sandboxTokenImmutables(token)).decimals
       log(`token decimals ${state.decimals}`)
     })
 
@@ -255,6 +261,7 @@ describe("wallet card client on the local network", () => {
         },
         baseUrl: stack.apiUrl,
         cosignUrl: stack.cosignUrl,
+        requestNonce: process.env.CARD_REQUEST_NONCE === "1",
         accountSecret: state.accountSecret!,
         passkey: (state as unknown as { passkey: PasskeySigner }).passkey,
       })

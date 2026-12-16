@@ -52,6 +52,27 @@ describe("CardApi", () => {
     expect(verifyDigest(KEY.publicKey, digest, fromHex(toHex(sig)))).toBe(true)
   })
 
+  it("signs and sends a fresh nonce with each request when asked", async () => {
+    const seen: Seen[] = []
+    const api = new CardApi({
+      baseUrl: "http://card.test",
+      account: "0x0abc",
+      requestNonce: true,
+      fetch: fakeFetch(200, [], seen),
+      now: () => 7,
+    })
+    api.useKey(KEY)
+    await api.cards()
+    await api.cards()
+    const [a, b] = seen
+    expect(a!.headers["x-card-nonce"]).toMatch(/^[0-9a-f]{32}$/)
+    expect(a!.headers["x-card-nonce"]).not.toBe(b!.headers["x-card-nonce"])
+    const sig = Uint8Array.from(atob(a!.headers["x-card-sig"]!.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0))
+    const digest = requestDigest("GET", "/cards", "", 7, a!.headers["x-card-nonce"])
+    expect(verifyDigest(KEY.publicKey, digest, sig)).toBe(true)
+    expect(verifyDigest(KEY.publicKey, requestDigest("GET", "/cards", "", 7), sig)).toBe(false)
+  })
+
   it("signs the exact path of a card call", async () => {
     const seen: Seen[] = []
     const api = new CardApi({ baseUrl: "http://card.test", account: "0x0abc", fetch: fakeFetch(200, { status: "locked_user" }, seen), now: () => 5 })
