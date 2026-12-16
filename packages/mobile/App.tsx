@@ -96,6 +96,15 @@ const paymentProgress = PROGRESS
 // only the phone's settings change (src/logic/payment/showingWork.ts).
 const showingWork = followShowingWork(WalletEngine, AppState)
 
+// How often the phone checks for payments while the app is away, on platforms that implement it.
+const checkPace =
+  WalletEngine.checkEvery && WalletEngine.setCheckEvery
+    ? {
+        checkEvery: () => WalletEngine.checkEvery!(),
+        setCheckEvery: (minutes: number) => WalletEngine.setCheckEvery!(minutes),
+      }
+    : undefined
+
 // Wallet carries a claim once its passkey answered, as it does a send (src/logic/links/claims.ts).
 followClaims(engine.store("linkClaim"), engine.payment, links)
 
@@ -174,6 +183,7 @@ function App() {
           testPasskey={testPasskey}
           askEarly={!left}
           showingWork={showingWork}
+          checkPace={demo ? undefined : checkPace}
           paymentProgress={paymentProgress}
           demo={{
             open: () => {

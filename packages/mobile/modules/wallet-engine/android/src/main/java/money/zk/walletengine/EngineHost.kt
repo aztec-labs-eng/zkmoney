@@ -34,6 +34,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
@@ -154,6 +156,8 @@ internal class EngineHost(activity: Activity) {
   private val kept = KeptAccount.shared(activity.applicationContext)
   private val prover = ChonkProver.available
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+  /** Serializes transfer-check bundle saves, sign-out deletes, and ON_STOP scheduling in arrival order. */
+  private val transferCheckMutex = Mutex()
   /** The app's requests the page has not answered yet, by id. */
   private val replies = mutableMapOf<String, Pending>()
   private var web: WebView
@@ -176,7 +180,14 @@ internal class EngineHost(activity: Activity) {
     process.addObserver(LifecycleEventObserver { _, event ->
       when (event) {
         Lifecycle.Event.ON_START -> lifecycle.returned()
-        Lifecycle.Event.ON_STOP -> lifecycle.left()
+        Lifecycle.Event.ON_STOP -> {
+          lifecycle.left()
+          scope.launch {
+            transferCheckMutex.withLock {
+              withContext(Dispatchers.IO) { TransferCheck.schedule(app) }
+            }
+          }
+        }
         else -> {}
       }
     })
@@ -190,6 +201,16 @@ internal class EngineHost(activity: Activity) {
     if (web.parent === content) return
     (web.parent as? ViewGroup)?.removeView(web)
     content.addView(web, 0, FrameLayout.LayoutParams(1, 1))
+  }
+
+  /** Deletes the sealed transfer-check bundle and cancels scheduled jobs under the host's lock. */
+  internal fun forgetTransferCheck(app: Context) {
+    val appContext = app.applicationContext
+    scope.launch {
+      transferCheckMutex.withLock {
+        withContext(Dispatchers.IO) { TransferCheck.deleteBundle(appContext) }
+      }
+    }
   }
 
   /**
@@ -306,9 +327,32 @@ internal class EngineHost(activity: Activity) {
       kind == "app" -> runCatching { AppVersion.of(activity.applicationContext).json() }
         .onSuccess { answer(it, null) }
         .onFailure { answer(null, it.message ?: "the app's version could not be read") }
-      kind == "forgetStoreKey" -> runCatching { storeKey.forget() }
-        .onSuccess { answer(null, null) }
-        .onFailure { answer(null, it.message ?: "the store key could not be deleted") }
+      kind == "transferCheckBundle" && text != null -> scope.launch {
+        val app = activity.applicationContext
+        runCatching {
+          transferCheckMutex.withLock {
+            withContext(Dispatchers.IO) { TransferCheck.saveBundle(app, text) }
+            if (appAway()) {
+              withContext(Dispatchers.IO) { TransferCheck.scheduleIfIdle(app) }
+            }
+          }
+        }
+          .onSuccess { answer(null, null) }
+          .onFailure { answer(null, it.message ?: "the transfer-check bundle could not be saved") }
+      }
+      kind == "forgetStoreKey" -> scope.launch {
+        val app = activity.applicationContext
+        runCatching {
+          transferCheckMutex.withLock {
+            withContext(Dispatchers.IO) {
+              TransferCheck.deleteBundle(app)
+              storeKey.forget()
+            }
+          }
+        }
+          .onSuccess { answer(null, null) }
+          .onFailure { answer(null, it.message ?: "the store key could not be deleted") }
+      }
       // The Keystore may sit in StrongBox, whose calls are slow for the main thread.
       kind == "keepAccount" && text != null -> scope.launch {
         runCatching { withContext(Dispatchers.IO) { kept.keep(text) } }

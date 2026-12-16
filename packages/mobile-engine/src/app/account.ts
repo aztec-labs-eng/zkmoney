@@ -63,6 +63,7 @@ import { openAccountSession, type MobilePage } from "./session"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
 import { quoteSavingsMove } from "./savingsMove"
+import { exportTransferChecks } from "./transferCheck"
 import {
   arrivalCommit,
   isEtherfiAddress,
@@ -251,6 +252,28 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       xmtpEnv: ctx.xmtpEnv,
       held: page.payment.holdsTasks,
     })
+    // Exports the background transfer-check bundle to the native host after each sync.
+    const l1CacheKey = `acct/transferCheckL1/${account.getAddress().toString().toLowerCase()}`
+    const stopTransferChecks = exportTransferChecks({
+      account,
+      token: AztecAddress.fromStringUnsafe(mainToken),
+      node: wallet.node,
+      pxe: wallet.pxe,
+      nodeUrl: ctx.nodeUrl,
+      ...(ctx.page.config.nodeApiKey && { nodeApiKey: ctx.page.config.nodeApiKey }),
+      decimals,
+      contacts: async () => accountContacts(session).all(),
+      l1Url: ctx.l1RpcUrl,
+      l1Head: () => ctx.page.chain.l1Client().getBlockNumber(),
+      deployment: () => ctx.page.chain.oxideDeployment.read(),
+      deposits: () => session.sipaDeposits.byRecipient(account.getAddress().toString()),
+      withdrawals: () => session.withdrawals.all(),
+      moves: () => session.moves.open(),
+      lastL1Store: {
+        get: () => ctx.page.database.get(l1CacheKey),
+        set: (value) => ctx.page.database.write(async (w) => w.put(l1CacheKey, value)),
+      },
+    })
     const { teeSigner } = session
     // The TEE signer connects as the account opens, as the web wallet's does once it boots, so the
     // first payment does not wait for it between its confirm and its passkey.
@@ -438,6 +461,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         if (owed) await session.confirmTag(owed)
       },
       close() {
+        stopTransferChecks()
         savings.close()
         notifications.close()
         session.close()
