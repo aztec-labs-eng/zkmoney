@@ -79,6 +79,7 @@ const OXIDE_CHAIN = {
   l2Broadcaster: "L2",
   fpcFunder: "L1",
   fpcBeneficiary: "L2",
+  feeJar: "L1",
 } satisfies Record<Exclude<keyof OxideEnvTuple, TupleNonAddress>, Chain>
 
 const NODE_L1 = {
