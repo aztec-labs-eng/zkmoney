@@ -101,9 +101,9 @@ enum PhoneKey {
   }
 
   /// Asks once for the person's Face ID or Touch ID, with `reason` on the sheet, then makes a phone
-  /// key in `slot`, in place of the slot's earlier key: the page makes one only for an account
-  /// that lists none of the slot's. The empty slot takes no new key. Nil when the sheet was closed,
-  /// which leaves the earlier key as it was. A failure leaves no part of the new key.
+  /// key in `slot`, in place of the slot's earlier key. The empty slot takes no new key. Nil when
+  /// the sheet was closed, which leaves the earlier key as it was. A failure leaves no part of the
+  /// new key.
   static func make(in slot: PhoneKeySlot, reason: String) async throws -> Made? {
     guard !slot.name.isEmpty else { throw refused("a new phone key goes in an account's slot") }
     let context = LAContext()
