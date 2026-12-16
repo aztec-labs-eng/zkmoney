@@ -708,6 +708,53 @@ describe("AcrossBridgeIn quote checks", () => {
     })
   })
 
+  describe("native ether out", () => {
+    /** The L1 WETH a native fill carries, which the SpokePool unwraps for a recipient with no code. */
+    const L1_WETH = `0x${"e7".repeat(20)}` as Address
+    const etherOut: BridgeInQuoteRequest = {
+      ...nativeRequest,
+      outputToken: zeroAddress,
+      outputSymbol: "ETH",
+      filledAs: L1_WETH,
+    }
+    const filled = (o: { outputToken?: Address; recipient?: Address; message?: Hex } = {}) => {
+      const body = native({ message: o.message })
+      const { args } = decodeFunctionData({ abi: ACROSS, data: body.swapTx.data as Hex })
+      const next = [...args] as unknown[]
+      next[2] = word(o.recipient ?? request.recipient)
+      next[5] = word(o.outputToken ?? L1_WETH)
+      return {
+        ...body,
+        swapTx: {
+          ...body.swapTx,
+          data: encodeFunctionData({
+            abi: ACROSS,
+            functionName: "depositNative",
+            args: next as never,
+          }),
+        },
+      }
+    }
+
+    it("passes a direct fill of the wrapped token", async () => {
+      expect(await checkOf(filled(), CONTRACTS, etherOut)).toBeUndefined()
+    })
+
+    it.each<[string, string, unknown, BridgeInQuoteRequest?]>([
+      ["a fill of another token", "outputToken", filled({ outputToken: OTHER })],
+      [
+        "a request that names no wrapped token",
+        "outputToken",
+        filled(),
+        { ...etherOut, filledAs: undefined },
+      ],
+      ["a fill through the handler", "message", filled({ recipient: HANDLER, message: "0x1234" })],
+      ["a fill to someone else", "recipient", filled({ recipient: OTHER })],
+    ])("refuses %s", async (_, check, body, req = etherOut) => {
+      expect(await checkOf(body, CONTRACTS, req)).toBe(check)
+    })
+  })
+
   it("fails a quote whose swap's decimals do not read", async () => {
     const unread: TokenDecimals = () => Promise.reject(new Error("rpc down"))
     await expect(

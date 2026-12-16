@@ -47,23 +47,6 @@ export function selectInvestCoins(
   })
 }
 
-/**
- * What a bridge-in of each coin in `coins` lands as: the asset's own token, which Across carries
- * to L1 as itself and the deposit address sweeps as it is, named as the coin. Ether lands as WETH,
- * named ETH.
- */
-export function selectInvestBridgeLandings(
-  tokens: Pick<DepositTokens, "options">,
-  coins: readonly InvestCoin[],
-): DepositTokenOption[] {
-  return coins.flatMap(({ asset, coin }) => {
-    const row = tokens.options.find(
-      (option) => !option.swapped && same(option.address, asset.held.underlying),
-    )
-    return row ? [{ ...row, symbol: coin.symbol }] : []
-  })
-}
-
 /** What a deposit address has taken in of an investing asset, in the asset's base units. */
 export interface InvestDepositFunds {
   /** Waiting at the address for a sweep. */

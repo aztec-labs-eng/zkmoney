@@ -217,7 +217,10 @@ export const DEPOSIT_MOCKS: Record<DepositMockName, MockDef> = {
   },
 }
 
-/** A bridge-in of ether's landing: WETH on L1, which the deposit address sweeps into Investments. */
+/**
+ * A bridge-in of ether's fill: WETH on L1, which the SpokePool unwraps for the deposit address and
+ * the deposit address sweeps into Investments.
+ */
 const ETH_LANDING = {
   symbol: "ETH",
   decimals: 18,
@@ -433,7 +436,7 @@ export function depositMock(
       if (def.address === "arrived") await deposits.adopt(claimed)
       const bridgeIn = def.bridgeIn
       let bridgeSent: string | undefined
-      // Ether lands in Investments, as WETH named ETH, which no Wallet coin offers.
+      // Ether lands in Investments, filled as WETH, which no Wallet coin offers.
       const landing = symbol === "ETH" ? ETH_LANDING : bridgeLanding(tokens.offered, symbol)
       if (bridgeIn?.status && landing) {
         const record = await session.bridgeIns.rebuild(

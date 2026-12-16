@@ -86,15 +86,6 @@ export const INVEST_COIN: DepositTokenOption = {
   swapped: false,
 }
 
-/** The asset's row token, which a bridge-in of ether lands as. */
-export const INVEST_ROW: DepositTokenOption = {
-  address: WETH,
-  symbol: "WETH",
-  decimals: 18,
-  settlesIn: WETH,
-  swapped: false,
-}
-
 const price: AssetPrice = { usd: USD, at: 1_797_350_000 }
 
 export function investLine(kind: InvestFixture): InvestLine {

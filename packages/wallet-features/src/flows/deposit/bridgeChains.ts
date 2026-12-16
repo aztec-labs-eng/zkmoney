@@ -19,6 +19,7 @@ import {
   bridgeFillIn,
   decimalPlaces,
   isDecimalAmount,
+  isNativeEth,
   WalletError,
   type AcrossContracts,
   type BridgeInDepositLookup,
@@ -255,7 +256,7 @@ export const addDollars = (a: string, b: string) =>
 /** The tokens Across carries as themselves into Wallet; it swaps any other origin into USDC. */
 const BRIDGE_CARRIED: readonly string[] = ["USDC", "USDT"]
 
-/** The tokens that land only in an investing asset of their own, never swapped into USDC. */
+/** The tokens that land only in an investing asset of their own, as themselves, never swapped into USDC. */
 const BRIDGE_INVESTED: readonly string[] = ["ETH"]
 
 /**
@@ -275,6 +276,20 @@ export const bridgeLanding = (
     ? invested.find((c) => c.symbol === symbol)
     : (BRIDGE_CARRIED.includes(symbol) ? coins.find((c) => c.symbol === symbol) : undefined) ??
       coins.find((c) => c.symbol === "USDC")
+
+/**
+ * What a bridge-in asks Across to deliver for `landing`, and the L1 token its fill carries. Ether
+ * is asked for by the zero address and filled as the row's wrapped token, which the SpokePool
+ * unwraps for a recipient with no code. Any other landing is both.
+ */
+export function bridgeOutput(landing: Pick<DepositTokenOption, "address" | "settlesIn">): {
+  token: Address
+  filled: Address
+} {
+  return isNativeEth(landing.address)
+    ? { token: zeroAddress, filled: landing.settlesIn as Address }
+    : { token: landing.address as Address, filled: landing.address as Address }
+}
 
 /**
  * What a bridge-in landing as `landing` credits, which the sheet names as its destination: the

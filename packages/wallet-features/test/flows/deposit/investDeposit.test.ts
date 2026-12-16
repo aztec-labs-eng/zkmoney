@@ -13,9 +13,8 @@ import {
   selectInvestDepositLimits,
   selectInvestDepositOutcome,
   selectInvestCoins,
-  selectInvestBridgeLandings,
 } from "../../../src/flows/deposit/investDeposit"
-import { bridgeLanding, bridgeRoutes } from "../../../src/flows/deposit/bridgeChains"
+import { bridgeLanding, bridgeOutput, bridgeRoutes } from "../../../src/flows/deposit/bridgeChains"
 
 const E18 = 10n ** 18n
 const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
@@ -98,31 +97,29 @@ describe("selectInvestCoins", () => {
   })
 })
 
-describe("selectInvestBridgeLandings", () => {
+describe("a bridge-in to an investing coin", () => {
   const options = [coin(DAI, "DAI"), coin(WETH, "WETH"), coin(NATIVE, "ETH", WETH)]
   const wallet = [coin(DAI, "DAI"), coin(USDC, "USDC", DAI), coin(USDT, "USDT", DAI)]
   const landings = (settling: boolean) =>
-    selectInvestBridgeLandings(
-      { options },
-      selectInvestCoins([{ asset: asset(WETH) }], { options }, wallet, settling),
-    )
-  /** Ether's landing: the WETH row itself, which Across delivers and the sweep takes as it is. */
-  const ETH_LANDING = {
-    address: WETH,
-    symbol: "ETH",
-    decimals: 18,
-    settlesIn: WETH,
-    swapped: false,
-  }
+    selectInvestCoins([{ asset: asset(WETH) }], { options }, wallet, settling).map((c) => c.coin)
 
   it.each([
     ["Base's native ETH", { symbol: "ETH", native: true }],
     ["Avalanche's WETH.e", { symbol: "ETH", label: "WETH.e", address: AVALANCHE_WETH }],
-  ])("lands %s as the ETH investing coin, carried as WETH", (_, token) => {
+  ])("lands %s as native ether, filled as WETH", (_, token) => {
     const invested = landings(false)
     const routes = bridgeRoutes({ chains: [{ chainId: 10, in: [token] }] }, wallet, { invested })
     expect(routes.map((route) => route.tokens.map((t) => t.symbol))).toEqual([["ETH"]])
-    expect(bridgeLanding(wallet, "ETH", invested)).toEqual(ETH_LANDING)
+    const landing = bridgeLanding(wallet, "ETH", invested)
+    expect(landing).toEqual(coin(NATIVE, "ETH", WETH))
+    expect(bridgeOutput(landing!)).toEqual({
+      token: "0x0000000000000000000000000000000000000000",
+      filled: WETH,
+    })
+  })
+
+  it("asks for any other landing as itself", () => {
+    expect(bridgeOutput(coin(USDC, "USDC", DAI))).toEqual({ token: USDC, filled: USDC })
   })
 
   it.each([

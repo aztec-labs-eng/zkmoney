@@ -19,6 +19,11 @@ export type BridgeInQuoteRequest = {
   outputToken: Address
   /** `outputToken`'s symbol, as the wallet lists it. */
   outputSymbol: string
+  /**
+   * For native ether out, `outputToken` the zero address: the L1 wrapped token the fill carries,
+   * which the SpokePool unwraps for a recipient with no code.
+   */
+  filledAs?: Address
   depositor: Address
   recipient: Address
 } & ({ outputAmount: bigint; inputAmount?: never } | { inputAmount: bigint; outputAmount?: never })

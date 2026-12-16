@@ -39,6 +39,7 @@ import {
   bridgeCredit,
   bridgeDepositFee,
   bridgeInputFor,
+  bridgeOutput,
   bridgeReceived,
   bridgeLanding,
   bridgeRefusedFee,
@@ -285,9 +286,7 @@ export function BridgeInModal({
     inDecimals,
     outDecimals,
     needed: sweepFee?.needed,
-    // An investing landing comes through Across's handler, whose exact-output message drains the
-    // surplus to Across: it is quoted from what is sent too.
-    originSwap: originSwap || investing,
+    originSwap,
     rate: s.rate && s.rate.origin === feeOrigin ? s.rate.quote : undefined,
   })
   const { toTyped, exactOutput, sendsAll, typed: typedAtomic, output: outputAtomic } = size
@@ -299,7 +298,9 @@ export function BridgeInModal({
 
   // A quote for what was typed, priced to a placeholder recipient until the address is taken.
   const routeId = route?.chain.chainId
-  const landingAddress = landing?.address as Address | undefined
+  const output = landing && bridgeOutput(landing)
+  const landingAddress = output?.token
+  const filledAs = output?.filled
   const landingSymbol = landing?.symbol
   const inputAmount = size.request?.inputAmount
   const outputAmount = size.request?.outputAmount
@@ -312,6 +313,7 @@ export function BridgeInModal({
       destinationChainId: l1ChainId,
       outputToken: landingAddress,
       outputSymbol: landingSymbol,
+      ...(filledAs && filledAs !== landingAddress && { filledAs }),
       depositor: account,
       recipient: account,
     }
@@ -322,6 +324,7 @@ export function BridgeInModal({
     routeId,
     originAddress,
     landingAddress,
+    filledAs,
     landingSymbol,
     account,
     l1ChainId,
@@ -427,7 +430,7 @@ export function BridgeInModal({
         inputDecimals: inDecimals,
         outputSymbol: landing.symbol,
         outputDecimals: outDecimals,
-        outputToken: landing.address,
+        outputToken: bridgeOutput(landing).filled,
       },
       feeUsd: feeDollars,
       ...(paying && {
