@@ -192,24 +192,125 @@
 
       <!-- savings -->
       <section class="section savings" id="savings" data-section="savings" aria-labelledby="savings-title">
-        <div class="wrap">
-          <h2 class="title" id="savings-title">{{savings.title}}</h2>
+        <div class="savings__panel">
+          <div class="savings__top">
+            <div class="savings__copy">
+              <h2 class="title savings__title" id="savings-title">{{savings.titleA}} <br />{{savings.titleB}}</h2>
+              <p class="lede savings__lede">{{savings.lede}}</p>
+              <a class="btn btn--primary savings__cta" data-cta="savings_wallet" href="https://wallet.zk.money">{{savings.cta}}</a>
+            </div>
+            <div class="savings__calc">
+              <div class="savings__inputs">
+                <div class="savings__group">
+                  <label class="savings__label" for="savings-monthly">{{savings.monthlyLabel}}<span class="sr-only"> {{savings.monthlyUnit}}</span></label>
+                  <div class="savings__field" data-savings-field>
+                    <span class="savings__currency" aria-hidden="true">{{savings.currency}}</span>
+                    <input class="savings__input" id="savings-monthly" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="5" autocomplete="off" value="{{savings.monthly}}" aria-describedby="savings-per-month" data-savings-monthly />
+                    <span class="savings__unit" id="savings-per-month">{{savings.perMonth}}</span>
+                  </div>
+                </div>
+                <div class="savings__group">
+                  <p class="savings__label">{{savings.rateLabel}}</p>
+                  <p class="savings__rate"><span class="savings__dot" aria-hidden="true"></span><strong class="savings__rate-value">{{savings.rate}}</strong> <span class="savings__unit">{{savings.perYear}}</span></p>
+                </div>
+              </div>
+              <p class="savings__result">
+                <span class="savings__could">{{savings.couldHave}}</span>
+                <span class="savings__total" data-savings-total><span data-savings-whole>{{savings.total}}</span><span class="savings__cents" data-savings-cents>{{savings.totalCents}}</span></span>
+                <span class="savings__growth">{{savings.inYears}} <span class="savings__earned" data-savings-earned>{{savings.earned}}</span> {{savings.fromEarnings}}</span>
+              </p>
+              <p class="sr-only" aria-live="polite" data-savings-announce></p>
+              <ul class="savings__legend" aria-hidden="true">
+                <li class="savings__key savings__key--add">{{savings.legendAdd}}</li>
+                <li class="savings__key savings__key--earn">{{savings.legendEarnings}}</li>
+              </ul>
+            </div>
+          </div>
+          <div class="savings__chart" aria-hidden="true" data-savings-chart>
+            <span class="savings__bar" style="--i: 0; --add: 0.1377; --earn: 0.0037"></span>
+            <span class="savings__bar" style="--i: 1; --add: 0.2129; --earn: 0.0104"></span>
+            <span class="savings__bar" style="--i: 2; --add: 0.2880; --earn: 0.0201"></span>
+            <span class="savings__bar" style="--i: 3; --add: 0.3631; --earn: 0.0331"></span>
+            <span class="savings__bar" style="--i: 4; --add: 0.4382; --earn: 0.0495"></span>
+            <span class="savings__bar" style="--i: 5; --add: 0.5134; --earn: 0.0693"></span>
+            <span class="savings__bar" style="--i: 6; --add: 0.5885; --earn: 0.0928"></span>
+            <span class="savings__bar" style="--i: 7; --add: 0.6636; --earn: 0.1200"></span>
+            <span class="savings__bar" style="--i: 8; --add: 0.7387; --earn: 0.1510"></span>
+            <span class="savings__bar" style="--i: 9; --add: 0.8139; --earn: 0.1861"></span>
+          </div>
         </div>
       </section>
       <!-- /savings -->
 
       <!-- invest -->
       <section class="section invest" id="invest" data-section="invest" aria-labelledby="invest-title">
-        <div class="wrap">
-          <h2 class="title" id="invest-title">{{invest.title}}</h2>
+        <div class="invest__panel">
+          <div class="invest__copy">
+            <h2 class="title invest__title" id="invest-title">{{invest.titleA}} <br />{{invest.titleB}}</h2>
+            <p class="lede invest__lede">{{invest.lede}}</p>
+            <a class="btn btn--primary invest__cta" data-cta="invest_wallet" href="https://wallet.zk.money">{{invest.cta}}</a>
+          </div>
+          <div class="invest__stage" aria-hidden="true" data-invest-stage>
+            <div class="invest__scene">
+              <img class="invest__glyph invest__glyph--eth" src="/home/invest-eth.webp" alt="" aria-hidden="true" width="386" height="640" loading="lazy" />
+              <div class="invest__card">
+                <div class="invest__head">
+                  <p class="invest__card-title">{{invest.cardTitle}}</p>
+                  <p class="invest__private"><svg class="invest__lock" viewBox="0 0 256 256" width="14" height="14" aria-hidden="true"><path d="M208,80H176V56a48,48,0,0,0-96,0V80H48A16,16,0,0,0,32,96V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V96A16,16,0,0,0,208,80ZM96,56a32,32,0,0,1,64,0V80H96ZM208,208H48V96H208V208Z" fill="currentColor" /></svg>{{invest.private}}</p>
+                </div>
+                <div class="invest__swap">
+                  <div class="invest__leg">
+                    <p class="invest__leg-label">{{invest.pay}}</p>
+                    <div class="invest__leg-row">
+                      <p class="invest__amount" data-invest-pay>{{invest.payValue}}</p>
+                      <p class="invest__token"><span class="invest__token-icon">{{invest.usdSymbol}}</span>{{invest.usd}}</p>
+                    </div>
+                  </div>
+                  <div class="invest__leg">
+                    <p class="invest__leg-label">{{invest.get}}</p>
+                    <div class="invest__leg-row">
+                      <p class="invest__amount" data-invest-get>{{invest.getValue}}</p>
+                      <p class="invest__token"><span class="invest__token-icon"><svg viewBox="0 0 256 256" width="14" height="14" aria-hidden="true"><path d="M222.29,123.06l-88-112a8,8,0,0,0-12.58,0l-88,112a8,8,0,0,0,0,9.88l88,112a8,8,0,0,0,12.58,0l88-112A8,8,0,0,0,222.29,123.06ZM136,39.13l67.42,85.8L136,155.58ZM120,155.58,52.58,124.93,120,39.13Zm0,17.57v43.72l-53.43-68Zm16,0,53.43-24.29-53.43,68Z" fill="currentColor" /></svg></span>{{invest.eth}}</p>
+                    </div>
+                  </div>
+                  <span class="invest__arrow"><svg viewBox="0 0 256 256" width="16" height="16" aria-hidden="true"><path d="M205.66,149.66l-72,72a8,8,0,0,1-11.32,0l-72-72a8,8,0,0,1,11.32-11.32L120,196.69V40a8,8,0,0,1,16,0V196.69l58.34-58.35a8,8,0,0,1,11.32,11.32Z" fill="currentColor" /></svg></span>
+                </div>
+                <p class="invest__rate">{{invest.rate}}</p>
+                <p class="invest__buy" data-invest-buy><svg class="invest__check" viewBox="0 0 256 256" width="18" height="18" aria-hidden="true"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z" fill="currentColor" /></svg><span data-invest-buy-label>{{invest.buy}}</span></p>
+              </div>
+              <img class="invest__glyph invest__glyph--usd" src="/home/dollar-3d.webp" alt="" aria-hidden="true" width="420" height="667" loading="lazy" />
+            </div>
+          </div>
         </div>
       </section>
       <!-- /invest -->
 
       <!-- passkeys -->
       <section class="section passkeys" id="passkeys" data-section="passkeys" aria-labelledby="passkeys-title">
-        <div class="wrap">
-          <h2 class="title" id="passkeys-title">{{passkeys.title}}</h2>
+        <div class="wrap passkeys__inner">
+          <div class="passkeys__head">
+            <h2 class="title passkeys__title" id="passkeys-title">{{passkeys.title}}</h2>
+            <p class="lede passkeys__lede">{{passkeys.lede}}</p>
+          </div>
+          <img class="passkeys__print" src="/home/fingerprint.webp" alt="" aria-hidden="true" width="800" height="793" loading="lazy" />
+          <ul class="passkeys__points">
+            <li class="passkeys__point">
+              <svg class="passkeys__icon" viewBox="0 0 256 256" width="26" height="26" aria-hidden="true"><path d="M216.57,39.43A80,80,0,0,0,83.91,120.78L28.69,176A15.86,15.86,0,0,0,24,187.31V216a16,16,0,0,0,16,16H72a8,8,0,0,0,8-8V208H96a8,8,0,0,0,8-8V184h16a8,8,0,0,0,5.66-2.34l9.56-9.57A79.73,79.73,0,0,0,160,176h.1A80,80,0,0,0,216.57,39.43ZM224,98.1c-1.09,34.09-29.75,61.86-63.89,61.9H160a63.7,63.7,0,0,1-23.65-4.51,8,8,0,0,0-8.84,1.68L116.69,168H96a8,8,0,0,0-8,8v16H72a8,8,0,0,0-8,8v16H40V187.31l58.83-58.82a8,8,0,0,0,1.68-8.84A63.72,63.72,0,0,1,96,95.92c0-34.14,27.81-62.8,61.9-63.89A64,64,0,0,1,224,98.1ZM192,76a12,12,0,1,1-12-12A12,12,0,0,1,192,76Z" fill="currentColor" /></svg>
+              <p>{{passkeys.backup}}</p>
+            </li>
+            <li class="passkeys__point">
+              <svg class="passkeys__icon" viewBox="0 0 256 256" width="26" height="26" aria-hidden="true"><path d="M176,16H80A24,24,0,0,0,56,40V216a24,24,0,0,0,24,24h96a24,24,0,0,0,24-24V40A24,24,0,0,0,176,16ZM72,64H184V192H72Zm8-32h96a8,8,0,0,1,8,8v8H72V40A8,8,0,0,1,80,32Zm96,192H80a8,8,0,0,1-8-8v-8H184v8A8,8,0,0,1,176,224Z" fill="currentColor" /></svg>
+              <p>{{passkeys.managers}}</p>
+            </li>
+            <li class="passkeys__point">
+              <svg class="passkeys__icon" viewBox="0 0 256 256" width="26" height="26" aria-hidden="true"><path d="M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.26,47,25.53a8,8,0,0,0,4.2,0c1-.27,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40Zm0,72c0,37.07-13.66,67.16-40.6,89.42A129.3,129.3,0,0,1,128,223.62a128.25,128.25,0,0,1-38.92-21.81C61.82,179.51,48,149.3,48,112l0-56,160,0ZM82.34,141.66a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32l-56,56a8,8,0,0,1-11.32,0Z" fill="currentColor" /></svg>
+              <p>{{passkeys.phishing}}</p>
+            </li>
+            <li class="passkeys__point">
+              <svg class="passkeys__icon" viewBox="0 0 256 256" width="26" height="26" aria-hidden="true"><path d="M53.92,34.62A8,8,0,1,0,42.08,45.38L61.32,66.55C25,88.84,9.38,123.2,8.69,124.76a8,8,0,0,0,0,6.5c.35.79,8.82,19.57,27.65,38.4C61.43,194.74,93.12,208,128,208a127.11,127.11,0,0,0,52.07-10.83l22,24.21a8,8,0,1,0,11.84-10.76Zm47.33,75.84,41.67,45.85a32,32,0,0,1-41.67-45.85ZM128,192c-30.78,0-57.67-11.19-79.93-33.25A133.16,133.16,0,0,1,25,128c4.69-8.79,19.66-33.39,47.35-49.38l18,19.75a48,48,0,0,0,63.66,70l14.73,16.2A112,112,0,0,1,128,192Zm6-95.43a8,8,0,0,1,3-15.72,48.16,48.16,0,0,1,38.77,42.64,8,8,0,0,1-7.22,8.71,6.39,6.39,0,0,1-.75,0,8,8,0,0,1-8-7.26A32.09,32.09,0,0,0,134,96.57Zm113.28,34.69c-.42.94-10.55,23.37-33.36,43.8a8,8,0,1,1-10.67-11.92A132.77,132.77,0,0,0,231.05,128a133.15,133.15,0,0,0-23.12-30.77C185.67,75.19,158.78,64,128,64a118.37,118.37,0,0,0-19.36,1.57A8,8,0,1,1,106,49.79,134,134,0,0,1,128,48c34.88,0,66.57,13.26,91.66,38.35,18.83,18.83,27.3,37.62,27.65,38.41A8,8,0,0,1,247.31,131.26Z" fill="currentColor" /></svg>
+              <p>{{passkeys.custody}}</p>
+            </li>
+          </ul>
         </div>
       </section>
       <!-- /passkeys -->
