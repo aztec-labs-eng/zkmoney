@@ -255,9 +255,16 @@ fi
 # ── 2. Aztec local network ──────────────────────────────────────────────────
 # The rollup the stack deploys on. Another URL names a node that already runs, such as destinationRollup.sh's :8081.
 export AZTEC_NODE_URL="${AZTEC_NODE_URL:-http://localhost:8080}"
-aztec_up() { curl -sf -m 3 -X POST "$AZTEC_NODE_URL" -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","method":"node_getNodeInfo","params":[],"id":1}' 2>/dev/null | grep -q l1ContractAddresses; }
+node_info() { curl -sf -m 3 -X POST "$AZTEC_NODE_URL" -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","method":"node_getNodeInfo","params":[],"id":1}' 2>/dev/null; }
+aztec_up() { node_info | grep -q l1ContractAddresses; }
 
 if aztec_up; then
+  # A node of another version funds other genesis accounts, so the stack's fee payments fail.
+  RUNNING_VERSION=$(node_info | sed -n 's/.*"nodeVersion":"\([^"]*\)".*/\1/p')
+  if [ "$RUNNING_VERSION" != "$BUILDER_VERSION" ]; then
+    echo "The aztec node on $AZTEC_NODE_URL runs $RUNNING_VERSION, not $BUILDER_VERSION. Stop it with pnpm sandbox:down --wipe."
+    exit 1
+  fi
   say "aztec node already on $AZTEC_NODE_URL"
 elif [ "$AZTEC_NODE_URL" != "http://localhost:8080" ]; then
   echo "No aztec node on $AZTEC_NODE_URL. Start it first, e.g. packages/tooling/sandbox-env/scripts/destinationRollup.sh."
