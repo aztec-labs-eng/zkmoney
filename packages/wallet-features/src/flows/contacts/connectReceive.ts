@@ -80,7 +80,7 @@ export type ConnectConfirmResult =
   | { kind: "error"; code: ErrorCode }
 
 export interface ConnectConfirmDeps {
-  addOrMergeContact: (entry: Contact) => Promise<Contact>
+  mergeContact: (entry: Contact) => Promise<Contact>
   /** Over the account's client. Absent in a session that runs no messaging: no connect-back goes. */
   sendConnectBack?: (
     peerXmtp: string,
@@ -97,7 +97,7 @@ export async function confirmConnect(
   deps: ConnectConfirmDeps,
 ): Promise<ConnectConfirmResult> {
   const result = await commitQRHandshake(preview, {
-    addOrMergeContact: deps.addOrMergeContact,
+    mergeContact: deps.mergeContact,
     connectBackVersion: deps.connectBackVersion,
     ownTag: deps.ownTag,
     sendConnectBack: deps.sendConnectBack,
