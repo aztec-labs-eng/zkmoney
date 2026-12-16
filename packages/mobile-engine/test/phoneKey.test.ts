@@ -342,7 +342,7 @@ describe("the key that signs on this phone", () => {
     const signer = accountSigner(
       ["ab".repeat(64), fixture.pubkey],
       passkey,
-      phone,
+      at(phone),
       () => {},
       () => adding,
     )
