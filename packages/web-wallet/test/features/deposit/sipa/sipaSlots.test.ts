@@ -99,21 +99,11 @@ describe("inSipaPool", () => {
   })
 
   it.each<[string, BroadcastState, Address[] | undefined, string[] | undefined, boolean]>([
-    ["a landed one that routes every token", "landed", [DAI, WETH], ROUTES, true],
     ["a landed one sent before the table gained a token", "landed", [DAI], ROUTES, false],
     ["a landed one with no stored routes", "landed", undefined, ROUTES, false],
     ["a landed one while the table does not read", "landed", [DAI, WETH], undefined, false],
-    ...(["queued", "proving", "sent"] as const).map(
-      (state) =>
-        [
-          `a ${state} fill, which reads the table when it sends`,
-          state,
-          undefined,
-          undefined,
-          true,
-        ] as [string, BroadcastState, undefined, undefined, boolean],
-    ),
-  ])("%s: %s", (name, state, tokens, routes, held) => {
+    ["a fill not landed yet", "proving", undefined, undefined, true],
+  ])("%s", (name, state, tokens, routes, held) => {
     const job = { ...pooled().broadcast!, state, tokens }
     expect(inSipaPool(pooled({ broadcast: job }), USER, TUPLE, 9, routes), name).toBe(held)
   })

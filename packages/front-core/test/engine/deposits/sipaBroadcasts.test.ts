@@ -58,7 +58,7 @@ class FakeProver implements BroadcastExecutor {
   /** Whether the saved hash was readable from the database when `onTxHash` resolved, per send. */
   readonly hashDurable: boolean[] = []
   /** The tokens each send's routes sweep. */
-  tokens?: Address[]
+  tokens: Address[] = []
   constructor(
     private readonly chain: FakeChain,
     private readonly saved: (address: string) => Promise<string | undefined>,
@@ -77,7 +77,7 @@ class FakeProver implements BroadcastExecutor {
   }
   send = async (
     job: BroadcastJob,
-    attempt: { onTxHash: (txHash: string, tokens?: readonly Address[]) => Promise<void> },
+    attempt: { onTxHash: (txHash: string, tokens: readonly Address[]) => Promise<void> },
   ) => {
     const txHash = `0x${job.address.slice(-4)}${++this.count}`
     this.sent.push(job.address)

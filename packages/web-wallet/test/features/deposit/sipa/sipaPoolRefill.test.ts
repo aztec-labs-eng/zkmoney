@@ -33,7 +33,7 @@ let stop: (() => void) | undefined
 afterEach(() => stop?.())
 
 /** A page whose pool holds one landed address whose broadcast routes `tokens`. */
-async function pool(tokens: Address[] | undefined) {
+async function pool(tokens: Address[]) {
   const pooled: SipaDeposit = {
     sipaAddress: POOLED,
     recipientL2Address: ACCOUNT,
@@ -57,7 +57,7 @@ async function pool(tokens: Address[] | undefined) {
       state: "landed",
       createdAt: 1,
       failures: 0,
-      ...(tokens ? { tokens } : {}),
+      tokens,
     },
   }
   const backend = memoryBackend()
@@ -115,11 +115,8 @@ describe("sipaPool", () => {
     await vi.waitFor(() => expect(getBlock).toHaveBeenCalledOnce(), { timeout: 1_000 })
   })
 
-  it.each<[string, Address[] | undefined]>([
-    ["no stored routes", undefined],
-    ["routes from before the table gained a token", [`0x${"e2".repeat(20)}` as Address]],
-  ])("neither hands out nor counts a landed address with %s", async (_name, tokens) => {
-    const { addresses, runtime, getBlock } = await pool(tokens)
+  it("neither hands out nor counts a landed address whose routes miss a table token", async () => {
+    const { addresses, runtime, getBlock } = await pool([`0x${"e2".repeat(20)}` as Address])
 
     // Boot's run finds the pool empty and starts a fill, which the fake holds.
     void runtime.wake(addresses.pool)

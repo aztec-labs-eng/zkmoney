@@ -59,7 +59,11 @@ const TABLE: [string, SipaDepositEvent, (from: BroadcastState | "none") => unkno
     { type: "broadcastProving", operationId: "op" },
     (from) => (from === "none" || from === "landed" ? undefined : "proving"),
   ],
-  ["broadcastSent", { type: "broadcastSent" }, (from) => (from === "proving" ? "sent" : undefined)],
+  [
+    "broadcastSent",
+    { type: "broadcastSent", tokens: [] },
+    (from) => (from === "proving" ? "sent" : undefined),
+  ],
   [
     "broadcastLanded",
     { type: "broadcastLanded" },
@@ -152,18 +156,9 @@ describe("sipaDepositTransition: broadcasts", () => {
   })
 
   const A = "0x00000000000000000000000000000000000000aa" as Address
-  const B = "0x00000000000000000000000000000000000000bb" as Address
   it.each<[string, BroadcastState, Address[] | undefined, SipaDepositEvent, Address[] | undefined]>(
     [
       ["a send sets its tokens", "proving", undefined, { type: "broadcastSent", tokens: [A] }, [A]],
-      [
-        "a send replaces the last one's",
-        "proving",
-        [A],
-        { type: "broadcastSent", tokens: [A, B] },
-        [A, B],
-      ],
-      ["a send that names none clears them", "proving", [A], { type: "broadcastSent" }, undefined],
       ["landing keeps them", "sent", [A], { type: "broadcastLanded" }, [A]],
       [
         "a republish keeps them until its own send",

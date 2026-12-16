@@ -54,7 +54,7 @@ export interface BroadcastExecutor<J extends BroadcastJob = BroadcastJob> {
     job: J,
     attempt: {
       operationId?: string
-      onTxHash: (txHash: string, tokens?: readonly Address[]) => Promise<void>
+      onTxHash: (txHash: string, tokens: readonly Address[]) => Promise<void>
     },
   ): Promise<string | BroadcastDeferral>
   /**
@@ -95,8 +95,9 @@ export function broadcastJob(
 }
 
 /** `tokens` lowercase, each once. */
-const lowered = (tokens: readonly Address[] | undefined): Address[] | undefined =>
-  tokens && [...new Set(tokens.map((t) => t.toLowerCase() as Address))]
+const lowered = (tokens: readonly Address[]): Address[] => [
+  ...new Set(tokens.map((t) => t.toLowerCase() as Address)),
+]
 
 const rank = (job: BroadcastJob) =>
   job.fundedAt !== undefined ? 0 : job.kind === "registration" ? 1 : job.kind === "deposit" ? 2 : 3

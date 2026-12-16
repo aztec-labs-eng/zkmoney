@@ -112,8 +112,9 @@ export async function sipaPoolRouteTokens(page: SipaPage, tuple: OxideEnvTuple):
  * under its forwarding table, shown to nobody, and derived after `oldestDay`. A landed one also
  * routes every token of `routeTokens`, the table's deposit tokens: the relayer sweeps only what the
  * broadcast named, so an address broadcast before the table gained a token would strand it. An
- * unknown set on either side does not qualify. A fill still qualifies: its broadcast reads the table
- * when it sends.
+ * unknown set on either side does not qualify. A fill not landed yet still qualifies: a queued one
+ * reads the table when it sends, and the scan republishes one sent with fewer tokens at once when
+ * funds arrive in a token it misses.
  */
 export function inSipaPool(
   record: SipaDeposit,

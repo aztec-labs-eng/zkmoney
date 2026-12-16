@@ -96,9 +96,9 @@ export type SipaDepositEvent =
   | { type: "broadcastProving"; operationId: string }
   /**
    * The attempt's Operation holds the proven tx's hash, saved before the node takes the tx.
-   * `tokens` are the ones its routes sweep, when the executor names them.
+   * `tokens` are the ones its routes sweep.
    */
-  | { type: "broadcastSent"; tokens?: Address[] }
+  | { type: "broadcastSent"; tokens: Address[] }
   | { type: "broadcastLanded" }
   /** The attempt failed: back to the queue after a backoff. */
   | { type: "broadcastFailed"; failure: Failure; at: number }
