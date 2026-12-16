@@ -8,7 +8,7 @@ import type {
 } from "@obsidion/front-core/headless"
 import { usdAtomicFloor } from "../../format"
 import { arrivalAhead, depositUnits, rescale } from "./investAsset"
-import { orderStatus, tradeSide } from "./investTrade"
+import { USUAL_ORDER_MS, orderStatus, tradeSide } from "./investTrade"
 import { unitsUsd } from "./investView"
 
 /** The most decimals an activity amount shows, and the fewest. */
@@ -110,7 +110,8 @@ const ORDER_ROW_STATUS = {
 
 /**
  * A trade's row. A buy brings the asset in for the dollars it burned, and a sale burns the asset for
- * dollars: what lands is the deposit, or the quote until the route has run.
+ * dollars: what lands is the deposit, or the quote until the route has run. A running order
+ * arrives after what its legs still take, else its usual time from its start; past that, soon.
  */
 function orderRow(
   item: MoveItem,
@@ -125,14 +126,14 @@ function orderRow(
   const quoted = move.deposit === undefined && landed !== undefined && status === "pending"
   const units = side === "buy" ? landed : move.amount
   const dollars = side === "buy" ? move.amount : landed
+  const usual = move.startTime + USUAL_ORDER_MS
+  const at = eta ? now + eta.seconds * 1000 : usual > now ? usual : undefined
   return {
     item,
     kind: side,
     status,
     ts: item.ts,
-    ...(status === "pending"
-      ? { arriving: { at: eta === undefined ? undefined : now + eta.seconds * 1000 } }
-      : {}),
+    ...(status === "pending" ? { arriving: { at } } : {}),
     sign: side === "buy" ? "+" : MINUS,
     figure: units === undefined ? undefined : activityFigure(units, decimals),
     usd: dollars === undefined ? undefined : usdAtomicFloor(dollars),

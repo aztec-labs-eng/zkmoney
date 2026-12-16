@@ -9,6 +9,9 @@ import {
 import { DEFAULT_DECIMALS, PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
 import { assetFigure, usdAtomicFloor } from "../../format"
 
+/** How long an order usually takes, ms: the time its row tells while no leg times it. */
+export const USUAL_ORDER_MS = 15 * 60_000
+
 /** `buy`: dollars from the Wallet for the asset. `sell`: the asset for dollars to the Wallet. */
 export type TradeSide = "buy" | "sell"
 

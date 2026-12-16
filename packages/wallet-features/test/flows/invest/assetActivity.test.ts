@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import type { AssetPrice, FeedItem } from "@obsidion/front-core/headless"
 import { activityFigure, selectAssetActivity } from "../../../src/flows/invest/assetActivity"
 import { arrivalAt } from "../../../src/flows/invest/investAsset"
+import { USUAL_ORDER_MS } from "../../../src/flows/invest/investTrade"
 
 const E18 = 10n ** 18n
 const GRID = { l1GenesisTime: 0, slotDuration: 1 }
@@ -59,7 +60,10 @@ const order = (id: string, ts: number, direction: "in" | "out", state: object, d
 /** A running order's remaining time. */
 const ETA = { seconds: 900, remaining: true }
 
-const rows = (items: FeedItem[], over: { now?: number; price?: AssetPrice } = {}) =>
+const rows = (
+  items: FeedItem[],
+  over: { now?: number; price?: AssetPrice; eta?: typeof ETA } = {},
+) =>
   selectAssetActivity({
     items,
     asset: ETH,
@@ -67,7 +71,7 @@ const rows = (items: FeedItem[], over: { now?: number; price?: AssetPrice } = {}
     grid: GRID,
     now: over.now ?? SINCE,
     limit: 3,
-    orderEta: () => ETA,
+    orderEta: () => ("eta" in over ? over.eta : ETA),
   })
 
 describe("activityFigure", () => {
@@ -181,5 +185,15 @@ describe("selectAssetActivity", () => {
   it("leaves a Savings move out", () => {
     const savings = { ...order("s", SINCE, "in", { kind: "done" }), trade: undefined } as FeedItem
     expect(rows([savings])).toEqual([])
+  })
+
+  it("times a running order it can't time by its usual duration, then says only soon", () => {
+    const running = order("buy", SINCE, "in", { kind: "pending" })
+    expect(rows([running], { eta: undefined })[0]?.arriving).toEqual({
+      at: SINCE + USUAL_ORDER_MS,
+    })
+    expect(rows([running], { eta: undefined, now: SINCE + USUAL_ORDER_MS })[0]?.arriving).toEqual({
+      at: undefined,
+    })
   })
 })
