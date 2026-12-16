@@ -6,6 +6,7 @@ import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { useInvest } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import { investDepositCoin } from "@obsidion/wallet-features/flows/deposit/investDeposit"
+import { selectInvestActions } from "@obsidion/wallet-features/flows/invest/investActions"
 import { useSession } from "../../../session/session"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { InvestDepositSheet } from "../../deposit/InvestDepositSheet/InvestDepositSheet"
@@ -21,8 +22,8 @@ export interface InvestSheetsState {
 }
 
 /**
- * An investing asset's Deposit and Withdraw, behind the action guard: each is unset while the
- * asset takes none, as a delisted asset takes no deposit and one not held no withdrawal.
+ * An investing asset's Deposit and Withdraw, behind the action guard, as `selectInvestActions`
+ * decides them: each is unset while the asset takes none.
  */
 export function useInvestActions(openMigrationDialog: () => void) {
   const navigate = useNavigate()
@@ -32,21 +33,20 @@ export function useInvestActions(openMigrationDialog: () => void) {
   const guard = useScreenFlow({ state, page, openMigrationDialog }, openActionGuard).press
   const tokens = useDepositTokens(session)
   const [sheets, setSheets] = useState<InvestSheetsState>({})
-  // An account still claiming its name, or one that owes its registration, deposits on the page
-  // that carries that step.
-  const settled = state.named && !state.claimPending && !state.depositOwed
   return {
     sheets,
     close: () => setSheets({}),
-    deposit: (line: InvestLineFigures | undefined) =>
-      line && !line.delisted && tokens && investDepositCoin(tokens, line.asset)
+    deposit: (line: InvestLineFigures | undefined) => {
+      const to = selectInvestActions(line, tokens, state).deposit
+      return line && to
         ? () =>
             guard("deposit", () =>
-              settled ? setSheets({ depositing: line.asset.id }) : navigate(DEPOSIT_PATH),
+              to === "sheet" ? setSheets({ depositing: line.asset.id }) : navigate(DEPOSIT_PATH),
             )
-        : undefined,
+        : undefined
+    },
     withdraw: (line: InvestLineFigures | undefined) =>
-      line?.units
+      line && selectInvestActions(line, tokens, state).withdraw
         ? () => guard("withdraw", () => setSheets({ withdrawing: line.asset.id }))
         : undefined,
   }
