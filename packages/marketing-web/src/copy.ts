@@ -38,13 +38,12 @@ export const copy = {
     label: "Site",
     features: "Features",
     privacy: "Privacy",
-    how: "How it works",
+    security: "Security",
     faq: "FAQ",
     early: "The app and Card are on the way",
   },
   hero: {
     title: "A private wallet for onchain money",
-    lede: "Own your money, but privately. Send, receive, save and invest smarter.",
     card: "Card early access",
     promisesLabel: "At a glance",
     promises: {

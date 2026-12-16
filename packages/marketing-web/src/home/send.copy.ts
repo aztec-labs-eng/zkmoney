@@ -2,7 +2,7 @@
 export const send = {
   titleA: "Send money",
   titleB: "with just a link",
-  lede: "No need to ask a friend for their address. Send a link, and they can claim the money without an account.",
+  lede: "No need to ask an address. Send a link, and they can claim the money without an account.",
   stepsLabel: "How a paylink works",
   steps: {
     create: {
