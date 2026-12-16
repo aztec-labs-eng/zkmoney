@@ -312,8 +312,17 @@ export class CardVaultService extends ServiceBase {
   }
 
   /** Starts an independent withdrawal: the Vault pays out after the exit delay. */
-  requestExit(vault: CardVaultHandle, amount: bigint, options?: VaultOptions) {
-    return this.plain(vault, this.contract(vault).methods.request_exit!(amount), options)
+  requestExit(
+    vault: CardVaultHandle,
+    amount: bigint,
+    cards: readonly bigint[],
+    options?: VaultOptions,
+  ) {
+    // The Vault retires each listed card at the request's recorded time. It cannot list its own cards, so the
+    // caller passes every card of the Vault, up to 8, padded with zero.
+    if (cards.length > 8) throw new Error("a Vault exit takes at most 8 cards")
+    const list = [...cards, ...Array<bigint>(8 - cards.length).fill(0n)]
+    return this.plain(vault, this.contract(vault).methods.request_exit!(amount, list), options)
   }
 
   /** A fast withdrawal on the Card System's co-signature. One call moves at most one token note. */

@@ -197,7 +197,15 @@ export function cardCommands(feature: CardFeature): CardCommands {
     },
     async requestExit(vault, amount) {
       const { handle } = await vaultOf(vault)
-      await vaultTx("Request card withdrawal", (opts, svc) => svc.requestExit(handle, amount, opts))
+      // Retire every card of this Vault on chain. The list comes from the Card System. An independent withdrawal
+      // must work while the Card System is down, so with no list it still runs, and retires no card.
+      const cards = await session.cards
+        .read()
+        .then((rows) => rows.filter((c) => c.vault === vault).map((c) => c.cardHash))
+        .catch(() => [] as bigint[])
+      await vaultTx("Request card withdrawal", (opts, svc) =>
+        svc.requestExit(handle, amount, cards, opts),
+      )
       session.summary(vault).refresh()
       session.cards.refresh()
     },
