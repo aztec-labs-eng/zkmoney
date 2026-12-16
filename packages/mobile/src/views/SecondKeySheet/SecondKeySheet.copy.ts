@@ -67,17 +67,17 @@ export const copy = {
     /** The Excellent sentence, by where the passkey lives. */
     sentence: {
       named:
-        "Your account has 2 keys. If you lose this phone, your passkey opens your account. If you lose access to {manager}, this phone still does.",
+        "Your account has 2 keys. If you lose this phone, your sign-up passkey opens your account. If you lose access to {manager}, this phone still does.",
       // Not in the table: for a passkey whose answer named no manager.
       unnamed:
-        "Your account has 2 keys. If you lose this phone, your passkey opens your account. If you lose access to your password manager, this phone still does.",
+        "Your account has 2 keys. If you lose this phone, your sign-up passkey opens your account. If you lose access to your password manager, this phone still does.",
       // Not in the table: for a passkey on a security key, or on this phone alone.
       unsynced:
         "Your account has 2 keys. If you lose access to one, the other still opens your account.",
     } satisfies ReadyCopy,
     /** With a backup passkey: either passkey opens the account. */
     lead: signupBackup.accountReady.lead,
-    passkey: "Passkey",
+    passkey: signupBackup.accountReady.signup,
     phoneKey: "Phone key",
     backup: signupBackup.accountReady.backup,
     /** Where the phone key lives, and what approves it, by how the phone checks its owner. */
