@@ -9,7 +9,9 @@ import { versionCode } from "./plugins/androidRelease.js"
  * `zkmoneyApi` is zkmoney-api on the variant's tier, which names the oldest build that may still
  * run, and `stores` are the variant's own pages that the Update screen opens (internal-docs/mobile/README.md,
  * "Mandatory updates"). `features` are the features the variant's build turns on, which the app
- * reads as `src/logic/features/features.ts` says.
+ * reads as `src/logic/features/features.ts` says. The page the variant bundles turns
+ * `multiPasskey` on or off by its own build (mobile-engine's `multiPasskeyOf`), and
+ * test/release.test.ts checks that the two agree.
  */
 export const VARIANTS = {
   staging: {
@@ -111,8 +113,8 @@ const config: ExpoConfig = {
     config: { usesNonExemptEncryption: false },
     infoPlist: {
       CFBundleURLTypes: [],
-      // The words under iOS's question the first time the app asks for Face ID. A phone key's
-      // payments are proposed copy.
+      // The words under iOS's question the first time the app asks for Face ID. Staging's words,
+      // which name a phone key's payments, are proposed copy.
       NSFaceIDUsageDescription: features.multiPasskey
         ? "zk.money uses Face ID to open your wallet and approve payments on this phone."
         : "zk.money uses Face ID to open your wallet on this phone.",
