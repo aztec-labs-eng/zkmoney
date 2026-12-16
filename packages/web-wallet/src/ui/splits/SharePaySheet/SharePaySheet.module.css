@@ -15,3 +15,9 @@
 .actions > * {
   flex: 1;
 }
+/* A payment said to be made another way: the way, then what the requester does next. */
+.claim {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}

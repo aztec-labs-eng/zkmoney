@@ -260,6 +260,7 @@ function SignedInRequest({
         standing,
         rollupAddress: () => rollupAddressOf(analytics, page, node, chainIdentity),
         claims: page.paidClaims,
+        payDetailsOf: page.payDetailsOf,
       },
       latest,
     ),

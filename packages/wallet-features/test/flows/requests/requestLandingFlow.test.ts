@@ -105,7 +105,14 @@ function signedIn({
 } = {}) {
   const handedOff: { to: string; state?: SignedInHandOff }[] = []
   const flow = openSignedInRequestFlow(
-    { page: landingPage(status), packet, standing, rollupAddress, claims },
+    {
+      page: landingPage(status),
+      packet,
+      standing,
+      rollupAddress,
+      claims,
+      payDetailsOf: () => ({ read: async () => null }),
+    },
     () => ({
       navigate: (to, { state }) => void handedOff.push({ to, ...(state && { state }) }),
       link: "/request#fragment",
