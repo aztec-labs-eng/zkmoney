@@ -1,7 +1,13 @@
-import type { ActivityItem, EngineSavingsLine } from "@obsidion/mobile-engine/protocol"
-import { useState } from "react"
-import { Linking, StyleSheet, View } from "react-native"
+import type {
+  ActivityItem,
+  EngineFailure,
+  EngineSavingsLine,
+} from "@obsidion/mobile-engine/protocol"
+import cancelCopy from "@obsidion/wallet-features/requests/CancelRequestLinkModal/CancelRequestLinkModal.copy"
+import { useRef, useState } from "react"
+import { Alert, Linking, StyleSheet, View } from "react-native"
 import {
+  Announced,
   Avatar,
   Button,
   type DetailItem,
@@ -22,6 +28,7 @@ import {
 import {
   expiryLabel,
   figure,
+  openRequestLink,
   rowView,
   sheetHead,
   sheetStatus,
@@ -36,12 +43,15 @@ import { useCopy } from "../../hooks/useCopy"
 import { sharePaylink } from "../ActivityItemRow/ActivityItemRow"
 import { CancelLink, useCancelLink } from "../CancelLink/CancelLink"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
+import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./TxDetailSheet.copy"
 
 /**
- * A transaction's detail, as the web wallet's sheet shows it: what moved, when, its hash, its status.
- * A paylink the account can still cancel offers Cancel link, whose confirmation takes the sheet's
- * place. A deposit no sweep can move says so, and sends the person to the web wallet's Recover.
+ * A transaction's detail, as the web wallet's sheet shows it: what moved, when, its hash, its
+ * status. A paylink the account can still cancel offers Cancel link, whose confirmation takes the
+ * sheet's place. An open request link offers Cancel request, which asks first in an alert, in the
+ * web's words. A deposit no sweep can move says so, and sends the person to the web wallet's
+ * Recover.
  */
 export function TxDetailSheet({
   engine,
@@ -61,6 +71,7 @@ export function TxDetailSheet({
   const [cancelling, setCancelling] = useState(false)
   const { copied, copyText } = useCopy()
   const run = useCancelLink(engine, item)
+  const request = useCancelRequest(engine, item.id, onClose)
   // One Sheet from the detail to the cancel and back: iOS can't take a sheet from under itself.
   if (cancelling) {
     return (
@@ -199,6 +210,22 @@ export function TxDetailSheet({
       {cancellable && (
         <Button buttonStyle="danger" title={copy.cancelLink} onPress={() => setCancelling(true)} />
       )}
+      {openRequestLink(item) &&
+        (request.gone ? (
+          <Announced tone="secondary">{cancelCopy.gone}</Announced>
+        ) : (
+          <>
+            {request.failure && (
+              <FailureMessage failure={request.failure} reports={engine.reports} />
+            )}
+            <Button
+              buttonStyle="danger"
+              title={cancelCopy.cancel}
+              busy={request.busy}
+              onPress={request.confirm}
+            />
+          </>
+        ))}
       {recovery && (
         <>
           <View style={styles.stack}>
@@ -228,6 +255,47 @@ export function TxDetailSheet({
       )}
     </Sheet>
   )
+}
+
+/**
+ * Cancels an open request link once the person confirms, in the web's words. The sheet closes once
+ * the page confirms, and Activity stops listing the request. A request already paid or cancelled
+ * says so in place of the button.
+ */
+function useCancelRequest(engine: EngineClient, id: string, onClose: () => void) {
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<EngineFailure>()
+  const [gone, setGone] = useState(false)
+  // One question at a time: a second tap before the first shows would ask twice.
+  const asking = useRef(false)
+  const cancel = async () => {
+    setBusy(true)
+    setFailure(undefined)
+    const reply = await engine.request("cancelRequest", { id })
+    setBusy(false)
+    if (!reply.ok) return setFailure(reply.failure)
+    if (!reply.value) return setGone(true)
+    onClose()
+  }
+  const confirm = () => {
+    if (asking.current) return
+    asking.current = true
+    const answered = () => {
+      asking.current = false
+    }
+    Alert.alert(cancelCopy.title, cancelCopy.warning, [
+      { text: cancelCopy.keep, style: "cancel", onPress: answered },
+      {
+        text: cancelCopy.cancel,
+        style: "destructive",
+        onPress: () => {
+          answered()
+          void cancel()
+        },
+      },
+    ])
+  }
+  return { busy, failure, gone, confirm }
 }
 
 /**
