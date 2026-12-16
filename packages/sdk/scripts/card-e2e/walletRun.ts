@@ -141,7 +141,7 @@ try {
       registry: registry as never,
       unitsPerCent: card.l2.UNITS_PER_CENT,
       l1Executor: settlement.destination.executor,
-      l1UserPayloadHash: new card.l2.L2Fr(getUserPayloadHash(settlement.destination.userPayload)) as never,
+      l1UserPayloadHash: new card.l2.L2Fr(BigInt(getUserPayloadHash(settlement.destination.userPayload).toString())) as never,
       pushRound: 100n * TOKEN,
       // The PCA trusts only Vaults of this class.
       vaultClassId: await card.l2.vaultClassIdOf(artifacts),
