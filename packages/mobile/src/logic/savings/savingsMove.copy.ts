@@ -34,7 +34,7 @@ export const copy = {
    * reads. The frames word it so, and the passkey's note and the move on its way say it again.
    */
   arrives: "About 40 min",
-  /** The terms box on every move in. `{provider}` is who runs the vault. */
+  /** The terms box until a vault's terms are accepted. `{provider}` is who runs the vault. */
   terms: {
     spoken: "Accept zk.money's and {provider}'s terms",
     lead: "I've read and accept zk.money's ",

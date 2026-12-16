@@ -90,6 +90,8 @@ export interface ActivityDeps {
   moveTiming: ReadonlyStore<QueryState<SavingsMoveTiming>>
   /** The investing assets' symbols, which an investing asset's deposit or withdrawal counts in. */
   units: ReadonlyStore<AssetUnits | undefined>
+  /** A rotated wallet's previous account, whose deposits and moves the feed tells apart. */
+  previousAccount: ReadonlyStore<string | undefined>
 }
 
 export interface AccountActivity {
@@ -132,8 +134,15 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   // Each poll reads a new time, and only a new block's moves the seconds.
   const chainNowSec = derived([deps.chainClock], chainSeconds)
   const selected = derived(
-    [deps.feed, deps.contacts.view, deps.registrations, chainNowSec, deps.savings] as const,
-    (sources, book, { records }, nowSec, savings) => {
+    [
+      deps.feed,
+      deps.contacts.view,
+      deps.registrations,
+      chainNowSec,
+      deps.savings,
+      deps.previousAccount,
+    ] as const,
+    (sources, book, { records }, nowSec, savings, previousAccount) => {
       const { contacts, hydrated, failed } = selectContactDirectory(book)
       const feed = selectFeed(sources, {
         ...savings,
@@ -142,6 +151,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         account: accountAddress,
         activeNetworkId: wallet.networkId,
         ...(nowSec !== undefined && { chainNowSec: nowSec }),
+        ...(previousAccount !== undefined && { previousAccount }),
       })
       const current = hydrated && !failed ? contacts : undefined
       return { sources, book: book.records, rows: contacts, contacts: current, feed, savings }

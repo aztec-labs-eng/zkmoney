@@ -34,6 +34,8 @@ const UNTIMED = memoryStore<QueryState<SavingsMoveTiming>>({
   status: "pending",
   refreshing: false,
 }).readonly
+/** No rotated wallet's previous account. */
+const NO_PREVIOUS = memoryStore<string | undefined>(undefined).readonly
 const ZERO = `0x${"00".repeat(32)}`
 const ZERO_L1 = `0x${"00".repeat(20)}` as const
 const DAI = 10n ** 18n
@@ -611,6 +613,7 @@ describe("openActivity", () => {
       registrations?: RegistrationRef[]
       names?: Record<string, string>
       units?: AssetUnits
+      previousAccount?: string
     } = {},
   ) => {
     const chainClock = memoryStore<ChainTime | undefined>(undefined)
@@ -631,6 +634,7 @@ describe("openActivity", () => {
       savings: memoryStore({}).readonly,
       moveTiming: UNTIMED,
       units: memoryStore(account.units).readonly,
+      previousAccount: memoryStore(account.previousAccount).readonly,
     })
     return { activity, chainClock }
   }
@@ -660,6 +664,29 @@ describe("openActivity", () => {
     expect(activity.list.get().ensNames).toEqual({ [funder.toLowerCase()]: "bob.eth" })
     off()
     expect(opened([]).activity.list.get()).not.toHaveProperty("ensNames")
+  })
+
+  it("leaves out a deposit still on its way to a rotated wallet's previous account", () => {
+    const previous = `0x${"0b".repeat(32)}`
+    const deposit = {
+      sipaAddress: "0xs1",
+      phase: "pendingClaim",
+      amountAtomic: DAI.toString(),
+      startTime: 1,
+      recipientL2Address: previous,
+    } as never
+    const listed = (previousAccount?: string) => {
+      const { activity } = opened([], [], {
+        deposits: [deposit],
+        ...(previousAccount && { previousAccount }),
+      })
+      const off = activity.list.subscribe(() => {})
+      const items = activity.list.get().items
+      off()
+      return items.length
+    }
+    expect(listed()).toBe(1)
+    expect(listed(previous)).toBe(0)
   })
 
   it("offers a made link's cancel only once it has read the chain's time", () => {
@@ -829,6 +856,7 @@ describe("openActivity", () => {
       savings: memoryStore({}).readonly,
       moveTiming: UNTIMED,
       units: NO_UNITS,
+      previousAccount: NO_PREVIOUS,
     })
     const off = activity.chats.subscribe(() => {})
     expect(activity.chats.get().nonContact).toEqual([])
@@ -871,6 +899,7 @@ describe("openActivity", () => {
       savings: memoryStore({}).readonly,
       moveTiming: UNTIMED,
       units: NO_UNITS,
+      previousAccount: NO_PREVIOUS,
     })
     const off = activity.asks.subscribe(() => {})
     expect(activity.asks.get()).toEqual([])

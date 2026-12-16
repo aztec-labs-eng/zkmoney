@@ -459,6 +459,8 @@ export type ErrorCode =
   | "recovery.deployUnknown"
   /** The deposit address holds none of the token a recovery would move. */
   | "recovery.depositEmpty"
+  /** The node refused the recovery as it would revert, so nothing was sent; `cause` says why. */
+  | "recovery.rejected"
   /** A recovery's read of a deposit address failed; its cause says why. */
   | "recovery.depositUnread"
   /** A previous version's deposit is looked up only while signed in. */

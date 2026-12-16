@@ -37,7 +37,7 @@ import { logger } from "../utils/logger"
 import { computeSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
 import { computeIntentSIPAAddress } from "@obsidion/l1-contracts/intent_sipa_address.js"
 import type { SipaDeposit, SipaDepositFields } from "../engine/deposits/sipaDeposits"
-import { NATIVE_ETH, type SipaFundingToken } from "./sipaFunding"
+import { isNativeEth, NATIVE_ETH, type SipaFundingToken } from "./sipaFunding"
 
 /**
  * Nonces per day the window reads, every one of them whether or not a later one was paid. Every
@@ -609,13 +609,17 @@ export function resolverPaymentFields(
   }
 }
 
-/** The first of the deployment's tokens the address holds, else its ETH. */
+/**
+ * The first of the deployment's tokens the address holds, else its ETH. A route that sweeps ETH lists
+ * it by its marker, but `balances` keys ETH by the zero address alone.
+ */
 function holding(
   candidate: ResolverCandidate,
   balances: ReadonlyMap<string, bigint>,
 ): { token: SipaFundingToken; balance: bigint } | undefined {
   for (const token of [...candidate.deployment.tokens, NATIVE_ETH]) {
-    const balance = balances.get(token.address.toLowerCase()) ?? 0n
+    const key = isNativeEth(token.address) ? NATIVE_ETH.address : token.address.toLowerCase()
+    const balance = balances.get(key) ?? 0n
     if (balance > 0n) return { token, balance }
   }
   return undefined

@@ -29,6 +29,7 @@ import {
   savingsWords,
   seedSavings,
 } from "./savings-seed"
+import { INVEST_ID, INVEST_WORDS, investFixture, seedInvest } from "./invest-seed"
 export * from "../../../src/dev/seedDemo"
 export const seedDemo: typeof actual = async (scenario, boot, demo, errors, { pace } = {}) => {
   // The swap stack's contracts, so the withdrawal offers its swapped coins and gas step.
@@ -43,16 +44,21 @@ export const seedDemo: typeof actual = async (scenario, boot, demo, errors, { pa
   const savings = savingsFixture()
   const deployment = savings ? savingsDeployment(savings) : DEMO_OXIDE_DEPLOYMENT
   // A savings fixture's profile lists its holdings and names them.
-  const opened = savings
-    ? {
-        ...boot,
-        config: {
-          ...boot.config,
-          holdings: savingsListed(savings),
-          holdingCopy: savingsWords(savings),
-        },
-      }
-    : boot
+  const invest = investFixture()
+  const opened =
+    savings || invest
+      ? {
+          ...boot,
+          config: {
+            ...boot.config,
+            ...(savings
+              ? { holdings: savingsListed(savings), holdingCopy: savingsWords(savings) }
+              : {}),
+            // An invest fixture's profile lists its asset and names it.
+            ...(invest ? { invest: [INVEST_ID], investCopy: INVEST_WORDS } : {}),
+          },
+        }
+      : boot
   const seeded = await actual(scenario, opened, demo, errors, {
     primed: fixtureState() ? { tuple, deployment } : undefined,
     pace,
@@ -102,6 +108,7 @@ export const seedDemo: typeof actual = async (scenario, boot, demo, errors, { pa
   // A visitor holds no Savings: its landing reads the fixture's vaults alone.
   if (savings && !session.balanceStore) answerSavingsReads(config.l1RpcUrl, savings)
   else if (savings) await seedSavings(session, savings)
+  if (invest && session.balanceStore) await seedInvest(session, invest)
   // `?backupFixture=<name>`: the session signs with the demo passkey, whose record Settings reads the
   // protection level from, and the fixture's keys carry their names and managers on this device.
   const backup = backupFixture()

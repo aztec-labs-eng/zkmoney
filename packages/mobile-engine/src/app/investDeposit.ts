@@ -21,8 +21,8 @@ import {
   selectInvestDepositLimits,
   selectInvestDepositOutcome,
   type InvestDepositLimits,
-} from "@obsidion/wallet-features/flows/invest/investDeposit"
-import { openInvestDepositFlow } from "@obsidion/wallet-features/flows/invest/investDepositFlow"
+} from "@obsidion/wallet-features/flows/deposit/investDeposit"
+import { openInvestDepositFlow } from "@obsidion/wallet-features/flows/deposit/investDepositFlow"
 import { registrationDepositOwed } from "@obsidion/wallet-features/flows/registration/openRegistration"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { assetFigure } from "@obsidion/wallet-features/format"
