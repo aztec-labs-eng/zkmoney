@@ -12,7 +12,6 @@ export const savings = {
   rate: "3.8%",
   perYear: "a year",
   yearsLabel: "Years",
-  yearOne: "year",
   yearMany: "years",
   couldHave: "You could have",
   total: "$14,521",

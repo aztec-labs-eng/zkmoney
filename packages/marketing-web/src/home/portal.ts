@@ -4,12 +4,11 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js"
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js"
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js"
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
-import { FontLoader } from "three/addons/loaders/FontLoader.js"
-import { TextGeometry } from "three/addons/geometries/TextGeometry.js"
 import { MeshSurfaceSampler } from "three/addons/math/MeshSurfaceSampler.js"
+import { dollarContour, dollarHoles } from "./dollar-contour"
 
-// The hero's portal: metal dollar signs drift into a line of light and leave it as particles and
-// hex glyphs. Loaded on demand by hero.ts, so the page never waits on three.js.
+// The hero's portal: metal dollar signs drift through a line of light and come out as numbers.
+// Loaded on demand by hero.ts, so the page never waits on three.js.
 
 const LINE_X = 0
 const LINE_H = 2.7
@@ -20,8 +19,9 @@ const SPACING = 4.4
 const COUNT = 4
 const LOOP = SPACING * COUNT
 const END_X = 2.4
-const GLYPHS = "0123456789abcdef••••"
-const GLYPH_P = 0.035
+const GLYPHS = "0123456789"
+const DOLLAR_WIDTH = 2
+const DOLLAR_HEIGHT = DOLLAR_WIDTH * (667 / 420)
 const BACKGROUND = 0x1e1e1e
 
 const PASS_VERTEX = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`
@@ -37,11 +37,9 @@ export async function startPortal(
     powerPreference: "high-performance",
   })
   const small = stage.clientWidth < 900
-  // Phones get fewer particles: the simulation runs on the main thread every frame.
+  // Phones sample the dollar signs a little more coarsely.
   const SAMPLES = small ? 5000 : 12000
-  const MAX = small ? 24000 : 60000
   const GMAX = small ? 2000 : 4000
-  const DUST = small ? 140 : 340
 
   renderer.setPixelRatio(Math.min(devicePixelRatio, small ? 1.5 : 2))
   renderer.setClearColor(BACKGROUND, 1)
@@ -62,33 +60,33 @@ export async function startPortal(
   lineLight.position.set(-0.4, 0, 0.9)
   scene.add(lineLight)
 
-  const font = await new FontLoader().loadAsync("/home/sen-dollar.typeface.json")
-  const dollarGeo = new TextGeometry("$", {
-    font,
-    size: 1.75,
-    depth: 0.36,
-    curveSegments: 24,
-    bevelEnabled: true,
-    bevelThickness: 0.09,
-    bevelSize: 0.055,
-    bevelSegments: 8,
-  })
-  dollarGeo.center()
-  dollarGeo.computeVertexNormals()
-  const dollarMat = new THREE.MeshPhysicalMaterial({
-    color: 0xd2d4de,
+  // The same dollar artwork the site's mobile and closing sections use, traced into actual 3D
+  // geometry. Its front face carries the original render; its beveled side catches the light.
+  const dollarTex = await new THREE.TextureLoader().loadAsync("/home/dollar-3d.webp")
+  dollarTex.colorSpace = THREE.SRGBColorSpace
+  const dollarGeo = tracedDollar()
+  const sideMat = new THREE.MeshPhysicalMaterial({
+    color: 0xc9cad0,
     metalness: 1,
-    roughness: 0.3,
-    clearcoat: 0.35,
-    clearcoatRoughness: 0.3,
+    roughness: 0.27,
+    clearcoat: 0.5,
+    clearcoatRoughness: 0.25,
     clippingPlanes: [clip],
   })
+  const faceMat = new THREE.MeshStandardMaterial({
+    map: dollarTex,
+    metalness: 0.75,
+    roughness: 0.32,
+    clippingPlanes: [clip],
+  })
+  const dollarMat = [faceMat, sideMat]
 
   const items = Array.from({ length: COUNT }, (_, i) => {
     const mesh = new THREE.Mesh(dollarGeo, dollarMat)
     const group = new THREE.Group()
     group.add(mesh)
     scene.add(group)
+    // Sample the front face, so the numbers leave from the visible dollar's silhouette.
     const sampler = new MeshSurfaceSampler(mesh).build()
     const local = new Float32Array(SAMPLES * 3)
     const p = new THREE.Vector3()
@@ -107,101 +105,7 @@ export async function startPortal(
     }
   })
 
-  // Sparks and dust: soft round points.
-  const pPos = new Float32Array(MAX * 3)
-  const pVel = new Float32Array(MAX * 3)
-  const pAge = new Float32Array(MAX).fill(1)
-  const pLife = new Float32Array(MAX).fill(1)
-  const pAlpha = new Float32Array(MAX)
-  const pSize = new Float32Array(MAX)
-  const pBase = new Float32Array(MAX)
-  const pTint = new Float32Array(MAX)
-  let head = 0
-  const pGeo = new THREE.BufferGeometry()
-  pGeo.setAttribute("position", dynamic(pPos, 3))
-  pGeo.setAttribute("aAlpha", dynamic(pAlpha, 1))
-  pGeo.setAttribute("aSize", dynamic(pSize, 1))
-  pGeo.setAttribute("aTint", new THREE.BufferAttribute(pTint, 1))
-  const pMat = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    uniforms: { uScale: { value: 1 } },
-    vertexShader: `
-      attribute float aAlpha; attribute float aSize; attribute float aTint;
-      uniform float uScale; varying float vAlpha; varying float vTint;
-      void main() {
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_Position = projectionMatrix * mv;
-        gl_PointSize = aSize * uScale / -mv.z;
-        vAlpha = aAlpha; vTint = aTint;
-      }`,
-    fragmentShader: `
-      varying float vAlpha; varying float vTint;
-      void main() {
-        float d = length(gl_PointCoord - 0.5);
-        float a = 1.0 - smoothstep(0.0, 0.5, d);
-        vec3 silver = vec3(0.86, 0.87, 0.9);
-        vec3 indigo = vec3(0.40, 0.43, 0.94);
-        vec3 c = mix(silver, indigo, vTint) * (0.4 + 0.45 * a * a);
-        gl_FragColor = vec4(c, a * vAlpha);
-      }`,
-  })
-  const points = new THREE.Points(pGeo, pMat)
-  points.frustumCulled = false
-  scene.add(points)
-
-  function emit(x: number, y: number, z: number, spark = false) {
-    const i = head
-    head = (head + 1) % MAX
-    pPos[i * 3] = x
-    pPos[i * 3 + 1] = y
-    pPos[i * 3 + 2] = z
-    pAge[i] = 0
-    if (spark) {
-      const a = Math.random() * Math.PI * 2
-      const s = 0.5 + Math.random() * 2.4
-      pVel[i * 3] = Math.cos(a) * s * 0.7 + 0.2
-      pVel[i * 3 + 1] = Math.sin(a) * s
-      pVel[i * 3 + 2] = (Math.random() - 0.5) * 0.6
-      pLife[i] = 0.3 + Math.random() * 0.7
-      pBase[i] = 1.2 + Math.random() * 2.2
-      pTint[i] = Math.random() * 0.3
-      return
-    }
-    const r = Math.hypot(y, z) || 1
-    const out = 0.3 + Math.random() * 1.3
-    pVel[i * 3] = 0.5 + Math.pow(Math.random(), 1.4) * 2.8
-    pVel[i * 3 + 1] = (y / r) * out + (Math.random() - 0.5) * 0.5
-    pVel[i * 3 + 2] = (z / r) * out + (Math.random() - 0.5) * 0.5
-    pLife[i] = 1.4 + Math.random() * 1.2
-    pBase[i] = 1.6 + Math.random() * 3.2
-    pTint[i] = Math.random() < 0.22 ? 0.6 + Math.random() * 0.4 : Math.random() * 0.25
-  }
-
-  const dPos = new Float32Array(DUST * 3)
-  const dAlpha = new Float32Array(DUST)
-  const dSize = new Float32Array(DUST)
-  const dTint = new Float32Array(DUST)
-  for (let i = 0; i < DUST; i++) {
-    dPos.set(
-      [(Math.random() - 0.5) * 24, (Math.random() - 0.5) * 7, -5 + Math.random() * 5.5],
-      i * 3,
-    )
-    dAlpha[i] = 0.06 + Math.random() * 0.2
-    dSize[i] = 0.7 + Math.random() * 1.5
-    dTint[i] = Math.random() * 0.3
-  }
-  const dGeo = new THREE.BufferGeometry()
-  dGeo.setAttribute("position", dynamic(dPos, 3))
-  dGeo.setAttribute("aAlpha", new THREE.BufferAttribute(dAlpha, 1))
-  dGeo.setAttribute("aSize", new THREE.BufferAttribute(dSize, 1))
-  dGeo.setAttribute("aTint", new THREE.BufferAttribute(dTint, 1))
-  const dust = new THREE.Points(dGeo, pMat)
-  dust.frustumCulled = false
-  scene.add(dust)
-
-  // Hex glyphs: points that sample a 5x4 glyph atlas once they have grown out of a dot.
+  // Numeric glyphs: points that sample a 5x4 glyph atlas once they have grown out of a dot.
   const atlas = document.createElement("canvas")
   atlas.width = 320
   atlas.height = 256
@@ -214,10 +118,7 @@ export async function startPortal(
     g.textAlign = "center"
     g.textBaseline = "middle"
     Array.from(GLYPHS).forEach((ch, i) => {
-      g.font =
-        ch === "•"
-          ? '600 64px "Sen", system-ui, sans-serif'
-          : '600 44px "Sen", system-ui, sans-serif'
+      g.font = '600 44px "Sen", system-ui, sans-serif'
       g.fillText(ch, (i % 5) * 64 + 32, Math.floor(i / 5) * 64 + 34)
     })
     atlasTex.needsUpdate = true
@@ -250,7 +151,7 @@ export async function startPortal(
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
-    uniforms: { uScale: pMat.uniforms.uScale, uAtlas: { value: atlasTex } },
+    uniforms: { uScale: { value: 1 }, uAtlas: { value: atlasTex } },
     vertexShader: `
       attribute float aAlpha; attribute float aSize; attribute float aMorph; attribute float aTint; attribute float aGlyph;
       uniform float uScale; varying float vAlpha; varying float vMorph; varying float vTint; varying float vGlyph;
@@ -364,7 +265,7 @@ export async function startPortal(
     // Phones frame the portal closer and let the coins run off the sides.
     camera.position.z = 12.5 * Math.max(1, (w < 900 ? 1.7 : 2.7) / camera.aspect)
     camera.updateProjectionMatrix()
-    pMat.uniforms.uScale.value = h * renderer.getPixelRatio() * 0.022
+    gMat.uniforms.uScale.value = h * renderer.getPixelRatio() * 0.022
   }
   resize()
   const resizer = new ResizeObserver(resize)
@@ -372,7 +273,6 @@ export async function startPortal(
 
   let time = 0
   let pulse = 0
-  let sparks = 0
   const v = new THREE.Vector3()
 
   function step(dt: number) {
@@ -398,52 +298,16 @@ export async function startPortal(
         v.set(it.local[s * 3], it.local[s * 3 + 1], it.local[s * 3 + 2]).applyMatrix4(m)
         if (v.x < LINE_X) continue
         it.emitted[s] = 1
-        emit(LINE_X + Math.random() * 0.04, v.y, v.z)
-        if (Math.random() < GLYPH_P) emitGlyph(LINE_X + 0.02, v.y, v.z)
+        emitGlyph(LINE_X + 0.02, v.y, v.z)
       }
     }
     pulse += (near - pulse) * Math.min(1, dt * 6)
-    sparks += dt * (10 + 120 * pulse)
-    for (; sparks >= 1; sparks--)
-      emit(LINE_X, (Math.random() - 0.5) * LINE_H * 0.8, (Math.random() - 0.5) * 0.1, true)
     lineMat.uniforms.uTime.value = time
     lineMat.uniforms.uPulse.value = pulse
     lineLight.intensity = 0.1 + 0.8 * pulse
 
-    for (let i = 0; i < DUST; i++) {
-      dPos[i * 3] += 0.09 * dt
-      if (dPos[i * 3] > 12) dPos[i * 3] -= 24
-    }
-    dGeo.attributes.position.needsUpdate = true
-
     const damp = Math.exp(-1.3 * dt)
     const drag = Math.exp(-0.12 * dt)
-    for (let i = 0; i < MAX; i++) {
-      if (pAge[i] >= pLife[i]) {
-        pAlpha[i] = 0
-        continue
-      }
-      pAge[i] += dt
-      const k = i * 3
-      const y = pPos[k + 1]
-      const z = pPos[k + 2]
-      pVel[k] += 1.0 * dt
-      pVel[k + 1] += (-z * 0.5 + 0.35 * Math.sin(pPos[k] * 1.3 + time * 1.7 + i)) * dt
-      pVel[k + 2] += y * 0.5 * dt
-      pVel[k] *= drag
-      pVel[k + 1] *= damp
-      pVel[k + 2] *= damp
-      pPos[k] += pVel[k] * dt
-      pPos[k + 1] += pVel[k + 1] * dt
-      pPos[k + 2] += pVel[k + 2] * dt
-      const t = Math.min(1, pAge[i] / pLife[i])
-      pAlpha[i] = 0.85 * Math.min(1, pAge[i] * 14) * Math.pow(1 - t, 0.9)
-      pSize[i] = pBase[i] * (1.25 - 0.85 * t)
-    }
-    pGeo.attributes.position.needsUpdate = true
-    pGeo.attributes.aAlpha.needsUpdate = true
-    pGeo.attributes.aSize.needsUpdate = true
-
     for (let i = 0; i < GMAX; i++) {
       if (gAge[i] >= gLife[i]) {
         gAlpha[i] = 0
@@ -492,6 +356,37 @@ export async function startPortal(
     resizer.disconnect()
     renderer.dispose()
   }
+}
+
+const CONTOUR_W = 420
+const CONTOUR_H = 667
+
+/** Builds the dollar from the contour of its rendered artwork, with depth, a bevel and UVs that
+ * map the original image onto both faces. */
+function tracedDollar() {
+  const scale = DOLLAR_WIDTH / CONTOUR_W
+  const point = ([x, y]: readonly [number, number]) =>
+    new THREE.Vector2((x - CONTOUR_W / 2) * scale, (CONTOUR_H / 2 - y) * scale)
+  const shape = new THREE.Shape(dollarContour.map(point))
+  for (const loop of dollarHoles) shape.holes.push(new THREE.Path(loop.map(point)))
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.24,
+    bevelEnabled: true,
+    bevelSegments: 4,
+    steps: 1,
+    bevelSize: 0.025,
+    bevelThickness: 0.045,
+    curveSegments: 1,
+  })
+  const uv = geo.attributes.uv
+  for (let i = 0; i < uv.count; i++) {
+    const x = uv.getX(i) / scale + CONTOUR_W / 2
+    const y = uv.getY(i) / scale + CONTOUR_H / 2
+    uv.setXY(i, x / CONTOUR_W, 1 - y / CONTOUR_H)
+  }
+  geo.center()
+  geo.computeVertexNormals()
+  return geo
 }
 
 function dynamic(array: Float32Array, size: number) {

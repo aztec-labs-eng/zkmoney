@@ -10,6 +10,7 @@ export const start = {
       invest: "Investing in ether",
     },
     price: "Free",
+    cta: "Start with a tag",
   },
   own: {
     tag: "@hodlpanda",

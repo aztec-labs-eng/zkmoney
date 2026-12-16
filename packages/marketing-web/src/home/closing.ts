@@ -1,6 +1,6 @@
-/** The closing phone stage's progressive touch: the app icon and the dollar fly out of the phone
- * once when the stage scrolls into view, then keep the gentle float. Without the script, or with
- * reduced motion, both logos sit in place. */
+/** The closing phone stage's progressive touch: the two dollars fly out of the phone once when the
+ * stage scrolls into view, then keep the gentle float. Without the script, or with reduced motion,
+ * both dollars sit in place. */
 export function mountClosing(root: HTMLElement, reduceMotion: boolean) {
   const stage = root.querySelector<HTMLElement>("[data-closing-stage]")
   const phones = Array.from(root.querySelectorAll<HTMLElement>("[data-closing-phone]"))

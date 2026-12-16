@@ -224,11 +224,13 @@ export function mountSend(root: HTMLElement, reduceMotion: boolean) {
     steps.forEach((step) => step.classList.remove("is-auto"))
   }
 
+  let wasAway = false
   const sync = () => {
     if (reduceMotion) return
     const on = auto && live && !held && !document.hidden
     root.classList.toggle("is-paused", auto && live && (held || document.hidden))
     if (!live || document.hidden) {
+      wasAway = true
       running = false
       clearTimers()
       steps.forEach((step) => step.classList.remove("is-auto"))
@@ -238,9 +240,10 @@ export function mountSend(root: HTMLElement, reduceMotion: boolean) {
       running = false
       return
     }
-    if (on && !running) {
+    if (on && (!running || wasAway)) {
+      wasAway = false
       running = true
-      activate(current)
+      activate(0)
     } else if (!on && running) {
       running = false
       clearTimers()
@@ -282,14 +285,41 @@ export function mountSend(root: HTMLElement, reduceMotion: boolean) {
     true,
   )
 
-  root.addEventListener("pointerenter", () => {
+  // A section can scroll under a still pointer. Only an actual pointer move over it pauses the
+  // autoplay; entering it by scrolling does not.
+  let pointerInside = false
+  let lastPointer = { x: -1, y: -1 }
+  root.addEventListener("pointermove", (event) => {
+    if (event.pointerType === "touch") return
+    pointerInside = true
+    if (event.clientX === lastPointer.x && event.clientY === lastPointer.y) return
+    lastPointer = { x: event.clientX, y: event.clientY }
     held = true
     sync()
   })
   root.addEventListener("pointerleave", () => {
+    pointerInside = false
     held = false
     sync()
   })
+  // Scrolling under a still pointer does not re-arm the pause. The next real move outside the
+  // section records where the pointer went.
+  document.addEventListener(
+    "pointermove",
+    (event) => {
+      if (pointerInside || event.pointerType === "touch") return
+      const box = root.getBoundingClientRect()
+      if (
+        event.clientX >= box.left &&
+        event.clientX <= box.right &&
+        event.clientY >= box.top &&
+        event.clientY <= box.bottom
+      )
+        return
+      lastPointer = { x: event.clientX, y: event.clientY }
+    },
+    { passive: true },
+  )
   root.addEventListener("focusin", () => {
     held = true
     sync()

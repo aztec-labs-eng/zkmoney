@@ -73,22 +73,23 @@
   object-fit: cover;
 }
 
-.closing__icon {
+.closing__dollar {
   position: absolute;
+  transform-origin: 0 0;
+}
+
+.closing__dollar--left {
   top: 150px;
   left: 65%;
   width: 112px;
   transform: rotate(10deg);
-  transform-origin: 0 0;
 }
 
-.closing__dollar {
-  position: absolute;
+.closing__dollar--right {
   top: 60px;
   left: 1%;
   width: 72px;
   transform: rotate(-14deg);
-  transform-origin: 0 0;
 }
 
 /* closing.ts hides the logos until they fly out of the phone, then lets them float. */
@@ -149,7 +150,7 @@
     display: none;
   }
 
-  .closing__icon {
+  .closing__dollar--left {
     top: auto;
     bottom: 350px;
     left: auto;
@@ -158,7 +159,7 @@
     transform: rotate(12deg);
   }
 
-  .closing__dollar {
+  .closing__dollar--right {
     top: 290px;
     left: max(var(--gutter), calc(50% - 560px));
     width: clamp(84px, 8.3vw, 120px);

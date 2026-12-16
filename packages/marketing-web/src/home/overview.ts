@@ -279,6 +279,7 @@ export function mountOverview(root: HTMLElement, reduceMotion: boolean) {
   let raf = 0
   let last = 0
   let onScreen = false
+  let wasAway = false
   let hovered = false
   let focused = false
 
@@ -400,6 +401,16 @@ export function mountOverview(root: HTMLElement, reduceMotion: boolean) {
 
   const sync = () => {
     const run = onScreen && !hovered && !focused && !document.hidden
+    if (run && wasAway) {
+      wasAway = false
+      phaseT = 0
+      clock = 0
+      flows = []
+      out = false
+      flow.classList.remove("overview__flow--out")
+      plan(true)
+      typeTo(overview.titleA)
+    }
     if (run && !raf) {
       last = performance.now()
       raf = requestAnimationFrame(frame)
@@ -446,6 +457,7 @@ export function mountOverview(root: HTMLElement, reduceMotion: boolean) {
 
   new IntersectionObserver(
     ([entry]) => {
+      if (!entry.isIntersecting && onScreen) wasAway = true
       onScreen = entry.isIntersecting
       sync()
     },

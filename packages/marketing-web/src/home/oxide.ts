@@ -63,31 +63,51 @@ export function mountOxide(root: HTMLElement, reduceMotion: boolean) {
   }
 
   let seen = false
+  let auto = true
+  let onScreen = false
+  let cycle = 0
+  const CYCLE_MS = 4200
   for (const b of buttons) {
     b.addEventListener("click", () => {
       seen = true
+      auto = false
       run(b.dataset.mode === "forged" ? "forged" : "real")
     })
   }
 
   if (reduceMotion || !("IntersectionObserver" in window)) {
+    setLock(0, "pass")
+    setLock(1, "pass")
+    setResult("sent")
     result.setAttribute("role", "status")
     return
   }
 
-  // Wait on both locks until the vault is in view, then play the real payment once. Offscreen, the
-  // spinners and rings hold still.
+  // Each time the vault comes into view the real payment plays again. It keeps cycling while it
+  // stays on screen until a visitor picks a mode. Offscreen, the spinners and rings hold still.
   setLock(0, "wait")
   setLock(1, "wait")
   setResult("wait")
   result.setAttribute("role", "status")
+  const schedule = () => {
+    window.clearTimeout(cycle)
+    if (!auto || !onScreen || seen) return
+    cycle = window.setTimeout(() => {
+      run("real")
+      schedule()
+    }, CYCLE_MS)
+  }
   new IntersectionObserver(
     ([entry]) => {
       if (!entry) return
-      root.classList.toggle("is-offscreen", !entry.isIntersecting)
-      if (seen || entry.intersectionRatio < 0.5) return
-      seen = true
-      run("real")
+      onScreen = entry.isIntersecting
+      root.classList.toggle("is-offscreen", !onScreen)
+      if (onScreen && !seen) {
+        run("real")
+        schedule()
+      } else {
+        window.clearTimeout(cycle)
+      }
     },
     { threshold: [0, 0.5] },
   ).observe(stage)
