@@ -88,7 +88,9 @@ function read(key: PortalCapacityKey): Promise<PortalCapacitySnapshot> {
         ? originAvailable()
         : state === "clears"
         ? checkedAgain
-          ? AVAILABLE.fits
+          ? eth
+            ? ethAvailable(AVAILABLE.fits)
+            : AVAILABLE.fits
           : 0n
         : eth
         ? ethAvailable(AVAILABLE[state])
