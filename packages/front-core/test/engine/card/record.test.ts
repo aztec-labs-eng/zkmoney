@@ -19,7 +19,7 @@ const RECORD: CardRecord = {
   authTime: 1700000000n,
   debited: 5_000_000_000_000_000_000n,
   credited: 1_000_000_000_000_000_000n,
-  issuedAt: 1700000100n,
+  revision: 1700000100n,
 }
 
 describe("providerHash", () => {
