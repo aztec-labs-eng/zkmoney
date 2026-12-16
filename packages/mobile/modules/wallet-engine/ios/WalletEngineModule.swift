@@ -220,10 +220,10 @@ public final class WalletEngineModule: Module {
     }
 
     /// Asks iOS for a passkey and hands its answer to the page's `signIn`. Nil when the user
-    /// dismissed the sheet. With `credentialId`, base64url, iOS offers that passkey alone. The
-    /// page may still be loading: the answer waits for it.
+    /// dismissed the sheet. With `credentialIds`, base64url, iOS offers those passkeys alone, in
+    /// one sheet. The page may still be loading: the answer waits for it.
     AsyncFunction("signInWithPasskey") {
-      @MainActor (credentialId: String?) async throws -> String? in
+      @MainActor (credentialIds: [String]?) async throws -> String? in
       let host = try Self.started()
       guard let request = PasskeyRequest.bundled else {
         throw Exception(
@@ -235,15 +235,17 @@ public final class WalletEngineModule: Module {
           name: "WalletEngineNoWindow",
           description: "The app has no window to show the passkey sheet in.")
       }
-      let allowed = try credentialId.map { id in
-        guard let credential = Data(base64url: id) else {
-          throw Exception(
-            name: "WalletEngineRefused", description: "\(id) is not a passkey's id in base64url.")
+      let allowed = try credentialIds.map { ids in
+        try ids.map { id in
+          guard let credential = Data(base64url: id) else {
+            throw Exception(
+              name: "WalletEngineRefused", description: "\(id) is not a passkey's id in base64url.")
+          }
+          return credential
         }
-        return credential
       }
       let prompt = PasskeyPrompt(window: window)
-      let onSecurityKey = allowed.map { SecurityKeyPasskeys.holds($0) } ?? false
+      let onSecurityKey = (allowed ?? []).filter { SecurityKeyPasskeys.holds($0) }
       guard
         let asked = try await prompt.ask(request, allowing: allowed, onSecurityKey: onSecurityKey)
       else { return nil }

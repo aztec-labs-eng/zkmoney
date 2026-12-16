@@ -564,7 +564,7 @@ test("a sign-in, a sign-out and a passkey are refused, and the phone's account i
     client.request("createPasskey", { name: "x" }),
     client.requestCreating("createPasskey", { name: "x" }),
     client.signInWithPasskey(),
-    client.signInWithPasskey("credential"),
+    client.signInWithPasskey(["credential"]),
   ])
   for (const reply of replies) assert.deepEqual(reply, { ok: false, failure: REFUSED })
   assert.equal(client.getState(), before)

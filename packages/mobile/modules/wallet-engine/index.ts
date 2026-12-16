@@ -82,12 +82,12 @@ declare class WalletEngineModule extends NativeModule<Events> {
   appVersion(): { version: string; build: string }
   /**
    * Asks iOS for a passkey and hands its answer to the page's `signIn`, once the page has loaded.
-   * With `credentialId`, the remembered account's, iOS offers that passkey alone. Resolves with
-   * the page's reply, or null when the user dismissed the sheet. Rejects when iOS could not ask,
-   * Android had no passkey to offer (`WalletEngineNoPasskey`), the page did not load in time
-   * (`WalletEnginePageNotLoaded`), or the page could not take the answer.
+   * With `credentialIds`, a remembered account's, iOS offers those passkeys alone, in one sheet.
+   * Resolves with the page's reply, or null when the user dismissed the sheet. Rejects when iOS
+   * could not ask, Android had no passkey to offer (`WalletEngineNoPasskey`), the page did not
+   * load in time (`WalletEnginePageNotLoaded`), or the page could not take the answer.
    */
-  signInWithPasskey(credentialId: string | null): Promise<string | null>
+  signInWithPasskey(credentialIds: readonly string[] | null): Promise<string | null>
   /**
    * Whether the phone keeps an account that opens with Face ID, Touch ID, or a fingerprint or face
    * on Android: one a sign-in kept, for the faces and fingers set up then. Read at once, so the

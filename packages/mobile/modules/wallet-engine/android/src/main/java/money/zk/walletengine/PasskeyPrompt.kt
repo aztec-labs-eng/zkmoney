@@ -45,17 +45,20 @@ internal class PasskeyPrompt(private val activity: Activity) {
   /** A passkey's answer as the page reads it, its id, and whether a security key gave it. */
   internal class Asked(val answer: String, val credential: ByteArray, val onSecurityKey: Boolean)
 
+  /** A passkey a sign-in names, and whether the phone saw it on a security key. */
+  internal class Allowed(val credential: ByteArray, val onSecurityKey: Boolean)
+
   /**
    * A sign-in: the passkey's answer as the page's `PasskeyAssertion`, or null when the user
-   * dismissed the sheet. With `credential`, Android offers that passkey alone, and asks a security
-   * key for it when `onSecurityKey`; without, every passkey of the domain, another device's and a
-   * security key's included. Throws `WalletEngineNoPasskey` when Android has none to offer, and
-   * `NoScreenLockException` on a phone with no screen lock.
+   * dismissed the sheet. With `allowed`, Android offers those passkeys alone in one sheet, and asks
+   * a security key for each one on a key; without, every passkey of the domain, another device's
+   * and a security key's included. Throws `WalletEngineNoPasskey` when Android has none to offer,
+   * and `NoScreenLockException` on a phone with no screen lock.
    */
-  suspend fun ask(request: PasskeyRequest, credential: ByteArray?, onSecurityKey: Boolean): Asked? {
+  suspend fun ask(request: PasskeyRequest, allowed: List<Allowed>?): Asked? {
     requireScreenLock()
     val options = options(request, challenge()).put("extensions", JSONObject().put("prf", prf(request)))
-    if (credential != null) allowOnly(options, credential, onSecurityKey)
+    if (!allowed.isNullOrEmpty()) allowAmong(options, allowed)
     val passkey = try {
       perform(options) ?: return null
     } catch (_: NoCredentialException) {
@@ -147,18 +150,9 @@ internal class PasskeyPrompt(private val activity: Activity) {
     return signature(passkey).toString()
   }
 
-  /**
-   * Names `credential` as the only passkey that may answer. One on a security key is asked over
-   * the ways a phone reaches a key, as the web wallet asks a key it knows.
-   */
-  private fun allowOnly(options: JSONObject, credential: ByteArray, onSecurityKey: Boolean) {
-    val allowed = JSONObject().put("type", "public-key").put("id", encode(credential))
-    if (onSecurityKey) {
-      allowed.put("transports", JSONArray().put("usb").put("nfc"))
-      options.put("hints", JSONArray().put("security-key"))
-    }
-    options.put("allowCredentials", JSONArray().put(allowed))
-  }
+  /** Names `credential` as the only passkey that may answer. */
+  private fun allowOnly(options: JSONObject, credential: ByteArray, onSecurityKey: Boolean) =
+    allowAmong(options, listOf(Allowed(credential, onSecurityKey)))
 
   /** Refuses before any sheet comes up on a phone with no screen lock, whose sheet Android refuses. */
   private fun requireScreenLock() {
@@ -189,6 +183,30 @@ internal class PasskeyPrompt(private val activity: Activity) {
   }
 
   companion object {
+    /**
+     * Names the passkeys in `allowed` as the only ones that may answer. One on a security key is
+     * asked over the ways a phone reaches a key, as the web wallet asks a key it knows. With every
+     * one on a key the sheet asks a key alone; with some, it offers both, led by the first one's,
+     * the last used.
+     */
+    internal fun allowAmong(options: JSONObject, allowed: List<Allowed>) {
+      val listed = JSONArray()
+      for (one in allowed) {
+        val item = JSONObject().put("type", "public-key").put("id", encode(one.credential))
+        if (one.onSecurityKey) item.put("transports", JSONArray().put("usb").put("nfc"))
+        listed.put(item)
+      }
+      options.put("allowCredentials", listed)
+      when {
+        allowed.all { it.onSecurityKey } -> options.put("hints", JSONArray().put("security-key"))
+        allowed.any { it.onSecurityKey } -> {
+          val both = listOf("client-device", "security-key")
+          val led = if (allowed.first().onSecurityKey) both.reversed() else both
+          options.put("hints", JSONArray(led))
+        }
+      }
+    }
+
     /** The ways a phone reaches a security key, as passkey-web's `PHYSICAL_TRANSPORTS` names them. */
     private val KEY_TRANSPORTS = setOf("usb", "nfc", "ble", "smart-card")
 

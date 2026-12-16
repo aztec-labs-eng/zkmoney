@@ -232,7 +232,7 @@ function sheetFor({ error }: WayIn, last: string | undefined): WalletSheet | und
   if (error?.kind === "noWallet") {
     return { kind: "noWallet", ...(last && { tag: last }), failure: error.failure }
   }
-  // Asked for a remembered account's passkey, Android's "none" means that passkey alone.
+  // Asked for a remembered account's passkeys, Android's "none" means those passkeys alone.
   if (error?.kind === "noPasskey" && !last) return { kind: "noPasskey" }
   return undefined
 }

@@ -15,6 +15,7 @@ import { offersDemo } from "../../logic/demo/demoEntry"
 import {
   PROTOCOL,
   type EngineClient,
+  type RememberedAccount,
   type WalletAccount,
 } from "../../logic/engineClient/engineClient"
 import { failureWords } from "../../logic/failure/failure"
@@ -27,6 +28,7 @@ import type { MoveDirection } from "../../logic/savings/savingsMove"
 import { screenFor } from "../../logic/screen/screen"
 import { NO_PAGE_SHEET, sheetAfter } from "../../logic/sheet/sheet"
 import {
+  accountPasskeys,
   afterPost,
   asking,
   IDLE,
@@ -341,21 +343,24 @@ export function Root({
   }
 
   /**
-   * With `credentialId`, the remembered account's passkey alone; without, any of the domain. A
-   * sign-up the person may leave gives way to it, and one whose account the page holds keeps it.
+   * With `account`, a remembered account's passkeys alone, in one sheet; without, any of the
+   * domain. A sign-up the person may leave gives way to it, and one whose account the page holds
+   * keeps it.
    */
-  const onSignIn = async (credentialId?: string) => {
+  const onSignIn = async (account?: RememberedAccount) => {
     if (!route || signOut.deleting || signIn.busy || keptTurn === "opening") return
     if (signUp && !closable(signUp)) return
     setSignUp(undefined)
     setMayAskEarly(false)
-    const asked = asking(Date.now(), credentialId)
+    const asked = asking(Date.now(), account?.credentialId)
     setSignIn(asked)
     toAccounts()
     const reply =
       route.kind === "recorded"
         ? await engine.request("signIn", route.answer)
-        : await engine.signInWithPasskey(credentialId)
+        : await engine.signInWithPasskey(
+            account && accountPasskeys(account).map((one) => one.credentialId),
+          )
     if (reply?.ok) {
       setSignOut(SIGNED_IN)
       setMissed(undefined)
@@ -386,7 +391,7 @@ export function Root({
         return
       case "fallback":
         askedEarly.current = true
-        if (last) void onSignIn(last.credentialId)
+        if (last) void onSignIn(last)
         return
       case "cancelled":
       case "invalidated":
@@ -461,7 +466,7 @@ export function Root({
   useEffect(() => {
     if (!askingSoon || !state || !last || askedEarly.current || keptTurn !== "over") return
     askedEarly.current = true
-    void onSignIn(last.credentialId)
+    void onSignIn(last)
   })
 
   // A new account's @tag has registered, so the way in lists it with the others from now on.
@@ -508,7 +513,7 @@ export function Root({
     if (!chosen) return
     const again = missed === "cancelled" || missed === "stopped"
     if (chosen === last && again && engine.keepsAccount()) void onReopen()
-    else void onSignIn(chosen.credentialId)
+    else void onSignIn(chosen)
   }
 
   /**
@@ -745,7 +750,7 @@ export function Root({
       link: claiming,
       remembered: last?.tag,
       signingIn: !!state?.signIn,
-      onLogIn: () => void onSignIn(last?.credentialId),
+      onLogIn: () => void onSignIn(last),
       onClose: () => links.close(claiming.id),
     }
   const sheet =
@@ -885,7 +890,7 @@ export function Root({
         reports={engine.reports}
         route={route?.kind}
         routeNote={note}
-        onLogIn={() => void onSignIn(last?.credentialId)}
+        onLogIn={() => void onSignIn(last)}
         onAnotherPasskey={() => void onSignIn()}
         onCreate={() => void onSignUp()}
         onConfirmTag={(tag) => engine.request("signInAction", { action: "confirmTag", tag })}
@@ -949,7 +954,7 @@ export function Root({
           routeNote={note}
           dataStayed={signOut.dataStayed}
           onCreate={() => void onSignUp()}
-          onLogIn={() => void onSignIn(last?.credentialId)}
+          onLogIn={() => void onSignIn(last)}
           onUnlock={() => void onReopen()}
           onAnotherPasskey={() => void onSignIn()}
           onElsewhere={() => setElsewhere(true)}

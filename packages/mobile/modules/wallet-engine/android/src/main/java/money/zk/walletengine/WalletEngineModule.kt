@@ -309,19 +309,19 @@ class WalletEngineModule : Module() {
     }
 
     /** Asks Android for a passkey and hands its answer to the page's `signIn`. Null when the user
-     * dismissed the sheet. With `credentialId`, base64url, Android offers that passkey alone. The
-     * page may still be loading: the answer waits for it. */
-    AsyncFunction("signInWithPasskey") Coroutine { credentialId: String? ->
+     * dismissed the sheet. With `credentialIds`, base64url, Android offers those passkeys alone,
+     * in one sheet. The page may still be loading: the answer waits for it. */
+    AsyncFunction("signInWithPasskey") Coroutine { credentialIds: List<String>? ->
       withContext(Dispatchers.Main) {
         val host = started()
         val request = PasskeyRequest.bundled(context) ?: throw EngineException(
           "WalletEnginePasskeyUnavailable", "This build cannot ask Android for a passkey.")
-        val allowed = credentialId?.let {
-          runCatching { Base64.getUrlDecoder().decode(it) }.getOrNull()
+        val allowed = credentialIds?.map {
+          val credential = runCatching { Base64.getUrlDecoder().decode(it) }.getOrNull()
             ?: throw EngineException("WalletEngineRefused", "$it is not a passkey's id in base64url.")
+          PasskeyPrompt.Allowed(credential, SecurityKeyPasskeys.holds(context, credential))
         }
-        val onSecurityKey = allowed != null && SecurityKeyPasskeys.holds(context, allowed)
-        val asked = PasskeyPrompt(activity()).ask(request, allowed, onSecurityKey)
+        val asked = PasskeyPrompt(activity()).ask(request, allowed)
           ?: return@withContext null
         if (asked.onSecurityKey) SecurityKeyPasskeys.remember(context, asked.credential)
         host.untilLoaded()

@@ -12,7 +12,10 @@ export interface SignIn {
   busy: boolean
   /** When the running one was asked, in ms since the epoch. */
   since?: number
-  /** The passkey the running one asked for, by its id: a remembered account's. Absent for any. */
+  /**
+   * The last used passkey of the remembered account whose passkeys the running one asked for, by
+   * its id. Absent for any.
+   */
   credentialId?: string
   /** The last one ended with the passkey sheet closed. */
   closed?: true
@@ -45,7 +48,10 @@ export const rememberedWith = <A extends Pick<RememberedAccount, "credentialId" 
         accountPasskeys(one).some((passkey) => passkey.credentialId === credentialId),
       )
 
-/** A sign-in asked at `now`, for the passkey `credentialId` names, else for any. */
+/**
+ * A sign-in asked at `now`, for the passkeys of the remembered account whose last used one
+ * `credentialId` names, else for any.
+ */
 export const asking = (now: number, credentialId?: string): SignIn => ({
   busy: true,
   since: now,

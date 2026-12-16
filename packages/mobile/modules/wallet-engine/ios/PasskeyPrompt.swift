@@ -50,24 +50,29 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
   }
 
   /// A sign-in: the passkey's answer as the page's `PasskeyAssertion`, or nil when the user
-  /// dismissed the sheet. With `credential`, iOS offers that passkey alone, from a security key
-  /// when `onSecurityKey`; without, every passkey of the domain, another device's included, and
-  /// from iOS 26.5 on, a security key's. Throws `NoScreenLockException` on a phone with no passcode.
+  /// dismissed the sheet. With `credentials`, iOS offers those passkeys alone in one sheet, each in
+  /// `onSecurityKey` from a security key (`among`); without, every passkey of the domain, another
+  /// device's included, and from iOS 26.5 on, a security key's. Throws `NoScreenLockException` on
+  /// a phone with no passcode.
   func ask(
-    _ request: PasskeyRequest, allowing credential: Data?, onSecurityKey: Bool
+    _ request: PasskeyRequest, allowing credentials: [Data]?, onSecurityKey: [Data]
   ) async throws -> Asked? {
     try Self.requirePasscode()
     let answered = try await performNeedingPasscode {
-      if let credential {
+      if let credentials, let credential = credentials.first, credentials.count == 1 {
         return [
           Self.only(
-            credential, onSecurityKey: onSecurityKey, for: request, over: Self.challenge(), prf: true)
+            credential, onSecurityKey: onSecurityKey.contains(credential), for: request,
+            over: Self.challenge(), prf: true)
         ]
+      }
+      if let credentials, !credentials.isEmpty {
+        return Self.among(credentials, onSecurityKey: onSecurityKey, for: request)
       }
       let assertion = Self.assertion(for: request, over: Self.challenge())
       assertion.prf = .inputValues(Self.salts(of: request))
       guard #available(iOS 26.5, *) else { return [assertion] }
-      let key = Self.keyAssertion(for: request, over: Self.challenge(), allowing: nil)
+      let key = Self.keyAssertion(for: request, over: Self.challenge())
       key.prf = .inputValues(Self.salts(of: request))
       return [assertion, key]
     }
@@ -219,7 +224,7 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
     prf: Bool
   ) -> ASAuthorizationRequest {
     if onSecurityKey {
-      let key = keyAssertion(for: request, over: challenge, allowing: credential)
+      let key = keyAssertion(for: request, over: challenge, allowing: [credential])
       if prf, #available(iOS 26.5, *) { key.prf = .inputValues(salts(of: request)) }
       return key
     }
@@ -231,18 +236,46 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
     return phone
   }
 
-  /// A security key's assertion over `challenge`, of `credential` alone when one is named.
+  /// The requests for several `credentials` alone, which iOS offers in one sheet: this phone's,
+  /// with the wallet's salts, for those not in `onSecurityKey`, and a security key's for those in
+  /// it. From iOS 26.5 on, which gives a key the salts, the key's request names every one, so a
+  /// backup on a key this phone has never seen can answer too.
+  private static func among(
+    _ credentials: [Data], onSecurityKey: [Data], for request: PasskeyRequest
+  ) -> [ASAuthorizationRequest] {
+    let onPhone = credentials.filter { !onSecurityKey.contains($0) }
+    let onKey = credentials.filter { onSecurityKey.contains($0) }
+    var requests: [ASAuthorizationRequest] = []
+    if !onPhone.isEmpty {
+      let phone = assertion(for: request, over: challenge())
+      phone.allowedCredentials = onPhone.map {
+        ASAuthorizationPlatformPublicKeyCredentialDescriptor(credentialID: $0)
+      }
+      phone.prf = .inputValues(salts(of: request))
+      requests.append(phone)
+    }
+    if #available(iOS 26.5, *) {
+      let key = keyAssertion(for: request, over: challenge(), allowing: credentials)
+      key.prf = .inputValues(salts(of: request))
+      requests.append(key)
+    } else if !onKey.isEmpty {
+      requests.append(keyAssertion(for: request, over: challenge(), allowing: onKey))
+    }
+    return requests
+  }
+
+  /// A security key's assertion over `challenge`, of `credentials` alone when it names any.
   private static func keyAssertion(
-    for request: PasskeyRequest, over challenge: Data, allowing credential: Data?
+    for request: PasskeyRequest, over challenge: Data, allowing credentials: [Data] = []
   ) -> ASAuthorizationSecurityKeyPublicKeyCredentialAssertionRequest {
     let provider = ASAuthorizationSecurityKeyPublicKeyCredentialProvider(
       relyingPartyIdentifier: request.rpId)
     let assertion = provider.createCredentialAssertionRequest(challenge: challenge)
-    if let credential {
+    if !credentials.isEmpty {
       // Over whichever way the phone reaches a key.
-      assertion.allowedCredentials = [
-        KeyDescriptor(credentialID: credential, transports: KeyDescriptor.Transport.allSupported)
-      ]
+      assertion.allowedCredentials = credentials.map {
+        KeyDescriptor(credentialID: $0, transports: KeyDescriptor.Transport.allSupported)
+      }
     }
     assertion.userVerificationPreference = .required
     return assertion

@@ -99,7 +99,7 @@ export interface EngineNative {
   rememberedAccounts(): string
   forgetRememberedAccount(credentialId: string): void
   rememberRegistered(tag: string): void
-  signInWithPasskey(credentialId: string | null): Promise<string | null>
+  signInWithPasskey(credentialIds: readonly string[] | null): Promise<string | null>
   keepsAccount(): boolean
   unlockMethod(): UnlockMethod | null
   openKeptAccount(): Promise<{ outcome: "opened"; reply: string } | { outcome: KeptMiss }>
@@ -167,12 +167,13 @@ export interface EngineClient {
   /** The bundled page's passkey domain. */
   passkeyDomain: string | undefined
   /**
-   * Asks the phone for a passkey and signs in the account it opens: with `credentialId`, the
-   * remembered account's passkey alone, else any passkey of the domain, another device's included.
-   * It may be asked while the page boots: it starts the page, and the passkey's answer waits for
-   * the page and its wallet. Never rejects. Undefined when the user dismissed the passkey sheet.
+   * Asks the phone for a passkey and signs in the account it opens: with `credentialIds`, a
+   * remembered account's passkeys alone, in one sheet, else any passkey of the domain, another
+   * device's included. It may be asked while the page boots: it starts the page, and the passkey's
+   * answer waits for the page and its wallet. Never rejects. Undefined when the user dismissed the
+   * passkey sheet.
    */
-  signInWithPasskey(credentialId?: string): Promise<EngineReply<"signIn"> | undefined>
+  signInWithPasskey(credentialIds?: readonly string[]): Promise<EngineReply<"signIn"> | undefined>
   /**
    * Whether the phone keeps an account that opens with Face ID or a fingerprint. Asked of the phone
    * each time: a sign-in, a sign-out, Settings and iOS or Android itself change it.
@@ -444,15 +445,16 @@ export function createEngineClient(native: EngineNative): EngineClient {
     store,
     payment: followPayment(store("paymentRun"), store("operations")),
     reports: createReports((params) => ask("request", "sendReport", params)),
-    async signInWithPasskey(credentialId) {
+    async signInWithPasskey(credentialIds) {
+      const pinned = credentialIds?.length ? credentialIds : undefined
       try {
         await start()
-        const reply = await native.signInWithPasskey(credentialId ?? null)
+        const reply = await native.signInWithPasskey(pinned ?? null)
         return reply === null ? undefined : JSON.parse(reply)
       } catch (e) {
         const thrown = String((e as { code?: unknown } | null)?.code)
         if (thrown === "WalletEnginePasskeyUnverified") {
-          unverifiedSignIns.push(credentialId ? "pinned" : "chooser")
+          unverifiedSignIns.push(pinned ? "pinned" : "chooser")
           countUnverified()
         }
         const named = SIGN_IN_FAILURES[thrown]

@@ -54,7 +54,10 @@ function fakeNative(last: object | null, reply: string | null | Error, remembere
         ),
       )
     },
-    signInWithPasskey: (credentialId) => (calls.push(`ask ${credentialId}`), answer()),
+    signInWithPasskey(credentialIds) {
+      calls.push(`ask ${JSON.stringify(credentialIds)}`)
+      return answer()
+    },
     keepsAccount: () => phone.kept,
     unlockMethod: () => phone.method,
     openKeptAccount() {
@@ -180,13 +183,14 @@ test("a failed passkey sign-in blames the passkey while the page runs, and the p
   assert.equal(gone && !gone.ok && gone.failure.code, "wallet.notReady")
 })
 
-test("a passkey sign-in starts the page first, and asks for the passkey it is given", async () => {
+test("a passkey sign-in starts the page first, and asks for the passkeys it is given", async () => {
   const { native, calls } = fakeNative(null, '{"ok":true,"value":{"address":"0x1"}}')
   const client = createEngineClient(native)
-  await client.signInWithPasskey("bWF5YQ")
+  await client.signInWithPasskey(["bWF5YQ", "YmFja3Vw"])
   await client.start()
   await client.signInWithPasskey()
-  assert.deepEqual(calls, ["start", "ask bWF5YQ", "ask null"])
+  await client.signInWithPasskey([])
+  assert.deepEqual(calls, ["start", 'ask ["bWF5YQ","YmFja3Vw"]', "ask null", "ask null"])
 })
 
 test("a kept account opens with Face ID, and nothing opens when the phone keeps none", async () => {
@@ -279,7 +283,7 @@ test("the page counts a sign-in iOS refused that way once it has posted a state,
       return Promise.reject(coded("WalletEnginePageNotLoaded"))
     },
   })
-  await client.signInWithPasskey("bWF5YQ")
+  await client.signInWithPasskey(["bWF5YQ"])
   assert.deepEqual(counted, [])
   post(LOADING)
   await new Promise((resolve) => setImmediate(resolve))
