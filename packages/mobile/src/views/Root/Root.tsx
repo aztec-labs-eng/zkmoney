@@ -125,6 +125,8 @@ interface Props {
   appearance: Appearance
   /** The app's version and build number, which Settings shows. */
   app: { version: string; build: string }
+  /** The build shows the multi-passkey flow, as `app.config.ts` sets it for its variant. */
+  multiPasskey: boolean
   /** A development build's recorded answer of a test passkey, for a build iOS cannot ask for. */
   testPasskey?: PasskeyAssertion
   /** Opens the demo from the way in, and leaves it from the menu while `engine` is the demo's. */
@@ -181,6 +183,7 @@ export function Root({
   sends,
   appearance,
   app,
+  multiPasskey,
   testPasskey,
   demo,
   askEarly,
@@ -1285,6 +1288,7 @@ export function Root({
                   unlock={method}
                   unlockOn={state?.prefs?.biometricUnlock !== false}
                   onUnlock={onUnlock}
+                  multiPasskey={multiPasskey}
                   showingWork={showingWork}
                   network={state?.network}
                   app={app}

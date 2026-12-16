@@ -30,6 +30,7 @@ export function SettingsScreen({
   unlock,
   unlockOn,
   onUnlock,
+  multiPasskey,
   showingWork,
   network,
   app,
@@ -52,6 +53,8 @@ export function SettingsScreen({
   /** Face ID or a fingerprint opens the wallet at launch, as the person set it. */
   unlockOn: boolean
   onUnlock(on: boolean): void
+  /** The build shows the multi-passkey flow, where a phone key may approve a payment. */
+  multiPasskey: boolean
   /** Whether the phone shows a payment while the person is away, which only its settings change. */
   showingWork?: ShowingWork
   /** The network the wallet page runs on, once it has said. */
@@ -106,7 +109,11 @@ export function SettingsScreen({
         />
         {unlock && (
           <Text variant="caption" tone="secondary">
-            {unlock.ready ? copy.unlockNote : copy.unlockSetUp[unlock.kind]}
+            {unlock.ready
+              ? multiPasskey
+                ? copy.unlockNoteSecondKey
+                : copy.unlockNote
+              : copy.unlockSetUp[unlock.kind]}
           </Text>
         )}
       </Section>

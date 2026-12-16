@@ -125,7 +125,7 @@ test("a request returns the page's reply, a page that cannot answer is not ready
 })
 
 test("only a confirmed payment, sign-up or second key goes the way that lets iOS sign or create", async () => {
-  const client = createEngineClient(fakeNative(null, null).native)
+  const client = createEngineClient(fakeNative(null, null).native, { multiPasskey: true })
   const payment = { amount: "5.00", tag: "bob" }
   assert.deepEqual(await client.requestSigned("send", payment), { ok: true, value: "signed send" })
   assert.deepEqual(await client.requestCreating("createPasskey", { name: "ada" }), {
@@ -145,6 +145,37 @@ test("only a confirmed payment, sign-up or second key goes the way that lets iOS
   const silent = createEngineClient(fakeNative(null, new Error("no page")).native)
   const reply = await silent.requestSigned("send", payment)
   assert.equal(!reply.ok && reply.failure.code, "wallet.notReady")
+})
+
+test("production's client sends none of the multi-passkey flow's requests, and makes no phone key", async () => {
+  const { native } = fakeNative(null, null)
+  /** Each request and phone read that reached the native module. */
+  const reached: string[] = []
+  const client = createEngineClient(
+    {
+      ...native,
+      request: (method, params) => (reached.push(method), native.request(method, params)),
+      requestPhoneKey: (method, params) => (
+        reached.push(method), native.requestPhoneKey(method, params)
+      ),
+      phoneKeyAvailable: () => (reached.push("phoneKeyAvailable"), true),
+    },
+    { multiPasskey: false },
+  )
+  assert.equal(client.phoneKeyAvailable(), false)
+  const refused = [
+    await client.requestPhoneKey("signUpAction", { action: "phoneKey" }),
+    await client.request("signUpAction", { action: "skip" }),
+  ]
+  assert.deepEqual(
+    refused.map((reply) => !reply.ok && reply.failure.code),
+    ["invariant", "invariant"],
+  )
+  assert.deepEqual(reached, [])
+  assert.deepEqual(await client.request("findTag", { tag: "bob" }), {
+    ok: true,
+    value: "plain findTag",
+  })
 })
 
 test("Report asks the page's sendReport, and a page that cannot answer leaves it unsent", async () => {

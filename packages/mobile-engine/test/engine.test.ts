@@ -265,7 +265,7 @@ function running(
   /** The phone's storage refuses every write. */
   unwritable = false,
   keeper?: AccountKeeper,
-  creator: Pick<EngineDeps, "ceremony" | "createPasskey" | "phoneKey"> = BROWSER,
+  creator: Pick<EngineDeps, "ceremony" | "createPasskey" | "phoneKey" | "multiPasskey"> = BROWSER,
 ) {
   /** Each time the page kept the phone's settings, what it kept. */
   const written: EnginePrefs[] = []
@@ -300,6 +300,7 @@ function running(
     removeData,
     reload: () => void reloads++,
     postStores: (values) => stored.push(JSON.parse(values)),
+    multiPasskey: true,
     ...creator,
     keeper,
     prefs: {
@@ -1630,6 +1631,32 @@ describe("engine sign-up", () => {
       const { page, seconds } = signingUp()
       await page.settled()
       expect(await page.request("signUp")).toMatchObject({ ok: true })
+      expect(seconds).toEqual([undefined])
+      expect(stepsOf(page.states)).not.toContain("choosing")
+    })
+
+    it("offers none and refuses an answer in a page built without the multi-passkey flow", async () => {
+      const seconds: unknown[] = []
+      const wallet = booted({
+        created: (_creation, second) => (seconds.push(second), Promise.resolve(found(account()))),
+      })
+      const page = (open = running(
+        () => Promise.resolve(wallet),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { ...sheet([]), phoneKey: phoneKey(), multiPasskey: false },
+      ))
+      await page.settled()
+      const signedUp = page.request("signUp", JSON.stringify(SECOND))
+      expect(
+        await page.request("signUpAction", JSON.stringify({ action: "phoneKey" })),
+      ).toMatchObject({
+        ok: false,
+        failure: { code: "invariant" },
+      })
+      expect(await signedUp).toMatchObject({ ok: true })
       expect(seconds).toEqual([undefined])
       expect(stepsOf(page.states)).not.toContain("choosing")
     })
