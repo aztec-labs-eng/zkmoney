@@ -47,6 +47,9 @@ export type AnalyticsEvent =
   | "request_opened"
   | "request_paid"
   | "request_declined"
+  // ── Split bills ── `split_created` on the requester's device once a split is saved. Its shares
+  // report through the request events above, with `split`.
+  | "split_created"
   // ── Proving outcomes ── `proving_cancelled` = an accepted user cancellation or leaving an
   // unfinished attempt before handoff; `proving_abandoned` = page teardown during that attempt.
   // Normal background handoffs, completion, and failures end tracking without either event.
