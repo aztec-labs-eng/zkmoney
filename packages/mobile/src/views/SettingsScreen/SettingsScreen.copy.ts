@@ -17,8 +17,13 @@ export const copy = {
   showingWorkNote: {
     ios: "Shows a payment's progress in the Dynamic Island and on the Lock Screen while you're away from zk.money. Your iPhone's Settings keep this choice.",
     android:
-      "Shows a payment's progress in a notification while you're away from zk.money. Your phone's settings keep this choice.",
+      "Shows payment progress and incoming activity while you're away. Managed in your phone's settings.",
   },
+  /** How often the phone checks for payments while the app is away. */
+  checkEvery: "Check for payments",
+  checkEveryChoices: { 20: "Every 20 minutes", 60: "Every hour", 180: "Every 3 hours" },
+  checkEveryNote:
+    "How often to sync wallet in the background. Faster uses more battery.",
   privacy: "Privacy",
   hideBalance: "Hide balance",
   usageData: "Share usage data",
