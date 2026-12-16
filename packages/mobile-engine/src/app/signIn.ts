@@ -267,9 +267,9 @@ const unverifiedIdentity = (accounts: readonly string[]) =>
  * A new account this phone holds, which no Registry record names until its @tag registers: a
  * phone with no Face ID copy of its key opens it with the passkey alone. The address must be one
  * the page's PXE kept, and of the signature's two keys, alone or beside one of this phone's phone
- * keys, only one set derives it. The only nameless account a phone holds is one its own sign-up made,
- * and that sign-up named the passkey with the tag it drew, so the tag comes from the passkey's
- * handle.
+ * keys, only one set derives it. The only nameless account a phone holds is one its own sign-up
+ * made, and that sign-up named the passkey with the tag it drew, so the tag comes from the
+ * passkey's handle.
  */
 async function heldAccount(
   chain: SignInChain,
