@@ -420,6 +420,7 @@ describe("each account's phone key, in its own slot", () => {
   const phone = (slots: Record<string, PhoneKeyState>, unread = false): PhoneKeyHost => ({
     forget: () => Promise.resolve(),
     make: () => Promise.resolve(undefined),
+    sign: () => Promise.resolve(undefined),
     state: (slot) =>
       unread
         ? Promise.reject(new Error("no answer"))
