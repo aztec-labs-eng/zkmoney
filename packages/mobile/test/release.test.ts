@@ -153,6 +153,22 @@ test("only the staging build shows the multi-passkey flow, and production's Face
   })
 })
 
+/** The passkey environment the release workflow builds `variant`'s page with. */
+function pageEnvironment(variant: string) {
+  const start = workflow.indexOf(`- name: Build the page for ${variant}`)
+  assert.ok(start >= 0, variant)
+  const step = workflow.slice(start, workflow.indexOf("- name:", start + 1))
+  return step.match(/VITE_PASSKEY_ENVIRONMENT: (\S+)/)?.[1]
+}
+
+test("each variant's page offers the multi-passkey flow exactly when the variant shows it", () => {
+  for (const variant of ["staging", "production"]) {
+    // mobile-engine's `multiPasskeyOf`: a page built for production's passkeys offers none.
+    const offered = pageEnvironment(variant) !== "production"
+    assert.equal(features(eas.build[variant].env).multiPasskey, offered, variant)
+  }
+})
+
 test("EAS builds the app with the Xcode that the release workflow builds the prover with", () => {
   const prover = workflow.match(/Xcode_(\d+\.\d+)\.app/)?.[1]
   for (const [name, profile] of Object.entries<{ ios: { image: string } }>(eas.build)) {
