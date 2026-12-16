@@ -11,6 +11,7 @@ import {
   paymentRow,
   retryOf,
 } from "../../../src/logic/payment/payment.ts"
+import { openRequestLink } from "../../../src/logic/activity/activity.ts"
 import { shortAddress } from "../../../src/logic/withdraw/withdraw.ts"
 import { copy } from "../../../src/logic/demo/demo.copy.ts"
 import {
@@ -398,9 +399,7 @@ test("a chat's open requests are answered in memory: declined, reminded or cance
 test("an unpaid request link in Activity is cancelled in memory, once", async () => {
   const { client, account } = demo()
   const listed = (id: string) => account().activity!.items.some((item) => item.id === id)
-  const { id } = account().activity!.items.find(
-    (item) => item.kind === "request" && item.link && !item.paid,
-  )!
+  const { id } = account().activity!.items.find(openRequestLink)!
   assert.deepEqual(await client.request("cancelRequest", { id }), { ok: true, value: true })
   assert.equal(listed(id), false)
   assert.deepEqual(await client.request("cancelRequest", { id }), { ok: true, value: false })

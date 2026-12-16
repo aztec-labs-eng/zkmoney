@@ -46,10 +46,11 @@ import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./TxDetailSheet.copy"
 
 /**
- * A transaction's detail, as the web wallet's sheet shows it: what moved, when, its hash, its status.
- * A paylink the account can still cancel offers Cancel link, whose confirmation takes the sheet's
- * place. An open request link offers Cancel request, which asks first in an alert, in the web's
- * words. A deposit no sweep can move says so, and sends the person to the web wallet's Recover.
+ * A transaction's detail, as the web wallet's sheet shows it: what moved, when, its hash, its
+ * status. A paylink the account can still cancel offers Cancel link, whose confirmation takes the
+ * sheet's place. An open request link offers Cancel request, which asks first in an alert, in the
+ * web's words. A deposit no sweep can move says so, and sends the person to the web wallet's
+ * Recover.
  */
 export function TxDetailSheet({
   engine,
@@ -240,8 +241,8 @@ export function TxDetailSheet({
 }
 
 /**
- * Cancels an open request link once the person confirms, in the web's words: the page drops the
- * request, and the sheet closes as Activity stops listing it. A request already paid or cancelled
+ * Cancels an open request link once the person confirms, in the web's words. The sheet closes once
+ * the page confirms, and Activity stops listing the request. A request already paid or cancelled
  * says so in place of the button.
  */
 function useCancelRequest(engine: EngineClient, id: string, onClose: () => void) {
