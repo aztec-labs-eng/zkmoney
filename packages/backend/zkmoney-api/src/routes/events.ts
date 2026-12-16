@@ -406,6 +406,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "closing_wallet",
     "closing_waitlist",
     "footer_waitlist",
+    "footer_x",
     "closing_docs",
     "footer_wallet",
     "footer_desktop",

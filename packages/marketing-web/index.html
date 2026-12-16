@@ -88,10 +88,31 @@
           <a class="btn btn--dark btn--sm nav__sign-in" data-cta="nav_sign_in" href="https://wallet.zk.money">{{signIn}}</a>
           <a class="btn btn--primary btn--sm nav__create" data-cta="nav_wallet" href="https://wallet.zk.money">{{createAccount}}</a>
           <button class="nav__toggle" type="button" aria-expanded="false" aria-controls="nav-menu" data-nav-toggle>
-            <span class="nav__toggle-bar" aria-hidden="true"></span>
-            <span class="nav__toggle-bar" aria-hidden="true"></span>
+            <svg viewBox="0 0 256 256" width="20" height="20" fill="currentColor" aria-hidden="true" focusable="false"><path d="M224,128a8,8,0,0,1-8,8H40a8,8,0,0,1,0-16H216A8,8,0,0,1,224,128ZM40,72H216a8,8,0,0,0,0-16H40a8,8,0,0,0,0,16ZM216,184H40a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16Z" /></svg>
             <span class="sr-only">{{nav.menu}}</span>
           </button>
+        </div>
+      </div>
+      <div class="nav__menu" id="nav-menu" data-nav-menu hidden>
+        <div class="nav__menu-bar">
+          <a class="nav__brand" href="/" aria-label="{{home}}">
+            <img src="/home/app-icon.webp" alt="" aria-hidden="true" width="44" height="44" />
+            <span>zk.money</span>
+          </a>
+          <button class="nav__toggle" type="button" data-nav-close>
+            <svg viewBox="0 0 256 256" width="20" height="20" fill="currentColor" aria-hidden="true" focusable="false"><path d="M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z" /></svg>
+            <span class="sr-only">{{nav.close}}</span>
+          </button>
+        </div>
+        <nav class="nav__menu-links" aria-label="{{nav.label}}">
+          <a href="#tags">{{nav.features}} <svg viewBox="0 0 256 256" width="18" height="18" fill="currentColor" aria-hidden="true" focusable="false"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z" /></svg></a>
+          <a href="#privacy">{{nav.privacy}} <svg viewBox="0 0 256 256" width="18" height="18" fill="currentColor" aria-hidden="true" focusable="false"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z" /></svg></a>
+          <a href="#how">{{nav.how}} <svg viewBox="0 0 256 256" width="18" height="18" fill="currentColor" aria-hidden="true" focusable="false"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z" /></svg></a>
+          <a href="#faq">{{nav.faq}} <svg viewBox="0 0 256 256" width="18" height="18" fill="currentColor" aria-hidden="true" focusable="false"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z" /></svg></a>
+        </nav>
+        <div class="nav__menu-actions">
+          <a class="btn btn--primary" data-cta="menu_wallet" href="https://wallet.zk.money">{{createAccount}}</a>
+          <a class="btn btn--dark" data-cta="menu_sign_in" href="https://wallet.zk.money">{{signIn}}</a>
         </div>
       </div>
     </header>
@@ -99,12 +120,32 @@
     <main id="main">
       <!-- hero -->
       <section class="hero" aria-labelledby="hero-title">
-        <div class="wrap hero__copy">
-          <h1 class="hero__title" id="hero-title">{{hero.title}} <br />{{hero.titleEnd}}</h1>
+        <div class="hero__copy">
+          <h1 class="hero__title" id="hero-title">{{hero.title}}</h1>
           <p class="hero__lede">{{hero.lede}}</p>
           <div class="hero__actions">
             <a class="btn btn--primary" data-cta="hero_wallet" href="https://wallet.zk.money">{{createAccount}}</a>
           </div>
+          <ul class="hero__promises" aria-label="{{hero.promisesLabel}}">
+            <li><svg viewBox="0 0 256 256" width="20" height="20" fill="currentColor" aria-hidden="true" focusable="false"><path d="M216.57,39.43A80,80,0,0,0,83.91,120.78L28.69,176A15.86,15.86,0,0,0,24,187.31V216a16,16,0,0,0,16,16H72a8,8,0,0,0,8-8V208H96a8,8,0,0,0,8-8V184h16a8,8,0,0,0,5.66-2.34l9.56-9.57A79.73,79.73,0,0,0,160,176h.1A80,80,0,0,0,216.57,39.43ZM224,98.1c-1.09,34.09-29.75,61.86-63.89,61.9H160a63.7,63.7,0,0,1-23.65-4.51,8,8,0,0,0-8.84,1.68L116.69,168H96a8,8,0,0,0-8,8v16H72a8,8,0,0,0-8,8v16H40V187.31l58.83-58.82a8,8,0,0,0,1.68-8.84A63.72,63.72,0,0,1,96,95.92c0-34.14,27.81-62.8,61.9-63.89A64,64,0,0,1,224,98.1ZM192,76a12,12,0,1,1-12-12A12,12,0,0,1,192,76Z" /></svg>{{hero.promises.seed}}</li>
+            <li><svg viewBox="0 0 256 256" width="20" height="20" fill="currentColor" aria-hidden="true" focusable="false"><path d="M215.79,118.17a8,8,0,0,0-5-5.66L153.18,90.9l14.66-73.33a8,8,0,0,0-13.69-7l-112,120a8,8,0,0,0,3,13l57.63,21.61L88.16,238.43a8,8,0,0,0,13.69,7l112-120A8,8,0,0,0,215.79,118.17ZM109.37,214l10.47-52.38a8,8,0,0,0-5-9.06L62,132.71l84.62-90.66L136.16,94.43a8,8,0,0,0,5,9.06l52.8,19.8Z" /></svg>{{hero.promises.free}}</li>
+            <li><svg viewBox="0 0 256 256" width="20" height="20" fill="currentColor" aria-hidden="true" focusable="false"><path d="M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.26,47,25.53a8,8,0,0,0,4.2,0c1-.27,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40Zm0,72c0,37.07-13.66,67.16-40.6,89.42A129.3,129.3,0,0,1,128,223.62a128.25,128.25,0,0,1-38.92-21.81C61.82,179.51,48,149.3,48,112l0-56,160,0ZM82.34,141.66a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32l-56,56a8,8,0,0,1-11.32,0Z" /></svg>{{hero.promises.custody}}</li>
+            <li><svg viewBox="0 0 256 256" width="20" height="20" fill="currentColor" aria-hidden="true" focusable="false"><path d="M69.12,94.15,28.5,128l40.62,33.85a8,8,0,1,1-10.24,12.29l-48-40a8,8,0,0,1,0-12.29l48-40a8,8,0,0,1,10.24,12.3Zm176,27.7-48-40a8,8,0,1,0-10.24,12.3L227.5,128l-40.62,33.85a8,8,0,1,0,10.24,12.29l48-40a8,8,0,0,0,0-12.29ZM162.73,32.48a8,8,0,0,0-10.25,4.79l-64,176a8,8,0,0,0,4.79,10.26A8.14,8.14,0,0,0,96,224a8,8,0,0,0,7.52-5.27l64-176A8,8,0,0,0,162.73,32.48Z" /></svg>{{hero.promises.source}}</li>
+          </ul>
+        </div>
+        <div class="hero__stage" aria-hidden="true" data-portal>
+          <div class="hero__still">
+            <span class="hero__dollar hero__dollar--far">$</span>
+            <span class="hero__dollar hero__dollar--near">$</span>
+            <span class="hero__line"></span>
+            <span class="hero__glyphs">
+              <i style="--x: 56%; --y: 30%">a</i><i style="--x: 60%; --y: 62%">4</i><i style="--x: 64%; --y: 44%">e</i>
+              <i style="--x: 68%; --y: 72%">b</i><i style="--x: 71%; --y: 26%">6</i><i style="--x: 75%; --y: 52%">•</i>
+              <i style="--x: 79%; --y: 36%">5</i><i style="--x: 83%; --y: 68%">c</i><i style="--x: 87%; --y: 30%">0</i>
+              <i style="--x: 91%; --y: 56%">d</i><i style="--x: 95%; --y: 40%">9</i>
+            </span>
+          </div>
+          <canvas class="hero__canvas"></canvas>
         </div>
       </section>
       <!-- /hero -->
@@ -206,27 +247,62 @@
       <!-- /faq -->
 
       <!-- closing -->
-      <section class="section section--night closing" id="closing" data-section="closing" aria-labelledby="closing-title">
-        <div class="wrap">
-          <h2 class="title" id="closing-title">{{closing.title}}</h2>
-          <a class="btn btn--primary" data-cta="closing_wallet" href="https://wallet.zk.money">{{createAccount}}</a>
+      <section class="closing" id="closing" data-section="closing" aria-labelledby="closing-title">
+        <div class="closing__copy">
+          <h2 class="closing__title" id="closing-title">{{closing.title}} <br />{{closing.titleEnd}}</h2>
+          <p class="closing__lede">{{closing.lede}}</p>
+          <a class="btn btn--primary closing__cta" data-cta="closing_wallet" href="https://wallet.zk.money">{{createAccount}}</a>
+        </div>
+        <div class="closing__stage" aria-hidden="true">
+          <img class="closing__phone-lying" src="/home/phone-lying.webp" alt="" aria-hidden="true" width="2000" height="471" loading="lazy" />
+          <span class="closing__phone"><img src="/home/app-screen.webp" alt="" aria-hidden="true" width="804" height="1750" loading="lazy" /></span>
+          <img class="closing__icon" src="/home/app-icon-float.webp" alt="" aria-hidden="true" width="420" height="444" loading="lazy" />
+          <img class="closing__dollar" src="/home/dollar-3d.webp" alt="" aria-hidden="true" width="420" height="667" loading="lazy" />
         </div>
       </section>
       <!-- /closing -->
     </main>
 
     <footer class="footer" data-section="footer">
-      <div class="wrap footer__inner">
-        <p>{{footer.tagline}}</p>
+      <div class="wrap">
+        <div class="footer__top">
+          <div class="footer__brand">
+            <a class="footer__logo" href="/" aria-label="{{home}}">
+              <img src="/home/app-icon.webp" alt="" aria-hidden="true" width="44" height="44" />
+              <span>zk.money</span>
+            </a>
+            <p>{{footer.tagline}}</p>
+          </div>
+          <nav class="footer__cols" aria-label="{{footer.label}}">
+            <div class="footer__col">
+              <h2>{{footer.product}}</h2>
+              <a data-cta="footer_wallet" href="https://wallet.zk.money">{{footer.wallet}}</a>
+              <a data-cta="footer_desktop" href="https://docs.zk.money/docs/download">{{footer.desktop}}</a>
+              <p class="footer__soon">{{footer.mobile}} <span class="footer__badge">{{footer.soon}}</span></p>
+            </div>
+            <div class="footer__col">
+              <h2>{{footer.learn}}</h2>
+              <a data-cta="footer_get_started" href="https://docs.zk.money/docs/get-started">{{footer.getStarted}}</a>
+              <a data-cta="footer_docs" href="https://docs.zk.money/docs">{{footer.docs}}</a>
+              <a data-cta="footer_privacy" href="https://docs.zk.money/docs/privacy">{{footer.privacy}}</a>
+              <a data-cta="footer_trust" href="https://docs.zk.money/docs/trust">{{trustModel}}</a>
+            </div>
+            <div class="footer__col">
+              <h2>{{footer.legal}}</h2>
+              <a data-cta="footer_privacy_policy" href="https://docs.zk.money/privacy-policy">{{footer.privacyPolicy}}</a>
+              <a data-cta="footer_terms" href="https://docs.zk.money/terms">{{footer.terms}}</a>
+            </div>
+          </nav>
+        </div>
+        <div class="footer__bottom">
+          <a data-cta="github" href="https://github.com/aztec-labs-eng/zkmoney" target="_blank" rel="noopener">{{github}}<span class="sr-only">{{newTab}}</span></a>
+          <div class="footer__social">
+            <a class="footer__icon" data-cta="github" href="https://github.com/aztec-labs-eng/zkmoney" target="_blank" rel="noopener"><svg viewBox="0 0 256 256" width="22" height="22" fill="currentColor" aria-hidden="true" focusable="false"><path d="M208.31,75.68A59.78,59.78,0,0,0,202.93,28,8,8,0,0,0,196,24a59.75,59.75,0,0,0-48,24H124A59.75,59.75,0,0,0,76,24a8,8,0,0,0-6.93,4,59.78,59.78,0,0,0-5.38,47.68A58.14,58.14,0,0,0,56,104v8a56.06,56.06,0,0,0,48.44,55.47A39.8,39.8,0,0,0,96,192v8H72a24,24,0,0,1-24-24A40,40,0,0,0,8,136a8,8,0,0,0,0,16,24,24,0,0,1,24,24,40,40,0,0,0,40,40H96v16a8,8,0,0,0,16,0V192a24,24,0,0,1,48,0v40a8,8,0,0,0,16,0V192a39.8,39.8,0,0,0-8.44-24.53A56.06,56.06,0,0,0,216,112v-8A58.14,58.14,0,0,0,208.31,75.68ZM200,112a40,40,0,0,1-40,40H112a40,40,0,0,1-40-40v-8a41.74,41.74,0,0,1,6.9-22.48A8,8,0,0,0,80,73.83a43.81,43.81,0,0,1,.79-33.58,43.88,43.88,0,0,1,32.32,20.06A8,8,0,0,0,119.82,64h32.35a8,8,0,0,0,6.74-3.69,43.87,43.87,0,0,1,32.32-20.06A43.81,43.81,0,0,1,192,73.83a8.09,8.09,0,0,0,1,7.65A41.72,41.72,0,0,1,200,104Z" /></svg><span class="sr-only">{{footer.githubIcon}}{{newTab}}</span></a>
+            <a class="footer__icon" data-cta="footer_x" href="https://x.com/zk_money" target="_blank" rel="noopener"><svg viewBox="0 0 256 256" width="22" height="22" fill="currentColor" aria-hidden="true" focusable="false"><path d="M214.75,211.71l-62.6-98.38,61.77-67.95a8,8,0,0,0-11.84-10.76L143.24,99.34,102.75,35.71A8,8,0,0,0,96,32H48a8,8,0,0,0-6.75,12.3l62.6,98.37-61.77,68a8,8,0,1,0,11.84,10.76l58.84-64.72,40.49,63.63A8,8,0,0,0,160,224h48a8,8,0,0,0,6.75-12.29ZM164.39,208,62.57,48h29L193.43,208Z" /></svg><span class="sr-only">{{footer.x}}{{newTab}}</span></a>
+          </div>
+        </div>
       </div>
     </footer>
-
-    <dialog class="lightbox" data-film-dialog aria-label="{{film.label}}">
-      <button class="lightbox__close" type="button" aria-label="{{film.close}}" data-close-film>&times;</button>
-      <video class="lightbox__video" controls playsinline preload="none" poster="/media/film-sound.jpg" data-film-video>
-        <source src="/media/film-sound.mp4" type="video/mp4" />
-      </video>
-    </dialog>
 
     <script type="module" src="/src/main.ts"></script>
   </body>
