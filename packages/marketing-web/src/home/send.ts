@@ -1,3 +1,4 @@
+import { send } from "./send.copy"
 import { mountTabs } from "./tabs"
 
 const PRESS = "send__pressable"
@@ -75,7 +76,7 @@ export function mountSend(root: HTMLElement, reduceMotion: boolean) {
   }
   const setReceived = (on: boolean) => {
     receive.classList.toggle("is-done", on)
-    receiveLabel.textContent = on ? `Received ${amountLabel}` : receiveText
+    receiveLabel.textContent = on ? `${send.card.received} ${amountLabel}` : receiveText
   }
   const pickZk = (on: boolean) => optionZk.classList.toggle("is-off", !on)
   const pointInCard = (el: HTMLElement) => {
@@ -124,7 +125,7 @@ export function mountSend(root: HTMLElement, reduceMotion: boolean) {
           at(1000 + i * 32, () => (note.textContent = noteText.slice(0, i + 1))),
         )
         at(1950, () => {
-          linkText.textContent = "Creating your paylink…"
+          linkText.textContent = send.card.creating
           show(pill, true)
         })
         at(2750, () => {

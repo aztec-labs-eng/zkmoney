@@ -1,5 +1,6 @@
 export const overview = {
   titleA: "Add money from",
+  titleAlt: "Send money to",
   titleB: "11 networks",
   lede: "Ethereum, Base, Arbitrum and more. Money moves in and out of a balance only you can see.",
   logosMore: "+6",
