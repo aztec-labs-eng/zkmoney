@@ -1161,6 +1161,47 @@ describe("engine kept account", () => {
     expect(page.reloads()).toBe(0)
   })
 
+  it("reads and writes no note of a key's add in a page built without the multi-passkey flow", async () => {
+    const { keeper, asked } = keeping()
+    const removeData = async () => void asked.push("removeData")
+    const notes: unknown[] = []
+    const addNote = async () => (notes.push("read"), "ada")
+    const noteAdd = async (tag: string | undefined) => void notes.push(tag)
+    const held = account({ tag: "bob", addRuns: memoryStore<boolean | undefined>(true).readonly })
+    const find = () => Promise.resolve(found(held, true))
+    const page = (open = running(
+      () => Promise.resolve(booted({ addNote, noteAdd, find })),
+      removeData,
+      NONE_SET,
+      false,
+      keeper,
+      { ...BROWSER, multiPasskey: false },
+    ))
+    await page.settled()
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({ ok: true })
+    expect(await page.request("signOut")).toEqual({ ok: true, value: null })
+    expect(notes).toEqual([])
+    expect(page.states.some((state) => "addRunsOn" in state)).toBe(false)
+    expect(asked).toEqual(["removeData", ["keep", KEPT], "forget", "removeData"])
+  })
+
+  it("Remove deletes the data at once while the wallet can't boot, in a page built without the multi-passkey flow", async () => {
+    const { keeper, asked } = keeping()
+    const removeData = async () => void asked.push("removeData")
+    const page = (open = running(
+      () => Promise.reject(new WalletError("config.invalid")),
+      removeData,
+      NONE_SET,
+      false,
+      keeper,
+      { ...BROWSER, multiPasskey: false },
+    ))
+    await page.settled()
+    expect(await page.request("signOut")).toEqual({ ok: true, value: null })
+    expect(asked).toEqual(["forget", "removeData"])
+    expect(page.reloads()).toBe(1)
+  })
+
   it("a sign-out deletes the data whatever a key's add says, in a page built without the multi-passkey flow", async () => {
     const { keeper, asked } = keeping()
     const removeData = async () => void asked.push("removeData")

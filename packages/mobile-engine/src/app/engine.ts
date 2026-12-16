@@ -892,12 +892,14 @@ export function createEngine(deps: EngineDeps): Engine {
       if (valueOf(wallet) === booted && !opened.get()) addRunsOn.set(tag)
     })
   }
-  const stopAddNote = wallet.subscribe(showAddNote)
+  const stopAddNote = deps.multiPasskey ? wallet.subscribe(showAddNote) : () => {}
   /**
    * Refuses a step that would delete the records of a key's add that runs on this phone. It waits
-   * for the note, and refuses when the note can't be read.
+   * for the note, and refuses when the note can't be read. A page without the multi-passkey flow
+   * runs no add, so it holds nothing.
    */
   const holdForAdd = async (booted: BootedWallet) => {
+    if (!deps.multiPasskey) return
     if (addRunsOn.get() === undefined && (await noteOf(booted)) === undefined) return
     throw new WalletError("backupPasskey.attemptPending", "a key's add runs on this phone")
   }
@@ -1301,7 +1303,7 @@ export function createEngine(deps: EngineDeps): Engine {
     async signOut() {
       const held = opened.get()
       // Remove on the welcome, with no account open, deletes what a running add goes on from.
-      if (!held) await holdForAdd(await wallet.ready())
+      if (!held && deps.multiPasskey) await holdForAdd(await wallet.ready())
       stopMove()
       // The same account's next sign-in finds a running add's records and goes on with its move,
       // which nothing else makes once they are gone. A page without the multi-passkey flow runs no
