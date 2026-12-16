@@ -102,7 +102,7 @@
     {
       "action": "screenshot",
       "file": "ether-held-lower.png",
-      "state": "The Ether page, held: Resources and Activity"
+      "state": "The Ether page, held: About and Activity"
     },
     {
       "action": "goto",
