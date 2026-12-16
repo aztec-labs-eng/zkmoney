@@ -196,3 +196,11 @@ export const sandbox = {
   sent: "Sent",
   failed: "The simulator did not accept it.",
 } as const
+
+export const holder = {
+  otherTitle: "Your card belongs to another account",
+  otherBody:
+    "A passkey change gave your account a new address. Recover card access with your account secret. The change applies after a delay.",
+  recoverButton: "Recover card access",
+  pending: "Card access moves to this account at {time}.",
+} as const

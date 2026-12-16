@@ -42,6 +42,7 @@ export function notificationRoute(
   if (t.type === "contact.added") {
     return t.contactId ? { to: `/contacts/${encodeURIComponent(t.contactId)}` } : null
   }
+  if (t.type === "card.open") return { to: "/card" }
   if (t.type === "request.share") {
     const requestId = (entry.target as { requestId?: string }).requestId
     return requestId ? { to: `/request-links/${encodeURIComponent(requestId)}` } : null

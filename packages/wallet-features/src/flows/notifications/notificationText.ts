@@ -37,6 +37,7 @@ import { fmt } from "../../fmt"
 import { tokenFigure, usdAtomicFloor } from "../../format"
 import { shortL1Addr } from "../l1Address"
 import { fixedCents } from "../../money"
+import cardCopy from "../../card/cardNotifications.copy"
 import copy from "../../notifications/notifications.copy"
 import { withdrawalFailureText } from "../../withdraw/withdrawalFailure"
 import { shareRequestAmount } from "../../splits/sharePay"
@@ -339,6 +340,8 @@ function eventText(
         description: fmt(copy.contactAdded.description, { who }),
       }
     }
+    case "cardEvent":
+      return cardEventText(event.data)
     case "claimReversed":
       return {
         title: copy.paylink.claimReverted,
@@ -545,3 +548,22 @@ export function notificationText(
       return eventText(about, contacts)
   }
 }
+
+/** The words of a card event, by its kind; an unknown kind reads as a plain card update. */
+function cardEventText({
+  event,
+  args,
+}: {
+  event: string
+  args: Record<string, string>
+}): NotificationText {
+  const words = cardCopy.events[event] ?? cardCopy.events.default!
+  return {
+    title: fmtLoose(words.title, args),
+    description: fmtLoose(words.description, args),
+  }
+}
+
+/** Fills the `{name}` slots a card event's arguments carry; a missing one stays blank. */
+const fmtLoose = (template: string, args: Record<string, string>): string =>
+  template.replace(/\{(\w+)\}/g, (_, name: string) => args[name] ?? "")
