@@ -15,8 +15,8 @@ export const LEGACY_REVOKED_AT_PREFIX = "xmtp.v2.revokedAt."
 /**
  * Version 1 carries, per inbox, the identity this device built an installation for and the revoke
  * stamp. Without the identity an upgraded device cold-starts, and at the installation cap that
- * revokes the oldest installation, which may be this one. A key that does not read is dropped. The
- * keys stay for one release.
+ * revokes the least recently active installation, which may be this one. A key that does not read
+ * is dropped. The keys stay for one release.
  */
 export async function migrateXmtpInbox(
   from: number | undefined,
