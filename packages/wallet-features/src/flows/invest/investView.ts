@@ -185,6 +185,30 @@ export function selectMarketView(
   }
 }
 
+/** How the price moved over a chart's range, with the range it is for. */
+export type RangeMove = PercentMove & { range: PriceTimeframe }
+
+/**
+ * How the price moved over `range`: the source's 24-hour change on `1D`, else from the chart's
+ * first price to the live one, so it agrees with the line drawn. Undefined until both are read.
+ */
+export function selectRangeMove(
+  price: QueryState<AssetPrice>,
+  change: QueryState<number>,
+  chart: ChartView | "failed" | undefined,
+  range: PriceTimeframe,
+): RangeMove | undefined {
+  if (price.status !== "ready") return undefined
+  if (range === "1D") {
+    if (change.status !== "ready") return undefined
+    return { direction: directionOf(change.value), percent: percentText(change.value), range }
+  }
+  const from = typeof chart === "object" ? chart.prices[0] : undefined
+  if (!from) return undefined
+  const hundredths = Number(((price.value.usd - from) * 10_000n) / from)
+  return { direction: directionOf(hundredths), percent: percentText(hundredths), range }
+}
+
 /** A chart's prices, oldest first, and whether the last is over or under the first. */
 export interface ChartView {
   prices: readonly bigint[]

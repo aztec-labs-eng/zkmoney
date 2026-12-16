@@ -11,6 +11,7 @@ import {
   selectMarketView,
   selectDayMove,
   selectPriceView,
+  selectRangeMove,
   unitsUsd,
   worthMove,
 } from "../../../src/flows/invest/investView"
@@ -179,5 +180,28 @@ describe("lineFigure", () => {
     ["nothing while unread", {}, false, undefined],
   ])("shows %s", (_, line, hidden, expected) => {
     expect(lineFigure(line, hidden)).toEqual(expected)
+  })
+})
+
+describe("selectRangeMove", () => {
+  const chart = (first: bigint) => ({ prices: [first, 1n], at: [0, 1], direction: "flat" } as const)
+
+  it.each([
+    ["1D", ready(-418), undefined, { direction: "down", percent: "4.18" }],
+    ["1D", ready(0), undefined, { direction: "flat", percent: "0.00" }],
+    ["1M", ready(-418), chart(240_163_000_000n), { direction: "down", percent: "27.99" }],
+    ["1W", ready(-418), chart(172_925_000_000n), { direction: "flat", percent: "0.00" }],
+    ["1Y", ready(-418), chart(86_462_500_000n), { direction: "up", percent: "100.00" }],
+  ] as const)("on %s moves by the range, not the day", (range, change, drawn, move) => {
+    expect(selectRangeMove(ready(PRICE), change, drawn, range)).toEqual({ ...move, range })
+  })
+
+  it.each([
+    ["no price", pending, ready(-418), chart(1n), "1M"],
+    ["no change on 1D", ready(PRICE), pending, chart(1n), "1D"],
+    ["no chart on 1M", ready(PRICE), ready(-418), undefined, "1M"],
+    ["a failed chart on 1H", ready(PRICE), ready(-418), "failed", "1H"],
+  ] as const)("is absent with %s", (_, price, change, drawn, range) => {
+    expect(selectRangeMove(price, change, drawn, range)).toBeUndefined()
   })
 })
