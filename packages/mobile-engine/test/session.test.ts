@@ -10,6 +10,7 @@ import {
   memoryStore,
   queries,
   type BalanceEntry,
+  type SipaDeposit,
   type Page,
   type TicketDeviceKeys,
 } from "@obsidion/front-core/headless"
@@ -43,20 +44,29 @@ describe("shownBalance", () => {
 })
 
 describe("depositsSettled", () => {
+  const ME = "0xMe"
   const none = { records: [] }
-  const waiting = { records: [{ phase: "claimed" }, { phase: "pendingClaim" }] }
+  const at = (phase: SipaDeposit["phase"], recipientL2Address = "0xme") => ({
+    phase,
+    recipientL2Address,
+  })
+  const waiting = { records: [at("claimed"), at("pendingClaim")] }
 
   it("holds nothing until the claim replayed every deposit", () => {
-    expect(depositsSettled(false, none, undefined)).toBeUndefined()
-    expect(depositsSettled(true, none, undefined)).toBe(0)
+    expect(depositsSettled(false, none, undefined, ME)).toBeUndefined()
+    expect(depositsSettled(true, none, undefined, ME)).toBe(0)
   })
 
   it("holds nothing while a swept deposit waits on L2", () => {
-    expect(depositsSettled(true, waiting, 30)).toBeUndefined()
+    expect(depositsSettled(true, waiting, 30, ME)).toBeUndefined()
   })
 
   it("dates from the claim's last balance read", () => {
-    expect(depositsSettled(true, { records: [{ phase: "claimed" }] }, 30)).toBe(30)
+    expect(depositsSettled(true, { records: [at("claimed")] }, 30, ME)).toBe(30)
+  })
+
+  it("waits on no deposit to another account, such as a rotated wallet's previous one", () => {
+    expect(depositsSettled(true, { records: [at("pendingClaim", "0xprevious")] }, 30, ME)).toBe(30)
   })
 })
 
