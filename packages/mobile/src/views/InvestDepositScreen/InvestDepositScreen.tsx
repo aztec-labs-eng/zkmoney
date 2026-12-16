@@ -37,16 +37,18 @@ interface Props {
   engine: EngineClient
   /** The investing asset the deposit buys. */
   line: EngineInvestLine
-  /** Back to Invest, whose name in the tab bar the button after the deposit takes. */
+  /** Back to the page it opened over: Invest, or Add money. */
   onBack(): void
+  /** The tab the page opened over, which the button after the deposit names and opens. */
   tabName: string
+  onTab(): void
 }
 
 /**
  * An investing asset's deposit address, as the web's Invest deposit sheet hands it out, and the
  * deposit to it as it arrives in Invest. Where the asset wraps ETH, the address takes ETH.
  */
-export function InvestDepositScreen({ engine, line, onBack, tabName }: Props) {
+export function InvestDepositScreen({ engine, line, onBack, tabName, onTab }: Props) {
   const [offer, setOffer] = useState<InvestDepositOffer>()
   const [failure, setFailure] = useState<EngineFailure>()
   const [attempt, setAttempt] = useState(0)
@@ -168,14 +170,12 @@ export function InvestDepositScreen({ engine, line, onBack, tabName }: Props) {
             <ProgressStep
               state={stage === "added" ? "done" : "now"}
               title={stage === "added" ? depositCopy.steps.moved : depositCopy.steps.moving}
-              line={
-                stage === "arriving" ? fill(depositCopy.minutesLeft, { minutes }) : undefined
-              }
+              line={stage === "arriving" ? fill(depositCopy.minutesLeft, { minutes }) : undefined}
             />
             <ProgressStep state={stage === "added" ? "done" : "next"} title={copy.inInvest} last />
           </View>
           <View style={styles.button}>
-            <Button title={fill(depositCopy.backTo, { tab: tabName })} onPress={onBack} />
+            <Button title={fill(depositCopy.backTo, { tab: tabName })} onPress={onTab} />
           </View>
         </Card>
       )}

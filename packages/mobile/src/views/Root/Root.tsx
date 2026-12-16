@@ -54,6 +54,7 @@ import {
   type SignUp,
 } from "../../logic/signUp/signUp"
 import { investAccount, savingsAccount } from "../../logic/accounts/accounts"
+import { investDepositOptions } from "../../logic/invest/invest"
 import {
   back,
   backAction,
@@ -258,8 +259,9 @@ export function Root({
   const [newAccount, setNewAccount] = useState<string>()
   /** The token the deposit address page takes. */
   const [depositToken, setDepositToken] = useState<DepositToken>()
-  /** The investing asset the Invest deposit page buys. */
+  /** The investing asset the Invest deposit page buys, and the page it opened from. */
   const [investing, setInvesting] = useState<EngineInvestLine>()
+  const [investFrom, setInvestFrom] = useState<"addFunds">()
   /** What Send's search holds as it opens: a tag the scanner read, else nothing. */
   const [sendQuery, setSendQuery] = useState("")
   const [requestAmount, setRequestAmount] = useState("")
@@ -628,7 +630,7 @@ export function Root({
     investWithdrawing &&
     (account?.invest?.lines.find((line) => line.id === investWithdrawing.line.id) ??
       investWithdrawing.line)
-  const where: Where = { bar, tab, contactsFrom, person: !!over }
+  const where: Where = { bar, tab, contactsFrom, investFrom, person: !!over }
   const openPerson = (next: Person) => setOver({ kind: "person", person: next })
   /**
    * Requests money from someone: their chat opens over the open page, unless it is open already,
@@ -1171,6 +1173,7 @@ export function Root({
                   onDeposit={(line) => {
                     if (state?.account?.registering) return open("addFunds")
                     setInvesting(line)
+                    setInvestFrom(undefined)
                     open("investDeposit")
                   }}
                   onWithdraw={(line) => {
@@ -1234,6 +1237,12 @@ export function Root({
                     setDepositToken(token)
                     open("deposit")
                   }}
+                  invest={investDepositOptions(account.invest, !!state?.account?.registering)}
+                  onInvest={(line) => {
+                    setInvesting(line)
+                    setInvestFrom("addFunds")
+                    open("investDeposit")
+                  }}
                   onBack={() => open(bar)}
                   testNetwork={testNetworkName(state?.network)}
                 />
@@ -1254,8 +1263,9 @@ export function Root({
                   key={investing.id}
                   engine={engine}
                   line={investing}
-                  onBack={() => open(bar)}
+                  onBack={() => open(investFrom ?? bar)}
                   tabName={shellCopy.nav[bar]}
+                  onTab={() => open(bar)}
                 />
               )}
               {holds === "notifications" && account && (

@@ -47,6 +47,8 @@ export interface Where {
   tab: Tab
   /** The page Contacts opened over, and goes back to. */
   contactsFrom: Opener
+  /** Set when the Invest deposit page opened over Add money rather than over Invest. */
+  investFrom?: "addFunds"
   /** Someone's page is open over the page. */
   person: boolean
 }
@@ -66,17 +68,33 @@ export interface Holds {
 export type BackAction = { kind: "page"; to: Where }
 
 /** The pages of the open tab's stack, its own page first and the open page last. */
-export function stackOf({ bar, tab, contactsFrom, person }: Where): [BarTab, ...Page[]] {
-  const pages = pagesOf(bar, tab, contactsFrom)
+export function stackOf({
+  bar,
+  tab,
+  contactsFrom,
+  investFrom,
+  person,
+}: Where): [BarTab, ...Page[]] {
+  const pages = pagesOf(bar, tab, contactsFrom, investFrom)
   return person ? [...pages, "person"] : pages
 }
 
-/** A deposit address opens over Add money, where its token was picked. */
-function pagesOf(bar: BarTab, tab: Tab, contactsFrom: Opener): [BarTab, ...Tab[]] {
+/**
+ * A deposit address opens over Add money, where its token was picked, and so does an Invest
+ * deposit picked there.
+ */
+function pagesOf(
+  bar: BarTab,
+  tab: Tab,
+  contactsFrom: Opener,
+  investFrom?: "addFunds",
+): [BarTab, ...Tab[]] {
   if (isBarTab(tab)) return [tab]
-  if (tab === "contacts") return [...pagesOf(bar, contactsFrom, contactsFrom), "contacts"]
-  if (tab === "requests") return [...pagesOf(bar, "contacts", contactsFrom), "requests"]
+  if (tab === "contacts")
+    return [...pagesOf(bar, contactsFrom, contactsFrom, investFrom), "contacts"]
+  if (tab === "requests") return [...pagesOf(bar, "contacts", contactsFrom, investFrom), "requests"]
   if (tab === "deposit") return [bar, "addFunds", "deposit"]
+  if (tab === "investDeposit" && investFrom) return [bar, investFrom, tab]
   return [bar, tab]
 }
 
