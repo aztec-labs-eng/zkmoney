@@ -42,6 +42,7 @@ import {
   type SipaSweepBlocker,
 } from "../../core/services/deposits/sipaProcessing"
 import type { SipaSweepSubject } from "../../oxide/sipaProcessingObserver"
+import { isNativeEth, NATIVE_ETH, sweepTokenOf } from "../../oxide/sipaFunding"
 import type { L1ExitChannel } from "../page/page"
 import { requireTupleField } from "../registration/registrationFacts"
 import { settlementOf, type DepositTokens } from "./depositTokens"
@@ -192,7 +193,8 @@ export async function selfSweepDeposit(record: SipaDeposit, deps: SweepDeps): Pr
   if (!record.recipientHash || (!record.recoveryAddress && !record.origin)) {
     throw new WalletError("sweep.detailsPending")
   }
-  const token = record.tokenAddress ?? manifest.token
+  // A record may name ETH by the zero address; the sweep names it by the route's marker.
+  const token = sweepTokenOf((record.tokenAddress as Address | undefined) ?? manifest.token)
   const funding = await deps.readFunding(record.sipaAddress, token)
   if (funding.balance === 0n) throw emptiedError(!!record.tokenAddress)
   if (!funding.sweepable) {
@@ -284,7 +286,8 @@ export interface SweepRow {
 
 /** The row a sweep of `token` settles on; undefined for a token the table routes no sweep of for this intent. */
 export function sweepRowOf(tokens: DepositTokens, token: Address): SweepRow | undefined {
-  const sent = tokens.options.find((t) => t.address.toLowerCase() === token.toLowerCase())
+  const swept = sweepTokenOf(token).toLowerCase()
+  const sent = tokens.options.find((t) => t.address.toLowerCase() === swept)
   if (!sent) return undefined
   const row = settlementOf(tokens, sent)
   return {
@@ -296,17 +299,21 @@ export function sweepRowOf(tokens: DepositTokens, token: Address): SweepRow | un
 
 /**
  * The row a sweep of `token` settles on in a recorded table, which the current one may no longer list: the token's
- * own, or the row token Oxide's SIPA swaps it into on `chainId`.
+ * own, or the row token Oxide's SIPA swaps it into on `chainId`. ETH, by either of its names, is the route's marker,
+ * which a mainnet SIPA wraps into WETH, and has 18 decimals without a read.
  */
 export async function recordedSweepRow(
   chainId: number | bigint,
   token: Address,
   decimalsOf: (token: Address) => Promise<number>,
 ): Promise<SweepRow> {
-  const sent = EthAddress.fromString(token)
+  const swept = sweepTokenOf(token)
+  const sent = EthAddress.fromString(swept)
   const payout = depositPayoutTokenFor(BigInt(chainId), sent)
-  const rowToken = payout.equals(sent) ? token : (payout.toString() as Address)
-  const [decimals, rowDecimals] = await Promise.all([decimalsOf(token), decimalsOf(rowToken)])
+  const rowToken = payout.equals(sent) ? swept : (payout.toString() as Address)
+  const read = (t: Address) =>
+    isNativeEth(t) ? Promise.resolve(NATIVE_ETH.decimals) : decimalsOf(t)
+  const [decimals, rowDecimals] = await Promise.all([read(swept), read(rowToken)])
   return { rowToken, decimals, balanceScale: 10n ** BigInt(Math.max(rowDecimals - decimals, 0)) }
 }
 

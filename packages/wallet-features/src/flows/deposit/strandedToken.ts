@@ -1,7 +1,7 @@
 /**
  * The Settings recovery's read of a token stranded at one of this wallet's deposit addresses: it
  * finds the address's record, seeding a registration's or a previous version's where none is kept,
- * and reads what the address still holds of the token.
+ * and reads what the address still holds of the token, or of ETH.
  */
 import {
   ContractFunctionRevertedError,
@@ -11,12 +11,15 @@ import {
   type Address,
   type BaseError,
   type Hex,
+  type PublicClient,
 } from "viem"
 import {
   claimRefusalReason,
   healRegistrationDeposits,
   isNameBlocked,
   isNameReserved,
+  isNativeEth,
+  NATIVE_ETH,
   registrationCandidates,
   seedRegistrationCandidates,
   type CandidatePage,
@@ -147,6 +150,7 @@ export async function readStrandedToken(
     throw new WalletError("recovery.detailsPendingRetry")
   }
   const client = session.page.chain.l1Client()
+  if (isNativeEth(token)) return await readStrandedEth(client, record, sipa)
   const erc20 = { address: token, abi: erc20Abi } as const
   const balance = await client
     .readContract({ ...erc20, functionName: "balanceOf", args: [sipa] })
@@ -180,6 +184,21 @@ export async function readStrandedToken(
     },
     balance: decimals === undefined ? copy.stranded.unknownBalance : formatUnits(balance, decimals),
   }
+}
+
+/** What `sipa` holds of ETH, which only an account's deposit address can recover. */
+async function readStrandedEth(
+  client: Pick<PublicClient, "getBalance">,
+  record: SipaDeposit,
+  sipa: Address,
+): Promise<StrandedToken> {
+  if (!record.origin || record.origin.protocol === "legacy-eoa")
+    throw new WalletError("recovery.ethUnsupported")
+  const balance = await client.getBalance({ address: sipa }).catch((err: unknown) => {
+    throw new WalletError("recovery.tokenUnread", undefined, { cause: err })
+  })
+  if (balance === 0n) throw new WalletError("recovery.noEth")
+  return { record, token: NATIVE_ETH, balance: formatUnits(balance, NATIVE_ETH.decimals) }
 }
 
 /**

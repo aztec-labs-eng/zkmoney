@@ -36,6 +36,7 @@ import {
   encodeSipaRecoverETH,
   type SipaRecoveryArgs,
 } from "@obsidion/l1-contracts/sipa_recovery.js"
+import { NATIVE_ETH } from "@obsidion/l1-contracts/deposit_tokens.js"
 import { chunkedContractEvents } from "../helpers/l1Logs.js"
 import { isIntentDeployArgs } from "./sipaGeneration.js"
 import { readSipaRouteFee, type SipaRoute } from "../../oxide/portal/sipaPortalTerms.js"
@@ -323,6 +324,10 @@ export interface SipaFundingStatus {
   sweepable: boolean
 }
 
+/** Whether `token` names ETH: the zero address a recovery uses, or the marker a sweep route uses. */
+const isNativeToken = (token: Address) =>
+  token === zeroAddress || token.toLowerCase() === NATIVE_ETH.toString().toLowerCase()
+
 /**
  * Classify a funded-but-unswept SIPA against the two-sided sweep window:
  * `fee < balance ≤ txAmountCap + fee`. A sweep pays the deposit fee out of the WHOLE balance and
@@ -337,6 +342,9 @@ export interface SipaFundingStatus {
  * `params.balanceScale` normalizes the balance into the fee's denomination when the sent token's
  * decimals differ (mainnet: the sweep swaps USDC/USDT ~1:1 into 18-dec DAI, which the fee and the
  * cap are measured in — pass `10^(18 - sentDecimals)`). The returned `balance` stays raw.
+ *
+ * ETH, named by the zero address or by the route's `NATIVE_ETH` marker, is read as the SIPA's
+ * native balance: neither address has an ERC-20 to ask.
  */
 export async function readSipaFundingStatus(
   publicClient: PublicClient,
@@ -351,12 +359,14 @@ export async function readSipaFundingStatus(
 ): Promise<SipaFundingStatus> {
   const [balance, fee] = await Promise.all([
     params.balance ??
-      (publicClient.readContract({
-        address: params.token,
-        abi: erc20Abi,
-        functionName: "balanceOf",
-        args: [params.sipa],
-      } as never) as Promise<bigint>),
+      (isNativeToken(params.token)
+        ? publicClient.getBalance({ address: params.sipa })
+        : (publicClient.readContract({
+            address: params.token,
+            abi: erc20Abi,
+            functionName: "balanceOf",
+            args: [params.sipa],
+          } as never) as Promise<bigint>)),
     params.fee !== undefined ? params.fee : readDepositFee(publicClient, params.route),
   ])
   const scaledBalance = balance * (params.balanceScale ?? 1n)
@@ -389,14 +399,14 @@ export interface SipaSweepCall {
   data: Hex
 }
 
-/** `token` is the ERC-20 to recover, or `zeroAddress` for the SIPA's ETH balance. */
+/** `token` is the ERC-20 to recover, or `zeroAddress` or the route's `NATIVE_ETH` for the SIPA's ETH balance. */
 type RecoveryCall = { sipa: Address; token: Address } & (
   | { protocol: "legacy-eoa"; signature: Hex; target: Address; nonce: Hex }
   | ({ protocol: "account" } & SipaRecoveryArgs)
 )
 
 export function encodeRecoverCall(params: RecoveryCall): SipaSweepCall {
-  if (params.token === zeroAddress) {
+  if (isNativeToken(params.token)) {
     // oxide ships no legacy recoverETH encoder; legacy SIPAs exist only on retired deployments.
     if (params.protocol === "legacy-eoa")
       throw new Error("ETH recovery needs an account-protocol SIPA")
