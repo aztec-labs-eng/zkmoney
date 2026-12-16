@@ -132,7 +132,7 @@ try {
     await mineBlock()
     return r.address
   })
-  const pcaKeys = await card.l2.pcaKeysOf(Fr.random() as never, Fr.random() as never)
+  const pcaKeys = await card.l2.newPcaKeys()
   const pcaInstance = await step("deploy the Partner Collateral account", async () => card.l2.deployPca(
     cardMember,
     artifacts,
@@ -141,7 +141,7 @@ try {
       registry: registry as never,
       unitsPerCent: card.l2.UNITS_PER_CENT,
       l1Executor: settlement.destination.executor,
-      l1UserPayloadHash: new Fr(getUserPayloadHash(settlement.destination.userPayload)) as never,
+      l1UserPayloadHash: new card.l2.L2Fr(getUserPayloadHash(settlement.destination.userPayload)) as never,
       pushRound: 100n * TOKEN,
       // The PCA trusts only Vaults of this class.
       vaultClassId: await card.l2.vaultClassIdOf(artifacts),
