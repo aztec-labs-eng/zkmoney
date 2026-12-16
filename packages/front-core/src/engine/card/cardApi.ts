@@ -105,19 +105,31 @@ export function parseConfig(v: unknown): CardConfig {
 }
 
 /** Reads one card of GET /cards. */
+/** A card or transaction hash: the Card System sends a decimal string; `0x` marks hex. */
+const hashOf = (v: unknown): bigint =>
+  typeof v !== "string" || v === ""
+    ? 0n
+    : v.startsWith("0x")
+    ? hexToBigint(v)
+    : /^\d+$/.test(v)
+    ? BigInt(v)
+    : hexToBigint(v)
+
 export function parseCard(v: unknown): CardRow {
   const j = obj(v)
+  // The Card System nests the lock flags in `locks`; older shapes put them at the top.
+  const locks = obj(j.locks)
   const status = text(j.status)
-  const lock = text(j.providerLock, "none")
+  const lock = text(locks.provider ?? j.providerLock, "none")
   return {
     id: text(j.id),
     last4: text(j.last4),
     status: status === "active" || status === "cancelled" ? status : "issuing",
-    userLock: j.userLock === true,
+    userLock: (locks.user ?? j.userLock) === true,
     providerLock: lock === "liftable" || lock === "final" ? lock : "none",
-    systemLock: j.systemLock === true,
+    systemLock: (locks.system ?? j.systemLock) === true,
     vault: text(j.vault),
-    cardHash: typeof j.cardHash === "string" ? hexToBigint(j.cardHash) : 0n,
+    cardHash: hashOf(j.cardHash),
     issuedAt: num(j.issuedAt),
     activeFrom: opt(j.activeFrom, num),
     retiredFrom: opt(j.retiredFrom, num),
@@ -199,8 +211,8 @@ export function parseWithdrawCosign(v: unknown): WithdrawCosign {
 export function parseAddCardCosign(v: unknown): AddCardCosign {
   const j = obj(v)
   return {
-    cardHash: typeof j.cardHash === "string" ? hexToBigint(j.cardHash) : 0n,
-    retire: typeof j.retire === "string" ? hexToBigint(j.retire) : 0n,
+    cardHash: hashOf(j.cardHash),
+    retire: hashOf(j.retire),
     nonce: big(j.nonce),
     expiry: big(j.expiry),
     keySlot: num(j.keySlot, COSIGNER_SLOT),
