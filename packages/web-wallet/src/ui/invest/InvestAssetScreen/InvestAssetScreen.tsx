@@ -9,7 +9,6 @@ import {
   Shimmer,
   SkeletonBlock,
   Spinner,
-  Icon,
   type HomeQuickAction,
 } from "@obsidion/web-ds"
 import {
@@ -52,9 +51,6 @@ import styles from "./InvestAssetScreen.module.css"
 const OPENS_ON: PriceTimeframe = "1D"
 
 const TIMEFRAMES = PRICE_TIMEFRAMES.map((value) => ({ value, label: value }))
-
-/** A resource's address as its tile shows it: no scheme and no trailing slash. */
-const shownUrl = (url: string) => url.replace(/^https:\/\//, "").replace(/\/$/, "")
 
 /** An investing asset's page: what the account holds of it, its market, what it is, and its activity. */
 export function InvestAssetScreen({
@@ -199,7 +195,6 @@ function AssetPage({
           name={name}
           symbol={symbol}
           about={words?.description ?? words?.about}
-          resources={words?.resources}
         />
         {activity?.(line)}
       </div>
@@ -325,26 +320,24 @@ function AssetPrice({ asset, symbol }: { asset: SpotAsset; symbol: string }) {
   )
 }
 
-/** What the asset is, from the profile's words, its market figures once read, and its resources. */
+/** What the asset is, from the profile's words, and its market figures once read. */
 function AboutAsset({
   asset,
   name,
   symbol,
   about,
-  resources = [],
 }: {
   asset: SpotAsset
   name: string
   symbol: string
   about?: string
-  resources?: readonly { label: string; url: string }[]
 }) {
   const { assetMarkets } = useSession().page
   const market = selectMarketView(
     useStore(asset.market ? assetMarkets(asset.market.id) : UNREAD),
     symbol,
   )
-  if (!about && !market && resources.length === 0) return null
+  if (!about && !market) return null
   const rows = market && [
     { label: copy.market.marketCap, value: market.marketCap },
     { label: copy.market.volume, value: market.volume24h },
@@ -367,28 +360,6 @@ function AboutAsset({
           </dl>
         )}
       </div>
-      {resources.length > 0 && (
-        <div className={styles.resources}>
-          <h3 className={styles.subtitle}>{copy.resources}</h3>
-          <div className={styles.tiles}>
-            {resources.map(({ label, url }) => (
-              <a
-                key={url}
-                className={`zkm-pressable zkm-hover ${styles.tile}`}
-                href={url}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <span className={styles.tileText}>
-                  <span className={styles.tileLabel}>{label}</span>
-                  <span className={styles.tileUrl}>{shownUrl(url)}</span>
-                </span>
-                <Icon name="arrow-right-up-line" size={16} />
-              </a>
-            ))}
-          </div>
-        </div>
-      )}
     </section>
   )
 }

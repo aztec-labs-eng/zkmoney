@@ -32,5 +32,4 @@ export default {
     up: "↑ {percent}% today",
     down: "↓ {percent}% today",
   },
-  resources: "Resources",
 } as const
