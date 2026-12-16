@@ -13,8 +13,6 @@ type Phone = UnlockMethod["kind"]
 const anyDevice = "Works on any device"
 // Not in the table: a backup passkey signed in on this phone, or the account has one.
 const backupPasskey = "Backup passkey"
-// The account's first passkey while it has no second key to tell it from.
-const onlyPasskey = "Passkey"
 
 export const copy = {
   back: "Back",
@@ -41,12 +39,8 @@ export const copy = {
           "Your account has 2 keys. On this phone, only your sign-up passkey works."
         : "Your account has 2 keys. On this iPhone, only your sign-up passkey works.",
   }),
-  /**
-   * The name of the passkey that signed in on this phone. Beside a second key, the account's first
-   * is its sign-up passkey.
-   */
-  passkey: (backup: boolean, second?: ProtectionKey) =>
-    backup ? backupPasskey : second ? secondKey.ready.passkey : onlyPasskey,
+  /** The name of the passkey that signed in on this phone. */
+  passkey: (backup: boolean) => (backup ? backupPasskey : secondKey.ready.passkey),
   /** The second key's name. Beside a backup that signed in, the passkey is the account's first. */
   keyName: (key: ProtectionKey, backup: boolean): string => {
     switch (key) {

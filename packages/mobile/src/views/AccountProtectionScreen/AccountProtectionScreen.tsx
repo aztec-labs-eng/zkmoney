@@ -111,13 +111,13 @@ function Keys({
   method: UnlockMethod["kind"]
 }) {
   const { level, sentence } = protectionView(protection, RATING, copy.card(method))
-  const { passkey, backup, second } = protection
+  const { passkey, backup } = protection
   const rows = listedKeys(protection).map(({ key, badge }): SettingsRowProps => {
     const marked = badge && { badge: BADGES[badge] }
     return key === "signedIn"
       ? {
           kind: "item",
-          label: copy.passkey(!!backup, second),
+          label: copy.passkey(!!backup),
           icon: "key",
           detail: passkeyPlace(passkey, copy.passkeyPlace),
           ...marked,
