@@ -8,10 +8,14 @@ export interface VaultSignatureArg {
 
 const MASK_128 = (1n << 128n) - 1n
 
-const toBigInt = (value: string | bigint): bigint =>
-  typeof value === "bigint" ? value : BigInt(value.startsWith("0x") ? value : `0x${value}`)
+/** A bigint, a decimal string (the Card System's form) or a `0x` hex string. */
+const toBigInt = (value: string | bigint): bigint => {
+  if (typeof value === "bigint") return value
+  if (!/^(0x[0-9a-fA-F]+|[0-9]+)$/.test(value)) throw new Error("signature part is not a number")
+  return BigInt(value)
+}
 
-/** Splits 256-bit `r` and `s` into the 128-bit halves the contract compares. Each is hex or a bigint. */
+/** Splits 256-bit `r` and `s` into the 128-bit halves the contract compares. */
 export function vaultSignatureArg(sig: {
   r: string | bigint
   s: string | bigint
@@ -27,9 +31,9 @@ export function vaultSignatureArg(sig: {
   }
 }
 
-/** A hex permit signature `r || s` (64 bytes) as its parts. */
+/** A hex signature `r || s` (64 bytes) as the two `0x` hex numbers. */
 export function splitCompactSignature(hex: string): { r: string; s: string } {
   const raw = hex.startsWith("0x") ? hex.slice(2) : hex
   if (raw.length !== 128) throw new Error("a compact signature has 64 bytes")
-  return { r: raw.slice(0, 64), s: raw.slice(64) }
+  return { r: `0x${raw.slice(0, 64)}`, s: `0x${raw.slice(64)}` }
 }

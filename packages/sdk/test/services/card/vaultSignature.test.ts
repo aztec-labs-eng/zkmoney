@@ -11,9 +11,18 @@ describe("Vault co-signature", () => {
     expect(vaultSignatureArg({ r, s })).toEqual({ r_lo: 0x5678n, r_hi: 0x1234n, s_lo: 0xdef0n, s_hi: 0x9abcn })
   })
 
-  it("takes hex with or without 0x", () => {
-    const hex = "00".repeat(31) + "05"
-    expect(vaultSignatureArg({ r: hex, s: `0x${hex}` })).toEqual({ r_lo: 5n, r_hi: 0n, s_lo: 5n, s_hi: 0n })
+  it("takes the decimal strings of the Card System and 0x hex", () => {
+    expect(vaultSignatureArg({ r: "5", s: `0x${"00".repeat(31)}ff` })).toEqual({
+      r_lo: 5n,
+      r_hi: 0n,
+      s_lo: 255n,
+      s_hi: 0n,
+    })
+    expect(vaultSignatureArg({ r: (1n << 200n).toString(), s: "0" }).r_hi).toBe(1n << 72n)
+  })
+
+  it("refuses text that is not a number", () => {
+    expect(() => vaultSignatureArg({ r: "ff", s: "0" })).toThrow()
   })
 
   it("refuses a part wider than 256 bits", () => {
@@ -23,7 +32,7 @@ describe("Vault co-signature", () => {
   it("splits a compact signature", () => {
     const r = "ab".repeat(32)
     const s = "cd".repeat(32)
-    expect(splitCompactSignature(`${r}${s}`)).toEqual({ r, s })
+    expect(splitCompactSignature(`${r}${s}`)).toEqual({ r: `0x${r}`, s: `0x${s}` })
     expect(() => splitCompactSignature("00")).toThrow()
   })
 })

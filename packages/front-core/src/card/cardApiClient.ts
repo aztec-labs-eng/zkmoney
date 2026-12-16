@@ -55,7 +55,7 @@ export class CardApiClient {
 
   constructor(private readonly deps: CardApiDeps) {}
 
-  /** Signs every later call as `account` with `key`. */
+  /** Signs every later call as `account` with `key`. The server keys accounts by lowercase address. */
   useKey(account: string, key: CardAuthKey): void {
     this.session = { account, key }
   }
@@ -200,7 +200,7 @@ export class CardApiClient {
       if (!this.session) throw new WalletError("card.unbound", `${method} ${path} needs a bound card auth key`)
       headers[CARD_AUTH_HEADER] = signCardRequest({
         key: this.session.key,
-        account: this.session.account,
+        account: this.session.account.toLowerCase(),
         method,
         path,
         body,

@@ -122,6 +122,8 @@ export const errorCatalog = {
   "card.refused": failure,
   "card.malformed": failure,
   "card.unbound": failure,
+  "card.unavailable": failure,
+  "card.withdrawNotAvailable": failure,
   "identity.ambiguous": failure,
   "identity.unavailable": failure,
   "identity.unverified": failure,

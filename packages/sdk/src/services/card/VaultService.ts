@@ -31,7 +31,7 @@ import { registerVault } from "./vaultRegistration.js"
 import type { VaultVersion } from "./vaultRecovery.js"
 import { composeSpendMetadataResolvers, makeVaultSpendMetadataResolver } from "./vaultSpendMetadata.js"
 import { vaultSignatureArg } from "./vaultSignature.js"
-import { readVault, type VaultView } from "./vaultViews.js"
+import { packCardId, readVault, type VaultView } from "./vaultViews.js"
 
 /** A Vault the service can call: its release, its instance and its keys. */
 export interface VaultHandle {
@@ -240,18 +240,19 @@ export class VaultService extends ServiceBase {
     return this.spendFromVault(vault, (methods) => methods.complete_exit!(amount), options)
   }
 
-  /** Adds a card at once, with the Card System's co-signature (B-UFR-32). */
+  /** Adds a card at once, with the Card System's co-signature (B-UFR-32). `cardId` is the provider's. */
   addCardCosigned(
     vault: VaultHandle,
-    permit: { cardLo: string | bigint; cardHi: string | bigint; nonce: string | bigint; expiry: number | bigint; signature: CoSignature },
+    permit: { cardId: string; nonce: string | bigint; expiry: number | bigint; signature: CoSignature },
     options?: Call,
   ) {
+    const [cardLo, cardHi] = packCardId(permit.cardId)
     return this.callVault(
       vault,
       (methods) =>
         methods.add_card_cosigned!(
-          toField(permit.cardLo),
-          toField(permit.cardHi),
+          cardLo,
+          cardHi,
           toField(permit.nonce),
           BigInt(permit.expiry),
           vaultSignatureArg(permit.signature),
@@ -346,6 +347,10 @@ export class VaultService extends ServiceBase {
   }
 }
 
+/** A field from a bigint, a decimal string (the Card System's form) or a `0x` hex string. */
 function toField(value: string | bigint): Fr {
-  return typeof value === "bigint" ? new Fr(value) : Fr.fromHexString(value.startsWith("0x") ? value : `0x${value}`)
+  if (typeof value !== "bigint" && !/^(0x[0-9a-fA-F]+|[0-9]+)$/.test(value)) {
+    throw new Error("a field is a bigint, a decimal string or 0x hex")
+  }
+  return new Fr(BigInt(value))
 }

@@ -65,6 +65,10 @@ export type ErrorCode =
   | "card.malformed"
   /** A Card System call needs the card auth key, which is not bound in this session. */
   | "card.unbound"
+  /** The Card System did not show what a card flow waits for, such as a Vault's funds, in time. */
+  | "card.unavailable"
+  /** A fast withdrawal needs more than is available: `data.availableUnits` and `data.reasons` (comma-joined codes). */
+  | "card.withdrawNotAvailable"
   /** The key owns more than one registered account; `detail` names them. */
   | "identity.ambiguous"
   /** This device cannot tell which account the key owns; `detail` says why. */

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { describe, expect, it } from "vitest"
 import {
+  bindFieldOf,
   CARD_AUTH_HEADER,
   cardBindMessage,
   deriveCardAuthKey,
@@ -25,7 +26,7 @@ function referenceKey(msk: string, saltHex: string, epoch: number): bigint {
     .update(Buffer.from(saltHex, "hex"))
     .update(epochBytes)
     .digest("hex")
-  return BigInt(`0x${digest}`) % secp256k1.CURVE.n
+  return (BigInt(`0x${digest}`) % (secp256k1.CURVE.n - 1n)) + 1n
 }
 
 describe("card auth key", () => {
@@ -57,10 +58,11 @@ describe("card auth key", () => {
     const again = deriveCardAuthKey(MSK, SALT, 0)
     expect(hex(again.publicKey)).toBe(hex(first.publicKey))
     // The bind message differs, because the account differs.
-    const m1 = cardBindMessage({ account: ACCOUNT, cardAuthPub: first.publicKey, saltEpoch: 0, expiryMs: 5 })
+    const pubHex = hex(first.publicKey)
+    const m1 = cardBindMessage({ account: ACCOUNT, cardAuthPubHex: pubHex, saltEpoch: 0, expiryMs: 5 })
     const m2 = cardBindMessage({
       account: `0x${"22".repeat(32)}`,
-      cardAuthPub: first.publicKey,
+      cardAuthPubHex: pubHex,
       saltEpoch: 0,
       expiryMs: 5,
     })
@@ -73,22 +75,33 @@ describe("card auth key", () => {
 })
 
 describe("bind message", () => {
-  it("is sha256 of the label, account, key, epoch and expiry", () => {
-    const pub = deriveCardAuthKey(MSK, SALT, 3).publicKey
-    const expiry = Buffer.alloc(8)
-    expiry.writeBigUInt64BE(1_800_000_123_456n)
+  it("is sha256 of the label, the lowercase account, the key text, the epoch and the decimal expiry", () => {
+    const pubHex = hex(deriveCardAuthKey(MSK, SALT, 3).publicKey)
     const epoch = Buffer.alloc(4)
     epoch.writeUInt32BE(3)
     const expected = createHash("sha256")
       .update("zkmoney-card-bind")
-      .update(Buffer.from(ACCOUNT.slice(2), "hex"))
-      .update(pub)
+      .update(ACCOUNT.toLowerCase())
+      .update(pubHex)
       .update(epoch)
-      .update(expiry)
+      .update("1800000123456")
       .digest("hex")
+    const args = { cardAuthPubHex: pubHex, saltEpoch: 3, expiryMs: 1_800_000_123_456 }
+    expect(hex(cardBindMessage({ account: ACCOUNT.toUpperCase().replace("0X", "0x"), ...args }))).toBe(expected)
+  })
+
+  it("matches the vector of the Card System's own bindMessage", () => {
+    // From `bindMessage` of packages/card-system/src/auth/card_auth.ts, for the key of MSK and SALT at epoch 0.
+    const pubHex = hex(deriveCardAuthKey(MSK, SALT, 0).publicKey)
     expect(
-      hex(cardBindMessage({ account: ACCOUNT, cardAuthPub: pub, saltEpoch: 3, expiryMs: 1_800_000_123_456 })),
-    ).toBe(expected)
+      hex(cardBindMessage({ account: ACCOUNT, cardAuthPubHex: pubHex, saltEpoch: 3, expiryMs: 1_800_000_123_456 })),
+    ).toBe("c7e73a11ba6d37bd92af5accf9a9a14203be9e8b102905c27f7d1e26a717b16f")
+  })
+
+  it("gives the field that the account signs: the digest with its top byte cleared", () => {
+    const message = new Uint8Array(32).fill(0xff)
+    expect(bindFieldOf(message)).toBe((1n << 248n) - 1n)
+    expect(message[0]).toBe(0xff)
   })
 })
 
@@ -97,7 +110,7 @@ describe("request signature", () => {
   const args = {
     key,
     account: ACCOUNT,
-    method: "post",
+    method: "POST",
     path: "/vaults/0xabc/withdrawals",
     body: '{"units":"5000000000000000000"}',
     unixMs: 1_800_000_000_000,
@@ -148,4 +161,4 @@ describe("request signature", () => {
   })
 })
 
-const PINNED_PUBLIC_KEY = "03d1ae80e792854bc0a6d9d510f87d0c9ce657be071cefa1aadbe14d158686868f"
+const PINNED_PUBLIC_KEY = "03167144b156adbbbee7aac5981ca8a257a0348292a4e1f418ca3a326be0e2a8b2"

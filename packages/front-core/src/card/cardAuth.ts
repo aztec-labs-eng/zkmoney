@@ -42,14 +42,6 @@ const u32be = (value: number): Uint8Array => {
   return out
 }
 
-const u64be = (value: number | bigint): Uint8Array => {
-  const big = BigInt(value)
-  if (big < 0n || big >= 1n << 64n) throw new WalletError("invariant", `card auth: ${big} is not a u64`)
-  const out = new Uint8Array(8)
-  new DataView(out.buffer).setBigUint64(0, big)
-  return out
-}
-
 /** `hex` as bytes, with or without `0x`. */
 export function bytesOfHex(hex: string): Uint8Array {
   return hexToBytes(hex.startsWith("0x") ? hex.slice(2) : hex)
@@ -65,8 +57,8 @@ export function secretBytes(secret: { toString(): string }): Uint8Array {
 }
 
 /**
- * `card_auth_sk = sha256("zkmoney-card-auth" || msk || server_salt || u32be(salt_epoch))`, reduced into
- * the k1 scalar range (a zero result becomes 1, as the wallet's other derived keys do).
+ * `card_auth_sk = sha256("zkmoney-card-auth" || msk || server_salt || u32be(salt_epoch)) mod (n - 1) + 1`,
+ * a k1 scalar. This is the Card System's own derivation (`card_auth.ts` of its repo).
  */
 export function deriveCardAuthKey(
   masterSecret: { toString(): string },
@@ -77,33 +69,41 @@ export function deriveCardAuthKey(
   const digest = sha256(
     concat(utf8ToBytes(CARD_AUTH_KEY_LABEL), secretBytes(masterSecret), salt, u32be(saltEpoch)),
   )
-  const scalar = BigInt(`0x${bytesToHex(digest)}`) % secp256k1.CURVE.n
-  const secretKey = hexToBytes((scalar === 0n ? 1n : scalar).toString(16).padStart(64, "0"))
+  const scalar = (BigInt(`0x${bytesToHex(digest)}`) % (secp256k1.CURVE.n - 1n)) + 1n
+  const secretKey = hexToBytes(scalar.toString(16).padStart(64, "0"))
   return { secretKey, publicKey: secp256k1.getPublicKey(secretKey, true) }
 }
 
 /**
- * The 32 bytes the account's signing key signs to bind `cardAuthPub`:
- * `sha256("zkmoney-card-bind" || account || card_auth_pub || u32be(salt_epoch) || u64be(expiry_ms))`.
- * `account` is the 32-byte L2 address.
+ * The 32 bytes the account's signing key signs to bind `cardAuthPub`, as the Card System computes them:
+ * `sha256("zkmoney-card-bind" || lowercase(account) || cardAuthPubHex || u32be(salt_epoch) || decimal(expiry_ms))`.
+ * The account and the key are hashed as their text, and the expiry as its decimal digits.
  */
 export function cardBindMessage(args: {
   account: string
-  cardAuthPub: Uint8Array
+  cardAuthPubHex: string
   saltEpoch: number
   expiryMs: number
 }): Uint8Array {
-  const account = bytesOfHex(args.account)
-  if (account.length !== 32) throw new WalletError("invariant", "card auth: the account is not 32 bytes")
   return sha256(
     concat(
       utf8ToBytes(CARD_BIND_LABEL),
-      account,
-      args.cardAuthPub,
+      utf8ToBytes(args.account.toLowerCase()),
+      utf8ToBytes(args.cardAuthPubHex),
       u32be(args.saltEpoch),
-      u64be(args.expiryMs),
+      utf8ToBytes(String(args.expiryMs)),
     ),
   )
+}
+
+/**
+ * The field element that an account signs for `message`: the bytes with the top one cleared, so the
+ * value is below the field modulus (the Card System's `bindFieldOf`).
+ */
+export function bindFieldOf(message: Uint8Array): bigint {
+  const bytes = new Uint8Array(message)
+  bytes[0] = 0
+  return BigInt(`0x${bytesToHex(bytes)}`)
 }
 
 /** What a signed request commits to: `method\npath\nsha256hex(body)\nunix_ms\nnonce`, hashed. */
@@ -117,7 +117,7 @@ export function requestDigest(args: {
   const bodyHash = bytesToHex(sha256(utf8ToBytes(args.body)))
   return sha256(
     utf8ToBytes(
-      `${args.method.toUpperCase()}\n${args.path}\n${bodyHash}\n${args.unixMs}\n${args.nonce}`,
+      `${args.method}\n${args.path}\n${bodyHash}\n${args.unixMs}\n${args.nonce}`,
     ),
   )
 }

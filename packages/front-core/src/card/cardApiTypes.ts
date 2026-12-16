@@ -1,4 +1,7 @@
-/** The shapes of the Card System's HTTP API (`impl-notes/api.md` of the Card System). */
+/**
+ * The shapes of the Card System's HTTP API. They follow the services' code (`account_api.ts`,
+ * `card_api.ts`) where it differs from `impl-notes/api.md`.
+ */
 
 /** Amounts: `cents` are USD cents as numbers, `units` are token base units as decimal strings. */
 export type AccountKind = "schnorr" | "ecdsa-r1" | "alpha"
@@ -6,33 +9,50 @@ export type AccountKind = "schnorr" | "ecdsa-r1" | "alpha"
 export interface BindChallenge {
   serverSalt: string
   saltEpoch: number
-  bindMessage: string
   /** Unix ms. */
   expiry: number
 }
 
-export interface BindRequest {
+/** What the account's signing key proves about itself, as the server's `account_verifier.ts` reads it. */
+export interface BindProof {
+  accountKind: AccountKind
+  /** The signing key as hex of x || y (64 bytes). */
+  signingPublicKey: string
+  /** Fr hex of the account's salt. */
+  salt: string
+  /** `PublicKeys.toString()` of the account. */
+  publicKeys: string
+  /** Fr hex; omitted for zero. An alpha account's is the hash of its passkey set. */
+  immutablesHash?: string
+  signature: string
+  /** Alpha accounts: the passkey set's slots (Fr hex), which hash to `immutablesHash`. */
+  passkeySlots?: string[]
+  /** Alpha accounts: the whole auth witness as hex bytes, which carries the signature's scheme data. */
+  witness?: string
+}
+
+export type BindRequest = {
   account: string
   cardAuthPub: string
   saltEpoch: number
   expiry: number
-  accountKind: AccountKind
-  signingPublicKey: string
-  signature: string
-  /** The account's whole auth witness as hex, which an alpha account needs to rebuild its address. */
-  witness?: string
-}
+} & BindProof
 
 export interface PrivacyKeys {
   nhk: string
   ivsk: string
   ovsk: string
+  /** Not in api.md: the tagging key, which a PXE needs to register the Vault with its keys. */
+  tsk?: string
+  /** The Vault's address salt and `PublicKeys.toString()`, which the Card System needs to register its keys. */
+  salt?: string
+  publicKeys?: string
 }
 
 export interface RegisterVaultRequest {
   address: string
   index: number
-  storeKeys: true
+  storeKeys: boolean
   privacyKeys: PrivacyKeys
 }
 
@@ -41,14 +61,17 @@ export interface RegisterVaultResponse {
   status: "pending" | "registered"
 }
 
-/** The reasons funds are held back from the available figure (B-UFR-20). */
+/**
+ * Why funds are held back from the available figure (B-UFR-20): `open_purchases`, `payments_not_final`,
+ * `withdrawal_in_progress`, `shortfall`, `late_charge_reserve` and `deposit_not_final`.
+ */
 export type FundsReason = string
 
 export interface VaultCaps {
   perTxn: number
   perDay: number
-  /** A cap change that is not in force yet, and the L2 time it starts. */
-  pending?: { perTxn: number; perDay: number; from: number }
+  /** A cap change that is not in force yet, and the time it starts. */
+  pending?: { perTxn: number; perDay: number; from: number | string }
 }
 
 export interface VaultSummary {
@@ -56,18 +79,22 @@ export interface VaultSummary {
   index: number
   funded: boolean
   finalBalanceCents: number
+  latestBalanceCents?: number
   availableCents: number
+  /** What a fast withdrawal can take: available less the late-charge reserve. */
+  withdrawableCents?: number
+  bufferCents?: number
+  owedCents?: number
+  heldCents?: number
+  shortfallCents?: number
+  pendingDeposits?: { cents: number; visibleBy?: string; visibleAt?: number }[]
+  holds?: { txn: string; cents: number }[]
   reasons: FundsReason[]
   caps: VaultCaps
-  exit?: { payoutAt: number; amountUnits: string }
+  exit?: { payoutAt: number | string; amountUnits: string }
 }
 
-export interface VaultDetail extends VaultSummary {
-  pendingDeposits: { cents: number; visibleAt: number }[]
-  holds: { txn: string; cents: number }[]
-  owedCents: number
-  bufferCents: number
-}
+export type VaultDetail = VaultSummary
 
 export interface WithdrawalPermit {
   nonce: string
@@ -77,12 +104,13 @@ export interface WithdrawalPermit {
   signature: { r: string; s: string }
 }
 
+/** The co-signature of a card addition, with the provider card id that the Vault stores. */
 export interface CardAddPermit {
-  cardLo: string
-  cardHi: string
+  cardId: string
+  vault: string
   nonce: string
   expiry: number
-  signature: { r: string; s: string } | string
+  signature: { r: string; s: string }
 }
 
 export type CardStatus = "issuing" | "active" | "locked" | "replaced" | "cancelled" | string
@@ -90,35 +118,39 @@ export type CardStatus = "issuing" | "active" | "locked" | "replaced" | "cancell
 export interface CardSummary {
   id: string
   status: CardStatus
-  last4: string
+  last4: string | null
   locked: boolean
+  /** `user`, `independent_withdrawal` or `provider_<status>`. */
   lockReason?: string | null
-  vault: string
-  issuedAt: number
-  replacedAt?: number | null
+  vault: string | null
+  registered?: boolean
+  issuedAt: number | string | null
+  replacedAt?: number | string | null
 }
 
 export interface CardTransaction {
   id: string
   status: string
-  authTime: number
+  authTime: number | string
   cents: number
   capturedCents: number
   creditedCents: number
+  paidOnChainCents?: number
+  returnedCents?: number
+  shortfallCents: number
   merchant: string | null
   mcc: string | null
   localAmount: string | null
-  declineReason?: string | null
-  paidOnChain: boolean
-  shortfallCents: number
 }
 
+/** One authorization decision. `reason` is a decline code, or `approved`. */
 export interface Decision {
-  card: string
-  time: number
-  cents: number
+  request_id: string
   approved: boolean
-  reason?: string | null
+  reason: string
+  amount: number | string
+  decided_at: number | string
+  txn: string | null
 }
 
 export interface Application {
@@ -134,11 +166,11 @@ export type ApplicationStatus = "received" | "pending" | "approved" | "declined"
 
 export interface ApplicationResult {
   status: ApplicationStatus
-  reason?: string
+  reason?: string | null
 }
 
 export interface IssuedCard {
   id: string
   status: CardStatus
-  last4: string
+  last4?: string | null
 }
