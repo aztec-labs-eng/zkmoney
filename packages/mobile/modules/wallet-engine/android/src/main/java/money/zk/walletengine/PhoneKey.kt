@@ -66,13 +66,14 @@ internal class PhoneKeyUnavailableException : CodedException(
  * page seals the account's master key under it. The secret is sealed by a Keystore AES key behind
  * the same check, in the one sheet that makes the key. The sealed secret, its IV, the credential id
  * and the public key sit in `no_backup/`, which enters no backup or transfer, and Android deletes
- * all of it on uninstall and on clear data. Each key's Keystore entries are named by its credential
- * id, so a new key replaces the last one only once its sheet passed. The words of each sheet come
- * from the app. `make` and `sign` do the Keystore's work off the main thread and show the sheet
- * on it.
+ * all of it on uninstall and on clear data. Each account has a key of its own, in `slot`
+ * (`PhoneKeySlot`), whose file is named by the slot. Each key's Keystore entries are named by its
+ * credential id, so a new key replaces its slot's last one only once its sheet passed. The words of
+ * each sheet come from the app. `make` and `sign` do the Keystore's work off the main thread and
+ * show the sheet on it.
  */
-internal class PhoneKey(private val context: Context) {
-  /** Whether this phone holds a phone key, and whether it still signs. */
+internal class PhoneKey(private val context: Context, private val slot: PhoneKeySlot) {
+  /** Whether the slot holds a phone key, and whether it still signs. */
   enum class State {
     NONE,
     READY,
@@ -123,12 +124,12 @@ internal class PhoneKey(private val context: Context) {
   }
 
   private val folder = context.noBackupFilesDir
-  private val file = File(folder, "phone-key")
+  private val file = File(folder, slot.file)
   private val random = SecureRandom()
 
   /**
-   * The phone key's state, read with no sheet: Android refuses to start a signature with a key it
-   * made unusable.
+   * The slot's phone key's state, read with no sheet: Android refuses to start a signature with a
+   * key it made unusable.
    */
   fun state(): State {
     val saved = saved() ?: return State.NONE
@@ -142,15 +143,17 @@ internal class PhoneKey(private val context: Context) {
     }
   }
 
-  /** The phone key's credential id as base64url and public key as hex, read with no sheet. */
+  /**
+   * The slot's phone key's credential id as base64url and public key as hex, read with no sheet.
+   */
   fun credential(): Pair<String, String>? =
     saved()?.let { it.credentialId.base64url() to it.pubkey.toHex() }
 
   /**
-   * Makes a phone key in place of an earlier one that signs no more, behind one sheet for a strong
-   * fingerprint or face that also seals the secret. Refused while a key still signs, which another
-   * account may list. Null when the sheet was closed, which leaves the earlier key as it was. A
-   * failure leaves no part of the new key.
+   * Makes a phone key in the slot, in place of the slot's earlier key, behind one sheet for a
+   * strong fingerprint or face that also seals the secret: the page makes one only for an account
+   * that lists none of the slot's. The empty slot takes no new key. Null when the sheet was closed,
+   * which leaves the earlier key as it was. A failure leaves no part of the new key.
    */
   suspend fun make(
     activity: FragmentActivity,
@@ -158,8 +161,8 @@ internal class PhoneKey(private val context: Context) {
     subtitle: String?,
     cancel: String,
   ): Made? {
-    if (withContext(Dispatchers.IO) { state() } == State.READY) {
-      throw EngineException("WalletEngineRefused", "this phone already has a phone key")
+    if (slot.name.isEmpty()) {
+      throw EngineException("WalletEngineRefused", "a new phone key goes in an account's slot")
     }
     val id = ID_MARK + ByteArray(ID_BYTES - ID_MARK.size).also(random::nextBytes)
     var kept = false
@@ -176,12 +179,9 @@ internal class PhoneKey(private val context: Context) {
         try {
           save(Saved(id, pubkey, cipher.iv, cipher.doFinal(secret)))
           kept = true
-          // The earlier key goes once the new one is saved. An entry whose delete fails goes at
-          // the next make or forget.
-          runCatching {
-            val earlier = entries().filter { it != signer(id) && it != sealer(id) }
-            earlier.forEach(keystore()::deleteEntry)
-          }
+          // The slot's earlier key goes once the new one is saved, with any entry no slot keeps,
+          // which a failed delete left.
+          runCatching { unkept().forEach(keystore()::deleteEntry) }
           Made(id.base64url(), pubkey.toHex(), secret.toHex())
         } finally {
           secret.fill(0)
@@ -212,7 +212,7 @@ internal class PhoneKey(private val context: Context) {
     }
     val signature = withContext(Dispatchers.IO) {
       val saved = saved()
-        ?: throw EngineException("WalletEngineRefused", "this phone has no phone key")
+        ?: throw EngineException("WalletEngineRefused", "this slot has no phone key")
       val key = keystore().getKey(signer(saved.credentialId), null) as? PrivateKey
         ?: throw PhoneKeyInvalidatedException()
       invalidating { Signature.getInstance("SHA256withECDSA").apply { initSign(key) } }
@@ -239,12 +239,13 @@ internal class PhoneKey(private val context: Context) {
   }
 
   /**
-   * Deletes the key and what `no_backup/` keeps of it. The file goes last, so a key whose delete
-   * failed reads as invalidated.
+   * Deletes the slot's key and what `no_backup/` keeps of it, and no other slot's. The file goes
+   * last, so a key whose delete failed reads as invalidated.
    */
   fun forget() {
     val keystore = keystore()
-    entries().forEach(keystore::deleteEntry)
+    saved()?.let { listOf(signer(it.credentialId), sealer(it.credentialId)) }
+      ?.forEach(keystore::deleteEntry)
     if (file.exists() && !file.delete()) throw IOException("could not delete the phone key")
   }
 
@@ -393,7 +394,7 @@ internal class PhoneKey(private val context: Context) {
     throw PhoneKeyInvalidatedException()
   }
 
-  private fun saved(): Saved? {
+  private fun saved(file: File = this.file): Saved? {
     if (!file.exists()) return null
     val bytes = file.readBytes()
     if (bytes.size != ID_BYTES + PUBKEY_BYTES + IV_BYTES + SEALED_BYTES) return null
@@ -424,9 +425,18 @@ internal class PhoneKey(private val context: Context) {
     }
   }
 
-  /** The Keystore entries of every phone key, the current one's and any a failed delete left. */
-  private fun entries(): List<String> =
-    keystore().aliases().toList().filter { it.startsWith(PREFIX) }
+  /**
+   * The phone keys' Keystore entries that no slot's file names: a replaced key's, or a failed
+   * delete's. None while the folder can't be listed.
+   */
+  private fun unkept(): List<String> {
+    val files = folder.list()?.toList() ?: return emptyList()
+    val kept = PhoneKeySlot.kept(files).flatMap { slot ->
+      val saved = saved(File(folder, slot.file)) ?: return@flatMap emptyList()
+      listOf(signer(saved.credentialId), sealer(saved.credentialId))
+    }
+    return keystore().aliases().toList().filter { it.startsWith(PREFIX) && it !in kept }
+  }
 
   private fun signer(id: ByteArray) = PREFIX + id.base64url()
 

@@ -135,7 +135,13 @@ describe("the keys a key's add runs on", () => {
   /** A phone signed in with the root passkey of an account over `passkeys`, its add running while `adding()`. */
   const opened = (passkeys: readonly string[], adding: () => boolean) => {
     const signerOver = (set: readonly string[]) =>
-      accountSigner(set, { pubkey: ROOT, sign: never }, phoneKey, () => {}, adding)
+      accountSigner(
+        set,
+        { pubkey: ROOT, sign: never },
+        { host: phoneKey, slot: "ab".repeat(16) },
+        () => {},
+        adding,
+      )
     const auth = mobileAuth({
       database: openDatabase(memoryBackend()),
       namespace: { prefix: accountPrefix(ONE_KEY), home: ONE_KEY },

@@ -208,14 +208,14 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
       answer(replyHandler) { [web, creator] in try await creator.create(ask, in: web.window) }
     case ("read", let ask?):
       answer(replyHandler) { [web, creator] in try await creator.read(ask, in: { web.window }) }
-    case ("phoneKey", _):
-      answer(replyHandler) { try await Task.detached { try PhoneKeyMaker.state() }.value }
-    case ("makePhoneKey", _):
-      answer(replyHandler) { [phoneKeys] in try await phoneKeys.make() }
+    case ("phoneKey", let slot?):
+      answer(replyHandler) { try await Task.detached { try PhoneKeyMaker.state(slot) }.value }
+    case ("makePhoneKey", let slot?):
+      answer(replyHandler) { [phoneKeys] in try await phoneKeys.make(slot) }
     case ("forgetPhoneKey", _):
       answer(replyHandler) { [phoneKeys] in try await phoneKeys.forget() }
-    case ("signPhoneKey", let hash?):
-      answer(replyHandler) { [signer] in try await signer.signPhoneKey(hash) }
+    case ("signPhoneKey", let asked?):
+      answer(replyHandler) { [signer] in try await signer.signPhoneKey(asked) }
     case ("storeKey", _):
       answer(replyHandler) { try await StoreKey.read() }
     case ("app", _):
