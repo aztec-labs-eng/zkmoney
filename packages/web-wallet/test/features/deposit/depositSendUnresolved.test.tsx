@@ -7,12 +7,7 @@ import { memoryStore, passThroughScreener } from "@obsidion/front-core"
 import { ScreeningProvider, useStore } from "@obsidion/front-core/react"
 import type { Hex } from "viem"
 import { COPIED_MS } from "@obsidion/wallet-features/flows/deposit/depositScreenFlow"
-import {
-  defaultConfig,
-  testScreenings,
-  closeTestSession,
-  pageRoot,
-} from "../../support/page"
+import { defaultConfig, testScreenings, closeTestSession, pageRoot } from "../../support/page"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const FIRST = `0x${"a1".repeat(20)}`

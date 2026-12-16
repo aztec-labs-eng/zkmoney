@@ -66,9 +66,7 @@ const { setIdentity } = await import("../../support/identity")
 const { seedRegistration } = await import("../../support/registrationFixtures")
 const { defaultConfig, openedTestSession } = await import("../../support/page")
 const { DepositRoute } = await import("../../../src/ui/deposit/DepositRoute/DepositRoute")
-const { asksAddMoney, useOpenDeposit } = await import(
-  "../../../src/ui/registration/useOpenDeposit"
-)
+const { asksAddMoney, useOpenDeposit } = await import("../../../src/ui/registration/useOpenDeposit")
 const { checkUpgradeLock } = await import("@obsidion/wallet-features/flows/migration/upgradeLock")
 const { platformStorage } = await import("../../../src/platform/storage/platformStorage")
 const lockPage = { config: defaultConfig, platform: { storage: platformStorage } }
