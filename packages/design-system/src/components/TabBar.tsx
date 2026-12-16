@@ -5,7 +5,7 @@ import { Icon } from "./Icon"
 export interface TabConfig {
   name: string
   label: string
-  /** Icon name — the app uses "home", "send", "history-clock", "payments-arrows", "person", "receive". */
+  /** An `Icon` name, such as "house" or "arrow-up-right". */
   icon: string
 }
 

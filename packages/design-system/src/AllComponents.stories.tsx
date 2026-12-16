@@ -356,7 +356,7 @@ export const AllComponents: Story = {
         <Specimen name="HomeQuickActionsRow" width={340}>
           <HomeQuickActionsRow
             actions={[
-              { title: "Send", icon: "send" },
+              { title: "Send", icon: "arrow-up-right" },
               { title: "Scan", icon: "scan" },
               { title: "Add funds", icon: "arrow-down-circle" },
               { title: "Withdraw", icon: "arrow-up-circle" },
@@ -556,8 +556,8 @@ export const AllComponents: Story = {
         <Specimen name="PaymentMethodGrid" width={340}>
           <PaymentMethodGrid
             methods={[
-              { label: "Send", icon: "send" },
-              { label: "Receive", icon: "receive" },
+              { label: "Send", icon: "arrow-up-right" },
+              { label: "Receive", icon: "arrow-down-left" },
               { label: "Link", icon: "link" },
               { label: "Scan", icon: "scan" },
               { label: "Bank", icon: "bank" },

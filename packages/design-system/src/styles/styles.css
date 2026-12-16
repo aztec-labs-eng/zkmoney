@@ -192,7 +192,6 @@
 
   /* ---- Borders ---- */
   --border-hairline: var(--palette-neutral-700); /* dividers */
-  --border-row-hover: rgba(var(--ink-rgb), 0.05); /* the dividers above and below a lit row */
   --border-solid: var(--palette-neutral-700);
   --border-card: transparent; /* card and list outlines on the shell: none, the fill sets a card off */
   --border-panel: transparent; /* the side navigation's edge: none, its fill sets it off */
@@ -1343,8 +1342,7 @@ button.zkm-glass-circle:disabled {
 .zkm-row-group.zkm-row-group > * + * {
   border-top: 1px solid var(--border-hairline);
 }
-/* A row's pointer fill spans the card and takes the card's corners on the first and last row. The
-   dividers above and below a lit row fade to --border-row-hover. */
+/* A row's pointer fill spans the card and takes the card's corners on the first and last row. */
 .zkm-row-group > * {
   position: relative;
   isolation: isolate;
@@ -1375,21 +1373,6 @@ button.zkm-glass-circle:disabled {
       :has(> .zkm-feed-row__line > button.zkm-feed-row__main:hover)
     )::before {
     background: var(--surface-hover);
-  }
-  .zkm-row-group
-    > :is(
-      .zkm-hover:hover:where(:not(:disabled, [aria-disabled="true"])),
-      :has(> button.zkm-feed-row__main:hover),
-      :has(> .zkm-feed-row__line > button.zkm-feed-row__main:hover)
-    ),
-  .zkm-row-group
-    > :is(
-      .zkm-hover:hover:where(:not(:disabled, [aria-disabled="true"])),
-      :has(> button.zkm-feed-row__main:hover),
-      :has(> .zkm-feed-row__line > button.zkm-feed-row__main:hover)
-    )
-    + * {
-    border-top-color: var(--border-row-hover);
   }
 }
 

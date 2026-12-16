@@ -75,11 +75,9 @@ export type IconName =
   | "plus"
   | "qr-code"
   | "question-circle"
-  | "receive"
   | "scan"
   | "qr-scan"
   | "search"
-  | "send"
   | "receipt"
   | "share-forward"
   | "spam"
@@ -196,7 +194,7 @@ const SF_ALIASES: Record<string, IconName> = {
   "qrcode": "qr-code",
   "qrcode.viewfinder": "scan",
   "magnifyingglass": "search",
-  "paperplane.fill": "send",
+  "paperplane.fill": "arrow-up-right",
   "square.and.arrow.up": "arrow-square-out",
   "square.and.arrow.down": "download",
   "printer": "print",
@@ -733,12 +731,7 @@ const ICONS: Record<IconName, IconDef> = {
       <path d="M6 11C3.23857 11 1 8.7614 1 6C1 3.23857 3.23857 1 6 1C8.7614 1 11 3.23857 11 6C11 8.7614 8.7614 11 6 11ZM6 10C8.20915 10 10 8.20915 10 6C10 3.79086 8.20915 2 6 2C3.79086 2 2 3.79086 2 6C2 8.20915 3.79086 10 6 10ZM5.5 7.5H6.5V8.5H5.5V7.5ZM6.5 6.67755V7H5.5V6.25C5.5 5.97385 5.72385 5.75 6 5.75C6.4142 5.75 6.75 5.4142 6.75 5C6.75 4.58578 6.4142 4.25 6 4.25C5.63615 4.25 5.3328 4.50911 5.2644 4.85288L4.28365 4.65673C4.44318 3.8546 5.151 3.25 6 3.25C6.9665 3.25 7.75 4.0335 7.75 5C7.75 5.79275 7.22285 6.4624 6.5 6.67755Z" />
     ),
   },
-  "receive": {
-    viewBox: "4.22192 4 15.55638 16",
-    content: (
-      <path d="M13.0001 16.1716L18.3641 10.8076L19.7783 12.2218L12.0001 20L4.22192 12.2218L5.63614 10.8076L11.0001 16.1716L11.0001 4L13.0001 4L13.0001 16.1716Z" />
-    ),
-  },
+
   "qr-scan": {
     stroke: true,
     content: (
@@ -756,12 +749,7 @@ const ICONS: Record<IconName, IconDef> = {
       <path d="M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z" />
     ),
   },
-  "send": {
-    viewBox: "0 0 27 27",
-    content: (
-      <path d="M26.9061 0.918664L19.635 26.367C19.4338 27.0715 19.001 27.1035 18.6789 26.4595L12.6038 14.3094L0.501044 9.46833C-0.178529 9.1965 -0.170115 8.7897 0.546445 8.55085L25.9948 0.0680907C26.6993 -0.166789 27.1034 0.227624 26.9061 0.918664ZM23.3176 3.77137L7.02012 9.20388L14.5356 12.2101L18.5898 20.3185L23.3176 3.77137Z" />
-    ),
-  },
+
   // Phosphor "receipt": Split this amount with friends.
   "receipt": {
     viewBox: "0 0 256 256",

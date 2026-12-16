@@ -4,15 +4,15 @@ import { Icon } from "@obsidion/web-ds"
 const meta = {
   title: "Foundations/Icon",
   component: Icon,
-  args: { name: "send" },
+  args: { name: "arrow-up-right" },
 } satisfies Meta<typeof Icon>
 
 export default meta
 type Story = StoryObj<typeof meta>
 
 const NAMES = [
-  "send",
-  "receive",
+  "arrow-up-right",
+  "arrow-down-left",
   "scan",
   "qr-code",
   "question-circle",

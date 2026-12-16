@@ -42,10 +42,16 @@ export function useNotificationsPanelOpen(): [boolean, (open: boolean) => void] 
   return [useStore(open), open.set]
 }
 
+/** The activity feed's glyph for each kind of transaction, so a running one reads as what it is. */
+const SENT = "arrow-up-right"
+const RECEIVED = "arrow-down-left"
+const DEPOSIT = "arrow-down"
+const WITHDRAWAL = "arrow-line-right"
+
 /** SF Symbol names the entries carry → web-ds glyphs. */
 const ICON: Record<string, string> = {
-  "arrow.down.left": "receive",
-  "arrow.up.right": "send",
+  "arrow.down.left": RECEIVED,
+  "arrow.up.right": SENT,
   "link": "link",
   "checkmark.circle": "check-bold",
   "checkmark.circle.fill": "check-bold",
@@ -57,12 +63,6 @@ const ICON: Record<string, string> = {
   "key": "passkey",
   "ladybug": "bug",
 }
-
-/** The activity feed's glyph for each kind of transaction, so a running one reads as what it is. */
-const SENT = "arrow-up-right"
-const RECEIVED = "arrow-down-left"
-const DEPOSIT = "arrow-down"
-const WITHDRAWAL = "arrow-line-right"
 
 /** Each operation flow's activity glyph; a flow not listed keeps its own icon. */
 const FLOW_GLYPH: Record<string, string> = {
@@ -89,12 +89,12 @@ const DONE = "check-bold"
  */
 function entryGlyph(entry: NotificationEntry): string {
   const icon = ICON[entry.icon] ?? "bell"
-  if (icon !== "send" && icon !== "receive") return icon
+  if (icon !== SENT && icon !== RECEIVED) return icon
   if (!entry.pending && entry.severity === "success") return DONE
   const { about } = entry
   switch (about.kind) {
     case "operation":
-      return FLOW_GLYPH[about.record.flow] ?? (icon === "send" ? SENT : RECEIVED)
+      return FLOW_GLYPH[about.record.flow] ?? icon
     case "bridgeLive":
     case "bridgeEnded":
       if (about.item.kind !== "bridge.withdrawal") return DEPOSIT
@@ -108,7 +108,7 @@ function entryGlyph(entry: NotificationEntry): string {
     case "paymentBridgeEnded":
       return SENT
     default:
-      return icon === "send" ? SENT : RECEIVED
+      return icon
   }
 }
 
