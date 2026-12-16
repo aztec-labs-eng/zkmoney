@@ -2,7 +2,7 @@ import { useMemo, useState } from "react"
 import { createFakeRainSim } from "@obsidion/front-core"
 import { PrimaryGradientButton, TextField } from "@obsidion/web-ds"
 import copy from "@obsidion/wallet-features/card/card.copy"
-import { cardVault, usdToCents } from "@obsidion/wallet-features/card/cardView"
+import { cardVault, liveCard, usdToCents } from "@obsidion/wallet-features/card/cardView"
 import type { CardConfig } from "@obsidion/wallet-features/flows/card/cardConfig"
 import type { CardOverview } from "@obsidion/wallet-features/flows/card/cardOverview"
 import type { CardController } from "@obsidion/wallet-features/flows/card/CardController"
@@ -28,7 +28,8 @@ export function TestPanel(props: {
   const vault = cardVault(overview)
   const cards = vault ? overview.chain[vault.address.toLowerCase()]?.cards ?? [] : []
   const [picked, setPicked] = useState<string | undefined>()
-  const providerCard = picked ?? cards.at(-1)?.cardId
+  const live = liveCard(overview)
+  const providerCard = picked ?? live?.providerCardId ?? cards.at(-1)?.cardId
   const [amount, setAmount] = useState("10.00")
   const [merchant, setMerchant] = useState("Test Merchant")
   const [txn, setTxn] = useState<string | undefined>()

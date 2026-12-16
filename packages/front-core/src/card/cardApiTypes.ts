@@ -130,6 +130,8 @@ export interface CardSummary {
   lockReason?: string | null
   vault: string | null
   registered?: boolean
+  /** The provider's card id, which the Vault stores. */
+  providerCardId?: string | null
   issuedAt: number | string | null
   replacedAt?: number | string | null
 }

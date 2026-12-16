@@ -63,8 +63,9 @@ export interface VaultServiceDeps {
 
 export interface CreateAndFundOptions extends MethodOptions {
   /**
-   * Whether the deploy publishes the class and the instance. A Vault with public state needs both,
-   * once, before its first public call. Default: neither, as for private-only contracts.
+   * Whether the deploy publishes the class and the instance. The Vault's exit signal is public, so its
+   * instance is published at creation by default. Its class is published once by whoever deploys it, so
+   * the default skips it; pass `class: true` where nobody has.
    */
   publish?: { class?: boolean; instance?: boolean }
 }
@@ -135,7 +136,7 @@ export class VaultService extends ServiceBase {
     )
     const payload = await deployment.request({
       skipClassPublication: !options?.publish?.class,
-      skipInstancePublication: !options?.publish?.instance,
+      skipInstancePublication: options?.publish?.instance === false,
     })
     return this.sendAndWait(
       async () => {
