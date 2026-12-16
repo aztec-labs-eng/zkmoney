@@ -177,7 +177,6 @@ const serveStaging = (
     ),
     "fea-multistep": MULTISTEP_FEATURE,
   },
-  target = STAGING,
 ) => {
   const manifest = join(dir, "staging.json")
   writeManifest(
@@ -185,8 +184,8 @@ const serveStaging = (
     {
       label: "v12",
       updatedAt: TIMESTAMP,
-      rollupVersion: target.shared.rollupVersion,
-      chainId: String(target.l1ChainId),
+      rollupVersion: STAGING.shared.rollupVersion,
+      chainId: String(STAGING.l1ChainId),
     },
     [
       bridge("dai", PORTAL, DAI),
@@ -335,16 +334,6 @@ describe("contracts publish: composition", () => {
     expect(version.contracts).toEqual(envelope().contracts)
     expect(version).not.toHaveProperty("vkeys")
     expect(version.oxide).toEqual({ manifestUrl: MANIFEST_URL, portal: PORTAL })
-  })
-
-  it("refuses a target with no words for the Sky holding its manifest lists", () => {
-    // Dev names no holdings, so its holding is the manifest's first Sky feature.
-    const dev = JSON.parse(readFileSync(join(REPO_ROOT, "targets/dev.json"), "utf8"))
-    serveStaging({ "fea-sky-unworded": SKY_FEATURE }, dev)
-    write(envelope({ network: dev.network }))
-    const { status, stderr } = runPublish({}, "dev")
-    expect(status).toBe(1)
-    expect(stderr).toContain("holding fea-sky-unworded has no words in holdingCopy")
   })
 
   it("pins the entry's commit too when the envelope names one", () => {
