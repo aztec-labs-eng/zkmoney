@@ -19,6 +19,7 @@ import {
   groupByDay,
   matches,
   openPaylink,
+  openRequestLink,
   returnsFromBackground,
   rowView,
   rowWhen,
@@ -521,6 +522,28 @@ test("a request link's badge reads as waiting until paid, and only a paid one co
     assert.equal(matches(item, "Received"), received)
     assert.equal(matches(item, "Sent"), false)
   }
+})
+
+test("only an unpaid request link can be cancelled from its sheet", () => {
+  const request = (fields: { paid: boolean; link: boolean; detected?: true }): ActivityItem => ({
+    ...at,
+    direction: "in",
+    pending: !fields.paid,
+    amount: "+$5.00",
+    label: "Unpaid",
+    kind: "request",
+    ...fields,
+  })
+  assert.deepEqual(
+    [
+      request({ paid: false, link: true }),
+      request({ paid: false, link: true, detected: true }),
+      request({ paid: true, link: true }),
+      request({ paid: false, link: false }),
+      transfer("in", { tag: "bob" }),
+    ].map(openRequestLink),
+    [true, true, false, false, false],
+  )
 })
 
 test("a request sent to a contact shows their name and owes you, and counts neither way", () => {

@@ -395,6 +395,16 @@ test("a chat's open requests are answered in memory: declined, reminded or cance
   assert.deepEqual([declined?.struck, declined?.request], [true, undefined])
 })
 
+test("an unpaid request link in Activity is cancelled in memory, once", async () => {
+  const { client, account } = demo()
+  const link = () =>
+    account().activity!.items.find((item) => item.kind === "request" && item.link && !item.paid)
+  const { id } = link()!
+  assert.deepEqual(await client.request("cancelRequest", { id }), { ok: true, value: true })
+  assert.equal(link(), undefined)
+  assert.deepEqual(await client.request("cancelRequest", { id }), { ok: true, value: false })
+})
+
 test("Notifications lists the open request a contact sent and their reminder, until seen, answered or cleared", async () => {
   const { client, account } = demo()
   const requests = () => account().notifications!.requests
