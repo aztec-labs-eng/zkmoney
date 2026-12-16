@@ -33,11 +33,10 @@ import walletCopy from "@obsidion/wallet-features/deposit/ChangeWalletPicker/Cha
 import copy from "@obsidion/wallet-features/deposit/DepositFlow/DepositFlow.copy"
 import styles from "./DepositFlow.module.css"
 import {
-  addMoneyNetworkSeconds,
+  addMoneyNetworkMinutes,
   orderAddMoneyTokens,
 } from "@obsidion/wallet-features/flows/deposit/addMoney"
 import { useDepositArrivalMinutes } from "@obsidion/wallet-features/flows/deposit/useDepositArrivalMinutes"
-import { etaLabel } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import type { DepositTokenOption } from "@obsidion/front-core"
 import type { SavedL1Wallet } from "@obsidion/front-core"
 import type {
@@ -197,8 +196,12 @@ export function DepositFlow({
   const lastNetwork = lastDepositNetwork(useStore(device).lastDepositNetwork)
 
   const timed = (chainId: number, name: string): PickerNetwork => {
-    const seconds = addMoneyNetworkSeconds(chainId, l1ChainId, l1Minutes)
-    return { chainId, name, ...(seconds === undefined ? {} : { eta: etaLabel(seconds) }) }
+    const minutes = addMoneyNetworkMinutes(chainId, l1ChainId, l1Minutes)
+    return {
+      chainId,
+      name,
+      ...(minutes === undefined ? {} : { eta: fmt(copy.networkEta, { minutes }) }),
+    }
   }
   const networks: PickerNetwork[] = [
     timed(l1ChainId, chainName),

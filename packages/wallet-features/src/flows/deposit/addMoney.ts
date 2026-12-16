@@ -14,12 +14,11 @@ export const orderAddMoneyTokens = <T extends { symbol: string }>(tokens: readon
     .map(({ token }) => token)
 
 /**
- * About how long a deposit on network `chainId` takes, in seconds: the L1's from the rollup's slot
+ * About how many minutes a deposit on network `chainId` takes: the L1's from the rollup's slot
  * grid, `l1Minutes`. Undefined for a network with no estimate, which shows none.
  */
-export const addMoneyNetworkSeconds = (
+export const addMoneyNetworkMinutes = (
   chainId: number,
   l1ChainId: number,
   l1Minutes: number | undefined,
-): number | undefined =>
-  chainId === l1ChainId && l1Minutes !== undefined ? l1Minutes * 60 : undefined
+): number | undefined => (chainId === l1ChainId ? l1Minutes : undefined)

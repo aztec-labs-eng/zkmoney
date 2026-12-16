@@ -3,6 +3,8 @@ export default {
   title: "Add money",
   // Proposed copy, pending review: the picker header's chip.
   connectWallet: "Connect wallet",
+  // Proposed copy, pending review: how long a deposit on a network takes.
+  networkEta: "About {minutes} min",
   /** The intro step a payment opens on. */
   intro: {
     from: "Deposit from",
