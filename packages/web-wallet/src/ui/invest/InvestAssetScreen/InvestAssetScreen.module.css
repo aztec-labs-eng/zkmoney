@@ -165,10 +165,6 @@
   color: var(--text-secondary);
   font-size: 12px;
 }
-.rows {
-  display: flex;
-  flex-direction: column;
-}
 @media (max-width: 640px) {
   .aboutBody {
     grid-template-columns: minmax(0, 1fr);

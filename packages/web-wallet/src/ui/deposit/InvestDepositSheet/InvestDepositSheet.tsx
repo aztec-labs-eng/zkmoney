@@ -17,13 +17,13 @@ import {
 } from "@obsidion/wallet-features/eip681"
 import { useDepositArrivalMinutes } from "@obsidion/wallet-features/flows/deposit/useDepositArrivalMinutes"
 import { useTargetCapacity } from "@obsidion/wallet-features/flows/deposit/useTargetCapacity"
-import { openInvestDepositFlow } from "@obsidion/wallet-features/flows/invest/investDepositFlow"
+import { openInvestDepositFlow } from "@obsidion/wallet-features/flows/deposit/investDepositFlow"
 import { useDepositWatch } from "@obsidion/wallet-features/flows/sipa/useDepositWatch"
 import {
   selectInvestDepositFunds,
   selectInvestDepositLimits,
   selectInvestDepositOutcome,
-} from "@obsidion/wallet-features/flows/invest/investDeposit"
+} from "@obsidion/wallet-features/flows/deposit/investDeposit"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { assetFigure } from "@obsidion/wallet-features/format"
 import { useSession } from "../../../session/session"
@@ -34,9 +34,9 @@ import {
   DepositAddressSheet,
   LimitsRow,
   type DepositSheetPhase,
-} from "../../deposit/DepositAddressSheet/DepositAddressSheet"
+} from "../DepositAddressSheet/DepositAddressSheet"
 import { ACTIVITY_PATH } from "../../shell/navPaths"
-import copy from "@obsidion/wallet-features/invest/InvestDepositSheet/InvestDepositSheet.copy"
+import copy from "@obsidion/wallet-features/deposit/InvestDepositSheet/InvestDepositSheet.copy"
 
 /**
  * An investing asset's deposit: the account's deposit address for `coin`, with the asset's limits

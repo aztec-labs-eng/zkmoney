@@ -28,9 +28,8 @@ import pausedCopy from "@obsidion/wallet-features/registration/registrationPause
 import { useUserFlowActive } from "@obsidion/wallet-features/flows/operations/useOperations"
 import errorWords from "@obsidion/wallet-features/errorCatalog.copy"
 import { useAnalytics } from "../../../lib/analytics"
-import { useInvest } from "@obsidion/wallet-features/flows/invest/useInvest"
-import { investDepositCoin } from "@obsidion/wallet-features/flows/invest/investDeposit"
-import { InvestDepositSheet } from "../../invest/InvestDepositSheet/InvestDepositSheet"
+import { investDepositCoin } from "@obsidion/wallet-features/flows/deposit/investDeposit"
+import { InvestDepositSheet } from "../InvestDepositSheet/InvestDepositSheet"
 import { useBack, writeClipboard } from "../../parts/hooks"
 import { shortL1Addr, tokenFigure, usdFigure } from "../../parts/format"
 import {
@@ -220,7 +219,7 @@ function DepositScreenBody({
   const back = useBack("/")
   const session = useSession()
   const assetUnits = useAssetUnits(session)
-  const invest = useInvest(session)
+  const invest = useStore(session.investLine)
   const [investing, setInvesting] = useState<{ asset: SpotAsset; coin: DepositTokenOption }>()
   const handle = useStore(session.identity).value?.handle
   // The gate is effectful, not cosmetic: while the registration is unconfirmed, deriving and

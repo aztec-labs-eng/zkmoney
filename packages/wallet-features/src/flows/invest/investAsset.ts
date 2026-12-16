@@ -1,8 +1,10 @@
 import {
   depositArrivalSeconds,
   depositSettlesIn,
+  isSettledSipaPhase,
   type ArrivalGrid,
   type FeedItem,
+  type SipaDeposit,
   type SpotAsset,
 } from "@obsidion/front-core/headless"
 
@@ -36,14 +38,15 @@ export interface AssetArriving {
 
 /** The deposits still on their way that settle in `asset`; undefined when none is. */
 export function selectArriving(
-  items: readonly FeedItem[],
+  records: readonly SipaDeposit[],
   asset: Pick<SpotAsset, "held" | "decimals">,
 ): AssetArriving | undefined {
   let units = 0n
   let since = Infinity
-  for (const item of items) {
-    if (item.kind !== "deposit" || !item.pending || !movesAsset(item, asset)) continue
-    const { amountAtomic, tokenDecimals = asset.decimals, startTime } = item.record
+  for (const record of records) {
+    if (isSettledSipaPhase(record.phase)) continue
+    if (!same(depositSettlesIn(record), asset.held.underlying)) continue
+    const { amountAtomic, tokenDecimals = asset.decimals, startTime } = record
     const shift = asset.decimals - tokenDecimals
     const atomic = BigInt(amountAtomic)
     units += shift >= 0 ? atomic * 10n ** BigInt(shift) : atomic / 10n ** BigInt(-shift)

@@ -12,7 +12,7 @@ import {
   selectInvestDepositFunds,
   selectInvestDepositLimits,
   selectInvestDepositOutcome,
-} from "../../../src/flows/invest/investDeposit"
+} from "../../../src/flows/deposit/investDeposit"
 
 const E18 = 10n ** 18n
 const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"

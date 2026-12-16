@@ -5,10 +5,10 @@ import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { useInvest } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
-import { investDepositCoin } from "@obsidion/wallet-features/flows/invest/investDeposit"
+import { investDepositCoin } from "@obsidion/wallet-features/flows/deposit/investDeposit"
 import { useSession } from "../../../session/session"
 import { useScreenFlow } from "../../parts/useScreenFlow"
-import { InvestDepositSheet } from "../InvestDepositSheet/InvestDepositSheet"
+import { InvestDepositSheet } from "../../deposit/InvestDepositSheet/InvestDepositSheet"
 import { InvestWithdrawSheet } from "../InvestWithdrawSheet/InvestWithdrawSheet"
 
 /** Where a deposit goes while the account is not ready for one: the page that says what it waits on. */
