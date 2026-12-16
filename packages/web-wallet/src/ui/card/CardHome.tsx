@@ -496,7 +496,11 @@ function More({ client, data, onDone }: PanelProps) {
           void action
             .run(async () => {
               const found = await client.findVaults()
-              for (const f of found) await client.register(f.vault, false)
+              for (const f of found) {
+                // A new passkey gives the account a new address: the recovery secret names it cardholder.
+                if (!f.controllerIsAccount) await client.claimWithRecovery(f.vault)
+                await client.register(f.vault, false)
+              }
               setNote(fmt(copy.more.recovered, { count: String(found.length) }))
             })
             .then(onDone)
