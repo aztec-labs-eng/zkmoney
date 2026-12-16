@@ -67,6 +67,9 @@ const { seedRegistration } = await import("../../support/registrationFixtures")
 const { defaultConfig, openedTestSession } = await import("../../support/page")
 const { DepositRoute } = await import("../../../src/ui/deposit/DepositRoute/DepositRoute")
 const { useOpenDeposit } = await import("../../../src/ui/registration/useOpenDeposit")
+const { checkUpgradeLock } = await import("@obsidion/wallet-features/flows/migration/upgradeLock")
+const { platformStorage } = await import("../../../src/platform/storage/platformStorage")
+const lockPage = { config: defaultConfig, platform: { storage: platformStorage } }
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
 const { default: walletModalCopy } = await import(
   "@obsidion/wallet-features/deposit/DepositFromWalletModal/DepositFromWalletModal.copy"
@@ -315,23 +318,36 @@ describe("DepositScreen — claiming gate", () => {
     expect(openedTestSession()!.page.depositSheet.get()).toBe(false)
   })
 
-  it.each([
-    ["needs no check", {}, "/"],
-    ["needs a check", { deadline: 0, paylinkFunded: true, paylinkId: "link-1" }, "/claim/alice"],
-  ] as const)("opens the deposit where an owed registration that %s leads", async (_, over, to) => {
-    await seedPendingClaim({ l1ChainId: defaultConfig.l1ChainId })
-    if ("paylinkFunded" in over) await saveTerms(over)
-    function Opener() {
-      const open = useOpenDeposit()
-      return <button type="button" data-testid="open-deposit" onClick={() => open()} />
-    }
-    await act(async () =>
+  function Opener() {
+    const open = useOpenDeposit()
+    return <button type="button" data-testid="open-deposit" onClick={() => open()} />
+  }
+  const renderOpener = () =>
+    act(async () =>
       root.render(
         <MemoryRouter>
           <Opener />
         </MemoryRouter>,
       ),
     )
+
+  it("opens no deposit while the account's upgrade lock is unread", async () => {
+    await seedPendingClaim({ l1ChainId: defaultConfig.l1ChainId })
+    await renderOpener()
+    navigate.mockClear()
+    await act(async () => byId("open-deposit")!.click())
+    expect(navigate).not.toHaveBeenCalled()
+    expect(openedTestSession()!.page.depositSheet.get()).toBe(false)
+  })
+
+  it.each([
+    ["needs no check", {}, "/"],
+    ["needs a check", { deadline: 0, paylinkFunded: true, paylinkId: "link-1" }, "/claim/alice"],
+  ] as const)("opens the deposit where an owed registration that %s leads", async (_, over, to) => {
+    await seedPendingClaim({ l1ChainId: defaultConfig.l1ChainId })
+    if ("paylinkFunded" in over) await saveTerms(over)
+    await checkUpgradeLock(lockPage, L2_ADDRESS)
+    await renderOpener()
     await vi.waitFor(async () => {
       navigate.mockClear()
       await act(async () => byId("open-deposit")!.click())
