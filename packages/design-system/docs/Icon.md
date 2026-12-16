@@ -13,9 +13,8 @@ Paper draws Phosphor, and the glyphs it draws use Phosphor's regular weight on i
 `eye-off`, `arrow-down`, `arrow-down-left`, `arrow-up-right`, `arrow-line-right`,
 `arrows-left-right`, `arrow-square-out`, `copy`, `check`, `plus`, `x`, `arrow-left`, and the carets
 `chevron-left`, `chevron-right`, `chevron-up` and `chevron-down`. `heart-fill` is the filled weight.
-The phone's quick actions use the bold weight: `arrow-down-bold`, `arrow-up-right-bold`,
-`arrow-line-right-bold` and `arrows-left-right-bold`. Reach for these names so the wallet stays one
-family.
+The phone's quick actions use the bold weight: `arrow-down-bold`, `arrow-up-right-bold` and
+`arrow-line-right-bold`. Reach for these names so the wallet stays one family.
 
 The filter glyphs traced from the Activity frames keep their own stroke weight at any size:
 `equalizer-line` (the Filters pill, 16px) and `edit-line` (the pencil on a chosen custom range,

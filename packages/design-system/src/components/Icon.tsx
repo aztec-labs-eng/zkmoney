@@ -142,7 +142,6 @@ export type IconName =
   | "arrow-down-bold"
   | "arrow-up-right-bold"
   | "arrow-line-right-bold"
-  | "arrows-left-right-bold"
 
 /** SF Symbol → canonical name aliases. */
 const SF_ALIASES: Record<string, IconName> = {
@@ -1136,12 +1135,6 @@ const ICONS: Record<IconName, IconDef> = {
     viewBox: "0 0 256 256",
     content: (
       <path d="M184.49,119.51a12,12,0,0,1,0,17l-72,72a12,12,0,0,1-17-17L147,140H32a12,12,0,0,1,0-24H147L95.51,64.49a12,12,0,0,1,17-17ZM216,28a12,12,0,0,0-12,12V216a12,12,0,0,0,24,0V40A12,12,0,0,0,216,28Z" />
-    ),
-  },
-  "arrows-left-right-bold": {
-    viewBox: "0 0 256 256",
-    content: (
-      <path d="M216.49,184.49l-32,32a12,12,0,0,1-17-17L179,188H48a12,12,0,0,1,0-24H179l-11.52-11.51a12,12,0,0,1,17-17l32,32A12,12,0,0,1,216.49,184.49Zm-145-64a12,12,0,0,0,17-17L77,92H208a12,12,0,0,0,0-24H77L88.49,56.49a12,12,0,0,0-17-17l-32,32a12,12,0,0,0,0,17Z" />
     ),
   },
 }
