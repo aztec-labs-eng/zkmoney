@@ -2098,6 +2098,8 @@ export function MigrationDetectionMount({
         onAnalyticsConsent={(granted) =>
           void saveSetting(session.database, "analyticsConsent", granted)
         }
+        onSent={session.bugReports.sent}
+        network={session.page.config.network}
         onClose={() => setSupportOpen(false)}
       />
     )
