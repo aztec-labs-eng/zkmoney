@@ -58,8 +58,7 @@ export async function registerLiveEnclave(params: RegisterLiveEnclaveParams): Pr
       Buffer.alloc(0),
       userData.publicKeyX,
       userData.publicKeyY,
-      userData.encPubKeyX,
-      userData.encPubKeyY,
+      userData.encryptionPublicKey.hash(),
       { waitForReceipt: true },
     )
   }
