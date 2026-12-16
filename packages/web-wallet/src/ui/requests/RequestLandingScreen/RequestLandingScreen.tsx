@@ -56,6 +56,7 @@ import { ExternalWalletPayModal } from "../ExternalWalletPayModal"
 import { OtherWays } from "../OtherWays/OtherWays"
 import { PayMethodView } from "../PayMethodView/PayMethodView"
 import { payMethodPage, requestAsk } from "@obsidion/wallet-features/flows/requests/payMethods"
+import { reportPaidAnotherWay } from "@obsidion/wallet-features/flows/requests/requestReports"
 import { usePayMethods } from "@obsidion/wallet-features/flows/requests/usePayMethods"
 import { requestAmountDisplay } from "@obsidion/wallet-features/flows/requests/requestLink"
 import {
@@ -258,6 +259,9 @@ function SignedInRequest({
         standing,
         rollupAddress: () => rollupAddressOf(analytics, page, node, chainIdentity),
         claims: page.paidClaims,
+        reports: {
+          paidAnotherWay: (report, method) => reportPaidAnotherWay(page, report, method),
+        },
       },
       latest,
     ),
@@ -273,7 +277,15 @@ function SignedInRequest({
           className="ww-invite__content ww-invite__content--landing ww-invite__content--pay"
           data-testid="request-paid"
         >
-          <PaidPill label={requestPaidTitle(packet)} mine />
+          <div className={paid.top}>
+            <PaidPill label={requestPaidTitle(packet)} mine />
+            <PaidClaimNote
+              tag={packet.requesterTag}
+              at={landing.claim.at}
+              {...(landing.remind && { remind: landing.remind })}
+              onRemind={flow.remind}
+            />
+          </div>
           <h1 className={paid.heading}>{copy.payPrivately}</h1>
           <PrivatePaymentCard
             fromLabel={copy.from}

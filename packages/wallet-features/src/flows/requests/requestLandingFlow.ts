@@ -143,6 +143,8 @@ export interface SignedInRequestInputs {
 export interface SignedInRequestFlow {
   state: ReadonlyStore<SignedInLanding>
   start(signal: AbortSignal): void
+  /** Says again that the payer paid, for a requester who may not have heard. */
+  remind(): void
 }
 
 /**
@@ -157,12 +159,18 @@ export function openSignedInRequestFlow(
     standing,
     rollupAddress,
     claims,
-  }: LandingDeps & { claims: Pick<PaidClaims, "get"> },
+    reports,
+  }: LandingDeps & {
+    page: Pick<Page, "now">
+    claims: Pick<PaidClaims, "get" | "save">
+    reports: RequestReports
+  },
   latest: () => SignedInRequestInputs,
 ): SignedInRequestFlow {
   const state = memoryStore<SignedInLanding>({ kind: "checking" })
   const dispatch = (event: SignedInLandingEvent) =>
     state.set(signedInLandingTransition(state.get(), event))
+  let shown: AbortSignal | undefined
   const check = async (signal: AbortSignal) => {
     try {
       const [rollup, tuple, payeeProblem, saved] = await Promise.all([
@@ -222,7 +230,18 @@ export function openSignedInRequestFlow(
   return {
     state: state.readonly,
     start(signal) {
+      shown = signal
       void check(signal)
+    },
+    remind() {
+      const now = state.get()
+      if (now.kind !== "paid" || now.remind?.kind === "sending") return
+      const signal = shown
+      dispatch({ type: "reminding" })
+      void sayPaid({ page, packet, rollupAddress, reports, claims }, now.claim.method).then(
+        (said) => !signal?.aborted && dispatch({ type: "reminded", claim: said }),
+        (error: unknown) => !signal?.aborted && dispatch({ type: "remindFailed", error }),
+      )
     },
   }
 }
@@ -344,16 +363,8 @@ export function openAccountlessRequestFlow(deps: AccountlessLandingDeps): Accoun
   const dispatchWay = (event: RequestWayEvent) => way.set(requestWayTransition(way.get(), event))
   let attempt: Promise<AccountlessPanel> | undefined
   let shown: AbortSignal | undefined
-  /** Tells the requester the payer paid by `method`, and keeps the claim on this device. */
-  const claim = async (method: number): Promise<Claim> => {
-    const { requestId, requesterTag, networkId } = packet
-    // A Receive code names no network: it is the payer page's own, the rollup the tab verified.
-    const network = networkId || (await deps.rollupAddress())
-    await reports.paidAnotherWay({ requestId, requesterTag, networkId: network }, method)
-    const at = page.now()
-    await bestEffort("unknown", claims.save({ requestId, method, at }))
-    return { method, at }
-  }
+  const claim = (method: number) =>
+    sayPaid({ page, packet, rollupAddress: deps.rollupAddress, reports, claims }, method)
   const restore = async (signal: AbortSignal) => {
     const saved = await claims.get(packet.requestId)
     if (saved && !signal.aborted)
@@ -403,6 +414,30 @@ export function openAccountlessRequestFlow(deps: AccountlessLandingDeps): Accoun
       )
     },
   }
+}
+
+/** Tells the requester the payer paid by `method`, and keeps the claim on this device. */
+async function sayPaid(
+  {
+    page,
+    packet,
+    rollupAddress,
+    reports,
+    claims,
+  }: Pick<LandingDeps, "packet" | "rollupAddress"> & {
+    page: Pick<Page, "now">
+    reports: RequestReports
+    claims: Pick<PaidClaims, "save">
+  },
+  method: number,
+): Promise<Claim> {
+  const { requestId, requesterTag, networkId } = packet
+  // A Receive code names no network: it is the payer page's own, the rollup the tab verified.
+  const network = networkId || (await rollupAddress())
+  await reports.paidAnotherWay({ requestId, requesterTag, networkId: network }, method)
+  const at = page.now()
+  await bestEffort("unknown", claims.save({ requestId, method, at }))
+  return { method, at }
 }
 
 /** The paid page's line: who the payer paid, and how much. */

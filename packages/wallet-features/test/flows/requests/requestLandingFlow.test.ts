@@ -100,11 +100,12 @@ function signedIn({
   standing = false,
   status = "resolved" as RegistryTagResolution["status"],
   rollupAddress = async () => ROLLUP,
-  claims = createPaidClaims({ db: openDatabase(memoryBackend()) }) as Pick<PaidClaims, "get">,
+  claims = createPaidClaims({ db: openDatabase(memoryBackend()) }),
+  reports = { paidAnotherWay: async () => {} } as RequestReports,
 } = {}) {
   const handedOff: { to: string; state: SignedInHandOff }[] = []
   const flow = openSignedInRequestFlow(
-    { page: landingPage(status), packet, standing, rollupAddress, claims },
+    { page: landingPage(status), packet, standing, rollupAddress, claims, reports },
     () => ({
       navigate: (to, { state }) => void handedOff.push({ to, state }),
       link: "/request#fragment",
@@ -335,6 +336,25 @@ describe("a signed-in payer's landing", () => {
     await settle()
     expect(handedOff).toEqual([])
     expect(flow.state.get()).toEqual({ kind: "paid", claim: { method: 2, at: NOW } })
+  })
+
+  it("says the claim again on Remind from its paid page", async () => {
+    const claims = createPaidClaims({ db: openDatabase(memoryBackend()) })
+    const { requestId } = packetFor()
+    await claims.save({ requestId, method: 2, at: NOW - REMIND_AFTER_MS })
+    const methods: number[] = []
+    const { flow } = signedIn({
+      claims,
+      reports: { paidAnotherWay: async (_report, method) => void methods.push(method) },
+    })
+    flow.start(new AbortController().signal)
+    await settle()
+    flow.remind()
+    flow.remind()
+    await settle()
+    expect(methods).toEqual([2])
+    expect(flow.state.get()).toEqual({ kind: "paid", claim: { method: 2, at: NOW } })
+    expect(await claims.get(requestId)).toEqual({ requestId, method: 2, at: NOW })
   })
 
   it("hands a set amount that passes its checks to its pay sheet over Home", async () => {
