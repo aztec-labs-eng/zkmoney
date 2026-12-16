@@ -15,6 +15,7 @@ import type {
 
 /** The program constants that sit in a Vault's address preimage (design.md 2.3). */
 export interface CardVaultConstants {
+  token: AztecAddress
   pca: AztecAddress
   recordRegistry: AztecAddress
   cosignerRegistry: AztecAddress
@@ -32,6 +33,7 @@ export interface CardVaultHandle {
 
 /** The arguments of the Vault's `constructor`, in the order of its address preimage. */
 export const vaultConstructorArgs = (c: CardVaultConstants): unknown[] => [
+  c.token,
   c.pca,
   c.recordRegistry,
   c.cosignerRegistry,
@@ -50,6 +52,7 @@ export async function cardVaultHandle(
   const { publicKeys } = await deriveKeys(seed.secret)
   const instance = await getContractInstanceFromInstantiationParams(artifact, {
     constructorArgs: vaultConstructorArgs(constants),
+    constructorArtifact: "constructor",
     salt: seed.salt,
     publicKeys,
     deployer: AztecAddress.ZERO,

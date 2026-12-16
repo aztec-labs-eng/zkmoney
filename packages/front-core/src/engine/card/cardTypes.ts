@@ -4,18 +4,18 @@
  * provider books it.
  */
 
-/** Base units of the card token in one cent: the token has 18 decimals, a cent is 10^-2. */
-export const UNITS_PER_CENT = 10n ** 16n
-
 /** Settings the Card API gives the wallet at start (interfaces.md 5, GET /config). */
 export interface CardConfig {
+  /** The program's token. */
+  token: string
   pca: string
   recordRegistry: string
   cosignerRegistry: string
   vaultClassId: string
   /** Base units per UTC day that a Vault can pay out on records. */
   rateCap: bigint
-  token: string
+  /** The Card System's account, which the user's PXE registers as a note sender. */
+  cardSystem: string | undefined
   /** What a card can spend in 30 days, in base units. */
   programCeiling: bigint
   defaultCaps: { perTxn: bigint; perDay: bigint }
@@ -94,6 +94,15 @@ export interface VaultSummary {
   pendingCaps: PendingCaps | undefined
   /** What the Vault owes the program after a debit it could not pay. */
   shortfall: bigint
+  /** An independent withdrawal the user requested. */
+  exit: ExitRequest | undefined
+}
+
+export interface ExitRequest {
+  amount: bigint
+  /** Unix seconds when the payout opens. */
+  payoutAt: number
+  paidOut: bigint
 }
 
 export type TxnStatus = "pending" | "settled" | "declined" | "reversed" | "refunded"
@@ -117,19 +126,32 @@ export interface CardTransaction {
   duringLock: boolean
 }
 
+/** The co-signer's signature, and the registry slot of its key. */
 export interface WithdrawCosign {
   amount: bigint
   nonce: bigint
   expiry: bigint
+  keySlot: number
   sig: Uint8Array
 }
 
 export interface AddCardCosign {
   cardHash: bigint
-  retire: bigint
   nonce: bigint
   expiry: bigint
+  keySlot: number
   sig: Uint8Array
+}
+
+/** One card event for the bell. */
+export interface CardNotice {
+  id: string
+  /** Unix seconds. */
+  at: number
+  kind: string
+  cardId: string | undefined
+  /** The text arguments the wallet fills its words with. */
+  data: Readonly<Record<string, string>>
 }
 
 export interface Shortfall {

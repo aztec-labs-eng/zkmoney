@@ -52,8 +52,8 @@ export interface CardSessionDeps {
   fetch: typeof fetch
   /** Milliseconds since the epoch. */
   now(): number
-  /** The account's address. */
-  account: string
+  /** The account's address, read at each call: it is known once the account unlocks. */
+  account(): string
   /** The account secret, or undefined while the wallet is locked. */
   secretKey(): Promise<Uint8Array | undefined>
   passkey(): Promise<PasskeySigner | undefined>
@@ -206,7 +206,7 @@ export function openCardSession(deps: CardSessionDeps): CardSession {
       const nonce = deps.random(16)
       const authPubKey = cardAuthPublicKey(sk)
       const challenge = bindDigest({
-        account: deps.account,
+        account: deps.account(),
         authPubKey,
         serverSalt: salt.salt,
         nonce,
@@ -216,7 +216,7 @@ export function openCardSession(deps: CardSessionDeps): CardSession {
         passkey.sign(challenge, signal),
       ])
       await unsigned().bind({
-        account: deps.account,
+        account: deps.account(),
         authPubKey,
         epoch: salt.epoch,
         nonce: bytesToHex(nonce),

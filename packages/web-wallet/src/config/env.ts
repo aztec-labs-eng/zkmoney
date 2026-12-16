@@ -121,6 +121,8 @@ export type WebWalletConfig = {
    * outright.
    */
   accountServiceTestMode: boolean
+  /** `VITE_CARD_API_URL`: the Card API the card tab calls; absent, the card tab says it is not available. */
+  cardApiUrl?: string
   /**
    * Base URL of the enclave fleet that co-signs every token's operations; `/rpc` is appended. Empty
    * means "use each deployment's manifest enclaveUrl verbatim".
@@ -332,6 +334,7 @@ export function loadConfig(
     // 5060 port (SIP, restricted).
     accountServiceUrl: "/svc/account",
     accountServiceTestMode: resolveAccountServiceTestMode(env, network),
+    cardApiUrl: env.VITE_CARD_API_URL || undefined,
     enclaveUrl: defaultEnclaveUrl(env, network),
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",
     predicate: resolvePredicateConfig(env, network),

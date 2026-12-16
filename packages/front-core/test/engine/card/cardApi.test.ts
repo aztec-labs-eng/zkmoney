@@ -37,7 +37,7 @@ const api = (answer: Parameters<typeof fakeFetch>[0], key: Uint8Array | "none" =
     seen: f.seen,
     api: createCardApi({
       baseUrl: "https://card.test/",
-      account: ACCOUNT,
+      account: () => ACCOUNT,
       fetch: f.fetch,
       now: () => 1_700_000_000_000,
       authKey: async () => (key === "none" ? undefined : key),
@@ -113,7 +113,7 @@ describe("card API errors", () => {
   it("turns a transport failure into card.apiFailed", async () => {
     const client = createCardApi({
       baseUrl: "https://card.test",
-      account: ACCOUNT,
+      account: () => ACCOUNT,
       fetch: (async () => {
         throw new TypeError("offline")
       }) as typeof fetch,

@@ -14,6 +14,7 @@ import type {
   AuthSalt,
   CardApplication,
   CardConfig,
+  CardNotice,
   CardRow,
   CardTransaction,
   PendingCaps,
@@ -30,7 +31,7 @@ type Json = Record<string, unknown>
 export interface CardApiDeps {
   baseUrl: string
   /** The account address, as the Card System knows it. */
-  account: string
+  account(): string
   fetch: typeof fetch
   /** Milliseconds since the epoch. */
   now(): number
@@ -97,6 +98,7 @@ export function parseConfig(v: unknown): CardConfig {
     vaultClassId: text(j.vaultClassId),
     rateCap: big(j.rateCap),
     token: text(j.token),
+    cardSystem: opt(j.cardSystem, text),
     programCeiling: big(j.programCeiling),
     defaultCaps: { perTxn: big(caps.perTxn), perDay: big(caps.perDay) },
   }
@@ -148,6 +150,10 @@ export function parseSummary(v: unknown): VaultSummary {
     caps: { perTxn: big(caps.perTxn), perDay: big(caps.perDay) },
     pendingCaps,
     shortfall: big(j.shortfall),
+    exit: opt(j.exit, (e) => {
+      const x = obj(e)
+      return { amount: big(x.amount), payoutAt: num(x.payoutAt), paidOut: big(x.paidOut) }
+    }),
   }
 }
 
@@ -174,6 +180,9 @@ export function parseTransaction(v: unknown): CardTransaction {
   }
 }
 
+/** The co-signer's key sits in registry slot 1 unless the answer says another. */
+const COSIGNER_SLOT = 1
+
 /** Reads a withdraw co-signature. */
 export function parseWithdrawCosign(v: unknown): WithdrawCosign {
   const j = obj(v)
@@ -181,6 +190,7 @@ export function parseWithdrawCosign(v: unknown): WithdrawCosign {
     amount: big(j.amount),
     nonce: big(j.nonce),
     expiry: big(j.expiry),
+    keySlot: num(j.keySlot, COSIGNER_SLOT),
     sig: unhex(text(j.sig)),
   }
 }
@@ -190,9 +200,9 @@ export function parseAddCardCosign(v: unknown): AddCardCosign {
   const j = obj(v)
   return {
     cardHash: typeof j.cardHash === "string" ? hexToBigint(j.cardHash) : 0n,
-    retire: typeof j.retire === "string" ? hexToBigint(j.retire) : 0n,
     nonce: big(j.nonce),
     expiry: big(j.expiry),
+    keySlot: num(j.keySlot, COSIGNER_SLOT),
     sig: unhex(text(j.sig)),
   }
 }
@@ -219,6 +229,21 @@ export function parseShortfall(v: unknown): Shortfall {
   }
 }
 
+/** Reads one event of GET /notifications. */
+export function parseNotice(v: unknown): CardNotice {
+  const j = obj(v)
+  const data: Record<string, string> = {}
+  for (const [k, value] of Object.entries(obj(j.data)))
+    if (typeof value === "string" || typeof value === "number") data[k] = String(value)
+  return {
+    id: text(j.id),
+    at: num(j.at),
+    kind: text(j.kind),
+    cardId: opt(j.cardId, text),
+    data,
+  }
+}
+
 const APPLICATION: readonly ApplicationStatus[] = ["pending", "approved", "declined", "issued"]
 
 /** Reads GET /applications. A 404 reads as no application. */
@@ -238,9 +263,13 @@ export interface CardApi {
   config(): Promise<CardConfig>
   application(): Promise<CardApplication>
   apply(request: ApplicationRequest, correct?: boolean): Promise<void>
+  /** Changes the phone and email the provider holds; the Card System stores neither. */
+  updateContact(contact: { phone: string; email: string }): Promise<void>
+  /** Card events since a unix time, for the bell. */
+  notifications(since: number): Promise<readonly CardNotice[]>
   announceVault(vault: string, index: number): Promise<void>
   issue(vault: string): Promise<CardRow>
-  cosignAddCard(cardId: string, vault: string, retireCardHash?: bigint): Promise<AddCardCosign>
+  cosignAddCard(cardId: string, vault: string): Promise<AddCardCosign>
   registerVault(
     vault: string,
     request: { vaultSecret: string; instance: unknown; keep: boolean },
@@ -286,7 +315,7 @@ export function createCardApi(deps: CardApiDeps): CardApi {
       if (!key) throw new WalletError("card.unbound", "no card auth key")
       const ts = Math.floor(deps.now() / 1000)
       headers["x-card-auth"] = cardAuthHeader(key, {
-        account: deps.account,
+        account: deps.account(),
         method,
         path,
         body,
@@ -318,7 +347,7 @@ export function createCardApi(deps: CardApiDeps): CardApi {
       await call("GET", "/health", { signed: false })
     },
     async salt() {
-      const j = obj(await call("GET", `/auth/salt?account=${enc(deps.account)}`, { signed: false }))
+      const j = obj(await call("GET", `/auth/salt?account=${enc(deps.account())}`, { signed: false }))
       return { salt: unhex(text(j.salt)), epoch: num(j.epoch) }
     },
     async bind(request) {
@@ -339,18 +368,21 @@ export function createCardApi(deps: CardApiDeps): CardApi {
     async apply(request, correct = false) {
       await call(correct ? "PUT" : "POST", "/applications", { body: request })
     },
+    async updateContact(contact) {
+      await call("PUT", "/applications/contact", { body: contact })
+    },
+    async notifications(since) {
+      const j = await get(`/notifications?since=${since}`)
+      return list(Array.isArray(j) ? j : obj(j).items).map(parseNotice)
+    },
     async announceVault(vault, index) {
       await post("/vaults", { vault, index })
     },
     async issue(vault) {
       return parseCard(obj(await post("/cards/issue", { vault })).card)
     },
-    async cosignAddCard(cardId, vault, retireCardHash) {
-      const body =
-        retireCardHash === undefined
-          ? { vault }
-          : { vault, retireCardHash: `0x${retireCardHash.toString(16)}` }
-      return parseAddCardCosign(await post(`/cards/${enc(cardId)}/cosign-add`, body))
+    async cosignAddCard(cardId, vault) {
+      return parseAddCardCosign(await post(`/cards/${enc(cardId)}/cosign-add`, { vault }))
     },
     async registerVault(vault, request) {
       await post(`/vaults/${enc(vault)}/register`, request)

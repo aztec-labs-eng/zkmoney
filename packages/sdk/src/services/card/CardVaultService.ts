@@ -46,6 +46,12 @@ export interface CardVaultSetup {
   perDay: bigint
 }
 
+/** A sent call: its hash once the node takes it, and its receipt once it is mined. */
+export interface CardVaultSend {
+  txHash: Promise<string>
+  txPromise: Promise<{ txHash: string; receipt: TxReceipt }>
+}
+
 type VaultOptions = MethodOptions<{
   resolveSpendMetadata?: SpendMetadataResolver
   resolveDepositSpendMetadata?: DepositSpendMetadataResolver
@@ -113,14 +119,13 @@ export class CardVaultService extends ServiceBase {
     vault: CardVaultHandle,
     interaction: ContractFunctionInteraction,
     options?: VaultOptions,
-  ): Promise<{ txHash: string; receipt: TxReceipt }> {
+  ): Promise<CardVaultSend> {
     const sendOptions = await this.sendOptions(vault, options)
-    const { txPromise } = this.sendAndWait(
+    return this.sendAndWait(
       async () => ({ interaction }),
       ({ txHash, receipt }) => ({ txHash, receipt }),
       { ...options, sendOptions },
     )
-    return txPromise
   }
 
   /**
@@ -132,7 +137,7 @@ export class CardVaultService extends ServiceBase {
     operations: Operation[],
     unsigned: ContractFunctionInteraction[],
     options?: VaultOptions,
-  ): Promise<{ txHash: string; receipt: TxReceipt }> {
+  ): Promise<CardVaultSend> {
     const sendOptions = await this.sendOptions(vault, options)
     const user = this.user.getAddress()
     const paymentMethod = await resolveFeePaymentMethod(options, undefined, this.wallet, user)
@@ -141,7 +146,7 @@ export class CardVaultService extends ServiceBase {
       requireSpendMetadataResolver(options ?? {}, "CardVaultService"),
     )
     const tokenContract = await this.tokens.getTokenContract()
-    const { txPromise } = this.sendAndWait(
+    return this.sendAndWait(
       async () => {
         const { batchCall, sendOpts } = await buildTeeOperation(
           {
@@ -171,7 +176,6 @@ export class CardVaultService extends ServiceBase {
       ({ txHash, receipt }) => ({ txHash, receipt }),
       { ...options, sendOptions },
     )
-    return txPromise
   }
 
   private transferToVault(vault: CardVaultHandle, amount: bigint): Operation {
@@ -199,7 +203,7 @@ export class CardVaultService extends ServiceBase {
       this.wallet,
       this.artifact,
       vaultConstructorArgs(this.constants),
-      undefined,
+      "constructor",
       {
         salt: vault.instance.salt,
         universalDeploy: true,
@@ -233,17 +237,17 @@ export class CardVaultService extends ServiceBase {
     return this.plain(vault, this.contract(vault).methods.set_cardholder!(next), options)
   }
 
-  /** Adds a card, and retires another, on the Card System's co-signature. */
+  /** Adds a card on the Card System's co-signature. */
   addCardCosigned(
     vault: CardVaultHandle,
-    cosign: { cardHash: bigint; retire: bigint; nonce: bigint; expiry: bigint; sig: Uint8Array },
+    cosign: { cardHash: bigint; nonce: bigint; expiry: bigint; keySlot: number; sig: Uint8Array },
     options?: VaultOptions,
   ) {
     const call = this.contract(vault).methods.add_card_cosigned!(
       cosign.cardHash,
-      cosign.retire,
       cosign.nonce,
       cosign.expiry,
+      cosign.keySlot,
       bytes(cosign.sig),
     )
     return this.plain(vault, call, options)
@@ -254,16 +258,17 @@ export class CardVaultService extends ServiceBase {
     return this.plain(vault, this.contract(vault).methods.request_exit!(amount), options)
   }
 
-  /** A fast withdrawal on the Card System's co-signature. */
+  /** A fast withdrawal on the Card System's co-signature. One call moves at most one token note. */
   withdraw(
     vault: CardVaultHandle,
-    cosign: { amount: bigint; nonce: bigint; expiry: bigint; sig: Uint8Array },
+    cosign: { amount: bigint; nonce: bigint; expiry: bigint; keySlot: number; sig: Uint8Array },
     options?: VaultOptions,
   ) {
     const call = this.contract(vault).methods.withdraw!(
       cosign.amount,
       cosign.nonce,
       cosign.expiry,
+      cosign.keySlot,
       bytes(cosign.sig),
     )
     return this.tee(vault, [{ kind: "outerCall", interaction: call }], [], options)
@@ -275,30 +280,100 @@ export class CardVaultService extends ServiceBase {
     return this.tee(vault, [{ kind: "outerCall", interaction: call }], [], options)
   }
 
-  /** Repays a shortfall: puts `deposit` into the Vault, then pays the record's debit. */
+  /**
+   * Repays a shortfall once its 35 days are over: puts `deposit` into the Vault, then pays the
+   * record's debit, at most `limit`.
+   */
   repay(
     vault: CardVaultHandle,
     record: VaultRecordArgs,
-    amount: bigint,
+    limit: bigint,
     deposit: bigint,
     options?: VaultOptions,
   ) {
     const call = this.contract(vault).methods.repay!(
-      {
-        version: 1,
-        card: record.card,
-        txn: record.txn,
-        auth_time: record.authTime,
-        debited: record.debited,
-        credited: record.credited,
-        issued_at: record.issuedAt,
-      },
+      recordArg(record),
       bytes(record.sig),
       record.keySlot,
-      amount,
+      limit,
     )
     const operations: Operation[] = [{ kind: "outerCall", interaction: call }]
     if (deposit > 0n) operations.unshift(this.transferToVault(vault, deposit))
     return this.tee(vault, operations, [], options)
   }
+
+  /** The most one token note can hold: a transfer or withdrawal moves at most this. */
+  async maxNoteAmount(): Promise<bigint | undefined> {
+    const source = this.wallet.tokenImmutables
+    if (!source) return undefined
+    return (await source(this.tokens.tokenAddress)).maxNoteAmount
+  }
+
+  /** The Vault's cardholder state, read from its private notes. */
+  async readCardholder(vault: CardVaultHandle): Promise<CardholderView> {
+    const raw = await this.view(vault, "view_cardholder")
+    return {
+      current: String(field(raw, "current")),
+      next: optionalAddress(field(raw, "next")),
+      nextFrom: toBigint(field(raw, "next_from")),
+    }
+  }
+
+  /** The Vault's independent withdrawal request, if any. */
+  async readExit(vault: CardVaultHandle): Promise<ExitView | undefined> {
+    const raw = await this.view(vault, "view_exit")
+    const amount = toBigint(field(raw, "amount"))
+    if (amount === 0n) return undefined
+    return {
+      amount,
+      recordedAt: toBigint(field(raw, "recorded_at")),
+      payoutAt: toBigint(field(raw, "payout_at")),
+      paidOut: toBigint(field(raw, "paid_out")),
+    }
+  }
+
+  private async view(vault: CardVaultHandle, name: "view_cardholder" | "view_exit"): Promise<unknown> {
+    const { result } = await this.contract(vault).methods[name]!().simulate({
+      from: this.user.getAddress(),
+      additionalScopes: [vault.address],
+    })
+    return result
+  }
 }
+
+/** The cardholder of a Vault, and a change that waits for its delay. */
+export interface CardholderView {
+  current: string
+  next: string | undefined
+  /** Unix seconds when `next` applies; 0 when none is pending. */
+  nextFrom: bigint
+}
+
+export interface ExitView {
+  amount: bigint
+  recordedAt: bigint
+  payoutAt: bigint
+  paidOut: bigint
+}
+
+const field = (value: unknown, name: string): unknown =>
+  typeof value === "object" && value !== null ? (value as Record<string, unknown>)[name] : undefined
+
+const toBigint = (value: unknown): bigint =>
+  typeof value === "bigint" ? value : value === undefined ? 0n : BigInt(String(value))
+
+const optionalAddress = (value: unknown): string | undefined => {
+  const text = value === undefined ? "" : String(value)
+  return /^0x0*$/.test(text) || text === "" ? undefined : text
+}
+
+/** The Noir `Record` struct as call arguments. */
+const recordArg = (r: VaultRecordArgs) => ({
+  version: 1,
+  card: r.card,
+  txn: r.txn,
+  auth_time: r.authTime,
+  debited: r.debited,
+  credited: r.credited,
+  issued_at: r.issuedAt,
+})

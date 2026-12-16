@@ -7,10 +7,10 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { poseidon2Hash } from "@aztec-labs/foundation/crypto/poseidon"
 
-/** ASCII "VAUS": the domain of a Vault's secret. */
-export const DOMAIN_VAULT_SECRET = 0x56415553n
-/** ASCII "VAUL": the domain of a Vault's salt. */
-export const DOMAIN_VAULT_SALT = 0x5641554cn
+/** ASCII "vault-secret": the domain of a Vault's secret, as `card-contracts` fixes it. */
+export const DOMAIN_VAULT_SECRET = 0x7661756c742d736563726574n
+/** ASCII "vault-salt": the domain of a Vault's salt. */
+export const DOMAIN_VAULT_SALT = 0x7661756c742d73616c74n
 
 export interface VaultSeed {
   index: number
