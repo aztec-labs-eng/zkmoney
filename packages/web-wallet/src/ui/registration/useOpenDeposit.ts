@@ -1,12 +1,9 @@
 import { useCallback } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { selectDepositRoute } from "@obsidion/wallet-features/flows/registration/owedRegistration"
-import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
-import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
-import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
+import { useActionVerdict } from "@obsidion/wallet-features/flows/useActionGate"
 import { useSession } from "../../session/session"
 import { useDemoMode } from "../../dev/demoFlag"
-import { useScreenFlow } from "../parts/useScreenFlow"
 
 /**
  * Router state that opens Add money over the page that holds it; the shell draws it. `pushed`
@@ -34,38 +31,32 @@ export function withoutAddMoney(state: unknown): Record<string, unknown> | null 
 }
 
 /**
- * Opens the deposit where `selectDepositRoute` sends it, once the deposit's guard lets it: Home's
- * deposit sheet, the pending step that resolves an owed registration, or Add money over the
- * current page, which keeps the page's router state and hash. The deposit page alone takes
- * `state`, so a call with `state` opens the page.
+ * Opens the deposit where `selectDepositRoute` sends it: Home's deposit sheet, the pending step
+ * that resolves an owed registration, or Add money over the current page, which keeps the page's
+ * router state and hash. A deposit its gate does not let through yet opens the deposit page, whose
+ * gate shows what it waits on. The deposit page alone takes `state`, so a call with `state` opens
+ * the page.
  */
 export function useOpenDeposit(): (options?: { replace?: boolean; state?: unknown }) => void {
   const session = useSession()
   const navigate = useNavigate()
   const location = useLocation()
-  const guard = useScreenFlow(
-    {
-      state: useActionState(session, useDemoMode().active()),
-      page: session.page,
-      openMigrationDialog,
-    },
-    openActionGuard,
-  ).press
+  const verdict = useActionVerdict(session, "deposit", useDemoMode().active())
   return useCallback(
-    ({ replace = false, state }: { replace?: boolean; state?: unknown } = {}) =>
-      guard("deposit", () => {
-        const to = selectDepositRoute(session.owedRegistration.get())
-        if (to === "/") session.page.depositSheet.set(true)
-        if (to === "/deposit" && state === undefined) {
-          const { pathname, search, hash } = location
-          return navigate(
-            { pathname, search, hash },
-            { replace, state: withAddMoney(location.state, replace) },
-          )
-        }
-        navigate(to, { replace, state: to === "/deposit" ? state : undefined })
-      }),
-    [guard, session, navigate, location],
+    ({ replace = false, state }: { replace?: boolean; state?: unknown } = {}) => {
+      if (verdict !== "open") return navigate("/deposit", { replace, state })
+      const to = selectDepositRoute(session.owedRegistration.get())
+      if (to === "/") session.page.depositSheet.set(true)
+      if (to === "/deposit" && state === undefined) {
+        const { pathname, search, hash } = location
+        return navigate(
+          { pathname, search, hash },
+          { replace, state: withAddMoney(location.state, replace) },
+        )
+      }
+      navigate(to, { replace, state: to === "/deposit" ? state : undefined })
+    },
+    [verdict, session, navigate, location],
   )
 }
 

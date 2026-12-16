@@ -331,12 +331,12 @@ describe("DepositScreen — claiming gate", () => {
       ),
     )
 
-  it("opens no deposit while the account's upgrade lock is unread", async () => {
+  it("sends a deposit to the gated deposit page while the account's upgrade lock is unread", async () => {
     await seedPendingClaim({ l1ChainId: defaultConfig.l1ChainId })
     await renderOpener()
     navigate.mockClear()
     await act(async () => byId("open-deposit")!.click())
-    expect(navigate).not.toHaveBeenCalled()
+    expect(navigate).toHaveBeenCalledWith("/deposit", { replace: false, state: undefined })
     expect(openedTestSession()!.page.depositSheet.get()).toBe(false)
   })
 
