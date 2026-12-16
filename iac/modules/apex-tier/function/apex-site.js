@@ -11,6 +11,8 @@ const PAY_PAGE = /^\/pay\/[A-Za-z0-9_-]+$/;
 const FOLDER_PAGES = {
   '/welcome-back': '/welcome-back/index.html',
   '/welcome-back/': '/welcome-back/index.html',
+  '/waitlist': '/waitlist/index.html',
+  '/waitlist/': '/waitlist/index.html',
   '/mobile-app': '/mobile-app/index.html',
   '/mobile-app/': '/mobile-app/index.html',
   '/card': '/card/index.html',

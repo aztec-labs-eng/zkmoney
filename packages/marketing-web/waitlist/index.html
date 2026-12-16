@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#141414" />
+    <meta name="color-scheme" content="dark" />
+    <title>{{waitlist.general.title}}</title>
+    <meta name="description" content="{{waitlist.general.lede}}" />
+    <link rel="canonical" href="https://zk.money/waitlist/" />
+    <link rel="icon" type="image/png" sizes="180x180" href="/favicon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <meta property="og:site_name" content="zk.money" />
+    <meta property="og:title" content="{{waitlist.general.title}}" />
+    <meta property="og:description" content="{{waitlist.general.lede}}" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://zk.money/waitlist/" />
+    <meta property="og:image" content="https://zk.money/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="{{meta.imageAlt}}" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="{{waitlist.general.title}}" />
+    <meta name="twitter:description" content="{{waitlist.general.lede}}" />
+    <meta name="twitter:image" content="https://zk.money/og.png" />
+    <link rel="preload" as="font" type="font/ttf" href="/fonts/Sen-VariableFont.ttf" crossorigin />
+    <link rel="stylesheet" href="/src/waitlist/waitlist.css" />
+  </head>
+  <body class="wl" data-waitlist="general">
+    <header class="wl-top">
+      <a class="wl-brand" href="/" aria-label="{{waitlist.home}}">
+        <img src="/home/app-icon.webp" alt="" aria-hidden="true" width="44" height="44" />
+        <span>zk.money</span>
+      </a>
+      <a class="wl-top__back" href="/">{{waitlist.back}}</a>
+    </header>
+
+    <main class="wl-main">
+      <div class="wl-main__copy">
+        <div class="wl-pitch" data-pitch>
+          <p class="wl-general__eyebrow">{{waitlist.general.eyebrow}}</p>
+          <h1 class="wl-pitch__title">
+            {{waitlist.general.headline}} <br />{{waitlist.general.headlineEnd}}
+          </h1>
+          <p class="wl-pitch__lede">{{waitlist.general.lede}}</p>
+          <form class="wl-form wl-form--stack" data-form novalidate>
+            <fieldset class="wl-interests" data-interests aria-describedby="wl-interests-error" aria-errormessage="wl-interests-error">
+              <legend class="wl-interests__legend">
+                {{waitlist.general.interestsLabel}}
+                <em>{{waitlist.general.interestsHint}}</em>
+              </legend>
+              <div class="wl-options">
+                <div class="wl-option" data-interest-option="app">
+                  <label class="wl-option__row">
+                    <input type="checkbox" value="app" />
+                    <span class="wl-option__tile">
+                      <svg width="22" height="22" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M176,16H80A24,24,0,0,0,56,40V216a24,24,0,0,0,24,24h96a24,24,0,0,0,24-24V40A24,24,0,0,0,176,16ZM72,64H184V192H72Zm8-32h96a8,8,0,0,1,8,8v8H72V40A8,8,0,0,1,80,32Zm96,192H80a8,8,0,0,1-8-8v-8H184v8A8,8,0,0,1,176,224Z" /></svg>
+                    </span>
+                    <span class="wl-option__text">
+                      <strong>{{waitlist.general.interests.app}}</strong>
+                      <span>{{waitlist.general.options.app}}</span>
+                    </span>
+                    <span class="wl-option__box">
+                      <svg width="14" height="14" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M232.49,80.49l-128,128a12,12,0,0,1-17,0l-56-56a12,12,0,1,1,17-17L96,183,215.51,63.51a12,12,0,0,1,17,17Z" /></svg>
+                    </span>
+                  </label>
+                  <div class="wl-follow" data-follow="phone" inert>
+                    <div><div class="wl-follow__body">
+                      <fieldset class="wl-followup" data-follow-field="phone">
+                        <legend>{{waitlist.general.follow.phone}}</legend>
+                        <div class="wl-chips">
+                          <label class="wl-chip"><input type="radio" data-name="phone" value="iphone" /><span>{{waitlist.general.follow.phones.iphone}}</span></label>
+                          <label class="wl-chip"><input type="radio" data-name="phone" value="android" /><span>{{waitlist.general.follow.phones.android}}</span></label>
+                        </div>
+                        <p class="wl-form__error" data-error="phone"></p>
+                      </fieldset>
+                    </div></div>
+                  </div>
+                </div>
+                <div class="wl-option" data-interest-option="card">
+                  <label class="wl-option__row">
+                    <input type="checkbox" value="card" />
+                    <span class="wl-option__tile">
+                      <svg width="22" height="22" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M224,48H32A16,16,0,0,0,16,64V192a16,16,0,0,0,16,16H224a16,16,0,0,0,16-16V64A16,16,0,0,0,224,48Zm0,16V88H32V64Zm0,128H32V104H224v88Zm-16-24a8,8,0,0,1-8,8H168a8,8,0,0,1,0-16h32A8,8,0,0,1,208,168Zm-64,0a8,8,0,0,1-8,8H120a8,8,0,0,1,0-16h16A8,8,0,0,1,144,168Z" /></svg>
+                    </span>
+                    <span class="wl-option__text">
+                      <strong>{{waitlist.general.interests.card}}</strong>
+                      <span>{{waitlist.general.options.card}}</span>
+                    </span>
+                    <span class="wl-option__box">
+                      <svg width="14" height="14" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M232.49,80.49l-128,128a12,12,0,0,1-17,0l-56-56a12,12,0,1,1,17-17L96,183,215.51,63.51a12,12,0,0,1,17,17Z" /></svg>
+                    </span>
+                  </label>
+                  <div class="wl-follow" data-follow="region" inert>
+                    <div><div class="wl-follow__body">
+                      <div class="wl-followup">
+                        <label for="wl-general-region">{{waitlist.general.follow.region}} <em>{{waitlist.general.follow.regionHint}}</em></label>
+                        <div class="wl-select">
+                          <select class="wl-input" id="wl-general-region" data-general-region>
+                            <option value="">{{waitlist.card.regionPlaceholder}}</option>
+                            <option value="east-asia-pacific">{{waitlist.card.regions.eastAsiaPacific}}</option>
+                            <option value="europe-central-asia">{{waitlist.card.regions.europeCentralAsia}}</option>
+                            <option value="latin-america">{{waitlist.card.regions.latinAmerica}}</option>
+                            <option value="middle-east-north-africa">{{waitlist.card.regions.middleEast}}</option>
+                            <option value="north-america">{{waitlist.card.regions.northAmerica}}</option>
+                            <option value="south-asia">{{waitlist.card.regions.southAsia}}</option>
+                            <option value="sub-saharan-africa">{{waitlist.card.regions.subSaharanAfrica}}</option>
+                          </select>
+                          <svg width="18" height="18" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80a8,8,0,0,1,11.32-11.32L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z" /></svg>
+                        </div>
+                        <p class="wl-form__error" data-error="region"></p>
+                      </div>
+                    </div></div>
+                  </div>
+                </div>
+                <div class="wl-option" data-interest-option="beta">
+                  <label class="wl-option__row">
+                    <input type="checkbox" value="beta" />
+                    <span class="wl-option__tile">
+                      <svg width="22" height="22" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M197.58,129.06,146,110l-19-51.62a15.92,15.92,0,0,0-29.88,0L78,110l-51.62,19a15.92,15.92,0,0,0,0,29.88L78,178l19,51.62a15.92,15.92,0,0,0,29.88,0L146,178l51.62-19a15.92,15.92,0,0,0,0-29.88ZM137,164.22a8,8,0,0,0-4.74,4.74L112,223.85,91.78,169A8,8,0,0,0,87,164.22L32.15,144,87,123.78A8,8,0,0,0,91.78,119L112,64.15,132.22,119a8,8,0,0,0,4.74,4.74L191.85,144ZM144,40a8,8,0,0,1,8-8h16V16a8,8,0,0,1,16,0V32h16a8,8,0,0,1,0,16H184V64a8,8,0,0,1-16,0V48H152A8,8,0,0,1,144,40ZM248,88a8,8,0,0,1-8,8h-8v8a8,8,0,0,1-16,0V96h-8a8,8,0,0,1,0-16h8V72a8,8,0,0,1,16,0v8h8A8,8,0,0,1,248,88Z" /></svg>
+                    </span>
+                    <span class="wl-option__text">
+                      <strong>{{waitlist.general.interests.beta}}</strong>
+                      <span>{{waitlist.general.options.beta}}</span>
+                    </span>
+                    <span class="wl-option__box">
+                      <svg width="14" height="14" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M232.49,80.49l-128,128a12,12,0,0,1-17,0l-56-56a12,12,0,1,1,17-17L96,183,215.51,63.51a12,12,0,0,1,17,17Z" /></svg>
+                    </span>
+                  </label>
+                  <div class="wl-follow" data-follow="crypto" inert>
+                    <div><div class="wl-follow__body">
+                      <fieldset class="wl-followup" data-follow-field="crypto">
+                        <legend>{{waitlist.general.follow.crypto}}</legend>
+                        <div class="wl-chips">
+                          <label class="wl-chip"><input type="radio" data-name="crypto" value="wallet" /><span>{{waitlist.general.follow.cryptoOptions.wallet}}</span></label>
+                          <label class="wl-chip"><input type="radio" data-name="crypto" value="app" /><span>{{waitlist.general.follow.cryptoOptions.app}}</span></label>
+                          <label class="wl-chip"><input type="radio" data-name="crypto" value="new" /><span>{{waitlist.general.follow.cryptoOptions.new}}</span></label>
+                        </div>
+                        <p class="wl-form__error" data-error="crypto"></p>
+                      </fieldset>
+                    </div></div>
+                  </div>
+                </div>
+              </div>
+            </fieldset>
+            <p
+              class="wl-form__error"
+              id="wl-interests-error"
+              aria-live="polite"
+              data-error="interests"
+            ></p>
+            <div>
+              <label class="wl-email-label" for="wl-email">{{waitlist.emailLabel}}</label>
+              <input
+                class="wl-input"
+                id="wl-email"
+                type="email"
+                autocomplete="email"
+                autocapitalize="off"
+                spellcheck="false"
+                placeholder="{{waitlist.emailPlaceholder}}"
+                aria-describedby="wl-email-error"
+                required
+                data-email
+              />
+              <p
+                class="wl-form__error"
+                id="wl-email-error"
+                aria-live="polite"
+                data-error="email"
+              ></p>
+            </div>
+            <div>
+              <button class="btn btn--primary wl-form__submit" type="submit">
+                {{waitlist.general.join}}
+              </button>
+              <p class="wl-form__error" aria-live="polite" data-error="form"></p>
+            </div>
+          </form>
+        </div>
+
+        <section class="wl-joined" aria-labelledby="wl-joined-title" data-joined hidden>
+          <div class="wl-joined__head">
+            <span class="wl-joined__done" aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 256 256" fill="currentColor">
+                <path d="M232.49,80.49l-128,128a12,12,0,0,1-17,0l-56-56a12,12,0,1,1,17-17L96,183,215.51,63.51a12,12,0,0,1,17,17Z" />
+              </svg>
+            </span>
+            <h2 class="wl-joined__title" id="wl-joined-title" tabindex="-1" data-joined-title>
+              {{waitlist.general.joinedTitle}}
+            </h2>
+            <p class="wl-joined__body" aria-live="polite" data-joined-body>
+              {{waitlist.joinedBefore}}
+              <span class="wl-joined__email" data-joined-email></span> {{waitlist.general.joinedAfter}}
+            </p>
+          </div>
+          <div class="wl-joined__next">
+            <h3 class="wl-joined__label">{{waitlist.next}}</h3>
+            <ol class="wl-steps">
+              <li class="wl-step">
+                <p class="wl-step__title">{{waitlist.now}}</p>
+                <p class="wl-step__body">{{waitlist.general.nowBody}}</p>
+                <a class="btn btn--primary wl-step__cta" href="https://wallet.zk.money">
+                  {{waitlist.createAccount}}
+                </a>
+              </li>
+              <li class="wl-step">
+                <p class="wl-step__title">{{waitlist.general.laterTitle}}</p>
+                <p class="wl-step__body">{{waitlist.general.laterBody}}</p>
+              </li>
+            </ol>
+          </div>
+          <div class="wl-more">
+            <div class="wl-more__head">
+              <h3 class="wl-more__title">{{waitlist.more}}</h3>
+              <p class="wl-more__hint">{{waitlist.moreHint}}</p>
+            </div>
+            <div class="wl-more__links">
+              <a class="wl-more__link" href="/mobile-app/">
+                <svg width="18" height="18" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M176,16H80A24,24,0,0,0,56,40V216a24,24,0,0,0,24,24h96a24,24,0,0,0,24-24V40A24,24,0,0,0,176,16ZM72,64H184V192H72Zm8-32h96a8,8,0,0,1,8,8v8H72V40A8,8,0,0,1,80,32Zm96,192H80a8,8,0,0,1-8-8v-8H184v8A8,8,0,0,1,176,224Z" /></svg>
+                {{waitlist.joinApp}}
+              </a>
+              <a class="wl-more__link" href="/card/">
+                <svg width="18" height="18" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M224,48H32A16,16,0,0,0,16,64V192a16,16,0,0,0,16,16H224a16,16,0,0,0,16-16V64A16,16,0,0,0,224,48Zm0,16V88H32V64Zm0,128H32V104H224v88Zm-16-24a8,8,0,0,1-8,8H168a8,8,0,0,1,0-16h32A8,8,0,0,1,208,168Zm-64,0a8,8,0,0,1-8,8H120a8,8,0,0,1,0-16h16A8,8,0,0,1,144,168Z" /></svg>
+                {{waitlist.joinCard}}
+              </a>
+              <a class="wl-more__link" href="/beta/">
+                <svg width="18" height="18" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M197.58,129.06,146,110l-19-51.62a15.92,15.92,0,0,0-29.88,0L78,110l-51.62,19a15.92,15.92,0,0,0,0,29.88L78,178l19,51.62a15.92,15.92,0,0,0,29.88,0L146,178l51.62-19a15.92,15.92,0,0,0,0-29.88ZM137,164.22a8,8,0,0,0-4.74,4.74L112,223.85,91.78,169A8,8,0,0,0,87,164.22L32.15,144,87,123.78A8,8,0,0,0,91.78,119L112,64.15,132.22,119a8,8,0,0,0,4.74,4.74L191.85,144ZM144,40a8,8,0,0,1,8-8h16V16a8,8,0,0,1,16,0V32h16a8,8,0,0,1,0,16H184V64a8,8,0,0,1-16,0V48H152A8,8,0,0,1,144,40ZM248,88a8,8,0,0,1-8,8h-8v8a8,8,0,0,1-16,0V96h-8a8,8,0,0,1,0-16h8V72a8,8,0,0,1,16,0v8h8A8,8,0,0,1,248,88Z" /></svg>
+                {{waitlist.joinBeta}}
+              </a>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <aside class="wl-general__benefits" aria-label="{{waitlist.general.eyebrow}}">
+        <div>
+          <span class="wl-option__tile">
+            <svg width="22" height="22" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M224,71.1a8,8,0,0,1-10.78-3.42,94.13,94.13,0,0,0-33.46-36.91,8,8,0,1,1,8.54-13.54,111.46,111.46,0,0,1,39.12,43.09A8,8,0,0,1,224,71.1ZM35.71,72a8,8,0,0,0,7.1-4.32A94.13,94.13,0,0,1,76.27,30.77a8,8,0,1,0-8.54-13.54A111.46,111.46,0,0,0,28.61,60.32,8,8,0,0,0,35.71,72Zm186.1,103.94A16,16,0,0,1,208,200H167.2a40,40,0,0,1-78.4,0H48a16,16,0,0,1-13.79-24.06C43.22,160.39,48,138.28,48,112a80,80,0,0,1,160,0C208,138.27,212.78,160.38,221.81,175.94ZM150.62,200H105.38a24,24,0,0,0,45.24,0ZM208,184c-10.64-18.27-16-42.49-16-72a64,64,0,0,0-128,0c0,29.52-5.38,53.74-16,72Z" /></svg>
+          </span>
+          <div>
+            <strong>{{waitlist.general.benefits.first.title}}</strong>
+            <p>{{waitlist.general.benefits.first.body}}</p>
+          </div>
+        </div>
+        <div>
+          <span class="wl-option__tile">
+            <svg width="22" height="22" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M232,104a8,8,0,0,0,8-8V64a16,16,0,0,0-16-16H32A16,16,0,0,0,16,64V96a8,8,0,0,0,8,8,24,24,0,0,1,0,48,8,8,0,0,0-8,8v32a16,16,0,0,0,16,16H224a16,16,0,0,0,16-16V160a8,8,0,0,0-8-8,24,24,0,0,1,0-48ZM32,167.2a40,40,0,0,0,0-78.4V64H88V192H32Zm192,0V192H104V64H224V88.8a40,40,0,0,0,0,78.4Z" /></svg>
+          </span>
+          <div>
+            <strong>{{waitlist.general.benefits.invites.title}}</strong>
+            <p>{{waitlist.general.benefits.invites.body}}</p>
+          </div>
+        </div>
+        <div>
+          <span class="wl-option__tile">
+            <svg width="22" height="22" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M232.07,186.76a80,80,0,0,0-62.5-114.17A80,80,0,1,0,23.93,138.76l-7.27,24.71a16,16,0,0,0,19.87,19.87l24.71-7.27a80.39,80.39,0,0,0,25.18,7.35,80,80,0,0,0,108.34,40.65l24.71,7.27a16,16,0,0,0,19.87-19.86ZM62,159.5a8.28,8.28,0,0,0-2.26.32L32,168l8.17-27.76a8,8,0,0,0-.63-6,64,64,0,1,1,26.26,26.26A8,8,0,0,0,62,159.5Zm153.79,28.73L224,216l-27.76-8.17a8,8,0,0,0-6,.63,64.05,64.05,0,0,1-85.87-24.88A79.93,79.93,0,0,0,174.7,89.71a64,64,0,0,1,41.75,92.48A8,8,0,0,0,215.82,188.23Z" /></svg>
+          </span>
+          <div>
+            <strong>{{waitlist.general.benefits.shape.title}}</strong>
+            <p>{{waitlist.general.benefits.shape.body}}</p>
+          </div>
+        </div>
+      </aside>
+
+      <div class="wl-visual wl-visual--app" aria-hidden="true">
+        <div class="wl-visual__glow"></div>
+        <div class="wl-phone">
+          <img src="/home/app-screen.webp" alt="" aria-hidden="true" width="804" height="1750" />
+        </div>
+        <img
+          class="wl-art wl-art--icon"
+          src="/home/app-icon-float.webp"
+          alt=""
+          aria-hidden="true"
+          width="420"
+          height="444"
+        />
+      </div>
+    </main>
+
+    <footer class="wl-foot">
+      <p>
+        {{waitlist.general.finePrint}}
+        <a href="https://docs.zk.money/terms">{{waitlist.terms}}</a> {{waitlist.and}}
+        <a href="https://docs.zk.money/privacy-policy">{{waitlist.privacyPolicy}}</a>.
+      </p>
+    </footer>
+
+    <script type="module" src="/src/waitlist/main.ts"></script>
+  </body>
+</html>

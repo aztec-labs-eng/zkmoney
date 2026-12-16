@@ -11,6 +11,7 @@ import { mountWaitlist } from "../../src/waitlist/waitlist"
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
 
 const PAGES = [
+  { list: "general", folder: "waitlist" },
   { list: "app", folder: "mobile-app" },
   { list: "card", folder: "card" },
   { list: "beta", folder: "beta" },
@@ -68,10 +69,12 @@ describe.each(PAGES)("the $folder page", ({ list, folder }) => {
     }
   })
 
-  it("sends Create account to the wallet and offers the other two lists once joined", () => {
+  it("sends Create account to the wallet and offers the other lists once joined", () => {
     const joined = document.querySelector<HTMLElement>("[data-joined]")!
     const links = Array.from(joined.querySelectorAll("a"), (a) => a.getAttribute("href"))
-    const others = PAGES.filter((page) => page.list !== list).map((page) => `/${page.folder}/`)
+    const others = PAGES.filter(
+      (page) => page.list !== list && (list === "general" || page.list !== "general"),
+    ).map((page) => `/${page.folder}/`)
     expect(links).toEqual(["https://wallet.zk.money", ...others])
   })
 
@@ -90,9 +93,21 @@ describe.each(PAGES)("the $folder page", ({ list, folder }) => {
 
   it("labels every field and names none, so a submit without JavaScript sends nothing", () => {
     const controls = Array.from(document.querySelectorAll("input, select"))
-    expect(controls.length).toBe(list === "card" ? 2 : 1)
+    expect(controls.length).toBeGreaterThanOrEqual(list === "card" ? 2 : 1)
+    if (list === "general") {
+      const picks = document.querySelectorAll<HTMLInputElement>(
+        '[data-interests] input[type="checkbox"]',
+      )
+      expect(Array.from(picks, (input) => input.value)).toEqual(["app", "card", "beta"])
+      expect(document.querySelectorAll("[data-follow]").length).toBe(3)
+      expect(document.querySelector("form")!.hasAttribute("action")).toBe(false)
+      expect(document.querySelector("form")!.method).toBe("get")
+      expect(document.querySelector("[data-general-region]")).not.toBeNull()
+    }
     for (const control of controls) {
-      expect(document.querySelector(`label[for="${control.id}"]`), control.id).not.toBeNull()
+      if (control.id)
+        expect(document.querySelector(`label[for="${control.id}"]`), control.id).not.toBeNull()
+      else expect(control.closest("label"), control.outerHTML).not.toBeNull()
       expect(control.hasAttribute("name"), control.id).toBe(false)
     }
   })
@@ -161,6 +176,16 @@ describe("the form", () => {
         control.value = value
         control.dispatchEvent(new window.Event(control.tagName === "SELECT" ? "change" : "input"))
       },
+      follow: (interest: string) => {
+        const radio = document.querySelector<HTMLInputElement>(
+          `[data-interest-option="${interest}"] input[type="radio"]`,
+        )
+        if (radio) radio.checked = true
+        const select = document.querySelector<HTMLSelectElement>(
+          `[data-interest-option="${interest}"] select`,
+        )
+        if (select) select.value = "europe-central-asia"
+      },
       send: async () => {
         field<HTMLFormElement>("[data-form]").requestSubmit()
         await vi.runAllTimersAsync()
@@ -205,7 +230,68 @@ describe("the form", () => {
     expect(page.document.activeElement).toBe(page.region)
   })
 
+  it("needs at least one interest on the general list", async () => {
+    const page = mount({ folder: "waitlist" })
+    page.type(page.email, "maria@example.com")
+    await page.send()
+    expect(page.joined()).toBe(false)
+    expect(page.error("interests")).not.toBe("")
+    const box = page.document.querySelector<HTMLInputElement>('[data-interests] input')!
+    box.checked = true
+    box.dispatchEvent(new page.document.defaultView!.Event("change", { bubbles: true }))
+    expect(page.error("interests")).toBe("")
+    page.follow("app")
+    await page.send()
+    expect(page.signups).toEqual([
+      { list: "general", email: "maria@example.com", interests: ["app"], answers: { app: "iphone" } },
+    ])
+    expect(page.joined()).toBe(true)
+  })
+
+  it("asks only the selected interests' follow-up questions", async () => {
+    const page = mount({ folder: "waitlist" })
+    page.type(page.email, "maria@example.com")
+    for (const value of ["app", "card", "beta"]) {
+      const box = page.document.querySelector<HTMLInputElement>(
+        `[data-interest-option="${value}"] input[type="checkbox"]`,
+      )!
+      box.checked = true
+      box.dispatchEvent(new page.document.defaultView!.Event("change", { bubbles: true }))
+    }
+    await page.send()
+    expect(page.joined()).toBe(false)
+    for (const interest of ["app", "card", "beta"]) {
+      const error = page.document.querySelector(
+        `[data-interest-option="${interest}"] [data-error]`,
+      )?.textContent
+      expect(error, interest).not.toBe("")
+    }
+
+    page.follow("app")
+    page.follow("card")
+    page.follow("beta")
+    await page.send()
+    expect(page.signups).toEqual([
+      {
+        list: "general",
+        email: "maria@example.com",
+        interests: ["app", "card", "beta"],
+        answers: { app: "iphone", card: "europe-central-asia", beta: "wallet" },
+      },
+    ])
+    expect(page.joined()).toBe(true)
+  })
+
   it.each([
+    [
+      "waitlist",
+      {
+        list: "general",
+        email: "maria@example.com",
+        interests: ["app"],
+        answers: { app: "iphone" },
+      },
+    ],
     ["mobile-app", { list: "app", email: "maria@example.com" }],
     ["beta", { list: "beta", email: "maria@example.com" }],
     ["card", { list: "card", email: "maria@example.com", region: "europe-central-asia" }],
@@ -213,6 +299,14 @@ describe("the form", () => {
     const page = mount({ folder })
     page.type(page.email, "  maria@example.com ")
     if (page.region) page.type(page.region, "europe-central-asia")
+    const general = page.document.querySelector<HTMLInputElement>(
+      '[data-interests] input[value="app"]',
+    )
+    if (general) {
+      general.checked = true
+      general.dispatchEvent(new page.document.defaultView!.Event("change", { bubbles: true }))
+      page.follow("app")
+    }
     await page.send()
     expect(page.signups).toEqual([signup])
     expect(page.joined()).toBe(true)

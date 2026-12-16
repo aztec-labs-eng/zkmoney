@@ -103,7 +103,7 @@ test("serves the welcome-back page under its folder, its query kept", () => {
 })
 
 test("serves each waitlist page under its folder, its query kept", () => {
-  for (const page of ["mobile-app", "card", "beta"]) {
+  for (const page of ["waitlist", "mobile-app", "card", "beta"]) {
     for (const uri of [`/${page}`, `/${page}/`]) {
       const querystring = { utm_source: { value: "x" } }
       const request = context.handler({ request: { method: "GET", uri, querystring, headers: {} } })

@@ -28,7 +28,7 @@ export function faqPage(html: string) {
 }
 
 /** The pages search engines should index: the homepage and the waitlist pages. */
-const PAGES = ["/", "/mobile-app/", "/card/", "/beta/"]
+const PAGES = ["/", "/waitlist/", "/mobile-app/", "/card/", "/beta/"]
 
 export function sitemap(lastmod: string) {
   const urls = PAGES.map(

@@ -68,7 +68,7 @@ export const copy = {
     title: "A private wallet,",
     titleEnd: "in your pocket",
     lede: "The zk.money app for iPhone and Android is coming soon.",
-    join: "Join the waitlist",
+    join: "Join the list",
   },
   footer: {
     tagline: "Built on the Aztec Network.",
