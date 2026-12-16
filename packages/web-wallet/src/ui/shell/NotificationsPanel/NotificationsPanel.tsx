@@ -32,7 +32,10 @@ import { useClaimSources } from "@obsidion/wallet-features/flows/notifications/u
 import { useAssetUnits } from "@obsidion/wallet-features/flows/token/useAssetUnits"
 import { useLandingAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { useContactDirectory } from "../../../session/contacts"
-import { notificationLanding } from "@obsidion/wallet-features/flows/notifications/notificationLanding"
+import {
+  notificationDone,
+  notificationLanding,
+} from "@obsidion/wallet-features/flows/notifications/notificationLanding"
 import { notificationRoute } from "./notificationRoute"
 import styles from "./NotificationsPanel.module.css"
 import { savedTagName } from "@obsidion/wallet-features/contactName"
@@ -197,7 +200,7 @@ function EntryRow({
   // A contact's request names its requester, and an owed one is paid from its row.
   const share = entry.about.kind === "incomingRequest" ? entry.about.request : undefined
   const today = useStore(useSession().page.wallClock, localDay)
-  const landing = notificationLanding(entry, assets) !== undefined
+  const landing = notificationLanding(entry, assets)
   return (
     <NotificationRow
       icon={ICON[entry.icon] ?? "bell"}
@@ -216,8 +219,8 @@ function EntryRow({
       status={entry.pending ? "pending" : entry.read || share ? undefined : "unread"}
       statusLabel={entry.pending ? copy.panel.pending : copy.panel.unread}
       onOpen={() => onOpen(entry)}
-      chevron={landing}
-      done={!landing && !entry.pending && !share && ICON[entry.icon] === "check"}
+      chevron={landing !== undefined}
+      done={notificationDone(entry, landing)}
       action={
         share?.status === "pending" && (
           <button
