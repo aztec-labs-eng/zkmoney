@@ -486,6 +486,7 @@ describe("engine account", () => {
     ["keyAdd", { action: "start" }],
     ["keyAddCreate", { key: "phoneKey" }],
     ["keyAddSign", { step: "approve" }],
+    ["storeSubscribe", { id: "k", store: "keyAdd" }],
   ])("refuses %s in a page without the multi-passkey flow", async (method, params) => {
     const page = (open = running(holding(account()), undefined, undefined, undefined, undefined, {
       ...BROWSER,
