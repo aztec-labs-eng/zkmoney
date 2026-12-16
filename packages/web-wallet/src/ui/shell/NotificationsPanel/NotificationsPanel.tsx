@@ -128,11 +128,7 @@ export function NotificationsPanel({
         <span className={styles.notificationsTitle}>{copy.panel.title}</span>
         <span className={styles.notificationsHeadActions}>
           {unreadCount > 0 && (
-            <CountBadge
-              count={unreadCount}
-              tone="gradient"
-              text={fmt(copy.panel.new, { count: unreadCount })}
-            />
+            <CountBadge count={unreadCount} text={fmt(copy.panel.new, { count: unreadCount })} />
           )}
           {entries.some((e) => !e.pending) && (
             <button
@@ -201,6 +197,7 @@ function EntryRow({
   // A contact's request names its requester, and an owed one is paid from its row.
   const share = entry.about.kind === "incomingRequest" ? entry.about.request : undefined
   const today = useStore(useSession().page.wallClock, localDay)
+  const landing = notificationLanding(entry, assets) !== undefined
   return (
     <NotificationRow
       icon={ICON[entry.icon] ?? "bell"}
@@ -219,7 +216,8 @@ function EntryRow({
       status={entry.pending ? "pending" : entry.read || share ? undefined : "unread"}
       statusLabel={entry.pending ? copy.panel.pending : copy.panel.unread}
       onOpen={() => onOpen(entry)}
-      chevron={notificationLanding(entry, assets) !== undefined}
+      chevron={landing}
+      done={!landing && !entry.pending && !share && ICON[entry.icon] === "check"}
       action={
         share?.status === "pending" && (
           <button
