@@ -205,11 +205,14 @@ describe.runIf(env !== undefined)("card flow driven by the wallet code (local ne
         }
         throw new Error("the deposit never became available")
       })
-      // The wallet never sees the provider's card ID. The test reads it from the simulator (one card in this run).
+      // The wallet never sees the provider's card ID. The test finds it in the simulator by the card hash, which is the
+      // low 248 bits of sha256("sim:<provider card ID>").
       const simState = (await (await fetch(`${env.simUrl}/sim/state`)).json()) as {
         cards: { id: string }[]
       }
-      const providerCardId = simState.cards[0]!.id
+      const hashOf = (id: string) =>
+        BigInt(`0x${createHash("sha256").update(`sim:${id}`).digest("hex").slice(2)}`)
+      const providerCardId = simState.cards.find((c) => hashOf(c.id) === card.cardHash)!.id
       await step("a purchase is approved and settled; the wallet shows it", async () => {
         const p = await post(`${env.simUrl}/sim/purchase`, { cardId: providerCardId, amount: 2500 })
         expect(p.approved).toBe(true)
