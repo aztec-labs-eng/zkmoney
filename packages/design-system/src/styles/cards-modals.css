@@ -3616,7 +3616,7 @@
   border-radius: var(--radius-12);
   background: var(--surface-activity-row);
 }
-/* A row that is going: dimmed, then it folds toward its middle and its room closes, after 2s for a
+/* A row that is going: dimmed, then it folds toward its middle and its room closes, after 1.5s for a
    request just cancelled or at once. A first row's fold takes the next row's divider with it, so no
    line is left at the group's top. */
 .zkm-feed-row--leaving {
@@ -3625,13 +3625,13 @@
   interpolate-size: allow-keywords;
 }
 .zkm-feed-row--leaving-later {
-  animation: zkm-feed-row-leave 350ms ease-in 2s forwards;
+  animation: zkm-feed-row-leave 350ms ease-in 1.5s forwards;
 }
 .zkm-feed-row--leaving-now {
   animation: zkm-feed-row-leave 350ms ease-in forwards;
 }
 .zkm-row-group > .zkm-feed-row--leaving-later:first-child + * {
-  animation: zkm-feed-row-divider-leave 350ms ease-in 2s forwards;
+  animation: zkm-feed-row-divider-leave 350ms ease-in 1.5s forwards;
 }
 .zkm-row-group > .zkm-feed-row--leaving-now:first-child + * {
   animation: zkm-feed-row-divider-leave 350ms ease-in forwards;

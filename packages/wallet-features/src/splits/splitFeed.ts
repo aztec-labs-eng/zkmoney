@@ -61,8 +61,8 @@ export function withSplitEntries(
   return listed
 }
 
-/** How long a split whose cancel was just published keeps its folding row. */
-export const SPLIT_FOLD_MS = 1500
+/** How long a split whose cancel was just published keeps its row: the 0.35s it takes to fold. */
+export const SPLIT_FOLD_MS = 350
 
 /** Which cancelled splits a view saw publishing, and when each one's publish was seen sent. */
 export interface SplitCancelsSeen {

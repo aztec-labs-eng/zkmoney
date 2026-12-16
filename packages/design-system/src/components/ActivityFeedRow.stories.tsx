@@ -123,7 +123,7 @@ export const PaylinkActions: Story = {
   },
 }
 
-/** A request link just cancelled on Requests: dimmed, its buttons gone, folding away after 2s. */
+/** A request link just cancelled on Requests: dimmed, its buttons gone, folding away after 1.5s. */
 export const Leaving: Story = {
   args: {
     ...(PaylinkActions.args as Story["args"]),

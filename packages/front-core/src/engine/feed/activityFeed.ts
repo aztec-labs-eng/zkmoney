@@ -1274,8 +1274,8 @@ export function selectRequests(feed: Feed): { sent: FeedItem[]; received: FeedIt
   }
 }
 
-/** How long a cancelled request's row stays on Requests: dimmed for 2s, then folded away. */
-export const CANCELLED_ROW_MS = 3_000
+/** How long a cancelled request's row stays on Requests: dimmed for 1.5s, then 0.35s to fold. */
+export const CANCELLED_ROW_MS = 1_850
 
 /**
  * Requests' rows: `selectRequests`'s boxes, with each request cancelled less than

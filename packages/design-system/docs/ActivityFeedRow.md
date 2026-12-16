@@ -35,7 +35,7 @@ worth in dollars under an asset amount. `ActivityFeedGroup` holds rows as one ca
 in place of a card per row, for a short list such as an asset's Activity.
 
 `leaving` lets a row go: it dims to 40% with no buttons and no tap, then folds toward its middle in
-0.35s while its room closes, and the divider under it goes with it. `later` folds after 2s, as
+0.35s while its room closes, and the divider under it goes with it. `later` folds after 1.5s, as
 Requests does with a request just cancelled; `now` folds at once; `held` stays dimmed, as a split
 while its cancel publishes. The list drops the row once it has folded.
 

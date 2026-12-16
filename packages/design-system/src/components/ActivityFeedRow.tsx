@@ -39,8 +39,8 @@ export interface ActivityFeedRowProps {
   testId?: string
   /**
    * The row is going: dimmed with no buttons and no tap, it folds away toward its middle in 0.35s,
-   * `later` after 2s, as a request just cancelled, or `now`. `held` keeps it dimmed, as a split while
-   * its cancel publishes. The list drops it once it has folded.
+   * `later` after 1.5s, as a request just cancelled, or `now`. `held` keeps it dimmed, as a split
+   * while its cancel publishes. The list drops it once it has folded.
    */
   leaving?: "later" | "now" | "held"
 }
