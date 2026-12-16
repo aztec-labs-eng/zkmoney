@@ -43,8 +43,10 @@ export const copy = {
   /** Asked once, after a swipe showed Remove. */
   remove: {
     title: "Remove @{tag} from this phone?",
-    // Proposed copy, pending review.
-    body: "This doesn't close @{tag}'s account. To add it back, log in with its passkey.",
+    body: "Your money stays in @{tag}'s account. To add it back, log in with its passkey.",
+    // Proposed copy, pending review: with the multi-passkey flow, a key's add may be moving the
+    // money to another account.
+    bodySecondKey: "This doesn't close @{tag}'s account. To add it back, log in with its passkey.",
     confirm: "Remove",
     cancel: "Cancel",
   },

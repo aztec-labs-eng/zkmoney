@@ -14,19 +14,19 @@ export function ProgressStep({
   title,
   line,
   last,
+  spoken,
 }: {
   state: StepState
   title: string
   line?: string
   last?: boolean
+  /** VoiceOver reads the step as one line that ends with where it stands. */
+  spoken?: boolean
 }) {
   const { color } = usePalette()
+  const label = [title, line, copy[state]].filter(Boolean).join(", ")
   return (
-    <View
-      style={styles.step}
-      accessible
-      accessibilityLabel={[title, line, copy[state]].filter(Boolean).join(", ")}
-    >
+    <View style={styles.step} {...(spoken && { accessible: true, accessibilityLabel: label })}>
       <View style={styles.rail}>
         {state === "done" ? (
           <View style={[styles.dot, { backgroundColor: color.good }]}>

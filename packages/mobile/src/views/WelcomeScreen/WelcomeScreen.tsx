@@ -54,6 +54,8 @@ interface Props {
   routeNote?: RouteNote
   /** The last sign-out could not delete the account's data. */
   dataStayed?: EngineFailure
+  /** The build shows the multi-passkey flow, where a key's add may move an account's money. */
+  multiPasskey: boolean
   /** The @tag of the account a key's add runs on: Remove waits for it to end. */
   addRunsOn?: string
   /** Starts the sign-up, or goes on from where the last try stopped. */
@@ -105,6 +107,7 @@ export function WelcomeScreen({
   route,
   routeNote,
   dataStayed,
+  multiPasskey,
   addRunsOn,
   onCreate,
   onLogIn,
@@ -140,7 +143,8 @@ export function WelcomeScreen({
       setSwiped(undefined)
       return alertAddRuns(addRunsOn)
     }
-    Alert.alert(fill(copy.remove.title, { tag }), fill(copy.remove.body, { tag }), [
+    const body = multiPasskey ? copy.remove.bodySecondKey : copy.remove.body
+    Alert.alert(fill(copy.remove.title, { tag }), fill(body, { tag }), [
       { text: copy.remove.cancel, style: "cancel", onPress: () => setSwiped(undefined) },
       {
         text: copy.remove.confirm,

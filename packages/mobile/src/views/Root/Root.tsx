@@ -268,7 +268,7 @@ export function Root({
   /** The account whose add's sheet opened by itself, or was open already, so it opens once. */
   const resumed = useRef<string>(undefined)
   useEffect(() => {
-    const address = resumedAdd(state?.account, resumed.current)
+    const address = multiPasskey ? resumedAdd(state?.account, resumed.current) : undefined
     if (!address || (pageSheet && pageSheet.kind !== "keyAdd")) return
     resumed.current = address
     if (!pageSheet) openSheet({ kind: "keyAdd" })
@@ -1074,6 +1074,7 @@ export function Root({
           route={route?.kind}
           routeNote={note}
           dataStayed={signOut.dataStayed}
+          multiPasskey={multiPasskey}
           addRunsOn={state?.addRunsOn}
           onCreate={() => void onSignUp()}
           onLogIn={onLogInLast}
@@ -1331,7 +1332,7 @@ export function Root({
                   opener={(item) => {
                     // Opening an entry may clear it, so only an entry whose row or Account
                     // protection opens is opened.
-                    const tap = entryTap(item, account.activity)
+                    const tap = entryTap(item, account.activity, multiPasskey)
                     if (!tap) return undefined
                     if (tap === "read")
                       return () =>

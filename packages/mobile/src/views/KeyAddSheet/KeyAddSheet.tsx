@@ -362,7 +362,7 @@ function Tracker({
       <View style={styles.body}>
         <View>
           {rows.map((row, i) => (
-            <ProgressStep key={i} {...row} last={i === rows.length - 1} />
+            <ProgressStep key={i} {...row} last={i === rows.length - 1} spoken />
           ))}
         </View>
         <NoteLine icon="info" label={words.note} />
