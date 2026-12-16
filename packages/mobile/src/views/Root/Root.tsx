@@ -15,6 +15,7 @@ import { offersDemo } from "../../logic/demo/demoEntry"
 import {
   PROTOCOL,
   type EngineClient,
+  type RememberedAccount,
   type WalletAccount,
 } from "../../logic/engineClient/engineClient"
 import { failureWords } from "../../logic/failure/failure"
@@ -61,6 +62,7 @@ import {
   type Tab,
   type Where,
 } from "../../logic/stack/stack"
+import { passkeyChoices, type PasskeyChoice } from "../../logic/passkeyChoice/passkeyChoice"
 import { askingOf, walletFirst, type KeptMissed } from "../../logic/walletFirst/walletFirst"
 import { wayIn } from "../../logic/wayIn/wayIn"
 import { AccountsScreen, accountsHead } from "../AccountsScreen/AccountsScreen"
@@ -76,6 +78,7 @@ import { FeesNotice } from "../FeesNotice/FeesNotice"
 import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
 import { HomeScreen, walletHead } from "../HomeScreen/HomeScreen"
 import { LinkSheet } from "../LinkSheet/LinkSheet"
+import { PasskeyChoiceSheet } from "../PasskeyChoiceSheet/PasskeyChoiceSheet"
 import { PaymentNotice, PaymentVoice } from "../PaymentNotice/PaymentNotice"
 import { AskScreen } from "../AskScreen/AskScreen"
 import { AskSheet } from "../AskSheet/AskSheet"
@@ -211,6 +214,8 @@ export function Root({
   const [signUp, setSignUp] = useState<SignUp>()
   /** The person chose another account on a one-account Welcome back, until an account opens. */
   const [elsewhere, setElsewhere] = useState(false)
+  /** The remembered account whose passkeys Log in lists, until the person picks one or a way in starts. */
+  const [choosing, setChoosing] = useState<{ tag: string; choices: readonly PasskeyChoice[] }>()
   /** The tab the bar shows. The app opens on Accounts, and the way in draws there. */
   const [bar, setBar] = useState<BarTab>("accounts")
   const [tab, setTab] = useState<Tab>(bar)
@@ -267,6 +272,7 @@ export function Root({
   const screen = screenFor(state)
   if (screen.name === "home" && mayAskEarly) setMayAskEarly(false)
   if (screen.name === "home" && elsewhere) setElsewhere(false)
+  if (screen.name === "home" && choosing) setChoosing(undefined)
   const signedUp = signedUpAccount(newAccount, state?.account, !!signUp?.busy)
   if (signedUp !== newAccount) setNewAccount(signedUp)
   const noMoney = noMoneyYet(state?.account, signedUp !== undefined)
@@ -341,13 +347,24 @@ export function Root({
   }
 
   /**
+   * A log-in can't start: the build can't sign in, a sign-out deletes data, a passkey or Face ID is
+   * asked, or a sign-up runs that the person can't leave.
+   */
+  const logInBlocked = () =>
+    !route ||
+    signOut.deleting ||
+    signIn.busy ||
+    keptTurn === "opening" ||
+    (!!signUp && !closable(signUp))
+
+  /**
    * With `credentialId`, the remembered account's passkey alone; without, any of the domain. A
    * sign-up the person may leave gives way to it, and one whose account the page holds keeps it.
    */
   const onSignIn = async (credentialId?: string) => {
-    if (!route || signOut.deleting || signIn.busy || keptTurn === "opening") return
-    if (signUp && !closable(signUp)) return
+    if (!route || logInBlocked()) return
     setSignUp(undefined)
+    setChoosing(undefined)
     setMayAskEarly(false)
     const asked = asking(Date.now(), credentialId)
     setSignIn(asked)
@@ -364,6 +381,22 @@ export function Root({
   }
 
   /**
+   * Logs in as a remembered account. One with several passkeys lists them in a sheet first, and the
+   * one the person picks is asked for alone. One with a single passkey asks for it at once.
+   */
+  const onLogIn = (account: RememberedAccount | undefined) => {
+    if (logInBlocked()) return
+    const choices = account && passkeyChoices(account, engine.securityKeyPasskeys())
+    if (account && choices) setChoosing({ tag: account.tag, choices })
+    else void onSignIn(account?.credentialId)
+  }
+
+  const onChoose = (credentialId: string) => {
+    setChoosing(undefined)
+    void onSignIn(credentialId)
+  }
+
+  /**
    * Asks Face ID or a fingerprint, and opens the account the phone kept without its passkey. A
    * key that opens nothing leaves the way in to the passkey, as if none was kept. The person's
    * choice of their passkey asks for it at once. A closed check, or a key that no longer opens,
@@ -371,6 +404,7 @@ export function Root({
    */
   const onReopen = async () => {
     if (signOut.deleting || signIn.busy || signUp?.busy || keptTurn === "opening") return
+    setChoosing(undefined)
     setKeptTurn("opening")
     setMissed(undefined)
     const opening = await engine.openKeptAccount()
@@ -409,6 +443,7 @@ export function Root({
     const from = signUp ?? OFFERED
     if (from.busy || route?.kind !== "prompt" || signOut.deleting) return
     if (signIn.busy || keptTurn === "opening") return
+    setChoosing(undefined)
     setMayAskEarly(false)
     setKeptTurn("over")
     setMissed(undefined)
@@ -508,7 +543,7 @@ export function Root({
     if (!chosen) return
     const again = missed === "cancelled" || missed === "stopped"
     if (chosen === last && again && engine.keepsAccount()) void onReopen()
-    else void onSignIn(chosen.credentialId)
+    else onLogIn(chosen)
   }
 
   /**
@@ -745,8 +780,13 @@ export function Root({
       link: claiming,
       remembered: last?.tag,
       signingIn: !!state?.signIn,
-      onLogIn: () => void onSignIn(last?.credentialId),
-      onClose: () => links.close(claiming.id),
+      choices: choosing?.choices,
+      onLogIn: () => onLogIn(last),
+      onChoose,
+      onClose: () => {
+        setChoosing(undefined)
+        links.close(claiming.id)
+      },
     }
   const sheet =
     linkSheet && linkSheet.link.kind === "paylink" ? (
@@ -760,6 +800,13 @@ export function Root({
           links.close(linkSheet.link.id)
           pay({ kind: "tag", tag: payee, request })
         }}
+      />
+    ) : !account && choosing ? (
+      <PasskeyChoiceSheet
+        tag={choosing.tag}
+        choices={choosing.choices}
+        onChoose={onChoose}
+        onClose={() => setChoosing(undefined)}
       />
     ) : paying ? (
       <PaySheet
@@ -885,7 +932,7 @@ export function Root({
         reports={engine.reports}
         route={route?.kind}
         routeNote={note}
-        onLogIn={() => void onSignIn(last?.credentialId)}
+        onLogIn={() => onLogIn(last)}
         onAnotherPasskey={() => void onSignIn()}
         onCreate={() => void onSignUp()}
         onConfirmTag={(tag) => engine.request("signInAction", { action: "confirmTag", tag })}
@@ -949,7 +996,7 @@ export function Root({
           routeNote={note}
           dataStayed={signOut.dataStayed}
           onCreate={() => void onSignUp()}
-          onLogIn={() => void onSignIn(last?.credentialId)}
+          onLogIn={() => onLogIn(last)}
           onUnlock={() => void onReopen()}
           onAnotherPasskey={() => void onSignIn()}
           onElsewhere={() => setElsewhere(true)}

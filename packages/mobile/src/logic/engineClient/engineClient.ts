@@ -98,6 +98,7 @@ export interface EngineNative {
   passkeyDomain(): string | null
   rememberedAccounts(): string
   forgetRememberedAccount(credentialId: string): void
+  securityKeyPasskeys(): readonly string[]
   rememberRegistered(tag: string): void
   signInWithPasskey(credentialId: string | null): Promise<string | null>
   keepsAccount(): boolean
@@ -139,6 +140,8 @@ export interface EngineClient {
    * signed in.
    */
   forgetRemembered(credentialId: string): void
+  /** The passkeys the phone has seen on a security key, by id. Read at once. */
+  securityKeyPasskeys(): readonly string[]
   /** The account `tag` has registered its @tag, so the way in lists it with the others. */
   rememberRegistered(tag: string): void
   /**
@@ -432,6 +435,7 @@ export function createEngineClient(native: EngineNative): EngineClient {
       native.forgetRememberedAccount(credentialId)
       reread()
     },
+    securityKeyPasskeys: () => native.securityKeyPasskeys(),
     rememberRegistered(tag) {
       native.rememberRegistered(tag)
       reread()

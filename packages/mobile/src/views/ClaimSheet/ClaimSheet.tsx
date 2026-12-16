@@ -20,7 +20,9 @@ export function ClaimSheet({
   link,
   remembered,
   signingIn,
+  choices,
   onLogIn,
+  onChoose,
   onClose,
 }: LinkSheetProps) {
   const claims = engine.store("linkClaim")
@@ -81,11 +83,13 @@ export function ClaimSheet({
         remembered={remembered}
         now={now}
         signingIn={signingIn}
+        choices={choices}
         openInBrowser={link.openInBrowser}
         reports={engine.reports}
         onClaim={() => void claim()}
         onReadAgain={() => void engine.request("readLinkAgain", { id: link.id })}
         onLogIn={onLogIn}
+        onChoose={onChoose}
         onClose={onClose}
       />
     </LinkSheetFrame>
@@ -98,11 +102,13 @@ function Body({
   remembered,
   now,
   signingIn,
+  choices,
   openInBrowser,
   reports,
   onClaim,
   onReadAgain,
   onLogIn,
+  onChoose,
   onClose,
 }: {
   step: ClaimStep
@@ -110,11 +116,13 @@ function Body({
   remembered: string | undefined
   now: number
   signingIn: boolean
+  choices: LinkSheetProps["choices"]
   openInBrowser: (() => void) | undefined
   reports: EngineClient["reports"]
   onClaim(): void
   onReadAgain(): void
   onLogIn(): void
+  onChoose(credentialId: string): void
   onClose(): void
 }) {
   const close = <Button buttonStyle="secondary" title={copy.close} onPress={onClose} />
@@ -179,8 +187,10 @@ function Body({
         copy,
         remembered: remembered ?? "",
         signingIn,
+        choices,
         openInBrowser,
         onLogIn,
+        onChoose,
       })
     case "claiming":
       return <Notice icon="link" title={copy.beat[step.beat]} busy />

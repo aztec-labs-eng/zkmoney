@@ -58,6 +58,8 @@ declare class WalletEngineModule extends NativeModule<Events> {
    * that is the last used account's.
    */
   forgetRememberedAccount(credentialId: string): void
+  /** The passkeys the phone has seen on a security key, by id in base64url. Read at once. */
+  securityKeyPasskeys(): string[]
   /** The account `tag` has registered its @tag, so the way in lists it with the others. */
   rememberRegistered(tag: string): void
   /**

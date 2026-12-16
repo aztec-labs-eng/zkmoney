@@ -8,16 +8,17 @@ enum SecurityKeyPasskeys {
   private static let key = "money.zk.wallet.security-key-passkeys"
 
   static func holds(_ credential: Data, in defaults: UserDefaults = .standard) -> Bool {
-    ids(in: defaults).contains(credential)
+    all(in: defaults).contains(credential)
   }
 
   static func remember(_ credential: Data, in defaults: UserDefaults = .standard) {
-    let known = ids(in: defaults)
+    let known = all(in: defaults)
     if known.contains(credential) { return }
     defaults.set(known + [credential], forKey: key)
   }
 
-  private static func ids(in defaults: UserDefaults) -> [Data] {
+  /// Every passkey the phone has seen on a key, so the log-in sheet can mark them.
+  static func all(in defaults: UserDefaults = .standard) -> [Data] {
     defaults.array(forKey: key) as? [Data] ?? []
   }
 }
