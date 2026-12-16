@@ -227,6 +227,11 @@
   .invest--on .invest__glyph--usd {
     animation-delay: -3s;
   }
+
+  /* Hover or keyboard focus holds the loop and the floating glyphs still. */
+  .invest--paused .invest__glyph {
+    animation-play-state: paused;
+  }
 }
 
 .invest--bought .invest__glyph--eth {

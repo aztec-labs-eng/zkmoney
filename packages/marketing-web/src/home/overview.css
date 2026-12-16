@@ -392,62 +392,119 @@
   }
 }
 
-/* Money moving along the connectors, while the card is on screen (overview.ts sets --live). */
-.overview__pulse {
-  stroke: var(--accent) !important;
-  stroke-width: 2.5px !important;
-  stroke-linecap: round;
-  stroke-dasharray: 0.06 1.2;
-  stroke-dashoffset: 0.06;
+/* The headline's first line types in place; the caret holds the line box while it is empty. */
+.overview__caret {
+  display: inline-block;
+  width: 3px;
+  height: 0.78em;
+  margin-left: 6px;
+  border-radius: 2px;
+  background: var(--accent);
+  vertical-align: -0.04em;
   opacity: 0;
-  animation: overview-pulse 3.2s cubic-bezier(0.65, 0, 0.35, 1) infinite paused;
-  animation-delay: calc(var(--i) * 0.22s);
 }
 
-.overview__flow--live .overview__pulse,
-.overview__flow--live .overview__glow {
-  animation-play-state: running;
+.overview__caret.is-typing {
+  opacity: 1;
 }
 
-.overview__glow {
-  animation: overview-glow 3.2s ease-in-out infinite paused;
-  animation-delay: 1.4s;
+.overview__caret.is-done {
+  animation: overview-caret 1s steps(1) 2;
 }
 
-@keyframes overview-pulse {
+@keyframes overview-caret {
   0% {
-    stroke-dashoffset: 0.06;
-    opacity: 0;
-  }
-  8% {
     opacity: 1;
   }
-  55% {
-    opacity: 1;
-  }
-  62%,
-  100% {
-    stroke-dashoffset: -1;
+  50% {
     opacity: 0;
   }
 }
 
-@keyframes overview-glow {
-  0%,
-  100% {
-    opacity: 0.75;
+/* The flow mirrors around the card's center: the pills and the balance trade sides while the
+   connectors fade, flip and fade back. overview.ts sets --dx per mover. */
+.overview__mover {
+  transition: transform 0.9s cubic-bezier(0.65, 0, 0.25, 1);
+  transition-delay: var(--move-delay, 0ms);
+}
+
+.overview__flow--out .overview__mover {
+  transform: translateX(var(--dx, 0px));
+}
+
+.overview__flow-svg {
+  transition: opacity 0.3s ease;
+}
+
+.overview__flow-svg.is-fading {
+  opacity: 0;
+}
+
+.overview__flow-svg.is-flipped {
+  scale: -1 1;
+}
+
+/* Particle canvas, under the pills and balance and over the connectors. */
+.overview__fx {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* One-shot hits as a sweep reaches a network, the junction or the balance. */
+.overview__network.is-hit::before {
+  animation: overview-dot-hit 0.6s ease-out;
+}
+
+.overview__balance.is-hit {
+  animation: overview-balance-hit 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.overview__line.is-hit,
+.overview__glow.is-hit {
+  animation: overview-portal-hit 0.7s ease-out;
+}
+
+@keyframes overview-dot-hit {
+  0% {
+    scale: 1.9;
+    box-shadow: 0 0 0 6px rgb(87 98 234 / 0.18);
   }
-  40% {
-    opacity: 1;
+  100% {
+    scale: 1;
+    box-shadow: 0 0 0 0 rgb(87 98 234 / 0);
+  }
+}
+
+@keyframes overview-balance-hit {
+  0% {
+    scale: 1.035;
+  }
+  100% {
+    scale: 1;
+  }
+}
+
+@keyframes overview-portal-hit {
+  0% {
+    filter: brightness(1.35) saturate(1.2);
+    scale: 2.2 1.05;
+  }
+  100% {
+    filter: none;
+    scale: 1 1;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .overview__pulse {
-    display: none;
+  .overview__mover,
+  .overview__flow-svg {
+    transition: none;
   }
 
-  .overview__glow {
+  .overview__caret.is-done {
     animation: none;
   }
 }

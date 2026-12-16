@@ -91,12 +91,23 @@
 }
 
 .privacy__demo {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 8px;
   align-self: stretch;
   padding-top: 28px;
+}
+
+/* The switch's particle sweep, above the scene but below the pointer. */
+.privacy__fx {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 
 /* "You see" / "The blockchain sees". The pressed view is white; with the script a thumb slides

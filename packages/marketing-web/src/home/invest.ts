@@ -1,8 +1,13 @@
 import { invest } from "./invest.copy"
 
+const LOOP = 6600
+const COUNT_AT = 750
+const COUNT_MS = 700
+
 /**
  * Plays the buy card while it is on screen: the amount types in, the ether counts up, the button
- * confirms and the 3D glyphs float. Without it, or with reduced motion, the card stays as drawn.
+ * confirms and the 3D glyphs float. Hover or keyboard focus pauses it, and using the Buy button
+ * stops it for good. Without it, or with reduced motion, the card stays as drawn.
  */
 export function mountInvest(root: HTMLElement, reduceMotion: boolean) {
   const stage = root.querySelector<HTMLElement>("[data-invest-stage]")
@@ -13,54 +18,98 @@ export function mountInvest(root: HTMLElement, reduceMotion: boolean) {
   if (!stage || !pay || !get || !buy || !label) return
   if (reduceMotion || !("IntersectionObserver" in window)) return
 
-  const digits = invest.payValue.slice(invest.usdSymbol.length)
   const target = Number(invest.getValue)
-  let timers: number[] = []
-  let ticking = 0
+  let elapsed = 0
+  let index = 0
+  let raf = 0
+  let last = 0
   let inView = false
+  let hovered = false
+  let focused = false
+  let stopped = false
 
-  const at = (ms: number, run: () => void) => timers.push(window.setTimeout(run, ms))
   const setBought = (on: boolean) => {
     label.textContent = on ? invest.bought : invest.buy
     buy.classList.toggle("is-done", on)
     root.classList.toggle("invest--bought", on)
   }
-  const countUp = (ms: number) => {
-    const t0 = performance.now()
-    const step = (t: number) => {
-      const k = Math.min(1, (t - t0) / ms)
-      get.textContent = (target * (1 - (1 - k) ** 3)).toFixed(4)
-      if (k < 1) ticking = requestAnimationFrame(step)
-    }
-    ticking = requestAnimationFrame(step)
-  }
-  const play = () => {
+  const reset = () => {
     pay.textContent = invest.usdSymbol + "0"
     get.textContent = "0"
-    setBought(false)
-    for (let i = 1; i <= digits.length; i++)
-      at(150 + 200 * i, () => (pay.textContent = invest.usdSymbol + digits.slice(0, i)))
-    at(150 + 200 * digits.length, () => countUp(700))
-    at(2000, () => buy.classList.add("is-press"))
-    at(2240, () => buy.classList.remove("is-press"))
-    at(2300, () => setBought(true))
-    at(4300, () => root.classList.remove("invest--bought"))
-    at(6600, play)
-  }
-  // Offscreen or in a hidden tab, the loop stops and the card rests as drawn.
-  const sync = () => {
-    timers.forEach(clearTimeout)
-    timers = []
-    cancelAnimationFrame(ticking)
     buy.classList.remove("is-press")
+    setBought(false)
+  }
+  const stop = () => {
+    stopped = true
+    cancelAnimationFrame(raf)
+    root.classList.remove("invest--paused")
     pay.textContent = invest.payValue
     get.textContent = invest.getValue
-    setBought(false)
-    const on = inView && !document.hidden
-    root.classList.toggle("invest--on", on)
-    if (on) play()
+    buy.classList.remove("is-press")
+    setBought(true)
   }
 
+  const events: Array<[number, () => void]> = [
+    [350, () => (pay.textContent = invest.usdSymbol + "1")],
+    [550, () => (pay.textContent = invest.usdSymbol + "10")],
+    [COUNT_AT, () => (pay.textContent = invest.payValue)],
+    [2000, () => buy.classList.add("is-press")],
+    [2240, () => buy.classList.remove("is-press")],
+    [2300, () => setBought(true)],
+    [4300, () => root.classList.remove("invest--bought")],
+  ]
+
+  const sync = () => {
+    const on = inView && !document.hidden
+    root.classList.toggle("invest--on", on)
+    root.classList.toggle("invest--paused", on && (hovered || focused))
+  }
+
+  const frame = (now: number) => {
+    raf = requestAnimationFrame(frame)
+    if (stopped) return
+    const dt = last ? Math.min(now - last, 64) : 0
+    last = now
+    if (!inView || hovered || focused || document.hidden) return
+    elapsed += dt
+    if (elapsed >= LOOP) {
+      elapsed %= LOOP
+      index = 0
+      reset()
+    }
+    while (index < events.length && events[index][0] <= elapsed) {
+      events[index][1]()
+      index++
+    }
+    if (elapsed >= COUNT_AT && elapsed <= COUNT_AT + COUNT_MS) {
+      const k = (elapsed - COUNT_AT) / COUNT_MS
+      get.textContent = (target * (1 - (1 - k) ** 3)).toFixed(4)
+    } else if (elapsed > COUNT_AT + COUNT_MS && get.textContent !== invest.getValue) {
+      get.textContent = invest.getValue
+    }
+  }
+
+  stage.addEventListener("pointerenter", () => {
+    hovered = true
+    sync()
+  })
+  stage.addEventListener("pointerleave", () => {
+    hovered = false
+    sync()
+  })
+  root.addEventListener("focusin", () => {
+    focused = true
+    sync()
+  })
+  root.addEventListener("focusout", (event) => {
+    if (root.contains(event.relatedTarget as Node | null)) return
+    focused = false
+    sync()
+  })
+  buy.addEventListener("click", stop)
+  document.addEventListener("visibilitychange", sync)
+
+  reset()
   new IntersectionObserver(
     ([entry]) => {
       inView = entry.isIntersecting
@@ -68,5 +117,5 @@ export function mountInvest(root: HTMLElement, reduceMotion: boolean) {
     },
     { threshold: 0.35 },
   ).observe(stage)
-  document.addEventListener("visibilitychange", sync)
+  raf = requestAnimationFrame(frame)
 }
