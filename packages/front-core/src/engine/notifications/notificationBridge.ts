@@ -35,6 +35,7 @@ import {
   type SipaProcessingState,
 } from "../../core/services/deposits/sipaProcessing"
 import {
+  depositSettlesIn,
   isAccountMoveSipa,
   isUnfundedSipaDeposit,
   type SIPADepositPhase,
@@ -71,7 +72,16 @@ const UNRELEASED: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>([
 ])
 
 export type BridgeTarget =
-  | { type: "bridge.txDetail"; bridgeKind: "deposit"; sourceId: string }
+  | {
+      type: "bridge.txDetail"
+      bridgeKind: "deposit"
+      sourceId: string
+      /**
+       * Set when the entry opens where the deposit lands rather than its detail: on its way or
+       * arrived. `settlesIn` is the lowercased L1 token it settles in, which names the account.
+       */
+      landing?: { settlesIn?: string }
+    }
   | { type: "bridge.txDetail"; bridgeKind: "withdrawal"; sourceId: string; l2TxHash?: string }
 
 /** The move a vault move's burn funds: its way, and a swap's destination. The burn holds neither. */
@@ -252,7 +262,7 @@ function endedId(item: BridgeActivityItem, outcome: "done" | "failed"): string {
   }:${outcome}`
 }
 
-function targetOf(item: BridgeActivityItem): BridgeTarget {
+function targetOf(item: BridgeActivityItem, lands = false): BridgeTarget {
   return item.kind === "bridge.withdrawal"
     ? {
         type: "bridge.txDetail",
@@ -266,6 +276,7 @@ function targetOf(item: BridgeActivityItem): BridgeTarget {
         sourceId: `${item.record.sipaAddress.toLowerCase()}${
           item.payment ? `:${item.payment}` : ""
         }`,
+        ...(lands ? { landing: { settlesIn: depositSettlesIn(item.record) } } : {}),
       }
 }
 
@@ -338,14 +349,15 @@ export function bridgeEntries(sources: BridgeSources, now: number): BridgeEntry[
     if (ofRun(item)) continue
     const live = liveOf(item, now)
     if (!live) continue
+    const migration = isMigration(item)
     out.push({
       id: bridgeLiveId(item),
-      about: { kind: "bridgeLive", item, migration: isMigration(item), ...live, ...moveOf(item) },
+      about: { kind: "bridgeLive", item, migration, ...live, ...moveOf(item) },
       timestampMs: item.record.startTime,
       severity: "info",
       icon: item.kind === "bridge.withdrawal" ? "arrow.up.right" : "arrow.down.left",
       pending: true,
-      target: targetOf(item),
+      target: targetOf(item, !migration),
     })
   }
   // The upgrade is complete only once no run is still to arrive or approved and unsent.
@@ -404,7 +416,8 @@ export function bridgeEntries(sources: BridgeSources, now: number): BridgeEntry[
       timestampMs: endTime,
       ...(outcome === "done" ? DONE : FAILED),
       pending: false,
-      target: targetOf(item),
+      // An arrival opens where it landed; a failed or recovered one opens its detail.
+      target: targetOf(item, outcome === "done" && !migration && item.record.phase !== "recovered"),
       ...(dropped ? {} : { settledAt: endTime }),
     })
   }

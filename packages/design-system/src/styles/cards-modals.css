@@ -2878,6 +2878,10 @@
   height: 12px;
   color: var(--text-secondary);
 }
+.zkm-notification-row__chevron {
+  flex: none;
+  color: var(--text-secondary);
+}
 .zkm-notification-row__dot {
   width: 6px;
   height: 6px;
@@ -3177,6 +3181,7 @@
 }
 .zkm-coming-soon-card__title {
   margin: 0;
+  text-wrap: balance;
   font-family: var(--font-display);
   font-size: var(--font-size-22);
   font-weight: 600;
@@ -3189,6 +3194,43 @@
   font-size: var(--font-size-15);
   font-weight: 400;
   line-height: 1.2;
+  color: var(--text-secondary);
+}
+
+/* ---- MarkStack ---- */
+/* 64px slots, each 50px right of the last. A coming mark is a 58px dashed disc in its slot. */
+.zkm-mark-stack {
+  display: flex;
+  align-items: center;
+}
+.zkm-mark-stack__mark {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: var(--radius-full);
+}
+.zkm-mark-stack__mark + .zkm-mark-stack__mark {
+  margin-left: -14px;
+}
+.zkm-mark-stack__mark--held {
+  overflow: hidden;
+}
+.zkm-mark-stack__mark--held > * {
+  width: 100%;
+  height: 100%;
+}
+.zkm-mark-stack__disc {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 58px;
+  height: 58px;
+  border: 1.5px dashed var(--text-muted);
+  border-radius: var(--radius-full);
+  background: var(--surface-faint);
   color: var(--text-secondary);
 }
 

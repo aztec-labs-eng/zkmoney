@@ -10,7 +10,12 @@ import {
   SectionHeader,
 } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
-import { investOpen } from "@obsidion/wallet-features/flows/invest/useInvest"
+import {
+  investOpen,
+  useDayChanges,
+  useInvest,
+} from "@obsidion/wallet-features/flows/invest/useInvest"
+import { selectDayMove } from "@obsidion/wallet-features/flows/invest/investView"
 import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
@@ -38,6 +43,7 @@ import { HIDDEN_BALANCE, usdAtomicFloor } from "../../parts/format"
 import { INVEST_PATH, SAVINGS_PATH, WALLET_PATH } from "../../shell/navPaths"
 import { fmt } from "../../../lib/fmt"
 import { BalanceHero } from "../BalanceHero/BalanceHero"
+import { WorthAndMove } from "../../invest/WorthAndMove/WorthAndMove"
 import copy from "./PortfolioScreen.copy"
 import styles from "./PortfolioScreen.module.css"
 
@@ -65,10 +71,11 @@ function Portfolio() {
   const hidden = useStore(device, (s) => s.hideBalances)
   const { feed } = useActivityHost()
   const totals = useAccountTotals(feed)
-  const { invest: listed = [], investCopy } = session.page.config
-  // A live Invest row names the assets it holds.
-  const investNames = listed.flatMap((id) => investCopy[id]?.name ?? []).join(", ")
-  const investIsOpen = useStore(session.investLine, (line) => investOpen(listed, line))
+  const { invest: listed = [] } = session.page.config
+  const invest = useInvest(session)
+  const investIsOpen = investOpen(listed, invest)
+  // With several assets, the change is the whole account's.
+  const investMove = selectDayMove(invest.lines, useDayChanges(session.page, invest.lines))
   const savings = useSavings(session)
   const claimPending = useNameClaimPending(session)
   const apy = selectSavingsRate(savings, feed.arriving.savingsInto)
@@ -76,6 +83,8 @@ function Portfolio() {
   const figure = (value: bigint | undefined) =>
     hidden ? HIDDEN_BALANCE : value === undefined ? undefined : usdAtomicFloor(value)
   const total = figure(totals.total)
+  const investValue = (worth: string | undefined) =>
+    worth === undefined || hidden ? worth : <WorthAndMove worth={worth} move={investMove} />
 
   return (
     <>
@@ -118,7 +127,7 @@ function Portfolio() {
                 onClick={() => navigate(WALLET_PATH)}
               />
               <MenuListRow
-                icon="line-chart-line"
+                icon="coins-line"
                 iconTone="brand"
                 title={copy.savings.title}
                 subtitle={
@@ -133,13 +142,14 @@ function Portfolio() {
                 onClick={() => navigate(SAVINGS_PATH)}
               />
               <MenuListRow
-                icon="coins-line"
+                icon="line-chart-line"
                 iconTone="brand"
                 title={copy.invest.title}
-                subtitle={investNames || copy.invest.subtitle}
+                subtitle={copy.invest.subtitle}
+                wrap
                 {...(investIsOpen
                   ? {
-                      value: figure(totals.invest),
+                      value: investValue(figure(totals.invest)),
                       valueTestId: "invest-balance",
                       valueBusy: totals.syncing,
                       onClick: () => navigate(INVEST_PATH),

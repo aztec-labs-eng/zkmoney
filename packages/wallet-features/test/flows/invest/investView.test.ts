@@ -8,8 +8,10 @@ import {
   priceUsd,
   selectChartView,
   selectMarketView,
+  selectDayMove,
   selectPriceView,
   unitsUsd,
+  worthMove,
 } from "../../../src/flows/invest/investView"
 import { formatDateLabel, formatTimeLabel } from "../../../src/dateLabels"
 
@@ -135,5 +137,34 @@ describe("selectChartView", () => {
   it("is absent until read, and failed when its read failed", () => {
     expect(selectChartView(pending)).toBeUndefined()
     expect(selectChartView(failed)).toBe("failed")
+  })
+})
+
+describe("day moves of what is held", () => {
+  /** $1,712.40 at 18 decimals. */
+  const WORTH = 1_712_400_000_000_000_000_000n
+
+  it("moves a holding's worth by its asset's change", () => {
+    expect(worthMove(WORTH, 121)).toEqual({ direction: "up", usd: "$20.47", percent: "1.21" })
+    expect(worthMove(WORTH, -121).direction).toBe("down")
+  })
+
+  it.each<[string, { value?: bigint }[], QueryState<number>[], unknown]>([
+    [
+      "one asset, by its own change",
+      [{ value: WORTH }],
+      [ready(121)],
+      { direction: "up", percent: "1.21" },
+    ],
+    [
+      "several assets, by their worth a day ago",
+      [{ value: WORTH }, { value: WORTH }],
+      [ready(1_000), ready(-1_000)],
+      { direction: "down", percent: "0.99" },
+    ],
+    ["an asset worth nothing, which needs no change", [{ value: 0n }], [pending], undefined],
+    ["a change still unread", [{ value: WORTH }], [pending], undefined],
+  ])("%s", (_, lines, changes, move) => {
+    expect(selectDayMove(lines, changes)).toEqual(move)
   })
 })

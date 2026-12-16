@@ -1,0 +1,16 @@
+# Investments plans
+
+`invest.json` opens Accounts with 0.5 ETH held, then Investments, the Ether page held (top, then About, Resources and Activity), the Ether page while 0.5 ETH arrives with the bell open, and Activity filtered to ETH. `bell.json` opens the bell on Investments and taps the ETH deposit, which opens the Ether page. `deposit.json` opens Add money's deposit address, where Ether follows the stablecoins, and picks it. Run each at a phone and a desktop size:
+
+```sh
+pnpm ui:capture --plan scripts/ui-capture/plans/invest/invest.json --viewport 402x879,1280x832
+pnpm ui:capture --plan scripts/ui-capture/plans/invest/bell.json --viewport 402x879,1280x832
+pnpm ui:capture --plan scripts/ui-capture/plans/invest/deposit.json --viewport 402x879,1280x832
+```
+
+`?investFixture=<kind>` (`fixtures/invest-seed.ts`) needs an active `flowFixture`, and stays on through the app's own navigation:
+
+- `held`: ETH listed and priced at $3,424.80, up 1.21% today, with 0.5 ETH held, two older deposits, a withdrawal, and a dollar deposit that landed today.
+- `arriving`: the same, with nothing held and 0.5 ETH on its way.
+
+`fixtures/invest.ts` stands in for the deployment's investing line and assets, `fixtures/asset-units.ts` for the units they count in, and `fixtures/invest-tokens.ts` lists the coin Ether deposits take. The selectors, stores and views are the wallet's own. These captures show what Investments draws; they deposit and withdraw nothing.

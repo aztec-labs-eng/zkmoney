@@ -8,7 +8,7 @@ import {
 } from "@obsidion/web-ds"
 import { useCallback } from "react"
 import { useNavigate } from "react-router-dom"
-import type { NotificationEntry, OperationRecord } from "@obsidion/front-core"
+import { UNREAD, type NotificationEntry, type OperationRecord } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { fmt } from "../../../lib/fmt"
@@ -30,8 +30,9 @@ import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { openTicketClaimReview } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { useClaimSources } from "@obsidion/wallet-features/flows/notifications/useClaimSources"
 import { useAssetUnits } from "@obsidion/wallet-features/flows/token/useAssetUnits"
+import { useSpotAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { useContactDirectory } from "../../../session/contacts"
-import { notificationRoute } from "./notificationRoute"
+import { notificationRoute, opensLanding } from "./notificationRoute"
 import styles from "./NotificationsPanel.module.css"
 import { savedTagName } from "@obsidion/wallet-features/contactName"
 
@@ -66,10 +67,11 @@ export function useRouteOpener(): EntryOpener {
   const session = useSession()
   const claims = useClaimSources(session, useContactDirectory().contacts)
   const units = useAssetUnits(session)
+  const assets = useSpotAssets(session)
   const { paylinkSweep: sweep } = session
   return useCallback(
     (entry: NotificationEntry) => {
-      const route = notificationRoute(entry, session, claims, units)
+      const route = notificationRoute(entry, session, claims, units, assets)
       return route
         ? () => {
             if (route.migration)
@@ -80,7 +82,7 @@ export function useRouteOpener(): EntryOpener {
           }
         : null
     },
-    [navigate, sweep, session, claims, units],
+    [navigate, sweep, session, claims, units, assets],
   )
 }
 
@@ -186,11 +188,13 @@ function EntryRow({
   const session = useSession()
   const claims = useClaimSources(session, useContactDirectory().contacts)
   const units = useAssetUnits(session)
+  const grid = useStore(entry.about.kind === "bridgeLive" ? session.page.slotGrid : UNREAD)
   const { title, description } = notificationText(
     entry,
     acrossBridge(session.page.config),
     claims,
     units,
+    grid.status === "ready" ? grid.value : undefined,
   )
   // A contact's request names its requester, and an owed one is paid from its row.
   const share = entry.about.kind === "incomingRequest" ? entry.about.request : undefined
@@ -213,6 +217,7 @@ function EntryRow({
       status={entry.pending ? "pending" : entry.read || share ? undefined : "unread"}
       statusLabel={entry.pending ? copy.panel.pending : copy.panel.unread}
       onOpen={() => onOpen(entry)}
+      chevron={opensLanding(entry)}
       action={
         share?.status === "pending" && (
           <button

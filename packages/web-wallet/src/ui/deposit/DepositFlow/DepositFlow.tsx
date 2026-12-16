@@ -94,6 +94,8 @@ export function DepositFlow({
   l1ChainId,
   chainName,
   coins,
+  investCoins = [],
+  onInvestCoin,
   token,
   onPickToken,
   routes,
@@ -123,6 +125,9 @@ export function DepositFlow({
   chainName: string
   /** The L1 deposit coins. */
   coins: DepositTokenOption[]
+  /** The L1 coins an investing asset takes, listed after `coins`; picking one hands it to `onInvestCoin`. */
+  investCoins?: DepositTokenOption[]
+  onInvestCoin?: (coin: DepositTokenOption) => void
   /** The L1 coin the screen prices. */
   token: DepositTokenOption
   onPickToken: (token: DepositTokenOption) => void
@@ -198,7 +203,7 @@ export function DepositFlow({
     )
   const coinsOn = (id: number, size = 32): Coin[] =>
     id === l1ChainId
-      ? coins.map((coin) => ({
+      ? [...coins, ...investCoins].map((coin) => ({
           symbol: coin.symbol,
           name: tokenName(coin.symbol),
           icon: <CoinIcon token={coin} size={size} />,
@@ -325,6 +330,9 @@ export function DepositFlow({
     const was = picking
     if (!was || was === "wallet") return
     setPicking(null)
+    // An investing asset's coin has its own address sheet, outside this flow.
+    const invested = chain === l1ChainId && investCoins.find((c) => c.symbol === symbol)
+    if (invested) return onInvestCoin?.(invested)
     if (was === "change") return change(chain, symbol)
     pick(chain, symbol)
     go("method")

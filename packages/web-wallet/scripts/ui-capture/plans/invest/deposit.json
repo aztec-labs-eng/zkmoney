@@ -1,0 +1,45 @@
+{
+  "scenario": "fresh",
+  "fixtureTime": "2026-12-15T16:36:00.000Z",
+  "bootstrap": "/deposit?demo=fresh&flowFixture=success&investFixture=held",
+  "path": "/deposit?demo=fresh&flowFixture=success&investFixture=held",
+  "ready": {
+    "testId": "deposit-show-address"
+  },
+  "steps": [
+    {
+      "action": "click",
+      "testId": "deposit-show-address"
+    },
+    {
+      "action": "click",
+      "selector": "[data-testid^=deposit-chain-] >> nth=0"
+    },
+    {
+      "action": "waitFor",
+      "testId": "picker-ETH"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "add-money.png",
+      "state": "Add money: Ether listed after the stablecoins"
+    },
+    {
+      "action": "click",
+      "testId": "picker-ETH"
+    },
+    {
+      "action": "wait",
+      "ms": 1500
+    },
+    {
+      "action": "screenshot",
+      "file": "ether-address.png",
+      "state": "Picking Ether opens the investing asset's deposit sheet"
+    }
+  ]
+}

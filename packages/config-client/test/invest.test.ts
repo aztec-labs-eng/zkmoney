@@ -31,6 +31,21 @@ describe("invest", () => {
     })
   })
 
+  it("carries a paragraph about an asset and the pages about it", () => {
+    const about =
+      "Ethereum is a public blockchain that runs apps with no company in the middle. Ether (ETH) is its coin. It pays the network fees, and people stake it to help secure the network. Its price changes through the day, so your ETH can go up or down in value."
+    const resources = [
+      { label: "Whitepaper", url: "https://ethereum.org/whitepaper" },
+      { label: "Website", url: "https://ethereum.org" },
+    ]
+    const doc = edited((version) => {
+      version.investCopy.weth = { ...version.investCopy.weth, about, resources }
+    })
+    expect(parseConfigProfile(doc).versions["0.0.2"]).toMatchObject({
+      investCopy: { weth: { about, resources } },
+    })
+  })
+
   it("carries an asset that is only deposited and withdrawn, priced by a source of its own", () => {
     const direct = {
       id: "weth",

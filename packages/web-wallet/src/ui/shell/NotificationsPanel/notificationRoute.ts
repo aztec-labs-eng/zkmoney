@@ -1,4 +1,4 @@
-import type { NotificationEntry, Session } from "@obsidion/front-core"
+import type { NotificationEntry, Session, SpotAsset } from "@obsidion/front-core"
 import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { pendingTicketRegistration } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { fmt } from "../../../lib/fmt"
@@ -8,7 +8,9 @@ import {
   type ClaimSources,
 } from "@obsidion/wallet-features/flows/notifications/notificationText"
 import type { AssetUnits } from "@obsidion/wallet-features/flows/token/assetUnits"
+import { landingAsset } from "@obsidion/wallet-features/flows/invest/investAsset"
 import { BUG_REPORTS_PATH } from "../../settings/settingsPaths"
+import { INVEST_PATH, WALLET_PATH } from "../navPaths"
 
 export interface NotificationRoute {
   /** Where the tap lands; unset when it opens something over the current screen. */
@@ -23,15 +25,22 @@ export interface NotificationRoute {
   recheckLinks?: boolean
 }
 
+/** Whether the entry opens the account its deposit lands in, as a page of its own. */
+export const opensLanding = (entry: Pick<NotificationEntry, "target">): boolean =>
+  !!(entry.target as { landing?: object }).landing
+
 /**
  * Where a row tap lands: a mutual add opens the contact, funds on an old version the migration
- * dialog, a request link's publish its sheet, everything else the matching activity detail.
+ * dialog, a request link's publish its sheet, a deposit on its way or arrived the account it lands
+ * in, everything else the matching activity detail.
  */
 export function notificationRoute(
   entry: NotificationEntry,
   session: Pick<Session, "registrations"> & Partial<Pick<Session, "page">>,
   claims?: ClaimSources,
   units?: AssetUnits,
+  /** The investing assets, which a deposit may land in; unset until read. */
+  assets?: readonly Pick<SpotAsset, "id" | "held">[],
 ): NotificationRoute | null {
   const t = entry.target as {
     type: string
@@ -41,6 +50,7 @@ export function notificationRoute(
     bridgeKind?: string
     sourceId?: string
     contactId?: string
+    landing?: { settlesIn?: string }
   }
   if (t.type === "contact.added") {
     return t.contactId ? { to: `/contacts/${encodeURIComponent(t.contactId)}` } : null
@@ -74,6 +84,10 @@ export function notificationRoute(
     t.type === "reorg.txDetail" || (t.bridgeKind === "withdrawal" && /:failed(:|$)/.test(entry.id))
   const noticeStale: Record<string, string> =
     failure && entry.severity === "error" ? { noticeStaleOn: "success" } : {}
+  if (t.type === "bridge.txDetail" && t.landing && assets) {
+    const asset = landingAsset(t.landing.settlesIn, assets)
+    return { to: asset ? `${INVEST_PATH}/${encodeURIComponent(asset)}` : WALLET_PATH }
+  }
   if (t.type === "bridgeIn.detail") {
     const id = (entry.target as { id?: string }).id
     return id ? { to: "/activity", state: { openBridgeIn: id, notice } } : null
