@@ -13,7 +13,7 @@ const decode = (s: string) =>
 export function faqPage(html: string) {
   const items = [
     ...html.matchAll(
-      /<details class="faq__item">\s*<summary>([\s\S]*?)<\/summary>\s*<p>([\s\S]*?)<\/p>/g,
+      /<details class="faq__item"[^>]*>\s*<summary>([\s\S]*?)<\/summary>\s*<p>([\s\S]*?)<\/p>/g,
     ),
   ]
   return {

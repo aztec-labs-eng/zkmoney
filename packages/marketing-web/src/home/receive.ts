@@ -1,4 +1,4 @@
-import { mountTabs, onFirstView } from "./send"
+import { mountTabs, onFirstView } from "./tabs"
 
 /** The uses are tabs that switch the stage between the pay page, the split bill and the request
  *  link. Without JavaScript every use shows its text and the stage shows the pay page. */
