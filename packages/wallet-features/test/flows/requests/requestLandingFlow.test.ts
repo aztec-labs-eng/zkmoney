@@ -100,10 +100,11 @@ function signedIn({
   standing = false,
   status = "resolved" as RegistryTagResolution["status"],
   rollupAddress = async () => ROLLUP,
+  claims = createPaidClaims({ db: openDatabase(memoryBackend()) }) as Pick<PaidClaims, "get">,
 } = {}) {
   const handedOff: { to: string; state: SignedInHandOff }[] = []
   const flow = openSignedInRequestFlow(
-    { page: landingPage(status), packet, standing, rollupAddress },
+    { page: landingPage(status), packet, standing, rollupAddress, claims },
     () => ({
       navigate: (to, { state }) => void handedOff.push({ to, state }),
       link: "/request#fragment",
@@ -326,6 +327,16 @@ describe("an accountless payer who said they paid", () => {
 })
 
 describe("a signed-in payer's landing", () => {
+  it("opens on the paid page of a payment this device said it made another way", async () => {
+    const claims = createPaidClaims({ db: openDatabase(memoryBackend()) })
+    await claims.save({ requestId: packetFor().requestId, method: 2, at: NOW })
+    const { flow, handedOff } = signedIn({ claims })
+    flow.start(new AbortController().signal)
+    await settle()
+    expect(handedOff).toEqual([])
+    expect(flow.state.get()).toEqual({ kind: "paid", claim: { method: 2, at: NOW } })
+  })
+
   it("hands a set amount that passes its checks to its pay sheet over Home", async () => {
     const { flow, handedOff } = signedIn()
     flow.start(new AbortController().signal)

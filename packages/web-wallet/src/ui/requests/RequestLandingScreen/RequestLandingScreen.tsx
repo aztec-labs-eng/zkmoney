@@ -257,6 +257,7 @@ function SignedInRequest({
         packet,
         standing,
         rollupAddress: () => rollupAddressOf(analytics, page, node, chainIdentity),
+        claims: page.paidClaims,
       },
       latest,
     ),
@@ -265,6 +266,24 @@ function SignedInRequest({
 
   // The boot screen stays up through the hand-off to the send screen.
   if (landing.kind === "checking") return <BootSplash />
+  if (landing.kind === "paid")
+    return (
+      <InvitationChrome page={page}>
+        <div
+          className="ww-invite__content ww-invite__content--landing ww-invite__content--pay"
+          data-testid="request-paid"
+        >
+          <PaidPill label={requestPaidTitle(packet)} mine />
+          <h1 className={paid.heading}>{copy.payPrivately}</h1>
+          <PrivatePaymentCard
+            fromLabel={copy.from}
+            toLabel={copy.to}
+            caption={copy.privatePayment}
+            note={copy.onlyYouSee}
+          />
+        </div>
+      </InvitationChrome>
+    )
   return (
     <InvitationChrome page={page}>
       <div
