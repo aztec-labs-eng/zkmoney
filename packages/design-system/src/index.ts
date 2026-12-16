@@ -269,6 +269,7 @@ export {
   type FeatureCardRowProps,
 } from "./components/FeatureCard"
 export { ComingSoonCard, type ComingSoonCardProps } from "./components/ComingSoonCard"
+export { MarkStack, type StackMark } from "./components/MarkStack"
 export { EmptyState, type EmptyStateProps } from "./components/EmptyState"
 export { StatusMessage, type StatusMessageProps } from "./components/StatusMessage"
 export {
@@ -278,6 +279,7 @@ export {
 } from "./components/SegmentedControl"
 export { FilterChips, type FilterChipOption, type FilterChipsProps } from "./components/FilterChips"
 export {
+  ActivityFeedGroup,
   ActivityFeedRow,
   ActivityFeedSkeleton,
   type ActivityFeedRowProps,

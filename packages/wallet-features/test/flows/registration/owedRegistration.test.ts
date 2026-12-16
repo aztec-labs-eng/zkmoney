@@ -12,6 +12,7 @@ import {
   owedRegistration,
   selectDepositEntry,
   selectDepositRoute,
+  selectDepositShow,
 } from "../../../src/flows/registration/owedRegistration"
 
 const NOW_MS = 1_000_000
@@ -118,8 +119,49 @@ describe("selectDepositRoute", () => {
       { record: open, needsCheck: true },
       "/claim/alice",
     ],
-    ["the deposit modal with nothing owed", null, "modal"],
+    ["the deposit page with nothing owed", null, "/deposit"],
   ] as const)("leads to %s", (_, owed, to) => {
     expect(selectDepositRoute(owed)).toBe(to)
+  })
+})
+
+describe("selectDepositShow", () => {
+  it.each([
+    ["the page waits on the stage", { to: "/deposit", stageUnread: true }, "wait"],
+    ["the page shows the deposit", { to: "/deposit", stageUnread: false }, "screen"],
+    ["the page opens Home's sheet", { to: "/", stageUnread: false }, { to: "/", sheet: true }],
+    ["the page goes to a claim", { to: "/claim/al", stageUnread: false }, { to: "/claim/al" }],
+    [
+      "Add money waits on the verdict",
+      { to: "/deposit", stageUnread: false, verdict: "checking" },
+      "wait",
+    ],
+    [
+      "Add money waits while held",
+      { to: "/deposit", stageUnread: false, verdict: "holding" },
+      "wait",
+    ],
+    [
+      "Add money sends a gate to the page",
+      { to: "/deposit", stageUnread: false, verdict: "upgrade" },
+      { to: "/deposit" },
+    ],
+    [
+      "Add money sends another route to the page",
+      { to: "/", stageUnread: false, verdict: "open" },
+      { to: "/deposit" },
+    ],
+    [
+      "Add money waits on the stage",
+      { to: "/deposit", stageUnread: true, verdict: "open" },
+      "wait",
+    ],
+    [
+      "Add money shows the deposit",
+      { to: "/deposit", stageUnread: false, verdict: "open" },
+      "screen",
+    ],
+  ] as const)("%s", (_, input, expected) => {
+    expect(selectDepositShow(input)).toEqual(expected)
   })
 })

@@ -2,7 +2,7 @@
 import { WalletError } from "@obsidion/core/errors"
 import { act } from "react"
 import type { Root } from "react-dom/client"
-import { MemoryRouter, Route, Routes } from "react-router-dom"
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   type PendingRegistrationRecord,
@@ -66,7 +66,12 @@ const { setIdentity } = await import("../../support/identity")
 const { seedRegistration } = await import("../../support/registrationFixtures")
 const { defaultConfig, openedTestSession } = await import("../../support/page")
 const { DepositRoute } = await import("../../../src/ui/deposit/DepositRoute/DepositRoute")
-const { useOpenDeposit } = await import("../../../src/ui/registration/useOpenDeposit")
+const { asksAddMoney, useOpenDeposit } = await import(
+  "../../../src/ui/registration/useOpenDeposit"
+)
+const { checkUpgradeLock } = await import("@obsidion/wallet-features/flows/migration/upgradeLock")
+const { platformStorage } = await import("../../../src/platform/storage/platformStorage")
+const lockPage = { config: defaultConfig, platform: { storage: platformStorage } }
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
 const { default: walletModalCopy } = await import(
   "@obsidion/wallet-features/deposit/DepositFromWalletModal/DepositFromWalletModal.copy"
@@ -111,6 +116,12 @@ beforeEach(async () => {
   await session.registrations.ready
 })
 afterEach(closeTestSession)
+
+/** Home, saying whether Add money opened over it. */
+function Home() {
+  const { state } = useLocation()
+  return <i data-testid="home" data-add-money={asksAddMoney(state)} />
+}
 
 describe("DepositScreen — claiming gate", () => {
   let container: HTMLDivElement
@@ -180,7 +191,7 @@ describe("DepositScreen — claiming gate", () => {
           <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
             <Routes>
               <Route path="/deposit" element={<DepositRoute />} />
-              <Route path="/" element={<i data-testid="home" />} />
+              <Route path="/" element={<Home />} />
               <Route path="/claim/:tag" element={<i data-testid="pending-step" />} />
             </Routes>
           </ScreeningProvider>
@@ -303,13 +314,35 @@ describe("DepositScreen — claiming gate", () => {
     expect(depositAddress).not.toHaveBeenCalled()
   })
 
-  it("sends /deposit with nothing owed to Home with the deposit modal", async () => {
+  it("sends /deposit with nothing owed to Home with Add money over it", async () => {
     localStorage.clear()
     await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     await renderRoute()
 
     await vi.waitFor(() => expect(byId("home")).not.toBeNull())
-    expect(openedTestSession()!.page.depositModal.get()).toBe(true)
+    expect(byId("home")!.dataset.addMoney).toBe("true")
+    expect(openedTestSession()!.page.depositSheet.get()).toBe(false)
+  })
+
+  function Opener() {
+    const open = useOpenDeposit()
+    return <button type="button" data-testid="open-deposit" onClick={() => open()} />
+  }
+  const renderOpener = () =>
+    act(async () =>
+      root.render(
+        <MemoryRouter>
+          <Opener />
+        </MemoryRouter>,
+      ),
+    )
+
+  it("sends a deposit to the gated deposit page while the account's upgrade lock is unread", async () => {
+    await seedPendingClaim({ l1ChainId: defaultConfig.l1ChainId })
+    await renderOpener()
+    navigate.mockClear()
+    await act(async () => byId("open-deposit")!.click())
+    expect(navigate).toHaveBeenCalledWith("/deposit", { replace: false, state: undefined })
     expect(openedTestSession()!.page.depositSheet.get()).toBe(false)
   })
 
@@ -319,17 +352,8 @@ describe("DepositScreen — claiming gate", () => {
   ] as const)("opens the deposit where an owed registration that %s leads", async (_, over, to) => {
     await seedPendingClaim({ l1ChainId: defaultConfig.l1ChainId })
     if ("paylinkFunded" in over) await saveTerms(over)
-    function Opener() {
-      const open = useOpenDeposit()
-      return <button type="button" data-testid="open-deposit" onClick={() => open()} />
-    }
-    await act(async () =>
-      root.render(
-        <MemoryRouter>
-          <Opener />
-        </MemoryRouter>,
-      ),
-    )
+    await checkUpgradeLock(lockPage, L2_ADDRESS)
+    await renderOpener()
     await vi.waitFor(async () => {
       navigate.mockClear()
       await act(async () => byId("open-deposit")!.click())

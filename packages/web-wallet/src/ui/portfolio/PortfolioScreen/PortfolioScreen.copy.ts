@@ -11,7 +11,11 @@ export default {
     earning: "Earning {apy} combined",
     subtitle: "Earns interest on your money",
   },
-  invest: { title: "Invest", subtitle: "Ether, bitcoin and gold" },
+  // Proposed copy, pending review: the account renamed from Invest, and what it holds.
+  invest: {
+    title: "Investments",
+    subtitle: "Assets, more coming soon",
+  },
   comingSoon: "Coming soon",
   explore: "Explore",
   promos: {

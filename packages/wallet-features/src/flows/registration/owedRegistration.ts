@@ -11,6 +11,7 @@ import {
   type RegistrationRecovery,
   type RegistrationTerms,
 } from "@obsidion/front-core/headless"
+import type { ActionVerdict } from "../../actionGate"
 import { admittedIn } from "../../registration/admission"
 import {
   openRegistration,
@@ -75,14 +76,43 @@ export function selectDepositEntry(
 
 /**
  * Where a way into the deposit leads: Home, with its deposit sheet open, for an owed registration
- * the sheet asks for; the pending step that resolves one that needs a check; with nothing owed, the
- * deposit modal over the page that is showing, which never shows an owed registration.
+ * the sheet asks for; the pending step that resolves one that needs a check; the deposit page with
+ * nothing owed. The deposit page never shows an owed registration.
  */
 export function selectDepositRoute(
   owed: OwedRegistration | null,
-): "/" | "modal" | `/claim/${string}` {
-  if (!owed) return "modal"
+): "/" | "/deposit" | `/claim/${string}` {
+  if (!owed) return "/deposit"
   return selectDepositEntry(owed, owed.record, true) ? "/" : `/claim/${owed.record.tag}`
+}
+
+/**
+ * What a way into the deposit shows: `wait` while it can't tell yet, the deposit `screen`, or a
+ * redirect `to` a page, with the deposit sheet opened over Home for `sheet`. The deposit page
+ * waits on the open registration's `stageUnread`, then goes where `to` leads. Add money over a
+ * page passes the deposit's `verdict`: it waits while the verdict is unread, sends any verdict but
+ * open, or a route other than the deposit's, to the deposit page that shows what it waits on, then
+ * waits on the stage.
+ */
+export type DepositShow = "wait" | "screen" | { to: string; sheet?: true }
+
+export function selectDepositShow({
+  to,
+  stageUnread,
+  verdict,
+}: {
+  to: ReturnType<typeof selectDepositRoute>
+  stageUnread: boolean
+  verdict?: ActionVerdict
+}): DepositShow {
+  if (verdict === undefined) {
+    if (stageUnread) return "wait"
+    if (to === "/") return { to, sheet: true }
+    return to === "/deposit" ? "screen" : { to }
+  }
+  if (verdict === "holding" || verdict === "checking") return "wait"
+  if (verdict !== "open" || to !== "/deposit") return { to: "/deposit" }
+  return stageUnread ? "wait" : "screen"
 }
 
 export type OwedRegistrationReads = OpenRegistrationReads & {

@@ -117,7 +117,7 @@ describe("the contact book", () => {
     const { contacts } = open(seeded(JSON.stringify([alice])), () => clock)
     await contacts.addEntry(bob)
     clock = 1
-    await contacts.addOrMergeContact({
+    await contacts.mergeContact({
       name: "carol",
       address: "0x" + "c0".repeat(32),
       tag: "carol",
@@ -130,7 +130,7 @@ describe("the contact book", () => {
     const { contacts, entries } = open()
     await contacts.addEntries([alice, bob])
     const before = new Map(entries)
-    await contacts.approveAutoAdded(alice.address)
+    await contacts.approveContact(alice.address)
     expect(entries).toEqual(before)
     await contacts.modifyEntry({ ...bob, name: "Bobby" }, { address: bob.address })
     const changed = [...entries].filter(([key, value]) => before.get(key) !== value)
