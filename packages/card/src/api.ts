@@ -110,7 +110,7 @@ export type CardApiOptions = {
   account: string
   /** The co-signer's base URL, when it is not the Card API's. */
   cosignUrl?: string
-  /** Sends a fresh random `x-card-nonce` with each signed request, and signs it. */
+  /** Sends and signs a fresh random `x-card-nonce` with each request. On unless it is `false`. */
   requestNonce?: boolean
   fetch?: FetchLike
   /** Wall clock in seconds. */
@@ -168,7 +168,7 @@ export class CardApi {
           path,
           text,
           this.now(),
-          this.opts.requestNonce ? randomNonce() : undefined,
+          this.opts.requestNonce === false ? undefined : randomNonce(),
         ),
       )
     }

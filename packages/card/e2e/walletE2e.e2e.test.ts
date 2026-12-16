@@ -63,6 +63,8 @@ const RAIN_KEY = "write-key"
 const POOL_TOKEN_ARTIFACT =
   process.env.POOL_TOKEN_ARTIFACT ??
   "/data/worktrees/zkmoney-card/c6-record-3/target/pool/oxide_token_contract-OxideToken.json"
+/** Each waiting step gives up after this long. */
+const WAIT_CAP_MS = 90_000
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 writeFileSync(LOG, `wallet e2e ${new Date().toISOString()}\n`)
@@ -70,7 +72,12 @@ const results: { name: string; ok: boolean }[] = []
 let failed = false
 const log = (line: string) => appendFileSync(LOG, `${new Date().toISOString()} ${line}\n`)
 
-async function step<T>(name: string, fn: () => Promise<T>): Promise<T | undefined> {
+/** A critical step stops the run when it fails. Later steps that do not need it still run. */
+async function step<T>(
+  name: string,
+  fn: () => Promise<T>,
+  opts: { critical?: boolean } = {},
+): Promise<T | undefined> {
   if (failed) {
     log(`SKIP ${name}`)
     results.push({ name, ok: false })
@@ -86,13 +93,13 @@ async function step<T>(name: string, fn: () => Promise<T>): Promise<T | undefine
     const text = e instanceof Error ? `${e.message}\n${e.stack ?? ""}` : String(e)
     log(`FAIL ${name} (${Math.round((Date.now() - start) / 1000)}s): ${text.slice(0, 3000)}`)
     results.push({ name, ok: false })
-    failed = true
+    if (opts.critical) failed = true
     return undefined
   }
 }
 
 async function until<T>(what: string, timeoutMs: number, poll: () => Promise<T | undefined>): Promise<T> {
-  const stop = Date.now() + timeoutMs
+  const stop = Date.now() + Math.min(timeoutMs, WAIT_CAP_MS)
   let last: unknown
   for (;;) {
     try {
@@ -174,7 +181,7 @@ describe("wallet card client on the local network", () => {
       state.wallet = wallet
       ;(state as { passkey?: PasskeySigner }).passkey = soft
       log(`account ${state.account.getAddress().toString()}`)
-    })
+    }, { critical: true })
 
     await step("register the Oxide token and the pool enclave signer", async () => {
       const wallet = state.wallet!
@@ -190,7 +197,7 @@ describe("wallet card client on the local network", () => {
       state.tokenContract = Contract.at(token, artifact, wallet)
       state.decimals = (await sandboxTokenImmutables(token)).decimals
       log(`token decimals ${state.decimals}`)
-    })
+    }, { critical: true })
 
     const enclave = () => {
       const link = {
@@ -207,7 +214,7 @@ describe("wallet card client on the local network", () => {
       return new LocalEnclave(signer, BigInt(stack.enclave.registrationLeafIndex))
     }
 
-    const FUND_TOKENS = 100n
+    const FUND_TOKENS = 120n
     await step("fund the account through an L1 portal deposit", async () => {
       const wallet = state.wallet!
       const amount = parseUnits(FUND_TOKENS.toString(), state.decimals!)
@@ -230,7 +237,7 @@ describe("wallet card client on the local network", () => {
       if (!event || !receipt) throw new Error("no Deposit event")
       log(`deposit message ${event.messageKey.toString()} leaf ${event.leafIndex}`)
       await waitForSandboxL1ToL2Message(node, Fr.fromString(event.messageKey.toString()), {
-        timeoutSeconds: 600,
+        timeoutSeconds: 90,
         nodeUrl: stack.nodeUrl,
       })
       await wallet.atAnchor(
@@ -241,7 +248,7 @@ describe("wallet card client on the local network", () => {
             .simulate({ from: state.account!.getAddress() }),
         { fresh: true },
       )
-    })
+    }, { critical: true })
 
     await step("build the card client with the real wallet, account and enclave signer", async () => {
       state.card = new CardClient({
@@ -261,15 +268,14 @@ describe("wallet card client on the local network", () => {
         },
         baseUrl: stack.apiUrl,
         cosignUrl: stack.cosignUrl,
-        requestNonce: process.env.CARD_REQUEST_NONCE === "1",
         accountSecret: state.accountSecret!,
         passkey: (state as unknown as { passkey: PasskeySigner }).passkey,
       })
-    })
+    }, { critical: true })
 
     await step("bind the card auth key with a passkey assertion", async () => {
       await state.card!.bind()
-    })
+    }, { critical: true })
 
     await step("apply with the dev proof and reach approved", async () => {
       const r = await state.card!.apply({ kycProof: "dev-test-proof", phone: "+520000000000", email: "e2e@example.com", disclosuresAccepted: true })
@@ -279,25 +285,26 @@ describe("wallet card client on the local network", () => {
         return s.status === "approved" || s.status === "finalized" ? s.status : undefined
       })
       log(`application ${status}`)
-    })
+    }, { critical: true })
 
-    const VAULT_TOKENS = 60n
+    // The Vault keeps a forced-charge buffer of 50.00 while the card was used in the last 3 days.
+    const VAULT_TOKENS = 90n
     await step("create and fund the Vault in one transaction", async () => {
       state.vault = await state.card!.createAndFundVault(0, parseUnits(VAULT_TOKENS.toString(), state.decimals!))
       log(`vault ${state.vault.address.toString()} tx ${state.vault.txHash}`)
-    })
+    }, { critical: true })
 
     await step("issue the card", async () => {
       const r = await state.card!.issue(state.vault!, state.vault!.txHash)
       state.cardId = r.cardId
       log(`issue -> ${JSON.stringify(r)}`)
-      await state.card!.waitForActiveCard(r.cardId, { timeoutMs: 15 * 60_000 })
-    })
+      await state.card!.waitForActiveCard(r.cardId, { timeoutMs: WAIT_CAP_MS })
+    }, { critical: true })
 
     await step("add the card with its binding and the co-signature", async () => {
       const r = await state.card!.addCard(state.vault!, state.cardId!)
       log(`add_card_cosigned tx ${r.txHash}`)
-    })
+    }, { critical: true })
 
     await step("register the Vault in the wire form", async () => {
       // The Card System checks the controller and the card note, so it needs the add-card block to be synced.
@@ -310,7 +317,7 @@ describe("wallet card client on the local network", () => {
         }
       })
       expect(r.registered).toBe(true)
-    })
+    }, { critical: true })
 
     await step("the Vault shows the deposit as available", async () => {
       const want = rate(0n) + BigInt(VAULT_TOKENS) * 100n
@@ -320,7 +327,7 @@ describe("wallet card client on the local network", () => {
         return BigInt(v.availableCents) >= want ? v : undefined
       })
       expect(BigInt(s.availableCents)).toBeGreaterThanOrEqual(want)
-    })
+    }, { critical: true })
 
     const balanceOf = async (owner: AztecAddress): Promise<bigint> => {
       await state.wallet!.advance()
@@ -356,7 +363,7 @@ describe("wallet card client on the local network", () => {
     })
 
     await step("a co-signed withdraw moves funds to the user's balance", async () => {
-      const units = rate(1000n)
+      const units = rate(1000n) // 10 tokens
       const userBefore = await balanceOf(state.account!.getAddress())
       const r = await until("the co-signed withdraw", 10 * 60_000, async () => {
         try {

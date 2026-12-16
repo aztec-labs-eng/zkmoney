@@ -42,7 +42,7 @@ export type CardClientOptions = {
   baseUrl: string
   /** The co-signer's base URL, when it is not the Card API's. */
   cosignUrl?: string
-  /** Signs and sends `x-card-nonce` with each request. */
+  /** Signs and sends `x-card-nonce` with each request. On unless it is `false`. */
   requestNonce?: boolean
   /** The account secret: the card auth key and every Vault derive from it. */
   accountSecret: Fr

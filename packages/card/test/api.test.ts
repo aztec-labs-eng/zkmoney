@@ -38,6 +38,7 @@ describe("CardApi", () => {
     const api = new CardApi({
       baseUrl: "http://card.test",
       account: "0x0abc",
+      requestNonce: false,
       fetch: fakeFetch(200, { status: "received", applicationId: "a1" }, seen),
       now: () => 1765000000,
     })
@@ -52,12 +53,11 @@ describe("CardApi", () => {
     expect(verifyDigest(KEY.publicKey, digest, fromHex(toHex(sig)))).toBe(true)
   })
 
-  it("signs and sends a fresh nonce with each request when asked", async () => {
+  it("signs and sends a fresh nonce with each request by default", async () => {
     const seen: Seen[] = []
     const api = new CardApi({
       baseUrl: "http://card.test",
       account: "0x0abc",
-      requestNonce: true,
       fetch: fakeFetch(200, [], seen),
       now: () => 7,
     })
