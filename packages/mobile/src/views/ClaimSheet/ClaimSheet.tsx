@@ -44,8 +44,8 @@ export function ClaimSheet({
     ...(mine?.refusal && { refusal: mine.refusal }),
   })
   const waiting = step.kind === "waiting"
-  // A failed Claim, once for each tap. A closed passkey sheet is no failure, and Wallet's card plays
-  // a claim's success.
+  // A failed Claim, once for each tap. A closed passkey sheet is no failure, and the payment notice
+  // plays a claim's success.
   const outcome = step.kind === "failed" ? "failure" : undefined
   useHaptic(mine && outcome && `${outcome}:${mine.at}`, outcome)
   useEffect(() => {

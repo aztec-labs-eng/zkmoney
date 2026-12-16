@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import androidx.annotation.RequiresApi
@@ -39,6 +40,8 @@ class WorkService : Service() {
     private const val ASKED_TO_NOTIFY = "askedToNotify"
     /** What Android 14 gives a short service. Before Android 14 the service ends itself then. */
     private const val LIMIT_MS = 3 * 60 * 1000L
+    /** The wake lock's name, as `dumpsys power` and Google Play's Android vitals show it. */
+    private const val WAKE_LOCK = "zkmoney:work"
     /** iOS's Live Activity's colors, from design-core: blue while it runs, then green, pink or amber once sent, failed or stalled. */
     private const val BLUE = 0xFF2E6DFE.toInt()
     private const val GREEN = 0xFF56E79D.toInt()
@@ -258,9 +261,21 @@ class WorkService : Service() {
 
   private val limit = Handler(Looper.getMainLooper())
   private var over = false
+  /**
+   * Keeps the processor running while the service runs. The service keeps the app's process, but
+   * with the screen off the phone sleeps within seconds and the proof stops, unless the app holds
+   * a wake lock. `onDestroy` releases it, and its timeout is only a backstop.
+   */
+  private var awake: PowerManager.WakeLock? = null
 
   override fun onCreate() {
     super.onCreate()
+    awake = getSystemService(PowerManager::class.java)
+      .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK)
+      .apply {
+        setReferenceCounted(false)
+        acquire(LIMIT_MS)
+      }
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) limit.postDelayed(::timeOut, LIMIT_MS)
   }
 
@@ -290,6 +305,7 @@ class WorkService : Service() {
 
   override fun onDestroy() {
     Log.i(WORK_TAG, WorkLogCopy.serviceStopped)
+    awake?.release()
     limit.removeCallbacksAndMessages(null)
     if (running === this) running = null
     super.onDestroy()

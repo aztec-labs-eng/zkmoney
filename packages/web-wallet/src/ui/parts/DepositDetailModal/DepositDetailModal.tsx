@@ -75,6 +75,7 @@ export function depositStatus(record: SipaDeposit): {
 export function DepositDetailModal({
   session,
   record,
+  unit,
   readsFills,
   registrationTag,
   bridgeIn,
@@ -89,6 +90,8 @@ export function DepositDetailModal({
     Parameters<typeof useDepositTokens>[0] &
     Parameters<typeof useRowTxAmountCap>[0]
   record: SipaDeposit
+  /** The symbol the deposit counts in, when it settles in an investing asset's token. */
+  unit?: string
   /** Whether the profile reads deposits' funding for bridge fills. */
   readsFills: boolean
   /** Set when this SIPA registered a name: the detail names the registration identity. */
@@ -113,6 +116,9 @@ export function DepositDetailModal({
     settlementToken(depositTokens, record.tokenAddress),
   )
   const rowDecimals = settlementDecimals(depositTokens, record.tokenAddress)
+  // An investing asset's deposit reads in the asset's units to the last digit, a dollar coin's in
+  // dollars.
+  const figureOf = (display: string) => (unit ? `${display} ${unit}` : usdFigure(display))
   const amounts = depositAmounts(record, rowDecimals)
   // A deposit that never credits L2 was charged no fee and receives nothing.
   const showBreakdown = !neverCreditsL2(record.phase) && amounts.feeKnown && amounts.netAtomic > 0n
@@ -121,12 +127,12 @@ export function DepositDetailModal({
   const { title, address } = depositHeadline(record, readsFills)
   const unread = fundingUnread(record, readsFills)
   const sentFigure =
-    amounts.grossAtomic > 0n ? depositGrossFigure(record, "full", rowDecimals) : "--"
+    amounts.grossAtomic > 0n ? depositGrossFigure(record, "full", rowDecimals, unit) : "--"
   // The sheet leads with what lands on L2; the gross the wallet was charged is the Sent row. A
   // deposit that never credits L2 has no net anyone is owed, so it leads with that gross instead.
   const headline =
     !neverCreditsL2(record.phase) && amounts.netAtomic > 0n
-      ? usdFigure(amounts.netDisplay)
+      ? figureOf(amounts.netDisplay)
       : sentFigure
   const funderUrl = address ? l1AddressUrl(address) : undefined
   const sipaUrl = l1AddressUrl(record.sipaAddress)
@@ -299,7 +305,7 @@ export function DepositDetailModal({
         )}
         {fee !== undefined && (
           <DepositFact label="Fee">
-            <b data-testid="deposit-detail-fee">-{usdFigure(fee)}</b>
+            <b data-testid="deposit-detail-fee">-{figureOf(fee)}</b>
           </DepositFact>
         )}
         {/* A direct migration deposit has no deposit address: its key holds nothing on L1. */}
@@ -332,7 +338,9 @@ export function DepositDetailModal({
             <hr className="ww-divider" />
             <DepositFact label="Received">
               <b data-testid="deposit-detail-received">
-                {tokenFigure(amounts.netDisplay, settlementSymbol)}
+                {unit
+                  ? figureOf(amounts.netDisplay)
+                  : tokenFigure(amounts.netDisplay, settlementSymbol)}
               </b>
             </DepositFact>
           </>
@@ -345,6 +353,9 @@ export function DepositDetailModal({
             amounts,
             nativeEth: isNativeEth(record.tokenAddress),
             txAmountCap,
+            ...(unit && rowDecimals !== undefined
+              ? { asset: { unit, decimals: rowDecimals } }
+              : {}),
           })}
         </p>
       )}

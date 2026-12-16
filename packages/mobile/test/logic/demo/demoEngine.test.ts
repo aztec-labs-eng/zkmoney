@@ -464,7 +464,7 @@ test("a send that pays a contact's request marks it paid", async () => {
 test("Try again on a failed payment of a contact's request pays it, which settles it", async () => {
   const { client, tick, account } = demo()
   const theirs = account().chats!.byTag["cleo-park"]!.find((line) => line.request)!.request!
-  // The page's run of a send that paid the request and failed, as Wallet's notice reads it.
+  // The page's run of a send that paid the request and failed, as the payment notice reads it.
   const failed = paymentOf(
     {
       kind: "send",
