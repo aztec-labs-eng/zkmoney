@@ -1,8 +1,8 @@
 # @obsidion/marketing-web
 
-The zk.money marketing site, meant for the apex host **zk.money**. One static page, built from the Figma file `Marketing-Website` (frame `[Desktop] Landing Page`): a full-screen hero, film still, three feature steps, the privacy comparison, passkeys, how it works, FAQ and a closing call to action. Every call to action leaves for the web wallet at `wallet.zk.money`; everything that needs more words links to the product docs at `docs.zk.money`.
+The zk.money marketing site, meant for the apex host **zk.money**. One static page, built from the Paper file "Marketing Website": the hero with its dollar portal, adding money from other networks, private by default, tags, paylinks, receiving, Savings, Invest, passkeys, Oxide, the two ways to start, how it works, the FAQ, a closing call to action and the footer. Each section has a desktop and a phone layout. Every call to action leaves for the web wallet at `wallet.zk.money`; everything that needs more words links to the product docs at `docs.zk.money`.
 
-Plain HTML and CSS with a few lines of progressive enhancement (`src/main.ts`: the analytics pings, the phone menu, reveal-on-scroll, the darker nav on scroll, the film dialog and the hero card's view flip in `src/vault.ts`). The page reads and links with JavaScript off. Tokens, radii and the Sen font mirror `@obsidion/web-ds`, copied rather than imported so this site needs no workspace build before `pnpm dev`.
+Plain HTML and CSS with progressive enhancement. `src/main.ts` runs the analytics pings, the phone menu, reveal-on-scroll and the darker nav on scroll, then mounts each section's script from `src/home/sections.ts`. Each section keeps its styles, copy and script together in `src/home/<section>.{css,copy.ts,ts}`, and `src/home/base.css` holds what they share. The page reads and links with JavaScript off, and every animation stops under `prefers-reduced-motion`. Tokens, radii and the Sen font mirror `@obsidion/web-ds`, copied rather than imported so this site needs no workspace build before `pnpm dev`.
 
 ```shell
 pnpm dev        # Vite dev server
@@ -12,22 +12,22 @@ pnpm test       # vitest run (sandbox-free; parses index.html)
 pnpm typecheck  # tsc --noEmit
 ```
 
+
 ## What the test pins
 
-`test/page.test.ts` reads `index.html` filled with its copy and checks that every outbound link is https to a known zk.money host or GitHub, every in-page anchor resolves, every primary button opens the wallet, every referenced image and font exists in `public/`, the social card metadata is absolute, and the copy keeps the repository's spelling and "funds" rules.
+`test/page.test.ts` reads `index.html` filled with its copy and checks that every outbound link is https to a known host, every in-page anchor resolves, every wallet call to action opens the wallet, every referenced image and font exists in `public/`, the social card metadata is absolute, the FAQPage data matches the FAQ, and the copy keeps the repository's spelling and "funds" rules.
 
 ## Assets
 
-- `public/media/film-sound.mp4` is cut from `tutorials/all-in-one-place/preview-1080p.mp4` and stops at 36.5s, before an end card that still points at the retired launch host. It is H.264 at 1280 wide with `+faststart` and a `.jpg` poster, and plays only in the film dialog. Re-cut when the film changes.
-- `public/media/film-still.jpg` is the film frame (`tutorials/all-in-one-place/shots/02-t5.5.png`, 1920 wide) the page shows above the features: the wallet's Home screen in demo mode, with fixture data. Its caption is part of the frame.
-- The hero card is markup with demo values. `src/vault.ts` flips it between "You see" and "Everyone else sees", scrambling each field into hex and back. Without JavaScript, or with reduced motion, it stays on "You see".
-- `public/icons/*.svg` (icons and the QR illustration) are exported from the Figma file.
+- The hero portal (`src/home/portal.ts`) is a three.js scene: coins fly into a light seam and leave as particles. `src/home/hero.ts` loads it after the page's `load` event, so it never delays the first paint. Without WebGL2, or with reduced motion, the hero shows a still drawn in CSS instead.
+- `public/home/sen-dollar.typeface.json` is the dollar sign from Sen ExtraBold, as a three.js typeface, for the portal's coins.
+- `public/home/*.webp` are the 3D renders and the app screen exported from the Paper file.
 - `public/fonts/Sen-VariableFont.ttf` is the brand font from `packages/design-system/fonts`.
-- `public/favicon.png`, `public/og.png` and `public/earn-coin.webp` are the wallet's own.
+- `public/favicon.png` and `public/og.png` are the wallet's own.
 
 ## Copy sources
 
-Every word on the page except the zk.money wordmark lives in `src/copy.ts`. `index.html` names each one as `{{path}}`, and a Vite plugin fills them in at build time, so the built page still reads without JavaScript.
+Every word on the page except the zk.money wordmark lives in `src/copy.ts`, which gathers each section's `src/home/<section>.copy.ts`. `index.html` names each one as `{{path}}`, and a Vite plugin fills them in at build time, so the built page still reads without JavaScript.
 
 Claims on the page are restricted to what the product docs in `packages/docs/content` state: self-custody, the privacy boundary at the Ethereum edge, the passkey providers and the no-recovery rule, the Savings rate being variable, the launch per-transaction limit, and the deposit and withdrawal assets. Keep it that way: a feature that only exists behind a flag or on one network does not belong here until the docs describe it.
 
@@ -48,4 +48,4 @@ Hashed `assets/` are cached for a year; everything else, `index.html` included, 
 
 ## Analytics
 
-`src/metrics.ts` sends identifier-free pings (page view with its traffic source, call-to-action clicks, film opens) through the wallet's `/svc/usage` proxy to PostHog, and carries the visit's source onto wallet links. The API forwards only the events and values on its allowlist (`packages/backend/zkmoney-api/src/routes/events.ts`), so a new event or `data-cta` value must join it too; `test/metrics.test.ts` mirrors the `cta` enum.
+`src/metrics.ts` sends identifier-free pings (page view with its traffic source, call-to-action clicks, sections seen) through the wallet's `/svc/usage` proxy to PostHog, and carries the visit's source onto wallet links. The API forwards only the events and values on its allowlist (`packages/backend/zkmoney-api/src/routes/events.ts`), so a new event or `data-cta` value must join it too; `test/metrics.test.ts` mirrors the `cta` enum.

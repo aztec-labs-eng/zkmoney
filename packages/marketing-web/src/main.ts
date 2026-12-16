@@ -1,5 +1,6 @@
+import { mountHero } from "./home/hero"
 import { SECTION_MOUNTS } from "./home/sections"
-import { mountMetrics, ping } from "./metrics"
+import { mountMetrics } from "./metrics"
 
 // Progressive touches only: the page reads and links without JavaScript. The "js" class gates every
 // style that hides something until a script can show it, so it is set here, not in the page head.
@@ -10,19 +11,28 @@ const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").match
 
 const nav = document.querySelector<HTMLElement>("[data-nav]")
 const toggle = document.querySelector<HTMLButtonElement>("[data-nav-toggle]")
+const menu = document.querySelector<HTMLElement>("[data-nav-menu]")
+const close = document.querySelector<HTMLButtonElement>("[data-nav-close]")
 
+// The phone menu covers the page, so the page behind it stops scrolling while it is open.
 function setMenu(open: boolean) {
-  if (!nav || !toggle) return
+  if (!nav || !toggle || !menu || open === !menu.hidden) return
+  menu.hidden = !open
   nav.classList.toggle("nav--open", open)
+  document.documentElement.classList.toggle("menu-open", open)
   toggle.setAttribute("aria-expanded", String(open))
+  if (open) close?.focus()
+  else toggle.focus()
 }
 
-toggle?.addEventListener("click", () => setMenu(!nav?.classList.contains("nav--open")))
-nav
-  ?.querySelectorAll<HTMLAnchorElement>("a")
-  .forEach((a) => a.addEventListener("click", () => setMenu(false)))
+toggle?.addEventListener("click", () => setMenu(true))
+close?.addEventListener("click", () => setMenu(false))
+menu?.querySelectorAll("a").forEach((a) => a.addEventListener("click", () => setMenu(false)))
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") setMenu(false)
+})
+window.matchMedia("(min-width: 900px)").addEventListener("change", (e) => {
+  if (e.matches) setMenu(false)
 })
 
 // Darker nav once the page scrolls under it.
@@ -52,29 +62,10 @@ if (reduceMotion) {
   revealInView()
 }
 
+const portal = document.querySelector<HTMLElement>("[data-portal]")
+if (portal) mountHero(portal, reduceMotion)
+
 for (const [id, mount] of Object.entries(SECTION_MOUNTS)) {
   const root = document.getElementById(id)
   if (root) mount(root, reduceMotion)
 }
-
-// The film with sound, in a dialog.
-const dialog = document.querySelector<HTMLDialogElement>("[data-film-dialog]")
-const filmVideo = document.querySelector<HTMLVideoElement>("[data-film-video]")
-const openFilm = () => {
-  if (!dialog || !filmVideo) return
-  dialog.showModal()
-  ping("marketing_film_opened")
-  filmVideo.currentTime = 0
-  filmVideo.play().catch(() => {})
-}
-const closeFilm = () => {
-  if (!dialog || !filmVideo) return
-  filmVideo.pause()
-  if (dialog.open) dialog.close()
-}
-document.querySelectorAll("[data-open-film]").forEach((b) => b.addEventListener("click", openFilm))
-document.querySelector("[data-close-film]")?.addEventListener("click", closeFilm)
-dialog?.addEventListener("close", () => filmVideo?.pause())
-dialog?.addEventListener("click", (e) => {
-  if (e.target === dialog) closeFilm()
-})

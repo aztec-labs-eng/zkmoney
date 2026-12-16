@@ -1,1 +1,453 @@
 /* Add money from 11 networks (Paper 34-0, phone b3AV) */
+
+.section.overview {
+  padding-block: 64px 56px;
+}
+
+.overview__inner {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  max-width: 520px;
+}
+
+.overview__copy,
+.overview__heading {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 24px;
+}
+
+.overview__logos {
+  display: flex;
+  align-items: center;
+}
+
+.overview__logo {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  overflow: hidden;
+  border: 2px solid #ffffff;
+  border-radius: 999px;
+  background: #ffffff;
+}
+
+.overview__logo + .overview__logo {
+  margin-left: -8px;
+}
+
+.overview__logo svg {
+  flex-shrink: 0;
+}
+
+.overview__logo--base {
+  background: #0000ff;
+}
+
+.overview__logo--more {
+  background: var(--line);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 16px;
+}
+
+.overview .overview__cta {
+  height: 52px;
+  padding-inline: 26px;
+  font-size: 16px;
+}
+
+@media (min-width: 900px) {
+  .section.overview {
+    padding-block: clamp(120px, 10.4vw, 150px);
+  }
+
+  .overview__inner {
+    max-width: none;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 40px;
+  }
+
+  .overview__copy {
+    flex: 0 1 500px;
+    min-width: 0;
+    gap: 40px;
+  }
+
+  .overview__heading {
+    gap: 20px;
+  }
+
+  .overview .overview__cta {
+    height: 56px;
+    padding-inline: 30px;
+    font-size: 17px;
+  }
+
+  .overview__visual {
+    flex: 0 1 640px;
+  }
+}
+
+/* The flow card lays itself out by its own width: networks in a column beside the balance when
+   there is room, the phone's two-column grid above it when not. */
+.overview__visual {
+  container: overview-flow / inline-size;
+  min-width: 0;
+}
+
+.overview__flow {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 20px 16px 30px;
+  overflow: hidden;
+  border-radius: 24px;
+  background: var(--surface);
+}
+
+.overview__networks {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 8px;
+  align-self: stretch;
+}
+
+.overview__network {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding-inline: 12px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgb(29 30 33 / 0.05);
+  white-space: nowrap;
+}
+
+.overview__network::before {
+  content: "";
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.overview__network--more::before {
+  background: var(--faint);
+}
+
+.overview__name {
+  flex-grow: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.overview__amount {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 14px;
+}
+
+.overview__links {
+  position: relative;
+  align-self: stretch;
+  height: 70px;
+  margin: 6px -16px 26px;
+}
+
+.overview__lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+}
+
+.overview__lines path {
+  stroke: #c9cad0;
+  stroke-width: 1.2px;
+  vector-effect: non-scaling-stroke;
+}
+
+.overview__lines--wide {
+  display: none;
+}
+
+.overview__glow,
+.overview__line {
+  position: absolute;
+  left: 50%;
+  translate: -50% 50%;
+}
+
+.overview__glow {
+  bottom: 0;
+  width: 240px;
+  height: 60px;
+  background: radial-gradient(
+    50% 50% at 50% 50%,
+    rgb(87 98 234 / 0.25) 0%,
+    rgb(87 98 234 / 0) 100%
+  );
+}
+
+.overview__line {
+  bottom: 0;
+  width: 200px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(
+    90deg,
+    rgb(87 98 234 / 0) 0%,
+    var(--accent) 22%,
+    var(--accent) 78%,
+    rgb(87 98 234 / 0) 100%
+  );
+  box-shadow: 0 0 12px 2px rgb(87 98 234 / 0.5);
+}
+
+.overview__balance {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 220px;
+  max-width: 100%;
+  padding: 16px 18px;
+  border-radius: 18px;
+  background: #ffffff;
+  box-shadow: 0 12px 30px rgb(29 30 33 / 0.08);
+}
+
+.overview__balance-label {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.overview__balance-amount {
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 32px;
+  letter-spacing: -0.02em;
+}
+
+.overview__balance-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.overview__balance-note svg {
+  display: none;
+  flex-shrink: 0;
+}
+
+@container overview-flow (max-width: 319px) {
+  .overview__amount {
+    display: none;
+  }
+}
+
+@container overview-flow (min-width: 540px) {
+  .overview__flow {
+    display: grid;
+    grid-template-columns: minmax(0, 200px) minmax(40px, 1fr) minmax(0, 200px);
+    align-items: start;
+    min-height: 520px;
+    padding: 70px 30px 80px 40px;
+    border-radius: 32px;
+  }
+
+  .overview__networks {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 26px;
+  }
+
+  .overview__network {
+    gap: 10px;
+    padding-inline: 14px;
+    box-shadow: none;
+  }
+
+  .overview__network::before {
+    width: 10px;
+    height: 10px;
+  }
+
+  .overview__name {
+    font-size: 15px;
+    line-height: 20px;
+  }
+
+  .overview__amount {
+    font-size: 13px;
+    line-height: 16px;
+  }
+
+  /* The connectors start under the network pills and end under the balance card. */
+  .overview__links {
+    align-self: stretch;
+    height: auto;
+    margin: 0 -20px 0 -30px;
+  }
+
+  .overview__lines path {
+    stroke: #d4d4d8;
+    stroke-width: 1.5px;
+  }
+
+  .overview__lines path.overview__tail {
+    stroke: var(--accent);
+  }
+
+  .overview__lines--wide {
+    display: block;
+  }
+
+  .overview__lines--narrow {
+    display: none;
+  }
+
+  /* The junction sits level with the third connector's end, 190px down the column. */
+  .overview__glow,
+  .overview__line {
+    top: 190px;
+    bottom: auto;
+    left: auto;
+    translate: 50% -50%;
+  }
+
+  .overview__glow {
+    right: 40px;
+    width: 60px;
+    height: 280px;
+    background: radial-gradient(
+      50% 50% at 50% 50%,
+      rgb(87 98 234 / 0.28) 0%,
+      rgb(87 98 234 / 0) 100%
+    );
+  }
+
+  .overview__line {
+    right: 40px;
+    width: 2px;
+    height: 240px;
+    background: linear-gradient(
+      180deg,
+      rgb(87 98 234 / 0) 0%,
+      var(--accent) 22%,
+      var(--accent) 78%,
+      rgb(87 98 234 / 0) 100%
+    );
+    box-shadow: 0 0 10px 1px rgb(87 98 234 / 0.55);
+  }
+
+  .overview__balance {
+    gap: 8px;
+    width: auto;
+    margin-top: 116px;
+    padding: 20px;
+    border-radius: 20px;
+    box-shadow: 0 20px 40px -20px rgb(29 30 33 / 0.08);
+  }
+
+  .overview__balance-label {
+    font-size: 13px;
+    line-height: 18px;
+  }
+
+  .overview__balance-amount {
+    letter-spacing: -0.01em;
+  }
+
+  .overview__balance-note {
+    font-weight: 600;
+  }
+
+  .overview__balance-note svg {
+    display: block;
+  }
+}
+
+/* Money moving along the connectors, while the card is on screen (overview.ts sets --live). */
+.overview__pulse {
+  stroke: var(--accent) !important;
+  stroke-width: 2.5px !important;
+  stroke-linecap: round;
+  stroke-dasharray: 0.06 1.2;
+  stroke-dashoffset: 0.06;
+  opacity: 0;
+  animation: overview-pulse 3.2s cubic-bezier(0.65, 0, 0.35, 1) infinite paused;
+  animation-delay: calc(var(--i) * 0.22s);
+}
+
+.overview__flow--live .overview__pulse,
+.overview__flow--live .overview__glow {
+  animation-play-state: running;
+}
+
+.overview__glow {
+  animation: overview-glow 3.2s ease-in-out infinite paused;
+  animation-delay: 1.4s;
+}
+
+@keyframes overview-pulse {
+  0% {
+    stroke-dashoffset: 0.06;
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  55% {
+    opacity: 1;
+  }
+  62%,
+  100% {
+    stroke-dashoffset: -1;
+    opacity: 0;
+  }
+}
+
+@keyframes overview-glow {
+  0%,
+  100% {
+    opacity: 0.75;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overview__pulse {
+    display: none;
+  }
+
+  .overview__glow {
+    animation: none;
+  }
+}

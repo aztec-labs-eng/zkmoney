@@ -11,7 +11,13 @@ const html = fillCopy(readFileSync(join(root, "index.html"), "utf-8"))
 const document = new JSDOM(html).window.document as unknown as Document
 
 /** Every host the page may send a visitor to. A link anywhere else is a mistake, not a feature. */
-const ALLOWED_HOSTS = new Set(["wallet.zk.money", "docs.zk.money", "github.com", "ethbeat.org"])
+const ALLOWED_HOSTS = new Set([
+  "wallet.zk.money",
+  "docs.zk.money",
+  "github.com",
+  "ethbeat.org",
+  "x.com",
+])
 
 const anchors = Array.from(document.querySelectorAll<HTMLAnchorElement>("a[href]"))
 
@@ -81,13 +87,6 @@ describe("assets", () => {
       expect(alt, img.outerHTML).not.toBeNull()
       if (alt === "") expect(img.getAttribute("aria-hidden"), img.outerHTML).toBe("true")
     }
-  })
-
-  it("plays the film with sound only from the dialog, never on autoplay", () => {
-    const film = document.querySelector<HTMLVideoElement>("[data-film-video]")!
-    expect(film.hasAttribute("autoplay")).toBe(false)
-    expect(film.hasAttribute("controls")).toBe(true)
-    expect(film.closest("dialog")).not.toBeNull()
   })
 })
 

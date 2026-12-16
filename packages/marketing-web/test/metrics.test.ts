@@ -32,6 +32,7 @@ const FORWARDED_CTAS = new Set([
   "closing_wallet",
   "closing_waitlist",
   "footer_waitlist",
+  "footer_x",
   "closing_docs",
   "footer_wallet",
   "footer_desktop",

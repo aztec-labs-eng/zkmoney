@@ -1,2 +1,43 @@
-/** The send section's progressive touches. The markup reads complete without them. */
-export function mountSend(_root: HTMLElement, _reduceMotion: boolean) {}
+import { mountTabs, onFirstView } from "./tabs"
+
+/** The steps are tabs that switch the paylink card between creating, sharing and claiming. */
+export function mountSend(root: HTMLElement, reduceMotion: boolean) {
+  const list = root.querySelector<HTMLElement>("[data-send-steps]")
+  const card = root.querySelector<HTMLElement>("[data-send-card]")
+  const steps = Array.from(root.querySelectorAll<HTMLElement>("[data-send-step]"))
+  const states = Array.from(root.querySelectorAll<HTMLElement>("[data-send-state]"))
+  if (!list || !card || steps.length === 0 || steps.length !== states.length) return
+
+  let seen = false
+  const play = (state: HTMLElement) => {
+    state.classList.remove("is-live")
+    if (reduceMotion || !seen) return
+    void state.offsetWidth
+    state.classList.add("is-live")
+  }
+
+  const show = (index: number) => {
+    const from = card.offsetHeight
+    states.forEach((state, k) => {
+      state.classList.toggle("is-on", k === index)
+      state.classList.remove("is-live")
+    })
+    if (reduceMotion) return
+    const to = card.offsetHeight
+    if (from !== to)
+      card.animate([{ height: `${from}px` }, { height: `${to}px` }], {
+        duration: 520,
+        easing: "cubic-bezier(0.2, 0.7, 0.2, 1)",
+      })
+    play(states[index])
+  }
+
+  root.classList.add("send--tabs")
+  if (!reduceMotion) root.classList.add("send--motion")
+  mountTabs(list, steps, states, show)
+  onFirstView(card, () => {
+    seen = true
+    const live = states.find((state) => state.classList.contains("is-on"))
+    if (live) play(live)
+  })
+}

@@ -1,3 +1,56 @@
+/* Anyone can pay you (Paper 9H-0, phone b3H4). The scene strings are the illustration's. */
 export const receive = {
-  title: "Anyone can pay you",
+  titleA: "Anyone can",
+  titleB: "pay you",
+  lede: "Friends, groups and clients can pay you from zk.money or any crypto wallet.",
+  usesLabel: "Ways to receive money",
+  uses: {
+    friends: {
+      title: "From friends",
+      text: "Share your QR code or pay page, and friends can send you any amount.",
+    },
+    split: {
+      title: "Split a bill",
+      text: "Add the total and who’s in. Everyone picks their name from one link and pays their share.",
+    },
+    work: {
+      title: "For onchain work",
+      text: "Send a request link for bounties and freelance jobs. Each request uses a new address, so your payments aren’t tied to one public address.",
+    },
+  },
+  friends: {
+    title: "Pay @hodlpanda",
+    hint: "Scan the code or open the link.",
+    tag: "@hodlpanda",
+    host: ".zk.money",
+    link: "wallet.zk.money/pay/hodlpanda",
+    first: "Received $40 from @gmkai",
+    firstNote: "Concert tickets",
+    second: "Received $12 from @0xmira",
+    secondNote: "Coffee",
+  },
+  split: {
+    eyebrow: "Split a bill",
+    name: "Team dinner",
+    summary: "$120 split 4 ways",
+    count: "3 of 4 paid",
+    sum: "$90 of $120",
+    share: "$30",
+    you: { initial: "H", name: "You", note: "@hodlpanda.zk.money" },
+    gmkai: { initial: "G", name: "@gmkai", note: "Paid with zk.money" },
+    mira: { initial: "M", name: "Mira", note: "Paid with a crypto wallet" },
+    ben: { initial: "B", name: "Ben", note: "Hasn’t paid yet" },
+  },
+  work: {
+    wallet: "0x8f3a…c21b",
+    walletLabel: "Crypto wallet",
+    eyebrow: "Request link",
+    name: "Docs bounty",
+    amount: "$500",
+    hint: "They can use zk.money or any crypto wallet.",
+    address: "New address",
+    addressValue: "0x3b7e…91fd",
+    status: "Paid",
+    toast: "Received $500 from 0x8f3a…c21b",
+  },
 } as const
