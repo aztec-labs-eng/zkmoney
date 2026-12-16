@@ -11,8 +11,8 @@ export default {
     unchecked: "Could not check",
     retry: "Retry",
   },
-  wrapped: "{coin} sent to this address shows in Invest as {symbol}, less the network fee.",
-  direct: "{coin} sent to this address shows in Invest, less the network fee.",
+  wrapped: "{coin} sent to this address shows in Investments as {symbol}, less the network fee.",
+  direct: "{coin} sent to this address shows in Investments, less the network fee.",
   capacityZero:
     "The network can't take a deposit right now. One sent now waits at this address until it can.",
   capacityUnknown:

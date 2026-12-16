@@ -22,6 +22,8 @@ export interface NotificationRowProps {
   statusLabel?: string
   /** Opens what the notification is about; without it the row is a status line. */
   onOpen?: () => void
+  /** Ends an openable row with a chevron, for one that opens a page, such as where money landed. */
+  chevron?: boolean
   /** Clears the notification; the button shows over the status dot while the pointer is on it. */
   onDismiss?: () => void
   /** The clear button's accessible name; required with `onDismiss`. */
@@ -44,6 +46,7 @@ export function NotificationRow({
   status,
   statusLabel,
   onOpen,
+  chevron,
   onDismiss,
   dismissLabel,
 }: NotificationRowProps) {
@@ -70,6 +73,9 @@ export function NotificationRow({
           <span className="zkm-notification-row__status" aria-label={statusLabel}>
             <span className="zkm-notification-row__dot" />
           </span>
+        )}
+        {chevron && onOpen && (
+          <Icon name="chevron-right" size={16} className="zkm-notification-row__chevron" />
         )}
       </span>
     </>

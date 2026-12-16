@@ -80,8 +80,8 @@ import { PortfolioScreen } from "./ui/portfolio/PortfolioScreen/PortfolioScreen"
 import { PaymentsScreen } from "./ui/payments/PaymentsScreen/PaymentsScreen"
 import { PAYLINKS_PATH, PAYMENTS_PATH } from "./ui/shell/navPaths"
 import { InvestScreen } from "./ui/invest/InvestScreen/InvestScreen"
-import { ActivityDetailHost } from "./ui/activity/ActivityDetailHost/ActivityDetailHost"
 import { InvestOrders } from "./ui/activity/InvestOrders/InvestOrders"
+import { InvestAssetScreen } from "./ui/invest/InvestAssetScreen/InvestAssetScreen"
 import { PotsScreen } from "./ui/pots/PotsScreen/PotsScreen"
 import { BakedProfileNotice, CustomProfileNotice } from "./ui/shell/ConfigNotice"
 import { BootErrorScreen } from "./ui/shell/BootErrorScreen"
@@ -632,12 +632,18 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                         <Route
                                           path="invest"
                                           element={
-                                            <ActivityDetailHost>
-                                              <InvestScreen
-                                                openMigrationDialog={openMigrationDialog}
-                                                orders={(asset) => <InvestOrders asset={asset} />}
-                                              />
-                                            </ActivityDetailHost>
+                                            <InvestScreen
+                                              openMigrationDialog={openMigrationDialog}
+                                            />
+                                          }
+                                        />
+                                        <Route
+                                          path="invest/:assetId"
+                                          element={
+                                            <InvestAssetScreen
+                                              openMigrationDialog={openMigrationDialog}
+                                              orders={(asset) => <InvestOrders asset={asset} />}
+                                            />
                                           }
                                         />
                                         <Route path="pots" element={<PotsScreen />} />

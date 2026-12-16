@@ -70,6 +70,25 @@ describe("notification target -> activity detail", () => {
       to: "/activity",
       state: { openTxHash: "0xt" },
     })
+  })
+
+  it("opens where a deposit lands once the assets are read: the asset's page, else Wallet", () => {
+    const WETH = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"
+    const assets = [{ id: "eth", held: { underlying: WETH } }] as never
+    const landing = (settlesIn: string) =>
+      entry({
+        type: "bridge.txDetail",
+        bridgeKind: "deposit",
+        sourceId: SIPA.toLowerCase(),
+        landing: { settlesIn },
+      })
+    expect(notificationRoute(landing(WETH), session, undefined, undefined, assets)).toEqual({
+      to: "/invest/eth",
+    })
+    expect(notificationRoute(landing("0xdai"), session, undefined, undefined, assets)).toEqual({
+      to: "/wallet",
+    })
+    expect(notificationRoute(landing(WETH), session)).toMatchObject({ to: "/activity" })
     expect(
       notificationRoute(entry({ type: "transfer.txDetail", txHash: "0xt", row: "0xt:1" }), session)
         ?.state,

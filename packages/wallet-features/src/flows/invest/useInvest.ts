@@ -1,8 +1,13 @@
+import { useMemo } from "react"
 import {
   UNREAD,
+  derived,
   selectInvestTokens,
   type After,
+  type AssetPrices,
+  type InvestLineFigures,
   type InvestLine,
+  type QueryState,
   type ReadonlyStore,
   type Session,
   type SpotAsset,
@@ -33,6 +38,26 @@ export function useInvest({
   const shown = useAfter(milestones, SHOWN_AFTER)
   const line = useStore(investLine)
   return { ...line, available: shown && investOpen(page.config.invest, line) }
+}
+
+/** The day's price change of each line's asset, at the line's index, as its reads stand. */
+export function useDayChanges(
+  { assetPrices }: { assetPrices: Pick<AssetPrices, "dayChange"> },
+  lines: readonly Pick<InvestLineFigures, "asset">[],
+): readonly QueryState<number>[] {
+  const coins = lines.map((line) => line.asset.price.coin).join(" ")
+  const changes = useMemo(
+    () =>
+      derived(
+        coins
+          .split(" ")
+          .filter(Boolean)
+          .map((coin) => assetPrices.dayChange(coin)),
+        (...states: readonly QueryState<number>[]) => states,
+      ),
+    [assetPrices, coins],
+  )
+  return useStore(changes)
 }
 
 /** The L1 token of each investing asset, in lowercase; undefined for a visitor and until read. */

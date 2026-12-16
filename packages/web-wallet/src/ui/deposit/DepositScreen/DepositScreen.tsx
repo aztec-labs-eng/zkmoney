@@ -17,6 +17,7 @@ import {
   settlementOf,
   type DepositTokenOption,
   type DepositTokens,
+  type SpotAsset,
   targetEligibility,
   depositValuation,
 } from "@obsidion/front-core"
@@ -27,6 +28,9 @@ import pausedCopy from "@obsidion/wallet-features/registration/registrationPause
 import { useUserFlowActive } from "@obsidion/wallet-features/flows/operations/useOperations"
 import errorWords from "@obsidion/wallet-features/errorCatalog.copy"
 import { useAnalytics } from "../../../lib/analytics"
+import { useInvest } from "@obsidion/wallet-features/flows/invest/useInvest"
+import { investDepositCoin } from "@obsidion/wallet-features/flows/invest/investDeposit"
+import { InvestDepositSheet } from "../../invest/InvestDepositSheet/InvestDepositSheet"
 import { useBack, writeClipboard } from "../../parts/hooks"
 import { shortL1Addr, tokenFigure, usdFigure } from "../../parts/format"
 import {
@@ -216,6 +220,8 @@ function DepositScreenBody({
   const back = useBack("/")
   const session = useSession()
   const assetUnits = useAssetUnits(session)
+  const invest = useInvest(session)
+  const [investing, setInvesting] = useState<{ asset: SpotAsset; coin: DepositTokenOption }>()
   const handle = useStore(session.identity).value?.handle
   // The gate is effectful, not cosmetic: while the registration is unconfirmed, deriving and
   // publishing a deposit address for a name that may be lost must not happen at all.
@@ -345,6 +351,14 @@ function DepositScreenBody({
     [holds, steps],
   )
   const coins = tokens.offered
+  // Coins that land in Investments: offered once the account is settled and takes a deposit.
+  const investCoins =
+    owed || claiming
+      ? []
+      : invest.lines.flatMap(({ asset, delisted }) => {
+          const coin = !delisted && investDepositCoin(tokens, asset)
+          return coin && !coins.some((c) => c.symbol === coin.symbol) ? [{ asset, coin }] : []
+        })
   const settlement = settlementOf(tokens, token)
   const flow = screen.picking
   const closeFlow = () => (onClose ? onClose() : steps.pick("closed"))
@@ -1203,6 +1217,11 @@ function DepositScreenBody({
       l1ChainId={l1ChainId}
       chainName={chainName}
       coins={coins}
+      investCoins={investCoins.map(({ coin }) => coin)}
+      onInvestCoin={(coin) => {
+        setInvesting(investCoins.find((c) => c.coin.symbol === coin.symbol))
+        closeEntry()
+      }}
       token={token}
       onPickToken={steps.pickToken}
       routes={canBridge && bridge ? bridgeRoutes(bridge, coins) : []}
@@ -1276,11 +1295,19 @@ function DepositScreenBody({
     />
   )
 
+  const investSheet = investing && (
+    <InvestDepositSheet
+      asset={investing.asset}
+      coin={investing.coin}
+      onClose={() => setInvesting(undefined)}
+    />
+  )
+
   if (over)
     return (
       <>
         {/* However the flow ends, the page that opened it takes back. */}
-        {flowModal || <Opened fire={over.onClose} />}
+        {flowModal || investSheet || <Opened fire={over.onClose} />}
         {otherSheets}
       </>
     )
@@ -1364,6 +1391,7 @@ function DepositScreenBody({
         </section>
       )}
       {flowModal}
+      {investSheet}
       {otherSheets}
     </SecondaryPage>
   )

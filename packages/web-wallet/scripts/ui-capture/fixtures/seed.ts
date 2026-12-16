@@ -108,7 +108,7 @@ export const seedDemo: typeof actual = async (scenario, boot, demo, errors, { pa
   // A visitor holds no Savings: its landing reads the fixture's vaults alone.
   if (savings && !session.balanceStore) answerSavingsReads(config.l1RpcUrl, savings)
   else if (savings) await seedSavings(session, savings)
-  if (invest && session.balanceStore) await seedInvest(session)
+  if (invest && session.balanceStore) await seedInvest(session, invest)
   // `?backupFixture=<name>`: the session signs with the demo passkey, whose record Settings reads the
   // protection level from, and the fixture's keys carry their names and managers on this device.
   const backup = backupFixture()

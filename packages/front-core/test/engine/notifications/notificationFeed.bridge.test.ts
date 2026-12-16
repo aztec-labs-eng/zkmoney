@@ -211,3 +211,35 @@ describe("a vault move's burn", () => {
     expect(unread).not.toHaveProperty("move")
   })
 })
+
+describe("a deposit's landing", () => {
+  const WETH = addr("e7")
+  const deposit = (phase: string, over: Record<string, unknown> = {}) =>
+    ({
+      sipaAddress: addr("d3"),
+      recipientL2Address: "0x01",
+      phase,
+      amountAtomic: String(E18 / 2n),
+      tokenSymbol: "ETH",
+      tokenAddress: addr("00"),
+      rowToken: WETH,
+      l1ChainId: 1,
+      startTime: NOW - HOUR,
+      ...over,
+    } as never)
+  const targets = (record: never) =>
+    deriveNotifications(sources({ deposits: loaded([record]) }), new Map(), NOW).map(
+      (e) => e.target,
+    )
+
+  it("names the token it settles in while on its way and once arrived, which opens that account", () => {
+    expect(targets(deposit("sweeping"))).toMatchObject([{ landing: { settlesIn: WETH } }])
+    expect(targets(deposit("claimed", { endTime: NOW - 1_000 }))).toMatchObject([
+      { landing: { settlesIn: WETH } },
+    ])
+  })
+
+  it("leaves a failed deposit on its detail", () => {
+    expect(targets(deposit("failed", { endTime: NOW - 1_000 }))[0]).not.toHaveProperty("landing")
+  })
+})

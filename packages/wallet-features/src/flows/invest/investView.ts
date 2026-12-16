@@ -5,6 +5,7 @@ import {
   spotUsd,
   type AssetMarket,
   type AssetPrice,
+  type InvestLineFigures,
   type PriceTimeframe,
   type QueryState,
 } from "@obsidion/front-core/headless"
@@ -37,6 +38,20 @@ export const usdUnits = (
     ? (usd * 10n ** BigInt(decimals + USD_PRICE_DECIMALS)) /
       (price.usd * 10n ** BigInt(DEFAULT_DECIMALS))
     : undefined
+/** `4.18`: hundredths of a percent, unsigned, as a view shows them. */
+const percentText = (hundredths: number): string => {
+  const abs = Math.abs(hundredths)
+  return `${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, "0")}`
+}
+
+const directionOf = (change: number | bigint): DayMove["direction"] =>
+  change > 0 ? "up" : change < 0 ? "down" : "flat"
+
+/** What `value` was worth a day ago, from `change`: the day's move in hundredths of a percent. */
+const dayBefore = (value: bigint, change: number): bigint => {
+  const from = 10_000n + BigInt(change)
+  return from > 0n ? (value * 10_000n) / from : value
+}
 
 /** How a price moved over a day, as a view shows it. */
 export interface DayMove {
@@ -52,16 +67,49 @@ export interface DayMove {
  * price a day ago.
  */
 export function dayMove(price: Pick<AssetPrice, "usd">, change: number): DayMove {
-  const scale = 10_000n
-  const from = scale + BigInt(change)
-  const before = from > 0n ? (price.usd * scale) / from : price.usd
+  const before = dayBefore(price.usd, change)
   const moved = price.usd > before ? price.usd - before : before - price.usd
-  const hundredths = Math.abs(change)
+  return { direction: directionOf(change), usd: priceUsd(moved), percent: percentText(change) }
+}
+
+/**
+ * The day's move of a holding worth `value`, at `DEFAULT_DECIMALS`, whose asset moved by
+ * `change`: the dollars it gained or lost, and the asset's percent.
+ */
+export function worthMove(value: bigint, change: number): DayMove {
+  const before = dayBefore(value, change)
+  const moved = value > before ? value - before : before - value
   return {
-    direction: change > 0 ? "up" : change < 0 ? "down" : "flat",
-    usd: priceUsd(moved),
-    percent: `${Math.floor(hundredths / 100)}.${String(hundredths % 100).padStart(2, "0")}`,
+    direction: directionOf(change),
+    usd: usdAtomicFloor(moved),
+    percent: percentText(change),
   }
+}
+
+/** How a set of holdings moved over a day, as a percent of what they were worth a day before. */
+export type PercentMove = Pick<DayMove, "direction" | "percent">
+
+/**
+ * The day's move of `lines` together: each line's worth now against its worth a day ago, by its
+ * asset's change in `changes`, at the same index. Undefined while nothing held is worth anything,
+ * and until the change of every line that is has been read.
+ */
+export function selectDayMove(
+  lines: readonly Pick<InvestLineFigures, "value">[],
+  changes: readonly QueryState<number>[],
+): PercentMove | undefined {
+  let now = 0n
+  let before = 0n
+  for (const [index, { value }] of lines.entries()) {
+    if (!value) continue
+    const change = changes[index]
+    if (change?.status !== "ready") return undefined
+    now += value
+    before += dayBefore(value, change.value)
+  }
+  if (now === 0n || before === 0n) return undefined
+  const hundredths = Number(((now - before) * 10_000n) / before)
+  return { direction: directionOf(hundredths), percent: percentText(hundredths) }
 }
 
 /** What a screen shows of an asset's price reads. */

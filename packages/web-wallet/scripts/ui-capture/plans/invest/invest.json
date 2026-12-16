@@ -1,0 +1,120 @@
+{
+  "scenario": "fresh",
+  "fixtureTime": "2026-12-15T16:36:00.000Z",
+  "bootstrap": "/?demo=fresh&flowFixture=success&investFixture=held",
+  "path": "/?demo=fresh&flowFixture=success&investFixture=held",
+  "ready": {
+    "testId": "portfolio"
+  },
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 600
+    },
+    {
+      "action": "screenshot",
+      "file": "accounts.png",
+      "state": "Accounts: the Investments row with its day change"
+    },
+    {
+      "action": "goto",
+      "path": "/invest?demo=fresh&flowFixture=success&investFixture=held"
+    },
+    {
+      "action": "waitFor",
+      "testId": "invest-asset-eth"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "investments.png",
+      "state": "Investments: total, Assets and the beta card",
+      "fullPage": true
+    },
+    {
+      "action": "click",
+      "testId": "invest-asset-eth"
+    },
+    {
+      "action": "waitFor",
+      "testId": "invest-about"
+    },
+    {
+      "action": "wait",
+      "ms": 600
+    },
+    {
+      "action": "screenshot",
+      "file": "ether-held.png",
+      "state": "The Ether page, held",
+      "fullPage": true
+    },
+    {
+      "action": "scroll",
+      "selector": ".ww-main",
+      "top": "end"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "ether-held-lower.png",
+      "state": "The Ether page, held: About, Resources and Activity"
+    },
+    {
+      "action": "goto",
+      "path": "/invest/eth?demo=fresh&flowFixture=success&investFixture=arriving"
+    },
+    {
+      "action": "waitFor",
+      "testId": "invest-asset-arriving"
+    },
+    {
+      "action": "wait",
+      "ms": 600
+    },
+    {
+      "action": "screenshot",
+      "file": "ether-arriving.png",
+      "state": "The Ether page while 0.5 ETH arrives: Withdraw off with its reason",
+      "fullPage": true
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Notifications",
+      "exact": false
+    },
+    {
+      "action": "waitFor",
+      "selector": "text=Arrives in Investments"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "bell-arriving.png",
+      "state": "The bell while 0.5 ETH arrives: it names Investments"
+    },
+    {
+      "action": "goto",
+      "path": "/activity?asset=eth&demo=fresh&flowFixture=success&investFixture=held"
+    },
+    {
+      "action": "wait",
+      "ms": 800
+    },
+    {
+      "action": "screenshot",
+      "file": "activity-eth.png",
+      "state": "Activity filtered to ETH"
+    }
+  ]
+}
