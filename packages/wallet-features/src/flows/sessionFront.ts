@@ -834,8 +834,7 @@ export function sessionFront(
           : [],
       ),
     ]
-    // The previous account's burns and deposit addresses are read, or there is none.
-    const previousBurns = memoryStore(false)
+    // The previous account's deposit addresses are read (so burns to them are skipped), or there is none.
     const previousDeposits = memoryStore(false)
     if (previousAccount) {
       tasks.push(
@@ -856,11 +855,7 @@ export function sessionFront(
             account,
             token,
             contractService,
-            previousAccount: async (ready) => {
-              const found = await previousAccount.registeredAddress(ready)
-              if (!found) previousBurns.set(true)
-              return found
-            },
+            previousAccount: (ready) => previousAccount.registeredAddress(ready),
             tag: () => session.identity.get().value?.handle,
             endpointScope: () => page.config.nodeEndpointDigest,
             scanner: ({ wallet, token, contractService }, address) =>
@@ -908,20 +903,14 @@ export function sessionFront(
             },
             burns: async ({ wallet, token }, address) => {
               deployed = (await page.chain.holdings.read()).holdings
-              await previousRescan(wallet, address, [{ tokenService: token }])
-              previousBurns.set(true)
+              return previousRescan(wallet, address, [{ tokenService: token }])
             },
           }),
         ]),
       )
     } else {
-      previousBurns.set(true)
       previousDeposits.set(true)
     }
-    const previousRead = derived(
-      [previousBurns.readonly, previousDeposits.readonly],
-      (burns, deposits) => burns && deposits,
-    )
     return {
       scan,
       ports,
@@ -932,7 +921,7 @@ export function sessionFront(
       invest,
       claim,
       savingsReplayed,
-      previousRead,
+      previousDeposits: previousDeposits.readonly,
       tasks,
     }
   }
@@ -990,7 +979,7 @@ export function sessionFront(
           deposits: sipaDeposits.view,
           moves: session.moves.view,
           ready: derived(
-            [work.savingsReplayed, work.previousRead, pipeline.scanComplete],
+            [work.savingsReplayed, work.previousDeposits, pipeline.scanComplete],
             (replayed, previous, scanned) => replayed && previous && scanned,
           ),
         }),

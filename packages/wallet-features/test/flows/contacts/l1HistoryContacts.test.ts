@@ -11,9 +11,7 @@ import {
   startRuntime,
   upsertSavedL1WalletContact,
   type Contacts,
-  type Loaded,
   type MoveRecord,
-  type RecordSet,
   type SipaDeposit,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
@@ -24,9 +22,9 @@ import {
   type L1HistorySources,
 } from "../../../src/flows/contacts/l1HistoryContacts"
 
-const addr = (hex: string) => getAddress(`0x${hex.repeat(20)}`)
-const hash = (hex: string) => `0x${hex.repeat(32)}` as Hash
-const [WALLET, OTHER, SIPA, EXECUTOR, ACROSS] = ["11", "22", "33", "44", "55"].map(addr)
+const addr = (h: string) => getAddress(`0x${h.repeat(20)}`)
+const hash = (h: string) => `0x${h.repeat(32)}` as Hash
+const [WALLET, OTHER, SIPA, EXEC, ACROSS] = ["11", "22", "33", "44", "55"].map(addr)
 const [TX_A, TX_B] = ["aa", "bb"].map(hash)
 
 const burn = (over: Partial<WithdrawalRecord> = {}) =>
@@ -34,25 +32,24 @@ const burn = (over: Partial<WithdrawalRecord> = {}) =>
     localId: "w-1",
     l2TxHash: TX_A,
     recipient: WALLET,
-    recipientProvenance: "saved-recipient",
     phase: "done",
     startTime: 300,
     rebuilt: true,
     ...over,
   } as WithdrawalRecord)
-
-const set = <T>(records: T[], failed = false): RecordSet<T> => ({ records, loaded: true, failed })
-const loaded = <T>(records: T[]): Loaded<T> => ({ records, hydrated: true })
+const set = <T>(records: T[], failed = false) => ({ records, loaded: true, failed })
 const sources = (over: Partial<L1HistorySources> = {}): L1HistorySources => ({
-  withdrawals: loaded([burn()]),
+  withdrawals: { records: [burn()], hydrated: true },
   deposits: set([]),
   moves: set([]),
   ...over,
 })
 
 describe("selectL1HistoryContacts", () => {
-  const burns = (...over: Partial<WithdrawalRecord>[]) =>
-    loaded(over.map((o, i) => burn({ localId: `w-${i}`, l2TxHash: hash(`0${i}`), ...o })))
+  const burns = (...over: Partial<WithdrawalRecord>[]) => ({
+    records: over.map((o, i) => burn({ localId: `w-${i}`, l2TxHash: hash(`0${i}`), ...o })),
+    hydrated: true,
+  })
 
   it.each<[string, Partial<L1HistorySources>, string[]]>([
     ["saves a rebuilt burn's recipient", {}, [WALLET]],
@@ -75,7 +72,7 @@ describe("selectL1HistoryContacts", () => {
           { recipient: ACROSS, bridgeOut: { chainId: 8453 } as WithdrawalRecord["bridgeOut"] },
           { skyMove: {} as WithdrawalRecord["skyMove"] },
           { vaultMove: {} as WithdrawalRecord["vaultMove"] },
-          { recipient: EXECUTOR },
+          { recipient: EXEC },
           { recipient: OTHER },
           { recipient: SIPA, intent: "registration" },
           { recipient: getAddress(Object.keys(VERIFIED_DONATION_RECIPIENTS)[0]) },
@@ -94,12 +91,12 @@ describe("selectL1HistoryContacts", () => {
     [
       "skips own deposit addresses and direct deposit executors",
       {
-        withdrawals: burns({ recipient: SIPA }, { recipient: EXECUTOR }),
+        withdrawals: burns({ recipient: SIPA }, { recipient: EXEC }),
         deposits: set([
           { sipaAddress: SIPA } as SipaDeposit,
           {
             sipaAddress: OTHER,
-            direct: { recipientCommitment: TX_B, executor: EXECUTOR },
+            direct: { recipientCommitment: TX_B, executor: EXEC },
           } as SipaDeposit,
         ]),
       },
@@ -111,10 +108,10 @@ describe("selectL1HistoryContacts", () => {
   })
 
   it("omits lastUsedAt when the burn time is estimated", () => {
-    const [found] = selectL1HistoryContacts(
-      sources({ withdrawals: burns({ startTimeEstimated: true }) }),
-    )
-    expect(found.input.lastUsedAt).toBeUndefined()
+    expect(
+      selectL1HistoryContacts(sources({ withdrawals: burns({ startTimeEstimated: true }) }))[0]
+        .input.lastUsedAt,
+    ).toBeUndefined()
   })
 })
 
@@ -154,17 +151,17 @@ describe("l1HistoryContacts", () => {
   it("waits for ready, saves once, keeps labels and removed wallets, and re-saves on a new burn", async () => {
     await upsertSavedL1WalletContact(contacts, { address: OTHER, name: "Cold wallet" })
     const ready = memoryStore(false)
-    const withdrawals = memoryStore(
-      loaded([burn(), burn({ localId: "w-2", l2TxHash: TX_B, recipient: OTHER })]),
-    )
+    const withdrawals = memoryStore({
+      records: [burn(), burn({ localId: "w-2", l2TxHash: TX_B, recipient: OTHER })],
+      hydrated: true,
+    })
     const first = mount(ready, withdrawals)
     await first.run()
     expect((await contacts.all()).map((c) => c.address)).toEqual([OTHER])
 
     ready.set(true)
     await first.run()
-    const saved = (await contacts.all()).find((c) => c.address === WALLET)
-    expect(saved).toMatchObject({
+    expect((await contacts.all()).find((c) => c.address === WALLET)).toMatchObject({
       name: UNLABELED_L1_NAME,
       l1Wallet: { provider: "manual", provenance: "saved-recipient", lastUsedAt: 300 },
     })
@@ -176,9 +173,10 @@ describe("l1HistoryContacts", () => {
     await again.run()
     expect((await contacts.all()).map((c) => c.address)).toEqual([OTHER])
 
-    again.withdrawals.set(
-      loaded([burn(), burn({ localId: "w-3", l2TxHash: hash("cc"), startTime: 400 })]),
-    )
+    again.withdrawals.set({
+      records: [burn(), burn({ localId: "w-3", l2TxHash: hash("cc"), startTime: 400 })],
+      hydrated: true,
+    })
     await again.run()
     expect(await contacts.all()).toHaveLength(2)
     again.stop()
