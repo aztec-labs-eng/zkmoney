@@ -102,7 +102,7 @@ function Keys({
   const rows: SettingsRowProps[] = [
     {
       kind: "item",
-      label: copy.passkey(!!backup),
+      label: copy.passkey(!!backup, second),
       icon: "key",
       detail: passkeyPlace(passkey, copy.passkeyPlace),
     },

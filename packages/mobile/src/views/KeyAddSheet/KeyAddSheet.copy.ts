@@ -32,11 +32,11 @@ export const copy = {
   /** P1.7's lead, by the key the add makes. */
   lead: (key: AddedKey, phone: Phone) =>
     key === "backupPasskey"
-      ? "A backup passkey lets you get back into your account if you lose your first one."
+      ? "A backup passkey lets you get back into your account if you lose your sign-up passkey."
       : // Not in the table: P1.7's lead, for a phone key.
         `A phone key lets you get back into your account on ${here(
           phone,
-        )} if you lose your passkey.`,
+        )} if you lose your sign-up passkey.`,
   takes: "Takes",
   takesValue: intro.timeValue,
   fee: "Network fee (estimate)",
@@ -48,7 +48,7 @@ export const copy = {
   approvals: "You'll approve 3 times",
   steps: (key: AddedKey) => [
     key === "backupPasskey" ? "1 · Save your backup passkey" : "1 · Set up your phone key",
-    "2 · Approve it with your passkey",
+    "2 · Approve it with your sign-up passkey",
     "3 · Approve the fee and the move",
   ],
   continue: intro.continue,
@@ -97,8 +97,8 @@ export const copy = {
     lead: "Take care of these first, then come back to add your second key.",
     holds: {
       firstPasskey: {
-        label: "Log in with your first passkey",
-        detail: "Only the passkey you signed up with can add a key.",
+        label: "Log in with your sign-up passkey",
+        detail: "Only your sign-up passkey can add a key.",
       },
       registered: blocked.registered.finishing,
       route: { label: "Adding a key isn't available right now", detail: "Try again later." },
