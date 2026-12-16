@@ -209,9 +209,19 @@ export function openCard(host: CardHost, artifact: CardArtifactSource | undefine
       const account = await accountOf()
       const wallet = await host.wallet.ready()
       const { instance } = await wallet.getContractMetadata(account.getAddress())
-      return JSON.parse(
-        JSON.stringify(instance, (_, v: unknown) => (typeof v === "bigint" ? v.toString() : v)),
-      )
+      // The dev Card System's resolver reads the address and the passkey key from these fields. The Aztec resolver,
+      // which recomputes them from the instance and its constructor arguments, is not built (run c6, SH-SFR-17).
+      const { x, y } = await passkey.publicKey()
+      const hex = (b: Uint8Array) =>
+        `0x${Array.from(b, (v) => v.toString(16).padStart(2, "0")).join("")}`
+      return {
+        ...(JSON.parse(
+          JSON.stringify(instance, (_, v: unknown) => (typeof v === "bigint" ? v.toString() : v)),
+        ) as Record<string, unknown>),
+        address: account.getAddress().toString(),
+        passkeyX: hex(x),
+        passkeyY: hex(y),
+      }
     },
     random: (n) => crypto.getRandomValues(new Uint8Array(n)),
     chain: {
