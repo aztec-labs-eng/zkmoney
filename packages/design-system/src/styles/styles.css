@@ -196,7 +196,7 @@
   --border-card: transparent; /* card and list outlines on the shell: none, the fill sets a card off */
   --border-panel: transparent; /* the side navigation's edge: none, its fill sets it off */
   --border-modal: var(--palette-neutral-700); /* a dialog's 1px edge */
-  --border-sheet-card: var(--border-solid); /* the hairline round a card or field on a sheet */
+  --border-sheet-card: transparent; /* a card or field on a sheet: none, its fill sets it off */
   --border-strong: transparent; /* the account pill's outline: none, its fill sets it off */
   --border-active: rgba(var(--ink-rgb), 0.3); /* the active end of a date range */
   --border-selected: rgba(var(--ink-rgb), 0.3); /* a selected outlined filter chip */

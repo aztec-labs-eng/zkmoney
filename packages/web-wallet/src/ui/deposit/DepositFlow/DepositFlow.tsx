@@ -1,7 +1,7 @@
 import { Fragment, useState, type ReactNode } from "react"
 import { useStore } from "@obsidion/front-core/react"
 import type { Address } from "viem"
-import { Icon, PrimaryGradientButton, RowChevron, TextLink } from "@obsidion/web-ds"
+import { Icon, InfoBox, PrimaryGradientButton, RowChevron, TextLink } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
 import { Crumb } from "../../parts/flow/Crumb/Crumb"
 import { FlowCard, FlowHead } from "../../parts/flow/FlowCard/FlowCard"
@@ -483,10 +483,9 @@ export function DepositFlow({
             )}
             {walletOff && labels?.walletBlocked && (
               // Outside the disabled row, so it reads at full contrast and a screen reader reaches it.
-              <p className={flowStyles.note} role="status" data-testid="deposit-method-wallet-off">
-                <Icon name="information-line" size={12} color="var(--text-secondary)" />
-                <span>{labels.walletBlocked}</span>
-              </p>
+              <InfoBox role="status" testId="deposit-method-wallet-off">
+                {labels.walletBlocked}
+              </InfoBox>
             )}
             {row(
               {
@@ -500,16 +499,13 @@ export function DepositFlow({
               !addressReady,
             )}
             {!onL1 && (
-              <p className={flowStyles.note}>
-                <Icon name="information-line" size={12} color="var(--text-secondary)" />
-                <span>
-                  {fmt(copy.method.l1Only, { network: chainName })}{" "}
-                  <TextLink onClick={toL1} inline>
-                    {chainName}
-                  </TextLink>{" "}
-                  {copy.method.l1OnlyAfter}
-                </span>
-              </p>
+              <InfoBox>
+                {fmt(copy.method.l1Only, { network: chainName })}{" "}
+                <TextLink onClick={toL1} inline>
+                  {chainName}
+                </TextLink>{" "}
+                {copy.method.l1OnlyAfter}
+              </InfoBox>
             )}
           </div>
         </>,

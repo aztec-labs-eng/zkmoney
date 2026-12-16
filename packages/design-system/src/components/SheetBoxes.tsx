@@ -229,14 +229,29 @@ export interface InfoBoxProps {
   icon?: IconName
   /** A small button at the end of the box, for the one thing the note lets you do. */
   action?: { title: string; onClick: () => void; disabled?: boolean }
+  /** "status" for a note that appears in answer to something, so a screen reader says it. */
+  role?: "note" | "status"
+  testId?: string
 }
 
 /** A boxed note under a sheet's lead: indigo, pink when something went wrong, or green
  *  for a check that passed. */
-export function InfoBox({ title, children, tone = "note", icon, action }: InfoBoxProps) {
+export function InfoBox({
+  title,
+  children,
+  tone = "note",
+  icon,
+  action,
+  role = "note",
+  testId,
+}: InfoBoxProps) {
   const toneClass = tone === "note" ? "" : ` zkm-info-box--${tone}`
   return (
-    <div className={`zkm-info-box${toneClass}${action ? " zkm-info-box--action" : ""}`} role="note">
+    <div
+      className={`zkm-info-box${toneClass}${action ? " zkm-info-box--action" : ""}`}
+      role={role}
+      data-testid={testId}
+    >
       <Icon
         name={
           icon ??
@@ -244,7 +259,7 @@ export function InfoBox({ title, children, tone = "note", icon, action }: InfoBo
             ? "alert-fill"
             : tone === "success"
             ? "check-circle"
-            : "information-fill")
+            : "information-line")
         }
         size={16}
         className="zkm-info-box__icon"
