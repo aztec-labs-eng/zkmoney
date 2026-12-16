@@ -1,4 +1,4 @@
-import type { EngineProtection } from "@obsidion/mobile-engine/protocol"
+import type { EngineProtection, ProtectionKey } from "@obsidion/mobile-engine/protocol"
 import type {
   protectionLevel,
   ProtectionLevel,
@@ -45,6 +45,25 @@ export const levelOf = ({ passkey, second }: EngineProtection, rating: Pick<Rati
  */
 export const loggedInWith = ({ backup, second }: EngineProtection) =>
   second === "passkey" ? (backup ? "backup" : "signUp") : undefined
+
+/** One of the keys Account protection lists: the passkey that signed in on this phone, or the other. */
+export interface ListedKey {
+  key: "signedIn" | ProtectionKey
+  badge?: "loggedIn" | "approvesPayments"
+}
+
+/**
+ * The account's keys in one order, whichever passkey logged in: the first passkey, the backup, then
+ * the phone key. With two keys, a badge marks the passkey that logged in on this phone, and another
+ * marks this phone's phone key, which approves payments here.
+ */
+export function listedKeys({ backup, second }: EngineProtection): ListedKey[] {
+  if (!second) return [{ key: "signedIn" }]
+  const signedIn: ListedKey = { key: "signedIn", badge: "loggedIn" }
+  const other: ListedKey =
+    second === "phoneKey" ? { key: second, badge: "approvesPayments" } : { key: second }
+  return backup ? [other, signedIn] : [signedIn, other]
+}
 
 /**
  * The account's protection card, rated as the web rates it. The sentence is the web's, except

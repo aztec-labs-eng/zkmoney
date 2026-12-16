@@ -104,8 +104,8 @@ export function SettingsScreen({
 }) {
   const platform = Platform.OS === "ios" ? "ios" : "android"
   const level = protection && levelOf(protection, RATING)
-  const passkey = multiPasskey && protection ? loggedInWith(protection) : undefined
-  const loggedIn = passkey && copy.loggedIn[passkey]
+  const role = multiPasskey && protection ? loggedInWith(protection) : undefined
+  const loggedIn = role && copy.loggedIn[role]
   const unlockRows: SettingsRowProps[] = unlock
     ? [
         {
@@ -139,7 +139,11 @@ export function SettingsScreen({
           <Text variant="title" align="center">
             @{tag}
           </Text>
-          {loggedIn && <NoteLine icon="key" label={loggedIn} tile />}
+          {loggedIn && (
+            <View importantForAccessibility="no-hide-descendants">
+              <NoteLine icon="key" label={loggedIn} tile />
+            </View>
+          )}
         </View>
       )}
       {multiPasskey && (

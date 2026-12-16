@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { EngineProtection } from "@obsidion/mobile-engine/protocol"
 import {
+  listedKeys,
   loggedInWith,
   protectionView,
   type ProtectionCopy,
@@ -97,4 +98,44 @@ test("names the passkey that logged in only when the account has two passkeys", 
   ]
   for (const [what, protection, passkey] of cases)
     assert.equal(loggedInWith(protection), passkey, what)
+})
+
+test("lists the keys in one order, marking the passkey that logged in and the phone key that pays", () => {
+  const cases: [string, EngineProtection, ReturnType<typeof listedKeys>][] = [
+    ["one passkey, unmarked", { passkey: SYNCED }, [{ key: "signedIn" }]],
+    [
+      "the first passkey, then the backup",
+      { passkey: SYNCED, second: "passkey" },
+      [{ key: "signedIn", badge: "loggedIn" }, { key: "passkey" }],
+    ],
+    [
+      "the first passkey, then the backup that logged in",
+      { passkey: SYNCED, backup: true, second: "passkey" },
+      [{ key: "passkey" }, { key: "signedIn", badge: "loggedIn" }],
+    ],
+    [
+      "this phone's phone key, which approves payments",
+      { passkey: SYNCED, second: "phoneKey" },
+      [
+        { key: "signedIn", badge: "loggedIn" },
+        { key: "phoneKey", badge: "approvesPayments" },
+      ],
+    ],
+    [
+      "a phone key that stopped, which approves nothing",
+      { passkey: SYNCED, second: "stopped" },
+      [{ key: "signedIn", badge: "loggedIn" }, { key: "stopped" }],
+    ],
+    [
+      "another phone's phone key, which approves nothing here",
+      { passkey: SYNCED, second: "otherPhone" },
+      [{ key: "signedIn", badge: "loggedIn" }, { key: "otherPhone" }],
+    ],
+    [
+      "a key the chain didn't name",
+      { passkey: SYNCED, second: "unread" },
+      [{ key: "signedIn", badge: "loggedIn" }, { key: "unread" }],
+    ],
+  ]
+  for (const [what, protection, keys] of cases) assert.deepEqual(listedKeys(protection), keys, what)
 })

@@ -4,7 +4,7 @@ import { GroupLabel } from "./GroupLabel"
 import { haptic } from "./haptics"
 import { Icon, type IconName } from "./Icon"
 import { pressable } from "./pressable"
-import { StatusBadge, type BadgeTone } from "./StatusBadge"
+import { StatusBadge, type StatusBadgeProps } from "./StatusBadge"
 import { Text } from "./Text"
 import { opacity, radius, size, space } from "./tokens"
 import { themedStyles, usePalette } from "./theme"
@@ -42,7 +42,7 @@ export type SettingsRowProps =
       icon: IconName
       detail?: string
       dimmed?: boolean
-      badge?: { label: string; tone: BadgeTone; icon?: IconName }
+      badge?: StatusBadgeProps
     }
 
 /**
