@@ -542,15 +542,18 @@ describe("each account's phone key, in its own slot", () => {
     expect(await phoneKeyFree(undefined, a, ["00"])).toBe(false)
   })
 
-  it("says nothing while the phone can't read the key from before slots", async () => {
+  it("says nothing of a two-key account while the phone can't read the key from before slots", async () => {
     const a = await phoneKeySlot(first)
     const host: PhoneKeyHost = {
       ...phone({}),
       state: (slot) =>
         slot ? Promise.resolve({ state: "none" }) : Promise.reject(new Error("no answer")),
     }
-    expect(await accountPhoneKey(host, a, [OLD])).toBeUndefined()
-    expect(await phoneKeyFree(host, a, [OLD])).toBe(false)
+    expect(await accountPhoneKey(host, a, ["00", OLD])).toBeUndefined()
+    expect(await phoneKeyFree(host, a, ["00", OLD])).toBe(false)
+    // A sign-up or a one-key account lists no key the empty slot could hold.
+    expect(await phoneKeyFree(host, a, [])).toBe(true)
+    expect(await phoneKeyFree(host, a, ["00"])).toBe(true)
   })
 
   it("reads the keys a sign-in's master keys may list: their slots', and the one from before slots", async () => {
