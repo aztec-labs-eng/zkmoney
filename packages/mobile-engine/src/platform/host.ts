@@ -105,18 +105,18 @@ export function nativeSign(scope: WebKitScope): NativeSign | undefined {
   }
 }
 
-/** The app's phone key (`protocol/phoneKey.ts`). */
+/** The app's phone keys, one in each account's slot (`protocol/phoneKey.ts`). */
 export interface PhoneKeyHost {
   /** Deletes the key `make` made, while the person's choice that made it still runs. */
   forget(): Promise<void>
-  /** The phone key this phone holds, read with no prompt. */
-  state(): Promise<PhoneKeyState>
+  /** The phone key in `slot`, read with no prompt. */
+  state(slot: string): Promise<PhoneKeyState>
   /**
-   * Makes a phone key with one Face ID glance or fingerprint, or nothing when the person closed the
-   * prompt. It replaces only a key that signs no more, and the app makes one only while the
-   * person's choice runs.
+   * Makes a phone key in `slot` with one Face ID glance or fingerprint, in place of the slot's
+   * earlier key, or nothing when the person closed the prompt. The app makes one only while the
+   * person's choice runs, and none in the empty slot.
    */
-  make(): Promise<MadePhoneKey | undefined>
+  make(slot: string): Promise<MadePhoneKey | undefined>
 }
 
 /** The app's phone key. A plain browser has none. */
@@ -128,12 +128,12 @@ export function nativePhoneKey(scope: WebKitScope): PhoneKeyHost | undefined {
     (JSON.parse(String(await handler.postMessage({ kind, body }))) as T | null) ?? undefined
   return {
     forget: async () => void (await ask("forgetPhoneKey")),
-    async state() {
-      const read = await ask<PhoneKeyState>("phoneKey")
+    async state(slot) {
+      const read = await ask<PhoneKeyState>("phoneKey", slot)
       if (!read) throw new WalletError("invariant", "the app read no phone key state")
       return read
     },
-    make: () => ask<MadePhoneKey>("makePhoneKey"),
+    make: (slot) => ask<MadePhoneKey>("makePhoneKey", slot),
   }
 }
 

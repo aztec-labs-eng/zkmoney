@@ -62,7 +62,7 @@ import { openPayments, paylinkUrl } from "./payments"
 import { openQueued } from "./queued"
 import { openAccountSession, type MobilePage } from "./session"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
-import { phoneKeyOf, sealPhoneKey } from "./phoneKey"
+import { phoneKeysFor, phoneKeySlot, sealPhoneKey } from "./phoneKey"
 import { passkeySigner } from "./signer"
 import { quoteSavingsMove } from "./savingsMove"
 import { exportTransferChecks } from "./transferCheck"
@@ -476,7 +476,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         other.address.toString(),
       )
       const found = await signIn(
-        { ...(await signInChain(tuple, held)), phoneKey: await phoneKeyOf(page.phoneKey) },
+        {
+          ...(await signInChain(tuple, held)),
+          phoneKeys: (msks) => phoneKeysFor(page.phoneKey, msks),
+        },
         assertion,
       )
       return {
@@ -488,6 +491,9 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     },
     /** A @tag for a new account, and the grant its claim spends. */
     drawTag: () => drawTag(ctx.page),
+    /** The phone key slot of the account a sign-up's passkey makes, named by its master key. */
+    phoneKeySlot: (creation: PasskeyCreation) =>
+      phoneKeySlot(deriveMskFromPrfOutput(creation.prfOutput)),
     /** Seals the master key a sign-up's passkey derives to a made phone key, as its second key. */
     sealPhoneKey: (creation: PasskeyCreation, made: MadePhoneKey, signal: AbortSignal) =>
       sealPhoneKey(ctx.page, deriveMskFromPrfOutput(creation.prfOutput), made, signal),

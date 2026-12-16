@@ -156,6 +156,8 @@ describe("native signer", () => {
 })
 
 describe("native phone key", () => {
+  /** An account's slot. */
+  const SLOT = "ab".repeat(16)
   const asked = (reply: string) => {
     const posted: unknown[] = []
     const zkmEngine = {
@@ -177,9 +179,9 @@ describe("native phone key", () => {
   it("reads the key's state, and refuses a reply that holds none", async () => {
     const ready = { state: "ready", credentialId: "id", pubkey: "cd".repeat(64) }
     const { posted, phoneKey } = asked(JSON.stringify(ready))
-    expect(await phoneKey.state()).toEqual(ready)
-    expect(posted).toEqual([{ kind: "phoneKey" }])
-    await expect(asked("null").phoneKey.state()).rejects.toMatchObject({ code: "invariant" })
+    expect(await phoneKey.state(SLOT)).toEqual(ready)
+    expect(posted).toEqual([{ kind: "phoneKey", body: SLOT }])
+    await expect(asked("null").phoneKey.state(SLOT)).rejects.toMatchObject({ code: "invariant" })
   })
 
   it.each([
@@ -191,8 +193,8 @@ describe("native phone key", () => {
     { name: "nothing when the prompt was closed", reply: "null", answer: undefined },
   ])("asks the app to make a key and gives back $name", async ({ reply, answer }) => {
     const { posted, phoneKey } = asked(reply)
-    expect(await phoneKey.make()).toEqual(answer)
-    expect(posted).toEqual([{ kind: "makePhoneKey" }])
+    expect(await phoneKey.make(SLOT)).toEqual(answer)
+    expect(posted).toEqual([{ kind: "makePhoneKey", body: SLOT }])
   })
 })
 
