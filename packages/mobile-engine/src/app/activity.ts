@@ -49,7 +49,7 @@ import {
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import type { ActivityItem, Counterparty, EngineActivity, EngineChats } from "../protocol"
 import { chatLines, chatPeople } from "./chats"
-import { recordDecimals } from "./deposits"
+import { engineDeposit, recordDecimals } from "./deposits"
 import { walletNames, type WalletNames } from "./ensNames"
 import type { ContactAsk } from "./requestNotices"
 import { savingsMoveRow, type MoveRowContext, type SavingsFeedContext } from "./savings"
@@ -75,7 +75,10 @@ export interface ActivityDeps {
   readsFills: boolean
   /** An Ethereum wallet's ENS primary name, which names it where the user saved no name. */
   ensName: EnsNames
-  /** The time, which ends a request that expires and moves a day's label. */
+  /**
+   * The time, which ends a request that expires, moves a day's label, and moves a sweep past its
+   * stuck time.
+   */
   clock: ReadonlyStore<number>
   /** The chain's time, which offers a link's cancel. The activity polls it while followed. */
   chainClock: ChainClock
@@ -151,7 +154,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
       const items = activityItems(
         feed.items,
         (hash) => `${explorer}${hash}`,
-        { rows: sources.rows.records, contacts: rows },
+        { rows: sources.rows.records, contacts: rows, now },
         (stored) => paylinkRowShareUrl(deps.links, stored, deps.network),
         deps.links.origin,
         savings.holdingPrices,
@@ -309,12 +312,13 @@ export function activityItems(
   items: readonly FeedItem[],
   txUrl: (hash: string) => string,
   /**
-   * The rows that hold the receive that paid a request link, and the contacts that name its payer
-   * and a withdrawal's wallet.
+   * The rows that hold the receive that paid a request link, the contacts that name its payer and
+   * a withdrawal's wallet, and the wall time a deposit's stuck clock reads.
    */
-  paidBy: { rows: readonly Transaction[]; contacts: readonly ContactRow[] } = {
+  paidBy: { rows: readonly Transaction[]; contacts: readonly ContactRow[]; now: number } = {
     rows: [],
     contacts: [],
+    now: 0,
   },
   /** Maps a made link's stored full link to its `url`. `openActivity` gives its short link. */
   shareUrl: (stored: string) => string = (stored) => stored,
@@ -383,6 +387,7 @@ export function activityItems(
             ...labeled(row.statusLabel),
             ...fundingTx(record),
             kind: "deposit",
+            deposit: engineDeposit(record, paidBy.now),
             ...(from && { from }),
             ...(tag && { tag }),
             // A direct deposit's key is no L1 address, and no sweep ever runs for it. The message

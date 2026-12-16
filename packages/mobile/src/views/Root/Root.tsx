@@ -99,6 +99,8 @@ import { SetupCard, TagReadyCard } from "../SetupCard/SetupCard"
 import { SavingsMoveSheet } from "../SavingsMoveSheet/SavingsMoveSheet"
 import { SavingsScreen, savingsHead } from "../SavingsScreen/SavingsScreen"
 import { Shell } from "../Shell/Shell"
+import { figure } from "../../logic/activity/activity"
+import { RecoverScreen } from "../RecoverScreen/RecoverScreen"
 import { copy as shellCopy } from "../Shell/Shell.copy"
 import { RequestSheet, type OpenedRequest } from "../RequestSheet/RequestSheet"
 import { TxDetailSheet } from "../TxDetailSheet/TxDetailSheet"
@@ -244,6 +246,8 @@ export function Root({
   const asked = askedSheet?.request
   /** The scanner is open. */
   const [scanning, setScanning] = useState(false)
+  /** The deposit whose recovery page is open. */
+  const [recovering, setRecovering] = useState<ActivityItem>()
   /**
    * The @tag of the account last seen with no money: once its first money arrives, Accounts says
    * the @tag is theirs, until dismissed.
@@ -730,6 +734,8 @@ export function Root({
           },
         )
       : undefined
+  const recovery =
+    recovering && (account?.activity?.items.find(({ id }) => id === recovering.id) ?? recovering)
   // A request's mark opens its contact's chat, unless that chat is already open. A stranger's page
   // has no account to show, so their request's mark opens nothing.
   const askedContact = asked && contactOf(account?.contacts, asked.tag)
@@ -819,6 +825,11 @@ export function Root({
         item={opened}
         onClose={() => closeSheet(detail)}
         contact={contact}
+        onRecover={() => {
+          closeSheet(detail)
+          setRecovering(opened)
+          open("recover")
+        }}
         vaults={account?.savings?.lines}
       />
     ) : asked && askedLine?.request ? (
@@ -1200,10 +1211,22 @@ export function Root({
                   key={depositToken.address}
                   engine={engine}
                   token={depositToken}
+                  wallet={wallet?.address}
+                  onConnectWallet={() => openSheet({ kind: "wallet" })}
                   onBack={() => open("addFunds")}
                   tabName={shellCopy.nav[bar]}
                   onTab={() => open(bar)}
                   testNetwork={testNetworkName(state?.network)}
+                />
+              )}
+              {holds === "recover" && account && recovery?.kind === "deposit" && (
+                <RecoverScreen
+                  engine={engine}
+                  deposit={recovery.deposit}
+                  amount={figure(recovery)}
+                  wallet={wallet?.address}
+                  onConnectWallet={() => openSheet({ kind: "wallet" })}
+                  onBack={() => open(bar)}
                 />
               )}
               {holds === "notifications" && account && (

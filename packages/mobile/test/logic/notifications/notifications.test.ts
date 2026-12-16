@@ -134,8 +134,21 @@ test("an entry opens the Activity row the web's bell opens, and none Activity do
       counterparty: {},
       ...tx(HASH),
     },
-    { ...base, id: ADDRESS, direction: "in", kind: "deposit", ...tx(`0x${"01".repeat(32)}`) },
-    { ...base, id: `${ADDRESS}:2`, direction: "in", kind: "deposit" },
+    {
+      ...base,
+      id: ADDRESS,
+      direction: "in",
+      kind: "deposit",
+      deposit: { address: ADDRESS, stage: "added" },
+      ...tx(`0x${"01".repeat(32)}`),
+    },
+    {
+      ...base,
+      id: `${ADDRESS}:2`,
+      direction: "in",
+      kind: "deposit",
+      deposit: { address: ADDRESS, stage: "added" },
+    },
     { ...base, id: "w1", direction: "out", kind: "withdrawal", state: "failed", address: "0xe" },
     {
       ...base,
@@ -198,6 +211,7 @@ test("a tap opens the entry's row, else marks it read, and does nothing to a rea
     title: "Deposit",
     amount: "+$10.12",
     kind: "deposit",
+    deposit: { address: "0xd", stage: "added" },
   }
   const loaded = { items: [row], complete: true }
   assert.deepEqual(entryTap(item({ opens: { deposit: "0xD" } }), loaded), { open: row })

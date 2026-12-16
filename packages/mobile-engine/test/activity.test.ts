@@ -242,7 +242,7 @@ describe("activityItems", () => {
       ],
       url,
     )
-    expect(swept).toEqual({
+    expect(swept).toMatchObject({
       id: "dep",
       ts: 3_000,
       direction: "in",
@@ -250,6 +250,7 @@ describe("activityItems", () => {
       title: copy.counterparty.deposit,
       amount: "+$9",
       kind: "deposit",
+      deposit: { address: "0xs", stage: "added" },
     })
     expect(refunded).toMatchObject({ label: DEPOSIT_PHASE_COPY.recovered.pill })
     expect(refunded.amount).not.toMatch(/^\+/)
@@ -454,6 +455,7 @@ describe("activityItems", () => {
     const [paid] = activityItems([paidLink("0xPAID")], url, {
       rows: [receive.tx],
       contacts: [alice],
+      now: 0,
     })
     expect(paid).toMatchObject({
       // The request's id, so a sheet open on it while unpaid follows it.
@@ -498,6 +500,7 @@ describe("a withdrawal", () => {
     const [named] = activityItems([withdrawal("Old name")], url, {
       rows: [],
       contacts: [saved("etherfi")],
+      now: 0,
     })
     expect(named).toMatchObject({
       kind: "withdrawal",
@@ -509,6 +512,7 @@ describe("a withdrawal", () => {
     const [unnamed] = activityItems([withdrawal(sentWith)], url, {
       rows: [],
       contacts: [saved("External Wallet")],
+      now: 0,
     })
     expect(unnamed).toMatchObject({ title: sentWith })
   })
@@ -518,7 +522,7 @@ describe("a withdrawal", () => {
     const sentWith = "Sent with"
     const savedName = "Savings wallet"
     const titled = (item: FeedItem, contacts: ContactRow[] = []) =>
-      activityItems([item], url, { rows: [], contacts }, undefined, undefined, undefined, {
+      activityItems([item], url, { rows: [], contacts, now: 0 }, undefined, undefined, undefined, {
         readsFills: false,
         names: { [L1_WALLET]: ensName },
       })[0]
