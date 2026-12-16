@@ -8,7 +8,6 @@ import { mountInvest } from "./invest"
 import { mountPasskeys } from "./passkeys"
 import { mountOxide } from "./oxide"
 import { mountStart } from "./start"
-import { mountHow } from "./how"
 
 /** Each section's script, keyed by the section element's id. */
 export const SECTION_MOUNTS: Record<string, (root: HTMLElement, reduceMotion: boolean) => void> = {
@@ -22,5 +21,4 @@ export const SECTION_MOUNTS: Record<string, (root: HTMLElement, reduceMotion: bo
   passkeys: mountPasskeys,
   oxide: mountOxide,
   start: mountStart,
-  how: mountHow,
 }

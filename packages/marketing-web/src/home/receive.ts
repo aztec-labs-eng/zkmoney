@@ -40,6 +40,47 @@ export function mountReceive(root: HTMLElement, reduceMotion: boolean) {
     timers = []
   }
   const pop = (el: HTMLElement, on: boolean) => el.classList.toggle("is-in", on)
+
+  // On phones the copy sits above the stage, so a taller selected use would push the stage down.
+  // Reserve the tallest use's height once the tabs take over, and leave the no-JS page in flow.
+  const copy = root.querySelector<HTMLElement>(".receive__copy")
+  const holdCopyHeight = () => {
+    if (!copy) return
+    let queued = 0
+    const measure = () => {
+      queued = 0
+      if (!window.matchMedia("(max-width: 899px)").matches) {
+        copy.style.minHeight = ""
+        return
+      }
+      const width = copy.getBoundingClientRect().width
+      if (!width) return
+      const probe = copy.cloneNode(true) as HTMLElement
+      probe.setAttribute("aria-hidden", "true")
+      probe.style.cssText = `position:fixed;left:-10000px;top:0;width:${width}px;height:auto;min-height:0;visibility:hidden;pointer-events:none;`
+      probe.querySelectorAll("[id]").forEach((el) => {
+        el.removeAttribute("id")
+        el.removeAttribute("aria-labelledby")
+        el.removeAttribute("aria-describedby")
+      })
+      root.append(probe)
+      const probeUses = Array.from(probe.querySelectorAll<HTMLElement>("[data-receive-use]"))
+      let height = 0
+      uses.forEach((_, index) => {
+        probeUses.forEach((use, k) => use.classList.toggle("is-on", k === index))
+        height = Math.max(height, probe.getBoundingClientRect().height)
+      })
+      probe.remove()
+      copy.style.minHeight = `${Math.ceil(height)}px`
+    }
+    const schedule = () => {
+      if (!queued) queued = window.requestAnimationFrame(measure)
+    }
+    schedule()
+    window.addEventListener("resize", schedule)
+    document.fonts?.ready.then(schedule)
+  }
+
   const pointIn = (host: HTMLElement, el: HTMLElement) => {
     const box = host.getBoundingClientRect()
     const rect = el.getBoundingClientRect()
@@ -311,6 +352,7 @@ export function mountReceive(root: HTMLElement, reduceMotion: boolean) {
     mountTabs(list, uses, scenes, (index) => {
       scenes.forEach((scene, k) => scene.classList.toggle("is-on", k === index))
     })
+    holdCopyHeight()
     return
   }
 
@@ -396,6 +438,7 @@ export function mountReceive(root: HTMLElement, reduceMotion: boolean) {
   }
 
   root.classList.add("receive--tabs")
+  holdCopyHeight()
   if (!reduceMotion) {
     root.classList.add("receive--motion")
     uses.forEach((use, i) => use.style.setProperty("--receive-d", `${parts[i].length}ms`))
