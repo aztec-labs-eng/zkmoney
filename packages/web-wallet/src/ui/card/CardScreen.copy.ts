@@ -123,6 +123,9 @@ export default {
     exitReady: "The 42 days have passed. You can withdraw up to {amount} now.",
     exitRest:
       "What you leave in the request stays there, with the same date, for a later withdrawal.",
+    closeExit: "Close the exit and keep the rest in the vault",
+    closeExitNote:
+      "The vault holds less than you asked for. Closing the exit gives up the rest of the request.",
     exitBusy: "A withdrawal is already open. Finish it before you start another.",
     exitStale: "These figures may be out of date. The last read of the chain failed.",
   },

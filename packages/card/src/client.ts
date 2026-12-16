@@ -229,6 +229,11 @@ export class CardClient {
     return this.vaults.finishExit(vault, amountUnits, options)
   }
 
+  /** Closes an open exit that the Vault cannot pay in full, and keeps the rest in the Vault. */
+  closeExit(vault: UserVault, options?: MethodOptions) {
+    return this.vaults.closeExit(vault, options)
+  }
+
   /** Repays a shortfall: a plain deposit. */
   repay(vault: UserVault, amountUnits: bigint, options?: MethodOptions) {
     return this.vaults.deposit(vault.address, amountUnits, options)

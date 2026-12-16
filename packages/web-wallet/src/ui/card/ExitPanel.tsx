@@ -101,6 +101,17 @@ export function ExitPanel({
           <InfoBox>{fmt(copy.withdraw.exitReady, { amount: dollars(cap, perCent) })}</InfoBox>
           {amountField}
           <span className={styles.muted}>{copy.withdraw.exitRest}</span>
+          {status.balanceUnits < note.amountUnits && (
+            <>
+              <span className={styles.muted}>{copy.withdraw.closeExitNote}</span>
+              <PrimaryGradientButton
+                title={copy.withdraw.closeExit}
+                buttonStyle="secondary"
+                isLoading={act.busy}
+                onClick={() => void act.run(() => client.closeExit(vault)).then(onSuccess(done))}
+              />
+            </>
+          )}
           <PrimaryGradientButton
             title={
               wanted === undefined

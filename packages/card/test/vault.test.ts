@@ -112,6 +112,18 @@ describe("VaultService", () => {
     await expect(service(await nodeWith([[EXIT_OPEN, 0]])).requestExit(vault, 5n)).rejects.toThrow(/still open/)
   })
 
+  it("closes a short exit with close_exit and no other call", async () => {
+    const closed: unknown[][] = []
+    const vault = {
+      address: addr(55n),
+      keys: await vaultKeysOf(new Fr(9n), 0),
+      contract: { methods: { close_exit: (...a: unknown[]) => (closed.push(a), {}) } },
+    } as never
+    const out = await service().closeExit(vault)
+    expect(closed).toEqual([[]])
+    expect(out.txHash).toBe("0xabc")
+  })
+
   it("spends the Vault's notes through an outer call that has the Vault in scope", async () => {
     const svc = service()
     const keys = await vaultKeysOf(new Fr(9n), 0)

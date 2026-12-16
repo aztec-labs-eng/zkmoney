@@ -396,6 +396,11 @@ export class VaultService extends ServiceBase {
     return this.sendTokenOps([{ call, scopes: [vault.address] }], vault, options)
   }
 
+  /** Ends a short exit and gives up its rest: the rest stays in the Vault. No Card System call is needed. */
+  closeExit(vault: UserVault, options?: MethodOptions): Promise<SendResult> {
+    return this.sendPlain(vault.contract.methods.close_exit!(), vault.address, options)
+  }
+
   /** Sets the caps. They apply after the user change delay. */
   setCaps(vault: UserVault, perTxn: bigint, perDay: bigint, options?: MethodOptions): Promise<SendResult> {
     return this.sendPlain(vault.contract.methods.set_caps!(perTxn, perDay), vault.address, options)
