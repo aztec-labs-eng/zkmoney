@@ -16,7 +16,7 @@ export interface AssetActivityRow {
   kind: "deposit" | "withdraw"
   /** `pending` while it runs, `done` once it landed, `failed` once it stopped. */
   status: "pending" | "done" | "failed"
-  /** When it started, ms epoch. */
+  /** The feed item's time, ms epoch. */
   ts: number
   /**
    * While a deposit runs: when it should arrive, ms epoch, or undefined to say only that it is

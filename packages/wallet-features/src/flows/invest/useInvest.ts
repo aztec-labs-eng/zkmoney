@@ -70,8 +70,8 @@ export function useInvestTokens({
 
 /**
  * Every investing asset the deployment reads, listed on Investments or not: Activity's asset
- * filter names its rows by it.
- * Undefined for a visitor and until read.
+ * filter names its rows by it, and `useLandingAssets` finds where a deposit landed. Undefined for a
+ * visitor and until read.
  */
 export function useSpotAssets({
   moveCommands,

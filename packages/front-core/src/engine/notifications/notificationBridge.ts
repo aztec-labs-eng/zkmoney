@@ -416,7 +416,7 @@ export function bridgeEntries(sources: BridgeSources, now: number): BridgeEntry[
       timestampMs: endTime,
       ...(outcome === "done" ? DONE : FAILED),
       pending: false,
-      // An arrival opens where it landed; a failed or recovered one opens its detail.
+      // An arrival opens where it landed; a failed, recovered or migration one opens its detail.
       target: targetOf(item, outcome === "done" && !migration && item.record.phase !== "recovered"),
       ...(dropped ? {} : { settledAt: endTime }),
     })
