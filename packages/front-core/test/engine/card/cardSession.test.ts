@@ -60,7 +60,7 @@ function session(api: ReturnType<typeof cardApi>, over: Partial<CardSessionDeps>
     apiUrl: "https://card.test",
     fetch: api.fetch,
     now: () => 1_700_000_000_000,
-    account: ACCOUNT,
+    account: () => ACCOUNT,
     secretKey: async () => MSK,
     passkey: async () => passkey,
     accountInstance: async () => ({ address: ACCOUNT }),

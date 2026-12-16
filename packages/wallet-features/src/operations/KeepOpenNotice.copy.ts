@@ -46,6 +46,7 @@ export default {
     "deposit-refund": "The amount is still in your v5 deposit",
     "savings": "The amount is still where it was",
     "backup-move": "The amount is still in your previous account",
+    "card": "Your funds are still where they were",
     "paylink-create": "The amount is still in your balance",
     "paylink-claim": "The money is still in the paylink",
     "paylink-claim-l1": "The money is still in the paylink",

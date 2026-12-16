@@ -5,7 +5,7 @@ const SIG = new Uint8Array(64)
 const NOW = 1_700_000_000
 
 describe("withdraw co-signature check", () => {
-  const cosign = { amount: 10n, nonce: 1n, expiry: BigInt(NOW + 180), sig: SIG }
+  const cosign = { amount: 10n, nonce: 1n, expiry: BigInt(NOW + 180), keySlot: 1, sig: SIG }
 
   it("takes a co-signature for the amount asked, with time left", () => {
     expect(checkWithdrawCosign(10n, cosign, NOW)).toBe(cosign)
@@ -25,14 +25,14 @@ describe("withdraw co-signature check", () => {
 })
 
 describe("add card co-signature check", () => {
-  const cosign = { cardHash: 5n, retire: 4n, nonce: 1n, expiry: BigInt(NOW + 180), sig: SIG }
+  const cosign = { cardHash: 5n, nonce: 1n, expiry: BigInt(NOW + 180), keySlot: 1, sig: SIG }
 
-  it("takes a co-signature for the card and the retirement asked", () => {
-    expect(checkAddCardCosign({ cardHash: 5n, retire: 4n }, cosign, NOW)).toBe(cosign)
+  it("takes a co-signature for the card asked", () => {
+    expect(checkAddCardCosign(5n, cosign, NOW)).toBe(cosign)
   })
 
-  it("refuses a co-signature that retires another card", () => {
-    expect(() => checkAddCardCosign({ cardHash: 5n, retire: 0n }, cosign, NOW)).toThrow(
+  it("refuses a co-signature for another card", () => {
+    expect(() => checkAddCardCosign(6n, cosign, NOW)).toThrow(
       expect.objectContaining({ code: "card.refused" }),
     )
   })
