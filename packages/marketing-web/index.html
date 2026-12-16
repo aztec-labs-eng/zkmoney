@@ -111,24 +111,255 @@
 
       <!-- overview -->
       <section class="section overview" id="overview" data-section="overview" aria-labelledby="overview-title">
-        <div class="wrap">
-          <h2 class="title" id="overview-title">{{overview.title}}</h2>
+        <div class="wrap overview__inner">
+          <div class="overview__copy">
+            <div class="overview__heading">
+              <h2 class="title" id="overview-title">{{overview.titleA}} <br />{{overview.titleB}}</h2>
+              <p class="lede">{{overview.lede}}</p>
+            </div>
+            <div class="overview__logos" aria-hidden="true">
+              <span class="overview__logo overview__logo--ethereum">
+                <svg viewBox="0 0 24 24" width="36" height="36">
+                  <path d="M24 0H0v24h24z" fill="#627EEA" />
+                  <path d="M12 4v5.912l5 2.237z" fill="#FFFFFF9A" />
+                  <path d="m12 4-5 8.148 5-2.235z" fill="#FFFFFF" />
+                  <path d="M12 15.98V20l5-6.92z" fill="#FFFFFF9A" />
+                  <path d="M12 20v-4.02l-5-2.9z" fill="#FFFFFF" />
+                  <path d="m12 15.049 5-2.9-5-2.236z" fill="#FFFFFF33" />
+                  <path d="m7 12.149 5 2.9V9.913z" fill="#FFFFFF9A" />
+                </svg>
+              </span>
+              <span class="overview__logo overview__logo--base">
+                <svg viewBox="0 0 24 24" width="34" height="34">
+                  <rect x="7.5" y="7.5" width="9" height="9" rx="1.2" fill="#FFFFFF" />
+                </svg>
+              </span>
+              <span class="overview__logo overview__logo--arbitrum">
+                <svg viewBox="0 0 24 24" width="36" height="36">
+                  <path d="M24 0H0v24h24z" fill="#213147" />
+                  <path d="m13.203 13.216-.787 2.124a.27.27 0 0 0 0 .183l1.354 3.655 1.565-.89-1.879-5.072c-.042-.117-.21-.117-.253 0m1.577-3.573a.135.135 0 0 0-.253 0l-.787 2.124a.27.27 0 0 0 0 .183l2.217 5.985 1.565-.89z" fill="#FFFFFF" />
+                  <path d="M11.999 4.991a.24.24 0 0 1 .111.03l5.969 3.393a.22.22 0 0 1 .112.19v6.787a.22.22 0 0 1-.112.19l-5.969 3.395a.2.2 0 0 1-.111.029.24.24 0 0 1-.113-.03l-5.968-3.39a.22.22 0 0 1-.112-.19v-6.79a.22.22 0 0 1 .112-.19l5.969-3.393a.23.23 0 0 1 .111-.03m0-.991c-.213 0-.426.054-.616.163L5.416 7.556a1.21 1.21 0 0 0-.616 1.05v6.787c0 .433.234.834.616 1.05l5.968 3.394a1.25 1.25 0 0 0 1.232 0l5.968-3.394a1.21 1.21 0 0 0 .616-1.05V8.606a1.21 1.21 0 0 0-.616-1.05l-5.97-3.393A1.24 1.24 0 0 0 11.998 4" fill="#FFFFFF" />
+                  <path d="m8.052 17.943.55-1.482 1.105.905-1.034.93zm3.445-9.823H9.984a.27.27 0 0 0-.254.175l-3.243 8.757 1.565.89L11.623 8.3a.132.132 0 0 0-.127-.179" fill="#FFFFFF" />
+                  <path d="M14.144 8.12h-1.513a.27.27 0 0 0-.253.175l-3.704 10 1.565.89 4.032-10.886a.133.133 0 0 0-.127-.179" fill="#FFFFFF" />
+                </svg>
+              </span>
+              <span class="overview__logo overview__logo--avalanche">
+                <svg viewBox="0 0 559 558" width="36" height="36">
+                  <path d="M279.597 491.89C397.111 491.89 492.374 396.626 492.374 279.113C492.374 161.599 397.111 66.3359 279.597 66.3359C162.084 66.3359 66.8203 161.599 66.8203 279.113C66.8203 396.626 162.084 491.89 279.597 491.89Z" fill="#FFFFFF" />
+                  <path d="M279.603 0.46875C433.496 0.46875 558.252 125.224 558.252 279.118C558.252 433.012 433.496 557.768 279.603 557.768C125.709 557.768 0.953193 433.012 0.953125 279.118C0.953125 125.224 125.709 0.468751 279.603 0.46875ZM386.927 277.942C381.922 269.273 369.409 269.273 364.404 277.942L310.965 370.502C305.96 379.171 312.216 390.007 322.227 390.007H429.104C439.115 390.007 445.371 379.171 440.366 370.502L386.927 277.942ZM290.868 111.557C285.863 102.888 273.351 102.888 268.346 111.557L118.844 370.5C113.839 379.169 120.095 390.006 130.105 390.006H219.397C229.353 390.006 238.552 384.695 243.529 376.073L335.515 216.751C340.492 208.13 340.492 197.507 335.515 188.886L290.868 111.557Z" fill="#E6212F" />
+                </svg>
+              </span>
+              <span class="overview__logo overview__logo--hyperevm">
+                <svg viewBox="0 0 24 24" width="36" height="36">
+                  <path d="M24 0H0v24h24z" fill="#072723" />
+                  <path d="M20 11.942a9 9 0 0 1-.8 3.795c-.772 1.72-2.62 3.127-4.309 1.63-1.377-1.22-1.632-3.698-3.695-4.06-2.729-.333-2.795 2.854-4.578 3.214-1.987.407-2.646-2.96-2.617-4.488.03-1.529.433-3.678 2.16-3.678 1.987 0 2.121 3.031 4.644 2.867 2.498-.172 2.542-3.325 4.174-4.675 1.408-1.166 3.065-.311 3.894 1.093.769 1.298 1.107 2.822 1.124 4.302z" fill="#50D2C1" />
+                </svg>
+              </span>
+              <span class="overview__logo overview__logo--more">{{overview.logosMore}}</span>
+            </div>
+            <a class="btn btn--primary overview__cta" data-cta="overview_wallet" href="https://wallet.zk.money">{{createAccount}}</a>
+          </div>
+          <div class="overview__visual reveal">
+            <div class="overview__flow" aria-hidden="true" data-overview-flow>
+              <ul class="overview__networks">
+                <li class="overview__network">
+                  <span class="overview__name">{{overview.networks.ethereum.name}}</span>
+                  <span class="overview__amount">{{overview.networks.ethereum.amount}}</span>
+                </li>
+                <li class="overview__network">
+                  <span class="overview__name">{{overview.networks.base.name}}</span>
+                  <span class="overview__amount">{{overview.networks.base.amount}}</span>
+                </li>
+                <li class="overview__network">
+                  <span class="overview__name">{{overview.networks.arbitrum.name}}</span>
+                  <span class="overview__amount">{{overview.networks.arbitrum.amount}}</span>
+                </li>
+                <li class="overview__network">
+                  <span class="overview__name">{{overview.networks.avalanche.name}}</span>
+                  <span class="overview__amount">{{overview.networks.avalanche.amount}}</span>
+                </li>
+                <li class="overview__network">
+                  <span class="overview__name">{{overview.networks.monad.name}}</span>
+                  <span class="overview__amount">{{overview.networks.monad.amount}}</span>
+                </li>
+                <li class="overview__network overview__network--more">
+                  <span class="overview__name">{{overview.networks.more.name}}</span>
+                </li>
+              </ul>
+              <div class="overview__links">
+                <svg class="overview__lines overview__lines--wide" viewBox="0 0 220 370" preserveAspectRatio="none">
+                  <path d="M0 20 C100 20, 90 190, 180 190" />
+                  <path d="M0 86 C100 86, 90 190, 180 190" />
+                  <path d="M0 152 C100 152, 90 190, 180 190" />
+                  <path d="M0 218 C100 218, 90 190, 180 190" />
+                  <path d="M0 284 C100 284, 90 190, 180 190" />
+                  <path d="M0 350 C100 350, 90 190, 180 190" />
+                  <path class="overview__tail" d="M180 190 L220 190" />
+                </svg>
+                <svg class="overview__lines overview__lines--narrow" viewBox="0 0 350 70" preserveAspectRatio="none">
+                  <path d="M60 0 C60 40, 175 30, 175 70" />
+                  <path d="M110 0 C110 40, 175 30, 175 70" />
+                  <path d="M160 0 C160 40, 175 30, 175 70" />
+                  <path d="M190 0 C190 40, 175 30, 175 70" />
+                  <path d="M240 0 C240 40, 175 30, 175 70" />
+                  <path d="M290 0 C290 40, 175 30, 175 70" />
+                </svg>
+                <span class="overview__glow"></span>
+                <span class="overview__line"></span>
+              </div>
+              <div class="overview__balance">
+                <span class="overview__balance-label">{{overview.balance.label}}</span>
+                <span class="overview__balance-amount">{{overview.balance.amount}}</span>
+                <span class="overview__balance-note">
+                  <svg viewBox="0 0 256 256" width="12" height="12">
+                    <path d="M208,80H176V56a48,48,0,0,0-96,0V80H48A16,16,0,0,0,32,96V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V96A16,16,0,0,0,208,80ZM96,56a32,32,0,0,1,64,0V80H96ZM208,208H48V96H208V208Z" fill="currentColor" />
+                  </svg>
+                  {{overview.balance.note}}
+                </span>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
       <!-- /overview -->
 
       <!-- privacy -->
       <section class="section privacy" id="privacy" data-section="private" aria-labelledby="privacy-title">
-        <div class="wrap">
-          <h2 class="title" id="privacy-title">{{privacy.title}}</h2>
+        <div class="wrap privacy__inner">
+          <div class="privacy__header">
+            <h2 class="title privacy__title" id="privacy-title">{{privacy.title}}</h2>
+            <p class="lede privacy__lede">{{privacy.lede}}</p>
+            <a class="privacy__rating" data-cta="privacy_ethbeat" href="https://ethbeat.org/privacy/projects/zkmoneyv6" target="_blank" rel="noopener">
+              {{privacy.rating}}<svg viewBox="0 0 256 256" width="16" height="16" aria-hidden="true">
+                <path d="M200,64V168a8,8,0,0,1-16,0V83.31L69.66,197.66a8,8,0,0,1-11.32-11.32L172.69,72H88a8,8,0,0,1,0-16H192A8,8,0,0,1,200,64Z" fill="currentColor" />
+              </svg>
+              <span class="sr-only">{{newTab}}</span>
+            </a>
+          </div>
+          <ul class="privacy__points reveal">
+            <li class="privacy__point">
+              <svg class="privacy__icon" viewBox="0 0 256 256" width="30" height="30" aria-hidden="true">
+                <path d="M216,64H56a8,8,0,0,1,0-16H192a8,8,0,0,0,0-16H56A24,24,0,0,0,32,56V184a24,24,0,0,0,24,24H216a16,16,0,0,0,16-16V80A16,16,0,0,0,216,64Zm0,128H56a8,8,0,0,1-8-8V78.63A23.84,23.84,0,0,0,56,80H216Zm-48-60a12,12,0,1,1,12,12A12,12,0,0,1,168,132Z" fill="currentColor" />
+              </svg>
+              <h3 class="privacy__point-title">{{privacy.points.balance.title}}</h3>
+              <p class="privacy__point-text">{{privacy.points.balance.text}}</p>
+            </li>
+            <li class="privacy__point">
+              <svg class="privacy__icon" viewBox="0 0 256 256" width="30" height="30" aria-hidden="true">
+                <path d="M53.92,34.62A8,8,0,1,0,42.08,45.38L61.32,66.55C25,88.84,9.38,123.2,8.69,124.76a8,8,0,0,0,0,6.5c.35.79,8.82,19.57,27.65,38.4C61.43,194.74,93.12,208,128,208a127.11,127.11,0,0,0,52.07-10.83l22,24.21a8,8,0,1,0,11.84-10.76Zm47.33,75.84,41.67,45.85a32,32,0,0,1-41.67-45.85ZM128,192c-30.78,0-57.67-11.19-79.93-33.25A133.16,133.16,0,0,1,25,128c4.69-8.79,19.66-33.39,47.35-49.38l18,19.75a48,48,0,0,0,63.66,70l14.73,16.2A112,112,0,0,1,128,192Zm6-95.43a8,8,0,0,1,3-15.72,48.16,48.16,0,0,1,38.77,42.64,8,8,0,0,1-7.22,8.71,6.39,6.39,0,0,1-.75,0,8,8,0,0,1-8-7.26A32.09,32.09,0,0,0,134,96.57Zm113.28,34.69c-.42.94-10.55,23.37-33.36,43.8a8,8,0,1,1-10.67-11.92A132.77,132.77,0,0,0,231.05,128a133.15,133.15,0,0,0-23.12-30.77C185.67,75.19,158.78,64,128,64a118.37,118.37,0,0,0-19.36,1.57A8,8,0,1,1,106,49.79,134,134,0,0,1,128,48c34.88,0,66.57,13.26,91.66,38.35,18.83,18.83,27.3,37.62,27.65,38.41A8,8,0,0,1,247.31,131.26Z" fill="currentColor" />
+              </svg>
+              <h3 class="privacy__point-title">{{privacy.points.payments.title}}</h3>
+              <p class="privacy__point-text">{{privacy.points.payments.text}}</p>
+            </li>
+            <li class="privacy__point">
+              <svg class="privacy__icon" viewBox="0 0 256 256" width="30" height="30" aria-hidden="true">
+                <path d="M247.31,124.76c-.35-.79-8.82-19.58-27.65-38.41C194.57,61.26,162.88,48,128,48S61.43,61.26,36.34,86.35C17.51,105.18,9,124,8.69,124.76a8,8,0,0,0,0,6.5c.35.79,8.82,19.57,27.65,38.4C61.43,194.74,93.12,208,128,208s66.57-13.26,91.66-38.34c18.83-18.83,27.3-37.61,27.65-38.4A8,8,0,0,0,247.31,124.76ZM128,192c-30.78,0-57.67-11.19-79.93-33.25A133.47,133.47,0,0,1,25,128,133.33,133.33,0,0,1,48.07,97.25C70.33,75.19,97.22,64,128,64s57.67,11.19,79.93,33.25A133.46,133.46,0,0,1,231.05,128C223.84,141.46,192.43,192,128,192Zm0-112a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Z" fill="currentColor" />
+              </svg>
+              <h3 class="privacy__point-title">{{privacy.points.public.title}}</h3>
+              <p class="privacy__point-text">{{privacy.points.public.text}}</p>
+            </li>
+          </ul>
+          <div class="privacy__demo reveal" data-privacy-demo data-view="chain">
+            <div class="privacy__switch" role="group" aria-label="{{privacy.views.label}}">
+              <span class="privacy__thumb" aria-hidden="true"></span>
+              <button class="privacy__view" type="button" aria-pressed="false" data-view="you">
+                <svg viewBox="0 0 256 256" width="18" height="18" aria-hidden="true">
+                  <path d="M247.31,124.76c-.35-.79-8.82-19.58-27.65-38.41C194.57,61.26,162.88,48,128,48S61.43,61.26,36.34,86.35C17.51,105.18,9,124,8.69,124.76a8,8,0,0,0,0,6.5c.35.79,8.82,19.57,27.65,38.4C61.43,194.74,93.12,208,128,208s66.57-13.26,91.66-38.34c18.83-18.83,27.3-37.61,27.65-38.4A8,8,0,0,0,247.31,124.76ZM128,192c-30.78,0-57.67-11.19-79.93-33.25A133.47,133.47,0,0,1,25,128,133.33,133.33,0,0,1,48.07,97.25C70.33,75.19,97.22,64,128,64s57.67,11.19,79.93,33.25A133.46,133.46,0,0,1,231.05,128C223.84,141.46,192.43,192,128,192Zm0-112a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Z" fill="currentColor" />
+                </svg>
+                {{privacy.views.you}}
+              </button>
+              <button class="privacy__view" type="button" aria-pressed="true" data-view="chain">
+                <svg viewBox="0 0 256 256" width="18" height="18" aria-hidden="true">
+                  <path d="M53.92,34.62A8,8,0,1,0,42.08,45.38L61.32,66.55C25,88.84,9.38,123.2,8.69,124.76a8,8,0,0,0,0,6.5c.35.79,8.82,19.57,27.65,38.4C61.43,194.74,93.12,208,128,208a127.11,127.11,0,0,0,52.07-10.83l22,24.21a8,8,0,1,0,11.84-10.76Zm47.33,75.84,41.67,45.85a32,32,0,0,1-41.67-45.85ZM128,192c-30.78,0-57.67-11.19-79.93-33.25A133.16,133.16,0,0,1,25,128c4.69-8.79,19.66-33.39,47.35-49.38l18,19.75a48,48,0,0,0,63.66,70l14.73,16.2A112,112,0,0,1,128,192Zm6-95.43a8,8,0,0,1,3-15.72,48.16,48.16,0,0,1,38.77,42.64,8,8,0,0,1-7.22,8.71,6.39,6.39,0,0,1-.75,0,8,8,0,0,1-8-7.26A32.09,32.09,0,0,0,134,96.57Zm113.28,34.69c-.42.94-10.55,23.37-33.36,43.8a8,8,0,1,1-10.67-11.92A132.77,132.77,0,0,0,231.05,128a133.15,133.15,0,0,0-23.12-30.77C185.67,75.19,158.78,64,128,64a118.37,118.37,0,0,0-19.36,1.57A8,8,0,1,1,106,49.79,134,134,0,0,1,128,48c34.88,0,66.57,13.26,91.66,38.35,18.83,18.83,27.3,37.62,27.65,38.41A8,8,0,0,1,247.31,131.26Z" fill="currentColor" />
+                </svg>
+                {{privacy.views.chain}}
+              </button>
+            </div>
+            <div class="privacy__scene" aria-hidden="true">
+              <p class="privacy__balance privacy__secret">{{privacy.demo.balance}}<span class="privacy__cents">{{privacy.demo.cents}}</span></p>
+              <div class="privacy__card">
+                <div class="privacy__payment">
+                  <svg class="privacy__lock" viewBox="0 0 400 500" width="40" height="50">
+                    <defs><linearGradient id="privacy-lock-0" x1="72" y1="40" x2="328" y2="260" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#E3E5EE" /><stop offset="0.25" stop-color="#7D8199" /><stop offset="0.45" stop-color="#F2F3F8" /><stop offset="0.7" stop-color="#5B5F75" /><stop offset="1" stop-color="#C9CCDA" /></linearGradient><linearGradient id="privacy-lock-1" x1="0" y1="232" x2="0" y2="462" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#F7F8FB" /><stop offset="0.07" stop-color="#C9CCDA" /><stop offset="0.24" stop-color="#5B5F75" /><stop offset="0.4" stop-color="#2A2C35" /><stop offset="0.5" stop-color="#8D91A6" /><stop offset="0.54" stop-color="#E9EBF2" /><stop offset="0.72" stop-color="#7D8199" /><stop offset="0.9" stop-color="#2E3039" /><stop offset="1" stop-color="#5B5F75" /></linearGradient><linearGradient id="privacy-lock-2" x1="48" y1="0" x2="352" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#0E0E10" stop-opacity="0.75" /><stop offset="0.12" stop-color="#0E0E10" stop-opacity="0" /><stop offset="0.3" stop-color="#FFFFFF" stop-opacity="0.16" /><stop offset="0.42" stop-color="#FFFFFF" stop-opacity="0" /><stop offset="0.78" stop-color="#0E0E10" stop-opacity="0" /><stop offset="1" stop-color="#0E0E10" stop-opacity="0.8" /></linearGradient><linearGradient id="privacy-lock-3" x1="0" y1="232" x2="0" y2="462" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.95" /><stop offset="0.18" stop-color="#FFFFFF" stop-opacity="0" /><stop offset="0.88" stop-color="#FFFFFF" stop-opacity="0" /><stop offset="1" stop-color="#C9CCDA" stop-opacity="0.5" /></linearGradient><linearGradient id="privacy-lock-4" x1="0" y1="298" x2="0" y2="400" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#050506" /><stop offset="0.75" stop-color="#2A2C35" /><stop offset="1" stop-color="#C9CCDA" /></linearGradient><linearGradient id="privacy-lock-5" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0" /><stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.45" /><stop offset="1" stop-color="#FFFFFF" stop-opacity="0" /></linearGradient><clipPath id="privacy-lock-6"><rect x="48" y="232" width="304" height="230" rx="54" /></clipPath></defs>
+                    <g class="privacy__shackle">
+                      <path d="M118 262 V150 A82 82 0 0 1 282 150 V262" transform="translate(0 6)" fill="none" stroke="#1A1B20" stroke-width="48" />
+                      <path d="M118 262 V150 A82 82 0 0 1 282 150 V262" fill="none" stroke="#2A2C35" stroke-width="46" />
+                      <path d="M118 262 V150 A82 82 0 0 1 282 150 V262" fill="none" stroke="url(#privacy-lock-0)" stroke-width="40" />
+                      <path d="M118 262 V150 A82 82 0 0 1 282 150 V262" transform="translate(5 3)" fill="none" stroke="#2E3039BF" stroke-width="16" />
+                      <path d="M118 262 V150 A82 82 0 0 1 282 150 V262" transform="translate(-6 -3)" fill="none" stroke="#E9EBF2" stroke-width="10" />
+                      <path d="M118 262 V150 A82 82 0 0 1 282 150 V262" transform="translate(-7 -4)" fill="none" stroke="#FFFFFF" stroke-width="3" />
+                    </g>
+                    <rect x="48" y="244" width="304" height="230" rx="54" fill="#141518" />
+                    <rect x="48" y="238" width="304" height="230" rx="54" fill="#3E4153" />
+                    <rect x="48" y="232" width="304" height="230" rx="54" fill="url(#privacy-lock-1)" />
+                    <rect x="48" y="232" width="304" height="230" rx="54" fill="url(#privacy-lock-2)" />
+                    <g clip-path="url(#privacy-lock-6)">
+                    <path d="M104 232 H146 L104 462 H62 Z" fill="url(#privacy-lock-5)" opacity="0.5" />
+                    <path d="M162 232 H170 L128 462 H120 Z" fill="url(#privacy-lock-5)" opacity="0.35" />
+                    <rect x="48" y="232" width="304" height="6" fill="#0E0E10" opacity="0.3" />
+                    </g>
+                    <rect x="49.5" y="233.5" width="301" height="227" rx="52.5" fill="none" stroke="url(#privacy-lock-3)" stroke-width="3" />
+                    <path d="M200 300 a26 26 0 0 1 13 48.5 L220 398 H180 L187 348.5 A26 26 0 0 1 200 300 Z" transform="translate(0 3)" fill="#E9EBF2" opacity="0.7" />
+                    <path d="M200 300 a26 26 0 0 1 13 48.5 L220 398 H180 L187 348.5 A26 26 0 0 1 200 300 Z" fill="url(#privacy-lock-4)" />
+                    <path d="M200 307 a19 19 0 0 1 9.5 35.5 L214 391 H186 L190.5 342.5 A19 19 0 0 1 200 307 Z" fill="#050506" />
+                  </svg>
+                  <div class="privacy__details">
+                    <p class="privacy__to">
+                      {{privacy.demo.sentTo}}
+                      <span class="privacy__secret privacy__secret--name">{{privacy.demo.recipient}}</span>
+                    </p>
+                    <p class="privacy__meta">{{privacy.demo.meta}}</p>
+                  </div>
+                  <p class="privacy__amount privacy__secret privacy__secret--amount">{{privacy.demo.amount}}</p>
+                </div>
+                <p class="privacy__note">
+                  <svg viewBox="0 0 256 256" width="16" height="16">
+                    <path d="M53.92,34.62A8,8,0,1,0,42.08,45.38L61.32,66.55C25,88.84,9.38,123.2,8.69,124.76a8,8,0,0,0,0,6.5c.35.79,8.82,19.57,27.65,38.4C61.43,194.74,93.12,208,128,208a127.11,127.11,0,0,0,52.07-10.83l22,24.21a8,8,0,1,0,11.84-10.76Zm47.33,75.84,41.67,45.85a32,32,0,0,1-41.67-45.85ZM128,192c-30.78,0-57.67-11.19-79.93-33.25A133.16,133.16,0,0,1,25,128c4.69-8.79,19.66-33.39,47.35-49.38l18,19.75a48,48,0,0,0,63.66,70l14.73,16.2A112,112,0,0,1,128,192Zm6-95.43a8,8,0,0,1,3-15.72,48.16,48.16,0,0,1,38.77,42.64,8,8,0,0,1-7.22,8.71,6.39,6.39,0,0,1-.75,0,8,8,0,0,1-8-7.26A32.09,32.09,0,0,0,134,96.57Zm113.28,34.69c-.42.94-10.55,23.37-33.36,43.8a8,8,0,1,1-10.67-11.92A132.77,132.77,0,0,0,231.05,128a133.15,133.15,0,0,0-23.12-30.77C185.67,75.19,158.78,64,128,64a118.37,118.37,0,0,0-19.36,1.57A8,8,0,1,1,106,49.79,134,134,0,0,1,128,48c34.88,0,66.57,13.26,91.66,38.35,18.83,18.83,27.3,37.62,27.65,38.41A8,8,0,0,1,247.31,131.26Z" fill="currentColor" />
+                  </svg>
+                  {{privacy.demo.note}}
+                </p>
+              </div>
+            </div>
+          </div>
         </div>
+        <div class="privacy__fade" aria-hidden="true"></div>
       </section>
       <!-- /privacy -->
 
       <!-- tags -->
       <section class="section tags" id="tags" data-section="tags" aria-labelledby="tags-title">
-        <div class="wrap">
-          <h2 class="title" id="tags-title">{{tags.title}}</h2>
+        <div class="wrap tags__inner">
+          <div class="tags__copy">
+            <h2 class="title tags__title" id="tags-title">{{tags.titleA}} <br />{{tags.titleB}} <s class="tags__strike">{{tags.titleStrike}}</s></h2>
+            <p class="lede tags__lede">{{tags.lede}}</p>
+          </div>
+          <div class="tags__chat" aria-hidden="true" data-tags-chat>
+            <p class="tags__bubble tags__bubble--them" data-tags-step>{{tags.chat.hey}}</p>
+            <p class="tags__bubble tags__bubble--them" data-tags-step>{{tags.chat.tickets}}</p>
+            <div class="tags__request" data-tags-step>
+              <div class="tags__request-head">
+                <span class="tags__request-label">{{tags.chat.request}}</span>
+                <span class="tags__private">
+                  <svg viewBox="0 0 256 256" width="14" height="14">
+                    <path d="M128,112a28,28,0,0,0-8,54.83V184a8,8,0,0,0,16,0V166.83A28,28,0,0,0,128,112Zm0,40a12,12,0,1,1,12-12A12,12,0,0,1,128,152Zm80-72H176V56a48,48,0,0,0-96,0V80H48A16,16,0,0,0,32,96V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V96A16,16,0,0,0,208,80ZM96,56a32,32,0,0,1,64,0V80H96ZM208,208H48V96H208V208Z" fill="currentColor" />
+                  </svg>
+                  {{tags.chat.private}}
+                </span>
+              </div>
+              <div class="tags__request-body">
+                <span class="tags__request-amount">{{tags.chat.amount}}</span>
+                <span class="tags__request-memo">{{tags.chat.memo}}</span>
+              </div>
+              <span class="tags__pay" data-tags-pay>{{tags.chat.pay}}</span>
+            </div>
+            <p class="tags__bubble tags__bubble--me" data-tags-step>{{tags.chat.reply}}</p>
+            <p class="tags__status" data-tags-step>
+              <svg viewBox="0 0 256 256" width="16" height="16">
+                <path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm45.66,85.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z" fill="currentColor" />
+              </svg>
+              {{tags.chat.status}}
+            </p>
+          </div>
         </div>
       </section>
       <!-- /tags -->
