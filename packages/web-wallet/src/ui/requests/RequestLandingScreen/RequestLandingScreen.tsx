@@ -373,13 +373,9 @@ function AccountlessRequest({
   useOpened(() => {
     if (!own && !signedIn) analytics.reportLanding(standing ? "pay_page" : "request_link")
     if (!own)
-      fireRequestOpened(
-        page.platform.telemetry,
-        source,
-        packet.requestId,
-        bucket,
-        packet.requesterTag,
-      )
+      fireRequestOpened(page.platform.telemetry, source, packet.requestId, bucket, {
+        tag: packet.requesterTag,
+      })
   })
 
   const result = state.kind === "resolved" ? state.result : undefined
