@@ -12,15 +12,15 @@ import {
 } from "../support/wallet"
 
 /**
- * A short request link paid end to end. Copying a Receive code's link publishes the code under a
- * 16-byte seed; the payer's wallet finds it on chain from the seed alone and pays it. The payment
- * carries the request's id, so the requester's code turns paid: the short link has to stand for
- * the very request the code holds, not a copy of it.
+ * A published request link paid end to end. Copying New request's link publishes it as a split with
+ * one open share, under its seed; the payer's wallet finds it on chain from the seed alone and pays
+ * it. The payment carries the share's request id, so the request reads paid in the requester's
+ * Requests.
  */
 const REQUEST_AMOUNT = 25
 const DEPOSIT_TOKENS = 40n
 
-test("short request link: published on Copy, paid by another wallet, the request turns paid", async ({
+test("published request link: a split on Copy, paid by another wallet, the request turns paid", async ({
   browser,
   baseURL,
   context,
@@ -45,14 +45,15 @@ test("short request link: published on Copy, paid by another wallet, the request
   })
   await page.getByRole("button", { name: "Close full screen" }).click()
 
-  // Copy mints the short link at once and publishes it in the background.
-  await page.getByRole("button", { name: "Copy link" }).click()
+  // Copy hands out the split's link at once and publishes the split in the background. The QR stays
+  // on the long link.
+  const copy = page.getByRole("button", { name: "Copy link" })
+  await expect(copy).toBeEnabled({ timeout: 120_000 })
+  await copy.click()
   const url = await page.evaluate(() => navigator.clipboard.readText())
   const minted = new URL(url)
-  expect(minted.pathname).toBe("/request")
-  expect(minted.hash).toHaveLength(24)
-  // The QR switches to the short link only once its publish is on chain.
-  await expect(page.locator(`svg[data-uri="${url}"]`)).toBeVisible({ timeout: 300_000 })
+  expect(minted.pathname).toBe("/split")
+  await expect(page.locator(`svg[data-uri="${url}"]`)).toHaveCount(0)
 
   // The payer: its own browser, passkey, account and funds.
   const payerContext = await browser.newContext({ baseURL })
@@ -63,9 +64,9 @@ test("short request link: published on Copy, paid by another wallet, the request
   await depositIntoWallet(payer, DEPOSIT_TOKENS)
   const before = await walletBalance(payer)
 
-  // The seed resolves to the requester's code, which opens straight on paying them that amount.
+  // The seed resolves to the split once it is on chain, which opens straight on paying that amount.
   await payer.goto(`${minted.pathname}${minted.hash}`)
-  await expect(payer.getByText(`Pay @${tag}`).first()).toBeVisible({ timeout: 120_000 })
+  await expect(payer.getByText(`Pay @${tag}`).first()).toBeVisible({ timeout: 300_000 })
   await expect(payer.getByText(`$${REQUEST_AMOUNT}.00`, { exact: true })).toBeVisible()
   const confirm = payer.getByRole("dialog").getByRole("button", { name: "Pay", exact: true })
   await expect(confirm).toBeEnabled({ timeout: 120_000 })
@@ -77,7 +78,8 @@ test("short request link: published on Copy, paid by another wallet, the request
   await navigateTo(payer, "Home")
   await pollBalance(payer).toBeLessThanOrEqual(before - REQUEST_AMOUNT)
 
-  // The payment names the code's request, so the requester's Receive shows it paid.
-  await expect(page.getByTestId("receive-paid")).toBeVisible({ timeout: 300_000 })
-  await expect(page.getByTestId("receive-paid")).toContainText(`$${REQUEST_AMOUNT}.00`)
+  // The payment names the share's request, so the requester's request link reads paid.
+  await navigateTo(page, "Requests")
+  await page.getByRole("button", { name: "Open request link details" }).first().click()
+  await expect(page.getByText("This request is paid.")).toBeVisible({ timeout: 300_000 })
 })

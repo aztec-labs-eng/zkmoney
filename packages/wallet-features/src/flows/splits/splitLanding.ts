@@ -311,7 +311,8 @@ export function linkShare(split: Split, seed: Uint8Array, share: number): LinkSh
       contactTag: requester.tag,
       amountAtomic: split.shares[share]!.amountAtomic.toString(),
       tokenDecimals: token.decimals,
-      splitShare: true,
+      // A request link's split reads as a request in the pay sheet, not as a share of a bill.
+      ...(!isSplitRequest(split) && { splitShare: true }),
       ...(note && { note }),
     },
     link: { ...(requester.address && { requesterPin: requester.address }) },

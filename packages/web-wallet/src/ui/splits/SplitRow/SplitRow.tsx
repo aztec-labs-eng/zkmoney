@@ -31,7 +31,7 @@ export function SplitRow({ entry }: { entry: SplitEntry }) {
       icon="receipt"
       tone="wait"
       onClick={() => navigate(`/splits/${entry.index}`)}
-      ariaLabel={rowCopy.aria.split}
+      ariaLabel={entry.request ? rowCopy.aria.requestLink : rowCopy.aria.split}
     />
   )
 }
