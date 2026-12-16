@@ -23,7 +23,7 @@ export const Excellent: Story = {
     level: "excellent",
     levelLabel: "Excellent",
     children:
-      "Your account has 2 keys. If you lose this phone, your passkey opens your account. If you lose access to your password manager, this phone still does.",
+      "Your account has 2 keys. If you lose this phone, your sign-up passkey opens your account. If you lose access to your password manager, this phone still does.",
   },
 }
 
