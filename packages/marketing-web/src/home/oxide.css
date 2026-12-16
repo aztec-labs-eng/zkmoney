@@ -1,1 +1,368 @@
 /* Two locks on every payment (Paper a1LS, phone b3LK) */
+.section.oxide {
+  --oxide-pass: #5fb97a;
+  --oxide-fail: #fe708b;
+  --oxide-wait: var(--night-muted);
+  padding-block: 72px 56px;
+  overflow: clip;
+}
+
+.oxide__layout {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.oxide__copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 28px;
+  max-width: 560px;
+}
+
+.oxide .oxide__title {
+  font-size: 40px;
+  line-height: 44px;
+  letter-spacing: -0.045em;
+}
+
+.oxide__modes {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--night-card);
+}
+
+.oxide__mode {
+  height: 44px;
+  padding-inline: clamp(14px, 5.2vw, 20px);
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--night-muted);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.oxide__mode:hover {
+  color: var(--night-ink);
+}
+
+.oxide__mode[aria-pressed="true"] {
+  background: var(--night-control);
+  color: #ffffff;
+}
+
+.oxide__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 32px;
+  padding-top: 20px;
+}
+
+.oxide__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 20px;
+  text-decoration: none;
+}
+
+.oxide__link svg {
+  fill: currentColor;
+  transition: transform 0.2s ease;
+}
+
+.oxide__link:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.oxide__link:hover svg {
+  transform: translate(2px, -2px);
+}
+
+/* The vault, its two locks and the payment's result. On phones the lock labels sit in a row under
+   the picture; from 900px they hang beside the dials with leader lines. */
+.oxide__stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: min(100% + 20px, 520px);
+  margin-inline: -10px;
+  align-self: center;
+}
+
+.oxide__vault {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+}
+
+.oxide__vault-img {
+  width: 100%;
+  height: 100%;
+}
+
+.oxide__rings {
+  display: none;
+}
+
+.oxide__ring {
+  fill: none;
+  stroke: var(--oxide-pass);
+  stroke-width: 2.5;
+  vector-effect: non-scaling-stroke;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: stroke 0.25s ease, filter 0.25s ease;
+}
+
+.oxide__ring[data-state="pass"] {
+  filter: drop-shadow(0 0 6px #5fb97a99);
+}
+
+.oxide__ring[data-state="fail"] {
+  stroke: var(--oxide-fail);
+  filter: drop-shadow(0 0 8px #fe708baa);
+  animation: oxide-no 0.45s ease;
+}
+
+.oxide__ring[data-state="wait"] {
+  stroke: var(--oxide-wait);
+  stroke-dasharray: 6 10;
+  animation: oxide-dash 1s linear infinite;
+}
+
+.oxide__leader {
+  stroke: var(--night-control);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+/* Light through the door's seam once a payment goes through. */
+.oxide__seam {
+  position: absolute;
+  left: 72.5%;
+  top: 24.4%;
+  width: 4px;
+  height: 55%;
+  border-radius: 4px;
+  background: linear-gradient(#fdfdfd00, #fdfdfd 15%, #fdfdfd 85%, #fdfdfd00);
+  box-shadow: 0 0 14px 3px #fdfdfdaa, 0 0 48px 14px #fdfdfd33, 0 0 90px 24px #6656eb40;
+  opacity: 0;
+  transform: scaleY(0.6);
+  transition: opacity 0.5s ease, transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.oxide__seam.is-open {
+  opacity: 1;
+  transform: none;
+}
+
+.oxide__locks {
+  display: flex;
+  justify-content: center;
+  gap: 24px;
+  width: 100%;
+}
+
+.oxide__lock {
+  display: flex;
+  flex: 0 1 150px;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.oxide__lock-name {
+  color: #ffffff;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.oxide__lock-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--oxide-pass);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+  transition: color 0.25s ease;
+}
+
+.oxide__lock-status svg,
+.oxide__result svg {
+  flex-shrink: 0;
+  fill: currentColor;
+}
+
+.oxide__lock[data-state="fail"] .oxide__lock-status {
+  color: var(--oxide-fail);
+}
+
+.oxide__lock[data-state="wait"] .oxide__lock-status {
+  color: var(--oxide-wait);
+}
+
+.oxide__result {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  margin-top: 16px;
+  padding-inline: 20px;
+  border: 1px solid var(--night-control);
+  border-radius: 999px;
+  background: var(--night-raised);
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+  transition: border-color 0.25s ease;
+}
+
+.oxide__result[data-state="sent"] {
+  border-color: #5fb97a66;
+}
+
+.oxide__result[data-state="sent"] svg {
+  color: var(--oxide-pass);
+}
+
+.oxide__result[data-state="blocked"] {
+  border-color: #fe708b66;
+}
+
+.oxide__result[data-state="blocked"] svg {
+  color: var(--oxide-fail);
+}
+
+.oxide__result[data-state="wait"] svg {
+  color: var(--oxide-wait);
+}
+
+[data-state="wait"] > .oxide__lock-status svg,
+.oxide__result[data-state="wait"] svg {
+  animation: oxide-spin 0.8s linear infinite;
+}
+
+@media (min-width: 900px) {
+  .section.oxide {
+    padding-block: clamp(96px, 9.72vw, 140px);
+  }
+
+  .oxide__layout {
+    display: grid;
+    grid-template-columns: clamp(360px, 32vw, 460px) minmax(0, 1fr);
+    align-items: center;
+    gap: 0;
+  }
+
+  .oxide .oxide__title {
+    font-size: clamp(44px, 4.58vw, 66px);
+    line-height: 1.06;
+  }
+
+  .oxide__lede {
+    max-width: 420px;
+  }
+
+  /* The picture runs 20px into the copy column and, where the page has room, 80px past the
+     content edge, as the 1440 design does. */
+  .oxide__stage {
+    position: relative;
+    display: block;
+    width: auto;
+    margin-block: 15px;
+    margin-inline: -20px calc(-1 * clamp(0px, (100vw - 1200px) / 2 - 40px, 80px));
+  }
+
+  .oxide__rings {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+
+  .oxide__locks {
+    display: block;
+  }
+
+  .oxide__lock {
+    position: absolute;
+    left: 79.5%;
+    transform: translateY(-50%);
+    white-space: nowrap;
+  }
+
+  .oxide__lock--aztec {
+    top: 40.05%;
+  }
+
+  .oxide__lock--oxide {
+    top: 63.02%;
+  }
+
+  .oxide__result {
+    position: absolute;
+    top: calc(100% + 7px);
+    left: 50%;
+    margin: 0;
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes oxide-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@keyframes oxide-dash {
+  to {
+    stroke-dashoffset: -16;
+  }
+}
+
+@keyframes oxide-no {
+  0%,
+  100% {
+    transform: none;
+  }
+  25% {
+    transform: translateX(-4px);
+  }
+  75% {
+    transform: translateX(4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .oxide__ring,
+  .oxide__seam,
+  .oxide__lock-status svg,
+  .oxide__result svg {
+    animation: none !important;
+    transition: none;
+  }
+}
+
+.section.oxide.is-offscreen * {
+  animation-play-state: paused !important;
+}

@@ -1,1 +1,282 @@
-/* You own your money: how it works (Paper GP-0, phone b3OJ) */
+/* You own your money, and the three steps (Paper GP-0, phone b3OJ) */
+.section.how {
+  padding: 12px;
+  background: var(--surface-soft);
+}
+
+.how__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 36px;
+  padding: 48px 22px 36px;
+  border-radius: 28px;
+  background: var(--night-raised);
+  color: var(--night-ink);
+  overflow: clip;
+}
+
+.how__copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 24px;
+}
+
+.how .how__title {
+  font-size: 44px;
+  line-height: 48px;
+  letter-spacing: -0.045em;
+}
+
+.how__accent {
+  background-color: var(--accent);
+  background-image: var(--accent-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  color: transparent;
+}
+
+.how .how__cta {
+  height: 54px;
+  gap: 8px;
+  padding-inline: 28px;
+  font-size: 16px;
+  line-height: 20px;
+}
+
+.how__cta svg {
+  fill: currentColor;
+}
+
+.how__steps {
+  display: flex;
+  flex-direction: column;
+}
+
+.how__step {
+  position: relative;
+  display: flex;
+  gap: clamp(20px, 100vw - 354px, 36px);
+}
+
+/* The bar left of each step: grey track, white fill. The open step fills it; while the steps play
+   on their own, the fill runs down over the step's time on screen. */
+.how__bar {
+  position: relative;
+  flex-shrink: 0;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--night-control);
+  overflow: hidden;
+}
+
+.how__bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--night-ink);
+  transform: scaleY(0);
+  transform-origin: top;
+  transition: transform 0.3s ease;
+}
+
+.how__step.is-open .how__bar::after {
+  transform: none;
+}
+
+.how__steps.is-auto .how__step.is-open .how__bar::after {
+  animation: how-fill 6s linear;
+}
+
+.how__steps.is-paused .how__bar::after {
+  animation-play-state: paused;
+}
+
+.how__body {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  min-width: 0;
+  padding-block: 30px;
+  border-bottom: 1px solid var(--night-control);
+}
+
+.how__head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.how__num {
+  flex-shrink: 0;
+  width: 22px;
+  color: var(--night-muted);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+  transition: color 0.3s ease;
+}
+
+.how__step.is-open .how__num {
+  color: var(--night-ink);
+}
+
+.how__name {
+  flex-grow: 1;
+  min-width: 0;
+  font-size: 21px;
+  font-weight: 400;
+  line-height: 28px;
+  letter-spacing: -0.02em;
+}
+
+.how__toggle {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* The whole step opens it; the arrow link sits above this. */
+.how__toggle::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.how__toggle:focus-visible {
+  outline: none;
+}
+
+.how__step:has(.how__toggle:focus-visible) .how__body {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+
+.how__arrow {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background-color: var(--night-control);
+  transition: background-color 0.3s ease, transform 0.3s ease;
+}
+
+.how__arrow svg {
+  fill: #ffffff;
+}
+
+.how__step.is-open .how__arrow {
+  background-color: var(--accent);
+  background-image: var(--accent-gradient);
+}
+
+.how__arrow:hover {
+  background-color: #5a5a5a;
+  transform: translate(2px, -2px);
+}
+
+.how__step.is-open .how__arrow:hover {
+  filter: brightness(1.08);
+}
+
+.how__text {
+  padding: 12px clamp(0px, 100vw - 330px, 60px) 0 38px;
+  color: var(--night-muted);
+  font-size: 16px;
+  line-height: 24px;
+}
+
+/* Only one step's text shows once the script can open the others. */
+.js .how__text {
+  display: grid;
+  grid-template-rows: 0fr;
+  padding-top: 0;
+  opacity: 0;
+  overflow: hidden;
+  visibility: hidden;
+  transition: grid-template-rows 0.45s cubic-bezier(0.2, 0.7, 0.2, 1),
+    padding-top 0.45s cubic-bezier(0.2, 0.7, 0.2, 1), opacity 0.3s ease, visibility 0s linear 0.45s;
+}
+
+.js .how__text > span {
+  min-height: 0;
+}
+
+.js .how__step.is-open .how__text {
+  grid-template-rows: 1fr;
+  padding-top: 12px;
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s, 0s, 0.1s, 0s;
+}
+
+@media (min-width: 900px) {
+  .section.how {
+    padding: 0 var(--gutter) var(--gutter);
+  }
+
+  .how__panel {
+    display: grid;
+    grid-template-columns: minmax(0, 50fr) minmax(0, 58fr);
+    align-items: center;
+    justify-content: space-between;
+    gap: 40px;
+    min-height: min(760px, max(600px, 52.8vw));
+    padding: 64px clamp(48px, 8.33vw, 120px);
+    border-radius: 40px;
+  }
+
+  .how__copy {
+    gap: 36px;
+    /* Sits a little above the panel's middle, as in the design. */
+    margin-bottom: 76px;
+  }
+
+  .how .how__title {
+    font-size: clamp(52px, 5.28vw, 76px);
+    line-height: 1.053;
+  }
+
+  .how__step {
+    gap: clamp(20px, 2.5vw, 36px);
+  }
+
+  .how__text {
+    padding-right: clamp(16px, 4.17vw, 60px);
+  }
+
+  .how__name {
+    font-size: clamp(24px, 2.08vw, 30px);
+    line-height: 1.2;
+  }
+}
+
+@keyframes how-fill {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .how__bar::after,
+  .how__num,
+  .how__arrow,
+  .js .how__text {
+    transition: none;
+  }
+}
