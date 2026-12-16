@@ -20,7 +20,7 @@ const UNIT = 10n ** 18n
 const DAY = 86_400_000
 const MINUTE = 60_000
 
-const KINDS = ["held", "arriving"] as const
+const KINDS = ["held", "arriving", "long"] as const
 export type InvestFixture = (typeof KINDS)[number]
 
 /** Keeps the fixture across the app's own navigation, which drops the query. */
@@ -29,7 +29,8 @@ const KEY = "ui-capture.invest-fixture"
 /**
  * `?investFixture=<kind>`: ETH listed and priced, with its activity.
  * - `held`: 0.5 ETH held, landed a couple of minutes ago, and a dollar deposit that landed today;
- * - `arriving`: none held, and 0.5 ETH on its way.
+ * - `arriving`: none held, and 0.5 ETH on its way;
+ * - `long`: as `held`, with a dollar deposit large enough that its amount wraps in the bell.
  */
 export function investFixture(): InvestFixture | null {
   if (!fixtureState()) return null
@@ -123,7 +124,7 @@ export const investMarket = async (): Promise<AssetMarket> => ({
 
 /** The asset's activity: deposits and a withdrawal over the month, and the kind's newest deposit. */
 export async function seedInvest(session: Session, kind: InvestFixture): Promise<void> {
-  const { sipaDeposits, withdrawals } = session
+  const { sipaDeposits, withdrawals, operations } = session
   const now = Date.now()
   const base = {
     recipientL2Address: DEMO_L2_ADDRESS,
@@ -169,7 +170,19 @@ export async function seedInvest(session: Session, kind: InvestFixture): Promise
     executorUnwrap: { executor: EXECUTOR, nonce: field("6e") as Hex },
   })
   if (kind !== "arriving") {
-    await landed("d4", 250n * UNIT, now - 5.5 * 60 * MINUTE, DEMO_L1_TOKEN as Address)
+    // Yesterday's send, already read: the bell's one row that opens no page of its own.
+    const sentAt = now - 23 * 60 * MINUTE - 32 * MINUTE
+    await operations.begin(
+      { operationId: "capture-invest-send", flow: "send", summary: "$24.00 to @ada" },
+      sentAt,
+    )
+    await operations.apply("capture-invest-send", { type: "sent", txHash: TX_HASH })
+    await operations.apply("capture-invest-send", { type: "settled", at: sentAt, txHash: TX_HASH })
+    await operations.apply("capture-invest-send", { type: "read", at: sentAt })
+    operations.release("capture-invest-send")
+    const dollars =
+      kind === "long" ? 123_456_789_012_345n * UNIT + (67n * UNIT) / 100n : 250n * UNIT
+    await landed("d4", dollars, now - 5.5 * 60 * MINUTE, DEMO_L1_TOKEN as Address)
     await landed("d3", HELD, now - 2 * MINUTE)
     return
   }

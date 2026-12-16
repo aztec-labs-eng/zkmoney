@@ -2,9 +2,8 @@
   :is(:global(.ww-shell), :global(.ww-invite))
     :global(.ww-modal):global(.ww-notifications)
     .notificationsHead {
-    padding: 16px;
-    gap: 12px;
-    font-size: 24px;
+    padding: var(--space-20) var(--space-16) var(--space-12) var(--space-20);
+    font-size: var(--font-size-24);
     font-weight: 700;
     border-bottom: none;
   }
@@ -14,14 +13,11 @@
     min-height: 0;
     flex-shrink: 1;
     overscroll-behavior: contain;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 8px 16px 16px;
   }
 }
 :is(:global(.ww-shell), :global(.ww-invite)) .notificationsHead {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
   padding: 16px 20px;
@@ -34,9 +30,10 @@
   flex: 1;
   min-width: 0;
 }
+/* No top padding: a hovered first row meets the header's line. */
 :is(:global(.ww-shell), :global(.ww-invite)) .notificationsList {
   overflow-y: auto;
-  padding: var(--space-8) 0;
+  padding: 0 0 var(--space-8);
 }
 :is(:global(.ww-shell), :global(.ww-invite)) .notificationsHeadActions {
   display: flex;

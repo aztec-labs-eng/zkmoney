@@ -32,8 +32,9 @@ export interface NotificationRowProps {
 
 /**
  * One notification in the bell's panel (Figma 2685:43538): a 36px brand disc, the title over its
- * description, and the time with its status dot or spinner at the trailing edge. The clear button
- * takes the dot's place while the pointer is on it.
+ * description, and the time with its status dot or spinner at the trailing edge. An openable row
+ * takes the pointer's hover fill and presses in; the clear button takes the dot's place while the
+ * pointer is on it.
  */
 export function NotificationRow({
   icon,
@@ -81,9 +82,16 @@ export function NotificationRow({
     </>
   )
   return (
-    <div className="zkm-notification-row" role={onOpen ? undefined : "status"}>
+    <div
+      className={["zkm-notification-row", onOpen && "zkm-hover"].filter(Boolean).join(" ")}
+      role={onOpen ? undefined : "status"}
+    >
       {onOpen ? (
-        <button type="button" className="zkm-btn-reset zkm-notification-row__open" onClick={onOpen}>
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-pressable zkm-notification-row__open"
+          onClick={onOpen}
+        >
           {body}
         </button>
       ) : (

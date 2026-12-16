@@ -70,7 +70,7 @@ export function useInvestTokens({
 
 /**
  * Every investing asset the deployment reads, listed on Investments or not: Activity's asset
- * filter names its rows by it, and a deposit's notification opens the asset it lands in.
+ * filter names its rows by it.
  * Undefined for a visitor and until read.
  */
 export function useSpotAssets({
@@ -86,4 +86,17 @@ declare module "@obsidion/front-core/headless" {
   interface SessionParts {
     investLine: ReadonlyStore<InvestLine>
   }
+}
+
+const NO_ASSETS: readonly SpotAsset[] = []
+
+/**
+ * The investing assets a deposit may land in: none for a Session that cannot invest, such as a
+ * visitor's, so its deposits land in Wallet. Undefined until read.
+ */
+export function useLandingAssets(
+  session: Pick<Session, "moveCommands" | "page">,
+): readonly SpotAsset[] | undefined {
+  const assets = useSpotAssets(session)
+  return session.moveCommands ? assets : NO_ASSETS
 }

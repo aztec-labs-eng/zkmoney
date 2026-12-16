@@ -2819,10 +2819,6 @@
   align-items: center;
   gap: var(--space-8);
   padding: var(--space-12) var(--zkm-notification-row-pad-x);
-  transition: background-color 0.15s ease;
-}
-.zkm-notification-row:hover {
-  background: rgba(var(--ink-rgb), 0.03);
 }
 .zkm-notification-row__open {
   display: flex;
