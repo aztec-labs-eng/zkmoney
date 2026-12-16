@@ -113,8 +113,8 @@ const config: ExpoConfig = {
     config: { usesNonExemptEncryption: false },
     infoPlist: {
       CFBundleURLTypes: [],
-      // The words under iOS's question the first time the app asks for Face ID. Staging's words,
-      // which name a phone key's payments, are proposed copy.
+      // The words under iOS's question the first time the app asks for Face ID. Proposed copy:
+      // staging's words, which name a phone key's payments.
       NSFaceIDUsageDescription: features.multiPasskey
         ? "zk.money uses Face ID to open your wallet and approve payments on this phone."
         : "zk.money uses Face ID to open your wallet on this phone.",
