@@ -84,14 +84,7 @@ export type PasskeySigner = {
   signChallenge(challenge: Uint8Array): Promise<PasskeyAssertion>
 }
 
-export type AccountInstance = {
-  classId: string
-  salt: string
-  deployer: string
-  initHash: string
-  immutablesHash: string
-  publicKeys: string
-}
+export type AccountInstance = { [k: string]: unknown; address: string }
 
 export type BindBody = {
   account: string

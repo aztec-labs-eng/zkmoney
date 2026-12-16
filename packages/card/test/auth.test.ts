@@ -78,14 +78,7 @@ describe("bind", () => {
   it("sends a passkey assertion over the challenge, the passkey set and the instance", async () => {
     const passkey = new SoftwarePasskey(0x1111n)
     const cardAuth = deriveCardAuthKey(SECRET, SALT)
-    const instance = {
-      classId: "0x01",
-      salt: "0x02",
-      deployer: "0x00",
-      initHash: "0x03",
-      immutablesHash: "0x04",
-      publicKeys: "0x05",
-    }
+    const instance = { address: "0x0abc", salt: "0x02", immutablesHash: "0x04" }
     const body = await buildBindBody({
       account: "0x0abc",
       nonce: "nonce-123",

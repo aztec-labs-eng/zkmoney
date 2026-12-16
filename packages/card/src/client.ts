@@ -33,6 +33,7 @@ import {
   type VaultView,
 } from "./vault.js"
 import { loadCardArtifacts } from "./artifacts.js"
+import { instanceToWire, keysToWire } from "./wire.js"
 import type { MethodOptions } from "@obsidion/sdk"
 
 export type CardClientOptions = {
@@ -47,7 +48,6 @@ export type CardClientOptions = {
   now?: () => number
 }
 
-const hex = (value: { toString(): string }): string => value.toString()
 
 function toBinding(wire: BindingWire): Binding {
   return { slot: wire.slot, key: keyFromHex(wire.key), sig: fromHex(wire.sig) }
@@ -85,17 +85,9 @@ export class CardClient {
     return this.opts.chain.account.getAddress()
   }
 
-  /** The account's instance preimage, as the Card API checks it against the account address. */
+  /** The account's instance in the wire form: the Card API checks its preimage against the account address. */
   private async accountInstance(): Promise<AccountInstance> {
-    const instance = await this.opts.chain.account.getContractInstance()
-    return {
-      classId: hex(instance.currentContractClassId),
-      salt: hex(instance.salt),
-      deployer: hex(instance.deployer),
-      initHash: hex(instance.initializationHash),
-      immutablesHash: hex(instance.immutablesHash),
-      publicKeys: `0x${instance.publicKeys.toBuffer().toString("hex")}`,
-    }
+    return instanceToWire(await this.opts.chain.account.getContractInstance())
   }
 
   /**
@@ -180,21 +172,8 @@ export class CardClient {
     const keys = await deriveKeys(vault.keys.secretKey)
     return {
       vault: vault.address.toString(),
-      instance: {
-        classId: hex(instance.currentContractClassId),
-        salt: hex(instance.salt),
-        deployer: hex(instance.deployer),
-        initHash: hex(instance.initializationHash),
-        publicKeys: `0x${instance.publicKeys.toBuffer().toString("hex")}`,
-      },
-      privacyKeys: {
-        masterNullifierHidingSecretKey: hex(keys.masterNullifierHidingSecretKey),
-        masterIncomingViewingSecretKey: hex(keys.masterIncomingViewingSecretKey),
-        masterOutgoingViewingSecretKey: hex(keys.masterOutgoingViewingSecretKey),
-        masterTaggingSecretKey: hex(keys.masterTaggingSecretKey),
-        masterMessageSigningPublicKey: hex(keys.masterMessageSigningPublicKey),
-        masterFallbackPublicKey: hex(keys.masterFallbackPublicKey),
-      },
+      instance: instanceToWire(instance),
+      privacyKeys: keysToWire(keys),
       retainKeys,
     }
   }

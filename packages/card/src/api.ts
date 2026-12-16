@@ -1,6 +1,7 @@
 // The HTTP client of the Card API (api.md). Every call except the two auth calls carries the card auth signature.
 import { signRequest, type BindBody } from "./auth.js"
 import type { P256Signer } from "./p256.js"
+import type { WireInstance, WireKeys } from "./wire.js"
 
 export type FetchResponse = { status: number; text(): Promise<string> }
 export type FetchLike = (
@@ -98,8 +99,8 @@ export type Transaction = {
 
 export type RegisterBody = {
   vault: string
-  instance: Record<string, unknown>
-  privacyKeys: Record<string, string>
+  instance: WireInstance
+  privacyKeys: WireKeys
   retainKeys: boolean
 }
 

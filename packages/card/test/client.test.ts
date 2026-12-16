@@ -12,14 +12,7 @@ const ADDRESS = {
   toString: () => "0x0abc",
   toBigInt: () => 0x0abcn,
 }
-const instance = {
-  currentContractClassId: { toString: () => "0xc1" },
-  salt: { toString: () => "0x5a" },
-  deployer: { toString: () => "0x00" },
-  initializationHash: { toString: () => "0x1h" },
-  immutablesHash: { toString: () => "0x1m" },
-  publicKeys: { toBuffer: () => Buffer.from("05", "hex") },
-}
+const instance = { address: "0x0abc", salt: "0x5a", immutablesHash: "0x1m", initializationHash: "0x1h" }
 
 function chain(): CardChain {
   return {
@@ -56,7 +49,7 @@ describe("CardClient bind", () => {
     const bind = JSON.parse(calls[1]!.body!)
     const cardAuth = deriveCardAuthKey(SECRET.toBuffer(), "aabbccdd")
     expect(bind.cardAuthPub.x).toBe(`0x${Buffer.from(cardAuth.publicKey.x).toString("hex")}`)
-    expect(bind.instance.immutablesHash).toBe("0x1m")
+    expect(bind.instance).toEqual(instance)
     const challenge = bindChallenge(0x0abcn, cardAuth.publicKey, "n-1")
     const clientData = JSON.parse(new TextDecoder().decode(fromHex(bind.webauthn.clientDataJSON)))
     expect(clientData.challenge).toBe(Buffer.from(challenge).toString("base64url"))

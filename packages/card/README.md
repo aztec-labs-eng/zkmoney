@@ -26,7 +26,7 @@ The account entrypoint holds 5 calls. The create transaction holds the deploy ca
 - Request signature: ECDSA P-256 over the 32-byte digest itself (no second hash), `r || s`, low `s`, base64url.
 - Bind challenge: `sha256("zkmoney-card-bind" || account_32be || pub.x || pub.y || nonce_utf8)`. The WebAuthn assertion signs `authData || sha256(clientDataJSON)` with ES256, as a passkey does.
 - Bind body: keys, the instance preimage fields and the WebAuthn parts are `0x` hex strings.
-- Register body: `instance` has `classId`, `salt`, `deployer`, `initHash`, `publicKeys`. `privacyKeys` has the four master secret keys that read and spend, and the two public keys. It never has the secret key.
+- Bind and register bodies: `instance` is the contract instance as JSON by `jsonStringify`, and `privacyKeys` is `{ nhk, ivsk, ovsk, tsk, mspk, fbpk }` as hex (`wire.ts` of the card repo). The secret key is never sent.
 
 ## Use from node (the e2e run)
 
