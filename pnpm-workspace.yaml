@@ -8,6 +8,8 @@ packages:
   - packages/oxide-build
   - packages/l1-contracts
   - packages/sdk
+  # The card client: Vault calls, card auth and the Card API client. The card tab loads it on first use.
+  - packages/card
   - packages/front-core
   - packages/wallet-features
   # The Aztec v5 source generation: its build checks out and builds the pinned v5 wallet commit.

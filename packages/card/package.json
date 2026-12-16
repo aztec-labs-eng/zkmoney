@@ -1,0 +1,42 @@
+{
+  "name": "@obsidion/card",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.js"
+    },
+    "./node": {
+      "source": "./src/node.ts",
+      "types": "./dist/node.d.ts",
+      "import": "./dist/node.js",
+      "require": "./dist/node.js"
+    }
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -b tsconfig.build.json && node scripts/copy-artifacts.mjs",
+    "clean": "rm -rf ./dist .tsbuildinfo",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json"
+  },
+  "dependencies": {
+    "@aztec-labs/aztec.js": "v6.0.0",
+    "@aztec-labs/foundation": "v6.0.0",
+    "@aztec-labs/stdlib": "v6.0.0",
+    "@noble/curves": "^1.9.7",
+    "@noble/hashes": "^1.4.0",
+    "@obsidion/core": "workspace:*",
+    "@obsidion/sdk": "workspace:*",
+    "@oxide/oxide-client": "workspace:*"
+  },
+  "devDependencies": {
+    "@obsidion/lint-config": "workspace:*",
+    "@types/node": "^22.19.6",
+    "typescript": "5.7.3",
+    "vitest": "^4.1.12"
+  }
+}
