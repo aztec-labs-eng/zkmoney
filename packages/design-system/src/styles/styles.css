@@ -1857,8 +1857,8 @@ button.zkm-glass-circle:disabled {
   color: var(--ink);
 }
 .zkm-tab-bar--docked .zkm-tab-bar__icon {
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
 }
 .zkm-tab-bar--docked .zkm-tab-bar__label {
   line-height: 16px;

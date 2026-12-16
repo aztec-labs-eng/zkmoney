@@ -35,7 +35,7 @@ import styles from "./RequestsScreen.module.css"
  * Unpaid requests in one place, in two groups: Received holds those made to you, with requests
  * from people outside your contacts behind their own entry; Sent holds the ones you made.
  */
-const EMPTY_ICON = "arrow-up-down-line"
+const EMPTY_ICON = "arrows-down-up"
 
 export function RequestsScreen() {
   return (

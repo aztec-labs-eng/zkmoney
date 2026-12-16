@@ -52,18 +52,18 @@ const ICON: Record<string, string> = {
   "exclamationmark.triangle": "alert-triangle",
   "exclamationmark.triangle.fill": "alert-triangle",
   "arrow.uturn.backward": "reply",
-  "person.crop.circle.badge.plus": "user-follow",
+  "person.crop.circle.badge.plus": "user-plus",
   "clock.arrow.circlepath": "history-clock",
   "key": "passkey",
   "ladybug": "bug",
 }
 
 /** The activity feed's glyph for each kind of transaction, so a running one reads as what it is. */
-const SENT = "arrow-right-up-line"
-const RECEIVED = "arrow-left-down-line"
-const DEPOSIT = "arrow-down-line"
-const WITHDRAWAL = "expand-right-line"
-const MOVE = "arrow-left-right-fill"
+const SENT = "arrow-up-right"
+const RECEIVED = "arrow-down-left"
+const DEPOSIT = "arrow-down"
+const WITHDRAWAL = "arrow-line-right"
+const MOVE = "arrows-left-right"
 
 /** Each operation flow's activity glyph; a flow not listed keeps its own icon. */
 const FLOW_GLYPH: Record<string, string> = {

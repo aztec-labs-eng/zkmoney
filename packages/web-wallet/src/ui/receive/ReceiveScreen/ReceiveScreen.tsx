@@ -315,7 +315,7 @@ export function ReceiveScreen() {
       <span className="ww-receive__who">{copy.whoFrom}</span>
       <SegmentedControl
         options={[
-          { value: "contact", label: copy.aContact, icon: "contacts-line" },
+          { value: "contact", label: copy.aContact, icon: "address-book" },
           { value: "anyone", label: copy.anyone, icon: "link" },
         ]}
         value={who}

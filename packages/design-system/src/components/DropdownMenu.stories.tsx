@@ -57,7 +57,7 @@ export const PhoneAccountMenu: Story = {
       <DropdownMenu {...args} open={open} onClose={() => setOpen(false)}>
         <TopNavIconButton
           variant="brand"
-          icon="user-line"
+          icon="user"
           ariaLabel="Account menu"
           hasPopup="menu"
           expanded={open}

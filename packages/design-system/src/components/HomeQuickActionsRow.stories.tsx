@@ -35,10 +35,10 @@ export const Large: Story = {
   args: {
     size: "lg",
     actions: [
-      { title: "Deposit", icon: "arrow-down-line" },
-      { title: "Send", icon: "arrow-right-up-line" },
-      { title: "Move", icon: "arrow-left-right-fill" },
-      { title: "Withdraw", icon: "expand-right-line" },
+      { title: "Deposit", icon: "arrow-down" },
+      { title: "Send", icon: "arrow-up-right" },
+      { title: "Move", icon: "arrows-left-right" },
+      { title: "Withdraw", icon: "arrow-line-right" },
     ],
   },
 }

@@ -496,7 +496,7 @@ export function MoveFundsSheet({
     <MoveSide
       side="to"
       label={copy.to}
-      icon={<AccountIcon icon="line-chart-line" />}
+      icon={<AccountIcon icon="coins" />}
       title={copy.savings}
       ring
       items={[]}
@@ -602,7 +602,7 @@ export function MoveFundsSheet({
                 onClick={() => swap?.()}
                 testId="move-swap"
               >
-                <Icon name="arrow-up-down-line" size={20} />
+                <Icon name="arrows-down-up" size={20} />
               </GlassCircleButton>
               <span className={styles.sideLabel}>{copy.to}</span>
               {toCard}

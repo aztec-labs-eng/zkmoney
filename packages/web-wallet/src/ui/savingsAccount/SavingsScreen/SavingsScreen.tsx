@@ -204,13 +204,13 @@ function Savings() {
 
   const actions: HomeQuickAction[] = [
     ...(canAdd
-      ? [{ title: copy.actions.add, icon: "arrow-down-line", onClick: () => openMove("in") }]
+      ? [{ title: copy.actions.add, icon: "arrow-down", onClick: () => openMove("in") }]
       : []),
     // Shown and enabled with nothing held too, as Wallet's Withdraw at a zero balance: its sheet
     // opens with nothing available, and Review stays off.
     {
       title: vaultSwappable ? copy.actions.moveFunds : copy.actions.moveOut,
-      icon: "arrow-left-right-fill",
+      icon: "arrows-left-right",
       onClick: () => openMove("out"),
     },
   ]
@@ -288,7 +288,7 @@ function Savings() {
         <div className={styles.calculator}>
           <MenuList ariaLabel={copy.calculator.title}>
             <MenuListRow
-              icon="line-chart-line"
+              icon="chart-line-up"
               title={copy.calculator.title}
               subtitle={copy.calculator.subtitle}
               onClick={() => navigate(SAVINGS_CALCULATOR_PATH)}

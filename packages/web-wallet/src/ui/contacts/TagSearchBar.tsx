@@ -247,7 +247,7 @@ export function TagSearchBar({
               <ListRow
                 title={`@${panel.tag}`}
                 subtitle={copy.zkMoney}
-                leading={<IconCircle name="user-follow" glyphSize={24} />}
+                leading={<IconCircle name="user-plus" glyphSize={24} />}
                 trailing={
                   <span className="ww-search__trailing">
                     {copy.notContact}

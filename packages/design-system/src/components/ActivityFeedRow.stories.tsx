@@ -19,7 +19,7 @@ export const Sent: Story = {
     title: "Paylink",
     subtitle: "11:58",
     amount: "-$1,000.02",
-    icon: "arrow-right-up-line",
+    icon: "arrow-up-right",
   },
 }
 
@@ -29,7 +29,7 @@ export const Sending: Story = {
     subtitle: "Sending…",
     amount: "-$45.00",
     amountTone: "muted",
-    icon: "arrow-right-up-line",
+    icon: "arrow-up-right",
     badge: "progress",
     badgeLabel: "In progress",
   },
@@ -41,7 +41,7 @@ export const Received: Story = {
     subtitle: "11:20",
     amount: "+$34.65",
     amountTone: "in",
-    icon: "arrow-left-down-line",
+    icon: "arrow-down-left",
   },
 }
 
@@ -50,7 +50,7 @@ export const Move: Story = {
     title: "USDS vault",
     subtitle: "Moving from Wallet · About 25 min left",
     amount: "$2,000.00",
-    icon: "arrow-left-right-fill",
+    icon: "arrows-left-right",
     badge: "progress",
   },
 }
@@ -61,7 +61,7 @@ export const Failed: Story = {
     subtitle: "Failed · 09:12",
     amount: "-$120.00",
     amountTone: "failed",
-    icon: "arrow-right-up-line",
+    icon: "arrow-up-right",
     badge: "failed",
     badgeLabel: "Failed",
   },
@@ -73,7 +73,7 @@ export const WithAction: Story = {
     subtitle: "Taking longer than usual",
     amount: "-$75.00",
     amountTone: "muted",
-    icon: "expand-right-line",
+    icon: "arrow-line-right",
     badge: "progress",
     actions: [{ title: "Finalize manually", actionStyle: "gradient" }],
   },
@@ -86,7 +86,7 @@ export const SweepNeeded: Story = {
     subtitle: "Sweep needed · 0x8d2F…41c9 · 09:30",
     amount: "+$120.00",
     amountTone: "in",
-    icon: "arrow-down-line",
+    icon: "arrow-down",
     badge: "waiting",
     badgeLabel: "Sweep needed",
     trailingActions: [{ title: "Sweep", actionStyle: "gradient" }],
@@ -99,7 +99,7 @@ export const TwoActions: Story = {
     title: "Paylink",
     subtitle: "Not claimed yet · 11:02",
     amount: "-$1,000.02",
-    icon: "arrow-right-up-line",
+    icon: "arrow-up-right",
     trailingActions: [
       { title: "Copy link", actionStyle: "gradient" },
       { title: "Cancel link", actionStyle: "neutral" },

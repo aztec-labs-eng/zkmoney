@@ -12,7 +12,7 @@ type Story = StoryObj<typeof meta>
 
 export const Invest: Story = {
   args: {
-    icon: "coins-line",
+    icon: "coins",
     title: "Invest is coming soon",
     body: "Buy ether, bitcoin and gold, straight from your wallet.",
   },

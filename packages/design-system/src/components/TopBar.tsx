@@ -103,7 +103,7 @@ export function AccountPill({
       </span>
       {chevron && (
         <Icon
-          name={menu?.expanded ? "arrow-up-s-line" : "arrow-down-s-line"}
+          name={menu?.expanded ? "chevron-up" : "chevron-down"}
           size={16}
           className="zkm-account-pill__chevron"
         />

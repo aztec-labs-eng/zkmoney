@@ -19,7 +19,7 @@ export const Day: Story = {
           title="@cyphergirl"
           subtitle="Sending · Today, 14:20"
           amount="-$45.00"
-          icon="arrow-right-up-line"
+          icon="arrow-up-right"
           badge="progress"
           badgeLabel="In progress"
           onClick={() => {}}
@@ -29,14 +29,14 @@ export const Day: Story = {
           subtitle="Received · Today, 09:30"
           amount="+$34.87"
           amountTone="in"
-          icon="arrow-left-down-line"
+          icon="arrow-down-left"
           onClick={() => {}}
         />
         <ActivityFeedRow
           title="To Savings"
           subtitle="Needs recovery · 28 Nov 2026"
           amount="-$2,000.00"
-          icon="arrow-right-up-line"
+          icon="arrow-up-right"
           badge="recovery"
           badgeLabel="Needs recovery"
           onClick={() => {}}

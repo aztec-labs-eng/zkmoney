@@ -73,11 +73,11 @@ export const OverAurora: Story = {
 }
 
 const dockedTabs = [
-  { name: "accounts", label: "Accounts", icon: "home-3-line" },
+  { name: "accounts", label: "Accounts", icon: "house" },
   { name: "wallet", label: "Wallet", icon: "wallet" },
-  { name: "savings", label: "Savings", icon: "line-chart-line" },
-  { name: "invest", label: "Invest", icon: "coins-line" },
-  { name: "activity", label: "Activity", icon: "history-line" },
+  { name: "savings", label: "Savings", icon: "coins" },
+  { name: "invest", label: "Invest", icon: "chart-line-up" },
+  { name: "activity", label: "Activity", icon: "clock-counter-clockwise" },
 ]
 
 /** Docked to a phone's bottom edge across the full width (Figma 3263:2289). */

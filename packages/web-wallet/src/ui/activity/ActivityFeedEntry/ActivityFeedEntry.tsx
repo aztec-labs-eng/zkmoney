@@ -36,11 +36,11 @@ import { paidLinkFace } from "@obsidion/wallet-features/flows/activity/paidLinkF
 export type { VaultFace, VaultFaces } from "../../savings/vaultFaces"
 
 const GLYPH: Record<ActivityType, string> = {
-  sent: "arrow-right-up-line",
-  received: "arrow-left-down-line",
-  deposits: "arrow-down-line",
-  withdrawals: "expand-right-line",
-  moves: "arrow-left-right-fill",
+  sent: "arrow-up-right",
+  received: "arrow-down-left",
+  deposits: "arrow-down",
+  withdrawals: "arrow-line-right",
+  moves: "arrows-left-right",
 }
 
 /** What a feed entry reads from the wallet, handed down by the feature that renders it. */

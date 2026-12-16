@@ -297,7 +297,7 @@ function Activity({ pages }: { pages: TransferPages }) {
       <EntryTiles>
         <MenuList ariaLabel={copy.requests.title}>
           <MenuListRow
-            icon="arrow-up-down-line"
+            icon="arrows-down-up"
             title={copy.requests.title}
             subtitle={copy.requests.subtitle}
             value={

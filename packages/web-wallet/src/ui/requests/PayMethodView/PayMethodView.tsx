@@ -74,7 +74,7 @@ export function PayMethodView({
           {open && (
             <PrimaryGradientButton
               title={open.label}
-              trailingIcon="arrow-right-up-line"
+              trailingIcon="arrow-up-right"
               onClick={() => window.open(open.href, "_blank", "noopener,noreferrer")}
             />
           )}

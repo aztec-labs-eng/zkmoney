@@ -1991,17 +1991,6 @@
   --size-qr-card-code: 160px; /* QrShareCard's code tile */
   --size-qr-card-code-phone: 132px; /* the same tile on a phone */
   --shadow-tile: 0 0 22px rgba(0, 0, 0, 0.05); /* a large quick-action tile */
-  /* PromoArt's brushed metal: the same in every theme. */
-  --promo-metal-1: #ffffff;
-  --promo-metal-2: #c9ccda;
-  --promo-metal-3: #7d8199;
-  --promo-metal-4: #f2f3f8;
-  --promo-metal-5: #a4a8be;
-  --promo-metal-6: #5b5f75;
-  --promo-metal-edge: #e3e5ee;
-  --promo-metal-edge-dark: #55596e;
-  --promo-metal-shade: #3e4153;
-  --promo-metal-drop: rgba(29, 30, 33, 0.22);
 }
 :root[data-theme="light"] {
   --shadow-tile: 0 0 22px rgba(var(--ink-rgb), 0.06);
@@ -3193,19 +3182,19 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.zkm-promo-card__art {
+.zkm-promo-card__icon {
   position: absolute;
+  top: 50%;
   right: var(--space-20);
-  bottom: 17px;
   display: flex;
-  width: 52px;
-  height: 54px;
-}
-.zkm-promo-art {
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-  filter: drop-shadow(0 8px 10px var(--promo-metal-drop));
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-full);
+  background: var(--surface-strong);
+  color: var(--text-primary);
+  transform: translateY(-50%);
 }
 
 /* ---- ComingSoonCard ---- */

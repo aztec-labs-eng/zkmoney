@@ -63,7 +63,7 @@ export function InvestScreen({
     return (
       <div className={styles.page} data-testid="invest">
         <PageHeader title={copy.title} />
-        <ComingSoonCard icon="coins-line" title={copy.comingSoon} body={copy.body} />
+        <ComingSoonCard icon="chart-line-up" title={copy.comingSoon} body={copy.body} />
       </div>
     )
   const total = investTotal(invest)
@@ -77,10 +77,10 @@ export function InvestScreen({
   const onWithdraw = actions.withdraw(invest.lines.find((line) => line.units))
   const heroActions: HomeQuickAction[] = [
     ...(onDeposit
-      ? [{ title: copy.actions.deposit, icon: "arrow-down-line", onClick: onDeposit }]
+      ? [{ title: copy.actions.deposit, icon: "arrow-down", onClick: onDeposit }]
       : []),
     ...(onWithdraw
-      ? [{ title: copy.actions.withdraw, icon: "arrow-right-up-line", onClick: onWithdraw }]
+      ? [{ title: copy.actions.withdraw, icon: "arrow-up-right", onClick: onWithdraw }]
       : []),
   ]
   const held = invest.lines.filter((line) => (line.units ?? 0n) > 0n)

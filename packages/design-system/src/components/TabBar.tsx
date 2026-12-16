@@ -218,7 +218,7 @@ export function TabBar({
             aria-current={active ? "page" : undefined}
           >
             <span className="zkm-tab-bar__icon">
-              <Icon name={t.icon} size={t.icon === "person" ? 21 : 20} />
+              <Icon name={t.icon} size={22} />
             </span>
             <span className="zkm-tab-bar__label">{t.label}</span>
             {ios && (

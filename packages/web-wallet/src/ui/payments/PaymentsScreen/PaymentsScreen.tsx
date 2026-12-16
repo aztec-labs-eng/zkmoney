@@ -74,28 +74,28 @@ export function PaymentsScreen() {
         <MenuList ariaLabel={copy.otherTypes}>
           <MenuListRow
             iconTone="brand"
-            icon="arrow-down-line"
+            icon="arrow-down"
             title={copy.deposit.title}
             subtitle={copy.deposit.subtitle}
             onClick={() => guard("deposit", () => openDeposit())}
           />
           <MenuListRow
             iconTone="brand"
-            icon="arrow-right-up-line"
+            icon="arrow-up-right"
             title={copy.send.title}
             subtitle={copy.send.subtitle}
             onClick={open("send", "/send")}
           />
           <MenuListRow
             iconTone="brand"
-            icon="arrow-left-down-line"
+            icon="arrow-down-left"
             title={copy.request.title}
             subtitle={copy.request.subtitle}
             onClick={() => activationFirst(open("receive", "/receive"))}
           />
           <MenuListRow
             iconTone="brand"
-            icon="expand-right-line"
+            icon="arrow-line-right"
             title={copy.withdraw.title}
             subtitle={copy.withdraw.subtitle}
             onClick={open("withdraw", "/withdraw")}

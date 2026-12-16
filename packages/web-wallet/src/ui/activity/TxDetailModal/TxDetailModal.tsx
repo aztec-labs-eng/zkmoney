@@ -203,7 +203,7 @@ export function TxDetailModal({
     explorerUrl && row.txHash ? (
       <a className="ww-txd__hash" href={explorerUrl} target="_blank" rel="noreferrer">
         {truncateMiddle(row.txHash, 12)}
-        <Icon name="share-box" size={14} color="currentColor" />
+        <Icon name="arrow-square-out" size={14} color="currentColor" />
       </a>
     ) : (
       copy.noValue

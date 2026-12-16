@@ -2,10 +2,10 @@ import type { Meta, StoryObj } from "@storybook/react-vite"
 import { BalanceHeroCard } from "@obsidion/web-ds"
 
 const actions = [
-  { title: "Deposit", icon: "arrow-down-line" },
-  { title: "Send", icon: "arrow-right-up-line" },
-  { title: "Move", icon: "arrow-left-right-fill" },
-  { title: "Withdraw", icon: "expand-right-line" },
+  { title: "Deposit", icon: "arrow-down" },
+  { title: "Send", icon: "arrow-up-right" },
+  { title: "Move", icon: "arrows-left-right" },
+  { title: "Withdraw", icon: "arrow-line-right" },
 ]
 
 const meta = {
@@ -41,8 +41,8 @@ export const Earning: Story = {
     caption: "Earning 4.5% · +$42.18 earned",
     captionTone: "positive",
     actions: [
-      { title: "Add funds", icon: "arrow-down-line" },
-      { title: "Move to Wallet", icon: "arrow-left-right-fill" },
+      { title: "Add funds", icon: "arrow-down" },
+      { title: "Move to Wallet", icon: "arrows-left-right" },
     ],
   },
 }

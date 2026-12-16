@@ -747,7 +747,7 @@ export function WithdrawFlow({
                 <p>
                   {copy.address.etherscan}{" "}
                   <a href={explorer} target="_blank" rel="noreferrer">
-                    {copy.address.openEtherscan} <Icon name="share-box" size={12} />
+                    {copy.address.openEtherscan} <Icon name="arrow-square-out" size={12} />
                   </a>
                 </p>
               )}
@@ -875,7 +875,7 @@ export function WithdrawFlow({
                   <b>{ec.getAddress}</b>
                   <span>{ec.getAddressHint}</span>
                 </span>
-                <Icon name="share-box" size={16} color="var(--text-secondary)" />
+                <Icon name="arrow-square-out" size={16} color="var(--text-secondary)" />
               </a>
               <div className="ww-withdraw__field">
                 <span>{ec.field}</span>

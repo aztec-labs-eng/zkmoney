@@ -37,7 +37,7 @@ export const Accounts: Story = {
         onClick={open}
       />
       <MenuListRow
-        icon="line-chart-line"
+        icon="coins"
         iconTone="brand"
         title="Savings"
         subtitle="Earning 4.5% combined"
@@ -46,7 +46,7 @@ export const Accounts: Story = {
         onClick={open}
       />
       <MenuListRow
-        icon="coins-line"
+        icon="chart-line-up"
         iconTone="brand"
         title="Invest"
         subtitle="Ether, bitcoin and gold"
@@ -78,7 +78,7 @@ export const Busy: Story = {
         onClick={open}
       />
       <MenuListRow
-        icon="line-chart-line"
+        icon="coins"
         iconTone="brand"
         title="Savings"
         subtitle="Earns interest on your funds"
@@ -94,7 +94,7 @@ export const Dimmed: Story = {
   args: { ariaLabel: "Accounts", children: null },
   render: (args) => (
     <MenuList {...args}>
-      <MenuListRow icon="coins-line" title="Invest" subtitle="Ether, bitcoin and gold" dimmed />
+      <MenuListRow icon="chart-line-up" title="Invest" subtitle="Ether, bitcoin and gold" dimmed />
       <MenuListRow icon="safe-line" title="Pots" subtitle="Set funds aside for a goal" dimmed />
     </MenuList>
   ),
@@ -106,31 +106,31 @@ export const Verbs: Story = {
   render: (args) => (
     <MenuList {...args}>
       <MenuListRow
-        icon="arrow-down-line"
+        icon="arrow-down"
         title="Deposit"
         subtitle="From Ethereum or another chain"
         onClick={open}
       />
       <MenuListRow
-        icon="arrow-right-up-line"
+        icon="arrow-up-right"
         title="Send"
         subtitle="To a @tag or a wallet address"
         onClick={open}
       />
       <MenuListRow
-        icon="qr-code-line"
+        icon="qr-code"
         title="Receive"
         subtitle="Share your @tag or QR code"
         onClick={open}
       />
       <MenuListRow
-        icon="arrow-left-down-line"
+        icon="arrow-down-left"
         title="Request"
         subtitle="Ask someone for funds with a link"
         onClick={open}
       />
       <MenuListRow
-        icon="expand-right-line"
+        icon="arrow-line-right"
         title="Withdraw"
         subtitle="To a fresh address, wallet or card"
         onClick={open}
@@ -274,7 +274,7 @@ export const Settings: Story = {
         }
       />
       <MenuListRow
-        icon="contacts-line"
+        icon="address-book"
         title="Allow requests from people not in your contacts"
         subtitle="Anyone who knows your tag can ask you for funds. Their requests go to a separate inbox in Contacts, never to Activity or notifications."
         footer={<PillButton label="3 pending" trailingIcon="chevron-right" onClick={open} />}
