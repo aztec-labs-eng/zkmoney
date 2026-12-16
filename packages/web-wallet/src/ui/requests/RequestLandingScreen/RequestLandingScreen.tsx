@@ -75,7 +75,6 @@ import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/requests/RequestLandingScreen/RequestLandingScreen.copy"
 import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
 import paid from "../paidPage.module.css"
-import { PaidClaimNote } from "../PaidClaimNote/PaidClaimNote"
 
 function tagWarningCopy(warning: TagWarning, tag: string): string {
   return fmt(copy.tagWarning, {
@@ -439,12 +438,6 @@ function AccountlessRequest({
       <InvitationChrome page={page}>
         <div className="ww-invite__content ww-invite__content--landing ww-invite__content--pay">
           <PaidPill label={requestPaidTitle(packet)} mine />
-          <PaidClaimNote
-            tag={packet.requesterTag}
-            at={way.claim.at}
-            {...(way.remind && { remind: way.remind })}
-            onRemind={flow.remind}
-          />
           <h1 className={paid.heading}>{copy.payPrivately}</h1>
           <PrivatePaymentCard
             fromLabel={copy.from}

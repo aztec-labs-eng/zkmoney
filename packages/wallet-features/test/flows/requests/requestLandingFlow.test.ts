@@ -25,7 +25,7 @@ import {
   type SignedInHandOff,
   type RequestReports,
 } from "../../../src/flows/requests/requestLandingFlow"
-import { REMIND_AFTER_MS, type RequestReport } from "../../../src/flows/requests/requestReports"
+import type { RequestReport } from "../../../src/flows/requests/requestReports"
 import { requesterMismatch } from "../../../src/requests/accountlessRequestErrors"
 
 const ROLLUP = "0xrollup"
@@ -296,32 +296,15 @@ describe("an accountless payer who paid another way", () => {
 })
 
 describe("an accountless payer who said they paid", () => {
-  it("opens on the paid page again, and says it again an hour later", async () => {
+  it("opens on the paid page again", async () => {
     const claims = createPaidClaims({ db: openDatabase(memoryBackend()) })
     const { requestId } = packetFor()
-    const at = NOW - REMIND_AFTER_MS
+    const at = NOW - 1
     await claims.save({ requestId, method: 2, at })
-    const reported: { method: number; answer(): void }[] = []
-    const { flow } = accountless(
-      packetFor(),
-      false,
-      {
-        paidAnotherWay: (_report, method) =>
-          new Promise((answer) => reported.push({ method, answer: () => answer() })),
-      },
-      claims,
-    )
+    const { flow } = accountless(packetFor(), false, undefined, claims)
     flow.start(new AbortController().signal)
     await settle()
     expect(flow.way.get()).toEqual({ step: "sent", claim: { method: 2, at } })
-    flow.remind()
-    flow.remind()
-    await settle()
-    expect(reported.map((r) => r.method)).toEqual([2])
-    reported[0]!.answer()
-    await settle()
-    expect(flow.way.get()).toEqual({ step: "sent", claim: { method: 2, at: NOW } })
-    expect(await claims.get(requestId)).toEqual({ requestId, method: 2, at: NOW })
   })
 })
 
