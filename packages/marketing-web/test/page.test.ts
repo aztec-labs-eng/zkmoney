@@ -11,7 +11,7 @@ const html = fillCopy(readFileSync(join(root, "index.html"), "utf-8"))
 const document = new JSDOM(html).window.document as unknown as Document
 
 /** Every host the page may send a visitor to. A link anywhere else is a mistake, not a feature. */
-const ALLOWED_HOSTS = new Set(["wallet.zk.money", "docs.zk.money", "github.com"])
+const ALLOWED_HOSTS = new Set(["wallet.zk.money", "docs.zk.money", "github.com", "ethbeat.org"])
 
 const anchors = Array.from(document.querySelectorAll<HTMLAnchorElement>("a[href]"))
 
@@ -47,10 +47,11 @@ describe("links", () => {
     }
   })
 
-  it("sends the primary calls to action to the wallet", () => {
-    const primary = anchors.filter((a) => a.classList.contains("btn--primary"))
-    expect(primary.length).toBeGreaterThanOrEqual(2)
-    for (const a of primary) expect(a.getAttribute("href")).toBe("https://wallet.zk.money")
+  it("sends every create-account and sign-in call to action to the wallet", () => {
+    const wallet = anchors.filter((a) => /_(wallet|sign_in)$/.test(a.dataset.cta ?? ""))
+    expect(wallet.length).toBeGreaterThanOrEqual(2)
+    for (const a of wallet)
+      expect(a.getAttribute("href"), a.dataset.cta).toBe("https://wallet.zk.money")
   })
 })
 

@@ -18,9 +18,9 @@ function setMenu(open: boolean) {
 }
 
 toggle?.addEventListener("click", () => setMenu(!nav?.classList.contains("nav--open")))
-nav?.querySelectorAll<HTMLAnchorElement>("a").forEach((a) =>
-  a.addEventListener("click", () => setMenu(false)),
-)
+nav
+  ?.querySelectorAll<HTMLAnchorElement>("a")
+  .forEach((a) => a.addEventListener("click", () => setMenu(false)))
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") setMenu(false)
 })
