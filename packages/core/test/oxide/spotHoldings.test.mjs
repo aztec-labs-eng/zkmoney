@@ -85,6 +85,21 @@ test("an invest portal is a spot holding on its bridge, in profile order", () =>
   })
 })
 
+test("an invest portal keeps a market source the wallet reads, and drops any other alone", () => {
+  const market = { kind: "coinmarketcap", id: 1027 }
+  const read = (entry) => deploymentSpotHoldings(deployment(), [entry]).holdings[0]?.market
+
+  assert.deepEqual(read({ ...ETH, market }), market)
+  for (const other of [
+    { kind: "coingecko", id: 1027 },
+    { kind: "coinmarketcap", id: "1027" },
+  ]) {
+    const { holdings, rejected } = deploymentSpotHoldings(deployment(), [{ ...ETH, market: other }])
+    assert.equal(holdings[0].market, undefined)
+    assert.deepEqual(rejected, [])
+  }
+})
+
 test("a profile with no invest portals, or one whose portal the deployment lacks, has no spot holding", () => {
   const none = { holdings: [], rejected: [] }
 

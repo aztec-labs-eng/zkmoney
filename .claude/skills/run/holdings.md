@@ -36,12 +36,13 @@ A route that reverts does not revert on L1: the relayer simulates the release fi
 
 ## Holdings CLI
 
-`pnpm holdings <command>` moves a sandbox account's funds between Main and the holdings the sandbox serves. Every command but the two `account` ones runs the wallet's moves engine from `@obsidion/front-core/headless`: the `Moves` service starts and recovers a move, and the engine's settle and replay tasks carry it on, so a move here goes through what a move in the wallet goes through.
+`pnpm holdings <command>` moves a sandbox account's funds between Main and the holdings the sandbox serves. Every command but the `account` ones runs the wallet's moves engine from `@obsidion/front-core/headless`: the `Moves` service starts and recovers a move, and the engine's settle and replay tasks carry it on, so a move here goes through what a move in the wallet goes through.
 
 | Command | What it does |
 | --- | --- |
 | `account create [--replace]` | Makes the account and saves its keys. `--replace` drops a saved one first. |
-| `account fund --amount <n>` | Mints Main's L1 token and deposits it to the account. |
+| `account fund --amount <n> [--bridge <row>]` | Mints Main's L1 token and deposits it to the account. `--bridge weth` wraps ETH and deposits it over the WETH bridge instead. |
+| `account balance [--bridge <row>]` | The account's private balance on Main's bridge, or on the row's. |
 | `list` | The holdings the account sees: rail, base and held token, and whether moves in are open. |
 | `balance [--holding <id>]` | Main's balance, and each holding's shares with what they redeem for in the vault's asset. |
 | `in --holding <id> --amount <n> [--no-wait]` | Moves `n` of Main's token into the holding. |

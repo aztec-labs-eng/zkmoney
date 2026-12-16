@@ -193,6 +193,7 @@ export async function bootWallet(
         portals: profile.version.portals,
         holdings: profile.version.holdings,
         holdingCopy: profile.version.holdingCopy ?? {},
+        invest: profile.version.invest,
         features: served,
         featuresUnread,
       },

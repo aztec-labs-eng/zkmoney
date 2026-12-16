@@ -13,9 +13,14 @@ import type { WithdrawalRecoveryResult } from "@oxide/oxide-client/withdrawal_re
 import { computeWithdrawalId } from "@oxide/oxide-lib/hash.js"
 import { StablecoinWithdrawalRoute } from "@obsidion/l1-contracts/stablecoin_withdrawal_executor.js"
 import type { PortalDomain } from "@oxide/oxide-lib/types.js"
+import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
 import { getAddress, isAddressEqual, type Address, type Hex } from "viem"
 import { OxideTokenContract } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import {
+  decodeExecutorUnwrap,
+  type ExecutorUnwrapRoute,
+} from "../../oxide/withdrawal/executorUnwrap.js"
 import { decodeWalletWithdrawalPayload } from "../../oxide/withdrawal/plainWithdrawal.js"
 import type { WithdrawalExecutor } from "../../oxide/withdrawal/withdrawalExecutor.js"
 import {
@@ -51,6 +56,8 @@ export interface ScannedWithdrawEvent {
   sky?: SkyWithdrawalMemo
   /** The bridge-out the burn funds, on the same condition. */
   bridge?: BridgeWithdrawalMemo
+  /** An unwrap to ETH the deployment's `MultiStepExecutor` runs, read off its route, with its memo's nonce. */
+  executorUnwrap?: ExecutorUnwrapRoute & { nonce: Hex }
   /** A payout the stablecoin withdrawal executor swaps at release, with the nonce its memo names. */
   stablecoin?: { output: "DAI" | "USDC" | "USDT"; minOut: bigint; daiForGas: bigint; nonce: Hex }
 }
@@ -115,6 +122,10 @@ export async function readRecoveredWithdrawals(
     node: Pick<ObsidionWallet["node"], "getTxEffect" | "getTxReceipt">
     portal: Address
     readExecutor(address: Address): Promise<WithdrawalExecutor>
+    /** The deployment's `MultiStepExecutor`: the only executor whose unwraps the scan reads. */
+    multiStepExecutor?: Address
+    /** The deployment's fee jar: the only address an unwrap's protocol fee pays. */
+    feeJar?: Address
     /**
      * Told of each burn the moves engine may own: one whose memo names a vault move, which the scan
      * leaves out, and one the scan could not read. It changes nothing the scan returns.
@@ -134,6 +145,34 @@ export async function readRecoveredWithdrawals(
       continue
     }
     const address = getAddress(finalizationData.executor.toString())
+    if (decoded.executorUnwrap) {
+      const { multiStepExecutor } = deps
+      if (!multiStepExecutor || !isAddressEqual(address, multiStepExecutor)) continue
+      const payload = decodeMultiStepPayload(finalizationData.userPayload)
+      const route = decodeExecutorUnwrap(payload, deps.feeJar)
+      if (!route) {
+        log.warn(`burn ${txHash.toString()} names an unwrap its payload does not run`)
+        continue
+      }
+      const { blockNumber } = await node.getTxReceipt(txHash)
+      if (blockNumber === undefined) {
+        unread.push(txHash.toString())
+        continue
+      }
+      scanned.push({
+        txHash: txHash.toString(),
+        blockNumber: Number(blockNumber),
+        withdrawalId: computeWithdrawalId(txHash, messageHash).toString() as Hex,
+        executor: address,
+        withdrawalFee: route.fee,
+        l1Recipient: address,
+        amount: finalizationData.amount,
+        proverTip: finalizationData.proverTip,
+        relayerTip: payload.relayerTip,
+        executorUnwrap: { ...route, nonce: decoded.executorUnwrap.nonce },
+      })
+      continue
+    }
     let read = executors.get(address)
     if (!read) {
       read = deps.readExecutor(address).catch((error: unknown) => {
@@ -192,6 +231,10 @@ export function createWithdrawEventSource(deps: {
   accountAddress: string
   /** The terms of an executor a burn names. A burn through an executor of another portal is skipped. */
   readExecutor(address: Address): Promise<WithdrawalExecutor>
+  /** The deployment's `MultiStepExecutor`, whose unwraps the scan reads. */
+  multiStepExecutor?: Address
+  /** The deployment's fee jar, which an unwrap's protocol fee pays. */
+  feeJar?: Address
   onSighted?: (txHash: string) => void
 }): WithdrawEventSource {
   const owner = AztecAddress.fromStringUnsafe(deps.accountAddress)
@@ -210,7 +253,14 @@ export function createWithdrawEventSource(deps: {
         recoveryEventMetadata: OxideTokenContract.events.WithdrawalRecoveryChunk,
         filter: { fromBlock: BlockNumber(fromBlock), toBlock: BlockNumber(toBlockExclusive) },
       }),
-      { node, portal, readExecutor: deps.readExecutor, onSighted: deps.onSighted },
+      {
+        node,
+        portal,
+        readExecutor: deps.readExecutor,
+        multiStepExecutor: deps.multiStepExecutor,
+        feeJar: deps.feeJar,
+        onSighted: deps.onSighted,
+      },
     )
   return {
     headBlock: async () => Number(await node.getBlockNumber()),
