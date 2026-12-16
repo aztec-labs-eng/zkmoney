@@ -78,7 +78,7 @@ Signing in restores your account and balance. It doesn't copy contacts or pendin
 
 ## Change a network service
 
-If your Ethereum provider, Aztec node or enclave stops responding, open **Settings > Advanced > Endpoints** and replace it with an alternative URL. Network providers can see [what your wallet looks up](/docs/privacy).
+If your Ethereum provider, Aztec node or enclave stops responding, open **Settings > Advanced > Endpoints** and replace it with an alternative URL. If the wallet can't start, select **Change endpoints** on the error screen instead. Network providers can see [what your wallet looks up](/docs/privacy).
 
 <span id="configuration"></span>
 
