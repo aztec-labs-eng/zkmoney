@@ -120,6 +120,20 @@ describe("an account's protection", () => {
       { passkey: SYNCED, second: "unread" },
     ],
     [
+      "a phone key, while the key from before slots didn't read",
+      {
+        phoneKey: {
+          host: {
+            state: (slot: string) =>
+              slot ? Promise.resolve({ state: "none" }) : Promise.reject(new Error("no reply")),
+          } as unknown as PhoneKeyHost,
+          slot: SLOT,
+        },
+        byTag: () => Promise.resolve(read(backupOf(PHONE_ID))),
+      },
+      { passkey: SYNCED, second: "unread" },
+    ],
+    [
       "a phone key, on a phone that makes none",
       { phoneKey: undefined, byTag: () => Promise.resolve(read(backupOf(PHONE_ID))) },
       { passkey: SYNCED, second: "otherPhone" },
