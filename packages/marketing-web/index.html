@@ -547,9 +547,59 @@
       <!-- /passkeys -->
 
       <!-- oxide -->
-      <section class="section oxide" id="oxide" data-section="oxide" aria-labelledby="oxide-title">
-        <div class="wrap">
-          <h2 class="title" id="oxide-title">{{oxide.title}}</h2>
+      <section class="section section--night oxide" id="oxide" data-section="oxide" aria-labelledby="oxide-title">
+        <div class="wrap oxide__layout">
+          <div class="oxide__copy">
+            <h2 class="title oxide__title" id="oxide-title">{{oxide.titleA}} <br />{{oxide.titleB}}</h2>
+            <p class="lede oxide__lede">{{oxide.lede}}</p>
+            <div class="oxide__modes" role="group" aria-label="{{oxide.modeLabel}}">
+              <button class="oxide__mode" type="button" aria-pressed="true" data-mode="real">{{oxide.modes.real}}</button>
+              <button class="oxide__mode" type="button" aria-pressed="false" data-mode="forged">{{oxide.modes.forged}}</button>
+            </div>
+            <p class="oxide__links">
+              <a class="oxide__link" data-cta="oxide_docs" href="https://docs.zk.money/docs/trust">
+                {{oxide.docs}}
+                <svg viewBox="0 0 256 256" width="14" height="14" aria-hidden="true"><path d="M200,64V168a8,8,0,0,1-13.66,5.66L140,127.31,69.66,197.66a8,8,0,0,1-11.32-11.32L128.69,116,82.34,69.66A8,8,0,0,1,88,56H192A8,8,0,0,1,200,64Z" /></svg>
+              </a>
+              <a class="oxide__link" data-cta="oxide_github" href="https://github.com/aztec-labs-eng/oxide" target="_blank" rel="noopener">
+                {{oxide.github}}
+                <svg viewBox="0 0 256 256" width="14" height="14" aria-hidden="true"><path d="M200,64V168a8,8,0,0,1-13.66,5.66L140,127.31,69.66,197.66a8,8,0,0,1-11.32-11.32L128.69,116,82.34,69.66A8,8,0,0,1,88,56H192A8,8,0,0,1,200,64Z" /></svg>
+                <span class="sr-only">{{newTab}}</span>
+              </a>
+            </p>
+          </div>
+          <div class="oxide__stage" data-vault>
+            <div class="oxide__vault" aria-hidden="true">
+              <img class="oxide__vault-img" src="/home/oxide-vault.webp" alt="" aria-hidden="true" width="840" height="630" loading="lazy" />
+              <svg class="oxide__rings" viewBox="0 0 840 630">
+                <ellipse class="oxide__ring" cx="521.4" cy="252.3" rx="60.9" ry="65.3" data-ring="aztec" data-state="pass" />
+                <ellipse class="oxide__ring" cx="521.4" cy="397" rx="60.9" ry="65.3" data-ring="oxide" data-state="pass" />
+                <line class="oxide__leader" x1="588" y1="252.5" x2="654" y2="252.5" />
+                <line class="oxide__leader" x1="588" y1="397.5" x2="654" y2="397.5" />
+              </svg>
+              <span class="oxide__seam" data-seam></span>
+            </div>
+            <ul class="oxide__locks" aria-label="{{oxide.locksLabel}}">
+              <li class="oxide__lock oxide__lock--aztec" data-lock="aztec" data-state="pass">
+                <span class="oxide__lock-name">{{oxide.locks.aztec}}</span>
+                <span class="oxide__lock-status">
+                  <svg viewBox="0 0 256 256" width="16" height="16" aria-hidden="true"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm45.66,85.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z" /></svg>
+                  <span data-status>{{oxide.status.pass}}</span>
+                </span>
+              </li>
+              <li class="oxide__lock oxide__lock--oxide" data-lock="oxide" data-state="pass">
+                <span class="oxide__lock-name">{{oxide.locks.oxide}}</span>
+                <span class="oxide__lock-status">
+                  <svg viewBox="0 0 256 256" width="16" height="16" aria-hidden="true"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm45.66,85.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z" /></svg>
+                  <span data-status>{{oxide.status.pass}}</span>
+                </span>
+              </li>
+            </ul>
+            <p class="oxide__result" data-result data-state="sent">
+              <svg viewBox="0 0 256 256" width="20" height="20" aria-hidden="true"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm45.66,85.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z" /></svg>
+              <span data-result-text>{{oxide.result.sent}}</span>
+            </p>
+          </div>
         </div>
       </section>
       <!-- /oxide -->
@@ -557,23 +607,162 @@
       <!-- start -->
       <section class="section start" id="start" data-section="start" aria-labelledby="start-title">
         <div class="wrap">
-          <h2 class="title" id="start-title">{{start.title}}</h2>
+          <h2 class="title start__title" id="start-title">{{start.title}}</h2>
+          <div class="start__plans">
+            <article class="start__plan start__plan--random" aria-labelledby="start-random-title">
+              <div class="start__top">
+                <span class="start__tag" aria-hidden="true">{{start.random.tag}}</span>
+                <h3 class="start__name" id="start-random-title">{{start.random.title}}</h3>
+                <ul class="start__features">
+                  <li><svg class="start__check" viewBox="0 0 256 256" width="20" height="20" aria-hidden="true"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm45.66,85.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z" /></svg>{{start.random.features.pay}}</li>
+                  <li><svg class="start__check" viewBox="0 0 256 256" width="20" height="20" aria-hidden="true"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm45.66,85.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z" /></svg>{{start.random.features.paylinks}}</li>
+                  <li><svg class="start__check" viewBox="0 0 256 256" width="20" height="20" aria-hidden="true"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm45.66,85.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z" /></svg>{{start.random.features.savings}}</li>
+                  <li><svg class="start__check" viewBox="0 0 256 256" width="20" height="20" aria-hidden="true"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm45.66,85.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z" /></svg>{{start.random.features.invest}}</li>
+                </ul>
+              </div>
+              <div class="start__bottom">
+                <p class="start__price">{{start.random.price}}</p>
+                <a class="btn btn--primary start__cta" data-cta="start_random_wallet" href="https://wallet.zk.money">{{createAccount}}</a>
+              </div>
+            </article>
+            <article class="start__plan start__plan--own" aria-labelledby="start-own-title">
+              <div class="start__top">
+                <span class="start__tag" aria-hidden="true">{{start.own.tag}}</span>
+                <h3 class="start__name" id="start-own-title">{{start.own.title}}</h3>
+                <ul class="start__features">
+                  <li><svg class="start__check" viewBox="0 0 256 256" width="20" height="20" aria-hidden="true"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm45.66,85.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z" /></svg>{{start.own.features.verify}}</li>
+                  <li><svg class="start__check" viewBox="0 0 256 256" width="20" height="20" aria-hidden="true"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm45.66,85.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z" /></svg>{{start.own.features.pick}}</li>
+                  <li><svg class="start__check" viewBox="0 0 256 256" width="20" height="20" aria-hidden="true"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm45.66,85.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z" /></svg>{{start.own.features.all}}</li>
+                </ul>
+              </div>
+              <div class="start__bottom">
+                <p class="start__price">{{start.own.price}} <span class="start__price-note">{{start.own.priceNote}}</span></p>
+                <a class="btn btn--dark start__cta" data-cta="start_tag_wallet" href="https://wallet.zk.money">{{start.own.cta}}</a>
+              </div>
+            </article>
+          </div>
+          <div class="start__fees">
+            <p class="start__fee"><strong>{{start.fees.zero}}</strong> {{start.fees.inside}}</p>
+            <p class="start__fee">{{start.fees.edges}}</p>
+            <a class="start__fees-link" data-cta="start_fees" href="https://docs.zk.money/docs/limits">
+              {{start.fees.link}}
+              <svg viewBox="0 0 256 256" width="14" height="14" aria-hidden="true"><path d="M221.66,133.66l-72,72a8,8,0,0,1-11.32-11.32L196.69,136H40a8,8,0,0,1,0-16H196.69L138.34,61.66a8,8,0,0,1,11.32-11.32l72,72A8,8,0,0,1,221.66,133.66Z" /></svg>
+            </a>
+          </div>
         </div>
       </section>
       <!-- /start -->
 
       <!-- how -->
       <section class="section how" id="how" data-section="how" aria-labelledby="how-title">
-        <div class="wrap">
-          <h2 class="title" id="how-title">{{how.title}}</h2>
+        <div class="how__panel">
+          <div class="how__copy">
+            <h2 class="title how__title" id="how-title">{{how.titleA}} <br /><span class="how__accent">{{how.titleB}}</span></h2>
+            <a class="btn btn--primary how__cta" data-cta="how_docs" href="https://docs.zk.money/docs">
+              {{how.cta}}
+              <svg viewBox="0 0 256 256" width="16" height="16" aria-hidden="true"><path d="M200,64V168a8,8,0,0,1-16,0V83.31L69.66,197.66a8,8,0,0,1-11.32-11.32L172.69,72H88a8,8,0,0,1,0-16H192A8,8,0,0,1,200,64Z" /></svg>
+            </a>
+          </div>
+          <ol class="how__steps" data-steps>
+            <li class="how__step is-open" data-step>
+              <span class="how__bar" aria-hidden="true"></span>
+              <div class="how__body">
+                <div class="how__head">
+                  <span class="how__num" aria-hidden="true">01</span>
+                  <h3 class="how__name">
+                    <button class="how__toggle" type="button" aria-expanded="true" aria-controls="how-text-aztec">{{how.steps.aztec.title}}</button>
+                  </h3>
+                  <a class="how__arrow" data-cta="how_privacy" href="https://docs.zk.money/docs/privacy">
+                    <svg viewBox="0 0 256 256" width="18" height="18" aria-hidden="true"><path d="M200,64V168a8,8,0,0,1-16,0V83.31L69.66,197.66a8,8,0,0,1-11.32-11.32L172.69,72H88a8,8,0,0,1,0-16H192A8,8,0,0,1,200,64Z" /></svg>
+                    <span class="sr-only">{{how.steps.aztec.link}}</span>
+                  </a>
+                </div>
+                <p class="how__text" id="how-text-aztec"><span>{{how.steps.aztec.text}}</span></p>
+              </div>
+            </li>
+            <li class="how__step" data-step>
+              <span class="how__bar" aria-hidden="true"></span>
+              <div class="how__body">
+                <div class="how__head">
+                  <span class="how__num" aria-hidden="true">02</span>
+                  <h3 class="how__name">
+                    <button class="how__toggle" type="button" aria-expanded="true" aria-controls="how-text-spend">{{how.steps.spend.title}}</button>
+                  </h3>
+                  <a class="how__arrow" data-cta="how_trust" href="https://docs.zk.money/docs/trust">
+                    <svg viewBox="0 0 256 256" width="18" height="18" aria-hidden="true"><path d="M200,64V168a8,8,0,0,1-16,0V83.31L69.66,197.66a8,8,0,0,1-11.32-11.32L172.69,72H88a8,8,0,0,1,0-16H192A8,8,0,0,1,200,64Z" /></svg>
+                    <span class="sr-only">{{how.steps.spend.link}}</span>
+                  </a>
+                </div>
+                <p class="how__text" id="how-text-spend"><span>{{how.steps.spend.text}}</span></p>
+              </div>
+            </li>
+            <li class="how__step" data-step>
+              <span class="how__bar" aria-hidden="true"></span>
+              <div class="how__body">
+                <div class="how__head">
+                  <span class="how__num" aria-hidden="true">03</span>
+                  <h3 class="how__name">
+                    <button class="how__toggle" type="button" aria-expanded="true" aria-controls="how-text-source">{{how.steps.source.title}}</button>
+                  </h3>
+                  <a class="how__arrow" data-cta="github" href="https://github.com/aztec-labs-eng/zkmoney" target="_blank" rel="noopener">
+                    <svg viewBox="0 0 256 256" width="18" height="18" aria-hidden="true"><path d="M200,64V168a8,8,0,0,1-16,0V83.31L69.66,197.66a8,8,0,0,1-11.32-11.32L172.69,72H88a8,8,0,0,1,0-16H192A8,8,0,0,1,200,64Z" /></svg>
+                    <span class="sr-only">{{how.steps.source.link}}{{newTab}}</span>
+                  </a>
+                </div>
+                <p class="how__text" id="how-text-source"><span>{{how.steps.source.text}}</span></p>
+              </div>
+            </li>
+          </ol>
         </div>
       </section>
       <!-- /how -->
 
       <!-- faq -->
       <section class="section faq" id="faq" data-section="faq" aria-labelledby="faq-title">
-        <div class="wrap">
-          <h2 class="title" id="faq-title">{{faq.title}}</h2>
+        <div class="wrap faq__layout">
+          <h2 class="title faq__title" id="faq-title">{{faq.titleA}} <br /><span class="faq__soft">{{faq.titleB}}</span></h2>
+          <div class="faq__list">
+            <details class="faq__item">
+              <summary>{{faq.custody.q}}</summary>
+              <p>{{faq.custody.a}}</p>
+            </details>
+            <details class="faq__item">
+              <summary>{{faq.visibility.q}}</summary>
+              <p>{{faq.visibility.a}}</p>
+            </details>
+            <details class="faq__item">
+              <summary>{{faq.lostPasskey.q}}</summary>
+              <p>{{faq.lostPasskey.a}}</p>
+            </details>
+            <details class="faq__item">
+              <summary>{{faq.start.q}}</summary>
+              <p>{{faq.start.a}}</p>
+            </details>
+            <details class="faq__item">
+              <summary>{{faq.assets.q}}</summary>
+              <p>{{faq.assets.a}}</p>
+            </details>
+            <details class="faq__item">
+              <summary>{{faq.limits.q}}</summary>
+              <p>{{faq.limits.aBefore}} <a data-cta="faq_limits" href="https://docs.zk.money/docs/limits">{{faq.limits.link}}</a>{{faq.limits.aAfter}}</p>
+            </details>
+            <details class="faq__item">
+              <summary>{{faq.where.q}}</summary>
+              <p>{{faq.where.aBefore}} <a data-cta="faq_desktop" href="https://docs.zk.money/docs/download">{{faq.where.link}}</a>{{faq.where.aAfter}}</p>
+            </details>
+            <details class="faq__item">
+              <summary>{{faq.nonUser.q}}</summary>
+              <p>{{faq.nonUser.a}}</p>
+            </details>
+            <details class="faq__item">
+              <summary>{{faq.receive.q}}</summary>
+              <p>{{faq.receive.a}}</p>
+            </details>
+            <details class="faq__item">
+              <summary>{{faq.openSource.q}}</summary>
+              <p>{{faq.openSource.a}}</p>
+            </details>
+          </div>
         </div>
       </section>
       <!-- /faq -->
