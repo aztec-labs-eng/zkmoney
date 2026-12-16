@@ -22,8 +22,8 @@ import { useSession } from "../../../session/session"
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
 import { useWalletPrivacy } from "@obsidion/wallet-features/flows/useWalletPrivacy"
 import { Modal } from "../../parts/Modal"
+import { ChoiceSheet } from "../../parts/ChoiceSheet/ChoiceSheet"
 import badgeCopy from "@obsidion/wallet-features/PrivacyBadge.copy"
-import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import {
   accountContacts,
@@ -65,28 +65,28 @@ export function AddContactSheet({
   initialAddress?: Address
 }) {
   const [step, setStep] = useState<Step>(initialAddress ? "wallet" : "choose")
-  const phone = usePhoneLayout()
   const back = () => setStep("choose")
   const body =
     step === "choose" ? (
-      <SheetShell title={copy.choose.title} lead={phone ? copy.choose.lead : undefined}>
-        <MenuList ariaLabel={copy.choose.title}>
-          <MenuListRow
-            icon="at"
-            title={copy.choose.friend}
-            subtitle={copy.choose.friendHint}
-            onClick={() => setStep("friend")}
-            testId="add-contact-friend"
-          />
-          <MenuListRow
-            icon="wallet"
-            title={copy.choose.wallet}
-            subtitle={copy.choose.walletHint}
-            onClick={() => setStep("wallet")}
-            testId="add-contact-wallet"
-          />
-        </MenuList>
-      </SheetShell>
+      <ChoiceSheet
+        title={copy.choose.title}
+        closeLabel={copy.close}
+        onClose={onClose}
+        choices={[
+          {
+            icon: "at",
+            label: copy.choose.friend,
+            description: copy.choose.friendHint,
+            onClick: () => setStep("friend"),
+          },
+          {
+            icon: "wallet",
+            label: copy.choose.wallet,
+            description: copy.choose.walletHint,
+            onClick: () => setStep("wallet"),
+          },
+        ]}
+      />
     ) : step === "friend" ? (
       <FriendStep onAdded={setStep} />
     ) : step === "wallet" ? (
@@ -96,7 +96,7 @@ export function AddContactSheet({
     )
   return (
     <Modal
-      variant="create"
+      variant={step === "choose" ? "bare" : "create"}
       label={copy.label}
       onBack={step === "friend" || step === "wallet" ? back : undefined}
       onClose={onClose}

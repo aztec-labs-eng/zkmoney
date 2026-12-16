@@ -1924,9 +1924,10 @@
   text-align: left;
   transition: background-color 0.15s ease;
 }
+/* A menu item lights as a row on a card does: the menu shares the card's fill. */
 .zkm-dropdown__item:hover,
 .zkm-dropdown__item:focus-visible {
-  background: rgba(var(--ink-rgb), 0.05);
+  background: var(--surface-hover);
   color: var(--text-primary);
 }
 .zkm-dropdown__item:focus-visible {

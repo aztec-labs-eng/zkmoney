@@ -26,7 +26,7 @@
   border-radius: 0;
 }
 .menu [role="option"]:hover {
-  background: rgba(var(--ink-rgb), 0.05);
+  background: var(--surface-hover);
 }
 /* With a search box, the box sits flush on the rows. */
 .hang .menu > * {

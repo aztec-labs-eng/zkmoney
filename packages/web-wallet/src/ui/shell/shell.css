@@ -398,12 +398,14 @@
   bottom: 0;
   background: var(--surface-menu);
 }
+/* A menu row lights as a row on a card does, such as an account row: the menu shares the card's
+   fill. */
 .ww-shell .ww-search__row:not(.ww-search__row--static):hover {
-  background: rgba(var(--ink-rgb), 0.05);
+  background: var(--surface-hover);
 }
 /* The option an input's Up and Down keys highlight in its menu (useMenuKeys). */
 .ww-shell [data-menu-active] {
-  background-color: rgba(var(--ink-rgb), 0.05);
+  background-color: var(--surface-hover);
 }
 .ww-shell .ww-search__status {
   font-size: 16px;
@@ -3283,7 +3285,9 @@ dialog.ww-modal-overlay[data-closing] {
   gap: 6px;
   padding: 12px 16px;
 }
-.ww-deposit__picker-row:hover,
+.ww-deposit__picker-row:hover {
+  background: var(--surface-hover);
+}
 .ww-deposit__picker-row[aria-selected="true"] {
   background: rgba(var(--ink-rgb), 0.05);
 }
@@ -5474,7 +5478,7 @@ details[open] .ww-withdraw__warning-chevron {
   cursor: pointer;
 }
 .ww-choice__option[data-active] {
-  background: rgba(var(--ink-rgb), 0.05);
+  background: var(--surface-hover);
 }
 .ww-choice__option[aria-selected="true"] {
   background: color-mix(in srgb, var(--accent-indigo) 16%, transparent);

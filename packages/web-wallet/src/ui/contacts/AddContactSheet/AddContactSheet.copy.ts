@@ -1,9 +1,8 @@
 export default {
   label: "Add contact",
+  close: "Close",
   choose: {
     title: "Add contact",
-    // Proposed copy, pending review.
-    lead: "Who do you want to add?",
     // Proposed copy, pending review.
     friend: "zk.money friend",
     // Proposed copy, pending review.
