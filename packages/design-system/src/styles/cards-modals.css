@@ -1005,6 +1005,7 @@
   border: 1px solid transparent;
   border-radius: var(--radius-8);
   background: var(--surface-info);
+  text-align: start;
 }
 .zkm-info-box__icon {
   flex: none;
@@ -4542,7 +4543,7 @@
   gap: var(--space-12);
   padding: var(--space-24) var(--space-16);
   border-radius: var(--radius-16);
-  background: var(--surface-sheet-pill);
+  background: var(--surface-sheet-card);
 }
 .zkm-focus-sheet__focus--plain {
   gap: var(--space-8);
