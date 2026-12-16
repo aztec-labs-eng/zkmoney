@@ -3,7 +3,7 @@ import { useStore } from "@obsidion/front-core/react"
 import { localDay } from "@obsidion/wallet-features/dateLabels"
 import copy from "@obsidion/wallet-features/invest/InvestOrders/InvestOrders.copy"
 import { useSession } from "../../../session/session"
-import { InvestOrderRow } from "../../invest/InvestOrderRow/InvestOrderRow"
+import { InvestOrderRow } from "../InvestOrderRow/InvestOrderRow"
 import { useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 import styles from "./InvestOrders.module.css"
 
