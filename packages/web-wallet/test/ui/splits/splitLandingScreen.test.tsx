@@ -291,5 +291,8 @@ it("opens a visitor's claimed share on its paid page, with Remind an hour on", a
   await open({}, { account: false, claims })
   await act(async () => {})
   expect(landing().dataset.step).toBe("paid")
+  expect(find("paid-claim")?.textContent).toContain(
+    fmt(requestCopy.waitingConfirm, { tag: "honk" }),
+  )
   expect(button(fmt(requestCopy.remind, { tag: "honk" }))).toBeDefined()
 })
