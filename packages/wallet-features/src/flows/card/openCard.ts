@@ -38,6 +38,8 @@ export interface CardHost {
   teeSigner: Service<RegisteredTeeSigner>
   operations: Operations
   assetsWanted: { set(wanted: boolean): void }
+  /** Unix seconds at the L2 tip: a co-signature's expiry counts on it. */
+  chainSeconds(): Promise<number>
   auth: {
     sessionKeys(): Promise<
       | { secretKey: Fr; authProvider: { getPubkeys(): Promise<[Uint8Array, Uint8Array]> } }
@@ -80,6 +82,8 @@ export interface CardFeature {
   host: CardHost
   /** A Vault's cardholder and the change it waits to apply. */
   cardholder: (vault: string) => QueryEntry<CardholderView>
+  /** The account's private balance, which an add-funds sheet offers. */
+  balance: QueryEntry<bigint>
 }
 
 const hexBytes = (hex: string): Uint8Array =>
@@ -188,6 +192,9 @@ export function openCard(host: CardHost, artifact: CardArtifactSource | undefine
       })),
   }
 
+  /** The Vaults discovery derived, by address, for the existence check. */
+  const handles = new Map<string, CardVaultHandle>()
+
   const session = openCardSession({
     apiUrl: page.config.cardApiUrl,
     fetch: (...args) => fetch(...args),
@@ -210,12 +217,21 @@ export function openCard(host: CardHost, artifact: CardArtifactSource | undefine
     chain: {
       async vaultAt(index) {
         const { handle } = await vaults.open()
-        return { address: (await handle(index)).address.toString() }
+        const vault = await handle(index)
+        handles.set(vault.address.toString(), vault)
+        return { address: vault.address.toString() }
       },
-      // A Vault's deployment is public: the node holds its instance.
+      // The node holds an instance once it is published. Before that, the PXE knows the Vault from
+      // its initialization.
       async exists(address) {
         const wallet = await host.wallet.ready()
-        return (await wallet.node.getContract(AztecAddress.fromStringUnsafe(address))) !== undefined
+        if ((await wallet.node.getContract(AztecAddress.fromStringUnsafe(address))) !== undefined)
+          return true
+        const handle = handles.get(address)
+        if (!handle) return false
+        const { service } = await vaults.open()
+        await service.register(handle)
+        return service.isDeployed(handle)
       },
     },
     query: page.query,
@@ -236,5 +252,13 @@ export function openCard(host: CardHost, artifact: CardArtifactSource | undefine
     stale: 30_000,
   })
 
-  return { session, vaults, host, cardholder }
+  const balance = page.query<[], bigint>("card.balance", {
+    load: async () => {
+      if (!host.token) throw new WalletError("account.locked")
+      return (await host.token.ready()).getBalance()
+    },
+    stale: 10_000,
+  })()
+
+  return { session, vaults, host, cardholder, balance }
 }

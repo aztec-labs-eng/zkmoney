@@ -137,6 +137,8 @@ export interface WithdrawCosign {
 
 export interface AddCardCosign {
   cardHash: bigint
+  /** The hash of the card this one replaces, or 0n. */
+  retire: bigint
   nonce: bigint
   expiry: bigint
   keySlot: number

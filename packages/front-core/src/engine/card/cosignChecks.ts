@@ -29,11 +29,11 @@ export function checkWithdrawCosign(
 }
 
 export function checkAddCardCosign(
-  asked: bigint,
+  asked: { cardHash: bigint; retire: bigint },
   cosign: AddCardCosign,
   nowSeconds: number,
 ): AddCardCosign {
-  if (cosign.cardHash !== asked)
+  if (cosign.cardHash !== asked.cardHash || cosign.retire !== asked.retire)
     throw new WalletError("card.refused", "cosign names another card", {
       data: { reason: "COSIGN_MISMATCH" },
     })
