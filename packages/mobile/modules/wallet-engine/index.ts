@@ -92,6 +92,13 @@ declare class WalletEngineModule extends NativeModule<Events> {
    * draws, Android 12's splash screen included. Throws for anything but a JSON object.
    */
   setAppearance(json: string): void
+  /**
+   * How often the background check for payments runs while the app is away, in minutes, as
+   * Settings picked. 60 until Settings picks one. Absent on platforms without background checks.
+   */
+  checkEvery?(): number
+  /** Keeps how often the background check runs, from the app's next leave. */
+  setCheckEvery?(minutes: number): void
   /** The app's version and build number: its bundle's on iOS, its package's on Android. */
   appVersion(): { version: string; build: string }
   /**
