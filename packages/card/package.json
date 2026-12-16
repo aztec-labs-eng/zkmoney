@@ -21,7 +21,8 @@
     "build": "rm -rf dist && tsc -b tsconfig.build.json && node scripts/copy-artifacts.mjs",
     "clean": "rm -rf ./dist .tsbuildinfo",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json"
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json && tsc -p tsconfig.e2e.json",
+    "test:e2e": "vitest run --config vitest.e2e.config.ts"
   },
   "dependencies": {
     "@aztec-labs/aztec.js": "v6.0.0",
@@ -34,9 +35,17 @@
     "@oxide/oxide-client": "workspace:*"
   },
   "devDependencies": {
+    "@aztec-labs/accounts": "v6.0.0",
+    "@aztec-labs/ethereum": "v6.0.0",
+    "@aztec-labs/noir-contracts.js": "v6.0.0",
+    "@aztec-labs/pxe": "v6.0.0",
     "@obsidion/lint-config": "workspace:*",
+    "@oxide/l1-contracts": "workspace:*",
+    "@oxide/oxide-lib": "workspace:*",
+    "@oxide/tee-enclave": "workspace:*",
     "@types/node": "^22.19.6",
     "typescript": "5.7.3",
+    "viem": "2.57.1",
     "vitest": "^4.1.12"
   }
 }

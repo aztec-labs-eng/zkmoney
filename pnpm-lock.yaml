@@ -678,15 +678,39 @@ importers:
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/oxide-client
     devDependencies:
+      '@aztec-labs/accounts':
+        specifier: v6.0.0
+        version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/ethereum':
+        specifier: v6.0.0
+        version: 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/noir-contracts.js':
+        specifier: v6.0.0
+        version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/pxe':
+        specifier: v6.0.0
+        version: 6.0.0(patch_hash=i2poeuxfav76vloqbnhqerxlcy)(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@obsidion/lint-config':
         specifier: workspace:*
         version: link:../lint-config
+      '@oxide/l1-contracts':
+        specifier: workspace:*
+        version: link:../../vendor/oxide/yarn-project/l1-contracts
+      '@oxide/oxide-lib':
+        specifier: workspace:*
+        version: link:../../vendor/oxide/yarn-project/oxide-lib
+      '@oxide/tee-enclave':
+        specifier: workspace:*
+        version: link:../../vendor/oxide/yarn-project/tee-enclave
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20
       typescript:
         specifier: 5.7.3
         version: 5.7.3
+      viem:
+        specifier: 2.57.1
+        version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       vitest:
         specifier: ^4.1.12
         version: 4.1.12(@edge-runtime/vm@3.2.0)(@opentelemetry/api@1.9.1)(@types/node@22.19.20)(@vitest/coverage-v8@4.1.12)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@22.19.20)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.22.4))

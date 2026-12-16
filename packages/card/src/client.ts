@@ -40,6 +40,8 @@ export type CardClientOptions = {
   chain: CardChain
   /** The Card API base URL, with no trailing slash. */
   baseUrl: string
+  /** The co-signer's base URL, when it is not the Card API's. */
+  cosignUrl?: string
   /** The account secret: the card auth key and every Vault derive from it. */
   accountSecret: Fr
   /** The real passkey signer (or a software one on a dev account). */
@@ -74,6 +76,7 @@ export class CardClient {
     this.accountSecret = opts.accountSecret
     this.api = new CardApi({
       baseUrl: opts.baseUrl,
+      cosignUrl: opts.cosignUrl,
       account: opts.chain.account.getAddress().toString(),
       fetch: opts.fetch,
       now: opts.now,

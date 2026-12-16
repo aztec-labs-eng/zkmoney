@@ -70,8 +70,8 @@ describe("bind", () => {
   const pub = { x: new Uint8Array(32).fill(1), y: new Uint8Array(32).fill(2) }
 
   it("hashes the bind challenge as api.md says", () => {
-    expect(toHex(bindChallenge(0x0abcn, pub, "nonce-123"))).toBe(
-      "a0f2a16852c740bbb37cce2ff5e85ac06d21476688cb732222a153424b1931e5",
+    expect(toHex(bindChallenge(0x0abcn, pub, "aabbccdd"))).toBe(
+      "e24ce3d72422fbddea209ca50e5a130569b70c105000fa510a5165f86252cb49",
     )
   })
 
@@ -81,7 +81,7 @@ describe("bind", () => {
     const instance = { address: "0x0abc", salt: "0x02", immutablesHash: "0x04" }
     const body = await buildBindBody({
       account: "0x0abc",
-      nonce: "nonce-123",
+      nonce: "aabbccdd",
       cardAuth,
       instance,
       passkey,
@@ -96,7 +96,7 @@ describe("bind", () => {
     expect(authData).toHaveLength(37)
     const parsed = JSON.parse(new TextDecoder().decode(clientData)) as { challenge: string; type: string }
     expect(parsed.type).toBe("webauthn.get")
-    expect(parsed.challenge).toBe(toBase64Url(bindChallenge(0x0abcn, cardAuth.publicKey, "nonce-123")))
+    expect(parsed.challenge).toBe(toBase64Url(bindChallenge(0x0abcn, cardAuth.publicKey, "aabbccdd")))
     expect(
       verifyDigest(passkey.publicKey, assertionDigest(authData, clientData), fromHex(body.webauthn.signature)),
     ).toBe(true)

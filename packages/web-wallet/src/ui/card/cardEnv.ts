@@ -6,6 +6,8 @@ export interface CardEnv {
   apiUrl: string
   /** The fake Rain sandbox origin. Set only on local and dev targets. */
   sandboxUrl?: string
+  /** The fake provider's key for its sandbox API. */
+  sandboxKey?: string
   /** The program's fixed addresses and constants, as the Card System publishes them. */
   program: ProgramText
 }
@@ -37,7 +39,13 @@ export function readCardEnv(env: Env = import.meta.env): CardEnv | undefined {
   }
   if (!PROGRAM_KEYS.every((key) => typeof program[key] === "string")) return undefined
   const sandboxUrl = env.VITE_CARD_SANDBOX_URL?.replace(/\/+$/, "")
-  return { apiUrl, ...(sandboxUrl ? { sandboxUrl } : {}), program }
+  const sandboxKey = env.VITE_CARD_SANDBOX_KEY
+  return {
+    apiUrl,
+    ...(sandboxUrl ? { sandboxUrl } : {}),
+    ...(sandboxKey ? { sandboxKey } : {}),
+    program,
+  }
 }
 
 export const isCardConfigured = (env?: Env): boolean => readCardEnv(env) !== undefined

@@ -35,10 +35,10 @@ export function deriveCardAuthKey(accountSecret: Uint8Array, serverSalt: string)
 
 /**
  * The WebAuthn challenge of the bind: `sha256("zkmoney-card-bind" || account || pub.x || pub.y || nonce)`.
- * `account` is the L2 address as 32 bytes, `x` and `y` are 32 bytes each, and `nonce` is its text as the server sent it.
+ * `account` is the L2 address as 32 bytes, `x` and `y` are 32 bytes each, and `nonce` is the server's hex nonce as bytes.
  */
 export function bindChallenge(account: bigint, pub: P256PublicKey, nonce: string): Uint8Array {
-  return sha256(concat(utf8(DOMAIN_CARD_BIND), be(account, 32), pub.x, pub.y, utf8(nonce)))
+  return sha256(concat(utf8(DOMAIN_CARD_BIND), be(account, 32), pub.x, pub.y, fromHex(nonce)))
 }
 
 /** `sha256(method || "\n" || path || "\n" || hex(sha256(body)) || "\n" || time)`. */

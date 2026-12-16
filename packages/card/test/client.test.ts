@@ -30,7 +30,7 @@ describe("CardClient bind", () => {
     const fetchLike: FetchLike = async (url, init) => {
       calls.push({ url, headers: init.headers, body: init.body })
       if (url.endsWith("/auth/challenge")) {
-        return { status: 200, text: async () => JSON.stringify({ serverSalt: "aabbccdd", nonce: "n-1", expiresAt: "1" }) }
+        return { status: 200, text: async () => JSON.stringify({ serverSalt: "aabbccdd", nonce: "0a0b", expiresAt: "1" }) }
       }
       if (url.endsWith("/auth/bind")) return { status: 200, text: async () => JSON.stringify({ ok: true }) }
       return { status: 200, text: async () => JSON.stringify({ status: "approved" }) }
@@ -50,7 +50,7 @@ describe("CardClient bind", () => {
     const cardAuth = deriveCardAuthKey(SECRET.toBuffer(), "aabbccdd")
     expect(bind.cardAuthPub.x).toBe(`0x${Buffer.from(cardAuth.publicKey.x).toString("hex")}`)
     expect(bind.instance).toEqual(instance)
-    const challenge = bindChallenge(0x0abcn, cardAuth.publicKey, "n-1")
+    const challenge = bindChallenge(0x0abcn, cardAuth.publicKey, "0a0b")
     const clientData = JSON.parse(new TextDecoder().decode(fromHex(bind.webauthn.clientDataJSON)))
     expect(clientData.challenge).toBe(Buffer.from(challenge).toString("base64url"))
     expect(

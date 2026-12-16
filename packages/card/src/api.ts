@@ -108,6 +108,8 @@ export type CardApiOptions = {
   baseUrl: string
   /** The account's current L2 address. */
   account: string
+  /** The co-signer's base URL, when it is not the Card API's. */
+  cosignUrl?: string
   fetch?: FetchLike
   /** Wall clock in seconds. */
   now?: () => number
@@ -138,7 +140,13 @@ export class CardApi {
     return this.key !== undefined
   }
 
-  private async send<T>(method: string, path: string, body: unknown, signed: boolean): Promise<T> {
+  private async send<T>(
+    method: string,
+    path: string,
+    body: unknown,
+    signed: boolean,
+    base = this.opts.baseUrl,
+  ): Promise<T> {
     const text = body === undefined ? "" : JSON.stringify(body)
     const headers: Record<string, string> = { accept: "application/json" }
     if (body !== undefined) headers["content-type"] = "application/json"
@@ -149,7 +157,7 @@ export class CardApi {
         signRequest(this.key, this.opts.account, method, path, text, this.now()),
       )
     }
-    const res = await this.doFetch(`${this.opts.baseUrl}${path}`, {
+    const res = await this.doFetch(`${base}${path}`, {
       method,
       headers,
       ...(body === undefined ? {} : { body: text }),
@@ -200,7 +208,7 @@ export class CardApi {
     return this.send("GET", `/cards/${cardId}/binding`, undefined, true)
   }
   cosignAddCard(vault: string, cardId: string): Promise<CosignatureWire> {
-    return this.send("POST", "/cosign/add-card", { vault, cardId }, true)
+    return this.send("POST", "/cosign/add-card", { vault, cardId }, true, this.opts.cosignUrl)
   }
   registerVault(body: RegisterBody): Promise<{ registered: true }> {
     return this.send("POST", "/vaults/register", body, true)
@@ -234,7 +242,13 @@ export class CardApi {
 
   // Withdrawals
   cosignWithdraw(vault: string, amountUnits: bigint): Promise<CosignatureWire> {
-    return this.send("POST", "/cosign/withdraw", { vault, amountUnits: amountUnits.toString() }, true)
+    return this.send(
+      "POST",
+      "/cosign/withdraw",
+      { vault, amountUnits: amountUnits.toString() },
+      true,
+      this.opts.cosignUrl,
+    )
   }
 }
 
@@ -249,7 +263,7 @@ export type SandboxAction =
 
 export class SandboxApi {
   private readonly doFetch: FetchLike
-  constructor(private readonly opts: { baseUrl: string; fetch?: FetchLike }) {
+  constructor(private readonly opts: { baseUrl: string; apiKey?: string; fetch?: FetchLike }) {
     this.doFetch = opts.fetch ?? defaultFetch
   }
 
@@ -257,7 +271,11 @@ export class SandboxApi {
     const { op, ...body } = action
     const res = await this.doFetch(`${this.opts.baseUrl}/sandbox/${op}`, {
       method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json" },
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json",
+        ...(this.opts.apiKey ? { authorization: `Bearer ${this.opts.apiKey}` } : {}),
+      },
       body: JSON.stringify(body),
     })
     const raw = await res.text()

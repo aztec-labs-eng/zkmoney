@@ -26,7 +26,7 @@ export function SandboxPanel({
   const [amount, setAmount] = useState("5.00")
   const [sent, setSent] = useState(false)
   if (!env.sandboxUrl) return null
-  const sandbox = new SandboxApi({ baseUrl: env.sandboxUrl })
+  const sandbox = new SandboxApi({ baseUrl: env.sandboxUrl, apiKey: env.sandboxKey })
   const cents = parseDollars(amount)
   const last = txns[0]
   const send = (build: (cents: string) => SandboxAction | undefined) =>
