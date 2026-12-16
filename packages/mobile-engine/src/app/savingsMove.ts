@@ -7,8 +7,10 @@ import {
   decimalPlaces,
   holdingRow,
   isDecimalAmount,
+  loadRecords,
   moveLine,
   moveLines,
+  termsAccepted,
   type Lookup,
   type QueryState,
   type Session,
@@ -41,7 +43,13 @@ import type { MobilePage } from "./session"
 /** What a move reads and runs on: the account's Session, and the caps on its page's chain. */
 export type SavingsMoveSession = Pick<
   Session,
-  "savingsLine" | "balances" | "movePrice" | "moveQuote" | "moveCommands" | "withdrawals"
+  | "savingsLine"
+  | "balances"
+  | "movePrice"
+  | "moveQuote"
+  | "moveCommands"
+  | "withdrawals"
+  | "savingsTerms"
 > & {
   page: {
     config: Pick<MobilePage["config"], "holdingCopy">
@@ -128,6 +136,9 @@ export async function quoteSavingsMove(
     : { status: "idle" }
   const quoted = price.status === "answered" ? price.value : undefined
   const words = row?.words
+  const accepted =
+    direction === "in" &&
+    termsAccepted((await bestEffort("unknown", loadRecords(session.savingsTerms.view))) ?? [], row)
   const { withdrawalFee, feeBeneficiary } = quoted?.quote ?? {}
   return {
     direction,
@@ -138,7 +149,10 @@ export async function quoteSavingsMove(
         ...(words && { name: words.rateName }),
         ...(row.rate !== undefined && { rate: row.rate.toString() }),
         ...(direction === "in" &&
-          words && { terms: { provider: words.provider, links: words.terms } }),
+          words && {
+            terms: { provider: words.provider, links: words.terms },
+            ...(accepted && { termsAccepted: true as const }),
+          }),
       },
     }),
     choices: moveLines(input.savings, direction).map(({ line }) => line.id),
@@ -195,7 +209,7 @@ function refusal(problem: MoveProblem, price: Lookup<SheetQuote>, direction: "in
  * `move.quoteChanged` before the burn when less would now land than that price says.
  */
 export async function moveSavings(session: SavingsMoveSession, move: SavingsMove): Promise<Sent> {
-  const { direction, picked, input, request } = await compose(session, move)
+  const { direction, picked, row, input, request } = await compose(session, move)
   if (direction !== move.direction)
     throw new WalletError("move.exitOnly", "Savings lists no vault a move in can go into")
   const price = reviewed(request && session.movePrice(request).get())
@@ -205,6 +219,8 @@ export async function moveSavings(session: SavingsMoveSession, move: SavingsMove
     throw new WalletError("move.quoteChanged", "no quote of this move to review")
   if (move.direction === "in" && move.terms !== picked.line.id)
     throw new WalletError("invariant", "a move into Savings without its vault's terms accepted")
+  // The person accepted these terms by confirming: later moves into this vault skip the box.
+  if (move.direction === "in" && row) await bestEffort("unknown", session.savingsTerms.accept(row))
   const moves = await session.moveCommands?.ready()
   if (!moves) throw new WalletError("account.locked", "moves need a signed-in account")
   const quoted = price.value
