@@ -2,7 +2,6 @@
 export default {
   title: "Split a bill",
   unreadable: "This link could not be read.",
-  notReady: "This split isn't ready yet. It opens here on its own once it's set up.",
   loadFailed: "Couldn't open this split. Check your connection and try again.",
   /** The bill and how many people split it, the requester included. */
   caption: "{total} split {count} ways. Pick your name.",

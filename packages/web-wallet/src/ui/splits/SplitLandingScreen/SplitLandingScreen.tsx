@@ -79,6 +79,7 @@ import requestCopy from "@obsidion/wallet-features/requests/RequestLandingScreen
 import copy from "@obsidion/wallet-features/splits/SplitLandingScreen/SplitLandingScreen.copy"
 import { useCountryName } from "../../parts/hooks"
 import paid from "../../requests/paidPage.module.css"
+import { LinkNotReady } from "../../requests/LinkNotReady/LinkNotReady"
 import { PaidClaimNote } from "../../requests/PaidClaimNote/PaidClaimNote"
 import styles from "./SplitLandingScreen.module.css"
 
@@ -125,7 +126,7 @@ function SplitRead({ seed, ...props }: LandingProps & { seed: Hex; visitor: bool
   )
   if (link.kind === "loading") return <BootSplash />
   // Not on chain yet: a link shared before its publish landed. It opens here once it does.
-  if (link.kind === "missing") return <Notice text={copy.notReady} page={page} waiting />
+  if (link.kind === "missing") return <LinkNotReady kind="split" page={page} />
   if (link.kind === "failed") return <Notice text={copy.loadFailed} page={page} retry={retry} />
   // A payer who signs up or signs in here starts the page afresh, now with an account. A signup
   // saves its account before it leaves, so the page waits for it to leave.
@@ -224,24 +225,18 @@ function Notice({
   text,
   page,
   retry,
-  waiting = false,
 }: {
   text: string
   page: ReturnType<typeof useSession>["page"]
   retry?: () => void
-  /** The page looks again on its own: a spinner shows beside the words. */
-  waiting?: boolean
 }) {
   return (
     <InvitationChrome page={page}>
       <div
         className={`ww-invite__content ww-invite__content--landing ww-invite__content--pay ${styles.page}`}
-        data-testid={waiting ? "split-not-ready" : "split-unreadable"}
+        data-testid="split-unreadable"
       >
-        {waiting && <Spinner size={20} />}
-        <p className="ww-paylink-summary__caption" role={waiting ? "status" : undefined}>
-          {text}
-        </p>
+        <p className="ww-paylink-summary__caption">{text}</p>
         {retry && <PrimaryGradientButton title={copy.tryAgain} onClick={retry} />}
       </div>
     </InvitationChrome>

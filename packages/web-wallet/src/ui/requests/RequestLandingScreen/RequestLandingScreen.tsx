@@ -49,6 +49,7 @@ import { rollupAddressOf } from "../../../session/chainIdentity"
 import { useSession } from "../../../session/session"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { InvitationChrome } from "../../onboarding/InvitationChrome"
+import { LinkNotReady } from "../LinkNotReady/LinkNotReady"
 import { resolveAccountlessRequest } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
 import type { TagWarning } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
 import { ExternalWalletPayModal } from "../ExternalWalletPayModal"
@@ -131,7 +132,7 @@ function ShortRequestLookup({
   const navigate = useNavigate()
   const location = useLocation()
   const session = useSession()
-  useScreenFlow(
+  const flow = useScreenFlow(
     {
       open: (fragment: string) =>
         navigate(`${location.pathname}#${fragment}`, { replace: true, state: location.state }),
@@ -158,7 +159,8 @@ function ShortRequestLookup({
             latest,
           ),
   )
-  return <BootSplash />
+  const unpublished = useStore(flow.unpublished)
+  return unpublished ? <LinkNotReady kind="request" page={session.page} /> : <BootSplash />
 }
 
 function FullRequestLanding({

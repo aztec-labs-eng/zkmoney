@@ -17,6 +17,7 @@ import {
   openDatabase,
   splitShareRequestId,
   type PaidClaims,
+  type Store,
   type RecordSet,
   type Session,
   type Split,
@@ -24,6 +25,7 @@ import {
   type Transaction,
 } from "@obsidion/front-core"
 import requestCopy from "@obsidion/wallet-features/requests/RequestLandingScreen/RequestLandingScreen.copy"
+import notReadyCopy from "@obsidion/wallet-features/requests/LinkNotReady/LinkNotReady.copy"
 import copy from "@obsidion/wallet-features/splits/SplitLandingScreen/SplitLandingScreen.copy"
 import { fmt } from "../../../src/lib/fmt"
 import { seedOnboarded, setIdentity } from "../../support/identity"
@@ -110,6 +112,7 @@ async function open(
     published = true,
     arrives = null,
     claims,
+    clock,
   }: {
     split?: Split
     account?: boolean
@@ -117,6 +120,8 @@ async function open(
     published?: boolean
     arrives?: Split | null
     claims?: PaidClaims
+    /** The page's clock, in place of the wall clock. */
+    clock?: Store<number>
   } = {},
 ) {
   const session: Session = openTestSession()
@@ -134,6 +139,7 @@ async function open(
         load: async () => arrives,
       }),
       ...(claims && { paidClaims: claims }),
+      ...(clock && { seconds: clock.readonly, now: () => clock.get() }),
     },
   })
   Object.defineProperty(session, "reads", {
@@ -211,12 +217,21 @@ it.each([
 
 it("waits on a link opened before its split is on chain, and shows it once it lands", async () => {
   await open({}, { published: false, account: false })
-  expect(find("split-not-ready")?.textContent).toContain(copy.notReady)
+  expect(find("link-not-ready")?.textContent).toContain(notReadyCopy.justCreated.split)
   await act(async () => root.unmount())
   root = pageRoot(host)
   await open({}, { published: false, arrives: SPLIT, account: false })
-  expect(find("split-not-ready")).toBeNull()
+  expect(find("link-not-ready")).toBeNull()
   expect(find("split-landing")).not.toBeNull()
+})
+
+it("says a link still not on chain a minute on may need its sender, and keeps looking", async () => {
+  const clock = memoryStore(1_000)
+  await open({}, { published: false, account: false, clock })
+  expect(find("link-not-ready")?.textContent).toContain(notReadyCopy.justCreated.split)
+  await act(async () => clock.set(1_000 + 60_000))
+  expect(find("link-not-ready")?.textContent).toContain(notReadyCopy.askSender)
+  expect(find("link-not-ready")?.textContent).toContain(notReadyCopy.stillChecking)
 })
 
 it("sends a new account Home once, after the signup it hosts leaves", async () => {
