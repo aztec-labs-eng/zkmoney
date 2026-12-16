@@ -166,7 +166,7 @@ export function openLinkRequests(deps: LinkRequestDeps): LinkRequests {
         "link",
         packet.requestId,
         requestAmountBucket(packet.amountAtomic, packet.tokenDecimals ?? 6),
-        packet.requesterTag,
+        { tag: packet.requesterTag },
       )
     // A visitor's open counts once the page reads the request, as the web's pay page counts it.
     if (!deps.account.get()) opened()
