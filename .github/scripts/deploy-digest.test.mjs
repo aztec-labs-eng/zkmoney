@@ -6,6 +6,13 @@ const REPO = "aztec-labs-eng/zkmoney"
 const REPO_URL = `https://github.com/${REPO}`
 const sha = (c) => c.repeat(40)
 const RUN_URL = `${REPO_URL}/actions/runs/9`
+const WALLET_URL = "https://wallet.dev.zk.money"
+/** The link a message ends with. */
+const lastLink = (text) =>
+  text
+    .split("\n")
+    .at(-1)
+    .match(/<([^|>]+)>$/)?.[1]
 const run = (fields = {}) => ({
   id: 9,
   workflow_id: 7,
@@ -29,9 +36,10 @@ function line(...messages) {
 
 const bullets = (text) => text.split("\n").filter((l) => l.startsWith("• "))
 
-test("lists what shipped by section, linking each PR and the range", () => {
+test("lists what shipped by section, linking each PR, the range and the wallet", () => {
   const text = digest({
     repoUrl: REPO_URL,
+    walletUrl: WALLET_URL,
     target: "dev",
     run: run(),
     previous: sha("a"),
@@ -45,6 +53,7 @@ test("lists what shipped by section, linking each PR and the range", () => {
     ),
   })
   const [header, range] = text.split("\n")
+  assert.equal(lastLink(text), WALLET_URL)
   assert.ok(header.startsWith(`*<${RUN_URL}|`), header)
   assert.match(header, /5 PRs, 1 direct commit/)
   assert.ok(range.startsWith(`<${REPO_URL}/compare/${sha("a")}...${sha("d")}|`), range)
@@ -74,7 +83,14 @@ test("counts a PR merged with a merge commit once, under its PR title", () => {
       },
     },
   ]
-  const text = digest({ repoUrl: REPO_URL, target: "dev", run: run(), previous: sha("a"), commits })
+  const text = digest({
+    repoUrl: REPO_URL,
+    walletUrl: WALLET_URL,
+    target: "dev",
+    run: run(),
+    previous: sha("a"),
+    commits,
+  })
   assert.deepEqual(bullets(text), [
     `• <${REPO_URL}/pull/12|#12> feat(sdk): the topic`,
     `• <${REPO_URL}/pull/1|#1> fix: before`,
@@ -85,6 +101,7 @@ test("lists at most maxLines entries and links the compare view for the rest", (
   const commits = line("fix: a (#1)", "fix: b (#2)", "chore: c (#3)", "fix: d (#4)")
   const text = digest({
     repoUrl: REPO_URL,
+    walletUrl: WALLET_URL,
     target: "staging",
     run: run(),
     previous: sha("a"),
@@ -95,13 +112,14 @@ test("lists at most maxLines entries and links the compare view for the rest", (
   assert.ok(text.includes("*Fixes (3)*"))
   assert.ok(!text.includes("*Other"))
   assert.ok(
-    text.endsWith(`more in the <${REPO_URL}/compare/${sha("a")}...${sha("d")}|compare view>`),
+    text.includes(`more in the <${REPO_URL}/compare/${sha("a")}...${sha("d")}|compare view>`),
   )
 })
 
 test("names a rerun's attempt, and links a first deploy's run without a range", () => {
   const rerun = digest({
     repoUrl: REPO_URL,
+    walletUrl: WALLET_URL,
     target: "staging",
     run: run({ event: "workflow_dispatch", run_attempt: 2 }),
     previous: sha("a"),
@@ -111,6 +129,7 @@ test("names a rerun's attempt, and links a first deploy's run without a range", 
 
   const first = digest({
     repoUrl: REPO_URL,
+    walletUrl: WALLET_URL,
     target: "staging",
     run: run(),
     previous: null,
@@ -119,11 +138,19 @@ test("names a rerun's attempt, and links a first deploy's run without a range", 
   assert.ok(first.startsWith(`*<${RUN_URL}|`))
   assert.ok(first.includes("ddddddd"))
   assert.ok(!first.includes("/compare/"))
+  assert.equal(lastLink(first), WALLET_URL)
 })
 
 test("posts nothing when the deploy shipped nothing new", () => {
   assert.equal(
-    digest({ repoUrl: REPO_URL, target: "dev", run: run(), previous: sha("d"), commits: [] }),
+    digest({
+      repoUrl: REPO_URL,
+      walletUrl: WALLET_URL,
+      target: "dev",
+      run: run(),
+      previous: sha("d"),
+      commits: [],
+    }),
     null,
   )
 })

@@ -5,7 +5,12 @@ export interface AccountTotals {
   main: { shown: bigint | undefined; known: boolean; updating: boolean }
   /** Savings as last read plus funds arriving, or what the upgrade will land while held. */
   savings: bigint | undefined
-  /** Main and Savings together, once both are known; Main alone without a Savings deployment. */
+  /** The investing assets' worth as last read; undefined until every asset held is priced. */
+  invest: bigint | undefined
+  /**
+   * Main, Savings and Invest together, once each is known. Savings counts where the deployment has
+   * it, and Invest where the profile lists an asset.
+   */
   total: bigint | undefined
   /** An upgrade holds the balances at what it will land. */
   held: boolean
@@ -26,6 +31,8 @@ export function selectAccountTotals(
     lock,
     savingsAvailable,
     savingsValue,
+    investAvailable = false,
+    investValue,
   }: {
     arriving: Pick<Feed["arriving"], "main" | "savings">
     upgradesLoaded: boolean
@@ -33,6 +40,10 @@ export function selectAccountTotals(
     savingsAvailable: boolean
     /** Savings' worth from its estimate, unknown until every line is valued. */
     savingsValue: bigint | undefined
+    /** The profile lists an investing asset. */
+    investAvailable?: boolean
+    /** The investing assets' worth, unknown until every asset held is priced. */
+    investValue?: bigint | undefined
   },
 ): AccountTotals {
   const main = selectHomeMain(view, {
@@ -47,16 +58,20 @@ export function selectAccountTotals(
     ? undefined
     : savingsValue + arriving.savings
   const mainKnown = main.known && main.shown !== undefined
-  const total = !mainKnown
-    ? undefined
-    : !savingsAvailable
-    ? main.shown
-    : savings === undefined
-    ? undefined
-    : main.shown! + savings
+  const invest = investAvailable ? investValue : undefined
+  const parts = [
+    mainKnown ? main.shown : undefined,
+    ...(savingsAvailable ? [savings] : []),
+    ...(investAvailable ? [invest] : []),
+  ]
+  const total = parts.reduce<bigint | undefined>(
+    (sum, part) => (sum === undefined || part === undefined ? undefined : sum + part),
+    0n,
+  )
   return {
     main,
     savings,
+    invest,
     total,
     held: lock.held,
     savingsHeld,
