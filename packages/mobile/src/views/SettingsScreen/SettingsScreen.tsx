@@ -27,10 +27,10 @@ const X_URL = "https://x.com/zk_money"
 const THEMES: readonly ThemeChoice[] = ["system", "light", "dark"]
 
 /**
- * Settings: the account's @tag, then its protection and whether Face ID or a fingerprint opens the
- * wallet, the look, whether the phone shows a payment while the person is away, Hide balance, the
- * usage data the phone shares, and what the app and the network are, with the web's links, the
- * Terms and the Privacy Policy.
+ * Settings: the account's @tag, then the look, whether the phone shows a payment while the person is
+ * away, Hide balance, the usage data the phone shares and whether Face ID or a fingerprint opens the
+ * wallet, and what the app and the network are, with the web's links, the Terms and the Privacy
+ * Policy. With the multi-passkey flow, Account protection leads, with the Face ID switch beside it.
  */
 export function SettingsScreen({
   tag,
@@ -43,6 +43,7 @@ export function SettingsScreen({
   unlock,
   unlockOn,
   onUnlock,
+  multiPasskey,
   protection,
   onProtection,
   showingWork,
@@ -67,6 +68,11 @@ export function SettingsScreen({
   /** Face ID or a fingerprint opens the wallet at launch, as the person set it. */
   unlockOn: boolean
   onUnlock(on: boolean): void
+  /**
+   * The build shows the multi-passkey flow: Account protection's row, beside the switch, and a phone
+   * key that may approve a payment.
+   */
+  multiPasskey: boolean
   /** The account's keys, once the page has read them: Account protection's row shows its level. */
   protection?: EngineProtection
   /** Opens Account protection. */
@@ -83,27 +89,26 @@ export function SettingsScreen({
 }) {
   const platform = Platform.OS === "ios" ? "ios" : "android"
   const level = protection && levelOf(protection, RATING)
-  const security: SettingsRowProps[] = [
-    {
-      kind: "page",
-      label: copy.protection,
-      icon: "shield-check",
-      value: level && levels[level],
-      ink: level && protectionInk[level],
-      onPress: onProtection,
-    },
-    ...(unlock
-      ? [
-          {
-            kind: "switch",
-            label: copy.unlock[unlock.kind],
-            on: unlock.ready && unlockOn,
-            onChange: onUnlock,
-            disabled: !unlock.ready,
-          } as const,
-        ]
-      : []),
-  ]
+  const unlockRows: SettingsRowProps[] = unlock
+    ? [
+        {
+          kind: "switch",
+          label: copy.unlock[unlock.kind],
+          on: unlock.ready && unlockOn,
+          onChange: onUnlock,
+          disabled: !unlock.ready,
+        },
+      ]
+    : []
+  const unlockNote = unlock && (
+    <Text variant="caption" tone="secondary">
+      {unlock.ready
+        ? multiPasskey
+          ? copy.unlockNoteSecondKey
+          : copy.unlockNote
+        : copy.unlockSetUp[unlock.kind]}
+    </Text>
+  )
   return (
     <>
       <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
@@ -115,14 +120,24 @@ export function SettingsScreen({
           </Text>
         </View>
       )}
-      <Section label={copy.security}>
-        <SettingsGroup rows={security} />
-        {unlock && (
-          <Text variant="caption" tone="secondary">
-            {unlock.ready ? copy.unlockNote : copy.unlockSetUp[unlock.kind]}
-          </Text>
-        )}
-      </Section>
+      {multiPasskey && (
+        <Section label={copy.security}>
+          <SettingsGroup
+            rows={[
+              {
+                kind: "page",
+                label: copy.protection,
+                icon: "shield-check",
+                value: level && levels[level],
+                ink: level && protectionInk[level],
+                onPress: onProtection,
+              },
+              ...unlockRows,
+            ]}
+          />
+          {unlockNote}
+        </Section>
+      )}
       <Section label={copy.appearance}>
         <SettingsGroup
           title={copy.theme}
@@ -140,8 +155,10 @@ export function SettingsScreen({
           rows={[
             { kind: "switch", label: copy.hideBalance, on: hidden, onChange: onHide },
             { kind: "switch", label: copy.usageData, on: sharing, onChange: onShare },
+            ...(multiPasskey ? [] : unlockRows),
           ]}
         />
+        {!multiPasskey && unlockNote}
       </Section>
       <Section label={copy.about}>
         <SettingsGroup
