@@ -125,9 +125,9 @@ export const copy = {
     title: "Stop adding your key?",
     lead: (key: AddedKey | undefined, phone: Phone) =>
       key === "phoneKey"
-        ? `The phone key stays on ${here(phone)} but won't open your account, and ${here(
+        ? `The phone key stays on ${here(
             phone,
-          )} can't make another one. You can still add a backup passkey.`
+          )} but won't open your account. If you add a phone key again, a new one takes its place.`
         : key === "backupPasskey"
         ? "The backup passkey stays where you saved it but won't open your account. You can delete it there."
         : "The key you made won't open your account. You can start again later.",
