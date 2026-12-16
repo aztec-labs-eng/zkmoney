@@ -127,7 +127,7 @@ export function openSplitLandingFlow(
     paidAnotherWay: (share, method) => reportPaidAnotherWay(page, shareRequest(share), method),
   }
   const claims = deps.claims ?? page.paidClaims
-  const state = memoryStore<SplitLanding>({ step: "pick" })
+  const state = memoryStore<SplitLanding>({ step: "pick", restoring: true })
   // Each command and event starts from the step as the split now reads.
   const current = () => {
     const { split, signedIn, payer, sent } = latest()
@@ -152,19 +152,23 @@ export function openSplitLandingFlow(
     return { method, at }
   }
 
-  /** The first share still owed that this device said it paid: the link opens on it. */
-  const restore = async (signal: AbortSignal) => {
+  /** The first share still owed that this device said it paid. */
+  const savedClaim = async (): Promise<{ share: number; claim: Claim } | undefined> => {
     const { split } = latest()
-    if (split.cancelled) return
+    if (split.cancelled) return undefined
     for (const [share, { state: owed }] of split.shares.entries()) {
       if (owed !== "owed") continue
       const saved = await claims.get(splitShareRequestId(seed, share))
-      if (signal.aborted) return
-      if (saved) {
-        dispatch({ type: "claimed", share, claim: { method: saved.method, at: saved.at } })
-        return
-      }
+      if (saved) return { share, claim: { method: saved.method, at: saved.at } }
     }
+    return undefined
+  }
+
+  /** The link opens on a share this device said it paid; until that is read, nothing is paid. */
+  const restore = async (signal: AbortSignal) => {
+    const found = await bestEffort("unknown", savedClaim())
+    if (signal.aborted) return
+    dispatch(found ? { type: "claimed", ...found } : { type: "restored" })
   }
 
   const shareReport = async (share: number): Promise<ShareReport> => ({
@@ -226,7 +230,7 @@ export function openSplitLandingFlow(
     state: state.readonly,
     start(signal) {
       shown = signal
-      void bestEffort("unknown", restore(signal))
+      void restore(signal)
     },
     pick: (share) => dispatch({ type: "pick", share }),
     next() {

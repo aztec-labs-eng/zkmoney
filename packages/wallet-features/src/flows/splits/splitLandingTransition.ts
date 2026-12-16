@@ -21,8 +21,11 @@ export type CryptoPay = { attempt: number } & (
 )
 
 export type SplitLanding =
-  /** `checking` while a signed-in payer's sends are unknown: nothing goes on to be paid yet. */
-  | { step: "pick"; picked?: number; checking?: true }
+  /**
+   * `checking` while a signed-in payer's sends are unknown, and `restoring` while this device's
+   * paid claims are: nothing goes on to be paid yet.
+   */
+  | { step: "pick"; picked?: number; checking?: true; restoring?: true }
   /** The ways to pay share `share`, with the crypto wallet's pay sheet when `crypto` is set. */
   | { step: "route"; share: number; crypto?: CryptoPay }
   /** Paying with zk.money: an account first. */
@@ -56,6 +59,8 @@ export type SplitLandingEvent =
   | { type: "reported"; claim: Claim }
   /** This device said earlier that it paid share `share`: the link opens on it paid. */
   | { type: "claimed"; share: number; claim: Claim }
+  /** This device said it paid none of the split's shares. */
+  | { type: "restored" }
   | { type: "reminding" }
   | { type: "remindFailed"; error: unknown }
   | { type: "reminded"; claim: Claim }
@@ -63,7 +68,9 @@ export type SplitLandingEvent =
 export function splitLandingTransition(s: SplitLanding, e: SplitLandingEvent): SplitLanding {
   switch (e.type) {
     case "pick":
-      return s.step === "pick" ? { step: "pick", picked: e.share } : s
+      return s.step === "pick"
+        ? { step: "pick", picked: e.share, ...(s.restoring && { restoring: true as const }) }
+        : s
     case "continue":
       return s.step === "pick" ? { step: "route", share: e.share } : s
     case "back":
@@ -111,6 +118,10 @@ export function splitLandingTransition(s: SplitLanding, e: SplitLandingEvent): S
       return s.step === "method" && s.report.kind === "sending"
         ? { step: "paid", share: s.share, claim: e.claim }
         : s
+    case "restored":
+      return s.step === "pick" && s.restoring
+        ? { step: "pick", ...(s.picked !== undefined && { picked: s.picked }) }
+        : s
     case "claimed":
       return s.step === "pick" || (s.step === "route" && !s.crypto)
         ? { step: "paid", share: e.share, claim: e.claim }
@@ -152,7 +163,7 @@ export function splitLandingStep(
       const { place } = splitPicker(split)
       return place === undefined ? s : { step: "route", share: place }
     }
-    if (account.sent === undefined) return { ...s, checking: true }
+    if (account.sent === undefined || s.restoring) return { ...s, checking: true }
     if (account.sent !== null && !split.cancelled) return { step: "pay", share: account.sent }
     const { own, place, chosen } = splitPicker(split, account.payer, s.picked)
     // A payer whose own share reads paid is asked before paying anyone else's place.
