@@ -4,7 +4,6 @@ export default {
   savings: "Savings",
   main: "Main Account",
   vault: "another vault",
-  // Proposed copy, pending review: where an investing asset's sale lands, and where a buy does.
+  // Proposed copy, pending review: where an investing asset's sale lands.
   wallet: "Wallet",
-  invest: "Invest",
 } as const

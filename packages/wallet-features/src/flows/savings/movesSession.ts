@@ -84,7 +84,6 @@ import {
   type WithdrawSession,
 } from "../withdraw/withdrawGateway"
 import { assetSymbol, type AssetWords } from "../token/assetUnits"
-import summaryCopy from "../../savings/moveSummary.copy"
 import { moveSummary, tradeSummary } from "./moveSummary"
 
 const RETRY = { baseMs: 30_000, maxMs: 30_000 }
@@ -359,13 +358,10 @@ function browserAccount(
         record: {
           recipient: request.target,
           recipientProvenance: "saved-recipient",
-          recipientAlias: spot
-            ? direction === "in"
-              ? summaryCopy.invest
-              : summaryCopy.wallet
-            : direction === "in" || vaultSwapping
-            ? "Savings"
-            : "Main Account",
+          // A trade's record names no account: its move's trade flag says, and a view words it.
+          ...(spot
+            ? {}
+            : { recipientAlias: direction === "in" || vaultSwapping ? "Savings" : "Main Account" }),
           amount: formatUnits(amount, tokenInfo.decimals),
           rawAmount: amount.toString(),
           relayerTip: request.releaseTip.toString(),
