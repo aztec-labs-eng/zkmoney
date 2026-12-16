@@ -91,6 +91,30 @@
   transform-origin: 0 0;
 }
 
+/* closing.ts hides the logos until they fly out of the phone, then lets them float. */
+.closing__stage--live [data-closing-logo] {
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.closing__stage [data-closing-logo].is-out {
+  opacity: 1;
+  animation: closing-logo-float 6s ease-in-out infinite;
+  animation-delay: var(--float-delay, 0s);
+}
+
+@keyframes closing-logo-float {
+  50% {
+    translate: 0 -10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .closing__stage [data-closing-logo].is-out {
+    animation: none;
+  }
+}
+
 @media (min-width: 900px) {
   .closing {
     padding: 160px var(--gutter) 40px;

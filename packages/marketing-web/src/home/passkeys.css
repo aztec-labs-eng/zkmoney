@@ -35,63 +35,6 @@
   width: 230px;
 }
 
-.passkeys__stage {
-  position: relative;
-  width: min(100%, 960px);
-  aspect-ratio: 1200 / 484;
-  margin-top: 8px;
-}
-
-.passkeys__phone {
-  position: absolute;
-  bottom: 0;
-  left: 50%;
-  width: 96%;
-  transform: translateX(-50%);
-}
-
-.passkeys__logo {
-  position: absolute;
-  height: auto;
-}
-
-.passkeys__logo--icon {
-  top: 0;
-  right: 6%;
-  width: 14%;
-  rotate: 12deg;
-}
-
-.passkeys__logo--dollar {
-  bottom: 6%;
-  left: 4%;
-  width: 10%;
-  rotate: -12deg;
-}
-
-.passkeys__stage--live .passkeys__logo {
-  opacity: 0;
-  will-change: transform, opacity;
-}
-
-.passkeys__logo.is-out {
-  opacity: 1;
-  animation: passkeys-logo-float 6s ease-in-out infinite;
-  animation-delay: var(--float-delay, 0s);
-}
-
-@keyframes passkeys-logo-float {
-  50% {
-    translate: 0 -10px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .passkeys__logo.is-out {
-    animation: none;
-  }
-}
-
 .passkeys__points {
   display: flex;
   flex-direction: column;
