@@ -1,3 +1,4 @@
+import type { Address } from "viem"
 import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
@@ -56,6 +57,8 @@ class FakeProver implements BroadcastExecutor {
   deferRecords = 0
   /** Whether the saved hash was readable from the database when `onTxHash` resolved, per send. */
   readonly hashDurable: boolean[] = []
+  /** The tokens each send's routes sweep. */
+  tokens?: Address[]
   constructor(
     private readonly chain: FakeChain,
     private readonly saved: (address: string) => Promise<string | undefined>,
@@ -72,7 +75,10 @@ class FakeProver implements BroadcastExecutor {
     }
     this.recorded.push({ ...job, txHash })
   }
-  send = async (job: BroadcastJob, attempt: { onTxHash: (txHash: string) => Promise<void> }) => {
+  send = async (
+    job: BroadcastJob,
+    attempt: { onTxHash: (txHash: string, tokens?: readonly Address[]) => Promise<void> },
+  ) => {
     const txHash = `0x${job.address.slice(-4)}${++this.count}`
     this.sent.push(job.address)
     const next = this.next
@@ -80,7 +86,7 @@ class FakeProver implements BroadcastExecutor {
     if (next === "hang") return new Promise<string>(() => {})
     if (next instanceof Error) throw next
     if (typeof next === "object") return next
-    await attempt.onTxHash(txHash)
+    await attempt.onTxHash(txHash, this.tokens)
     this.hashDurable.push((await this.saved(job.address)) === txHash)
     if (next === "hang-after-hash") return new Promise<string>(() => {})
     // The node holds it either way; only the wait for it failed.
@@ -508,6 +514,8 @@ describe("sipaBroadcasts", () => {
   it("fails an attempt whose hash its Operation cannot hold, before the node takes the tx", async () => {
     const p = page()
     await p.owe(1)
+    const DAI = "0x00000000000000000000000000000000000000Da" as Address
+    p.prover.tokens = [DAI, DAI.toLowerCase() as Address]
     const apply = p.operations.apply
     p.operations.apply = async (id, event, w) => {
       if (event.type === "sent") throw new Error("storage full")
@@ -515,12 +523,13 @@ describe("sipaBroadcasts", () => {
     }
     await p.runtime.wake(p.broadcasts.task)
     expect(p.job(1)).toMatchObject({ state: "queued", failures: 1 })
+    expect(p.job(1)?.tokens).toBeUndefined()
     expect(p.operation(1)?.state).toBe("local")
     expect(chain.txs.size).toBe(0)
     p.operations.apply = apply
     clock += 30_000
     await p.drain()
     expect(p.prover.sent).toEqual([address(1), address(1)])
-    expect(p.job(1)?.state).toBe("landed")
+    expect(p.job(1)).toMatchObject({ state: "landed", tokens: [DAI.toLowerCase()] })
   })
 })

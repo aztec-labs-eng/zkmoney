@@ -151,6 +151,33 @@ describe("sipaDepositTransition: broadcasts", () => {
     expect(retried?.broadcast).toMatchObject({ failures: 0, retryAt: undefined })
   })
 
+  const A = "0x00000000000000000000000000000000000000aa" as Address
+  const B = "0x00000000000000000000000000000000000000bb" as Address
+  it.each<[string, BroadcastState, Address[] | undefined, SipaDepositEvent, Address[] | undefined]>(
+    [
+      ["a send sets its tokens", "proving", undefined, { type: "broadcastSent", tokens: [A] }, [A]],
+      [
+        "a send replaces the last one's",
+        "proving",
+        [A],
+        { type: "broadcastSent", tokens: [A, B] },
+        [A, B],
+      ],
+      ["a send that names none clears them", "proving", [A], { type: "broadcastSent" }, undefined],
+      ["landing keeps them", "sent", [A], { type: "broadcastLanded" }, [A]],
+      [
+        "a republish keeps them until its own send",
+        "landed",
+        [A],
+        { type: "broadcastRepublish", sinceBlock: 9, at: NOW },
+        [A],
+      ],
+    ],
+  )("%s", (_name, from, tokens, event, want) => {
+    const next = sipaDepositTransition(record(job(from, { tokens })), event, NOW)
+    expect(next?.broadcast?.tokens).toEqual(want)
+  })
+
   it("lands a republished broadcast only from its block on, with its funds first", () => {
     const next = sipaDepositTransition(
       record(job("landed")),

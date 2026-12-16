@@ -1812,7 +1812,7 @@ async function scanOne(due: DueScan): Promise<void> {
       deps.store.apply(sipaAddress, { type: "broadcastRepublish", sinceBlock, at: run.now })
     } else if (funding.balance > 0n) {
       observe(deps, sipaAddress, { phase: "sweeping", ...funded, ...scanned })
-      await republishIfOverdue(deps, run, sipaAddress)
+      await republishIfOverdue(deps, run, sipaAddress, fundedWith.address)
     } else {
       // No sweep moves ETH, so any at a never-swept address is the user's to recover. The sweep
       // window is only the recent blocks, so a claimed deposit reads as unswept here too. A failed
@@ -2060,17 +2060,42 @@ async function republishFrom(run: SyncRunContext): Promise<number | undefined> {
 
 /**
  * Owes a funded SIPA's broadcast again when the relayer has left it unswept past
- * `SWEEP_OVERDUE_MS`: it dropped the operation (after 14 days) or never had it.
+ * `SWEEP_OVERDUE_MS`: it dropped the operation (after 14 days) or never had it. Funds in a token
+ * its landed broadcast routes no sweep of are overdue at once: the relayer never rewrites an
+ * operation, so a token the table gained since waits for a new broadcast.
  */
-async function republishIfOverdue(deps: PassDeps, run: SyncRunContext, sipa: Address) {
+async function republishIfOverdue(
+  deps: PassDeps,
+  run: SyncRunContext,
+  sipa: Address,
+  token: Address,
+) {
   const record = deps.store.get(sipa)
-  if (deps.republishes === false || !record || run.now - record.startTime < SWEEP_OVERDUE_MS) return
+  if (deps.republishes === false || !record) return
+  if (!uncovered(record, token, deps.tuple) && run.now - record.startTime < SWEEP_OVERDUE_MS) return
   if (record.republishAskedAt && run.now - record.republishAskedAt < REPUBLISH_INTERVAL_MS) return
   const sinceBlock = await republishFrom(run)
   if (sinceBlock === undefined) return
   // Once per interval whatever it owes: an address with nothing to rebuild owes nothing each time.
   deps.store.apply(sipa, { type: "republishDue", at: run.now })
   deps.store.apply(sipa, { type: "broadcastRepublish", sinceBlock, at: run.now })
+}
+
+/**
+ * Whether `record`'s landed broadcast is known to route no sweep of `token`. Only an address on the
+ * pinned table counts: its broadcast rebuilds from the rows the scan priced. An unknown set is not
+ * uncovered: the relayer sweeps most addresses within seconds.
+ */
+function uncovered(record: SipaDeposit, token: Address, tuple: OxideEnvTuple): boolean {
+  const { broadcast, origin } = record
+  return (
+    broadcast?.state === "landed" &&
+    !!broadcast.tokens &&
+    !broadcast.tokens.includes(token.toLowerCase() as Address) &&
+    !!origin &&
+    origin.protocol !== "legacy-eoa" &&
+    origin.forwardingTable.toLowerCase() === tuple.forwardingTable?.toLowerCase()
+  )
 }
 
 /** The L1 block time of the latest transfer into a SIPA, ms epoch. */

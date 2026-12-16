@@ -94,8 +94,11 @@ export type SipaDepositEvent =
   /** The user asked for another try: clears a queued broadcast's backoff and failure count. */
   | { type: "broadcastRetry" }
   | { type: "broadcastProving"; operationId: string }
-  /** The attempt's Operation holds the proven tx's hash, saved before the node takes the tx. */
-  | { type: "broadcastSent" }
+  /**
+   * The attempt's Operation holds the proven tx's hash, saved before the node takes the tx.
+   * `tokens` are the ones its routes sweep, when the executor names them.
+   */
+  | { type: "broadcastSent"; tokens?: Address[] }
   | { type: "broadcastLanded" }
   /** The attempt failed: back to the queue after a backoff. */
   | { type: "broadcastFailed"; failure: Failure; at: number }
@@ -343,7 +346,7 @@ function broadcastTransition(
         operationId: event.operationId,
       }
     case "broadcastSent":
-      return job.state === "proving" ? { ...job, state: "sent" } : undefined
+      return job.state === "proving" ? { ...job, state: "sent", tokens: event.tokens } : undefined
     case "broadcastLanded":
       return { ...job, state: "landed", retryAt: undefined }
     case "broadcastFailed": {
