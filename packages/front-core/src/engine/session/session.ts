@@ -39,6 +39,7 @@ import { createXmtpCursors } from "../messaging/xmtpCursors"
 import { createXmtpInbox } from "../messaging/xmtpInbox"
 import { createMoveStore } from "../moves/moves"
 import type { SavingsMoveTimings } from "../moves/savingsMoveTiming"
+import { createSavingsTerms } from "../moves/savingsTerms"
 import { bestEffort } from "../errors"
 import { createNotifications } from "../notifications/notifications"
 import { createBugReports } from "../bugReports/bugReports"
@@ -317,6 +318,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     owedClaims: createOwedClaims({ db }),
     withdrawFunnel: createWithdrawFunnel({ db }),
     burnDurations: createBurnDurations({ db }),
+    savingsTerms: createSavingsTerms({ db }),
     balanceStore,
   }
   return {
@@ -474,6 +476,8 @@ export function openSession(deps: SessionDeps): Session {
     withdrawFunnel: core.withdrawFunnel,
     /** How long this device's recent burns took to mine. */
     burnDurations: core.burnDurations,
+    /** The Savings vault terms this account accepted. */
+    savingsTerms: core.savingsTerms,
     /** The account's last balance reads; a visitor has none. */
     balanceStore: core.balanceStore,
     /** Main's token once it is built; null before, and for a visitor. */
