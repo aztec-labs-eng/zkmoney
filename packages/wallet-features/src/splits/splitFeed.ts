@@ -74,26 +74,6 @@ export interface SplitCancelsSeen {
 
 export const NO_SPLIT_CANCELS: SplitCancelsSeen = { held: [], folding: {} }
 
-function cancelledEntry(record: SplitRecord, going: SplitEntry["going"]): SplitEntry {
-  const owed = record.shares.filter((share) => share.state === "owed")
-  return {
-    kind: "split",
-    id: `split_${record.index}`,
-    ts: record.createdAt,
-    direction: "in",
-    pending: true,
-    index: record.index,
-    note: record.note,
-    amount: {
-      atomic: owed.reduce((sum, share) => sum + share.amountAtomic, 0n),
-      decimals: record.token.decimals,
-    },
-    count: record.shares.length,
-    paidCount: record.shares.length - owed.length,
-    going,
-  }
-}
-
 const sameSeen = (a: SplitCancelsSeen, b: SplitCancelsSeen) =>
   a.held.length === b.held.length &&
   a.held.every((index, i) => b.held[i] === index) &&
@@ -101,36 +81,39 @@ const sameSeen = (a: SplitCancelsSeen, b: SplitCancelsSeen) =>
   Object.entries(a.folding).every(([index, at]) => b.folding[Number(index)] === at)
 
 /**
- * The rows Requests keeps for splits being cancelled, which their share requests no longer list:
- * dimmed while the cancel's Operation runs here, folding for `SPLIT_FOLD_MS` once a view that saw it
- * run sees it sent, and as it was when the cancel failed. `seen` is what the last call returned, the
- * same object while nothing changed, and `now` the time.
+ * `listed` with each split being cancelled shown as its cancel goes: dimmed (`held`) while the
+ * cancel's Operation runs here; once it is sent, folding (`now`) for `SPLIT_FOLD_MS` if a view saw
+ * it run, then out of the list until its share requests close; as it was when the cancel failed.
+ * `seen` is what the last call returned, the same object while nothing changed, and `now` the time.
  */
-export function selectCancellingSplits(
+export function withCancellingSplits(
+  listed: readonly ListedItem[],
   splits: readonly SplitRecord[],
   operations: readonly OperationRecord[],
   seen: SplitCancelsSeen,
   now: number,
-): { entries: SplitEntry[]; seen: SplitCancelsSeen } {
-  const entries: SplitEntry[] = []
+): { listed: ListedItem[]; seen: SplitCancelsSeen } {
   const held: number[] = []
   const folding: Record<number, number> = {}
-  for (const record of splits) {
-    if (!record.cancelled || !record.operationId) continue
-    const op = operations.find((r) => r.operationId === record.operationId)
-    if (!op) continue
-    if (op.state === "local") {
-      held.push(record.index)
-      entries.push(cancelledEntry(record, "held"))
-    } else if (op.state === "failed") {
-      entries.push(cancelledEntry(record, undefined))
-    } else if (seen.held.includes(record.index) || seen.folding[record.index] !== undefined) {
-      const at = seen.folding[record.index] ?? now
+  const shown: ListedItem[] = []
+  for (const item of listed) {
+    const record = item.kind === "split" ? splits.find((r) => r.index === item.index) : undefined
+    const op =
+      record?.cancelled && record.operationId
+        ? operations.find((r) => r.operationId === record.operationId)
+        : undefined
+    if (item.kind !== "split" || !record || !op || op.state === "failed") {
+      shown.push(item)
+    } else if (op.state === "local") {
+      held.push(item.index)
+      shown.push({ ...item, going: "held" })
+    } else if (seen.held.includes(item.index) || seen.folding[item.index] !== undefined) {
+      const at = seen.folding[item.index] ?? now
       if (now - at >= SPLIT_FOLD_MS) continue
-      folding[record.index] = at
-      entries.push(cancelledEntry(record, "now"))
+      folding[item.index] = at
+      shown.push({ ...item, going: "now" })
     }
   }
   const next = { held, folding }
-  return { entries, seen: sameSeen(seen, next) ? seen : next }
+  return { listed: shown, seen: sameSeen(seen, next) ? seen : next }
 }

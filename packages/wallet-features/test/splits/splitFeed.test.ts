@@ -9,7 +9,7 @@ import type {
 import {
   NO_SPLIT_CANCELS,
   SPLIT_FOLD_MS,
-  selectCancellingSplits,
+  withCancellingSplits,
   withSplitEntries,
 } from "../../src/splits/splitFeed"
 
@@ -63,32 +63,36 @@ it("folds a split's unpaid shares into one entry where its first one lists", () 
   expect(listed[3]).not.toHaveProperty("count")
 })
 
-it("dims a split while its cancel publishes, folds it once a view saw it sent, and lists a failed one as it was", () => {
+it("dims a split while its cancel runs, folds it once a view saw it sent, and lists a failed one as it was", () => {
   const cancelled = {
-    index: 3,
-    createdAt: 50,
-    note: "Dinner",
-    token: { decimals: 6 },
-    shares: [
-      { amountAtomic: 4n, state: "owed" },
-      { amountAtomic: 6n, state: "paid" },
-    ],
+    index: 1,
+    shares: [{}, {}],
     cancelled: true,
     operationId: "op",
   } as unknown as SplitRecord
+  const listed = withSplitEntries(
+    [request("a", 9), request("s0", 5, { index: 1, share: 0 })],
+    [cancelled],
+  )
   const op = (state: OperationRecord["state"]) =>
     ({ operationId: "op", state } as unknown as OperationRecord)
-  const held = selectCancellingSplits([cancelled], [op("local")], NO_SPLIT_CANCELS, 0)
-  expect(held.entries).toMatchObject([
-    { id: "split_3", going: "held", amount: { atomic: 4n, decimals: 6 }, count: 2, paidCount: 1 },
+  const going = (r: { listed: ReturnType<typeof withSplitEntries> }) =>
+    r.listed.map((item) => (item.kind === "split" ? `split:${item.going}` : item.id))
+  const held = withCancellingSplits(listed, [cancelled], [op("local")], NO_SPLIT_CANCELS, 0)
+  expect(going(held)).toEqual(["a", "split:held"])
+  const sent = withCancellingSplits(listed, [cancelled], [op("sent")], held.seen, 1000)
+  expect(going(sent)).toEqual(["a", "split:now"])
+  expect(withCancellingSplits(listed, [cancelled], [op("sent")], sent.seen, 1000).seen).toBe(
+    sent.seen,
+  )
+  const after = 1000 + SPLIT_FOLD_MS
+  expect(going(withCancellingSplits(listed, [cancelled], [op("sent")], sent.seen, after))).toEqual([
+    "a",
   ])
-  const sent = selectCancellingSplits([cancelled], [op("sent")], held.seen, 1000)
-  expect(sent.entries.map((e) => e.going)).toEqual(["now"])
-  expect(selectCancellingSplits([cancelled], [op("sent")], sent.seen, 1000).seen).toBe(sent.seen)
   expect(
-    selectCancellingSplits([cancelled], [op("sent")], sent.seen, 1000 + SPLIT_FOLD_MS).entries,
-  ).toEqual([])
-  expect(selectCancellingSplits([cancelled], [op("sent")], NO_SPLIT_CANCELS, 0).entries).toEqual([])
-  const failed = selectCancellingSplits([cancelled], [op("failed")], held.seen, 1000)
-  expect(failed.entries.map((e) => e.going)).toEqual([undefined])
+    going(withCancellingSplits(listed, [cancelled], [op("sent")], NO_SPLIT_CANCELS, 0)),
+  ).toEqual(["a"])
+  expect(going(withCancellingSplits(listed, [cancelled], [op("failed")], held.seen, 1000))).toEqual(
+    ["a", "split:undefined"],
+  )
 })

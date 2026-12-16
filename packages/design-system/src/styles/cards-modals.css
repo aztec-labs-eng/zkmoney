@@ -3625,16 +3625,16 @@
   interpolate-size: allow-keywords;
 }
 .zkm-feed-row--leaving-later {
-  animation: zkm-feed-row-leave 500ms ease-in 2s forwards;
+  animation: zkm-feed-row-leave 350ms ease-in 2s forwards;
 }
 .zkm-feed-row--leaving-now {
-  animation: zkm-feed-row-leave 500ms ease-in forwards;
+  animation: zkm-feed-row-leave 350ms ease-in forwards;
 }
 .zkm-row-group > .zkm-feed-row--leaving-later:first-child + * {
-  animation: zkm-feed-row-divider-leave 500ms ease-in 2s forwards;
+  animation: zkm-feed-row-divider-leave 350ms ease-in 2s forwards;
 }
 .zkm-row-group > .zkm-feed-row--leaving-now:first-child + * {
-  animation: zkm-feed-row-divider-leave 500ms ease-in forwards;
+  animation: zkm-feed-row-divider-leave 350ms ease-in forwards;
 }
 @keyframes zkm-feed-row-leave {
   to {

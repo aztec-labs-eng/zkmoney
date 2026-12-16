@@ -57,9 +57,8 @@ function Requests() {
   const { sent, received, leaving } = selectRequestRows(feed, now)
   // A split's unpaid shares list as one entry, which opens the split.
   const receivedListed = withSplitEntries(received, splits)
-  // A split being cancelled no longer lists its shares: its row stays while the cancel publishes.
-  const cancelling = useCancellingSplits(session, splits)
-  const sentListed = [...withSplitEntries(sent, splits), ...cancelling].sort((a, b) => b.ts - a.ts)
+  // A split being cancelled dims while its cancel publishes, then folds away.
+  const sentListed = useCancellingSplits(session, withSplitEntries(sent, splits), splits)
   const sentCount = sent.length - leaving.size
   const { hydrated } = feed
   const nothing =

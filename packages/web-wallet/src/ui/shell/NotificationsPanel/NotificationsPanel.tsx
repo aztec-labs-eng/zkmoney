@@ -58,6 +58,42 @@ const ICON: Record<string, string> = {
   "ladybug": "bug",
 }
 
+/** The activity feed's glyph for each kind of transaction, so a running one reads as what it is. */
+const SENT = "arrow-right-up-line"
+const RECEIVED = "arrow-left-down-line"
+const DEPOSIT = "arrow-down-line"
+const WITHDRAWAL = "expand-right-line"
+const MOVE = "arrow-left-right-fill"
+
+/** Each operation flow's activity glyph; a flow not listed keeps its own icon. */
+const FLOW_GLYPH: Record<string, string> = {
+  "send": SENT,
+  "withdraw": WITHDRAWAL,
+  "old-version-withdraw": WITHDRAWAL,
+  "paylink-claim-l1": WITHDRAWAL,
+  "deposit-refund": WITHDRAWAL,
+  "savings": MOVE,
+  "backup-move": MOVE,
+  "paylink-claim": RECEIVED,
+  "paylink-reclaim": RECEIVED,
+  "deposit": DEPOSIT,
+  "migration": DEPOSIT,
+  "migration-arrival": DEPOSIT,
+}
+
+/** An entry's glyph: a transaction's arrow becomes its kind's activity glyph. */
+function entryGlyph(entry: NotificationEntry): string {
+  const icon = ICON[entry.icon] ?? "bell"
+  if (icon !== "send" && icon !== "receive") return icon
+  const { about } = entry
+  if (about.kind === "operation") return FLOW_GLYPH[about.record.flow] ?? icon
+  if (about.kind === "oldVersionWithdrawal") return WITHDRAWAL
+  if (about.kind === "receive") return RECEIVED
+  if (about.kind === "bridgeInEnded") return DEPOSIT
+  if (about.kind === "paymentBridgeEnded") return SENT
+  return icon
+}
+
 /** What opening an entry does; null when it has nothing to open here. */
 export type EntryOpener = (entry: NotificationEntry) => (() => void) | null
 
@@ -199,7 +235,7 @@ function EntryRow({
   const landing = notificationLanding(entry, assets)
   return (
     <NotificationRow
-      icon={ICON[entry.icon] ?? "bell"}
+      icon={entryGlyph(entry)}
       avatar={
         share && (
           <GradientInitialAvatar
@@ -248,7 +284,7 @@ function OperationRow({ operation }: { operation: OperationRecord }) {
   const sent = operation.state === "sent"
   return (
     <NotificationRow
-      icon={ICON[flow.icon] ?? "bell"}
+      icon={FLOW_GLYPH[operation.flow] ?? ICON[flow.icon] ?? "bell"}
       title={sent ? copy.panel.confirming : flow.live}
       description={
         stage && stage !== flow.live && operation.summary
