@@ -624,7 +624,8 @@
 
 @media (min-width: 900px) {
   .section.receive {
-    padding-bottom: clamp(120px, 12.5vw, 180px);
+    padding-top: 120px;
+    padding-bottom: 180px;
   }
 
   .receive__inner {
@@ -638,7 +639,7 @@
 
   .receive__copy {
     grid-area: copy;
-    padding-top: 48px;
+    padding-top: 24px;
   }
 
   .receive .receive__title {
