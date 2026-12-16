@@ -29,14 +29,14 @@ type ContactReads = { all(): Promise<readonly Contact[]> }
  * Contact lookup, auto-add, and promotion for transfer attribution. The lookup names only a contact
  * whose tag the Registry vouched for at that address: a scanned code's unconfirmed tag never labels
  * a transfer the scanner files. `registerL2` adds a verified counterparty (tag registry-resolved
- * and proven against the on-chain event) via the idempotent `addOrMergeContact`, skipping tags or
+ * and proven against the on-chain event) via the idempotent `mergeContact`, skipping tags or
  * names that collide with a `pending-handshake` row so a transfer never finishes a handshake the
  * user is still waiting on. Receives save the row as `autoAdded` so an incoming transfer does not
  * let a stranger bypass the request filter; sends pass `approve: true` to save a full contact.
- * `approveL2` promotes an existing `autoAdded` row by address via `approveAutoAdded`.
+ * `approveL2` promotes an existing `autoAdded` row by address via `approveContact`.
  */
 export function createContactsByL2(
-  contacts: ContactReads & Pick<Contacts, "addOrMergeContact" | "approveAutoAdded">,
+  contacts: ContactReads & Pick<Contacts, "mergeContact" | "approveContact">,
 ): ContactsByL2 {
   const normalizeName = (name: string) => name.trim().replace(/\s+/g, "").toLowerCase()
   return {
@@ -73,7 +73,7 @@ export function createContactsByL2(
       )
       if (collidesWithPending) return
 
-      await contacts.addOrMergeContact({
+      await contacts.mergeContact({
         name: tag,
         address: l2Address,
         addressKind: "aztec-l2",
@@ -83,7 +83,7 @@ export function createContactsByL2(
       })
     },
     async approveL2(l2Address: string): Promise<void> {
-      await contacts.approveAutoAdded(l2Address)
+      await contacts.approveContact(l2Address)
     },
   }
 }

@@ -306,7 +306,7 @@ const withoutAutoAdded = <C extends Contact>(entry: C): C => {
 }
 
 /**
- * Loose collision check for the idempotent `addOrMergeContact` path: two
+ * Loose collision check for the idempotent `mergeContact` path: two
  * entries "are the same contact" if they match by address-identity OR share a
  * `tag` OR share a normalized display name. Unlike `sameAddressIdentity` (which
  * keys strictly on the address), this also folds tag/name collisions into a
@@ -786,7 +786,7 @@ function absorbDeletedL1Collisions(
  * address. An entry without `autoAdded` approves an `autoAdded` row with the same address and tag;
  * a row with another tag stays as it is.
  */
-export function addOrMergeContact(
+export function mergeContact(
   book: readonly StoredContact[],
   entry: Contact,
   id: () => string,
@@ -812,7 +812,7 @@ export function addOrMergeContact(
 }
 
 /** Makes the wallet-added L2 row at `l2Address` a full contact. Undefined when there is none. */
-export function approveAutoAdded(
+export function approveContact(
   book: readonly StoredContact[],
   l2Address: string,
 ): Changed<Contact | undefined> {
@@ -831,7 +831,7 @@ export function approveAutoAdded(
  * Makes every wallet-added L2 row whose address is in `l2Addresses` a full contact. Resolves to
  * how many rows changed.
  */
-export function approveAutoAddedMany(
+export function approveContacts(
   book: readonly StoredContact[],
   l2Addresses: Iterable<string>,
 ): Changed<number> {
@@ -902,10 +902,10 @@ export interface Contacts {
     name: string,
   ): Promise<boolean>
   updateL1WalletContact(input: UpdateL1WalletContactInput): Promise<Contact>
-  addOrMergeContact(entry: Contact): Promise<Contact>
-  approveAutoAdded(l2Address: string): Promise<Contact | undefined>
-  /** {@link approveAutoAddedMany}; with `w`, inside that write, once `ready` settled. */
-  approveAutoAddedMany(l2Addresses: readonly string[], w?: Write): Promise<number>
+  mergeContact(entry: Contact): Promise<Contact>
+  approveContact(l2Address: string): Promise<Contact | undefined>
+  /** {@link approveContacts}; with `w`, inside that write, once `ready` settled. */
+  approveContacts(l2Addresses: readonly string[], w?: Write): Promise<number>
   modifyEntry(entry: Contact, original: ContactIdentity): Promise<void>
   removeEntry(target: ContactIdentity): Promise<void>
 }
@@ -966,10 +966,9 @@ export function createContacts({
       change((book) => nameUnlabeledL1Contact(book, identity, name)),
     updateL1WalletContact: (input) =>
       change((book, at, id) => updateL1WalletContact(book, input, at, id)),
-    addOrMergeContact: (entry) => change((book, _, id) => addOrMergeContact(book, entry, id)),
-    approveAutoAdded: (address) => change((book) => approveAutoAdded(book, address)),
-    approveAutoAddedMany: (addresses, w) =>
-      change((book) => approveAutoAddedMany(book, addresses), w),
+    mergeContact: (entry) => change((book, _, id) => mergeContact(book, entry, id)),
+    approveContact: (address) => change((book) => approveContact(book, address)),
+    approveContacts: (addresses, w) => change((book) => approveContacts(book, addresses), w),
     modifyEntry: (entry, original) => change((book) => modifyEntry(book, entry, original)),
     removeEntry: (target) => change((book) => removeEntry(book, target)),
   }

@@ -128,11 +128,11 @@ function contactStoreFake(entries: Contact[]) {
     addEntry: async (e: Contact) => {
       writes.push(e)
     },
-    addOrMergeContact: async (e: Contact) => {
+    mergeContact: async (e: Contact) => {
       writes.push(e)
       return e
     },
-    approveAutoAdded: async (l2Address: string) => {
+    approveContact: async (l2Address: string) => {
       approved.push(l2Address)
       return undefined
     },

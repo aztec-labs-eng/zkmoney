@@ -38,7 +38,7 @@ export function sentRecipientAddresses(
 
 export interface SentRecipientApprovalDeps {
   db: Database
-  contacts: Pick<Contacts, "ready" | "approveAutoAddedMany">
+  contacts: Pick<Contacts, "ready" | "approveContacts">
   transfers: Pick<Transfers, "all">
   operations: Pick<Operations, "view">
 }
@@ -63,7 +63,7 @@ export function sentRecipientApprovals(deps: SentRecipientApprovalDeps): Task {
       const addresses = sentRecipientAddresses(savedTransfers, savedOps)
       await deps.db.write(async (w) => {
         if ((await w.get(SENT_RECIPIENT_APPROVALS_KEY)) !== undefined) return
-        if (addresses.length > 0) await deps.contacts.approveAutoAddedMany(addresses, w)
+        if (addresses.length > 0) await deps.contacts.approveContacts(addresses, w)
         w.put(SENT_RECIPIENT_APPROVALS_KEY, "1")
       })
     },
