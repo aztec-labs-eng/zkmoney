@@ -152,6 +152,7 @@
 }
 
 .receive__scene {
+  position: relative;
   grid-area: 1 / 1;
   min-width: 0;
 }
@@ -728,5 +729,274 @@
   .receive__bar::after,
   .receive__head {
     transition: none;
+  }
+}
+
+/* The three scenes, driven by receive.ts: the pay page is scanned and brings in money, the split
+   bill fills row by row, and the request link is paid along its route. */
+.receive__scan {
+  position: absolute;
+  inset: -10px;
+  opacity: 0;
+  transform: scale(1.12);
+  transition: opacity 0.3s ease, transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+  pointer-events: none;
+}
+
+.receive__scan.is-on {
+  opacity: 1;
+  transform: none;
+}
+
+.receive__scan i {
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  border: 3px solid var(--accent);
+}
+
+.receive__scan i:nth-child(1) {
+  top: 0;
+  left: 0;
+  border-right: 0;
+  border-bottom: 0;
+  border-top-left-radius: 12px;
+}
+
+.receive__scan i:nth-child(2) {
+  top: 0;
+  right: 0;
+  border-bottom: 0;
+  border-left: 0;
+  border-top-right-radius: 12px;
+}
+
+.receive__scan i:nth-child(3) {
+  bottom: 0;
+  left: 0;
+  border-top: 0;
+  border-right: 0;
+  border-bottom-left-radius: 12px;
+}
+
+.receive__scan i:nth-child(4) {
+  right: 0;
+  bottom: 0;
+  border-top: 0;
+  border-left: 0;
+  border-bottom-right-radius: 12px;
+}
+
+.receive__scan b {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  left: 16px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 12px 2px #5762ea66;
+  opacity: 0;
+}
+
+.receive__scan.is-on b {
+  animation: receive-sweep 1s cubic-bezier(0.45, 0, 0.55, 1) 0.2s both;
+}
+
+@keyframes receive-sweep {
+  0% {
+    opacity: 0;
+    transform: translateY(0);
+  }
+  15% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(140px);
+  }
+}
+
+.receive__pill--js {
+  transition: background-color 0.2s ease, transform 0.2s ease;
+}
+
+.receive__pill--js.is-press {
+  background-color: #e8e8eb;
+  transform: scale(0.97);
+}
+
+.receive__pill svg.receive__pill-check {
+  display: none;
+  flex-shrink: 0;
+  fill: var(--positive);
+}
+
+.receive__pill.is-done .receive__pill-copy {
+  display: none;
+}
+
+.receive__pill.is-done .receive__pill-check {
+  display: block;
+}
+
+.receive--motion .receive__toast--js {
+  opacity: 0;
+  transform: translateY(12px) scale(0.94);
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.receive--motion .receive__toast--js.is-in {
+  opacity: 1;
+  transform: none;
+  transition: opacity 0.35s ease, transform 0.55s cubic-bezier(0.2, 0.9, 0.25, 1.15);
+}
+
+.receive__split--js {
+  position: relative;
+}
+
+.receive--motion .receive__fill.receive__fill--js {
+  transition: width 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.receive__share--js {
+  transition: color 0.3s ease;
+}
+
+.receive__share--js.is-unpaid {
+  color: var(--faint);
+}
+
+.receive__status--due svg {
+  display: none;
+}
+
+.receive__status--js {
+  transition: background-color 0.25s ease, border-color 0.25s ease,
+    transform 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.4);
+}
+
+.receive__status--js svg {
+  transition: opacity 0.25s ease, transform 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.4);
+}
+
+.receive__status--js.is-waiting {
+  border: 1.5px dashed var(--faint);
+  background: none;
+}
+
+.receive__status--js.is-waiting svg {
+  opacity: 0;
+  transform: scale(0.4);
+}
+
+.receive__count.is-complete {
+  color: var(--positive);
+}
+
+.receive__plus {
+  position: absolute;
+  z-index: 2;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--positive);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.receive__route {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.receive__route path {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.receive__route-line {
+  stroke: var(--faint);
+  stroke-dasharray: 1 8;
+}
+
+.receive__route-trail {
+  stroke: var(--accent);
+}
+
+.receive__coin {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 6px 14px #5762ea59;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 28px;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.receive__coin.is-on {
+  opacity: 1;
+}
+
+.receive__chip--js {
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+.receive__chip--js.is-wait {
+  background: var(--surface);
+  color: var(--muted);
+}
+
+/* Autoplay: the selected use's bar fills for its scene, then the next scene starts. */
+.receive__use.is-auto .receive__bar::after {
+  animation: receive-fill var(--receive-d) linear;
+}
+
+.receive.is-paused .receive__use.is-auto .receive__bar::after {
+  animation-play-state: paused;
+}
+
+@keyframes receive-fill {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .receive__scan,
+  .receive__scan.is-on {
+    transition: none;
+  }
+
+  .receive__scan.is-on b {
+    animation: none;
+  }
+
+  .receive__use.is-auto .receive__bar::after {
+    animation: none;
   }
 }

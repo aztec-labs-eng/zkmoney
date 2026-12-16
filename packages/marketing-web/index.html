@@ -451,16 +451,16 @@
                   <div class="send__card-head">
                     <span class="send__eyebrow">{{send.card.eyebrow}}</span>
                     <span class="send__muted">{{send.card.sending}}</span>
-                    <span class="send__amount">{{send.card.amount}}<span class="send__cents">{{send.card.cents}}</span></span>
-                    <span class="send__muted">{{send.card.note}}</span>
+                    <span class="send__amount" data-send-amount>{{send.card.amount}}<span class="send__cents">{{send.card.cents}}</span></span>
+                    <span class="send__muted" data-send-note>{{send.card.note}}</span>
                   </div>
-                  <span class="send__pill send__pop" style="--d: 150ms">
+                  <span class="send__pill send__pop" style="--d: 150ms" data-send-pill>
                     <svg viewBox="0 0 256 256" width="16" height="16" class="send__pill-link"><path d="M137.54,186.36a8,8,0,0,1,0,11.31l-9.94,10A56,56,0,0,1,48.38,128.4L72.5,104.28A56,56,0,0,1,149.31,102a8,8,0,1,1-10.64,12,40,40,0,0,0-54.85,1.63L59.7,139.72a40,40,0,0,0,56.58,56.58l9.94-9.94A8,8,0,0,1,137.54,186.36Zm70.08-138a56.08,56.08,0,0,0-79.22,0l-9.94,9.95a8,8,0,0,0,11.32,11.31l9.94-9.94a40,40,0,0,1,56.58,56.58L172.18,140.4A40,40,0,0,1,117.33,142,8,8,0,1,0,106.69,154a56,56,0,0,0,76.81-2.26l24.12-24.12A56.08,56.08,0,0,0,207.62,48.38Z" /></svg>
-                    <span class="send__pill-text">{{send.card.link}}</span>
+                    <span class="send__pill-text" data-send-link>{{send.card.link}}</span>
                     <svg viewBox="0 0 256 256" width="16" height="16" class="send__pill-copy"><path d="M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H168a8,8,0,0,0,8-8V176h40a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32ZM160,208H48V96H160Zm48-48H176V88a8,8,0,0,0-8-8H96V48H208Z" /></svg>
                   </span>
                   <span class="send__actions send__pop" style="--d: 300ms">
-                    <span class="send__action send__action--primary">{{send.card.share}}</span>
+                    <span class="send__action send__action--primary" data-send-share>{{send.card.share}}</span>
                     <span class="send__action">{{send.card.copy}}</span>
                   </span>
                 </div>
@@ -472,10 +472,10 @@
                     <span class="send__contact-name">{{send.card.contact}}</span>
                     <span class="send__time">{{send.card.now}}</span>
                   </span>
-                  <span class="send__bubble send__pop" style="--d: 200ms">{{send.card.message}}</span>
-                  <span class="send__bubble send__bubble--link send__pop" style="--d: 650ms">
+                  <span class="send__bubble send__pop" style="--d: 200ms" data-send-message>{{send.card.message}}</span>
+                  <span class="send__bubble send__bubble--link send__pop" style="--d: 650ms" data-send-link-message>
                     <span class="send__url">{{send.card.link}}</span>
-                    <span class="send__preview">
+                    <span class="send__preview" data-send-preview>
                       <img src="/home/app-icon.webp" alt="" aria-hidden="true" width="44" height="44" loading="lazy" />
                       <span class="send__preview-text">
                         <span class="send__preview-title">{{send.card.preview}}</span>
@@ -483,7 +483,7 @@
                       </span>
                     </span>
                   </span>
-                  <span class="send__bubble send__bubble--mine send__pop" style="--d: 1500ms">{{send.card.reply}}</span>
+                  <span class="send__bubble send__bubble--mine send__pop" style="--d: 1500ms" data-send-reply>{{send.card.reply}}</span>
                 </div>
               </div>
               <div class="send__state" id="send-state-claim" data-send-state>
@@ -495,7 +495,7 @@
                   </div>
                   <span class="send__choose">
                     <span class="send__choose-label">{{send.card.choose}}</span>
-                    <span class="send__option send__option--on">
+                    <span class="send__option send__option--on" data-send-option-zk>
                       <span class="send__option-icon">
                         <svg viewBox="0 0 256 256" width="18" height="18"><path d="M216,64H56a8,8,0,0,1,0-16H192a8,8,0,0,0,0-16H56A24,24,0,0,0,32,56V184a24,24,0,0,0,24,24H216a16,16,0,0,0,16-16V80A16,16,0,0,0,216,64Zm0,128H56a8,8,0,0,1-8-8V78.63A23.84,23.84,0,0,0,56,80H216Zm-48-60a12,12,0,1,1,12,12A12,12,0,0,1,168,132Z" /></svg>
                       </span>
@@ -516,7 +516,10 @@
                       <span class="send__radio"></span>
                     </span>
                   </span>
-                  <span class="send__action send__action--primary send__action--wide">{{send.card.receive}}</span>
+                  <span class="send__action send__action--primary send__action--wide" data-send-receive>
+                    <svg class="send__ok" viewBox="0 0 256 256" width="18" height="18" aria-hidden="true"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z" fill="currentColor" /></svg>
+                    <span data-send-receive-label>{{send.card.receive}}</span>
+                  </span>
                 </div>
               </div>
             </div>
@@ -593,15 +596,17 @@
                     <span class="receive__qr-badge">
                       <img src="/home/app-icon.webp" alt="" aria-hidden="true" width="44" height="44" loading="lazy" />
                     </span>
+                    <span class="receive__scan" aria-hidden="true"><i></i><i></i><i></i><i></i><b></b></span>
                   </div>
                   <span class="receive__tag">{{receive.friends.tag}}<span class="receive__tag-host">{{receive.friends.host}}</span></span>
-                  <span class="receive__pill">
+                  <span class="receive__pill" data-receive-pill>
                     <svg viewBox="0 0 256 256" width="16" height="16" class="receive__pill-link"><path d="M240,88.23a54.43,54.43,0,0,1-16,37L189.25,160a54.27,54.27,0,0,1-38.63,16h-.05A54.63,54.63,0,0,1,96,119.84a8,8,0,0,1,16,.45A38.62,38.62,0,0,0,150.58,160h0a38.39,38.39,0,0,0,27.31-11.31l34.75-34.75a38.63,38.63,0,0,0-54.63-54.63l-11,11A8,8,0,0,1,135.7,59l11-11A54.65,54.65,0,0,1,224,48,54.86,54.86,0,0,1,240,88.23ZM109,185.66l-11,11A38.41,38.41,0,0,1,70.6,208h0a38.63,38.63,0,0,1-27.29-65.94L78,107.31A38.63,38.63,0,0,1,144,135.71a8,8,0,0,0,16,.45A54.86,54.86,0,0,0,144,96a54.65,54.65,0,0,0-77.27,0L32,130.75A54.62,54.62,0,0,0,70.56,224h0a54.28,54.28,0,0,0,38.64-16l11-11A8,8,0,0,0,109,185.66Z" /></svg>
                     <span class="receive__pill-text">{{receive.friends.link}}</span>
                     <svg viewBox="0 0 256 256" width="16" height="16" class="receive__pill-copy"><path d="M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H168a8,8,0,0,0,8-8V176h40a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32ZM160,208H48V96H160Zm48-48H176V88a8,8,0,0,0-8-8H96V48H208Z" /></svg>
+                    <svg viewBox="0 0 256 256" width="16" height="16" class="receive__pill-check" aria-hidden="true"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z" /></svg>
                   </span>
                 </div>
-                <div class="receive__toast receive__toast--first receive__pop" style="--d: 500ms">
+                <div class="receive__toast receive__toast--first receive__pop" style="--d: 500ms" data-receive-toast-first>
                   <span class="receive__toast-icon">
                     <svg viewBox="0 0 256 256" width="20" height="20"><path d="M197.66,69.66,83.31,184H168a8,8,0,0,1,0,16H64a8,8,0,0,1-8-8V88a8,8,0,0,1,16,0v84.69L186.34,58.34a8,8,0,0,1,11.32,11.32Z" /></svg>
                   </span>
@@ -610,7 +615,7 @@
                     <span class="receive__toast-note">{{receive.friends.firstNote}}</span>
                   </span>
                 </div>
-                <div class="receive__toast receive__toast--second receive__pop" style="--d: 1300ms">
+                <div class="receive__toast receive__toast--second receive__pop" style="--d: 1300ms" data-receive-toast-second>
                   <span class="receive__toast-icon">
                     <svg viewBox="0 0 256 256" width="20" height="20"><path d="M197.66,69.66,83.31,184H168a8,8,0,0,1,0,16H64a8,8,0,0,1-8-8V88a8,8,0,0,1,16,0v84.69L186.34,58.34a8,8,0,0,1,11.32,11.32Z" /></svg>
                   </span>
@@ -623,7 +628,7 @@
             </div>
             <div class="receive__scene receive__scene--split" id="receive-scene-split" data-receive-scene>
               <div class="receive__art" aria-hidden="true">
-                <div class="receive__card receive__split">
+                <div class="receive__card receive__split" data-receive-split>
                   <div class="receive__card-head">
                     <span class="receive__eyebrow">{{receive.split.eyebrow}}</span>
                     <span class="receive__card-title">{{receive.split.name}}</span>
@@ -631,12 +636,12 @@
                   </div>
                   <div class="receive__progress">
                     <span class="receive__progress-row">
-                      <span class="receive__count">{{receive.split.count}}</span>
-                      <span class="receive__sum">{{receive.split.sum}}</span>
+                      <span class="receive__count" data-receive-count>{{receive.split.count}}</span>
+                      <span class="receive__sum" data-receive-sum>{{receive.split.sum}}</span>
                     </span>
-                    <span class="receive__meter"><span class="receive__fill"></span></span>
+                    <span class="receive__meter"><span class="receive__fill" data-receive-fill></span></span>
                   </div>
-                  <div class="receive__people">
+                  <div class="receive__people" data-receive-people>
                     <div class="receive__person">
                       <span class="receive__avatar">{{receive.split.you.initial}}</span>
                       <span class="receive__who">
@@ -671,15 +676,16 @@
                         <span class="receive__who-note">{{receive.split.ben.note}}</span>
                       </span>
                       <span class="receive__share receive__share--due">{{receive.split.share}}</span>
-                      <span class="receive__status receive__status--due"></span>
+                      <span class="receive__status receive__status--due"><svg viewBox="0 0 256 256" width="13" height="13"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z" /></svg></span>
                     </div>
                   </div>
                 </div>
               </div>
             </div>
             <div class="receive__scene receive__scene--work" id="receive-scene-work" data-receive-scene>
+              <svg class="receive__route" viewBox="0 0 640 640" aria-hidden="true"><path class="receive__route-line" /><path class="receive__route-trail" /></svg>
               <div class="receive__art" aria-hidden="true">
-                <div class="receive__toast receive__wallet">
+                <div class="receive__toast receive__wallet" data-receive-wallet>
                   <span class="receive__toast-icon receive__toast-icon--wallet">
                     <svg viewBox="0 0 256 256" width="20" height="20"><path d="M216,64H56a8,8,0,0,1,0-16H192a8,8,0,0,0,0-16H56A24,24,0,0,0,32,56V184a24,24,0,0,0,24,24H216a16,16,0,0,0,16-16V80A16,16,0,0,0,216,64Zm0,128H56a8,8,0,0,1-8-8V78.63A23.84,23.84,0,0,0,56,80H216Zm-48-60a12,12,0,1,1,12,12A12,12,0,0,1,168,132Z" /></svg>
                   </span>
@@ -688,7 +694,7 @@
                     <span class="receive__toast-note">{{receive.work.walletLabel}}</span>
                   </span>
                 </div>
-                <div class="receive__card receive__request">
+                <div class="receive__card receive__request" data-receive-request>
                   <div class="receive__card-head">
                     <span class="receive__eyebrow">{{receive.work.eyebrow}}</span>
                     <span class="receive__card-title">{{receive.work.name}}</span>
@@ -703,10 +709,10 @@
                       <span class="receive__request-label">{{receive.work.address}}</span>
                       <span class="receive__who-note">{{receive.work.addressValue}}</span>
                     </span>
-                    <span class="receive__chip receive__pop" style="--d: 600ms">{{receive.work.status}}</span>
+                    <span class="receive__chip receive__pop" style="--d: 600ms" data-receive-status>{{receive.work.status}}</span>
                   </span>
                 </div>
-                <div class="receive__toast receive__toast--paid receive__pop" style="--d: 1100ms">
+                <div class="receive__toast receive__toast--paid receive__pop" style="--d: 1100ms" data-receive-paid-toast>
                   <span class="receive__toast-icon">
                     <svg viewBox="0 0 256 256" width="20" height="20"><path d="M197.66,69.66,83.31,184H168a8,8,0,0,1,0,16H64a8,8,0,0,1-8-8V88a8,8,0,0,1,16,0v84.69L186.34,58.34a8,8,0,0,1,11.32,11.32Z" /></svg>
                   </span>
@@ -716,6 +722,7 @@
                   </span>
                 </div>
               </div>
+              <span class="receive__coin" aria-hidden="true">$</span>
             </div>
           </div>
         </div>

@@ -528,3 +528,139 @@
     transition: none;
   }
 }
+
+/* The paylink demo, driven by send.ts: the amount counts up, the note types, the link is created,
+   shared in a chat and claimed. */
+.send--motion .send__pill--js {
+  opacity: 0;
+  transform: scale(0.96);
+  transition: opacity 0.3s ease, transform 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.2),
+    box-shadow 0.3s ease;
+}
+
+.send--motion .send__pill--js.is-in {
+  opacity: 1;
+  transform: none;
+}
+
+.send__pill.is-new {
+  box-shadow: 0 0 0 3px #5762ea40;
+}
+
+.send--motion .send__chat--js {
+  opacity: 0;
+  transform: translateY(10px) scale(0.96);
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.send--motion .send__chat--js.is-in {
+  opacity: 1;
+  transform: none;
+  transition: opacity 0.35s ease, transform 0.55s cubic-bezier(0.2, 0.9, 0.25, 1.15);
+}
+
+.send__pressable {
+  transition: transform 0.2s ease, filter 0.2s ease;
+}
+
+.send__pressable.is-press {
+  transform: scale(0.96);
+  filter: brightness(1.06);
+}
+
+.send__tap {
+  position: absolute;
+  z-index: 4;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #1d1e2124;
+  box-shadow: 0 0 0 2px #ffffffb3;
+  pointer-events: none;
+}
+
+.send--motion .send__option--on.send__option--js {
+  transition: border-color 0.3s ease, box-shadow 0.3s ease;
+}
+
+.send--motion .send__option--on.send__option--js .send__radio {
+  transition: border-color 0.3s ease, border-width 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.3);
+}
+
+.send--motion .send__option.is-off {
+  border-color: var(--send-rule);
+  box-shadow: none;
+}
+
+.send--motion .send__option.is-off .send__option-icon {
+  background-image: none;
+  background-color: var(--line);
+  fill: var(--muted);
+}
+
+.send--motion .send__option.is-off .send__radio {
+  border: 1.5px solid var(--faint);
+}
+
+.send__ok {
+  display: none;
+  flex-shrink: 0;
+}
+
+.send__action {
+  gap: 8px;
+}
+
+.send__action.is-done {
+  background-image: none;
+  background-color: var(--positive);
+}
+
+.send__action.is-done .send__ok {
+  display: block;
+  animation: send-ok 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.4);
+}
+
+@keyframes send-ok {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Autoplay: the selected step's bar fills for its beat, then the next step starts. */
+.send__step.is-done .send__bar::after {
+  background: var(--faint);
+  transform: scaleX(1);
+}
+
+.send__step.is-auto .send__bar::after {
+  animation: send-fill var(--send-d) linear;
+}
+
+.send.is-paused .send__step.is-auto .send__bar::after {
+  animation-play-state: paused;
+}
+
+@keyframes send-fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .send__step.is-auto .send__bar::after {
+    animation: none;
+  }
+
+  .send__action.is-done .send__ok {
+    animation: none;
+  }
+}
