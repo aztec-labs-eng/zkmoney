@@ -11,6 +11,7 @@ export default {
     unchecked: "Could not check",
     retry: "Retry",
   },
+  // Proposed copy, pending review: the account renamed from Invest.
   wrapped: "{coin} sent to this address shows in Investments as {symbol}, less the network fee.",
   direct: "{coin} sent to this address shows in Investments, less the network fee.",
   capacityZero:

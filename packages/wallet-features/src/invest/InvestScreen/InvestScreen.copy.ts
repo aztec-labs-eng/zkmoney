@@ -1,8 +1,9 @@
 export default {
+  // Proposed copy, pending review: the account renamed from Invest.
   title: "Investments",
+  comingSoon: "Investments are coming soon",
   currency: "USD",
   toggleBalance: "Toggle balance visibility",
-  comingSoon: "Investments are coming soon",
   // Proposed copy, pending review.
   body: "Buy ether, bitcoin and gold, straight from your wallet.",
   unpriced: "Not priced yet",
@@ -16,7 +17,6 @@ export default {
   beta: {
     title: "More coming soon",
     body: "Join the beta mailing list to hear when stocks, commodities and more arrive.",
-    join: "Join the beta",
     marks: "Ether, stocks, commodities and more",
   },
 } as const
