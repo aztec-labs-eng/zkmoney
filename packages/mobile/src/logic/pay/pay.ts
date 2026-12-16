@@ -34,7 +34,7 @@ export interface PayForm {
   address?: string
   /** A withdrawal's fee in base units, which comes out of the amount, once the page quotes it. */
   fee?: string
-  /** What a withdrawal arrives as on Ethereum. DAI when absent. */
+  /** What a withdrawal arrives as: on Ethereum DAI when absent, on another chain its default. */
   coin?: WithdrawCoin
   /** Another chain a withdrawal lands on, and the least that lands there, as its quote names. */
   chainId?: number
@@ -144,8 +144,8 @@ export function arrivalAsk(
   formShown: boolean,
 ): WithdrawArrivalAsk | undefined {
   if (!formShown || request?.method !== "withdraw") return undefined
-  const { address, amount, coin } = request.params
-  return coin && coin !== "DAI" ? { address, amount, coin } : undefined
+  const { address, amount, coin, chainId } = request.params
+  return chainId === undefined && coin && coin !== "DAI" ? { address, amount, coin } : undefined
 }
 
 /** The request the form makes as it stands, or nothing while it cannot be sent. */
@@ -179,7 +179,7 @@ export function payRequest(
             amount: payment.amount,
             address,
             ...(!bridged && coin && coin !== "DAI" && { coin }),
-            ...(bridged && { chainId, lands }),
+            ...(bridged && { chainId, lands, ...(coin && { coin }) }),
           },
         }
       : undefined

@@ -1,9 +1,7 @@
 import { View } from "react-native"
 import { SvgXml } from "react-native-svg"
-import { chainLogos, coinLogos, type ChainName } from "../core/src/logos"
+import { chainLogos, coinLogos } from "../core/src/logos"
 import { Disc } from "./Disc"
-
-export type { ChainName }
 import { themedStyles } from "./theme"
 
 /**
@@ -27,8 +25,8 @@ export function ChainIcon({ chain, size = 24 }: { chain: string; size?: number }
 }
 
 /**
- * A coin's logo, with the logo of the chain it is on as its badge; none without `chain`. A symbol
- * with no logo shows its initial.
+ * A coin's logo, with the logo of the chain it is on as its badge, by the chain's name in any case;
+ * none without `chain`. A symbol with no logo shows its initial.
  */
 export function CoinIcon({
   symbol,
@@ -37,7 +35,7 @@ export function CoinIcon({
 }: {
   symbol: string
   size?: number
-  chain?: ChainName
+  chain?: string
 }) {
   const styles = useStyles()
   const logo = coinLogos[symbol.toUpperCase()]
@@ -50,7 +48,7 @@ export function CoinIcon({
         <Disc letter={symbol.slice(0, 1)} tone="control" size={size} />
       )}
       {chain && (
-        <View style={[styles.badge, { right: -2, bottom: -2, borderRadius: badge }]}>
+        <View style={[styles.badge, { right: -2, bottom: -2 }]}>
           <ChainIcon chain={chain} size={badge} />
         </View>
       )}
@@ -58,7 +56,8 @@ export function CoinIcon({
   )
 }
 
-const useStyles = themedStyles(({ color }) => ({
+// The badge sits on the coin with no ring, as the web wallet's does.
+const useStyles = themedStyles(() => ({
   round: { borderRadius: 999, overflow: "hidden" },
-  badge: { position: "absolute", borderWidth: 2, borderColor: color.sheet },
+  badge: { position: "absolute" },
 }))

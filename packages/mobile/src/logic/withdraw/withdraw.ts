@@ -4,6 +4,7 @@ import type {
   EngineL1Wallet,
   L1WalletName,
   WithdrawCoin,
+  WithdrawNetwork,
 } from "@obsidion/mobile-engine/protocol"
 import { chatLines, type ChatLine } from "../contacts/contacts.ts"
 
@@ -19,6 +20,12 @@ export const withdrawCoin = (
   picked?: WithdrawCoin,
 ): WithdrawCoin | undefined =>
   !offered ? "DAI" : picked && offered.includes(picked) ? picked : offered[0]
+
+/**
+ * The coin a withdrawal lands as on `network`: the one picked while it lands there, else the first.
+ */
+export const networkCoin = ({ coins }: WithdrawNetwork, picked?: WithdrawCoin) =>
+  coins.find((c) => c.symbol === picked) ?? coins[0]
 
 /** `0x7a3F…e21C`, as the Paper design's Send to a wallet address names an address. */
 export const shortAddress = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`

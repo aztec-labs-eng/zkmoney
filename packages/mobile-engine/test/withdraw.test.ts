@@ -358,7 +358,7 @@ const page = (
   reads = etherfi,
 ) => {
   const refreshed: unknown[] = []
-  const asked: { amount: bigint; chainId: number }[] = []
+  const asked: { amount: bigint; chainId: number; token: string }[] = []
   const deps = {
     chain: {
       withdrawalExecutorAt: (address: Address) => ({ read: async () => EXECUTORS[address] }),
@@ -379,7 +379,7 @@ const page = (
             provider: "across",
             l2Token: "0xl2",
             chain: { chainId: BASE, name: "Base" },
-            tokens: [{ symbol: "USDT" }, { symbol: "USDC" }],
+            tokens: [{ symbol: "USDT", label: "USDT0" }, { symbol: "USDC" }],
           },
           {
             provider: "across",
@@ -389,7 +389,7 @@ const page = (
           },
         ],
       }),
-      bridgeOutQuote: (ask: { amount: bigint; chainId: number }) => ({
+      bridgeOutQuote: (ask: { amount: bigint; chainId: number; token: string }) => ({
         read: async () => {
           asked.push(ask)
           return ask.amount && !refreshed.length && sending ? REVIEWED : answer(ask)
@@ -402,12 +402,38 @@ const page = (
 }
 
 describe("a withdrawal to another chain", () => {
-  it("lists the chains with USDC over USDT", async () => {
+  it("lists the chains with their coins, USDC first, under the names they go by there", async () => {
     const { deps } = page(() => ({ quote: { minReceived: 0n } } as never))
     expect(await withdrawNetworks(deps)).toEqual([
-      { chainId: BASE, name: "Base", symbol: "USDC" },
-      { chainId: POLYGON, name: "Polygon", symbol: "USDC" },
+      {
+        chainId: BASE,
+        name: "Base",
+        coins: [
+          { symbol: "USDC", label: "USDC" },
+          { symbol: "USDT", label: "USDT0" },
+        ],
+      },
+      { chainId: POLYGON, name: "Polygon", coins: [{ symbol: "USDC", label: "USDC" }] },
     ])
+  })
+
+  it("prices the coin picked, named as the chain names it", async () => {
+    const { deps, asked } = page(() => ({ quote: { minReceived: 9_500_000n } } as never))
+    const quote = await quoteWithdrawal(deps, {
+      address: ADDRESS,
+      chainId: BASE,
+      amount: "10",
+      coin: "USDT",
+    })
+    expect(asked.map((ask) => ask.token)).toEqual(["USDT"])
+    expect(quote).toMatchObject({ lands: { atomic: "9500000", symbol: "USDT0" } })
+  })
+
+  it("refuses a coin the chain does not land", async () => {
+    const { deps, asked } = page(() => ({ quote: { minReceived: 9_500_000n } } as never))
+    const to = { address: ADDRESS, chainId: POLYGON, amount: "10", coin: "USDT" as const }
+    await expect(quoteWithdrawal(deps, to)).rejects.toMatchObject({ code: "invariant" })
+    expect(asked).toEqual([])
   })
 
   it("prices the amount: the fee is all that does not land", async () => {
@@ -489,7 +515,12 @@ describe("sending a withdrawal to another chain", () => {
   const send = (
     answer: () => BridgeOutAnswer,
     lands?: string,
-    { chainId = BASE, address = ADDRESS, isCash = false } = {},
+    {
+      chainId = BASE,
+      address = ADDRESS,
+      isCash = false,
+      coin,
+    }: { chainId?: number; address?: string; isCash?: boolean; coin?: WithdrawCoin } = {},
   ) => {
     const { deps, refreshed } = page(answer, true)
     const { payments } = bridgedSession(
@@ -510,7 +541,13 @@ describe("sending a withdrawal to another chain", () => {
       },
     )
     const sent = payments.withdraw.run(
-      { amount: "10", address, chainId, ...(lands !== undefined && { lands }) },
+      {
+        amount: "10",
+        address,
+        chainId,
+        ...(coin && { coin }),
+        ...(lands !== undefined && { lands }),
+      },
       () => {},
     )
     return { sent, refreshed }
@@ -533,6 +570,16 @@ describe("sending a withdrawal to another chain", () => {
       () => ({ quote: { minReceived: 9_500_000n } } as never),
       "9500000",
       { chainId: POLYGON, address: CASH, isCash: true },
+    )
+    await expect(sent).rejects.toMatchObject({ code: "invariant" })
+    expect(refreshed).toEqual([])
+  })
+
+  it("refuses a coin the chain does not land before it prices anything", async () => {
+    const { sent, refreshed } = send(
+      () => ({ quote: { minReceived: 9_500_000n } } as never),
+      "9500000",
+      { chainId: POLYGON, coin: "USDT" },
     )
     await expect(sent).rejects.toMatchObject({ code: "invariant" })
     expect(refreshed).toEqual([])

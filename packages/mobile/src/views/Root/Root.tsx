@@ -1151,7 +1151,7 @@ export function Root({
                   engine={engine}
                   l1Wallets={account.contacts?.l1Wallets ?? []}
                   onBack={() => open(bar)}
-                  onSend={(address, network) => pay({ kind: "address", address, network })}
+                  onSend={(address) => pay({ kind: "address", address })}
                   onL1Wallet={(address) => setOver({ kind: "l1Wallet", address })}
                 />
               )}

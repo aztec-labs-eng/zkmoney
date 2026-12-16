@@ -8,6 +8,7 @@ import type {
   EngineReply,
   EngineRequests,
   PaymentRunningStep,
+  WithdrawNetwork,
 } from "@obsidion/mobile-engine/protocol"
 import type {
   EngineClient,
@@ -19,7 +20,7 @@ import type {
 } from "../engineClient/engineClient.ts"
 import type { EnginePayment } from "../payment/payment.ts"
 import { createReports } from "../report/report.ts"
-import { shortAddress } from "../withdraw/withdraw.ts"
+import { networkCoin, shortAddress } from "../withdraw/withdraw.ts"
 import { copy } from "./demo.copy.ts"
 import { demoTag, readDemoScan } from "./demoScan.ts"
 import {
@@ -39,10 +40,24 @@ import {
 } from "./demoState.ts"
 
 /** The chains the demo's withdrawals land on beside Ethereum. */
-const DEMO_NETWORKS = [
-  { chainId: 8453, name: "Base", symbol: "USDC" },
-  { chainId: 42161, name: "Arbitrum", symbol: "USDC" },
-  { chainId: 9745, name: "Plasma", symbol: "USDT" },
+const DEMO_NETWORKS: WithdrawNetwork[] = [
+  {
+    chainId: 8453,
+    name: "Base",
+    coins: [
+      { symbol: "USDC", label: "USDC" },
+      { symbol: "USDT", label: "USDT" },
+    ],
+  },
+  {
+    chainId: 42161,
+    name: "Arbitrum",
+    coins: [
+      { symbol: "USDC", label: "USDC" },
+      { symbol: "USDT", label: "USDT0" },
+    ],
+  },
+  { chainId: 9745, name: "Plasma", coins: [{ symbol: "USDT", label: "USDT0" }] },
 ]
 
 /**
@@ -347,8 +362,9 @@ export function createDemoEngineClient(
     },
     withdrawOpened: async () => null,
     // The demo has sent nowhere before, so every address is a first. Another chain's bridge takes
-    // a flat dollar, and lands the rest in the chain's coin, of six decimals.
-    async quoteWithdrawal({ chainId, amount }) {
+    // a flat dollar, and lands the rest in the coin picked, else the chain's first, of six
+    // decimals.
+    async quoteWithdrawal({ chainId, amount, coin }) {
       if (chainId === undefined) {
         return {
           valid: true,
@@ -358,7 +374,8 @@ export function createDemoEngineClient(
         }
       }
       if (!amount) return { valid: true, firstTime: true }
-      const symbol = DEMO_NETWORKS.find((n) => n.chainId === chainId)?.symbol ?? "USDC"
+      const network = DEMO_NETWORKS.find((n) => n.chainId === chainId)
+      const symbol = (network && networkCoin(network, coin)?.label) ?? "USDC"
       const cents = Math.round(Number(amount) * 100)
       if (cents <= 100) return { valid: true, firstTime: true, minimum: "1010000000000000000" }
       return {

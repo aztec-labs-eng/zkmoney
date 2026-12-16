@@ -332,7 +332,7 @@ export function bridgedSession(
       },
       withdraw: {
         flow: "withdraw",
-        async run({ amount, address, coin = "DAI", chainId, lands }) {
+        async run({ amount, address, coin, chainId, lands }) {
           // viem's getAddress re-checksums a mistyped address rather than refusing it.
           if (!isAddress(address))
             throw new WalletError("invariant", "the address fails its checksum")
@@ -344,18 +344,19 @@ export function bridgedSession(
           const withdrawDeps = { screener: deps.screener, session }
           const record = await reportedWithdrawal(page.platform.telemetry, page.now, async () => {
             if (chainId === undefined) {
-              const swap = await withdrawalSwap(deps.payout, recipient, burn, coin)
+              const arrives = coin ?? "DAI"
+              const swap = await withdrawalSwap(deps.payout, recipient, burn, arrives)
               return submitSponsoredWithdrawal(
                 withdrawDeps,
                 recipient,
                 burn,
                 () => {},
                 undefined,
-                coin,
+                arrives,
                 swap,
               )
             }
-            const { chain, token, ask } = await bridgeAsk(page, chainId, burn)
+            const { chain, token, ask } = await bridgeAsk(page, chainId, burn, coin)
             if ((await deps.payout.etherfi(recipient)) && !etherfiAcceptsChain(chainId, token))
               throw new WalletError(
                 "invariant",

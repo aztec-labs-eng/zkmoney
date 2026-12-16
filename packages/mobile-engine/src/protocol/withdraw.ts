@@ -7,12 +7,27 @@ export interface WithdrawTo {
   chainId?: number
 }
 
-/** A chain beside Ethereum that a withdrawal can land on, and the coin that lands there. */
+/** A chain beside Ethereum that a withdrawal can land on, and the coins that can land there. */
 export interface WithdrawNetwork {
   chainId: number
   name: string
-  /** USDC where Across delivers it there, else USDT. */
-  symbol: string
+  /** USDC first where Across delivers it there, which is the default, then USDT. */
+  coins: WithdrawNetworkCoin[]
+}
+
+/** A coin that lands on another chain, and the name it goes by there, such as USDT0. */
+export interface WithdrawNetworkCoin {
+  symbol: WithdrawCoin
+  /** The symbol where the chain gives the coin no other name. */
+  label: string
+}
+
+/** What `quoteWithdrawal` prices: on another chain, `coin` is one of the network's coins. */
+export type WithdrawQuoteAsk = WithdrawTo & {
+  /** Decimal text in whole tokens. Another chain prices nothing without it. */
+  amount?: string
+  /** The network's default when absent. */
+  coin?: WithdrawCoin
 }
 
 /**
@@ -50,7 +65,7 @@ export type WithdrawQuote =
        * account off its top-up chains).
        */
       unsupported?: true
-      /** On another chain, the least that lands there. */
+      /** On another chain, the least that lands there, named as the network names its coin. */
       lands?: { atomic: string; decimals: number; symbol: string }
       /** On another chain, the amount is too small: the least that clears, in base units. */
       minimum?: string
@@ -73,7 +88,7 @@ export interface WithdrawRequests {
   /** Says the Withdraw page opened, which the page reports as the web's Withdraw page does. */
   withdrawOpened: { params: null; result: null }
   /** Reads the fee, the coins the address takes, and the account's earlier withdrawals. It sends nothing. */
-  quoteWithdrawal: { params: WithdrawTo & { amount?: string }; result: WithdrawQuote }
+  quoteWithdrawal: { params: WithdrawQuoteAsk; result: WithdrawQuote }
   /** Prices what a swapped withdrawal delivers, as the web's withdrawal does. It sends nothing. */
   quoteWithdrawalArrival: { params: WithdrawArrivalAsk; result: WithdrawArrival }
   /** The chains beside Ethereum the account's withdrawals can land on. It sends nothing. */

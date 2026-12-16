@@ -42,6 +42,7 @@ import type {
   WithdrawCoin,
   WithdrawNetwork,
   WithdrawQuote,
+  WithdrawQuoteAsk,
   WithdrawTo,
 } from "../protocol"
 
@@ -112,29 +113,42 @@ export interface WithdrawQuoteDeps {
 
 export type RouteDeps = Pick<WithdrawQuoteDeps, "chain" | "bridge">
 
-/** Each chain beside Ethereum the active deployment lands on, with its coin: USDC, else USDT. */
+/** Each chain beside Ethereum the active deployment lands on, with its coins: USDC first. */
 async function bridgeRoutes({ chain, bridge }: RouteDeps) {
   const { l2Token } = await chain.oxideTuple.read()
   if (!l2Token) return []
-  return (await bridge.bridgeOutRoutes(l2Token).read()).flatMap((route) => {
-    const coin = route.tokens.find((t) => t.symbol === "USDC") ?? route.tokens[0]
-    return coin ? [{ route, token: coin.symbol }] : []
-  })
-}
-
-export async function withdrawNetworks(deps: RouteDeps): Promise<WithdrawNetwork[]> {
-  return (await bridgeRoutes(deps)).map(({ route, token }) => ({
-    chainId: route.chain.chainId,
-    name: route.chain.name,
-    symbol: token,
+  return (await bridge.bridgeOutRoutes(l2Token).read()).map((route) => ({
+    route,
+    coins: route.tokens
+      .map(({ symbol, label }) => ({ symbol, label: label ?? symbol }))
+      .sort((a, b) => Number(b.symbol === "USDC") - Number(a.symbol === "USDC")),
   }))
 }
 
-/** The ask that bridges `amount` to `chainId`; a chain the deployment does not reach refuses. */
-export async function bridgeAsk(deps: RouteDeps, chainId: number, amount: bigint) {
+export async function withdrawNetworks(deps: RouteDeps): Promise<WithdrawNetwork[]> {
+  return (await bridgeRoutes(deps)).map(({ route, coins }) => ({
+    chainId: route.chain.chainId,
+    name: route.chain.name,
+    coins,
+  }))
+}
+
+/**
+ * The ask that bridges `amount` to `chainId` as `coin`, the chain's default when absent. A chain
+ * the deployment does not reach, or a coin it does not land there, refuses.
+ */
+export async function bridgeAsk(
+  deps: RouteDeps,
+  chainId: number,
+  amount: bigint,
+  coin?: WithdrawCoin,
+) {
   const found = (await bridgeRoutes(deps)).find((r) => r.route.chain.chainId === chainId)
   if (!found) throw new WalletError("invariant", `No withdrawal lands on chain ${chainId}`)
-  const { route, token } = found
+  const { route, coins } = found
+  const picked = coin ? coins.find((t) => t.symbol === coin) : coins[0]
+  if (!picked) throw new WalletError("invariant", `No withdrawal lands ${coin} on chain ${chainId}`)
+  const token = picked.symbol
   const ask: BridgeOutAsk = {
     provider: route.provider,
     l2Token: route.l2Token,
@@ -143,7 +157,7 @@ export async function bridgeAsk(deps: RouteDeps, chainId: number, amount: bigint
     amount,
     proverTip: 0n,
   }
-  return { chain: route.chain, token, ask }
+  return { chain: route.chain, token, label: picked.label, ask }
 }
 
 /**
@@ -153,7 +167,7 @@ export async function bridgeAsk(deps: RouteDeps, chainId: number, amount: bigint
  */
 export async function quoteWithdrawal(
   deps: WithdrawQuoteDeps,
-  { address, chainId, amount }: WithdrawTo & { amount?: string },
+  { address, chainId, amount, coin }: WithdrawQuoteAsk,
 ): Promise<WithdrawQuote> {
   if (!isAddress(address)) return { valid: false }
   const firstTime = withdrawalsTo(address.toLowerCase(), deps.withdrawals.get().records) === 0
@@ -170,8 +184,8 @@ export async function quoteWithdrawal(
     return { valid: true, fee, firstTime, coins, ...(cash && { etherfi: true as const }) }
   }
   const atomic = amount ? parseUnits(amount, DEFAULT_DECIMALS) : 0n
-  const [{ token, ask }, cash, plain] = await Promise.all([
-    bridgeAsk(deps, chainId, atomic),
+  const [{ token, label, ask }, cash, plain] = await Promise.all([
+    bridgeAsk(deps, chainId, atomic, coin),
     isEtherfiAddress(etherfi, checksummed),
     amount ? withdrawalExecutor(chain, tuple, "plain") : undefined,
   ])
@@ -200,7 +214,7 @@ export async function quoteWithdrawal(
     firstTime,
     ...(cash && { etherfi: true as const }),
     fee: bridgeFee(atomic, answer.quote, decimals).toString(),
-    lands: { atomic: answer.quote.minReceived.toString(), decimals, symbol: token },
+    lands: { atomic: answer.quote.minReceived.toString(), decimals, symbol: label },
   }
 }
 

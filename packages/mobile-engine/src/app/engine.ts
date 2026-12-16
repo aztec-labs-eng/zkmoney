@@ -65,9 +65,9 @@ import type {
   SignUpStep,
   WithdrawArrival,
   WithdrawArrivalAsk,
+  WithdrawQuoteAsk,
   WithdrawNetwork,
   WithdrawQuote,
-  WithdrawTo,
 } from "../protocol"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
@@ -133,7 +133,7 @@ export interface OpenedAccount extends Payments {
   /** Whether network fees are above what the ClaimFPC pays, read every minute while subscribed. */
   feesTooHigh: ReadonlyStore<QueryState<boolean>>
   /** What a withdrawal to an address costs, the coins it takes, and whether the account sent there before. */
-  quoteWithdrawal(to: WithdrawTo & { amount?: string }): Promise<WithdrawQuote>
+  quoteWithdrawal(to: WithdrawQuoteAsk): Promise<WithdrawQuote>
   /** What a swapped withdrawal delivers now. */
   quoteWithdrawalArrival(ask: WithdrawArrivalAsk): Promise<WithdrawArrival>
   /** The chains beside Ethereum the account's withdrawals land on. */

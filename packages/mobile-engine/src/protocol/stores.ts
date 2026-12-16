@@ -114,8 +114,8 @@ export interface BridgedActions {
    * wallet-features' `submitSponsoredWithdrawal`: burns the amount on L2 for `address`, which
    * oxide's relayer pays on L1, less its fee. A `coin` other than DAI is swapped on release, at
    * a minimum just under the page's quote when the burn is built. To another chain,
-   * `submitBridgeOut`, priced again first: one that lands too much less than `lands`, the reviewed
-   * quote's, refuses. It asks for one signature.
+   * `submitBridgeOut` of `coin`, the chain's default when absent, priced again first: one that
+   * lands too much less than `lands`, the reviewed quote's, refuses. It asks for one signature.
    */
   withdraw: {
     params: Pick<Payment, "amount"> & WithdrawTo & { coin?: WithdrawCoin; lands?: string }
