@@ -5,6 +5,7 @@ import {
   compactFigure,
   dayMove,
   chartPointView,
+  lineFigure,
   priceUsd,
   selectChartView,
   selectMarketView,
@@ -200,5 +201,17 @@ describe("day moves of what is held", () => {
     ["a change still unread", [{ value: WORTH }], [pending], undefined],
   ])("%s", (_, lines, changes, move) => {
     expect(selectDayMove(lines, changes)).toEqual(move)
+  })
+})
+
+describe("lineFigure", () => {
+  it.each([
+    ["hidden", { units: 10n ** 18n, value: 5n }, true, { kind: "hidden" }],
+    ["its worth", { units: 10n ** 18n, value: 5n }, false, { kind: "worth", usd: 5n }],
+    ["nothing worth while none is held", { units: 0n }, false, { kind: "worth", usd: 0n }],
+    ["unpriced while held and not priced", { units: 10n ** 18n }, false, { kind: "unpriced" }],
+    ["nothing while unread", {}, false, undefined],
+  ])("shows %s", (_, line, hidden, expected) => {
+    expect(lineFigure(line, hidden)).toEqual(expected)
   })
 })

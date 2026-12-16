@@ -2,6 +2,7 @@ import {
   depositArrivalSeconds,
   depositSettlesIn,
   isSettledSipaPhase,
+  isUnfundedSipaDeposit,
   type ArrivalGrid,
   type FeedItem,
   type InvestLineFigures,
@@ -52,7 +53,10 @@ export const depositUnits = (
   decimals: number,
 ): bigint => rescale(BigInt(amountAtomic), tokenDecimals ?? decimals, decimals)
 
-/** The deposits still on their way that settle in `asset`; undefined when none is. */
+/**
+ * The deposits still on their way that settle in `asset`; undefined when none is. A deposit waiting
+ * on its owner's recovery, or one whose address was never funded, is not on its way.
+ */
 export function selectArriving(
   records: readonly SipaDeposit[],
   asset: Pick<SpotAsset, "held" | "decimals">,
@@ -60,7 +64,8 @@ export function selectArriving(
   let units = 0n
   let since = Infinity
   for (const record of records) {
-    if (isSettledSipaPhase(record.phase)) continue
+    if (isSettledSipaPhase(record.phase) || record.phase === "recoverable") continue
+    if (isUnfundedSipaDeposit(record)) continue
     if (!same(depositSettlesIn(record), asset.held.underlying)) continue
     units += depositUnits(record, asset.decimals)
     since = Math.min(since, record.startTime)
@@ -105,21 +110,15 @@ export interface AssetPage {
    * shows why. `none` leaves it out.
    */
   withdraw: "on" | "off" | "none"
-  /** Buy shows while the asset trades and is listed. */
-  buy: boolean
-  /** Sell shows while the asset trades and some is held. */
-  sell: boolean
   /** A deposit on its way: when it arrives, ms epoch, or undefined to say only that it is coming. */
   arriving: { at: number | undefined } | undefined
 }
 
 /**
  * The holding card of an asset `line`'s page, from what is arriving, the day's change and the clock.
- * `tradable`: the session quotes trades and the profile names one for the asset.
  */
 export function selectAssetPage({
   line,
-  tradable,
   hidden,
   arriving,
   change,
@@ -127,7 +126,6 @@ export function selectAssetPage({
   now,
 }: {
   line: Pick<InvestLineFigures, "units" | "value" | "delisted">
-  tradable: boolean
   hidden: boolean
   arriving: AssetArriving | undefined
   change: QueryState<number> | undefined
@@ -147,8 +145,6 @@ export function selectAssetPage({
         ? worthMove(value, change.value)
         : undefined,
     withdraw: held ? "on" : waiting ? "off" : "none",
-    buy: tradable && !line.delisted,
-    sell: tradable && held,
     arriving: arriving && { at: arrivalAhead(grid, arriving.since, now) },
   }
 }

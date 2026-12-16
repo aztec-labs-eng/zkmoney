@@ -24,7 +24,10 @@ export interface NotificationRowProps {
   onOpen?: () => void
   /** Ends an openable row with a chevron, for one that opens a page, such as where money landed. */
   chevron?: boolean
-  /** Ends a finished row that opens no page with a small check, in the chevron's place. */
+  /**
+   * A finished row with no chevron: a small check takes the chevron's place. It may still open a
+   * detail.
+   */
   done?: boolean
   /** Clears the notification; the button shows over the status dot while the pointer is on it. */
   onDismiss?: () => void

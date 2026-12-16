@@ -1,8 +1,8 @@
 /**
- * A bell's flow: its toasts, one at a time on the page clock and none while held, the read marks a closing panel
- * leaves, and the list's commands. A panel closed by opening one of its entries marks only that
- * one read, so the bell keeps its dot while others are new. A bell for a page that is not the wallet reads its scope from
- * the latest render, and lists again when the scope's key changes.
+ * A bell's flow: its toasts, one at a time on the page clock and none while held, the read marks a
+ * closing panel leaves, and the list's commands. A panel closed by opening one of its entries marks
+ * only that one read, so the bell keeps its dot while others are new. A bell for a page that is not
+ * the wallet reads its scope from the latest render, and lists again when the scope's key changes.
  */
 import {
   bestEffort,
@@ -84,10 +84,9 @@ export function openBellFlow({ session, open, clock }: BellDeps, latest: () => B
     queue: [],
     open: open.get(),
     held: latest().held,
+    openedEntry: false,
   })
   const dispatch = (event: ToastsEvent) => state.set(toastsTransition(state.get(), event))
-  /** An entry was opened from the open panel: the close that follows leaves the rest unread. */
-  let openedFromPanel = false
   const list = () => selectBellList(bell.get(), latest().scope)
   const relist = () => {
     const { entries, state: rows, stamped } = list()
@@ -132,7 +131,7 @@ export function openBellFlow({ session, open, clock }: BellDeps, latest: () => B
     dismiss,
     /** Opening an entry marks it read; it stays listed until cleared. */
     opened(entry: NotificationEntry) {
-      if (open.get()) openedFromPanel = true
+      dispatch({ type: "entryOpened" })
       const operationId = operationIdOf(entry.id)
       if (operationId) read(operationId)
       else void bestEffort("unknown", notifications.markRead([entry.id]))
@@ -171,8 +170,7 @@ export function openBellFlow({ session, open, clock }: BellDeps, latest: () => B
         operations.view.subscribe(relist),
         // Every other close, from the bell, the panel or the shell, marks what the list showed read.
         open.subscribe(() => {
-          if (wasOpen && !open.get() && !openedFromPanel) markAllRead()
-          if (!open.get()) openedFromPanel = false
+          if (wasOpen && !open.get() && !state.get().openedEntry) markAllRead()
           wasOpen = open.get()
           relist()
         }),

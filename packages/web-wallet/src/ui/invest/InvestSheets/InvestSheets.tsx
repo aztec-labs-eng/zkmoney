@@ -7,6 +7,7 @@ import { useInvest } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import { investDepositCoin } from "@obsidion/wallet-features/flows/deposit/investDeposit"
 import type { TradeSide } from "@obsidion/wallet-features/flows/invest/investTrade"
+import { selectInvestActions } from "@obsidion/wallet-features/flows/invest/investActions"
 import { useSession } from "../../../session/session"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { InvestDepositSheet } from "../../deposit/InvestDepositSheet/InvestDepositSheet"
@@ -24,9 +25,8 @@ export interface InvestSheetsState {
 }
 
 /**
- * An investing asset's Buy, Sell, Deposit and Withdraw, behind the action guard: each is unset
- * while the asset takes none, as a delisted asset takes no deposit or buy and one not held no
- * withdrawal or sale. Buy and Sell need a trade the profile names and a quote to price it.
+ * An investing asset's Buy, Sell, Deposit and Withdraw, behind the action guard, as
+ * `selectInvestActions` decides them: each is unset while the asset takes none.
  */
 export function useInvestActions(openMigrationDialog: () => void) {
   const navigate = useNavigate()
@@ -36,25 +36,25 @@ export function useInvestActions(openMigrationDialog: () => void) {
   const guard = useScreenFlow({ state, page, openMigrationDialog }, openActionGuard).press
   const tokens = useDepositTokens(session)
   const [sheets, setSheets] = useState<InvestSheetsState>({})
-  // An account still claiming its name, or one that owes its registration, deposits on the page
-  // that carries that step.
-  const settled = state.named && !state.claimPending && !state.depositOwed
+  const quotes = !!session.investTradeQuote
   return {
-    /** Whether the session quotes trades of `line`'s asset. */
-    tradable: (line: InvestLineFigures) => !!session.investTradeQuote && !!line.asset.trade,
-    trade: (line: InvestLineFigures, side: TradeSide) => () =>
-      guard("trade", () => setSheets({ trading: { asset: line.asset.id, side } })),
+    trade: (line: InvestLineFigures, side: TradeSide) =>
+      selectInvestActions(line, tokens, state, quotes)[side]
+        ? () => guard("trade", () => setSheets({ trading: { asset: line.asset.id, side } }))
+        : undefined,
     sheets,
     close: () => setSheets({}),
-    deposit: (line: InvestLineFigures | undefined) =>
-      line && !line.delisted && tokens && investDepositCoin(tokens, line.asset)
+    deposit: (line: InvestLineFigures | undefined) => {
+      const to = selectInvestActions(line, tokens, state, quotes).deposit
+      return line && to
         ? () =>
             guard("deposit", () =>
-              settled ? setSheets({ depositing: line.asset.id }) : navigate(DEPOSIT_PATH),
+              to === "sheet" ? setSheets({ depositing: line.asset.id }) : navigate(DEPOSIT_PATH),
             )
-        : undefined,
+        : undefined
+    },
     withdraw: (line: InvestLineFigures | undefined) =>
-      line?.units
+      line && selectInvestActions(line, tokens, state, quotes).withdraw
         ? () => guard("withdraw", () => setSheets({ withdrawing: line.asset.id }))
         : undefined,
   }

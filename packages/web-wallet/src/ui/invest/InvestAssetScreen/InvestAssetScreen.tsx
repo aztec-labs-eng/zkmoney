@@ -110,15 +110,14 @@ function AssetPage({
   const now = useStore(page.wallClock)
   const hero = selectAssetPage({
     line,
-    tradable: actions.tradable(line),
     hidden,
     arriving,
     change,
     grid: grid.status === "ready" ? grid.value : undefined,
     now,
   })
-  const onBuy = hero.buy ? actions.trade(line, "buy") : undefined
-  const onSell = hero.sell ? actions.trade(line, "sell") : undefined
+  const onBuy = actions.trade(line, "buy")
+  const onSell = actions.trade(line, "sell")
   const onDeposit = actions.deposit(line)
   const onWithdraw = actions.withdraw(line)
   // Money on its way can't leave yet: Withdraw shows, off, with why.

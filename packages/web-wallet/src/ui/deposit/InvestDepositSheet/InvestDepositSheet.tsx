@@ -40,7 +40,8 @@ import copy from "@obsidion/wallet-features/deposit/InvestDepositSheet/InvestDep
 
 /**
  * An investing asset's deposit: the account's deposit address for `coin`, with the asset's limits
- * and fee in its own units, from the address's creation until the funds sent to it show in Invest.
+ * and fee in its own units, from the address's creation until the funds sent to it show in
+ * Investments.
  */
 export function InvestDepositSheet({
   asset,

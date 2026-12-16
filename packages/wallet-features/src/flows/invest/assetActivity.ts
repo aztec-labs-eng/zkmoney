@@ -6,14 +6,13 @@ import type {
   MoveItem,
   SavingsMoveEta,
 } from "@obsidion/front-core/headless"
-import { usdAtomicFloor } from "../../format"
+import { assetFigure, usdAtomicFloor } from "../../format"
 import { arrivalAhead, depositUnits, rescale } from "./investAsset"
 import { USUAL_ORDER_MS, orderStatus, tradeSide } from "./investTrade"
 import { unitsUsd } from "./investView"
 
-/** The most decimals an activity amount shows, and the fewest. */
-const MAX_PLACES = 4
-const MIN_PLACES = 2
+/** The fewest and most decimals an activity amount shows. */
+const PLACES = { min: 2, max: 4 }
 
 /** U+2212, the minus sign an amount that leaves shows. */
 const MINUS = "\u2212"
@@ -27,7 +26,7 @@ export interface AssetActivityRow {
    * relayer gave up on, whose money its detail sends to an Ethereum address.
    */
   status: "pending" | "unrun" | "done" | "failed"
-  /** When it started, ms epoch. */
+  /** The feed item's time, ms epoch. */
   ts: number
   /**
    * While a deposit or an order runs: when it should arrive, ms epoch, or undefined to say only
@@ -37,8 +36,8 @@ export interface AssetActivityRow {
   /** `+` for what comes in, a deposit or a buy; U+2212 for what leaves. */
   sign: "+" | typeof MINUS
   /**
-   * The units it moves, at two to four decimals, floored: `0.50`. Undefined on a buy whose quote
-   * and deposit are both unread.
+   * What it moves, at two to four decimals, floored, with its symbol: `0.50 ETH`, `<0.0001 ETH`.
+   * Undefined on a buy whose quote and deposit are both unread.
    */
   figure: string | undefined
   /**
@@ -48,18 +47,6 @@ export interface AssetActivityRow {
   usd: string | undefined
   /** Which figure a running order takes from its quote: what a buy lands, or what a sale does. */
   estimate?: "figure" | "usd"
-}
-
-/** `0.5` as `0.50`, `0.029091` as `0.029`: floored to four decimals, at least two shown. */
-export function activityFigure(units: bigint, decimals: number): string {
-  const places = Math.min(MAX_PLACES, decimals)
-  const scale = 10n ** BigInt(places)
-  const shown = units / 10n ** BigInt(decimals - places)
-  const fraction = String(shown % scale)
-    .padStart(places, "0")
-    .replace(/0+$/, "")
-    .padEnd(Math.min(MIN_PLACES, places), "0")
-  return `${shown / scale}${fraction ? `.${fraction}` : ""}`
 }
 
 /** Where `item` stands, and what it moves of the asset; undefined for an item of another kind. */
@@ -115,7 +102,7 @@ const ORDER_ROW_STATUS = {
  */
 function orderRow(
   item: MoveItem,
-  decimals: number,
+  asset: { decimals: number; symbol: string },
   eta: SavingsMoveEta | undefined,
   now: number,
 ): AssetActivityRow {
@@ -135,7 +122,8 @@ function orderRow(
     ts: item.ts,
     ...(status === "pending" ? { arriving: { at } } : {}),
     sign: side === "buy" ? "+" : MINUS,
-    figure: units === undefined ? undefined : activityFigure(units, decimals),
+    figure:
+      units === undefined ? undefined : assetFigure(units, asset.decimals, asset.symbol, PLACES),
     usd: dollars === undefined ? undefined : usdAtomicFloor(dollars),
     ...(quoted ? { estimate: side === "buy" ? ("figure" as const) : ("usd" as const) } : {}),
   }
@@ -155,7 +143,7 @@ export function selectAssetActivity({
   orderEta,
 }: {
   items: readonly FeedItem[]
-  asset: { decimals: number }
+  asset: { decimals: number; symbol: string }
   price: Pick<AssetPrice, "usd"> | undefined
   grid: ArrivalGrid | undefined
   now: number
@@ -163,8 +151,7 @@ export function selectAssetActivity({
   orderEta: (item: MoveItem) => SavingsMoveEta | undefined
 }): AssetActivityRow[] {
   const rows = items.flatMap((item): AssetActivityRow[] => {
-    if (item.kind === "move")
-      return item.trade ? [orderRow(item, asset.decimals, orderEta(item), now)] : []
+    if (item.kind === "move") return item.trade ? [orderRow(item, asset, orderEta(item), now)] : []
     const row = rowOf(item, asset.decimals)
     if (!row) return []
     const { kind, status, units, since } = row
@@ -178,7 +165,7 @@ export function selectAssetActivity({
           ? { arriving: { at: arrivalAhead(grid, since, now) } }
           : {}),
         sign: kind === "deposit" ? "+" : MINUS,
-        figure: activityFigure(units, asset.decimals),
+        figure: assetFigure(units, asset.decimals, asset.symbol, PLACES),
         usd: unitsUsd(units, asset.decimals, price),
       },
     ]

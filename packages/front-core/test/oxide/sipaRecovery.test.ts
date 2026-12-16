@@ -14,7 +14,12 @@ vi.mock("../../src/core/services/deposits/sipa/recoverySignature", () => ({
   signSipaRecovery: mocks.signSipaRecovery,
 }))
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1682
-vi.mock("@obsidion/sdk", () => ({
+vi.mock("@obsidion/sdk", async () => ({
+  isNativeEth: (
+    await vi.importActual<typeof import("@obsidion/sdk")>(
+      "../../../sdk/src/services/sipa/nativeEth",
+    )
+  ).isNativeEth,
   buildSipaRecoverCall: mocks.buildSipaRecoverCall,
   deriveRecoveryAddress: mocks.deriveRecoveryAddress,
   deriveRecoveryPrivateKey: mocks.deriveRecoveryPrivateKey,

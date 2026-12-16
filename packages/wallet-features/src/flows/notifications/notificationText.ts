@@ -38,7 +38,7 @@ import { rowLabels, stepCounter } from "../../backupPasskey/screens/AddTracker/t
 import { operationText, type FailureWords } from "../../operations/operationEntries"
 import { withdrawalSent } from "../withdraw/oldVersionWithdrawals"
 import { fmt } from "../../fmt"
-import { assetFigure, tokenFigure, usdAtomicFloor, usdFromCents } from "../../format"
+import { assetFigure, tokenFigure, usdAtomicFloor } from "../../format"
 import { shortL1Addr } from "../l1Address"
 import copy from "../../notifications/notifications.copy"
 import { depositUnit, withdrawalUnit, type AssetUnits } from "../token/assetUnits"
@@ -65,12 +65,9 @@ export interface NotificationText {
   toast?: string
 }
 
-/** "$250.00" or "$1,234.56", rounded half up to cents: the wallet quotes every figure in dollars. */
-function dollars(atomic: bigint, decimals: number = DEFAULT_DECIMALS): string {
-  const step = 10n ** BigInt(Math.max(decimals - 2, 0))
-  const cents = decimals >= 2 ? (atomic + step / 2n) / step : atomic * 10n ** BigInt(2 - decimals)
-  return usdFromCents(cents)
-}
+/** "$250.00" or "$1,234.56", floored to cents: the bell never quotes more than moved. */
+const dollars = (atomic: bigint, decimals: number = DEFAULT_DECIMALS): string =>
+  usdAtomicFloor(atomic, decimals)
 
 function dollarsOf(display: string): string {
   try {

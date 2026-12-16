@@ -36,7 +36,7 @@ import {
   encodeSipaRecoverETH,
   type SipaRecoveryArgs,
 } from "@obsidion/l1-contracts/sipa_recovery.js"
-import { NATIVE_ETH } from "@obsidion/l1-contracts/deposit_tokens.js"
+import { isNativeEth } from "./nativeEth.js"
 import { chunkedContractEvents } from "../helpers/l1Logs.js"
 import { isIntentDeployArgs } from "./sipaGeneration.js"
 import { readSipaRouteFee, type SipaRoute } from "../../oxide/portal/sipaPortalTerms.js"
@@ -324,10 +324,6 @@ export interface SipaFundingStatus {
   sweepable: boolean
 }
 
-/** Whether `token` names ETH: the zero address a recovery uses, or the marker a sweep route uses. */
-const isNativeToken = (token: Address) =>
-  token === zeroAddress || token.toLowerCase() === NATIVE_ETH.toString().toLowerCase()
-
 /**
  * Classify a funded-but-unswept SIPA against the two-sided sweep window:
  * `fee < balance ≤ txAmountCap + fee`. A sweep pays the deposit fee out of the WHOLE balance and
@@ -359,7 +355,7 @@ export async function readSipaFundingStatus(
 ): Promise<SipaFundingStatus> {
   const [balance, fee] = await Promise.all([
     params.balance ??
-      (isNativeToken(params.token)
+      (isNativeEth(params.token)
         ? publicClient.getBalance({ address: params.sipa })
         : (publicClient.readContract({
             address: params.token,
@@ -406,7 +402,7 @@ type RecoveryCall = { sipa: Address; token: Address } & (
 )
 
 export function encodeRecoverCall(params: RecoveryCall): SipaSweepCall {
-  if (isNativeToken(params.token)) {
+  if (isNativeEth(params.token)) {
     // oxide ships no legacy recoverETH encoder; legacy SIPAs exist only on retired deployments.
     if (params.protocol === "legacy-eoa")
       throw new Error("ETH recovery needs an account-protocol SIPA")

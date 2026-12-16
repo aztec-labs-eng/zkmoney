@@ -30,7 +30,7 @@ import { CoinIcon } from "../../parts/CoinIcon/CoinIcon"
 import { HIDDEN_BALANCE, splitCents } from "../../parts/format"
 import { INVEST_PATH } from "../../shell/navPaths"
 import { InvestSheets, useInvestActions } from "../InvestSheets/InvestSheets"
-import { WorthAndMove } from "../WorthAndMove/WorthAndMove"
+import { WorthAndMove } from "../../parts/WorthAndMove/WorthAndMove"
 import copy from "@obsidion/wallet-features/invest/InvestScreen/InvestScreen.copy"
 import styles from "./InvestScreen.module.css"
 

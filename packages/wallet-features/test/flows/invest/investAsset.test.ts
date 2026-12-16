@@ -7,7 +7,6 @@ import {
   selectArriving,
   selectAssetPage,
 } from "../../../src/flows/invest/investAsset"
-import { lineFigure } from "../../../src/flows/invest/investView"
 
 const E18 = 10n ** 18n
 const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
@@ -47,6 +46,21 @@ describe("selectArriving", () => {
       { units: E18, since: SINCE - 5 },
     ],
     ["nothing once a deposit settles", [deposit({ phase: "claimed" })], undefined],
+    [
+      "nothing for an ETH deposit waiting on recovery",
+      [deposit({ phase: "recoverable" })],
+      undefined,
+    ],
+    [
+      "nothing for a WETH deposit waiting on recovery",
+      [deposit({ phase: "recoverable", tokenAddress: WETH })],
+      undefined,
+    ],
+    [
+      "nothing for an address that names a token but was never funded",
+      [deposit({ phase: "broadcast", amountAtomic: "0" })],
+      undefined,
+    ],
     ["nothing for a deposit of another token", [deposit({ rowToken: DAI })], undefined],
   ])("sums %s", (_, records, expected) => {
     expect(selectArriving(records, ETH)).toEqual(expected)
@@ -65,25 +79,12 @@ describe("arrivalAhead", () => {
   })
 })
 
-describe("lineFigure", () => {
-  it.each([
-    ["hidden", { units: E18, value: 5n }, true, { kind: "hidden" }],
-    ["its worth", { units: E18, value: 5n }, false, { kind: "worth", usd: 5n }],
-    ["nothing worth while none is held", { units: 0n }, false, { kind: "worth", usd: 0n }],
-    ["unpriced while held and not priced", { units: E18 }, false, { kind: "unpriced" }],
-    ["nothing while unread", {}, false, undefined],
-  ])("shows %s", (_, line, hidden, expected) => {
-    expect(lineFigure(line, hidden)).toEqual(expected)
-  })
-})
-
 describe("selectAssetPage", () => {
   const ready = (value: number): QueryState<number> => ({ status: "ready", value } as never)
   const arriving = { units: E18 / 2n, since: SINCE }
   const page = (over: Partial<Parameters<typeof selectAssetPage>[0]> = {}) =>
     selectAssetPage({
       line: { units: E18 / 2n, value: 1_712n * E18 },
-      tradable: true,
       hidden: false,
       arriving: undefined,
       change: ready(121),
@@ -129,14 +130,6 @@ describe("selectAssetPage", () => {
       { withdraw: "none" },
     ],
     ["unread", { line: {} }, { figure: undefined, units: undefined, withdraw: "none" }],
-    ["held and tradable: Buy and Sell", {}, { buy: true, sell: true }],
-    ["none held: Buy, no Sell", { line: { units: 0n, value: 0n } }, { buy: true, sell: false }],
-    [
-      "delisted: Sell, no Buy",
-      { line: { units: E18, value: 5n, delisted: true as const } },
-      { buy: false, sell: true },
-    ],
-    ["not tradable: neither", { tradable: false }, { buy: false, sell: false }],
   ])("%s", (_, over, expected) => {
     expect(page(over)).toMatchObject(expected)
   })
