@@ -68,7 +68,7 @@ export function mountInvest(root: HTMLElement, reduceMotion: boolean) {
   const frame = (now: number) => {
     raf = requestAnimationFrame(frame)
     if (stopped) return
-    const dt = last ? Math.min(now - last, 64) : 0
+    const dt = last ? Math.max(0, now - last) : 0
     last = now
     if (!inView || hovered || focused || document.hidden) return
     elapsed += dt

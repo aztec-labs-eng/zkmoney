@@ -1,3 +1,4 @@
+import { mountClosing } from "./home/closing"
 import { mountHero } from "./home/hero"
 import { SECTION_MOUNTS } from "./home/sections"
 import { mountMetrics } from "./metrics"
@@ -108,3 +109,6 @@ for (const [id, mount] of Object.entries(SECTION_MOUNTS)) {
   const root = document.getElementById(id)
   if (root) mount(root, reduceMotion)
 }
+
+const closing = document.getElementById("closing")
+if (closing) mountClosing(closing, reduceMotion)
