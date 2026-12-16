@@ -16,6 +16,7 @@ import {
   type SavingsMoveTiming,
   type SipaDeposit,
   type TokenTransaction,
+  type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
 import copy from "@obsidion/wallet-features/activity/activityRow.copy"
 import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
@@ -581,6 +582,7 @@ describe("openActivity", () => {
     links: PaylinkRecord[],
     operations: never[] = [],
     deposits: SipaDeposit[] = [],
+    withdrawals: WithdrawalRecord[] = [],
   ): FeedSources =>
     ({
       rows: { records: [], loaded: true, failed: false },
@@ -588,7 +590,7 @@ describe("openActivity", () => {
       operations: { records: operations, loaded: true, failed: false },
       requests: [],
       deposits: { records: deposits, loaded: true, failed: false },
-      withdrawals: { records: [], hydrated: true },
+      withdrawals: { records: withdrawals, hydrated: true },
       bridgeIns: { records: [], hydrated: true },
       upgrades: { items: [], recipients: new Set(), loaded: true },
       moves: { records: [], loaded: true, failed: false },
@@ -604,6 +606,7 @@ describe("openActivity", () => {
     operations: never[] = [],
     account: {
       deposits?: SipaDeposit[]
+      withdrawals?: WithdrawalRecord[]
       tag?: string
       registrations?: RegistrationRef[]
       names?: Record<string, string>
@@ -612,7 +615,7 @@ describe("openActivity", () => {
   ) => {
     const chainClock = memoryStore<ChainTime | undefined>(undefined)
     const activity = openActivity({
-      feed: memoryStore(sources(links, operations, account.deposits)).readonly,
+      feed: memoryStore(sources(links, operations, account.deposits, account.withdrawals)).readonly,
       registrations: memoryStore({ records: account.registrations ?? [] }).readonly,
       ...(account.tag && { tag: account.tag }),
       wallet: { networkId: "net" } as never,
@@ -724,6 +727,27 @@ describe("openActivity", () => {
     const [row] = activity.list.get().items
     off()
     expect(row.amount).toBe(`+${assetFigure(netAtomic, 18, "ETH")}`)
+  })
+
+  it("reads an investing asset's withdrawal in the asset's units, never as dollars", () => {
+    const WETH = `0x${"c0".repeat(20)}` as const
+    const burned = 5n * 10n ** 17n
+    const record = {
+      localId: "w-1",
+      recipient: `0x${"3c".repeat(20)}`,
+      amount: "0.5",
+      rawAmount: burned.toString(),
+      tokenDecimals: 18,
+      phase: "done",
+      l2TxHash: "0xburn",
+      startTime: (nowSec - 60) * 1000,
+      deployment: { l2Token: WETH },
+    } as unknown as WithdrawalRecord
+    const { activity } = opened([], [], { withdrawals: [record], units: new Map([[WETH, "ETH"]]) })
+    const off = activity.list.subscribe(() => {})
+    const [row] = activity.list.get().items
+    off()
+    expect(row.amount).toBe(`-${assetFigure(burned, 18, "ETH")}`)
   })
 
   it("lists a deposit that bought the account's tag as the web does, as one row of what landed", () => {

@@ -1,6 +1,7 @@
 /**
  * What the mobile app's activity rows and detail sheets say about a feed item. The web wallet takes
- * its deposit figures from here. The rest follows the web's rules in `ui/parts/activityView.ts`.
+ * its deposit and withdrawal figures from here. The rest follows the web's rules in
+ * `ui/parts/activityView.ts`.
  */
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS, PaylinkActionEnum } from "@obsidion/core/constants"
@@ -14,6 +15,7 @@ import {
   shownSipaPhase,
   tokenAmount,
   validateAddress,
+  withdrawalAmounts,
   type ContactRow,
   type CreatorLinkAction,
   type FeedItem,
@@ -23,6 +25,7 @@ import {
   type SipaDeposit,
   type TokenTransaction,
   type TransactionStatus,
+  type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
 import copy from "../../activity/activityRow.copy"
 import { contactDisplayName } from "../../contacts/contactsView"
@@ -143,6 +146,25 @@ export const depositRowStatusLabel = (record: SipaDeposit): string | undefined =
   DEPOSIT_PHASE_COPY[shownSipaPhase(record)].pill
 
 type DepositItem = Extract<FeedItem, { kind: "deposit" }>
+
+/**
+ * The row's and the sheet's figure, in dollars like the balance: the burn, or what it cost where
+ * the burn overstates that by money sent back, as a backup passkey add's hold or a registration's
+ * return. `cost` is in base units. A burn of an investing asset reads in `unit`, the asset's.
+ */
+export function withdrawalHeroAmount(
+  record: Pick<WithdrawalRecord, "amount" | "rawAmount" | "tokenDecimals">,
+  cost?: bigint,
+  unit?: string,
+): string {
+  if (unit) {
+    const atomic = cost ?? withdrawalAmounts(record).grossAtomic
+    return `-${assetFigure(atomic, record.tokenDecimals, unit)}`
+  }
+  return `-${usdFigure(
+    cost === undefined ? record.amount : formatUnits(cost, record.tokenDecimals),
+  )}`
+}
 
 /**
  * A deposit row's figure and badge. `decimals`: the row token's, which its amounts are in. `unit`:
