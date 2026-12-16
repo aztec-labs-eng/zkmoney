@@ -1,7 +1,7 @@
 import { useCallback, useState, type ReactNode } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { exceedsBalance, NO_SERVICE, serviceStatus } from "@obsidion/front-core"
+import { exceedsBalance, NO_SERVICE, serviceStatus, type PayMethod } from "@obsidion/front-core"
 import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { useStore } from "@obsidion/front-core/react"
 import { FocusAmount, FocusSheet, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
@@ -14,6 +14,7 @@ import {
 } from "@obsidion/wallet-features/flows/splits/sharePayFlow"
 import type { LinkShare } from "@obsidion/wallet-features/flows/splits/splitLanding"
 import type { Claim } from "@obsidion/wallet-features/flows/requests/requestLandingTransition"
+import { payWayName } from "@obsidion/wallet-features/flows/payDetails/payWays"
 import { remindable } from "@obsidion/wallet-features/flows/requests/requestReports"
 import {
   useCurrentOperation,
@@ -85,12 +86,13 @@ export function SharePaySheet(
         {...(props.onAddMoney && { onAddMoney: props.onAddMoney })}
       />
     ) : null
-  const { share, link, claim } = props.linkShare
+  const { share, link, claim, way } = props.linkShare
   return (
     <ShareSheet
       share={share}
       link={link}
       {...(claim && { claim })}
+      {...(way && { way })}
       fulfilled={!!claim || linkSharePaid(tagged, [sending, paying], id)}
       savesRequester={linkShareSavesRequester(contacts, share.contactTag, link.requesterPin)}
       onClose={props.onClose}
@@ -103,6 +105,7 @@ function ShareSheet({
   share,
   link,
   claim,
+  way,
   fulfilled,
   savesRequester = false,
   intro,
@@ -113,6 +116,8 @@ function ShareSheet({
   link?: ShareLink
   /** This device said the payer paid it another way. */
   claim?: Claim
+  /** The requester's way the claim says the payer paid by. */
+  way?: PayMethod
   /** Paid already: `undefined` while that is not known yet. */
   fulfilled: boolean | undefined
   /** The payment adds the requester to the contacts. A link's sheet says so. */
@@ -207,7 +212,16 @@ function ShareSheet({
         <>
           <PayModalChrome
             title={words.paid}
-            subtitle={words.seen}
+            subtitle={
+              claim ? (
+                <span className={styles.claim}>
+                  {way && <span>{fmt(copy.via, { method: payWayName(way) })}</span>}
+                  <span>{fmt(copy.confirmsOnArrival, { name })}</span>
+                </span>
+              ) : (
+                words.seen
+              )
+            }
             onClose={onClose}
             avatar={
               <span className={styles.mark}>
