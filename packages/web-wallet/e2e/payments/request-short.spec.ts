@@ -54,6 +54,10 @@ test("published request link: a split on Copy, paid by another wallet, the reque
   const minted = new URL(url)
   expect(minted.pathname).toBe("/split")
   await expect(page.locator(`svg[data-uri="${url}"]`)).toHaveCount(0)
+  // The published link lists in Requests as a request link.
+  await navigateTo(page, "Requests")
+  const row = page.getByRole("button", { name: "Open request link details" })
+  await expect(row).toHaveCount(1, { timeout: 60_000 })
 
   // The payer: its own browser, passkey, account and funds.
   const payerContext = await browser.newContext({ baseURL })
@@ -78,8 +82,7 @@ test("published request link: a split on Copy, paid by another wallet, the reque
   await navigateTo(payer, "Home")
   await pollBalance(payer).toBeLessThanOrEqual(before - REQUEST_AMOUNT)
 
-  // The payment names the share's request, so the requester's request link reads paid.
-  await navigateTo(page, "Requests")
-  await page.getByRole("button", { name: "Open request link details" }).first().click()
-  await expect(page.getByText("This request is paid.")).toBeVisible({ timeout: 300_000 })
+  // The payment names the share's request, so it reads paid and leaves Requests, which lists only
+  // what is still owed.
+  await expect(row).toHaveCount(0, { timeout: 300_000 })
 })
