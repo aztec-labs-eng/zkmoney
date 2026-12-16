@@ -111,28 +111,36 @@ const coin = (symbol: string, swapped = false) => ({ symbol, swapped } as Deposi
 
 describe("bridgeLanding", () => {
   const coins = [coin("DAI"), coin("USDC", true), coin("USDT", true)]
-  /** ETH's investing landing: the asset's WETH row, named ETH. */
+  /** ETH's investing landing: the native coin its deposit address asks for. */
   const eth = coin("ETH")
   const invested = [eth]
+  const token = (symbol: string) => ({ symbol, address: `0x${"0a".repeat(20)}` })
+  const native = (symbol: string) => ({ symbol })
 
   it.each([
-    ["USDC as itself", coins, "USDC", coins[1]],
-    ["USDT as itself", coins, "USDT", coins[2]],
-    ["DAI as USDC", coins, "DAI", coins[1]],
-    ["WBTC as USDC", coins, "WBTC", coins[1]],
-    ["USDT as USDC where the table offers no USDT", coins.slice(0, 2), "USDT", coins[1]],
-    ["ETH as the ETH investing coin", coins, "ETH", eth],
-  ])("lands %s", (_, offered, symbol, landing) => {
-    expect(bridgeLanding(offered, symbol, invested)).toBe(landing)
+    ["USDC as itself", coins, token("USDC"), coins[1]],
+    ["USDT as itself", coins, token("USDT"), coins[2]],
+    ["DAI as USDC", coins, token("DAI"), coins[1]],
+    ["WBTC as USDC", coins, token("WBTC"), coins[1]],
+    ["USDT as USDC where the table offers no USDT", coins.slice(0, 2), token("USDT"), coins[1]],
+    ["a chain's own ETH as the ETH investing coin", coins, native("ETH"), eth],
+    ["a contract named ETH, such as Avalanche's WETH.e, as USDC", coins, token("ETH"), coins[1]],
+  ])("lands %s", (_, offered, origin, landing) => {
+    expect(bridgeLanding(offered, origin, invested)).toBe(landing)
   })
 
   it.each([
-    ["DAI with no USDC", [coin("DAI")], "DAI", invested],
-    ["USDT with no USDC", [coin("DAI")], "USDT", invested],
-    ["ETH while no investing coin is listed, never as USDC", coins, "ETH", []],
+    ["DAI with no USDC", [coin("DAI")], token("DAI"), invested],
+    ["USDT with no USDC", [coin("DAI")], token("USDT"), invested],
+    [
+      "a chain's own ETH while no investing coin is listed, never as USDC",
+      coins,
+      native("ETH"),
+      [],
+    ],
     ["no token", coins, undefined, invested],
-  ])("lands nothing for %s", (_, offered, symbol, investedCoins) => {
-    expect(bridgeLanding(offered, symbol, investedCoins)).toBeUndefined()
+  ])("lands nothing for %s", (_, offered, origin, investedCoins) => {
+    expect(bridgeLanding(offered, origin, investedCoins)).toBeUndefined()
   })
 })
 
@@ -159,7 +167,10 @@ describe("bridgeCredit", () => {
 
   it("credits a DAI origin's USDC landing as approximate DAI", () => {
     const coins = [dai, usdc]
-    expect(bridgeCredit(coins, bridgeLanding(coins, "DAI"))).toEqual({ coin: dai, approx: true })
+    expect(bridgeCredit(coins, bridgeLanding(coins, { symbol: "DAI", address: DAI }))).toEqual({
+      coin: dai,
+      approx: true,
+    })
   })
 
   it("names a landing that is its own row token, as exact", () => {

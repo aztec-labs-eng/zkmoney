@@ -103,18 +103,21 @@ describe("a bridge-in to an investing coin", () => {
   const landings = (settling: boolean) =>
     selectInvestCoins([{ asset: asset(WETH) }], { options }, wallet, settling).map((c) => c.coin)
 
+  const BASE_ETH = { symbol: "ETH" }
+  const AVALANCHE_WETH_E = { symbol: "ETH", label: "WETH.e", address: AVALANCHE_WETH }
+
   it.each([
-    ["Base's native ETH", { symbol: "ETH", native: true }],
-    ["Avalanche's WETH.e", { symbol: "ETH", label: "WETH.e", address: AVALANCHE_WETH }],
-  ])("lands %s as native ether, filled as WETH", (_, token) => {
+    ["Base's native ETH in Investments, as native ether filled as WETH", BASE_ETH, NATIVE, WETH],
+    ["Avalanche's WETH.e in Wallet, as USDC", AVALANCHE_WETH_E, USDC, USDC],
+  ])("lands %s", (_, token, address, filled) => {
     const invested = landings(false)
     const routes = bridgeRoutes({ chains: [{ chainId: 10, in: [token] }] }, wallet, { invested })
     expect(routes.map((route) => route.tokens.map((t) => t.symbol))).toEqual([["ETH"]])
-    const landing = bridgeLanding(wallet, "ETH", invested)
-    expect(landing).toEqual(coin(NATIVE, "ETH", WETH))
+    const landing = bridgeLanding(wallet, token, invested)
+    expect(landing?.address).toBe(address)
     expect(bridgeOutput(landing!)).toEqual({
-      token: "0x0000000000000000000000000000000000000000",
-      filled: WETH,
+      token: address === NATIVE ? "0x0000000000000000000000000000000000000000" : address,
+      filled,
     })
   })
 
@@ -127,12 +130,13 @@ describe("a bridge-in to an investing coin", () => {
     ["USDT", USDT],
     ["DAI", USDC],
   ])("leaves %s landing in Wallet", (symbol, address) => {
-    expect(bridgeLanding(wallet, symbol, landings(false))?.address).toBe(address)
+    const origin = { symbol, address: `0x${"0a".repeat(20)}` }
+    expect(bridgeLanding(wallet, origin, landings(false))?.address).toBe(address)
   })
 
   it("lands no ETH while the account owes or claims its name", () => {
     expect(landings(true)).toEqual([])
-    expect(bridgeLanding(wallet, "ETH", landings(true))).toBeUndefined()
+    expect(bridgeLanding(wallet, BASE_ETH, landings(true))).toBeUndefined()
   })
 })
 

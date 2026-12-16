@@ -120,7 +120,7 @@ export function bridgeRoutes<C extends BridgeChain>(
     .map((chain) => ({
       chain,
       tokens: chain.in.filter((t) => {
-        const landing = bridgeLanding(coins, t.symbol, invested)
+        const landing = bridgeLanding(coins, t, invested)
         return landing && (!sameToken || landing.symbol === t.symbol)
       }),
     }))
@@ -256,26 +256,30 @@ export const addDollars = (a: string, b: string) =>
 /** The tokens Across carries as themselves into Wallet; it swaps any other origin into USDC. */
 const BRIDGE_CARRIED: readonly string[] = ["USDC", "USDT"]
 
-/** The tokens that land only in an investing asset of their own, as themselves, never swapped into USDC. */
+/** The gas tokens that land only in an investing asset of their own, as themselves, never swapped into USDC. */
 const BRIDGE_INVESTED: readonly string[] = ["ETH"]
 
 /**
- * The deposit option a bridge-in of `symbol` lands as. ETH lands as the investing asset's landing
- * of the same symbol in `invested`, else nowhere. Any other token lands as the coin of the same
- * symbol when Across carries it as itself and the table offers it, else as USDC. The SIPA swaps
- * the landing where its row does.
+ * The deposit option a bridge-in of `token` lands as. A chain's own ETH lands as the investing
+ * asset's landing of the same symbol in `invested`, else nowhere. Any other token, a contract
+ * named ETH such as Avalanche's WETH.e among them, lands as the coin of the same symbol when
+ * Across carries it as itself and the table offers it, else as USDC. The SIPA swaps the landing
+ * where its row does.
  */
 export const bridgeLanding = (
   coins: readonly DepositTokenOption[],
-  symbol: string | undefined,
+  token: Pick<OriginToken, "symbol" | "address"> | undefined,
   invested: readonly DepositTokenOption[] = [],
-) =>
-  symbol === undefined
-    ? undefined
-    : BRIDGE_INVESTED.includes(symbol)
-    ? invested.find((c) => c.symbol === symbol)
-    : (BRIDGE_CARRIED.includes(symbol) ? coins.find((c) => c.symbol === symbol) : undefined) ??
-      coins.find((c) => c.symbol === "USDC")
+) => {
+  if (!token) return undefined
+  const { symbol } = token
+  if (!token.address && BRIDGE_INVESTED.includes(symbol))
+    return invested.find((c) => c.symbol === symbol)
+  return (
+    (BRIDGE_CARRIED.includes(symbol) ? coins.find((c) => c.symbol === symbol) : undefined) ??
+    coins.find((c) => c.symbol === "USDC")
+  )
+}
 
 /**
  * What a bridge-in asks Across to deliver for `landing`, and the L1 token its fill carries. Ether

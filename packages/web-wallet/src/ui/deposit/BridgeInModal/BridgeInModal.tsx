@@ -213,7 +213,7 @@ export function BridgeInModal({
   const symbol = picked?.symbol ?? s.token
   const origin = route?.tokens.find((t) => t.symbol === symbol && !t.comingSoon)
   const originCoin = coins.find((c) => c.symbol === symbol)
-  const landing = bridgeLanding(coins, origin?.symbol, invested)
+  const landing = bridgeLanding(coins, origin, invested)
   // An investing asset's landing has no published limit or minimum, only the portal's, as on L1.
   const investing = !!landing && invested.includes(landing)
   // It counts in its own units, as ETH does: its figures and fees read in them, never in dollars.
