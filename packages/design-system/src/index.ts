@@ -268,12 +268,8 @@ export {
   type FeatureCardProps,
   type FeatureCardRowProps,
 } from "./components/FeatureCard"
-export {
-  ComingSoonCard,
-  MarkStack,
-  type ComingSoonCardProps,
-  type StackMark,
-} from "./components/ComingSoonCard"
+export { ComingSoonCard, type ComingSoonCardProps } from "./components/ComingSoonCard"
+export { MarkStack, type StackMark } from "./components/MarkStack"
 export { EmptyState, type EmptyStateProps } from "./components/EmptyState"
 export {
   SegmentedControl,

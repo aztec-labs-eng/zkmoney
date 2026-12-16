@@ -1,7 +1,8 @@
 import { useNavigate } from "react-router-dom"
 import { Section, SectionHeader } from "@obsidion/web-ds"
 import type { SpotAsset } from "@obsidion/front-core"
-import { movesAsset } from "@obsidion/wallet-features/flows/invest/investAsset"
+import { NO_FILTERS, selectActivity } from "@obsidion/wallet-features/flows/activity/activityView"
+import { useStore } from "@obsidion/front-core/react"
 import copy from "@obsidion/wallet-features/activity/AssetActivity/AssetActivity.copy"
 import { useSession } from "../../../session/session"
 import { ACTIVITY_PATH } from "../../shell/navPaths"
@@ -23,7 +24,10 @@ export function AssetActivity({ asset }: { asset: Pick<SpotAsset, "id" | "held">
   const { page } = useSession()
   const { feed } = useActivityHost()
   const vaultNames = useVaultFaces()
-  const rows = feed.items.filter((item) => movesAsset(item, asset))
+  const now = useStore(page.wallClock)
+  const rows = selectActivity(feed, feed.items, { ...NO_FILTERS, asset: asset.id }, now, [
+    asset,
+  ]).items
   const preview = !feed.hydrated || rows.length > 0
   return (
     <>

@@ -363,7 +363,7 @@ export function bridgeEntries(sources: BridgeSources, now: number): BridgeEntry[
       severity: "info",
       icon: item.kind === "bridge.withdrawal" ? "arrow.up.right" : "arrow.down.left",
       pending: true,
-      target: targetOf(item, !migration),
+      target: targetOf(item, !migration && !live.reason),
     })
   }
   // The upgrade is complete only once no run is still to arrive or approved and unsent.

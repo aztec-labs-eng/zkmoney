@@ -32,17 +32,16 @@ describe("invest", () => {
   })
 
   it("carries a paragraph about an asset and the pages about it", () => {
-    const about =
-      "Ethereum is a public blockchain that runs apps with no company in the middle. Ether (ETH) is its coin. It pays the network fees, and people stake it to help secure the network. Its price changes through the day, so your ETH can go up or down in value."
+    const description = "d".repeat(600)
     const resources = [
       { label: "Whitepaper", url: "https://ethereum.org/whitepaper" },
       { label: "Website", url: "https://ethereum.org" },
     ]
     const doc = edited((version) => {
-      version.investCopy.weth = { ...version.investCopy.weth, about, resources }
+      version.investCopy.weth = { ...version.investCopy.weth, description, resources }
     })
     expect(parseConfigProfile(doc).versions["0.0.2"]).toMatchObject({
-      investCopy: { weth: { about, resources } },
+      investCopy: { weth: { description, resources } },
     })
   })
 
@@ -205,6 +204,30 @@ describe("invest", () => {
       "an empty terms list",
       (v: any) => (v.investCopy.weth.terms = []),
       at("investCopy", "weth", "terms"),
+    ],
+    [
+      "an about over 80 characters",
+      (v: any) => (v.investCopy.weth.about = "a".repeat(81)),
+      at("investCopy", "weth", "about"),
+    ],
+    [
+      "a description over 600 characters",
+      (v: any) => (v.investCopy.weth.description = "d".repeat(601)),
+      at("investCopy", "weth", "description"),
+    ],
+    [
+      "an empty resources list",
+      (v: any) => (v.investCopy.weth.resources = []),
+      at("investCopy", "weth", "resources"),
+    ],
+    [
+      "five resources",
+      (v: any) =>
+        (v.investCopy.weth.resources = Array(5).fill({
+          label: "Website",
+          url: "https://ethereum.org",
+        })),
+      at("investCopy", "weth", "resources"),
     ],
     [
       "a price without a kind",

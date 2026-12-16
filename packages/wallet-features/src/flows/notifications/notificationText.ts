@@ -48,7 +48,7 @@ import { shareRequestAmount } from "../../splits/sharePay"
 import shareCopy from "../../splits/SharePaySheet/SharePaySheet.copy"
 import { taggedPayerName } from "../../splits/splitPayer"
 import { payWayInline } from "../payDetails/payWays"
-import { arrivalAt } from "../invest/investAsset"
+import { arrivalAhead } from "../invest/investAsset"
 import { formatTimeLabel } from "../../dateLabels"
 
 /** The chains a bridge-in may come from, which name its origin. */
@@ -202,26 +202,34 @@ function withdrawalLive(phase: WithdrawalPhase, destination: string | undefined)
     : WITHDRAWAL_PHASE_COPY[phase].live ?? ""
 }
 
-/** A deposit that settles in an investing asset's token says it lands in Investments, and when. */
+/** The rollup's slot grid and the time now, which time a deposit's arrival. */
+export interface ArrivalClock {
+  grid: ArrivalGrid
+  now: number
+}
+
+/**
+ * A deposit that settles in an investing asset's token says it lands in Investments, and when
+ * while that is still ahead.
+ */
 function investArrival(
   item: BridgeActivityItem,
   units?: AssetUnits,
-  grid?: ArrivalGrid,
+  clock?: ArrivalClock,
 ): string | undefined {
   if (item.kind !== "bridge.sipaDeposit") return undefined
   const token = depositSettlesIn(item.record)
   if (!token || !units?.has(token)) return undefined
-  return grid
-    ? fmt(copy.bridge.arrivesInvestments, {
-        time: formatTimeLabel(arrivalAt(grid, item.record.startTime)),
-      })
-    : copy.bridge.arrivesInvestmentsSoon
+  const at = clock && arrivalAhead(clock.grid, item.record.startTime, clock.now)
+  return at === undefined
+    ? copy.bridge.arrivesInvestmentsSoon
+    : fmt(copy.bridge.arrivesInvestments, { time: formatTimeLabel(at) })
 }
 
 function bridgeLive(
   about: Extract<NotificationAbout, { kind: "bridgeLive" }>,
   units?: AssetUnits,
-  grid?: ArrivalGrid,
+  clock?: ArrivalClock,
 ): NotificationText {
   const { item, migration, reason } = about
   const savings = savingsOf(about)
@@ -244,7 +252,9 @@ function bridgeLive(
     ? processingReasonCopy[reason].short
     : item.kind === "bridge.withdrawal"
     ? withdrawalLive(item.record.phase, bridgeOut?.chainName)
-    : investArrival(item, units, grid) ?? DEPOSIT_PHASE_COPY[shownSipaPhase(item.record)].live ?? ""
+    : investArrival(item, units, clock) ??
+      DEPOSIT_PHASE_COPY[shownSipaPhase(item.record)].live ??
+      ""
   return { title, description: fmt(copy.bridge.live, { amount, label }) }
 }
 
@@ -484,14 +494,14 @@ export function notificationText(
   bridge?: BridgeChains,
   claims?: ClaimSources,
   units?: AssetUnits,
-  /** The rollup's slot grid, which times a deposit's arrival. */
-  grid?: ArrivalGrid,
+  /** Times a deposit's arrival. */
+  clock?: ArrivalClock,
 ): NotificationText {
   const { about } = entry
   const contacts = claims?.contacts ?? []
   switch (about.kind) {
     case "bridgeLive":
-      return bridgeLive(about, units, grid)
+      return bridgeLive(about, units, clock)
     case "bridgeEnded":
       return bridgeEnded(about, units)
     case "upgradeRun": {

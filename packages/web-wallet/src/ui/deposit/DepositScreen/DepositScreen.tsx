@@ -17,7 +17,6 @@ import {
   settlementOf,
   type DepositTokenOption,
   type DepositTokens,
-  type SpotAsset,
   targetEligibility,
   depositValuation,
 } from "@obsidion/front-core"
@@ -28,7 +27,8 @@ import pausedCopy from "@obsidion/wallet-features/registration/registrationPause
 import { useUserFlowActive } from "@obsidion/wallet-features/flows/operations/useOperations"
 import errorWords from "@obsidion/wallet-features/errorCatalog.copy"
 import { useAnalytics } from "../../../lib/analytics"
-import { investDepositCoin } from "@obsidion/wallet-features/flows/deposit/investDeposit"
+import type { InvestCoin } from "@obsidion/wallet-features/flows/deposit/investDeposit"
+import { useInvestCoins } from "@obsidion/wallet-features/flows/deposit/useInvestCoins"
 import { InvestDepositSheet } from "../InvestDepositSheet/InvestDepositSheet"
 import { useBack, writeClipboard } from "../../parts/hooks"
 import { shortL1Addr, tokenFigure, usdFigure } from "../../parts/format"
@@ -219,8 +219,7 @@ function DepositScreenBody({
   const back = useBack("/")
   const session = useSession()
   const assetUnits = useAssetUnits(session)
-  const invest = useStore(session.investLine)
-  const [investing, setInvesting] = useState<{ asset: SpotAsset; coin: DepositTokenOption }>()
+  const [investing, setInvesting] = useState<InvestCoin>()
   const handle = useStore(session.identity).value?.handle
   // The gate is effectful, not cosmetic: while the registration is unconfirmed, deriving and
   // publishing a deposit address for a name that may be lost must not happen at all.
@@ -350,14 +349,7 @@ function DepositScreenBody({
     [holds, steps],
   )
   const coins = tokens.offered
-  // Coins that land in Investments: offered once the account is settled and takes a deposit.
-  const investCoins =
-    owed || claiming
-      ? []
-      : invest.lines.flatMap(({ asset, delisted }) => {
-          const coin = !delisted && investDepositCoin(tokens, asset)
-          return coin && !coins.some((c) => c.symbol === coin.symbol) ? [{ asset, coin }] : []
-        })
+  const investCoins = useInvestCoins(session, tokens, coins, owed || claiming)
   const settlement = settlementOf(tokens, token)
   const flow = screen.picking
   const closeFlow = () => (onClose ? onClose() : steps.pick("closed"))

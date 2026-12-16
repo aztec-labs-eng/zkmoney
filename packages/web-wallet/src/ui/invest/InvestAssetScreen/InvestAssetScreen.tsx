@@ -20,15 +20,22 @@ import {
   type SpotAsset,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { useDayChanges, useInvest } from "@obsidion/wallet-features/flows/invest/useInvest"
+import {
+  investOpen,
+  useDayChanges,
+  useInvest,
+} from "@obsidion/wallet-features/flows/invest/useInvest"
 import {
   chartPointView,
   selectChartView,
   selectMarketView,
   selectPriceView,
-  worthMove,
 } from "@obsidion/wallet-features/flows/invest/investView"
-import { arrivalAt, selectArriving } from "@obsidion/wallet-features/flows/invest/investAsset"
+import {
+  selectArriving,
+  selectAssetPage,
+  type AssetFigure,
+} from "@obsidion/wallet-features/flows/invest/investAsset"
 import { formatTimeLabel, localDay } from "@obsidion/wallet-features/dateLabels"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { assetFigure, usdAtomicFloor } from "@obsidion/wallet-features/format"
@@ -60,15 +67,20 @@ export function InvestAssetScreen({
   activity?: (asset: SpotAsset) => ReactNode
 }) {
   const { assetId } = useParams()
-  const invest = useInvest(useSession())
+  const session = useSession()
+  const invest = useInvest(session)
+  const { page } = session
   const line = invest.lines.find((l) => l.asset.id === assetId)
+  // A closed Investments, or a line read and not there, sends the link to Investments.
+  if (!investOpen(page.config.invest, invest) || (!line && (invest.hydrated || invest.failed)))
+    return <Navigate to={INVEST_PATH} replace />
   if (!line)
-    return invest.lines.length > 0 || invest.failed ? (
-      <Navigate to={INVEST_PATH} replace />
-    ) : (
-      <Shimmer active>
-        <SkeletonBlock width="100%" height={420} radius={16} />
-      </Shimmer>
+    return (
+      <div className={styles.page} data-testid="invest-asset">
+        <Shimmer active>
+          <SkeletonBlock width="100%" height={420} radius={16} />
+        </Shimmer>
+      </div>
     )
   return <AssetPage line={line} openMigrationDialog={openMigrationDialog} activity={activity} />
 }
@@ -86,7 +98,7 @@ function AssetPage({
   const session = useSession()
   const { database, device, page } = session
   const hidden = useStore(device, (s) => s.hideBalances)
-  const { asset, units, value } = line
+  const { asset } = line
   const words = page.config.investCopy[asset.id]
   const symbol = assetSymbol(page.config.investCopy, asset.id)
   const name = words?.name ?? symbol
@@ -95,20 +107,28 @@ function AssetPage({
   const deposits = useStore(session.sipaDeposits.view, (view) => view.records)
   const arriving = useMemo(() => selectArriving(deposits, asset), [deposits, asset])
   const grid = useStore(arriving ? page.slotGrid : UNREAD)
-  const held = (units ?? 0n) > 0n
+  const now = useStore(page.wallClock)
+  const hero = selectAssetPage({
+    line,
+    hidden,
+    arriving,
+    change,
+    grid: grid.status === "ready" ? grid.value : undefined,
+    now,
+  })
   const onBuy = actions.buy(line)
   const onSell = actions.sell(line)
   const onDeposit = actions.deposit(line)
   const onWithdraw = actions.withdraw(line)
   // Money on its way can't leave yet: Withdraw shows, off, with why.
-  const waiting = !held && !!arriving
+  const waiting = hero.withdraw === "off"
   const heroActions: HomeQuickAction[] = [
     ...(onBuy ? [{ title: copy.actions.buy, icon: "plus", onClick: onBuy }] : []),
     ...(onSell ? [{ title: copy.actions.sell, icon: "minus", onClick: onSell }] : []),
     ...(onDeposit
       ? [{ title: copy.actions.deposit, icon: "arrow-down-line", onClick: onDeposit }]
       : []),
-    ...(onWithdraw || waiting
+    ...(hero.withdraw !== "none"
       ? [
           {
             title: copy.actions.withdraw,
@@ -119,25 +139,13 @@ function AssetPage({
         ]
       : []),
   ]
-  const worth = value ?? (units === 0n ? 0n : undefined)
-  const figure = hidden
-    ? { amount: HIDDEN_BALANCE }
-    : waiting && arriving
-    ? { amount: assetFigure(arriving.units, asset.decimals, symbol) }
-    : worth === undefined
-    ? units === undefined
-      ? undefined
-      : { amount: copy.unpriced }
-    : splitCents(usdAtomicFloor(worth))
-  const move =
-    held && value !== undefined && change?.status === "ready" && !hidden
-      ? worthMove(value, change.value)
-      : undefined
+  const figure = heroFigure(hero.figure, asset.decimals, symbol)
+  const move = hero.move
   const arrivingLine =
-    arriving &&
-    (grid.status === "ready"
-      ? fmt(copy.arriving, { time: formatTimeLabel(arrivalAt(grid.value, arriving.since)) })
-      : copy.arrivingSoon)
+    hero.arriving &&
+    (hero.arriving.at === undefined
+      ? copy.arrivingSoon
+      : fmt(copy.arriving, { time: formatTimeLabel(hero.arriving.at) }))
   return (
     <>
       <div className={styles.page} data-testid="invest-asset" data-asset={asset.id}>
@@ -159,9 +167,9 @@ function AssetPage({
             amountTestId="invest-asset-value"
             caption={
               <span className={styles.caption}>
-                {!waiting && units !== undefined && (
+                {hero.units !== undefined && (
                   <span data-testid="invest-asset-units">
-                    {hidden ? symbol : assetFigure(units, asset.decimals, symbol)}
+                    {hidden ? symbol : assetFigure(hero.units, asset.decimals, symbol)}
                   </span>
                 )}
                 {move && move.direction !== "flat" && (
@@ -194,7 +202,7 @@ function AssetPage({
           asset={asset}
           name={name}
           symbol={symbol}
-          about={words?.about}
+          about={words?.description ?? words?.about}
           resources={words?.resources}
         />
         {activity?.(asset)}
@@ -202,6 +210,26 @@ function AssetPage({
       <InvestSheets sheets={actions.sheets} onClose={actions.close} />
     </>
   )
+}
+
+/** The holding card's figure as it reads, split at the cents; undefined while unread. */
+function heroFigure(
+  figure: AssetFigure | undefined,
+  decimals: number,
+  symbol: string,
+): { amount: string; fraction?: string } | undefined {
+  switch (figure?.kind) {
+    case undefined:
+      return undefined
+    case "hidden":
+      return { amount: HIDDEN_BALANCE }
+    case "arriving":
+      return { amount: assetFigure(figure.units, decimals, symbol) }
+    case "unpriced":
+      return { amount: copy.unpriced }
+    case "worth":
+      return splitCents(usdAtomicFloor(figure.usd))
+  }
 }
 
 /** One token's price, how it moved today, and its chart over a timeframe the user picks. */

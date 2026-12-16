@@ -14,7 +14,6 @@ export default {
   chart: "{symbol} price, {timeframe}",
   chartFailed: "Couldn't load the chart. Trying again shortly.",
   timeframes: "Chart range",
-  about: "About {name}",
   market: {
     marketCap: "Market cap",
     volume: "24h volume",
@@ -22,6 +21,7 @@ export default {
     supply: "Total supply",
   },
   // Proposed copy, pending review.
+  about: "About {name}",
   back: "Back",
   arriving: "On its way, arrives around {time}",
   arrivingSoon: "On its way",

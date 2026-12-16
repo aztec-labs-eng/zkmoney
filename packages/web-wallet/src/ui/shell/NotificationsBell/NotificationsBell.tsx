@@ -124,6 +124,7 @@ function SessionBell({ openEntry, place = "tab", scope }: NotificationsBellProps
 
   const toast = useStore(flow.state, (t) => (t.held ? null : t.queue[0] ?? null))
   const grid = useStore(toast?.about.kind === "bridgeLive" ? session.page.slotGrid : UNREAD)
+  const now = useStore(session.page.wallClock)
   const openToast = () => {
     if (!toast) return
     flow.opened(toast)
@@ -202,7 +203,7 @@ function SessionBell({ openEntry, place = "tab", scope }: NotificationsBellProps
               bridge,
               claims,
               units,
-              grid.status === "ready" ? grid.value : undefined,
+              grid.status === "ready" ? { grid: grid.value, now } : undefined,
             ),
           )}
           actionLabel={opener(toast) ? copy.panel.open : undefined}

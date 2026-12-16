@@ -11,9 +11,9 @@ export default {
     earning: "Earning {apy} combined",
     subtitle: "Earns interest on your money",
   },
+  // Proposed copy, pending review: the account renamed from Invest, and what it holds.
   invest: {
     title: "Investments",
-    // Proposed copy, pending review.
     subtitle: "Assets, more coming soon",
   },
   comingSoon: "Coming soon",

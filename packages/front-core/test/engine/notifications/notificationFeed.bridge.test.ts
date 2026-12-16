@@ -239,6 +239,17 @@ describe("a deposit's landing", () => {
     ])
   })
 
+  it("leaves a deposit held up for a reason on its detail, which says why", () => {
+    const processing = new Map([[addr("d3"), { reason: { kind: "capacity" } }]]) as never
+    const [target] = deriveNotifications(
+      sources({ deposits: loaded([deposit("sweeping")]), processing }),
+      new Map(),
+      NOW,
+    ).map((e) => e.target)
+    expect(target).toMatchObject({ type: "bridge.txDetail", bridgeKind: "deposit" })
+    expect(target).not.toHaveProperty("landing")
+  })
+
   it("leaves a failed deposit on its detail", () => {
     expect(targets(deposit("failed", { endTime: NOW - 1_000 }))[0]).not.toHaveProperty("landing")
   })

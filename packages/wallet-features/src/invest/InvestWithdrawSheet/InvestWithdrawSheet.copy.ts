@@ -38,6 +38,7 @@ export default {
   arrival: "ETH arrives in one Ethereum transaction, once the network confirms your withdrawal.",
   review: "Review",
   from: "From",
+  // Proposed copy, pending review: the account renamed from Invest.
   invest: "Investments",
   to: "To",
   amount: "Amount",
