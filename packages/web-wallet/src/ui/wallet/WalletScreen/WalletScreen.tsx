@@ -7,10 +7,8 @@ import {
   MenuList,
   MenuListRow,
   PageHeader,
-  ProgressSpinner,
   Section,
   SectionHeader,
-  Spinner,
   RowGroup,
 } from "@obsidion/web-ds"
 import { selectHome, selectRequests } from "@obsidion/front-core"
@@ -43,7 +41,6 @@ import {
   isOutstandingLink,
   isUnsettled,
 } from "@obsidion/wallet-features/flows/paylink/unclaimedLink"
-import { fmt } from "../../../lib/fmt"
 import { BalanceHero } from "../../portfolio/BalanceHero/BalanceHero"
 import copy from "./WalletScreen.copy"
 import styles from "./WalletScreen.module.css"
@@ -65,7 +62,6 @@ function Wallet() {
   const session = useSession()
   const { database, device, identity, page } = session
   const hidden = useStore(device, (s) => s.hideBalances)
-  const balance = useStore(session.balances.view)
   const networkId = useStore(page.networkId)
   const lock = useUpgradeLock(
     session,
@@ -89,9 +85,12 @@ function Wallet() {
   })
   const customEndpoints = customEndpointsLabel(page.config.endpoints)
 
-  const { shown, known, updating } = totals.main
-  const figure = hidden ? HIDDEN_BALANCE : shown === undefined ? "--" : usdAtomicFloor(shown)
-  const syncing = known && balance.syncing
+  const main = totals.main
+  const figure = hidden
+    ? HIDDEN_BALANCE
+    : main.value === undefined
+    ? ""
+    : usdAtomicFloor(main.value)
 
   if (claimPending)
     return (
@@ -115,54 +114,28 @@ function Wallet() {
             onToggle: () => void savePrefs(database, { hideBalances: String(!hidden) }),
           }}
           trailing={
-            (syncing || customEndpoints) && (
+            customEndpoints && (
               <span className={styles.status}>
-                {syncing && (
+                <button
+                  type="button"
+                  className="zkm-btn-reset"
+                  onClick={() => navigate("/settings")}
+                >
                   <LiquidGlassPill
-                    label={
-                      balance.progress === null
-                        ? copy.syncing
-                        : fmt(copy.syncingProgress, {
-                            percent: Math.round(balance.progress * 100),
-                          })
-                    }
-                    customIcon={
-                      balance.progress === null ? (
-                        <Spinner size={12} color="currentColor" />
-                      ) : (
-                        <ProgressSpinner
-                          progress={balance.progress}
-                          size={12}
-                          color="currentColor"
-                        />
-                      )
-                    }
+                    label={customEndpoints}
+                    icon="settings"
                     iconLeading
                     labelFontSize={12}
                   />
-                )}
-                {customEndpoints && (
-                  <button
-                    type="button"
-                    className="zkm-btn-reset"
-                    onClick={() => navigate("/settings")}
-                  >
-                    <LiquidGlassPill
-                      label={customEndpoints}
-                      icon="settings"
-                      iconLeading
-                      labelFontSize={12}
-                    />
-                  </button>
-                )}
+                </button>
               </span>
             )
           }
         />
         <BalanceHero
           figure={figure}
-          loading={!hidden && !known}
-          busy={syncing || updating}
+          loading={!hidden && main.state === "unknown"}
+          busy={!hidden && main.state === "provisional"}
           amountTestId="wallet-balance"
           caption={copy.caption}
         >

@@ -36,6 +36,7 @@ import {
   selectAssetPage,
   type AssetFigure,
 } from "@obsidion/wallet-features/flows/invest/investAsset"
+import { tokensSync } from "@obsidion/wallet-features/balanceFigure"
 import { formatTimeLabel, localDay } from "@obsidion/wallet-features/dateLabels"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { assetFigure, usdAtomicFloor } from "@obsidion/wallet-features/format"
@@ -105,9 +106,11 @@ function AssetPage({
   const arriving = useMemo(() => selectArriving(deposits, asset), [deposits, asset])
   const grid = useStore(arriving ? page.slotGrid : UNREAD)
   const now = useStore(page.wallClock)
+  const balance = useStore(session.balances.view)
   const hero = selectAssetPage({
     line,
     hidden,
+    sync: tokensSync(balance, [asset.l2Token]),
     arriving,
     change,
     grid: grid.status === "ready" ? grid.value : undefined,
@@ -155,6 +158,7 @@ function AssetPage({
             amount={figure?.amount ?? ""}
             fraction={figure?.fraction}
             loading={figure === undefined}
+            busy={hero.figure?.kind === "worth" && !hero.figure.final}
             amountTestId="invest-asset-value"
             caption={
               <span className={styles.caption}>

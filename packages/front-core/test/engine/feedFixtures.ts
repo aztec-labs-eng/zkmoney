@@ -111,7 +111,7 @@ export function feedOf(
     oldVersionWithdrawals: OldVersionWithdrawal[]
     oldVersionWithdrawalsUnread: boolean
     rotations: BackupRotationRecord[] | "unread"
-    catchingUp: boolean
+    syncing: boolean
     moves: MoveRecord[]
     movesReplayed: boolean
   }> = {},
@@ -136,7 +136,7 @@ export function feedOf(
     oldVersionWithdrawalsUnread: over.oldVersionWithdrawalsUnread,
     processing: new Map(),
     rotations: over.rotations ?? [],
-    catchingUp: over.catchingUp ?? false,
+    syncing: over.syncing ?? false,
     now: NOW,
   }
   return selectFeed(sources, {

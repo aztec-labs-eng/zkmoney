@@ -270,6 +270,7 @@ function views(
     session.operations,
     session.moves,
     milestones.passed({ movesReplayed: true }),
+    derived([milestones.sync], (sync) => sync.syncing),
     {
       upgrades: session.rollup.upgrades,
       // A visitor's read would load the page-wide store under no account.

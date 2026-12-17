@@ -22,7 +22,7 @@ const feed = (deposit: SipaDeposit, now: number) => {
     movesReplayed: true,
     oldVersionWithdrawals: [],
     processing: new Map(),
-    catchingUp: false,
+    syncing: false,
     now,
   }
   return selectFeed(sources, {

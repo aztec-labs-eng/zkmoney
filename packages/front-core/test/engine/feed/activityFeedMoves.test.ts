@@ -157,11 +157,11 @@ describe("selectFeed: holding moves", () => {
     expect(feedOf({ moves: [move()], movesReplayed: false }).savings.hydrated).toBe(true)
   })
 
-  it("holds Savings' history as loading until its burns are read and no chain scan rebuilds it", () => {
+  it("holds Savings' history as loading until its burns are read and the boot sync has replayed it", () => {
     const moves = [move()]
     expect(feedOf({ moves, withdrawalsHydrated: false }).savings.hydrated).toBe(false)
-    expect(feedOf({ moves, catchingUp: true }).savings.hydrated).toBe(false)
-    expect(feedOf({ moves, catchingUp: true }, { activating: true }).savings.hydrated).toBe(true)
+    expect(feedOf({ moves, syncing: true }).savings.hydrated).toBe(false)
+    expect(feedOf({ moves, syncing: true }, { activating: true }).savings.hydrated).toBe(true)
   })
 
   it("opens a move from the notification of its burn", () => {

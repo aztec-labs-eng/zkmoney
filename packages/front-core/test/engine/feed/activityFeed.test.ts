@@ -583,16 +583,16 @@ describe("selectFeed", () => {
     expect(ids({ account })).toEqual(["0xmove", "0xpaid"])
   })
 
-  it("holds the skeleton while a chain scan rebuilds history", () => {
-    expect(feedOf({ catchingUp: true }).hydrated).toBe(false)
+  it("holds the skeleton while the boot sync replays history", () => {
+    expect(feedOf({ syncing: true }).hydrated).toBe(false)
     expect(feedOf().hydrated).toBe(true)
   })
 
   it("waits for the saved records only before the account is activated", () => {
-    expect(feedOf({ catchingUp: true }, { activating: true }).hydrated).toBe(true)
-    expect(
-      feedOf({ catchingUp: true, bridgeInsHydrated: false }, { activating: true }).hydrated,
-    ).toBe(false)
+    expect(feedOf({ syncing: true }, { activating: true }).hydrated).toBe(true)
+    expect(feedOf({ syncing: true, bridgeInsHydrated: false }, { activating: true }).hydrated).toBe(
+      false,
+    )
   })
 })
 
