@@ -15,7 +15,7 @@ export interface ProtectionRetries {
  */
 export function followProtection(
   read: () => Promise<EngineReply<"accountProtection">>,
-  front: AppFront,
+  front: AppFront & { readonly currentState?: string | null },
   heard: (keys: EngineProtection) => void,
   { retryMs, retries }: ProtectionRetries,
 ): () => void {
@@ -32,7 +32,7 @@ export function followProtection(
       })
     attempt(0)
   }
-  const returned = returnsFromBackground(undefined)
+  const returned = returnsFromBackground(front.currentState)
   const listener = front.addEventListener("change", (state) => {
     if (returned(state)) start()
   })
