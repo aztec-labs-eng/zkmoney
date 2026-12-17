@@ -10,6 +10,7 @@ import {
   byOpening,
   createdPasskey,
   listedPasskeys,
+  phoneKeySignIn,
   signIn,
   type SignInChain,
 } from "../src/app/signIn"
@@ -22,7 +23,9 @@ import {
   address,
   backedUpAccountOf,
   chain,
+  deriveAddress,
   handleNaming,
+  hex,
   passkey,
   type Passkey,
 } from "./support/signInWorld"
@@ -151,6 +154,103 @@ describe("signIn with a backup passkey added on the web", () => {
     await expect(signIn(chain(account), backup.assert())).rejects.toMatchObject({
       code: "account.unlockFailed",
     })
+  })
+})
+
+describe("phoneKeySignIn", () => {
+  /** `root`'s account with a phone key beside it, sealed under the key's secret in the first slot. */
+  const phoneKeyed = async (root = passkey(), secret = randomBytes(32)) => {
+    const key = passkey()
+    const account = await backedUpAccountOf(root, key, secret, "first")
+    const phoneKey = { credentialId: key.credentialId, pubkey: key.pubkey, secret: hex(secret) }
+    return { root, key, account, phoneKey }
+  }
+
+  it("opens the account its phone key's envelope holds, with the remembered passkey as the key that signed in", async () => {
+    const { root, key, account, phoneKey } = await phoneKeyed()
+    const ask = { tag: "ada", credentialId: root.credentialId, phoneKey }
+    const found = await phoneKeySignIn(chain(account), ask)
+    expect({ ...found, msk: found.msk.toString() }).toEqual({
+      msk: account.msk.toString(),
+      address: account.l2Address,
+      pubkeyHex: root.pubkey,
+      passkeys: [root.pubkey, key.pubkey],
+      tag: "ada",
+      name: expect.any(Function),
+    })
+  })
+
+  it("opens the account as its backup passkey's when the phone remembers the account by its backup", async () => {
+    const { root, key, account: base, phoneKey } = await phoneKeyed()
+    const backup = passkey()
+    const backedUp = await backedUpAccountOf(root, backup)
+    const keys = [root.pubkey, backup.pubkey, key.pubkey]
+    const metadata = { ...backedUp.metadata, ...base.metadata }
+    const l2Address = await deriveAddress(base.msk, keys)
+    const account = { ...base, keys, metadata, l2Address }
+    const ask = { tag: "ada", credentialId: backup.credentialId, phoneKey }
+    const found = await phoneKeySignIn(chain(account), ask)
+    expect(found).toMatchObject({ address: l2Address, pubkeyHex: backup.pubkey, backup: true })
+  })
+
+  it.each([
+    {
+      name: "a tag that names no account",
+      ask: (w: Awaited<ReturnType<typeof phoneKeyed>>) => ({
+        tag: "bob",
+        credentialId: w.root.credentialId,
+        phoneKey: w.phoneKey,
+      }),
+      code: "passkey.noWallet",
+    },
+    {
+      name: "a phone key the account doesn't list",
+      ask: (w: Awaited<ReturnType<typeof phoneKeyed>>) => {
+        const other = passkey()
+        const phoneKey = { ...w.phoneKey, credentialId: other.credentialId, pubkey: other.pubkey }
+        return { tag: "ada", credentialId: w.root.credentialId, phoneKey }
+      },
+      code: "account.unlockFailed",
+    },
+    {
+      name: "a phone key under another key's name",
+      ask: (w: Awaited<ReturnType<typeof phoneKeyed>>) => ({
+        tag: "ada",
+        credentialId: w.root.credentialId,
+        phoneKey: { ...w.phoneKey, pubkey: w.root.pubkey },
+      }),
+      code: "account.unlockFailed",
+    },
+    {
+      name: "a key the account lists without an envelope",
+      ask: (w: Awaited<ReturnType<typeof phoneKeyed>>) => ({
+        tag: "ada",
+        credentialId: w.root.credentialId,
+        phoneKey: { ...w.phoneKey, credentialId: w.root.credentialId, pubkey: w.root.pubkey },
+      }),
+      code: "account.unlockFailed",
+    },
+    {
+      name: "a secret that doesn't open the envelope",
+      ask: (w: Awaited<ReturnType<typeof phoneKeyed>>) => ({
+        tag: "ada",
+        credentialId: w.root.credentialId,
+        phoneKey: { ...w.phoneKey, secret: hex(randomBytes(32)) },
+      }),
+      code: "account.unlockFailed",
+    },
+    {
+      name: "a remembered passkey the account doesn't list",
+      ask: (w: Awaited<ReturnType<typeof phoneKeyed>>) => ({
+        tag: "ada",
+        credentialId: passkey().credentialId,
+        phoneKey: w.phoneKey,
+      }),
+      code: "account.unlockFailed",
+    },
+  ])("refuses $name", async ({ ask, code }) => {
+    const world = await phoneKeyed()
+    await expect(phoneKeySignIn(chain(world.account), ask(world))).rejects.toMatchObject({ code })
   })
 })
 

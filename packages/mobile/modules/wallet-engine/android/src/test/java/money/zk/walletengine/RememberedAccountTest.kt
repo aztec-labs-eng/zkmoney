@@ -2,6 +2,7 @@ package money.zk.walletengine
 
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
@@ -12,6 +13,9 @@ class RememberedAccountTest {
   private val ada = RememberedAccount("ada", "a1")
   private val bob = RememberedAccount("bob", "b2")
   private val opensBob = """{"ok":true,"value":{"address":"0x1","tag":"bob"}}"""
+  private val slot = "0123456789abcdef0123456789abcdef"
+  private val opensBobWithKey = """{"ok":true,"value":{"address":"0x1","tag":"bob","phoneKeySlot":"$slot"}}"""
+  private val bobWithKey = RememberedAccount("bob", "b2", phoneKeySlot = slot)
 
   @Test
   fun `a sign-in puts its account first`() {
@@ -101,6 +105,62 @@ class RememberedAccountTest {
   }
 
   @Test
+  fun `the reply names the slot of the account's phone key`() {
+    assertEquals(listOf(bobWithKey, ada), RememberedAccount.after(opensBobWithKey, "b2", listOf(ada)))
+    // The key a phone made before accounts had slots.
+    val slotless = """{"ok":true,"value":{"address":"0x1","tag":"bob","phoneKeySlot":""}}"""
+    assertEquals(listOf(bob.copy(phoneKeySlot = "")), RememberedAccount.after(slotless, "b2", emptyList()))
+    // A reply that names none drops the one remembered.
+    for (reply in listOf(
+      opensBob,
+      """{"ok":true,"value":{"address":"0x1","tag":"bob","phoneKeySlot":null}}""",
+      """{"ok":true,"value":{"address":"0x1","tag":"bob","phoneKeySlot":1}}""",
+    )) {
+      assertEquals(reply, listOf(bob), RememberedAccount.after(reply, "b2", listOf(bobWithKey)))
+    }
+  }
+
+  @Test
+  fun `registering keeps the phone key's slot`() {
+    val signedUp = RememberedAccount.after(opensBobWithKey, "b2", listOf(ada), signingUp = true)
+    assertEquals(listOf(bobWithKey.copy(registering = true), ada), signedUp)
+    assertEquals(listOf(bobWithKey, ada), RememberedAccount.registered("bob", signedUp))
+  }
+
+  @Test
+  fun `the phone key signs in to the registered accounts whose key is ready`() {
+    val ready = PhoneKeySlot.of(slot)!!
+    val remembered = listOf(
+      RememberedAccount("eve", "e5", phoneKeySlot = "f123456789abcdef0123456789abcdef"),
+      bobWithKey,
+      ada,
+      RememberedAccount("cat", "c3", registering = true, phoneKeySlot = slot),
+      RememberedAccount("fay", "f6", phoneKeySlot = "not a slot"),
+      RememberedAccount("dan", "d4", phoneKeySlot = ""),
+    )
+    assertEquals(
+      listOf("b2", "d4"),
+      RememberedAccount.phoneKeySignIns(remembered) { it.name == ready.name || it.name.isEmpty() },
+    )
+    assertEquals(emptyList<String>(), RememberedAccount.phoneKeySignIns(remembered) { false })
+    assertEquals(emptyList<String>(), RememberedAccount.phoneKeySignIns(emptyList()) { true })
+  }
+
+  @Test
+  fun `a sign-in with the phone key finds the account that lists it`() {
+    val slotless = RememberedAccount("dan", "d4", phoneKeySlot = "")
+    val fay = RememberedAccount("fay", "f6", phoneKeySlot = "not a slot")
+    val remembered = listOf(ada, bobWithKey, slotless, fay)
+    val (account, found) = RememberedAccount.withPhoneKey("b2", remembered)!!
+    assertEquals(bobWithKey, account)
+    assertEquals(slot, found.name)
+    assertEquals("", RememberedAccount.withPhoneKey("d4", remembered)?.second?.name)
+    for (credentialId in listOf("a1", "f6", "z9")) {
+      assertNull(credentialId, RememberedAccount.withPhoneKey(credentialId, remembered))
+    }
+  }
+
+  @Test
   fun `removing an account keeps the others`() {
     assertEquals(listOf(bob), RememberedAccount.removing("a1", listOf(bob, ada)))
     assertEquals(listOf(ada), RememberedAccount.removing("b2", listOf(bob, ada)))
@@ -134,6 +194,20 @@ class RememberedAccountTest {
     for (list in listOf("", "{}", "not json")) {
       assertEquals(list, emptyList<RememberedAccount>(), RememberedAccount.parse(list, null))
     }
+  }
+
+  @Test
+  fun `the phone keeps the phone key's slot`() {
+    val slotless = RememberedAccount("dan", "d4", phoneKeySlot = "")
+    val json = RememberedAccount.json(listOf(bobWithKey, slotless, ada))
+    val items = JSONArray(json)
+    assertEquals(slot, items.getJSONObject(0).get("phoneKeySlot"))
+    assertEquals("", items.getJSONObject(1).get("phoneKeySlot"))
+    assertEquals(setOf("tag", "credentialId"), items.getJSONObject(2).keys().asSequence().toSet())
+    assertEquals(listOf(bobWithKey, slotless, ada), RememberedAccount.parse(json, null))
+    // A list an earlier build kept, before accounts named their phone key.
+    val earlier = """[{"tag":"bob","credentialId":"b2","registering":true},{"tag":"ada","credentialId":"a1"}]"""
+    assertEquals(listOf(bob.copy(registering = true), ada), RememberedAccount.parse(earlier, null))
   }
 
   @Test

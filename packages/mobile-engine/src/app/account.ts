@@ -44,7 +44,7 @@ import { defineChain, parseUnits, type Address, type PublicClient } from "viem"
 import type { NativeSign, PhoneKeyHost } from "../platform/host"
 import type { SignUpPasskeys } from "../platform/mobilePlatform"
 import type { SecondKey } from "../platform/secondKey"
-import type { KeptAccount, PasskeyAssertion, SignUpPasskey } from "../protocol"
+import type { KeptAccount, PasskeyAssertion, PhoneKeySignIn, SignUpPasskey } from "../protocol"
 import { requestFromContact } from "@obsidion/wallet-features/flows/contacts/contactPay"
 import {
   cancelRequestById,
@@ -68,7 +68,14 @@ import { bridgedSession } from "./bridged"
 import { openPayments, paylinkUrl } from "./payments"
 import { openQueued } from "./queued"
 import { openAccountSession, type MobilePage } from "./session"
-import { byOpening, listedPasskeys, signIn, type SignInChain, type SignedIn } from "./signIn"
+import {
+  byOpening,
+  listedPasskeys,
+  phoneKeySignIn,
+  signIn,
+  type SignInChain,
+  type SignedIn,
+} from "./signIn"
 import {
   accountPhoneKey,
   accountSigner,
@@ -466,9 +473,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
 
     // The account's keys stay the same for the page's life: an add's switch reloads it.
     const phoneKey = phone && (await accountPhoneKey(phone.host, phone.slot, found.passkeys))
+    const phoneKeyListed = listed(found.passkeys, phoneKey?.pubkey)
     const notifications = openNotifications(session, ctx.page, activity.asks, activity.asked, {
       attempts: derived([rotationView(session)], (view) => phoneKeyAttempts(view.records)),
-      phoneKeyListed: listed(found.passkeys, phoneKey?.pubkey),
+      phoneKeyListed,
     })
     const etherfi: EtherfiReads = { book, etherfiVerdict: ctx.page.etherfiVerdict }
     const kept: KeptAccount = {
@@ -533,6 +541,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       address: recipient.toString(),
       tag,
       kept,
+      ...(phoneKey && phoneKeyListed && { phoneKeySlot: phoneKey.slot }),
       ...(phone && { phone }),
       moved: rotations
         ? derived([rotations.view], (view) => movedKept(view.records, kept))
@@ -651,6 +660,21 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         name: found.name,
         open: (tag) =>
           open(tuple, { ...found, passkey: answerFacts(assertion) }, tag, assertion.credentialId),
+        passkeys: (tag, opened) => passkeysOf(tag, found.msk, opened),
+      }
+    },
+    /** The remembered account a phone key opens, which then signs with its passkey. */
+    async findByPhoneKey(ask: PhoneKeySignIn): Promise<FoundAccount> {
+      const tuple = await chain.oxideTuple.read()
+      const held = (await wallet.pxe.getRegisteredAccounts()).map((other) =>
+        other.address.toString(),
+      )
+      const found = await phoneKeySignIn(await signInChain(tuple, held), ask)
+      return {
+        stale: await holdsOtherAccount(held, found, deriveAddress),
+        ...(found.tag && { tag: found.tag }),
+        name: found.name,
+        open: (tag) => open(tuple, found, tag, ask.credentialId),
         passkeys: (tag, opened) => passkeysOf(tag, found.msk, opened),
       }
     },

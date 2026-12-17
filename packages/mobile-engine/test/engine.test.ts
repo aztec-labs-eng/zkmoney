@@ -61,6 +61,7 @@ import type {
   KeptAccount,
   OperationView,
   PasskeyAssertion,
+  PhoneKeySignIn,
   PaymentRun,
   RecordsView,
   RequestLinkShare,
@@ -244,6 +245,7 @@ const booted = (over: Partial<BootedWallet> = {}): BootedWallet => ({
   page: PAGE,
   blockNumber: () => Promise.resolve(BLOCK),
   find: () => Promise.resolve(found()),
+  findByPhoneKey: () => Promise.resolve(found()),
   reopen: () => Promise.resolve(found()),
   drawTag: () => Promise.resolve({ tag: DRAWN, grantToken: GRANT }),
   created: () => Promise.resolve(found()),
@@ -267,7 +269,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 53, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 54, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -507,6 +509,83 @@ describe("engine account", () => {
     expect(await page.request(method, JSON.stringify(params))).toMatchObject({
       ok: false,
       failure: { code: "invariant" },
+    })
+  })
+
+  describe("a phone key's log-in", () => {
+    const ASK: PhoneKeySignIn = {
+      tag: "ada",
+      credentialId: "id",
+      phoneKey: { credentialId: "phone", pubkey: "ef".repeat(64), secret: "12".repeat(32) },
+    }
+    const held = () => account({ tag: "ada", phoneKeySlot: SLOT })
+
+    it("opens the account the phone key finds, and names its phone key's slot", async () => {
+      const asked: PhoneKeySignIn[] = []
+      const boot = () =>
+        Promise.resolve(
+          booted({ findByPhoneKey: (ask) => (asked.push(ask), Promise.resolve(found(held()))) }),
+        )
+      const page = (open = running(boot))
+      await page.settled()
+      expect(await page.request("phoneKeySignIn", JSON.stringify(ASK))).toEqual({
+        ok: true,
+        value: { address: ADDRESS, tag: "ada", phoneKeySlot: SLOT },
+      })
+      expect(asked).toEqual([ASK])
+    })
+
+    it("names the slot to a passkey's sign-in too", async () => {
+      const page = (open = running(holding(held())))
+      await page.settled()
+      expect(await page.request("signIn", SIGN_IN)).toEqual({
+        ok: true,
+        value: { address: ADDRESS, tag: "ada", phoneKeySlot: SLOT },
+      })
+    })
+
+    it("names no slot, and opens nothing with a phone key, in a page without the multi-passkey flow", async () => {
+      const page = (open = running(holding(held()), undefined, undefined, undefined, undefined, {
+        ...BROWSER,
+        multiPasskey: false,
+      }))
+      await page.settled()
+      expect(await page.request("phoneKeySignIn", JSON.stringify(ASK))).toMatchObject({
+        ok: false,
+        failure: { code: "invariant" },
+      })
+      expect(await page.request("signIn", SIGN_IN)).toEqual({
+        ok: true,
+        value: { address: ADDRESS, tag: "ada" },
+      })
+    })
+
+    it("opens nothing with a phone key while Unlock with Face ID is off", async () => {
+      const findByPhoneKey = vi.fn(() => Promise.resolve(found(held())))
+      const off = { ...NONE_SET, biometricUnlock: false }
+      const boot = () => Promise.resolve(booted({ findByPhoneKey }))
+      const page = (open = running(boot, undefined, off))
+      await page.settled()
+      expect(await page.request("phoneKeySignIn", JSON.stringify(ASK))).toMatchObject({
+        ok: false,
+        failure: { code: "account.unlockFailed" },
+      })
+      expect(findByPhoneKey).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ["no secret", { ...ASK, phoneKey: { ...ASK.phoneKey, secret: "" } }],
+      ["a short key", { ...ASK, phoneKey: { ...ASK.phoneKey, pubkey: "ef".repeat(32) } }],
+      ["no tag", { ...ASK, tag: "" }],
+    ])("opens nothing for a log-in with %s", async (_, ask) => {
+      const findByPhoneKey = vi.fn(() => Promise.resolve(found(held())))
+      const page = (open = running(() => Promise.resolve(booted({ findByPhoneKey }))))
+      await page.settled()
+      expect(await page.request("phoneKeySignIn", JSON.stringify(ask))).toMatchObject({
+        ok: false,
+        failure: { code: "invariant" },
+      })
+      expect(findByPhoneKey).not.toHaveBeenCalled()
     })
   })
 

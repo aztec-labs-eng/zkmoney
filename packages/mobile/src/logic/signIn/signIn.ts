@@ -14,6 +14,8 @@ export interface SignIn {
   since?: number
   /** The passkey the running one asked for, by its id: a remembered account's. Absent for any. */
   credentialId?: string
+  /** The running one asked for the phone key of the account whose passkey `credentialId` names. */
+  phoneKey?: true
   /** The last one ended with the passkey sheet closed. */
   closed?: true
   /** The last one failed. */
@@ -45,19 +47,27 @@ export const rememberedWith = <A extends Pick<RememberedAccount, "credentialId" 
         accountPasskeys(one).some((passkey) => passkey.credentialId === credentialId),
       )
 
-/** A sign-in asked at `now`, for the passkey `credentialId` names, else for any. */
-export const asking = (now: number, credentialId?: string): SignIn => ({
+/**
+ * A sign-in asked at `now`, for the passkey `credentialId` names, else for any. With `phoneKey`, for
+ * the phone key of that passkey's account.
+ */
+export const asking = (now: number, credentialId?: string, phoneKey?: true): SignIn => ({
   busy: true,
   since: now,
   ...(credentialId && { credentialId }),
+  ...(credentialId && phoneKey && { phoneKey }),
 })
 
 /**
- * Where a sign-in's reply leaves the screen. No reply: the user closed the passkey sheet. One the
- * person cancelled at its @tag leaves nothing to say.
+ * Where a sign-in's reply leaves the screen. No reply: the user closed the passkey sheet, or Face ID
+ * for a phone key, which the person knows they closed. One the person cancelled at its @tag leaves
+ * nothing to say.
  */
-export function afterSignIn(reply: EngineReply<"signIn"> | undefined): SignIn {
-  if (!reply) return { busy: false, closed: true }
+export function afterSignIn(
+  reply: EngineReply<"signIn" | "phoneKeySignIn"> | undefined,
+  phoneKey?: true,
+): SignIn {
+  if (!reply) return phoneKey ? IDLE : { busy: false, closed: true }
   if (reply.ok || reply.failure.code === "aborted") return IDLE
   return { busy: false, failure: reply.failure }
 }
@@ -69,8 +79,37 @@ export function afterSignIn(reply: EngineReply<"signIn"> | undefined): SignIn {
 export const settle = (
   current: SignIn,
   asked: SignIn,
-  reply: EngineReply<"signIn"> | undefined,
-): SignIn => (current.since === asked.since ? afterSignIn(reply) : current)
+  reply: EngineReply<"signIn" | "phoneKeySignIn"> | undefined,
+): SignIn => (current.since === asked.since ? afterSignIn(reply, asked.phoneKey) : current)
+
+/**
+ * The @tags of the remembered accounts the welcome offers a phone key's log-in for: those whose
+ * passkey id the phone listed (`ready`), less those whose key opened nothing since the last sign-in
+ * (`gone`), the last used first.
+ */
+export const phoneKeyTags = (
+  remembered: readonly Pick<RememberedAccount, "tag" | "credentialId">[],
+  ready: readonly string[],
+  gone: readonly string[],
+): string[] =>
+  remembered
+    .filter(({ credentialId }) => ready.includes(credentialId) && !gone.includes(credentialId))
+    .map(({ tag }) => tag)
+
+/** The phone key's log-ins that end this way leave the welcome to the account's passkey. */
+const PHONE_KEY_GONE: ReadonlySet<string> = new Set([
+  "phoneKey.refused",
+  "phoneKey.invalidated",
+  "phoneKey.missing",
+])
+
+/**
+ * Whether a phone key's log-in that ended with `reply` drops the key from the welcome: the page
+ * refused it, or the phone holds no key that opens. A closed check, a network out of reach or a
+ * lockout leaves it to try again.
+ */
+export const phoneKeyGone = (reply: EngineReply<"phoneKeySignIn"> | undefined) =>
+  !!reply && !reply.ok && PHONE_KEY_GONE.has(reply.failure.code)
 
 /**
  * The tag the app answers the page's `needsTag` with by itself: a remembered account's, when the

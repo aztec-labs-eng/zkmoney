@@ -113,6 +113,22 @@ declare class WalletEngineModule extends NativeModule<Events> {
    */
   signInWithPasskey(credentialId: string | null): Promise<string | null>
   /**
+   * The remembered accounts whose phone key can log in now, by their passkey's id, as JSON: each
+   * one the phone remembered with its phone key's slot, whose slot holds a ready key. Read off the
+   * main thread, with no prompt.
+   */
+  phoneKeySignIns(): Promise<string>
+  /**
+   * Asks Face ID, Touch ID, or a fingerprint or face for the phone key of the remembered account
+   * whose passkey is `credentialId`, then hands the key, its secret among it, to the page's
+   * `phoneKeySignIn`, once the page has loaded. Resolves with the page's reply, or null when the
+   * person closed the check. Rejects when the key no longer opens
+   * (`WalletEnginePhoneKeyInvalidated`), the phone holds none for the account
+   * (`WalletEnginePhoneKeyMissing`), or the check can't approve it now (`WalletEnginePhoneKeyCheck`).
+   * The secret never reaches JavaScript. The account's passkey signs its payments from then on.
+   */
+  signInWithPhoneKey(credentialId: string): Promise<string | null>
+  /**
    * Whether the phone keeps an account that opens with Face ID, Touch ID, or a fingerprint or face
    * on Android: one a sign-in kept, for the faces and fingers set up then. Read at once, so the
    * launch knows whether to show the passkey sheet. A false answer also deletes a key an earlier

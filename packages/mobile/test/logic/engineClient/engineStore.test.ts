@@ -6,7 +6,7 @@ import {
 } from "../../../src/logic/engineClient/engineClient.ts"
 
 const signedIn = (address: string) => ({
-  protocol: 53,
+  protocol: 54,
   build: "b",
   network: "sandbox",
   wallet: "ready",
@@ -36,6 +36,8 @@ function fakeNative() {
     securityKeyPasskeys: () => [],
     rememberRegistered: () => {},
     signInWithPasskey: () => Promise.resolve(null),
+    phoneKeySignIns: () => Promise.resolve("[]"),
+    signInWithPhoneKey: () => Promise.resolve(null),
     keepsAccount: () => false,
     unlockMethod: () => null,
     openKeptAccount: () => Promise.resolve({ outcome: "none" as const }),

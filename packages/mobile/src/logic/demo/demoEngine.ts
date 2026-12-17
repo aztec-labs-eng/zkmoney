@@ -306,6 +306,7 @@ export function createDemoEngineClient(
     blockNumber: async () => BLOCK,
     signIn: async () => refused(),
     reopen: async () => refused(),
+    phoneKeySignIn: async () => refused(),
     signInAction: async () => refused(),
     signOut: async () => refused(),
     createPasskey: async () => refused(),
@@ -665,6 +666,8 @@ export function createDemoEngineClient(
     payment: paymentStore,
     reports: createReports((params) => answer("sendReport", params)),
     signInWithPasskey: async () => ({ ok: false, failure: REFUSED }),
+    phoneKeySignIns: async () => [],
+    signInWithPhoneKey: async () => ({ ok: false, failure: REFUSED }),
     // The demo's sample wallet opens without one, and Settings shows the phone's own switch.
     keepsAccount: () => false,
     unlockMethod,

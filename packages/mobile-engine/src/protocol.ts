@@ -147,11 +147,13 @@ export type * from "./protocol/withdraw"
  * in or Remove meanwhile. It hands the app the key set's account for its one reload
  * (`handOffAccount`), and the page that loads takes it back (`takeHandedAccount`) and opens it
  * without asking.
- * Version 53, the combined staging build of the phone key stack and the passkey choice at log-in,
- * adds the open PR's 47: the account's `passkeys` in a sign-in's, a reopen's and a sign-up's reply,
- * so the phone remembers each passkey of the account, not only the one that logged in.
+ * Version 54, the combined staging build of the phone key stack, its phone key's log-in and the
+ * passkey choice at log-in, adds the open PRs' 47 and 53: the account's `passkeys` in a sign-in's,
+ * a reopen's and a sign-up's reply, so the phone remembers each passkey of the account, not only
+ * the one that logged in; `phoneKeySignIn`, which opens a remembered account with its phone key;
+ * and a sign-in's `phoneKeySlot`, which the app remembers with the account.
  */
-export type ProtocolVersion = 53
+export type ProtocolVersion = 54
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

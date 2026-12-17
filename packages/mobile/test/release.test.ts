@@ -169,6 +169,19 @@ test("each variant's page offers the multi-passkey flow exactly when the variant
   }
 })
 
+test("a release build refuses from JavaScript each request that carries a kept answer or a phone key's secret", () => {
+  const native = resolve(app, "modules/wallet-engine")
+  for (const file of [
+    "ios/WalletEngineModule.swift",
+    "android/src/main/java/money/zk/walletengine/WalletEngineModule.kt",
+  ]) {
+    const source = readFileSync(resolve(native, file), "utf8")
+    const set = source.match(/\brecorded\b[^=\n]*=\s*(?:setOf\(|\[)([^\])]*)/)?.[1] ?? ""
+    const names = [...set.matchAll(/"(\w+)"/g)].map((name) => name[1]).sort()
+    assert.deepEqual(names, ["createPasskeyFromRecord", "phoneKeySignIn", "reopen", "signIn"], file)
+  }
+})
+
 test("EAS builds the app with the Xcode that the release workflow builds the prover with", () => {
   const prover = workflow.match(/Xcode_(\d+\.\d+)\.app/)?.[1]
   for (const [name, profile] of Object.entries<{ ios: { image: string } }>(eas.build)) {

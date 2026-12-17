@@ -43,6 +43,8 @@ import {
   NO_LOSSES,
   registeredTag,
   rememberedTag,
+  phoneKeyGone,
+  phoneKeyTags,
   settle,
   stoppedAsking,
   unlocked,
@@ -221,6 +223,10 @@ export function Root({
   const link = useSyncExternalStore(openedLinks.subscribe, openedLinks.get)
   const [notHosted, setNotHosted] = useState<string>()
   const [signIn, setSignIn] = useState(IDLE)
+  /** The passkey ids of the remembered accounts whose phone key can log in, read of the phone. */
+  const [phoneKeyIds, setPhoneKeyIds] = useState<readonly string[]>([])
+  /** The passkey ids of the accounts whose phone key opened nothing since the last sign-in. */
+  const [phoneKeysGone, setPhoneKeysGone] = useState<readonly string[]>([])
   /** When the sign-in whose @tag the app answered by itself was asked, so it answers once. */
   const answeredTag = useRef<number>(undefined)
   /** The launch may still ask the remembered account's passkey by itself: until anything signs in or out. */
@@ -336,6 +342,22 @@ export function Root({
     keptTurn === "opening" ||
     (keptTurn === "due" && !!last && engine.keepsAccount() && !stoppedAsking(losses))
   const way = wayIn(state, signIn, Date.now())
+  // The phone's keys are read again whenever the welcome may show and the remembered accounts change.
+  const welcoming = !state?.account
+  useEffect(() => {
+    if (!welcoming || remembered.length === 0) return
+    let current = true
+    void engine.phoneKeySignIns().then((ids) => current && setPhoneKeyIds(ids))
+    return () => {
+      current = false
+    }
+  }, [engine, welcoming, remembered])
+  // The welcome offers each phone key that can log in. None without the multi-passkey flow, a
+  // sensor the app may use, or Unlock with Face ID, which the person may have turned off.
+  const phoneKeys =
+    method?.ready && state?.prefs?.biometricUnlock !== false
+      ? { tags: phoneKeyTags(remembered, phoneKeyIds, phoneKeysGone), method: method.kind }
+      : undefined
   // The menu closes once Log out is picked, and the welcome stays as it was after Remove, so a
   // sign-out that could not start says why here.
   useEffect(() => {
@@ -406,25 +428,31 @@ export function Root({
     (!!signUp && !closable(signUp))
 
   /**
-   * With `credentialId`, the remembered account's passkey alone; without, any of the domain. A
-   * sign-up the person may leave gives way to it, and one whose account the page holds keeps it.
+   * With `credentialId`, the remembered account's passkey alone, or its phone key with `phoneKey`;
+   * without, any passkey of the domain. A sign-up the person may leave gives way to it, and one
+   * whose account the page holds keeps it. A phone key that opens nothing leaves the account to its
+   * passkey until an account signs in.
    */
-  const onSignIn = async (credentialId?: string) => {
+  const onSignIn = async (credentialId?: string, phoneKey?: true) => {
     if (!route || logInBlocked()) return
     setSignUp(undefined)
     setChoosing(undefined)
     setMayAskEarly(false)
-    const asked = asking(Date.now(), credentialId)
+    const asked = asking(Date.now(), credentialId, phoneKey)
+    const keyOf = asked.phoneKey && credentialId
     setSignIn(asked)
     toAccounts()
-    const reply =
-      route.kind === "recorded"
-        ? await engine.request("signIn", route.answer)
-        : await engine.signInWithPasskey(credentialId)
+    const reply = keyOf
+      ? await engine.signInWithPhoneKey(keyOf)
+      : route.kind === "recorded"
+      ? await engine.request("signIn", route.answer)
+      : await engine.signInWithPasskey(credentialId)
     if (reply?.ok) {
       setSignOut(SIGNED_IN)
       setMissed(undefined)
+      setPhoneKeysGone([])
     }
+    if (keyOf && phoneKeyGone(reply)) setPhoneKeysGone((gone) => [...gone, keyOf])
     setSignIn((current) => settle(current, asked, reply))
   }
 
@@ -618,6 +646,13 @@ export function Root({
   /** Logs in as the account used last, unless a key's add on another account holds the way in. */
   const onLogInLast = () => {
     if (!last || !heldByAdd(last.tag)) onLogIn(last)
+  }
+
+  /** A remembered account's phone key, chosen on the welcome. */
+  const onPhoneKey = (tag: string) => {
+    const chosen = remembered.find((one) => one.tag === tag)
+    if (!chosen || heldByAdd(tag)) return
+    void onSignIn(chosen.credentialId, true)
   }
 
   /** A remembered account, chosen on the welcome: Face ID for the one the phone kept, else its passkey. */
@@ -1122,6 +1157,7 @@ export function Root({
           dataStayed={signOut.dataStayed}
           multiPasskey={multiPasskey}
           addRunsOn={state?.addRunsOn}
+          phoneKeys={phoneKeys}
           onCreate={() => void onSignUp()}
           onLogIn={onLogInLast}
           onUnlock={() => void onReopen()}
@@ -1133,6 +1169,7 @@ export function Root({
           }}
           onOpen={onOpenAccount}
           onRemove={onRemoveAccount}
+          onPhoneKey={onPhoneKey}
           onDemo={onDemo}
         />
         {sheets}
