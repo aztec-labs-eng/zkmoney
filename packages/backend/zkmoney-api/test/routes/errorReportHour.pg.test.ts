@@ -1,6 +1,6 @@
 /**
  * A stored report keeps no time finer than the UTC hour it arrived in, in any time column of its row
- * or through the read view, and no user agent. Migration 023a does the same to the rows earlier
+ * or through the read view, and no user agent. Migration 024a does the same to the rows earlier
  * builds stored. A report's context names the step of the action_failed event its device sent
  * seconds before, so an exact time would join the report to that device's analytics id.
  */
@@ -169,8 +169,8 @@ describe("POST /error-reports on Postgres", () => {
   })
 
   it("replays the default change without locking the table, and the row rewrite without blocking inserts", async () => {
-    const defaults = migrationQueries("023_error_report_hour.sql").at(-1)!
-    const rows = migrationQueries("023a_error_report_hour_rows.sql").at(-1)!
+    const defaults = migrationQueries("024_error_report_hour.sql").at(-1)!
+    const rows = migrationQueries("024a_error_report_hour_rows.sql").at(-1)!
     const client = await pool.connect()
     try {
       const locks = async (query: string) => {

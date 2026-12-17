@@ -218,7 +218,7 @@ export function createErrorReportsRouter(
     try {
       // A report's context names the step of the action_failed event its device sent seconds
       // before, so the row keeps neither an exact time nor the user agent, both of which the events
-      // table keeps for that event. Its times take the hour from the column defaults (migration 023).
+      // table keeps for that event. Its times take the hour from the column defaults (migration 024).
       await pool.query(
         `INSERT INTO error_reports (title, message, detail, context, session_id, platform, app_version, report_environment, env, diagnostics)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
