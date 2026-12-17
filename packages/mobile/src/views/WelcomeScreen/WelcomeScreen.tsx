@@ -312,6 +312,7 @@ export function WelcomeScreen({
                 />
                 {phoneKey && (
                   <ListRow
+                    size="large"
                     leading={
                       asks("phoneKey", tag) ? (
                         <GradientSpinner size={size.optionMark} />
