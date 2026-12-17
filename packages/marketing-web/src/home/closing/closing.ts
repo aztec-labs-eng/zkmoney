@@ -14,10 +14,13 @@ export function mountClosing(root: HTMLElement, reduceMotion: boolean) {
   stage.classList.add("closing__stage--live")
   logos.forEach((logo, i) => logo.style.setProperty("--float-delay", `${-i * 2.6}s`))
 
+  // The float holds still offscreen. The fly-out plays once, when a third of the stage shows.
+  let flown = false
   const io = new IntersectionObserver(
     ([entry]) => {
-      if (!entry.isIntersecting) return
-      io.disconnect()
+      stage.classList.toggle("closing__stage--away", !entry.isIntersecting)
+      if (flown || entry.intersectionRatio < 0.35) return
+      flown = true
       const p = visiblePhone().getBoundingClientRect()
       logos.forEach((logo, i) => {
         const r = logo.getBoundingClientRect()
@@ -41,7 +44,7 @@ export function mountClosing(root: HTMLElement, reduceMotion: boolean) {
           .catch(() => logo.classList.add("is-out"))
       })
     },
-    { threshold: 0.35 },
+    { threshold: [0, 0.35] },
   )
   io.observe(stage)
 }

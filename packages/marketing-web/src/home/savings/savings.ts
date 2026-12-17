@@ -178,12 +178,25 @@ export function mountSavings(root: HTMLElement, reduceMotion: boolean, rateRead?
   const read =
     rateRead ??
     ((hostname: string) => import("./savingsRate").then((m) => m.readSavingsRate(hostname)))
-  void read(window.location.hostname)
-    .then((found) => {
-      if (found && found.rate > 0n) showRate(found.rate)
-      else showWithoutRate()
-    })
-    .catch(() => showWithoutRate())
+  const readRate = () =>
+    void read(window.location.hostname)
+      .then((found) => {
+        if (found && found.rate > 0n) showRate(found.rate)
+        else showWithoutRate()
+      })
+      .catch(() => showWithoutRate())
+  // The read loads viem and calls the chain, so it waits until the section is a screen away.
+  if ("IntersectionObserver" in window) {
+    const near = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return
+        near.disconnect()
+        readRate()
+      },
+      { rootMargin: "100% 0px" },
+    )
+    near.observe(root)
+  } else readRate()
 
   if (!animate) {
     shown = endBalance()
