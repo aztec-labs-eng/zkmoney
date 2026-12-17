@@ -241,12 +241,6 @@
   accent-color: var(--accent);
 }
 
-.wl-interests[aria-invalid="true"] {
-  border-radius: 16px;
-  outline: 1px solid var(--wl-error);
-  outline-offset: 4px;
-}
-
 /* Joined */
 
 .wl-joined {
@@ -1287,6 +1281,7 @@
 }
 
 .wl[data-waitlist="general"] .wl-interests__legend {
+  margin-bottom: 12px;
   color: var(--ink);
   font-size: 16px;
   font-weight: 600;
@@ -1405,6 +1400,10 @@
 .wl[data-waitlist="general"] .wl-form__error {
   padding-inline: 0;
   color: #c43455;
+}
+
+.wl[data-waitlist="general"] .wl-interests .wl-form__error:not(:empty) {
+  margin-top: -2px;
 }
 
 .wl[data-waitlist="general"] .wl-form__submit {

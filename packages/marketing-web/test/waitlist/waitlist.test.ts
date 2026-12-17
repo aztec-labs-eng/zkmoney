@@ -105,6 +105,14 @@ describe.each(PAGES)("the $folder page", ({ list, folder }) => {
       expect(document.querySelector("[data-general-region]")).not.toBeNull()
       expect(controls[0]).toBe(document.querySelector("[data-email]"))
       expect(controls.at(-1)).toBe(document.querySelector("#wl-general-feature"))
+      expect(
+        document
+          .querySelector("[data-interests]")!
+          .contains(document.querySelector("#wl-interests-error")),
+      ).toBe(true)
+      expect(document.querySelector("[data-interests]")!.getAttribute("aria-describedby")).toBe(
+        "wl-interests-error",
+      )
     }
     for (const control of controls) {
       if (control.id)
@@ -281,6 +289,9 @@ describe("the form", () => {
     expect(page.error("interests")).not.toBe("")
     expect(page.document.activeElement).toBe(
       page.document.querySelector('[data-interests] input[type="checkbox"]'),
+    )
+    expect(page.document.querySelector("[data-interests]")!.getAttribute("aria-invalid")).toBe(
+      "true",
     )
     const box = page.document.querySelector<HTMLInputElement>("[data-interests] input")!
     box.checked = true
