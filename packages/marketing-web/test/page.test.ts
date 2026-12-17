@@ -61,11 +61,26 @@ describe("links", () => {
     for (const a of security) expect(a.getAttribute("href")).toBe("#passkeys")
   })
 
-  it("sends every create-account and sign-in call to action to the wallet", () => {
-    const wallet = anchors.filter((a) => /_(wallet|sign_in)$/.test(a.dataset.cta ?? ""))
-    expect(wallet.length).toBeGreaterThanOrEqual(2)
-    for (const a of wallet)
-      expect(a.getAttribute("href"), a.dataset.cta).toBe("https://wallet.zk.money")
+  it("sends every create-account and sign-in call to action to its wallet flow", () => {
+    const flows: Record<string, string> = {
+      nav_wallet: "https://wallet.zk.money/?flow=create",
+      menu_wallet: "https://wallet.zk.money/?flow=create",
+      hero_wallet: "https://wallet.zk.money/?flow=create",
+      overview_wallet: "https://wallet.zk.money/?flow=create",
+      invest_wallet: "https://wallet.zk.money/?flow=create",
+      savings_wallet: "https://wallet.zk.money/?flow=create",
+      start_random_wallet: "https://wallet.zk.money/?flow=create",
+      start_tag_wallet: "https://wallet.zk.money/?flow=tag",
+      nav_sign_in: "https://wallet.zk.money/enter",
+      menu_sign_in: "https://wallet.zk.money/enter",
+    }
+    for (const [cta, href] of Object.entries(flows)) {
+      const a = document.querySelector<HTMLAnchorElement>(`[data-cta="${cta}"]`)
+      expect(a?.getAttribute("href"), cta).toBe(href)
+    }
+    expect(document.querySelector('[data-cta="footer_wallet"]')?.getAttribute("href")).toBe(
+      "https://wallet.zk.money",
+    )
   })
 })
 

@@ -75,7 +75,7 @@ describe.each(PAGES)("the $folder page", ({ list, folder }) => {
     const others = PAGES.filter(
       (page) => page.list !== list && (list === "general" || page.list !== "general"),
     ).map((page) => `/${page.folder}/`)
-    expect(links).toEqual(["https://wallet.zk.money", ...others])
+    expect(links).toEqual(["https://wallet.zk.money/?flow=create", ...others])
   })
 
   it("references only images that ship in public/, hidden from screen readers when decorative", () => {
