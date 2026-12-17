@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import { NO_SERVICE, serviceStatus } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { Icon, PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
+import { PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
 import { InviteFriendActions, InviteFriendRow } from "../../invite/InviteFriendRow"
 import { useInvite } from "@obsidion/wallet-features/flows/invite/useInvite"
 import { useAnalytics } from "../../../lib/analytics"
@@ -80,15 +80,9 @@ export function ChooseNameSheet({
       label={copy.title}
       title={copy.title}
       input={{ label: copy.nameLabel, placeholder: copy.namePlaceholder }}
-      available={(name) => (
-        <>
-          <Icon name="check-circle" size={14} color="var(--accent-green)" />
-          {fmt(copy.available, { name })}
-        </>
-      )}
       onClose={onClose}
     >
-      {({ name, available, busy, pick, errorNote, malformed, explain }) => (
+      {({ name, available, busy, pick, errorNote, dimmed, explain }) => (
         <>
           <div
             className="ww-choose-name__routes"
@@ -149,11 +143,11 @@ export function ChooseNameSheet({
                     ? fmt(copy.claim, { name: name ? fmt(copy.claimName, { name }) : "" })
                     : copy.verifyToClaim
                 }
-                isDisabled={!available && !malformed}
-                isDimmed={malformed}
+                isDisabled={!available && !dimmed}
+                isDimmed={dimmed}
                 isLoading={busy}
                 onClick={() =>
-                  malformed
+                  dimmed
                     ? explain()
                     : route === "past-user" && !verified
                     ? session.pastUser.setOpen(true)

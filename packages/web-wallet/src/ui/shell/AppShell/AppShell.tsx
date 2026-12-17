@@ -19,6 +19,7 @@ import { useRegistrationDepositOwed } from "@obsidion/wallet-features/flows/regi
 import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+import { investOpen } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import type { WalletAction } from "@obsidion/wallet-features/actionGate"
 import { useTagUnpicked } from "@obsidion/wallet-features/flows/onboarding/useTagUnpicked"
@@ -51,7 +52,8 @@ import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { useNotificationsPanelOpen } from "../NotificationsPanel/NotificationsPanel"
 import { NotificationsBell } from "../NotificationsBell/NotificationsBell"
 import { useStore } from "@obsidion/front-core/react"
-import { useOpenDeposit } from "../../registration/useOpenDeposit"
+import { asksAddMoney, useCloseAddMoney, useOpenDeposit } from "../../registration/useOpenDeposit"
+import { AddMoneyOver } from "../../deposit/DepositRoute/DepositRoute"
 import { useDemoMode } from "../../../dev/demoFlag"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { useReceivedRequestCount } from "../../requests/receivedRequestCount"
@@ -130,8 +132,8 @@ const NAV = {
   wallet: { label: copy.nav.wallet, icon: "wallet", path: WALLET_PATH },
   payments: { label: copy.nav.payments, icon: "plus", path: PAYMENTS_PATH },
   requests: { label: copy.nav.requests, icon: "arrow-up-down-line", path: REQUESTS_PATH },
-  savings: { label: copy.nav.savings, icon: "line-chart-line", path: SAVINGS_PATH },
-  invest: { label: copy.nav.invest, icon: "coins-line", path: INVEST_PATH },
+  savings: { label: copy.nav.savings, icon: "coins-line", path: SAVINGS_PATH },
+  invest: { label: copy.nav.invest, icon: "line-chart-line", path: INVEST_PATH },
   activity: { label: copy.nav.activity, icon: "history-line", path: ACTIVITY_PATH },
   contacts: { label: copy.nav.contacts, icon: "contacts-book-line", path: CONTACTS_PATH },
   settings: { label: copy.nav.settings, icon: "settings", path: "/settings" },
@@ -188,6 +190,7 @@ export function SidebarLayout({
   const tagPending = useTagPresentationPending(session)
   const awaitingActivation = useRegistrationDepositOwed(session)
   const openDeposit = useOpenDeposit()
+  const closeAddMoney = useCloseAddMoney()
   const guard = useScreenFlow(
     {
       state: useActionState(session, session.page.demo.active()),
@@ -206,6 +209,9 @@ export function SidebarLayout({
   const [feedbackOpen, setFeedbackOpen] = useState(false)
   const [accountMenuOpen, setAccountMenuOpen] = useState(false)
   const analyticsConsent = useStore(session.device, (s) => s.analyticsConsent)
+  const investIsOpen = useStore(session.investLine, (line) =>
+    investOpen(session.page.config.invest, line),
+  )
   const main = useRef<HTMLElement>(null)
   const header = useRef<HTMLDivElement>(null)
   const handoff = useScanNavigation()
@@ -437,7 +443,7 @@ export function SidebarLayout({
         )}
       </SideNavExpandable>
       {navItem(NAV.savings)}
-      {navItem(NAV.invest, { comingSoon: copy.nav.comingSoon })}
+      {navItem(NAV.invest, investIsOpen ? undefined : { comingSoon: copy.nav.comingSoon })}
     </SideNav>
   )
 
@@ -533,12 +539,13 @@ export function SidebarLayout({
                   {phone && noticeHost}
                 </div>
               )}
-              {pageHeader && noticeHost}
+              {pageHeader && <div className={styles.pageNotice}>{noticeHost}</div>}
               <Outlet />
             </div>
           </main>
           {tabBar}
           {unlocked && <AnalyticsConsentPrompt />}
+          {unlocked && asksAddMoney(location.state) && <AddMoneyOver onClose={closeAddMoney} />}
           {logoutPrompt && (
             <LogoutPrompt kind={logoutPrompt} onClose={() => setLogoutPrompt(null)} />
           )}

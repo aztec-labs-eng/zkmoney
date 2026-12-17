@@ -25,15 +25,15 @@ const EXPECTED_ROUTES = [
   "/docs/withdraw",
   "/docs/savings",
   "/docs/settings",
-  "/docs/limits",
   "/docs/trust-overview",
   "/docs/trust",
   "/docs/privacy",
   "/docs/privacy-hygiene",
+  "/docs/limits",
   "/docs/exit",
   "/docs/upgrades",
   "/docs/glossary",
-  "/docs/download",
+  "/docs/desktop-app",
   "/docs/desktop",
   "/docs/how-it-works",
   "/docs/run-an-enclave",
@@ -60,11 +60,11 @@ const EXPECTED_NAV = [
   {
     group: "About the system",
     labels: [
-      "Limits",
       "Trust",
       "Services and risks",
       "Privacy",
       "Maintaining privacy hygiene",
+      "Limits",
       "Exiting zk.money",
       "Upgrades",
       "Glossary",
@@ -73,9 +73,10 @@ const EXPECTED_NAV = [
   {
     group: "Run zk.money locally",
     labels: [
-      "Download the desktop app",
-      "How to run the desktop app",
-      "How the desktop app works",
+      {
+        section: "Desktop app",
+        labels: ["What is the desktop app?", "Run the desktop app", "How the desktop app works"],
+      },
       "How to run an enclave",
       "How to run a relayer",
       "zkmoney CLI",
@@ -160,23 +161,26 @@ describe("the FAQ page", () => {
 describe("the sidebar", () => {
   const nav = docNav(PAGES)
 
+  type Item = { label: string; items?: { label: string }[] }
+  const labels = (items: Item[]) =>
+    items.map(({ label, items }) =>
+      items ? { section: label, labels: items.map((item) => item.label) } : label,
+    )
+
   it("groups the pages in order", () => {
-    expect(
-      nav.map((group) => ({ group: group.group, labels: group.items.map((item) => item.label) })),
-    ).toEqual(EXPECTED_NAV)
+    expect(nav.map(({ group, items }) => ({ group, labels: labels(items) }))).toEqual(EXPECTED_NAV)
   })
 
   it("lists every page, because nav is not optional", () => {
-    const ids = nav.flatMap((group) => group.items).map((item) => item.id)
+    const ids = nav
+      .flatMap((group) => group.items)
+      .flatMap((item) => (item.type === "doc" ? [item.id] : item.items.map((child) => child.id)))
     expect(ids).toEqual(PAGES.map((page) => page.id))
   })
 
   it("is what sidebars.ts gives Docusaurus", () => {
-    const categories = (sidebars.docs as { label: string; items: { label: string }[] }[]).map(
-      (category) => ({
-        group: category.label,
-        labels: category.items.map((item) => item.label),
-      }),
+    const categories = (sidebars.docs as { label: string; items: Item[] }[]).map(
+      ({ label, items }) => ({ group: label, labels: labels(items) }),
     )
     expect(categories).toEqual(EXPECTED_NAV)
   })

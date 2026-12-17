@@ -2,6 +2,8 @@
 
 No zk.money or Oxide service holds a user's [signing key](/docs/passkeys#signing-and-secret-keys), so no service can move a user's money. A service can still delay or stop transactions. [Exiting zk.money](/docs/exit) covers the ways out if a service stops.
 
+<span id="parties"></span>
+
 ## What each service can do
 
 | Service | What it can do |
@@ -11,8 +13,8 @@ No zk.money or Oxide service holds a user's [signing key](/docs/passkeys#signing
 | Fee-paying contract | Pays every network fee inside zk.money. If it runs empty, transactions stop until it is topped up. |
 | Aztec node | Carries the wallet's reads and sends. If it stops, users can enter another node in **Endpoints** in Settings. |
 | Account service | Can stop new tags, but not existing accounts. |
-| Screening service | Can block a withdrawal address. The wallet stops a withdrawal if the check fails. See [Limits](/docs/limits). |
-| Contract address list | Tells the wallet which contracts to use. Nothing signs the list, so a bad list could point the wallet at the wrong contracts. |
+| Screening service | Can block a withdrawal address. The wallet will not start a withdrawal to an address Predicate flags, or while Predicate is down, and the relayer will not finish one. The portal accepts a signed withdrawal to any address, and users can finish one themselves. See [Limits](/docs/limits). |
+| Contract address list | Tells the wallet which contracts to use. Nothing signs the list. If it is compromised, it can give the wallet a deposit address that someone else controls, and money sent there is lost. The same goes for registration fees and Savings deposits. |
 | Oxide resolver | Gives deposit addresses to people who pay a tag from outside zk.money. Ethereum checks the proof behind each address, and the wallet works out its own addresses without the resolver. |
 | Savings vaults | Savings sits in Sky's savings vault or the Steakhouse Prime vault on Morpho. zk.money runs neither, and each has its own risks. See [Savings](/docs/savings). |
 
@@ -20,11 +22,13 @@ No zk.money or Oxide service holds a user's [signing key](/docs/passkeys#signing
 
 - The portal on Ethereum has no owner, no admin functions and no upgrade function. The Oxide enclave software it accepts is fixed when the TEERegistry contract is deployed.
 - Taking money out of the portal needs two failures at once: a fault in the Aztec Network's proofs and a compromised Oxide enclave.
-- Anyone can freeze the portal once the Aztec Network moves to a new rollup, and nobody can freeze it before then. Money still comes out after a freeze. See [Upgrades](/docs/upgrades).
+- Anyone can freeze the portal once the Aztec Network moves to a new rollup, and nobody can freeze it before then. Money still comes out after a freeze, but users must exit to Ethereum, which needs access to the old Aztec Network data and an Oxide enclave. See [Upgrades](/docs/upgrades) and [Freeze and recovery](https://oxide.aztec-labs.com/portal/freeze).
+
+<span id="attacks"></span>
 
 ## If zk.money is attacked
 
-Whoever controls the code repository, the web deployment or the domain could ship a wallet that asks users to sign something harmful. That wallet cannot take the signing key, but the user would sign the transaction. zk.money Desktop runs the wallet from the user's own computer, with any Aztec node, Ethereum RPC or Oxide enclave.
+Whoever controls the code repository, the web deployment or the domain could ship a wallet that asks users to sign something harmful. That wallet cannot take the signing key, but the user would sign the transaction. The [desktop app](/docs/desktop-app) runs the version the user installed, on the user's own computer, so a later change to the web deployment or the domain does not reach it. It accepts any Aztec node, Ethereum RPC or Oxide enclave.
 
 ## Losing a passkey
 

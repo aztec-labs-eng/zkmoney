@@ -8,7 +8,7 @@ import {
 } from "@obsidion/web-ds"
 import { useCallback } from "react"
 import { useNavigate } from "react-router-dom"
-import type { NotificationEntry, OperationRecord } from "@obsidion/front-core"
+import { UNREAD, type NotificationEntry, type OperationRecord } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { fmt } from "../../../lib/fmt"
@@ -29,7 +29,10 @@ import { useSession } from "../../../session/session"
 import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { openTicketClaimReview } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { useClaimSources } from "@obsidion/wallet-features/flows/notifications/useClaimSources"
+import { useAssetUnits } from "@obsidion/wallet-features/flows/token/useAssetUnits"
+import { useLandingAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { useContactDirectory } from "../../../session/contacts"
+import { notificationLanding } from "@obsidion/wallet-features/flows/notifications/notificationLanding"
 import { notificationRoute } from "./notificationRoute"
 import styles from "./NotificationsPanel.module.css"
 import { savedTagName } from "@obsidion/wallet-features/contactName"
@@ -45,14 +48,15 @@ const ICON: Record<string, string> = {
   "arrow.down.left": "receive",
   "arrow.up.right": "send",
   "link": "link",
-  "checkmark.circle": "check-circle",
-  "checkmark.circle.fill": "check-circle",
+  "checkmark.circle": "check",
+  "checkmark.circle.fill": "check",
   "exclamationmark.triangle": "alert-triangle",
   "exclamationmark.triangle.fill": "alert-triangle",
   "arrow.uturn.backward": "reply",
   "person.crop.circle.badge.plus": "user-follow",
   "clock.arrow.circlepath": "history-clock",
   "key": "passkey",
+  "ladybug": "bug",
 }
 
 /** What opening an entry does; null when it has nothing to open here. */
@@ -63,10 +67,12 @@ export function useRouteOpener(): EntryOpener {
   const navigate = useNavigate()
   const session = useSession()
   const claims = useClaimSources(session, useContactDirectory().contacts)
+  const units = useAssetUnits(session)
+  const assets = useLandingAssets(session)
   const { paylinkSweep: sweep } = session
   return useCallback(
     (entry: NotificationEntry) => {
-      const route = notificationRoute(entry, session, claims)
+      const route = notificationRoute(entry, session, claims, units, assets)
       return route
         ? () => {
             if (route.migration)
@@ -77,7 +83,7 @@ export function useRouteOpener(): EntryOpener {
           }
         : null
     },
-    [navigate, sweep, session, claims],
+    [navigate, sweep, session, claims, units, assets],
   )
 }
 
@@ -118,24 +124,11 @@ export function NotificationsPanel({
 
   const content = (
     <>
-      {phone && <div className="ww-shell__glow" aria-hidden />}
       <div className={styles.notificationsHead}>
-        {phone && (
-          <TopNavIconButton
-            variant="sheet"
-            icon="arrow-left"
-            ariaLabel={copy.panel.close}
-            onClick={onClose}
-          />
-        )}
         <span className={styles.notificationsTitle}>{copy.panel.title}</span>
         <span className={styles.notificationsHeadActions}>
           {unreadCount > 0 && (
-            <CountBadge
-              count={unreadCount}
-              tone="gradient"
-              text={fmt(copy.panel.new, { count: unreadCount })}
-            />
+            <CountBadge count={unreadCount} text={fmt(copy.panel.new, { count: unreadCount })} />
           )}
           {entries.some((e) => !e.pending) && (
             <button
@@ -145,6 +138,14 @@ export function NotificationsPanel({
             >
               {copy.panel.clearAll}
             </button>
+          )}
+          {phone && (
+            <TopNavIconButton
+              variant="sheet"
+              icon="x"
+              ariaLabel={copy.panel.close}
+              onClick={onClose}
+            />
           )}
         </span>
       </div>
@@ -182,10 +183,21 @@ function EntryRow({
 }) {
   const session = useSession()
   const claims = useClaimSources(session, useContactDirectory().contacts)
-  const { title, description } = notificationText(entry, acrossBridge(session.page.config), claims)
+  const units = useAssetUnits(session)
+  const grid = useStore(entry.about.kind === "bridgeLive" ? session.page.slotGrid : UNREAD)
+  const now = useStore(session.page.wallClock)
+  const assets = useLandingAssets(session)
+  const { title, description } = notificationText(
+    entry,
+    acrossBridge(session.page.config),
+    claims,
+    units,
+    grid.status === "ready" ? { grid: grid.value, now } : undefined,
+  )
   // A contact's request names its requester, and an owed one is paid from its row.
   const share = entry.about.kind === "incomingRequest" ? entry.about.request : undefined
   const today = useStore(useSession().page.wallClock, localDay)
+  const landing = notificationLanding(entry, assets)
   return (
     <NotificationRow
       icon={ICON[entry.icon] ?? "bell"}
@@ -204,6 +216,7 @@ function EntryRow({
       status={entry.pending ? "pending" : entry.read || share ? undefined : "unread"}
       statusLabel={entry.pending ? copy.panel.pending : copy.panel.unread}
       onOpen={() => onOpen(entry)}
+      chevron={landing !== undefined}
       action={
         share?.status === "pending" && (
           <button

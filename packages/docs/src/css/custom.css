@@ -162,6 +162,10 @@ html[data-theme="dark"] {
   color: var(--text-primary, #fdfdfd);
 }
 
+.markdown span[id]:empty {
+  scroll-margin-top: var(--ifm-navbar-height);
+}
+
 /* The sidebar's group titles: labels, not links, as every group stays open. */
 .theme-doc-sidebar-item-category-level-1 > .menu__list-item-collapsible,
 .theme-doc-sidebar-item-category-level-1 > .menu__list-item-collapsible:hover {

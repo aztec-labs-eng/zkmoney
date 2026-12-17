@@ -1,0 +1,45 @@
+{
+  "scenario": "fresh",
+  "fixtureTime": "2026-12-15T16:36:00.000Z",
+  "bootstrap": "/invest?demo=fresh&flowFixture=success&investFixture=held",
+  "path": "/invest?demo=fresh&flowFixture=success&investFixture=held",
+  "ready": { "testId": "invest-asset-eth" },
+  "steps": [
+    { "action": "click", "role": "button", "name": "Notifications", "exact": false },
+    { "action": "waitFor", "selector": "text=0.5 ETH arrived" },
+    { "action": "wait", "ms": 400 },
+    {
+      "action": "screenshot",
+      "file": "bell-open.png",
+      "state": "The bell: two deposits that open where they landed, and a Sent row"
+    },
+    { "action": "hover", "selector": "text=0.5 ETH arrived" },
+    { "action": "wait", "ms": 300 },
+    { "action": "screenshot", "file": "bell-hover.png", "state": "A pointer over the ETH row" },
+    { "action": "click", "selector": "text=0.5 ETH arrived" },
+    { "action": "waitFor", "testId": "invest-about" },
+    { "action": "wait", "ms": 600 },
+    {
+      "action": "screenshot",
+      "file": "eth-opened.png",
+      "state": "The ETH deposit opens the Ether page; the bell keeps its dot for the dollar one"
+    },
+    { "action": "click", "role": "button", "name": "Notifications", "exact": false },
+    { "action": "waitFor", "selector": "text=$250.00 arrived" },
+    { "action": "wait", "ms": 400 },
+    {
+      "action": "screenshot",
+      "file": "bell-reopened.png",
+      "state": "The ETH row read, the dollar row still new"
+    },
+    { "action": "click", "selector": "text=$250.00 arrived" },
+    { "action": "waitForUrl", "url": "**/wallet**" },
+    { "action": "wait", "ms": 600 },
+    {
+      "action": "screenshot",
+      "file": "dollar-opened.png",
+      "state": "The dollar deposit opens Wallet"
+    }
+  ],
+  "finalScreenshot": false
+}

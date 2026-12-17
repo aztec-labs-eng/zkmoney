@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react"
+import type { ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import { BalanceHeroCard, type HomeQuickAction } from "@obsidion/web-ds"
 import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
@@ -6,22 +6,15 @@ import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { useOpenDeposit } from "../../registration/useOpenDeposit"
 import { useScreenFlow } from "../../parts/useScreenFlow"
-import { MoveFundsSheet } from "../../savings/MoveFundsSheet/MoveFundsSheet"
-import { useSavings } from "@obsidion/wallet-features/flows/savings/useSavings"
 import { useSession } from "../../../session/session"
 import { useDemoMode } from "../../../dev/demoFlag"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
+import { splitCents } from "../../parts/format"
 import copy from "./BalanceHero.copy"
 
-/** A dollar figure split at its cents, as the hero sets them. */
-const splitCents = (text: string) => {
-  const dot = text.lastIndexOf(".")
-  return dot < 0 ? { amount: text } : { amount: text.slice(0, dot), fraction: text.slice(dot) }
-}
-
 /**
- * The balance hero with the wallet's actions, shared by Accounts and Wallet: Deposit, Request,
- * Send, Move and Withdraw, without Request on a phone, and Move only where a move can happen.
+ * The balance hero with the wallet's actions, shared by Accounts and Wallet: Deposit, Receive,
+ * Send and Withdraw, without Receive on a phone.
  */
 export function BalanceHero(props: {
   figure: string
@@ -42,9 +35,7 @@ export function BalanceHero(props: {
     openActionGuard,
   ).press
   const openDeposit = useOpenDeposit()
-  const savings = useSavings(session)
   const phone = usePhoneLayout()
-  const [moving, setMoving] = useState(false)
 
   const actions: HomeQuickAction[] = [
     {
@@ -66,15 +57,6 @@ export function BalanceHero(props: {
       icon: "arrow-right-up-line",
       onClick: () => guard("send", () => navigate("/send")),
     },
-    ...(savings.available
-      ? [
-          {
-            title: copy.actions.move,
-            icon: "arrow-left-right-fill",
-            onClick: () => guard("savings", () => setMoving(true)),
-          },
-        ]
-      : []),
     {
       title: copy.actions.withdraw,
       icon: "expand-right-line",
@@ -94,7 +76,6 @@ export function BalanceHero(props: {
       >
         {props.children}
       </BalanceHeroCard>
-      {moving && <MoveFundsSheet direction="in" onClose={() => setMoving(false)} />}
     </>
   )
 }

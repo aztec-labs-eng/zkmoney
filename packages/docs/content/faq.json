@@ -9,7 +9,7 @@
     "id": "who-can-see-my-payments",
     "status": "published",
     "question": "Who can see my payments?",
-    "answer": "Payments inside zk.money are private. Payment amounts, the sender, the recipient and balances are not public.\n\nDeposits and withdrawals are public on Ethereum, like every Ethereum transaction. A [tag](/docs/glossary#tag) is public too. A tag does not show your balance or activity.\n\nThe [Privacy](/docs/privacy) page sets out what each party can see and what zk.money services keep."
+    "answer": "Payments inside zk.money are private. Payment amounts, the sender, the recipient and balances are not public. When you send to a tag, only the recipient sees the amount, your tag, your Aztec address and any note you add.\n\nDeposits and withdrawals are public on Ethereum, like every Ethereum transaction. A [tag](/docs/glossary#tag) is public too, and so are the addresses behind it. A tag does not show your balance or activity.\n\nThe [Privacy](/docs/privacy) page sets out what each party can see and what zk.money services keep."
   },
   {
     "id": "network-and-tokens",
@@ -39,7 +39,7 @@
     "id": "is-my-tag-private",
     "status": "published",
     "question": "Is my tag private?",
-    "answer": "No. A [tag](/docs/glossary#tag) is the public name people use to send you money, like `bob.zk.money`. Your tag is public, but the tag does not show your balance or activity.\n\nTags are first come, first served. zk.money gives you a free random tag to start, and you can choose any name that is not taken. A small number of names are reserved."
+    "answer": "No. A [tag](/docs/glossary#tag) is the public name people use to send you money, like `bob.zk.money`. Anyone who knows or guesses your tag can look up your wallet and messaging addresses, but the tag does not show your balance or activity. The deposit that registers your tag is public. See [Privacy](/docs/privacy).\n\nTags are first come, first served. zk.money gives you a free random tag to start, and you can choose any name that is not taken. A small number of names are reserved."
   },
   {
     "id": "reserved-names",

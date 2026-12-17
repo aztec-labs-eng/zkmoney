@@ -38,5 +38,5 @@ There are limits to privacy by default, due to the public nature of Ethereum.
 - [Privacy](/docs/privacy) for who can see what.
 - [Exiting zk.money](/docs/exit) for the four routes out.
 - [Passkeys](/docs/passkeys) for keys, backup passkeys and recovery.
-- [How to run the desktop app](/docs/desktop) and [How to run an enclave](/docs/run-an-enclave) for running the wallet and an Oxide enclave.
+- [Run the desktop app](/docs/desktop) and [How to run an enclave](/docs/run-an-enclave) for running the wallet and an Oxide enclave.
 - [Deposit](/docs/deposit) and [Withdraw](/docs/withdraw) for the public Ethereum steps.

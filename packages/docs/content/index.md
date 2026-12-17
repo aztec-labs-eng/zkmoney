@@ -5,7 +5,7 @@ source and private by default. Users can send and receive money privately, earn 
 savings vaults, and split bills with friends privately.
 
 zk.money is powered by the [Aztec Network](/docs/glossary#aztec-network). The wallet can run locally
-as a [desktop app](/docs/download), and the wallet's source code is public on
+as a [desktop app](/docs/desktop-app), and the wallet's source code is public on
 [GitHub](https://github.com/aztec-labs-eng/zkmoney).
 
 ## Private and non-custodial
@@ -20,7 +20,8 @@ the account in public. A deposit and a withdrawal of the same size, made close t
 wallets are linked, so users should [maintain privacy hygiene](/docs/privacy-hygiene).
 [Privacy](/docs/privacy) explains what stays private.
 
-No zk.money service holds a user's keys or can move a user's money.
+No zk.money service holds a user's keys or can move a user's money. [Services and risks](/docs/trust)
+lists what each service can and cannot do.
 [Oxide](https://oxide.aztec-labs.com/), a second security protocol that guards against flaws in the
 Aztec Network's proofs, checks every payment and withdrawal independently. An attacker would need to
 break the Aztec Network and compromise an [Oxide enclave](https://oxide.aztec-labs.com/enclave/) to
@@ -40,4 +41,4 @@ take user money. Whoever runs an Oxide enclave sees only encrypted data, never b
 - [Receive and send](/docs/receive-and-send): share a tag, send money or create a paylink.
 - [Withdraw](/docs/withdraw): move money to Ethereum or another network.
 - [FAQ](/docs/faq): common questions.
-- [Download the desktop app](/docs/download): run the wallet locally.
+- [Desktop app](/docs/desktop-app): run the wallet locally.

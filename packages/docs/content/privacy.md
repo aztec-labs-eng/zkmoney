@@ -1,49 +1,66 @@
 # Privacy
 
-Payments inside zk.money are private. Money that enters or leaves zk.money crosses Ethereum, and every Ethereum transaction is public. See also the [Privacy Policy](/privacy-policy).
+Your balance and payments inside zk.money are private by default. Deposits and withdrawals leave public records. For what each party can do to your funds, see [Services and risks](/docs/trust).
 
-## Who can see what
+## Create an account or sign in
 
-An Oxide enclave can never spend a user's money, and no one outside the Oxide enclave can read the operations inside. The wallet encrypts each operation to the Oxide enclave. The Oxide enclave opens the operation inside a sealed server only to check it and co-sign it, and never receives the user's [signing key](/docs/passkeys#signing-and-secret-keys). The company that runs the machine around the Oxide enclave sees only encrypted bytes and their sizes, never a balance or a payment.
+**Your tag is public.** Anyone who knows or guesses it can look up your Ethereum account, Aztec wallet and messaging addresses, but not your balance.
 
-A payment between two zk.money users is not public. No amount and no name reaches a public blockchain.
+**Registration.** The deposit that registers your tag publicly links the sending address and amount to your account. Ethereum and the account service both record a hash of your tag alongside your account address. The service also records who invited you, if anyone.
 
-A paylink sends nothing to a web server. Everything a paylink holds sits after the `#` in the link, and a browser never sends that part to a server.
+**Backup passkey.** When you [add a backup later](/docs/passkeys#backup-new-address), the public record for your tag connects your old and new Aztec addresses.
 
-Money enters zk.money from an address on Ethereum, or on a network the user bridges from. Money leaves to an address on Ethereum, or on a network the user bridges to. Those amounts and addresses are public. The tie between a deposit address and the user is not public, because the deposit address comes from a shared secret. The deposit that claims a user's tag is the exception: that deposit is tied to the user's account address in public.
+<span id="deposits"></span>
 
-A user's tag and addresses are linked in public. Two contracts on Ethereum hold the link. The NameRegistry pairs the tag with the user's Ethereum account address. The AccountMetadataRegistry pairs that account with the user's Aztec address and a public key. The NameRegistry stores the tag as a hash, so an address cannot easily be turned back into a tag. But anyone who knows or guesses a tag can compute the hash and read the addresses. Users should treat their tag as public.
+## Deposit
 
-A user's messaging address is public and permanent. zk.money writes nothing about XMTP to Ethereum, but the messaging address becomes part of the user's Ethereum account when the account is created. Anyone who looks up the tag can read the messaging address, and the messaging address can never change.
+Ethereum shows the sending address, deposit address, token, amount and time. An ordinary deposit doesn't name your zk.money account.
 
-Two services see a little more than Ethereum and the Aztec Network show. The Aztec node the wallet reads from can tell that one account made a set of note requests, which links those requests. When someone outside zk.money pays a user's tag, the resolver sees the sender's network address, the user's tag and address, and the amount. Neither service sees a balance, and neither service can move money.
+| Deposit method | Who can connect it to you? |
+| --- | --- |
+| Deposit address | Anyone you give the address to can see every payment to it. An exchange you send from can also link it to your exchange account. |
+| Tag lookup from an external wallet | The resolver and the sender's Ethereum provider can link the deposit address to your tag. The resolver sees the IP address that made the lookup. |
+| Another network | The bridge publicly links the sending wallet on that network to your Ethereum deposit address. |
+| Manual completion or recovery | Ethereum shows which wallet submitted the transaction and where the money went. |
 
-## How to stay private
+Use a new [deposit address](/docs/deposit) each time.
 
-- Pick a tag that people do not already link to the user. Anyone who knows a tag can look up the Aztec address behind the tag, but not the balance, the payments or who the user pays.
-- Expect deposits and withdrawals to show the address, the amount and the time on Ethereum. A deposit from an exchange account in the user's name tells that exchange that the user added money to zk.money. A withdrawal to an address already tied to the user ties that destination to the user.
-- Avoid a deposit and a withdrawal of the same size close together. The match invites a guess, even though no contract links the two.
-- Use each deposit address once.
+## Send and receive inside zk.money
 
-## What zk.money services keep
+**Send to a tag.** Only the recipient sees your tag, Aztec address and the amount. Nothing else is public.
 
-zk.money's services see operational metadata, such as a deposit-address request, a tag claim or a rate-limit counter. The services never see a balance or what a payment inside zk.money says.
+**Ask a contact.** The contact receives your tag, token, amount and any note or expiry in an encrypted XMTP message.
 
-The account service signs tag claims. For each claim, the account service keeps the name's hash, the account address, a nonce, the signature and timestamps. The account service also keeps rate-limit counters, keyed by a hashed client identifier, which expire with their window.
+**Share a request link or QR code.** Anyone with a copy sees your tag and any amount, note or deposit address you included.
 
-The account service also keeps an invite code for each account, stored beside the messaging address, for the **Invite friends** link on Home. When someone signs up through a user's link, the account service records that the user referred them.
+**Split a bill.** Anyone with the link sees the names or tags, each person's share, who's marked as paid and any note.
 
-The web wallet is a static site with no server of its own. With analytics on, the web wallet sends usage events to zk.money's analytics: timings, and paylink activity in amount ranges linked to an anonymised ID. The usage events never carry exact amounts, addresses or tags, and the deposit and screening events never carry an address. Whatever the user answers to the analytics prompt, the web wallet counts signup and login steps and one wallet visit a day, with no ID.
+If you include other ways to send money, treat your saved bank details, app handles and wallet addresses as shared with anyone who has the request or split link.
 
-The docs site counts page views, reading depth and searches, with no ID. A search's words stay on zk.money's servers.
+## Share a paylink
 
-An error report is different. A user sends one only by choice, whether analytics is on or off. A report can quote the user's tag or an address in its free text. A report travels under its own identifier, so it cannot be joined to the user's usage events.
+**Anyone with the link** can see the amount, claim window and note, and claim the money while the link is open. The secret after `#` stays out of the browser's page request. Forwarding the link shares it.
 
-The wallet sends these Ethereum addresses to Predicate, an outside screening service, through zk.money's servers:
+**When you claim**, the sender sees the link was claimed. Claiming to zk.money doesn't publish a payout address. Claiming to Ethereum lets the sender and other link holders match the public amount and destination to that paylink.
 
-- the address a user withdraws to
-- the address a paylink pays out to on Ethereum
-- a wallet the user connects to deposit
-- the address a registration deposit came from, when the user moves that deposit in from their own Ethereum wallet
+## Withdraw
 
-Predicate checks each address against a sanctions policy, so Predicate learns that the address was checked.
+Your wallet publishes the amount and payout instructions on Aztec for relayers. Ethereum shows the amount, token, destination and time, but not your tag.
+
+A [new address](/docs/withdraw#fresh-address) avoids a link to earlier activity. Someone watching a deposit and withdrawal of similar amounts close together could still connect them.
+
+## Move money between balances
+
+- **Savings.** When you enter, leave or switch vaults, Ethereum shows the vaults, amount and shares bought or sold, not your total balance or tag.
+- **Upgrades.** When you [move from v5 to v6](/docs/upgrades), Ethereum shows each batch amount and your tag points to your new Aztec address. If you withdraw instead, the destination is public. Submitting the refund yourself also reveals your Ethereum wallet address.
+
+## What services see
+
+- **Network providers** see your IP address and request times. Your Ethereum provider sees address lookups. Your Aztec node can group requests from one connection and see when you submit a payment.
+- **Oxide enclaves** decrypt amounts and wallet addresses to check payments. The server operator sees the timing and size of encrypted requests, not the content.
+- **Address screening.** When you connect a wallet to deposit, verify an old account, recover money or withdraw, zk.money sends the address and network to Predicate for [screening](/docs/limits). This includes paylink payouts.
+- **Usage data.** zk.money counts sign-up and sign-in steps and daily wallet opens without a user ID. If you turn on analytics, usage events can include a device ID, approximate region, timings and amount ranges. The device ID is a random ID your browser creates, not linked to your account or addresses. It stays until you clear the site's data. Paylink reports use a separate ID to count opens and claims for the same link.
+- **Error reports.** If you send a report, zk.money receives what you type, including any tag or address you mention, even with analytics off.
+- **Docs.** These pages report views, reading depth and searches without a user ID. zk.money can store the words you search for. Don't paste personal details into search.
+
+See the [Privacy Policy](/privacy-policy) for how zk.money uses this information.

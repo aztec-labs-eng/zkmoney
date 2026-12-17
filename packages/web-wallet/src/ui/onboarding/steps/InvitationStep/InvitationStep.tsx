@@ -7,6 +7,7 @@ import {
   TagAvailabilityNotes,
   type InviteNotice,
 } from "../../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
+import { TagFieldStatus } from "../../../registration/TagFieldStatus/TagFieldStatus"
 
 export type { InviteNotice } from "../../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
 
@@ -29,7 +30,6 @@ export function InvitationStep({
   onBoundGrant,
   onUnlock,
   onLogIn,
-  onCancelSignIn,
 }: {
   /** The tag field the signup flow keeps and probes. */
   tagField: TagField
@@ -49,21 +49,20 @@ export function InvitationStep({
   onUnlock: (handle: string) => void
   /** Returning-user footer link; omitted on the post-passkey "type your handle" pass. */
   onLogIn?: () => void
-  /** Abandons whatever made this step busy. */
-  onCancelSignIn: () => void
 }) {
   const { typed, status: availability, checking } = tagField
   const offer = tagSubmit(tagField, { resuming, boundGrantOwner })
   const { valid, recoverBoundGrant, allowBlocked, grantUnverified, submittable } = offer
-  const [shapeShown, setShapeShown] = useState(false)
-  // A malformed tag says why only when the button is tapped, so typing does not flash rules.
-  const dimmed = !valid && !busy
+  const [explained, setExplained] = useState(false)
+  // A tag that cannot be taken says why only when the button is tapped, so typing does not flash
+  // errors: the button looks off but still takes the tap.
+  const dimmed = !submittable && !busy && !checking
   const type = (raw: string) => {
-    setShapeShown(false)
+    setExplained(false)
     onType(raw)
   }
   const activate = () => {
-    if (dimmed) return setShapeShown(true)
+    if (dimmed) return setExplained(true)
     if (!submittable || busy) return
     if (recoverBoundGrant) onBoundGrant?.(typed)
     else onUnlock(typed)
@@ -76,7 +75,7 @@ export function InvitationStep({
     <TagAvailabilityNotes
       typed={typed}
       valid={valid}
-      shapeShown={shapeShown}
+      explained={explained}
       availability={availability}
       resuming={resuming}
       allowBlocked={allowBlocked}
@@ -111,8 +110,8 @@ export function InvitationStep({
               onChange={(e) => type(e.target.value)}
               disabled={busy}
             />
+            <TagFieldStatus checking={checking} ok={submittable} />
             <span>{copy.domain}</span>
-            {checking && <Spinner size={16} />}
           </label>
         </div>
         {errors}
@@ -123,15 +122,6 @@ export function InvitationStep({
           isLoading={busy}
           onClick={activate}
         />
-        {busy && (
-          <button
-            type="button"
-            className="zkm-btn-reset zkm-pressable ww-invite-cancel"
-            onClick={onCancelSignIn}
-          >
-            {copy.cancelSignIn}
-          </button>
-        )}
         {onLogIn && (
           <p className="ww-invite-modal-foot">
             {copy.haveAccount}{" "}
@@ -147,7 +137,9 @@ export function InvitationStep({
   return (
     <div className="ww-invite__content">
       <h1 className="ww-invite__title">{copy.title}</h1>
-      <p className="ww-invite__subtitle">{valid ? copy.startInteracting : copy.createYours}</p>
+      <p className="ww-invite__subtitle">
+        {submittable ? copy.startInteracting : copy.createYours}
+      </p>
       <form className={`${styles.inputRow} zkm-field-focus`} onSubmit={submit}>
         <input
           autoComplete="off"
@@ -191,15 +183,6 @@ export function InvitationStep({
         </button>
       </form>
       <div className={styles.notes}>{errors}</div>
-      {busy && (
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-pressable ww-invite-cancel"
-          onClick={onCancelSignIn}
-        >
-          {copy.cancelSignIn}
-        </button>
-      )}
       {onLogIn && (
         <p className="ww-invite__footer">
           {copy.haveAccount}{" "}
