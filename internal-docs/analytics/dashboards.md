@@ -595,6 +595,24 @@ The `/welcome-back` page sends `marketing_landing_view` with `page = welcome_bac
 | Waitlist joins by source and campaign | Trends, breakdown `source` and `campaign` | `marketing_waitlist_joined` |
 | Sections reached | Trends, breakdown `section` (`data-section` in `index.html`): page loads that showed each section, once per load, when half of it is on screen or it fills half the screen. How far down visitors get | `marketing_section_viewed` |
 
+The homepage's tag picker sends `marketing_tag_checked` once per settled check with `tag_result` (`available`, `taken`, `invalid`, or `unknown` when the answer could not be read), `marketing_tag_suggestion_tapped` with the suggestion's `position` (`1` to `3`), and `marketing_tag_claim_clicked` with the `tag_result` at the click. None of them carries the tag. `marketing_landing_view` also carries `referrer`, the referring site mapped by the page to a fixed list (`google`, `x`, `reddit`, `github` and others, then `other`), with none for zk.money's own hosts or no referrer.
+
+The API adds `device_class` (`ios`, `android`, `mac`, `windows`, `linux`, `other`) and `browser_family` (`chrome`, `safari`, `firefox`, `edge`, `other`) to every `marketing-web` ping's PostHog copy, read from the request's User-Agent (`packages/backend/zkmoney-api/src/userAgentClass.ts`). The page cannot set them: a value it sends is dropped from the copy and the stored row. The stored row keeps the User-Agent itself, as every generic-path row does.
+
+#### Website funnel
+
+The Website funnel dashboard puts the site's pings next to the wallet's signup stream for arrivals the wallet tagged `channel = site` (the `via=site` on every wallet link of the site). The two never join, so each step is a count in the range: site clicks on Create account and on Sign in, wallet landings, `onboarding_started`, `onboarding_account_created` with `mode = create`, and `onboarding_completed` with `named`. The wallet steps arrive hourly and are dated to the hour.
+
+| Panel | Insight | Events |
+| --- | --- | --- |
+| Website funnel per day | HogQL table, last 30 days: each step's count per day | `marketing_cta_clicked`, `landing_viewed`, `onboarding_started`, `onboarding_account_created`, `onboarding_completed` |
+| Website funnel by source | HogQL table: site page loads and the wallet's site steps by `source` | the same, with `marketing_landing_view` |
+| Site clicks by button | Trends, breakdown `cta` | `marketing_cta_clicked` |
+| Tag picker results | Trends, breakdown `tag_result` | `marketing_tag_checked` |
+| Tag picker suggestions and claims | Trends, two series | `marketing_tag_suggestion_tapped`, `marketing_tag_claim_clicked` |
+| Site page loads by device and browser | HogQL table by `device_class` and `browser_family` | `marketing_landing_view` |
+| Site page loads by source and referrer | Trends, breakdown `source` and `referrer` | `marketing_landing_view` |
+
 ### 11. Docs site
 
 The docs (`packages/docs/src/metrics.ts`) send three identifier-free pings with `platform = docs-web`, on the marketing site's footing: no id, cookie, consent prompt or geography. `docs.zk.money` and `download.zk.money` report to production and every other built host to staging. The dev server sends nothing.
