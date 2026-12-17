@@ -1,17 +1,7 @@
+import { mountAutoTabs } from "./autoTabs"
 import { send } from "./send.copy"
-import { mountTabs } from "./tabs"
 
 const PRESS = "send__pressable"
-const ACTIVATE_KEYS = [
-  "Enter",
-  " ",
-  "ArrowRight",
-  "ArrowDown",
-  "ArrowLeft",
-  "ArrowUp",
-  "Home",
-  "End",
-]
 
 /** The steps are tabs that switch the paylink card between creating, sharing and claiming. While
  *  the section is on screen the steps play in turn, each for the length of its bar's fill. That
@@ -22,6 +12,8 @@ export function mountSend(root: HTMLElement, reduceMotion: boolean) {
   const steps = Array.from(root.querySelectorAll<HTMLElement>("[data-send-step]"))
   const states = Array.from(root.querySelectorAll<HTMLElement>("[data-send-state]"))
   if (!list || !card || steps.length === 0 || steps.length !== states.length) return
+  const stage = card.parentElement
+  if (!stage) return
 
   const amount = root.querySelector<HTMLElement>("[data-send-amount]")
   const note = root.querySelector<HTMLElement>("[data-send-note]")
@@ -53,23 +45,11 @@ export function mountSend(root: HTMLElement, reduceMotion: boolean) {
 
   const amountText = amount.firstChild
   const amountLabel = amount.textContent ?? ""
+  const initialAmount = amount.firstChild?.nodeValue?.replace("$", "") ?? "0"
   const noteText = note.textContent ?? ""
   const linkLabel = linkText.textContent ?? ""
   const receiveText = receiveLabel.textContent ?? ""
   const lengths = [4400, 4000, 5400]
-  let current = 0
-  let auto = !reduceMotion
-  let autoAdvancing = false
-  let live = false
-  let held = false
-  let running = false
-  let timers: number[] = []
-
-  const at = (ms: number, run: () => void) => timers.push(window.setTimeout(run, ms))
-  const clearTimers = () => {
-    timers.forEach(clearTimeout)
-    timers = []
-  }
   const show = (el: HTMLElement, on: boolean) => el.classList.toggle("is-in", on)
   const setAmount = (value: string) => {
     if (amountText) amountText.nodeValue = `$${value}`
@@ -87,7 +67,7 @@ export function mountSend(root: HTMLElement, reduceMotion: boolean) {
       y: box.top - host.top + box.height / 2,
     }
   }
-  const tap = (el: HTMLElement) => {
+  const tap = (el: HTMLElement, at: (ms: number, run: () => void) => void) => {
     el.classList.add("is-press")
     at(260, () => el.classList.remove("is-press"))
     const { x, y } = pointInCard(el)
@@ -111,6 +91,13 @@ export function mountSend(root: HTMLElement, reduceMotion: boolean) {
   const beats = [
     {
       length: lengths[0],
+      rest() {
+        setAmount(initialAmount)
+        note.textContent = noteText
+        show(pill, true)
+        pill.classList.remove("is-new")
+        linkText.textContent = linkLabel
+      },
       reset() {
         setAmount("0")
         note.textContent = " "
@@ -118,7 +105,7 @@ export function mountSend(root: HTMLElement, reduceMotion: boolean) {
         pill.classList.remove("is-new")
         linkText.textContent = linkLabel
       },
-      play() {
+      play(at: (ms: number, run: () => void) => void) {
         at(400, () => setAmount("5"))
         at(650, () => setAmount("50"))
         ;[...noteText].forEach((_, i) =>
@@ -133,33 +120,40 @@ export function mountSend(root: HTMLElement, reduceMotion: boolean) {
           pill.classList.add("is-new")
           at(700, () => pill.classList.remove("is-new"))
         })
-        at(3500, () => tap(share))
+        at(3500, () => tap(share, at))
       },
     },
     {
       length: lengths[1],
+      rest() {
+        ;[message, linkMessage, reply].forEach((el) => show(el, true))
+      },
       reset() {
         ;[message, linkMessage, reply].forEach((el) => show(el, false))
       },
-      play() {
+      play(at: (ms: number, run: () => void) => void) {
         at(350, () => show(message, true))
         at(850, () => show(linkMessage, true))
         at(1800, () => show(reply, true))
-        at(3000, () => tap(preview))
+        at(3000, () => tap(preview, at))
       },
     },
     {
       length: lengths[2],
+      rest() {
+        pickZk(true)
+        setReceived(true)
+      },
       reset() {
         pickZk(false)
         setReceived(false)
       },
-      play() {
+      play(at: (ms: number, run: () => void) => void) {
         at(900, () => {
-          tap(optionZk)
+          tap(optionZk, at)
           pickZk(true)
         })
-        at(1900, () => tap(receive))
+        at(1900, () => tap(receive, at))
         at(2200, () => setReceived(true))
       },
     },
@@ -185,71 +179,6 @@ export function mountSend(root: HTMLElement, reduceMotion: boolean) {
     state.classList.add("is-live")
   }
 
-  const activate = (index: number) => {
-    current = index
-    clearTimers()
-    steps.forEach((step, k) => {
-      const on = k === index
-      step.classList.toggle("is-on", on)
-      step.classList.toggle("is-done", k < index)
-      step.classList.remove("is-auto")
-      if (on && auto && live && !held && !document.hidden) {
-        void step.offsetWidth
-        step.classList.add("is-auto")
-      }
-      step.setAttribute("aria-selected", String(on))
-      step.tabIndex = on ? 0 : -1
-    })
-    showState(index)
-    if (reduceMotion) return
-    beats[index].reset()
-    if (!live || document.hidden) return
-    beats[index].play()
-    if (auto && !held) at(beats[index].length, () => goTo((current + 1) % steps.length))
-  }
-
-  const goTo = (index: number) => {
-    if (index === current) {
-      activate(index)
-      return
-    }
-    autoAdvancing = true
-    steps[index].click()
-    autoAdvancing = false
-  }
-
-  const stop = () => {
-    auto = false
-    clearTimers()
-    steps.forEach((step) => step.classList.remove("is-auto"))
-  }
-
-  let wasAway = false
-  const sync = () => {
-    if (reduceMotion) return
-    const on = auto && live && !held && !document.hidden
-    root.classList.toggle("is-paused", auto && live && (held || document.hidden))
-    if (!live || document.hidden) {
-      wasAway = true
-      running = false
-      clearTimers()
-      steps.forEach((step) => step.classList.remove("is-auto"))
-      return
-    }
-    if (!auto) {
-      running = false
-      return
-    }
-    if (on && (!running || wasAway)) {
-      wasAway = false
-      running = true
-      activate(0)
-    } else if (!on && running) {
-      running = false
-      clearTimers()
-    }
-  }
-
   if (!reduceMotion) {
     root.classList.add("send--motion")
     pill.classList.remove("send__pop")
@@ -263,87 +192,24 @@ export function mountSend(root: HTMLElement, reduceMotion: boolean) {
     steps.forEach((step, i) => step.style.setProperty("--send-d", `${lengths[i]}ms`))
   }
 
-  mountTabs(list, steps, states, (index) => {
-    if (!autoAdvancing) stop()
-    activate(index)
-  })
-  list.addEventListener(
-    "click",
-    (e) => {
-      const step = (e.target as HTMLElement).closest<HTMLElement>("[data-send-step]")
-      if (autoAdvancing || !step) return
-      stop()
-      if (steps.indexOf(step) === current) activate(current)
-    },
-    true,
-  )
-  list.addEventListener(
-    "keydown",
-    (e) => {
-      if (ACTIVATE_KEYS.includes(e.key)) stop()
-    },
-    true,
-  )
-
-  // A section can scroll under a still pointer. Only an actual pointer move over it pauses the
-  // autoplay; entering it by scrolling does not.
-  let pointerInside = false
-  let lastPointer = { x: -1, y: -1 }
-  root.addEventListener("pointermove", (event) => {
-    if (event.pointerType === "touch") return
-    pointerInside = true
-    if (event.clientX === lastPointer.x && event.clientY === lastPointer.y) return
-    lastPointer = { x: event.clientX, y: event.clientY }
-    held = true
-    sync()
-  })
-  root.addEventListener("pointerleave", () => {
-    pointerInside = false
-    held = false
-    sync()
-  })
-  // Scrolling under a still pointer does not re-arm the pause. The next real move outside the
-  // section records where the pointer went.
-  document.addEventListener(
-    "pointermove",
-    (event) => {
-      if (pointerInside || event.pointerType === "touch") return
-      const box = root.getBoundingClientRect()
-      if (
-        event.clientX >= box.left &&
-        event.clientX <= box.right &&
-        event.clientY >= box.top &&
-        event.clientY <= box.bottom
-      )
+  mountAutoTabs({
+    root,
+    list,
+    tabs: steps,
+    tabSelector: "[data-send-step]",
+    panels: states,
+    stage,
+    lengths,
+    reduceMotion,
+    markDone: true,
+    show(index, cycle) {
+      showState(index)
+      if (reduceMotion) {
+        beats[index].rest()
         return
-      lastPointer = { x: event.clientX, y: event.clientY }
+      }
+      beats[index].reset()
+      if (cycle.playing) beats[index].play(cycle.at)
     },
-    { passive: true },
-  )
-  root.addEventListener("focusin", () => {
-    held = true
-    sync()
   })
-  root.addEventListener("focusout", (e) => {
-    if (root.contains(e.relatedTarget as Node | null)) return
-    held = false
-    sync()
-  })
-  document.addEventListener("visibilitychange", sync)
-
-  activate(0)
-  if (reduceMotion) return
-  if (!("IntersectionObserver" in window)) {
-    live = true
-    sync()
-    return
-  }
-  new IntersectionObserver(
-    ([entry]) => {
-      if (!entry) return
-      live = entry.isIntersecting
-      sync()
-    },
-    { threshold: 0.35 },
-  ).observe(card)
 }

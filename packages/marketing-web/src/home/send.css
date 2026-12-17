@@ -124,6 +124,7 @@
 
 /* The card on its stage. Each state is one step's screen; only the selected one shows. */
 .send__stage {
+  position: relative;
   align-self: stretch;
   display: flex;
   align-items: center;

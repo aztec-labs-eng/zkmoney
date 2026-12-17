@@ -1,23 +1,13 @@
+import { mountAutoTabs } from "./autoTabs"
 import { receive } from "./receive.copy"
 import { mountTabs } from "./tabs"
-
-const ACTIVATE_KEYS = [
-  "Enter",
-  " ",
-  "ArrowRight",
-  "ArrowDown",
-  "ArrowLeft",
-  "ArrowUp",
-  "Home",
-  "End",
-]
 
 type Part = {
   scene: HTMLElement
   length: number
   reset: () => void
   rest: () => void
-  play: () => void
+  play: (at: (ms: number, run: () => void) => void) => void
   resize?: () => void
 }
 
@@ -140,7 +130,7 @@ export function mountReceive(root: HTMLElement, reduceMotion: boolean) {
         scan.classList.remove("is-on")
         pill.classList.remove("is-press", "is-done")
       },
-      play() {
+      play(at: (ms: number, run: () => void) => void) {
         at(500, () => scan.classList.add("is-on"))
         at(1700, () => {
           scan.classList.remove("is-on")
@@ -229,7 +219,7 @@ export function mountReceive(root: HTMLElement, reduceMotion: boolean) {
         sum.textContent = startSum
         fill.style.width = "75%"
       },
-      play() {
+      play(at: (ms: number, run: () => void) => void) {
         ;[1, 2, 3].forEach((k, j) => {
           at(900 + j * 1100, () => {
             setPaid(cells[k], true, k)
@@ -314,7 +304,7 @@ export function mountReceive(root: HTMLElement, reduceMotion: boolean) {
         trail.style.strokeDashoffset = "0"
         stopCoin()
       },
-      play() {
+      play(at: (ms: number, run: () => void) => void) {
         at(500, () => {
           trail.style.transition = "stroke-dashoffset 1.1s cubic-bezier(.45,0,.2,1)"
           trail.style.strokeDashoffset = "0"
@@ -357,182 +347,48 @@ export function mountReceive(root: HTMLElement, reduceMotion: boolean) {
   }
 
   const parts = [friends, split, work]
-  let current = 0
-  let auto = !reduceMotion
-  let autoAdvancing = false
-  let live = false
-  let held = false
-  let running = false
-
-  const activate = (index: number) => {
-    current = index
-    clearTimers()
-    uses.forEach((use, k) => {
-      const on = k === index
-      use.classList.toggle("is-on", on)
-      use.classList.remove("is-auto")
-      if (on && auto && live && !held && !document.hidden) {
-        void use.offsetWidth
-        use.classList.add("is-auto")
-      }
-      use.setAttribute("aria-selected", String(on))
-      use.tabIndex = on ? 0 : -1
-    })
-    scenes.forEach((scene, k) => {
-      const on = k === index
-      scene.classList.toggle("is-on", on)
-      scene.classList.remove("is-live")
-      scene.setAttribute("aria-hidden", String(!on))
-    })
-    const part = parts[index]
-    if (reduceMotion) {
-      part.rest()
-      return
-    }
-    const scene = part.scene
-    void scene.offsetWidth
-    scene.classList.add("is-live")
-    part.reset()
-    if (!live || document.hidden) return
-    part.play()
-    if (auto && !held) at(part.length, () => goTo((current + 1) % parts.length))
-  }
-
-  const goTo = (index: number) => {
-    if (index === current) {
-      activate(index)
-      return
-    }
-    autoAdvancing = true
-    uses[index].click()
-    autoAdvancing = false
-  }
-
-  const stop = () => {
-    auto = false
-    clearTimers()
-    uses.forEach((use) => use.classList.remove("is-auto"))
-  }
-
-  let wasAway = false
-  const sync = () => {
-    if (reduceMotion) return
-    const on = auto && live && !held && !document.hidden
-    root.classList.toggle("is-paused", auto && live && (held || document.hidden))
-    if (!live || document.hidden) {
-      wasAway = true
-      running = false
-      clearTimers()
-      uses.forEach((use) => use.classList.remove("is-auto"))
-      return
-    }
-    if (!auto) {
-      running = false
-      return
-    }
-    if (on && (!running || wasAway)) {
-      wasAway = false
-      running = true
-      activate(0)
-    } else if (!on && running) {
-      running = false
-      clearTimers()
-    }
-  }
-
-  root.classList.add("receive--tabs")
-  holdCopyHeight()
   if (!reduceMotion) {
     root.classList.add("receive--motion")
     uses.forEach((use, i) => use.style.setProperty("--receive-d", `${parts[i].length}ms`))
   }
   list.setAttribute("aria-orientation", "vertical")
-  mountTabs(list, uses, scenes, (index) => {
-    if (!autoAdvancing) stop()
-    activate(index)
-  })
-  list.addEventListener(
-    "click",
-    (e) => {
-      const use = (e.target as HTMLElement).closest<HTMLElement>("[data-receive-use]")
-      if (autoAdvancing || !use) return
-      stop()
-      if (uses.indexOf(use) === current) activate(current)
-    },
-    true,
-  )
-  list.addEventListener(
-    "keydown",
-    (e) => {
-      if (ACTIVATE_KEYS.includes(e.key)) stop()
-    },
-    true,
-  )
-
-  // A section can scroll under a still pointer. Only an actual pointer move over it pauses the
-  // autoplay; entering it by scrolling does not.
-  let pointerInside = false
-  let lastPointer = { x: -1, y: -1 }
-  root.addEventListener("pointermove", (event) => {
-    if (event.pointerType === "touch") return
-    pointerInside = true
-    if (event.clientX === lastPointer.x && event.clientY === lastPointer.y) return
-    lastPointer = { x: event.clientX, y: event.clientY }
-    held = true
-    sync()
-  })
-  root.addEventListener("pointerleave", () => {
-    pointerInside = false
-    held = false
-    sync()
-  })
-  // Scrolling under a still pointer does not re-arm the pause. The next real move outside the
-  // section records where the pointer went.
-  document.addEventListener(
-    "pointermove",
-    (event) => {
-      if (pointerInside || event.pointerType === "touch") return
-      const box = root.getBoundingClientRect()
-      if (
-        event.clientX >= box.left &&
-        event.clientX <= box.right &&
-        event.clientY >= box.top &&
-        event.clientY <= box.bottom
-      )
+  root.classList.add("receive--tabs")
+  holdCopyHeight()
+  mountAutoTabs({
+    root,
+    list,
+    tabs: uses,
+    tabSelector: "[data-receive-use]",
+    panels: scenes,
+    stage,
+    lengths: parts.map((part) => part.length),
+    reduceMotion,
+    show(index, cycle) {
+      const part = parts[index]
+      if (reduceMotion) {
+        scenes.forEach((scene, k) => {
+          const on = k === index
+          scene.classList.toggle("is-on", on)
+          scene.classList.remove("is-live")
+          scene.setAttribute("aria-hidden", String(!on))
+        })
+        part.rest()
         return
-      lastPointer = { x: event.clientX, y: event.clientY }
+      }
+      scenes.forEach((scene, k) => {
+        const on = k === index
+        scene.classList.toggle("is-on", on)
+        scene.classList.remove("is-live")
+        scene.setAttribute("aria-hidden", String(!on))
+      })
+      void part.scene.offsetWidth
+      part.scene.classList.add("is-live")
+      part.reset()
+      if (cycle.playing) part.play(cycle.at)
     },
-    { passive: true },
-  )
-  root.addEventListener("focusin", () => {
-    held = true
-    sync()
   })
-  root.addEventListener("focusout", (e) => {
-    if (root.contains(e.relatedTarget as Node | null)) return
-    held = false
-    sync()
-  })
-  document.addEventListener("visibilitychange", sync)
   const redraw = () => parts.forEach((part) => part.resize?.())
   if (typeof ResizeObserver === "function") new ResizeObserver(redraw).observe(stage)
   else window.addEventListener("resize", redraw)
   document.fonts?.ready.then(redraw)
-
-  activate(0)
-  if (reduceMotion) return
-  if (!("IntersectionObserver" in window)) {
-    live = true
-    sync()
-    return
-  }
-  new IntersectionObserver(
-    ([entry]) => {
-      if (!entry) return
-      if (!entry.isIntersecting && live) wasAway = true
-      live = entry.isIntersecting
-      sync()
-    },
-    { threshold: 0.35 },
-  ).observe(stage)
 }
