@@ -5,12 +5,21 @@
 
 set -euo pipefail
 
-if [[ ! "${VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+if [ "${RELEASE_TYPE:-App}" = Relayer ]; then
+  # The relayer's own version, in the forms release-oxide-relayer.yml publishes.
+  if [[ ! "${VERSION:-}" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.(0|[1-9][0-9]*))?$ ]]; then
+    echo "::error::Relayer version must be X.Y.Z or X.Y.Z-rc.N with no prefix (e.g. 4.0.1)"
+    exit 1
+  fi
+  RELAYER_LINE="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
+elif [[ ! "${VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "::error::version must be bare semver with no prefix (e.g. 1.2.0)"
   exit 1
 fi
 V_TAG="v${VERSION}"
 request=""
+# The workflow the tag push starts, which runs from the tagged commit's tree.
+TAG_WORKFLOW=.github/workflows/deploy-prod-release.yml
 case "${RELEASE_TYPE:-App}" in
   App) ;;
   "App Bootstrap") V_TAG+="-bootstrap" ;;
@@ -20,6 +29,10 @@ case "${RELEASE_TYPE:-App}" in
       if length == 1 and (.[0] | type == "object") then .[0]
       else error("Periphery inputs must be one JSON object") end
     ' <<< "${PERIPHERY_INPUTS:-}")
+    ;;
+  Relayer)
+    V_TAG="relayer/${V_TAG}"
+    TAG_WORKFLOW=.github/workflows/release-oxide-relayer.yml
     ;;
   *) echo "::error::Invalid release type"; exit 1 ;;
 esac
@@ -44,7 +57,15 @@ esac
 
 : "${EXPECTED_MAIN_SHA:?EXPECTED_MAIN_SHA must be set}"
 
-git fetch --no-tags origin "+refs/heads/main:refs/remotes/origin/main"
+refspecs=("+refs/heads/main:refs/remotes/origin/main")
+# release-oxide-relayer.yml publishes a commit on main or on the release branch of its X.Y line.
+RELEASE_BRANCH=""
+if [ -n "${RELAYER_LINE:-}" ] &&
+  git ls-remote --exit-code origin "refs/heads/release/relayer-${RELAYER_LINE}.x" >/dev/null; then
+  RELEASE_BRANCH="release/relayer-${RELAYER_LINE}.x"
+  refspecs+=("+refs/heads/${RELEASE_BRANCH}:refs/remotes/origin/${RELEASE_BRANCH}")
+fi
+git fetch --no-tags origin "${refspecs[@]}"
 
 # Still on main, rather than still main's TIP: the approval names one commit, and demanding it also
 # be the tip fails every release that main outran during the approval wait.
@@ -53,16 +74,24 @@ TARGET_SHA=$(git rev-parse --verify --quiet "${COMMIT:-${EXPECTED_MAIN_SHA}}^{co
   exit 1
 }
 
-if ! git merge-base --is-ancestor "${TARGET_SHA}" refs/remotes/origin/main; then
+if git merge-base --is-ancestor "${TARGET_SHA}" refs/remotes/origin/main; then
+  :
+elif [ -n "${RELEASE_BRANCH}" ] &&
+  git merge-base --is-ancestor "${TARGET_SHA}" "refs/remotes/origin/${RELEASE_BRANCH}"; then
+  :
+elif [ -n "${RELAYER_LINE:-}" ]; then
+  echo "::error::${TARGET_SHA} is on neither main nor release/relayer-${RELAYER_LINE}.x"
+  exit 1
+else
   echo "::error::${TARGET_SHA} is not on main — never merged, or main was rewritten"
   exit 1
 fi
 
 # A tag push runs the workflows in the TAGGED commit's tree. Tag a commit from before that file
-# landed and Release Prod goes green, the tag is immutable, and nothing deploys.
-git cat-file -e "${TARGET_SHA}:.github/workflows/deploy-prod-release.yml" 2>/dev/null || {
-  echo "::error::${TARGET_SHA} has no .github/workflows/deploy-prod-release.yml"
-  echo "Tagging it would create the tag and start no deployment. Choose a later commit."
+# landed and Release Prod goes green, the tag is immutable, and nothing runs.
+git cat-file -e "${TARGET_SHA}:${TAG_WORKFLOW}" 2>/dev/null || {
+  echo "::error::${TARGET_SHA} has no ${TAG_WORKFLOW}"
+  echo "Tagging it would create the tag and start nothing. Choose a later commit."
   exit 1
 }
 
@@ -84,6 +113,18 @@ else
   if [ "${STATUS}" -ne 2 ]; then
     echo "::error::Could not check whether ${V_TAG} exists (git ls-remote exited ${STATUS})."
     exit "${STATUS}"
+  fi
+fi
+
+# A stable relayer release must be newer than every stable release of its X.Y line, so that the
+# line's X.Y image tag moves to it.
+if [ -n "${RELAYER_LINE:-}" ] && [[ $VERSION != *-* ]]; then
+  relayer_tags=$(git ls-remote --tags --refs origin "refs/tags/relayer/v*")
+  newest=$(sed -n "s|^.*refs/tags/relayer/v\(${RELAYER_LINE//./\\.}\.[0-9][0-9]*\)$|\1|p" <<< "$relayer_tags" |
+    sort -V | tail -n 1)
+  if [ -n "$newest" ] && [ "$(printf '%s\n' "$VERSION" "$newest" | sort -V | head -n 1)" = "$VERSION" ]; then
+    echo "::error::${VERSION} is not newer than relayer/v${newest}, the newest stable ${RELAYER_LINE}.x release."
+    exit 1
   fi
 fi
 

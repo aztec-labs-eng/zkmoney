@@ -30,6 +30,7 @@ flowchart LR
   rel -->|"creates v tag"| tag["Deploy Production Release"]
   tag --> prodapp["Deploy zkMoney<br/>target prod"]
   prodapp -->|"success; desktop enabled; non-bootstrap"| desktop["Release Web Wallet Desktop"]
+  rel -->|"creates relayer/v tag"| relayer["Release oxide-relayer image<br/>Docker Hub"]
 ```
 
 ## Pull request checks
@@ -134,12 +135,12 @@ sequenceDiagram
 
 ## Production release
 
-1. Dispatch **Release Prod** (`release-prod.yml`) from `main` with a `version` (and optionally a `commit` on `main`). Choose **App**, **Periphery**, or **App Bootstrap** in **Release type**. For Periphery, supply JSON with `unit_tag`, `oxide_deployment`, and any optional inputs from `deploy-oxide-periphery.yml`. Review the resolved request before approving. The `plan` publication mode deploys units and stops before publishing an entry.
-2. The `validate` job checks the version and commit. The `release` job waits for a `release-production` reviewer, then pushes an annotated `v<version>` tag, `v<version>-bootstrap` for App Bootstrap, or `periphery-v<version>` with the request JSON for Periphery. No branch moves.
+1. Dispatch **Release Prod** (`release-prod.yml`) from `main` with a `version` (and optionally a `commit` on `main`). Choose **App**, **Periphery**, **App Bootstrap**, or **Relayer** in **Release type**. For Periphery, supply JSON with `unit_tag`, `oxide_deployment`, and any optional inputs from `deploy-oxide-periphery.yml`. For Relayer, the `version` is the relayer's own `X.Y.Z` or `X.Y.Z-rc.N`, and a fix for an older line names a `commit` on its `release/relayer-X.Y.x` branch. Review the resolved request before approving. The `plan` publication mode deploys units and stops before publishing an entry.
+2. The `validate` job checks the version and commit, and for Relayer that a stable version is newer than every stable release of its `X.Y` line. The `release` job waits for a `release-production` reviewer, then pushes an annotated `v<version>` tag, `v<version>-bootstrap` for App Bootstrap, `periphery-v<version>` with the request JSON for Periphery, or `relayer/v<version>` for Relayer. No branch moves.
 3. The tag starts **Deploy Production Release** (`deploy-prod-release.yml`). Periphery tags deploy Oxide periphery from the tag annotation. App and bootstrap tags run `Deploy zkMoney` with `target: prod`. Regular tags deploy all layers. Bootstrap tags select `bootstrap_generation`, deploy infra, contracts, and backend, and skip the web wallet so the generation's profile exists before a wallet build needs it. The production guard rejects bootstrap tags unless `bootstrap_generation: true` and `web_wallet: false`.
 4. After `Deploy zkMoney` succeeds, a regular tag calls **Release Web Wallet Desktop** (`release-web-wallet-desktop.yml`) with `target: prod` when the repository variable `WEB_WALLET_DESKTOP_RELEASE_ENABLED` is `true`. Its `needs: zkmoney` dependency keeps it in the same workflow run and waits for profile promotion before the desktop build reads production configuration. Bootstrap tags skip desktop. Installers use the same tagged commit and the version after `v`, and are attached to a draft GitHub release for that tag; publishing the draft remains manual.
 
-Tag pushes start only workflows whose tag filters match. The bootstrap suffix matches the production deployment's explicit second pattern; workflows that match only `v<semver>` do not start. After the bootstrap succeeds, a regular release or a wallet-only dispatch from `main` can deploy the web wallet against the published profile.
+Tag pushes start only workflows whose tag filters match. The bootstrap suffix matches the production deployment's explicit second pattern; workflows that match only `v<semver>` do not start. A relayer tag starts only **Release oxide-relayer image** (`release-oxide-relayer.yml`), which publishes the public relayer image to Docker Hub and deploys nothing ([Public releases](../../packages/backend/oxide-relayer/README.md#public-releases)). After the bootstrap succeeds, a regular release or a wallet-only dispatch from `main` can deploy the web wallet against the published profile.
 
 ## PR previews
 
@@ -210,7 +211,7 @@ Preview-role provisioning and legacy-role retirement follow the [shared preview 
 | Deploy zkMoney | `target`, layer toggles, `services`, `bootstrap_*` | Deploy dev or staging end to end or one layer at a time, or production code layers from `main` |
 | CD — App Tier IAC | `staging_app`, `plan_only` | Re-run or preview the staging app apply |
 | Deploy Websites | `target` | Build and publish every website for a tier; prod needs one approval |
-| Release Prod | `version`, `commit`, `release_type`, `periphery_inputs` | Release the app or periphery, or bootstrap a profile generation |
+| Release Prod | `version`, `commit`, `release_type`, `periphery_inputs` | Release the app, periphery or relayer image, or bootstrap a profile generation |
 | Web Wallet Maintenance | `target`, `mode`, `page`, `until` | Show a static notice or restore the wallet; shares the target wallet deploy lock |
 | Cleanup Expired Previews | none | Run the preview sweep now |
 
