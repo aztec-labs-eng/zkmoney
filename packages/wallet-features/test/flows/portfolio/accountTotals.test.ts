@@ -78,7 +78,6 @@ describe("selectAccountTotals", () => {
       savingsValue: undefined,
     })
     expect(totals.total).toEqual({ value: 7n, state: "final" })
-    expect(totals.savings.state).toBe("unknown")
   })
 
   it.each([

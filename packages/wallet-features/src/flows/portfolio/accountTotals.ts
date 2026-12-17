@@ -88,9 +88,7 @@ export function selectAccountTotals(
   const heldSync = { syncing: view.syncing, readThisSession: true }
   const main = home.known ? selectFigure(home.shown, lock.held ? heldSync : view) : UNKNOWN
   const savingsHeld = lock.held && lock.savings !== undefined
-  const savings = !savingsAvailable
-    ? UNKNOWN
-    : savingsHeld
+  const savings = savingsHeld
     ? selectFigure(lock.savings, heldSync)
     : selectFigure(savingsValue === undefined ? undefined : savingsValue + arriving.savings, view)
   const invest = investAvailable ? selectFigure(investValue, view) : UNKNOWN
