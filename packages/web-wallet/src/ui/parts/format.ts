@@ -95,6 +95,12 @@ export function usdAtomic(atomic: bigint, decimals: number = DEFAULT_DECIMALS): 
 /** What a balance shows while the user hides balances. */
 export const HIDDEN_BALANCE = "$••••••"
 
+/** A dollar figure split at its cents, as a hero card sets them. */
+export const splitCents = (text: string): { amount: string; fraction?: string } => {
+  const dot = text.lastIndexOf(".")
+  return dot < 0 ? { amount: text } : { amount: text.slice(0, dot), fraction: text.slice(dot) }
+}
+
 /** One timestamp shape for every activity row, over front-core's date/time labels. */
 export function rowTimestamp(ms: number, now: number): string {
   return `${formatDateLabel(ms, now)}, ${formatTimeLabel(ms)}`

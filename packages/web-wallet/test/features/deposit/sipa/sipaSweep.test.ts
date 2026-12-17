@@ -5,7 +5,14 @@
  * (the local mirror until it vendors).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { decodeFunctionData, multicall3Abi, parseEther, type Address, type Hex } from "viem"
+import {
+  decodeFunctionData,
+  multicall3Abi,
+  parseEther,
+  zeroAddress,
+  type Address,
+  type Hex,
+} from "viem"
 import {
   createClock,
   createPortalCapacityRegistry,
@@ -284,6 +291,18 @@ describe("selfSweepDeposit", () => {
     expect(calls.map((c) => c.target.toLowerCase())).toEqual([SIPA_FACTORY, SIPA])
     // The tip returns to the submitter, not to a relayer.
     expect(calls[1]!.callData).toBe(sweepCalldata(RECORD_TOKEN, WALLET))
+  })
+
+  it("reads and sweeps ETH by the route's marker, which the SIPA wraps, whichever name the record holds", async () => {
+    const marker = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE" as Address
+    for (const tokenAddress of [zeroAddress, marker]) {
+      channel.sendTransaction.mockClear()
+      const d = deps({ deployed: true })
+      await expect(selfSweepDeposit(record({ tokenAddress }), d)).resolves.toBe(HASH)
+      expect(d.readFunding).toHaveBeenCalledWith(SIPA, marker)
+      const [, data] = channel.sendTransaction.mock.calls[0] as unknown as [Address, Hex]
+      expect(data).toBe(sweepCalldata(marker, WALLET))
+    }
   })
 
   it("sweeps a deployed SIPA directly, and never predicts an address it will not deploy", async () => {

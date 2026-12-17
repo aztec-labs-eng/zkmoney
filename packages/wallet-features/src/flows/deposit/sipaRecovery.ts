@@ -93,13 +93,16 @@ export interface RecoveryDeps {
  */
 export async function recoverSipaDeposit(record: SipaDeposit, deps: RecoveryDeps): Promise<Hex> {
   if (!record.messageSecret) throw new WalletError("recovery.detailsPending")
-  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+  // ETH goes by the zero address or the route's marker; either names the one `recoverETH`.
+  const same = (a: string, b: string) =>
+    a.toLowerCase() === b.toLowerCase() || (isNativeEth(a) && isNativeEth(b))
   // A record naming a token off the list (a historic deployment's) is read too.
   const named = record.tokenAddress
-  const erc20s: SipaFundingToken[] = [...deps.tokens]
+  const erc20s: SipaFundingToken[] = []
   const addToken = (t: SipaFundingToken) => {
     if (!isNativeEth(t.address) && !erc20s.some((e) => same(e.address, t.address))) erc20s.push(t)
   }
+  deps.tokens.forEach(addToken)
   if (named)
     addToken({
       address: named,
@@ -109,6 +112,8 @@ export async function recoverSipaDeposit(record: SipaDeposit, deps: RecoveryDeps
   const stranded = deps.stranded
   if (stranded) addToken(stranded)
   const account = !!record.origin && record.origin.protocol !== "legacy-eoa"
+  if (stranded && isNativeEth(stranded.address) && !account)
+    throw new WalletError("recovery.ethUnsupported")
   const listed = account ? [...erc20s, NATIVE_ETH] : erc20s
   const balances = await Promise.all(
     listed.map((t) =>

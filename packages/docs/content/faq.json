@@ -21,13 +21,13 @@
     "id": "who-can-see-my-payments",
     "status": "published",
     "question": "Who can see my payments?",
-    "answer": "Deposits and withdrawals to Ethereum are public by design, as they would be for any Ethereum transaction. Within the zk.money system, no one can see your transactions.\n\nAmounts, sender, recipient and balances are private on the [Aztec Network](/docs/glossary#aztec-network), and that includes zk.money itself; no operator can see or redirect your funds. The only other thing that is public by design is your [tag](/docs/glossary#tag), so people can pay you to your tag, but knowing your tag does not allow anyone to see your transaction history whatsoever."
+    "answer": "When you send to a tag, only the recipient sees the amount, your tag, your Aztec address and any note you add. Deposits and withdrawals are public on Ethereum. See [Privacy](/docs/privacy) for what each person and service can see."
   },
   {
     "id": "is-my-tag-private",
     "status": "published",
     "question": "Is my tag private?",
-    "answer": "Your [tag](/docs/glossary#tag) is a public handle, so people can pay you by name. Everything you do with it stays private: your amounts, your balance, your payment history, and who you transact with.\n\nTags are first come, first served. zk.money starts you with a free random tag, and you can choose any name that is not taken instead; a small number of names are reserved by the zk.money team."
+    "answer": "No. Anyone who knows or guesses your [tag](/docs/glossary#tag) can look up your wallet and messaging addresses, but not your balance. The deposit that registers your tag is public. See [Privacy](/docs/privacy)."
   },
   {
     "id": "reserved-names",
