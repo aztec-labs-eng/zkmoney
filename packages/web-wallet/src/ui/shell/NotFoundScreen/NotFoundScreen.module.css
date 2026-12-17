@@ -1,0 +1,42 @@
+/* The marketing site's 404 look (packages/marketing-web/src/notFound/notFound.css), drawn with the
+   wallet's tokens so it follows the wallet's theme. */
+
+/* `.ww-invite__content`, wide enough for the heading to sit on one line on a desktop. */
+.content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(720px, 100%);
+  text-align: center;
+}
+
+.code {
+  margin: 0 0 16px;
+  background: var(--gradient-brand);
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  font-family: var(--font-display);
+  font-size: clamp(96px, 30vw, 160px);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.06em;
+}
+
+.title {
+  margin: 0 0 16px;
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: clamp(30px, 8vw, 42px);
+  font-weight: 400;
+  line-height: 1.1;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+}
+
+/* A landscape phone drops the decorative numeral, so the button stays above the fold. */
+@media (max-height: 500px) {
+  .code {
+    display: none;
+  }
+}
