@@ -79,6 +79,10 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   "deposit_swept",
   "deposit_self_swept",
   "deposit_recovered",
+  // Investments: the screen, an investing asset's page, and the coin picked in Add money.
+  "invest_opened",
+  "invest_asset_opened",
+  "deposit_coin_picked",
   // Registration terms (ULT-777).
   "registration_terms_accepted",
   // Find my passkey by tag: the L1 read found the tag's credential.
@@ -327,6 +331,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "unlock_access",
     // A restarted signup's pick of the backup passkey its first run added.
     "use_existing_backup",
+    // An investing asset's withdrawal as ETH, from its Withdraw sheet.
+    "invest:withdraw",
     // Opening the upgrade dialog.
     "upgrade:open",
     // Process manually on an old-version withdrawal no relayer sent.
@@ -359,6 +365,9 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   answer: enumOf("stay", "confirm"),
   // backup_pay_submitted / account_history_move_ended: the passkey approvals the step asks for.
   approvals: enumOf("1", "2-3", "4+"),
+  // The deposit and withdraw events and Investments: the balance the funds land in or leave, Main
+  // or an investing asset by its profile id. A new investing asset adds its id here.
+  asset: enumOf("main", "eth"),
   // The campaign reservation attempt lifecycle: the page load's first attempt or a later one;
   // backup_passkey_add: the add attempt in this sheet.
   attempt: enumOf("1", "2+"),
@@ -516,6 +525,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "timeout",
     "invariant",
   ),
+  // deposit_coin_picked: the coin picked in Add money, in lower case; any other coin is `other`.
+  coin: enumOf("dai", "usdc", "usdt", "eth", "weth", "other"),
   choice: enumOf(
     "account",
     "ethereum",
@@ -691,6 +702,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   more_keys: BOOL,
   // Whether onboarding_completed ended with a claimed tag; nameless wallets complete without one.
   named: BOOL,
+  // deposit_coin_picked: the coin picked on Ethereum, or on a network that bridges it there.
+  network: enumOf("ethereum", "other"),
   notes_used: INT,
   // marketing_landing_view / marketing_cta_clicked on /welcome-back: the past-user paylinks' count
   // as the page showed it (marketing-web pastUsers/offer.ts), `loading` before its first read.

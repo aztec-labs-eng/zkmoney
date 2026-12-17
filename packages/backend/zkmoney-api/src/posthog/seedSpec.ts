@@ -104,6 +104,9 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "deposit_swept",
   "deposit_self_swept",
   "deposit_recovered",
+  "invest_opened",
+  "invest_asset_opened",
+  "deposit_coin_picked",
   "marketing_landing_view",
   "marketing_cta_clicked",
   "marketing_film_opened",
@@ -218,9 +221,11 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "account",
   "action",
   "amount_bucket",
+  "asset",
   "choice",
   "claim_status",
   "code",
+  "coin",
   "cta",
   "section",
   "list",
@@ -1400,14 +1405,17 @@ group by week order by week desc`,
       {
         name: "Withdraw funnel",
         description:
-          "From opening a withdrawal to its finalization on Ethereum. Savings moves and paylink claims are not withdrawals and send no ready or finalized step.",
-        query: funnel([
-          ev("withdraw_opened", { label: "Withdraw opened" }),
-          ev("withdraw_confirmed", { label: "Withdraw confirmed" }),
-          ev("withdraw_submitted", { label: "Withdraw submitted" }),
-          ev("withdraw_finalization_ready", { label: "Ready to finalize" }),
-          ev("withdraw_finalized", { label: "Finalized" }),
-        ]),
+          "From opening a withdrawal to its finalization on Ethereum, by asset: main for dollars, eth for Ether from Investments. Rows with no asset come from older builds and are main. Savings moves and paylink claims are not withdrawals and send no ready or finalized step.",
+        query: funnel(
+          [
+            ev("withdraw_opened", { label: "Withdraw opened" }),
+            ev("withdraw_confirmed", { label: "Withdraw confirmed" }),
+            ev("withdraw_submitted", { label: "Withdraw submitted" }),
+            ev("withdraw_finalization_ready", { label: "Ready to finalize" }),
+            ev("withdraw_finalized", { label: "Finalized" }),
+          ],
+          { breakdown: "asset" },
+        ),
       },
       {
         name: "Time until ready to finalize",
@@ -1513,22 +1521,25 @@ group by week order by week desc`,
       {
         name: "Deposit funnel",
         description:
-          "From opening the deposit screen to the swept deposit. Address shown is the address sheet showing it, after a coin is picked. Registration deposits are left out. An outside transfer counts as funded only while the deposit screen is open; swept counts every claimed deposit.",
-        query: funnel([
-          ev("deposit_sheet_opened", {
-            label: "Deposit sheet opened",
-            filters: [whereNot("registration", true)],
-          }),
-          ev("deposit_address_shown", { label: "Address shown" }),
-          ev("deposit_funded", {
-            label: "Deposit funded",
-            filters: [whereNot("registration", true)],
-          }),
-          ev("deposit_swept", {
-            label: "Deposit swept",
-            filters: [whereNot("registration", true)],
-          }),
-        ]),
+          "From opening the deposit screen to the swept deposit, by the asset of the address shown: main for dollars, eth for Ether. Address shown is the address sheet showing it, after a coin is picked. Registration deposits are left out. An outside transfer counts as funded only while the deposit screen is open; swept counts every claimed deposit.",
+        query: funnel(
+          [
+            ev("deposit_sheet_opened", {
+              label: "Deposit sheet opened",
+              filters: [whereNot("registration", true)],
+            }),
+            ev("deposit_address_shown", { label: "Address shown" }),
+            ev("deposit_funded", {
+              label: "Deposit funded",
+              filters: [whereNot("registration", true)],
+            }),
+            ev("deposit_swept", {
+              label: "Deposit swept",
+              filters: [whereNot("registration", true)],
+            }),
+          ],
+          { breakdown: "asset", breakdownStep: 1 },
+        ),
       },
       {
         name: "Address source",
@@ -1613,6 +1624,72 @@ group by week order by week desc`,
           {
             breakdown: ["reason"],
           },
+        ),
+      },
+    ],
+  },
+  {
+    name: "Investments",
+    description:
+      "Investments, an investing asset's page, the coin picked in Add money, and Ether's deposits and withdrawals (internal-docs/analytics/dashboards.md §4b). Consenting devices only. The chain holds every Ether deposit and its amount.",
+    insights: [
+      {
+        name: "Investments and asset page opens",
+        description:
+          "Devices a week that open Investments, and that open an investing asset's page, by asset. Investments opens show no asset.",
+        query: trends(
+          [
+            ev("invest_opened", { math: "dau", label: "Investments opened" }),
+            ev("invest_asset_opened", { math: "dau", label: "Asset page opened" }),
+          ],
+          { interval: "week", breakdown: ["asset"] },
+        ),
+      },
+      {
+        name: "Add money coin picks",
+        description:
+          "Coins picked in Add money, by coin. A coin the export does not list shows as other.",
+        query: trends([ev("deposit_coin_picked", { label: "Coins picked" })], {
+          breakdown: ["coin"],
+        }),
+      },
+      {
+        name: "Ether deposit funnel",
+        description:
+          "From the Ether address shown to the swept deposit. An outside transfer counts as funded only while the Ether sheet is open; swept counts every claimed Ether deposit.",
+        query: funnel([
+          ev("deposit_address_shown", { label: "Address shown", filters: [where("asset", "eth")] }),
+          ev("deposit_funded", { label: "Deposit funded", filters: [where("asset", "eth")] }),
+          ev("deposit_swept", { label: "Deposit swept", filters: [where("asset", "eth")] }),
+        ]),
+      },
+      {
+        name: "Ether withdraw funnel",
+        description: "From opening an Ether withdrawal to its finalization on Ethereum.",
+        query: funnel([
+          ev("withdraw_opened", { label: "Withdraw opened", filters: [where("asset", "eth")] }),
+          ev("withdraw_confirmed", {
+            label: "Withdraw confirmed",
+            filters: [where("asset", "eth")],
+          }),
+          ev("withdraw_submitted", {
+            label: "Withdraw submitted",
+            filters: [where("asset", "eth")],
+          }),
+          ev("withdraw_finalized", { label: "Finalized", filters: [where("asset", "eth")] }),
+        ]),
+      },
+      {
+        name: "Ether withdraw failures",
+        description: "Failed Ether withdrawals, by failure code.",
+        query: trends(
+          [
+            ev("action_failed", {
+              label: "Failed actions",
+              filters: [where("action", "invest:withdraw")],
+            }),
+          ],
+          { breakdown: ["code"] },
         ),
       },
     ],

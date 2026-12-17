@@ -232,7 +232,10 @@ export function openDepositScreenFlow(
     if (!address) return void (!running && !capped && !holding && shut("address"))
     if (target.get() || reported.has(address.address)) return
     reported.add(address.address)
-    platform.telemetry.event("deposit_address_shown", { address_source: address.source })
+    platform.telemetry.event("deposit_address_shown", {
+      address_source: address.source,
+      asset: "main",
+    })
   }
 
   const watched = () => {
@@ -266,6 +269,7 @@ export function openDepositScreenFlow(
     dispatch({ type: "funded", amount })
     platform.telemetry.event("deposit_funded", {
       funding: "external",
+      asset: "main",
       amount_bucket: amountBucket(amount, decimals.coin),
       ...(registration && { registration: true }),
     })

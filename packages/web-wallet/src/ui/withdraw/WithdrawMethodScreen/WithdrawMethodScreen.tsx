@@ -232,7 +232,9 @@ export function WithdrawMethodScreen({
       className="ww-move-landing ww-move-landing--withdraw"
     >
       {pickerShown && (
-        <Opened fire={() => analytics.fireEvent("withdraw_opened", { method: "picker" })} />
+        <Opened
+          fire={() => analytics.fireEvent("withdraw_opened", { method: "picker", asset: "main" })}
+        />
       )}
       {available !== undefined && etherfi !== undefined && (
         <>

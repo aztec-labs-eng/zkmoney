@@ -26,11 +26,13 @@ import {
 import { lineFigure, selectDayMove } from "@obsidion/wallet-features/flows/invest/investView"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { assetFigure, usdAtomicFloor } from "@obsidion/wallet-features/format"
+import { useAnalytics } from "../../../lib/analytics"
 import { useSession } from "../../../session/session"
 import { investMailingListLink } from "../mailingList"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { CoinIcon } from "../../parts/CoinIcon/CoinIcon"
 import { HIDDEN_BALANCE, splitCents } from "../../parts/format"
+import { useOpened } from "../../parts/useScreenFlow"
 import { INVEST_PATH } from "../../shell/navPaths"
 import { InvestSheets, useInvestActions } from "../InvestSheets/InvestSheets"
 import { WorthAndMove } from "../../parts/WorthAndMove/WorthAndMove"
@@ -56,6 +58,7 @@ export function InvestScreen({
   openMigrationDialog: () => void
 }) {
   const navigate = useNavigate()
+  const analytics = useAnalytics()
   const session = useSession()
   const { database, device, page } = session
   const hidden = useStore(device, (s) => s.hideBalances)
@@ -65,6 +68,7 @@ export function InvestScreen({
   const symbolOf = ({ asset }: InvestLineFigures) => assetSymbol(page.config.investCopy, asset.id)
   const nameOf = (line: InvestLineFigures) =>
     page.config.investCopy[line.asset.id]?.name ?? symbolOf(line)
+  useOpened(() => analytics.fireEvent("invest_opened"))
 
   if (!investOpen(page.config.invest, invest))
     return (

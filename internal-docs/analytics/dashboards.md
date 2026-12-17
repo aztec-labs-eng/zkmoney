@@ -74,7 +74,7 @@ What it carries. It rides the usage stream, so only a consenting device sends it
 
 ## Dashboards
 
-Sixteen dashboards — one per funnel, the signup funnel and its conversion view, acquisition, cross-flow activation, passkey results, backup passkeys, wallet geography, the v5 to v6 upgrade, the marketing site, and the docs site — plus the Health panels. Panels are Trends/Funnel insights over the named events unless a HogQL note says otherwise.
+Seventeen dashboards: one per funnel, the signup funnel and its conversion view, acquisition, cross-flow activation, Investments, passkey results, backup passkeys, wallet geography, the v5 to v6 upgrade, the marketing site, and the docs site, plus the Health panels. Panels are Trends/Funnel insights over the named events unless a HogQL note says otherwise.
 
 ### 1. Onboarding
 
@@ -173,11 +173,11 @@ Acquisition events can also carry `utm_medium`, `utm_campaign`, `utm_content`, a
 
 | Panel                | Insight                                                                     | Events                                                                                                                 |
 | -------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Withdraw funnel      | Funnel. `withdraw_opened` carries `method` (`existing` / `fresh` / `etherfi`, or `picker` when the method picker shows on its own, so a picker visit then a method sends two). Savings moves, paylink claims, registration and migration intents and the gas leg of a split withdrawal send no ready or finalized step | `withdraw_opened` → `withdraw_confirmed` → `withdraw_submitted` → `withdraw_finalization_ready` → `withdraw_finalized` |
+| Withdraw funnel      | Funnel, broken down by `asset`: `main` for dollars, or the investing asset's id, `eth`, for Ether from Investments. Every step carries it, and rows from builds before it have none and are `main`. A dollar `withdraw_opened` carries `method`: `picker` when the method picker shows on its own, or `etherfi` for an ether.fi withdrawal. A dollar withdrawal opened straight on an address sends none. Ether's Withdraw sheet sends it with no `method`. Ready and finalized read `eth` off the record's unwrap. Savings moves, paylink claims, registration and migration intents and the gas leg of a split withdrawal send no ready or finalized step | `withdraw_opened` → `withdraw_confirmed` → `withdraw_submitted` → `withdraw_finalization_ready` → `withdraw_finalized` |
 | Time until ready to finalize | Trends, percentiles of `since_confirm_ms`: from the withdrawal's start, before its proof and submission, until the L1 leg can be finalized. Despite the property name, it does not start at the L2 confirmation | `withdraw_finalization_ready`                                                                                          |
 | L1 wait time         | Trends, median and p90 of `l1_wait_ms`: from ready to finalize until finalized on Ethereum | `withdraw_finalized`                                                                                                   |
 | Self-finalize share  | HogQL: `withdrawal_self_finalized` / `withdraw_finalized` per week, leaving out `kind` = `savings` / `paylink`          | both                                                                                                                   |
-| Withdraw failures    | Trends, breakdown by `code`, `action` = `withdraw:submit`                   | `action_failed`                                                                                                        |
+| Withdraw failures    | Trends, breakdown by `code`, `action` = `withdraw:submit`. Ether's are on [Investments](#4b-investments) | `action_failed`                                                                                                        |
 | Swap exit outcome    | Trends, breakdown by `kind` (`withdraw` / `savings` / `paylink`; unset on older builds) and `reason` (`unswappable` / `stuck`)                     | `withdrawal_swap_executed`, `withdrawal_swap_recovered`                                                                |
 | Swap exit failures   | Trends, breakdown by `code`, `action` in (`withdrawal:swap-execute`, `withdrawal:swap-recover`) | `action_failed`                                                                                     |
 
@@ -185,13 +185,40 @@ Acquisition events can also carry `utm_medium`, `utm_campaign`, `utm_content`, a
 
 | Panel                    | Insight                                                                                                                                                                                               | Events                                                                                |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Deposit funnel           | Funnel over plain deposits (`registration` events left out): screen opened → the address sheet shows an address → funded → swept. An outside transfer is caught as funded only while the deposit screen is open; swept counts every claimed deposit, receive codes included | `deposit_sheet_opened` → `deposit_address_shown` → `deposit_funded` → `deposit_swept` |
+| Deposit funnel           | Funnel over plain deposits (`registration` events left out): screen opened → the address sheet shows an address → funded → swept, broken down by the `asset` of the address shown: `main` for dollars, `eth` for the Ether sheet. Add money's open carries no `asset`, since the coin is not picked yet; the Ether sheet's open carries it. A swept address sends one `deposit_swept` per balance its sweeps reached, an Ether sweep being one onto the asset's portal. Rows from builds before `asset` have none and are `main`. An outside transfer is caught as funded only while the deposit or Ether sheet is open; swept counts every claimed deposit, receive codes included | `deposit_sheet_opened` → `deposit_address_shown` → `deposit_funded` → `deposit_swept` |
 | Address source split     | Trends, breakdown by `address_source` on `deposit_address_shown` (`pool`, `filling` = a pool fill still proving, `derived`; older builds send `pooled`) and by `funding` on `deposit_funded` (connected-wallet send vs external transfer caught by the funding poll) | `deposit_address_shown`, `deposit_funded` |
 | Derive fallback          | Funnel over the empty-pool path only: a coin picked when the pool had no address, so one is derived and published | `address_resolve_started` → `address_resolve_succeeded` → `address_published` |
 | Time before each resolve stage | Trends, avg `prev_stage_ms` by `stage`: time since the previous stage (or since the resolve started), not time spent in the named stage                                                     | `deposit_resolve_stage`                                                               |
 | Publish latency          | Trends, percentiles of `duration_ms`                                                                                                                                                                  | `address_published`                                                                   |
 | Resolve/publish failures | Trends                                                                                                                                                                                                | `address_resolve_failed`, `address_publish_failed`                                    |
 | Recovered and self-swept deposits  | Trends, breakdown by `reason` (`registration` = manual registration sweep, `stuck` = plain deposit, `unsweepable` = recovered because the relayer can never sweep it, `registration-quote` = refund of a registration deposit whose quote ran out, `stranded` = a token left at a deposit address that no row offers to recover)                                 | `deposit_recovered`, `deposit_self_swept`                                             |
+
+### 4b. Investments
+
+Investments, an investing asset's page, the coin picked in Add money, and the Ether deposit and withdraw funnels. Every event rides the usage stream, so it counts consenting browsers only. The chain counts every Ether deposit and its amount on the asset's portal, consent or not; these panels add who looked, picked, started and gave up.
+
+| Event | Props | Fires |
+| --- | --- | --- |
+| `invest_opened` | none | Investments shows, once per mount, open or still coming soon |
+| `invest_asset_opened` | `asset` | An investing asset's page shows, once per asset per mount |
+| `deposit_coin_picked` | `coin` (`dai`, `usdc`, `usdt`, `eth`, `weth`, `other`), `network` (`ethereum`, or `other` for a bridge network), `asset` | Each coin picked in Add money's pickers, before the flow follows it. A pick that lands in an investing asset carries its id, any other `main`. Paying a request from an outside wallet sends none |
+| `deposit_sheet_opened`, `deposit_address_shown`, `deposit_funded`, `deposit_swept` | `asset` = `eth` on the Ether sheet | As in [Deposit](#4-deposit-sipa). The Ether sheet's `deposit_funded` carries no `amount_bucket`: its ranges count whole tokens, so nearly every Ether deposit would read `<5`, and the chain holds the amount |
+| `withdraw_opened`, `withdraw_confirmed`, `withdraw_submitted`, `withdraw_finalization_ready`, `withdraw_finalized` | `asset` = `eth` from the Withdraw sheet | As in [Withdraw](#3-withdraw). No `method` and no `amount_bucket` |
+| `action_failed` | `action` = `invest:withdraw`, `code` | An Ether withdrawal that failed |
+
+| Panel | Insight | Events |
+| --- | --- | --- |
+| Investments and asset page opens | Trends, weekly devices, breakdown by `asset` | `invest_opened`, `invest_asset_opened` |
+| Add money coin picks | Trends, breakdown by `coin` | `deposit_coin_picked` |
+| Ether deposit funnel | Funnel, each step `asset` = `eth` | `deposit_address_shown` → `deposit_funded` → `deposit_swept` |
+| Ether withdraw funnel | Funnel, each step `asset` = `eth` | `withdraw_opened` → `withdraw_confirmed` → `withdraw_submitted` → `withdraw_finalized` |
+| Ether withdraw failures | Trends, breakdown by `code`, `action` = `invest:withdraw` | `action_failed` |
+
+`asset` is `main` or an investing asset's profile id. A new investing asset adds its id to the API's `FORWARDED_PROPS`, or its events reach PostHog without `asset`. `withdraw_finalization_ready` and `withdraw_finalized` send `eth` for every unwrap, since the unwrap pays out wrapped ether alone: an investing asset under another id needs them to read its id from the record instead. The `tx_timing` and `proving_*` events keep `flow: withdraw` for both kinds of withdrawal.
+
+Linkability. Ether deposits are public and, at first, few. An `eth` event sent close to an Ether transfer to a deposit address can help match that device's events to the Ethereum address that sent it. The event's time does most of that: a dollar `deposit_funded` already fires within seconds of its transfer, and deposits are few of either kind. `asset` narrows a match only when deposits of both kinds land together. Savings accepts the same exposure with `vault`, and so do these events. What would reduce it: send `deposit_funded` and `deposit_swept` without `asset`, since the funnel takes it from Address shown, or send no `deposit_funded` from the Ether sheet.
+
+The hand-made "zk.money growth" dashboard counts `deposit_funded` as repeat deposits, Ether deposits included, unless its owner filters on `asset`.
 
 ### 5. Paylink (degraded copy)
 
