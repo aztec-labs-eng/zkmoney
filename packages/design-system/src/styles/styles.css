@@ -370,6 +370,7 @@
   --surface-faint: var(--palette-neutral-50);
   --surface-strong: var(--palette-neutral-100);
   --skeleton-opacity: 0.5;
+  --surface-hover: rgba(var(--ink-rgb), 0.02);
   --skeleton-shine-alpha: 0.5;
   --surface-pink: var(--palette-red-100);
   --surface-raised: var(--palette-neutral-50);
