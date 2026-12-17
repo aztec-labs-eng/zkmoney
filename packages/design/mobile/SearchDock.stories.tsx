@@ -36,23 +36,29 @@ function Dock({ initial }: { initial: Tab }) {
         placeholder="Search or send"
         clear={{ label: "Clear", onPress: () => setQuery("") }}
       >
-        <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} keyboardShouldPersistTaps="handled">
-          <ListRow
-            size="large"
-            leading={<Disc icon="arrow-up-right-bold" tone="onBrand" size={size.avatar} />}
-            title={query ? `Send $20.00 to @${query}` : "Send"}
-            subtitle={query ? `${query}.zk.money` : "“send 10 to @leo”"}
-            hit="arrow-up-right-bold"
-            onPress={() => setOpen(false)}
-          />
-          <ListRow
-            size="large"
-            leading={<Disc icon="arrow-down-left-bold" tone="control" size={size.avatar} />}
-            title="Receive"
-            subtitle="“request 20”"
-            onPress={() => setOpen(false)}
-          />
-        </ScrollView>
+        {(scroll) => (
+          <ScrollView
+            onContentSizeChange={scroll.onContentSizeChange}
+            style={{ flexGrow: 0, flexShrink: 1 }}
+            keyboardShouldPersistTaps="handled"
+          >
+            <ListRow
+              size="large"
+              leading={<Disc icon="arrow-up-right-bold" tone="onBrand" size={size.avatar} />}
+              title={query ? `Send $20.00 to @${query}` : "Send"}
+              subtitle={query ? `${query}.zk.money` : "“send 10 to @leo”"}
+              hit="arrow-up-right-bold"
+              onPress={() => setOpen(false)}
+            />
+            <ListRow
+              size="large"
+              leading={<Disc icon="arrow-down-left-bold" tone="control" size={size.avatar} />}
+              title="Receive"
+              subtitle="“request 20”"
+              onPress={() => setOpen(false)}
+            />
+          </ScrollView>
+        )}
       </SearchDock>
     </View>
   )
