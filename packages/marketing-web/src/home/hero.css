@@ -42,7 +42,7 @@
 .hero__rotator {
   position: relative;
   width: min(100%, 560px);
-  height: 28px;
+  height: 56px;
   margin: -8px 0 0;
   overflow: hidden;
   color: var(--night-muted);

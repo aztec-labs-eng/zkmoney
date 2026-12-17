@@ -13,12 +13,13 @@ import pastUsers from "./pastUsers/pastUsers.copy"
 import waitlist from "./waitlist/waitlist.copy"
 
 const heroRotator = [
-  "Send money with just a link.",
-  "Receive money from anyone.",
-  "Split a bill without sharing addresses.",
-  "Pay a tag, not a 0x address.",
-  "Save with no lockup.",
-  "Add money from 11 networks.",
+  "Your balance is nobody's business.",
+  "Send money without showing your activity.",
+  "Request money without exposing your wallet.",
+  "Send money without asking for an address.",
+  "No seed phrase to lose.",
+  "Split the bill without chasing anyone.",
+  "Earn on savings, take it out any time.",
 ]
 
 export const copy = {

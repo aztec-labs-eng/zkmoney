@@ -72,19 +72,20 @@ describe("links", () => {
   it("keeps one static accessible rotating line and the full phrase list in one array", () => {
     const rotator = document.querySelector("[data-hero-rotator]")
     expect(rotator?.querySelector(".sr-only")?.textContent).toContain(
-      "Send money with just a link.",
+      "Your balance is nobody's business.",
     )
     expect(rotator?.getAttribute("aria-live")).not.toBe("polite")
     const phrases = JSON.parse(
       rotator?.querySelector(".hero__rotator-line")?.getAttribute("data-phrases") ?? "[]",
     )
     expect(phrases).toEqual([
-      "Send money with just a link.",
-      "Receive money from anyone.",
-      "Split a bill without sharing addresses.",
-      "Pay a tag, not a 0x address.",
-      "Save with no lockup.",
-      "Add money from 11 networks.",
+      "Your balance is nobody's business.",
+      "Send money without showing your activity.",
+      "Request money without exposing your wallet.",
+      "Send money without asking for an address.",
+      "No seed phrase to lose.",
+      "Split the bill without chasing anyone.",
+      "Earn on savings, take it out any time.",
     ])
     expect(rotator?.querySelectorAll(".hero__rotator-line")).toHaveLength(1)
   })
