@@ -5,9 +5,10 @@ import { connect, type ClientHttp2Session, type ClientHttp2Stream } from "node:h
 export type Environment = "sandbox" | "production"
 export type Device = { token: string; environment: Environment }
 /**
- * unregistered: 410, the token is dead. bad: 400 BadDeviceToken, a dead token or the wrong
- * environment. stop: the topic or key is wrong, so no outcome can be trusted. failed: any other
- * answer. unanswered: a timeout or connection error.
+ * unregistered: 410, the token is dead. bad: BadDeviceToken or DeviceTokenNotForTopic, a dead
+ * token, another app's token or the wrong environment. stop: TopicDisallowed or 403, the topic or
+ * key is wrong, so no outcome can be trusted. failed: any other answer. unanswered: a timeout or
+ * connection error.
  */
 export type Outcome = "sent" | "unregistered" | "bad" | "stop" | "failed" | "unanswered" | "skipped"
 
@@ -20,7 +21,7 @@ const ATTEMPTS = 3
 const BODY = JSON.stringify({ aps: { "content-available": 1 } })
 
 /**
- * Proxy for the provider token. `iat` is rounded down to a 40-minute boundary, so every run in a
+ * Signs the APNs provider token. `iat` is rounded down to a 40-minute boundary, so every run in a
  * window sends the same claims with nothing stored: APNs refuses a token older than 60 minutes or
  * renewed more often than every 20.
  */
@@ -120,14 +121,12 @@ export function createApnsClient(config: {
           if (!answer) return "unanswered"
           if (answer.status === 200) return "sent"
           if (answer.status === 410) return "unregistered"
-          if (answer.reason === "BadDeviceToken") return "bad"
-          if (
-            answer.status === 403 ||
-            answer.reason === "DeviceTokenNotForTopic" ||
-            answer.reason === "TopicDisallowed"
-          ) {
-            return "stop"
+          // About one token, which the client chose: round.ts keeps these rows only when most of an
+          // environment's answers are bad.
+          if (answer.reason === "BadDeviceToken" || answer.reason === "DeviceTokenNotForTopic") {
+            return "bad"
           }
+          if (answer.status === 403 || answer.reason === "TopicDisallowed") return "stop"
           const backOff = 500 * 2 ** attempt
           const retry = answer.status === 429 || answer.status >= 500
           if (!retry || attempt === ATTEMPTS || Date.now() + backOff >= deadline) return "failed"

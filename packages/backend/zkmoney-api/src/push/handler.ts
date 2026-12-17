@@ -12,8 +12,11 @@ function required(name: string): string {
 
 /** The environment's host and key, or nothing when the tier sets no key for it. */
 function environment(name: "SANDBOX" | "PRODUCTION", host: string) {
+  // The .p8 PEM, base64-encoded so it fits one line of secret seeding.
   const key = process.env[`APNS_${name}_KEY`]
-  return key ? { host, key, keyId: required(`APNS_${name}_KEY_ID`) } : undefined
+  return key
+    ? { host, key: Buffer.from(key, "base64").toString(), keyId: required(`APNS_${name}_KEY_ID`) }
+    : undefined
 }
 
 export async function handler(): Promise<void> {
@@ -21,6 +24,8 @@ export async function handler(): Promise<void> {
     await loadSecretsIntoEnv({
       environment: process.env.OBSIDION_TIER as SecretsEnvironment,
       service: "push-sender",
+      // A warm Lambda must pick up a rotated key or password.
+      override: true,
     })
   }
   const everyMinutes = Number(required("PUSH_EVERY_MINUTES"))

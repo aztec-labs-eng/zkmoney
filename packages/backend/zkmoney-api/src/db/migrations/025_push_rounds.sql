@@ -12,7 +12,7 @@ BEGIN
     EXECUTE 'GRANT SELECT (token, revision, environment), DELETE ON push_devices TO push_sender';
     EXECUTE 'GRANT SELECT, UPDATE ON push_rounds TO push_sender';
   ELSE
-    RAISE WARNING 'push_sender role absent; push tables created without its grants. Create it as master, then re-run.';
+    RAISE WARNING 'push_sender role absent; push tables created without its grants. Run iac/scripts/rds-bootstrap.sh, then redeploy this commit so the migrations run again.';
   END IF;
 END
 $$;
