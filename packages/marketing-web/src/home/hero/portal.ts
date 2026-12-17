@@ -292,11 +292,13 @@ export async function startPortal(
     const damp = Math.exp(-1.3 * dt)
     const drag = Math.exp(-0.12 * dt)
     for (let i = 0; i < GMAX; i++) {
+      // Age before the death check: a glyph past its life would make the fade below NaN, which
+      // some GPUs draw as a white square.
+      gAge[i] += dt
       if (gAge[i] >= gLife[i]) {
         gAlpha[i] = 0
         continue
       }
-      gAge[i] += dt
       const k = i * 3
       gVel[k] += 0.18 * dt
       gVel[k] *= drag
