@@ -16,9 +16,9 @@ navigation's 44px field with a `--border-field` edge, in `SideNav`'s `search` sl
 where it is a capsule (Paper 01M90XKNP5ZJ91DYCJ72SGT4T8 b9EG), and in `TopBar`'s `leading` slot on a
 phone, with 12px corners.
 
-While it is typed in, it draws the shared text-field focus, a 1px `--shadow-field-focus` ring in the
-indigo accent (#5762EA), the same as `TextField` and every other input. The ring is also the
-keyboard focus indicator.
+While it is typed in, it draws the shared text-field focus, `--shadow-field-focus`: a 1px edge in the
+indigo accent (#5762EA) with a 3px halo of the accent at 14%, the same as `TextField` and every
+other input. It is also the keyboard focus indicator.
 
 `size="lg"` is the 56px capsule a page leads with, as Send's and Contacts': a `--surface-search`
 fill with no edge on the page, a 16px backdrop blur and 15px text. `trailing` takes what follows

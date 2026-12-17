@@ -196,7 +196,7 @@
 /* StepperField: a TextField whose box holds the figure in the display face and the two steps. */
 /* The ring marks the figure being typed: minus and plus leave the box without it. */
 .zkm-stepper .zkm-field__box:focus-within:not(:has(input:focus)) {
-  box-shadow: inset 0 0 0 1px var(--field-edge, transparent);
+  box-shadow: inset 0 0 0 1px var(--field-state-edge, var(--field-edge, transparent));
 }
 .zkm-stepper .zkm-field__box {
   height: auto;
