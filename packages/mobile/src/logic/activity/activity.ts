@@ -101,6 +101,7 @@ const TONES: Readonly<Record<string, BadgeTone>> = {
   "Refunded": "cancelled",
   "Pending": "pending",
   "Releasing": "pending",
+  "Bridging": "pending",
   "Moving to Savings": "pending",
   "Moving to Main Account": "pending",
   "Switching": "pending",
@@ -258,7 +259,14 @@ export function rowView(item: ActivityItem): RowView {
           avatar: { icon: "arrow-down-circle" },
         }
       case "withdrawal":
-        return { counterparty, amount, status: badge(item.label), avatar: { icon: "wallet" } }
+        return {
+          counterparty,
+          amount,
+          status: badge(item.label),
+          // A withdrawal waiting for recovery burned its funds already, so its figure stays whole.
+          ...(item.label === "Needs recovery" && { struck: false }),
+          avatar: { icon: "wallet" },
+        }
       case "savingsMove":
         return { counterparty, ...moveView(item, markOf(item, badge(item.label))) }
     }
