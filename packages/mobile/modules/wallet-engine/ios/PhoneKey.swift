@@ -14,6 +14,20 @@ final class PhoneKeyInvalidatedException: Exception, @unchecked Sendable {
   }
 }
 
+/// The slot holds no phone key, or the account the phone remembers lists none. The app's
+/// JavaScript reads it by its code.
+final class PhoneKeyMissingException: Exception, @unchecked Sendable {
+  override var code: String { "WalletEnginePhoneKeyMissing" }
+  override var reason: String { "This phone holds no phone key for the account." }
+}
+
+/// Face ID or Touch ID can't approve the phone key now: it is off for the app, or locked out until
+/// the passcode. No key was used. The app's JavaScript reads it by its code, as on Android.
+final class PhoneKeyUnavailableException: Exception, @unchecked Sendable {
+  override var code: String { "WalletEnginePhoneKeyCheck" }
+  override var reason: String { "Face ID or Touch ID can't approve the phone key now." }
+}
+
 /// The account's second key, made on this phone: a P-256 key in the Secure Enclave that signs as a
 /// passkey would. Only the faces or fingers set up when it was made approve it
 /// (`.biometryCurrentSet`), never the passcode. The account installs it as a backup passkey, with a
@@ -23,8 +37,8 @@ final class PhoneKeyInvalidatedException: Exception, @unchecked Sendable {
 /// Face ID or Touch ID state of the time, so the app reads the key's state without a sheet. All
 /// three are this phone's alone and open on no other phone. Each account has a key of its own, in
 /// its slot (`PhoneKeySlot`), and every call names the slot. The words of each sheet come from the
-/// app. `make` and `sign` run off the main thread, as Apple asks of Keychain calls, and so
-/// should every other call.
+/// app. `make`, `sign` and `open` run off the main thread, as Apple asks of Keychain calls, and
+/// so should every other call.
 enum PhoneKey {
   /// Whether a slot holds a phone key, and whether it still signs.
   enum State: String {
@@ -37,8 +51,8 @@ enum PhoneKey {
     case unavailable
   }
 
-  /// A key just made, as the page installs it: the credential id as base64url, the public key's x
-  /// and y and the secret as lowercase hex.
+  /// A key with its secret, as the page installs it or signs in with it: the credential id as
+  /// base64url, the public key's x and y and the secret as lowercase hex.
   struct Made {
     let credentialId: String
     let pubkey: String
@@ -163,6 +177,56 @@ enum PhoneKey {
     }
     return PhoneKeyAnswer.json(
       authenticatorData: authenticatorData, clientDataJSON: clientDataJSON, signature: signature)
+  }
+
+  /// The slot's phone key with its secret, as the page signs in with it, behind one Face ID or
+  /// Touch ID sheet with `reason` on it. Nil when the sheet was closed. Throws
+  /// `PhoneKeyMissingException` when the slot holds no key, `PhoneKeyInvalidatedException` when it
+  /// opens no more, and `PhoneKeyUnavailableException` while Face ID or Touch ID can't approve it.
+  static func open(_ slot: PhoneKeySlot, reason: String) async throws -> Made? {
+    try checkReady(slot)
+    guard let marker = marker(slot) else { throw PhoneKeyMissingException() }
+    let context = LAContext()
+    // No passcode button: Face ID or Touch ID alone.
+    context.localizedFallbackTitle = ""
+    do {
+      try await context.evaluatePolicy(
+        .deviceOwnerAuthenticationWithBiometrics, localizedReason: reason)
+    } catch {
+      if closed(error) { return nil }
+      try checkReady(slot)
+      throw error
+    }
+    // The check passed on `context`, which opens the secret without asking again.
+    context.interactionNotAllowed = true
+    var found: CFTypeRef?
+    let query = item(slot.secret).merging([
+      kSecReturnData as String: true,
+      kSecMatchLimit as String: kSecMatchLimitOne,
+      kSecUseAuthenticationContext as String: context,
+    ]) { $1 }
+    let status = SecItemCopyMatching(query as CFDictionary, &found)
+    guard status == errSecSuccess, let secret = found as? Data else {
+      try checkReady(slot)
+      // iOS makes the secret unreadable once the faces or fingers change.
+      if status == errSecItemNotFound || status == errSecAuthFailed {
+        throw PhoneKeyInvalidatedException()
+      }
+      throw failure(status == errSecSuccess ? errSecDecode : status)
+    }
+    guard secret.count == 32 else { throw failure(errSecDecode) }
+    return Made(
+      credentialId: marker.credentialId, pubkey: marker.pubkey, secret: PhoneKeyAnswer.hex(secret))
+  }
+
+  /// Throws unless the slot's key reads ready: its state's exception.
+  private static func checkReady(_ slot: PhoneKeySlot) throws {
+    switch state(slot) {
+    case .none: throw PhoneKeyMissingException()
+    case .invalidated: throw PhoneKeyInvalidatedException()
+    case .unavailable: throw PhoneKeyUnavailableException()
+    case .ready: break
+    }
   }
 
   /// Deletes the slot's key, secret and marker, and no other slot's. The marker goes last, so a key
