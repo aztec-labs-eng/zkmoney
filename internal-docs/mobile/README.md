@@ -259,6 +259,7 @@ A sign-up can add a backup passkey as its second key, in place of a phone key, a
 - **A refused or closed creation goes back to `choosing`.** The person picks again, or goes on with the passkey alone. A backup iOS refused for an unverified passkey domain goes back the same way, with no report id, and the app says to try again later. A passkey the web's rules refused stays where it was made, since the page can't delete it. A backup whose credential id is longer than a backup key carries is refused as the web refuses it.
 - **The app signs in and pays with a backup on a security key** as with a sign-up's passkey on one ([signing in](#signing-in)), on Android and from iOS 26.5 on. A sign-in that names no passkey offers the key. A remembered account's sign-in names the passkey that last signed in, so after a sign-up it asks for the sign-up's passkey, not the backup.
 - **The ready card rates both keys.** Once the backup is sealed, `signUpAction` answers its rating, as the sign-up's passkey is rated: its manager, whether it is a security key, and whether it lives on one device.
+- **The sign-up passkey reopens the new account.** L1 lists none of its keys until its @tag registers, so the page saves the account's key set as it opens it, and a sign-in tries that set as it tries a phone key.
 
 ## Proving
 
