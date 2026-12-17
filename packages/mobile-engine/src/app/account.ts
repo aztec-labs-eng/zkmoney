@@ -37,6 +37,7 @@ import { lookupPasskeyByTag } from "@obsidion/wallet-features/flows/onboarding/f
 import { claimTag } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { defineChain, parseUnits, type Address, type PublicClient } from "viem"
 import type { NativeSign } from "../platform/host"
+import type { SignUpPasskeys } from "../platform/mobilePlatform"
 import type { KeptAccount, PasskeyAssertion } from "../protocol"
 import { requestFromContact } from "@obsidion/wallet-features/flows/contacts/contactPay"
 import {
@@ -93,6 +94,8 @@ export interface WalletContext {
   xmtpEnv: WebXmtpEnv
   /** What each account's Session reads of the page. */
   page: MobilePage
+  /** Keeps what a sign-up's creation reported of its passkey, which the account's registration records. */
+  signUps: Pick<SignUpPasskeys, "keep">
 }
 
 /** The page's own primitives, which every reader and store here is built over. */
@@ -503,6 +506,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     drawTag: () => drawTag(ctx.page),
     /** The new account a sign-up's passkey makes: its PRF derives the master key, and it holds that one passkey. */
     async created(creation: PasskeyCreation): Promise<Omit<FoundAccount, "passkeys">> {
+      ctx.signUps.keep(creation)
       const tuple = await chain.oxideTuple.read()
       const msk = deriveMskFromPrfOutput(creation.prfOutput)
       const pubkeyHex = Buffer.from(creation.created.pubkey).toString("hex")
