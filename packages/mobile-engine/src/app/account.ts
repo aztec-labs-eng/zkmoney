@@ -146,6 +146,20 @@ const RECORD_GRACE_MS = 1_000
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
+/** Where the page keeps the key set of the new account at `address`, which its sign-up saved. */
+const savedKeySetKey = (address: string) => `keySet/${address.toLowerCase()}`
+
+/** A saved key set, or none when the record is missing or unreadable. */
+function savedKeySet(saved: string | undefined): string[][] {
+  if (!saved) return []
+  try {
+    const keys: unknown = JSON.parse(saved)
+    return Array.isArray(keys) && keys.every((key) => typeof key === "string") ? [keys] : []
+  } catch {
+    return []
+  }
+}
+
 const required = <K extends keyof OxideEnvTuple>(tuple: OxideEnvTuple, field: K) => {
   const value = tuple[field]
   if (!value) throw new WalletError("config.invalid", `the Oxide deployment names no ${field}`)
@@ -620,10 +634,14 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       const held = (await wallet.pxe.getRegisteredAccounts()).map((other) =>
         other.address.toString(),
       )
+      // A sign-in without the saved sets still finds every account L1 lists.
+      const saved =
+        (await bestEffort("unknown", ctx.page.database.getMany(held.map(savedKeySetKey)))) ?? []
       const found = await signIn(
         {
           ...(await signInChain(tuple, held)),
           phoneKeys: (msks) => phoneKeysFor(page.phoneKey, msks),
+          keySets: saved.flatMap(savedKeySet),
         },
         assertion,
       )
@@ -666,14 +684,20 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
           deriveAddress,
         ),
         name: () => undefined,
-        open: (tag) =>
-          open(
+        open: async (tag) => {
+          // L1 lists none of its keys until its @tag registers, so a sign-in reads them here.
+          if (second)
+            await ctx.page.database.write(async (w) =>
+              w.put(savedKeySetKey(address), JSON.stringify(passkeys)),
+            )
+          return open(
             tuple,
             { msk, pubkeyHex, passkeys, passkey: passkeyFacts(creation) },
             tag,
             creation.created.credentialId,
             second,
-          ),
+          )
+        },
       }
     },
     /** The account a sign-in kept: its key derives it again, and it opens without the chain. */

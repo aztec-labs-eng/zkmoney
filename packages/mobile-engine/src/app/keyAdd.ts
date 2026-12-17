@@ -59,7 +59,7 @@ import {
   type EntryInput,
   type KeysRead,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import { stageHome } from "../platform/mobilePlatform"
+import { stageAddNote, stageHome } from "../platform/mobilePlatform"
 
 /** `K` names the key a later add makes, which `create` makes. */
 export interface KeyAddDeps<K> {
@@ -77,6 +77,8 @@ export interface KeyAddDeps<K> {
   ): Promise<T>
   /** Opens the page again, which reads the add's records again, as the web's sheet reloads. */
   reload(): void
+  /** What the page notes outside the account while its add runs: its @tag, or its address. */
+  noteAs: string
 }
 
 /** What the app's taps do; each settles once its step ends, and a failure shows on the screen. */
@@ -228,7 +230,13 @@ const PASSKEY: BackupScreenInput["passkey"] = {
   providerName: () => undefined,
 }
 
-export function openKeyAdd<K>({ session, masterKey, create, reload }: KeyAddDeps<K>): KeyAdd<K> {
+export function openKeyAdd<K>({
+  session,
+  masterKey,
+  create,
+  reload,
+  noteAs,
+}: KeyAddDeps<K>): KeyAdd<K> {
   const held = memoryStore<Held>({ busy: false, cancelled: false })
   const change = (next: Partial<Held>) => held.set({ ...held.get(), ...next })
   // Read once the screen is, so an add the app never opens builds nothing.
@@ -385,6 +393,12 @@ export function openKeyAdd<K>({ session, masterKey, create, reload }: KeyAddDeps
     const { id } = session.namespace
     if (plan && id) await session.database.write(async (w) => stageHome(w, plan.address, id))
   }
+  /**
+   * Notes outside the account that its add runs, before the funding can go: after any reload, the
+   * welcome then holds Remove and another account's way in, which would delete the add's records.
+   * A note that fails to save stops the funding, and the person's retry saves it again.
+   */
+  const noteRuns = () => session.database.write(async (w) => stageAddNote(w, noteAs))
 
   // Each step's command, which the next step and a leave abort.
   let command: AbortController | undefined
@@ -464,6 +478,7 @@ export function openKeyAdd<K>({ session, masterKey, create, reload }: KeyAddDeps
     fund: () =>
       onRecord("fund", async (deps, record) => {
         await keepHome(record)
+        await noteRuns()
         return fundRotation(deps, record)
       }),
     move: async (retry) => {

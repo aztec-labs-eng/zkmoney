@@ -1,3 +1,4 @@
+import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import signupBackup from "@obsidion/wallet-features/onboarding/steps/SignupBackup/SignupBackup.copy"
 import type { UnlockMethod } from "../../logic/engineClient/engineClient"
 import type { PlaceCopy, ReadyCopy } from "../../logic/secondKey/secondKey"
@@ -62,6 +63,8 @@ export const copy = {
   notNow: "Not now",
   // Not in the table: the phone key didn't go on, and the sheet stays with Try again.
   failed: "Your second key wasn't added.",
+  /** After `failed`, for a backup passkey the app saved before the add failed: the web's line. */
+  leftover: panelCopy.leftoverPasskey,
   ready: {
     title: "Your account is ready",
     /** The Excellent sentence, by where the passkey lives. */

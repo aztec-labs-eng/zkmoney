@@ -267,7 +267,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 51, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 53, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -2283,6 +2283,7 @@ describe("engine sign-up", () => {
         const failed = (await pickManager(page)) as { ok: boolean; failure: object }
         expect(failed.ok).toBe(false)
         expect(failed.failure).not.toHaveProperty("refusal")
+        expect(failed.failure).toMatchObject({ passkeyWritten: true })
         expect(page.states.at(-1)?.signUp?.step).toBe("choosing")
         expect(await pickManager(page)).toMatchObject({ ok: true })
         expect(await signedUp).toMatchObject({ ok: true })
