@@ -6,7 +6,7 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { useCallback } from "react"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import { UNREAD, type NotificationEntry, type OperationRecord } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { localDay } from "@obsidion/wallet-features/dateLabels"
@@ -118,6 +118,7 @@ export type EntryOpener = (entry: NotificationEntry) => (() => void) | null
 /** The wallet's opener: every entry's detail is a route. */
 export function useRouteOpener(): EntryOpener {
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const session = useSession()
   const claims = useClaimSources(session, useContactDirectory().contacts)
   const units = useAssetUnits(session)
@@ -132,11 +133,17 @@ export function useRouteOpener(): EntryOpener {
               openMigrationDialog(route.migration === "residuals" ? "residuals" : undefined)
             if (route.activate) openTicketClaimReview(session)
             if (route.recheckLinks) sweep.recheck()
-            if (route.to) navigate(route.to, route.state ? { state: route.state } : undefined)
+            // An entry for the page already open swaps its history entry, so closing what it
+            // opened leaves no copy of the page to step back through.
+            if (route.to)
+              navigate(route.to, {
+                replace: route.to.split(/[?#]/)[0] === pathname,
+                state: route.state,
+              })
           }
         : null
     },
-    [navigate, sweep, session, claims, units, assets],
+    [navigate, pathname, sweep, session, claims, units, assets],
   )
 }
 

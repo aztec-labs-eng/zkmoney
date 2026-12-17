@@ -85,10 +85,9 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const parsed = parseAmount(amount)
   const toWallet = useToWallet()
   const fromChat = routerState?.from === "detail"
-  const toStatus = () =>
-    fromChat
-      ? navigate(`/contacts/${encodeURIComponent(idOrTag ?? "")}`, { replace: true })
-      : toWallet(true)
+  // The chat pushed this page, so a sent payment steps back to it rather than stacking a copy.
+  const toChat = useBack(`/contacts/${encodeURIComponent(idOrTag ?? "")}`)
+  const toStatus = () => (fromChat ? toChat() : toWallet(true))
   const flow = useScreenFlow({ amount, note, outcome, navigate, toStatus }, (latest) =>
     openContactPayFlow(
       contactPayFlowDeps(
