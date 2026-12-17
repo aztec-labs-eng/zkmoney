@@ -42,6 +42,7 @@ export function VaultDetails({
   const { savingsLine, device, page, vaultSwapTargets } = session
   const savings = useStore(savingsLine)
   const hidden = useStore(device, (s) => s.hideBalances)
+  const balance = useStore(session.balances.view)
   const now = useStore(page.wallClock)
   const timing = useSavingsMoveTiming(session)
   const vaultSwappable = useStore(vaultSwapTargets, (targets) =>
@@ -52,7 +53,7 @@ export function VaultDetails({
   )
   if (!row) return null
   const eta = timing && moveNowEta(timing, now)
-  const line = <HoldingLineRow row={row} hidden={hidden} />
+  const line = <HoldingLineRow row={row} hidden={hidden} sync={balance} />
   return (
     <Modal
       variant="bare"

@@ -9,6 +9,10 @@ what the vault has earned ("+$11.20 earned so far"); the default muted tone is f
 "No funds here yet". A long `subtitle` wraps onto a second line rather than being cut off, since it
 names who runs the vault. `badge` sits beside the title, as `ComingSoonPill size="sm" label="New"`.
 
+`valueBusy` is for a worth still being read, as in `MenuList`: the value shimmers like
+`BalanceHeroCard`'s busy amount (`zkm-glyph-shimmer`, `aria-busy`), and with no `value` yet a
+shimmering placeholder of the value's size stands in for it.
+
 The card is `--surface-card` with a `--border-panel` hairline, `--radius-16` and 24px padding.
 `onClick` makes it a button, as one that opens the vault's details; it takes the shared hover fill
 (see Hover).

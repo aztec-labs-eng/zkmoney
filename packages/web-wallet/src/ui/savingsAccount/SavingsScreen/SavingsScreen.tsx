@@ -31,7 +31,11 @@ import { MovedAccountLine } from "../../identity/MovedAccountLine/MovedAccountLi
 import { UpgradeBanner } from "../../migration/UpgradeIntro"
 import { useAccountTotals } from "../../portfolio/accountTotals"
 import { SAVINGS_CALCULATOR_PATH } from "../EarningsCalculatorScreen/EarningsCalculatorScreen"
-import { COIN, holdingFace } from "../../savings/HoldingLineRow/HoldingLineRow"
+import { COIN, holdingFace, holdingWorth } from "../../savings/HoldingLineRow/HoldingLineRow"
+import type {
+  FigureState,
+  FigureSync,
+} from "@obsidion/wallet-features/flows/portfolio/accountTotals"
 import { MoveFundsSheet } from "../../savings/MoveFundsSheet/MoveFundsSheet"
 import {
   moveInLine,
@@ -86,6 +90,7 @@ function SavingsHero({
   arriving,
   held,
   heldValue,
+  state,
   hidden,
   actions,
   children,
@@ -94,6 +99,8 @@ function SavingsHero({
   arriving: bigint
   held: boolean
   heldValue: bigint | undefined
+  /** How far the figure can be trusted, as Savings' total says. */
+  state: FigureState
   hidden: boolean
   actions: HomeQuickAction[]
   children: ReactNode
@@ -106,7 +113,7 @@ function SavingsHero({
     : estimate.value + arriving
   const figure = (() => {
     if (hidden) return { amount: HIDDEN_BALANCE }
-    if (value === undefined) return { amount: "" }
+    if (value === undefined || state === "unknown") return { amount: "" }
     if (!estimate.ticking || held) return splitCents(usdAtomicFloor(value))
     const { whole, ticking } = splitTicking(value, TICKING_DIGITS)
     const { amount, fraction } = splitCents(whole)
@@ -115,7 +122,8 @@ function SavingsHero({
   return (
     <BalanceHeroCard
       {...figure}
-      loading={!hidden && value === undefined}
+      loading={!hidden && state === "unknown"}
+      busy={!hidden && state === "provisional"}
       amountTestId="savings-balance"
       caption={copy.total}
       actions={actions}
@@ -129,21 +137,25 @@ function SavingsHero({
 function SavingsVaultCard({
   row,
   hidden,
+  sync,
   onOpen,
 }: {
   row: HoldingRowView<HoldingWords>
   hidden: boolean
+  sync: FigureSync
   onOpen: () => void
 }) {
   const face = holdingFace(row)
+  const worth = holdingWorth(row, hidden, sync, copy.unvalued)
   const empty = !row.held && (row.value ?? 0n) === 0n
-  const note = hidden
-    ? undefined
-    : empty
-    ? copy.empty
-    : row.earned !== undefined && row.earned > 0n
-    ? fmt(copy.earnedSoFar, { amount: usdAtomicFloor(row.earned) })
-    : undefined
+  const note =
+    hidden || worth.value === undefined
+      ? undefined
+      : empty
+      ? copy.empty
+      : row.earned !== undefined && row.earned > 0n
+      ? fmt(copy.earnedSoFar, { amount: usdAtomicFloor(row.earned) })
+      : undefined
   return (
     <VaultCard
       icon={<CoinIcon token={{ icon: face.icon }} size={COIN} />}
@@ -151,13 +163,8 @@ function SavingsVaultCard({
       badge={row.isNew ? <ComingSoonPill size="sm" label={copy.new} /> : undefined}
       subtitle={face.subtitle}
       rate={face.rate && <RatePill size="sm" label={face.rate} />}
-      value={
-        hidden
-          ? HIDDEN_BALANCE
-          : row.value === undefined
-          ? copy.unvalued
-          : usdAtomicFloor(row.value)
-      }
+      value={worth.value}
+      valueBusy={worth.busy}
       note={note}
       noteTone={empty ? "muted" : "positive"}
       ariaLabel={fmt(copy.openVault, { name: face.title })}
@@ -180,6 +187,7 @@ function Savings() {
   ).press
   const { database, device, page, vaultSwapTargets } = session
   const hidden = useStore(device, (s) => s.hideBalances)
+  const balance = useStore(session.balances.view)
   const savings = useSavings(session)
   const savingsOffered = useSavingsAvailable(session)
   const { feed } = useActivityHost()
@@ -239,7 +247,8 @@ function Savings() {
           savings={savings}
           arriving={feed.arriving.savings}
           held={totals.savingsHeld}
-          heldValue={totals.savings}
+          heldValue={totals.savings.value}
+          state={totals.savings.state}
           hidden={hidden}
           actions={actions}
         >
@@ -259,6 +268,7 @@ function Savings() {
                     key={row.id}
                     row={row}
                     hidden={hidden}
+                    sync={balance}
                     onOpen={() => setSheet({ vault: row.id })}
                   />
                 ))

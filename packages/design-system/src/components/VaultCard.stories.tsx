@@ -42,6 +42,16 @@ export const Empty: Story = {
   },
 }
 
+/** A worth that may still change: it shimmers and is marked busy. */
+export const Busy: Story = {
+  args: { valueBusy: true },
+}
+
+/** A worth not known yet: a shimmering placeholder stands in for it, with no note. */
+export const Unknown: Story = {
+  args: { value: undefined, valueBusy: true, note: undefined },
+}
+
 /** A long rate name at phone width wraps onto a second line rather than being cut off. */
 export const LongName: Story = {
   decorators: [

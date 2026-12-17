@@ -77,6 +77,10 @@
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
 }
+.zkm-vault-card__placeholder {
+  display: block;
+  width: 140px;
+}
 .zkm-vault-card__note {
   font-size: var(--font-size-14);
   font-weight: 500;

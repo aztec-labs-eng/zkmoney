@@ -89,9 +89,13 @@ function Wallet() {
   })
   const customEndpoints = customEndpointsLabel(page.config.endpoints)
 
-  const { shown, known, updating } = totals.main
-  const figure = hidden ? HIDDEN_BALANCE : shown === undefined ? "--" : usdAtomicFloor(shown)
-  const syncing = known && balance.syncing
+  const main = totals.main
+  const figure = hidden
+    ? HIDDEN_BALANCE
+    : main.value === undefined
+    ? ""
+    : usdAtomicFloor(main.value)
+  const { syncing } = balance
 
   if (claimPending)
     return (
@@ -161,8 +165,8 @@ function Wallet() {
         />
         <BalanceHero
           figure={figure}
-          loading={!hidden && !known}
-          busy={syncing || updating}
+          loading={!hidden && main.state === "unknown"}
+          busy={!hidden && main.state === "provisional"}
           amountTestId="wallet-balance"
           caption={copy.caption}
         >
