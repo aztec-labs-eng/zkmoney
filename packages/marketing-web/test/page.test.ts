@@ -61,6 +61,23 @@ describe("links", () => {
     for (const a of security) expect(a.getAttribute("href")).toBe("#passkeys")
   })
 
+  it("keeps exactly one CTA in the hero", () => {
+    const heroLinks = Array.from(document.querySelectorAll<HTMLAnchorElement>(".hero a[href]"))
+    expect(heroLinks.map((a) => a.getAttribute("href"))).toEqual([
+      "https://wallet.zk.money/?flow=create",
+    ])
+    expect(heroLinks[0]?.textContent).toContain("Create account")
+  })
+
+  it("moves the promises under the tag section lede", () => {
+    expect(document.querySelector(".hero .hero__promises")).toBeNull()
+    const promises = document.querySelector(".tags__copy .tags__promises")
+    expect(promises?.previousElementSibling?.classList.contains("tags__lede")).toBe(true)
+    expect(promises?.querySelectorAll("li")).toHaveLength(4)
+    expect(promises?.textContent).toContain("No seed phrase")
+    expect(promises?.textContent).toContain("Free payments")
+  })
+
   it("sends every create-account and sign-in call to action to its wallet flow", () => {
     const flows: Record<string, string> = {
       nav_wallet: "https://wallet.zk.money/?flow=create",
@@ -183,7 +200,6 @@ describe("search metadata", () => {
     )
     expect(general.length).toBe(4)
     for (const a of general) expect(a.getAttribute("href")).toBe("/waitlist/")
-    expect(document.querySelector('[data-cta="hero_card"]')?.getAttribute("href")).toBe("/card/")
   })
 
   it("builds FAQPage from every FAQ item", () => {

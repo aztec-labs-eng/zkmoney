@@ -1,4 +1,4 @@
-/* The hero: headline, calls to action, promises and the portal. */
+/* The hero: headline, one call to action, rotating subheading and the portal. */
 .hero {
   position: relative;
   margin-top: -72px;
@@ -48,30 +48,6 @@
   width: 100%;
   margin-inline: auto;
   padding-top: 8px;
-}
-
-.hero__promises {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 160px));
-  justify-content: center;
-  gap: 16px 8px;
-  padding-top: 8px;
-  color: var(--night-ink);
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 20px;
-  text-align: left;
-}
-
-.hero__promises li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.hero__promises svg {
-  flex-shrink: 0;
-  color: var(--night-muted);
 }
 
 .hero__stage {
@@ -192,34 +168,6 @@
     flex: 0 1 222px;
     height: 58px;
     padding-inline: 16px;
-  }
-
-  .hero__promises {
-    display: flex;
-    gap: 44px;
-    padding-top: 40px;
-    font-size: 15px;
-  }
-
-  .hero__promises li {
-    flex: 0 0 auto;
-    gap: 10px;
-  }
-
-  .hero__promises li:nth-child(1) {
-    width: 140px;
-  }
-
-  .hero__promises li:nth-child(2) {
-    width: 137px;
-  }
-
-  .hero__promises li:nth-child(3) {
-    width: 127px;
-  }
-
-  .hero__promises li:nth-child(4) {
-    width: 118px;
   }
 
   .hero__stage {

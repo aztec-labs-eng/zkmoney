@@ -185,6 +185,28 @@
     line-height: 1.056;
   }
 
+  .tags__promises {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 160px));
+    gap: 16px 8px;
+    color: var(--ink);
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 20px;
+    text-align: left;
+  }
+
+  .tags__promises li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .tags__promises svg {
+    flex-shrink: 0;
+    color: var(--muted);
+  }
+
   .tags__lede {
     max-width: 480px;
   }
