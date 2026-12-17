@@ -32,6 +32,7 @@ const FORWARDED_CTAS = new Set([
   "invest_wallet",
   "oxide_docs",
   "oxide_github",
+  "start_random_wallet",
   "start_tag_wallet",
   "start_past_tag",
   "welcome_back_verify",

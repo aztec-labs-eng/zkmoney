@@ -141,6 +141,10 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "marketing_cta_clicked",
   "marketing_film_opened",
   "marketing_section_viewed",
+  "marketing_waitlist_joined",
+  "marketing_tag_checked",
+  "marketing_tag_suggestion_tapped",
+  "marketing_tag_claim_clicked",
   // The docs site's identifier-free reading pings.
   "docs_page_viewed",
   "docs_page_depth",
@@ -381,6 +385,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   cached: BOOL,
   // node_identity_unverified: the L1 read that yielded no identity (sdk PortalIdentityCall).
   call: enumOf("eth_chainId", "ROLLUP_VERSION", "ROLLUP", "INBOX"),
+  // marketing_landing_view / marketing_waitlist_joined: the campaign that brought the visit.
+  campaign: enumOf("waitlist", "mobile-app", "card", "beta", "other"),
   // backup_step_failed / backup_cancelled: whether the attempt had taken the user's funding.
   charged: enumOf("nothing", "funding"),
   // marketing_cta_clicked: the link's place on the page and where it leads (marketing-web data-cta).
@@ -401,6 +407,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "oxide_github",
     "start_random_wallet",
     "start_tag_wallet",
+    "start_past_tag",
     "start_fees",
 
     "closing_wallet",
@@ -422,6 +429,14 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "footer_privacy_policy",
     "footer_terms",
     "github",
+    "waitlist_home",
+    "waitlist_wallet",
+    "waitlist_general",
+    "waitlist_mobile_app",
+    "waitlist_card",
+    "waitlist_beta",
+    "waitlist_privacy_policy",
+    "waitlist_terms",
   ),
   // campaign_phone_help_answer: the one-tap answer to "What happened?".
   close_answer: enumOf("no_phone", "no_bluetooth", "windows_hello", "phone_failed", "other"),
@@ -617,6 +632,10 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // campaign_in_app_*, and campaign_landing_view / campaign_reserved with `via`: the platform and
   // app whose built-in browser showed the card.
   in_app: enumOf("ios_x", "ios_other", "android_x", "android_other"),
+  // marketing_waitlist_joined: the interests the signup named, or the one its campaign page implies.
+  interest_app: BOOL,
+  interest_beta: BOOL,
+  interest_card: BOOL,
   // send_submitted: the send left the device but its receipt was not back when the sheet closed.
   in_flight: BOOL,
   kernel_witgen_ms: INT,
@@ -662,6 +681,10 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // profile_rollup_skew: the portal's rollup version.
   l1_version: INT,
   l1_wait_ms: INT,
+  // marketing_tag_suggestion_tapped: which of the picker's suggestions, left to right.
+  position: enumOf("1", "2", "3"),
+  // marketing_waitlist_joined: the list the page joins, as POST /v1/waitlist names it.
+  list: enumOf("general", "app", "card", "beta"),
   // backup_add_checked: on a ready add, the open paylinks it takes back.
   links: enumOf("0", "1", "2+"),
   // withdraw_opened: the withdraw screen opened (`picker` only when it shows on its own).
@@ -706,7 +729,15 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   ),
   // campaign_landing_view: the plain landing vs the invite-redirect arrival. marketing_landing_view:
   // `welcome_back` on the past-user offer's page; the landing page sends none.
-  page: enumOf("landing", "invite", "welcome_back"),
+  page: enumOf(
+    "landing",
+    "invite",
+    "welcome_back",
+    "waitlist",
+    "mobile_app",
+    "card",
+    "beta",
+  ),
   // campaign_wallet_handoff with transport=plain: why the link carries no sealed material.
   plain_reason: enumOf(
     "sign_in",
@@ -797,6 +828,28 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "recovery",
     "failed",
     "unreadable",
+  ),
+  // marketing_landing_view: the referring site, mapped by marketing-web from the referrer's host to
+  // one of these names; any other site is `other`, and zk.money's own hosts or no referrer send none.
+  referrer: enumOf(
+    "google",
+    "bing",
+    "duckduckgo",
+    "brave",
+    "yahoo",
+    "x",
+    "reddit",
+    "telegram",
+    "discord",
+    "youtube",
+    "linkedin",
+    "facebook",
+    "instagram",
+    "github",
+    "hacker-news",
+    "farcaster",
+    "aztec",
+    "other",
   ),
   // marketing_section_viewed: the page section seen (marketing-web data-section).
   section: enumOf(
@@ -919,6 +972,9 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "finish",
   ),
   sync_ms: INT,
+  // marketing_tag_checked / marketing_tag_claim_clicked: what the picker's check said. `unknown` is
+  // an answer the page could not read. Never the tag.
+  tag_result: enumOf("available", "taken", "invalid", "unknown"),
   // paylink_visitor_chose: whether the network offered to pay the visitor's registration.
   ticket: BOOL,
   time_to_claim: enumOf("<1h", "<1d", "<1w", ">=1w", "out_of_order"),

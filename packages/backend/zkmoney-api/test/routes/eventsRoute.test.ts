@@ -411,6 +411,97 @@ describe("POST /events", () => {
         },
       ])
 
+      // The tag picker and waitlist forwards keep their closed props. Neither the tag nor free text
+      // crosses the boundary.
+      capture.mockClear()
+      await post2({
+        event: "marketing_landing_view",
+        platform: "marketing-web",
+        app_version: "1",
+        props: {
+          page: "waitlist",
+          source: "email",
+          campaign: "waitlist",
+          referrer: "google",
+          tag: "alice-secret-tag",
+        },
+      })
+      await post2({
+        event: "marketing_tag_checked",
+        platform: "marketing-web",
+        app_version: "1",
+        props: { tag_result: "available", tag: "alice-secret-tag" },
+      })
+      await post2({
+        event: "marketing_tag_suggestion_tapped",
+        platform: "marketing-web",
+        app_version: "1",
+        props: { position: "2" },
+      })
+      await post2({
+        event: "marketing_tag_claim_clicked",
+        platform: "marketing-web",
+        app_version: "1",
+        props: { tag_result: "unknown" },
+      })
+      await post2({
+        event: "marketing_waitlist_joined",
+        platform: "marketing-web",
+        app_version: "1",
+        props: {
+          list: "general",
+          page: "waitlist",
+          source: "email",
+          campaign: "waitlist",
+          interest_app: true,
+          interest_card: false,
+          interest_beta: true,
+          suggestion: "secret free text",
+        },
+      })
+      expect(capture.mock.calls.map((c) => c[0])).toEqual([
+        {
+          event: "marketing_landing_view",
+          distinctId: "anonymous",
+          properties: {
+            page: "waitlist",
+            source: "email",
+            campaign: "waitlist",
+            referrer: "google",
+            ...envelope,
+          },
+        },
+        {
+          event: "marketing_tag_checked",
+          distinctId: "anonymous",
+          properties: { tag_result: "available", ...envelope },
+        },
+        {
+          event: "marketing_tag_suggestion_tapped",
+          distinctId: "anonymous",
+          properties: { position: "2", ...envelope },
+        },
+        {
+          event: "marketing_tag_claim_clicked",
+          distinctId: "anonymous",
+          properties: { tag_result: "unknown", ...envelope },
+        },
+        {
+          event: "marketing_waitlist_joined",
+          distinctId: "anonymous",
+          properties: {
+            list: "general",
+            page: "waitlist",
+            source: "email",
+            campaign: "waitlist",
+            interest_app: true,
+            interest_card: false,
+            interest_beta: true,
+            ...envelope,
+          },
+        },
+      ])
+
       // The docs site's pings: identifier-free, closed props. A search's words and a page off the
       // list stay in Postgres.
       capture.mockClear()
