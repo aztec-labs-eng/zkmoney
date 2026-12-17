@@ -19,6 +19,7 @@ import {
   type L1Wallet,
   type PlatformErrors,
   type WalletPlatform,
+  until,
 } from "@obsidion/front-core/headless"
 import { bridgeCharged, isUnreachable } from "./bridgeChains"
 import { isFundingRefusal, runFundingPreflight, UNKNOWN_CAPACITY } from "./fundingPreflight"
@@ -47,7 +48,8 @@ export interface BridgeInDeps {
   reader: (chainId: number) => OriginReader
   /** The deposit fee of the row for `token`, read now, decimal in its token. */
   depositFee: (token: string) => Promise<string>
-  bridgeIns: Pick<BridgeIns, "start" | "markSent" | "apply">
+  /** Its `list` shows the hash the tracker finds by nonce when the wallet never returns one. */
+  bridgeIns: Pick<BridgeIns, "start" | "markSent" | "apply" | "list">
   contacts?: SavedWallets | null
   /** Wakes the tracker that follows the sent bridge-in. */
   track: () => void
@@ -57,7 +59,7 @@ export interface BridgeInDeps {
 }
 
 export interface BridgeInInputs {
-  /** The bridge call's hash, once the wallet returns it. */
+  /** The bridge call's hash, once the wallet returns it or the tracker finds it by nonce. */
   onSent: (originTxHash: Hex) => void
 }
 
@@ -292,13 +294,25 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
             ...(send.pays && { pays: send.pays }),
           })
         ).id
-        const hash = await walletClient.sendTransaction({
+        const signed = walletClient.sendTransaction({
           account,
           chain,
           to: call.to,
           data: call.data,
           value: call.value,
         })
+        // Some wallets broadcast and never answer. The tracker then finds the call by its nonce
+        // and saves its hash on the record: whichever comes first is the call's hash.
+        const id = started
+        const answered = new AbortController()
+        const found = until(
+          bridgeIns.list,
+          ({ records }) => records.find((r) => r.id === id)?.originTxHash,
+          answered.signal,
+        )
+        const hash = await Promise.race([signed, found.then((h) => h ?? signed)]).finally(() =>
+          answered.abort(),
+        )
         bridged = hash
         await track(started, account, hash, send)
       } catch (e) {

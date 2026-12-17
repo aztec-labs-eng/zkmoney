@@ -6,17 +6,22 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
+import { createPace } from "@obsidion/core/cadence"
 import {
   admitDeposit,
+  bridgeInTracker,
   createBridgeIns,
   createContacts,
   memoryBackend,
   memoryStore,
   NOMINAL_USD_VALUATION,
   openDatabase,
+  startRuntime,
   type BridgeInQuote,
   type BridgeInQuoteRequest,
   type BridgeIns,
+  type OriginChain,
+  type Runtime,
 } from "@obsidion/front-core"
 import {
   openBridgeInFlow,
@@ -43,6 +48,7 @@ const L1_USDC = `0x${"c1".repeat(20)}` as Address
 const SPOKE_POOL = `0x${"b5".repeat(20)}` as Address
 const APPROVE = `0x${"01".repeat(32)}` as Hex
 const DEPOSIT = `0x${"02".repeat(32)}` as Hex
+const NONCE = 7
 
 /** Across's shape: 0.5 USDC of fee, the rest lands as USDC. */
 const priced = async (request: BridgeInQuoteRequest): Promise<BridgeInQuote> => {
@@ -95,12 +101,14 @@ let provider: ReturnType<typeof vi.fn<(r: BridgeInQuoteRequest) => Promise<Bridg
 let sent: { to: string; data: string }[]
 let approval: "success" | "reverted"
 let waited: string[]
-let sendError: unknown
+/** What the wallet answers for the bridge call in place of its hash, when set. */
+let bridgeAnswer: Promise<Hex> | undefined
+const runtimes: Runtime[] = []
 
 function world({ markSent }: { markSent?: BridgeIns["markSent"] } = {}) {
   const db = openDatabase(memoryBackend())
   const store = createBridgeIns({ db })
-  const bridgeIns = { ...store, markSent: markSent ?? store.markSent }
+  const bridgeIns = { ...store, markSent: vi.fn(markSent ?? store.markSent) }
   const contacts = createContacts({ db, now: () => 1 })
   const view = memoryStore<L1WalletView>({
     account: ACCOUNT,
@@ -122,8 +130,8 @@ function world({ markSent }: { markSent?: BridgeIns["markSent"] } = {}) {
     chain: { id: 8453 } as never,
     walletClient: {
       sendTransaction: async (tx: { to: string; data: string }) => {
-        if (sendError && sent.length > 0) throw sendError
         sent.push(tx)
+        if (sent.length > 1 && bridgeAnswer) return bridgeAnswer
         return sent.length === 1 ? APPROVE : DEPOSIT
       },
     } as never,
@@ -139,7 +147,7 @@ function world({ markSent }: { markSent?: BridgeIns["markSent"] } = {}) {
           waited.push(hash)
           return { status: approval }
         }) as never,
-        getTransactionCount: (async () => 7) as never,
+        getTransactionCount: (async () => NONCE) as never,
       }),
       bridgeIns,
       contacts,
@@ -153,7 +161,36 @@ function world({ markSent }: { markSent?: BridgeIns["markSent"] } = {}) {
   const sheet = new AbortController()
   flow.start(sheet.signal)
   const saved = async () => (await store.all())[0]
-  return { flow, store, contacts, view, report, onSent, track, saved, clients }
+  return { flow, store, bridgeIns, contacts, view, report, onSent, track, saved, clients }
+}
+
+/** The origin chain: every nonce below `NONCE` mined in block 0, and `mine` fills it in block 1. */
+function originChain() {
+  let mined: { hash: Hex; to: Address; input: Hex } | undefined
+  const origin: OriginChain = {
+    receipt: async () => undefined,
+    nonce: async () => undefined,
+    head: async () => ({ number: mined ? 1n : 0n, time: 0 }),
+    minedCount: async (_, __, block) => (mined && block !== 0n ? NONCE + 1 : NONCE),
+    minedIn: async (_, block, __, nonce) => (block === 1n && nonce === NONCE ? mined : undefined),
+    token: async () => ({ symbol: "USDC", decimals: 6 }),
+  }
+  return { origin, mine: (hash: Hex) => (mined = { hash, to: SPOKE_POOL, input: "0xb0" }) }
+}
+
+/** The session's bridge-in tracker over `store` and `origin`; the call wakes one pass. */
+function tracker(store: BridgeIns, origin: OriginChain) {
+  const tracked = bridgeInTracker({ store, provider: () => undefined, origin, now: () => 2_000 })
+  const runtime = startRuntime([tracked], {
+    db: openDatabase(memoryBackend()),
+    milestones: { after: async () => true, reached: () => false },
+    visible: memoryStore(true).readonly,
+    pace: createPace(),
+    now: () => Date.now(),
+    sinceLoad: () => performance.now(),
+  })
+  runtimes.push(runtime)
+  return () => runtime.wake(tracked)
 }
 
 type World = ReturnType<typeof world>
@@ -188,9 +225,12 @@ beforeEach(() => {
   sent = []
   approval = "success"
   waited = []
-  sendError = undefined
+  bridgeAnswer = undefined
 })
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  for (const runtime of runtimes.splice(0)) runtime.stop()
+  vi.restoreAllMocks()
+})
 
 describe("bridgeSize", () => {
   it("asks for no quote until the origin token's decimals are read", () => {
@@ -260,7 +300,8 @@ describe("bridging in", () => {
       call: { to: SPOKE_POOL, data: "0xb0" },
       nonceHint: 7,
     })
-    expect(w.onSent).toHaveBeenCalledWith(DEPOSIT)
+    expect(w.onSent).toHaveBeenCalledExactlyOnceWith(DEPOSIT)
+    expect(w.bridgeIns.markSent).toHaveBeenCalledOnce()
     expect(w.track).toHaveBeenCalledOnce()
     expect(w.flow.state.get()).toMatchObject({ step: "status", sending: false })
     // The origin wallet joins the saved wallets.
@@ -451,13 +492,42 @@ describe("bridging in", () => {
     expect(sent).toHaveLength(2)
   })
 
-  it("ends the signing record when the wallet refuses the bridge call", async () => {
-    sendError = { code: 4001, message: "User rejected the request." }
+  it("follows the bridge call by its nonce while the wallet that broadcast it gives no hash", async () => {
+    bridgeAnswer = new Promise<Hex>(() => {})
+    const chain = originChain()
     const w = world()
-    await reviewAndSend(w, request({ inputAmount: 20_000_000n }))
+    const wake = tracker(w.store, chain.origin)
+    const sending = reviewAndSend(w, request({ inputAmount: 20_000_000n }))
+    await vi.waitFor(async () => expect((await w.saved())?.status).toBe("signing"))
+    await wake()
+    expect(w.flow.state.get()).toMatchObject({ sending: true, step: "progress" })
+    chain.mine(DEPOSIT)
+    await wake()
+    await vi.waitFor(() => expect(w.flow.state.get()).toMatchObject({ step: "status" }))
+    await sending
+    const saved = (await w.saved())!
+    expect(saved).toMatchObject({ status: "pending", originTxHash: DEPOSIT, nonce: NONCE })
+    expect(w.flow.state.get()).toMatchObject({ sending: false, sent: saved.id })
+    expect(w.onSent).toHaveBeenCalledExactlyOnceWith(DEPOSIT)
+    expect(w.bridgeIns.markSent).toHaveBeenCalledExactlyOnceWith(saved.id, DEPOSIT)
+    expect(w.track).toHaveBeenCalledOnce()
+  })
+
+  it("ends the signing record when the wallet refuses the bridge call while the chain shows nothing", async () => {
+    let refuse!: (e: unknown) => void
+    bridgeAnswer = new Promise<Hex>((_, reject) => (refuse = reject))
+    const w = world()
+    const wake = tracker(w.store, originChain().origin)
+    const sending = reviewAndSend(w, request({ inputAmount: 20_000_000n }))
+    await vi.waitFor(async () => expect((await w.saved())?.status).toBe("signing"))
+    await wake()
+    refuse({ code: 4001, message: "User rejected the request." })
+    await sending
     await vi.waitFor(async () => expect((await w.saved())?.status).toBe("failed"))
+    expect(w.flow.state.get()).toMatchObject({ sending: false, step: "progress", sent: undefined })
+    expect(w.onSent).not.toHaveBeenCalled()
+    expect(w.bridgeIns.markSent).not.toHaveBeenCalled()
     expect(w.report).not.toHaveBeenCalled()
-    expect(w.flow.state.get()).toMatchObject({ sending: false, sentFrom: undefined })
   })
 
   it("sends a review back to the amount when the wallet switches account", () => {
