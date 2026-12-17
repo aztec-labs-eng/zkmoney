@@ -3,19 +3,17 @@ import type { AddressInfo } from "node:net"
 import type { Server } from "node:http"
 import express from "express"
 
-import { createWaitlistRouter, csvField, resolveExportKey } from "../../src/routes/waitlist.js"
+import { createWaitlistRouter } from "../../src/routes/waitlist.js"
 import type { Pool } from "../../src/db/pool.js"
 
 // Route-level coverage without a live Postgres: a stub pool captures the upsert.
 // test/routes/waitlist.pg.test.ts runs the upsert on a real database.
 const query = vi.fn(async (_sql: string, _params?: unknown[]) => ({ rows: [] as unknown[] }))
 const pool = { query } as unknown as Pool
-const EXPORT_KEY = "k".repeat(40)
 
 const app = express()
 app.use(express.json({ limit: "16kb", type: ["application/json", "text/plain"] }))
-app.use("/waitlist", createWaitlistRouter(pool, EXPORT_KEY))
-app.use("/closed", createWaitlistRouter(pool))
+app.use("/waitlist", createWaitlistRouter(pool))
 
 let server: Server
 let baseUrl: string
@@ -207,80 +205,5 @@ describe("POST /waitlist", () => {
   it("answers 503 when Postgres fails", async () => {
     query.mockRejectedValueOnce(new Error("connection refused"))
     expect((await post({ email: "ada@example.com" })).status).toBe(503)
-  })
-})
-
-describe("GET /waitlist/export.csv", () => {
-  const get = (path: string, password?: string) =>
-    fetch(`${baseUrl}${path}`, {
-      headers:
-        password === undefined
-          ? {}
-          : { authorization: `Basic ${Buffer.from(`maria:${password}`).toString("base64")}` },
-    })
-
-  it("asks a browser for the password and reads nothing without it", async () => {
-    for (const password of [undefined, "wrong"]) {
-      const res = await get("/waitlist/export.csv", password)
-      expect(res.status).toBe(401)
-      expect(res.headers.get("www-authenticate")).toContain("Basic")
-    }
-    expect(query).not.toHaveBeenCalled()
-  })
-
-  it("downloads every signup, newest first, as CSV", async () => {
-    query.mockResolvedValueOnce({
-      rows: [
-        {
-          created_at: new Date("2026-12-17T10:00:00Z"),
-          updated_at: new Date("2026-12-17T10:05:00Z"),
-          email: "ada@example.com",
-          lists: ["card", "general"],
-          interests: ["app", "card"],
-          phone_platform: "iphone",
-          card_region: "north-america",
-          source: "x-post",
-          utm_source: "x",
-          utm_medium: null,
-          utm_campaign: "card",
-          feature_suggestion: 'Say "hi", please',
-        },
-      ],
-    })
-    const res = await get("/waitlist/export.csv", EXPORT_KEY)
-    expect(res.status).toBe(200)
-    expect(res.headers.get("content-type")).toContain("text/csv")
-    expect(res.headers.get("content-disposition")).toMatch(
-      /attachment; filename="zk-money-waitlist-/,
-    )
-    expect(res.headers.get("cache-control")).toBe("no-store")
-    expect(query.mock.calls[0][0]).toContain("ORDER BY created_at DESC")
-    expect((await res.text()).split("\r\n")).toEqual([
-      "created_at,updated_at,email,lists,interests,phone_platform,card_region,source,utm_source,utm_medium,utm_campaign,feature_suggestion",
-      '2026-12-17T10:00:00.000Z,2026-12-17T10:05:00.000Z,ada@example.com,card general,app card,iphone,north-america,x-post,x,,card,"Say ""hi"", please"',
-      "",
-    ])
-  })
-
-  it("does not exist on a tier without an export key", async () => {
-    expect((await get("/closed/export.csv", EXPORT_KEY)).status).toBe(404)
-  })
-})
-
-describe("csvField", () => {
-  it.each(["=HYPERLINK(1)", "+1", "-1", "@SUM(A1)"])(
-    "keeps a spreadsheet from running %s as a formula",
-    (text) => {
-      expect(csvField(text)).toBe(`'${text}`)
-    },
-  )
-})
-
-describe("resolveExportKey", () => {
-  it("turns the export off without a key, with the seeding sentinel, or with a short key", () => {
-    for (const key of [undefined, "", "REPLACE", "short"]) {
-      expect(resolveExportKey({ WAITLIST_EXPORT_KEY: key })).toBeUndefined()
-    }
-    expect(resolveExportKey({ WAITLIST_EXPORT_KEY: EXPORT_KEY })).toBe(EXPORT_KEY)
   })
 })
