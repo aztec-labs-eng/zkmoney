@@ -107,7 +107,6 @@
   ); /* what a pointer lays over a clickable surface: .zkm-hover */
   --surface-empty: rgba(var(--ink-rgb), 0.02); /* an EmptyState box */
   --surface-empty-icon: rgba(var(--ink-rgb), 0.06); /* the disc behind an EmptyState glyph */
-  --surface-disc: rgba(var(--ink-rgb), 0.2); /* the disc behind a settings row's glyph */
   --surface-menu: var(
     --palette-neutral-800
   ); /* a dropdown menu or popover over the page, Paper p-Q-5 1F7C-5 */

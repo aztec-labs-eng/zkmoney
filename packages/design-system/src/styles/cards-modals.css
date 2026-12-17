@@ -2760,7 +2760,6 @@
 .zkm-menu-list--compact .zkm-menu-row__icon {
   width: 32px;
   height: 32px;
-  background: var(--surface-disc);
 }
 .zkm-menu-list--compact .zkm-menu-row__icon svg {
   width: 16px;

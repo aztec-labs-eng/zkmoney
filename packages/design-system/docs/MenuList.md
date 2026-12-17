@@ -39,7 +39,7 @@ under the subtitle, such as a "3 pending" `PillButton`. `external` swaps the che
 external-link mark, for a row that opens a page outside the wallet.
 
 `density="compact"` on the `MenuList` is the settings list: 64px rows, a 32px disc on
-`--surface-disc`, a 14px medium title that wraps rather than ending in an ellipsis, a 12px subtitle,
+`--surface-icon` like every row's glyph disc, a 14px medium title that wraps rather than ending in an ellipsis, a 12px subtitle,
 and a 14px value in the secondary color that ends in an ellipsis when it runs out of room.
 
 `tight` sets the gaps of the Activity page's entry cards: 14px from the icon to the labels and 12px
