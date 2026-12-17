@@ -589,11 +589,21 @@
   }
 
   .send__step {
-    border-bottom: 1px solid var(--send-rule);
+    position: relative;
   }
 
-  .send__step:last-child {
-    border-bottom: 0;
+  .send__step::after {
+    content: "";
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 30px;
+    height: 1px;
+    background: var(--send-rule);
+  }
+
+  .send__step:last-child::after {
+    content: none;
   }
 
   .send__stage {

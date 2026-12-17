@@ -67,17 +67,27 @@
 }
 
 .receive__body {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
   gap: 12px;
   min-width: 0;
   padding-block: 22px;
-  border-bottom: 1px solid var(--receive-rule);
 }
 
-.receive__use:last-child .receive__body {
-  border-bottom: 0;
+.receive__body::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 1px;
+  background: var(--receive-rule);
+}
+
+.receive__use:last-child .receive__body::after {
+  content: none;
 }
 
 .receive__head {
