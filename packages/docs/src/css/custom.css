@@ -71,31 +71,6 @@ html[data-theme="light"] {
   --search-local-hit-background: var(--surface-card);
 }
 
-/* Ambient canvas wash matching the web wallet shell: subtle violet/indigo/blue glow in dark mode,
-   and the wallet's pale lavender-sky wash in light mode. Full viewport height prevents any seam. */
-body {
-  position: relative;
-  background: var(--surface-dark);
-  isolation: isolate;
-}
-
-body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: -1;
-  background: radial-gradient(52% 38% at 14% 0%, rgba(160, 0, 255, 0.14), transparent 72%),
-    radial-gradient(48% 36% at 48% -4%, rgba(87, 98, 234, 0.12), transparent 72%),
-    radial-gradient(52% 40% at 86% 6%, rgba(0, 153, 255, 0.1), transparent 72%);
-}
-
-html[data-theme="light"] body::before {
-  background: radial-gradient(42% 34% at 8% 8%, rgba(240, 190, 255, 0.55), transparent 70%),
-    radial-gradient(38% 30% at 30% 0%, rgba(214, 196, 255, 0.45), transparent 70%),
-    radial-gradient(44% 36% at 82% 20%, rgba(170, 210, 255, 0.5), transparent 70%);
-}
-
 ::selection {
   background: rgba(160, 0, 255, 0.35);
   color: var(--text-primary);
