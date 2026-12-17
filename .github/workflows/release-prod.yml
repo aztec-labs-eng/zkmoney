@@ -1,7 +1,6 @@
-# Creates an immutable production release tag at the exact main commit the operator approved, or
-# for a relayer release of an older line, a commit on its release branch. The GitHub App token is
-# the only identity allowed to create release tags; the tag push starts the production deployment
-# or the relayer image release, and no branch moves as part of a release.
+# Creates an immutable production release tag at the exact main commit the operator approved.
+# The GitHub App token is the only identity allowed to create release tags; the tag push starts
+# the production deployment, and no branch moves as part of a release.
 
 name: Release Prod
 
@@ -12,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version (e.g. 1.2.0; Relayer: the relayer's own, e.g. 4.0.1 or 4.1.0-rc.1)"
+        description: "Version (e.g. 1.2.0)"
         required: true
         type: string
       release_type:

@@ -1,9 +1,8 @@
 # Publishes the public oxide-relayer image to Docker Hub on relayer/vX.Y.Z tag pushes, as Oxide did before oxide#1678
-# moved the relayer here. A Relayer run of Release Prod creates the tags. The relayer has its own version, separate
-# from the protocol labels. The "release-relayer" environment holds the Docker Hub credentials and MUST restrict its
-# deployments to relayer/v* tags; without that policy, a workflow on any branch can read the secrets. Login runs only
-# after all repository-controlled build code. The build job has a read-only token; only the release job, which runs no
-# repository code, can write.
+# moved the relayer here. The relayer has its own version, separate from the protocol labels. The "release-relayer"
+# environment holds the Docker Hub credentials and MUST restrict its deployments to relayer/v* tags; without that
+# policy, a workflow on any branch can read the secrets. Login runs only after all repository-controlled build code.
+# The build job has a read-only token; only the release job, which runs no repository code, can write.
 name: Release oxide-relayer image
 
 on:
@@ -14,7 +13,7 @@ permissions:
   contents: read
 
 # One release at a time, so two releases cannot move the floating tags in the wrong order. GitHub keeps only one
-# pending run in a group, so start one relayer release at a time; re-run a release that shows as cancelled.
+# pending run in a group, so push one relayer tag at a time; re-run a release that shows as cancelled.
 concurrency:
   group: release-relayer
   cancel-in-progress: false
