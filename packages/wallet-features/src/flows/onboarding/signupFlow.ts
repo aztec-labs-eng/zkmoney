@@ -2180,10 +2180,12 @@ export function openSignupFlow<P extends CreateTypes>(
           if (tag) signup.setTagDraft(tag)
           dispatch({ type: "picking", open: true })
         })
-      // A link to "Create Account" goes on to the drawn tag's passkey sheet, once.
+      // A link to "Create Account" goes on to the drawn tag's passkey sheet, once. A phone has no
+      // sheet before the browser's prompt, which needs the visitor's own tap, so it stays on Home.
       if (draftTag && !mock)
         void Promise.resolve().then(() => {
           if (signal.aborted || !session.page.preBoot.takePasskey()) return
+          if (platform.passkey.onPhone()) return
           if (!s().chosenTag) keepDrawnTag()
           createChosenAccount()
         })

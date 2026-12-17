@@ -229,6 +229,21 @@ describe("the signup's lifecycle", () => {
     expect(flow.state.get()).toMatchObject({ step: "create", chosenTag: "drawn" })
   })
 
+  it("leaves a phone on the drawn tag's Home a create link reaches, for the visitor's own tap", async () => {
+    const page = openTestSession().page
+    const take = vi.spyOn(page.preBoot, "takePasskey").mockReturnValueOnce(true)
+    const phone = vi.spyOn(page.platform.passkey, "onPhone").mockReturnValue(true)
+    onTestFinished(() => {
+      take.mockRestore()
+      phone.mockRestore()
+    })
+    const { flow, io } = await open(undefined, "drawn")
+    await flush()
+    expect(flow.state.get().step).not.toBe("create")
+    expect(io.makePasskey).not.toHaveBeenCalled()
+    expect(take).toHaveBeenCalledTimes(1)
+  })
+
   it("holds the endpoints while a draw runs, and lets go when it lands or is cancelled", async () => {
     let drawn!: (v: { tag: string; grantToken: string }) => void
     const { flow, navigate } = await open(
