@@ -96,6 +96,13 @@ describe("waitlist upsert", () => {
     expect(second.updated_at.getTime()).toBeGreaterThanOrEqual(first.updated_at.getTime())
   })
 
+  it("files a row from a server that names no list under the app", async () => {
+    await pool.query("INSERT INTO waitlist_signups (email, source) VALUES ($1, 'direct')", [
+      "ada@example.com",
+    ])
+    expect(await row()).toMatchObject({ lists: ["app"], interests: ["app"] })
+  })
+
   it("refuses a suggestion over 280 characters in the table too", async () => {
     await expect(
       pool.query(
