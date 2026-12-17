@@ -1,4 +1,4 @@
-import { movementHold } from "./movementHold"
+import { movementHold } from "../shared/movementHold"
 
 export const INDIGO = "#5762ea"
 

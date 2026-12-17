@@ -1,5 +1,5 @@
-import { mountClosing } from "./home/closing"
-import { mountHero } from "./home/hero"
+import { mountClosing } from "./home/closing/closing"
+import { mountHero } from "./home/hero/hero"
 import { SECTION_MOUNTS } from "./home/sections"
 import { mountMetrics } from "./metrics"
 

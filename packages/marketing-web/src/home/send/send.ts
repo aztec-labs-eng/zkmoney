@@ -1,4 +1,4 @@
-import { mountAutoTabs } from "./autoTabs"
+import { mountAutoTabs } from "../shared/autoTabs"
 import { send } from "./send.copy"
 
 const PRESS = "send__pressable"

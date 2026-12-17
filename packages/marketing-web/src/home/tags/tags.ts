@@ -1,4 +1,4 @@
-import { movementHold } from "./movementHold"
+import { movementHold } from "../shared/movementHold"
 /** Plays the chat on a loop while it is on screen: typing dots, the messages, the request, a tap on
  * its button, the reply and the receipt, then it clears and starts again. Hover or keyboard focus
  * pauses it, and using the Pay button stops it for good. Without the script, or with reduced

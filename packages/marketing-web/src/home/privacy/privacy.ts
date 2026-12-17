@@ -1,5 +1,5 @@
-import { movementHold } from "./movementHold"
-import { INDIGO, easeInOut, makeFx, type Fx } from "./overview"
+import { movementHold } from "../shared/movementHold"
+import { INDIGO, easeInOut, makeFx, type Fx } from "../overview/overview"
 
 type View = "you" | "chain"
 

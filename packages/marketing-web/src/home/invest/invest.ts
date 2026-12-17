@@ -1,4 +1,4 @@
-import { movementHold } from "./movementHold"
+import { movementHold } from "../shared/movementHold"
 import { invest } from "./invest.copy"
 
 const LOOP = 6600

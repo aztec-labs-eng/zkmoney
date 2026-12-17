@@ -2,7 +2,7 @@
 
 The zk.money marketing site, meant for the apex host **zk.money**. One static page and four waitlist pages, built from the Paper file "Marketing Website": the hero with its dollar portal, tags, Invest, paylinks, Savings, receiving, private by default, the two ways to start, adding money from other networks, passkeys, Oxide, the FAQ, a closing call to action and the footer. Each section has a desktop and a phone layout. Account calls to action leave for the web wallet at `wallet.zk.money`, early-access ones for the waitlist pages; everything that needs more words links to the product docs at `docs.zk.money`.
 
-Plain HTML and CSS with progressive enhancement. `src/main.ts` runs the analytics pings, the phone menu, reveal-on-scroll and the darker nav on scroll, then mounts each section's script from `src/home/sections.ts`. Each section keeps its styles, copy and script together in `src/home/<section>.{css,copy.ts,ts}`, and `src/home/base.css` holds what they share. The page reads and links with JavaScript off, and every animation stops under `prefers-reduced-motion`. Tokens, radii and the Sen font mirror `@obsidion/web-ds`, copied rather than imported so this site needs no workspace build before `pnpm dev`.
+Plain HTML and CSS with progressive enhancement. `src/main.ts` runs the analytics pings, the phone menu, reveal-on-scroll and the darker nav on scroll, then mounts each section's script from `src/home/sections.ts`. Each section keeps its styles, copy and script together in `src/home/<section>/<section>.{css,copy.ts,ts}`, beside any module only it uses. `src/home/shared/` holds what several sections use: `base.css`, the nav's styles, and the tab and motion helpers. The page reads and links with JavaScript off, and every animation stops under `prefers-reduced-motion`. Tokens, radii and the Sen font mirror `@obsidion/web-ds`, copied rather than imported so this site needs no workspace build before `pnpm dev`.
 
 ```shell
 pnpm dev        # Vite dev server
@@ -19,14 +19,14 @@ pnpm typecheck  # tsc --noEmit
 
 ## Assets
 
-- The hero portal (`src/home/portal.ts`) is a three.js scene: extruded Sen dollar signs fly into a quiet light seam and leave as plain numerals, without a bloom or sparkle stage. There is no flash when a dollar crosses. `src/home/hero.ts` loads it after the page's `load` event, so it never delays the first paint. Without WebGL2, or with reduced motion, the hero shows a still drawn in CSS instead.
+- The hero portal (`src/home/hero/portal.ts`) is a three.js scene: extruded Sen dollar signs fly into a quiet light seam and leave as plain numerals, without a bloom or sparkle stage. There is no flash when a dollar crosses. `src/home/hero/hero.ts` loads it after the page's `load` event, so it never delays the first paint. Without WebGL2, or with reduced motion, the hero shows a still drawn in CSS instead.
 - `public/home/*.webp` are the 3D renders and the app screen exported from the Paper file.
 - `public/fonts/Sen-VariableFont.ttf` is the brand font from `packages/design-system/fonts`.
 - `public/favicon.png` and `public/og.png` are the wallet's own.
 
 ## Copy sources
 
-Every word on the page except the zk.money wordmark lives in `src/copy.ts`, which gathers each section's `src/home/<section>.copy.ts`. `index.html` names each one as `{{path}}`, and a Vite plugin fills them in at build time, so the built page still reads without JavaScript.
+Every word on the page except the zk.money wordmark lives in `src/copy.ts`, which gathers each section's `src/home/<section>/<section>.copy.ts`. `index.html` names each one as `{{path}}`, and a Vite plugin fills them in at build time, so the built page still reads without JavaScript.
 
 Claims on the page are restricted to what the product docs in `packages/docs/content` state: self-custody, the privacy boundary at the Ethereum edge, the passkey providers and the no-recovery rule, the Savings rate being variable, the launch per-transaction limit, and the deposit and withdrawal assets. Keep it that way: a feature that only exists behind a flag or on one network does not belong here until the docs describe it.
 

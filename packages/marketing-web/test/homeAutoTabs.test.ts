@@ -4,8 +4,8 @@ import { fileURLToPath } from "node:url"
 import { JSDOM } from "jsdom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fillCopy } from "../src/fillCopy"
-import { mountReceive } from "../src/home/receive"
-import { mountSend } from "../src/home/send"
+import { mountReceive } from "../src/home/receive/receive"
+import { mountSend } from "../src/home/send/send"
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const html = fillCopy(readFileSync(join(root, "index.html"), "utf-8"))

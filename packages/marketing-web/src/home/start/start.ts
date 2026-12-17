@@ -6,7 +6,7 @@ import {
   type TagAvailability,
   type TagStatus,
 } from "./tagAvailability"
-import { ping } from "../metrics"
+import { ping } from "../../metrics"
 import { start } from "./start.copy"
 
 const DEBOUNCE_MS = 350

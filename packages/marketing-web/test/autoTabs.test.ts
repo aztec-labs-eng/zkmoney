@@ -1,6 +1,6 @@
 import { JSDOM } from "jsdom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { mountAutoTabs } from "../src/home/autoTabs"
+import { mountAutoTabs } from "../src/home/shared/autoTabs"
 
 function setup() {
   const dom = new JSDOM(

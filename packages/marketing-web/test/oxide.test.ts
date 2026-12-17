@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { JSDOM } from "jsdom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { mountOxide } from "../src/home/oxide"
+import { mountOxide } from "../src/home/oxide/oxide"
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const html = readFileSync(join(root, "index.html"), "utf-8")
@@ -94,7 +94,7 @@ describe("Oxide vault lock states", () => {
 
 describe("Oxide ring styles", () => {
   it("keeps green off every non-pass state", () => {
-    const css = readFileSync(join(root, "src/home/oxide.css"), "utf-8")
+    const css = readFileSync(join(root, "src/home/oxide/oxide.css"), "utf-8")
     expect(css).toMatch(/\.oxide__ring \{[^}]*opacity: 0/)
     expect(css).toMatch(/\.oxide__ring\[data-state="pass"\] \{[^}]*opacity: 1/)
     expect(css).toMatch(/\.oxide__ring\[data-state="wait"\] \{[^}]*stroke: url\(#oxide-accent\)/)

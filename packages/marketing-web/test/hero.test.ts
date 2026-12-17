@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
-const hero = readFileSync(join(root, "src/home/hero.css"), "utf-8")
+const hero = readFileSync(join(root, "src/home/hero/hero.css"), "utf-8")
 const desktop = hero.slice(hero.indexOf("@media (min-width: 900px)"))
 
 /** The canvas and portal are the page-wide visual; only the copy and controls sit in a column. */

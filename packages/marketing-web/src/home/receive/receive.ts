@@ -1,6 +1,6 @@
-import { mountAutoTabs } from "./autoTabs"
+import { mountAutoTabs } from "../shared/autoTabs"
 import { receive } from "./receive.copy"
-import { mountTabs } from "./tabs"
+import { mountTabs } from "../shared/tabs"
 
 type Part = {
   scene: HTMLElement

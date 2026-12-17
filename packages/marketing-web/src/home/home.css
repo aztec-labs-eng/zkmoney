@@ -1,16 +1,16 @@
-/* The homepage. Each section's styles live beside its copy, in src/home/<section>.css. */
-@import "./base.css";
-@import "./nav.css";
-@import "./hero.css";
-@import "./overview.css";
-@import "./privacy.css";
-@import "./tags.css";
-@import "./send.css";
-@import "./receive.css";
-@import "./savings.css";
-@import "./invest.css";
-@import "./passkeys.css";
-@import "./oxide.css";
-@import "./start.css";
-@import "./faq.css";
-@import "./closing.css";
+/* The homepage. Each section's styles live beside its copy, in src/home/<section>/<section>.css. */
+@import "./shared/base.css";
+@import "./shared/nav.css";
+@import "./hero/hero.css";
+@import "./overview/overview.css";
+@import "./privacy/privacy.css";
+@import "./tags/tags.css";
+@import "./send/send.css";
+@import "./receive/receive.css";
+@import "./savings/savings.css";
+@import "./invest/invest.css";
+@import "./passkeys/passkeys.css";
+@import "./oxide/oxide.css";
+@import "./start/start.css";
+@import "./faq/faq.css";
+@import "./closing/closing.css";

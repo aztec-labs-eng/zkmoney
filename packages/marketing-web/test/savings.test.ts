@@ -4,8 +4,8 @@ import { fileURLToPath } from "node:url"
 import { JSDOM } from "jsdom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { fillCopy } from "../src/fillCopy"
-import { apyPercent, balance, mountSavings } from "../src/home/savings"
-import { vaultYearlyRate, yearlyRate } from "../src/home/savingsRate"
+import { apyPercent, balance, mountSavings } from "../src/home/savings/savings"
+import { vaultYearlyRate, yearlyRate } from "../src/home/savings/savingsRate"
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const html = fillCopy(readFileSync(join(root, "index.html"), "utf-8"))

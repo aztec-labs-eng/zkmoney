@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url"
 import { JSDOM } from "jsdom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fillCopy } from "../src/fillCopy"
-import { mountStart } from "../src/home/start"
+import { mountStart } from "../src/home/start/start"
 import { ping } from "../src/metrics"
 
 vi.mock("../src/metrics", async (importOriginal) => {
@@ -17,7 +17,7 @@ import {
   tagSuggestions,
   validTag,
   type TagAvailability,
-} from "../src/home/tagAvailability"
+} from "../src/home/start/tagAvailability"
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const html = fillCopy(readFileSync(join(root, "index.html"), "utf-8"))

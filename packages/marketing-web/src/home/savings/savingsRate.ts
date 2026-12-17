@@ -2,7 +2,7 @@ import { fetchConfigProfile, resolveVersion } from "@obsidion/config-client"
 import type { Network } from "@obsidion/core/constants"
 import { loadOxideManifestTuple } from "@obsidion/core/oxide"
 import { createPublicClient, erc20Abi, erc4626Abi, http, type PublicClient } from "viem"
-import { tierApex } from "../tier"
+import { tierApex } from "../../tier"
 
 /** A rate of `RATE_SCALE` is 100% a year. */
 export const RATE_SCALE = 10n ** 18n

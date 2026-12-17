@@ -1,6 +1,6 @@
 /* The waitlist pages: /waitlist/, /mobile-app/, /card/ and /beta/. Below 900px they follow the 390
    phone artboards, from 900px the 1440 desktop ones. */
-@import "../home/base.css";
+@import "../home/shared/base.css";
 
 [hidden] {
   display: none !important;
