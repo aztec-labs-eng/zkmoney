@@ -150,21 +150,21 @@
     display: none;
   }
 
-  /* The right-hand dollar sits farther back than the left one: about 80% of its width. The
-     right offset reserves room for the rotated image's full bleed inside the viewport. */
+  /* On screen the --left logo sits on the right, slightly farther away. It is about 80% of the
+     other logo's size and stays inside the content edge. */
   .closing__dollar--left {
     top: auto;
     bottom: 350px;
     left: auto;
     right: max(var(--gutter), calc(50% - 600px + 45px));
-    width: clamp(120px, 11.8vw, 170px);
+    width: clamp(96px, 9.44vw, 136px);
     transform: rotate(12deg);
   }
 
   .closing__dollar--right {
     top: 290px;
     left: max(var(--gutter), calc(50% - 560px));
-    width: clamp(96px, 9.44vw, 136px);
+    width: clamp(84px, 8.3vw, 120px);
     transform: rotate(-12deg);
   }
 }
