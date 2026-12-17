@@ -10,7 +10,7 @@ import {
 } from "@obsidion/front-core/headless"
 import { describe, expect, it, vi } from "vitest"
 import { keysRead, openKeyAdd, savedFor, tracked } from "../src/app/keyAdd"
-import { homeOf } from "../src/platform/mobilePlatform"
+import { addNote, homeOf } from "../src/platform/mobilePlatform"
 import { NONE, ONE_KEY, OWNER, ROOT, sessionOf } from "./support/keyAddSession"
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -71,10 +71,11 @@ describe("openKeyAdd", () => {
   const create = vi.fn()
   const reload = vi.fn()
   const masterKey = () => new Uint8Array(32)
+  const noteAs = "ada"
 
   it("shows the account's one key, and reads the add's conditions only once its cost opens", async () => {
     const { session } = sessionOf()
-    const add = openKeyAdd({ session, masterKey, create, reload })
+    const add = openKeyAdd({ session, masterKey, create, reload, noteAs })
     const screen = watch(add.screen)
     await settle()
     expect(screen.now()).toMatchObject({ id: "keys", count: 1, add: { kind: "none" } })
@@ -97,6 +98,7 @@ describe("openKeyAdd", () => {
       masterKey,
       create: () => Promise.reject(closed),
       reload,
+      noteAs,
     })
     const screen = watch(add.screen)
     await add.add("phoneKey")
@@ -120,6 +122,7 @@ describe("openKeyAdd", () => {
       masterKey,
       create: (key) => (made.push(key), Promise.reject(new Error("no key"))),
       reload,
+      noteAs,
     })
     await add.add("backupPasskey")
     expect(made).toEqual(["backupPasskey"])
@@ -127,7 +130,7 @@ describe("openKeyAdd", () => {
 
   it("reads again what the person retries: the keys, the conditions and paylinks, the records", () => {
     const { session, keys } = sessionOf()
-    const add = openKeyAdd({ session, masterKey, create, reload })
+    const add = openKeyAdd({ session, masterKey, create, reload, noteAs })
     add.retryRead("keys")
     expect(keys.refresh).toHaveBeenCalledOnce()
     add.retryRead("entry")
@@ -138,7 +141,7 @@ describe("openKeyAdd", () => {
     expect(reload).toHaveBeenCalledOnce()
   })
 
-  it("keeps the account's records for the key set's address before its funding goes", async () => {
+  it("keeps the account's records for the key set's address, and notes its add, before its funding goes", async () => {
     const database = openDatabase(memoryBackend())
     const keySet = "0x0b"
     const record = {
@@ -155,11 +158,13 @@ describe("openKeyAdd", () => {
       backupRotations: { view: memoryStore({ ...NONE, records: [record] }).readonly },
       backupRotation: { deps: () => ({ ready: async () => ({}) }) },
     })
-    const add = openKeyAdd({ session, masterKey, create, reload })
+    const add = openKeyAdd({ session, masterKey, create, reload, noteAs })
     expect(await homeOf(database, keySet)).toBe(keySet)
+    expect(await addNote(database)).toBeUndefined()
 
     await add.fund()
 
     expect(await homeOf(database, keySet)).toBe("0x0a")
+    expect(await addNote(database)).toBe(noteAs)
   })
 })

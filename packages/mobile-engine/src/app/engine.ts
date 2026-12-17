@@ -1224,6 +1224,7 @@ export function createEngine(deps: EngineDeps): Engine {
         void bestEffort("unknown", deps.keeper?.handOff(held.kept) ?? Promise.resolve()).then(() =>
           deps.reload(),
         ),
+      noteAs: held.tag ?? held.address,
     })
     keyAdds.set(held, add)
     return add
