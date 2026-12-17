@@ -41,6 +41,9 @@
   --palette-red-300: #f08c8c;
   --palette-red-600: #a93232;
   --palette-red-900: #45282a;
+  /* Aztec's brand ink and paper (aztec.network/brand), for its mark only. */
+  --palette-aztec-ink: #141900;
+  --palette-aztec-paper: #fff9f2;
 
   /* ---- Brand ---- */
   --purple-500: var(--palette-indigo-400); /* the brand gradient's start: glows and accents */
@@ -69,6 +72,7 @@
     --palette-neutral-700
   ); /* controls on a card: secondary buttons, the active tab */
   --surface-pink: var(--palette-red-900); /* destructive fills */
+  --surface-aztec-mark: var(--palette-aztec-ink); /* the disc behind Aztec's symbol */
   --surface-raised: var(--palette-neutral-800); /* fields, menus and chips over a sheet */
   --glass-secondary-tint: var(--surface-strong); /* the "secondary" capsule's fill */
   /* The pinned top bar's glass once the page slides under it, on a phone and a desktop alike, and
@@ -366,6 +370,7 @@
   --surface-faint: var(--palette-neutral-50);
   --surface-strong: var(--palette-neutral-100);
   --surface-pink: var(--palette-red-100);
+  --surface-aztec-mark: var(--palette-aztec-paper);
   --surface-raised: var(--palette-neutral-50);
   --surface-sheet-float: var(--palette-white);
   --surface-sheet-button: var(--palette-neutral-50);
