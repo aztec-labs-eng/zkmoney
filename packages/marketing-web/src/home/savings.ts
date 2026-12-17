@@ -1,21 +1,31 @@
 import { savings } from "./savings.copy"
 
 const YEARS = 10
-const RATE = Number.parseFloat(savings.rate) / 100
 
 const usd = (v: number) =>
   "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-/** The balance after `months` of monthly deposits, compounding monthly to the yearly rate. */
-export function balance(monthly: number, months: number) {
-  const r = Math.expm1(Math.log1p(RATE) / 12)
+const monthlyRate = (rate: bigint) => Math.expm1(Math.log1p(Number(rate) / 1e18) / 12)
+
+/** The balance after `months` of monthly deposits at the current yearly rate, compounded monthly. */
+export function balance(monthly: number, months: number, rate = 0n) {
+  if (rate <= 0n) return monthly * months
+  const r = monthlyRate(rate)
   const g = (1 + r) ** months
-  return r ? (monthly * (g - 1)) / r : monthly * months
+  return (monthly * (g - 1)) / r
 }
+
+/** Formats a `RATE_SCALE` yearly rate the way the wallet does: `5.5%`. */
+export function apyPercent(rate: bigint) {
+  const tenths = (rate + 10n ** 15n / 2n) / 10n ** 15n
+  return `${tenths / 10n}.${tenths % 10n}%`
+}
+
+type RateRead = typeof import("./savingsRate").readSavingsRate
 
 /** The total counts up over 700ms when it first scrolls into view and whenever the amount changes.
  * The bars grow in and follow the same numbers. */
-export function mountSavings(root: HTMLElement, reduceMotion: boolean) {
+export function mountSavings(root: HTMLElement, reduceMotion: boolean, rateRead?: RateRead) {
   const field = root.querySelector<HTMLElement>("[data-savings-field]")
   const input = root.querySelector<HTMLInputElement>("[data-savings-monthly]")
   const total = root.querySelector<HTMLElement>("[data-savings-total]")
@@ -25,6 +35,10 @@ export function mountSavings(root: HTMLElement, reduceMotion: boolean) {
   const announce = root.querySelector<HTMLElement>("[data-savings-announce]")
   const chart = root.querySelector<HTMLElement>("[data-savings-chart]")
   const yearsText = root.querySelector<HTMLElement>("[data-savings-years-text]")
+  const rateGroup = root.querySelector<HTMLElement>("[data-savings-rate-group]")
+  const rateValue = root.querySelector<HTMLElement>("[data-savings-rate]")
+  const growth = root.querySelector<HTMLElement>("[data-savings-growth]")
+  const earnKey = root.querySelector<HTMLElement>("[data-savings-earn-key]")
   const result = total?.parentElement
   if (
     !field ||
@@ -36,6 +50,10 @@ export function mountSavings(root: HTMLElement, reduceMotion: boolean) {
     !announce ||
     !chart ||
     !yearsText ||
+    !rateGroup ||
+    !rateValue ||
+    !growth ||
+    !earnKey ||
     !result
   )
     return
@@ -45,6 +63,7 @@ export function mountSavings(root: HTMLElement, reduceMotion: boolean) {
   const animate = !reduceMotion && "IntersectionObserver" in window
   const years = YEARS
   let monthly = Number(input.value) || 0
+  let rate: bigint | undefined
   let shown = 0
   let counting = 0
   let announcing = 0
@@ -63,7 +82,7 @@ export function mountSavings(root: HTMLElement, reduceMotion: boolean) {
     if (over > 1) total.style.setProperty("--fit", (1 / over).toFixed(3))
   }
 
-  const endBalance = () => balance(monthly, years * 12)
+  const endBalance = () => balance(monthly, years * 12, rate)
 
   const paintBars = () => {
     const months = years * 12
@@ -73,9 +92,12 @@ export function mountSavings(root: HTMLElement, reduceMotion: boolean) {
       const m = (months * (i + 1)) / bars.length
       const put = monthly * m
       bar.style.setProperty("--add", (put / scale).toFixed(4))
-      bar.style.setProperty("--earn", ((balance(monthly, m) - put) / scale).toFixed(4))
+      bar.style.setProperty(
+        "--earn",
+        (rate === undefined ? 0 : (balance(monthly, m, rate) - put) / scale).toFixed(4),
+      )
     })
-    earned.textContent = "+" + usd(end - monthly * months)
+    earned.textContent = "+" + usd(rate === undefined ? 0 : end - monthly * months)
     yearsText.textContent = `in ${years} ${savings.yearMany},`
   }
 
@@ -113,6 +135,24 @@ export function mountSavings(root: HTMLElement, reduceMotion: boolean) {
     }, 600)
   }
 
+  const showRate = (next: bigint) => {
+    rate = next
+    rateValue.textContent = apyPercent(next)
+    rateGroup.hidden = false
+    growth.hidden = false
+    earnKey.hidden = false
+    paint()
+    announceSoon()
+  }
+
+  const showWithoutRate = () => {
+    rate = undefined
+    rateGroup.hidden = true
+    growth.hidden = true
+    earnKey.hidden = true
+    paint()
+  }
+
   input.addEventListener("input", () => {
     const digits = input.value
       .replace(/\D/g, "")
@@ -132,7 +172,19 @@ export function mountSavings(root: HTMLElement, reduceMotion: boolean) {
   })
   window.addEventListener("resize", fit)
 
-  paintBars()
+  // No rate until the live read lands: the projection stays a plain sum of deposits and no stale
+  // percentage or earnings is shown. A failed read leaves it that way.
+  showWithoutRate()
+  const read =
+    rateRead ??
+    ((hostname: string) => import("./savingsRate").then((m) => m.readSavingsRate(hostname)))
+  void read(window.location.hostname)
+    .then((found) => {
+      if (found && found.rate > 0n) showRate(found.rate)
+      else showWithoutRate()
+    })
+    .catch(() => showWithoutRate())
+
   if (!animate) {
     shown = endBalance()
     paintTotal(shown)
