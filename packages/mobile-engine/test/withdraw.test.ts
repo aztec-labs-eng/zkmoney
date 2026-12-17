@@ -1,14 +1,18 @@
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import {
   memoryStore,
+  passThroughScreener,
   type QueryEntry,
   type SwapKey,
   type SwapQuote,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
+import type { BridgeOutAnswer } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import { getAddress, type Address } from "viem"
-import type { WithdrawCoin } from "../src/protocol"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { bridgedSession } from "../src/app/bridged"
+import type { WithdrawCoin } from "../src/protocol"
 import {
   arrivalCommit,
   ETHERFI_READ_WAIT_MS,
@@ -16,10 +20,12 @@ import {
   quoteWithdrawalArrival,
   reportedWithdrawal,
   withdrawalSwap,
+  withdrawNetworks,
   type EtherfiReads,
   type PayoutReads,
   type WithdrawQuoteDeps,
 } from "../src/app/withdraw"
+import { feeCap } from "./support/feeCap"
 
 const PORTAL = getAddress(`0x${"0b".repeat(20)}`)
 const PLAIN = getAddress(`0x${"0e".repeat(20)}`)
@@ -78,6 +84,7 @@ function deps(
     } as never,
     withdrawals: memoryStore({ records: records as WithdrawalRecord[], hydrated: true }).readonly,
     etherfi: reads,
+    bridge: {} as never,
   }
 }
 
@@ -88,6 +95,7 @@ const unreachable: WithdrawQuoteDeps = {
     book: { all: () => Promise.reject(new Error("read the book")) },
     etherfiVerdict: () => answering(() => Promise.reject(new Error("read ether.fi"))),
   },
+  bridge: {} as never,
 }
 
 /** ether.fi's read fails, and the book fails to read. */
@@ -330,5 +338,290 @@ describe("reportedWithdrawal", () => {
     const failed = reportedWithdrawal(telemetry, now, () => Promise.reject(new Error("refused")))
     await expect(failed).rejects.toThrow("refused")
     expect(sent).toEqual([["withdraw_confirmed", undefined]])
+  })
+})
+
+const NO_OPERATIONS = memoryStore({ records: [], loaded: true, failed: false }).readonly
+const ADDRESS = "0x000000000000000000000000000000000000dEaD"
+const BASE = 8453
+const POLYGON = 137
+
+/** What the person reviewed: $9.50 lands. */
+const REVIEWED: BridgeOutAnswer = { quote: { minReceived: 9_500_000n } } as never
+
+/**
+ * A page whose Across lands on Base and Polygon. It answers `answer`, except that a send's ask
+ * answers the reviewed quote until it is refreshed.
+ */
+const page = (
+  answer: (ask: { amount: bigint; chainId: number }) => BridgeOutAnswer,
+  sending = false,
+  reads = etherfi,
+) => {
+  const refreshed: unknown[] = []
+  const asked: { amount: bigint; chainId: number; token: string }[] = []
+  const deps = {
+    chain: {
+      withdrawalExecutorAt: (address: Address) => ({ read: async () => EXECUTORS[address] }),
+      oxideTuple: {
+        read: async () => ({
+          l2Token: "0xl2",
+          plainWithdrawalExecutor: PLAIN,
+          portal: PORTAL,
+        }),
+      },
+    },
+    withdrawals: { get: () => ({ records: [] }) },
+    etherfi: reads,
+    bridge: {
+      bridgeOutRoutes: () => ({
+        read: async () => [
+          {
+            provider: "across",
+            l2Token: "0xl2",
+            chain: { chainId: BASE, name: "Base" },
+            tokens: [{ symbol: "USDT", label: "USDT0" }, { symbol: "USDC" }],
+          },
+          {
+            provider: "across",
+            l2Token: "0xl2",
+            chain: { chainId: POLYGON, name: "Polygon" },
+            tokens: [{ symbol: "USDC" }],
+          },
+        ],
+      }),
+      bridgeOutQuote: (ask: { amount: bigint; chainId: number; token: string }) => ({
+        read: async () => {
+          asked.push(ask)
+          return ask.amount && !refreshed.length && sending ? REVIEWED : answer(ask)
+        },
+        refresh: () => refreshed.push(ask),
+      }),
+    },
+  } as unknown as WithdrawQuoteDeps
+  return { deps, refreshed, asked }
+}
+
+describe("a withdrawal to another chain", () => {
+  it("lists the chains with their coins, USDC first, under the names they go by there", async () => {
+    const { deps } = page(() => ({ quote: { minReceived: 0n } } as never))
+    expect(await withdrawNetworks(deps)).toEqual([
+      {
+        chainId: BASE,
+        name: "Base",
+        coins: [
+          { symbol: "USDC", label: "USDC" },
+          { symbol: "USDT", label: "USDT0" },
+        ],
+      },
+      { chainId: POLYGON, name: "Polygon", coins: [{ symbol: "USDC", label: "USDC" }] },
+    ])
+  })
+
+  it("prices the coin picked, named as the chain names it", async () => {
+    const { deps, asked } = page(() => ({ quote: { minReceived: 9_500_000n } } as never))
+    const quote = await quoteWithdrawal(deps, {
+      address: ADDRESS,
+      chainId: BASE,
+      amount: "10",
+      coin: "USDT",
+    })
+    expect(asked.map((ask) => ask.token)).toEqual(["USDT"])
+    expect(quote).toMatchObject({ lands: { atomic: "9500000", symbol: "USDT0" } })
+  })
+
+  it("refuses a coin the chain does not land", async () => {
+    const { deps, asked } = page(() => ({ quote: { minReceived: 9_500_000n } } as never))
+    const to = { address: ADDRESS, chainId: POLYGON, amount: "10", coin: "USDT" as const }
+    await expect(quoteWithdrawal(deps, to)).rejects.toMatchObject({ code: "invariant" })
+    expect(asked).toEqual([])
+  })
+
+  it("prices the amount: the fee is all that does not land", async () => {
+    const { deps } = page(() => ({ quote: { minReceived: 9_500_000n } } as never))
+    expect(await quoteWithdrawal(deps, { address: ADDRESS, chainId: BASE, amount: "10" })).toEqual({
+      valid: true,
+      firstTime: true,
+      fee: "500000000000000000",
+      lands: { atomic: "9500000", decimals: 6, symbol: "USDC" },
+    })
+  })
+
+  it("names the least amount the bridge takes, and waits for an amount before pricing", async () => {
+    const { deps } = page(() => ({ below: true, floor: 3n }))
+    const to = { address: ADDRESS, chainId: BASE }
+    expect(await quoteWithdrawal(deps, { ...to, amount: "1" })).toEqual({
+      valid: true,
+      firstTime: true,
+      minimum: "3",
+    })
+    expect(await quoteWithdrawal(deps, to)).toEqual({ valid: true, firstTime: true })
+  })
+
+  it("probes above the fixed fee when the typed amount does not cover it", async () => {
+    const fixedFee = 1n + WITHDRAW_RELAYER_TIP
+    const { deps, asked } = page(
+      () =>
+        ({
+          quote: {
+            withdrawalFee: 1n,
+            proverTip: 0n,
+            tip: { relayerTip: 500_000_000_000_000_000n },
+            acrossFee: 250_000n,
+            minReceived: 99_000_000n,
+          },
+        } as never),
+    )
+    const quote = await quoteWithdrawal(deps, {
+      address: ADDRESS,
+      chainId: BASE,
+      amount: "0.000000000000000001",
+    })
+    const expectedMinimum = fixedFee + 500_000_000_000_000_000n + 250_000n * 10n ** 12n
+    expect(asked).toHaveLength(1)
+    expect(asked[0]!.amount).toBe(fixedFee + 100n * 10n ** 18n)
+    expect(quote).toEqual({
+      valid: true,
+      firstTime: true,
+      minimum: expectedMinimum.toString(),
+    })
+  })
+
+  it("probes for the least when Across refuses the amount, counting Across's least deposit", async () => {
+    const fixedFee = 1n + WITHDRAW_RELAYER_TIP
+    const probeAmount = fixedFee + 100n * 10n ** 18n
+    const { deps, asked } = page((ask) => {
+      if (ask.amount !== probeAmount) throw new WalletError("bridge.belowFee", "too low")
+      return {
+        quote: {
+          withdrawalFee: 1n,
+          proverTip: 0n,
+          tip: { relayerTip: 1n },
+          acrossFee: 10_000n,
+          minDeposit: 500_200n,
+          minReceived: 99_000_000n,
+        },
+      } as never
+    })
+    const quote = await quoteWithdrawal(deps, { address: ADDRESS, chainId: BASE, amount: "1" })
+    expect(asked.map((ask) => ask.amount)).toEqual([10n ** 18n, probeAmount])
+    expect(quote).toEqual({
+      valid: true,
+      firstTime: true,
+      minimum: (fixedFee + 1n + 500_200n * 10n ** 12n).toString(),
+    })
+  })
+
+  it("marks an ether.fi Cash address unsupported off its top-up chains without quoting Across", async () => {
+    const { deps, asked } = page(() => ({ quote: { minReceived: 9_500_000n } } as never))
+    expect(await quoteWithdrawal(deps, { address: CASH, chainId: POLYGON, amount: "10" })).toEqual({
+      valid: true,
+      firstTime: true,
+      etherfi: true,
+      unsupported: true,
+    })
+    expect(await quoteWithdrawal(deps, { address: SAVED, chainId: POLYGON })).toEqual({
+      valid: true,
+      firstTime: true,
+      etherfi: true,
+      unsupported: true,
+    })
+    expect(asked).toEqual([])
+    expect(await quoteWithdrawal(deps, { address: CASH, chainId: BASE, amount: "10" })).toEqual({
+      valid: true,
+      firstTime: true,
+      etherfi: true,
+      fee: "500000000000000000",
+      lands: { atomic: "9500000", decimals: 6, symbol: "USDC" },
+    })
+  })
+})
+
+describe("sending a withdrawal to another chain", () => {
+  const send = (
+    answer: () => BridgeOutAnswer,
+    lands?: string,
+    {
+      chainId = BASE,
+      address = ADDRESS,
+      isCash = false,
+      coin,
+    }: { chainId?: number; address?: string; isCash?: boolean; coin?: WithdrawCoin } = {},
+  ) => {
+    const { deps, refreshed } = page(answer, true)
+    const { payments } = bridgedSession(
+      {
+        page: { ...deps, platform: { telemetry: { event: () => {} } }, now: () => 0 },
+        operations: { view: NO_OPERATIONS },
+      } as never,
+      {
+        prepare: async () => {},
+        feesTooHigh: feeCap(false),
+        tag: "ada",
+        networkId: "1",
+        screener: passThroughScreener,
+        decimals: 18,
+        book: { upsertL1WalletContact: async () => ({} as never) },
+        madeLink: () => undefined,
+        payout: { arrival: noPrice, coins: async () => ["DAI"], etherfi: async () => isCash },
+      },
+    )
+    const sent = payments.withdraw.run(
+      {
+        amount: "10",
+        address,
+        chainId,
+        ...(coin && { coin }),
+        ...(lands !== undefined && { lands }),
+      },
+      () => {},
+    )
+    return { sent, refreshed }
+  }
+
+  it.each([undefined, "", "0", "abc"])(
+    "refuses invalid lands %o before it prices anything",
+    async (lands) => {
+      const { sent, refreshed } = send(
+        () => ({ quote: { minReceived: 9_500_000n } } as never),
+        lands,
+      )
+      await expect(sent).rejects.toMatchObject({ code: "invariant" })
+      expect(refreshed).toEqual([])
+    },
+  )
+
+  it("refuses an ether.fi Cash address on a chain ether.fi does not credit", async () => {
+    const { sent, refreshed } = send(
+      () => ({ quote: { minReceived: 9_500_000n } } as never),
+      "9500000",
+      { chainId: POLYGON, address: CASH, isCash: true },
+    )
+    await expect(sent).rejects.toMatchObject({ code: "invariant" })
+    expect(refreshed).toEqual([])
+  })
+
+  it("refuses a coin the chain does not land before it prices anything", async () => {
+    const { sent, refreshed } = send(
+      () => ({ quote: { minReceived: 9_500_000n } } as never),
+      "9500000",
+      { chainId: POLYGON, coin: "USDT" },
+    )
+    await expect(sent).rejects.toMatchObject({ code: "invariant" })
+    expect(refreshed).toEqual([])
+  })
+
+  it("prices it again, and refuses a price more than 1% under the reviewed one", async () => {
+    const { sent, refreshed } = send(
+      () => ({ quote: { minReceived: 9_400_000n } } as never),
+      "9500000",
+    )
+    await expect(sent).rejects.toMatchObject({ code: "withdraw.bridgeRepriced" })
+    expect(refreshed).toHaveLength(1)
+  })
+
+  it("refuses one whose amount fell below the bridge's least since the review", async () => {
+    const { sent } = send(() => ({ below: true, floor: 20n }), "9500000")
+    await expect(sent).rejects.toMatchObject({ code: "withdraw.bridgeRepriced" })
   })
 })
