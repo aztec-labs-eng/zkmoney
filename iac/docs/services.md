@@ -124,7 +124,8 @@ Stores analytics events, paylink events and error reports in Postgres, forwards 
 | `POST /v1/usage/error-reports` | Error reports: Postgres, or Sentry with `SENTRY_DSN` |
 | `POST /v1/usage/feedback` | Feedback email |
 | `GET /v1/app/minimum-version` | The mobile app's oldest build that may still run, per platform. See [Set the mobile app's minimum version](#set-the-mobile-apps-minimum-version) |
-| `POST /v1/waitlist` | The app waitlist on marketing-web's `/mobile-waitlist/` page: one row per email in `waitlist_signups`. Public, like the minimum version, with a WAF limit of 20 posts per IP every 5 minutes |
+| `POST /v1/waitlist` | marketing-web's waitlist pages: one row per email in `waitlist_signups`, holding every list and interest it joined. Public, like the minimum version, with a WAF limit of 20 posts per IP every 5 minutes |
+| `GET /v1/waitlist/export.csv` | The waitlist as a CSV download, newest first, behind basic auth with `WAITLIST_EXPORT_KEY` as the password. Absent on a tier without the key |
 | `GET /health` | 200 when Postgres answers |
 
 Every ingest route needs `x-metrics-key`. Browsers never hold it: the wallet's `/svc/usage` proxy adds it. The minimum version and the waitlist are public and need no key: the app reads the minimum version from `api.<zone>` directly, and the waitlist page posts there from the browser.
@@ -137,6 +138,7 @@ Every ingest route needs `x-metrics-key`. Browsers never hold it: the wallet's `
 | `ANALYTICS_PEPPER`, `ANALYTICS_PEPPER_VERSION` | Pepper for paylink join keys. The service refuses a value under 32 characters |
 | `POSTHOG_PAYLINK_PEPPER` | Re-keys paylink ids sent to PostHog |
 | `POSTHOG_STAGING_*` (dev, staging), `POSTHOG_PRODUCTION_*` (prod), `POSTHOG_HOST` | Optional. Without an API key, forwarding is off and Postgres is unaffected |
+| `WAITLIST_EXPORT_KEY` | Optional. The waitlist export's password; without it the export is off |
 | `MAILGUN_API_KEY`, `MAILGUN_DOMAIN`, `FEEDBACK_EMAIL_TO` | Optional. Feedback sends from `feedback@<MAILGUN_DOMAIN>` |
 | `SENTRY_DSN` | Optional. With it, error reports go to that Sentry project and not to Postgres. US-region DSN only (`…ingest.us.sentry.io`); the deploy gate stops any other, and the service refuses to start on it. See [Send error reports to Sentry](#send-error-reports-to-sentry) |
 | `APP_MINIMUM_VERSION_IOS`, `APP_MINIMUM_VERSION_ANDROID` | Optional. The mobile app's oldest build that may still run on each platform. See [Set the mobile app's minimum version](#set-the-mobile-apps-minimum-version) |

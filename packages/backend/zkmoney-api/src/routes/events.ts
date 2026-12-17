@@ -138,6 +138,7 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "marketing_cta_clicked",
   "marketing_film_opened",
   "marketing_section_viewed",
+  "marketing_waitlist_joined",
   // The docs site's identifier-free reading pings.
   "docs_page_viewed",
   "docs_page_depth",
@@ -378,6 +379,9 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   cached: BOOL,
   // node_identity_unverified: the L1 read that yielded no identity (sdk PortalIdentityCall).
   call: enumOf("eth_chainId", "ROLLUP_VERSION", "ROLLUP", "INBOX"),
+  // marketing_landing_view / marketing_waitlist_joined: the visit's utm_campaign, mapped by
+  // marketing-web to one of these closed values; any other tag is `other`, and an untagged visit sends none.
+  campaign: enumOf("waitlist", "mobile-app", "card", "beta", "other"),
   // backup_step_failed / backup_cancelled: whether the attempt had taken the user's funding.
   charged: enumOf("nothing", "funding"),
   // marketing_cta_clicked: the link's place on the page and where it leads (marketing-web data-cta).
@@ -402,6 +406,15 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "footer_privacy_policy",
     "footer_terms",
     "github",
+    // The waitlist pages' links, with the page in `page`.
+    "waitlist_home",
+    "waitlist_wallet",
+    "waitlist_general",
+    "waitlist_mobile_app",
+    "waitlist_card",
+    "waitlist_beta",
+    "waitlist_privacy_policy",
+    "waitlist_terms",
   ),
   // campaign_phone_help_answer: the one-tap answer to "What happened?".
   close_answer: enumOf("no_phone", "no_bluetooth", "windows_hello", "phone_failed", "other"),
@@ -595,6 +608,10 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   in_app: enumOf("ios_x", "ios_other", "android_x", "android_other"),
   // send_submitted: the send left the device but its receipt was not back when the sheet closed.
   in_flight: BOOL,
+  // marketing_waitlist_joined: the interests the signup named, or the one its campaign page implies.
+  interest_app: BOOL,
+  interest_beta: BOOL,
+  interest_card: BOOL,
   kernel_witgen_ms: INT,
   // registration_deposit_shown: which registration schedule the ask was quoted on;
   // campaign_wallet_handoff: which route the hand-off carries; the withdraw exit modals: which
@@ -640,6 +657,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   l1_wait_ms: INT,
   // backup_add_checked: on a ready add, the open paylinks it takes back.
   links: enumOf("0", "1", "2+"),
+  // marketing_waitlist_joined: the list the page joins, as POST /v1/waitlist names it.
+  list: enumOf("general", "app", "card", "beta"),
   // withdraw_opened: the withdraw screen opened (`picker` only when it shows on its own).
   method: enumOf("picker", "existing", "fresh", "etherfi"),
   mode: enumOf("create", "enter"),
@@ -681,8 +700,9 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "stuck",
   ),
   // campaign_landing_view: the plain landing vs the invite-redirect arrival. marketing_landing_view:
-  // `welcome_back` on the past-user offer's page; the landing page sends none.
-  page: enumOf("landing", "invite", "welcome_back"),
+  // `welcome_back` on the past-user offer's page and the four waitlist pages, which also mark their
+  // marketing_cta_clicked; the landing page sends none.
+  page: enumOf("landing", "invite", "welcome_back", "waitlist", "mobile_app", "card", "beta"),
   // campaign_wallet_handoff with transport=plain: why the link carries no sealed material.
   plain_reason: enumOf(
     "sign_in",
