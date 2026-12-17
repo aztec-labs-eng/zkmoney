@@ -53,6 +53,7 @@ export function openRequestDetailFlow(deps: RequestDetailDeps, latest: () => Req
   const s = () => state.get()
   const dispatch = (event: RequestDetailEvent) => state.set(requestDetailTransition(s(), event))
   const find = async () => (await deps.all()).find((r) => r.id === deps.requestId)
+  let shown: AbortSignal | undefined
 
   return {
     state: state.readonly,
@@ -61,6 +62,7 @@ export function openRequestDetailFlow(deps: RequestDetailDeps, latest: () => Req
      * failed read leaves its code, which the sheet shows.
      */
     start(signal: AbortSignal) {
+      shown = signal
       void find().then(
         (row) => {
           if (signal.aborted) return
@@ -83,7 +85,8 @@ export function openRequestDetailFlow(deps: RequestDetailDeps, latest: () => Req
       dispatch({ type: "cancelling" })
       try {
         if (await deps.cancel(deps.requestId)) {
-          latest().onClose()
+          // A sheet already gone leaves the host's close to whatever shows now.
+          if (shown && !shown.aborted) latest().onClose()
           return
         }
         // Lost the race to a terminal status: show what the row became.

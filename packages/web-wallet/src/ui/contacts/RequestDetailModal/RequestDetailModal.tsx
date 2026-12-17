@@ -32,7 +32,7 @@ import styles from "./RequestDetailModal.module.css"
 import copy from "@obsidion/wallet-features/contacts/RequestDetailModal/RequestDetailModal.copy"
 import { fmt } from "../../../lib/fmt"
 import { errorMessage } from "../../../errors/catalog"
-import { savedTagName } from "@obsidion/wallet-features/contactName"
+import { savedTag, savedTagName } from "@obsidion/wallet-features/contactName"
 import { useContactDirectory } from "../../../session/contacts"
 
 /** How deep each step sits, so a step back swaps the other way. */
@@ -55,7 +55,7 @@ const STATUS_VIEW: Record<PaymentRequest["status"], { label: string; badge: Stat
 export function RequestDetailModal({
   requestId,
   tag,
-  saved = true,
+  saved,
   initialStep = "detail",
   remind = "idle",
   onRemind,
@@ -63,7 +63,7 @@ export function RequestDetailModal({
 }: {
   requestId: string
   tag?: string
-  /** Whether the person is a saved contact, which colors their avatar. Default true. */
+  /** Whether the person is a saved contact, which colors their avatar; read from the contacts when unset. */
   saved?: boolean
   initialStep?: "detail" | "confirm"
   remind?: RemindState
@@ -137,7 +137,7 @@ export function RequestDetailModal({
         avatar={
           <GradientInitialAvatar
             name={(handle && savedTagName(handle, contacts)) || handle || copy.title}
-            tone={saved ? "friend" : "other"}
+            tone={saved ?? (!!handle && savedTag(handle, contacts)) ? "friend" : "other"}
             size={52}
           />
         }

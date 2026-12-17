@@ -2616,13 +2616,13 @@
   flex: none;
   color: var(--text-primary);
 }
-.zkm-menu-row--dimmed .zkm-menu-row__labels,
 /* A control in the value's place, such as a privacy rating, sits on the row's middle rather than
    on a text baseline. */
 .zkm-menu-row__action {
   display: flex;
   align-items: center;
 }
+.zkm-menu-row--dimmed .zkm-menu-row__labels,
 .zkm-menu-row__value.zkm-glyph-shimmer {
   color: transparent;
 }
@@ -3760,12 +3760,12 @@
   flex: none;
   flex-direction: column;
   align-items: flex-end;
-  gap: var(--row-text-gap);
+  gap: var(--row-40-text-gap);
 }
 .zkm-feed-row__amount-detail {
   font-family: var(--font-body);
   font-size: var(--font-size-12);
-  line-height: var(--row-subtitle-line-height);
+  line-height: var(--row-40-subtitle-line-height);
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }

@@ -769,6 +769,7 @@ function ContactDetail() {
                 person={{
                   name: l2ContactLabel(entry) ?? handle,
                   handle: `@${handle}`,
+                  saved,
                 }}
                 amount={
                   <input
