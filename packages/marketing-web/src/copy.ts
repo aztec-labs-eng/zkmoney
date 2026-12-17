@@ -45,6 +45,17 @@ export const copy = {
   hero: {
     title: "A private wallet for onchain money",
     card: "Card early access",
+    rotatorLabel: "What you can do",
+    rotator: [
+      "Send money with just a link.",
+      "Receive money from anyone.",
+      "Split a bill without sharing addresses.",
+      "Pay a tag, not a 0x address.",
+      "Save with no lockup.",
+      "Add money from 11 networks.",
+    ],
+    rotatorJson:
+      '["Send money with just a link.","Receive money from anyone.","Split a bill without sharing addresses.","Pay a tag, not a 0x address.","Save with no lockup.","Add money from 11 networks."]',
     promisesLabel: "At a glance",
     promises: {
       seed: "No seed phrase",

@@ -134,6 +134,10 @@
       <section class="hero" aria-labelledby="hero-title">
         <div class="hero__copy">
           <h1 class="hero__title" id="hero-title">{{hero.title}}</h1>
+          <p class="hero__rotator" data-hero-rotator>
+            <span class="sr-only">{{hero.rotatorLabel}}: {{hero.rotator.0}}</span>
+            <span class="hero__rotator-line" aria-hidden="true" data-phrases="{{hero.rotatorJson}}">{{hero.rotator.0}}</span>
+          </p>
           <div class="hero__actions">
             <a class="btn btn--primary" data-cta="hero_wallet" href="https://wallet.zk.money/?flow=create">{{createAccount}}</a>
           </div>

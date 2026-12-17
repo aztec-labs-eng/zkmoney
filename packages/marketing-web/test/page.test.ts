@@ -69,6 +69,26 @@ describe("links", () => {
     expect(heroLinks[0]?.textContent).toContain("Create account")
   })
 
+  it("keeps one static accessible rotating line and the full phrase list in one array", () => {
+    const rotator = document.querySelector("[data-hero-rotator]")
+    expect(rotator?.querySelector(".sr-only")?.textContent).toContain(
+      "Send money with just a link.",
+    )
+    expect(rotator?.getAttribute("aria-live")).not.toBe("polite")
+    const phrases = JSON.parse(
+      rotator?.querySelector(".hero__rotator-line")?.getAttribute("data-phrases") ?? "[]",
+    )
+    expect(phrases).toEqual([
+      "Send money with just a link.",
+      "Receive money from anyone.",
+      "Split a bill without sharing addresses.",
+      "Pay a tag, not a 0x address.",
+      "Save with no lockup.",
+      "Add money from 11 networks.",
+    ])
+    expect(rotator?.querySelectorAll(".hero__rotator-line")).toHaveLength(1)
+  })
+
   it("moves the promises under the tag section lede", () => {
     expect(document.querySelector(".hero .hero__promises")).toBeNull()
     const promises = document.querySelector(".tags__copy .tags__promises")
