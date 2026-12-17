@@ -75,7 +75,7 @@ describe("tag rules", () => {
   })
 
   it("uses staging and its own domain outside the apex", async () => {
-    const fetch = vi.fn(async () => new Response(JSON.stringify({ status: "available" })))
+    const fetch = vi.fn(async (_url: string) => new Response(JSON.stringify({ status: "available" })))
     vi.stubGlobal("fetch", fetch)
     await accountAvailability("staging.zk.money").check("maria")
     expect(String(fetch.mock.calls[0]?.[0])).toMatch(

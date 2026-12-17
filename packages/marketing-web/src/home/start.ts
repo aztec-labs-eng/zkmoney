@@ -42,6 +42,7 @@ export function mountStart(
     status.dataset.state = state
     input.setAttribute("aria-invalid", String(state === "invalid"))
     const usable = state === "available" || state === "unavailable"
+    const showTag = state !== "idle" && state !== "invalid" && Boolean(tag)
     continueLink.setAttribute("aria-disabled", String(!usable))
     continueLink.tabIndex = usable ? 0 : -1
     continueLink.href = walletHref(usable ? tag : "")
@@ -49,7 +50,7 @@ export function mountStart(
       suggestions.replaceChildren()
       suggestions.hidden = true
     }
-    renderPayPage(usable ? tag : "")
+    renderPayPage(showTag ? tag : "")
   }
 
   const showSuggestions = async (tag: string, id: number) => {
