@@ -1,6 +1,5 @@
 export const faq = {
-  titleA: "Questions,",
-  titleB: "answered.",
+  title: "FAQ",
   custody: {
     q: "Can zk.money move my money?",
     a: "No. Only your device can approve a payment, so no one at zk.money can move your money.",

@@ -1,4 +1,4 @@
-/* Questions, answered. (Paper HV-0, phone b3PT) */
+/* FAQ (Paper HV-0, phone b3PT) */
 .section.faq {
   padding-block: 64px;
   background: var(--surface-soft);
@@ -14,10 +14,6 @@
   font-size: 40px;
   line-height: 44px;
   letter-spacing: -0.045em;
-}
-
-.faq__soft {
-  color: #9a9ba1;
 }
 
 .faq__item {
