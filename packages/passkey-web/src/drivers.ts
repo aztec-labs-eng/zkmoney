@@ -28,7 +28,12 @@ import type { DevicePosture } from "./browser/devicePosture.js"
 import type { UserAgentInfo } from "./browser/userAgentInfo.js"
 import { type Evidence, evidenceOf, isComplete, prfOutputFor } from "./rules/evidence.js"
 import type { LocalManager } from "./rules/laptopCreation.js"
-import { mislabelledAssertion, mislabelledCreation } from "./browser/passkeyCapabilities.js"
+import {
+  mislabelledAssertion,
+  mislabelledCreation,
+  safariMislabelsCrossDevice,
+  trustsAttachmentLabel,
+} from "./browser/passkeyCapabilities.js"
 import {
   type Advice,
   backupRefused,
@@ -579,9 +584,15 @@ export async function runBackupPasskeyCreation(
       },
       { extraProviders: options.extraProviders, candidates: options.candidates },
     )
+    const ua = options.userAgent
+    // Another device may have answered where the label isn't trusted: a missing id stays unnamed.
+    const labelTrusted =
+      ua !== undefined && trustsAttachmentLabel(ua) && !safariMislabelsCrossDevice(ua)
     const refusal = {
-      providerName: createdProviderName(created, securityKey, options.userAgent),
-      userAgent: options.userAgent,
+      providerName: labelTrusted
+        ? createdProviderName(created, securityKey, ua)
+        : providerNameFor(created.aaguid),
+      userAgent: ua,
     }
     if (!admitted) {
       const candidate = Object.hasOwn(

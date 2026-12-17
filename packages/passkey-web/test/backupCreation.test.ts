@@ -45,6 +45,13 @@ const WINDOWS = parseUserAgent({
     "Chrome/130.0.0.0 Safari/537.36",
 })
 
+/** Inside the window where Safari labels a phone's answer `platform`. */
+const SAFARI_18_6 = parseUserAgent({
+  userAgent:
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) " +
+    "Version/18.6 Safari/605.1.15",
+})
+
 const IPHONE = parseUserAgent({
   userAgent:
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like " +
@@ -512,6 +519,29 @@ describe("runBackupPasskeyCreation", () => {
       code: "passkey.backupRefused",
       data: { kind: "no-prf", provider: providerNameFor(APPLE_ICLOUD_AAGUID) },
     })
+  })
+
+  it.each([
+    ["Safari may label a phone's answer as this Mac's", "laptop", SAFARI_18_6],
+    ["no iPhone browser's label is trusted", "phone", IPHONE],
+  ] as const)("names nothing for a missing id where %s", async (_, posture, userAgent) => {
+    const { run } = backup(
+      { route: "local", aaguid: ZERO_AAGUID, prfAtCreate: false, prfAtAssert: false },
+      { posture, userAgent },
+    )
+    const error = await run.catch((e: unknown) => e)
+    expect(error).toEqual(refused("no-prf"))
+    expect((error as WalletError).data?.provider).toBeUndefined()
+  })
+
+  it("names a reported id where the browser's label can't be trusted", async () => {
+    const { run } = backup(
+      { route: "local", aaguid: ONEPASSWORD_AAGUID, prfAtCreate: false, prfAtAssert: false },
+      { userAgent: SAFARI_18_6 },
+    )
+    const error = await run.catch((e: unknown) => e)
+    expect(error).toEqual(refused("no-prf"))
+    expect((error as WalletError).data?.provider).toBe(providerNameFor(ONEPASSWORD_AAGUID))
   })
 
   it("returns nothing for a creation its caller ended while the answer came in", async () => {
