@@ -1511,12 +1511,12 @@
   }
 
   .wl[data-waitlist="general"] .wl-general__intro {
-    gap: 20px;
+    row-gap: 16px;
     padding-top: 24px;
   }
 
   .wl[data-waitlist="general"] .wl-general__benefits {
-    margin-top: 24px;
+    margin-top: 0;
     gap: 24px;
   }
 
@@ -1637,4 +1637,12 @@
   .wl[data-waitlist="general"] .wl-main {
     padding-inline: var(--gutter);
   }
+}
+
+.wl[data-waitlist="general"] .wl-followup > label em {
+  display: inline;
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 20px;
 }
