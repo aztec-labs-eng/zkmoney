@@ -1,0 +1,138 @@
+// @vitest-environment node
+/**
+ * A bridge call's hash comes from the wallet or, when the wallet broadcasts and never answers,
+ * from the bridge-in tracker finding the call by its nonce. The first answer moves the sheet on,
+ * once.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { Hex } from "viem"
+import { SENT_EXPIRY_GRACE_MS, type Runtime } from "@obsidion/front-core"
+import { fakeChain } from "../../../../front-core/test/engine/fakeOriginChain"
+import {
+  bridgeInTracking,
+  bridgeInWorld,
+  DEPOSIT,
+  NONCE,
+  priced,
+  request,
+  reviewAndSend,
+  type BridgeInFakes,
+} from "../../support/bridgeIn"
+
+const REFUSAL = { code: 4001, message: "User rejected the request." }
+const runtimes: Runtime[] = []
+let fakes: BridgeInFakes
+
+beforeEach(() => {
+  fakes = { provider: priced, sent: [], approval: "success", waited: [] }
+})
+afterEach(() => {
+  for (const runtime of runtimes.splice(0)) runtime.stop()
+  vi.restoreAllMocks()
+})
+
+/** The wallet's answer for the bridge call, given from the test. */
+function walletAnswer() {
+  const answer = {} as { settle(hash: Hex): void; refuse(error: unknown): void }
+  fakes.answer = new Promise<Hex>((resolve, reject) => {
+    answer.settle = resolve
+    answer.refuse = reject
+  })
+  return answer
+}
+
+/** A sheet whose bridge call waits on the wallet, over an origin chain the tracker reads. */
+async function signing() {
+  const chain = fakeChain()
+  chain.history(NONCE)
+  const w = bridgeInWorld(() => fakes)
+  const wake = bridgeInTracking(runtimes, w.store, chain.origin)
+  const sending = reviewAndSend(w, request({ inputAmount: 20_000_000n }))
+  await vi.waitFor(async () => expect((await w.saved())?.status).toBe("signing"))
+  await wake()
+  expect(w.flow.state.get()).toMatchObject({ sending: true, step: "progress" })
+  /** Mines the bridge call at the depositor's nonce. */
+  const mine = () => chain.mine([{ hash: DEPOSIT, nonce: NONCE, input: "0xb0" }])
+  return { w, chain, wake, sending, mine }
+}
+
+describe("a bridge call whose wallet gives no hash", () => {
+  it("moves the sheet on with the hash the tracker finds at the depositor's nonce", async () => {
+    fakes.answer = new Promise<Hex>(() => {})
+    const { w, wake, sending, mine } = await signing()
+    mine()
+    await wake()
+    await sending
+    const saved = (await w.saved())!
+    expect(saved).toMatchObject({ status: "pending", originTxHash: DEPOSIT, nonce: NONCE })
+    expect(w.flow.state.get()).toMatchObject({ step: "status", sending: false, sent: saved.id })
+    expect(w.onSent).toHaveBeenCalledExactlyOnceWith(DEPOSIT)
+    expect(w.bridgeIns.markSent).toHaveBeenCalledExactlyOnceWith(saved.id, DEPOSIT)
+    expect(w.track).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ["returns the hash", (a: ReturnType<typeof walletAnswer>) => a.settle(DEPOSIT)],
+    ["refuses", (a: ReturnType<typeof walletAnswer>) => a.refuse(REFUSAL)],
+  ])("keeps the tracker's hash when the wallet then %s", async (_, late) => {
+    const answer = walletAnswer()
+    const { w, wake, sending, mine } = await signing()
+    mine()
+    await wake()
+    await sending
+    late(answer)
+    await new Promise((settled) => setTimeout(settled))
+    expect(await w.saved()).toMatchObject({ status: "pending", originTxHash: DEPOSIT })
+    expect(w.flow.state.get()).toMatchObject({ step: "status" })
+    expect(w.onSent).toHaveBeenCalledOnce()
+    expect(w.bridgeIns.markSent).toHaveBeenCalledOnce()
+    expect(w.report).not.toHaveBeenCalled()
+  })
+
+  it("stops quietly when the tracker drops the record", async () => {
+    fakes.answer = new Promise<Hex>(() => {})
+    const { w, chain, wake, sending } = await signing()
+    chain.state.time = 60_001 + SENT_EXPIRY_GRACE_MS
+    await wake()
+    await sending
+    expect(await w.saved()).toMatchObject({ status: "failed" })
+    expect(w.flow.state.get()).toMatchObject({ sending: false, step: "progress", sent: undefined })
+    expect(w.onSent).not.toHaveBeenCalled()
+    expect(w.bridgeIns.markSent).not.toHaveBeenCalled()
+    expect(w.report).not.toHaveBeenCalled()
+  })
+
+  it("leaves a closed sheet alone, and still saves the hash the wallet returns later", async () => {
+    const answer = walletAnswer()
+    const { w, wake, sending, mine } = await signing()
+    w.sheet.abort()
+    mine()
+    await wake()
+    expect(await w.saved()).toMatchObject({ status: "pending", originTxHash: DEPOSIT })
+    expect(w.bridgeIns.markSent).not.toHaveBeenCalled()
+
+    answer.settle(DEPOSIT)
+    await sending
+    expect(w.bridgeIns.markSent).toHaveBeenCalledExactlyOnceWith((await w.saved())!.id, DEPOSIT)
+    expect(w.track).toHaveBeenCalledOnce()
+    expect(w.onSent).not.toHaveBeenCalled()
+    expect(w.flow.state.get().sent).toBeUndefined()
+  })
+
+  it("ends the signing record when the wallet refuses while the chain shows nothing", async () => {
+    const answer = walletAnswer()
+    const { w, sending } = await signing()
+    answer.refuse(REFUSAL)
+    await sending
+    await vi.waitFor(async () => expect((await w.saved())?.status).toBe("failed"))
+    expect(w.flow.state.get()).toMatchObject({
+      sending: false,
+      sentFrom: undefined,
+      step: "progress",
+      sent: undefined,
+    })
+    expect(w.onSent).not.toHaveBeenCalled()
+    expect(w.bridgeIns.markSent).not.toHaveBeenCalled()
+    expect(w.report).not.toHaveBeenCalled()
+  })
+})
