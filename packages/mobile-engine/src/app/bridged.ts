@@ -30,12 +30,24 @@ import {
   submitSponsoredWithdrawal,
   type WithdrawSession,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
+import { submitBridgeOut } from "@obsidion/wallet-features/flows/withdraw/bridgeOut"
+import {
+  bridgeOutSendable,
+  type BridgeOutReads,
+} from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import type { AddressScreener } from "@obsidion/front-core/headless"
 import { formatUnits, getAddress, isAddress, parseUnits } from "viem"
 import type { BridgedActions, BusyWork, OperationView, PaymentRun } from "../protocol"
 import { moveSavings, type SavingsMoveSession } from "./savingsMove"
 import type { Bridged } from "./storeBridge"
-import { reportedWithdrawal, withdrawalSwap, type PayoutReads } from "./withdraw"
+import {
+  bridgeAsk,
+  etherfiAcceptsChain,
+  reportedWithdrawal,
+  withdrawalSwap,
+  type PayoutReads,
+  type RouteDeps,
+} from "./withdraw"
 
 // ponytail: the app draws no token logo; the wallet token is a dollar.
 const WALLET_ASSET = { logo: "" }
@@ -138,14 +150,28 @@ async function paidBy(
 ): Promise<
   | Pick<
       PaymentRun,
-      "amount" | "tag" | "requestId" | "requesterPin" | "url" | "address" | "move" | "vault"
+      | "amount"
+      | "tag"
+      | "requestId"
+      | "requesterPin"
+      | "url"
+      | "address"
+      | "chainId"
+      | "move"
+      | "vault"
     >
   | undefined
 > {
   if (op.flow === "withdraw" || op.flow === "savings") {
     const record = (await session.withdrawals.all()).find((r) => r.operationId === op.operationId)
     if (op.flow === "withdraw")
-      return record && { amount: record.amount, address: record.recipient }
+      return (
+        record && {
+          amount: record.amount,
+          address: record.recipient,
+          ...(record.bridgeOut && { chainId: record.bridgeOut.chainId }),
+        }
+      )
     const move = record && (await session.moves.get(record.localId))
     const figure = move && savingsMoveFigure(move, "main")
     return move && figure !== undefined
@@ -183,7 +209,7 @@ export function bridgedSession(
     CreateLinkSession &
     WithdrawSession &
     SavingsMoveSession &
-    Pick<Session, "moves">,
+    Pick<Session, "moves"> & { page: RouteDeps & { chain: BridgeOutReads } },
   deps: BridgedDeps,
 ): BridgedSession {
   return {
@@ -306,29 +332,54 @@ export function bridgedSession(
       },
       withdraw: {
         flow: "withdraw",
-        async run({ amount, address, coin = "DAI" }) {
+        async run({ amount, address, coin, chainId, lands }) {
           // viem's getAddress re-checksums a mistyped address rather than refusing it.
           if (!isAddress(address))
             throw new WalletError("invariant", "the address fails its checksum")
+          if (chainId !== undefined && (!lands || !/^[1-9]\d*$/.test(lands)))
+            throw new WalletError("invariant", "a bridged withdrawal names what lands")
           const recipient = getAddress(address)
           const burn = parseUnits(amount, deps.decimals)
           const { page } = session
+          const withdrawDeps = { screener: deps.screener, session }
           const record = await reportedWithdrawal(page.platform.telemetry, page.now, async () => {
-            const swap = await withdrawalSwap(deps.payout, recipient, burn, coin)
-            return submitSponsoredWithdrawal(
-              { screener: deps.screener, session },
-              recipient,
-              burn,
+            if (chainId === undefined) {
+              const arrives = coin ?? "DAI"
+              const swap = await withdrawalSwap(deps.payout, recipient, burn, arrives)
+              return submitSponsoredWithdrawal(
+                withdrawDeps,
+                recipient,
+                burn,
+                () => {},
+                undefined,
+                arrives,
+                swap,
+              )
+            }
+            const { chain, token, ask } = await bridgeAsk(page, chainId, burn, coin)
+            if ((await deps.payout.etherfi(recipient)) && !etherfiAcceptsChain(chainId, token))
+              throw new WalletError(
+                "invariant",
+                `an ether.fi Cash address cannot receive ${token} on chain ${chainId}`,
+              )
+            // As the web's send: priced again now, and one that moved against the person goes back.
+            const entry = page.bridge.bridgeOutQuote(ask)
+            entry.refresh()
+            const quote = bridgeOutSendable({ minReceived: BigInt(lands!) }, await entry.read())
+            if (!quote)
+              throw new WalletError("withdraw.bridgeRepriced", "the bridge lands less now")
+            return submitBridgeOut(
+              withdrawDeps,
+              { chain, token, quote, recipient, amountAtomic: burn },
               () => {},
-              undefined,
-              coin,
-              swap,
             )
           })
           // The burn's hash is stamped when it is submitted.
           if (!record.l2TxHash) throw new WalletError("invariant", "the burn has no hash")
           // Best effort, as the web's: the withdrawal stands whether or not the save lands.
-          void upsertSavedL1WalletContact(deps.book, { address: record.recipient })
+          // As the web's, an address on another chain is not saved as an Ethereum wallet.
+          if (chainId === undefined)
+            void upsertSavedL1WalletContact(deps.book, { address: record.recipient })
           return { txHash: record.l2TxHash }
         },
       },
