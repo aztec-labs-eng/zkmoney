@@ -19,10 +19,6 @@
   letter-spacing: -0.045em;
 }
 
-.start__muted {
-  color: var(--faint);
-}
-
 .start__lede {
   color: var(--muted);
 }

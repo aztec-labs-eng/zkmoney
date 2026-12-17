@@ -124,15 +124,14 @@ describe("tag rules", () => {
 })
 
 describe("tag picker", () => {
-  it("matches the tags section's muted 0xAddress treatment without a strike", () => {
+  it("matches the tags heading's struck 0xAddress treatment", () => {
     const { window } = new JSDOM(html)
-    const heading = window.document.querySelector(".tags__strike")!
-    const lede = window.document.querySelector(".start__muted")!
+    const heading = window.document.querySelector(".tags__title s")!
+    const lede = window.document.querySelector(".start__lede s")!
     expect(heading.textContent).toBe("0xAddress")
     expect(lede.textContent).toBe("0xAddress")
-    expect(lede.tagName).toBe("SPAN")
-    expect(lede.closest("s")).toBeNull()
-    expect(lede.classList.contains("tags__strike")).toBe(false)
+    expect(lede.tagName).toBe("S")
+    expect(lede.classList.contains("tags__strike")).toBe(true)
   })
 
   it("shows the latest available answer and wallet handoff without a pay-page line", async () => {
