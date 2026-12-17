@@ -108,8 +108,8 @@ describe("links", () => {
       overview_wallet: "https://wallet.zk.money/?flow=create",
       invest_wallet: "https://wallet.zk.money/?flow=create",
       savings_wallet: "https://wallet.zk.money/?flow=create",
-      start_random_wallet: "https://wallet.zk.money/?flow=create",
       start_tag_wallet: "https://wallet.zk.money/?flow=tag",
+      start_past_tag: "https://wallet.zk.money/?welcome-back",
       nav_sign_in: "https://wallet.zk.money/enter",
       menu_sign_in: "https://wallet.zk.money/enter",
     }

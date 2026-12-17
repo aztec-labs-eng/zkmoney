@@ -1211,6 +1211,9 @@ importers:
       '@obsidion/core':
         specifier: workspace:*
         version: link:../core
+      '@obsidion/front-core':
+        specifier: workspace:*
+        version: link:../front-core
       '@obsidion/sdk':
         specifier: workspace:*
         version: link:../sdk

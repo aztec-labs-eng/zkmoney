@@ -1,34 +1,24 @@
 export const start = {
-  title: "Two ways to start",
-  random: {
-    tag: "@private-otter",
-    title: "Random tag",
-    features: {
-      pay: "Private payments to any tag",
-      paylinks: "Paylinks and QR codes",
-      savings: "Savings with no lockup",
-      invest: "Investing in ether",
-    },
-    price: "Free",
-    cta: "Create account",
+  title: "Claim your tag",
+  lede: "One name for people to pay you. No wallet address needed.",
+  tagLabel: "Your tag",
+  tagPrefix: "@",
+  tagSuffix: ".zk.money",
+  tagPlaceholder: "yourname",
+  cta: "Continue",
+  status: {
+    idle: "Use 1 to 31 letters, numbers, underscores or hyphens.",
+    checking: "Checking availability…",
+    available: "That tag is available.",
+    taken: "That tag is taken. Try another.",
+    invalid: "Use 1 to 31 letters, numbers, underscores or hyphens. No hyphen at either end.",
+    unavailable: "Check availability in the wallet",
   },
-  own: {
-    tag: "@hodlpanda",
-    title: "Your own tag",
-    features: {
-      pay: "Private payments to any tag",
-      paylinks: "Paylinks and QR codes",
-      savings: "Savings with no lockup",
-      invest: "Investing in ether",
-    },
-    price: "$5 or Free",
-    priceNote: "for past zk.money users",
-    cta: "Choose your own tag",
+  past: {
+    prompt: "Used zk.money before?",
+    link: "Your tag is free.",
   },
-  fees: {
-    zero: "$0",
-    inside: "fees on payments inside zk.money",
-    edges: "Small flat fee to add or withdraw money",
-    link: "Fees and limits",
+  preview: {
+    sample: "yourname",
   },
 } as const

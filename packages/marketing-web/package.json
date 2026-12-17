@@ -13,6 +13,7 @@
   "dependencies": {
     "@obsidion/config-client": "workspace:*",
     "@obsidion/core": "workspace:*",
+    "@obsidion/front-core": "workspace:*",
     "@obsidion/sdk": "workspace:*",
     "three": "0.187.0",
     "viem": "2.57.1"

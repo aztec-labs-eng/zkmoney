@@ -713,49 +713,43 @@
       <!-- start -->
       <section class="section start" id="start" data-section="start" aria-labelledby="start-title">
         <div class="wrap">
-          <h2 class="title start__title" id="start-title">{{start.title}}</h2>
-          <div class="start__plans">
-            <article class="start__plan start__plan--random" aria-labelledby="start-random-title">
-              <div class="start__top">
-                <span class="start__tag" aria-hidden="true">{{start.random.tag}}</span>
-                <h3 class="start__name" id="start-random-title">{{start.random.title}}</h3>
-                <ul class="start__features">
-                  <li><svg class="start__check" viewBox="0 0 256 256" width="20" height="20" aria-hidden="true"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm45.66,85.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z" /></svg>{{start.random.features.pay}}</li>
-                  <li><svg class="start__check" viewBox="0 0 256 256" width="20" height="20" aria-hidden="true"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm45.66,85.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z" /></svg>{{start.random.features.paylinks}}</li>
-                  <li><svg class="start__check" viewBox="0 0 256 256" width="20" height="20" aria-hidden="true"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm45.66,85.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z" /></svg>{{start.random.features.savings}}</li>
-                  <li><svg class="start__check" viewBox="0 0 256 256" width="20" height="20" aria-hidden="true"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm45.66,85.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z" /></svg>{{start.random.features.invest}}</li>
-                </ul>
-              </div>
-              <div class="start__bottom">
-                <p class="start__price">{{start.random.price}}</p>
-                <a class="btn btn--primary start__cta" data-cta="start_random_wallet" href="https://wallet.zk.money/?flow=create">{{start.random.cta}}</a>
-              </div>
-            </article>
-            <article class="start__plan start__plan--own" aria-labelledby="start-own-title">
-              <div class="start__top">
-                <span class="start__tag" aria-hidden="true">{{start.own.tag}}</span>
-                <h3 class="start__name" id="start-own-title">{{start.own.title}}</h3>
-                <ul class="start__features">
-                  <li><svg class="start__check" viewBox="0 0 256 256" width="20" height="20" aria-hidden="true"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm45.66,85.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z" /></svg>{{start.own.features.pay}}</li>
-                  <li><svg class="start__check" viewBox="0 0 256 256" width="20" height="20" aria-hidden="true"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm45.66,85.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z" /></svg>{{start.own.features.paylinks}}</li>
-                  <li><svg class="start__check" viewBox="0 0 256 256" width="20" height="20" aria-hidden="true"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm45.66,85.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z" /></svg>{{start.own.features.savings}}</li>
-                  <li><svg class="start__check" viewBox="0 0 256 256" width="20" height="20" aria-hidden="true"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm45.66,85.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z" /></svg>{{start.own.features.invest}}</li>
-                </ul>
-              </div>
-              <div class="start__bottom">
-                <p class="start__price">{{start.own.price}} <span class="start__price-note">{{start.own.priceNote}}</span></p>
-                <a class="btn btn--dark start__cta" data-cta="start_tag_wallet" href="https://wallet.zk.money/?flow=tag">{{start.own.cta}}</a>
-              </div>
-            </article>
+          <div class="start__intro">
+            <h2 class="title start__title" id="start-title">{{start.title}}</h2>
+            <p class="lede start__lede">{{start.lede}}</p>
           </div>
-          <div class="start__fees">
-            <p class="start__fee"><strong>{{start.fees.zero}}</strong> {{start.fees.inside}}</p>
-            <p class="start__fee">{{start.fees.edges}}</p>
-            <a class="start__fees-link" data-cta="start_fees" href="https://docs.zk.money/docs/limits">
-              {{start.fees.link}}
-              <svg viewBox="0 0 256 256" width="14" height="14" aria-hidden="true"><path d="M221.66,133.66l-72,72a8,8,0,0,1-11.32-11.32L196.69,136H40a8,8,0,0,1,0-16H196.69L138.34,61.66a8,8,0,0,1,11.32-11.32l72,72A8,8,0,0,1,221.66,133.66Z" /></svg>
+          <form class="start__picker" data-tag-form novalidate>
+            <label class="start__label" for="start-tag">{{start.tagLabel}}</label>
+            <div class="start__entry">
+              <span class="start__prefix" aria-hidden="true">{{start.tagPrefix}}</span>
+              <input
+                id="start-tag"
+                class="start__input"
+                type="text"
+                inputmode="text"
+                autocomplete="off"
+                autocapitalize="none"
+                spellcheck="false"
+                minlength="1"
+                maxlength="31"
+                placeholder="{{start.tagPlaceholder}}"
+                aria-describedby="start-tag-pay-page start-tag-status"
+                data-tag-input
+              />
+              <span class="start__suffix" aria-hidden="true">{{start.tagSuffix}}</span>
+            </div>
+            <p class="start__pay-page" id="start-tag-pay-page" data-pay-page>Your pay page: zk.money/pay/{{start.preview.sample}}</p>
+            <p class="start__status" id="start-tag-status" role="status" aria-live="polite" data-tag-status>
+              {{start.status.idle}}
+            </p>
+            <div class="start__suggestions" data-tag-suggestions hidden></div>
+            <a class="btn btn--primary start__cta" data-cta="start_tag_wallet" data-tag-continue href="https://wallet.zk.money/?flow=tag">
+              {{start.cta}}
             </a>
-          </div>
+            <p class="start__past">
+              {{start.past.prompt}}
+              <a data-cta="start_past_tag" data-past-tag href="https://wallet.zk.money/?welcome-back">{{start.past.link}}</a>
+            </p>
+          </form>
         </div>
       </section>
       <!-- /start -->
