@@ -197,6 +197,7 @@ function bridgeQuote(amountAtomic: bigint, proverTip: bigint, decimals: number):
   return {
     acrossFee,
     minReceived: (atFloor - acrossFee) * 10n ** BigInt(decimals - ACROSS_INPUT_DECIMALS),
+    minDeposit: 0n,
     tip: {
       relayerTip,
       minPayout: dai("0.04"),
