@@ -78,7 +78,7 @@ describe("selectL1HistoryContacts", () => {
           { recipient: getAddress(Object.keys(VERIFIED_DONATION_RECIPIENTS)[0]) },
         ),
         moves: set([
-          { id: "m-1", phase: "done", withdrawalLocalId: "w-3" } as MoveRecord,
+          { id: "m-1", phase: "claimed", withdrawalLocalId: "w-3" } as MoveRecord,
           {
             id: "m-2",
             phase: "dropped",
