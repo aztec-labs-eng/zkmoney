@@ -175,7 +175,7 @@ export type SignupPage = SignInPage &
       readonly taps: ReadonlyStore<{ create: boolean }>
       takeCreate(): boolean
       takePasskey(): boolean
-      takeOwnTag(): boolean
+      takeOwnTag(): { tag?: string } | undefined
     }
     /** Home's deposit sheet is asked for: the page's overlay holds a loader until it mounts. */
     depositSheet: Store<boolean>
@@ -2170,11 +2170,15 @@ export function openSignupFlow<P extends CreateTypes>(
         void Promise.resolve().then(() => {
           if (!signal.aborted && session.page.preBoot.takeCreate()) void createDrawnWallet()
         })
-      // A link to the own-tag sheet opens it over the landing, once.
+      // A link to the own-tag sheet opens it over the landing, once, on the link's tag when the
+      // field would take it. The visitor still taps Continue.
       if (freshStart)
         void Promise.resolve().then(() => {
-          if (!signal.aborted && session.page.preBoot.takeOwnTag())
-            dispatch({ type: "picking", open: true })
+          const tap = signal.aborted ? undefined : session.page.preBoot.takeOwnTag()
+          if (!tap) return
+          const tag = tap.tag === undefined ? null : normalizeTag(tap.tag)
+          if (tag) signup.setTagDraft(tag)
+          dispatch({ type: "picking", open: true })
         })
       // A link to "Create Account" goes on to the drawn tag's passkey sheet, once.
       if (draftTag && !mock)

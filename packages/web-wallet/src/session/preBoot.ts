@@ -13,7 +13,7 @@ import { memoryStore, type ReadonlyStore } from "@obsidion/front-core"
  * then shows, which runs it once. A route change is the wallet's router's to make: at once when it
  * is up, else as it starts. A site's call to action taps for the visitor through the first URL's
  * `?flow=`: `create` is "Create Account", then "Add passkey" on the Home it lands on;
- * `tag` opens the own-tag sheet.
+ * `tag` opens the own-tag sheet, with `&tag=` as the text it opens on.
  */
 export interface PreBoot {
   /**
@@ -31,8 +31,8 @@ export interface PreBoot {
   takeCreate(): boolean
   /** Takes the "Add passkey" tap, so the passkey sheet opens once. */
   takePasskey(): boolean
-  /** Takes the own-tag tap, so the sheet opens once. */
-  takeOwnTag(): boolean
+  /** Takes the own-tag tap, so the sheet opens once, with the link's `tag` as typed. */
+  takeOwnTag(): { tag?: string } | undefined
   /** The pre-boot screen's router: its links and navigations become the wallet's. */
   readonly navigator: Navigator
   /** Before the wallet's router first reads the URL. */
@@ -47,7 +47,9 @@ const pathOf = (to: To) => (typeof to === "string" ? to : createPath(to))
 const LANDING = ["/", "/claim"]
 
 export function createPreBoot(search = ""): PreBoot {
-  const flow = new URLSearchParams(search).get("flow")
+  const params = new URLSearchParams(search)
+  const flow = params.get("flow")
+  const ownTagText = params.get("tag") ?? undefined
   const taps = memoryStore({
     create: flow === "create",
     passkey: flow === "create",
@@ -80,7 +82,7 @@ export function createPreBoot(search = ""): PreBoot {
     takeOwnTag() {
       const { ownTag } = taps.get()
       taps.update((t) => ({ ...t, ownTag: false }))
-      return ownTag
+      return ownTag ? { tag: ownTagText } : undefined
     },
     navigator: {
       createHref: pathOf,

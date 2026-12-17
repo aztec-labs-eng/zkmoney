@@ -186,11 +186,14 @@ describe("the signup's lifecycle", () => {
   })
 
   it("opens the own-tag sheet a link asked for once, not again on a replayed start", async () => {
-    const take = vi.spyOn(openTestSession().page.preBoot, "takeOwnTag").mockReturnValueOnce(true)
+    const take = vi
+      .spyOn(openTestSession().page.preBoot, "takeOwnTag")
+      .mockReturnValueOnce({ tag: undefined })
     onTestFinished(() => take.mockRestore())
-    const { flow } = await open()
+    const { flow, session } = await open()
     await flush()
     expect(flow.state.get().pickingName).toBe(true)
+    expect(session.signup.state.get().tagDraft).toBe("")
     flow.picking(false)
     endFlow()
     const replay = new AbortController()
@@ -199,6 +202,24 @@ describe("the signup's lifecycle", () => {
     expect(flow.state.get().pickingName).toBe(false)
     replay.abort()
   })
+
+  it.each([
+    ["@Alice.zk.money", "alice"],
+    ["bob_smith", ""],
+    ["-dash", ""],
+  ])(
+    "opens the own-tag sheet on a link's tag %j as the field would take it",
+    async (raw, draft) => {
+      const take = vi
+        .spyOn(openTestSession().page.preBoot, "takeOwnTag")
+        .mockReturnValueOnce({ tag: raw })
+      onTestFinished(() => take.mockRestore())
+      const { flow, session } = await open()
+      await flush()
+      expect(flow.state.get().pickingName).toBe(true)
+      expect(session.signup.state.get().tagDraft).toBe(draft)
+    },
+  )
 
   it("opens the drawn tag's passkey sheet a create link asked for, under the kept tag", async () => {
     const take = vi.spyOn(openTestSession().page.preBoot, "takePasskey").mockReturnValueOnce(true)
