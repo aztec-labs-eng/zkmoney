@@ -6,10 +6,15 @@
   background: var(--surface-soft);
 }
 
+/* Flex display rules on the rate group and the earnings key beat the browser's [hidden] style. */
+.savings [hidden] {
+  display: none;
+}
+
 .savings__panel {
+  --bar-gap: 6px;
   display: flex;
   flex-direction: column;
-  gap: 36px;
   padding: 44px 24px 0;
   border-radius: 28px;
   background: var(--surface);
@@ -129,14 +134,6 @@
   white-space: nowrap;
 }
 
-.savings__dot {
-  flex-shrink: 0;
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  background: var(--positive);
-}
-
 .savings__rate-value {
   color: var(--positive);
   font-size: 22px;
@@ -227,9 +224,9 @@
   --add-radius: 6px;
   display: flex;
   align-items: flex-end;
-  gap: 6px;
+  gap: var(--bar-gap);
   height: 170px;
-  margin-top: 8px;
+  margin-top: 44px;
 }
 
 .savings__bar {
@@ -263,6 +260,37 @@
   background: linear-gradient(180deg, #7b86f0 0%, var(--accent) 100%);
 }
 
+/* Year ticks sit under the bars with the chart's gap, then the axis title. */
+.savings__axis {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 0 16px;
+  border-top: 1px solid var(--faint);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 16px;
+  text-align: center;
+}
+
+.savings__ticks {
+  display: flex;
+  gap: var(--bar-gap);
+  font-variant-numeric: tabular-nums;
+}
+
+.savings__ticks li {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* With no rate there are no earnings, so the bars draw no earnings cap. The rate group stays
+   hidden until a live rate loads, also without JavaScript. A zero minimum, not display: none, lets
+   the caps grow in when the rate arrives. */
+.savings:has([data-savings-rate-group][hidden]) .savings__chart {
+  --earn-min: 0px;
+}
+
 .savings--idle .savings__chart {
   --grow: 0;
 }
@@ -288,9 +316,9 @@
   /* The panel stops at the content column. At 1440, removing the old 80px outer padding keeps
      the inner 1200px layout where it was. */
   .savings__panel {
-    gap: 0;
+    --bar-gap: 16px;
     width: min(100% - 80px, var(--content));
-    height: 720px;
+    min-height: 720px;
     margin-inline: auto;
     padding: 72px 0 0;
     border-radius: 40px;
@@ -304,9 +332,16 @@
     padding-inline: clamp(40px, (100vw - var(--content)) / 2, 80px);
   }
 
-  .savings__chart {
+  .savings__chart,
+  .savings__axis {
     width: auto;
     margin-inline: clamp(24px, (100vw - var(--content)) / 2 + 40px, 120px);
+  }
+
+  .savings__axis {
+    padding-bottom: 24px;
+    font-size: 14px;
+    line-height: 18px;
   }
 
   .savings__copy {
@@ -364,7 +399,6 @@
     --earn-min: 4px;
     --earn-radius: 8px;
     --add-radius: 12px;
-    gap: 16px;
     height: 320px;
     margin-top: auto;
   }

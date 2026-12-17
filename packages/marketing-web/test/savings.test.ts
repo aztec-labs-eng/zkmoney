@@ -28,7 +28,9 @@ describe("savings", () => {
 
     expect(section.querySelector("[data-savings-years]")).toBeNull()
     expect(section.querySelector(".savings__year")).toBeNull()
-    expect(section.querySelector("[data-savings-years-text]")?.textContent).toBe("in 10 years,")
+    expect(section.querySelectorAll(".savings__ticks li")).toHaveLength(
+      section.querySelectorAll(".savings__bar").length,
+    )
     expect(total.textContent).toBe("$12,000.00")
     expect(balance(100, 120)).toBe(12000)
     expect(balance(200, 120)).toBe(24000)

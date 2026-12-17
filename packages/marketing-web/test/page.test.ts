@@ -269,7 +269,7 @@ describe("copy", () => {
   it("removes the Savings year tabs and keeps the ten-year result", () => {
     expect(document.querySelector("[data-savings-years]")).toBeNull()
     expect(document.querySelector(".savings__years")).toBeNull()
-    expect(document.querySelector("[data-savings-years-text]")?.textContent).toContain("10")
+    expect(document.querySelector(".savings__could")?.textContent).toContain("10 years")
   })
 
   it("uses US spelling, the paylink word and no money in button labels", () => {

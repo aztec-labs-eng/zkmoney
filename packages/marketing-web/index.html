@@ -721,9 +721,8 @@
                 <div class="savings__group" data-savings-rate-group hidden>
                   <p class="savings__label">{{savings.rateLabel}}</p>
                   <p class="savings__rate">
-                    <span class="savings__dot" aria-hidden="true"></span
-                    ><strong class="savings__rate-value" data-savings-rate></strong>
-                    <span class="savings__unit">{{savings.perYear}}</span>
+                    <strong class="savings__rate-value" data-savings-rate></strong>
+                    <span class="savings__unit">{{savings.apy}}</span>
                   </p>
                 </div>
               </div>
@@ -736,8 +735,7 @@
                   ></span
                 >
                 <span class="savings__growth" data-savings-growth hidden
-                  ><span data-savings-years-text>{{savings.inYears}}</span>
-                  <span class="savings__earned" data-savings-earned></span>
+                  ><span class="savings__earned" data-savings-earned></span>
                   {{savings.fromEarnings}}</span
                 >
               </p>
@@ -751,16 +749,31 @@
             </div>
           </div>
           <div class="savings__chart" aria-hidden="true" data-savings-chart>
-            <span class="savings__bar" style="--i: 0; --add: 0.0826; --earn: 0.0014"></span>
-            <span class="savings__bar" style="--i: 1; --add: 0.1653; --earn: 0.0061"></span>
-            <span class="savings__bar" style="--i: 2; --add: 0.2479; --earn: 0.014"></span>
-            <span class="savings__bar" style="--i: 3; --add: 0.3305; --earn: 0.0254"></span>
-            <span class="savings__bar" style="--i: 4; --add: 0.4132; --earn: 0.0403"></span>
-            <span class="savings__bar" style="--i: 5; --add: 0.4958; --earn: 0.059"></span>
-            <span class="savings__bar" style="--i: 6; --add: 0.5785; --earn: 0.0815"></span>
-            <span class="savings__bar" style="--i: 7; --add: 0.6611; --earn: 0.108"></span>
-            <span class="savings__bar" style="--i: 8; --add: 0.7437; --earn: 0.1387"></span>
-            <span class="savings__bar" style="--i: 9; --add: 0.8264; --earn: 0.1736"></span>
+            <span class="savings__bar" style="--i: 0; --add: 0.1; --earn: 0"></span>
+            <span class="savings__bar" style="--i: 1; --add: 0.2; --earn: 0"></span>
+            <span class="savings__bar" style="--i: 2; --add: 0.3; --earn: 0"></span>
+            <span class="savings__bar" style="--i: 3; --add: 0.4; --earn: 0"></span>
+            <span class="savings__bar" style="--i: 4; --add: 0.5; --earn: 0"></span>
+            <span class="savings__bar" style="--i: 5; --add: 0.6; --earn: 0"></span>
+            <span class="savings__bar" style="--i: 6; --add: 0.7; --earn: 0"></span>
+            <span class="savings__bar" style="--i: 7; --add: 0.8; --earn: 0"></span>
+            <span class="savings__bar" style="--i: 8; --add: 0.9; --earn: 0"></span>
+            <span class="savings__bar" style="--i: 9; --add: 1; --earn: 0"></span>
+          </div>
+          <div class="savings__axis" aria-hidden="true">
+            <ol class="savings__ticks">
+              <li>1</li>
+              <li>2</li>
+              <li>3</li>
+              <li>4</li>
+              <li>5</li>
+              <li>6</li>
+              <li>7</li>
+              <li>8</li>
+              <li>9</li>
+              <li>10</li>
+            </ol>
+            <p class="savings__axis-title">{{savings.yearsLabel}}</p>
           </div>
         </div>
       </section>
