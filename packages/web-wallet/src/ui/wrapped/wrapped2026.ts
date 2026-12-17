@@ -1,5 +1,5 @@
 import type { WrappedCampaign } from "@obsidion/wallet-features/wrapped/wrapped"
-import poster from "../assets/wrapped/2026-poster.png"
+import poster from "../../assets/wrapped/2026-poster.png"
 
 /** A dev server's `?wrappedVideo=<url>` stands in for the hosted video, to preview the pill. */
 const devVideo = () =>

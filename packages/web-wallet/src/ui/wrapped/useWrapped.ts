@@ -1,7 +1,7 @@
 import { useStore } from "@obsidion/front-core/react"
 import { useState } from "react"
 import { selectWrappedShown } from "@obsidion/wallet-features/wrapped/wrapped"
-import { wrapped2026 } from "../../config/wrapped"
+import { wrapped2026 } from "./wrapped2026"
 import { savePrefs } from "../../platform/storage/deviceKeys"
 import { useSession } from "../../session/session"
 import { useAttention } from "../parts/AttentionProvider/AttentionProvider"
