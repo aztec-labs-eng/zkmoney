@@ -25,6 +25,8 @@
   --night-control: #3c3c3c;
   --night-muted: #949494;
   --night-ink: #fdfdfd;
+  --surface-raised: rgb(255 255 255 / 0.1);
+  --border-card: rgb(255 255 255 / 0.15);
   --radius-card: 24px;
   --font: "Sen", system-ui, sans-serif;
   /* Page edge to content: 20px on phones, the 1440 design's 120px at full width. */
