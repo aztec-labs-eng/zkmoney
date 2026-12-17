@@ -59,7 +59,7 @@
 }
 
 .invest__glyph--usd {
-  z-index: 2;
+  z-index: 0;
   top: 262px;
   left: -18px;
   width: 76px;
@@ -328,7 +328,6 @@
   }
 
   .invest__glyph--usd {
-    z-index: 0;
     top: 276px;
     left: -34px;
     width: 111px;
