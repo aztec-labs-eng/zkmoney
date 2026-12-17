@@ -153,12 +153,15 @@ export function SearchDock<K extends string>({
   }))
   const activeLabel = menu.tabs.find((tab) => tab.name === menu.activeTab)?.label
   if (hidden) return null
+  // The root keeps its native view. Fabric would add one only once `accessibilityViewIsModal` turns
+  // on, and moving the focused field into it would take the keyboard down.
   return (
     <View
+      collapsable={false}
       pointerEvents="box-none"
       style={StyleSheet.absoluteFill}
       accessibilityViewIsModal={modal}
-      onAccessibilityEscape={dismiss}
+      onAccessibilityEscape={modal ? dismiss : undefined}
     >
       <View
         pointerEvents="none"
