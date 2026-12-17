@@ -13,6 +13,7 @@ with one or more weak, "Low" with one or more direct. `variant="inline"` sits in
 slot, with `chevron` when the row opens. `variant="pill"` is the 40px `--surface-segment` capsule,
 with no outline, of a contact's header, and `hideLabel` shrinks it to the ring on a phone while the
 label stays its accessible name. Pass `onClick` to open the explainer. Only the pill lights under
-the pointer: an inline rating sits in a row, so it takes no hover of its own.
+the pointer: an inline rating sits in a row, so under the pointer only its label brightens to the
+primary text color.
 
 Show a rating only when every answer is known. The ring never stands in for a guess.

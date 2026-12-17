@@ -2803,16 +2803,31 @@
 }
 
 /* ---- AvatarStack ---- */
+/* Each avatar under the next has a ring cut out where that one overlaps it, so a gap of the
+   background shows between them. --avatar-stack-size is the diameter, set by AvatarStack. */
 .zkm-avatar-stack {
+  --avatar-stack-overlap: var(--space-12);
+  --avatar-stack-cut: calc(var(--avatar-stack-size) / 2 + var(--space-2));
   display: flex;
   flex: none;
 }
 .zkm-avatar-stack > * {
   flex: none;
-  box-shadow: 0 0 0 2px var(--border-avatar-stack);
+}
+.zkm-avatar-stack > :not(:last-child) {
+  -webkit-mask: radial-gradient(
+    circle at calc(var(--avatar-stack-size) * 1.5 - var(--avatar-stack-overlap)) 50%,
+    transparent var(--avatar-stack-cut),
+    #000 calc(var(--avatar-stack-cut) + 0.5px)
+  );
+  mask: radial-gradient(
+    circle at calc(var(--avatar-stack-size) * 1.5 - var(--avatar-stack-overlap)) 50%,
+    transparent var(--avatar-stack-cut),
+    #000 calc(var(--avatar-stack-cut) + 0.5px)
+  );
 }
 .zkm-avatar-stack > * + * {
-  margin-left: calc(-1 * var(--space-12));
+  margin-left: calc(-1 * var(--avatar-stack-overlap));
 }
 
 /* ---- CountBadge ---- */

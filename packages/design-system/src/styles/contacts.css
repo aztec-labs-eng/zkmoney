@@ -43,6 +43,13 @@
     clip-path: inset(50%);
   }
 }
+/* An inline rating that opens the explainer takes no hover fill, as it sits in a row: its label
+   brightens instead. */
+@media (hover: hover) {
+  .zkm-btn-reset.zkm-privacy-rating--inline:hover .zkm-privacy-rating__label {
+    color: var(--text-primary);
+  }
+}
 .zkm-privacy-rating__chevron {
   margin-left: calc(-1 * var(--space-4));
 }

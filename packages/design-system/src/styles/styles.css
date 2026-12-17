@@ -96,8 +96,6 @@
   --radio-on-dot: var(--palette-neutral-850);
   --radio-off-fill: var(--surface-canvas);
   --radio-off-border: var(--palette-neutral-600);
-  /* An avatar's outline in an overlapping stack, so the edge between two stays visible. */
-  --border-avatar-stack: rgba(var(--ink-rgb), 0.1);
   --surface-segment: rgba(
     var(--ink-rgb),
     0.05

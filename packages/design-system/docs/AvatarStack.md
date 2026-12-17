@@ -2,8 +2,8 @@
 category: Avatars
 ---
 
-A row of `GradientInitialAvatar`s that overlap by 12px, each ringed in `--border-avatar-stack` so
-the edge between two stays visible. `tone` colors every avatar in the row, as for one
+A row of `GradientInitialAvatar`s that overlap by 12px. Each avatar has a 2px ring cut out where the
+next one overlaps it, so the background shows between two in place of an outline. `tone` colors every avatar in the row, as for one
 `GradientInitialAvatar`: `"other"` for people not in your contacts. Pass the `names` in the order
 they should read; a name given twice shows once, and only the first `max` (default 3) show. It is
 decorative (`aria-hidden`), so name the people in the text beside it.
