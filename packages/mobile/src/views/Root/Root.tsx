@@ -702,8 +702,11 @@ export function Root({
   // came from, unless its page is already open.
   const them = opened && counterpartyOf(opened)
   const l1Wallet =
+    // A saved wallet is one on Ethereum: a withdrawal to another chain opens none.
     opened?.kind === "withdrawal"
-      ? opened.address
+      ? !opened.network
+        ? opened.address
+        : undefined
       : opened?.kind === "deposit"
       ? opened.from
       : undefined

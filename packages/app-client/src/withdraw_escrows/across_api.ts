@@ -1,3 +1,4 @@
+import { WalletError } from '@obsidion/core/errors';
 import type { Hex } from 'viem';
 
 import { type AcrossApiOptions, acrossFetch } from '../quotes/providers/across_api.js';
@@ -88,10 +89,12 @@ function requiredTxHash(status: string, txHash: Hex | null | undefined): Hex {
   return txHash;
 }
 
+/** Across's refusal of too small an amount carries no figure, so its code is kept as `bridge.belowFee`. */
 async function checkedJson(name: string, response: Response): Promise<unknown> {
   if (!response.ok) {
-    const { message } = (await response.json().catch(() => ({}))) as { message?: string };
-    throw new Error(`Across ${name} returned ${response.status}${message ? `: ${message}` : ''}`);
+    const { code, message } = (await response.json().catch(() => ({}))) as { code?: string; message?: string };
+    const text = `Across ${name} returned ${response.status}${message ? `: ${message}` : ''}`;
+    throw code === 'AMOUNT_TOO_LOW' ? new WalletError('bridge.belowFee', text) : new Error(text);
   }
   return await response.json();
 }
