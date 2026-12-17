@@ -170,6 +170,8 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
    * replays the deposits.
    */
   const scanFailed = memoryStore<number | undefined>(undefined)
+  /** The last `sipaScan` pass read every deposit address: see `SipaScanResult.complete`. */
+  const scanComplete = memoryStore(false)
   const reportSweeps = createClaimSweepReporter(deps.page.now())
   const reportFailures = createSyncFailureReporter()
   /** The tasks' and `passFor`'s passes, one at a time. */
@@ -385,6 +387,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       )
       observed(result)
       scanFailed.set(result.failed)
+      scanComplete.set(result.complete)
       if (result.resolverFunded > 0) void wake(scan)
       // History replayed onto this device holds the balance and activity placeholders until its
       // claims refreshed the chain view; otherwise the claim run joins a catch-up in progress.
@@ -403,6 +406,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     check,
     scan,
     claim,
+    scanComplete: scanComplete.readonly,
     /** `observedAt` without asking for reads: a flow follows the passes a screen asked for. */
     passedAt: observedAt.readonly,
     /**

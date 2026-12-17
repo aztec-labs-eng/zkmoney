@@ -58,7 +58,7 @@ A [new address](/docs/withdraw#fresh-address) avoids a link to earlier activity.
 
 - **Network providers** see your IP address and request times. Your Ethereum provider sees address lookups. Your Aztec node can group requests from one connection and see when you submit a payment.
 - **Oxide enclaves** decrypt amounts and wallet addresses to check payments. The server operator sees the timing and size of encrypted requests, not the content.
-- **Address screening.** When you connect a wallet to deposit, verify an old account, recover money or withdraw, zk.money sends the address and network to Predicate for [screening](/docs/limits). This includes paylink payouts.
+- **Address screening.** When you connect a wallet to deposit, verify an old account, recover money or withdraw, zk.money sends the address and network to Predicate for [screening](/docs/address-screening). This includes paylink payouts.
 - **Usage data.** zk.money counts sign-up and sign-in steps and daily wallet opens without a user ID. If you turn on analytics, usage events can include a device ID, approximate region, timings and amount ranges. The device ID is a random ID your browser creates, not linked to your account or addresses. It stays until you clear the site's data. Paylink reports use a separate ID to count opens and claims for the same link.
 - **Error reports.** If you send a report, zk.money receives what you type, including any tag or address you mention, even with analytics off.
 - **Docs.** These pages report views, reading depth and searches without a user ID. zk.money can store the words you search for. Don't paste personal details into search.
