@@ -408,7 +408,8 @@
   overflow-x: clip;
 }
 .zkm-skeleton {
-  background: var(--surface-card);
+  background: var(--surface-strong);
+  opacity: var(--skeleton-opacity);
 }
 @media (prefers-reduced-motion: no-preference) {
   .zkm-shimmer--active .zkm-skeleton::after {

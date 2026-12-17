@@ -69,6 +69,7 @@
   --surface-strong: var(
     --palette-neutral-700
   ); /* controls on a card: secondary buttons, the active tab */
+  --skeleton-opacity: 0.35; /* a loading placeholder's block and its light, over --surface-strong */
   --surface-pink: var(--palette-red-900); /* destructive fills */
   --surface-aztec-mark: var(--palette-aztec-ink); /* the disc behind Aztec's symbol */
   --surface-raised: var(--palette-neutral-800); /* fields, menus and chips over a sheet */
@@ -367,6 +368,7 @@
   --surface-card: var(--palette-neutral-50);
   --surface-faint: var(--palette-neutral-50);
   --surface-strong: var(--palette-neutral-100);
+  --skeleton-opacity: 0.5;
   --surface-pink: var(--palette-red-100);
   --surface-raised: var(--palette-neutral-50);
   --surface-sheet-float: var(--palette-white);

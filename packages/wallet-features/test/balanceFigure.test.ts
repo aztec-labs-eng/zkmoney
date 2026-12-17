@@ -29,4 +29,14 @@ describe("sumFigures", () => {
   it("is final once every part is", () => {
     expect(sumFigures([final(1n), final(2n)])).toEqual(final(3n))
   })
+  const syncing = { syncing: true, readThisSession: true }
+  it("counts a part the sync has found nothing in yet as zero, and is provisional", () => {
+    expect(sumFigures([final(5n), selectFigure(0n, syncing)])).toEqual({
+      value: 5n,
+      state: "provisional",
+    })
+  })
+  it("is unknown while the sync has found nothing in every part", () => {
+    expect(sumFigures([selectFigure(0n, syncing), selectFigure(0n, syncing)]).state).toBe("unknown")
+  })
 })

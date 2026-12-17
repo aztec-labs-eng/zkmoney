@@ -71,9 +71,14 @@ describe("selectAccountTotals", () => {
     expect(selectAccountTotals(view(7n), input).total.state).toBe("final")
   })
 
-  it("shows a zero found while syncing as unknown, and so the total", () => {
+  it("shows a zero found while syncing as unknown, and counts it as zero in the total", () => {
     const totals = selectAccountTotals({ ...view(7n), syncing: true }, input)
     expect(totals.savings.state).toBe("unknown")
+    expect(totals.total).toEqual({ value: 7n, state: "provisional" })
+  })
+
+  it("leaves the total unknown while the sync has found nothing anywhere", () => {
+    const totals = selectAccountTotals({ ...view(null), syncing: true }, input)
     expect(totals.total.state).toBe("unknown")
   })
 
