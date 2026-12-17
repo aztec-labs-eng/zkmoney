@@ -7,7 +7,7 @@ import type {
   PasskeyAssertion,
 } from "@obsidion/mobile-engine/protocol"
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react"
-import { Alert, BackHandler } from "react-native"
+import { Alert, AppState, BackHandler } from "react-native"
 import { Sheet, usePageSlide } from "@obsidion/mobile-ds"
 import { useTick } from "../../hooks/useTick"
 import type { Appearance } from "../../logic/appearance/appearance"
@@ -27,6 +27,7 @@ import {
 import { failureWords } from "../../logic/failure/failure"
 import { routeNote, signInRoute } from "../../logic/passkey/passkey"
 import { paymentRow, type EnginePayment } from "../../logic/payment/payment"
+import { followProtection } from "../../logic/protection/protectionReads"
 import type { ShowingWork } from "../../logic/payment/showingWork"
 import type { ActivityFilter } from "../../logic/activity/activity"
 import { funded, noMoneyYet, signedUpAccount, testNetworkName } from "../../logic/receive/receive"
@@ -677,29 +678,21 @@ export function Root({
   // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
   // iOS ended.
   const account = screen.name === "home" ? screen.account : paying?.account
-  // With the multi-passkey flow, Settings reads the account's keys each time it opens, so a phone key
-  // that stopped shows. The read carries on into Account protection, and a failed one runs again a
-  // few times, as while the page reopens the account iOS ended.
+  // With the multi-passkey flow, Settings and Account protection read the account's keys each time
+  // one opens and each time the app comes back from the background, so a phone key that stopped
+  // shows. A failed read runs again a few times, as while the page reopens the account iOS ended.
   const [protection, setProtection] = useState<{ address: string; keys: EngineProtection }>()
   const address = account?.address
   const readsKeys = multiPasskey && (tab === "settings" || tab === "protection")
   useEffect(() => {
     if (!readsKeys || !address) return
-    let live = true
-    let again: ReturnType<typeof setTimeout> | undefined
-    const read = (tries: number) =>
-      void engine.request("accountProtection", null).then((reply) => {
-        if (!live) return
-        if (reply.ok) setProtection({ address, keys: reply.value })
-        else if (tries < PROTECTION_RETRIES)
-          again = setTimeout(() => read(tries + 1), PROTECTION_RETRY_MS * 2 ** tries)
-      })
-    read(0)
-    return () => {
-      live = false
-      clearTimeout(again)
-    }
-  }, [engine, readsKeys, address])
+    return followProtection(
+      () => engine.request("accountProtection", null),
+      AppState,
+      (keys) => setProtection({ address, keys }),
+      { retryMs: PROTECTION_RETRY_MS, retries: PROTECTION_RETRIES },
+    )
+  }, [engine, readsKeys, address, tab])
   const keys = protection && protection.address === address ? protection.keys : undefined
   // Above the tabs, so a slide of the page dots that switches the tab carries on in the new one.
   const slide = usePageSlide(BAR_TABS.indexOf(bar))
