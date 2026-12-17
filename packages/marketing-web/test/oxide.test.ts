@@ -39,6 +39,7 @@ describe("Oxide vault lock states", () => {
   function mount() {
     const { window } = new JSDOM(html)
     const document = window.document
+    vi.stubGlobal("document", document)
     mountOxide(document.body, false)
     enter()
     const root = document.body
@@ -77,6 +78,34 @@ describe("Oxide vault lock states", () => {
     await vi.advanceTimersByTimeAsync(1100)
     expect(page.ring("oxide").getAttribute("data-state")).toBe("pass")
     expect(page.label("oxide")).toBe("Unlocked")
+  })
+
+  it("plays a dial's own check when it is tapped", async () => {
+    const page = mount()
+    page.document.querySelector<HTMLButtonElement>('[data-mode="forged"]')!.click()
+    await vi.advanceTimersByTimeAsync(4700)
+    page.ring("oxide").dispatchEvent(new page.window.Event("click"))
+    expect(page.ring("oxide").getAttribute("data-state")).toBe("wait")
+    expect(page.ring("aztec").getAttribute("data-state")).toBe("pass")
+    await vi.advanceTimersByTimeAsync(1100)
+    expect(page.ring("oxide").getAttribute("data-state")).toBe("fail")
+  })
+
+  it("opens the door once both dials pass", async () => {
+    const page = mount()
+    const animate = vi.fn(() => ({
+      finished: Promise.resolve(),
+      commitStyles() {},
+      cancel() {},
+    }))
+    Object.assign(page.window.HTMLElement.prototype, { animate })
+    const door = page.document.querySelector<HTMLElement>("[data-door]")!
+    page.ring("aztec").dispatchEvent(new page.window.Event("click"))
+    await vi.advanceTimersByTimeAsync(1100)
+    page.ring("oxide").dispatchEvent(new page.window.Event("click"))
+    await vi.advanceTimersByTimeAsync(1400)
+    expect(page.ring("oxide").getAttribute("data-state")).toBe("pass")
+    expect(animate.mock.contexts.includes(door)).toBe(true)
   })
 
   it("leaves Oxide red and the door shut on a forged proof", async () => {

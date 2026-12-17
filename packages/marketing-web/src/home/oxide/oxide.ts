@@ -1,3 +1,4 @@
+import { movementHold } from "../shared/movementHold"
 import { oxide } from "./oxide.copy"
 
 type Lock = "pass" | "fail" | "wait" | "idle"
@@ -47,6 +48,7 @@ export function mountOxide(root: HTMLElement, reduceMotion: boolean) {
   }
 
   let runId = 0
+  let mode: Mode = "real"
   let live: Animation[] = []
   const guard = (id: number) => {
     if (id !== runId) throw CANCEL
@@ -97,6 +99,14 @@ export function mountOxide(root: HTMLElement, reduceMotion: boolean) {
       tween(spill, [{ opacity: 1 }, { opacity: 0 }], 420, id),
       tween(leak, [{ opacity: 1 }, { opacity: 0 }], 420, id),
     ])
+  // Both locks passed: light the seam, swing the door open, hold, and shut it.
+  const unlock = async (id: number) => {
+    await sleep(160, id)
+    await tween(leak, [{ opacity: 0 }, { opacity: 1 }], 380, id, "ease-out")
+    await openDoor(id)
+    await sleep(800, id)
+    await closeDoor(id)
+  }
   const reset = () => {
     for (const animation of live) animation.cancel()
     live = []
@@ -108,9 +118,10 @@ export function mountOxide(root: HTMLElement, reduceMotion: boolean) {
     spill.style.opacity = "0"
   }
 
-  const run = async (mode: Mode) => {
+  const run = async (next: Mode) => {
     runId++
     const id = runId
+    mode = next
     reset()
     for (const b of buttons) b.setAttribute("aria-pressed", String(b.dataset.mode === mode))
     if (reduceMotion) {
@@ -129,11 +140,7 @@ export function mountOxide(root: HTMLElement, reduceMotion: boolean) {
       await sleep(1040, id)
       if (mode === "real") {
         setLock(1, "pass")
-        await sleep(160, id)
-        await tween(leak, [{ opacity: 0 }, { opacity: 1 }], 380, id, "ease-out")
-        await openDoor(id)
-        await sleep(800, id)
-        await closeDoor(id)
+        await unlock(id)
         return
       }
       setLock(1, "fail")
@@ -148,6 +155,8 @@ export function mountOxide(root: HTMLElement, reduceMotion: boolean) {
   let seen = false
   let auto = true
   let onScreen = false
+  let held = false
+  let looping = false
   for (const b of buttons) {
     b.addEventListener("click", () => {
       seen = true
@@ -168,12 +177,59 @@ export function mountOxide(root: HTMLElement, reduceMotion: boolean) {
   setLock(0, "idle")
   setLock(1, "idle")
   setResult("wait")
+  // One loop at a time. A dial check or a mode click takes over the run and ends the loop.
   const keepReal = async () => {
-    if (!auto || !onScreen || seen) return
-    await run("real")
-    await sleep(500, runId)
-    keepReal()
+    if (looping) return
+    looping = true
+    while (auto && onScreen && !seen && !held) {
+      const id = runId + 1
+      await run("real")
+      await sleep(500, id).catch(() => {})
+      if (id !== runId) break
+    }
+    looping = false
   }
+
+  // Pointing at a dial, or tapping it, plays that lock's check in the current mode. The other lock
+  // keeps its result, and the door opens once both have passed.
+  const check = async (i: number) => {
+    runId++
+    const id = runId
+    for (const animation of live) animation.cancel()
+    live = []
+    setResult("wait")
+    locks.forEach(({ item }, j) => {
+      if (j !== i && item?.getAttribute("data-state") === "wait") setLock(j, "idle")
+    })
+    setLock(i, "wait")
+    try {
+      await sleep(1040, id)
+      setLock(i, i === 0 || mode === "real" ? "pass" : "fail")
+      if (locks.every(({ item }) => item?.getAttribute("data-state") === "pass")) await unlock(id)
+    } catch (error) {
+      if (error !== CANCEL) throw error
+    }
+  }
+  // A dial scrolled under a still pointer gets a pointer event at the old position. Only a real
+  // move starts a check, as in movementHold.
+  let last = { x: -1, y: -1 }
+  document.addEventListener("pointermove", (e) => (last = { x: e.clientX, y: e.clientY }), {
+    passive: true,
+  })
+  locks.forEach(({ ring }, i) => {
+    let active = false
+    ring?.addEventListener("pointermove", (e) => {
+      if (active || (e.clientX === last.x && e.clientY === last.y)) return
+      active = true
+      check(i)
+    })
+    ring?.addEventListener("pointerleave", () => (active = false))
+    ring?.addEventListener("click", () => check(i))
+  })
+  movementHold(stage, (next) => {
+    held = next
+    if (!held && onScreen && !seen) keepReal()
+  })
   new IntersectionObserver(
     ([entry]) => {
       if (!entry) return

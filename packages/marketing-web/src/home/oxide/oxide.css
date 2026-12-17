@@ -93,13 +93,12 @@
   transform: translate(2px, -2px);
 }
 
-/* The vault, its two locks and the payment's result. On phones the lock labels sit in a row under
-   the picture; from 900px they hang beside the dials with leader lines. */
+/* The vault, its two locks and the payment's result. The lock labels hang beside the dials with
+   leader lines at every width. On narrow phones the picture shifts left to make room for them;
+   the section clips its empty left edge. */
 .oxide__stage {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
+  position: relative;
+  left: clamp(-24px, (100vw - 430px) / 2, 0px);
   width: min(100% + 20px, 520px);
   margin-inline: -10px;
   align-self: center;
@@ -181,7 +180,12 @@
 }
 
 .oxide__rings {
-  display: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
 }
 
 .oxide__ring {
@@ -192,6 +196,8 @@
   transform-box: fill-box;
   transform-origin: center;
   opacity: 0;
+  /* The whole dial, not just the stroke, is the hover target. */
+  pointer-events: all;
   transition: stroke 0.25s ease, filter 0.25s ease, opacity 0.25s ease;
 }
 
@@ -221,26 +227,29 @@
   vector-effect: non-scaling-stroke;
 }
 
-.oxide__locks {
+.oxide__lock {
+  position: absolute;
+  left: 79.5%;
   display: flex;
-  justify-content: center;
-  gap: 24px;
-  width: 100%;
+  flex-direction: column;
+  gap: 2px;
+  transform: translateY(-50%);
+  white-space: nowrap;
 }
 
-.oxide__lock {
-  display: flex;
-  flex: 0 1 150px;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
+.oxide__lock--aztec {
+  top: 40.05%;
+}
+
+.oxide__lock--oxide {
+  top: 63.02%;
 }
 
 .oxide__lock-name {
   color: #ffffff;
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 600;
-  line-height: 22px;
+  line-height: 20px;
 }
 
 .oxide__lock-status {
@@ -248,9 +257,9 @@
   align-items: center;
   gap: 6px;
   color: var(--oxide-wait);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
-  line-height: 18px;
+  line-height: 16px;
   transition: color 0.25s ease;
 }
 
@@ -304,43 +313,28 @@
   }
 
   .oxide__stage {
-    position: relative;
-    display: block;
+    left: 0;
     width: auto;
     margin-block: 15px;
     margin-inline: 0 calc(-1 * clamp(0px, (100vw - 1200px) / 2 - 40px, 80px));
-  }
-
-  .oxide__rings {
-    position: absolute;
-    inset: 0;
-    display: block;
-    width: 100%;
-    height: 100%;
-    overflow: visible;
   }
 
   .oxide__door {
     perspective: none;
   }
 
-  .oxide__locks {
-    display: block;
-  }
-
   .oxide__lock {
-    position: absolute;
-    left: 79.5%;
-    transform: translateY(-50%);
-    white-space: nowrap;
+    gap: 4px;
   }
 
-  .oxide__lock--aztec {
-    top: 40.05%;
+  .oxide__lock-name {
+    font-size: 17px;
+    line-height: 22px;
   }
 
-  .oxide__lock--oxide {
-    top: 63.02%;
+  .oxide__lock-status {
+    font-size: 14px;
+    line-height: 18px;
   }
 }
 
