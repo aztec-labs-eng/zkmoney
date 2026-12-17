@@ -2,7 +2,7 @@
 export default {
   title: "Page not found | zk.money",
   code: "404",
-  heading: "This page doesn’t exist.",
-  lede: "The link may be old or mistyped.",
+  heading: "This page doesn’t exist. Or it’s private.",
+  lede: "Who knows? The link may be old or mistyped.",
   back: "Back to zk.money",
 } as const
