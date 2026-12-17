@@ -93,6 +93,7 @@ describe("ingest", () => {
 describe("trafficSource", () => {
   it("takes a known utm_source, and any other tag as other", () => {
     expect(trafficSource("https://zk.money/?utm_source=x-ads", "")).toBe("x-ads")
+    expect(trafficSource("https://zk.money/?utm_source=wallet", "")).toBe("wallet")
     expect(trafficSource("https://zk.money/?utm_source=newsletter", "")).toBe("other")
   })
 
@@ -102,6 +103,14 @@ describe("trafficSource", () => {
     expect(trafficSource("https://zk.money/", "https://news.ycombinator.com/")).toBe("other")
     expect(trafficSource("https://zk.money/", "https://docs.zk.money/docs")).toBe("direct")
     expect(trafficSource("https://zk.money/", "")).toBe("direct")
+  })
+})
+
+describe("Investments campaign attribution", () => {
+  it("maps the wallet source and Investments campaign from the URL", () => {
+    const url = "https://zk.money/waitlist/?interest=beta&utm_source=wallet&utm_medium=app&utm_campaign=investments"
+    expect(trafficSource(url, "")).toBe("wallet")
+    expect(campaignOf(url)).toBe("investments")
   })
 })
 

@@ -35,8 +35,8 @@ describe("waitlist URL", () => {
 })
 
 describe("campaignOf", () => {
-  it("keeps the four closed campaigns, maps unknown tags to other, and drops absent ones", () => {
-    for (const campaign of ["waitlist", "mobile-app", "card", "beta"]) {
+  it("keeps the five closed campaigns, maps unknown tags to other, and drops absent ones", () => {
+    for (const campaign of ["waitlist", "mobile-app", "card", "beta", "investments"]) {
       expect(campaignOf(`https://zk.money/?utm_campaign=${campaign}`)).toBe(campaign)
     }
     expect(campaignOf("https://zk.money/?utm_campaign=%20CARD%20")).toBe("card")

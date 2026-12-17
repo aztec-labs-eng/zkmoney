@@ -17,7 +17,7 @@ export type Signup =
   | { list: "card"; email: string; region: string }
 
 /** The pages' closed campaign names and the analytics buckets they map to. */
-export const CAMPAIGNS = ["waitlist", "mobile-app", "card", "beta"] as const
+export const CAMPAIGNS = ["waitlist", "mobile-app", "card", "beta", "investments"] as const
 type Campaign = (typeof CAMPAIGNS)[number]
 
 const PROD_HOST = /^(www\.)?zk\.money$/
