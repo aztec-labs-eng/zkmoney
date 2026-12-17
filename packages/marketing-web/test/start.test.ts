@@ -124,6 +124,17 @@ describe("tag rules", () => {
 })
 
 describe("tag picker", () => {
+  it("matches the tags section's muted 0xAddress treatment without a strike", () => {
+    const { window } = new JSDOM(html)
+    const heading = window.document.querySelector(".tags__strike")!
+    const lede = window.document.querySelector(".start__muted")!
+    expect(heading.textContent).toBe("0xAddress")
+    expect(lede.textContent).toBe("0xAddress")
+    expect(lede.tagName).toBe("SPAN")
+    expect(lede.closest("s")).toBeNull()
+    expect(lede.classList.contains("tags__strike")).toBe(false)
+  })
+
   it("shows the latest available answer and wallet handoff without a pay-page line", async () => {
     const page = mount(async () => "available")
     page.type("alice")
