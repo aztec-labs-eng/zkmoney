@@ -71,6 +71,8 @@ export function createPushDeviceRouter(pool: Pool, opts: PushDeviceOptions): Rou
           { appId, acceptDevelopment, rootCaPem },
         )
         publicKey = attested.publicKey
+        // App Attest's environment stands for APNs's only while the app leaves
+        // com.apple.developer.devicecheck.appattest-environment at its default.
         environment = attested.environment === "development" ? "sandbox" : "production"
       }
       counter = verifyAssertion(assertion, publicKey, sha256(`zk.money push-device v1\n${token}`), {
@@ -129,19 +131,19 @@ export function createPushDeviceRouter(pool: Pool, opts: PushDeviceOptions): Rou
 
   return Router()
     .use(
-      rateLimit({
-        windowMs: 60_000,
-        max: 10_000,
-        legacyHeaders: false,
-        keyGenerator: () => "global",
-      }),
-      // Below the global limiter, so its standard headers are the ones a caller sees.
+      // Per address first, so requests it refuses never count against the shared budget.
       rateLimit({
         windowMs: 60_000,
         max: 30,
         standardHeaders: true,
         legacyHeaders: false,
         keyGenerator: viewerAddressKey,
+      }),
+      rateLimit({
+        windowMs: 60_000,
+        max: 10_000,
+        legacyHeaders: false,
+        keyGenerator: () => "global",
       }),
     )
     .put("/", guarded(put))
