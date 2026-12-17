@@ -107,11 +107,75 @@
   position: relative;
   width: 100%;
   aspect-ratio: 4 / 3;
+  perspective: 1100px;
+  perspective-origin: 34% 44%;
 }
 
 .oxide__vault-img {
+  display: block;
   width: 100%;
   height: 100%;
+}
+
+/* The moved-dial base and the cut-out door share one 840 × 630 coordinate space. The door's
+   left edge is the hinge; it swings toward the viewer without exposing a seam. */
+.oxide__door {
+  position: absolute;
+  left: 36.5476%;
+  top: 22.8571%;
+  width: 36.3095%;
+  height: 57.3016%;
+  transform-origin: 0 50%;
+  transform-style: flat;
+  will-change: transform;
+}
+
+.oxide__door-img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.oxide__door-shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #0000 10%, #00000038);
+  opacity: 0;
+}
+
+.oxide__door-rings {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.oxide__spill {
+  position: absolute;
+  left: 66.6667%;
+  top: 22.2222%;
+  width: 23.8095%;
+  height: 60.3175%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, #e9e6ff40, #6656eb1c 55%, transparent);
+  mix-blend-mode: screen;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.oxide__leak {
+  position: absolute;
+  right: -1px;
+  top: 4%;
+  width: 3px;
+  height: 92%;
+  border-radius: 3px;
+  background: linear-gradient(#fdfdfd00, #fdfdfd 14%, #fdfdfd 86%, #fdfdfd00);
+  box-shadow: 0 0 10px 2px #fdfdfdbb, 0 0 34px 8px #fdfdfd38, 0 0 80px 22px #6656eb4d;
+  opacity: 0;
 }
 
 .oxide__rings {
@@ -148,26 +212,6 @@
   stroke: var(--night-control);
   stroke-width: 1;
   vector-effect: non-scaling-stroke;
-}
-
-/* Light through the door's seam once a payment goes through. */
-.oxide__seam {
-  position: absolute;
-  left: 72.5%;
-  top: 24.4%;
-  width: 4px;
-  height: 55%;
-  border-radius: 4px;
-  background: linear-gradient(#fdfdfd00, #fdfdfd 15%, #fdfdfd 85%, #fdfdfd00);
-  box-shadow: 0 0 14px 3px #fdfdfdaa, 0 0 48px 14px #fdfdfd33, 0 0 90px 24px #6656eb40;
-  opacity: 0;
-  transform: scaleY(0.6);
-  transition: opacity 0.5s ease, transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-.oxide__seam.is-open {
-  opacity: 1;
-  transform: none;
 }
 
 .oxide__locks {
@@ -265,6 +309,10 @@
     overflow: visible;
   }
 
+  .oxide__door {
+    perspective: none;
+  }
+
   .oxide__locks {
     display: block;
   }
@@ -312,7 +360,10 @@
 
 @media (prefers-reduced-motion: reduce) {
   .oxide__ring,
-  .oxide__seam,
+  .oxide__door,
+  .oxide__door-shade,
+  .oxide__leak,
+  .oxide__spill,
   .oxide__lock-status svg {
     animation: none !important;
     transition: none;

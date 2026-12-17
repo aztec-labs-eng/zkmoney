@@ -18,5 +18,6 @@ export const oxide = {
     pass: "Unlocked",
     fail: "Stays locked",
     wait: "Checking",
+    idle: "Waiting",
   },
 } as const
