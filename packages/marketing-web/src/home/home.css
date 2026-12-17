@@ -18,25 +18,29 @@
 /* Maria's phone alignment pass: reading copy follows the left edge. Only the hero and the final
    waitlist block keep their centered composition. */
 @media (max-width: 899px) {
-  .section .title,
-  .section .lede,
-  .section h3,
-  .section p,
-  .section li,
-  .section summary {
+  .section:not(.savings):not(.oxide) .title,
+  .section:not(.savings):not(.oxide) .lede,
+  .section:not(.savings):not(.oxide) h3,
+  .section:not(.savings):not(.oxide) p,
+  .section:not(.savings):not(.oxide) li,
+  .section:not(.savings):not(.oxide) summary {
     text-align: left;
   }
 
-  .section .wrap,
-  .section [class*="__copy"],
-  .section [class*="__intro"],
-  .section [class*="__head"] {
+  .section:not(.savings):not(.oxide) .wrap,
+  .section:not(.savings):not(.oxide) [class*="__copy"],
+  .section:not(.savings):not(.oxide) [class*="__intro"],
+  .section:not(.savings):not(.oxide) [class*="__head"] {
     text-align: left;
   }
 
-  .section [class*="__copy"],
-  .section [class*="__intro"] {
+  .section:not(.savings):not(.oxide) [class*="__copy"],
+  .section:not(.savings):not(.oxide) [class*="__intro"] {
     align-items: flex-start;
+  }
+
+  .section:not(.savings):not(.oxide) summary > * {
+    text-align: left;
   }
 
   .hero,
@@ -61,22 +65,6 @@
 
   .passkeys__points,
   .passkeys__point {
-    text-align: left;
-  }
-}
-
-@media (max-width: 899px) {
-  .section p,
-  .section h3,
-  .section li {
-    text-align: left;
-  }
-
-  .section summary {
-    text-align: left;
-  }
-
-  .section summary > * {
     text-align: left;
   }
 }
