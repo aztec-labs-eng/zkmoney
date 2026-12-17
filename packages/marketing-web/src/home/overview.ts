@@ -3,8 +3,8 @@ import { movementHold } from "./movementHold"
 export const INDIGO = "#5762ea"
 
 const GLYPHS = "0123456789abcdef••"
-const PHASE_MS = 6500
-const FLOW_SECONDS = 1.8
+const PHASE_MS = 4300
+const FLOW_SECONDS = 1.2
 const FIRST_SPAWN = 0.25
 const LATER_SPAWN = 1.3
 
@@ -207,14 +207,14 @@ export function mountOverview(root: HTMLElement, reduceMotion: boolean) {
     erase()
   }
 
-  const movers = [...networks, glow, line, balance].filter((el): el is HTMLElement => Boolean(el))
+  const movers = [...networks, balance]
   movers.forEach((el, i) => {
     el.classList.add("overview__mover")
     el.style.setProperty("--move-delay", `${i < 6 ? i * 45 : 120}ms`)
   })
   svgs.forEach((svg) => svg.classList.add("overview__flow-svg"))
 
-  // Mirror around the middle of the flow's content box, so the pills land in each other's columns.
+  // Mirror the cards around the flow's center. The junction line and glow stay fixed in the card.
   let centerX = flow.clientWidth / 2
   const measure = () => {
     const style = getComputedStyle(flow)
