@@ -325,13 +325,7 @@ function SplitLanding({
   // A payer not on the list picks which open place to take, when their amounts differ.
   const [placing, setPlacing] = useState(false)
   const toSheet = (share: number, claim?: Claim): LinkShareRoute => ({
-    openLinkShare: linkShare(
-      split,
-      hexToBytes(seed),
-      share,
-      claim,
-      claim && methods.find((m) => m.id === claim.method),
-    ),
+    openLinkShare: linkShare(split, hexToBytes(seed), share, claim),
   })
   // A share the payer picked stays behind Home, so Back returns to the list.
   const payShare = (share: number) => navigate("/", { state: toSheet(share) })

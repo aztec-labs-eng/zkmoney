@@ -4,6 +4,7 @@ import {
   isSplitRequest,
   splitShareRequestId,
   type FoundSplit,
+  type PayDetailsRef,
   type PayMethod,
   type QueryState,
   type Split,
@@ -285,8 +286,8 @@ export interface LinkShare {
   claim?: Claim
   /** A request's long link: the payer can't remind the requester of a payment from it. */
   longLink?: true
-  /** The requester's way the claim says the payer paid by. */
-  way?: PayMethod
+  /** The requester's ways the link names, which name the way a claim says. */
+  payDetails?: PayDetailsRef
 }
 
 /** The router state a split's link sends a signed-in payer Home with: the share's pay sheet. */
@@ -312,13 +313,7 @@ export function hostsSignup(state: unknown): boolean {
  * Share `share` of the split `seed` names, as a signed-in payer pays it from their balance: the
  * request it fulfills, and the requester's address the link pins.
  */
-export function linkShare(
-  split: Split,
-  seed: Uint8Array,
-  share: number,
-  claim?: Claim,
-  way?: PayMethod,
-): LinkShare {
+export function linkShare(split: Split, seed: Uint8Array, share: number, claim?: Claim): LinkShare {
   const { token, requester, note } = split
   return {
     share: {
@@ -332,7 +327,7 @@ export function linkShare(
     },
     link: { ...(requester.address && { requesterPin: requester.address }) },
     ...(claim && { claim }),
-    ...(way && { way }),
+    ...(claim && split.payDetails && { payDetails: split.payDetails }),
   }
 }
 

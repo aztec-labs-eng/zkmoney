@@ -1,7 +1,7 @@
 import { useCallback, useState, type ReactNode } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { exceedsBalance, NO_SERVICE, serviceStatus, type PayMethod } from "@obsidion/front-core"
+import { exceedsBalance, NO_SERVICE, serviceStatus, type PayDetailsRef } from "@obsidion/front-core"
 import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { useStore } from "@obsidion/front-core/react"
 import { FocusAmount, FocusSheet, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
@@ -15,6 +15,7 @@ import {
 import type { LinkShare } from "@obsidion/wallet-features/flows/splits/splitLanding"
 import type { Claim } from "@obsidion/wallet-features/flows/requests/requestLandingTransition"
 import { payWayName } from "@obsidion/wallet-features/flows/payDetails/payWays"
+import { usePayMethods } from "@obsidion/wallet-features/flows/requests/usePayMethods"
 import { remindable } from "@obsidion/wallet-features/flows/requests/requestReports"
 import {
   useCurrentOperation,
@@ -86,13 +87,13 @@ export function SharePaySheet(
         {...(props.onAddMoney && { onAddMoney: props.onAddMoney })}
       />
     ) : null
-  const { share, link, claim, longLink, way } = props.linkShare
+  const { share, link, claim, longLink, payDetails } = props.linkShare
   return (
     <ShareSheet
       share={share}
       link={link}
       {...(claim && !longLink && { claim })}
-      {...(way && { way })}
+      {...(payDetails && { payDetails })}
       fulfilled={!!claim || linkSharePaid(tagged, [sending, paying], id)}
       savesRequester={linkShareSavesRequester(contacts, share.contactTag, link.requesterPin)}
       onClose={props.onClose}
@@ -105,7 +106,7 @@ function ShareSheet({
   share,
   link,
   claim,
-  way,
+  payDetails,
   fulfilled,
   savesRequester = false,
   intro,
@@ -116,8 +117,8 @@ function ShareSheet({
   link?: ShareLink
   /** This device said the payer paid it another way. */
   claim?: Claim
-  /** The requester's way the claim says the payer paid by. */
-  way?: PayMethod
+  /** The requester's ways the link names, which name the way a claim says. */
+  payDetails?: PayDetailsRef
   /** Paid already: `undefined` while that is not known yet. */
   fulfilled: boolean | undefined
   /** The payment adds the requester to the contacts. A link's sheet says so. */
@@ -127,6 +128,7 @@ function ShareSheet({
   onAddMoney?: (amountAtomic: bigint) => void
 }) {
   const session = useSession()
+  const way = usePayMethods(session.page, claim && payDetails).find((m) => m.id === claim?.method)
   const outcome = useProvingOutcome("send")
   const toWallet = useToWallet()
   const flow = useScreenFlow(
