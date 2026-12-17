@@ -22,7 +22,7 @@ html[data-theme="light"] {
   --ifm-code-padding-horizontal: 5px;
   --ifm-code-padding-vertical: 1px;
   --ifm-pre-line-height: 1.65;
-  --ifm-navbar-shadow: 0 1px 0 var(--border-hairline);
+  --ifm-navbar-shadow: 0 1px 0 var(--border-header);
   --ifm-navbar-link-color: var(--text-secondary);
   --ifm-navbar-link-hover-color: var(--text-primary);
   --ifm-navbar-search-input-background-color: var(--surface-faint);
@@ -195,6 +195,14 @@ html[data-theme="dark"] [class*="hitWrapper"] mark {
   text-transform: uppercase;
 }
 
+/* On the light sidebar surface, indigo-600 keeps AA contrast at 12px. */
+html[data-theme="light"]
+  .theme-doc-sidebar-item-category-level-1
+  > .menu__list-item-collapsible
+  > .menu__link {
+  color: var(--accent-indigo-text);
+}
+
 .theme-doc-sidebar-item-category-level-1 > .menu__list {
   padding-left: 0;
 }
@@ -302,7 +310,7 @@ html[data-theme="dark"] [class*="hitWrapper"] mark {
 
 .pagination-nav__link {
   border: 1px solid transparent;
-  border-radius: var(--radius-18);
+  border-radius: var(--radius-16);
   background: var(--surface-card);
   transition: border-color 0.15s ease;
 }
@@ -318,6 +326,11 @@ html[data-theme="dark"] [class*="hitWrapper"] mark {
 .pagination-nav__label {
   color: var(--text-primary);
   font-family: var(--font-display);
+}
+
+.pagination-nav__link--prev .pagination-nav__label::before,
+.pagination-nav__link--next .pagination-nav__label::after {
+  content: none;
 }
 
 .table-of-contents__link {
