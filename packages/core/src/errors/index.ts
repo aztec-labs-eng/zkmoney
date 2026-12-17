@@ -457,6 +457,8 @@ export type ErrorCode =
   | "recovery.deployUnknown"
   /** The deposit address holds none of the token a recovery would move. */
   | "recovery.depositEmpty"
+  /** The node refused the recovery as it would revert, so nothing was sent; `cause` says why. */
+  | "recovery.rejected"
   /** A recovery's read of a deposit address failed; its cause says why. */
   | "recovery.depositUnread"
   /** A previous version's deposit is looked up only while signed in. */
@@ -677,7 +679,10 @@ export type ErrorCode =
   | "holding.unknownBridge"
   /** A contract a holding feature needs is missing, malformed or zero; `detail` names it. */
   | "holding.unusableAddress"
-  /** The wallet reads no holding of the feature's kind or conversion; `detail` names it. */
+  /**
+   * The wallet reads no holding of the feature's kind or conversion, or no spot holding of the
+   * entry's id, token or price; `detail` names it.
+   */
   | "holding.unsupported"
   /** A vault feature's deployment has no one usable executor feature; `detail` names why. */
   | "holding.noExecutor"
@@ -726,6 +731,8 @@ export type ErrorCode =
   | "prover.assertionFailed"
   /** The node did not answer a request; the transport error rides as `cause`. */
   | "node.unreachable"
+  /** The published list of fixed bug reports could not be read, or did not parse. */
+  | "bugReport.fixesUnread"
   /** Device storage (tab stash, `localStorage`, the wallet's key-value store) refused a read, write or close. */
   | "storage.unavailable"
   /** The browser refused the memory the page asked for. */

@@ -4,6 +4,7 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   bestEffort,
   savingsVaultSwapGain,
+  termsAccepted,
   UNREAD,
   type MoveDirection,
   type SavingsMoveTiming,
@@ -180,10 +181,14 @@ export function MoveFundsSheet({
   const [requote, setRequote] = useState<{ request: MovePriceRequest; again: MovePriceRequest }>()
   /** Why the review shows figures other than the ones confirmed. */
   const [requoted, setRequoted] = useState<string>()
-  // Funds going into a vault need its terms accepted here, each time; a move out is the user's own
-  // funds coming back. Kept by that vault: one provider's terms never stand for another's.
+  // Funds going into a vault need its terms accepted, here or on an earlier move into it; a move
+  // out is the user's own funds coming back. Kept by that vault: one provider's terms never stand
+  // for another's.
+  const remembered = useStore(session.savingsTerms.view, ({ records }) =>
+    termsAccepted(records, termsRow),
+  )
   const [acceptedFor, setAcceptedFor] = useState<string>()
-  const accepted = termsRow !== undefined && acceptedFor === termsRow.id
+  const accepted = termsRow !== undefined && (remembered || acceptedFor === termsRow.id)
   const termsNeeded = (direction === "in" || intoRow !== undefined) && !accepted
   const left = useRef(false)
   const outcome = useProvingOutcome("savings")
@@ -361,6 +366,7 @@ export function MoveFundsSheet({
     setPhase("working")
     const operationId = moveOperationId()
     try {
+      if (termsRow) await bestEffort("unknown", session.savingsTerms.accept(termsRow))
       const moves = await session.moveCommands?.ready()
       if (!moves) throw new WalletError("account.locked", "moves need a signed-in account")
       if (intoFigures) {
@@ -485,6 +491,19 @@ export function MoveFundsSheet({
       />
     )
   }
+  // Savings' side before its vault is read: the move waits on it, and the sheet opens anyway.
+  const savingsPending = (
+    <MoveSide
+      side="to"
+      label={copy.to}
+      icon={<AccountIcon icon="line-chart-line" />}
+      title={copy.savings}
+      ring
+      items={[]}
+      selected={undefined}
+      onPick={() => {}}
+    />
+  )
   const fromCard =
     direction === "in"
       ? walletSide("from", [walletItem, ...outRows.map(toRow)], (id) => {
@@ -499,11 +518,12 @@ export function MoveFundsSheet({
         )
   const toCard =
     direction === "in"
-      ? row &&
-        vaultSide("to", row, inRows.map(toRow), (id) => {
-          setChosen(id)
-          setMaxed(false)
-        })
+      ? row
+        ? vaultSide("to", row, inRows.map(toRow), (id) => {
+            setChosen(id)
+            setMaxed(false)
+          })
+        : savingsPending
       : intoRow
       ? vaultSide("to", intoRow, [walletItem, ...destinations.map(toRow)], pickDestination)
       : walletSide("to", [walletItem, ...destinations.map(toRow)], pickDestination)
@@ -535,7 +555,10 @@ export function MoveFundsSheet({
   const eta = live ? etaPhrase(live.seconds) : copy.fallbackEta
   const arrival =
     landing?.rate === undefined
-      ? fmt(copy.arrives.plain, { account: landing ? vaultName(landing) : copy.main, eta })
+      ? fmt(copy.arrives.plain, {
+          account: landing ? vaultName(landing) : direction === "in" ? copy.savings : copy.main,
+          eta,
+        })
       : fmt(copy.arrives.earning, {
           account: direction === "in" ? copy.savings : vaultName(landing),
           eta,
@@ -588,7 +611,13 @@ export function MoveFundsSheet({
               <span>{copy.amountLabel}</span>
               <span>
                 {copy.available}{" "}
-                <b>{available === undefined ? copy.noFigure : usdAtomicFloor(available)}</b>
+                <b>
+                  {available !== undefined
+                    ? usdAtomicFloor(available)
+                    : wallet.readThisSession && savings.hydrated
+                    ? copy.noFigure
+                    : loading(usdAtomicFloor(0n))}
+                </b>
               </span>
             </span>
             <label
@@ -681,6 +710,7 @@ export function MoveFundsSheet({
             {termsRow?.words && (
               <SavingsTermsAccept
                 words={termsRow.words}
+                remembered={remembered}
                 accepted={accepted}
                 onChange={(on) => setAcceptedFor(on ? termsRow.id : undefined)}
               />

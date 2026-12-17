@@ -9,6 +9,7 @@ import { createConfig } from "wagmi"
 import { QueryClient } from "@tanstack/react-query"
 import {
   createFpcRefuelCursors,
+  createPaidClaims,
   createPageWallet,
   createProver,
   createTurn,
@@ -285,7 +286,7 @@ export function testPage(
     chain,
     demo: testDemo(),
     dialogs: testDialogs(),
-    ...createPageReads({ config, chain }, query, { bridgeOut: chain.bridgeOut }),
+    ...createPageReads({ config, chain }, query, { bridgeOut: chain.bridgeOut, now }),
     auth: pageAuth,
     visible,
     pace,
@@ -419,10 +420,12 @@ export function testPage(
     speedupEstimator: never("speedupEstimator"),
     savingsMoveTiming: query<[], never>("savingsMoveTiming", { load: () => new Promise(() => {}) }),
     splitOf: query<[string], never>("split", { load: () => new Promise(() => {}) }),
+    splitArrivalOf: query<[string], never>("splitArrival", { load: () => new Promise(() => {}) }),
     payDetailsOf: query<[string], never>("payDetails", { load: () => new Promise(() => {}) }),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
     fpcRefuel: never("fpcRefuel"),
     fpcRefuelCursors: createFpcRefuelCursors({ db: testCore().database }),
+    paidClaims: createPaidClaims({ db: testCore().database }),
   }
   return page
 }

@@ -5,3 +5,13 @@
   width: 100%;
   max-width: var(--shell-content-width);
 }
+.note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+@media (max-width: 640px) {
+  .moreSoon :global(.zkm-coming-soon-card) {
+    padding: var(--space-48) var(--space-24);
+  }
+}

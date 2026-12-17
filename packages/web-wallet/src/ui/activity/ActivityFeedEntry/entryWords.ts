@@ -77,7 +77,14 @@ export interface EntryWords {
 export interface WordsContext {
   host: Pick<
     ActivityHost,
-    "chainName" | "registration" | "movePrice" | "upgradePricing" | "depositDecimals" | "savingsEta"
+    | "chainName"
+    | "registration"
+    | "movePrice"
+    | "upgradePricing"
+    | "depositDecimals"
+    | "depositUnit"
+    | "withdrawalUnit"
+    | "savingsEta"
   >
   config: Parameters<typeof upgradeRunAccount>[0]
   /** The withdrawal recipient's ENS name, once read. */
@@ -226,7 +233,7 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
         note: delayed
           ? rowCopy.stuck
           : (fee && backupHoldLine(fee, record.tokenDecimals)) || undefined,
-        amount: withdrawalHeroAmount(record, fee?.amount ?? cost),
+        amount: withdrawalHeroAmount(record, fee?.amount ?? cost, host.withdrawalUnit(record)),
       }
     }
     case "withdrawalGroup":
@@ -285,7 +292,12 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
           ? arriving.net !== undefined
             ? `+${usdFigure(formatUnits(arriving.net, DEFAULT_DECIMALS))}`
             : ""
-          : depositRowAmount(record, !!offer, host.depositDecimals(record.tokenAddress)),
+          : depositRowAmount(
+              record,
+              !!offer,
+              host.depositDecimals(record.tokenAddress),
+              host.depositUnit(record),
+            ),
         ...(offer?.action === "sweep" ? { sweep: true as const } : {}),
       }
     }

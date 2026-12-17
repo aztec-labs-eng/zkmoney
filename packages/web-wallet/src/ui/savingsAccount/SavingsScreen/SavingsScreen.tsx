@@ -52,7 +52,7 @@ import {
 import { SavingsFeedEntry } from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
 import { useVaultFaces } from "../../savings/vaultFaces"
 import { CoinIcon } from "../../parts/CoinIcon/CoinIcon"
-import { HIDDEN_BALANCE, usdAtomicFloor } from "../../parts/format"
+import { HIDDEN_BALANCE, splitCents, usdAtomicFloor } from "../../parts/format"
 import { ACTIVITY_PATH } from "../../shell/navPaths"
 import { fmt } from "../../../lib/fmt"
 import copy from "./SavingsScreen.copy"
@@ -65,12 +65,6 @@ const PREVIEW_ROWS = 3
 const TICKING_DIGITS = 2
 
 type Sheet = MoveDirection | { vault: string } | { move: MoveDirection; holdingId: string }
-
-/** A dollar figure split at its cents, as the hero sets them. */
-const splitCents = (text: string) => {
-  const dot = text.lastIndexOf(".")
-  return dot < 0 ? { amount: text } : { amount: text.slice(0, dot), fraction: text.slice(dot) }
-}
 
 /** The Savings account: its worth, its actions, each vault, its moves, and the calculator. */
 export function SavingsScreen() {

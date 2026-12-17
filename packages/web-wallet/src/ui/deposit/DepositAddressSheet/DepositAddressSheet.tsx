@@ -163,6 +163,7 @@ export function spottedStage(
  */
 export function DepositAddressSheet({
   token,
+  tokenUnits = false,
   chainId,
   chainName,
   phase,
@@ -198,6 +199,8 @@ export function DepositAddressSheet({
   onClose,
 }: {
   token: DepositTokenOption
+  /** The coin is no dollar coin: the address's balance reads in the coin's own units. */
+  tokenUnits?: boolean
   chainId: number
   chainName: string
   phase: DepositSheetPhase
@@ -229,8 +232,8 @@ export function DepositAddressSheet({
   arriving?: string
   /** The settlement token a spotted amount is swapped into, when the coin is not it. */
   swapInto?: Pick<DepositTokenOption, "symbol">
-  /** The `$` figure that fits right now, on the limits row. */
-  limitNow: string
+  /** The `$` figure that fits right now, on the limits row; undefined while the limits are unread. */
+  limitNow: string | undefined
   /** The limits drawer's rows; no drawer without them. */
   limits?: ReactNode
   /** Why capacity holds a deposit sent now: zero, short, or unreadable. */
@@ -439,7 +442,7 @@ export function DepositAddressSheet({
           ) : phase === "waiting" ? (
             card(
               <WaitingBlock
-                line={fmt(copy.balance, {
+                line={fmt(tokenUnits ? copy.balanceUnits : copy.balance, {
                   amount: tokenAmountLabel(balance, decimals, symbol),
                 })}
                 lastReadAt={lastReadAt}
@@ -497,7 +500,9 @@ export function DepositAddressSheet({
               >
                 <span>{copy.limits}</span>
                 <b>
-                  {fmt(copy.limitNow, { limit: limitNow })}
+                  {limitNow === undefined
+                    ? copy.limitPending
+                    : fmt(copy.limitNow, { limit: limitNow })}
                   <Icon name={limitsOpen ? "chevron-up" : "chevron-down"} size={12} />
                 </b>
               </button>

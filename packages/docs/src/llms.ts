@@ -1,4 +1,4 @@
-import type { DocPage } from "./docs"
+import { docNav, type DocPage } from "./docs"
 import { SITE_DESCRIPTION } from "./site"
 
 /**
@@ -26,20 +26,30 @@ export type LlmsPage = { page: DocPage; markdown: string }
 
 /** llms.txt: an index of every page, grouped as the sidebar groups them. */
 export function llmsIndex(pages: LlmsPage[], origin: string): string {
-  const groups = new Map<string, string[]>()
+  const lines = new Map<string, string>()
   for (const { page, markdown } of pages) {
     const description = describe(markdown)
     const line = `- [${page.nav.label}](${origin}${page.path})${
       description ? `: ${description}` : ""
     }`
-    groups.set(page.nav.group, [...(groups.get(page.nav.group) ?? []), line])
+    lines.set(page.id, line)
   }
+  const groups = docNav(pages.map(({ page }) => page))
   return [
     "# zk.money",
     "",
     `> ${SITE_DESCRIPTION}`,
     "",
-    ...[...groups].flatMap(([group, lines]) => [`## ${group}`, "", ...lines, ""]),
+    ...groups.flatMap(({ group, items }) => [
+      `## ${group}`,
+      "",
+      ...items.flatMap((item) =>
+        item.type === "doc"
+          ? [lines.get(item.id)]
+          : [`- ${item.label}`, ...item.items.map(({ id }) => `  ${lines.get(id)}`)],
+      ),
+      "",
+    ]),
     "## Full text",
     "",
     `- [All documentation in one file](${origin}/llms-full.txt)`,

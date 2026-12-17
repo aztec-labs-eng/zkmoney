@@ -25,9 +25,7 @@
   display: inline-flex;
   margin: 0 10px;
 }
-/* One line is always kept for the tag's note, so the page below holds still while it comes and goes. */
 .notes {
-  min-height: 16px;
   margin: 12px 0 16px;
 }
 .notes :global(.ww-invite__error),

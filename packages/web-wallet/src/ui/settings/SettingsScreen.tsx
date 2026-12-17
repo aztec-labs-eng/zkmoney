@@ -35,6 +35,11 @@ import { StrandedRecoveryModal } from "../deposit/recovery/StrandedRecoveryModal
 import { NON_CONTACT_REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { useNonContactInbox } from "../requests/NonContactRequestsScreen"
 import { RESET_PATH } from "../shell/ResetScreen"
+import { BUG_REPORTS_PATH } from "./settingsPaths"
+import {
+  bugReportsListed,
+  fixedBugReportCount,
+} from "@obsidion/wallet-features/settings/bugReports"
 import {
   ConfigProfileModal,
   FeaturesModal,
@@ -53,7 +58,7 @@ import { useShellActions } from "../shell/AppShell/AppShell"
 import { payPageUrl } from "@obsidion/wallet-features/flows/requests/requestLinkCreation"
 import { usePhoneLayout } from "../parts/usePhoneLayout"
 import usageDataCopy from "../parts/usageData.copy"
-import copy from "./SettingsScreen.copy"
+import copy from "@obsidion/wallet-features/settings/SettingsScreen/SettingsScreen.copy"
 import styles from "./SettingsScreen.module.css"
 
 // ponytail: hoist to config once a FAQ page exists.
@@ -100,13 +105,16 @@ function Section({
 export function SettingsScreen() {
   const navigate = useNavigate()
   const phone = usePhoneLayout()
-  const { database, device, identity: entered, page } = useSession()
+  const { bugReports, database, device, identity: entered, page } = useSession()
   const { config } = page
   const hideBal = useStore(device, (s) => s.hideBalances)
   const identity = useStore(entered).value
   const consent = useStore(device, (s) => s.analyticsConsent)
   const setConsent = (granted: boolean) => void saveSetting(database, "analyticsConsent", granted)
   const theme = useStore(page.theme.current)
+  const reportsListed = useStore(bugReports.list, bugReportsListed)
+  const sentReports = useStore(bugReports.list, (set) => set.records.length)
+  const fixedReports = useStore(bugReports.list, fixedBugReportCount)
   const [modal, setModal] = useState<
     | "feedback"
     | "bug"
@@ -241,7 +249,7 @@ export function SettingsScreen() {
         />
       </Section>
 
-      <Section title={copy.paymentRequests} badge={copy.newBadge}>
+      <Section title={copy.paymentRequests}>
         <MenuListRow
           icon="contacts-line"
           title={copy.nonContact.title}
@@ -267,6 +275,24 @@ export function SettingsScreen() {
       </Section>
 
       <Section title={copy.others}>
+        {reportsListed && (
+          <MenuListRow
+            icon="history-clock"
+            title={copy.bugReports}
+            subtitle={
+              sentReports > 0 ? fmt(copy.bugReportsSent, { count: sentReports }) : undefined
+            }
+            value={
+              fixedReports > 0 && (
+                <StatusBadge
+                  label={fmt(copy.bugReportsFixed, { count: fixedReports })}
+                  badgeStyle="paid"
+                />
+              )
+            }
+            onClick={() => navigate(BUG_REPORTS_PATH)}
+          />
+        )}
         <MenuListRow
           icon="question-circle"
           title={copy.faqs}
@@ -347,6 +373,8 @@ export function SettingsScreen() {
         <BugReportModal
           analyticsConsent={consent}
           onAnalyticsConsent={setConsent}
+          onSent={bugReports.sent}
+          network={config.network}
           onClose={() => setModal(undefined)}
         />
       )}
