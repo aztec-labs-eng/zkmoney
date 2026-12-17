@@ -38,6 +38,11 @@ module "waf_cloudfront" {
     method    = "POST"
     uri_regex = "^/domain/(golden-ticket|eligibility/(claim|grant))$"
   }
+  # Each waitlist post stores an email, so a visitor gets a few, not the shared ceiling.
+  # (?i) because Express routes /V1/WAITLIST too.
+  route_rate_limits = {
+    Waitlist = { uri_regex = "(?i)^/v1/waitlist/?$", limit_per_5min = 20 }
+  }
 
   log_retention_days = var.backend_waf_log_retention_days
   redacted_headers = [
