@@ -15,6 +15,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1712
 vi.mock("@aztec-labs/foundation/crypto/poseidon", () => ({
   poseidon2HashWithSeparator: vi.fn(
     async (input: Array<{ toBuffer: () => Buffer }>, sep: number) => {
@@ -87,6 +88,7 @@ describe("deriveKeyFromSecret", () => {
   it("rejects an unknown domain before hashing", async () => {
     await expect(deriveKeyFromSecret(new Fr(1n), "not-a-real-domain")).rejects.toMatchObject({
       code: "invariant",
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
       detail: "Unknown derived-key domain: not-a-real-domain",
     })
     expect(poseidon2HashWithSeparator).not.toHaveBeenCalled()
@@ -98,6 +100,7 @@ describe("deriveKeyFromSecret", () => {
     )
     await expect(deriveKeyFromSecret(new Fr(1n), "xmtp-store")).rejects.toMatchObject({
       code: "invariant",
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
       detail: expect.stringMatching(/must be 32 bytes/),
     })
   })

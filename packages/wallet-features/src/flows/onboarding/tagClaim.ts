@@ -80,6 +80,11 @@ export function isNameTaken(err: unknown): err is WalletError {
   return err instanceof WalletError && TAKEN_CODES.has(err.code)
 }
 
+/** Whether a claim or refund spent the link, so its ticket can never redeem. */
+export function isTicketLinkSpent(err: unknown): err is WalletError {
+  return err instanceof WalletError && err.code === "registration.ticketLinkSpent"
+}
+
 /**
  * `custody` means onboarding may complete: the registration is confirmed on-chain. The deferred
  * setup recovers the claim witness from the Registry's `NameClaimed` log, never from this session.

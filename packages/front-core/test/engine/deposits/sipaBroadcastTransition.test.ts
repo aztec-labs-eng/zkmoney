@@ -33,7 +33,7 @@ const record = (broadcast?: SipaBroadcast): SipaDeposit => ({
   recoveryAddress: "",
   l1ChainId: 1,
   networkId: "0xnet",
-  amount: "0",
+  amountAtomic: "0",
   tokenSymbol: "DAI",
   phase: "broadcast",
   startTime: 1,
@@ -59,7 +59,11 @@ const TABLE: [string, SipaDepositEvent, (from: BroadcastState | "none") => unkno
     { type: "broadcastProving", operationId: "op" },
     (from) => (from === "none" || from === "landed" ? undefined : "proving"),
   ],
-  ["broadcastSent", { type: "broadcastSent" }, (from) => (from === "proving" ? "sent" : undefined)],
+  [
+    "broadcastSent",
+    { type: "broadcastSent", tokens: [] },
+    (from) => (from === "proving" ? "sent" : undefined),
+  ],
   [
     "broadcastLanded",
     { type: "broadcastLanded" },
@@ -151,6 +155,24 @@ describe("sipaDepositTransition: broadcasts", () => {
     expect(retried?.broadcast).toMatchObject({ failures: 0, retryAt: undefined })
   })
 
+  const A = "0x00000000000000000000000000000000000000aa" as Address
+  it.each<[string, BroadcastState, Address[] | undefined, SipaDepositEvent, Address[] | undefined]>(
+    [
+      ["a send sets its tokens", "proving", undefined, { type: "broadcastSent", tokens: [A] }, [A]],
+      ["landing keeps them", "sent", [A], { type: "broadcastLanded" }, [A]],
+      [
+        "a republish keeps them until its own send",
+        "landed",
+        [A],
+        { type: "broadcastRepublish", sinceBlock: 9, at: NOW },
+        [A],
+      ],
+    ],
+  )("%s", (_name, from, tokens, event, want) => {
+    const next = sipaDepositTransition(record(job(from, { tokens })), event, NOW)
+    expect(next?.broadcast?.tokens).toEqual(want)
+  })
+
   it("lands a republished broadcast only from its block on, with its funds first", () => {
     const next = sipaDepositTransition(
       record(job("landed")),
@@ -204,7 +226,7 @@ describe("sipaDepositTransition: broadcasts", () => {
     })
     const funded = sipaDepositTransition(
       record(job("queued", { retryAt: NOW + 9 })),
-      { type: "observed", fields: { amount: "1.5" } },
+      { type: "observed", fields: { amountAtomic: "1500000000000000000" } },
       NOW,
     )
     expect(funded?.broadcast).toMatchObject({ fundedAt: NOW, retryAt: undefined })

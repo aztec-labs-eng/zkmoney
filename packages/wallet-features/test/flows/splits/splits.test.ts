@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
  * A split share's paid state has one owner, its request: a confirm writes only the request, and
- * `splitsPublish` publishes the share from it. A cancel commits the split and its requests together.
+ * `splitsPublish` publishes the share from it. A cancel closes the split's requests once it lands.
  * A version another device published reaches this device's requests before it publishes again.
  */
 import { afterEach, expect, it, vi } from "vitest"
@@ -18,8 +18,6 @@ import {
   splitShareRequestId,
   splitShareRows,
   startRuntime,
-  WalletError,
-  type Requests,
   type Split,
 } from "@obsidion/front-core/headless"
 import { bundledLinkLocator, linkRecordPayloads, LinkKind, sealLinkPayload } from "@obsidion/sdk"
@@ -77,7 +75,11 @@ afterEach(() => {
 async function seeded(node: Node = noSplits) {
   const db = openDatabase(memoryBackend())
   const payments = memoryStore({ rows: [], deposits: [], loaded: true, failed: false })
-  const requests = createRequests({ db, payments: payments.readonly })
+  const requests = createRequests({
+    milestones: { reached: () => true },
+    db,
+    payments: payments.readonly,
+  })
   const splits = createSplits({ db })
   const wallet = later<unknown>("wallet")
   const contractService = later<unknown>("contractService")
@@ -158,25 +160,20 @@ it("confirms a share by its request alone, and the Task publishes it paid anothe
   )
 })
 
-it("cancels the split and its owed requests in one write, or neither when a request's cancel fails", async () => {
-  const { session, requests, splits } = await seeded()
+it("keeps a cancelled split's owed requests open until its cancel lands, then cancels them", async () => {
+  const { session, requests, splits, operations } = await seeded()
   const statuses = () =>
     Promise.all([0, 1].map(async (share) => (await requests.get(requestOf(share)))?.status))
-  const refusing: Requests = {
-    ...requests,
-    cancel: (id, w) =>
-      id === requestOf(1)
-        ? Promise.reject(new WalletError("unknown", "cancel failed"))
-        : requests.cancel(id, w),
-  }
-
-  await expect(cancelSplit({ ...session, requests: refusing }, 0)).rejects.toThrow()
-  expect(splits.view.get().records).toMatchObject([{ version: 1, cancelled: false }])
-  expect(await statuses()).toEqual(["pending", "pending"])
 
   await cancelSplit(session, 0)
-  expect(splits.view.get().records).toMatchObject([{ version: 2, cancelled: true }])
-  expect(await statuses()).toEqual(["cancelled", "cancelled"])
+  run(session, "splitsPublish")
+  await settled()
+  const record = splits.view.get().records[0]
+  expect(record).toMatchObject({ version: 2, cancelled: true })
+  expect(await statuses()).toEqual(["pending", "pending"])
+
+  await operations.apply(record!.operationId!, { type: "settled", at: 0 })
+  await vi.waitFor(async () => expect(await statuses()).toEqual(["cancelled", "cancelled"]))
 })
 
 /** Starts `names` of the session's split Tasks. */

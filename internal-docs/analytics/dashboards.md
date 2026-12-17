@@ -64,6 +64,14 @@ Caveats:
 - The day is the browser's own UTC date, and the timestamp is the hour the API received it, so a browser with a wrong clock can land a ping on another day.
 - Builds before this event send nothing, so counts start with the release that ships it.
 
+## Savings moves
+
+`savings_move_completed` counts the moves into and out of Savings that landed, one event per move. No panel reads it yet.
+
+When it fires. Once, from the device that made the move, in the session that sees it claimed. A failed, recovered or dropped move, a swap between vaults and a move rebuilt from its burn on chain, such as another device's, send nothing. A move claimed before that session began is never sent, whether or not an earlier session sent it, and neither is one claimed while consent is off.
+
+What it carries. It rides the usage stream, so only a consenting device sends it. Its `direction` is `in` or `out`, and its `vault` is `sky` for Sky's savings, whatever its feature id in the deployment, or the vault's holding id, such as `steakhouse-usdc`. It carries no amount: the chain already gives the counts and the volume. A holding id the API's `FORWARDED_PROPS` does not list reaches PostHog without its `vault`.
+
 ## Dashboards
 
 Sixteen dashboards — one per funnel, the signup funnel and its conversion view, acquisition, cross-flow activation, passkey results, backup passkeys, wallet geography, the v5 to v6 upgrade, the marketing site, and the docs site — plus the Health panels. Panels are Trends/Funnel insights over the named events unless a HogQL note says otherwise.
@@ -131,7 +139,9 @@ How far signups and tag changes get. The same identifier-free events as §1c, re
 
 ### 1e. Acquisition
 
-Every acquisition step carries `channel` (the link landed on) and `source` (utm tag, else referrer), kept for an hour (`web-wallet/src/lib/trafficSource.ts`). `site` is a wallet link on zk.money's own website, which marks it `via=site`; its `source` is still the website visit's own. `unknown` is an older build.
+Every acquisition step carries `channel` (the link landed on) and `source` (utm tag, else referrer), kept for an hour (`web-wallet/src/lib/trafficSource.ts`). `site` is a wallet link on zk.money's own website, which marks it `via=site`; its `source` is still the website visit's own. `welcome_back` is a link that opens the past-user check (`?welcome-back`), from the site or not, and it lasts the attribution hour: the website link, paylink or ticket the signup passes through does not replace it. A hand-off to the phone's browser carries it as `via=welcome_back`. `unknown` is an older build.
+
+Acquisition events can also carry `utm_medium`, `utm_campaign`, `utm_content`, and `referring_domain`. The wallet and API accept only the values in [`LANDING_ATTRIBUTION_VALUES`](../../packages/core/src/constants/index.ts). Add campaign labels there before using them in links. The domain comes from the browser's referrer, not the `ref` query parameter, even when a link has UTM tags. An absent field can mean there was no value, the value was not approved, or the event predates these fields.
 
 | Panel | Insight | Events |
 | --- | --- | --- |
@@ -143,7 +153,7 @@ Every acquisition step carries `channel` (the link landed on) and `source` (utm 
 | Signups and logins by week | HogQL bars: accounts saved with a new passkey and logins on the login screen | `onboarding_account_created`, `login_succeeded` |
 | Login failures | HogQL table, last 30 days, by `method` (`chooser` \| `pinned`) and `code` | `login_failed` |
 
-### 2. Send (contact send + pay-a-request)
+### 2. Send (contact send + pay-a-request + split bills)
 
 | Panel                             | Insight                                                                                                                                                                              | Events                                                               |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
@@ -154,6 +164,9 @@ Every acquisition step carries `channel` (the link landed on) and `source` (utm 
 | Pay-a-request funnel (payer side) | Funnel, breakdown by `source` (`contact` / `link` / `pay_page`, the standing pay page a scanned payment code opens); an Ethereum payment carries `route = ethereum`                                                                                                                                   | `request_opened` → `request_paid`                                    |
 | Decline rate                      | HogQL: `request_declined` / (`request_paid` + `request_declined`) per week, over contact requests only: links and the pay page cannot be declined                                                                                                           | `request_declined`, `request_paid`                                   |
 | Created→paid rate                 | HogQL: weekly count(`request_paid`) / count(`request_created`), contact requests only — a cross-device _rate_, not a per-request join. Links are left out: a code shown and scanned in person is paid without being handed out                                                                       | `request_created`, `request_paid`                                    |
+| Split bills                       | Trends, weekly: `split_created` on the requester's device once a split is saved, and `request_opened` and `request_paid` filtered `split = true` on the payers'. Counts from different devices, not a funnel. A payer with no account reports nothing | `split_created`, `request_opened`, `request_paid` |
+| Splits by number of payers        | Trends, weekly, breakdown by `shares`: the payers a split lists besides its requester (`1` to `4`, or `5+`). `split_created` also carries the total's `amount_bucket` | `split_created` |
+| Split share funnel (payer side)   | Funnel, both steps filtered `split = true`, breakdown by `source`: `contact` is a share the payer was tagged in, opened in their wallet; `link` is a share opened from the split's link. A declined share sends `request_declined` with `split` too | `request_opened` → `request_paid` |
 | Send failures                     | Trends, breakdown by `code`, `action` in (`contact:send`, `contact:request`)                                                                                                         | `action_failed`                                                      |
 
 ### 3. Withdraw
@@ -424,7 +437,7 @@ filter, then open the seeded dashboard and compare the rendered values with the 
 including series count, percentage formatting, axis assignment, and the values after a date-filter
 change. Campaign fixtures reach PostHog only after their hour has closed; wait for them first.
 
-Apply migrations `010_posthog_passkey_cursor.sql` and `021_phone_handoff_forward_index.sql` before
+Apply migrations `010_posthog_passkey_cursor.sql` and `023_past_user_check_forward_index.sql` before
 deploying the API. They add the cursor and the index the hourly send reads; without them the send
 logs `[posthog-passkey] forward failed` every run and sends nothing, while ingest is unaffected.
 
@@ -580,11 +593,14 @@ The zk.money page (`packages/marketing-web/src/metrics.ts`) sends four identifie
 
 `marketing_landing_view.source` is the wallet's traffic source rule (`packages/web-wallet/src/lib/trafficSource.ts`): a known `utm_source`, any other tag as `other`, else the referrer's site. The page also copies the visit's `utm_*` tags, or without a `utm_source` the referrer's host as `ref`, onto its wallet links, so the wallet's `landing_viewed` attributes the arrival to the original source. The wallet treats zk.money hosts as a hand-off, so a visit with neither shows as `direct` there.
 
+The `/welcome-back` page sends `marketing_landing_view` with `page = welcome_back` once its first paylink count read ends, with `offer` set to what it shows: `left`, `claimed` or `unavailable`. A visit that leaves before that read ends is not counted. Its Verify button sends `marketing_cta_clicked` with `cta = welcome_back_verify` and the `offer` shown at the click, `loading` before the first read ends. The wallet's `past_user_check` reports each check's `outcome` (`passed`, `linked`, `claimed`, `not_found`, `blocked`, `unsigned` or `failed`, or `none` for a registered account's check that earned nothing to show) and whether it earned a paylink that a read found unclaimed (`link`).
+
 | Panel | Insight | Events |
 | --- | --- | --- |
-| Page views by source | Trends, breakdown `source`. Page loads, not visitors | `marketing_landing_view` |
+| Page views by source | Trends, breakdown `source`. Page loads, not visitors, of every page but `/welcome-back` | `marketing_landing_view` without `page = welcome_back` |
 | Clicks by call to action | Trends, breakdown `cta`: the link's place on the page and where it leads (`data-cta` in `index.html`). Every link that leaves the page has one | `marketing_cta_clicked` |
 | Film opens | Trends | `marketing_film_opened` |
+| Welcome-back funnel per day | HogQL table, last 60 days: `/welcome-back` views and Verify clicks split by `offer` (`left` when paylinks remained, `claimed` when none did), then the wallet's `past_user_check` passes by whether they earned a paylink (`link`), checks that did not pass, the accounts past users made, and the free past-user name picks (`name_route_chosen` with `route = past_user`, sent at the pick, so an abandoned signup's pick counts too). The page streams and the wallet streams are not joined: counts per day, not a per-person conversion | `marketing_landing_view`, `marketing_cta_clicked`, `past_user_check`, `onboarding_account_created`, `name_route_chosen` |
 | Sections reached | Trends, breakdown `section` (`data-section` in `index.html`): page loads that showed each section, once per load, when half of it is on screen or it fills half the screen. How far down visitors get | `marketing_section_viewed` |
 
 ### 11. Docs site

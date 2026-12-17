@@ -1,13 +1,14 @@
 import {
+  CountBadge,
+  EmptyState,
   GradientInitialAvatar,
-  Icon,
-  Spinner,
+  NotificationRow,
   TopNavIconButton,
   avatarColors,
 } from "@obsidion/web-ds"
 import { useCallback } from "react"
 import { useNavigate } from "react-router-dom"
-import type { NotificationEntry, OperationRecord } from "@obsidion/front-core"
+import { UNREAD, type NotificationEntry, type OperationRecord } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { fmt } from "../../../lib/fmt"
@@ -27,9 +28,14 @@ import {
 import { useSession } from "../../../session/session"
 import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { openTicketClaimReview } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
-import { TabLine, type TabPlace } from "../../operations/TabLine"
+import { useClaimSources } from "@obsidion/wallet-features/flows/notifications/useClaimSources"
+import { useAssetUnits } from "@obsidion/wallet-features/flows/token/useAssetUnits"
+import { useLandingAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
+import { useContactDirectory } from "../../../session/contacts"
+import { notificationLanding } from "@obsidion/wallet-features/flows/notifications/notificationLanding"
 import { notificationRoute } from "./notificationRoute"
 import styles from "./NotificationsPanel.module.css"
+import { savedTagName } from "@obsidion/wallet-features/contactName"
 
 /** Panel visibility, the page's, so any flow can open what the bell owns. */
 export function useNotificationsPanelOpen(): [boolean, (open: boolean) => void] {
@@ -42,14 +48,15 @@ const ICON: Record<string, string> = {
   "arrow.down.left": "receive",
   "arrow.up.right": "send",
   "link": "link",
-  "checkmark.circle": "check-circle",
-  "checkmark.circle.fill": "check-circle",
+  "checkmark.circle": "check",
+  "checkmark.circle.fill": "check",
   "exclamationmark.triangle": "alert-triangle",
   "exclamationmark.triangle.fill": "alert-triangle",
   "arrow.uturn.backward": "reply",
   "person.crop.circle.badge.plus": "user-follow",
   "clock.arrow.circlepath": "history-clock",
   "key": "passkey",
+  "ladybug": "bug",
 }
 
 /** What opening an entry does; null when it has nothing to open here. */
@@ -59,10 +66,13 @@ export type EntryOpener = (entry: NotificationEntry) => (() => void) | null
 export function useRouteOpener(): EntryOpener {
   const navigate = useNavigate()
   const session = useSession()
+  const claims = useClaimSources(session, useContactDirectory().contacts)
+  const units = useAssetUnits(session)
+  const assets = useLandingAssets(session)
   const { paylinkSweep: sweep } = session
   return useCallback(
     (entry: NotificationEntry) => {
-      const route = notificationRoute(entry, session)
+      const route = notificationRoute(entry, session, claims, units, assets)
       return route
         ? () => {
             if (route.migration)
@@ -73,7 +83,7 @@ export function useRouteOpener(): EntryOpener {
           }
         : null
     },
-    [navigate, sweep, session],
+    [navigate, sweep, session, claims, units, assets],
   )
 }
 
@@ -88,14 +98,12 @@ export function NotificationsPanel({
   flow,
   onClose,
   openEntry,
-  place,
   scope,
 }: {
   /** The bell's commands. */
   flow: Pick<BellFlow, "dismiss" | "opened" | "clearAll">
   onClose: () => void
   openEntry?: EntryOpener
-  place?: TabPlace
   scope?: NotificationScope
 }) {
   const byRoute = useRouteOpener()
@@ -117,12 +125,10 @@ export function NotificationsPanel({
   const content = (
     <>
       <div className={styles.notificationsHead}>
-        <span>{copy.panel.title}</span>
+        <span className={styles.notificationsTitle}>{copy.panel.title}</span>
         <span className={styles.notificationsHeadActions}>
           {unreadCount > 0 && (
-            <span className={styles.notificationsNew}>
-              {fmt(copy.panel.new, { count: unreadCount })}
-            </span>
+            <CountBadge count={unreadCount} text={fmt(copy.panel.new, { count: unreadCount })} />
           )}
           {entries.some((e) => !e.pending) && (
             <button
@@ -133,14 +139,21 @@ export function NotificationsPanel({
               {copy.panel.clearAll}
             </button>
           )}
-          {phone && <TopNavIconButton icon="x" ariaLabel={copy.panel.close} onClick={onClose} />}
+          {phone && (
+            <TopNavIconButton
+              variant="sheet"
+              icon="x"
+              ariaLabel={copy.panel.close}
+              onClick={onClose}
+            />
+          )}
         </span>
       </div>
       <div className={styles.notificationsList}>
-        {rows.length === 0 && <p className={styles.notificationsEmpty}>{copy.panel.empty}</p>}
+        {rows.length === 0 && <EmptyState body={copy.panel.empty} />}
         {rows.map(({ key, op, entry }) =>
           op ? (
-            <OperationRow key={key} operation={op} place={place} />
+            <OperationRow key={key} operation={op} />
           ) : (
             <EntryRow key={key} entry={entry!} onOpen={open} onDismiss={dismiss} />
           ),
@@ -168,62 +181,57 @@ function EntryRow({
   onOpen: (entry: NotificationEntry) => void
   onDismiss: (id: string) => void
 }) {
-  const { title, description } = notificationText(entry, acrossBridge(useSession().page.config))
-  // A split share names its requester, and an owed one is paid from its row.
-  const share = entry.about.kind === "splitShare" ? entry.about.request : undefined
+  const session = useSession()
+  const claims = useClaimSources(session, useContactDirectory().contacts)
+  const units = useAssetUnits(session)
+  const grid = useStore(entry.about.kind === "bridgeLive" ? session.page.slotGrid : UNREAD)
+  const now = useStore(session.page.wallClock)
+  const assets = useLandingAssets(session)
+  const { title, description } = notificationText(
+    entry,
+    acrossBridge(session.page.config),
+    claims,
+    units,
+    grid.status === "ready" ? { grid: grid.value, now } : undefined,
+  )
+  // A contact's request names its requester, and an owed one is paid from its row.
+  const share = entry.about.kind === "incomingRequest" ? entry.about.request : undefined
   const today = useStore(useSession().page.wallClock, localDay)
+  const landing = notificationLanding(entry, assets)
   return (
-    <div className="ww-notifications__item">
-      <button
-        type="button"
-        className="zkm-btn-reset zkm-pressable ww-notifications__row"
-        onClick={() => onOpen(entry)}
-      >
-        {share ? (
+    <NotificationRow
+      icon={ICON[entry.icon] ?? "bell"}
+      avatar={
+        share && (
           <GradientInitialAvatar
-            name={share.contactTag}
+            name={savedTagName(share.contactTag, claims.contacts) ?? share.contactTag}
             colors={avatarColors(share.contactTag)}
-            size={44}
+            size={36}
           />
-        ) : (
-          <div className="zkm-avatar__disc zkm-activity-row__glyph">
-            <Icon name={ICON[entry.icon] ?? "bell"} size={20} color="#fff" />
-          </div>
-        )}
-        <span className={styles.notificationsBody}>
-          <span className="ww-notifications__title">{title}</span>
-          <span className="ww-notifications__desc">{description}</span>
-        </span>
-        {!share && (
-          <span className="ww-notifications__time">
-            {entry.pending ? <Spinner size={14} /> : rowTimestamp(entry.timestampMs, today)}
-          </span>
-        )}
-        {!share && !entry.read && (
-          <span className="ww-notifications__dot" aria-label={copy.panel.unread} />
-        )}
-      </button>
-      {share?.status === "pending" && (
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-pressable ww-noncontacts__action ww-noncontacts__action--primary"
-          onClick={() => onOpen(entry)}
-        >
-          {copy.splitShare.pay}
-        </button>
-      )}
-      {/* Live rows have no dismiss: they leave when the work settles. */}
-      {!entry.pending && (
-        <button
-          type="button"
-          aria-label={copy.panel.dismiss}
-          className="zkm-btn-reset ww-notifications__dismiss"
-          onClick={() => onDismiss(entry.id)}
-        >
-          <Icon name="x" size={14} strokeWidth={2.5} />
-        </button>
-      )}
-    </div>
+        )
+      }
+      title={title}
+      description={description}
+      time={share ? undefined : rowTimestamp(entry.timestampMs, today)}
+      status={entry.pending ? "pending" : entry.read || share ? undefined : "unread"}
+      statusLabel={entry.pending ? copy.panel.pending : copy.panel.unread}
+      onOpen={() => onOpen(entry)}
+      chevron={landing !== undefined}
+      action={
+        share?.status === "pending" && (
+          <button
+            type="button"
+            className="zkm-btn-reset zkm-pressable ww-noncontacts__action ww-noncontacts__action--primary"
+            onClick={() => onOpen(entry)}
+          >
+            {copy.incomingRequest.pay}
+          </button>
+        )
+      }
+      // Live rows have no dismiss: they leave when the work settles.
+      onDismiss={entry.pending ? undefined : () => onDismiss(entry.id)}
+      dismissLabel={copy.panel.dismiss}
+    />
   )
 }
 
@@ -234,28 +242,24 @@ function stageOf(operation: OperationRecord): string | undefined {
 }
 
 /** A transaction still in progress, read off its operation. */
-function OperationRow({ operation, place }: { operation: OperationRecord; place?: TabPlace }) {
+function OperationRow({ operation }: { operation: OperationRecord }) {
   const flow = flowCopy(operation.flow)
   const stage = stageOf(operation)
+  const today = useStore(useSession().page.wallClock, localDay)
+  // Handed to the network: the tab may close, so the row says only that it waits to confirm.
+  const sent = operation.state === "sent"
   return (
-    <div className="ww-notifications__item" role="status">
-      <div className="ww-notifications__row">
-        <div className="zkm-avatar__disc zkm-activity-row__glyph">
-          <Icon name={ICON[flow.icon] ?? "bell"} size={20} color="#fff" />
-        </div>
-        <span className={styles.notificationsBody}>
-          <span className="ww-notifications__title">{flow.live}</span>
-          <span className="ww-notifications__desc">
-            {stage && stage !== flow.live
-              ? fmt(copy.panel.operation, { summary: operation.summary, stage })
-              : operation.summary}
-          </span>
-          <TabLine operationId={operation.operationId} place={place} />
-        </span>
-        <span className="ww-notifications__time">
-          <Spinner size={14} />
-        </span>
-      </div>
-    </div>
+    <NotificationRow
+      icon={ICON[flow.icon] ?? "bell"}
+      title={sent ? copy.panel.confirming : flow.live}
+      description={
+        stage && stage !== flow.live && operation.summary
+          ? fmt(copy.panel.operation, { summary: operation.summary, stage })
+          : operation.summary || stage
+      }
+      time={rowTimestamp(operation.startedAt, today)}
+      status="pending"
+      statusLabel={copy.panel.pending}
+    />
   )
 }

@@ -127,6 +127,7 @@ describe("saved approvals", () => {
     const sign = vi.fn(async () => {
       throw new Error("The operation either timed out or was not allowed")
     })
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
     await expect(savedChallengeSigner(sign, storage, "run")("0xaa")).rejects.toThrow("not allowed")
     expect(storage.items.size).toBe(0)
   })

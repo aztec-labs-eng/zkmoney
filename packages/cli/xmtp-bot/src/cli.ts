@@ -70,10 +70,9 @@ export async function buildConfig(
     home: globals.home,
   }
   const config = await resolveConfig(overrides)
-  // The rollupId is only needed by commands that resolve tags via ens-gateway or
-  // touch contracts. The QR-handshake commands need neither, so they skip the
-  // Aztec-node round-trip — keeping terminal handshake testing decoupled from a
-  // running sandbox.
+  // The rollupId is only needed by commands that touch Aztec contracts. The QR-handshake
+  // commands don't, so they skip the Aztec-node round-trip: handshake-scan reads only the
+  // Registry on L1.
   if (!config.rollupId && (opts.needsRollupId ?? true)) {
     config.rollupId = await fetchRollupIdFromNode(config.aztecNodeUrl)
   }
@@ -210,8 +209,8 @@ export function createProgram(): Command {
   program
     .command("handshake-scan <link>")
     .description(
-      "Act as the QR-handshake scanner: resolve a connect link from another bot and send " +
-        "the connect-back over XMTP",
+      "Act as the QR-handshake scanner: check a connect link's tag in the Registry, save the " +
+        "sharer and send the connect-back over XMTP",
     )
     .action(async (link: string) => {
       const { tag, config } = await buildConfig(program, { needsRollupId: false })

@@ -63,7 +63,7 @@ function makeRuntime(
       }),
       getBlockNumber: async () => 10,
     },
-    pxe: {},
+    wallet: {},
     token: { address: tokenAddress },
     portal: {
       address: portalAddress,

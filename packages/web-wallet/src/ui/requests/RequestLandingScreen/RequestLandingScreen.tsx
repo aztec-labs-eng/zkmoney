@@ -28,13 +28,15 @@ import { useStore } from "@obsidion/front-core/react"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { bundledLinkLocator, decodeLinkFragment, LinkKind } from "@obsidion/sdk"
 import {
+  BackButton,
   Card,
   Icon,
+  PayOptionRow,
   PrimaryGradientButton,
   PrivatePaymentCard,
   ScreenNavBar,
   Spinner,
-  TopNavIconButton,
+  TextLink,
 } from "@obsidion/web-ds"
 import { l1Transport } from "../../../config/env"
 import { useAnalytics } from "../../../lib/analytics"
@@ -47,6 +49,7 @@ import { rollupAddressOf } from "../../../session/chainIdentity"
 import { useSession } from "../../../session/session"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { InvitationChrome } from "../../onboarding/InvitationChrome"
+import { LinkNotReady } from "../LinkNotReady/LinkNotReady"
 import { resolveAccountlessRequest } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
 import type { TagWarning } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
 import { ExternalWalletPayModal } from "../ExternalWalletPayModal"
@@ -56,6 +59,8 @@ import { payMethodPage, requestAsk } from "@obsidion/wallet-features/flows/reque
 import { usePayMethods } from "@obsidion/wallet-features/flows/requests/usePayMethods"
 import { requestAmountDisplay } from "@obsidion/wallet-features/flows/requests/requestLink"
 import {
+  cameFromPaid,
+  fromPaidPath,
   landingPacket,
   openAccountlessRequestFlow,
   openSignedInRequestFlow,
@@ -72,6 +77,7 @@ import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/requests/RequestLandingScreen/RequestLandingScreen.copy"
 import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
 import paid from "../paidPage.module.css"
+import { PaidClaimNote } from "../PaidClaimNote/PaidClaimNote"
 
 function tagWarningCopy(warning: TagWarning, tag: string): string {
   return fmt(copy.tagWarning, {
@@ -128,7 +134,7 @@ function ShortRequestLookup({
   const navigate = useNavigate()
   const location = useLocation()
   const session = useSession()
-  useScreenFlow(
+  const flow = useScreenFlow(
     {
       open: (fragment: string) =>
         navigate(`${location.pathname}#${fragment}`, { replace: true, state: location.state }),
@@ -155,7 +161,8 @@ function ShortRequestLookup({
             latest,
           ),
   )
-  return <BootSplash />
+  const unpublished = useStore(flow.unpublished)
+  return unpublished ? <LinkNotReady kind="request" page={session.page} /> : <BootSplash />
 }
 
 function FullRequestLanding({
@@ -242,16 +249,18 @@ function SignedInRequest({
   chainIdentity?: ChainIdentity
 }) {
   const navigate = useNavigate()
-  const { pathname, hash } = useLocation()
+  const { pathname, hash, search } = useLocation()
   const { page } = useSession()
   const { analytics } = page
-  const flow = useScreenFlow({ navigate, link: `${pathname}${hash}` }, (latest) =>
+  const inputs = { navigate, link: `${pathname}${hash}`, fromPaid: cameFromPaid(search) }
+  const flow = useScreenFlow(inputs, (latest) =>
     openSignedInRequestFlow(
       {
         page,
         packet,
         standing,
         rollupAddress: () => rollupAddressOf(analytics, page, node, chainIdentity),
+        claims: page.paidClaims,
       },
       latest,
     ),
@@ -363,7 +372,7 @@ function AccountlessRequest({
   const way = useStore(flow.way)
 
   const amountDisplay = requestAmountDisplay(packet)
-  const amount = amountDisplay ? Number(amountDisplay) : 0
+  const bucket = requestAmountBucket(packet.amountAtomic, packet.tokenDecimals ?? 6)
   const source = standing ? "pay_page" : "link"
 
   // The signed-in path reports its open from the contact send screen; this covers the
@@ -371,21 +380,19 @@ function AccountlessRequest({
   useOpened(() => {
     if (!own && !signedIn) analytics.reportLanding(standing ? "pay_page" : "request_link")
     if (!own)
-      fireRequestOpened(
-        page.platform.telemetry,
-        source,
-        packet.requestId,
-        requestAmountBucket(amount),
-        packet.requesterTag,
-      )
+      fireRequestOpened(page.platform.telemetry, source, packet.requestId, bucket, {
+        tag: packet.requesterTag,
+      })
   })
 
   const result = state.kind === "resolved" ? state.result : undefined
   const refused = state.kind === "problem" && refusesRequester(state.problem)
-  // Signup returns here, where the identity branch hands the request to the send flow.
-  const startSignup = () => {
+  // Signup returns here, where the identity branch hands the request to the send flow. From the
+  // paid page it carries the paid query, so the new account opens Home bare.
+  const startSignup = (fromPaid = false) => {
     setSignup(true)
-    navigate({ pathname, hash }, { replace: true, state: { next: here } })
+    const next = fromPaid ? fromPaidPath(pathname, hash) : here
+    navigate(next, { replace: true, state: { next } })
   }
 
   if (signup) {
@@ -420,17 +427,13 @@ function AccountlessRequest({
             <PrimaryGradientButton
               title={copy.createAccount}
               buttonStyle="dark"
-              onClick={startSignup}
+              onClick={() => startSignup()}
             />
           </div>
           <p className="ww-invite-modal-foot">
-            <button
-              type="button"
-              className="zkm-btn-reset ww-invite__link"
-              onClick={() => setReceiving(false)}
-            >
+            <TextLink onClick={() => setReceiving(false)} inline>
               {copy.backToOptions}
-            </button>
+            </TextLink>
           </p>
         </div>
       </InvitationChrome>
@@ -441,7 +444,15 @@ function AccountlessRequest({
     return (
       <InvitationChrome page={page}>
         <div className="ww-invite__content ww-invite__content--landing ww-invite__content--pay">
-          <PaidPill label={requestPaidTitle(packet)} mine />
+          <div className={paid.top}>
+            <PaidPill label={requestPaidTitle(packet)} mine />
+            <PaidClaimNote
+              tag={packet.requesterTag}
+              at={way.claim.at}
+              {...(way.remind && { remind: way.remind })}
+              onRemind={flow.remind}
+            />
+          </div>
           <h1 className={paid.heading}>{copy.payPrivately}</h1>
           <PrivatePaymentCard
             fromLabel={copy.from}
@@ -451,13 +462,15 @@ function AccountlessRequest({
           />
           {!signedIn && (
             <div className={paid.foot}>
-              <PrimaryGradientButton title={copy.createAccount} onClick={startSignup} />
+              <PrimaryGradientButton title={copy.createAccount} onClick={() => startSignup(true)} />
               <p className="ww-invite-modal-foot">
                 {copy.alreadyHaveAccount}{" "}
                 <button
                   type="button"
                   className="zkm-btn-reset ww-invite__link"
-                  onClick={() => navigate("/enter", { state: { next: here } })}
+                  onClick={() =>
+                    navigate("/enter", { state: { next: fromPaidPath(pathname, hash) } })
+                  }
                 >
                   {copy.logIn}
                 </button>
@@ -513,7 +526,7 @@ function AccountlessRequest({
       <div className="ww-invite__content ww-invite__content--landing ww-invite__content--pay">
         {own && (
           <span className="ww-invite__back">
-            <TopNavIconButton icon="arrow-left" ariaLabel={copy.back} onClick={back} />
+            <BackButton label={copy.back} onClick={back} />
           </span>
         )}
         <PaySummary packet={packet} />
@@ -536,49 +549,30 @@ function AccountlessRequest({
             </p>
             <div className="ww-paymethods">
               {!signedIn && (
-                <button
-                  type="button"
-                  className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod ww-paymethod--best"
+                <PayOptionRow
+                  recommended
+                  badge={copy.free}
+                  icon={<Icon name="lock-shield" size={20} color="var(--text-primary)" />}
+                  title={copy.payWithZkMoney}
+                  subtitle={copy.noFee}
                   onClick={() => {
                     // Both ways on from here need the PXE.
                     startBoot()
                     setReceiving(true)
                   }}
-                >
-                  <span className="ww-paymethod__flag">
-                    <span>{copy.free}</span>
-                  </span>
-                  <span className="ww-deposit__connect-icon">
-                    <Icon name="lock-shield" size={24} color="#fff" />
-                  </span>
-                  <span className="ww-deposit__connect-text">
-                    <b>{copy.payWithZkMoney}</b>
-                    <span>{copy.noFee}</span>
-                  </span>
-                  <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
-                </button>
+                />
               )}
-
-              <button
-                type="button"
-                className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod"
-                data-testid="request-pay-with-wallet"
+              <PayOptionRow
+                testId="request-pay-with-wallet"
+                icon={<Icon name="wallet" size={20} color="var(--text-primary)" />}
+                title={copy.payWithWallet}
+                subtitle={externalCaption()}
+                trailing={
+                  state.kind === "loading" ? <Spinner size={16} /> : result ? undefined : <span />
+                }
                 disabled={!result}
                 onClick={() => setPayOpen(true)}
-              >
-                <span className="ww-deposit__connect-icon">
-                  <Icon name="wallet" size={24} color="#fff" />
-                </span>
-                <span className="ww-deposit__connect-text">
-                  <b>{copy.payWithWallet}</b>
-                  <span>{externalCaption()}</span>
-                </span>
-                {state.kind === "loading" ? (
-                  <Spinner size={16} />
-                ) : result ? (
-                  <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
-                ) : null}
-              </button>
+              />
               <OtherWays methods={methods} onOpen={flow.payMethod} />
             </div>
 
@@ -607,24 +601,16 @@ function AccountlessRequest({
           <p className="ww-invite-modal-foot">
             {/* Dropping the route flag re-enters the identity branch, which hands the request back
                 to the send sheet with its state rebuilt from the packet. */}
-            <button
-              type="button"
-              className="zkm-btn-reset ww-invite__link"
-              onClick={() => navigate({ pathname, hash }, { replace: true })}
-            >
+            <TextLink onClick={() => navigate({ pathname, hash }, { replace: true })} inline>
               {copy.payWithZkMoneyInstead}
-            </button>
+            </TextLink>
           </p>
         ) : (
           <p className="ww-invite-modal-foot">
             {copy.alreadyHaveAccount}{" "}
-            <button
-              type="button"
-              className="zkm-btn-reset ww-invite__link"
-              onClick={() => navigate("/enter", { state: { next: here } })}
-            >
+            <TextLink inline onClick={() => navigate("/enter", { state: { next: here } })}>
               {copy.logIn}
-            </button>
+            </TextLink>
           </p>
         )}
       </div>
@@ -634,6 +620,7 @@ function AccountlessRequest({
           packet={packet}
           result={result}
           start={opening}
+          standing={standing}
           onClose={() => {
             setOpening(undefined)
             setPayOpen(false)
@@ -646,7 +633,7 @@ function AccountlessRequest({
                   analytics.fireEvent("request_paid", {
                     source,
                     route: "ethereum",
-                    amount_bucket: requestAmountBucket(amount),
+                    amount_bucket: bucket,
                   })
           }
         />

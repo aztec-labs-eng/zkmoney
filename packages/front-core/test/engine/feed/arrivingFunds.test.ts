@@ -186,12 +186,26 @@ describe("arrivingFunds", () => {
     })
   })
 
+  it("counts a deposit swept on an investing asset's token in no dollar balance", () => {
+    const WETH = `0x${"c0".repeat(20)}`
+    const swept = deposit({
+      phase: "pendingClaim",
+      tokenAddress: WETH.replace("c0", "C0"),
+      netAmount: E18.toString(),
+    })
+    const at = (investTokens?: ReadonlySet<string>) =>
+      arrivingFunds({ ...none, deposits: [swept], investTokens })
+
+    expect(at(new Set([WETH]))).toMatchObject({ main: 0n, savings: 0n })
+    expect(at().main).toBe(E18)
+  })
+
   it("counts a migration from its burn, then from its deposit's own net, never both", () => {
     const net = (846n * E18) / 10n
     const at = (burn: WithdrawalRecord, arrival?: Partial<SipaDeposit>) =>
       arrivingFunds({ ...none, burns: [burn], deposits: arrival ? [deposit(arrival)] : [] }).main
     expect(at(migration("l2_mined"))).toBe(net)
-    expect(at(migration("l2_mined"), { phase: "broadcast", amount: "0" })).toBe(net)
+    expect(at(migration("l2_mined"), { phase: "broadcast", amountAtomic: "0" })).toBe(net)
     expect(at(migration("done"), { phase: "pendingClaim", netAmount: net.toString() })).toBe(net)
     expect(at(migration("done"), { phase: "claimed", netAmount: net.toString() })).toBe(0n)
     expect(at(migration("failed"))).toBe(0n)

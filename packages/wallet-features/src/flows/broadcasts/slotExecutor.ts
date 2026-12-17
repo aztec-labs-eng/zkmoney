@@ -147,13 +147,18 @@ async function broadcastLanded(
 
   await sipaDiscovery().ready()
   const tuple = await session.page.chain.oxideTuple.read()
-  const events = await fetchSipaEvents(
-    wallet,
-    AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token")),
-    record.recipientL2Address
-      ? AztecAddress.fromStringUnsafe(record.recipientL2Address)
-      : keys.value.recipient,
-    sinceBlock === undefined ? undefined : { fromBlock: BlockNumber(sinceBlock) },
+  // At the chain head, so a broadcast in the last block counts and is not sent again.
+  const { value: events } = await wallet.atAnchor(
+    () =>
+      fetchSipaEvents(
+        wallet,
+        AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token")),
+        record.recipientL2Address
+          ? AztecAddress.fromStringUnsafe(record.recipientL2Address)
+          : keys.value.recipient,
+        sinceBlock === undefined ? undefined : { fromBlock: BlockNumber(sinceBlock) },
+      ),
+    { fresh: true },
   )
   const wanted = salt.toLowerCase()
   return events.some((event) => event.sharedSecretSalt.toString().toLowerCase() === wanted)
@@ -178,7 +183,8 @@ async function broadcastSipa(
     >
     sponsor: ClaimSponsorContext
     operationId?: string
-    onTxHash?: (txHash: string) => Promise<void>
+    /** Saves the hash, with the tokens this broadcast's routes sweep. */
+    onTxHash?: (txHash: string, tokens: readonly Address[]) => Promise<void>
   },
 ): Promise<string> {
   const { config } = opts.session.page
@@ -220,7 +226,7 @@ async function broadcastSipa(
       sipa: address,
     })
   }
-  const { sponsor } = opts
+  const { sponsor, onTxHash } = opts
   const { fpcAddress, fpcArtifact, railId, policy, subscribe } = sponsor
   // The payer's note pays, else the session account's. The event is still sent to, and read as,
   // the address's account, which a previous account's record names.
@@ -272,7 +278,15 @@ async function broadcastSipa(
     additionalScopes: scopes,
     fee: claimFpcSponsoredFee(policy, common.innerCalls),
     operationId: opts.operationId,
-    ...(opts.onTxHash ? { onTxHash: opts.onTxHash } : {}),
+    ...(onTxHash
+      ? {
+          onTxHash: (txHash: string) =>
+            onTxHash(
+              txHash,
+              routes.map((r) => r.token),
+            ),
+        }
+      : {}),
   })
   if (subscribe) noteSubscribed({ ...opts, account: keys.account }, fpcAddress, railId)
   opts.session.oweFpcRefuel({ address: fpcAddress, artifact: fpcArtifact })

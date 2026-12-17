@@ -6,7 +6,7 @@
  */
 import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { zeroAddress, type Address, type Hex } from "viem"
+import { parseUnits, zeroAddress, type Address, type Hex } from "viem"
 import {
   createClock,
   depositAmounts,
@@ -48,6 +48,9 @@ afterEach(closeTestSession)
 
 const NOW = 1_700_000_000_000
 
+/** A display amount in DAI base units. */
+const dai = (display: string) => parseUnits(display, 18).toString()
+
 const record = (patch: Partial<SipaDeposit> = {}): SipaDeposit =>
   ({
     sipaAddress: SIPA,
@@ -56,7 +59,7 @@ const record = (patch: Partial<SipaDeposit> = {}): SipaDeposit =>
     recipientHash: "0x2",
     recoveryAddress: "0x3",
     l1ChainId: 11155111,
-    amount: "0.5",
+    amountAtomic: dai("0.5"),
     tokenSymbol: "DAI",
     phase: "recoverable",
     startTime: NOW,
@@ -174,6 +177,25 @@ describe("recoverSipaDeposit", () => {
     })
   })
 
+  // On mainnet the WETH row lists ETH by the route's marker, so the accepted tokens name it too.
+  const ETH_MARKER = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE" as Address
+  const ROUTE_ETH = { address: ETH_MARKER, symbol: "ETH", decimals: 18 }
+
+  it("recovers an ETH deposit named by the route's marker with one recoverETH, never recoverERC20", async () => {
+    const rec = record({ ...ETH_RECORD, tokenAddress: ETH_MARKER, ...ACCOUNT })
+    const d = deps(balances(), [DAI, ROUTE_ETH], 10n ** 16n)
+    await expect(recoverSipaDeposit(rec, d)).resolves.toBe(HASH)
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ tokens: [zeroAddress] }))
+  })
+
+  it("refuses the ETH of a legacy deposit address, though the accepted tokens list it", async () => {
+    const d = deps(balances(), [DAI, ROUTE_ETH], 10n ** 16n)
+    await expect(
+      recoverSipaDeposit(record({ ...ETH_RECORD, tokenAddress: ETH_MARKER }), d),
+    ).rejects.toMatchObject({ code: "recovery.ethUnsupported" })
+    expect(run).not.toHaveBeenCalled()
+  })
+
   it("moves the accepted token that holds the funds, not the one the record names", async () => {
     const rec = record({ tokenAddress: TUPLE_TOKEN })
     const readBalance = balances({ [TYPED]: 5_000_000n })
@@ -245,6 +267,17 @@ describe("recoverSipaDeposit", () => {
       })
       expect(settling.live.phase).toBe("claimed")
       expect(settling.live.recoveryTxHash).toBeUndefined()
+    })
+
+    it("recovers ETH named in Settings from an account's address, and refuses it from a legacy one", async () => {
+      const eth = { address: zeroAddress, symbol: "ETH", decimals: 18 }
+      const account = { ...record({ tokenAddress: TUPLE_TOKEN }), ...ACCOUNT }
+      const d = { ...deps(balances(), [DAI, ROUTE_ETH], 10n ** 16n), stranded: eth }
+      await expect(recoverSipaDeposit(account, d)).resolves.toBe(HASH)
+      expect(run).toHaveBeenLastCalledWith(expect.objectContaining({ tokens: [zeroAddress] }))
+      await expect(
+        recoverSipaDeposit(record({ tokenAddress: TUPLE_TOKEN }), d),
+      ).rejects.toMatchObject({ code: "recovery.ethUnsupported" })
     })
 
     it("refuses when the address no longer holds it", async () => {
@@ -416,29 +449,29 @@ describe("unsweepableCopy", () => {
 
   it("names the fee when the deposit is at or below the floor", () => {
     for (const amount of ["0.4", "1"]) {
-      const text = copy({ amount, fee: ONE_DAI })
+      const text = copy({ amountAtomic: dai(amount), fee: ONE_DAI })
       expect(text).toContain("at or below the network's deposit fee (1 DAI)")
       expect(text).toContain("holds more than 1 DAI in total")
       // Two ways out, read as a choice.
-      expect(text).toContain("Alternatively, you can recover the funds")
+      expect(text).toMatch(/Alternatively, you can recover the money/)
     }
   })
 
   it("names the ceiling case only where the amount the pool would forward exceeds it", () => {
-    const over = copy({ amount: "8400", fee: ONE_DAI })
+    const over = copy({ amountAtomic: dai("8400"), fee: ONE_DAI })
     expect(over).toContain("larger than the network can process in one deposit")
     expect(over).toContain("Waiting won't change this.")
     expect(over).not.toContain("deposit fee (")
     expect(over).not.toContain("same deposit address")
-    expect(over).toContain("You can recover the funds")
+    expect(over).toMatch(/You can recover the money/)
     // The pool keeps the fee, so a gross of exactly ceiling + fee forwards exactly the ceiling.
-    expect(copy({ amount: "5167", fee: ONE_DAI })).not.toContain("larger than the network")
-    expect(copy({ amount: "5168", fee: ONE_DAI })).toContain("larger than the network")
+    expect(copy({ amountAtomic: dai("5167"), fee: ONE_DAI })).not.toBe(over)
+    expect(copy({ amountAtomic: dai("5168"), fee: ONE_DAI })).toBe(over)
     // With no fee on the record the gross is all there is to measure against.
-    expect(copy({ amount: "5166" })).not.toContain("larger than the network")
-    expect(copy({ amount: "5167" })).toContain("larger than the network")
+    expect(copy({ amountAtomic: dai("5166") })).not.toBe(over)
+    expect(copy({ amountAtomic: dai("5167") })).toBe(over)
     // An unread cap names no cause at that end.
-    const r = record({ amount: "8400", fee: ONE_DAI })
+    const r = record({ amountAtomic: dai("8400"), fee: ONE_DAI })
     const amounts = depositAmounts(r)
     expect(unsweepableCopy(r, { amounts, nativeEth: isNativeEth(r.tokenAddress) })).not.toContain(
       "larger than the network",
@@ -447,7 +480,7 @@ describe("unsweepableCopy", () => {
 
   it("never shows the internal ceiling or a wait, and points to the published limit", () => {
     for (const tokenSymbol of ["DAI", "USDC", "TEST"]) {
-      const text = copy({ amount: "8400", fee: ONE_DAI, tokenSymbol })
+      const text = copy({ amountAtomic: dai("8400"), fee: ONE_DAI, tokenSymbol })
       expect(text).not.toMatch(/5[,.]?166/)
       expect(text).not.toMatch(/\b(minute|hour|refill|later)\b/i)
       expect(text).toContain(`Each deposit is limited to ${LIMIT_USD} sent, including fees.`)
@@ -456,26 +489,26 @@ describe("unsweepableCopy", () => {
   })
 
   it("names the fee in the token sent", () => {
-    const floor = copy({ amount: "0.4", fee: ONE_DAI, tokenSymbol: "USDC" })
+    const floor = copy({ amountAtomic: dai("0.4"), fee: ONE_DAI, tokenSymbol: "USDC" })
     expect(floor).toContain("deposit fee (1 USDC)")
     expect(floor).toContain("holds more than 1 USDC in total")
-    const small = copy({ amount: "0.2", fee: "250000000000000000", tokenSymbol: "USDC" })
+    const small = copy({ amountAtomic: dai("0.2"), fee: "250000000000000000", tokenSymbol: "USDC" })
     expect(small).toContain("deposit fee (0.25 USDC)")
   })
 
   it.each([
-    ["between the fee and the cap", { amount: "95", fee: ONE_DAI }],
-    ["for a record with no persisted fee", { amount: "0.4", fee: undefined }],
+    ["between the fee and the cap", { amountAtomic: dai("95"), fee: ONE_DAI }],
+    ["for a record with no persisted fee", { amountAtomic: dai("0.4"), fee: undefined }],
   ])("claims no cause it cannot prove %s", (_, patch) => {
     const text = copy(patch)
     expect(text).toContain("can't be moved into your private balance")
     expect(text).not.toContain("deposit fee (")
     expect(text).not.toContain("larger than the network")
-    expect(text).toContain("recover the funds")
+    expect(text).toMatch(/recover the money/)
   })
 
   it("promises no recovery to a deposit discovered without its note secret", () => {
-    const text = copy({ amount: "0.4", fee: ONE_DAI, messageSecret: "" })
+    const text = copy({ amountAtomic: dai("0.4"), fee: ONE_DAI, messageSecret: "" })
     expect(text).toContain("at or below the network's deposit fee")
     expect(text).toContain("hasn't discovered yet")
   })

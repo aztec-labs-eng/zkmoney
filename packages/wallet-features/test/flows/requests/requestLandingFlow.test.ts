@@ -3,7 +3,11 @@
 import type { PublicClient } from "viem"
 import { WalletError } from "@obsidion/core/errors"
 import {
+  createPaidClaims,
   encodeRequestInline,
+  memoryBackend,
+  openDatabase,
+  type PaidClaims,
   type RegistryTagResolution,
   type RequestInlinePacket,
 } from "@obsidion/front-core/headless"
@@ -18,10 +22,10 @@ import {
   openAccountlessRequestFlow,
   openSignedInRequestFlow,
   type AccountlessLandingDeps,
-  type LinkRequest,
+  type SignedInHandOff,
   type RequestReports,
 } from "../../../src/flows/requests/requestLandingFlow"
-import type { RequestReport } from "../../../src/flows/requests/requestReports"
+import { REMIND_AFTER_MS, type RequestReport } from "../../../src/flows/requests/requestReports"
 import { requesterMismatch } from "../../../src/requests/accountlessRequestErrors"
 
 const ROLLUP = "0xrollup"
@@ -60,11 +64,17 @@ function landingPage(status: RegistryTagResolution["status"] = "resolved") {
     now: () => NOW,
     loaders: {},
     platform: {},
+    paidClaims: createPaidClaims({ db: openDatabase(memoryBackend()) }),
   } as unknown as AccountlessLandingDeps["page"]
 }
 
 /** An accountless landing whose each payee resolve is held until the test answers or fails it. */
-function accountless(packet = packetFor(), standing = false, reports?: RequestReports) {
+function accountless(
+  packet = packetFor(),
+  standing = false,
+  reports?: RequestReports,
+  claims?: PaidClaims,
+) {
   const resolves: { answer(r: AccountlessResolveResult): void; fail(e: unknown): void }[] = []
   const resolveRequest = (() =>
     new Promise((answer, fail) =>
@@ -79,6 +89,7 @@ function accountless(packet = packetFor(), standing = false, reports?: RequestRe
     acceptedTokens: async () => [],
     resolveRequest,
     ...(reports && { reports }),
+    ...(claims && { claims }),
   })
   return { flow, resolves }
 }
@@ -89,13 +100,22 @@ function signedIn({
   standing = false,
   status = "resolved" as RegistryTagResolution["status"],
   rollupAddress = async () => ROLLUP,
+  claims = createPaidClaims({ db: openDatabase(memoryBackend()) }) as Pick<PaidClaims, "get">,
+  fromPaid = false,
 } = {}) {
-  const handedOff: { to: string; request: LinkRequest }[] = []
+  const handedOff: { to: string; state?: SignedInHandOff }[] = []
   const flow = openSignedInRequestFlow(
-    { page: landingPage(status), packet, standing, rollupAddress },
+    {
+      page: landingPage(status),
+      packet,
+      standing,
+      rollupAddress,
+      claims,
+    },
     () => ({
-      navigate: (to, { state }) => void handedOff.push({ to, request: state.request }),
+      navigate: (to, { state }) => void handedOff.push({ to, ...(state && { state }) }),
       link: "/request#fragment",
+      fromPaid,
     }),
   )
   return { flow, handedOff }
@@ -246,7 +266,7 @@ describe("an accountless payer who paid another way", () => {
     expect(flow.way.get()).toMatchObject({ step: "method", report: { kind: "sending" } })
     reported[0]!.answer()
     await settle()
-    expect(flow.way.get()).toEqual({ step: "sent" })
+    expect(flow.way.get()).toEqual({ step: "sent", claim: { method: 2, at: NOW } })
   })
 
   it("reports a Receive code's payment on the page's own network, since the code names none", async () => {
@@ -258,7 +278,7 @@ describe("an accountless payer who paid another way", () => {
     flow.payMethod(2)
     flow.sent()
     await settle()
-    expect(flow.way.get()).toEqual({ step: "sent" })
+    expect(flow.way.get()).toEqual({ step: "sent", claim: { method: 2, at: NOW } })
   })
 
   it("keeps the payer on the way's page when the report fails, to send it again", async () => {
@@ -280,31 +300,113 @@ describe("an accountless payer who paid another way", () => {
     refuse = false
     flow.sent()
     await settle()
-    expect(flow.way.get()).toEqual({ step: "sent" })
+    expect(flow.way.get()).toEqual({ step: "sent", claim: { method: 2, at: NOW } })
+  })
+})
+
+describe("an accountless payer who said they paid", () => {
+  it("opens on the paid page again, and says it again an hour later", async () => {
+    const claims = createPaidClaims({ db: openDatabase(memoryBackend()) })
+    const { requestId } = packetFor()
+    const at = NOW - REMIND_AFTER_MS
+    await claims.save({ requestId, method: 2, at })
+    const reported: { method: number; answer(): void }[] = []
+    const { flow } = accountless(
+      packetFor(),
+      false,
+      {
+        paidAnotherWay: (_report, method) =>
+          new Promise((answer) => reported.push({ method, answer: () => answer() })),
+      },
+      claims,
+    )
+    flow.start(new AbortController().signal)
+    await settle()
+    expect(flow.way.get()).toEqual({ step: "sent", claim: { method: 2, at } })
+    flow.remind()
+    flow.remind()
+    await settle()
+    expect(reported.map((r) => r.method)).toEqual([2])
+    reported[0]!.answer()
+    await settle()
+    expect(flow.way.get()).toEqual({ step: "sent", claim: { method: 2, at: NOW } })
+    expect(await claims.get(requestId)).toEqual({ requestId, method: 2, at: NOW })
   })
 })
 
 describe("a signed-in payer's landing", () => {
-  it("hands a link that passes its checks to the send screen", async () => {
+  it("opens the pay sheet on its paid page for a payment this device said it made another way", async () => {
+    const claims = createPaidClaims({ db: openDatabase(memoryBackend()) })
+    await claims.save({ requestId: packetFor().requestId, method: 2, at: NOW })
+    const { flow, handedOff } = signedIn({ claims })
+    flow.start(new AbortController().signal)
+    await settle()
+    expect(handedOff).toMatchObject([
+      { to: "/", state: { openLinkShare: { claim: { method: 2, at: NOW } } } },
+    ])
+  })
+
+  it("opens Home bare right after signing in from the paid page", async () => {
+    const claims = createPaidClaims({ db: openDatabase(memoryBackend()) })
+    await claims.save({ requestId: packetFor().requestId, method: 2, at: NOW })
+    const { flow, handedOff } = signedIn({ claims, fromPaid: true })
+    flow.start(new AbortController().signal)
+    await settle()
+    expect(handedOff).toEqual([{ to: "/" }])
+  })
+
+  it("hands an unpaid request to its pay sheet even from the paid page's query", async () => {
+    const { flow, handedOff } = signedIn({ fromPaid: true })
+    flow.start(new AbortController().signal)
+    await settle()
+    expect(handedOff[0]?.state).toHaveProperty("openLinkShare")
+  })
+
+  it("hands a set amount that passes its checks to its pay sheet over Home", async () => {
     const { flow, handedOff } = signedIn()
     flow.start(new AbortController().signal)
     await settle()
     expect(handedOff).toEqual([
       {
-        to: "/contacts/alice/send",
-        request: {
-          id: packetFor().requestId,
-          tag: "alice",
-          amount: "1",
-          source: "link",
-          requesterPin: packetFor().requesterAddress,
-          note: packetFor().note,
-          link: "/request#fragment",
-          standing: false,
+        to: "/",
+        state: {
+          openLinkShare: {
+            share: {
+              id: packetFor().requestId,
+              contactTag: "alice",
+              amountAtomic: "1000000",
+              tokenDecimals: 6,
+              note: packetFor().note,
+            },
+            link: { requesterPin: packetFor().requesterAddress },
+          },
         },
       },
     ])
     expect(flow.state.get()).toEqual({ kind: "checking" })
+  })
+
+  it("hands any amount that passes its checks to the send screen", async () => {
+    const { flow, handedOff } = signedIn({ packet: packetFor({ amountAtomic: 0n }) })
+    flow.start(new AbortController().signal)
+    await settle()
+    expect(handedOff).toEqual([
+      {
+        to: "/contacts/alice/send",
+        state: {
+          request: {
+            id: packetFor().requestId,
+            tag: "alice",
+            amount: "",
+            source: "link",
+            requesterPin: packetFor().requesterAddress,
+            note: packetFor().note,
+            link: "/request#fragment",
+            standing: false,
+          },
+        },
+      },
+    ])
   })
 
   it.each([

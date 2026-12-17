@@ -28,6 +28,16 @@ export interface SipaPortalTerms {
   txAmountCap: bigint
 }
 
+/** The forwarding table has no row for the route's token and key, so a sweep on it reverts. */
+export class SipaRouteMissingError extends Error {
+  constructor(readonly route: SipaRoute) {
+    super(
+      `Forwarding table ${route.forwardingTable} routes no sweep of ${route.token} for this intent`,
+    )
+    this.name = "SipaRouteMissingError"
+  }
+}
+
 export async function readSipaPortalTerms(
   client: PublicClient,
   route: SipaRoute,
@@ -52,10 +62,6 @@ export async function readSipaRouteFee(
     route.token,
     route.rowKey,
   )
-  if (!row) {
-    throw new Error(
-      `Forwarding table ${route.forwardingTable} routes no sweep of ${route.token} for this intent`,
-    )
-  }
+  if (!row) throw new SipaRouteMissingError(route)
   return { portal: row.portal, depositFee: row.sweepTip + row.beneficiaryFee }
 }

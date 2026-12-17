@@ -49,3 +49,20 @@ export const QuickCleanup: Story = {
       "There's now a passkey on your security key that isn't linked to this account. You can delete it in the key's settings.",
   },
 }
+
+export const ValidAddress: Story = {
+  args: {
+    tone: "success",
+    title: "Valid address",
+    children: "This is a valid Ethereum address. Give it a name to save it.",
+  },
+}
+
+/** `icon` and `action`: a note about something still to happen, with the one thing to do about it. */
+export const WithAction: Story = {
+  args: {
+    icon: "clock-outline",
+    children: "Waiting for @ada to confirm",
+    action: { title: "Remind", onClick: () => {} },
+  },
+}

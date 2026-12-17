@@ -1,6 +1,6 @@
 import { useRef, useState, type ComponentProps, type ReactNode } from "react"
 import { flushSync } from "react-dom"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
 import { usePhoneLayout } from "../../../parts/usePhoneLayout"
 import { useSession } from "../../../../session/session"
 import { OnboardingCard } from "../../OnboardingCard"
@@ -13,6 +13,7 @@ import {
   ticketIntroShows,
 } from "../GoldenTicketHead"
 import { SignupStepper } from "../SignupStepper"
+import { TagFieldStatus } from "../../../registration/TagFieldStatus/TagFieldStatus"
 import copy from "@obsidion/wallet-features/onboarding/steps/ChooseTagStep/ChooseTagStep.copy"
 import styles from "./ChooseTagStep.module.css"
 import {
@@ -72,7 +73,12 @@ export function ChooseTagStep({
   const { typed, status: availability, checking } = tagField
   const offer = tagSubmit(tagField, { resuming, boundGrantOwner, held })
   const { valid, recoverBoundGrant, allowBlocked, grantUnverified, submittable } = offer
+  const [explained, setExplained] = useState(false)
+  // A tag that cannot be taken says why only when the button is tapped, so typing does not flash
+  // errors: the button looks off but still takes the tap.
+  const dimmed = !submittable && !busy && !checking
   const submit = () => {
+    if (dimmed) return setExplained(true)
     if (!submittable || busy) return
     if (recoverBoundGrant) onBoundGrant?.(typed)
     else onClaim(typed)
@@ -93,9 +99,9 @@ export function ChooseTagStep({
         <div className="ww-ticket-step__main">
           <SignupStepper current={0} />
           <GoldenTicketHead {...ticket} />
-          <label className="ww-invite-field">
+          <div className="ww-invite-field">
             <span className="ww-invite-field__label">{copy.tagLabel}</span>
-            <span className="ww-invite-field__input">
+            <label className="ww-invite-field__input zkm-field-focus">
               <span>{copy.at}</span>
               <input
                 data-testid="choose-tag-field"
@@ -109,17 +115,21 @@ export function ChooseTagStep({
                 spellCheck={false}
                 autoFocus={!phone && !typed && !covered}
                 data-autofocus={(!phone && !covered) || undefined}
-                onChange={(e) => onType(e.target.value)}
+                onChange={(e) => {
+                  setExplained(false)
+                  onType(e.target.value)
+                }}
                 disabled={busy}
               />
+              <TagFieldStatus checking={checking} ok={submittable} />
               <span>{copy.domain}</span>
-            </span>
-          </label>
+            </label>
+          </div>
           <TagAvailabilityNotes
             typed={typed}
             valid={valid}
+            explained={explained}
             availability={availability}
-            checking={checking}
             resuming={resuming}
             allowBlocked={allowBlocked}
             grantUnverified={grantUnverified}
@@ -143,7 +153,8 @@ export function ChooseTagStep({
                       )) ||
                     copy.claimTag
               }
-              isDisabled={!submittable}
+              isDisabled={!submittable && !dimmed}
+              isDimmed={dimmed}
               isLoading={busy}
               onClick={submit}
             />
@@ -158,9 +169,9 @@ export function ChooseTagStep({
             )}
             <p className="ww-invite-modal-foot">
               {copy.haveAccount}{" "}
-              <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
+              <TextLink onClick={onLogIn} inline>
                 {copy.showPasskeys}
-              </button>
+              </TextLink>
             </p>
           </div>
         </div>

@@ -24,7 +24,9 @@ import type {
 import { HttpError } from "../../src/httpError.js"
 import { createPool } from "../../src/db/pool.js"
 import { createApp } from "../../app.js"
+import { createTermsConsumedReader } from "../../src/clients.js"
 import { domainOnlyConfig } from "../harness/config.js"
+import { PROVIDER_KEY, consoleOutput, failedProviderRead } from "../harness/failingProvider.js"
 import { withServer } from "../harness/withServer.js"
 
 const TERMS_CONTRACT = `0x${"33".repeat(20)}` as Address
@@ -56,6 +58,10 @@ const TERMS_CONFIG: DomainConfig = {
 const FACTORY = `0x${"22".repeat(20)}` as Address
 const BOOTSTRAP = "0xABebE3ce3c1382633b13f0EE11e3E07CbA852C58" as Address
 const PREDICTED = "0x723d5b12Ed8E61334199BFa29d0CC2B0BCfcd921" as Address
+
+/** The error the terms ledger's usedTermsNonces read throws when its keyed provider fails. */
+const failedTermsRead = () =>
+  failedProviderRead((client) => createTermsConsumedReader(client, TERMS_CONTRACT)(1n))
 
 /** TERMS_CONFIG with a registrable reduced schedule and the factory the owner check predicts with. */
 const REDUCED_CONFIG: DomainConfig = {
@@ -479,17 +485,21 @@ describe("DomainService — signed registration terms", () => {
   })
 
   it("degrades to no terms, without failing the claim, when the terms store errors", async () => {
-    const { service } = makeService(undefined, undefined, { config: TERMS_CONFIG })
-    ;(
-      service as unknown as { policy: { getOrCreateTerms: ReturnType<typeof vi.fn> } }
-    ).policy.getOrCreateTerms = vi.fn(async () => {
-      throw new Error("connection reset")
+    const failure = await failedTermsRead()
+    const { service } = makeService(undefined, undefined, {
+      config: TERMS_CONFIG,
+      getOrCreateTerms: () => Promise.reject(failure),
     })
-    vi.spyOn(console, "error").mockImplementation(() => {})
-    const out = await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
-    expect(out.signature).toBe(SIG)
-    expect(out.terms).toBeUndefined()
-    vi.restoreAllMocks()
+    let out: Awaited<ReturnType<DomainService["signName"]>> | undefined
+    const logs = await consoleOutput(async () => {
+      out = await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
+    })
+    expect(out?.signature).toBe(SIG)
+    expect(out?.terms).toBeUndefined()
+    expect(logs).toMatch(
+      /^\[domain\] terms issuance failed, continuing without terms: [^]*compute units per second/,
+    )
+    expect(logs).not.toContain(PROVIDER_KEY)
   })
 })
 
@@ -547,6 +557,26 @@ describe("DomainService — drawn names", () => {
       grantKind: "drawn",
     })
     await expect(signDrawn(service)).rejects.toMatchObject({ status: 503 })
+  })
+
+  it("refuses a drawn sign with a retryable 503 when its terms read fails", async () => {
+    const failure = await failedTermsRead()
+    const { service } = makeService(undefined, undefined, {
+      config: REDUCED_CONFIG,
+      grantKind: "drawn",
+      getOrCreateTerms: () => Promise.reject(failure),
+    })
+    const logs = await consoleOutput(() =>
+      expect(signDrawn(service)).rejects.toMatchObject({
+        status: 503,
+        message: "registration terms unavailable",
+        options: { retryAfterSec: 15 },
+      }),
+    )
+    expect(logs).toMatch(
+      /^\[domain\] terms issuance failed for a drawn name: [^]*compute units per second/,
+    )
+    expect(logs).not.toContain(PROVIDER_KEY)
   })
 
   it("draws a free name under the caller's domain, skipping one someone holds", async () => {

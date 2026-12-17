@@ -1,12 +1,8 @@
 # Exiting zk.money
 
-None of the services from the [Trust model](/docs/trust) can take your funds, but each one can stop
-being available on its own accord. Your way out of the zk.money system does not depend on any
-individual service staying operational, since the published code, the local copy of your wallet in
-zk.money Desktop, and the open registries on Ethereum exist.
+You can switch network providers or enclaves and finish a withdrawal yourself if a relayer stops. The [trust model](/docs/trust#parties) says what each of these services can and cannot do. To start a withdrawal, the wallet still needs a registered enclave, [address screening and network fee sponsorship](/docs/limits).
 
-Below are the four routes out, easiest first. You only need the next one down if the one above it is
-unavailable to you.
+Choose the steps below for the service that's unavailable.
 
 ## 1. The normal withdrawal
 
@@ -19,20 +15,14 @@ You send the last Ethereum transaction yourself. zk.money builds it for you. See
 failed deposits" on [Deposit](/docs/deposit) and "Troubleshooting failed withdrawals" on
 [Withdraw](/docs/withdraw).
 
-## 3. If the zk.money website disappears
+## 3. If the website won't load
 
 Use zk.money Desktop. It runs the wallet from your own computer, and it uses the same passkey. It
-needs Google Chrome. See [How to run the desktop app](/docs/desktop).
+needs Google Chrome. See [Run the desktop app](/docs/desktop).
 
-In zk.money Desktop you can point the wallet at a different Ethereum RPC, a different Aztec node,
-and a different enclave, from the wallet's settings or the desktop app's own settings page. It is the local
-exit you can use today.
+<span id="own-enclave"></span>
 
-For funds on the previous zk.money version, on Aztec v5, a copy of the old network is stored
-permanently on Arweave. You can serve it from your own computer and point zk.money Desktop at it.
-See [Funds on the old network](/docs/desktop#old-network).
-
-## 4. If every operator stops operating, including every Oxide enclave
+## 4. If no registered enclave is online
 
 You register your own enclave. The portal's enclave registry, a contract on Ethereum, accepts a registration from
 any address.
@@ -46,8 +36,11 @@ You need an AWS account and a machine type that supports Nitro Enclaves. You mus
 that measures to the approved version. You must send the registration to Ethereum as a set of
 transactions, because the proof check is too large for one transaction, and you pay the network fee
 for all of them. The registry refuses an attestation more than one hour old, so send the
-registration within an hour of starting the enclave. Then you point zk.money Desktop at your own
-enclave.
+registration within an hour of starting the enclave.
 
-For every step, from starting the enclave software to registering it, see [How to run an
-enclave](/docs/run-an-enclave).
+For every step, from building the enclave image to registering it, see
+[Run an enclave](https://oxide.aztec-labs.com/enclave/) in the Oxide documentation.
+
+Then point zk.money Desktop at your own enclave. On the endpoint settings page, set **Enclave URL**
+to the address of the enclave's proxy, without `/rpc`. The wallet runs on an HTTPS page, so the
+address must be HTTPS or a local one, for example an SSH tunnel to `http://localhost:8080`.

@@ -160,6 +160,7 @@ function inputFor(client: FakeClient, overrides: Partial<InboxInput> = {}) {
     networkId: "aztec-dev",
     identity: identity(BOB),
     requests: createRequests({
+      milestones: { reached: () => true },
       db,
       payments: memoryStore({ rows: [], deposits: [], loaded: true, failed: false }).readonly,
     }),
@@ -555,6 +556,25 @@ describe("openMessaging", () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(catchUp.get()).toBe("ready")
     expect(second.timeline).toContain("listConversations")
+  })
+
+  it("catches up in sight only once: a new client after the page shows again refreshes unseen", async () => {
+    vi.useFakeTimers()
+    const { shown, states } = messagingFor([async () => fakeClient(), async () => fakeClient()])
+    await vi.advanceTimersByTimeAsync(0)
+
+    shown.set(false)
+    await vi.advanceTimersByTimeAsync(0)
+    shown.set(true)
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(states()).toEqual([
+      "state:catching-up",
+      "state:ready",
+      "state:idle",
+      "state:refreshing",
+      "state:ready",
+    ])
   })
 
   it("starts a failed inbox again after its backoff, and not before", async () => {

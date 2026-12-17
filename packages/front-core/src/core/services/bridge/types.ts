@@ -103,7 +103,15 @@ export interface WithdrawalRecord {
   reorgEpoch?: number
 
   /**
-   * The record failed because its burn read as dropped or reverted. The reorg monitor returns it
+   * The `reorgEpoch` of the dropped-burn failure the last revival answered: the bell reports it.
+   */
+  revivedFrom?: number
+
+  /** When the last revival returned the record to tracking. */
+  revivedAt?: number
+
+  /**
+   * The record failed because its burn read as dropped or reverted. The reorg pass returns it
    * to tracking if the burn is later seen included.
    */
   droppedBurn?: boolean
@@ -195,6 +203,19 @@ export interface WithdrawalRecord {
     /** The ETH the release bought for gas, wei (bigint as string). "0" when the pool was off the price feed and the
      *  executor left the DAI in `output`. Absent until the release is read. */
     gasDelivered?: string
+  }
+
+  /**
+   * A withdrawal of wrapped ether as ETH on the deployment's `MultiStepExecutor`: the burn pays
+   * `executor`, whose release unwraps what the tips leave and pays it to `recipient`. A recipient
+   * that refuses ETH reverts the release, and the recovery account can then `recover` the WETH.
+   * No Transfer log counts the ETH, so the record holds no `receivedAmount`: a released unwrap
+   * paid what its tips and fee leave of the burn.
+   */
+  executorUnwrap?: {
+    executor: Address
+    /** What the recovery salt derives from. */
+    nonce: Hex
   }
 
   /** The vault move a burn funds through the multi-step executor; its move record holds the rest. */
@@ -309,6 +330,12 @@ export interface WithdrawalRecord {
   rawAmount?: string
 
   /**
+   * What the burn's deposit address sends back to this wallet once swept, raw token units: a
+   * registration's signed minimum above its sweep fee. Absent where nothing comes back.
+   */
+  returned?: string
+
+  /**
    * Relayer tip the burn's user payload offered, raw token units. The plain withdrawal executor
    * pays it out of what the portal releases after the prover tip. Stamped with
    * the rest of the mined burn data. Absent where the writer did not record it, which leaves the
@@ -337,6 +364,12 @@ export interface WithdrawalRecord {
 
   /** L1 tx hash of the release (set best-effort at `done`; omitted when ambiguous). */
   l1TxHash?: Hex
+
+  /**
+   * Where `l1TxHash` logs the release, its block as a decimal string. Anyone can fund and run an
+   * escrow, so a run or recovery is this withdrawal's only when logged after it.
+   */
+  releasedIn?: { blockNumber: string; logIndex: number }
 
   /** What `l1TxHash` transferred to `recipient`, raw token units: the amount that arrived. */
   receivedAmount?: string
@@ -371,6 +404,13 @@ export interface WithdrawalRecord {
    * failure. Unset pre-mine.
    */
   phaseEnteredAt?: number
+
+  /**
+   * ms epoch when the tracker first read the burn unspent on L1 in `finalizing_l1`, so its release
+   * came after. The bell shows a rebuilt withdrawal live in that phase only once it is set. A reorg
+   * clears it.
+   */
+  unspentAt?: number
 
   /** ms epoch when the burn was first seen mined: when its shares left the balance. A rebuilt burn's `startTime` is its block's time. */
   minedAt?: number

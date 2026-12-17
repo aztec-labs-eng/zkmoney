@@ -194,6 +194,7 @@ describe("resolveOxideIdentity", () => {
         BOOTSTRAP,
         L2,
       ),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     ).rejects.toThrow(/rpc down/)
   })
 
@@ -329,6 +330,7 @@ describe("resolveOxideIdentity", () => {
         BOOTSTRAP,
         L2,
       ),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     ).rejects.toThrow(/rpc down/)
   })
 

@@ -26,6 +26,9 @@ import type { MoveRecord } from "../../../engine/moves/moveTransition"
 import type { UpgradeBatchItem } from "../../migration/upgradeActivity"
 import { rescale } from "../../../utils/rescale"
 
+/** The wallet never names wrapped ether: it counts as ETH. */
+const unwrapped = (symbol: string): string => (symbol === "WETH" ? "ETH" : symbol)
+
 export const ACTIVITY_CSV_COLUMNS = [
   "Date",
   "Sent Amount",
@@ -420,11 +423,8 @@ function txBase(tx: Transaction): Pick<ActivityCsvRow, "timestampMs" | "aztecTxH
 
 function txMoney(tx: Transaction, walletToken: ActivityCsvToken): Money | undefined {
   if (!("token" in tx) || !tx.token) return undefined
-  const atomic = "amountAtomic" in tx ? tx.amountAtomic : undefined
   return {
-    amount: atomic
-      ? formatUnits(BigInt(atomic), tx.token.decimals)
-      : tx.token.amount.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 18 }),
+    amount: formatUnits(tx.amountAtomic, tx.token.decimals),
     currency: displayTokenSymbol(tx.token.symbol || walletToken.symbol),
   }
 }
@@ -445,18 +445,22 @@ function money(atomic: bigint, decimals: number, currency: string): Money | unde
 }
 
 function withdrawalRow(record: WithdrawalRecord): ActivityCsvRow {
-  const gross = withdrawalAmounts(record).grossAtomic
-  const currency = displayTokenSymbol(record.tokenSymbol)
+  const { grossAtomic: gross, netAtomic: net } = withdrawalAmounts(record)
+  // An unwrap counts in ETH, recovered or not: the wallet never names wrapped ether.
+  const currency = record.executorUnwrap ? "ETH" : displayTokenSymbol(record.tokenSymbol)
   const decimals = record.tokenDecimals
   // A recovery pays out of the escrow on Ethereum; a bridge-out lands on its own chain.
   const recovered = record.phase === "recovered" && record.recoveryTarget
   const paidTo = recovered || record.recipient
   const network = !recovered && record.bridgeOut ? record.bridgeOut.chainName : "Ethereum"
-  // Only a direct withdrawal arrives in the burned token, so only its difference is a fee.
+  // Only a direct withdrawal arrives in the burned token, so only its difference is a fee. A
+  // released unwrap paid what its tips and fee leave, one for one.
+  const unwrapped = record.executorUnwrap && record.phase === "done" ? net : undefined
   const received =
-    record.receivedAmount != null && !withdrawalOutput(record)
+    unwrapped ??
+    (record.receivedAmount != null && !withdrawalOutput(record)
       ? BigInt(record.receivedAmount)
-      : undefined
+      : undefined)
   return {
     timestampMs: record.endTime ?? record.startTime,
     type: WITHDRAWAL_TYPE[withdrawalKind(record)],
@@ -517,9 +521,9 @@ function depositRows(record: SipaDeposit, ctx: ItemContext): ActivityCsvRow[] {
     : undefined
   return settledSweeps(record).map((sweep, i) => {
     // As in `creditOf`: a sweep that names no token credited the wallet token.
-    const currency = sweep.tokenSymbol || ctx.walletToken.symbol
+    const currency = unwrapped(sweep.tokenSymbol || ctx.walletToken.symbol)
     const decimals = sweep.tokenDecimals ?? ctx.walletToken.decimals
-    const sentCurrency = sweep.fundingTokenSymbol ?? currency
+    const sentCurrency = sweep.fundingTokenSymbol ? unwrapped(sweep.fundingTokenSymbol) : currency
     const sentDecimals = sweep.fundingTokenDecimals ?? decimals
     const sent = sweep.grossAmount != null ? BigInt(sweep.grossAmount) : undefined
     const net = sweep.netAmount != null ? BigInt(sweep.netAmount) : undefined

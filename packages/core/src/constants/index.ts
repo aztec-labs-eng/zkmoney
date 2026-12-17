@@ -291,6 +291,40 @@ export const PROXY_TOKEN_HEADER = "x-obsidion-proxy-token"
 /** The error-report API refuses a report that sends more stack frames than this. */
 export const ERROR_REPORT_MAX_FRAMES = 64
 
+export const LANDING_ATTRIBUTION_VALUES = {
+  utm_medium: ["paid", "organic", "social", "email", "referral", "cpc"],
+  utm_campaign: [
+    "welcome-back-dec26",
+    "launch",
+    "relaunch",
+    "past-users",
+    "railgun",
+    "privacy-pools",
+    "privacy-protocols",
+    "eth-payments",
+  ],
+  utm_content: ["ad-video-a"],
+  referring_domain: [
+    "t.co",
+    "x.com",
+    "twitter.com",
+    "reddit.com",
+    "google.com",
+    "bing.com",
+    "duckduckgo.com",
+    "search.brave.com",
+    "yahoo.com",
+    "t.me",
+    "telegram.org",
+    "telegram.me",
+    "discord.com",
+    "discordapp.com",
+    "discord.gg",
+    "github.com",
+    "news.ycombinator.com",
+  ],
+} as const
+
 // ── Cross-cutting transaction/UI enums ───────────────────────────────
 
 export enum TokenActionEnum {
@@ -658,13 +692,20 @@ export const AZTEC_NODE_API_KEY = _env("AZTEC_NODE_API_KEY") || undefined
 
 // ── Oxide env-registry ───────────────────────────────────────────────
 
-// Mainnet a1 values the app supplies itself — the prod.v4.json entry leaves them zero/empty by
-// design. entryPoint is the canonical ERC-4337 v0.8 singleton (same address on
-// every chain); ensDomain is the naming domain the wallet composes tags under.
-// Deployment-invariant, so safe to pin here; the tradeoff is one-way — a change
-// only ships via an app release, not a manifest rotation.
+// Mainnet a1 values the app supplies itself. entryPoint is the canonical ERC-4337 v0.8 singleton
+// (same address on every chain), pinned over the manifest's; a change only ships via an app
+// release. ensDomain is prod's naming domain, the one the wallet composes tags under when a
+// mainnet manifest entry leaves its own ensDomain empty.
 export const MAINNET_ENTRY_POINT = "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108"
 export const MAINNET_ENS_DOMAIN = "zk.money"
+
+// ── Withdrawal fees ──────────────────────────────────────────────────
+
+/**
+ * The protocol fee a withdrawal on the multi-step executor pays the deployment's fee jar, by the
+ * bridge key of the token it burns, in that token's base units. Wrapped ether's is 0.00007 ETH.
+ */
+export const WITHDRAWAL_FEES: Readonly<Record<string, bigint>> = { weth: 7n * 10n ** 13n }
 
 // ── Service ports ────────────────────────────────────────────────────
 // Default ports for backend services. Each service composes

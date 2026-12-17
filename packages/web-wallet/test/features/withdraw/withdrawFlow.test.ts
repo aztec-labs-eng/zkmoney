@@ -167,6 +167,7 @@ function harness(
   const auth = fakeAuth()
   const bridge = bridgeQuotes()
   let closed = 0
+  let wallet = 0
   const deps: WithdrawFlowDeps = {
     initial,
     send: fakeGateway().send,
@@ -198,11 +199,12 @@ function harness(
     outcome: { start() {}, updateStage() {}, finish() {}, cancel() {} },
     handOff: { current: null },
     onClose: () => void closed++,
+    toWallet: () => void wallet++,
   })
   const flow = openWithdrawFlow(deps, inputs)
   const shown = new AbortController()
   flow.start(shown.signal)
-  return { flow, saved, auth, bridge, closed: () => closed }
+  return { flow, saved, auth, bridge, closed: () => closed, wallet: () => wallet }
 }
 
 /** At the review with 20 DAI typed to RECIPIENT on the direct route. */
@@ -279,7 +281,7 @@ describe("openWithdrawFlow: submit", () => {
     let release = () => {}
     const hold = new Promise<void>((resolve) => (release = resolve))
     const gateway = fakeGateway({ hold })
-    const { flow, auth, closed } = harness(atReview(), { send: gateway.send })
+    const { flow, auth, closed, wallet } = harness(atReview(), { send: gateway.send })
     const submitting = flow.submit()
     expect(flow.state.get().stage).toBe("building")
     flow.close()
@@ -288,7 +290,27 @@ describe("openWithdrawFlow: submit", () => {
     expect(gateway.burned).toEqual([])
     expect(flow.state.get()).toMatchObject({ closed: true, stage: undefined })
     expect(closed()).toBe(1)
+    expect(wallet()).toBe(0)
     expect(auth.open.size).toBe(0)
+  })
+
+  it("closes once the passkey is done, and the burn runs on", async () => {
+    let release = () => {}
+    const hold = new Promise<void>((resolve) => (release = resolve))
+    const gateway = fakeGateway({ hold })
+    const { flow, closed, wallet } = harness(atReview(), { send: gateway.send })
+    const submitting = flow.submit()
+    flow.beat("signing")
+    expect(closed()).toBe(0)
+    flow.beat("proving")
+    expect(closed()).toBe(1)
+    expect(wallet()).toBe(1)
+    expect(flow.state.get().closed).toBe(true)
+    release()
+    await submitting
+    expect(gateway.burned).toHaveLength(1)
+    flow.beat("proving")
+    expect(closed()).toBe(1)
   })
 })
 

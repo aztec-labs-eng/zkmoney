@@ -8,24 +8,32 @@ const mocks = vi.hoisted(() => ({
   buildSipaRecoverCall: vi.fn(),
 }))
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1682
 vi.mock("../../src/core/services/deposits/sipa/recoverySignature", () => ({
   buildRecoverErc20Digest: mocks.buildRecoverErc20Digest,
   signSipaRecovery: mocks.signSipaRecovery,
 }))
-vi.mock("../../src/core/services/deposits/sipa/stealth", () => ({
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1682
+vi.mock("@obsidion/sdk", async () => ({
+  isNativeEth: (
+    await vi.importActual<typeof import("@obsidion/sdk")>(
+      "../../../sdk/src/services/sipa/nativeEth",
+    )
+  ).isNativeEth,
+  buildSipaRecoverCall: mocks.buildSipaRecoverCall,
   deriveRecoveryAddress: mocks.deriveRecoveryAddress,
   deriveRecoveryPrivateKey: mocks.deriveRecoveryPrivateKey,
 }))
-vi.mock("@obsidion/sdk", () => ({
-  buildSipaRecoverCall: mocks.buildSipaRecoverCall,
-}))
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1682
 vi.mock("@aztec-labs/aztec.js/fields", () => ({
   Fr: { fromHexString: (value: string) => ({ toString: () => value }) },
 }))
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1682
 vi.mock("@aztec-labs/foundation/eth-address", () => ({
   EthAddress: { fromString: (value: string) => ({ toString: () => value.toLowerCase() }) },
 }))
 
+import { BaseError, ExecutionRevertedError } from "viem"
 import { runSipaRecovery } from "../../src/oxide/sipaRecovery"
 
 const SIPA = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -146,6 +154,26 @@ describe("runSipaRecovery", () => {
     )
   })
 
+  it("recovers ETH once, by the zero address, when the tokens name it by the route's marker too", async () => {
+    const marker = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
+    const zero = "0x0000000000000000000000000000000000000000"
+    const { deps } = makeDeps({ tokens: [marker, TOKEN, zero] })
+    await runSipaRecovery(deps)
+    const [{ recoveries }] = mocks.buildSipaRecoverCall.mock.calls[0] as [
+      { recoveries: { token: string }[] },
+    ]
+    expect(recoveries.map((r) => r.token)).toEqual([zero, TOKEN])
+  })
+
+  it("names a recovery the node refuses as reverting, and stamps nothing", async () => {
+    const revert = new BaseError("gas estimate failed", {
+      cause: new ExecutionRevertedError({ message: "Multicall3: call failed" }),
+    })
+    const { deps, store } = makeDeps({ sendTransaction: vi.fn(async () => Promise.reject(revert)) })
+    await expect(runSipaRecovery(deps)).rejects.toMatchObject({ code: "recovery.rejected" })
+    expect(store.apply).not.toHaveBeenCalled()
+  })
+
   it("submits nothing when a later token's signature fails", async () => {
     mocks.signSipaRecovery
       .mockReturnValueOnce(`0x${"cd".repeat(65)}`)
@@ -153,6 +181,7 @@ describe("runSipaRecovery", () => {
         throw new Error("signature refused")
       })
     const { deps, store, send } = makeDeps({ tokens: [TOKEN, SIPA] })
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1682
     await expect(runSipaRecovery(deps)).rejects.toThrow(/signature refused/)
     expect(send).not.toHaveBeenCalled()
     expect(store.apply).not.toHaveBeenCalled()

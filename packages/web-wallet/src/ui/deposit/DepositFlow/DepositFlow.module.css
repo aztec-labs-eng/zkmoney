@@ -24,7 +24,14 @@
   font-weight: 600;
   color: var(--ink);
 }
-.noteLink.noteLink {
+/* The picker header's chip that connects an L1 wallet. */
+:global(.zkm-btn-reset).connect {
+  flex: none;
+  padding: var(--space-6) var(--space-12);
+  border-radius: var(--radius-full);
+  background: var(--surface-segment-selected);
+  font-size: var(--font-size-13);
+  font-weight: 500;
   color: var(--text-primary);
-  text-decoration: underline;
+  white-space: nowrap;
 }

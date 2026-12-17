@@ -14,7 +14,7 @@
  * Nothing is settled here. A confirmed sweep only moves the funds into the portal; the L2 claim is
  * the sync loop's job on its next pass, which reads the very `Sweep` event this transaction emits.
  */
-import { formatUnits, type Address, type Hex, type PublicClient } from "viem"
+import type { Address, Hex, PublicClient } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { depositPayoutTokenFor } from "@obsidion/l1-contracts/deposit_tokens.js"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
@@ -33,17 +33,16 @@ import {
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { WalletError, bestEffort, type ErrorCode } from "@obsidion/core/errors"
-import {
-  computeAccountSIPAAddress,
-  computeIntentSIPAAddress,
-  computeSIPAAddress,
-} from "../../core/services/deposits/sipa/sipaAddress"
+import { computeLegacySIPAAddress } from "@obsidion/l1-contracts/legacy_sipa_address.js"
+import { computeSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
+import { computeIntentSIPAAddress } from "@obsidion/l1-contracts/intent_sipa_address.js"
 import {
   sipaSweepAllowed,
   type SipaProcessingState,
   type SipaSweepBlocker,
 } from "../../core/services/deposits/sipaProcessing"
 import type { SipaSweepSubject } from "../../oxide/sipaProcessingObserver"
+import { isNativeEth, NATIVE_ETH, sweepTokenOf } from "../../oxide/sipaFunding"
 import type { L1ExitChannel } from "../page/page"
 import { requireTupleField } from "../registration/registrationFacts"
 import { settlementOf, type DepositTokens } from "./depositTokens"
@@ -142,7 +141,7 @@ export interface SweepDeps {
   /** Non-empty `getCode` — a deployed SIPA is swept directly, an undeployed one deploy-and-swept. */
   readDeployed: (sipa: Address) => Promise<boolean>
   readFunding: (sipa: Address, token: Address) => Promise<SipaFundingStatus>
-  /** Offline create2 prediction (`computeSIPAAddress`), checked before any deploy. */
+  /** Offline create2 prediction (`computeLegacySIPAAddress`), checked before any deploy. */
   predict: (args: SipaSweepDeployArgs) => Promise<Address>
   store: Pick<SipaDeposits, "apply">
   /**
@@ -161,7 +160,7 @@ export interface SweepDeps {
  * the intent's `recipientCommitment`; the clone commits to `(implementation, intentHash)` where
  * `intentHash = keccak256(abi.encode(recipientCommitment))` and `implementation` is the deposit
  * intent type. `resweepable` is the web wallet's own broadcast flag — every address this wallet
- * hands out is derived under it — and the args are checked against `computeSIPAAddress` before they
+ * hands out is derived under it — and the args are checked against `computeLegacySIPAAddress` before they
  * are used, so a record derived under anything else fails closed rather than deploying to a
  * stranger's address.
  */
@@ -194,7 +193,8 @@ export async function selfSweepDeposit(record: SipaDeposit, deps: SweepDeps): Pr
   if (!record.recipientHash || (!record.recoveryAddress && !record.origin)) {
     throw new WalletError("sweep.detailsPending")
   }
-  const token = record.tokenAddress ?? manifest.token
+  // A record may name ETH by the zero address; the sweep names it by the route's marker.
+  const token = sweepTokenOf((record.tokenAddress as Address | undefined) ?? manifest.token)
   const funding = await deps.readFunding(record.sipaAddress, token)
   if (funding.balance === 0n) throw emptiedError(!!record.tokenAddress)
   if (!funding.sweepable) {
@@ -212,7 +212,7 @@ export async function selfSweepDeposit(record: SipaDeposit, deps: SweepDeps): Pr
     l1ChainId: record.l1ChainId,
     origin: record.origin,
     phase: record.phase,
-    amount: formatUnits(funding.balance, decimals),
+    amountAtomic: funding.balance.toString(),
     tokenAddress: token,
     tokenDecimals: decimals,
   }
@@ -286,7 +286,8 @@ export interface SweepRow {
 
 /** The row a sweep of `token` settles on; undefined for a token the table routes no sweep of for this intent. */
 export function sweepRowOf(tokens: DepositTokens, token: Address): SweepRow | undefined {
-  const sent = tokens.options.find((t) => t.address.toLowerCase() === token.toLowerCase())
+  const swept = sweepTokenOf(token).toLowerCase()
+  const sent = tokens.options.find((t) => t.address.toLowerCase() === swept)
   if (!sent) return undefined
   const row = settlementOf(tokens, sent)
   return {
@@ -298,17 +299,21 @@ export function sweepRowOf(tokens: DepositTokens, token: Address): SweepRow | un
 
 /**
  * The row a sweep of `token` settles on in a recorded table, which the current one may no longer list: the token's
- * own, or the row token Oxide's SIPA swaps it into on `chainId`.
+ * own, or the row token Oxide's SIPA swaps it into on `chainId`. ETH, by either of its names, is the route's marker,
+ * which a mainnet SIPA wraps into WETH, and has 18 decimals without a read.
  */
 export async function recordedSweepRow(
   chainId: number | bigint,
   token: Address,
   decimalsOf: (token: Address) => Promise<number>,
 ): Promise<SweepRow> {
-  const sent = EthAddress.fromString(token)
+  const swept = sweepTokenOf(token)
+  const sent = EthAddress.fromString(swept)
   const payout = depositPayoutTokenFor(BigInt(chainId), sent)
-  const rowToken = payout.equals(sent) ? token : (payout.toString() as Address)
-  const [decimals, rowDecimals] = await Promise.all([decimalsOf(token), decimalsOf(rowToken)])
+  const rowToken = payout.equals(sent) ? swept : (payout.toString() as Address)
+  const read = (t: Address) =>
+    isNativeEth(t) ? Promise.resolve(NATIVE_ETH.decimals) : decimalsOf(t)
+  const [decimals, rowDecimals] = await Promise.all([read(swept), read(rowToken)])
   return { rowToken, decimals, balanceScale: 10n ** BigInt(Math.max(rowDecimals - decimals, 0)) }
 }
 
@@ -325,7 +330,7 @@ export function sipaAddressFromArgs(sipaFactory: Address, args: SipaSweepDeployA
     resweepable: args.resweepable,
   }
   if ("recoveryAddress" in args) {
-    return computeSIPAAddress({
+    return computeLegacySIPAAddress({
       ...common,
       rollupVersion: args.rollupVersion,
       recoveryAddress: EthAddress.fromString(args.recoveryAddress),
@@ -340,7 +345,7 @@ export function sipaAddressFromArgs(sipaFactory: Address, args: SipaSweepDeployA
           rollupVersion: args.rollupVersion,
           forwardingTable: EthAddress.fromString(args.forwardingTable),
         })
-      : computeAccountSIPAAddress({ ...common, recoveryCommitment })
+      : computeSIPAAddress({ ...common, recoveryCommitment })
   ).toString() as Address
 }
 

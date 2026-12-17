@@ -8,7 +8,7 @@ import type { FoundPayDetails, FoundSplit, RequestInlinePacket, Split } from "@o
 import type { WebWalletConfig } from "../config/env"
 import { buildErc20TransferUri } from "@obsidion/wallet-features/eip681"
 import type { AccountlessResolveResult } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
-import { holdPayment } from "@obsidion/wallet-features/flows/requests/unresolvedPayment"
+import { holdPayment, paymentOf } from "@obsidion/wallet-features/flows/requests/unresolvedPayment"
 import { DEMO_HANDLE } from "./demoFixtures"
 import { DEMO_L1_TOKEN } from "./fakeL1Rpc"
 import { chainFor, type DemoMock } from "./demoMock"
@@ -35,7 +35,7 @@ interface MockDef {
    * A split's link in place of the request: its shares as the list shows them. The demo account
    * opens a split that names it as its payer, not as a visitor.
    */
-  split?: "open" | "own" | "nameless" | "settled" | "mine"
+  split?: "open" | "own" | "nameless" | "settled" | "mine" | "places"
   bridge?: { step: "amount" | "progress" | "status"; sending?: boolean; status?: BridgeStatus }
   /** A payment from this browser may still land. */
   unresolved?: boolean
@@ -78,6 +78,7 @@ export const PAY_MOCKS: Record<PayMockName, MockDef> = {
   "split-nameless": { split: "nameless" },
   "split-settled": { split: "settled" },
   "split-mine": { split: "mine" },
+  "split-places": { split: "places" },
 }
 
 const SPLIT_SEED = `0x${"5b".repeat(16)}` as Hex
@@ -87,7 +88,8 @@ const SHARE = parseUnits("31", 18)
 /**
  * The split's shares: Ada and someone off the list have paid, Bo and Sam owe, one place is open.
  * The demo account's split names it in Sam's place. A nameless split's three places are all open,
- * and one is paid.
+ * and one is paid. A split of places names Bo, leaves two places open at different amounts and
+ * has one more paid.
  */
 function splitShares(kind: NonNullable<MockDef["split"]>): Split["shares"] {
   if (kind === "nameless")
@@ -95,6 +97,13 @@ function splitShares(kind: NonNullable<MockDef["split"]>): Split["shares"] {
       { payer: { open: true }, amountAtomic: SHARE, state: "paid" },
       { payer: { open: true }, amountAtomic: SHARE, state: "owed" },
       { payer: { open: true }, amountAtomic: SHARE, state: "owed" },
+    ]
+  if (kind === "places")
+    return [
+      { payer: { name: "Bo" }, amountAtomic: SHARE, state: "owed" },
+      { payer: { open: true }, amountAtomic: parseUnits("24", 18), state: "owed" },
+      { payer: { open: true }, amountAtomic: parseUnits("40", 18), state: "owed" },
+      { payer: { open: true }, amountAtomic: parseUnits("24", 18), state: "paid" },
     ]
   if (kind === "own")
     return [
@@ -218,7 +227,15 @@ export function payMock(
     },
     async seed(session) {
       const { page } = session
-      if (def.unresolved) await holdPayment(page.database, config.network, SIPA, "mock", page.now())
+      const payment = paymentOf(request, false)
+      if (def.unresolved)
+        await holdPayment(
+          page.database,
+          config.network,
+          payment,
+          { submission: "mock", sent: (REQUESTED + FEE).toString() },
+          page.now(),
+        )
       const status = def.bridge?.status
       const record =
         status &&

@@ -24,7 +24,6 @@ import {
   RowChevron,
   Spinner,
 } from "@obsidion/web-ds"
-import walletIcon from "../../../assets/deposit/wallet-line.svg"
 import { useAnalytics } from "../../../lib/analytics"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
@@ -93,25 +92,26 @@ import type {
 } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
 import { bridgeOutDecimals } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
-import { verdictFromFacts } from "@obsidion/wallet-features/withdraw/addressFacts"
-import { useAddressFacts } from "@obsidion/wallet-features/flows/withdraw/useAddressFacts"
+import { verdictFromFacts } from "@obsidion/wallet-features/addressFacts"
+import { useAddressFacts } from "@obsidion/wallet-features/flows/useAddressFacts"
 import {
   ETHERFI_RECEIVE_ASSETS,
   etherfiRoutes,
   ETHERFI_SHARE_ADDRESS_URL,
 } from "@obsidion/wallet-features/withdraw/etherfi"
 import { useSavedEtherfiAddress } from "@obsidion/wallet-features/flows/withdraw/useEtherfi"
-import { ETHERFI_CONTACT_NAME } from "@obsidion/wallet-features/flows/withdraw/etherfiContact"
+import { knownDestination } from "@obsidion/wallet-features/withdraw/knownDestinations"
+import { ETHERFI_CONTACT_NAME } from "@obsidion/front-core"
 import etherfiCopy from "@obsidion/wallet-features/withdraw/etherfi.copy"
-import { useEtherfiAddressVerdict } from "@obsidion/wallet-features/flows/withdraw/useEtherfiAddressVerdict"
+import { useEtherfiAddressVerdict } from "@obsidion/wallet-features/flows/useEtherfiAddressVerdict"
 import { networkHasSwapStack } from "@obsidion/front-core"
 import {
   useFreshAddressAvailable,
   useSwapEscrowAvailable,
 } from "@obsidion/wallet-features/flows/withdraw/useSwapAvailability"
-import { PrivacyRingIcon } from "../PrivacyBadge/PrivacyBadge"
-import privacyCopy from "@obsidion/wallet-features/withdraw/PrivacyBadge/PrivacyBadge.copy"
-import type { PrivacyRing } from "@obsidion/wallet-features/withdraw/privacyRing"
+import { PrivacyRingIcon } from "../../parts/PrivacyBadge/PrivacyBadge"
+import privacyCopy from "@obsidion/wallet-features/PrivacyBadge.copy"
+import type { PrivacyRing } from "@obsidion/wallet-features/privacyRing"
 import { FASTER_BLOCKED_COPY } from "../speedChoice"
 import type {
   SpeedChoice,
@@ -119,7 +119,7 @@ import type {
 } from "@obsidion/wallet-features/flows/withdraw/useSpeedChoice"
 import { useFasterWithdrawal } from "@obsidion/wallet-features/flows/withdraw/useFasterWithdrawal"
 import { useWithdrawals } from "@obsidion/wallet-features/flows/withdraw/useWithdrawals"
-import { ratePrivacy } from "@obsidion/wallet-features/withdraw/walletPrivacy"
+import { ratePrivacy } from "@obsidion/wallet-features/walletPrivacy"
 import { etaLabel } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
 import type { WithdrawFlowEntry } from "@obsidion/wallet-features/withdrawEntry"
@@ -153,6 +153,7 @@ import brandCopy from "../../parts/brand/brand.copy"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import balanceCopy from "../../parts/balance.copy"
 import styles from "./WithdrawFlow.module.css"
+import { useToWallet } from "../../operations/OperationHandOff/useToWallet"
 import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
 import { isEtherfiContact, type SavedL1Wallet } from "@obsidion/front-core"
 
@@ -188,6 +189,7 @@ const ETHERFI_TONE: Record<
 > = { confirmed: "success", account: "warning", rejected: "error", unknown: "warning" }
 
 const UNRATED: PrivacyRing = { linked: "unknown", activity: "unknown", identity: "unknown" }
+const CLEAR: PrivacyRing = { linked: "clear", activity: "clear", identity: "clear" }
 
 /** An address with its first and last four hex characters picked out. */
 function AddressParts({ address }: { address: Address }) {
@@ -259,6 +261,7 @@ export function WithdrawFlow({
   const busyLabel = busyLabelOf(useCurrentOperation(session))
   const { records } = useWithdrawals(session)
   const outcome = useProvingOutcome("withdraw")
+  const toWallet = useToWallet()
   const handOff = useRef<OperationHandOffHandle>(null)
 
   // Filled in below, once this render has read its quotes.
@@ -459,6 +462,7 @@ export function WithdrawFlow({
     outcome,
     handOff,
     onClose,
+    toWallet,
   }
 
   const speedChoice: SpeedChoice = {
@@ -625,9 +629,13 @@ export function WithdrawFlow({
     const summary = privacy && privacySummary(privacy.ring)
     const blocked = screenStatus === "blocked"
     const failed = screenFailed || readFailed
-    // Only a high rating tints the field.
-    const high = !!target && !reading && !blocked && !failed && privacy?.level === "High"
-    const result = !reading && !blocked && !failed && privacy
+    const answered = !!target && !reading && !blocked && !failed
+    // A known destination is named in place of the rating.
+    const known = answered ? knownDestination({ etherfi: etherfiCash }) : undefined
+    const knownCopy = known && copy.address.known[known]
+    // Only a high rating or a known destination tints the field.
+    const high = answered && (!!known || privacy?.level === "High")
+    const result = answered && !known && privacy
     return card(
       copy.title,
       <>
@@ -635,11 +643,14 @@ export function WithdrawFlow({
         <div className="ww-fund__fields">
           <div className="ww-withdraw__field">
             <span>{copy.address.label}</span>
-            <span className={`ww-withdraw__box ${high ? styles.resolved : ""}`}>
+            <span className={`ww-withdraw__box zkm-field-focus ${high ? styles.resolved : ""}`}>
               {target && !ens.name ? (
                 <AddressParts address={target} />
               ) : (
                 <input
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="none"
                   data-autofocus
                   aria-label={copy.address.field}
                   placeholder={copy.address.placeholder}
@@ -682,17 +693,25 @@ export function WithdrawFlow({
             <div
               className={styles.privacy}
               data-level={
-                reading ? undefined : blocked ? "blocked" : failed ? "error" : privacy?.level
+                reading
+                  ? undefined
+                  : blocked
+                  ? "blocked"
+                  : failed
+                  ? "error"
+                  : known
+                  ? "High"
+                  : privacy?.level
               }
             >
               <span className={styles.privacyHead}>
                 <span className={styles.privacyIcon}>
-                  {reading || (!blocked && !failed && !privacy) ? (
+                  {reading || (!blocked && !failed && !known && !privacy) ? (
                     <Spinner size={16} />
                   ) : blocked || failed ? (
                     <Icon name="alert-triangle" size={18} color="currentColor" />
                   ) : (
-                    <PrivacyRingIcon ring={privacy?.ring ?? UNRATED} />
+                    <PrivacyRingIcon ring={known ? CLEAR : privacy?.ring ?? UNRATED} />
                   )}
                 </span>
                 {reading
@@ -701,8 +720,10 @@ export function WithdrawFlow({
                   ? screened.verdict?.reason?.message ?? copy.address.screening.blocked
                   : failed
                   ? copy.address.screening.unreachable
+                  : knownCopy
+                  ? knownCopy.title
                   : privacy
-                  ? privacyCopy.level[privacy.level]
+                  ? privacyCopy.meter[privacy.level]
                   : copy.address.historyChecking}
               </span>
               {!reading && blocked && screened.verdict && (
@@ -720,6 +741,7 @@ export function WithdrawFlow({
                   </button>
                 </p>
               )}
+              {knownCopy && <p>{knownCopy.body}</p>}
               {result && summary && <p>{summary}</p>}
               {result && explorer && (
                 <p>
@@ -732,16 +754,21 @@ export function WithdrawFlow({
             </div>
           )}
           {typed && (
-            <label className="ww-withdraw__field">
+            <div className="ww-withdraw__field">
               <span>{copy.address.name}</span>
-              <span className="ww-withdraw__box">
+              <label className="ww-withdraw__box zkm-field-focus">
                 <input
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="words"
+                  spellCheck={false}
+                  aria-label={copy.address.name}
                   placeholder={copy.address.namePlaceholder}
                   value={typedName}
                   onChange={(e) => setTypedName(e.target.value)}
                 />
-              </span>
-            </label>
+              </label>
+            </div>
           )}
         </div>
         <PrimaryGradientButton
@@ -768,7 +795,7 @@ export function WithdrawFlow({
               }}
             >
               <span className="ww-deposit__connect-icon">
-                <img src={walletIcon} alt="" width={19} height={17} />
+                <Icon name="wallet" size={20} color="#fff" />
               </span>
               <span className="ww-deposit__connect-text">
                 <b>{connected ? copy.address.connected : copy.address.connect}</b>
@@ -809,7 +836,7 @@ export function WithdrawFlow({
                     className="zkm-btn-reset ww-deposit__connect ww-paymethod"
                     style={{ flex: 1, paddingBlock: 12, background: "none" }}
                   >
-                    <Blockie address={savedEtherfi} size={44} />
+                    <Blockie address={savedEtherfi} size={40} />
                     <span className="ww-deposit__connect-text">
                       <b>{ETHERFI_CONTACT_NAME}</b>
                       <L1AddressText address={savedEtherfi} cut />
@@ -852,11 +879,16 @@ export function WithdrawFlow({
               </a>
               <div className="ww-withdraw__field">
                 <span>{ec.field}</span>
-                <span className={`ww-withdraw__box ${target ? styles.resolved : ""}`}>
+                <span
+                  className={`ww-withdraw__box zkm-field-focus ${target ? styles.resolved : ""}`}
+                >
                   {target ? (
                     <AddressParts address={target} />
                   ) : (
                     <input
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="none"
                       data-autofocus
                       aria-label={ec.field}
                       placeholder={ec.placeholder}
@@ -1352,12 +1384,11 @@ export function WithdrawFlow({
           })
     const blocks: RingStageBlock[] = [
       {
-        // The passkey's note turns to the keep-open banner in place.
         key: "burning",
         title: fmt(copy.status.title, { chain }),
         line,
-        note: prompted ? copy.status.passkey : copy.status.keepOpen,
-        noteTone: prompted ? "wait" : "warning",
+        note: prompted ? copy.status.passkey : undefined,
+        noteTone: "wait",
       },
       {
         key: "releasing",

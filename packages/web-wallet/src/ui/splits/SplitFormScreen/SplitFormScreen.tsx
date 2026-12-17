@@ -1,29 +1,30 @@
-import { useMemo, useState, type ReactNode } from "react"
+import { useMemo, useRef, useState, type ReactNode } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
-  Checkbox,
+  ChipButton,
+  ClearButton,
   GradientInitialAvatar,
-  GradientText,
-  Icon,
+  GradientSpinner,
+  SecondaryPage,
   IconCircle,
   PrimaryGradientButton,
-  SettingsRow,
-  TopNavIconButton,
+  StepButton,
   avatarColors,
 } from "@obsidion/web-ds"
 import { WalletError } from "@obsidion/core/errors"
 import type { SplitPayer } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { PAYMENT_REQUEST_NOTE_MAX_LEN } from "@obsidion/sdk"
-import { filterContacts } from "@obsidion/wallet-features/contacts/contactsView"
+import { filterContacts, searchShows } from "@obsidion/wallet-features/contacts/contactsView"
+import { useInlineContactSearch } from "@obsidion/wallet-features/flows/contacts/useInlineContactSearch"
+import {
+  contactSearchFlowDeps,
+  openContactSearchFlow,
+} from "@obsidion/wallet-features/flows/contacts/contactSearchFlow"
+import tagCopy from "@obsidion/wallet-features/contacts/TagSearchBar.copy"
 import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { usdCents } from "@obsidion/wallet-features/money"
-import {
-  payWayDetail,
-  payWayName,
-  payWayTitle,
-} from "@obsidion/wallet-features/flows/payDetails/payWays"
 import { usePayWays } from "@obsidion/wallet-features/flows/payDetails/usePayWays"
 import { openSplitFlow, tokenDecimals } from "@obsidion/wallet-features/flows/splits/splitFlow"
 import {
@@ -35,17 +36,20 @@ import {
 import { createSplit } from "@obsidion/wallet-features/flows/splits/splits"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { taggedPayerName } from "@obsidion/wallet-features/splits/splitPayer"
-import editorCopy from "@obsidion/wallet-features/payDetails/PayWaysEditor/PayWaysEditor.copy"
 import copy from "@obsidion/wallet-features/splits/SplitFormScreen/SplitFormScreen.copy"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { useContactDirectory } from "../../../session/contacts"
 import type { SplitFormLocationState, SplitLocationState } from "../../../session/routeStates"
 import { useSession } from "../../../session/session"
-import { useBack, useCountryName } from "../../parts/hooks"
+import { useBack } from "../../parts/hooks"
+import { useMenuKeys } from "../../parts/useMenuKeys"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { PayWaysEditor } from "../../payDetails/PayWaysEditor/PayWaysEditor"
-import { CODE_LOGO } from "../../receive/ReceiveCodeFace"
+import { PayeeName } from "../PayeeName/PayeeName"
 import styles from "./SplitFormScreen.module.css"
+
+/** Dev demo: the demo has no node to read the token from, so the form takes its USDC's decimals. */
+const DEMO_DECIMALS = 6
 
 /**
  * Split a bill, routed at /splits/new: the bill and who pays what, then how they can pay. Create
@@ -57,7 +61,6 @@ export function SplitFormScreen() {
   const leave = useBack(REQUESTS_PATH)
   const session = useSession()
   const { contacts } = useContactDirectory()
-  const countryName = useCountryName()
   const ownTag = useStore(session.identity, (identity) => identity.value?.handle)
   const { details } = usePayWays(session)
   const methods = useMemo(() => details?.methods ?? [], [details])
@@ -69,16 +72,20 @@ export function SplitFormScreen() {
       opened: ({ index, unsent }: { index: number; unsent: readonly number[] }) =>
         navigate(`/splits/${index}`, {
           replace: true,
-          state: { unsent } satisfies SplitLocationState,
+          state: { unsent, created: true } satisfies SplitLocationState,
         }),
     },
     (latest) =>
       openSplitFlow(
         {
           create: (split) => createSplit(session, split),
-          decimals: (signal) => tokenDecimals(session, signal),
+          decimals: (signal) =>
+            import.meta.env.DEV && session.page.demo.active()
+              ? Promise.resolve(DEMO_DECIMALS)
+              : tokenDecimals(session, signal),
           registered: async (tag) => (await verifyTag(session.page, tag)) !== null,
           from,
+          telemetry: session.page.platform.telemetry,
         },
         latest,
       ),
@@ -86,6 +93,27 @@ export function SplitFormScreen() {
   const s = useStore(flow.state)
   const view = splitFormView(s)
   const [typed, setTyped] = useState("")
+  // Whatever is typed is looked up as the side navigation's search does. A plain name is looked up
+  // quietly: only a tag the registry finds shows.
+  const tagQuery = listFull(s) ? "" : typed
+  const typedAsTag = typed.trim().startsWith("@")
+  const search = useScreenFlow({ query: tagQuery }, (latest) =>
+    openContactSearchFlow(contactSearchFlowDeps(session), latest),
+  )
+  const lookup = useInlineContactSearch(session, search, contacts, tagQuery).panel
+  const suggestionList = useRef<HTMLDivElement>(null)
+  const add = async (entry: string) => {
+    const was = typed
+    if (await flow.add(entry)) setTyped((now) => (now === was ? "" : now))
+  }
+  const addKeys = useMenuKeys(suggestionList, {
+    value: typed,
+    onEnter: () => void add(typed),
+    onClear: () => {
+      setTyped("")
+      flow.typing()
+    },
+  })
   const usd = (atomic: bigint) => usdCents({ atomic, decimals: s.decimals ?? 0 })
   const failure =
     s.failure &&
@@ -93,88 +121,36 @@ export function SplitFormScreen() {
       errorCopy(new WalletError(s.failure.code, undefined, { data: s.failure.data }))) ||
       copy.notCreated)
 
-  const head = (title: string, onBack: () => void) => (
-    <div className="ww-panel__head ww-modal__head">
-      <span className="ww-modal__head-slot">
-        <TopNavIconButton icon="arrow-left" ariaLabel={copy.back} onClick={onBack} />
-      </span>
-      <span className="ww-modal__head-title">
-        <GradientText size={24} weight={700}>
-          {title}
-        </GradientText>
-      </span>
-      <span className="ww-modal__head-slot" />
-    </div>
-  )
   const panel = (title: string, onBack: () => void, body: ReactNode) => (
-    <div className="ww-panel ww-receive">
-      {head(title, onBack)}
-      <div className={`ww-panel__scroll ww-receive__body ${styles.body}`}>{body}</div>
-    </div>
+    <SecondaryPage
+      title={title}
+      back={{ label: copy.back, onClick: onBack }}
+      width="form"
+      className="ww-receive"
+    >
+      <div className={`ww-receive__body ${styles.body}`}>{body}</div>
+    </SecondaryPage>
   )
 
-  if (s.step === "payWays") return panel(editorCopy.title, flow.back, <PayWaysEditor />)
-
-  if (s.step === "ways") {
-    const shown = shownWays(s, saved)
-    return panel(
-      copy.howTheyPay,
-      flow.back,
-      <>
-        <section className={styles.section}>
-          <span className="ww-contacts__label">{copy.alwaysOn}</span>
-          <div className="ww-contacts__group">
-            <SettingsRow
-              leading={<img className={styles.logo} src={CODE_LOGO} alt="" />}
-              label={copy.zkMoney}
-              labelSize={15}
-              description={copy.private}
+  if (s.step === "ways")
+    return (
+      <PayWaysEditor
+        page={panel}
+        onBack={flow.back}
+        title={copy.howTheyPay}
+        shown={{ ids: shownWays(s, saved), set: flow.setWay }}
+        footer={
+          <>
+            {failure && <span className="ww-receive__error">{failure}</span>}
+            <PrimaryGradientButton
+              title={copy.createLink}
+              isLoading={s.creating}
+              onClick={() => void flow.create()}
             />
-            <SettingsRow
-              icon="wallet"
-              label={copy.anyWallet}
-              labelSize={15}
-              description={copy.anyWalletNote}
-            />
-          </div>
-        </section>
-        <section className={styles.section}>
-          <span className="ww-contacts__label">{copy.otherWays}</span>
-          <div className="ww-contacts__group">
-            {methods.map((method) => (
-              <SettingsRow
-                key={method.id}
-                icon={method.kind === "bank" ? "bank" : undefined}
-                leading={
-                  method.kind === "bank" ? undefined : (
-                    <GradientInitialAvatar name={payWayName(method)} size={40} />
-                  )
-                }
-                label={payWayTitle(method, countryName)}
-                labelSize={15}
-                description={payWayDetail(method)}
-                trailing={
-                  <Checkbox
-                    label={payWayTitle(method, countryName)}
-                    checked={shown.includes(method.id)}
-                    onChange={(on) => flow.setWay(method.id, on)}
-                  />
-                }
-              />
-            ))}
-            <SettingsRow icon="plus" label={copy.addWays} labelSize={15} onClick={flow.editWays} />
-          </div>
-          <span className="ww-receive__hint">{copy.waysNote}</span>
-        </section>
-        {failure && <span className="ww-receive__error">{failure}</span>}
-        <PrimaryGradientButton
-          title={copy.createLink}
-          isLoading={s.creating}
-          onClick={() => void flow.create()}
-        />
-      </>,
+          </>
+        }
+      />
     )
-  }
 
   const who = (payer: SplitPayer) =>
     "tag" in payer
@@ -188,13 +164,28 @@ export function SplitFormScreen() {
       : { title: copy.openPlace, line: copy.openPlaceNote }
 
   const avatar = (title: string, tag?: string) => (
-    <GradientInitialAvatar name={title} colors={tag ? avatarColors(tag) : undefined} size={40} />
+    <GradientInitialAvatar name={title} colors={tag ? avatarColors(tag) : undefined} size={32} />
+  )
+
+  const payeeRow = (leading: ReactNode, title: ReactNode, line: string, trailing?: ReactNode) => (
+    <div className={styles.payee}>
+      {leading}
+      <span className={styles.who}>
+        <b>{title}</b>
+        <small>{line}</small>
+      </span>
+      {trailing && <span className={styles.trailing}>{trailing}</span>}
+    </div>
   )
 
   const amountField = (value: string, label: string, set: (value: string) => void) => (
     <span className={`zkm-field__box ${styles.amount}`}>
       <span className={styles.currency}>$</span>
       <input
+        autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="none"
+        spellCheck={false}
         className="zkm-field__input"
         aria-label={label}
         inputMode="decimal"
@@ -205,70 +196,74 @@ export function SplitFormScreen() {
     </span>
   )
 
+  // The last empty amount offers what is left of the bill.
+  const fillHint = (field: number | "mine") =>
+    s.custom &&
+    view.fill === field &&
+    view.left !== undefined && (
+      <span className={styles.fill}>
+        <ChipButton
+          label={fmt(copy.fillIn, { amount: usd(view.left) })}
+          tone="accent"
+          onClick={() => flow.fill(field)}
+        />
+      </span>
+    )
+
   const person = (i: number) => {
     const { payer, amount } = s.places[i]!
     const { title, line, tag } = who(payer)
-    const removable = s.custom ? s.places.length > 1 : !("open" in payer)
+    const removable = s.custom || !("open" in payer)
     return (
       <div key={i} className={styles.person}>
-        <SettingsRow
-          leading={"open" in payer ? <IconCircle name="link" /> : avatar(title, tag)}
-          label={title}
-          labelSize={15}
-          description={line}
-          trailing={
-            <span className={styles.trailing}>
-              {s.custom &&
-                amountField(amount, fmt(copy.amountFor, { name: title }), (value) =>
-                  flow.setAmount(i, value),
-                )}
-              {removable && (
-                <button
-                  type="button"
-                  className="zkm-btn-reset"
-                  aria-label={fmt(copy.remove, { name: title })}
-                  onClick={() => flow.remove(i)}
-                >
-                  <Icon name="x" size={16} />
-                </button>
+        {payeeRow(
+          "open" in payer ? (
+            <IconCircle name="link" size={32} glyphSize={16} />
+          ) : (
+            avatar(title, tag)
+          ),
+          tag || !s.custom ? (
+            title
+          ) : (
+            <PayeeName
+              value={"name" in payer ? payer.name : ""}
+              placeholder={copy.openPlace}
+              label={fmt(copy.nameFor, { name: title })}
+              onCommit={(name) => flow.rename(i, name)}
+            />
+          ),
+          line,
+          <>
+            {s.custom &&
+              amountField(amount, fmt(copy.amountFor, { name: title }), (value) =>
+                flow.setAmount(i, value),
               )}
-            </span>
-          }
-        />
-        {s.custom && view.fill === i && view.left !== undefined && (
-          <button
-            type="button"
-            className="zkm-btn-reset zkm-pressable ww-activity__chip"
-            data-active
-            onClick={() => flow.fill(i)}
-          >
-            {fmt(copy.fillIn, { amount: usd(view.left) })}
-          </button>
+            {removable && (
+              <ClearButton
+                label={fmt(copy.remove, { name: title })}
+                onClick={() => flow.remove(i)}
+              />
+            )}
+          </>,
         )}
+        {fillHint(i)}
       </div>
     )
   }
 
-  const add = async (entry: string) => {
-    const was = typed
-    if (await flow.add(entry)) setTyped((now) => (now === was ? "" : now))
-  }
   const query = typed.trim()
   const full = listFull(s)
   const addButton = (entry: string) => (
-    <button
-      type="button"
-      className="zkm-btn-reset zkm-pressable ww-activity__chip"
+    <ChipButton
+      label={copy.add}
       disabled={s.checking !== undefined}
       onClick={() => void add(entry)}
-    >
-      {copy.add}
-    </button>
+    />
   )
   const listed = (tag: string) => s.places.some((p) => "tag" in p.payer && p.payer.tag === tag)
   const suggestions =
     query && !full
-      ? filterContacts(contacts, query.replace(/^@/, ""))
+      ? filterContacts(contacts, query)
           .flatMap((c) =>
             c.addressKind === "aztec-l2" && !listed(c.tag.toLowerCase())
               ? [c.tag.toLowerCase()]
@@ -276,37 +271,83 @@ export function SplitFormScreen() {
           )
           .slice(0, 4)
       : []
+  const shows = searchShows(contacts, tagQuery, suggestions.length, lookup, ownTag)
+  const answered = typedAsTag ? shows === "results" : shows !== "idle"
+  const lookingUp = typedAsTag && shows === "looking-up"
+  const noOne = typedAsTag && shows === "no-one"
+  const foundTag =
+    answered && "tag" in lookup && !listed(lookup.tag) && !suggestions.includes(lookup.tag)
+      ? lookup.tag
+      : undefined
+  const match = lookup.kind === "add-offer" || lookup.kind === "not-upgraded" ? foundTag : undefined
+  const reserved = typedAsTag && lookup.kind === "reserved" ? foundTag : undefined
+  const shownSuggestions = !typedAsTag || shows === "results" ? suggestions : []
+  const suggestionRow = (tag: string, found?: boolean) => {
+    const title = taggedPayerName(tag, contacts)
+    return (
+      <button
+        key={tag}
+        type="button"
+        className={`zkm-btn-reset ${styles.suggestion}`}
+        data-found={found || undefined}
+        disabled={s.checking !== undefined}
+        onClick={() => void add(`@${tag}`)}
+      >
+        {avatar(title, tag)}
+        <span className={styles.who}>
+          <b>{title}</b>
+          <small>{fmt(copy.tag, { tag })}</small>
+        </span>
+        <ChipButton label={copy.add} />
+      </button>
+    )
+  }
+  const statusRow = (mark: ReactNode, title: string, line?: string) => (
+    <div className={styles.status}>
+      <span className={styles.mark}>{mark}</span>
+      <span className={styles.who}>
+        <b>{title}</b>
+        {line && <small>{line}</small>}
+      </span>
+    </div>
+  )
+  const missRow = (title: string, line: string) =>
+    statusRow(<IconCircle name="user-unfollow" size={32} glyphSize={16} />, title, line)
   const addRow = (
     <>
       <div className={styles.add} data-full={full || undefined}>
-        <IconCircle name="plus" />
+        <StepButton icon="plus" size="sm" />
         <input
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="none"
+          spellCheck={false}
           className={styles.addInput}
           aria-label={copy.addPlaceholder}
           placeholder={copy.addPlaceholder}
           disabled={full}
           value={typed}
-          onChange={(e) => setTyped(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && void add(typed)}
+          onChange={(e) => {
+            setTyped(e.target.value)
+            flow.typing()
+          }}
+          onKeyDown={addKeys}
         />
         {query && !full && addButton(typed)}
       </div>
-      {suggestions.length > 0 && (
-        <div className={styles.suggestions}>
-          <span className="ww-contacts__label">{copy.yourContacts}</span>
-          {suggestions.map((tag) => {
-            const title = taggedPayerName(tag, contacts)
-            return (
-              <SettingsRow
-                key={tag}
-                leading={avatar(title, tag)}
-                label={title}
-                labelSize={15}
-                description={fmt(copy.tag, { tag })}
-                trailing={addButton(`@${tag}`)}
-              />
-            )
-          })}
+      {(shownSuggestions.length > 0 || lookingUp || match || reserved || noOne) && (
+        <div className={styles.suggestions} ref={suggestionList}>
+          {shownSuggestions.length > 0 && (
+            <span className="ww-contacts__label">{copy.yourContacts}</span>
+          )}
+          {shownSuggestions.map((tag) => suggestionRow(tag))}
+          {lookingUp
+            ? statusRow(<GradientSpinner size={20} />, tagCopy.lookingUp)
+            : match
+            ? suggestionRow(match, true)
+            : reserved
+            ? missRow(fmt(tagCopy.reserved, { tag: reserved }), tagCopy.reservedHint)
+            : noOne && missRow(tagCopy.notFound, tagCopy.notFoundHint)}
         </div>
       )}
       {full ? (
@@ -319,22 +360,39 @@ export function SplitFormScreen() {
 
   const custom = s.custom ? (
     <>
-      <div className={styles.summary}>
-        <span className="zkm-field__label">{copy.whoPaysCustom}</span>
-        <button type="button" className="zkm-btn-reset ww-receive__full" onClick={flow.even}>
-          {copy.splitEvenly}
-        </button>
-      </div>
-      <div className="ww-contacts__group">
-        <SettingsRow
-          leading={avatar(ownTag ?? copy.you, ownTag)}
-          label={copy.you}
-          labelSize={15}
-          description={copy.yourShare}
-          trailing={amountField(s.mine, copy.yourShare, flow.setMine)}
-        />
-        {s.places.map((_, i) => person(i))}
-        {addRow}
+      <div className="zkm-field">
+        <div className={styles.summary}>
+          <span className="zkm-field__label">{copy.whoPaysCustom}</span>
+          <button
+            type="button"
+            className="zkm-btn-reset zkm-gradient-link ww-receive__full"
+            onClick={flow.even}
+          >
+            {copy.splitEvenly}
+          </button>
+        </div>
+        <div className={`ww-contacts__group ${styles.payees}`}>
+          <div className={styles.person}>
+            {payeeRow(
+              avatar(s.myName || ownTag || copy.you, ownTag),
+              <PayeeName
+                value={s.myName}
+                placeholder={copy.you}
+                label={copy.yourName}
+                own
+                onCommit={flow.setMyName}
+              />,
+              copy.yourShare,
+              <>
+                {amountField(s.mine, copy.yourShare, flow.setMine)}
+                <span className={styles.clearSpace} />
+              </>,
+            )}
+            {fillHint("mine")}
+          </div>
+          {s.places.map((_, i) => person(i))}
+          {addRow}
+        </div>
       </div>
       {view.total !== undefined && view.left !== undefined && (
         <span className={styles.note}>
@@ -357,37 +415,45 @@ export function SplitFormScreen() {
           <span className={styles.count}>
             {fmt(copy.peopleCount, { count: s.places.length + 1 })}
           </span>
-          <TopNavIconButton icon="minus" ariaLabel={copy.fewer} onClick={flow.fewer} />
-          <TopNavIconButton
+          <StepButton
+            icon="minus"
+            size="sm"
+            label={copy.fewer}
+            onClick={flow.fewer}
+            disabled={s.places.length < 2}
+          />
+          <StepButton
             icon="plus"
-            ariaLabel={copy.more}
+            size="sm"
+            label={copy.more}
             onClick={flow.more}
             disabled={atLimit(s)}
           />
         </span>
+        <div className={styles.summary}>
+          <span className={styles.note}>
+            {view.each !== undefined &&
+              view.back !== undefined &&
+              fmtNodes(copy.eachPays, {
+                each: <b>{usd(view.each)}</b>,
+                back: <b className={styles.back}>{usd(view.back)}</b>,
+              })}
+          </span>
+          <button
+            type="button"
+            className="zkm-btn-reset zkm-gradient-link ww-receive__full"
+            onClick={flow.custom}
+          >
+            {copy.setCustom}
+          </button>
+        </div>
       </div>
-      <div className={styles.summary}>
-        <span className={styles.note}>
-          {view.each !== undefined &&
-            view.back !== undefined &&
-            fmtNodes(copy.eachPays, {
-              each: <b>{usd(view.each)}</b>,
-              back: <b className={styles.back}>{usd(view.back)}</b>,
-            })}
-        </span>
-        <button
-          type="button"
-          className="zkm-btn-reset ww-receive__full"
-          disabled={!view.ready}
-          onClick={flow.custom}
-        >
-          {copy.setCustom}
-        </button>
-      </div>
-      <span className="zkm-field__label">{copy.whoPays}</span>
-      <div className="ww-contacts__group">
-        {s.places.flatMap((place, i) => ("open" in place.payer ? [] : [person(i)]))}
-        {addRow}
+      <div className="zkm-field">
+        <span className="zkm-field__label">{copy.whoPays}</span>
+        <div className={`ww-contacts__group ${styles.payees}`}>
+          {s.places.flatMap((place, i) => ("open" in place.payer ? [] : [person(i)]))}
+          {addRow}
+        </div>
       </div>
       <span className={styles.note}>{copy.footnote}</span>
     </>
@@ -398,11 +464,15 @@ export function SplitFormScreen() {
     leave,
     <>
       <section className="ww-request-form">
-        <label className="zkm-field">
+        <div className="zkm-field">
           <span className="zkm-field__label">{copy.total}</span>
-          <span className="zkm-field__box ww-request-form__amount">
+          <label className="zkm-field__box ww-request-form__amount">
             <span className="ww-request-form__currency">$</span>
             <input
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
               className="zkm-field__input"
               aria-label={copy.total}
               placeholder="0.00"
@@ -411,12 +481,16 @@ export function SplitFormScreen() {
               onChange={(e) => flow.setTotal(e.target.value)}
             />
             <span className="ww-request-form__unit">{copy.unit}</span>
-          </span>
-        </label>
-        <label className="zkm-field">
+          </label>
+        </div>
+        <div className="zkm-field">
           <span className="zkm-field__label">{copy.note}</span>
-          <span className="zkm-field__box">
+          <label className="zkm-field__box">
             <input
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="sentences"
+              spellCheck={true}
               className="zkm-field__input"
               aria-label={copy.note}
               maxLength={PAYMENT_REQUEST_NOTE_MAX_LEN}
@@ -424,8 +498,8 @@ export function SplitFormScreen() {
               value={s.note}
               onChange={(e) => flow.setNote(e.target.value)}
             />
-          </span>
-        </label>
+          </label>
+        </div>
       </section>
       {custom}
       {failure && <span className="ww-receive__error">{failure}</span>}

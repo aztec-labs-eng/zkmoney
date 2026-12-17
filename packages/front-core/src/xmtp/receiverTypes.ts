@@ -1,5 +1,5 @@
 /**
- * Shared ports for incoming-transfer ingest (`TransferEventScanner`) and its platform adapters.
+ * Shared ports for incoming-transfer ingest (`transferEvents`) and its platform adapters.
  * Free of `@aztec/*` runtime imports: everything crosses these seams as primitives (hex strings,
  * stringified bigints, numbers).
  */
@@ -19,12 +19,15 @@ export interface ITagForwardResolver {
 
 /**
  * Contact-display lookup by L2 address. Implementations wrap the contact book. Returns
- * `null` when no contact is known for the sender; if `registerL2` is supplied, a verified
- * first-time sender is best-effort auto-added for display attribution.
+ * `null` when no contact whose tag the Registry vouched for holds the address; if `registerL2` is
+ * supplied, a verified transfer counterparty, sender or recipient, is best-effort saved as a
+ * contact. If `approveL2` is supplied, an existing `autoAdded` contact is best-effort approved by
+ * address.
  */
 export type ContactsByL2 = {
-  findByL2Address(addr: string): Promise<{ tag: string } | null>
+  findByL2Address(addr: string): Promise<{ tag: string; autoAdded?: boolean } | null>
   registerL2?(args: { tag: string; l2Address: string }): Promise<void>
+  approveL2?(l2Address: string): Promise<void>
 }
 
 /** The activity reads and writes the ingest needs; its writes join the scan's transaction. */

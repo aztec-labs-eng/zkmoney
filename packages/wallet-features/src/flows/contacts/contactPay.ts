@@ -31,6 +31,7 @@ import { runOperation, type OperationHandle } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
 import { messagingClient } from "./inbox"
 import { resolveTagForCommit } from "./registryResolution"
+import { payeeName } from "../../contactName"
 
 export type PayStage = "resolving" | "proving" | "submitting"
 
@@ -39,8 +40,8 @@ export type ContactSession = Session & SponsorParts & { page: Page; requests: Re
 
 type ContactPayKit = AccountKit & { session: ContactSession; contacts: Contacts }
 
-/** The wallet token's logo and price, which a send's row keeps. */
-export type WalletAsset = { logo: string; price: number }
+/** The wallet token's logo, which a send's row keeps. */
+export type WalletAsset = { logo: string }
 
 /** The front-core reads a contact send makes, which its tests replace. */
 export interface ContactSendReads {
@@ -114,7 +115,14 @@ export function sendToContact(
   return runOperation(
     session,
     flowCancelled(session.page.platform),
-    { operationId, flow: "send", summary: `$${args.amountDisplay} to @${args.tag}` },
+    {
+      operationId,
+      flow: "send",
+      summary: `$${args.amountDisplay} to ${payeeName(
+        session.contacts?.view.get().records ?? [],
+        args.tag,
+      )}`,
+    },
     (op) => sendToContactFlow(op, session, args, onStage, reads),
     (r) => r.txHash,
   )
@@ -152,8 +160,7 @@ async function sendToContactFlow(
   if (args.saveContact) {
     const unapproved = { ...contact, autoAdded: true }
     added =
-      (await bestEffort("contact.unsaved", deps.contacts.addOrMergeContact(unapproved))) ===
-      unapproved
+      (await bestEffort("contact.unsaved", deps.contacts.mergeContact(unapproved))) === unapproved
   }
   return sendResolved(op, deps, args, resolved.l2Address, onStage, reads).catch(async (err) => {
     // A send that may still land keeps the row; one that cannot takes back the row it added.
@@ -195,8 +202,6 @@ async function sendResolved(
         symbol: token.symbol,
         decimals: token.decimals,
         logo: walletAsset.logo,
-        price: walletAsset.price,
-        amount: Number(args.amountDisplay),
       },
       amountAtomic: parseUnits(args.amountDisplay, token.decimals).toString(),
       to: l2Address,
@@ -232,6 +237,7 @@ async function sendResolved(
     // Failed only if the send never reached the node or a receipt says so; past the submit boundary
     // the operation stays sent for the chain to settle.
     const inFlight = await submission.survived(deps.wallet.node)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (inFlight) throw new TxInFlightError(inFlight, err)
     throw err
   } finally {
@@ -243,7 +249,7 @@ async function sendResolved(
   onStage("submitting")
   // Paying someone makes them a contact whose requests show as a contact's.
   if (!args.saveContact) {
-    void bestEffort("contact.unsaved", deps.contacts.approveAutoAdded(l2Address))
+    void bestEffort("contact.unsaved", deps.contacts.approveContact(l2Address))
     return { txHash }
   }
   const saved = await bestEffort(
@@ -299,7 +305,6 @@ export async function requestFromContact(
   await session.requests.add({
     id: requestId,
     contactTag: args.tag,
-    amount: Number(args.amountDisplay),
     asset: token.symbol,
     direction: "outgoing",
     status: "pending",

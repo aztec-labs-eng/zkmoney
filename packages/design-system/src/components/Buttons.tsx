@@ -10,12 +10,16 @@ export interface PrimaryGradientButtonProps {
    * gray capsule for a sheet whose only action is to close it.
    */
   buttonStyle?: "gradient" | "secondary" | "dark" | "danger" | "plain"
-  /** Leading icon name (e.g. "share", "file-copy"). */
+  /** Leading icon name (e.g. "share", "copy"). */
   leadingIcon?: string
+  /** The leading icon's size in px, where it is a glyph rather than an arrow, as Share's 20. */
+  leadingIconSize?: number
   /** Trailing icon name (e.g. "arrow-right"). */
   trailingIcon?: string
   isLoading?: boolean
   isDisabled?: boolean
+  /** Looks disabled but still takes the tap, so the form can point at what is missing. */
+  isDimmed?: boolean
   onClick?: () => void
   className?: string
   style?: CSSProperties
@@ -57,19 +61,22 @@ export function PrimaryGradientButton({
   title,
   buttonStyle = "gradient",
   leadingIcon,
+  leadingIconSize,
   trailingIcon,
   isLoading = false,
   isDisabled = false,
+  isDimmed = false,
   onClick,
   className,
   style,
   testId,
 }: PrimaryGradientButtonProps) {
   const disabled = isLoading || isDisabled
+  const looksOff = disabled || isDimmed
   const [leadingSize, trailingSize] = buttonStyle === "secondary" ? [14, 14] : [24, 18]
   const label = (
     <span className="zkm-primary-btn__label" style={isLoading ? { opacity: 0 } : undefined}>
-      {leadingIcon && <Icon name={leadingIcon} size={leadingSize} />}
+      {leadingIcon && <Icon name={leadingIcon} size={leadingIconSize ?? leadingSize} />}
       {title}
       {trailingIcon && <Icon name={trailingIcon} size={trailingSize} />}
     </span>
@@ -83,15 +90,15 @@ export function PrimaryGradientButton({
         tabIndex={disabled ? -1 : 0}
         aria-disabled={disabled || undefined}
         className={[
-          "zkm-btn-reset zkm-pressable zkm-primary-btn",
+          "zkm-btn-reset zkm-pressable zkm-hover zkm-primary-btn",
           `zkm-primary-btn--${buttonStyle}`,
-          disabled ? "zkm-primary-btn--disabled" : "",
+          looksOff ? "zkm-primary-btn--disabled" : "",
           className,
         ]
           .filter(Boolean)
           .join(" ")}
         // Glass pins display:inline-block inline; restore the class's flex centering via the style prop.
-        style={{ display: "flex", background: glass.tint, ...style }}
+        style={{ display: "flex", backgroundColor: glass.tint, ...style }}
         optics={glass.optics}
         onClick={disabled ? undefined : onClick}
         onKeyDown={(e) => {
@@ -110,14 +117,15 @@ export function PrimaryGradientButton({
       type="button"
       data-testid={testId}
       className={[
-        "zkm-btn-reset zkm-pressable zkm-primary-btn",
-        `zkm-primary-btn--${buttonStyle}`,
-        disabled ? "zkm-primary-btn--disabled" : "",
+        "zkm-btn-reset zkm-pressable zkm-hover zkm-primary-btn",
+        buttonStyle === "gradient" ? "zkm-gradient-button" : `zkm-primary-btn--${buttonStyle}`,
+        looksOff ? "zkm-primary-btn--disabled" : "",
         className,
       ]
         .filter(Boolean)
         .join(" ")}
       disabled={disabled}
+      aria-disabled={isDimmed || undefined}
       onClick={onClick}
       style={style}
     >
@@ -131,27 +139,43 @@ export interface DestructiveActionButtonProps {
   title: string
   /** Trailing icon. Default "trash". */
   icon?: string
+  /**
+   * "leading" puts the icon in a pink disc before the label on a 60px outlined row, as Settings'
+   * "Log out". Default "trailing".
+   */
+  iconPosition?: "trailing" | "leading"
   onClick?: () => void
   className?: string
 }
 
-/** Full-width destructive action row — pink label + trailing icon on translucent pink surface. */
+/** Full-width destructive action row — pink label + icon on translucent pink surface. */
 export function DestructiveActionButton({
   title,
   icon = "trash",
+  iconPosition = "trailing",
   onClick,
   className,
 }: DestructiveActionButtonProps) {
+  const leading = iconPosition === "leading"
   return (
     <button
       type="button"
-      className={["zkm-btn-reset zkm-pressable zkm-destructive-btn", className]
+      className={[
+        "zkm-btn-reset zkm-pressable zkm-destructive-btn",
+        leading && "zkm-destructive-btn--leading",
+        className,
+      ]
         .filter(Boolean)
         .join(" ")}
       onClick={onClick}
     >
+      {leading && (
+        <span className="zkm-destructive-btn__badge" aria-hidden="true">
+          <Icon name={icon} size={18} />
+        </span>
+      )}
       <span>{title}</span>
-      <Icon name={icon} size={16} />
+      {!leading && <Icon name={icon} size={16} />}
     </button>
   )
 }
@@ -160,16 +184,19 @@ export interface GradientToggleProps {
   isOn: boolean
   onChange?: (on: boolean) => void
   className?: string
+  /** Names the switch when no visible label is tied to it, as the label of the row it ends. */
+  ariaLabel?: string
 }
 
-/** Pill on/off toggle — brand-gradient track when on. 64x28 track, 24px knob. */
-export function GradientToggle({ isOn, onChange, className }: GradientToggleProps) {
+/** Pill on/off toggle — brand-gradient track when on. 64x28 track, 39x24 knob. */
+export function GradientToggle({ isOn, onChange, className, ariaLabel }: GradientToggleProps) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={isOn}
-      className={["zkm-btn-reset zkm-toggle", isOn ? "zkm-toggle--on" : "", className]
+      aria-label={ariaLabel}
+      className={["zkm-btn-reset zkm-hover zkm-toggle", isOn ? "zkm-toggle--on" : "", className]
         .filter(Boolean)
         .join(" ")}
       onClick={() => onChange?.(!isOn)}
@@ -190,13 +217,19 @@ export interface HomeQuickAction {
 
 export interface HomeQuickActionsRowProps {
   actions: HomeQuickAction[]
+  /** "md" (default) shares the row's width; "lg" is a fixed 64px tile in a 70px column. */
+  size?: "md" | "lg"
   className?: string
 }
 
 /** Home-screen quick-action tiles: icon tile + caption below, equal widths. */
-export function HomeQuickActionsRow({ actions, className }: HomeQuickActionsRowProps) {
+export function HomeQuickActionsRow({ actions, size = "md", className }: HomeQuickActionsRowProps) {
   return (
-    <div className={["zkm-quick-actions", className].filter(Boolean).join(" ")}>
+    <div
+      className={["zkm-quick-actions", size === "lg" && "zkm-quick-actions--lg", className]
+        .filter(Boolean)
+        .join(" ")}
+    >
       {actions.map((a) => (
         <button
           key={a.title}
@@ -211,8 +244,8 @@ export function HomeQuickActionsRow({ actions, className }: HomeQuickActionsRowP
           <span className="zkm-quick-action__tile">
             <Icon
               name={a.icon}
-              size={26}
-              color={a.disabled ? "rgba(var(--ink-rgb), 0.35)" : "var(--text-secondary)"}
+              size={size === "lg" ? 32 : 26}
+              color={a.disabled ? "var(--brand-disabled-text)" : "var(--text-secondary)"}
             />
           </span>
           <span className="zkm-quick-action__caption">{a.title}</span>

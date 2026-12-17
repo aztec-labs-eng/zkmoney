@@ -7,7 +7,7 @@ export type DocPage = {
   /** Browser-tab title, in full. */
   title: string
   /** Where the page sits in the sidebar. Required, so no page can exist unlisted. */
-  nav: { group: string; label: string }
+  nav: { group: string; label: string; section?: string }
 }
 
 /** The FAQ's doc id. Its markdown is written from content/faq.json at build time (src/content.ts). */
@@ -46,15 +46,17 @@ export function docPages({ faq }: { faq: boolean }): DocPage[] {
     page("withdraw", "Withdraw", "Using zk.money"),
     page("savings", "Savings", "Using zk.money"),
     page("settings", "Settings", "Using zk.money"),
-    page("limits", "Limits", "About the system"),
     page("trust", "Trust model", "About the system"),
     page("privacy", "Privacy", "About the system"),
-    page("exit", "Exiting zk.money", "About the system", "Exiting zk.money"),
+    page("limits", "Limits", "About the system"),
+    page("exit", "Exiting zk.money", "About the system", { title: "Exiting zk.money" }),
+    page("upgrades", "Upgrades", "About the system"),
     page("glossary", "Glossary", "About the system"),
-    page("download", "Download the desktop app", "Run zk.money locally"),
-    page("desktop", "How to run the desktop app", "Run zk.money locally"),
-    page("how-it-works", "How the desktop app works", "Run zk.money locally"),
+    desktopPage("desktop-app", "What is the desktop app?"),
+    desktopPage("desktop", "Run the desktop app"),
+    desktopPage("how-it-works", "How the desktop app works"),
     page("run-an-enclave", "How to run an enclave", "Run zk.money locally"),
+    page("run-a-relayer", "How to run a relayer", "Run zk.money locally"),
     page("cli", "zkmoney CLI", "Run zk.money locally"),
     // Top level, not under /docs: the Privacy Policy's own text sends readers to
     // docs.zk.money/terms, and a later move to zk.money/terms needs no path change.
@@ -73,20 +75,37 @@ export function docPages({ faq }: { faq: boolean }): DocPage[] {
   ]
 }
 
-function page(id: string, label: string, group: string, title = `${label} — zk.money`): DocPage {
-  return { id, path: `/docs/${id}`, title, nav: { group, label } }
+function page(
+  id: string,
+  label: string,
+  group: string,
+  { title = `${label} — zk.money`, section }: { title?: string; section?: string } = {},
+): DocPage {
+  return { id, path: `/docs/${id}`, title, nav: { group, label, section } }
+}
+
+function desktopPage(id: string, label: string): DocPage {
+  return page(id, label, "Run zk.money locally", { section: "Desktop app" })
 }
 
 /** A sidebar entry: a page by its doc id. */
-export type NavItem = { id: string; label: string }
-export type NavGroup = { group: string; items: NavItem[] }
+export type NavItem = { type: "doc"; id: string; label: string }
+type NavSection = { type: "category"; label: string; collapsible: false; items: NavItem[] }
+export type NavGroup = { group: string; items: (NavItem | NavSection)[] }
 
 /** The sidebar, derived from the page table: one group per `nav.group`, in table order. */
 export function docNav(pages: DocPage[]): NavGroup[] {
-  return [...new Set(pages.map((page) => page.nav.group))].map((group) => ({
-    group,
-    items: pages
-      .filter((page) => page.nav.group === group)
-      .map((page) => ({ id: page.id, label: page.nav.label })),
-  }))
+  const groups = new Map<string, NavGroup>()
+  for (const { id, nav } of pages) {
+    const { group, label, section } = nav
+    const category = groups.get(group) ?? { group, items: [] }
+    groups.set(group, category)
+    const { items } = category
+    const item: NavItem = { type: "doc", id, label }
+    const last = items.at(-1)
+    if (!section) items.push(item)
+    else if (last?.type === "category" && last.label === section) last.items.push(item)
+    else items.push({ type: "category", label: section, collapsible: false, items: [item] })
+  }
+  return [...groups.values()]
 }

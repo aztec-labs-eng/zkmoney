@@ -26,5 +26,6 @@ export function linkDeposit(marker: TicketSignupStash | null): LinkDeposit | und
     ...(marker.speed ? { speed: marker.speed } : {}),
     ...(marker.withdrawalFee !== undefined ? { withdrawalFee: marker.withdrawalFee } : {}),
     ...(marker.senderTag ? { senderTag: marker.senderTag } : {}),
+    ...(marker.pastUser ? { pastUser: true as const } : {}),
   }
 }

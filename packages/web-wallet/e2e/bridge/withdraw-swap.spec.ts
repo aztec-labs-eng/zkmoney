@@ -19,6 +19,7 @@ import {
   continueToReview,
   fillWithdrawalAddress,
   leaveWithdrawalStatus,
+  navigateTo,
   startExistingWithdrawal,
 } from "../support/wallet"
 import {
@@ -94,7 +95,7 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   const handle = suiteHandle("ws")
   await onboard(page, handle, FLOW_TIMEOUT)
 
-  await page.getByRole("navigation").getByRole("button", { name: "Withdraw" }).click()
+  await navigateTo(page, "Withdraw")
   const sheet = await startExistingWithdrawal(page)
   await fillWithdrawalAddress(sheet, RECIPIENT)
   await continueToAmount(sheet)
@@ -182,10 +183,9 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   }
   expect(swap!.phase).toBe("done")
   expect(swap!.swapExecuteTxHash).toBeTruthy()
-  // The sheet's status step reads the record as done; leaving it lands on the withdraw page.
-  await expect(sheet.getByRole("button", { name: "Done" })).toBeVisible({ timeout: 30_000 })
+  // The sheet left for the Wallet page once the passkey was done.
   await leaveWithdrawalStatus(sheet)
-  expect(new URL(page.url()).pathname).toBe("/withdraw")
+  expect(new URL(page.url()).pathname).toBe("/wallet")
 
   // What L1 paid, against what the wallet simulated. The execution log names the tip recipient;
   // the escrow's DAI transfer to it in that tx is the tip, and it must be the committed one — the

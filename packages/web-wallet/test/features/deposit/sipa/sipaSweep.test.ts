@@ -7,9 +7,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   decodeFunctionData,
-  formatUnits,
   multicall3Abi,
   parseEther,
+  zeroAddress,
   type Address,
   type Hex,
 } from "viem"
@@ -79,7 +79,7 @@ const record = (patch: Partial<SipaDeposit> = {}): SipaDeposit =>
     recipientHash: COMMITMENT,
     recoveryAddress: RECOVERY_ADDRESS,
     l1ChainId: 11155111,
-    amount: "0.5",
+    amountAtomic: "500000000000000000",
     tokenSymbol: "DAI",
     phase: "sweeping",
     startTime: NOW - STUCK_SWEEP_MS,
@@ -293,6 +293,18 @@ describe("selfSweepDeposit", () => {
     expect(calls[1]!.callData).toBe(sweepCalldata(RECORD_TOKEN, WALLET))
   })
 
+  it("reads and sweeps ETH by the route's marker, which the SIPA wraps, whichever name the record holds", async () => {
+    const marker = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE" as Address
+    for (const tokenAddress of [zeroAddress, marker]) {
+      channel.sendTransaction.mockClear()
+      const d = deps({ deployed: true })
+      await expect(selfSweepDeposit(record({ tokenAddress }), d)).resolves.toBe(HASH)
+      expect(d.readFunding).toHaveBeenCalledWith(SIPA, marker)
+      const [, data] = channel.sendTransaction.mock.calls[0] as unknown as [Address, Hex]
+      expect(data).toBe(sweepCalldata(marker, WALLET))
+    }
+  })
+
   it("sweeps a deployed SIPA directly, and never predicts an address it will not deploy", async () => {
     const d = deps({ deployed: true })
     await expect(selfSweepDeposit(record(), d)).resolves.toBe(HASH)
@@ -465,14 +477,16 @@ describe("selfSweepDeposit", () => {
     }
 
     it("reads capacity for a funded deposit the rail still records as unfunded", async () => {
-      await sweepAgainstObserver(record({ phase: "broadcast", amount: "0", startTime: 0, origin }))
+      await sweepAgainstObserver(
+        record({ phase: "broadcast", amountAtomic: "0", startTime: 0, origin }),
+      )
     })
 
     it("measures a topped-up deposit at the balance it just read, not the smaller stored amount", async () => {
       // 100 atomic stored would fit the 100 left; the 1,000 on chain does not.
       await sweepAgainstObserver(
         record({
-          amount: formatUnits(100n, 18),
+          amountAtomic: "100",
           tokenAddress: TUPLE_TOKEN,
           tokenDecimals: 18,
           origin,

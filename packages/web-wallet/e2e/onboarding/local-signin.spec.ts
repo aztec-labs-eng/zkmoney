@@ -11,6 +11,7 @@ import {
   writeWalletKey,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
+import { homeScreen, logOut } from "../support/wallet"
 
 /**
  * The local route on a real Chromium ceremony: an account made on a phone, then opened on a laptop
@@ -32,13 +33,7 @@ const DESKTOP_UA =
 /** How many accounts the sign-in screen shows at once; the rest scroll. */
 const VISIBLE_ROWS = 5
 
-const home = (page: Page) => page.getByText(/^(Balance|Main account)$/i)
-
-async function logOut(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Log out" }).click()
-  await page.getByRole("button", { name: "Log out" }).last().click()
-  await expect(page).toHaveURL(/\/claim$/, { timeout: 60_000 })
-}
+const home = (page: Page) => homeScreen(page)
 
 /**
  * A hundred remembered accounts newer than the real one, so its row sits well beyond the fifth:
@@ -96,7 +91,7 @@ async function recordedSlot(page: Page): Promise<string | undefined> {
 /**
  * Turn the phone page into a laptop without touching its authenticator: Client Hints say not
  * mobile, the user-agent string says Mac, and the window is a laptop's — at the phone's width the
- * wallet keeps its phone layout, where Log out sits behind the menu instead of in the header. The
+ * wallet keeps its phone layout, where Log out sits behind the menu instead of the account pill. The
  * wallet reads posture on each load, so a reload is what makes it take.
  */
 async function becomeLaptop(page: Page, { cdp }: VirtualAuthenticator): Promise<void> {
@@ -180,16 +175,17 @@ test.describe("local route", () => {
     // The local read was verified against the record, not rebound to the local slot.
     expect(await recordedSlot(page)).toBe("second")
 
-    // Sign out again and type the tag. While the list still shows it, the field says so and Login
-    // stays off; once the row is forgotten, Login enables when the tag resolves, and its one click
-    // is the one prompt.
+    // Sign out again and type the tag. While the list still shows it, Login says so and stays off;
+    // once the row is forgotten, Login reads the tag and its one click is the one prompt.
     await logOut(page)
     const beforeTyped = await assertionCount(authenticator)
     await page.goto("/enter")
     const field = page.getByTestId("sign-in-start").getByRole("textbox", { name: "Your tag" })
-    await field.fill(handle)
-    await expect(page.getByTestId("by-tag-listed")).toBeVisible({ timeout: 120_000 })
     const login = page.getByTestId("sign-in-login")
+    await field.fill(handle)
+    await expect(login).toBeEnabled({ timeout: 120_000 })
+    await login.click()
+    await expect(page.getByTestId("by-tag-listed")).toBeVisible({ timeout: 120_000 })
     await expect(login).toBeDisabled()
     await forgetRow(page, handle)
     await page.goto("/enter")

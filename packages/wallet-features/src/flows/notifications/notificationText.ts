@@ -3,15 +3,23 @@ import { formatUnits, parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   depositAmounts,
+  depositSettlesIn,
   isNativeEth,
   isZeroAddress,
+  normalizeTag,
   tokenAmount,
+  withdrawalAmounts,
+  type ArrivalGrid,
   type BridgeActivityItem,
   type BurnMove,
+  type ContactRow,
   type MoveDirection,
   type NotificationAbout,
   type NotificationEntry,
   type PaylinkRecord,
+  type PaymentRequest,
+  type PayMethod,
+  type SplitRecord,
   type TokenTransaction,
   type WithdrawalPhase,
   bridgeInReturned,
@@ -29,30 +37,36 @@ import { rowLabels, stepCounter } from "../../backupPasskey/screens/AddTracker/t
 import { operationText, type FailureWords } from "../../operations/operationEntries"
 import { withdrawalSent } from "../withdraw/oldVersionWithdrawals"
 import { fmt } from "../../fmt"
-import { tokenFigure, usdAtomicFloor } from "../../format"
+import { assetFigure, tokenFigure, usdAtomicFloor } from "../../format"
 import { shortL1Addr } from "../l1Address"
-import { fixedCents } from "../../money"
 import copy from "../../notifications/notifications.copy"
+import { depositUnit, withdrawalUnit, type AssetUnits } from "../token/assetUnits"
 import { withdrawalFailureText } from "../../withdraw/withdrawalFailure"
 import { shareRequestAmount } from "../../splits/sharePay"
 import shareCopy from "../../splits/SharePaySheet/SharePaySheet.copy"
-import landingCopy from "../../splits/SplitLandingScreen/SplitLandingScreen.copy"
+import { taggedPayerName } from "../../splits/splitPayer"
+import { payWayInline } from "../payDetails/payWays"
+import { arrivalAhead } from "../invest/investAsset"
+import { formatTimeLabel } from "../../dateLabels"
 
 /** The chains a bridge-in may come from, which name its origin. */
 export interface BridgeChains {
   chains: readonly { chainId: number; name: string }[]
 }
 
+/** How much of a fixed bug report the bell quotes, so the line after it stays in view. */
+const QUOTE_CHARS = 90
+
 export interface NotificationText {
   title: string
   description: string
+  /** The toast's whole line, where it says less than the title and description together. */
+  toast?: string
 }
 
-/** "$5" or "$2.50": the wallet quotes every figure in dollars. */
-function dollars(atomic: bigint, decimals: number = DEFAULT_DECIMALS): string {
-  const unit = 10n ** BigInt(decimals)
-  return atomic % unit === 0n ? `$${atomic / unit}` : `$${fixedCents({ atomic, decimals })}`
-}
+/** "$250.00" or "$1,234.56", floored to cents: the bell never quotes more than moved. */
+const dollars = (atomic: bigint, decimals: number = DEFAULT_DECIMALS): string =>
+  usdAtomicFloor(atomic, decimals)
 
 function dollarsOf(display: string): string {
   try {
@@ -77,11 +91,17 @@ const FAILURE_WORDS: FailureWords = {
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const HEX = /^0x[0-9a-fA-F]+$/
 
-/** The sender as the activity row names it: a mint is the faucet, a tag stays, an address is cut. */
-function receiveFrom(tx: TokenTransaction): string {
+/**
+ * The sender as the activity row names it: a mint is the faucet, a tag its saved name or the @tag,
+ * an address is cut.
+ */
+function receiveFrom(tx: TokenTransaction, contacts: readonly ContactRow[]): string {
   if (isZeroAddress(tx.from) || isZeroAddress(tx.senderL2Address)) return copy.receive.faucet
   const from = tx.from
-  if (from && !ADDRESS.test(from) && !HEX.test(from)) return from
+  if (from && !ADDRESS.test(from) && !HEX.test(from)) {
+    const tag = normalizeTag(from)
+    return tag ? taggedPayerName(tag, contacts) : from
+  }
   const addr = tx.senderL2Address ?? from
   return addr ? truncateMiddle(addr, 15) : copy.receive.unknown
 }
@@ -113,16 +133,34 @@ const bridgeOutOf = (item: BridgeActivityItem) =>
  * The figure a bridge entry names: a withdrawal its burn, a deposit what credits the balance (a
  * recovery returns the whole balance), ETH in ETH, a move out of Savings its dollar value.
  */
-function bridgeAmount(about: { item: BridgeActivityItem; move?: BurnMove }): string {
+function bridgeAmount(
+  about: { item: BridgeActivityItem; move?: BurnMove },
+  units?: AssetUnits,
+): string {
   const { item } = about
   const savings = savingsOf(about)
   if (savings?.direction === "out")
     return savings.value === undefined ? copy.bridge.fromSavings : dollars(BigInt(savings.value))
-  if (item.kind === "bridge.withdrawal") return dollarsOf(item.record.amount)
+  if (item.kind === "bridge.withdrawal") {
+    const { amount, tokenDecimals } = item.record
+    const unit = withdrawalUnit(units, item.record)
+    return unit
+      ? assetFigure(withdrawalAmounts(item.record).grossAtomic, tokenDecimals, unit)
+      : dollarsOf(amount)
+  }
   // A swapped deposit's amounts are in its row token's units, not the funded token's.
   const { record } = item
-  const amounts = depositAmounts(record, record.rowToken ? undefined : record.tokenDecimals)
-  const figure = record.phase === "recovered" ? amounts.grossDisplay : amounts.netDisplay
+  const decimals = record.rowToken ? undefined : record.tokenDecimals
+  const amounts = depositAmounts(record, decimals)
+  const recovered = record.phase === "recovered"
+  const unit = depositUnit(units, record)
+  if (unit)
+    return assetFigure(
+      recovered ? amounts.grossAtomic : amounts.netAtomic,
+      decimals ?? DEFAULT_DECIMALS,
+      unit,
+    )
+  const figure = recovered ? amounts.grossDisplay : amounts.netDisplay
   return isNativeEth(item.record.tokenAddress)
     ? fmt(copy.bridge.eth, { amount: tokenAmount(figure) })
     : dollarsOf(figure)
@@ -151,7 +189,35 @@ function withdrawalLive(phase: WithdrawalPhase, destination: string | undefined)
     : WITHDRAWAL_PHASE_COPY[phase].live ?? ""
 }
 
-function bridgeLive(about: Extract<NotificationAbout, { kind: "bridgeLive" }>): NotificationText {
+/** The rollup's slot grid and the time now, which time a deposit's arrival. */
+export interface ArrivalClock {
+  grid: ArrivalGrid
+  now: number
+}
+
+/**
+ * A deposit that settles in an investing asset's token says it lands in Investments, and when
+ * while that is still ahead.
+ */
+function investArrival(
+  item: BridgeActivityItem,
+  units?: AssetUnits,
+  clock?: ArrivalClock,
+): string | undefined {
+  if (item.kind !== "bridge.sipaDeposit") return undefined
+  const token = depositSettlesIn(item.record)
+  if (!token || !units?.has(token)) return undefined
+  const at = clock && arrivalAhead(clock.grid, item.record.startTime, clock.now)
+  return at === undefined
+    ? copy.bridge.arrivesInvestmentsSoon
+    : fmt(copy.bridge.arrivesInvestments, { time: formatTimeLabel(at) })
+}
+
+function bridgeLive(
+  about: Extract<NotificationAbout, { kind: "bridgeLive" }>,
+  units?: AssetUnits,
+  clock?: ArrivalClock,
+): NotificationText {
   const { item, migration, reason } = about
   const savings = savingsOf(about)
   const withdrawal = item.kind === "bridge.withdrawal"
@@ -167,17 +233,22 @@ function bridgeLive(about: Extract<NotificationAbout, { kind: "bridgeLive" }>): 
       ? copy.bridge.paylinkWithdrawalLive
       : copy.bridge.withdrawalLive
     : copy.bridge.depositLive
-  const amount = bridgeAmount(about)
+  const amount = bridgeAmount(about, units)
   if (savings) return { title, description: amount }
   const label = reason
     ? processingReasonCopy[reason].short
     : item.kind === "bridge.withdrawal"
     ? withdrawalLive(item.record.phase, bridgeOut?.chainName)
-    : DEPOSIT_PHASE_COPY[shownSipaPhase(item.record)].live ?? ""
+    : investArrival(item, units, clock) ??
+      DEPOSIT_PHASE_COPY[shownSipaPhase(item.record)].live ??
+      ""
   return { title, description: fmt(copy.bridge.live, { amount, label }) }
 }
 
-function bridgeEnded(about: Extract<NotificationAbout, { kind: "bridgeEnded" }>): NotificationText {
+function bridgeEnded(
+  about: Extract<NotificationAbout, { kind: "bridgeEnded" }>,
+  units?: AssetUnits,
+): NotificationText {
   const { item, outcome, migration } = about
   const done = outcome === "done"
   const recovered = item.record.phase === "recovered"
@@ -208,7 +279,7 @@ function bridgeEnded(about: Extract<NotificationAbout, { kind: "bridgeEnded" }>)
       : copy.bridge.depositFailed
   const failure = item.kind === "bridge.withdrawal" ? withdrawalFailureText(item.record) : undefined
   if (!done) return { title, description: failure ?? copy.bridge.tapForDetails }
-  const amount = bridgeAmount(about)
+  const amount = bridgeAmount(about, units)
   // A move's release is in; the move itself finishes when the destination claims the deposit.
   const description = recovered
     ? fmt(copy.bridge.returned, { amount })
@@ -228,6 +299,7 @@ function bridgeEnded(about: Extract<NotificationAbout, { kind: "bridgeEnded" }>)
 /** Origin amounts in the origin token's decimals. A payment to someone else names its payee. */
 function bridgeInEnded(
   about: Extract<NotificationAbout, { kind: "bridgeInEnded" | "paymentBridgeEnded" }>,
+  contacts: readonly ContactRow[],
   bridge?: BridgeChains,
 ): NotificationText {
   const { record } = about
@@ -242,7 +314,7 @@ function bridgeInEnded(
           title: copy.paymentBridge.filled,
           description: fmt(copy.paymentBridge.filledDescription, {
             amount,
-            tag: record.pays.payee,
+            name: taggedPayerName(record.pays.payee, contacts),
           }),
         }
       : { title: words.filled, description: fmt(words.filledDescription, { amount }) }
@@ -301,7 +373,10 @@ function registrationLive(
   }
 }
 
-function eventText(about: Extract<NotificationAbout, { kind: "event" }>): NotificationText {
+function eventText(
+  about: Extract<NotificationAbout, { kind: "event" }>,
+  contacts: readonly ContactRow[],
+): NotificationText {
   const { event } = about
   switch (event.kind) {
     case "reorg": {
@@ -315,7 +390,7 @@ function eventText(about: Extract<NotificationAbout, { kind: "event" }>): Notifi
     }
     case "contactAdded": {
       const { tag, address } = event.data
-      const who = tag ? fmt(copy.contactAdded.tag, { tag }) : shortenAddressSm(address)
+      const who = tag ? taggedPayerName(tag, contacts) : shortenAddressSm(address)
       return {
         title: copy.contactAdded.title,
         description: fmt(copy.contactAdded.description, { who }),
@@ -343,17 +418,77 @@ function eventText(about: Extract<NotificationAbout, { kind: "event" }>): Notifi
   }
 }
 
-/** `bridge` names a bridge-in's origin chain. */
+/** What names a payer who says they paid: the account's ways to pay, its splits and contacts. */
+export interface ClaimSources {
+  methods: readonly PayMethod[]
+  splits: readonly SplitRecord[]
+  contacts: readonly ContactRow[]
+}
+
+/** The payer a request asked: a split share's tag or name, or a request's contact; none if open. */
+export function claimPayer(request: PaymentRequest, claims: ClaimSources): string | undefined {
+  const { split } = request
+  const payer = split
+    ? claims.splits.find((s) => s.index === split.index)?.shares[split.share]?.payer
+    : request.contactTag
+    ? { tag: request.contactTag }
+    : undefined
+  if (!payer || "open" in payer) return undefined
+  return "tag" in payer ? taggedPayerName(payer.tag, claims.contacts) : payer.name
+}
+
+/**
+ * "Ada says they paid $20.00", then the way and what for: "By bank transfer, for Dinner." The toast
+ * says only the title.
+ */
+function claimedPaidText(request: PaymentRequest, claims?: ClaimSources): NotificationText {
+  const words = copy.claimedPaid
+  const who = (claims && claimPayer(request, claims)) ?? words.someone
+  const any = (request.amountAtomic ?? "0") === "0"
+  const way = claims?.methods.find((m) => m.id === request.claimedPaid?.method)
+  const method = way && payWayInline(way)
+  const { note } = request
+  const title = any
+    ? fmt(words.anyAmount, { who })
+    : fmt(words.title, { who, amount: shareRequestAmount(request) })
+  return {
+    title,
+    toast: title,
+    description:
+      method && note
+        ? fmt(words.byFor, { method, note })
+        : method
+        ? fmt(words.by, { method })
+        : note
+        ? fmt(words.for, { note })
+        : words.check,
+  }
+}
+
+/** The toast's line for a notification: its own, else "Title: description". */
+export const toastLine = (text: NotificationText): string =>
+  text.toast ?? fmt(copy.panel.toast, text)
+
+/**
+ * `bridge` names a bridge-in's origin chain; `claims` names who says they paid, and how, and its
+ * contacts name a tag by the name the account saved for it. `units` names the investing assets,
+ * whose deposits read in their own units.
+ */
 export function notificationText(
   entry: Pick<NotificationEntry, "about">,
   bridge?: BridgeChains,
+  claims?: ClaimSources,
+  units?: AssetUnits,
+  /** Times a deposit's arrival. */
+  clock?: ArrivalClock,
 ): NotificationText {
   const { about } = entry
+  const contacts = claims?.contacts ?? []
   switch (about.kind) {
     case "bridgeLive":
-      return bridgeLive(about)
+      return bridgeLive(about, units, clock)
     case "bridgeEnded":
-      return bridgeEnded(about)
+      return bridgeEnded(about, units)
     case "upgradeRun": {
       const { run, done, value } = about
       const n = run.legs.length
@@ -408,7 +543,7 @@ export function notificationText(
     }
     case "bridgeInEnded":
     case "paymentBridgeEnded":
-      return bridgeInEnded(about, bridge)
+      return bridgeInEnded(about, contacts, bridge)
     case "registrationEnded":
       return about.registered
         ? {
@@ -424,20 +559,25 @@ export function notificationText(
         title: copy.receive.title,
         description: fmt(copy.receive.description, {
           amount: dollars(about.tx.amountAtomic, about.tx.token.decimals),
-          from: receiveFrom(about.tx),
+          from: receiveFrom(about.tx, contacts),
         }),
       }
-    case "splitShare": {
+    case "incomingRequest": {
       const { request } = about
       const amount = shareRequestAmount(request)
       return {
-        title: request.note || landingCopy.yourShare,
-        description:
+        title:
           request.status === "fulfilled"
             ? fmt(shareCopy.paid, { amount })
-            : fmt(copy.splitShare.asked, { tag: request.contactTag, amount }),
+            : fmt(copy.incomingRequest.asked, {
+                name: taggedPayerName(request.contactTag, contacts),
+                amount,
+              }),
+        description: request.note ?? "",
       }
     }
+    case "claimedPaid":
+      return claimedPaidText(about.request, claims)
     case "paylinkClaimed": {
       const { link } = about
       const to = link.flavor !== "direct" && link.to ? fmt(copy.paylink.to, { to: link.to }) : ""
@@ -462,7 +602,16 @@ export function notificationText(
               }),
       }
     }
+    case "bugReportFixed": {
+      const { text } = about.report
+      return {
+        title: copy.bugReport.fixed,
+        description: fmt(copy.bugReport.fixedDescription, {
+          text: text.length > QUOTE_CHARS ? `${text.slice(0, QUOTE_CHARS - 1)}…` : text,
+        }),
+      }
+    }
     case "event":
-      return eventText(about)
+      return eventText(about, contacts)
   }
 }

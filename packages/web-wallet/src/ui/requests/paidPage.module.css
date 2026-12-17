@@ -1,4 +1,18 @@
 /* The paid pages: a pill, a heading, a privacy card, then the account buttons. */
+.page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 40px;
+  width: 100%;
+}
+/* The heading over the privacy card. */
+.lead {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  width: 100%;
+}
 .heading {
   margin: 0;
   color: var(--text-primary);
@@ -15,8 +29,32 @@
   flex-direction: column;
   gap: 20px;
 }
+.foot {
+  width: 100%;
+}
+/* The pill and the Remind under it, a fixed step apart; the page's gap sets the space to the lead. */
+.top {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-24);
+  width: 100%;
+}
+.remind {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  width: 100%;
+}
+.remind :global(.ww-invite-modal-error) {
+  margin: 0;
+}
 .foot :global(.ww-invite-modal-foot) {
   margin: 0;
+}
+.foot :global(.ww-invite__link) {
+  color: var(--accent-indigo-text);
+  font-weight: 600;
 }
 @media (max-width: 640px) {
   .heading {

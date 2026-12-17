@@ -1,6 +1,13 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import type { Address, Hex } from "viem"
+import {
+  BaseError,
+  ContractFunctionRevertedError,
+  ExecutionRevertedError,
+  zeroAddress,
+  type Address,
+  type Hex,
+} from "viem"
 import type { LegacySipaDeployArgs } from "@obsidion/l1-contracts/legacy_sipa.js"
 import type { IntentSipaDeployArgs } from "@obsidion/l1-contracts/intent_sipa.js"
 import {
@@ -8,7 +15,14 @@ import {
   sipaETHRecoveryDigest,
 } from "@obsidion/l1-contracts/sipa_recovery.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
-import { buildDepositIntent, buildSipaRecoverCall, type SipaDeployArgs } from "@obsidion/sdk"
+import {
+  buildDepositIntent,
+  buildSipaRecoverCall,
+  type SipaDeployArgs,
+  deriveRecoveryAddress,
+  deriveRecoveryPrivateKey,
+  type SipaK1Point,
+} from "@obsidion/sdk"
 import { WalletError } from "../engine/errors"
 import { logger } from "../utils/logger"
 
@@ -17,11 +31,6 @@ import {
   buildRecoverErc20Digest,
   signSipaRecovery,
 } from "../core/services/deposits/sipa/recoverySignature"
-import {
-  deriveRecoveryAddress,
-  deriveRecoveryPrivateKey,
-  type SipaK1Point,
-} from "../core/services/deposits/sipa/stealth"
 import {
   originDeployArgs,
   type SipaDeposit,
@@ -137,7 +146,10 @@ type Recovery = Parameters<typeof buildSipaRecoverCall>[0]["recoveries"][number]
 export async function runSipaRecovery(deps: SipaRecoveryDeps): Promise<Hex> {
   const { record } = deps
   const messageSecret = Fr.fromHexString(record.messageSecret)
-  const [first, ...rest] = deps.tokens
+  // `recoverETH` moves the whole ETH balance, so ETH by both its names is one call.
+  const [first, ...rest] = deps.tokens.filter(
+    (token, i) => !isNativeEth(token) || deps.tokens.findIndex(isNativeEth) === i,
+  ) as [Address, ...Address[]]
   const recoveries: [Recovery, ...Recovery[]] = [await signRecovery(deps, messageSecret, first)]
   for (const token of rest) recoveries.push(await signRecovery(deps, messageSecret, token))
 
@@ -160,7 +172,9 @@ export async function runSipaRecovery(deps: SipaRecoveryDeps): Promise<Hex> {
       10,
     )}… (awaiting wallet signature)`,
   )
-  const hash = await deps.sendTransaction(call.to, call.data)
+  const hash = await deps.sendTransaction(call.to, call.data).catch((err: unknown) => {
+    throw isRevert(err) ? new WalletError("recovery.rejected", undefined, { cause: err }) : err
+  })
   // Stamped before the receipt wait: a session that ends mid-wait must still find the hash. The
   // live phase is kept — a sweep may have been claimed while the wallet signature was pending.
   await deps.store.apply(record.sipaAddress, { type: "recoverySent", txHash: hash })
@@ -185,6 +199,13 @@ export async function runSipaRecovery(deps: SipaRecoveryDeps): Promise<Hex> {
   return hash
 }
 
+/** The node refused the recovery as it would revert, such as a batch whose sub-call fails. */
+const isRevert = (err: unknown) =>
+  err instanceof BaseError &&
+  !!err.walk(
+    (e) => e instanceof ExecutionRevertedError || e instanceof ContractFunctionRevertedError,
+  )
+
 async function signRecovery(
   deps: SipaRecoveryDeps,
   messageSecret: Fr,
@@ -195,7 +216,13 @@ async function signRecovery(
   if (nonceBytes.length !== 32)
     throw new WalletError("invariant", "Recovery nonce must be 32 bytes")
   const nonce = `0x${Buffer.from(nonceBytes).toString("hex")}` as Hex
-  const common = { sipa: record.sipaAddress, target: deps.target, token, nonce }
+  // The contract names ETH by the zero address; a route's marker is no ERC-20 to recover.
+  const common = {
+    sipa: record.sipaAddress,
+    target: deps.target,
+    token: isNativeEth(token) ? zeroAddress : token,
+    nonce,
+  }
   const origin = record.origin
   if (origin && origin.protocol !== "legacy-eoa") {
     const account = origin.recoveryAccount

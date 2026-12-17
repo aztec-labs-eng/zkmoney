@@ -94,7 +94,7 @@ import { deviceState, type Device, type DeviceState } from "../platform/storage/
 import { SIPA_SLOTS_PREFIX, WEB_STORAGE_PREFIX } from "../platform/storage/storageKeys"
 import { tabStash } from "../platform/storage/tabStash"
 import type { PageTheme } from "../platform/storage/theme"
-import { bindTestDatabase } from "../platform/storage/walletStorage"
+import { bindTestDatabase, opfsBackend } from "../platform/storage/walletStorage"
 import { pagePace } from "../platform/pagePace"
 import {
   pastUserListing,
@@ -140,21 +140,24 @@ import {
   type PageReads,
 } from "@obsidion/wallet-features/flows/pageChain"
 import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
-import { splitReads, type SplitReads } from "@obsidion/wallet-features/flows/splits/splits"
+import {
+  splitArrivals,
+  splitReads,
+  type SplitReads,
+} from "@obsidion/wallet-features/flows/splits/splits"
 import {
   payDetailsReads,
   type PayDetailsReads,
 } from "@obsidion/wallet-features/flows/payDetails/payDetails"
 import type { FoundPayDetails, FoundSplit } from "@obsidion/front-core"
 import { phoneReach, userAgentClaims } from "../platform/userAgent"
-import type { NoirWasm } from "../platform/noirProver"
+import { pageNoirWasm, type NoirWasm } from "@obsidion/front-core/noir"
 import type { DepositStart } from "@obsidion/wallet-features/deposit/depositStart"
 import type { WithdrawStart } from "@obsidion/wallet-features/flows/withdraw/withdrawStart"
 import type { PayStart } from "@obsidion/wallet-features/requests/payStart"
 import type { RequestReports } from "@obsidion/wallet-features/flows/requests/requestLandingFlow"
 import type { ShareReports } from "@obsidion/wallet-features/flows/splits/splitLandingFlow"
 import type { ChainIdentity } from "@obsidion/core/types"
-import { pageNoirWasm } from "../platform/noirWasmStart"
 import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 import { createWalletPrompt, type WalletPrompt } from "@obsidion/front-core"
 import { signInDeps } from "./signInDeps"
@@ -215,6 +218,8 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   slotGrid: QueryEntry<ArrivalGrid>
   /** A split by the seed its link carries (0x-hex); a visitor with no account reads it too. */
   splitOf: SplitReads
+  /** The same split, read every few seconds until it first lands: a link opened before its publish. */
+  splitArrivalOf: SplitReads
   /** A requester's pay-details record by the seed a link carries (0x-hex). */
   payDetailsOf: PayDetailsReads
   /** What a SIPA of the pinned table accepts for each intent. */
@@ -297,6 +302,7 @@ export function openPage(
     teeSignerSource: devTeeSigner,
     bridgeInProvider,
     loaders,
+    chainClock: demoChainClock,
     now: demoNow,
     ...dev
   }: Pick<Page, "onboardingMock" | "demoDepositAddress" | "screens"> & {
@@ -325,6 +331,8 @@ export function openPage(
     teeSignerSource?: TeeSignerSource
     /** A demo test's clock in place of this browser's. */
     now?: () => number
+    /** A demo page's chain time in place of the node's, which a demo page has none of. */
+    chainClock?: ChainClock
   },
 ): Page {
   const wagmi = wagmiConfig(config, demo)
@@ -339,6 +347,8 @@ export function openPage(
       l1: browserL1Exits(config, wagmi, pace, () => engine),
     }),
     ...(demoNow && { now: demoNow }),
+    // A demo keeps its database in memory and moves no money, so its holds count as kept.
+    ...(demo.active() && { databaseBackend: { ...opfsBackend, durable: () => true } }),
   }
   const engine = openEnginePage(
     platform,
@@ -422,6 +432,7 @@ export function openPage(
       platform.l1Wallet,
       claims,
       screenerOf(screening),
+      host.telemetry,
     ),
     claims,
     verifyTag: (tag) => verifyTag(page, tag),
@@ -457,7 +468,7 @@ export function openPage(
     endpointHolds: memoryStore(0),
     queryClient: new QueryClient(),
     tokenServices: pageTokenServices(wallet),
-    chainClock: chainClock(query, wallet, now),
+    chainClock: demoChainClock ?? chainClock(query, wallet, now),
     checkpointedTip: checkpointedTip(query, wallet),
     slotGrid: loaders?.slotGrid
       ? query<[], ArrivalGrid>("slotGrid", { load: loaders.slotGrid })()
@@ -465,6 +476,9 @@ export function openPage(
     splitOf: loaders?.split
       ? query<[string], FoundSplit | null>("split", { load: loaders.split })
       : splitReads(query, pageNode),
+    splitArrivalOf: loaders?.split
+      ? query<[string], FoundSplit | null>("splitArrival", { load: loaders.split })
+      : splitArrivals(query, pageNode),
     payDetailsOf: loaders?.payDetails
       ? query<[string], FoundPayDetails | null>("payDetails", { load: loaders.payDetails })
       : payDetailsReads(query, pageNode),
@@ -506,6 +520,7 @@ export function openPage(
       bridgeOut: chain.bridgeOut,
       bridgeInProvider,
       loaders,
+      now,
     }),
     ...dev,
   }

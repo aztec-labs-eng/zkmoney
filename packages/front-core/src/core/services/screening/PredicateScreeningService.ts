@@ -79,6 +79,7 @@ export class PredicateScreeningService implements AddressScreener {
         from: address,
         chain: this.chainName(chainId),
       }),
+      // eslint-disable-next-line local/timer-in-view -- ZKM-1989
       signal: AbortSignal.timeout(this.timeoutMs),
     })
     if (!response.ok) {

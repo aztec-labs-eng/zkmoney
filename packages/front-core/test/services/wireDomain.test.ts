@@ -10,7 +10,9 @@ describe("composeWireNameHash", () => {
   })
 
   it("does not double-append when the tag already carries the wire suffix", () => {
-    expect(composeWireNameHash("alice.oxidestaging.eth", "oxidestaging.eth")).toBe(ALICE_OXIDESTAGING)
+    expect(composeWireNameHash("alice.oxidestaging.eth", "oxidestaging.eth")).toBe(
+      ALICE_OXIDESTAGING,
+    )
   })
 
   it("uses the supplied wire domain, so different domains yield different nodes", () => {

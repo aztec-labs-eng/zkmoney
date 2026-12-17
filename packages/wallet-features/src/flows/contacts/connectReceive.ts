@@ -12,6 +12,7 @@ import {
   commitQRHandshake,
   navigateIdFor,
   previewQRHandshake,
+  type ConnectTagRecord,
   type Contact,
   type HandshakeInlinePacket,
   type QRHandshakePreview,
@@ -34,12 +35,13 @@ export type ConnectPreview = QRHandshakePreview
 export type ConnectPreviewResult =
   | { kind: "confirm"; preview: ConnectPreview }
   | { kind: "self-scan" }
-  | { kind: "error"; code: ErrorCode }
+  /** `detail`: what went wrong, for a report only. */
+  | { kind: "error"; code: ErrorCode; detail?: string }
 
 export interface ConnectPreviewDeps {
   decodeInline: (packet: string) => HandshakeInlinePacket
-  /** scanCore's registry cross-check contract: record | null (non-discoverable) | throws (transient). */
-  verifyTag?: (tag: string) => Promise<{ l2Address?: string; xmtpAddress?: string } | null>
+  /** scanCore's registry read of the packet's tag; throws on a transient failure. */
+  verifyTag?: (tag: string) => Promise<ConnectTagRecord>
   ownTag?: string
   ownL2Address?: string
 }
@@ -78,7 +80,7 @@ export type ConnectConfirmResult =
   | { kind: "error"; code: ErrorCode }
 
 export interface ConnectConfirmDeps {
-  addOrMergeContact: (entry: Contact) => Promise<Contact>
+  mergeContact: (entry: Contact) => Promise<Contact>
   /** Over the account's client. Absent in a session that runs no messaging: no connect-back goes. */
   sendConnectBack?: (
     peerXmtp: string,
@@ -95,7 +97,7 @@ export async function confirmConnect(
   deps: ConnectConfirmDeps,
 ): Promise<ConnectConfirmResult> {
   const result = await commitQRHandshake(preview, {
-    addOrMergeContact: deps.addOrMergeContact,
+    mergeContact: deps.mergeContact,
     connectBackVersion: deps.connectBackVersion,
     ownTag: deps.ownTag,
     sendConnectBack: deps.sendConnectBack,

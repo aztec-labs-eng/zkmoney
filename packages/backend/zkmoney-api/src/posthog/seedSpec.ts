@@ -57,6 +57,7 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "login_succeeded",
   "login_failed",
   "onboarding_handle_checked",
+  "past_user_check",
   "onboarding_account_created",
   "onboarding_tag_claimed",
   "onboarding_tag_custody",
@@ -78,6 +79,7 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "request_opened",
   "request_paid",
   "request_declined",
+  "split_created",
   "proving_cancelled",
   "proving_abandoned",
   "proving_leave_prompted",
@@ -239,6 +241,8 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "more_keys",
   "named",
   "outcome",
+  "offer",
+  "link",
   "page",
   "phase",
   "pooled",
@@ -256,8 +260,10 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "referred",
   "simulation_ms",
   "since_confirm_ms",
+  "shares",
   "source",
   "speed",
+  "split",
   "stage",
   "status",
   "step",
@@ -366,6 +372,16 @@ export const ONBOARDING_VALUES: ReadonlySet<string> = new Set([
   "other",
   "direct",
   "unknown",
+  "welcome_back",
+  // Past-user check outcomes and the route a past user's name takes.
+  "passed",
+  "linked",
+  "claimed",
+  "not_found",
+  "blocked",
+  "unsigned",
+  "failed",
+  "past_user",
 ])
 
 /**
@@ -388,6 +404,9 @@ export const CAMPAIGN_VALUES: ReadonlySet<string> = new Set([
   "ceremony",
   "zkmoney",
   "invites",
+  // The welcome-back page's offer and its Verify button.
+  "left",
+  "welcome_back_verify",
 ])
 
 const PING_ENVELOPE = ["platform", "app_version", "metrics_environment"]
@@ -1199,7 +1218,7 @@ group by day order by day desc`,
   {
     name: "Send",
     description:
-      "Sending to a contact and paying a request (internal-docs/analytics/dashboards.md §2). request_created comes from the requester's device; open, pay and decline come from the payer's. Panels that combine them are ratios of counts, not funnels.",
+      "Sending to a contact, paying a request and splitting a bill (internal-docs/analytics/dashboards.md §2). request_created and split_created come from the requester's device; open, pay and decline come from the payer's. Panels that combine them are ratios of counts, not funnels.",
     insights: [
       {
         name: "Contact-send funnel",
@@ -1284,6 +1303,41 @@ from events
 where event in ('request_created', 'request_paid') and {filters}
 group by week order by week desc`,
           "-90d",
+        ),
+      },
+      {
+        name: "Split bills",
+        description:
+          "Split bills per week: splits created on the requester's device, and their shares opened and paid on the payers'. They come from different devices, so these are counts, not a funnel. A payer with no account reports nothing.",
+        query: trends(
+          [
+            ev("split_created", { label: "Splits created" }),
+            ev("request_opened", { label: "Shares opened", filters: [where("split", true)] }),
+            ev("request_paid", { label: "Shares paid", filters: [where("split", true)] }),
+          ],
+          { interval: "week", dateFrom: "-90d" },
+        ),
+      },
+      {
+        name: "Splits by number of payers",
+        description:
+          "Splits created per week, by how many payers each lists besides its requester. 5+ is five or more.",
+        query: trends([ev("split_created", { label: "Splits created" })], {
+          breakdown: ["shares"],
+          interval: "week",
+          dateFrom: "-90d",
+        }),
+      },
+      {
+        name: "Split share funnel (payer side)",
+        description:
+          "On the payer's device, from opening a split's share to paying it. contact is a share the payer was tagged in, opened in their wallet; link is a share opened from the split's link.",
+        query: funnel(
+          [
+            ev("request_opened", { label: "Share opened", filters: [where("split", true)] }),
+            ev("request_paid", { label: "Share paid", filters: [where("split", true)] }),
+          ],
+          { breakdown: "source" },
         ),
       },
       {
@@ -3398,10 +3452,18 @@ group by day order by day`,
       {
         name: "Page views by source",
         description:
-          "zk.money page loads by where the visit came from: a known utm_source, else the referrer's site, in the wallet's source values. Loads, not visitors: a reload counts again.",
-        query: trends([ev("marketing_landing_view", { label: "Page views" })], {
-          breakdown: ["source"],
-        }),
+          "zk.money page loads by where the visit came from: a known utm_source, else the referrer's site, in the wallet's source values. Loads, not visitors: a reload counts again. /welcome-back loads count in the Welcome-back funnel instead.",
+        query: trends(
+          [
+            ev("marketing_landing_view", {
+              label: "Page views",
+              filters: [whereNot("page", "welcome_back")],
+            }),
+          ],
+          {
+            breakdown: ["source"],
+          },
+        ),
       },
       {
         name: "Clicks by call to action",
@@ -3423,6 +3485,38 @@ group by day order by day`,
         query: trends([ev("marketing_section_viewed", { label: "Sections reached" })], {
           breakdown: ["section"],
         }),
+      },
+      {
+        name: "Welcome-back funnel per day",
+        description:
+          "The past-user offer, by day: /welcome-back views and Verify clicks by whether paylinks were left (left) or not (claimed), then the wallet's checks by whether they earned a paylink, past users' accounts, and free past-user name picks, abandoned ones too. The wallet counts land hourly. Unjoined streams: counts per day, not a per-person conversion.",
+        query: hogql(
+          `
+select toStartOfDay(timestamp) as day,
+  countIf(event = 'marketing_landing_view' and offer = 'left') as views_links_left,
+  countIf(event = 'marketing_landing_view' and offer = 'claimed') as views_none_left,
+  countIf(event = 'marketing_cta_clicked' and offer = 'left') as verify_links_left,
+  countIf(event = 'marketing_cta_clicked' and offer = 'claimed') as verify_none_left,
+  countIf(event = 'past_user_check' and outcome in ('passed', 'linked') and link) as passes_with_link,
+  countIf(event = 'past_user_check' and outcome in ('passed', 'linked') and not link) as passes_without_link,
+  countIf(event = 'past_user_check' and outcome not in ('passed', 'linked')) as checks_not_passed,
+  countIf(event = 'onboarding_account_created' and route = 'past_user') as past_user_accounts,
+  countIf(event = 'name_route_chosen' and route = 'past_user') as free_name_picks
+from (
+  select distinct uuid, event, timestamp, properties.offer as offer,
+    properties.outcome as outcome, properties.link = true as link, properties.route as route
+  from events
+  where (
+      (event = 'marketing_landing_view' and properties.page = 'welcome_back')
+      or (event = 'marketing_cta_clicked' and properties.cta = 'welcome_back_verify')
+      or event in ('past_user_check', 'onboarding_account_created', 'name_route_chosen')
+    )
+    and {filters}
+)
+group by day order by day desc`,
+          "-60d",
+          { display: "table" },
+        ),
       },
     ],
   },

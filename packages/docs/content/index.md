@@ -14,13 +14,13 @@ zk.money is self-custodial. No zk.money or Oxide service holds your signing key,
 operator in the zk.money system can move your funds without a signature from your device.
 
 An operator, such as an Oxide enclave, a relayer, or an Aztec node, can decline to take part in
-your transaction, but no operator can spend funds for you. You may also choose to run your own
-[Oxide enclave](/docs/run-an-enclave) and/or an Aztec node.
+your transaction, but no operator can spend funds for you. The [trust model](/docs/trust) lists what
+each party can and cannot do. You may also choose to run your own
+[Oxide enclave](https://oxide.aztec-labs.com/enclave/) and/or an Aztec node.
 
 ## Before you start
 
-If you lose your passkey, you lose the wallet. zk.money holds no copy of your passkey, and there is
-no escrow. No one can restore your account if the passkey is lost.
+If you lose every passkey, no one can restore your account. [Add a backup passkey](/docs/passkeys#backup-passkeys) while you can still sign in.
 
 Every deposit, payment, and withdrawal will initially be restricted to be below $5,000.
 
@@ -33,7 +33,7 @@ There is a larger glossary at [Glossary](/docs/glossary). This is a high-level o
 terms.
 
 **[zk.money](/docs/glossary#zkmoney)** is the name of the wallet. zk.money can be run as a web
-wallet at the zk.money domain, or as a [locally-run desktop app](/docs/desktop). The same passkey
+wallet at the zk.money domain, or as a [desktop app](/docs/desktop-app). The same passkey
 gives you access to the same wallet on a different device.
 
 **[Oxide](/docs/glossary#oxide)** is a protocol that runs "alongside" the Aztec Network. It

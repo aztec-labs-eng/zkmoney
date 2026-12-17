@@ -15,25 +15,6 @@
   background: rgba(var(--ink-rgb), 0.05);
   color: var(--text-secondary);
 }
-/* The search's own clear button replaces the browser's. */
-.search input::-webkit-search-cancel-button,
-.search input::-webkit-search-decoration {
-  -webkit-appearance: none;
-  appearance: none;
-}
-:global(.zkm-btn-reset).clear {
-  display: flex;
-  flex: none;
-  margin: -6px;
-  padding: 6px;
-  border-radius: 50%;
-  color: var(--ww-hint);
-}
-@media (hover: hover) {
-  :global(.zkm-btn-reset).clear:hover {
-    color: var(--ww-hint-strong);
-  }
-}
 .search input {
   flex: 1;
   min-width: 0;
@@ -71,7 +52,7 @@
 }
 .row:hover,
 .row[aria-selected="true"] {
-  background: rgba(var(--ink-rgb), 0.06);
+  background: var(--surface-sheet-card);
 }
 .row:disabled {
   cursor: default;
@@ -88,13 +69,30 @@
   gap: 0;
   min-width: 0;
 }
+/* A long name ends in "…": the icon, the trailing figure and the check keep their size. */
+.row > :first-child {
+  flex: none;
+}
 .text b {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
+  overflow: hidden;
   font-size: 15px;
   font-weight: 600;
   color: var(--text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.text b > * + *,
+.text b > small {
+  margin-left: 6px;
+}
+.text > small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.badge {
+  display: inline-flex;
+  vertical-align: middle;
 }
 .text small {
   font-size: 12px;
@@ -113,6 +111,7 @@
 }
 .check {
   display: grid;
+  flex: none;
   place-items: center;
   width: 20px;
   height: 20px;

@@ -160,6 +160,11 @@ export const errorCatalog = {
   "connect.invalid": { ...failure, words: copy["connect.invalid"] },
   "connect.tagMismatch": { ...failure, words: copy["connect.tagMismatch"] },
   "connect.unreadable": { ...failure, words: copy["connect.unreadable"] },
+  "connect.unchecked": {
+    ...failure,
+    title: titles["connect.unchecked"],
+    words: copy["connect.unchecked"],
+  },
   "request.undelivered": { ...failure, words: copy["request.undelivered"] },
   "request.undeclined": { ...failure, words: copy["request.undeclined"] },
   "request.unread": { ...failure, words: copy["request.unread"] },
@@ -312,6 +317,7 @@ export const errorCatalog = {
   "deposit.broadcastDropped": { ...failure, words: copy["deposit.broadcastDropped"] },
   "deposit.sendHeld": { ...failure, words: copy["deposit.sendHeld"] },
   "deposit.holdUnsaved": { ...failure, words: copy["deposit.holdUnsaved"] },
+  "deposit.holdNotDurable": { ...notice, words: copy["deposit.holdNotDurable"] },
   "deposit.broadcastFailed": { ...failure, words: copy["deposit.broadcastFailed"] },
   "deposit.claimUnfinished": failure,
   "deposit.addressRetired": { ...failure, words: copy["deposit.addressRetired"] },
@@ -324,7 +330,7 @@ export const errorCatalog = {
   "price.unavailable": failure,
   "screening.unavailable": failure,
   "withdraw.bridgeBelowFloor": { ...failure, words: copy["withdraw.bridgeBelowFloor"] },
-  "withdraw.escrowRan": { ...failure, words: copy["withdraw.escrowRan"] },
+  "withdraw.escrowRan": { ...notice, words: copy["withdraw.escrowRan"] },
   "withdraw.recoveryAccountMismatch": {
     ...failure,
     words: copy["withdraw.recoveryAccountMismatch"],
@@ -416,6 +422,18 @@ export const errorCatalog = {
   "recovery.notErc20": { ...failure, words: copy["recovery.notErc20"] },
   "recovery.tokenUnread": { ...failure, words: copy["recovery.tokenUnread"] },
   "recovery.noDepositAnyVersion": { ...failure, words: copy["recovery.noDepositAnyVersion"] },
+  "recovery.searchIncomplete": {
+    ...notice,
+    retry: "step",
+    report: null,
+    words: copy["recovery.searchIncomplete"],
+  },
+  "recovery.currentSearchIncomplete": {
+    ...notice,
+    retry: "step",
+    report: null,
+    words: copy["recovery.currentSearchIncomplete"],
+  },
   "recovery.previousVersionUnreadable": {
     ...failure,
     words: copy["recovery.previousVersionUnreadable"],
@@ -423,6 +441,7 @@ export const errorCatalog = {
   "recovery.passkeyNotInstalled": { ...failure, words: copy["recovery.passkeyNotInstalled"] },
   "recovery.deployUnknown": { ...failure, words: copy["recovery.deployUnknown"] },
   "recovery.depositEmpty": { ...failure, words: copy["recovery.depositEmpty"] },
+  "recovery.rejected": { ...failure, words: copy["recovery.rejected"] },
   "recovery.depositUnread": failure,
   "recovery.signedOut": { ...failure, words: copy["recovery.signedOut"] },
   "recovery.recordUnread": failure,
@@ -468,6 +487,8 @@ export const errorCatalog = {
     words: copy["registration.ticketBelowThreshold"],
   },
   "registration.ticketCannotCover": { ...failure, words: copy["registration.ticketCannotCover"] },
+  "registration.ticketUnproven": failure,
+  "registration.ticketLinkSpent": { ...notice, words: copy["registration.ticketLinkSpent"] },
   "registration.restartWrongWallet": { ...failure, words: copy["registration.restartWrongWallet"] },
   "registration.earnedSameAddress": { ...failure, words: copy["registration.earnedSameAddress"] },
   "registration.fundingUncovered": { ...failure, words: copy["registration.fundingUncovered"] },
@@ -530,6 +551,7 @@ export const errorCatalog = {
   },
   "paylink.balanceChanged": { ...failure, words: copy["paylink.balanceChanged"] },
   "paylink.deploymentUnavailable": { ...failure, words: copy["paylink.deploymentUnavailable"] },
+  "paylink.tokenUnread": failure,
   "paylink.refundTokenUnavailable": failure,
   "paylink.voucherSpent": failure,
   "paylink.notCreator": { ...failure, words: copy["paylink.notCreator"] },
@@ -614,6 +636,7 @@ export const errorCatalog = {
   "prover.unwarmed": failure,
   "prover.assertionFailed": failure,
   "node.unreachable": failure,
+  "bugReport.fixesUnread": failure,
   "storage.unavailable": failure,
   "tab.locksUnavailable": failure,
   "browser.outOfMemory": {
@@ -625,6 +648,7 @@ export const errorCatalog = {
   },
   "timeout": failure,
   "aborted": { ...failure, report: null },
+  "contract.missing": { ...failure, report: "contract_missing" },
   "invariant": failure,
   "unknown": { ...failure, words: copy["unknown"] },
 } as const satisfies Record<ErrorCode, ErrorEntry>
@@ -634,10 +658,15 @@ type Data = Readonly<Record<string, string>>
 const orList = (names: readonly string[]): string =>
   names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`
 
-/** Slots whose data is not shown as it is: manager ids, and a provider that may be unnamed. */
+/**
+ * Slots whose data is not shown as it is: manager ids, a provider that may be unnamed, and a count
+ * of searched addresses.
+ */
 const SLOTS: Readonly<Record<string, (value: string | undefined) => string | undefined>> = {
   managers: (ids) => ids && orList(ids.split(",").map((id) => managerNames[id] ?? id)),
   provider: (name) => name ?? unnamedProvider,
+  searched: (count) =>
+    count && /^\d+$/.test(count) ? Number(count).toLocaleString("en-US") : count,
 }
 
 const pick = (piece: string | Choice, data: Data): string => {

@@ -33,6 +33,10 @@ export interface TicketSignupStash {
   schedule: { fee: string; minDeposit: string }
   /** No ticket: the link pays the name's own price, deposit and fees, when its note covers it. */
   paid?: true
+  /** The past-user check handed the link out. */
+  pastUser?: true
+  /** A `paid` signup's tag is free: the past-user check's earned grant waives it. */
+  feeWaived?: true
   /** The note's amount, base units, once the witness read it. */
   amount?: string
   memo?: string
@@ -65,6 +69,21 @@ export function offerClaimLink(stash: TabStash, fragment: string, pastUser = fal
   const offered = (waiting ?? fragment) === fragment
   if (offered && pastUser) stash.set(PAST_USER_STASH_KEY, fragment)
   return offered
+}
+
+/**
+ * Stashes the link a past-user check handed out before any account, in place of any link waiting:
+ * the check sends the visitor to its page next.
+ */
+export function stashPastUserLink(stash: TabStash, fragment: string): void {
+  stash.set(CLAIM_STASH_KEY, fragment)
+  stash.set(PAST_USER_STASH_KEY, fragment)
+}
+
+/** The stashed link, when the past-user check handed it out. */
+export function waitingPastUserLink(stash: TabStash): string | undefined {
+  const fragment = stash.get(CLAIM_STASH_KEY)
+  return fragment !== null && pastUserClaimLink(stash, fragment) ? fragment : undefined
 }
 
 /** Whether `fragment` is the stashed link the past-user check handed out. */

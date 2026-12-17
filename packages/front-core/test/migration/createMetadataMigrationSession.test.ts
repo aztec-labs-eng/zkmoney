@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
   services: [] as Array<{ signRecordUpdate: RecordSigner }>,
 }))
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 vi.mock("@obsidion/sdk", () => ({
   MetadataMigrationService: class {
     constructor(o: { signRecordUpdate: RecordSigner }) {
@@ -32,13 +33,17 @@ vi.mock("@obsidion/sdk", () => ({
   },
   selectManifestResolverOperator: () => ({ owner: "0xop" }),
 }))
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 vi.mock("../../src/oxide/oxideAccountKeys", async (original) => ({
   ...(await original<typeof import("../../src/oxide/oxideAccountKeys")>()),
   deriveBootstrapKey: () => ({ address: "0xboot" }),
   selfSipaResolverKeys: () => ({}),
 }))
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 vi.mock("../../src/oxide/metadataMigrationBinding", () => ({ metadataMigrationBinding: vi.fn() }))
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 vi.mock("../../src/oxide/deploymentScanRange", () => ({ deploymentScanRange: async () => ({}) }))
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 vi.mock("../../src/oxide/oxideRegistrationDeps", () => ({
   createOxideL1Reader: () => ({ predictAccountAddress: async () => "0xowner" }),
   resolveOxideAccountFactory: () => "0xfactory",

@@ -1,4 +1,6 @@
 import type { ReactNode } from "react"
+import { useNavigate } from "react-router-dom"
+import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { useStore } from "@obsidion/front-core/react"
 import {
   GradientSpinner,
@@ -8,14 +10,16 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import coinsArt from "../../../assets/onboarding/past-user-coins.webp"
-import badgeArt from "../../../assets/onboarding/past-user-badge.webp"
-import { Modal } from "../../parts/Modal"
+import { Modal, ModalSteps } from "../../parts/Modal"
+import flowStyles from "../../parts/flow/flow.module.css"
+import { settleStep, useStepDir } from "../../parts/flow/useFlowSteps"
 import { shortL1Addr } from "../../parts/format"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { ScreeningBlockedReport, ScreeningNotice, useScreenedAddress } from "../../parts/screening"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import type { ChosenNameClaim } from "@obsidion/wallet-features/flows/registration/chooseOwnName"
 import { PastUserAddressInput } from "../PastUserAddressInput/PastUserAddressInput"
+import { GoldenTicket } from "../../parts/GoldenTicket/GoldenTicket"
 import { usePastUserCheck } from "@obsidion/wallet-features/flows/registration/usePastUserCheck"
 import { openVerifyPastUserFlow } from "@obsidion/wallet-features/flows/registration/verifyPastUserFlow"
 import { l1Account } from "../../../session/l1Wallet"
@@ -29,12 +33,13 @@ import { errorMessage } from "../../../errors/catalog"
 function Close({ onClick }: { onClick: () => void }) {
   return (
     <div className="ww-verify__close">
-      <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClick} />
+      <TopNavIconButton variant="sheet" icon="x" ariaLabel={copy.close} onClick={onClick} />
     </div>
   )
 }
 
 function Result(props: {
+  step: string
   label: string
   art: ReactNode
   body: ReactNode
@@ -47,6 +52,7 @@ function Result(props: {
       variant="bare"
       className="ww-verify ww-verify--result"
       label={props.label}
+      step={props.step}
       onClose={props.onClose}
     >
       {props.closeButton && <Close onClick={props.onClose} />}
@@ -60,17 +66,39 @@ function Result(props: {
   )
 }
 
+/** A signed-in pass: its welcome-back ticket and the one action under it. */
+function TicketResult(props: {
+  step: string
+  ticket: ReactNode
+  onClose: () => void
+  children: ReactNode
+}) {
+  return (
+    <Modal
+      variant="bare"
+      className="ww-verify ww-verify--result"
+      label={copy.title}
+      step={props.step}
+      onClose={props.onClose}
+    >
+      <Close onClick={props.onClose} />
+      {props.ticket}
+      {props.children}
+    </Modal>
+  )
+}
+
 /**
  * Proves a past zk.money wallet. The address is checked against the list in this browser before
- * any signature. With `tag` (a paid tag waiting on activation) a pass claims that tag at the free
- * price; otherwise Welcome back hands on to the tag pick.
+ * any signature. A pass before any account goes on to the signup on its link's page, and a pass
+ * with no link left goes on to the free name's pick. A signed-in pass shows its link as its
+ * ticket, under which it claims `tag` (a paid tag waiting on activation) at the free price or
+ * picks its free name.
  */
 export function VerifyPastUserModal(props: {
   tag?: string
   claim: ChosenNameClaim
   onChoose: () => void
-  onKeepRandom?: () => void
-  onPickInstead?: () => void
   /** The account has its tag already: a pass earns only the paylink. */
   registered?: boolean
 }) {
@@ -83,19 +111,23 @@ export function VerifyPastUserModal(props: {
   const wallet = useL1Wallet()
   const { pastUser } = session
   const setVerifyOpen = pastUser.setOpen
-  const flow = useScreenFlow({ connect: wallet.connect }, (latest) =>
-    openVerifyPastUserFlow(
-      {
-        session,
-        l1Account: l1Account(session.page.l1Wallet),
-        claim: props.claim,
-        lookup: (address) => lookupPastUser(session.page.config, address),
-        registered: props.registered,
-      },
-      latest,
-    ),
+  const navigate = useNavigate()
+  const flow = useScreenFlow(
+    { connect: wallet.connect, navigate, choose: props.onChoose, tag: props.tag },
+    (latest) =>
+      openVerifyPastUserFlow(
+        {
+          session,
+          l1Account: l1Account(session.page.l1Wallet),
+          claim: props.claim,
+          lookup: (address) => lookupPastUser(session.page.config, address),
+          registered: props.registered,
+        },
+        latest,
+      ),
   )
   const { address, lookup, claiming, error: claimError } = useStore(flow.view)
+  const ticket = useStore(flow.ticket)
   // A listed address is screened before it signs, and a blocked check shows the verdict it ended on.
   const screened = useScreenedAddress(
     state.step === "blocked" ? state.account ?? null : lookup.kind === "found" ? address : null,
@@ -111,17 +143,54 @@ export function VerifyPastUserModal(props: {
     : screened.verdict?.status === "blocked" || screened.verdict?.status === "error"
     ? "refused"
     : "checking"
+  const shown =
+    state.step === "confirmed" ||
+    state.step === "linked" ||
+    state.step === "claimed" ||
+    state.step === "not_found" ||
+    state.step === "blocked"
+      ? state.step
+      : state.step === "check" && !state.error
+      ? "check"
+      : "verify"
+  const dir = useStepDir(shown, shown === "verify" ? 0 : shown === "check" ? 1 : 2)
+  const steps = (sheet: ReactNode) => (
+    <ModalSteps
+      label={copy.title}
+      className={flowStyles.stepped}
+      dir={dir}
+      animateHeight
+      onAnimationEnd={settleStep}
+    >
+      {sheet}
+    </ModalSteps>
+  )
 
-  if (state.step === "confirmed") {
+  if (state.step === "confirmed" || state.step === "linked") {
     const { tag } = props
-    return (
-      <Result
-        label={copy.confirmed.title}
-        art={<img className="ww-verify__badge" src={badgeArt} alt="" />}
-        body={tag ? fmt(copy.confirmed.bodyTag, { tag }) : copy.confirmed.body}
-        onClose={claiming ? () => {} : close}
-        closeButton
-      >
+    // The flow hands this pass on: to its link's page, or to the free name's pick.
+    if (state.step === "confirmed" && !tag && (!ticket || !owner)) return null
+    const art = (
+      <GoldenTicket
+        {...ticket}
+        tokenDecimals={tokenDecimalsForNetwork(session.page.config.network)}
+        tokenSymbol={WALLET_TOKEN_SYMBOL}
+        tag={tag ?? ""}
+        variant="welcomeBack"
+        unpaid={!ticket}
+        // A linked pass earned only its link, not a free name.
+        free={state.step === "confirmed"}
+      />
+    )
+    if (state.step === "linked") {
+      return steps(
+        <TicketResult step={shown} ticket={art} onClose={close}>
+          <PrimaryGradientButton title={copy.close} testId="past-user-linked" onClick={close} />
+        </TicketResult>,
+      )
+    }
+    return steps(
+      <TicketResult step={shown} ticket={art} onClose={claiming ? () => {} : close}>
         {claimError !== undefined && (
           <p className="ww-invite__error" role="alert">
             {errorMessage(claimError)}
@@ -137,39 +206,14 @@ export function VerifyPastUserModal(props: {
             props.onChoose()
           }}
         />
-        {!tag && props.onKeepRandom && (
-          <button
-            type="button"
-            className="zkm-btn-reset ww-verify__link"
-            onClick={() => {
-              setVerifyOpen(false)
-              props.onKeepRandom?.()
-            }}
-          >
-            {copy.confirmed.keepRandom}
-          </button>
-        )}
-      </Result>
-    )
-  }
-
-  if (state.step === "linked") {
-    return (
-      <Result
-        label={copy.linked.title}
-        art={<img className="ww-verify__badge" src={badgeArt} alt="" />}
-        body={copy.linked.body}
-        onClose={close}
-        closeButton
-      >
-        <PrimaryGradientButton title={copy.close} testId="past-user-linked" onClick={close} />
-      </Result>
+      </TicketResult>,
     )
   }
 
   if (state.step === "claimed") {
-    return (
+    return steps(
       <Result
+        step={shown}
         label={copy.claimed.title}
         art={
           <svg width="64" height="64" viewBox="0 0 24 24" fill="var(--accent-gold)" aria-hidden>
@@ -189,14 +233,15 @@ export function VerifyPastUserModal(props: {
         >
           {copy.claimed.retry}
         </button>
-      </Result>
+      </Result>,
     )
   }
 
   if (state.step === "blocked") {
     const reason = screened.verdict?.status === "blocked" ? screened.verdict.reason : undefined
-    return (
+    return steps(
       <Result
+        step={shown}
         label={copy.blocked.title}
         art={<Icon name="x" size={48} color="var(--accent-pink)" />}
         body={reason?.message ?? copy.blocked.body}
@@ -213,13 +258,14 @@ export function VerifyPastUserModal(props: {
         >
           {copy.blocked.retry}
         </button>
-      </Result>
+      </Result>,
     )
   }
 
   if (state.step === "not_found") {
-    return (
+    return steps(
       <Result
+        step={shown}
         label={copy.notFound.title}
         art={<Icon name="x" size={48} color="var(--accent-pink)" />}
         body={copy.notFound.body}
@@ -228,13 +274,14 @@ export function VerifyPastUserModal(props: {
         <button type="button" className="zkm-btn-reset ww-verify__pill" onClick={close}>
           {copy.close}
         </button>
-      </Result>
+      </Result>,
     )
   }
 
   if (state.step === "check" && !state.error) {
-    return (
+    return steps(
       <Result
+        step={shown}
         label={copy.checking.title}
         art={<GradientSpinner size={40} />}
         body={copy.checking.body}
@@ -242,13 +289,14 @@ export function VerifyPastUserModal(props: {
         closeButton
       >
         <PrimaryGradientButton title={copy.checking.button} isDisabled />
-      </Result>
+      </Result>,
     )
   }
 
   const signing = state.step === "sign" && !state.error
-  return (
+  return steps(
     <Modal
+      step={shown}
       variant="bare"
       className="ww-verify"
       label={copy.title}
@@ -360,18 +408,6 @@ export function VerifyPastUserModal(props: {
           </p>
         </div>
       )}
-      {props.onPickInstead && lookup.kind !== "found" && (
-        <button
-          type="button"
-          className="zkm-btn-reset ww-verify__link"
-          onClick={() => {
-            close()
-            props.onPickInstead?.()
-          }}
-        >
-          {copy.pickInstead}
-        </button>
-      )}
-    </Modal>
+    </Modal>,
   )
 }

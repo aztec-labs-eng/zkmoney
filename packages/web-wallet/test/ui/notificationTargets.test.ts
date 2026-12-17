@@ -45,13 +45,10 @@ function entry(target: NotificationEntry["target"]): NotificationEntry {
 }
 
 describe("notification target -> activity detail", () => {
-  it("opens a request link's publish at its request's sheet, as it has no activity row", () => {
+  it("opens a request link's page, as a split's entry opens the split's", () => {
     expect(
       notificationRoute(entry({ type: "request.share", requestId: "0x0a1b" }), session),
-    ).toEqual({
-      to: "/activity",
-      state: { openRequestId: "0x0a1b" },
-    })
+    ).toEqual({ to: "/request-links/0x0a1b" })
   })
 
   it("routes bridge targets by kind and tx targets by hash", () => {
@@ -73,10 +70,45 @@ describe("notification target -> activity detail", () => {
       to: "/activity",
       state: { openTxHash: "0xt" },
     })
+  })
+
+  it("opens a tx row's detail by its hash and row", () => {
     expect(
       notificationRoute(entry({ type: "transfer.txDetail", txHash: "0xt", row: "0xt:1" }), session)
         ?.state,
     ).toMatchObject({ openTxHash: "0xt", openTxRow: "0xt:1" })
+  })
+
+  it("opens where an arrived deposit landed: its investing asset's page, else Wallet", () => {
+    const WETH = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"
+    const assets = [{ id: "eth", held: { underlying: WETH } }] as never
+    const landing = (settlesIn: string) =>
+      entry({
+        type: "bridge.txDetail",
+        bridgeKind: "deposit",
+        sourceId: SIPA.toLowerCase(),
+        landing: { settlesIn },
+      })
+    expect(notificationRoute(landing(WETH), session, undefined, undefined, assets)).toEqual({
+      to: "/invest/eth",
+    })
+    expect(notificationRoute(landing("0xdai"), session, undefined, undefined, assets)).toEqual({
+      to: "/wallet",
+    })
+  })
+
+  it("opens a deposit's detail while it names no landing, or the assets are unread", () => {
+    const WETH = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"
+    const assets = [{ id: "eth", held: { underlying: WETH } }] as never
+    const deposit = { type: "bridge.txDetail", bridgeKind: "deposit", sourceId: SIPA.toLowerCase() }
+    for (const route of [
+      notificationRoute(entry(deposit as never), session, undefined, undefined, assets),
+      notificationRoute(entry({ ...deposit, landing: { settlesIn: WETH } } as never), session),
+    ])
+      expect(route).toMatchObject({
+        to: "/activity",
+        state: { openDepositAddress: SIPA.toLowerCase() },
+      })
   })
 
   it("asks for a link recheck from a sent link's entry, and from no other", () => {

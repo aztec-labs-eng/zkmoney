@@ -1211,6 +1211,18 @@ describe("the phone's platform-authenticator answer", () => {
     }
   })
 
+  it("answers the page's policy with what its phone rows send", async () => {
+    const pending = deferred<PasskeyPlatformAuthenticator>()
+    const h = phone({ platformAuthenticator: () => pending.promise })
+    expect(h.telemetry.platformAuthenticator()).toBeUndefined()
+    pending.resolve("no")
+    await settle()
+    expect(h.telemetry.platformAuthenticator()).toBe("no")
+    const laptop = harness({ platformAuthenticator: () => Promise.resolve("no" as const) })
+    await settle()
+    expect(laptop.telemetry.platformAuthenticator()).toBeUndefined()
+  })
+
   it("never holds the Client Hints environment back while it hangs", async () => {
     // An Android phone: the user agent alone gives no OS major and reads Brave as Chrome; only the
     // async Client Hints read does. A probe that never settles must not delay either.

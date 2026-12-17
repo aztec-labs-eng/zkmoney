@@ -8,20 +8,27 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 vi.hoisted(() => vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.zk.test"))
 
 import { saveSetting } from "../../src/platform/storage/deviceKeys"
-import type { Session } from "@obsidion/front-core"
+import { WalletError, type Session } from "@obsidion/front-core"
 import { SettingsScreen } from "../../src/ui/settings/SettingsScreen"
+import { ShellActionsContext } from "../../src/ui/shell/AppShell/AppShell"
 import usageDataCopy from "../../src/ui/parts/usageData.copy"
 import { openTestSession } from "../support/session"
 import { closeTestSession, pageRoot } from "../support/page"
 
+const shellActions = {
+  openReceive: () => {},
+  openScanner: () => {},
+  scannerAvailable: false,
+  logOut: () => {},
+}
 let host: HTMLDivElement
 let root: Root
 let session: Session
 let bodies: string[]
 
 const FORMS = [
-  { form: "bug", banner: 0 },
-  { form: "feedback", banner: 1 },
+  { form: "feedback", banner: 0 },
+  { form: "bug", banner: 1 },
 ] as const
 
 const usageSwitch = (scope: ParentNode | null) =>
@@ -32,11 +39,14 @@ const usageSwitch = (scope: ParentNode | null) =>
     ?.querySelector<HTMLButtonElement>('[role="switch"]')
 const form = () => document.querySelector(".ww-feedback")
 const formSwitch = () => usageSwitch(form())
-const settingsSwitch = () => usageSwitch(host.querySelector(".ww-panel__scroll"))
+const settingsSwitch = () =>
+  host.querySelector<HTMLButtonElement>(
+    `[data-testid="settings"] [role="switch"][aria-label="${usageDataCopy.label}"]`,
+  )
 const consent = () => session.device.get().analyticsConsent
 
 const open = (banner: number) =>
-  act(() => host.querySelectorAll<HTMLButtonElement>(".ww-settings__banner")[banner]!.click())
+  act(() => host.querySelectorAll<HTMLButtonElement>(".zkm-feature-card--button")[banner]!.click())
 const close = () =>
   act(() => form()!.querySelector<HTMLButtonElement>(".ww-modal__close button")!.click())
 /** Clicks a usage data switch and waits for the setting it saves. */
@@ -63,8 +73,13 @@ beforeEach(async () => {
   bodies = []
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (_url: string, init: { body: string }) => {
-      bodies.push(init.body)
+    vi.fn(async (url: string, init: { body: string }) => {
+      // A saved bug report starts the wallet reading the published list of fixed ids.
+      if (!url.endsWith("/feedback")) return Response.json({})
+      // Each bug report goes under a new id; everything else it sends is compared.
+      const report = JSON.parse(init.body) as Record<string, unknown>
+      delete report.bug_report_id
+      bodies.push(JSON.stringify(report))
       return new Response(null, { status: 201 })
     }),
   )
@@ -75,7 +90,9 @@ beforeEach(async () => {
   await act(async () =>
     root.render(
       <MemoryRouter>
-        <SettingsScreen />
+        <ShellActionsContext.Provider value={shellActions}>
+          <SettingsScreen />
+        </ShellActionsContext.Provider>
       </MemoryRouter>,
     ),
   )
@@ -121,5 +138,15 @@ describe.each(FORMS)("the $form form's usage data switch", ({ banner }) => {
     await submit("crashed")
     expect(bodies).toHaveLength(2)
     expect(bodies[1]).toBe(bodies[0])
+  })
+})
+
+describe("the bug report form", () => {
+  it("shows the report sent, and sends it once, when the device fails to keep it", async () => {
+    vi.spyOn(session.bugReports, "sent").mockRejectedValue(new WalletError("unknown"))
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    open(FORMS[0].banner)
+    await submit("crashed")
+    expect(bodies).toHaveLength(1)
   })
 })

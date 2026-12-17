@@ -5,7 +5,7 @@
 import type { RequestInlinePacket, Split } from "@obsidion/front-core/headless"
 import type { PayProblem } from "../../requests/payProblem"
 import type { AccountlessResolveResult } from "../requests/accountlessRequest"
-import type { Report } from "../requests/requestLandingTransition"
+import type { Claim, Report } from "../requests/requestLandingTransition"
 import { splitPicker, type SentShare } from "./splitLanding"
 
 /**
@@ -21,15 +21,22 @@ export type CryptoPay = { attempt: number } & (
 )
 
 export type SplitLanding =
-  /** `checking` while a signed-in payer's sends are unknown: nothing goes on to be paid yet. */
-  | { step: "pick"; picked?: number; checking?: true }
+  /**
+   * `checking` while a signed-in payer's sends are unknown, and `restoring` while this device's
+   * paid claims are: nothing goes on to be paid yet.
+   */
+  | { step: "pick"; picked?: number; checking?: true; restoring?: true }
   /** The ways to pay share `share`, with the crypto wallet's pay sheet when `crypto` is set. */
   | { step: "route"; share: number; crypto?: CryptoPay }
   /** Paying with zk.money: an account first. */
   | { step: "account"; share: number }
   /** Paying share `share` by the requester's way `method`. */
   | { step: "method"; share: number; method: number; report: Report }
-  | { step: "paid"; share: number }
+  /**
+   * Share `share` paid. `claim`: the payer said they paid it another way, and the requester
+   * confirms it; `remind` is saying it again.
+   */
+  | { step: "paid"; share: number; claim?: Claim; remind?: Report }
   /**
    * The list took share `share` for a signed-in payer without asking, so they go on to pay it from
    * their balance, in Home's pay sheet.
@@ -49,12 +56,21 @@ export type SplitLandingEvent =
   | { type: "method"; method: number }
   | { type: "reporting" }
   | { type: "reportFailed"; error: unknown }
-  | { type: "reported" }
+  | { type: "reported"; claim: Claim }
+  /** This device said earlier that it paid share `share`: the link opens on it paid. */
+  | { type: "claimed"; share: number; claim: Claim }
+  /** This device said it paid none of the split's shares. */
+  | { type: "restored" }
+  | { type: "reminding" }
+  | { type: "remindFailed"; error: unknown }
+  | { type: "reminded"; claim: Claim }
 
 export function splitLandingTransition(s: SplitLanding, e: SplitLandingEvent): SplitLanding {
   switch (e.type) {
     case "pick":
-      return s.step === "pick" ? { step: "pick", picked: e.share } : s
+      return s.step === "pick"
+        ? { step: "pick", picked: e.share, ...(s.restoring && { restoring: true as const }) }
+        : s
     case "continue":
       return s.step === "pick" ? { step: "route", share: e.share } : s
     case "back":
@@ -100,7 +116,27 @@ export function splitLandingTransition(s: SplitLanding, e: SplitLandingEvent): S
         : s
     case "reported":
       return s.step === "method" && s.report.kind === "sending"
-        ? { step: "paid", share: s.share }
+        ? { step: "paid", share: s.share, claim: e.claim }
+        : s
+    case "restored":
+      return s.step === "pick" && s.restoring
+        ? { step: "pick", ...(s.picked !== undefined && { picked: s.picked }) }
+        : s
+    case "claimed":
+      return s.step === "pick" || (s.step === "route" && !s.crypto)
+        ? { step: "paid", share: e.share, claim: e.claim }
+        : s
+    case "reminding":
+      return s.step === "paid" && s.claim && s.remind?.kind !== "sending"
+        ? { ...s, remind: { kind: "sending" } }
+        : s
+    case "remindFailed":
+      return s.step === "paid" && s.remind?.kind === "sending"
+        ? { ...s, remind: { kind: "failed", error: e.error } }
+        : s
+    case "reminded":
+      return s.step === "paid" && s.remind?.kind === "sending"
+        ? { step: "paid", share: s.share, claim: e.claim }
         : s
   }
 }
@@ -110,7 +146,8 @@ export function splitLandingTransition(s: SplitLanding, e: SplitLandingEvent): S
  * it or the requester cancelled the split, goes back to the shares, which say so. A payer whose own
  * crypto payment confirmed keeps its sheet, and the paid page stays. With `account`, the signed-in
  * payer goes straight on to pay a share the list takes without asking: their own, or the open place
- * where the list names nobody and never named them. A payer who already `sent` a share of the split
+ * where the list names nobody and never named them. Without one, a payer goes straight on to the open
+ * place's ways to pay where the list names nobody and every open place asks the same amount. A payer who already `sent` a share of the split
  * goes back to that share, whose sheet shows it paid. While their sends are unknown, the list stays,
  * `checking`, and nothing goes on to be paid.
  */
@@ -121,8 +158,12 @@ export function splitLandingStep(
 ): SplitLanding {
   if (s.step === "paid") return s
   if (s.step === "pick") {
-    if (!account) return s
-    if (account.sent === undefined) return { ...s, checking: true }
+    if (!account) {
+      // A visitor where the list names nobody pays the open place: its ways to pay, unasked.
+      const { place } = splitPicker(split)
+      return place === undefined ? s : { step: "route", share: place }
+    }
+    if (account.sent === undefined || s.restoring) return { ...s, checking: true }
     if (account.sent !== null && !split.cancelled) return { step: "pay", share: account.sent }
     const { own, place, chosen } = splitPicker(split, account.payer, s.picked)
     // A payer whose own share reads paid is asked before paying anyone else's place.

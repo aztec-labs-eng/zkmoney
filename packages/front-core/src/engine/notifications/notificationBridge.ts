@@ -35,6 +35,7 @@ import {
   type SipaProcessingState,
 } from "../../core/services/deposits/sipaProcessing"
 import {
+  depositSettlesIn,
   isAccountMoveSipa,
   isUnfundedSipaDeposit,
   type SIPADepositPhase,
@@ -43,6 +44,7 @@ import {
 import type { UpgradeBatchItem } from "../../core/migration/upgradeActivity"
 import type { Loaded } from "../store/recordSource"
 import type { RecordSet } from "../store/persistentStore"
+import { NOTIFICATION_WINDOW_MS } from "./notifications"
 
 /** Withdrawal phases a live row reports. */
 export const LIVE_WITHDRAWAL_PHASES: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>([
@@ -70,7 +72,16 @@ const UNRELEASED: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>([
 ])
 
 export type BridgeTarget =
-  | { type: "bridge.txDetail"; bridgeKind: "deposit"; sourceId: string }
+  | {
+      type: "bridge.txDetail"
+      bridgeKind: "deposit"
+      sourceId: string
+      /**
+       * Set when the entry opens where the deposit landed rather than its detail: once it arrived.
+       * `settlesIn` is the lowercased L1 token it settles in, which names the account.
+       */
+      landing?: { settlesIn?: string }
+    }
   | { type: "bridge.txDetail"; bridgeKind: "withdrawal"; sourceId: string; l2TxHash?: string }
 
 /** The move a vault move's burn funds: its way, and a swap's destination. The burn holds neither. */
@@ -175,8 +186,23 @@ function terminalPhase(item: BridgeActivityItem): "done" | "failed" | null {
 }
 
 /**
+ * Whether a withdrawal rebuilt from the chain, such as one another device made, shows live before
+ * its release. The tracker must have passed it, its burn must have mined within the bell's window
+ * from a block time the rescan read, and in `finalizing_l1` L1 must have read it unspent. A fresh
+ * device's rescan then shows no live row for an old burn's release, nor for a released one, even
+ * when its release lookup fails. A burn the bell already shows at `awaiting_proven` drops out
+ * when its proof lands, until L1 reads it unspent.
+ */
+function rebuiltLive(record: WithdrawalRecord, now: number): boolean {
+  if (record.phase === "l2_mined") return false
+  if (record.startTimeEstimated || now - record.startTime > NOTIFICATION_WINDOW_MS) return false
+  return record.phase !== "finalizing_l1" || record.unspentAt !== undefined
+}
+
+/**
  * Whether the record has a live row: a withdrawal's burn before it mines is the front's own
- * operation, and a rebuilt one is not live until the tracker sees its release.
+ * operation, and a rebuilt one is live only as `rebuiltLive` says until the tracker sees its
+ * release.
  */
 function liveOf(item: BridgeActivityItem, now: number): { reason?: SipaProcessingKind } | null {
   if (item.kind === "bridge.sipaDeposit") {
@@ -185,8 +211,9 @@ function liveOf(item: BridgeActivityItem, now: number): { reason?: SipaProcessin
     const { phase } = item.record
     return !isUnfundedSipaDeposit(item.record) && LIVE_DEPOSIT_PHASES.has(phase) ? {} : null
   }
-  if (item.record.rebuilt && UNRELEASED.has(item.record.phase)) return null
-  return LIVE_WITHDRAWAL_PHASES.has(item.record.phase) ? {} : null
+  const { record } = item
+  if (record.rebuilt && UNRELEASED.has(record.phase) && !rebuiltLive(record, now)) return null
+  return LIVE_WITHDRAWAL_PHASES.has(record.phase) ? {} : null
 }
 
 /** A group as one withdrawal on its lead leg (the failed one, else funds, else gas). */
@@ -235,7 +262,7 @@ function endedId(item: BridgeActivityItem, outcome: "done" | "failed"): string {
   }:${outcome}`
 }
 
-function targetOf(item: BridgeActivityItem): BridgeTarget {
+function targetOf(item: BridgeActivityItem, lands = false): BridgeTarget {
   return item.kind === "bridge.withdrawal"
     ? {
         type: "bridge.txDetail",
@@ -249,6 +276,7 @@ function targetOf(item: BridgeActivityItem): BridgeTarget {
         sourceId: `${item.record.sipaAddress.toLowerCase()}${
           item.payment ? `:${item.payment}` : ""
         }`,
+        ...(lands ? { landing: { settlesIn: depositSettlesIn(item.record) } } : {}),
       }
 }
 
@@ -321,9 +349,10 @@ export function bridgeEntries(sources: BridgeSources, now: number): BridgeEntry[
     if (ofRun(item)) continue
     const live = liveOf(item, now)
     if (!live) continue
+    const migration = isMigration(item)
     out.push({
       id: bridgeLiveId(item),
-      about: { kind: "bridgeLive", item, migration: isMigration(item), ...live, ...moveOf(item) },
+      about: { kind: "bridgeLive", item, migration, ...live, ...moveOf(item) },
       timestampMs: item.record.startTime,
       severity: "info",
       icon: item.kind === "bridge.withdrawal" ? "arrow.up.right" : "arrow.down.left",
@@ -387,7 +416,8 @@ export function bridgeEntries(sources: BridgeSources, now: number): BridgeEntry[
       timestampMs: endTime,
       ...(outcome === "done" ? DONE : FAILED),
       pending: false,
-      target: targetOf(item),
+      // An arrival opens where it landed; a failed, recovered or migration one opens its detail.
+      target: targetOf(item, outcome === "done" && !migration && item.record.phase !== "recovered"),
       ...(dropped ? {} : { settledAt: endTime }),
     })
   }

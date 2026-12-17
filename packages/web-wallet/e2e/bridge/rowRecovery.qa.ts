@@ -211,10 +211,10 @@ test("a listed token's deposit is swept by hand on its own row", async ({ contex
       .first()
     await expect(row).toBeVisible({ timeout: 180_000 })
     await row.click()
-    await page.getByRole("button", { name: "Sweep manually" }).click({ timeout: 180_000 })
-    const sheet = page.getByRole("dialog").filter({ hasText: "Sweep now" }).last()
+    await page.getByRole("button", { name: "Add to balance" }).click({ timeout: 180_000 })
+    const sheet = page.getByRole("dialog").filter({ hasText: "Finish deposit" }).last()
     await connectInjectedWallet(page, sheet)
-    await sheet.getByRole("button", { name: "Sweep now" }).click({ timeout: 120_000 })
+    await sheet.getByRole("button", { name: "Finish deposit" }).click({ timeout: 120_000 })
 
     await expect
       .poll(() => balanceOf(share, sipa), { timeout: 240_000, intervals: [2_000] })

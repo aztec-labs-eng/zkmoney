@@ -19,6 +19,7 @@ import {
   task,
   type FoundSplit,
   type Page,
+  type PaymentRequest,
   type QueryFactory,
   type Requests,
   type Session,
@@ -33,8 +34,10 @@ import { bundledLinkLocator, linkRecordPayloads, LinkKind, type LinkKey } from "
 import { flowCancelled } from "../../operations/flowCancelled"
 import { runBegunOperation, type BegunOptions } from "../../operations/operations"
 import { CODE_ADDRESS_MAX_AGE_MS } from "../../receive/receiveCode"
+import { fmt } from "../../fmt"
 import copy from "../../splits/splits.copy"
 import { requestBroadcaster } from "../contacts/inbox"
+import { payAmount } from "../requests/payMethods"
 import { verifyTag } from "../contacts/registryResolution"
 import { resolveXmtpAddress } from "../contacts/requestActions"
 import { announceOutgoingRequest } from "../contacts/requestFlow"
@@ -57,6 +60,8 @@ type SignerKit = Awaited<ReturnType<typeof signerKitOf>>
 /** A new split as its screen settles it: every amount in the account token's base units. */
 export interface NewSplit {
   note: string
+  /** The name the requester goes by on the split's list; unset lists their tag. */
+  myName?: string
   mineAtomic: bigint
   shares: readonly { payer: SplitPayer; amountAtomic: bigint }[]
   /** The pay methods the split shows; none shows no other ways to pay. */
@@ -91,9 +96,21 @@ export async function splitUrl(session: SplitSession, index: number): Promise<st
   return shortSplitUrl(session.page.platform.links, seed, session.network)
 }
 
-/** A split version's publish, as the bell lists it. */
-const publishing = (operationId: string) =>
-  ({ operationId, flow: "split", summary: copy.summary } as const)
+/**
+ * A split version's publish, as the bell lists it: the first creates its link, a later one updates
+ * it or, for a cancelled split, cancels it.
+ */
+const publishing = (operationId: string, split: Split, flow: "split" | "split-update") =>
+  ({
+    operationId,
+    flow: split.cancelled ? "split-cancel" : flow,
+    summary: fmt(copy.summary, {
+      total: payAmount(
+        split.token.decimals,
+        split.shares.reduce((sum, s) => sum + s.amountAtomic, split.mineAtomic),
+      ),
+    }),
+  } as const)
 
 /** A saved version of a split, and the Operation that publishes it. */
 interface Saved {
@@ -199,7 +216,11 @@ export async function createSplit(session: SplitSession, input: NewSplit): Promi
     createdAt: Math.floor(session.page.now() / 1000) * 1000,
     note: input.note.trim(),
     token: { address: info.address, decimals: info.decimals, symbol: info.symbol },
-    requester: { tag: identity.handle, ...(identity.address && { address: identity.address }) },
+    requester: {
+      tag: identity.handle,
+      ...(identity.address && { address: identity.address }),
+      ...(input.myName && { name: input.myName }),
+    },
     mineAtomic: input.mineAtomic,
     shares: input.shares.map(({ payer, amountAtomic }) => ({ payer, amountAtomic, state: "owed" })),
     ...(payDetails && { payDetails }),
@@ -215,7 +236,7 @@ export async function createSplit(session: SplitSession, input: NewSplit): Promi
   const operationId = operationIdOf(index, version)
   const networkId = kit.wallet.networkId
   const rows = splitShareRows(split, index, key.seed, networkId)
-  await beginPublish(session, publishing(operationId), async (w) => {
+  await beginPublish(session, publishing(operationId, split, "split"), async (w) => {
     const saved = await store.apply({ type: "saved", index, version, operationId, ...split }, w)
     for (const row of rows) await session.requests.add(row, w)
     return saved
@@ -316,7 +337,12 @@ async function republish(
     )
     return
   }
-  await beginPublish(session, publishing(next.operationId), (w) => save(session, next, w), BY_TASK)
+  await beginPublish(
+    session,
+    publishing(next.operationId, next.split, "split-update"),
+    (w) => save(session, next, w),
+    BY_TASK,
+  )
   await publish(session, kit, next, BY_TASK)
 }
 
@@ -336,8 +362,9 @@ export async function confirmSharePaid(
 /**
  * Saves split `index` cancelled, with the paid state each share's request holds, a confirm not
  * published yet included, read after the chain so a payment that lands meanwhile is kept. The
- * cancelled split, a newer version another device published, and the cancels of its owed shares'
- * requests commit in one write, with the publish its caller sends.
+ * cancelled split and a newer version another device published commit in one write, with the
+ * publish its caller sends. Its owed shares' requests stay open until that publish lands, as
+ * `splitsPublish` cancels them, so a cancel that never lands leaves the split listed.
  */
 async function saveCancel(
   session: SplitSession,
@@ -356,15 +383,11 @@ async function saveCancel(
   }
   await beginPublish(
     session,
-    publishing(next.operationId),
+    publishing(next.operationId, next.split, "split-update"),
     async (w) => {
       if (next.ahead)
         await adopt(session, index, next.key.seed, next.ahead, kit.wallet.networkId, w)
-      if (!(await save(session, next, w))) return false
-      for (const [share, s] of next.split.shares.entries())
-        if (s.state === "owed")
-          await session.requests.cancel(splitShareRequestId(next.key.seed, share), w)
-      return true
+      return !!(await save(session, next, w))
     },
     options,
   )
@@ -396,6 +419,21 @@ export async function sendShareAgain(
   const kit = await signerKitOf(session)
   const unsent = await announceShares(session, kit.wallet.networkId, [row], held.token)
   return unsent.length === 0
+}
+
+/** Cancels split `index`'s share requests still owed, once its cancel landed. */
+async function cancelOwedShares(
+  session: SplitSession,
+  index: number,
+  requests: readonly PaymentRequest[],
+): Promise<void> {
+  const owed = requests.filter(
+    (r) => r.direction === "outgoing" && r.split?.index === index && r.status === "pending",
+  )
+  if (owed.length === 0) return
+  await session.db.write(async (w) => {
+    for (const r of owed) await session.requests.cancel(r.id, w)
+  })
 }
 
 /** A failed read of the chain or publish tries again after a minute, backing off to an hour. */
@@ -453,15 +491,19 @@ export function splitTasks(session: SplitSession): Task[] {
     every: "once",
     backoff: BACKOFF,
     run: async ({ wallet, contractService, account, requests, loaded, held, operations }) => {
-      if (!loaded || !held.loaded) return
+      if (!loaded || !held.loaded || !operations.loaded) return
       const kit = { wallet, contractService, account }
-      const failed = new Set(
-        operations.records.filter((r) => r.state === "failed").map((r) => r.operationId),
-      )
+      const state = new Map(operations.records.map((r) => [r.operationId, r.state]))
       let unsent = 0
       for (const record of held.records) {
         const { index, cancelled, operationId } = record
-        const unpublished = operationId !== undefined && failed.has(operationId)
+        const publishing = operationId === undefined ? undefined : state.get(operationId)
+        const unpublished = publishing === "failed"
+        // A settled publish is dropped once it is old, so a missing one landed too.
+        if (cancelled && (publishing === undefined || publishing === "settled")) {
+          await cancelOwedShares(session, index, requests)
+          continue
+        }
         const changed = !cancelled && !!splitWithRequestStates(record, index, requests)
         if (!unpublished && !changed) continue
         const sent = cancelled
@@ -502,3 +544,21 @@ export function splitReads(
 }
 
 export type SplitReads = ReturnType<typeof splitReads>
+
+/** How often a split link opened before its publish landed looks for it again. */
+const SPLIT_ARRIVAL_POLL_MS = 5_000
+
+/**
+ * A split by its link's seed, read until it is first found: a link shared before its publish landed
+ * opens within seconds of it, where `splitReads` would wait out its minute.
+ */
+export function splitArrivals(
+  query: QueryFactory,
+  node: () => Pick<AztecNode, "getPrivateLogsByTags">,
+): SplitReads {
+  return query<[string], FoundSplit | null>("splitArrival", {
+    load: (seed) => readSplit(node(), bundledLinkLocator, hexToBytes(seed as Hex)),
+    poll: SPLIT_ARRIVAL_POLL_MS,
+    final: (found) => found !== null,
+  })
+}
