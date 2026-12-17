@@ -17,6 +17,51 @@ export const WAITLIST_SOURCES = [
   "other",
 ] as const
 
+/** The general list on /waitlist/ and the campaign lists on /mobile-app/, /card/ and /beta/. */
+export const WAITLIST_LISTS = ["general", "app", "card", "beta"] as const
+
+/** What a person can ask to hear about: the mobile app, the Card and the beta program. */
+export const WAITLIST_INTERESTS = ["app", "card", "beta"] as const
+
+export const WAITLIST_PHONES = ["iphone", "android"] as const
+
+/** The regions the Card's invites open by. */
+export const WAITLIST_REGIONS = [
+  "north-america",
+  "latin-america-caribbean",
+  "europe-central-asia",
+  "middle-east-north-africa",
+  "sub-saharan-africa",
+  "south-asia",
+  "east-asia-pacific",
+] as const
+
+/** The general list's form names Latin America without the Caribbean; both are one region. */
+const REGION_ALIASES: Record<string, string> = { "latin-america": "latin-america-caribbean" }
+
+/** A campaign list's page asks about its own product, so joining it is that interest. */
+const LIST_INTEREST: Record<(typeof WAITLIST_LISTS)[number], string | undefined> = {
+  general: undefined,
+  app: "app",
+  card: "card",
+  beta: "beta",
+}
+
+export const SUGGESTION_MAX = 280
+export const UTM_MAX = 100
+
+/** A utm tag as the visit carried it, cut to UTM_MAX. Anything that is not text is dropped. */
+const utm = z
+  .string()
+  .trim()
+  .transform((value) => value.slice(0, UTM_MAX) || undefined)
+  .optional()
+  .catch(undefined)
+
+/** A closed answer the page may not send. A value this list does not know is dropped, not refused. */
+const answer = <T extends readonly [string, ...string[]]>(values: T) =>
+  z.enum(values).optional().catch(undefined)
+
 export const WaitlistSchema = z.object({
   email: z
     .string()
@@ -24,11 +69,77 @@ export const WaitlistSchema = z.object({
     .toLowerCase()
     .max(254)
     .pipe(z.email({ pattern: z.regexes.unicodeEmail })),
+  // A signup that names no list joins the app's.
+  list: z.enum(WAITLIST_LISTS).default("app"),
+  interests: z
+    .array(z.unknown())
+    .max(10)
+    .catch([])
+    .default([])
+    .transform((values) => WAITLIST_INTERESTS.filter((interest) => values.includes(interest))),
+  phone: answer(WAITLIST_PHONES),
+  region: z.preprocess(
+    (value) => (typeof value === "string" ? REGION_ALIASES[value] ?? value : value),
+    answer(WAITLIST_REGIONS),
+  ),
+  suggestion: z
+    .string()
+    .trim()
+    .max(SUGGESTION_MAX)
+    .transform((value) => value || undefined)
+    .optional(),
   // A source the page names before this list does is stored as `other`, never refused.
   source: z.enum(WAITLIST_SOURCES).default("direct").catch("other"),
+  utm_source: utm,
+  utm_medium: utm,
+  utm_campaign: utm,
   // A field people never see. A bot that fills it gets the usual answer, and nothing is stored.
   website: z.unknown().optional(),
 })
+
+export type WaitlistSignup = z.output<typeof WaitlistSchema>
+
+/**
+ * One row per email. A repeat signup adds its list and interests to the row's, replaces an answer
+ * only with a new one, and keeps the utm tags of the first visit that had any.
+ */
+const UPSERT = `
+INSERT INTO waitlist_signups AS w (email, source, lists, interests, phone_platform, card_region,
+  feature_suggestion, utm_source, utm_medium, utm_campaign)
+VALUES ($1, $2, $3::text[], $4::text[], $5, $6, $7, $8, $9, $10)
+ON CONFLICT (email) DO UPDATE SET
+  lists = ARRAY(SELECT DISTINCT unnest(w.lists || EXCLUDED.lists) ORDER BY 1),
+  interests = ARRAY(SELECT DISTINCT unnest(w.interests || EXCLUDED.interests) ORDER BY 1),
+  phone_platform = COALESCE(EXCLUDED.phone_platform, w.phone_platform),
+  card_region = COALESCE(EXCLUDED.card_region, w.card_region),
+  feature_suggestion = COALESCE(EXCLUDED.feature_suggestion, w.feature_suggestion),
+  utm_source = CASE WHEN num_nonnulls(w.utm_source, w.utm_medium, w.utm_campaign) = 0
+    THEN EXCLUDED.utm_source ELSE w.utm_source END,
+  utm_medium = CASE WHEN num_nonnulls(w.utm_source, w.utm_medium, w.utm_campaign) = 0
+    THEN EXCLUDED.utm_medium ELSE w.utm_medium END,
+  utm_campaign = CASE WHEN num_nonnulls(w.utm_source, w.utm_medium, w.utm_campaign) = 0
+    THEN EXCLUDED.utm_campaign ELSE w.utm_campaign END,
+  updated_at = now()
+`
+
+export function upsertParams(signup: WaitlistSignup): unknown[] {
+  const implied = LIST_INTEREST[signup.list]
+  const interests = WAITLIST_INTERESTS.filter(
+    (interest) => interest === implied || signup.interests.includes(interest),
+  )
+  return [
+    signup.email,
+    signup.source,
+    [signup.list],
+    interests,
+    signup.phone ?? null,
+    signup.region ?? null,
+    signup.suggestion ?? null,
+    signup.utm_source ?? null,
+    signup.utm_medium ?? null,
+    signup.utm_campaign ?? null,
+  ]
+}
 
 // The only limit here guards Postgres. Browsers post straight to api.<domain>, so req.ip is the
 // CDN hop, not the visitor: the backend WAF's Waitlist rule (iac/modules/app-tier/waf.tf) limits each visitor.
@@ -42,9 +153,9 @@ const globalLimiter = rateLimit({
 })
 
 /**
- * The waitlist that marketing-web's waitlist pages post to. Public and ungated, like the minimum
- * version. It answers 204 for a new email and a listed one alike, so it never says who is on the
- * list.
+ * The waitlists on marketing-web's /waitlist/, /mobile-app/, /card/ and /beta/ pages. Public and
+ * ungated, like the minimum version. It answers 204 for a new email and a listed one alike, so it
+ * never says who is on a list.
  */
 export function createWaitlistRouter(pool: Pool): Router {
   const router = Router()
@@ -53,19 +164,16 @@ export function createWaitlistRouter(pool: Pool): Router {
     const parsed = WaitlistSchema.safeParse(req.body)
     if (!parsed.success) {
       // Never log the body: it holds an email.
-      res.status(400).json({ error: "invalid email" })
+      const emailIssue = parsed.error.issues.some((issue) => issue.path[0] === "email")
+      res.status(400).json({ error: emailIssue ? "invalid email" : "invalid signup" })
       return
     }
-    const { email, source, website } = parsed.data
-    if (website) {
+    if (parsed.data.website) {
       res.status(204).end()
       return
     }
     try {
-      await pool.query(
-        "INSERT INTO waitlist_signups (email, source) VALUES ($1, $2) ON CONFLICT (email) DO NOTHING",
-        [email, source],
-      )
+      await pool.query(UPSERT, upsertParams(parsed.data))
       res.status(204).end()
     } catch (err) {
       console.error("[waitlist] insert failed:", err instanceof Error ? err.message : err)

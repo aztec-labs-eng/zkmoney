@@ -108,6 +108,7 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "marketing_cta_clicked",
   "marketing_film_opened",
   "marketing_section_viewed",
+  "marketing_waitlist_joined",
   "docs_page_viewed",
   "docs_page_depth",
   "docs_searched",
@@ -219,6 +220,8 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "code",
   "cta",
   "section",
+  "list",
+  "campaign",
   "doc",
   "from_doc",
   "from_search",
@@ -3452,12 +3455,12 @@ group by day order by day`,
       {
         name: "Page views by source",
         description:
-          "zk.money page loads by where the visit came from: a known utm_source, else the referrer's site, in the wallet's source values. Loads, not visitors: a reload counts again. /welcome-back loads count in the Welcome-back funnel instead.",
+          "zk.money page loads by where the visit came from: a known utm_source, else the referrer's site, in the wallet's source values. Loads, not visitors: a reload counts again. /welcome-back loads count in the Welcome-back funnel and waitlist page loads in Waitlist page views instead.",
         query: trends(
           [
             ev("marketing_landing_view", {
               label: "Page views",
-              filters: [whereNot("page", "welcome_back")],
+              filters: [whereNot("page", "welcome_back", "waitlist", "mobile_app", "card", "beta")],
             }),
           ],
           {
@@ -3471,6 +3474,36 @@ group by day order by day`,
           "Clicks on the page's wallet, docs, desktop and GitHub links, by the link's place on the page. The wallet reports the arrival under the visit's original source, not as zk.money.",
         query: trends([ev("marketing_cta_clicked", { label: "Clicks" })], {
           breakdown: ["cta"],
+        }),
+      },
+      {
+        name: "Waitlist page views",
+        description:
+          "Loads of /waitlist/ and the campaign pages /mobile-app/, /card/ and /beta/, by page. Loads, not visitors.",
+        query: trends(
+          [
+            ev("marketing_landing_view", {
+              label: "Page views",
+              filters: [where("page", "waitlist", "mobile_app", "card", "beta")],
+            }),
+          ],
+          { breakdown: ["page"] },
+        ),
+      },
+      {
+        name: "Waitlist joins by list",
+        description:
+          "Signups the API accepted, by the list the page joins. A repeat signup counts again; the waitlist holds one row per email.",
+        query: trends([ev("marketing_waitlist_joined", { label: "Joins" })], {
+          breakdown: ["list"],
+        }),
+      },
+      {
+        name: "Waitlist joins by source and campaign",
+        description:
+          "Signups by where the visit came from and its utm_campaign, mapped to the site's campaigns or other.",
+        query: trends([ev("marketing_waitlist_joined", { label: "Joins" })], {
+          breakdown: ["source", "campaign"],
         }),
       },
       {
