@@ -62,7 +62,7 @@ copy/  errors/  telemetry/  dev/
 - `session/` reaches the features only through `app/`, which builds each **Session**'s **Tasks** and parts with wallet-features and adds the parts that only the web has. `platform/` may also import workspace packages. Production code imports nothing from `dev/` except `dev/demoFlag.ts`.
 - Move what you convert. Every file a slice converts or substantially rewrites moves to its target path. Every component it touches moves into its folder (`Foo/Foo.tsx`, `Foo.module.css`), with its own CSS rules extracted. A feature view's words move to the feature's copy file in wallet-features, and a presentational part's or a page-level view's words move to `Foo.copy.ts` in its folder. Make each move a pure `git mv` commit before the commit that edits the file, so review and rebases follow the rename. Update every importer, lint list, ui-capture fixture and doc path in the same PR.
 
-**Comments:** terse, and they describe the system as it is now (CLAUDE.md "Code comments"). Line width is 100. US spelling.
+**Comments:** terse, and they describe the system as it is now (CLAUDE.md "Code comments"). Line width is 100. UK spelling.
 
 ## Lint and format
 
