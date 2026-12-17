@@ -5,6 +5,12 @@ import { JSDOM } from "jsdom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fillCopy } from "../src/fillCopy"
 import { mountStart } from "../src/home/start"
+import { ping } from "../src/metrics"
+
+vi.mock("../src/metrics", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/metrics")>()
+  return { ...actual, ping: vi.fn() }
+})
 import {
   accountAvailability,
   normalizeTag,
@@ -20,6 +26,7 @@ beforeEach(() => vi.useFakeTimers())
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
+  vi.clearAllMocks()
 })
 
 function mount(check: TagAvailability["check"]) {
@@ -75,12 +82,16 @@ describe("tag rules", () => {
     vi.stubGlobal("fetch", fetch)
     const client = accountAvailability("zk.money")
     await expect(client.check("maria")).resolves.toBe("taken")
-    expect(requests[0]).toMatch(/^https:\/\/account\.zk\.money\/domain\/available\?nameHash=0x[0-9a-f]{64}$/)
+    expect(requests[0]).toMatch(
+      /^https:\/\/account\.zk\.money\/domain\/available\?nameHash=0x[0-9a-f]{64}$/,
+    )
     expect(requests[0]).not.toContain("maria")
   })
 
   it("uses staging and its own domain outside the apex", async () => {
-    const fetch = vi.fn(async (_url: string) => new Response(JSON.stringify({ status: "available" })))
+    const fetch = vi.fn(
+      async (_url: string) => new Response(JSON.stringify({ status: "available" })),
+    )
     vi.stubGlobal("fetch", fetch)
     await accountAvailability("staging.zk.money").check("maria")
     expect(String(fetch.mock.calls[0]?.[0])).toMatch(
@@ -89,7 +100,10 @@ describe("tag rules", () => {
   })
 
   it.each([400, 403, 429, 503])("treats HTTP %i as unknown", async (status) => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status })))
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("{}", { status })),
+    )
     await expect(accountAvailability("zk.money").check("alice")).resolves.toBe("unavailable")
   })
 
@@ -101,7 +115,10 @@ describe("tag rules", () => {
       }),
     )
     await expect(accountAvailability("zk.money").check("alice")).resolves.toBe("unavailable")
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ status: "odd" }))))
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ status: "odd" }))),
+    )
     await expect(accountAvailability("zk.money").check("alice")).resolves.toBe("unavailable")
   })
 })
@@ -136,13 +153,12 @@ describe("tag picker", () => {
 
   it("ignores stale answers when the input changes", async () => {
     let resolveFirst!: (status: "taken" | "available") => void
-    const page = mount(
-      (tag) =>
-        tag === "alice"
-          ? new Promise((resolve) => {
-              resolveFirst = resolve
-            })
-          : Promise.resolve("available"),
+    const page = mount((tag) =>
+      tag === "alice"
+        ? new Promise((resolve) => {
+            resolveFirst = resolve
+          })
+        : Promise.resolve("available"),
     )
     page.type("alice")
     page.type("bob")
@@ -205,5 +221,51 @@ describe("tag picker", () => {
     const check = vi.fn(async () => "available" as const)
     await tagSuggestions("maria", { check })
     expect(check).toHaveBeenCalledTimes(3)
+  })
+
+  it("sends one settled check and the tag-aware claim without the tag", async () => {
+    const page = mount(async () => "available")
+    page.type("alice")
+    await vi.runAllTimersAsync()
+    page.type("alice")
+    await vi.runAllTimersAsync()
+    expect(ping).toHaveBeenCalledTimes(1)
+    expect(ping).toHaveBeenCalledWith("marketing_tag_checked", { tag_result: "available" })
+
+    page.cta().dispatchEvent(
+      new page.section.ownerDocument.defaultView!.MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+    expect(ping).toHaveBeenCalledWith("marketing_tag_claim_clicked", { tag_result: "available" })
+    expect(JSON.stringify(vi.mocked(ping).mock.calls)).not.toContain("alice")
+  })
+
+  it("reports unknown and invalid checks only after the typing pause", async () => {
+    const unknown = mount(async () => "unavailable")
+    unknown.type("alice")
+    expect(ping).not.toHaveBeenCalled()
+    await vi.runAllTimersAsync()
+    expect(ping).toHaveBeenCalledWith("marketing_tag_checked", { tag_result: "unknown" })
+
+    vi.mocked(ping).mockClear()
+    const invalid = mount(async () => "available")
+    invalid.input.value = "not_valid"
+    invalid.input.dispatchEvent(new window.Event("input", { bubbles: true }))
+    expect(ping).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(350)
+    expect(ping).toHaveBeenCalledWith("marketing_tag_checked", { tag_result: "invalid" })
+  })
+
+  it("sends the suggestion position and no suggested tag", async () => {
+    const page = mount(async (tag) => (tag === "maria" ? "taken" : "available"))
+    page.type("maria")
+    await vi.runAllTimersAsync()
+    vi.mocked(ping).mockClear()
+    const second = page.section.querySelectorAll<HTMLButtonElement>(".start__suggestion")[1]!
+    second.click()
+    expect(ping).toHaveBeenCalledWith("marketing_tag_suggestion_tapped", { position: "2" })
+    expect(JSON.stringify(vi.mocked(ping).mock.calls)).not.toContain("maria-2")
   })
 })

@@ -26,6 +26,36 @@ const REFERRER_SOURCES: [string, RegExp][] = [
 ]
 const OWN_HOST = /(^|\.)zk\.money$|^localhost$/
 
+/** Closed referrer sites for the landing ping, in the order a hostname is matched. */
+const REFERRER_SITES: [string, string[]][] = [
+  ["google", ["google.com"]],
+  ["bing", ["bing.com"]],
+  ["duckduckgo", ["duckduckgo.com"]],
+  ["brave", ["search.brave.com"]],
+  ["yahoo", ["yahoo.com"]],
+  ["x", ["x.com", "twitter.com", "t.co"]],
+  ["reddit", ["reddit.com"]],
+  ["telegram", ["t.me", "telegram.org"]],
+  ["discord", ["discord.com", "discord.gg", "discordapp.com"]],
+  ["youtube", ["youtube.com", "youtu.be"]],
+  ["linkedin", ["linkedin.com", "lnkd.in"]],
+  ["facebook", ["facebook.com", "fb.com"]],
+  ["instagram", ["instagram.com"]],
+  ["github", ["github.com"]],
+  ["hacker-news", ["news.ycombinator.com"]],
+  ["farcaster", ["warpcast.com", "farcaster.xyz"]],
+  ["aztec", ["aztec.network"]],
+]
+
+/** A closed referrer site, never a raw hostname. Our own hosts and an empty referrer send none. */
+export function referrerSite(referrer: string): string | undefined {
+  const host = hostOf(referrer)?.toLowerCase()
+  if (!host || OWN_HOST.test(host)) return undefined
+  const isSite = (domain: string) => host === domain || host.endsWith(`.${domain}`)
+  if (isSite("google.com") || /^([a-z0-9-]+\.)*google\.[a-z.]+$/.test(host)) return "google"
+  return REFERRER_SITES.find(([, domains]) => domains.some(isSite))?.[0] ?? "other"
+}
+
 export function ingestUrl(hostname: string): string {
   const wallet = PROD_HOST.test(hostname)
     ? "https://wallet.zk.money"
@@ -86,10 +116,12 @@ export function ping(event: string, props?: Record<string, string | boolean>) {
 export function mountMetrics(doc: Document, page?: string) {
   const inApp = xBrowser(navigator.userAgent)
   const campaign = campaignOf(location.href)
+  const referrer = referrerSite(doc.referrer)
   ping("marketing_landing_view", {
     ...(page && { page }),
     source: trafficSource(location.href, doc.referrer),
     ...(campaign && { campaign }),
+    ...(referrer && { referrer }),
     ...(inApp && { in_app: inApp }),
   })
   doc.querySelectorAll<HTMLAnchorElement>("a[href]").forEach((a) => {

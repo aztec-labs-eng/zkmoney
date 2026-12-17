@@ -6,6 +6,7 @@ import {
   type TagAvailability,
   type TagStatus,
 } from "./tagAvailability"
+import { ping } from "../metrics"
 import { start } from "./start.copy"
 
 const DEBOUNCE_MS = 350
@@ -35,6 +36,22 @@ export function mountStart(
   let request = 0
   let focused = false
   let state: State = "idle"
+  let lastCheck = ""
+  let lastResult = ""
+
+  const resultOf = (next: TagStatus) =>
+    next === "unavailable"
+      ? "unknown"
+      : next === "available" || next === "taken" || next === "invalid"
+      ? next
+      : "unknown"
+  const checked = (tag: string, result: "available" | "taken" | "invalid" | "unknown") => {
+    // Only one ping per settled tag; a stale request or a re-render does not repeat it.
+    if (tag === lastCheck && result === lastResult) return
+    lastCheck = tag
+    lastResult = result
+    ping("marketing_tag_checked", { tag_result: result })
+  }
 
   const walletHref = (tag: string) => {
     const url = new URL("https://wallet.zk.money/")
@@ -70,13 +87,14 @@ export function mountStart(
     const candidates = await tagSuggestions(tag, availability)
     if (id !== request || candidates.length === 0) return
     suggestions.replaceChildren(
-      ...candidates.map((candidate) => {
+      ...candidates.map((candidate, index) => {
         const button = document.createElement("button")
         button.type = "button"
         button.className = "start__suggestion"
         button.textContent = `@${candidate}`
         button.setAttribute("aria-label", `Use ${candidate}`)
         button.addEventListener("click", () => {
+          ping("marketing_tag_suggestion_tapped", { position: String(index + 1) })
           input.value = candidate
           check()
           input.focus()
@@ -91,12 +109,18 @@ export function mountStart(
     const tag = normalizeTag(input.value) ?? ""
     window.clearTimeout(timer)
     const id = ++request
-    if (!input.value.trim()) {
+    const typed = input.value
+    if (!typed.trim()) {
       render("idle", "")
+      lastCheck = ""
+      lastResult = ""
       return
     }
     if (!tag || !validTag(tag)) {
       render("idle", "")
+      timer = window.setTimeout(() => {
+        if (id === request && input.value === typed) checked(typed.trim(), "invalid")
+      }, DEBOUNCE_MS)
       return
     }
     render("checking", tag)
@@ -110,6 +134,7 @@ export function mountStart(
       if (id !== request) return
       const next = result === "available" || result === "taken" ? result : "unavailable"
       render(next, tag)
+      checked(tag, resultOf(next))
       if (next === "taken") void showSuggestions(tag, id)
     }, DEBOUNCE_MS)
   }
@@ -139,6 +164,10 @@ export function mountStart(
     input.setAttribute("aria-invalid", "false")
     check()
   })
+  const claim = (tag: string, result: "available" | "unknown") => {
+    ping("marketing_tag_claim_clicked", { tag_result: result })
+    window.location.href = walletHref(tag)
+  }
   const submit = () => {
     const tag = normalizeTag(input.value) ?? ""
     if (!input.value.trim()) {
@@ -154,7 +183,7 @@ export function mountStart(
       return
     }
     if (state === "available" || state === "unavailable") {
-      window.location.href = walletHref(tag)
+      claim(tag, state === "available" ? "available" : "unknown")
       return
     }
     const id = ++request
@@ -167,17 +196,19 @@ export function mountStart(
         if (id !== request || tag !== (normalizeTag(input.value) ?? "")) return
         const next = result === "available" || result === "taken" ? result : "unavailable"
         render(next, tag)
+        checked(tag, resultOf(next))
         if (next === "taken") {
           void showSuggestions(tag, id)
           showError(start.status.taken)
           return
         }
-        window.location.href = walletHref(tag)
+        claim(tag, resultOf(next) === "available" ? "available" : "unknown")
       })
       .catch(() => {
         if (id !== request || tag !== (normalizeTag(input.value) ?? "")) return
         render("unavailable", tag)
-        window.location.href = walletHref(tag)
+        checked(tag, "unknown")
+        claim(tag, "unknown")
       })
   }
   form.addEventListener("submit", (event) => {

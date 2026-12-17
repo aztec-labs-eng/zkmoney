@@ -3,7 +3,14 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { JSDOM } from "jsdom"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { ingestUrl, mountMetrics, trafficSource, walletHref } from "../src/metrics"
+import {
+  campaignOf,
+  ingestUrl,
+  mountMetrics,
+  referrerSite,
+  trafficSource,
+  walletHref,
+} from "../src/metrics"
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const html = readFileSync(join(root, "index.html"), "utf-8")
@@ -27,6 +34,7 @@ const FORWARDED_CTAS = new Set([
   "oxide_github",
   "start_tag_wallet",
   "start_past_tag",
+  "welcome_back_verify",
   "closing_wallet",
   "closing_waitlist",
   "footer_waitlist",
@@ -96,8 +104,80 @@ describe("trafficSource", () => {
   })
 })
 
+describe("referrerSite", () => {
+  it("maps known sites and regional search domains without returning a hostname", () => {
+    const cases: [string, string | undefined][] = [
+      ["https://www.google.com/search?q=zk", "google"],
+      ["https://google.co.uk/search?q=zk", "google"],
+      ["https://www.bing.com/", "bing"],
+      ["https://duckduckgo.com/", "duckduckgo"],
+      ["https://search.brave.com/search?q=zk", "brave"],
+      ["https://uk.yahoo.com/", "yahoo"],
+      ["https://x.com/zk_money", "x"],
+      ["https://mobile.twitter.com/zk_money", "x"],
+      ["https://t.co/abc", "x"],
+      ["https://old.reddit.com/", "reddit"],
+      ["https://t.me/zkmoney", "telegram"],
+      ["https://discord.gg/abc", "discord"],
+      ["https://m.youtube.com/watch?v=1", "youtube"],
+      ["https://youtu.be/abc", "youtube"],
+      ["https://www.linkedin.com/", "linkedin"],
+      ["https://lnkd.in/abc", "linkedin"],
+      ["https://m.facebook.com/", "facebook"],
+      ["https://fb.com/abc", "facebook"],
+      ["https://www.instagram.com/", "instagram"],
+      ["https://github.com/aztec-labs-eng", "github"],
+      ["https://news.ycombinator.com/", "hacker-news"],
+      ["https://warpcast.com/", "farcaster"],
+      ["https://aztec.network/blog", "aztec"],
+      ["https://unknown.example/path", "other"],
+      ["https://docs.zk.money/docs", undefined],
+      ["https://sub.zk.money/docs", undefined],
+      ["", undefined],
+      ["not a url", undefined],
+    ]
+    for (const [referrer, site] of cases) expect(referrerSite(referrer), referrer).toBe(site)
+  })
+
+  it("does not treat a lookalike host as a known site", () => {
+    expect(referrerSite("https://x.com.example/phishing")).toBe("other")
+    expect(referrerSite("https://notgoogle.com/")).toBe("other")
+    expect(referrerSite("https://github.com.evil.example/")).toBe("other")
+  })
+})
+
+describe("campaignOf", () => {
+  it("keeps only the closed campaign buckets", () => {
+    expect(campaignOf("https://zk.money/?utm_campaign=card")).toBe("card")
+    expect(campaignOf("https://zk.money/?utm_campaign=raw-campaign")).toBe("other")
+    expect(campaignOf("https://zk.money/")).toBeUndefined()
+  })
+})
+
 describe("marketing landing ping", () => {
   afterEach(() => vi.unstubAllGlobals())
+
+  it("maps the referrer to a closed site and never sends its hostname", () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response())
+    vi.stubGlobal("fetch", fetch)
+    vi.stubGlobal("navigator", { userAgent: "Safari/537.36" })
+    vi.stubGlobal("location", new URL("https://zk.money/?utm_campaign=private-launch"))
+
+    const dom = new JSDOM("")
+    Object.defineProperty(dom.window.document, "referrer", {
+      value: "https://news.ycombinator.com/item?id=123",
+    })
+    mountMetrics(dom.window.document)
+
+    const body = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))
+    expect(body.props).toEqual({
+      source: "other",
+      campaign: "other",
+      referrer: "hacker-news",
+    })
+    expect(JSON.stringify(body)).not.toContain("news.ycombinator.com")
+    expect(JSON.stringify(body)).not.toContain("private-launch")
+  })
 
   it("marks a waitlist page and its campaign without sending raw UTM values", () => {
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response())
