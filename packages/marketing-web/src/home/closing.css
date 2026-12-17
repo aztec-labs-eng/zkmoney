@@ -150,6 +150,8 @@
     display: none;
   }
 
+  /* The right-hand dollar sits farther back than the left one: about 80% of its width. The
+     right offset reserves room for the rotated image's full bleed inside the viewport. */
   .closing__dollar--left {
     top: auto;
     bottom: 350px;
@@ -162,7 +164,7 @@
   .closing__dollar--right {
     top: 290px;
     left: max(var(--gutter), calc(50% - 560px));
-    width: clamp(84px, 8.3vw, 120px);
+    width: clamp(96px, 9.44vw, 136px);
     transform: rotate(-12deg);
   }
 }
