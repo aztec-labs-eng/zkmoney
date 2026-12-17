@@ -1,5 +1,4 @@
-import { savings } from "./savings.copy"
-
+// The copy's "In 10 years" and the chart's ten year ticks in index.html match this.
 const YEARS = 10
 
 const usd = (v: number) =>
@@ -34,7 +33,6 @@ export function mountSavings(root: HTMLElement, reduceMotion: boolean, rateRead?
   const earned = root.querySelector<HTMLElement>("[data-savings-earned]")
   const announce = root.querySelector<HTMLElement>("[data-savings-announce]")
   const chart = root.querySelector<HTMLElement>("[data-savings-chart]")
-  const yearsText = root.querySelector<HTMLElement>("[data-savings-years-text]")
   const rateGroup = root.querySelector<HTMLElement>("[data-savings-rate-group]")
   const rateValue = root.querySelector<HTMLElement>("[data-savings-rate]")
   const growth = root.querySelector<HTMLElement>("[data-savings-growth]")
@@ -49,7 +47,6 @@ export function mountSavings(root: HTMLElement, reduceMotion: boolean, rateRead?
     !earned ||
     !announce ||
     !chart ||
-    !yearsText ||
     !rateGroup ||
     !rateValue ||
     !growth ||
@@ -98,7 +95,6 @@ export function mountSavings(root: HTMLElement, reduceMotion: boolean, rateRead?
       )
     })
     earned.textContent = "+" + usd(rate === undefined ? 0 : end - monthly * months)
-    yearsText.textContent = `in ${years} ${savings.yearMany},`
   }
 
   const countTo = (to: number) => {
