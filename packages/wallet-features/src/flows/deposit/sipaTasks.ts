@@ -39,6 +39,7 @@ import {
   type Task,
   type Service,
   type Page,
+  type ChainReads,
   type TokenServices,
   l1PublicClient,
   requireTupleField,
@@ -59,6 +60,7 @@ import {
   type ObsidionWallet,
   type TokenService,
 } from "@obsidion/sdk"
+import type { SpotHolding } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { registrationScheduleForSipa } from "../registration/registrationDetection"
 import { l2TokenService } from "../../token/l2TokenService"
@@ -86,6 +88,20 @@ export function createClaimSweepReporter(
       seen.add(r.sipaAddress)
       return r.endTime !== undefined && r.endTime >= since
     })
+}
+
+/**
+ * The balances a claimed deposit's sweeps landed in, each once: an investing asset's id where a
+ * sweep went to its portal, else `main`. A record with no sweep, such as a direct deposit, is Main's.
+ */
+export function sweptAssets(
+  record: Pick<SipaDeposit, "sweeps">,
+  holdings: readonly (Pick<SpotHolding, "id"> & { held: Pick<SpotHolding["held"], "portal"> })[],
+): string[] {
+  const assetOf = (portal: string | undefined) =>
+    holdings.find(({ held }) => held.portal.toLowerCase() === portal?.toLowerCase())?.id ?? "main"
+  const assets = new Set((record.sweeps ?? []).map(({ portal }) => assetOf(portal)))
+  return assets.size > 0 ? [...assets] : ["main"]
 }
 
 /** Reports failing runs only on the way into failure; a clean run arms the next report. */
@@ -133,7 +149,10 @@ export interface SipaPipelineDeps {
   /** The upgrade runs, whose direct deposits each get a record. */
   upgrades: Pick<UpgradeActivity, "directBatches">
   /** The page's config, chain and clock, the account's token services, and where passes report. */
-  page: Pick<Page, "config" | "chain" | "now" | "platform"> & { tokenServices: TokenServices }
+  page: Pick<Page, "config" | "chain" | "now" | "platform"> & {
+    chain: Pick<ChainReads, "spotHoldings">
+    tokenServices: TokenServices
+  }
 }
 
 /** A pass's inputs read once per run. */
@@ -304,11 +323,17 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
           action: "deposit:sync",
           code: "note_sync_failed",
         })
+      // Without the investing assets a sweep can't be told apart from Main's: the next run reports it.
+      const holdings = await bestEffort("unknown", deps.page.chain.spotHoldings.read(signal))
+      if (!holdings) return
       for (const r of reportSweeps(await loadRecords(store.view))) {
-        deps.page.platform.telemetry.event("deposit_swept", {
-          duration_ms: r.endTime! - r.startTime,
-          ...(r.intent === "registration" && { registration: true }),
-        })
+        for (const asset of sweptAssets(r, holdings)) {
+          deps.page.platform.telemetry.event("deposit_swept", {
+            duration_ms: r.endTime! - r.startTime,
+            asset,
+            ...(r.intent === "registration" && { registration: true }),
+          })
+        }
       }
     },
   })

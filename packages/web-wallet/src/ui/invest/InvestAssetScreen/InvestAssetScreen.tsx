@@ -41,10 +41,12 @@ import { formatTimeLabel, localDay } from "@obsidion/wallet-features/dateLabels"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { assetFigure, usdAtomicFloor } from "@obsidion/wallet-features/format"
 import copy from "@obsidion/wallet-features/invest/InvestAssetScreen/InvestAssetScreen.copy"
+import { useAnalytics } from "../../../lib/analytics"
 import { useSession } from "../../../session/session"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { fmt } from "../../../lib/fmt"
 import { HIDDEN_BALANCE, splitCents } from "../../parts/format"
+import { Opened } from "../../parts/useScreenFlow"
 import { INVEST_PATH } from "../../shell/navPaths"
 import { InvestSheets, useInvestActions } from "../InvestSheets/InvestSheets"
 import { PriceChart } from "../PriceChart/PriceChart"
@@ -65,6 +67,7 @@ export function InvestAssetScreen({
   activity?: (line: InvestLineFigures) => ReactNode
 }) {
   const { assetId } = useParams()
+  const analytics = useAnalytics()
   const session = useSession()
   const invest = useInvest(session)
   const { page } = session
@@ -80,7 +83,15 @@ export function InvestAssetScreen({
         </Shimmer>
       </div>
     )
-  return <AssetPage line={line} openMigrationDialog={openMigrationDialog} activity={activity} />
+  return (
+    <>
+      <Opened
+        key={line.asset.id}
+        fire={() => analytics.fireEvent("invest_asset_opened", { asset: line.asset.id })}
+      />
+      <AssetPage line={line} openMigrationDialog={openMigrationDialog} activity={activity} />
+    </>
+  )
 }
 
 function AssetPage({
