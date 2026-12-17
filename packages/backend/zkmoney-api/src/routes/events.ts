@@ -14,6 +14,7 @@ import { z } from "zod"
 import { APP_VERSION_PATTERN } from "../appVersion.js"
 import type { Pool } from "../db/pool.js"
 import type { PosthogEvent, PosthogForwarder } from "../posthog/forwarder.js"
+import { browserFamily, deviceClass } from "../userAgentClass.js"
 
 /** Lenient by design: unknown event names land anyway; SQL filters later. */
 export const EventSchema = z.object({
@@ -142,6 +143,9 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "marketing_film_opened",
   "marketing_section_viewed",
   "marketing_waitlist_joined",
+  "marketing_tag_checked",
+  "marketing_tag_suggestion_tapped",
+  "marketing_tag_claim_clicked",
   // The docs site's identifier-free reading pings.
   "docs_page_viewed",
   "docs_page_depth",
@@ -385,7 +389,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   call: enumOf("eth_chainId", "ROLLUP_VERSION", "ROLLUP", "INBOX"),
   // marketing_landing_view / marketing_waitlist_joined: the visit's utm_campaign, mapped by
   // marketing-web to one of these closed values; any other tag is `other`, and an untagged visit sends none.
-  campaign: enumOf("waitlist", "mobile-app", "card", "beta", "other"),
+  // `investments` is the wallet's Investments screen, which links to the waitlist.
+  campaign: enumOf("waitlist", "mobile-app", "card", "beta", "investments", "other"),
   // backup_step_failed / backup_cancelled: whether the attempt had taken the user's funding.
   charged: enumOf("nothing", "funding"),
   // marketing_cta_clicked: the link's place on the page and where it leads (marketing-web data-cta).
@@ -410,6 +415,16 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "footer_privacy_policy",
     "footer_terms",
     "github",
+    // The redesigned homepage's wallet links: Create account and Sign in in the nav, the phone menu
+    // and the sections, and the tag picker's two routes.
+    "nav_sign_in",
+    "menu_wallet",
+    "menu_sign_in",
+    "overview_wallet",
+    "savings_wallet",
+    "invest_wallet",
+    "start_random_wallet",
+    "start_tag_wallet",
     // The waitlist pages' links, with the page in `page`.
     "waitlist_home",
     "waitlist_wallet",
@@ -663,6 +678,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // profile_rollup_skew: the portal's rollup version.
   l1_version: INT,
   l1_wait_ms: INT,
+  // marketing_tag_suggestion_tapped: which of the picker's suggestions, left to right.
+  position: enumOf("1", "2", "3"),
   // backup_add_checked: on a ready add, the open paylinks it takes back.
   links: enumOf("0", "1", "2+"),
   // marketing_waitlist_joined: the list the page joins, as POST /v1/waitlist names it.
@@ -803,6 +820,28 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "unreadable",
   ),
   // marketing_section_viewed: the page section seen (marketing-web data-section).
+  // marketing_landing_view: the referring site, mapped by marketing-web from the referrer's host to
+  // one of these names; any other site is `other`, and zk.money's own hosts or no referrer send none.
+  referrer: enumOf(
+    "google",
+    "bing",
+    "duckduckgo",
+    "brave",
+    "yahoo",
+    "x",
+    "reddit",
+    "telegram",
+    "discord",
+    "youtube",
+    "linkedin",
+    "facebook",
+    "instagram",
+    "github",
+    "hacker-news",
+    "farcaster",
+    "aztec",
+    "other",
+  ),
   section: enumOf(
     "demo",
     "tags",
@@ -834,7 +873,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   since_start_ms: INT,
   // request events (contact|link|pay_page) + the campaign acquisition-channel taxonomy (ULT-775;
   // launch-campaign-web lib/traffic-source/constants.ts is the minting rule) + marketing-web's
-  // landing source, in the wallet's TrafficSource values.
+  // landing source, in the wallet's TrafficSource values, and `wallet` for a visit from a link inside
+  // the wallet app (utm_source=wallet).
   // migration_prompted / migration_started / migration_step_failed: the old deployments' labels,
   // joined with "+" (useMigrationFunnel.ts migrationSource).
   source: enumOf(
@@ -850,6 +890,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "telegram",
     "discord",
     "reddit",
+    "wallet",
     "other",
     "v6",
     "v6-sky",
@@ -921,6 +962,9 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   ),
   sync_ms: INT,
   // paylink_visitor_chose: whether the network offered to pay the visitor's registration.
+  // marketing_tag_checked / marketing_tag_claim_clicked: what the picker's check said. `unknown` is
+  // an answer the page could not read. Never the tag.
+  tag_result: enumOf("available", "taken", "invalid", "unknown"),
   ticket: BOOL,
   time_to_claim: enumOf("<1h", "<1d", "<1w", ">=1w", "out_of_order"),
   total_duration_ms: INT,
@@ -1080,9 +1124,28 @@ export function isConsentedWalletEvent(row: {
   )
 }
 
+/**
+ * Set only by the wallet's /svc proxy on the usage events route: the viewer's User-Agent, since the
+ * proxy's own request carries the proxy's (iac/modules/app-tier/modules/web-wallet/lambda/index.mjs).
+ * Read only into the marketing pings' buckets, never stored.
+ */
+export const VIEWER_USER_AGENT_HEADER = "x-viewer-user-agent"
+
+/** PostHog keys the API writes on marketing-web's pings, read from the viewer's User-Agent. */
+export const MARKETING_DEVICE_PROPS: readonly string[] = ["device_class", "browser_family"]
+
+/** The device and browser buckets of a marketing-web ping; nothing for any other platform. */
+export function marketingDevice(
+  platform: string | undefined,
+  userAgent: string | undefined,
+): Record<string, string> {
+  if (platform !== "marketing-web") return {}
+  return { device_class: deviceClass(userAgent), browser_family: browserFamily(userAgent) }
+}
+
 function withoutViewerGeo(props: Record<string, unknown>): Record<string, unknown> {
   const kept = { ...props }
-  for (const key of VIEWER_GEO_PROPS) delete kept[key]
+  for (const key of [...VIEWER_GEO_PROPS, ...MARKETING_DEVICE_PROPS]) delete kept[key]
   return kept
 }
 
@@ -1537,6 +1600,10 @@ export function createEventsRouter(
         properties: {
           ...sanitizeForwardedProps(props),
           ...forwardedEnvelope(platform, app_version),
+          ...marketingDevice(
+            platform,
+            req.get(VIEWER_USER_AGENT_HEADER) ?? req.headers["user-agent"],
+          ),
         },
       }
     }

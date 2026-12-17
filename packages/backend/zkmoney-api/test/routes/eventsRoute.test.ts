@@ -390,7 +390,13 @@ describe("POST /events", () => {
         app_version: "1",
         props: { section: "faq" },
       })
-      const envelope = { platform: "marketing-web", app_version: "1" }
+      // The API adds the device and browser buckets; Node's fetch reads as neither.
+      const envelope = {
+        platform: "marketing-web",
+        app_version: "1",
+        device_class: "other",
+        browser_family: "other",
+      }
       expect(capture.mock.calls.map((c) => c[0])).toEqual([
         {
           event: "marketing_landing_view",
@@ -451,6 +457,108 @@ describe("POST /events", () => {
           },
         },
       ])
+
+      // A join from the wallet's Investments screen keeps its own source and campaign.
+      capture.mockClear()
+      await post2({
+        event: "marketing_waitlist_joined",
+        platform: "marketing-web",
+        app_version: "1",
+        props: { list: "general", interest_beta: true, source: "wallet", campaign: "investments" },
+      })
+      expect(capture.mock.calls.map((c) => c[0])).toEqual([
+        {
+          event: "marketing_waitlist_joined",
+          distinctId: "anonymous",
+          properties: {
+            list: "general",
+            interest_beta: true,
+            source: "wallet",
+            campaign: "investments",
+            ...envelope,
+          },
+        },
+      ])
+
+      // The page's tag picker: the check's result, never the tag.
+      capture.mockClear()
+      await post2({
+        event: "marketing_tag_checked",
+        platform: "marketing-web",
+        app_version: "1",
+        props: { tag_result: "taken", tag: "maya" },
+      })
+      await post2({
+        event: "marketing_tag_suggestion_tapped",
+        platform: "marketing-web",
+        app_version: "1",
+        props: { position: "2", tag: "maya-1" },
+      })
+      await post2({
+        event: "marketing_tag_claim_clicked",
+        platform: "marketing-web",
+        app_version: "1",
+        props: { tag_result: "available" },
+      })
+      expect(capture.mock.calls.map((c) => [c[0].event, c[0].properties])).toEqual([
+        ["marketing_tag_checked", { tag_result: "taken", ...envelope }],
+        ["marketing_tag_suggestion_tapped", { position: "2", ...envelope }],
+        ["marketing_tag_claim_clicked", { tag_result: "available", ...envelope }],
+      ])
+
+      // The buckets come from the User-Agent header: a page's own device_class never wins, and
+      // other platforms get none.
+      capture.mockClear()
+      query.mockClear()
+      const safari =
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1"
+      for (const platform of ["marketing-web", "docs-web"]) {
+        await fetch(`http://127.0.0.1:${port}/events`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "user-agent": safari },
+          body: JSON.stringify({
+            event: platform === "docs-web" ? "docs_page_viewed" : "marketing_landing_view",
+            platform,
+            app_version: "1",
+            props: { device_class: "windows", browser_family: "edge" },
+          }),
+        })
+      }
+      expect(capture.mock.calls.map((c) => c[0].properties)).toEqual([
+        {
+          platform: "marketing-web",
+          app_version: "1",
+          device_class: "ios",
+          browser_family: "safari",
+        },
+        { platform: "docs-web", app_version: "1" },
+      ])
+      for (const call of query.mock.calls as unknown as [string, unknown[]][]) {
+        expect(JSON.stringify(call[1])).not.toContain("windows")
+      }
+
+      // Through the wallet's /svc proxy the request's own User-Agent is the proxy's: the viewer's
+      // arrives in x-viewer-user-agent and wins, and it is never stored.
+      capture.mockClear()
+      query.mockClear()
+      await fetch(`http://127.0.0.1:${port}/events`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "user-agent": "node",
+          "x-viewer-user-agent": safari,
+        },
+        body: JSON.stringify({
+          event: "marketing_landing_view",
+          platform: "marketing-web",
+          app_version: "1",
+        }),
+      })
+      expect(capture.mock.calls[0][0].properties).toMatchObject({
+        device_class: "ios",
+        browser_family: "safari",
+      })
+      expect(JSON.stringify(query.mock.calls)).not.toContain("iPhone")
 
       // The docs site's pings: identifier-free, closed props. A search's words and a page off the
       // list stay in Postgres.

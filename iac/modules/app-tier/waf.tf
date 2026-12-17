@@ -55,6 +55,8 @@ module "waf_cloudfront" {
     # The /svc proxy's country and region, sent on every usage event before the API decides which
     # events may keep them (web-wallet/lambda/index.mjs).
     "x-viewer-geo",
+    # The /svc proxy's copy of the viewer's User-Agent, sent on every usage event.
+    "x-viewer-user-agent",
   ]
   sampled_requests_enabled = false # Log redaction does not protect request samples.
 }

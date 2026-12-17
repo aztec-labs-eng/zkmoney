@@ -183,6 +183,18 @@ describe("POST /waitlist", () => {
     expect(stored().source).toBe("other")
   })
 
+  it("stores a join from a link inside the wallet app under the wallet source", async () => {
+    const res = await post({
+      email: "ada@example.com",
+      source: "wallet",
+      utm_source: "wallet",
+      utm_medium: "app",
+      utm_campaign: "investments",
+    })
+    expect(res.status).toBe(204)
+    expect(stored().source).toBe("wallet")
+  })
+
   it("stores an internationalized email", async () => {
     expect((await post({ email: "zoë@exämple.com" })).status).toBe(204)
     expect(stored().email).toBe("zoë@exämple.com")

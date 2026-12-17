@@ -4,7 +4,10 @@ import { z } from "zod"
 
 import type { Pool } from "../db/pool.js"
 
-/** marketing-web's traffic sources (its metrics.ts `trafficSource`), and `direct`. */
+/**
+ * marketing-web's traffic sources (its metrics.ts `trafficSource`), `wallet` for a link inside the
+ * wallet app, and `direct`.
+ */
 export const WAITLIST_SOURCES = [
   "direct",
   "email",
@@ -14,6 +17,7 @@ export const WAITLIST_SOURCES = [
   "telegram",
   "discord",
   "reddit",
+  "wallet",
   "other",
 ] as const
 
