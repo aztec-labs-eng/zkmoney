@@ -48,7 +48,7 @@ withdrawal on Ethereum. Anyone can run a relayer. See
 
 **The Oxide resolver.** The resolver derives a deposit address for a person who pays your tag from
 outside zk.money. The resolver can never return a wrong address: Ethereum verifies the proof behind
-every resolution. See [Receive and send](/docs/receive-and-send).
+every resolution. See [Send and receive](/docs/send-and-receive).
 
 **The Aztec node.** Your wallet reads the network and sends transactions through an Aztec node
 hosted by zk.money. If that node is unavailable, your wallet cannot read or send until it uses
@@ -60,7 +60,7 @@ registering.
 **Address screening.** zk.money's wallet won't start a withdrawal to an address Predicate flags, or
 any withdrawal while Predicate is down, and its relayer won't finish one. Neither check is onchain:
 the portal accepts a signed withdrawal to any address, and you can finish one yourself. See
-[Limits](/docs/limits).
+[Address screening](/docs/address-screening).
 
 **The Savings vaults.** Money in Savings sits in a vault that zk.money does not run: Sky's savings
 vault, or the Steakhouse Prime vault on Morpho. Each vault's own rules and risks apply. See

@@ -96,7 +96,7 @@ import type { Loaded } from "../store/recordSource"
 import type { RecordSet } from "../store/persistentStore"
 import { derived, type ReadonlyStore } from "../store/store"
 import { selectMoveState, type MoveState } from "../moves/moveState"
-import { isMoveSettled, landsIn, type MoveRecord } from "../moves/moveTransition"
+import { burnForMove, isMoveSettled, landsIn, type MoveRecord } from "../moves/moveTransition"
 import { fulfillingReceive, type PaymentRequest } from "../messaging/requests"
 import { rowKey } from "../transfers/transfers"
 
@@ -373,8 +373,10 @@ export interface Feed {
   /** The upgrade's deposit addresses are read, so `arriving` counts none of them. */
   upgradesLoaded: boolean
   /**
-   * The Savings account's rows, direction as Savings sees it. Not hydrated on a device with no
-   * moves until the replay ran, so history never shows empty while it rebuilds.
+   * The Savings account's rows, direction as Savings sees it. Hydrated as the feed is: once the
+   * burns are read and no chain scan is rebuilding history, so a finished move never shows as
+   * moving first. On a device with no moves, not until the replay ran either, so history never
+   * shows empty while it rebuilds.
    */
   savings: { items: MoveItem[]; hydrated: boolean }
   /** The exports' records; the view adds the Main token's metadata once it is read. */
@@ -1060,11 +1062,7 @@ function moveItems(
   const burns = new Set<string>()
   const items = moves.flatMap((move): MoveItem[] => {
     if (move.phase === "dropped") return []
-    const burn = withdrawals.find(
-      (r) =>
-        r.localId === move.withdrawalLocalId ||
-        (move.replayedFrom !== undefined && lower(r.l2TxHash ?? "") === lower(move.replayedFrom)),
-    )
+    const burn = burnForMove(move, withdrawals)
     if (burn) burns.add(burn.localId)
     const state = selectMoveState(move, move.withdrawalLocalId ? burn : undefined, now)
     return [
@@ -1173,6 +1171,9 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
 
   const burns = new Map(withdrawals.map((record) => [record.localId, record] as const))
   const movesRead = sources.moves.loaded && !sources.moves.failed
+  // What a move's row reads beside its record: its burn, and history the boot sync is not replaying.
+  const movesSettled =
+    movesRead && sources.withdrawals.hydrated && (ctx.activating === true || !sources.syncing)
   return {
     items,
     cancelled: cancelledRequestItems(sources.requests, directory, now),
@@ -1190,11 +1191,9 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       sources.deposits.loaded &&
       !sources.deposits.failed &&
       sources.upgrades.loaded &&
-      sources.withdrawals.hydrated &&
       sources.bridgeIns.hydrated &&
-      movesRead &&
-      (ctx.contacts.hydrated || ctx.contacts.failed) &&
-      (ctx.activating === true || !sources.syncing),
+      movesSettled &&
+      (ctx.contacts.hydrated || ctx.contacts.failed),
     requestsUnavailable: ctx.contacts.failed,
     oldVersionWithdrawalsUnread: sources.oldVersionWithdrawalsUnread === true,
     // The store, not the feed: the feed hides a deposit behind the burn that paid it.
@@ -1218,7 +1217,8 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       items: holdingMoves.items
         .map((item) => ({ ...item, direction: item.move.direction }))
         .sort((a, b) => b.ts - a.ts),
-      hydrated: movesRead && (moves.length > 0 || sources.movesReplayed || ctx.activating === true),
+      hydrated:
+        movesSettled && (moves.length > 0 || sources.movesReplayed || ctx.activating === true),
     },
     csv: {
       transactions: rows,
