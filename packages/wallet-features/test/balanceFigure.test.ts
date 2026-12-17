@@ -17,8 +17,12 @@ describe("selectFigure", () => {
 
 describe("sumFigures", () => {
   const final = (value: bigint) => ({ value, state: "final" as const })
-  it("is unknown while any part is", () => {
-    expect(sumFigures([final(1n), { value: undefined, state: "unknown" }]).state).toBe("unknown")
+  const unknown = { value: undefined, state: "unknown" as const }
+  it("counts an unknown part as zero, and is provisional", () => {
+    expect(sumFigures([final(5n), unknown])).toEqual({ value: 5n, state: "provisional" })
+  })
+  it("is unknown only while every part is", () => {
+    expect(sumFigures([unknown, unknown]).state).toBe("unknown")
   })
   it("is provisional while any part is", () => {
     expect(sumFigures([final(1n), { value: 2n, state: "provisional" }])).toEqual({
@@ -28,15 +32,5 @@ describe("sumFigures", () => {
   })
   it("is final once every part is", () => {
     expect(sumFigures([final(1n), final(2n)])).toEqual(final(3n))
-  })
-  const syncing = { syncing: true, readThisSession: true }
-  it("counts a part the sync has found nothing in yet as zero, and is provisional", () => {
-    expect(sumFigures([final(5n), selectFigure(0n, syncing)])).toEqual({
-      value: 5n,
-      state: "provisional",
-    })
-  })
-  it("is unknown while the sync has found nothing in every part", () => {
-    expect(sumFigures([selectFigure(0n, syncing), selectFigure(0n, syncing)]).state).toBe("unknown")
   })
 })

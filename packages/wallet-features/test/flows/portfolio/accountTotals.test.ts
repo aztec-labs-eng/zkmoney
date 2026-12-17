@@ -31,7 +31,7 @@ describe("selectAccountTotals", () => {
       main: 10n,
       savings: undefined,
       arriving: input.arriving,
-      total: undefined,
+      total: 10n,
     },
   ])("totals Main and Savings with funds arriving: $name", ({ main, savings, arriving, total }) => {
     const totals = selectAccountTotals(view(main), { ...input, arriving, savingsValue: savings })
@@ -50,15 +50,24 @@ describe("selectAccountTotals", () => {
 
   it.each([
     { name: "priced", investValue: 4n, total: 11n },
-    { name: "unpriced", investValue: undefined, total: undefined },
+    { name: "unpriced", investValue: undefined, total: 7n },
   ])("adds Invest where the account sees an asset: $name", ({ investValue, total }) => {
     const totals = selectAccountTotals(view(7n), { ...input, investAvailable: true, investValue })
     expect(totals.total.value).toBe(total)
     expect(totals.invest.value).toBe(investValue)
   })
 
-  it("is unknown until Main is known", () => {
-    expect(selectAccountTotals(view(7n, false), input).total.state).toBe("unknown")
+  it("shimmers with the accounts known while one is unknown", () => {
+    expect(selectAccountTotals(view(7n, false), { ...input, savingsValue: 3n }).total).toEqual({
+      value: 3n,
+      state: "provisional",
+    })
+  })
+
+  it("is unknown only while every account is", () => {
+    expect(
+      selectAccountTotals(view(7n, false), { ...input, savingsValue: undefined }).total.state,
+    ).toBe("unknown")
   })
 
   it("shimmers while deposits sync, and is final once they have", () => {
