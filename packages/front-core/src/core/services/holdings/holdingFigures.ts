@@ -1,7 +1,7 @@
 // A holding's vault share price and yearly rate, read on L1.
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
-import type { Holding } from "@obsidion/core/oxide"
+import { RATE_WINDOW_BLOCKS, yearlyRate, type Holding } from "@obsidion/core/oxide"
 import { ContractFunctionZeroDataError, erc20Abi, erc4626Abi } from "viem"
 import type { Address, BaseError, PublicClient } from "viem"
 import type { QueryEntry, QueryFactory } from "../../../engine/runtime/query"
@@ -10,8 +10,7 @@ import { rescale } from "../../../utils/rescale"
 
 export type HoldingsL1 = Pick<PublicClient, "readContract" | "getBlockNumber">
 
-/** A rate of `RATE_SCALE` is 100% a year. */
-export const RATE_SCALE = 10n ** 18n
+export { RATE_SCALE, RATE_WINDOW_BLOCKS, yearlyRate } from "@obsidion/core/oxide"
 
 /** The vault's side of a holding, read on L1. */
 export interface HoldingPrice {
@@ -32,18 +31,6 @@ export interface HoldingPrice {
 export const HOLDING_PRICE_EVERY_MS = 60_000
 /** Holdings read at once: a few calls each, never one burst. */
 const HOLDINGS_AT_ONCE = 3
-/** A 52nd of a 365.25-day year in 12 s blocks: the rate compounds the window's growth 52 times. */
-export const RATE_WINDOW_BLOCKS = 50_573n
-const WINDOWS_PER_YEAR = 52
-
-/** The yearly rate of a share price that grew from `then` to `now` over one window. */
-export function yearlyRate(now: bigint, then: bigint): bigint {
-  const growth = (now * RATE_SCALE) / then
-  let year = RATE_SCALE
-  for (let i = 0; i < WINDOWS_PER_YEAR; i++) year = (year * growth) / RATE_SCALE
-  return year - RATE_SCALE
-}
-
 /** What `shares` redeem for at `price`, in the vault asset's base units. */
 export const holdingValue = (shares: bigint, price: HoldingPrice): bigint =>
   (shares * price.sharePrice) / 10n ** BigInt(price.shareDecimals)

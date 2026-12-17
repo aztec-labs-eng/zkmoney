@@ -180,8 +180,8 @@ export function mountSavings(root: HTMLElement, reduceMotion: boolean, rateRead?
     ((hostname: string) => import("./savingsRate").then((m) => m.readSavingsRate(hostname)))
   const readRate = () =>
     void read(window.location.hostname)
-      .then((found) => {
-        if (found && found.rate > 0n) showRate(found.rate)
+      .then((rate) => {
+        if (rate !== undefined && rate > 0n) showRate(rate)
         else showWithoutRate()
       })
       .catch(() => showWithoutRate())

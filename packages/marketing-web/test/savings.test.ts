@@ -5,7 +5,7 @@ import { JSDOM } from "jsdom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { fillCopy } from "../src/fillCopy"
 import { apyPercent, balance, mountSavings } from "../src/home/savings/savings"
-import { vaultYearlyRate, yearlyRate } from "../src/home/savings/savingsRate"
+import { vaultYearlyRate } from "../src/home/savings/savingsRate"
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const html = fillCopy(readFileSync(join(root, "index.html"), "utf-8"))
@@ -60,12 +60,7 @@ describe("savings", () => {
     vi.stubGlobal("requestAnimationFrame", () => 0)
     const section = window.document.querySelector<HTMLElement>("#savings")!
     const rate = 38n * 10n ** 15n
-    mountSavings(section, true, async () => ({
-      rate,
-      vault: "0x0000000000000000000000000000000000000001",
-      block: 100n,
-      previousBlock: 1n,
-    }))
+    mountSavings(section, true, async () => rate)
     await Promise.resolve()
     await Promise.resolve()
     expect(section.querySelector<HTMLElement>("[data-savings-rate-group]")?.hidden).toBe(false)
@@ -93,11 +88,6 @@ describe("savings", () => {
 })
 
 describe("live rate math", () => {
-  it("compounds the window's growth 52 times", () => {
-    const rate = yearlyRate(1120095052987107797n, 1000000000000000000n)
-    expect(apyPercent(rate)).toMatch(/^\d+\.\d%$/)
-  })
-
   it("reads only a vault with a positive current and historical price", async () => {
     const calls: string[] = []
     const l1 = {
@@ -112,10 +102,8 @@ describe("live rate math", () => {
           : 1_000_000_000_000_000_000n
       },
     }
-    const vault = await vaultYearlyRate(l1 as never, "0x0000000000000000000000000000000000000001")
-    expect(vault?.rate).toBeGreaterThan(0n)
-    expect(vault?.block).toBe(100_000n)
-    expect(vault?.previousBlock).toBe(49_427n)
+    const rate = await vaultYearlyRate(l1 as never, "0x0000000000000000000000000000000000000001")
+    expect(rate).toBeGreaterThan(0n)
     expect(calls).toContain("convertToAssets")
 
     const none = await vaultYearlyRate(

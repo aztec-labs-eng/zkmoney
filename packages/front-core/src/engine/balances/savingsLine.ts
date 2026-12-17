@@ -1,5 +1,5 @@
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { holdingCatalog, type DeploymentHoldings } from "@obsidion/core/oxide"
+import { highestRate, holdingCatalog, type DeploymentHoldings } from "@obsidion/core/oxide"
 import type { WithdrawalRecord } from "../../core/services/bridge/types"
 import {
   assetUsd,
@@ -355,12 +355,7 @@ export const moveLines = (savings: SavingsLine, direction: MoveDirection) =>
     direction === "in" ? !line.exitOnly : (shares ?? 0n) > 0n,
   )
 
-/** The highest of `rates`, leaving out the unread ones; none while none is read. */
-export const highestRate = (rates: readonly (bigint | undefined)[]): bigint | undefined =>
-  rates.reduce<bigint | undefined>(
-    (top, rate) => (rate !== undefined && (top === undefined || rate > top) ? rate : top),
-    undefined,
-  )
+export { highestRate }
 
 /**
  * The rate Savings advertises: that of the line a move in goes to, the highest a listed line has,
