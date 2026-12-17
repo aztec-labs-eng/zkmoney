@@ -59,7 +59,8 @@ describe.each(PAGES)("the $folder page", ({ list, folder }) => {
     for (const a of anchors) {
       const href = a.getAttribute("href")!
       if (href.startsWith("/")) {
-        expect(existsSync(join(root, href, "index.html")), href).toBe(true)
+        const url = new URL(href, "https://zk.money")
+        expect(existsSync(join(root, url.pathname, "index.html")), href).toBe(true)
         continue
       }
       const url = new URL(href)
@@ -79,7 +80,11 @@ describe.each(PAGES)("the $folder page", ({ list, folder }) => {
         page.list !== list &&
         page.list !== "card" &&
         (list === "general" || page.list !== "general"),
-    ).map((page) => `/${page.folder}/`)
+    ).map((page) =>
+      list === "general"
+        ? `/waitlist/?interest=${page.list === "app" ? "app" : page.list}`
+        : `/${page.folder}/`,
+    )
     expect(links).toEqual(["https://wallet.zk.money/?flow=create", ...others])
   })
 

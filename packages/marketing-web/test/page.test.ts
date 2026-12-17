@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url"
 import { JSDOM } from "jsdom"
 import { describe, expect, it } from "vitest"
 import { fillCopy } from "../src/fillCopy"
-import { faqPage } from "../src/structuredData"
+import { faqPage, sitemap } from "../src/structuredData"
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const html = fillCopy(readFileSync(join(root, "index.html"), "utf-8"))
@@ -222,6 +222,13 @@ describe("search metadata", () => {
     )
     expect(general.length).toBe(4)
     for (const a of general) expect(a.getAttribute("href")).toBe("/waitlist/")
+  })
+
+  it("indexes only the launch pages while the campaign pages stay out of the build", () => {
+    const xml = sitemap("2026-12-17")
+    expect(xml).toContain("https://zk.money/")
+    expect(xml).toContain("https://zk.money/waitlist/")
+    for (const page of ["/mobile-app/", "/card/", "/beta/"]) expect(xml).not.toContain(page)
   })
 
   it("builds FAQPage from every FAQ item", () => {
