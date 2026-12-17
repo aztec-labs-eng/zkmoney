@@ -214,7 +214,8 @@ export function mountOverview(root: HTMLElement, reduceMotion: boolean) {
   })
   svgs.forEach((svg) => svg.classList.add("overview__flow-svg"))
 
-  // Mirror the cards around the flow's center. The junction line and glow stay fixed in the card.
+  // Mirror the cards around the flow's center. The seam hugs the balance card: its right edge in
+  // Add, where the flows leave the card, and its left edge in Send, where they converge on it.
   let centerX = flow.clientWidth / 2
   const measure = () => {
     const style = getComputedStyle(flow)
@@ -228,6 +229,17 @@ export function mountOverview(root: HTMLElement, reduceMotion: boolean) {
     }
     const linksLeft = links.getBoundingClientRect().left - flow.getBoundingClientRect().left
     for (const svg of svgs) svg.style.transformOrigin = `${centerX - linksLeft}px 50%`
+    if (line && glow) {
+      const balanceLeft = offsetWithin(balance, flow)
+      const balanceRight = balanceLeft + balance.offsetWidth
+      const flowRect = flow.getBoundingClientRect()
+      const balanceOffset = balance.getBoundingClientRect().left - flowRect.left
+      const mirroredLeft = 2 * centerX - balanceOffset - balance.offsetWidth
+      line.style.setProperty("--seam-add", `${balanceRight - links.offsetLeft}px`)
+      line.style.setProperty("--seam-send", `${mirroredLeft - links.offsetLeft}px`)
+      glow.style.setProperty("--seam-add", `${balanceRight - links.offsetLeft}px`)
+      glow.style.setProperty("--seam-send", `${mirroredLeft - links.offsetLeft}px`)
+    }
   }
 
   let paths: FlowPath | null = null

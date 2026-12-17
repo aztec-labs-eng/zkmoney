@@ -331,17 +331,24 @@
     display: none;
   }
 
-  /* The junction sits level with the third connector's end, 190px down the column. */
+  /* The junction sits level with the third connector's end, 190px down the column. Its x follows
+     the balance card: the right edge in Add, the left edge in Send. overview.ts sets both anchors. */
   .overview__glow,
   .overview__line {
     top: 190px;
+    right: auto;
     bottom: auto;
-    left: auto;
-    translate: 50% -50%;
+    left: var(--seam-add, 50%);
+    translate: -50% -50%;
+    transition: left 0.9s cubic-bezier(0.65, 0, 0.25, 1);
+  }
+
+  .overview__flow--out .overview__glow,
+  .overview__flow--out .overview__line {
+    left: var(--seam-send, 50%);
   }
 
   .overview__glow {
-    right: 40px;
     width: 60px;
     height: 280px;
     background: radial-gradient(
@@ -352,7 +359,6 @@
   }
 
   .overview__line {
-    right: 40px;
     width: 2px;
     height: 240px;
     background: linear-gradient(
@@ -462,9 +468,12 @@
   animation: overview-balance-hit 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
-.overview__line.is-hit,
+.overview__line.is-hit {
+  animation: overview-line-hit 0.7s ease-out;
+}
+
 .overview__glow.is-hit {
-  animation: overview-portal-hit 0.7s ease-out;
+  animation: overview-glow-hit 0.7s ease-out;
 }
 
 @keyframes overview-dot-hit {
@@ -487,20 +496,31 @@
   }
 }
 
-@keyframes overview-portal-hit {
+@keyframes overview-line-hit {
   0% {
     filter: brightness(1.35) saturate(1.2);
-    scale: 2.2 1.05;
   }
   100% {
     filter: none;
-    scale: 1 1;
+  }
+}
+
+@keyframes overview-glow-hit {
+  0% {
+    filter: brightness(1.35) saturate(1.2);
+    opacity: 1;
+  }
+  100% {
+    filter: none;
+    opacity: 0.8;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .overview__mover,
-  .overview__flow-svg {
+  .overview__flow-svg,
+  .overview__glow,
+  .overview__line {
     transition: none;
   }
 
