@@ -238,7 +238,7 @@ const DOCS_PAGES = [
   "exit",
   "upgrades",
   "glossary",
-  "download",
+  "desktop-app",
   "desktop",
   "how-it-works",
   "run-an-enclave",
