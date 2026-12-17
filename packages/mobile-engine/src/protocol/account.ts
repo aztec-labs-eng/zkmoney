@@ -1,4 +1,5 @@
 /** The wallet and the account it opens: sign-in, sign-out and the balance. */
+import type { MadePhoneKey } from "./phoneKey"
 import type { SignUpPasskey } from "./signUp"
 
 /**
@@ -74,6 +75,25 @@ export interface SignedInAccount {
   address: string
   /** Its name: the one the passkey carries, else the one the person typed at `needsTag`. */
   tag?: string
+  /**
+   * The slot of the phone key the account lists on this phone, which the app remembers with the
+   * account so a later log-in can offer the phone key. Absent when the account lists none here.
+   */
+  phoneKeySlot?: string
+}
+
+/**
+ * A log-in with the phone key of an account the phone remembers. The app reads the key's secret
+ * behind Face ID or a fingerprint and hands it to the page itself, so its JavaScript never sends
+ * this.
+ */
+export interface PhoneKeySignIn {
+  /** The remembered account's @tag, whose keys on Ethereum list the phone key. */
+  tag: string
+  /** The passkey the phone remembers the account by, base64url: it signs the account's payments. */
+  credentialId: string
+  /** The phone key, with the secret its envelope opens with. */
+  phoneKey: MadePhoneKey
 }
 
 export interface AccountRequests {
@@ -86,6 +106,11 @@ export interface AccountRequests {
    * so its JavaScript never sends this. A key that opens no account here is deleted.
    */
   reopen: { params: KeptAccount; result: SignedInAccount }
+  /**
+   * Opens a remembered account with its phone key, which opens the master key's envelope as a
+   * backup passkey's PRF does. The account then signs with its passkey, as after a sign-in with it.
+   */
+  phoneKeySignIn: { params: PhoneKeySignIn; result: SignedInAccount }
   /** Deletes the PXE's data and reloads the page. A failed delete still reloads it. */
   signOut: { params: null; result: null }
   /**

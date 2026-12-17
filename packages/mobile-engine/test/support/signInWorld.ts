@@ -1,6 +1,7 @@
 // A software passkey and an Ethereum that exists only in the tests, for the app's own sign-in.
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto"
 import type { Fr } from "@aztec-labs/foundation/curves/bn254"
+import type { PrfSlot } from "@obsidion/core/types"
 import {
   credentialIdToMetadata,
   deriveBootstrapKey,
@@ -94,18 +95,20 @@ export async function accountOf(key: Passkey, name = "ada", factory = FACTORY): 
 
 /**
  * `root`'s account after `backup` was added on the web: the backup's key is installed with an
- * envelope that holds the master key, sealed under `sealedWith` (the backup's second PRF output).
+ * envelope that holds the master key, sealed under `sealedWith` in `slot` (by default the backup's
+ * second PRF output). A phone key's is sealed under its secret in the first slot.
  */
 export async function backedUpAccountOf(
   root: Passkey,
   backup: Passkey,
   sealedWith: Uint8Array = backup.prfSecond,
+  slot: PrfSlot = "second",
 ): Promise<Account> {
   const one = await accountOf(root)
   const envelope = await sealMasterKey({
     masterKey: one.msk.toBuffer(),
     prfOutput: sealedWith,
-    slot: "second",
+    slot,
     account: one.owner,
     credentialId: backup.credentialId,
   })

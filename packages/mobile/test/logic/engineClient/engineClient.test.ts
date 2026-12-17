@@ -8,7 +8,7 @@ import {
 } from "../../../src/logic/engineClient/engineClient.ts"
 
 const LOADING = {
-  protocol: 52,
+  protocol: 53,
   build: "b",
   network: "sandbox",
   wallet: "loading",
@@ -28,6 +28,8 @@ function fakeNative(last: object | null, reply: string | null | Error, remembere
   const phone = {
     remembered,
     kept: false,
+    /** The passkey ids of the remembered accounts whose phone key can log in, as JSON. */
+    phoneKeys: "[]",
     method: null as UnlockMethod | null,
     /** How the person answered Face ID, when it didn't open the account. */
     missed: undefined as KeptMiss | undefined,
@@ -61,6 +63,8 @@ function fakeNative(last: object | null, reply: string | null | Error, remembere
       )
     },
     signInWithPasskey: (credentialId) => (calls.push(`ask ${credentialId}`), answer()),
+    phoneKeySignIns: () => phone.phoneKeys,
+    signInWithPhoneKey: (credentialId) => (calls.push(`phone key ${credentialId}`), answer()),
     keepsAccount: () => phone.kept,
     unlockMethod: () => phone.method,
     openKeptAccount() {
@@ -251,6 +255,63 @@ test("a passkey sign-in starts the page first, and asks for the passkey it is gi
   await client.start()
   await client.signInWithPasskey()
   assert.deepEqual(calls, ["start", "ask bWF5YQ", "ask null"])
+})
+
+test("the phone keys that can log in are the phone's, and none in a build without the multi-passkey flow", () => {
+  const { native, phone } = fakeNative(null, null)
+  phone.phoneKeys = '["bWF5YQ", 3, "", null]'
+  assert.deepEqual(createEngineClient(native, { multiPasskey: true }).phoneKeySignIns(), ["bWF5YQ"])
+  assert.deepEqual(createEngineClient(native).phoneKeySignIns(), [])
+  phone.phoneKeys = "not JSON"
+  assert.deepEqual(createEngineClient(native, { multiPasskey: true }).phoneKeySignIns(), [])
+})
+
+test("a phone key's log-in starts the page, asks for the account's key and gives the page's reply", async () => {
+  const { native, calls } = fakeNative(null, '{"ok":true,"value":{"address":"0x1","tag":"ada"}}')
+  const client = createEngineClient(native, { multiPasskey: true })
+  assert.deepEqual(await client.signInWithPhoneKey("bWF5YQ"), {
+    ok: true,
+    value: { address: "0x1", tag: "ada" },
+  })
+  assert.deepEqual(calls, ["start", "phone key bWF5YQ"])
+
+  const closed = createEngineClient(fakeNative(null, null).native, { multiPasskey: true })
+  assert.equal(await closed.signInWithPhoneKey("bWF5YQ"), undefined)
+})
+
+test("a page's refusal of a phone key is the phone key's, and a network out of reach stays one", async () => {
+  const replying = (failure: object) =>
+    createEngineClient(fakeNative(null, JSON.stringify({ ok: false, failure })).native, {
+      multiPasskey: true,
+    }).signInWithPhoneKey("bWF5YQ")
+  const refusal = { name: "passkey.noWallet", message: "No wallet for this passkey" }
+  assert.deepEqual(await replying({ code: "passkey.noWallet", refusal, report: "r1" }), {
+    ok: false,
+    failure: { code: "phoneKey.refused", report: "r1" },
+  })
+  const unreachable = { code: "account.unlockFailed", unreachable: true }
+  assert.deepEqual(await replying(unreachable), { ok: false, failure: unreachable })
+  const held = { code: "backupPasskey.attemptPending" }
+  assert.deepEqual(await replying(held), { ok: false, failure: held })
+})
+
+test("a phone key that no longer opens, is gone or can't be checked now says which", async () => {
+  const failure = async (thrown: Error) => {
+    const native = fakeNative(null, thrown).native
+    const reply = await createEngineClient(native, { multiPasskey: true }).signInWithPhoneKey("a")
+    return reply && !reply.ok && reply.failure.code
+  }
+  assert.equal(await failure(coded("WalletEnginePhoneKeyInvalidated")), "phoneKey.invalidated")
+  assert.equal(await failure(coded("WalletEnginePhoneKeyMissing")), "phoneKey.missing")
+  assert.equal(await failure(coded("WalletEnginePhoneKeyCheck")), "phoneKey.unavailable")
+  assert.equal(await failure(coded("WalletEnginePageNotLoaded")), "wallet.notReady")
+})
+
+test("a build without the multi-passkey flow asks for no phone key", async () => {
+  const { native, calls } = fakeNative(null, '{"ok":true,"value":{"address":"0x1"}}')
+  const reply = await createEngineClient(native).signInWithPhoneKey("bWF5YQ")
+  assert.equal(reply && !reply.ok && reply.failure.code, "invariant")
+  assert.deepEqual(calls, [])
 })
 
 test("a kept account opens with Face ID, and nothing opens when the phone keeps none", async () => {

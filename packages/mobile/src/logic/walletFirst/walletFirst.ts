@@ -66,6 +66,8 @@ export type Asking =
   | { kind: "unlock"; method: UnlockMethod["kind"] }
   /** A remembered account's passkey. */
   | { kind: "account"; tag: string }
+  /** A remembered account's phone key, behind Face ID or a fingerprint. */
+  | { kind: "phoneKey"; tag: string }
   /** Any passkey of the domain, on this phone or another device. */
   | { kind: "anyPasskey" }
   /** A new account's, until the phone has saved its passkey. */
@@ -158,9 +160,8 @@ export function askingOf(
   if (signUp?.busy) return { kind: "signUp" }
   if (signIn.busy) {
     const asked = remembered.find(({ credentialId }) => credentialId === signIn.credentialId)
-    return signIn.credentialId && asked
-      ? { kind: "account", tag: asked.tag }
-      : { kind: "anyPasskey" }
+    if (!signIn.credentialId || !asked) return { kind: "anyPasskey" }
+    return { kind: signIn.phoneKey ? "phoneKey" : "account", tag: asked.tag }
   }
   if (unlocking) return { kind: "unlock", method: unlocking }
   const last = remembered[0]

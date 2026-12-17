@@ -22,6 +22,7 @@ import {
   candidatePubkeys,
   candidatesFrom,
   decodeUserHandle,
+  hexToBytes,
   preferredSlot,
   prfOutputsOf,
   type PasskeyAssertResult,
@@ -30,7 +31,7 @@ import { deriveMskFromPrfOutput, predictAccountAddressLocally } from "@obsidion/
 import type { Address } from "viem"
 import type { PasskeyByTagLookup } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
 import { assertionResult } from "../platform/passkeyCeremony"
-import type { PasskeyAssertion } from "../protocol"
+import type { PasskeyAssertion, PhoneKeySignIn } from "../protocol"
 
 /** What the sign-in reads the chain through. */
 export interface SignInChain {
@@ -183,7 +184,7 @@ async function signInHere(
   if (installed.kind === "incomplete") throw unreadKeys()
   return registered(
     chain,
-    assertion,
+    [decodeUserHandle(assertion.userHandle)],
     candidates,
     preferredSlot(assertion.authenticatorAttachment),
     installed,
@@ -224,14 +225,18 @@ async function backupAccount(
   const slot = envelopeSlot(parsed.envelope)
   const msk = Fr.fromBuffer(Buffer.from(opened))
   const passkeys = [...new Set(read.keys.map((key) => key.pubkeyHex))]
-  const found = await registered(chain, assertion, { [slot]: msk }, slot, { passkeys, pubkeyHex })
+  const names = [decodeUserHandle(assertion.userHandle)]
+  const found = await registered(chain, names, { [slot]: msk }, slot, { passkeys, pubkeyHex })
   return { ...found, backup: true }
 }
 
-/** The account the Registry's record names under `passkeys`, for one of `candidates`. */
+/**
+ * The account the Registry's record names under `passkeys`, for one of `candidates`. `names` are
+ * the tags the account may go by, which name it when the chain holds only its tag's hash.
+ */
 async function registered(
-  chain: SignInChain,
-  assertion: PasskeyAssertResult,
+  chain: Pick<SignInChain, "deriveAddress" | "identity" | "ensDomain">,
+  names: readonly (string | undefined)[],
   candidates: { first?: Fr; second?: Fr },
   slot: PrfSlot,
   { passkeys, pubkeyHex }: { passkeys: readonly string[]; pubkeyHex: string },
@@ -248,7 +253,7 @@ async function registered(
       candidates,
       preferredSlot: slot,
       candidateSource: "webauthn",
-      names: [decodeUserHandle(assertion.userHandle)],
+      names: [...names],
     },
   )
   if (step.kind === "ambiguous") throw new WalletError("passkey.ambiguous")
@@ -260,6 +265,47 @@ async function registered(
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+/**
+ * The account a phone key opens: `tag`'s, whose keys on Ethereum list the phone key with an
+ * envelope, which its secret opens to the master key as a backup passkey's PRF does. The passkey
+ * the phone remembers the account by (`credentialId`) stays the key that signed in, so the account
+ * opens as after a sign-in with it, and that passkey signs what the phone key can't. No passkey
+ * answers here, so no gate on a passkey's answer applies.
+ */
+export async function phoneKeySignIn(
+  chain: Pick<SignInChain, "deriveAddress" | "identity" | "ensDomain" | "byTag">,
+  { tag, credentialId, phoneKey }: PhoneKeySignIn,
+): Promise<SignedIn> {
+  const read = await chain.byTag(tag)
+  if (read.kind !== "resolved") throw new WalletError("passkey.noWallet", `@${tag} lists no keys`)
+  const own = answeringKey(read.keys, phoneKey.credentialId)
+  if (
+    own?.by !== "hash" ||
+    own.key.parsed.kind !== "envelope-prefixed" ||
+    !same(own.key.pubkeyHex, phoneKey.pubkey)
+  )
+    throw new WalletError("account.unlockFailed", `@${tag} doesn't list this phone key`)
+  const { envelope } = own.key.parsed
+  const opened = await openMasterKey({
+    envelope,
+    prf: { first: hexToBytes(phoneKey.secret) },
+    account: read.account,
+    credentialId: phoneKey.credentialId,
+  }).catch((e: unknown) => {
+    if (e instanceof WalletError && e.code === "passkey.envelopeUnopened")
+      throw new WalletError("account.unlockFailed", diagnosticText(e))
+    throw e
+  })
+  const passkey = answeringKey(read.keys, credentialId)
+  if (!passkey) throw new WalletError("account.unlockFailed", `@${tag} doesn't list its passkey`)
+  const slot = envelopeSlot(envelope)
+  const msk = Fr.fromBuffer(Buffer.from(opened))
+  const passkeys = [...new Set(read.keys.map((key) => key.pubkeyHex))]
+  const { pubkeyHex } = passkey.key
+  const found = await registered(chain, [tag], { [slot]: msk }, slot, { passkeys, pubkeyHex })
+  return { ...found, tag: found.tag ?? tag, ...(passkey.by === "hash" && { backup: true }) }
+}
 
 /** Each key set once, whatever its order: a phone key's set may also be a saved one. */
 function distinct(sets: readonly (readonly string[])[]) {

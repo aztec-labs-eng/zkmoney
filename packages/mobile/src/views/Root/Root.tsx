@@ -6,7 +6,15 @@ import type {
   EngineProtection,
   PasskeyAssertion,
 } from "@obsidion/mobile-engine/protocol"
-import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
 import { Alert, AppState, BackHandler } from "react-native"
 import { Sheet, usePageSlide } from "@obsidion/mobile-ds"
 import { useTick } from "../../hooks/useTick"
@@ -42,6 +50,7 @@ import {
   NO_LOSSES,
   registeredTag,
   rememberedTag,
+  phoneKeyGone,
   settle,
   stoppedAsking,
   unlocked,
@@ -218,6 +227,8 @@ export function Root({
   const link = useSyncExternalStore(openedLinks.subscribe, openedLinks.get)
   const [notHosted, setNotHosted] = useState<string>()
   const [signIn, setSignIn] = useState(IDLE)
+  /** The passkey ids of the accounts whose phone key opened nothing on this launch. */
+  const [phoneKeysGone, setPhoneKeysGone] = useState<readonly string[]>([])
   /** When the sign-in whose @tag the app answered by itself was asked, so it answers once. */
   const answeredTag = useRef<number>(undefined)
   /** The launch may still ask the remembered account's passkey by itself: until anything signs in or out. */
@@ -330,6 +341,26 @@ export function Root({
     keptTurn === "opening" ||
     (keptTurn === "due" && !!last && engine.keepsAccount() && !stoppedAsking(losses))
   const way = wayIn(state, signIn, Date.now())
+  // The phone keys that can log in, read of the phone while the welcome may show. None without the
+  // multi-passkey flow, or a sensor the app may use.
+  const welcoming = !state?.account
+  const phoneKeyIds = useMemo(
+    () => (welcoming && remembered.length > 0 ? engine.phoneKeySignIns() : []),
+    [engine, welcoming, remembered],
+  )
+  const phoneKeys = method?.ready
+    ? {
+        tags: remembered
+          .filter(
+            ({ credentialId, registering }) =>
+              !registering &&
+              phoneKeyIds.includes(credentialId) &&
+              !phoneKeysGone.includes(credentialId),
+          )
+          .map(({ tag }) => tag),
+        method: method.kind,
+      }
+    : undefined
   // The menu closes once Log out is picked, and the welcome stays as it was after Remove, so a
   // sign-out that could not start says why here.
   useEffect(() => {
@@ -389,25 +420,31 @@ export function Root({
   }
 
   /**
-   * With `credentialId`, the remembered account's passkey alone; without, any of the domain. A
-   * sign-up the person may leave gives way to it, and one whose account the page holds keeps it.
+   * With `credentialId`, the remembered account's passkey alone, or its phone key with `phoneKey`;
+   * without, any passkey of the domain. A sign-up the person may leave gives way to it, and one
+   * whose account the page holds keeps it. A phone key that opens nothing leaves the account to its
+   * passkey for the rest of the launch.
    */
-  const onSignIn = async (credentialId?: string) => {
+  const onSignIn = async (credentialId?: string, phoneKey?: true) => {
     if (!route || signOut.deleting || signIn.busy || keptTurn === "opening") return
     if (signUp && !closable(signUp)) return
     setSignUp(undefined)
     setMayAskEarly(false)
-    const asked = asking(Date.now(), credentialId)
+    const asked = asking(Date.now(), credentialId, phoneKey)
     setSignIn(asked)
     toAccounts()
     const reply =
-      route.kind === "recorded"
+      asked.phoneKey && credentialId
+        ? await engine.signInWithPhoneKey(credentialId)
+        : route.kind === "recorded"
         ? await engine.request("signIn", route.answer)
         : await engine.signInWithPasskey(credentialId)
     if (reply?.ok) {
       setSignOut(SIGNED_IN)
       setMissed(undefined)
     }
+    if (asked.phoneKey && credentialId && phoneKeyGone(reply))
+      setPhoneKeysGone((gone) => [...gone, credentialId])
     setSignIn((current) => settle(current, asked, reply))
   }
 
@@ -583,6 +620,13 @@ export function Root({
   /** Logs in as the account used last, unless a key's add on another account holds the way in. */
   const onLogInLast = () => {
     if (!last || !heldByAdd(last.tag)) void onSignIn(last?.credentialId)
+  }
+
+  /** A remembered account's phone key, chosen on the welcome. */
+  const onPhoneKey = (tag: string) => {
+    const chosen = remembered.find((one) => one.tag === tag)
+    if (!chosen || heldByAdd(tag)) return
+    void onSignIn(chosen.credentialId, true)
   }
 
   /** A remembered account, chosen on the welcome: Face ID for the one the phone kept, else its passkey. */
@@ -1075,6 +1119,7 @@ export function Root({
           dataStayed={signOut.dataStayed}
           multiPasskey={multiPasskey}
           addRunsOn={state?.addRunsOn}
+          phoneKeys={phoneKeys}
           onCreate={() => void onSignUp()}
           onLogIn={onLogInLast}
           onUnlock={() => void onReopen()}
@@ -1086,6 +1131,7 @@ export function Root({
           }}
           onOpen={onOpenAccount}
           onRemove={onRemoveAccount}
+          onPhoneKey={onPhoneKey}
           onDemo={onDemo}
         />
         {sheets}

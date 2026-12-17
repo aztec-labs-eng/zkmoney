@@ -10,6 +10,7 @@ import {
   keptDue,
   NO_LOSSES,
   OPENING_MS,
+  phoneKeyGone,
   registeredTag,
   rememberedTag,
   settle,
@@ -25,6 +26,27 @@ test("a sign-in that found the account leaves no message", () => {
 
 test("a closed passkey sheet says so, for a screen that answers it", () => {
   assert.deepEqual(afterSignIn(undefined), { busy: false, closed: true })
+})
+
+test("a phone key's log-in asks for the remembered account's key, and a closed Face ID says nothing", () => {
+  const asked = asking(7, "cred", true)
+  assert.deepEqual(asked, { busy: true, since: 7, credentialId: "cred", phoneKey: true })
+  assert.deepEqual(asking(7, undefined, true), { busy: true, since: 7 })
+  assert.deepEqual(settle(asked, asked, undefined), IDLE)
+  const failure = { code: "phoneKey.refused" }
+  assert.deepEqual(settle(asked, asked, { ok: false, failure }), { busy: false, failure })
+})
+
+test("a phone key the page refused, or one that no longer opens, leaves the account to its passkey", () => {
+  const ended = (code: string) => phoneKeyGone({ ok: false, failure: { code } })
+  assert.equal(ended("phoneKey.refused"), true)
+  assert.equal(ended("phoneKey.invalidated"), true)
+  assert.equal(ended("phoneKey.missing"), true)
+  // A lockout, a network out of reach or a closed check leaves the key to try again.
+  assert.equal(ended("phoneKey.unavailable"), false)
+  assert.equal(ended("wallet.notReady"), false)
+  assert.equal(phoneKeyGone(undefined), false)
+  assert.equal(phoneKeyGone({ ok: true, value: { address: "0x1" } }), false)
 })
 
 test("a refused sign-in keeps its failure for the screen", () => {

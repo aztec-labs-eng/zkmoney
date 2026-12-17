@@ -42,7 +42,7 @@ import { claimTag } from "@obsidion/wallet-features/flows/onboarding/oxideOnboar
 import { defineChain, parseUnits, type Address, type PublicClient } from "viem"
 import type { NativeSign, PhoneKeyHost } from "../platform/host"
 import type { SecondKey } from "../platform/secondKey"
-import type { KeptAccount, PasskeyAssertion, SignUpPasskey } from "../protocol"
+import type { KeptAccount, PasskeyAssertion, PhoneKeySignIn, SignUpPasskey } from "../protocol"
 import { requestFromContact } from "@obsidion/wallet-features/flows/contacts/contactPay"
 import {
   cancelRequestById,
@@ -66,7 +66,7 @@ import { bridgedSession } from "./bridged"
 import { openPayments, paylinkUrl } from "./payments"
 import { openQueued } from "./queued"
 import { openAccountSession, type MobilePage } from "./session"
-import { signIn, type SignInChain, type SignedIn } from "./signIn"
+import { phoneKeySignIn, signIn, type SignInChain, type SignedIn } from "./signIn"
 import {
   accountPhoneKey,
   accountSigner,
@@ -509,6 +509,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       address: recipient.toString(),
       tag,
       kept,
+      ...(phoneKey && listed(found.passkeys, phoneKey.pubkey) && { phoneKeySlot: phoneKey.slot }),
       ...(phone && { phone }),
       moved: rotations
         ? derived([rotations.view], (view) => movedKept(view.records, kept))
@@ -627,6 +628,20 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         name: found.name,
         open: (tag) =>
           open(tuple, { ...found, passkey: answerFacts(assertion) }, tag, assertion.credentialId),
+      }
+    },
+    /** The remembered account a phone key opens, which then signs with its passkey. */
+    async findByPhoneKey(ask: PhoneKeySignIn): Promise<FoundAccount> {
+      const tuple = await chain.oxideTuple.read()
+      const held = (await wallet.pxe.getRegisteredAccounts()).map((other) =>
+        other.address.toString(),
+      )
+      const found = await phoneKeySignIn(await signInChain(tuple, held), ask)
+      return {
+        stale: await holdsOtherAccount(held, found, deriveAddress),
+        tag: ask.tag,
+        name: found.name,
+        open: (tag) => open(tuple, found, tag, ask.credentialId),
       }
     },
     /** A @tag for a new account, and the grant its claim spends. */

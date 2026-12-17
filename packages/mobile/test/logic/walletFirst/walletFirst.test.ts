@@ -21,7 +21,7 @@ import type { UnlockMethod, WalletState } from "../../../src/logic/engineClient/
 const NOW = 1_800_000_000_000
 const TAG = "maya"
 const page = {
-  protocol: 52,
+  protocol: 53,
   build: "b",
   network: "staging",
   threads: true,
@@ -389,6 +389,10 @@ test("the welcome's button spins for the sign-up first, then the passkey asked, 
   const cases: [Parameters<typeof askingOf>, ReturnType<typeof askingOf>][] = [
     [[IDLE, trying(OFFERED), remembered, "faceID", true], { kind: "signUp" }],
     [[ASKED_MAYA, OFFERED, remembered, "faceID", true], { kind: "account", tag: TAG }],
+    [
+      [{ ...ASKED_MAYA, phoneKey: true }, undefined, remembered, undefined, true],
+      { kind: "phoneKey", tag: TAG },
+    ],
     [[ASKED, undefined, remembered, undefined, true], { kind: "anyPasskey" }],
     // A passkey the phone no longer remembers is any passkey's.
     [[asking(NOW, "id-gone"), undefined, remembered, undefined, false], { kind: "anyPasskey" }],
