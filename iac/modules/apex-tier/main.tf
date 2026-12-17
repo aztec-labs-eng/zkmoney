@@ -158,6 +158,13 @@ resource "aws_cloudfront_distribution" "apex" {
     response_headers_policy_id = aws_cloudfront_response_headers_policy.xcard.id
   }
 
+  # A missing key is a 404 (the bucket policy grants ListBucket), and it shows the site's page.
+  custom_error_response {
+    error_code         = 404
+    response_code      = 404
+    response_page_path = "/not-found.html"
+  }
+
   restrictions {
     geo_restriction {
       restriction_type = "none"
