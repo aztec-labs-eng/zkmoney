@@ -72,20 +72,22 @@ final class RememberedAccountTests: XCTestCase {
       [RememberedAccount(tag: "bob", credentialId: "b1", passkeys: both)])
   }
 
-  func testASignInKeepsEachPasskeysManagerAndOneThePhoneKnew() {
-    let named =
-      #"{"ok":true,"value":{"address":"0x1","tag":"bob","passkeys":"#
-      + #"[{"credentialId":"b1","manager":"Apple Passwords"},{"credentialId":"b2","backup":true}]}}"#
+  func testASignInKeepsWhereEachPasskeyLivesAndWhatThePhoneKnew() {
     let signedUp = [RememberedAccount(
       tag: "bob", credentialId: "b1",
       passkeys: [RememberedPasskey(credentialId: "b1", manager: "1Password")])]
-    // The record names the backup's manager only, so the sign-up passkey keeps the one the phone knew.
+    // A reply that says where a passkey lives replaces what the phone knew of it.
+    let named =
+      #"{"ok":true,"value":{"address":"0x1","tag":"bob","passkeys":"#
+      + #"[{"credentialId":"b1","manager":"Apple Passwords"},"#
+      + #"{"credentialId":"b2","backup":true,"securityKey":true}]}}"#
     XCTAssertEqual(
       RememberedAccount.after(reply: named, credentialId: "b2", remembered: signedUp).first?.passkeys,
       [
         RememberedPasskey(credentialId: "b1", manager: "Apple Passwords"),
-        RememberedPasskey(credentialId: "b2", backup: true),
+        RememberedPasskey(credentialId: "b2", backup: true, securityKey: true),
       ])
+    // One that names a passkey without saying where it lives keeps what the phone knew of it.
     let unnamed =
       #"{"ok":true,"value":{"address":"0x1","tag":"bob","passkeys":"#
       + #"[{"credentialId":"b1"},{"credentialId":"b2","backup":true,"manager":""}]}}"#
@@ -122,7 +124,7 @@ final class RememberedAccountTests: XCTestCase {
       tag: "cat", credentialId: "c1",
       passkeys: [
         RememberedPasskey(credentialId: "c1"),
-        RememberedPasskey(credentialId: "c2", backup: true, manager: "1Password"),
+        RememberedPasskey(credentialId: "c2", backup: true, manager: "1Password", securityKey: true),
       ])
     RememberedAccount.write([withBackup], to: defaults)
     XCTAssertEqual(RememberedAccount.read(from: defaults), [withBackup])
@@ -130,7 +132,8 @@ final class RememberedAccountTests: XCTestCase {
       JSONSerialization.jsonObject(with: Data(XCTUnwrap(RememberedAccount.json([withBackup])).utf8))
         as? [[String: Any]])
     XCTAssertEqual(listed[0]["passkeys"] as? [NSDictionary], [
-      ["credentialId": "c1"], ["credentialId": "c2", "backup": true, "manager": "1Password"],
+      ["credentialId": "c1"],
+      ["credentialId": "c2", "backup": true, "manager": "1Password", "securityKey": true],
     ])
     RememberedAccount.write([], to: defaults)
     XCTAssertEqual(RememberedAccount.read(from: defaults), [])
