@@ -3,6 +3,8 @@
   --oxide-pass: #5fb97a;
   --oxide-fail: #fe708b;
   --oxide-wait: var(--night-muted);
+  --oxide-accent-a: #6352e8;
+  --oxide-accent-b: #4f6fe0;
   padding-block: 72px 56px;
   overflow: clip;
 }
@@ -189,22 +191,27 @@
   vector-effect: non-scaling-stroke;
   transform-box: fill-box;
   transform-origin: center;
-  transition: stroke 0.25s ease, filter 0.25s ease;
+  opacity: 0;
+  transition: stroke 0.25s ease, filter 0.25s ease, opacity 0.25s ease;
 }
 
 .oxide__ring[data-state="pass"] {
+  opacity: 1;
   filter: drop-shadow(0 0 6px #5fb97a99);
 }
 
 .oxide__ring[data-state="fail"] {
   stroke: var(--oxide-fail);
+  opacity: 1;
   filter: drop-shadow(0 0 8px #fe708baa);
   animation: oxide-no 0.45s ease;
 }
 
 .oxide__ring[data-state="wait"] {
-  stroke: var(--oxide-wait);
+  stroke: url(#oxide-accent);
   stroke-dasharray: 6 10;
+  opacity: 1;
+  filter: drop-shadow(0 0 6px #6352e8aa);
   animation: oxide-dash 1s linear infinite;
 }
 
