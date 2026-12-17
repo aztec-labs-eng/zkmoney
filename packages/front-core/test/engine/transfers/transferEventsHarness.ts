@@ -65,7 +65,7 @@ export function harness(opts: {
     ;(recordOpts?.replaces === TokenActionEnum.RECEIVE ? payouts : adds).push(row)
     return record(row, recordOpts, w)
   })
-  const registered: { tag: string; l2Address: string; approve?: boolean }[] = []
+  const registered: { tag: string; l2Address: string }[] = []
   const approved: string[] = []
   const listIncoming = vi.fn(async (a: number, b: number) =>
     opts.list ? opts.list(a, b) : opts.events ?? [],

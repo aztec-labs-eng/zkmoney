@@ -1,7 +1,7 @@
 // The sign-in flow on /enter: its arrival, the tag field, the completion writes and the reload guard.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { service } from "@obsidion/front-core"
-import { RESOLVE_DEBOUNCE_MS } from "@obsidion/wallet-features/flows/onboarding/signInFlow"
+import { SLOW_READ_MS } from "@obsidion/wallet-features/flows/onboarding/signInFlow"
 import { savedIdentity } from "../../support/identity"
 import { committed, seedDeviceKeys, closeTestSession } from "../../support/page"
 import {
@@ -53,16 +53,16 @@ describe("the arrival", () => {
     expect(navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 
-  it("the arrival handle seeds the field and resolves once; Login then pins its keys", async () => {
+  it("the arrival handle seeds the field with no read; Login reads it and pins its keys", async () => {
     const { flow, io, lastEntry, entered } = await open("handle=Alice", { start: false })
     io.lookup.mockResolvedValueOnce(resolved())
     await opened[0]!.start()
     expect(flow.state.get().typed).toBe("alice")
-    expect(io.lookup).toHaveBeenCalledTimes(1)
-    expect(flow.submitReady()).toBe(true)
+    expect(io.lookup).not.toHaveBeenCalled()
     io.enterWithPasskey.mockResolvedValueOnce(named())
     flow.login()
     await flush()
+    expect(io.lookup).toHaveBeenCalledTimes(1)
     expect(lastEntry()).toMatchObject({ tag: "alice", hints: FOUND, restoreCache: false })
     expect(io.fire).toHaveBeenCalledWith("passkey_by_tag_lookup_resolved", { more_keys: false })
     expect(entered()).toBe(true)
@@ -165,17 +165,15 @@ describe("the flow's lifecycle", () => {
     expect(navigate.mock.calls.filter(([to]) => to === "/")).toHaveLength(1)
   })
 
-  it("the chooser arrival seeds the handle again on the replay, and it resolves", async () => {
+  it("the chooser arrival seeds the handle again on the replay, and reads nothing", async () => {
     const { flow, io } = await open("choose=1&handle=alice", { start: false })
-    io.lookup.mockResolvedValue(resolved())
     const first = new AbortController()
     flow.start(first.signal)
     await flush()
     first.abort()
     await opened[0]!.start()
     expect(flow.state.get().typed).toBe("alice")
-    expect(io.lookup).toHaveBeenCalledTimes(2)
-    expect(flow.submitReady()).toBe(true)
+    expect(io.lookup).not.toHaveBeenCalled()
   })
 
   it("waits for the wallet: nothing runs before it is ready, and leaving first runs nothing", async () => {
@@ -215,67 +213,69 @@ describe("the flow's lifecycle", () => {
 })
 
 describe("the field", () => {
-  it("a pause in typing reads the tag; a blur reads at once; an edit unreadies Login", async () => {
-    const { flow, io } = await open()
+  it("typing reads nothing; Login reads the tag and signs in to its one-key account", async () => {
+    const { flow, io, lastEntry, entered } = await open()
     io.lookup.mockResolvedValue(resolved("bob"))
     flow.tagChanged("@Bob")
+    await new Promise((r) => setTimeout(r, SLOW_READ_MS + 20))
     expect(io.lookup).not.toHaveBeenCalled()
-    await new Promise((r) => setTimeout(r, RESOLVE_DEBOUNCE_MS + 20))
+    io.enterWithPasskey.mockResolvedValueOnce(named("bob"))
+    flow.login()
+    await flush()
     expect(io.lookup).toHaveBeenCalledWith("bob", expect.anything())
-    expect(flow.submitReady()).toBe(true)
-    flow.tagChanged("bobb")
-    expect(flow.submitReady()).toBe(false)
-    io.lookup.mockResolvedValue(resolved("bobb"))
-    flow.tagBlurred()
-    await flush()
-    expect(io.lookup).toHaveBeenLastCalledWith("bobb", expect.anything())
-    expect(io.lookup).toHaveBeenCalledTimes(2)
-    expect(flow.submitReady()).toBe(true)
+    expect(lastEntry()).toMatchObject({ tag: "bob", hints: { ...FOUND } })
+    expect(entered()).toBe(true)
   })
 
-  it("a tag typed back to the one last read reads at once", async () => {
+  it("Login is off while its read runs, which turns slow after a while; an edit drops it", async () => {
     const { flow, io } = await open()
-    io.lookup.mockResolvedValue(resolved("bob"))
+    io.lookup.mockReturnValueOnce(new Promise(() => {}))
     flow.tagChanged("bob")
-    await new Promise((r) => setTimeout(r, RESOLVE_DEBOUNCE_MS + 20))
-    flow.tagChanged("bobb")
-    flow.tagChanged("bob")
-    expect(io.lookup).toHaveBeenCalledTimes(2)
+    flow.login()
     await flush()
-    expect(flow.submitReady()).toBe(true)
+    expect(flow.state.get()).toMatchObject({ resolving: true, slow: false })
+    flow.login()
+    expect(io.lookup).toHaveBeenCalledTimes(1)
+    await new Promise((r) => setTimeout(r, SLOW_READ_MS + 20))
+    expect(flow.state.get().slow).toBe(true)
+    flow.tagChanged("bobb")
+    expect(flow.state.get()).toMatchObject({ resolving: false, slow: false })
+    await typeTag(flow, "bobb")
+    expect(io.lookup).toHaveBeenLastCalledWith("bobb", expect.anything())
   })
 
-  it("a tag the list shows names its row once it has held, with no read", async () => {
+  it("a tag the list shows names its row on Login, with no read", async () => {
     await remember({ credentialId: "cred-alice", usertag: "alice" })
     const { flow, io } = await open()
     flow.tagChanged("alice")
+    await new Promise((r) => setTimeout(r, SLOW_READ_MS + 20))
     expect(flow.state.get().notice).toBeUndefined()
-    await new Promise((r) => setTimeout(r, RESOLVE_DEBOUNCE_MS + 20))
+    flow.login()
+    await flush()
     expect(flow.state.get().notice).toEqual({ kind: "listed", tag: "alice" })
     expect(io.lookup).not.toHaveBeenCalled()
   })
 
-  it("typing past a remembered tag never shows its notice", async () => {
-    await remember({ credentialId: "cred-alice", usertag: "alice" })
-    const { flow } = await open()
-    const notices: unknown[] = []
-    const off = flow.state.subscribe(() => notices.push(flow.state.get().notice?.kind))
-    flow.tagChanged("alice")
+  it("an answer for a tag the field has left never shows", async () => {
+    const { flow, io } = await open()
+    let older!: (value: unknown) => void
+    io.lookup.mockReturnValueOnce(new Promise((r) => (older = r)))
+    await typeTag(flow, "alice")
     flow.tagChanged("alicex")
-    await new Promise((r) => setTimeout(r, RESOLVE_DEBOUNCE_MS + 20))
+    older({ kind: "notFound" })
     await flush()
-    off()
-    expect(notices).not.toContain("listed")
-    expect(flow.state.get().notice?.tag).toBe("alicex")
+    expect(flow.state.get()).toMatchObject({ notice: undefined, found: undefined })
   })
 
-  it("a typed tag is not read before the pause", async () => {
+  it("after a read says why the tag cannot sign in, Login reads nothing until an edit", async () => {
     const { flow, io } = await open()
-    flow.tagChanged("bob")
-    await new Promise((r) => setTimeout(r, RESOLVE_DEBOUNCE_MS / 2))
-    expect(io.lookup).not.toHaveBeenCalled()
-    await new Promise((r) => setTimeout(r, RESOLVE_DEBOUNCE_MS / 2 + 20))
+    await typeTag(flow, "alice")
+    expect(flow.state.get().notice).toEqual({ kind: "notFound", tag: "alice" })
+    flow.login()
+    await flush()
     expect(io.lookup).toHaveBeenCalledTimes(1)
+    await typeTag(flow, "alicia")
+    expect(io.lookup).toHaveBeenCalledTimes(2)
   })
 
   it("a replayed start lands each answer once", async () => {
@@ -292,26 +292,26 @@ describe("the field", () => {
     await remember({ credentialId: "cred-alice", usertag: "alice" })
     const { flow, io } = await open()
     await typeTag(flow, "alice")
-    io.lookup.mockResolvedValueOnce(resolved())
+    let other!: (value: unknown) => void
+    io.lookup.mockReturnValueOnce(new Promise((r) => (other = r)))
     flow.differentPasskey()
     await flush()
     await typeTag(flow, "alicex")
+    other(resolved())
     await typeTag(flow, "alice")
     expect(flow.state.get().notice).toEqual({ kind: "listed", tag: "alice" })
     expect(io.lookup).toHaveBeenCalledTimes(2)
   })
 
-  it("Login runs only once the typed tag resolved, then pins exactly once", async () => {
+  it("Login on a malformed tag reads nothing; a read tag pins exactly once", async () => {
     const { flow, io, lastEntry } = await open()
-    flow.tagChanged("bob")
+    flow.tagChanged("-bob")
     flow.login()
-    expect(io.enterWithPasskey).toHaveBeenCalledTimes(1)
+    await flush()
+    expect(io.lookup).not.toHaveBeenCalled()
     io.lookup.mockResolvedValueOnce(resolved("bob"))
-    flow.tagBlurred()
-    await flush()
     io.enterWithPasskey.mockResolvedValueOnce(named("bob"))
-    flow.login()
-    await flush()
+    await typeTag(flow, "bob")
     expect(io.enterWithPasskey).toHaveBeenCalledTimes(2)
     expect(lastEntry().tag).toBe("bob")
   })
@@ -324,7 +324,7 @@ describe("the field", () => {
     expect(flow.state.get().notice).toEqual({ kind: "listed", tag: "alice" })
     expect(flow.submitReady()).toBe(false)
     expect(failures()).toEqual([])
-    flow.tagBlurred()
+    flow.login()
     expect(io.lookup).not.toHaveBeenCalled()
     io.lookup.mockResolvedValueOnce(resolved("alicia"))
     await typeTag(flow, "alicia")
@@ -332,18 +332,16 @@ describe("the field", () => {
     expect(io.lookup).toHaveBeenCalledWith("alicia", expect.anything())
   })
 
-  it("a listed tag's other passkey reads the tag; Login then pins the account's keys", async () => {
+  it("a listed tag's other passkey reads the tag and pins the account's keys", async () => {
     await remember({ credentialId: "cred-alice", usertag: "alice" })
     const { flow, io, lastEntry, entered } = await open()
     await typeTag(flow, "alice")
     io.lookup.mockResolvedValueOnce(resolved())
+    io.enterWithPasskey.mockResolvedValueOnce(named())
     flow.differentPasskey()
     await flush()
     expect(io.lookup).toHaveBeenCalledWith("alice", expect.anything())
     expect(flow.state.get().notice).toBeUndefined()
-    io.enterWithPasskey.mockResolvedValueOnce(named())
-    flow.login()
-    await flush()
     expect(lastEntry().hints).toEqual(FOUND)
     expect(entered()).toBe(true)
   })
@@ -382,21 +380,22 @@ describe("the field", () => {
     },
   )
 
-  it("a read the network refused says so inline, unreported; leaving the field asks again", async () => {
-    const { flow, io, failures } = await open()
+  it("a read the network refused says so inline, unreported; Login asks again", async () => {
+    const { flow, io, failures, entered } = await open()
     io.lookup.mockRejectedValueOnce(new Error("rpc down"))
     await typeTag(flow, "alice")
     expect(flow.state.get().notice).toEqual({ kind: "lookupFailed", tag: "alice" })
     expect(io.report).not.toHaveBeenCalled()
     expect(failures().at(-1)).toEqual(["enter:by-tag", "bytag_lookup_failed"])
     io.lookup.mockResolvedValueOnce(resolved())
-    flow.tagBlurred()
+    io.enterWithPasskey.mockResolvedValueOnce(named())
+    flow.login()
     await flush()
     expect(io.lookup).toHaveBeenCalledTimes(2)
-    expect(flow.submitReady()).toBe(true)
+    expect(entered()).toBe(true)
   })
 
-  it("only the current read lands; a blur after a resolved tag reads nothing again", async () => {
+  it("only the current read lands", async () => {
     const { flow, io } = await open()
     let older!: (value: unknown) => void
     io.lookup.mockReturnValueOnce(new Promise((r) => (older = r)))
@@ -407,24 +406,16 @@ describe("the field", () => {
     older(resolved())
     await flush()
     expect(flow.state.get()).toMatchObject({ found: undefined, notice: { kind: "notFound" } })
-
-    io.lookup.mockResolvedValueOnce(resolved())
-    await typeTag(flow, "alice")
-    flow.tagBlurred()
-    expect(io.lookup).toHaveBeenCalledTimes(3)
-    expect(flow.submitReady()).toBe(true)
+    expect(io.enterWithPasskey).toHaveBeenCalledTimes(1)
   })
 
   it("a tag no account holds whose credential list names passkeys: Login asks exactly those", async () => {
     const { flow, io, lastEntry, failures } = await open()
     io.lookup.mockResolvedValueOnce({ kind: "notFound", listed: ["cred-root", "cred-backup"] })
+    io.enterWithPasskey.mockResolvedValueOnce(named())
     await typeTag(flow, "alice")
     expect(flow.state.get().notice).toBeUndefined()
-    expect(flow.submitReady()).toBe(true)
     expect(failures()).toEqual([])
-    io.enterWithPasskey.mockResolvedValueOnce(named())
-    flow.login()
-    await flush()
     expect(lastEntry()).toMatchObject({
       tag: "alice",
       hints: { credentialIds: ["cred-root", "cred-backup"] },
@@ -435,8 +426,6 @@ describe("the field", () => {
     const { flow, io, lastEntry } = await open("handle=alice")
     io.lookup.mockResolvedValueOnce(resolved("bob"))
     await typeTag(flow, "bob")
-    flow.login()
-    await flush()
     expect(lastEntry().tag).toBe("bob")
   })
 })
@@ -478,10 +467,8 @@ describe("the reload guard", () => {
   it("a pinned entry that switched accounts reloads with the tag and strict=1, keeping next", async () => {
     const { flow, io, navigate } = await open("handle=alice&next=%2Frequest%23gift")
     io.lookup.mockResolvedValueOnce(resolved("bob"))
-    await typeTag(flow, "bob")
     io.enterWithPasskey.mockImplementationOnce(switchesTo("storage-b", named("bob")))
-    flow.login()
-    await flush()
+    await typeTag(flow, "bob")
     expect(io.leave).toHaveBeenCalledWith("/enter?handle=bob&strict=1&next=%2Frequest%23gift")
     expect(navigate).not.toHaveBeenCalled()
   })

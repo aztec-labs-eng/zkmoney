@@ -49,6 +49,11 @@ import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import { resolveAccountlessRequest } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
 import { payMethodPage } from "@obsidion/wallet-features/flows/requests/payMethods"
 import {
+  cameFromPaid,
+  fromPaidPath,
+} from "@obsidion/wallet-features/flows/requests/requestLandingFlow"
+import type { Claim } from "@obsidion/wallet-features/flows/requests/requestLandingTransition"
+import {
   hostsSignup,
   linkShare,
   paidTitle,
@@ -58,6 +63,7 @@ import {
   settledAmount,
   shareAsk,
   shareHeading,
+  ownSplitIndex,
   splitPicker,
 } from "@obsidion/wallet-features/flows/splits/splitLanding"
 import {
@@ -71,11 +77,15 @@ import {
   type CryptoPay,
 } from "@obsidion/wallet-features/flows/splits/splitLandingTransition"
 import { useSplitLink } from "@obsidion/wallet-features/flows/splits/useSplitLink"
+import { useSplits } from "@obsidion/wallet-features/flows/splits/useSplits"
+import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { payProblemCopy } from "@obsidion/wallet-features/requests/payProblem"
 import requestCopy from "@obsidion/wallet-features/requests/RequestLandingScreen/RequestLandingScreen.copy"
 import copy from "@obsidion/wallet-features/splits/SplitLandingScreen/SplitLandingScreen.copy"
 import { useCountryName } from "../../parts/hooks"
 import paid from "../../requests/paidPage.module.css"
+import { LinkNotReady } from "../../requests/LinkNotReady/LinkNotReady"
+import { PaidClaimNote } from "../../requests/PaidClaimNote/PaidClaimNote"
 import styles from "./SplitLandingScreen.module.css"
 
 interface LandingProps {
@@ -120,7 +130,8 @@ function SplitRead({ seed, ...props }: LandingProps & { seed: Hex; visitor: bool
     page.config.rpId,
   )
   if (link.kind === "loading") return <BootSplash />
-  if (link.kind === "missing") return <Notice text={copy.unreadable} page={page} />
+  // Not on chain yet: a link shared before its publish landed. It opens here once it does.
+  if (link.kind === "missing") return <LinkNotReady kind="split" page={page} />
   if (link.kind === "failed") return <Notice text={copy.loadFailed} page={page} retry={retry} />
   // A payer who signs up or signs in here starts the page afresh, now with an account. A signup
   // saves its account before it leaves, so the page waits for it to leave.
@@ -280,12 +291,14 @@ function SplitLanding({
 }) {
   const analytics = useAnalytics()
   const navigate = useNavigate()
-  const { pathname, hash } = useLocation()
-  const { page, reads } = useSession()
+  const { pathname, hash, search } = useLocation()
+  const session = useSession()
+  const { page, reads } = session
+  const ownSplits = useSplits(session)
   const here = `${pathname}${hash}`
   const countryName = useCountryName()
   const entry = entered?.handle ? normalizeTag(entered.handle) : null
-  // The requester on their own link sees it as a payer with no account does.
+  // The requester on their own link goes to the split's own page, never the payer's.
   const own = entry !== null && entry === split.requester.tag
   // An account it cannot read pays as a visitor does: the page cannot tell which share is theirs.
   const signedIn = !!entered && !own && !visitor
@@ -303,8 +316,8 @@ function SplitLanding({
   const [signup, setSignup] = useState(false)
   // A payer not on the list picks which open place to take, when their amounts differ.
   const [placing, setPlacing] = useState(false)
-  const toSheet = (share: number): LinkShareRoute => ({
-    openLinkShare: linkShare(split, hexToBytes(seed), share),
+  const toSheet = (share: number, claim?: Claim): LinkShareRoute => ({
+    openLinkShare: linkShare(split, hexToBytes(seed), share, claim),
   })
   // A share the payer picked stays behind Home, so Back returns to the list.
   const payShare = (share: number) => navigate("/", { state: toSheet(share) })
@@ -339,12 +352,14 @@ function SplitLanding({
   const dir = useStepDirection(view)
   const stepRef = useViewSwap(view, dir)
   const tag = split.requester.tag
-  const signIn = () => navigate("/enter", { state: { next: here } })
+  // From the paid page, signing in or up carries the paid query, so the account opens Home bare.
+  const returnTo = state.step === "paid" ? fromPaidPath(pathname, hash) : here
+  const signIn = () => navigate("/enter", { state: { next: returnTo } })
   // Signup comes back here, and the new account goes on to pay its share.
   const startSignup = () => {
     setSignup(true)
-    const hosting: SplitSignupRoute = { next: here, signup: true }
-    navigate({ pathname, hash }, { replace: true, state: hosting })
+    const hosting: SplitSignupRoute = { next: returnTo, signup: true }
+    navigate(returnTo, { replace: true, state: hosting })
   }
   const back = (
     <span className="ww-invite__back">
@@ -368,6 +383,14 @@ function SplitLanding({
     </>
   )
 
+  // The requester's own link opens the split's own page, where they see who has paid. A split this
+  // device does not hold yet, or splits that failed to load, open the requests list instead.
+  if (own && !visitor) {
+    const index = ownSplitIndex(ownSplits.records, split)
+    if (index !== undefined) return <Navigate to={`/splits/${index}`} replace />
+    if (!ownSplits.loaded && !ownSplits.failed) return <BootSplash />
+    return <Navigate to={REQUESTS_PATH} replace />
+  }
   if (signup)
     return (
       <InvitationChrome page={page}>
@@ -377,6 +400,14 @@ function SplitLanding({
   // E2.Z2 is a sheet over Home, where the wallet is unlocked and ready to send. A share the list took
   // without asking replaces the link, which would only send the payer on again.
   if (state.step === "pay") return <Navigate to="/" replace state={toSheet(state.share)} />
+  // A share this device said it paid another way is never asked for again. Right after signing in
+  // from its paid page Home opens bare; opened again, its sheet opens on its paid page.
+  if (signedIn && state.step === "paid" && state.claim)
+    return cameFromPaid(search) ? (
+      <Navigate to="/" replace />
+    ) : (
+      <Navigate to="/" replace state={toSheet(state.share, state.claim)} />
+    )
 
   const body = () => {
     switch (state.step) {
@@ -473,7 +504,17 @@ function SplitLanding({
       case "paid":
         return (
           <div className={paid.page}>
-            <PaidPill label={paidTitle(split, state.share)} mine />
+            <div className={paid.top}>
+              <PaidPill label={paidTitle(split, state.share)} mine />
+              {state.claim && !split.cancelled && split.shares[state.share]?.state === "owed" && (
+                <PaidClaimNote
+                  tag={tag}
+                  at={state.claim.at}
+                  {...(state.remind && { remind: state.remind })}
+                  onRemind={flow.remind}
+                />
+              )}
+            </div>
             <div className={paid.lead}>
               <h1 className={paid.heading}>{requestCopy.payPrivately}</h1>
               <PrivatePaymentCard

@@ -6,7 +6,6 @@ export default {
   learnMore: "Learn more",
   grantUnverified: "We couldn't check this grant. Reload to try again.",
   reservedResume: "@{tag} is reserved. Continue with your passkey to pick it back up.",
-  available: "@{tag} is available.",
   taken: "@{tag} has already been claimed.",
   yours: "If it's yours,",
   logIn: "log in",

@@ -153,6 +153,7 @@ import brandCopy from "../../parts/brand/brand.copy"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import balanceCopy from "../../parts/balance.copy"
 import styles from "./WithdrawFlow.module.css"
+import { useToWallet } from "../../operations/OperationHandOff/useToWallet"
 import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
 import { isEtherfiContact, type SavedL1Wallet } from "@obsidion/front-core"
 
@@ -260,6 +261,7 @@ export function WithdrawFlow({
   const busyLabel = busyLabelOf(useCurrentOperation(session))
   const { records } = useWithdrawals(session)
   const outcome = useProvingOutcome("withdraw")
+  const toWallet = useToWallet()
   const handOff = useRef<OperationHandOffHandle>(null)
 
   // Filled in below, once this render has read its quotes.
@@ -460,6 +462,7 @@ export function WithdrawFlow({
     outcome,
     handOff,
     onClose,
+    toWallet,
   }
 
   const speedChoice: SpeedChoice = {
