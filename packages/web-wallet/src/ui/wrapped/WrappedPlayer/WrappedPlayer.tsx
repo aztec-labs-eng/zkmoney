@@ -35,15 +35,23 @@ export function WrappedPlayer({
   const [ended, setEnded] = useState(false)
   const [muted, setMuted] = useState(false)
   const [failed, setFailed] = useState(false)
+  /** Each Play after a failed load mounts a fresh video and plays it. */
+  const [attempt, setAttempt] = useState(0)
   const [at, setAt] = useState(0)
   const [length, setLength] = useState(0)
 
   // Before paint, while the press that opened it still counts as the gesture that allows sound.
   useDomLayoutEffect(() => {
     if (!still && video.current) void bestEffort("unknown", video.current.play())
-  }, [still])
+  }, [still, attempt])
 
   const play = () => {
+    if (failed) {
+      setFailed(false)
+      setStill(false)
+      setAttempt((n) => n + 1)
+      return
+    }
     const el = video.current
     if (!el) return
     if (still || ended) el.currentTime = 0
@@ -59,9 +67,14 @@ export function WrappedPlayer({
       <div className={styles.body}>
         <div className={styles.stage} data-testid="wrapped-player">
           {failed ? (
-            <span className={styles.fallback}>
+            <button
+              type="button"
+              className={`zkm-btn-reset ${styles.fallback}`}
+              aria-label={copy.play}
+              onClick={play}
+            >
               <Icon name="play-fill" size={32} />
-            </span>
+            </button>
           ) : (
             <video
               ref={video}
@@ -110,7 +123,6 @@ export function WrappedPlayer({
                   className={`zkm-btn-reset ${styles.control}`}
                   aria-label={playing ? copy.pause : copy.play}
                   onClick={() => (playing ? video.current?.pause() : play())}
-                  disabled={failed}
                 >
                   <Icon name={playing ? "pause-fill" : "play-fill"} size={20} />
                 </button>
