@@ -26,6 +26,7 @@ import {
   arrivalAsk,
   checkAmount,
   payRequest,
+  pricedAmount,
   shownAmount,
   type TagCheck,
 } from "../../logic/pay/pay"
@@ -45,10 +46,11 @@ import type { Sends } from "../../logic/payment/sends"
 import { copy as paymentCopy } from "../../logic/payment/payment.copy"
 import { useCopy } from "../../hooks/useCopy"
 import { useEngineReply } from "../../hooks/useEngineReply"
-import { shortAddress, l1WalletAt, withdrawCoin } from "../../logic/withdraw/withdraw"
+import { networkName } from "../WithdrawScreen/WithdrawScreen"
+import { networkCoin, shortAddress, l1WalletAt, withdrawCoin } from "../../logic/withdraw/withdraw"
 import type { Reports } from "../../logic/report/report"
 import { AmountForm } from "../AmountForm/AmountForm"
-import { CoinPicker } from "../CoinPicker/CoinPicker"
+import { useWithdrawNetworks, WithdrawRoute } from "../WithdrawRoute/WithdrawRoute"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy as noticeCopy } from "../PaymentNotice/PaymentNotice.copy"
 import { ReportAction } from "../ReportAction/ReportAction"
@@ -99,8 +101,10 @@ interface Props {
 }
 
 const IDLE: TagCheck = { status: "idle" }
-/** How often a shown price is read again: the page's swap quotes go stale as often. */
-const ARRIVAL_REFRESH_MS = 30_000
+/** How often a shown price is read again: the page's swap and bridge quotes go stale as often. */
+const QUOTE_REFRESH_MS = 30_000
+/** How long typing rests before another chain's withdrawal is priced. */
+const PRICE_PAUSE_MS = 400
 
 /** A request's amount is what paying it sends, as on the web; one that names none is typed. */
 const fixedAmount = (to: PayTo) => {
@@ -172,6 +176,7 @@ export function PaySheet({
   const askedAt = went?.at
   /** The page has not replied, or replied that it sent what Wallet now carries: the sheet waits. */
   const working = !!went && (!went.result || !!went.carried)
+  const formShown = waitingSince === undefined && !working
   const { outcome, failure } = went?.result ?? {}
   const asked = to.kind === "tag" ? to.request : undefined
   const fixed = fixedAmount(to)
@@ -191,40 +196,91 @@ export function PaySheet({
   const toTag = to.kind === "tag"
   const address = to.kind === "address" ? to.address : undefined
   const tag: TagCheck = toTag ? { status: "payable", tag: to.tag, typed: to.tag } : IDLE
-  const quoted = useEngineReply(engine, "quoteWithdrawal", address ? { address } : undefined)
-  const fee = quoted.value?.valid ? quoted.value.fee : undefined
-  const feeText = fee && balance ? feeDollars(fee, balance.decimals) : undefined
-  const offer = quoted.value?.valid ? quoted.value : undefined
-  /** The coin the person picked; the page's default until they pick one. */
+  const networks = useWithdrawNetworks(engine)
+  /**
+   * The chain the funds land on, which the person picks here: undefined is Ethereum. A sheet that
+   * returns with a send's form returns on that send's chain too, or it would send the same amount
+   * to Ethereum.
+   */
+  const [chainId, setChainId] = useState(
+    sent?.request.method === "withdraw" ? sent.request.params.chainId : undefined,
+  )
+  const network = networks?.find((n) => n.chainId === chainId)
+  /** A chain picked before the page lists it: nothing is priced or sent until it is listed. */
+  const networkPending = chainId !== undefined && !network
+  /** The coin the person picked: the default until they pick one the network or address takes. */
   const [picked, setPicked] = useState<WithdrawCoin | undefined>(
     sent?.request.method === "withdraw" ? sent.request.params.coin : undefined,
   )
-  const coin = withdrawCoin(offer?.coins, picked)
-  const swapped = !!coin && coin !== "DAI"
-  // An address offered no coin takes no withdrawal.
+  const landingCoin = network && networkCoin(network, picked)
+  const landing = landingCoin?.symbol
+  // Another chain's quote is for a spendable amount after typing rests, and refreshes while shown.
+  const over = checkAmount(amount, balance) === "over"
+  const typed = network && !over ? pricedAmount(amount) : undefined
+  const quoted = useEngineReply(
+    engine,
+    "quoteWithdrawal",
+    address && !networkPending && formShown
+      ? {
+          address,
+          chainId: network?.chainId,
+          ...(landing && { coin: landing }),
+          ...(typed && { amount: typed }),
+        }
+      : undefined,
+    typed ? QUOTE_REFRESH_MS : undefined,
+    typed ? PRICE_PAUSE_MS : 0,
+  )
+  // The bridge's new price, for the next confirm to carry.
+  const repriced = failure?.code === "withdraw.bridgeRepriced" ? askedAt : undefined
+  useEffect(() => {
+    if (repriced !== undefined) quoted.retry()
+  }, [repriced])
+  const offer = quoted.value?.valid ? quoted.value : undefined
+  // ether.fi's answer turns on the chain and address alone: it holds while a new amount is priced.
+  const [unsupportedOn, setUnsupportedOn] = useState<number>()
+  useEffect(() => {
+    if (offer && network) setUnsupportedOn(offer.unsupported ? network.chainId : undefined)
+  }, [offer, network])
+  const unsupported = offer ? !!offer.unsupported : !!network && unsupportedOn === network.chainId
+  const fee = offer?.fee
+  const feeText = fee && balance ? feeDollars(fee, balance.decimals) : undefined
+  const lands = offer?.lands
+  const minimum = offer?.minimum
+  const coin = network ? landing : withdrawCoin(offer?.coins, picked)
+  // Ethereum's coins come with its quote, so they stay listed while another chain is picked.
+  const [ethereumCoins, setEthereumCoins] = useState<readonly WithdrawCoin[]>()
+  useEffect(() => {
+    if (!network && offer?.coins) setEthereumCoins(offer.coins)
+  }, [network, offer])
+  const coins = network?.coins ?? (ethereumCoins ?? ["DAI"]).map((c) => ({ symbol: c, label: c }))
+  const swapped = !network && !!coin && coin !== "DAI"
+  // On Ethereum, an address offered no coin takes no withdrawal; off it, an unsupported address takes none.
   const request =
-    coin &&
-    payRequest(
-      "send",
-      {
-        amount,
-        note,
-        target: to.kind,
-        tag: toTag ? to.tag : "",
-        ...(asked && { requestId: asked.id }),
-        ...(asked?.requesterPin && { requesterPin: asked.requesterPin }),
-        ...(address && { address, coin }),
-        ...(fee && { fee }),
-      },
-      tag,
-      balance,
-    )
+    !unsupported && !networkPending && (network || coin)
+      ? payRequest(
+          "send",
+          {
+            amount,
+            note,
+            target: to.kind,
+            tag: toTag ? to.tag : "",
+            ...(asked && { requestId: asked.id }),
+            ...(asked?.requesterPin && { requesterPin: asked.requesterPin }),
+            ...(address && { address, ...(coin && { coin }) }),
+            ...(fee && { fee }),
+            ...(network && { chainId: network.chainId, ...(lands && { lands: lands.atomic }) }),
+          },
+          tag,
+          balance,
+        )
+      : undefined
   // A swapped withdrawal shows what arrives whenever the form shows, so a failed attempt can send again.
   const arriving = useEngineReply(
     engine,
     "quoteWithdrawalArrival",
-    arrivalAsk(request, waitingSince === undefined && !working),
-    ARRIVAL_REFRESH_MS,
+    arrivalAsk(request, formShown),
+    QUOTE_REFRESH_MS,
   )
   const arrival = arriving.value
   // Each edit tells the page the send it makes: the page runs it up to its passkey once the form
@@ -291,7 +347,11 @@ export function PaySheet({
     )
   }
 
-  const payee = payeeOf({ tag: toTag ? to.tag : undefined, address }, account.contacts?.l1Wallets)
+  // Saved wallets are Ethereum wallets: another chain always names the address itself.
+  const payee = payeeOf(
+    { tag: toTag ? to.tag : undefined, address },
+    network ? undefined : account.contacts?.l1Wallets,
+  )
   const { title, subtitle } =
     to.kind === "tag"
       ? {
@@ -301,10 +361,11 @@ export function PaySheet({
       : to.kind === "address"
       ? {
           title: fill(copy.address.title, { address: payee ?? "" }),
-          // A named wallet still shows where the funds go.
-          subtitle: l1WalletAt(account.contacts?.l1Wallets, to.address)?.name
-            ? shortAddress(to.address)
-            : copy.address.subtitle,
+          // A named Ethereum wallet still shows its address; another chain names the network.
+          subtitle:
+            !network && l1WalletAt(account.contacts?.l1Wallets, to.address)?.name
+              ? shortAddress(to.address)
+              : fill(copy.address.subtitle, { network: networkName(network) }),
         }
       : copy.link
   const what = payee
@@ -366,12 +427,14 @@ export function PaySheet({
               }
         }
         limit={
-          checkAmount(amount, balance) === "over"
+          over
             ? hidden
               ? copy.overspentHidden
               : fill(copy.overspent, { balance: shownBalance })
             : belowFee && feeText
             ? fill(copy.address.belowFee, { fee: feeText })
+            : minimum && balance
+            ? fill(copy.address.minimum, { amount: feeDollars(minimum, balance.decimals) })
             : undefined
         }
         message={
@@ -387,10 +450,32 @@ export function PaySheet({
             : copy.link.submit
         }
         ready={!!request && (!swapped || !!arrival)}
+        busy={!!network && !!typed && !offer && !quoted.failure}
         onSubmit={onConfirm}
         footnote={
           demo
             ? copy.demo.note
+            : network
+            ? unsupported
+              ? undefined
+              : lands && feeText
+              ? fill(copy.address.lands, {
+                  received: coinAmount(lands.atomic, lands.decimals),
+                  coin: lands.symbol,
+                  network: network.name,
+                  fee: feeText,
+                })
+              : !typed
+              ? fill(copy.address.landsLater, { network: network.name })
+              : minimum || quoted.failure
+              ? undefined
+              : // Held while the amount is priced, so the sheet keeps its size.
+                fill(copy.address.lands, {
+                  received: "…",
+                  coin: landingCoin?.label ?? "",
+                  network: network.name,
+                  fee: "…",
+                })
             : coin && swapped && request
             ? arrival
               ? fill(copy.address.arrives, {
@@ -421,15 +506,32 @@ export function PaySheet({
               })}
           />
         )}
-        {offer && (offer.coins.length > 1 || offer.etherfi) && (
-          <View style={styles.coins}>
-            {coin && <CoinPicker coins={offer.coins} coin={coin} onPick={setPicked} />}
-            {offer.etherfi && (
-              <Text variant="fine" tone="secondary">
-                {offer.coins.length > 0 ? copy.address.etherfi : copy.address.etherfiNone}
-              </Text>
-            )}
-          </View>
+        {/* Not while the chain is pending, which would show Ethereum in its place. */}
+        {address && !networkPending && (
+          <WithdrawRoute
+            networks={networks}
+            network={network}
+            onNetwork={(n) => {
+              setChainId(n?.chainId)
+              setPicked(undefined)
+            }}
+            coins={coins}
+            coinsKnown={!!network || !!ethereumCoins}
+            coin={coin ?? coins[0]?.symbol ?? "DAI"}
+            onCoin={setPicked}
+          />
+        )}
+        {!network && offer?.etherfi && (
+          <Text variant="fine" tone="secondary">
+            {offer.coins && offer.coins.length > 0
+              ? copy.address.etherfi
+              : copy.address.etherfiNone}
+          </Text>
+        )}
+        {network && unsupported && (
+          <Text variant="fine" tone="secondary">
+            {fill(copy.address.etherfiUnsupported, { network: network.name })}
+          </Text>
         )}
         {quoted.failure && (
           <FailureMessage
@@ -722,7 +824,6 @@ const useStyles = themedStyles(({ color }) => ({
   slow: { alignItems: "center", gap: space[2] },
   slowHead: { flexDirection: "row", alignItems: "center", gap: space[6] },
   submit: { gap: space[12] },
-  coins: { gap: space[8] },
   qr: {
     alignSelf: "center",
     padding: space[16],

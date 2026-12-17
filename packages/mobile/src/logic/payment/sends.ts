@@ -138,6 +138,7 @@ export function followSends(
         ...("requesterPin" in params &&
           params.requesterPin && { requesterPin: params.requesterPin }),
         ...("address" in params && { address: params.address }),
+        ...("chainId" in params && { chainId: params.chainId }),
       })
     },
     sendAnyway() {

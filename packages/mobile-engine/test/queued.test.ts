@@ -47,4 +47,19 @@ it("opens the account with nothing to say when the kept payment cannot be read",
   expect((await openQueued(db)).dropped.get()).toBeUndefined()
   await db.write(async (w) => w.put("mobile/queued", JSON.stringify({ kind: "swap", amount: 5 })))
   expect((await openQueued(db)).dropped.get()).toBeUndefined()
+  await db.write(async (w) =>
+    w.put("mobile/queued", JSON.stringify({ kind: "withdraw", amount: "10", chainId: "8453" })),
+  )
+  expect((await openQueued(db)).dropped.get()).toBeUndefined()
+  await db.write(async (w) =>
+    w.put("mobile/queued", JSON.stringify({ kind: "withdraw", amount: "10", chainId: 0 })),
+  )
+  expect((await openQueued(db)).dropped.get()).toBeUndefined()
+})
+
+it("keeps a dropped bridged withdrawal's chainId", async () => {
+  const db = openDatabase(memoryBackend())
+  const withdrawal = { kind: "withdraw", amount: "10", address: "0xabc", chainId: 8453 } as const
+  await (await openQueued(db)).hold(withdrawal)
+  expect((await openQueued(db)).dropped.get()).toEqual(withdrawal)
 })
