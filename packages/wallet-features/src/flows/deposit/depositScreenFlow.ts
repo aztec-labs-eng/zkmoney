@@ -45,10 +45,6 @@ import type { WalletKind } from "../../deposit/depositStart"
 export const COPIED_MS = 2_000
 
 export interface DepositScreenInputs {
-  /** The location that carried `startDeposit` in its router state: it opens the deposit modal. */
-  startKey?: string
-  /** Clears the router state that opened the deposit modal. */
-  clearStart: () => void
   /** The desktop launcher sends with no connected wallet. */
   bridgeMode: boolean
   /** Carries a held step on with the wallet as it is now. */
@@ -358,7 +354,7 @@ export function openDepositScreenFlow(
       })
     },
     pickToken: (token) => dispatch({ type: "token", token }),
-    entry: (entry) => dispatch({ type: "entry", entry, startKey: latest().startKey }),
+    entry: (entry) => dispatch({ type: "entry", entry }),
     sender: (saved) => dispatch({ type: "sender", saved }),
     pick: (step) => dispatch({ type: "picking", step }),
     open(sheet) {
@@ -369,9 +365,7 @@ export function openDepositScreenFlow(
     shut,
     close() {
       dropHandOff()
-      const { startKey, clearStart } = latest()
-      dispatch({ type: "close", startKey })
-      if (startKey !== undefined) clearStart()
+      dispatch({ type: "close" })
     },
     copied() {
       if (screen?.aborted) return

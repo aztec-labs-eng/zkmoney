@@ -150,9 +150,11 @@ async function move(
   const sheet = page.getByRole("dialog", { name: "Move money" })
   await sheet.getByRole("textbox", { name: "Amount to move" }).fill(typed)
   await sheet.getByRole("button", { name: "Review" }).click()
-  if (direction === "in")
-    await sheet.getByLabel("Confirm you have read and accept the terms").check()
   const confirm = sheet.getByRole("button", { name: "Confirm move" })
+  await expect(confirm).toBeVisible()
+  // A vault asks for its terms until a move into it is confirmed, then skips the box.
+  const terms = sheet.getByLabel("Confirm you have read and accept the terms")
+  if (direction === "in" && (await terms.isVisible())) await terms.check()
   await expect(confirm).toBeEnabled({ timeout: 120_000 })
   // A fee rise after the review sends nothing and shows the new fees to confirm, as a user would.
   const feesRose = page.getByRole("status").filter({ hasText: "Fees went up since your review" })

@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from "express"
-import { VIEWER_IP_HEADER } from "@obsidion/core/constants"
+import { LANDING_ATTRIBUTION_VALUES, VIEWER_IP_HEADER } from "@obsidion/core/constants"
 import {
   PASSKEY_CAMPAIGN_APP_VERSION,
   PASSKEY_CEREMONY_ENUM_PROPS as CEREMONY_ENUM_PROPS,
@@ -50,6 +50,7 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   "request_opened",
   "request_paid",
   "request_declined",
+  "split_created",
   "proving_cancelled",
   "proving_abandoned",
   "proving_leave_prompted",
@@ -237,7 +238,7 @@ const DOCS_PAGES = [
   "exit",
   "upgrades",
   "glossary",
-  "download",
+  "desktop-app",
   "desktop",
   "how-it-works",
   "run-an-enclave",
@@ -795,6 +796,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   ),
   // migration_completed: page loads that saw the upgrade between its start and its end.
   sessions: INT,
+  // split_created: how many payers the split lists besides its requester.
+  shares: enumOf("1", "2", "3", "4", "5+"),
   // backup_failure_answered: the failure sheet shown.
   sheet: enumOf("closed", "refused", "changed", "failed", "fees", "damaged", "mismatch"),
   // campaign_phone_help_*: how long the passkey request was open before it closed.
@@ -833,6 +836,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   ),
   // backup_pay_submitted: the speed picked.
   speed: enumOf("standard", "faster"),
+  // request_opened / request_paid / request_declined: the request is a split bill's share.
+  split: BOOL,
   // admission_checked: which surface ran the verify.
   surface: enumOf("gate", "enter", "onboarding"),
   stage: enumOf(
@@ -1161,6 +1166,10 @@ const ENTRY = enumOf("direct", "link", "invite", "ticket")
  * `invite` as a source is an older build's.
  */
 const ATTRIBUTION = {
+  utm_medium: enumOf(...LANDING_ATTRIBUTION_VALUES.utm_medium),
+  utm_campaign: enumOf(...LANDING_ATTRIBUTION_VALUES.utm_campaign),
+  utm_content: enumOf(...LANDING_ATTRIBUTION_VALUES.utm_content),
+  referring_domain: enumOf(...LANDING_ATTRIBUTION_VALUES.referring_domain),
   channel: enumOf(
     "paylink",
     "ticket",

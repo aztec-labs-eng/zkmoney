@@ -17,7 +17,7 @@ import {
 } from "@obsidion/front-core"
 import type { SavingsLine, SavingsLineFigures, SavingsPosition } from "@obsidion/front-core"
 import { usdAtomic, usdAtomicFloor } from "../../../src/ui/parts/format"
-import { defaultConfig, pageRoot } from "../../support/page"
+import { closeTestSession, defaultConfig, pageRoot } from "../../support/page"
 import copy from "@obsidion/wallet-features/savings/MoveFundsSheet/MoveFundsSheet.copy"
 import { fmt } from "../../../src/lib/fmt"
 import { openTestSession } from "../../support/session"
@@ -221,6 +221,7 @@ beforeEach(() => {
 afterEach(() => {
   Object.defineProperty(session, "page", { configurable: true, value: page })
   act(() => root.unmount())
+  closeTestSession()
   host.remove()
   vi.useRealTimers()
 })
@@ -912,5 +913,17 @@ describe("MoveFundsSheet, confirm step", () => {
     await review()
     expect(termsBox()!.checked).toBe(false)
     expect(button("Confirm move").disabled).toBe(true)
+  })
+
+  it("skips the terms on a later move into a vault once a move into it was confirmed", async () => {
+    await review()
+    accept()
+    await act(async () => button("Confirm move").click())
+    act(() => root.unmount())
+    root = pageRoot(host)
+    await review()
+    expect(termsBox()).toBeNull()
+    expect(host.querySelector('[data-testid="savings-terms"]')).not.toBeNull()
+    expect(button("Confirm move").disabled).toBe(false)
   })
 })

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 import { useEffect, useId, useRef, useState } from "react"
-import { Icon } from "./Icon"
+import { Icon, type IconName } from "./Icon"
 
 export interface FactHint {
   /** Accessible name of the info button. */
@@ -225,19 +225,26 @@ export interface InfoBoxProps {
   /** note = something to know; alert = something went wrong and needs another try; success = a
    *  check that passed, such as a pasted address. */
   tone?: "note" | "alert" | "success"
+  /** Replaces the tone's icon, as a clock for something still to happen. */
+  icon?: IconName
+  /** A small button at the end of the box, for the one thing the note lets you do. */
+  action?: { title: string; onClick: () => void; disabled?: boolean }
 }
 
 /** A boxed note under a sheet's lead: calm blue-gray, pink when something went wrong, or green
  *  for a check that passed. */
-export function InfoBox({ title, children, tone = "note" }: InfoBoxProps) {
+export function InfoBox({ title, children, tone = "note", icon, action }: InfoBoxProps) {
+  const toneClass = tone === "note" ? "" : ` zkm-info-box--${tone}`
   return (
-    <div
-      className={tone === "note" ? "zkm-info-box" : `zkm-info-box zkm-info-box--${tone}`}
-      role="note"
-    >
+    <div className={`zkm-info-box${toneClass}${action ? " zkm-info-box--action" : ""}`} role="note">
       <Icon
         name={
-          tone === "alert" ? "alert-fill" : tone === "success" ? "check-circle" : "information-fill"
+          icon ??
+          (tone === "alert"
+            ? "alert-fill"
+            : tone === "success"
+            ? "check-circle"
+            : "information-fill")
         }
         size={16}
         className="zkm-info-box__icon"
@@ -246,6 +253,16 @@ export function InfoBox({ title, children, tone = "note" }: InfoBoxProps) {
         {title && <div className="zkm-info-box__title">{title}</div>}
         <div className="zkm-info-box__body">{children}</div>
       </div>
+      {action && (
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-pressable zkm-activity-action zkm-activity-action--neutral zkm-info-box__action"
+          disabled={action.disabled}
+          onClick={action.onClick}
+        >
+          {action.title}
+        </button>
+      )}
     </div>
   )
 }

@@ -95,6 +95,7 @@ function scannerOver(
   txStorage: Transfers,
   contacts: ReturnType<typeof createContactsByL2>,
   events: ScannedTransferEvent[],
+  resolveL2 = tags.resolveL2,
 ): TransferEvents {
   return transferEvents({
     now: () => Date.now(),
@@ -105,7 +106,7 @@ function scannerOver(
     },
     db: dbOf.get(txStorage)!,
     transactionStore: txStorage,
-    tags,
+    tags: { resolveL2 },
     contacts,
     token: { address: TOKEN, symbol: "DAI", decimals: 6 },
   })
@@ -119,15 +120,21 @@ const scanContext = {
 
 function contactStoreFake(entries: Contact[]) {
   const writes: Contact[] = []
+  const approved: string[] = []
   return {
     writes,
+    approved,
     all: async () => entries,
     addEntry: async (e: Contact) => {
       writes.push(e)
     },
-    addOrMergeContact: async (e: Contact) => {
+    mergeContact: async (e: Contact) => {
       writes.push(e)
       return e
+    },
+    approveContact: async (l2Address: string) => {
+      approved.push(l2Address)
+      return undefined
     },
   }
 }
@@ -143,18 +150,11 @@ describe("web chain-native transfer ingest", () => {
     const row = (await txStorage.byHash(TX_HASH)) as TokenTransaction | undefined
     expect(row).toBeDefined()
     expect(row!.to).toBe("bob")
-    // Unknown sender attributes by the registry-verified meta tag and auto-adds to the contact book.
+    // Unknown sender attributes by the registry-verified meta tag and is saved as a contact.
     expect(row!.from).toBe("alice")
     expect(row!.senderL2Address).toBe(SENDER_L2)
     expect(contacts.writes).toEqual([
-      {
-        name: "alice",
-        address: SENDER_L2,
-        addressKind: "aztec-l2",
-        tag: "alice",
-        verified: true,
-        autoAdded: true,
-      },
+      { name: "alice", address: SENDER_L2, addressKind: "aztec-l2", tag: "alice", verified: true },
     ])
   })
 })
@@ -179,10 +179,44 @@ describe("createContactsByL2", () => {
       addressKind: "aztec-l2",
       provenance: "qr-scan",
     }
-    const unconfirmed = createContactsByL2(contactStoreFake([{ ...scanned, verified: false }]))
+    const unconfirmed = createContactsByL2(
+      contactStoreFake([{ ...scanned, verified: false, autoAdded: true }]),
+    )
     expect(await unconfirmed.findByL2Address(SENDER_L2)).toBeNull()
     const confirmed = createContactsByL2(contactStoreFake([{ ...scanned, verified: true }]))
     expect(await confirmed.findByL2Address(SENDER_L2)).toEqual({ tag: "alice" })
+    const autoAdded = createContactsByL2(
+      contactStoreFake([{ ...scanned, verified: true, autoAdded: true }]),
+    )
+    expect(await autoAdded.findByL2Address(SENDER_L2)).toEqual({ tag: "alice", autoAdded: true })
+  })
+
+  it("skips pending-handshake name collisions in registerL2, saves a full contact otherwise, and promotes by address in approveL2", async () => {
+    const store = testContacts()
+    await store.addEntry({
+      name: "A lice",
+      address: "0xpending",
+      addressKind: "pending-handshake",
+      tag: "other",
+    })
+    const port = createContactsByL2(store)
+    await port.registerL2!({ tag: "alice", l2Address: SENDER_L2 })
+    expect(await store.all()).toHaveLength(1)
+
+    await port.registerL2!({ tag: "carol", l2Address: SENDER_L2 })
+    expect((await store.all()).find((c) => c.tag === "carol")).not.toHaveProperty("autoAdded")
+
+    await store.mergeContact({
+      name: "dave",
+      address: "0xdave",
+      addressKind: "aztec-l2",
+      tag: "dave",
+      verified: true,
+      autoAdded: true,
+    })
+    await port.approveL2!("0xdave")
+    expect((await store.all()).find((c) => c.tag === "dave")?.autoAdded).toBeUndefined()
+    expect((await store.all())[0].addressKind).toBe("pending-handshake")
   })
 })
 
@@ -325,7 +359,7 @@ describe("createRequestSenderPolicy", () => {
   })
 })
 
-describe("requests from a sender added from a transfer", () => {
+describe("requests from someone who paid the user", () => {
   const announce = {
     kind: "request" as const,
     requestId: "req-alice",
@@ -337,8 +371,11 @@ describe("requests from a sender added from a transfer", () => {
   }
   const packet = { content: announce, senderXmtpAddresses: ["0xpeer"] }
 
-  /** Contact book, request store and receiver over one storage, after alice sent 0.01 unasked. */
-  async function afterTransfer(allowNonContacts: boolean) {
+  /**
+   * Contact book, request store and receiver over one storage, after alice sent 0.01 unasked, or
+   * with alice as a row the wallet added (`autoAdded`), as an earlier build saved a sender.
+   */
+  async function afterTransfer(allowNonContacts: boolean, autoAdded = false) {
     const storage = memStorage()
     const contacts = testContacts()
     const requests = memRequests()
@@ -348,11 +385,21 @@ describe("requests from a sender added from a transfer", () => {
       { resolveXmtpBinding: async () => "0xpeer" },
       createRequestSenderPolicy(contacts, () => allowNonContacts),
     )
-    const txStorage = await freshTxStorage(storage)
-    const events = [scannedEvent({ amount: "10000" })]
-    const scanner = scannerOver(txStorage, createContactsByL2(contacts), events)
-    await scanner.pass(scanContext)
-    expect((await contacts.all()).find((c) => c.tag === "alice")).toMatchObject({ autoAdded: true })
+    if (autoAdded) {
+      await contacts.mergeContact({
+        name: "alice",
+        address: SENDER_L2,
+        addressKind: "aztec-l2",
+        tag: "alice",
+        verified: true,
+        autoAdded: true,
+      })
+    } else {
+      const txStorage = await freshTxStorage(storage)
+      const events = [scannedEvent({ amount: "10000" })]
+      await scannerOver(txStorage, createContactsByL2(contacts), events).pass(scanContext)
+      expect((await contacts.all()).find((c) => c.tag === "alice")).not.toHaveProperty("autoAdded")
+    }
     /** Whether Activity and the inbox read the stored request as from a non-contact. */
     const listedAsNonContact = async () => {
       const rows = (await contacts.all()).filter(isPaymentContactEntry)
@@ -362,8 +409,14 @@ describe("requests from a sender added from a transfer", () => {
     return { contacts, receiver, listedAsNonContact }
   }
 
-  it("are refused while blocked, and admitted once paying a request saves the sender", async () => {
-    const { contacts, receiver, listedAsNonContact } = await afterTransfer(false)
+  it("are admitted even while non-contacts are blocked, and listed as from a contact", async () => {
+    const { receiver, listedAsNonContact } = await afterTransfer(false)
+    expect(await receiver.process(packet)).toEqual({ status: "accepted", kind: "request" })
+    expect(await listedAsNonContact()).toBe(false)
+  })
+
+  it("from a sender an earlier build added are refused while blocked, and admitted once paying a request saves the sender", async () => {
+    const { contacts, receiver, listedAsNonContact } = await afterTransfer(false, true)
     expect(await receiver.process(packet)).toEqual({
       status: "ignored",
       reason: "sender-not-admitted",
@@ -375,10 +428,75 @@ describe("requests from a sender added from a transfer", () => {
     expect(await listedAsNonContact()).toBe(false)
   })
 
-  it("are listed as from a non-contact while allowed", async () => {
-    const { receiver, listedAsNonContact } = await afterTransfer(true)
+  it("from a sender an earlier build added are listed as from a non-contact while allowed", async () => {
+    const { receiver, listedAsNonContact } = await afterTransfer(true, true)
     expect(await receiver.process(packet)).toEqual({ status: "accepted", kind: "request" })
     expect(await listedAsNonContact()).toBe(true)
+  })
+
+  it("promotes an auto-added sender on a synced outgoing send without a recipientTag or registry read", async () => {
+    const { contacts, receiver, listedAsNonContact } = await afterTransfer(false, true)
+    const [existing] = await contacts.all()
+    await contacts.modifyEntry({ ...existing, name: "Ally" }, { address: SENDER_L2 })
+    const txStorage = await freshTxStorage(memStorage())
+    const sendToAlice = scannedEvent({
+      txHash: `0x${"cd".repeat(32)}`,
+      from: ACCOUNT_L2,
+      to: SENDER_L2,
+      senderTag: "bob",
+      recipientTag: undefined,
+      blockNumber: 6,
+    })
+    // A failing resolver proves promoting an already-vouched autoAdded contact never hits the registry.
+    const scanner = scannerOver(txStorage, createContactsByL2(contacts), [sendToAlice], async () =>
+      Promise.reject(new Error("registry down")),
+    )
+    expect((await scanner.pass(scanContext)).complete).toBe(true)
+
+    const alice = (await contacts.all()).find((c) => c.tag === "alice")
+    expect(alice).toMatchObject({ name: "Ally", address: SENDER_L2, verified: true })
+    expect(alice?.autoAdded).toBeUndefined()
+    expect(await receiver.process(packet)).toEqual({ status: "accepted", kind: "request" })
+    expect(await listedAsNonContact()).toBe(false)
+  })
+
+  it("adds a synced outgoing send directly as an approved contact without overwriting a local alias", async () => {
+    const contacts = testContacts()
+    const txStorage = await freshTxStorage(memStorage())
+    const sendToAlice = scannedEvent({
+      txHash: `0x${"ef".repeat(32)}`,
+      from: ACCOUNT_L2,
+      to: SENDER_L2,
+      senderTag: "bob",
+      recipientTag: "alice",
+      blockNumber: 6,
+    })
+    expect(
+      (await scannerOver(txStorage, createContactsByL2(contacts), [sendToAlice]).pass(scanContext))
+        .complete,
+    ).toBe(true)
+
+    const [added] = await contacts.all()
+    expect(added).toMatchObject({ name: "alice", tag: "alice", address: SENDER_L2, verified: true })
+    expect(added.autoAdded).toBeUndefined()
+
+    await contacts.modifyEntry({ ...added, name: "Ally" }, { address: SENDER_L2 })
+    const secondSend = scannedEvent({
+      txHash: `0x${"fe".repeat(32)}`,
+      from: ACCOUNT_L2,
+      to: SENDER_L2,
+      senderTag: "bob",
+      recipientTag: "alice",
+      blockNumber: 7,
+    })
+    const secondScanner = scannerOver(
+      txStorage,
+      createContactsByL2(contacts),
+      [secondSend],
+      async () => Promise.reject(new Error("registry down")),
+    )
+    expect((await secondScanner.pass(scanContext)).complete).toBe(true)
+    expect((await contacts.all())[0].name).toBe("Ally")
   })
 })
 

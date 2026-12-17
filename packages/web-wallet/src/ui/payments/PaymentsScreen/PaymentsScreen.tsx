@@ -19,6 +19,7 @@ import { useDemoMode } from "../../../dev/demoFlag"
 import { AppMarks } from "../../parts/AppMarks/AppMarks"
 import { PAYMENTS_PATH } from "../../shell/navPaths"
 import { useActivationFirst } from "../../shell/useActivationFirst"
+import { useOpenDeposit } from "../../registration/useOpenDeposit"
 import { NEW_LINK_PATH, newLinkOpenedFrom } from "../../paylink/NewLinkScreen/NewLinkScreen"
 import { WithdrawFlow } from "../../withdraw/WithdrawFlow/WithdrawFlow"
 import { useBridgeOutRoutes } from "../../withdraw/useWithdrawChains"
@@ -40,6 +41,7 @@ export function PaymentsScreen() {
   ).press
   const open = (action: WalletAction, path: string) => () => guard(action, () => navigate(path))
   const activationFirst = useActivationFirst()
+  const openDeposit = useOpenDeposit()
   // "Send to an app, card or wallet" opens the withdrawal over this page. When withdrawing waits on
   // something first (a refund, a move, a backup, a tag), the route's gate says what.
   const withdrawOpen = useActionVerdict(session, "withdraw", demo) === "open"
@@ -75,7 +77,7 @@ export function PaymentsScreen() {
             icon="arrow-down-line"
             title={copy.deposit.title}
             subtitle={copy.deposit.subtitle}
-            onClick={open("deposit", "/deposit")}
+            onClick={() => guard("deposit", () => openDeposit())}
           />
           <MenuListRow
             iconTone="brand"

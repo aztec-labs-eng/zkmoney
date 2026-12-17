@@ -1,5 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { ActivityFeedRow, ActivityFeedSkeleton, SectionHeader } from "@obsidion/web-ds"
+import {
+  ActivityFeedGroup,
+  ActivityFeedRow,
+  ActivityFeedSkeleton,
+  SectionHeader,
+} from "@obsidion/web-ds"
 
 const meta = {
   title: "Rows & Lists/ActivityFeedRow",
@@ -159,4 +164,43 @@ export const Grouped: Story = {
 export const Loading: Story = {
   args: { title: "", subtitle: "", amount: "" },
   render: () => <ActivityFeedSkeleton rows={4} />,
+}
+
+/** An asset's activity as one card, the dollar worth under each amount. */
+export const OneCard: Story = {
+  args: { title: "Deposit", subtitle: "Arriving around 16:35", amount: "+0.50 ETH" },
+  render: () => (
+    <ActivityFeedGroup>
+      <ActivityFeedRow
+        title="Deposit"
+        subtitle="Arriving around 16:35"
+        amount="+0.50 ETH"
+        amountTone="muted"
+        amountDetail="$1,712.40"
+        icon="arrow-down-line"
+        tone="in"
+        badge="progress"
+        badgeLabel="In progress"
+        onClick={() => undefined}
+      />
+      <ActivityFeedRow
+        title="Withdraw"
+        subtitle="12 Dec 2026"
+        amount="−0.30 ETH"
+        amountDetail="$1,008.27"
+        icon="arrow-right-up-line"
+        onClick={() => undefined}
+      />
+      <ActivityFeedRow
+        title="Deposit"
+        subtitle="8 Dec 2026"
+        amount="+0.20 ETH"
+        amountTone="in"
+        amountDetail="$668.54"
+        icon="arrow-down-line"
+        tone="in"
+        onClick={() => undefined}
+      />
+    </ActivityFeedGroup>
+  ),
 }

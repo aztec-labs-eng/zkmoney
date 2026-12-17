@@ -25,7 +25,7 @@ const FORWARDED_DOCS = [
   "exit",
   "upgrades",
   "glossary",
-  "download",
+  "desktop-app",
   "desktop",
   "how-it-works",
   "run-an-enclave",
@@ -129,8 +129,8 @@ describe("page views", () => {
     },
     {
       name: "the page the root redirects to as the first one",
-      views: [["/"], ["/docs/download"]],
-      pings: [["docs_page_viewed", { doc: "download" }]],
+      views: [["/"], ["/docs/desktop"]],
+      pings: [["docs_page_viewed", { doc: "desktop" }]],
     },
     {
       name: "no view for a move within one page",

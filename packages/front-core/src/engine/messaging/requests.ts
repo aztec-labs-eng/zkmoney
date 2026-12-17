@@ -126,8 +126,8 @@ export interface Requests {
   /** With `w`, it joins that transaction. */
   markPaidOutside(id: string, w?: Write): Promise<{ applied: boolean }>
   /**
-   * An outgoing request's payer said they paid with pay method `method`: recorded once. A plain
-   * request reads paid at once; a split share waits for its requester to confirm.
+   * An outgoing request's payer said they paid with pay method `method`: recorded once. It reads
+   * paid only once its requester confirms it.
    */
   claimPaidAnotherWay(id: string, method: number, at: number): Promise<{ applied: boolean }>
   /** A split share's payer was shown `sipaAddress`: a deposit there pays the share. */
@@ -213,8 +213,7 @@ export type RequestEvent =
  * a request that reads pending moves: a declined or cancelled one stays so. Only an outgoing request
  * is reminded. Only an outgoing request the feed lists is marked paid another way or claimed so,
  * once: a Receive code minted without an amount is kept out of it, so nobody would see the claim.
- * A claim marks a plain request paid, since its requester checks their own bank or app; a split
- * share only records it until its requester confirms, because its paid state reaches every payer.
+ * A claim is only recorded until its requester confirms it, on a plain request as on a split share.
  * Only an outgoing split share is given the deposit address its payer was shown. A declined incoming
  * request keeps only what dedupes its re-delivery.
  */
