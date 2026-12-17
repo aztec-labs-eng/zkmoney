@@ -39,6 +39,8 @@ export function mountSavings(root: HTMLElement, reduceMotion: boolean) {
     !result
   )
     return
+  // Without JavaScript the example stays fixed. The mounted control is the live one.
+  input.readOnly = false
   const bars = Array.from(chart.children) as HTMLElement[]
   const animate = !reduceMotion && "IntersectionObserver" in window
   const years = YEARS

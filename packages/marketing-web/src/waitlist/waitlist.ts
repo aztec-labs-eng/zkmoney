@@ -39,15 +39,17 @@ export function mountWaitlist({ root, submit, recall, remember }: WaitlistOption
   const interestsError = interests ? find('[data-error="interests"]') : undefined
   const failed = find('[data-error="form"]')
   const followUps = interests
-    ? Array.from(interests.querySelectorAll<HTMLElement>("[data-interest-option]")).map((option) => {
-        const value = option.dataset.interestOption!
-        const box = option.querySelector<HTMLInputElement>('input[type="checkbox"]')!
-        const follow = option.querySelector<HTMLElement>("[data-follow]")!
-        const radio = follow.querySelector<HTMLInputElement>('input[type="radio"]')
-        const select = follow.querySelector<HTMLSelectElement>("select")
-        const error = follow.querySelector<HTMLElement>("[data-error]")
-        return { value, box, follow, radio, select, error }
-      })
+    ? Array.from(interests.querySelectorAll<HTMLElement>("[data-interest-option]")).map(
+        (option) => {
+          const value = option.dataset.interestOption!
+          const box = option.querySelector<HTMLInputElement>('input[type="checkbox"]')!
+          const follow = option.querySelector<HTMLElement>("[data-follow]")!
+          const radio = follow.querySelector<HTMLInputElement>('input[type="radio"]')
+          const select = follow.querySelector<HTMLSelectElement>("select")
+          const error = follow.querySelector<HTMLElement>("[data-error]")
+          return { value, box, follow, radio, select, error }
+        },
+      )
     : []
   const joined = find("[data-joined]")
   const heading = find("[data-joined-title]")
@@ -104,6 +106,12 @@ export function mountWaitlist({ root, submit, recall, remember }: WaitlistOption
     }
   }
   if (interests) {
+    // Native radio grouping gives one answer per question without adding form names that a
+    // no-JavaScript submit would put in the URL.
+    for (const item of followUps) {
+      for (const radio of item.follow.querySelectorAll<HTMLInputElement>('input[type="radio"]'))
+        radio.name = `follow-${item.value}`
+    }
     interests.addEventListener("change", () => {
       syncFollowUps()
       if (interests.getAttribute("aria-invalid") === "true") markInterests(interestsProblem())
@@ -123,8 +131,8 @@ export function mountWaitlist({ root, submit, recall, remember }: WaitlistOption
       const missing = item.select
         ? !item.select.value
         : item.radio
-          ? !item.follow.querySelector('input[type="radio"]:checked')
-          : false
+        ? !item.follow.querySelector('input[type="radio"]:checked')
+        : false
       if (item.error) item.error.textContent = missing ? copy.general.follow.pick : ""
       if (missing && !first) first = item
     }
@@ -179,17 +187,18 @@ export function mountWaitlist({ root, submit, recall, remember }: WaitlistOption
     }
     const address = email.value.trim()
     const picked = interests
-      ? Array.from(interests.querySelectorAll<HTMLInputElement>('input[type="checkbox"]:checked'), (
-          box,
-        ) => box.value)
+      ? Array.from(
+          interests.querySelectorAll<HTMLInputElement>('input[type="checkbox"]:checked'),
+          (box) => box.value,
+        )
       : []
     const answers = interests
       ? Object.fromEntries(
           followUps.flatMap((item) => {
             if (!item.box.checked) return []
-            const value = item.select?.value || item.follow.querySelector<HTMLInputElement>(
-              'input[type="radio"]:checked',
-            )?.value
+            const value =
+              item.select?.value ||
+              item.follow.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.value
             return value ? [[item.value, value]] : []
           }),
         )
@@ -198,8 +207,8 @@ export function mountWaitlist({ root, submit, recall, remember }: WaitlistOption
       list === "card"
         ? { list, email: address, region: region!.value }
         : list === "general"
-          ? { list, email: address, interests: picked, answers }
-          : { list, email: address }
+        ? { list, email: address, interests: picked, answers }
+        : { list, email: address }
     sending = true
     try {
       await submit(signup)

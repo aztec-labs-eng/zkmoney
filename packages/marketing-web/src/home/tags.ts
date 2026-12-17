@@ -1,3 +1,4 @@
+import { movementHold } from "./movementHold"
 /** Plays the chat on a loop while it is on screen: typing dots, the messages, the request, a tap on
  * its button, the reply and the receipt, then it clears and starts again. Hover or keyboard focus
  * pauses it, and using the Pay button stops it for good. Without the script, or with reduced
@@ -144,12 +145,8 @@ export function mountTags(root: HTMLElement, reduceMotion: boolean) {
   }
   control.addEventListener("click", stop)
 
-  chat.addEventListener("pointerenter", () => {
-    hovered = true
-    syncPaused()
-  })
-  chat.addEventListener("pointerleave", () => {
-    hovered = false
+  movementHold(chat, (held) => {
+    hovered = held
     syncPaused()
   })
   chat.addEventListener("focusin", () => {

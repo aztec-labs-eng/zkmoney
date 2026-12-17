@@ -1,3 +1,4 @@
+import { movementHold } from "./movementHold"
 import { mountTabs } from "./tabs"
 
 const ACTIVATE_KEYS = [
@@ -96,6 +97,12 @@ export function mountAutoTabs({
     autoAdvancing = false
   }
 
+  const select = (index: number) => {
+    autoAdvancing = true
+    tabs[index].click()
+    autoAdvancing = false
+  }
+
   const stop = () => {
     auto = false
     clearTimers()
@@ -121,7 +128,12 @@ export function mountAutoTabs({
       const restart = wasAway
       wasAway = false
       running = true
-      activate(restart ? 0 : current)
+      // Auto-tab state and mountTabs' selection can drift after a restart. Select the restart tab
+      // through the same click path that auto-advance uses so the panels and state stay together.
+      if (restart) {
+        if (current !== 0) select(0)
+        else activate(0)
+      } else activate(current)
     } else if (!on && running) {
       running = false
       clearTimers()
@@ -153,39 +165,10 @@ export function mountAutoTabs({
 
   // A section can scroll under a still pointer. Only an actual pointer move over it pauses the
   // autoplay; entering it by scrolling does not.
-  let pointerInside = false
-  let lastPointer = { x: -1, y: -1 }
-  root.addEventListener("pointermove", (event) => {
-    if (event.pointerType === "touch") return
-    pointerInside = true
-    if (event.clientX === lastPointer.x && event.clientY === lastPointer.y) return
-    lastPointer = { x: event.clientX, y: event.clientY }
-    pointerHeld = true
+  movementHold(root, (held) => {
+    pointerHeld = held
     sync()
   })
-  root.addEventListener("pointerleave", () => {
-    pointerInside = false
-    pointerHeld = false
-    sync()
-  })
-  // Scrolling under a still pointer does not re-arm the pause. The next real move outside the
-  // section records where the pointer went.
-  document.addEventListener(
-    "pointermove",
-    (event) => {
-      if (pointerInside || event.pointerType === "touch") return
-      const box = root.getBoundingClientRect()
-      if (
-        event.clientX >= box.left &&
-        event.clientX <= box.right &&
-        event.clientY >= box.top &&
-        event.clientY <= box.bottom
-      )
-        return
-      lastPointer = { x: event.clientX, y: event.clientY }
-    },
-    { passive: true },
-  )
   root.addEventListener("focusin", () => {
     focusHeld = true
     sync()

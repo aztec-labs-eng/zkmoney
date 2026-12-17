@@ -19,9 +19,11 @@ describe("savings", () => {
     vi.stubGlobal("requestAnimationFrame", () => 0)
     const document = window.document
     const section = document.querySelector<HTMLElement>("#savings")!
-    mountSavings(section, true)
     const input = section.querySelector<HTMLInputElement>("[data-savings-monthly]")!
     const total = section.querySelector<HTMLElement>("[data-savings-total]")!
+    expect(input.readOnly).toBe(true)
+    mountSavings(section, true)
+    expect(input.readOnly).toBe(false)
 
     expect(section.querySelector("[data-savings-years]")).toBeNull()
     expect(section.querySelector(".savings__year")).toBeNull()

@@ -40,6 +40,13 @@ function setMenu(open: boolean) {
   nav.classList.toggle("nav--open", open)
   document.documentElement.classList.toggle("menu-open", open)
   for (const t of toggles) t.setAttribute("aria-expanded", String(open))
+  const page = Array.from(document.body.children).filter(
+    (el): el is HTMLElement =>
+      el instanceof HTMLElement && el !== nav && el !== topbar && !el.contains(menu),
+  )
+  for (const el of page) el.inert = open
+  // The compact bar is a copy of the nav, so it stays out of the menu's way as well.
+  topbar.inert = open || !topbarOn
   if (open) close?.focus()
   else lastToggle?.focus()
 }
@@ -53,6 +60,20 @@ close?.addEventListener("click", () => setMenu(false))
 menu?.querySelectorAll("a").forEach((a) => a.addEventListener("click", () => setMenu(false)))
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") setMenu(false)
+  if (e.key !== "Tab" || !menu || menu.hidden) return
+  const focusable = [
+    close,
+    ...Array.from(menu.querySelectorAll<HTMLElement>("a[href], button")),
+  ].filter((el): el is HTMLElement => Boolean(el))
+  const first = focusable[0]
+  const last = focusable[focusable.length - 1]
+  if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault()
+    last.focus()
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault()
+    first.focus()
+  }
 })
 window.matchMedia("(min-width: 900px)").addEventListener("change", (e) => {
   if (e.matches) setMenu(false)

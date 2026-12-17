@@ -52,7 +52,7 @@
 .topbar {
   position: fixed;
   inset: 0 0 auto;
-  z-index: 50;
+  z-index: 40;
   background: rgb(255 255 255 / 0.92);
   box-shadow: 0 1px 0 rgb(29 30 33 / 0.06);
   backdrop-filter: saturate(1.6) blur(18px);
@@ -287,6 +287,10 @@
 .menu-open,
 .menu-open body {
   overflow: hidden;
+}
+
+.menu-open .topbar {
+  visibility: hidden;
 }
 
 @media (min-width: 900px) {

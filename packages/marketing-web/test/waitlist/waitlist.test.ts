@@ -236,16 +236,24 @@ describe("the form", () => {
     await page.send()
     expect(page.joined()).toBe(false)
     expect(page.error("interests")).not.toBe("")
-    const box = page.document.querySelector<HTMLInputElement>('[data-interests] input')!
+    const box = page.document.querySelector<HTMLInputElement>("[data-interests] input")!
     box.checked = true
     box.dispatchEvent(new page.document.defaultView!.Event("change", { bubbles: true }))
     expect(page.error("interests")).toBe("")
     page.follow("app")
     await page.send()
     expect(page.signups).toEqual([
-      { list: "general", email: "maria@example.com", interests: ["app"], answers: { app: "iphone" } },
+      {
+        list: "general",
+        email: "maria@example.com",
+        interests: ["app"],
+        answers: { app: "iphone" },
+      },
     ])
     expect(page.joined()).toBe(true)
+    expect(
+      page.document.querySelectorAll('[data-interest-option="app"] input[name="follow-app"]'),
+    ).toHaveLength(2)
   })
 
   it("asks only the selected interests' follow-up questions", async () => {
@@ -268,6 +276,11 @@ describe("the form", () => {
     }
 
     page.follow("app")
+    const phone = page.document.querySelector<HTMLInputElement>(
+      '[data-interest-option="app"] input[value="android"]',
+    )!
+    phone.checked = true
+    phone.dispatchEvent(new page.document.defaultView!.Event("change", { bubbles: true }))
     page.follow("card")
     page.follow("beta")
     await page.send()
@@ -276,7 +289,7 @@ describe("the form", () => {
         list: "general",
         email: "maria@example.com",
         interests: ["app", "card", "beta"],
-        answers: { app: "iphone", card: "europe-central-asia", beta: "wallet" },
+        answers: { app: "android", card: "europe-central-asia", beta: "wallet" },
       },
     ])
     expect(page.joined()).toBe(true)

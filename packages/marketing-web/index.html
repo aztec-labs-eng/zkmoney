@@ -387,7 +387,7 @@
                   <label class="savings__label" for="savings-monthly">{{savings.monthlyLabel}}<span class="sr-only"> {{savings.monthlyUnit}}</span></label>
                   <div class="savings__field" data-savings-field>
                     <span class="savings__currency" aria-hidden="true">{{savings.currency}}</span>
-                    <input class="savings__input" id="savings-monthly" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="5" autocomplete="off" value="{{savings.monthly}}" aria-describedby="savings-per-month" data-savings-monthly />
+                    <input class="savings__input" id="savings-monthly" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="5" autocomplete="off" value="{{savings.monthly}}" aria-describedby="savings-per-month" data-savings-monthly readonly />
                     <span class="savings__unit" id="savings-per-month">{{savings.perMonth}}</span>
                   </div>
                 </div>

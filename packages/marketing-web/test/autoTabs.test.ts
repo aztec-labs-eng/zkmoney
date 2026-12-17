@@ -123,6 +123,20 @@ describe("mountAutoTabs", () => {
     expect(page.selected()).toBe(0)
   })
 
+  it("keeps autoplay moving after leaving and returning", () => {
+    observer.fire(true)
+    vi.advanceTimersByTime(1000)
+    expect(page.selected()).toBe(1)
+    observer.fire(false)
+    observer.fire(true)
+    expect(page.selected()).toBe(0)
+
+    vi.advanceTimersByTime(1000)
+    expect(page.selected()).toBe(1)
+    vi.advanceTimersByTime(2000)
+    expect(page.selected()).toBe(2)
+  })
+
   it("stops for good after a manual pick", () => {
     observer.fire(true)
     page.tabs[2].querySelector("h3")!.click()

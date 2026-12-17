@@ -1,3 +1,4 @@
+import { movementHold } from "./movementHold"
 import { INDIGO, easeInOut, makeFx, type Fx } from "./overview"
 
 type View = "you" | "chain"
@@ -201,7 +202,9 @@ export function mountPrivacy(root: HTMLElement, reduceMotion: boolean) {
 
   if (!reduceMotion) track.classList.add("privacy__switch--live")
   moveThumb()
-  requestAnimationFrame(() => requestAnimationFrame(() => track.classList.add("privacy__switch--ready")))
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => track.classList.add("privacy__switch--ready")),
+  )
   document.fonts?.ready.then(moveThumb)
   new ResizeObserver(moveThumb).observe(track)
 
@@ -253,12 +256,8 @@ export function mountPrivacy(root: HTMLElement, reduceMotion: boolean) {
     focused = false
     schedule()
   })
-  demo.addEventListener("pointerenter", () => {
-    hovered = true
-    schedule()
-  })
-  demo.addEventListener("pointerleave", () => {
-    hovered = false
+  movementHold(demo, (held) => {
+    hovered = held
     schedule()
   })
 

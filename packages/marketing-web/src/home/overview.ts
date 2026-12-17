@@ -1,3 +1,5 @@
+import { movementHold } from "./movementHold"
+
 export const INDIGO = "#5762ea"
 
 const GLYPHS = "0123456789abcdef••"
@@ -278,6 +280,7 @@ export function mountOverview(root: HTMLElement, reduceMotion: boolean) {
   let phaseT = 0
   let clock = 0
   let raf = 0
+  let phaseTimers: number[] = []
   let last = 0
   let onScreen = false
   let wasAway = false
@@ -325,8 +328,10 @@ export function mountOverview(root: HTMLElement, reduceMotion: boolean) {
     typeTo(out ? overview.titleAlt : overview.titleA)
     for (const svg of svgs) {
       svg.classList.add("is-fading")
-      window.setTimeout(() => svg.classList.toggle("is-flipped", out), 300)
-      window.setTimeout(() => svg.classList.remove("is-fading"), 1000)
+      phaseTimers.push(
+        window.setTimeout(() => svg.classList.toggle("is-flipped", out), 300),
+        window.setTimeout(() => svg.classList.remove("is-fading"), 1000),
+      )
     }
     flow.classList.toggle("overview__flow--out", out)
   }
@@ -408,6 +413,9 @@ export function mountOverview(root: HTMLElement, reduceMotion: boolean) {
       clock = 0
       flows = []
       out = false
+      phaseTimers.forEach((timer) => window.clearTimeout(timer))
+      phaseTimers = []
+      for (const svg of svgs) svg.classList.remove("is-flipped", "is-fading")
       flow.classList.remove("overview__flow--out")
       plan(true)
       typeTo(overview.titleA)
@@ -421,12 +429,10 @@ export function mountOverview(root: HTMLElement, reduceMotion: boolean) {
     }
   }
 
-  const hold = (next: boolean) => {
-    hovered = next
+  movementHold(root, (held) => {
+    hovered = held
     sync()
-  }
-  root.addEventListener("pointerenter", () => hold(true))
-  root.addEventListener("pointerleave", () => hold(false))
+  })
   root.addEventListener("focusin", () => {
     focused = true
     sync()

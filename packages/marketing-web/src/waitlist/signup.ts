@@ -8,7 +8,7 @@ export type Signup =
       email: string
       interests: string[]
       /** Answers to the optional follow-up questions, keyed by interest. */
-      answers?: { phone?: string; region?: string; crypto?: string }
+      answers?: { app?: string; card?: string; beta?: string }
     }
   | { list: "app" | "beta"; email: string }
   | { list: "card"; email: string; region: string }

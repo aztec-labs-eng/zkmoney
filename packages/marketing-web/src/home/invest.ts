@@ -1,3 +1,4 @@
+import { movementHold } from "./movementHold"
 import { invest } from "./invest.copy"
 
 const LOOP = 6600
@@ -89,12 +90,8 @@ export function mountInvest(root: HTMLElement, reduceMotion: boolean) {
     }
   }
 
-  stage.addEventListener("pointerenter", () => {
-    hovered = true
-    sync()
-  })
-  stage.addEventListener("pointerleave", () => {
-    hovered = false
+  movementHold(stage, (held) => {
+    hovered = held
     sync()
   })
   root.addEventListener("focusin", () => {
