@@ -40,7 +40,7 @@ export const components = {
   ChecklistRow: { web: "ChecklistRow" },
   Chip: { native: "Chip", note: "the web wallet's .ww-activity__chip" },
   ChipRow: { native: "ChipRow", note: "the web wallet's .ww-chip-row" },
-  ChoiceCard: { web: "ChoiceCard" },
+  ChoiceCard: { web: "ChoiceCard", native: "ChoiceCard" },
   CoinIcon: { native: "CoinIcon", note: "the web wallet's ui/parts CoinIcon" },
   ComingSoonPill: { web: "ComingSoonPill" },
   ConfirmationSheetHeader: { web: "ConfirmationSheetHeader" },

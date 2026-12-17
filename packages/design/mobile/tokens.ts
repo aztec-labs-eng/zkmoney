@@ -242,8 +242,10 @@ export const size = {
   rowButton: 32,
   /** A dot that marks something new, or the inner dot of a selected radio circle. */
   dot: 6,
-  /** A radio circle's outer diameter, such as the withdrawal speed cards'. */
+  /** A radio circle's outer diameter, such as a ChoiceCard's. */
   radio: 18,
+  /** The rim of a ChoiceCard and of its radio. */
+  choiceRim: 1.5,
   /** The arms of the corners a scanned code lines up in. */
   viewfinderCorner: 32,
 } as const
