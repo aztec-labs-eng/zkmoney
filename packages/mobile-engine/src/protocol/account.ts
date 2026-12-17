@@ -79,14 +79,19 @@ export interface AccountPasskey {
   credentialId: string
   /** A backup passkey the web wallet added. Absent for the passkey the account signed up with. */
   backup?: true
+  /**
+   * The manager the passkey is saved in, by the name it goes by, such as 1Password or a YubiKey
+   * model. Absent where no record of the passkey's creation names one.
+   */
+  manager?: string
 }
 
 /** The account a sign-in opened, and its passkeys, so the phone can offer each at the next log-in. */
 export interface EnteredAccount extends SignedInAccount {
   /**
    * Every passkey the account lists on Ethereum, by id, without a phone key, which never logs in.
-   * Absent when the page couldn't read them in time or found none, and then the phone keeps the
-   * ones it knew.
+   * A sign-up's names the one passkey it made. Absent when the page couldn't read them in time or
+   * found none, and then the phone keeps the ones it knew.
    */
   passkeys?: readonly AccountPasskey[]
 }

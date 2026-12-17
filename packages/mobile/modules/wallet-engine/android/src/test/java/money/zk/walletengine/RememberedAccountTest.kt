@@ -75,6 +75,26 @@ class RememberedAccountTest {
   }
 
   @Test
+  fun `a sign-in keeps each passkey's manager, and one the phone knew`() {
+    val named =
+      """{"ok":true,"value":{"address":"0x1","tag":"bob","passkeys":""" +
+        """[{"credentialId":"b1","manager":"Apple Passwords"},{"credentialId":"b2","backup":true}]}}"""
+    val signedUp = listOf(RememberedAccount("bob", "b1", passkeys = listOf(RememberedPasskey("b1", manager = "1Password"))))
+    // The record names the backup's manager only, so the sign-up passkey keeps the one the phone knew.
+    assertEquals(
+      listOf(RememberedPasskey("b1", manager = "Apple Passwords"), RememberedPasskey("b2", backup = true)),
+      RememberedAccount.after(named, "b2", signedUp).first().passkeys,
+    )
+    val unnamed =
+      """{"ok":true,"value":{"address":"0x1","tag":"bob","passkeys":""" +
+        """[{"credentialId":"b1"},{"credentialId":"b2","backup":true,"manager":""}]}}"""
+    assertEquals(
+      listOf(RememberedPasskey("b1", manager = "1Password"), RememberedPasskey("b2", backup = true)),
+      RememberedAccount.after(unnamed, "b2", signedUp).first().passkeys,
+    )
+  }
+
+  @Test
   fun `removing an account keeps the others`() {
     assertEquals(listOf(bob), RememberedAccount.removing("a1", listOf(bob, ada)))
     assertEquals(listOf(ada), RememberedAccount.removing("b2", listOf(bob, ada)))
@@ -91,12 +111,17 @@ class RememberedAccountTest {
     assertEquals(setOf("tag", "credentialId"), items.getJSONObject(1).keys().asSequence().toSet())
     assertEquals(listOf(registering, ada), RememberedAccount.parse(json, null))
     val withBackup =
-      RememberedAccount("cat", "c1", passkeys = listOf(RememberedPasskey("c1"), RememberedPasskey("c2", true)))
+      RememberedAccount(
+        "cat",
+        "c1",
+        passkeys = listOf(RememberedPasskey("c1"), RememberedPasskey("c2", true, "1Password")),
+      )
     val kept = RememberedAccount.json(listOf(withBackup))
     val passkeys = JSONArray(kept).getJSONObject(0).getJSONArray("passkeys")
     assertEquals(setOf("credentialId"), passkeys.getJSONObject(0).keys().asSequence().toSet())
     assertEquals("c2", passkeys.getJSONObject(1).get("credentialId"))
     assertEquals(true, passkeys.getJSONObject(1).get("backup"))
+    assertEquals("1Password", passkeys.getJSONObject(1).get("manager"))
     assertEquals(listOf(withBackup), RememberedAccount.parse(kept, null))
     assertEquals(listOf(ada), RememberedAccount.parse("""[{"tag":"ada","credentialId":"a1"},{},1]""", null))
     for (list in listOf("", "{}", "not json")) {

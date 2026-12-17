@@ -229,7 +229,6 @@ export async function bootWallet(
       find: accounts.find,
       reopen: accounts.reopen,
       drawTag: accounts.drawTag,
-      passkeysOf: accounts.passkeysOf,
       created: accounts.created,
       stop: () => (stopped ??= wallet.pxe.stop().finally(() => saved.close())),
     }

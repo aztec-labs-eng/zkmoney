@@ -6,14 +6,26 @@ import org.json.JSONObject
 
 /**
  * A passkey of a remembered account, by its id as base64url. `backup` for one the web wallet added,
- * not the passkey the account signed up with.
+ * not the passkey the account signed up with. `manager` names the passkey manager it is saved in,
+ * where the page knew it.
  */
-internal data class RememberedPasskey(val credentialId: String, val backup: Boolean = false) {
-  /** As the app reads it: `{ credentialId, backup? }`. */
+internal data class RememberedPasskey(
+  val credentialId: String,
+  val backup: Boolean = false,
+  val manager: String? = null,
+) {
+  /** As the app reads it: `{ credentialId, backup?, manager? }`. */
   fun json(): JSONObject {
     val fields = JSONObject().put("credentialId", credentialId)
-    return if (backup) fields.put("backup", true) else fields
+    if (backup) fields.put("backup", true)
+    if (manager != null) fields.put("manager", manager)
+    return fields
   }
+
+  /** This passkey, with the manager `known` names for it when it names none itself. */
+  fun knownFrom(known: List<RememberedPasskey>): RememberedPasskey =
+    if (manager != null) this
+    else copy(manager = known.firstOrNull { it.credentialId == credentialId }?.manager)
 
   companion object {
     /** The passkeys `listed` names, empty for anything but a list of them. */
@@ -22,8 +34,9 @@ internal data class RememberedPasskey(val credentialId: String, val backup: Bool
       return (0 until items.length()).mapNotNull { index ->
         val fields = items.optJSONObject(index)
         val credentialId = fields?.opt("credentialId") as? String
+        val manager = (fields?.opt("manager") as? String)?.takeIf { it.isNotEmpty() }
         if (credentialId.isNullOrEmpty()) null
-        else RememberedPasskey(credentialId, fields.opt("backup") == true)
+        else RememberedPasskey(credentialId, fields.opt("backup") == true, manager)
       }
     }
   }
@@ -60,7 +73,8 @@ internal data class RememberedAccount(
     /**
      * The accounts the phone remembers once the page answered a sign-in or a sign-up by
      * `credentialId` with `reply`, an `EngineReply`: the account it opened first, as the last
-     * used, with the passkeys the reply names, else the ones the phone knew. A sign-up's account
+     * used, with the passkeys the reply names, else the ones the phone knew. A passkey the reply
+     * names without a manager keeps the one the phone knew for it. A sign-up's account
      * registers its @tag later. A sign-in the page refused leaves `remembered`. An account with no
      * tag leaves none: the phone never offers an account first that isn't the last that signed in.
      */
@@ -76,12 +90,13 @@ internal data class RememberedAccount(
       val tag = value?.opt("tag") as? String
       if (tag.isNullOrEmpty()) return emptyList()
       val before = remembered.firstOrNull { it.tag == tag }
-      val named = RememberedPasskey.parse(value?.opt("passkeys"))
+      val known = before?.passkeys.orEmpty()
+      val named = RememberedPasskey.parse(value?.opt("passkeys")).map { it.knownFrom(known) }
       val opened = RememberedAccount(
         tag,
         credentialId,
         signingUp || before?.registering == true,
-        named.ifEmpty { before?.passkeys.orEmpty() },
+        named.ifEmpty { known },
       )
       return listOf(opened) + remembered.filter { it.tag != tag && it.credentialId != credentialId }
     }
