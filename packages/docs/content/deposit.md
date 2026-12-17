@@ -28,16 +28,8 @@ not offer **Deposit from another chain**. Users claiming a tag cannot choose it 
      sheet while that transfer is in flight.
 3. Wait up to a few minutes for an [Oxide relayer](/docs/glossary#oxide-relayer) to move the funds
 
-   into the shared pool and for Ethereum's message to settle on
-   [the Aztec Network](/docs/glossary#aztec-network).
-
-### How it works
-
-The user's device computes each deposit address locally, without asking a server. USDC swaps to DAI
-through Maker's LitePSM, and USDT swaps to DAI through Curve. Across bridges USDC and USDT from
-another chain directly to a fresh deposit address on Ethereum. Across swaps other supported tokens
-to USDC on the way. The same deposit fees and limits apply once the funds reach that address.
-Deposits appear in **Activity** right away and become spendable once settled.
+   into the shared pool and for Ethereum's message to settle on  
+    [the Aztec Network](/docs/glossary#aztec-network).
 
 ## Costs and limits
 
@@ -48,6 +40,36 @@ and USDT deposits also reflect the Maker LitePSM or Curve swap rate to DAI.
 Each deposit must be at least $1 and below $5,000, within the shared daily deposit limit. See
 [Limits](/docs/limits). Send only USDC, USDT or DAI to the deposit address, and only on Ethereum.
 Anything else sent there may not be recoverable.
+
+## How it works
+
+1. **Your wallet derives the address**
+
+Nothing is requested from a server, you derive a secret from your passkey, salt and Aztec Address (a
+commitment). The Ethereum Address is the CREATE2 address of the deposit factory for that commitment,
+a separate commitment for recovery, and this deployments token forwarding table.
+[zk.Money](http://zk.Money) calls these deposit addresses SIPAs, (Segregated Incoming Payment
+Address)
+
+2. **The wallet broadcasts it**
+
+The wallet broadcasts this commitment onto the Aztec Network. This delivers a private SIPA event to
+the user, and broadcasts an L1 operation for the relayers to fulfil. Deploy the address is there is
+no code, then sweep to the portal.
+
+3. **The address is Funded**
+
+DAI, USDC or USDT is sent to the address.
+
+4. **A relayer sweeps**
+
+Any Oxide relayer can run the published operation. USDC and USDT are swapped to DAI and the funds
+enter the portal.
+
+5. **Wallet claims the deposit**
+
+The portal sends an L1->L2 mesage. This is the secret commitment. The wallet proves knowledge of the
+ingredients used to make the deposit and claims the funds.
 
 ## Troubleshooting failed deposits
 
