@@ -45,21 +45,19 @@ describe("verifyAttestation", () => {
 })
 
 describe("verifyAssertion", () => {
-  it("binds the client data hash and returns the assertion's counter", async () => {
-    const { attestation, keyId } = await generateAttestation(challenge)
-    const { publicKey } = verifyAttestation(attestation, keyId, challenge, opts)
-    const signed = sha256("op-a")
-    const assertion = await generateAssertion(signed, 7)
+  it.each([
+    ["low-s", false, 7],
+    ["high-s", true, 5],
+  ])(
+    "binds the client data hash of a %s signature and returns its counter",
+    async (_, highS, counter) => {
+      const { attestation, keyId } = await generateAttestation(challenge)
+      const { publicKey } = verifyAttestation(attestation, keyId, challenge, opts)
+      const signed = sha256("op-a")
+      const assertion = await generateAssertion(signed, counter, highS)
 
-    expect(verifyAssertion(assertion, publicKey, signed, opts)).toBe(7)
-    expect(() => verifyAssertion(assertion, publicKey, sha256("op-b"), opts)).toThrow(/signature/)
-  })
-  it("accepts a high-s signature", async () => {
-    const { attestation, keyId } = await generateAttestation(challenge)
-    const { publicKey } = verifyAttestation(attestation, keyId, challenge, opts)
-    const signed = sha256("op-a")
-    const assertion = await generateAssertion(signed, 5, true)
-
-    expect(verifyAssertion(assertion, publicKey, signed, opts)).toBe(5)
-  })
+      expect(verifyAssertion(assertion, publicKey, signed, opts)).toBe(counter)
+      expect(() => verifyAssertion(assertion, publicKey, sha256("op-b"), opts)).toThrow(/signature/)
+    },
+  )
 })
