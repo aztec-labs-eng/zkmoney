@@ -367,8 +367,10 @@ export interface Feed {
   /** The upgrade's deposit addresses are read, so `arriving` counts none of them. */
   upgradesLoaded: boolean
   /**
-   * The Savings account's rows, direction as Savings sees it. Not hydrated on a device with no
-   * moves until the replay ran, so history never shows empty while it rebuilds.
+   * The Savings account's rows, direction as Savings sees it. Hydrated as the feed is: once the
+   * burns are read and no chain scan is rebuilding history, so a finished move never shows as
+   * moving first. On a device with no moves, not until the replay ran either, so history never
+   * shows empty while it rebuilds.
    */
   savings: { items: MoveItem[]; hydrated: boolean }
   /** The exports' records; the view adds the Main token's metadata once it is read. */
@@ -1132,6 +1134,11 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
 
   const burns = new Map(withdrawals.map((record) => [record.localId, record] as const))
   const movesRead = sources.moves.loaded && !sources.moves.failed
+  // What a move's row reads beside its record: its burn, and history no chain scan is rebuilding.
+  const movesSettled =
+    movesRead &&
+    sources.withdrawals.hydrated &&
+    (ctx.activating === true || !sources.catchingUp)
   return {
     items,
     bridge,
@@ -1148,11 +1155,9 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       sources.deposits.loaded &&
       !sources.deposits.failed &&
       sources.upgrades.loaded &&
-      sources.withdrawals.hydrated &&
       sources.bridgeIns.hydrated &&
-      movesRead &&
-      (ctx.contacts.hydrated || ctx.contacts.failed) &&
-      (ctx.activating === true || !sources.catchingUp),
+      movesSettled &&
+      (ctx.contacts.hydrated || ctx.contacts.failed),
     requestsUnavailable: ctx.contacts.failed,
     oldVersionWithdrawalsUnread: sources.oldVersionWithdrawalsUnread === true,
     // The store, not the feed: the feed hides a deposit behind the burn that paid it.
@@ -1176,7 +1181,8 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       items: holdingMoves.items
         .map((item) => ({ ...item, direction: item.move.direction }))
         .sort((a, b) => b.ts - a.ts),
-      hydrated: movesRead && (moves.length > 0 || sources.movesReplayed || ctx.activating === true),
+      hydrated:
+        movesSettled && (moves.length > 0 || sources.movesReplayed || ctx.activating === true),
     },
     csv: {
       transactions: rows,
