@@ -4,7 +4,7 @@ import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Pace } from "@obsidion/core/cadence"
 import type { Network } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import { loadOxideManifestTuple } from "@obsidion/core/oxide"
 import type { BackupKeyCreation, OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -504,7 +504,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         other.address.toString(),
       )
       // A sign-in without the saved sets still finds every account L1 lists.
-      const saved = await ctx.page.database.getMany(held.map(savedKeySetKey)).catch(() => [])
+      const saved =
+        (await bestEffort("unknown", ctx.page.database.getMany(held.map(savedKeySetKey)))) ?? []
       const found = await signIn(
         {
           ...(await signInChain(tuple, held)),
