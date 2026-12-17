@@ -268,6 +268,7 @@ export {
 } from "./components/FeatureCard"
 export { ComingSoonCard, type ComingSoonCardProps } from "./components/ComingSoonCard"
 export { MarkStack, type StackMark } from "./components/MarkStack"
+export { AztecMark } from "./components/AztecMark"
 export { EmptyState, type EmptyStateProps } from "./components/EmptyState"
 export { StatusMessage, type StatusMessageProps } from "./components/StatusMessage"
 export {

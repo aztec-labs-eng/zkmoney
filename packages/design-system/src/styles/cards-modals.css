@@ -3232,6 +3232,10 @@
   background: var(--surface-faint);
   text-align: center;
 }
+.zkm-coming-soon-card--plain {
+  border: none;
+  background: none;
+}
 .zkm-coming-soon-card__icon {
   display: flex;
   align-items: center;
@@ -3261,12 +3265,15 @@
 }
 
 /* ---- MarkStack ---- */
-/* 64px slots, each 50px right of the last. A coming mark is a 58px dashed disc in its slot. */
+/* 64px slots on --surface-faint, each 50px right of the last, so a 3px ring parts each mark from
+   the one under it. A mark is a 58px disc in its slot: a held one's art, or a dashed one. */
 .zkm-mark-stack {
   display: flex;
   align-items: center;
+  isolation: isolate;
 }
 .zkm-mark-stack__mark {
+  position: relative;
   display: flex;
   flex: none;
   align-items: center;
@@ -3274,16 +3281,16 @@
   width: 64px;
   height: 64px;
   border-radius: var(--radius-full);
+  background: var(--surface-faint);
 }
 .zkm-mark-stack__mark + .zkm-mark-stack__mark {
   margin-left: -14px;
 }
-.zkm-mark-stack__mark--held {
-  overflow: hidden;
-}
 .zkm-mark-stack__mark--held > * {
-  width: 100%;
-  height: 100%;
+  width: 58px;
+  height: 58px;
+  border-radius: var(--radius-full);
+  overflow: hidden;
 }
 .zkm-mark-stack__disc {
   display: flex;

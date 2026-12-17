@@ -21,6 +21,8 @@ export interface PrimaryGradientButtonProps {
   /** Looks disabled but still takes the tap, so the form can point at what is missing. */
   isDimmed?: boolean
   onClick?: () => void
+  /** A page to open in a new tab: the button is a link to it, and `onClick` runs as it opens. */
+  href?: string
   className?: string
   style?: CSSProperties
   /** Stable hook for the e2e. Set it on CTAs that drive a flow, so a copy change is not a red suite. */
@@ -54,6 +56,7 @@ export function PrimaryGradientButton({
   isDisabled = false,
   isDimmed = false,
   onClick,
+  href,
   className,
   style,
   testId,
@@ -99,18 +102,33 @@ export function PrimaryGradientButton({
       </Glass>
     )
   }
+  const classes = [
+    "zkm-btn-reset zkm-pressable zkm-hover zkm-primary-btn",
+    buttonStyle === "gradient" ? "zkm-gradient-button" : `zkm-primary-btn--${buttonStyle}`,
+    looksOff ? "zkm-primary-btn--disabled" : "",
+    className,
+  ]
+    .filter(Boolean)
+    .join(" ")
+  if (href && !disabled)
+    return (
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        data-testid={testId}
+        className={classes}
+        onClick={onClick}
+        style={style}
+      >
+        {label}
+      </a>
+    )
   return (
     <button
       type="button"
       data-testid={testId}
-      className={[
-        "zkm-btn-reset zkm-pressable zkm-hover zkm-primary-btn",
-        buttonStyle === "gradient" ? "zkm-gradient-button" : `zkm-primary-btn--${buttonStyle}`,
-        looksOff ? "zkm-primary-btn--disabled" : "",
-        className,
-      ]
-        .filter(Boolean)
-        .join(" ")}
+      className={classes}
       disabled={disabled}
       aria-disabled={isDimmed || undefined}
       onClick={onClick}

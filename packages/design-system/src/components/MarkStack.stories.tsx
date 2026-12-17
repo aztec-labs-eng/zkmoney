@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { ComingSoonCard, MarkStack } from "@obsidion/web-ds"
+import { AztecMark, ComingSoonCard, MarkStack } from "@obsidion/web-ds"
 
 const meta = {
   title: "Cards/MarkStack",
@@ -9,17 +9,13 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-const held = (
-  <span
-    style={{ display: "block", width: 64, height: 64, borderRadius: 32, background: "#627eea" }}
-  />
-)
+const held = <AztecMark />
 
 /** One held mark, two coming ones, then the plus. */
 export const Held: Story = {
   args: {
-    label: "Ether, stocks, commodities and more",
-    marks: [{ art: held }, { icon: "building-line" }, { icon: "gold-bars" }],
+    label: "Aztec, stocks, commodities and more",
+    marks: [{ art: held }, { icon: "buildings" }, { icon: "gold-bars" }],
   },
 }
 
@@ -27,7 +23,7 @@ export const Held: Story = {
 export const NothingHeld: Story = {
   args: {
     label: "Stocks, commodities and more",
-    marks: [{ icon: "building-line" }, { icon: "gold-bars" }],
+    marks: [{ icon: "buildings" }, { icon: "gold-bars" }],
   },
 }
 
@@ -35,7 +31,7 @@ export const NothingHeld: Story = {
 export const Capped: Story = {
   args: {
     label: "More",
-    marks: [{ art: held }, { art: held }, { icon: "building-line" }, { icon: "gold-bars" }],
+    marks: [{ art: held }, { art: held }, { icon: "buildings" }, { icon: "gold-bars" }],
   },
 }
 

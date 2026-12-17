@@ -17,6 +17,8 @@ Put it on the right of its secondary "Keep" in a `zkm-btn-pair` row, two equal c
 
 One gradient button per screen.
 
+`href` makes it a link that opens the page in a new tab, as Investments' "Join waitlist" opens the mailing list. A loading or disabled button stays a button.
+
 `isDimmed` draws the disabled look but keeps the tap, for a form whose Save points at the first
 field still empty instead of doing nothing, as Other ways to pay's.
 

@@ -801,6 +801,10 @@ button.zkm-glass-circle:disabled {
    a row's gradient action, PillButton's brand tone, PaymentBubble's primary, InviteCard's Share, the
    brand top-bar icon, and the wallet's own few. The fill is the whole button: no border, no ring. The
    class is doubled so it outranks a button's own base fill, whichever stylesheet that sits in. */
+/* An `href` button is a link: no underline. */
+a.zkm-primary-btn {
+  text-decoration: none;
+}
 .zkm-gradient-button.zkm-gradient-button {
   --zkm-hover-base: var(--gradient-brand);
   border: none;
