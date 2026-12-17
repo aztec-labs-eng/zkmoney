@@ -59,7 +59,7 @@ internal class PhoneKeyUnavailableException : CodedException(
 
 /**
  * The account's second key, made on this phone: a P-256 key of the Android Keystore that signs as a
- * passkey would, in StrongBox where the phone has one and in its TEE otherwise. Only a strong
+ * passkey would, in StrongBox where the phone has one, else in other secure hardware. Only a strong
  * fingerprint or face approves each use, never the screen lock, and Android makes it unusable when
  * a fingerprint or face is added or all are removed. The account installs it as a backup passkey,
  * with a marked credential id and a random secret that stands in for a passkey's PRF output: the
@@ -290,13 +290,13 @@ internal class PhoneKey(private val context: Context, private val slot: PhoneKey
     return coordinate(point.affineX) + coordinate(point.affineY) to seal
   }
 
-  /** `make`'s key in StrongBox where the phone has one, and in the TEE when StrongBox refuses. */
+  /** `make`'s key in StrongBox where the phone has one, and without StrongBox when it refuses. */
   private fun <T> inStrongBoxOrTee(strongBox: Boolean, make: (inStrongBox: Boolean) -> T): T {
     if (strongBox) {
       try {
         return make(true)
       } catch (e: StrongBoxUnavailableException) {
-        // The phone names StrongBox and has none to give: the TEE keeps the key.
+        // The phone names StrongBox and has none to give: the key is made without it.
       }
     }
     return make(false)
@@ -321,7 +321,10 @@ internal class PhoneKey(private val context: Context, private val slot: PhoneKey
     return this
   }
 
-  /** Whether the key sits in the TEE or StrongBox. */
+  /**
+   * Whether the key sits in secure hardware: the TEE, StrongBox, or a secure level Android can't
+   * name. Before Android 12, `isInsideSecureHardware` answers the same question.
+   */
   private fun secure(info: KeyInfo): Boolean {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
       return info.securityLevel in setOf(
