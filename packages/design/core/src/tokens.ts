@@ -444,6 +444,24 @@ export const tokenGroups = [
         note: "the lift of the tab bar and the menu off the page",
         platforms: ["native"],
       },
+      "surface-dock": {
+        value: "{surface-tile-film}",
+        light: "#ffffff",
+        note: "the search dock's buttons, field, tabs and card over the page",
+        platforms: ["native"],
+      },
+      "shadow-dock": {
+        value: "{shadow-float}",
+        light: "0 8px 24px rgba(0, 0, 0, 0.12)",
+        note: "the lift of the search dock's buttons, field, tabs and card off the page",
+        platforms: ["native"],
+      },
+      "gradient-dock-fade": {
+        value: "linear-gradient(180deg, {surface-page-film}00 0%, {surface-page-film} 55%)",
+        light: "linear-gradient(180deg, {surface-page-film}00 0%, {surface-page-film} 55%)",
+        note: "the page fading into Film's page color under the search dock",
+        platforms: ["native"],
+      },
       "tone-credit-fill": {
         value: "#1e3b2b",
         light: "#d5f0e0",

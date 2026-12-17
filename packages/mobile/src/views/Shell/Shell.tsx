@@ -76,6 +76,7 @@ const TABS: Readonly<Record<BarTab, TabBarItem<BarTab>>> = {
   wallet: { name: "wallet", icon: "wallet", label: copy.nav.wallet },
   savings: { name: "savings", icon: "chart-line-up", label: copy.nav.savings },
 }
+const BAR_ITEMS = BAR_TABS.map((tab) => TABS[tab])
 
 interface Props {
   engine: EngineClient
@@ -92,9 +93,9 @@ interface Props {
   /** The open tab's pages, its own page first and the open page last. */
   pages: readonly [BarTab, ...Page[]]
   onTab(tab: Tab): void
-  /** Opens someone the top bar's search found. */
+  /** Opens someone the search found. */
   onOpen(person: Person): void
-  /** Opens the chat with a saved wallet the top bar's search found. */
+  /** Opens the chat with a saved wallet the search found. */
   onL1Wallet(address: string): void
   /** Opens Send with a tag in its search, for a pasted pay link. */
   onSend(tag: string): void
@@ -190,6 +191,8 @@ export function Shell({
   // A tab's page mounts when the tab first opens.
   const [opened, setOpened] = useState<ReadonlySet<BarTab>>(() => new Set([open]))
   if (!opened.has(open)) setOpened(new Set(opened).add(open))
+  // The search dock's menu or search is open, which keeps the pages out of TalkBack's reach.
+  const [covered, setCovered] = useState(false)
   // One question at a time: a second tap before the first shows would ask twice.
   const asking = useRef(false)
   const face = account ? account.tag : remembered
@@ -322,52 +325,62 @@ export function Shell({
       />
     </TopBar>
   )
+  const tabBar = (
+    <TabBar<BarTab>
+      tabs={BAR_ITEMS}
+      activeTab={open}
+      onTabChange={onTab}
+      hidden={dock || bare(top)}
+    >
+      {(holds) =>
+        opened.has(holds) && (
+          <PageStack
+            swipeBack={holds === open && swipeBack}
+            onSwipedBack={onSwipedBack}
+            pages={(holds === open ? pages : [holds]).map((page) => {
+              const on = holds === open && page === top
+              return {
+                key: page,
+                page: (
+                  <Page
+                    bare={bare(page)}
+                    docked={dock && !bare(page)}
+                    fixed={page === "person"}
+                    demo={!!onLeaveDemo}
+                    onEnd={on ? onEnd : undefined}
+                    topBar={bare(page) ? undefined : topBar}
+                  >
+                    {children(page)}
+                  </Page>
+                ),
+              }
+            })}
+          />
+        )
+      }
+    </TabBar>
+  )
   return (
     <View style={styles.screen}>
-      <TabBar<BarTab>
-        tabs={BAR_TABS.map((tab) => TABS[tab])}
-        activeTab={open}
-        onTabChange={onTab}
-        hidden={dock || bare(top)}
-      >
-        {(holds) =>
-          opened.has(holds) && (
-            <PageStack
-              swipeBack={holds === open && swipeBack}
-              onSwipedBack={onSwipedBack}
-              pages={(holds === open ? pages : [holds]).map((page) => {
-                const on = holds === open && page === top
-                return {
-                  key: page,
-                  page: (
-                    <Page
-                      bare={bare(page)}
-                      docked={dock && !bare(page)}
-                      fixed={page === "person"}
-                      demo={!!onLeaveDemo}
-                      onEnd={on ? onEnd : undefined}
-                      topBar={bare(page) ? undefined : topBar}
-                    >
-                      {children(page)}
-                    </Page>
-                  ),
-                }
-              })}
-            />
-          )
-        }
-      </TabBar>
+      {dock ? (
+        <View
+          collapsable={false}
+          style={styles.page}
+          importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
+        >
+          {tabBar}
+        </View>
+      ) : (
+        tabBar
+      )}
       {dock && (
         <UniversalSearch
           key={account?.tag}
           {...search}
           dock={{
-            menu: {
-              tabs: BAR_TABS.map((tab) => TABS[tab]),
-              activeTab: open,
-              onTabChange: onTab,
-            },
+            menu: { tabs: BAR_ITEMS, activeTab: open, onTabChange: onTab },
             hidden: bare(top),
+            onModalChange: setCovered,
           }}
         />
       )}

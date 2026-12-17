@@ -1,11 +1,4 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type ComponentRef,
-  type ReactNode,
-  type RefObject,
-} from "react"
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react"
 import {
   BackHandler,
   Keyboard,
@@ -68,8 +61,13 @@ export interface SearchDockProps<K extends string> {
   clear: { label: string; onPress(): void }
   /** The keyboard's Go key. */
   onSubmit?(): void
-  /** The search has closed, so what a result opens can follow. */
+  /** The search has closed and its card has faded out. */
   onClosed?(): void
+  /**
+   * The menu or the search is open, so the rest of the screen should leave TalkBack's reach, as
+   * VoiceOver's modal view keeps it out on iOS.
+   */
+  onModalChange?(modal: boolean): void
   /** The field takes no typing, as while the account it would search for has not opened. */
   disabled?: boolean
   /** A page with its own head is open: the dock steps aside, as the tab bar does. */
@@ -83,12 +81,12 @@ export interface SearchDockProps<K extends string> {
 
 /**
  * The phone shell's bottom bar in place of the tab bar: a grid button and a search field that is
- * always at full width. VoiceOver reads the grid button by the tabs it lists. The grid raises the tabs as a stack of pills over the dimmed page, the open
- * one in the action fill, and turns into a cross that closes them, as a tap outside does. The field
- * is the search: focused, it rises with the keyboard, the page dims under it, and what the search
- * found shows on a card above it. The grid stays beside it and leaves the search for the menu. The
- * page fades into the canvas under the dock. The menu and the card fade in, at once when the phone
- * asks for less motion.
+ * always at full width. The grid raises the tabs as a stack of pills over the dimmed page, the open
+ * one in the action fill, and turns into a cross that closes them, as a tap outside does. VoiceOver
+ * reads the grid button by the tabs it lists, and the open one. The field is the search: focused, it
+ * rises with the keyboard, the page dims under it, and what the search found shows on a card above
+ * it. The grid stays beside it and leaves the search for the menu. The page fades into the canvas
+ * under the dock. The menu and the card fade in, at once when the phone asks for less motion.
  */
 export function SearchDock<K extends string>({
   menu,
@@ -102,6 +100,7 @@ export function SearchDock<K extends string>({
   clear,
   onSubmit,
   onClosed,
+  onModalChange,
   disabled,
   hidden,
   children,
@@ -114,21 +113,24 @@ export function SearchDock<K extends string>({
   const reduce = useReduceMotion()
   const input = useRef<ComponentRef<typeof TextInput>>(null)
   const [listing, setListing] = useState(false)
-  const lift = useLift(input, frame.y + frame.height)
+  const { lift, focus, blur } = useLift(frame.y + frame.height)
   const veil = usePresence(open || listing, reduce)
-  const card = usePresence(open, reduce, space[16])
+  const card = usePresence(open, reduce, space[16], onClosed)
   const tabs = usePresence(listing, reduce, space[16])
+  const modal = open || listing
 
-  const closing = useRef(open)
+  const wasOpen = useRef(open)
   useEffect(() => {
-    if (closing.current && !open) {
-      input.current?.blur()
-      onClosed?.()
-    }
-    closing.current = open
+    if (wasOpen.current && !open) input.current?.blur()
+    wasOpen.current = open
   }, [open])
   useEffect(() => {
+    onModalChange?.(modal)
+  }, [modal])
+  useEffect(() => {
     if (!hidden) return
+    // The field unmounts without a blur.
+    blur()
     setListing(false)
     if (open) onClose()
   }, [hidden])
@@ -137,22 +139,25 @@ export function SearchDock<K extends string>({
     if (open) onClose()
   }
   useEffect(() => {
-    if (!open && !listing) return
+    if (!modal) return
     const back = BackHandler.addEventListener("hardwareBackPress", () => {
       dismiss()
       return true
     })
     return () => back.remove()
-  })
+  }, [modal, open])
 
   const bottom = Math.max(insets.bottom, space[8]) + space[8]
-  const rest = useAnimatedStyle(() => ({ paddingBottom: Math.max(bottom, lift.value + space[8]) }))
+  const rest = useAnimatedStyle(() => ({
+    paddingBottom: Math.max(bottom, lift.value + space[8]),
+  }))
+  const activeLabel = menu.tabs.find((tab) => tab.name === menu.activeTab)?.label
   if (hidden) return null
   return (
     <View
       pointerEvents="box-none"
       style={StyleSheet.absoluteFill}
-      accessibilityViewIsModal={open || listing}
+      accessibilityViewIsModal={modal}
       onAccessibilityEscape={dismiss}
     >
       <View
@@ -160,7 +165,10 @@ export function SearchDock<K extends string>({
         style={[styles.fade, { height: bottom + size.dock + 2 * space[40] }]}
       />
       {veil.mounted && (
-        <Animated.View style={[StyleSheet.absoluteFill, veil.style]}>
+        <Animated.View
+          pointerEvents={modal ? "auto" : "none"}
+          style={[StyleSheet.absoluteFill, veil.style]}
+        >
           <View style={[StyleSheet.absoluteFill, styles.scrim]} />
           <Pressable
             accessible={false}
@@ -183,12 +191,17 @@ export function SearchDock<K extends string>({
         ]}
       >
         {card.mounted && (
-          <Animated.View style={[styles.card, card.style]}>{children}</Animated.View>
+          <Animated.View pointerEvents={open ? "auto" : "none"} style={[styles.card, card.style]}>
+            {children}
+          </Animated.View>
         )}
         <View pointerEvents="box-none" style={styles.row}>
           <View pointerEvents="box-none">
             {tabs.mounted && (
-              <Animated.View pointerEvents="box-none" style={[styles.tabs, tabs.style]}>
+              <Animated.View
+                pointerEvents={listing ? "box-none" : "none"}
+                style={[styles.tabs, tabs.style]}
+              >
                 {menu.tabs.map((tab) => {
                   const on = tab.name === menu.activeTab
                   return (
@@ -208,7 +221,11 @@ export function SearchDock<K extends string>({
                       ]}
                     >
                       <Disc icon={tab.icon} size={size.rowMark} tone={on ? "onBrand" : "control"} />
-                      <Text variant="label" tone={on ? "white" : "primary"}>
+                      <Text
+                        variant="label"
+                        tone={on ? "white" : "primary"}
+                        maxFontSizeMultiplier={1.3}
+                      >
                         {tab.label}
                       </Text>
                     </Pressable>
@@ -222,6 +239,7 @@ export function SearchDock<K extends string>({
                 listing ? copy.close : menu.tabs.map((tab) => tab.label).join(", ")
               }
               accessibilityState={{ expanded: listing }}
+              accessibilityValue={activeLabel ? { text: activeLabel } : undefined}
               onPress={() => {
                 if (open) onClose()
                 setListing(!listing)
@@ -242,9 +260,11 @@ export function SearchDock<K extends string>({
               value={value}
               onChangeText={onChangeText}
               onFocus={() => {
+                focus()
                 setListing(false)
                 if (!open) onOpen()
               }}
+              onBlur={blur}
               onSubmitEditing={onSubmit}
               submitBehavior="submit"
               accessibilityLabel={label}
@@ -264,7 +284,7 @@ export function SearchDock<K extends string>({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={clear.label}
-                hitSlop={space[8]}
+                hitSlop={space[12]}
                 onPress={clear.onPress}
                 style={({ pressed }) => [styles.clear, pressed && pressable.pressed]}
               >
@@ -279,48 +299,82 @@ export function SearchDock<K extends string>({
 }
 
 /**
- * How far the keyboard reaches up over the screen while it is up for `input`, on the UI thread. It
- * follows the keyboard's own motion on iOS, and catches up once the keyboard is up on Android, which
- * says nothing sooner. `end` is the screen's lower edge in the window.
+ * How far the keyboard reaches up over the screen while the dock's field has focus, on the UI
+ * thread, with the field's `focus` and `blur` to call. It follows the keyboard's own motion on iOS,
+ * and catches up once the keyboard is up on Android, which says nothing sooner. iOS can tell of the
+ * keyboard before the field's focus reaches JS, so `focus` lifts the dock to where it last went.
+ * `end` is the screen's lower edge in the window.
  */
-function useLift(input: RefObject<ComponentRef<typeof TextInput> | null>, end: number) {
+function useLift(end: number) {
   const lift = useSharedValue(0)
+  const focused = useRef(false)
+  const last = useRef({ overlap: 0, duration: 0 })
+  const move = (to: number, duration?: number) => {
+    lift.value = withTiming(to, {
+      duration: duration || motion.search,
+      easing: Easing.bezier(...easing.keyboard),
+    })
+  }
   useEffect(() => {
-    const move = (to: number, duration?: number) => {
-      lift.value = withTiming(to, {
-        duration: duration || motion.search,
-        easing: Easing.bezier(...easing.keyboard),
-      })
-    }
     // A keyboard for another field moves nothing, but one going away always lets the dock down.
     const changed = (e: KeyboardEvent) => {
       const overlap = Math.max(0, end - e.endCoordinates.screenY)
-      if (overlap === 0 || input.current?.isFocused()) move(overlap, e.duration)
+      last.current = { overlap, duration: e.duration }
+      if (overlap === 0 || focused.current) move(overlap, e.duration)
     }
     const subscriptions = ios
       ? [Keyboard.addListener("keyboardWillChangeFrame", changed)]
       : [
           Keyboard.addListener("keyboardDidShow", changed),
-          Keyboard.addListener("keyboardDidHide", () => move(0)),
+          Keyboard.addListener("keyboardDidHide", () => {
+            last.current = { overlap: 0, duration: 0 }
+            move(0)
+          }),
         ]
     return () => subscriptions.forEach((subscription) => subscription.remove())
-  }, [input, end])
-  return lift
+  }, [end])
+  return {
+    lift,
+    focus() {
+      focused.current = true
+      if (last.current.overlap > 0) move(last.current.overlap, last.current.duration)
+    },
+    blur() {
+      focused.current = false
+    },
+  }
 }
 
 /**
  * Keeps what `on` shows mounted while it fades out, and fades it in, rising by `rise`, as it comes.
+ * `onGone` runs once what showed has faded out.
  */
-function usePresence(on: boolean, reduce: boolean, rise = 0) {
+function usePresence(on: boolean, reduce: boolean, rise = 0, onGone?: () => void) {
   const shown = useSharedValue(on ? 1 : 0)
   const [mounted, setMounted] = useState(on)
   if (on && !mounted) setMounted(true)
+  const latest = useRef(onGone)
   useEffect(() => {
+    latest.current = onGone
+  })
+  const wasOn = useRef(on)
+  // `on` turned false and what showed has yet to fade out.
+  const going = useRef(false)
+  useEffect(() => {
+    going.current = wasOn.current ? !on : going.current && !on
+    wasOn.current = on
+    const gone = () => {
+      if (wasOn.current) return
+      setMounted(false)
+      if (!going.current) return
+      going.current = false
+      latest.current?.()
+    }
     shown.value = withTiming(
       on ? 1 : 0,
       { duration: reduce ? 0 : motion.search, easing: Easing.out(Easing.cubic) },
       (finished) => {
-        if (finished && !on) runOnJS(setMounted)(false)
+        if (finished && !on) runOnJS(gone)()
       },
     )
   }, [on, reduce])
@@ -337,7 +391,7 @@ const useStyles = themedStyles(({ color, gradient, shadow }) => ({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundImage: `linear-gradient(180deg, ${color.canvas}00 0%, ${color.canvas} 55%)`,
+    backgroundImage: gradient.dockFade,
   },
   scrim: { backgroundColor: color.canvas, opacity: opacity.dockScrim },
   column: { ...StyleSheet.absoluteFill, justifyContent: "flex-end", gap: space[10] },
@@ -345,8 +399,8 @@ const useStyles = themedStyles(({ color, gradient, shadow }) => ({
     flexShrink: 1,
     padding: space[8],
     borderRadius: radius[24],
-    backgroundColor: color.menu,
-    boxShadow: shadow.float,
+    backgroundColor: color.float,
+    boxShadow: shadow.dock,
   },
   row: { flexDirection: "row", alignItems: "center", gap: space[10] },
   grid: {
@@ -355,8 +409,8 @@ const useStyles = themedStyles(({ color, gradient, shadow }) => ({
     borderRadius: radius.full,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: color.tile,
-    boxShadow: shadow.float,
+    backgroundColor: color.float,
+    boxShadow: shadow.dock,
   },
   tabs: {
     position: "absolute",
@@ -366,15 +420,15 @@ const useStyles = themedStyles(({ color, gradient, shadow }) => ({
     gap: space[10],
   },
   tab: {
-    height: size.dockTab,
+    minHeight: size.dockTab,
     flexDirection: "row",
     alignItems: "center",
     gap: space[10],
     paddingLeft: space[6],
     paddingRight: space[20],
     borderRadius: radius.full,
-    backgroundColor: color.tile,
-    boxShadow: shadow.float,
+    backgroundColor: color.float,
+    boxShadow: shadow.dock,
   },
   tabOn: { backgroundColor: color.action, backgroundImage: gradient.brand },
   field: {
@@ -387,9 +441,9 @@ const useStyles = themedStyles(({ color, gradient, shadow }) => ({
     paddingRight: space[16],
     borderRadius: radius.full,
     borderWidth: 1,
-    borderColor: color.tile,
-    backgroundColor: color.tile,
-    boxShadow: shadow.float,
+    borderColor: color.float,
+    backgroundColor: color.float,
+    boxShadow: shadow.dock,
   },
   focused: { borderColor: color.fieldFocus },
   off: { opacity: opacity.off },

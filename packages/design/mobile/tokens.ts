@@ -40,6 +40,8 @@ function palette(theme: Theme) {
       menuRim: control,
       /** A card's, a row's, a field's and a round button's fill, and the tab bar's on Android and iOS 18. */
       tile,
+      /** What the search dock floats over the page: its buttons, its field, its menu's tabs and its card. */
+      float: design["surface-dock"],
       /** A secondary button's, a chip's and an initial disc's fill, and a menu item that is on. */
       control,
       /** A danger button's fill: the bad tone, faint. */
@@ -86,6 +88,8 @@ function palette(theme: Theme) {
     gradient: {
       /** The main action and an option's mark. */
       brand: design["gradient-action"],
+      /** The page fading into its color under the search dock. */
+      dockFade: design["gradient-dock-fade"],
     },
     /** The badge on an activity row's disc while its funds are on their way or failed: its fill and its glyph. */
     tone: {
@@ -101,6 +105,8 @@ function palette(theme: Theme) {
     shadow: {
       /** The lift of what floats over the page, such as the menu. */
       float: design["shadow-float"],
+      /** The lift of the search dock's buttons, field, tabs and card. */
+      dock: design["shadow-dock"],
     },
   } as const
 }

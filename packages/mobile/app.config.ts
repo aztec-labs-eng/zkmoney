@@ -54,7 +54,7 @@ export const VARIANTS = {
       ios: "https://apps.apple.com/app/id6838345195",
       android: "https://play.google.com/store/apps/details?id=money.zk.mobile",
     },
-    // Off in production until the search dock ships there (Théo, 2026-12-17).
+    // Off in production until the search dock ships there.
     features: { searchDock: false },
   },
 }

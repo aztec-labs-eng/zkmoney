@@ -170,12 +170,20 @@ interface Props {
   /**
    * The search sits in the search dock at the screen's foot, beside the grid button and its menu,
    * rather than in the top bar. `hidden` while a page with its own head is open. Empty, it suggests
-   * actions with words that start them, and typed, the result Go takes is filled.
+   * actions with words that start them, and typed, the result Go takes is filled. `onModalChange`
+   * tells while the menu or the search is open, so the screen keeps the rest from TalkBack.
    */
-  dock?: { menu: SearchDockMenu<BarTab>; hidden: boolean }
+  dock?: {
+    menu: SearchDockMenu<BarTab>
+    hidden: boolean
+    onModalChange(modal: boolean): void
+  }
 }
 
-/** The top bar's search: people, activity, pages, a typed send or request, and a pasted code. */
+/**
+ * The shell's search, in the top bar or in the search dock: people, activity, pages, a typed send or
+ * request, and a pasted code.
+ */
 export function UniversalSearch({
   engine,
   contacts,
@@ -282,12 +290,14 @@ export function UniversalSearch({
     lookup,
   })
 
-  // What a result opens waits for the search to leave the screen: iOS would take a sheet presented
-  // over it down with it. Once the search is closing, the first choice stands.
+  // What a result opens waits for the top bar's search to leave the screen: iOS would take a sheet
+  // presented over its Modal down with it. The search dock is no Modal, so it opens at once. Once
+  // the search is closing, the first choice stands.
   const then = useRef<() => void>(undefined)
   const leave = (next?: () => void) => {
     if (!open) return
-    then.current = next
+    if (dock) next?.()
+    else then.current = next
     setOpen(false)
     Keyboard.dismiss()
   }
@@ -504,6 +514,7 @@ export function UniversalSearch({
         clear={{ label: searchCopy.clear, onPress: () => change("") }}
         onSubmit={submit}
         onClosed={closed}
+        onModalChange={dock.onModalChange}
         disabled={disabled}
       >
         <OnCard.Provider value>{results}</OnCard.Provider>

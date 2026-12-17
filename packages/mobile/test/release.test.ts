@@ -99,16 +99,18 @@ test("the staging page makes its paylinks on the host that opens them in the sta
   assert.equal(step.match(/VITE_LINK_ORIGIN: (\S+)/)?.[1], `https://${paylinks.host}`)
 })
 
-/** The mandatory update check's settings when app.config.ts loads with `env`. */
-function appUpdate(env: Record<string, string>) {
+/** What the app reads through expo-constants when app.config.ts loads with `env`, as EAS loads it. */
+function extra(env: Record<string, string>) {
   const script =
-    'const { extra } = (await import("./app.config.ts")).default; console.log(JSON.stringify(extra.appUpdate))'
+    'const { extra } = (await import("./app.config.ts")).default; console.log(JSON.stringify(extra))'
   const out = execFileSync(
     process.execPath,
     ["--no-warnings", "--input-type=module", "-e", script],
     { cwd: app, env: { ...process.env, ...env }, encoding: "utf8" },
   )
-  return JSON.parse(out) as { minimumVersionUrl: string; stores: { ios: string; android: string } }
+  return JSON.parse(out) as {
+    appUpdate: { minimumVersionUrl: string; stores: { ios: string; android: string } }
+  }
 }
 
 test("each EAS profile checks its own tier's minimum and sends an update to its own app's store page", () => {
@@ -117,7 +119,7 @@ test("each EAS profile checks its own tier's minimum and sends an update to its 
     production: { api: "https://api.zk.money", package: "money.zk.mobile" },
   }
   for (const [name, profile] of Object.entries<{ env: Record<string, string> }>(eas.build)) {
-    const { minimumVersionUrl, stores } = appUpdate(profile.env)
+    const { minimumVersionUrl, stores } = extra(profile.env).appUpdate
     assert.equal(minimumVersionUrl, `${expected[name].api}/v1/app/minimum-version`, name)
     assert.match(stores.ios, /^https:\/\/[a-z.]+\.apple\.com\//, name)
     assert.ok(stores.ios.endsWith(eas.submit[name].ios.ascAppId), name)
@@ -129,21 +131,10 @@ test("each EAS profile checks its own tier's minimum and sends an update to its 
   }
 })
 
-/** The features the app reads when app.config.ts loads with `env`, as EAS loads it for a build profile. */
-function featuresFor(env: Record<string, string>) {
-  const script =
-    'const { extra } = (await import("./app.config.ts")).default; console.log(JSON.stringify(extra))'
-  const out = execFileSync(
-    process.execPath,
-    ["--no-warnings", "--input-type=module", "-e", script],
-    { cwd: app, env: { ...process.env, ...env }, encoding: "utf8" },
-  )
-  return featuresOf(JSON.parse(out))
-}
-
-test("only the staging build shows the search dock, and production keeps the tab bar", () => {
-  assert.equal(featuresFor(eas.build.staging.env).searchDock, true)
-  assert.equal(featuresFor(eas.build.production.env).searchDock, false)
+test("only the staging build turns the search dock on", () => {
+  const expected: Record<string, boolean> = { staging: true, production: false }
+  for (const [name, profile] of Object.entries<{ env: Record<string, string> }>(eas.build))
+    assert.equal(featuresOf(extra(profile.env)).searchDock, expected[name], name)
 })
 
 test("EAS builds the app with the Xcode that the release workflow builds the prover with", () => {
