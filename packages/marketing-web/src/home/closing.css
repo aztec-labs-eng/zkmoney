@@ -157,7 +157,7 @@
     bottom: 350px;
     left: auto;
     right: max(var(--gutter), calc(50% - 600px + 45px));
-    width: clamp(75px, 7.47vw, 107px);
+    width: clamp(70px, 7vw, 100px);
     transform: rotate(12deg);
   }
 
