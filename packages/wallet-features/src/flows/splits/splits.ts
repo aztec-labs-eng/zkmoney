@@ -295,7 +295,9 @@ async function adopt(
     await session.requests.addIfAbsent(row, w)
     const { state } = split.shares[share]!
     if (state === "paidOutside") await session.requests.markPaidOutside(row.id, w)
-    else if (split.cancelled && state === "owed") await session.requests.cancel(row.id, w)
+    else if (split.cancelled && state === "owed") {
+      await session.requests.cancel(row.id, session.page.now(), w)
+    }
   }
 }
 
@@ -450,7 +452,7 @@ async function cancelOwedShares(
   )
   if (owed.length === 0) return
   await session.db.write(async (w) => {
-    for (const r of owed) await session.requests.cancel(r.id, w)
+    for (const r of owed) await session.requests.cancel(r.id, session.page.now(), w)
   })
 }
 

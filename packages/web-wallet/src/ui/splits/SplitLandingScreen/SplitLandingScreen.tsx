@@ -33,6 +33,7 @@ import {
   PrivacyFlipCard,
   PrivatePaymentCard,
   Spinner,
+  TextLink,
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { l1Transport } from "../../../config/env"
@@ -384,9 +385,9 @@ function SplitLanding({
       <PrimaryGradientButton title={copy.createAccount} onClick={startSignup} />
       <p className="ww-invite-modal-foot">
         {copy.haveAccount}{" "}
-        <button type="button" className="zkm-btn-reset ww-invite__link" onClick={signIn}>
+        <TextLink onClick={signIn} inline gradient>
           {copy.signIn}
-        </button>
+        </TextLink>
       </p>
     </>
   )
@@ -492,7 +493,7 @@ function SplitLanding({
             <div className="ww-claim-modal__actions">
               <PrimaryGradientButton
                 title={copy.createAccount}
-                buttonStyle="dark"
+                buttonStyle="secondary"
                 onClick={startSignup}
               />
               <PrimaryGradientButton title={copy.signIn} onClick={signIn} />
@@ -660,9 +661,10 @@ function Picker({
         onClick={flow.next}
       />
       {open !== undefined ? (
-        <button
-          type="button"
-          className={`zkm-btn-reset ${styles.notListed}`}
+        <TextLink
+          size={13}
+          gradient
+          className={styles.notListed}
           disabled={checking}
           onClick={() => {
             if (picker.places) return onPlaces()
@@ -671,7 +673,7 @@ function Picker({
           }}
         >
           {copy.notOnList}
-        </button>
+        </TextLink>
       ) : (
         picker.ask && <p className="ww-invite-modal-foot">{picker.ask}</p>
       )}

@@ -1,10 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import {
-  ActivityFeedGroup,
-  ActivityFeedRow,
-  ActivityFeedSkeleton,
-  SectionHeader,
-} from "@obsidion/web-ds"
+import { ActivityFeedRow, ActivityFeedSkeleton, RowGroup, SectionHeader } from "@obsidion/web-ds"
 
 const meta = {
   title: "Rows & Lists/ActivityFeedRow",
@@ -19,7 +14,7 @@ export const Sent: Story = {
     title: "Paylink",
     subtitle: "11:58",
     amount: "-$1,000.02",
-    icon: "arrow-right-up-line",
+    icon: "arrow-up-right",
   },
 }
 
@@ -29,7 +24,7 @@ export const Sending: Story = {
     subtitle: "Sending…",
     amount: "-$45.00",
     amountTone: "muted",
-    icon: "arrow-right-up-line",
+    icon: "arrow-up-right",
     badge: "progress",
     badgeLabel: "In progress",
   },
@@ -41,8 +36,7 @@ export const Received: Story = {
     subtitle: "11:20",
     amount: "+$34.65",
     amountTone: "in",
-    icon: "arrow-left-down-line",
-    tone: "in",
+    icon: "arrow-down-left",
   },
 }
 
@@ -51,8 +45,7 @@ export const Move: Story = {
     title: "USDS vault",
     subtitle: "Moving from Wallet · About 25 min left",
     amount: "$2,000.00",
-    icon: "arrow-left-right-fill",
-    tone: "move",
+    icon: "arrow-up-right",
     badge: "progress",
   },
 }
@@ -63,7 +56,7 @@ export const Failed: Story = {
     subtitle: "Failed · 09:12",
     amount: "-$120.00",
     amountTone: "failed",
-    icon: "arrow-right-up-line",
+    icon: "arrow-up-right",
     badge: "failed",
     badgeLabel: "Failed",
   },
@@ -75,7 +68,7 @@ export const WithAction: Story = {
     subtitle: "Taking longer than usual",
     amount: "-$75.00",
     amountTone: "muted",
-    icon: "expand-right-line",
+    icon: "arrow-line-right",
     badge: "progress",
     actions: [{ title: "Finalize manually", actionStyle: "gradient" }],
   },
@@ -88,8 +81,7 @@ export const SweepNeeded: Story = {
     subtitle: "Sweep needed · 0x8d2F…41c9 · 09:30",
     amount: "+$120.00",
     amountTone: "in",
-    icon: "arrow-down-line",
-    tone: "wait",
+    icon: "arrow-down",
     badge: "waiting",
     badgeLabel: "Sweep needed",
     trailingActions: [{ title: "Sweep", actionStyle: "gradient" }],
@@ -102,8 +94,7 @@ export const TwoActions: Story = {
     title: "Paylink",
     subtitle: "Not claimed yet · 11:02",
     amount: "-$1,000.02",
-    icon: "arrow-right-up-line",
-    tone: "out",
+    icon: "arrow-up-right",
     trailingActions: [
       { title: "Copy link", actionStyle: "gradient" },
       { title: "Cancel link", actionStyle: "neutral" },
@@ -111,22 +102,35 @@ export const TwoActions: Story = {
   },
 }
 
-/** An unclaimed paylink on the Paylinks page: its Cancel and Copy link after the amount. */
+/** An unclaimed paylink on the Paylinks page: its Cancel link and Copy link before the amount. */
 export const PaylinkActions: Story = {
   args: {
     title: "Paylink",
     subtitle: "Unclaimed · 12 Nov, 10:24",
     amount: "$25.00",
     icon: "link",
-    tone: "wait",
     badge: "waiting",
     badgeLabel: "Unclaimed",
-    trailingActionsPlacement: "afterAmount",
     trailingActions: [
-      { title: "Cancel", actionStyle: "neutral" },
+      { title: "Cancel link", actionStyle: "neutral" },
       { title: "Copy link", actionStyle: "gradient" },
     ],
   },
+}
+
+/** A request link just cancelled on Requests: dimmed, its buttons gone, folding away after 1.5s. */
+export const Leaving: Story = {
+  args: {
+    ...(PaylinkActions.args as Story["args"]),
+    title: "Dinner",
+    subtitle: "Unpaid · 12 Nov, 10:24",
+    leaving: "later",
+  },
+}
+
+/** A split while its cancel publishes: dimmed until the snackbar says it is sent. */
+export const LeavingHeld: Story = {
+  args: { ...(Leaving.args as Story["args"]), leaving: "held" },
 }
 
 /** The same deposit on a phone, with the button under it. */
@@ -170,15 +174,14 @@ export const Loading: Story = {
 export const OneCard: Story = {
   args: { title: "Deposit", subtitle: "Arriving around 16:35", amount: "+0.50 ETH" },
   render: () => (
-    <ActivityFeedGroup>
+    <RowGroup>
       <ActivityFeedRow
         title="Deposit"
         subtitle="Arriving around 16:35"
         amount="+0.50 ETH"
         amountTone="muted"
         amountDetail="$1,712.40"
-        icon="arrow-down-line"
-        tone="in"
+        icon="arrow-down"
         badge="progress"
         badgeLabel="In progress"
         onClick={() => undefined}
@@ -188,7 +191,7 @@ export const OneCard: Story = {
         subtitle="12 Dec 2026"
         amount="−0.30 ETH"
         amountDetail="$1,008.27"
-        icon="arrow-right-up-line"
+        icon="arrow-up-right"
         onClick={() => undefined}
       />
       <ActivityFeedRow
@@ -197,10 +200,9 @@ export const OneCard: Story = {
         amount="+0.20 ETH"
         amountTone="in"
         amountDetail="$668.54"
-        icon="arrow-down-line"
-        tone="in"
+        icon="arrow-down"
         onClick={() => undefined}
       />
-    </ActivityFeedGroup>
+    </RowGroup>
   ),
 }

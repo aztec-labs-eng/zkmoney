@@ -425,7 +425,7 @@ function AccountlessRequest({
             />
             <PrimaryGradientButton
               title={copy.createAccount}
-              buttonStyle="dark"
+              buttonStyle="secondary"
               onClick={() => startSignup()}
             />
           </div>
@@ -456,15 +456,15 @@ function AccountlessRequest({
               <PrimaryGradientButton title={copy.createAccount} onClick={() => startSignup(true)} />
               <p className="ww-invite-modal-foot">
                 {copy.alreadyHaveAccount}{" "}
-                <button
-                  type="button"
-                  className="zkm-btn-reset ww-invite__link"
+                <TextLink
                   onClick={() =>
                     navigate("/enter", { state: { next: fromPaidPath(pathname, hash) } })
                   }
+                  inline
+                  gradient
                 >
                   {copy.logIn}
-                </button>
+                </TextLink>
               </p>
             </div>
           )}
@@ -583,8 +583,8 @@ function AccountlessRequest({
             <p className="ww-invite-modal-foot">{copy.ownPreview}</p>
             <PrimaryGradientButton
               title={copied ? copy.copied : copy.shareLink}
-              leadingIcon="share"
-              buttonStyle="dark"
+              leadingIcon="arrow-square-out"
+              buttonStyle="secondary"
               onClick={() => void share()}
             />
           </>
@@ -599,7 +599,7 @@ function AccountlessRequest({
         ) : (
           <p className="ww-invite-modal-foot">
             {copy.alreadyHaveAccount}{" "}
-            <TextLink inline onClick={() => navigate("/enter", { state: { next: here } })}>
+            <TextLink inline gradient onClick={() => navigate("/enter", { state: { next: here } })}>
               {copy.logIn}
             </TextLink>
           </p>

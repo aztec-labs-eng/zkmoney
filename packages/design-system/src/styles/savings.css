@@ -190,6 +190,10 @@
 }
 
 /* StepperField: a TextField whose box holds the figure in the display face and the two steps. */
+/* The ring marks the figure being typed: minus and plus leave the box without it. */
+.zkm-stepper .zkm-field__box:focus-within:not(:has(input:focus)) {
+  box-shadow: inset 0 0 0 1px var(--field-edge, transparent);
+}
 .zkm-stepper .zkm-field__box {
   height: auto;
   padding: var(--space-8) var(--space-8) var(--space-8) var(--space-16);
@@ -233,25 +237,46 @@ button.zkm-stepper__step {
   outline-offset: 2px;
 }
 
-/* SegmentedControl variant="pills": each option its own pill. */
+/* SegmentedControl variant="pills": a centered row of round periods, as Paper
+   01M90XKNP5ZJ91DYCJ72SGT4T8 bHPN draws a chart's 1H to 1Y, each as wide as the widest. Only the
+   chosen one has a fill; a pointer lays the hover fill over the same box, so the two light the same
+   area. */
 .zkm-segmented--pills {
-  display: flex;
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  width: fit-content;
+  margin-inline: auto;
   gap: var(--space-8);
   padding: 0;
   background: none;
 }
 .zkm-segmented--pills .zkm-segmented__segment {
-  flex: 1;
+  box-sizing: border-box;
   justify-content: center;
-  min-height: 40px;
+  min-width: 44px;
+  height: 36px;
   padding: 0 var(--space-12);
-  background: var(--surface-faint);
-  font-size: var(--font-size-14);
+  background: none;
+  font-size: var(--font-size-12);
   font-weight: 500;
 }
 .zkm-segmented--pills .zkm-segmented__segment[aria-selected="true"] {
   background: var(--surface-segment-selected);
   font-weight: 600;
+}
+/* The label keeps the width of its bold self, so choosing a pill never widens it past its hover. */
+.zkm-segmented__label {
+  display: inline-grid;
+}
+.zkm-segmented__label::after {
+  content: attr(data-label);
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: 600;
+  user-select: none;
+  pointer-events: none;
 }
 
 /* FactBox: a fact's note across the box, under its label and value. */

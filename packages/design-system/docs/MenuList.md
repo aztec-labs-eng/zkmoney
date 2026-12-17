@@ -4,7 +4,7 @@ category: Rows & Lists
 
 A card of destinations: `MenuList` is a `<ul>` on `--surface-faint` with a `--border-card` outline
 and hairline dividers, and each `MenuListRow` is a 72px row with a 40px icon disc, a 16px title over
-a 13px subtitle, an optional trailing `value` and a chevron.
+a 12px subtitle, an optional trailing `value` and a chevron.
 
 `valueTestId` and `valueBusy` land on the trailing value, for a test that reads a balance and for a
 balance that is still being read. With `valueBusy` the value shimmers like `BalanceHeroCard`'s busy
@@ -39,8 +39,9 @@ under the subtitle, such as a "3 pending" `PillButton`. `external` swaps the che
 external-link mark, for a row that opens a page outside the wallet.
 
 `density="compact"` on the `MenuList` is the settings list: 64px rows, a 32px disc on
-`--surface-disc`, a 16px medium title that wraps rather than ending in an ellipsis, an 11px
-subtitle, and a 14px value in the secondary color that ends in an ellipsis when it runs out of room.
+`--surface-icon` like every row's glyph disc, a 14px medium title that wraps rather than ending in
+an ellipsis, a 12px subtitle, and a 14px value in the secondary color that ends in an ellipsis when
+it runs out of room.
 
 `tight` sets the gaps of the Activity page's entry cards: 14px from the icon to the labels and 12px
 before the value and the chevron, in place of 16px. Other lists keep the default.
@@ -57,5 +58,9 @@ Use it for Portfolio's accounts, Payments' verbs, the Contacts lists and the Set
 Without `wrap`, on a phone the title and subtitle end in an ellipsis rather than wrapping. For a
 list of holdings with yields use `HoldingRow`.
 
-Its title and subtitle follow the row text standard beside a 40px avatar: `--row-title-line-height`
-(20px), `--row-text-gap` (4px) and `--row-subtitle-line-height` (16px), 40px in all.
+Its title and subtitle take the row text tokens for a 40px avatar, `--row-40-*` in `styles.css`: a
+16px title on a 20px line, a 4px gap and a 12px subtitle on a 16px line.
+
+The compact density's 32px disc and its text take the row text tokens for a 32px avatar,
+`--row-32-*` in `styles.css`: a 14px title on an 18px line, no gap and a 12px subtitle on a 16px
+line.

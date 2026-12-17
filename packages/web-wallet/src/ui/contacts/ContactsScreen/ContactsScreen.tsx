@@ -91,7 +91,7 @@ export function ContactsScreen() {
                 </Section>
               </>
             ) : (
-              <EmptyState icon="contacts-book-line" title={copy.emptyTitle} body={copy.emptyBody} />
+              <EmptyState icon="address-book" title={copy.emptyTitle} body={copy.emptyBody} />
             )}
           </div>
         </>

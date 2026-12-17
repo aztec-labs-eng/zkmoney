@@ -292,7 +292,7 @@ function ShareSheet({
         >
           {savesRequester && link && (
             <p className="ww-pay__notice">
-              <Icon name="user-follow" size={16} color="currentColor" />
+              <Icon name="user-plus" size={16} color="currentColor" />
               {fmt(payCopy.savesContact, { tag: share.contactTag })}
             </p>
           )}

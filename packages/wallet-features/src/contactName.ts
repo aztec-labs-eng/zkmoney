@@ -19,6 +19,10 @@ export function savedTagName(tag: string, contacts: readonly Named[]): string | 
   return saved && l2ContactLabel(saved)
 }
 
+/** Whether the account saved a contact under a zk.money tag. */
+export const savedTag = (tag: string, contacts: readonly Pick<Contact, "tag">[]): boolean =>
+  contacts.some((c) => !!c.tag && bare(c.tag) === bare(tag))
+
 /** A payee as a pay sheet names them: the name the user saved for their tag, else the @tag. */
 export function payeeName(contacts: readonly Named[], tag: string): string {
   return savedTagName(tag, contacts) ?? `@${bare(tag)}`
