@@ -647,6 +647,9 @@ export interface OriginTokenFacts {
 }
 
 /** The bridge-in's origin reads and quotes, built once by the page. */
+/** How often a watched origin-chain allowance is read again. */
+export const ALLOWANCE_POLL_MS = 4_000
+
 export function bridgeInQueries(
   query: QueryFactory,
   deps: {
@@ -678,6 +681,17 @@ export function bridgeInQueries(
               args: [account],
             }),
       stale: 0,
+    }),
+    /** A wallet's allowance of a token for a spender on an origin chain, read again while watched. */
+    originAllowance: query<[number, Address, Address, Address], bigint>("originAllowance", {
+      load: (chainId, token, owner, spender) =>
+        client(chainId).readContract({
+          address: token,
+          abi: erc20Abi,
+          functionName: "allowance",
+          args: [owner, spender],
+        }),
+      poll: ALLOWANCE_POLL_MS,
     }),
     /** A token on an origin chain, as the chain itself has it: its gas token, else the contract. */
     originToken: query<[number, Address], OriginTokenFacts>("originToken", {

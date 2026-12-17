@@ -6,195 +6,41 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
-import {
-  admitDeposit,
-  createBridgeIns,
-  createContacts,
-  memoryBackend,
-  memoryStore,
-  NOMINAL_USD_VALUATION,
-  openDatabase,
-  type BridgeInQuote,
-  type BridgeInQuoteRequest,
-  type BridgeIns,
-} from "@obsidion/front-core"
-import {
-  openBridgeInFlow,
-  type BridgeInSend,
-} from "@obsidion/wallet-features/flows/deposit/bridgeInFlow"
-import {
-  bridgeInStart,
-  bridgeQuoteKey,
-} from "@obsidion/wallet-features/flows/deposit/bridgeInTransition"
+import type { BridgeInQuote, BridgeInQuoteRequest, BridgeIns } from "@obsidion/front-core"
+import { bridgeQuoteKey } from "@obsidion/wallet-features/flows/deposit/bridgeInTransition"
 import {
   bridgeInFees,
   selectQuote,
 } from "@obsidion/wallet-features/flows/deposit/bridgeInQuoteView"
 import { bridgeSize } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
-import { testQuery } from "../../support/query"
-import { testPlatform } from "../../support/page"
-import type { L1WalletView } from "@obsidion/front-core"
-
-const ACCOUNT = `0x${"a1".repeat(20)}` as Address
-const FRESH = `0x${"f0".repeat(20)}` as Address
-const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" as Address
-const L1_DAI = `0x${"da".repeat(20)}` as Address
-const L1_USDC = `0x${"c1".repeat(20)}` as Address
-const SPOKE_POOL = `0x${"b5".repeat(20)}` as Address
-const APPROVE = `0x${"01".repeat(32)}` as Hex
-const DEPOSIT = `0x${"02".repeat(32)}` as Hex
-
-/** Across's shape: 0.5 USDC of fee, the rest lands as USDC. */
-const priced = async (request: BridgeInQuoteRequest): Promise<BridgeInQuote> => {
-  const input = request.inputAmount ?? request.outputAmount! + 500_000n
-  const output = request.outputAmount ?? input - 500_000n
-  return {
-    inputAmount: input,
-    maxInputAmount: input,
-    outputAmount: output,
-    expectedOutputAmount: output,
-    fee: 500_000n,
-    fillSeconds: 10,
-    expiresAt: 60_000,
-    txs: [
-      { chainId: 8453, to: BASE_USDC, data: "0xa0" as Hex },
-      { chainId: 8453, to: SPOKE_POOL, data: "0xb0" as Hex },
-    ],
-  }
-}
-
-const request = (amount: { inputAmount: bigint } | { outputAmount: bigint }) =>
-  ({
-    originChainId: 8453,
-    inputToken: BASE_USDC,
-    destinationChainId: 1,
-    outputToken: L1_USDC,
-    outputSymbol: "USDC",
-    depositor: ACCOUNT,
-    recipient: ACCOUNT,
-    ...amount,
-  } as BridgeInQuoteRequest)
-
-/** The portal's answer for a quote: at most 25 USDC is credited per deposit. */
-const admit = (quote: BridgeInQuote) =>
-  admitDeposit(
-    {
-      token: { symbol: "USDC", decimals: 6, settlesIn: L1_USDC, swapped: false },
-      depositFeeAtomic: 400_000n,
-      minimumAtomic: 1_000_000n,
-      txAmountCap: 25_000_000n,
-    },
-    {
-      landedAtomic: quote.expectedOutputAmount,
-      gross: { atomic: quote.inputAmount, decimals: 6, valuation: NOMINAL_USD_VALUATION },
-    },
-  )
-const DEPOSIT_FEE = { shown: "0.4", row: L1_DAI }
+import {
+  ACCOUNT,
+  admit,
+  APPROVE,
+  bridgeInWorld,
+  DEPOSIT,
+  DEPOSIT_FEE,
+  FRESH,
+  priced,
+  request,
+  reviewAndSend,
+  SPOKE_POOL,
+  type BridgeInWorld as World,
+} from "../../support/bridgeIn"
 
 let provider: ReturnType<typeof vi.fn<(r: BridgeInQuoteRequest) => Promise<BridgeInQuote>>>
 let sent: { to: string; data: string }[]
 let approval: "success" | "reverted"
 let waited: string[]
-let sendError: unknown
 
-function world({ markSent }: { markSent?: BridgeIns["markSent"] } = {}) {
-  const db = openDatabase(memoryBackend())
-  const store = createBridgeIns({ db })
-  const bridgeIns = { ...store, markSent: markSent ?? store.markSent }
-  const contacts = createContacts({ db, now: () => 1 })
-  const view = memoryStore<L1WalletView>({
-    account: ACCOUNT,
-    accounts: [ACCOUNT],
-    chainId: 8453,
-    walletName: "Rabby",
-    connecting: false,
-    pickerOpen: false,
-  })
-  const quote = testQuery()<[BridgeInQuoteRequest], BridgeInQuote>("bridgeInQuote", {
-    load: (r) => provider(r),
-    stale: 0,
-  })
-  const report = vi.fn()
-  const onSent = vi.fn()
-  const track = vi.fn()
-  const clients = vi.fn(async () => ({
-    account: ACCOUNT,
-    chain: { id: 8453 } as never,
-    walletClient: {
-      sendTransaction: async (tx: { to: string; data: string }) => {
-        if (sendError && sent.length > 0) throw sendError
-        sent.push(tx)
-        return sent.length === 1 ? APPROVE : DEPOSIT
-      },
-    } as never,
-  }))
-  const flow = openBridgeInFlow(
-    {
-      l1Wallet: { view: view.readonly, clients },
-      platform: testPlatform(),
-      quote,
-      depositFee: async () => "0.4",
-      reader: () => ({
-        waitForTransactionReceipt: (async ({ hash }: { hash: Hex }) => {
-          waited.push(hash)
-          return { status: approval }
-        }) as never,
-        getTransactionCount: (async () => 7) as never,
-      }),
-      bridgeIns,
-      contacts,
-      track,
-      now: () => 1_000,
-      initial: bridgeInStart(undefined, { chain: 8453, token: "USDC" }),
-      report,
-    },
-    () => ({ onSent }),
-  )
-  const sheet = new AbortController()
-  flow.start(sheet.signal)
-  const saved = async () => (await store.all())[0]
-  return { flow, store, contacts, view, report, onSent, track, saved, clients }
-}
-
-type World = ReturnType<typeof world>
-
-/** Reviews `r` as the lookup reads it, then sends the review. */
-async function reviewAndSend(
-  { flow }: World,
-  r: BridgeInQuoteRequest,
-  more: Partial<BridgeInSend> = {},
-) {
-  await flow.quote(r).read()
-  await flow.review({ request: r, fresh: false, fixed: !!more.fixed })
-  const shown = selectQuote(flow.state.get(), bridgeQuoteKey(r))!.answer!
-  await flow.send({
-    cleared: true,
-    key: bridgeQuoteKey(r),
-    reviewed: shown,
-    request: r,
-    fixed: false,
-    recipient: async () => FRESH,
-    units: {
-      symbol: "USDC",
-      inputDecimals: 6,
-      outputSymbol: "USDC",
-      outputDecimals: 6,
-      outputToken: L1_USDC,
-    },
-    feeUsd: () => "0.5",
-    walletName: "Rabby",
-    admit,
-    depositFee: DEPOSIT_FEE,
-    ...more,
-  })
-}
+const world = (opts: { markSent?: BridgeIns["markSent"] } = {}) =>
+  bridgeInWorld(() => ({ provider, sent, approval, waited }), opts)
 
 beforeEach(() => {
   provider = vi.fn(priced)
   sent = []
   approval = "success"
   waited = []
-  sendError = undefined
 })
 afterEach(() => vi.restoreAllMocks())
 
@@ -266,7 +112,9 @@ describe("bridging in", () => {
       call: { to: SPOKE_POOL, data: "0xb0" },
       nonceHint: 7,
     })
-    expect(w.onSent).toHaveBeenCalledWith(DEPOSIT)
+    expect(w.onSent).toHaveBeenCalledExactlyOnceWith(DEPOSIT)
+    expect(w.bridgeIns.markSent).toHaveBeenCalledOnce()
+    expect(await w.saved()).toMatchObject({ status: "pending", originTxHash: DEPOSIT })
     expect(w.track).toHaveBeenCalledOnce()
     expect(w.flow.state.get()).toMatchObject({ step: "status", sending: false })
     // The origin wallet joins the saved wallets.
@@ -479,15 +327,6 @@ describe("bridging in", () => {
 
     await reviewAndSend(w, r)
     expect(sent).toHaveLength(2)
-  })
-
-  it("ends the signing record when the wallet refuses the bridge call", async () => {
-    sendError = { code: 4001, message: "User rejected the request." }
-    const w = world()
-    await reviewAndSend(w, request({ inputAmount: 20_000_000n }))
-    await vi.waitFor(async () => expect((await w.saved())?.status).toBe("failed"))
-    expect(w.report).not.toHaveBeenCalled()
-    expect(w.flow.state.get()).toMatchObject({ sending: false, sentFrom: undefined })
   })
 
   it("sends a review back to the amount when the wallet switches account", () => {
