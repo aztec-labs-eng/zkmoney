@@ -79,6 +79,10 @@ export type ActivityItem = {
       /** `failed` too once a recovery paid the funds back. */
       state: TxState
       address: string
+      /** The chain Across carried it to, when not Ethereum. */
+      network?: string
+      /** The coin it arrives as: DAI, or the one a swap pays out, such as USDC. */
+      coin?: string
     }
   | {
       /**

@@ -18,6 +18,7 @@ const tuple = {
 const quote: BridgeOutPriced = {
   acrossFee: 500_000n,
   minReceived: 97_000_000n,
+  minDeposit: 0n,
   tip: { relayerTip: 2n * 10n ** 18n } as BridgeOutPriced["tip"],
   withdrawalFee: 3n * 10n ** 17n,
   proverTip: 0n,

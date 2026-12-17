@@ -4,7 +4,7 @@ import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Pace } from "@obsidion/core/cadence"
 import type { Network } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import { loadOxideManifestTuple } from "@obsidion/core/oxide"
 import type { BackupKeyCreation, OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -67,10 +67,13 @@ import { quoteSavingsMove } from "./savingsMove"
 import { exportTransferChecks } from "./transferCheck"
 import {
   arrivalCommit,
+  isEtherfiAddress,
   quoteWithdrawal,
   quoteWithdrawalArrival,
   savedEtherfi,
   withdrawCoins,
+  withdrawNetworks,
+  type EtherfiReads,
   type PayoutReads,
 } from "./withdraw"
 
@@ -372,11 +375,13 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     })
 
     const notifications = openNotifications(session, ctx.page, activity.asks, activity.asked)
+    const etherfi: EtherfiReads = { book, etherfiVerdict: ctx.page.etherfiVerdict }
     const payout: PayoutReads = {
       arrival: (recipient, amountAtomic, coin) =>
         arrivalCommit(ctx.page.swapQuote, recipient, amountAtomic, coin),
       coins: async (recipient) =>
         withdrawCoins(await ctx.page.chain.oxideTuple.read(), await savedEtherfi(book, recipient)),
+      etherfi: (recipient) => isEtherfiAddress(etherfi, recipient),
     }
     return {
       ...payments,
@@ -409,10 +414,12 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
           {
             chain: ctx.page.chain,
             withdrawals: session.withdrawals.list,
-            etherfi: { book, etherfiVerdict: ctx.page.etherfiVerdict },
+            etherfi,
+            bridge: ctx.page.bridge,
           },
           to,
         ),
+      withdrawNetworks: () => withdrawNetworks(ctx.page),
       quoteWithdrawalArrival: ({ amount, ...ask }) =>
         quoteWithdrawalArrival(payout.arrival, ask, parseUnits(amount, decimals)),
       quoteSavingsMove: (ask) => quoteSavingsMove(session, ask),
@@ -504,7 +511,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         other.address.toString(),
       )
       // A sign-in without the saved sets still finds every account L1 lists.
-      const saved = await ctx.page.database.getMany(held.map(savedKeySetKey)).catch(() => [])
+      const saved =
+        (await bestEffort("unknown", ctx.page.database.getMany(held.map(savedKeySetKey)))) ?? []
       const found = await signIn(
         {
           ...(await signInChain(tuple, held)),
