@@ -100,7 +100,13 @@ describe("faqMarkdown on a production build", () => {
       ],
       PRODUCTION,
     )
-    expect(md).toBe("# FAQ\n\n## One?\n\nFirst.\n\n## Two?\n\nSecond.\n")
+    expect(md).toBe(
+      "# FAQ\n\n" +
+        "Answers to common questions about zk.money.\n\n" +
+        "- [One?](#one)\n- [Two?](#two)\n\n" +
+        "## One? {#one}\n\nFirst.\n\n" +
+        "## Two? {#two}\n\nSecond.\n",
+    )
   })
 
   it("leaves drafts out, and carries no draft note", () => {
@@ -111,7 +117,12 @@ describe("faqMarkdown on a production build", () => {
       ],
       PRODUCTION,
     )
-    expect(md).toBe("# FAQ\n\n## Two?\n\nSecond.\n")
+    expect(md).toBe(
+      "# FAQ\n\n" +
+        "Answers to common questions about zk.money.\n\n" +
+        "- [Two?](#two)\n\n" +
+        "## Two? {#two}\n\nSecond.\n",
+    )
   })
 
   it("renders only the title when nothing is published", () => {
@@ -123,7 +134,7 @@ describe("faqMarkdown on a production build", () => {
   it("renders the committed FAQ with one heading per published entry", () => {
     const entries = parseFaq(faqJson)
     const md = faqMarkdown(entries, PRODUCTION)
-    const headings = [...md.matchAll(/^## (.+)$/gm)].map((m) => m[1])
+    const headings = [...md.matchAll(/^## (.+?) \{#[a-z0-9-]+\}$/gm)].map((m) => m[1])
     expect(headings).toEqual(publishedFaq(entries).map((e) => e.question))
   })
 })
@@ -139,9 +150,11 @@ describe("faqMarkdown on a preview build", () => {
     )
     expect(md).toBe(
       "# FAQ\n\n" +
+        "Answers to common questions about zk.money.\n\n" +
         '_Entries marked "Draft" are not yet published and do not appear on the live site._\n\n' +
-        '## One? <span class="dlw-doc-draft">Draft</span>\n\nFirst.\n\n' +
-        "## Two?\n\nSecond.\n",
+        '- [One?](#one) <span class="dlw-doc-draft">Draft</span>\n- [Two?](#two)\n\n' +
+        '## One? <span class="dlw-doc-draft">Draft</span> {#one}\n\nFirst.\n\n' +
+        "## Two? {#two}\n\nSecond.\n",
     )
   })
 
@@ -150,13 +163,20 @@ describe("faqMarkdown on a preview build", () => {
       [{ id: "two", status: "published", question: "Two?", answer: "Second." }],
       PREVIEW,
     )
-    expect(md).toBe("# FAQ\n\n## Two?\n\nSecond.\n")
+    expect(md).toBe(
+      "# FAQ\n\n" +
+        "Answers to common questions about zk.money.\n\n" +
+        "- [Two?](#two)\n\n" +
+        "## Two? {#two}\n\nSecond.\n",
+    )
   })
 
   it("renders the committed FAQ with one heading per entry", () => {
     const entries = parseFaq(faqJson)
     const md = faqMarkdown(entries, PREVIEW)
-    const headings = [...md.matchAll(/^## (.+?)(?: <span.*)?$/gm)].map((m) => m[1])
+    const headings = [...md.matchAll(/^## (.+?)(?: <span.*)? \{#[a-z0-9-]+\}$/gm)].map(
+      (m) => m[1],
+    )
     expect(headings).toEqual(entries.map((e) => e.question))
   })
 })
