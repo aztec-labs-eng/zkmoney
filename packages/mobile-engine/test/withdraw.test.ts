@@ -238,18 +238,19 @@ describe("withdrawalSwap", () => {
     })
   })
 
-  it("forwards proverTip to the arrival read for swapped payouts", async () => {
-    const seen: (bigint | undefined)[] = []
+  it("prices a swapped payout at the fast exit's tip", async () => {
     const reads: PayoutReads = {
-      arrival: async (_recipient, _amount, _coin, tip) => {
-        seen.push(tip)
-        return PRICE
-      },
+      arrival: async (_recipient, _amount, _coin, tip = 0n) => ({
+        ...PRICE,
+        amountOut: PRICE.amountOut - tip,
+      }),
       coins: offering("DAI", "USDC"),
       etherfi: async () => false,
     }
-    expect(await withdrawalSwap(reads, TO, BURN, "USDC", 750_000n)).toEqual(PRICE)
-    expect(seen).toEqual([750_000n])
+    expect(await withdrawalSwap(reads, TO, BURN, "USDC", 750_000n)).toEqual({
+      ...PRICE,
+      amountOut: PRICE.amountOut - 750_000n,
+    })
   })
 })
 
@@ -270,17 +271,16 @@ describe("quoteWithdrawalArrival", () => {
     })
   })
 
-  it("passes proverTip to the arrival read and refuses a malformed tip", async () => {
-    const seen: (bigint | undefined)[] = []
-    const reader = async (_: Address, __: bigint, ___: WithdrawCoin, tip?: bigint) => {
-      seen.push(tip)
-      return PRICE
-    }
-    await quoteWithdrawalArrival(reader, { address: TO, coin: "USDC", proverTip: "500" }, BURN)
-    expect(seen).toEqual([500n])
-    await expect(
-      quoteWithdrawalArrival(noPrice, { address: TO, coin: "USDC", proverTip: "-1" }, BURN),
-    ).rejects.toMatchObject({ code: "invariant" })
+  it("shows what lands after the fast exit's tip", async () => {
+    const reader = async (_: Address, __: bigint, ___: WithdrawCoin, tip = 0n) => ({
+      ...PRICE,
+      amountOut: PRICE.amountOut - tip,
+    })
+    const ask = { address: TO, coin: "USDC" as const, proverTip: "500" }
+    expect(await quoteWithdrawalArrival(reader, ask, BURN)).toEqual({
+      atomic: (PRICE.amountOut - 500n).toString(),
+      decimals: 6,
+    })
   })
 })
 
@@ -304,10 +304,16 @@ describe("arrivalCommit", () => {
     expect(await arrivalCommit(swapQuote, TO, amount, "USDC")).toEqual(commit)
   })
 
-  it("includes proverTip in the swap quote key so sheet and confirm share the same quote", async () => {
-    keys.length = 0
-    await arrivalCommit(swapQuote, TO, BURN, "USDC", 123_456n)
-    expect(keys[0]?.proverTip).toBe(123_456n)
+  it("commits to the quote priced at the fast exit's tip", async () => {
+    const tipped = (key: SwapKey) =>
+      answering<SwapQuote>(async () => ({
+        fee,
+        estimate: { amountOut: PRICE.amountOut - (key.proverTip ?? 0n), decimals: PRICE.decimals },
+      }))
+    expect(await arrivalCommit(tipped, TO, BURN, "USDC", 123_456n)).toEqual({
+      ...PRICE,
+      amountOut: PRICE.amountOut - 123_456n,
+    })
   })
 })
 
@@ -481,7 +487,7 @@ const REVIEWED: BridgeOutAnswer = { quote: { minReceived: 9_500_000n } } as neve
  * answers the reviewed quote until it is refreshed.
  */
 const page = (
-  answer: (ask: { amount: bigint; chainId: number }) => BridgeOutAnswer,
+  answer: (ask: { amount: bigint; chainId: number; proverTip: bigint }) => BridgeOutAnswer,
   sending = false,
   reads = etherfi,
 ) => {
@@ -517,7 +523,12 @@ const page = (
           },
         ],
       }),
-      bridgeOutQuote: (ask: { amount: bigint; chainId: number; token: string }) => ({
+      bridgeOutQuote: (ask: {
+        amount: bigint
+        chainId: number
+        token: string
+        proverTip: bigint
+      }) => ({
         read: async () => {
           asked.push(ask)
           return ask.amount && !refreshed.length && sending ? REVIEWED : answer(ask)
@@ -528,6 +539,9 @@ const page = (
   } as unknown as WithdrawQuoteDeps
   return { deps, refreshed, asked }
 }
+
+/** The plain executor's fee and the relayer tip, which every bridge quote names as its own fee. */
+const OWN_FEE = 1n + WITHDRAW_RELAYER_TIP
 
 describe("a withdrawal to another chain", () => {
   it("lists the chains with their coins, USDC first, under the names they go by there", async () => {
@@ -569,6 +583,7 @@ describe("a withdrawal to another chain", () => {
     expect(await quoteWithdrawal(deps, { address: ADDRESS, chainId: BASE, amount: "10" })).toEqual({
       valid: true,
       firstTime: true,
+      ownFee: OWN_FEE.toString(),
       fee: "500000000000000000",
       lands: { atomic: "9500000", decimals: 6, symbol: "USDC" },
     })
@@ -577,12 +592,9 @@ describe("a withdrawal to another chain", () => {
   it("names the least amount the bridge takes, and waits for an amount before pricing", async () => {
     const { deps } = page(() => ({ below: true, floor: 3n }))
     const to = { address: ADDRESS, chainId: BASE }
-    expect(await quoteWithdrawal(deps, { ...to, amount: "1" })).toEqual({
-      valid: true,
-      firstTime: true,
-      minimum: "3",
-    })
-    expect(await quoteWithdrawal(deps, to)).toEqual({ valid: true, firstTime: true })
+    const known = { valid: true, firstTime: true, ownFee: OWN_FEE.toString() }
+    expect(await quoteWithdrawal(deps, { ...to, amount: "1" })).toEqual({ ...known, minimum: "3" })
+    expect(await quoteWithdrawal(deps, to)).toEqual(known)
   })
 
   it("probes above the fixed fee when the typed amount does not cover it", async () => {
@@ -610,22 +622,33 @@ describe("a withdrawal to another chain", () => {
     expect(quote).toEqual({
       valid: true,
       firstTime: true,
+      ownFee: OWN_FEE.toString(),
       minimum: expectedMinimum.toString(),
     })
   })
 
-  it("prices a fast exit's tip into the bridge ask and the floor it probes above", async () => {
+  it("counts a fast exit's tip in the least amount it names", async () => {
     const tip = 2n * 10n ** 18n
-    const { deps, asked } = page(() => ({ below: true, floor: 3n }))
-    await quoteWithdrawal(deps, {
+    const { deps } = page(
+      (ask) =>
+        ({
+          quote: {
+            withdrawalFee: 1n,
+            proverTip: ask.proverTip,
+            tip: { relayerTip: 1n },
+            acrossFee: 0n,
+            minReceived: 99_000_000n,
+          },
+        } as never),
+    )
+    // Two DAI is under the fixed fee and the tip, so the quote probes for the least.
+    const quote = await quoteWithdrawal(deps, {
       address: ADDRESS,
       chainId: BASE,
-      amount: "1",
+      amount: "2",
       proverTip: tip.toString(),
     })
-    expect(asked).toMatchObject([
-      { proverTip: tip, amount: 1n + WITHDRAW_RELAYER_TIP + tip + 100n * 10n ** 18n },
-    ])
+    expect(quote).toMatchObject({ minimum: (OWN_FEE + tip + 1n).toString() })
   })
 
   it("probes for the least when Across refuses the amount, counting Across's least deposit", async () => {
@@ -649,6 +672,7 @@ describe("a withdrawal to another chain", () => {
     expect(quote).toEqual({
       valid: true,
       firstTime: true,
+      ownFee: OWN_FEE.toString(),
       minimum: (fixedFee + 1n + 500_200n * 10n ** 12n).toString(),
     })
   })
@@ -672,6 +696,7 @@ describe("a withdrawal to another chain", () => {
       valid: true,
       firstTime: true,
       etherfi: true,
+      ownFee: OWN_FEE.toString(),
       fee: "500000000000000000",
       lands: { atomic: "9500000", decimals: 6, symbol: "USDC" },
     })

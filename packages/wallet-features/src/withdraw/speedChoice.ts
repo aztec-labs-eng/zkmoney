@@ -24,6 +24,22 @@ export const selectFasterBlocked = (
   covers: boolean | undefined,
 ) => !!offer && !settled && !held && covers === false
 
+/**
+ * Whether a withdrawal of `amount` covers Fast's tip. On Ethereum the tip comes out of the fee the
+ * amount already clears, so nothing is refused. Off it, the bridge's escrow gets what is left after
+ * the withdrawal's `ownFee` (its fee and relayer tip), so the amount must exceed that plus the tip.
+ * Undefined, which refuses nothing, on Ethereum and while any input is unknown.
+ */
+export const coversFastTip = (
+  onL1: boolean,
+  amount: bigint | undefined,
+  ownFee: bigint | undefined,
+  tip: bigint | undefined,
+) =>
+  onL1 || amount === undefined || ownFee === undefined || tip === undefined
+    ? undefined
+    : amount > ownFee + tip
+
 /** The tip a burn carries: the offer's on Faster, unless no tip would help or Faster is refused. */
 export const selectSpeedTip = (
   speed: WithdrawalSpeed,

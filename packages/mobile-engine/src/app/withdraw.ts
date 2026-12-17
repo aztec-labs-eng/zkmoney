@@ -195,15 +195,17 @@ export async function quoteWithdrawal(
   const [{ token, label, ask }, cash, plain] = await Promise.all([
     bridgeAsk(deps, chainId, atomic, coin, parseProverTip(proverTip)),
     isEtherfiAddress(etherfi, checksummed),
-    amount ? withdrawalExecutor(chain, tuple, "plain") : undefined,
+    withdrawalExecutor(chain, tuple, "plain"),
   ])
   if (cash && !etherfiAcceptsChain(chainId, token)) {
     return { valid: true, firstTime, etherfi: true as const, unsupported: true as const }
   }
-  if (!amount || !plain) return { valid: true, firstTime, ...(cash && { etherfi: true as const }) }
-  // Under the withdrawal's own fee, relayer tip and prover tip nothing reaches the escrow, so probe
-  // above them to price the escrow tip and Across fee, as the web's withdraw quote does.
-  const fixedFee = routeFee(ask.proverTip, plain).floorAtomic
+  const ownFee = routeFee(0n, plain).floorAtomic
+  const known = { valid: true as const, firstTime, ownFee: ownFee.toString() }
+  if (!amount) return { ...known, ...(cash && { etherfi: true as const }) }
+  // Under the withdrawal's own fee and the prover tip nothing reaches the escrow, so probe above
+  // them to price the escrow tip and Across fee, as the web's withdraw quote does.
+  const fixedFee = ownFee + ask.proverTip
   const read = (amount: bigint) => deps.bridge.bridgeOutQuote({ ...ask, amount }).read()
   let probe = atomic <= fixedFee
   // Across refuses too small an amount without naming its least, so the probe prices it.
@@ -214,16 +216,14 @@ export async function quoteWithdrawal(
   })
   if (probe || !answer.quote) {
     return {
-      valid: true,
-      firstTime,
+      ...known,
       ...(cash && { etherfi: true as const }),
       minimum: answerFloor(answer).toString(),
     }
   }
   const decimals = bridgeOutDecimals(token, chainId)
   return {
-    valid: true,
-    firstTime,
+    ...known,
     ...(cash && { etherfi: true as const }),
     fee: bridgeFee(atomic, answer.quote, decimals).toString(),
     lands: { atomic: answer.quote.minReceived.toString(), decimals, symbol: label },

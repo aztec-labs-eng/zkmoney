@@ -209,13 +209,22 @@ test("demo serves a stable fasterOffer store and deducts proverTip from withdraw
     value: {
       valid: true,
       firstTime: true,
+      ownFee: "50000000000000000",
       fee: "1500000000000000000",
       lands: { atomic: "8500000", decimals: 6, symbol: "USDC" },
     },
   })
   assert.deepEqual(
     await client.request("quoteWithdrawal", { ...bridged, amount: "1.50", proverTip: tip }),
-    { ok: true, value: { valid: true, firstTime: true, minimum: "1510000000000000000" } },
+    {
+      ok: true,
+      value: {
+        valid: true,
+        firstTime: true,
+        ownFee: "50000000000000000",
+        minimum: "1510000000000000000",
+      },
+    },
   )
 })
 

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import {
-  coversWithdrawalTip,
   isEthAddress,
   shortAddress,
   speedOfferSnapshot,
@@ -61,26 +60,6 @@ test("maps bridged WithdrawSpeedOffer strings to wallet-features SpeedOfferSnaps
     standardEtaSeconds: 2_400,
     faster: { proverTip: 500_000n, etaSeconds: 180, settled: false },
   })
-})
-
-test("checks whether cent-floored spendable balance exceeds baseFee plus proverTip", () => {
-  const baseFee = 50_000n
-  const tip = 500_000n
-  const rich = { atomic: "10000000", decimals: 6 }
-  const poor = { atomic: "550000", decimals: 6 }
-
-  assert.equal(coversWithdrawalTip(undefined, baseFee, tip), undefined)
-  assert.equal(coversWithdrawalTip(rich, undefined, tip), undefined)
-  assert.equal(coversWithdrawalTip(rich, baseFee, undefined), undefined)
-  assert.equal(coversWithdrawalTip(rich, baseFee, tip), true)
-  assert.equal(coversWithdrawalTip(poor, baseFee, tip), false)
-
-  // Sub-cent dust above baseFee + tip does not cover the tip because PaySheet takes whole cents:
-  // $0.5580 floors to $0.55, which cannot cover a $0.5543 combined fee.
-  const dustBalance = { atomic: "558000", decimals: 6 }
-  assert.equal(coversWithdrawalTip(dustBalance, 50_000n, 504_300n), false)
-  // $0.5600 covers $0.5543 cleanly.
-  assert.equal(coversWithdrawalTip({ atomic: "560000", decimals: 6 }, 50_000n, 504_300n), true)
 })
 
 test("keeps the first six characters and the last four", () => {

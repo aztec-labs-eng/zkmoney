@@ -79,6 +79,12 @@ export const pricedAmount = (text: string) => {
   return value ? decimalText(value) : undefined
 }
 
+/** The typed amount in base units of `decimals`; none while it is not dollars above zero. */
+export const atomicAmount = (text: string, decimals: number) => {
+  const value = cents(text)
+  return value === undefined ? undefined : (value * BigInt(`1${"0".repeat(decimals)}`)) / 100n
+}
+
 /** Why an amount the page cannot take shows words: none for a zero, which only disables. */
 export function amountProblem(text: string): "number" | "places" | undefined {
   const typed = text.trim()

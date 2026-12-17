@@ -1,5 +1,8 @@
 import type { EngineFailure, WithdrawCoin } from "@obsidion/mobile-engine/protocol"
-import { selectWithdrawalSpeed } from "@obsidion/wallet-features/withdraw/speedChoice"
+import {
+  coversFastTip,
+  selectWithdrawalSpeed,
+} from "@obsidion/wallet-features/withdraw/speedChoice"
 import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AccessibilityInfo, Share, View } from "react-native"
@@ -26,6 +29,7 @@ import type { EngineClient, WalletAccount } from "../../logic/engineClient/engin
 import { fill, sentences } from "../../logic/fill/fill"
 import {
   arrivalAsk,
+  atomicAmount,
   checkAmount,
   payRequest,
   pricedAmount,
@@ -50,7 +54,6 @@ import { useCopy } from "../../hooks/useCopy"
 import { useEngineReply } from "../../hooks/useEngineReply"
 import { networkName } from "../WithdrawScreen/WithdrawScreen"
 import {
-  coversWithdrawalTip,
   l1WalletAt,
   networkCoin,
   shortAddress,
@@ -231,8 +234,18 @@ export function PaySheet({
       : undefined,
   )
   const snapshot = speedOfferSnapshot(speedOffer)
-  // Off Ethereum the bridge quote prices the tip into its fee and minimum, so only it refuses Fast.
-  const bridgedSpeed = network ? selectWithdrawalSpeed(snapshot, pickedSpeed, undefined) : undefined
+  /** The withdrawal's own fee on a chain, from its last quote: it holds whatever the amount. */
+  const [ownFee, setOwnFee] = useState<{ chainId: number; fee: bigint }>()
+  const covers = coversFastTip(
+    !network,
+    balance && atomicAmount(amount, balance.decimals),
+    network && ownFee?.chainId === network.chainId ? ownFee.fee : undefined,
+    snapshot?.faster?.proverTip,
+  )
+  const speedAt = (baseFee?: bigint) =>
+    selectWithdrawalSpeed(snapshot, pickedSpeed, covers, baseFee)
+  // Off Ethereum the bridge quote prices the tip into its fee and minimum.
+  const bridgedSpeed = network ? speedAt() : undefined
   const bridgedTip = bridgedSpeed?.proverTip ? bridgedSpeed.proverTip.toString() : undefined
   /** The coin the person picked: the default until they pick one the network or address takes. */
   const [picked, setPicked] = useState<WithdrawCoin | undefined>(
@@ -271,16 +284,12 @@ export function PaySheet({
     if (offer && network) setUnsupportedOn(offer.unsupported ? network.chainId : undefined)
   }, [offer, network])
   const unsupported = offer ? !!offer.unsupported : !!network && unsupportedOn === network.chainId
+  useEffect(() => {
+    if (network && offer?.ownFee) setOwnFee({ chainId: network.chainId, fee: BigInt(offer.ownFee) })
+  }, [offer, network])
   // On Ethereum the quote's fee is the base fee, and the chosen tip adds to it.
   const baseFeeAtomic = !network && offer?.fee !== undefined ? BigInt(offer.fee) : undefined
-  const speed =
-    bridgedSpeed ??
-    selectWithdrawalSpeed(
-      snapshot,
-      pickedSpeed,
-      coversWithdrawalTip(balance, baseFeeAtomic, snapshot?.faster?.proverTip),
-      baseFeeAtomic,
-    )
+  const speed = bridgedSpeed ?? speedAt(baseFeeAtomic)
   const fee = network ? offer?.fee : speed.totalFeeAtomic?.toString()
   const proverTip = speed.proverTip > 0n ? speed.proverTip.toString() : undefined
   const feeText = fee && balance ? feeDollars(fee, balance.decimals) : undefined

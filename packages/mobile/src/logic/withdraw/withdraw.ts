@@ -8,7 +8,6 @@ import type {
   WithdrawSpeedOffer,
 } from "@obsidion/mobile-engine/protocol"
 import type { SpeedOfferSnapshot } from "@obsidion/wallet-features/withdraw/speedChoice"
-import { cents } from "../amount/amount.ts"
 import { chatLines, type ChatLine } from "../contacts/contacts.ts"
 
 /** An Ethereum address as pasted: 0x and 40 hex digits. `quoteWithdrawal` checks its checksum. */
@@ -40,23 +39,6 @@ export function speedOfferSnapshot(
       },
     }),
   }
-}
-
-/**
- * Whether the account's cent-floored spendable balance exceeds `baseFee + proverTip`, as PaySheet's
- * whole-cent amount input requires (`checkAmount` in pay.ts). Undefined while balance, baseFee, or
- * tip is unknown, so an unread quote blocks nothing.
- */
-export function coversWithdrawalTip(
-  balance: { atomic: string; decimals: number } | undefined,
-  baseFee: bigint | undefined,
-  proverTip: bigint | undefined,
-): boolean | undefined {
-  if (balance === undefined || baseFee === undefined || proverTip === undefined) return undefined
-  return (
-    cents(balance.atomic, balance.decimals) * BigInt(`1${"0".repeat(balance.decimals)}`) >
-    (baseFee + proverTip) * 100n
-  )
 }
 
 /**

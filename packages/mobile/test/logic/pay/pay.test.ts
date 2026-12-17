@@ -7,6 +7,7 @@ import {
   amountProblem,
   amountText,
   arrivalAsk,
+  atomicAmount,
   checkAmount,
   contactRequest,
   EMPTY_FORM,
@@ -62,6 +63,12 @@ test("an amount the page cannot take says why, except a zero", () => {
   for (const [text, problem] of cases) {
     assert.equal(amountProblem(text), problem, `"${text}"`)
   }
+})
+
+test("a typed amount in base units, as a fee is compared with it", () => {
+  assert.equal(atomicAmount("12,5", 6), 12_500_000n)
+  assert.equal(atomicAmount("0.01", 18), 10n ** 16n)
+  for (const text of ["", "0", "1.234", "abc"]) assert.equal(atomicAmount(text, 6), undefined, text)
 })
 
 test("a request for zero asks for any amount, as the web wallet's does", () => {

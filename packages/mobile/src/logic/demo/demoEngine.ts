@@ -400,16 +400,17 @@ export function createDemoEngineClient(
           coins: ["DAI", "USDC", "USDT"],
         }
       }
-      if (!amount) return { valid: true, firstTime: true }
+      // The withdrawal's own fee is the one Ethereum's takes; the bridge's dollar is on top.
+      const known = { valid: true as const, firstTime: true, ownFee: DEMO_WITHDRAW_FEE.toString() }
+      if (!amount) return known
       const network = DEMO_NETWORKS.find((n) => n.chainId === chainId)
       const symbol = (network && networkCoin(network, coin)?.label) ?? "USDC"
       const taken = DEMO_BRIDGE_FEE + demoTip(proverTip)
       const atomic = atomicOf(amount) ?? 0n
       // The least is a cent over what the bridge takes.
-      if (atomic <= taken) return { valid: true, firstTime: true, minimum: String(taken + CENT) }
+      if (atomic <= taken) return { ...known, minimum: String(taken + CENT) }
       return {
-        valid: true,
-        firstTime: true,
+        ...known,
         fee: taken.toString(),
         lands: { atomic: String((atomic - taken) / TO_SIX_DECIMALS), decimals: 6, symbol },
       }

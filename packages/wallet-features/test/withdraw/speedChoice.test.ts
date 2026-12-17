@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest"
 import type { FasterWithdrawal } from "@obsidion/front-core/headless"
 import {
+  coversFastTip,
   FASTER_DEFAULT_MAX_TIP,
   opensOnFaster,
   selectFasterBlocked,
@@ -39,6 +40,19 @@ describe("selectFasterBlocked", () => {
     ["when the flow can afford it", offer(5n), false, false, true],
   ])("refuses nothing %s", (_, o, settled, held, covers) => {
     expect(selectFasterBlocked(o, settled, held, covers)).toBe(false)
+  })
+})
+
+describe("coversFastTip", () => {
+  it.each<[string, Parameters<typeof coversFastTip>, boolean | undefined]>([
+    ["covers a bridge amount above its own fee and the tip", [false, 11n, 5n, 5n], true],
+    ["refuses a bridge amount at its own fee and the tip", [false, 10n, 5n, 5n], false],
+    ["refuses nothing on Ethereum, whose fee holds the tip", [true, 1n, 5n, 5n], undefined],
+    ["refuses nothing before the amount is typed", [false, undefined, 5n, 5n], undefined],
+    ["refuses nothing before the fee is quoted", [false, 1n, undefined, 5n], undefined],
+    ["refuses nothing without an offer", [false, 1n, 5n, undefined], undefined],
+  ])("%s", (_, args, covers) => {
+    expect(coversFastTip(...args)).toBe(covers)
   })
 })
 

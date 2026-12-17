@@ -74,6 +74,11 @@ export type WithdrawQuote =
       lands?: { atomic: string; decimals: number; symbol: string }
       /** On another chain, the amount is too small: the least that clears, in base units. */
       minimum?: string
+      /**
+       * On another chain, the withdrawal's own fee and relayer tip, before the bridge takes its part,
+       * in base units as decimal text. Fast is refused unless the amount exceeds it plus the tip.
+       */
+      ownFee?: string
     }
 
 /**
