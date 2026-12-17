@@ -29,6 +29,18 @@ test("a passkey the phone saw on a security key says so", () => {
   ])
 })
 
+test("a passkey the account's record marks as a security key says so", () => {
+  const account = {
+    credentialId: signUp.credentialId,
+    passkeys: [signUp, { ...backup, securityKey: true as const }],
+  }
+  assert.deepEqual(passkeyChoices(account, [])?.[1], {
+    credentialId: backup.credentialId,
+    role: "backup",
+    securityKey: true,
+  })
+})
+
 test("a passkey names the manager the page named for it", () => {
   const account = {
     credentialId: signUp.credentialId,

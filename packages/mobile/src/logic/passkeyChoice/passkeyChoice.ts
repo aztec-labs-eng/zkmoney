@@ -15,7 +15,7 @@ export interface PasskeyChoice {
   manager?: string
   /** The passkey that last logged in to the account on this phone. */
   lastUsed?: true
-  /** The phone has seen it on a security key. */
+  /** It lives on a security key, as the account's record says or the phone saw. */
   securityKey?: true
 }
 
@@ -32,7 +32,7 @@ export const choicesFor = (choosing: Choosing | undefined, tag: string | undefin
 /**
  * The passkeys Log in offers for `account`, the last used first, or none for an account with one
  * passkey, which Log in asks for at once. `onSecurityKey` names the passkeys the phone has seen
- * on a key.
+ * on a key, beside those the account's record marks.
  */
 export function passkeyChoices(
   account: Pick<RememberedAccount, "credentialId" | "passkeys">,
@@ -51,7 +51,9 @@ export function passkeyChoices(
       ...(backups.length > 1 && number > 0 && { number }),
       ...(known?.manager && { manager: known.manager }),
       ...(credentialId === account.credentialId && { lastUsed: true as const }),
-      ...(onSecurityKey.includes(credentialId) && { securityKey: true as const }),
+      ...((known?.securityKey || onSecurityKey.includes(credentialId)) && {
+        securityKey: true as const,
+      }),
     }
   })
 }
