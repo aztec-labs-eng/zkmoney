@@ -78,7 +78,7 @@
             <fieldset class="wl-interests" data-interests aria-describedby="wl-interests-error" aria-errormessage="wl-interests-error">
               <legend class="wl-interests__legend">
                 {{waitlist.general.interestsLabel}}
-                <em>{{waitlist.general.interestsHint}}</em>
+                <span class="wl-interests__hint">{{waitlist.general.interestsHint}}</span>
               </legend>
               <div class="wl-options">
                 <div class="wl-option" data-interest-option="app">
@@ -207,6 +207,11 @@
               </button>
               <p class="wl-form__error" aria-live="polite" data-error="form"></p>
             </div>
+            <p class="wl-fine-print">
+              {{waitlist.general.finePrint}}
+              <a href="https://docs.zk.money/terms">{{waitlist.terms}}</a> {{waitlist.and}}
+              <a href="https://docs.zk.money/privacy-policy">{{waitlist.privacyPolicy}}</a>.
+            </p>
           </form>
         </div>
 
@@ -265,14 +270,6 @@
       </div>
 
     </main>
-
-    <footer class="wl-foot">
-      <p>
-        {{waitlist.general.finePrint}}
-        <a href="https://docs.zk.money/terms">{{waitlist.terms}}</a> {{waitlist.and}}
-        <a href="https://docs.zk.money/privacy-policy">{{waitlist.privacyPolicy}}</a>.
-      </p>
-    </footer>
 
     <script type="module" src="/src/waitlist/main.ts"></script>
   </body>
