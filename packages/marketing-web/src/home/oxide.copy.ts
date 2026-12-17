@@ -19,9 +19,4 @@ export const oxide = {
     fail: "Stays locked",
     wait: "Checking",
   },
-  result: {
-    sent: "Sent $50.00 to @maya",
-    blocked: "No money moved",
-    wait: "Checking the payment",
-  },
 } as const

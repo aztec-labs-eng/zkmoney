@@ -203,8 +203,7 @@
   transition: color 0.25s ease;
 }
 
-.oxide__lock-status svg,
-.oxide__result svg {
+.oxide__lock-status svg {
   flex-shrink: 0;
   fill: currentColor;
 }
@@ -217,46 +216,7 @@
   color: var(--oxide-wait);
 }
 
-.oxide__result {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 48px;
-  margin-top: 16px;
-  padding-inline: 20px;
-  border: 1px solid var(--night-control);
-  border-radius: 999px;
-  background: var(--night-raised);
-  color: #ffffff;
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 20px;
-  white-space: nowrap;
-  transition: border-color 0.25s ease;
-}
-
-.oxide__result[data-state="sent"] {
-  border-color: #5fb97a66;
-}
-
-.oxide__result[data-state="sent"] svg {
-  color: var(--oxide-pass);
-}
-
-.oxide__result[data-state="blocked"] {
-  border-color: #fe708b66;
-}
-
-.oxide__result[data-state="blocked"] svg {
-  color: var(--oxide-fail);
-}
-
-.oxide__result[data-state="wait"] svg {
-  color: var(--oxide-wait);
-}
-
-[data-state="wait"] > .oxide__lock-status svg,
-.oxide__result[data-state="wait"] svg {
+[data-state="wait"] > .oxide__lock-status svg {
   animation: oxide-spin 0.8s linear infinite;
 }
 
@@ -281,14 +241,19 @@
     max-width: 420px;
   }
 
-  /* The picture runs 20px into the copy column and, where the page has room, 80px past the
-     content edge, as the 1440 design does. */
+  /* The picture starts at the copy column's edge, then runs up to 80px past the content edge
+     where the page has room. It never covers the copy or its controls. */
+  .oxide__copy {
+    position: relative;
+    z-index: 1;
+  }
+
   .oxide__stage {
     position: relative;
     display: block;
     width: auto;
     margin-block: 15px;
-    margin-inline: -20px calc(-1 * clamp(0px, (100vw - 1200px) / 2 - 40px, 80px));
+    margin-inline: 0 calc(-1 * clamp(0px, (100vw - 1200px) / 2 - 40px, 80px));
   }
 
   .oxide__rings {
@@ -317,14 +282,6 @@
 
   .oxide__lock--oxide {
     top: 63.02%;
-  }
-
-  .oxide__result {
-    position: absolute;
-    top: calc(100% + 7px);
-    left: 50%;
-    margin: 0;
-    transform: translateX(-50%);
   }
 }
 
@@ -356,8 +313,7 @@
 @media (prefers-reduced-motion: reduce) {
   .oxide__ring,
   .oxide__seam,
-  .oxide__lock-status svg,
-  .oxide__result svg {
+  .oxide__lock-status svg {
     animation: none !important;
     transition: none;
   }

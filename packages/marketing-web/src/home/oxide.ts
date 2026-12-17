@@ -10,21 +10,17 @@ const ICON = {
   wait: "M236,128a108,108,0,0,1-216,0c0-42.52,24.73-81.34,63-98.9A12,12,0,1,1,93,50.92C63.24,64.57,44,94.83,44,128a84,84,0,0,0,168,0c0-33.17-19.24-63.43-49-77.08a12,12,0,1,1,10-21.82C211.27,46.66,236,85.48,236,128Z",
   stop: "M128,20A108,108,0,1,0,236,128,108.12,108.12,0,0,0,128,20Zm84,108a83.59,83.59,0,0,1-16.81,50.37L77.63,60.81A84,84,0,0,1,212,128ZM44,128A83.59,83.59,0,0,1,60.81,77.63L178.37,195.19A84,84,0,0,1,44,128Z",
 }
-const RESULT_ICON = { sent: ICON.pass, blocked: ICON.stop, wait: ICON.wait }
-
 /** The Real payment / Forged proof switch: each mode checks the two locks in turn, then shows
  *  whether the money moved. The markup holds the Real payment outcome, so it reads without this. */
 export function mountOxide(root: HTMLElement, reduceMotion: boolean) {
   const stage = root.querySelector<HTMLElement>("[data-vault]")
-  const result = root.querySelector<HTMLElement>("[data-result]")
-  const resultText = result?.querySelector("[data-result-text]")
   const seam = root.querySelector("[data-seam]")
   const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-mode]"))
   const locks = (["aztec", "oxide"] as const).map((name) => ({
     item: root.querySelector<HTMLElement>(`[data-lock="${name}"]`),
     ring: root.querySelector<SVGElement>(`[data-ring="${name}"]`),
   }))
-  if (!stage || !result || !resultText || !seam || buttons.length !== 2) return
+  if (!stage || !seam || buttons.length !== 2) return
 
   const setLock = (i: number, state: Lock) => {
     const { item, ring } = locks[i]
@@ -35,9 +31,6 @@ export function mountOxide(root: HTMLElement, reduceMotion: boolean) {
     item?.querySelector("path")?.setAttribute("d", ICON[state])
   }
   const setResult = (state: Result) => {
-    result.dataset.state = state
-    resultText.textContent = oxide.result[state]
-    result.querySelector("path")?.setAttribute("d", RESULT_ICON[state])
     seam.classList.toggle("is-open", state === "sent")
   }
 
@@ -79,7 +72,6 @@ export function mountOxide(root: HTMLElement, reduceMotion: boolean) {
     setLock(0, "pass")
     setLock(1, "pass")
     setResult("sent")
-    result.setAttribute("role", "status")
     return
   }
 
@@ -88,7 +80,6 @@ export function mountOxide(root: HTMLElement, reduceMotion: boolean) {
   setLock(0, "wait")
   setLock(1, "wait")
   setResult("wait")
-  result.setAttribute("role", "status")
   const schedule = () => {
     window.clearTimeout(cycle)
     if (!auto || !onScreen || seen) return
