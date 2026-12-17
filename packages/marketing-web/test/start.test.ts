@@ -29,8 +29,8 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-function mount(check: TagAvailability["check"]) {
-  const { window } = new JSDOM(html)
+function mount(check: TagAvailability["check"], url?: string) {
+  const { window } = new JSDOM(html, { url })
   vi.stubGlobal("window", window)
   vi.stubGlobal("document", window.document)
   const section = window.document.querySelector<HTMLElement>("#start")!
@@ -188,6 +188,15 @@ describe("tag picker", () => {
     const past = page.section.querySelector<HTMLAnchorElement>("[data-past-tag]")!
     expect(past.href).toBe("https://wallet.zk.money/?welcome-back")
     expect(past.textContent).toBe("Your tag is free.")
+  })
+
+  it("sends the tag and the past-user link to the staging wallet from staging", async () => {
+    const page = mount(async () => "available", "https://staging.zk.money/")
+    page.type("alice")
+    await vi.runAllTimersAsync()
+    expect(page.cta().href).toBe("https://wallet.staging.zk.money/?flow=tag&tag=alice")
+    const past = page.section.querySelector<HTMLAnchorElement>("[data-past-tag]")!
+    expect(past.href).toBe("https://wallet.staging.zk.money/?welcome-back")
   })
 
   it("hides the helper until an invalid tag is typed or submitted", async () => {
