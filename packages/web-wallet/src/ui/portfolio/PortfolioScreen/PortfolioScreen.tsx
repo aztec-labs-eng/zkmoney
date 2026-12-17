@@ -3,7 +3,6 @@ import {
   MenuList,
   MenuListRow,
   PageHeader,
-  PromoArt,
   PromoCard,
   PromoCarousel,
   Section,
@@ -127,7 +126,7 @@ function Portfolio() {
                 onClick={() => navigate(WALLET_PATH)}
               />
               <MenuListRow
-                icon="coins-line"
+                icon="coins"
                 iconTone="brand"
                 title={copy.savings.title}
                 subtitle={
@@ -142,7 +141,7 @@ function Portfolio() {
                 onClick={() => navigate(SAVINGS_PATH)}
               />
               <MenuListRow
-                icon="line-chart-line"
+                icon="chart-line-up"
                 iconTone="brand"
                 title={copy.invest.title}
                 subtitle={copy.invest.subtitle}
@@ -165,7 +164,7 @@ function Portfolio() {
                 <PromoCard
                   title={copy.promos.split.title}
                   body={copy.promos.split.body}
-                  art={<PromoArt name="link" />}
+                  icon="receipt"
                   onClick={() => navigate("/splits/new")}
                 />
               )}
@@ -176,13 +175,13 @@ function Portfolio() {
                     ? undefined
                     : fmt(copy.promos.savings.body, { apy: apyPercent(offered) })
                 }
-                art={<PromoArt name="chart" />}
+                icon="coins"
                 onClick={() => navigate(SAVINGS_PATH)}
               />
               <PromoCard
                 title={copy.promos.receive.title}
                 body={copy.promos.receive.body}
-                art={<PromoArt name="qr" />}
+                icon="qr-code"
                 onClick={() => guard("receive", () => navigate("/receive"))}
               />
             </PromoCarousel>

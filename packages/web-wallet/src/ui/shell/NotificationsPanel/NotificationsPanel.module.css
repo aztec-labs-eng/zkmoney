@@ -27,7 +27,7 @@
   font-size: 16px;
   font-weight: 600;
   color: var(--text-primary);
-  border-bottom: 1px solid rgba(var(--ink-rgb), 0.07);
+  border-bottom: 1px solid var(--border-hairline);
 }
 :is(:global(.ww-shell), :global(.ww-invite)) .notificationsTitle {
   flex: 1 0 auto;
@@ -42,4 +42,10 @@
   align-items: center;
   gap: var(--space-12);
   margin-left: auto;
+}
+/* The desktop list's rows pad themselves; its empty box keeps the same room from the panel's edges. */
+@media (min-width: 641px) {
+  :is(:global(.ww-shell), :global(.ww-invite)) .notificationsList > :global(.zkm-empty-state) {
+    margin: var(--space-8) var(--space-16);
+  }
 }

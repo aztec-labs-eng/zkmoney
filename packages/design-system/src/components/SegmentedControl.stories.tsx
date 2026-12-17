@@ -45,7 +45,7 @@ export const Appearance: Story = {
 export const WhoFrom: Story = {
   args: {
     options: [
-      { value: "contact", label: "A contact", icon: "contacts-line" },
+      { value: "contact", label: "A contact", icon: "address-book" },
       { value: "anyone", label: "Anyone", icon: "link" },
     ],
     value: "anyone",

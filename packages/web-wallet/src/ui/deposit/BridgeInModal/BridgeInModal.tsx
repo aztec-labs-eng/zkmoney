@@ -779,13 +779,13 @@ export function BridgeInModal({
             items={[
               {
                 id: String(l1ChainId),
-                icon: <ChainIcon chainId={l1ChainId} name={l1ChainName} />,
+                icon: <ChainIcon chainId={l1ChainId} name={l1ChainName} size={40} />,
                 title: l1ChainName,
                 detail: bridgeCopy.chain.direct,
               },
               ...routes.map(({ chain }) => ({
                 id: String(chain.chainId),
-                icon: <ChainIcon chainId={chain.chainId} name={chain.name} />,
+                icon: <ChainIcon chainId={chain.chainId} name={chain.name} size={40} />,
                 title: chain.name,
               })),
             ]}
@@ -815,7 +815,7 @@ export function BridgeInModal({
               const address = tokenAddress(token)
               return {
                 id: token.symbol,
-                icon: <OriginTokenIcon symbol={token.symbol} coins={coins} />,
+                icon: <OriginTokenIcon symbol={token.symbol} coins={coins} size={40} />,
                 title: tokenName(token.symbol),
                 tag: tokenLabel(token),
                 detail: fmt(bridgeCopy.token.detail, {

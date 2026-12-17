@@ -168,7 +168,7 @@ function ExplorerValue({ value, url }: { value: string; url?: string }) {
   return url ? (
     <a href={url} target="_blank" rel="noreferrer">
       {shortAddr(value)}
-      <Icon name="share-box" size={12} color="currentColor" />
+      <Icon name="arrow-square-out" size={12} color="currentColor" />
     </a>
   ) : (
     <b>{shortAddr(value)}</b>

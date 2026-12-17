@@ -9,8 +9,8 @@ import {
 
 const actions = (
   <>
-    <TopNavIconButton variant="outline" icon="notification-2-line" ariaLabel="Notifications" />
-    <TopNavIconButton variant="outline" icon="qr-code-line" ariaLabel="Show QR code" />
+    <TopNavIconButton variant="outline" icon="bell" ariaLabel="Notifications" />
+    <TopNavIconButton variant="outline" icon="qr-code" ariaLabel="Show QR code" />
     <AccountPill
       name="brave-otter-42"
       domain=".zk.money"
@@ -70,7 +70,7 @@ export const Phone: Story = {
     leading: <SearchField placeholder="Search @tag" aria-label="Search tag" suffix=".zk.money" />,
     children: (
       <>
-        <TopNavIconButton variant="outline" icon="notification-2-line" ariaLabel="Notifications" />
+        <TopNavIconButton variant="outline" icon="bell" ariaLabel="Notifications" />
         <AccountPill
           name="brave-otter-42"
           avatar={<GradientInitialAvatar name="brave-otter-42" size={32} />}
