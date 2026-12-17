@@ -1136,9 +1136,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
   const movesRead = sources.moves.loaded && !sources.moves.failed
   // What a move's row reads beside its record: its burn, and history no chain scan is rebuilding.
   const movesSettled =
-    movesRead &&
-    sources.withdrawals.hydrated &&
-    (ctx.activating === true || !sources.catchingUp)
+    movesRead && sources.withdrawals.hydrated && (ctx.activating === true || !sources.catchingUp)
   return {
     items,
     bridge,
