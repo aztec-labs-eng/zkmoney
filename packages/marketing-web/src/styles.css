@@ -281,7 +281,6 @@ button.btn--ghost:hover {
 .nav__toggle {
   display: none;
 }
-/* Glass: a thin tint over a heavy blur, a bright rim catching light from above, a soft drop. */
 .nav__menu {
   position: relative;
   display: flex;
@@ -289,6 +288,10 @@ button.btn--ghost:hover {
   gap: 24px;
   padding: 4px 4px 4px 24px;
   border-radius: 999px;
+}
+/* Glass: a thin tint over a heavy blur, a bright rim catching light from above, a soft drop. */
+.nav__menu,
+.nav::before {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.05) 100%);
   backdrop-filter: blur(24px) saturate(1.8) brightness(1.1);
   -webkit-backdrop-filter: blur(24px) saturate(1.8) brightness(1.1);
@@ -318,7 +321,8 @@ button.btn--ghost:hover {
   mask-composite: exclude;
   pointer-events: none;
 }
-.nav--scrolled .nav__menu {
+.nav--scrolled .nav__menu,
+.nav--scrolled::before {
   background: linear-gradient(180deg, rgba(60, 60, 70, 0.5) 0%, rgba(30, 30, 36, 0.45) 100%);
 }
 .nav__menu a:not(.btn) {
@@ -1389,15 +1393,22 @@ a.panel--tag:focus-visible {
 
 @media (max-width: 1060px) {
   .nav {
+    inset: 12px var(--gutter) auto;
     justify-content: space-between;
     align-items: center;
-    padding: 12px var(--gutter);
-    background: rgba(7, 7, 7, 0.82);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-    border-bottom: 1px solid var(--border-hairline);
+    padding: 6px 8px 6px 16px;
+    border-radius: 28px;
     pointer-events: auto;
     flex-wrap: wrap;
+  }
+  .nav::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border: 1px solid var(--border-card);
+    border-radius: inherit;
+    pointer-events: none;
   }
   .nav > .nav__brand {
     display: inline-flex;
@@ -1405,19 +1416,8 @@ a.panel--tag:focus-visible {
   .nav__menu {
     flex-wrap: wrap;
     gap: 6px 18px;
-    padding: 0;
-    background: none;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-  .nav--scrolled .nav__menu {
-    background: none;
-  }
-  .nav__menu {
-    box-shadow: none;
-  }
-  .nav__menu::before {
-    display: none;
+    padding: 8px 16px 16px;
+    border-radius: 24px;
   }
   .js .nav {
     flex-wrap: nowrap;
@@ -1427,8 +1427,8 @@ a.panel--tag:focus-visible {
     flex-direction: column;
     justify-content: center;
     gap: 6px;
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
     padding: 0 10px;
     border: 0;
     background: none;
@@ -1443,17 +1443,17 @@ a.panel--tag:focus-visible {
   }
   .js .nav__menu {
     position: absolute;
-    top: 100%;
+    top: calc(100% + 8px);
     left: 0;
     right: 0;
+    max-height: calc(100svh - 100% - 32px);
+    overflow-y: auto;
     display: none;
     flex-direction: column;
+    flex-wrap: nowrap;
     align-items: stretch;
     gap: 0;
-    padding: 8px var(--gutter) 16px;
-    border-radius: 0;
-    border-bottom: 1px solid var(--border-hairline);
-    background: var(--surface-dark);
+    background-color: rgba(7, 7, 20, 0.35);
   }
   .js .nav--open .nav__menu {
     display: flex;
@@ -1478,7 +1478,7 @@ a.panel--tag:focus-visible {
     padding: 136px 0 64px;
   }
   .hero__grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .vault-wrap {
     width: 100%;
@@ -1513,6 +1513,57 @@ a.panel--tag:focus-visible {
 @media (max-width: 640px) {
   :root {
     --gutter: 16px;
+  }
+  .hero {
+    padding-top: 104px;
+  }
+  .hero__title {
+    font-size: clamp(32px, 10vw, 40px);
+  }
+  .pills {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    gap: 8px;
+    margin-top: 0;
+  }
+  .pills li {
+    height: auto;
+    min-height: 40px;
+    gap: 6px;
+    padding: 8px 10px;
+    font-size: 14px;
+  }
+  .pills img {
+    flex: none;
+    width: 16px;
+    height: 16px;
+  }
+  .vault {
+    padding: 40px 0 0 16px;
+  }
+  .vault__card {
+    padding: 20px 16px;
+  }
+  .vault__card--back {
+    right: 24px;
+    padding-bottom: 64px;
+  }
+  .vault__switch button {
+    min-height: 44px;
+    gap: 6px;
+    padding: 8px 10px;
+    font-size: 14px;
+  }
+  .vault__balance:not(.vault__balance--sm) {
+    font-size: 36px;
+  }
+  .vault__rows li {
+    gap: 8px;
+    padding: 10px 8px;
+  }
+  .vault__av {
+    width: 28px;
+    height: 28px;
   }
   .showcase {
     padding-inline: 12px;
