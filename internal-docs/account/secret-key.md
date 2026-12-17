@@ -687,6 +687,14 @@ detect-and-fail-closed**.
 
 The refusal names the provider when its id is known (the display-name table in `@obsidion/passkey-web`
 is best-effort; an unrecognized id yields generic copy) and steers the user to a supported one.
+An id of all zeros names Apple Passwords only where its creation shows iCloud Keychain, which
+reports zeros to an app on iOS: a backup-eligible platform passkey made on iOS or macOS
+(`providerNameFor` with the creation). A security key, another device's answer, a passkey that
+can't sync and a zero id off Apple's platforms stay unnamed, since browsers zero a security key's
+id under `none` attestation and any provider may withhold its own. A third-party manager on an
+Apple device that withholds its id looks the same as iCloud Keychain and is named Apple Passwords;
+the name feeds copy only. A name read from the account record alone has no creation to look at, so
+a zero id there stays unnamed too.
 
 This table is the first passkey's. A backup passkey admits a wider set; see
 [Backup passkeys](#backup-passkeys).

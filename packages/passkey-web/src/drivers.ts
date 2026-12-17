@@ -159,8 +159,15 @@ function answeringProvider(
 ): string | undefined {
   if (!options.attachmentLabelTrusted || options.misreportsCrossDevice) return undefined
   if (refusalKindFor(created.aaguid, securityKey) !== "manager") return undefined
-  return providerNameFor(created.aaguid)
+  return createdProviderName(created, securityKey, options.userAgent)
 }
+
+/** The provider `created` names, by its id or, for none, by how it answered on this OS. */
+const createdProviderName = (
+  created: PasskeyCreateResult,
+  securityKey: boolean,
+  userAgent: UserAgentInfo | undefined,
+) => providerNameFor(created.aaguid, { ...created, securityKey, osFamily: userAgent?.osFamily })
 
 /**
  * The line a laptop's refusal adds when Bitwarden's extension answered: it ignores every request
@@ -572,7 +579,10 @@ export async function runBackupPasskeyCreation(
       },
       { extraProviders: options.extraProviders, candidates: options.candidates },
     )
-    const refusal = { providerName: providerNameFor(created.aaguid), userAgent: options.userAgent }
+    const refusal = {
+      providerName: createdProviderName(created, securityKey, options.userAgent),
+      userAgent: options.userAgent,
+    }
     if (!admitted) {
       const candidate = Object.hasOwn(
         options.candidates ?? BACKUP_CANDIDATES,

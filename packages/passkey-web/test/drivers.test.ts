@@ -46,7 +46,13 @@ import {
   contextualiseLocal,
   fakePrf,
 } from "./support/fakePasskeyCeremony.js"
-import { WINDOWS_FIREFOX_UA, edge, windows } from "./support/laptopRows.js"
+import {
+  MAC_CHROME_UA,
+  WINDOWS_CHROME_UA,
+  WINDOWS_FIREFOX_UA,
+  edge,
+  windows,
+} from "./support/laptopRows.js"
 import { IPADS } from "./support/iosDevices.js"
 
 /** Outside the measured set, and unknown to the name table, so a refusal cannot name it. */
@@ -1519,6 +1525,19 @@ describe("naming what answered a refused laptop sign-up", () => {
       const { run } = create("laptop", { route: "local", aaguid }, trusted)
       await expect(run).rejects.toThrow(unnamed)
     }
+  })
+
+  it("names Apple Passwords that answered with no id on a Mac, and nothing elsewhere", async () => {
+    const zeroId = { route: "local", aaguid: ZERO_AAGUID } as const
+    const onMac = { ...trusted, userAgent: parseUserAgent({ userAgent: MAC_CHROME_UA }) }
+    await expect(create("laptop", zeroId, onMac).run).rejects.toMatchObject({
+      code: "passkey.phoneRequired",
+      data: { provider: providerNameFor(APPLE_ICLOUD_AAGUID) },
+    })
+    const onWindows = { ...trusted, userAgent: parseUserAgent({ userAgent: WINDOWS_CHROME_UA }) }
+    await expect(create("laptop", zeroId, onWindows).run).rejects.toThrow(unnamed)
+    const unsynced = { ...zeroId, backupEligible: false }
+    await expect(create("laptop", unsynced, onMac).run).rejects.toThrow(unnamed)
   })
 
   it("names nothing unless the browser's label is trusted", async () => {

@@ -501,6 +501,19 @@ describe("runBackupPasskeyCreation", () => {
     expect(heard).toEqual(["created", "chained"])
   })
 
+  it("names Apple Passwords in its refusal when iCloud Keychain answered on a Mac with no id", async () => {
+    const { run } = backup({
+      route: "local",
+      aaguid: ZERO_AAGUID,
+      prfAtCreate: false,
+      prfAtAssert: false,
+    })
+    await expect(run).rejects.toMatchObject({
+      code: "passkey.backupRefused",
+      data: { kind: "no-prf", provider: providerNameFor(APPLE_ICLOUD_AAGUID) },
+    })
+  })
+
   it("returns nothing for a creation its caller ended while the answer came in", async () => {
     const controller = new AbortController()
     const { run } = backup(
