@@ -36,6 +36,7 @@ mountWaitlist({
       // Storage can be off. The next page then asks for the email again.
     }
   },
+  href: location.href,
 })
 
 /** The honeypot has no form name, so a no-JavaScript submit sends nothing. */

@@ -173,9 +173,10 @@ describe("the form", () => {
     folder?: string
     submit?: (signup: Signup) => Promise<void>
     recalled?: string
+    href?: string
   }
 
-  function mount({ folder = "mobile-app", submit, recalled }: Mount = {}) {
+  function mount({ folder = "mobile-app", submit, recalled, href }: Mount = {}) {
     const { window } = new JSDOM(html(folder))
     const document = window.document
     const signups: Signup[] = []
@@ -189,6 +190,7 @@ describe("the form", () => {
         }),
       recall: () => recalled,
       remember: (email) => void remembered.push(email),
+      href,
     })
     const field = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!
     const email = field<HTMLInputElement>("[data-email]")
@@ -443,5 +445,35 @@ describe("the form", () => {
   it("fills in the email the visitor joined another list with", () => {
     expect(mount({ recalled: "maria@example.com" }).email.value).toBe("maria@example.com")
     expect(mount().email.value).toBe("")
+  })
+
+  it("starts requested visible interests selected and editable without reading email from the URL", () => {
+    const page = mount({
+      folder: "waitlist",
+      href: "https://zk.money/waitlist/?interest=beta%2Capp%2Ccard%2Cunknown&email=maria%40example.com&utm_campaign=investments",
+    })
+    const picked = Array.from(
+      page.document.querySelectorAll<HTMLInputElement>(
+        '[data-interest-option] input[type="checkbox"]:checked',
+      ),
+      (box) => box.value,
+    )
+    expect(picked).toEqual(["app", "beta"])
+    expect(page.email.value).toBe("")
+    const beta = page.document.querySelector<HTMLElement>('[data-interest-option="beta"]')!
+    expect(beta.classList.contains("is-on")).toBe(true)
+    expect(beta.querySelector<HTMLElement>("[data-follow]")?.inert).toBe(false)
+    const hiddenCard = page.document.querySelector<HTMLInputElement>(
+      '[data-interest-option="card"] input[type="checkbox"]',
+    )!
+    expect(hiddenCard.checked).toBe(false)
+    expect(hiddenCard.closest<HTMLElement>("[data-interest-option]")?.hidden).toBe(true)
+
+    const app = page.document.querySelector<HTMLInputElement>(
+      '[data-interest-option="app"] input[type="checkbox"]',
+    )!
+    app.checked = false
+    app.dispatchEvent(new page.document.defaultView!.Event("change", { bubbles: true }))
+    expect(app.closest(".wl-option")?.classList.contains("is-on")).toBe(false)
   })
 })

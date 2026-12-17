@@ -11,6 +11,8 @@ export interface WaitlistOptions {
   /** The email the visitor joined another list with on this visit, to fill in. */
   recall: () => string | undefined
   remember: (email: string) => void
+  /** The page URL. Visible `interest` values start selected; the visitor can change them. */
+  href?: string
 }
 
 interface Field {
@@ -24,7 +26,7 @@ const LISTS: readonly string[] = ["general", "app", "card", "beta"] satisfies Li
 /** Time for a screen reader to find the joined state before its live text fills in. */
 const ANNOUNCE_MS = 150
 
-export function mountWaitlist({ root, submit, recall, remember }: WaitlistOptions) {
+export function mountWaitlist({ root, submit, recall, remember, href }: WaitlistOptions) {
   const list = root.dataset.waitlist as List
   if (!LISTS.includes(list)) throw new Error(`Unknown waitlist: ${list}`)
   const find = <T extends HTMLElement>(selector: string) => {
@@ -35,9 +37,8 @@ export function mountWaitlist({ root, submit, recall, remember }: WaitlistOption
   const pitch = find("[data-pitch]")
   const form = find<HTMLFormElement>("[data-form]")
   const email = find<HTMLInputElement>("[data-email]")
-  if (!cardPromo) {
-    for (const el of root.querySelectorAll<HTMLElement>("[data-card-promo]")) el.hidden = true
-  }
+  for (const el of root.querySelectorAll<HTMLElement>("[data-card-promo]"))
+    el.hidden = !cardPromo
   const region = list === "card" ? find<HTMLSelectElement>("[data-region]") : undefined
   const interests = list === "general" ? find<HTMLElement>("[data-interests]") : undefined
   const interestsError = interests ? find('[data-error="interests"]') : undefined
@@ -153,6 +154,18 @@ export function mountWaitlist({ root, submit, recall, remember }: WaitlistOption
     if (!interests) return undefined
     const picked = interests.querySelectorAll('input[type="checkbox"]:checked').length
     return picked > 0 ? undefined : copy.errors.interests
+  }
+
+  // A wallet link can ask for one or more visible options. The choices stay editable, unknown
+  // values and held promotions are ignored, and no email is ever read from the URL.
+  if (interests && href) {
+    const requested = new Set(
+      (new URL(href).searchParams.get("interest") ?? "")
+        .split(",")
+        .map((value) => value.trim().toLowerCase()),
+    )
+    for (const item of followUps) item.box.checked = requested.has(item.value)
+    syncFollowUps()
   }
 
   const known = recall()
