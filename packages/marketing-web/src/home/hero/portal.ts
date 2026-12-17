@@ -21,8 +21,9 @@ const LOOP = SPACING * COUNT
 const END_X = 2.4
 const GLYPHS = "0123456789"
 const BACKGROUND = 0x1e1e1e
-// A decoration needs no more than 60 frames a second, even on a 120 Hz screen.
-const FRAME_MS = 1000 / 60
+// The shortest gap between rendered frames. Screens of 120 Hz and faster get every other frame,
+// about 60 a second. Screens up to 90 Hz keep every frame.
+const MIN_FRAME_GAP_MS = 10
 
 const PASS_VERTEX = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`
 
@@ -323,7 +324,7 @@ export async function startPortal(
   // The loop runs only while the stage is on screen. Hidden tabs get no frames at all.
   let last = performance.now()
   const frame = (now: number) => {
-    if (now - last < FRAME_MS - 1) return
+    if (now - last < MIN_FRAME_GAP_MS) return
     const dt = Math.min(0.05, (now - last) / 1000)
     last = now
     step(dt)
