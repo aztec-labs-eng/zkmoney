@@ -29,6 +29,17 @@ test("a passkey the phone saw on a security key says so", () => {
   ])
 })
 
+test("a passkey names the manager the page named for it", () => {
+  const account = {
+    credentialId: signUp.credentialId,
+    passkeys: [{ ...signUp, manager: "1Password" }, backup],
+  }
+  assert.deepEqual(passkeyChoices(account, [backup.credentialId]), [
+    { credentialId: signUp.credentialId, role: "signUp", manager: "1Password", lastUsed: true },
+    { credentialId: backup.credentialId, role: "backup", securityKey: true },
+  ])
+})
+
 test("several backups are numbered in the order Ethereum lists them", () => {
   const second = { credentialId: "c2Vjb25k", backup: true as const }
   const account = { credentialId: second.credentialId, passkeys: [signUp, backup, second] }

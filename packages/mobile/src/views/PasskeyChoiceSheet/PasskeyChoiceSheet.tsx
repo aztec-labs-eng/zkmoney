@@ -25,7 +25,10 @@ export function PasskeyChoiceSheet({ tag, choices, onChoose, onClose }: Props) {
   )
 }
 
-/** A remembered account's passkeys, one row each, the last used first. A link's sheet lists them too. */
+/**
+ * A remembered account's passkeys, one row each, the last used first, under the manager each is
+ * saved in where the page named it. A link's sheet lists them too.
+ */
 export function PasskeyChoices({ choices, onChoose }: Omit<Props, "tag" | "onClose">) {
   return (
     <View style={styles.rows}>
@@ -38,7 +41,7 @@ export function PasskeyChoices({ choices, onChoose }: Omit<Props, "tag" | "onClo
               ? fill(copy.numbered, { number: String(choice.number) })
               : copy.role[choice.role]
           }
-          subtitle={choice.securityKey ? copy.securityKey : undefined}
+          subtitle={choice.manager ?? (choice.securityKey ? copy.securityKey : undefined)}
           aside={choice.lastUsed ? copy.lastUsed : undefined}
           onPress={() => onChoose(choice.credentialId)}
         />

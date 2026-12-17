@@ -11,6 +11,8 @@ export interface PasskeyChoice {
   role: "signUp" | "backup" | "unknown"
   /** A backup's number among several, from 1, in the order Ethereum lists them. */
   number?: number
+  /** The passkey manager it is saved in, such as 1Password, where the page named one. */
+  manager?: string
   /** The passkey that last logged in to the account on this phone. */
   lastUsed?: true
   /** The phone has seen it on a security key. */
@@ -47,6 +49,7 @@ export function passkeyChoices(
       credentialId,
       role: !known ? "unknown" : known.backup ? "backup" : "signUp",
       ...(backups.length > 1 && number > 0 && { number }),
+      ...(known?.manager && { manager: known.manager }),
       ...(credentialId === account.credentialId && { lastUsed: true as const }),
       ...(onSecurityKey.includes(credentialId) && { securityKey: true as const }),
     }
