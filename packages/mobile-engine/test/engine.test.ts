@@ -290,6 +290,7 @@ function running(
   })
   const engine = createEngine({
     ...facts,
+    threads: memoryStore(facts.threads).readonly,
     boot,
     lifecycle,
     now,

@@ -1,5 +1,6 @@
 import { createPace } from "@obsidion/core/cadence"
 import { bestEffort } from "@obsidion/core/errors"
+import { memoryStore } from "@obsidion/front-core/headless"
 import { bootWallet } from "./app/boot"
 import { readEngineConfig } from "./app/config"
 import { createEngine } from "./app/engine"
@@ -20,6 +21,7 @@ import { nativeCeremony } from "./platform/passkeyCeremony"
 import { nativeProve } from "./platform/nativeProver"
 import { removePageData } from "./platform/pageStores"
 import { pagePrefs } from "./platform/prefs"
+import { threadsLoad } from "./platform/threads"
 import { pageUsage } from "./platform/usage"
 
 declare const __PAGE_BUILD__: string
@@ -43,10 +45,16 @@ async function openPage() {
   const payment = createPaymentStage(now)
   const prove = nativeProve(window, __AZTEC_MAJOR__, () => payment.hear({ kind: "proved" }))
   const storeKey = nativeStoreKey(window)
+  // Started at once, so its two workers load while the boot reads the network.
+  const threads = memoryStore(false)
+  const threadsLoaded = threadsLoad().then((loaded) => {
+    threads.set(loaded)
+    return loaded
+  })
   const engine = createEngine({
     build: __PAGE_BUILD__,
     network: config.network,
-    threads: globalThis.crossOriginIsolated === true,
+    threads: threads.readonly,
     prover: prove ? "native" : "wasm",
     boot: () =>
       bootWallet(
@@ -61,7 +69,7 @@ async function openPage() {
           usage,
           origin,
         },
-        { prove, storeKey },
+        { prove, storeKey, threads: threadsLoaded },
       ),
     lifecycle,
     now,

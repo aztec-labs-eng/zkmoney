@@ -186,7 +186,8 @@ export interface BootedWallet
 export interface EngineDeps {
   build: string
   network: string
-  threads: boolean
+  /** Whether bb.js proves on several threads: false until the page's probe answers. */
+  threads: ReadonlyStore<boolean>
   prover: EngineState["prover"]
   boot(): Promise<BootedWallet>
   lifecycle: Lifecycle
@@ -423,6 +424,7 @@ export function createEngine(deps: EngineDeps): Engine {
       deps.lifecycle.busy,
       prefs,
       fees,
+      deps.threads,
     ],
     (
       booted,
@@ -437,11 +439,12 @@ export function createEngine(deps: EngineDeps): Engine {
       busy,
       set,
       fee,
+      threads,
     ): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
-      threads: deps.threads,
+      threads,
       prover: deps.prover,
       wallet: serviceStatus(booted),
       ...(booted.status === "failed" && { failure: failed(booted.error, "boot") }),
