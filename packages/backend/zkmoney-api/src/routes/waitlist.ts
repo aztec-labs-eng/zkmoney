@@ -73,7 +73,7 @@ export const WaitlistSchema = z.object({
     .toLowerCase()
     .max(254)
     .pipe(z.email({ pattern: z.regexes.unicodeEmail })),
-  // The /mobile-waitlist/ page sends no list: it is the app's.
+  // A signup that names no list joins the app's.
   list: z.enum(WAITLIST_LISTS).default("app"),
   interests: z
     .array(z.unknown())
@@ -157,9 +157,9 @@ const globalLimiter = rateLimit({
 })
 
 /**
- * The waitlists on marketing-web's /waitlist/, /mobile-app/, /card/ and /beta/ pages, and the app
- * waitlist on /mobile-waitlist/. Public and ungated, like the minimum version. It answers 204 for a
- * new email and a listed one alike, so it never says who is on a list.
+ * The waitlists on marketing-web's /waitlist/, /mobile-app/, /card/ and /beta/ pages. Public and
+ * ungated, like the minimum version. It answers 204 for a new email and a listed one alike, so it
+ * never says who is on a list.
  */
 export function createWaitlistRouter(pool: Pool): Router {
   const router = Router()
