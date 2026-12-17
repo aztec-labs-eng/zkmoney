@@ -34,7 +34,7 @@ function mount(check: TagAvailability["check"]) {
     input,
     status: () => section.querySelector<HTMLElement>("[data-tag-status]")!,
     cta: () => section.querySelector<HTMLAnchorElement>("[data-tag-continue]")!,
-    payPage: () => section.querySelector<HTMLElement>("[data-pay-page]")!,
+    form: () => section.querySelector<HTMLFormElement>("[data-tag-form]")!,
     suggestions: () =>
       Array.from(
         section.querySelectorAll<HTMLButtonElement>(".start__suggestion"),
@@ -44,6 +44,11 @@ function mount(check: TagAvailability["check"]) {
       input.value = value
       input.dispatchEvent(new window.Event("input", { bubbles: true }))
       vi.advanceTimersByTime(350)
+    },
+    submit: () => {
+      const event = new window.Event("submit", { bubbles: true, cancelable: true })
+      section.querySelector<HTMLFormElement>("[data-tag-form]")!.dispatchEvent(event)
+      return event
     },
   }
 }
@@ -102,12 +107,15 @@ describe("tag rules", () => {
 })
 
 describe("tag picker", () => {
-  it("shows the latest available answer, pay page and wallet handoff", async () => {
+  it("shows the latest available answer and wallet handoff without a pay-page line", async () => {
     const page = mount(async () => "available")
     page.type("alice")
     await vi.runAllTimersAsync()
     expect(page.status().textContent).toBe("That tag is available.")
-    expect(page.payPage().textContent).toBe("Your pay page: zk.money/pay/alice")
+    expect(page.section.querySelector("[data-pay-page]")).toBeNull()
+    expect(page.cta().textContent?.trim()).toBe("Claim tag")
+    expect(page.cta().hasAttribute("aria-disabled")).toBe(false)
+    expect(page.cta().tabIndex).toBe(0)
     expect(page.cta().href).toBe("https://wallet.zk.money/?flow=tag&tag=alice")
   })
 
@@ -122,7 +130,8 @@ describe("tag picker", () => {
     expect(page.status().textContent).toBe("That tag is taken. Try another.")
     expect(page.suggestions()).toEqual(["@maria-1", "@maria-2", "@mariapay"])
     expect(checked).toEqual(["maria", "maria-1", "maria-2", "mariapay"])
-    expect(page.cta().getAttribute("aria-disabled")).toBe("true")
+    expect(page.cta().hasAttribute("aria-disabled")).toBe(false)
+    expect(page.cta().tabIndex).toBe(0)
   })
 
   it("ignores stale answers when the input changes", async () => {
@@ -141,29 +150,55 @@ describe("tag picker", () => {
     resolveFirst("taken")
     await vi.runAllTimersAsync()
     expect(page.status().dataset.state).toBe("available")
-    expect(page.payPage().textContent).toContain("/bob")
   })
 
-  it("keeps Continue usable on unknown so the wallet can decide", async () => {
+  it("keeps Claim tag usable on unknown so the wallet can decide", async () => {
     const page = mount(async () => "unavailable")
     page.type("alice")
     await vi.runAllTimersAsync()
     expect(page.status().textContent).toBe("Check availability in the wallet")
-    expect(page.cta().getAttribute("aria-disabled")).toBe("false")
+    expect(page.cta().hasAttribute("aria-disabled")).toBe(false)
     expect(page.cta().href).toBe("https://wallet.zk.money/?flow=tag&tag=alice")
     const past = page.section.querySelector<HTMLAnchorElement>("[data-past-tag]")!
     expect(past.href).toBe("https://wallet.zk.money/?welcome-back")
     expect(past.textContent).toBe("Your tag is free.")
   })
 
-  it("rejects invalid names before calling the service", async () => {
+  it("hides the helper until an invalid tag is typed or submitted", async () => {
     const check = vi.fn(async () => "available" as const)
     const page = mount(check)
+    expect(page.status().textContent).toBe("")
     page.type("bob_smith")
     await vi.runAllTimersAsync()
     expect(check).not.toHaveBeenCalled()
+    expect(page.status().textContent).toBe("")
+    const event = page.submit()
+    expect(event.defaultPrevented).toBe(true)
     expect(page.status().textContent).toContain("Use 1 to 31")
-    expect(page.cta().getAttribute("aria-disabled")).toBe("true")
+    expect(page.status().dataset.state).toBe("error")
+    expect(page.input.getAttribute("aria-invalid")).toBe("true")
+    expect(page.section.ownerDocument.activeElement).toBe(page.input)
+    expect(page.cta().hasAttribute("aria-disabled")).toBe(false)
+  })
+
+  it("asks for a tag on empty submit and keeps focus in the input", () => {
+    const page = mount(async () => "available")
+    const event = page.submit()
+    expect(event.defaultPrevented).toBe(true)
+    expect(page.status().textContent).toBe("Enter your tag.")
+    expect(page.status().dataset.state).toBe("error")
+    expect(page.section.ownerDocument.activeElement).toBe(page.input)
+  })
+
+  it("keeps suggestions after a taken submit and focuses the input", async () => {
+    const page = mount(async (tag) => (tag === "maria" ? "taken" : "available"))
+    page.type("maria")
+    await vi.runAllTimersAsync()
+    page.submit()
+    expect(page.status().textContent).toBe("That tag is taken. Try another.")
+    expect(page.status().dataset.state).toBe("error")
+    expect(page.suggestions()).toEqual(["@maria-1", "@maria-2", "@mariapay"])
+    expect(page.section.ownerDocument.activeElement).toBe(page.input)
   })
 
   it("caps live suggestion checks at three", async () => {

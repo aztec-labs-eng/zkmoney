@@ -1,4 +1,11 @@
-import { accountAvailability, normalizeTag, tagSuggestions, validTag, type TagAvailability, type TagStatus } from "./tagAvailability"
+import {
+  accountAvailability,
+  normalizeTag,
+  tagSuggestions,
+  validTag,
+  type TagAvailability,
+  type TagStatus,
+} from "./tagAvailability"
 import { start } from "./start.copy"
 
 const DEBOUNCE_MS = 350
@@ -6,25 +13,28 @@ const PLACEHOLDER_MS = 2600
 const EXAMPLES = ["maya", "leo", "private-otter"]
 const PAST_USERS_URL = "https://wallet.zk.money/?welcome-back"
 
-/** Progressive tag check, pay-page line and wallet handoff. The markup opens the wallet without JS. */
+type State = TagStatus | "idle" | "error"
+
+/** Live tag check and wallet handoff. The CTA stays enabled so every press gets an answer. */
 export function mountStart(
   root: HTMLElement,
   reduceMotion: boolean,
   availability: TagAvailability = accountAvailability(location.hostname),
 ) {
+  const form = root.querySelector<HTMLFormElement>("[data-tag-form]")
   const input = root.querySelector<HTMLInputElement>("[data-tag-input]")
   const status = root.querySelector<HTMLElement>("[data-tag-status]")
   const continueLink = root.querySelector<HTMLAnchorElement>("[data-tag-continue]")
   const pastLink = root.querySelector<HTMLAnchorElement>("[data-past-tag]")
   const suggestions = root.querySelector<HTMLElement>("[data-tag-suggestions]")
-  const payPage = root.querySelector<HTMLElement>("[data-pay-page]")
-  if (!input || !status || !continueLink || !pastLink || !suggestions || !payPage) return
+  if (!form || !input || !status || !continueLink || !pastLink || !suggestions) return
 
   let timer = 0
   let placeholderTimer = 0
   let placeholderIndex = 0
   let request = 0
   let focused = false
+  let state: State = "idle"
 
   const walletHref = (tag: string) => {
     const url = new URL("https://wallet.zk.money/")
@@ -33,24 +43,27 @@ export function mountStart(
     return url.href
   }
 
-  const renderPayPage = (tag: string) => {
-    payPage.textContent = `Your pay page: zk.money/pay/${tag || start.preview.sample}`
+  const showError = (message: string) => {
+    window.clearTimeout(timer)
+    request += 1
+    state = "error"
+    status.textContent = message
+    status.dataset.state = "error"
+    input.setAttribute("aria-invalid", "true")
+    input.focus()
   }
 
-  const render = (state: TagStatus | "idle", tag: string) => {
-    status.textContent = start.status[state]
-    status.dataset.state = state
-    input.setAttribute("aria-invalid", String(state === "invalid"))
-    const usable = state === "available" || state === "unavailable"
-    const showTag = state !== "idle" && state !== "invalid" && Boolean(tag)
-    continueLink.setAttribute("aria-disabled", String(!usable))
-    continueLink.tabIndex = usable ? 0 : -1
+  const render = (next: TagStatus | "idle", tag: string) => {
+    state = next
+    status.textContent = start.status[next]
+    status.dataset.state = next
+    input.setAttribute("aria-invalid", "false")
+    const usable = next === "available" || next === "unavailable"
     continueLink.href = walletHref(usable ? tag : "")
-    if (state !== "taken") {
+    if (next !== "taken") {
       suggestions.replaceChildren()
       suggestions.hidden = true
     }
-    renderPayPage(showTag ? tag : "")
   }
 
   const showSuggestions = async (tag: string, id: number) => {
@@ -83,7 +96,7 @@ export function mountStart(
       return
     }
     if (!tag || !validTag(tag)) {
-      render("invalid", tag)
+      render("idle", "")
       return
     }
     render("checking", tag)
@@ -95,9 +108,9 @@ export function mountStart(
         result = "unavailable"
       }
       if (id !== request) return
-      const state = result === "available" || result === "taken" ? result : "unavailable"
-      render(state, tag)
-      if (state === "taken") void showSuggestions(tag, id)
+      const next = result === "available" || result === "taken" ? result : "unavailable"
+      render(next, tag)
+      if (next === "taken") void showSuggestions(tag, id)
     }, DEBOUNCE_MS)
   }
 
@@ -123,14 +136,59 @@ export function mountStart(
   })
   input.addEventListener("input", () => {
     stopPlaceholder()
+    input.setAttribute("aria-invalid", "false")
     check()
   })
+  const submit = () => {
+    const tag = normalizeTag(input.value) ?? ""
+    if (!input.value.trim()) {
+      showError(start.error.empty)
+      return
+    }
+    if (!tag || !validTag(tag)) {
+      showError(start.error.rules)
+      return
+    }
+    if (state === "taken") {
+      showError(start.status.taken)
+      return
+    }
+    if (state === "available" || state === "unavailable") {
+      window.location.href = walletHref(tag)
+      return
+    }
+    const id = ++request
+    state = "checking"
+    status.textContent = start.status.checking
+    status.dataset.state = "checking"
+    void availability
+      .check(tag)
+      .then((result) => {
+        if (id !== request || tag !== (normalizeTag(input.value) ?? "")) return
+        const next = result === "available" || result === "taken" ? result : "unavailable"
+        render(next, tag)
+        if (next === "taken") {
+          void showSuggestions(tag, id)
+          showError(start.status.taken)
+          return
+        }
+        window.location.href = walletHref(tag)
+      })
+      .catch(() => {
+        if (id !== request || tag !== (normalizeTag(input.value) ?? "")) return
+        render("unavailable", tag)
+        window.location.href = walletHref(tag)
+      })
+  }
+  form.addEventListener("submit", (event) => {
+    event.preventDefault()
+    submit()
+  })
   continueLink.addEventListener("click", (event) => {
-    const state = status.dataset.state
-    if (state !== "available" && state !== "unavailable") event.preventDefault()
+    event.preventDefault()
+    submit()
   })
   pastLink.href = PAST_USERS_URL
   render("idle", "")
-  renderPayPage("")
   cyclePlaceholder()
 }

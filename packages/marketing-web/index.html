@@ -715,7 +715,7 @@
         <div class="wrap">
           <div class="start__intro">
             <h2 class="title start__title" id="start-title">{{start.title}}</h2>
-            <p class="lede start__lede">{{start.lede}}</p>
+            <p class="lede start__lede">{{start.ledeA}}<s class="tags__strike">{{tags.titleStrike}}</s>{{start.ledeB}}</p>
           </div>
           <form class="start__picker" data-tag-form novalidate>
             <label class="start__label" for="start-tag">{{start.tagLabel}}</label>
@@ -732,15 +732,12 @@
                 minlength="1"
                 maxlength="31"
                 placeholder="{{start.tagPlaceholder}}"
-                aria-describedby="start-tag-pay-page start-tag-status"
+                aria-describedby="start-tag-status"
                 data-tag-input
               />
               <span class="start__suffix" aria-hidden="true">{{start.tagSuffix}}</span>
             </div>
-            <p class="start__pay-page" id="start-tag-pay-page" data-pay-page>Your pay page: zk.money/pay/{{start.preview.sample}}</p>
-            <p class="start__status" id="start-tag-status" role="status" aria-live="polite" data-tag-status>
-              {{start.status.idle}}
-            </p>
+            <p class="start__status" id="start-tag-status" role="status" aria-live="polite" data-tag-status></p>
             <div class="start__suggestions" data-tag-suggestions hidden></div>
             <a class="btn btn--primary start__cta" data-cta="start_tag_wallet" data-tag-continue href="https://wallet.zk.money/?flow=tag">
               {{start.cta}}

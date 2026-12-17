@@ -44,7 +44,7 @@
   min-height: 64px;
   padding-inline: 18px;
   border: 1.5px solid var(--line);
-  border-radius: 18px;
+  border-radius: 999px;
   background: var(--paper);
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
@@ -90,11 +90,9 @@
   font-weight: 400;
 }
 
-.start__pay-page {
-  overflow-wrap: anywhere;
-  color: var(--muted);
-  font-size: 15px;
-  line-height: 22px;
+.start__entry:has(.start__input[aria-invalid="true"]) {
+  border-color: #b3261e;
+  box-shadow: 0 0 0 1px #b3261e;
 }
 
 .start__status {
@@ -109,7 +107,7 @@
 }
 
 .start__status[data-state="taken"],
-.start__status[data-state="invalid"] {
+.start__status[data-state="error"] {
   color: #b3261e;
 }
 
@@ -149,12 +147,6 @@
   padding-inline: 20px;
   font-size: 16px;
   line-height: 20px;
-}
-
-.start .start__cta[aria-disabled="true"] {
-  cursor: default;
-  opacity: 0.48;
-  transform: none;
 }
 
 .start__past {
