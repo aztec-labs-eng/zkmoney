@@ -1,3 +1,4 @@
+import { cardPromo } from "./cardPromo"
 import { faq } from "./home/faq.copy"
 import { invest } from "./home/invest.copy"
 import { overview } from "./home/overview.copy"
@@ -37,8 +38,12 @@ export const copy = {
   trustModel: "Trust model",
   strip: {
     tag: "Early access",
-    copy: "The mobile app, zk.money Card and beta program are on the way.",
-    copyShort: "The app, Card and beta are on the way.",
+    copy: cardPromo
+      ? "The mobile app, zk.money Card and beta program are on the way."
+      : "The mobile app and beta program are on the way.",
+    copyShort: cardPromo
+      ? "The app, Card and beta are on the way."
+      : "The app and beta are on the way.",
     join: "Join the list",
   },
   nav: {
@@ -49,7 +54,7 @@ export const copy = {
     privacy: "Privacy",
     security: "Security",
     faq: "FAQ",
-    early: "The app and Card are on the way",
+    early: cardPromo ? "The app and Card are on the way" : "The app and beta are on the way",
   },
   hero: {
     title: "A private wallet for onchain money",

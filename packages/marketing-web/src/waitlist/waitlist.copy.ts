@@ -49,7 +49,7 @@ export default {
       },
       invites: {
         title: "Early invites",
-        body: "Card invites and new features go to the list first.",
+        body: "New features go to the list first.",
       },
       shape: {
         title: "Help shape it",

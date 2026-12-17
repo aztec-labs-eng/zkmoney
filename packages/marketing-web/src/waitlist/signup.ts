@@ -1,3 +1,4 @@
+import { cardPromo } from "../cardPromo"
 import { ping, trafficSource } from "../metrics"
 
 /** The general list, plus the three campaign lists. */
@@ -76,9 +77,9 @@ export function signupRequest(
     website,
   }
   if (signup.list === "general") {
-    body.interests = signup.interests
+    body.interests = cardPromo ? signup.interests : signup.interests.filter((i) => i !== "card")
     if (signup.answers?.app) body.phone = signup.answers.app
-    if (signup.answers?.card) {
+    if (cardPromo && signup.answers?.card) {
       const region = signup.answers.card
       body.region = REGIONS[region] ?? region
     }
@@ -129,7 +130,9 @@ export async function submitSignup(
       interest_app:
         signup.list === "app" || (signup.list === "general" && signup.interests.includes("app")),
       interest_card:
-        signup.list === "card" || (signup.list === "general" && signup.interests.includes("card")),
+        cardPromo &&
+        (signup.list === "card" ||
+          (signup.list === "general" && signup.interests.includes("card"))),
       interest_beta:
         signup.list === "beta" || (signup.list === "general" && signup.interests.includes("beta")),
     })

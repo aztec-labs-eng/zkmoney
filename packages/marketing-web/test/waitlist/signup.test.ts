@@ -56,9 +56,8 @@ describe("signupRequest", () => {
     expect(body).toEqual({
       email: "maria@example.com",
       list: "general",
-      interests: ["app", "card", "beta"],
+      interests: ["app", "beta"],
       phone: "iphone",
-      region: "latin-america-caribbean",
       suggestion: "A family wallet",
       source: "email",
       utm_source: "email",
@@ -122,7 +121,7 @@ describe("submitSignup", () => {
       source: "email",
       campaign: "waitlist",
       interest_app: true,
-      interest_card: true,
+      interest_card: false,
       interest_beta: true,
     })
     expect(JSON.stringify(vi.mocked(ping).mock.calls)).not.toContain("maria@example.com")

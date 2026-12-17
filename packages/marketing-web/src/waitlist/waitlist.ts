@@ -2,6 +2,7 @@
 import { emailProblem } from "./email"
 import { InvalidEmailError, type List, type Signup } from "./signup"
 import copy from "./waitlist.copy"
+import { cardPromo } from "../cardPromo"
 
 export interface WaitlistOptions {
   /** The page's `[data-waitlist]` element, which names its list and holds both states. */
@@ -34,6 +35,9 @@ export function mountWaitlist({ root, submit, recall, remember }: WaitlistOption
   const pitch = find("[data-pitch]")
   const form = find<HTMLFormElement>("[data-form]")
   const email = find<HTMLInputElement>("[data-email]")
+  if (!cardPromo) {
+    for (const el of root.querySelectorAll<HTMLElement>("[data-card-promo]")) el.hidden = true
+  }
   const region = list === "card" ? find<HTMLSelectElement>("[data-region]") : undefined
   const interests = list === "general" ? find<HTMLElement>("[data-interests]") : undefined
   const interestsError = interests ? find('[data-error="interests"]') : undefined
@@ -41,18 +45,18 @@ export function mountWaitlist({ root, submit, recall, remember }: WaitlistOption
   const button = find<HTMLButtonElement>('button[type="submit"]')
   const join = button.textContent ?? ""
   const followUps = interests
-    ? Array.from(interests.querySelectorAll<HTMLElement>("[data-interest-option]")).map(
-        (option) => {
-          const value = option.dataset.interestOption!
-          const box = option.querySelector<HTMLInputElement>('input[type="checkbox"]')!
-          const follow = option.querySelector<HTMLElement>("[data-follow]")!
-          const radio = follow.querySelector<HTMLInputElement>('input[type="radio"]')
-          const select = follow.querySelector<HTMLSelectElement>("select")
-          const textarea = follow.querySelector<HTMLTextAreaElement>("textarea")
-          const error = follow.querySelector<HTMLElement>("[data-error]")
-          return { value, box, follow, radio, select, textarea, error }
-        },
-      )
+    ? Array.from(
+        interests.querySelectorAll<HTMLElement>("[data-interest-option]:not([hidden])"),
+      ).map((option) => {
+        const value = option.dataset.interestOption!
+        const box = option.querySelector<HTMLInputElement>('input[type="checkbox"]')!
+        const follow = option.querySelector<HTMLElement>("[data-follow]")!
+        const radio = follow.querySelector<HTMLInputElement>('input[type="radio"]')
+        const select = follow.querySelector<HTMLSelectElement>("select")
+        const textarea = follow.querySelector<HTMLTextAreaElement>("textarea")
+        const error = follow.querySelector<HTMLElement>("[data-error]")
+        return { value, box, follow, radio, select, textarea, error }
+      })
     : []
   const joined = find("[data-joined]")
   const heading = find("[data-joined-title]")

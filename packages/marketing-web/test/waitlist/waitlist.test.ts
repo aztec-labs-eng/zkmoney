@@ -71,9 +71,14 @@ describe.each(PAGES)("the $folder page", ({ list, folder }) => {
 
   it("sends Create account to the wallet and offers the other lists once joined", () => {
     const joined = document.querySelector<HTMLElement>("[data-joined]")!
-    const links = Array.from(joined.querySelectorAll("a"), (a) => a.getAttribute("href"))
+    const links = Array.from(joined.querySelectorAll<HTMLAnchorElement>("a"))
+      .filter((a) => !a.hidden)
+      .map((a) => a.getAttribute("href"))
     const others = PAGES.filter(
-      (page) => page.list !== list && (list === "general" || page.list !== "general"),
+      (page) =>
+        page.list !== list &&
+        page.list !== "card" &&
+        (list === "general" || page.list !== "general"),
     ).map((page) => `/${page.folder}/`)
     expect(links).toEqual(["https://wallet.zk.money/?flow=create", ...others])
   })
@@ -98,8 +103,17 @@ describe.each(PAGES)("the $folder page", ({ list, folder }) => {
       const picks = document.querySelectorAll<HTMLInputElement>(
         '[data-interests] input[type="checkbox"]',
       )
-      expect(Array.from(picks, (input) => input.value)).toEqual(["app", "card", "beta"])
-      expect(document.querySelectorAll("[data-follow]").length).toBe(3)
+      expect(
+        Array.from(picks)
+          .filter((input) => !input.closest<HTMLElement>("[data-interest-option]")?.hidden)
+          .map((input) => input.value),
+      ).toEqual(["app", "beta"])
+      expect(document.querySelector<HTMLElement>('[data-interest-option="card"]')?.hidden).toBe(true)
+      expect(
+        document
+          .querySelector<HTMLElement>('[data-interest-option="card"] [data-follow]')
+          ?.hasAttribute("inert"),
+      ).toBe(true)
       expect(document.querySelector("form")!.hasAttribute("action")).toBe(false)
       expect(document.querySelector("form")!.method).toBe("get")
       expect(document.querySelector("[data-general-region]")).not.toBeNull()
@@ -321,7 +335,7 @@ describe("the form", () => {
   it("asks only the selected required follow-ups and accepts an empty feature field", async () => {
     const page = mount({ folder: "waitlist" })
     page.type(page.email, "maria@example.com")
-    for (const value of ["app", "card", "beta"]) {
+    for (const value of ["app", "beta"]) {
       const box = page.document.querySelector<HTMLInputElement>(
         `[data-interest-option="${value}"] input[type="checkbox"]`,
       )!
@@ -330,13 +344,8 @@ describe("the form", () => {
     }
     await page.send()
     expect(page.joined()).toBe(false)
-    for (const interest of ["app", "card"]) {
-      const error = page.document.querySelector(
-        `[data-interest-option="${interest}"] [data-error]`,
-      )?.textContent
-      expect(error, interest).not.toBe("")
-    }
-    expect(page.document.querySelector('[data-interest-option="beta"] [data-error]')).toBeNull()
+    const error = page.document.querySelector('[data-interest-option="app"] [data-error]')?.textContent
+    expect(error).not.toBe("")
 
     page.follow("app")
     const phone = page.document.querySelector<HTMLInputElement>(
@@ -344,14 +353,13 @@ describe("the form", () => {
     )!
     phone.checked = true
     phone.dispatchEvent(new page.document.defaultView!.Event("change", { bubbles: true }))
-    page.follow("card")
     await page.send()
     expect(page.signups).toEqual([
       {
         list: "general",
         email: "maria@example.com",
-        interests: ["app", "card", "beta"],
-        answers: { app: "android", card: "europe-central-asia" },
+        interests: ["app", "beta"],
+        answers: { app: "android" },
       },
     ])
     expect(page.joined()).toBe(true)
