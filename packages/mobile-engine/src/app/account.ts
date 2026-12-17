@@ -129,7 +129,18 @@ const TOKEN_READY_MS = 30_000
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 /** Where the page keeps the key set of the new account at `address`, which its sign-up saved. */
-const keySetKey = (address: string) => `keySet/${address.toLowerCase()}`
+const savedKeySetKey = (address: string) => `keySet/${address.toLowerCase()}`
+
+/** A saved key set, or none when the record is missing or unreadable. */
+function savedKeySet(saved: string | undefined): string[][] {
+  if (!saved) return []
+  try {
+    const keys: unknown = JSON.parse(saved)
+    return Array.isArray(keys) && keys.every((key) => typeof key === "string") ? [keys] : []
+  } catch {
+    return []
+  }
+}
 
 const required = <K extends keyof OxideEnvTuple>(tuple: OxideEnvTuple, field: K) => {
   const value = tuple[field]
@@ -574,12 +585,13 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       const held = (await wallet.pxe.getRegisteredAccounts()).map((other) =>
         other.address.toString(),
       )
-      const saved = await ctx.page.database.getMany(held.map(keySetKey))
+      // A sign-in without the saved sets still finds every account L1 lists.
+      const saved = await ctx.page.database.getMany(held.map(savedKeySetKey)).catch(() => [])
       const found = await signIn(
         {
           ...(await signInChain(tuple, held)),
           phoneKeys: (msks) => phoneKeysFor(page.phoneKey, msks),
-          keySets: saved.flatMap((set) => (set ? [JSON.parse(set) as string[]] : [])),
+          keySets: saved.flatMap(savedKeySet),
         },
         assertion,
       )
@@ -621,7 +633,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
           // L1 lists none of its keys until its @tag registers, so a sign-in reads them here.
           if (second)
             await ctx.page.database.write(async (w) =>
-              w.put(keySetKey(address), JSON.stringify(passkeys)),
+              w.put(savedKeySetKey(address), JSON.stringify(passkeys)),
             )
           return open(
             tuple,
