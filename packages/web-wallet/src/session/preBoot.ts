@@ -11,14 +11,28 @@ import { memoryStore, type ReadonlyStore } from "@obsidion/front-core"
 /**
  * Taps the pre-boot screen takes for the wallet. "Create Account" waits for the landing the wallet
  * then shows, which runs it once. A route change is the wallet's router's to make: at once when it
- * is up, else as it starts.
+ * is up, else as it starts. A site's call to action taps for the visitor through the first URL's
+ * `?flow=`: `create` is "Create Account", then "Add passkey" on the Home it lands on;
+ * `tag` opens the own-tag sheet.
  */
 export interface PreBoot {
-  /** `create`: "Create Account" waits for the wallet. `left`: the screen navigated away. */
-  readonly taps: ReadonlyStore<{ create: boolean; left: boolean }>
+  /**
+   * `create`: "Create Account" waits for the wallet. `passkey`: "Add passkey" waits for the drawn
+   * tag's Home. `ownTag`: the own-tag sheet waits for the landing. `left`: the screen navigated away.
+   */
+  readonly taps: ReadonlyStore<{
+    create: boolean
+    passkey: boolean
+    ownTag: boolean
+    left: boolean
+  }>
   setCreate(on: boolean): void
   /** Takes the tap, so it runs once. */
   takeCreate(): boolean
+  /** Takes the "Add passkey" tap, so the passkey sheet opens once. */
+  takePasskey(): boolean
+  /** Takes the own-tag tap, so the sheet opens once. */
+  takeOwnTag(): boolean
   /** The pre-boot screen's router: its links and navigations become the wallet's. */
   readonly navigator: Navigator
   /** Before the wallet's router first reads the URL. */
@@ -32,8 +46,14 @@ const pathOf = (to: To) => (typeof to === "string" ? to : createPath(to))
 /** The routes the pre-boot landing stands in for. */
 const LANDING = ["/", "/claim"]
 
-export function createPreBoot(): PreBoot {
-  const taps = memoryStore({ create: false, left: false })
+export function createPreBoot(search = ""): PreBoot {
+  const flow = new URLSearchParams(search).get("flow")
+  const taps = memoryStore({
+    create: flow === "create",
+    passkey: flow === "create",
+    ownTag: flow === "tag",
+    left: false,
+  })
   let pending: { to: string; replace: boolean } | undefined
   let appNavigate: NavigateFunction | undefined
   const leaveTo = (to: To, replace: boolean) => {
@@ -51,6 +71,16 @@ export function createPreBoot(): PreBoot {
       const { create } = taps.get()
       taps.update((t) => ({ ...t, create: false }))
       return create
+    },
+    takePasskey() {
+      const { passkey } = taps.get()
+      taps.update((t) => ({ ...t, passkey: false }))
+      return passkey
+    },
+    takeOwnTag() {
+      const { ownTag } = taps.get()
+      taps.update((t) => ({ ...t, ownTag: false }))
+      return ownTag
     },
     navigator: {
       createHref: pathOf,

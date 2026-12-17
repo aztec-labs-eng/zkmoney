@@ -185,6 +185,29 @@ describe("the signup's lifecycle", () => {
     replay.abort()
   })
 
+  it("opens the own-tag sheet a link asked for once, not again on a replayed start", async () => {
+    const take = vi.spyOn(openTestSession().page.preBoot, "takeOwnTag").mockReturnValueOnce(true)
+    onTestFinished(() => take.mockRestore())
+    const { flow } = await open()
+    await flush()
+    expect(flow.state.get().pickingName).toBe(true)
+    flow.picking(false)
+    endFlow()
+    const replay = new AbortController()
+    flow.start(replay.signal)
+    await flush()
+    expect(flow.state.get().pickingName).toBe(false)
+    replay.abort()
+  })
+
+  it("opens the drawn tag's passkey sheet a create link asked for, under the kept tag", async () => {
+    const take = vi.spyOn(openTestSession().page.preBoot, "takePasskey").mockReturnValueOnce(true)
+    onTestFinished(() => take.mockRestore())
+    const { flow } = await open(undefined, "drawn")
+    await flush()
+    expect(flow.state.get()).toMatchObject({ step: "create", chosenTag: "drawn" })
+  })
+
   it("holds the endpoints while a draw runs, and lets go when it lands or is cancelled", async () => {
     let drawn!: (v: { tag: string; grantToken: string }) => void
     const { flow, navigate } = await open(

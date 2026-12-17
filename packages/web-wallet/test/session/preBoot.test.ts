@@ -53,3 +53,29 @@ describe("the pre-boot navigator once the wallet's router is up", () => {
     expect(entries).toEqual(["/", "/claim"])
   })
 })
+
+describe("the pre-boot taps a first URL's ?flow= makes", () => {
+  it("taps Create Account, then Add passkey, for flow=create, each once", () => {
+    const tapped = createPreBoot("?flow=create&via=site")
+    expect(tapped.taps.get().create).toBe(true)
+    expect(tapped.takeCreate()).toBe(true)
+    expect(tapped.takeCreate()).toBe(false)
+    expect(tapped.takePasskey()).toBe(true)
+    expect(tapped.takePasskey()).toBe(false)
+    expect(tapped.takeOwnTag()).toBe(false)
+  })
+
+  it("opens the own-tag sheet for flow=tag, once", () => {
+    const tapped = createPreBoot("?flow=tag")
+    expect(tapped.taps.get().create).toBe(false)
+    expect(tapped.takeOwnTag()).toBe(true)
+    expect(tapped.takeOwnTag()).toBe(false)
+  })
+
+  it("taps nothing without a known flow", () => {
+    const tapped = createPreBoot("?flow=other")
+    expect(tapped.takeCreate()).toBe(false)
+    expect(tapped.takePasskey()).toBe(false)
+    expect(tapped.takeOwnTag()).toBe(false)
+  })
+})

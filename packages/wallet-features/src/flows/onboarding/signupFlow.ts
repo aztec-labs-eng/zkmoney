@@ -171,7 +171,12 @@ type VerifiedPastUser = PastUserClaimRequest & {
 export type SignupPage = SignInPage &
   PaylinkPage &
   SignOutPage & {
-    preBoot: { readonly taps: ReadonlyStore<{ create: boolean }>; takeCreate(): boolean }
+    preBoot: {
+      readonly taps: ReadonlyStore<{ create: boolean }>
+      takeCreate(): boolean
+      takePasskey(): boolean
+      takeOwnTag(): boolean
+    }
     /** Home's deposit sheet is asked for: the page's overlay holds a loader until it mounts. */
     depositSheet: Store<boolean>
   }
@@ -2164,6 +2169,19 @@ export function openSignupFlow<P extends CreateTypes>(
       if (startedBeforeBoot)
         void Promise.resolve().then(() => {
           if (!signal.aborted && session.page.preBoot.takeCreate()) void createDrawnWallet()
+        })
+      // A link to the own-tag sheet opens it over the landing, once.
+      if (freshStart)
+        void Promise.resolve().then(() => {
+          if (!signal.aborted && session.page.preBoot.takeOwnTag())
+            dispatch({ type: "picking", open: true })
+        })
+      // A link to "Create Account" goes on to the drawn tag's passkey sheet, once.
+      if (draftTag && !mock)
+        void Promise.resolve().then(() => {
+          if (signal.aborted || !session.page.preBoot.takePasskey()) return
+          if (!s().chosenTag) keepDrawnTag()
+          createChosenAccount()
         })
       // The tag and welcome steps warm what the claim after the passkey needs.
       const { step } = s()
