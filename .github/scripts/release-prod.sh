@@ -5,6 +5,7 @@
 
 set -euo pipefail
 
+RELAYER_LINE=""
 if [ "${RELEASE_TYPE:-App}" = Relayer ]; then
   # The relayer's own version, in the forms release-oxide-relayer.yml publishes.
   if [[ ! "${VERSION:-}" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.(0|[1-9][0-9]*))?$ ]]; then
@@ -60,7 +61,7 @@ esac
 refspecs=("+refs/heads/main:refs/remotes/origin/main")
 # release-oxide-relayer.yml publishes a commit on main or on the release branch of its X.Y line.
 RELEASE_BRANCH=""
-if [ -n "${RELAYER_LINE:-}" ] &&
+if [ -n "${RELAYER_LINE}" ] &&
   git ls-remote --exit-code origin "refs/heads/release/relayer-${RELAYER_LINE}.x" >/dev/null; then
   RELEASE_BRANCH="release/relayer-${RELAYER_LINE}.x"
   refspecs+=("+refs/heads/${RELEASE_BRANCH}:refs/remotes/origin/${RELEASE_BRANCH}")
@@ -79,7 +80,7 @@ if git merge-base --is-ancestor "${TARGET_SHA}" refs/remotes/origin/main; then
 elif [ -n "${RELEASE_BRANCH}" ] &&
   git merge-base --is-ancestor "${TARGET_SHA}" "refs/remotes/origin/${RELEASE_BRANCH}"; then
   :
-elif [ -n "${RELAYER_LINE:-}" ]; then
+elif [ -n "${RELAYER_LINE}" ]; then
   echo "::error::${TARGET_SHA} is on neither main nor release/relayer-${RELAYER_LINE}.x"
   exit 1
 else
@@ -118,7 +119,7 @@ fi
 
 # A stable relayer release must be newer than every stable release of its X.Y line, so that the
 # line's X.Y image tag moves to it.
-if [ -n "${RELAYER_LINE:-}" ] && [[ $VERSION != *-* ]]; then
+if [ -n "${RELAYER_LINE}" ] && [[ $VERSION != *-* ]]; then
   relayer_tags=$(git ls-remote --tags --refs origin "refs/tags/relayer/v*")
   newest=$(sed -n "s|^.*refs/tags/relayer/v\(${RELAYER_LINE//./\\.}\.[0-9][0-9]*\)$|\1|p" <<< "$relayer_tags" |
     sort -V | tail -n 1)
