@@ -22,6 +22,7 @@ import {
 } from "@obsidion/front-core"
 import {
   openBridgeInFlow,
+  type BridgeInDeps,
   type BridgeInSend,
 } from "@obsidion/wallet-features/flows/deposit/bridgeInFlow"
 import {
@@ -106,7 +107,14 @@ export interface BridgeInFakes {
 
 export function bridgeInWorld(
   fakes: () => BridgeInFakes,
-  { markSent }: { markSent?: BridgeIns["markSent"] } = {},
+  {
+    markSent,
+    allowances,
+  }: {
+    markSent?: BridgeIns["markSent"]
+    /** Another page's allowance reads, to share their cache. */
+    allowances?: BridgeInDeps["allowance"]
+  } = {},
 ) {
   const db = openDatabase(memoryBackend())
   const store = createBridgeIns({ db })
@@ -158,14 +166,16 @@ export function bridgeInWorld(
       fakes().allowance ?? 0n,
   )
   const pace = createPace({ signalled: true })
-  const allowance = queries({ pace, visible: memoryStore(true).readonly, now: () => Date.now() })<
-    [number, Address, Address, Address],
-    bigint
-  >("originAllowance", {
-    load: (_, token, owner, spender) =>
-      readContract({ address: token, functionName: "allowance", args: [owner, spender] }),
-    poll: ALLOWANCE_POLL_MS,
-  })
+  const allowance =
+    allowances ??
+    queries({ pace, visible: memoryStore(true).readonly, now: () => Date.now() })<
+      [number, Address, Address, Address],
+      bigint
+    >("originAllowance", {
+      load: (_, token, owner, spender) =>
+        readContract({ address: token, functionName: "allowance", args: [owner, spender] }),
+      poll: ALLOWANCE_POLL_MS,
+    })
   const flow = openBridgeInFlow(
     {
       l1Wallet: { view: view.readonly, clients },
@@ -196,6 +206,7 @@ export function bridgeInWorld(
     ...{ flow, store, bridgeIns, contacts, view, report, onSent, track, saved, clients, sheet },
     readContract,
     pace,
+    allowance,
     /** How many reads of the saved bridge-ins are still subscribed. */
     listening: () => listening,
   }

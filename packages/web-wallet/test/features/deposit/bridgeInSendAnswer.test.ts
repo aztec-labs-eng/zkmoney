@@ -237,6 +237,26 @@ describe("an approval whose wallet gives no hash", () => {
     expect(w.flow.state.get()).toMatchObject({ step: "status", sending: false })
   })
 
+  it("waits for a new read, not an allowance a sent bridge-in already spent", async () => {
+    fakes.approvalAnswer = new Promise<Hex>(() => {})
+    const first = await approvingSend()
+    fakes.allowance = GRANT
+    first.w.pace.wake()
+    await first.sending
+    expect(fakes.sent).toHaveLength(2)
+
+    // The bridge call spent the allowance; the page still holds the read that showed it.
+    fakes.allowance = 0n
+    fakes.sent = []
+    const w = bridgeInWorld(() => fakes, { allowances: first.w.allowance })
+    void reviewAndSend(w, request({ inputAmount: 20_000_000n }))
+    await settle()
+    first.w.pace.wake()
+    await settle()
+    expect(fakes.sent).toHaveLength(1)
+    expect(w.flow.state.get()).toMatchObject({ sending: true, step: "progress" })
+  })
+
   it("stops, saving nothing, when the wallet refuses the approval", async () => {
     let refuse!: (e: unknown) => void
     fakes.approvalAnswer = new Promise<Hex>((_, reject) => (refuse = reject))

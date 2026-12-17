@@ -299,13 +299,24 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
           })
           const grant = grantOf(tx.data)
           const answered = new AbortController()
-          const granted = grant
-            ? until(
-                deps.allowance(chainId, tx.to, account, grant.spender),
-                (read) => (read.status === "ready" && read.value >= grant.amount) || undefined,
-                AbortSignal.any([answered.signal, ended]),
-              )
-            : Promise.resolve(undefined)
+          let granted: Promise<true | undefined> = Promise.resolve(undefined)
+          if (grant) {
+            // Only a read taken after the wallet was asked counts: a cached allowance may be one
+            // an earlier bridge call already spent.
+            const entry = deps.allowance(chainId, tx.to, account, grant.spender)
+            const before = entry.get()
+            granted = until(
+              entry,
+              (read) =>
+                (read !== before &&
+                  read.status === "ready" &&
+                  !read.refreshing &&
+                  read.value >= grant.amount) ||
+                undefined,
+              AbortSignal.any([answered.signal, ended]),
+            )
+            entry.refresh()
+          }
           const first = await Promise.race([
             landed,
             granted.then((reached) => (reached ? ("chain" as const) : landed)),
