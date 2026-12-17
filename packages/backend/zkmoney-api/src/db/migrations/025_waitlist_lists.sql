@@ -13,5 +13,3 @@ ALTER TABLE waitlist_signups
   ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
 
 UPDATE waitlist_signups SET lists = '{app}', interests = '{app}' WHERE lists = '{}';
-
-CREATE INDEX IF NOT EXISTS waitlist_signups_created_at_idx ON waitlist_signups (created_at DESC);

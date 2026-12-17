@@ -3490,7 +3490,7 @@ group by day order by day`,
       {
         name: "Waitlist joins by list",
         description:
-          "Signups the API accepted, by the list the page joins. A repeat signup counts again; the waitlist export holds one row per email.",
+          "Signups the API accepted, by the list the page joins. A repeat signup counts again; the waitlist holds one row per email.",
         query: trends([ev("marketing_waitlist_joined", { label: "Joins" })], {
           breakdown: ["list"],
         }),

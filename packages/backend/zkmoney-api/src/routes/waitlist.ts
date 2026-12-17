@@ -1,5 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto"
-import { Router, type Request } from "express"
+import { Router } from "express"
 import rateLimit from "express-rate-limit"
 import { z } from "zod"
 
@@ -142,67 +141,6 @@ export function upsertParams(signup: WaitlistSignup): unknown[] {
   ]
 }
 
-export const EXPORT_COLUMNS = [
-  "created_at",
-  "updated_at",
-  "email",
-  "lists",
-  "interests",
-  "phone_platform",
-  "card_region",
-  "source",
-  "utm_source",
-  "utm_medium",
-  "utm_campaign",
-  "feature_suggestion",
-] as const
-
-/**
- * One CSV field. A field a spreadsheet would read as a formula gets a leading quote mark, so a
- * signup's text never runs in the sheet that opens the export.
- */
-export function csvField(value: unknown): string {
-  let text =
-    value === null || value === undefined
-      ? ""
-      : value instanceof Date
-      ? value.toISOString()
-      : Array.isArray(value)
-      ? value.join(" ")
-      : String(value)
-  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`
-  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
-}
-
-export function toCsv(rows: Record<string, unknown>[]): string {
-  const lines = [EXPORT_COLUMNS.join(",")]
-  for (const row of rows)
-    lines.push(EXPORT_COLUMNS.map((column) => csvField(row[column])).join(","))
-  return `${lines.join("\r\n")}\r\n`
-}
-
-/** The export's password, or undefined when the tier has none and the export is off. */
-export function resolveExportKey(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  const key = env.WAITLIST_EXPORT_KEY
-  if (!key || key === "REPLACE") return undefined
-  if (key.length < 32) {
-    console.warn("[waitlist] WAITLIST_EXPORT_KEY is under 32 characters; the export is off")
-    return undefined
-  }
-  return key
-}
-
-/** Basic auth with any user name: a browser asks for it, so the export opens from a link. */
-function presentedPassword(req: Request): string {
-  const header = req.get("authorization") ?? ""
-  if (!header.startsWith("Basic ")) return ""
-  const decoded = Buffer.from(header.slice(6), "base64").toString("utf8")
-  const colon = decoded.indexOf(":")
-  return colon < 0 ? "" : decoded.slice(colon + 1)
-}
-
-const digest = (value: string) => createHash("sha256").update(value).digest()
-
 // The only limit here guards Postgres. Browsers post straight to api.<domain>, so req.ip is the
 // CDN hop, not the visitor: the backend WAF's Waitlist rule (iac/modules/app-tier/waf.tf) limits each visitor.
 const globalLimiter = rateLimit({
@@ -214,22 +152,12 @@ const globalLimiter = rateLimit({
   message: { error: "Waitlist at capacity" },
 })
 
-const exportLimiter = rateLimit({
-  windowMs: 10 * 60_000,
-  max: 30,
-  standardHeaders: true,
-  legacyHeaders: false,
-  keyGenerator: () => "export",
-  message: { error: "Too many export requests" },
-})
-
 /**
  * The waitlists on marketing-web's /waitlist/, /mobile-app/, /card/ and /beta/ pages, and the app
  * waitlist on /mobile-waitlist/. Public and ungated, like the minimum version. It answers 204 for a
- * new email and a listed one alike, so it never says who is on a list. With WAITLIST_EXPORT_KEY
- * set, GET /export.csv hands the whole list to whoever knows the key.
+ * new email and a listed one alike, so it never says who is on a list.
  */
-export function createWaitlistRouter(pool: Pool, exportKey?: string): Router {
+export function createWaitlistRouter(pool: Pool): Router {
   const router = Router()
 
   router.post("/", globalLimiter, async (req, res) => {
@@ -252,32 +180,6 @@ export function createWaitlistRouter(pool: Pool, exportKey?: string): Router {
       res.status(503).json({ error: "waitlist unavailable" })
     }
   })
-
-  if (exportKey) {
-    const expected = digest(exportKey)
-    router.get("/export.csv", exportLimiter, async (req, res) => {
-      res.set("Cache-Control", "no-store")
-      if (!timingSafeEqual(digest(presentedPassword(req)), expected)) {
-        res.set("WWW-Authenticate", 'Basic realm="zk.money waitlist", charset="UTF-8"')
-        res.status(401).json({ error: "unauthorized" })
-        return
-      }
-      try {
-        const { rows } = await pool.query(
-          `SELECT ${EXPORT_COLUMNS.join(
-            ", ",
-          )} FROM waitlist_signups ORDER BY created_at DESC, email`,
-        )
-        const day = new Date().toISOString().slice(0, 10)
-        res.set("Content-Type", "text/csv; charset=utf-8")
-        res.set("Content-Disposition", `attachment; filename="zk-money-waitlist-${day}.csv"`)
-        res.send(toCsv(rows))
-      } catch (err) {
-        console.error("[waitlist] export failed:", err instanceof Error ? err.message : err)
-        res.status(503).json({ error: "waitlist unavailable" })
-      }
-    })
-  }
 
   return router
 }
