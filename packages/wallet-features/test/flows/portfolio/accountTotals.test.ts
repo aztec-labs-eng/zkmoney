@@ -2,11 +2,7 @@
 /** The whole account's figures: Main, Savings and their total, as Portfolio, Wallet and Savings show them. */
 import { describe, expect, it } from "vitest"
 import type { BalanceView } from "@obsidion/front-core"
-import {
-  selectAccountTotals,
-  selectFigure,
-  sumFigures,
-} from "../../../src/flows/portfolio/accountTotals"
+import { selectAccountTotals } from "../../../src/flows/portfolio/accountTotals"
 
 const view = (main: bigint | null, known = true): BalanceView => ({
   main: main === null ? null : { atomic: main },
@@ -26,34 +22,6 @@ const input = {
   savingsAvailable: true,
   savingsValue: 0n as bigint | undefined,
 }
-
-describe("selectFigure", () => {
-  it.each([
-    ["unknown while unread", undefined, false, true, { state: "unknown", value: undefined }],
-    ["unknown at a zero found while syncing", 0n, true, true, { state: "unknown" }],
-    ["provisional above zero while syncing", 5n, true, true, { state: "provisional", value: 5n }],
-    ["provisional from the cache", 0n, false, false, { state: "provisional", value: 0n }],
-    ["final once read after the sync", 0n, false, true, { state: "final", value: 0n }],
-  ] as const)("is %s", (_, value, syncing, readThisSession, expected) => {
-    expect(selectFigure(value, { syncing, readThisSession })).toMatchObject(expected)
-  })
-})
-
-describe("sumFigures", () => {
-  const final = (value: bigint) => ({ value, state: "final" as const })
-  it("is unknown while any part is", () => {
-    expect(sumFigures([final(1n), { value: undefined, state: "unknown" }]).state).toBe("unknown")
-  })
-  it("is provisional while any part is", () => {
-    expect(sumFigures([final(1n), { value: 2n, state: "provisional" }])).toEqual({
-      value: 3n,
-      state: "provisional",
-    })
-  })
-  it("is final once every part is", () => {
-    expect(sumFigures([final(1n), final(2n)])).toEqual(final(3n))
-  })
-})
 
 describe("selectAccountTotals", () => {
   it.each([

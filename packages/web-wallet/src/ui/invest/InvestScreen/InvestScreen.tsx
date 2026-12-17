@@ -24,7 +24,7 @@ import {
   useInvest,
 } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { lineFigure, selectDayMove } from "@obsidion/wallet-features/flows/invest/investView"
-import { selectFigure } from "@obsidion/wallet-features/flows/portfolio/accountTotals"
+import { selectFigure } from "@obsidion/wallet-features/balanceFigure"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { assetFigure, usdAtomicFloor } from "@obsidion/wallet-features/format"
 import { useSession } from "../../../session/session"

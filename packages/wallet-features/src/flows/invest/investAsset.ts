@@ -11,7 +11,7 @@ import {
   type SpotAsset,
 } from "@obsidion/front-core/headless"
 import { lineFigure, worthMove, type DayMove, type LineFigure } from "./investView"
-import { selectFigure, type FigureSync } from "../portfolio/accountTotals"
+import { selectFigure, type FigureSync } from "../../balanceFigure"
 
 type AssetTokens = Pick<SpotAsset, "held">
 

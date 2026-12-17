@@ -10,7 +10,7 @@ import {
 } from "@obsidion/front-core/headless"
 import { formatDateLabel, formatTimeLabel } from "../../dateLabels"
 import { usdAtomicFloor, usdCharge } from "../../format"
-import { selectFigure, type FigureSync } from "../portfolio/accountTotals"
+import { selectFigure, type FigureSync } from "../../balanceFigure"
 
 /** `$1,729.25`: a dollar price at `USD_PRICE_DECIMALS`, the cents truncated. */
 export const priceUsd = (usd: bigint): string => usdAtomicFloor(usd, USD_PRICE_DECIMALS)

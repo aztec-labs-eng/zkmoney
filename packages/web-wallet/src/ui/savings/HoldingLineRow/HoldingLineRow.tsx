@@ -5,10 +5,7 @@ import { ICONS } from "../../parts/CoinIcon/coinIcons"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../parts/format"
 import coin from "../../../assets/deposit/coin.svg"
 import { apyPercent } from "@obsidion/wallet-features/flows/savings/apyPercent"
-import {
-  selectFigure,
-  type FigureSync,
-} from "@obsidion/wallet-features/flows/portfolio/accountTotals"
+import { selectFigure, type FigureSync } from "@obsidion/wallet-features/balanceFigure"
 import type { HoldingRowView } from "@obsidion/front-core"
 import type { HoldingWords } from "../../../config/env"
 import copy from "@obsidion/wallet-features/savings/HoldingLineRow/HoldingLineRow.copy"

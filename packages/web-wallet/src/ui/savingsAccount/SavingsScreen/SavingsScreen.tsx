@@ -32,10 +32,7 @@ import { UpgradeBanner } from "../../migration/UpgradeIntro"
 import { useAccountTotals } from "../../portfolio/accountTotals"
 import { SAVINGS_CALCULATOR_PATH } from "../EarningsCalculatorScreen/EarningsCalculatorScreen"
 import { COIN, holdingFace, holdingWorth } from "../../savings/HoldingLineRow/HoldingLineRow"
-import type {
-  FigureState,
-  FigureSync,
-} from "@obsidion/wallet-features/flows/portfolio/accountTotals"
+import type { FigureState, FigureSync } from "@obsidion/wallet-features/balanceFigure"
 import { MoveFundsSheet } from "../../savings/MoveFundsSheet/MoveFundsSheet"
 import {
   moveInLine,

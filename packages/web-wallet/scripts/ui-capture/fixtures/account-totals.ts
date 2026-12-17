@@ -1,6 +1,6 @@
 import * as actual from "../../../src/ui/portfolio/accountTotals"
 import { createDemoMode } from "../../../src/dev/demoFlag"
-import type { Figure } from "@obsidion/wallet-features/flows/portfolio/accountTotals"
+import type { Figure } from "@obsidion/wallet-features/balanceFigure"
 export * from "../../../src/ui/portfolio/accountTotals"
 
 /** `?totalsFixture=loading`: no figure read yet. `syncing`: the figures known, deposits still syncing. */
