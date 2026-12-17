@@ -3,12 +3,11 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js"
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js"
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js"
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js"
-import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { FontLoader } from "three/addons/loaders/FontLoader.js"
 import { TextGeometry } from "three/addons/geometries/TextGeometry.js"
 import { MeshSurfaceSampler } from "three/addons/math/MeshSurfaceSampler.js"
 
-// The hero's portal: extruded Sen dollar signs drift through a quiet seam and leave as numbers.
+// The hero's portal: extruded Sen dollar signs drift through a quiet seam and leave as numerals.
 // Loaded on demand by hero.ts, so the page never waits on three.js.
 
 const LINE_X = 0
@@ -102,7 +101,7 @@ export async function startPortal(
     }
   })
 
-  // Numeric glyphs: points that sample a 5x4 glyph atlas once they have grown out of a dot.
+  // Plain numerals sampled from a 5x4 glyph atlas. Their shape and digit stay fixed for life.
   const atlas = document.createElement("canvas")
   atlas.width = 320
   atlas.height = 256
@@ -130,8 +129,6 @@ export async function startPortal(
   const gBase = new Float32Array(GMAX)
   const gAlpha = new Float32Array(GMAX)
   const gSize = new Float32Array(GMAX)
-  const gMorph = new Float32Array(GMAX)
-  const gTint = new Float32Array(GMAX)
   const gGlyph = new Float32Array(GMAX)
   let gHead = 0
   const gGeo = new THREE.BufferGeometry()
@@ -139,37 +136,31 @@ export async function startPortal(
     ["position", gPos, 3],
     ["aAlpha", gAlpha, 1],
     ["aSize", gSize, 1],
-    ["aMorph", gMorph, 1],
-    ["aTint", gTint, 1],
     ["aGlyph", gGlyph, 1],
   ]
   for (const [name, arr, n] of glyphAttributes) gGeo.setAttribute(name, dynamic(arr, n))
   const gMat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
     uniforms: { uScale: { value: 1 }, uAtlas: { value: atlasTex } },
     vertexShader: `
-      attribute float aAlpha; attribute float aSize; attribute float aMorph; attribute float aTint; attribute float aGlyph;
-      uniform float uScale; varying float vAlpha; varying float vMorph; varying float vTint; varying float vGlyph;
+      attribute float aAlpha; attribute float aSize; attribute float aGlyph;
+      uniform float uScale; varying float vAlpha; varying float vGlyph;
       void main() {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mv;
         gl_PointSize = aSize * uScale / -mv.z;
-        vAlpha = aAlpha; vMorph = aMorph; vTint = aTint; vGlyph = aGlyph;
+        vAlpha = aAlpha; vGlyph = aGlyph;
       }`,
     fragmentShader: `
       uniform sampler2D uAtlas;
-      varying float vAlpha; varying float vMorph; varying float vTint; varying float vGlyph;
+      varying float vAlpha; varying float vGlyph;
       void main() {
         vec2 pc = vec2(gl_PointCoord.x, 1.0 - gl_PointCoord.y);
         float col = mod(vGlyph, 5.0);
         float row = floor(vGlyph / 5.0);
-        float g = texture2D(uAtlas, (pc + vec2(col, 3.0 - row)) / vec2(5.0, 4.0)).a;
-        float d = length(gl_PointCoord - 0.5);
-        float dotA = 1.0 - smoothstep(0.0, 0.2, d);
-        float a = mix(dotA, g, vMorph);
-        vec3 c = mix(vec3(0.88, 0.88, 0.9), vec3(0.5, 0.5, 0.53), vTint);
+        float a = texture2D(uAtlas, (pc + vec2(col, 3.0 - row)) / vec2(5.0, 4.0)).a;
+        vec3 c = mix(vec3(0.5, 0.5, 0.53), vec3(0.88, 0.88, 0.9), vAlpha);
         gl_FragColor = vec4(c, a * vAlpha);
       }`,
   })
@@ -231,7 +222,7 @@ export async function startPortal(
 
   const composer = new EffectComposer(renderer)
   composer.addPass(new RenderPass(scene, camera))
-  // Clamps NaN and overbright pixels before the bloom spreads them.
+  // Clamps NaN and overbright pixels before the tone map.
   composer.addPass(
     new ShaderPass({
       uniforms: { tDiffuse: { value: null } },
@@ -240,7 +231,6 @@ export async function startPortal(
         void main(){ vec4 c = texture2D(tDiffuse, vUv); c.rgb = any(isnan(c.rgb)) ? vec3(0.0) : min(c.rgb, vec3(3.0)); gl_FragColor = c; }`,
     }),
   )
-  composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.36, 0.35, 2.6))
   composer.addPass(new OutputPass())
   // Holds the floor at the page's #1e1e1e, so the canvas edge never shows.
   composer.addPass(
@@ -315,13 +305,8 @@ export async function startPortal(
       gPos[k + 1] += gVel[k + 1] * dt
       gPos[k + 2] += gVel[k + 2] * dt
       const t = gAge[i] / gLife[i]
-      const mo = Math.min(1, Math.max(0, (gAge[i] - 0.12) / 0.5))
-      gMorph[i] = mo * mo * (3 - 2 * mo)
-      gSize[i] = 3 + (gBase[i] - 3) * gMorph[i]
+      gSize[i] = gBase[i]
       gAlpha[i] = 0.9 * Math.min(1, gAge[i] * 6) * Math.pow(1 - t, 1.5)
-      gTint[i] = 0.9 * Math.min(1, gAge[i] / 2.2)
-      if (gMorph[i] > 0.5 && Math.random() < dt * 3)
-        gGlyph[i] = Math.floor(Math.random() * GLYPHS.length)
     }
     for (const a of Object.values(gGeo.attributes)) a.needsUpdate = true
   }
