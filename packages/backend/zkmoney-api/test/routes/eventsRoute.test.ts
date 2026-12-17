@@ -417,13 +417,14 @@ describe("POST /events", () => {
         },
       ])
 
-      // The waitlist pages: page and campaign are closed values, and a raw utm tag or an email drops.
+      // The waitlist pages: page, campaign and referrer are closed values, and a raw utm tag, an
+      // email or free text drops.
       capture.mockClear()
       await post2({
         event: "marketing_landing_view",
         platform: "marketing-web",
         app_version: "1",
-        props: { page: "card", source: "x-post", campaign: "card" },
+        props: { page: "card", source: "x-post", campaign: "card", referrer: "google" },
       })
       await post2({
         event: "marketing_waitlist_joined",
@@ -437,13 +438,20 @@ describe("POST /events", () => {
           campaign: "spring-launch-2027",
           email: "ada@example.com",
           utm_campaign: "spring-launch-2027",
+          suggestion: "secret free text",
         },
       })
       expect(capture.mock.calls.map((c) => c[0])).toEqual([
         {
           event: "marketing_landing_view",
           distinctId: "anonymous",
-          properties: { page: "card", source: "x-post", campaign: "card", ...envelope },
+          properties: {
+            page: "card",
+            source: "x-post",
+            campaign: "card",
+            referrer: "google",
+            ...envelope,
+          },
         },
         {
           event: "marketing_waitlist_joined",

@@ -415,6 +415,19 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "footer_privacy_policy",
     "footer_terms",
     "github",
+    // The redesigned homepage's other links: the waitlist strip and menu, the hero card, and the
+    // sections' outside links.
+    "menu_waitlist",
+    "strip_waitlist",
+    "hero_card",
+    "privacy_ethbeat",
+    "oxide_docs",
+    "oxide_github",
+    "start_past_tag",
+    "start_fees",
+    "closing_waitlist",
+    "footer_waitlist",
+    "footer_x",
     // The redesigned homepage's wallet links: Create account and Sign in in the nav, the phone menu
     // and the sections, and the tag picker's two routes.
     "nav_sign_in",
@@ -843,16 +856,22 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "other",
   ),
   section: enumOf(
-    "demo",
+    "overview",
+    "private",
     "tags",
     "paylinks",
+    "receive",
     "savings",
-    "private",
+    "invest",
     "passkeys",
-    "how",
+    "oxide",
+    "start",
     "faq",
     "closing",
     "footer",
+    // The previous homepage's sections, which a cached page still sends.
+    "demo",
+    "how",
   ),
   // migration_completed: page loads that saw the upgrade between its start and its end.
   sessions: INT,

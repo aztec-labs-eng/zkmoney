@@ -1,0 +1,354 @@
+/* Invest smarter, keep it private (Paper a1KP, phone b3K0): a night panel with an illustrated buy
+   card between a 3D ether and a 3D dollar. Phone values first, the 1440 design from 900px.
+   Section-level rules repeat .section and .title to outrank home.css, which loads after this file. */
+.section.invest {
+  padding: 0 12px 12px;
+  background: var(--surface-soft);
+}
+
+.invest__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  padding: 48px 24px 32px;
+  border-radius: 28px;
+  background: var(--night);
+  overflow: clip;
+}
+
+.invest__copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 24px;
+}
+
+.invest .title {
+  color: #ffffff;
+  font-size: 40px;
+  line-height: 44px;
+}
+
+.invest .lede {
+  max-width: 480px;
+  color: var(--night-muted);
+}
+
+/* The scene is drawn at the phone design's 318px stage; the card narrows on smaller phones. */
+.invest__stage {
+  position: relative;
+  width: 100%;
+  max-width: 318px;
+  height: 400px;
+}
+
+.invest__scene {
+  position: absolute;
+  inset: 0;
+}
+
+.invest__glyph {
+  position: absolute;
+  height: auto;
+}
+
+.invest__glyph--eth {
+  top: -14px;
+  right: -9px;
+  width: 121px;
+}
+
+.invest__glyph--usd {
+  z-index: 2;
+  top: 262px;
+  left: -18px;
+  width: 76px;
+}
+
+.invest__card {
+  position: absolute;
+  z-index: 1;
+  top: 44px;
+  left: clamp(0px, 100% - 304px, 14px);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: min(290px, 100%);
+  padding: 22px;
+  border: 1px solid var(--night-card);
+  border-radius: 28px;
+  background: var(--night-raised);
+  box-shadow: 0 30px 60px rgb(0 0 0 / 0.4);
+  color: var(--night-ink);
+}
+
+.invest__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.invest__card-title {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.invest__private {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--night-muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.invest__lock {
+  flex-shrink: 0;
+}
+
+.invest__swap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.invest__leg {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: var(--night-card);
+}
+
+.invest__leg-label,
+.invest__rate {
+  color: var(--night-muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.invest__leg-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.invest__amount {
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 34px;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.invest__token {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px 4px 4px;
+  border-radius: 999px;
+  background: var(--night-control);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.invest__token-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--night-raised);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 16px;
+}
+
+.invest__arrow {
+  position: absolute;
+  top: calc(50% - 20px);
+  left: calc(50% - 20px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 4px solid var(--night-raised);
+  border-radius: 999px;
+  background: var(--night-control);
+}
+
+.invest__buy {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 50px;
+  border: 1px solid var(--border-card);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+  transition: transform 0.2s ease, background-color 0.2s ease;
+}
+
+.invest__buy:hover {
+  background: rgb(255 255 255 / 0.16);
+}
+
+.invest__check {
+  display: none;
+}
+
+.invest__buy.is-done .invest__check {
+  display: block;
+}
+
+.invest__buy.is-press {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .invest__glyph {
+    transition: transform 0.9s cubic-bezier(0.2, 0.7, 0.2, 1), filter 0.9s ease, opacity 0.9s ease;
+  }
+
+  .invest--on .invest__glyph {
+    animation: invest-float 6s ease-in-out infinite;
+  }
+
+  .invest--on .invest__glyph--usd {
+    animation-delay: -3s;
+  }
+
+  /* Hover or keyboard focus holds the loop and the floating glyphs still. */
+  .invest--paused .invest__glyph {
+    animation-play-state: paused;
+  }
+}
+
+.invest--bought .invest__glyph--eth {
+  transform: translateY(-14px) scale(1.04);
+  filter: brightness(1.18) drop-shadow(0 0 28px rgb(102 86 235 / 0.35));
+}
+
+.invest--bought .invest__glyph--usd {
+  transform: translateY(10px) scale(0.94);
+  opacity: 0.55;
+}
+
+/* Below 340px the card would wrap its header: the whole phone scene scales down instead. */
+@media (max-width: 339px) {
+  .invest__stage {
+    height: 312px;
+  }
+
+  .invest__scene {
+    inset: 0 auto auto 0;
+    width: 318px;
+    height: 400px;
+    transform: scale(0.78);
+    transform-origin: 0 0;
+  }
+}
+
+@keyframes invest-float {
+  50% {
+    translate: 0 -10px;
+  }
+}
+
+@media (min-width: 900px) {
+  .section.invest {
+    padding: 0 0 40px;
+  }
+
+  /* The panel stops at the content column. At 1440, removing the old 80px outer padding keeps
+     the inner 1200px layout where it was. */
+  .invest__panel {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 40px;
+    width: min(100% - 80px, var(--content));
+    margin-inline: auto;
+    padding: 64px 0;
+    border-radius: 40px;
+  }
+
+  .invest__copy {
+    flex: 0 1 640px;
+    min-width: 0;
+    margin-left: clamp(40px, (100vw - var(--content)) / 2, 80px);
+  }
+
+  .invest__stage {
+    margin-right: clamp(40px, (100vw - var(--content)) / 2, 80px);
+  }
+
+  .invest .title {
+    font-size: clamp(48px, 5.84vw, 84px);
+    line-height: 1;
+    letter-spacing: -0.05em;
+  }
+
+  /* The 480 x 460 scene, scaled down as the panel narrows. */
+  .invest__stage {
+    --scale: 0.7;
+    flex-shrink: 0;
+    width: calc(480px * var(--scale));
+    max-width: none;
+    height: calc(460px * var(--scale));
+  }
+
+  .invest__scene {
+    inset: 0 auto auto 0;
+    width: 480px;
+    height: 460px;
+    transform: scale(var(--scale));
+    transform-origin: 0 0;
+  }
+
+  .invest__glyph--eth {
+    top: -8px;
+    right: auto;
+    left: 326px;
+    width: 192px;
+  }
+
+  .invest__glyph--usd {
+    z-index: 0;
+    top: 276px;
+    left: -34px;
+    width: 111px;
+  }
+
+  .invest__card {
+    top: 36px;
+    left: 48px;
+    width: 330px;
+  }
+}
+
+@media (min-width: 1100px) {
+  .invest__stage {
+    --scale: 0.85;
+  }
+}
+
+@media (min-width: 1280px) {
+  .invest__stage {
+    --scale: 1;
+  }
+}

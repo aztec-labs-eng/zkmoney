@@ -13,12 +13,15 @@
   "dependencies": {
     "@obsidion/config-client": "workspace:*",
     "@obsidion/core": "workspace:*",
+    "@obsidion/front-core": "workspace:*",
     "@obsidion/sdk": "workspace:*",
+    "three": "0.187.0",
     "viem": "2.57.1"
   },
   "devDependencies": {
     "@types/jsdom": "^21.1.7",
     "@types/node": "^20.10.0",
+    "@types/three": "0.187.0",
     "jsdom": "^25.0.1",
     "typescript": "5.7.3",
     "vite": "^6.0.11",

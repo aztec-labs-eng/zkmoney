@@ -1,0 +1,371 @@
+/* Grow your money, privately (Paper CF-0, phone b3IV): a grey panel with a savings calculator and
+   its bar chart. Phone values first, the 1440 design from 900px. Section-level rules repeat the
+   .section and .title classes to outrank home.css, which loads after this file. */
+.section.savings {
+  padding: 12px;
+  background: var(--surface-soft);
+}
+
+.savings__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 36px;
+  padding: 44px 24px 0;
+  border-radius: 28px;
+  background: var(--surface);
+  overflow: clip;
+}
+
+.savings__top {
+  display: flex;
+  flex-direction: column;
+  gap: 36px;
+}
+
+.savings__copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 24px;
+  max-width: 520px;
+}
+
+.savings .lede {
+  max-width: 302px;
+}
+
+.savings__cta {
+  margin-top: 8px;
+}
+
+.savings__calc {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  max-width: 520px;
+}
+
+.savings__inputs {
+  display: flex;
+  flex-wrap: wrap;
+  align-self: stretch;
+  align-items: flex-end;
+  gap: 16px;
+  padding-bottom: 20px;
+}
+
+.savings__group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.savings__label {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 18px;
+}
+
+.savings__field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 180px;
+  height: 56px;
+  padding-inline: 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--paper);
+  cursor: text;
+}
+
+.savings__field:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.savings__currency {
+  flex-shrink: 0;
+  color: var(--faint);
+  font-size: 22px;
+  line-height: 28px;
+}
+
+.savings__input {
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 28px;
+  appearance: none;
+}
+
+.savings__input:focus-visible {
+  outline: none;
+}
+
+.savings__unit {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.savings__rate {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 56px;
+  white-space: nowrap;
+}
+
+.savings__dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--positive);
+}
+
+.savings__rate-value {
+  color: var(--positive);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 28px;
+}
+
+.savings__result {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-self: stretch;
+  min-width: 0;
+}
+
+.savings__could {
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 20px;
+}
+
+/* --fit shrinks a total too long for its column; savings.ts sets it. */
+.savings__total {
+  --total-size: 52px;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: calc(var(--total-size) * var(--fit, 1));
+  font-weight: 700;
+  line-height: 1.154;
+  letter-spacing: -0.04em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.savings__cents {
+  color: var(--muted);
+  font-size: 0.77em;
+  line-height: 1.5;
+  letter-spacing: 0;
+}
+
+.savings__growth {
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 24px;
+}
+
+.savings__earned {
+  color: var(--positive);
+  font-weight: 600;
+}
+
+.savings__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  padding-top: 20px;
+}
+
+.savings__key {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 18px;
+}
+
+.savings__key::before {
+  content: "";
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--accent);
+}
+
+.savings__key--earn::before {
+  background: var(--positive-soft);
+}
+
+/* Each bar is earnings over what you add, as shares (--earn, --add) of the final balance. --grow
+   runs 0 to 1 as the chart first scrolls in. */
+.savings__chart {
+  --bar-scale: 147px;
+  --earn-min: 3px;
+  --earn-radius: 4px;
+  --add-radius: 6px;
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  height: 170px;
+  margin-top: 8px;
+}
+
+.savings__bar {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+  height: 100%;
+}
+
+.savings__bar::before,
+.savings__bar::after {
+  content: "";
+  flex-shrink: 0;
+}
+
+.savings__bar::before {
+  height: max(
+    calc(var(--earn-min) * var(--grow, 1)),
+    calc(var(--earn) * var(--bar-scale) * var(--grow, 1))
+  );
+  border-radius: var(--earn-radius);
+  background: var(--positive-soft);
+}
+
+.savings__bar::after {
+  height: calc(var(--add) * var(--bar-scale) * var(--grow, 1));
+  border-radius: var(--add-radius) var(--add-radius) 0 0;
+  background: linear-gradient(180deg, #7b86f0 0%, var(--accent) 100%);
+}
+
+.savings--idle .savings__chart {
+  --grow: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .savings__bar::before,
+  .savings__bar::after {
+    transition: height 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) calc(var(--i) * 40ms);
+  }
+}
+
+@media (min-width: 600px) {
+  .savings .lede {
+    max-width: 480px;
+  }
+}
+
+@media (min-width: 900px) {
+  .section.savings {
+    padding: 0 0 40px;
+  }
+
+  /* The panel stops at the content column. At 1440, removing the old 80px outer padding keeps
+     the inner 1200px layout where it was. */
+  .savings__panel {
+    gap: 0;
+    width: min(100% - 80px, var(--content));
+    height: 720px;
+    margin-inline: auto;
+    padding: 72px 0 0;
+    border-radius: 40px;
+  }
+
+  .savings__top {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 40px;
+    padding-inline: clamp(40px, (100vw - var(--content)) / 2, 80px);
+  }
+
+  .savings__chart {
+    width: auto;
+    margin-inline: clamp(24px, (100vw - var(--content)) / 2 + 40px, 120px);
+  }
+
+  .savings__copy {
+    flex: 0 1 600px;
+    min-width: 0;
+    max-width: none;
+  }
+
+  .savings .title {
+    font-size: clamp(48px, 5vw, 72px);
+    line-height: 1.056;
+    letter-spacing: -0.045em;
+  }
+
+  .savings .lede {
+    max-width: 500px;
+  }
+
+  .savings__calc {
+    flex: 0 1 480px;
+    max-width: none;
+  }
+
+  .savings__inputs {
+    flex-wrap: nowrap;
+    gap: clamp(24px, 2.2vw, 32px);
+    padding-bottom: 28px;
+  }
+
+  .savings__group:first-child {
+    flex: 0 1 220px;
+    min-width: 150px;
+  }
+
+  .savings__field {
+    width: 100%;
+  }
+
+  .savings__input {
+    font-size: 22px;
+  }
+
+  .savings__total {
+    --total-size: clamp(56px, 5.56vw, 80px);
+    line-height: 1.1;
+  }
+
+  .savings__cents {
+    font-size: 0.5em;
+    line-height: 2.2;
+  }
+
+  .savings__chart {
+    --bar-scale: 264px;
+    --earn-min: 4px;
+    --earn-radius: 8px;
+    --add-radius: 12px;
+    gap: 16px;
+    height: 320px;
+    margin-top: auto;
+  }
+}
