@@ -124,6 +124,9 @@ const TOKEN_READY_MS = 30_000
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
+/** Where the page keeps the key set of the new account at `address`, which its sign-up saved. */
+const keySetKey = (address: string) => `keySet/${address.toLowerCase()}`
+
 const required = <K extends keyof OxideEnvTuple>(tuple: OxideEnvTuple, field: K) => {
   const value = tuple[field]
   if (!value) throw new WalletError("config.invalid", `the Oxide deployment names no ${field}`)
@@ -548,10 +551,12 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       const held = (await wallet.pxe.getRegisteredAccounts()).map((other) =>
         other.address.toString(),
       )
+      const saved = await ctx.page.database.getMany(held.map(keySetKey))
       const found = await signIn(
         {
           ...(await signInChain(tuple, held)),
           phoneKeys: (msks) => phoneKeysFor(page.phoneKey, msks),
+          keySets: saved.flatMap((set) => (set ? [JSON.parse(set) as string[]] : [])),
         },
         assertion,
       )
@@ -589,14 +594,20 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
           deriveAddress,
         ),
         name: () => undefined,
-        open: (tag) =>
-          open(
+        open: async (tag) => {
+          // L1 lists none of its keys until its @tag registers, so a sign-in reads them here.
+          if (second)
+            await ctx.page.database.write(async (w) =>
+              w.put(keySetKey(address), JSON.stringify(passkeys)),
+            )
+          return open(
             tuple,
             { msk, pubkeyHex, passkeys, passkey: passkeyFacts(creation) },
             tag,
             creation.created.credentialId,
             second,
-          ),
+          )
+        },
       }
     },
     /** The account a sign-in kept: its key derives it again, and it opens without the chain. */
