@@ -19,6 +19,7 @@ import {
   task,
   type FoundSplit,
   type Page,
+  type PaymentRequest,
   type QueryFactory,
   type Requests,
   type Session,
@@ -361,8 +362,9 @@ export async function confirmSharePaid(
 /**
  * Saves split `index` cancelled, with the paid state each share's request holds, a confirm not
  * published yet included, read after the chain so a payment that lands meanwhile is kept. The
- * cancelled split, a newer version another device published, and the cancels of its owed shares'
- * requests commit in one write, with the publish its caller sends.
+ * cancelled split and a newer version another device published commit in one write, with the
+ * publish its caller sends. Its owed shares' requests stay open until that publish lands, as
+ * `splitsPublish` cancels them, so a cancel that never lands leaves the split listed.
  */
 async function saveCancel(
   session: SplitSession,
@@ -385,11 +387,7 @@ async function saveCancel(
     async (w) => {
       if (next.ahead)
         await adopt(session, index, next.key.seed, next.ahead, kit.wallet.networkId, w)
-      if (!(await save(session, next, w))) return false
-      for (const [share, s] of next.split.shares.entries())
-        if (s.state === "owed")
-          await session.requests.cancel(splitShareRequestId(next.key.seed, share), w)
-      return true
+      return !!(await save(session, next, w))
     },
     options,
   )
@@ -421,6 +419,21 @@ export async function sendShareAgain(
   const kit = await signerKitOf(session)
   const unsent = await announceShares(session, kit.wallet.networkId, [row], held.token)
   return unsent.length === 0
+}
+
+/** Cancels split `index`'s share requests still owed, once its cancel landed. */
+async function cancelOwedShares(
+  session: SplitSession,
+  index: number,
+  requests: readonly PaymentRequest[],
+): Promise<void> {
+  const owed = requests.filter(
+    (r) => r.direction === "outgoing" && r.split?.index === index && r.status === "pending",
+  )
+  if (owed.length === 0) return
+  await session.db.write(async (w) => {
+    for (const r of owed) await session.requests.cancel(r.id, w)
+  })
 }
 
 /** A failed read of the chain or publish tries again after a minute, backing off to an hour. */
@@ -478,15 +491,19 @@ export function splitTasks(session: SplitSession): Task[] {
     every: "once",
     backoff: BACKOFF,
     run: async ({ wallet, contractService, account, requests, loaded, held, operations }) => {
-      if (!loaded || !held.loaded) return
+      if (!loaded || !held.loaded || !operations.loaded) return
       const kit = { wallet, contractService, account }
-      const failed = new Set(
-        operations.records.filter((r) => r.state === "failed").map((r) => r.operationId),
-      )
+      const state = new Map(operations.records.map((r) => [r.operationId, r.state]))
       let unsent = 0
       for (const record of held.records) {
         const { index, cancelled, operationId } = record
-        const unpublished = operationId !== undefined && failed.has(operationId)
+        const publishing = operationId === undefined ? undefined : state.get(operationId)
+        const unpublished = publishing === "failed"
+        // A settled publish is dropped once it is old, so a missing one landed too.
+        if (cancelled && (publishing === undefined || publishing === "settled")) {
+          await cancelOwedShares(session, index, requests)
+          continue
+        }
         const changed = !cancelled && !!splitWithRequestStates(record, index, requests)
         if (!unpublished && !changed) continue
         const sent = cancelled
@@ -527,3 +544,21 @@ export function splitReads(
 }
 
 export type SplitReads = ReturnType<typeof splitReads>
+
+/** How often a split link opened before its publish landed looks for it again. */
+const SPLIT_ARRIVAL_POLL_MS = 5_000
+
+/**
+ * A split by its link's seed, read until it is first found: a link shared before its publish landed
+ * opens within seconds of it, where `splitReads` would wait out its minute.
+ */
+export function splitArrivals(
+  query: QueryFactory,
+  node: () => Pick<AztecNode, "getPrivateLogsByTags">,
+): SplitReads {
+  return query<[string], FoundSplit | null>("splitArrival", {
+    load: (seed) => readSplit(node(), bundledLinkLocator, hexToBytes(seed as Hex)),
+    poll: SPLIT_ARRIVAL_POLL_MS,
+    final: (found) => found !== null,
+  })
+}

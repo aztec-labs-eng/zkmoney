@@ -6,6 +6,7 @@ import {
   SecondaryPage,
   Icon,
   IconCircle,
+  InfoBox,
   PrimaryGradientButton,
   SettingsRow,
   TopNavIconButton,
@@ -34,6 +35,7 @@ import { BrandLockup } from "../../parts/BrandLockup"
 import { rowTimestamp, shortL1Addr } from "../../parts/format"
 import { useBack, useLinkSharing } from "../../parts/hooks"
 import { StyledQr } from "../../parts/StyledQr"
+import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { CODE_LOGO } from "../../receive/ReceiveCodeFace"
 import { CancelSplitModal } from "../CancelSplitModal/CancelSplitModal"
@@ -68,6 +70,7 @@ export function SplitScreen() {
       : undefined
   const resendFailed = failedLine("resend", copy.notSent)
   const { copied, copy: copyLink, share } = useLinkSharing(session.page, s.url, copy.shareTitle)
+  const phone = usePhoneLayout()
   const [full, setFull] = useState(false)
 
   const panel = (title: string, body: ReactNode) => (
@@ -240,8 +243,8 @@ export function SplitScreen() {
             </div>
           </section>
           {resendFailed && <span className="ww-receive__error">{resendFailed}</span>}
-          {record.cancelled ? (
-            <span className="ww-receive__hint">{copy.cancelled}</span>
+          {view.cancelled ? (
+            <InfoBox>{copy.cancelled}</InfoBox>
           ) : view.everyonePaid ? (
             <>
               <span className={`ww-receive__hint ${styles.fullyPaid}`}>
@@ -277,15 +280,17 @@ export function SplitScreen() {
                       <Icon name="qr-code" size={14} />
                       {copy.fullScreen}
                     </button>
-                    <button
-                      type="button"
-                      className="zkm-btn-reset zkm-gradient-link ww-receive__full"
-                      disabled={!s.url}
-                      onClick={() => void share()}
-                    >
-                      <Icon name="share" size={14} />
-                      {copy.share}
-                    </button>
+                    {!phone && (
+                      <button
+                        type="button"
+                        className="zkm-btn-reset zkm-gradient-link ww-receive__full"
+                        disabled={!s.url}
+                        onClick={() => void share()}
+                      >
+                        <Icon name="share" size={14} />
+                        {copy.share}
+                      </button>
+                    )}
                   </span>
                 </span>
               </div>
@@ -295,12 +300,21 @@ export function SplitScreen() {
                   buttonStyle="danger"
                   onClick={flow.openCancel}
                 />
-                <PrimaryGradientButton
-                  title={copied ? copy.copied : copy.copyLink}
-                  leadingIcon={copied ? "check" : "copy"}
-                  isDisabled={!s.url}
-                  onClick={() => void copyLink()}
-                />
+                {phone ? (
+                  <PrimaryGradientButton
+                    title={copy.share}
+                    leadingIcon="share"
+                    isDisabled={!s.url}
+                    onClick={() => void share()}
+                  />
+                ) : (
+                  <PrimaryGradientButton
+                    title={copied ? copy.copied : copy.copyLink}
+                    leadingIcon={copied ? "check" : "copy"}
+                    isDisabled={!s.url}
+                    onClick={() => void copyLink()}
+                  />
+                )}
               </div>
             </>
           )}

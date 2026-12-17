@@ -196,6 +196,20 @@ export function SplitFormScreen() {
     </span>
   )
 
+  // The last empty amount offers what is left of the bill.
+  const fillHint = (field: number | "mine") =>
+    s.custom &&
+    view.fill === field &&
+    view.left !== undefined && (
+      <span className={styles.fill}>
+        <ChipButton
+          label={fmt(copy.fillIn, { amount: usd(view.left) })}
+          tone="accent"
+          onClick={() => flow.fill(field)}
+        />
+      </span>
+    )
+
   const person = (i: number) => {
     const { payer, amount } = s.places[i]!
     const { title, line, tag } = who(payer)
@@ -232,15 +246,7 @@ export function SplitFormScreen() {
             )}
           </>,
         )}
-        {s.custom && view.fill === i && view.left !== undefined && (
-          <span className={styles.fill}>
-            <ChipButton
-              label={fmt(copy.fillIn, { amount: usd(view.left) })}
-              tone="accent"
-              onClick={() => flow.fill(i)}
-            />
-          </span>
-        )}
+        {fillHint(i)}
       </div>
     )
   }
@@ -366,21 +372,24 @@ export function SplitFormScreen() {
           </button>
         </div>
         <div className={`ww-contacts__group ${styles.payees}`}>
-          {payeeRow(
-            avatar(s.myName || ownTag || copy.you, ownTag),
-            <PayeeName
-              value={s.myName}
-              placeholder={copy.you}
-              label={copy.yourName}
-              own
-              onCommit={flow.setMyName}
-            />,
-            copy.yourShare,
-            <>
-              {amountField(s.mine, copy.yourShare, flow.setMine)}
-              <span className={styles.clearSpace} />
-            </>,
-          )}
+          <div className={styles.person}>
+            {payeeRow(
+              avatar(s.myName || ownTag || copy.you, ownTag),
+              <PayeeName
+                value={s.myName}
+                placeholder={copy.you}
+                label={copy.yourName}
+                own
+                onCommit={flow.setMyName}
+              />,
+              copy.yourShare,
+              <>
+                {amountField(s.mine, copy.yourShare, flow.setMine)}
+                <span className={styles.clearSpace} />
+              </>,
+            )}
+            {fillHint("mine")}
+          </div>
           {s.places.map((_, i) => person(i))}
           {addRow}
         </div>

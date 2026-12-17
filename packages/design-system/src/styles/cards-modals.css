@@ -1032,6 +1032,18 @@
 .zkm-info-box--success .zkm-info-box__title {
   color: var(--accent-green);
 }
+.zkm-info-box--action {
+  align-items: center;
+}
+.zkm-btn-reset.zkm-info-box__action {
+  flex: none;
+  height: 36px;
+  padding: 0 var(--space-12);
+  font-size: var(--font-size-13);
+  font-weight: 600;
+  line-height: 16px;
+  box-shadow: none;
+}
 
 /* Choice card */
 .zkm-choice-card {
@@ -3303,6 +3315,56 @@
   font-size: var(--font-size-14);
   font-weight: 400;
   line-height: 1.2;
+  color: var(--text-secondary);
+}
+
+/* ---- StatusMessage: a page's one message, centered ---- */
+.zkm-status-message {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-20);
+  text-align: center;
+}
+.zkm-status-message__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-full);
+  background: var(--accent-indigo-soft);
+  color: var(--accent-indigo-text);
+}
+.zkm-status-message__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+.zkm-status-message__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-24);
+  font-weight: 600;
+  line-height: 30px;
+  color: var(--text-primary);
+}
+.zkm-status-message__body {
+  margin: 0;
+  font-size: var(--font-size-15);
+  line-height: 20px;
+  color: var(--text-muted);
+}
+.zkm-status-message__checking {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-14);
+  border-radius: var(--radius-full);
+  background: var(--surface-raised);
+  font-size: var(--font-size-13);
+  font-weight: 500;
+  line-height: 16px;
   color: var(--text-secondary);
 }
 

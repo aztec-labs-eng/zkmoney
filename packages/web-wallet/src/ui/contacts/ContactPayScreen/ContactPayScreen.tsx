@@ -45,6 +45,7 @@ import { errorMessage } from "../../../errors/catalog"
 import copy from "@obsidion/wallet-features/contacts/ContactPayScreen/ContactPayScreen.copy"
 import { fmt } from "../../../lib/fmt"
 import { useOpenDeposit } from "../../registration/useOpenDeposit"
+import { useToWallet } from "../../operations/OperationHandOff/useToWallet"
 
 /** Send to / request from a contact as a modal over the page it was opened from: amount →
  *  confirm → progress, then straight into the contact chat. A fulfilling send (activity-row Send on an
@@ -82,7 +83,13 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const outcome = useProvingOutcome("send")
 
   const parsed = parseAmount(amount)
-  const flow = useScreenFlow({ amount, note, outcome, navigate }, (latest) =>
+  const toWallet = useToWallet()
+  const fromChat = routerState?.from === "detail"
+  const toStatus = () =>
+    fromChat
+      ? navigate(`/contacts/${encodeURIComponent(idOrTag ?? "")}`, { replace: true })
+      : toWallet(true)
+  const flow = useScreenFlow({ amount, note, outcome, navigate, toStatus }, (latest) =>
     openContactPayFlow(
       contactPayFlowDeps(
         session,

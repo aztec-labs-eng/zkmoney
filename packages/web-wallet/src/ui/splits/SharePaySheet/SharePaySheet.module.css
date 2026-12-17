@@ -7,3 +7,17 @@
   border-radius: 50%;
   background: var(--accent-green);
 }
+/* Remind beside Done, an hour after the payer said they paid another way. */
+.actions {
+  display: flex;
+  gap: var(--space-12);
+}
+.actions > * {
+  flex: 1;
+}
+/* A payment said to be made another way: the way, then what the requester does next. */
+.claim {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}

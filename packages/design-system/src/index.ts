@@ -271,6 +271,7 @@ export {
 export { ComingSoonCard, type ComingSoonCardProps } from "./components/ComingSoonCard"
 export { MarkStack, type StackMark } from "./components/MarkStack"
 export { EmptyState, type EmptyStateProps } from "./components/EmptyState"
+export { StatusMessage, type StatusMessageProps } from "./components/StatusMessage"
 export {
   SegmentedControl,
   type SegmentedControlOption,

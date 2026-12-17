@@ -2,7 +2,6 @@ export default {
   title: "Choose your name",
   nameLabel: "Your name",
   namePlaceholder: "name",
-  available: "@{name} is available",
   routesLabel: "How to get it",
   pastUser: "Used zk.money before",
   free: "Free",
