@@ -141,6 +141,8 @@ How far signups and tag changes get. The same identifier-free events as §1c, re
 
 Every acquisition step carries `channel` (the link landed on) and `source` (utm tag, else referrer), kept for an hour (`web-wallet/src/lib/trafficSource.ts`). `site` is a wallet link on zk.money's own website, which marks it `via=site`; its `source` is still the website visit's own. `welcome_back` is a link that opens the past-user check (`?welcome-back`), from the site or not, and it lasts the attribution hour: the website link, paylink or ticket the signup passes through does not replace it. A hand-off to the phone's browser carries it as `via=welcome_back`. `unknown` is an older build.
 
+Acquisition events can also carry `utm_medium`, `utm_campaign`, `utm_content`, and `referring_domain`. The wallet and API accept only the values in [`LANDING_ATTRIBUTION_VALUES`](../../packages/core/src/constants/index.ts). Add campaign labels there before using them in links. The domain comes from the browser's referrer, not the `ref` query parameter, even when a link has UTM tags. An absent field can mean there was no value, the value was not approved, or the event predates these fields.
+
 | Panel | Insight | Events |
 | --- | --- | --- |
 | Acquisition steps by week | HogQL table: landings, signup screens, first Create wallet clicks, accounts saved with a new passkey, wallet entries, login screens, logins, and accounts per landing. Each row counted once by `uuid` | `landing_viewed`, `onboarding_started`, `onboarding_create_attempted`, `onboarding_account_created`, `wallet_entered`, `login_opened`, `login_succeeded` |
