@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The function fact is absent until the tier enables the sender.
+# Uploads the push sender bundle. The function fact is NONE, or absent before the tier's first
+# apply with it, until the tier enables the sender; either way there is nothing to publish.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
