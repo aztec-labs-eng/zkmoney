@@ -8,7 +8,9 @@ import { TextGeometry } from "three/addons/geometries/TextGeometry.js"
 import { MeshSurfaceSampler } from "three/addons/math/MeshSurfaceSampler.js"
 
 // The hero's portal: extruded Sen dollar signs drift through a quiet seam and leave as numerals.
-// Loaded on demand by hero.ts, so the page never waits on three.js.
+// Loaded on demand by hero.ts, so the page never waits on three.js. The hero's still is a capture
+// of the first frame (public/home/portal-start*.webp). Recapture it when the look or framing
+// changes.
 
 const LINE_X = 0
 const LINE_H = 2.7
@@ -255,6 +257,8 @@ export async function startPortal(
     camera.aspect = w / h
     // Phones frame the portal closer and let the coins run off the sides.
     camera.position.z = 12.5 * Math.max(1, (w < 900 ? 1.7 : 2.7) / camera.aspect)
+    // Re-aim, so pulling back shrinks the frame about its center as the still does.
+    camera.lookAt(0, 0, 0)
     camera.updateProjectionMatrix()
     gMat.uniforms.uScale.value = h * renderer.getPixelRatio() * 0.022
   }

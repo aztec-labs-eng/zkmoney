@@ -1,6 +1,6 @@
 /**
  * Starts the hero's portal once the page has loaded. Under reduced motion, without WebGL or if
- * three.js fails to load, the still drawn in CSS stays.
+ * three.js fails to load, the still of its first frame stays.
  */
 const ROTATE_MS = 3000
 
