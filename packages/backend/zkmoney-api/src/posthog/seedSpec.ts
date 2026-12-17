@@ -3572,23 +3572,27 @@ group by day order by day desc`,
       {
         name: "Website funnel per day",
         description:
-          "Per day: site clicks on Create account and Sign in, then what the wallet saw arriving from the site (channel site): landings, signups started, accounts created with a new passkey, and signups that ended with a confirmed tag. Counts per step, not a per-person conversion.",
+          "Per day: site clicks on Create account and Sign in, then what the wallet saw arriving from the site (channel site): landings, signups started, accounts created with a new passkey, and signups that ended with a confirmed tag. Rows are counted once by uuid. Counts per step, not a per-person conversion.",
         query: hogql(
           `
 select toStartOfDay(timestamp) as day,
-  countIf(event = 'marketing_cta_clicked' and properties.cta in (${quoted(
+  countIf(event = 'marketing_cta_clicked' and cta in (${quoted(
     SITE_CREATE_CTAS,
   )})) as create_account_clicks,
-  countIf(event = 'marketing_cta_clicked' and properties.cta in (${quoted(
+  countIf(event = 'marketing_cta_clicked' and cta in (${quoted(
     SITE_SIGN_IN_CTAS,
   )})) as sign_in_clicks,
-  countIf(event = 'landing_viewed' and properties.channel = 'site') as wallet_arrivals,
-  countIf(event = 'onboarding_started' and properties.channel = 'site') as signups_started,
-  countIf(event = 'onboarding_account_created' and properties.channel = 'site' and properties.mode = 'create') as passkeys_created,
-  countIf(event = 'onboarding_completed' and properties.channel = 'site' and properties.named = true) as tags_confirmed
-from events
-where event in ('marketing_cta_clicked', 'landing_viewed', 'onboarding_started', 'onboarding_account_created', 'onboarding_completed')
-  and {filters}
+  countIf(event = 'landing_viewed' and channel = 'site') as wallet_arrivals,
+  countIf(event = 'onboarding_started' and channel = 'site') as signups_started,
+  countIf(event = 'onboarding_account_created' and channel = 'site' and mode = 'create') as passkeys_created,
+  countIf(event = 'onboarding_completed' and channel = 'site' and named = true) as tags_confirmed
+from (
+  select distinct uuid, event, timestamp, properties.cta as cta, properties.channel as channel,
+    properties.mode as mode, properties.named as named
+  from events
+  where event in ('marketing_cta_clicked', 'landing_viewed', 'onboarding_started', 'onboarding_account_created', 'onboarding_completed')
+    and {filters}
+)
 group by day order by day desc`,
           "-30d",
           { display: "table" },
@@ -3597,19 +3601,23 @@ group by day order by day desc`,
       {
         name: "Website funnel by source",
         description:
-          "The wallet's site arrivals and their signup steps by the website visit's source (utm_source bucket, else the referrer's site), next to the site's own page loads by source.",
+          "The wallet's site arrivals and their signup steps by the website visit's source (utm_source bucket, else the referrer's site), next to the site's own page loads by source. Rows are counted once by uuid.",
         query: hogql(
           `
-select ifNull(properties.source, 'unknown') as source,
+select ifNull(source, 'unknown') as source_bucket,
   countIf(event = 'marketing_landing_view') as site_page_loads,
-  countIf(event = 'landing_viewed' and properties.channel = 'site') as wallet_arrivals,
-  countIf(event = 'onboarding_started' and properties.channel = 'site') as signups_started,
-  countIf(event = 'onboarding_account_created' and properties.channel = 'site' and properties.mode = 'create') as passkeys_created,
-  countIf(event = 'onboarding_completed' and properties.channel = 'site' and properties.named = true) as tags_confirmed
-from events
-where event in ('marketing_landing_view', 'landing_viewed', 'onboarding_started', 'onboarding_account_created', 'onboarding_completed')
-  and {filters}
-group by source order by site_page_loads desc`,
+  countIf(event = 'landing_viewed' and channel = 'site') as wallet_arrivals,
+  countIf(event = 'onboarding_started' and channel = 'site') as signups_started,
+  countIf(event = 'onboarding_account_created' and channel = 'site' and mode = 'create') as passkeys_created,
+  countIf(event = 'onboarding_completed' and channel = 'site' and named = true) as tags_confirmed
+from (
+  select distinct uuid, event, properties.source as source, properties.channel as channel,
+    properties.mode as mode, properties.named as named
+  from events
+  where event in ('marketing_landing_view', 'landing_viewed', 'onboarding_started', 'onboarding_account_created', 'onboarding_completed')
+    and {filters}
+)
+group by source_bucket order by site_page_loads desc`,
           "-30d",
           { display: "table" },
         ),
