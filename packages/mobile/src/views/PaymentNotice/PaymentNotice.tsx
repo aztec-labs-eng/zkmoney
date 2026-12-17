@@ -80,6 +80,8 @@ export function PaymentNotice({
   // silently.
   const felt = noticeHaptic(payment, notice)
   useHaptic(felt?.key, open ? felt?.haptic : undefined)
+  const retry = payment && retryOf(payment)
+  const retryDropped = dropped && retryOf(dropped)
   return (
     <>
       <Tile
@@ -92,15 +94,17 @@ export function PaymentNotice({
             ? onClaimAgain
             : payment?.kind === "moveSavings"
             ? moveAgain(payment, onMoveAgain)
-            : payment && (() => onRetry(retryOf(payment)))
+            : retry && (() => onRetry(retry))
         }
       />
       <Tile
         notice={lost}
         l1Wallets={l1Wallets}
-        // A dropped move names no direction, so its sheet can't open again.
+        // A dropped move names no direction, and another chain's withdrawal can't reopen its network.
         onRetry={
-          dropped && dropped.kind !== "moveSavings" ? () => onRetry(retryOf(dropped)) : undefined
+          dropped && dropped.kind !== "moveSavings" && retryDropped
+            ? () => onRetry(retryDropped)
+            : undefined
         }
       />
     </>
