@@ -18,7 +18,6 @@ const FORWARDED_DOCS = [
   "send-and-receive",
   "withdraw",
   "savings",
-  "settings",
   "limits",
   "fees",
   "address-screening",

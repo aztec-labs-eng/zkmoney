@@ -231,7 +231,6 @@ const DOCS_PAGES = [
   "send-and-receive",
   "withdraw",
   "savings",
-  "settings",
   "limits",
   "fees",
   "address-screening",
