@@ -141,6 +141,7 @@ export function mountSavings(root: HTMLElement, reduceMotion: boolean) {
   }
 
   // First view: the total counts up from zero and the bars grow, each as it scrolls into view.
+  // A chart can enter with most of it below the fold, so start as soon as it is five percent visible.
   const once = (el: Element, run: () => void) => {
     const io = new IntersectionObserver(
       ([entry]) => {
@@ -148,7 +149,7 @@ export function mountSavings(root: HTMLElement, reduceMotion: boolean) {
         io.disconnect()
         run()
       },
-      { threshold: 0.5 },
+      { threshold: 0.05 },
     )
     io.observe(el)
   }
