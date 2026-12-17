@@ -150,14 +150,14 @@
     display: none;
   }
 
-  /* On screen the --left logo sits on the right, slightly farther away. It is about 80% of the
-     other logo's size and stays inside the content edge. */
+  /* On screen the --left logo sits on the right. It stays inside the content edge and reads
+     farther away at 80% of the other logo's height. */
   .closing__dollar--left {
     top: auto;
     bottom: 350px;
     left: auto;
     right: max(var(--gutter), calc(50% - 600px + 45px));
-    width: clamp(96px, 9.44vw, 136px);
+    width: clamp(75px, 7.47vw, 107px);
     transform: rotate(12deg);
   }
 
