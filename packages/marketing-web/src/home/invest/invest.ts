@@ -60,18 +60,25 @@ export function mountInvest(root: HTMLElement, reduceMotion: boolean) {
     [4300, () => root.classList.remove("invest--bought")],
   ]
 
+  // The loop stops while the stage is offscreen, held or in a hidden tab.
+  const running = () => !stopped && inView && !hovered && !focused && !document.hidden
   const sync = () => {
     const on = inView && !document.hidden
     root.classList.toggle("invest--on", on)
     root.classList.toggle("invest--paused", on && (hovered || focused))
+    if (!running() || raf) return
+    last = 0
+    raf = requestAnimationFrame(frame)
   }
 
   const frame = (now: number) => {
+    if (!running()) {
+      raf = 0
+      return
+    }
     raf = requestAnimationFrame(frame)
-    if (stopped) return
     const dt = last ? Math.max(0, now - last) : 0
     last = now
-    if (!inView || hovered || focused || document.hidden) return
     elapsed += dt
     if (elapsed >= LOOP) {
       elapsed %= LOOP
@@ -114,5 +121,4 @@ export function mountInvest(root: HTMLElement, reduceMotion: boolean) {
     },
     { threshold: 0.35 },
   ).observe(stage)
-  raf = requestAnimationFrame(frame)
 }

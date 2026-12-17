@@ -21,6 +21,8 @@ const LOOP = SPACING * COUNT
 const END_X = 2.4
 const GLYPHS = "0123456789"
 const BACKGROUND = 0x1e1e1e
+// A decoration needs no more than 60 frames a second, even on a 120 Hz screen.
+const FRAME_MS = 1000 / 60
 
 const PASS_VERTEX = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`
 
@@ -29,11 +31,9 @@ export async function startPortal(
   stage: HTMLElement,
   canvas: HTMLCanvasElement,
 ): Promise<() => void> {
-  const renderer = new THREE.WebGLRenderer({
-    canvas,
-    antialias: true,
-    powerPreference: "high-performance",
-  })
+  // No antialias: the composer renders into its own targets, so the canvas's MSAA buffer would
+  // only cost memory. The default power preference keeps dual-GPU laptops on the integrated GPU.
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false })
   const small = stage.clientWidth < 900
   // Phones sample the dollar signs a little more coarsely.
   const SAMPLES = small ? 5000 : 12000
@@ -78,18 +78,20 @@ export async function startPortal(
     clippingPlanes: [clip],
   })
 
+  // The dollars share one geometry, so one surface sample serves all of them.
+  const sampler = new MeshSurfaceSampler(new THREE.Mesh(dollarGeo)).build()
+  const local = new Float32Array(SAMPLES * 3)
+  const p = new THREE.Vector3()
+  for (let s = 0; s < SAMPLES; s++) {
+    sampler.sample(p)
+    local.set([p.x, p.y, p.z], s * 3)
+  }
+
   const items = Array.from({ length: COUNT }, (_, i) => {
     const mesh = new THREE.Mesh(dollarGeo, dollarMat)
     const group = new THREE.Group()
     group.add(mesh)
     scene.add(group)
-    const sampler = new MeshSurfaceSampler(mesh).build()
-    const local = new Float32Array(SAMPLES * 3)
-    const p = new THREE.Vector3()
-    for (let s = 0; s < SAMPLES; s++) {
-      sampler.sample(p)
-      local.set([p.x, p.y, p.z], s * 3)
-    }
     return {
       group,
       mesh,
@@ -318,17 +320,20 @@ export async function startPortal(
   // Starts mid-flight, so the first frame already shows a dollar crossing the line.
   for (let i = 0; i < 120; i++) step(1 / 60)
 
-  let visible = true
-  const watcher = new IntersectionObserver(([e]) => (visible = e.isIntersecting))
-  watcher.observe(stage)
+  // The loop runs only while the stage is on screen. Hidden tabs get no frames at all.
   let last = performance.now()
-  renderer.setAnimationLoop((now) => {
+  const frame = (now: number) => {
+    if (now - last < FRAME_MS - 1) return
     const dt = Math.min(0.05, (now - last) / 1000)
     last = now
-    if (!visible || document.hidden) return
     step(dt)
     composer.render()
+  }
+  const watcher = new IntersectionObserver(([e]) => {
+    last = performance.now()
+    renderer.setAnimationLoop(e.isIntersecting ? frame : null)
   })
+  watcher.observe(stage)
 
   return () => {
     renderer.setAnimationLoop(null)

@@ -7,7 +7,6 @@ import { mountSavings } from "./savings/savings"
 import { mountInvest } from "./invest/invest"
 import { mountPasskeys } from "./passkeys/passkeys"
 import { mountOxide } from "./oxide/oxide"
-import { mountStart } from "./start/start"
 
 /** Each section's script, keyed by the section element's id. */
 export const SECTION_MOUNTS: Record<string, (root: HTMLElement, reduceMotion: boolean) => void> = {
@@ -20,5 +19,7 @@ export const SECTION_MOUNTS: Record<string, (root: HTMLElement, reduceMotion: bo
   invest: mountInvest,
   passkeys: mountPasskeys,
   oxide: mountOxide,
-  start: mountStart,
+  // The tag picker carries the ENS normalizer, so it loads in its own chunk after the page.
+  start: (root, reduceMotion) =>
+    void import("./start/start").then((m) => m.mountStart(root, reduceMotion)),
 }

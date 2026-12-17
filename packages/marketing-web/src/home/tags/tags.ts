@@ -128,7 +128,14 @@ export function mountTags(root: HTMLElement, reduceMotion: boolean) {
   let focused = false
   let stopped = false
 
-  const syncPaused = () => chat.classList.toggle("tags__chat--paused", hovered || focused)
+  // The loop and the typing dots stop while the chat is offscreen, held or in a hidden tab.
+  const running = () => !stopped && inView && !hovered && !focused && !document.hidden
+  const syncPaused = () => {
+    chat.classList.toggle("tags__chat--paused", !running())
+    if (!running() || raf) return
+    last = 0
+    raf = requestAnimationFrame(frame)
+  }
 
   const stop = () => {
     stopped = true
@@ -160,11 +167,13 @@ export function mountTags(root: HTMLElement, reduceMotion: boolean) {
   })
 
   const frame = (now: number) => {
+    if (!running()) {
+      raf = 0
+      return
+    }
     raf = requestAnimationFrame(frame)
-    if (stopped) return
     const dt = last ? Math.max(0, now - last) : 0
     last = now
-    if (!inView || hovered || focused || document.hidden) return
     elapsed += dt
     if (elapsed >= LOOP) {
       elapsed %= LOOP
@@ -182,8 +191,9 @@ export function mountTags(root: HTMLElement, reduceMotion: boolean) {
   new IntersectionObserver(
     ([entry]) => {
       inView = entry.isIntersecting
+      syncPaused()
     },
     { threshold: 0 },
   ).observe(chat)
-  raf = requestAnimationFrame(frame)
+  document.addEventListener("visibilitychange", syncPaused)
 }

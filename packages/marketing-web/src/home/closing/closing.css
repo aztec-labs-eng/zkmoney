@@ -104,6 +104,10 @@
   animation-delay: var(--float-delay, 0s);
 }
 
+.closing__stage.closing__stage--away [data-closing-logo].is-out {
+  animation-play-state: paused;
+}
+
 @keyframes closing-logo-float {
   50% {
     translate: 0 -10px;
