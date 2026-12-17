@@ -1,9 +1,6 @@
 import { useId } from "react"
 
-/**
- * Aztec's symbol in its brand gradient on the brand's ink disc, or its paper disc in the light theme,
- * as the held mark of Investments' stack.
- */
+/** Aztec's symbol in its brand gradient on the brand's ink disc, as the held mark of Investments' stack. */
 export function AztecMark({ size = 58 }: { size?: number }) {
   const gradient = `zkm-aztec-mark-${useId().replace(/:/g, "")}`
   return (

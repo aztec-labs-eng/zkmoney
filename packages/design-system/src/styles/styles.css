@@ -41,9 +41,7 @@
   --palette-red-300: #f08c8c;
   --palette-red-600: #a93232;
   --palette-red-900: #45282a;
-  /* Aztec's brand ink and paper (aztec.network/brand), for its mark only. */
-  --palette-aztec-ink: #141900;
-  --palette-aztec-paper: #fff9f2;
+  --palette-aztec-ink: #141900; /* Aztec's brand ink (aztec.network/brand), for its mark only */
 
   /* ---- Brand ---- */
   --purple-500: var(--palette-indigo-400); /* the brand gradient's start: glows and accents */
@@ -370,7 +368,6 @@
   --surface-faint: var(--palette-neutral-50);
   --surface-strong: var(--palette-neutral-100);
   --surface-pink: var(--palette-red-100);
-  --surface-aztec-mark: var(--palette-aztec-paper);
   --surface-raised: var(--palette-neutral-50);
   --surface-sheet-float: var(--palette-white);
   --surface-sheet-button: var(--palette-neutral-50);
