@@ -8,6 +8,7 @@ import type {
   EngineReply,
   EngineRequests,
   PaymentRunningStep,
+  WithdrawNetwork,
 } from "@obsidion/mobile-engine/protocol"
 import type {
   EngineClient,
@@ -20,7 +21,7 @@ import type {
 import { openRequestLink } from "../activity/activity.ts"
 import type { EnginePayment } from "../payment/payment.ts"
 import { createReports } from "../report/report.ts"
-import { shortAddress } from "../withdraw/withdraw.ts"
+import { networkCoin, shortAddress } from "../withdraw/withdraw.ts"
 import { copy } from "./demo.copy.ts"
 import { demoTag, readDemoScan } from "./demoScan.ts"
 import {
@@ -38,6 +39,27 @@ import {
   recentTags,
   titleOf,
 } from "./demoState.ts"
+
+/** The chains the demo's withdrawals land on beside Ethereum. */
+const DEMO_NETWORKS: WithdrawNetwork[] = [
+  {
+    chainId: 8453,
+    name: "Base",
+    coins: [
+      { symbol: "USDC", label: "USDC" },
+      { symbol: "USDT", label: "USDT" },
+    ],
+  },
+  {
+    chainId: 42161,
+    name: "Arbitrum",
+    coins: [
+      { symbol: "USDC", label: "USDC" },
+      { symbol: "USDT", label: "USDT0" },
+    ],
+  },
+  { chainId: 9745, name: "Plasma", coins: [{ symbol: "USDT", label: "USDT0" }] },
+]
 
 /**
  * The steps a demo payment runs, each on a timer. Its passkey step is a simulated approval: no
@@ -231,8 +253,8 @@ export function createDemoEngineClient(
   const pay = async (
     kind: BusyWork,
     { amount, note, requestId }: { amount: string; note?: string; requestId?: string },
-    /** Whom it pays: a tag, a withdrawal's address, or nobody for a paylink. */
-    to: { tag?: string; address?: string },
+    /** Whom it pays: a tag, a withdrawal's address and chain, or nobody for a paylink. */
+    to: { tag?: string; address?: string; chainId?: number },
     listed: (at: number, id: number) => ActivityItem,
     /** A paylink's link, which the payment carries from its start, as the page's does. */
     link?: (id: number) => string,
@@ -341,37 +363,66 @@ export function createDemoEngineClient(
       return { txHash, url: demoLink("paylink", id) }
     },
     withdrawOpened: async () => null,
-    // The demo has sent nowhere before, so every address is a first.
-    quoteWithdrawal: async () => ({
-      valid: true,
-      fee: DEMO_WITHDRAW_FEE.toString(),
-      firstTime: true,
-      coins: ["DAI", "USDC", "USDT"],
-    }),
+    // The demo has sent nowhere before, so every address is a first. Another chain's bridge takes
+    // a flat dollar, and lands the rest in the coin picked, else the chain's first, of six
+    // decimals.
+    async quoteWithdrawal({ chainId, amount, coin }) {
+      if (chainId === undefined) {
+        return {
+          valid: true,
+          fee: DEMO_WITHDRAW_FEE.toString(),
+          firstTime: true,
+          coins: ["DAI", "USDC", "USDT"],
+        }
+      }
+      if (!amount) return { valid: true, firstTime: true }
+      const network = DEMO_NETWORKS.find((n) => n.chainId === chainId)
+      const symbol = (network && networkCoin(network, coin)?.label) ?? "USDC"
+      const cents = Math.round(Number(amount) * 100)
+      if (cents <= 100) return { valid: true, firstTime: true, minimum: "1010000000000000000" }
+      return {
+        valid: true,
+        firstTime: true,
+        fee: "1000000000000000000",
+        lands: { atomic: String((cents - 100) * 10_000), decimals: 6, symbol },
+      }
+    },
+    withdrawNetworks: async () => DEMO_NETWORKS,
     // A dollar for a dollar, less the fee, in USDC's and USDT's six decimals.
     quoteWithdrawalArrival: async ({ amount }) => {
       const left = (atomicOf(amount) ?? 0n) - DEMO_WITHDRAW_FEE
       return left > 0n ? { atomic: String(left / TO_SIX_DECIMALS), decimals: 6 } : null
     },
-    async withdraw({ amount, address }) {
-      const { txHash } = await pay("withdraw", { amount }, { address }, (ts, id) => ({
-        id: `demo-withdrawal-${id}`,
-        ts,
-        direction: "out",
-        pending: false,
-        title:
-          account().contacts.l1Wallets.find((w) => same(w.address, address))?.name ??
-          shortAddress(address),
-        amount: figureOf(amount, "-"),
-        kind: "withdrawal",
-        state: "success",
-        address,
-      }))
-      // The last used first, as the page lists them.
-      setL1Wallets((l1Wallets) => [
-        l1Wallets.find((w) => same(w.address, address)) ?? { address },
-        ...l1Wallets.filter((w) => !same(w.address, address)),
-      ])
+    async withdraw({ amount, address, chainId, coin }) {
+      const bridged = DEMO_NETWORKS.find((n) => n.chainId === chainId)
+      const network = bridged?.name
+      const { txHash } = await pay(
+        "withdraw",
+        { amount },
+        { address, ...(chainId !== undefined && { chainId }) },
+        (ts, id) => ({
+          id: `demo-withdrawal-${id}`,
+          ts,
+          direction: "out",
+          pending: false,
+          title:
+            (!network &&
+              account().contacts.l1Wallets.find((w) => same(w.address, address))?.name) ||
+            shortAddress(address),
+          amount: figureOf(amount, "-"),
+          kind: "withdrawal",
+          state: "success",
+          address,
+          ...(network && { network }),
+          coin: bridged ? networkCoin(bridged, coin)?.label ?? "USDC" : coin ?? "DAI",
+        }),
+      )
+      // The last used first, as the page lists them, and only on Ethereum.
+      if (!network)
+        setL1Wallets((l1Wallets) => [
+          l1Wallets.find((w) => same(w.address, address)) ?? { address },
+          ...l1Wallets.filter((w) => !same(w.address, address)),
+        ])
       return { txHash }
     },
     createRequestLink: async () => {

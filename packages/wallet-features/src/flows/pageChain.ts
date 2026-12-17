@@ -1,15 +1,5 @@
 import { WalletError } from "@obsidion/core/errors"
-import {
-  createPublicClient,
-  erc20Abi,
-  http,
-  isAddressEqual,
-  type Address,
-  type Chain,
-  type Hex,
-  type PublicClient,
-  type Transport,
-} from "viem"
+import { erc20Abi, isAddressEqual, type Address, type Hex } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
   deploymentMultiStepExecutor,
@@ -106,7 +96,12 @@ import {
   type WebBridgeOut,
 } from "./withdraw/bridgeOutQuote"
 import type { AccountlessResolveResult } from "./requests/accountlessRequest"
-import { acrossBridge, bridgeChainFor, l1ChainFor, type AcrossChainProfile } from "./walletChains"
+import {
+  acrossBridge,
+  bridgeChainClients,
+  l1ChainFor,
+  type AcrossChainProfile,
+} from "./walletChains"
 import { resolveTagViaRegistry } from "./contacts/registryResolution"
 
 /** The profile's Across bridge, as the page's reads read it: its chains, and the exit a burn pays. */
@@ -242,23 +237,6 @@ export const depositTokenReads = (
   })
 
 const lower = (address: string) => address.toLowerCase()
-
-/** A bridge chain's public client, one per chain of `config`'s profile; an unlisted chain throws. */
-function bridgeChainClients(
-  config: Pick<PageReadsConfig, "features">,
-): (chainId: number) => PublicClient<Transport, Chain> {
-  const clients = new Map<number, PublicClient<Transport, Chain>>()
-  return (chainId) => {
-    let client = clients.get(chainId)
-    if (!client) {
-      const chain = acrossBridge(config)?.chains.find((c) => c.chainId === chainId)
-      if (!chain) throw new WalletError("invariant", `No bridge chain ${chainId} to read`)
-      client = createPublicClient({ chain: bridgeChainFor(chain), transport: http() })
-      clients.set(chainId, client)
-    }
-    return client
-  }
-}
 
 /**
  * The page's chain reads over `config` and the engine's chain `core`: its chain reads and the web
