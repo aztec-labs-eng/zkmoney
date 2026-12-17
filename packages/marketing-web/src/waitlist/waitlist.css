@@ -1611,7 +1611,7 @@
 
 @media (min-width: 900px) {
   .wl[data-waitlist="general"] .wl-main {
-    grid-template-columns: minmax(0, 1fr) minmax(460px, 500px);
+    grid-template-columns: minmax(0, 1fr) minmax(460px, 460px);
     column-gap: clamp(48px, 6vw, 80px);
   }
 

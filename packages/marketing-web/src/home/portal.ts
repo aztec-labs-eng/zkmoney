@@ -101,7 +101,8 @@ export async function startPortal(
     }
   })
 
-  // Plain numerals sampled from a 5x4 glyph atlas. Their shape and digit stay fixed for life.
+  // Plain numerals sampled from a 5x4 glyph atlas. Their shape and digit stay fixed for life, and
+  // their spread and fade keep the field from gathering into a solid block.
   const atlas = document.createElement("canvas")
   atlas.width = 320
   atlas.height = 256
