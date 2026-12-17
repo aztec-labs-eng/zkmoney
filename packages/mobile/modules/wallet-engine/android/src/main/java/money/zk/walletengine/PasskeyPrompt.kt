@@ -82,21 +82,6 @@ internal class PasskeyPrompt(private val activity: Activity) {
     backup: PasskeyBackup? = null,
   ): Asked? {
     requireScreenLock()
-    val selection = when {
-      // A key with no room left for a discoverable passkey still makes one.
-      backup?.onSecurityKey == true ->
-        JSONObject().put("authenticatorAttachment", "cross-platform").put("residentKey", "preferred")
-      // A backup in a manager on this phone.
-      backup != null ->
-        JSONObject()
-          .put("authenticatorAttachment", "platform")
-          .put("residentKey", "required")
-          .put("requireResidentKey", true)
-      // No attachment, as the web wallet asks on a phone: the sheet offers a passkey on this phone
-      // and, under its other options, a security key. Those also offer another phone, whose
-      // passkey the page refuses once it is made.
-      else -> JSONObject().put("residentKey", "required").put("requireResidentKey", true)
-    }
     val hints = when {
       backup == null -> JSONArray().put("client-device").put("security-key")
       backup.onSecurityKey -> JSONArray().put("security-key")
@@ -113,8 +98,7 @@ internal class PasskeyPrompt(private val activity: Activity) {
       )
       // The account verifies a P-256 key alone.
       .put("pubKeyCredParams", JSONArray().put(JSONObject().put("type", "public-key").put("alg", -7)))
-      // A PRF read without user verification is another secret.
-      .put("authenticatorSelection", selection.put("userVerification", "required"))
+      .put("authenticatorSelection", selection(backup))
       .put("hints", hints)
       .put("attestation", "none")
       .put("extensions", JSONObject().put("prf", prf(request)))
@@ -236,6 +220,25 @@ internal class PasskeyPrompt(private val activity: Activity) {
       val data = fields.optJSONObject("response")?.optString("authenticatorData").orEmpty()
       val flags = runCatching { decode(data) }.getOrNull()?.getOrNull(32) ?: return false
       return flags.toInt() and BACKUP_ELIGIBLE == 0
+    }
+
+    /**
+     * What a creation asks of the authenticator. Every passkey is discoverable, as the web wallet
+     * asks on a phone: a sign-in names only a remembered account's passkey, or none, and a key's
+     * passkey that isn't discoverable answers neither.
+     */
+    internal fun selection(backup: PasskeyBackup?): JSONObject {
+      val selection = JSONObject()
+        .put("residentKey", "required")
+        .put("requireResidentKey", true)
+        // A PRF read without user verification is another secret.
+        .put("userVerification", "required")
+      // No attachment for a sign-up, as the web wallet asks on a phone: the sheet offers a passkey
+      // on this phone and, under its other options, a security key. Those also offer another
+      // phone, whose passkey the page refuses once it is made.
+      if (backup == null) return selection
+      val attachment = if (backup.onSecurityKey) "cross-platform" else "platform"
+      return selection.put("authenticatorAttachment", attachment)
     }
 
     /** The authenticator data's flag for a passkey that can be backed up, in its flags byte. */
