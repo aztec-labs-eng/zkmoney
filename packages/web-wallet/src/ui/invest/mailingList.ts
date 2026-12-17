@@ -1,4 +1,4 @@
-/** Pages outside the wallet that a build links to, each read from the build environment. */
+/** The mailing list Investments links to, read from the build environment. */
 
 /** An https URL, else undefined, so a stray value never becomes a link. */
 function httpsUrl(value: string | undefined): string | undefined {

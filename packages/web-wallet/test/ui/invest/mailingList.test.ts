@@ -7,7 +7,7 @@ afterEach(() => vi.unstubAllEnvs())
 async function urlWith(value: string | undefined): Promise<string | undefined> {
   vi.stubEnv("VITE_MAILING_LIST_URL", value)
   vi.resetModules()
-  return (await import("../../src/config/links")).mailingListUrl
+  return (await import("../../../src/ui/invest/mailingList")).mailingListUrl
 }
 
 describe("mailingListUrl", () => {
