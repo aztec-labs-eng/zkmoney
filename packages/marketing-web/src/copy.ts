@@ -17,7 +17,6 @@ const heroRotator = [
   "Send money without showing your activity.",
   "Request money without exposing your wallet.",
   "Send money without asking for an address.",
-  "No seed phrase to lose.",
   "Split the bill without chasing anyone.",
   "Earn on savings, take it out any time.",
 ]
