@@ -153,9 +153,9 @@ const globalLimiter = rateLimit({
 })
 
 /**
- * The waitlists on marketing-web's /waitlist/, /mobile-app/, /card/ and /beta/ pages, and the app
- * waitlist on /mobile-waitlist/. Public and ungated, like the minimum version. It answers 204 for a
- * new email and a listed one alike, so it never says who is on a list.
+ * The waitlists on marketing-web's /waitlist/, /mobile-app/, /card/ and /beta/ pages. Public and
+ * ungated, like the minimum version. It answers 204 for a new email and a listed one alike, so it
+ * never says who is on a list.
  */
 export function createWaitlistRouter(pool: Pool): Router {
   const router = Router()
