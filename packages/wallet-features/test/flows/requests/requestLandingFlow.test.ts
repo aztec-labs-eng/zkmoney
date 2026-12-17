@@ -111,7 +111,6 @@ function signedIn({
       standing,
       rollupAddress,
       claims,
-      payDetailsOf: () => ({ read: async () => null }),
     },
     () => ({
       navigate: (to, { state }) => void handedOff.push({ to, ...(state && { state }) }),

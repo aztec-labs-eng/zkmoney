@@ -12,8 +12,7 @@ import {
   memoryStore,
   normalizeTag,
   type DepositTokenFacts,
-  type FoundPayDetails,
-  type PayMethod,
+  type PayDetailsRef,
   type Page,
   type PageChainCore,
   type PaidClaims,
@@ -28,7 +27,7 @@ import copy from "../../requests/RequestLandingScreen/RequestLandingScreen.copy"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 import type { PageLoaders } from "../pageChain"
 import type { resolveAccountlessRequest } from "./accountlessRequest"
-import { linkPayMethods, payAmount, requestAsk } from "./payMethods"
+import { payAmount, requestAsk } from "./payMethods"
 import { requestAmountDisplay, validateRequestPacket } from "./requestLink"
 import {
   accountlessPanelTransition,
@@ -150,7 +149,8 @@ export interface LinkPayRoute {
     }
     link: { requesterPin?: string }
     claim?: Claim
-    way?: PayMethod
+    /** The requester's ways the link names, which name the way a claim says. */
+    payDetails?: PayDetailsRef
   }
 }
 
@@ -180,12 +180,7 @@ export function openSignedInRequestFlow(
     standing,
     rollupAddress,
     claims,
-    payDetailsOf,
-  }: LandingDeps & {
-    claims: Pick<PaidClaims, "get">
-    /** The requester's pay-details record by its seed, which names the way a claim says. */
-    payDetailsOf: (seed: string) => { read(): Promise<FoundPayDetails | null> }
-  },
+  }: LandingDeps & { claims: Pick<PaidClaims, "get"> },
   latest: () => SignedInRequestInputs,
 ): SignedInRequestFlow {
   const state = memoryStore<SignedInLanding>({ kind: "checking" })
@@ -210,14 +205,6 @@ export function openSignedInRequestFlow(
       if (found) return dispatch({ type: "problem", problem: found })
       const { navigate, link, fromPaid } = latest()
       if (saved && fromPaid) return navigate("/", { replace: true })
-      const ref = packet.payDetails
-      const way =
-        saved && ref
-          ? linkPayMethods(ref, await bestEffort("unknown", payDetailsOf(ref.seed).read())).find(
-              (m) => m.id === saved.method,
-            )
-          : undefined
-      if (signal.aborted) return
       const requesterPin = packet.requesterAddress ?? packet.requesterPin
       if (packet.amountAtomic > 0n)
         return navigate("/", {
@@ -233,7 +220,7 @@ export function openSignedInRequestFlow(
               },
               link: { ...(requesterPin && { requesterPin }) },
               ...(saved && { claim: { method: saved.method, at: saved.at } }),
-              ...(way && { way }),
+              ...(saved && packet.payDetails && { payDetails: packet.payDetails }),
             },
           },
         })
