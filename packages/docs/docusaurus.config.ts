@@ -107,7 +107,7 @@ const config: Config = {
     navbar: {
       title: "zk.money",
       // The brand opens the docs index, which is the home page.
-      logo: { alt: "zk.money", src: "img/app-icon.webp", href: "/docs" },
+      logo: { alt: "zk.money", src: "favicon.png", href: "/docs" },
       items: [
         {
           to: "/docs",

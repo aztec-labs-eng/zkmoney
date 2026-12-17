@@ -98,17 +98,7 @@ html[data-theme="light"] {
   pointer-events: none;
 }
 
-/* The homepage's brand: the app icon tile and a regular-weight wordmark. */
-.navbar__logo {
-  height: 36px;
-  margin-right: 10px;
-}
-
-.navbar__logo img {
-  border-radius: var(--radius-8);
-  box-shadow: 0 0 0 1px var(--border-hairline);
-}
-
+/* The homepage's regular-weight wordmark. */
 .navbar__title {
   color: var(--text-primary);
   font-family: var(--font-display);
