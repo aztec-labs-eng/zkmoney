@@ -99,6 +99,11 @@ describe("Oxide ring styles", () => {
     expect(css).toMatch(/\.oxide__ring\[data-state="pass"\] \{[^}]*opacity: 1/)
     expect(css).toMatch(/\.oxide__ring\[data-state="wait"\] \{[^}]*stroke: url\(#oxide-accent\)/)
     expect(css).toMatch(/\.oxide__ring\[data-state="fail"\] \{[^}]*stroke: var\(--oxide-fail\)/)
+    expect(css).toMatch(/^\.oxide__lock-status \{[^}]*color: var\(--oxide-wait\)/m)
+    expect(css).toMatch(
+      /^\.oxide__lock\[data-state="pass"\] \.oxide__lock-status \{[^}]*color: var\(--oxide-pass\)/m,
+    )
+    expect(css).not.toMatch(/^\.oxide__lock-status \{[^}]*color: var\(--oxide-pass\)/m)
     expect(STATE.idle.opacity).toBe("0")
     expect(STATE.wait.stroke).toBe("url(#oxide-accent)")
     expect(STATE.pass.stroke).toBe("var(--oxide-pass)")
