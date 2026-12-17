@@ -21,6 +21,7 @@ import {
   DEPOSIT,
   DEPOSIT_FEE,
   FRESH,
+  L1_USDC,
   priced,
   request,
   reviewAndSend,
