@@ -26,8 +26,11 @@ export const copy = {
     touchID: "Log in with your passkey once to unlock with Touch ID again.",
     biometrics: "Log in with your passkey once to unlock with fingerprint or face again.",
   } satisfies Record<UnlockMethod["kind"], string>,
-  /** Welcome back's line after the phone ended the wallet twice while the account opened. */
-  stoppedLine: "Your wallet failed to sync twice. Please try again.",
+  /** The welcome's tile after the phone ended the wallet twice while the account opened. */
+  stopped: {
+    title: "Your wallet stopped twice",
+    body: "Log in with your passkey to open it again.",
+  },
   /** Any passkey of the domain, on this phone or another device. */
   anotherPasskey: "Use another passkey",
   /** The accounts the phone remembers, the last used first. */
@@ -89,13 +92,14 @@ export const copy = {
     wrong: "That isn't this account's @tag.",
   },
   /** A sign-up that failed before the phone saved its passkey. */
-  signUpFailed: "We couldn't create your account.",
+  signUpFailed: "Account not created. Try again to create your account.",
   /** A sign-up that failed after the phone saved its passkey, which the next try reuses. */
-  signUpSaved: "Your passkey is saved, but we couldn't finish your account.",
+  signUpSaved: "Account not finished. Your passkey is saved. Try again to finish your account.",
   /** Back to Welcome back from the first run the person chose there. */
   back: "Back",
   /** The demo's link, when the way in offers one in place of the hold on the title. */
   demo: "Try the demo",
   /** After a sign-out whose delete failed. */
-  dataStayed: "You're logged out, but the app couldn't remove the account's data from this phone.",
+  dataStayed:
+    "Account data not removed. You're logged out, but the app couldn't remove the account's data from this phone.",
 }
