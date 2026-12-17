@@ -48,7 +48,10 @@ class WalletEngineModule : Module() {
      * key's secret, which a release build refuses from JavaScript.
      */
     private val recorded = setOf("signIn", "createPasskeyFromRecord", "reopen", "phoneKeySignIn")
-    /** The sheet's title while the phone key opens an account. */
+    /**
+     * The sheet's title while the phone key opens an account, over its @tag. Proposed copy, pending
+     * review (MOB-243).
+     */
     private const val PHONE_KEY_SIGN_IN_TITLE = "Log in"
 
     /** A debug build: one a person can attach a debugger to, which no store build is. */

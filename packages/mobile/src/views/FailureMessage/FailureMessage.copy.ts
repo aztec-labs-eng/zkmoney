@@ -35,14 +35,14 @@ export const copy: FailureCopy = {
     "messaging.failed": "zk.money couldn't get ready to send requests yet. Try again in a minute.",
     "messaging.unsupported":
       "This phone can't send requests to contacts. Share a request link from Receive instead.",
-    // Proposed copy, pending review: a phone key's log-in that didn't open the account, an app code.
+    // Proposed copy, pending review (MOB-243): a phone key's log-in that didn't open the account, an app code.
     "phoneKey.refused": "Your phone key didn't open this account. Log in with your passkey.",
-    // Proposed copy, pending review: the phone's faces or fingerprints changed since the key was made.
+    // Proposed copy, pending review (MOB-243): the phone's faces or fingerprints changed since the key was made.
     "phoneKey.invalidated": "This phone key no longer works. Log in with your passkey.",
-    // Proposed copy, pending review: the phone no longer holds the account's phone key.
+    // Proposed copy, pending review (MOB-243): the phone no longer holds the account's phone key.
     "phoneKey.missing":
       "This account's phone key isn't on this phone anymore. Log in with your passkey.",
-    // Proposed copy, pending review: Face ID or the fingerprint check didn't approve the key, as
+    // Proposed copy, pending review (MOB-243): Face ID or the fingerprint check didn't approve the key, as
     // after too many misses or in a lockout, or the phone failed to ask.
     "phoneKey.unavailable":
       "This phone couldn't check it's you. Try again, or log in with your passkey.",

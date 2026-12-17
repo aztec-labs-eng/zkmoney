@@ -366,7 +366,7 @@ public final class WalletEngineModule: Module {
     "signIn", "createPasskeyFromRecord", "reopen", "phoneKeySignIn",
   ]
   /// What iOS shows under Touch ID while the phone key opens the account `tag`. Face ID shows the
-  /// app's own words.
+  /// app's own words. Proposed copy, pending review (MOB-243).
   private static func phoneKeySignInReason(_ tag: String) -> String { "Log in as @\(tag)" }
 
   /// Remembers the account a sign-in or a sign-up by `credential` opened, as its reply says.

@@ -36,14 +36,14 @@ export const copy = {
    */
   phoneKey: {
     name: secondKey.ready.phoneKey,
-    // Proposed copy, pending review: the action, on Welcome back's button and Choose an account's
+    // Proposed copy, pending review (MOB-243): the action, on Welcome back's button and Choose an account's
     // row, by how the phone checks its owner.
     logIn: {
       faceID: "Log in with Face ID",
       touchID: "Log in with Touch ID",
       biometrics: "Log in with fingerprint or face",
     } satisfies Record<UnlockMethod["kind"], string>,
-    // Proposed copy, pending review: what VoiceOver and TalkBack read for its row on Choose an
+    // Proposed copy, pending review (MOB-243): what VoiceOver and TalkBack read for its row on Choose an
     // account, which starts with the row's own words.
     logInAs: {
       faceID: "Log in with Face ID as @{tag}",
