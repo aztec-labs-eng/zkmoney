@@ -558,7 +558,12 @@ export function PaySheet({
           <FailureMessage
             failure={quoted.failure}
             reports={engine.reports}
-            words={withdrawCopy.feeFailed[quoted.failure.unreachable ? "offline" : "other"]}
+            // A bridge that couldn't price another chain's withdrawal has words of its own.
+            words={
+              quoted.failure.code === "bridge.quoteFailed" && !quoted.failure.unreachable
+                ? undefined
+                : withdrawCopy.feeFailed[quoted.failure.unreachable ? "offline" : "other"]
+            }
             onRetry={quoted.retry}
           />
         )}

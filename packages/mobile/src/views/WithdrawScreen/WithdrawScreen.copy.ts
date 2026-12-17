@@ -14,7 +14,7 @@ export const copy = {
   firstTime: "First time sending here. Check the address before you send.",
   /**
    * When the network fee to the address can't be read: `offline` when the network didn't answer.
-   * The pay sheet says the same.
+   * The pay sheet says the same, unless a bridge couldn't price the withdrawal.
    */
   feeFailed: {
     offline: "Can't get the network fee. Check your connection, then try again.",
