@@ -175,12 +175,12 @@ export async function startPortal(
     gPos[i * 3 + 1] = y
     gPos[i * 3 + 2] = z
     const r = Math.hypot(y, z) || 1
-    gVel[i * 3] = 0.35 + Math.random() * 0.9
-    gVel[i * 3 + 1] = (y / r) * (0.08 + Math.random() * 0.28) + (Math.random() - 0.5) * 0.18
-    gVel[i * 3 + 2] = (Math.random() - 0.5) * 0.45
+    gVel[i * 3] = 0.45 + Math.random() * 1.05
+    gVel[i * 3 + 1] = (y / r) * (0.18 + Math.random() * 0.55) + (Math.random() - 0.5) * 0.42
+    gVel[i * 3 + 2] = (Math.random() - 0.5) * 0.85
     gAge[i] = 0
-    gLife[i] = 5.5 + Math.random() * 2.5
-    gBase[i] = 13 + Math.random() * 6
+    gLife[i] = 5 + Math.random() * 3.5
+    gBase[i] = 12 + Math.random() * 7
     gGlyph[i] = Math.floor(Math.random() * GLYPHS.length)
   }
 
@@ -282,7 +282,8 @@ export async function startPortal(
         v.set(it.local[s * 3], it.local[s * 3 + 1], it.local[s * 3 + 2]).applyMatrix4(m)
         if (v.x < LINE_X) continue
         it.emitted[s] = 1
-        if (Math.random() < 0.035) emitGlyph(LINE_X + 0.02, v.y, v.z)
+        if (Math.random() < 0.018)
+          emitGlyph(LINE_X + 0.08 + Math.random() * 0.55, v.y, v.z + (Math.random() - 0.5) * 1.1)
       }
     }
     lineMat.uniforms.uTime.value = time
@@ -296,9 +297,9 @@ export async function startPortal(
       }
       gAge[i] += dt
       const k = i * 3
-      gVel[k] += 0.22 * dt
+      gVel[k] += 0.18 * dt
       gVel[k] *= drag
-      gVel[k + 1] += 0.25 * Math.sin(gPos[k] * 0.9 + time * 1.3 + i) * dt
+      gVel[k + 1] += 0.2 * Math.sin(gPos[k] * 0.7 + time * 0.8 + i) * dt
       gVel[k + 1] *= damp
       gVel[k + 2] *= damp
       gPos[k] += gVel[k] * dt
@@ -306,7 +307,9 @@ export async function startPortal(
       gPos[k + 2] += gVel[k + 2] * dt
       const t = gAge[i] / gLife[i]
       gSize[i] = gBase[i]
-      gAlpha[i] = 0.9 * Math.min(1, gAge[i] * 6) * Math.pow(1 - t, 1.5)
+      // Thin the field before the age fade, so no dense block reaches the right edge.
+      const spread = Math.max(0, 1 - gPos[k] / 8)
+      gAlpha[i] = 0.78 * Math.min(1, gAge[i] * 5) * Math.pow(1 - t, 1.8) * spread * spread
     }
     for (const a of Object.values(gGeo.attributes)) a.needsUpdate = true
   }
