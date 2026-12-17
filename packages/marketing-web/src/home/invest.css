@@ -274,21 +274,27 @@
     padding: 0 0 40px;
   }
 
-  /* 40px from the page edge; inside, the content lines up with .wrap (80px at 1440). */
+  /* The panel stops at the content column. At 1440, removing the old 80px outer padding keeps
+     the inner 1200px layout where it was. */
   .invest__panel {
     flex-direction: row;
     align-items: center;
     justify-content: space-between;
     gap: 40px;
-    width: min(100% - 80px, var(--content) + 160px);
+    width: min(100% - 80px, var(--content));
     margin-inline: auto;
-    padding: 64px clamp(40px, (100% - var(--content)) / 2 - 40px, 80px);
+    padding: 64px 0;
     border-radius: 40px;
   }
 
   .invest__copy {
     flex: 0 1 640px;
     min-width: 0;
+    margin-left: clamp(40px, (100vw - var(--content)) / 2, 80px);
+  }
+
+  .invest__stage {
+    margin-right: clamp(40px, (100vw - var(--content)) / 2, 80px);
   }
 
   .invest .title {

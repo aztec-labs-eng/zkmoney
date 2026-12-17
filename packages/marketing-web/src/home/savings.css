@@ -285,13 +285,14 @@
     padding: 0 0 40px;
   }
 
-  /* 40px from the page edge; inside, the content lines up with .wrap (80px at 1440). */
+  /* The panel stops at the content column. At 1440, removing the old 80px outer padding keeps
+     the inner 1200px layout where it was. */
   .savings__panel {
     gap: 0;
-    width: min(100% - 80px, var(--content) + 160px);
+    width: min(100% - 80px, var(--content));
     height: 720px;
     margin-inline: auto;
-    padding: 72px clamp(40px, (100% - var(--content)) / 2 - 40px, 80px) 0;
+    padding: 72px 0 0;
     border-radius: 40px;
   }
 
@@ -300,6 +301,12 @@
     justify-content: space-between;
     align-items: flex-start;
     gap: 40px;
+    padding-inline: clamp(40px, (100vw - var(--content)) / 2, 80px);
+  }
+
+  .savings__chart {
+    width: auto;
+    margin-inline: clamp(24px, (100vw - var(--content)) / 2 + 40px, 120px);
   }
 
   .savings__copy {
