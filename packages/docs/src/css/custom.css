@@ -56,6 +56,17 @@ html[data-theme="dark"] {
   backdrop-filter: blur(12px);
 }
 
+/* A backdrop filter makes the navbar the containing block of the fixed mobile sidebar, which then
+   shrinks to the navbar's height. */
+.navbar-sidebar--show {
+  backdrop-filter: none;
+}
+
+/* The navbar's background is translucent for the blur. The sidebar needs a solid one. */
+.navbar-sidebar {
+  background-color: var(--ifm-background-color);
+}
+
 .navbar__title {
   color: var(--text-primary, #fdfdfd);
   font-family: var(--font-display);
