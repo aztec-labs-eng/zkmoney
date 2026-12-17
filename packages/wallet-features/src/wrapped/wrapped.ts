@@ -25,6 +25,17 @@ export const selectWrappedShown = (
 export const wrappedPostUrl = (campaign: WrappedCampaign, text: string): string =>
   `https://x.com/intent/post?${new URLSearchParams({ text, url: campaign.shareUrl })}`
 
+/** The points in the video `wrapped_watched` reports, in percent of its length. */
+export const WATCHED_DEPTHS = ["25", "50", "75", "100"] as const
+export type WatchedDepth = (typeof WATCHED_DEPTHS)[number]
+
+/**
+ * The depths that playback has passed at `played`, the part of the video played from 0 to 1, and
+ * that `sent` does not hold, in order. The end passes all of them.
+ */
+export const depthsReached = (played: number, sent: ReadonlySet<WatchedDepth>): WatchedDepth[] =>
+  WATCHED_DEPTHS.filter((depth) => !sent.has(depth) && played * 100 >= Number(depth))
+
 /** A point in the video as `m:ss`. */
 export const playTime = (seconds: number): string => {
   const whole = Math.max(0, Math.floor(seconds))

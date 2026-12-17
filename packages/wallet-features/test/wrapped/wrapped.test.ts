@@ -1,7 +1,8 @@
-/** When the Wrapped pill shows, the X post it shares and the player's time label. */
+/** When the Wrapped pill shows, the X post it shares, the time label and the depths it reports. */
 import { describe, expect, it } from "vitest"
 import copy from "../../src/wrapped/wrapped.copy"
 import {
+  depthsReached,
   playTime,
   selectWrappedShown,
   wrappedPostUrl,
@@ -38,6 +39,20 @@ describe("wrappedPostUrl", () => {
     expect(url.origin + url.pathname).toBe("https://x.com/intent/post")
     expect(url.searchParams.get("text")).toBe(copy.post)
     expect(url.searchParams.get("url")).toBe(campaign.shareUrl)
+  })
+})
+
+describe("depthsReached", () => {
+  it.each([
+    ["the start", 0, [], []],
+    ["just short of a quarter", 0.24, [], []],
+    ["a quarter", 0.25, [], ["25"]],
+    ["a depth already sent", 0.6, ["25"], ["50"]],
+    ["several depths in one step", 0.8, [], ["25", "50", "75"]],
+    ["the end", 1, ["25", "50", "75"], ["100"]],
+    ["the end, every depth sent", 1, ["25", "50", "75", "100"], []],
+  ] as const)("at %s reports the depths passed and not sent", (_, played, sent, reached) => {
+    expect(depthsReached(played, new Set(sent))).toEqual(reached)
   })
 })
 

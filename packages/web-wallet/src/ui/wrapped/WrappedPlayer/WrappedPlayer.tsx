@@ -2,11 +2,14 @@ import { bestEffort } from "@obsidion/core/errors"
 import { Icon, PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
 import { useRef, useState } from "react"
 import {
+  depthsReached,
   playTime,
   wrappedPostUrl,
+  type WatchedDepth,
   type WrappedCampaign,
 } from "@obsidion/wallet-features/wrapped/wrapped"
 import copy from "@obsidion/wallet-features/wrapped/wrapped.copy"
+import { useAnalytics } from "../../../lib/analytics"
 import { fmt } from "../../../lib/fmt"
 import { Modal } from "../../parts/Modal"
 import { SheetHeader } from "../../parts/SheetHeader/SheetHeader"
@@ -28,7 +31,10 @@ export function WrappedPlayer({
   campaign: WrappedCampaign
   onClose: () => void
 }) {
+  const analytics = useAnalytics()
   const video = useRef<HTMLVideoElement>(null)
+  /** The depths this opening has reported. */
+  const watched = useRef(new Set<WatchedDepth>())
   /** Paused on the 2026 frame until the first Play. */
   const [still, setStill] = useState(reducedMotion)
   const [playing, setPlaying] = useState(false)
@@ -59,7 +65,16 @@ export function WrappedPlayer({
     if (still) setStill(false)
     else void bestEffort("unknown", el.play())
   }
-  const share = () => window.open(wrappedPostUrl(campaign, copy.post), "_blank", "noopener")
+  const reach = (played: number) => {
+    for (const depth of depthsReached(played, watched.current)) {
+      watched.current.add(depth)
+      analytics.fireEvent("wrapped_watched", { depth })
+    }
+  }
+  const share = () => {
+    analytics.fireEvent("wrapped_shared")
+    window.open(wrappedPostUrl(campaign, copy.post), "_blank", "noopener")
+  }
 
   return (
     <Modal variant="bare" label={copy.title} onClose={onClose} className={styles.sheet}>
@@ -103,16 +118,23 @@ export function WrappedPlayer({
                 if (still) e.currentTarget.currentTime = campaign.stillAt
               }}
               onTimeUpdate={(e) => {
-                if (!still) setAt(e.currentTarget.currentTime)
+                if (still) return
+                const { currentTime, duration } = e.currentTarget
+                setAt(currentTime)
+                if (duration > 0) reach(currentTime / duration)
               }}
               onPlay={() => {
                 setPlaying(true)
                 setEnded(false)
               }}
               onPause={() => setPlaying(false)}
-              onEnded={() => setEnded(true)}
+              onEnded={() => {
+                setEnded(true)
+                reach(1)
+              }}
               onVolumeChange={(e) => setMuted(e.currentTarget.muted)}
               onError={() => {
+                analytics.fireEvent("wrapped_failed", { attempt: attempt === 0 ? "1" : "2+" })
                 setFailed(true)
                 setPlaying(false)
               }}

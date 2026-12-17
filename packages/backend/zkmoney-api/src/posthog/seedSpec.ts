@@ -212,6 +212,13 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "backup_recovery",
   "account_history_checked",
   "account_history_move_ended",
+  // The 2026 Wrapped pill and video (consented).
+  "wrapped_shown",
+  "wrapped_opened",
+  "wrapped_watched",
+  "wrapped_shared",
+  "wrapped_dismissed",
+  "wrapped_failed",
 ])
 
 /** Event properties referenced by seeded analytics panels. */
@@ -3875,6 +3882,53 @@ order by exits desc`,
           ],
           { breakdown: ["doc"] },
         ),
+      },
+    ],
+  },
+  {
+    name: "2026 Wrapped",
+    description:
+      "The 2026 Wrapped pill on Accounts and its video (internal-docs/analytics/dashboards.md §12). Consenting devices only.",
+    insights: [
+      {
+        name: "Wrapped funnel",
+        description:
+          "Devices that saw the pill, opened the video, watched it to the end and tapped Share on X, within 14 days. It counts the tap, not the post.",
+        query: funnel([
+          ev("wrapped_shown", { label: "Pill shown" }),
+          ev("wrapped_opened", { label: "Opened" }),
+          ev("wrapped_watched", { label: "Watched to the end", filters: [where("depth", "100")] }),
+          ev("wrapped_shared", { label: "Shared on X" }),
+        ]),
+      },
+      {
+        name: "Wrapped by day",
+        description:
+          "Devices a day that saw the pill, opened the video, played at least a quarter of it, tapped Share on X, dismissed the pill or saw the video fail to load.",
+        query: trends([
+          ev("wrapped_shown", { math: "dau", label: "Pill shown" }),
+          ev("wrapped_opened", { math: "dau", label: "Opened" }),
+          ev("wrapped_watched", { math: "dau", label: "Watched" }),
+          ev("wrapped_shared", { math: "dau", label: "Shared on X" }),
+          ev("wrapped_dismissed", { math: "dau", label: "Dismissed" }),
+          ev("wrapped_failed", { math: "dau", label: "Failed to load" }),
+        ]),
+      },
+      {
+        name: "How far people watch",
+        description:
+          "Openings of the video that played 25, 50, 75 and 100 percent of it. Each opening sends each depth once.",
+        query: trends([ev("wrapped_watched", { label: "Openings that reached the depth" })], {
+          breakdown: ["depth"],
+        }),
+      },
+      {
+        name: "Video load failures",
+        description:
+          "Failed video loads: 1 is the first load of an opening, 2+ a load after Try again.",
+        query: trends([ev("wrapped_failed", { label: "Failed loads" })], {
+          breakdown: ["attempt"],
+        }),
       },
     ],
   },

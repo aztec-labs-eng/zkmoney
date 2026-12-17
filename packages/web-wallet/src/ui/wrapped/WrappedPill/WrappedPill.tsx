@@ -2,6 +2,8 @@ import { Icon, TextLink } from "@obsidion/web-ds"
 import { useState } from "react"
 import type { WrappedCampaign } from "@obsidion/wallet-features/wrapped/wrapped"
 import copy from "@obsidion/wallet-features/wrapped/wrapped.copy"
+import { useAnalytics } from "../../../lib/analytics"
+import { useOpened } from "../../parts/useScreenFlow"
 import styles from "./WrappedPill.module.css"
 
 /**
@@ -24,7 +26,9 @@ export function WrappedPill({
   onWatch: () => void
   onDismiss: () => void
 }) {
+  const analytics = useAnalytics()
   const [posterFailed, setPosterFailed] = useState(false)
+  useOpened(() => analytics.firstInPage("wrapped_shown") && analytics.fireEvent("wrapped_shown"))
   return (
     <div
       className={["zkm-on-brand", styles.pill, phone && styles.phone, shimmer && styles.shimmer]
