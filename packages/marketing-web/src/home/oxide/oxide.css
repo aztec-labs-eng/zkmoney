@@ -384,3 +384,75 @@
 .section.oxide.is-offscreen * {
   animation-play-state: paused !important;
 }
+
+@media (max-width: 899px) {
+  .oxide__copy {
+    width: 100%;
+  }
+
+  /* The docs link is the section's action on phones, so it spans the same content column. */
+  .oxide__links {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 10px;
+    width: 100%;
+  }
+
+  .oxide__link {
+    justify-content: center;
+    width: 100%;
+    min-height: 52px;
+    padding-inline: 20px;
+    border: 1px solid var(--night-control);
+    border-radius: 999px;
+    text-decoration: none;
+  }
+
+  /* Keep both lock labels beside the vault, aligned with their dials instead of in a row below. */
+  .oxide__stage {
+    position: relative;
+    display: block;
+    width: 100%;
+    margin-inline: 0;
+    padding-right: 112px;
+    overflow: visible;
+  }
+
+  .oxide__vault {
+    width: 100%;
+  }
+
+  .oxide__locks {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    display: block;
+    width: 104px;
+  }
+
+  .oxide__lock {
+    position: absolute;
+    left: 0;
+    width: 100%;
+    transform: translateY(-50%);
+  }
+
+  .oxide__lock--aztec {
+    top: 40.05%;
+  }
+
+  .oxide__lock--oxide {
+    top: 63.02%;
+  }
+
+  .oxide__lock-name {
+    font-size: 14px;
+    line-height: 18px;
+  }
+
+  .oxide__lock-status {
+    font-size: 12px;
+    line-height: 16px;
+  }
+}

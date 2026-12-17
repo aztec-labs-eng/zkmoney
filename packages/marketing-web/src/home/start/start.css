@@ -200,3 +200,13 @@
     transition: none;
   }
 }
+
+@media (max-width: 899px) {
+  .start__picker {
+    gap: 8px;
+  }
+
+  .start .start__cta {
+    margin-top: 0;
+  }
+}

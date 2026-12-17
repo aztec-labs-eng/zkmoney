@@ -316,3 +316,41 @@
     margin-top: 56px;
   }
 }
+
+@media (max-width: 899px) {
+  .closing__cta {
+    width: min(100%, 456px);
+  }
+
+  .closing__stage {
+    width: 350px;
+    height: 210px;
+    margin-top: 28px;
+  }
+
+  /* The same phone, at 60% of its previous size, with both logos scaled to stay around it. */
+  .closing__phone {
+    top: 12px;
+    left: 37%;
+    width: 102px;
+    height: 211px;
+    padding: 4px;
+    border-radius: 20px;
+  }
+
+  .closing__phone img {
+    border-radius: 16px;
+  }
+
+  .closing__dollar--left {
+    top: 92px;
+    left: 67%;
+    width: 37px;
+  }
+
+  .closing__dollar--right {
+    top: 38px;
+    left: 3%;
+    width: 43px;
+  }
+}

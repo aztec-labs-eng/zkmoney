@@ -767,3 +767,68 @@
     animation: none;
   }
 }
+
+@media (max-width: 899px) {
+  .send__intro {
+    align-items: flex-start;
+    text-align: left;
+  }
+
+  /* Keep the three steps readable as one horizontal sequence. Only this row can scroll. */
+  .send__steps {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(150px, 1fr));
+    gap: 12px;
+    width: calc(100vw - 2 * var(--gutter));
+    margin-right: calc(-1 * var(--gutter));
+    padding-right: var(--gutter);
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: none;
+    scroll-snap-type: inline mandatory;
+  }
+
+  .send__steps::-webkit-scrollbar {
+    display: none;
+  }
+
+  .send__step {
+    gap: 8px;
+    min-width: 0;
+    padding-right: 4px;
+    scroll-snap-align: start;
+  }
+
+  .send__head {
+    align-items: flex-start;
+    gap: 10px;
+    font-size: 18px;
+    line-height: 24px;
+  }
+
+  .send__tile {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+
+  .send__text {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 20px;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .send__stage {
+    min-height: 410px;
+    padding: 16px 12px;
+  }
+
+  .send__card {
+    width: min(330px, 100%);
+    padding: 20px;
+  }
+}

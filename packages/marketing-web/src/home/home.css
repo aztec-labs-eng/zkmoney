@@ -14,3 +14,69 @@
 @import "./start/start.css";
 @import "./faq/faq.css";
 @import "./closing/closing.css";
+
+/* Maria's phone alignment pass: reading copy follows the left edge. Only the hero and the final
+   waitlist block keep their centered composition. */
+@media (max-width: 899px) {
+  .section .title,
+  .section .lede,
+  .section h3,
+  .section p,
+  .section li,
+  .section summary {
+    text-align: left;
+  }
+
+  .section .wrap,
+  .section [class*="__copy"],
+  .section [class*="__intro"],
+  .section [class*="__head"] {
+    text-align: left;
+  }
+
+  .section [class*="__copy"],
+  .section [class*="__intro"] {
+    align-items: flex-start;
+  }
+
+  .hero,
+  .hero .title,
+  .hero .lede,
+  .hero__copy,
+  .closing,
+  .closing .title,
+  .closing .lede,
+  .closing__copy {
+    text-align: center;
+  }
+
+  .hero__copy,
+  .closing__copy {
+    align-items: center;
+  }
+
+  .tags__promises li {
+    text-align: left;
+  }
+
+  .passkeys__points,
+  .passkeys__point {
+    text-align: left;
+  }
+}
+
+@media (max-width: 899px) {
+  .section p,
+  .section h3,
+  .section li {
+    text-align: left;
+  }
+
+  .section summary {
+    text-align: left;
+  }
+
+  .section summary > * {
+    text-align: left;
+  }
+}

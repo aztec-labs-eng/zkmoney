@@ -1012,3 +1012,63 @@
     animation: none;
   }
 }
+
+@media (max-width: 899px) {
+  .receive__intro {
+    text-align: left;
+  }
+
+  .receive__uses {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(150px, 1fr));
+    gap: 12px;
+    width: calc(100vw - 2 * var(--gutter));
+    margin-right: calc(-1 * var(--gutter));
+    padding-right: var(--gutter);
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: none;
+    scroll-snap-type: inline mandatory;
+  }
+
+  .receive__uses::-webkit-scrollbar {
+    display: none;
+  }
+
+  .receive__use {
+    min-width: 0;
+    scroll-snap-align: start;
+  }
+
+  .receive__body {
+    gap: 6px;
+    padding-block: 14px;
+  }
+
+  .receive__head {
+    align-items: flex-start;
+    gap: 10px;
+    font-size: 18px;
+    line-height: 24px;
+  }
+
+  .receive__tile {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+
+  .receive__text {
+    display: -webkit-box;
+    overflow: hidden;
+    padding-left: 44px;
+    font-size: 14px;
+    line-height: 20px;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .receive__stage {
+    min-height: 430px;
+  }
+}
