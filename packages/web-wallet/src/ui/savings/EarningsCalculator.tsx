@@ -1,6 +1,7 @@
 import { useRef, useState } from "react"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { RATE_SCALE, projectSavings, projectSavingsMonthly } from "@obsidion/front-core"
+import { RATE_SCALE } from "@obsidion/core/oxide"
+import { projectSavings, projectSavingsMonthly } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import {
   PrimaryGradientButton,

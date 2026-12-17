@@ -10,8 +10,6 @@ import { rescale } from "../../../utils/rescale"
 
 export type HoldingsL1 = Pick<PublicClient, "readContract" | "getBlockNumber">
 
-export { RATE_SCALE, RATE_WINDOW_BLOCKS, yearlyRate } from "@obsidion/core/oxide"
-
 /** The vault's side of a holding, read on L1. */
 export interface HoldingPrice {
   /** What one whole share redeems for, in the vault asset's base units. */

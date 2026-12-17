@@ -1,4 +1,4 @@
-import { RATE_SCALE } from "@obsidion/front-core/headless"
+import { RATE_SCALE } from "@obsidion/core/oxide"
 import { describe, expect, it } from "vitest"
 import { apyPercent } from "../../../src/flows/savings/apyPercent"
 

@@ -9,10 +9,10 @@ import {
   type Holding,
   type OxideBridge,
   type SkyEscrowHolding,
+  RATE_SCALE,
 } from "@obsidion/core/oxide"
 import {
   arrivingFunds,
-  RATE_SCALE,
   type BackupRotationRecord,
   type BalanceEntry,
   type MoveRecord,

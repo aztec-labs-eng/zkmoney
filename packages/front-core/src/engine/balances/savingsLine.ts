@@ -355,8 +355,6 @@ export const moveLines = (savings: SavingsLine, direction: MoveDirection) =>
     direction === "in" ? !line.exitOnly : (shares ?? 0n) > 0n,
   )
 
-export { highestRate }
-
 /**
  * The rate Savings advertises: that of the line a move in goes to, the highest a listed line has,
  * whatever the account holds. None while no listed line has one. `selectSavingsRate` is the

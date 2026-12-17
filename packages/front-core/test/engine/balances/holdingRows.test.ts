@@ -8,7 +8,7 @@ import type {
   OxideBridge,
   SkyEscrowHolding,
 } from "@obsidion/core/oxide"
-import { RATE_SCALE } from "../../../src/core/services/holdings/holdingFigures"
+import { RATE_SCALE } from "@obsidion/core/oxide"
 import type { BalanceEntry } from "../../../src/engine/balances/balances"
 import type { QueryState } from "../../../src/engine/runtime/query"
 import type { RecordSet } from "../../../src/engine/store/persistentStore"

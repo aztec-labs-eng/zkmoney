@@ -3,10 +3,9 @@ import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { zeroAddress, type Address } from "viem"
 import { createPace } from "@obsidion/core/cadence"
 import type { Holding } from "@obsidion/core/oxide"
+import { RATE_SCALE, RATE_WINDOW_BLOCKS } from "@obsidion/core/oxide"
 import {
   HOLDING_PRICE_EVERY_MS,
-  RATE_SCALE,
-  RATE_WINDOW_BLOCKS,
   holdingPrices,
 } from "../../../src/core/services/holdings/holdingFigures"
 import { queries } from "../../../src/engine/runtime/query"

@@ -56,7 +56,8 @@ export async function readSavingsRate(
   const fetchImpl = deps.fetchImpl ?? fetch
   const timeoutMs = deps.timeoutMs ?? RATE_TIMEOUT_MS
   const apex = tierApex(hostname)
-  const profile = await fetchConfigProfile(`https://cdn.${apex}/profiles/v6/current.json`, {
+  const profileUrl = `https://cdn.${apex}/profiles/v6/current.json`
+  const profile = await fetchConfigProfile(profileUrl, {
     fetchImpl,
     timeoutMs,
   })
