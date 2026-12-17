@@ -179,6 +179,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   requestLink: memoryStore(undefined).readonly,
   requestFromContact: () => Promise.resolve(null),
   quoteWithdrawal: () => Promise.resolve({ valid: false }),
+  withdrawNetworks: () => Promise.resolve([]),
   quoteWithdrawalArrival: () => Promise.resolve(null),
   quoteSavingsMove: () => Promise.reject(new Error("no Savings")),
   readScan: (tag) => Promise.resolve({ kind: "searchTag", tag }),
@@ -239,7 +240,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 45, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 46, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"

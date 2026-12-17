@@ -9,20 +9,29 @@ export const copy = {
     submitAmount: "Send {amount}",
   },
   /**
-   * Proposed. `{address}` names the wallet: its saved name, else its short address. `{fee}` is
-   * dollars.
+   * Proposed. `{address}` names the wallet: its saved name, else its short address. `{fee}` and
+   * `{amount}` are dollars, `{network}` a network's name, and `{received} {coin}` what lands there.
    */
   address: {
     title: "Send to {address}",
-    subtitle: "Ethereum wallet",
+    subtitle: "{network} wallet",
     note: "Includes a {fee} network fee.",
     /** Under the amount, when it does not cover the fee. */
     belowFee: "Enter more than the {fee} fee",
+    /** Under the amount, when another chain's fees take more than it. */
+    minimum: "Enter at least {amount} to send to this network",
+    /** Under the button, to another chain once its quote is in. */
+    lands:
+      "At least {received} {coin} arrives on {network}, after up to {fee} in network and bridge fees.",
+    /** Under the button, to another chain before its quote is in. */
+    landsLater: "The fees to {network} show once you enter an amount.",
     /** Under the coin picker, for an ether.fi Cash address, which is offered USDC and USDT alone. */
     etherfi: "Only USDC or USDT reach an ether.fi Cash balance.",
     /** For an ether.fi Cash address where the deployment pays DAI alone, so Send stays off. */
     etherfiNone:
       "Only USDC or USDT reach an ether.fi Cash balance, and neither can be sent here yet.",
+    /** For an ether.fi Cash address on a network ether.fi does not credit, so Send stays off. */
+    etherfiUnsupported: "ether.fi Cash doesn't accept deposits on {network}.",
     /** Under the button, `{amount}` in `{coin}` rounded down, for USDC or USDT. */
     arrives: "About {amount} {coin} arrives after the {fee} network fee.",
     /** Under the button while the page prices `{coin}`. */
