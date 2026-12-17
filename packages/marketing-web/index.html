@@ -24,6 +24,19 @@
     <meta name="twitter:description" content="{{meta.description}}" />
     <meta name="twitter:image" content="https://zk.money/og.png" />
     <link rel="preload" as="font" type="font/ttf" href="/fonts/Sen-VariableFont.ttf" crossorigin />
+    <link
+      rel="preload"
+      as="image"
+      href="/home/portal-start-phone.webp"
+      media="(max-width: 899.98px)"
+    />
+    <link
+      rel="preload"
+      as="image"
+      href="/home/portal-start.webp"
+      imagesrcset="/home/portal-start.webp 1x, /home/portal-start@2x.webp 2x"
+      media="(min-width: 900px)"
+    />
     <link rel="stylesheet" href="/src/home/home.css" />
     <script type="application/ld+json">
       {
@@ -253,19 +266,6 @@
           </div>
         </div>
         <div class="hero__stage" aria-hidden="true" data-portal>
-          <div class="hero__still">
-            <span class="hero__dollar hero__dollar--far">$</span>
-            <span class="hero__dollar hero__dollar--near">$</span>
-            <span class="hero__line"></span>
-            <span class="hero__glyphs">
-              <i style="--x: 56%; --y: 30%">a</i><i style="--x: 60%; --y: 62%">4</i
-              ><i style="--x: 64%; --y: 44%">e</i> <i style="--x: 68%; --y: 72%">b</i
-              ><i style="--x: 71%; --y: 26%">6</i><i style="--x: 75%; --y: 52%">•</i>
-              <i style="--x: 79%; --y: 36%">5</i><i style="--x: 83%; --y: 68%">c</i
-              ><i style="--x: 87%; --y: 30%">0</i> <i style="--x: 91%; --y: 56%">d</i
-              ><i style="--x: 95%; --y: 40%">9</i>
-            </span>
-          </div>
           <canvas class="hero__canvas"></canvas>
         </div>
       </section>
