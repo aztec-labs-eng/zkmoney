@@ -145,7 +145,8 @@ export interface FeedSources {
   rotations: readonly BackupRotationRecord[] | "unread"
   /** The read of `rotations` failed, on a saved row it cannot read; they stay `unread`. */
   rotationsFailed?: boolean
-  catchingUp: boolean
+  /** The boot sync is still replaying history. A later catch-up leaves the feed shown and adds rows. */
+  syncing: boolean
   now: number
 }
 
@@ -362,7 +363,7 @@ export interface Feed {
   bridge: ActivityItem[]
   groups: WithdrawalGroup[]
   upgradeRuns: UpgradeRun[]
-  /** Every source served its last-known state and no chain scan is rebuilding history. */
+  /** Every source served its last-known state and the boot sync is not replaying history. */
   hydrated: boolean
   /** The contacts could not be read, so incoming requests are hidden. */
   requestsUnavailable: boolean
@@ -1193,7 +1194,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       sources.bridgeIns.hydrated &&
       movesRead &&
       (ctx.contacts.hydrated || ctx.contacts.failed) &&
-      (ctx.activating === true || !sources.catchingUp),
+      (ctx.activating === true || !sources.syncing),
     requestsUnavailable: ctx.contacts.failed,
     oldVersionWithdrawalsUnread: sources.oldVersionWithdrawalsUnread === true,
     // The store, not the feed: the feed hides a deposit behind the burn that paid it.
