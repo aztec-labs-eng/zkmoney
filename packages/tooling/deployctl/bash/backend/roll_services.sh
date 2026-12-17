@@ -70,3 +70,8 @@ for i in "${!pids[@]}"; do
 done
 
 [ -z "${failed}" ] || { echo "::error::roll failed for:${failed}" >&2; exit 1; }
+
+# Token table migrations must finish before the sender's code is published.
+if [[ ",${SERVICES//$'\n'/,}," == *,zkmoney-api,* ]]; then
+  bash "${HERE}/publish_push_sender.sh" "${TARGET}"
+fi

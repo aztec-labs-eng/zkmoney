@@ -17,6 +17,7 @@ locals {
   secret_services = concat(
     ["common", "account-service"],
     var.enable_zkmoney_api ? ["zkmoney-api"] : [],
+    var.enable_push_sender ? ["push-sender"] : [],
     var.enable_web_wallet ? ["web-wallet"] : [],
   )
 }

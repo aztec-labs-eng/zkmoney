@@ -161,6 +161,13 @@ COPY packages/backend/account-service packages/backend/account-service
 COPY packages/backend/zkmoney-api packages/backend/zkmoney-api
 RUN pnpm --filter @obsidion/account-service --filter @obsidion/zkmoney-api -r run build
 
+# Export the sender from the same source and dependencies as the API image.
+FROM build AS push-sender-build
+RUN pnpm --filter @obsidion/zkmoney-api build:push-sender
+
+FROM scratch AS push-sender
+COPY --from=push-sender-build /repo/packages/backend/zkmoney-api/dist/push-sender/index.mjs /index.mjs
+
 # ── Stage 4: deploy ──────────────────────────────────────────────────────────
 # One service's own dependency closure, resolved from the built workspace. The whole-workspace
 # install that used to ship in the runtime stage carried every package the monorepo has —

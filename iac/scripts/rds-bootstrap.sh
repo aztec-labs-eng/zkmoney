@@ -230,6 +230,25 @@ for entry in "${SERVICES[@]}"; do
   ensure_extensions "$pg_name"
   ensure_roles "$pg_name"
 
+  if [ "$service_dashed" = zkmoney-api ] && [ "$TIER" != playground ]; then
+    sender_pass=""
+    if role_exists push_sender; then
+      log "role push_sender already exists; password unchanged"
+    else
+      sender_pass=$(openssl rand -hex 32)
+      psql_master -c "CREATE ROLE \"push_sender\" LOGIN PASSWORD '${sender_pass}'"
+    fi
+    # Migrations own table grants; this login cannot create schema objects.
+    psql_master -c "GRANT CONNECT ON DATABASE \"${pg_name}\" TO \"push_sender\""
+    PGPASSWORD="$MASTER_PASS" psql \
+      "postgresql://${MASTER_USER}:${MASTER_PASS}@${RDS_ENDPOINT}:${RDS_PORT}/${pg_name}?sslmode=require" \
+      -v ON_ERROR_STOP=1 -c "GRANT USAGE ON SCHEMA public TO \"push_sender\""
+    if [ -n "$sender_pass" ]; then
+      put_database_url_parameter push-sender \
+        "postgresql://push_sender:${sender_pass}@${RDS_ENDPOINT}:${RDS_PORT}/${pg_name}?sslmode=no-verify"
+    fi
+  fi
+
   if [ -n "$new_pass" ]; then
     # no-verify (not require): node-postgres' pg-connection-string maps
     # sslmode=require → verify-full, which rejects RDS's Amazon-CA cert

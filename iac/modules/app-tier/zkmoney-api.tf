@@ -27,12 +27,19 @@ module "zkmoney_api" {
   desired_count = var.zkmoney_api_autoscale.min
   autoscale     = var.zkmoney_api_autoscale
 
-  env = merge({
-    PORT                    = "5070"
-    OBSIDION_SECRETS_SOURCE = "aws"
-    OBSIDION_TIER           = var.env
-    AWS_REGION              = var.aws_region
-  }, var.deployment == null ? {} : { OBSIDION_SECRETS_PREFIX = local.ssm_prefix })
+  env = merge(
+    {
+      PORT                    = "5070"
+      OBSIDION_SECRETS_SOURCE = "aws"
+      OBSIDION_TIER           = var.env
+      AWS_REGION              = var.aws_region
+    },
+    var.deployment == null ? {} : { OBSIDION_SECRETS_PREFIX = local.ssm_prefix },
+    var.push_app_id == null ? {} : {
+      PUSH_APP_ID             = var.push_app_id
+      PUSH_ACCEPT_DEVELOPMENT = tostring(var.push_accept_development)
+    },
+  )
 
   runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["zkmoney-api"].arn_pattern, module.secrets["zkmoney-api"].path_arn]
 
@@ -66,7 +73,7 @@ module "zkmoney_api_cloudfront" {
   web_acl_arn         = one(module.waf_cloudfront[*].web_acl_arn)
 
   # Forward the ingest key and the wallet proxy's viewer address and geography.
-  forward_headers = ["Host", "Authorization", "Origin", "User-Agent", "x-metrics-key", "x-viewer-geo", "x-obsidion-viewer-ip"]
+  forward_headers = ["Host", "Authorization", "Origin", "User-Agent", "x-metrics-key", "x-viewer-geo", "x-obsidion-viewer-ip", "CloudFront-Viewer-Address"]
 
   origin_custom_headers = local.origin_verify_headers
 

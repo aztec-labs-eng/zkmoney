@@ -9,6 +9,7 @@ locals {
     "deploy/state-bucket"                     = module.app_tier.deploy_state_bucket
     "backend/ecr-url"                         = module.app_tier.ecr_url
     "backend/cluster"                         = module.app_tier.ecs_cluster_name
+    "backend/push-sender-function"            = coalesce(module.app_tier.push_sender_function, "NONE")
     "backend/services"                        = join(",", module.app_tier.backend_services)
     "backend/buildcache-url"                  = coalesce(module.app_tier.buildcache_url, "NONE")
     "config-service/bucket"                   = coalesce(module.app_tier.config_service_bucket, "NONE")

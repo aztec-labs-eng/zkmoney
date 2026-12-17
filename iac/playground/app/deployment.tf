@@ -46,6 +46,11 @@ module "app_tier" {
   account_service_autoscale            = { min = 1, max = 1, target_cpu = 60, cpu_policy_enabled = false }
   zkmoney_api_cpu                      = 256
   zkmoney_api_memory                   = 512
+  push_app_id                          = var.push_app_id
+  push_accept_development              = var.push_accept_development
+  enable_push_sender                   = var.enable_push_sender
+  push_sender_schedule_enabled         = var.push_sender_schedule_enabled
+  push_sender_lambda_zip_path          = var.push_sender_lambda_zip_path
   zkmoney_api_autoscale                = { min = 1, max = 1, target_cpu = 60 }
   env                                  = "playground"
   deployment                           = var.deployment
@@ -73,4 +78,36 @@ module "app_tier" {
   config_expected_profile_id           = "plyg-${var.deployment}-${var.profile_generation}"
   account_service_track_deployed_image = var.account_service_track_deployed_image
   zkmoney_api_track_deployed_image     = var.zkmoney_api_track_deployed_image
+}
+
+variable "enable_push_sender" {
+  description = "Create the isolated APNs push sender."
+  type        = bool
+  default     = false
+}
+
+variable "push_sender_schedule_enabled" {
+  description = "Enable scheduled pushes after credentials and code are deployed."
+  type        = bool
+  default     = false
+}
+
+variable "push_sender_lambda_zip_path" {
+  description = "Initial stub zip; backend deploys own the function code."
+  type        = string
+  default     = "../../scripts/lambda-stub.zip"
+}
+
+# Dev: YL5MS3Z639.money.zk.mobile.staging, development accepted.
+# Prod: YL5MS3Z639.money.zk.mobile, development rejected.
+variable "push_app_id" {
+  description = "APNs app ID; null disables push registration routes."
+  type        = string
+  default     = null
+}
+
+variable "push_accept_development" {
+  description = "Accept development APNs tokens for this app."
+  type        = bool
+  default     = false
 }
