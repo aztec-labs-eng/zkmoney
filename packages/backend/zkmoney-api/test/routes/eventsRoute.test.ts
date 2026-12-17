@@ -515,6 +515,29 @@ describe("POST /events", () => {
         expect(JSON.stringify(call[1])).not.toContain("windows")
       }
 
+      // Through the wallet's /svc proxy the request's own User-Agent is the proxy's: the viewer's
+      // arrives in x-viewer-user-agent and wins, and it is never stored.
+      capture.mockClear()
+      query.mockClear()
+      await fetch(`http://127.0.0.1:${port}/events`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "user-agent": "node",
+          "x-viewer-user-agent": safari,
+        },
+        body: JSON.stringify({
+          event: "marketing_landing_view",
+          platform: "marketing-web",
+          app_version: "1",
+        }),
+      })
+      expect(capture.mock.calls[0][0].properties).toMatchObject({
+        device_class: "ios",
+        browser_family: "safari",
+      })
+      expect(JSON.stringify(query.mock.calls)).not.toContain("iPhone")
+
       // The docs site's pings: identifier-free, closed props. A search's words and a page off the
       // list stay in Postgres.
       capture.mockClear()

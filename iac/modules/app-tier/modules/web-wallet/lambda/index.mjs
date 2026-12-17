@@ -19,7 +19,9 @@
 // Upstream headers are rebuilt from scratch, so no viewer header reaches an upstream unless it is
 // copied below. The origin request policy adds every CloudFront viewer location header; only the
 // country and its first-level region leave, and only to the usage events route, as
-// `x-viewer-geo: CC` or `CC-RRR`. zkmoney-api decides which events keep it.
+// `x-viewer-geo: CC` or `CC-RRR`. zkmoney-api decides which events keep it. The same route gets the
+// viewer's User-Agent as `x-viewer-user-agent`, which zkmoney-api reads only into the marketing
+// pings' device and browser buckets.
 //
 // The mobile app's hidden wallet page posts to the usage and predicate routes from its own origin (a
 // custom scheme on iOS, the WebView asset loader on Android), as a text/plain request that never
@@ -34,6 +36,7 @@ const VIEWER_GEO_ROUTE = { name: "usage", path: "/events" };
 const APP_PAGE_ROUTES = new Set(["usage", "predicate"]);
 const APP_PAGE_ORIGINS = new Set(["zkm-engine://app", "https://appassets.androidplatform.net"]);
 const COUNTRY = /^[A-Z]{2}$/;
+const USER_AGENT_MAX = 512;
 const REGION = /^[A-Z0-9]{1,3}$/;
 let bundle = null;
 let bundleAt = 0;
@@ -101,6 +104,10 @@ export const handler = async (event) => {
   if (name === VIEWER_GEO_ROUTE.name && subpath === VIEWER_GEO_ROUTE.path) {
     const geo = viewerGeo(event.headers);
     if (geo) headers["x-viewer-geo"] = geo;
+    const userAgent = event.headers?.["user-agent"];
+    if (typeof userAgent === "string" && userAgent) {
+      headers["x-viewer-user-agent"] = userAgent.slice(0, USER_AGENT_MAX);
+    }
   }
   // Stamped by the distribution's viewer-request function; this origin only answers that distribution.
   const viewerIp = event.headers?.["x-obsidion-viewer-ip"];

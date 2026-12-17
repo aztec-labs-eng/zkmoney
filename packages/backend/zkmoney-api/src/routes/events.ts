@@ -1107,7 +1107,14 @@ export function isConsentedWalletEvent(row: {
   )
 }
 
-/** PostHog keys the API writes on marketing-web's pings, read from the User-Agent header. */
+/**
+ * Set only by the wallet's /svc proxy on the usage events route: the viewer's User-Agent, since the
+ * proxy's own request carries the proxy's (iac/modules/app-tier/modules/web-wallet/lambda/index.mjs).
+ * Read only into the marketing pings' buckets, never stored.
+ */
+export const VIEWER_USER_AGENT_HEADER = "x-viewer-user-agent"
+
+/** PostHog keys the API writes on marketing-web's pings, read from the viewer's User-Agent. */
 export const MARKETING_DEVICE_PROPS: readonly string[] = ["device_class", "browser_family"]
 
 /** The device and browser buckets of a marketing-web ping; nothing for any other platform. */
@@ -1572,7 +1579,10 @@ export function createEventsRouter(
         properties: {
           ...sanitizeForwardedProps(props),
           ...forwardedEnvelope(platform, app_version),
-          ...marketingDevice(platform, req.headers["user-agent"]),
+          ...marketingDevice(
+            platform,
+            req.get(VIEWER_USER_AGENT_HEADER) ?? req.headers["user-agent"],
+          ),
         },
       }
     }

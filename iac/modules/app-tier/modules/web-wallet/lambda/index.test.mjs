@@ -165,6 +165,21 @@ test("keeps location off every other route and usage path", async () => {
   })
 })
 
+test("sends the viewer's User-Agent to the usage events route only, cut to 512 characters", async () => {
+  const safari = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) Version/18.1 Safari/604.1"
+  const events = await upstreamHeaders("/svc/usage/events", { "user-agent": safari })
+  assert.equal(events["x-viewer-user-agent"], safari)
+  assert.equal(events["user-agent"], undefined)
+  const long = await upstreamHeaders("/svc/usage/events", { "user-agent": "a".repeat(600) })
+  assert.equal(long["x-viewer-user-agent"], "a".repeat(512))
+  for (const path of ["/svc/usage/paylink-events", "/svc/usage/error-reports", "/svc/predicate/v2/attestation"]) {
+    const headers = await upstreamHeaders(path, { "user-agent": safari })
+    assert.equal(headers["x-viewer-user-agent"], undefined, path)
+  }
+  const forged = await upstreamHeaders("/svc/usage/events", { "x-viewer-user-agent": "forged" })
+  assert.equal(forged["x-viewer-user-agent"], undefined)
+})
+
 // Copied out of the handler's realm, so a strict deep comparison sees a plain object.
 async function responseHeaders(rawPath, headers) {
   const { handler } = load()
@@ -290,11 +305,13 @@ test("uses the header name the API edge forwards and the API reads", () => {
     .split(",")
     .map((header) => header.trim().replace(/"/g, ""))
   assert.ok(forwarded.includes("x-viewer-geo"), forwarded.join(", "))
+  assert.ok(forwarded.includes("x-viewer-user-agent"), forwarded.join(", "))
   const api = readFileSync(
     new URL("../../../../../../packages/backend/zkmoney-api/src/routes/events.ts", import.meta.url),
     "utf8",
   )
   assert.match(api, /export const VIEWER_GEO_HEADER = "x-viewer-geo"/)
+  assert.match(api, /export const VIEWER_USER_AGENT_HEADER = "x-viewer-user-agent"/)
 })
 
 // The proxy sends the header on every usage event, including those the API keeps no geography for,
@@ -308,5 +325,6 @@ test("keeps the header out of the API edge's WAF logs", () => {
     ...acl.match(/redacted_headers\s*=\s*\[([^\]]*)\]/)[1].matchAll(/"([^"]+)"/g),
   ].map(([, header]) => header)
   assert.ok(redacted.includes("x-viewer-geo"), redacted.join(", "))
+  assert.ok(redacted.includes("x-viewer-user-agent"), redacted.join(", "))
   assert.match(acl, /sampled_requests_enabled\s*=\s*false/)
 })

@@ -597,7 +597,7 @@ The `/welcome-back` page sends `marketing_landing_view` with `page = welcome_bac
 
 The homepage's tag picker sends `marketing_tag_checked` once per settled check with `tag_result` (`available`, `taken`, `invalid`, or `unknown` when the answer could not be read), `marketing_tag_suggestion_tapped` with the suggestion's `position` (`1` to `3`), and `marketing_tag_claim_clicked` with the `tag_result` at the click. None of them carries the tag. `marketing_landing_view` also carries `referrer`, the referring site mapped by the page to a fixed list (`google`, `x`, `reddit`, `github` and others, then `other`), with none for zk.money's own hosts or no referrer.
 
-The API adds `device_class` (`ios`, `android`, `mac`, `windows`, `linux`, `other`) and `browser_family` (`chrome`, `safari`, `firefox`, `edge`, `other`) to every `marketing-web` ping's PostHog copy, read from the request's User-Agent (`packages/backend/zkmoney-api/src/userAgentClass.ts`). The page cannot set them: a value it sends is dropped from the copy and the stored row. The stored row keeps the User-Agent itself, as every generic-path row does.
+The API adds `device_class` (`ios`, `android`, `mac`, `windows`, `linux`, `other`) and `browser_family` (`chrome`, `safari`, `firefox`, `edge`, `other`) to every `marketing-web` ping's PostHog copy, read from the viewer's User-Agent (`packages/backend/zkmoney-api/src/userAgentClass.ts`). The wallet's `/svc` proxy sends it on the usage events route as `x-viewer-user-agent`, because the request it makes carries its own; the API reads that header only into the two buckets and never stores it. The page cannot set them: a value it sends is dropped from the copy and the stored row.
 
 #### Website funnel
 
