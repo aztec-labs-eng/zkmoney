@@ -82,6 +82,7 @@ export function WrappedPlayer({
               src={campaign.videoUrl}
               preload="metadata"
               playsInline
+              muted={muted}
               onLoadedMetadata={(e) => {
                 setLength(e.currentTarget.duration)
                 if (still) e.currentTarget.currentTime = campaign.stillAt
