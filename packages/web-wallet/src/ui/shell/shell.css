@@ -273,13 +273,13 @@
   position: absolute;
   inset: 0;
   z-index: -1;
-  border-bottom: 1px solid var(--border-hairline);
   background: var(--ww-header-glass-color, var(--glass-header));
+  box-shadow: 0 1px 0 var(--border-header);
   opacity: var(--ww-header-glass, 0);
 }
 .ww-shell-header[data-glass]::before {
-  -webkit-backdrop-filter: blur(24px);
-  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: saturate(1.6) blur(18px);
+  backdrop-filter: saturate(1.6) blur(18px);
 }
 
 /* Focused only as the landing spot when a layout switch removes the focused control. */

@@ -74,8 +74,10 @@
   --surface-raised: var(--palette-neutral-800); /* fields, menus and chips over a sheet */
   --surface-popover: var(--palette-neutral-800); /* dropdown lists */
   --glass-secondary-tint: var(--surface-strong); /* the "secondary" capsule's fill */
-  /* The pinned top bar's glass once the page slides under it, on a phone and a desktop alike. */
-  --glass-header: rgba(var(--canvas-rgb), 0.6);
+  /* The pinned top bar's glass once the page slides under it, on a phone and a desktop alike, and
+     the line under it. */
+  --glass-header: color-mix(in srgb, var(--palette-neutral-850) 85%, transparent);
+  --border-header: rgba(var(--ink-rgb), 0.08);
   --brand-disabled-base: var(
     --palette-neutral-800
   ); /* under a disabled brand-gradient button's dimmed gradient */
@@ -411,7 +413,8 @@
   --badge-waiting: var(--surface-warning);
   --tile-wait: var(--palette-gold-700);
   --glass-secondary-tint: var(--surface-strong);
-  --glass-header: rgba(var(--canvas-rgb), 0.65);
+  --glass-header: color-mix(in srgb, var(--palette-white) 92%, transparent);
+  --border-header: rgba(var(--ink-rgb), 0.06);
   --brand-disabled-base: var(--palette-white);
   --brand-disabled-text: rgba(var(--ink-rgb), 0.45);
 
