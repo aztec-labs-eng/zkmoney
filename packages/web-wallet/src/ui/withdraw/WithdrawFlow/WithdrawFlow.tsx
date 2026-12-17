@@ -153,6 +153,10 @@ import brandCopy from "../../parts/brand/brand.copy"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import balanceCopy from "../../parts/balance.copy"
 import styles from "./WithdrawFlow.module.css"
+import {
+  lastWithdrawNetwork,
+  rememberWithdrawNetwork,
+} from "../../../platform/storage/lastDepositNetwork"
 import { useToWallet } from "../../operations/OperationHandOff/useToWallet"
 import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
 import { isEtherfiContact, type SavedL1Wallet } from "@obsidion/front-core"
@@ -269,7 +273,15 @@ export function WithdrawFlow({
   const flow = useScreenFlow(
     () => inputs!,
     (latest) => {
-      const initial = withdrawInitial(entry, l1ChainId, start)
+      // Ethereum, or the network last picked here while a route still reaches it.
+      const last = lastWithdrawNetwork(session.device.get().lastWithdrawNetwork)
+      const remembered =
+        last === l1ChainId || routes.some((r) => r.chain.chainId === last) ? last : undefined
+      const initial = withdrawInitial(
+        { ...entry, startChainId: entry.startChainId ?? remembered },
+        l1ChainId,
+        start,
+      )
       const deps = withdrawFlowDeps(session, initial, start?.signing)
       return openWithdrawFlow(deps, () => latest()())
     },
@@ -537,6 +549,7 @@ export function WithdrawFlow({
   }
   const choose = (nextChain: number, nextSymbol: string) => {
     setPicking(false)
+    rememberWithdrawNetwork(session.database, nextChain)
     flow.route(nextChain, nextSymbol as WithdrawalReceiveAsset)
   }
   const card = (label: string, children: ReactNode, backable = true, className?: string) => (

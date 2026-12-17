@@ -104,7 +104,7 @@ export function PaymentsScreen() {
       </Section>
       {bridging && bridge.routesKnown && (
         <WithdrawFlow
-          entry={bridge.bridgeEntry}
+          entry={{}}
           routes={bridge.routes}
           l1ChainId={session.page.config.l1ChainId}
           onClose={() => setBridging(false)}

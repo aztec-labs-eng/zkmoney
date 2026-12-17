@@ -106,7 +106,6 @@ export function DepositFlow({
   routes,
   saved,
   wallet,
-  walletChainId,
   account,
   intent,
   startChainId,
@@ -143,8 +142,6 @@ export function DepositFlow({
   saved?: SavedL1Wallet
   /** The connected wallet; named over the picker when the flow sends from it. */
   wallet?: { name: string; address: string }
-  /** The connected wallet's chain: a wallet's flow opens on it where offered. */
-  walletChainId?: number
   /** The connected account: the picker shows its balance of each coin. */
   account?: Address
   /** Unset, a pick moves on to the method. */
@@ -188,6 +185,8 @@ export function DepositFlow({
   const [history, setHistory] = useState<DepositFlowStep[]>(steps ?? [first])
   const [chainId, setChainId] = useState(startChainId ?? l1ChainId)
   const [symbol, setSymbol] = useState(startSymbol ?? token.symbol)
+  // The first picker checks no coin, so a coin is the person's own pick; after one it checks it.
+  const [picked, setPicked] = useState(!!startSymbol)
   const [picking, setPicking] = useState<PickerMode | null>(null)
   // The last mode opened, still shown while the closed picker slides out.
   const [mode, setMode] = useState<PickerMode>("start")
@@ -253,7 +252,6 @@ export function DepositFlow({
     networks,
     l1ChainId,
     lastNetwork,
-    walletChainId,
   })
 
   /** Keeps the coin where the network offers it, else its first; an L1 coin is the screen's. */
@@ -267,6 +265,7 @@ export function DepositFlow({
     }
     if (!kept) return undefined
     setSymbol(kept.symbol)
+    setPicked(true)
     const l1Coin = nextChain === l1ChainId && coins.find((c) => c.symbol === kept.symbol)
     if (l1Coin) onPickToken(l1Coin)
     return { chainId: nextChain, symbol: kept.symbol }
@@ -525,7 +524,7 @@ export function DepositFlow({
           networks={networks}
           coinsOn={coinsOn}
           current={{ chainId: firstNetwork }}
-          selected={firstNetwork === network.chainId ? coin.symbol : undefined}
+          selected={picked && firstNetwork === network.chainId ? coin.symbol : undefined}
           networkRow
           onPick={(chain, symbol) => {
             const invested = chain === l1ChainId && investCoins.find((c) => c.symbol === symbol)
