@@ -56,7 +56,7 @@ export const Accounts: Story = {
         icon="safe-line"
         iconTone="brand"
         title="Pots"
-        subtitle="Set funds aside for a goal"
+        subtitle="Set money aside for a goal"
         comingSoon="Coming soon"
       />
     </MenuList>
@@ -95,7 +95,7 @@ export const Dimmed: Story = {
   render: (args) => (
     <MenuList {...args}>
       <MenuListRow icon="chart-line-up" title="Invest" subtitle="Ether, bitcoin and gold" dimmed />
-      <MenuListRow icon="safe-line" title="Pots" subtitle="Set funds aside for a goal" dimmed />
+      <MenuListRow icon="safe-line" title="Pots" subtitle="Set money aside for a goal" dimmed />
     </MenuList>
   ),
 }

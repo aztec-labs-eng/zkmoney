@@ -22,7 +22,7 @@ export const Pots: Story = {
   args: {
     icon: "safe-line",
     title: "Pots are coming soon",
-    body: "Set funds aside for a goal and watch them grow.",
+    body: "Set money aside for a goal and watch it grow.",
   },
 }
 
