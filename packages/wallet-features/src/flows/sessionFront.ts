@@ -33,6 +33,7 @@ import {
   oldVersionWithdrawalTask,
   incomingRequestTrim,
   payerApprovals,
+  sentRecipientApprovals,
   previousAccountFind,
   previousAccountHistory,
   previousAccountScan,
@@ -141,6 +142,7 @@ import { rotationExecutor } from "./broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "./broadcasts/slotExecutor"
 import { resolveTagForCommit, verifyTag } from "./contacts/registryResolution"
 import { movedAccountCatchUp } from "./identity/movedAccountCatchUp"
+import { l1HistoryContacts } from "./contacts/l1HistoryContacts"
 import { fundDeposit, type FundDepositParams } from "./deposit/fundDeposit"
 import { bridgeFills, listedBridgeSymbol } from "./deposit/bridgeChains"
 import { bridgeFillDetectors, type FillDetectorConfig } from "./bridgeFillDetectors"
@@ -622,7 +624,14 @@ export function sessionFront(
             payerApprovals({
               requests: signedIn.requests,
               rows: derived([signedIn.reads.paying], (rows) => rows.records),
-              approve: (address) => contacts.approveAutoAdded(address),
+              approve: (address) => contacts.approveContact(address),
+            }),
+            // One-time backfill for outgoing sends synced on older builds.
+            sentRecipientApprovals({
+              db,
+              contacts,
+              transfers,
+              operations: session.operations,
             }),
             incomingRequestTrim(signedIn.requests),
             ensContactNames(contacts, page.chain.ensName),
@@ -825,6 +834,8 @@ export function sessionFront(
           : [],
       ),
     ]
+    // The previous account's deposit addresses are read (so burns to them are skipped), or there is none.
+    const previousDeposits = memoryStore(false)
     if (previousAccount) {
       tasks.push(
         ...tagged("previousAccount", [
@@ -832,7 +843,11 @@ export function sessionFront(
           previousAccountHistory({
             wallet,
             account,
-            read: (ready) => previousAccount.readHistory(ready),
+            read: async (ready) => {
+              const read = await previousAccount.readHistory(ready)
+              if (read) previousDeposits.set(true)
+              return read
+            },
           }),
           previousAccountScan({
             now: page.now,
@@ -893,8 +908,22 @@ export function sessionFront(
           }),
         ]),
       )
+    } else {
+      previousDeposits.set(true)
     }
-    return { scan, ports, rails, moves, settle, holding, invest, claim, savingsReplayed, tasks }
+    return {
+      scan,
+      ports,
+      rails,
+      moves,
+      settle,
+      holding,
+      invest,
+      claim,
+      savingsReplayed,
+      previousDeposits: previousDeposits.readonly,
+      tasks,
+    }
   }
   const work =
     signIn && account && token && contacts && balanceStore
@@ -940,6 +969,23 @@ export function sessionFront(
           page: page,
         })
       : null
+  if (contacts && work && pipeline) {
+    writers.push(
+      ...tagged("contacts", [
+        l1HistoryContacts({
+          db,
+          contacts,
+          withdrawals: withdrawals.list,
+          deposits: sipaDeposits.view,
+          moves: session.moves.view,
+          ready: derived(
+            [work.savingsReplayed, work.previousDeposits, pipeline.scanComplete],
+            (replayed, previous, scanned) => replayed && previous && scanned,
+          ),
+        }),
+      ]),
+    )
+  }
   if (previousAccount) stops.push(() => previousAccount.stop())
   const railPending: RailQuery = account
     ? sponsoredRail({ wallet, account, contractService }, session)

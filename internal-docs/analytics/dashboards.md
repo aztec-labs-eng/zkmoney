@@ -141,6 +141,8 @@ How far signups and tag changes get. The same identifier-free events as §1c, re
 
 Every acquisition step carries `channel` (the link landed on) and `source` (utm tag, else referrer), kept for an hour (`web-wallet/src/lib/trafficSource.ts`). `site` is a wallet link on zk.money's own website, which marks it `via=site`; its `source` is still the website visit's own. `welcome_back` is a link that opens the past-user check (`?welcome-back`), from the site or not, and it lasts the attribution hour: the website link, paylink or ticket the signup passes through does not replace it. A hand-off to the phone's browser carries it as `via=welcome_back`. `unknown` is an older build.
 
+Acquisition events can also carry `utm_medium`, `utm_campaign`, `utm_content`, and `referring_domain`. The wallet and API accept only the values in [`LANDING_ATTRIBUTION_VALUES`](../../packages/core/src/constants/index.ts). Add campaign labels there before using them in links. The domain comes from the browser's referrer, not the `ref` query parameter, even when a link has UTM tags. An absent field can mean there was no value, the value was not approved, or the event predates these fields.
+
 | Panel | Insight | Events |
 | --- | --- | --- |
 | Acquisition steps by week | HogQL table: landings, signup screens, first Create wallet clicks, accounts saved with a new passkey, wallet entries, login screens, logins, and accounts per landing. Each row counted once by `uuid` | `landing_viewed`, `onboarding_started`, `onboarding_create_attempted`, `onboarding_account_created`, `wallet_entered`, `login_opened`, `login_succeeded` |
@@ -591,15 +593,39 @@ The zk.money page (`packages/marketing-web/src/metrics.ts`) sends four identifie
 
 `marketing_landing_view.source` is the wallet's traffic source rule (`packages/web-wallet/src/lib/trafficSource.ts`): a known `utm_source`, any other tag as `other`, else the referrer's site. The page also copies the visit's `utm_*` tags, or without a `utm_source` the referrer's host as `ref`, onto its wallet links, so the wallet's `landing_viewed` attributes the arrival to the original source. The wallet treats zk.money hosts as a hand-off, so a visit with neither shows as `direct` there.
 
+The waitlist pages, `/waitlist/`, `/mobile-app/`, `/card/` and `/beta/`, send the same `marketing_landing_view` and `marketing_cta_clicked` with `page` set to `waitlist`, `mobile_app`, `card` or `beta`, and their links' `cta` values start with `waitlist_`. After `POST /v1/waitlist` answers 2xx, the page sends `marketing_waitlist_joined` with the `list` it joined (`general`, `app`, `card` or `beta`), one `interest_app`, `interest_card` or `interest_beta` flag per interest, the visit's `source`, and `campaign`. `campaign` is the visit's `utm_campaign` mapped to `waitlist`, `mobile-app`, `card`, `beta` or `investments`, with any other tag as `other` and none without one. A link inside the wallet app carries `utm_source=wallet`, which the page sends as `source` `wallet`; the wallet's Investments screen links to `/waitlist/?interest=beta&utm_source=wallet&utm_medium=app&utm_campaign=investments`. The event never carries the email or the free-text suggestion; those live only in `waitlist_signups`.
+
 The `/welcome-back` page sends `marketing_landing_view` with `page = welcome_back` once its first paylink count read ends, with `offer` set to what it shows: `left`, `claimed` or `unavailable`. A visit that leaves before that read ends is not counted. Its Verify button sends `marketing_cta_clicked` with `cta = welcome_back_verify` and the `offer` shown at the click, `loading` before the first read ends. The wallet's `past_user_check` reports each check's `outcome` (`passed`, `linked`, `claimed`, `not_found`, `blocked`, `unsigned` or `failed`, or `none` for a registered account's check that earned nothing to show) and whether it earned a paylink that a read found unclaimed (`link`).
 
 | Panel | Insight | Events |
 | --- | --- | --- |
-| Page views by source | Trends, breakdown `source`. Page loads, not visitors, of every page but `/welcome-back` | `marketing_landing_view` without `page = welcome_back` |
+| Page views by source | Trends, breakdown `source`. Page loads, not visitors, of every page but `/welcome-back` and the waitlist pages | `marketing_landing_view` without a `page` |
 | Clicks by call to action | Trends, breakdown `cta`: the link's place on the page and where it leads (`data-cta` in `index.html`). Every link that leaves the page has one | `marketing_cta_clicked` |
 | Film opens | Trends | `marketing_film_opened` |
 | Welcome-back funnel per day | HogQL table, last 60 days: `/welcome-back` views and Verify clicks split by `offer` (`left` when paylinks remained, `claimed` when none did), then the wallet's `past_user_check` passes by whether they earned a paylink (`link`), checks that did not pass, the accounts past users made, and the free past-user name picks (`name_route_chosen` with `route = past_user`, sent at the pick, so an abandoned signup's pick counts too). The page streams and the wallet streams are not joined: counts per day, not a per-person conversion | `marketing_landing_view`, `marketing_cta_clicked`, `past_user_check`, `onboarding_account_created`, `name_route_chosen` |
+| Waitlist page views | Trends, breakdown `page`. Loads of the four waitlist pages | `marketing_landing_view` with `page` in `waitlist`, `mobile_app`, `card`, `beta` |
+| Waitlist joins by list | Trends, breakdown `list`. Signups the API accepted; a repeat signup counts again | `marketing_waitlist_joined` |
+| Waitlist joins by source and campaign | Trends, breakdown `source` and `campaign` | `marketing_waitlist_joined` |
+| Waitlist joins from the wallet | Trends where `source = wallet`, breakdown `campaign` | `marketing_waitlist_joined` |
 | Sections reached | Trends, breakdown `section` (`data-section` in `index.html`): page loads that showed each section, once per load, when half of it is on screen or it fills half the screen. How far down visitors get | `marketing_section_viewed` |
+
+The homepage's tag picker sends `marketing_tag_checked` once per settled check with `tag_result` (`available`, `taken`, `invalid`, or `unknown` when the answer could not be read), `marketing_tag_suggestion_tapped` with the suggestion's `position` (`1` to `3`), and `marketing_tag_claim_clicked` with the `tag_result` at the click. None of them carries the tag. `marketing_landing_view` also carries `referrer`, the referring site mapped by the page to a fixed list (`google`, `x`, `reddit`, `github` and others, then `other`), with none for zk.money's own hosts or no referrer.
+
+The API adds `device_class` (`ios`, `android`, `mac`, `windows`, `linux`, `other`) and `browser_family` (`chrome`, `safari`, `firefox`, `edge`, `other`) to every `marketing-web` ping's PostHog copy, read from the viewer's User-Agent (`packages/backend/zkmoney-api/src/userAgentClass.ts`). The wallet's `/svc` proxy sends it on the usage events route as `x-viewer-user-agent`, because the request it makes carries its own; the API reads that header only into the two buckets and never stores it. The page cannot set them: a value it sends is dropped from the copy and the stored row.
+
+#### Website funnel
+
+The Website funnel dashboard puts the site's pings next to the wallet's signup stream for arrivals the wallet tagged `channel = site` (the `via=site` on every wallet link of the site). The two never join, so each step is a count in the range: site clicks on Create account and on Sign in, wallet landings, `onboarding_started`, `onboarding_account_created` with `mode = create`, and `onboarding_completed` with `named`. The wallet steps arrive hourly and are dated to the hour.
+
+| Panel | Insight | Events |
+| --- | --- | --- |
+| Website funnel per day | HogQL table, last 30 days: each step's count per day | `marketing_cta_clicked`, `landing_viewed`, `onboarding_started`, `onboarding_account_created`, `onboarding_completed` |
+| Website funnel by source | HogQL table: site page loads and the wallet's site steps by `source` | the same, with `marketing_landing_view` |
+| Site clicks by button | Trends, breakdown `cta` | `marketing_cta_clicked` |
+| Tag picker results | Trends, breakdown `tag_result` | `marketing_tag_checked` |
+| Tag picker suggestions and claims | Trends, two series | `marketing_tag_suggestion_tapped`, `marketing_tag_claim_clicked` |
+| Site page loads by device and browser | HogQL table by `device_class` and `browser_family` | `marketing_landing_view` |
+| Site page loads by source and referrer | Trends, breakdown `source` and `referrer` | `marketing_landing_view` |
 
 ### 11. Docs site
 

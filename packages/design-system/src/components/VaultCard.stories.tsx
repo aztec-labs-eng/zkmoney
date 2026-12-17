@@ -57,7 +57,7 @@ export const LongName: Story = {
   },
 }
 
-/** Two side by side, as "Your vaults" on desktop. */
+/** Two side by side, as "Vaults" on desktop. */
 export const Pair: Story = {
   decorators: [
     (Story) => (

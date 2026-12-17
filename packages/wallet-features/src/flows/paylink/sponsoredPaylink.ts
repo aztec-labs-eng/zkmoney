@@ -1311,7 +1311,9 @@ async function registrationPublish(
     session: deps.session,
   }
   await cacheFreshClaim(sender, built.payload)
-  const calls = batched ? await registrationBroadcastCalls(sender, built.payload) : undefined
+  const calls = batched
+    ? (await registrationBroadcastCalls(sender, built.payload)).calls
+    : undefined
   await own.replace()
   return {
     calls,

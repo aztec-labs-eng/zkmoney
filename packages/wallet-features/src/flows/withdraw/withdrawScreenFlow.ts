@@ -124,6 +124,8 @@ export interface WithdrawInputs {
   outcome: ProvingOutcome
   handOff: { current: SendHandOff | null }
   onClose: () => void
+  /** Past the hand-off: where the withdrawal's running row shows. */
+  toWallet: () => void
 }
 
 /** The flow's opening state, from its entry and its start. */
@@ -569,6 +571,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       latest().handOff.current?.leave()
       dispatch({ type: "closed" })
       latest().onClose()
+      latest().toWallet()
     },
     solve,
 

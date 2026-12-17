@@ -166,22 +166,6 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
         "its Continue is the tap that sends the ready check the backup funnels read; back-outs and eta read ad hoc",
       ],
       [
-        "marketing_tag_checked",
-        "tag picker funnel, read ad hoc until the Website funnel PR (#5523) adds its panel",
-      ],
-      [
-        "marketing_tag_suggestion_tapped",
-        "tag picker funnel, read ad hoc until the Website funnel PR (#5523) adds its panel",
-      ],
-      [
-        "marketing_tag_claim_clicked",
-        "tag picker funnel, read ad hoc until the Website funnel PR (#5523) adds its panel",
-      ],
-      [
-        "marketing_waitlist_joined",
-        "waitlist funnel, read ad hoc until the Website funnel PR (#5523) adds its panel",
-      ],
-      [
         "onboarding_tag_custody",
         "no current build sends it; listed only to match the hourly index",
       ],

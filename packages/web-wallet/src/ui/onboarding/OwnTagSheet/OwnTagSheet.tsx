@@ -39,9 +39,8 @@ export function OwnTagSheet(props: {
       }
       fieldLabel={copy.tagLabel}
       input={{ label: copy.tagLabel, placeholder: copy.tagPlaceholder }}
-      adornment={({ available }) => (
+      adornment={() => (
         <>
-          {available && <Icon name="check-circle" size={16} color="var(--accent-green)" />}
           <span>{copy.domain}</span>
           <b
             className={props.free ? `zkm-on-brand ${styles.price}` : styles.price}
@@ -51,18 +50,17 @@ export function OwnTagSheet(props: {
           </b>
         </>
       )}
-      available={() => copy.available}
       onClose={props.onClose}
     >
-      {({ available, busy, pick, malformed, explain }) => (
+      {({ available, busy, pick, dimmed, explain }) => (
         <>
           <PrimaryGradientButton
             title={props.submitLabel}
             testId="own-tag-sign-up"
-            isDisabled={!available && !malformed}
-            isDimmed={malformed}
+            isDisabled={!available && !dimmed}
+            isDimmed={dimmed}
             isLoading={busy}
-            onClick={() => (malformed ? explain() : void pick(props.onPick))}
+            onClick={() => (dimmed ? explain() : void pick(props.onPick))}
           />
           {props.onVerify && !props.free && (
             <p className="ww-invite-modal-foot">
@@ -75,7 +73,7 @@ export function OwnTagSheet(props: {
           {props.onLogIn && (
             <p className="ww-invite-modal-foot">
               {copy.haveAccount}{" "}
-              <TextLink disabled={busy} onClick={props.onLogIn} inline>
+              <TextLink disabled={busy} onClick={props.onLogIn} inline gradient>
                 {copy.signIn}
               </TextLink>
             </p>

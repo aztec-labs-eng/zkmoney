@@ -28,7 +28,7 @@ import { useEtherfiAvailable } from "@obsidion/wallet-features/flows/withdraw/us
 import etherfiCopy from "@obsidion/wallet-features/withdraw/etherfi.copy"
 import { WithdrawFlow } from "../WithdrawFlow/WithdrawFlow"
 import { useBridgeOutRoutes } from "../useWithdrawChains"
-import type { WithdrawLocationState } from "../../../session/routeStates"
+import type { WithdrawEntryState, WithdrawLocationState } from "../../../session/routeStates"
 import type { WithdrawStart } from "@obsidion/wallet-features/flows/withdraw/withdrawStart"
 import type { WithdrawFlowEntry } from "@obsidion/wallet-features/withdrawEntry"
 import { connectedRecipient } from "@obsidion/wallet-features/flows/withdraw/walletRecipient"
@@ -152,26 +152,30 @@ export function WithdrawMethodScreen({
   const [popAbove, setPopAbove] = useState<string>()
   const etherfiAvailable = useEtherfiAvailable(session, etherfiEntryShown)
   const etherfi = etherfiEntryShown && etherfiAvailable
-  const { routes, withdrawChains, routesKnown, bridgeEntry } = useBridgeOutRoutes()
+  const { routes, withdrawChains, routesKnown } = useBridgeOutRoutes()
   const location = useLocation()
   const navigate = useNavigate()
   const back = useBack("/")
   const requested = (location.state as WithdrawLocationState | null)?.withdraw
   const [flow, setFlow] = useState<WithdrawFlowEntry | undefined>(start?.entry ?? requested)
   const segment = useMatch("/withdraw/:entry")?.params.entry
-  // The bridge entry waits for the routes, so it starts on the first bridge chain.
+  // The bridge entry waits for the routes, so a remembered bridge chain can open it.
   const routed: WithdrawFlowEntry | undefined =
     segment === "fresh"
       ? {}
       : segment === "bridge" && routesKnown
-      ? bridgeEntry
+      ? {}
       : segment === "etherfi"
       ? { start: "etherfi" }
       : undefined
   const entry = routed ?? flow
-  // A start's page opens the flow in place.
+  // A start's page opens the flow in place. A card pushes its entry's route, marked so closing
+  // the flow leaves that entry instead of stacking another /withdraw on it.
+  const pushed = (location.state as WithdrawEntryState | null)?.entry === "pushed"
   const open = (path: string, next: WithdrawFlowEntry) =>
-    start ? setFlow(next) : navigate(`/withdraw/${path}`)
+    start
+      ? setFlow(next)
+      : navigate(`/withdraw/${path}`, { state: { entry: "pushed" } satisfies WithdrawEntryState })
   const analytics = useAnalytics()
   // Reports the landing's open once, the first time it shows without an entry's sheet over it.
   const atPicker = useMatch("/withdraw") !== null
@@ -259,7 +263,7 @@ export function WithdrawMethodScreen({
                 title={copy.bridge.title}
                 body={copy.bridge.body}
                 testId="withdraw-bridge-out"
-                onOpen={() => open("bridge", bridgeEntry)}
+                onOpen={() => open("bridge", {})}
               >
                 <span className="ww-deposit-banner__icons">
                   <ChainStack chains={withdrawChains} size={26} />
@@ -278,7 +282,8 @@ export function WithdrawMethodScreen({
               onClose={() => {
                 setOpening(undefined)
                 setFlow(undefined)
-                if (routed) navigate("/withdraw", { replace: true })
+                if (routed && pushed) navigate(-1)
+                else if (routed) navigate("/withdraw", { replace: true })
               }}
             />
           )}

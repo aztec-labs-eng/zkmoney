@@ -1,0 +1,364 @@
+import { useMemo, useState, type ReactNode } from "react"
+import { Navigate, useNavigate, useParams } from "react-router-dom"
+import {
+  BalanceHeroCard,
+  PageHeader,
+  Section,
+  SectionHeader,
+  SegmentedControl,
+  Shimmer,
+  SkeletonBlock,
+  Spinner,
+  type HomeQuickAction,
+} from "@obsidion/web-ds"
+import {
+  PRICE_TIMEFRAMES,
+  UNREAD,
+  type InvestLineFigures,
+  type PriceTimeframe,
+  type SpotAsset,
+} from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
+import {
+  investOpen,
+  useDayChanges,
+  useInvest,
+} from "@obsidion/wallet-features/flows/invest/useInvest"
+import {
+  chartPointView,
+  selectChartView,
+  selectRangeMove,
+  selectMarketView,
+  selectPriceView,
+} from "@obsidion/wallet-features/flows/invest/investView"
+import {
+  selectArriving,
+  selectAssetPage,
+  type AssetFigure,
+} from "@obsidion/wallet-features/flows/invest/investAsset"
+import { formatTimeLabel, localDay } from "@obsidion/wallet-features/dateLabels"
+import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
+import { assetFigure, usdAtomicFloor } from "@obsidion/wallet-features/format"
+import copy from "@obsidion/wallet-features/invest/InvestAssetScreen/InvestAssetScreen.copy"
+import { useSession } from "../../../session/session"
+import { savePrefs } from "../../../platform/storage/deviceKeys"
+import { fmt } from "../../../lib/fmt"
+import { HIDDEN_BALANCE, splitCents } from "../../parts/format"
+import { INVEST_PATH } from "../../shell/navPaths"
+import { InvestSheets, useInvestActions } from "../InvestSheets/InvestSheets"
+import { PriceChart } from "../PriceChart/PriceChart"
+import styles from "./InvestAssetScreen.module.css"
+
+const OPENS_ON: PriceTimeframe = "1D"
+
+const TIMEFRAMES = PRICE_TIMEFRAMES.map((value) => ({ value, label: value }))
+
+/** An investing asset's page: what the account holds of it, its market, what it is, and its activity. */
+export function InvestAssetScreen({
+  openMigrationDialog,
+  activity,
+}: {
+  /** Opens the upgrade dialog, for an account that must upgrade before it deposits. */
+  openMigrationDialog: () => void
+  /** The asset's activity, which Activity draws. */
+  activity?: (line: InvestLineFigures) => ReactNode
+}) {
+  const { assetId } = useParams()
+  const session = useSession()
+  const invest = useInvest(session)
+  const { page } = session
+  const line = invest.lines.find((l) => l.asset.id === assetId)
+  // A closed Investments, or a line read and not there, sends the link to Investments.
+  if (!investOpen(page.config.invest, invest) || (!line && (invest.hydrated || invest.failed)))
+    return <Navigate to={INVEST_PATH} replace />
+  if (!line)
+    return (
+      <div className={styles.page} data-testid="invest-asset">
+        <Shimmer active>
+          <SkeletonBlock width="100%" height={420} radius={16} />
+        </Shimmer>
+      </div>
+    )
+  return <AssetPage line={line} openMigrationDialog={openMigrationDialog} activity={activity} />
+}
+
+function AssetPage({
+  line,
+  openMigrationDialog,
+  activity,
+}: {
+  line: InvestLineFigures
+  openMigrationDialog: () => void
+  activity?: (line: InvestLineFigures) => ReactNode
+}) {
+  const navigate = useNavigate()
+  const session = useSession()
+  const { database, device, page } = session
+  const hidden = useStore(device, (s) => s.hideBalances)
+  const { asset } = line
+  const words = page.config.investCopy[asset.id]
+  const symbol = assetSymbol(page.config.investCopy, asset.id)
+  const name = words?.name ?? symbol
+  const [change] = useDayChanges(page, [line])
+  const actions = useInvestActions(openMigrationDialog)
+  const deposits = useStore(session.sipaDeposits.view, (view) => view.records)
+  const arriving = useMemo(() => selectArriving(deposits, asset), [deposits, asset])
+  const grid = useStore(arriving ? page.slotGrid : UNREAD)
+  const now = useStore(page.wallClock)
+  const hero = selectAssetPage({
+    line,
+    hidden,
+    arriving,
+    change,
+    grid: grid.status === "ready" ? grid.value : undefined,
+    now,
+  })
+  const onDeposit = actions.deposit(line)
+  const onWithdraw = actions.withdraw(line)
+  // Money on its way can't leave yet: Withdraw shows, off, with why.
+  const waiting = hero.withdraw === "off"
+  const heroActions: HomeQuickAction[] = [
+    ...(onDeposit ? [{ title: copy.actions.deposit, icon: "arrow-down", onClick: onDeposit }] : []),
+    ...(hero.withdraw !== "none"
+      ? [
+          {
+            title: copy.actions.withdraw,
+            icon: "arrow-up-right",
+            onClick: onWithdraw,
+            disabled: waiting,
+          },
+        ]
+      : []),
+  ]
+  const figure = heroFigure(hero.figure, asset.decimals, symbol)
+  const move = hero.move
+  const arrivingLine =
+    hero.arriving &&
+    (hero.arriving.at === undefined
+      ? copy.arrivingSoon
+      : fmt(copy.arriving, { time: formatTimeLabel(hero.arriving.at) }))
+  return (
+    <>
+      <div className={styles.page} data-testid="invest-asset" data-asset={asset.id}>
+        <PageHeader
+          title={name}
+          currency={copy.currency}
+          back={{ label: copy.back, onClick: () => navigate(INVEST_PATH) }}
+          hideBalance={{
+            hidden,
+            label: copy.toggleBalance,
+            onToggle: () => void savePrefs(database, { hideBalances: String(!hidden) }),
+          }}
+        />
+        <div className={waiting ? styles.waiting : undefined}>
+          <BalanceHeroCard
+            amount={figure?.amount ?? ""}
+            fraction={figure?.fraction}
+            loading={figure === undefined}
+            amountTestId="invest-asset-value"
+            caption={
+              <span className={styles.caption}>
+                {hero.units !== undefined && (
+                  <span data-testid="invest-asset-units">
+                    {hidden ? symbol : assetFigure(hero.units, asset.decimals, symbol)}
+                  </span>
+                )}
+                {move && move.direction !== "flat" && (
+                  <span className={styles[move.direction]} data-testid="invest-asset-move">
+                    {fmt(copy.move[move.direction], move)}
+                  </span>
+                )}
+                {arrivingLine && (
+                  <span className={styles.arriving} data-testid="invest-asset-arriving">
+                    <Spinner size={14} />
+                    {arrivingLine}
+                  </span>
+                )}
+              </span>
+            }
+            actions={heroActions}
+          >
+            {waiting && (
+              <p className={styles.reason} data-testid="invest-asset-withdraw-later">
+                {copy.withdrawLater}
+              </p>
+            )}
+          </BalanceHeroCard>
+        </div>
+        <Section>
+          <SectionHeader title={copy.marketTitle} />
+          <AssetPrice asset={asset} symbol={symbol} />
+        </Section>
+        <AboutAsset
+          asset={asset}
+          name={name}
+          symbol={symbol}
+          about={words?.description ?? words?.about}
+        />
+        {activity?.(line)}
+      </div>
+      <InvestSheets sheets={actions.sheets} onClose={actions.close} />
+    </>
+  )
+}
+
+/** The holding card's figure as it reads, split at the cents; undefined while unread. */
+function heroFigure(
+  figure: AssetFigure | undefined,
+  decimals: number,
+  symbol: string,
+): { amount: string; fraction?: string } | undefined {
+  switch (figure?.kind) {
+    case undefined:
+      return undefined
+    case "hidden":
+      return { amount: HIDDEN_BALANCE }
+    case "arriving":
+      return { amount: assetFigure(figure.units, decimals, symbol) }
+    case "unpriced":
+      return { amount: copy.unpriced }
+    case "worth":
+      return splitCents(usdAtomicFloor(figure.usd))
+  }
+}
+
+/** One token's price, how it moved today, and its chart over a timeframe the user picks. */
+function AssetPrice({ asset, symbol }: { asset: SpotAsset; symbol: string }) {
+  const { assetPrices, wallClock } = useSession().page
+  const { coin } = asset.price
+  const [timeframe, setTimeframe] = useState(OPENS_ON)
+  const [point, setPoint] = useState<number>()
+  const today = useStore(wallClock, localDay)
+  const priceRead = useStore(assetPrices.price(coin))
+  const changeRead = useStore(assetPrices.dayChange(coin))
+  const price = selectPriceView(priceRead, changeRead)
+  const chart = selectChartView(useStore(assetPrices.chart(coin, timeframe)))
+  const move = selectRangeMove(priceRead, changeRead, chart, timeframe)
+  // The chart's point under the pointer, shown in place of the live price while it is there.
+  const pointed =
+    typeof chart === "object" && point !== undefined
+      ? chartPointView(chart, point, timeframe, today)
+      : undefined
+  return (
+    <div className={styles.card}>
+      <div className={styles.priceHead}>
+        <div className={styles.priceSide}>
+          <p className={styles.strong}>{fmt(copy.unit, { symbol })}</p>
+          <p className={styles.note}>{copy.priceLabel}</p>
+        </div>
+        <div className={`${styles.priceSide} ${styles.end}`}>
+          {pointed ? (
+            <p className={styles.strong} data-testid="invest-chart-price">
+              {pointed.price}
+            </p>
+          ) : price.failed ? (
+            <p className={styles.note} role="status" data-testid="invest-price-failed">
+              {copy.priceFailed}
+            </p>
+          ) : price.price === undefined ? (
+            <Shimmer active>
+              <SkeletonBlock width={110} height={20} radius={6} />
+            </Shimmer>
+          ) : (
+            <p className={styles.strong} data-testid="invest-price">
+              {price.price}
+            </p>
+          )}
+          {pointed ? (
+            <p className={styles.note} data-testid="invest-chart-when">
+              {pointed.when}
+            </p>
+          ) : (
+            move && (
+              <p
+                className={`${styles.note} ${styles[move.direction] ?? ""}`}
+                data-testid="invest-move"
+              >
+                {fmt(copy.priceMove[move.direction], {
+                  percent: move.percent,
+                  range: copy.range[move.range],
+                })}
+              </p>
+            )
+          )}
+        </div>
+      </div>
+      <div className={styles.chart}>
+        {chart === "failed" ? (
+          <p className={styles.note} role="status" data-testid="invest-chart-failed">
+            {copy.chartFailed}
+          </p>
+        ) : chart === undefined ? (
+          <Shimmer active>
+            <SkeletonBlock width="100%" height={180} radius={12} />
+          </Shimmer>
+        ) : (
+          <PriceChart
+            prices={chart.prices}
+            tone={chart.direction}
+            label={fmt(copy.chart, { symbol, timeframe })}
+            point={point}
+            pointText={pointed && [pointed.price, pointed.when].join(", ")}
+            onPoint={setPoint}
+          />
+        )}
+      </div>
+      <div className={styles.range}>
+        <SegmentedControl
+          variant="pills"
+          options={TIMEFRAMES}
+          value={timeframe}
+          onChange={(next) => {
+            setPoint(undefined)
+            setTimeframe(next)
+          }}
+          ariaLabel={copy.timeframes}
+        />
+      </div>
+    </div>
+  )
+}
+
+/** What the asset is, from the profile's words, and its market figures once read. */
+function AboutAsset({
+  asset,
+  name,
+  symbol,
+  about,
+}: {
+  asset: SpotAsset
+  name: string
+  symbol: string
+  about?: string
+}) {
+  const { assetMarkets } = useSession().page
+  const market = selectMarketView(
+    useStore(asset.market ? assetMarkets(asset.market.id) : UNREAD),
+    symbol,
+  )
+  if (!about && !market) return null
+  const rows = market && [
+    { label: copy.market.marketCap, value: market.marketCap },
+    { label: copy.market.volume, value: market.volume24h },
+    { label: copy.market.fullyDiluted, value: market.fullyDiluted },
+    { label: copy.market.supply, value: market.totalSupply },
+  ]
+  return (
+    <section className={`${styles.card} ${styles.about}`} data-testid="invest-about">
+      <h2 className={styles.title}>{fmt(copy.about, { name })}</h2>
+      <div className={styles.aboutBody}>
+        {about && <p className={styles.aboutText}>{about}</p>}
+        {rows && (
+          <dl className={styles.facts} data-testid="invest-market">
+            {rows.map(({ label, value }) => (
+              <div key={label} className={styles.fact}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </div>
+    </section>
+  )
+}
