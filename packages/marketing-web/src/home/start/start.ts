@@ -7,12 +7,12 @@ import {
   type TagStatus,
 } from "./tagAvailability"
 import { ping } from "../../metrics"
+import { tierApex } from "../../tier"
 import { start } from "./start.copy"
 
 const DEBOUNCE_MS = 350
 const PLACEHOLDER_MS = 2600
 const EXAMPLES = ["maya", "leo", "private-otter"]
-const PAST_USERS_URL = "https://wallet.zk.money/?welcome-back"
 
 type State = TagStatus | "idle" | "error"
 
@@ -29,6 +29,7 @@ export function mountStart(
   const pastLink = root.querySelector<HTMLAnchorElement>("[data-past-tag]")
   const suggestions = root.querySelector<HTMLElement>("[data-tag-suggestions]")
   if (!form || !input || !status || !continueLink || !pastLink || !suggestions) return
+  const wallet = `https://wallet.${tierApex(window.location.hostname)}`
 
   let timer = 0
   let placeholderTimer = 0
@@ -54,7 +55,7 @@ export function mountStart(
   }
 
   const walletHref = (tag: string) => {
-    const url = new URL("https://wallet.zk.money/")
+    const url = new URL(`${wallet}/`)
     url.searchParams.set("flow", "tag")
     if (tag) url.searchParams.set("tag", tag)
     return url.href
@@ -219,7 +220,7 @@ export function mountStart(
     event.preventDefault()
     submit()
   })
-  pastLink.href = PAST_USERS_URL
+  pastLink.href = `${wallet}/?welcome-back`
   render("idle", "")
   cyclePlaceholder()
 }

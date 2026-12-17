@@ -283,6 +283,38 @@ describe("walletHref", () => {
   })
 })
 
+describe("tier links", () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  const links =
+    '<a href="https://wallet.zk.money/?flow=create">w</a><a href="https://docs.zk.money/docs">d</a>' +
+    '<a href="https://zk.money/waitlist/">h</a><a href="https://github.com/x">g</a>' +
+    '<a href="/waitlist/">r</a><a href="#faq">a</a>'
+
+  it.each([
+    ["staging.zk.money", "wallet.staging.zk.money", "docs.staging.zk.money"],
+    ["zk.money", "wallet.zk.money", "docs.zk.money"],
+    ["localhost", "wallet.zk.money", "docs.zk.money"],
+  ])("sends %s links to its own tier's wallet and docs", (host, wallet, docs) => {
+    vi.stubGlobal("fetch", vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response()))
+    vi.stubGlobal("navigator", { userAgent: "Safari/537.36" })
+    vi.stubGlobal("location", new URL(`https://${host}/`))
+    const doc = new JSDOM(links, { url: `https://${host}/` }).window.document
+
+    mountMetrics(doc)
+
+    expect(Array.from(doc.querySelectorAll("a"), (a) => a.hostname)).toEqual([
+      wallet,
+      docs,
+      "zk.money",
+      "github.com",
+      host,
+      host,
+    ])
+    expect(doc.querySelector("a")!.href).toBe(`https://${wallet}/?flow=create&via=site`)
+  })
+})
+
 describe("call to action tags", () => {
   const tagged = Array.from(document.querySelectorAll<HTMLElement>("[data-cta]"))
 

@@ -1,3 +1,4 @@
+import { tierApex } from "./tier"
 import { xBrowser } from "./xBrowser"
 
 const CAMPAIGNS = ["waitlist", "mobile-app", "card", "beta", "investments"]
@@ -124,7 +125,12 @@ export function mountMetrics(doc: Document, page?: string) {
     ...(referrer && { referrer }),
     ...(inApp && { in_app: inApp }),
   })
+  // One build serves every tier and its HTML names prod, so wallet and docs links move to the
+  // page's own tier.
+  const apex = tierApex(location.hostname)
   doc.querySelectorAll<HTMLAnchorElement>("a[href]").forEach((a) => {
+    const sub = /^(wallet|docs)\.zk\.money$/.exec(a.hostname)?.[1]
+    if (sub) a.hostname = `${sub}.${apex}`
     if (WALLET_HOST.test(a.hostname)) a.href = walletHref(a.href, location.href, doc.referrer)
   })
   doc.addEventListener("click", (e) => {
