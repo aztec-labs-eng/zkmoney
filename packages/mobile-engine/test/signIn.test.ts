@@ -1,9 +1,12 @@
 // Sign-in over a software passkey and an Ethereum that exists only in the tests.
 import { randomBytes } from "node:crypto"
+import { APPLE_ICLOUD_AAGUIDS, ONEPASSWORD_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
 import { credentialIdToMetadata, type OxideL1Reader } from "@obsidion/front-core/headless"
+import { providerNameFor } from "@obsidion/passkey-web"
+import type { AccountRecord } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { describe, expect, it } from "vitest"
-import { listedPasskeys, signIn, type SignInChain } from "../src/app/signIn"
+import { createdPasskey, listedPasskeys, signIn, type SignInChain } from "../src/app/signIn"
 import {
   ENS_DOMAIN,
   FACTORY,
@@ -313,5 +316,50 @@ describe("listedPasskeys", () => {
 
   it("names none for a tag no account holds", async () => {
     expect(listedPasskeys(await chain().byTag("ada"))).toEqual([])
+  })
+
+  /** The account record a browser wrote for `keys`, each with the AAGUID its creation reported. */
+  const recordOf = (keys: [Passkey, string?][]): AccountRecord => ({
+    sequence: 1n,
+    rollupVersion: 1n,
+    factory: FACTORY,
+    tag: "ada",
+    fee: 0n,
+    keys: keys.map(([key, aaguid]) => ({
+      key: { qx: `0x${key.pubkey.slice(0, 64)}`, qy: `0x${key.pubkey.slice(64)}` },
+      metadata: credentialIdToMetadata(key.credentialId),
+      ...(aaguid && { facts: { aaguid, securityKey: false } }),
+    })),
+  })
+
+  it("names each passkey's manager where the account record names its AAGUID", async () => {
+    const root = passkey()
+    const backup = passkey()
+    const read = await chain(await backedUpAccountOf(root, backup)).byTag("ada")
+    const record = recordOf([[root], [backup, ONEPASSWORD_AAGUID]])
+    expect(listedPasskeys(read, record)).toEqual([
+      { credentialId: root.credentialId },
+      {
+        credentialId: backup.credentialId,
+        backup: true,
+        manager: providerNameFor(ONEPASSWORD_AAGUID),
+      },
+    ])
+  })
+})
+
+describe("createdPasskey", () => {
+  it("names the sign-up's passkey by the manager its creation reported", () => {
+    const [icloud] = APPLE_ICLOUD_AAGUIDS
+    expect(createdPasskey({ credentialId: "bmV3", aaguid: icloud })).toEqual({
+      credentialId: "bmV3",
+      manager: providerNameFor(icloud),
+    })
+  })
+
+  it("names no manager for an AAGUID of zeros", () => {
+    expect(createdPasskey({ credentialId: "bmV3", aaguid: ZERO_AAGUID })).toEqual({
+      credentialId: "bmV3",
+    })
   })
 })

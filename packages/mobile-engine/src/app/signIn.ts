@@ -11,6 +11,7 @@ import {
   envelopeSlot,
   generationFactories,
   installedCredentials,
+  installedPasskeyOf,
   isZeroHash,
   openMasterKey,
   readInstalledPasskeyKey,
@@ -26,9 +27,15 @@ import {
   decodeUserHandle,
   preferredSlot,
   prfOutputsOf,
+  providerNameFor,
   type PasskeyAssertResult,
+  type PasskeyCreateResult,
 } from "@obsidion/passkey-web"
-import { deriveMskFromPrfOutput, predictAccountAddressLocally } from "@obsidion/sdk"
+import {
+  deriveMskFromPrfOutput,
+  predictAccountAddressLocally,
+  type AccountRecord,
+} from "@obsidion/sdk"
 import type { Address } from "viem"
 import type { PasskeyByTagLookup } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
 import { assertionResult } from "../platform/passkeyCeremony"
@@ -325,14 +332,41 @@ const isPhoneKey = (credentialId: string) => {
 /**
  * The passkeys a tag's read names, by the ids the web asks for (`installedCredentials`): the one
  * the account signed up with, and each backup. A phone key is left out, since it never logs in.
- * None for a read that found no account, or one it could not finish.
+ * Each is named by the manager the account's `record` says it was made in, where the browser that
+ * wrote the record knew it. None for a read that found no account, or one it could not finish.
  */
-export function listedPasskeys(read: PasskeyByTagLookup): AccountPasskey[] {
+export function listedPasskeys(read: PasskeyByTagLookup, record?: AccountRecord): AccountPasskey[] {
   if (read.kind !== "resolved") return []
+  const managers = recordedManagers(record)
   const listed = new Map<string, AccountPasskey>()
-  for (const { credentialId, backup } of installedCredentials(read.keys)) {
+  for (const { credentialId, backup, key } of installedCredentials(read.keys)) {
     if (listed.has(credentialId) || isPhoneKey(credentialId)) continue
-    listed.set(credentialId, { credentialId, ...(backup && { backup: true as const }) })
+    const manager = managers.get(key.pubkeyHex)
+    listed.set(credentialId, {
+      credentialId,
+      ...(backup && { backup: true as const }),
+      ...(manager && { manager }),
+    })
   }
   return [...listed.values()]
+}
+
+/** The manager `record` names for each of its passkeys, by key, from the AAGUID its creation reported. */
+function recordedManagers(record: AccountRecord | undefined): Map<string, string> {
+  const named = new Map<string, string>()
+  for (const entry of record?.keys ?? []) {
+    const pubkeyHex = installedPasskeyOf(entry)?.pubkeyHex
+    const manager = providerNameFor(entry.facts?.aaguid)
+    if (pubkeyHex && manager) named.set(pubkeyHex, manager)
+  }
+  return named
+}
+
+/** The passkey a sign-up made, named by the manager its creation reported. */
+export function createdPasskey({
+  credentialId,
+  aaguid,
+}: Pick<PasskeyCreateResult, "credentialId" | "aaguid">): AccountPasskey {
+  const manager = providerNameFor(aaguid)
+  return { credentialId, ...(manager && { manager }) }
 }

@@ -1,14 +1,25 @@
 import Foundation
 
 /// A passkey of a remembered account, by its id as base64url. `backup` for one the web wallet
-/// added, not the passkey the account signed up with.
+/// added, not the passkey the account signed up with. `manager` names the passkey manager it is
+/// saved in, where the page knew it.
 struct RememberedPasskey: Codable, Equatable {
   let credentialId: String
   var backup: Bool?
+  var manager: String?
 
-  init(credentialId: String, backup: Bool? = nil) {
+  init(credentialId: String, backup: Bool? = nil, manager: String? = nil) {
     self.credentialId = credentialId
     self.backup = backup == true ? true : nil
+    self.manager = manager?.isEmpty == false ? manager : nil
+  }
+
+  /// This passkey, with the manager `known` names for it when it names none itself.
+  func knownFrom(_ known: [RememberedPasskey]) -> RememberedPasskey {
+    guard manager == nil else { return self }
+    var named = self
+    named.manager = known.first { $0.credentialId == credentialId }?.manager
+    return named
   }
 }
 
@@ -39,7 +50,8 @@ struct RememberedAccount: Codable, Equatable {
 
   /// The accounts the phone remembers once the page answered a sign-in or a sign-up by
   /// `credentialId` with `reply`, an `EngineReply`: the account it opened first, as the last
-  /// used, with the passkeys the reply names, else the ones the phone knew. A sign-up's account
+  /// used, with the passkeys the reply names, else the ones the phone knew. A passkey the reply
+  /// names without a manager keeps the one the phone knew for it. A sign-up's account
   /// registers its @tag later. A sign-in the page refused leaves `remembered`. An account with no
   /// tag leaves none: the phone never offers an account first that isn't the last that signed in.
   static func after(
@@ -51,9 +63,11 @@ struct RememberedAccount: Codable, Equatable {
     let value = fields["value"] as? [String: Any]
     guard let tag = value?["tag"] as? String, !tag.isEmpty else { return [] }
     let before = remembered.first { $0.tag == tag }
+    let known = before?.passkeys ?? []
+    let named = passkeys(in: value?["passkeys"])?.map { $0.knownFrom(known) }
     let opened = RememberedAccount(
       tag: tag, credentialId: credentialId, registering: signingUp || before?.registering == true,
-      passkeys: passkeys(in: value?["passkeys"]) ?? before?.passkeys)
+      passkeys: named ?? before?.passkeys)
     return [opened] + remembered.filter { $0.tag != tag && $0.credentialId != credentialId }
   }
 
@@ -63,7 +77,8 @@ struct RememberedAccount: Codable, Equatable {
       guard let fields = item as? [String: Any], let id = fields["credentialId"] as? String,
         !id.isEmpty
       else { return nil }
-      return RememberedPasskey(credentialId: id, backup: fields["backup"] as? Bool)
+      return RememberedPasskey(
+        credentialId: id, backup: fields["backup"] as? Bool, manager: fields["manager"] as? String)
     }
     return named.isEmpty ? nil : named
   }
@@ -108,7 +123,7 @@ struct RememberedAccount: Codable, Equatable {
   }
 
   /// As the app reads them: `[{ tag, credentialId, registering?, passkeys? }]` in JSON, newest
-  /// first, each passkey `{ credentialId, backup? }`.
+  /// first, each passkey `{ credentialId, backup?, manager? }`.
   static func json(_ accounts: [RememberedAccount]) -> String? {
     (try? JSONEncoder().encode(accounts)).map { String(decoding: $0, as: UTF8.self) }
   }

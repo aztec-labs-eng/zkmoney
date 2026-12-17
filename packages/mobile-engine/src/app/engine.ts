@@ -83,7 +83,7 @@ import type { PaymentStage } from "./paymentStage"
 import type { Payments } from "./payments"
 import { queuedOf, type QueuedPayments } from "./queued"
 import { unreachable } from "./reach"
-import { upgradesAt } from "./signIn"
+import { createdPasskey, upgradesAt } from "./signIn"
 import type { PageScanReading } from "./scan"
 import type { MobilePage } from "./session"
 import type { AccountNotifications } from "./notifications"
@@ -166,6 +166,8 @@ export interface FoundAccount {
   name(typed: string): string | undefined
   /** Registers the account in the PXE, named `tag`. */
   open(tag: string): Promise<OpenedAccount>
+  /** The passkeys the account under `tag` names by id on Ethereum, each with its manager where known. */
+  passkeys(tag: string): Promise<readonly AccountPasskey[]>
 }
 
 /** What the engine needs of the wallet once it has booted. */
@@ -179,8 +181,6 @@ export interface BootedWallet
   reopen(kept: KeptAccount): Promise<FoundAccount>
   /** A @tag account-service draws for a new account. */
   drawTag(): Promise<DrawnTag>
-  /** The passkeys the account under `tag` names by id on Ethereum. */
-  passkeysOf(tag: string): Promise<readonly AccountPasskey[]>
   /** The new account a sign-up's passkey makes. */
   created(creation: PasskeyCreation): Promise<FoundAccount>
   /** Closes the PXE's store and the wallet's. A second call does nothing. */
@@ -807,7 +807,7 @@ export function createEngine(deps: EngineDeps): Engine {
       step("opening")
       // Read while the account opens, which takes longer, and waited for only a moment after, so
       // the reply still follows the account's state at once.
-      const listed = bestEffort("unknown", booted.passkeysOf(tag))
+      const listed = bestEffort("unknown", found.passkeys(tag))
       const opened = await found.open(tag)
       const passkeys = await Promise.race([listed, pause(PASSKEYS_WAIT_MS)])
       const signedIn = await publish(opened)
@@ -834,7 +834,7 @@ export function createEngine(deps: EngineDeps): Engine {
    * account and claims the tag. A failed step keeps what the steps before it made, so trying
    * again goes on from there. A page opens one account.
    */
-  const signUp = async (ceremony: PasskeyCeremony | undefined): Promise<SignedInAccount> => {
+  const signUp = async (ceremony: PasskeyCeremony | undefined): Promise<EnteredAccount> => {
     if (!ceremony) throw new WalletError("invariant", "no app to ask for a passkey")
     if (signingUp.get()) throw new WalletError("operation.running", "a sign-up is running")
     // An account the sign-up opened is this page's one.
@@ -890,6 +890,7 @@ export function createEngine(deps: EngineDeps): Engine {
         lap = at
       })
       const signedUp = await publish(joined.held)
+      const made = joined.creation && createdPasskey(joined.creation.created)
       joined = {}
       deps.usage.signupEvent("onboarding_completed", {
         total_duration_ms: deps.now() - startedAt,
@@ -897,7 +898,7 @@ export function createEngine(deps: EngineDeps): Engine {
         resumed: false,
       })
       deps.usage.signupEvent("wallet_entered", { entry: "direct" })
-      return signedUp
+      return { ...signedUp, ...(made && { passkeys: [made] }) }
     } catch (e) {
       // As on the web, a closed passkey sheet is no failure, and a passkey's is its own step's. iOS's
       // refusal for an unverified domain is the app's, so it counts here under its own code.

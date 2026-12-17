@@ -1,5 +1,5 @@
 /** Creating an account: the page draws its @tag, has the app create its passkey, opens it and claims the tag. */
-import type { SignedInAccount } from "./account"
+import type { EnteredAccount } from "./account"
 
 /**
  * Where a sign-up stands: `waiting` for the wallet to boot, `drawing` the account's @tag,
@@ -23,7 +23,7 @@ export interface SignUpRequests {
    * account and claims the tag. A sign-up that failed goes on from its last step, with the same tag
    * and passkey. Refused once an account has signed in.
    */
-  signUp: { params: null; result: SignedInAccount }
+  signUp: { params: null; result: EnteredAccount }
   /**
    * The app offered a sign-up, as its sheet opened. The page reports the start of the web's sign-up
    * funnel, once per page.

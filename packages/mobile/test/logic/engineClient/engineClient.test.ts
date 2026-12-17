@@ -392,4 +392,22 @@ test("the client reads each remembered account's passkeys, without anything that
   assert.deepEqual(remembered([{ credentialId: "a", backup: "yes" }]), [
     { tag: "maya", credentialId: "a", passkeys: [{ credentialId: "a" }] },
   ])
+  assert.deepEqual(
+    remembered([
+      { credentialId: "a", manager: "1Password" },
+      { credentialId: "b", manager: "" },
+      { credentialId: "c", manager: 7 },
+    ]),
+    [
+      {
+        tag: "maya",
+        credentialId: "a",
+        passkeys: [
+          { credentialId: "a", manager: "1Password" },
+          { credentialId: "b" },
+          { credentialId: "c" },
+        ],
+      },
+    ],
+  )
 })

@@ -4,7 +4,7 @@ import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Pace } from "@obsidion/core/cadence"
 import type { Network } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import { loadOxideManifestTuple } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -16,6 +16,7 @@ import {
   drawTag,
   isLogoutBlockedByRegistration,
   loadedRegistrations,
+  recordUnder,
   registrationUiState,
   sponsoredRailPending,
   within,
@@ -60,7 +61,7 @@ import { bridgedSession } from "./bridged"
 import { openPayments, paylinkUrl } from "./payments"
 import { openQueued } from "./queued"
 import { openAccountSession, type MobilePage } from "./session"
-import { listedPasskeys, signIn, type SignInChain, type SignedIn } from "./signIn"
+import { createdPasskey, listedPasskeys, signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
 import { quoteSavingsMove } from "./savingsMove"
 import { exportTransferChecks } from "./transferCheck"
@@ -117,6 +118,9 @@ const TEE_READY_MS = 90_000
 /** The Session's token wraps main's, built already, so only a build that keeps failing waits this long. */
 const TOKEN_READY_MS = 30_000
 
+/** How long past the read of an account's passkeys its record may take to name their managers. */
+const RECORD_GRACE_MS = 500
+
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 const required = <K extends keyof OxideEnvTuple>(tuple: OxideEnvTuple, field: K) => {
@@ -154,6 +158,20 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     (await wallet.deriveAccountAddress(msk, passkeys)).toString()
   const byTag = (tag: string) =>
     lookupPasskeyByTag(tag, { page: ctx.page, resolveTag: resolveSignInTag })
+  /**
+   * The passkeys the account under `tag` names by id on Ethereum, each with the manager the account
+   * record sealed under `msk` names. The two reads run together, and the list waits for the record
+   * only a moment.
+   */
+  const passkeysOf = async (tag: string, msk: Fr) => {
+    const record = bestEffort("unknown", recordUnder(ctx.page.recoveryLogs, msk))
+    const read = await byTag(tag)
+    const recorded = await bestEffort(
+      "unknown",
+      within(record, "account record", { ms: RECORD_GRACE_MS }),
+    )
+    return listedPasskeys(read, recorded)
+  }
 
   /**
    * What names an account on Ethereum, for this rollup alone, what this phone already holds, and
@@ -477,12 +495,11 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         ...(found.tag && { tag: found.tag }),
         name: found.name,
         open: (tag) => open(tuple, found, tag, assertion.credentialId),
+        passkeys: (tag) => passkeysOf(tag, found.msk),
       }
     },
     /** A @tag for a new account, and the grant its claim spends. */
     drawTag: () => drawTag(ctx.page),
-    /** The passkeys the account under `tag` names by id on Ethereum. */
-    passkeysOf: async (tag: string) => listedPasskeys(await byTag(tag)),
     /** The new account a sign-up's passkey makes: its PRF derives the master key, and it holds that one passkey. */
     async created(creation: PasskeyCreation): Promise<FoundAccount> {
       const tuple = await chain.oxideTuple.read()
@@ -500,6 +517,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         name: () => undefined,
         open: (tag) =>
           open(tuple, { msk, pubkeyHex, passkeys }, tag, creation.created.credentialId),
+        passkeys: async () => [createdPasskey(creation.created)],
       }
     },
     /** The account a sign-in kept: its key derives it again, and it opens without the chain. */
@@ -520,6 +538,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         tag,
         name: () => undefined,
         open: (named) => open(tuple, { msk, pubkeyHex, passkeys, backup }, named, credentialId),
+        passkeys: (named) => passkeysOf(named, msk),
       }
     },
   }
