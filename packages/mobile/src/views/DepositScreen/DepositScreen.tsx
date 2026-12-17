@@ -38,10 +38,20 @@ interface Props {
   onTab(): void
   /** The test network a test build takes deposits on, named where Ethereum would be. */
   testNetwork?: string
+  /** VoiceOver reads each step as one line that ends with where it stands. */
+  spoken?: boolean
 }
 
 /** Add money's deposit address for one token, and the deposit to it as it arrives. */
-export function DepositScreen({ engine, token, onBack, tabName, onTab, testNetwork }: Props) {
+export function DepositScreen({
+  engine,
+  token,
+  onBack,
+  tabName,
+  onTab,
+  testNetwork,
+  spoken,
+}: Props) {
   const [offer, setOffer] = useState<DepositOffer>()
   const [failure, setFailure] = useState<EngineFailure>()
   const [attempt, setAttempt] = useState(0)
@@ -155,16 +165,22 @@ export function DepositScreen({ engine, token, onBack, tabName, onTab, testNetwo
       {offer && !showsAddress && (
         <Card padding={space[24]} style={styles.card}>
           <View>
-            <ProgressStep state="done" title={fill(copy.steps.received, { network })} />
+            <ProgressStep
+              state="done"
+              title={fill(copy.steps.received, { network })}
+              spoken={spoken}
+            />
             <ProgressStep
               state={view === "arriving" ? "now" : view === "added" ? "done" : "next"}
               title={view === "added" ? copy.steps.moved : copy.steps.moving}
               line={view === "arriving" ? fill(copy.minutesLeft, { minutes }) : undefined}
+              spoken={spoken}
             />
             <ProgressStep
               state={view === "added" ? "done" : "next"}
               title={copy.steps.inWallet}
               last
+              spoken={spoken}
             />
           </View>
           <View style={styles.button}>

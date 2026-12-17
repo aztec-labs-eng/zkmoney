@@ -1,4 +1,11 @@
-import type { ActivityItem, DepositToken, PasskeyAssertion } from "@obsidion/mobile-engine/protocol"
+import type {
+  ActivityItem,
+  BackupPlace,
+  DepositToken,
+  EngineFailure,
+  EngineProtection,
+  PasskeyAssertion,
+} from "@obsidion/mobile-engine/protocol"
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react"
 import { Alert, BackHandler } from "react-native"
 import { Sheet, usePageSlide } from "@obsidion/mobile-ds"
@@ -48,6 +55,8 @@ import {
   trying,
   type SignUp,
 } from "../../logic/signUp/signUp"
+import { secondKeyOffer, secondKeyView, type PickedKey } from "../../logic/secondKey/secondKey"
+import { addHolds, resumedAdd, type AddedKey } from "../../logic/keyAdd/keyAdd"
 import { savingsAccount } from "../../logic/accounts/accounts"
 import {
   back,
@@ -94,6 +103,8 @@ import { L1WalletScreen } from "../L1WalletScreen/L1WalletScreen"
 import { WithdrawScreen } from "../WithdrawScreen/WithdrawScreen"
 import { NotificationsScreen } from "../NotificationsScreen/NotificationsScreen"
 import { SettingsScreen, type CheckPace } from "../SettingsScreen/SettingsScreen"
+import { AccountProtectionScreen } from "../AccountProtectionScreen/AccountProtectionScreen"
+import { KeyAddSheet } from "../KeyAddSheet/KeyAddSheet"
 import { SetupCard, TagReadyCard } from "../SetupCard/SetupCard"
 import { SavingsMoveSheet } from "../SavingsMoveSheet/SavingsMoveSheet"
 import { SavingsScreen, savingsHead } from "../SavingsScreen/SavingsScreen"
@@ -103,8 +114,9 @@ import { RequestSheet, type OpenedRequest } from "../RequestSheet/RequestSheet"
 import { TxDetailSheet } from "../TxDetailSheet/TxDetailSheet"
 import { VaultDetailsSheet } from "../VaultDetailsSheet/VaultDetailsSheet"
 import { WayInNotice } from "../WayInNotice/WayInNotice"
+import { SecondKeySheet } from "../SecondKeySheet/SecondKeySheet"
 import { WayInSheet } from "../WayInSheet/WayInSheet"
-import { WelcomeScreen } from "../WelcomeScreen/WelcomeScreen"
+import { alertAddRuns, WelcomeScreen } from "../WelcomeScreen/WelcomeScreen"
 
 interface Props {
   engine: EngineClient
@@ -118,6 +130,8 @@ interface Props {
   appearance: Appearance
   /** The app's version and build number, which Settings shows. */
   app: { version: string; build: string }
+  /** The build shows the multi-passkey flow, as `app.config.ts` sets it for its variant. */
+  multiPasskey: boolean
   /** A development build's recorded answer of a test passkey, for a build iOS cannot ask for. */
   testPasskey?: PasskeyAssertion
   /** Opens the demo from the way in, and leaves it from the menu while `engine` is the demo's. */
@@ -138,6 +152,13 @@ interface Props {
 /** How long the chat with someone who just got a request says so. */
 const ASKED_SHOWN_MS = 4_000
 
+/**
+ * How long Settings waits to read the account's keys again after a read failed, doubled for each
+ * try, and how many times it tries again.
+ */
+const PROTECTION_RETRY_MS = 3_000
+const PROTECTION_RETRIES = 4
+
 /** The page over a tab's page: a contact's, or a saved wallet's by its address. */
 type Over = { kind: "person"; person: Person } | { kind: "l1Wallet"; address: string }
 
@@ -157,6 +178,7 @@ type PageSheet =
   | { kind: "pay"; to: PayTo; account: WalletAccount }
   | { kind: "move"; direction: MoveDirection; amount?: string; holding?: string }
   | { kind: "vault"; id: string }
+  | { kind: "keyAdd"; key?: AddedKey }
 
 const logOutFailureCopy = {
   ...failureCopy,
@@ -176,6 +198,7 @@ export function Root({
   sends,
   appearance,
   app,
+  multiPasskey,
   testPasskey,
   demo,
   askEarly,
@@ -209,6 +232,12 @@ export function Root({
   const [signOut, setSignOut] = useState(SIGNED_IN)
   /** The sign-up, from Create an account until its account opens or the person leaves it. */
   const [signUp, setSignUp] = useState<SignUp>()
+  /** The second key the sign-up's person picked, being added, then its ready card until Done. */
+  const [pickedKey, setPickedKey] = useState<PickedKey>()
+  /** Why the sign-up's last second key didn't go on, until the next pick. */
+  const [keyFailure, setKeyFailure] = useState<EngineFailure>()
+  /** Where this phone can create a backup passkey, which its OS version decides. */
+  const [backupPlaces] = useState(() => engine.backupPasskeyPlaces())
   /** The person chose another account on a one-account Welcome back, until an account opens. */
   const [elsewhere, setElsewhere] = useState(false)
   /** The tab the bar shows. The app opens on Accounts, and the way in draws there. */
@@ -239,6 +268,14 @@ export function Root({
   const detail = pageSheet?.kind === "detail" ? pageSheet : undefined
   const askedSheet = pageSheet?.kind === "request" ? pageSheet : undefined
   const asked = askedSheet?.request
+  /** The account whose add's sheet opened by itself, or was open already, so it opens once. */
+  const resumed = useRef<string>(undefined)
+  useEffect(() => {
+    const address = multiPasskey ? resumedAdd(state?.account, resumed.current) : undefined
+    if (!address || (pageSheet && pageSheet.kind !== "keyAdd")) return
+    resumed.current = address
+    if (!pageSheet) openSheet({ kind: "keyAdd" })
+  })
   /** The scanner is open. */
   const [scanning, setScanning] = useState(false)
   /**
@@ -341,6 +378,16 @@ export function Root({
   }
 
   /**
+   * Whether a key's add on another account than `tag`'s, or on any account when none is named,
+   * holds the way in, which then says so.
+   */
+  const heldByAdd = (tag?: string) => {
+    const on = addHolds(state?.addRunsOn, tag)
+    if (on !== undefined) alertAddRuns(on)
+    return on !== undefined
+  }
+
+  /**
    * With `credentialId`, the remembered account's passkey alone; without, any of the domain. A
    * sign-up the person may leave gives way to it, and one whose account the page holds keeps it.
    */
@@ -408,7 +455,7 @@ export function Root({
   const onSignUp = async () => {
     const from = signUp ?? OFFERED
     if (from.busy || route?.kind !== "prompt" || signOut.deleting) return
-    if (signIn.busy || keptTurn === "opening") return
+    if (signIn.busy || keptTurn === "opening" || heldByAdd()) return
     setMayAskEarly(false)
     setKeptTurn("over")
     setMissed(undefined)
@@ -417,14 +464,44 @@ export function Root({
     setSignUp(trying(from))
     // The sign-up funnel starts at the first Create an account, which the page hears before it.
     if (!signUp) await engine.request("signUpOffered", null)
-    const reply = await engine.requestCreating("signUp", null)
+    setKeyFailure(undefined)
+    // Once the passkey is saved, the phone offers the second keys it can add beside it.
+    const reply = await engine.requestCreating(
+      "signUp",
+      secondKeyOffer(engine.phoneKeyAvailable(), backupPlaces),
+    )
     if (!reply.ok) {
       setSignUp((current) => current && afterSignUp(current, reply.failure))
+      // The account isn't ready after all: the welcome says why.
+      setPickedKey(undefined)
       return
     }
     setSignUp(undefined)
     setSignOut(SIGNED_IN)
   }
+
+  /**
+   * The sign-up's second key: the phone makes a phone key, with one Face ID glance or fingerprint,
+   * or creates a backup passkey `where` the person picked, and the page seals the account's key to
+   * it. A closed prompt leaves the choice up as it was.
+   */
+  const onSecondKey = async (where?: BackupPlace) => {
+    if (pickedKey) return
+    const { passkey } = state?.signUp ?? {}
+    const picked = { ...(passkey && { passkey }), ...(where && { where }) }
+    setKeyFailure(undefined)
+    setPickedKey({ ...picked, added: false })
+    const reply = where
+      ? await engine.requestBackupPasskey("signUpAction", { action: "backupPasskey", where })
+      : await engine.requestPhoneKey("signUpAction", { action: "phoneKey" })
+    const backup = reply.ok && reply.value
+    setPickedKey(reply.ok ? { ...picked, added: true, ...(backup && { backup }) } : undefined)
+    if (!reply.ok && reply.failure.code !== "aborted") setKeyFailure(reply.failure)
+  }
+  const secondKey =
+    signUp?.busy || pickedKey
+      ? secondKeyView(state?.signUp, pickedKey, keyFailure, !!state?.account, backupPlaces)
+      : undefined
 
   const awaitingDeposit = !!state?.account?.tag && noMoney
   useEffect(() => {
@@ -502,10 +579,15 @@ export function Root({
     return out
   }
 
+  /** Logs in as the account used last, unless a key's add on another account holds the way in. */
+  const onLogInLast = () => {
+    if (!last || !heldByAdd(last.tag)) void onSignIn(last?.credentialId)
+  }
+
   /** A remembered account, chosen on the welcome: Face ID for the one the phone kept, else its passkey. */
   const onOpenAccount = (tag: string) => {
     const chosen = remembered.find((one) => one.tag === tag)
-    if (!chosen) return
+    if (!chosen || heldByAdd(tag)) return
     const again = missed === "cancelled" || missed === "stopped"
     if (chosen === last && again && engine.keepsAccount()) void onReopen()
     else void onSignIn(chosen.credentialId)
@@ -595,6 +677,30 @@ export function Root({
   // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
   // iOS ended.
   const account = screen.name === "home" ? screen.account : paying?.account
+  // With the multi-passkey flow, Settings reads the account's keys each time it opens, so a phone key
+  // that stopped shows. The read carries on into Account protection, and a failed one runs again a
+  // few times, as while the page reopens the account iOS ended.
+  const [protection, setProtection] = useState<{ address: string; keys: EngineProtection }>()
+  const address = account?.address
+  const readsKeys = multiPasskey && (tab === "settings" || tab === "protection")
+  useEffect(() => {
+    if (!readsKeys || !address) return
+    let live = true
+    let again: ReturnType<typeof setTimeout> | undefined
+    const read = (tries: number) =>
+      void engine.request("accountProtection", null).then((reply) => {
+        if (!live) return
+        if (reply.ok) setProtection({ address, keys: reply.value })
+        else if (tries < PROTECTION_RETRIES)
+          again = setTimeout(() => read(tries + 1), PROTECTION_RETRY_MS * 2 ** tries)
+      })
+    read(0)
+    return () => {
+      live = false
+      clearTimeout(again)
+    }
+  }, [engine, readsKeys, address])
+  const keys = protection && protection.address === address ? protection.keys : undefined
   // Above the tabs, so a slide of the page dots that switches the tab carries on in the new one.
   const slide = usePageSlide(BAR_TABS.indexOf(bar))
   /** Opens a request's sheet. Opening one that Notifications lists counts as seeing it there. */
@@ -845,6 +951,15 @@ export function Root({
         }}
         onClose={() => closeSheet(pageSheet)}
       />
+    ) : account && pageSheet?.kind === "keyAdd" ? (
+      <KeyAddSheet
+        engine={engine}
+        picked={pageSheet.key}
+        method={method?.kind ?? "biometrics"}
+        passkey={keys?.passkey}
+        places={backupPlaces}
+        onClose={() => closeSheet(pageSheet)}
+      />
     ) : account && pageSheet?.kind === "rename" ? (
       <RenameSheet
         engine={engine}
@@ -888,7 +1003,7 @@ export function Root({
         reports={engine.reports}
         route={route?.kind}
         routeNote={note}
-        onLogIn={() => void onSignIn(last?.credentialId)}
+        onLogIn={onLogInLast}
         onAnotherPasskey={() => void onSignIn()}
         onCreate={() => void onSignUp()}
         onConfirmTag={(tag) => engine.request("signInAction", { action: "confirmTag", tag })}
@@ -903,8 +1018,22 @@ export function Root({
       !consentAnswered &&
       asksConsent(state, payment, !!engine.demo) && <ConsentSheet onAnswer={onConsent} />
     )
+  // The sign-up waits for the second key's answer, so its sheet comes before any other.
+  const topSheet = secondKey ? (
+    <SecondKeySheet
+      view={secondKey}
+      method={method?.kind ?? "biometrics"}
+      reports={engine.reports}
+      onPhoneKey={() => void onSecondKey()}
+      onBackupPasskey={(where) => void onSecondKey(where)}
+      onSkip={() => void engine.request("signUpAction", { action: "skip" })}
+      onDone={() => setPickedKey(undefined)}
+    />
+  ) : (
+    sheet
+  )
   /** A sheet or the scanner is over the page. */
-  const covered = !!sheet || scanning
+  const covered = !!topSheet || scanning
   const walletOpen = tabOpen("wallet", where, covered)
   /**
    * The payment's notice under `on`'s balance, so it shows on whichever tab the person opens.
@@ -940,7 +1069,7 @@ export function Root({
     heads: BAR_TABS.map((name) => heads[name]),
   }
   // The sheet outlives the switch from the welcome to the shell, which iOS needs to dismiss it.
-  const sheets = <Sheet.Presence>{sheet}</Sheet.Presence>
+  const sheets = <Sheet.Presence>{topSheet}</Sheet.Presence>
   // A pay or move sheet keeps the shell under it, after a lost page too.
   if (page.welcome && !holding) {
     return (
@@ -951,8 +1080,10 @@ export function Root({
           route={route?.kind}
           routeNote={note}
           dataStayed={signOut.dataStayed}
+          multiPasskey={multiPasskey}
+          addRunsOn={state?.addRunsOn}
           onCreate={() => void onSignUp()}
-          onLogIn={() => void onSignIn(last?.credentialId)}
+          onLogIn={onLogInLast}
           onUnlock={() => void onReopen()}
           onAnotherPasskey={() => void onSignIn()}
           onElsewhere={() => setElsewhere(true)}
@@ -1069,6 +1200,7 @@ export function Root({
                             tag={tag}
                             onAddMoney={() => open("addFunds")}
                             testNetwork={testNetworkName(state?.network)}
+                            spoken={multiPasskey}
                           />
                         ) : null}
                         {tag && tagReady ? (
@@ -1197,6 +1329,7 @@ export function Root({
                   tabName={shellCopy.nav[bar]}
                   onTab={() => open(bar)}
                   testNetwork={testNetworkName(state?.network)}
+                  spoken={multiPasskey}
                 />
               )}
               {holds === "notifications" && account && (
@@ -1205,15 +1338,17 @@ export function Root({
                   contacts={account.contacts}
                   onShown={onNotificationsShown}
                   opener={(item) => {
-                    // Opening an entry may clear it, so only an entry whose row opens is opened.
-                    const tap = entryTap(item, account.activity)
+                    // Opening an entry may clear it, so only an entry whose row or Account
+                    // protection opens is opened.
+                    const tap = entryTap(item, account.activity, multiPasskey)
                     if (!tap) return undefined
                     if (tap === "read")
                       return () =>
                         void engine.request("notificationsAction", { action: "read", id: item.id })
                     return () => {
                       void engine.request("notificationsAction", { action: "open", id: item.id })
-                      openDetail(tap.open)
+                      if (tap === "protection") open("protection")
+                      else openDetail(tap.open)
                     }
                   }}
                   onRequest={({ requestId, tag }) =>
@@ -1241,12 +1376,25 @@ export function Root({
                   unlock={method}
                   unlockOn={state?.prefs?.biometricUnlock !== false}
                   onUnlock={onUnlock}
+                  multiPasskey={multiPasskey}
+                  protection={keys}
+                  onProtection={() => open("protection")}
                   showingWork={showingWork}
                   checkPace={checkPace}
                   network={state?.network}
                   app={app}
                   pageBuild={state?.build}
                   onBack={() => open(bar)}
+                />
+              )}
+              {holds === "protection" && account && (
+                <AccountProtectionScreen
+                  engine={engine}
+                  protection={keys}
+                  method={method?.kind ?? "biometrics"}
+                  places={backupPlaces}
+                  onAdd={(key) => openSheet({ kind: "keyAdd", key })}
+                  onBack={() => open("settings")}
                 />
               )}
               {holds === "contacts" && account && (

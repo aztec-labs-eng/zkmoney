@@ -5,6 +5,7 @@ import type { EngineDeposit } from "./deposits"
 import type { LinkClaim, LinkRequest } from "./links"
 import type { EngineNotifications } from "./notifications"
 import type { Payment, PaymentRun, RequestLinkShare, Sent, TagQuery } from "./payments"
+import type { EngineKeyAdd } from "./keyAdd"
 import type { EngineSavings } from "./savings"
 import type { SavingsMove } from "./savingsMove"
 import type { WithdrawCoin, WithdrawTo } from "./withdraw"
@@ -53,6 +54,8 @@ export interface BridgedStores {
   deposits: RecordsView<EngineDeposit>
   /** The account's Savings: what its vaults hold and earn, as the web's Savings view reads it. */
   savings: EngineSavings
+  /** A later key's add: P4.4's options, P1.7's cost and P1.8's tracker. */
+  keyAdd: EngineKeyAdd
   /**
    * The paylink the app opened last, until it closes. The page's own Store, which needs no account
    * and outlives a sign-in. Undefined while no paylink is open.

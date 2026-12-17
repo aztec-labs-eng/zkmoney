@@ -25,7 +25,13 @@ import {
 import { createPublicClient, http, type Hex, type PublicClient } from "viem"
 import type { StoreKey } from "../platform/host"
 import { NativeChonkProver, type NativeProve } from "../platform/nativeProver"
-import { mobilePlatform, refuse, signUpPasskeys } from "../platform/mobilePlatform"
+import {
+  addNote,
+  mobilePlatform,
+  refuse,
+  signUpPasskeys,
+  stageAddNote,
+} from "../platform/mobilePlatform"
 import { openPageStores } from "../platform/pageStores"
 import { ticketKeys } from "../platform/ticketKeys"
 import { openAccounts, type PageDeps } from "./account"
@@ -233,6 +239,10 @@ export async function bootWallet(
       reopen: accounts.reopen,
       drawTag: accounts.drawTag,
       created: accounts.created,
+      phoneKeySlot: accounts.phoneKeySlot,
+      sealSecondKey: accounts.sealSecondKey,
+      addNote: () => addNote(shared.database),
+      noteAdd: (tag) => shared.database.write(async (w) => stageAddNote(w, tag)),
       stop: () => (stopped ??= wallet.pxe.stop().finally(() => saved.close())),
     }
   } catch (e) {

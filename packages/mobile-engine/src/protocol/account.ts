@@ -1,4 +1,5 @@
 /** The wallet and the account it opens: sign-in, sign-out and the balance. */
+import type { SignUpPasskey } from "./signUp"
 
 /**
  * A passkey's answer to a sign-in, as iOS returns it. Bytes are hex, and the credential id is
@@ -64,6 +65,8 @@ export interface KeptAccount {
   credentialId: string
   /** The passkey that signed in is a backup the web wallet added. A record without it is the root's. */
   backup?: true
+  /** What Account protection rates the passkey that signed in on. Absent from an older page's record. */
+  passkey?: SignUpPasskey
 }
 
 /** The account a sign-in opened. */

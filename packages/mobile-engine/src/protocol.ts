@@ -19,6 +19,8 @@ import type { NotificationRequests } from "./protocol/notifications"
 import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests, QueuedPayment } from "./protocol/payments"
 import type { EnginePrefs, PrefsRequests } from "./protocol/prefs"
+import type { ProtectionRequests } from "./protocol/protection"
+import type { KeyAddRequests } from "./protocol/keyAdd"
 import type { ReportRequests } from "./protocol/reports"
 import type { SavingsMoveRequests } from "./protocol/savingsMove"
 import type { ScanRequests } from "./protocol/scan"
@@ -36,7 +38,10 @@ export type * from "./protocol/links"
 export type * from "./protocol/notifications"
 export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
+export type * from "./protocol/phoneKey"
 export type * from "./protocol/prefs"
+export type * from "./protocol/protection"
+export type * from "./protocol/keyAdd"
 export type * from "./protocol/reports"
 export type * from "./protocol/savings"
 export type * from "./protocol/savingsMove"
@@ -122,13 +127,29 @@ export type * from "./protocol/withdraw"
  * Version 44 adds the app's `unverified` passkey refusal, when iOS has not verified the passkey
  * domain for the app, and `reportPasskeyUnverified`, which counts a sign-in it refused.
  * Version 45 adds a new passkey's `transports`, which tell a sign-up's passkey on a security key.
- * Version 46 adds a withdrawal on another chain: `withdrawNetworks` with each chain's coins, and
- * `chainId` on `quoteWithdrawal` and `withdraw`, whose `coin` then picks what lands. A withdrawal in
- * Activity names its `network` and the `coin` it arrives as.
- * Version 47 adds the account's `passkeys` to a sign-in's and a reopen's reply, so the phone
- * remembers each passkey of the account, not only the one that logged in.
+ * Version 46 lets a sign-up add a phone key beside its passkey: `signUp`'s `secondKey` waits at the
+ * `choosing` step for `signUpAction`, which the sign-up's `passkey` rates, and the `adding` step
+ * makes the key.
+ * Version 47 says which key a payment asks: its `phoneKey` is set while the phone key, not the
+ * passkey, is asked to sign.
+ * Version 48 adds `accountProtection`, the open account's keys for Settings, and a kept account's
+ * `passkey`, which rates the passkey that signed in.
+ * Version 49 lets a sign-up add a backup passkey: `signUp`'s `secondKey` names the keys the app
+ * offers, the sign-up says whether it offers a `phoneKey`, `signUpAction` takes `backupPasskey`
+ * and answers its rating, and the app may answer a creation `excluded`.
+ * Version 50 adds a later key's add: the `keyAdd` Store, `keyAdd` for its taps, `keyAddCreate`,
+ * which makes a phone key or a backup passkey, and `keyAddSign` for its signed steps. An account
+ * says when its balance is `moving` to the key set's account, and a payment waits until it isn't.
+ * The page names the account a key's add runs on (`addRunsOn`), and refuses another account's way
+ * in or Remove meanwhile. It hands the app the key set's account for its one reload
+ * (`handOffAccount`), and the page that loads takes it back (`takeHandedAccount`) and opens it
+ * without asking.
+ * Version 51, the combined staging build of the phone key stack and the passkey choice at log-in,
+ * adds both of the mobile branch's 46 and 47: a withdrawal on another chain (`withdrawNetworks`,
+ * and `chainId` on `quoteWithdrawal` and `withdraw`), and the account's `passkeys` in a
+ * sign-in's, a reopen's and a sign-up's reply.
  */
-export type ProtocolVersion = 47
+export type ProtocolVersion = 51
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -181,6 +202,11 @@ export interface EngineAccount extends SignedInAccount {
    */
   unregistered?: true
   /**
+   * A key's add moves the balance to the key set's account, so a payment waits: the page refuses
+   * one with `backupPasskey.balanceMoving`. Absent once the move is done.
+   */
+  moving?: true
+  /**
    * A payment the person queued behind the last one, which a restart of the page or the app dropped
    * before it went. Absent once the app asks for a payment.
    */
@@ -214,6 +240,12 @@ export interface EngineState {
   account?: EngineAccount
   /** Absent while nothing runs that iOS would pause with the app. */
   busy?: EngineBusy
+  /**
+   * The @tag of the account a key's add runs on, on this phone, with that account open or not.
+   * Until the add ends, Remove and another account's sign-in or sign-up stop with
+   * `backupPasskey.attemptPending`: they would delete the records the add goes on from.
+   */
+  addRunsOn?: string
   /** The phone's settings. Absent from a page older than them. */
   prefs?: EnginePrefs
 }
@@ -228,6 +260,8 @@ export interface EngineRequests
     NotificationRequests,
     PasskeyCreationRequests,
     PrefsRequests,
+    ProtectionRequests,
+    KeyAddRequests,
     ReportRequests,
     SavingsMoveRequests,
     ScanRequests,
@@ -253,6 +287,12 @@ export type SignedParams<M extends SignedMethod> = SignedRequests[M] extends str
 
 /** The requests that ask the app to create a passkey. */
 export type CreatingMethod = "createPasskey" | "signUp"
+
+/** The requests that ask the app to make a phone key. */
+export type PhoneKeyMethod = "signUpAction" | "keyAddCreate"
+
+/** The requests that ask the app for a backup passkey, beside the passkey that signs. */
+export type BackupPasskeyMethod = "signUpAction" | "keyAddCreate"
 
 export type EngineReply<M extends EngineMethod> =
   | { ok: true; value: EngineRequests[M]["result"] }

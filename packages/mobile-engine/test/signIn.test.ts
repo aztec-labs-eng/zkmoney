@@ -173,6 +173,38 @@ describe("signIn of a new account whose @tag still registers", () => {
     })
   })
 
+  it("opens the account this phone holds with its phone key beside the passkey", async () => {
+    const key = signedUp()
+    const phoneKey = passkey().pubkey
+    const keys = [key.pubkey, phoneKey]
+    const l2Address = await chain().deriveAddress((await accountOf(key)).msk, keys)
+    const found = await signIn(
+      { ...chain(undefined, [l2Address]), phoneKeys: () => Promise.resolve([phoneKey]) },
+      key.assert(),
+    )
+    expect(found).toMatchObject({ address: l2Address, pubkeyHex: key.pubkey, passkeys: keys })
+  })
+
+  it("opens it beside the one of this phone's phone keys it lists, read for its master key", async () => {
+    const key = signedUp()
+    const { msk } = await accountOf(key)
+    const own = passkey().pubkey
+    const keys = [key.pubkey, own]
+    const l2Address = await chain().deriveAddress(msk, keys)
+    const asked: string[] = []
+    const found = await signIn(
+      {
+        ...chain(undefined, [l2Address]),
+        phoneKeys: (msks) => (
+          asked.push(...msks.map(String)), Promise.resolve([passkey().pubkey, own])
+        ),
+      },
+      key.assert(),
+    )
+    expect(found).toMatchObject({ address: l2Address, pubkeyHex: key.pubkey, passkeys: keys })
+    expect(asked).toContain(msk.toString())
+  })
+
   it("opens a registered account through the Registry, whatever the phone holds", async () => {
     const key = passkey()
     const account = await accountOf(key)

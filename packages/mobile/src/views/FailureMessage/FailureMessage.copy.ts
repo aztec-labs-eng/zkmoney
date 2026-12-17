@@ -35,6 +35,9 @@ export const copy: FailureCopy = {
     "messaging.failed": "zk.money couldn't get ready to send requests yet. Try again in a minute.",
     "messaging.unsupported":
       "This phone can't send requests to contacts. Share a request link from Receive instead.",
+    // Proposed copy, pending review: a key's add runs, so another add, a way in or Remove waits.
+    "backupPasskey.attemptPending":
+      "A key is still being added on this phone. Finish adding it first.",
   },
   unreachable: "zk.money can't reach the network. Check your connection and try again.",
   fallback: "Something went wrong.",
