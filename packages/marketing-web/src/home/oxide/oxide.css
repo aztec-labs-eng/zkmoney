@@ -98,7 +98,7 @@
    the section clips its empty left edge. */
 .oxide__stage {
   position: relative;
-  left: clamp(-24px, (100vw - 430px) / 2, 0px);
+  left: clamp(-32px, (100vw - 470px) / 2, 0px);
   width: min(100% + 20px, 520px);
   margin-inline: -10px;
   align-self: center;

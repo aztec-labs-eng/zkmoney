@@ -177,7 +177,8 @@ export function mountOxide(root: HTMLElement, reduceMotion: boolean) {
   setLock(0, "idle")
   setLock(1, "idle")
   setResult("wait")
-  // One loop at a time. A dial check or a mode click takes over the run and ends the loop.
+  // One loop at a time. A dial check or a mode click takes over the run and ends the loop; a
+  // dial check also frees the flag, so the loop can resume before the old one wakes.
   const keepReal = async () => {
     if (looping) return
     looping = true
@@ -185,7 +186,7 @@ export function mountOxide(root: HTMLElement, reduceMotion: boolean) {
       const id = runId + 1
       await run("real")
       await sleep(500, id).catch(() => {})
-      if (id !== runId) break
+      if (id !== runId) return
     }
     looping = false
   }
@@ -194,6 +195,7 @@ export function mountOxide(root: HTMLElement, reduceMotion: boolean) {
   // keeps its result, and the door opens once both have passed.
   const check = async (i: number) => {
     runId++
+    looping = false
     const id = runId
     for (const animation of live) animation.cancel()
     live = []
@@ -211,7 +213,7 @@ export function mountOxide(root: HTMLElement, reduceMotion: boolean) {
     }
   }
   // A dial scrolled under a still pointer gets a pointer event at the old position. Only a real
-  // move starts a check, as in movementHold.
+  // mouse move starts a check, as in movementHold; a tap goes through click.
   let last = { x: -1, y: -1 }
   document.addEventListener("pointermove", (e) => (last = { x: e.clientX, y: e.clientY }), {
     passive: true,
@@ -219,7 +221,8 @@ export function mountOxide(root: HTMLElement, reduceMotion: boolean) {
   locks.forEach(({ ring }, i) => {
     let active = false
     ring?.addEventListener("pointermove", (e) => {
-      if (active || (e.clientX === last.x && e.clientY === last.y)) return
+      if (e.pointerType === "touch" || active) return
+      if (e.clientX === last.x && e.clientY === last.y) return
       active = true
       check(i)
     })
