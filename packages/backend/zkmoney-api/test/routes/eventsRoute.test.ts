@@ -411,6 +411,47 @@ describe("POST /events", () => {
         },
       ])
 
+      // The waitlist pages: page and campaign are closed values, and a raw utm tag or an email drops.
+      capture.mockClear()
+      await post2({
+        event: "marketing_landing_view",
+        platform: "marketing-web",
+        app_version: "1",
+        props: { page: "card", source: "x-post", campaign: "card" },
+      })
+      await post2({
+        event: "marketing_waitlist_joined",
+        platform: "marketing-web",
+        app_version: "1",
+        props: {
+          list: "general",
+          interest_app: true,
+          interest_card: true,
+          source: "email",
+          campaign: "spring-launch-2027",
+          email: "ada@example.com",
+          utm_campaign: "spring-launch-2027",
+        },
+      })
+      expect(capture.mock.calls.map((c) => c[0])).toEqual([
+        {
+          event: "marketing_landing_view",
+          distinctId: "anonymous",
+          properties: { page: "card", source: "x-post", campaign: "card", ...envelope },
+        },
+        {
+          event: "marketing_waitlist_joined",
+          distinctId: "anonymous",
+          properties: {
+            list: "general",
+            interest_app: true,
+            interest_card: true,
+            source: "email",
+            ...envelope,
+          },
+        },
+      ])
+
       // The docs site's pings: identifier-free, closed props. A search's words and a page off the
       // list stay in Postgres.
       capture.mockClear()
