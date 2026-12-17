@@ -15,6 +15,15 @@ export interface Figure {
 /** What a figure read from the account's balances can be trusted for: the boot sync and the reads. */
 export type FigureSync = Pick<BalanceView, "syncing" | "readThisSession">
 
+/** How far a figure made of `tokens`' balances is read: this session once each of them is. */
+export const tokensSync = (
+  view: Pick<BalanceView, "syncing" | "readTokens">,
+  tokens: readonly string[],
+): FigureSync => ({
+  syncing: view.syncing,
+  readThisSession: tokens.every((token) => view.readTokens.has(token.toLowerCase())),
+})
+
 /** A figure not known yet. */
 export const UNKNOWN: Figure = { value: undefined, state: "unknown" }
 

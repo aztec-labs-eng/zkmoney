@@ -7,6 +7,7 @@ import { selectAccountTotals } from "../../../src/flows/portfolio/accountTotals"
 const view = (main: bigint | null, known = true): BalanceView => ({
   main: main === null ? null : { atomic: main },
   readThisSession: true,
+  readTokens: new Set(["0xmain", "0xshares"]),
   known,
   syncing: false,
   progress: null,
@@ -21,6 +22,7 @@ const input = {
   lock: { checked: true, held: false },
   savingsAvailable: true,
   savingsValue: 0n as bigint | undefined,
+  savingsTokens: ["0xShares"],
 }
 
 describe("selectAccountTotals", () => {
@@ -89,6 +91,16 @@ describe("selectAccountTotals", () => {
   it("leaves the total unknown while the sync has found nothing anywhere", () => {
     const totals = selectAccountTotals({ ...view(null), syncing: true }, input)
     expect(totals.total.state).toBe("unknown")
+  })
+
+  it("shimmers Savings while its own read has not landed this session, even with Main read", () => {
+    const totals = selectAccountTotals(
+      { ...view(7n), readTokens: new Set(["0xmain"]) },
+      { ...input, savingsValue: 5n },
+    )
+    expect(totals.main.state).toBe("final")
+    expect(totals.savings).toEqual({ value: 5n, state: "provisional" })
+    expect(totals.total).toEqual({ value: 12n, state: "provisional" })
   })
 
   it("shimmers a cached Main no read from this session confirmed", () => {

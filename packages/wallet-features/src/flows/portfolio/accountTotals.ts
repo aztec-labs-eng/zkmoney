@@ -1,5 +1,5 @@
 import { selectHomeMain, type BalanceView, type Feed } from "@obsidion/front-core/headless"
-import { selectFigure, sumFigures, UNKNOWN, type Figure } from "../../balanceFigure"
+import { selectFigure, sumFigures, tokensSync, UNKNOWN, type Figure } from "../../balanceFigure"
 
 export interface AccountTotals {
   /** Main as shown: what the upgrade will land while held, else the balance plus funds arriving. */
@@ -28,8 +28,10 @@ export function selectAccountTotals(
     lock,
     savingsAvailable,
     savingsValue,
+    savingsTokens,
     investAvailable = false,
     investValue,
+    investTokens = [],
   }: {
     arriving: Pick<Feed["arriving"], "main" | "savings">
     upgradesLoaded: boolean
@@ -37,10 +39,14 @@ export function selectAccountTotals(
     savingsAvailable: boolean
     /** Savings' worth from its estimate, unknown until every line is valued. */
     savingsValue: bigint | undefined
+    /** Each Savings line's share token: Savings is read this session once each of them is. */
+    savingsTokens: readonly string[]
     /** The profile lists an investing asset. */
     investAvailable?: boolean
     /** The investing assets' worth, unknown until every asset held is priced. */
     investValue?: bigint | undefined
+    /** Each investing asset's token: Invest is read this session once each of them is. */
+    investTokens?: readonly string[]
   },
 ): AccountTotals {
   const home = selectHomeMain(view, {
@@ -54,8 +60,13 @@ export function selectAccountTotals(
   const savingsHeld = lock.held && lock.savings !== undefined
   const savings = savingsHeld
     ? selectFigure(lock.savings, heldSync)
-    : selectFigure(savingsValue === undefined ? undefined : savingsValue + arriving.savings, view)
-  const invest = investAvailable ? selectFigure(investValue, view) : UNKNOWN
+    : selectFigure(
+        savingsValue === undefined ? undefined : savingsValue + arriving.savings,
+        tokensSync(view, savingsTokens),
+      )
+  const invest = investAvailable
+    ? selectFigure(investValue, tokensSync(view, investTokens))
+    : UNKNOWN
   return {
     main,
     savings,

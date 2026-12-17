@@ -24,7 +24,7 @@ import {
   useInvest,
 } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { lineFigure, selectDayMove } from "@obsidion/wallet-features/flows/invest/investView"
-import { selectFigure } from "@obsidion/wallet-features/balanceFigure"
+import { selectFigure, tokensSync } from "@obsidion/wallet-features/balanceFigure"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { assetFigure, usdAtomicFloor } from "@obsidion/wallet-features/format"
 import { useSession } from "../../../session/session"
@@ -75,7 +75,13 @@ export function InvestScreen({
         <ComingSoonCard icon="chart-line-up" title={copy.comingSoon} body={copy.body} />
       </div>
     )
-  const total = selectFigure(investTotal(invest), balance)
+  const total = selectFigure(
+    investTotal(invest),
+    tokensSync(
+      balance,
+      invest.lines.map(({ asset }) => asset.l2Token),
+    ),
+  )
   const figure = hidden
     ? { amount: HIDDEN_BALANCE }
     : total.value === undefined
@@ -134,8 +140,9 @@ export function InvestScreen({
             <MenuList ariaLabel={copy.assets}>
               {invest.lines.map((line, index) => {
                 const { asset } = line
-                const units = selectFigure(line.units, balance).value
-                const figure = lineFigure(line, hidden, balance)
+                const sync = tokensSync(balance, [asset.l2Token])
+                const units = selectFigure(line.units, sync).value
+                const figure = lineFigure(line, hidden, sync)
                 return (
                   <MenuListRow
                     key={asset.id}
