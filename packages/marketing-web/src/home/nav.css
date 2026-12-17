@@ -356,3 +356,37 @@
     transition: none;
   }
 }
+
+.strip__tag.strip__link {
+  gap: 8px;
+  height: 26px;
+  padding-inline: 11px;
+  background: rgb(255 255 255 / 0.94);
+  color: #4c43a6;
+  font-size: 13px;
+  line-height: 18px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.strip__tag.strip__link:hover {
+  background: #ffffff;
+}
+
+.strip__tag.strip__link svg {
+  flex-shrink: 0;
+}
+
+@media (max-width: 560px) {
+  .strip {
+    gap: 6px;
+  }
+
+  .strip__tag.strip__link {
+    order: 2;
+    height: 24px;
+    padding-inline: 9px;
+    font-size: 12px;
+    line-height: 16px;
+  }
+}

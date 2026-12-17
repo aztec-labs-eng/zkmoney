@@ -28,8 +28,8 @@ export const copy = {
   trustModel: "Trust model",
   strip: {
     tag: "Early access",
-    copy: "The mobile app and zk.money Card are on the way.",
-    copyShort: "The app and Card are on the way.",
+    copy: "The mobile app, zk.money Card and beta program are on the way.",
+    copyShort: "The app, Card and beta are on the way.",
     join: "Join the list",
   },
   nav: {

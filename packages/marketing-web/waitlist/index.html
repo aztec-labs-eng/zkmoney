@@ -3,8 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#141414" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#fafafb" />
+    <meta name="color-scheme" content="light" />
     <title>{{waitlist.general.title}}</title>
     <meta name="description" content="{{waitlist.general.lede}}" />
     <link rel="canonical" href="https://zk.money/waitlist/" />
@@ -37,13 +37,43 @@
     </header>
 
     <main class="wl-main">
+      <aside class="wl-general__intro" aria-labelledby="wl-general-title">
+        <p class="wl-general__eyebrow">{{waitlist.general.eyebrow}}</p>
+        <h1 class="wl-pitch__title" id="wl-general-title">{{waitlist.general.headline}}</h1>
+        <p class="wl-pitch__lede">{{waitlist.general.lede}}</p>
+        <div class="wl-general__benefits">
+          <div>
+            <span class="wl-option__tile" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 256 256" fill="currentColor"><path d="M224,71.1a8,8,0,0,1-10.78-3.42,94.13,94.13,0,0,0-33.46-36.91,8,8,0,1,1,8.54-13.54,111.46,111.46,0,0,1,39.12,43.09A8,8,0,0,1,224,71.1ZM35.71,72a8,8,0,0,0,7.1-4.32A94.13,94.13,0,0,1,76.27,30.77a8,8,0,1,0-8.54-13.54A111.46,111.46,0,0,0,28.61,60.32,8,8,0,0,0,35.71,72Zm186.1,103.94A16,16,0,0,1,208,200H167.2a40,40,0,0,1-78.4,0H48a16,16,0,0,1-13.79-24.06C43.22,160.39,48,138.28,48,112a80,80,0,0,1,160,0C208,138.27,212.78,160.38,221.81,175.94ZM150.62,200H105.38a24,24,0,0,0,45.24,0ZM208,184c-10.64-18.27-16-42.49-16-72a64,64,0,0,0-128,0c0,29.52-5.38,53.74-16,72Z" /></svg>
+            </span>
+            <div>
+              <strong>{{waitlist.general.benefits.first.title}}</strong>
+              <p>{{waitlist.general.benefits.first.body}}</p>
+            </div>
+          </div>
+          <div>
+            <span class="wl-option__tile" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 256 256" fill="currentColor"><path d="M232,104a8,8,0,0,0,8-8V64a16,16,0,0,0-16-16H32A16,16,0,0,0,16,64V96a8,8,0,0,0,8,8,24,24,0,0,1,0,48,8,8,0,0,0-8,8v32a16,16,0,0,0,16,16H224a16,16,0,0,0,16-16V160a8,8,0,0,0-8-8,24,24,0,0,1,0-48ZM32,167.2a40,40,0,0,0,0-78.4V64H88V192H32Zm192,0V192H104V64H224V88.8a40,40,0,0,0,0,78.4Z" /></svg>
+            </span>
+            <div>
+              <strong>{{waitlist.general.benefits.invites.title}}</strong>
+              <p>{{waitlist.general.benefits.invites.body}}</p>
+            </div>
+          </div>
+          <div>
+            <span class="wl-option__tile" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 256 256" fill="currentColor"><path d="M232.07,186.76a80,80,0,0,0-62.5-114.17A80,80,0,1,0,23.93,138.76l-7.27,24.71a16,16,0,0,0,19.87,19.87l24.71-7.27a80.39,80.39,0,0,0,25.18,7.35,80,80,0,0,0,108.34,40.65l24.71,7.27a16,16,0,0,0,19.87-19.86ZM62,159.5a8.28,8.28,0,0,0-2.26.32L32,168l8.17-27.76a8,8,0,0,0-.63-6,64,64,0,1,1,26.26,26.26A8,8,0,0,0,62,159.5Zm153.79,28.73L224,216l-27.76-8.17a8,8,0,0,0-6,.63,64.05,64.05,0,0,1-85.87-24.88A79.93,79.93,0,0,0,174.7,89.71a64,64,0,0,1,41.75,92.48A8,8,0,0,0,215.82,188.23Z" /></svg>
+            </span>
+            <div>
+              <strong>{{waitlist.general.benefits.shape.title}}</strong>
+              <p>{{waitlist.general.benefits.shape.body}}</p>
+            </div>
+          </div>
+        </div>
+      </aside>
+
       <div class="wl-main__copy">
         <div class="wl-pitch" data-pitch>
-          <p class="wl-general__eyebrow">{{waitlist.general.eyebrow}}</p>
-          <h1 class="wl-pitch__title">
-            {{waitlist.general.headline}} <br />{{waitlist.general.headlineEnd}}
-          </h1>
-          <p class="wl-pitch__lede">{{waitlist.general.lede}}</p>
           <form class="wl-form wl-form--stack" data-form novalidate>
             <fieldset class="wl-interests" data-interests aria-describedby="wl-interests-error" aria-errormessage="wl-interests-error">
               <legend class="wl-interests__legend">
@@ -234,50 +264,6 @@
         </section>
       </div>
 
-      <aside class="wl-general__benefits" aria-label="{{waitlist.general.eyebrow}}">
-        <div>
-          <span class="wl-option__tile">
-            <svg width="22" height="22" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M224,71.1a8,8,0,0,1-10.78-3.42,94.13,94.13,0,0,0-33.46-36.91,8,8,0,1,1,8.54-13.54,111.46,111.46,0,0,1,39.12,43.09A8,8,0,0,1,224,71.1ZM35.71,72a8,8,0,0,0,7.1-4.32A94.13,94.13,0,0,1,76.27,30.77a8,8,0,1,0-8.54-13.54A111.46,111.46,0,0,0,28.61,60.32,8,8,0,0,0,35.71,72Zm186.1,103.94A16,16,0,0,1,208,200H167.2a40,40,0,0,1-78.4,0H48a16,16,0,0,1-13.79-24.06C43.22,160.39,48,138.28,48,112a80,80,0,0,1,160,0C208,138.27,212.78,160.38,221.81,175.94ZM150.62,200H105.38a24,24,0,0,0,45.24,0ZM208,184c-10.64-18.27-16-42.49-16-72a64,64,0,0,0-128,0c0,29.52-5.38,53.74-16,72Z" /></svg>
-          </span>
-          <div>
-            <strong>{{waitlist.general.benefits.first.title}}</strong>
-            <p>{{waitlist.general.benefits.first.body}}</p>
-          </div>
-        </div>
-        <div>
-          <span class="wl-option__tile">
-            <svg width="22" height="22" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M232,104a8,8,0,0,0,8-8V64a16,16,0,0,0-16-16H32A16,16,0,0,0,16,64V96a8,8,0,0,0,8,8,24,24,0,0,1,0,48,8,8,0,0,0-8,8v32a16,16,0,0,0,16,16H224a16,16,0,0,0,16-16V160a8,8,0,0,0-8-8,24,24,0,0,1,0-48ZM32,167.2a40,40,0,0,0,0-78.4V64H88V192H32Zm192,0V192H104V64H224V88.8a40,40,0,0,0,0,78.4Z" /></svg>
-          </span>
-          <div>
-            <strong>{{waitlist.general.benefits.invites.title}}</strong>
-            <p>{{waitlist.general.benefits.invites.body}}</p>
-          </div>
-        </div>
-        <div>
-          <span class="wl-option__tile">
-            <svg width="22" height="22" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M232.07,186.76a80,80,0,0,0-62.5-114.17A80,80,0,1,0,23.93,138.76l-7.27,24.71a16,16,0,0,0,19.87,19.87l24.71-7.27a80.39,80.39,0,0,0,25.18,7.35,80,80,0,0,0,108.34,40.65l24.71,7.27a16,16,0,0,0,19.87-19.86ZM62,159.5a8.28,8.28,0,0,0-2.26.32L32,168l8.17-27.76a8,8,0,0,0-.63-6,64,64,0,1,1,26.26,26.26A8,8,0,0,0,62,159.5Zm153.79,28.73L224,216l-27.76-8.17a8,8,0,0,0-6,.63,64.05,64.05,0,0,1-85.87-24.88A79.93,79.93,0,0,0,174.7,89.71a64,64,0,0,1,41.75,92.48A8,8,0,0,0,215.82,188.23Z" /></svg>
-          </span>
-          <div>
-            <strong>{{waitlist.general.benefits.shape.title}}</strong>
-            <p>{{waitlist.general.benefits.shape.body}}</p>
-          </div>
-        </div>
-      </aside>
-
-      <div class="wl-visual wl-visual--app" aria-hidden="true">
-        <div class="wl-visual__glow"></div>
-        <div class="wl-phone">
-          <img src="/home/app-screen.webp" alt="" aria-hidden="true" width="804" height="1750" />
-        </div>
-        <img
-          class="wl-art wl-art--icon"
-          src="/home/app-icon-float.webp"
-          alt=""
-          aria-hidden="true"
-          width="420"
-          height="444"
-        />
-      </div>
     </main>
 
     <footer class="wl-foot">
