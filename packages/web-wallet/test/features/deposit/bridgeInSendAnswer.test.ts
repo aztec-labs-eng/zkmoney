@@ -5,13 +5,19 @@
  * once.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { Hex } from "viem"
-import { SENT_EXPIRY_GRACE_MS, type Runtime } from "@obsidion/front-core"
+import { encodeFunctionData, erc20Abi, getAddress, type Hex } from "viem"
+import { SENT_EXPIRY_GRACE_MS, type BridgeInQuoteRequest, type Runtime } from "@obsidion/front-core"
+import { ALLOWANCE_POLL_MS } from "@obsidion/wallet-features/flows/deposit/bridgeInFlow"
 import { fakeChain } from "../../../../front-core/test/engine/fakeOriginChain"
 import {
+  ACCOUNT,
+  APPROVE,
+  BASE_USDC,
   bridgeInTracking,
   bridgeInWorld,
   DEPOSIT,
+  FRESH,
+  SPOKE_POOL,
   NONCE,
   priced,
   request,
@@ -20,6 +26,7 @@ import {
 } from "../../support/bridgeIn"
 
 const REFUSAL = { code: 4001, message: "User rejected the request." }
+const OTHER = `0x${"03".repeat(32)}` as Hex
 const runtimes: Runtime[] = []
 let fakes: BridgeInFakes
 
@@ -42,10 +49,10 @@ function walletAnswer() {
 }
 
 /** A sheet whose bridge call waits on the wallet, over an origin chain the tracker reads. */
-async function signing() {
+async function signing(opts: Parameters<typeof bridgeInWorld>[1] = {}) {
   const chain = fakeChain()
   chain.history(NONCE)
-  const w = bridgeInWorld(() => fakes)
+  const w = bridgeInWorld(() => fakes, opts)
   const wake = bridgeInTracking(runtimes, w.store, chain.origin)
   const sending = reviewAndSend(w, request({ inputAmount: 20_000_000n }))
   await vi.waitFor(async () => expect((await w.saved())?.status).toBe("signing"))
@@ -65,6 +72,7 @@ describe("a bridge call whose wallet gives no hash", () => {
     await sending
     const saved = (await w.saved())!
     expect(saved).toMatchObject({ status: "pending", originTxHash: DEPOSIT, nonce: NONCE })
+    expect(saved.replacedHashes).toBeUndefined()
     expect(w.flow.state.get()).toMatchObject({ step: "status", sending: false, sent: saved.id })
     expect(w.onSent).toHaveBeenCalledExactlyOnceWith(DEPOSIT)
     expect(w.bridgeIns.markSent).toHaveBeenCalledExactlyOnceWith(saved.id, DEPOSIT)
@@ -73,6 +81,7 @@ describe("a bridge call whose wallet gives no hash", () => {
 
   it.each([
     ["returns the hash", (a: ReturnType<typeof walletAnswer>) => a.settle(DEPOSIT)],
+    ["returns another hash", (a: ReturnType<typeof walletAnswer>) => a.settle(OTHER)],
     ["refuses", (a: ReturnType<typeof walletAnswer>) => a.refuse(REFUSAL)],
   ])("keeps the tracker's hash when the wallet then %s", async (_, late) => {
     const answer = walletAnswer()
@@ -82,9 +91,11 @@ describe("a bridge call whose wallet gives no hash", () => {
     await sending
     late(answer)
     await new Promise((settled) => setTimeout(settled))
-    expect(await w.saved()).toMatchObject({ status: "pending", originTxHash: DEPOSIT })
+    const saved = (await w.saved())!
+    expect(saved).toMatchObject({ status: "pending", originTxHash: DEPOSIT })
+    expect(saved.replacedHashes).toBeUndefined()
     expect(w.flow.state.get()).toMatchObject({ step: "status" })
-    expect(w.onSent).toHaveBeenCalledOnce()
+    expect(w.onSent).toHaveBeenCalledExactlyOnceWith(DEPOSIT)
     expect(w.bridgeIns.markSent).toHaveBeenCalledOnce()
     expect(w.report).not.toHaveBeenCalled()
   })
@@ -134,5 +145,128 @@ describe("a bridge call whose wallet gives no hash", () => {
     expect(w.onSent).not.toHaveBeenCalled()
     expect(w.bridgeIns.markSent).not.toHaveBeenCalled()
     expect(w.report).not.toHaveBeenCalled()
+  })
+
+  it("stops watching the saved bridge-ins once the wallet answers", async () => {
+    const answer = walletAnswer()
+    // The hash is never saved, so only the flow's own end can release the watch.
+    const { w } = await signing({ markSent: () => new Promise(() => {}) })
+    expect(w.listening()).toBeGreaterThan(0)
+    answer.settle(DEPOSIT)
+    await vi.waitFor(() => expect(w.flow.state.get().step).toBe("status"))
+    expect(w.listening()).toBe(0)
+  })
+
+  it("waits on, when another bridge-in gains a hash, for its own", async () => {
+    const answer = walletAnswer()
+    const { w, wake, sending } = await signing()
+    const own = (await w.saved())!
+    const other = await w.store.start({
+      originChainId: 8453,
+      depositor: ACCOUNT,
+      recipient: FRESH,
+      symbol: "USDC",
+      inputDecimals: 6,
+      outputSymbol: "USDC",
+      outputDecimals: 6,
+      quote: await priced(request({ inputAmount: 5_000_000n })),
+      nonceHint: 3,
+      // Newer than the sheet's own record, so it lists first.
+      startTime: 5_000,
+    })
+    await w.store.markSent(other.id, OTHER)
+    await wake()
+    expect(w.flow.state.get()).toMatchObject({ sending: true, step: "progress" })
+
+    answer.settle(DEPOSIT)
+    await sending
+    expect(await w.store.get(own.id)).toMatchObject({ originTxHash: DEPOSIT })
+    expect(await w.store.get(other.id)).toMatchObject({ originTxHash: OTHER })
+    expect(w.onSent).toHaveBeenCalledExactlyOnceWith(DEPOSIT)
+  })
+})
+
+describe("an approval whose wallet gives no hash", () => {
+  const GRANT = 20_000_000n
+  /** Across's quote, its approval an ERC-20 `approve` of the spoke pool. */
+  const approving = async (asked: BridgeInQuoteRequest) => {
+    const quote = await priced(asked)
+    const data = encodeFunctionData({
+      abi: erc20Abi,
+      functionName: "approve",
+      args: [SPOKE_POOL, GRANT],
+    })
+    return { ...quote, txs: [{ ...quote.txs[0]!, data }, quote.txs[1]!] }
+  }
+
+  beforeEach(() => {
+    fakes.provider = approving
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+  })
+  afterEach(() => vi.useRealTimers())
+
+  /** Sends a bridge-in whose approval waits on the wallet, and reads the allowance once. */
+  async function approvingSend() {
+    const w = bridgeInWorld(() => fakes)
+    const sending = reviewAndSend(w, request({ inputAmount: 20_000_000n }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(w.readContract).toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: BASE_USDC,
+        functionName: "allowance",
+        args: [ACCOUNT, getAddress(SPOKE_POOL)],
+      }),
+    )
+    return { w, sending }
+  }
+
+  it("goes on to the bridge call once the origin chain shows the allowance", async () => {
+    fakes.approvalAnswer = new Promise<Hex>(() => {})
+    const { w, sending } = await approvingSend()
+    expect(fakes.sent).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(ALLOWANCE_POLL_MS)
+    expect(fakes.sent).toHaveLength(1)
+
+    fakes.allowance = GRANT
+    await vi.advanceTimersByTimeAsync(ALLOWANCE_POLL_MS)
+    await sending
+    expect(fakes.sent).toHaveLength(2)
+    expect(fakes.waited).toEqual([])
+    expect(await w.saved()).toMatchObject({ status: "pending", originTxHash: DEPOSIT })
+    expect(w.flow.state.get()).toMatchObject({ step: "status", sending: false })
+  })
+
+  it("stops, saving nothing, when the wallet refuses the approval", async () => {
+    let refuse!: (e: unknown) => void
+    fakes.approvalAnswer = new Promise<Hex>((_, reject) => (refuse = reject))
+    const { w, sending } = await approvingSend()
+    refuse(REFUSAL)
+    await sending
+    expect(fakes.sent).toHaveLength(1)
+    expect(await w.saved()).toBeUndefined()
+    expect(w.flow.state.get()).toMatchObject({ sending: false, step: "progress" })
+    expect(w.report).not.toHaveBeenCalled()
+  })
+
+  it("takes the wallet's hash and its receipt, and reads the allowance no more", async () => {
+    const { w, sending } = await approvingSend()
+    await sending
+    expect(fakes.waited).toEqual([APPROVE])
+    expect(fakes.sent).toHaveLength(2)
+    const reads = w.readContract.mock.calls.length
+    await vi.advanceTimersByTimeAsync(5 * ALLOWANCE_POLL_MS)
+    expect(w.readContract).toHaveBeenCalledTimes(reads)
+  })
+
+  it("reads the allowance no more once the sheet closes", async () => {
+    fakes.approvalAnswer = new Promise<Hex>(() => {})
+    const { w } = await approvingSend()
+    w.sheet.abort()
+    await vi.advanceTimersByTimeAsync(0)
+    const reads = w.readContract.mock.calls.length
+    fakes.allowance = GRANT
+    await vi.advanceTimersByTimeAsync(5 * ALLOWANCE_POLL_MS)
+    expect(w.readContract).toHaveBeenCalledTimes(reads)
+    expect(fakes.sent).toHaveLength(1)
   })
 })

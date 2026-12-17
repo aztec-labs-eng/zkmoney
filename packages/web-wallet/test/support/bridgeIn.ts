@@ -96,6 +96,10 @@ export interface BridgeInFakes {
   waited: string[]
   /** What the wallet answers for the bridge call in place of its hash, when set. */
   answer?: Promise<Hex>
+  /** What the wallet answers for the first approval in place of its hash, when set. */
+  approvalAnswer?: Promise<Hex>
+  /** The depositor's allowance the origin chain shows; none when unset. */
+  allowance?: bigint
 }
 
 export function bridgeInWorld(
@@ -104,7 +108,19 @@ export function bridgeInWorld(
 ) {
   const db = openDatabase(memoryBackend())
   const store = createBridgeIns({ db })
-  const bridgeIns = { ...store, markSent: vi.fn(markSent ?? store.markSent) }
+  let listening = 0
+  const list: BridgeIns["list"] = {
+    get: () => store.list.get(),
+    subscribe(listener) {
+      listening++
+      const off = store.list.subscribe(listener)
+      return () => {
+        listening--
+        off()
+      }
+    },
+  }
+  const bridgeIns = { ...store, list, markSent: vi.fn(markSent ?? store.markSent) }
   const contacts = createContacts({ db, now: () => 1 })
   const view = memoryStore<L1WalletView>({
     account: ACCOUNT,
@@ -126,13 +142,18 @@ export function bridgeInWorld(
     chain: { id: 8453 } as never,
     walletClient: {
       sendTransaction: async (tx: { to: string; data: string }) => {
-        const { sent, answer } = fakes()
+        const { sent, answer, approvalAnswer } = fakes()
         sent.push(tx)
+        if (sent.length === 1 && approvalAnswer) return approvalAnswer
         if (sent.length > 1 && answer) return answer
         return sent.length === 1 ? APPROVE : DEPOSIT
       },
     } as never,
   }))
+  const readContract = vi.fn(
+    async (_: { address: Address; functionName: string; args: unknown[] }) =>
+      fakes().allowance ?? 0n,
+  )
   const flow = openBridgeInFlow(
     {
       l1Wallet: { view: view.readonly, clients },
@@ -145,6 +166,7 @@ export function bridgeInWorld(
           return { status: fakes().approval }
         }) as never,
         getTransactionCount: (async () => NONCE) as never,
+        readContract: readContract as never,
       }),
       bridgeIns,
       contacts,
@@ -158,7 +180,12 @@ export function bridgeInWorld(
   const sheet = new AbortController()
   flow.start(sheet.signal)
   const saved = async () => (await store.all())[0]
-  return { flow, store, bridgeIns, contacts, view, report, onSent, track, saved, clients, sheet }
+  return {
+    ...{ flow, store, bridgeIns, contacts, view, report, onSent, track, saved, clients, sheet },
+    readContract,
+    /** How many reads of the saved bridge-ins are still subscribed. */
+    listening: () => listening,
+  }
 }
 
 export type BridgeInWorld = ReturnType<typeof bridgeInWorld>

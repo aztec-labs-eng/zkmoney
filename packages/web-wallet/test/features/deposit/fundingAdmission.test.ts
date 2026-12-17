@@ -224,6 +224,7 @@ async function sendFromBridge(ask: Ask) {
       reader: () => ({
         waitForTransactionReceipt: (async () => ({ status: "success" })) as never,
         getTransactionCount: (async () => 7) as never,
+        readContract: (async () => 0n) as never,
       }),
       depositFee: async () => ask.freshFee,
       bridgeIns,

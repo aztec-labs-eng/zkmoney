@@ -2,7 +2,14 @@
  * The bridge-in sheet's flow: quotes for what is typed, the review, and the send that signs the
  * provider's approvals and then its bridge call on the origin chain.
  */
-import { isAddressEqual, type Address, type Hex, type PublicClient } from "viem"
+import {
+  decodeFunctionData,
+  erc20Abi,
+  isAddressEqual,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 import {
   memoryStore,
@@ -21,6 +28,7 @@ import {
   type WalletPlatform,
   until,
 } from "@obsidion/front-core/headless"
+import { pause } from "../migration/freezeWatch"
 import { bridgeCharged, isUnreachable } from "./bridgeChains"
 import { isFundingRefusal, runFundingPreflight, UNKNOWN_CAPACITY } from "./fundingPreflight"
 import {
@@ -36,8 +44,14 @@ import {
 /** How far the send's fresh quote may be worse than the review before the review shows it. */
 export const REPRICE_PERCENT = 1n
 
+/** How often the origin chain's allowance is read while the wallet holds an approval's hash. */
+export const ALLOWANCE_POLL_MS = 4_000
+
 /** The origin chain's reads a send waits on. */
-export type OriginReader = Pick<PublicClient, "waitForTransactionReceipt" | "getTransactionCount">
+export type OriginReader = Pick<
+  PublicClient,
+  "waitForTransactionReceipt" | "getTransactionCount" | "readContract"
+>
 
 export interface BridgeInDeps {
   l1Wallet: Pick<L1Wallet, "view" | "clients">
@@ -117,6 +131,47 @@ export interface BridgeInFlow {
 
 /** What ends the wait for the bridge call: the wallet's hash, the chain's, or a dropped record. */
 type SendAnswer = { from: "wallet" | "chain"; hash: Hex } | { from: "dropped" }
+
+/** The spender and amount an ERC-20 `approve` call grants; undefined for any other call. */
+function grantOf(data: Hex): { spender: Address; amount: bigint } | undefined {
+  try {
+    const { functionName, args } = decodeFunctionData({ abi: erc20Abi, data })
+    if (functionName !== "approve" || args[1] === 0n) return undefined
+    return { spender: args[0], amount: args[1] }
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * True once `owner`'s allowance of `token` for the grant's spender reaches its amount on the
+ * origin chain, read every `ALLOWANCE_POLL_MS`; false once `signal` aborts. A failed read is read
+ * again on the next poll.
+ */
+async function allowanceReached(
+  reader: OriginReader,
+  token: Address,
+  owner: Address,
+  grant: { spender: Address; amount: bigint },
+  signal: AbortSignal,
+): Promise<boolean> {
+  while (!signal.aborted) {
+    const allowance = await bestEffort(
+      "unknown",
+      reader.readContract({
+        address: token,
+        abi: erc20Abi,
+        functionName: "allowance",
+        args: [owner, grant.spender],
+      }),
+    )
+    if (allowance !== undefined && allowance >= grant.amount) return !signal.aborted
+    await pause(ALLOWANCE_POLL_MS, signal).catch((e) => {
+      if (!signal.aborted) throw e
+    })
+  }
+  return false
+}
 
 const originOf = (r: BridgeInQuoteRequest) => `${r.originChainId}:${r.inputToken}`
 
@@ -256,18 +311,38 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
         let call = fresh.txs.at(-1)
         if (!call) return
         const approvals = fresh.txs.slice(0, -1)
-        // Approvals move nothing: each one lands before the next.
+        // Approvals move nothing: each one lands before the next. A wallet that broadcasts one and
+        // never answers is passed by the allowance it granted showing on the origin chain.
         for (const tx of approvals) {
-          const hash = await walletClient.sendTransaction({
+          const signed = walletClient.sendTransaction({
             account,
             chain,
             to: tx.to,
             data: tx.data,
             value: tx.value,
           })
-          const receipt = await reader.waitForTransactionReceipt({ hash })
-          if (receipt.status !== "success")
-            throw new WalletError("tx.failed", `Approval ${hash} reverted`)
+          const landed = signed.then(async (hash) => {
+            const receipt = await reader.waitForTransactionReceipt({ hash })
+            if (receipt.status !== "success")
+              throw new WalletError("tx.failed", `Approval ${hash} reverted`)
+            return "wallet" as const
+          })
+          const grant = grantOf(tx.data)
+          const answered = new AbortController()
+          const granted = grant
+            ? allowanceReached(
+                reader,
+                tx.to,
+                account,
+                grant,
+                AbortSignal.any([answered.signal, ended]),
+              )
+            : Promise.resolve(false)
+          const first = await Promise.race([
+            landed,
+            granted.then((reached) => (reached ? ("chain" as const) : landed)),
+          ]).finally(() => answered.abort())
+          if (first === "chain") void bestEffort("unknown", landed)
         }
         // The bridge call reverts about a minute after its quote: the approvals' time is not spent
         // from it. Its own approvals are ignored, as the ones just granted cover it.
