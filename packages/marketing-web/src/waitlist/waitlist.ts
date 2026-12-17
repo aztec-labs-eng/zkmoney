@@ -46,8 +46,9 @@ export function mountWaitlist({ root, submit, recall, remember }: WaitlistOption
           const follow = option.querySelector<HTMLElement>("[data-follow]")!
           const radio = follow.querySelector<HTMLInputElement>('input[type="radio"]')
           const select = follow.querySelector<HTMLSelectElement>("select")
+          const textarea = follow.querySelector<HTMLTextAreaElement>("textarea")
           const error = follow.querySelector<HTMLElement>("[data-error]")
-          return { value, box, follow, radio, select, error }
+          return { value, box, follow, radio, select, textarea, error }
         },
       )
     : []
@@ -101,6 +102,7 @@ export function mountWaitlist({ root, submit, recall, remember }: WaitlistOption
       if (!on) {
         if (item.radio) item.radio.checked = false
         if (item.select) item.select.value = ""
+        if (item.textarea) item.textarea.value = ""
         if (item.error) item.error.textContent = ""
       }
     }
@@ -198,7 +200,8 @@ export function mountWaitlist({ root, submit, recall, remember }: WaitlistOption
             if (!item.box.checked) return []
             const value =
               item.select?.value ||
-              item.follow.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.value
+              item.follow.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.value ||
+              item.textarea?.value.trim()
             return value ? [[item.value, value]] : []
           }),
         )

@@ -39,7 +39,7 @@ export default {
     interests: {
       app: "Mobile app",
       card: "zk.money Card",
-      beta: "New features",
+      beta: "Beta program",
     },
     benefits: {
       first: {
@@ -64,14 +64,11 @@ export default {
       phone: "Which phone do you use?",
       region: "Your region",
       regionHint: "Invites open region by region",
-      crypto: "How do you use crypto today?",
+      feature: "What feature do you want us to build?",
+      featureHint: "Optional",
+      featurePlaceholder: "Tell us in a few words",
       pick: "Pick an answer",
       phones: { iphone: "iPhone", android: "Android" },
-      cryptoOptions: {
-        wallet: "A crypto wallet",
-        app: "An app like Coinbase",
-        new: "I’m new to crypto",
-      },
     },
     nowBody: "Start on the web today. Nothing to download.",
     laterTitle: "When you’re in",

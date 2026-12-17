@@ -1220,7 +1220,7 @@
 }
 
 .wl[data-waitlist="general"] .wl-pitch__lede {
-  max-width: 520px;
+  max-width: 480px;
   color: var(--muted);
   font-size: 17px;
   line-height: 27px;
@@ -1282,6 +1282,7 @@
 }
 
 .wl[data-waitlist="general"] .wl-form {
+  gap: 20px;
   padding-top: 0;
 }
 
@@ -1299,30 +1300,32 @@
 }
 
 .wl[data-waitlist="general"] .wl-options {
-  gap: 10px;
+  gap: 12px;
 }
 
 .wl[data-waitlist="general"] .wl-option {
   border-color: var(--line);
-  border-radius: 14px;
+  border-radius: 16px;
   background: var(--paper);
 }
 
 .wl[data-waitlist="general"] .wl-option.is-on {
   border-color: #a7a9c8;
+  box-shadow: 0 8px 24px -20px rgb(29 30 33 / 0.35);
 }
 
 .wl[data-waitlist="general"] .wl-option__row {
-  gap: 14px;
-  padding: 14px;
+  min-height: 76px;
+  gap: 16px;
+  padding: 16px;
 }
 
 .wl[data-waitlist="general"] .wl-option__tile {
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  background: #efeef5;
-  color: #575b69;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--muted);
 }
 
 .wl[data-waitlist="general"] .wl-option__text strong {
@@ -1361,18 +1364,29 @@
 }
 
 .wl[data-waitlist="general"] .wl-email-label {
+  margin-bottom: 8px;
   color: var(--ink);
   font-size: 15px;
   font-weight: 600;
+  line-height: 22px;
 }
 
 .wl[data-waitlist="general"] .wl-input {
-  height: 52px;
+  height: 54px;
+  padding-inline: 18px;
   border-color: #c8c9d1;
   border-radius: 12px;
   background: var(--paper);
   color: var(--ink);
   font-size: 16px;
+}
+
+.wl[data-waitlist="general"] .wl-input--area {
+  height: auto;
+  min-height: 104px;
+  padding-block: 14px;
+  line-height: 22px;
+  resize: vertical;
 }
 
 .wl[data-waitlist="general"] .wl-input::placeholder {
@@ -1394,12 +1408,13 @@
 }
 
 .wl[data-waitlist="general"] .wl-form__submit {
-  min-height: 52px;
+  min-height: 56px;
+  margin-top: 2px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--accent-gradient);
   color: #ffffff;
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 600;
 }
 
@@ -1527,7 +1542,7 @@
   }
 
   .wl[data-waitlist="general"] .wl-pitch__lede {
-    max-width: 520px;
+    max-width: 480px;
     font-size: 18px;
     line-height: 29px;
   }
@@ -1537,8 +1552,7 @@
   }
 }
 
-/* V1 reference measurements: a centered 1200px composition, a 520px pitch and a 560px form card.
-   The selected option cards and their tiles carry the purple accent, as in the reference. */
+/* The form is the page's main action. Give it the wider desktop track and keep the copy compact. */
 .wl[data-waitlist="general"] .wl-main {
   max-width: 1200px;
   margin-inline: auto;
@@ -1555,8 +1569,8 @@
   width: 48px;
   height: 48px;
   border-radius: 12px;
-  background: var(--accent-gradient);
-  color: #ffffff;
+  background: var(--surface);
+  color: var(--muted);
 }
 
 .wl[data-waitlist="general"] .wl-interests__hint {
@@ -1597,8 +1611,12 @@
   background: var(--accent-gradient);
 }
 
-.wl[data-waitlist="general"] .wl-fine-print {
-  margin-top: 14px;
+.wl[data-waitlist="general"] .wl-page-foot {
+  padding: 0 var(--gutter) 32px;
+}
+
+.wl[data-waitlist="general"] .wl-page-foot .wl-fine-print {
+  margin: 0 auto;
   color: var(--muted);
   font-size: 13px;
   line-height: 20px;
@@ -1612,12 +1630,17 @@
 
 @media (min-width: 900px) {
   .wl[data-waitlist="general"] .wl-main {
-    grid-template-columns: minmax(0, 1fr) minmax(460px, 460px);
-    column-gap: clamp(48px, 6vw, 80px);
+    grid-template-columns: minmax(0, 1fr) minmax(540px, 570px);
+    column-gap: 48px;
   }
 
   .wl[data-waitlist="general"] .wl-pitch[data-pitch] {
-    padding: 30px;
+    padding: 32px;
+  }
+
+  .wl[data-waitlist="general"] .wl-pitch__title {
+    max-width: 420px;
+    font-size: 52px;
   }
 }
 

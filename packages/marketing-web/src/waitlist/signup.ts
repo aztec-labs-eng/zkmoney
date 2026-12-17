@@ -7,7 +7,7 @@ export type Signup =
       list: "general"
       email: string
       interests: string[]
-      /** Answers to the optional follow-up questions, keyed by interest. */
+      /** Optional follow-up answers, keyed by interest. New features holds free text. */
       answers?: { app?: string; card?: string; beta?: string }
     }
   | { list: "app" | "beta"; email: string }

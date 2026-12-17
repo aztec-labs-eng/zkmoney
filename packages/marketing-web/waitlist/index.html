@@ -75,6 +75,27 @@
       <div class="wl-main__copy">
         <div class="wl-pitch" data-pitch>
           <form class="wl-form wl-form--stack" data-form novalidate>
+            <div>
+              <label class="wl-email-label" for="wl-email">{{waitlist.emailLabel}}</label>
+              <input
+                class="wl-input"
+                id="wl-email"
+                type="email"
+                autocomplete="email"
+                autocapitalize="off"
+                spellcheck="false"
+                placeholder="{{waitlist.emailPlaceholder}}"
+                aria-describedby="wl-email-error"
+                required
+                data-email
+              />
+              <p
+                class="wl-form__error"
+                id="wl-email-error"
+                aria-live="polite"
+                data-error="email"
+              ></p>
+            </div>
             <fieldset class="wl-interests" data-interests aria-describedby="wl-interests-error" aria-errormessage="wl-interests-error">
               <legend class="wl-interests__legend">
                 {{waitlist.general.interestsLabel}}
@@ -158,17 +179,12 @@
                       <svg width="14" height="14" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M232.49,80.49l-128,128a12,12,0,0,1-17,0l-56-56a12,12,0,1,1,17-17L96,183,215.51,63.51a12,12,0,0,1,17,17Z" /></svg>
                     </span>
                   </label>
-                  <div class="wl-follow" data-follow="crypto" inert>
+                  <div class="wl-follow" data-follow="feature" inert>
                     <div><div class="wl-follow__body">
-                      <fieldset class="wl-followup" data-follow-field="crypto">
-                        <legend>{{waitlist.general.follow.crypto}}</legend>
-                        <div class="wl-chips">
-                          <label class="wl-chip"><input type="radio" data-name="crypto" value="wallet" /><span>{{waitlist.general.follow.cryptoOptions.wallet}}</span></label>
-                          <label class="wl-chip"><input type="radio" data-name="crypto" value="app" /><span>{{waitlist.general.follow.cryptoOptions.app}}</span></label>
-                          <label class="wl-chip"><input type="radio" data-name="crypto" value="new" /><span>{{waitlist.general.follow.cryptoOptions.new}}</span></label>
-                        </div>
-                        <p class="wl-form__error" data-error="crypto"></p>
-                      </fieldset>
+                      <div class="wl-followup">
+                        <label for="wl-general-feature">{{waitlist.general.follow.feature}} <em>{{waitlist.general.follow.featureHint}}</em></label>
+                        <textarea class="wl-input wl-input--area" id="wl-general-feature" rows="3" maxlength="280" placeholder="{{waitlist.general.follow.featurePlaceholder}}"></textarea>
+                      </div>
                     </div></div>
                   </div>
                 </div>
@@ -181,37 +197,11 @@
               data-error="interests"
             ></p>
             <div>
-              <label class="wl-email-label" for="wl-email">{{waitlist.emailLabel}}</label>
-              <input
-                class="wl-input"
-                id="wl-email"
-                type="email"
-                autocomplete="email"
-                autocapitalize="off"
-                spellcheck="false"
-                placeholder="{{waitlist.emailPlaceholder}}"
-                aria-describedby="wl-email-error"
-                required
-                data-email
-              />
-              <p
-                class="wl-form__error"
-                id="wl-email-error"
-                aria-live="polite"
-                data-error="email"
-              ></p>
-            </div>
-            <div>
               <button class="btn btn--primary wl-form__submit" type="submit">
                 {{waitlist.general.join}}
               </button>
               <p class="wl-form__error" aria-live="polite" data-error="form"></p>
             </div>
-            <p class="wl-fine-print">
-              {{waitlist.general.finePrint}}
-              <a href="https://docs.zk.money/terms">{{waitlist.terms}}</a> {{waitlist.and}}
-              <a href="https://docs.zk.money/privacy-policy">{{waitlist.privacyPolicy}}</a>.
-            </p>
           </form>
         </div>
 
@@ -270,6 +260,14 @@
       </div>
 
     </main>
+
+    <footer class="wl-page-foot">
+      <p class="wl-fine-print">
+        {{waitlist.general.finePrint}}
+        <a href="https://docs.zk.money/terms">{{waitlist.terms}}</a> {{waitlist.and}}
+        <a href="https://docs.zk.money/privacy-policy">{{waitlist.privacyPolicy}}</a>.
+      </p>
+    </footer>
 
     <script type="module" src="/src/waitlist/main.ts"></script>
   </body>

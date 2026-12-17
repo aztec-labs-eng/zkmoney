@@ -92,7 +92,7 @@ describe.each(PAGES)("the $folder page", ({ list, folder }) => {
   })
 
   it("labels every field and names none, so a submit without JavaScript sends nothing", () => {
-    const controls = Array.from(document.querySelectorAll("input, select"))
+    const controls = Array.from(document.querySelectorAll("input, select, textarea"))
     expect(controls.length).toBeGreaterThanOrEqual(list === "card" ? 2 : 1)
     if (list === "general") {
       const picks = document.querySelectorAll<HTMLInputElement>(
@@ -103,6 +103,8 @@ describe.each(PAGES)("the $folder page", ({ list, folder }) => {
       expect(document.querySelector("form")!.hasAttribute("action")).toBe(false)
       expect(document.querySelector("form")!.method).toBe("get")
       expect(document.querySelector("[data-general-region]")).not.toBeNull()
+      expect(controls[0]).toBe(document.querySelector("[data-email]"))
+      expect(controls.at(-1)).toBe(document.querySelector("#wl-general-feature"))
     }
     for (const control of controls) {
       if (control.id)
@@ -172,7 +174,7 @@ describe("the form", () => {
       region,
       error: (name: string) => field(`[data-error="${name}"]`).textContent,
       joined: () => !field("[data-joined]").hidden && field("[data-pitch]").hidden,
-      type: (control: HTMLInputElement | HTMLSelectElement, value: string) => {
+      type: (control: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement, value: string) => {
         control.value = value
         control.dispatchEvent(new window.Event(control.tagName === "SELECT" ? "change" : "input"))
       },
@@ -185,6 +187,10 @@ describe("the form", () => {
           `[data-interest-option="${interest}"] select`,
         )
         if (select) select.value = "europe-central-asia"
+        const textarea = document.querySelector<HTMLTextAreaElement>(
+          `[data-interest-option="${interest}"] textarea`,
+        )
+        if (textarea) textarea.value = "A private way to split bills"
       },
       send: async () => {
         field<HTMLFormElement>("[data-form]").requestSubmit()
@@ -230,12 +236,52 @@ describe("the form", () => {
     expect(page.document.activeElement).toBe(page.region)
   })
 
+  it("trims the optional feature suggestion and omits it when empty", async () => {
+    const page = mount({ folder: "waitlist" })
+    page.type(page.email, "maria@example.com")
+    const beta = page.document.querySelector<HTMLInputElement>(
+      '[data-interest-option="beta"] input[type="checkbox"]',
+    )!
+    beta.checked = true
+    beta.dispatchEvent(new page.document.defaultView!.Event("change", { bubbles: true }))
+    const feature = page.document.querySelector<HTMLTextAreaElement>("#wl-general-feature")!
+    expect(feature.maxLength).toBe(280)
+    expect(feature.hasAttribute("name")).toBe(false)
+    expect(feature.required).toBe(false)
+    await page.send()
+    expect(page.signups).toEqual([
+      { list: "general", email: "maria@example.com", interests: ["beta"], answers: {} },
+    ])
+
+    const filled = mount({ folder: "waitlist" })
+    filled.type(filled.email, "maria@example.com")
+    const filledBeta = filled.document.querySelector<HTMLInputElement>(
+      '[data-interest-option="beta"] input[type="checkbox"]',
+    )!
+    filledBeta.checked = true
+    filledBeta.dispatchEvent(new filled.document.defaultView!.Event("change", { bubbles: true }))
+    const suggestion = filled.document.querySelector<HTMLTextAreaElement>("#wl-general-feature")!
+    filled.type(suggestion, "  A shared family wallet  ")
+    await filled.send()
+    expect(filled.signups).toEqual([
+      {
+        list: "general",
+        email: "maria@example.com",
+        interests: ["beta"],
+        answers: { beta: "A shared family wallet" },
+      },
+    ])
+  })
+
   it("needs at least one interest on the general list", async () => {
     const page = mount({ folder: "waitlist" })
     page.type(page.email, "maria@example.com")
     await page.send()
     expect(page.joined()).toBe(false)
     expect(page.error("interests")).not.toBe("")
+    expect(page.document.activeElement).toBe(
+      page.document.querySelector('[data-interests] input[type="checkbox"]'),
+    )
     const box = page.document.querySelector<HTMLInputElement>("[data-interests] input")!
     box.checked = true
     box.dispatchEvent(new page.document.defaultView!.Event("change", { bubbles: true }))
@@ -256,7 +302,7 @@ describe("the form", () => {
     ).toHaveLength(2)
   })
 
-  it("asks only the selected interests' follow-up questions", async () => {
+  it("asks only the selected required follow-ups and accepts an empty feature field", async () => {
     const page = mount({ folder: "waitlist" })
     page.type(page.email, "maria@example.com")
     for (const value of ["app", "card", "beta"]) {
@@ -268,12 +314,13 @@ describe("the form", () => {
     }
     await page.send()
     expect(page.joined()).toBe(false)
-    for (const interest of ["app", "card", "beta"]) {
+    for (const interest of ["app", "card"]) {
       const error = page.document.querySelector(
         `[data-interest-option="${interest}"] [data-error]`,
       )?.textContent
       expect(error, interest).not.toBe("")
     }
+    expect(page.document.querySelector('[data-interest-option="beta"] [data-error]')).toBeNull()
 
     page.follow("app")
     const phone = page.document.querySelector<HTMLInputElement>(
@@ -282,14 +329,13 @@ describe("the form", () => {
     phone.checked = true
     phone.dispatchEvent(new page.document.defaultView!.Event("change", { bubbles: true }))
     page.follow("card")
-    page.follow("beta")
     await page.send()
     expect(page.signups).toEqual([
       {
         list: "general",
         email: "maria@example.com",
         interests: ["app", "card", "beta"],
-        answers: { app: "android", card: "europe-central-asia", beta: "wallet" },
+        answers: { app: "android", card: "europe-central-asia" },
       },
     ])
     expect(page.joined()).toBe(true)
