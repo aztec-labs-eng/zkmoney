@@ -331,8 +331,8 @@
     display: none;
   }
 
-  /* The junction sits level with the third connector's end, 190px down the column. Its x follows
-     the balance card: the right edge in Add, the left edge in Send. overview.ts sets both anchors. */
+  /* The junction sits level with the connector's end, 190px down the column. Its x follows the
+     balance card's inner edge: left of the card in Add, right of it in Send. overview.ts sets both. */
   .overview__glow,
   .overview__line {
     top: 190px;
