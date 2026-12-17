@@ -110,6 +110,11 @@
   line-height: 24px;
 }
 
+/* Phones read the short sentence; the wider layout reads the full one. */
+.send__text-short {
+  display: none;
+}
+
 .send--tabs .send__step {
   cursor: pointer;
 }
@@ -774,10 +779,11 @@
     text-align: left;
   }
 
-  /* Keep the three steps readable as one horizontal sequence. Only this row can scroll. */
+  /* Keep the three steps readable as one horizontal sequence. Only this row can scroll: a
+     176px step and a 12px gap leave the next step's edge in view. */
   .send__steps {
     display: grid;
-    grid-template-columns: repeat(3, minmax(150px, 1fr));
+    grid-template-columns: repeat(3, 176px);
     gap: 12px;
     width: calc(100vw - 2 * var(--gutter));
     margin-right: calc(-1 * var(--gutter));
@@ -801,9 +807,10 @@
 
   .send__head {
     align-items: flex-start;
-    gap: 10px;
-    font-size: 18px;
-    line-height: 24px;
+    gap: 8px;
+    font-size: 16px;
+    line-height: 22px;
+    white-space: nowrap;
   }
 
   .send__tile {
@@ -812,14 +819,19 @@
     border-radius: 10px;
   }
 
+  /* Each sentence is short enough to show whole in two lines, so nothing is cut. */
   .send__text {
-    display: -webkit-box;
-    overflow: hidden;
     color: var(--muted);
     font-size: 14px;
     line-height: 20px;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
+  }
+
+  .send__text-long {
+    display: none;
+  }
+
+  .send__text-short {
+    display: inline;
   }
 
   .send__stage {
