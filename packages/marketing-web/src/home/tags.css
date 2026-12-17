@@ -186,8 +186,9 @@
   }
 
   .tags__promises {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 160px));
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
     gap: 16px 8px;
     color: var(--ink);
     font-size: 14px;

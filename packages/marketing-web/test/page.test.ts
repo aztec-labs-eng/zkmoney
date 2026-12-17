@@ -83,7 +83,7 @@ describe("links", () => {
       "Send money without showing your activity.",
       "Request money without exposing your wallet.",
       "Send money without asking for an address.",
-          "Split the bill without chasing anyone.",
+      "Split the bill without chasing anyone.",
       "Earn on savings, take it out any time.",
     ])
     expect(rotator?.querySelectorAll(".hero__rotator-line")).toHaveLength(1)
@@ -93,9 +93,11 @@ describe("links", () => {
     expect(document.querySelector(".hero .hero__promises")).toBeNull()
     const promises = document.querySelector(".tags__copy .tags__promises")
     expect(promises?.previousElementSibling?.classList.contains("tags__lede")).toBe(true)
-    expect(promises?.querySelectorAll("li")).toHaveLength(4)
+    expect(promises?.querySelectorAll("li")).toHaveLength(3)
     expect(promises?.textContent).toContain("No seed phrase")
-    expect(promises?.textContent).toContain("Free payments")
+    expect(promises?.textContent).not.toContain("Free payments")
+    expect(promises?.textContent).toContain("Self-custodial")
+    expect(promises?.textContent).toContain("Open source")
   })
 
   it("sends every create-account and sign-in call to action to its wallet flow", () => {

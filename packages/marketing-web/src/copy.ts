@@ -60,7 +60,6 @@ export const copy = {
     promisesLabel: "At a glance",
     promises: {
       seed: "No seed phrase",
-      free: "Free payments",
       custody: "Self-custodial",
       source: "Open source",
     },
