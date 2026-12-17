@@ -14,8 +14,9 @@ Ethereum shows each withdrawal's amount, token, destination and time, but not th
 4. Choose how much ETH to add for the address's network fees.
 5. Choose a speed and confirm with the passkey.
 
-Using a fresh address is good hygiene to avoid linking withdrawals. Use each new address once. Fresh
-addresses need ETH so its a good idea to send some with the withdrawal.
+<span id="fresh-address"></span>Using a fresh address is good hygiene to avoid linking withdrawals.
+Use each new address once. Fresh addresses need ETH so it's a good idea to send some with the
+withdrawal.
 
 [Predicate](/docs/glossary#predicate) screens every address first. A blocked address stops the
 withdrawal before any funds move.
@@ -43,14 +44,14 @@ Funds leave the Aztec Network as DAI. A withdrawal that swaps to another token, 
 to another network passes through a [swap escrow](/docs/glossary#swap-escrow) on Ethereum. A relayer
 runs the escrow and earns a tip.
 
-If no relayer runs the escrow after the usual wait, **Activity** offers **Run swap manually**. The  
+If no relayer runs the escrow after the usual wait, **Activity** offers **Run swap manually**. The
 user then runs it from an Ethereum wallet, pays the gas and keeps the tip. (Note: this links the
 wallet you use to the withdrawal, only use when necessary.)
 
-## Faster withdrawals
+## <span id="faster-withdrawals"></span>Faster withdrawals
 
 A withdrawal waits for the Aztec Network to prove the block that holds it. **Standard** adds no tip.
-**Fast** adds a prover tip so the block is proven sooner, reducing the time of the withdraw  
+**Fast** adds a prover tip so the block is proven sooner, reducing the time of the withdrawal.
 zk.money offers Fast only when it can guarantee that time can be saved.
 
 ## What it costs

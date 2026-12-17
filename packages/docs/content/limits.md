@@ -15,7 +15,7 @@ You cannot deposit any other token.
 
 A deposit address works on Ethereum only. A token sent to it on any other network does not reach
 zk.money. To deposit from another network, choose **Deposit from another chain** on the Deposit
-screen; see [How to deposit](/docs/deposit#another-network).
+screen; see [How to deposit](/docs/deposit#how-to-deposit).
 
 ## How much you can move
 

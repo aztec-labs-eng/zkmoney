@@ -47,10 +47,11 @@ an address from **Deposit** instead.
 ## Request a payment
 
 A [payment request](/docs/glossary#payment-request) asks for an amount without moving any funds.
-Open **Receive**, enter the amount and an optional note, then send it:
+Open **Receive**, enter the amount and an optional note. Under **Who from?**, choose:
 
-- **To a contact**, as an encrypted message.
-- **To anyone**, as a link or QR code. Anyone with the link sees your tag, the amount and the note.
+- **A contact**, to send it as an encrypted message.
+- **Anyone**, to share it as a link or QR code. Anyone with the link sees your tag, the amount and
+  the note.
 
 To split a bill, select **Split this amount with friends**. Open requests appear in **Activity**,
 where you can remind people or cancel the request.

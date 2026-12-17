@@ -11,7 +11,7 @@ via the application.
   [Get started](/docs/get-started).
 - USDC, USDT or DAI on Ethereum, or on another supported chain.
 
-## How to deposit
+## <span id="how-to-deposit"></span>How to deposit
 
 Do not save or reuse a deposit address. A second payment to the same address reduces privacy.
 
@@ -28,9 +28,8 @@ claiming a tag cannot choose it either.
      the network switch, token approval and transfer. Users can close the sheet while that transfer
      is in flight.
 3. Wait up to a few minutes for an [Oxide relayer](/docs/glossary#oxide-relayer) to move the funds
-
-   into the shared pool and for Ethereum's message to settle on  
-    [the Aztec Network](/docs/glossary#aztec-network).
+   into the shared pool and for Ethereum's message to settle on
+   [the Aztec Network](/docs/glossary#aztec-network).
 
 ## Costs and limits
 
@@ -44,33 +43,20 @@ Anything else sent there may not be recoverable.
 
 ## How it works
 
-1. **Your wallet derives the address**
-
-Nothing is requested from a server, you derive a secret from your passkey, salt and Aztec Address (a
-commitment). The Ethereum Address is the CREATE2 address of the deposit factory for that commitment,
-a separate commitment for recovery, and this deployments token forwarding table.
-[zk.Money](http://zk.Money) calls these deposit addresses SIPAs, (Segregated Incoming Payment
-Address)
-
-2. **The wallet broadcasts it**
-
-The wallet broadcasts this commitment onto the Aztec Network. This delivers a private SIPA event to
-the user, and broadcasts an L1 operation for the relayers to fulfil. Deploy the address is there is
-no code, then sweep to the portal.
-
-3. **The address is Funded**
-
-DAI, USDC or USDT is sent to the address.
-
-4. **A relayer sweeps**
-
-Any Oxide relayer can run the published operation. USDC and USDT are swapped to DAI and the funds
-enter the portal.
-
-5. **Wallet claims the deposit**
-
-The portal sends an L1->L2 mesage. This is the secret commitment. The wallet proves knowledge of the
-ingredients used to make the deposit and claims the funds.
+1. **Your wallet derives the address.** Nothing is requested from a server. You derive a secret from
+   your passkey, a salt and your Aztec address (a commitment). The Ethereum address is the CREATE2
+   address of the deposit factory for that commitment, a separate commitment for recovery, and this
+   deployment's token forwarding table. zk.money calls these deposit addresses SIPAs (Segregated
+   Incoming Payment Addresses).
+2. **The wallet broadcasts it.** The wallet broadcasts this commitment onto the Aztec Network. This
+   delivers a private SIPA event to the user, and broadcasts an L1 operation for the relayers to
+   fulfil: deploy the address if there is no code, then sweep to the portal.
+3. **The address is funded.** DAI, USDC or USDT is sent to the address.
+4. **A relayer sweeps.** Any Oxide relayer can run the published operation. USDC and USDT are
+   swapped to DAI and the funds enter the portal.
+5. **The wallet claims the deposit.** The portal sends an L1->L2 message. This is the secret
+   commitment. The wallet proves knowledge of the ingredients used to make the deposit and claims
+   the funds.
 
 ## Troubleshooting failed deposits
 
