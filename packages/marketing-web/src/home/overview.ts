@@ -138,6 +138,18 @@ function translateOf(el: HTMLElement) {
   return x.endsWith("%") ? (n / 100) * el.offsetWidth : n
 }
 
+/** The x of the connector junction where the network lines meet. */
+function junctionX(flow: HTMLElement, svgs: readonly SVGSVGElement[], links: HTMLElement) {
+  const svg = svgs.find((s) => getComputedStyle(s).display !== "none")
+  const tail = svg?.querySelector<SVGPathElement>("path.overview__tail")
+  const box = svg?.viewBox.baseVal
+  if (!svg || !tail || !box) return undefined
+  const p = tail.getPointAtLength(0)
+  const r = svg.getBoundingClientRect()
+  const flowRect = flow.getBoundingClientRect()
+  return r.left - flowRect.left + p.x * (r.width / box.width) - links.offsetLeft
+}
+
 /** The flow card's headline types between adding and sending while the card mirrors: the network
  * pills and the balance trade sides, the connectors flip, and particles sweep along them. The
  * markup is the resting "Add money from" state, so the section reads complete without the script. */
@@ -145,7 +157,7 @@ import { overview } from "./overview.copy"
 
 export function mountOverview(root: HTMLElement, reduceMotion: boolean) {
   const flow = root.querySelector<HTMLElement>("[data-overview-flow]")
-  if (!flow || reduceMotion || !("IntersectionObserver" in window)) return
+  if (!flow) return
 
   const heading = root.querySelector<HTMLHeadingElement>("#overview-title")
   const links = flow.querySelector<HTMLElement>(".overview__links")
@@ -155,6 +167,14 @@ export function mountOverview(root: HTMLElement, reduceMotion: boolean) {
   const networks = Array.from(flow.querySelectorAll<HTMLElement>(".overview__network"))
   const svgs = Array.from(flow.querySelectorAll<SVGSVGElement>("svg.overview__lines"))
   if (!links || !balance || networks.length === 0 || svgs.length === 0) return
+  if (reduceMotion || !("IntersectionObserver" in window)) {
+    const seam = junctionX(flow, svgs, links)
+    if (seam !== undefined) {
+      line?.style.setProperty("--seam-add", `${seam}px`)
+      glow?.style.setProperty("--seam-add", `${seam}px`)
+    }
+    return
+  }
 
   // The second headline line stays as written; only the first line types.
   let verb: HTMLSpanElement | null = null
@@ -214,9 +234,8 @@ export function mountOverview(root: HTMLElement, reduceMotion: boolean) {
   })
   svgs.forEach((svg) => svg.classList.add("overview__flow-svg"))
 
-  // Mirror the cards around the flow's center. The seam sits on the balance card's inner edge,
-  // between the card and the connector lines: left of the right-hand card in Add, right of the
-  // left-hand card in Send. The lines always run through the seam into the card.
+  // Mirror the cards around the flow's center. The seam sits on the connector junction: right of
+  // the left-hand card in Add, left of the right-hand card in Send, with the card clear of it.
   let centerX = flow.clientWidth / 2
   const measure = () => {
     const style = getComputedStyle(flow)
@@ -231,15 +250,12 @@ export function mountOverview(root: HTMLElement, reduceMotion: boolean) {
     const linksLeft = links.getBoundingClientRect().left - flow.getBoundingClientRect().left
     for (const svg of svgs) svg.style.transformOrigin = `${centerX - linksLeft}px 50%`
     if (line && glow) {
-      const balanceLeft = offsetWithin(balance, flow)
-      const balanceRight = balanceLeft + balance.offsetWidth
-      const flowRect = flow.getBoundingClientRect()
-      const balanceOffset = balance.getBoundingClientRect().left - flowRect.left
-      const mirroredLeft = 2 * centerX - balanceOffset - balance.offsetWidth
-      line.style.setProperty("--seam-add", `${balanceLeft - links.offsetLeft}px`)
-      line.style.setProperty("--seam-send", `${mirroredLeft + balance.offsetWidth - links.offsetLeft}px`)
-      glow.style.setProperty("--seam-add", `${balanceLeft - links.offsetLeft}px`)
-      glow.style.setProperty("--seam-send", `${mirroredLeft + balance.offsetWidth - links.offsetLeft}px`)
+      const seamAdd = junctionX(flow, svgs, links) ?? offsetWithin(balance, flow) - links.offsetLeft
+      const seamSend = 2 * centerX - seamAdd - 2 * links.offsetLeft
+      line.style.setProperty("--seam-add", `${seamAdd}px`)
+      line.style.setProperty("--seam-send", `${seamSend}px`)
+      glow.style.setProperty("--seam-add", `${seamAdd}px`)
+      glow.style.setProperty("--seam-send", `${seamSend}px`)
     }
   }
 

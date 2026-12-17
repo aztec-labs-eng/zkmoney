@@ -331,8 +331,8 @@
     display: none;
   }
 
-  /* The junction sits level with the connector's end, 190px down the column. Its x follows the
-     balance card's inner edge: left of the card in Add, right of it in Send. overview.ts sets both. */
+  /* The portal sits on the connector junction, 190px down the column. overview.ts anchors its x
+     to the rendered tail's origin, and to the mirrored origin in Send. */
   .overview__glow,
   .overview__line {
     top: 190px;
