@@ -577,6 +577,12 @@ export function SearchDock<K extends string>({
   )
 }
 
+/**
+ * A spring's rest point, as a share of the energy it starts with: about 1% of its travel left.
+ * Reanimated's default tail runs a second longer, and the field keeps its old query until it ends.
+ */
+const SPRING_REST = 1e-4
+
 /** Animates a shared value to `to` on `by`, at once when the phone asks for less motion. */
 function drive(
   to: number,
@@ -585,7 +591,7 @@ function drive(
   done?: (finished?: boolean) => void,
 ): number {
   if (reduce) return withTiming(to, { duration: 0 }, done)
-  if ("spring" in by) return withSpring(to, by.spring, done)
+  if ("spring" in by) return withSpring(to, { ...by.spring, energyThreshold: SPRING_REST }, done)
   return withTiming(to, { duration: by.timing, easing: Easing.bezier(...by.easing) }, done)
 }
 
