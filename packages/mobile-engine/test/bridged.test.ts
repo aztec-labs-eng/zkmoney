@@ -36,7 +36,7 @@ const bridgedWith = (over: Partial<BridgedDeps> = {}, records?: OperationRecord[
     decimals: 18,
     book: { upsertL1WalletContact: async () => ({} as never) },
     madeLink: () => undefined,
-    payout: { arrival: async () => undefined, coins: async () => [] },
+    payout: { arrival: async () => undefined, coins: async () => [], etherfi: async () => false },
     ...over,
   })
 
@@ -149,7 +149,7 @@ describe("the payment an earlier page left", () => {
       decimals: 18,
       book: { upsertL1WalletContact: async () => ({} as never) },
       madeLink: () => undefined,
-      payout: { arrival: async () => undefined, coins: async () => [] },
+      payout: { arrival: async () => undefined, coins: async () => [], etherfi: async () => false },
     })
     /** A $25 send to @bob begun at `at`, paying the request `requestId`, then moved by `events`. */
     const pays = async (requestId: string | undefined, at: number, ...events: OperationEvent[]) => {

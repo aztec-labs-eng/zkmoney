@@ -702,3 +702,22 @@ test("Wallet watches again after a return from the background, also through iOS'
   assert.deepEqual(states("active", "inactive", "active"), [false, false])
   assert.deepEqual(states("background", "active", "inactive", "active"), [true, false, false])
 })
+
+test("a bridged withdrawal shows Bridging as pending and keeps its amount whole when it needs recovery", () => {
+  const base = {
+    ...at,
+    direction: "out" as const,
+    amount: "-$30.00",
+    kind: "withdrawal" as const,
+    address: `0x${"ab".repeat(20)}`,
+    network: "Base",
+  }
+  const bridging = rowView({ ...base, state: "pending", pending: true, label: "Bridging" })
+  assert.deepEqual(bridging.status, { label: "Bridging", tone: "pending" })
+  assert.equal(bridging.mark.tone, "pending")
+  const recoverable = rowView({ ...base, state: "failed", label: "Needs recovery" })
+  assert.deepEqual(recoverable.status, { label: "Needs recovery", tone: "failed" })
+  assert.equal(recoverable.struck, false)
+  const failed = rowView({ ...base, state: "failed", label: "Failed" })
+  assert.equal(failed.struck, undefined)
+})

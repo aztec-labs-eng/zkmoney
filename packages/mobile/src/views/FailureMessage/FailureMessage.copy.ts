@@ -1,4 +1,6 @@
+import sendFromWalletCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
 import errors from "@obsidion/wallet-features/errorCatalog.copy"
+import withdrawCopy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
 import type { FailureCopy } from "../../logic/failure/failure"
 
 /**
@@ -71,6 +73,8 @@ export const copy: FailureCopy = {
       body: "Try again in a few minutes.",
       tone: "warn",
     },
+    "bridge.quoteFailed": withdrawCopy.amount.quoteFailed,
+    "withdraw.bridgeRepriced": sendFromWalletCopy.progress.repriced,
     // Proposed copy, pending review: a request to a contact that didn't reach them. No money moves.
     "contact.cannotReceive": {
       title: "This contact can't receive requests yet",

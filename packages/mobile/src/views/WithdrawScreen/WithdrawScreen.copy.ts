@@ -6,8 +6,9 @@ export const copy = {
   paste: "Paste",
   clear: "Clear",
   /** Beyond the design. */
-  invalid: "Enter an Ethereum address",
-  l1Wallet: "Ethereum wallet",
+  invalid: "Enter a wallet address",
+  /** A saved wallet's line, where search lists it. */
+  l1Wallet: "{network} wallet",
   l1Wallets: "Saved wallets",
   private: "Your side stays private",
   firstTime: "First time sending here. Check the address before you send.",
