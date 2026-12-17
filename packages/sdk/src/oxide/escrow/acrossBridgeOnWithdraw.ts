@@ -206,6 +206,8 @@ export interface BridgeOutQuote {
   acrossFee: bigint
   /** Output-token units the recipient receives at the swap floor. */
   minReceived: bigint
+  /** Across input-token units under which Across refuses the deposit. */
+  minDeposit: bigint
   tip: RelayerTipEstimate
 }
 
@@ -280,9 +282,7 @@ export async function quoteAcrossBridgeOnWithdraw(
     ],
   })
   const priced = { ...funding, relayerTip: tip.relayerTip, route: args.route }
-  const { acrossFee, minReceived } = quoteAcrossBridge(
-    priced,
-    await fetchAcrossFees(priced, across),
-  )
-  return { acrossFee, minReceived, tip }
+  const fees = await fetchAcrossFees(priced, across)
+  const { acrossFee, minReceived } = quoteAcrossBridge(priced, fees)
+  return { acrossFee, minReceived, minDeposit: fees.minDeposit, tip }
 }

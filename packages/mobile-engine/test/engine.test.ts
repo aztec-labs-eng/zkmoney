@@ -191,6 +191,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   requestLink: memoryStore(undefined).readonly,
   requestFromContact: () => Promise.resolve(null),
   quoteWithdrawal: () => Promise.resolve({ valid: false }),
+  withdrawNetworks: () => Promise.resolve([]),
   quoteWithdrawalArrival: () => Promise.resolve(null),
   quoteSavingsMove: () => Promise.reject(new Error("no Savings")),
   readScan: (tag) => Promise.resolve({ kind: "searchTag", tag }),
