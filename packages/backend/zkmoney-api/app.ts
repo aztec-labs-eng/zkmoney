@@ -11,7 +11,8 @@
  * SENTRY_DSN set they go to Sentry instead of Postgres, scrubbed and rebuilt here (src/sentry.ts).
  * Postgres stays authoritative for everything else. One read sits beside the ingest: GET
  * /v1/app/minimum-version tells the mobile app the oldest build each platform may still run, from
- * SSM (src/routes/minimumVersion.ts).
+ * SSM (src/routes/minimumVersion.ts). Beside it, /v1/app/push-device stores the APNs token of an iOS
+install that proves with App Attest it runs our signed app, and nothing else (src/routes/pushDevice.ts).
  *
  * Factory + guarded-main shape (mirrors account-service): createApp never calls listen; main()
  * listens only when run directly.
@@ -39,6 +40,7 @@ import { createEventsRouter } from "./src/routes/events.js"
 import { createFeedbackRouter } from "./src/routes/feedback.js"
 import { createMinimumVersionRouter, resolveMinimumVersions } from "./src/routes/minimumVersion.js"
 import { createPaylinkEventsRouter } from "./src/routes/paylinkEvents.js"
+import { createPushDeviceRouter } from "./src/routes/pushDevice.js"
 import { requireStorableText } from "./src/storableText.js"
 
 dotenv.config()
@@ -92,6 +94,15 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
 
   // The mobile app's oldest allowed build per platform, which it reads at launch. Public and ungated.
   app.use("/v1/app/minimum-version", createMinimumVersionRouter(resolveMinimumVersions()))
+  // Public: App Attest, not the metrics key, proves the caller.
+  app.use(
+    "/v1/app/push-device",
+    createPushDeviceRouter(pool, {
+      appId: process.env.PUSH_APP_ID || undefined,
+      acceptDevelopment: process.env.PUSH_ACCEPT_DEVELOPMENT === "true",
+      cap: Number(process.env.PUSH_DEVICE_CAP) || 100_000,
+    }),
+  )
 
   // DB-backed so the compose healthcheck and deploy --wait actually detect a dead Postgres.
   app.get("/health", async (_req, res) => {
