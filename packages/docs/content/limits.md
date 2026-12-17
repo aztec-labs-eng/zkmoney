@@ -11,8 +11,8 @@ are swapped to DAI on the way in.
 You cannot deposit any other token.
 
 A deposit address works on Ethereum only. A token sent to it on any other network does not reach
-zk.money. To deposit from another network, use **Bridge in privately** on the Deposit screen; see
-[Deposit from another network](/docs/deposit#another-network).
+zk.money. To deposit from another network, choose **Deposit from another chain** on the Deposit
+screen; see [How to deposit](/docs/deposit#another-network).
 
 ## How much you can move
 
