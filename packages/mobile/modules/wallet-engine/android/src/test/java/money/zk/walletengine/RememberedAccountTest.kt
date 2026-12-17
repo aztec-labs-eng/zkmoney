@@ -75,16 +75,22 @@ class RememberedAccountTest {
   }
 
   @Test
-  fun `a sign-in keeps each passkey's manager, and one the phone knew`() {
+  fun `a sign-in keeps where each passkey lives, and what the phone knew`() {
+    val signedUp =
+      listOf(RememberedAccount("bob", "b1", passkeys = listOf(RememberedPasskey("b1", manager = "1Password"))))
+    // A reply that says where a passkey lives replaces what the phone knew of it.
     val named =
       """{"ok":true,"value":{"address":"0x1","tag":"bob","passkeys":""" +
-        """[{"credentialId":"b1","manager":"Apple Passwords"},{"credentialId":"b2","backup":true}]}}"""
-    val signedUp = listOf(RememberedAccount("bob", "b1", passkeys = listOf(RememberedPasskey("b1", manager = "1Password"))))
-    // The record names the backup's manager only, so the sign-up passkey keeps the one the phone knew.
+        """[{"credentialId":"b1","manager":"Apple Passwords"},""" +
+        """{"credentialId":"b2","backup":true,"securityKey":true}]}}"""
     assertEquals(
-      listOf(RememberedPasskey("b1", manager = "Apple Passwords"), RememberedPasskey("b2", backup = true)),
+      listOf(
+        RememberedPasskey("b1", manager = "Apple Passwords"),
+        RememberedPasskey("b2", backup = true, securityKey = true),
+      ),
       RememberedAccount.after(named, "b2", signedUp).first().passkeys,
     )
+    // One that names a passkey without saying where it lives keeps what the phone knew of it.
     val unnamed =
       """{"ok":true,"value":{"address":"0x1","tag":"bob","passkeys":""" +
         """[{"credentialId":"b1"},{"credentialId":"b2","backup":true,"manager":""}]}}"""
@@ -114,7 +120,7 @@ class RememberedAccountTest {
       RememberedAccount(
         "cat",
         "c1",
-        passkeys = listOf(RememberedPasskey("c1"), RememberedPasskey("c2", true, "1Password")),
+        passkeys = listOf(RememberedPasskey("c1"), RememberedPasskey("c2", true, "1Password", true)),
       )
     val kept = RememberedAccount.json(listOf(withBackup))
     val passkeys = JSONArray(kept).getJSONObject(0).getJSONArray("passkeys")
@@ -122,6 +128,7 @@ class RememberedAccountTest {
     assertEquals("c2", passkeys.getJSONObject(1).get("credentialId"))
     assertEquals(true, passkeys.getJSONObject(1).get("backup"))
     assertEquals("1Password", passkeys.getJSONObject(1).get("manager"))
+    assertEquals(true, passkeys.getJSONObject(1).get("securityKey"))
     assertEquals(listOf(withBackup), RememberedAccount.parse(kept, null))
     assertEquals(listOf(ada), RememberedAccount.parse("""[{"tag":"ada","credentialId":"a1"},{},1]""", null))
     for (list in listOf("", "{}", "not json")) {

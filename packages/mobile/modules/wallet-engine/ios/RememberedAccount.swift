@@ -2,23 +2,28 @@ import Foundation
 
 /// A passkey of a remembered account, by its id as base64url. `backup` for one the web wallet
 /// added, not the passkey the account signed up with. `manager` names the passkey manager it is
-/// saved in, where the page knew it.
+/// saved in, and `securityKey` marks one made on a security key, where the page knew them.
 struct RememberedPasskey: Codable, Equatable {
   let credentialId: String
   var backup: Bool?
   var manager: String?
+  var securityKey: Bool?
 
-  init(credentialId: String, backup: Bool? = nil, manager: String? = nil) {
+  init(credentialId: String, backup: Bool? = nil, manager: String? = nil, securityKey: Bool? = nil) {
     self.credentialId = credentialId
     self.backup = backup == true ? true : nil
     self.manager = manager?.isEmpty == false ? manager : nil
+    self.securityKey = securityKey == true ? true : nil
   }
 
-  /// This passkey, with the manager `known` names for it when it names none itself.
+  /// This passkey, with what `known` says of where it lives when it says nothing itself.
   func knownFrom(_ known: [RememberedPasskey]) -> RememberedPasskey {
-    guard manager == nil else { return self }
+    guard manager == nil, securityKey == nil,
+      let earlier = known.first(where: { $0.credentialId == credentialId })
+    else { return self }
     var named = self
-    named.manager = known.first { $0.credentialId == credentialId }?.manager
+    named.manager = earlier.manager
+    named.securityKey = earlier.securityKey
     return named
   }
 }
@@ -51,7 +56,7 @@ struct RememberedAccount: Codable, Equatable {
   /// The accounts the phone remembers once the page answered a sign-in or a sign-up by
   /// `credentialId` with `reply`, an `EngineReply`: the account it opened first, as the last
   /// used, with the passkeys the reply names, else the ones the phone knew. A passkey the reply
-  /// names without a manager keeps the one the phone knew for it. A sign-up's account
+  /// names without saying where it lives keeps what the phone knew of it. A sign-up's account
   /// registers its @tag later. A sign-in the page refused leaves `remembered`. An account with no
   /// tag leaves none: the phone never offers an account first that isn't the last that signed in.
   static func after(
@@ -78,7 +83,8 @@ struct RememberedAccount: Codable, Equatable {
         !id.isEmpty
       else { return nil }
       return RememberedPasskey(
-        credentialId: id, backup: fields["backup"] as? Bool, manager: fields["manager"] as? String)
+        credentialId: id, backup: fields["backup"] as? Bool, manager: fields["manager"] as? String,
+        securityKey: fields["securityKey"] as? Bool)
     }
     return named.isEmpty ? nil : named
   }
@@ -123,7 +129,7 @@ struct RememberedAccount: Codable, Equatable {
   }
 
   /// As the app reads them: `[{ tag, credentialId, registering?, passkeys? }]` in JSON, newest
-  /// first, each passkey `{ credentialId, backup?, manager? }`.
+  /// first, each passkey `{ credentialId, backup?, manager?, securityKey? }`.
   static func json(_ accounts: [RememberedAccount]) -> String? {
     (try? JSONEncoder().encode(accounts)).map { String(decoding: $0, as: UTF8.self) }
   }

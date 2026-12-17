@@ -61,7 +61,7 @@ import { bridgedSession } from "./bridged"
 import { openPayments, paylinkUrl } from "./payments"
 import { openQueued } from "./queued"
 import { openAccountSession, type MobilePage } from "./session"
-import { createdPasskey, listedPasskeys, signIn, type SignInChain, type SignedIn } from "./signIn"
+import { byOpening, listedPasskeys, signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
 import { quoteSavingsMove } from "./savingsMove"
 import { exportTransferChecks } from "./transferCheck"
@@ -118,8 +118,8 @@ const TEE_READY_MS = 90_000
 /** The Session's token wraps main's, built already, so only a build that keeps failing waits this long. */
 const TOKEN_READY_MS = 30_000
 
-/** How long past the read of an account's passkeys its record may take to name their managers. */
-const RECORD_GRACE_MS = 500
+/** How long past the account's opening its record may take to say where its passkeys live. */
+const RECORD_GRACE_MS = 1_000
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
@@ -159,18 +159,19 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
   const byTag = (tag: string) =>
     lookupPasskeyByTag(tag, { page: ctx.page, resolveTag: resolveSignInTag })
   /**
-   * The passkeys the account under `tag` names by id on Ethereum, each with the manager the account
-   * record sealed under `msk` names. The two reads run together, and the list waits for the record
-   * only a moment.
+   * The passkeys the account under `tag` names by id on Ethereum, with where the account record
+   * sealed under `msk` says each lives. The two reads run together, and the record has until the
+   * account has `opened` and a moment more.
    */
-  const passkeysOf = async (tag: string, msk: Fr) => {
-    const record = bestEffort("unknown", recordUnder(ctx.page.recoveryLogs, msk))
-    const read = await byTag(tag)
-    const recorded = await bestEffort(
-      "unknown",
-      within(record, "account record", { ms: RECORD_GRACE_MS }),
-    )
-    return listedPasskeys(read, recorded)
+  const passkeysOf = async (tag: string, msk: Fr, opened: Promise<unknown>) => {
+    const stop = new AbortController()
+    const record = bestEffort("unknown", recordUnder(ctx.page.recoveryLogs, msk, stop.signal))
+    try {
+      const read = await byTag(tag)
+      return listedPasskeys(read, await byOpening(record, opened, RECORD_GRACE_MS))
+    } finally {
+      stop.abort()
+    }
   }
 
   /**
@@ -495,13 +496,13 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         ...(found.tag && { tag: found.tag }),
         name: found.name,
         open: (tag) => open(tuple, found, tag, assertion.credentialId),
-        passkeys: (tag) => passkeysOf(tag, found.msk),
+        passkeys: (tag, opened) => passkeysOf(tag, found.msk, opened),
       }
     },
     /** A @tag for a new account, and the grant its claim spends. */
     drawTag: () => drawTag(ctx.page),
     /** The new account a sign-up's passkey makes: its PRF derives the master key, and it holds that one passkey. */
-    async created(creation: PasskeyCreation): Promise<FoundAccount> {
+    async created(creation: PasskeyCreation): Promise<Omit<FoundAccount, "passkeys">> {
       const tuple = await chain.oxideTuple.read()
       const msk = deriveMskFromPrfOutput(creation.prfOutput)
       const pubkeyHex = Buffer.from(creation.created.pubkey).toString("hex")
@@ -517,7 +518,6 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         name: () => undefined,
         open: (tag) =>
           open(tuple, { msk, pubkeyHex, passkeys }, tag, creation.created.credentialId),
-        passkeys: async () => [createdPasskey(creation.created)],
       }
     },
     /** The account a sign-in kept: its key derives it again, and it opens without the chain. */
@@ -538,7 +538,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         tag,
         name: () => undefined,
         open: (named) => open(tuple, { msk, pubkeyHex, passkeys, backup }, named, credentialId),
-        passkeys: (named) => passkeysOf(named, msk),
+        passkeys: (named, opened) => passkeysOf(named, msk, opened),
       }
     },
   }

@@ -54,12 +54,13 @@ const PAGE_STORES: readonly string[] = [
 /**
  * A passkey of a remembered account, by its id (base64url). `backup` for one the web wallet added,
  * not the passkey the account signed up with. `manager` names the passkey manager it is saved in,
- * such as 1Password, where the page knew it.
+ * such as 1Password, and `securityKey` marks one made on a security key, where the page knew them.
  */
 export interface RememberedPasskey {
   credentialId: string
   backup?: true
   manager?: string
+  securityKey?: true
 }
 
 /**
@@ -219,13 +220,15 @@ const SIGN_IN_FAILURES: Record<string, string> = {
 function passkeysFrom(listed: unknown): RememberedPasskey[] {
   if (!Array.isArray(listed)) return []
   return listed.flatMap((item: unknown) => {
-    const { credentialId, backup, manager } = (item ?? {}) as Partial<RememberedPasskey>
+    const { credentialId, backup, manager, securityKey } = (item ??
+      {}) as Partial<RememberedPasskey>
     if (typeof credentialId !== "string" || !credentialId) return []
     return [
       {
         credentialId,
         ...(backup === true && { backup }),
         ...(typeof manager === "string" && manager && { manager }),
+        ...(securityKey === true && { securityKey }),
       },
     ]
   })

@@ -5,8 +5,14 @@ import { credentialIdToMetadata, type OxideL1Reader } from "@obsidion/front-core
 import { providerNameFor } from "@obsidion/passkey-web"
 import type { AccountRecord } from "@obsidion/sdk"
 import type { Address } from "viem"
-import { describe, expect, it } from "vitest"
-import { createdPasskey, listedPasskeys, signIn, type SignInChain } from "../src/app/signIn"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import {
+  byOpening,
+  createdPasskey,
+  listedPasskeys,
+  signIn,
+  type SignInChain,
+} from "../src/app/signIn"
 import {
   ENS_DOMAIN,
   FACTORY,
@@ -332,6 +338,18 @@ describe("listedPasskeys", () => {
     })),
   })
 
+  it("marks a passkey the account record says was made on a security key", async () => {
+    const root = passkey()
+    const key = passkey()
+    const read = await chain(await backedUpAccountOf(root, key)).byTag("ada")
+    const record = recordOf([[root], [key, ZERO_AAGUID]])
+    record.keys[1]!.facts = { aaguid: ZERO_AAGUID, securityKey: true }
+    expect(listedPasskeys(read, record)).toEqual([
+      { credentialId: root.credentialId },
+      { credentialId: key.credentialId, backup: true, securityKey: true },
+    ])
+  })
+
   it("names each passkey's manager where the account record names its AAGUID", async () => {
     const root = passkey()
     const backup = passkey()
@@ -345,6 +363,34 @@ describe("listedPasskeys", () => {
         manager: providerNameFor(ONEPASSWORD_AAGUID),
       },
     ])
+  })
+})
+
+describe("byOpening", () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+  const later = <T>(ms: number, value: T) =>
+    new Promise<T>((done) => setTimeout(() => done(value), ms))
+
+  it("takes a value that comes before the account opens, or within the grace after", async () => {
+    vi.useFakeTimers()
+    const early = byOpening(later(100, "record"), later(500, "opened"), 1_000)
+    const inGrace = byOpening(later(1_200, "record"), later(500, "opened"), 1_000)
+    await vi.advanceTimersByTimeAsync(1_500)
+    expect([await early, await inGrace]).toEqual(["record", "record"])
+  })
+
+  it("gives up once the grace after the opening has passed, also when the opening failed", async () => {
+    vi.useFakeTimers()
+    const opened = later(500, "opened")
+    const failed = later(500, undefined).then(() => Promise.reject(new Error("no account")))
+    const answers = Promise.all([
+      byOpening(later(5_000, "record"), opened, 1_000),
+      byOpening(later(5_000, "record"), failed, 1_000),
+    ])
+    await vi.advanceTimersByTimeAsync(1_500)
+    expect(await answers).toEqual([undefined, undefined])
   })
 })
 

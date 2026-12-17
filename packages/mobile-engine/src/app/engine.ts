@@ -166,8 +166,11 @@ export interface FoundAccount {
   name(typed: string): string | undefined
   /** Registers the account in the PXE, named `tag`. */
   open(tag: string): Promise<OpenedAccount>
-  /** The passkeys the account under `tag` names by id on Ethereum, each with its manager where known. */
-  passkeys(tag: string): Promise<readonly AccountPasskey[]>
+  /**
+   * The passkeys the account under `tag` names by id on Ethereum, with where its record says each
+   * lives once read before the account has `opened` and a moment more.
+   */
+  passkeys(tag: string, opened: Promise<unknown>): Promise<readonly AccountPasskey[]>
 }
 
 /** What the engine needs of the wallet once it has booted. */
@@ -182,7 +185,7 @@ export interface BootedWallet
   /** A @tag account-service draws for a new account. */
   drawTag(): Promise<DrawnTag>
   /** The new account a sign-up's passkey makes. */
-  created(creation: PasskeyCreation): Promise<FoundAccount>
+  created(creation: PasskeyCreation): Promise<Omit<FoundAccount, "passkeys">>
   /** Closes the PXE's store and the wallet's. A second call does nothing. */
   stop(): Promise<void>
 }
@@ -807,8 +810,9 @@ export function createEngine(deps: EngineDeps): Engine {
       step("opening")
       // Read while the account opens, which takes longer, and waited for only a moment after, so
       // the reply still follows the account's state at once.
-      const listed = bestEffort("unknown", found.passkeys(tag))
-      const opened = await found.open(tag)
+      const opening = found.open(tag)
+      const listed = bestEffort("unknown", found.passkeys(tag, opening))
+      const opened = await opening
       const passkeys = await Promise.race([listed, pause(PASSKEYS_WAIT_MS)])
       const signedIn = await publish(opened)
       return { ...signedIn, ...(passkeys && passkeys.length > 0 && { passkeys }) }

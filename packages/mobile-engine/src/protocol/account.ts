@@ -84,6 +84,8 @@ export interface AccountPasskey {
    * model. Absent where no record of the passkey's creation names one.
    */
   manager?: string
+  /** The account's record says the passkey was made on a security key. */
+  securityKey?: true
 }
 
 /** The account a sign-in opened, and its passkeys, so the phone can offer each at the next log-in. */
