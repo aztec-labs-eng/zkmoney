@@ -31,6 +31,8 @@ function fakeNative(last: object | null, reply: string | null | Error, remembere
     method: null as UnlockMethod | null,
     /** How the person answered Face ID, when it didn't open the account. */
     missed: undefined as KeptMiss | undefined,
+    /** The passkeys the phone saw on a security key. */
+    onKey: [] as string[],
   }
   const native: EngineNative = {
     start: () => (calls.push("start"), Promise.resolve(last && JSON.stringify(last))),
@@ -52,6 +54,7 @@ function fakeNative(last: object | null, reply: string | null | Error, remembere
       const accounts = JSON.parse(phone.remembered) as { credentialId: string }[]
       phone.remembered = JSON.stringify(accounts.filter((a) => a.credentialId !== credentialId))
     },
+    securityKeyPasskeys: () => phone.onKey,
     rememberRegistered(tag) {
       const accounts = JSON.parse(phone.remembered) as { tag: string; registering?: true }[]
       phone.remembered = JSON.stringify(
@@ -417,6 +420,14 @@ test("the client takes nothing for a remembered account that is not one", () => 
     ),
     [{ tag: "bob", credentialId: "b" }],
   )
+})
+
+test("the passkeys the phone saw on a security key are read from the phone each time", () => {
+  const { native, phone } = fakeNative(null, null)
+  const client = createEngineClient(native)
+  assert.deepEqual(client.securityKeyPasskeys(), [])
+  phone.onKey = ["a2V5"]
+  assert.deepEqual(client.securityKeyPasskeys(), ["a2V5"])
 })
 
 test("the client reads each remembered account's passkeys, without anything that is not one", () => {
