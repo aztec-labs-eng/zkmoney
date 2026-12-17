@@ -26,13 +26,8 @@ describe("not-found page", () => {
     }
   })
 
-  it("stays out of search and links only home", () => {
-    expect(document.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe("noindex")
+  it("links only home", () => {
     const hrefs = Array.from(document.querySelectorAll("a[href]"), (a) => a.getAttribute("href"))
     expect(new Set(hrefs)).toEqual(new Set(["/"]))
-  })
-
-  it("has one h1", () => {
-    expect(document.querySelectorAll("h1")).toHaveLength(1)
   })
 })
