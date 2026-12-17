@@ -81,7 +81,13 @@ export function SecondKeySheet(props: Props) {
       failure={failed}
       reports={props.reports}
       // A refused backup says why, and the other places are the way on.
-      words={failed.refusal ? undefined : copy.failed}
+      words={
+        failed.refusal
+          ? undefined
+          : failed.passkeyWritten
+          ? `${copy.failed} ${copy.leftover}`
+          : copy.failed
+      }
       onRetry={failed.refusal ? undefined : () => pick(last)}
     />
   )
