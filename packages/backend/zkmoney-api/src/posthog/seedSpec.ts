@@ -3504,6 +3504,20 @@ group by day order by day`,
         }),
       },
       {
+        name: "Waitlist joins from the wallet",
+        description:
+          "Signups that came from a link inside the wallet app (utm_source=wallet), by the screen's campaign. The Investments screen sends investments.",
+        query: trends(
+          [
+            ev("marketing_waitlist_joined", {
+              label: "Joins",
+              filters: [where("source", "wallet")],
+            }),
+          ],
+          { breakdown: ["campaign"] },
+        ),
+      },
+      {
         name: "Film opens",
         description: 'Opens of the "Watch with sound" film dialog.',
         query: trends([ev("marketing_film_opened", { label: "Film opens" })]),

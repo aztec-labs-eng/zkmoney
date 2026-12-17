@@ -385,7 +385,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   call: enumOf("eth_chainId", "ROLLUP_VERSION", "ROLLUP", "INBOX"),
   // marketing_landing_view / marketing_waitlist_joined: the visit's utm_campaign, mapped by
   // marketing-web to one of these closed values; any other tag is `other`, and an untagged visit sends none.
-  campaign: enumOf("waitlist", "mobile-app", "card", "beta", "other"),
+  // `investments` is the wallet's Investments screen, which links to the waitlist.
+  campaign: enumOf("waitlist", "mobile-app", "card", "beta", "investments", "other"),
   // backup_step_failed / backup_cancelled: whether the attempt had taken the user's funding.
   charged: enumOf("nothing", "funding"),
   // marketing_cta_clicked: the link's place on the page and where it leads (marketing-web data-cta).
@@ -862,7 +863,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   since_start_ms: INT,
   // request events (contact|link|pay_page) + the campaign acquisition-channel taxonomy (ULT-775;
   // launch-campaign-web lib/traffic-source/constants.ts is the minting rule) + marketing-web's
-  // landing source, in the wallet's TrafficSource values.
+  // landing source, in the wallet's TrafficSource values, and `wallet` for a visit from a link inside
+  // the wallet app (utm_source=wallet).
   // migration_prompted / migration_started / migration_step_failed: the old deployments' labels,
   // joined with "+" (useMigrationFunnel.ts migrationSource).
   source: enumOf(
@@ -878,6 +880,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "telegram",
     "discord",
     "reddit",
+    "wallet",
     "other",
     "v6",
     "v6-sky",

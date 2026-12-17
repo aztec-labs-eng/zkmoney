@@ -458,6 +458,28 @@ describe("POST /events", () => {
         },
       ])
 
+      // A join from the wallet's Investments screen keeps its own source and campaign.
+      capture.mockClear()
+      await post2({
+        event: "marketing_waitlist_joined",
+        platform: "marketing-web",
+        app_version: "1",
+        props: { list: "general", interest_beta: true, source: "wallet", campaign: "investments" },
+      })
+      expect(capture.mock.calls.map((c) => c[0])).toEqual([
+        {
+          event: "marketing_waitlist_joined",
+          distinctId: "anonymous",
+          properties: {
+            list: "general",
+            interest_beta: true,
+            source: "wallet",
+            campaign: "investments",
+            ...envelope,
+          },
+        },
+      ])
+
       // The page's tag picker: the check's result, never the tag.
       capture.mockClear()
       await post2({
