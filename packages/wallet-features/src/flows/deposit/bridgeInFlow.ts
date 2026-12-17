@@ -28,7 +28,6 @@ import {
   type WalletPlatform,
   until,
 } from "@obsidion/front-core/headless"
-import { pause } from "../migration/freezeWatch"
 import { bridgeCharged, isUnreachable } from "./bridgeChains"
 import { isFundingRefusal, runFundingPreflight, UNKNOWN_CAPACITY } from "./fundingPreflight"
 import {
@@ -44,14 +43,8 @@ import {
 /** How far the send's fresh quote may be worse than the review before the review shows it. */
 export const REPRICE_PERCENT = 1n
 
-/** How often the origin chain's allowance is read while the wallet holds an approval's hash. */
-export const ALLOWANCE_POLL_MS = 4_000
-
 /** The origin chain's reads a send waits on. */
-export type OriginReader = Pick<
-  PublicClient,
-  "waitForTransactionReceipt" | "getTransactionCount" | "readContract"
->
+export type OriginReader = Pick<PublicClient, "waitForTransactionReceipt" | "getTransactionCount">
 
 export interface BridgeInDeps {
   l1Wallet: Pick<L1Wallet, "view" | "clients">
@@ -60,6 +53,13 @@ export interface BridgeInDeps {
   /** The page's quote per request. */
   quote: (request: BridgeInQuoteRequest) => QueryEntry<BridgeInQuote>
   reader: (chainId: number) => OriginReader
+  /** `owner`'s allowance of `token` for `spender` on an origin chain, read again while watched. */
+  allowance: (
+    chainId: number,
+    token: Address,
+    owner: Address,
+    spender: Address,
+  ) => QueryEntry<bigint>
   /** The deposit fee of the row for `token`, read now, decimal in its token. */
   depositFee: (token: string) => Promise<string>
   /** Its `list` shows the hash the tracker finds by nonce when the wallet never returns one. */
@@ -141,36 +141,6 @@ function grantOf(data: Hex): { spender: Address; amount: bigint } | undefined {
   } catch {
     return undefined
   }
-}
-
-/**
- * True once `owner`'s allowance of `token` for the grant's spender reaches its amount on the
- * origin chain, read every `ALLOWANCE_POLL_MS`; false once `signal` aborts. A failed read is read
- * again on the next poll.
- */
-async function allowanceReached(
-  reader: OriginReader,
-  token: Address,
-  owner: Address,
-  grant: { spender: Address; amount: bigint },
-  signal: AbortSignal,
-): Promise<boolean> {
-  while (!signal.aborted) {
-    const allowance = await bestEffort(
-      "unknown",
-      reader.readContract({
-        address: token,
-        abi: erc20Abi,
-        functionName: "allowance",
-        args: [owner, grant.spender],
-      }),
-    )
-    if (allowance !== undefined && allowance >= grant.amount) return !signal.aborted
-    await pause(ALLOWANCE_POLL_MS, signal).catch((e) => {
-      if (!signal.aborted) throw e
-    })
-  }
-  return false
 }
 
 const originOf = (r: BridgeInQuoteRequest) => `${r.originChainId}:${r.inputToken}`
@@ -330,14 +300,12 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
           const grant = grantOf(tx.data)
           const answered = new AbortController()
           const granted = grant
-            ? allowanceReached(
-                reader,
-                tx.to,
-                account,
-                grant,
+            ? until(
+                deps.allowance(chainId, tx.to, account, grant.spender),
+                (read) => (read.status === "ready" && read.value >= grant.amount) || undefined,
                 AbortSignal.any([answered.signal, ended]),
               )
-            : Promise.resolve(false)
+            : Promise.resolve(undefined)
           const first = await Promise.race([
             landed,
             granted.then((reached) => (reached ? ("chain" as const) : landed)),

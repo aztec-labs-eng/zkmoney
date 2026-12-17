@@ -178,6 +178,7 @@ export function BridgeInModal({
         platform: page.platform,
         quote: page.bridgeInQuote,
         reader: page.chain.bridgeChainClient,
+        allowance: page.originAllowance,
         depositFee: async (token) =>
           (await page.depositQuote(token as Address, "deposit").read()).fee,
         bridgeIns: session.bridgeIns,

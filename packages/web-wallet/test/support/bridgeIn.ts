@@ -11,6 +11,7 @@ import {
   memoryStore,
   NOMINAL_USD_VALUATION,
   openDatabase,
+  queries,
   startRuntime,
   type BridgeInQuote,
   type BridgeInQuoteRequest,
@@ -28,6 +29,7 @@ import {
   bridgeQuoteKey,
 } from "@obsidion/wallet-features/flows/deposit/bridgeInTransition"
 import { selectQuote } from "@obsidion/wallet-features/flows/deposit/bridgeInQuoteView"
+import { ALLOWANCE_POLL_MS } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { testQuery } from "./query"
 import { testPlatform } from "./page"
 
@@ -150,10 +152,20 @@ export function bridgeInWorld(
       },
     } as never,
   }))
+  /** The origin chain's allowance reads; each poll of a watched one waits for `pace.wake()`. */
   const readContract = vi.fn(
     async (_: { address: Address; functionName: string; args: unknown[] }) =>
       fakes().allowance ?? 0n,
   )
+  const pace = createPace({ signalled: true })
+  const allowance = queries({ pace, visible: memoryStore(true).readonly, now: () => Date.now() })<
+    [number, Address, Address, Address],
+    bigint
+  >("originAllowance", {
+    load: (_, token, owner, spender) =>
+      readContract({ address: token, functionName: "allowance", args: [owner, spender] }),
+    poll: ALLOWANCE_POLL_MS,
+  })
   const flow = openBridgeInFlow(
     {
       l1Wallet: { view: view.readonly, clients },
@@ -166,8 +178,8 @@ export function bridgeInWorld(
           return { status: fakes().approval }
         }) as never,
         getTransactionCount: (async () => NONCE) as never,
-        readContract: readContract as never,
       }),
+      allowance,
       bridgeIns,
       contacts,
       track,
@@ -183,6 +195,7 @@ export function bridgeInWorld(
   return {
     ...{ flow, store, bridgeIns, contacts, view, report, onSent, track, saved, clients, sheet },
     readContract,
+    pace,
     /** How many reads of the saved bridge-ins are still subscribed. */
     listening: () => listening,
   }

@@ -7,7 +7,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { encodeFunctionData, erc20Abi, getAddress, type Hex } from "viem"
 import { SENT_EXPIRY_GRACE_MS, type BridgeInQuoteRequest, type Runtime } from "@obsidion/front-core"
-import { ALLOWANCE_POLL_MS } from "@obsidion/wallet-features/flows/deposit/bridgeInFlow"
 import { fakeChain } from "../../../../front-core/test/engine/fakeOriginChain"
 import {
   ACCOUNT,
@@ -201,15 +200,15 @@ describe("an approval whose wallet gives no hash", () => {
 
   beforeEach(() => {
     fakes.provider = approving
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
   })
-  afterEach(() => vi.useRealTimers())
+  /** Lets the send take every step it can. */
+  const settle = () => new Promise((done) => setTimeout(done, 10))
 
   /** Sends a bridge-in whose approval waits on the wallet, and reads the allowance once. */
   async function approvingSend() {
     const w = bridgeInWorld(() => fakes)
     const sending = reviewAndSend(w, request({ inputAmount: 20_000_000n }))
-    await vi.advanceTimersByTimeAsync(0)
+    await settle()
     expect(w.readContract).toHaveBeenCalledWith(
       expect.objectContaining({
         address: BASE_USDC,
@@ -224,11 +223,13 @@ describe("an approval whose wallet gives no hash", () => {
     fakes.approvalAnswer = new Promise<Hex>(() => {})
     const { w, sending } = await approvingSend()
     expect(fakes.sent).toHaveLength(1)
-    await vi.advanceTimersByTimeAsync(ALLOWANCE_POLL_MS)
+    w.pace.wake()
+    await settle()
     expect(fakes.sent).toHaveLength(1)
 
     fakes.allowance = GRANT
-    await vi.advanceTimersByTimeAsync(ALLOWANCE_POLL_MS)
+    w.pace.wake()
+    await settle()
     await sending
     expect(fakes.sent).toHaveLength(2)
     expect(fakes.waited).toEqual([])
@@ -254,7 +255,10 @@ describe("an approval whose wallet gives no hash", () => {
     expect(fakes.waited).toEqual([APPROVE])
     expect(fakes.sent).toHaveLength(2)
     const reads = w.readContract.mock.calls.length
-    await vi.advanceTimersByTimeAsync(5 * ALLOWANCE_POLL_MS)
+    for (let i = 0; i < 3; i++) {
+      w.pace.wake()
+      await settle()
+    }
     expect(w.readContract).toHaveBeenCalledTimes(reads)
   })
 
@@ -262,10 +266,13 @@ describe("an approval whose wallet gives no hash", () => {
     fakes.approvalAnswer = new Promise<Hex>(() => {})
     const { w } = await approvingSend()
     w.sheet.abort()
-    await vi.advanceTimersByTimeAsync(0)
+    await settle()
     const reads = w.readContract.mock.calls.length
     fakes.allowance = GRANT
-    await vi.advanceTimersByTimeAsync(5 * ALLOWANCE_POLL_MS)
+    for (let i = 0; i < 3; i++) {
+      w.pace.wake()
+      await settle()
+    }
     expect(w.readContract).toHaveBeenCalledTimes(reads)
     expect(fakes.sent).toHaveLength(1)
   })
