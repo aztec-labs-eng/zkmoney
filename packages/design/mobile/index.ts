@@ -54,6 +54,12 @@ export { QrCard, type QrCardProps } from "./QrCard"
 export { RoundButton, type RoundButtonProps } from "./RoundButton"
 export { ScreenHeader } from "./ScreenHeader"
 export { SearchBar, type SearchBarProps } from "./SearchBar"
+export {
+  SearchDock,
+  type SearchDockMenu,
+  type SearchDockProps,
+  type SearchDockTab,
+} from "./SearchDock"
 export { SearchField, type SearchFieldProps } from "./SearchField"
 export { SearchOverlay, type SearchOverlayProps } from "./SearchOverlay"
 export { SettingsGroup, type SettingsRowProps } from "./SettingsGroup"

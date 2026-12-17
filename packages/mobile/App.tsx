@@ -14,6 +14,7 @@ import {
 } from "./src/logic/appUpdate/appUpdate"
 import { startDemo, type DemoSession } from "./src/logic/demo/demoEntry"
 import { createEngineClient } from "./src/logic/engineClient/engineClient"
+import { featuresOf } from "./src/logic/features/features"
 import { createLinks } from "./src/logic/links/links"
 import { followClaims } from "./src/logic/links/claims"
 import { followOpenedLinks } from "./src/logic/links/opened"
@@ -33,6 +34,10 @@ import {
 import LiveActivityWidget from "./src/views/LiveActivityWidget/LiveActivityWidget"
 import { Root } from "./src/views/Root/Root"
 import { UpdateScreen } from "./src/views/UpdateScreen/UpdateScreen"
+
+// The features this build turns on, which `app.config.ts` sets for its variant. Nothing turns one on
+// at run time.
+const { searchDock } = featuresOf(Constants.expoConfig?.extra)
 
 // One per app: the native module holds the one web view the wallet runs in.
 const engine = createEngineClient(WalletEngine)
@@ -185,6 +190,7 @@ function App() {
           showingWork={showingWork}
           checkPace={demo ? undefined : checkPace}
           paymentProgress={paymentProgress}
+          searchDock={searchDock}
           demo={{
             open: () => {
               // The demo serves no link: one the phone opens the app with waits for the wallet.

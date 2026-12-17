@@ -80,6 +80,11 @@ const TABS: Readonly<Record<BarTab, TabBarItem<BarTab>>> = {
 interface Props {
   engine: EngineClient
   /**
+   * The search dock stands in for the tab bar: a grid button that lists the tabs, and the search at
+   * full width at the screen's foot, out of the top bar.
+   */
+  dock: boolean
+  /**
    * Absent on the way in, before the account opens: the menu's button shows the remembered
    * account's avatar, or the brand tile on a first run, and the search takes no typing.
    */
@@ -144,10 +149,12 @@ interface Props {
 
 /**
  * The phone shell: the top bar, and the tab bar with the pages its tabs hold. The menu's button is
- * the account's avatar.
+ * the account's avatar. With `dock`, the search dock at the screen's foot lists the tabs and holds
+ * the search, and the tab bar stays hidden.
  */
 export function Shell({
   engine,
+  dock,
   account,
   pages,
   onTab,
@@ -232,6 +239,32 @@ export function Shell({
           onPress: confirmSignOut,
         },
   ]
+  const search = {
+    engine,
+    contacts: account?.contacts?.all ?? NONE,
+    l1Wallets: account?.contacts?.l1Wallets ?? NONE,
+    recent: account?.contacts?.complete ? account.contacts.recent : undefined,
+    activity: account?.activity?.items ?? NONE,
+    ownTag: account?.tag,
+    onOpen,
+    onL1Wallet,
+    onSend,
+    onPaylink,
+    onPay,
+    onRequest,
+    onAsk,
+    onDeposit,
+    onMove,
+    onDetail,
+    onAction,
+    hidden,
+    onHide,
+    onDark,
+    onNotifications,
+    onLogOut: onLeaveDemo ? undefined : confirmSignOut,
+    disabled: !account,
+    savings: savingsMovable(account?.savings),
+  }
   const topBar = (scroll: Animated.Value, scrollView: RefObject<ScrollViewInstance | null>) => (
     <TopBar scroll={scroll} scrollView={scrollView}>
       {!account ? (
@@ -255,33 +288,7 @@ export function Shell({
           )}
         </Menu>
       )}
-      <UniversalSearch
-        key={account?.tag}
-        engine={engine}
-        contacts={account?.contacts?.all ?? NONE}
-        l1Wallets={account?.contacts?.l1Wallets ?? NONE}
-        recent={account?.contacts?.complete ? account.contacts.recent : undefined}
-        activity={account?.activity?.items ?? NONE}
-        ownTag={account?.tag}
-        onOpen={onOpen}
-        onL1Wallet={onL1Wallet}
-        onSend={onSend}
-        onPaylink={onPaylink}
-        onPay={onPay}
-        onRequest={onRequest}
-        onAsk={onAsk}
-        onDeposit={onDeposit}
-        onMove={onMove}
-        onDetail={onDetail}
-        onAction={onAction}
-        hidden={hidden}
-        onHide={onHide}
-        onDark={onDark}
-        onNotifications={onNotifications}
-        onLogOut={onLeaveDemo ? undefined : confirmSignOut}
-        disabled={!account}
-        savings={savingsMovable(account?.savings)}
-      />
+      {dock ? <View style={styles.spacer} /> : <UniversalSearch key={account?.tag} {...search} />}
       <RoundButton
         big
         icon="qr-code"
@@ -321,7 +328,7 @@ export function Shell({
         tabs={BAR_TABS.map((tab) => TABS[tab])}
         activeTab={open}
         onTabChange={onTab}
-        hidden={bare(top)}
+        hidden={dock || bare(top)}
       >
         {(holds) =>
           opened.has(holds) && (
@@ -335,6 +342,7 @@ export function Shell({
                   page: (
                     <Page
                       bare={bare(page)}
+                      docked={dock && !bare(page)}
                       fixed={page === "person"}
                       demo={!!onLeaveDemo}
                       onEnd={on ? onEnd : undefined}
@@ -349,6 +357,20 @@ export function Shell({
           )
         }
       </TabBar>
+      {dock && (
+        <UniversalSearch
+          key={account?.tag}
+          {...search}
+          dock={{
+            menu: {
+              tabs: BAR_TABS.map((tab) => TABS[tab]),
+              activeTab: open,
+              onTabChange: onTab,
+            },
+            hidden: bare(top),
+          }}
+        />
+      )}
       {signingOut && account && (
         // Nothing else may start while the page wipes the account.
         <View
@@ -375,6 +397,7 @@ export function Shell({
  */
 function Page({
   bare,
+  docked,
   fixed,
   demo,
   onEnd,
@@ -382,6 +405,8 @@ function Page({
   children,
 }: {
   bare: boolean
+  /** The search dock stands over the page's foot, which the page scrolls clear of. */
+  docked: boolean
   fixed: boolean
   /** The demo runs: the page opens with its pill. */
   demo: boolean
@@ -402,7 +427,7 @@ function Page({
     styles.pageBody,
     {
       paddingTop: insets.top + (bare ? (fixed ? space[16] : headInset) : layout.pageInset),
-      paddingBottom: insets.bottom + space[24],
+      paddingBottom: insets.bottom + space[24] + (docked ? size.dock + space[8] : 0),
       paddingLeft: sides.left,
       paddingRight: sides.right,
     },
@@ -529,6 +554,7 @@ const useStyles = themedStyles(({ color }) => ({
   screen: { flex: 1, backgroundColor: color.canvas, overflow: "hidden" },
   page: { flex: 1 },
   pageBody: { flexGrow: 1, gap: space[24] },
+  spacer: { flex: 1 },
   demo: { alignItems: "center" },
   leaving: {
     ...StyleSheet.absoluteFill,

@@ -8,7 +8,9 @@ import {
   isPaste,
   searchRow,
   settingsOffered,
+  suggestions,
 } from "../../../src/logic/search/search.ts"
+import { copy as searchCopy } from "../../../src/views/UniversalSearch/UniversalSearch.copy.ts"
 
 const contact = (tag: string): EngineContact => ({ tag, name: tag, address: `0x${tag}` })
 const book = [contact("ana"), contact("ben"), contact("cleo")]
@@ -136,4 +138,34 @@ test("offers every setting found, and Log out only where the menu offers it", ()
   const found = ["darkMode", "logOut"] as const
   assert.deepEqual(settingsOffered(found, { logOut: true }), ["darkMode", "logOut"])
   assert.deepEqual(settingsOffered(found, { logOut: false }), ["darkMode"])
+})
+
+test("suggests Send, Receive, Add money and Withdraw, and Add to Savings while Savings shows", () => {
+  const words = searchCopy.examples
+  assert.deepEqual(
+    suggestions(words, { savings: false }).map(({ action }) => action),
+    ["send", "receive", "addMoney", "withdraw"],
+  )
+  assert.deepEqual(
+    suggestions(words, { savings: true }).map(({ action }) => action),
+    ["send", "receive", "addMoney", "withdraw", "addToSavings"],
+  )
+})
+
+test("starts a suggested send to the contact last paid, and a withdrawal to a wallet's name", () => {
+  const words = searchCopy.examples
+  const named = suggestions(words, { tag: "leo", l1WalletName: "Etherfi", savings: true })
+  assert.deepEqual(
+    named.map(({ example }) => example),
+    [
+      "send 10 to @leo",
+      "request 20",
+      "deposit usdc",
+      "withdraw 20 to Etherfi",
+      "add 50 to savings",
+    ],
+  )
+  const bare = suggestions(words, { savings: false })
+  assert.equal(bare[0]?.example, "send 10 to @…")
+  assert.equal(bare[3]?.example, "withdraw 20")
 })

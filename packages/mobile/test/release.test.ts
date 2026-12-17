@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
+import { featuresOf } from "../src/logic/features/features.ts"
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const eas = JSON.parse(readFileSync(resolve(app, "eas.json"), "utf8"))
@@ -126,6 +127,23 @@ test("each EAS profile checks its own tier's minimum and sends an update to its 
       name,
     )
   }
+})
+
+/** The features the app reads when app.config.ts loads with `env`, as EAS loads it for a build profile. */
+function featuresFor(env: Record<string, string>) {
+  const script =
+    'const { extra } = (await import("./app.config.ts")).default; console.log(JSON.stringify(extra))'
+  const out = execFileSync(
+    process.execPath,
+    ["--no-warnings", "--input-type=module", "-e", script],
+    { cwd: app, env: { ...process.env, ...env }, encoding: "utf8" },
+  )
+  return featuresOf(JSON.parse(out))
+}
+
+test("only the staging build shows the search dock, and production keeps the tab bar", () => {
+  assert.equal(featuresFor(eas.build.staging.env).searchDock, true)
+  assert.equal(featuresFor(eas.build.production.env).searchDock, false)
 })
 
 test("EAS builds the app with the Xcode that the release workflow builds the prover with", () => {
