@@ -16,16 +16,17 @@ via the application.
 Do not save or reuse a deposit address. A second payment to the same address reduces privacy.
 
 A deposit address accepts USDC, USDT or DAI on Ethereum only. From another supported chain, such as
-Base or Arbitrum, choose **Deposit from another chain** or **Connect wallet**. The desktop app does
-not offer **Deposit from another chain**. Users claiming a tag cannot choose it either.
+Base or Arbitrum, choose **Deposit from another chain**. The desktop app does not offer it. Users
+claiming a tag cannot choose it either.
 
 1. Open **Deposit** from **Accounts**, **Wallet** or **Payments**.
-2. Send the funds in one of two ways:
+2. Send the funds in one of these ways:
    - **Show deposit address.** Copy a fresh address and send USDC, USDT or DAI to it on Ethereum.
-   - **Deposit from another chain** or **Connect wallet.** Connect the wallet that holds the funds
-     and choose the network, token and amount. Review the bridging fee, deposit fee and estimated
-     arrival time, then confirm the network switch, token approval and transfer. Users can close the
-     sheet while that transfer is in flight.
+   - **Connect wallet.** Send USDC, USDT or DAI from a connected Ethereum wallet.
+   - **Deposit from another chain.** Connect the wallet that holds the funds and choose the network,
+     token and amount. Review the bridging fee, deposit fee and estimated arrival time, then confirm
+     the network switch, token approval and transfer. Users can close the sheet while that transfer
+     is in flight.
 3. Wait up to a few minutes for an [Oxide relayer](/docs/glossary#oxide-relayer) to move the funds
 
    into the shared pool and for Ethereum's message to settle on  
@@ -82,8 +83,6 @@ ingredients used to make the deposit and claims the funds.
 - Amount below the fee or above the cap: **Activity** marks the deposit recoverable and offers
   **Recover to an Ethereum address**. A second payment to a previously used deposit address is not
   lost; zk.money republishes the address so an Oxide relayer sweeps it.
-- Shared daily limit reached: the Ethereum transaction fails and funds stay at the deposit address.
-  Retry later or recover them from **Activity**.
 
 Every exit above requires an Ethereum wallet with ETH for gas and works in both the web wallet and
 the desktop app. For unresolved issues, select **Report a bug** in **Settings**.
