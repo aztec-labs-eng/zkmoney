@@ -48,6 +48,12 @@ describe("firstDepositNetwork", () => {
   const first = (over: Partial<Parameters<typeof firstDepositNetwork>[0]>) =>
     firstDepositNetwork({ networks, l1ChainId: L1, ...over })
 
+  it("opens a wallet's flow on the wallet's chain over the remembered one", () => {
+    expect(first({ intent: "wallet", walletChainId: 42161, lastNetwork: 8453 })).toBe(42161)
+    expect(first({ intent: "wallet", walletChainId: 10, lastNetwork: 8453 })).toBe(8453)
+    expect(first({ walletChainId: 42161 })).toBe(L1)
+  })
+
   it("opens on the remembered chain, else on the L1, with or without a way picked", () => {
     expect(first({ lastNetwork: 42161 })).toBe(42161)
     expect(first({})).toBe(L1)

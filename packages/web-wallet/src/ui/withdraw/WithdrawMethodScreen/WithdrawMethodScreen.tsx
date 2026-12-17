@@ -4,6 +4,7 @@ import { ContactRow, Icon, NumberedStepRow, RowChevron, SecondaryPage } from "@o
 import { useBack } from "../../parts/hooks"
 import { isEtherfiContact } from "@obsidion/front-core"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
+import { useL1Wallet } from "../../../session/useL1Wallet"
 import { useSession } from "../../../session/session"
 import { etherfiEntryShown } from "../../../config/features"
 import { useAnalytics } from "../../../lib/analytics"
@@ -177,37 +178,47 @@ export function WithdrawMethodScreen({
   const [pickerShown, setPickerShown] = useState(atPicker)
   if (atPicker && !pickerShown) setPickerShown(true)
 
-  const landing = useScreenFlow({ requested, location, navigate, saved, entry }, (live) => {
-    let dropped = false
-    let shown: AbortSignal | undefined
-    return {
-      /** Drops the request that opened the flow, so a reload does not reopen it. */
-      start(signal: AbortSignal) {
-        shown = signal
-        const { requested, location, navigate } = live()
-        if (dropped || !requested) return
-        dropped = true
-        navigate(location.pathname + location.search, { replace: true, state: null })
-      },
-      /** Connects a new wallet, then opens the flow to it on the network and coin picker. */
-      async connectThenPick() {
-        // The desktop launcher has no wallet extension to connect: the address step takes one.
-        if (isDesktopL1SubmitActive()) return setFlow({})
-        const wallet = await page.l1Wallet.connectAnother(shown)
-        const { saved, entry: open } = live()
-        // A wallet connected from an open flow is that flow's.
-        if (!wallet || open) return
-        const { account, walletName } = wallet
-        const entry = saved.find((w) => w.address.toLowerCase() === account.toLowerCase())?.entry
-        setFlow({
-          ...connectedRecipient(account, saved, walletName),
-          etherfi: !!entry && isEtherfiContact(entry),
-          atAmount: true,
-          pick: true,
-        })
-      },
-    }
-  })
+  const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
+  /** For the connected account, the network its wallet is on, where the flow offers it. */
+  const walletStart = (address: string) =>
+    l1.account?.toLowerCase() === address.toLowerCase()
+      ? withdrawChains.find((c) => c.chainId === l1.chainId)?.chainId
+      : undefined
+  const landing = useScreenFlow(
+    { requested, location, navigate, saved, withdrawChains, entry },
+    (live) => {
+      let dropped = false
+      let shown: AbortSignal | undefined
+      return {
+        /** Drops the request that opened the flow, so a reload does not reopen it. */
+        start(signal: AbortSignal) {
+          shown = signal
+          const { requested, location, navigate } = live()
+          if (dropped || !requested) return
+          dropped = true
+          navigate(location.pathname + location.search, { replace: true, state: null })
+        },
+        /** Connects a new wallet, then opens the flow to it on the network and coin picker. */
+        async connectThenPick() {
+          // The desktop launcher has no wallet extension to connect: the address step takes one.
+          if (isDesktopL1SubmitActive()) return setFlow({})
+          const wallet = await page.l1Wallet.connectAnother(shown)
+          const { saved, withdrawChains, entry: open } = live()
+          // A wallet connected from an open flow is that flow's.
+          if (!wallet || open) return
+          const { account, chainId, walletName } = wallet
+          const entry = saved.find((w) => w.address.toLowerCase() === account.toLowerCase())?.entry
+          setFlow({
+            ...connectedRecipient(account, saved, walletName),
+            etherfi: !!entry && isEtherfiContact(entry),
+            atAmount: true,
+            pick: true,
+            startChainId: withdrawChains.find((c) => c.chainId === chainId)?.chainId,
+          })
+        },
+      }
+    },
+  )
 
   return (
     <SecondaryPage
@@ -326,6 +337,7 @@ export function WithdrawMethodScreen({
                           name: wallet.name,
                           etherfi: isEtherfiContact(wallet.entry),
                           atAmount: true,
+                          startChainId: walletStart(wallet.address),
                         })
                       }
                       trailing={privacy && <PrivacyBadge privacy={privacy} />}

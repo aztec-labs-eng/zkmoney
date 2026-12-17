@@ -2617,6 +2617,12 @@
   color: var(--text-primary);
 }
 .zkm-menu-row--dimmed .zkm-menu-row__labels,
+/* A control in the value's place, such as a privacy rating, sits on the row's middle rather than
+   on a text baseline. */
+.zkm-menu-row__action {
+  display: flex;
+  align-items: center;
+}
 .zkm-menu-row__value.zkm-glyph-shimmer {
   color: transparent;
 }

@@ -106,6 +106,7 @@ export function DepositFlow({
   routes,
   saved,
   wallet,
+  walletChainId,
   account,
   intent,
   startChainId,
@@ -142,6 +143,8 @@ export function DepositFlow({
   saved?: SavedL1Wallet
   /** The connected wallet; named over the picker when the flow sends from it. */
   wallet?: { name: string; address: string }
+  /** The connected wallet's chain: a wallet's first picker opens on it where offered. */
+  walletChainId?: number
   /** The connected account: the picker shows its balance of each coin. */
   account?: Address
   /** Unset, a pick moves on to the method. */
@@ -252,6 +255,7 @@ export function DepositFlow({
     networks,
     l1ChainId,
     lastNetwork,
+    walletChainId,
   })
 
   /** Keeps the coin where the network offers it, else its first; an L1 coin is the screen's. */
@@ -434,7 +438,7 @@ export function DepositFlow({
         </FlowCard>
       )
     }
-    // A later step keeps its coin where the chain offers it; the intro picks a coin.
+    // It opens on the shown network with no coin checked, so the coin is always a fresh pick.
     return (
       <NetworkCoinPicker
         key={opened}
@@ -443,7 +447,6 @@ export function DepositFlow({
         networks={networks}
         coinsOn={coinsOn}
         current={{ chainId: network.chainId }}
-        selected={coin.symbol}
         networkRow
         onPick={choose}
         onBack={back}
@@ -523,8 +526,8 @@ export function DepositFlow({
           titleAside={walletAside}
           networks={networks}
           coinsOn={coinsOn}
-          current={{ chainId: firstNetwork }}
-          selected={picked && firstNetwork === network.chainId ? coin.symbol : undefined}
+          current={{ chainId: picked ? network.chainId : firstNetwork }}
+          selected={picked ? coin.symbol : undefined}
           networkRow
           onPick={(chain, symbol) => {
             const invested = chain === l1ChainId && investCoins.find((c) => c.symbol === symbol)

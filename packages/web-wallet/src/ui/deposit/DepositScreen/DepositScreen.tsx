@@ -1196,6 +1196,13 @@ function DepositScreenBody({
             }
           : undefined
       }
+      // The wallet's chain, once the account the flow sends from is the connected one.
+      walletChainId={
+        l1.account &&
+        (!entry.saved || entry.saved.address.toLowerCase() === l1.account.toLowerCase())
+          ? l1.chainId ?? undefined
+          : undefined
+      }
       account={balanceAccount(entry.saved, l1.account)}
       intent={entry.intent}
       fundReady={fee != null && !(claiming && !target) && !unoffered}

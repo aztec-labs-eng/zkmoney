@@ -291,6 +291,7 @@ export function WithdrawFlow({
   const opensAtAmount = !!entry.atAmount && !!entry.recipient
   const [picking, setPicking] = useState(!!start?.picker || (opensAtAmount && !!entry.pick))
   const [walletPicking, setWalletPicking] = useState(false)
+  const [networkPicked, setNetworkPicked] = useState(!!start?.chainId)
   // The overlay last opened, still shown while it slides out.
   const [overlay, setOverlay] = useState<"network" | "wallet">("network")
   // Each opening remounts the picker, which starts it again from the current pick.
@@ -542,13 +543,22 @@ export function WithdrawFlow({
     setOverlay("wallet")
     setWalletPicking(true)
   }
+  /** The connected wallet as the recipient opens on the wallet's network, until one is picked here. */
+  const toWalletNetwork = (next: string) => {
+    const chain = l1.chainId
+    if (networkPicked || !connected || !same(next, connected) || chain == null) return
+    if (chain !== l1ChainId && !ctx.routes.some((r) => r.chain.chainId === chain)) return
+    flow.route(chain, s.route.coin)
+  }
   /** A saved wallet is only an address to pay: it becomes the recipient at once, as on the landing. */
   const pickSaved = (picked: SavedL1Wallet) => {
     flow.pickSaved(picked, isEtherfiContact(picked.entry))
+    toWalletNetwork(picked.address)
     setWalletPicking(false)
   }
   const choose = (nextChain: number, nextSymbol: string) => {
     setPicking(false)
+    setNetworkPicked(true)
     rememberWithdrawNetwork(session.database, nextChain)
     flow.route(nextChain, nextSymbol as WithdrawalReceiveAsset)
   }
@@ -788,7 +798,11 @@ export function WithdrawFlow({
           title={copy.continue}
           testId="withdraw-address-continue"
           isDisabled={!target || reading || !screened.cleared}
-          onClick={() => target && flow.choose({ recipient: target, name: fieldName }, "amount")}
+          onClick={() => {
+            if (!target) return
+            flow.choose({ recipient: target, name: fieldName }, "amount")
+            toWalletNetwork(target)
+          }}
           className="ww-deposit-sheet__cta"
         />
         {!isDesktopL1SubmitActive() && (
@@ -1294,8 +1308,10 @@ export function WithdrawFlow({
         onPicked={(changed) => {
           if (changed) flow.walletPicked()
           // The connected wallet's own row: it becomes the recipient.
-          else if (connected && !same(connected, recipient))
+          else if (connected && !same(connected, recipient)) {
             flow.choose(connectedRecipient(connected, saved, l1.walletName))
+            toWalletNetwork(connected)
+          }
           setWalletPicking(false)
         }}
       />

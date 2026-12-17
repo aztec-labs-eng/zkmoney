@@ -606,7 +606,9 @@ function ContactDetail() {
               />
             }
             name={name}
-            badge={saved ? (compact ? copy.kindShort : copy.kind)[kind] : undefined}
+            badge={
+              saved && kind !== "friend" ? (compact ? copy.kindShort : copy.kind)[kind] : undefined
+            }
             subtitle={subtitle}
           />
         </span>

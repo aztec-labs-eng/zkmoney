@@ -265,14 +265,15 @@
     background: transparent;
   }
 }
-/* The pinned header's glass, on a phone and a desktop alike, as opaque as SidebarLayout's
-   --ww-header-glass says. Its blur exists only while the page has slid under the bar (data-glass), so
+/* The pinned header's glass and its bottom hairline, on a phone and a desktop alike, as opaque as
+   SidebarLayout's --ww-header-glass says. Its blur exists only while the page has slid under the bar (data-glass), so
    no backdrop-filter layer sits composited at opacity 0 along the bar's edges, where it drew a line. */
 .ww-shell-header::before {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
+  border-bottom: 1px solid var(--border-hairline);
   background: var(--ww-header-glass-color, var(--glass-header));
   opacity: var(--ww-header-glass, 0);
 }
