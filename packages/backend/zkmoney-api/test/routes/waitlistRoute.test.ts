@@ -109,7 +109,7 @@ describe("POST /waitlist", () => {
     expect(stored()).toMatchObject({ lists: [list], interests })
   })
 
-  it("files a signup without a list, from /mobile-waitlist/, under the app", async () => {
+  it("files a signup without a list under the app", async () => {
     expect((await post({ email: "ada@example.com" })).status).toBe(204)
     expect(stored()).toMatchObject({ source: "direct", lists: ["app"], interests: ["app"] })
   })

@@ -69,7 +69,7 @@ export const WaitlistSchema = z.object({
     .toLowerCase()
     .max(254)
     .pipe(z.email({ pattern: z.regexes.unicodeEmail })),
-  // The /mobile-waitlist/ page sends no list: it is the app's.
+  // A signup that names no list joins the app's.
   list: z.enum(WAITLIST_LISTS).default("app"),
   interests: z
     .array(z.unknown())
