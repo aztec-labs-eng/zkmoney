@@ -1,6 +1,6 @@
 /** A waitlist page's sign-up form and the joined state it turns into. */
 import { emailProblem } from "./email"
-import type { List, Signup } from "./signup"
+import { InvalidEmailError, type List, type Signup } from "./signup"
 import copy from "./waitlist.copy"
 
 export interface WaitlistOptions {
@@ -38,6 +38,8 @@ export function mountWaitlist({ root, submit, recall, remember }: WaitlistOption
   const interests = list === "general" ? find<HTMLElement>("[data-interests]") : undefined
   const interestsError = interests ? find('[data-error="interests"]') : undefined
   const failed = find('[data-error="form"]')
+  const button = find<HTMLButtonElement>('button[type="submit"]')
+  const join = button.textContent ?? ""
   const followUps = interests
     ? Array.from(interests.querySelectorAll<HTMLElement>("[data-interest-option]")).map(
         (option) => {
@@ -88,6 +90,9 @@ export function mountWaitlist({ root, submit, recall, remember }: WaitlistOption
     field.control.addEventListener("input", recheck)
     field.control.addEventListener("change", recheck)
   }
+  form.addEventListener("input", () => {
+    button.textContent = join
+  })
 
   const markInterests = (message: string | undefined) => {
     if (!interests || !interestsError) return
@@ -215,8 +220,14 @@ export function mountWaitlist({ root, submit, recall, remember }: WaitlistOption
     sending = true
     try {
       await submit(signup)
-    } catch {
-      failed.textContent = copy.errors.failed
+    } catch (error) {
+      if (error instanceof InvalidEmailError) {
+        mark(fields[0], copy.errors.emailInvalid)
+        email.focus()
+      } else {
+        failed.textContent = copy.errors.failed
+        button.textContent = copy.errors.retry
+      }
       return
     } finally {
       sending = false

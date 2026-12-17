@@ -29,11 +29,11 @@
   </head>
   <body class="wl" data-waitlist="card">
     <header class="wl-top">
-      <a class="wl-brand" href="/" aria-label="{{waitlist.home}}">
+      <a class="wl-brand" data-cta="waitlist_home" href="/" aria-label="{{waitlist.home}}">
         <img src="/home/app-icon.webp" alt="" aria-hidden="true" width="44" height="44" />
         <span>zk.money</span>
       </a>
-      <a class="wl-top__back" href="/">{{waitlist.back}}</a>
+      <a class="wl-top__back" data-cta="waitlist_home" href="/">{{waitlist.back}}</a>
     </header>
 
     <main class="wl-main">
@@ -119,6 +119,11 @@
               </button>
               <p class="wl-form__error" aria-live="polite" data-error="form"></p>
             </div>
+            <div class="wl-trap" aria-hidden="true">
+              <label>Leave this field empty
+                <input type="text" tabindex="-1" autocomplete="off" data-website />
+              </label>
+            </div>
           </form>
         </div>
 
@@ -146,7 +151,7 @@
               <li class="wl-step">
                 <p class="wl-step__title">{{waitlist.now}}</p>
                 <p class="wl-step__body">{{waitlist.card.nowBody}}</p>
-                <a class="btn btn--primary wl-step__cta" href="https://wallet.zk.money/?flow=create"
+                <a class="btn btn--primary wl-step__cta" data-cta="waitlist_wallet" href="https://wallet.zk.money/?flow=create"
                   >{{waitlist.createAccount}}</a
                 >
               </li>
@@ -162,7 +167,7 @@
               <p class="wl-more__hint">{{waitlist.moreHint}}</p>
             </div>
             <div class="wl-more__links">
-              <a class="wl-more__link" href="/mobile-app/">
+              <a class="wl-more__link" data-cta="waitlist_mobile_app" href="/mobile-app/">
                 <svg
                   width="18"
                   height="18"
@@ -176,7 +181,7 @@
                 </svg>
                 {{waitlist.joinApp}}
               </a>
-              <a class="wl-more__link" href="/beta/">
+              <a class="wl-more__link" data-cta="waitlist_beta" href="/beta/">
                 <svg
                   width="18"
                   height="18"
@@ -221,8 +226,8 @@
     <footer class="wl-foot">
       <p id="wl-fine-print">
         {{waitlist.card.finePrint}} {{waitlist.agree}}
-        <a href="https://docs.zk.money/terms">{{waitlist.terms}}</a> {{waitlist.and}}
-        <a href="https://docs.zk.money/privacy-policy">{{waitlist.privacyPolicy}}</a>.
+        <a data-cta="waitlist_terms" href="https://docs.zk.money/terms">{{waitlist.terms}}</a> {{waitlist.and}}
+        <a data-cta="waitlist_privacy_policy" href="https://docs.zk.money/privacy-policy">{{waitlist.privacyPolicy}}</a>.
       </p>
     </footer>
 

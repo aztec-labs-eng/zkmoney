@@ -5,7 +5,7 @@ import { JSDOM } from "jsdom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fillCopy } from "../../src/fillCopy"
 import { emailProblem } from "../../src/waitlist/email"
-import type { Signup } from "../../src/waitlist/signup"
+import { InvalidEmailError, type Signup } from "../../src/waitlist/signup"
 import { mountWaitlist } from "../../src/waitlist/waitlist"
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
@@ -104,7 +104,8 @@ describe.each(PAGES)("the $folder page", ({ list, folder }) => {
       expect(document.querySelector("form")!.method).toBe("get")
       expect(document.querySelector("[data-general-region]")).not.toBeNull()
       expect(controls[0]).toBe(document.querySelector("[data-email]"))
-      expect(controls.at(-1)).toBe(document.querySelector("#wl-general-feature"))
+      expect(controls.at(-1)).toBe(document.querySelector("[data-website]"))
+      expect(controls.at(-2)).toBe(document.querySelector("#wl-general-feature"))
       expect(
         document
           .querySelector("[data-interests]")!
@@ -114,10 +115,14 @@ describe.each(PAGES)("the $folder page", ({ list, folder }) => {
         "wl-interests-error",
       )
     }
+    const trap = document.querySelector<HTMLInputElement>("[data-website]")!
+    expect(trap.hasAttribute("name")).toBe(false)
+    expect(trap.closest("label")?.textContent).toContain("Leave this field empty")
     for (const control of controls) {
       if (control.id)
         expect(document.querySelector(`label[for="${control.id}"]`), control.id).not.toBeNull()
-      else expect(control.closest("label"), control.outerHTML).not.toBeNull()
+      else if (!control.hasAttribute("data-website"))
+        expect(control.closest("label"), control.outerHTML).not.toBeNull()
       expect(control.hasAttribute("name"), control.id).toBe(false)
     }
   })
@@ -393,8 +398,20 @@ describe("the form", () => {
     page.type(page.email, "maria@example.com")
     await page.send()
     expect(page.joined()).toBe(false)
-    expect(page.error("form")).not.toBe("")
+    expect(page.error("form")).toBe("We couldn’t add you to the list. Nothing was saved.")
+    expect(page.document.querySelector('button[type="submit"]')?.textContent).toBe("Try again")
     expect(page.remembered).toEqual([])
+  })
+
+  it("marks the email as invalid when the API returns 400", async () => {
+    const page = mount({ submit: async () => Promise.reject(new InvalidEmailError()) })
+    page.type(page.email, "maria@example.com")
+    await page.send()
+    expect(page.joined()).toBe(false)
+    expect(page.error("email")).toBe("Enter an email address like you@example.com.")
+    expect(page.email.getAttribute("aria-invalid")).toBe("true")
+    expect(page.error("form")).toBe("")
+    expect(page.document.activeElement).toBe(page.email)
   })
 
   it("sends one sign-up while the first is still pending", async () => {

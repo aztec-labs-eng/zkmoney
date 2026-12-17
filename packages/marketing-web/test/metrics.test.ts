@@ -45,6 +45,14 @@ const FORWARDED_CTAS = new Set([
   "footer_privacy_policy",
   "footer_terms",
   "github",
+  "waitlist_home",
+  "waitlist_wallet",
+  "waitlist_general",
+  "waitlist_mobile_app",
+  "waitlist_card",
+  "waitlist_beta",
+  "waitlist_privacy_policy",
+  "waitlist_terms",
 ])
 
 /** zkmoney-api's FORWARDED_PROPS `section` enum. */
@@ -91,6 +99,54 @@ describe("trafficSource", () => {
 
 describe("marketing landing ping", () => {
   afterEach(() => vi.unstubAllGlobals())
+
+  it("marks a waitlist page and its campaign without sending raw UTM values", () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response())
+    vi.stubGlobal("fetch", fetch)
+    vi.stubGlobal("navigator", { userAgent: "Safari/537.36" })
+    vi.stubGlobal(
+      "location",
+      new URL("https://zk.money/waitlist/?utm_source=email&utm_campaign=waitlist"),
+    )
+
+    mountMetrics(new JSDOM("").window.document, "waitlist")
+
+    expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body)).props).toEqual({
+      page: "waitlist",
+      source: "email",
+      campaign: "waitlist",
+    })
+  })
+
+  it("maps an unknown campaign to other", () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response())
+    vi.stubGlobal("fetch", fetch)
+    vi.stubGlobal("navigator", { userAgent: "Safari/537.36" })
+    vi.stubGlobal("location", new URL("https://zk.money/card/?utm_campaign=influencer"))
+
+    mountMetrics(new JSDOM("").window.document, "card")
+
+    expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body)).props).toEqual({
+      page: "card",
+      source: "direct",
+      campaign: "other",
+    })
+  })
+
+  it("sends a clicked waitlist CTA with its page", () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response())
+    vi.stubGlobal("fetch", fetch)
+    vi.stubGlobal("navigator", { userAgent: "Safari/537.36" })
+    vi.stubGlobal("location", new URL("https://zk.money/card/"))
+    const dom = new JSDOM('<a data-cta="waitlist_beta" href="/beta/">Beta</a>')
+    const doc = dom.window.document
+    mountMetrics(doc, "card")
+    doc.querySelector("a")!.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }))
+
+    const body = JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))
+    expect(body.event).toBe("marketing_cta_clicked")
+    expect(body.props).toEqual({ cta: "waitlist_beta", page: "card" })
+  })
 
   it.each([
     [
@@ -161,6 +217,28 @@ describe("call to action tags", () => {
           values.filter((x) => x === v),
           v,
         ).toHaveLength(1)
+  })
+})
+
+describe("waitlist call to action tags", () => {
+  const pages = ["waitlist", "mobile-app", "card", "beta"]
+
+  it.each(pages)("uses only API-forwarded CTAs on %s and tags every outgoing link", (folder) => {
+    const page = new JSDOM(readFileSync(join(root, folder, "index.html"), "utf-8")).window.document
+    const tagged = new Set(
+      Array.from(page.querySelectorAll<HTMLElement>("[data-cta]")).map((el) => el.dataset.cta!),
+    )
+    for (const cta of tagged) expect(FORWARDED_CTAS.has(cta), cta).toBe(true)
+    for (const a of page.querySelectorAll<HTMLAnchorElement>("a[href]")) {
+      const href = a.getAttribute("href")!
+      if (href.startsWith("#") || href.startsWith("/")) continue
+      expect(a.dataset.cta, a.outerHTML).toBeTruthy()
+      expect(FORWARDED_CTAS.has(a.dataset.cta!), a.dataset.cta).toBe(true)
+    }
+    expect(page.querySelector('[data-cta="waitlist_wallet"]')).not.toBeNull()
+    expect(page.querySelector('[data-cta="waitlist_privacy_policy"]')).not.toBeNull()
+    expect(page.querySelector('[data-cta="waitlist_terms"]')).not.toBeNull()
+    expect(page.querySelectorAll('[data-cta="waitlist_home"]')).toHaveLength(2)
   })
 })
 

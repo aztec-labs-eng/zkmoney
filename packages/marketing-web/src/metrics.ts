@@ -1,5 +1,14 @@
 import { xBrowser } from "./xBrowser"
 
+const CAMPAIGNS = ["waitlist", "mobile-app", "card", "beta"]
+
+/** The closed campaign bucket for analytics, never the raw UTM. */
+export function campaignOf(href: string): string | undefined {
+  const value = new URL(href).searchParams.get("utm_campaign")?.trim().toLowerCase()
+  if (!value) return undefined
+  return CAMPAIGNS.includes(value) ? value : "other"
+}
+
 // Identifier-free page pings: no id, cookie or storage, only closed values. They ride the wallet
 // CDN's /svc/usage proxy, which adds the ingest key; zkmoney-api forwards them to PostHog.
 
@@ -59,7 +68,7 @@ export function walletHref(href: string, pageHref: string, referrer: string): st
   return url.toString()
 }
 
-export function ping(event: string, props?: Record<string, string>) {
+export function ping(event: string, props?: Record<string, string | boolean>) {
   try {
     // text/plain keeps the request CORS-simple; keepalive outlives a click that leaves the page.
     fetch(ingestUrl(location.hostname), {
@@ -74,10 +83,13 @@ export function ping(event: string, props?: Record<string, string>) {
   }
 }
 
-export function mountMetrics(doc: Document) {
+export function mountMetrics(doc: Document, page?: string) {
   const inApp = xBrowser(navigator.userAgent)
+  const campaign = campaignOf(location.href)
   ping("marketing_landing_view", {
+    ...(page && { page }),
     source: trafficSource(location.href, doc.referrer),
+    ...(campaign && { campaign }),
     ...(inApp && { in_app: inApp }),
   })
   doc.querySelectorAll<HTMLAnchorElement>("a[href]").forEach((a) => {
@@ -86,7 +98,7 @@ export function mountMetrics(doc: Document) {
   doc.addEventListener("click", (e) => {
     const link = (e.target as Element | null)?.closest<HTMLElement>("[data-cta]")
     const cta = link?.dataset.cta
-    if (cta) ping("marketing_cta_clicked", { cta })
+    if (cta) ping("marketing_cta_clicked", { cta, ...(page && { page }) })
   })
   if (typeof IntersectionObserver === "undefined") return
   // Once per section per page load, when half of it is on screen or it fills half the screen.
