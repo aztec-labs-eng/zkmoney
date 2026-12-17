@@ -2208,6 +2208,7 @@ describe("engine sign-up", () => {
         const failed = (await pickManager(page)) as { ok: boolean; failure: object }
         expect(failed.ok).toBe(false)
         expect(failed.failure).not.toHaveProperty("refusal")
+        expect(failed.failure).toMatchObject({ passkeyWritten: true })
         expect(page.states.at(-1)?.signUp?.step).toBe("choosing")
         expect(await pickManager(page)).toMatchObject({ ok: true })
         expect(await signedUp).toMatchObject({ ok: true })

@@ -1224,6 +1224,7 @@ export function createEngine(deps: EngineDeps): Engine {
         void bestEffort("unknown", deps.keeper?.handOff(held.kept) ?? Promise.resolve()).then(() =>
           deps.reload(),
         ),
+      noteAs: held.tag ?? held.address,
     })
     keyAdds.set(held, add)
     return add
@@ -1249,8 +1250,8 @@ export function createEngine(deps: EngineDeps): Engine {
   }
   /**
    * Has the app create a backup passkey `where` the person picked, outside the sign-up passkey's
-   * manager, and seals the account's key to it. A passkey the web's rules refuse stays where it was
-   * made: the page can't delete it.
+   * manager, and seals the account's key to it. A passkey the web's rules refuse, or whose seal
+   * failed, stays where it was made: the page can't delete it.
    */
   const addBackupPasskey = async (
     waiting: NonNullable<typeof choosing>,
@@ -1265,12 +1266,13 @@ export function createEngine(deps: EngineDeps): Engine {
       where,
     })
     const second = await waiting.seal(backup).catch((e: unknown) => {
-      // The web refuses a backup whose id no backup key carries: the person picks another place.
-      throw e instanceof BackupCredentialIdLengthError
-        ? markPasskeyWritten(
-            new WalletError("passkey.backupRefused", diagnosticText(e), { cause: e }),
-          )
-        : e
+      // The backup passkey exists from here on, so a failure says so. The web refuses a backup whose
+      // id no backup key carries: the person picks another place.
+      throw markPasskeyWritten(
+        e instanceof BackupCredentialIdLengthError
+          ? new WalletError("passkey.backupRefused", diagnosticText(e), { cause: e })
+          : e,
+      )
     })
     return {
       second,

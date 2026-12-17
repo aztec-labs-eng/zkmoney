@@ -47,6 +47,11 @@ export interface SignInChain {
    * beside its passkey, as a new account the phone holds may.
    */
   phoneKeys?(msks: readonly Fr[]): Promise<readonly string[]>
+  /**
+   * The key sets this phone's sign-ups saved for the accounts it holds. A new account with a second
+   * key derives from both, and L1 lists neither until its @tag registers.
+   */
+  keySets?: readonly (readonly string[])[]
   /** The keys L1 lists for a tag's account, which name a backup passkey's account. */
   byTag(tag: string): Promise<PasskeyByTagLookup>
   /**
@@ -256,6 +261,13 @@ async function registered(
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
+/** Each key set once, whatever its order: a phone key's set may also be a saved one. */
+function distinct(sets: readonly (readonly string[])[]) {
+  const byKeys = new Map<string, readonly string[]>()
+  for (const set of sets) byKeys.set(set.join().toLowerCase().split(",").sort().join(), set)
+  return [...byKeys.values()]
+}
+
 /** The key holds a registered account this device cannot confirm, worded as front-core words it. */
 const unverifiedIdentity = (accounts: readonly string[]) =>
   new WalletError(
@@ -282,10 +294,11 @@ async function heldAccount(
   const msks = [candidates.first, candidates.second].filter((msk) => msk !== undefined)
   const phoneKeys = (await chain.phoneKeys?.(msks)) ?? []
   const sets = pubkeys.flatMap((pubkeyHex) =>
-    [[pubkeyHex], ...phoneKeys.map((phoneKey) => [pubkeyHex, phoneKey])].map((passkeys) => ({
-      pubkeyHex,
-      passkeys,
-    })),
+    distinct([
+      [pubkeyHex],
+      ...phoneKeys.map((phoneKey) => [pubkeyHex, phoneKey]),
+      ...(chain.keySets ?? []).filter((set) => set.some((key) => same(key, pubkeyHex))),
+    ]).map((passkeys) => ({ pubkeyHex, passkeys })),
   )
   const steps = await Promise.all(
     sets.map(async ({ pubkeyHex, passkeys }) => ({
