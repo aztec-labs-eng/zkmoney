@@ -219,7 +219,7 @@ describe("copy", () => {
     expect(document.querySelector("[data-savings-years-text]")?.textContent).toContain("10")
   })
 
-  it("uses US spelling and says funds, not money, for product actions", () => {
+  it("uses US spelling, the paylink word and no money in button labels", () => {
     const text = document.body.textContent ?? ""
     expect(text).not.toMatch(/\b(authorise|finalise|colour|behaviour|centre)\b/i)
     expect(text).not.toMatch(/\bpay[ -]links?\b/i)

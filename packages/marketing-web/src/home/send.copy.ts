@@ -10,12 +10,12 @@ export const send = {
       text: "Pick an amount and add a note. No asking for wallet addresses.",
     },
     share: {
-      title: "Share it anywhere",
-      text: "Add the total and who's in. Everyone picks their name from one link and pays their share.",
+      title: "Send the link",
+      text: "Pick an amount and add a note. Send the paylink anywhere, and they can receive it without an account.",
     },
     claim: {
-      title: "They claim it",
-      text: "Send a request link for bounties and freelance jobs. Each request uses a new address, so no one can link your payments.",
+      title: "They receive it",
+      text: "They choose zk.money or an Ethereum wallet, and the money goes straight to them.",
     },
   },
   card: {

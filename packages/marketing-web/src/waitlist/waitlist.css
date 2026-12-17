@@ -905,8 +905,8 @@
 }
 
 .wl-general__benefits .wl-option__tile {
-  color: #ffffff;
-  background: linear-gradient(90deg, #6656eb 0%, #4a6be8 100%);
+  color: var(--night-muted);
+  background: var(--night-raised);
 }
 
 .wl-options {
@@ -954,10 +954,6 @@
   color: var(--night-ink);
 }
 
-.wl-option.is-on .wl-option__tile {
-  background: linear-gradient(90deg, #6656eb 0%, #4a6be8 100%);
-  color: #ffffff;
-}
 
 .wl-option__text {
   display: flex;

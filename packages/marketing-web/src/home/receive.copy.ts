@@ -1,7 +1,7 @@
-/* Anyone can pay you (Paper 9H-0, phone b3H4). The scene strings are the illustration's. */
+/* Receive money from anyone (Paper 9H-0, phone b3H4). The scene strings are the illustration's. */
 export const receive = {
-  titleA: "Anyone can",
-  titleB: "pay you",
+  titleA: "Receive money",
+  titleB: "from anyone",
   lede: "Friends, groups and clients can pay you from zk.money or any crypto wallet.",
   usesLabel: "Ways to receive money",
   uses: {

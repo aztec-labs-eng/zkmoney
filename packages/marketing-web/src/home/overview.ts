@@ -171,6 +171,7 @@ export function mountOverview(root: HTMLElement, reduceMotion: boolean) {
     heading.replaceChildren(
       verb,
       caret,
+      document.createTextNode(" "),
       document.createElement("br"),
       document.createTextNode(lines[1] ?? ""),
     )

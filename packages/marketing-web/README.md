@@ -15,11 +15,11 @@ pnpm typecheck  # tsc --noEmit
 
 ## What the test pins
 
-`test/page.test.ts` reads `index.html` filled with its copy and checks that every outbound link is https to a known host, every in-page anchor resolves, every wallet call to action opens the wallet, every referenced image and font exists in `public/`, the social card metadata is absolute, the FAQPage data matches the FAQ, and the copy keeps the repository's spelling and "funds" rules.
+`test/page.test.ts` reads `index.html` filled with its copy and checks that every outbound link is https to a known host, every in-page anchor resolves, every wallet call to action opens the wallet, every referenced image and font exists in `public/`, the social card metadata is absolute, the FAQPage data matches the FAQ, and the copy avoids spaced pay-link wording and keeps money out of button labels.
 
 ## Assets
 
-- The hero portal (`src/home/portal.ts`) is a three.js scene: the same dollar renders as the other sections fly into a light seam and leave as numbers. `src/home/hero.ts` loads it after the page's `load` event, so it never delays the first paint. Without WebGL2, or with reduced motion, the hero shows a still drawn in CSS instead.
+- The hero portal (`src/home/portal.ts`) is a three.js scene: extruded Sen dollar signs fly into a quiet light seam and leave as numbers. There is no flash when a dollar crosses. `src/home/hero.ts` loads it after the page's `load` event, so it never delays the first paint. Without WebGL2, or with reduced motion, the hero shows a still drawn in CSS instead.
 - `public/home/*.webp` are the 3D renders and the app screen exported from the Paper file.
 - `public/fonts/Sen-VariableFont.ttf` is the brand font from `packages/design-system/fonts`.
 - `public/favicon.png` and `public/og.png` are the wallet's own.

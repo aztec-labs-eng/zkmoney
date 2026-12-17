@@ -29,7 +29,7 @@ export default {
     title: "Early access to zk.money",
     headline: "Be first to try",
     headlineEnd: "what’s next",
-    lede: "One list for everything new at zk.money. Pick what you want and we’ll email you when it’s ready.",
+    lede: "Pick what you want to try. We’ll email you when it’s ready.",
     eyebrow: "Early access",
     join: "Join the list",
     finePrint: "We only email you about what you picked. Unsubscribe anytime.",
@@ -59,7 +59,7 @@ export default {
     options: {
       app: "zk.money for iPhone and Android.",
       card: "Spend your balance anywhere cards are accepted.",
-      beta: "Try them first and tell us what you think.",
+      beta: "Choose which features we build first.",
     },
     follow: {
       phone: "Which phone do you use?",

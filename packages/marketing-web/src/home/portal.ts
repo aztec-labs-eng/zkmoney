@@ -4,10 +4,11 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js"
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js"
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js"
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
+import { FontLoader } from "three/addons/loaders/FontLoader.js"
+import { TextGeometry } from "three/addons/geometries/TextGeometry.js"
 import { MeshSurfaceSampler } from "three/addons/math/MeshSurfaceSampler.js"
-import { dollarContour, dollarHoles } from "./dollar-contour"
 
-// The hero's portal: metal dollar signs drift through a line of light and come out as numbers.
+// The hero's portal: extruded Sen dollar signs drift through a quiet seam and leave as numbers.
 // Loaded on demand by hero.ts, so the page never waits on three.js.
 
 const LINE_X = 0
@@ -20,7 +21,6 @@ const COUNT = 4
 const LOOP = SPACING * COUNT
 const END_X = 2.4
 const GLYPHS = "0123456789"
-const DOLLAR_WIDTH = 2
 const BACKGROUND = 0x1e1e1e
 
 const PASS_VERTEX = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`
@@ -55,37 +55,35 @@ export async function startPortal(
   camera.lookAt(0, 0, 0)
 
   const clip = new THREE.Plane(new THREE.Vector3(-1, 0, 0), LINE_X)
-  const lineLight = new THREE.PointLight(0xf2f2f5, 0, 5, 1.8)
-  lineLight.position.set(-0.4, 0, 0.9)
-  scene.add(lineLight)
-
-  // The same dollar artwork the site's mobile and closing sections use, traced into actual 3D
-  // geometry. Its front face carries the original render; its beveled side catches the light.
-  const dollarTex = await new THREE.TextureLoader().loadAsync("/home/dollar-3d.webp")
-  dollarTex.colorSpace = THREE.SRGBColorSpace
-  const dollarGeo = tracedDollar()
-  const sideMat = new THREE.MeshPhysicalMaterial({
-    color: 0xc9cad0,
+  // A true extruded dollar in the site's Sen typeface: the shape, not a picture stretched over
+  // geometry. Every face catches the same studio light as the closing and mobile renders.
+  const font = await new FontLoader().loadAsync("/home/sen-dollar.typeface.json")
+  const dollarGeo = new TextGeometry("$", {
+    font,
+    size: 1.75,
+    depth: 0.36,
+    curveSegments: 24,
+    bevelEnabled: true,
+    bevelThickness: 0.09,
+    bevelSize: 0.055,
+    bevelSegments: 8,
+  })
+  dollarGeo.center()
+  dollarGeo.computeVertexNormals()
+  const dollarMat = new THREE.MeshPhysicalMaterial({
+    color: 0xd2d4de,
     metalness: 1,
-    roughness: 0.27,
-    clearcoat: 0.5,
-    clearcoatRoughness: 0.25,
+    roughness: 0.3,
+    clearcoat: 0.35,
+    clearcoatRoughness: 0.3,
     clippingPlanes: [clip],
   })
-  const faceMat = new THREE.MeshStandardMaterial({
-    map: dollarTex,
-    metalness: 0.75,
-    roughness: 0.32,
-    clippingPlanes: [clip],
-  })
-  const dollarMat = [faceMat, sideMat]
 
   const items = Array.from({ length: COUNT }, (_, i) => {
     const mesh = new THREE.Mesh(dollarGeo, dollarMat)
     const group = new THREE.Group()
     group.add(mesh)
     scene.add(group)
-    // Sample the front face, so the numbers leave from the visible dollar's silhouette.
     const sampler = new MeshSurfaceSampler(mesh).build()
     const local = new Float32Array(SAMPLES * 3)
     const p = new THREE.Vector3()
@@ -186,43 +184,43 @@ export async function startPortal(
     gPos[i * 3 + 1] = y
     gPos[i * 3 + 2] = z
     const r = Math.hypot(y, z) || 1
-    gVel[i * 3] = 0.6 + Math.random() * 1.6
-    gVel[i * 3 + 1] = (y / r) * (0.15 + Math.random() * 0.5) + (Math.random() - 0.5) * 0.3
-    gVel[i * 3 + 2] = (Math.random() - 0.5) * 0.8
+    gVel[i * 3] = 0.35 + Math.random() * 0.9
+    gVel[i * 3 + 1] = (y / r) * (0.08 + Math.random() * 0.28) + (Math.random() - 0.5) * 0.18
+    gVel[i * 3 + 2] = (Math.random() - 0.5) * 0.45
     gAge[i] = 0
-    gLife[i] = 3.6 + Math.random() * 1.6
-    gBase[i] = 11 + Math.random() * 6
+    gLife[i] = 5.5 + Math.random() * 2.5
+    gBase[i] = 13 + Math.random() * 6
     gGlyph[i] = Math.floor(Math.random() * GLYPHS.length)
   }
 
-  // The line of light, jittering harder as a dollar passes through.
+  // The line of light. It stays steady as the dollars pass through.
   const lineMat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     depthTest: false,
     blending: THREE.AdditiveBlending,
     toneMapped: false,
-    uniforms: { uTime: { value: 0 }, uPulse: { value: 0 } },
+    uniforms: { uTime: { value: 0 } },
     vertexShader: PASS_VERTEX,
     fragmentShader: `
-      varying vec2 vUv; uniform float uTime; uniform float uPulse;
+      varying vec2 vUv; uniform float uTime;
       float h(float n){ return fract(sin(n) * 43758.5453); }
       float n1(float x){ float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(h(i), h(i + 1.0), f); }
       void main(){
         float x = (vUv.x - 0.5) * ${LINE_W.toFixed(2)};
         float yy = (vUv.y - 0.5) * ${LINE_PH.toFixed(2)};
         float y = yy / ${(LINE_H / 2).toFixed(3)};
-        float j = (n1(y * 9.0 + uTime * 7.0) - 0.5) * (0.016 + 0.05 * uPulse) + (n1(y * 33.0 - uTime * 19.0) - 0.5) * (0.008 + 0.022 * uPulse);
+        float j = (n1(y * 9.0 + uTime * 7.0) - 0.5) * 0.016 + (n1(y * 33.0 - uTime * 19.0) - 0.5) * 0.008;
         float d = abs(x - j);
         vec2 e = abs(vUv * 2.0 - 1.0);
         float win = (1.0 - smoothstep(0.7, 1.0, e.x)) * (1.0 - smoothstep(0.7, 1.0, e.y));
         float body = smoothstep(1.12, 0.55, abs(y));
         float tip = smoothstep(1.0, 0.82, abs(y));
-        float core = exp(-d * d / (0.00011 + 0.00016 * uPulse)) * tip;
-        float glow = exp(-d / (0.03 + 0.035 * uPulse)) * body;
-        float haze = exp(-d / (0.22 + 0.14 * uPulse)) * exp(-yy * yy / 1.1);
-        float flick = 0.86 + 0.14 * n1(uTime * 23.0 + y * 2.0);
-        vec3 c = vec3(1.0) * core * (4.2 + 2.6 * uPulse) + vec3(0.9, 0.9, 0.94) * glow * (0.9 + 1.3 * uPulse) + vec3(0.7, 0.7, 0.76) * haze * (0.1 + 0.24 * uPulse);
+        float core = exp(-d * d / 0.00011) * tip;
+        float glow = exp(-d / 0.03) * body;
+        float haze = exp(-d / 0.22) * exp(-yy * yy / 1.1);
+        float flick = 0.94 + 0.06 * n1(uTime * 23.0 + y * 2.0);
+        vec3 c = vec3(1.0) * core * 4.2 + vec3(0.9, 0.9, 0.94) * glow * 0.9 + vec3(0.7, 0.7, 0.76) * haze * 0.1;
         gl_FragColor = vec4(c * flick * win, 1.0);
       }`,
   })
@@ -271,12 +269,10 @@ export async function startPortal(
   resizer.observe(stage)
 
   let time = 0
-  let pulse = 0
   const v = new THREE.Vector3()
 
   function step(dt: number) {
     time += dt
-    let near = 0
     for (const it of items) {
       const x = ((((it.offset + SPEED * time) % LOOP) + LOOP) % LOOP) - LOOP + END_X
       if (x < it.lastX) it.emitted.fill(0)
@@ -289,7 +285,6 @@ export async function startPortal(
         0.12 * Math.sin(time * 0.9 + it.phase),
       )
       g.updateMatrixWorld(true)
-      near = Math.max(near, 1 - Math.min(1, Math.abs(x - LINE_X) / 1.6))
       if (x < LINE_X - 1.4) continue
       const m = it.mesh.matrixWorld
       for (let s = 0; s < SAMPLES; s++) {
@@ -297,13 +292,10 @@ export async function startPortal(
         v.set(it.local[s * 3], it.local[s * 3 + 1], it.local[s * 3 + 2]).applyMatrix4(m)
         if (v.x < LINE_X) continue
         it.emitted[s] = 1
-        emitGlyph(LINE_X + 0.02, v.y, v.z)
+        if (Math.random() < 0.035) emitGlyph(LINE_X + 0.02, v.y, v.z)
       }
     }
-    pulse += (near - pulse) * Math.min(1, dt * 6)
     lineMat.uniforms.uTime.value = time
-    lineMat.uniforms.uPulse.value = pulse
-    lineLight.intensity = 0.1 + 0.8 * pulse
 
     const damp = Math.exp(-1.3 * dt)
     const drag = Math.exp(-0.12 * dt)
@@ -314,7 +306,7 @@ export async function startPortal(
       }
       gAge[i] += dt
       const k = i * 3
-      gVel[k] += 0.55 * dt
+      gVel[k] += 0.22 * dt
       gVel[k] *= drag
       gVel[k + 1] += 0.25 * Math.sin(gPos[k] * 0.9 + time * 1.3 + i) * dt
       gVel[k + 1] *= damp
@@ -326,7 +318,7 @@ export async function startPortal(
       const mo = Math.min(1, Math.max(0, (gAge[i] - 0.12) / 0.5))
       gMorph[i] = mo * mo * (3 - 2 * mo)
       gSize[i] = 3 + (gBase[i] - 3) * gMorph[i]
-      gAlpha[i] = 0.9 * Math.min(1, gAge[i] * 10) * Math.pow(1 - t, 1.2)
+      gAlpha[i] = 0.9 * Math.min(1, gAge[i] * 6) * Math.pow(1 - t, 1.5)
       gTint[i] = 0.9 * Math.min(1, gAge[i] / 2.2)
       if (gMorph[i] > 0.5 && Math.random() < dt * 3)
         gGlyph[i] = Math.floor(Math.random() * GLYPHS.length)
@@ -355,37 +347,6 @@ export async function startPortal(
     resizer.disconnect()
     renderer.dispose()
   }
-}
-
-const CONTOUR_W = 420
-const CONTOUR_H = 667
-
-/** Builds the dollar from the contour of its rendered artwork, with depth, a bevel and UVs that
- * map the original image onto both faces. */
-function tracedDollar() {
-  const scale = DOLLAR_WIDTH / CONTOUR_W
-  const point = ([x, y]: readonly [number, number]) =>
-    new THREE.Vector2((x - CONTOUR_W / 2) * scale, (CONTOUR_H / 2 - y) * scale)
-  const shape = new THREE.Shape(dollarContour.map(point))
-  for (const loop of dollarHoles) shape.holes.push(new THREE.Path(loop.map(point)))
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: 0.24,
-    bevelEnabled: true,
-    bevelSegments: 4,
-    steps: 1,
-    bevelSize: 0.025,
-    bevelThickness: 0.045,
-    curveSegments: 1,
-  })
-  const uv = geo.attributes.uv
-  for (let i = 0; i < uv.count; i++) {
-    const x = uv.getX(i) / scale + CONTOUR_W / 2
-    const y = uv.getY(i) / scale + CONTOUR_H / 2
-    uv.setXY(i, x / CONTOUR_W, 1 - y / CONTOUR_H)
-  }
-  geo.center()
-  geo.computeVertexNormals()
-  return geo
 }
 
 function dynamic(array: Float32Array, size: number) {
