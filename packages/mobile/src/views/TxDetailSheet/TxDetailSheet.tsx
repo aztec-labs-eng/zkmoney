@@ -42,6 +42,7 @@ import { rowTime } from "../../logic/time/time"
 import { useCopy } from "../../hooks/useCopy"
 import { sharePaylink } from "../ActivityItemRow/ActivityItemRow"
 import { CancelLink, useCancelLink } from "../CancelLink/CancelLink"
+import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./TxDetailSheet.copy"
 
@@ -122,6 +123,14 @@ export function TxDetailSheet({
     spoken: error ? `${status.label}, ${error}` : status.label,
   }
   const note: DetailItem[] = item.note ? [[copy.row.note, item.note]] : []
+  // Where a withdrawal landed and as what, Ethereum included, so a send reads the same on any chain.
+  const network: DetailItem[] =
+    item.kind === "withdrawal"
+      ? [
+          [copy.row.network, item.network ?? chainsCopy.ethereum],
+          ...(item.coin ? [[copy.row.token, item.coin] as const] : []),
+        ]
+      : []
   const rows: DetailItem[] =
     item.kind === "savingsMove"
       ? [
@@ -144,7 +153,15 @@ export function TxDetailSheet({
             ? []
             : [[copy.row.linkExpiry, expiryLabel(item.claimableUntil, now)] as const]),
         ]
-      : [[copy.row.amount, shown], ...note, [copy.row.date, date], hash, "divider", badge]
+      : [
+          [copy.row.amount, shown],
+          ...note,
+          ...network,
+          [copy.row.date, date],
+          hash,
+          "divider",
+          badge,
+        ]
   const url = item.kind === "paylink" ? item.url : undefined
   const cancellable = item.kind === "paylink" && item.cancellable
   const recovery = item.kind === "deposit" ? item.recovery : undefined
