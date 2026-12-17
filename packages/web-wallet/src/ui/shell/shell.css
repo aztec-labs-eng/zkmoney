@@ -14,36 +14,16 @@
   --ww-shadow-consent: 0 24px 80px rgba(0, 0, 0, 0.55); /* the analytics consent card */
 
   /* The wallet's own surfaces. */
-  --ww-surface-slide: rgba(255, 255, 255, 0.1); /* home quick-action slides */
-  --ww-surface-slide-fresh: linear-gradient(
-    90deg,
-    rgba(102, 86, 235, 0.3),
-    rgba(74, 107, 232, 0.3)
-  );
   --ww-surface-positive: #29312d; /* privacy and invite notices */
-  --ww-surface-chip: #3c3c3c;
   --ww-warning-rgb: 255, 224, 113; /* warning notes, and the dot of waiting ones */
-  --ww-hint: rgba(var(--ink-rgb), 0.45); /* picker search hints and the search's clear button */
-  --ww-hint-strong: rgba(var(--ink-rgb), 0.75); /* the clear button on hover */
   --ww-text-faint: color-mix(in srgb, var(--text-primary) 50%, transparent); /* card small print */
   --ww-transfer-label: var(--palette-indigo-200); /* the From and To labels of a transfer */
 }
 :root[data-theme="light"] {
   /* The dialog clips past its 16px padding, and over the pale scrim that clip shows a hard edge. */
   --ww-shadow-consent: 0 4px 12px rgba(var(--ink-rgb), 0.12);
-  --ww-surface-slide: var(--surface-faint);
-  /* Paler, over the slide surface, so the slide's gray body text reads. */
-  --ww-surface-slide-fresh: linear-gradient(
-      90deg,
-      rgba(102, 86, 235, 0.15),
-      rgba(74, 107, 232, 0.15)
-    ),
-    var(--ww-surface-slide);
   --ww-surface-positive: #e4f3ea;
-  --ww-surface-chip: var(--surface-track);
   --ww-warning-rgb: 128, 89, 0; /* darker than --accent-gold, so text holds over its own tint */
-  --ww-hint: var(--text-secondary);
-  --ww-hint-strong: var(--text-primary);
   --ww-text-faint: rgba(var(--ink-rgb), 0.65);
   --ww-transfer-label: var(--accent-violet);
 }
@@ -5234,7 +5214,7 @@ details[open] .ww-withdraw__warning-chevron {
   width: 56px;
   height: 56px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #7c3aed 0%, #3b82f6 100%);
+  background: var(--gradient-brand);
 }
 /* In the signup stepper the step's own key already marks the passkey. */
 .ww-signup-step .ww-phone-steps__badge {
@@ -7245,9 +7225,7 @@ details[open] .ww-withdraw__warning-chevron {
   justify-content: center;
   gap: var(--space-16);
   padding: var(--space-16);
-  background: radial-gradient(60% 45% at 50% 0%, rgba(120, 40, 200, 0.45), transparent 70%),
-    radial-gradient(40% 35% at 0% 30%, rgba(6, 147, 255, 0.18), transparent 70%),
-    var(--surface-dark);
+  background: var(--surface-dark);
 }
 .ww-receive-full__bar {
   position: absolute;

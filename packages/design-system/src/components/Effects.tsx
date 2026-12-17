@@ -214,8 +214,8 @@ export function GradientSpinner({ size = 40, period = 1.4 }: GradientSpinnerProp
       <svg width={size} height={size} viewBox="0 0 40 40" fill="none" aria-label="Loading">
         <defs>
           <linearGradient id={gradId} x1="20" y1="0" x2="20" y2="40" gradientUnits="userSpaceOnUse">
-            <stop stopColor="#7C3AED" />
-            <stop offset="1" stopColor="#2D6BFF" />
+            <stop style={{ stopColor: "var(--purple-500)" }} />
+            <stop offset="1" style={{ stopColor: "var(--blue-500)" }} />
           </linearGradient>
         </defs>
         <path d={GRADIENT_SPINNER_ARC} fill={`url(#${gradId})`} />

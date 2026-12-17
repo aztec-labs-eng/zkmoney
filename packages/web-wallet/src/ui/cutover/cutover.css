@@ -28,7 +28,11 @@
       color-mix(in srgb, var(--purple-500) 35%, transparent),
       transparent 70%
     ),
-    radial-gradient(40% 40% at 50% 20%, rgba(6, 147, 255, 0.18), transparent 70%);
+    radial-gradient(
+      40% 40% at 50% 20%,
+      color-mix(in srgb, var(--blue-500) 18%, transparent),
+      transparent 70%
+    );
   pointer-events: none;
 }
 .ww-cutover__bar {
@@ -341,7 +345,7 @@ button.ww-cutover__account {
   gap: 8px;
   padding: 10px 16px;
   border-top: 1px solid var(--border-hairline);
-  background: rgba(6, 147, 255, 0.05);
+  background: color-mix(in srgb, var(--blue-500) 5%, transparent);
   font-size: 12px;
   line-height: 1.4;
   color: var(--text-secondary);
@@ -869,9 +873,9 @@ button.ww-cutover__account {
     ),
     radial-gradient(
       circle closest-side at 58% 58%,
-      rgba(6, 147, 255, 0.35),
-      rgba(6, 147, 255, 0.15) 45%,
-      rgba(6, 147, 255, 0.04) 75%,
+      color-mix(in srgb, var(--blue-500) 35%, transparent),
+      color-mix(in srgb, var(--blue-500) 15%, transparent) 45%,
+      color-mix(in srgb, var(--blue-500) 4%, transparent) 75%,
       transparent
     );
   pointer-events: none;

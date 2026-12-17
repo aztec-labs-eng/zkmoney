@@ -12,7 +12,6 @@
   --palette-neutral-25: #fdfdfd;
   --palette-neutral-50: #f4f4f6;
   --palette-neutral-100: #e8e8eb;
-  --palette-neutral-150: #e4e4e8;
   --palette-neutral-300: #c9cacf;
   --palette-neutral-400: #949494;
   --palette-neutral-500: #6a6b71;
@@ -70,9 +69,7 @@
     --palette-neutral-700
   ); /* controls on a card: secondary buttons, the active tab */
   --surface-pink: var(--palette-red-900); /* destructive fills */
-  --surface-track: #0f100f; /* progressTrackBackground / cardImagePlaceholder */
   --surface-raised: var(--palette-neutral-800); /* fields, menus and chips over a sheet */
-  --surface-popover: var(--palette-neutral-800); /* dropdown lists */
   --glass-secondary-tint: var(--surface-strong); /* the "secondary" capsule's fill */
   /* The pinned top bar's glass once the page slides under it, on a phone and a desktop alike, and
      the line under it. */
@@ -220,26 +217,11 @@
   ); /* Checkbox, Paper E2.S2 */
   --link-from: var(--palette-indigo-300); /* a gradient link's lighter end, which its glyph takes */
   --link-to: var(--palette-blue-300);
-  --gradient-title: linear-gradient(52deg, #ffffff 30.5%, #f0f0f0 69.5%); /* titleTextGradient */
-  --gradient-icon: linear-gradient(to top, #ffffff 0%, #cacaca 71.2%); /* iconGradient */
-  --gradient-bg: linear-gradient(
-    to top,
-    var(--surface-dark) 0%,
-    var(--surface-dark) 35%,
-    #0d0b17 55%,
-    #1a1046 75%,
-    #2e1865 90%,
-    #3b1d84 100%
-  ); /* backgroundGradient */
-  --gradient-bg-launch: linear-gradient(
-    to bottom,
-    var(--surface-dark) 0%,
-    var(--surface-dark) 35%,
-    #0d0b17 55%,
-    #1a1046 75%,
-    #2e1865 90%,
-    #3b1d84 100%
-  );
+  --gradient-title: linear-gradient(
+    52deg,
+    var(--palette-white) 30.5%,
+    var(--palette-neutral-50) 69.5%
+  ); /* titleTextGradient */
 
   /* ---- Radii ---- */
   --radius-4: 4px;
@@ -252,7 +234,6 @@
   --radius-full: 9999px;
 
   /* ---- Spacing scale ---- */
-  --space-1: 1px; /* a small count capsule's vertical padding */
   --space-2: 2px;
   --space-4: 4px;
   --space-6: 6px;
@@ -321,7 +302,6 @@
   --shell-content-width: 820px; /* a page's column inside the shell */
   --page-form-width: 480px; /* a SecondaryPage form column, as Send and New request */
   --popover-width: 340px; /* a panel under its trigger, such as the Activity filters */
-  --shell-aside-width: 244px; /* a card beside a page's lead card, such as Invite friends */
   --calendar-day-height: 30px; /* a MonthCalendar day and weekday cell */
 
   /* ---- Breakpoints, mirrored by BREAKPOINTS in tokens.ts. Custom properties cannot drive a
@@ -386,11 +366,9 @@
   --surface-faint: var(--palette-neutral-50);
   --surface-strong: var(--palette-neutral-100);
   --surface-pink: var(--palette-red-100);
-  --surface-track: #e4e2ee;
   --surface-raised: var(--palette-neutral-50);
   --surface-sheet-float: var(--palette-white);
   --surface-sheet-button: var(--palette-neutral-50);
-  --surface-popover: var(--palette-neutral-25);
   --surface-menu: var(--surface-sheet);
   --surface-chip: var(--palette-neutral-100);
   --surface-icon: var(--palette-neutral-100);
@@ -445,26 +423,13 @@
 
   --text-label: var(--palette-neutral-500);
 
-  --gradient-title: linear-gradient(52deg, #1b1930 30.5%, #2d2a48 69.5%);
+  --gradient-title: linear-gradient(
+    52deg,
+    var(--palette-neutral-900) 30.5%,
+    var(--palette-neutral-800) 69.5%
+  );
   --link-from: var(--palette-indigo-500);
   --link-to: var(--palette-indigo-500);
-  --gradient-icon: linear-gradient(to top, #1b1930 0%, #4a4766 71.2%);
-  --gradient-bg: linear-gradient(
-    to top,
-    #f4f3f9 0%,
-    #f4f3f9 35%,
-    #eee8fb 60%,
-    #e5dbfa 85%,
-    #dccdf8 100%
-  );
-  --gradient-bg-launch: linear-gradient(
-    to bottom,
-    #f4f3f9 0%,
-    #f4f3f9 35%,
-    #eee8fb 60%,
-    #e5dbfa 85%,
-    #dccdf8 100%
-  );
 }
 
 /* Fills that keep their color in every theme (brand gradients, tooltips, toasts) keep the dark
