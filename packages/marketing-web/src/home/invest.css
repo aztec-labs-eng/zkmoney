@@ -193,14 +193,18 @@
   justify-content: center;
   gap: 8px;
   height: 50px;
+  border: 1px solid var(--border-card);
   border-radius: 999px;
-  background-color: var(--accent);
-  background-image: var(--accent-gradient);
+  background: var(--surface-raised);
   color: #ffffff;
   font-size: 15px;
   font-weight: 600;
   line-height: 20px;
-  transition: transform 0.2s ease;
+  transition: transform 0.2s ease, background-color 0.2s ease;
+}
+
+.invest__buy:hover {
+  background: rgb(255 255 255 / 0.16);
 }
 
 .invest__check {
