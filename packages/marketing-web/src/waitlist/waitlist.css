@@ -1548,6 +1548,7 @@
 .wl[data-waitlist="general"] .wl-general__benefits {
   gap: 22px;
   margin-top: 24px;
+  padding: 0;
 }
 
 .wl[data-waitlist="general"] .wl-general__benefits .wl-option__tile {
