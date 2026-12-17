@@ -81,9 +81,9 @@ export interface Contact {
   /** How this L2 contact was added (e.g. `"qr-scan"`). Absent for legacy/manual adds. */
   provenance?: ContactProvenance
   /**
-   * Added by the wallet, not the user: from an incoming transfer, or while a send that pays this
-   * person's request is in flight. Its requests count as from a non-contact until the user adds or
-   * pays it, or it pays one of the user's own requests.
+   * Added by the wallet, not the user, while a send that pays this person's request is in flight,
+   * or from an incoming transfer on earlier builds. Its requests count as from a non-contact until
+   * the user adds or pays it, or it pays the user.
    */
   autoAdded?: boolean
   /** Addresses this L2 contact held on retired rollups; its history there still matches them. */
