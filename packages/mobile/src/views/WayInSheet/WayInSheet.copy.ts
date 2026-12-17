@@ -31,24 +31,24 @@ export const copy = {
   stoppedLine: "Your wallet failed to sync twice. Please try again.",
   /**
    * With the multi-passkey flow, a remembered account's phone key, which logs in with Face ID or a
-   * fingerprint in place of its passkey. Choose an account names it as the sign-up's ready card
-   * does.
+   * fingerprint in place of its passkey. Choose an account names the key under its action as the
+   * sign-up's ready card does.
    */
   phoneKey: {
     name: secondKey.ready.phoneKey,
-    place: secondKey.ready.phoneKeyPlace,
-    // Proposed copy, pending review: Welcome back's button, by how the phone checks its owner.
+    // Proposed copy, pending review: the action, on Welcome back's button and Choose an account's
+    // row, by how the phone checks its owner.
     logIn: {
       faceID: "Log in with Face ID",
       touchID: "Log in with Touch ID",
       biometrics: "Log in with fingerprint or face",
     } satisfies Record<UnlockMethod["kind"], string>,
     // Proposed copy, pending review: what VoiceOver and TalkBack read for its row on Choose an
-    // account.
+    // account, which starts with the row's own words.
     logInAs: {
-      faceID: "Log in as @{tag} with Face ID",
-      touchID: "Log in as @{tag} with Touch ID",
-      biometrics: "Log in as @{tag} with fingerprint or face",
+      faceID: "Log in with Face ID as @{tag}",
+      touchID: "Log in with Touch ID as @{tag}",
+      biometrics: "Log in with fingerprint or face as @{tag}",
     } satisfies Record<UnlockMethod["kind"], string>,
   },
   /** Any passkey of the domain, on this phone or another device. */

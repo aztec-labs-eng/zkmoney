@@ -35,7 +35,7 @@ function fakeNative() {
     forgetRememberedAccount: () => {},
     rememberRegistered: () => {},
     signInWithPasskey: () => Promise.resolve(null),
-    phoneKeySignIns: () => "[]",
+    phoneKeySignIns: () => Promise.resolve("[]"),
     signInWithPhoneKey: () => Promise.resolve(null),
     keepsAccount: () => false,
     unlockMethod: () => null,

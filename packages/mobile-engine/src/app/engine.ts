@@ -1324,6 +1324,9 @@ export function createEngine(deps: EngineDeps): Engine {
     signIn: (assertion) => enter((booted) => booted.find(assertion)),
     async phoneKeySignIn(params) {
       multiPasskeyOnly()
+      // The switch that keeps no account for Face ID also opens none with a phone key.
+      if (!prefs.get().biometricUnlock)
+        throw new WalletError("account.unlockFailed", "unlock with Face ID is off")
       const ask = phoneKeyAsk(params)
       return enter((booted) => booted.findByPhoneKey(ask))
     },

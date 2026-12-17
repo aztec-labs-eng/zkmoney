@@ -13,6 +13,7 @@ import {
   address,
   backedUpAccountOf,
   chain,
+  deriveAddress,
   handleNaming,
   hex,
   passkey,
@@ -169,6 +170,19 @@ describe("phoneKeySignIn", () => {
     })
   })
 
+  it("opens the account as its backup passkey's when the phone remembers the account by its backup", async () => {
+    const { root, key, account: base, phoneKey } = await phoneKeyed()
+    const backup = passkey()
+    const backedUp = await backedUpAccountOf(root, backup)
+    const keys = [root.pubkey, backup.pubkey, key.pubkey]
+    const metadata = { ...backedUp.metadata, ...base.metadata }
+    const l2Address = await deriveAddress(base.msk, keys)
+    const account = { ...base, keys, metadata, l2Address }
+    const ask = { tag: "ada", credentialId: backup.credentialId, phoneKey }
+    const found = await phoneKeySignIn(chain(account), ask)
+    expect(found).toMatchObject({ address: l2Address, pubkeyHex: backup.pubkey, backup: true })
+  })
+
   it.each([
     {
       name: "a tag that names no account",
@@ -194,6 +208,15 @@ describe("phoneKeySignIn", () => {
         tag: "ada",
         credentialId: w.root.credentialId,
         phoneKey: { ...w.phoneKey, pubkey: w.root.pubkey },
+      }),
+      code: "account.unlockFailed",
+    },
+    {
+      name: "a key the account lists without an envelope",
+      ask: (w: Awaited<ReturnType<typeof phoneKeyed>>) => ({
+        tag: "ada",
+        credentialId: w.root.credentialId,
+        phoneKey: { ...w.phoneKey, credentialId: w.root.credentialId, pubkey: w.root.pubkey },
       }),
       code: "account.unlockFailed",
     },

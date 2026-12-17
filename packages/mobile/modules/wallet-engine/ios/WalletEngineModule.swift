@@ -164,9 +164,9 @@ public final class WalletEngineModule: Module {
     }
 
     /// The passkey ids of the remembered accounts this phone's phone key opens now,
-    /// `[credentialId]` in JSON, the last used first. Read with no sheet: an account whose key
-    /// can't be read is left out.
-    Function("phoneKeySignIns") { () -> String in
+    /// `[credentialId]` in JSON, the last used first. Read off the main thread with no sheet: an
+    /// account whose key can't be read is left out.
+    AsyncFunction("phoneKeySignIns") { () -> String in
       let ids = RememberedAccount.phoneKeySignIns(RememberedAccount.read()) {
         PhoneKey.state($0) == .ready
       }
@@ -327,9 +327,8 @@ public final class WalletEngineModule: Module {
           description: "\(credentialId) is not a passkey's id in base64url.")
       }
       await Self.untilActive()
-      guard let key = try await PhoneKey.open(found.slot, reason: Self.phoneKeySignInReason) else {
-        return nil
-      }
+      let reason = Self.phoneKeySignInReason(found.account.tag)
+      guard let key = try await PhoneKey.open(found.slot, reason: reason) else { return nil }
       let params = try JSONSerialization.data(withJSONObject: [
         "tag": found.account.tag,
         "credentialId": credentialId,
@@ -366,9 +365,9 @@ public final class WalletEngineModule: Module {
   private static let recorded: Set<String> = [
     "signIn", "createPasskeyFromRecord", "reopen", "phoneKeySignIn",
   ]
-  /// What iOS shows under Touch ID while the phone key opens an account. Face ID shows the app's
-  /// own words.
-  private static let phoneKeySignInReason = "Log in"
+  /// What iOS shows under Touch ID while the phone key opens the account `tag`. Face ID shows the
+  /// app's own words.
+  private static func phoneKeySignInReason(_ tag: String) -> String { "Log in as @\(tag)" }
 
   /// Remembers the account a sign-in or a sign-up by `credential` opened, as its reply says.
   private static func remember(_ reply: String, _ credential: String, signingUp: Bool = false) {

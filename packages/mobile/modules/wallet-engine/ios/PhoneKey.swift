@@ -195,6 +195,8 @@ enum PhoneKey {
     } catch {
       if closed(error) { return nil }
       try checkReady(slot)
+      // A face or finger that didn't match, or a sheet iOS couldn't show, says nothing of the key.
+      if error is LAError { throw PhoneKeyUnavailableException() }
       throw error
     }
     // The check passed on `context`, which opens the secret without asking again.

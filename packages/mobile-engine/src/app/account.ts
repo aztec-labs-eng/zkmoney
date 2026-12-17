@@ -442,9 +442,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
 
     // The account's keys stay the same for the page's life: an add's switch reloads it.
     const phoneKey = phone && (await accountPhoneKey(phone.host, phone.slot, found.passkeys))
+    const phoneKeyListed = listed(found.passkeys, phoneKey?.pubkey)
     const notifications = openNotifications(session, ctx.page, activity.asks, activity.asked, {
       attempts: derived([rotationView(session)], (view) => phoneKeyAttempts(view.records)),
-      phoneKeyListed: listed(found.passkeys, phoneKey?.pubkey),
+      phoneKeyListed,
     })
     const kept: KeptAccount = {
       version: 1,
@@ -509,7 +510,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       address: recipient.toString(),
       tag,
       kept,
-      ...(phoneKey && listed(found.passkeys, phoneKey.pubkey) && { phoneKeySlot: phoneKey.slot }),
+      ...(phoneKey && phoneKeyListed && { phoneKeySlot: phoneKey.slot }),
       ...(phone && { phone }),
       moved: rotations
         ? derived([rotations.view], (view) => movedKept(view.records, kept))
@@ -639,7 +640,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       const found = await phoneKeySignIn(await signInChain(tuple, held), ask)
       return {
         stale: await holdsOtherAccount(held, found, deriveAddress),
-        tag: ask.tag,
+        ...(found.tag && { tag: found.tag }),
         name: found.name,
         open: (tag) => open(tuple, found, tag, ask.credentialId),
       }

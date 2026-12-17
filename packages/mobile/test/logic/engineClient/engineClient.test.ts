@@ -63,7 +63,7 @@ function fakeNative(last: object | null, reply: string | null | Error, remembere
       )
     },
     signInWithPasskey: (credentialId) => (calls.push(`ask ${credentialId}`), answer()),
-    phoneKeySignIns: () => phone.phoneKeys,
+    phoneKeySignIns: () => Promise.resolve(phone.phoneKeys),
     signInWithPhoneKey: (credentialId) => (calls.push(`phone key ${credentialId}`), answer()),
     keepsAccount: () => phone.kept,
     unlockMethod: () => phone.method,
@@ -257,13 +257,16 @@ test("a passkey sign-in starts the page first, and asks for the passkey it is gi
   assert.deepEqual(calls, ["start", "ask bWF5YQ", "ask null"])
 })
 
-test("the phone keys that can log in are the phone's, and none in a build without the multi-passkey flow", () => {
+test("the phone keys that can log in are the phone's, and none in a build without the multi-passkey flow", async () => {
   const { native, phone } = fakeNative(null, null)
+  const multi = createEngineClient(native, { multiPasskey: true })
   phone.phoneKeys = '["bWF5YQ", 3, "", null]'
-  assert.deepEqual(createEngineClient(native, { multiPasskey: true }).phoneKeySignIns(), ["bWF5YQ"])
-  assert.deepEqual(createEngineClient(native).phoneKeySignIns(), [])
+  assert.deepEqual(await multi.phoneKeySignIns(), ["bWF5YQ"])
+  assert.deepEqual(await createEngineClient(native).phoneKeySignIns(), [])
   phone.phoneKeys = "not JSON"
-  assert.deepEqual(createEngineClient(native, { multiPasskey: true }).phoneKeySignIns(), [])
+  assert.deepEqual(await multi.phoneKeySignIns(), [])
+  native.phoneKeySignIns = () => Promise.reject(new Error("the Keychain refused"))
+  assert.deepEqual(await multi.phoneKeySignIns(), [])
 })
 
 test("a phone key's log-in starts the page, asks for the account's key and gives the page's reply", async () => {
@@ -289,6 +292,10 @@ test("a page's refusal of a phone key is the phone key's, and a network out of r
     ok: false,
     failure: { code: "phoneKey.refused", report: "r1" },
   })
+  for (const code of ["account.unlockFailed", "identity.unverified", "passkey.ambiguous"]) {
+    const refused = await replying({ code })
+    assert.equal(refused && !refused.ok && refused.failure.code, "phoneKey.refused")
+  }
   const unreachable = { code: "account.unlockFailed", unreachable: true }
   assert.deepEqual(await replying(unreachable), { ok: false, failure: unreachable })
   const held = { code: "backupPasskey.attemptPending" }
@@ -305,6 +312,15 @@ test("a phone key that no longer opens, is gone or can't be checked now says whi
   assert.equal(await failure(coded("WalletEnginePhoneKeyMissing")), "phoneKey.missing")
   assert.equal(await failure(coded("WalletEnginePhoneKeyCheck")), "phoneKey.unavailable")
   assert.equal(await failure(coded("WalletEnginePageNotLoaded")), "wallet.notReady")
+  assert.equal(await failure(coded("WalletEnginePageLost")), "wallet.lost")
+})
+
+test("a phone that failed to ask for its phone key, with the page up, leaves the key offered", async () => {
+  const { native, post } = fakeNative(null, new Error("no window"))
+  const client = createEngineClient(native, { multiPasskey: true })
+  post(READY)
+  const reply = await client.signInWithPhoneKey("bWF5YQ")
+  assert.equal(reply && !reply.ok && reply.failure.code, "phoneKey.unavailable")
 })
 
 test("a build without the multi-passkey flow asks for no phone key", async () => {

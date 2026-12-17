@@ -244,7 +244,7 @@ export function WelcomeScreen({
           onPress={onLogIn}
         />
       )
-      // A kept account that Face ID didn't open offers Face ID again, so its phone key waits.
+      // While a kept account's Face ID missed, the welcome offers no phone key for it.
       const phoneKey = !unlock && phoneKeyOf(tag)
       account = tag
       title = fill(copy.welcomeBack, { tag })
@@ -294,7 +294,7 @@ export function WelcomeScreen({
       actions = (
         <Card style={styles.list}>
           {tags.map((tag, at) => {
-            // The kept account that Face ID didn't open offers Face ID on its own row.
+            // While the kept account's Face ID missed, its row offers no phone key.
             const phoneKey = !(at === 0 && unlock) && phoneKeyOf(tag)
             return (
               <View key={tag}>
@@ -324,8 +324,8 @@ export function WelcomeScreen({
                         />
                       )
                     }
-                    title={copy.phoneKey.name}
-                    subtitle={copy.phoneKey.place[phoneKey]}
+                    title={copy.phoneKey.logIn[phoneKey]}
+                    subtitle={copy.phoneKey.name}
                     accessibilityLabel={fill(copy.phoneKey.logInAs[phoneKey], { tag })}
                     onPress={() => {
                       setSwiped(undefined)

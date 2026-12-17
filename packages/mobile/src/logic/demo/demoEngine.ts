@@ -665,7 +665,7 @@ export function createDemoEngineClient(
     payment: paymentStore,
     reports: createReports((params) => answer("sendReport", params)),
     signInWithPasskey: async () => ({ ok: false, failure: REFUSED }),
-    phoneKeySignIns: () => [],
+    phoneKeySignIns: async () => [],
     signInWithPhoneKey: async () => ({ ok: false, failure: REFUSED }),
     // The demo's sample wallet opens without one, and Settings shows the phone's own switch.
     keepsAccount: () => false,

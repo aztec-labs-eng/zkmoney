@@ -11,6 +11,7 @@ import {
   NO_LOSSES,
   OPENING_MS,
   phoneKeyGone,
+  phoneKeyTags,
   registeredTag,
   rememberedTag,
   settle,
@@ -47,6 +48,25 @@ test("a phone key the page refused, or one that no longer opens, leaves the acco
   assert.equal(ended("wallet.notReady"), false)
   assert.equal(phoneKeyGone(undefined), false)
   assert.equal(phoneKeyGone({ ok: true, value: { address: "0x1" } }), false)
+})
+
+test("the welcome offers the phone keys the phone listed, less those that opened nothing", () => {
+  const remembered = [
+    { tag: "ada", credentialId: "a" },
+    { tag: "bo", credentialId: "b" },
+    { tag: "cy", credentialId: "c" },
+  ]
+  assert.deepEqual(phoneKeyTags(remembered, ["c", "a"], []), ["ada", "cy"])
+  assert.deepEqual(phoneKeyTags(remembered, ["a", "c", "z"], ["a"]), ["cy"])
+  assert.deepEqual(phoneKeyTags(remembered, [], []), [])
+})
+
+test("a phone key that opened nothing drops from the welcome, and one in a lockout stays", () => {
+  const remembered = [{ tag: "ada", credentialId: "a" }]
+  const after = (code: string) =>
+    phoneKeyTags(remembered, ["a"], phoneKeyGone({ ok: false, failure: { code } }) ? ["a"] : [])
+  assert.deepEqual(after("phoneKey.refused"), [])
+  assert.deepEqual(after("phoneKey.unavailable"), ["ada"])
 })
 
 test("a refused sign-in keeps its failure for the screen", () => {

@@ -111,10 +111,10 @@ declare class WalletEngineModule extends NativeModule<Events> {
   signInWithPasskey(credentialId: string | null): Promise<string | null>
   /**
    * The remembered accounts whose phone key can log in now, by their passkey's id, as JSON: each
-   * one the phone remembered with its phone key's slot, whose slot holds a ready key. Read at once,
-   * with no prompt.
+   * one the phone remembered with its phone key's slot, whose slot holds a ready key. Read off the
+   * main thread, with no prompt.
    */
-  phoneKeySignIns(): string
+  phoneKeySignIns(): Promise<string>
   /**
    * Asks Face ID, Touch ID, or a fingerprint or face for the phone key of the remembered account
    * whose passkey is `credentialId`, then hands the key, its secret among it, to the page's

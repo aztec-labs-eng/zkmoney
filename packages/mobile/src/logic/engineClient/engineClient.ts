@@ -91,7 +91,7 @@ export interface EngineNative {
   forgetRememberedAccount(credentialId: string): void
   rememberRegistered(tag: string): void
   signInWithPasskey(credentialId: string | null): Promise<string | null>
-  phoneKeySignIns(): string
+  phoneKeySignIns(): Promise<string>
   signInWithPhoneKey(credentialId: string): Promise<string | null>
   keepsAccount(): boolean
   unlockMethod(): UnlockMethod | null
@@ -187,9 +187,9 @@ export interface EngineClient {
   /**
    * The remembered accounts whose phone key can log in now, by their passkey's id: the phone holds
    * a ready key in the slot it remembered with the account. Asked of the phone each time, with no
-   * prompt. None in a build without the multi-passkey flow.
+   * prompt. None in a build without the multi-passkey flow, and none when the phone can't say.
    */
-  phoneKeySignIns(): readonly string[]
+  phoneKeySignIns(): Promise<readonly string[]>
   /**
    * Asks Face ID or a fingerprint for the phone key of the remembered account whose passkey is
    * `credentialId`, and signs in the account it opens, which then signs with that passkey. The
@@ -245,6 +245,8 @@ const PHONE_KEY_FAILURES: Record<string, string> = {
   WalletEnginePhoneKeyMissing: "phoneKey.missing",
   // Face ID or the fingerprint check can't approve the key now, as in a lockout.
   WalletEnginePhoneKeyCheck: "phoneKey.unavailable",
+  // The page took the key, and the phone ended it or a new page replaced it before it replied.
+  WalletEnginePageLost: "wallet.lost",
 }
 
 /** The page's refusals of a phone key's log-in: the account doesn't open with that key. */
@@ -264,28 +266,24 @@ function phoneKeyReply(reply: EngineReply<"phoneKeySignIn">): EngineReply<"phone
   return { ok: false, failure }
 }
 
-/** The passkey ids in the native module's JSON, without anything that is not one. */
-function credentialIdsFrom(json: string): readonly string[] {
+/** The items of the native module's JSON array, or none when it is not one. */
+function arrayFrom(json: string): readonly unknown[] {
   let items: unknown
   try {
     items = JSON.parse(json)
   } catch {
     return []
   }
-  if (!Array.isArray(items)) return []
-  return items.filter((item): item is string => typeof item === "string" && item.length > 0)
+  return Array.isArray(items) ? items : []
 }
+
+/** The passkey ids in the native module's JSON, without anything that is not one. */
+const credentialIdsFrom = (json: string): readonly string[] =>
+  arrayFrom(json).filter((item): item is string => typeof item === "string" && item.length > 0)
 
 /** The remembered accounts in the native module's JSON, without anything that is not one. */
 function rememberedFrom(json: string): readonly RememberedAccount[] {
-  let items: unknown
-  try {
-    items = JSON.parse(json)
-  } catch {
-    return []
-  }
-  if (!Array.isArray(items)) return []
-  return items.flatMap((item: unknown) => {
+  return arrayFrom(json).flatMap((item: unknown) => {
     const { tag, credentialId, registering } = (item ?? {}) as Partial<RememberedAccount>
     if (typeof tag !== "string" || !tag || typeof credentialId !== "string" || !credentialId)
       return []
@@ -543,7 +541,15 @@ export function createEngineClient(
         reread()
       }
     },
-    phoneKeySignIns: () => (multiPasskey ? credentialIdsFrom(native.phoneKeySignIns()) : []),
+    async phoneKeySignIns() {
+      if (!multiPasskey) return []
+      try {
+        return credentialIdsFrom(await native.phoneKeySignIns())
+      } catch {
+        // A phone that can't read its keys offers none.
+        return []
+      }
+    },
     async signInWithPhoneKey(credentialId) {
       if (!multiPasskey)
         return { ok: false, failure: { code: "invariant", detail: "no phone key log-in here" } }
@@ -555,7 +561,8 @@ export function createEngineClient(
         const thrown = String((e as { code?: unknown } | null)?.code)
         const named = PHONE_KEY_FAILURES[thrown] ?? SIGN_IN_FAILURES[thrown]
         // Otherwise, with no state the page is gone, and could not take the key, or never started.
-        const code = named ?? (state ? "phoneKey.refused" : "wallet.notReady")
+        // With one, the phone failed to ask, which says nothing of the key, so it stays offered.
+        const code = named ?? (state ? "phoneKey.unavailable" : "wallet.notReady")
         return { ok: false, failure: { code, detail: String(e) } }
       } finally {
         reread()

@@ -220,9 +220,9 @@ class WalletEngineModule : Module() {
     }
 
     /** The passkey ids of the remembered accounts this phone's phone key opens now, `[credentialId]`
-     * in JSON, the last used first. Read with no sheet: an account whose key can't be read is left
-     * out. */
-    Function("phoneKeySignIns") {
+     * in JSON, the last used first. Read off the JS thread with no sheet: an account whose key can't
+     * be read is left out. */
+    AsyncFunction("phoneKeySignIns") {
       runCatching {
         val ids = RememberedAccount.phoneKeySignIns(RememberedAccount.read(context)) { slot ->
           runCatching { PhoneKey(context, slot).state() == PhoneKey.State.READY }.getOrDefault(false)

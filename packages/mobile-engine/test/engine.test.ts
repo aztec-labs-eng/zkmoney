@@ -555,6 +555,19 @@ describe("engine account", () => {
       })
     })
 
+    it("opens nothing with a phone key while Unlock with Face ID is off", async () => {
+      const findByPhoneKey = vi.fn(() => Promise.resolve(found(held())))
+      const off = { ...NONE_SET, biometricUnlock: false }
+      const boot = () => Promise.resolve(booted({ findByPhoneKey }))
+      const page = (open = running(boot, undefined, off))
+      await page.settled()
+      expect(await page.request("phoneKeySignIn", JSON.stringify(ASK))).toMatchObject({
+        ok: false,
+        failure: { code: "account.unlockFailed" },
+      })
+      expect(findByPhoneKey).not.toHaveBeenCalled()
+    })
+
     it.each([
       ["no secret", { ...ASK, phoneKey: { ...ASK.phoneKey, secret: "" } }],
       ["a short key", { ...ASK, phoneKey: { ...ASK.phoneKey, pubkey: "ef".repeat(32) } }],

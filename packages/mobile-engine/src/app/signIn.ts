@@ -212,22 +212,36 @@ async function backupAccount(
   if (answer?.by !== "hash" || answer.key.parsed.kind !== "envelope-prefixed") return undefined
   const { pubkeyHex, parsed } = answer.key
   if (!pubkeys.includes(pubkeyHex)) throw new WalletError("passkey.noWallet")
-  const opened = await openMasterKey({
-    envelope: parsed.envelope,
-    prf: prfOutputsOf(assertion),
-    account: read.account,
-    credentialId: assertion.credentialId,
-  }).catch((e: unknown) => {
+  const { credentialId } = assertion
+  const opening = { envelope: parsed.envelope, prf: prfOutputsOf(assertion), credentialId }
+  const found = await envelopeAccount(chain, read, opening, [tag], pubkeyHex)
+  return { ...found, backup: true }
+}
+
+/** What `byTag` reads for a tag that names an account. */
+type TagKeys = Extract<PasskeyByTagLookup, { kind: "resolved" }>
+
+/**
+ * The account `read` names, whose master key one of `opening`'s PRF outputs opens from its
+ * envelope, signed in with the key `pubkeyHex`. An envelope that doesn't open is
+ * `account.unlockFailed`.
+ */
+async function envelopeAccount(
+  chain: Pick<SignInChain, "deriveAddress" | "identity" | "ensDomain">,
+  read: TagKeys,
+  opening: Omit<Parameters<typeof openMasterKey>[0], "account">,
+  names: readonly (string | undefined)[],
+  pubkeyHex: string,
+): Promise<SignedIn> {
+  const opened = await openMasterKey({ ...opening, account: read.account }).catch((e: unknown) => {
     if (e instanceof WalletError && e.code === "passkey.envelopeUnopened")
       throw new WalletError("account.unlockFailed", diagnosticText(e))
     throw e
   })
-  const slot = envelopeSlot(parsed.envelope)
+  const slot = envelopeSlot(opening.envelope)
   const msk = Fr.fromBuffer(Buffer.from(opened))
   const passkeys = [...new Set(read.keys.map((key) => key.pubkeyHex))]
-  const names = [decodeUserHandle(assertion.userHandle)]
-  const found = await registered(chain, names, { [slot]: msk }, slot, { passkeys, pubkeyHex })
-  return { ...found, backup: true }
+  return registered(chain, names, { [slot]: msk }, slot, { passkeys, pubkeyHex })
 }
 
 /**
@@ -286,25 +300,15 @@ export async function phoneKeySignIn(
     !same(own.key.pubkeyHex, phoneKey.pubkey)
   )
     throw new WalletError("account.unlockFailed", `@${tag} doesn't list this phone key`)
-  const { envelope } = own.key.parsed
-  const opened = await openMasterKey({
-    envelope,
-    prf: { first: hexToBytes(phoneKey.secret) },
-    account: read.account,
-    credentialId: phoneKey.credentialId,
-  }).catch((e: unknown) => {
-    if (e instanceof WalletError && e.code === "passkey.envelopeUnopened")
-      throw new WalletError("account.unlockFailed", diagnosticText(e))
-    throw e
-  })
   const passkey = answeringKey(read.keys, credentialId)
   if (!passkey) throw new WalletError("account.unlockFailed", `@${tag} doesn't list its passkey`)
-  const slot = envelopeSlot(envelope)
-  const msk = Fr.fromBuffer(Buffer.from(opened))
-  const passkeys = [...new Set(read.keys.map((key) => key.pubkeyHex))]
-  const { pubkeyHex } = passkey.key
-  const found = await registered(chain, [tag], { [slot]: msk }, slot, { passkeys, pubkeyHex })
-  return { ...found, tag: found.tag ?? tag, ...(passkey.by === "hash" && { backup: true }) }
+  const opening = {
+    envelope: own.key.parsed.envelope,
+    prf: { first: hexToBytes(phoneKey.secret) },
+    credentialId: phoneKey.credentialId,
+  }
+  const found = await envelopeAccount(chain, read, opening, [tag], passkey.key.pubkeyHex)
+  return { ...found, ...(passkey.by === "hash" && { backup: true }) }
 }
 
 /** Each key set once, whatever its order: a phone key's set may also be a saved one. */

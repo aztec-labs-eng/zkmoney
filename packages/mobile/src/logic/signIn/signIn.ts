@@ -54,6 +54,20 @@ export const settle = (
   reply: EngineReply<"signIn" | "phoneKeySignIn"> | undefined,
 ): SignIn => (current.since === asked.since ? afterSignIn(reply, asked.phoneKey) : current)
 
+/**
+ * The @tags of the remembered accounts the welcome offers a phone key's log-in for: those whose
+ * passkey id the phone listed (`ready`), less those whose key opened nothing since the last sign-in
+ * (`gone`), the last used first.
+ */
+export const phoneKeyTags = (
+  remembered: readonly Pick<RememberedAccount, "tag" | "credentialId">[],
+  ready: readonly string[],
+  gone: readonly string[],
+): string[] =>
+  remembered
+    .filter(({ credentialId }) => ready.includes(credentialId) && !gone.includes(credentialId))
+    .map(({ tag }) => tag)
+
 /** The phone key's log-ins that end this way leave the welcome to the account's passkey. */
 const PHONE_KEY_GONE: ReadonlySet<string> = new Set([
   "phoneKey.refused",
