@@ -216,8 +216,8 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
 
   /// A new passkey on a security key. iOS gives a key's PRF as other devices do from 26.5 on: 26.4
   /// gave it still encrypted (WebKit bug 311099), a value that opens the account on that iPhone
-  /// alone. A backup's passkey excludes the sign-up passkey's key, and a key with no room left for
-  /// a discoverable passkey still makes one.
+  /// alone. The passkey is discoverable, as a sign-in that names no passkey finds no other, and a
+  /// backup's excludes the sign-up passkey's key.
   private static func keyRegistration(
     userName: String, userHandle: Data, for request: PasskeyRequest, excluding signUp: Data?
   ) -> ASAuthorizationSecurityKeyPublicKeyCredentialRegistrationRequest {
@@ -227,7 +227,7 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
       challenge: challenge(), displayName: userName, name: userName, userID: userHandle)
     // The account verifies a P-256 key alone.
     registration.credentialParameters = [.init(algorithm: .ES256)]
-    registration.residentKeyPreference = signUp == nil ? .required : .preferred
+    registration.residentKeyPreference = .required
     if let signUp {
       registration.excludedCredentials = [
         KeyDescriptor(credentialID: signUp, transports: KeyDescriptor.Transport.allSupported)
