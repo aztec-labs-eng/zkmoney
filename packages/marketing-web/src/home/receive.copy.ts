@@ -7,15 +7,15 @@ export const receive = {
   uses: {
     friends: {
       title: "From friends",
-      text: "Share your QR code or pay page, and friends can send you any amount.",
+      text: "Share your QR code or pay page. Friends can send any amount.",
     },
     split: {
       title: "Split a bill",
-      text: "Add the total and who’s in. Everyone picks their name from one link and pays their share.",
+      text: "Add the total and names. Everyone picks their name and pays their share.",
     },
     work: {
       title: "For onchain work",
-      text: "Send a request link for bounties and freelance jobs. Each request uses a new address, so no one can link your payments.",
+      text: "Request money for work. Each request uses a new address.",
     },
   },
   friends: {

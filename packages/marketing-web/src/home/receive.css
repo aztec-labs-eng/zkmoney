@@ -71,9 +71,9 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
-  padding-block: 22px;
+  padding-block: 18px;
 }
 
 .receive__body::after {
@@ -653,9 +653,9 @@
   }
 
   .receive .receive__title {
-    font-size: clamp(48px, 5vw, 72px);
-    line-height: 1.056;
-    letter-spacing: -0.045em;
+    font-size: clamp(44px, 4.2vw, 60px);
+    line-height: 1.067;
+    letter-spacing: -0.04em;
   }
 
   .receive__stage {

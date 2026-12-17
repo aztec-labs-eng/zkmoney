@@ -41,7 +41,7 @@
 .send__step {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 10px;
   border-radius: 4px;
 }
 
@@ -521,9 +521,9 @@
   }
 
   .send .send__title {
-    font-size: clamp(48px, 5vw, 72px);
-    line-height: 1.056;
-    letter-spacing: -0.045em;
+    font-size: clamp(44px, 4.2vw, 60px);
+    line-height: 1.067;
+    letter-spacing: -0.04em;
   }
 
   .send__lede {
@@ -575,11 +575,12 @@
   }
 
   .send__step .send__head {
-    padding-top: 22px;
+    padding-top: 18px;
   }
 
   .send__step .send__text {
-    padding-bottom: 22px;
+    margin-top: -8px;
+    padding-bottom: 18px;
     padding-left: 56px;
   }
 
