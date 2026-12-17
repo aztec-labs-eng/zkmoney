@@ -15,7 +15,7 @@ const FORWARDED_DOCS = [
   "get-started",
   "passkeys",
   "deposit",
-  "receive-and-send",
+  "send-and-receive",
   "withdraw",
   "savings",
   "settings",

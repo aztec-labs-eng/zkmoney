@@ -24,7 +24,7 @@ taken.
 Anyone who knows your tag can look up your wallet address on Ethereum, but not your balance. See
 [Privacy](/docs/privacy) for what the deposit that registers your tag reveals.
 
-## Reserved names
+## <span id="reserved-names"></span>Reserved names
 
 A small number of names are reserved, and the sign-up flow will not issue them. To claim a reserved
 name, message [@zk_money](https://x.com/zk_money) on X from the account whose handle exactly matches

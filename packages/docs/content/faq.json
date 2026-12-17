@@ -69,7 +69,7 @@
     "id": "refund-a-payment-link",
     "status": "published",
     "question": "How do I refund a payment link?",
-    "answer": "Until somebody claims a [payment link](/docs/glossary#payment-link) you can take the funds back: cancel it before the expiry, or reclaim it after. A link is never both claimed and refunded — the first of the two to land is the only one that counts.\n\n[Receive and send](/docs/receive-and-send) has the windows, the timing, and what a refund needs."
+    "answer": "Until somebody claims a [payment link](/docs/glossary#payment-link) you can take the funds back: cancel it before the expiry, or reclaim it after. A link is never both claimed and refunded — the first of the two to land is the only one that counts.\n\n[Send and receive](/docs/send-and-receive) has the windows, the timing, and what a refund needs."
   },
   {
     "id": "paid-the-wrong-person",

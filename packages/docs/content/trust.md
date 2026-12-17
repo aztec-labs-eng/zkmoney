@@ -48,7 +48,7 @@ withdrawal on Ethereum. Anyone can run a relayer. See
 
 **The Oxide resolver.** The resolver derives a deposit address for a person who pays your tag from
 outside zk.money. The resolver can never return a wrong address: Ethereum verifies the proof behind
-every resolution. See [Receive and send](/docs/receive-and-send).
+every resolution. See [Send and receive](/docs/send-and-receive).
 
 **The Aztec node.** Your wallet reads the network and sends transactions through an Aztec node
 hosted by zk.money. If that node is unavailable, your wallet cannot read or send until it uses
