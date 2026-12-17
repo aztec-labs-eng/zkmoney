@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from "express"
-import { VIEWER_IP_HEADER } from "@obsidion/core/constants"
+import { LANDING_ATTRIBUTION_VALUES, VIEWER_IP_HEADER } from "@obsidion/core/constants"
 import {
   PASSKEY_CAMPAIGN_APP_VERSION,
   PASSKEY_CEREMONY_ENUM_PROPS as CEREMONY_ENUM_PROPS,
@@ -238,7 +238,7 @@ const DOCS_PAGES = [
   "exit",
   "upgrades",
   "glossary",
-  "download",
+  "desktop-app",
   "desktop",
   "how-it-works",
   "run-an-enclave",
@@ -1166,6 +1166,10 @@ const ENTRY = enumOf("direct", "link", "invite", "ticket")
  * `invite` as a source is an older build's.
  */
 const ATTRIBUTION = {
+  utm_medium: enumOf(...LANDING_ATTRIBUTION_VALUES.utm_medium),
+  utm_campaign: enumOf(...LANDING_ATTRIBUTION_VALUES.utm_campaign),
+  utm_content: enumOf(...LANDING_ATTRIBUTION_VALUES.utm_content),
+  referring_domain: enumOf(...LANDING_ATTRIBUTION_VALUES.referring_domain),
   channel: enumOf(
     "paylink",
     "ticket",
