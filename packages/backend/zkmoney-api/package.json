@@ -13,7 +13,8 @@
     "posthog:seed": "tsx src/posthog/seedCli.ts",
     "db:up": "docker compose up -d",
     "db:down": "docker compose down",
-    "reports:maintenance": "tsx src/maintenance/errorReportsCli.ts"
+    "reports:maintenance": "tsx src/maintenance/errorReportsCli.ts",
+    "build:push-sender": "esbuild src/push/handler.ts --bundle --platform=node --target=node24 --format=esm --conditions=source --external:@aws-sdk/* --external:pg-native --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" --outfile=dist/push-sender/index.mjs"
   },
   "dependencies": {
     "@noble/curves": "^1.9.0",
@@ -37,6 +38,7 @@
     "@types/express": "^5.0.0",
     "@types/node": "^22.19.6",
     "@types/pg": "^8.11.11",
+    "esbuild": "^0.28.2",
     "eslint": "^9.36.0",
     "vitest": "^4.1.12"
   },

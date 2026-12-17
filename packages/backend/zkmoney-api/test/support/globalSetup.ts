@@ -4,7 +4,7 @@
  * starts no database itself.
  *
  * - The server's TCP logins are SCRAM, so a wrong password is refused
- * - Creates zkmoney_reporting BEFORE migrating, so the grant DO-blocks take the granting branch
+ * - Creates zkmoney_reporting and push_sender BEFORE migrating, so the grant DO-blocks take the granting branch
  * - Applies every migration TWICE: replay safety is part of the contract under test
  * - A missing server is a HARD FAILURE, not a silent skip
  * - Exports the database as ZKMONEY_API_TEST_DATABASE_URL, which test guards compare DATABASE_URL to
@@ -30,6 +30,7 @@ export async function setup() {
     const pool = new pg.Pool({ connectionString: databaseUrl })
     try {
       await pool.query("CREATE ROLE zkmoney_reporting")
+      await pool.query("CREATE ROLE push_sender NOLOGIN")
       await runMigrations(pool)
       await runMigrations(pool)
     } finally {
