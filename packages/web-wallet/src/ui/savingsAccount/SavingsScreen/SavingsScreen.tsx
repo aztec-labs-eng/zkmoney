@@ -33,6 +33,7 @@ import { useAccountTotals } from "../../portfolio/accountTotals"
 import { SAVINGS_CALCULATOR_PATH } from "../EarningsCalculatorScreen/EarningsCalculatorScreen"
 import { COIN, holdingFace, holdingWorth } from "../../savings/HoldingLineRow/HoldingLineRow"
 import type { FigureState, FigureSync } from "@obsidion/wallet-features/balanceFigure"
+import { holdingSync } from "@obsidion/wallet-features/flows/savings/holdingSync"
 import { MoveFundsSheet } from "../../savings/MoveFundsSheet/MoveFundsSheet"
 import {
   moveInLine,
@@ -265,15 +266,21 @@ function Savings() {
                     key={row.id}
                     row={row}
                     hidden={hidden}
-                    sync={balance}
+                    sync={holdingSync(savings, row.id, balance)}
                     onOpen={() => setSheet({ vault: row.id })}
                   />
                 ))
-              : !savings.hydrated && (
-                  <Shimmer active>
-                    <SkeletonBlock width="100%" height={178} radius={16} />
+              : !savings.hydrated &&
+                Array.from({ length: Math.max(1, savings.lines.length) }, (_, index) => (
+                  <Shimmer key={index} active>
+                    <VaultCard
+                      icon={<SkeletonBlock width={COIN} height={COIN} radius={COIN / 2} />}
+                      title={<SkeletonBlock width={56} height={19} />}
+                      subtitle={<SkeletonBlock width={140} height={17} />}
+                      value={<SkeletonBlock width={140} height={38} />}
+                    />
                   </Shimmer>
-                )}
+                ))}
           </div>
         </Section>
         {(!hydrated || items.length > 0) && (
