@@ -186,6 +186,21 @@ test("the form asks the page for a send, a paylink or a request link", () => {
     method: "withdraw",
     params: { amount: "3.00", address },
   })
+  // To another chain it waits for the quote of what lands, and carries it for the page to check.
+  const bridged = { ...withdraw, chainId: 8453 }
+  assert.equal(payRequest("send", bridged, IDLE, BALANCE), undefined)
+  assert.deepEqual(payRequest("send", { ...bridged, lands: "2900000" }, IDLE, BALANCE), {
+    method: "withdraw",
+    params: { amount: "3.00", address, chainId: 8453, lands: "2900000" },
+  })
+  // The coin picked there goes with it for the page to bridge.
+  assert.deepEqual(
+    payRequest("send", { ...bridged, lands: "2900000", coin: "USDT" }, IDLE, BALANCE),
+    {
+      method: "withdraw",
+      params: { amount: "3.00", address, chainId: 8453, lands: "2900000", coin: "USDT" },
+    },
+  )
   // DAI is the page's default, so only a swapped coin goes with it.
   assert.deepEqual(payRequest("send", { ...withdraw, coin: "DAI" }, IDLE, BALANCE), {
     method: "withdraw",
@@ -205,6 +220,14 @@ test("the form asks the page for a send, a paylink or a request link", () => {
     {
       method: "withdraw",
       params: { amount: "3.00", address, coin: "USDC", proverTip: "500000" },
+    },
+  )
+  // Another chain's fast exit carries its tip too.
+  assert.deepEqual(
+    payRequest("send", { ...bridged, lands: "2900000", proverTip: "500000" }, IDLE, BALANCE),
+    {
+      method: "withdraw",
+      params: { amount: "3.00", address, chainId: 8453, lands: "2900000", proverTip: "500000" },
     },
   )
   // A request leaves the balance alone, and may ask for any amount.
@@ -235,6 +258,10 @@ test("the sheet prices a USDC or USDT withdrawal while its form shows, a failed 
   const cases: [string, Parameters<typeof arrivalAsk>][] = [
     ["while the payment runs", [usdc, false]],
     ["for DAI", [{ method: "withdraw", params: { amount: "3.00", address } }, true]],
+    [
+      "for another chain, whose quote prices it",
+      [{ method: "withdraw", params: { ...usdc.params, chainId: 8453, lands: "2900000" } }, true],
+    ],
     ["for a send", [{ method: "send", params: { amount: "3.00", tag: "bob" } }, true]],
     ["for a form that cannot be sent", [undefined, true]],
   ]

@@ -13,7 +13,9 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Base64
 import org.json.JSONObject
@@ -153,6 +155,13 @@ class WalletEngineModule : Module() {
     Function("forgetRememberedAccount") { credentialId: String ->
       val remembered = RememberedAccount.read(context)
       if (remembered.firstOrNull()?.credentialId == credentialId) {
+        val app = context.applicationContext
+        val currentHost = host
+        if (currentHost != null) {
+          currentHost.forgetTransferCheck(app)
+        } else {
+          CoroutineScope(Dispatchers.IO).launch { TransferCheck.deleteBundle(app) }
+        }
         runCatching { KeptAccount.shared(context).forget() }
       }
       RememberedAccount.write(context, RememberedAccount.removing(credentialId, remembered))
@@ -228,6 +237,17 @@ class WalletEngineModule : Module() {
       AppearanceChoice.apply(context, json)
     }
 
+    /** How often the background job checks for payments, in minutes, as Settings picked. */
+    Function("checkEvery") {
+      TransferCheck.every(context)
+    }
+
+    /** Keeps how often the background job checks, from the app's next leave. */
+    Function("setCheckEvery") { minutes: Int ->
+      if (minutes !in 1..1440) throw EngineException("WalletEngineRefused", "The check interval must be 1 to 1440 minutes.")
+      TransferCheck.setEvery(context, minutes)
+    }
+
     /** The pace the app learned of each payment's steps, as the app wrote it in JSON, or null. */
     Function("workPace") {
       walletPreferences(context).getString(WORK_PACE, null)
@@ -300,13 +320,16 @@ class WalletEngineModule : Module() {
           runCatching { Base64.getUrlDecoder().decode(it) }.getOrNull()
             ?: throw EngineException("WalletEngineRefused", "$it is not a passkey's id in base64url.")
         }
-        val asked = PasskeyPrompt(activity()).ask(request, allowed) ?: return@withContext null
+        val onSecurityKey = allowed != null && SecurityKeyPasskeys.holds(context, allowed)
+        val asked = PasskeyPrompt(activity()).ask(request, allowed, onSecurityKey)
+          ?: return@withContext null
+        if (asked.onSecurityKey) SecurityKeyPasskeys.remember(context, asked.credential)
         host.untilLoaded()
-        val reply = host.request("signIn", asked.first)
+        val reply = host.request("signIn", asked.answer)
         // The passkey of the account the page holds signs its payments. A sign-in the page
         // refused leaves the account it held, and its passkey, as they were.
-        if (accepted(reply)) host.signer.credential = asked.second
-        remember(reply, asked.second.base64url())
+        if (accepted(reply)) host.signer.credential = asked.credential
+        remember(reply, asked.credential.base64url())
         reply
       }
     }

@@ -34,6 +34,7 @@ function inputs(): NightlyInputs {
       bridges: {
         susds: { id: 'brg-susds-globals', token: hex('e', 40), portal: hex('f', 40) },
         dai: { id: 'brg-dai-globals', token: '0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334', portal: hex('d', 40) },
+        weth: { id: 'brg-weth-globals', token: '0xfff9976782d46cc05630d1f6ebab18b2324d6b14', portal: hex('8', 40) },
       },
     },
     nameOwner: hex('a', 40),
@@ -129,12 +130,16 @@ test('the same inputs plan the same IDs, each its seed name and a hyphen-free la
     assert.match(id, /^[a-z-]+-[0-9a-f]{8}$/, name);
     assert.equal(seedName(environment, id), name);
   }
-  assert.deepEqual(first.bridgeIds, { dai: 'brg-dai-globals', susds: 'brg-susds-globals' });
+  assert.deepEqual(first.bridgeIds, { dai: 'brg-dai-globals', susds: 'brg-susds-globals', weth: 'brg-weth-globals' });
   assert.deepEqual(planNightlyIds(config, inputs(), published(first, inputs())), first);
 });
 
-test("the wallet pins the Portal of the first bridge key of Oxide's deployment", () => {
+test('the wallet pins the Portal of the first bridge key of the app', () => {
   assert.equal(planNightlyIds(config, inputs(), null).portal, hex('d', 40));
+  // A bridge of Oxide's deployment that the app does not serve sorts first, and the wallet still pins the app's.
+  const given = inputs();
+  given.oxide.bridges.aztec = { id: 'brg-aztec-globals', token: hex('1', 40), portal: hex('2', 40) };
+  assert.equal(planNightlyIds(config, given, null).portal, hex('d', 40));
 });
 
 test('a changed fixed input moves its unit and the units that depend on it, and nothing else', () => {

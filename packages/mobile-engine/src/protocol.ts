@@ -119,10 +119,16 @@ export type * from "./protocol/withdraw"
  * `isNew`, `held`, and the profile's `yieldFrom`, `moveBack` and `risk`. Savings adds
  * `moveEta`, how long a move confirmed now takes.
  * Version 43 adds `withdrawOpened`, which the app asks as its Withdraw page opens.
- * Version 44 adds fast exits for withdrawals: the `fasterOffer` Store, plus `proverTip` on
- * `quoteWithdrawalArrival` and `withdraw`.
+ * Version 44 adds the app's `unverified` passkey refusal, when iOS has not verified the passkey
+ * domain for the app, and `reportPasskeyUnverified`, which counts a sign-in it refused.
+ * Version 45 adds a new passkey's `transports`, which tell a sign-up's passkey on a security key.
+ * Version 46 adds a withdrawal on another chain: `withdrawNetworks` with each chain's coins, and
+ * `chainId` on `quoteWithdrawal` and `withdraw`, whose `coin` then picks what lands. A withdrawal in
+ * Activity names its `network` and the `coin` it arrives as.
+ * Version 47 adds fast exits for withdrawals: the `fasterOffer` Store, plus `proverTip` on
+ * `quoteWithdrawal`, `quoteWithdrawalArrival` and `withdraw`.
  */
-export type ProtocolVersion = 44
+export type ProtocolVersion = 47
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

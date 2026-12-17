@@ -1,16 +1,12 @@
 import { WalletError } from "@obsidion/core/errors"
-import {
-  createPublicClient,
-  erc20Abi,
-  http,
-  type Address,
-  type Chain,
-  type Hex,
-  type PublicClient,
-  type Transport,
-} from "viem"
+import { erc20Abi, isAddressEqual, type Address, type Hex } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import type { OxideDeployment, SipaIntentName } from "@obsidion/core/oxide"
+import {
+  deploymentMultiStepExecutor,
+  type MultiStepExecutor,
+  type OxideDeployment,
+  type SipaIntentName,
+} from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   type BridgeOutProviderId,
@@ -73,6 +69,13 @@ import {
   type FasterWithdrawalQuote,
   trackerRails,
   withdrawalReads,
+  assetMarkets,
+  assetPrices,
+  coinmarketcapMarket,
+  defillamaPrices,
+  spotPrices,
+  type AssetMarketRead,
+  type AssetPriceReads,
 } from "@obsidion/front-core/headless"
 import {
   bridgeInQueries,
@@ -93,7 +96,12 @@ import {
   type WebBridgeOut,
 } from "./withdraw/bridgeOutQuote"
 import type { AccountlessResolveResult } from "./requests/accountlessRequest"
-import { acrossBridge, bridgeChainFor, l1ChainFor, type AcrossChainProfile } from "./walletChains"
+import {
+  acrossBridge,
+  bridgeChainClients,
+  l1ChainFor,
+  type AcrossChainProfile,
+} from "./walletChains"
 import { resolveTagViaRegistry } from "./contacts/registryResolution"
 
 /** The profile's Across bridge, as the page's reads read it: its chains, and the exit a burn pays. */
@@ -120,6 +128,10 @@ export type PageReadsConfig = Pick<
      */
     sourceRollupNodes?: ReadonlyMap<string, string>
     features: { across?: AcrossProfile }
+    /** Where DefiLlama's coins API answers: the same-origin `/svc/prices` proxy on the web. */
+    pricesUrl: string
+    /** Where CoinMarketCap answers: the same-origin `/svc/market` proxy, which adds the key. */
+    marketUrl: string
   }
 
 /**
@@ -152,6 +164,11 @@ export interface PageChain extends PageChainCore, ChainReads {
    * pinned deployment; undefined where the page has no Across exit for it.
    */
   acrossEscrowFactory(tuple: OxideEnvTuple): Promise<string | undefined>
+  /**
+   * The `MultiStepExecutor` a burn from `tuple` runs a route on: the pinned deployment's, when
+   * that deployment lists `tuple`'s portal; undefined elsewhere.
+   */
+  multiStepExecutor(tuple: OxideEnvTuple): Promise<MultiStepExecutor | undefined>
   /** The withdrawal tracker's L1 readers; null where the pinned tuple has no withdrawal rails. */
   withdrawalRails(): Service<TrackerRails | null>
   /** The swap-on-withdraw simulator over `tuple`'s escrow factory, executor and token. */
@@ -220,23 +237,6 @@ export const depositTokenReads = (
   })
 
 const lower = (address: string) => address.toLowerCase()
-
-/** A bridge chain's public client, one per chain of `config`'s profile; an unlisted chain throws. */
-function bridgeChainClients(
-  config: Pick<PageReadsConfig, "features">,
-): (chainId: number) => PublicClient<Transport, Chain> {
-  const clients = new Map<number, PublicClient<Transport, Chain>>()
-  return (chainId) => {
-    let client = clients.get(chainId)
-    if (!client) {
-      const chain = acrossBridge(config)?.chains.find((c) => c.chainId === chainId)
-      if (!chain) throw new WalletError("invariant", `No bridge chain ${chainId} to read`)
-      client = createPublicClient({ chain: bridgeChainFor(chain), transport: http() })
-      clients.set(chainId, client)
-    }
-    return client
-  }
-}
 
 /**
  * The page's chain reads over `config` and the engine's chain `core`: its chain reads and the web
@@ -321,6 +321,13 @@ export function createPageChain<E>(
       const { deployment } = await core.oxideDeployment.read()
       return acrossEscrowFactory(acrossExit(across, deployment), tuple)
     },
+    multiStepExecutor: async (tuple) => {
+      const { deployment } = await core.oxideDeployment.read()
+      const listed = deployment.bridges.some((bridge) =>
+        isAddressEqual(bridge.portal as Address, tuple.portal as Address),
+      )
+      return listed ? deploymentMultiStepExecutor(deployment.features ?? []) : undefined
+    },
     withdrawalRails: keyedService(
       "withdrawalRails",
       { retry: "manual" },
@@ -379,6 +386,10 @@ export interface PageLoaders {
   slotGrid: () => Promise<ArrivalGrid>
   /** ETH's price in USD, at the feed's decimals. */
   ethUsd: () => Promise<bigint>
+  /** An investing asset's dollar price, its change over a day and its chart. */
+  assetPrices: AssetPriceReads
+  /** An investing asset's market figures, by CoinMarketCap id. */
+  assetMarket: AssetMarketRead
   /** A pay page's request, resolved to its payee's address. */
   accountlessRequest: (packet: RequestInlinePacket) => Promise<AccountlessResolveResult>
   /** What a donation link's recipient has received through the zk.money portal. */
@@ -412,6 +423,8 @@ export function createPageReads(
     bridgeOut: BridgeOutBuilder
     bridgeInProvider?: BridgeInProvider
     loaders?: Partial<PageLoaders>
+    /** The page clock, in ms. */
+    now: () => number
   },
 ) {
   const { config, chain } = facts
@@ -432,6 +445,11 @@ export function createPageReads(
   )
   const bridgeInProvider = fixed("bridgeInProvider", source.provider)
   const bridgeInDeposits = fixed("bridgeInDeposits", source.deposits)
+  const prices = assetPrices(
+    query,
+    loaders.assetPrices ?? defillamaPrices(config.pricesUrl, dev.now),
+  )
+  const markets = assetMarkets(query, loaders.assetMarket ?? coinmarketcapMarket(config.marketUrl))
   const swapStub = loaders.swapQuote
   const activeExecutorTerms: QueryEntry<ExecutorTerms> = swapStub
     ? query<[], ExecutorTerms>("activeExecutorTerms", { load: () => swapStub.executor() })()
@@ -506,6 +524,12 @@ export function createPageReads(
         }),
       poll: DONATION_TOTAL_REFRESH_MS,
     }),
+    /** An investing asset's dollar price, its change over a day and its chart, by DefiLlama coin. */
+    assetPrices: prices,
+    /** An investing asset's market cap, volume and supply, by CoinMarketCap id. */
+    assetMarkets: markets,
+    /** The dollar price of each of the deployment's investing assets, each read on its own. */
+    spotPrices: spotPrices(query, chain.spotAssets, prices),
     /** A demo page's stand-ins for the remote reads no Query holds; empty on any other page. */
     loaders,
   }

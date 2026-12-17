@@ -4,20 +4,17 @@
  * Task groups it runs, and adds the parts it types itself.
  */
 import { WalletError } from "@obsidion/core/errors"
-import type { Holding } from "@obsidion/core/oxide"
 import {
-  transferEvents,
-  bestEffort,
   bridgeInRebuild,
   oneKeyBalances,
   bridgeInTracker,
-  createCatchUp,
   createRequests,
   selectContactDirectory,
-  createTagForwardResolver,
   createXmtpCatchUp,
   backupAddEndingReports,
   claimReversalReports,
+  reorgReports,
+  REORGED,
   derived,
   ensContactNames,
   linkStatuses,
@@ -28,15 +25,9 @@ import {
   mergedRows,
   newLinkVouchers,
   notificationStamps,
-  recordReorgOutcome,
   oldVersionWithdrawalTask,
   incomingRequestTrim,
   payerApprovals,
-  previousAccountFind,
-  previousAccountHistory,
-  previousAccountScan,
-  rebuildPaylinks,
-  isMoveBurn,
   moveQuotes,
   vaultSwapQuotes,
   vaultSwapTargets,
@@ -89,8 +80,11 @@ import {
   rotationView,
   savedRotations,
   l1PublicClient,
+  NO_INVEST,
   NO_SAVINGS,
+  investLine,
   savingsLine,
+  type InvestLine,
   type Page,
   type QueryEntry,
   type Session,
@@ -102,13 +96,7 @@ import {
   type TokenServices,
   type WithdrawalSpeedupEstimator,
 } from "@obsidion/front-core/headless"
-import {
-  PaylinkService,
-  createTransferEventSource,
-  encodePaylinkInline,
-  type ObsidionWallet,
-  type TokenService,
-} from "@obsidion/sdk"
+import { encodePaylinkInline, type ObsidionWallet, type TokenService } from "@obsidion/sdk"
 import type { AccountReads, AccountScan, FrontWork, SharedWork } from "./sessionTasks"
 import {
   previousMoveOf,
@@ -120,6 +108,7 @@ import { accountKeys, readKeysOnDone } from "./backupPasskey/accountKeys"
 import { readOneKeyAccount, sharesUsd } from "./backupPasskey/backupMoveTokens"
 import { backupChainReads } from "./backupPasskey/backupPasskeyFacts"
 import { PreviousAccountWatcher } from "./backupPasskey/previousAccountWatcher"
+import { previousAccountTasks } from "./backupPasskey/previousAccountTasks"
 import { webAccountRecordState, type MigrationAuth } from "./migration/createWebMetadataMigration"
 import { metadataRecordStates, oldVersionsByRecord } from "./migration/metadataRecord"
 import {
@@ -155,9 +144,11 @@ import type { OwedRegistration } from "./registration/owedRegistration"
 import { registrationWork, type RegistrationParts } from "./registrationWork"
 import { movesPorts, shareRescanTokens } from "./savings/movesSession"
 import { movePrices, type MovePrices } from "./savings/movePrice"
+import { investRescanTokens, investWithdrawQuotes } from "./invest/investWithdrawFlow"
 import { l2TokenService } from "../token/l2TokenService"
 import { upgradePricing } from "./migration/upgradeRunAccount"
 import { settleOldVersionWithdrawal } from "./withdraw/oldVersionWithdrawals"
+import { bugReportChecks, type FixedBugReports } from "./settings/bugReportChecks"
 import {
   rescanWithdrawals,
   withdrawalRescan,
@@ -165,6 +156,7 @@ import {
   type WithdrawAuth,
 } from "./withdraw/withdrawGateway"
 import { withdrawReports } from "./withdraw/withdrawReports"
+import { moveReports } from "./savings/moveReports"
 import { backupReports } from "./backupPasskey/backupReports"
 import { walletOpenedReport } from "./identity/walletOpenedReport"
 import { createContactsByL2 } from "./contacts/inboxPorts"
@@ -282,6 +274,7 @@ function views(
     derived([history], previousMoveOf),
     requests,
     session.contacts ? derived([session.contacts.view], selectContactDirectory) : NO_CONTACTS,
+    session.bugReports.list,
   )
   // Home: the window, with every pending row and request payment.
   const homeRows = mergedRows([transfers.view, reads.pending, reads.paying, reads.transfers])
@@ -337,7 +330,8 @@ interface FrontDevice extends PendingDepositsDevice {
 }
 
 /** What only a front's page holds, which a session's Tasks read beside front-core's `Page`. */
-export interface FrontPage extends Pick<PageReads, "bridgeInProvider" | "bridgeInDeposits"> {
+export interface FrontPage
+  extends Pick<PageReads, "bridgeInProvider" | "bridgeInDeposits" | "spotPrices"> {
   auth: MigrationAuth &
     CatchUpAuth &
     WithdrawAuth &
@@ -388,6 +382,7 @@ interface ReadParts extends RegistrationParts {
   fasterOffer: FasterOffer
   moveCommands: ReturnType<typeof openMoves> | null
   savingsLine: ReadonlyStore<SavingsLine>
+  investLine: ReadonlyStore<InvestLine>
 }
 
 /** The Tasks, named Tasks and parts `sessionFront` builds; the front adds its page's parts. */
@@ -420,6 +415,11 @@ export interface FrontPorts {
   markWalletOpened?: Parameters<typeof walletOpenedReport>[0]["markWalletOpened"]
   /** The account's XMTP client, which only a front that can build it runs; no messaging when missing. */
   messaging?: MessagingPort
+  /**
+   * Reads the published list of fixed bug reports on the page's network. The `notifications` group
+   * needs it.
+   */
+  fixedBugReports?: FixedBugReports
 }
 
 /**
@@ -437,13 +437,18 @@ export function sessionFront(
   const { namespace, wallet, contractService, signIn } = deps
   const { account, token, wake, contacts, balanceStore } = core
   const runs = (group: TaskGroup) => !front.run || front.run.has(group)
-  const { catchUp, markWalletOpened } = front
+  const { catchUp, markWalletOpened, fixedBugReports } = front
   if (!catchUp && runs("catchUp"))
     throw new WalletError("config.invalid", "the catchUp group runs without the catchUp port")
   if (!markWalletOpened && runs("reports"))
     throw new WalletError(
       "config.invalid",
       "the reports group runs without the markWalletOpened port",
+    )
+  if (!fixedBugReports && runs("notifications"))
+    throw new WalletError(
+      "config.invalid",
+      "the notifications group runs without the fixedBugReports port",
     )
   /** The core with the page's auth, device and lock, and its sponsored flows' checks and refuels. */
   const session = {
@@ -543,6 +548,7 @@ export function sessionFront(
         claims: session.owedClaims,
         telemetry: page.platform.telemetry,
       }),
+      moveReports({ moves: session.moves, telemetry: page.platform.telemetry, now: page.now }),
       ...(session.backupRotations && session.backupFunnel
         ? [
             backupReports({
@@ -557,7 +563,16 @@ export function sessionFront(
     ...tagged("notifications", [
       notificationStamps(sources, page.wallClock, notifications, page.now),
       claimReversalReports(sources, notifications, page.now),
+      reorgReports(
+        transfers.where("reorged", REORGED),
+        withdrawals.list,
+        page.wallClock,
+        notifications,
+      ),
       backupAddEndingReports(sources, notifications),
+      ...(fixedBugReports
+        ? [bugReportChecks({ reports: session.bugReports, check: fixedBugReports })]
+        : []),
     ]),
     ...tagged(
       "contacts",
@@ -614,7 +629,7 @@ export function sessionFront(
         },
       },
     )
-    const { scan, paylinks } = accountScan({
+    const reads: AccountReads = {
       account,
       token,
       balanceStore,
@@ -624,7 +639,8 @@ export function sessionFront(
       secretKey: () => page.auth.getSecretKey(),
       lastFeeSponsor: page.sponsors.lastFeeSponsor,
       linkFor: (params) => `${page.platform.links.origin}/link#${encodePaylinkInline(params)}`,
-    })
+    }
+    const { scan, paylinks } = accountScan(reads)
     const sighted = memoryStore(false)
     const ports = movesPorts({
       ...session,
@@ -645,6 +661,7 @@ export function sessionFront(
     const moves = openMoves(movesDeps)
     const settle = settleMoves({ ...movesDeps, refreshBalance: () => scan.refreshBalance() })
     const holding = savingsLine(session, account, balanceStore)
+    const invest = investLine(page, account, balanceStore)
     const bound = boundRails(ports)
     const rails = {
       recoverable: derived([bound], recoverableRails),
@@ -657,24 +674,18 @@ export function sessionFront(
       l1Symbol: (token) => tokenMetadata(page, token).then((m) => m.symbol),
       wake: () => void wake(session.withdrawalTracker),
       readExecutor: page.chain.withdrawalExecutorAt,
+      multiStepExecutor: page.chain.multiStepExecutor,
       chain: page.chain,
       chainName: (chainId) =>
         page.config.features.across?.chains.find((c) => c.chainId === chainId)?.name,
       now: page.now,
     }
     const rescan = rescanWithdrawals({ ...rescanDeps, onSighted: () => sighted.set(true) })
-    // Move burns stay out: their deposits were paid to the previous account, so nothing here can
-    // claim them. `deployed` is read before each scan.
-    let deployed: readonly Holding[] = []
-    const previousRescan = rescanWithdrawals({
-      ...rescanDeps,
-      keep: (burn) => !isMoveBurn(burn, deployed),
-      strict: true,
-    })
     const replay = replayMoves({ ...movesDeps, milestones, settle })
-    const rebuild = withdrawalRescan({ wallet, account, token }, rescan, (account) =>
-      shareRescanTokens(page, account),
-    )
+    const rebuild = withdrawalRescan({ wallet, account, token }, rescan, async (account) => [
+      ...(await shareRescanTokens(page, account)),
+      ...(await investRescanTokens(page, account)),
+    ])
     // A move into a vault the profile does not list binds its rail only once the rescan sights
     // its burn, so the replay counts only after the rescan.
     const savingsReplayed = derived(
@@ -690,8 +701,13 @@ export function sessionFront(
           account,
           scan,
           lookup: async (_wallet, account) => {
-            const { holdings } = await page.chain.holdings.read()
-            const tokens = new Map(holdings.map((h) => [h.held.l2Token.toLowerCase(), h.held]))
+            const [{ holdings }, spots] = await Promise.all([
+              page.chain.holdings.read(),
+              page.chain.spotHoldings.read(),
+            ])
+            const tokens = new Map(
+              [...holdings, ...spots].map((h) => [h.held.l2Token.toLowerCase(), h.held]),
+            )
             return [...tokens.values()].map((held) => async () => ({
               tokenService: await l2TokenService(page, account, held.l2Token),
             }))
@@ -765,74 +781,18 @@ export function sessionFront(
     ]
     if (previousAccount) {
       tasks.push(
-        ...tagged("previousAccount", [
-          previousAccountFind({ wallet, account, find: (ready) => previousAccount.locate(ready) }),
-          previousAccountHistory({
-            wallet,
-            account,
-            read: (ready) => previousAccount.readHistory(ready),
+        ...tagged(
+          "previousAccount",
+          previousAccountTasks({
+            watcher: previousAccount,
+            session,
+            reads,
+            rescan: rescanDeps,
           }),
-          previousAccountScan({
-            now: page.now,
-            wallet,
-            account,
-            token,
-            contractService,
-            previousAccount: (ready) => previousAccount.registeredAddress(ready),
-            tag: () => session.identity.get().value?.handle,
-            endpointScope: () => page.config.nodeEndpointDigest,
-            scanner: ({ wallet, token, contractService }, address) =>
-              transferEvents({
-                source: createTransferEventSource({
-                  wallet,
-                  tokenAddress: token.metadata.address,
-                  accountAddress: address,
-                  contractService,
-                }),
-                db,
-                now: page.now,
-                transactionStore: transfers,
-                tags: createTagForwardResolver((tag) => resolveTagForCommit(page, tag)),
-                contacts: createContactsByL2(contacts),
-                token: token.metadata,
-                // Its rows land live: the account's own scan holds the activity skeleton.
-                catchUp: createCatchUp(),
-              }),
-            links: async ({ wallet, account, token, contractService }, address, signal) => {
-              const masterSecret = await page.auth.getSecretKey()
-              if (!masterSecret) return false
-              const { complete } = await rebuildPaylinks({
-                source: createTransferEventSource({
-                  wallet,
-                  tokenAddress: token.metadata.address,
-                  accountAddress: address,
-                  contractService,
-                }),
-                accountAddress: address,
-                masterSecret,
-                networkId: wallet.networkId,
-                endpointScope: page.config.nodeEndpointDigest,
-                signal,
-                paylinkService: new PaylinkService(wallet, account, token, contractService),
-                linkFor: (params) =>
-                  `${page.platform.links.origin}/link#${encodePaylinkInline(params)}`,
-                store: transfers,
-                links: session.paylinks,
-                now: page.now,
-                db,
-                token: token.metadata,
-              })
-              return complete
-            },
-            burns: async ({ wallet, token }, address) => {
-              deployed = (await page.chain.holdings.read()).holdings
-              return previousRescan(wallet, address, [{ tokenService: token }])
-            },
-          }),
-        ]),
+        ),
       )
     }
-    return { scan, ports, rails, moves, settle, holding, claim, savingsReplayed, tasks }
+    return { scan, ports, rails, moves, settle, holding, invest, claim, savingsReplayed, tasks }
   }
   const work =
     signIn && account && token && contacts && balanceStore
@@ -890,6 +850,7 @@ export function sessionFront(
       wallet,
       keys: sipaKeys,
       discovery: sipaDiscovery,
+      deployments,
       identity: session.identity,
       railPending,
       wakeBroadcasts,
@@ -1054,8 +1015,6 @@ export function sessionFront(
         operations,
         tracker: session.withdrawalTracker,
         now: page.now,
-        onOutcome: (outcome) =>
-          void bestEffort("unknown", recordReorgOutcome(notifications, outcome, page.now)),
       }),
     ]),
     ...tagged("operations", [operationTasks.settle, operationTasks.interruptedSweep]),
@@ -1189,6 +1148,8 @@ export function sessionFront(
       vaultSwapQuote,
       /** What a move costs and lands as the Move funds sheet shows it, priced on those two. */
       movePrice: movePrices(page.query, { moveQuote, vaultSwapQuote }),
+      /** What a withdrawal of an investing asset as ETH costs and pays. */
+      investWithdrawQuote: investWithdrawQuotes(page.query, page),
       /** Each link's status, read again while a page follows it. */
       linkStatus: linkStatuses(
         page.query,
@@ -1216,6 +1177,8 @@ export function sessionFront(
       savingsReplayed: work?.savingsReplayed ?? NOT_REPLAYED,
       /** The Savings line and its figures; a visitor holds none. */
       savingsLine: work?.holding ?? NO_SAVINGS,
+      /** The investing assets and their figures; a visitor holds none. */
+      investLine: work?.invest ?? NO_INVEST,
       /** What values an upgrade run: the tokens it credits and the Savings share price. */
       upgradePricing: runPricing,
       /** The account's sponsored-transaction allowance; null for a visitor. */

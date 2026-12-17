@@ -10,6 +10,8 @@ import {
   backupAddEndingReports,
   claimReversalReports,
   notificationStamps,
+  reorgFailedId,
+  reorgReports,
   selectNotifications,
   type NotificationSources,
 } from "../../../src/engine/notifications/notificationFeed"
@@ -197,6 +199,55 @@ describe("the load", () => {
     await first.markRead(["old", "recent"])
     const n = await open(backend)
     expect([...n.state.get().keys()].sort()).toEqual(["recent", "unread"])
+  })
+})
+
+describe("reorgReports", () => {
+  it("answers a failure the bell reported days ago, and stays quiet for one it never reported", async () => {
+    const backend = memoryBackend()
+    const at = Date.now() - 2 * NOTIFICATION_WINDOW_MS
+    const failure: NotificationEvent = {
+      id: reorgFailedId("0xA", 1),
+      at,
+      kind: "reorg",
+      data: { outcome: "failed", txHash: "0xA", incoming: false },
+    }
+    const before = await open(backend)
+    await before.record(failure)
+    await before.observe([{ id: failure.id }], [], at, true)
+    await before.markRead([failure.id], at)
+    const n = await open(backend)
+    expect(n.events.get().has(failure.id)).toBe(false)
+
+    const included = (txHash: string) =>
+      ({
+        id: txHash,
+        action: "send",
+        txHash,
+        timestamp: at,
+        amountAtomic: 0n,
+        status: "success",
+        reorgEpoch: 1,
+        endTime: Date.now(),
+      } as Transaction)
+    const reorged = memoryStore({
+      records: [included("0xB"), included("0xA")],
+      loaded: true,
+      failed: false,
+    })
+    const runtime = sessions(startRuntime)
+    runtime.tasks.push(
+      reorgReports(
+        reorged.readonly,
+        memoryStore({ records: [], hydrated: true }).readonly,
+        memoryStore(Date.now()).readonly,
+        n,
+      ),
+    )
+    runtime.start()
+    await vi.waitFor(async () => expect(await n.has("reorg:reconfirmed:0xa:1")).toBe(true))
+    runtime.end()
+    expect(await n.has("reorg:reconfirmed:0xb:1")).toBe(false)
   })
 })
 
@@ -395,6 +446,7 @@ describe("saving", () => {
       upgrades: { items: [], recipients: new Set<string>(), loaded: true },
       moves: [],
       oldVersionWithdrawals: [],
+      bugReports: [],
       rotations: [],
       bridgeIns: { records: [], hydrated: true },
       processing: new Map(),
@@ -572,6 +624,7 @@ describe("notificationStamps and claimReversalReports", () => {
       upgrades: { items: [], recipients: new Set<string>(), loaded: true },
       moves: [],
       oldVersionWithdrawals: [],
+      bugReports: [],
       rotations: [],
       bridgeIns: { records: [], hydrated: true },
       processing: new Map(),
@@ -605,6 +658,7 @@ describe("notificationStamps and claimReversalReports", () => {
     upgrades: { items: [], recipients: new Set<string>(), loaded: true },
     moves: [],
     oldVersionWithdrawals: [],
+    bugReports: [],
     rotations: [],
     bridgeIns: { records: [], hydrated: true },
     processing: new Map(),
@@ -619,8 +673,6 @@ describe("notificationStamps and claimReversalReports", () => {
     symbol: "D",
     decimals: 6,
     logo: "",
-    amount: 1,
-    price: 1,
   }
 
   it("stamps a receive only once its row is saved, and the retry that lands stamps it", async () => {
@@ -715,6 +767,7 @@ describe("backupAddEndingReports", () => {
     upgrades: { items: [], recipients: new Set<string>(), loaded: true },
     moves: [],
     oldVersionWithdrawals: [],
+    bugReports: [],
     rotations,
     bridgeIns: { records: [], hydrated: true },
     processing: new Map(),

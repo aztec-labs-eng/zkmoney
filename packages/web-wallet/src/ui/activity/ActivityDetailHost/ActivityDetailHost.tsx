@@ -10,6 +10,7 @@ import type { Network } from "@obsidion/sdk"
 import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import {
+  buildRequestShareUrl,
   depositDetailItem,
   depositDetailOffer,
   isWithdrawalDelayed,
@@ -47,6 +48,7 @@ import {
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useContactDirectory } from "../../../session/contacts"
+import { savedTagName } from "@obsidion/wallet-features/contactName"
 import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
@@ -73,7 +75,7 @@ import { LinkRecoverModal } from "../../paylink/LinkRecoverModal"
 import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
 import { CancelRequestLinkModal } from "../../requests/CancelRequestLinkModal"
 import { IncomingRequestDetailModal } from "../../requests/IncomingRequestDetailModal"
-import { SharePaySheet } from "../../splits/SharePaySheet/SharePaySheet"
+import { SharePaySheet, useAddMoneyFor } from "../../splits/SharePaySheet/SharePaySheet"
 import { SharePaylinkModal } from "../../requests/SharePaylinkModal"
 import { SavingsMoveDetailModal } from "../../savings/SavingsMoveDetailModal/SavingsMoveDetailModal"
 import { moveFinalizeDeployment } from "@obsidion/wallet-features/flows/savings/movesSession"
@@ -110,6 +112,8 @@ import { useFeed } from "../useFeed"
 import { useSession } from "../../../session/session"
 import { bridgeTokenLabel } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
+import { useAssetUnits } from "@obsidion/wallet-features/flows/token/useAssetUnits"
+import { depositUnit, withdrawalUnit } from "@obsidion/wallet-features/flows/token/assetUnits"
 import {
   routedDetail,
   rowHash,
@@ -119,7 +123,9 @@ import {
 } from "@obsidion/wallet-features/flows/activity/routedDetail"
 import type { LinkShare } from "@obsidion/wallet-features/flows/splits/splitLanding"
 import { Opened } from "../../parts/useScreenFlow"
-import { savedRequestAmountDisplay } from "@obsidion/wallet-features/flows/requests/requestLink"
+import { linkSharePaid } from "@obsidion/wallet-features/splits/sharePay"
+import { requestLinkOrigin } from "@obsidion/wallet-features/flows/requests/requestLinkCreation"
+import { useDemoMode } from "../../../dev/demoFlag"
 
 export function detailNoticeFor(
   notice: DetailNotice | undefined,
@@ -159,8 +165,8 @@ type Sheet =
    * it reopens the sheet it came from, if any.
    */
   | { passkeys: { back?: DetailTarget } }
-  /** A split share's pay sheet, which its Send opens in place of the contact send screen. */
-  | { sharePay: string }
+  /** A request's pay sheet, a split share or not. */
+  | { payRequest: string }
   /** The share a signed-in payer took on its split's link, paid here as E2.Z2 draws it. */
   | { linkShare: LinkShare }
   | null
@@ -176,10 +182,17 @@ export interface ActivityHost {
   checkAgain(l2TxHash: string): void
   decline(id: string): void
   send(request: PaymentRequest): void
+  /**
+   * A request to the account opened from its row or bubble: its pay sheet, or once its payment is
+   * signed, its detail.
+   */
+  openReceived(request: PaymentRequest): void
   remind(id: string): void
   remindState(id: string, remindedAt?: number): RemindState
   shareLink(url: string, text: string): void
   copyLink(id: string, url: string): void
+  /** A request link's address to copy: its short link once published, else its full one. */
+  requestUrl(request: PaymentRequest): string | undefined
   /** The page's network, which names the short-link host. */
   network: Network
   /** The origins a row's shared link opens on. */
@@ -196,6 +209,14 @@ export interface ActivityHost {
   upgradePricing: UpgradePricing
   /** The decimals of the row a deposit of `token` settles on. */
   depositDecimals(token: string | undefined): number | undefined
+  /** The symbol `record` counts in, when it settles in an investing asset's token. */
+  depositUnit(
+    record: Pick<SipaDeposit, "rowToken" | "tokenAddress" | "tokenSymbol">,
+  ): string | undefined
+  /** The symbol `record` counts in, when it burned an investing asset's token. */
+  withdrawalUnit(
+    record: Pick<WithdrawalRecord, "deployment" | "executorUnwrap">,
+  ): string | undefined
   savingsEta(move: MoveRecord, burn?: WithdrawalRecord): SavingsMoveEta | undefined
 }
 
@@ -254,6 +275,7 @@ export function ActivityDetailHost({
   const accountAddress = useStore(session.identity, (i) => i.value?.address)
   const { contacts } = useContactDirectory()
   const paylinkDeps = usePaylinkDeps(session)
+  const demoMode = useDemoMode()
   const { checkAgain } = useWithdrawals(session)
   const holdingPrices = useHoldingPrices(session)
   const movePrice = (holdingId: string | undefined) =>
@@ -262,6 +284,7 @@ export function ActivityDetailHost({
   const recoverable = useStore(session.recoverableRails)
   const runnable = useStore(session.runnableRails)
   const depositTokens = useDepositTokens(session)
+  const assetUnits = useAssetUnits(session)
   const upgradePricing = useStore(session.upgradePricing)
   const timing = useSavingsMoveTiming(session)
   const { wallClock } = useSession().page
@@ -282,7 +305,8 @@ export function ActivityDetailHost({
     registration: registrationDeposit
       ? { sipaAddress: registrationDeposit.sipaAddress, ts: registrationDeposit.ts }
       : undefined,
-    chainTime: !!paylinkDeps,
+    // A demo page has no paylink kit, but its chain clock dates its links' Cancel and Reclaim.
+    chainTime: !!paylinkDeps || demoMode.active(),
     account: paylinkDeps && accountAddress,
     rows,
     txHash: routerState?.openTxHash ?? shownHash,
@@ -292,9 +316,13 @@ export function ActivityDetailHost({
   const back = backRun ? () => setSheet({ detail: { kind: "upgradeRun", id: backRun } }) : undefined
   const exit = sheet && "exit" in sheet ? sheet.exit : undefined
   const close = useCallback(() => setSheet(null), [])
+  const addMoneyFor = useAddMoneyFor<Sheet>(setSheet)
   const sweep = session.paylinkSweep
   const open = useCallback(
     (target: DetailTarget) => {
+      // A request link opens its page, as a split does.
+      if (target.kind === "requestLink")
+        return navigate(`/request-links/${encodeURIComponent(target.id)}`)
       // A sent link's sheet asks the chain whether it was claimed since the last sweep.
       if (target.kind === "tx" && target.item.kind === "link") sweep.recheck()
       const running =
@@ -302,7 +330,7 @@ export function ActivityDetailHost({
         feed.items.some((i) => i.kind === "withdrawal" && i.id === target.id && i.running)
       setSheet(running ? { passkeys: {} } : { detail: target })
     },
-    [sweep, feed.items],
+    [sweep, feed.items, navigate],
   )
   const regs = { records: registrations, handle }
 
@@ -323,22 +351,13 @@ export function ActivityDetailHost({
   const requestById = (id: string) => requests.find((r) => r.id === id)
   const { details: payWays } = usePayWays(session)
   const send = (request: PaymentRequest) =>
-    // A split share pays in its own sheet. ContactPayScreen prefills the amount, works for an
-    // unsaved requester tag, and the send's meta pays the request.
-    guard("send", () =>
-      request.splitShare
-        ? setSheet({ sharePay: request.id })
-        : navigate(`/contacts/${encodeURIComponent(request.contactTag ?? "")}/send`, {
-            state: {
-              request: {
-                id: request.id,
-                tag: request.contactTag,
-                amount: savedRequestAmountDisplay(request),
-                note: request.note,
-              },
-            },
-          }),
-    )
+    guard("send", () => setSheet({ payRequest: request.id }))
+  const sending = useStore(session.reads.transfers)
+  const paying = useStore(session.reads.paying)
+  const openReceived = (request: PaymentRequest) =>
+    linkSharePaid(request, [sending, paying], request.id)
+      ? open({ kind: "paidRequest", id: request.id })
+      : send(request)
   const decline = (id: string) =>
     void declineRequestById(session, id).catch((cause: unknown) =>
       session.page.platform.errors.report(
@@ -399,6 +418,7 @@ export function ActivityDetailHost({
     checkAgain: (hash) => void checkAgain(hash),
     decline,
     send,
+    openReceived,
     remind,
     remindState: stateOf,
     shareLink: (url, text) =>
@@ -410,6 +430,14 @@ export function ActivityDetailHost({
           )
       }),
     copyLink: (id, url) => void copyLink(id, url),
+    requestUrl: (request) =>
+      request.shortLink ??
+      buildRequestShareUrl(
+        request,
+        handle ?? "",
+        requestLinkOrigin(window.location.origin, session.network),
+      ) ??
+      undefined,
     network: session.network,
     links: session.page.platform.links,
     l1ChainId: session.page.config.l1ChainId,
@@ -420,6 +448,8 @@ export function ActivityDetailHost({
     movePrice,
     upgradePricing,
     depositDecimals: (token) => settlementDecimals(depositTokens, token),
+    depositUnit: (record) => depositUnit(assetUnits, record),
+    withdrawalUnit: (record) => withdrawalUnit(assetUnits, record),
     savingsEta,
   }
 
@@ -434,10 +464,14 @@ export function ActivityDetailHost({
 
   const modal = (): ReactNode => {
     if (exit) return exitModal(exit)
-    if (sheet && "sharePay" in sheet)
-      return <SharePaySheet requestId={sheet.sharePay} onClose={close} />
+    const addMoney = (amountAtomic: bigint) => {
+      close()
+      addMoneyFor(sheet, amountAtomic)
+    }
+    if (sheet && "payRequest" in sheet)
+      return <SharePaySheet requestId={sheet.payRequest} onClose={close} onAddMoney={addMoney} />
     if (sheet && "linkShare" in sheet)
-      return <SharePaySheet linkShare={sheet.linkShare} onClose={close} />
+      return <SharePaySheet linkShare={sheet.linkShare} onClose={close} onAddMoney={addMoney} />
     // A bell entry opens the sheet through router state, which closing it clears, so a back or
     // refresh doesn't reopen it.
     const passkeys = sheet && "passkeys" in sheet ? sheet.passkeys : openPasskeys ? {} : undefined
@@ -499,7 +533,12 @@ export function ActivityDetailHost({
             record={record}
             now={now}
             intent={intent}
-            amount={withdrawalHeroAmount(record, fee?.amount ?? item?.cost)}
+            amount={withdrawalHeroAmount(
+              record,
+              fee?.amount ?? item?.cost,
+              withdrawalUnit(assetUnits, record),
+            )}
+            unit={withdrawalUnit(assetUnits, record)}
             fee={fee}
             added={item?.added}
             running={item?.running}
@@ -586,6 +625,7 @@ export function ActivityDetailHost({
             session={session}
             readsFills={readsBridgeFills(session.page.config)}
             record={record}
+            unit={depositUnit(assetUnits, record)}
             bridgeIn={
               bridgeIn && {
                 record: bridgeIn,
@@ -684,6 +724,8 @@ export function ActivityDetailHost({
         return <CancelRequestLinkModal requestId={detail.id} onClose={close} />
       case "cancelRequest":
         return <RequestDetailModal requestId={detail.id} initialStep="confirm" onClose={close} />
+      case "paidRequest":
+        return <RequestDetailModal requestId={detail.id} onClose={close} />
       case "sentRequest":
         return (
           <RequestDetailModal
@@ -702,6 +744,7 @@ export function ActivityDetailHost({
         return shown && request ? (
           <IncomingRequestDetailModal
             request={request}
+            savedName={savedTagName(request.contactTag, contacts)}
             now={now}
             onClose={close}
             onDecline={() => {

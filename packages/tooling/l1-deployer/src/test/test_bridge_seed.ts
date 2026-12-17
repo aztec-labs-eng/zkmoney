@@ -50,9 +50,9 @@ test('a bridge gadgets seed holds exactly the settings that the deployer reads',
   for (const [seed, error] of cases) assert.throws(() => parseBridgeGadgets(seed), error);
 });
 
-test('zk.money deploys no gadgets for a bridge without a gadgets seed, such as the WETH bridge', () => {
-  assert.throws(() => readBridgeGadgets('v6-prod', 'brg-weth-v6'), /missing checked-in bridge gadgets seed/);
-  assert.equal(findClaimFpcSeed('v6-prod', 'brg-weth-v6'), null);
+test('zk.money deploys no gadgets for a bridge without a gadgets seed, such as the WBTC bridge', () => {
+  assert.throws(() => readBridgeGadgets('v6-prod', 'brg-wbtc-v6'), /missing checked-in bridge gadgets seed/);
+  assert.equal(findClaimFpcSeed('v6-prod', 'brg-wbtc-v6'), null);
 });
 
 test('with the withdrawal subsidy off, both withdrawal subsidies pay nothing', () => {

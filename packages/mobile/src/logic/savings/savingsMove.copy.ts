@@ -34,7 +34,7 @@ export const copy = {
    * reads. The frames word it so, and the passkey's note and the move on its way say it again.
    */
   arrives: "About 40 min",
-  /** The terms box on every move in. `{provider}` is who runs the vault. */
+  /** The terms box until a vault's terms are accepted. `{provider}` is who runs the vault. */
   terms: {
     spoken: "Accept zk.money's and {provider}'s terms",
     lead: "I've read and accept zk.money's ",
@@ -44,7 +44,7 @@ export const copy = {
     end: ".",
   },
   confirm: { in: "Add to Savings", out: "Move to Wallet" },
-  /** Under the passkey's title while the move asks for it, and Wallet's notice while it runs. */
+  /** Under the passkey's title while the move asks for it, and the payment notice while it runs. */
   what: { in: "Adding {amount} to Savings", out: "Moving {amount} to Wallet" },
   /** Under the passkey while it asks. */
   lands: {

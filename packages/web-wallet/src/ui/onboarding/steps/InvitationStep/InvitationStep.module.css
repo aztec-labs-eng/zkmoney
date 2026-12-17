@@ -9,9 +9,6 @@
   background: rgba(var(--ink-rgb), 0.06);
   box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
 }
-.inputRow:focus-within {
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.28);
-}
 .input {
   flex: 1;
   min-width: 0;
@@ -27,6 +24,17 @@
 .check {
   display: inline-flex;
   margin: 0 10px;
+}
+/* One line is always kept for the tag's note, so the page below holds still while it comes and goes. */
+.notes {
+  min-height: 16px;
+  margin: 12px 0 16px;
+}
+.notes :global(.ww-invite__error),
+.notes :global(.ww-invite__ok),
+.notes :global(.ww-invite__checking) {
+  margin: 0;
+  line-height: 16px;
 }
 @media (max-width: 640px) {
   .inputRow {

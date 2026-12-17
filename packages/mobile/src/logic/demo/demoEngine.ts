@@ -9,6 +9,7 @@ import type {
   EngineRequests,
   PaymentRunningStep,
   StoreName,
+  WithdrawNetwork,
   WithdrawSpeedOffer,
 } from "@obsidion/mobile-engine/protocol"
 import type {
@@ -19,9 +20,10 @@ import type {
   WalletAccount,
   WalletState,
 } from "../engineClient/engineClient.ts"
+import { openRequestLink } from "../activity/activity.ts"
 import type { EnginePayment } from "../payment/payment.ts"
 import { createReports } from "../report/report.ts"
-import { shortAddress } from "../withdraw/withdraw.ts"
+import { networkCoin, shortAddress } from "../withdraw/withdraw.ts"
 import { copy } from "./demo.copy.ts"
 import { demoTag, readDemoScan } from "./demoScan.ts"
 import {
@@ -39,6 +41,27 @@ import {
   recentTags,
   titleOf,
 } from "./demoState.ts"
+
+/** The chains the demo's withdrawals land on beside Ethereum. */
+const DEMO_NETWORKS: WithdrawNetwork[] = [
+  {
+    chainId: 8453,
+    name: "Base",
+    coins: [
+      { symbol: "USDC", label: "USDC" },
+      { symbol: "USDT", label: "USDT" },
+    ],
+  },
+  {
+    chainId: 42161,
+    name: "Arbitrum",
+    coins: [
+      { symbol: "USDC", label: "USDC" },
+      { symbol: "USDT", label: "USDT0" },
+    ],
+  },
+  { chainId: 9745, name: "Plasma", coins: [{ symbol: "USDT", label: "USDT0" }] },
+]
 
 /**
  * The steps a demo payment runs, each on a timer. Its passkey step is a simulated approval: no
@@ -108,6 +131,11 @@ const EMPTY_STORE: EngineStore<undefined> = {
 }
 /** From the balance's decimals to USDC's and USDT's six. Built from text, as `**` can't be. */
 const TO_SIX_DECIMALS = BigInt(`1${"0".repeat(DECIMALS - 6)}`)
+/** What another chain's bridge takes in the demo: $1. */
+const DEMO_BRIDGE_FEE = BigInt("1000000000000000000")
+const CENT = BigInt("10000000000000000")
+/** A fast tip as the app sends it: absent or unreadable is none. */
+const demoTip = (tip?: string) => (tip && /^\d+$/.test(tip) ? BigInt(tip) : 0n)
 
 /** What the demo refuses: a sign-in, a sign-out and a passkey, which would reach a real account. */
 export const REFUSED: EngineFailure = {
@@ -251,8 +279,8 @@ export function createDemoEngineClient(
   const pay = async (
     kind: BusyWork,
     { amount, note, requestId }: { amount: string; note?: string; requestId?: string },
-    /** Whom it pays: a tag, a withdrawal's address, or nobody for a paylink. */
-    to: { tag?: string; address?: string },
+    /** Whom it pays: a tag, a withdrawal's address and chain, or nobody for a paylink. */
+    to: { tag?: string; address?: string; chainId?: number },
     listed: (at: number, id: number) => ActivityItem,
     /** A paylink's link, which the payment carries from its start, as the page's does. */
     link?: (id: number) => string,
@@ -360,38 +388,68 @@ export function createDemoEngineClient(
       return { txHash, url: demoLink("paylink", id) }
     },
     withdrawOpened: async () => null,
-    // The demo has sent nowhere before, so every address is a first.
-    quoteWithdrawal: async () => ({
-      valid: true,
-      fee: DEMO_WITHDRAW_FEE.toString(),
-      firstTime: true,
-      coins: ["DAI", "USDC", "USDT"],
-    }),
+    // The demo has sent nowhere before, so every address is a first. Another chain's bridge takes
+    // a flat dollar and any fast tip, and lands the rest in the coin picked, else the chain's
+    // first, of six decimals.
+    async quoteWithdrawal({ chainId, amount, coin, proverTip }) {
+      if (chainId === undefined) {
+        return {
+          valid: true,
+          fee: DEMO_WITHDRAW_FEE.toString(),
+          firstTime: true,
+          coins: ["DAI", "USDC", "USDT"],
+        }
+      }
+      if (!amount) return { valid: true, firstTime: true }
+      const network = DEMO_NETWORKS.find((n) => n.chainId === chainId)
+      const symbol = (network && networkCoin(network, coin)?.label) ?? "USDC"
+      const taken = DEMO_BRIDGE_FEE + demoTip(proverTip)
+      const atomic = atomicOf(amount) ?? 0n
+      // The least is a cent over what the bridge takes.
+      if (atomic <= taken) return { valid: true, firstTime: true, minimum: String(taken + CENT) }
+      return {
+        valid: true,
+        firstTime: true,
+        fee: taken.toString(),
+        lands: { atomic: String((atomic - taken) / TO_SIX_DECIMALS), decimals: 6, symbol },
+      }
+    },
+    withdrawNetworks: async () => DEMO_NETWORKS,
     // A dollar for a dollar, less the fee and any fast tip, in USDC's and USDT's six decimals.
     quoteWithdrawalArrival: async ({ amount, proverTip }) => {
-      const tip = proverTip && /^\d+$/.test(proverTip) ? BigInt(proverTip) : 0n
-      const left = (atomicOf(amount) ?? 0n) - DEMO_WITHDRAW_FEE - tip
+      const left = (atomicOf(amount) ?? 0n) - DEMO_WITHDRAW_FEE - demoTip(proverTip)
       return left > 0n ? { atomic: String(left / TO_SIX_DECIMALS), decimals: 6 } : null
     },
-    async withdraw({ amount, address }) {
-      const { txHash } = await pay("withdraw", { amount }, { address }, (ts, id) => ({
-        id: `demo-withdrawal-${id}`,
-        ts,
-        direction: "out",
-        pending: false,
-        title:
-          account().contacts.l1Wallets.find((w) => same(w.address, address))?.name ??
-          shortAddress(address),
-        amount: figureOf(amount, "-"),
-        kind: "withdrawal",
-        state: "success",
-        address,
-      }))
-      // The last used first, as the page lists them.
-      setL1Wallets((l1Wallets) => [
-        l1Wallets.find((w) => same(w.address, address)) ?? { address },
-        ...l1Wallets.filter((w) => !same(w.address, address)),
-      ])
+    async withdraw({ amount, address, chainId, coin }) {
+      const bridged = DEMO_NETWORKS.find((n) => n.chainId === chainId)
+      const network = bridged?.name
+      const { txHash } = await pay(
+        "withdraw",
+        { amount },
+        { address, ...(chainId !== undefined && { chainId }) },
+        (ts, id) => ({
+          id: `demo-withdrawal-${id}`,
+          ts,
+          direction: "out",
+          pending: false,
+          title:
+            (!network &&
+              account().contacts.l1Wallets.find((w) => same(w.address, address))?.name) ||
+            shortAddress(address),
+          amount: figureOf(amount, "-"),
+          kind: "withdrawal",
+          state: "success",
+          address,
+          ...(network && { network }),
+          coin: bridged ? networkCoin(bridged, coin)?.label ?? "USDC" : coin ?? "DAI",
+        }),
+      )
+      // The last used first, as the page lists them, and only on Ethereum.
+      if (!network)
+        setL1Wallets((l1Wallets) => [
+          l1Wallets.find((w) => same(w.address, address)) ?? { address },
+          ...l1Wallets.filter((w) => !same(w.address, address)),
+        ])
       return { txHash }
     },
     createRequestLink: async () => {
@@ -449,7 +507,8 @@ export function createDemoEngineClient(
       return done
     },
     async cancelRequest({ id }) {
-      const done = changeAsk(id, false, () => undefined)
+      const link = account().activity.items.some((item) => item.id === id && openRequestLink(item))
+      const done = changeAsk(id, false, () => undefined) || link
       setAccount((current) => ({
         ...current,
         activity: {
@@ -588,6 +647,7 @@ export function createDemoEngineClient(
     // web wallet's demo mode has it.
     sendReport: async () => true,
     reportPageLoss: async () => true,
+    reportPasskeyUnverified: async () => true,
   }
 
   async function answer<M extends EngineMethod>(

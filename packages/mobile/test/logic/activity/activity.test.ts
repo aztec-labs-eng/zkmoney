@@ -19,6 +19,7 @@ import {
   groupByDay,
   matches,
   openPaylink,
+  openRequestLink,
   returnsFromBackground,
   rowView,
   rowWhen,
@@ -523,6 +524,28 @@ test("a request link's badge reads as waiting until paid, and only a paid one co
   }
 })
 
+test("only an open request link with no payment seen can be cancelled from its sheet", () => {
+  const request = (fields: { paid: boolean; link: boolean; detected?: true }): ActivityItem => ({
+    ...at,
+    direction: "in",
+    pending: !fields.paid,
+    amount: "+$5.00",
+    label: "Unpaid",
+    kind: "request",
+    ...fields,
+  })
+  assert.deepEqual(
+    [
+      request({ paid: false, link: true }),
+      request({ paid: false, link: true, detected: true }),
+      request({ paid: true, link: true }),
+      request({ paid: false, link: false }),
+      transfer("in", { tag: "bob" }),
+    ].map(openRequestLink),
+    [true, false, false, false, false],
+  )
+})
+
 test("a request sent to a contact shows their name and owes you, and counts neither way", () => {
   const item: ActivityItem = {
     ...at,
@@ -678,4 +701,23 @@ test("Wallet watches again after a return from the background, also through iOS'
   // A Face ID prompt or Control Center goes inactive and back without leaving the front.
   assert.deepEqual(states("active", "inactive", "active"), [false, false])
   assert.deepEqual(states("background", "active", "inactive", "active"), [true, false, false])
+})
+
+test("a bridged withdrawal shows Bridging as pending and keeps its amount whole when it needs recovery", () => {
+  const base = {
+    ...at,
+    direction: "out" as const,
+    amount: "-$30.00",
+    kind: "withdrawal" as const,
+    address: `0x${"ab".repeat(20)}`,
+    network: "Base",
+  }
+  const bridging = rowView({ ...base, state: "pending", pending: true, label: "Bridging" })
+  assert.deepEqual(bridging.status, { label: "Bridging", tone: "pending" })
+  assert.equal(bridging.mark.tone, "pending")
+  const recoverable = rowView({ ...base, state: "failed", label: "Needs recovery" })
+  assert.deepEqual(recoverable.status, { label: "Needs recovery", tone: "failed" })
+  assert.equal(recoverable.struck, false)
+  const failed = rowView({ ...base, state: "failed", label: "Failed" })
+  assert.equal(failed.struck, undefined)
 })

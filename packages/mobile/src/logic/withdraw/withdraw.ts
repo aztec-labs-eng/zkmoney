@@ -4,6 +4,7 @@ import type {
   EngineL1Wallet,
   L1WalletName,
   WithdrawCoin,
+  WithdrawNetwork,
   WithdrawSpeedOffer,
 } from "@obsidion/mobile-engine/protocol"
 import type { SpeedOfferSnapshot } from "@obsidion/wallet-features/withdraw/speedChoice"
@@ -57,6 +58,12 @@ export function coversWithdrawalTip(
     (baseFee + proverTip) * 100n
   )
 }
+
+/**
+ * The coin a withdrawal lands as on `network`: the one picked while it lands there, else the first.
+ */
+export const networkCoin = ({ coins }: WithdrawNetwork, picked?: WithdrawCoin) =>
+  coins.find((c) => c.symbol === picked) ?? coins[0]
 
 /** `0x7a3F…e21C`, as the Paper design's Send to a wallet address names an address. */
 export const shortAddress = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`
@@ -161,7 +168,7 @@ export function l1WalletChat(
   return chatLines(
     items.filter(
       (item): item is Extract<ActivityItem, { kind: "withdrawal" | "deposit" }> =>
-        (item.kind === "withdrawal" && item.address.toLowerCase() === at) ||
+        (item.kind === "withdrawal" && !item.network && item.address.toLowerCase() === at) ||
         (item.kind === "deposit" && item.from?.toLowerCase() === at),
     ),
     now,

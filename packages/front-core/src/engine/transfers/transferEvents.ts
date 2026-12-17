@@ -15,16 +15,17 @@
  *
  * Scans run in chunks of at most `MAX_BLOCKS_PER_TICK`; the cursor advances per completed chunk, in
  * one transaction with that chunk's rows, so a failure retries only its own chunk, never the whole
- * history. Only a pass's first chunk syncs PXE; the rest read at its anchor, since each new anchor
- * wipes the token's note discovery. The cursor never persists past the source's `anchorBlock` (PXE's synced block): head is the node tip,
- * but `listIncoming` only sees what PXE has decrypted, and PXE lags whenever a send pins the sync —
- * advancing to head would skip every block in the gap. The anchor is sampled BEFORE each list: it
+ * history. Only a pass's first chunk advances PXE; the rest read at its anchor, since each new
+ * anchor wipes the token's note discovery. The cursor never persists past the source's
+ * `anchorBlock` (PXE's synced block): head is the node tip, but `listIncoming` only sees what PXE
+ * has decrypted, and PXE lags head until a fresh read advances it. Advancing the cursor to head
+ * would skip every block in the gap. The anchor is sampled BEFORE each list: it
  * is monotone, so a pre-read never exceeds the list's true coverage, while a post-read could claim
  * blocks a mid-pass sync added that the list never saw. While the anchor trails head a pass stops at
- * the anchor; the wallet moves it once head is `ANCHOR_STEP_BLOCKS` past it, or once it has
- * trailed head for 30 seconds. An anchor below the cursor means PXE was rebuilt (store wipe,
- * generation change) — the cursor rewinds to it so the re-decrypted blocks are rescanned, just like
- * a head that regressed below the cursor. An
+ * the anchor, and a snapshot source's later pass advances it once the anchor step lets it (below). A
+ * source without `readSnapshot` relies on its caller to advance PXE before each pass. An anchor
+ * below the cursor means PXE was rebuilt (store wipe, generation change) — the cursor rewinds to it
+ * so the re-decrypted blocks are rescanned, just like a head that regressed below the cursor. An
  * event whose row cannot be read yet (a registry outage, a missing block time) holds the chunk's
  * cursor, so the pass reads short and the Task reads the range again. Each pass rescans
  * `REORG_MARGIN` blocks behind the cursor (the store's txHash dedup makes that free).
@@ -34,12 +35,15 @@
  * bound: a fresh device's first note discovery can outlast the normal one, and a timed-out or
  * abandoned read keeps running in PXE's queue ahead of its retry.
  * A pass given `idleAt` skips the scan while head is still there: `headBlock` is a plain node read
- * but `listIncoming` drags a full PXE sync behind it. Until head is `ANCHOR_STEP_BLOCKS` past the
- * anchor the last scan read, a pass that is not `full` skips the scan too: the wallet keeps its
- * anchor until then, so a read finds nothing new, unless the last read is `ANCHOR_STEP_MS` old,
- * when the wallet moves its anchor. That age is a clock no new block signals, so `readDueAt` names
- * when the read falls due, for the Task that runs the passes. A `full` pass (a wake: resume,
- * pull-to-refresh) never skips, and its first read moves the anchor to the newest block.
+ * but the pass's first read advances PXE. Until head is `ANCHOR_STEP_BLOCKS` past the anchor the
+ * last scan read, a pass that is not `full` skips the scan too: each advance clears the PXE's
+ * per-contract sync cache, so the scan advances only in steps, unless the last read is
+ * `ANCHOR_STEP_MS` old. That age is a clock no new block signals, so `readDueAt` names when the read
+ * falls due, for the Task that runs the passes. A `full` pass (a wake: resume, pull-to-refresh)
+ * never skips.
+ * A pass given `holdAnchor` reads at the current anchor, which the boot holds until it settles. The
+ * wallet's first read of a session waits for its first advance, so that anchor is never one an
+ * earlier session left. The anchor step holds back no pass after a held one.
  *
  * Snapshot sources return events and balances from one validated PXE anchor. With a `balance`
  * target, each chunk writes its snapshot's balances before event attribution and persistence, so
@@ -179,11 +183,10 @@ export interface TransferScanPass {
   signal?: AbortSignal
   /** The head the last full pass reached: while head is still there, the pass reads no events. */
   idleAt?: number
-  /**
-   * A wake: the anchor step never skips it, and its first read moves the anchor to the newest
-   * block.
-   */
+  /** A wake: the anchor step never skips it. */
   full?: boolean
+  /** Reads at the current anchor, which the boot holds until settled, unless the last pass failed. */
+  holdAnchor?: boolean
 }
 
 export interface TransferScanResult {
@@ -277,6 +280,8 @@ export function transferEvents(
   let lastReadAt = 0
   /** The head the last pass saw. */
   let lastHead: number | undefined
+  /** The last pass failed: the next one reads at head even under a hold. */
+  let failed = false
 
   /**
    * One pass. Incomplete when a chunk could not complete: its cursor holds for the next pass. A
@@ -302,10 +307,12 @@ export function transferEvents(
       // A pass that reads short leaves the anchor step nothing to hold: its retry reads again.
       if (read === "deferred" || read === false) lastScannedAnchor = undefined
       if (read === "deferred") return { complete: false, deferred: true, filed }
+      if (read === false) failed = true
       return { complete: read !== false, atHead: read || undefined, filed }
     } catch (error) {
       if (signal?.aborted) return { complete: true, filed }
       lastScannedAnchor = undefined
+      failed = true
       return { complete: false, error, filed }
     } finally {
       signal?.removeEventListener("abort", release)
@@ -321,10 +328,15 @@ export function transferEvents(
    */
   async function scan(
     ctx: TransferScanContext,
-    { signal, idleAt, full }: TransferScanPass,
+    { signal, idleAt, full, holdAnchor }: TransferScanPass,
     filed: Transaction[],
     catchUp: () => void,
   ): Promise<number | "deferred" | false | undefined> {
+    /** Records the anchor a scan read. A held one records none, so the pass after the hold advances. */
+    function scanned(at: number): void {
+      lastScannedAnchor = holdAnchor ? undefined : at
+      lastReadAt = deps.now()
+    }
     const head = await bounded(deps.source.headBlock(), "headBlock", signal)
     lastHead = head
     let cursor = await loadCursor(ctx)
@@ -350,9 +362,9 @@ export function transferEvents(
     if (head < from) return undefined
     // Head static since the last full pass: nothing new to decrypt, so skip the PXE sync.
     if (head === idleAt) return undefined
-    // Until head is `ANCHOR_STEP_BLOCKS` past the anchor the last scan read, the wallet mostly keeps
-    // that anchor, so a read finds nothing new. It moves an anchor that has trailed head for
-    // `ANCHOR_STEP_MS`, so a pass behind head reads again once the last read is that old.
+    // Each advance clears the PXE's per-contract sync cache, so a pass advances only once head is
+    // `ANCHOR_STEP_BLOCKS` past the anchor the last scan read, or once that read is `ANCHOR_STEP_MS`
+    // old. Until then the anchor stays, so a read finds nothing new.
     const behind = lastScannedAnchor === undefined ? 0 : head - lastScannedAnchor
     const stepHeld =
       behind > 0 && behind < ANCHOR_STEP_BLOCKS && deps.now() - lastReadAt < ANCHOR_STEP_MS
@@ -369,14 +381,10 @@ export function transferEvents(
       // A pass stopped mid-way ends without counting as a failure.
       if (signal?.aborted) return undefined
       const chunkEnd = Math.min(from + TRANSFER_SCAN_MAX_BLOCKS_PER_TICK - 1, head)
+      const fresh = !synced && (!holdAnchor || failed)
       const snapshot = deps.source.readSnapshot
         ? await bounded(
-            deps.source.readSnapshot(
-              from,
-              chunkEnd + 1,
-              // A wake reads at the newest block; other passes let the wallet step its anchor.
-              synced ? { assumeSynced: true } : full ? { fresh: true } : undefined,
-            ),
+            deps.source.readSnapshot(from, chunkEnd + 1, { fresh }),
             "readSnapshot",
             signal,
             readTimeoutMs,
@@ -392,6 +400,7 @@ export function transferEvents(
             ),
             balances: undefined,
           }
+      if (deps.source.readSnapshot) failed = false
       synced = true
       if (signal?.aborted) return undefined
       anchor = snapshot.anchorBlock
@@ -406,14 +415,12 @@ export function transferEvents(
       if (!balanceComplete) return false
       if (!ingested.complete) return "deferred"
       if (anchor < chunkEnd) {
-        lastScannedAnchor = anchor // the scan resumes once the wallet moves its anchor
-        lastReadAt = deps.now()
+        scanned(anchor) // the scan resumes once a pass advances the anchor
         return undefined
       }
       from = chunkEnd + 1
     }
-    lastScannedAnchor = anchor
-    lastReadAt = deps.now()
+    scanned(anchor)
     deps.milestones?.mark("historyAtHead")
     return head
   }
@@ -607,7 +614,7 @@ export function transferEvents(
         action: PaylinkActionEnum.CLAIM,
         txHash: event.txHash,
         flavor,
-        token: buildTokenInTxService({ ...deps.token, rawAmount: event.amount }),
+        token: buildTokenInTxService(deps.token),
         amountAtomic: BigInt(event.amount),
         timestamp,
         blockNumber: event.blockNumber,
@@ -657,7 +664,7 @@ export function transferEvents(
       senderL2Address: event.from,
       to: action === "receive" ? ctx.accountTag : counterparty,
       recipientL2Address: event.to,
-      token: buildTokenInTxService({ ...deps.token, rawAmount: event.amount }),
+      token: buildTokenInTxService(deps.token),
       timestamp,
       memo: event.memo,
       blockNumber: event.blockNumber,
@@ -785,12 +792,11 @@ export function payoutRow(input: NewPaylinkPayoutTx): OnNetwork<PaylinkTransacti
   }
 }
 
-/** Row token for a verified receive; the display amount follows the send path's `Number` model. */
+/** Row token for a verified receive. The row keeps the amount, in base units. */
 export function buildTokenInTxService(args: {
   address: string
   symbol: string | undefined
   decimals: number
-  rawAmount: string
 }): TokenInTxService {
   const symbol = args.symbol?.trim() || "?"
   return {
@@ -799,19 +805,5 @@ export function buildTokenInTxService(args: {
     symbol,
     decimals: args.decimals,
     logo: "",
-    amount: rawToDisplay(args.rawAmount, args.decimals),
-    price: 0,
   }
-}
-
-function rawToDisplay(rawAmount: string, decimals: number): number {
-  let raw: bigint
-  try {
-    raw = BigInt(rawAmount)
-  } catch {
-    return 0
-  }
-  if (decimals <= 0) return Number(raw)
-  const divisor = 10n ** BigInt(decimals)
-  return Number(raw / divisor) + Number(raw % divisor) / Number(divisor)
 }

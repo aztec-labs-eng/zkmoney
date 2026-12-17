@@ -1,4 +1,4 @@
-import { Spinner } from "@obsidion/web-ds"
+import { TextLink } from "@obsidion/web-ds"
 import { tagError } from "@obsidion/wallet-features/registration/tagError"
 import { nameIsUnavailable, normalizeTag, type NameAvailability } from "@obsidion/front-core"
 import { fmt } from "../../../lib/fmt"
@@ -16,8 +16,8 @@ const RESERVED_NAMES_URL = "https://docs.zk.money/docs/get-started"
 export function TagAvailabilityNotes({
   typed,
   valid,
+  shapeShown,
   availability,
-  checking,
   resuming,
   allowBlocked = false,
   grantUnverified = false,
@@ -27,8 +27,9 @@ export function TagAvailabilityNotes({
 }: {
   typed: string
   valid: boolean
+  /** Whether a malformed tag says why: only once the button was tapped. */
+  shapeShown: boolean
   availability: NameAvailability
-  checking: boolean
   resuming: boolean
   allowBlocked?: boolean
   grantUnverified?: boolean
@@ -41,13 +42,7 @@ export function TagAvailabilityNotes({
   const taken = nameIsUnavailable(availability, { resuming, allowBlocked })
   return (
     <>
-      {checking && (
-        <p className="ww-invite__checking">
-          <Spinner size={14} />
-          {copy.checking}
-        </p>
-      )}
-      {typed && !valid && !notice && (
+      {shapeShown && !valid && !notice && (
         <p className="ww-invite__error" role="alert">
           {tagError(typed, normalizeTag(typed))}
         </p>
@@ -60,14 +55,9 @@ export function TagAvailabilityNotes({
           ) : (
             <>
               {fmt(copy.reserved, { tag: typed })}{" "}
-              <a
-                className="ww-invite__link"
-                href={RESERVED_NAMES_URL}
-                target="_blank"
-                rel="noreferrer"
-              >
+              <TextLink href={RESERVED_NAMES_URL} inline>
                 {copy.learnMore}
-              </a>
+              </TextLink>
             </>
           )}
         </p>
@@ -95,9 +85,9 @@ export function TagAvailabilityNotes({
             <>
               {" "}
               {copy.yours}{" "}
-              <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
+              <TextLink onClick={onLogIn} inline>
                 {copy.logIn}
-              </button>
+              </TextLink>
               {copy.period}
             </>
           )}

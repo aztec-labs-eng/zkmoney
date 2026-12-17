@@ -82,18 +82,30 @@ test("loadOxideManifestTuple reads the deployment's bridge escrow factories", as
 })
 
 test("loadOxideManifestTuple gates and overlays the pinned mainnet entry", async () => {
-  const tuple = await loadOxideManifestTuple({
-    manifestUrl: MANIFEST_URL,
-    portal: PORTAL,
-    network: Network.MAINNET,
-    expectedGitSha: GIT_SHA,
-    fetchImpl: jsonFetch(manifest({ entryPoint: undefined, ensDomain: undefined })),
-  })
+  const cases = [
+    { entryPoint: undefined, ensDomain: undefined, expected: MAINNET_ENS_DOMAIN },
+    { entryPoint: RAW_ENTRY_POINT, ensDomain: "", expected: MAINNET_ENS_DOMAIN },
+    { entryPoint: RAW_ENTRY_POINT, ensDomain: "zk.money", expected: "zk.money" },
+    {
+      entryPoint: RAW_ENTRY_POINT,
+      ensDomain: "zkmoneystaging.eth",
+      expected: "zkmoneystaging.eth",
+    },
+  ]
+  for (const { entryPoint, ensDomain, expected } of cases) {
+    const tuple = await loadOxideManifestTuple({
+      manifestUrl: MANIFEST_URL,
+      portal: PORTAL,
+      network: Network.MAINNET,
+      expectedGitSha: GIT_SHA,
+      fetchImpl: jsonFetch(manifest({ entryPoint, ensDomain })),
+    })
 
-  assert.equal(tuple.entryPoint, MAINNET_ENTRY_POINT)
-  assert.equal(tuple.ensDomain, MAINNET_ENS_DOMAIN)
-  assert.equal(tuple.portal, PORTAL)
-  assert.equal(Object.isFrozen(tuple), true)
+    assert.equal(tuple.entryPoint, MAINNET_ENTRY_POINT)
+    assert.equal(tuple.ensDomain, expected)
+    assert.equal(tuple.portal, PORTAL)
+    assert.equal(Object.isFrozen(tuple), true)
+  }
 })
 
 test("loadOxideManifestTuple accepts mainnet git SHA drift or an absent SHA", async () => {
@@ -165,6 +177,30 @@ test("loadOxideManifestTuple reads a schema v5 bridge with its deployment's fiel
   assert.equal(tuple.forwardingTable, FORWARDING_TABLE)
   assert.equal(tuple.feeToken, DAI)
   assert.equal(tuple.version, "v1")
+})
+
+test("loadOxideManifestTuple reads the deployment's fee jar, and refuses a zero one", async () => {
+  const DAI_BRIDGE = {
+    key: "dai",
+    portal: PORTAL,
+    token: DAI,
+    l2Token: "0x2fbdc2a4303c9855eb39b14091d57cee8575692925ffbac5c7e3e1b1e62a20c8",
+  }
+  const load = (fees) => {
+    const body = manifestV5([DAI_BRIDGE])
+    body.deployments[0].fees = fees
+    const fetchImpl = jsonFetch(body)
+    return loadOxideManifestTuple({
+      manifestUrl: MANIFEST_URL,
+      portal: PORTAL,
+      network: Network.TESTNET,
+      fetchImpl,
+    })
+  }
+  const JAR = "0x65b63f30380bccb1b9ba8594e71dcb32a2a0b8f8"
+  assert.equal((await load({ jar: JAR, feePool: FORWARDING_TABLE })).feeJar, JAR)
+  assert.equal((await load(undefined)).feeJar, undefined)
+  await assert.rejects(load({ jar: `0x${"0".repeat(40)}` }), /fees\.jar/)
 })
 
 test("loadOxideManifestTuple rejects a schema v5 deployment without bridges", async () => {

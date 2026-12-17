@@ -1,5 +1,5 @@
 /**
- * One pre-broadcast sweeps every row of the sandbox's two-row table (DAI, the fee token, and sUSDS): the running
+ * One pre-broadcast sweeps every row of the sandbox's table (DAI, the fee token, sUSDS and WETH): the running
  * relayer sweeps each token sent to the address with no further broadcast, and the deposit sync claims each sweep on
  * its own row's L2 token, on this device and on a fresh one. A table repoint derives a new address, and the address
  * published under the earlier table still sweeps through it.
@@ -109,6 +109,7 @@ const SWEEP_WAIT_MS = 5 * 60_000
 const CLAIM_WAIT_MS = 5 * 60_000
 const CHAIN_ID = 31337
 const MINT_ABI = parseAbi(["function mint(address to, uint256 amount)"])
+const WETH_ABI = parseAbi(["function deposit() payable"])
 
 const deployer = privateKeyToAccount(DEPLOYER_KEY)
 const l1 = createPublicClient({ chain: foundry, transport: http(L1_RPC_URL) }) as PublicClient
@@ -131,7 +132,10 @@ const balanceOf = (token: string, holder: string) =>
     args: [holder as Address],
   })
 
-/** Send `amount` of a row's token to `to`: the test token is minted, sUSDS is a deposit of minted USDS. */
+/**
+ * Send `amount` of a row's token to `to`: the test token is minted, sUSDS is a deposit of minted USDS, and WETH is
+ * the deployer's ETH, wrapped.
+ */
 async function fund(token: string, to: Address, amount: bigint): Promise<void> {
   const usds = await l1
     .readContract({ address: token as Address, abi: MockSUsdsAbi, functionName: "USDS" })
@@ -148,6 +152,21 @@ async function fund(token: string, to: Address, amount: bigint): Promise<void> {
       throw error
     })
   if (!usds) {
+    const erc20 = { address: token as Address, abi: erc20Abi } as const
+    if ((await l1.readContract({ ...erc20, functionName: "symbol" })) === "WETH") {
+      await confirm(
+        await l1Wallet.writeContract({
+          address: token as Address,
+          abi: WETH_ABI,
+          functionName: "deposit",
+          value: amount,
+        }),
+      )
+      await confirm(
+        await l1Wallet.writeContract({ ...erc20, functionName: "transfer", args: [to, amount] }),
+      )
+      return
+    }
     await confirm(
       await l1Wallet.writeContract({
         address: token as Address,
@@ -208,7 +227,7 @@ async function swept(sipa: Address, tokens: string[], fromBlock: bigint) {
 
 /** What the device's scan and claim tasks read, for one recipient. */
 type SyncDeps = Omit<SipaScanDeps, "discover" | "store"> &
-  Pick<SipaClaimDeps, "node" | "tokenServiceFor"> & {
+  Pick<SipaClaimDeps, "node" | "tokenServiceFor" | "wallet"> & {
     store: SipaScanDeps["store"] & SipaClaimDeps["store"]
   }
 
@@ -418,7 +437,8 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
         // As the wallet's token service does: every token function reads the stored immutables.
         await wallet.ensureTokenImmutablesStored(setup.contractService, token.address)
         return {
-          claimSweptDeposit: async (p) => {
+          getTokenContract: async () => token as never,
+          storeSweptDeposit: async (p) => {
             await token.methods
               .store_deposit(new Fr(p.inboxIndex), p.amount, p.recipient, p.sharedSecretSalt)
               .simulate({ from: p.recipient })

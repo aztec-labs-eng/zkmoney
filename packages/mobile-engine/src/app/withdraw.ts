@@ -1,4 +1,5 @@
-// What a withdrawal to an address costs and delivers, and the web's events around its send.
+// What a withdrawal to an address costs and delivers, where it can land, and the web's events around its send.
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort, bestEffortSync, WalletError } from "@obsidion/core/errors"
 import {
   ACTIVE_SOURCE,
@@ -26,20 +27,45 @@ import {
   type SwapQuote,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
-import { withdrawalsTo } from "@obsidion/wallet-features/withdraw/addressFacts"
-import { ETHERFI_RECEIVE_ASSETS } from "@obsidion/wallet-features/withdraw/etherfi"
+import { withdrawalsTo } from "@obsidion/wallet-features/addressFacts"
+import {
+  answerFloor,
+  bridgeOutDecimals,
+  type BridgeOutAsk,
+  type bridgeOutQueries,
+} from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
+import { bridgeFee } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
+import {
+  ETHERFI_RECEIVE_ASSETS,
+  ETHERFI_TOP_UP_CHAINS,
+} from "@obsidion/wallet-features/withdraw/etherfi"
 import { withdrawalReceiveAssets } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import type { SwapCommit } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
-import { getAddress, isAddress, type Address } from "viem"
+import { getAddress, isAddress, parseUnits, type Address } from "viem"
 import type {
   WithdrawArrival,
   WithdrawCoin,
+  WithdrawNetwork,
   WithdrawQuote,
+  WithdrawQuoteAsk,
   WithdrawSpeedOffer,
   WithdrawTo,
 } from "../protocol"
 
 type WithdrawChain = ExecutorReads & Pick<PageChainCore, "oxideTuple">
+
+/** The page's routes and quotes of Across, which list no chain where the profile names none. */
+export type BridgeQueries = Pick<
+  ReturnType<typeof bridgeOutQueries>,
+  "bridgeOutQuote" | "bridgeOutRoutes"
+>
+
+/** Over a bridge's fixed fees, DAI enough for a probe that prices its escrow tip and Across fee. */
+const BRIDGE_FLOOR_PROBE = 100n * 10n ** BigInt(DEFAULT_DECIMALS)
+
+/** Whether an ether.fi Cash address credits `token` on `chainId`. */
+export const etherfiAcceptsChain = (chainId: number, token: WithdrawCoin) =>
+  ETHERFI_TOP_UP_CHAINS.has(chainId) && ETHERFI_RECEIVE_ASSETS.includes(token)
 
 /** How long a quote waits on ether.fi's answer, as the web's withdraw sheet waits. */
 export const ETHERFI_READ_WAIT_MS = 5_000
@@ -88,26 +114,120 @@ export interface WithdrawQuoteDeps {
   chain: WithdrawChain
   withdrawals: ReadonlyStore<Loaded<WithdrawalRecord>>
   etherfi: EtherfiReads
+  bridge: BridgeQueries
+}
+
+export type RouteDeps = Pick<WithdrawQuoteDeps, "chain" | "bridge">
+
+/** Each chain beside Ethereum the active deployment lands on, with its coins: USDC first. */
+async function bridgeRoutes({ chain, bridge }: RouteDeps) {
+  const { l2Token } = await chain.oxideTuple.read()
+  if (!l2Token) return []
+  return (await bridge.bridgeOutRoutes(l2Token).read()).map((route) => ({
+    route,
+    coins: route.tokens
+      .map(({ symbol, label }) => ({ symbol, label: label ?? symbol }))
+      .sort((a, b) => Number(b.symbol === "USDC") - Number(a.symbol === "USDC")),
+  }))
+}
+
+export async function withdrawNetworks(deps: RouteDeps): Promise<WithdrawNetwork[]> {
+  return (await bridgeRoutes(deps)).map(({ route, coins }) => ({
+    chainId: route.chain.chainId,
+    name: route.chain.name,
+    coins,
+  }))
+}
+
+/**
+ * The ask that bridges `amount` to `chainId` as `coin`, the chain's default when absent, paying
+ * `proverTip` out of the burn. A chain the deployment does not reach, or a coin it does not land
+ * there, refuses.
+ */
+export async function bridgeAsk(
+  deps: RouteDeps,
+  chainId: number,
+  amount: bigint,
+  coin?: WithdrawCoin,
+  proverTip = 0n,
+) {
+  const found = (await bridgeRoutes(deps)).find((r) => r.route.chain.chainId === chainId)
+  if (!found) throw new WalletError("invariant", `No withdrawal lands on chain ${chainId}`)
+  const { route, coins } = found
+  const picked = coin ? coins.find((t) => t.symbol === coin) : coins[0]
+  if (!picked) throw new WalletError("invariant", `No withdrawal lands ${coin} on chain ${chainId}`)
+  const token = picked.symbol
+  const ask: BridgeOutAsk = {
+    provider: route.provider,
+    l2Token: route.l2Token,
+    chainId,
+    token,
+    amount,
+    proverTip,
+  }
+  return { chain: route.chain, token, label: picked.label, ask }
 }
 
 /**
  * The fee `submitSponsoredWithdrawal` takes with no prover tip, as the web's direct route quotes it,
- * and the coins the address can receive.
+ * and the coins the address can receive. To another chain, the Across quote for `amount` at
+ * `proverTip`; none until the amount is typed.
  */
 export async function quoteWithdrawal(
-  { chain, withdrawals, etherfi }: WithdrawQuoteDeps,
-  { address }: WithdrawTo,
+  deps: WithdrawQuoteDeps,
+  { address, chainId, amount, coin, proverTip }: WithdrawQuoteAsk,
 ): Promise<WithdrawQuote> {
   if (!isAddress(address)) return { valid: false }
-  const firstTime = withdrawalsTo(address.toLowerCase(), withdrawals.get().records) === 0
+  const firstTime = withdrawalsTo(address.toLowerCase(), deps.withdrawals.get().records) === 0
+  const { chain, etherfi } = deps
+  const checksummed = getAddress(address)
   const tuple = await chain.oxideTuple.read()
-  const [executor, cash] = await Promise.all([
-    withdrawalExecutor(chain, tuple, "stablecoin"),
-    isEtherfiAddress(etherfi, getAddress(address)),
+  if (chainId === undefined) {
+    const [executor, cash] = await Promise.all([
+      withdrawalExecutor(chain, tuple, "stablecoin"),
+      isEtherfiAddress(etherfi, checksummed),
+    ])
+    const fee = routeFee(0n, executor).floorAtomic.toString()
+    const coins = withdrawCoins(tuple, cash)
+    return { valid: true, fee, firstTime, coins, ...(cash && { etherfi: true as const }) }
+  }
+  const atomic = amount ? parseUnits(amount, DEFAULT_DECIMALS) : 0n
+  const [{ token, label, ask }, cash, plain] = await Promise.all([
+    bridgeAsk(deps, chainId, atomic, coin, parseProverTip(proverTip)),
+    isEtherfiAddress(etherfi, checksummed),
+    amount ? withdrawalExecutor(chain, tuple, "plain") : undefined,
   ])
-  const fee = routeFee(0n, executor).floorAtomic.toString()
-  const coins = withdrawCoins(tuple, cash)
-  return { valid: true, fee, firstTime, coins, ...(cash && { etherfi: true as const }) }
+  if (cash && !etherfiAcceptsChain(chainId, token)) {
+    return { valid: true, firstTime, etherfi: true as const, unsupported: true as const }
+  }
+  if (!amount || !plain) return { valid: true, firstTime, ...(cash && { etherfi: true as const }) }
+  // Under the withdrawal's own fee, relayer tip and prover tip nothing reaches the escrow, so probe
+  // above them to price the escrow tip and Across fee, as the web's withdraw quote does.
+  const fixedFee = routeFee(ask.proverTip, plain).floorAtomic
+  const read = (amount: bigint) => deps.bridge.bridgeOutQuote({ ...ask, amount }).read()
+  let probe = atomic <= fixedFee
+  // Across refuses too small an amount without naming its least, so the probe prices it.
+  const answer = await read(probe ? fixedFee + BRIDGE_FLOOR_PROBE : atomic).catch((e: unknown) => {
+    if (!(e instanceof WalletError && e.code === "bridge.belowFee")) throw e
+    probe = true
+    return read(fixedFee + BRIDGE_FLOOR_PROBE)
+  })
+  if (probe || !answer.quote) {
+    return {
+      valid: true,
+      firstTime,
+      ...(cash && { etherfi: true as const }),
+      minimum: answerFloor(answer).toString(),
+    }
+  }
+  const decimals = bridgeOutDecimals(token, chainId)
+  return {
+    valid: true,
+    firstTime,
+    ...(cash && { etherfi: true as const }),
+    fee: bridgeFee(atomic, answer.quote, decimals).toString(),
+    lands: { atomic: answer.quote.minReceived.toString(), decimals, symbol: label },
+  }
 }
 
 /** The page's swap simulations, front-core's `swapQuotes`, as the web's page keeps them. */
@@ -204,6 +324,8 @@ export interface PayoutReads {
   arrival: ArrivalRead
   /** The coins `recipient` can receive, judged by the book alone: the quote already asked ether.fi. */
   coins(recipient: Address): Promise<readonly WithdrawCoin[]>
+  /** Whether `recipient` is an ether.fi Cash address, from the book or the cached ether.fi verdict. */
+  etherfi(recipient: Address): Promise<boolean>
 }
 
 /** An {@link ArrivalRead} as the pay sheet shows it. */
@@ -223,7 +345,7 @@ export async function quoteWithdrawalArrival(
  * address is not offered, and a swap the fee leaves nothing of.
  */
 export async function withdrawalSwap(
-  reads: PayoutReads,
+  reads: Pick<PayoutReads, "arrival" | "coins">,
   recipient: Address,
   amountAtomic: bigint,
   coin: WithdrawCoin,

@@ -1,4 +1,6 @@
+import sendFromWalletCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
 import errors from "@obsidion/wallet-features/errorCatalog.copy"
+import withdrawCopy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
 import type { FailureCopy } from "../../logic/failure/failure"
 
 export const copy: FailureCopy = {
@@ -14,6 +16,8 @@ export const copy: FailureCopy = {
     "passkey.none": "There's no zk.money passkey on this phone.",
     "passkey.noScreenLock":
       "This phone has no screen lock, which a passkey needs. Set one in Settings, then try again.",
+    "passkey.unverified":
+      "This iPhone hasn't confirmed that zk.money can use your passkey yet. Try again later.",
     "contact.unregistered": "No account uses that @tag.",
     // Proposed copy, pending review: the web wallet's words for a payee who has not upgraded.
     "contact.notUpgraded": "They haven't upgraded yet. Try again once they do.",
@@ -22,6 +26,8 @@ export const copy: FailureCopy = {
     "contact.requestMismatch": errors["contact.requestMismatch"],
     "sponsorship.paused": "Payments aren't available on this network yet.",
     "sponsorship.feesTooHigh": "Network fees are too high right now. Your money wasn't sent.",
+    "bridge.quoteFailed": withdrawCopy.amount.quoteFailed,
+    "withdraw.bridgeRepriced": sendFromWalletCopy.progress.repriced,
     // Proposed copy, pending review: a request to a contact that didn't reach them. No money moves.
     "contact.cannotReceive":
       "This contact can't receive requests yet. Share a request link from Receive instead.",

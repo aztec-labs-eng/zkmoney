@@ -32,6 +32,7 @@ const h = vi.hoisted(() => ({
 
 /** The book the send writes through. */
 const contacts = {
+  view: memoryStore({ records: [], loaded: true, failed: false }).readonly,
   addEntry: h.addEntry,
   addOrMergeContact: h.addOrMergeContact,
   approveAutoAdded: h.approveAutoAdded,
@@ -90,7 +91,7 @@ const runContactPay = (
   onStage: Parameters<typeof contactPay.runContactPay>[1],
 ) =>
   contactPay.runContactPay(
-    args.mode === "send" ? { ...args, walletAsset: { logo: "", price: 1 } } : args,
+    args.mode === "send" ? { ...args, walletAsset: { logo: "" } } : args,
     onStage,
     reads as never,
   )

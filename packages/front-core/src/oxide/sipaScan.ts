@@ -32,7 +32,7 @@ import type { GrumpkinScalar } from "@aztec-labs/foundation/curves/grumpkin"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { keccak256 } from "@aztec-labs/foundation/crypto/keccak"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { formatUnits, type Address, type Hex, type PublicClient } from "viem"
+import type { Address, Hex, PublicClient } from "viem"
 import type { OxideEnvTuple, RegistrationSchedule, SipaGeneration } from "@obsidion/core/types"
 import { sipaFactoryFor, sipaGenerations, type SipaIntentName } from "@obsidion/core/oxide"
 import { registrationFloor } from "@obsidion/core/constants"
@@ -83,6 +83,7 @@ import {
 } from "./sipaRows"
 import {
   firstFunding,
+  isNativeEth,
   NATIVE_ETH,
   inRowUnits,
   readSipaFunding,
@@ -705,7 +706,7 @@ async function recordDirectAnnouncements(
         recoveryAddress: "",
         l1ChainId: deps.l1ChainId,
         networkId: deps.networkId,
-        amount: "0",
+        amountAtomic: "0",
         tokenSymbol: row.token.symbol,
         tokenAddress: row.token.address,
         tokenDecimals: row.token.decimals,
@@ -882,7 +883,7 @@ async function adoptStrays(
                 recoveryAddress: plan.accountProtocol ? "" : plan.recoveryAddress.toString(),
                 l1ChainId: deps.l1ChainId,
                 networkId: deps.networkId,
-                amount: "0",
+                amountAtomic: "0",
                 tokenSymbol: sipaDefaultRow(deps.tuple, deps.rows, intent).token.symbol,
                 startTime: deps.now(),
                 tokenAddress: sipaDefaultRow(deps.tuple, deps.rows, intent).token.address,
@@ -1508,7 +1509,7 @@ async function finishEvent(
     origin,
     l1ChainId: deps.l1ChainId,
     networkId: deps.networkId,
-    amount: "0",
+    amountAtomic: "0",
     tokenSymbol: sipaDefaultRow(deps.tuple, deps.rows, intent).token.symbol,
     startTime: deps.now(),
     tokenAddress: sipaDefaultRow(deps.tuple, deps.rows, intent).token.address,
@@ -1670,8 +1671,12 @@ async function scanOne(due: DueScan): Promise<void> {
 
   // What the address holds now in tokens its intent settles, swept or not: what the registration
   // tick and the screens read.
-  const held = heldBalance(observed.balances, sipaIntentRows(deps.rows, intent)).toString()
-  observe(deps, sipaAddress, { heldBalance: held })
+  const rows = sipaIntentRows(deps.rows, intent)
+  const held = heldBalance(observed.balances, rows).toString()
+  observe(deps, sipaAddress, {
+    heldBalance: held,
+    heldBalances: heldByToken(observed.balances, rows),
+  })
 
   if (sweeps.length === 0 && (deps.store.get(sipaAddress) ?? record)?.direct) {
     // A direct deposit's key holds nothing and nothing sweeps it: until its deposit is seen, the
@@ -1743,14 +1748,15 @@ async function scanOne(due: DueScan): Promise<void> {
       : undefined
     // Capture the gross funding + fee here — the third-party flow has no hook
     // to stamp them, and this is the only point both are in hand before a
-    // sweep overwrites `amount` with the net. An unpriced pass writes neither, and the UI shows
-    // the gross until a later pass reads the fee. Funds first seen with no funding block to date
-    // them start the record's clock: the feed sorts it as new and the overdue sweep counts from then.
+    // sweep overwrites `amountAtomic` with the net. An unpriced pass writes neither, and the UI
+    // shows the gross until a later pass reads the fee. Funds first seen with no funding block to
+    // date them start the record's clock: the feed sorts it as new and the overdue sweep counts
+    // from then.
     const funded = {
       ...(funding.balance > 0n && startTime === undefined && before && isUnfundedSipaDeposit(before)
         ? { startTime: run.now }
         : {}),
-      amount: formatUnits(funding.balance, fundedWith.decimals),
+      amountAtomic: funding.balance.toString(),
       fee: feeOnRow(deps, before, intent, fundedRow, fundedFee),
       tokenAddress: fundedWith.address,
       rowToken:
@@ -1821,7 +1827,7 @@ async function scanOne(due: DueScan): Promise<void> {
       if (eth > 0n) {
         observe(deps, sipaAddress, {
           phase: "recoverable",
-          amount: formatUnits(eth, NATIVE_ETH.decimals),
+          amountAtomic: eth.toString(),
           // A token fee read on an earlier pass would price the ETH.
           fee: undefined,
           netAmount: undefined,
@@ -2110,6 +2116,24 @@ function heldBalance(balances: ReadonlyMap<string, bigint>, rows: readonly SipaR
     }
   }
   return best.held
+}
+
+/** What `balances` hold of each token `rows` accept, by lowercased token; tokens holding none are left out. */
+function heldByToken(
+  balances: ReadonlyMap<string, bigint>,
+  rows: readonly SipaRow[],
+): Record<string, string> {
+  const held: Record<string, string> = {}
+  for (const row of rows) {
+    for (const token of [row.token, ...row.swapped]) {
+      const key = token.address.toLowerCase()
+      // The balance reader keeps ether under the zero address, where a row names it by the route's marker.
+      const balance =
+        balances.get(key) ?? (isNativeEth(key) ? balances.get(NATIVE_ETH.address) : undefined) ?? 0n
+      if (balance > 0n) held[key] = balance.toString()
+    }
+  }
+  return held
 }
 
 /** The row a record's stored fee was priced on: its funds' row, or before any funds, the default one. */

@@ -10,6 +10,7 @@ import {
 import type { PayStage } from "../../../src/flows/contacts/contactPay"
 import {
   openSharePayFlow,
+  type PayableShare,
   type ShareLink,
   type SharePayDeps,
   linkShareSavesRequester,
@@ -18,7 +19,6 @@ import {
 const SHARE: PaymentRequest = {
   id: "0xab",
   contactTag: "honk",
-  amount: 31.5,
   amountAtomic: parseUnits("31.5", 18).toString(),
   tokenDecimals: 18,
   asset: "DAI",
@@ -29,6 +29,7 @@ const SHARE: PaymentRequest = {
   note: "Dinner",
   splitShare: true,
 }
+const { splitShare: _split, ...REQUEST } = SHARE
 const PASSKEY_CLOSED = new Error("prompt closed")
 
 /** A send in flight, which the test moves through its stages and ends. */
@@ -39,7 +40,7 @@ interface Sending {
   reject(error: unknown): void
 }
 
-function world(link?: ShareLink, savesRequester?: boolean) {
+function world(link?: ShareLink, savesRequester?: boolean, share: PayableShare = SHARE) {
   const sends: Sending[] = []
   const events: [string, Record<string, unknown>?][] = []
   const reported: unknown[] = []
@@ -63,7 +64,7 @@ function world(link?: ShareLink, savesRequester?: boolean) {
           reject,
         })
       }),
-    walletAsset: { logo: "dai.svg", price: 1 },
+    walletAsset: { logo: "dai.svg" },
     platform: {
       telemetry: {
         event: (name: string, props?: Record<string, unknown>) => void events.push([name, props]),
@@ -75,7 +76,7 @@ function world(link?: ShareLink, savesRequester?: boolean) {
     clock: { now: () => 0 },
   }
   const flow = openSharePayFlow(deps, () => ({
-    share: SHARE,
+    share,
     ...(link && { link }),
     ...(savesRequester !== undefined && { savesRequester }),
     outcome: { start() {}, updateStage() {}, finish() {}, cancel() {} },
@@ -88,11 +89,11 @@ function world(link?: ShareLink, savesRequester?: boolean) {
     await new Promise((resolve) => setTimeout(resolve, 0))
     return { paying, send: sends.at(-1)! }
   }
-  /** Where each request event says the share came from, and its amount bucket. */
+  /** Where each request event says the share came from, its amount bucket and its split mark. */
   const told = () =>
     events.flatMap(([name, props]) =>
       name === "request_opened" || name === "request_paid"
-        ? [[name, props?.source, props?.amount_bucket]]
+        ? [[name, props?.source, props?.amount_bucket, props?.split]]
         : [],
     )
   return { flow, pay, closed: () => closed, told, reported }
@@ -110,10 +111,21 @@ describe("a split share's pay sheet", () => {
     send.resolve()
     await paying
     expect(flow.state.get()).toEqual({ phase: "done" })
-    const bucket = requestAmountBucket(SHARE.amount)
+    const bucket = requestAmountBucket(BigInt(SHARE.amountAtomic), SHARE.tokenDecimals)
     expect(told()).toEqual([
-      ["request_opened", "contact", bucket],
-      ["request_paid", "contact", bucket],
+      ["request_opened", "contact", bucket, true],
+      ["request_paid", "contact", bucket, true],
+    ])
+  })
+
+  it("leaves the split mark off a request that is no split's share", async () => {
+    const { pay, told } = world(undefined, undefined, REQUEST)
+    const { paying, send } = await pay()
+    send.resolve()
+    await paying
+    expect(told().map(([name, , , split]) => [name, split])).toEqual([
+      ["request_opened", undefined],
+      ["request_paid", undefined],
     ])
   })
 

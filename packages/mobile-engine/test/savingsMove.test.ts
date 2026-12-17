@@ -2,7 +2,10 @@ import { createPace } from "@obsidion/core/cadence"
 import { WalletError } from "@obsidion/core/errors"
 import type { HoldingWords } from "@obsidion/config-client"
 import {
+  createSavingsTerms,
+  memoryBackend,
   memoryStore,
+  openDatabase,
   queries,
   type MoveQuote,
   type MoveRecord,
@@ -33,13 +36,23 @@ const STEAK_WORDS = {
 /** Dollars as the bridge carries them. */
 const usd = (atomic: bigint) => ({ atomic: atomic.toString(), decimals: 18 })
 
+/** A line whose moves the ledger has not counted yet. */
+const LEDGER = { basis: 0n, counted: 0, shares: 0n, excluded: [] }
+
 /** Sky's vault, where 100 shares redeem for $105 of USDS. */
 const sky = (exitOnly = false) =>
   ({
     line: { id: SKY, exitOnly, held: { portal: `0x${"0b".repeat(20)}` } },
     price: { assetSymbol: "USDS", assetDecimals: 18, rate: RATE },
     shares: 100n * ONE,
-    position: { shares: 100n * ONE, value: 105n * ONE, assetDecimals: 18, rate: RATE },
+    position: {
+      shares: 100n * ONE,
+      value: 105n * ONE,
+      assetDecimals: 18,
+      shareDecimals: 18,
+      rate: RATE,
+    },
+    ledger: LEDGER,
   } as unknown as SavingsLineFigures)
 
 /** Steakhouse's vault, after Sky's, where `held` shares are worth $1.20 each in USDC. */
@@ -48,7 +61,14 @@ const steak = (held: bigint) =>
     line: { id: STEAK, exitOnly: false, held: { portal: `0x${"0c".repeat(20)}` } },
     price: { assetSymbol: "USDC", assetDecimals: 18, rate: STEAK_RATE },
     shares: held,
-    position: { shares: held, value: (held * 6n) / 5n, assetDecimals: 18, rate: STEAK_RATE },
+    position: {
+      shares: held,
+      value: (held * 6n) / 5n,
+      assetDecimals: 18,
+      shareDecimals: 18,
+      rate: STEAK_RATE,
+    },
+    ledger: LEDGER,
   } as unknown as SavingsLineFigures)
 
 /**
@@ -99,6 +119,7 @@ function world({
     movePrice: movePrices(query, { moveQuote, vaultSwapQuote: null }),
     moveQuote,
     moveCommands: { ready: () => Promise.resolve(moves) },
+    savingsTerms: createSavingsTerms({ db: openDatabase(memoryBackend()) }),
     withdrawals: {
       get: (id: string) => Promise.resolve(id === "burn-1" ? { l2TxHash: "0xb1" } : undefined),
     },
@@ -323,5 +344,16 @@ describe("moveSavings", () => {
     moves.add.mockRejectedValueOnce(new WalletError("move.quoteChanged"))
     await expect(moveSavings(session, ADD)).rejects.toMatchObject({ code: "move.quoteChanged" })
     expect((await quoteSavingsMove(session, IN)).price?.fee).toEqual(usd(ONE / 2n))
+  })
+
+  it("remembers a vault's terms once a move into it is confirmed, for that vault only", async () => {
+    const { session } = world({ steak: 10n * ONE })
+    const accepted = async (ask: SavingsMoveAsk) =>
+      (await quoteSavingsMove(session, ask)).vault?.termsAccepted
+    expect(await accepted(IN)).toBeUndefined()
+
+    await moveSavings(session, ADD)
+    expect(await accepted(IN)).toBe(true)
+    expect(await accepted({ ...IN, holding: STEAK })).toBeUndefined()
   })
 })

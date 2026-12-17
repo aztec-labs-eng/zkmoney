@@ -80,6 +80,8 @@ export interface PaymentRun {
   requesterPin?: string
   /** The Ethereum address a withdrawal pays. */
   address?: string
+  /** The chain a withdrawal lands on beside Ethereum. */
+  chainId?: number
   /** A Savings move's direction: `in` adds to Savings, `out` moves to the wallet. */
   move?: "in" | "out"
   /** A Savings move's vault, an `EngineSavingsLine` id, so Try again moves through it again. */
@@ -122,6 +124,8 @@ export interface QueuedPayment {
   requesterPin?: string
   /** The Ethereum address a withdrawal pays. */
   address?: string
+  /** The chain a withdrawal lands on beside Ethereum. */
+  chainId?: number
 }
 
 /**

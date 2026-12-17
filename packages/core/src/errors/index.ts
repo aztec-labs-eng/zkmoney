@@ -308,6 +308,8 @@ export type ErrorCode =
   | "screening.unavailable"
   /** A bridge-out under the least burn that pays its escrow; `data.floor` is that burn, atomic. */
   | "withdraw.bridgeBelowFloor"
+  /** A bridge-out's fresh quote lands less than the one the person reviewed. */
+  | "withdraw.bridgeRepriced"
   | "withdraw.escrowRan"
   /** This wallet's account does not open a payout's recovery commitment, so its `recover` would revert. */
   | "withdraw.recoveryAccountMismatch"
@@ -445,6 +447,13 @@ export type ErrorCode =
   /** A deposit address's token balance got no answer from the node, as opposed to `recovery.notErc20`. */
   | "recovery.tokenUnread"
   | "recovery.noDepositAnyVersion"
+  /**
+   * The previous version's resolver search stopped short of every nonce. `data.searched` is how
+   * many nonces of each day it checked, and where it resumes.
+   */
+  | "recovery.searchIncomplete"
+  /** The current version's resolver search stopped short of every nonce, as `recovery.searchIncomplete`. */
+  | "recovery.currentSearchIncomplete"
   | "recovery.previousVersionUnreadable"
   /** The recovery signs with a passkey the recovery account has not installed. */
   | "recovery.passkeyNotInstalled"
@@ -499,6 +508,8 @@ export type ErrorCode =
   | "registration.nameConfirmed"
   | "registration.ticketBelowThreshold"
   | "registration.ticketCannotCover"
+  /** The golden ticket circuit refused the proof; `data.assert` names the assert, or `unnamed`. */
+  | "registration.ticketUnproven"
   /** The link was claimed or refunded, so its ticket can't waive the tag price. */
   | "registration.ticketLinkSpent"
   | "registration.restartWrongWallet"
@@ -670,7 +681,10 @@ export type ErrorCode =
   | "holding.unknownBridge"
   /** A contract a holding feature needs is missing, malformed or zero; `detail` names it. */
   | "holding.unusableAddress"
-  /** The wallet reads no holding of the feature's kind or conversion; `detail` names it. */
+  /**
+   * The wallet reads no holding of the feature's kind or conversion, or no spot holding of the
+   * entry's id, token or price; `detail` names it.
+   */
   | "holding.unsupported"
   /** A vault feature's deployment has no one usable executor feature; `detail` names why. */
   | "holding.noExecutor"
@@ -719,6 +733,8 @@ export type ErrorCode =
   | "prover.assertionFailed"
   /** The node did not answer a request; the transport error rides as `cause`. */
   | "node.unreachable"
+  /** The published list of fixed bug reports could not be read, or did not parse. */
+  | "bugReport.fixesUnread"
   /** Device storage (tab stash, `localStorage`, the wallet's key-value store) refused a read, write or close. */
   | "storage.unavailable"
   /** The browser refused the memory the page asked for. */
@@ -727,6 +743,8 @@ export type ErrorCode =
   | "tab.locksUnavailable"
   | "timeout"
   | "aborted"
+  /** A contract a call needs is not on-chain, or not in the PXE; `detail` names it. */
+  | "contract.missing"
   /** A broken programmer assumption; `detail` names it. */
   | "invariant"
   | "unknown"
@@ -824,7 +842,7 @@ export class WalletError extends Error {
  */
 export class TxInFlightError extends Error {
   constructor(readonly txHash: string, cause: unknown) {
-    super(cause instanceof Error ? cause.message : String(cause), { cause })
+    super(diagnosticText(cause), { cause })
     this.name = "TxInFlightError"
   }
 }
@@ -837,12 +855,30 @@ export function toFailure(e: unknown, fallback?: ErrorCode): Failure {
   if (e instanceof WalletError)
     return e.detail ? { code: e.code, detail: e.detail } : { code: e.code }
   const code = fallback ?? (isOutOfMemory(e) ? "browser.outOfMemory" : "unknown")
-  return { code, detail: e instanceof Error ? e.message : String(e) }
+  return { code, detail: diagnosticText(e) }
 }
 
 function isOutOfMemory(e: unknown): boolean {
   if (e instanceof AggregateError) return e.errors.length > 0 && e.errors.every(isOutOfMemory)
-  return e instanceof Error && e.message === "Out of memory"
+  return e instanceof Error && diagnosticText(e) === "Out of memory"
+}
+
+/**
+ * An error's own text, for a report, a log, or classifying a library's error at the call that threw
+ * it. Never for a screen: a screen shows its code's words. It reads `field` when that holds text
+ * (viem keeps the wrapped error's text in `details`), else `fallback`, else the value as a string.
+ * A thrown object whose `field` getter throws has no text either.
+ */
+export function diagnosticText(
+  e: unknown,
+  field: "message" | "details" = "message",
+  fallback?: string,
+): string {
+  const text =
+    typeof e === "object" && e !== null
+      ? bestEffortSync("unknown", () => (e as Record<string, unknown>)[field], undefined)
+      : undefined
+  return typeof text === "string" ? text : fallback ?? String(e)
 }
 
 /** Work whose failure must not fail the caller: it is logged under `code`, never dropped silently. */

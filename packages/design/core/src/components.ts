@@ -89,6 +89,10 @@ export const components = {
   },
   ModalBackground: { web: "ModalBackground" },
   MoreButton: { native: "MoreButton", note: "the web wallet's .homeTxnsViewall" },
+  NetworkPicker: {
+    native: "NetworkPicker",
+    note: "the network of Add money and Send to a wallet address",
+  },
   NextSteps: { web: "NextSteps" },
   Notice: { native: "Notice" },
   NoticeRow: { native: "NoticeRow" },
@@ -132,7 +136,6 @@ export const components = {
   SheetCard: { web: "SheetCard" },
   SheetDragHandle: { web: "SheetDragHandle" },
   SheetHead: { native: "SheetHead" },
-  SheetLink: { web: "SheetLink" },
   SheetShell: { web: "SheetShell" },
   SheetSurface: { web: "SheetSurface" },
   Shimmer: { web: "Shimmer", native: "Shimmer" },

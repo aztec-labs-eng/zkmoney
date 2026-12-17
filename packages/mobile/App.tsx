@@ -83,8 +83,8 @@ if (WalletEngine.describeWork) {
   })
 }
 
-// Wallet's ring on a proving payment, at this phone's pace in front, until the person leaves the
-// app during the step, when that pace no longer says how far it has come.
+// The payment notice's ring on a proving payment, at this phone's pace in front, until the person
+// leaves the app during the step, when that pace no longer says how far it has come.
 const paymentProgress = PROGRESS
   ? (payment: EnginePayment, now: number) =>
       timing.leftDuring(payment.since)
@@ -95,6 +95,15 @@ const paymentProgress = PROGRESS
 // Whether the phone shows that Live Activity, or that notification, which Settings' switch shows and
 // only the phone's settings change (src/logic/payment/showingWork.ts).
 const showingWork = followShowingWork(WalletEngine, AppState)
+
+// How often the phone checks for payments while the app is away, on platforms that implement it.
+const checkPace =
+  WalletEngine.checkEvery && WalletEngine.setCheckEvery
+    ? {
+        checkEvery: () => WalletEngine.checkEvery!(),
+        setCheckEvery: (minutes: number) => WalletEngine.setCheckEvery!(minutes),
+      }
+    : undefined
 
 // Wallet carries a claim once its passkey answered, as it does a send (src/logic/links/claims.ts).
 followClaims(engine.store("linkClaim"), engine.payment, links)
@@ -174,6 +183,7 @@ function App() {
           testPasskey={testPasskey}
           askEarly={!left}
           showingWork={showingWork}
+          checkPace={demo ? undefined : checkPace}
           paymentProgress={paymentProgress}
           demo={{
             open: () => {

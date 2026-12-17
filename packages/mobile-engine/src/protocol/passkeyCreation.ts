@@ -14,14 +14,20 @@ export interface PasskeyRegistration {
   prfFirst?: string
   prfSecond?: string
   attachment?: "platform" | "cross-platform"
+  /**
+   * How the authenticator connects, such as `usb` or `nfc`. The app sends them for a passkey on a
+   * security key alone, which passkey-web tells by them.
+   */
+  transports?: string[]
 }
 
 /**
  * The app's answer in place of a passkey's when it opened no passkey sheet: the phone has no screen
- * lock, which iOS and Android need to create or use a passkey.
+ * lock, which iOS and Android need to create or use a passkey (`noScreenLock`), or iOS has not
+ * verified that the passkey domain names the app, after the app asked twice (`unverified`).
  */
 export interface PasskeyRefused {
-  refused: "noScreenLock"
+  refused: "noScreenLock" | "unverified"
 }
 
 /** A creation recorded for a build that cannot ask iOS, as `createPasskey` would receive it. */

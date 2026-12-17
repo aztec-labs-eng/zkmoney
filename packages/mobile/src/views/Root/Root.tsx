@@ -22,7 +22,7 @@ import { routeNote, signInRoute } from "../../logic/passkey/passkey"
 import { paymentRow, type EnginePayment } from "../../logic/payment/payment"
 import type { ShowingWork } from "../../logic/payment/showingWork"
 import type { ActivityFilter } from "../../logic/activity/activity"
-import { funded, testNetworkName, unfunded } from "../../logic/receive/receive"
+import { funded, noMoneyYet, signedUpAccount, testNetworkName } from "../../logic/receive/receive"
 import type { MoveDirection } from "../../logic/savings/savingsMove"
 import { screenFor } from "../../logic/screen/screen"
 import { NO_PAGE_SHEET, sheetAfter } from "../../logic/sheet/sheet"
@@ -55,6 +55,7 @@ import {
   BAR_TABS,
   isBarTab,
   stackOf,
+  tabOpen,
   type BarTab,
   type Opener,
   type Tab,
@@ -75,7 +76,7 @@ import { FeesNotice } from "../FeesNotice/FeesNotice"
 import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
 import { HomeScreen, walletHead } from "../HomeScreen/HomeScreen"
 import { LinkSheet } from "../LinkSheet/LinkSheet"
-import { PaymentNotice } from "../PaymentNotice/PaymentNotice"
+import { PaymentNotice, PaymentVoice } from "../PaymentNotice/PaymentNotice"
 import { AskScreen } from "../AskScreen/AskScreen"
 import { AskSheet } from "../AskSheet/AskSheet"
 import type { BalancePage, BalancePager } from "../BalanceHead/BalanceHead"
@@ -92,7 +93,7 @@ import { SendSheet } from "../SendSheet/SendSheet"
 import { L1WalletScreen } from "../L1WalletScreen/L1WalletScreen"
 import { WithdrawScreen } from "../WithdrawScreen/WithdrawScreen"
 import { NotificationsScreen } from "../NotificationsScreen/NotificationsScreen"
-import { SettingsScreen } from "../SettingsScreen/SettingsScreen"
+import { SettingsScreen, type CheckPace } from "../SettingsScreen/SettingsScreen"
 import { SetupCard, TagReadyCard } from "../SetupCard/SetupCard"
 import { SavingsMoveSheet } from "../SavingsMoveSheet/SavingsMoveSheet"
 import { SavingsScreen, savingsHead } from "../SavingsScreen/SavingsScreen"
@@ -123,7 +124,9 @@ interface Props {
   demo: { open(): void; leave(): void }
   /** Whether the phone shows a payment while the person is away, for Settings' switch. */
   showingWork?: ShowingWork
-  /** How far a proving payment has likely come, for Wallet's notice. None, a spinner. */
+  /** How often the phone checks for payments while the app is away, for Settings. */
+  checkPace?: CheckPace
+  /** How far a proving payment has likely come, for the payment notice. None, a spinner. */
   paymentProgress?(payment: EnginePayment, now: number): number | undefined
   /**
    * The launch may ask the remembered account's passkey by itself. Not back from the demo: the way in
@@ -177,6 +180,7 @@ export function Root({
   demo,
   askEarly,
   showingWork,
+  checkPace,
   paymentProgress,
 }: Props) {
   const state = useSyncExternalStore(engine.subscribe, engine.getState)
@@ -242,6 +246,8 @@ export function Root({
    * the @tag is theirs, until dismissed.
    */
   const [setupFor, setSetupFor] = useState<string>()
+  /** The address of the account a sign-up opened, while it shows no money (`signedUpAccount`). */
+  const [newAccount, setNewAccount] = useState<string>()
   /** The token the deposit address page takes. */
   const [depositToken, setDepositToken] = useState<DepositToken>()
   /** What Send's search holds as it opens: a tag the scanner read, else nothing. */
@@ -261,8 +267,10 @@ export function Root({
   const screen = screenFor(state)
   if (screen.name === "home" && mayAskEarly) setMayAskEarly(false)
   if (screen.name === "home" && elsewhere) setElsewhere(false)
-  if (state?.account && unfunded(state.account) && setupFor !== state.account.tag)
-    setSetupFor(state.account.tag)
+  const signedUp = signedUpAccount(newAccount, state?.account, !!signUp?.busy)
+  if (signedUp !== newAccount) setNewAccount(signedUp)
+  const noMoney = noMoneyYet(state?.account, signedUp !== undefined)
+  if (state?.account && noMoney && setupFor !== state.account.tag) setSetupFor(state.account.tag)
   const tagReady = !!setupFor && state?.account?.tag === setupFor && funded(state.account)
   const reached = signUp && reach(signUp, state?.signUp?.step)
   if (reached !== signUp) setSignUp(reached)
@@ -304,8 +312,7 @@ export function Root({
    * Receive: who the money comes from. An account with no money yet adds its own, since its @tag
    * takes payments only once the first deposit registers it.
    */
-  const onReceive = () =>
-    unfunded(state?.account) ? open("addFunds") : openSheet({ kind: "receive" })
+  const onReceive = () => (noMoney ? open("addFunds") : openSheet({ kind: "receive" }))
 
   useEffect(() => {
     engine.start().catch((e: unknown) => setNotHosted(String(e)))
@@ -419,7 +426,7 @@ export function Root({
     setSignOut(SIGNED_IN)
   }
 
-  const awaitingDeposit = !!state?.account?.tag && unfunded(state?.account)
+  const awaitingDeposit = !!state?.account?.tag && noMoney
   useEffect(() => {
     // Until the first money, the page watches Ethereum for the account's deposits, whichever tab is
     // open, as the setup card on Accounts does while it shows.
@@ -580,7 +587,7 @@ export function Root({
     open("request")
   }
   /** Receive's QR code and link, or Add money while the @tag takes no payments yet. */
-  const openYourCode = () => (unfunded(state?.account) ? open("addFunds") : openRequest())
+  const openYourCode = () => (noMoney ? open("addFunds") : openRequest())
   const openContacts = () => {
     if (tab !== "contacts" && tab !== "requests") setContactsFrom(tab)
     open("contacts")
@@ -693,8 +700,11 @@ export function Root({
   // came from, unless its page is already open.
   const them = opened && counterpartyOf(opened)
   const l1Wallet =
+    // A saved wallet is one on Ethereum: a withdrawal to another chain opens none.
     opened?.kind === "withdrawal"
-      ? opened.address
+      ? !opened.network
+        ? opened.address
+        : undefined
       : opened?.kind === "deposit"
       ? opened.from
       : undefined
@@ -893,7 +903,30 @@ export function Root({
       !consentAnswered &&
       asksConsent(state, payment, !!engine.demo) && <ConsentSheet onAnswer={onConsent} />
     )
-  const walletOpen = tab === "wallet" && !over && !sheet && !scanning
+  /** A sheet or the scanner is over the page. */
+  const covered = !!sheet || scanning
+  const walletOpen = tabOpen("wallet", where, covered)
+  /**
+   * The payment's notice under `on`'s balance, so it shows on whichever tab the person opens.
+   * `PaymentVoice`, beside the tabs, says its result once.
+   */
+  const paymentNoticeOn = (on: BarTab) => (
+    <PaymentNotice
+      payment={payment}
+      dropped={account?.dropped}
+      activity={account?.activity}
+      l1Wallets={account?.contacts?.l1Wallets}
+      paused={paused}
+      reports={engine.reports}
+      open={tabOpen(on, where, covered)}
+      onRetry={pay}
+      paymentProgress={paymentProgress}
+      onClaimAgain={
+        claiming?.carried ? () => links.show({ ...claiming, carried: undefined }) : undefined
+      }
+      onMoveAgain={openMove}
+    />
+  )
   const heads: Record<BarTab, BalancePage> = {
     accounts: accountsHead(account, savingsAccount(account)),
     wallet: walletHead(account),
@@ -1028,20 +1061,22 @@ export function Root({
                   notice={
                     page.notice ? (
                       <WayInNotice notice={page.notice} reports={engine.reports} />
-                    ) : tag ? (
+                    ) : (
                       <>
-                        {unfunded(state?.account) && (
+                        {tag && noMoney ? (
                           <SetupCard
                             engine={engine}
                             tag={tag}
                             onAddMoney={() => open("addFunds")}
+                            testNetwork={testNetworkName(state?.network)}
                           />
-                        )}
-                        {tagReady && (
+                        ) : null}
+                        {tag && tagReady ? (
                           <TagReadyCard tag={tag} onDismiss={() => setSetupFor(undefined)} />
-                        )}
+                        ) : null}
+                        {paymentNoticeOn("accounts")}
                       </>
-                    ) : null
+                    )
                   }
                   receive={page.receive}
                   send={page.send}
@@ -1065,23 +1100,7 @@ export function Root({
                       <>
                         {engine.demo && <DemoNotice />}
                         {account?.feesTooHigh && <FeesNotice />}
-                        <PaymentNotice
-                          payment={payment}
-                          dropped={account?.dropped}
-                          activity={account?.activity}
-                          l1Wallets={account?.contacts?.l1Wallets}
-                          paused={paused}
-                          reports={engine.reports}
-                          open={walletOpen}
-                          onRetry={pay}
-                          paymentProgress={paymentProgress}
-                          onClaimAgain={
-                            claiming?.carried
-                              ? () => links.show({ ...claiming, carried: undefined })
-                              : undefined
-                          }
-                          onMoveAgain={openMove}
-                        />
+                        {paymentNoticeOn("wallet")}
                       </>
                     )
                   }
@@ -1102,6 +1121,7 @@ export function Root({
                   activity={account?.activity}
                   hidden={hidden}
                   onHide={onHide}
+                  notice={page.notice ? null : paymentNoticeOn("savings")}
                   pager={pager}
                   onOpen={openDetail}
                   onVault={(id) => openSheet({ kind: "vault", id })}
@@ -1222,6 +1242,7 @@ export function Root({
                   unlockOn={state?.prefs?.biometricUnlock !== false}
                   onUnlock={onUnlock}
                   showingWork={showingWork}
+                  checkPace={checkPace}
                   network={state?.network}
                   app={app}
                   pageBuild={state?.build}
@@ -1250,6 +1271,15 @@ export function Root({
         }
       </Shell>
       {sheets}
+      {!page.welcome && !page.notice && (
+        <PaymentVoice
+          payment={payment}
+          dropped={account?.dropped}
+          activity={account?.activity}
+          l1Wallets={account?.contacts?.l1Wallets}
+          paused={paused}
+        />
+      )}
       {scanning && account && (
         <ScanScreen
           engine={engine}

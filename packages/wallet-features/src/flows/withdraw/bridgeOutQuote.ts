@@ -1,4 +1,5 @@
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { diagnosticText } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   ACROSS_INPUT_DECIMALS,
@@ -135,7 +136,7 @@ export const isBridgeBelowFloor = (e: unknown): e is WalletError & { data: { flo
  * once oxide-client throws typed escrow-floor errors.
  */
 export function belowFloorCost(e: unknown): bigint | undefined {
-  const message = e instanceof Error ? e.message : ""
+  const message = e instanceof Error ? diagnosticText(e) : ""
   const tip = /^relayerTip \((\d+)\) must be below the escrow funding/.exec(message)?.[1]
   if (tip !== undefined) return BigInt(tip)
   const across =
@@ -212,6 +213,8 @@ export async function quoteBridgeOut(
     },
   ).catch((e: unknown) => {
     const cost = belowFloorCost(e)
+    // Across refused the amount as too small without naming its least.
+    if (cost === undefined && e instanceof WalletError && e.code === "bridge.belowFee") throw e
     if (cost === undefined)
       throw new WalletError("bridge.quoteFailed", "bridge-out quote", { cause: e })
     const floor = bridgeFloor({ withdrawalFee, proverTip }, cost).toString()
@@ -224,15 +227,19 @@ export async function quoteBridgeOut(
 }
 
 /**
- * The least burn an answer names: a refusal's floor, else the quote's own escrow tip and Across
- * fee, near the floor's as both are mostly gas.
+ * The least burn an answer names: a refusal's floor, else the quote's own escrow tip and the larger
+ * of Across's fee and its least deposit, near the floor's as all are mostly gas.
  */
 export const answerFloor = (answer: BridgeOutAnswer): bigint =>
   answer.below
     ? answer.floor
     : bridgeFloor(
         answer.quote,
-        answer.quote.tip.relayerTip + answer.quote.acrossFee * ACROSS_INPUT_TO_DAI,
+        answer.quote.tip.relayerTip +
+          (answer.quote.minDeposit > answer.quote.acrossFee
+            ? answer.quote.minDeposit
+            : answer.quote.acrossFee) *
+            ACROSS_INPUT_TO_DAI,
       )
 
 /** How far a send's fresh quote may land below the review's before the review shows it. */

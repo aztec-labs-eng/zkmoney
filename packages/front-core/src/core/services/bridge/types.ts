@@ -103,7 +103,15 @@ export interface WithdrawalRecord {
   reorgEpoch?: number
 
   /**
-   * The record failed because its burn read as dropped or reverted. The reorg monitor returns it
+   * The `reorgEpoch` of the dropped-burn failure the last revival answered: the bell reports it.
+   */
+  revivedFrom?: number
+
+  /** When the last revival returned the record to tracking. */
+  revivedAt?: number
+
+  /**
+   * The record failed because its burn read as dropped or reverted. The reorg pass returns it
    * to tracking if the burn is later seen included.
    */
   droppedBurn?: boolean
@@ -195,6 +203,19 @@ export interface WithdrawalRecord {
     /** The ETH the release bought for gas, wei (bigint as string). "0" when the pool was off the price feed and the
      *  executor left the DAI in `output`. Absent until the release is read. */
     gasDelivered?: string
+  }
+
+  /**
+   * A withdrawal of wrapped ether as ETH on the deployment's `MultiStepExecutor`: the burn pays
+   * `executor`, whose release unwraps what the tips leave and pays it to `recipient`. A recipient
+   * that refuses ETH reverts the release, and the recovery account can then `recover` the WETH.
+   * No Transfer log counts the ETH, so the record holds no `receivedAmount`: a released unwrap
+   * paid what its tips and fee leave of the burn.
+   */
+  executorUnwrap?: {
+    executor: Address
+    /** What the recovery salt derives from. */
+    nonce: Hex
   }
 
   /** The vault move a burn funds through the multi-step executor; its move record holds the rest. */
