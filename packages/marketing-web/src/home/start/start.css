@@ -210,3 +210,32 @@
     margin-top: 0;
   }
 }
+
+@media (max-width: 899px) {
+  .start__picker {
+    gap: 0;
+  }
+
+  .start .start__status {
+    min-height: 0;
+    margin-top: 6px;
+    font-size: 13px;
+    line-height: 18px;
+  }
+
+  .start .start__status:empty {
+    display: none;
+  }
+
+  .start .start__suggestions {
+    margin-top: 6px;
+  }
+
+  .start .start__suggestions[hidden] {
+    display: none;
+  }
+
+  .start .start__cta {
+    margin-top: 8px;
+  }
+}
