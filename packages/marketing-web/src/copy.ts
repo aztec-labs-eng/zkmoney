@@ -12,6 +12,15 @@ import { tags } from "./home/tags.copy"
 import pastUsers from "./pastUsers/pastUsers.copy"
 import waitlist from "./waitlist/waitlist.copy"
 
+const heroRotator = [
+  "Send money with just a link.",
+  "Receive money from anyone.",
+  "Split a bill without sharing addresses.",
+  "Pay a tag, not a 0x address.",
+  "Save with no lockup.",
+  "Add money from 11 networks.",
+]
+
 export const copy = {
   meta: {
     title: "zk.money: a private wallet for onchain money",
@@ -46,16 +55,8 @@ export const copy = {
     title: "A private wallet for onchain money",
     card: "Card early access",
     rotatorLabel: "What you can do",
-    rotator: [
-      "Send money with just a link.",
-      "Receive money from anyone.",
-      "Split a bill without sharing addresses.",
-      "Pay a tag, not a 0x address.",
-      "Save with no lockup.",
-      "Add money from 11 networks.",
-    ],
-    rotatorJson:
-      '["Send money with just a link.","Receive money from anyone.","Split a bill without sharing addresses.","Pay a tag, not a 0x address.","Save with no lockup.","Add money from 11 networks."]',
+    rotator: heroRotator,
+    rotatorJson: JSON.stringify(heroRotator),
     promisesLabel: "At a glance",
     promises: {
       seed: "No seed phrase",
