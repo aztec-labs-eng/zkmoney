@@ -1774,6 +1774,20 @@
 .zkm-top-bar--banner > .zkm-top-bar__leading {
   order: 2;
 }
+/* Laid out from the end too, so a growing leading takes its own line under the actions once its
+   content's minimum no longer fits beside them, never they below it. */
+.zkm-top-bar--leading-grows {
+  flex-flow: row-reverse wrap;
+}
+.zkm-top-bar--leading-grows > .zkm-top-bar__actions {
+  margin-left: 0;
+}
+.zkm-top-bar--leading-grows > .zkm-top-bar__leading {
+  order: 1;
+  flex: 1 1 0;
+  min-width: auto;
+  margin-right: 0;
+}
 
 /* ---- TopNavIconButton ---- */
 .zkm-top-nav-icon {

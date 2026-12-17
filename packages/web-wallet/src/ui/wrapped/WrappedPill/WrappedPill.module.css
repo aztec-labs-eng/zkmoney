@@ -1,0 +1,159 @@
+/* The 2026 Wrapped pill (Paper Pi5): a capsule in the link gradient, the poster and title at its
+   start, Watch video and Dismiss at its end. Its width is the container its label queries. */
+.pill {
+  /* Maria's capsule behind Watch video: 10% white until she settles its contrast. */
+  --wrapped-link-fill: #ffffff1a;
+  position: relative;
+  container-type: inline-size;
+  box-sizing: border-box;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: 40px;
+  padding: var(--space-4);
+  border-radius: var(--radius-full);
+  background: var(--gradient-check);
+  font-family: var(--font-body);
+  font-size: var(--font-size-14);
+}
+/* In the top bar: from the page column's edge, and on its own line under the actions once the
+   title no longer fits beside them on one line with the Play glyph. */
+.pill:not(.phone) {
+  min-width: calc(178px + 9.6em);
+  margin-left: calc(var(--ww-column-inset) - var(--top-bar-inline));
+}
+/* Under the phone's top bar, gutter to gutter. */
+.phone {
+  gap: var(--space-4);
+  min-height: 44px;
+  padding: 6px var(--space-4);
+}
+
+.poster {
+  flex: none;
+  width: 98px;
+  height: 32px;
+  border-radius: var(--radius-full);
+  object-fit: cover;
+}
+.phone .poster {
+  width: 78px;
+  height: 28px;
+}
+/* A poster that cannot load: the capsule and the Play glyph. */
+.fallback {
+  display: grid;
+  place-items: center;
+  background: var(--wrapped-link-fill);
+  color: var(--text-primary);
+}
+
+.title {
+  flex: 1 1 0;
+  min-width: 0;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+
+/* Watch video: a text link in a translucent capsule, whose press area spans the whole pill. */
+.pill .watch.watch {
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-full);
+  background: var(--wrapped-link-fill);
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+.watch::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-full);
+}
+.watch:focus-visible {
+  outline-color: var(--text-primary);
+}
+@media (hover: hover) {
+  .watch.watch:hover {
+    text-decoration: none;
+  }
+}
+/* Short of room for the title on one line beside it, Watch video keeps its Play glyph in a 22px
+   circle; its name stays. */
+@container (width < calc(190px + 15.7em)) {
+  .pill:not(.phone) .label {
+    display: none;
+  }
+  .pill:not(.phone) .watch.watch {
+    padding: var(--space-4);
+  }
+}
+@container (width < calc(156px + 15.7em)) {
+  .phone .label {
+    display: none;
+  }
+  .phone .watch.watch {
+    padding: var(--space-4);
+  }
+}
+
+.dismiss.dismiss {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-left: -6px;
+  border-radius: var(--radius-full);
+  color: var(--text-primary);
+}
+.phone .dismiss.dismiss {
+  width: 30px;
+  height: 30px;
+}
+/* A phone's 44px press area around the 30px glyph. */
+.phone .dismiss::before {
+  content: "";
+  position: absolute;
+  inset: -7px;
+}
+.dismiss:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: -2px;
+}
+
+/* One light sweeps across as the pill first shows, and none with reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .shimmer::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(
+        100deg,
+        transparent 35%,
+        rgba(255, 255, 255, 0.35) 50%,
+        transparent 65%
+      )
+      no-repeat;
+    background-size: 300% 100%;
+    animation: shimmer 1.2s ease-in-out both;
+  }
+}
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
