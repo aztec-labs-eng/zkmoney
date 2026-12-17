@@ -1,6 +1,6 @@
-/* docs.zk.money. Color tokens, dark/light themes and the Sen font come from the design system
-   (styles.css); Docusaurus's Infima theme reads them here. Body prose uses Inter Variable for
-   long-form legibility, while the brand and headings use Sen to match the web wallet. */
+/* docs.zk.money, styled after the zk.money homepage: light by default, Sen for all text, the
+   indigo accent and flat gray cards. Color tokens, both themes and the Sen font come from the
+   design system (styles.css, fonts.css); Docusaurus's Infima theme reads them here. */
 
 html[data-theme="dark"],
 html[data-theme="light"] {
@@ -8,8 +8,7 @@ html[data-theme="light"] {
   --ifm-background-surface-color: var(--surface-dark);
   --ifm-font-color-base: var(--text-secondary);
   --ifm-heading-color: var(--text-primary);
-  --ifm-font-family-base: "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
-    sans-serif;
+  --ifm-font-family-base: var(--font-body);
   --ifm-heading-font-family: var(--font-display);
   --ifm-heading-font-weight: 600;
   --ifm-font-family-monospace: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -23,7 +22,7 @@ html[data-theme="light"] {
   --ifm-code-padding-horizontal: 5px;
   --ifm-code-padding-vertical: 1px;
   --ifm-pre-line-height: 1.65;
-  --ifm-navbar-shadow: 0 1px 0 var(--border-panel);
+  --ifm-navbar-shadow: 0 1px 0 var(--border-hairline);
   --ifm-navbar-link-color: var(--text-secondary);
   --ifm-navbar-link-hover-color: var(--text-primary);
   --ifm-navbar-search-input-background-color: var(--surface-faint);
@@ -54,35 +53,29 @@ html[data-theme="dark"] {
   --ifm-color-primary-lightest: #d7d6ff;
   --ifm-link-color: var(--link-from);
   --ifm-link-hover-color: var(--accent-indigo-text);
-  --docs-navbar-bg: rgba(var(--canvas-rgb), 0.72);
 }
 
+/* The homepage's accent, #5762ea, with Infima's shades of it. */
 html[data-theme="light"] {
-  --ifm-color-primary: var(--accent-indigo-text);
-  --ifm-color-primary-dark: #323bb0;
-  --ifm-color-primary-darker: #2e37a6;
-  --ifm-color-primary-darkest: #262d89;
-  --ifm-color-primary-light: #4e57cc;
-  --ifm-color-primary-lighter: #5861d0;
-  --ifm-color-primary-lightest: #777fda;
-  --ifm-link-color: var(--accent-indigo-text);
-  --ifm-link-hover-color: var(--link-from);
-  --docs-navbar-bg: rgba(var(--canvas-rgb), 0.78);
+  --ifm-color-primary: var(--link-from);
+  --ifm-color-primary-dark: #3a47e6;
+  --ifm-color-primary-darker: #2c3ae5;
+  --ifm-color-primary-darkest: #1926c8;
+  --ifm-color-primary-light: #747dee;
+  --ifm-color-primary-lighter: #828aef;
+  --ifm-color-primary-lightest: #adb2f5;
+  --ifm-link-color: var(--link-from);
+  --ifm-link-hover-color: var(--accent-indigo-text);
   --search-local-hit-background: var(--surface-card);
 }
 
 ::selection {
-  background: rgba(160, 0, 255, 0.35);
-  color: var(--text-primary);
-}
-
-html[data-theme="light"] ::selection {
-  background: rgba(160, 0, 255, 0.22);
+  background: color-mix(in srgb, var(--ifm-color-primary) 25%, transparent);
   color: var(--text-primary);
 }
 
 :focus-visible {
-  outline: 2px solid var(--blue-400);
+  outline: 2px solid var(--ifm-color-primary);
   outline-offset: 2px;
 }
 
@@ -99,17 +92,29 @@ html[data-theme="light"] ::selection {
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: var(--docs-navbar-bg);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  background: var(--glass-header);
+  backdrop-filter: saturate(1.6) blur(18px);
+  -webkit-backdrop-filter: saturate(1.6) blur(18px);
   pointer-events: none;
+}
+
+/* The homepage's brand: the app icon tile and a regular-weight wordmark. */
+.navbar__logo {
+  height: 36px;
+  margin-right: 10px;
+}
+
+.navbar__logo img {
+  border-radius: var(--radius-8);
+  box-shadow: 0 0 0 1px var(--border-hairline);
 }
 
 .navbar__title {
   color: var(--text-primary);
   font-family: var(--font-display);
-  font-weight: 600;
-  letter-spacing: -0.02em;
+  font-size: 22px;
+  font-weight: 400;
+  letter-spacing: -0.025em;
 }
 
 .navbar__link--active {
@@ -176,17 +181,17 @@ html[data-theme="dark"] [class*="hitWrapper"] mark {
 /* Highlight only the active leaf doc link, never its non-clickable parent group label. */
 .theme-doc-sidebar-item-link > .menu__link--active {
   font-weight: 600;
-  box-shadow: inset 2px 0 0 var(--accent-indigo);
 }
 
+/* Group titles read as the homepage's eyebrow labels. */
 .theme-doc-sidebar-item-category-level-1 > .menu__list-item-collapsible > .menu__link {
   background: none;
-  color: var(--text-label);
+  color: var(--ifm-color-primary);
   cursor: default;
   font-family: var(--font-display);
   font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
+  font-weight: 700;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
 }
 
@@ -225,10 +230,12 @@ html[data-theme="dark"] [class*="hitWrapper"] mark {
   color: var(--text-primary);
 }
 
-.markdown pre {
-  border: 1px solid var(--border-card);
-  border-radius: var(--radius-12);
-  box-shadow: var(--shadow-raised);
+/* A flat card, as on the homepage. Docusaurus's code block reads these variables, and its own rule
+   loads after this file. */
+.theme-code-block {
+  --ifm-global-shadow-lw: none;
+  --ifm-code-border-radius: var(--radius-16);
+  --ifm-pre-border-radius: var(--radius-16);
 }
 
 .markdown pre code {
@@ -284,9 +291,9 @@ html[data-theme="dark"] [class*="hitWrapper"] mark {
 }
 
 .markdown blockquote {
-  border-left: 3px solid var(--accent-indigo);
+  border-left: 3px solid var(--ifm-color-primary);
   background: var(--surface-card);
-  border-radius: 0 var(--radius-12) var(--radius-12) 0;
+  border-radius: 0 var(--radius-16) var(--radius-16) 0;
   padding: 12px 16px;
   color: var(--text-secondary);
 }
@@ -294,15 +301,14 @@ html[data-theme="dark"] [class*="hitWrapper"] mark {
 /* ---- Pagination & Table of contents ---- */
 
 .pagination-nav__link {
-  border: 1px solid var(--border-card);
-  border-radius: var(--radius-12);
+  border: 1px solid transparent;
+  border-radius: var(--radius-18);
   background: var(--surface-card);
-  box-shadow: var(--shadow-raised);
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition: border-color 0.15s ease;
 }
 
 .pagination-nav__link:hover {
-  border-color: var(--border-accent);
+  border-color: var(--ifm-color-primary);
 }
 
 .pagination-nav__sublabel {

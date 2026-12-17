@@ -1,4 +1,3 @@
-import { createRequire } from "node:module"
 import { relative } from "node:path"
 import { fileURLToPath } from "node:url"
 import type * as Preset from "@docusaurus/preset-classic"
@@ -12,8 +11,6 @@ import sitePlugin from "./src/sitePlugin"
 import { SITE_ORIGIN } from "./src/site"
 
 const CONTENT_DIR = fileURLToPath(new URL("./content", import.meta.url))
-// Inter, self-hosted, for body text. Brand and headings use Sen to match the web wallet.
-const INTER_CSS = createRequire(import.meta.url).resolve("@fontsource-variable/inter")
 
 const target = buildTarget(process.env)
 if (target === "production") assertNoReviewComments(CONTENT_DIR)
@@ -74,7 +71,6 @@ const config: Config = {
         blog: false,
         theme: {
           customCss: [
-            INTER_CSS,
             "../design-system/fonts/fonts.css",
             "../design-system/src/styles/styles.css",
             "./src/css/custom.css",
@@ -107,11 +103,11 @@ const config: Config = {
   clientModules: ["./src/docsHostRoot.ts", "./src/metricsClient.ts"],
 
   themeConfig: {
-    colorMode: { defaultMode: "dark", disableSwitch: false, respectPrefersColorScheme: false },
+    colorMode: { defaultMode: "light", disableSwitch: false, respectPrefersColorScheme: false },
     navbar: {
       title: "zk.money",
       // The brand opens the docs index, which is the home page.
-      logo: { alt: "zk.money", src: "favicon.png", href: "/docs" },
+      logo: { alt: "zk.money", src: "img/app-icon.webp", href: "/docs" },
       items: [
         {
           to: "/docs",
@@ -124,14 +120,14 @@ const config: Config = {
     },
     docs: { sidebar: { hideable: false } },
     tableOfContents: { minHeadingLevel: 2, maxHeadingLevel: 3 },
-    // Monochrome code on a card surface matching the active theme: no syntax colors.
+    // Monochrome code on the theme's card surface: no syntax colors.
     prism: {
       theme: {
-        plain: { color: "#1b1930", backgroundColor: "rgba(255, 255, 255, 0.8)" },
+        plain: { color: "var(--text-primary)", backgroundColor: "var(--surface-card)" },
         styles: [],
       },
       darkTheme: {
-        plain: { color: "#bfc2d7", backgroundColor: "rgba(255, 255, 255, 0.05)" },
+        plain: { color: "var(--text-primary)", backgroundColor: "var(--surface-card)" },
         styles: [],
       },
     },
