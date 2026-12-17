@@ -5,12 +5,12 @@ import { Icon } from "./Icon"
 export interface PrimaryGradientButtonProps {
   title: string
   /**
-   * "gradient" = brand purple→cyan primary; "secondary" = charcoal liquid-glass capsule with a lit
-   * rim; "dark" = clear liquid-glass capsule over content; "danger" = pink capsule; "plain" = flat
+   * "gradient" = brand purple→cyan primary; "secondary" = flat `--surface-strong` capsule with no
+   * border, for the action beside or under the primary; "danger" = pink capsule; "plain" = flat
    * gray capsule for a sheet whose only action is to close it.
    */
-  buttonStyle?: "gradient" | "secondary" | "dark" | "danger" | "plain"
-  /** Leading icon name (e.g. "share", "copy"). */
+  buttonStyle?: "gradient" | "secondary" | "danger" | "plain"
+  /** Leading icon name (e.g. "arrow-square-out", "copy"). */
   leadingIcon?: string
   /** The leading icon's size in px, where it is a glyph rather than an arrow, as Share's 20. */
   leadingIconSize?: number
@@ -21,27 +21,16 @@ export interface PrimaryGradientButtonProps {
   /** Looks disabled but still takes the tap, so the form can point at what is missing. */
   isDimmed?: boolean
   onClick?: () => void
+  /** A page to open in a new tab: the button is a link to it, and `onClick` runs as it opens. */
+  href?: string
   className?: string
   style?: CSSProperties
   /** Stable hook for the e2e. Set it on CTAs that drive a flow, so a copy change is not a red suite. */
   testId?: string
 }
 
-/** Tint and optics of the liquid-glass capsules. Only "dark" bends the backdrop, and only in
- *  Chrome/Edge (backdrop-filter: url); otherwise the glass is frost + tint + edge light. */
+/** Tint and optics of the "secondary" capsule's glass: flat, no bend, no rim. */
 const GLASS_STYLES = {
-  dark: {
-    tint: "var(--glass-tint)",
-    optics: {
-      strength: 0.05,
-      bend: 0.45,
-      curvature: 0.3,
-      dispersion: 0.32,
-      frost: 6,
-      sheen: 0.32,
-      brightness: 0,
-    },
-  },
   secondary: {
     tint: "var(--glass-secondary-tint)",
     optics: {
@@ -51,12 +40,12 @@ const GLASS_STYLES = {
       brightness: 0,
       glow: 0,
       sheen: 0,
-      specular: 0.2,
+      specular: 0,
     },
   },
 } satisfies Record<string, { tint: string; optics: Partial<GlassOptics> }>
 
-/** Full-width 56px capsule CTA in one of the `buttonStyle`s. */
+/** Full-width 48px capsule CTA in one of the `buttonStyle`s. */
 export function PrimaryGradientButton({
   title,
   buttonStyle = "gradient",
@@ -67,6 +56,7 @@ export function PrimaryGradientButton({
   isDisabled = false,
   isDimmed = false,
   onClick,
+  href,
   className,
   style,
   testId,
@@ -81,7 +71,7 @@ export function PrimaryGradientButton({
       {trailingIcon && <Icon name={trailingIcon} size={trailingSize} />}
     </span>
   )
-  if (buttonStyle === "dark" || buttonStyle === "secondary") {
+  if (buttonStyle === "secondary") {
     const glass = GLASS_STYLES[buttonStyle]
     return (
       <Glass
@@ -112,18 +102,33 @@ export function PrimaryGradientButton({
       </Glass>
     )
   }
+  const classes = [
+    "zkm-btn-reset zkm-pressable zkm-hover zkm-primary-btn",
+    buttonStyle === "gradient" ? "zkm-gradient-button" : `zkm-primary-btn--${buttonStyle}`,
+    looksOff ? "zkm-primary-btn--disabled" : "",
+    className,
+  ]
+    .filter(Boolean)
+    .join(" ")
+  if (href && !disabled)
+    return (
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        data-testid={testId}
+        className={classes}
+        onClick={onClick}
+        style={style}
+      >
+        {label}
+      </a>
+    )
   return (
     <button
       type="button"
       data-testid={testId}
-      className={[
-        "zkm-btn-reset zkm-pressable zkm-hover zkm-primary-btn",
-        buttonStyle === "gradient" ? "zkm-gradient-button" : `zkm-primary-btn--${buttonStyle}`,
-        looksOff ? "zkm-primary-btn--disabled" : "",
-        className,
-      ]
-        .filter(Boolean)
-        .join(" ")}
+      className={classes}
       disabled={disabled}
       aria-disabled={isDimmed || undefined}
       onClick={onClick}
@@ -245,7 +250,7 @@ export function HomeQuickActionsRow({ actions, size = "md", className }: HomeQui
             <Icon
               name={a.icon}
               size={size === "lg" ? 32 : 26}
-              color={a.disabled ? "rgba(var(--ink-rgb), 0.35)" : "var(--text-secondary)"}
+              color={a.disabled ? "var(--brand-disabled-text)" : "var(--text-primary)"}
             />
           </span>
           <span className="zkm-quick-action__caption">{a.title}</span>

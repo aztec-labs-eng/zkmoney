@@ -44,6 +44,8 @@ import { DonateLanding } from "./ui/donate/DonateLanding/DonateLanding"
 import { DonateScreen } from "./ui/donate/DonateScreen/DonateScreen"
 import { DonationLookup } from "./ui/donate/DonationLookup/DonationLookup"
 import { NonContactRequestsScreen } from "./ui/requests/NonContactRequestsScreen"
+import { BugReportsScreen } from "./ui/settings/BugReportsScreen/BugReportsScreen"
+import { BUG_REPORTS_PATH } from "./ui/settings/settingsPaths"
 import { RequestPayer } from "./ui/splits/SharePaySheet/SharePaySheet"
 import { RequestsScreen } from "./ui/activity/RequestsScreen/RequestsScreen"
 import {
@@ -78,6 +80,9 @@ import { PortfolioScreen } from "./ui/portfolio/PortfolioScreen/PortfolioScreen"
 import { PaymentsScreen } from "./ui/payments/PaymentsScreen/PaymentsScreen"
 import { PAYLINKS_PATH, PAYMENTS_PATH } from "./ui/shell/navPaths"
 import { InvestScreen } from "./ui/invest/InvestScreen/InvestScreen"
+import { InvestAssetScreen } from "./ui/invest/InvestAssetScreen/InvestAssetScreen"
+import { ActivityDetailHost } from "./ui/activity/ActivityDetailHost/ActivityDetailHost"
+import { AssetActivity } from "./ui/activity/AssetActivity/AssetActivity"
 import { PotsScreen } from "./ui/pots/PotsScreen/PotsScreen"
 import { BakedProfileNotice, CustomProfileNotice } from "./ui/shell/ConfigNotice"
 import { BootErrorScreen } from "./ui/shell/BootErrorScreen"
@@ -633,8 +638,23 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                             />
                                           }
                                         />
+                                        <Route
+                                          path="invest/:assetId"
+                                          element={
+                                            <ActivityDetailHost>
+                                              <InvestAssetScreen
+                                                openMigrationDialog={openMigrationDialog}
+                                                activity={(line) => <AssetActivity line={line} />}
+                                              />
+                                            </ActivityDetailHost>
+                                          }
+                                        />
                                         <Route path="pots" element={<PotsScreen />} />
                                         <Route path="settings" element={<SettingsScreen />} />
+                                        <Route
+                                          path={BUG_REPORTS_PATH}
+                                          element={<BugReportsScreen />}
+                                        />
                                         <Route path="activity" element={<ActivityScreen />} />
                                         <Route path="paylinks" element={<PaylinksScreen />} />
                                         <Route element={<ActionGate action="receive" />}>

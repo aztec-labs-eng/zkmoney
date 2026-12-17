@@ -2219,9 +2219,14 @@ export function openSignupFlow<P extends CreateTypes>(
     }),
     pickOwnTag,
     /** The own-tag sheet's Continue: the pick, then the passkey sheet under it. */
+    /** The pick and the step after it land in one render, so the tag sheet slides into the next. */
     chooseOwnTag: async (name: string) => {
-      await pickOwnTag(name)
-      createChosenAccount()
+      const picked = pickOwnTag(name)
+      draw = restart(draw)
+      const held = inAppHold()
+      dispatch({ type: "to", step: held ? "terms" : "create" })
+      await picked
+      if (!held) void createAccountStep()
     },
     picking: (open: boolean) => dispatch({ type: "picking", open }),
     claimTagStep: onTap(claimTagStep),

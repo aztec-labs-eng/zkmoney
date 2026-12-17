@@ -1,7 +1,10 @@
 import {
+  MARKET_FIGURE_DECIMALS,
   USD_PRICE_DECIMALS,
   spotUsd,
+  type AssetMarket,
   type AssetPrice,
+  type InvestLineFigures,
   type PriceTimeframe,
   type QueryState,
 } from "@obsidion/front-core/headless"
@@ -21,6 +24,39 @@ export const unitsUsd = (
   price: Pick<AssetPrice, "usd"> | undefined,
 ): string | undefined => (price ? usdCharge(spotUsd(units, decimals, price)) : undefined)
 
+/** `4.18`: hundredths of a percent, unsigned, as a view shows them. */
+const percentText = (hundredths: number): string => {
+  const abs = Math.abs(hundredths)
+  return `${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, "0")}`
+}
+
+const directionOf = (change: number | bigint): DayMove["direction"] =>
+  change > 0 ? "up" : change < 0 ? "down" : "flat"
+
+/** What `value` was worth a day ago, from `change`: the day's move in hundredths of a percent. */
+const dayBefore = (value: bigint, change: number): bigint => {
+  const from = 10_000n + BigInt(change)
+  return from > 0n ? (value * 10_000n) / from : value
+}
+
+/** What a line shows for its worth. */
+export type LineFigure =
+  | { kind: "hidden" }
+  | { kind: "unpriced" }
+  /** At `DEFAULT_DECIMALS`: its value, or nothing when none of the asset is held. */
+  | { kind: "worth"; usd: bigint }
+
+/** What `line` shows for its worth; undefined while its units are unread. */
+export function lineFigure(
+  { units, value }: Pick<InvestLineFigures, "units" | "value">,
+  hidden: boolean,
+): LineFigure | undefined {
+  if (hidden) return { kind: "hidden" }
+  const worth = value ?? (units === 0n ? 0n : undefined)
+  if (worth !== undefined) return { kind: "worth", usd: worth }
+  return units === undefined ? undefined : { kind: "unpriced" }
+}
+
 /** How a price moved over a day, as a view shows it. */
 export interface DayMove {
   direction: "up" | "down" | "flat"
@@ -35,16 +71,49 @@ export interface DayMove {
  * price a day ago.
  */
 export function dayMove(price: Pick<AssetPrice, "usd">, change: number): DayMove {
-  const scale = 10_000n
-  const from = scale + BigInt(change)
-  const before = from > 0n ? (price.usd * scale) / from : price.usd
+  const before = dayBefore(price.usd, change)
   const moved = price.usd > before ? price.usd - before : before - price.usd
-  const hundredths = Math.abs(change)
+  return { direction: directionOf(change), usd: priceUsd(moved), percent: percentText(change) }
+}
+
+/**
+ * The day's move of a holding worth `value`, at `DEFAULT_DECIMALS`, whose asset moved by
+ * `change`: the dollars it gained or lost, and the asset's percent.
+ */
+export function worthMove(value: bigint, change: number): DayMove {
+  const before = dayBefore(value, change)
+  const moved = value > before ? value - before : before - value
   return {
-    direction: change > 0 ? "up" : change < 0 ? "down" : "flat",
-    usd: priceUsd(moved),
-    percent: `${Math.floor(hundredths / 100)}.${String(hundredths % 100).padStart(2, "0")}`,
+    direction: directionOf(change),
+    usd: usdAtomicFloor(moved),
+    percent: percentText(change),
   }
+}
+
+/** How a set of holdings moved over a day, as a percent of what they were worth a day before. */
+export type PercentMove = Pick<DayMove, "direction" | "percent">
+
+/**
+ * The day's move of `lines` together: each line's worth now against its worth a day ago, by its
+ * asset's change in `changes`, at the same index. Undefined while nothing held is worth anything,
+ * and until the change of every line that is has been read.
+ */
+export function selectDayMove(
+  lines: readonly Pick<InvestLineFigures, "value">[],
+  changes: readonly QueryState<number>[],
+): PercentMove | undefined {
+  let now = 0n
+  let before = 0n
+  for (const [index, { value }] of lines.entries()) {
+    if (!value) continue
+    const change = changes[index]
+    if (change?.status !== "ready") return undefined
+    now += value
+    before += dayBefore(value, change.value)
+  }
+  if (now === 0n || before === 0n) return undefined
+  const hundredths = Number(((now - before) * 10_000n) / before)
+  return { direction: directionOf(hundredths), percent: percentText(hundredths) }
 }
 
 /** What a screen shows of an asset's price reads. */
@@ -67,6 +136,77 @@ export function selectPriceView(
     ...(change.status === "ready" ? { move: dayMove(price.value, change.value) } : {}),
     failed: false,
   }
+}
+
+/** Each magnitude a market figure is shown in, largest first, by its power of ten. */
+const MAGNITUDES = [
+  { exponent: 12, suffix: "T" },
+  { exponent: 9, suffix: "B" },
+  { exponent: 6, suffix: "M" },
+  { exponent: 3, suffix: "K" },
+] as const
+
+/**
+ * `211.91B`: a market figure at `MARKET_FIGURE_DECIMALS`, in its largest magnitude with two
+ * decimals, truncated; under a thousand, as `950.25`.
+ */
+export function compactFigure(figure: bigint): string {
+  const scale = 10n ** BigInt(MARKET_FIGURE_DECIMALS)
+  const magnitude = MAGNITUDES.find(({ exponent }) => figure >= 10n ** BigInt(exponent) * scale)
+  const hundredths = magnitude
+    ? (figure * 100n) / (10n ** BigInt(magnitude.exponent) * scale)
+    : (figure * 100n) / scale
+  const shown = `${(hundredths / 100n).toLocaleString("en-US")}.${String(
+    hundredths % 100n,
+  ).padStart(2, "0")}`
+  return `${shown}${magnitude?.suffix ?? ""}`
+}
+
+/** What a screen shows of an asset's market figures, as `$211.91B` and `122.24M ETH`. */
+export interface MarketView {
+  marketCap: string
+  volume24h: string
+  fullyDiluted: string
+  totalSupply: string
+}
+
+/** The figures a screen shows; undefined until read, and while a failed read holds none. */
+export function selectMarketView(
+  market: QueryState<AssetMarket>,
+  symbol: string,
+): MarketView | undefined {
+  if (market.status !== "ready") return undefined
+  const { marketCapUsd, volume24hUsd, fullyDilutedUsd, totalSupply } = market.value
+  return {
+    marketCap: `$${compactFigure(marketCapUsd)}`,
+    volume24h: `$${compactFigure(volume24hUsd)}`,
+    fullyDiluted: `$${compactFigure(fullyDilutedUsd)}`,
+    totalSupply: `${compactFigure(totalSupply)} ${symbol}`,
+  }
+}
+
+/** How the price moved over a chart's range, with the range it is for. */
+export type RangeMove = PercentMove & { range: PriceTimeframe }
+
+/**
+ * How the price moved over `range`: the source's 24-hour change on `1D`, else from the chart's
+ * first price to the live one, so it agrees with the line drawn. Undefined until both are read.
+ */
+export function selectRangeMove(
+  price: QueryState<AssetPrice>,
+  change: QueryState<number>,
+  chart: ChartView | "failed" | undefined,
+  range: PriceTimeframe,
+): RangeMove | undefined {
+  if (price.status !== "ready") return undefined
+  if (range === "1D") {
+    if (change.status !== "ready") return undefined
+    return { direction: directionOf(change.value), percent: percentText(change.value), range }
+  }
+  const from = typeof chart === "object" ? chart.prices[0] : undefined
+  if (!from) return undefined
+  const hundredths = Number(((price.value.usd - from) * 10_000n) / from)
+  return { direction: directionOf(hundredths), percent: percentText(hundredths), range }
 }
 
 /** A chart's prices, oldest first, and whether the last is over or under the first. */

@@ -19,6 +19,7 @@ const SOURCES: NotificationSources = {
   rows: [],
   links: [],
   oldVersionWithdrawals: [],
+  bugReports: [],
   rotations: [],
   deposits: { records: [], loaded: true, failed: false },
   withdrawals: { records: [], hydrated: true },
@@ -154,20 +155,35 @@ describe("openBellFlow", () => {
     expect(w.unread()).toEqual([])
   })
 
-  it("keeps an opened contact's request listed and read, where any other opened entry is cleared", async () => {
+  it("marks an opened entry read and keeps it listed", async () => {
     const w = await world()
     const contact = await w.add("0x1")
-    const share = "split-share:0xab"
-    await w.notifications.observe([{ id: share }], [], NOW, true)
-    const opened = (id: string, target: NotificationEntry["target"]) =>
-      w.flow.opened({ id, target, pending: false } as NotificationEntry)
-    opened(contact, { type: "contact.added", contactId: "0x1" })
-    opened(share, { type: "request.pay", requestId: "0xab" })
+    w.flow.opened({
+      id: contact,
+      target: { type: "contact.added", contactId: "0x1" },
+      pending: false,
+    } as NotificationEntry)
     await w.pass(0)
-    const state = w.notifications.state.get()
-    expect(state.get(contact)?.dismissedAt).toBeDefined()
-    expect(state.get(share)?.readAt).toBe(NOW)
-    expect(state.get(share)?.dismissedAt).toBeUndefined()
+    const record = w.notifications.state.get().get(contact)
+    expect(record?.readAt).toBe(NOW)
+    expect(record?.dismissedAt).toBeUndefined()
+  })
+
+  it("leaves the other new entries unread when opening one closes the panel", async () => {
+    const w = await world()
+    const a = await w.add("0x1")
+    const b = await w.add("0x2")
+    w.open.set(true)
+    w.flow.opened({
+      id: a,
+      target: { type: "contact.added", contactId: "0x1" },
+      pending: false,
+    } as NotificationEntry)
+    w.open.set(false)
+    await w.pass(0)
+    expect(w.unread()).toEqual([b])
+    await w.toggle()
+    expect(w.unread()).toEqual([])
   })
 
   it("marks only its scope's entries read", async () => {

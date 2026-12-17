@@ -1,26 +1,26 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { PromoArt, PromoCard, PromoCarousel } from "@obsidion/web-ds"
+import { PromoCard, PromoCarousel } from "@obsidion/web-ds"
 
 const cards = [
   <PromoCard
     key="split"
     title="Split a bill"
     body="One paylink per friend."
-    art={<PromoArt name="link" />}
+    icon="receipt"
     onClick={() => {}}
   />,
   <PromoCard
     key="savings"
     title="Grow your savings"
     body="Earn up to 4.5% a year."
-    art={<PromoArt name="chart" />}
+    icon="coins"
     onClick={() => {}}
   />,
   <PromoCard
     key="receive"
     title="Receive"
     body="Share your QR code."
-    art={<PromoArt name="qr" />}
+    icon="qr-code"
     onClick={() => {}}
   />,
 ]

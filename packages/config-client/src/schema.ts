@@ -53,6 +53,9 @@ const featureId = z.string().min(1)
 /** A line of text a wallet shows as it is: bounded, so a document cannot break a layout. */
 const words = z.string().min(1).max(80)
 
+/** A paragraph a wallet shows as it is: longer than `words`, still bounded for a layout. */
+const prose = z.string().min(1).max(600)
+
 /** A page a user opens from the wallet: https on every network. */
 const termsLink = z.strictObject({
   label: words,
@@ -85,6 +88,8 @@ const assetWords = z.strictObject({
   /** What the wallet calls the token, which may differ from the token's own symbol. */
   symbol: assetSymbol,
   about: words,
+  /** What the asset is, in one paragraph; a build that reads it shows it in place of `about`. */
+  description: prose.optional(),
   /** Where the dollar price comes from. */
   priceFrom: words,
   risk: words,
@@ -101,9 +106,10 @@ const swapHop = z.strictObject({ fee: z.int().min(1).max(999_999), token: l1Addr
 /**
  * An investing asset: `portal`'s token, priced in dollars by `price`. With `base` and
  * `conversion`, it is bought from `base`'s token; without them, it is only deposited and
- * withdrawn. `conversion` and `price.kind` are open, so a kind a later build adds does not fail
- * this parse. The bounds on `path`, `pairs` and `maxSlippageBps` hold for every kind: a kind that
- * needs others carries them under a new key.
+ * withdrawn. `market` names where its market cap, volume and supply are read; without it, the
+ * wallet shows none. `conversion`, `price.kind` and `market.kind` are open, so a kind a later
+ * build adds does not fail this parse. The bounds on `path`, `pairs` and `maxSlippageBps` hold
+ * for every kind: a kind that needs others carries them under a new key.
  */
 const investPortal = z.strictObject({
   id: featureId,
@@ -111,6 +117,7 @@ const investPortal = z.strictObject({
   base: l1Address.optional(),
   conversion: z.string().min(1).optional(),
   price: z.looseObject({ kind: z.string().min(1) }),
+  market: z.looseObject({ kind: z.string().min(1) }).optional(),
   path: z.array(swapHop).min(1).max(4).optional(),
   maxSlippageBps: z.int().min(1).max(1000).optional(),
   /** Direct pools from the held token to another token, each one hop. */

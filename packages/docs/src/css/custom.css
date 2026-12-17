@@ -85,15 +85,13 @@ body::before {
   inset: 0;
   pointer-events: none;
   z-index: -1;
-  background:
-    radial-gradient(52% 38% at 14% 0%, rgba(160, 0, 255, 0.14), transparent 72%),
+  background: radial-gradient(52% 38% at 14% 0%, rgba(160, 0, 255, 0.14), transparent 72%),
     radial-gradient(48% 36% at 48% -4%, rgba(87, 98, 234, 0.12), transparent 72%),
     radial-gradient(52% 40% at 86% 6%, rgba(0, 153, 255, 0.1), transparent 72%);
 }
 
 html[data-theme="light"] body::before {
-  background:
-    radial-gradient(42% 34% at 8% 8%, rgba(240, 190, 255, 0.55), transparent 70%),
+  background: radial-gradient(42% 34% at 8% 8%, rgba(240, 190, 255, 0.55), transparent 70%),
     radial-gradient(38% 30% at 30% 0%, rgba(214, 196, 255, 0.45), transparent 70%),
     radial-gradient(44% 36% at 82% 20%, rgba(170, 210, 255, 0.5), transparent 70%);
 }
@@ -304,6 +302,10 @@ html[data-theme="dark"] [class*="hitWrapper"] mark {
 
 .markdown strong {
   color: var(--text-primary);
+}
+
+.markdown span[id]:empty {
+  scroll-margin-top: var(--ifm-navbar-height);
 }
 
 .markdown blockquote {

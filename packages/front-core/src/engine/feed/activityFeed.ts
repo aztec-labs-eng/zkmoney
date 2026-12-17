@@ -353,6 +353,11 @@ export interface BalanceReadAt {
 
 export interface Feed {
   items: FeedItem[]
+  /**
+   * The outgoing requests the user cancelled lately, newest first: none of `items`, kept so
+   * Requests can dim each row in its place before letting it go (`selectRequestRows`).
+   */
+  cancelled: FeedItem[]
   /** The bridge records the feed shows, newest first: what deep links and details resolve. */
   bridge: ActivityItem[]
   groups: WithdrawalGroup[]
@@ -367,8 +372,10 @@ export interface Feed {
   /** The upgrade's deposit addresses are read, so `arriving` counts none of them. */
   upgradesLoaded: boolean
   /**
-   * The Savings account's rows, direction as Savings sees it. Not hydrated on a device with no
-   * moves until the replay ran, so history never shows empty while it rebuilds.
+   * The Savings account's rows, direction as Savings sees it. Hydrated as the feed is: once the
+   * burns are read and no chain scan is rebuilding history, so a finished move never shows as
+   * moving first. On a device with no moves, not until the replay ran either, so history never
+   * shows empty while it rebuilds.
    */
   savings: { items: MoveItem[]; hydrated: boolean }
   /** The exports' records; the view adds the Main token's metadata once it is read. */
@@ -693,6 +700,41 @@ function requestItems(
     }
   })
   return [...open, ...paid]
+}
+
+/** How long the feed keeps a cancelled request, longer than the 30s tick of the clock it reads. */
+const CANCELLED_KEPT_MS = 35_000
+
+function cancelledRequestItems(
+  requests: readonly PaymentRequest[],
+  directory: TxContactDirectory,
+  now: number,
+): FeedItem[] {
+  return requests
+    .filter(
+      (r) =>
+        r.status === "cancelled" &&
+        r.direction === "outgoing" &&
+        !r.split &&
+        !r.unlisted &&
+        r.cancelledAt !== undefined &&
+        now - r.cancelledAt < CANCELLED_KEPT_MS,
+    )
+    .map(
+      (request): FeedItem => ({
+        kind: "request",
+        id: request.id,
+        ts: request.createdAt,
+        direction: "in",
+        pending: false,
+        request,
+        role: request.kind === "link" ? "outgoingLink" : "outgoingContact",
+        amount: requestMoney(request),
+        detected: false,
+        contact: request.contactTag ? directory.lookup(request.contactTag) : undefined,
+      }),
+    )
+    .sort((a, b) => b.ts - a.ts)
 }
 
 /** What the feed shows of the bridge, as the bell's feed lists it: newest first. */
@@ -1132,8 +1174,12 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
 
   const burns = new Map(withdrawals.map((record) => [record.localId, record] as const))
   const movesRead = sources.moves.loaded && !sources.moves.failed
+  // What a move's row reads beside its record: its burn, and history no chain scan is rebuilding.
+  const movesSettled =
+    movesRead && sources.withdrawals.hydrated && (ctx.activating === true || !sources.catchingUp)
   return {
     items,
+    cancelled: cancelledRequestItems(sources.requests, directory, now),
     bridge,
     groups,
     upgradeRuns,
@@ -1148,11 +1194,9 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       sources.deposits.loaded &&
       !sources.deposits.failed &&
       sources.upgrades.loaded &&
-      sources.withdrawals.hydrated &&
       sources.bridgeIns.hydrated &&
-      movesRead &&
-      (ctx.contacts.hydrated || ctx.contacts.failed) &&
-      (ctx.activating === true || !sources.catchingUp),
+      movesSettled &&
+      (ctx.contacts.hydrated || ctx.contacts.failed),
     requestsUnavailable: ctx.contacts.failed,
     oldVersionWithdrawalsUnread: sources.oldVersionWithdrawalsUnread === true,
     // The store, not the feed: the feed hides a deposit behind the burn that paid it.
@@ -1176,7 +1220,8 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       items: holdingMoves.items
         .map((item) => ({ ...item, direction: item.move.direction }))
         .sort((a, b) => b.ts - a.ts),
-      hydrated: movesRead && (moves.length > 0 || sources.movesReplayed || ctx.activating === true),
+      hydrated:
+        movesSettled && (moves.length > 0 || sources.movesReplayed || ctx.activating === true),
     },
     csv: {
       transactions: rows,
@@ -1230,5 +1275,31 @@ export function selectRequests(feed: Feed): { sent: FeedItem[]; received: FeedIt
   return {
     sent: unpaid.filter((item) => !isIncomingRequest(item)),
     received: unpaid.filter(isIncomingRequest),
+  }
+}
+
+/** How long a cancelled request's row stays on Requests: dimmed for 1.5s, then 0.35s to fold. */
+export const CANCELLED_ROW_MS = 1_850
+
+/**
+ * Requests' rows: `selectRequests`'s boxes, with each request cancelled less than
+ * `CANCELLED_ROW_MS` before `now` back in its place among the sent ones, its id in `leaving`.
+ */
+export function selectRequestRows(
+  feed: Feed,
+  now: number,
+): { sent: FeedItem[]; received: FeedItem[]; leaving: ReadonlySet<string> } {
+  const { sent, received } = selectRequests(feed)
+  const going = feed.cancelled.filter(
+    (item) =>
+      item.kind === "request" &&
+      item.request.cancelledAt !== undefined &&
+      now - item.request.cancelledAt < CANCELLED_ROW_MS,
+  )
+  if (going.length === 0) return { sent, received, leaving: new Set() }
+  return {
+    sent: [...sent, ...going].sort((a, b) => b.ts - a.ts),
+    received,
+    leaving: new Set(going.map((item) => item.id)),
   }
 }

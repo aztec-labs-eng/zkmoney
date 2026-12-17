@@ -457,6 +457,8 @@ export type ErrorCode =
   | "recovery.deployUnknown"
   /** The deposit address holds none of the token a recovery would move. */
   | "recovery.depositEmpty"
+  /** The node refused the recovery as it would revert, so nothing was sent; `cause` says why. */
+  | "recovery.rejected"
   /** A recovery's read of a deposit address failed; its cause says why. */
   | "recovery.depositUnread"
   /** A previous version's deposit is looked up only while signed in. */
@@ -729,6 +731,8 @@ export type ErrorCode =
   | "prover.assertionFailed"
   /** The node did not answer a request; the transport error rides as `cause`. */
   | "node.unreachable"
+  /** The published list of fixed bug reports could not be read, or did not parse. */
+  | "bugReport.fixesUnread"
   /** Device storage (tab stash, `localStorage`, the wallet's key-value store) refused a read, write or close. */
   | "storage.unavailable"
   /** The browser refused the memory the page asked for. */

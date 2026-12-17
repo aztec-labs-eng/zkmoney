@@ -14,6 +14,7 @@ import {
   SkeletonBlock,
   VaultCard,
   type HomeQuickAction,
+  RowGroup,
 } from "@obsidion/web-ds"
 import type { MoveDirection } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
@@ -52,11 +53,12 @@ import {
 import { SavingsFeedEntry } from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
 import { useVaultFaces } from "../../savings/vaultFaces"
 import { CoinIcon } from "../../parts/CoinIcon/CoinIcon"
-import { HIDDEN_BALANCE, usdAtomicFloor } from "../../parts/format"
+import { HIDDEN_BALANCE, splitCents, usdAtomicFloor } from "../../parts/format"
 import { ACTIVITY_PATH } from "../../shell/navPaths"
 import { fmt } from "../../../lib/fmt"
 import copy from "./SavingsScreen.copy"
 import styles from "./SavingsScreen.module.css"
+import { usePhoneLayout } from "../../parts/usePhoneLayout"
 
 /** Rows the activity section shows before its "View all". */
 const PREVIEW_ROWS = 3
@@ -65,12 +67,6 @@ const PREVIEW_ROWS = 3
 const TICKING_DIGITS = 2
 
 type Sheet = MoveDirection | { vault: string } | { move: MoveDirection; holdingId: string }
-
-/** A dollar figure split at its cents, as the hero sets them. */
-const splitCents = (text: string) => {
-  const dot = text.lastIndexOf(".")
-  return dot < 0 ? { amount: text } : { amount: text.slice(0, dot), fraction: text.slice(dot) }
-}
 
 /** The Savings account: its worth, its actions, each vault, its moves, and the calculator. */
 export function SavingsScreen() {
@@ -197,6 +193,7 @@ function Savings() {
   // A move in needs a vault the profile still lists; with none, only a move out can go.
   const canAdd = savingsOffered && (savings.lines.length === 0 || moveInLine(savings) !== undefined)
   const [sheet, setSheet] = useState<Sheet | null>(null)
+  const phone = usePhoneLayout()
   const openMove = (direction: MoveDirection) => guard("savings", () => setSheet(direction))
   const openVaultMove = (move: MoveDirection, holdingId: string) =>
     guard("savings", () => setSheet({ move, holdingId }))
@@ -209,13 +206,19 @@ function Savings() {
 
   const actions: HomeQuickAction[] = [
     ...(canAdd
-      ? [{ title: copy.actions.add, icon: "arrow-down-line", onClick: () => openMove("in") }]
+      ? [
+          {
+            title: copy.actions.add,
+            icon: phone ? "arrow-down-left-bold" : "arrow-down-left",
+            onClick: () => openMove("in"),
+          },
+        ]
       : []),
     // Shown and enabled with nothing held too, as Wallet's Withdraw at a zero balance: its sheet
     // opens with nothing available, and Review stays off.
     {
       title: vaultSwappable ? copy.actions.moveFunds : copy.actions.moveOut,
-      icon: "arrow-left-right-fill",
+      icon: phone ? "arrow-up-right-bold" : "arrow-up-right",
       onClick: () => openMove("out"),
     },
   ]
@@ -282,18 +285,18 @@ function Savings() {
             {!hydrated ? (
               <ActivityFeedSkeleton rows={PREVIEW_ROWS} label={false} />
             ) : (
-              <div className={styles.rows}>
+              <RowGroup>
                 {items.slice(0, PREVIEW_ROWS).map((item) => (
                   <SavingsFeedEntry key={item.id} item={item} vaults={vaultNames} unsigned />
                 ))}
-              </div>
+              </RowGroup>
             )}
           </Section>
         )}
         <div className={styles.calculator}>
           <MenuList ariaLabel={copy.calculator.title}>
             <MenuListRow
-              icon="line-chart-line"
+              icon="chart-line-up"
               title={copy.calculator.title}
               subtitle={copy.calculator.subtitle}
               onClick={() => navigate(SAVINGS_CALCULATOR_PATH)}

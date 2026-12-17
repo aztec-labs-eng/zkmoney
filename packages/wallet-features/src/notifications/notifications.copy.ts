@@ -7,6 +7,9 @@ export default {
     releasingTo: "Releasing to {chain}",
     depositLive: "Deposit in progress",
     live: "{amount} · {label}",
+    // Proposed copy, pending review.
+    arrivesInvestments: "Arrives in Investments around {time}",
+    arrivesInvestmentsSoon: "Arrives in Investments",
     upgradeComplete: "Upgrade complete",
     upgradeFailed: "Upgrade failed",
     moveFailed: "Move failed",
@@ -44,6 +47,10 @@ export default {
     failed: "Deposit didn't go through",
     failedDescription: "Your {amount} stayed in your wallet on {network}.",
     otherChain: "the other network",
+  },
+  bugReport: {
+    fixed: "A bug you reported is fixed",
+    fixedDescription: "“{text}” Retry the flow.",
   },
   paymentBridge: {
     filled: "Payment delivered",

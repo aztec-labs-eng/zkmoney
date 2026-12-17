@@ -39,7 +39,6 @@ export default {
   yourTag: "Your tag",
   at: "@",
   placeholder: "tag",
-  findingPasskey: "Finding your passkey…",
   differentPasskey: "use a different passkey",
   orShowPasskeys: "or continue with Show passkeys.",
   unprepared: "Couldn't reach the network.",

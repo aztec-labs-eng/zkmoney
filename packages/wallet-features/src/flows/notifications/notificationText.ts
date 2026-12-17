@@ -3,11 +3,13 @@ import { formatUnits, parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   depositAmounts,
+  depositSettlesIn,
   isNativeEth,
   isZeroAddress,
   normalizeTag,
   tokenAmount,
   withdrawalAmounts,
+  type ArrivalGrid,
   type BridgeActivityItem,
   type BurnMove,
   type ContactRow,
@@ -37,7 +39,6 @@ import { withdrawalSent } from "../withdraw/oldVersionWithdrawals"
 import { fmt } from "../../fmt"
 import { assetFigure, tokenFigure, usdAtomicFloor } from "../../format"
 import { shortL1Addr } from "../l1Address"
-import { fixedCents } from "../../money"
 import copy from "../../notifications/notifications.copy"
 import { depositUnit, withdrawalUnit, type AssetUnits } from "../token/assetUnits"
 import { withdrawalFailureText } from "../../withdraw/withdrawalFailure"
@@ -45,11 +46,16 @@ import { shareRequestAmount } from "../../splits/sharePay"
 import shareCopy from "../../splits/SharePaySheet/SharePaySheet.copy"
 import { taggedPayerName } from "../../splits/splitPayer"
 import { payWayInline } from "../payDetails/payWays"
+import { arrivalAhead } from "../invest/investAsset"
+import { formatTimeLabel } from "../../dateLabels"
 
 /** The chains a bridge-in may come from, which name its origin. */
 export interface BridgeChains {
   chains: readonly { chainId: number; name: string }[]
 }
+
+/** How much of a fixed bug report the bell quotes, so the line after it stays in view. */
+const QUOTE_CHARS = 90
 
 export interface NotificationText {
   title: string
@@ -58,11 +64,9 @@ export interface NotificationText {
   toast?: string
 }
 
-/** "$5" or "$2.50": the wallet quotes every figure in dollars. */
-function dollars(atomic: bigint, decimals: number = DEFAULT_DECIMALS): string {
-  const unit = 10n ** BigInt(decimals)
-  return atomic % unit === 0n ? `$${atomic / unit}` : `$${fixedCents({ atomic, decimals })}`
-}
+/** "$250.00" or "$1,234.56", floored to cents: the bell never quotes more than moved. */
+const dollars = (atomic: bigint, decimals: number = DEFAULT_DECIMALS): string =>
+  usdAtomicFloor(atomic, decimals)
 
 function dollarsOf(display: string): string {
   try {
@@ -185,9 +189,34 @@ function withdrawalLive(phase: WithdrawalPhase, destination: string | undefined)
     : WITHDRAWAL_PHASE_COPY[phase].live ?? ""
 }
 
+/** The rollup's slot grid and the time now, which time a deposit's arrival. */
+export interface ArrivalClock {
+  grid: ArrivalGrid
+  now: number
+}
+
+/**
+ * A deposit that settles in an investing asset's token says it lands in Investments, and when
+ * while that is still ahead.
+ */
+function investArrival(
+  item: BridgeActivityItem,
+  units?: AssetUnits,
+  clock?: ArrivalClock,
+): string | undefined {
+  if (item.kind !== "bridge.sipaDeposit") return undefined
+  const token = depositSettlesIn(item.record)
+  if (!token || !units?.has(token)) return undefined
+  const at = clock && arrivalAhead(clock.grid, item.record.startTime, clock.now)
+  return at === undefined
+    ? copy.bridge.arrivesInvestmentsSoon
+    : fmt(copy.bridge.arrivesInvestments, { time: formatTimeLabel(at) })
+}
+
 function bridgeLive(
   about: Extract<NotificationAbout, { kind: "bridgeLive" }>,
   units?: AssetUnits,
+  clock?: ArrivalClock,
 ): NotificationText {
   const { item, migration, reason } = about
   const savings = savingsOf(about)
@@ -210,7 +239,9 @@ function bridgeLive(
     ? processingReasonCopy[reason].short
     : item.kind === "bridge.withdrawal"
     ? withdrawalLive(item.record.phase, bridgeOut?.chainName)
-    : DEPOSIT_PHASE_COPY[shownSipaPhase(item.record)].live ?? ""
+    : investArrival(item, units, clock) ??
+      DEPOSIT_PHASE_COPY[shownSipaPhase(item.record)].live ??
+      ""
   return { title, description: fmt(copy.bridge.live, { amount, label }) }
 }
 
@@ -448,12 +479,14 @@ export function notificationText(
   bridge?: BridgeChains,
   claims?: ClaimSources,
   units?: AssetUnits,
+  /** Times a deposit's arrival. */
+  clock?: ArrivalClock,
 ): NotificationText {
   const { about } = entry
   const contacts = claims?.contacts ?? []
   switch (about.kind) {
     case "bridgeLive":
-      return bridgeLive(about, units)
+      return bridgeLive(about, units, clock)
     case "bridgeEnded":
       return bridgeEnded(about, units)
     case "upgradeRun": {
@@ -567,6 +600,15 @@ export function notificationText(
                 amount: usdAtomicFloor(withdrawalSent(record)),
                 to: shortL1Addr(record.to),
               }),
+      }
+    }
+    case "bugReportFixed": {
+      const { text } = about.report
+      return {
+        title: copy.bugReport.fixed,
+        description: fmt(copy.bugReport.fixedDescription, {
+          text: text.length > QUOTE_CHARS ? `${text.slice(0, QUOTE_CHARS - 1)}…` : text,
+        }),
       }
     }
     case "event":

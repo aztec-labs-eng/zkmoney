@@ -12,7 +12,7 @@ export default {
     moveFunds: "Move money",
   },
   // Proposed copy, pending review.
-  vaults: "Your vaults",
+  vaults: "Vaults",
   new: "New",
   unvalued: "Not priced yet",
   // Proposed copy, pending review.
