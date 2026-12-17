@@ -20,6 +20,8 @@ const FORWARDED_DOCS = [
   "savings",
   "settings",
   "limits",
+  "fees",
+  "address-screening",
   "trust",
   "privacy",
   "exit",

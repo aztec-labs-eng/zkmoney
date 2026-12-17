@@ -233,6 +233,8 @@ const DOCS_PAGES = [
   "savings",
   "settings",
   "limits",
+  "fees",
+  "address-screening",
   "trust",
   "privacy",
   "exit",

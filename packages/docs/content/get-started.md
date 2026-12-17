@@ -44,7 +44,7 @@ You need a passkey manager and a first deposit in USDC, USDT or DAI on Ethereum.
    deposit.
 5. Send your first deposit and pay the Ethereum network fee. A random tag needs $1, and a tag you
    choose needs $5. Most of it becomes your opening balance. The deposit screen shows the breakdown
-   before you send. See [Limits](/docs/limits).
+   before you send. See [Fees](/docs/fees).
 6. Your tag becomes active, usually in about one minute.
 
 If you used the earlier zk.money that closed in 2024, verify your old wallet at sign-up to choose

@@ -60,7 +60,7 @@ registering.
 **Address screening.** zk.money's wallet won't start a withdrawal to an address Predicate flags, or
 any withdrawal while Predicate is down, and its relayer won't finish one. Neither check is onchain:
 the portal accepts a signed withdrawal to any address, and you can finish one yourself. See
-[Limits](/docs/limits).
+[Address screening](/docs/address-screening).
 
 **The Savings vaults.** Money in Savings sits in a vault that zk.money does not run: Sky's savings
 vault, or the Steakhouse Prime vault on Morpho. Each vault's own rules and risks apply. See
