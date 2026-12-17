@@ -27,7 +27,7 @@ import { lineFigure, selectDayMove } from "@obsidion/wallet-features/flows/inves
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { assetFigure, usdAtomicFloor } from "@obsidion/wallet-features/format"
 import { useSession } from "../../../session/session"
-import { mailingListUrl } from "../mailingList"
+import { investMailingListLink } from "../mailingList"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { CoinIcon } from "../../parts/CoinIcon/CoinIcon"
 import { HIDDEN_BALANCE, splitCents } from "../../parts/format"
@@ -172,13 +172,13 @@ export function InvestScreen({
             icon="plus"
             art={<MarkStack label={copy.moreSoon.marks} marks={MORE_SOON} />}
             title={copy.moreSoon.title}
-            body={mailingListUrl ? copy.moreSoon.mailingList.body : copy.moreSoon.body}
+            body={investMailingListLink ? copy.moreSoon.mailingList.body : copy.moreSoon.body}
             action={
-              mailingListUrl && (
+              investMailingListLink && (
                 <div className={styles.join}>
                   <PrimaryGradientButton
                     title={copy.moreSoon.mailingList.join}
-                    href={mailingListUrl}
+                    href={investMailingListLink}
                     testId="invest-mailing-list"
                   />
                 </div>

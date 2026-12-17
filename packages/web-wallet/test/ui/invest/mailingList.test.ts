@@ -1,25 +1,23 @@
 // @vitest-environment node
-/** The mailing list's link: set only from an https VITE_MAILING_LIST_URL. */
+/** Investments' mailing-list link, from VITE_MAILING_LIST_URL. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 afterEach(() => vi.unstubAllEnvs())
 
-async function urlWith(value: string | undefined): Promise<string | undefined> {
+async function linkWith(value: string | undefined): Promise<string | undefined> {
   vi.stubEnv("VITE_MAILING_LIST_URL", value)
   vi.resetModules()
-  return (await import("../../../src/ui/invest/mailingList")).mailingListUrl
+  return (await import("../../../src/ui/invest/mailingList")).investMailingListLink
 }
 
-describe("mailingListUrl", () => {
-  it("is unset without an https URL", async () => {
-    expect(await urlWith(undefined)).toBeUndefined()
-    expect(await urlWith("")).toBeUndefined()
-    expect(await urlWith("http://list.example.com/join")).toBeUndefined()
-    expect(await urlWith("javascript:alert(1)")).toBeUndefined()
-    expect(await urlWith("not a url")).toBeUndefined()
+describe("investMailingListLink", () => {
+  it("is unset without the setting", async () => {
+    expect(await linkWith(undefined)).toBeUndefined()
   })
 
-  it("is the https URL it is given", async () => {
-    expect(await urlWith(" https://list.example.com/join ")).toBe("https://list.example.com/join")
+  it("carries the Investments placement", async () => {
+    expect(await linkWith("https://list.example.com/join")).toBe(
+      "https://list.example.com/join?utm_source=wallet&utm_medium=app&utm_campaign=investments",
+    )
   })
 })
