@@ -74,15 +74,16 @@ ingredients used to make the deposit and claims the funds.
 
 ## Troubleshooting failed deposits
 
-- No Oxide relayer picked up the deposit: after 4 minutes, **Activity** offers **Finish deposit**.
-  Submitting it from an Ethereum wallet sends the funds into the private balance and pays the
-  [tip](/docs/glossary#tip) to that wallet, though it publicly links that Ethereum wallet to the  
-  deposit.
+- No Oxide relayer picked up the deposit: after 4 minutes, **Activity** offers **Add to balance**.
+  Choose **Finish deposit** to submit it from an Ethereum wallet. This sends the funds into the
+  private balance and pays the [tip](/docs/glossary#tip) to that wallet, though it publicly links
+  that Ethereum wallet to the deposit.
 - When gas prices on Ethereum are high you may wait longer than expected for a deposit to get swept.
   Relayers only sweep when it is profitable for them to do so.
 - Amount below the fee or above the cap: **Activity** marks the deposit recoverable and offers
-  **Recover to an Ethereum address**. A second payment to a previously used deposit address is not
-  lost; zk.money republishes the address so an Oxide relayer sweeps it.
+  **Recover**. Choose **Recover to an Ethereum address** to send the funds out. A second payment to
+  a previously used deposit address is not lost; zk.money republishes the address so an Oxide
+  relayer sweeps it.
 
 Every exit above requires an Ethereum wallet with ETH for gas and works in both the web wallet and
 the desktop app. For unresolved issues, select **Report a bug** in **Settings**.
