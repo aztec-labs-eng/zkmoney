@@ -237,9 +237,7 @@
   }
 
   .hero__stage {
-    width: min(100%, var(--content));
     height: 388px;
-    margin-inline: auto;
     margin-top: 0;
   }
 
