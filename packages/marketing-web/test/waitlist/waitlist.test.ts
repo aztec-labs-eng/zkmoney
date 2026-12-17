@@ -447,6 +447,13 @@ describe("the form", () => {
     expect(mount().email.value).toBe("")
   })
 
+  it("keeps Card options hidden while the promotion is held", () => {
+    const page = mount({ folder: "waitlist" })
+    const card = page.document.querySelectorAll<HTMLElement>("[data-card-promo]")
+    expect(card.length).toBeGreaterThan(0)
+    for (const el of card) expect(el.hidden).toBe(true)
+  })
+
   it("starts requested visible interests selected and editable without reading email from the URL", () => {
     const page = mount({
       folder: "waitlist",
