@@ -204,3 +204,7 @@ output "zkmoney_api_url" {
   description = "Stable zkmoney-api DNS, not the CloudFront domain. Null unless the tier runs it."
   value       = var.enable_zkmoney_api ? "https://${local.zkmoney_api_host}" : null
 }
+
+output "push_sender_function" {
+  value = one(module.push_sender[*].function_name)
+}

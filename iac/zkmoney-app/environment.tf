@@ -164,9 +164,14 @@ module "app_tier" {
   # — see the staging runbook's "domainOwner KMS cutover".
   domain_owner_key_mode = var.environment == "dev" ? "raw" : "kms"
 
-  zkmoney_api_image_tag = var.zkmoney_api_image_tag
-  zkmoney_api_cpu       = var.environment == "prod" ? 512 : 256
-  zkmoney_api_memory    = var.environment == "prod" ? 1024 : 512
+  zkmoney_api_image_tag        = var.zkmoney_api_image_tag
+  zkmoney_api_cpu              = var.environment == "prod" ? 512 : 256
+  zkmoney_api_memory           = var.environment == "prod" ? 1024 : 512
+  push_app_id                  = var.push_app_id
+  push_accept_development      = var.push_accept_development
+  enable_push_sender           = var.enable_push_sender
+  push_sender_schedule_enabled = var.push_sender_schedule_enabled
+  push_sender_lambda_zip_path  = var.push_sender_lambda_zip_path
   zkmoney_api_autoscale = (
     var.environment == "prod" ? { min = 2, max = 8, target_cpu = 50 } : { min = 1, max = 1, target_cpu = 60 }
   )

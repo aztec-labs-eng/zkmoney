@@ -373,3 +373,40 @@ variable "web_wallet_prod_preview_ios_apps" {
   type        = list(string)
   default     = []
 }
+
+variable "enable_push_sender" {
+  description = "Create the isolated APNs push sender."
+  type        = bool
+  default     = false
+}
+
+variable "push_sender_schedule_enabled" {
+  description = "Enable scheduled pushes after credentials and code are deployed."
+  type        = bool
+  default     = false
+}
+
+variable "push_sender_lambda_zip_path" {
+  description = "Initial stub zip; backend deploys own the function code."
+  type        = string
+  default     = "../scripts/lambda-stub.zip"
+}
+
+# Dev: YL5MS3Z639.money.zk.mobile.staging, development accepted.
+# Prod: YL5MS3Z639.money.zk.mobile, development rejected.
+variable "push_app_id" {
+  description = "APNs app ID; null disables push registration routes."
+  type        = string
+  default     = null
+}
+
+variable "push_accept_development" {
+  description = "Accept development APNs tokens for this app."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !(var.push_accept_development && var.env == "prod")
+    error_message = "push_accept_development is forbidden on prod."
+  }
+}

@@ -87,3 +87,12 @@ for svc in ${SERVICES}; do
     ${cache_args[@]+"${cache_args[@]}"} # empty-array guard: macOS bash 3.2 + set -u
   echo "pushed ${ECR_URL}:${tag}"
 done
+
+# Export before rolling; the publisher needs no installed workspace dependencies.
+if [[ ",${SERVICES//$'\n'/,}," == *,zkmoney-api,* ]]; then
+  rm -rf packages/backend/zkmoney-api/dist/push-sender
+  docker buildx build "${CONTEXT}" \
+    --file "${CONTEXT}/packages/backend/Dockerfile.service" \
+    --target push-sender --platform linux/amd64 \
+    --output "type=local,dest=packages/backend/zkmoney-api/dist/push-sender"
+fi
