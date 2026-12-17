@@ -63,18 +63,33 @@ export function WrappedPlayer({
 
   return (
     <Modal variant="bare" label={copy.title} onClose={onClose} className={styles.sheet}>
-      <SheetHeader title={copy.title} onClose={onClose} align="start" className={styles.head} />
+      <SheetHeader
+        title={
+          <>
+            <span aria-hidden>{copy.titleShown}</span>
+            <span className={styles.named}>{copy.title}</span>
+          </>
+        }
+        onClose={onClose}
+        align="start"
+        className={styles.head}
+      />
       <div className={styles.body}>
         <div className={styles.stage} data-testid="wrapped-player">
           {failed ? (
-            <button
-              type="button"
-              className={`zkm-btn-reset ${styles.fallback}`}
-              aria-label={copy.play}
-              onClick={play}
-            >
-              <Icon name="play-fill" size={32} />
-            </button>
+            <div className={styles.fallback}>
+              <button
+                type="button"
+                className={`zkm-btn-reset ${styles.retry}`}
+                aria-label={copy.retry}
+                onClick={play}
+              >
+                <Icon name="play-fill" size={32} />
+              </button>
+              <p className={styles.failed} role="status">
+                {copy.failed}
+              </p>
+            </div>
           ) : (
             <video
               ref={video}
@@ -122,7 +137,7 @@ export function WrappedPlayer({
                 <button
                   type="button"
                   className={`zkm-btn-reset ${styles.control}`}
-                  aria-label={playing ? copy.pause : copy.play}
+                  aria-label={failed ? copy.retry : playing ? copy.pause : copy.play}
                   onClick={() => (playing ? video.current?.pause() : play())}
                 >
                   <Icon name={playing ? "pause-fill" : "play-fill"} size={20} />

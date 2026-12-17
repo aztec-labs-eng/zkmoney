@@ -1,6 +1,8 @@
 // Proposed copy, pending review: the 2026 Wrapped pill and its player (Paper Pi5).
 export default {
+  /** The pill's and the player's accessible name; they show `titleShown`. */
   title: "Your 2026, wrapped",
+  titleShown: "2026 wrapped",
   watch: "Watch video",
   dismiss: "Dismiss",
   play: "Play",
@@ -14,6 +16,9 @@ export default {
   share: "Share on X",
   shareShown: "Share on",
   close: "Close",
+  /** A video that cannot load; its Play glyph, named `retry`, loads it again. */
+  failed: "The video didn't load.",
+  retry: "Try again",
   /** The post X opens with, before the campaign's link. */
   post: "My 2026 on @zk_money: nothing to show. Private by default.",
 } as const

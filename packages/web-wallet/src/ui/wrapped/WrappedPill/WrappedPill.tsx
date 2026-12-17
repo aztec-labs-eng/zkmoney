@@ -47,7 +47,10 @@ export function WrappedPill({
           onError={() => setPosterFailed(true)}
         />
       )}
-      <span className={styles.title}>{copy.title}</span>
+      <span className={styles.title}>
+        <span aria-hidden>{copy.titleShown}</span>
+        <span className={styles.named}>{copy.title}</span>
+      </span>
       <TextLink
         className={styles.watch}
         leadingIcon="play-fill"
