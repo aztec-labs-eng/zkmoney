@@ -147,6 +147,8 @@ export type * from "./protocol/withdraw"
  * in or Remove meanwhile. It hands the app the key set's account for its one reload
  * (`handOffAccount`), and the page that loads takes it back (`takeHandedAccount`) and opens it
  * without asking.
+ * Version 52 adds fast exits for withdrawals: the `fasterOffer` Store, plus `proverTip` on
+ * `quoteWithdrawal`, `quoteWithdrawalArrival` and `withdraw`.
  * Version 54 says why a failed send's, made paylink's or withdrawal's money never left, `unsent`:
  * zk.money `closed` before it went out, or it `failed`. A paylink, a withdrawal and a move name
  * the Operation that made them, `operationId`.

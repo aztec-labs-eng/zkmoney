@@ -189,6 +189,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   createRequestLink: () => Promise.resolve(REQUEST_LINK),
   shareRequestLink: () => ({ url: SHORT_REQUEST_LINK }),
   requestLink: memoryStore(undefined).readonly,
+  fasterOffer: memoryStore({ loading: false }).readonly,
   requestFromContact: () => Promise.resolve(null),
   quoteWithdrawal: () => Promise.resolve({ valid: false }),
   withdrawNetworks: () => Promise.resolve([]),
