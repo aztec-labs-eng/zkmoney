@@ -82,8 +82,9 @@ const REFUND_CIRCUITS = [
   "unprocessed_deposit_refund",
 ]
 
-// Build oxide-lib-tee before oxide-lib, which re-exports its shared protocol types.
-// tee-enclave hosts LocalTeeSigner (the sandbox in-process signer) and depends on oxide-lib.
+// oxide-lib-tee is the enclave code, built at the enclave's Aztec pin. oxide-lib compiles its own
+// copy of it at its own pin, which COPY_TEE_SOURCES writes. tee-enclave hosts LocalTeeSigner (the
+// sandbox in-process signer) and depends on both.
 // refund-proof bundles the frozen/unprocessed refund circuits oxide-client re-exports.
 // telemetry is the metrics client of the relayer, the resolver and the L1 observer.
 const PACKAGES = [
@@ -271,6 +272,11 @@ function writeBuildConfig(buildConfig, pkg) {
 // The config a dest/ was built under, kept inside it so that a cache restores the two together.
 // A dest/ built under other excludes is stale however new it is.
 const BUILD_STAMP = ".wallet-build.json"
+
+// Writes only the files that changed, so the mtime check below rebuilds oxide-lib exactly when the
+// enclave code changed.
+const COPY_TEE_SOURCES = resolve(YARN_PROJECT, "oxide-lib/scripts/copy_tee_sources.mjs")
+run("node", [COPY_TEE_SOURCES], resolve(YARN_PROJECT, "oxide-lib"))
 
 for (const pkg of BUILT_PACKAGES) {
   const dir = packageDir(pkg)
