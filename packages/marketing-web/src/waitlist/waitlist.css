@@ -300,8 +300,7 @@
   gap: 18px;
 }
 
-.wl-joined__label,
-.wl-more__title {
+.wl-joined__label {
   color: var(--night-ink);
   font-size: 15px;
   font-weight: 600;
@@ -383,52 +382,6 @@
   padding-inline: 24px;
   font-size: 16px;
   line-height: 20px;
-}
-
-.wl-more {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding-top: 28px;
-  border-top: 1px solid var(--night-card);
-}
-
-.wl-more__head {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.wl-more__hint {
-  color: var(--night-muted);
-  font-size: 15px;
-  line-height: 20px;
-}
-
-.wl-more__links {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.wl-more__link {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  height: 48px;
-  border: 1px solid var(--night-control);
-  border-radius: 999px;
-  color: var(--night-ink);
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 20px;
-  text-decoration: none;
-  transition: background-color 0.2s ease;
-}
-
-.wl-more__link:hover {
-  background: var(--night-raised);
 }
 
 /* Art: absolute layers placed in the artboard's own pixels. --u is one artboard pixel: 390 wide on
@@ -750,23 +703,6 @@
   .wl-joined__title {
     font-size: clamp(40px, 3.33vw, 48px);
     line-height: 1.125;
-  }
-
-  .wl-more__head {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: baseline;
-    column-gap: 8px;
-  }
-
-  .wl-more__links {
-    flex-direction: row;
-    gap: 12px;
-  }
-
-  .wl-more__link {
-    flex: 1 1 0;
-    padding-inline: 12px;
   }
 
   .wl-visual {
@@ -1439,23 +1375,17 @@
 }
 
 .wl[data-waitlist="general"] .wl-joined__title,
-.wl[data-waitlist="general"] .wl-joined__label,
-.wl[data-waitlist="general"] .wl-more__title {
+.wl[data-waitlist="general"] .wl-joined__label {
   color: var(--ink);
 }
 
 .wl[data-waitlist="general"] .wl-joined__body,
-.wl[data-waitlist="general"] .wl-step__body,
-.wl[data-waitlist="general"] .wl-more__hint {
+.wl[data-waitlist="general"] .wl-step__body {
   color: var(--muted);
 }
 
 .wl[data-waitlist="general"] .wl-joined__email {
   color: var(--ink);
-}
-
-.wl[data-waitlist="general"] .wl-more {
-  border-color: var(--line);
 }
 
 .wl[data-waitlist="general"] .wl-step::before {
@@ -1485,15 +1415,6 @@
   border: 0;
   background: var(--accent-gradient);
   color: #ffffff;
-}
-
-.wl[data-waitlist="general"] .wl-more__link {
-  border-color: var(--line);
-  color: var(--ink);
-}
-
-.wl[data-waitlist="general"] .wl-more__link:hover {
-  background: var(--surface);
 }
 
 .wl[data-waitlist="general"] .wl-general__intro {

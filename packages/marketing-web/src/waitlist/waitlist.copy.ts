@@ -20,12 +20,7 @@ export default {
   next: "What happens next",
   now: "Now",
   createAccount: "Create account",
-  more: "Want early access to more?",
-  moreHint: "We’ll fill in your email.",
   joinGeneral: "Join the general list",
-  joinApp: "Join app waitlist",
-  joinCard: "Join Card list",
-  joinBeta: "Join the beta",
   general: {
     title: "Early access to zk.money",
     headline: "Be first to try what’s next",
