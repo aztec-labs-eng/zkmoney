@@ -59,6 +59,7 @@ const glyphs = {
   "info-outline": redesignIcons.info,
   "key": icons.key,
   "key-line": redesignIcons.key,
+  "lock-key": redesignIcons["lock-key"],
   "fingerprint": icons.fingerprint,
   "hourglass": icons.hourglass,
   "hourglass-line": redesignIcons.hourglass,
