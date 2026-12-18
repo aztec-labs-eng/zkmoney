@@ -1,0 +1,127 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+  width: 100%;
+  max-width: var(--shell-content-width);
+}
+/* The amount on its way, in the secondary ink until it lands. */
+.waiting :global(.zkm-balance-hero__whole) {
+  color: var(--text-secondary);
+}
+.caption {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.arriving {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--text-secondary);
+}
+.arriving :global(svg) {
+  color: #5762ea;
+}
+.reason {
+  margin: var(--space-12) 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  text-align: right;
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  padding: var(--space-24);
+  border-radius: 16px;
+  background: var(--surface-faint);
+}
+.priceHead {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-16);
+}
+.priceSide {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.end {
+  align-items: flex-end;
+  text-align: right;
+}
+.strong {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.up {
+  color: var(--accent-green);
+}
+.down {
+  color: var(--accent-pink);
+}
+.chart {
+  min-height: 180px;
+}
+.range {
+  display: flex;
+  justify-content: center;
+}
+.about {
+  border: 1px solid var(--border-card);
+  background: transparent;
+}
+.title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+.aboutBody {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-24) var(--space-48);
+}
+.aboutText {
+  margin: 0;
+  white-space: pre-line;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  margin: 0;
+  font-size: 14px;
+}
+.fact {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-16);
+}
+.fact dt {
+  color: var(--text-secondary);
+}
+.fact dd {
+  margin: 0;
+  font-weight: 600;
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .aboutBody {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .reason {
+    text-align: center;
+  }
+}

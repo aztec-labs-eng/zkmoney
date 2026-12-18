@@ -2045,7 +2045,7 @@
   .zkm-page-header--back:has(.zkm-page-header__trailing) {
     flex-wrap: wrap;
   }
-  .zkm-page-header--back .zkm-page-header__heading {
+  .zkm-page-header--back:has(.zkm-page-header__trailing) .zkm-page-header__heading {
     flex: 1 1 0;
   }
   .zkm-page-header--back .zkm-page-header__trailing {
@@ -2289,6 +2289,10 @@
   border: 1px solid var(--border-card);
   border-radius: var(--radius-16);
   box-shadow: var(--shadow-tile), var(--shadow-raised);
+}
+.zkm-quick-actions--lg .zkm-quick-action--disabled .zkm-quick-action__tile {
+  border-color: var(--border-strong);
+  box-shadow: none;
 }
 .zkm-quick-actions--lg .zkm-quick-action__caption {
   line-height: 1.4;
@@ -2804,21 +2808,18 @@
 }
 
 /* ---- NotificationRow ---- */
-/* Figma 2685:43538: a full-width row, 12px 20px, 12px between the 36px brand disc, the text and the
+/* Figma 2685:43538: a full-width row, 12px 20px, 12px between the 36px accent disc, the text and the
    meta; the meta is the 11px time, then 8px to the 6px green unread dot or the spinner, which end at
    the row's padding. Leila, 24 Nov: the clear button shows only while the pointer is on the dot,
    in its place, with no fill: a 24px target centered on the status box. */
 .zkm-notification-row {
   --zkm-notification-row-pad-x: var(--space-20);
+  container: notification-row / inline-size;
   position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-8);
   padding: var(--space-12) var(--zkm-notification-row-pad-x);
-  transition: background-color 0.15s ease;
-}
-.zkm-notification-row:hover {
-  background: rgba(var(--ink-rgb), 0.03);
 }
 .zkm-notification-row__open {
   display: flex;
@@ -2832,7 +2833,7 @@
   width: 36px;
   height: 36px;
   flex: none;
-  background: var(--gradient-brand);
+  background: var(--accent-indigo);
 }
 .zkm-notification-row__text {
   display: flex;
@@ -2853,7 +2854,7 @@
   color: var(--text-secondary);
   font-size: var(--font-size-12);
   line-height: 1.3;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .zkm-notification-row__meta {
   display: flex;
@@ -2877,6 +2878,22 @@
   width: 12px;
   height: 12px;
   color: var(--text-secondary);
+}
+.zkm-notification-row__chevron {
+  flex: none;
+  color: var(--text-secondary);
+}
+/* A narrow row puts the time under the text, so the text keeps the width a long amount needs. */
+@container notification-row (max-width: 300px) {
+  .zkm-notification-row__open {
+    flex-wrap: wrap;
+  }
+  .zkm-notification-row__text {
+    flex-basis: calc(100% - 48px);
+  }
+  .zkm-notification-row__meta {
+    margin-left: 48px;
+  }
 }
 .zkm-notification-row__dot {
   width: 6px;
@@ -2903,7 +2920,7 @@
   opacity: 1;
 }
 .zkm-notification-row:has(.zkm-notification-row__dismiss:is(:hover, :focus-visible))
-  .zkm-notification-row__dot {
+  :is(.zkm-notification-row__dot, .zkm-notification-row__chevron) {
   opacity: 0;
 }
 /* No pointer to rest on the row: a touch screen has no clear button, and Clear all clears. */
@@ -3177,6 +3194,7 @@
 }
 .zkm-coming-soon-card__title {
   margin: 0;
+  text-wrap: balance;
   font-family: var(--font-display);
   font-size: var(--font-size-22);
   font-weight: 600;
@@ -3189,6 +3207,43 @@
   font-size: var(--font-size-15);
   font-weight: 400;
   line-height: 1.2;
+  color: var(--text-secondary);
+}
+
+/* ---- MarkStack ---- */
+/* 64px slots, each 50px right of the last. A coming mark is a 58px dashed disc in its slot. */
+.zkm-mark-stack {
+  display: flex;
+  align-items: center;
+}
+.zkm-mark-stack__mark {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: var(--radius-full);
+}
+.zkm-mark-stack__mark + .zkm-mark-stack__mark {
+  margin-left: -14px;
+}
+.zkm-mark-stack__mark--held {
+  overflow: hidden;
+}
+.zkm-mark-stack__mark--held > * {
+  width: 100%;
+  height: 100%;
+}
+.zkm-mark-stack__disc {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 58px;
+  height: 58px;
+  border: 1.5px dashed var(--brand-disabled-text);
+  border-radius: var(--radius-full);
+  background: var(--surface-canvas);
   color: var(--text-secondary);
 }
 
@@ -3592,6 +3647,37 @@
 .zkm-feed-row__amount--failed {
   text-decoration: line-through;
 }
+.zkm-feed-row__figure {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--row-text-gap);
+}
+.zkm-feed-row__amount-detail {
+  font-family: var(--font-body);
+  font-size: var(--font-size-12);
+  line-height: var(--row-subtitle-line-height);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.zkm-feed-group {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-16);
+  background: var(--surface-faint);
+}
+.zkm-feed-group > .zkm-feed-row {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  padding: var(--space-14) var(--space-16);
+}
+.zkm-feed-group > .zkm-feed-row + .zkm-feed-row {
+  border-top: 1px solid var(--border-card);
+}
 .zkm-feed-row__amount--words {
   font-family: var(--font-body);
   font-size: var(--font-size-14);
@@ -3885,11 +3971,6 @@
   background: var(--surface-icon);
   color: var(--text-secondary);
 }
-/* The notification panel's "4 new" (Figma 2685:43542): the brand gradient, 8px either side. */
-.zkm-count-badge--gradient {
-  padding: 0 var(--space-8);
-  background: var(--gradient-brand);
-}
 .zkm-count-badge--sm {
   min-width: 16px;
   height: 16px;
@@ -4033,8 +4114,10 @@
 .zkm-sheet-head--start .zkm-sheet-head__title {
   text-align: left;
 }
+/* The aside takes its own line under the title where the two don't fit side by side. */
 .zkm-sheet-head__main {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--space-12);
   min-width: 0;
