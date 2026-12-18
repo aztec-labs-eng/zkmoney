@@ -135,6 +135,18 @@ resource "aws_cloudfront_distribution" "apex" {
     }
   }
 
+  # The site's fonts, which the WAF geo-block page on other hosts loads cross-origin. The function
+  # handles no path under it.
+  ordered_cache_behavior {
+    path_pattern               = "/fonts/*"
+    target_origin_id           = "site"
+    viewer_protocol_policy     = "redirect-to-https"
+    allowed_methods            = ["GET", "HEAD"]
+    cached_methods             = ["GET", "HEAD"]
+    cache_policy_id            = "658327ea-f89d-4fab-a63d-7e88639e58f6" # Managed-CachingOptimized
+    response_headers_policy_id = data.aws_cloudfront_response_headers_policy.simple_cors.id
+  }
+
   # The donation card, which only X may frame. The function handles no path under it.
   ordered_cache_behavior {
     path_pattern               = "/xcard/*"
