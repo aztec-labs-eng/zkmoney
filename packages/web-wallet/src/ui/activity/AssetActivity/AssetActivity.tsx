@@ -41,13 +41,18 @@ function AssetActivityEntry({ row, now }: { row: AssetActivityRow; now: number }
     : rowDateLabel(row.ts, now)
   const approx = (amount: string, of: "figure" | "usd") =>
     estimate === of ? fmt(copy.estimate, { amount }) : amount
-  const figure = row.figure === undefined ? undefined : approx(row.figure, "figure")
   const usd = row.usd === undefined ? undefined : approx(row.usd, "usd")
+  const amount =
+    row.figure !== undefined
+      ? approx(`${row.sign}${row.figure}`, "figure")
+      : row.usd !== undefined
+      ? approx(`${row.sign}${row.usd}`, "usd")
+      : row.sign
   return (
     <ActivityFeedRow
       title={copy.kind[kind]}
       subtitle={subtitle}
-      amount={`${row.sign}${figure ?? usd ?? ""}`}
+      amount={amount}
       amountTone={
         status === "pending" || status === "unrun" || status === "recovered"
           ? "muted"
@@ -57,7 +62,7 @@ function AssetActivityEntry({ row, now }: { row: AssetActivityRow; now: number }
           ? "in"
           : "out"
       }
-      amountDetail={figure === undefined ? undefined : usd}
+      amountDetail={row.figure === undefined ? undefined : usd}
       icon={ICON[kind]}
       badge={status === "pending" ? "progress" : status === "unrun" ? "waiting" : undefined}
       badgeLabel={
