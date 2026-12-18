@@ -35,10 +35,12 @@ final class SignatureWindow {
   /// The page asks for the payment's signature, which it takes at once, so a second ask is
   /// refused. While the app is not in front, it calls `wait` between looks, until the app is back
   /// in front or the window runs out. `sheet` runs only in front, inside the window, while the
-  /// payment's request still runs.
+  /// payment's request still runs. When `made` says an answer holds no signature, such as the
+  /// phone key's while Face ID can't approve it, the payment keeps its one signature.
   func sign(
     inFront: () -> Bool,
     wait: () async throws -> Void,
+    made: (String) -> Bool = { _ in true },
     sheet: () async throws -> String
   ) async throws -> String {
     guard let asking = open, !asking.asked, now() < asking.until else { throw Self.noPayment }
@@ -50,7 +52,9 @@ final class SignatureWindow {
       try await wait()
     }
     guard waiting() else { throw Self.noPayment }
-    return try await sheet()
+    let answer = try await sheet()
+    if !made(answer), open?.payment == asking.payment { open?.asked = false }
+    return answer
   }
 
   private static let noPayment = Refused(

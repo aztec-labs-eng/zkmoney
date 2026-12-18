@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import {
   devicePasskeyFacts,
   memoryBackend,
@@ -6,16 +7,19 @@ import {
 } from "@obsidion/front-core/headless"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { bootWallet } from "../src/app/boot"
-import { readEngineConfig } from "../src/app/config"
+import { multiPasskeyOf, readEngineConfig } from "../src/app/config"
 import {
   nativeHold,
   nativeHost,
   nativeKeeper,
   nativeRelease,
+  nativePhoneKey,
   nativeSign,
   nativeStoreKey,
+  isPhoneKeyUnavailable,
 } from "../src/platform/host"
 import { mobilePlatform, type MobilePlatformDeps } from "../src/platform/mobilePlatform"
+import { secondKeyMap } from "../src/platform/secondKey"
 import { pageUsage } from "../src/platform/usage"
 import { markWalletOpened } from "../src/platform/walletStore"
 import type { EngineState, KeptAccount } from "../src/protocol"
@@ -30,13 +34,46 @@ describe("engine config", () => {
     const env = { VITE_ZKMONEY_API_URL: "https://wallet.dev.zk.money/svc/usage/" }
     expect(readEngineConfig(env).usageUrl).toBe("https://wallet.dev.zk.money/svc/usage")
   })
+
+  it("offers the multi-passkey flow in every build but one for production's passkeys", () => {
+    expect(multiPasskeyOf({ VITE_PASSKEY_ENVIRONMENT: "production" })).toBe(false)
+    expect(multiPasskeyOf({ VITE_PASSKEY_ENVIRONMENT: "dev" })).toBe(true)
+    expect(multiPasskeyOf({})).toBe(true)
+  })
+
+  it("offers it in the page the staging app bundles, and not in production's", () => {
+    const workflow = readFileSync(
+      new URL("../../../.github/workflows/mobile-eas.yml", import.meta.url),
+      "utf8",
+    )
+    /** The passkey environment the release workflow builds `variant`'s page with. */
+    const environment = (variant: string) => {
+      const start = workflow.indexOf(`- name: Build the page for ${variant}`)
+      const step = workflow.slice(start, workflow.indexOf("- name:", start + 1))
+      return step.match(/VITE_PASSKEY_ENVIRONMENT: (\S+)/)?.[1]
+    }
+    expect([environment("staging"), environment("production")]).toEqual(["dev", "production"])
+    expect(multiPasskeyOf({ VITE_PASSKEY_ENVIRONMENT: environment("staging") })).toBe(true)
+    expect(multiPasskeyOf({ VITE_PASSKEY_ENVIRONMENT: environment("production") })).toBe(false)
+  })
 })
 
 describe("the page's platform", () => {
-  it("has no backup passkey for any account, so a sign-up's registration goes on without one", () => {
+  it("gives a sign-up's registration the second key its map names, for that account alone", () => {
     const platform = mobilePlatform({ network: "testnet" } as MobilePlatformDeps)
     const address = "0x0f5d0c2a5e7f6b0d1c4a9e8b7f3d2c1b0a9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c"
-    expect(platform.identityMap.accountBackupFor(null, "zk.money", address)).toBeUndefined()
+    const other = "0x1f5d0c2a5e7f6b0d1c4a9e8b7f3d2c1b0a9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c"
+    const second = {
+      pubkeyHex: "cd".repeat(64),
+      credentialId: "0x01" as const,
+      envelope: "0x02" as const,
+      pointer: "0x03" as const,
+    }
+    const map = secondKeyMap(second, address)
+    const { accountBackupFor } = platform.identityMap
+    expect(accountBackupFor(map, "zk.money", address.toUpperCase())).toEqual(second)
+    expect(accountBackupFor(map, "zk.money", other)).toBeUndefined()
+    expect(accountBackupFor(null, "zk.money", address)).toBeUndefined()
   })
 
   it("keeps no record of the passkey, so a sign-up's recovery entries go out without its facts", () => {
@@ -80,7 +117,7 @@ describe("native host", () => {
         Promise.resolve(posted.push(message as (typeof posted)[0])),
     }
     const state: EngineState = {
-      protocol: 46,
+      protocol: 51,
       build: "b",
       network: "sandbox",
       wallet: "loading",
@@ -116,6 +153,64 @@ describe("native signer", () => {
     const { posted, sign } = asked(reply)
     expect(await sign(new Uint8Array([0, 255, 16]))).toEqual(answer)
     expect(posted).toEqual([{ kind: "sign", body: "00ff10" }])
+  })
+})
+
+describe("native phone key", () => {
+  /** An account's slot. */
+  const SLOT = "ab".repeat(16)
+  const asked = (reply: string) => {
+    const posted: unknown[] = []
+    const zkmEngine = {
+      postMessage: (message: unknown) => (posted.push(message), Promise.resolve(reply)),
+    }
+    return { posted, phoneKey: nativePhoneKey({ webkit: { messageHandlers: { zkmEngine } } })! }
+  }
+
+  it("is absent in a plain browser", () => {
+    expect(nativePhoneKey({})).toBeUndefined()
+  })
+
+  it("asks the app to delete the key it made", async () => {
+    const { posted, phoneKey } = asked("null")
+    await phoneKey.forget()
+    expect(posted).toEqual([{ kind: "forgetPhoneKey" }])
+  })
+
+  it("reads the key's state, and refuses a reply that holds none", async () => {
+    const ready = { state: "ready", credentialId: "id", pubkey: "cd".repeat(64) }
+    const { posted, phoneKey } = asked(JSON.stringify(ready))
+    expect(await phoneKey.state(SLOT)).toEqual(ready)
+    expect(posted).toEqual([{ kind: "phoneKey", body: SLOT }])
+    await expect(asked("null").phoneKey.state(SLOT)).rejects.toMatchObject({ code: "invariant" })
+  })
+
+  it.each([
+    {
+      name: "the made key",
+      reply: JSON.stringify({ credentialId: "id" }),
+      answer: { credentialId: "id" },
+    },
+    { name: "nothing when the prompt was closed", reply: "null", answer: undefined },
+  ])("asks the app to make a key and gives back $name", async ({ reply, answer }) => {
+    const { posted, phoneKey } = asked(reply)
+    expect(await phoneKey.make(SLOT)).toEqual(answer)
+    expect(posted).toEqual([{ kind: "makePhoneKey", body: SLOT }])
+  })
+
+  it("sends the app the slot whose key signs, and the hash as hex", async () => {
+    const signature = { authenticatorData: "aa", clientDataJSON: "7b7d", signature: "30" }
+    const { posted, phoneKey } = asked(JSON.stringify(signature))
+    expect(await phoneKey.sign(SLOT, new Uint8Array([0, 255, 16]))).toEqual(signature)
+    expect(posted).toEqual([
+      { kind: "signPhoneKey", body: JSON.stringify({ slot: SLOT, hash: "00ff10" }) },
+    ])
+  })
+
+  it("throws the phone key's unavailable error when the phone can't approve the key now", async () => {
+    const { phoneKey } = asked(JSON.stringify({ unavailable: true }))
+    const failed = await phoneKey.sign(SLOT, new Uint8Array([1])).catch((e: unknown) => e)
+    expect(isPhoneKeyUnavailable(failed)).toBe(true)
   })
 })
 
