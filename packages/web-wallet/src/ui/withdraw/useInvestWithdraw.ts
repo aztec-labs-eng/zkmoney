@@ -21,7 +21,8 @@ import {
   useUserFlowActive,
 } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
-import { assetFigure, unitsUsd } from "@obsidion/wallet-features/format"
+import { assetFigure } from "@obsidion/wallet-features/format"
+import { unitsUsd } from "@obsidion/wallet-features/flows/token/unitsUsd"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { tipsOf } from "@obsidion/wallet-features/fees/refusedTips"
 import copy from "@obsidion/wallet-features/withdraw/investWithdraw.copy"

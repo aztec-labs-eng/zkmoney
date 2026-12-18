@@ -4,6 +4,7 @@ import type { Lookup } from "@obsidion/front-core/headless"
 import {
   investWithdrawMax,
   investWithdrawTransition,
+  selectInvestFasterCovers,
   selectInvestWithdrawProblem,
   selectInvestWithdrawRequest,
   type InvestWithdrawQuote,
@@ -17,6 +18,7 @@ const QUOTE: InvestWithdrawQuote = {
   networkFee: 30n,
   relayerFloor: 27n,
   protocolFee: 70n,
+  proverTip: 0n,
   receives: E18 - 100n,
 }
 
@@ -36,7 +38,8 @@ describe("selectInvestWithdrawRequest", () => {
     amount: bigint | undefined,
     units: bigint | undefined,
     recipient: string | null,
-  ) => selectInvestWithdrawRequest({ asset: "eth", amount, units, cap: CAP, recipient })
+  ) =>
+    selectInvestWithdrawRequest({ asset: "eth", amount, units, cap: CAP, recipient, proverTip: 5n })
 
   it.each([
     ["an amount within the balance and the limit", request(E18, 2n * E18, TO), E18],
@@ -49,7 +52,45 @@ describe("selectInvestWithdrawRequest", () => {
     ["more than one withdrawal takes", request(CAP + 1n, 5n * E18, TO), undefined],
     ["an address screening has not cleared", request(E18, 2n * E18, null), undefined],
   ])("prices %s", (_name, read, amount) => {
-    expect(read).toEqual(amount === undefined ? undefined : { asset: "eth", amount, recipient: TO })
+    expect(read).toEqual(
+      amount === undefined ? undefined : { asset: "eth", amount, recipient: TO, proverTip: 5n },
+    )
+  })
+})
+
+describe("selectInvestFasterCovers", () => {
+  const answered: Lookup<InvestWithdrawQuote> = { status: "answered", value: QUOTE }
+  const left = (fees: bigint): Lookup<InvestWithdrawQuote> => ({
+    status: "failed",
+    error: fees,
+  })
+  const feesOf = (error: unknown) => (typeof error === "bigint" ? error : undefined)
+  // QUOTE's network fee and protocol fee come to 100.
+  it.each<
+    [
+      string,
+      bigint | undefined,
+      Lookup<InvestWithdrawQuote>,
+      bigint | undefined,
+      boolean | undefined,
+    ]
+  >([
+    ["an amount over the fees and the tip", 151n, answered, 50n, true],
+    ["an amount the fees and the tip use up", 150n, answered, 50n, false],
+    ["the fees a refused quote named, and the tip", 150n, left(90n), 50n, true],
+    ["a refused quote's fees that leave no room for the tip", 140n, left(90n), 50n, false],
+    [
+      "a refusal that names no fees",
+      150n,
+      { status: "failed", error: new Error("x") },
+      50n,
+      undefined,
+    ],
+    ["a quote on its way", 150n, { status: "waiting", late: false }, 50n, undefined],
+    ["no amount typed", undefined, answered, 50n, undefined],
+    ["no offer", 150n, answered, undefined, undefined],
+  ])("reads %s", (_name, amount, quote, tip, covers) => {
+    expect(selectInvestFasterCovers(amount, quote, feesOf, tip)).toBe(covers)
   })
 })
 

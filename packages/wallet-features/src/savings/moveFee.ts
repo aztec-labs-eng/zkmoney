@@ -1,4 +1,4 @@
-import { WalletError } from "@obsidion/core/errors"
+import { tipsOf } from "../fees/refusedTips"
 import type { MoveDirection, SavingsPosition } from "@obsidion/front-core/headless"
 
 /**

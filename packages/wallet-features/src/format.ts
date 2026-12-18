@@ -1,6 +1,6 @@
 /** Money formatting every front shares: whole cents, dollar figures and coin figures. */
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { spotUsd, type AssetPrice, type Money } from "@obsidion/front-core/headless"
+import type { Money } from "@obsidion/front-core/headless"
 import { groupedCents } from "./groupedCents"
 import { fixedCents } from "./money"
 
@@ -130,13 +130,3 @@ export function coinFigure(
     displayDecimals(symbol) === 2 ? fraction.replace(/^00$/, "") : fraction.replace(/0+$/, "")
   return `${sign}${whole}${shown ? `.${shown}` : ""} ${label}`
 }
-
-/**
- * `$0.10`: what `units` of a token with `decimals` are worth at `price`. Absent while the price
- * is unread.
- */
-export const unitsUsd = (
-  units: bigint,
-  decimals: number,
-  price: Pick<AssetPrice, "usd"> | undefined,
-): string | undefined => (price ? usdCharge(spotUsd(units, decimals, price)) : undefined)
