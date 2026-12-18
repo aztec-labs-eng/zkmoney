@@ -337,6 +337,7 @@ export function createDemoEngineClient(
     createPasskey: async () => refused(),
     createPasskeyFromRecord: async () => refused(),
     signUp: async () => refused(),
+    signUpAction: async () => refused(),
     signUpOffered: async () => null,
     async findTag({ tag: typed }) {
       const tag = demoTag(typed) ?? refuse("name.invalid", `"${typed}" is not a name`)
@@ -619,6 +620,12 @@ export function createDemoEngineClient(
       })
       return null
     },
+    // The demo account's passkey syncs, with no second key.
+    accountProtection: async () => ({ passkey: { securityKey: false, deviceBound: false } }),
+    // The demo adds no key: its account isn't on a chain.
+    keyAdd: async () => refused(),
+    keyAddCreate: async () => refused(),
+    keyAddSign: async () => refused(),
     depositTokens: async () => DEMO_TOKENS,
     depositAddress: async () => ({
       address: `0x${"de70".repeat(10)}`,
@@ -676,6 +683,10 @@ export function createDemoEngineClient(
     request: answer,
     requestSigned: (method, params) => answer(method, params),
     requestCreating: async () => ({ ok: false, failure: REFUSED }),
+    requestPhoneKey: async () => ({ ok: false, failure: REFUSED }),
+    phoneKeyAvailable: () => false,
+    requestBackupPasskey: async () => ({ ok: false, failure: REFUSED }),
+    backupPasskeyPlaces: () => [],
     passkeyDomain: undefined,
     // ponytail: the demo serves only `fasterOffer` as a Store; its other screens read WalletState and `payment`.
     store: ((name: StoreName) =>

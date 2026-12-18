@@ -36,6 +36,7 @@ test("the Live Activity names a send's or a withdrawal's amount and payee, other
       0,
     ],
     [at("passkey"), "Sending $25.00 to @leo", "Confirm with your passkey", 0],
+    [at("passkey", { phoneKey: "faceID" }), "Sending $25.00 to @leo", "Confirm with Face ID", 0],
     [at("proving"), "Sending $25.00 to @leo", "Making your payment private…", 0],
     [at("sending"), "Sending $25.00 to @leo", "Sending to the network…", 1],
     [at("proving", {}, LINK), "Creating a $25.00 paylink", "Making your payment private…", 0],

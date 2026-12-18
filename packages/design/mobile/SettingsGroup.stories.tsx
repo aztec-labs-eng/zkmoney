@@ -27,6 +27,65 @@ export const Switch: Story = {
   },
 }
 
+export const Page: Story = {
+  args: {
+    title: undefined,
+    rows: [
+      {
+        kind: "page",
+        label: "Account protection",
+        icon: "shield-check",
+        value: "Excellent",
+        ink: "good",
+        onPress: action("protection"),
+      },
+    ],
+  },
+}
+
+export const Items: Story = {
+  args: {
+    title: "On this account",
+    rows: [
+      {
+        kind: "item",
+        label: "Passkey",
+        icon: "key",
+        detail: "iCloud Keychain · Works on any device",
+      },
+      {
+        kind: "item",
+        label: "Phone key",
+        icon: "scan",
+        detail: "This iPhone · Stopped working",
+        dimmed: true,
+      },
+    ],
+  },
+}
+
+export const ItemsWithBadges: Story = {
+  args: {
+    title: "On this account",
+    rows: [
+      {
+        kind: "item",
+        label: "Passkey",
+        icon: "key",
+        detail: "iCloud Keychain · Works on any device",
+        badge: { label: "Logged in", tone: "paid", icon: "check" },
+      },
+      {
+        kind: "item",
+        label: "Phone key",
+        icon: "scan",
+        detail: "This iPhone · Face ID",
+        badge: { label: "Approves payments", tone: "cancelled" },
+      },
+    ],
+  },
+}
+
 export const ValuesAndLinks: Story = {
   args: {
     title: undefined,
