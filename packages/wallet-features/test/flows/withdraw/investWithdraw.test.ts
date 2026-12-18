@@ -163,7 +163,6 @@ describe("selectInvestWithdrawLines", () => {
       quoted: undefined,
       units: 5n,
       cap: 9n,
-      symbol: "ETH",
       figures,
       ...over,
     })
@@ -228,11 +227,7 @@ describe("selectInvestWithdrawLines", () => {
       fmt(copy.feeNotCovered, { fee: "3 ETH" }),
     ],
     ["a fee over the amount with no figure", { problem: { kind: "fee" } }, copy.feeOverAmount],
-    [
-      "a quote that failed",
-      { problem: { kind: "unquoted" } },
-      fmt(copy.unquoted, { symbol: "ETH" }),
-    ],
+    ["a quote that failed", { problem: { kind: "unquoted" } }, copy.unquoted],
   ])("says %s about the amount", (_name, over, line) => {
     expect(lines(over).problemLine).toBe(line)
   })

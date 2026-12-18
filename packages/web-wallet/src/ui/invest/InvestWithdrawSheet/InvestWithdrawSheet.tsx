@@ -156,7 +156,7 @@ export function InvestWithdrawSheet({
             )}
             <SpeedRow {...w.speed} />
             <FactBox facts={[facts[0]!]} summary={[facts[1]!]} />
-            <p className="ww-sheet__note">{fmt(copy.arrival, { symbol })}</p>
+            <p className="ww-sheet__note">{copy.arrival}</p>
           </div>
           <PrimaryGradientButton
             title={copy.review}
@@ -181,7 +181,7 @@ export function InvestWithdrawSheet({
             />
             <SpeedRow {...w.speed} disabled />
             {requoted && <Warning tone="warning" title={copy.requoted} />}
-            <p className="ww-sheet__note">{fmt(copy.arrival, { symbol })}</p>
+            <p className="ww-sheet__note">{copy.arrival}</p>
           </div>
           <SponsoredActionNotice reason={unsponsored} />
           <PrimaryGradientButton

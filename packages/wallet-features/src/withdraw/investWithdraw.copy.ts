@@ -28,13 +28,12 @@ export default {
   limit: "One withdrawal takes up to {limit}. Enter a lower amount.",
   feeNotCovered: "Enter more than the {fee} fee.",
   feeOverAmount: "Enter more than the fee.",
-  unquoted: "We couldn't price this withdrawal. Check that the address can receive {symbol}.",
+  unquoted: "We couldn't price this withdrawal. Check that the address can receive ETH.",
   fee: "Fee",
   /** An amount of the asset beside what it is worth in dollars. */
   priced: "{amount} ({usd})",
   receives: "You receive",
-  arrival:
-    "{symbol} arrives in one Ethereum transaction, once the network confirms your withdrawal.",
+  arrival: "ETH arrives in one Ethereum transaction, once the network confirms your withdrawal.",
   review: "Review",
   from: "From",
   // Proposed copy, pending review: the account renamed from Invest.

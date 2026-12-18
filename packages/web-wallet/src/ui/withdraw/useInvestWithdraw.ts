@@ -170,7 +170,6 @@ export function useInvestWithdraw({
     quoted,
     units,
     cap: asset?.txAmountCap,
-    symbol,
     figures,
   })
 

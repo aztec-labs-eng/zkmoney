@@ -55,7 +55,7 @@ export function InvestAssetSteps({
 }) {
   const { symbol, quoted, phase } = w
   const coinIcon = { icon: receiveAssetIcon(coin) }
-  const arrival = fmt(sheetCopy.arrival, { symbol })
+  const arrival = fmt(copy.source.arrival, { coin })
   const badge = { id: network.chainId, name: network.name }
 
   if (phase === "working") {
@@ -170,7 +170,7 @@ export function InvestAssetSteps({
             )}
             <SpeedCards {...w.speed} />
             <p className="ww-sheet__note" data-testid="withdraw-invest-locked">
-              {fmt(copy.source.locked, { symbol })}
+              {fmt(copy.source.locked, { symbol, coin })}
             </p>
           </>
         }
