@@ -231,7 +231,7 @@ export async function bootWallet(
       drawTag: accounts.drawTag,
       created: accounts.created,
       phoneKeySlot: accounts.phoneKeySlot,
-      sealPhoneKey: accounts.sealPhoneKey,
+      sealSecondKey: accounts.sealSecondKey,
       stop: () => (stopped ??= wallet.pxe.stop().finally(() => saved.close())),
     }
   } catch (e) {

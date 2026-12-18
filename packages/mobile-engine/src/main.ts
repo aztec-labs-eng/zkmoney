@@ -5,7 +5,7 @@ import { multiPasskeyOf, readEngineConfig } from "./app/config"
 import { createEngine } from "./app/engine"
 import { createLifecycle } from "./app/lifecycle"
 import { createPaymentStage } from "./app/paymentStage"
-import { createPasskey } from "./app/passkeyCreation"
+import { createBackupPasskey, createPasskey } from "./app/passkeyCreation"
 import { serve } from "./app/serve"
 import {
   nativeHold,
@@ -44,7 +44,8 @@ async function openPage() {
   const payment = createPaymentStage(now)
   const prove = nativeProve(window, __AZTEC_MAJOR__, () => payment.hear({ kind: "proved" }))
   const storeKey = nativeStoreKey(window)
-  // A page without the multi-passkey flow reads, makes and signs with no phone key.
+  // A page without the multi-passkey flow reads, makes and signs with no phone key, and creates no
+  // backup passkey.
   const multiPasskey = multiPasskeyOf(import.meta.env)
   const phoneKey = multiPasskey ? nativePhoneKey(window) : undefined
   const engine = createEngine({
@@ -79,6 +80,13 @@ async function openPage() {
     phoneKey,
     createPasskey: (ceremony, name) =>
       createPasskey(ceremony, { rpId: __PASSKEY_RP_ID__, name, userAgent: navigator.userAgent }),
+    backupCeremony: (backup) => (multiPasskey ? nativeCeremony(window, backup) : undefined),
+    createBackupPasskey: (ceremony, request) =>
+      createBackupPasskey(ceremony, {
+        rpId: __PASSKEY_RP_ID__,
+        userAgent: navigator.userAgent,
+        ...request,
+      }),
     prefs: pagePrefs(),
     payment,
     usage,

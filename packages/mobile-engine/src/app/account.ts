@@ -4,9 +4,9 @@ import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Pace } from "@obsidion/core/cadence"
 import type { Network } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import { loadOxideManifestTuple } from "@obsidion/core/oxide"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { BackupKeyCreation, OxideEnvTuple } from "@obsidion/core/types"
 import {
   createOxideL1Reader,
   createOxideTeeSignerSource,
@@ -36,7 +36,7 @@ import { claimTag } from "@obsidion/wallet-features/flows/onboarding/oxideOnboar
 import { defineChain, parseUnits, type Address, type PublicClient } from "viem"
 import type { NativeSign, PhoneKeyHost } from "../platform/host"
 import type { SecondKey } from "../platform/secondKey"
-import type { KeptAccount, MadePhoneKey, PasskeyAssertion, SignUpPasskey } from "../protocol"
+import type { KeptAccount, PasskeyAssertion, SignUpPasskey } from "../protocol"
 import { requestFromContact } from "@obsidion/wallet-features/flows/contacts/contactPay"
 import {
   cancelRequestById,
@@ -61,7 +61,7 @@ import { openPayments, paylinkUrl } from "./payments"
 import { openQueued } from "./queued"
 import { openAccountSession, type MobilePage } from "./session"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
-import { accountSigner, phoneKeysFor, phoneKeySlot, sealPhoneKey } from "./phoneKey"
+import { accountSigner, phoneKeysFor, phoneKeySlot, sealSecondKey } from "./phoneKey"
 import { answerFacts, passkeyFacts, protectionOf } from "./protection"
 import { quoteSavingsMove } from "./savingsMove"
 import { exportTransferChecks } from "./transferCheck"
@@ -124,6 +124,20 @@ const TEE_READY_MS = 90_000
 const TOKEN_READY_MS = 30_000
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+/** Where the page keeps the key set of the new account at `address`, which its sign-up saved. */
+const savedKeySetKey = (address: string) => `keySet/${address.toLowerCase()}`
+
+/** A saved key set, or none when the record is missing or unreadable. */
+function savedKeySet(saved: string | undefined): string[][] {
+  if (!saved) return []
+  try {
+    const keys: unknown = JSON.parse(saved)
+    return Array.isArray(keys) && keys.every((key) => typeof key === "string") ? [keys] : []
+  } catch {
+    return []
+  }
+}
 
 const required = <K extends keyof OxideEnvTuple>(tuple: OxideEnvTuple, field: K) => {
   const value = tuple[field]
@@ -496,10 +510,14 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       const held = (await wallet.pxe.getRegisteredAccounts()).map((other) =>
         other.address.toString(),
       )
+      // A sign-in without the saved sets still finds every account L1 lists.
+      const saved =
+        (await bestEffort("unknown", ctx.page.database.getMany(held.map(savedKeySetKey)))) ?? []
       const found = await signIn(
         {
           ...(await signInChain(tuple, held)),
           phoneKeys: (msks) => phoneKeysFor(page.phoneKey, msks),
+          keySets: saved.flatMap(savedKeySet),
         },
         assertion,
       )
@@ -516,9 +534,9 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     /** The phone key slot of the account a sign-up's passkey makes, named by its master key. */
     phoneKeySlot: (creation: PasskeyCreation) =>
       phoneKeySlot(deriveMskFromPrfOutput(creation.prfOutput)),
-    /** Seals the master key a sign-up's passkey derives to a made phone key, as its second key. */
-    sealPhoneKey: (creation: PasskeyCreation, made: MadePhoneKey, signal: AbortSignal) =>
-      sealPhoneKey(ctx.page, deriveMskFromPrfOutput(creation.prfOutput), made, signal),
+    /** Seals the master key a sign-up's passkey derives to its second key. */
+    sealSecondKey: (creation: PasskeyCreation, second: BackupKeyCreation, signal: AbortSignal) =>
+      sealSecondKey(ctx.page, deriveMskFromPrfOutput(creation.prfOutput), second, signal),
     /**
      * The new account a sign-up's passkey makes: its PRF derives the master key, and it holds that
      * passkey, then `second` when the sign-up added one.
@@ -537,14 +555,20 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
           deriveAddress,
         ),
         name: () => undefined,
-        open: (tag) =>
-          open(
+        open: async (tag) => {
+          // L1 lists none of its keys until its @tag registers, so a sign-in reads them here.
+          if (second)
+            await ctx.page.database.write(async (w) =>
+              w.put(savedKeySetKey(address), JSON.stringify(passkeys)),
+            )
+          return open(
             tuple,
             { msk, pubkeyHex, passkeys, passkey: passkeyFacts(creation) },
             tag,
             creation.created.credentialId,
             second,
-          ),
+          )
+        },
       }
     },
     /** The account a sign-in kept: its key derives it again, and it opens without the chain. */

@@ -433,7 +433,7 @@ export function Root({
     // A phone that can make a phone key offers it beside the passkey, once the passkey is saved.
     const reply = await engine.requestCreating(
       "signUp",
-      engine.phoneKeyAvailable() ? { secondKey: true } : null,
+      engine.phoneKeyAvailable() ? { secondKey: { phoneKey: true } } : null,
     )
     if (!reply.ok) {
       setSignUp((current) => current && afterSignUp(current, reply.failure))
