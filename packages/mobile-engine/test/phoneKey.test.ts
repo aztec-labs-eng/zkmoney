@@ -3,6 +3,7 @@
 // circuit and OxideAccount on L1.
 import { readFileSync } from "node:fs"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
+import { WalletError } from "@obsidion/core/errors"
 import { deriveBootstrapKey, openMasterKey, toWebAuthnAuthArg } from "@obsidion/front-core"
 import { bytesToBase64Url, hexToBytes } from "@obsidion/passkey-web"
 import {
@@ -23,13 +24,17 @@ import {
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import {
   accountPhoneKey,
+  accountSigner,
   phoneKeyAnswer,
   phoneKeyFree,
   phoneKeysFor,
   phoneKeySlot,
+  readyPhoneKey,
   sealPhoneKey,
+  signerFor,
 } from "../src/app/phoneKey"
-import type { PhoneKeyHost } from "../src/platform/host"
+import type { PaymentEvent } from "../src/app/paymentStage"
+import { phoneKeyUnavailable, type PhoneKeyHost } from "../src/platform/host"
 import type { PhoneKeyState } from "../src/protocol"
 import { passkeySigner } from "../src/app/signer"
 
@@ -228,6 +233,183 @@ describe("a sign-up's phone key", () => {
   })
 })
 
+describe("the key that signs on this phone", () => {
+  const PASSKEY = { pubkey: "ab".repeat(64), sign: undefined }
+  const SLOT = "ab".repeat(16)
+  const OTHER = "cd".repeat(16)
+  const host = (state: PhoneKeyState | Promise<never>): PhoneKeyHost => ({
+    forget: () => Promise.resolve(),
+    state: () => (state instanceof Promise ? state : Promise.resolve(state)),
+    make: () => Promise.resolve(undefined),
+    sign: () => Promise.resolve(undefined),
+  })
+  /** The account in `slot`'s phone key on `phone`. */
+  const at = (phone: PhoneKeyHost, slot = SLOT) => ({ host: phone, slot })
+
+  it("is the phone key for an account that lists it, and the passkey for one that doesn't", async () => {
+    const phone = await readyPhoneKey(at(host({ state: "ready", pubkey: "CD".repeat(64) })), [
+      "ab".repeat(64),
+      "cd".repeat(64),
+    ])
+    expect(signerFor(["ab".repeat(64), "cd".repeat(64)], phone, PASSKEY)).toBe(phone)
+    expect(signerFor(["ab".repeat(64)], phone, PASSKEY)).toBe(PASSKEY)
+  })
+
+  it("is the passkey once Face ID changed, with no phone key, and when the phone can't say", async () => {
+    const keys = ["ab".repeat(64), "cd".repeat(64)]
+    for (const read of [
+      host({ state: "invalidated", pubkey: "cd".repeat(64) }),
+      host({ state: "none" }),
+      host(Promise.reject(new Error("no answer"))),
+      undefined,
+    ]) {
+      expect(signerFor(keys, await readyPhoneKey(read && at(read), keys), PASSKEY)).toBe(PASSKEY)
+    }
+  })
+
+  it("asks the passkey for the next signature once Face ID changed with the account open", async () => {
+    const [vector] = fixture.vectors
+    let read: PhoneKeyState = { state: "ready", pubkey: fixture.pubkey }
+    const phone = {
+      ...host(read),
+      state: () => Promise.resolve(read),
+      sign: () =>
+        Promise.resolve({
+          authenticatorData: vector!.authenticatorData,
+          clientDataJSON: vector!.clientDataJSON,
+          signature: vector!.signatures.lowS,
+        }),
+    }
+    const signer = accountSigner(["ab".repeat(64), fixture.pubkey], PASSKEY, at(phone), () => {})
+    const challenge = Buffer.from(vector!.challenge, "hex")
+    expect(Buffer.concat(await signer.getPubkeys()).toString("hex")).toBe(fixture.pubkey)
+    await expect(signer.signChallenge(challenge)).resolves.toBeDefined()
+    read = { state: "invalidated", pubkey: fixture.pubkey }
+    expect(Buffer.concat(await signer.getPubkeys()).toString("hex")).toBe("ab".repeat(64))
+    // The passkey's signer, which has no app to ask here.
+    await expect(signer.signChallenge(challenge)).rejects.toMatchObject({ code: "tx.failed" })
+  })
+
+  it("asks the passkey in the same payment while the phone can't approve the phone key", async () => {
+    const [vector] = fixture.vectors
+    const passkey = {
+      pubkey: fixture.pubkey,
+      sign: () =>
+        Promise.resolve({
+          authenticatorData: vector!.authenticatorData,
+          clientDataJSON: vector!.clientDataJSON,
+          signature: vector!.signatures.lowS,
+        }),
+    }
+    const phone = {
+      ...host({ state: "ready", pubkey: "cd".repeat(64) }),
+      sign: () => Promise.reject(phoneKeyUnavailable()),
+    }
+    const heard: PaymentEvent[] = []
+    const signer = accountSigner([fixture.pubkey, "cd".repeat(64)], passkey, at(phone), (event) =>
+      heard.push(event),
+    )
+    const witness = await signer.createAuthWit(Fr.fromHexString(vector!.challenge))
+    expect(
+      Buffer.concat(witness.witness.slice(0, 64).map((f) => f.toBuffer().subarray(31))),
+    ).toEqual(Buffer.from(fixture.pubkey, "hex"))
+    expect(heard).toEqual([
+      { kind: "asked", phoneKey: true },
+      { kind: "asked" },
+      { kind: "signed" },
+    ])
+  })
+
+  it.each([
+    { name: "a closed prompt", sign: () => Promise.resolve(undefined) },
+    { name: "a failed check", sign: () => Promise.reject(new Error("the check failed")) },
+    {
+      name: "another invariant",
+      sign: () => Promise.reject(new WalletError("invariant", "the app read no phone key")),
+    },
+  ])("asks no passkey after $name on the phone key", async ({ sign }) => {
+    const passkey = { pubkey: fixture.pubkey, sign: vi.fn() }
+    const phone = { ...host({ state: "ready", pubkey: "cd".repeat(64) }), sign }
+    const signer = accountSigner([fixture.pubkey, "cd".repeat(64)], passkey, at(phone), () => {})
+    const challenge = Fr.fromHexString(fixture.vectors[0]!.challenge)
+    await expect(signer.createAuthWit(challenge)).rejects.toBeInstanceOf(Error)
+    expect(passkey.sign).not.toHaveBeenCalled()
+  })
+
+  it("reads no phone key for an account with one key", async () => {
+    const state = vi.fn(() =>
+      Promise.resolve<PhoneKeyState>({ state: "ready", pubkey: "cd".repeat(64) }),
+    )
+    const signer = accountSigner(
+      ["ab".repeat(64)],
+      PASSKEY,
+      at({ ...host({ state: "none" }), state }),
+      () => {},
+    )
+    expect(Buffer.concat(await signer.getPubkeys()).toString("hex")).toBe("ab".repeat(64))
+    expect(state).not.toHaveBeenCalled()
+  })
+
+  it("signs with each account's own key, from its slot, while two sit on the phone", async () => {
+    const [A, B] = ["a1".repeat(64), "b2".repeat(64)]
+    const keys: Record<string, PhoneKeyState> = {
+      [SLOT]: { state: "ready", pubkey: A },
+      [OTHER]: { state: "ready", pubkey: B },
+    }
+    const asked: string[] = []
+    const phone = {
+      ...host({ state: "none" }),
+      state: (slot: string) => Promise.resolve(keys[slot] ?? { state: "none" as const }),
+      sign: (slot: string) => (asked.push(slot), Promise.resolve(undefined)),
+    }
+    const first = accountSigner(["ab".repeat(64), A], PASSKEY, at(phone), () => {})
+    const second = accountSigner(["ab".repeat(64), B], PASSKEY, at(phone, OTHER), () => {})
+    expect(Buffer.concat(await first.getPubkeys()).toString("hex")).toBe(A)
+    expect(Buffer.concat(await second.getPubkeys()).toString("hex")).toBe(B)
+    const challenge = Fr.fromHexString(fixture.vectors[0]!.challenge)
+    await expect(first.createAuthWit(challenge)).rejects.toBeInstanceOf(Error)
+    await expect(second.createAuthWit(challenge)).rejects.toBeInstanceOf(Error)
+    expect(asked).toEqual([SLOT, OTHER])
+  })
+
+  it("signs with the key from before slots for the account that lists it", async () => {
+    const asked: string[] = []
+    const phone = {
+      ...host({ state: "none" }),
+      state: (slot: string) =>
+        Promise.resolve<PhoneKeyState>(
+          slot === "" ? { state: "ready", pubkey: "cd".repeat(64) } : { state: "none" },
+        ),
+      sign: (slot: string) => (asked.push(slot), Promise.resolve(undefined)),
+    }
+    const signer = accountSigner(["ab".repeat(64), "cd".repeat(64)], PASSKEY, at(phone), () => {})
+    expect(Buffer.concat(await signer.getPubkeys()).toString("hex")).toBe("cd".repeat(64))
+    await expect(
+      signer.createAuthWit(Fr.fromHexString(fixture.vectors[0]!.challenge)),
+    ).rejects.toBeInstanceOf(Error)
+    expect(asked).toEqual([""])
+  })
+
+  it("signs with the passkey on both accounts once a Face ID change stopped both keys", async () => {
+    const [A, B] = ["a1".repeat(64), "b2".repeat(64)]
+    const keys: Record<string, PhoneKeyState> = {
+      [SLOT]: { state: "invalidated", pubkey: A },
+      [OTHER]: { state: "invalidated", pubkey: B },
+    }
+    const phone = {
+      ...host({ state: "none" }),
+      state: (slot: string) => Promise.resolve(keys[slot] ?? { state: "none" as const }),
+    }
+    for (const [key, slot] of [
+      [A, SLOT],
+      [B, OTHER],
+    ] as const) {
+      const signer = accountSigner(["ab".repeat(64), key], PASSKEY, at(phone, slot), () => {})
+      expect(Buffer.concat(await signer.getPubkeys()).toString("hex")).toBe("ab".repeat(64))
+    }
+  })
+})
+
 describe("each account's phone key, in its own slot", () => {
   const first = new Fr(0x1234n)
   const second = new Fr(0x5678n)
@@ -238,6 +420,7 @@ describe("each account's phone key, in its own slot", () => {
   const phone = (slots: Record<string, PhoneKeyState>, unread = false): PhoneKeyHost => ({
     forget: () => Promise.resolve(),
     make: () => Promise.resolve(undefined),
+    sign: () => Promise.resolve(undefined),
     state: (slot) =>
       unread
         ? Promise.reject(new Error("no answer"))

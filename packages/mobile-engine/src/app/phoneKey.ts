@@ -2,11 +2,14 @@ import type { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { bestEffort } from "@obsidion/core/errors"
 import type { BackupKeyCreation } from "@obsidion/core/types"
 import { base64UrlToBytes, bytesToBase64Url, bytesToHex, hexToBytes } from "@obsidion/passkey-web"
+import { WebAuthnAlphaAuthProvider, type SignChallengeOptions } from "@obsidion/sdk"
 import { makeSignupBackup } from "@obsidion/wallet-features/flows/backupPasskey/signupBackupAdd"
-import type { PhoneKeyHost } from "../platform/host"
+import { isPhoneKeyUnavailable, type NativeSign, type PhoneKeyHost } from "../platform/host"
 import type { SecondKey } from "../platform/secondKey"
 import type { MadePhoneKey, PhoneKeyState } from "../protocol"
+import type { PaymentStage } from "./paymentStage"
 import type { MobilePage } from "./session"
+import { passkeySigner } from "./signer"
 
 /** The bytes a phone key signs over, as the app builds them in place of a passkey's. */
 export interface PhoneKeyAnswer {
@@ -149,4 +152,97 @@ export async function phoneKeysFor(
   const slots = [...(await Promise.all(msks.map(phoneKeySlot))), SLOTLESS]
   const reads = await Promise.all(slots.map((slot) => bestEffort("unknown", host.state(slot))))
   return reads.flatMap((read) => (read?.pubkey ? [read.pubkey] : []))
+}
+
+/** A key that signs for the account: its 64 bytes x‖y hex, and the app's signer for it. */
+export interface Signer {
+  pubkey: string
+  sign: NativeSign | undefined
+}
+
+/** An account's phone key on this phone: the app's phone keys, and the account's slot. */
+export interface AccountPhone {
+  host: PhoneKeyHost
+  slot: string
+}
+
+/**
+ * The account's phone key, while it can sign: not after Face ID or the fingerprints changed. A
+ * phone that can't say signs with the passkey.
+ */
+export async function readyPhoneKey(
+  phone: AccountPhone | undefined,
+  passkeys: readonly string[],
+): Promise<Signer | undefined> {
+  const key = phone && (await accountPhoneKey(phone.host, phone.slot, passkeys))
+  return phone && key?.state === "ready" && key.pubkey
+    ? { pubkey: key.pubkey, sign: (hash) => phone.host.sign(key.slot, hash) }
+    : undefined
+}
+
+/** What signs for the account of `passkeys`: the phone key when the account lists it, else `passkey`. */
+export function signerFor(
+  passkeys: readonly string[],
+  phone: Signer | undefined,
+  passkey: Signer,
+): Signer {
+  return phone && listed(passkeys, phone.pubkey) ? phone : passkey
+}
+
+/**
+ * The account's signer for `passkeys`, which picks its key at each use with `signerFor`. So once
+ * Face ID or the fingerprints change, the next payment asks the passkey, with the account still
+ * open. Only an account with two keys reads the phone's. A payment's auth witness that the phone
+ * can't approve now, such as in a lockout, goes to the passkey. A signature over a challenge stays
+ * with the key its caller read, so it fails then. The payment hears which key asks.
+ */
+export function accountSigner(
+  passkeys: readonly string[],
+  passkey: Signer,
+  phone: AccountPhone | undefined,
+  hear: PaymentStage["hear"],
+): WebAuthnAlphaAuthProvider {
+  const over = ({ pubkey, sign }: Signer, phoneKey = false) => {
+    const key = Buffer.from(pubkey, "hex")
+    const heard: PaymentStage["hear"] = phoneKey
+      ? (event) => hear(event.kind === "asked" ? { kind: "asked", phoneKey } : event)
+      : hear
+    return [
+      key.subarray(0, 32),
+      key.subarray(32),
+      passkeySigner(sign, key, heard),
+      passkeys,
+    ] as const
+  }
+  const own = new WebAuthnAlphaAuthProvider(...over(passkey))
+  // The account lists one phone key at most.
+  let phoneSide: WebAuthnAlphaAuthProvider | undefined
+  // A signature over a challenge goes with the key its caller read just before, as Oxide's does.
+  let read: WebAuthnAlphaAuthProvider | undefined
+  const picked = async () => {
+    const ready = passkeys.length > 1 ? await readyPhoneKey(phone, passkeys) : undefined
+    const signer = signerFor(passkeys, ready, passkey)
+    return signer === passkey
+      ? own
+      : (phoneSide ??= new WebAuthnAlphaAuthProvider(...over(signer, true)))
+  }
+  // A WebAuthn provider still, which front-core's Oxide signatures need.
+  return new (class extends WebAuthnAlphaAuthProvider {
+    override async getPubkeys() {
+      read = await picked()
+      return read.getPubkeys()
+    }
+    override async signChallenge(challenge: Buffer, opts?: SignChallengeOptions) {
+      return (read ?? (await picked())).signChallenge(challenge, opts)
+    }
+    override async createAuthWit(messageHash: Fr, opts?: SignChallengeOptions) {
+      const signer = await picked()
+      try {
+        return await signer.createAuthWit(messageHash, opts)
+      } catch (e) {
+        if (signer === own || !(e instanceof Error && isPhoneKeyUnavailable(e.cause))) throw e
+        return own.createAuthWit(messageHash, opts)
+      }
+    }
+  })(...over(passkey))
 }

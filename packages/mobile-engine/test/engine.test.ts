@@ -246,7 +246,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 47, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 48, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -1439,6 +1439,7 @@ describe("engine sign-up", () => {
       forget: () => Promise.resolve(),
       state: () => Promise.resolve({ state: "none" as const }),
       make: () => made.shift()?.() ?? Promise.resolve(MADE),
+      sign: () => Promise.resolve(undefined),
     })
     /** A sign-up whose wallet opens each second key it is given, and seals each phone key. */
     const signingUp = (made?: Parameters<typeof phoneKey>[0], sealed: unknown[] = []) => {

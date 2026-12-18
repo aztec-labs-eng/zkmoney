@@ -143,6 +143,8 @@ internal class EngineHost(activity: Activity) {
   val signer = PaymentSigner()
   /** Creates the passkey a sign-up asks for. */
   val creator = PasskeyCreator()
+  /** Makes the phone key a sign-up's choice asks for. */
+  val phoneKeys = PhoneKeyMaker()
   /** Tells the page about the app's lifecycle, and keeps its work running while the app is away. */
   private val lifecycle: AppLifecycle
 
@@ -320,6 +322,17 @@ internal class EngineHost(activity: Activity) {
       }
       kind == "read" && text != null -> respond(answer) {
         creator.read(text, { activity }, activity.applicationContext)
+      }
+      // The Keystore may sit in StrongBox, whose calls are slow for the main thread.
+      kind == "phoneKey" && text != null -> respond(answer) {
+        withContext(Dispatchers.IO) { PhoneKeyMaker.state(activity.applicationContext, text) }
+      }
+      kind == "makePhoneKey" && text != null -> respond(answer) {
+        phoneKeys.make(activity, activity.applicationContext, text)
+      }
+      kind == "forgetPhoneKey" -> respond(answer) { phoneKeys.forget(activity.applicationContext) }
+      kind == "signPhoneKey" && text != null -> respond(answer) {
+        signer.signPhoneKey(text, { activity }, activity.applicationContext)
       }
       kind == "storeKey" -> runCatching { storeKey.read() }
         .onSuccess { answer(it, null) }
