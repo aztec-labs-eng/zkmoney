@@ -123,6 +123,15 @@ export default {
   picker: {
     title: "Withdraw money",
   },
+  // Proposed copy, pending review.
+  /** The From picker: Wallet's balance, or an investing asset that leaves as ETH. */
+  source: {
+    menu: "Withdraw from",
+    wallet: "Wallet",
+    invest: "Investments",
+    /** Under an investing asset's amount: where it lands, the one place it can. */
+    locked: "{symbol} from Investments withdraws as {symbol} on Ethereum.",
+  },
   gas: {
     title: "Add ETH for network fees?",
     subtitle: "Optional · to {name} on Ethereum",

@@ -148,6 +148,17 @@ import {
 import type { WithdrawInputs } from "@obsidion/wallet-features/flows/withdraw/withdrawScreenFlow"
 import { RecipientCoinBalance } from "../RecipientCoinBalance/RecipientCoinBalance"
 import { SpeedCards } from "./SpeedCards/SpeedCards"
+import { InvestEthSteps } from "./InvestEthSteps/InvestEthSteps"
+import { useInvest } from "@obsidion/wallet-features/flows/invest/useInvest"
+import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
+import {
+  selectEthSources,
+  selectWithdrawSource,
+  withdrawSourceDestination,
+} from "@obsidion/wallet-features/flows/withdraw/withdrawSource"
+import { assetFigure } from "@obsidion/wallet-features/format"
+import { useInvestWithdraw } from "../../invest/useInvestWithdraw"
+import type { TransferAsset } from "../../parts/TransferWidget/TransferWidget"
 import copy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
 import brandCopy from "../../parts/brand/brand.copy"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
@@ -215,6 +226,12 @@ const RING_PHASE: Record<WithdrawView, RingPhase> = {
   done: "arrived",
   failed: "failed",
 }
+
+/** The From picker's row for Wallet's balance; an investing asset's row is its id. */
+const WALLET_SOURCE = "wallet"
+
+/** How deep each step of an investing asset's withdrawal sits past the amount. */
+const INVEST_DEPTH = { form: 0, review: 1, working: 2 } as const
 
 const same = (a?: string | null, b?: string | null) =>
   !!a && !!b && a.toLowerCase() === b.toLowerCase()
@@ -298,6 +315,9 @@ export function WithdrawFlow({
   const [opened, setOpened] = useState(0)
   const [query, setQuery] = useState<string>(start?.query ?? entry.recipient ?? "")
   const [typedName, setTypedName] = useState(start?.name ?? entry.name ?? "")
+  // The investing asset picked as From, and whether the From picker is open.
+  const [picked, setPicked] = useState<string>()
+  const [sourceOpen, setSourceOpen] = useState(false)
   // The address an ether.fi verdict named the empty field for; a cleared field stays cleared.
   const [namedFor, setNamedFor] = useState<Address | null>(null)
 
@@ -355,6 +375,17 @@ export function WithdrawFlow({
   const etherfiRead = etherfiCheck.kind
   const privacy = facts && ratePrivacy(facts, etherfiContact)
   const etherfiCash = !s.donation && (etherfiContact || isEtherfiCash(etherfiRead))
+  const invest = useInvest(session)
+  const payee = { donation: !!s.donation, etherfiCash }
+  const ethSources = selectEthSources(invest.lines, payee)
+  const source = selectWithdrawSource(invest.lines, picked, payee)
+  const investLine = source.kind === "invest" ? source.line : undefined
+  const locked = withdrawSourceDestination(source, l1ChainId)
+  const ethWithdrawal = useInvestWithdraw({
+    line: investLine,
+    address: investLine ? recipient ?? "" : "",
+    onClose,
+  })
   if (
     step === "address" &&
     etherfiCash &&
@@ -523,9 +554,10 @@ export function WithdrawFlow({
       : undefined
   const walletPill = walletId && <WalletPill wallet={walletId.name} address={walletId.address} />
 
+  const investShown = !!locked && step === "amount"
   const { showPicker, key, dir } = useFlowSteps({
-    key: step,
-    depth: s.history.length,
+    key: investShown ? `invest-${ethWithdrawal.phase}` : step,
+    depth: s.history.length + (investShown ? INVEST_DEPTH[ethWithdrawal.phase] : 0),
     picking: picking || walletPicking,
   })
   const back = () => {
@@ -999,6 +1031,82 @@ export function WithdrawFlow({
     )
   }
 
+  const sourceSymbol = (id: string) => assetSymbol(config.investCopy, id)
+  /** The From chip: Wallet's DAI or the picked asset, with the picker while an asset is held. */
+  const fromAsset = (): TransferAsset => {
+    const base: TransferAsset = investLine
+      ? {
+          icon: <CoinIcon token={{ icon: receiveAssetIcon("ETH") }} size={32} badge="brand" />,
+          symbol: sourceSymbol(investLine.asset.id),
+          detail: copy.source.invest,
+        }
+      : mainTransferAsset()
+    if (ethSources.length === 0 && !investLine) return base
+    const pick = (id: string) => {
+      setSourceOpen(false)
+      setPicked(id === WALLET_SOURCE ? undefined : id)
+    }
+    return {
+      ...base,
+      testId: "withdraw-source",
+      onPick: () => setSourceOpen((open) => !open),
+      onDismiss: () => setSourceOpen(false),
+      menu: sourceOpen
+        ? {
+            label: copy.source.menu,
+            selected: investLine?.asset.id ?? WALLET_SOURCE,
+            onPick: pick,
+            focusSearch: false,
+            items: [
+              {
+                id: WALLET_SOURCE,
+                icon: (
+                  <CoinIcon token={{ icon: receiveAssetIcon("DAI") }} size={32} badge="brand" />
+                ),
+                title: copy.source.wallet,
+                detail: coinFigure(
+                  floorAtomic(v.balanceAtomic, DEFAULT_DECIMALS, displayDecimals("DAI")),
+                  DEFAULT_DECIMALS,
+                  "DAI",
+                ),
+                testId: "withdraw-source-wallet",
+              },
+              ...ethSources.map((line) => {
+                const symbol = sourceSymbol(line.asset.id)
+                return {
+                  id: line.asset.id,
+                  icon: (
+                    <CoinIcon token={{ icon: receiveAssetIcon("ETH") }} size={32} badge="brand" />
+                  ),
+                  title: copy.source.invest,
+                  tag: symbol,
+                  detail: assetFigure(line.units ?? 0n, line.asset.decimals, symbol),
+                  testId: `withdraw-source-${line.asset.id}`,
+                }
+              }),
+            ],
+          }
+        : undefined,
+    }
+  }
+
+  const investStep = (destination: NonNullable<typeof locked>) => {
+    const network = networks.find((n) => n.chainId === destination.chainId) ?? networks[0]!
+    return (
+      <InvestEthSteps
+        withdrawal={ethWithdrawal}
+        from={fromAsset()}
+        to={{ who, name: name ?? short4, address: recipient ?? "" }}
+        pill={walletId}
+        network={network}
+        onPickWho={walletId ? openWalletPicker : undefined}
+        onBack={s.history.length > 1 ? back : undefined}
+        onClose={flow.close}
+        className={styles.amountStep}
+      />
+    )
+  }
+
   const amountStep = () =>
     card(
       copy.title,
@@ -1029,7 +1137,7 @@ export function WithdrawFlow({
             loading: !wallet.readThisSession,
           },
           max: { disabled: !v.canMax, onClick: flow.max },
-          asset: mainTransferAsset(),
+          asset: fromAsset(),
         }}
         receive={{
           who,
@@ -1512,6 +1620,7 @@ export function WithdrawFlow({
     if (step === "status") return statusStep()
     if (step === "review") return reviewStep()
     if (step === "gas") return gasStepView()
+    if (investShown && locked) return investStep(locked)
     if (step === "amount") return amountStep()
     if (step === "etherfi") return etherfiStep()
     return addressStep()

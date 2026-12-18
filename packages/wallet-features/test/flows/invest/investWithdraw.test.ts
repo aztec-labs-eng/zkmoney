@@ -5,6 +5,7 @@ import {
   investWithdrawMax,
   investWithdrawTransition,
   selectInvestWithdrawProblem,
+  selectInvestWithdrawRequest,
   type InvestWithdrawQuote,
   type InvestWithdrawState,
 } from "../../../src/flows/invest/investWithdraw"
@@ -26,6 +27,29 @@ describe("investWithdrawMax", () => {
     ["nothing until the units are read", undefined, undefined],
   ])("takes %s", (_name, units, max) => {
     expect(investWithdrawMax(units, CAP)).toBe(max)
+  })
+})
+
+describe("selectInvestWithdrawRequest", () => {
+  const TO = "0x7777777777777777777777777777777777777777"
+  const request = (
+    amount: bigint | undefined,
+    units: bigint | undefined,
+    recipient: string | null,
+  ) => selectInvestWithdrawRequest({ asset: "eth", amount, units, cap: CAP, recipient })
+
+  it.each([
+    ["an amount within the balance and the limit", request(E18, 2n * E18, TO), E18],
+    ["the whole balance", request(2n * E18, 2n * E18, TO), 2n * E18],
+    ["the limit, of a larger balance", request(CAP, 5n * E18, TO), CAP],
+    ["nothing typed", request(undefined, E18, TO), undefined],
+    ["zero", request(0n, E18, TO), undefined],
+    ["more than the balance", request(2n * E18, E18, TO), undefined],
+    ["a balance not read yet", request(E18, undefined, TO), undefined],
+    ["more than one withdrawal takes", request(CAP + 1n, 5n * E18, TO), undefined],
+    ["an address screening has not cleared", request(E18, 2n * E18, null), undefined],
+  ])("prices %s", (_name, read, amount) => {
+    expect(read).toEqual(amount === undefined ? undefined : { asset: "eth", amount, recipient: TO })
   })
 })
 

@@ -30,6 +30,24 @@ export interface InvestWithdrawRequest {
 export const investWithdrawMax = (units: bigint | undefined, cap: bigint): bigint | undefined =>
   units === undefined ? undefined : units > cap ? cap : units
 
+/**
+ * The withdrawal to price: `amount` of `asset` when it is more than nothing, within the units held
+ * and the limit per withdrawal, to a recipient that screening cleared. Undefined until all hold.
+ */
+export function selectInvestWithdrawRequest(input: {
+  asset: string
+  amount: bigint | undefined
+  units: bigint | undefined
+  cap: bigint
+  /** Null until the address is valid and screening cleared it. */
+  recipient: string | null
+}): InvestWithdrawRequest | undefined {
+  const { asset, amount, units, cap, recipient } = input
+  if (!recipient || amount === undefined || amount <= 0n) return undefined
+  if (amount > (units ?? 0n) || amount > cap) return undefined
+  return { asset, amount, recipient }
+}
+
 /** Why a withdrawal cannot go as typed. `fee`: the fees left nothing of the amount. */
 export type InvestWithdrawProblem =
   | { kind: "overspent" }

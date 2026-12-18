@@ -1,0 +1,97 @@
+{
+  "scenario": "fresh",
+  "fixtureTime": "2026-12-15T16:36:00.000Z",
+  "bootstrap": "/?demo=fresh&flowFixture=success&investFixture=held",
+  "path": "/withdraw?demo=fresh&flowFixture=success&investFixture=held",
+  "ready": {
+    "testId": "withdraw-bridge-out"
+  },
+  "finalScreenshot": false,
+  "steps": [
+    {
+      "action": "click",
+      "testId": "withdraw-bridge-out"
+    },
+    {
+      "action": "waitFor",
+      "testId": "withdraw-address"
+    },
+    {
+      "action": "fill",
+      "testId": "withdraw-address",
+      "value": "0x7777777777777777777777777777777777777777"
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=\"withdraw-address-continue\"]:enabled"
+    },
+    {
+      "action": "click",
+      "testId": "withdraw-address-continue"
+    },
+    {
+      "action": "waitFor",
+      "testId": "withdraw-source"
+    },
+    {
+      "action": "click",
+      "testId": "withdraw-source"
+    },
+    {
+      "action": "waitFor",
+      "testId": "withdraw-source-eth"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "from-picker.png",
+      "state": "The amount step's From picker: Wallet and ETH from Investments with the amount held"
+    },
+    {
+      "action": "click",
+      "testId": "withdraw-source-eth"
+    },
+    {
+      "action": "waitFor",
+      "testId": "withdraw-eth-locked"
+    },
+    {
+      "action": "fill",
+      "testId": "withdraw-amount",
+      "value": "0.25"
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=\"withdraw-amount-continue\"]:enabled"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "amount-eth.png",
+      "state": "The amount step with ETH as From: the fee in ETH and To locked to ETH on Ethereum"
+    },
+    {
+      "action": "click",
+      "testId": "withdraw-amount-continue"
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=\"withdraw-confirm\"]:enabled"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "review-eth.png",
+      "state": "The review of an ETH withdrawal from Investments"
+    }
+  ]
+}
