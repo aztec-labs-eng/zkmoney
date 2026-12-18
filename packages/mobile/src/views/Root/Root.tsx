@@ -2,10 +2,11 @@ import type {
   ActivityItem,
   DepositToken,
   EngineFailure,
+  EngineProtection,
   PasskeyAssertion,
 } from "@obsidion/mobile-engine/protocol"
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react"
-import { BackHandler } from "react-native"
+import { AppState, BackHandler } from "react-native"
 import { Sheet, usePageSlide } from "@obsidion/mobile-ds"
 import { useTick } from "../../hooks/useTick"
 import type { Appearance } from "../../logic/appearance/appearance"
@@ -24,6 +25,7 @@ import {
 } from "../../logic/engineClient/engineClient"
 import { routeNote, signInRoute } from "../../logic/passkey/passkey"
 import { listedItem, paymentRow, type EnginePayment } from "../../logic/payment/payment"
+import { followProtection } from "../../logic/protection/protectionReads"
 import type { ShowingWork } from "../../logic/payment/showingWork"
 import type { ActivityFilter } from "../../logic/activity/activity"
 import { funded, noMoneyYet, signedUpAccount, testNetworkName } from "../../logic/receive/receive"
@@ -99,6 +101,7 @@ import { L1WalletScreen } from "../L1WalletScreen/L1WalletScreen"
 import { WithdrawScreen } from "../WithdrawScreen/WithdrawScreen"
 import { NotificationsScreen } from "../NotificationsScreen/NotificationsScreen"
 import { SettingsScreen, type CheckPace } from "../SettingsScreen/SettingsScreen"
+import { AccountProtectionScreen } from "../AccountProtectionScreen/AccountProtectionScreen"
 import { SetupCard, TagReadyCard } from "../SetupCard/SetupCard"
 import { SavingsMoveSheet } from "../SavingsMoveSheet/SavingsMoveSheet"
 import { SavingsScreen, savingsHead } from "../SavingsScreen/SavingsScreen"
@@ -145,6 +148,13 @@ interface Props {
 
 /** How long the chat with someone who just got a request says so. */
 const ASKED_SHOWN_MS = 4_000
+
+/**
+ * How long Settings waits to read the account's keys again after a read failed, doubled for each
+ * try, and how many times it tries again.
+ */
+const PROTECTION_RETRY_MS = 3_000
+const PROTECTION_RETRIES = 4
 
 /** The page over a tab's page: a contact's, or a saved wallet's by its address. */
 type Over = { kind: "person"; person: Person } | { kind: "l1Wallet"; address: string }
@@ -637,6 +647,22 @@ export function Root({
   // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
   // iOS ended.
   const account = screen.name === "home" ? screen.account : paying?.account
+  // With the multi-passkey flow, Settings and Account protection read the account's keys each time
+  // one opens and each time the app comes back from the background, so a phone key that stopped
+  // shows. A failed read runs again a few times, as while the page reopens the account iOS ended.
+  const [protection, setProtection] = useState<{ address: string; keys: EngineProtection }>()
+  const address = account?.address
+  const readsKeys = multiPasskey && (tab === "settings" || tab === "protection")
+  useEffect(() => {
+    if (!readsKeys || !address) return
+    return followProtection(
+      () => engine.request("accountProtection", null),
+      AppState,
+      (keys) => setProtection({ address, keys }),
+      { retryMs: PROTECTION_RETRY_MS, retries: PROTECTION_RETRIES },
+    )
+  }, [engine, readsKeys, address, tab])
+  const keys = protection && protection.address === address ? protection.keys : undefined
   // Above the tabs, so a slide of the page dots that switches the tab carries on in the new one.
   const slide = usePageSlide(BAR_TABS.indexOf(bar))
   /** Opens a request's sheet. Opening one that Notifications lists counts as seeing it there. */
@@ -1337,12 +1363,21 @@ export function Root({
                   unlockOn={state?.prefs?.biometricUnlock !== false}
                   onUnlock={onUnlock}
                   multiPasskey={multiPasskey}
+                  protection={keys}
+                  onProtection={() => open("protection")}
                   showingWork={showingWork}
                   checkPace={checkPace}
                   network={state?.network}
                   app={app}
                   pageBuild={state?.build}
                   onBack={() => open(bar)}
+                />
+              )}
+              {holds === "protection" && account && (
+                <AccountProtectionScreen
+                  protection={keys}
+                  method={method?.kind ?? "biometrics"}
+                  onBack={() => open("settings")}
                 />
               )}
               {holds === "contacts" && account && (
