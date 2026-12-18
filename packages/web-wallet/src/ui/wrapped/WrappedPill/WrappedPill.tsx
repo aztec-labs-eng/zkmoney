@@ -1,13 +1,18 @@
+import { useStore } from "@obsidion/front-core/react"
 import { Icon, TextLink } from "@obsidion/web-ds"
 import { useState } from "react"
 import type { WrappedCampaign } from "@obsidion/wallet-features/wrapped/wrapped"
 import copy from "@obsidion/wallet-features/wrapped/wrapped.copy"
+import { useAnalytics } from "../../../lib/analytics"
+import { useSession } from "../../../session/session"
+import { Opened } from "../../parts/useScreenFlow"
 import styles from "./WrappedPill.module.css"
 
 /**
  * The 2026 Wrapped pill on Accounts (Paper Pi5, iL93 and iLE9): the video's 2026 strip, the title,
  * Watch video and Dismiss. A press anywhere but Dismiss opens the player. Short of room, Watch video
- * keeps only its Play glyph. `shimmer` sweeps one light across it as it appears.
+ * keeps only its Play glyph. `shimmer` sweeps one light across it as it appears. It reports its
+ * first showing in a page load once usage data is shared, so a yes given while it shows still counts.
  */
 export function WrappedPill({
   campaign,
@@ -24,6 +29,9 @@ export function WrappedPill({
   onWatch: () => void
   onDismiss: () => void
 }) {
+  const analytics = useAnalytics()
+  const { device } = useSession()
+  const consented = useStore(device, (s) => s.analyticsConsent)
   const [posterFailed, setPosterFailed] = useState(false)
   return (
     <div
@@ -35,6 +43,13 @@ export function WrappedPill({
       }}
       data-testid="wrapped-pill"
     >
+      {consented && (
+        <Opened
+          fire={() =>
+            analytics.firstInPage("wrapped_shown") && analytics.fireEvent("wrapped_shown")
+          }
+        />
+      )}
       {posterFailed ? (
         <span className={`${styles.poster} ${styles.fallback}`}>
           <Icon name="play-fill" size={14} />

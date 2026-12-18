@@ -72,9 +72,24 @@ When it fires. Once, from the device that made the move, in the session that see
 
 What it carries. It rides the usage stream, so only a consenting device sends it. Its `direction` is `in` or `out`, and its `vault` is `sky` for Sky's savings, whatever its feature id in the deployment, or the vault's holding id, such as `steakhouse-usdc`. It carries no amount: the chain already gives the counts and the volume. A holding id the API's `FORWARDED_PROPS` does not list reaches PostHog without its `vault`.
 
+## 2026 Wrapped
+
+The 2026 Wrapped pill on Accounts and the video it opens (`packages/web-wallet/src/ui/wrapped`) send six events. The pill shows only once the video is hosted, so nothing arrives before then. The [2026 Wrapped dashboard](#12-2026-wrapped) reads them.
+
+| Event | Props | Fires |
+| --- | --- | --- |
+| `wrapped_shown` | none | The pill's first showing in a page load |
+| `wrapped_opened` | none | Watch video, or a press anywhere on the pill but Dismiss |
+| `wrapped_watched` | `depth`: `25`, `50`, `75` or `100` | The first time playback passes each percent of the video in one opening of the player, and every depth not yet sent at its end. Never while the player rests on its 2026 frame, and not again on Watch again |
+| `wrapped_shared` | none | Share on X |
+| `wrapped_dismissed` | none | Dismiss on the pill |
+| `wrapped_failed` | `attempt`: `1` or `2+` | A failed video load: `1` for the opening's first load, `2+` for a load after Try again |
+
+What they carry. They ride the usage stream, so only a consenting device sends them, with `viewport` (`lg` is the desktop top bar's pill, `sm` the phone's row) and the API's geography. They carry no URL: Share on X counts the tap, never the post or its link. Closing the player sends nothing.
+
 ## Dashboards
 
-Seventeen dashboards: one per funnel, the signup funnel and its conversion view, acquisition, cross-flow activation, Investments, passkey results, backup passkeys, wallet geography, the v5 to v6 upgrade, the marketing site, and the docs site, plus the Health panels. Panels are Trends/Funnel insights over the named events unless a HogQL note says otherwise.
+Eighteen dashboards: one per funnel, the signup funnel and its conversion view, acquisition, cross-flow activation, Investments, passkey results, backup passkeys, wallet geography, the v5 to v6 upgrade, the marketing site, the docs site, and the 2026 Wrapped video, plus the Health panels. Panels are Trends/Funnel insights over the named events unless a HogQL note says otherwise.
 
 ### 1. Onboarding
 
@@ -685,6 +700,17 @@ GROUP BY 1 HAVING count(*) >= 5 ORDER BY searches DESC;
 | Docs searches by result | Trends, breakdown `found` | `docs_searched` |
 | Docs searches by page | Trends, breakdown `doc` | `docs_searched` |
 | Docs pages opened from search | Trends, `from_search = true`, breakdown `doc` | `docs_page_viewed` |
+
+### 12. 2026 Wrapped
+
+Consenting devices only. The events are in [2026 Wrapped](#2026-wrapped).
+
+| Panel | Insight | Events |
+| --- | --- | --- |
+| Wrapped funnel | Funnel within 14 days: pill shown, opened, watched to the end (`depth = 100`), shared on X | `wrapped_shown` → `wrapped_opened` → `wrapped_watched` → `wrapped_shared` |
+| Wrapped by day | Trends, unique devices a day for each of the six events | all six |
+| How far people watch | Trends, breakdown `depth` | `wrapped_watched` |
+| Video load failures | Trends, breakdown `attempt` | `wrapped_failed` |
 
 ### Health (pinned to every dashboard)
 
