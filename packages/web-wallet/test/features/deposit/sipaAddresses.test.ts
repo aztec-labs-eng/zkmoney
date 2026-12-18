@@ -10,6 +10,7 @@ import {
   memoryBackend,
   memoryStore,
   openDatabase,
+  type Page,
   type SipaBroadcast,
   type SipaDeposit,
 } from "@obsidion/front-core"
@@ -18,6 +19,7 @@ import {
   sipaPoolDeployment,
 } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { defaultConfig, testPage } from "../../support/page"
+import { oneRowTableRead, POOL_TOKEN } from "../../support/sipaPoolTable"
 
 const NODE_DOWN = new Error("node down")
 
@@ -49,7 +51,14 @@ const record = (address: string, broadcast: SipaBroadcast): SipaDeposit => ({
 })
 
 const pooled = (address: string, state: SipaBroadcast["state"]) =>
-  record(address, { kind: "pool", source: { type: "slot" }, state, createdAt: 1, failures: 0 })
+  record(address, {
+    kind: "pool",
+    source: { type: "slot" },
+    state,
+    createdAt: 1,
+    failures: 0,
+    tokens: [POOL_TOKEN],
+  })
 
 const shown = (address: string) =>
   record(address, {
@@ -60,6 +69,12 @@ const shown = (address: string) =>
     shownAt: 1,
     failures: 0,
   })
+
+/** `page` whose chain answers a one-row forwarding table. */
+const withTable = (page: Page, tuple: OxideEnvTuple): Page => ({
+  ...page,
+  chain: { ...page.chain, sipaDeploymentTable: oneRowTableRead(tuple) },
+})
 
 /** The account's addresses over `records`; the first L2 read of a derivation fails. */
 async function addressesOver(records: SipaDeposit[], tuple: OxideEnvTuple = TUPLE) {
@@ -82,7 +97,7 @@ async function addressesOver(records: SipaDeposit[], tuple: OxideEnvTuple = TUPL
   })
   const wake = vi.fn(async () => {})
   const addresses = createSipaAddresses({
-    page: testPage(undefined, defaultConfig, { tuple }),
+    page: withTable(testPage(undefined, defaultConfig, { tuple }), tuple),
     store,
     wallet: fixed("wallet", { node: { getBlock }, networkId: "0xnet" } as never),
     keys: fixed("keys", { recipient: { toString: () => ACCOUNT } } as never),

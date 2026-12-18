@@ -4,10 +4,11 @@
  * SIPA's funding — the deposit rail, the registration tick, the manual sweep — asks here and gets
  * the same answer.
  */
-import { zeroAddress, type Address, type Hash, type PublicClient } from "viem"
+import { getAddress, zeroAddress, type Address, type Hash, type PublicClient } from "viem"
 import { SIPA_SWAP_MAX_SLIPPAGE_BPS } from "@obsidion/core/constants"
 import { NATIVE_ETH as ROUTE_ETH } from "@obsidion/l1-contracts/deposit_tokens.js"
 import {
+  isNativeEth,
   readSipaFundingStatus,
   type SipaFundingStatus,
   type SipaFundingTransfer,
@@ -23,23 +24,33 @@ export interface SipaFundingToken {
 }
 
 /**
- * ETH sent to a SIPA. No sweep moves it, so `recoverETH` is its only exit; the zero address is the
- * contract's own name for it (`Recovered(address(0), …)`).
+ * ETH sent to a SIPA, by the zero address: the contract's name for it in `recoverETH`
+ * (`Recovered(address(0), …)`). A mainnet SIPA also sweeps it, wrapped into WETH, when the sweep
+ * names it by the route's marker ({@link sweepTokenOf}); elsewhere `recoverETH` is its only exit.
  */
 export const NATIVE_ETH: SipaFundingToken = { address: zeroAddress, symbol: "ETH", decimals: 18 }
 
 /** The marker a deposit route names ETH by, which a mainnet SIPA swaps to WETH. */
-const ETH_ROUTE_MARKER = ROUTE_ETH.toString().toLowerCase()
+const ETH_ROUTE_MARKER = getAddress(ROUTE_ETH.toString())
 
-export const isNativeEth = (address: string | undefined): boolean => {
-  const lower = address?.toLowerCase()
-  return lower === zeroAddress || lower === ETH_ROUTE_MARKER
+export { isNativeEth }
+
+/** The token a sweep names for `token`: the route's marker for ETH, which the SIPA wraps, else `token`. */
+export const sweepTokenOf = (token: Address): Address =>
+  isNativeEth(token) ? ETH_ROUTE_MARKER : token
+
+/** What `balances` hold of `token`; the balance reader keeps ETH under the zero address. */
+function heldOf(balances: ReadonlyMap<string, bigint> | undefined, token: Address) {
+  const held = balances?.get(token.toLowerCase())
+  return held === undefined && isNativeEth(token) ? balances?.get(zeroAddress) : held
 }
 
 /** A SIPA's funding in the token that carries it. */
 export interface SipaFunding {
   token: SipaFundingToken
   status: SipaFundingStatus
+  /** Every token whose balance a sweep would move now; none when the sweep is undecided. */
+  sweepableTokens: Address[]
 }
 
 const sameToken = (a: SipaFundingToken, b: SipaFundingToken) =>
@@ -76,7 +87,7 @@ export interface SipaFundingRoute {
 }
 
 /** A balance in its row's units, comparable across rows of different decimals. */
-const comparable = (funding: SipaFunding & { settlesIn: SipaFundingToken }) =>
+const comparable = (funding: Pick<SipaFunding, "status"> & { settlesIn: SipaFundingToken }) =>
   funding.status.scaledBalance * 10n ** BigInt(Math.max(36 - funding.settlesIn.decimals, 0))
 
 /**
@@ -116,7 +127,7 @@ export async function readSipaFunding(
       fee: route.fee,
       txAmountCap: route.txAmountCap,
       balanceScale: 10n ** BigInt(shift),
-      balance: params.balances?.get(route.token.address.toLowerCase()),
+      balance: heldOf(params.balances, route.token.address),
     })
     const refused =
       status.sweepable && params.accepted && !params.accepted(status.scaledBalance, route.token)
@@ -133,7 +144,13 @@ export async function readSipaFunding(
   if (!sweepable && failed) throw failed.reason
   const best =
     sweepable ?? answers.reduce((best, next) => (comparable(next) > comparable(best) ? next : best))
-  return { token: best.token, status: best.status }
+  return {
+    token: best.token,
+    status: best.status,
+    sweepableTokens: decided
+      ? answers.filter((answer) => answer.status.sweepable).map((answer) => answer.token.address)
+      : [],
+  }
 }
 
 /**

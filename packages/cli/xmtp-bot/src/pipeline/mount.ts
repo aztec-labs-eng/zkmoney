@@ -228,7 +228,7 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
     payerApprovals: payerApprovals({
       requests,
       rows: derived([bot.paying], (rows) => rows.records),
-      approve: (address) => contacts.approveAutoAdded(address),
+      approve: (address) => contacts.approveContact(address),
     }),
     resolveTag,
   }

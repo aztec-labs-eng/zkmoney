@@ -2,8 +2,8 @@ import type { EngineFailure, Payment } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { Share, StyleSheet, View } from "react-native"
 import {
-  Announced,
   Button,
+  Callout,
   Field,
   QrCard,
   ScreenHeader,
@@ -23,13 +23,11 @@ import {
   type TagCheck,
 } from "../../logic/pay/pay"
 import { linkCopied, paidRequest, requestLinkCode } from "../../logic/receive/receive"
-import { Debug } from "../FailureMessage/FailureMessage"
+import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { FullScreenCode } from "../FullScreenCode/FullScreenCode"
 import { LinkReadyLine } from "../LinkReadyLine/LinkReadyLine"
 import { RequestReceived } from "../RequestReceived/RequestReceived"
-import { ReportAction } from "../ReportAction/ReportAction"
 import { ShareTag } from "../ShareTag/ShareTag"
-import { debugText } from "../../logic/failure/failure"
 import { copy } from "./RequestScreen.copy"
 
 /** The first link is made at once, and again once the user stops typing. It sends nothing. */
@@ -139,24 +137,24 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
         <RequestReceived paid={paid} onBack={onBack} onNewLink={newLink} />
       ) : (
         <>
-          <QrCard
-            value={code.qrUrl}
-            busy={(!current && !failure) || publishing}
-            failed={!!failure}
-            label={copy.code}
-            title={failure ? copy.notReady : copy.scan}
-            lead={failure ? copy.notReadyLine : engine.demo ? copy.demo.payFrom : copy.payFrom}
-            // Kept while a new link mints, so the card holds its height.
-            action={
-              link && !failure && <FullScreenCode value={current && code.qrUrl} label={copy.code} />
-            }
-            footer={<ShareTag tag={account.tag ?? ""} />}
-          />
-          {failure && (
-            <>
-              <Debug text={debugText(failure)} />
-              <ReportAction failure={failure} title={copy.notReady} reports={engine.reports} />
-            </>
+          {failure ? (
+            <FailureMessage
+              failure={failure}
+              reports={engine.reports}
+              words={copy.notCreated}
+              onRetry={again}
+            />
+          ) : (
+            <QrCard
+              value={code.qrUrl}
+              busy={!current || publishing}
+              label={copy.code}
+              title={copy.scan}
+              lead={engine.demo ? copy.demo.payFrom : copy.payFrom}
+              // Kept while a new link mints, so the card holds its height.
+              action={link && <FullScreenCode value={current && code.qrUrl} label={copy.code} />}
+              footer={<ShareTag tag={account.tag ?? ""} />}
+            />
           )}
           <Field
             label={copy.amount}
@@ -181,9 +179,7 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
           />
           <View style={styles.foot}>
             {notPublished ? (
-              <Announced variant="caption" tone="bad" align="center">
-                {copy.notPublished}
-              </Announced>
+              <Callout tone="bad" {...copy.notPublished} announce />
             ) : (
               isCopied && <LinkReadyLine amount={asksAmount ? shownAmount(amount) : undefined} />
             )}
@@ -198,16 +194,12 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
                 />
               </View>
               <View style={styles.half}>
-                {failure ? (
-                  <Button title={copy.tryAgain} onPress={again} />
-                ) : (
-                  <Button
-                    icon={isCopied ? "check" : "copy"}
-                    title={isCopied ? copy.copied : copy.copy}
-                    isDisabled={!current}
-                    onPress={() => void onCopy()}
-                  />
-                )}
+                <Button
+                  icon={isCopied ? "check" : "copy"}
+                  title={isCopied ? copy.copied : copy.copy}
+                  isDisabled={!current}
+                  onPress={() => void onCopy()}
+                />
               </View>
             </View>
           </View>

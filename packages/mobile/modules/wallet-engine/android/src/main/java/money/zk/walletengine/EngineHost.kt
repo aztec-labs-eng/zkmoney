@@ -473,7 +473,8 @@ internal class EngineHost(activity: Activity) {
     attach(activity)
   }
 
-  private fun notLoaded() = EngineException("WalletEngineReply", "the wallet page has not loaded")
+  private fun notLoaded() =
+    EngineException("WalletEnginePageNotLoaded", "the wallet page has not loaded")
 
   /** What the page ran may go on in the page that loads next, which restores a payment. */
   private fun lost() =

@@ -442,6 +442,7 @@ export const errorCatalog = {
   "recovery.passkeyNotInstalled": { ...failure, words: copy["recovery.passkeyNotInstalled"] },
   "recovery.deployUnknown": { ...failure, words: copy["recovery.deployUnknown"] },
   "recovery.depositEmpty": { ...failure, words: copy["recovery.depositEmpty"] },
+  "recovery.rejected": { ...failure, words: copy["recovery.rejected"] },
   "recovery.depositUnread": failure,
   "recovery.signedOut": { ...failure, words: copy["recovery.signedOut"] },
   "recovery.recordUnread": failure,

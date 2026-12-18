@@ -20,11 +20,14 @@ export interface ITagForwardResolver {
 /**
  * Contact-display lookup by L2 address. Implementations wrap the contact book. Returns
  * `null` when no contact whose tag the Registry vouched for holds the address; if `registerL2` is
- * supplied, a verified first-time sender is best-effort auto-added for display attribution.
+ * supplied, a verified transfer counterparty is best-effort added (approved when `approve` is set,
+ * e.g. an outgoing send, else `autoAdded`). If `approveL2` is supplied, an existing `autoAdded`
+ * contact is best-effort approved by address.
  */
 export type ContactsByL2 = {
-  findByL2Address(addr: string): Promise<{ tag: string } | null>
-  registerL2?(args: { tag: string; l2Address: string }): Promise<void>
+  findByL2Address(addr: string): Promise<{ tag: string; autoAdded?: boolean } | null>
+  registerL2?(args: { tag: string; l2Address: string; approve?: boolean }): Promise<void>
+  approveL2?(l2Address: string): Promise<void>
 }
 
 /** The activity reads and writes the ingest needs; its writes join the scan's transaction. */
