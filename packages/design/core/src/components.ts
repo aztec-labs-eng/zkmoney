@@ -125,6 +125,7 @@ export const components = {
   ScreenHeader: { native: "ScreenHeader" },
   ScreenNavBar: { web: "ScreenNavBar" },
   SearchBar: { native: "SearchBar" },
+  SearchDock: { native: "SearchDock" },
   SearchField: { native: "SearchField" },
   SearchOverlay: { native: "SearchOverlay" },
   SearchResultRow: { web: "SearchResultRow" },

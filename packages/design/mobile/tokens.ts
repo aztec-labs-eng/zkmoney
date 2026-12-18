@@ -40,6 +40,8 @@ function palette(theme: Theme) {
       menuRim: control,
       /** A card's, a row's, a field's and a round button's fill, and the tab bar's on Android and iOS 18. */
       tile,
+      /** What the search dock floats over the page: its buttons, its field, its menu's tabs and its card. */
+      float: design["surface-dock"],
       /** A secondary button's, a chip's and an initial disc's fill, and a menu item that is on. */
       control,
       /** A danger button's fill: the bad tone, faint. */
@@ -86,6 +88,8 @@ function palette(theme: Theme) {
     gradient: {
       /** The main action and an option's mark. */
       brand: design["gradient-action"],
+      /** The page fading into its color under the search dock. */
+      dockFade: design["gradient-dock-fade"],
     },
     /** The badge on an activity row's disc while its funds are on their way or failed: its fill and its glyph. */
     tone: {
@@ -101,6 +105,8 @@ function palette(theme: Theme) {
     shadow: {
       /** The lift of what floats over the page, such as the menu. */
       float: design["shadow-float"],
+      /** The lift of the search dock's buttons, field, tabs and card. */
+      dock: design["shadow-dock"],
     },
   } as const
 }
@@ -146,6 +152,10 @@ export const opacity = {
   idle: 0.8,
   /** A figure under a GlyphShimmer, where its light is not: the web's `--glyph-shimmer-base`. */
   shimmerBase: 0.55,
+  /** The page's color over the page while the search dock's menu or search is open. */
+  dockScrim: 0.85,
+  /** A disc of white on the action fill, such as the open tab's in the search dock's menu. */
+  onBrandDisc: 0.2,
 } as const
 
 export const size = {
@@ -246,6 +256,10 @@ export const size = {
   rowButton: 32,
   /** A dot that marks something new. */
   dot: 6,
+  /** The search dock's grid button and field. */
+  dock: 56,
+  /** A tab in the search dock's menu. */
+  dockTab: 52,
   /** The arms of the corners a scanned code lines up in. */
   viewfinderCorner: 32,
 } as const
@@ -313,6 +327,8 @@ export const motion = {
 export const easing = {
   /** A Shimmer's light crossing: CSS's `ease-in-out`, as the web's crosses. */
   shimmer: [0.42, 0, 0.58, 1],
+  /** iOS's keyboard sliding up or down, which what rides on it follows. */
+  keyboard: [0.17, 0.59, 0.4, 0.77],
 } as const
 
 /** Sen, as four static instances of the web wallet's variable font. */

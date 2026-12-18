@@ -35,7 +35,7 @@ export const VARIANTS = {
       ios: "https://beta.itunes.apple.com/v1/app/6836748899",
       android: "https://play.google.com/store/apps/details?id=money.zk.mobile.staging",
     },
-    features: { multiPasskey: true },
+    features: { multiPasskey: true, searchDock: true },
   },
   production: {
     icons: {
@@ -56,8 +56,9 @@ export const VARIANTS = {
       ios: "https://apps.apple.com/app/id6838345195",
       android: "https://play.google.com/store/apps/details?id=money.zk.mobile",
     },
-    // Off in production until the multi-passkey flow ships there (Théo, 2026-12-16).
-    features: { multiPasskey: false },
+    // Off in production until the multi-passkey flow (Théo, 2026-12-16) and the search dock ship
+    // there.
+    features: { multiPasskey: false, searchDock: false },
   },
 }
 
