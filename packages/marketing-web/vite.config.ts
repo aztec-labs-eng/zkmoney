@@ -31,6 +31,7 @@ export default defineConfig({
   // The donation card X frames (/xcard/donate/), the past-user offer (/welcome-back/) and the
   // general waitlist (/waitlist/) are their own pages beside the site. The campaign page source
   // stays in the repository, but it is not in the launch build.
+  // The distribution serves /not-found.html for any missing path.
   build: {
     rollupOptions: {
       input: {
@@ -38,6 +39,7 @@ export default defineConfig({
         xcard: join(__dirname, "xcard/donate/index.html"),
         pastUsers: join(__dirname, "welcome-back/index.html"),
         waitlist: join(__dirname, "waitlist/index.html"),
+        notFound: join(__dirname, "not-found.html"),
       },
     },
   },

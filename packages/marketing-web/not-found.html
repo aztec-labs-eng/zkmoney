@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#141414" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#fafafb" media="(prefers-color-scheme: light)" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="robots" content="noindex" />
+    <title>{{notFound.title}}</title>
+    <link rel="icon" type="image/png" sizes="180x180" href="/favicon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="preload" as="font" type="font/ttf" href="/fonts/Sen-VariableFont.ttf" crossorigin />
+    <link rel="stylesheet" href="/src/notFound/notFound.css" />
+  </head>
+  <body class="nf">
+    <header class="nf-top">
+      <a class="nf-brand" href="/" aria-label="{{home}}">
+        <img src="/home/app-icon.webp" alt="" aria-hidden="true" width="44" height="44" />
+        <span>zk.money</span>
+      </a>
+    </header>
+
+    <main class="nf-main">
+      <p class="nf-code" aria-hidden="true">{{notFound.code}}</p>
+      <h1 class="nf-title">{{notFound.heading}}</h1>
+      <p class="nf-lede">{{notFound.lede}}</p>
+      <a class="btn btn--primary nf-back" href="/">{{notFound.back}}</a>
+    </main>
+  </body>
+</html>
