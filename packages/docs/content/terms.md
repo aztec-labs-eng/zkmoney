@@ -58,9 +58,9 @@ transfer within the Aztec Network or a withdrawal to Ethereum, and send the resu
 simulation to an AWS Nitro Enclave which returns a signature attesting to the validity of the
 operation. If the Aztec Network moves to a new rollup, anyone can freeze the portal. Users can then
 recover their Digital Assets from the portal on Ethereum, with a proof from their wallet and a
-signature from an Oxide Enclave. Anyone can run an enclave. See <https://docs.zk.money/docs/trust>
-for a description of the Oxide protocol and its parties. Oxide is composed of the following key
-components:
+signature from an Oxide Enclave. Anyone can run an enclave. See
+<https://github.com/aztec-labs-eng/oxide/blob/main/README.md> for a technical description of the
+Oxide protocol. Oxide is composed of the following key components:
 
 - **Oxide Enclaves.** Verify transaction inputs and outputs against the Aztec state as a
   second-factor of authorization. Oxide Enclaves never receive users’ signing keys.
