@@ -11,7 +11,7 @@ import {
   queries,
   type SpotAsset,
 } from "@obsidion/front-core/headless"
-import { EXECUTOR_UNWRAP_BRIDGE } from "@obsidion/sdk"
+import { EXECUTOR_UNWRAP_BRIDGE, ethUsdFeedOf } from "@obsidion/sdk"
 import { wethFasterBridge } from "../../../src/flows/withdraw/investFaster"
 
 const DAI_SUBSIDY = `0x${"33".repeat(20)}` as const
@@ -30,20 +30,22 @@ const answered = <T>(value: T) =>
 /** A subsidy that pays any tip whole. */
 const WHOLE_SUBSIDY = 10n ** 30n
 
+const MAINNET = 1
+const SEPOLIA = 11_155_111
+
 /**
- * An L1 whose gas price and ETH price the tip quote reads, and whose prover subsidies pay what
- * `subsidies` names at each address, nothing elsewhere.
+ * An L1 on `chainId` whose gas price the tip quote reads, whose ETH/USD feed answers only at that
+ * chain's address, and whose prover subsidies pay what `subsidies` names at each address.
  */
-const l1 = (subsidies: Record<string, bigint> = {}) => {
+const l1 = (subsidies: Record<string, bigint> = {}, chainId = MAINNET) => {
+  const feed = ethUsdFeedOf({ chainId: BigInt(chainId) }).toLowerCase()
   const readContract = vi.fn(
-    async ({ functionName, address }: { functionName: string; address?: string }) =>
-      functionName === "latestRoundData"
-        ? [1n, ETH_USD, 0n, NOW - 60n, 1n]
-        : functionName === "decimals"
-        ? 8
-        : functionName === "quoteSubsidy"
-        ? subsidies[address!] ?? 0n
-        : 0n,
+    async ({ functionName, address }: { functionName: string; address?: string }) => {
+      if (functionName === "quoteSubsidy") return subsidies[address!] ?? 0n
+      if (functionName !== "latestRoundData" && functionName !== "decimals") return 0n
+      if (address?.toLowerCase() !== feed) throw new Error(`no feed at ${address}`)
+      return functionName === "latestRoundData" ? [1n, ETH_USD, 0n, NOW - 60n, 1n] : 8
+    },
   )
   return {
     readContract,
@@ -72,7 +74,12 @@ const ESTIMATE = {
 }
 
 describe("wethFasterBridge", () => {
-  const load = (client: ReturnType<typeof l1>, assets: SpotAsset[], eth: boolean) => {
+  const load = (
+    client: ReturnType<typeof l1>,
+    assets: SpotAsset[],
+    eth: boolean,
+    chainId = MAINNET,
+  ) => {
     const chain = {
       oxideTuple: answered({ proverSubsidy: DAI_SUBSIDY }),
       spotAssets: answered(assets),
@@ -80,7 +87,7 @@ describe("wethFasterBridge", () => {
     }
     return loadFasterWithdrawal(
       createBurnDurations({ db: openDatabase(memoryBackend()) }),
-      { config: { l1ChainId: 1 }, chain } as never,
+      { config: { l1ChainId: chainId }, chain } as never,
       ESTIMATE as never,
       new AbortController().signal,
       eth ? wethFasterBridge(chain) : undefined,
@@ -91,14 +98,31 @@ describe("wethFasterBridge", () => {
     asset("eth", EXECUTOR_UNWRAP_BRIDGE, WETH_SUBSIDY),
   ]
 
-  it("quotes the tip on wrapped ether's own prover subsidy", async () => {
-    const result = await load(l1({ [WETH_SUBSIDY]: WHOLE_SUBSIDY }), ASSETS, true)
+  it.each([
+    ["mainnet", MAINNET],
+    ["Sepolia", SEPOLIA],
+  ])(
+    "quotes the tip on wrapped ether's own prover subsidy, at %s's ETH price",
+    async (_, chainId) => {
+      const result = await load(
+        l1({ [WETH_SUBSIDY]: WHOLE_SUBSIDY }, chainId),
+        ASSETS,
+        true,
+        chainId,
+      )
 
-    expect(result.quote.subsidy).toBe(WHOLE_SUBSIDY)
-    expect(result.quote.proverTip).toBe(0n)
-    const onMain = await load(l1({ [DAI_SUBSIDY]: WHOLE_SUBSIDY }), ASSETS, true)
-    expect(onMain.quote.subsidy).toBe(0n)
-  })
+      expect(result.quote.subsidy).toBe(WHOLE_SUBSIDY)
+      expect(result.quote.proverTip).toBe(0n)
+      expect(result.quote.usdPerEth).toBe(ETH_USD)
+      const onMain = await load(
+        l1({ [DAI_SUBSIDY]: WHOLE_SUBSIDY }, chainId),
+        ASSETS,
+        true,
+        chainId,
+      )
+      expect(onMain.quote.subsidy).toBe(0n)
+    },
+  )
 
   it("prices the tip in wei: far fewer units than the same tip in a dollar token", async () => {
     const inEth = await load(l1(), ASSETS, true)

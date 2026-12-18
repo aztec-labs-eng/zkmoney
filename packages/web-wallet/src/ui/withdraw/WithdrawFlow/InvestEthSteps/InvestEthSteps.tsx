@@ -20,6 +20,7 @@ import { SpeedCards } from "../SpeedCards/SpeedCards"
 import { DepositFact } from "../../../parts/DepositFact"
 import { etaLabel } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import { selectSpeedShown } from "@obsidion/wallet-features/withdraw/speedChoice"
+import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 
 /**
  * The withdraw flow's steps for an investing asset as From: its amount, with To fixed to ETH on
@@ -27,6 +28,7 @@ import { selectSpeedShown } from "@obsidion/wallet-features/withdraw/speedChoice
  */
 export function InvestEthSteps({
   withdrawal: w,
+  coin,
   from,
   to,
   pill,
@@ -37,6 +39,8 @@ export function InvestEthSteps({
   className,
 }: {
   withdrawal: InvestWithdrawal
+  /** The coin the withdrawal lands as. */
+  coin: WithdrawalReceiveAsset
   /** The From chip, with the picker that switches back to Wallet. */
   from: TransferAsset
   /** The recipient: its name or short address, and the full address. */
@@ -50,7 +54,7 @@ export function InvestEthSteps({
   className?: string
 }) {
   const { symbol, quoted, phase } = w
-  const ethIcon = { icon: receiveAssetIcon("ETH") }
+  const ethIcon = { icon: receiveAssetIcon(coin) }
   const badge = { id: network.chainId, name: network.name }
 
   if (phase === "working") {

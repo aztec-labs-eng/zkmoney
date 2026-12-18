@@ -209,6 +209,8 @@ interface Burn {
   /** The L1 address the burn pays. */
   pays: string
   amount: bigint
+  /** The Faster tip the burn pays its checkpoint's prover. */
+  proverTip?: bigint
   withdrawal: WithdrawalOptions
 }
 
@@ -224,12 +226,17 @@ function open(over: Over = {}) {
       l1Recipient: EthAddress,
       amount: string,
       _sponsor: unknown,
-      options: WalletSendOptions & { useRawAmount?: boolean; withdrawal: WithdrawalOptions },
+      options: WalletSendOptions & {
+        useRawAmount?: boolean
+        proverTip?: bigint
+        withdrawal: WithdrawalOptions
+      },
     ) => {
       await sendLikeTheWallet(options, L2_TX, () => {
         sent.push({
           pays: getAddress(l1Recipient.toString()),
           amount: options.useRawAmount ? BigInt(amount) : parseUnits(amount, 18),
+          proverTip: options.proverTip,
           withdrawal: options.withdrawal,
         })
       })
@@ -397,7 +404,9 @@ describe("submitInvestWithdrawal", () => {
       "ETH",
     )
 
-    expect(routeOf(sent).operation.proverTip).toBe(TIP)
+    const { burn, operation } = routeOf(sent)
+    expect(burn.proverTip).toBe(TIP)
+    expect(operation.proverTip).toBe(TIP)
     expect(await session.withdrawals.get(record.localId)).toMatchObject({
       proverTip: TIP.toString(),
     })

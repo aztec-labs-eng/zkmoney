@@ -7,6 +7,7 @@ import copy from "../../../src/withdraw/investWithdraw.copy"
 import quoteCopy from "../../../src/withdraw/withdrawQuote.copy"
 import {
   investFigures,
+  investWithdrawFee,
   investWithdrawMax,
   investWithdrawTransition,
   selectInvestFasterCovers,
@@ -36,6 +37,12 @@ describe("investWithdrawMax", () => {
     ["nothing until the units are read", undefined, undefined],
   ])("takes %s", (_name, units, max) => {
     expect(investWithdrawMax(units, CAP)).toBe(max)
+  })
+})
+
+describe("investWithdrawFee", () => {
+  it("counts the network fee, the protocol fee and the Faster tip", () => {
+    expect(investWithdrawFee({ networkFee: 30n, protocolFee: 70n, proverTip: 5n })).toBe(105n)
   })
 })
 

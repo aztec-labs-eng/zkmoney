@@ -418,7 +418,7 @@ export function WithdrawFlow({
   }
 
   const connected = l1.account
-  const faster = useFasterWithdrawal(session, { active: !choosingAddress })
+  const faster = useFasterWithdrawal(session, { active: !choosingAddress && !locked })
 
   // Cash credits only its own assets, from its top-up chains.
   const ethCoins: readonly WithdrawalReceiveAsset[] = etherfiCash
@@ -1035,13 +1035,16 @@ export function WithdrawFlow({
   const sourceSymbol = (id: string) => assetSymbol(config.investCopy, id)
   /** The From chip: Wallet's DAI or the picked asset, with the picker while an asset is held. */
   const fromAsset = (): TransferAsset => {
-    const base: TransferAsset = investLine
-      ? {
-          icon: <CoinIcon token={{ icon: receiveAssetIcon("ETH") }} size={32} badge="brand" />,
-          symbol: sourceSymbol(investLine.asset.id),
-          detail: copy.source.invest,
-        }
-      : mainTransferAsset()
+    const base: TransferAsset =
+      investLine && locked
+        ? {
+            icon: (
+              <CoinIcon token={{ icon: receiveAssetIcon(locked.coin) }} size={32} badge="brand" />
+            ),
+            symbol: sourceSymbol(investLine.asset.id),
+            detail: copy.source.invest,
+          }
+        : mainTransferAsset()
     if (ethSources.length === 0 && !investLine) return base
     const pick = (id: string) => {
       setSourceOpen(false)
@@ -1074,10 +1077,11 @@ export function WithdrawFlow({
               },
               ...ethSources.map((line) => {
                 const symbol = sourceSymbol(line.asset.id)
+                const leaves = withdrawSourceDestination({ kind: "invest", line }, l1ChainId)!.coin
                 return {
                   id: line.asset.id,
                   icon: (
-                    <CoinIcon token={{ icon: receiveAssetIcon("ETH") }} size={32} badge="brand" />
+                    <CoinIcon token={{ icon: receiveAssetIcon(leaves) }} size={32} badge="brand" />
                   ),
                   title: copy.source.invest,
                   tag: symbol,
@@ -1092,9 +1096,11 @@ export function WithdrawFlow({
   }
 
   const investStep = (destination: NonNullable<typeof locked>) => {
-    const network = networks.find((n) => n.chainId === destination.chainId) ?? networks[0]!
+    // Ethereum, the first network, is where an investing asset leaves.
+    const network = networks[0]!
     return (
       <InvestEthSteps
+        coin={destination.coin}
         withdrawal={ethWithdrawal}
         from={fromAsset()}
         to={{ who, name: name ?? short4, address: recipient ?? "" }}

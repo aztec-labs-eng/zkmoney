@@ -9,7 +9,8 @@ import { SWAP_QUOTE_MAX_AGE_MS, SWAP_QUOTE_REFRESH_MS } from "./swapQuotes"
  * The account's faster option, quoted again every {@link SWAP_QUOTE_REFRESH_MS} while a view offers
  * it, since waiting moves the burn later in its epoch. A quote that fails, or runs past
  * {@link SWAP_QUOTE_MAX_AGE_MS} and is aborted, offers nothing as of when it ended. It quotes once
- * `needs` are ready. `now` stamps each quote. `name` keeps one bridge's offer apart from another's.
+ * `needs` are ready. `now` stamps each quote. Each call is its own query, which keeps one bridge's
+ * offer apart from another's; `name` labels it.
  */
 export function fasterOffers<N extends Needs>(
   query: QueryFactory,
