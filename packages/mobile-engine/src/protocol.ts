@@ -130,21 +130,21 @@ export type * from "./protocol/withdraw"
  * Version 46 adds a withdrawal on another chain: `withdrawNetworks` with each chain's coins, and
  * `chainId` on `quoteWithdrawal` and `withdraw`, whose `coin` then picks what lands. A withdrawal in
  * Activity names its `network` and the `coin` it arrives as.
- * Version 48 lets a sign-up add a phone key beside its passkey: `signUp`'s `secondKey` waits at the
+ * Version 47 lets a sign-up add a phone key beside its passkey: `signUp`'s `secondKey` waits at the
  * `choosing` step for `signUpAction`, which the sign-up's `passkey` rates, and the `adding` step
- * makes the key. Version 47 was held by an open PR when it landed.
- * Version 49 says which key a payment asks: its `phoneKey` is set while the phone key, not the
+ * makes the key.
+ * Version 48 says which key a payment asks: its `phoneKey` is set while the phone key, not the
  * passkey, is asked to sign.
- * Version 50 adds `accountProtection`, the open account's keys for Settings, and a kept account's
+ * Version 49 adds `accountProtection`, the open account's keys for Settings, and a kept account's
  * `passkey`, which rates the passkey that signed in.
- * Version 51 lets a sign-up add a backup passkey: `signUp`'s `secondKey` names the keys the app
+ * Version 50 lets a sign-up add a backup passkey: `signUp`'s `secondKey` names the keys the app
  * offers, the sign-up says whether it offers a `phoneKey`, `signUpAction` takes `backupPasskey`
  * and answers its rating, and the app may answer a creation `excluded`.
- * Version 52 adds a later key's add: the `keyAdd` Store, `keyAdd` for its taps, `keyAddCreate`,
+ * Version 51 adds a later key's add: the `keyAdd` Store, `keyAdd` for its taps, `keyAddCreate`,
  * which makes a phone key or a backup passkey, and `keyAddSign` for its signed steps. An account
  * says when its balance is `moving` to the key set's account, and a payment waits until it isn't.
  */
-export type ProtocolVersion = 52
+export type ProtocolVersion = 51
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
