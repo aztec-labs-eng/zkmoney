@@ -8,9 +8,14 @@ import { unitsUsd } from "@obsidion/wallet-features/flows/invest/investView"
 import {
   investWithdrawFee,
   investWithdrawMax,
+  selectInvestFasterCovers,
   selectInvestWithdrawProblem,
   selectInvestWithdrawRequest,
 } from "@obsidion/wallet-features/flows/invest/investWithdraw"
+import {
+  useSpeedChoice,
+  useSpeedOutcome,
+} from "@obsidion/wallet-features/flows/withdraw/useSpeedChoice"
 import { openInvestWithdrawFlow } from "@obsidion/wallet-features/flows/invest/investWithdrawFlow"
 import {
   useCurrentOperation,
@@ -30,6 +35,7 @@ import { amountError } from "../parts/format"
 import { useProvingOutcome } from "../parts/hooks"
 import { useScreenedAddress } from "../parts/screening"
 import { useScreenFlow } from "../parts/useScreenFlow"
+import { FASTER_BLOCKED_COPY } from "../withdraw/speedChoice"
 
 const QUOTE_DEBOUNCE_MS = 400
 const SCREEN_DEBOUNCE_MS = 300
@@ -87,6 +93,13 @@ export function useInvestWithdraw({
   const typedError = asset ? amountError(amount, decimals) : undefined
   const atomic = amount && !typedError ? parseUnits(amount, decimals) : undefined
   const cleared = screened.cleared ? recipient : null
+  // Faster on wrapped ether's own bridge; it opens on Standard whatever the tip.
+  const choice = useSpeedChoice(session, {
+    active: !!line,
+    initialSpeed: "standard",
+    offers: session.investFasterOffer,
+  })
+  const proverTip = choice.pricedTip
   const request = useMemo(
     () =>
       asset &&
@@ -96,14 +109,17 @@ export function useInvestWithdraw({
         units,
         cap: asset.txAmountCap,
         recipient: cleared,
+        proverTip,
       }),
-    [asset, atomic, units, cleared],
+    [asset, atomic, units, cleared, proverTip],
   )
   const quote = useLookup(request, session.investWithdrawQuote, { delayMs: QUOTE_DEBOUNCE_MS })
   const quoted = quote.status === "answered" ? quote.value : undefined
   const problem = asset
     ? selectInvestWithdrawProblem({ amount: atomic, units, cap: asset.txAmountCap }, quote, tipsOf)
     : undefined
+  const covers = selectInvestFasterCovers(atomic, quote, tipsOf, choice.offer?.proverTip)
+  const speed = useSpeedOutcome(choice, covers, FASTER_BLOCKED_COPY)
 
   const outcome = useProvingOutcome("withdraw")
   const flow = useScreenFlow(
@@ -201,5 +217,7 @@ export function useInvestWithdraw({
     problemLine,
     fee,
     receives,
+    /** The Standard/Faster choice, its outcome, and the tip in the asset. */
+    speed: { choice, outcome: speed, tipFigure: figure },
   }
 }

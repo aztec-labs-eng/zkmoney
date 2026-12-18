@@ -74,6 +74,7 @@ import {
   type Service,
   type SponsoredAllowance,
   type SponsorParts,
+  type FasterBridge,
   type FasterOffer,
   type SavingsLine,
   type UpgradePricing,
@@ -165,6 +166,7 @@ import { registrationWork, type RegistrationParts } from "./registrationWork"
 import { movesPorts, shareRescanTokens } from "./savings/movesSession"
 import { movePrices, type MovePrices } from "./savings/movePrice"
 import { investRescanTokens, investWithdrawQuotes } from "./invest/investWithdrawFlow"
+import { wethFasterBridge } from "./invest/investFaster"
 import { l2TokenService } from "../token/l2TokenService"
 import { upgradePricing } from "./migration/upgradeRunAccount"
 import { settleOldVersionWithdrawal } from "./withdraw/oldVersionWithdrawals"
@@ -423,6 +425,7 @@ interface ReadParts extends RegistrationParts {
   subscriptionChecks: ReturnType<typeof createSubscriptionChecks>
   sponsoredAllowance: SponsoredAllowance | null
   fasterOffer: FasterOffer
+  investFasterOffer: FasterOffer
   moveCommands: ReturnType<typeof openMoves> | null
   savingsLine: ReadonlyStore<SavingsLine>
   investLine: ReadonlyStore<InvestLine>
@@ -1170,15 +1173,19 @@ export function sessionFront(
     ...tagged("contacts", messaging ? messaging.tasks : []),
     ...(work?.tasks ?? []),
   ]
-  const fasterOffer = page.loaders?.fasterOffer
-    ? fasterOffers(page.query, {}, page.loaders.fasterOffer, page.now)
-    : fasterOffers(
-        page.query,
-        { speedupEstimator: page.speedupEstimator },
-        (signal, { speedupEstimator }) =>
-          loadFasterWithdrawal(session.burnDurations, page, speedupEstimator, signal),
-        page.now,
-      )
+  /** A bridge's faster offer under `name`: the deployment's own when `bridge` is unset. */
+  const offersOn = (name: string, bridge?: FasterBridge) =>
+    page.loaders?.fasterOffer
+      ? fasterOffers(page.query, {}, page.loaders.fasterOffer, page.now, name)
+      : fasterOffers(
+          page.query,
+          { speedupEstimator: page.speedupEstimator },
+          (signal, { speedupEstimator }) =>
+            loadFasterWithdrawal(session.burnDurations, page, speedupEstimator, signal, bridge),
+          page.now,
+          name,
+        )
+  const fasterOffer = offersOn("fasterOffer")
   const backupAddRelease = backupAddReleases(page.query, session.burnDurations, {
     wallet: page.wallet,
     speedupEstimator: page.speedupEstimator,
@@ -1283,6 +1290,11 @@ export function sessionFront(
       },
       /** The faster withdrawal's tip. */
       fasterOffer,
+      /** The faster tip of a withdrawal as ETH. */
+      investFasterOffer: offersOn(
+        "investFasterOffer",
+        wethFasterBridge(page.chain, page.config.l1ChainId),
+      ),
       /** When a backup add's funding is released, by its landing. */
       backupAddRelease,
       /** The saved rotations' Task, drives and steps; null for a visitor. */

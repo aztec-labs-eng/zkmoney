@@ -10,7 +10,7 @@ export type WithdrawSource = { kind: "wallet" } | { kind: "invest"; line: Invest
 const WALLET: WithdrawSource = { kind: "wallet" }
 
 /** Whether an investing asset leaves as ETH: the unwrap adapter takes wrapped ether alone. */
-const leavesAsEth = (asset: Pick<SpotAsset, "held">): boolean =>
+export const leavesAsEth = (asset: Pick<SpotAsset, "held">): boolean =>
   asset.held.tuple.bridgeKey === EXECUTOR_UNWRAP_BRIDGE
 
 /**

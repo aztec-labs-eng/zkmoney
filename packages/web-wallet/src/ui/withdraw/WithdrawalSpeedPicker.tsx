@@ -45,6 +45,8 @@ interface SpeedChoiceProps {
   disabled?: boolean
   /** Seconds the trip takes after the release, such as a bridge's leg; both ETAs add them. */
   afterSeconds?: number
+  /** The tip as the choice names it: DAI unless the burn pays it in another token. */
+  tipFigure?: (tip: bigint) => string
 }
 
 /** Standard (no tip) or Faster (a prover tip), each with its ETA. */
@@ -70,6 +72,7 @@ export function SpeedChoicePill({
   fasterBlocked,
   disabled,
   afterSeconds = 0,
+  tipFigure = (tip) => `${tokenAmount(formatUnits(tip, DEFAULT_DECIMALS))} DAI`,
   labelId,
   label,
 }: SpeedChoiceProps & { labelId?: string; label?: string }) {
@@ -77,7 +80,7 @@ export function SpeedChoicePill({
   const listboxId = useId()
   const anchorRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
-  const tip = `${tokenAmount(formatUnits(faster.proverTip, DEFAULT_DECIMALS))} DAI`
+  const tip = tipFigure(faster.proverTip)
   // Both ETAs run from the burn's landing: the confirmation ahead of it is this device's proving.
   const options: { id: WithdrawalSpeed; name: string; detail: string; disabled?: boolean }[] = [
     {

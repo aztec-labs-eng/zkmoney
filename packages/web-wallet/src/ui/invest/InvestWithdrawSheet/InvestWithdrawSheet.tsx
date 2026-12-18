@@ -13,6 +13,7 @@ import { SheetHeader } from "../../parts/SheetHeader/SheetHeader"
 import { useOpened } from "../../parts/useScreenFlow"
 import { Warning } from "../../parts/Warning"
 import { useInvestWithdraw } from "../useInvestWithdraw"
+import { SpeedRow } from "../../withdraw/speedChoice"
 
 const PHASE_DEPTH = { form: 0, review: 1, working: 2 } as const
 
@@ -153,6 +154,7 @@ export function InvestWithdrawSheet({
                 {problemLine}
               </span>
             )}
+            <SpeedRow {...w.speed} />
             <FactBox facts={[facts[0]!]} summary={[facts[1]!]} />
             <p className="ww-sheet__note">{copy.arrival}</p>
           </div>
@@ -177,6 +179,7 @@ export function InvestWithdrawSheet({
               ]}
               summary={[facts[1]!]}
             />
+            <SpeedRow {...w.speed} disabled />
             {requoted && <Warning tone="warning" title={copy.requoted} />}
             <p className="ww-sheet__note">{copy.arrival}</p>
           </div>

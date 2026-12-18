@@ -205,14 +205,16 @@ const WITHDRAW_NETWORK_FEE = 4n * 10n ** 14n
 const WITHDRAW_PROTOCOL_FEE = 10n ** 14n
 
 /** A withdrawal as ETH priced from the fixture's fees, with no L1 to simulate its release. */
-export function investWithdrawQuote(amount: bigint) {
+export function investWithdrawQuote(amount: bigint, proverTip: bigint) {
   const fees = WITHDRAW_NETWORK_FEE + WITHDRAW_PROTOCOL_FEE
-  if (amount <= fees) throw new WalletError("move.tipsExceedAmount", `${amount} under ${fees}`)
+  if (amount - proverTip <= fees)
+    throw new WalletError("move.tipsExceedAmount", `${amount} under ${fees}`)
   return {
     amount,
     networkFee: WITHDRAW_NETWORK_FEE,
     relayerFloor: WITHDRAW_NETWORK_FEE,
     protocolFee: WITHDRAW_PROTOCOL_FEE,
-    receives: amount - fees,
+    proverTip,
+    receives: amount - proverTip - fees,
   }
 }

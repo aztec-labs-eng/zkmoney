@@ -36,6 +36,7 @@ export function useSpeedChoice(
     initialSpeed,
     answerWithinMs,
     held,
+    offers,
   }: {
     active: boolean
     /** What the burn moves, in the tip's token; the opening choice weighs the tip against it. */
@@ -44,10 +45,12 @@ export function useSpeedChoice(
     initialSpeed?: WithdrawalSpeed
     answerWithinMs?: number
     held?: FasterWithdrawal
+    /** The offer the choice reads, when the burn leaves through another bridge. */
+    offers?: Parameters<typeof useFasterWithdrawal>[1]["offers"]
   },
 ): SpeedChoice {
   const [chosen, setSpeed] = useState<WithdrawalSpeed | undefined>(initialSpeed)
-  const live = useFasterWithdrawal(session, { active, answerWithinMs })
+  const live = useFasterWithdrawal(session, { active, answerWithinMs, offers })
   const offer = held ?? live.offer
   // Fixed by the first settled offer, so re-quotes around the limit never flip it; reopened with
   // the flow.

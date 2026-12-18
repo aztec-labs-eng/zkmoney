@@ -107,13 +107,21 @@ const assetOn = (tuple: Partial<OxideEnvTuple> = {}): SpotAsset => ({
   txAmountCap: CAP,
 })
 
-const REQUEST: InvestWithdrawRequest = { asset: "eth", amount: CAP, recipient: RECIPIENT }
+const REQUEST: InvestWithdrawRequest = {
+  asset: "eth",
+  amount: CAP,
+  recipient: RECIPIENT,
+  proverTip: 0n,
+}
+/** A Faster tip, in wei. */
+const TIP = parseEther("0.01")
 /** A quote reviewed before the deployment changed under it. */
 const REVIEWED: InvestWithdrawQuote = {
   amount: CAP,
   networkFee: 33n,
   relayerFloor: 30n,
   protocolFee: FEE,
+  proverTip: 0n,
   receives: CAP - 33n - FEE,
 }
 const CLEARS: AddressScreener = { screen: async () => ({ compliant: true }) }
@@ -295,8 +303,20 @@ describe("investWithdrawQuotes", () => {
       networkFee: withTipMargin(quote.relayerFloor),
       relayerFloor: quote.relayerFloor,
       protocolFee: FEE,
+      proverTip: 0n,
       receives: REQUEST.amount - withTipMargin(quote.relayerFloor) - FEE,
     })
+  })
+
+  it("takes a Faster tip out of the amount, beside the fees", async () => {
+    const quote = quotes()
+    const standard = await quote(REQUEST).read()
+
+    const faster = await quote({ ...REQUEST, proverTip: TIP }).read()
+
+    expect(faster.proverTip).toBe(TIP)
+    expect(faster.receives).toBe(REQUEST.amount - TIP - faster.networkFee - faster.protocolFee)
+    expect(faster.receives).toBeLessThan(standard.receives)
   })
 
   it("refuses an amount its fees leave nothing of, naming the fees", async () => {
@@ -363,6 +383,23 @@ describe("submitInvestWithdrawal", () => {
         executor: EXECUTOR.address,
         nonce: expect.stringMatching(/^0x[0-9a-f]{64}$/),
       },
+    })
+  })
+
+  it("burns a Faster tip for the checkpoint's prover, and records it", async () => {
+    const { session, sent } = open()
+    const reviewed = await session.investWithdrawQuote({ ...REQUEST, proverTip: TIP }).read()
+
+    const record = await submitInvestWithdrawal(
+      { session, screener: CLEARS, quotes: session.investWithdrawQuote },
+      { ...REQUEST, proverTip: TIP },
+      reviewed,
+      "ETH",
+    )
+
+    expect(routeOf(sent).operation.proverTip).toBe(TIP)
+    expect(await session.withdrawals.get(record.localId)).toMatchObject({
+      proverTip: TIP.toString(),
     })
   })
 

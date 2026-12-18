@@ -16,6 +16,9 @@ import { Hops, MoveReview } from "../../../parts/MoveReview/MoveReview"
 import type { TransferAsset } from "../../../parts/TransferWidget/TransferWidget"
 import { Warning } from "../../../parts/Warning"
 import { receiveAssetIcon } from "../../withdrawAssetIcons/withdrawAssetIcons"
+import { SpeedCards } from "../SpeedCards/SpeedCards"
+import { DepositFact } from "../../../parts/DepositFact"
+import { etaLabel } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 
 /**
  * The withdraw flow's steps for an investing asset as From: its amount, with To fixed to ETH on
@@ -58,6 +61,14 @@ export function InvestEthSteps({
   }
 
   if (phase === "review") {
+    const { choice, outcome } = w.speed
+    const fast = outcome.proverTip > 0n || choice.settled
+    const eta = fast ? choice.offer?.tippedEtaSeconds : choice.eta?.standardSeconds
+    const speedName = fast ? copy.review.fast : copy.review.standard
+    const speedLine =
+      eta === undefined
+        ? speedName
+        : fmt(copy.review.speed, { speed: speedName, eta: etaLabel(eta) })
     return (
       <FlowCard label={copy.title} onBack={w.busy ? undefined : w.flow.back} onClose={onClose}>
         <div className="ww-deposit-sheet__head ww-deposit-sheet__head--tight">
@@ -84,6 +95,11 @@ export function InvestEthSteps({
           feeLabel={w.fee.label}
           fee={w.fee.value}
           total={w.priced(quoted?.amount)}
+          speed={
+            <DepositFact label={copy.review.speedLabel}>
+              <b>{speedLine}</b>
+            </DepositFact>
+          }
           network={{ hops: [brandCopy.name, network.name] }}
           note={w.fee.note ? `${w.fee.note} ${sheetCopy.arrival}` : sheetCopy.arrival}
         />
@@ -142,9 +158,12 @@ export function InvestEthSteps({
         }}
         errors={errors}
         notices={
-          <p className="ww-sheet__note" data-testid="withdraw-eth-locked">
-            {fmt(copy.source.locked, { symbol })}
-          </p>
+          <>
+            <SpeedCards {...w.speed} />
+            <p className="ww-sheet__note" data-testid="withdraw-eth-locked">
+              {fmt(copy.source.locked, { symbol })}
+            </p>
+          </>
         }
         button={{
           title: copy.continue,

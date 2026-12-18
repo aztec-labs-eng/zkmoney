@@ -26,7 +26,16 @@ interface Card {
  * height. Both are off while the first offer loads; without an offer Fast is off and Standard is
  * chosen; a tip that cannot be paid leaves Fast off, saying why under its tip.
  */
-export function SpeedCards({ choice, outcome }: { choice: SpeedChoice; outcome: SpeedOutcome }) {
+export function SpeedCards({
+  choice,
+  outcome,
+  tipFigure = (tip) => usdFigure(formatUnits(tip, DEFAULT_DECIMALS)),
+}: {
+  choice: SpeedChoice
+  outcome: SpeedOutcome
+  /** The tip as the card shows it: dollars of DAI unless the burn pays it in another token. */
+  tipFigure?: (tip: bigint) => string
+}) {
   const { offer, loading, settled } = choice
   const standard = (seconds: number) => [etaLabel(seconds), copy.onceConfirmed]
   const standardLines = choice.eta && standard(choice.eta.standardSeconds)
@@ -55,12 +64,7 @@ export function SpeedCards({ choice, outcome }: { choice: SpeedChoice; outcome: 
         title: copy.fast,
         lines: settled
           ? [etaLabel(offer.tippedEtaSeconds)]
-          : [
-              etaLabel(offer.tippedEtaSeconds),
-              fmt(copy.tip, {
-                tip: usdFigure(formatUnits(offer.proverTip, DEFAULT_DECIMALS)),
-              }),
-            ],
+          : [etaLabel(offer.tippedEtaSeconds), fmt(copy.tip, { tip: tipFigure(offer.proverTip) })],
         note: outcome.blocked,
         disabled: settled || !!outcome.blocked,
       },

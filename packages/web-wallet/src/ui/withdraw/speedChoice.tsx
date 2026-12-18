@@ -19,12 +19,15 @@ export function SpeedRow({
   outcome,
   disabled,
   afterSeconds,
+  tipFigure,
 }: {
   choice: SpeedChoice
   outcome: SpeedOutcome
   disabled?: boolean
   /** Seconds the trip takes after the release, such as a bridge's leg. */
   afterSeconds?: number
+  /** The tip as the row names it, when the burn pays it in a token other than DAI. */
+  tipFigure?: (tip: bigint) => string
 }) {
   if (!choice.offer) return choice.loading ? <WithdrawalSpeedChecking /> : null
   return (
@@ -36,6 +39,7 @@ export function SpeedRow({
       fasterBlocked={outcome.blocked}
       disabled={disabled}
       afterSeconds={afterSeconds}
+      tipFigure={tipFigure}
     />
   )
 }
