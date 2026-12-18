@@ -46,6 +46,8 @@ import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff/OperationHandOff"
 import { LocalPasskeyHint } from "../identity/LocalPasskeyHint/LocalPasskeyHint"
 import { Warning } from "../parts/Warning"
+import { AcrossTerms } from "../parts/AcrossTerms/AcrossTerms"
+import { useAcrossTerms } from "@obsidion/wallet-features/flows/useAcrossTerms"
 import { LimitReason } from "../limits/publicLimit"
 import {
   withdrawalLimitProblem,
@@ -113,6 +115,7 @@ export function ClaimToL1Modal({
   const analytics = useAnalytics()
   const txAmountCap = useTxAmountCap(useSession())
   const busy = useUserFlowActive(useSession())
+  const acrossTerms = useAcrossTerms(useSession())
   const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const { page } = useSession()
   const { config, chain } = page
@@ -239,10 +242,12 @@ export function ClaimToL1Modal({
       overLimit ||
       directFeeUnknown ||
       belowDirectFloor ||
+      (!!bridge && !acrossTerms.accepted) ||
       submitting.current
     )
       return
     submitting.current = true
+    if (bridge) void acrossTerms.save()
     outcome.start("building")
     setPhase("working")
     setRepriced(false)
@@ -681,6 +686,7 @@ export function ClaimToL1Modal({
           </div>
           {link.status !== "unclaimed" && <p role="alert">{closedLinkMessage(link.status)}</p>}
           {belowDirectFloor && <p role="alert">{claimCopy.belowDirectFloor}</p>}
+          {bridge && <AcrossTerms terms={acrossTerms} />}
           <LocalPasskeyHint />
           <PrimaryGradientButton
             title={confirmTitle}
@@ -694,7 +700,8 @@ export function ClaimToL1Modal({
               !amountAtomic ||
               overLimit ||
               directFeeUnknown ||
-              belowDirectFloor
+              belowDirectFloor ||
+              (!!bridge && !acrossTerms.accepted)
             }
             onClick={run}
             style={{ width: "100%", height: 48 }}
