@@ -8,7 +8,7 @@ export interface TransactionRowAction {
   title: string
   /** "neutral" = translucent capsule; "gradient" = brand gradient capsule. */
   actionStyle?: "neutral" | "gradient"
-  /** Optional leading icon (the app uses "share"). */
+  /** Optional leading icon (the app uses "arrow-square-out"). */
   icon?: string
   /** A spinner in place of the label, and no taps, while the action runs. */
   isLoading?: boolean
@@ -30,7 +30,7 @@ export interface ActivityListRowProps {
   statusLabel?: StatusLabel
   /** Avatar node; defaults to a deterministic gradient-initial avatar from `counterparty`. */
   avatar?: ReactNode
-  /** Icon name rendered on a brand-gradient disc instead of the initial avatar (e.g. "link", "wallet"). */
+  /** Icon name rendered on a neutral disc instead of the initial avatar (e.g. "link", "wallet"). */
   avatarIcon?: string
   /** Action buttons under the row (e.g. Claim / Share). */
   actions?: TransactionRowAction[]
@@ -54,7 +54,7 @@ export const STATUS_STYLE = {
   "Owes you": "request",
   "You owe": "request",
   "Pending": "pending",
-  // A withdrawal between the burn and the payout: still in flight, so the pending orange.
+  // A withdrawal between the burn and the payout: still in flight, so the pending yellow.
   "Releasing": "pending",
   // A Savings move's burn, the same leg in the move's words.
   "Moving to Savings": "pending",
@@ -78,7 +78,7 @@ export const STATUS_STYLE = {
   "Recovering": "pending",
   // A backup passkey add's fee, until the add runs.
   "In progress": "pending",
-  // Money has arrived but is not credited yet — the same in-flight orange a deposit row wears,
+  // Money has arrived but is not credited yet — the same in-flight yellow a deposit row wears,
   // since that is the deposit this row stands in for.
   "Payment detected": "pending",
   "Migrated": "pending",
@@ -124,7 +124,7 @@ export function ActivityListRow({
     avatar ??
     (avatarIcon ? (
       <div className="zkm-avatar__disc zkm-activity-row__glyph">
-        <Icon name={avatarIcon} size={20} color="#fff" />
+        <Icon name={avatarIcon} size={20} />
       </div>
     ) : (
       <GradientInitialAvatar name={counterparty} size={40} />

@@ -9,8 +9,8 @@ import {
 
 const actions = (
   <>
-    <TopNavIconButton variant="outline" icon="notification-2-line" ariaLabel="Notifications" />
-    <TopNavIconButton variant="outline" icon="qr-code-line" ariaLabel="Show QR code" />
+    <TopNavIconButton variant="outline" icon="bell" ariaLabel="Notifications" />
+    <TopNavIconButton variant="outline" icon="qr-code" ariaLabel="Show QR code" />
     <AccountPill
       name="brave-otter-42"
       domain=".zk.money"
@@ -70,7 +70,7 @@ export const Phone: Story = {
     leading: <SearchField placeholder="Search @tag" aria-label="Search tag" suffix=".zk.money" />,
     children: (
       <>
-        <TopNavIconButton variant="outline" icon="notification-2-line" ariaLabel="Notifications" />
+        <TopNavIconButton variant="outline" icon="bell" ariaLabel="Notifications" />
         <AccountPill
           name="brave-otter-42"
           avatar={<GradientInitialAvatar name="brave-otter-42" size={32} />}
@@ -80,4 +80,29 @@ export const Phone: Story = {
     ),
   },
   decorators: [(Story) => <div style={{ width: 402 }}>{Story()}</div>],
+}
+
+/** A leading that grows: it fills the room left of the actions, and wraps under them below 320px. */
+export const LeadingGrows: Story = {
+  args: {
+    leadingGrows: true,
+    leading: (
+      <span
+        style={{
+          flex: 1,
+          minWidth: 320,
+          padding: "10px 16px",
+          borderRadius: "var(--radius-full)",
+          background: "var(--gradient-check)",
+          color: "var(--on-brand-text-primary)",
+        }}
+      >
+        A campaign pill
+      </span>
+    ),
+    children: actions,
+  },
+  decorators: [
+    (Story) => <div style={{ width: 980, resize: "horizontal", overflow: "auto" }}>{Story()}</div>,
+  ],
 }

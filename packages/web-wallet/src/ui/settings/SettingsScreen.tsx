@@ -166,7 +166,7 @@ export function SettingsScreen() {
               ? [
                   {
                     label: sharing.copied ? copy.profile.copied : copy.profile.shareLink,
-                    icon: "share",
+                    icon: "arrow-square-out",
                     onClick: () => void sharing.share(),
                   },
                 ]
@@ -176,7 +176,7 @@ export function SettingsScreen() {
       )}
       <FeatureCardRow>
         <FeatureCard
-          icon="hearts-fill"
+          icon="heart-fill"
           title={copy.feedback.title}
           body={copy.feedback.body}
           ariaLabel={copy.feedback.title}
@@ -251,7 +251,7 @@ export function SettingsScreen() {
 
       <Section title={copy.paymentRequests}>
         <MenuListRow
-          icon="contacts-line"
+          icon="address-book"
           title={copy.nonContact.title}
           subtitle={copy.nonContact.body}
           wrap

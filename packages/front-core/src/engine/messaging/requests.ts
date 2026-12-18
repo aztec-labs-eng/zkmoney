@@ -64,6 +64,8 @@ export interface StoredRequest {
    * of a message already seen is no later, so it records no reminder.
    */
   sentAt?: number
+  /** When the requester cancelled it (epoch ms), so a list can let its row go. */
+  cancelledAt?: number
   /** The payment's tx hash; unset while a paying send has none yet. Stored only on `paid`. */
   fulfillmentTxHash?: string
   /** A Receive code not handed out yet: kept out of the requests the feed lists. */
@@ -123,8 +125,8 @@ export interface Requests {
    */
   trimIncoming(): Promise<boolean>
   decline(id: string): Promise<{ applied: boolean }>
-  /** With `w`, it joins that transaction. */
-  cancel(id: string, w?: Write): Promise<{ applied: boolean }>
+  /** Stamped `at` (epoch ms); with `w`, it joins that transaction. */
+  cancel(id: string, at: number, w?: Write): Promise<{ applied: boolean }>
   /** Its requester cancelled the incoming request. */
   markCancelReceived(id: string): Promise<{ applied: boolean }>
   markReminded(id: string, at: number): Promise<{ applied: boolean }>
@@ -138,8 +140,8 @@ export interface Requests {
   /** With `w`, it joins that transaction. */
   markPaidOutside(id: string, w?: Write): Promise<{ applied: boolean }>
   /**
-   * An outgoing request's payer said they paid with pay method `method`: recorded once. A plain
-   * request reads paid at once; a split share waits for its requester to confirm.
+   * An outgoing request's payer said they paid with pay method `method`: recorded once. It reads
+   * paid only once its requester confirms it.
    */
   claimPaidAnotherWay(id: string, method: number, at: number): Promise<{ applied: boolean }>
   /** A split share's payer was shown `sipaAddress`: a deposit there pays the share. */
@@ -217,7 +219,7 @@ export interface ReminderReceived {
 /** What the user, or the payer, does to a request. */
 export type RequestEvent =
   | { type: "decline" }
-  | { type: "cancel" }
+  | { type: "cancel"; at: number }
   | { type: "cancelReceived" }
   | { type: "remind"; at: number }
   | ({ type: "reminderReceived" } & ReminderReceived)
@@ -236,9 +238,8 @@ export type RequestEvent =
  * receives a reminder, from its requester, sent after the request and any earlier reminder. A
  * reminder's time is never later than the device's. Only an outgoing request the feed lists is
  * marked paid another way or claimed so, once: a Receive code minted without an amount is kept out
- * of it, so nobody would see the claim. A claim marks a plain request paid, since its requester
- * checks their own bank or app; a split share only records it until its requester confirms,
- * because its paid state reaches every payer. Only an outgoing split share is given the deposit
+ * of it, so nobody would see the claim. A claim is only recorded until its requester confirms it,
+ * on a plain request as on a split share. Only an outgoing split share is given the deposit
  * address its payer was shown. A declined incoming request keeps only what dedupes its
  * re-delivery.
  */
@@ -258,7 +259,7 @@ export function requestTransition(
     case "decline":
       return row.direction === "incoming" ? declinedIncoming(row) : { ...row, status: "declined" }
     case "cancel":
-      return { ...row, status: "cancelled" }
+      return { ...row, status: "cancelled", cancelledAt: event.at }
     case "cancelReceived":
       return row.direction === "incoming" ? { ...row, status: "cancelled" } : undefined
     case "remind":
@@ -398,7 +399,7 @@ export function createRequests({ db, payments, legacy, milestones }: RequestsDep
         })
       }),
     decline: (id) => apply(id, { type: "decline" }),
-    cancel: (id, w) => apply(id, { type: "cancel" }, w),
+    cancel: (id, at, w) => apply(id, { type: "cancel", at }, w),
     markReminded: (id, at) => apply(id, { type: "remind", at }),
     markCancelReceived: (id) => apply(id, { type: "cancelReceived" }),
     markReminderReceived: (id, reminder) => apply(id, { type: "reminderReceived", ...reminder }),

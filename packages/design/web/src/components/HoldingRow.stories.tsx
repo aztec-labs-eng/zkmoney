@@ -52,6 +52,16 @@ export const NoRate: Story = {
   args: { icon: coin("#2775ca"), title: "USDC", subtitle: "Move out only", value: "$315.00" },
 }
 
+/** A worth that may still change: it shimmers and is marked busy. */
+export const Busy: Story = {
+  args: { ...Funded.args, valueBusy: true },
+}
+
+/** A worth not known yet: a shimmering placeholder stands in for it. */
+export const Unknown: Story = {
+  args: { ...Funded.args, value: undefined, valueBusy: true },
+}
+
 export const Loading: Story = {
   args: {
     icon: <SkeletonBlock width={40} height={40} radius={20} />,
