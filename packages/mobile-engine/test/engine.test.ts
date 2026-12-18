@@ -190,6 +190,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   createRequestLink: () => Promise.resolve(REQUEST_LINK),
   shareRequestLink: () => ({ url: SHORT_REQUEST_LINK }),
   requestLink: memoryStore(undefined).readonly,
+  fasterOffer: memoryStore({ loading: false }).readonly,
   requestFromContact: () => Promise.resolve(null),
   quoteWithdrawal: () => Promise.resolve({ valid: false }),
   withdrawNetworks: () => Promise.resolve([]),
@@ -264,7 +265,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 52, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 55, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"

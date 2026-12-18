@@ -147,10 +147,13 @@ export type * from "./protocol/withdraw"
  * in or Remove meanwhile. It hands the app the key set's account for its one reload
  * (`handOffAccount`), and the page that loads takes it back (`takeHandedAccount`) and opens it
  * without asking.
- * Version 52 adds `phoneKeySignIn`, which opens a remembered account with its phone key, and a
- * sign-in's `phoneKeySlot`, which the app remembers with the account.
+ * Version 52 adds fast exits for withdrawals: the `fasterOffer` Store, plus `proverTip` on
+ * `quoteWithdrawal`, `quoteWithdrawalArrival` and `withdraw`.
+ * Version 55 adds `phoneKeySignIn`, which opens a remembered account with its phone key, and a
+ * sign-in's `phoneKeySlot`, which the app remembers with the account. Versions 53 and 54 were held
+ * by open PRs when it landed.
  */
-export type ProtocolVersion = 52
+export type ProtocolVersion = 55
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
