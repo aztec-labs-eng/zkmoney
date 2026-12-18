@@ -83,17 +83,24 @@ export function displayDecimals(symbol: string): number {
 }
 
 /**
- * `0.04213 ETH`: `units` floored to the decimals the coin shows, so a figure never states more
- * than there is. Units too few to show read as less than the smallest figure, never as none.
+ * `0.04213 ETH`: `units` floored to the decimals the coin shows, or to `places.max`, so a figure
+ * never states more than there is, and padded to `places.min`. Units too few to show read as less
+ * than the smallest figure, never as none.
  */
-export function assetFigure(units: bigint, decimals: number, symbol: string): string {
-  const places = Math.min(displayDecimals(symbol), decimals)
-  const scale = 10n ** BigInt(places)
-  const shown = units / 10n ** BigInt(decimals - places)
-  if (units > 0n && shown === 0n) return `<0.${"1".padStart(places, "0")} ${symbol}`
+export function assetFigure(
+  units: bigint,
+  decimals: number,
+  symbol: string,
+  places: { min?: number; max?: number } = {},
+): string {
+  const most = Math.min(places.max ?? displayDecimals(symbol), decimals)
+  const scale = 10n ** BigInt(most)
+  const shown = units / 10n ** BigInt(decimals - most)
+  if (units > 0n && shown === 0n) return `<0.${"1".padStart(most, "0")} ${symbol}`
   const fraction = String(shown % scale)
-    .padStart(places, "0")
+    .padStart(most, "0")
     .replace(/0+$/, "")
+    .padEnd(Math.min(places.min ?? 0, most), "0")
   return `${shown / scale}${fraction ? `.${fraction}` : ""} ${symbol}`
 }
 

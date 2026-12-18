@@ -31,6 +31,16 @@ describe("invest", () => {
     })
   })
 
+  it("carries a paragraph about an asset", () => {
+    const description = "d".repeat(600)
+    const doc = edited((version) => {
+      version.investCopy.weth = { ...version.investCopy.weth, description }
+    })
+    expect(parseConfigProfile(doc).versions["0.0.2"]).toMatchObject({
+      investCopy: { weth: { description } },
+    })
+  })
+
   it("carries an asset that is only deposited and withdrawn, priced by a source of its own", () => {
     const direct = {
       id: "weth",
@@ -190,6 +200,16 @@ describe("invest", () => {
       "an empty terms list",
       (v: any) => (v.investCopy.weth.terms = []),
       at("investCopy", "weth", "terms"),
+    ],
+    [
+      "an about over 80 characters",
+      (v: any) => (v.investCopy.weth.about = "a".repeat(81)),
+      at("investCopy", "weth", "about"),
+    ],
+    [
+      "a description over 600 characters",
+      (v: any) => (v.investCopy.weth.description = "d".repeat(601)),
+      at("investCopy", "weth", "description"),
     ],
     [
       "a price without a kind",
