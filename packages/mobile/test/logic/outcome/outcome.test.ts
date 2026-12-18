@@ -8,11 +8,15 @@ import type {
 import { rowTime } from "../../../src/logic/time/time.ts"
 import { copy } from "../../../src/logic/outcome/outcome.copy.ts"
 import {
+  cancelOutcome,
+  claimOutcome,
+  confirmedOutcome,
   itemOutcome,
   outcomeRetry,
   paymentOutcome,
   shownOutcome,
 } from "../../../src/logic/outcome/outcome.ts"
+import type { PayRequest } from "../../../src/logic/pay/pay.ts"
 import type { EnginePayment } from "../../../src/logic/payment/payment.ts"
 
 const NOW = 1_800_000_000_000
@@ -182,4 +186,70 @@ test("Try again repeats a row's payment, where the pay sheet or the move sheet c
     [item("out"), { kind: "move", direction: "out", amount: "310.00", vault: "ssr" }],
   ]
   for (const [failed, retry] of cases) assert.deepEqual(outcomeRetry(failed, undefined), retry)
+})
+
+test("the pay sheet becomes the outcome of what it confirmed, as its row would open it", () => {
+  const confirmed = (method: PayRequest["method"], params: object) => ({
+    request: { method, params: { amount: "25", ...params } } as PayRequest,
+    confirmedAt: TS,
+  })
+  const send = confirmed("send", { tag: "leo", note: "Concert tickets" })
+  assert.deepEqual(
+    confirmedOutcome(send, "@leo", { code: "tx.failed" }, NOW),
+    itemOutcome(item("transfer", { note: "Concert tickets" }), [], NOW),
+  )
+  const cases: [method: PayRequest["method"], title: string | undefined, facts: unknown][] = [
+    ["createPaylink", "Paylink not created", [[copy.facts.message, "Dinner"]]],
+    ["withdraw", "Not withdrawn", [[copy.facts.to, "0x71C7…976F"]]],
+    ["moveSavings", undefined, undefined],
+    ["createRequestLink", undefined, undefined],
+  ]
+  for (const [method, title, facts] of cases) {
+    const outcome = confirmedOutcome(
+      confirmed(method, { note: "Dinner" }),
+      "0x71C7…976F",
+      undefined,
+      NOW,
+    )
+    assert.deepEqual(
+      [outcome?.title, outcome?.facts, outcome?.amount],
+      [title, facts, title && "-$25.00"],
+    )
+  }
+  assert.equal(
+    confirmedOutcome(send, "@leo", { code: "tx.interrupted" }, NOW)?.tile.body,
+    "zk.money closed before this payment went out. Your $25.00 is still in your Wallet.",
+  )
+})
+
+test("a failed claim's outcome says the money is still in the paylink, from whom when known", () => {
+  assert.deepEqual(claimOutcome({ amount: "$40.00", from: "@nightowl" }), {
+    icon: "link",
+    title: "Not claimed",
+    subtitle: "Paylink from @nightowl",
+    amount: "+$40.00",
+    facts: [[copy.facts.from, "@nightowl"]],
+    tile: {
+      title: "Money not claimed",
+      body: "The money is still in the paylink. Try again in a moment.",
+    },
+  })
+  const unnamed = claimOutcome({ amount: "$40.00" })
+  assert.deepEqual([unnamed.subtitle, unnamed.facts], [undefined, []])
+})
+
+test("a failed cancel's outcome shows the paylink still standing, and what it still holds", () => {
+  const made = item("paylink", { unsent: undefined, state: "settled" })
+  assert.deepEqual(cancelOutcome(made, NOW), {
+    icon: "link",
+    title: "Paylink not cancelled",
+    subtitle: `Created ${WHEN.charAt(0).toLowerCase()}${WHEN.slice(1)}`,
+    amount: "-$40.00",
+    standing: "Not claimed",
+    facts: [],
+    tile: {
+      title: "Cancel didn't go through",
+      body: "The paylink still holds $40.00, and anyone with the link can claim it.",
+    },
+  })
 })

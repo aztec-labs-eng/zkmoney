@@ -80,8 +80,6 @@ export const copy = {
       cancel: "Cancel",
     },
   },
-  /** Beside Try again, on a paylink that didn't go through. */
-  unsent: { close: "Close" },
   ready: {
     title: "Paylink created",
     lead: "Anyone with this link can claim {amount}. Only share it with the person you're paying.",

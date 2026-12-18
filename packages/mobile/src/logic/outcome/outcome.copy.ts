@@ -9,6 +9,7 @@ export const copy = {
     to: "To",
     message: "Message",
     started: "Started",
+    from: "From",
     status: "Status",
   },
   send: {
@@ -32,6 +33,22 @@ export const copy = {
     /** Proposed: Paper words a closed send's only. */
     closed:
       "zk.money closed before this withdrawal went out. Your {amount} is still in your Wallet.",
+  },
+  /** A claim of a paylink someone sent. `{tag}` is the sender's, with its @. */
+  claim: {
+    title: "Not claimed",
+    subtitle: "Paylink from {tag}",
+    tile: "Money not claimed",
+    failed: "The money is still in the paylink. Try again in a moment.",
+  },
+  /** A cancel of a paylink the account made, which still stands. */
+  cancel: {
+    title: "Paylink not cancelled",
+    /** `{when}` is when the paylink was made: `today, 08:12`. */
+    subtitle: "Created {when}",
+    standing: "Not claimed",
+    tile: "Cancel didn't go through",
+    failed: "The paylink still holds {amount}, and anyone with the link can claim it.",
   },
   /** A move between the wallet and Savings. Paper draws a move into Savings only. */
   move: {

@@ -843,9 +843,10 @@ export function Root({
     ) : sendOutcome ? (
       <OutcomeSheet
         key={opens}
-        shown={sendOutcome}
+        outcome={sendOutcome.outcome}
+        failure={sendOutcome.failure}
         reports={engine.reports}
-        onRetry={retry}
+        onRetry={sendOutcome.retry && (() => sendOutcome.retry && retry(sendOutcome.retry))}
         onClose={() => closeSheet(pageSheet)}
       />
     ) : opened ? (

@@ -1,4 +1,4 @@
-import type { EngineFailure, WithdrawCoin } from "@obsidion/mobile-engine/protocol"
+import type { WithdrawCoin } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AccessibilityInfo, Share, View } from "react-native"
 import {
@@ -18,11 +18,14 @@ import {
   space,
   Text,
   themedStyles,
+  useHaptic,
   usePalette,
 } from "@obsidion/mobile-ds"
 import { coinAmount, dollars, feeDollars, maxAmount } from "../../logic/amount/amount"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
+import { paymentFailed } from "../../logic/failure/failure"
 import { fill, sentences } from "../../logic/fill/fill"
+import { confirmedOutcome } from "../../logic/outcome/outcome"
 import {
   arrivalAsk,
   checkAmount,
@@ -49,12 +52,11 @@ import { useCopy } from "../../hooks/useCopy"
 import { useEngineReply } from "../../hooks/useEngineReply"
 import { networkName } from "../WithdrawScreen/WithdrawScreen"
 import { networkCoin, shortAddress, l1WalletAt, withdrawCoin } from "../../logic/withdraw/withdraw"
-import type { Reports } from "../../logic/report/report"
 import { AmountForm } from "../AmountForm/AmountForm"
 import { useWithdrawNetworks, WithdrawRoute } from "../WithdrawRoute/WithdrawRoute"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
-import { copy as noticeCopy } from "../PaymentNotice/PaymentNotice.copy"
-import { ReportAction } from "../ReportAction/ReportAction"
+import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
+import { PaymentOutcome } from "../PaymentOutcome/PaymentOutcome"
 import { copy as withdrawCopy } from "../WithdrawScreen/WithdrawScreen.copy"
 import { copy } from "./PaySheet.copy"
 
@@ -310,7 +312,25 @@ export function PaySheet({
     if (signedOut && !outcome && !working && !link) onClose()
   }, [signedOut, outcome, working, link, onClose])
 
-  // The paylink didn't go through after its link showed: the form again, with its amount and note.
+  // Saved wallets are Ethereum wallets: another chain always names the address itself.
+  const payee = payeeOf(
+    { tag: toTag ? to.tag : undefined, address },
+    network ? undefined : account.contacts?.l1Wallets,
+  )
+  const standing =
+    link && linkStanding({ payment: ours, last, failure, linked: outcome?.kind === "link" })
+  /**
+   * It went and didn't go through, its money still in the Wallet: the sheet becomes its outcome,
+   * Paper's M1.2 and M3.1. A refusal, or a network that didn't answer, says so over the form.
+   */
+  const unsent = standing
+    ? standing.kind === "unsent" && standing
+    : !!failure && paymentFailed(failure, failureCopy) && { failure }
+  const failed =
+    sent && unsent ? confirmedOutcome(sent, payee, unsent.failure, Date.now()) : undefined
+  useHaptic(failed && `failed:${askedAt}`, failed && "failure")
+
+  // Try again: the form again, with its amount and note, which sends nothing until a confirm.
   const retry = () => {
     setLast(undefined)
     sends.clear()
@@ -332,26 +352,20 @@ export function PaySheet({
     if (sends.cancel()) onClose()
   }
 
-  if (link) {
-    const standing = linkStanding({
-      payment: ours,
-      last,
-      failure,
-      linked: outcome?.kind === "link",
-    })
-    // Nothing moved: it failed before the node had it, or the node dropped it.
-    if (standing.kind === "unsent") {
-      return (
-        <Sheet onClose={onClose}>
-          <Unsent
-            failure={standing.failure}
-            reports={engine.reports}
-            onRetry={retry}
-            onClose={onClose}
-          />
-        </Sheet>
-      )
-    }
+  if (failed && unsent) {
+    return (
+      <Sheet onClose={onClose}>
+        <PaymentOutcome
+          outcome={failed}
+          failure={unsent.failure}
+          reports={engine.reports}
+          onRetry={retry}
+          announce
+        />
+      </Sheet>
+    )
+  }
+  if (link && standing && standing.kind !== "unsent") {
     return (
       <Sheet onClose={onClose}>
         <Ready amount={paid} url={link} demo={demo} standing={standing.kind} paused={paused} />
@@ -359,11 +373,6 @@ export function PaySheet({
     )
   }
 
-  // Saved wallets are Ethereum wallets: another chain always names the address itself.
-  const payee = payeeOf(
-    { tag: toTag ? to.tag : undefined, address },
-    network ? undefined : account.contacts?.l1Wallets,
-  )
   const { title, subtitle } =
     to.kind === "tag"
       ? {
@@ -521,10 +530,6 @@ export function PaySheet({
             failure={failure}
             reports={engine.reports}
             {...(toTag && { tag: to.tag })}
-            {...(to.kind === "link" &&
-              failure.code === "tx.failed" && {
-                words: sentences(noticeCopy.failedLink, noticeCopy.failedBody),
-              })}
           />
         )}
         {/* Not while the chain is pending, which would show Ethereum in its place. */}
@@ -706,55 +711,6 @@ export function Held({
 }
 
 /**
- * The paylink whose link showed, then didn't go through, in its proof, on its way or in its block:
- * it holds nothing, and the money stayed in the balance. The payment notice says the same once the
- * sheet closes.
- */
-function Unsent({
-  failure,
-  reports,
-  onRetry,
-  onClose,
-}: {
-  failure?: EngineFailure
-  reports: Reports
-  onRetry(): void
-  onClose(): void
-}) {
-  const styles = useStyles()
-  const { failedLink: title, failedBody: body, tryAgain } = noticeCopy
-  // VoiceOver's focus was on the link, which is gone.
-  useEffect(() => {
-    AccessibilityInfo.announceForAccessibility(sentences(title, body))
-  }, [title, body])
-  useEffect(() => {
-    haptic("failure")
-  }, [])
-  return (
-    <View style={styles.wait}>
-      <View style={styles.beat} accessible accessibilityLabel={sentences(title, body)}>
-        <Disc icon="alert" tone="bad" size={size.waitMark} />
-        <Text variant="heading" align="center">
-          {title}
-        </Text>
-        <Text variant="caption" tone="secondary" align="center">
-          {body}
-        </Text>
-      </View>
-      {failure && (
-        <View style={styles.report}>
-          <ReportAction failure={failure} title={title} reports={reports} />
-        </View>
-      )}
-      <View style={styles.submit}>
-        <Button title={tryAgain} onPress={onRetry} />
-        <Button buttonStyle="secondary" title={copy.unsent.close} onPress={onClose} />
-      </View>
-    </View>
-  )
-}
-
-/**
  * A paylink, to share or copy, which Activity also lists. It shows once the passkey has answered,
  * and says it can be claimed once the network confirms it until its transaction is in a block.
  */
@@ -847,7 +803,6 @@ function Ready({
 const useStyles = themedStyles(({ color }) => ({
   wait: { gap: space[24], paddingBottom: space[8] },
   beat: { alignItems: "center", gap: space[10], paddingTop: space[16] },
-  report: { alignItems: "center" },
   slow: { alignItems: "center", gap: space[2] },
   slowHead: { flexDirection: "row", alignItems: "center", gap: space[6] },
   submit: { gap: space[12] },

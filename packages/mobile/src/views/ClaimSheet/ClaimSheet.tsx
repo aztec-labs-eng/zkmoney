@@ -1,12 +1,16 @@
 import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useReducer, useState, useSyncExternalStore } from "react"
-import { Button, Notice, NoteLine, useHaptic } from "@obsidion/mobile-ds"
+import { Button, Notice, NoteLine, Sheet, useHaptic } from "@obsidion/mobile-ds"
 import { exactDollars, signed } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
+import { paymentFailed } from "../../logic/failure/failure"
 import { fill } from "../../logic/fill/fill"
 import { claimStep, type ClaimStep } from "../../logic/links/claimSheet"
+import { claimOutcome } from "../../logic/outcome/outcome"
 import { elapsed } from "../../logic/time/time"
+import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
 import { LinkSheetFrame, type LinkSheetProps } from "../LinkSheetFrame/LinkSheetFrame"
+import { PaymentOutcome } from "../PaymentOutcome/PaymentOutcome"
 import { ReportAction } from "../ReportAction/ReportAction"
 import { LinkReading, LinkRefused, LinkUnread, signedOutLink } from "../SignedOutLink/SignedOutLink"
 import { copy } from "./ClaimSheet.copy"
@@ -65,6 +69,23 @@ export function ClaimSheet({
       now?.id === id
         ? { id, at: now.at, asking: false, ...(!reply.ok && { refusal: reply.failure }) }
         : now,
+    )
+  }
+
+  // The claim went and didn't go through: the sheet becomes its outcome, Paper's M6.1. A refusal,
+  // or a network that didn't answer, keeps its Notice.
+  if (step.kind === "failed" && amount && paymentFailed(step.failure, failureCopy)) {
+    const from = view?.senderTag && `@${view.senderTag}`
+    return (
+      <Sheet onClose={onClose}>
+        <PaymentOutcome
+          outcome={claimOutcome({ amount, from })}
+          failure={step.failure}
+          reports={engine.reports}
+          onRetry={() => void claim()}
+          announce
+        />
+      </Sheet>
     )
   }
 

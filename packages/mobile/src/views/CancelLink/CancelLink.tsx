@@ -15,10 +15,12 @@ import {
 import { figure } from "../../logic/activity/activity"
 import { signed } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
-import { failureWords } from "../../logic/failure/failure"
+import { failureWords, paymentFailed } from "../../logic/failure/failure"
 import { fill, sentences } from "../../logic/fill/fill"
 import { cancelStep, type CancelAsked, type CancelStep } from "../../logic/links/cancelLink"
+import { cancelOutcome } from "../../logic/outcome/outcome"
 import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
+import { PaymentOutcome } from "../PaymentOutcome/PaymentOutcome"
 import { ReportAction } from "../ReportAction/ReportAction"
 import { copy } from "./CancelLink.copy"
 
@@ -79,6 +81,16 @@ interface Props {
 export function CancelLink({ run, item, reports, onKeep, onClose }: Props) {
   const { step } = run
   const amount = figure(item)
+  if (step.kind === "failed" && unsent(step.failure))
+    return (
+      <PaymentOutcome
+        outcome={cancelOutcome(item, Date.now())}
+        failure={step.failure}
+        reports={reports}
+        onRetry={run.cancel}
+        announce
+      />
+    )
   return (
     <>
       <SheetHead
@@ -106,6 +118,14 @@ const cancelFailureCopy = {
 }
 
 /**
+ * The cancel went and didn't go through, so the paylink still stands: the sheet becomes its
+ * outcome, Paper's M7.1. A link that was claimed or closed, a refusal, and a network that didn't
+ * answer keep their Notice.
+ */
+const unsent = (failure: EngineFailure) =>
+  !failure.linkCancel && paymentFailed(failure, cancelFailureCopy)
+
+/**
  * A failed cancel's words: why it moved nothing, or why it failed and that nothing moved, unless the
  * page went away before it replied.
  */
@@ -124,7 +144,8 @@ function spoken(step: CancelStep, amount: string): string | undefined {
     return step.beat === "passkey" || step.beat === "landing" ? copy.beat[step.beat] : undefined
   if (step.kind === "cancelled")
     return sentences(copy.cancelled.title, fill(copy.cancelled.body, { amount }))
-  if (step.kind === "failed") {
+  // The outcome's tile says its own.
+  if (step.kind === "failed" && !unsent(step.failure)) {
     const { title, body } = failedWords(step.failure)
     return sentences(title, body)
   }
