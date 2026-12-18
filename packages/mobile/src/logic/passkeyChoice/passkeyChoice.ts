@@ -51,6 +51,15 @@ export const choicesFor = (choosing: Choosing | undefined, tag: string | undefin
 export function passkeyChoices(
   account: Pick<RememberedAccount, "credentialId" | "passkeys">,
   onSecurityKey: readonly string[],
+): PasskeyChoice[] | undefined
+export function passkeyChoices(
+  account: Pick<RememberedAccount, "credentialId" | "passkeys">,
+  onSecurityKey: readonly string[],
+  phoneKey: UnlockMethod["kind"] | undefined,
+): LogInChoice[] | undefined
+export function passkeyChoices(
+  account: Pick<RememberedAccount, "credentialId" | "passkeys">,
+  onSecurityKey: readonly string[],
   phoneKey?: UnlockMethod["kind"],
 ): LogInChoice[] | undefined {
   const offered = accountPasskeys(account)
