@@ -13,7 +13,7 @@ import {
 } from "@obsidion/front-core/headless"
 import {
   acrossBridgeRoute,
-  bridgeOutConversionMinOut,
+  stableConversionMinOut,
   buildAcrossBridgeOut,
   buildExecutorBridgeOut,
   nextOperationId,
@@ -119,7 +119,7 @@ function executorBridgeLeg(
     chainId: args.chain.chainId,
     recipient: args.recipient,
     acrossFee: quote.acrossFee,
-    conversionMinOut: bridgeOutConversionMinOut({
+    conversionMinOut: stableConversionMinOut({
       amount: args.amount,
       proverTip,
       fee: quote.withdrawalFee,

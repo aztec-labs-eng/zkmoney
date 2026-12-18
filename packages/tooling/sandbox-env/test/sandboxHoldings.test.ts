@@ -16,6 +16,7 @@ import {
   ABSENT_EXTERNAL,
   MULTI_STEP_EXTERNALS,
   externalVariables,
+  liveContracts,
   mainnetExternals,
   seedExternals,
 } from "../scripts/lib/sandboxMultiStep.js"
@@ -81,6 +82,22 @@ describe("the multistep feature's externals", () => {
       true,
     )
     expect(() => seedExternals({ variables: {} })).toThrow(/names no uniswapUniversalRouter/)
+  })
+
+  it("lists no adapter bound to the CREATE2 factory, so the wallet never routes through one", () => {
+    const contracts = {
+      multiStepExecutor: A("70"),
+      makerPsmAdapter: A("71"),
+      uniswapV3Adapter: A("72"),
+      wethAdapter: A("73"),
+    }
+    const absent = { uniswapUniversalRouterAddress: ABSENT_EXTERNAL, wethAddress: ABSENT_EXTERNAL }
+    expect(liveContracts(contracts, absent)).toEqual({
+      multiStepExecutor: A("70"),
+      makerPsmAdapter: A("71"),
+    })
+    const fork = { uniswapUniversalRouterAddress: A("e1"), wethAddress: A("e2") }
+    expect(liveContracts(contracts, fork)).toEqual(contracts)
   })
 
   it("refuses an external with no code, which Etherplan would refuse after deploying the rest", async () => {

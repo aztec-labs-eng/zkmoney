@@ -7,7 +7,6 @@
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import type { MultiStepExecutor } from "@obsidion/core/oxide"
 import { WalletError } from "@obsidion/core/errors"
 import { buildMultiStepWithdrawal } from "@obsidion/app-client/executors/multi_step_withdrawal.js"
 import { ACROSS_FILL_DEADLINE_OFFSET } from "@obsidion/app-client/quotes/providers/across.js"
@@ -41,17 +40,8 @@ import { executorAdapter } from "../holdings/holdingDeployment.js"
 import { routeTip, simulateExecutorRoute, type QuoteClient } from "../holdings/moveQuote.js"
 import { MOVE_RECOVERY_CHUNKS } from "../holdings/moveRoute.js"
 import { PAR_TIP_TOKEN, type EthUsdSource } from "../tip/tipQuote.js"
+import type { ExecutorRouteDeployment } from "./executorUnwrap.js"
 import { withdrawalRecoveryChunks } from "./plainWithdrawal.js"
-
-/** What a bridge-out on the executor runs on. */
-export interface ExecutorBridgeOutDeployment {
-  executor: MultiStepExecutor
-  /** The bridge's portal, which releases the burn to the executor. */
-  portal: Address
-  dai: Address
-  /** What the protocol fee pays: the manifest's `fees.jar`. */
-  feeJar: Address
-}
 
 /** Where a bridge-out lands and what Across keeps of it. */
 export interface ExecutorBridgeOutTerms {
@@ -91,7 +81,7 @@ export interface ExecutorBridgeOut {
  * data takes more than a sponsored withdrawal's budget.
  */
 export function buildExecutorBridgeOut(
-  deployment: ExecutorBridgeOutDeployment,
+  deployment: ExecutorRouteDeployment,
   args: ExecutorBridgeOutArgs,
 ): ExecutorBridgeOut {
   if (BigInt(args.recovery.account) === 0n) {
@@ -133,7 +123,7 @@ const SIMULATION_TIP = 1n
 export async function quoteExecutorBridgeOut(
   client: QuoteClient,
   eth: EthUsdSource,
-  deployment: ExecutorBridgeOutDeployment,
+  deployment: ExecutorRouteDeployment,
   args: {
     token: BridgeOutToken
     chainId: number
@@ -165,7 +155,7 @@ export async function quoteExecutorBridgeOut(
     recipient: SIMULATION_ADDRESS,
     acrossFee: ceiling.acrossFee,
     // The floor the burn will carry, so a pool that pays less refuses the quote, not the release.
-    conversionMinOut: bridgeOutConversionMinOut({
+    conversionMinOut: stableConversionMinOut({
       amount: args.amount,
       proverTip: args.proverTip,
       fee: args.fee,
@@ -177,7 +167,7 @@ export async function quoteExecutorBridgeOut(
     simulateExecutorRoute(
       client,
       { executor: deployment.executor.address as Address },
-      { portal: deployment.portal, token: deployment.dai },
+      { portal: deployment.portal, token: deployment.token },
       // The payload holds the fee's transfer to the fee jar ahead of the route's.
       {
         ...route,
@@ -192,8 +182,11 @@ export async function quoteExecutorBridgeOut(
   return { acrossFee, minReceived, tip }
 }
 
-/** The least the conversion must return of `amount` after the fee and the tip: the swap floor. */
-export function bridgeOutConversionMinOut(args: {
+/**
+ * The least a route's DAI-to-stablecoin conversion must return of `amount` after the fee and the
+ * tip, in 6-decimal units: 1% under the peg.
+ */
+export function stableConversionMinOut(args: {
   amount: bigint
   proverTip: bigint
   fee: bigint
@@ -292,12 +285,12 @@ const THREE_POOL_MAINNET: Address = "0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7"
 
 /** The route the remainder runs: the conversion, then the Across deposit. */
 function compileExecutorBridgeOut(
-  deployment: ExecutorBridgeOutDeployment,
+  deployment: ExecutorRouteDeployment,
   terms: ExecutorBridgeOutTerms,
 ): CompiledRoute {
   const across = acrossBridgeRoute(terms.token, terms.chainId)
   if (!across) throw new Error(`Across has no ${terms.token} route to chain ${terms.chainId}`)
-  const { executor, dai } = deployment
+  const { executor, token: dai } = deployment
   const { makerPsm, curve, across: acrossAdapter } = adapters({
     chainId: 1n,
     configs: {
