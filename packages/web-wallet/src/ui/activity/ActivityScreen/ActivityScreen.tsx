@@ -36,7 +36,7 @@ import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNot
 import { OldVersionWithdrawalsNotice } from "../OldVersionWithdrawalsNotice/OldVersionWithdrawalsNotice"
 import { getOldVersionWithdrawalStore } from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
 import { useSavingsAvailable } from "@obsidion/wallet-features/flows/savings/useSavings"
-import { useSpotAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
+import { usePagedAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
 import {
   ActivityDetailHost,
   useActivityHost,
@@ -142,7 +142,7 @@ function Activity({ pages }: { pages: TransferPages }) {
       ? { ...NO_FILTERS, asset: params.get("asset")! }
       : NO_FILTERS,
   )
-  const assets = useSpotAssets(walletSession)
+  const assets = usePagedAssets(walletSession)
   const [draft, setDraft] = useState<FilterDraft | null>(null)
   const panelId = useId()
   const titleId = useId()
@@ -155,6 +155,8 @@ function Activity({ pages }: { pages: TransferPages }) {
   const list = selectActivity(feed, pagedItems(feed.items, page), filters, now, assets)
   const onSavings = list.account === "savings"
   const hydrated = onSavings ? feed.savings.hydrated : feed.hydrated
+  const assetsRead = list.account === "main" ? list.assets : undefined
+  const shown = hydrated && !assetsRead
   const total = onSavings ? feed.savings.items.length : feed.items.length
   // Requests from contacts only: the count leaves out sent requests and the non-contact inbox.
   const open = selectRequests(feed).received.length
@@ -352,8 +354,9 @@ function Activity({ pages }: { pages: TransferPages }) {
           ariaLabel={copy.applied}
         />
       )}
-      {!hydrated && <ActivityFeedSkeleton />}
-      {hydrated &&
+      {(!hydrated || assetsRead === "pending") && <ActivityFeedSkeleton />}
+      {hydrated && assetsRead === "failed" && <EmptyState body={copy.assetsFailed} />}
+      {shown &&
         days.map(({ day, rows }) => (
           <Section key={day}>
             <SectionHeader title={dayLabel(day, today)} tone="muted" as="h3" />
@@ -361,10 +364,10 @@ function Activity({ pages }: { pages: TransferPages }) {
           </Section>
         ))}
       {/* Keyed by the page, so each page watches the end afresh. */}
-      {!onSavings && hydrated && !page.complete && (
+      {!onSavings && shown && !page.complete && (
         <PageEnd key={page.records.length} onReach={pages.more} />
       )}
-      {hydrated && list.items.length === 0 && (
+      {shown && list.items.length === 0 && (
         <EmptyState body={applied.length > 0 ? copy.noMatch : copy.empty} />
       )}
     </div>

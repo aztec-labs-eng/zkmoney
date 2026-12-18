@@ -1,7 +1,13 @@
 import { parseUnits } from "viem"
-import type { ArrivalGrid, AssetPrice, FeedItem } from "@obsidion/front-core/headless"
+import type {
+  ArrivalGrid,
+  AssetPrice,
+  Feed,
+  FeedItem,
+  InvestLine,
+} from "@obsidion/front-core/headless"
 import { assetFigure } from "../../format"
-import { arrivalAhead, depositUnits, rescale } from "./investAsset"
+import { arrivalAhead, depositUnits, movesAsset, rescale, selectPagedAssets } from "./investAsset"
 import { unitsUsd } from "./investView"
 
 /** The fewest and most decimals an activity amount shows. */
@@ -114,6 +120,48 @@ export function selectAssetActivity({
       },
     ]
   })
-  const running = (row: AssetActivityRow) => (row.status === "pending" ? 0 : 1)
-  return rows.sort((a, b) => running(a) - running(b) || b.ts - a.ts).slice(0, limit)
+  return rows.sort(runningThenNewest).slice(0, limit)
+}
+
+const running = (row: AssetActivityRow) => (row.status === "pending" ? 0 : 1)
+const runningThenNewest = (a: AssetActivityRow, b: AssetActivityRow) =>
+  running(a) - running(b) || b.ts - a.ts
+
+/**
+ * The Investments overview's activity rows: what moves each asset with a page, those still running
+ * first, then the newest; at most `limit`. Undefined while the feed or the assets are unread. None
+ * once the assets' read failed: the overview's asset list reports it.
+ */
+export function selectInvestPreview({
+  feed,
+  invest,
+  symbolOf,
+  grid,
+  now,
+  limit,
+}: {
+  feed: Pick<Feed, "items" | "hydrated">
+  invest: InvestLine
+  /** The symbol an asset's amounts show. */
+  symbolOf: (id: string) => string
+  grid: ArrivalGrid | undefined
+  now: number
+  limit: number
+}): AssetActivityRow[] | undefined {
+  const paged = selectPagedAssets(invest)
+  if (!feed.hydrated || paged.status === "pending") return undefined
+  if (paged.status === "failed") return []
+  return invest.lines
+    .flatMap(({ asset, price }) =>
+      selectAssetActivity({
+        items: feed.items.filter((item) => movesAsset(item, asset)),
+        asset: { decimals: asset.decimals, symbol: symbolOf(asset.id) },
+        price,
+        grid,
+        now,
+        limit,
+      }),
+    )
+    .sort(runningThenNewest)
+    .slice(0, limit)
 }

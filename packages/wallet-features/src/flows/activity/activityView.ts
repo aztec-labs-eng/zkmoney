@@ -1,13 +1,18 @@
 import {
   FUNDING_STATUS,
+  isIncomingRequest,
   worstWithdrawalPhase,
   type Feed,
   type FeedItem,
   type MoveItem,
-  type SpotAsset,
 } from "@obsidion/front-core/headless"
 import { isUnsettled, isUnclaimedLink } from "../paylink/unclaimedLink"
-import { movesAsset } from "../invest/investAsset"
+import {
+  movesAsset,
+  movesInvesting,
+  NO_PAGED_ASSETS,
+  type PagedAssets,
+} from "../invest/investAsset"
 
 export { isUnclaimedLink }
 
@@ -20,7 +25,10 @@ export type CalendarDay = string
 export type ActivityDate = { period: ActivityPeriod } | { from: CalendarDay; to: CalendarDay }
 
 export interface ActivityFilters {
-  /** Unset lists the Wallet's feed, which carries every Savings move too. */
+  /**
+   * Unset lists the Wallet's feed, which carries every Savings move and investing asset's activity
+   * too. `wallet` leaves out what moves an investing asset with a page; an asset filter wins over it.
+   */
   account?: ActivityAccount
   /** A holding id; applies under Savings only. */
   vault?: string
@@ -46,7 +54,11 @@ export const ACTIVITY_STATUSES: readonly ActivityStatus[] = ["completed", "inPro
 export const ACTIVITY_PERIODS: readonly ActivityPeriod[] = ["last7", "last30", "thisYear"]
 
 export type ActivityList =
-  | { account: "main"; items: readonly FeedItem[] }
+  /**
+   * `assets`: the asset or Wallet filter waits on the investing assets' read, `pending` or
+   * `failed`, and lists nothing.
+   */
+  | { account: "main"; items: readonly FeedItem[]; assets?: "pending" | "failed" }
   | { account: "savings"; items: readonly MoveItem[] }
 
 /** Which Type chip an item files under; an unpaid request files under none. */
@@ -144,11 +156,10 @@ export function selectActivity(
   paged: readonly FeedItem[],
   filters: ActivityFilters,
   now: number,
-  /** The investing assets; an asset filter keeps nothing until they are read. */
-  assets: readonly Pick<SpotAsset, "id" | "held">[] = [],
+  /** The investing assets with a page, which the asset and Wallet filters read. */
+  pagedAssets: PagedAssets = NO_PAGED_ASSETS,
 ): ActivityList {
   const bounds = filters.date && dateBounds(filters.date, now)
-  const asset = filters.asset === undefined ? undefined : assets.find((a) => a.id === filters.asset)
   const keep = (item: FeedItem) => {
     const type = activityType(item)
     if (filters.types.length > 0 && (!type || !filters.types.includes(type))) return false
@@ -169,15 +180,41 @@ export function selectActivity(
       ),
     }
   }
+  const { asset: id, account } = filters
+  const readsAssets = id !== undefined || account === "wallet"
+  if (readsAssets && pagedAssets.status !== "ready")
+    return { account: "main", items: [], assets: pagedAssets.status }
+  const assets = pagedAssets.status === "ready" ? pagedAssets.assets : []
+  const asset = assets.find((a) => a.id === id)
+  const shows = (item: FeedItem) =>
+    id !== undefined
+      ? !!asset && movesAsset(item, asset)
+      : account !== "wallet" || !movesInvesting(item, assets)
   return {
     account: "main",
     items: paged.filter(
       (item) =>
         (filters.paylinks ? isUnclaimedLink(item) : !isUnsettled(item)) &&
-        (filters.asset === undefined || (!!asset && movesAsset(item, asset))) &&
+        shows(item) &&
         keep(item),
     ),
   }
+}
+
+/**
+ * What the Wallet page previews of Main's feed: its settled items but what moves an asset with a
+ * page, which that page lists. Undefined while either is unread. A failed read of the assets lists
+ * everything: Wallet would rather show an investing asset's activity than none of its own.
+ */
+export function selectWalletPreview(
+  feed: Pick<Feed, "items" | "hydrated">,
+  pagedAssets: PagedAssets,
+): FeedItem[] | undefined {
+  if (!feed.hydrated || pagedAssets.status === "pending") return undefined
+  const assets = pagedAssets.status === "ready" ? pagedAssets.assets : []
+  return feed.items.filter(
+    (item) => !isIncomingRequest(item) && !isUnsettled(item) && !movesInvesting(item, assets),
+  )
 }
 
 /** Items under the day each falls on, newest day first, in the order given. */

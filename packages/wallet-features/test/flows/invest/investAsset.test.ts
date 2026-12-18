@@ -1,11 +1,19 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import type { QueryState, SipaDeposit } from "@obsidion/front-core/headless"
+import {
+  selectInvestLine,
+  type BalanceEntry,
+  type QueryState,
+  type RecordSet,
+  type SipaDeposit,
+  type SpotAsset,
+} from "@obsidion/front-core/headless"
 import {
   arrivalAhead,
   arrivalAt,
   selectArriving,
   selectAssetPage,
+  selectPagedAssets,
 } from "../../../src/flows/invest/investAsset"
 
 const E18 = 10n ** 18n
@@ -133,5 +141,54 @@ describe("selectAssetPage", () => {
     ["unread", { line: {} }, { figure: undefined, units: undefined, withdraw: "none" }],
   ])("%s", (_, over, expected) => {
     expect(page(over)).toMatchObject(expected)
+  })
+})
+
+const SCOPE = "sandbox:0xaccount"
+const LISTED = { id: "eth", l2Token: "0xe1", decimals: 18 } as SpotAsset
+const DELISTED = { id: "btc", l2Token: "0xb2", decimals: 8 } as SpotAsset
+
+const readOf = <T>(value: T): QueryState<T> => ({ status: "ready", value, refreshing: false })
+const held = (...units: [token: string, atomic: bigint][]) =>
+  ({
+    records: units.map(([token, atomic]) => ({ scope: SCOPE, token, atomic })),
+    loaded: true,
+    failed: false,
+  } as RecordSet<BalanceEntry>)
+
+/** The assets with a page, for `listed` and the read `assets`, with `units` held. */
+const paged = (
+  listed: readonly string[] | undefined,
+  assets: QueryState<readonly SpotAsset[]>,
+  ...units: [token: string, atomic: bigint][]
+) => selectPagedAssets(selectInvestLine(listed, assets, readOf([]), held(...units), SCOPE))
+
+describe("selectPagedAssets", () => {
+  it("is pending until the assets and the listed ones' units are read", () => {
+    expect(paged(["eth"], { status: "pending", refreshing: true })).toEqual({ status: "pending" })
+    expect(paged(["eth"], readOf([LISTED]))).toEqual({ status: "pending" })
+  })
+
+  it("is the listed assets, then a delisted one the account still holds", () => {
+    expect(paged(["eth"], readOf([LISTED, DELISTED]), ["0xe1", 0n], ["0xb2", 1n])).toEqual({
+      status: "ready",
+      assets: [LISTED, DELISTED],
+    })
+  })
+
+  it("leaves out a delisted asset the account no longer holds: it has no page", () => {
+    expect(paged(["eth"], readOf([LISTED, DELISTED]), ["0xe1", 0n], ["0xb2", 0n])).toEqual({
+      status: "ready",
+      assets: [LISTED],
+    })
+  })
+
+  it("is none while Investments is closed", () => {
+    expect(paged(undefined, readOf([DELISTED]))).toEqual({ status: "ready", assets: [] })
+  })
+
+  it("reports a failed read as failed", () => {
+    const failed = { status: "failed", error: new Error("rpc"), refreshing: false } as const
+    expect(paged(["eth"], failed)).toEqual({ status: "failed" })
   })
 })

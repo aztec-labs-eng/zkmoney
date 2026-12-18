@@ -8,9 +8,11 @@ import {
   NO_FILTERS,
   removeFilter,
   selectActivity,
+  selectWalletPreview,
   withPaylinks,
   type ActivityFilters,
 } from "../../../src/flows/activity/activityView"
+import type { PagedAssets } from "../../../src/flows/invest/investAsset"
 
 const at = (month: number, day: number, hour = 12, minute = 0, ms = 0) =>
   new Date(2026, month - 1, day, hour, minute, 0, ms).getTime()
@@ -256,17 +258,68 @@ describe("the asset filter", () => {
     kind: "withdrawal",
     record: { phase: "done", deployment: { l2Token: L2.toUpperCase().replace("0X", "0x") } },
   })
-  const items = [...main, wrapped, unwrapped]
+  const WBTC = "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599"
+  const btc = { id: "btc", held: { underlying: WBTC, l2Token: `0x${"b7".repeat(32)}` } } as never
+  const bought = item("bought", at(11, 7), {
+    kind: "deposit",
+    direction: "in",
+    record: { phase: "claimed", tokenAddress: WBTC },
+  })
+  const items = [...main, wrapped, unwrapped, bought]
+
+  const read = { status: "ready", assets: [eth, btc] } as const
+  const listed = (filters: Partial<ActivityFilters>, assets: PagedAssets = read) =>
+    selectActivity(feed, items, { ...NO_FILTERS, ...filters }, now, assets)
 
   it("lists what moves the asset, under the Wallet, with its chip", () => {
     const filters = { ...NO_FILTERS, asset: "eth" }
-    const list = selectActivity(feed, items, filters, now, [eth])
-    expect(list.items.map((i) => i.id)).toEqual(["wrapped", "unwrapped"])
+    expect(listed(filters).items.map((i) => i.id)).toEqual(["wrapped", "unwrapped"])
     expect(activeFilters(filters)).toEqual([{ kind: "asset", value: "eth" }])
   })
 
-  it("lists nothing until the assets are read", () => {
-    expect(selectActivity(feed, items, { ...NO_FILTERS, asset: "eth" }, now).items).toEqual([])
+  it("lists only the named asset's activity when several have a page", () => {
+    expect(listed({ asset: "btc" }).items.map((i) => i.id)).toEqual(["bought"])
+  })
+
+  it("leaves what moves any asset to its page, off the Wallet filter", () => {
+    expect(listed({ account: "wallet" }).items.map((i) => i.id)).toEqual(ids({ account: "wallet" }))
+  })
+
+  it("keeps it in the unfiltered list, read or not", () => {
+    const all = [...ids({}), "wrapped", "unwrapped", "bought"]
+    expect(listed({}).items.map((i) => i.id)).toEqual(all)
+    expect(listed({}, { status: "pending" }).items.map((i) => i.id)).toEqual(all)
+  })
+
+  it.each([
+    ["the asset", { asset: "eth" }],
+    ["the Wallet", { account: "wallet" as const }],
+  ])("lists nothing under %s filter while the assets are unread or failed", (_, filters) => {
+    for (const status of ["pending", "failed"] as const)
+      expect(listed(filters, { status })).toEqual({ account: "main", items: [], assets: status })
+  })
+
+  describe("the Wallet preview", () => {
+    const home = { items, hydrated: true }
+    const settled = main.filter((i) => i !== request)
+
+    it("lists Main's settled items but what moves an asset with a page", () => {
+      expect(selectWalletPreview(home, read)).toEqual(settled)
+    })
+
+    it("lists everything once the assets' read failed", () => {
+      expect(selectWalletPreview(home, { status: "failed" })).toEqual([
+        ...settled,
+        wrapped,
+        unwrapped,
+        bought,
+      ])
+    })
+
+    it("is unread while the feed or the assets are", () => {
+      expect(selectWalletPreview(home, { status: "pending" })).toBeUndefined()
+      expect(selectWalletPreview({ ...home, hydrated: false }, read)).toBeUndefined()
+    })
   })
 })
 

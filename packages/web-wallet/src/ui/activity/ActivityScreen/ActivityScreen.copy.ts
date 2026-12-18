@@ -23,5 +23,7 @@ export default {
   empty: "No activity yet. Send or receive money and it will show up here.",
   // Proposed.
   noMatch: "No activity matches these filters.",
+  // Proposed copy, pending review. The investing assets an asset or Wallet filter needs are unread.
+  assetsFailed: "Couldn't load this activity. Trying again soon.",
   export: "Export CSV",
 } as const

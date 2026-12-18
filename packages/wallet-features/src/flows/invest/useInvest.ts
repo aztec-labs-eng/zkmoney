@@ -13,6 +13,7 @@ import {
   type SpotAsset,
 } from "@obsidion/front-core/headless"
 import { useAfter, useStore } from "@obsidion/front-core/react"
+import { NO_PAGED_ASSETS, selectPagedAssets, type PagedAssets } from "./investAsset"
 
 /** Invest's figures show after the first balance, as Savings' do. */
 const SHOWN_AFTER: After = { firstBalance: true }
@@ -89,6 +90,15 @@ declare module "@obsidion/front-core/headless" {
 }
 
 const NO_ASSETS: readonly SpotAsset[] = []
+
+/** The investing assets that have a page, as their read stands; none for a Session that cannot invest. */
+export function usePagedAssets({
+  moveCommands,
+  investLine,
+}: Pick<Session, "moveCommands" | "investLine">): PagedAssets {
+  const assets = useStore(investLine, selectPagedAssets)
+  return moveCommands ? assets : NO_PAGED_ASSETS
+}
 
 /**
  * The investing assets a deposit may land in: none for a Session that cannot invest, such as a

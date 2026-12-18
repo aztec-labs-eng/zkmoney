@@ -11,7 +11,7 @@ import {
   SectionHeader,
   RowGroup,
 } from "@obsidion/web-ds"
-import { selectHome, selectRequests } from "@obsidion/front-core"
+import { selectRequests } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { MovedAccountLine } from "../../identity/MovedAccountLine/MovedAccountLine"
 import { InviteRow } from "../../invite/InviteRow/InviteRow"
@@ -19,6 +19,8 @@ import { OldVersionLeftoversNotice } from "../../migration/OldVersionLeftoversNo
 import { oldVersionLeftovers } from "@obsidion/wallet-features/flows/migration/oldVersionLeftovers"
 import { UpgradeBanner } from "../../migration/UpgradeIntro"
 import { useUpgradeLock } from "@obsidion/wallet-features/flows/migration/useUpgradeLock"
+import { selectWalletPreview } from "@obsidion/wallet-features/flows/activity/activityView"
+import { usePagedAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { ActivationHome } from "../../onboarding/ActivationHome/ActivationHome"
 import { LandingNotices } from "../../onboarding/LandingNotices/LandingNotices"
 import { ClaimLinkPrompt } from "../../paylink/ClaimLinkPrompt/ClaimLinkPrompt"
@@ -37,10 +39,7 @@ import { HIDDEN_BALANCE, usdAtomicFloor } from "../../parts/format"
 import { ACTIVITY_PATH, PAYLINKS_PATH } from "../../shell/navPaths"
 import { ActivityFeedEntry } from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
 import { useVaultFaces } from "../../savings/vaultFaces"
-import {
-  isOutstandingLink,
-  isUnsettled,
-} from "@obsidion/wallet-features/flows/paylink/unclaimedLink"
+import { isOutstandingLink } from "@obsidion/wallet-features/flows/paylink/unclaimedLink"
 import { BalanceHero } from "../../portfolio/BalanceHero/BalanceHero"
 import copy from "./WalletScreen.copy"
 import styles from "./WalletScreen.module.css"
@@ -75,7 +74,7 @@ function Wallet() {
   // Requests from contacts only: the count leaves out sent requests and the non-contact inbox.
   const receivedCount = selectRequests(feed).received.length
   const unclaimedLinks = feed.items.filter(isOutstandingLink).length
-  const transactions = selectHome(feed).feed.filter((item) => !isUnsettled(item))
+  const transactions = selectWalletPreview(feed, usePagedAssets(session))
   const vaultNames = useVaultFaces()
   const oldVersionLeft = oldVersionLeftovers({
     moves: feed.savings.items.map((item) => item.move),
@@ -153,7 +152,7 @@ function Wallet() {
             title={copy.transactions}
             action={{ label: copy.viewAll, onClick: () => navigate(ACTIVITY_PATH) }}
           />
-          {!hydrated ? (
+          {!transactions ? (
             <ActivityFeedSkeleton rows={PREVIEW_ROWS} label={false} />
           ) : (
             <RowGroup>
