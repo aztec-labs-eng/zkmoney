@@ -1,4 +1,5 @@
 import { Children, useRef, type PointerEvent, type ReactNode } from "react"
+import { Icon, type IconName } from "./Icon"
 
 export interface PromoCarouselProps {
   /** `PromoCard`s. */
@@ -92,19 +93,23 @@ function nearestCardLeft(track: HTMLElement) {
 export interface PromoCardProps {
   title: string
   body?: string
-  /** In the bottom-right corner, such as a `PromoArt`. */
-  art?: ReactNode
+  /** The glyph in a disc on the card's right. */
+  icon?: IconName
   onClick?: () => void
   ariaLabel?: string
 }
 
-/** An 88px promotion on the card surface: a title, a line under it and art in its corner. */
-export function PromoCard({ title, body, art, onClick, ariaLabel }: PromoCardProps) {
+/** An 88px promotion on the card surface: a title, a line under it and a glyph on its right. */
+export function PromoCard({ title, body, icon, onClick, ariaLabel }: PromoCardProps) {
   const content = (
     <>
       <span className="zkm-promo-card__title">{title}</span>
       {body && <span className="zkm-promo-card__body">{body}</span>}
-      {art !== undefined && <span className="zkm-promo-card__art">{art}</span>}
+      {icon && (
+        <span className="zkm-promo-card__icon">
+          <Icon name={icon} size={20} />
+        </span>
+      )}
     </>
   )
   if (!onClick) return <div className="zkm-promo-card">{content}</div>

@@ -643,6 +643,33 @@ export function upsertL1WalletContact(
   return [next, merged]
 }
 
+/**
+ * Batch upsert of L1 wallets found in synced history. Skips any address an L1 row recorded in
+ * `replacedAddresses` (live or tombstoned), so editing an address away never resurrects the old one.
+ */
+export function upsertL1WalletContacts(
+  book: readonly StoredContact[],
+  inputs: readonly UpsertL1WalletContactInput[],
+  now: number,
+  id: () => string,
+): Changed<number> {
+  const replaced = new Set(
+    book.flatMap((entry) =>
+      addressKindOf(entry) === "ethereum-l1"
+        ? (entry.l1Wallet?.replacedAddresses ?? []).map(normalizeAddress)
+        : [],
+    ),
+  )
+  let next = [...book]
+  let applied = 0
+  for (const input of inputs) {
+    if (replaced.has(normalizeAddress(input.address))) continue
+    ;[next] = upsertL1WalletContact(next, input, now, id)
+    applied++
+  }
+  return [next, applied]
+}
+
 /** Names an L1 contact only if it is still live and unlabeled: one renamed or removed stays so. */
 export function nameUnlabeledL1Contact(
   book: readonly StoredContact[],
@@ -897,6 +924,8 @@ export interface Contacts {
   /** {@link updateL2Address}; with `w`, inside that write, once `ready` settled. */
   updateL2Address(tag: string, l2Address: string, w?: Write): Promise<string[]>
   upsertL1WalletContact(input: UpsertL1WalletContactInput): Promise<Contact>
+  /** {@link upsertL1WalletContacts}; with `w`, inside that write, once `ready` settled. */
+  upsertL1WalletContacts(inputs: readonly UpsertL1WalletContactInput[], w?: Write): Promise<number>
   nameUnlabeledL1Contact(
     identity: { address: string; provider: string },
     name: string,
@@ -962,6 +991,8 @@ export function createContacts({
     updateL2Address: (tag, address, w) => change((book) => updateL2Address(book, tag, address), w),
     upsertL1WalletContact: (input) =>
       change((book, at, id) => upsertL1WalletContact(book, input, at, id)),
+    upsertL1WalletContacts: (inputs, w) =>
+      change((book, at, id) => upsertL1WalletContacts(book, inputs, at, id), w),
     nameUnlabeledL1Contact: (identity, name) =>
       change((book) => nameUnlabeledL1Contact(book, identity, name)),
     updateL1WalletContact: (input) =>

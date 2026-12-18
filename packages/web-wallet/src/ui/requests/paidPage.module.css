@@ -52,10 +52,6 @@
 .foot :global(.ww-invite-modal-foot) {
   margin: 0;
 }
-.foot :global(.ww-invite__link) {
-  color: var(--accent-indigo-text);
-  font-weight: 600;
-}
 @media (max-width: 640px) {
   .heading {
     font-size: 32px;

@@ -113,7 +113,7 @@ describe("a bridge call whose wallet gives no hash", () => {
     expect(w.report).not.toHaveBeenCalled()
   })
 
-  it("leaves a closed sheet alone, and still saves the hash the wallet returns later", async () => {
+  it("leaves a closed sheet alone, and still saves the hash and wallet the wallet returns later", async () => {
     const answer = walletAnswer()
     const { w, wake, sending, mine } = await signing()
     w.sheet.abort()
@@ -128,6 +128,11 @@ describe("a bridge call whose wallet gives no hash", () => {
     expect(w.track).toHaveBeenCalledOnce()
     expect(w.onSent).not.toHaveBeenCalled()
     expect(w.flow.state.get().sent).toBeUndefined()
+    await vi.waitFor(async () =>
+      expect(await w.contacts.all()).toMatchObject([
+        { address: ACCOUNT, l1Wallet: { provenance: "deposit-attested" } },
+      ]),
+    )
   })
 
   it("ends the signing record when the wallet refuses while the chain shows nothing", async () => {

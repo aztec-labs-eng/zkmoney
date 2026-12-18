@@ -159,12 +159,15 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
   /** The newest review asked for; only its answer is kept. */
   let asked = 0
 
-  /** Saves the sent bridge-in's hash and, with the sheet open, shows its status. Never throws. */
+  /**
+   * Saves the sent bridge-in's hash and its sending wallet and, with the sheet open, shows its
+   * status. Never throws.
+   */
   const track = async (id: string, depositor: Address, hash: Hex, send: BridgeInSend) => {
+    if (!send.pays)
+      saveSendingWallet(deps.contacts, { address: depositor, walletName: send.walletName }, now)
     if (!ended.aborted) {
       dispatch({ type: "sent", id })
-      if (!send.pays)
-        saveSendingWallet(deps.contacts, { address: depositor, walletName: send.walletName }, now)
       latest().onSent(hash)
     }
     try {

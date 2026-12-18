@@ -28,6 +28,7 @@ import { useUserFlowActive } from "@obsidion/wallet-features/flows/operations/us
 import errorWords from "@obsidion/wallet-features/errorCatalog.copy"
 import { useAnalytics } from "../../../lib/analytics"
 import type { InvestCoin } from "@obsidion/wallet-features/flows/deposit/investDeposit"
+import { coinPicked } from "@obsidion/wallet-features/flows/deposit/addMoney"
 import { useInvestCoins } from "@obsidion/wallet-features/flows/deposit/useInvestCoins"
 import { InvestDepositSheet } from "../InvestDepositSheet/InvestDepositSheet"
 import { writeClipboard } from "../../parts/hooks"
@@ -1183,6 +1184,12 @@ function DepositScreenBody({
         setInvesting(investCoins.find((c) => c.coin.symbol === coin.symbol))
         closeEntry()
       }}
+      onCoinPicked={(chainId, symbol) =>
+        analytics.fireEvent(
+          "deposit_coin_picked",
+          coinPicked({ chainId, symbol }, l1ChainId, investCoins),
+        )
+      }
       token={token}
       onPickToken={steps.pickToken}
       onConnect={bridgeMode || l1.account ? undefined : () => void l1.connect()}

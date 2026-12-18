@@ -10,7 +10,6 @@ import {
   legacyStore,
   mergedRows,
   operationRows,
-  syncCatchUp,
   type BackupRotationRecord,
   type BridgeIns,
   type Transfers,
@@ -99,6 +98,8 @@ export function feedBase(
   operations: Pick<Operations, "view">,
   moves: Pick<MoveStore, "view">,
   movesReplayed: ReadonlyStore<boolean>,
+  /** The boot sync is replaying history; a later catch-up is not. */
+  syncing: ReadonlyStore<boolean>,
   rollup: {
     upgrades: UpgradeActivity
     oldVersionWithdrawals: ReadonlyStore<Loaded<OldVersionWithdrawal>>
@@ -121,7 +122,7 @@ export function feedBase(
       rollup.oldVersionWithdrawals,
       processing,
       rotations,
-      syncCatchUp.status,
+      syncing,
       wallClock,
     ] as const,
     (
@@ -138,7 +139,7 @@ export function feedBase(
       oldVersionWithdrawals,
       processing,
       rotations,
-      catching,
+      booting,
       now,
     ) => ({
       links,
@@ -157,7 +158,7 @@ export function feedBase(
       // A funding whose attempt is not read reads as pending; the Passkeys sheet says why.
       rotations: rotations.loaded && !rotations.failed ? rotations.records : "unread",
       rotationsFailed: rotations.failed,
-      catchingUp: catching,
+      syncing: booting,
       now,
     }),
   )

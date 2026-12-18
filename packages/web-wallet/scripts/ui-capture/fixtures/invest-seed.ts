@@ -65,13 +65,17 @@ const EXECUTOR: Address = "0x0e5e000000000000000000000000000000000e5e"
 const USD = 342_480_000_000n
 const HELD = UNIT / 2n
 
+const L2_TOKEN = `0x${"e7".repeat(32)}`
+
 export const INVEST_ASSET = {
   id: INVEST_ID,
+  kind: "spot",
+  l2Token: L2_TOKEN,
   held: {
     portal: PORTAL,
     token: WETH,
     underlying: WETH,
-    l2Token: `0x${"e7".repeat(32)}`,
+    l2Token: L2_TOKEN,
   },
   price: { kind: "defillama", coin: `ethereum:${WETH}` },
   market: { kind: "coinmarketcap", id: 1027 },
