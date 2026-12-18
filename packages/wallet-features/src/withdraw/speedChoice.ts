@@ -1,5 +1,5 @@
 /** The rules of the Standard/Faster choice every tipped burn offers. */
-import type { FasterWithdrawal } from "@obsidion/front-core/headless"
+import type { FasterWithdrawal, WithdrawalEta } from "@obsidion/front-core/headless"
 import type { WithdrawalSpeed } from "./withdrawalSpeed"
 
 /** The most a tip may cost for Faster to be the opening choice: 2 DAI. */
@@ -31,3 +31,21 @@ export const selectSpeedTip = (
   settled: boolean,
   blocked = false,
 ) => (speed === "faster" && offer && !settled && !blocked ? offer.proverTip : 0n)
+
+/**
+ * What a review shows of a choice: whether the burn goes fast, which a settled offer counts as, and
+ * the ETA of that speed. The offer's ETA while one stands, else the latest quote's standard one.
+ */
+export function selectSpeedShown(
+  choice: { offer?: FasterWithdrawal; settled: boolean; eta?: WithdrawalEta },
+  proverTip: bigint,
+): { fast: boolean; etaSeconds: number | undefined } {
+  const { offer, settled, eta } = choice
+  const fast = proverTip > 0n || settled
+  const etaSeconds = offer
+    ? fast
+      ? offer.tippedEtaSeconds
+      : offer.standardEtaSeconds
+    : eta?.standardSeconds
+  return { fast, etaSeconds }
+}

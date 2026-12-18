@@ -19,6 +19,7 @@ import { receiveAssetIcon } from "../../withdrawAssetIcons/withdrawAssetIcons"
 import { SpeedCards } from "../SpeedCards/SpeedCards"
 import { DepositFact } from "../../../parts/DepositFact"
 import { etaLabel } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
+import { selectSpeedShown } from "@obsidion/wallet-features/withdraw/speedChoice"
 
 /**
  * The withdraw flow's steps for an investing asset as From: its amount, with To fixed to ETH on
@@ -61,9 +62,7 @@ export function InvestEthSteps({
   }
 
   if (phase === "review") {
-    const { choice, outcome } = w.speed
-    const fast = outcome.proverTip > 0n || choice.settled
-    const eta = fast ? choice.offer?.tippedEtaSeconds : choice.eta?.standardSeconds
+    const { fast, etaSeconds: eta } = selectSpeedShown(w.speed.choice, w.speed.outcome.proverTip)
     const speedName = fast ? copy.review.fast : copy.review.standard
     const speedLine =
       eta === undefined

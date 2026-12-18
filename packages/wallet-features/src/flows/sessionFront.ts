@@ -389,7 +389,7 @@ export interface FrontPage
   tokenServices: TokenServices
   speedupEstimator: Service<WithdrawalSpeedupEstimator>
   /** A demo page's stand-in reads: the real read where one is missing. */
-  loaders?: Partial<Pick<PageLoaders, "fasterOffer">>
+  loaders?: Partial<Pick<PageLoaders, "fasterOffer" | "investFasterOffer">>
   config: PageReadsConfig & FillDetectorConfig & { nodeEndpointDigest?: string }
   chain: PageChain
 }
@@ -1174,9 +1174,10 @@ export function sessionFront(
     ...(work?.tasks ?? []),
   ]
   /** A bridge's faster offer under `name`: the deployment's own when `bridge` is unset. */
-  const offersOn = (name: string, bridge?: FasterBridge) =>
-    page.loaders?.fasterOffer
-      ? fasterOffers(page.query, {}, page.loaders.fasterOffer, page.now, name)
+  const offersOn = (name: "fasterOffer" | "investFasterOffer", bridge?: FasterBridge) => {
+    const demo = page.loaders?.[name]
+    return demo
+      ? fasterOffers(page.query, {}, demo, page.now, name)
       : fasterOffers(
           page.query,
           { speedupEstimator: page.speedupEstimator },
@@ -1185,6 +1186,7 @@ export function sessionFront(
           page.now,
           name,
         )
+  }
   const fasterOffer = offersOn("fasterOffer")
   const backupAddRelease = backupAddReleases(page.query, session.burnDurations, {
     wallet: page.wallet,

@@ -1,10 +1,17 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import type { Lookup } from "@obsidion/front-core/headless"
+import { USD_PRICE_DECIMALS, type Lookup } from "@obsidion/front-core/headless"
+import { fmt } from "../../../src/fmt"
+import { assetFigure } from "../../../src/format"
+import copy from "../../../src/withdraw/investWithdraw.copy"
+import quoteCopy from "../../../src/withdraw/withdrawQuote.copy"
 import {
+  investFigures,
   investWithdrawMax,
   investWithdrawTransition,
   selectInvestFasterCovers,
+  selectInvestReviewRequoted,
+  selectInvestWithdrawLines,
   selectInvestWithdrawProblem,
   selectInvestWithdrawRequest,
   type InvestWithdrawQuote,
@@ -116,6 +123,134 @@ describe("selectInvestWithdrawProblem", () => {
     ["a quote on its way", problem(E18, E18, { status: "waiting", late: false }), undefined],
   ])("reads %s", (_name, read, expected) => {
     expect(read).toEqual(expected)
+  })
+})
+
+describe("investFigures", () => {
+  it("writes an amount beside its worth once the price is read", () => {
+    const usd = 2_000n * 10n ** BigInt(USD_PRICE_DECIMALS)
+    const { figure, priced } = investFigures("ETH", 18, { usd })
+    expect(figure(E18 / 4n)).toBe(assetFigure(E18 / 4n, 18, "ETH"))
+    expect(priced(E18 / 4n)).toBe(fmt(copy.priced, { amount: figure(E18 / 4n), usd: "$500.00" }))
+  })
+
+  it("writes the figure alone while the price is unread, and no figure for an unknown amount", () => {
+    const { figure, priced } = investFigures("ETH", 18, undefined)
+    expect(priced(E18 / 4n)).toBe(figure(E18 / 4n))
+    expect(figure(undefined)).toBe(copy.noFigure)
+  })
+})
+
+describe("selectInvestWithdrawLines", () => {
+  const TO = "0x7777777777777777777777777777777777777777"
+  const figures = {
+    figure: (atomic: bigint | undefined) => (atomic === undefined ? "--" : `${atomic} ETH`),
+    priced: (atomic: bigint | undefined) => (atomic === undefined ? "--" : `${atomic} ETH ($)`),
+  }
+  const lines = (over: Partial<Parameters<typeof selectInvestWithdrawLines>[0]> = {}) =>
+    selectInvestWithdrawLines({
+      address: TO,
+      screening: { status: "compliant", late: false },
+      typedError: undefined,
+      problem: undefined,
+      quoted: undefined,
+      units: 5n,
+      cap: 9n,
+      figures,
+      ...over,
+    })
+
+  it.each<
+    [string, Partial<Parameters<typeof selectInvestWithdrawLines>[0]>, string | undefined, boolean]
+  >([
+    ["nothing for a cleared address", {}, undefined, false],
+    [
+      "nothing before an address is typed",
+      { address: " ", screening: undefined },
+      undefined,
+      false,
+    ],
+    ["an address that is not one", { address: "0x12" }, copy.address.invalid, false],
+    [
+      "a blocked address",
+      { screening: { status: "blocked", late: false } },
+      copy.address.blocked,
+      false,
+    ],
+    [
+      "a check in progress",
+      { screening: { status: "screening", late: false } },
+      copy.address.checking,
+      false,
+    ],
+    [
+      "a check past its wait as unchecked",
+      { screening: { status: "screening", late: true } },
+      copy.address.unchecked,
+      true,
+    ],
+    [
+      "a check that failed as unchecked",
+      { screening: { status: "error", late: false } },
+      copy.address.unchecked,
+      true,
+    ],
+  ])("says %s under the address", (_name, over, line, failed) => {
+    const read = lines(over)
+    expect(read.addressLine).toBe(line)
+    expect(read.screenFailed).toBe(failed)
+  })
+
+  it.each<[string, Partial<Parameters<typeof selectInvestWithdrawLines>[0]>, string | undefined]>([
+    ["nothing for an amount that fits", {}, undefined],
+    ["the typed amount's error first", { typedError: "Bad", problem: { kind: "limit" } }, "Bad"],
+    [
+      "the balance when overspent",
+      { problem: { kind: "overspent" } },
+      fmt(copy.overspent, { available: "5 ETH" }),
+    ],
+    [
+      "the limit per withdrawal",
+      { problem: { kind: "limit" } },
+      fmt(copy.limit, { limit: "9 ETH" }),
+    ],
+    [
+      "the fee the amount must pass",
+      { problem: { kind: "fee", fee: 3n } },
+      fmt(copy.feeNotCovered, { fee: "3 ETH" }),
+    ],
+    ["a fee over the amount with no figure", { problem: { kind: "fee" } }, copy.feeOverAmount],
+    ["a quote that failed", { problem: { kind: "unquoted" } }, copy.unquoted],
+  ])("says %s about the amount", (_name, over, line) => {
+    expect(lines(over).problemLine).toBe(line)
+  })
+
+  it("prices every fee and what arrives, noting the protocol fee", () => {
+    const read = lines({ quoted: { ...QUOTE, proverTip: 5n } })
+    expect(read.fee).toEqual({
+      label: copy.fee,
+      value: figures.priced(105n),
+      note: fmt(quoteCopy.protocolFee, { fee: figures.priced(70n) }),
+    })
+    expect(read.receives).toEqual({ label: copy.receives, value: figures.priced(QUOTE.receives) })
+  })
+
+  it("writes no figure and no note before a quote", () => {
+    const read = lines()
+    expect(read.fee).toEqual({ label: copy.fee, value: figures.priced(undefined) })
+    expect(read.receives.value).toBe(figures.priced(undefined))
+  })
+})
+
+describe("selectInvestReviewRequoted", () => {
+  it.each<[string, boolean | undefined, bigint, boolean | undefined, boolean]>([
+    ["a burn stopped on a moved quote", true, 0n, undefined, true],
+    ["a frozen tip the fresh fees no longer leave room for", undefined, 5n, false, true],
+    ["a frozen tip that still fits", undefined, 5n, true, false],
+    ["a frozen tip while the fresh quote is out", undefined, 5n, undefined, false],
+    ["no tip, whatever the fees", undefined, 0n, false, false],
+  ])("says the fees went up for %s: %s", (_name, requoted, tip, covers, said) => {
+    expect(selectInvestReviewRequoted(requoted, tip, covers)).toBe(said)
   })
 })
 

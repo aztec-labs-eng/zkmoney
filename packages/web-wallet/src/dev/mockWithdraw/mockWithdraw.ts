@@ -75,6 +75,8 @@ const SWAP_COST = dai("0.85")
 /** What a gas share's second swap adds to the swap relayer's tip. */
 const GAS_SWAP_TIP = dai("0.12")
 const USD_PER_ETH = 3_000n
+/** The same tip in wei, at {@link USD_PER_ETH}. */
+const ETH_TIP = TIP / USD_PER_ETH
 
 type Speed = "ready" | "loading" | "none" | "failed"
 type Kind = "direct" | "swap" | "bridge"
@@ -546,7 +548,7 @@ export const WITHDRAW_MOCKS: Record<WithdrawMockName, MockDef> = {
 }
 
 /** Answers like the speed estimator after a short wait: Fast, none, never, or a failure. */
-function speedLoader(speed: Speed, clock: () => PageClock): LoadFasterWithdrawal {
+function speedLoader(speed: Speed, clock: () => PageClock, tip = TIP): LoadFasterWithdrawal {
   return async () => {
     if (speed === "loading") return new Promise(() => {})
     await delay(clock(), 600)
@@ -565,7 +567,7 @@ function speedLoader(speed: Speed, clock: () => PageClock): LoadFasterWithdrawal
     return {
       estimate,
       quote: {
-        proverTip: speed === "none" ? 0n : TIP,
+        proverTip: speed === "none" ? 0n : tip,
         gasPriceWei: 2_000_000_000n,
         usdPerEth: USD_PER_ETH * 10n ** 8n,
         subsidy: 0n,
@@ -688,6 +690,7 @@ export function withdrawMock(
       executor: async () => ({ fee: BASE_FEE - WITHDRAW_RELAYER_TIP }),
     },
     fasterOffer: speedLoader(def.speed ?? "ready", clock),
+    investFasterOffer: speedLoader(def.speed ?? "ready", clock, ETH_TIP),
   }
   return {
     connected: false,

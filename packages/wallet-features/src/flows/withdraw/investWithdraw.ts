@@ -1,4 +1,10 @@
-import type { Lookup } from "@obsidion/front-core/headless"
+import { isAddress } from "viem"
+import type { AssetPrice, Lookup } from "@obsidion/front-core/headless"
+import { fmt } from "../../fmt"
+import { assetFigure } from "../../format"
+import copy from "../../withdraw/investWithdraw.copy"
+import quoteCopy from "../../withdraw/withdrawQuote.copy"
+import { unitsUsd } from "../token/unitsUsd"
 
 /** What a withdrawal of an investing asset as ETH costs and pays, in the asset's base units. */
 export interface InvestWithdrawQuote {
@@ -98,6 +104,96 @@ export function selectInvestWithdrawProblem(
   const fee = tipsOf(quote.error)
   return fee === undefined ? { kind: "unquoted" } : { kind: "fee", fee }
 }
+
+/**
+ * How a withdrawal writes amounts of its asset: `figure` alone, and `priced` beside its worth in
+ * dollars once the price is read. An unknown amount reads as no figure.
+ */
+export function investFigures(
+  symbol: string,
+  decimals: number,
+  price: Pick<AssetPrice, "usd"> | undefined,
+) {
+  const figure = (atomic: bigint | undefined) =>
+    atomic === undefined ? copy.noFigure : assetFigure(atomic, decimals, symbol)
+  const priced = (atomic: bigint | undefined) => {
+    const usd = atomic === undefined ? undefined : unitsUsd(atomic, decimals, price)
+    return usd ? fmt(copy.priced, { amount: figure(atomic), usd }) : figure(atomic)
+  }
+  return { figure, priced }
+}
+
+/** Where screening stands on the address: `late` once it has waited past its patience. */
+export interface InvestAddressScreening {
+  status: "screening" | "compliant" | "blocked" | "error"
+  late: boolean
+}
+
+/**
+ * What a withdrawal's form and review say: the line under the address, the amount's problem, and
+ * the Fee and You receive rows. `screenFailed`: screening could not answer, so the form offers a
+ * retry.
+ */
+export function selectInvestWithdrawLines(input: {
+  /** The address as typed. */
+  address: string
+  screening: InvestAddressScreening | undefined
+  /** Why the typed amount is not a number of the asset. */
+  typedError: string | undefined
+  problem: InvestWithdrawProblem | undefined
+  quoted: InvestWithdrawQuote | undefined
+  units: bigint | undefined
+  cap: bigint | undefined
+  figures: ReturnType<typeof investFigures>
+}) {
+  const { screening, problem, quoted, figures } = input
+  const { figure, priced } = figures
+  const typed = input.address.trim()
+  const status = screening?.status
+  const screenFailed = status === "error" || (status === "screening" && !!screening?.late)
+  const addressLine =
+    typed && !isAddress(typed)
+      ? copy.address.invalid
+      : status === "blocked"
+      ? copy.address.blocked
+      : screenFailed
+      ? copy.address.unchecked
+      : status === "screening"
+      ? copy.address.checking
+      : undefined
+  const problemLine =
+    input.typedError ??
+    (problem?.kind === "overspent"
+      ? fmt(copy.overspent, { available: figure(input.units) })
+      : problem?.kind === "limit"
+      ? fmt(copy.limit, { limit: figure(input.cap) })
+      : problem?.kind === "fee"
+      ? problem.fee === undefined
+        ? copy.feeOverAmount
+        : fmt(copy.feeNotCovered, { fee: figure(problem.fee) })
+      : problem?.kind === "unquoted"
+      ? copy.unquoted
+      : undefined)
+  const fee = {
+    label: copy.fee,
+    value: priced(quoted && investWithdrawFee(quoted)),
+    ...(quoted?.protocolFee
+      ? { note: fmt(quoteCopy.protocolFee, { fee: priced(quoted.protocolFee) }) }
+      : {}),
+  }
+  const receives = { label: copy.receives, value: priced(quoted?.receives) }
+  return { screenFailed, addressLine, problemLine, fee, receives }
+}
+
+/**
+ * Whether the review says the fees went up: the burn stopped on a moved quote, or the Faster tip
+ * frozen at the review no longer fits the amount on a fresh quote.
+ */
+export const selectInvestReviewRequoted = (
+  requoted: boolean | undefined,
+  frozenTip: bigint,
+  covers: boolean | undefined,
+): boolean => !!requoted || (frozenTip > 0n && covers === false)
 
 /** The sheet's step: the form, the review of a quoted withdrawal, or the burn being sent. */
 export interface InvestWithdrawState {

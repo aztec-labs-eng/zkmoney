@@ -30,6 +30,7 @@ import {
 } from "./bridgeOutQuote"
 import { freshDaiForGas, type FreshQuote } from "./freshAddressGateway"
 import type { WithdrawalSpeed } from "../../withdraw/withdrawalSpeed"
+import { selectSpeedShown } from "../../withdraw/speedChoice"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 import type { LimitProblem } from "../../limits/publicLimitWords"
 
@@ -450,12 +451,7 @@ export function selectWithdrawQuote(
   // A blocked Faster falls back to Standard.
   const blocked = !!offer && !settled && covers === false
   const proverTip = asks.speed === "faster" && offer && !settled && !blocked ? offer.proverTip : 0n
-  const fast = proverTip > 0n || settled
-  const etaSeconds = offer
-    ? fast
-      ? offer.tippedEtaSeconds
-      : offer.standardEtaSeconds
-    : quotes.eta?.standardSeconds
+  const { fast, etaSeconds } = selectSpeedShown({ offer, settled, eta: quotes.eta }, proverTip)
   const etaMinutes =
     etaSeconds === undefined
       ? undefined

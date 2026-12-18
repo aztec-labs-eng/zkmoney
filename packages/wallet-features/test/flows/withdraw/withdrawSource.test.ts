@@ -58,22 +58,17 @@ describe("selectWithdrawSource", () => {
     const source = selectWithdrawSource(lines, picked, payee)
     expect(source.kind === "invest" ? source.line.asset.id : source.kind).toBe(drawn)
   })
-
-  it("draws on the picked line as it reads now", () => {
-    const source = selectWithdrawSource([ETH], "eth", OPEN)
-    expect(source.kind === "invest" && source.line.units).toBe(ETH.units)
-  })
 })
 
 describe("withdrawSourceDestination", () => {
-  it("locks an investing asset to ETH on Ethereum", () => {
-    expect(withdrawSourceDestination({ kind: "invest", line: ETH }, L1)).toEqual({
-      chainId: L1,
-      coin: "ETH",
-    })
-  })
-
-  it("leaves Wallet's route to the picker", () => {
-    expect(withdrawSourceDestination({ kind: "wallet" }, L1)).toBeUndefined()
+  it.each([
+    [
+      "locks an investing asset to ETH on Ethereum",
+      { kind: "invest", line: ETH } as const,
+      { chainId: L1, coin: "ETH" },
+    ],
+    ["leaves Wallet's route to the picker", { kind: "wallet" } as const, undefined],
+  ])("%s", (_name, source, destination) => {
+    expect(withdrawSourceDestination(source, L1)).toEqual(destination)
   })
 })

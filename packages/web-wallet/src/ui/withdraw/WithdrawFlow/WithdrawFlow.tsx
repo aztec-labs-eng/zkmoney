@@ -381,9 +381,11 @@ export function WithdrawFlow({
   const source = selectWithdrawSource(investLines, picked, payee)
   const investLine = source.kind === "invest" ? source.line : undefined
   const locked = withdrawSourceDestination(source, l1ChainId)
+  const investShown = !!locked && step === "amount"
+  // Read only while the ETH steps show; another asset, or none, starts an empty form.
   const ethWithdrawal = useInvestWithdraw({
-    line: investLine,
-    address: investLine ? recipient ?? "" : "",
+    line: investShown ? investLine : undefined,
+    address: investShown ? recipient ?? "" : "",
     onClose,
   })
   if (
@@ -554,7 +556,6 @@ export function WithdrawFlow({
       : undefined
   const walletPill = walletId && <WalletPill wallet={walletId.name} address={walletId.address} />
 
-  const investShown = !!locked && step === "amount"
   const { showPicker, key, dir } = useFlowSteps({
     key: investShown ? `invest-${ethWithdrawal.phase}` : step,
     depth: s.history.length + (investShown ? INVEST_DEPTH[ethWithdrawal.phase] : 0),
@@ -1080,7 +1081,7 @@ export function WithdrawFlow({
                   ),
                   title: copy.source.invest,
                   tag: symbol,
-                  detail: assetFigure(line.units ?? 0n, line.asset.decimals, symbol),
+                  detail: assetFigure(line.units, line.asset.decimals, symbol),
                   testId: `withdraw-source-${line.asset.id}`,
                 }
               }),

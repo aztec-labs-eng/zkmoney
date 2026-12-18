@@ -20,9 +20,12 @@ export const leavesAsEth = (asset: Pick<SpotAsset, "held">): boolean =>
 export function selectEthSources(
   lines: readonly InvestLineFigures[],
   payee: { donation: boolean; etherfiCash: boolean },
-): InvestLineFigures[] {
+): (InvestLineFigures & { units: bigint })[] {
   if (payee.donation || payee.etherfiCash) return []
-  return lines.filter((line) => leavesAsEth(line.asset) && (line.units ?? 0n) > 0n)
+  return lines.filter(
+    (line): line is InvestLineFigures & { units: bigint } =>
+      leavesAsEth(line.asset) && line.units !== undefined && line.units > 0n,
+  )
 }
 
 /**
