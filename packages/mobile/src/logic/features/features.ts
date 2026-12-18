@@ -1,0 +1,19 @@
+/**
+ * The features a build turns on, which `app.config.ts` sets for each variant in `extra.features`:
+ * on in the staging build, off in production until the feature ships there (Théo, 2026-12-16).
+ */
+export interface Features {
+  /**
+   * The multi-passkey flow: a second key at sign-up, Account protection, a later key's add, and
+   * payments a phone key signs.
+   */
+  multiPasskey: boolean
+}
+
+/** The build's features. A feature `extra` doesn't turn on is off. */
+export function featuresOf(extra: unknown): Features {
+  const named = (
+    extra as { features?: Partial<Record<keyof Features, unknown>> } | null | undefined
+  )?.features
+  return { multiPasskey: named?.multiPasskey === true }
+}

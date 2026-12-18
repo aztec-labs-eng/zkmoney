@@ -15,6 +15,7 @@ export const signedRequests = {
   withdraw: true,
   investWithdraw: true,
   moveSavings: true,
+  keyAddSign: true,
 } as const satisfies {
   [M in EngineMethod]?: true | Extract<EngineRequests[M]["params"], { action: string }>["action"]
 }

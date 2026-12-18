@@ -47,8 +47,20 @@ export const copy = {
   remove: {
     title: "Remove @{tag} from this phone?",
     body: "Your money stays in @{tag}'s account. To add it back, log in with its passkey.",
+    // Proposed copy, pending review: with the multi-passkey flow, a key's add may be moving the
+    // money to another account.
+    bodySecondKey: "This doesn't close @{tag}'s account. To add it back, log in with its passkey.",
     confirm: "Remove",
     cancel: "Cancel",
+  },
+  /**
+   * Proposed copy, pending review. Remove, a sign-up or another account's log-in, while a key's add
+   * runs on @{tag}, the account whose add it is.
+   */
+  addRuns: {
+    title: "@{tag} is still adding a key",
+    body: "Log in as @{tag} and finish adding it first.",
+    ok: "OK",
   },
   closed: "You closed the passkey prompt.",
   /** The title of the `passkey.noWallet` refusal; the line under it is the refusal's own words. */

@@ -35,6 +35,7 @@ import {
   linkStanding,
   payeeOf,
   paymentSince,
+  beatWords,
   shownLink,
   sheetBeat,
   slowFor,
@@ -399,6 +400,7 @@ export function PaySheet({
           what={what}
           paused={paused}
           demo={demo}
+          payment={ours}
         />
       </Sheet>
     )
@@ -594,6 +596,7 @@ export function Wait({
   what,
   paused,
   demo,
+  payment,
 }: {
   beat: WaitBeat
   /** When the beat began. */
@@ -602,11 +605,13 @@ export function Wait({
   paused: boolean
   /** The demo runs: its passkey step is simulated, and says so. */
   demo: boolean
+  /** The payment that waits, whose `phoneKey` names the phone's check in place of the passkey. */
+  payment?: EnginePayment
 }) {
   const styles = useStyles()
   const { color } = usePalette()
   const simulated = demo && beat === "passkey"
-  const title = simulated ? copy.demo.passkey.title : copy.wait.beat[beat]
+  const title = simulated ? copy.demo.passkey.title : beatWords(copy.wait.beat, beat, payment)
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     if (beat !== "preparing") return

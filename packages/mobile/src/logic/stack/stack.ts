@@ -12,6 +12,7 @@ export type Tab =
   | "contacts"
   | "requests"
   | "settings"
+  | "protection"
   | "notifications"
 
 /**
@@ -81,7 +82,7 @@ export function stackOf({
 
 /**
  * A deposit address opens over Add money, where its token was picked, and so does an Invest
- * deposit picked there.
+ * deposit picked there. Account protection opens over Settings.
  */
 function pagesOf(
   bar: BarTab,
@@ -90,6 +91,7 @@ function pagesOf(
   investFrom?: "addFunds",
 ): [BarTab, ...Tab[]] {
   if (isBarTab(tab)) return [tab]
+  if (tab === "protection") return [bar, "settings", "protection"]
   if (tab === "contacts")
     return [...pagesOf(bar, contactsFrom, contactsFrom, investFrom), "contacts"]
   if (tab === "requests") return [...pagesOf(bar, "contacts", contactsFrom, investFrom), "requests"]

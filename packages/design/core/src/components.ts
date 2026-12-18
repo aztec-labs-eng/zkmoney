@@ -114,6 +114,7 @@ export const components = {
   PriceChart: { native: "PriceChart", note: "the web wallet's Invest PriceChart" },
   ProfileBackground: { web: "ProfileBackground" },
   ProgressSpinner: { web: "ProgressSpinner" },
+  ProtectionCard: { web: "ProtectionCard", native: "ProtectionCard" },
   PromoBanner: { web: "PromoBanner" },
   PurpleBlueGradientBackground: { web: "PurpleBlueGradientBackground" },
   Qr: { native: "Qr", note: "the web wallet's StyledQr" },

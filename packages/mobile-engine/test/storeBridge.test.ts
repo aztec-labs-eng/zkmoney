@@ -37,6 +37,7 @@ function session() {
       invest: memoryStore({ available: false, complete: true, failed: false, lines: [] }).readonly,
       investDeposit: memoryStore(undefined).readonly,
       requestLink: memoryStore(undefined).readonly,
+      keyAdd: memoryStore({ screen: "loading" as const }).readonly,
     },
     actions: {
       send: async () => ({ txHash: "0x1" }),

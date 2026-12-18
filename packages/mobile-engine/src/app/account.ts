@@ -4,9 +4,9 @@ import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Pace } from "@obsidion/core/cadence"
 import type { Network } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import { loadOxideManifestTuple } from "@obsidion/core/oxide"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { BackupKeyCreation, OxideEnvTuple } from "@obsidion/core/types"
 import {
   createOxideL1Reader,
   createOxideTeeSignerSource,
@@ -15,10 +15,16 @@ import {
   derived,
   drawTag,
   isLogoutBlockedByRegistration,
+  balanceMoving,
   loadedRegistrations,
+  memoryStore,
+  rerootPending,
+  rotationView,
+  savedRotations,
   registrationUiState,
   sponsoredRailPending,
   within,
+  type BackupRotationRecord,
   type ReadonlyStore,
   type Usage,
 } from "@obsidion/front-core/headless"
@@ -26,7 +32,6 @@ import type { WebXmtpEnv } from "@obsidion/front-core/opfs"
 import type { PasskeyCreation } from "@obsidion/passkey-web"
 import {
   TokenService,
-  WebAuthnAlphaAuthProvider,
   deriveMskFromPrfOutput,
   readClaimFpcIdentityCatalog,
   type ObsidionWallet,
@@ -35,8 +40,9 @@ import { resolveSignInTag } from "@obsidion/wallet-features/flows/contacts/regis
 import { lookupPasskeyByTag } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
 import { claimTag } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { defineChain, parseUnits, type Address, type PublicClient } from "viem"
-import type { NativeSign } from "../platform/host"
-import type { KeptAccount, PasskeyAssertion } from "../protocol"
+import type { NativeSign, PhoneKeyHost } from "../platform/host"
+import type { SecondKey } from "../platform/secondKey"
+import type { KeptAccount, PasskeyAssertion, SignUpPasskey } from "../protocol"
 import { requestFromContact } from "@obsidion/wallet-features/flows/contacts/contactPay"
 import {
   cancelRequestById,
@@ -65,7 +71,16 @@ import { openPayments, paylinkUrl } from "./payments"
 import { openQueued } from "./queued"
 import { openAccountSession, type MobilePage } from "./session"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
-import { passkeySigner } from "./signer"
+import {
+  accountPhoneKey,
+  accountSigner,
+  listed,
+  phoneKeysFor,
+  phoneKeySlot,
+  sealSecondKey,
+} from "./phoneKey"
+import { answerFacts, passkeyFacts, protectionOf } from "./protection"
+import { phoneKeyAttempts } from "./phoneKeyAdds"
 import { quoteSavingsMove } from "./savingsMove"
 import { exportTransferChecks } from "./transferCheck"
 import {
@@ -110,6 +125,8 @@ export interface PageDeps {
   /** The domain the account's passkeys belong to. */
   rpId: string
   sign?: NativeSign
+  /** The phone key, which signs in place of the passkey when the account lists it. */
+  phoneKey?: PhoneKeyHost
   /** Hears the account's signer, which moves the payment's stage. */
   payment: Pick<PaymentStage, "hear" | "holdsTasks">
   /** Where the page's events and the reports a flow sends go. */
@@ -125,6 +142,20 @@ const TEE_READY_MS = 90_000
 const TOKEN_READY_MS = 30_000
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+/** Where the page keeps the key set of the new account at `address`, which its sign-up saved. */
+const savedKeySetKey = (address: string) => `keySet/${address.toLowerCase()}`
+
+/** A saved key set, or none when the record is missing or unreadable. */
+function savedKeySet(saved: string | undefined): string[][] {
+  if (!saved) return []
+  try {
+    const keys: unknown = JSON.parse(saved)
+    return Array.isArray(keys) && keys.every((key) => typeof key === "string") ? [keys] : []
+  } catch {
+    return []
+  }
+}
 
 const required = <K extends keyof OxideEnvTuple>(tuple: OxideEnvTuple, field: K) => {
   const value = tuple[field]
@@ -149,6 +180,59 @@ export async function holdsOtherAccount(
       ? []
       : await Promise.all(found.passkeys.map((key) => deriveAddress(found.msk, [key])))
   return others.some((other) => !own.some((address) => same(address, other)))
+}
+
+/**
+ * `kept` moved to the key set a saved rotation switched it to: the set's address, and the passkey
+ * that signed in, as the set's root, beside the added key. Null while no switch is saved.
+ */
+export function movedKept(
+  records: readonly BackupRotationRecord[],
+  kept: KeptAccount,
+): KeptAccount | null {
+  const { plan, backup } =
+    records.find((r) => r.reroot?.switched && r.plan && !same(r.plan.address, kept.address)) ?? {}
+  if (!plan || !backup) return null
+  return { ...kept, address: plan.address, passkeys: [kept.pubkeyHex, backup.pubkeyHex] }
+}
+
+/** The phases where a key's add has ended. */
+const ADD_ENDED: readonly string[] = ["done", "recovered", "conflict"]
+/** The phases before an add's funding can have gone out. */
+const UNFUNDED: readonly string[] = ["created", "signed", "published"]
+
+type SavedAdds = { records: readonly BackupRotationRecord[]; loaded: boolean; failed: boolean }
+
+/**
+ * Whether a key's add on this phone runs on the account at `address`, the one it leaves or the key
+ * set's: its funding has gone out and it has yet to end. Until then the account's signer reports
+ * the passkey that signed in, which the add reads as the account's root, and a log out keeps the
+ * records the add goes on from: nothing else moves the balance to the key set's account. An add
+ * stopped for the person still runs, since its recovery reads the same records. Records the page
+ * can't read hold nothing here.
+ */
+export function addingKey(view: SavedAdds, address: string): boolean {
+  if (!view.loaded || view.failed) return false
+  return view.records.some((r) => {
+    const phase = r.phase === "attention" ? r.suspended ?? r.phase : r.phase
+    return (
+      !ADD_ENDED.includes(r.phase) &&
+      (r.fundings.length > 0 || !UNFUNDED.includes(phase)) &&
+      (!r.rotation ||
+        same(r.rotation.builtOver.l2Address, address) ||
+        (!!r.plan && same(r.plan.address, address)))
+    )
+  })
+}
+
+/** Whether a key's add runs on a Session's account, by its identity and its saved adds. */
+export function addRunsOn(session: {
+  identity: ReadonlyStore<{ value: { address: string } | null }>
+  backupRotations: { view: ReadonlyStore<SavedAdds> } | null
+}): boolean {
+  const identity = session.identity.get().value
+  const view = session.backupRotations?.view.get()
+  return !!identity && !!view && addingKey(view, identity.address)
 }
 
 /** Signs accounts in on `ctx`'s wallet. */
@@ -197,23 +281,27 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
 
   /**
    * The account in the PXE, with its token. A fresh PXE holds no token immutables, and reads a
-   * balance of zero without them. `credentialId` names the passkey that signs its payments.
+   * balance of zero without them. `credentialId` names the passkey that signed in. A phone key the
+   * account lists signs its payments in that passkey's place, while Face ID or the fingerprints
+   * that made it stay the same. `second` is a sign-up's second key, which the registration installs.
    */
   const open = async (
     tuple: OxideEnvTuple,
-    found: Pick<SignedIn, "msk" | "pubkeyHex" | "passkeys" | "backup">,
+    found: Pick<SignedIn, "msk" | "pubkeyHex" | "passkeys" | "backup"> & {
+      passkey?: SignUpPasskey
+    },
     tag: string,
     credentialId: string,
+    second?: SecondKey,
   ): Promise<OpenedAccount> => {
-    const { backup } = found
-    const key = Buffer.from(found.pubkeyHex, "hex")
+    const { backup, passkey } = found
+    const own = { pubkey: found.pubkeyHex, sign: page.sign }
+    // The account's phone key sits in its own slot on this phone.
+    const phone = page.phoneKey && { host: page.phoneKey, slot: await phoneKeySlot(found.msk) }
+    /** Whether a key's add runs on the account, once its Session reads its records. */
+    let addRuns = () => false
     const signerOver = (passkeys: readonly string[]) =>
-      new WebAuthnAlphaAuthProvider(
-        key.subarray(0, 32),
-        key.subarray(32),
-        passkeySigner(page.sign, key, page.payment.hear),
-        passkeys,
-      )
+      accountSigner(passkeys, own, phone, page.payment.hear, () => addRuns())
     const provider = signerOver(found.passkeys)
     const account = await wallet.createObsidionAccount(found.msk, provider)
     const recipient = account.getAddress()
@@ -255,7 +343,9 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       signerOver,
       xmtpEnv: ctx.xmtpEnv,
       held: page.payment.holdsTasks,
+      ...(second && { second }),
     })
+    addRuns = () => addRunsOn(session)
     // Exports the background transfer-check bundle to the native host after each sync.
     const l1CacheKey = `acct/transferCheckL1/${account.getAddress().toString().toLowerCase()}`
     const stopTransferChecks = exportTransferChecks({
@@ -374,7 +464,31 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       resolveFresh: (tag) => chain.resolveTag(tag, { fresh: true, signIn: false }),
     })
 
-    const notifications = openNotifications(session, ctx.page, activity.asks, activity.asked, units)
+    // The account's keys stay the same for the page's life: an add's switch reloads it.
+    const phoneKey = phone && (await accountPhoneKey(phone.host, phone.slot, found.passkeys))
+    const notifications = openNotifications(
+      session,
+      ctx.page,
+      activity.asks,
+      activity.asked,
+      units,
+      {
+        attempts: derived([rotationView(session)], (view) => phoneKeyAttempts(view.records)),
+        phoneKeyListed: listed(found.passkeys, phoneKey?.pubkey),
+      },
+    )
+    const kept: KeptAccount = {
+      version: 1,
+      msk: found.msk.toString(),
+      address: recipient.toString(),
+      pubkeyHex: found.pubkeyHex,
+      passkeys: found.passkeys,
+      tag,
+      credentialId,
+      ...(backup && { backup }),
+      ...(passkey && { passkey }),
+    }
+    const rotations = session.backupRotations
     const etherfi: EtherfiReads = { book, etherfiVerdict: ctx.page.etherfiVerdict }
     const payout: PayoutReads = {
       arrival: (recipient, amountAtomic, coin) =>
@@ -438,16 +552,43 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       quoteSavingsMove: (ask) => quoteSavingsMove(session, ask),
       address: recipient.toString(),
       tag,
-      kept: {
-        version: 1,
-        msk: found.msk.toString(),
-        address: recipient.toString(),
-        pubkeyHex: found.pubkeyHex,
-        passkeys: found.passkeys,
-        tag,
-        credentialId,
-        ...(backup && { backup }),
-      },
+      kept,
+      ...(phone && { phone }),
+      moved: rotations
+        ? derived([rotations.view], (view) => movedKept(view.records, kept))
+        : memoryStore<KeptAccount | null>(null).readonly,
+      moving: derived([rotationView(session), session.identity], (view, identity) =>
+        balanceMoving(view.records, identity.value?.address),
+      ),
+      // Records or an identity not read yet, or unreadable, may hold a running add.
+      adding: derived(
+        [rotationView(session), session.identity],
+        (view, identity) =>
+          !view.loaded ||
+          view.failed ||
+          !identity.loaded ||
+          identity.failed ||
+          (!!identity.value && addingKey(view, identity.value.address)),
+      ),
+      addRuns: derived([rotationView(session), session.identity], (view, identity) =>
+        view.loaded && !view.failed && identity.loaded && !identity.failed
+          ? !!identity.value && addingKey(view, identity.value.address)
+          : undefined,
+      ),
+      // Records not read yet, or unreadable, hold what the switch would leave behind, as on the web.
+      switching: derived([rotationView(session), session.identity], (view, identity) => {
+        const saved = savedRotations(view)
+        return typeof saved === "string" || rerootPending(saved, identity.value?.address)
+      }),
+      protection: () =>
+        protectionOf({
+          passkeys: found.passkeys,
+          pubkeyHex: found.pubkeyHex,
+          ...(backup && { backup }),
+          ...(passkey && { passkey }),
+          ...(phone && { phoneKey: phone }),
+          byTag: () => lookupPasskeyByTag(tag, { page: ctx.page, resolveTag: resolveSignInTag }),
+        }),
       readScan: async (text) =>
         readScan(text, {
           ownTag: tag,
@@ -515,22 +656,42 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       const held = (await wallet.pxe.getRegisteredAccounts()).map((other) =>
         other.address.toString(),
       )
-      const found = await signIn(await signInChain(tuple, held), assertion)
+      // A sign-in without the saved sets still finds every account L1 lists.
+      const saved =
+        (await bestEffort("unknown", ctx.page.database.getMany(held.map(savedKeySetKey)))) ?? []
+      const found = await signIn(
+        {
+          ...(await signInChain(tuple, held)),
+          phoneKeys: (msks) => phoneKeysFor(page.phoneKey, msks),
+          keySets: saved.flatMap(savedKeySet),
+        },
+        assertion,
+      )
       return {
         stale: await holdsOtherAccount(held, found, deriveAddress),
         ...(found.tag && { tag: found.tag }),
         name: found.name,
-        open: (tag) => open(tuple, found, tag, assertion.credentialId),
+        open: (tag) =>
+          open(tuple, { ...found, passkey: answerFacts(assertion) }, tag, assertion.credentialId),
       }
     },
     /** A @tag for a new account, and the grant its claim spends. */
     drawTag: () => drawTag(ctx.page),
-    /** The new account a sign-up's passkey makes: its PRF derives the master key, and it holds that one passkey. */
-    async created(creation: PasskeyCreation): Promise<FoundAccount> {
+    /** The phone key slot of the account a sign-up's passkey makes, named by its master key. */
+    phoneKeySlot: (creation: PasskeyCreation) =>
+      phoneKeySlot(deriveMskFromPrfOutput(creation.prfOutput)),
+    /** Seals the master key a sign-up's passkey derives to its second key. */
+    sealSecondKey: (creation: PasskeyCreation, second: BackupKeyCreation, signal: AbortSignal) =>
+      sealSecondKey(ctx.page, deriveMskFromPrfOutput(creation.prfOutput), second, signal),
+    /**
+     * The new account a sign-up's passkey makes: its PRF derives the master key, and it holds that
+     * passkey, then `second` when the sign-up added one.
+     */
+    async created(creation: PasskeyCreation, second?: SecondKey): Promise<FoundAccount> {
       const tuple = await chain.oxideTuple.read()
       const msk = deriveMskFromPrfOutput(creation.prfOutput)
       const pubkeyHex = Buffer.from(creation.created.pubkey).toString("hex")
-      const passkeys = [pubkeyHex]
+      const passkeys = second ? [pubkeyHex, second.pubkeyHex] : [pubkeyHex]
       const address = await deriveAddress(msk, passkeys)
       const held = await wallet.pxe.getRegisteredAccounts()
       return {
@@ -540,8 +701,20 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
           deriveAddress,
         ),
         name: () => undefined,
-        open: (tag) =>
-          open(tuple, { msk, pubkeyHex, passkeys }, tag, creation.created.credentialId),
+        open: async (tag) => {
+          // L1 lists none of its keys until its @tag registers, so a sign-in reads them here.
+          if (second)
+            await ctx.page.database.write(async (w) =>
+              w.put(savedKeySetKey(address), JSON.stringify(passkeys)),
+            )
+          return open(
+            tuple,
+            { msk, pubkeyHex, passkeys, passkey: passkeyFacts(creation) },
+            tag,
+            creation.created.credentialId,
+            second,
+          )
+        },
       }
     },
     /** The account a sign-in kept: its key derives it again, and it opens without the chain. */
@@ -552,7 +725,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       if (!kept.passkeys.includes(kept.pubkeyHex) || !same(derived, kept.address))
         throw new WalletError("account.unlockFailed", "the kept key derives another account")
       const held = await wallet.pxe.getRegisteredAccounts()
-      const { pubkeyHex, passkeys, tag, credentialId, backup } = kept
+      const { pubkeyHex, passkeys, tag, credentialId, backup, passkey } = kept
       return {
         stale: await holdsOtherAccount(
           held.map((other) => other.address.toString()),
@@ -561,7 +734,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         ),
         tag,
         name: () => undefined,
-        open: (named) => open(tuple, { msk, pubkeyHex, passkeys, backup }, named, credentialId),
+        open: (named) =>
+          open(tuple, { msk, pubkeyHex, passkeys, backup, passkey }, named, credentialId),
       }
     },
   }

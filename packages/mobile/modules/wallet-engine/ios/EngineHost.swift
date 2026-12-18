@@ -22,10 +22,15 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
   private var loaded = false
   /// Counts the pages that went away, so a request can tell that its page went before it replied.
   private var pagesGone = 0
+  /// The account a page handed over before it reloaded onto it, until the next page takes it. It
+  /// rests in memory alone, so a closed app holds none.
+  private var handed: String?
   /// Signs the payments the page sends.
   let signer = PaymentSigner()
   /// Creates the passkey a sign-up asks for.
   let creator = PasskeyCreator()
+  /// Makes the phone key a sign-up's choice asks for.
+  let phoneKeys = PhoneKeyMaker()
   /// Tells the page about the app's lifecycle, and holds background time for its work.
   let lifecycle: AppLifecycle
   private let web: WKWebView
@@ -212,6 +217,14 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
       answer(replyHandler) { [web, creator] in try await creator.create(ask, in: web.window) }
     case ("read", let ask?):
       answer(replyHandler) { [web, creator] in try await creator.read(ask, in: { web.window }) }
+    case ("phoneKey", let slot?):
+      answer(replyHandler) { try await Task.detached { try PhoneKeyMaker.state(slot) }.value }
+    case ("makePhoneKey", let slot?):
+      answer(replyHandler) { [phoneKeys] in try await phoneKeys.make(slot) }
+    case ("forgetPhoneKey", _):
+      answer(replyHandler) { [phoneKeys] in try await phoneKeys.forget() }
+    case ("signPhoneKey", let asked?):
+      answer(replyHandler) { [signer] in try await signer.signPhoneKey(asked) }
     case ("storeKey", _):
       answer(replyHandler) { try await StoreKey.read() }
     case ("app", _):
@@ -230,7 +243,21 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
       } catch {
         replyHandler(nil, error.localizedDescription)
       }
+    case ("handOffAccount", let record?):
+      handed = record
+      replyHandler(nil, nil)
+    // The page that loads next opens the account, whose passkey signs its payments.
+    case ("takeHandedAccount", _):
+      let record = handed
+      handed = nil
+      if let id = record.flatMap(KeptAccount.credential(in:)),
+        let credential = Data(base64url: id)
+      {
+        signer.credential = credential
+      }
+      replyHandler(record, nil)
     case ("forgetAccount", _):
+      handed = nil
       do {
         try KeptAccount.shared.forget()
         replyHandler(nil, nil)

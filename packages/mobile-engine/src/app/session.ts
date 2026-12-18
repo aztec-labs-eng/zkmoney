@@ -53,7 +53,10 @@ import {
   reorgReports,
   REORGED,
   resolverDeployments,
+  readSponsoredAllowance,
   rotationView,
+  sponsorDeps,
+  sponsoredAllowance,
   SAVINGS_ESTIMATE_TICK_MS,
   savingsMoveTimings,
   spotPrices,
@@ -77,9 +80,12 @@ import {
   type CorePage,
   type DepositTokensConfig,
   type FeePayerEntry,
+  type Namespace,
   type Page,
+  type RailQuery,
   type ReadonlyStore,
   type Requests,
+  type SponsoredAllowance,
   type RecordSet,
   type RegistryTagResolution,
   type Session,
@@ -87,6 +93,7 @@ import {
   type SipaDeposit,
   type SipaProcessingState,
   type SponsorSession,
+  type StoredRecoveryMetadata,
   type SubscriptionChecks,
   type TeeSignerSource,
   type TrackerRails,
@@ -100,8 +107,26 @@ import {
   type SavingsLine,
 } from "@obsidion/front-core/headless"
 import type { MovePrices } from "@obsidion/wallet-features/flows/savings/movePrice"
-import { absent, accountPrefix, refuse } from "../platform/mobilePlatform"
+import type { BackupPasskeyDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyAdd"
+import {
+  backupFlowDeps,
+  type BackupFlowAuth,
+  type BackupFlowFront,
+  type BackupFlowSession,
+} from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
+import { backupRotationWork } from "@obsidion/wallet-features/flows/backupPasskey/backupRotationTask"
+import { backupAddReleases } from "@obsidion/wallet-features/flows/backupPasskey/backupAddTime"
+import { rotationExecutor } from "@obsidion/wallet-features/flows/broadcasts/rotationBroadcastExecutor"
+import { readAllowanceUsage } from "@obsidion/wallet-features/flows/broadcasts/readAllowanceUsage"
+import {
+  accountKeys,
+  readKeysOnDone,
+} from "@obsidion/wallet-features/flows/backupPasskey/accountKeys"
+import type { AccountHistory } from "@obsidion/wallet-features/flows/backupPasskey/accountHistory"
+import { absent, accountPrefix, homeOf, refuse, stageHome } from "../platform/mobilePlatform"
 import { markWalletOpened } from "../platform/walletStore"
+import { secondKeyMap, type SecondKey } from "../platform/secondKey"
+import { base64UrlToBytes } from "@obsidion/passkey-web"
 import { walletOpenedReport } from "@obsidion/wallet-features/flows/identity/walletOpenedReport"
 import {
   acrossEscrowFactory,
@@ -237,6 +262,12 @@ declare module "@obsidion/front-core/headless" {
     investLine: ReadonlyStore<InvestLine>
     moveQuote: MoveQuotes | null
     movePrice: MovePrices
+    /** Whether the Savings moves and withdrawals replayed, which a re-root to a key set waits on. */
+    savingsReplayed: ReadonlyStore<boolean>
+    /** The sponsored rail's allowance, which a key's add counts its sends against. */
+    sponsoredAllowance: SponsoredAllowance | null
+    /** Whether the account still waits to ride the sponsored rail, which a key's add waits on. */
+    railPending: RailQuery
   }
 }
 
@@ -268,8 +299,17 @@ export interface SavingsProfile extends ChainReadsConfig {
   holdingCopy: Readonly<Record<string, HoldingWords>>
 }
 
-/** The signed-in passkey: its keys pay a sponsored send, and its secret makes a paylink. */
-type MobileAuth = SponsorSession & Pick<WithdrawAuth, "getSecretKey">
+/**
+ * The signed-in passkey: its keys pay a sponsored send, its secret makes a paylink, and it moves
+ * the account to a key set when a key is added. `end` runs as its Session closes.
+ */
+type MobileAuth = SponsorSession &
+  Pick<WithdrawAuth, "getSecretKey"> &
+  Omit<BackupFlowAuth, "sessionKeys"> & {
+    /** The passkey that signed in. */
+    credentialId: string
+    end(): void
+  }
 
 /**
  * What a Session reads of `page` beyond front-core's page. Each read builds on its first use.
@@ -429,6 +469,8 @@ export function mobilePage(
       page.contractService,
     ),
     savingsMoveTiming: savingsMoveTimings(query, { wallet, speedupEstimator }),
+    /** What a faster withdrawal costs, which a key's add prices its funding with. */
+    speedupEstimator,
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
     /** An investing asset's dollar price, its change over a day and its chart, by DefiLlama coin. */
     assetPrices: prices,
@@ -488,6 +530,8 @@ export function mobilePage(
   return { ...mobile, linkStatus, linkVouchers: vouchers }
 }
 
+/** The page watches no previous account, so Settings has no account history to show. */
+const NO_HISTORY = memoryStore<AccountHistory>({ kind: "none" }).readonly
 /** The page keeps no deposit while a sweep processes it. */
 const NOTHING_WAITS = memoryStore<ReadonlyMap<string, SipaProcessingState>>(new Map()).readonly
 /** The page runs no upgrade, so the bell values none. */
@@ -531,23 +575,43 @@ export function depositsSettled(
   return readsFrom ?? 0
 }
 
-/** The app adds no backup passkey, so it owes no rotation broadcast. */
-const OWES_NONE = { landed: async () => false, send: refuse("rotation broadcast") }
+/** The page's pieces of a key's rotation flow, as the web's are. */
+const ROTATION_FRONT: BackupFlowFront = {
+  // The account's signer throws this when the person closes the passkey sheet.
+  declined: (error) => error instanceof WalletError && error.code === "aborted",
+  linkFragmentOf: (paylink) => {
+    const i = paylink.indexOf("#")
+    return i >= 0 && i < paylink.length - 1 ? paylink.slice(i + 1) : null
+  },
+  credentialIdBytes: base64UrlToBytes,
+}
 
 /** What a Session reads of the device. */
 type MobileDevice = PendingDepositsDevice &
-  TicketDeviceKeys & { passkeyMap: string | null; credentialId: string | null }
+  TicketDeviceKeys & {
+    passkeyMap: string | null
+    credentialId: string | null
+    /** Where the Session keeps its records, which a re-root's save writes to. */
+    namespace: Namespace
+  }
 
 /**
- * The Session's device: the phone's ticket keys, with no passkey map, as the app remembers the
- * account's tag itself, and no parked deposit, which only the web's e2e funding does.
+ * The Session's device: the phone's ticket keys, a passkey map that names only a sign-up's second
+ * key, as the app remembers the account's tag itself, no parked deposit, which only the web's e2e
+ * funding does, the passkey that signed in, and the Session's namespace.
  */
-const mobileDevice = (keys: ReadonlyStore<TicketDeviceKeys>): ReadonlyStore<MobileDevice> =>
+const mobileDevice = (
+  keys: ReadonlyStore<TicketDeviceKeys>,
+  passkeyMap: string | null,
+  credentialId: string,
+  namespace: Namespace,
+): ReadonlyStore<MobileDevice> =>
   derived([keys] as const, (ticket) => ({
     ...ticket,
     pendingDeposits: null,
-    passkeyMap: null,
-    credentialId: null,
+    passkeyMap,
+    credentialId,
+    namespace,
   }))
 
 /** The page's part of each Session. */
@@ -560,10 +624,12 @@ const mobileFront =
     sync: AccountSyncDeps,
     /** The XMTP network the config profile names, which the account's client joins. */
     xmtpEnv: WebXmtpEnv,
+    /** The device's passkey map, which names a sign-up's second key for its registration. */
+    passkeyMap: string | null,
   ): SessionFront =>
   (core, accountScan, { fees, operations }) => {
     const { account, balanceStore, contacts, transfers, milestones } = core
-    const device = mobileDevice(page.ticketKeys)
+    const device = mobileDevice(page.ticketKeys, passkeyMap, auth.credentialId, core.deps.namespace)
     const accountAddress = core.deps.openedAddress()
     if (!account || !balanceStore || !contacts || !accountAddress)
       throw new WalletError("invariant", "the Session has no account")
@@ -657,6 +723,36 @@ const mobileFront =
       oweFpcRefuel: fees.oweFpcRefuel,
     }
     const wakeBroadcasts = () => void core.wake(broadcasts.task)
+    // What a key's add reads before it starts: the keys L1 lists, and the rail's allowance.
+    const keys = accountKeys(page.query, {
+      page,
+      auth,
+      device,
+      wallet: core.wallet,
+      contractService: core.contractService,
+    })
+    const sponsorOn = (signal?: AbortSignal) => sponsorDeps({ ...sponsored, sipaDiscovery }, signal)
+    const allowance = sponsoredAllowance(
+      page.query,
+      async (signal) => readSponsoredAllowance(await sponsorOn(signal)),
+      async (read, signal) => readAllowanceUsage(await sponsorOn(signal), read),
+    )
+    /** The Session this front is part of, once `openSession` built it. */
+    const member = memoryStore<Session | null>(null)
+    // A key's add, saved as a rotation and moved on by its Task, as the web's Session does.
+    const rotation = core.backupRotations
+      ? backupRotationWork({
+          rotations: core.backupRotations,
+          operations: core.operations,
+          identity: core.identity,
+          wallet: core.wallet,
+          contractService: core.contractService,
+          account,
+          session: member.readonly,
+          wake: core.wake,
+          now: page.now,
+        })
+      : null
     const deployments = resolverDeployments(page.query, page)
     const deposits = sipaPipeline({
       store: core.sipaDeposits,
@@ -686,6 +782,10 @@ const mobileFront =
     })
     // ponytail: no pool of pre-broadcast addresses, so a background proof never runs unasked. Add
     // `sipaAddresses.pool` if handing out an address while its broadcast proves is too slow.
+    const railPending = sponsoredRail(
+      { wallet: core.wallet, account, contractService: core.contractService },
+      sponsored,
+    )
     const sipaAddresses = createSipaAddresses({
       page,
       store: core.sipaDeposits,
@@ -694,10 +794,7 @@ const mobileFront =
       discovery: sipaDiscovery,
       deployments,
       identity: core.identity,
-      railPending: sponsoredRail(
-        { wallet: core.wallet, account, contractService: core.contractService },
-        sponsored,
-      ),
+      railPending,
       wakeBroadcasts,
       wake: core.wake,
     })
@@ -725,7 +822,7 @@ const mobileFront =
       ...gate,
       executors: (wallet) => ({
         slot: slotExecutor(wallet, { ...sponsored, device, sipaKeys, sipaDiscovery }),
-        rotation: OWES_NONE,
+        rotation: rotationExecutor(wallet, { ...sponsored, device }),
         registration: registration.executor(wallet),
       }),
       wallet: core.wallet,
@@ -792,6 +889,7 @@ const mobileFront =
       ...(await shareRescanTokens(page, account)),
       ...(await investRescanTokens(page, account)),
     ]
+    const rebuild = withdrawalRescan({ wallet: core.wallet, account, token }, rescan, heldTokens)
     // Reads whether a bridge's relayer funded each deposit, as the web's Session does, so a deposit
     // names the wallet that sent it. The page reads no other chain and asks no bridge, so a fill's
     // bridge-in counts what landed.
@@ -844,7 +942,7 @@ const mobileFront =
     return {
       tasks: [
         scan.task,
-        withdrawalRescan({ wallet: core.wallet, account, token }, rescan, heldTokens).task,
+        rebuild.task,
         withdrawalRecheck(
           { wallet: core.wallet, account, token },
           {
@@ -904,6 +1002,7 @@ const mobileFront =
         }),
         moveReports({ moves: core.moves, telemetry: page.platform.telemetry, now: page.now }),
         ...(messaging?.tasks ?? []),
+        ...(rotation ? [rotation.work.task] : []),
         ...previousAccountTasks({
           watcher: previousAccount,
           session: core,
@@ -950,6 +1049,33 @@ const mobileFront =
           (account, _signal, chain) => readOneKeyAccount(page.chain, chain, account),
         ),
         backupChainReads: backupChainReads(page.query, { ...core, page, auth }),
+        backupPasskeyDeps: {
+          // The engine builds a key's add itself, for a phone key or a backup passkey.
+          add: refuse("backup passkey add through the web's sheet"),
+          flow: ({ session, owner }) =>
+            backupFlowDeps({
+              session: session as BackupFlowSession,
+              owner,
+              // The engine opens the key set's account once the rotation saved its switch.
+              switchAccount: () => {},
+              front: ROTATION_FRONT,
+            }),
+        } satisfies BackupPasskeyDeps,
+        backupRotation: rotation?.work ?? null,
+        accountKeys: keys,
+        accountHistory: NO_HISTORY,
+        sponsoredAllowance: allowance,
+        railPending,
+        /** When a key's add has its funding back, by the funding's landing. */
+        backupAddRelease: backupAddReleases(page.query, core.burnDurations, {
+          wallet: page.wallet,
+          speedupEstimator: page.speedupEstimator,
+        }),
+        // A re-root to a key set waits until the moves and withdrawals replayed.
+        savingsReplayed: derived(
+          [rebuild.rescanned, savings.replayed],
+          (rescanned, replayed) => rescanned && replayed,
+        ),
         sipaKeys,
         sipaDiscovery,
         sipaPipeline: deposits,
@@ -974,7 +1100,8 @@ const mobileFront =
         },
       },
       // The page reads no older version, so nothing waits on its replay.
-      started: () => {
+      started: (built) => {
+        member.set(built)
         milestones.mark("oldVersionsRead")
         const closed = new AbortController()
         stops.push(() => closed.abort())
@@ -1007,14 +1134,21 @@ const mobileFront =
           core.registrations.view.subscribe(wakeClaim),
           ...(core.backupRotations ? [core.backupRotations.view.subscribe(wakeClaim)] : []),
         )
+        // A finished add's key shows once the keys are read again.
+        stops.push(readKeysOnDone(keys, rotationView(core), core.identity))
+        // A record written while the rotation's Task waits on its cadence is resumed at once.
+        if (rotation)
+          stops.push(rotation.resumeKeys.subscribe(() => void core.wake(rotation.work.task)))
       },
       close: () => {
         for (const stop of stops) stop()
         savings.close()
         sipaKeys.close()
         sipaDiscovery.close()
+        rotation?.work.deps.close()
         registration.close()
         messaging?.client.close()
+        auth.end()
       },
     }
   }
@@ -1041,15 +1175,23 @@ export interface AccountSessionDeps {
   xmtpEnv: WebXmtpEnv
   /** While true, the Session's background tasks hold: a payment is sending. */
   held: ReadonlyStore<boolean>
+  /** A sign-up's second key, which the account's registration installs beside its passkey. */
+  second?: SecondKey
 }
 
 /** Where the Session keeps, under the account's prefix, which account pays on each ClaimFPC. */
 const FEE_PAYER = "feePayer"
+/** Where the Session keeps, under the account's prefix, the records a re-root saved for a key set. */
+const KEY_SET = "keySet/"
+
+const keySetKey = (prefix: string, l2Address: string, credentialId: string) =>
+  `${prefix}${KEY_SET}${l2Address.toLowerCase()}/${credentialId}`
 
 export interface MobileAuthDeps
   extends Pick<AccountSessionDeps, "keys" | "passkey" | "signerOver"> {
   database: Pick<MobilePage["database"], "get" | "write">
-  prefix: string
+  /** The Session's namespace: its prefix, and the address it was first opened for. */
+  namespace: { prefix: string; home: string }
   /** The signed-in account's address. */
   address: string
 }
@@ -1058,17 +1200,25 @@ export interface MobileAuthDeps
  * The signed-in passkey's part of a Session. Its record lists every key the account has, so
  * front-core's `sponsorAccounts` pays a rotated account's batches through the earlier one-key
  * account that holds the ClaimFPC note, and records that account here. Only the passkey that signed
- * in signs, a backup passkey included.
+ * in signs, a backup passkey included, or the phone key the account lists in its place.
+ *
+ * A key's add moves the account to a key set: the re-root saves the set's records here, and the
+ * key set's address keeps this namespace, so a later open finds the add's unfinished move. Its
+ * commit makes the set's signer the Session's, until the Session closes.
  */
 export function mobileAuth({
   database,
-  prefix,
+  namespace,
   address,
   keys,
   passkey,
   signerOver,
 }: MobileAuthDeps): MobileAuth {
+  const { prefix, home } = namespace
   const key = prefix + FEE_PAYER
+  let held = keys
+  let generation = 0
+  let ended = false
   const feePayers = async (reads: Pick<MobilePage["database"], "get">) => {
     const raw = await reads.get(key)
     return raw === undefined ? undefined : (JSON.parse(raw) as Record<string, FeePayerEntry>)
@@ -1078,8 +1228,12 @@ export function mobileAuth({
       throw new WalletError("invariant", "only the passkey that signed in acts on this device")
   }
   return {
+    credentialId: passkey.credentialId,
     accountRecord: async (l2Address): Promise<RecoveryMetadata | undefined> => {
-      if (l2Address.toLowerCase() !== address.toLowerCase()) return undefined
+      if (l2Address.toLowerCase() !== address.toLowerCase()) {
+        const saved = await database.get(keySetKey(prefix, l2Address, passkey.credentialId))
+        return saved === undefined ? undefined : (JSON.parse(saved) as RecoveryMetadata)
+      }
       const feePayer = await feePayers(database)
       return {
         credentialId: passkey.credentialId,
@@ -1090,8 +1244,8 @@ export function mobileAuth({
         ...(feePayer && { feePayer }),
       }
     },
-    sessionKeys: async () => keys,
-    getSecretKey: async () => keys.secretKey,
+    sessionKeys: async () => held,
+    getSecretKey: async () => held.secretKey,
     providerFor: ({ credentialId, pubkeyHex, passkeys }) => {
       signedIn(credentialId)
       if (normalizePubkeyHex(pubkeyHex) !== normalizePubkeyHex(passkey.pubkeyHex))
@@ -1108,6 +1262,26 @@ export function mobileAuth({
         }
         w.put(key, JSON.stringify(withFeePayer(record, fpc, payer)))
       })
+    },
+    holdsSession: (credentialId) => () => !ended && credentialId === passkey.credentialId,
+    // The records of the set the account moves to, in the re-root's write. Its address keeps
+    // this namespace.
+    stageRecoveryMetadata: async (w, metas: readonly StoredRecoveryMetadata[]) => {
+      for (const meta of metas) {
+        w.put(keySetKey(prefix, meta.l2Address, meta.credentialId), JSON.stringify(meta))
+        stageHome(w, meta.l2Address, home)
+      }
+    },
+    // The page keeps no record it could have read from the chain.
+    recordLearned: async () => {},
+    commitSecret: async (input, stillOwns) => {
+      if (ended || !stillOwns()) return false
+      held = { ...held, ...input }
+      return ++generation
+    },
+    sessionHeld: (committed) => !ended && committed === generation,
+    end: () => {
+      ended = true
     },
   }
 }
@@ -1126,23 +1300,26 @@ export async function openAccountSession(
     signerOver,
     xmtpEnv,
     held,
+    second,
   }: AccountSessionDeps,
 ): Promise<Session> {
   const address = account.getAddress().toString()
-  const prefix = accountPrefix(address)
+  // An account a re-root moved keeps the namespace of the address it moved from.
+  const home = await homeOf(page.database, address)
+  const prefix = accountPrefix(home)
   await page.database.write(async (w) =>
     stageIdentity(w, prefix, { address, handle: tag, claimedAt: page.now() }),
   )
   const auth = mobileAuth({
     database: page.database,
-    prefix,
+    namespace: { prefix, home },
     address,
     keys,
     passkey,
     signerOver,
   })
   const session = await openSession({
-    namespace: { id: address, prefix },
+    namespace: { id: home, prefix },
     database: page.database,
     leaving: page.leaving,
     wallet: page.wallet,
@@ -1162,7 +1339,7 @@ export async function openAccountSession(
       page.platform.telemetry.onboardingEvent(event, props),
     ),
     signIn: {
-      storageId: address,
+      storageId: home,
       auth: refuse("auth service"),
       createToken: async () => token,
       handoff: account,
@@ -1182,6 +1359,7 @@ export async function openAccountSession(
         },
         sync,
         xmtpEnv,
+        second ? secondKeyMap(second, address) : null,
       ),
     ),
     page,
