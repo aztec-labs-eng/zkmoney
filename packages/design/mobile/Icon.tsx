@@ -38,6 +38,7 @@ const glyphs = {
   "check": redesignIcons["check-bold"],
   "clock": icons.clock,
   "clock-outline": icons["clock-outline"],
+  "clock-line": redesignIcons.clock,
   "arrow-down-circle": icons["arrow-down-circle"],
   "at": icons.at,
   "plus": icons.plus,
@@ -53,13 +54,20 @@ const glyphs = {
   "user-follow": icons["user-follow"],
   "user-unfollow": icons["user-unfollow"],
   "alert": icons["alert-triangle"],
+  "alert-circle": redesignIcons["warning-circle"],
   "info": icons["info-circle"],
+  "info-outline": redesignIcons.info,
   "key": icons.key,
+  "key-line": redesignIcons.key,
   "fingerprint": icons.fingerprint,
   "hourglass": icons.hourglass,
+  "hourglass-line": redesignIcons.hourglass,
   "scan": icons.scan,
   "bell": phoneIcons.bell,
   "moon": icons.moon,
+  "trend-up": redesignIcons["trend-up"],
+  "arrow-clockwise": redesignIcons["arrow-clockwise"],
+  "wifi-slash": redesignIcons["wifi-slash"],
 } satisfies Record<string, IconGlyph>
 
 export type IconName = keyof typeof glyphs

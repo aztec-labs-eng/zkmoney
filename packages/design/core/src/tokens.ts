@@ -462,11 +462,24 @@ export const tokenGroups = [
       "tone-failed-fill": {
         value: "#45282a",
         light: "#fadcdc",
-        note: "the disc of an activity row that failed, and its badge",
+        note: "the disc of an activity row that failed and its badge, and a failure's callout tile",
         platforms: ["native"],
       },
       "tone-failed-glyph": { value: "#f08c8c", light: "#a93232", platforms: ["native"] },
       "tone-failed-badge": { value: "#c93636", platforms: ["native"] },
+      "tone-warn-fill": {
+        value: "#3b3725",
+        light: "#fbebcf",
+        note: "a callout's tile, for something that waits or can be tried again",
+        platforms: ["native"],
+      },
+      "tone-warn-glyph": { value: "#eed04e", light: "#8f5a06", platforms: ["native"] },
+      "tone-tint-control": {
+        value: "rgba(255, 255, 255, 0.12)",
+        light: "rgba(255, 255, 255, 0.8)",
+        note: "a button on a red or amber callout's tile",
+        platforms: ["native"],
+      },
     },
   },
 ] as const satisfies readonly TokenGroup[]

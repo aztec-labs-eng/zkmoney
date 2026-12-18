@@ -8,7 +8,7 @@ import { claimStep, type ClaimStep } from "../../logic/links/claimSheet"
 import { elapsed } from "../../logic/time/time"
 import { LinkSheetFrame, type LinkSheetProps } from "../LinkSheetFrame/LinkSheetFrame"
 import { ReportAction } from "../ReportAction/ReportAction"
-import { LinkReading, LinkRefused, signedOutLink } from "../SignedOutLink/SignedOutLink"
+import { LinkReading, LinkRefused, LinkUnread, signedOutLink } from "../SignedOutLink/SignedOutLink"
 import { copy } from "./ClaimSheet.copy"
 
 /**
@@ -125,7 +125,13 @@ function Body({
     case "refused": {
       const said = copy[step.reason]
       return (
-        <LinkRefused title={said.title} body={said.body} close={copy.close} onClose={onClose} />
+        <LinkRefused
+          title={said.title}
+          body={said.body}
+          tone={step.reason === "unreadable" ? "neutral" : "bad"}
+          close={copy.close}
+          onClose={onClose}
+        />
       )
     }
     case "taken":
@@ -159,12 +165,7 @@ function Body({
         </>
       )
     case "unread":
-      return (
-        <>
-          <NoteLine icon="info" label={copy.windowUnread} />
-          <Button title={copy.readAgain} onPress={onReadAgain} />
-        </>
-      )
+      return <LinkUnread {...copy.unread} retry={copy.readAgain} onRetry={onReadAgain} />
     case "ready":
       return (
         <>

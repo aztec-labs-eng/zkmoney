@@ -32,6 +32,7 @@ export const components = {
   BrandLockup: { native: "BrandLockup" },
   BrandTile: { native: "BrandTile" },
   Button: { web: "PrimaryGradientButton", native: "Button" },
+  Callout: { native: "Callout" },
   Card: { web: "Card", native: "Card" },
   ChainIcon: { native: "ChainIcon", note: "the web wallet's ui/parts ChainIcon" },
   ChatBubble: { native: "ChatBubble", note: "the web wallet's ChatBubble" },

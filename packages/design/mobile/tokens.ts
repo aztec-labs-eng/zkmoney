@@ -92,6 +92,12 @@ function palette(theme: Theme) {
       pending: { fill: design["tone-pending-fill"], glyph: design["tone-pending-glyph"] },
       failed: { fill: design["tone-failed-fill"], glyph: design["tone-failed-glyph"] },
     },
+    /** A callout's tints, each a fill and the color of its glyph and title, and the button on the red and amber tiles. */
+    callout: {
+      bad: { fill: design["tone-failed-fill"], ink: design["tone-failed-glyph"] },
+      warn: { fill: design["tone-warn-fill"], ink: design["tone-warn-glyph"] },
+      button: design["tone-tint-control"],
+    },
     /** A status badge's text color, by tone. */
     badge: Object.fromEntries(
       Object.entries(statusTones).map(([name, { color: token }]) => [name, design[token]]),
@@ -204,6 +210,12 @@ export const size = {
   rowActionIcon: 16,
   /** The glyph on an activity row's disc. */
   rowGlyph: 20,
+  /** A callout's glyph, its buttons, and the chevron of one that opens. */
+  calloutGlyph: 20,
+  calloutButton: 36,
+  calloutChevron: 16,
+  /** The alert glyph before a field's error. */
+  fieldErrorIcon: 16,
   /** The clock on a status badge. */
   badgeIcon: 12,
   /** The icon before a status badge's word, such as Private payment's shield. */

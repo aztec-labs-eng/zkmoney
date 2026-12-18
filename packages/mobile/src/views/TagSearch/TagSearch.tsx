@@ -1,6 +1,6 @@
 import type { EngineContact } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useState } from "react"
-import { Keyboard, StyleSheet } from "react-native"
+import { Keyboard } from "react-native"
 import { Disc, GradientSpinner, ListRow, SearchField, size } from "@obsidion/mobile-ds"
 import {
   asksRegistry,
@@ -151,11 +151,7 @@ export function LookupRow({
         />
       )
     case "failed":
-      return (
-        <ListRow size="large">
-          <FailureMessage failure={lookup.failure} reports={reports} style={styles.failure} />
-        </ListRow>
-      )
+      return <FailureMessage failure={lookup.failure} reports={reports} />
     case "looking-up":
       return (
         <ListRow
@@ -167,5 +163,3 @@ export function LookupRow({
       )
   }
 }
-
-const styles = StyleSheet.create({ failure: { flex: 1 } })

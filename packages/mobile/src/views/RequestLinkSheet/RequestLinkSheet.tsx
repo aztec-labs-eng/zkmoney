@@ -9,7 +9,7 @@ import { requestStep, type RequestStep } from "../../logic/links/requestSheet"
 import { shownAmount } from "../../logic/pay/pay"
 import { LinkSheetFrame, type LinkSheetProps } from "../LinkSheetFrame/LinkSheetFrame"
 import type { PaidRequest } from "../PaySheet/PaySheet"
-import { LinkReading, LinkRefused, signedOutLink } from "../SignedOutLink/SignedOutLink"
+import { LinkReading, LinkRefused, LinkUnread, signedOutLink } from "../SignedOutLink/SignedOutLink"
 import { copy } from "./RequestLinkSheet.copy"
 
 /** The sheet's words for a phone with no account signed in. */
@@ -122,6 +122,7 @@ function Body({
         <LinkRefused
           title={landing.unreadable}
           body={landing.unreadableBody}
+          tone="neutral"
           close={copy.close}
           onClose={onClose}
         />
@@ -139,12 +140,7 @@ function Body({
         </>
       )
     case "failed":
-      return (
-        <>
-          <Notice icon="alert" tone="bad" title={copy.failed.title} body={copy.failed.body} />
-          <Button title={landing.tryAgain} onPress={onReadAgain} />
-        </>
-      )
+      return <LinkUnread {...copy.failed} retry={landing.tryAgain} onRetry={onReadAgain} />
     case "logIn":
     case "noAccount":
       return signedOutLink({
