@@ -44,12 +44,14 @@ const CLAIM = AztecAddress.fromStringUnsafe(
 const PORT = 8100 + Number(RUN)
 
 type Pxe = Parameters<typeof ObsidionAlphaTestWallet.createWithPXE>[0]
-type Phase = { ms: number; calls: Record<string, { n: number; ms: number }> }
+type Phase = { ms: number; calls: Record<string, { n: number; ms: number }>; submitMs?: number }
+type Node = ReturnType<typeof createNode>
 
 const phases: Record<string, Phase> = {}
 const errors: Record<string, string> = {}
 const extra: Record<string, unknown> = {}
 let phase = "setup"
+let stepStarted = 0
 
 function note(method: string, ms: number) {
   const p = (phases[phase] ??= { ms: 0, calls: {} })
@@ -62,6 +64,7 @@ function note(method: string, ms: number) {
 async function step<T>(name: string, run: () => Promise<T>): Promise<T | undefined> {
   phase = name
   const started = performance.now()
+  stepStarted = started
   try {
     return await run()
   } catch (e) {
@@ -90,6 +93,29 @@ function timed(pxe: Pxe): Pxe {
         return result instanceof Promise
           ? result.finally(() => note(prop, performance.now() - started))
           : result
+      }
+    },
+  })
+}
+
+/**
+ * The node, with its `sendTx` timed into the step, and the time from the step's start until the node
+ * took the transaction kept as the step's `submitMs`: a send without the wait for a block.
+ */
+function submitting(node: Node): Node {
+  return new Proxy(node, {
+    get(target, prop, receiver) {
+      const value: unknown = Reflect.get(target, prop, receiver)
+      if (prop !== "sendTx" || typeof value !== "function") return value
+      return async (...args: unknown[]) => {
+        const started = performance.now()
+        try {
+          return (await value.apply(target, args)) as unknown
+        } finally {
+          const now = performance.now()
+          note("node.sendTx", now - started)
+          phases[phase]!.submitMs = now - stepStarted
+        }
       }
     },
   })
@@ -220,7 +246,12 @@ test(`a wallet's lifecycle on the ${MODE} PXE`, { timeout: 3_600_000 }, async ()
     await store?.close()
   }
   const walletOn = (pxe: Pxe) =>
-    ObsidionAlphaTestWallet.createWithPXE(timed(pxe), node, networkId, walletOptions as never)
+    ObsidionAlphaTestWallet.createWithPXE(
+      timed(pxe),
+      submitting(node),
+      networkId,
+      walletOptions as never,
+    )
 
   let pxe = await step("open (cold)", open)
   if (!pxe) throw new Error(errors["open (cold)"])
@@ -327,6 +358,7 @@ test(`a wallet's lifecycle on the ${MODE} PXE`, { timeout: 3_600_000 }, async ()
         name,
         {
           ms: round(p.ms),
+          ...(p.submitMs === undefined ? {} : { submitMs: round(p.submitMs) }),
           calls: Object.fromEntries(
             Object.entries(p.calls).map(([m, c]) => [m, { n: c.n, ms: round(c.ms) }]),
           ),

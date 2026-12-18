@@ -58,46 +58,57 @@ It compares three PXEs:
 - **TS, native bb:** the TypeScript PXE in Node, where bb.js proves with its native bb binary. This is the closest to the app with its native prover.
 - **TS, WASM bb:** the same, with every bb call in WASM, as the page runs without the app's prover.
 
-On 2026-12-18 it ran 5 rounds against staging, on a 4-core x86_64 Linux machine with barretenberg's CRS already downloaded. All 30 transactions reached a block. The table gives medians, with the range in brackets; an indented row is the PXE call inside the step above it.
+On 2026-12-18 it ran against staging, on a 4-core x86_64 Linux machine with barretenberg's CRS already downloaded: 5 rounds of all three, then 5 more with Rust's debug-symbol fix (below). All 60 transactions reached a block. The table gives medians. An indented row is a part of the step above it. A send counts until the node took the transaction, and leaves out the wait for a block.
 
-| Step | Rust | TS, native bb | TS, WASM bb |
+| Step | Rust, pinned aztec-rs | Rust, with the fix | TS, native bb | TS, WASM bb |
+| --- | --- | --- | --- | --- |
+| Open on an empty store | 0.52 s | 0.56 s | 0.98 s | 1.56 s |
+| First sync | 0.31 s | 0.31 s | 0.45 s | 0.45 s |
+| Register an account | 0.72 s | 0.76 s | 0.50 s | 0.53 s |
+| Register two contracts | 0.72 s | 0.78 s | 0.67 s | 0.67 s |
+| Simulate a transaction | 4.42 s | 2.17 s | 2.22 s | 2.27 s |
+|   `simulateTx` | 3.30 s | 0.97 s | 1.19 s | 1.24 s |
+| Send the first transaction | 9.48 s | 6.40 s | 7.09 s | 10.19 s |
+|   `proveTx` | 7.12 s | 5.30 s | 6.11 s | 9.24 s |
+| Send the second transaction | 8.75 s | 5.83 s | 6.98 s | 9.62 s |
+|   `simulateTx`, the send's own pre-simulation | 1.57 s | 0.41 s | 0.44 s | 0.47 s |
+|   `proveTx` | 6.22 s | 4.59 s | 5.47 s | 8.35 s |
+| Sync after a transaction | 96 ms | 96 ms | 95 ms | 98 ms |
+| Read the account's notes, the first read on it | 1.69 s | 0.66 s | 0.74 s | 0.79 s |
+| First utility call on a contract | 1.98 s | 0.85 s | 0.83 s | 0.91 s |
+| Five more utility calls | 96 ms | 33 ms | 60 ms | 64 ms |
+| Open again on the same store | 0.64 s | 0.67 s | 0.19 s | 0.18 s |
+| First utility call after that | 1.84 s | 0.68 s | 0.65 s | 0.69 s |
+| The whole run, without the waits for a block | 33.4 s | 20.3 s | 21.4 s | 28.3 s |
+| The whole run | 45.9 s | 29.8 s | 30.1 s | 37.4 s |
+
+Handing a proven transaction to the node, `sendTx`, took 0.48 to 0.50 s in every setup. The wait for a block after it had medians of 3.7 to 5.8 s, and took up to 15.7 s.
+
+| Peak memory and CPU per run | Rust, with the fix | TS, native bb | TS, WASM bb |
 | --- | --- | --- | --- |
-| Open on an empty store | 0.56 s | 0.93 s | 1.49 s |
-| First sync | 0.30 s | 0.46 s | 0.32 s |
-| Register an account | 0.79 s | 0.56 s | 0.50 s |
-| Register two contracts | 0.78 s | 0.70 s | 0.64 s |
-| Simulate a transaction | 4.39 s | 2.30 s | 2.19 s |
-|   `simulateTx` | 3.15 s | 1.22 s | 1.20 s |
-| Send the first transaction, to inclusion | 10.9 s (10.2 to 13.8) | 11.6 s (11.0 to 21.4) | 15.3 s (14.5 to 18.1) |
-|   `proveTx` | 6.28 s (5.45 to 8.02) | 5.84 s (5.78 to 6.26) | 9.94 s (8.80 to 10.19) |
-| Send the second transaction, to inclusion | 11.0 s (10.8 to 26.7) | 10.9 s (10.2 to 14.2) | 14.0 s (13.1 to 20.4) |
-|   `proveTx` | 5.00 s (4.72 to 8.33) | 5.78 s (5.27 to 6.06) | 8.24 s (7.86 to 9.07) |
-|   `simulateTx`, the send's own pre-simulation | 1.53 s | 0.49 s | 0.50 s |
-| Sync after a transaction | 95 ms | 99 ms | 97 ms |
-| Read the account's notes, the first read on it | 1.74 s | 0.74 s | 0.78 s |
-| First utility call on a contract | 1.88 s | 0.81 s | 0.86 s |
-| Five more utility calls | 136 ms | 64 ms | 65 ms |
-| Open again on the same store | 0.77 s | 0.15 s | 0.15 s |
-| First utility call after that | 1.80 s | 0.64 s | 0.65 s |
-| The whole run | 36.1 s | 30.0 s | 37.1 s |
+| The PXE's process | 478 MB (Rust process) | 1,026 MB (Node, with the wallet) | 1,391 MB (Node, with the wallet) |
+| bb | in the Rust process | 272 MB | in Node |
+| Node, with the wallet and no PXE | 802 MB | | |
+| CPU | 30.5 s Rust, 6.5 s Node | 11.8 s Node, 28.5 s bb | 60.3 s Node |
 
-Each send also holds about 4.2 s that is not the PXE's: the wallet's own work, the submit and the wait for a block.
+At the pinned commit the Rust process used 38.1 s of CPU.
 
-| Peak memory and CPU per run | Rust | TS, native bb | TS, WASM bb |
-| --- | --- | --- | --- |
-| The PXE's process | 465 MB (Rust process) | 1,030 MB (Node, with the wallet) | 1,383 MB (Node, with the wallet) |
-| bb | in the Rust process | 273 MB | in Node |
-| Node, with the wallet and no PXE | 785 MB | | |
-| CPU | 39.8 s Rust, 6.3 s Node | 12.0 s Node, 29.3 s bb | 60.1 s Node |
+### The debug-symbol fix
 
-What the numbers say:
+A `perf` profile of a Rust run at the pinned commit put 88% of the PXE's execution CPU in `aztec_stdlib::abi::parse_debug_symbols`. Running the circuits on the ACVM took under 0.4 s of the whole run. The PXE reads a function's debug symbols each time it runs the function, in every simulation, utility call and contract sync. They map each opcode location to a call stack, and aztec-rs reads those maps into `JsRecord`, a `Vec` that keeps JavaScript's key order. Each insert compared the new key with every key before it, and parsed each of them as an integer, so a map of n locations took n² parses.
 
-- **Proving is on par.** The Rust PXE proves as fast as bb's native binary does for the TypeScript PXE, and in about 40% less time than bb.js in WASM.
-- **Executing is 2 to 10 times slower.** Both PXEs made the same node calls, 8 for the simulation and 7 for the first utility call, which blocked for the same 0.76 to 0.84 s. One run's own timings split the rest. In the simulation, the sponsor contract's `fee_entrypoint_private` took 1.35 s in Rust and 0.28 s in TypeScript, and the time outside the functions, the kernels among it, took 1.74 s against 0.79 s. In the first utility call, the time beside the node calls was about 1.18 s against 0.11 s. So aztec-rs's private and utility execution is where it loses, not its node client.
-- **Opening again costs 0.6 s more** for Rust, which here starts a new process. Both PXEs sync a contract again on its first call after opening, which costs Rust 1.8 s and TypeScript 0.64 s.
-- **Memory is about even.** The Rust process peaked at 465 MB. The TypeScript PXE added about 245 MB to Node and 273 MB in bb, or about 600 MB to Node with WASM.
+The fix keeps the index keys in a `BTreeMap` and the others in an `IndexMap`, with the same order and the same results; aztec-stdlib's ABI tests pass on it. It is not in the aztec-rs commit the crate pins. The runs with it used a local `[patch]` of aztec-rs.
+
+What the numbers say, with the fix:
+
+- **Proving is a little faster than native bb.** Both run the same barretenberg C++. aztec-rs links barretenberg's v6.0.0 static library through `barretenberg-rs` and calls it in the PXE's process, while bb.js runs the `bb` binary beside Node. Rust proved in 13 to 16% less time, and in 43 to 45% less than bb.js in WASM.
+- **Executing is on par.** `simulateTx` took 0.97 s against 1.19 s, and most of either is the same node calls. Warm utility calls took half the time.
+- **A send reaches the node about 0.7 to 1.2 s sooner** than with native bb, and 3.8 s sooner than with WASM.
+- **Opening again costs 0.5 s more** for Rust, which here starts a new process.
+- **Memory is about even.** The Rust process peaked at 478 MB. The TypeScript PXE added about 225 MB to Node and 272 MB in bb, or about 590 MB to Node with WASM.
 
 The runs do not cover a phone, an account with history to sync, notes received from another account, or the first CRS download. Node runs the TypeScript PXE faster than the page's web view would.
+
 ## What it does not do yet
 
 - **Paylink claims.** `registerPaylinkContractWithKeys` writes the escrow's keys into the TypeScript PXE's own key and address stores, which the Rust PXE does not expose. A claim fails with "PXE explicit paylink key registration is unavailable".
