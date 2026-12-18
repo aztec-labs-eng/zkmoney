@@ -5,11 +5,15 @@ import {
   compactFigure,
   dayMove,
   chartPointView,
+  lineFigure,
   priceUsd,
   selectChartView,
   selectMarketView,
+  selectDayMove,
   selectPriceView,
+  selectRangeMove,
   unitsUsd,
+  worthMove,
 } from "../../../src/flows/invest/investView"
 import { formatDateLabel, formatTimeLabel } from "../../../src/dateLabels"
 
@@ -135,5 +139,69 @@ describe("selectChartView", () => {
   it("is absent until read, and failed when its read failed", () => {
     expect(selectChartView(pending)).toBeUndefined()
     expect(selectChartView(failed)).toBe("failed")
+  })
+})
+
+describe("day moves of what is held", () => {
+  /** $1,712.40 at 18 decimals. */
+  const WORTH = 1_712_400_000_000_000_000_000n
+
+  it("moves a holding's worth by its asset's change", () => {
+    expect(worthMove(WORTH, 121)).toEqual({ direction: "up", usd: "$20.47", percent: "1.21" })
+    expect(worthMove(WORTH, -121).direction).toBe("down")
+  })
+
+  it.each<[string, { value?: bigint }[], QueryState<number>[], unknown]>([
+    [
+      "one asset, by its own change",
+      [{ value: WORTH }],
+      [ready(121)],
+      { direction: "up", percent: "1.21" },
+    ],
+    [
+      "several assets, by their worth a day ago",
+      [{ value: WORTH }, { value: WORTH }],
+      [ready(1_000), ready(-1_000)],
+      { direction: "down", percent: "0.99" },
+    ],
+    ["an asset worth nothing, which needs no change", [{ value: 0n }], [pending], undefined],
+    ["a change still unread", [{ value: WORTH }], [pending], undefined],
+  ])("%s", (_, lines, changes, move) => {
+    expect(selectDayMove(lines, changes)).toEqual(move)
+  })
+})
+
+describe("lineFigure", () => {
+  it.each([
+    ["hidden", { units: 10n ** 18n, value: 5n }, true, { kind: "hidden" }],
+    ["its worth", { units: 10n ** 18n, value: 5n }, false, { kind: "worth", usd: 5n }],
+    ["nothing worth while none is held", { units: 0n }, false, { kind: "worth", usd: 0n }],
+    ["unpriced while held and not priced", { units: 10n ** 18n }, false, { kind: "unpriced" }],
+    ["nothing while unread", {}, false, undefined],
+  ])("shows %s", (_, line, hidden, expected) => {
+    expect(lineFigure(line, hidden)).toEqual(expected)
+  })
+})
+
+describe("selectRangeMove", () => {
+  const chart = (first: bigint) => ({ prices: [first, 1n], at: [0, 1], direction: "flat" } as const)
+
+  it.each([
+    ["1D", ready(-418), undefined, { direction: "down", percent: "4.18" }],
+    ["1D", ready(0), undefined, { direction: "flat", percent: "0.00" }],
+    ["1M", ready(-418), chart(240_163_000_000n), { direction: "down", percent: "27.99" }],
+    ["1W", ready(-418), chart(172_925_000_000n), { direction: "flat", percent: "0.00" }],
+    ["1Y", ready(-418), chart(86_462_500_000n), { direction: "up", percent: "100.00" }],
+  ] as const)("on %s moves by the range, not the day", (range, change, drawn, move) => {
+    expect(selectRangeMove(ready(PRICE), change, drawn, range)).toEqual({ ...move, range })
+  })
+
+  it.each([
+    ["no price", pending, ready(-418), chart(1n), "1M"],
+    ["no change on 1D", ready(PRICE), pending, chart(1n), "1D"],
+    ["no chart on 1M", ready(PRICE), ready(-418), undefined, "1M"],
+    ["a failed chart on 1H", ready(PRICE), ready(-418), "failed", "1H"],
+  ] as const)("is absent with %s", (_, price, change, drawn, range) => {
+    expect(selectRangeMove(price, change, drawn, range)).toBeUndefined()
   })
 })

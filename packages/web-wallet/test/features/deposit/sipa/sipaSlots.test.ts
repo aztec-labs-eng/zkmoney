@@ -1,5 +1,6 @@
 /** Which self-derived addresses a view may take, and which slot the next derivation uses. */
 import { describe, expect, it, vi } from "vitest"
+import type { Address } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   createSipaDeposits,
@@ -8,6 +9,7 @@ import {
   memoryStore,
   openDatabase,
   SELF_SLOTS,
+  type BroadcastState,
   type IdentityView,
   type SipaDeposit,
 } from "@obsidion/front-core"
@@ -54,6 +56,9 @@ describe("nextSipaSlot", () => {
 })
 
 describe("inSipaPool", () => {
+  const DAI = `0x${"da".repeat(20)}` as Address
+  const WETH = `0x${"e7".repeat(20)}` as Address
+  const ROUTES = [DAI, WETH]
   const pooled = (over: Partial<SipaDeposit> = {}) =>
     record({
       slot: { day: 10, nonce: 1, deployment: sipaPoolDeployment(TUPLE) },
@@ -63,21 +68,44 @@ describe("inSipaPool", () => {
         state: "landed",
         createdAt: 1,
         failures: 0,
+        tokens: ROUTES,
       },
       ...over,
     })
 
   it("holds an unshown pool broadcast of this account and deployment, newer than the oldest day", () => {
-    expect(inSipaPool(pooled(), USER, TUPLE, 9)).toBe(true)
-    expect(inSipaPool(pooled(), USER, TUPLE, 10)).toBe(false)
-    expect(inSipaPool(pooled(), "0x0b", TUPLE, 9)).toBe(false)
+    expect(inSipaPool(pooled(), USER, TUPLE, 9, ROUTES)).toBe(true)
+    expect(inSipaPool(pooled(), USER, TUPLE, 10, ROUTES)).toBe(false)
+    expect(inSipaPool(pooled(), "0x0b", TUPLE, 9, ROUTES)).toBe(false)
     expect(
-      inSipaPool(pooled({ slot: { day: 10, nonce: 1, deployment: "1:0x1" } }), USER, TUPLE, 9),
+      inSipaPool(
+        pooled({ slot: { day: 10, nonce: 1, deployment: "1:0x1" } }),
+        USER,
+        TUPLE,
+        9,
+        ROUTES,
+      ),
     ).toBe(false)
     const shown = pooled().broadcast!
     expect(
-      inSipaPool(pooled({ broadcast: { ...shown, kind: "deposit", shownAt: 2 } }), USER, TUPLE, 9),
+      inSipaPool(
+        pooled({ broadcast: { ...shown, kind: "deposit", shownAt: 2 } }),
+        USER,
+        TUPLE,
+        9,
+        ROUTES,
+      ),
     ).toBe(false)
+  })
+
+  it.each<[string, BroadcastState, Address[] | undefined, string[] | undefined, boolean]>([
+    ["a landed one sent before the table gained a token", "landed", [DAI], ROUTES, false],
+    ["a landed one with no stored routes", "landed", undefined, ROUTES, false],
+    ["a landed one while the table does not read", "landed", [DAI, WETH], undefined, false],
+    ["a fill not landed yet", "proving", undefined, undefined, true],
+  ])("%s", (name, state, tokens, routes, held) => {
+    const job = { ...pooled().broadcast!, state, tokens }
+    expect(inSipaPool(pooled({ broadcast: job }), USER, TUPLE, 9, routes), name).toBe(held)
   })
 })
 

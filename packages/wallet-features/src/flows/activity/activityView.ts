@@ -4,8 +4,10 @@ import {
   type Feed,
   type FeedItem,
   type MoveItem,
+  type SpotAsset,
 } from "@obsidion/front-core/headless"
 import { isUnsettled, isUnclaimedLink } from "../paylink/unclaimedLink"
+import { movesAsset } from "../invest/investAsset"
 
 export { isUnclaimedLink }
 
@@ -24,6 +26,8 @@ export interface ActivityFilters {
   vault?: string
   /** Only the links the user sent that nobody has claimed yet; applies under the Wallet only. */
   paylinks?: true
+  /** An investing asset's id: only what moves it; applies under the Wallet only. */
+  asset?: string
   types: readonly ActivityType[]
   statuses: readonly ActivityStatus[]
   date?: ActivityDate
@@ -140,8 +144,11 @@ export function selectActivity(
   paged: readonly FeedItem[],
   filters: ActivityFilters,
   now: number,
+  /** The investing assets; an asset filter keeps nothing until they are read. */
+  assets: readonly Pick<SpotAsset, "id" | "held">[] = [],
 ): ActivityList {
   const bounds = filters.date && dateBounds(filters.date, now)
+  const asset = filters.asset === undefined ? undefined : assets.find((a) => a.id === filters.asset)
   const keep = (item: FeedItem) => {
     const type = activityType(item)
     if (filters.types.length > 0 && (!type || !filters.types.includes(type))) return false
@@ -165,7 +172,10 @@ export function selectActivity(
   return {
     account: "main",
     items: paged.filter(
-      (item) => (filters.paylinks ? isUnclaimedLink(item) : !isUnsettled(item)) && keep(item),
+      (item) =>
+        (filters.paylinks ? isUnclaimedLink(item) : !isUnsettled(item)) &&
+        (filters.asset === undefined || (!!asset && movesAsset(item, asset))) &&
+        keep(item),
     ),
   }
 }
@@ -189,6 +199,7 @@ export type ActiveFilter =
   | { kind: "account"; value: ActivityAccount }
   | { kind: "vault"; value: string }
   | { kind: "paylinks" }
+  | { kind: "asset"; value: string }
   | { kind: "type"; value: ActivityType }
   | { kind: "status"; value: ActivityStatus }
   | { kind: "date"; value: ActivityDate }
@@ -201,6 +212,9 @@ export function activeFilters(filters: ActivityFilters): ActiveFilter[] {
       ? [{ kind: "vault" as const, value: filters.vault }]
       : []),
     ...(filters.account !== "savings" && filters.paylinks ? [{ kind: "paylinks" as const }] : []),
+    ...(filters.account !== "savings" && filters.asset !== undefined
+      ? [{ kind: "asset" as const, value: filters.asset }]
+      : []),
     ...filters.types.map((value) => ({ kind: "type" as const, value })),
     ...filters.statuses.map((value) => ({ kind: "status" as const, value })),
     ...(filters.date ? [{ kind: "date" as const, value: filters.date }] : []),
@@ -221,6 +235,8 @@ export function removeFilter(filters: ActivityFilters, active: ActiveFilter): Ac
       return { ...filters, vault: undefined }
     case "paylinks":
       return { ...filters, paylinks: undefined }
+    case "asset":
+      return { ...filters, asset: undefined }
     case "type":
       return { ...filters, types: filters.types.filter((t) => t !== active.value) }
     case "status":
