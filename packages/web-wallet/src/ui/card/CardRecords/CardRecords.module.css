@@ -1,26 +1,36 @@
+.records {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
 .record {
-  margin-top: 16px;
-  padding: 16px;
-  border-radius: 12px;
+  padding: 20px;
+  border-radius: 16px;
   background: var(--surface-card);
   overflow-wrap: anywhere;
 }
 .record h4 {
-  margin: 0 0 12px;
+  margin: 0 0 20px;
+  font-size: 20px;
+  line-height: 26px;
+  font-weight: 600;
 }
-.record .details {
+.details {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  margin: 0 0 20px;
 }
-.record time {
-  color: var(--text-secondary);
-}
-
 .details dt {
   font-size: 13px;
+  line-height: 16px;
   color: var(--text-secondary);
 }
 .details dd {
-  margin-bottom: 8px;
+  margin: 0 0 8px;
+  font-size: 14px;
+  line-height: 20px;
+}
+.record time {
+  color: var(--text-secondary);
 }

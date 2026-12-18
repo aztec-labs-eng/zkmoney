@@ -1,6 +1,18 @@
 /** Proposed product copy. Cached Paper defines the visual source, not approval of these added flow messages. */
 export const cardCopy = {
   title: "Card",
+  activeCard: "Card active",
+  closedCard: "Card closed",
+  cardStatusPending: "Card status is not confirmed.",
+  backToCard: "Back to Card",
+  manageCard: "Manage your card",
+  controlsDetail: "Locks and spending caps",
+  accountAccess: "Account access",
+  applicationsDetail: "Application review and status",
+  reportsDetail: "Saved reports and case updates",
+  newApplication: "New application",
+  newReport: "New report",
+
   applications: "Your applications",
   disputes: "Your reports",
   recordsLoading: "Loading saved updates…",

@@ -1,3 +1,11 @@
+import {
+  PageHeader,
+  SectionHeader,
+  MenuList,
+  MenuListRow,
+  PrimaryGradientButton,
+  TextField,
+} from "@obsidion/web-ds"
 import { codeCopy } from "@obsidion/wallet-features/errorCatalog"
 import { parseCardAmount } from "@obsidion/wallet-features/card/cardIntent"
 import { cardTransactions } from "@obsidion/wallet-features/card/cardHistory"
@@ -41,16 +49,19 @@ const units = (value: bigint, decimals: number) => {
 export function CardWorkspace(props: CardWorkspaceProps) {
   const { state, snapshot, fresh, enabled, open, submit } = props
   const [fields, setFields] = useState<Record<string, string>>({})
+  const navigate = (panel: CardPanel) => {
+    setFields({})
+    open(panel)
+  }
   const field = (name: string, label: string, type = "text") => (
-    <label className={styles.field}>
-      {label}
-      <input
-        type={type}
-        disabled={state.panel !== "controls"}
-        value={fields[name] ?? ""}
-        onChange={(e) => setFields({ ...fields, [name]: e.target.value })}
-      />
-    </label>
+    <TextField
+      label={label}
+      type={type}
+      inputMode="decimal"
+      disabled={state.panel !== "controls" || !enabled || state.phase !== "idle"}
+      value={fields[name] ?? ""}
+      onChange={(value) => setFields({ ...fields, [name]: value })}
+    />
   )
   const cards =
     snapshot?.cards.filter(
@@ -69,29 +80,26 @@ export function CardWorkspace(props: CardWorkspaceProps) {
     label: string,
     allowed = enabled,
   ) => (
-    <button
-      disabled={!allowed || state.phase !== "idle"}
+    <PrimaryGradientButton
+      title={label}
+      testId={kind === "lock" ? "card-lock" : "card-caps-submit"}
+      isDisabled={!allowed || state.phase !== "idle"}
       onClick={() => submit(kind, { ...fields, cardId: selectedCard?.id ?? "" })}
-    >
-      {label}
-    </button>
+    />
   )
   return (
     <>
-      <nav className={styles.tabs} aria-label={cardUI.cardActions}>
-        {Object.entries(cardPanels).map(([panel, title]) => (
-          <button
-            key={panel}
-            aria-current={state.panel === panel ? "page" : undefined}
-            onClick={() => {
-              setFields({})
-              open(panel as CardPanel)
-            }}
-          >
-            {title}
-          </button>
-        ))}
-      </nav>
+      <PageHeader
+        title={state.panel === "overview" ? cardCopy.title : cardPanels[state.panel]}
+        back={
+          state.panel === "overview"
+            ? undefined
+            : {
+                label: cardCopy.backToCard,
+                onClick: () => navigate("overview"),
+              }
+        }
+      />
       {state.failure && (
         <p role="alert" data-error-code={state.failure.code}>
           {codeCopy(state.failure)}
@@ -113,36 +121,68 @@ export function CardWorkspace(props: CardWorkspaceProps) {
               ? cardCopy.unknownDetail
               : cardUI.theOperationStatusIsSeparateFrom}
           </p>
-          {state.requestRef && <button onClick={props.check}>{cardUI.checkRequest}</button>}
+          {state.requestRef && (
+            <PrimaryGradientButton
+              title={cardUI.checkRequest}
+              buttonStyle="plain"
+              onClick={props.check}
+            />
+          )}
         </section>
       )}
-      <section className={styles.panel}>
+      <section className={state.panel === "overview" ? styles.overview : styles.panel}>
         {state.panel === "overview" && (
           <>
-            <div className={styles.balance}>
-              <span>{cardCopy.balance}</span>
-              <strong>{amount(funds?.available)}</strong>
-              {!fresh && <p>{cardUI.valuesNeedAFreshCheckpoint}</p>}
+            <div className={styles.hero}>
+              <div className={styles.balance}>
+                <span>{cardCopy.balance}</span>
+                <div className={styles.figure}>
+                  <strong>
+                    {funds?.available === undefined
+                      ? cardUI.unavailable
+                      : units(funds.available, props.decimals)}
+                  </strong>
+                  {funds?.available !== undefined && <span>{props.symbol}</span>}
+                </div>
+                {!fresh && <p>{cardUI.valuesNeedAFreshCheckpoint}</p>}
+                <dl className={styles.balances}>
+                  <dt>{cardCopy.finalized}</dt>
+                  <dd>{amount(funds?.cash)}</dd>
+                  <dt>{cardCopy.arriving}</dt>
+                  <dd>{amount(funds?.pendingCredits)}</dd>
+                </dl>
+              </div>
+              <div className={styles.card} aria-hidden="true">
+                <span>{cardUI.zkMoney}</span>
+                <strong>{cardUI.card}</strong>
+              </div>
+              <div className={styles.primaryActions}>
+                <PrimaryGradientButton
+                  title={cardPanels.fund}
+                  testId="card-add-funds"
+                  leadingIcon="plus"
+                  onClick={() => navigate("fund")}
+                />
+                <PrimaryGradientButton
+                  title={cardPanels.withdraw}
+                  testId="card-withdraw"
+                  buttonStyle="plain"
+                  leadingIcon="arrow-up"
+                  onClick={() => navigate("withdraw")}
+                />
+              </div>
             </div>
-            <div className={styles.card} aria-hidden="true">
-              <span>{cardUI.zkMoney}</span>
-              <strong>{cardUI.card}</strong>
-            </div>
-            <div className={styles.tabs}>
-              <button onClick={() => open("fund")}>{cardPanels.fund}</button>
-              <button onClick={() => open("withdraw")}>{cardPanels.withdraw}</button>
-            </div>
-            <dl>
-              <dt>{cardCopy.finalized}</dt>
-              <dd>{amount(funds?.cash)}</dd>
-              <dt>{cardCopy.arriving}</dt>
-              <dd>{amount(funds?.pendingCredits)}</dd>
-            </dl>
             {!fresh && snapshot && <p>{cardCopy.staleValues}</p>}
             {snapshot?.cards.map((card) => (
               <div key={card.id}>
                 <p>
-                  {card.user_lock_desired ? cardCopy.locked : card.status}
+                  {card.user_lock_desired
+                    ? cardCopy.locked
+                    : card.status === "active"
+                    ? cardCopy.activeCard
+                    : card.status === "closed"
+                    ? cardCopy.closedCard
+                    : cardCopy.cardStatusPending}
                   {card.provider_restriction !== "none" && cardUI.cardRestricted}
                 </p>
                 {card.user_lock_desired && card.provider_restriction !== "locked" && (
@@ -150,91 +190,139 @@ export function CardWorkspace(props: CardWorkspaceProps) {
                 )}
               </div>
             ))}
-            <h2>{cardCopy.activity}</h2>
-            {props.history && props.history.transactions.length === 0 && (
-              <p>{cardCopy.noActivity}</p>
-            )}
-            {!props.history && <p>{cardUI.activityUnavailable}</p>}
-            {props.history &&
-              cardTransactions(props.history).map((transaction) => (
-                <article className={styles.posting} key={transaction.id}>
-                  <strong>
-                    {transaction.kind === "declined"
-                      ? cardUI.declinedPurchase
-                      : transaction.kind === "credit"
-                      ? cardUI.refundOrCredit
-                      : transaction.kind === "approved"
-                      ? cardUI.cardPurchase
-                      : cardUI.activityRecorded}
-                  </strong>
-                  <time dateTime={transaction.createdAt}>{transaction.createdAt.slice(0, 10)}</time>
-                  {transaction.postingPending && <p>{cardUI.purchaseRecordedPostingPending}</p>}
-                  {transaction.postings.map((posting) => (
-                    <p key={posting.posting_id}>
-                      {posting.direction === "credit" && <span>{cardUI.refundOrCredit} · </span>}
-                      {fmt(cardUI.finalizedPosting, {
-                        paid: amount(
-                          posting.finalized_paid === null
-                            ? undefined
-                            : BigInt(posting.finalized_paid),
-                        ),
-                        amount: amount(
-                          posting.amount_token === null ? undefined : BigInt(posting.amount_token),
-                        ),
-                      })}
-                    </p>
-                  ))}
-                </article>
-              ))}
+            <MenuList ariaLabel={cardCopy.manageCard}>
+              <MenuListRow
+                icon="lock"
+                title={cardPanels.controls}
+                subtitle={cardCopy.controlsDetail}
+                testId="card-open-controls"
+                onClick={() => navigate("controls")}
+              />
+              <MenuListRow
+                icon="history-line"
+                title={cardCopy.applications}
+                subtitle={cardCopy.applicationsDetail}
+                testId="card-open-application"
+                onClick={() => navigate("application")}
+              />
+              <MenuListRow
+                icon="alert-circle"
+                title={cardCopy.disputes}
+                subtitle={cardCopy.reportsDetail}
+                testId="card-open-dispute"
+                onClick={() => navigate("dispute")}
+              />
+            </MenuList>
+            <section className={styles.activity}>
+              <SectionHeader title={cardCopy.activity} />
+              {props.history && props.history.transactions.length === 0 && (
+                <p>{cardCopy.noActivity}</p>
+              )}
+              {!props.history && <p>{cardUI.activityUnavailable}</p>}
+              {props.history &&
+                cardTransactions(props.history).map((transaction) => (
+                  <article className={styles.posting} key={transaction.id}>
+                    <strong>
+                      {transaction.kind === "declined"
+                        ? cardUI.declinedPurchase
+                        : transaction.kind === "credit"
+                        ? cardUI.refundOrCredit
+                        : transaction.kind === "approved"
+                        ? cardUI.cardPurchase
+                        : cardUI.activityRecorded}
+                    </strong>
+                    <time dateTime={transaction.createdAt}>
+                      {transaction.createdAt.slice(0, 10)}
+                    </time>
+                    {transaction.postingPending && <p>{cardUI.purchaseRecordedPostingPending}</p>}
+                    {transaction.postings.map((posting) => (
+                      <p key={posting.posting_id}>
+                        {posting.direction === "credit" && <span>{cardUI.refundOrCredit} · </span>}
+                        {fmt(cardUI.finalizedPosting, {
+                          paid: amount(
+                            posting.finalized_paid === null
+                              ? undefined
+                              : BigInt(posting.finalized_paid),
+                          ),
+                          amount: amount(
+                            posting.amount_token === null
+                              ? undefined
+                              : BigInt(posting.amount_token),
+                          ),
+                        })}
+                      </p>
+                    ))}
+                  </article>
+                ))}
+            </section>
+            <section className={styles.activity}>
+              <SectionHeader title={cardCopy.accountAccess} tone="muted" />
+              <MenuList density="compact" ariaLabel={cardCopy.accountAccess}>
+                <MenuListRow
+                  icon="passkey"
+                  title={cardPanels.recovery}
+                  testId="card-open-recovery"
+                  onClick={() => navigate("recovery")}
+                />
+                <MenuListRow
+                  icon="refresh"
+                  title={cardPanels.migration}
+                  testId="card-open-migration"
+                  onClick={() => navigate("migration")}
+                />
+              </MenuList>
+            </section>
           </>
         )}
         {state.panel === "application" && (
           <>
-            <h2>{cardUI.getACard}</h2>
-            <p role="status">{cardCopy.applicationUnavailable}</p>
-            <button disabled>{cardUI.verifyIdentityAndApply}</button>
             <CardRecords
               kind="application"
               records={props.applications}
               connected={props.connected ?? false}
               refresh={() => props.refreshRecords?.()}
             />
+            <aside className={styles.notice}>
+              <SectionHeader title={cardCopy.newApplication} as="h3" />
+              <p role="status">{cardCopy.applicationUnavailable}</p>
+              <PrimaryGradientButton title={cardUI.verifyIdentityAndApply} isDisabled />
+            </aside>
           </>
         )}
         {state.panel === "fund" && (
           <>
-            <h2>{cardUI.addFunds}</h2>
             <p role="status">{cardCopy.fundingUnavailable}</p>
             <p>{cardUI.onlyAdmittedDepositsBecomeCardFunds}</p>
             {field("amount", cardUI.amount, "text")}
-            <button disabled>{cardUI.verifyDepositEligibility}</button>
+            <PrimaryGradientButton title={cardUI.verifyDepositEligibility} isDisabled />
             <p>{cardUI.aVerifiedCredentialAndTheDeployed}</p>
           </>
         )}
         {state.panel === "withdraw" && (
           <>
-            <h2>{cardUI.withdrawFunds}</h2>
             {field("amount", cardUI.amount)}
             <p role="status">{cardCopy.withdrawalUnavailable}</p>
-            <button disabled>{cardUI.requestWithdrawalApproval}</button>
+            <PrimaryGradientButton title={cardUI.requestWithdrawalApproval} isDisabled />
             <p>{cardUI.aCoSignatureApprovesTheExact}</p>
-            <button onClick={() => open("independent")}>{cardCopy.independent}</button>
+            <PrimaryGradientButton
+              title={cardCopy.independent}
+              buttonStyle="plain"
+              onClick={() => navigate("independent")}
+            />
           </>
         )}
         {state.panel === "independent" && (
           <>
-            <h2>{cardCopy.independent}</h2>
             <p role="status">{cardCopy.independentUnavailable}</p>
             <p>{cardCopy.independentDetail}</p>
             {field("amount", cardUI.amountToWithdraw)}
-            <button disabled>{cardUI.requestIndependentWithdrawal}</button>
+            <PrimaryGradientButton title={cardUI.requestIndependentWithdrawal} isDisabled />
             <p>{cardUI.yourWalletRecoversTheCurrentWithdrawal}</p>
             <p>{cardUI.partialCollectionPreservesTheOriginalMaturity}</p>
           </>
         )}
         {state.panel === "controls" && (
           <>
-            <h2>{cardUI.cardControls}</h2>
             {!fresh && snapshot && <p>{cardCopy.staleValues}</p>}
             <p>{cardUI.aLockBlocksNewApprovalsLocally}</p>
             {cards.length > 1 && (
@@ -255,7 +343,7 @@ export function CardWorkspace(props: CardWorkspaceProps) {
               selectedCard?.user_lock_desired ? cardUI.unlockCard : cardUI.lockCard,
               enabled && selectedCard !== undefined,
             )}
-            <section data-testid="card-caps-effective">
+            <section className={styles.caps} data-testid="card-caps-effective">
               <h3>{cardCopy.localCaps}</h3>
               <dl>
                 <dt>{cardCopy.capPurchase}</dt>
@@ -274,7 +362,7 @@ export function CardWorkspace(props: CardWorkspaceProps) {
                 </dd>
               </dl>
             </section>
-            <section data-testid="card-caps-confirmed">
+            <section className={styles.caps} data-testid="card-caps-confirmed">
               <h3>{cardCopy.confirmedCaps}</h3>
               <dl>
                 <dt>{cardCopy.capPurchase}</dt>
@@ -294,7 +382,7 @@ export function CardWorkspace(props: CardWorkspaceProps) {
               </dl>
             </section>
             {snapshot?.caps && (
-              <section data-testid="card-caps-requested">
+              <section className={styles.caps} data-testid="card-caps-requested">
                 <h3>{cardCopy.requestedCaps}</h3>
                 <p>{snapshot.caps.processorStatus}</p>
                 <dl>
@@ -305,29 +393,32 @@ export function CardWorkspace(props: CardWorkspaceProps) {
                 </dl>
               </section>
             )}
-            {field("perTransaction", cardUI.perPurchaseCap)}
-            {field("perDay", cardUI.dailyCap)}
-            {action("caps", cardUI.updateSpendingCaps, enabled && capsValid)}
-            <p>{cardUI.capDecreasesApplyToNewRequests}</p>
+            <div className={styles.form}>
+              {field("perTransaction", cardUI.perPurchaseCap)}
+              {field("perDay", cardUI.dailyCap)}
+              {action("caps", cardUI.updateSpendingCaps, enabled && capsValid)}
+              <p>{cardUI.capDecreasesApplyToNewRequests}</p>
+            </div>
           </>
         )}
         {state.panel === "dispute" && (
           <>
-            <h2>{cardUI.reportAProblem}</h2>
-            <p role="status">{cardCopy.disputeUnavailable}</p>
-            <button disabled>{cardUI.submitReport}</button>
-            <p>{cardUI.aSubmittedCaseDoesNotCreate}</p>
             <CardRecords
               kind="dispute"
               records={props.disputes}
               connected={props.connected ?? false}
               refresh={() => props.refreshRecords?.()}
             />
+            <aside className={styles.notice}>
+              <SectionHeader title={cardCopy.newReport} as="h3" />
+              <p role="status">{cardCopy.disputeUnavailable}</p>
+              <PrimaryGradientButton title={cardUI.submitReport} isDisabled />
+              <p>{cardUI.aSubmittedCaseDoesNotCreate}</p>
+            </aside>
           </>
         )}
         {state.panel === "recovery" && (
           <>
-            <h2>{cardUI.recoverYourAccount}</h2>
             <p role="status">{cardCopy.recoveryUnavailable}</p>
             <p>{cardUI.recoverTheVerifiedMasterSecretThrough}</p>
             <ol>
@@ -336,15 +427,14 @@ export function CardWorkspace(props: CardWorkspaceProps) {
               <li>{cardUI.confirmGatewayAuthenticationRotation}</li>
             </ol>
             <p>{cardUI.vaultKeysAndAddressesStayUnchanged}</p>
-            <button disabled>{cardUI.continueAccountRecovery}</button>
+            <PrimaryGradientButton title={cardUI.continueAccountRecovery} isDisabled />
           </>
         )}
         {state.panel === "migration" && (
           <>
-            <h2>{cardUI.networkMigration}</h2>
             <p role="status">{cardCopy.migrationUnavailable}</p>
             <p>{cardUI.chooseASupportedExitOrMigration}</p>
-            <button disabled>{cardUI.recoverFrozenFunds}</button>
+            <PrimaryGradientButton title={cardUI.recoverFrozenFunds} isDisabled />
           </>
         )}
       </section>

@@ -6,7 +6,7 @@ import { openCardAccessFlow } from "@obsidion/wallet-features/flows/card/cardAcc
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { useSession } from "../../../session/session"
 import { CardWorkspace } from "../CardWorkspace/CardWorkspace"
-import { PageHeader } from "@obsidion/web-ds"
+import { PageHeader, PrimaryGradientButton } from "@obsidion/web-ds"
 import { cardCopy } from "@obsidion/wallet-features/card/card.copy"
 import { hexToBytes } from "viem"
 import styles from "./CardScreen.module.css"
@@ -42,45 +42,51 @@ export function CardScreen() {
     loaded?.vaults.every((vault) => vault.observation.state === "current") ?? false
   return (
     <main className={styles.page} data-testid="card-screen">
-      <PageHeader title={cardCopy.title} />
-      <section className={styles.status} aria-labelledby="card-status">
-        <div className={styles.card} aria-hidden="true">
-          <span>{cardUI.zkMoney}</span>
-          <strong>{cardUI.card}</strong>
-        </div>
-        <h2 id="card-status">
-          {!program
-            ? cardCopy.unavailable
-            : ready
-            ? cardUI.yourCardAccount
-            : connection === "connecting"
-            ? cardUI.connectingYourCardAccount
-            : cardUI.connectYourCardAccount}
-        </h2>
-        {!program ? (
-          <p>{cardCopy.unavailableDetail}</p>
-        ) : (
-          !ready && <p>{cardUI.useACurrentAccountPasskeyTo}</p>
-        )}
-        {program && (!ready || snapshot.error !== undefined) && (
-          <button disabled={connection === "connecting"} onClick={() => void flow.connect()}>
-            {connection === "failed" ? cardCopy.retry : cardUI.connectWithPasskey}
-          </button>
-        )}
-        {failure && (
-          <p role="alert" data-error-code={failure.code}>
-            {codeCopy(failure)}
-          </p>
-        )}
-        {program && <p>{cardCopy.reconnect}</p>}
-        {ready && snapshot.status === "pending" && (
-          <p role="status">{cardUI.loadingCardBalancesAndActivity}</p>
-        )}
-        {snapshot.error !== undefined && (
-          <p role="alert">{cardUI.cardValuesAreUnavailableRefreshBefore}</p>
-        )}
-      </section>
-      {program && (
+      {!ready && <PageHeader title={cardCopy.title} />}
+      {(!ready || failure || snapshot.error !== undefined || snapshot.status === "pending") && (
+        <section className={styles.status} aria-labelledby={!ready ? "card-status" : undefined}>
+          {!ready && (
+            <div className={styles.card} aria-hidden="true">
+              <span>{cardUI.zkMoney}</span>
+              <strong>{cardUI.card}</strong>
+            </div>
+          )}
+          {!ready && (
+            <h2 id="card-status">
+              {!program
+                ? cardCopy.unavailable
+                : connection === "connecting"
+                ? cardUI.connectingYourCardAccount
+                : cardUI.connectYourCardAccount}
+            </h2>
+          )}
+          {!program ? (
+            <p>{cardCopy.unavailableDetail}</p>
+          ) : (
+            !ready && <p>{cardUI.useACurrentAccountPasskeyTo}</p>
+          )}
+          {program && (!ready || snapshot.error !== undefined) && (
+            <PrimaryGradientButton
+              title={connection === "failed" ? cardCopy.retry : cardUI.connectWithPasskey}
+              isLoading={connection === "connecting"}
+              onClick={() => void flow.connect()}
+            />
+          )}
+          {failure && (
+            <p role="alert" data-error-code={failure.code}>
+              {codeCopy(failure)}
+            </p>
+          )}
+          {program && !ready && <p>{cardCopy.reconnect}</p>}
+          {ready && snapshot.status === "pending" && (
+            <p role="status">{cardUI.loadingCardBalancesAndActivity}</p>
+          )}
+          {snapshot.error !== undefined && (
+            <p role="alert">{cardUI.cardValuesAreUnavailableRefreshBefore}</p>
+          )}
+        </section>
+      )}
+      {program && ready && (
         <CardWorkspace
           state={state}
           snapshot={loaded}
@@ -103,6 +109,7 @@ export function CardScreen() {
           check={() => void flow.check()}
         />
       )}
+      {program && ready && <p className={styles.footnote}>{cardCopy.reconnect}</p>}
     </main>
   )
 }

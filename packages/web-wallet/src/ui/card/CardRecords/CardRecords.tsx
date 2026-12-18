@@ -1,3 +1,4 @@
+import { SectionHeader, PillButton } from "@obsidion/web-ds"
 import type { CardApplications, CardDisputes, QueryState } from "@obsidion/front-core"
 import {
   cardCopy,
@@ -17,13 +18,23 @@ export function CardRecords(props: {
   const { records, kind } = props
   const labels = kind === "application" ? cardApplicationStatuses : cardDisputeStatuses
   return (
-    <section aria-label={kind === "application" ? cardCopy.applications : cardCopy.disputes}>
-      <h3>{kind === "application" ? cardCopy.applications : cardCopy.disputes}</h3>
-      {props.connected && (
-        <button disabled={records?.refreshing} onClick={props.refresh}>
-          {cardCopy.refreshRecords}
-        </button>
-      )}
+    <section
+      className={styles.records}
+      aria-label={kind === "application" ? cardCopy.applications : cardCopy.disputes}
+    >
+      <SectionHeader
+        title={kind === "application" ? cardCopy.applications : cardCopy.disputes}
+        accessory={
+          props.connected && (
+            <PillButton
+              label={cardCopy.refreshRecords}
+              icon="refresh"
+              disabled={records?.refreshing}
+              onClick={props.refresh}
+            />
+          )
+        }
+      />
       {records?.status === "pending" && props.connected && (
         <p role="status">{cardCopy.recordsLoading}</p>
       )}
