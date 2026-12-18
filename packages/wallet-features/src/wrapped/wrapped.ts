@@ -13,13 +13,20 @@ export interface WrappedCampaign {
 }
 
 /**
- * Whether the pill shows: the campaign has a video and has not ended, this device has not
- * dismissed it, and no keep-open notice holds the place it shares with it.
+ * Whether the pill shows: the features document turns Wrapped on, the campaign has a video and has
+ * not ended, this device has not dismissed it, and no keep-open notice holds the place it shares
+ * with it.
  */
 export const selectWrappedShown = (
   campaign: WrappedCampaign,
-  { now, dismissed, noticeShown }: { now: number; dismissed: boolean; noticeShown: boolean },
-): boolean => campaign.videoUrl !== "" && now < campaign.endsAt && !dismissed && !noticeShown
+  {
+    enabled,
+    now,
+    dismissed,
+    noticeShown,
+  }: { enabled: boolean; now: number; dismissed: boolean; noticeShown: boolean },
+): boolean =>
+  enabled && campaign.videoUrl !== "" && now < campaign.endsAt && !dismissed && !noticeShown
 
 /** X's post composer, filled with `text` and the campaign's page; the person edits it before posting. */
 export const wrappedPostUrl = (campaign: WrappedCampaign, text: string): string =>

@@ -16,7 +16,12 @@ const campaign: WrappedCampaign = {
   stillAt: 1.25,
   shareUrl: "https://zk.money/wrapped",
 }
-const showing = { now: Date.UTC(2026, 11, 17), dismissed: false, noticeShown: false }
+const showing = {
+  enabled: true,
+  now: Date.UTC(2026, 11, 17),
+  dismissed: false,
+  noticeShown: false,
+}
 
 describe("selectWrappedShown", () => {
   it("shows while the campaign runs with a video and nothing holds its place", () => {
@@ -24,6 +29,7 @@ describe("selectWrappedShown", () => {
   })
 
   it.each([
+    ["the features document leaves Wrapped off", campaign, { ...showing, enabled: false }],
     ["the campaign has no video yet", { ...campaign, videoUrl: "" }, showing],
     ["the end date has come", campaign, { ...showing, now: campaign.endsAt }],
     ["this device dismissed it", campaign, { ...showing, dismissed: true }],
