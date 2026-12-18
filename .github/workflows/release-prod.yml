@@ -17,7 +17,7 @@ on:
       release_type:
         description: "Release type"
         type: choice
-        options: [App, Periphery, App Bootstrap]
+        options: [App, Periphery, App Bootstrap, Relayer]
         default: App
       commit:
         description: "Commit (optional)"
