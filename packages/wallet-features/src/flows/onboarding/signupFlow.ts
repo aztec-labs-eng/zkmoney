@@ -171,7 +171,12 @@ type VerifiedPastUser = PastUserClaimRequest & {
 export type SignupPage = SignInPage &
   PaylinkPage &
   SignOutPage & {
-    preBoot: { readonly taps: ReadonlyStore<{ create: boolean }>; takeCreate(): boolean }
+    preBoot: {
+      readonly taps: ReadonlyStore<{ create: boolean }>
+      takeCreate(): boolean
+      takePasskey(): boolean
+      takeOwnTag(): { tag?: string } | undefined
+    }
     /** Home's deposit sheet is asked for: the page's overlay holds a loader until it mounts. */
     depositSheet: Store<boolean>
   }
@@ -2165,6 +2170,25 @@ export function openSignupFlow<P extends CreateTypes>(
         void Promise.resolve().then(() => {
           if (!signal.aborted && session.page.preBoot.takeCreate()) void createDrawnWallet()
         })
+      // A link to the own-tag sheet opens it over the landing, once, on the link's tag when the
+      // field would take it. The visitor still taps Continue.
+      if (freshStart)
+        void Promise.resolve().then(() => {
+          const tap = signal.aborted ? undefined : session.page.preBoot.takeOwnTag()
+          if (!tap) return
+          const tag = tap.tag === undefined ? null : normalizeTag(tap.tag)
+          if (tag) signup.setTagDraft(tag)
+          dispatch({ type: "picking", open: true })
+        })
+      // A link to "Create Account" goes on to the drawn tag's passkey sheet, once. A phone has no
+      // sheet before the browser's prompt, which needs the visitor's own tap, so it stays on Home.
+      if (draftTag && !mock)
+        void Promise.resolve().then(() => {
+          if (signal.aborted || !session.page.preBoot.takePasskey()) return
+          if (platform.passkey.onPhone()) return
+          if (!s().chosenTag) keepDrawnTag()
+          createChosenAccount()
+        })
       // The tag and welcome steps warm what the claim after the passkey needs.
       const { step } = s()
       if (fromPaylink && ticketFragment && !mock && (step === "tag" || step === "terms")) {
@@ -2219,9 +2243,14 @@ export function openSignupFlow<P extends CreateTypes>(
     }),
     pickOwnTag,
     /** The own-tag sheet's Continue: the pick, then the passkey sheet under it. */
+    /** The pick and the step after it land in one render, so the tag sheet slides into the next. */
     chooseOwnTag: async (name: string) => {
-      await pickOwnTag(name)
-      createChosenAccount()
+      const picked = pickOwnTag(name)
+      draw = restart(draw)
+      const held = inAppHold()
+      dispatch({ type: "to", step: held ? "terms" : "create" })
+      await picked
+      if (!held) void createAccountStep()
     },
     picking: (open: boolean) => dispatch({ type: "picking", open }),
     claimTagStep: onTap(claimTagStep),

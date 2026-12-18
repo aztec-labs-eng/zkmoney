@@ -26,10 +26,11 @@ import {
 } from "@obsidion/wallet-features/flows/deposit/investDeposit"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { assetFigure } from "@obsidion/wallet-features/format"
+import { useAnalytics } from "../../../lib/analytics"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import { writeClipboard } from "../../parts/hooks"
-import { useScreenFlow } from "../../parts/useScreenFlow"
+import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
 import {
   DepositAddressSheet,
   LimitsRow,
@@ -54,6 +55,7 @@ export function InvestDepositSheet({
   onClose: () => void
 }) {
   const navigate = useNavigate()
+  const analytics = useAnalytics()
   const session = useSession()
   const { page } = session
   const { l1Chain, l1ChainId } = page.config
@@ -62,6 +64,7 @@ export function InvestDepositSheet({
   const units = (atomic: bigint) => assetFigure(atomic, asset.decimals, symbol)
 
   const accepted = [coin.address, token]
+  useOpened(() => analytics.fireEvent("deposit_sheet_opened", { asset: asset.id }))
   const flow = useScreenFlow(undefined, () => openInvestDepositFlow(session, asset, accepted))
   const { funded } = useStore(flow.state)
   const handed = useStore(flow.handOut.state)

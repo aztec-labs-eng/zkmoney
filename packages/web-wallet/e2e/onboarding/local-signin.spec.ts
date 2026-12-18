@@ -175,16 +175,17 @@ test.describe("local route", () => {
     // The local read was verified against the record, not rebound to the local slot.
     expect(await recordedSlot(page)).toBe("second")
 
-    // Sign out again and type the tag. While the list still shows it, the field says so and Login
-    // stays off; once the row is forgotten, Login enables when the tag resolves, and its one click
-    // is the one prompt.
+    // Sign out again and type the tag. While the list still shows it, Login says so and stays off;
+    // once the row is forgotten, Login reads the tag and its one click is the one prompt.
     await logOut(page)
     const beforeTyped = await assertionCount(authenticator)
     await page.goto("/enter")
     const field = page.getByTestId("sign-in-start").getByRole("textbox", { name: "Your tag" })
-    await field.fill(handle)
-    await expect(page.getByTestId("by-tag-listed")).toBeVisible({ timeout: 120_000 })
     const login = page.getByTestId("sign-in-login")
+    await field.fill(handle)
+    await expect(login).toBeEnabled({ timeout: 120_000 })
+    await login.click()
+    await expect(page.getByTestId("by-tag-listed")).toBeVisible({ timeout: 120_000 })
     await expect(login).toBeDisabled()
     await forgetRow(page, handle)
     await page.goto("/enter")

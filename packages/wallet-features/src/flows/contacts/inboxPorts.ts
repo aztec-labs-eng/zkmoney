@@ -31,9 +31,9 @@ type ContactReads = { all(): Promise<readonly Contact[]> }
  * a transfer the scanner files. `registerL2` adds a verified counterparty (tag registry-resolved
  * and proven against the on-chain event) via the idempotent `mergeContact`, skipping tags or
  * names that collide with a `pending-handshake` row so a transfer never finishes a handshake the
- * user is still waiting on. Receives save the row as `autoAdded` so an incoming transfer does not
- * let a stranger bypass the request filter; sends pass `approve: true` to save a full contact.
- * `approveL2` promotes an existing `autoAdded` row by address via `approveContact`.
+ * user is still waiting on. Both sends and receives save a full contact: whoever pays the user is
+ * most likely someone they know, and the user can delete them. `approveL2` promotes an existing
+ * `autoAdded` row by address via `approveContact`.
  */
 export function createContactsByL2(
   contacts: ContactReads & Pick<Contacts, "mergeContact" | "approveContact">,
@@ -51,15 +51,7 @@ export function createContactsByL2(
       )
       return match?.tag ? { tag: match.tag, ...(match.autoAdded && { autoAdded: true }) } : null
     },
-    async registerL2({
-      tag,
-      l2Address,
-      approve,
-    }: {
-      tag: string
-      l2Address: string
-      approve?: boolean
-    }): Promise<void> {
+    async registerL2({ tag, l2Address }: { tag: string; l2Address: string }): Promise<void> {
       // A stranger who claims a tag the user is mid-handshake with could otherwise take over that
       // contact by sending dust: the merge REPLACES a pending row on a tag/name collision.
       const tagNeedle = tag.toLowerCase()
@@ -79,7 +71,6 @@ export function createContactsByL2(
         addressKind: "aztec-l2",
         tag,
         verified: true,
-        ...(!approve && { autoAdded: true }),
       })
     },
     async approveL2(l2Address: string): Promise<void> {

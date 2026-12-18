@@ -5,6 +5,7 @@ export default migrated({
   engine: [
     "src/errors/index.ts",
     "src/cadence/index.ts",
+    "src/savingsRate/index.ts",
     "src/oxide/address.ts",
     "src/oxide/holdings.ts",
   ],

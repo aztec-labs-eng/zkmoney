@@ -132,7 +132,7 @@ export function ClaimProgressModal({
             {l1Hash && l1Url ? (
               <b>
                 <a href={l1Url} target="_blank" rel="noreferrer">
-                  {copy.viewOnEtherscan} <Icon name="share-box" size={16} />
+                  {copy.viewOnEtherscan} <Icon name="arrow-square-out" size={16} />
                 </a>
               </b>
             ) : (

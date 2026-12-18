@@ -291,6 +291,40 @@ export const PROXY_TOKEN_HEADER = "x-obsidion-proxy-token"
 /** The error-report API refuses a report that sends more stack frames than this. */
 export const ERROR_REPORT_MAX_FRAMES = 64
 
+export const LANDING_ATTRIBUTION_VALUES = {
+  utm_medium: ["paid", "organic", "social", "email", "referral", "cpc"],
+  utm_campaign: [
+    "welcome-back-dec26",
+    "launch",
+    "relaunch",
+    "past-users",
+    "railgun",
+    "privacy-pools",
+    "privacy-protocols",
+    "eth-payments",
+  ],
+  utm_content: ["ad-video-a"],
+  referring_domain: [
+    "t.co",
+    "x.com",
+    "twitter.com",
+    "reddit.com",
+    "google.com",
+    "bing.com",
+    "duckduckgo.com",
+    "search.brave.com",
+    "yahoo.com",
+    "t.me",
+    "telegram.org",
+    "telegram.me",
+    "discord.com",
+    "discordapp.com",
+    "discord.gg",
+    "github.com",
+    "news.ycombinator.com",
+  ],
+} as const
+
 // ── Cross-cutting transaction/UI enums ───────────────────────────────
 
 export enum TokenActionEnum {
