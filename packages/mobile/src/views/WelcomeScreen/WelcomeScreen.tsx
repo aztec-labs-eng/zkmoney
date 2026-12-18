@@ -13,10 +13,10 @@ import {
 } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import {
-  Announced,
   Backdrop,
   BrandTile,
   Button,
+  Callout,
   Card,
   Divider,
   GradientSpinner,
@@ -31,7 +31,6 @@ import {
   themedStyles,
 } from "@obsidion/mobile-ds"
 import { DEMO_ENTRY } from "../../logic/demo/demoEntry"
-import { debugText } from "../../logic/failure/failure"
 import { fill } from "../../logic/fill/fill"
 import { PRIVACY_URL, TERMS_URL } from "../../logic/legal/legal"
 import type { RouteNote, SignInRoute } from "../../logic/passkey/passkey"
@@ -39,8 +38,7 @@ import type { Reports } from "../../logic/report/report"
 import type { KeptMissed, Welcome } from "../../logic/walletFirst/walletFirst"
 import { AccountRow } from "../AccountRow/AccountRow"
 import { DemoHold } from "../DemoHold/DemoHold"
-import { Debug, FailureMessage } from "../FailureMessage/FailureMessage"
-import { ReportAction } from "../ReportAction/ReportAction"
+import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "../WayInSheet/WayInSheet.copy"
 import { WayInNotice } from "../WayInNotice/WayInNotice"
 
@@ -58,6 +56,8 @@ interface Props {
   multiPasskey: boolean
   /** The @tag of the account a key's add runs on: Remove waits for it to end. */
   addRunsOn?: string
+  /** The page could not be asked to sign out for a Remove, so the account's row stays. */
+  unremoved?: { failure: EngineFailure; retry(): void }
   /** Starts the sign-up, or goes on from where the last try stopped. */
   onCreate(): void
   /** Logs in as the remembered account, with its passkey. */
@@ -109,6 +109,7 @@ export function WelcomeScreen({
   dataStayed,
   multiPasskey,
   addRunsOn,
+  unremoved,
   onCreate,
   onLogIn,
   onUnlock,
@@ -156,12 +157,14 @@ export function WelcomeScreen({
       },
     ])
   }
-  const unlockLine = (unlock: KeptMissed) =>
-    unlock.kind === "cancelled"
+  // A wallet that stopped twice says so in a tile, under the screen's own line.
+  const unlockLine = (unlock?: KeptMissed) =>
+    unlock?.kind === "cancelled"
       ? copy.unlockLine[unlock.method]
-      : unlock.kind === "stopped"
-      ? copy.stoppedLine
-      : copy.relearnLine[unlock.method]
+      : unlock?.kind === "invalidated"
+      ? copy.relearnLine[unlock.method]
+      : undefined
+  const stopped = "unlock" in welcome && welcome.unlock?.kind === "stopped"
   // While the app asks the phone, or before the welcome is ready, its actions and links take no tap.
   // "none" makes a native view and "auto" lets it flatten, so the actions view and every links row
   // keep collapsable={false}: Android loses a view that flattens just after it mounts and later
@@ -218,7 +221,7 @@ export function WelcomeScreen({
       break
     case "welcomeBack": {
       const { tag, unlock, registering } = welcome
-      const again = unlock?.kind === "cancelled" || unlock?.kind === "stopped"
+      const again = unlock?.kind === "cancelled"
       const logIn = (
         <Button
           buttonStyle={again ? "secondary" : "gradient"}
@@ -230,18 +233,14 @@ export function WelcomeScreen({
       )
       account = tag
       title = fill(copy.welcomeBack, { tag })
-      lead = unlock ? unlockLine(unlock) : copy.logInLine
+      lead = unlockLine(unlock) ?? copy.logInLine
       actions = (
         <View style={styles.buttons}>
           {asking?.kind === "unlock" ? (
             <Button title={copy.unlock[asking.method]} busy onPress={onUnlock} />
           ) : again ? (
             <>
-              <Button
-                title={unlock.kind === "stopped" ? copy.tryAgain : copy.unlock[unlock.method]}
-                isDisabled={!ready}
-                onPress={onUnlock}
-              />
+              <Button title={copy.unlock[unlock.method]} isDisabled={!ready} onPress={onUnlock} />
               {logIn}
             </>
           ) : (
@@ -261,7 +260,7 @@ export function WelcomeScreen({
     case "accounts": {
       const { tags, unlock } = welcome
       title = copy.accounts.title
-      lead = unlock ? unlockLine(unlock) : copy.accounts.line
+      lead = unlockLine(unlock) ?? copy.accounts.line
       actions = (
         <Card style={styles.list}>
           {tags.map((tag, at) => (
@@ -293,38 +292,60 @@ export function WelcomeScreen({
   }
   const lines = ready && [
     trouble && <WayInNotice key="trouble" notice={trouble} reports={reports} />,
+    stopped && !failure && !signUp && (
+      <Callout
+        key="stopped"
+        tone="warn"
+        icon="arrow-clockwise"
+        title={copy.stopped.title}
+        body={copy.stopped.body}
+        announce
+      />
+    ),
     closed && (
       <Text key="closed" variant="caption" tone="secondary" align="center">
         {copy.closed}
       </Text>
     ),
     failure && (
-      <FailureMessage key="failure" failure={failure} reports={reports} style={styles.centered} />
+      <FailureMessage
+        key="failure"
+        failure={failure}
+        reports={reports}
+        words={failure.unreachable ? copy.offline : undefined}
+      />
     ),
-    signUp &&
-      (signUp.kind === "failed" || signUp.kind === "saved" ? (
-        <SignUpFailed
-          key="signUp"
-          words={signUp.kind === "saved" ? copy.signUpSaved : copy.signUpFailed}
-          failure={signUp.failure}
-          reports={reports}
-        />
-      ) : (
-        <FailureMessage
-          key="signUp"
-          failure={signUp.failure}
-          reports={reports}
-          style={styles.centered}
-        />
-      )),
+    signUp && (
+      <FailureMessage
+        key="signUp"
+        failure={signUp.failure}
+        reports={reports}
+        words={
+          signUp.kind === "saved"
+            ? copy.signUpSaved
+            : signUp.kind === "failed"
+            ? copy.signUpFailed
+            : undefined
+        }
+      />
+    ),
+    !failure && !signUp && unremoved && (
+      <FailureMessage
+        key="unremoved"
+        failure={unremoved.failure}
+        reports={reports}
+        words={copy.unremoved}
+        onRetry={unremoved.retry}
+      />
+    ),
     !failure && !signUp && dataStayed && (
-      <View key="dataStayed" style={styles.centered}>
-        <Announced tone="warn" align="center">
-          {copy.dataStayed}
-        </Announced>
-        <Debug text={debugText(dataStayed)} />
-        <ReportAction failure={dataStayed} title={copy.dataStayed} reports={reports} />
-      </View>
+      <FailureMessage
+        key="dataStayed"
+        failure={dataStayed}
+        reports={reports}
+        words={copy.dataStayed}
+        tone="warn"
+      />
     ),
     note && (
       <Text key="note" variant="fine" tone="secondary" align="center">
@@ -425,28 +446,6 @@ export function WelcomeScreen({
   )
 }
 
-/** A sign-up that failed, in the app's words, with Report: the passkey made it, or none did. */
-function SignUpFailed({
-  words,
-  failure,
-  reports,
-}: {
-  words: string
-  failure: EngineFailure
-  reports: Reports
-}) {
-  const styles = useStyles()
-  return (
-    <View style={styles.centered}>
-      <Announced tone="bad" align="center">
-        {words}
-      </Announced>
-      <Debug text={debugText(failure)} />
-      <ReportAction failure={failure} title={words} reports={reports} />
-    </View>
-  )
-}
-
 /**
  * The launch's entrance: a tile where the launch screen drew it, at the screen's center, rises to
  * the tile in the layout once the welcome is `ready`, as the words and buttons fade in. With
@@ -520,7 +519,6 @@ const useStyles = themedStyles(({ color }) => ({
   },
   said: { paddingTop: space[16] },
   row: { flexDirection: "row", justifyContent: "center", flexWrap: "wrap", gap: space[12] },
-  centered: { alignItems: "center", gap: space[4] },
   back: { position: "absolute", left: space[16] },
   launch: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center" },
   badged: { position: "absolute", top: 0, left: 0 },
