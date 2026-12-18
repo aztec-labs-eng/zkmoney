@@ -43,8 +43,11 @@ export const landingAsset = (
 export interface AssetArriving {
   /** In the asset's base units. */
   units: bigint
-  /** When the earliest of its deposits was funded, ms epoch. */
-  since: number
+  /**
+   * When the earliest of its deposits was funded, ms epoch. Undefined while a bridge-in is still on
+   * its way to its deposit address: nothing times its arrival before the address is funded.
+   */
+  since: number | undefined
 }
 
 /** `atomic` of a token with `from` decimals, in an asset's `to` decimals. */
@@ -69,6 +72,7 @@ export function selectArriving(
 ): AssetArriving | undefined {
   let units = 0n
   let since = Infinity
+  let bridging = false
   const funded = new Set<string>()
   for (const record of records) {
     if (isUnfundedSipaDeposit(record)) continue
@@ -83,9 +87,10 @@ export function selectArriving(
     if (!same(bridge.outputToken, asset.held.underlying)) continue
     if (funded.has(bridge.recipient.toLowerCase())) continue
     units += rescale(BigInt(bridge.outputAmount), bridge.outputDecimals, asset.decimals)
-    since = Math.min(since, bridge.startTime)
+    bridging = true
   }
-  return since === Infinity ? undefined : { units, since }
+  if (!bridging && since === Infinity) return undefined
+  return { units, since: bridging || since === Infinity ? undefined : since }
 }
 
 /** When a deposit funded at `since` should credit the balance, ms epoch, from the slot grid. */
@@ -168,6 +173,8 @@ export function selectAssetPage({
         ? worthMove(value, change.value)
         : undefined,
     withdraw: held ? "on" : waiting ? "off" : "none",
-    arriving: arriving && { at: arrivalAhead(grid, arriving.since, now) },
+    arriving: arriving && {
+      at: arriving.since === undefined ? undefined : arrivalAhead(grid, arriving.since, now),
+    },
   }
 }

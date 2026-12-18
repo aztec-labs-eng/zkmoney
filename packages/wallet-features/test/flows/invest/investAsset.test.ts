@@ -88,10 +88,10 @@ describe("selectArriving", () => {
 
   it.each([
     [
-      "a bridge-in of WETH still crossing to an unfunded address",
+      "a bridge-in of WETH still crossing to an unfunded address, untimed",
       [unfunded],
       [bridging()],
-      { units: E18 / 4n, since: SINCE - 5 },
+      { units: E18 / 4n, since: undefined },
     ],
     [
       "a funded address once, not again for its bridge-in",
@@ -100,10 +100,16 @@ describe("selectArriving", () => {
       { units: E18 / 2n, since: SINCE },
     ],
     [
-      "a bridge-in that filled to an address not yet funded",
+      "a bridge-in that filled to an address not yet funded, untimed",
       [unfunded],
       [bridging({ status: "filled" })],
-      { units: E18 / 4n, since: SINCE - 5 },
+      { units: E18 / 4n, since: undefined },
+    ],
+    [
+      "a funded deposit and a bridge-in still crossing, untimed together",
+      [deposit(), unfunded],
+      [bridging()],
+      { units: (E18 * 3n) / 4n, since: undefined },
     ],
     [
       "nothing for a bridge-in whose address was funded and settled",
@@ -196,6 +202,11 @@ describe("selectAssetPage", () => {
         withdraw: "off",
         arriving: { at: arrivalAt(GRID, SINCE) },
       },
+    ],
+    [
+      "arriving by a bridge-in still crossing: no time",
+      { line: { units: 0n, value: 0n }, arriving: { units: E18 / 2n, since: undefined } },
+      { figure: { kind: "arriving", units: E18 / 2n }, arriving: { at: undefined } },
     ],
     [
       "arriving late: no time",
