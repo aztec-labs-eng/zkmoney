@@ -84,7 +84,7 @@ describe("selectInvestLine", () => {
     expect(lines(["0xe1", 0n])).toMatchObject({ lines: [{ asset: ETH }], hydrated: true })
   })
 
-  it("gives units no value while their price is unread or its read failed", () => {
+  it("gives units no value while their price is unread or its read failed, and marks the failure", () => {
     const held = balances(["0xe1", E18])
     const unread = selectInvestLine(["eth"], ready([ETH]), pending, held, SCOPE)
     const failed = selectInvestLine(
@@ -95,9 +95,8 @@ describe("selectInvestLine", () => {
       SCOPE,
     )
 
-    for (const { lines } of [unread, failed]) {
-      expect(lines).toEqual([{ asset: ETH, units: E18 }])
-    }
+    expect(unread.lines).toEqual([{ asset: ETH, units: E18 }])
+    expect(failed.lines).toEqual([{ asset: ETH, units: E18, priceFailed: true }])
   })
 
   it("is not hydrated until the assets and every asset's units are read", () => {

@@ -16,7 +16,7 @@ export const WithActions: Story = {
     subtitle: "Private by default",
     actions: [
       { label: "Your code", icon: "qr-code", onClick: () => {} },
-      { label: "Share link", icon: "share", onClick: () => {} },
+      { label: "Share link", icon: "arrow-square-out", onClick: () => {} },
     ],
   },
 }

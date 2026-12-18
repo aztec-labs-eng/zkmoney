@@ -439,7 +439,7 @@ export function openPage(
     rollup: rollupMigrationStores(platform.storage.account),
     walletPrompt: createWalletPrompt(),
     landingRate: landingRate(query, { config, chain }),
-    preBoot: createPreBoot(),
+    preBoot: createPreBoot(location.search),
     noirWasm,
     preparedTicket: createPreparedTicket(platform.provers.goldenTicket),
     ticketOffer: pageTicketOffer(query, config.accountServiceUrl),

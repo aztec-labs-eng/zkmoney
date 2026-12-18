@@ -11,6 +11,9 @@ export interface QrShareCardProps {
   /** The code tile's accessible name; tapping the tile also expands it. */
   codeLabel: string
   onExpand: () => void
+  /** A second link beside "Full screen", as "Share", that hands the link to the device's share sheet. */
+  shareLabel?: string
+  onShare?: () => void
   /** No code yet: the tile breathes and neither control works. */
   pending?: boolean
 }
@@ -23,6 +26,8 @@ export function QrShareCard({
   expandLabel,
   codeLabel,
   onExpand,
+  shareLabel,
+  onShare,
   pending = false,
 }: QrShareCardProps) {
   return (
@@ -39,15 +44,28 @@ export function QrShareCard({
       <span className="zkm-qr-card__text">
         <span className="zkm-qr-card__title">{title}</span>
         <span className="zkm-qr-card__body">{body}</span>
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-qr-card__expand"
-          disabled={pending}
-          onClick={onExpand}
-        >
-          <Icon name="qr-code" size={14} />
-          {expandLabel}
-        </button>
+        <span className="zkm-qr-card__links">
+          <button
+            type="button"
+            className="zkm-btn-reset zkm-qr-card__expand"
+            disabled={pending}
+            onClick={onExpand}
+          >
+            <Icon name="qr-code" size={14} />
+            {expandLabel}
+          </button>
+          {shareLabel && onShare && (
+            <button
+              type="button"
+              className="zkm-btn-reset zkm-qr-card__expand"
+              disabled={pending}
+              onClick={onShare}
+            >
+              <Icon name="arrow-square-out" size={14} />
+              {shareLabel}
+            </button>
+          )}
+        </span>
       </span>
     </div>
   )

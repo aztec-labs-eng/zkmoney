@@ -152,6 +152,7 @@ describe("an account session's tasks", () => {
       "sentRecipientApprovals",
       "incomingRequestTrim",
       "ensContactNames",
+      "l1HistoryContacts",
     ])
   })
 

@@ -621,7 +621,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       dispatch({ type: "submitted", plan, chain: network })
       const { telemetry, errors } = deps.platform
       outcome.start("building")
-      telemetry.event("withdraw_confirmed")
+      telemetry.event("withdraw_confirmed", { asset: "main" })
       const elapsed = lapTimer(deps.now)
       const onStage = (stage: WithdrawStage) => {
         // Only here: past `proving` the burn may be away, and a cancel would drop its record.
@@ -643,6 +643,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
         if (mined && plan.route.kind !== "bridge")
           void bestEffort("unknown", deps.recordBurn(durationMs))
         telemetry.event("withdraw_submitted", {
+          asset: "main",
           duration_ms: mined ? durationMs : undefined,
           amount_bucket: amountBucket(BigInt(record.rawAmount ?? 0), record.tokenDecimals),
         })

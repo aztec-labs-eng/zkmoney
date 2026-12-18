@@ -400,9 +400,10 @@ export const preferredBridgeChain = <T extends { chainId: number }>(
 ) => chains.find((chain) => chain.chainId !== l1ChainId)
 
 /**
- * The deposit flow's first network, never a coin. An address deposits on the L1. A wallet's flow
- * opens on the wallet's chain where offered. Then the last network picked here (never the L1 for a
- * bridge), the preferred bridge chain where a way is picked, the L1.
+ * The deposit flow's first network, never a coin. An address deposits on the L1. A flow that sends
+ * from the connected wallet opens on the wallet's chain where offered. Otherwise the last network
+ * picked here where offered, else the L1; a bridge never starts on the L1, so it falls back to the
+ * preferred bridge chain.
  */
 export function firstDepositNetwork({
   intent,
@@ -416,17 +417,17 @@ export function firstDepositNetwork({
   networks: readonly { chainId: number }[]
   l1ChainId: number
   lastNetwork?: number
-  /** The connected wallet's chain. */
+  /** The connected wallet's chain, where the flow sends from that wallet. */
   walletChainId?: number
 }): number {
   if (intent === "address") return l1ChainId
   const offered = (id: number | undefined) => networks.find((n) => n.chainId === id)?.chainId
   const wallet = intent === "wallet" ? offered(walletChainId) : undefined
-  const remembered =
-    intent === "bridge" && lastNetwork === l1ChainId ? undefined : offered(lastNetwork)
-  // Add money, with no way picked yet, opens on the L1 where nothing is remembered.
-  const preferred = intent === undefined ? undefined : preferredBridgeChain(networks, l1ChainId)
-  return wallet ?? remembered ?? preferred?.chainId ?? l1ChainId
+  if (wallet !== undefined) return wallet
+  const remembered = offered(lastNetwork)
+  if (intent !== "bridge") return remembered ?? l1ChainId
+  if (remembered !== undefined && remembered !== l1ChainId) return remembered
+  return preferredBridgeChain(networks, l1ChainId)?.chainId ?? l1ChainId
 }
 
 /**

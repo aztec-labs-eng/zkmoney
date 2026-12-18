@@ -47,6 +47,7 @@ const BRIDGE_COST = dai("0.6")
 const WALLET: BalanceView = {
   main: { atomic: dai("500") },
   readThisSession: true,
+  readTokens: new Set(),
   known: true,
   syncing: false,
   progress: null,

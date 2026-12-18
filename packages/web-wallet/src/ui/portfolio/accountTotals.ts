@@ -36,7 +36,9 @@ export function useAccountTotals(feed: Pick<Feed, "arriving" | "upgradesLoaded">
     },
     savingsAvailable: savings.available,
     savingsValue: estimate.value,
+    savingsTokens: savings.lines.map(({ line }) => line.l2Token),
     investAvailable: invest.available,
     investValue: investTotal(invest),
+    investTokens: invest.lines.map(({ asset }) => asset.l2Token),
   })
 }

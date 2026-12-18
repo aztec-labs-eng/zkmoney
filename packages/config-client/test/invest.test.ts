@@ -41,6 +41,21 @@ describe("invest", () => {
     })
   })
 
+  it("carries the pool an asset trades on", () => {
+    const pool = "0x5BDF8F913023afE0B248582C247f90406dF3463a"
+    const doc = edited((version) => {
+      version.portals.invest[0] = { ...version.portals.invest[0], conversion: "Curve", pool }
+    })
+    expect(parseConfigProfile(doc).versions["0.0.2"]).toMatchObject({
+      portals: {
+        invest: [
+          expect.objectContaining({ id: "weth", conversion: "Curve", pool }),
+          expect.anything(),
+        ],
+      },
+    })
+  })
+
   it("carries an asset that is only deposited and withdrawn, priced by a source of its own", () => {
     const direct = {
       id: "weth",
@@ -68,6 +83,22 @@ describe("invest", () => {
       (v: any) => delete v.portals.invest[0].base,
       at("portals", "invest", 0, "conversion"),
       /a conversion and no base/,
+    ],
+    [
+      "a pool with no base",
+      (v: any) => {
+        delete v.portals.invest[1].base
+        delete v.portals.invest[1].conversion
+        delete v.portals.invest[1].path
+        v.portals.invest[1].pool = "0x5BDF8F913023afE0B248582C247f90406dF3463a"
+      },
+      at("portals", "invest", 1, "pool"),
+      /a pool and no base/,
+    ],
+    [
+      "a pool that is no address",
+      (v: any) => (v.portals.invest[0].pool = "curve"),
+      at("portals", "invest", 0, "pool"),
     ],
     [
       "a base with no conversion",

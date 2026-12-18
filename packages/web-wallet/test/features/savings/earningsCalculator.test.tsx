@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** The calculator's figures: the start amount, and the steps and bars it shows. */
 import { describe, expect, it } from "vitest"
-import { RATE_SCALE } from "@obsidion/front-core"
+import { RATE_SCALE } from "@obsidion/core/savingsRate"
 import {
   barsThatFit,
   calculatorStart,

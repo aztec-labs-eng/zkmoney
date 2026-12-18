@@ -56,6 +56,8 @@ export interface StoredRequest {
   sipaPreimage?: SipaLinkPreimage
   /** When the payer was last reminded (epoch ms). */
   remindedAt?: number
+  /** When the requester cancelled it (epoch ms), so a list can let its row go. */
+  cancelledAt?: number
   /** The payment's tx hash; unset while a paying send has none yet. Stored only on `paid`. */
   fulfillmentTxHash?: string
   /** A Receive code not handed out yet: kept out of the requests the feed lists. */
@@ -115,8 +117,8 @@ export interface Requests {
    */
   trimIncoming(): Promise<boolean>
   decline(id: string): Promise<{ applied: boolean }>
-  /** With `w`, it joins that transaction. */
-  cancel(id: string, w?: Write): Promise<{ applied: boolean }>
+  /** Stamped `at` (epoch ms); with `w`, it joins that transaction. */
+  cancel(id: string, at: number, w?: Write): Promise<{ applied: boolean }>
   markReminded(id: string, at: number): Promise<{ applied: boolean }>
   markPayerApproved(id: string): Promise<{ applied: boolean }>
   setShortLink(id: string, shortLink: string): Promise<{ applied: boolean }>
@@ -198,7 +200,7 @@ export interface RequestsDeps {
 /** What the user, or the payer, does to a request. */
 export type RequestEvent =
   | { type: "decline" }
-  | { type: "cancel" }
+  | { type: "cancel"; at: number }
   | { type: "remind"; at: number }
   | { type: "payerApproved" }
   | { type: "shortLink"; shortLink: string }
@@ -233,7 +235,7 @@ export function requestTransition(
     case "decline":
       return row.direction === "incoming" ? declinedIncoming(row) : { ...row, status: "declined" }
     case "cancel":
-      return { ...row, status: "cancelled" }
+      return { ...row, status: "cancelled", cancelledAt: event.at }
     case "remind":
       return row.direction === "outgoing" ? { ...row, remindedAt: event.at } : undefined
     case "list":
@@ -360,7 +362,7 @@ export function createRequests({ db, payments, legacy, milestones }: RequestsDep
         })
       }),
     decline: (id) => apply(id, { type: "decline" }),
-    cancel: (id, w) => apply(id, { type: "cancel" }, w),
+    cancel: (id, at, w) => apply(id, { type: "cancel", at }, w),
     markReminded: (id, at) => apply(id, { type: "remind", at }),
     markPayerApproved: (id) => apply(id, { type: "payerApproved" }),
     setShortLink: (id, shortLink) => apply(id, { type: "shortLink", shortLink }),

@@ -30,10 +30,7 @@ export function PaidClaimNote({
   if (!due && !sending) return null
   return (
     <div className={paid.remind} data-testid="paid-claim">
-      <InfoBox
-        icon="clock-outline"
-        action={{ title: copy.remind, onClick: onRemind, disabled: sending }}
-      >
+      <InfoBox icon="clock" action={{ title: copy.remind, onClick: onRemind, disabled: sending }}>
         {fmt(copy.waitingConfirm, { tag })}
       </InfoBox>
       {remind?.kind === "failed" && (

@@ -19,7 +19,7 @@ export const Filter: Story = {
 
 /** The shell's action-bar circle. */
 export const Outline: Story = {
-  args: { icon: "notification-2-line", ariaLabel: "Notifications", variant: "outline" },
+  args: { icon: "bell", ariaLabel: "Notifications", variant: "outline" },
 }
 
 /** A modal's close. */
@@ -33,7 +33,7 @@ export const IconSize: Story = {
 
 export const WithBadge: Story = {
   args: {
-    icon: "notification-2-line",
+    icon: "bell",
     ariaLabel: "Notifications",
     variant: "outline",
     badge: <CountBadge count={2} label="2 new notifications" />,

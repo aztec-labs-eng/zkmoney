@@ -7,10 +7,10 @@ import {
   IconCircle,
   InfoBox,
   PrimaryGradientButton,
+  QrShareCard,
   SecondaryPage,
   SettingsRow,
   TopNavIconButton,
-  avatarColors,
 } from "@obsidion/web-ds"
 import { WalletError } from "@obsidion/core/errors"
 import type { PaymentRequest } from "@obsidion/front-core"
@@ -23,7 +23,7 @@ import { usePayWays } from "@obsidion/wallet-features/flows/payDetails/usePayWay
 import { requestLinkRow, type ShareWho } from "@obsidion/wallet-features/flows/splits/splitPage"
 import { openRequestLinkPageFlow } from "@obsidion/wallet-features/flows/splits/requestLinkPageFlow"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
-import { taggedPayerName } from "@obsidion/wallet-features/splits/splitPayer"
+import { isSavedPayerTag, taggedPayerName } from "@obsidion/wallet-features/splits/splitPayer"
 import splitCopy from "@obsidion/wallet-features/splits/SplitScreen/SplitScreen.copy"
 import copy from "@obsidion/wallet-features/splits/RequestLinkScreen/RequestLinkScreen.copy"
 import { fmt } from "../../../lib/fmt"
@@ -110,7 +110,7 @@ function RequestLinkPage({ request, back }: { request: PaymentRequest; back: () 
     ) : (
       <GradientInitialAvatar
         name={named(who)}
-        colors={"tag" in who ? avatarColors(who.tag) : undefined}
+        tone={"tag" in who && isSavedPayerTag(who.tag, contacts) ? "friend" : "other"}
         size={40}
       />
     )
@@ -208,49 +208,25 @@ function RequestLinkPage({ request, back }: { request: PaymentRequest; back: () 
             </>
           ) : (
             <>
-              <div className="ww-request-anyone__code">
-                <button
-                  type="button"
-                  className={`zkm-btn-reset ww-request-anyone__qr${
-                    link.url ? "" : " ww-deposit-sheet__qr--pulse"
-                  }`}
-                  aria-label={copy.fullScreen}
-                  disabled={!link.url}
-                  onClick={() => setFull(true)}
-                >
-                  {link.url && (
-                    <StyledQr value={link.url} icon={CODE_LOGO} label={copy.scanToPay} size={128} />
-                  )}
-                </button>
-                <span className="ww-request-anyone__text">
-                  <b>{copy.scanToPay}</b>
-                  <span>{methods.length > 0 ? copy.howToPay : copy.howToPayNoWays}</span>
-                  <span className={styles.links}>
-                    <button
-                      type="button"
-                      className="zkm-btn-reset zkm-gradient-link ww-receive__full"
-                      disabled={!link.url}
-                      onClick={() => setFull(true)}
-                    >
-                      <Icon name="qr-code" size={14} />
-                      {copy.fullScreen}
-                    </button>
-                    <button
-                      type="button"
-                      className="zkm-btn-reset zkm-gradient-link ww-receive__full"
-                      disabled={!link.url}
-                      onClick={() => void share()}
-                    >
-                      <Icon name="share" size={14} />
-                      {copy.share}
-                    </button>
-                  </span>
-                </span>
-              </div>
+              <QrShareCard
+                code={
+                  link.url && (
+                    <StyledQr value={link.url} icon={CODE_LOGO} label={copy.scanToPay} size={144} />
+                  )
+                }
+                title={copy.scanToPay}
+                body={methods.length > 0 ? copy.howToPay : copy.howToPayNoWays}
+                expandLabel={copy.fullScreen}
+                codeLabel={copy.fullScreen}
+                onExpand={() => setFull(true)}
+                shareLabel={copy.share}
+                onShare={() => void share()}
+                pending={!link.url}
+              />
               <div className={styles.actions}>
                 <PrimaryGradientButton
                   title={copy.cancel}
-                  buttonStyle="danger"
+                  buttonStyle="secondary"
                   onClick={() => setCancelling(true)}
                 />
                 <PrimaryGradientButton
