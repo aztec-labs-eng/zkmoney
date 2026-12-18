@@ -1,6 +1,6 @@
 # Investments
 
-Investments is the zk.money account that holds ETH, beside Wallet for spending and Savings for interest. This page covers moving ETH in and out, and what is public.
+Investments is the zk.money feature that holds ETH (more to come).
 
 ## What users can do with ETH
 
