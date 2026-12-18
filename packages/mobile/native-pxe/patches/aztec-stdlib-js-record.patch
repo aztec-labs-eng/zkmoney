@@ -1,0 +1,157 @@
+diff --git a/crates/aztec-stdlib/Cargo.toml b/crates/aztec-stdlib/Cargo.toml
+index 265b9fb7..202492c5 100644
+--- a/crates/aztec-stdlib/Cargo.toml
++++ b/crates/aztec-stdlib/Cargo.toml
+@@ -25,6 +25,7 @@ futures.workspace = true
+ hex.workspace = true
+ num-bigint.workspace = true
+ num-traits.workspace = true
++indexmap.workspace = true
+ rmp-serde.workspace = true
+ serde.workspace = true
+ serde_bytes.workspace = true
+diff --git a/crates/aztec-stdlib/src/abi/js_record.rs b/crates/aztec-stdlib/src/abi/js_record.rs
+index eddd10c5..a5467185 100644
+--- a/crates/aztec-stdlib/src/abi/js_record.rs
++++ b/crates/aztec-stdlib/src/abi/js_record.rs
+@@ -1,7 +1,9 @@
+ //! A JSON object with JavaScript's property order.
+ 
++use std::collections::BTreeMap;
+ use std::fmt;
+ 
++use indexmap::IndexMap;
+ use serde::de::{Deserialize, Deserializer, MapAccess, Visitor};
+ use serde::ser::{Serialize, SerializeMap, Serializer};
+ 
+@@ -11,7 +13,8 @@ use serde::ser::{Serialize, SerializeMap, Serializer};
+ /// for the same object, and setting an existing key keeps its position, as a JS assignment does.
+ #[derive(Clone, PartialEq, Eq)]
+ pub struct JsRecord<V> {
+-    entries: Vec<(String, V)>,
++    indexed: BTreeMap<u32, (String, V)>,
++    named: IndexMap<String, V>,
+ }
+ 
+ /// The index a key stands for when JavaScript treats it as an array index.
+@@ -24,29 +27,33 @@ fn array_index(key: &str) -> Option<u32> {
+ }
+ 
+ impl<V> JsRecord<V> {
+-    pub const fn new() -> Self {
++    pub fn new() -> Self {
+         Self {
+-            entries: Vec::new(),
++            indexed: BTreeMap::new(),
++            named: IndexMap::new(),
+         }
+     }
+ 
+     pub fn len(&self) -> usize {
+-        self.entries.len()
++        self.indexed.len() + self.named.len()
+     }
+ 
+     pub fn is_empty(&self) -> bool {
+-        self.entries.is_empty()
++        self.len() == 0
+     }
+ 
+     pub fn get(&self, key: &str) -> Option<&V> {
+-        self.entries.iter().find(|(k, _)| k == key).map(|(_, v)| v)
++        match array_index(key) {
++            Some(index) => self.indexed.get(&index).map(|(_, v)| v),
++            None => self.named.get(key),
++        }
+     }
+ 
+     pub fn get_mut(&mut self, key: &str) -> Option<&mut V> {
+-        self.entries
+-            .iter_mut()
+-            .find(|(k, _)| k == key)
+-            .map(|(_, v)| v)
++        match array_index(key) {
++            Some(index) => self.indexed.get_mut(&index).map(|(_, v)| v),
++            None => self.named.get_mut(key),
++        }
+     }
+ 
+     pub fn contains_key(&self, key: &str) -> bool {
+@@ -56,40 +63,39 @@ impl<V> JsRecord<V> {
+     /// Sets `key`, returning the value it replaces.
+     pub fn insert(&mut self, key: impl Into<String>, value: V) -> Option<V> {
+         let key = key.into();
+-        if let Some(existing) = self.get_mut(&key) {
+-            return Some(std::mem::replace(existing, value));
++        match array_index(&key) {
++            Some(index) => self.indexed.insert(index, (key, value)).map(|(_, v)| v),
++            None => self.named.insert(key, value),
+         }
+-        let position = match array_index(&key) {
+-            Some(index) => self
+-                .entries
+-                .iter()
+-                .position(|(k, _)| array_index(k).is_none_or(|other| other > index))
+-                .unwrap_or(self.entries.len()),
+-            None => self.entries.len(),
+-        };
+-        self.entries.insert(position, (key, value));
+-        None
+     }
+ 
+     pub fn remove(&mut self, key: &str) -> Option<V> {
+-        let position = self.entries.iter().position(|(k, _)| k == key)?;
+-        Some(self.entries.remove(position).1)
++        match array_index(key) {
++            Some(index) => self.indexed.remove(&index).map(|(_, v)| v),
++            None => self.named.shift_remove(key),
++        }
+     }
+ 
+     pub fn iter(&self) -> impl Iterator<Item = (&str, &V)> {
+-        self.entries.iter().map(|(k, v)| (k.as_str(), v))
++        self.indexed
++            .values()
++            .map(|(k, v)| (k.as_str(), v))
++            .chain(self.named.iter().map(|(k, v)| (k.as_str(), v)))
+     }
+ 
+     pub fn iter_mut(&mut self) -> impl Iterator<Item = (&str, &mut V)> {
+-        self.entries.iter_mut().map(|(k, v)| (k.as_str(), v))
++        self.indexed
++            .values_mut()
++            .map(|(k, v)| (k.as_str(), v))
++            .chain(self.named.iter_mut().map(|(k, v)| (k.as_str(), v)))
+     }
+ 
+     pub fn keys(&self) -> impl Iterator<Item = &str> {
+-        self.entries.iter().map(|(k, _)| k.as_str())
++        self.iter().map(|(k, _)| k)
+     }
+ 
+     pub fn values(&self) -> impl Iterator<Item = &V> {
+-        self.entries.iter().map(|(_, v)| v)
++        self.iter().map(|(_, v)| v)
+     }
+ }
+ 
+@@ -120,14 +126,16 @@ impl<V> IntoIterator for JsRecord<V> {
+     type IntoIter = std::vec::IntoIter<(String, V)>;
+ 
+     fn into_iter(self) -> Self::IntoIter {
+-        self.entries.into_iter()
++        let named = self.named.into_iter();
++        let entries: Vec<(String, V)> = self.indexed.into_values().chain(named).collect();
++        entries.into_iter()
+     }
+ }
+ 
+ impl<V: Serialize> Serialize for JsRecord<V> {
+     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+-        let mut map = serializer.serialize_map(Some(self.entries.len()))?;
+-        for (key, value) in &self.entries {
++        let mut map = serializer.serialize_map(Some(self.len()))?;
++        for (key, value) in self.iter() {
+             map.serialize_entry(key, value)?;
+         }
+         map.end()

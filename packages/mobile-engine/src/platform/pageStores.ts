@@ -9,7 +9,8 @@ const log = createLogger("mobile-engine:stores")
 
 /** The two databases the page keeps of a rollup: the PXE's data and the wallet's. */
 export interface PageStores {
-  pxe: PxeStore
+  /** Absent when the app's PXE keeps the PXE's data (internal-docs/mobile/native-pxe.md). */
+  pxe?: PxeStore
   saved: WalletStore
 }
 
@@ -18,28 +19,45 @@ export interface PageStores {
  * one, then zeroes `key`, as the store library does with each copy. When either store does not
  * open with the key, as after a restore onto another phone, the page deletes all its data and opens
  * both again, empty: the PXE syncs again from the chain, and only what the user added by hand is
- * lost.
+ * lost. Without `withPxe` it opens only the wallet's.
  */
-export async function openPageStores(rollupAddress: string, key?: Uint8Array): Promise<PageStores> {
+export function openPageStores(
+  rollupAddress: string,
+  key?: Uint8Array,
+): Promise<Required<PageStores>>
+export function openPageStores(
+  rollupAddress: string,
+  key: Uint8Array | undefined,
+  withPxe: boolean,
+): Promise<PageStores>
+export async function openPageStores(
+  rollupAddress: string,
+  key?: Uint8Array,
+  withPxe = true,
+): Promise<PageStores> {
   try {
-    return await openBoth(rollupAddress, key)
+    return await openBoth(rollupAddress, key, withPxe)
   } catch (e) {
     if (!(e instanceof SqliteEncryptionError && e.code === "decrypt_failed")) throw e
     log.warn("the page's stores do not open with the app's key: deleting them to sync again")
     await deleteData()
-    return await openBoth(rollupAddress, key)
+    return await openBoth(rollupAddress, key, withPxe)
   } finally {
     key?.fill(0)
   }
 }
 
-async function openBoth(rollupAddress: string, key?: Uint8Array): Promise<PageStores> {
-  const pxe = await openPxeStore(rollupAddress, key && new Uint8Array(key))
+async function openBoth(
+  rollupAddress: string,
+  key: Uint8Array | undefined,
+  withPxe: boolean,
+): Promise<PageStores> {
+  const pxe = withPxe ? await openPxeStore(rollupAddress, key && new Uint8Array(key)) : undefined
   try {
     return { pxe, saved: await openWalletStore(rollupAddress, key && new Uint8Array(key)) }
   } catch (e) {
     // A store holds its files until it closes, and the delete and the next open need them.
-    await bestEffort("unknown", pxe.store.close())
+    if (pxe) await bestEffort("unknown", pxe.store.close())
     throw e
   }
 }

@@ -53,6 +53,9 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
     #if canImport(ZkmProverV6)
     installProver(in: content)
     #endif
+    #if canImport(NativePxeCore)
+    installPxe(in: content)
+    #endif
     #if DEBUG
     web.isInspectable = true
     #endif
@@ -186,6 +189,12 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
       return
     }
     #endif
+    #if canImport(NativePxeCore)
+    if message.name == NativePxeHost.handler {
+      pxe(message.body, replyHandler)
+      return
+    }
+    #endif
     let body = message.body as? [String: Any]
     switch (body?["kind"] as? String, body?["body"] as? String) {
     case ("state", let json?):
@@ -219,7 +228,15 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
     case ("forgetStoreKey", _):
       do {
         try StoreKey.forget()
+        #if canImport(NativePxeCore)
+        // The app's PXE store is encrypted with the key just forgotten, so it goes too.
+        answer(replyHandler) {
+          await NativePxeHost.remove()
+          return nil
+        }
+        #else
         replyHandler(nil, nil)
+        #endif
       } catch {
         replyHandler(nil, error.localizedDescription)
       }

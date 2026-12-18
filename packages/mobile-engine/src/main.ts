@@ -18,6 +18,7 @@ import {
 } from "./platform/host"
 import { nativeCeremony } from "./platform/passkeyCeremony"
 import { nativeProve } from "./platform/nativeProver"
+import { nativePxeHost } from "./platform/nativePxe"
 import { removePageData } from "./platform/pageStores"
 import { pagePrefs } from "./platform/prefs"
 import { pageUsage } from "./platform/usage"
@@ -41,13 +42,16 @@ async function openPage() {
   const now = Date.now
   // The account's signer and the app's prover each end one of a payment's steps.
   const payment = createPaymentStage(now)
-  const prove = nativeProve(window, __AZTEC_MAJOR__, () => payment.hear({ kind: "proved" }))
+  // The app's aztec-rs PXE runs in place of the page's, and proves itself.
+  const proved = () => payment.hear({ kind: "proved" })
+  const pxe = nativePxeHost(window, __AZTEC_MAJOR__, proved, config.nativePxeDevUrl)
+  const prove = pxe ? undefined : nativeProve(window, __AZTEC_MAJOR__, proved)
   const storeKey = nativeStoreKey(window)
   const engine = createEngine({
     build: __PAGE_BUILD__,
     network: config.network,
     threads: globalThis.crossOriginIsolated === true,
-    prover: prove ? "native" : "wasm",
+    prover: prove || pxe ? "native" : "wasm",
     boot: () =>
       bootWallet(
         config,
@@ -61,7 +65,7 @@ async function openPage() {
           usage,
           origin,
         },
-        { prove, storeKey },
+        { prove, storeKey, pxe },
       ),
     lifecycle,
     now,

@@ -21,10 +21,12 @@ import {
   createNode,
   ObsidionWallet,
   readPortalChainIdentity,
+  type ObsidionWalletOptions,
 } from "@obsidion/sdk"
 import { createPublicClient, http, type Hex, type PublicClient } from "viem"
 import type { StoreKey } from "../platform/host"
 import { NativeChonkProver, type NativeProve } from "../platform/nativeProver"
+import type { NativePxeHost } from "../platform/nativePxe"
 import { mobilePlatform, refuse } from "../platform/mobilePlatform"
 import { openPageStores } from "../platform/pageStores"
 import { ticketKeys } from "../platform/ticketKeys"
@@ -49,17 +51,23 @@ export interface NativeDeps {
   prove?: NativeProve
   /** The key the page's stores are encrypted with. */
   storeKey?: StoreKey
+  /**
+   * The app's aztec-rs PXE. With it the page runs no PXE of its own and opens no PXE store
+   * (internal-docs/mobile/native-pxe.md).
+   */
+  pxe?: NativePxeHost
 }
 
 /**
- * The wallet's PXE over the node the config profile names. It proves with the app's native prover,
- * or with bb.js in the page when the app has none. The profile passes the wallet's policy and the
- * node agrees with L1 before the PXE's data opens, encrypted with the app's store key.
+ * The wallet's PXE over the node the config profile names: the app's aztec-rs PXE when the app has
+ * one, else the page's own, which proves with the app's native prover, or with bb.js in the page
+ * when the app has none. The profile passes the wallet's policy and the node agrees with L1 before
+ * the PXE's data opens, encrypted with the app's store key.
  */
 export async function bootWallet(
   config: EngineConfig,
   page: PageDeps,
-  { prove, storeKey }: NativeDeps,
+  { prove, storeKey, pxe: nativePxe }: NativeDeps,
 ): Promise<BootedWallet> {
   const log = createLogger("mobile-engine:boot")
   const network = parseNetwork(config.network)
@@ -101,10 +109,11 @@ export async function bootWallet(
     versionId: profile.versionId,
     expectedSha256: profile.version.artifactManifestSha256,
   })
-  const {
-    pxe: { store, kind },
-    saved,
-  } = await openPageStores(identity.rollupAddress, await storeKey?.read())
+  const { pxe: pxeStore, saved } = await openPageStores(
+    identity.rollupAddress,
+    await storeKey?.read(),
+    !nativePxe,
+  )
   const linkOrigin = (config.linkOrigin ?? walletBaseUrl(network)).replace(/\/$/, "")
   const engine = openPage(
     mobilePlatform({
@@ -155,8 +164,33 @@ export async function bootWallet(
     // Read before the wallet starts, so a failed read leaves no PXE running.
     const keys = ticketKeys(engine.database)
     await keys.load()
-    engine.openWallet((contractService) =>
-      ObsidionWallet.create(
+    engine.openWallet(async (contractService) => {
+      const chainInfo = {
+        l1ChainId: identity.l1ChainId,
+        rollupVersion: Number(identity.rollupVersion),
+      }
+      const walletOptions: ObsidionWalletOptions = {
+        chainInfo,
+        contractService,
+        prover: heardTurns(engine.prover, page.payment),
+        tokenImmutables: (token) => engine.chain.tokenImmutablesOf(token.toString()).read(),
+      }
+      if (nativePxe) {
+        const pxe = await nativePxe.open({
+          nodeUrl: profile.nodeUrl,
+          ...(config.nodeApiKey && { nodeApiKey: config.nodeApiKey }),
+          ...chainInfo,
+          rollupAddress: identity.rollupAddress,
+          proverEnabled: true,
+        })
+        return ObsidionWallet.createWithPXE(
+          pxe.asPxe(),
+          node,
+          identity.rollupAddress,
+          walletOptions,
+        )
+      }
+      return ObsidionWallet.create(
         node,
         {
           proverEnabled: true,
@@ -169,21 +203,12 @@ export async function bootWallet(
         },
         {
           loggers: { pxe: createLogger("pxe"), prover: proverLog },
-          store,
+          store: pxeStore!.store,
           ...(prove && { proverOrOptions: new NativeChonkProver(prove, proverLog) }),
         },
-        {
-          chainInfo: {
-            l1ChainId: identity.l1ChainId,
-            rollupVersion: Number(identity.rollupVersion),
-          },
-          networkId: identity.rollupAddress,
-          contractService,
-          prover: heardTurns(engine.prover, page.payment),
-          tokenImmutables: (token) => engine.chain.tokenImmutablesOf(token.toString()).read(),
-        },
-      ),
-    )
+        { ...walletOptions, networkId: identity.rollupAddress },
+      )
+    })
     const wallet = await engine.wallet.ready()
     const { features: served, unread: featuresUnread } = await features
     const shared = mobilePage(
@@ -221,7 +246,7 @@ export async function bootWallet(
     // The engine stops a wallet to delete its data, and again when it lets the wallet go.
     let stopped: Promise<void> | undefined
     return {
-      store: kind,
+      store: pxeStore?.kind ?? "native",
       rollupAddress: identity.rollupAddress,
       identity: unverified ? "node" : "l1",
       page: shared,
@@ -234,7 +259,7 @@ export async function bootWallet(
     }
   } catch (e) {
     // A store holds its files until it closes, and the next try opens them again.
-    await bestEffort("unknown", store.close())
+    if (pxeStore) await bestEffort("unknown", pxeStore.store.close())
     await bestEffort("unknown", saved.close())
     throw e
   }

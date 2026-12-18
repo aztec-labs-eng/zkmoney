@@ -80,7 +80,7 @@ internal class EngineHost(activity: Activity) {
      * The handlers the page reads on iOS, `window.webkit.messageHandlers`, over the web view's
      * channel: each post resolves with the app's reply, or rejects with its reason.
      */
-    private fun handlers(prover: Boolean, streams: Boolean) = """
+    private fun handlers(prover: Boolean, streams: Boolean, pxe: Boolean) = """
       (() => {
         const channel = window.$CHANNEL
         if (!channel || window.webkit) return
@@ -103,6 +103,7 @@ internal class EngineHost(activity: Activity) {
         })
         const handlers = { $BRIDGE: handler("$BRIDGE") }
         if ($prover) handlers.${ChonkProver.HANDLER} = Object.freeze({ ...handler("${ChonkProver.HANDLER}"), streams: $streams })
+        if ($pxe) handlers.${NativePxeHost.HANDLER} = handler("${NativePxeHost.HANDLER}")
         Object.defineProperty(window, "webkit", {
           value: Object.freeze({ messageHandlers: Object.freeze(handlers) }),
         })
@@ -155,6 +156,8 @@ internal class EngineHost(activity: Activity) {
   private val storeKey = StoreKey(activity.applicationContext)
   private val kept = KeptAccount.shared(activity.applicationContext)
   private val prover = ChonkProver.available
+  /** The app's aztec-rs PXE, which the page runs in place of its own (internal-docs/mobile/native-pxe.md). */
+  private val pxe = NativePxeHost.available
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   /** Serializes transfer-check bundle saves, sign-out deletes, and ON_STOP scheduling in arrival order. */
   private val transferCheckMutex = Mutex()
@@ -256,7 +259,7 @@ internal class EngineHost(activity: Activity) {
     val origin = setOf(EnginePage.ORIGIN)
     WebViewCompat.addWebMessageListener(this, CHANNEL, origin, this@EngineHost::hear)
     val streams = !ChonkProver.lowMemory(activity, activity.intent)
-    WebViewCompat.addDocumentStartJavaScript(this, handlers(prover, streams), origin)
+    WebViewCompat.addDocumentStartJavaScript(this, handlers(prover, streams, pxe), origin)
     loadUrl(EnginePage.START)
   }
 
@@ -282,6 +285,7 @@ internal class EngineHost(activity: Activity) {
     when (body.optString("name")) {
       BRIDGE -> receive(body.optJSONObject("body"), answer)
       ChonkProver.HANDLER -> if (prover) prove(body.opt("body"), answer) else answer(null, "unknown message")
+      NativePxeHost.HANDLER -> if (pxe) pxeMessage(body.opt("body"), answer) else answer(null, "unknown message")
       else -> answer(null, "unknown sender")
     }
   }
@@ -348,6 +352,8 @@ internal class EngineHost(activity: Activity) {
               TransferCheck.deleteBundle(app)
               storeKey.forget()
             }
+            // The app's PXE store is encrypted with the key just forgotten, so it goes too.
+            if (pxe) NativePxeHost.remove(app)
           }
         }
           .onSuccess { answer(null, null) }
@@ -389,6 +395,29 @@ internal class EngineHost(activity: Activity) {
         hold.end()
       }
     }, work)
+  }
+
+  /**
+   * `{ open }` opens the app's PXE with the page's options, as JSON text. `{ method, args }` runs one
+   * call, with its arguments as JSON text, and replies with its result as JSON text. A call keeps the
+   * app running until it replies, as a proof does.
+   */
+  private fun pxeMessage(body: Any?, answer: (Any?, String?) -> Unit) {
+    val message = body as? JSONObject
+    val options = message?.opt("open") as? String
+    if (options != null) {
+      return respond(answer) {
+        NativePxeHost.open(activity.applicationContext, storeKey, options)
+        null
+      }
+    }
+    val method = message?.opt("method") as? String
+    val args = message?.opt("args") as? String
+    if (method == null || args == null) return answer(null, "the PXE message names no method")
+    respondHeld({ value, error ->
+      if (method == "proveTx" && error == null) Log.i(WORK_TAG, WorkLogCopy.proofEnded(appAway()))
+      answer(value, error)
+    }) { NativePxeHost.call(method, args) }
   }
 
   /** Proves the steps the page sent and replies with the proof's two forms, all as base64. */
