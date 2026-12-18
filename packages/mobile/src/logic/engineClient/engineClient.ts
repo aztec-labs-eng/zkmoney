@@ -52,6 +52,7 @@ const FOLDED: readonly StoreName[] = ["activity", "contacts", "chats", "notifica
 const PAGE_STORES: readonly string[] = [
   "linkClaim",
   "linkRequest",
+  "linkSplit",
 ] satisfies readonly PageStoreName[]
 
 /**
