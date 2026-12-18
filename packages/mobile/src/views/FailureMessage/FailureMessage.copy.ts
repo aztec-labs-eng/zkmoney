@@ -95,6 +95,12 @@ export const copy: FailureCopy = {
       body: "Share a request link from Receive instead.",
       tone: "neutral",
     },
+    // Proposed copy, pending review: a key's add runs, so another add, a way in or Remove waits.
+    "backupPasskey.attemptPending": {
+      title: "A key is still being added on this phone",
+      body: "Finish adding it first.",
+      tone: "warn",
+    },
   },
   unreachable: {
     title: "Can't reach the network",

@@ -62,7 +62,10 @@ export function PickRow({
       onClick={onPick}
     >
       {body}
-      <span className="zkm-pick-row__radio" aria-hidden />
+      <span
+        className={`zkm-pick-row__radio zkm-radio${checked ? " zkm-radio--on" : ""}`}
+        aria-hidden
+      />
     </button>
   )
 }

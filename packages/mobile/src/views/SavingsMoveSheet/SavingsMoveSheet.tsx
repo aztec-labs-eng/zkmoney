@@ -227,6 +227,7 @@ export function SavingsMoveSheet({
           what={what}
           paused={paused}
           demo={demo}
+          payment={ours}
         />
         <NoteLine icon="info" label={copy.lands[direction]} />
       </Sheet>

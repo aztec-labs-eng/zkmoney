@@ -199,8 +199,12 @@ export const size = {
   noticeMark: 32,
   /** The disc or spinner leading a notification. */
   notificationMark: 36,
+  /** The mark leading a Settings row that opens a page, such as Account protection. */
+  settingsMark: 32,
   /** The light along a running notice's foot. */
   noticeSweep: 3,
+  /** The height of a protection card's bar. */
+  protectionBar: 6,
   /** The icon leading a note line. */
   noteIcon: 16,
   /** The spinner on the signing-in card. */
@@ -255,8 +259,12 @@ export const size = {
   emptyCopy: 222,
   /** A row's button, such as Add contact. */
   rowButton: 32,
-  /** A dot that marks something new. */
+  /** A dot that marks something new, or the inner dot of a selected radio circle. */
   dot: 6,
+  /** A radio circle's outer diameter, such as a ChoiceCard's. */
+  radio: 18,
+  /** The rim of a ChoiceCard and of its radio. */
+  choiceRim: 1.5,
   /** The arms of the corners a scanned code lines up in. */
   viewfinderCorner: 32,
 } as const

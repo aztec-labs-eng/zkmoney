@@ -11,6 +11,18 @@
   display: contents;
 }
 
+/* On a phone page with its own header, the notice keeps its room at the top of the page and stays
+   pinned to the top edge as the page scrolls under it. Empty, it takes no room. */
+.pageNotice {
+  display: contents;
+}
+.pageNotice:has([data-line]) {
+  display: block;
+  position: sticky;
+  top: calc(15px + var(--ww-safe-area-top));
+  z-index: 30;
+}
+
 /* Hosts a screen's own top-bar controls, as the signup's theme switch and Log out. */
 .headerHost {
   display: contents;

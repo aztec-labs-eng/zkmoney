@@ -4,6 +4,17 @@ import type { UnlockMethod } from "../../logic/engineClient/engineClient"
 export const copy = {
   back: "Back",
   title: "Settings",
+  security: "Security",
+  // Proposed copy, pending review: P4.3's row, under the card's title.
+  protection: "Account protection",
+  /**
+   * Under the @tag, on an account with two passkeys: the one that logged in on this phone.
+   * Proposed copy, pending review: ZKT-1226's 2.3.
+   */
+  loggedIn: {
+    signUp: "Logged in with your sign-up passkey",
+    backup: "Logged in with your backup passkey",
+  },
   appearance: "Appearance",
   theme: "Theme",
   themes: { system: "System", light: "Light", dark: "Dark" } satisfies Record<ThemeChoice, string>,
@@ -33,6 +44,12 @@ export const copy = {
   /** Under the switch: what it does, and what still asks for the passkey. */
   unlockNote:
     "Opens your wallet on this phone without your passkey. Sending money still asks for your passkey.",
+  /**
+   * The same with the multi-passkey flow, where a phone key may approve a payment in the passkey's
+   * place. Proposed copy, pending review.
+   */
+  unlockNoteSecondKey:
+    "Opens your wallet on this phone without your passkey. Sending money still asks you to confirm.",
   /** Under the switch, off, while the phone has none set up. */
   unlockSetUp: {
     faceID: "Set up Face ID in your iPhone's Settings to use this.",

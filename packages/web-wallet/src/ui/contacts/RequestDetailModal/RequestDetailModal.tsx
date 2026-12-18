@@ -7,13 +7,11 @@ import { localDay } from "@obsidion/wallet-features/dateLabels"
 import {
   ConfirmationSheetDetailRow,
   GradientInitialAvatar,
-  avatarColors,
   Icon,
   PrimaryGradientButton,
   StatusBadge,
   type StatusBadgeStyle,
 } from "@obsidion/web-ds"
-import cancelArt from "../../../assets/contacts/cancel-request.webp"
 import { l2TxUrl } from "../../../lib/explorer"
 import { rowTimestamp, shortAddr, usdBalance } from "../../parts/format"
 import { Modal, ModalSteps } from "../../parts/Modal"
@@ -23,6 +21,7 @@ import flowStyles from "../../parts/flow/flow.module.css"
 import { settleStep, useStepDir } from "../../parts/flow/useFlowSteps"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { useSession } from "../../../session/session"
+import { CancelRequestSheet } from "../../parts/CancelRequestSheet/CancelRequestSheet"
 import {
   openRequestDetailFlow,
   requestDetailFlowDeps,
@@ -33,11 +32,11 @@ import styles from "./RequestDetailModal.module.css"
 import copy from "@obsidion/wallet-features/contacts/RequestDetailModal/RequestDetailModal.copy"
 import { fmt } from "../../../lib/fmt"
 import { errorMessage } from "../../../errors/catalog"
-import { savedTagName } from "@obsidion/wallet-features/contactName"
+import { savedTag, savedTagName } from "@obsidion/wallet-features/contactName"
 import { useContactDirectory } from "../../../session/contacts"
 
 /** How deep each step sits, so a step back swaps the other way. */
-const STEP_DEPTH = { detail: 0, confirm: 1, cancelled: 2 } as const
+const STEP_DEPTH = { detail: 0, confirm: 1 } as const
 
 const STATUS_VIEW: Record<PaymentRequest["status"], { label: string; badge: StatusBadgeStyle }> = {
   pending: { label: copy.status.pending, badge: "awaitingClaim" },
@@ -46,54 +45,9 @@ const STATUS_VIEW: Record<PaymentRequest["status"], { label: string; badge: Stat
   cancelled: { label: copy.status.cancelled, badge: "cancelled" },
 }
 
-/** The one confirm sheet every request-cancel path goes through. */
-export function CancelRequestConfirmModal({
-  busy,
-  onConfirm,
-  onClose,
-}: {
-  busy: boolean
-  onConfirm: () => void
-  onClose: () => void
-}) {
-  return (
-    <Modal variant="create" label={copy.cancel.title} step="confirm" onClose={onClose}>
-      <div className="ww-create-modal__body">
-        <div className={styles.cancelConfirm}>
-          <img src={cancelArt} alt="" width={139} height={140} />
-          <span className={styles.cancelConfirmTitle}>{copy.cancel.title}</span>
-        </div>
-        <button
-          type="button"
-          className={`zkm-btn-reset zkm-pressable ${styles.dangerBtn}`}
-          disabled={busy}
-          onClick={onConfirm}
-        >
-          {busy ? copy.cancel.cancelling : copy.cancel.action}
-        </button>
-      </div>
-    </Modal>
-  )
-}
-
-/** Post-cancel beat; the host closes it after a moment. */
-export function RequestCancelledModal() {
-  return (
-    <Modal variant="create" label={copy.cancel.done} step="cancelled">
-      <div className="ww-create-modal__body">
-        <div className={styles.cancelConfirm}>
-          <Icon name="x" size={28} color="var(--accent-pink)" />
-          <span className={styles.cancelConfirmTitle}>{copy.cancel.done}</span>
-        </div>
-      </div>
-    </Modal>
-  )
-}
-
 /**
  * Detail sheet for a payment request in the contact chat (ULT-671 page 5): the stored row's
- * fields plus, for an open outgoing request, a cancel chain (confirm → local flip → "Request
- * cancelled"). Cancelling only flips the local row — the peer's copy stays until an XMTP cancel
+ * fields plus, for an open outgoing request, a cancel chain (confirm, local flip, close). Cancelling only flips the local row — the peer's copy stays until an XMTP cancel
  * signal exists. `initialStep="confirm"` enters at the confirm sheet (the bubble's and the
  * activity rows' inline Cancel). `tag` falls back to the stored row's contact tag when the caller
  * doesn't know the counterparty (a feed row).
@@ -101,6 +55,7 @@ export function RequestCancelledModal() {
 export function RequestDetailModal({
   requestId,
   tag,
+  saved,
   initialStep = "detail",
   remind = "idle",
   onRemind,
@@ -108,6 +63,8 @@ export function RequestDetailModal({
 }: {
   requestId: string
   tag?: string
+  /** Whether the person is a saved contact, which colors their avatar; read from the contacts when unset. */
+  saved?: boolean
   initialStep?: "detail" | "confirm"
   remind?: RemindState
   /** Offers Remind beside Cancel on an open outgoing request. */
@@ -150,13 +107,12 @@ export function RequestDetailModal({
     )
   }
 
-  if (step === "cancelled") return steps(<RequestCancelledModal />)
-
   if (step === "confirm") {
     return steps(
-      <CancelRequestConfirmModal
+      <CancelRequestSheet
+        step="confirm"
         busy={busy}
-        onConfirm={() => void flow.cancel()}
+        onCancel={() => void flow.cancel()}
         onClose={onClose}
       />,
     )
@@ -181,7 +137,7 @@ export function RequestDetailModal({
         avatar={
           <GradientInitialAvatar
             name={(handle && savedTagName(handle, contacts)) || handle || copy.title}
-            colors={avatarColors(handle || copy.title)}
+            tone={saved ?? (!!handle && savedTag(handle, contacts)) ? "friend" : "other"}
             size={52}
           />
         }
@@ -221,7 +177,7 @@ export function RequestDetailModal({
                 rel="noreferrer"
               >
                 {shortAddr(txHash)}
-                <Icon name="share-box" size={16} color="currentColor" />
+                <Icon name="arrow-square-out" size={16} color="currentColor" />
               </a>
             ) : (
               "--"
@@ -251,13 +207,11 @@ export function RequestDetailModal({
         </div>
       )}
       {row.direction === "outgoing" && row.status === "pending" && !onRemind && (
-        <button
-          type="button"
-          className={`zkm-btn-reset zkm-pressable ${styles.dangerBtn}`}
+        <PrimaryGradientButton
+          title={copy.cancel.action}
+          buttonStyle="danger"
           onClick={flow.confirm}
-        >
-          {copy.cancel.action}
-        </button>
+        />
       )}
     </Modal>,
   )

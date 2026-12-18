@@ -93,6 +93,11 @@ export interface BalanceView {
   /** A read from this session landed. Spend checks trust only this, never the cache. */
   readThisSession: boolean
   /**
+   * Each token, in lowercase, whose balance in the account's scope a read from this session wrote:
+   * Main's and each holding's, which can land later or fail on their own.
+   */
+  readTokens: ReadonlySet<string>
+  /**
    * The figure may replace the placeholder: a live read, even of nothing, or a cached figure whose
    * row is clear. Never an ambiguous cache, which would show a confident $0. While the boot sync
    * runs only a live read counts: a cached figure can be high, and the pill says it can only climb.
@@ -176,12 +181,14 @@ export function selectBalanceView(
     ? held[0]
     : undefined
   const main = pick ? { atomic: pick.atomic } : null
-  const live = !!wallet?.tokens.length && scoped.some((e) => (e.updatedAt ?? 0) >= sessionStart)
+  const fresh = scoped.filter((e) => (e.updatedAt ?? 0) >= sessionStart)
+  const live = !!wallet?.tokens.length && fresh.length > 0
   const token = active ?? pick?.address ?? (wallet?.tokens.length === 1 ? wallet.tokens[0]! : null)
   const read = token ? scoped.find((e) => sameAddress(e.token, token)) : undefined
   return {
     main,
     readThisSession: live,
+    readTokens: new Set(fresh.map((e) => e.token.toLowerCase())),
     known: live || (!sync.syncing && main !== null),
     syncing: sync.syncing,
     progress: sync.progress,
@@ -230,6 +237,8 @@ const sameWallet = (a: WalletTokens | null, b: WalletTokens | null) =>
 const sameView = (a: BalanceView, b: BalanceView) =>
   a.main?.atomic === b.main?.atomic &&
   a.readThisSession === b.readThisSession &&
+  a.readTokens.size === b.readTokens.size &&
+  [...a.readTokens].every((token) => b.readTokens.has(token)) &&
   a.known === b.known &&
   a.syncing === b.syncing &&
   a.progress === b.progress &&

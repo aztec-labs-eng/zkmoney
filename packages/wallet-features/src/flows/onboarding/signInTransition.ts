@@ -42,7 +42,10 @@ export interface SignInState {
   typed: string
   found?: Found
   notice?: ByTagNotice
+  /** Login's read of the typed tag is running. */
   resolving: boolean
+  /** That read has run long enough that Login shows a spinner. */
+  slow: boolean
   /** The selected row's keys, shown in place of Login. */
   row?: RowChoice
   refusal?: Refusal
@@ -64,6 +67,7 @@ export type SignInEvent =
   | { type: "prepared"; prepared: SignInState["prepared"] }
   | { type: "typed"; typed: string }
   | { type: "resolving"; on: boolean }
+  | { type: "slow" }
   | { type: "field"; found?: Found; notice?: ByTagNotice }
   | { type: "row"; row?: RowChoice }
   | { type: "running"; tag?: string }
@@ -84,11 +88,20 @@ export function signInTransition(s: SignInState, e: SignInEvent): SignInState {
     case "prepared":
       return { ...s, prepared: e.prepared }
     case "typed":
-      return { ...s, typed: e.typed, found: undefined, notice: undefined, resolving: false }
+      return {
+        ...s,
+        typed: e.typed,
+        found: undefined,
+        notice: undefined,
+        resolving: false,
+        slow: false,
+      }
     case "resolving":
-      return { ...s, resolving: e.on }
+      return { ...s, resolving: e.on, slow: false }
+    case "slow":
+      return { ...s, slow: true }
     case "field":
-      return { ...s, found: e.found, notice: e.notice, resolving: false }
+      return { ...s, found: e.found, notice: e.notice, resolving: false, slow: false }
     case "row":
       return { ...s, row: e.row }
     case "running":

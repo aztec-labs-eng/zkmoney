@@ -26,6 +26,7 @@ import {
   Section,
   SectionHeader,
   SheetDragHandle,
+  RowGroup,
 } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
@@ -35,6 +36,7 @@ import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNot
 import { OldVersionWithdrawalsNotice } from "../OldVersionWithdrawalsNotice/OldVersionWithdrawalsNotice"
 import { getOldVersionWithdrawalStore } from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
 import { useSavingsAvailable } from "@obsidion/wallet-features/flows/savings/useSavings"
+import { useSpotAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
 import {
   ActivityDetailHost,
   useActivityHost,
@@ -134,8 +136,13 @@ function Activity({ pages }: { pages: TransferPages }) {
   const [params, setParams] = useSearchParams()
   const savingsShown = useSavingsAvailable(walletSession)
   const [filters, setFilters] = useState<Filters>(() =>
-    params.get("account") === "savings" ? { ...NO_FILTERS, account: "savings" } : NO_FILTERS,
+    params.get("account") === "savings"
+      ? { ...NO_FILTERS, account: "savings" }
+      : params.get("asset")
+      ? { ...NO_FILTERS, asset: params.get("asset")! }
+      : NO_FILTERS,
   )
+  const assets = useSpotAssets(walletSession)
   const [draft, setDraft] = useState<FilterDraft | null>(null)
   const panelId = useId()
   const titleId = useId()
@@ -145,7 +152,7 @@ function Activity({ pages }: { pages: TransferPages }) {
   const vaults = useVaults()
   const vaultNames = useVaultFaces()
   const source = { vaults: vaultNames, config: session.config, ensNames: session.chain.ensName }
-  const list = selectActivity(feed, pagedItems(feed.items, page), filters, now)
+  const list = selectActivity(feed, pagedItems(feed.items, page), filters, now, assets)
   const onSavings = list.account === "savings"
   const hydrated = onSavings ? feed.savings.hydrated : feed.hydrated
   const total = onSavings ? feed.savings.items.length : feed.items.length
@@ -172,10 +179,11 @@ function Activity({ pages }: { pages: TransferPages }) {
   const apply = (next: Filters) => {
     setFilters(next)
     setDraft(null)
-    if (params.has("account"))
+    if (params.has("account") || params.has("asset"))
       setParams(
         (current) => {
           current.delete("account")
+          current.delete("asset")
           return current
         },
         { replace: true },
@@ -210,6 +218,8 @@ function Activity({ pages }: { pages: TransferPages }) {
         return vaultNames.get(active.value)?.name ?? active.value
       case "paylinks":
         return copy.paylinks.title
+      case "asset":
+        return session.config.investCopy[active.value]?.name ?? active.value
       case "type":
         return filterWords.type(active.value)
       case "status":
@@ -287,7 +297,7 @@ function Activity({ pages }: { pages: TransferPages }) {
       <EntryTiles>
         <MenuList ariaLabel={copy.requests.title}>
           <MenuListRow
-            icon="arrow-up-down-line"
+            icon="arrows-down-up"
             title={copy.requests.title}
             subtitle={copy.requests.subtitle}
             value={
@@ -347,7 +357,7 @@ function Activity({ pages }: { pages: TransferPages }) {
         days.map(({ day, rows }) => (
           <Section key={day}>
             <SectionHeader title={dayLabel(day, today)} tone="muted" as="h3" />
-            <div className={styles.list}>{rows}</div>
+            <RowGroup>{rows}</RowGroup>
           </Section>
         ))}
       {/* Keyed by the page, so each page watches the end afresh. */}

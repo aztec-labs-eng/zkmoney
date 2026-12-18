@@ -1,6 +1,8 @@
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { createPace } from "@obsidion/core/cadence"
+import { GPM_AAGUID, YUBIKEY_5_SERIES_NFC_AAGUID } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
+import { BackupCredentialIdLengthError } from "@obsidion/sdk"
 import {
   matchWireNameHash,
   memoryBackend,
@@ -11,11 +13,15 @@ import {
   type ReadonlyStore,
 } from "@obsidion/front-core/headless"
 import {
+  backupRefused,
   bytesToHex,
   encodeUserHandle,
+  providerNameFor,
+  type BackupPasskeyCreation,
   type PasskeyCeremony,
   type PasskeyCreation,
 } from "@obsidion/passkey-web"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { namehash } from "viem"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
@@ -30,6 +36,7 @@ import {
 } from "../src/app/engine"
 import { createLifecycle } from "../src/app/lifecycle"
 import { createPasskey } from "../src/app/passkeyCreation"
+import { phoneKeyCreation } from "../src/app/phoneKey"
 import { createPaymentStage } from "../src/app/paymentStage"
 import { openPayments, type PaymentsDeps } from "../src/app/payments"
 import { openQueued } from "../src/app/queued"
@@ -55,8 +62,9 @@ import type {
   RequestLinkShare,
 } from "../src/protocol"
 import { accountOf, chain, handleNaming, passkey } from "./support/signInWorld"
-import type { AccountKeeper } from "../src/platform/host"
+import type { AccountKeeper, PhoneKeyHost } from "../src/platform/host"
 import { read, registration } from "./support/passkeyAnswers"
+import { sessionOf } from "./support/keyAddSession"
 
 const ROLLUP = "0xa85233c63b9ee964add6f2cffe00fd84eb32338f"
 const BLOCK = 42
@@ -74,6 +82,8 @@ const SIGN_IN = JSON.stringify(ASSERTION)
 /** The tag a sign-up draws, and the grant its claim spends. */
 const DRAWN = "brave-otter-42"
 const GRANT = "grant"
+/** The phone key slot of the account a sign-up makes. */
+const SLOT = "ab".repeat(16)
 /** A new passkey, as the app's sheet makes it. The fake wallet reads none of it. */
 const CREATION = { created: { credentialId: "new" } } as PasskeyCreation
 /** What the app kept of the account a passkey opened. */
@@ -87,6 +97,8 @@ const KEPT: KeptAccount = {
   credentialId: "id",
 }
 const REOPEN = JSON.stringify(KEPT)
+/** `KEPT` moved to the key set a key's add switched it to. */
+const MOVED: KeptAccount = { ...KEPT, address: "0x0b", passkeys: [KEPT.pubkeyHex, "cd".repeat(64)] }
 
 const SENT = { txHash: "0x01" }
 const PAYLINK = { txHash: "0x02", url: "https://wallet.test/link#a" }
@@ -177,6 +189,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   createRequestLink: () => Promise.resolve(REQUEST_LINK),
   shareRequestLink: () => ({ url: SHORT_REQUEST_LINK }),
   requestLink: memoryStore(undefined).readonly,
+  fasterOffer: memoryStore({ loading: false }).readonly,
   requestFromContact: () => Promise.resolve(null),
   quoteWithdrawal: () => Promise.resolve({ valid: false }),
   withdrawNetworks: () => Promise.resolve([]),
@@ -190,6 +203,12 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   feesTooHigh: memoryStore<QueryState<boolean>>({ status: "pending", refreshing: false }).readonly,
   bridged: bridged(),
   kept: KEPT,
+  moved: memoryStore<KeptAccount | null>(null).readonly,
+  moving: memoryStore(false).readonly,
+  switching: memoryStore(false).readonly,
+  adding: memoryStore(false).readonly,
+  addRuns: memoryStore<boolean | undefined>(false).readonly,
+  protection: () => Promise.resolve({}),
   queued: {
     dropped: memoryStore(undefined).readonly,
     hold: () => Promise.resolve(),
@@ -224,6 +243,10 @@ const booted = (over: Partial<BootedWallet> = {}): BootedWallet => ({
   reopen: () => Promise.resolve(found()),
   drawTag: () => Promise.resolve({ tag: DRAWN, grantToken: GRANT }),
   created: () => Promise.resolve(found()),
+  phoneKeySlot: () => Promise.resolve(SLOT),
+  sealSecondKey: () => Promise.reject(new Error("no phone key")),
+  addNote: () => Promise.resolve(undefined),
+  noteAdd: () => Promise.resolve(),
   stop: () => Promise.resolve(),
   ...over,
 })
@@ -248,10 +271,15 @@ const USAGE_URL = "https://usage.test/svc/usage"
 const RELEASE = { platform: "ios", version: "1.0.0", build: "202611271200" } as const
 
 /** A page with no app to ask for a passkey, as in a plain browser. */
-const BROWSER: Pick<EngineDeps, "ceremony" | "createPasskey"> = {
+const BROWSER: Pick<
+  EngineDeps,
+  "ceremony" | "createPasskey" | "backupCeremony" | "createBackupPasskey"
+> = {
   ceremony: undefined,
   createPasskey: (ceremony, name) =>
     createPasskey(ceremony, { rpId: "localhost", name, userAgent: "test" }),
+  backupCeremony: () => undefined,
+  createBackupPasskey: () => Promise.reject(new WalletError("invariant", "no backup passkey")),
 }
 
 /** The engine with its states as the app hears them. */
@@ -262,7 +290,18 @@ function running(
   /** The phone's storage refuses every write. */
   unwritable = false,
   keeper?: AccountKeeper,
-  creator: Pick<EngineDeps, "ceremony" | "createPasskey"> = BROWSER,
+  creator: Partial<
+    Pick<
+      EngineDeps,
+      | "ceremony"
+      | "createPasskey"
+      | "phoneKey"
+      | "backupCeremony"
+      | "createBackupPasskey"
+      | "handed"
+      | "multiPasskey"
+    >
+  > = BROWSER,
 ) {
   /** Each time the page kept the phone's settings, what it kept. */
   const written: EnginePrefs[] = []
@@ -297,6 +336,8 @@ function running(
     removeData,
     reload: () => void reloads++,
     postStores: (values) => stored.push(JSON.parse(values)),
+    ...BROWSER,
+    multiPasskey: true,
     ...creator,
     keeper,
     prefs: {
@@ -430,6 +471,82 @@ describe("engine state", () => {
 })
 
 describe("engine account", () => {
+  it.each([
+    [true, { ok: true, value: { second: "phoneKey" } }],
+    [false, { ok: false, failure: { code: "invariant" } }],
+  ])(
+    "reads the account's keys only in a page with the multi-passkey flow (%s)",
+    async (multiPasskey, reply) => {
+      const held = account({ protection: () => Promise.resolve({ second: "phoneKey" as const }) })
+      const page = (open = running(holding(held), undefined, undefined, undefined, undefined, {
+        ...BROWSER,
+        multiPasskey,
+      }))
+      await page.settled()
+      await page.request("signIn", SIGN_IN)
+      expect(await page.request("accountProtection")).toMatchObject(reply)
+    },
+  )
+
+  it.each([
+    ["keyAdd", { action: "start" }],
+    ["keyAddCreate", { key: "phoneKey" }],
+    ["keyAddSign", { step: "approve" }],
+    ["storeSubscribe", { id: "k", store: "keyAdd" }],
+  ])("refuses %s in a page without the multi-passkey flow", async (method, params) => {
+    const page = (open = running(holding(account()), undefined, undefined, undefined, undefined, {
+      ...BROWSER,
+      multiPasskey: false,
+    }))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request(method, JSON.stringify(params))).toMatchObject({
+      ok: false,
+      failure: { code: "invariant" },
+    })
+  })
+
+  describe("a later add's phone key", () => {
+    const PHONE = { credentialId: "phone", pubkey: "ef".repeat(64) }
+    /** The app's phone keys, as `slots` holds them, with a prompt the person closes. */
+    const phoneKeys = (slots: Record<string, Awaited<ReturnType<PhoneKeyHost["state"]>>>) => ({
+      forget: vi.fn(() => Promise.resolve()),
+      state: (slot: string) => Promise.resolve(slots[slot] ?? { state: "none" as const }),
+      make: vi.fn((_slot: string) => Promise.resolve(undefined)),
+      sign: () => Promise.resolve(undefined),
+    })
+    /** Has the add of the account whose slot is `SLOT`, and which lists `passkeys`, ask for one. */
+    const asking = async (host: PhoneKeyHost, passkeys = KEPT.passkeys) => {
+      const held = account({
+        kept: { ...KEPT, passkeys },
+        phone: { host, slot: SLOT },
+        claim: { session: sessionOf().session, deps: {} as never },
+      })
+      const page = (open = running(holding(held)))
+      await page.settled()
+      await page.request("signIn", SIGN_IN)
+      await page.request("keyAddCreate", JSON.stringify({ key: "phoneKey" }))
+    }
+
+    it("is made in the account's own slot while another account's key sits on the phone", async () => {
+      const host = phoneKeys({ ["cd".repeat(16)]: { state: "ready", ...PHONE } })
+      await asking(host)
+      expect(host.make).toHaveBeenCalledExactlyOnceWith(SLOT)
+    })
+
+    it("is not made while the account's own key signs", async () => {
+      const host = phoneKeys({ [SLOT]: { state: "ready", ...PHONE } })
+      await asking(host, [...KEPT.passkeys, PHONE.pubkey])
+      expect(host.make).not.toHaveBeenCalled()
+    })
+
+    it("takes the place of the account's key a Face ID change stopped", async () => {
+      const host = phoneKeys({ [SLOT]: { state: "invalidated", ...PHONE } })
+      await asking(host, [...KEPT.passkeys, PHONE.pubkey])
+      expect(host.make).toHaveBeenCalledExactlyOnceWith(SLOT)
+    })
+  })
+
   it("shows the account and its balance, and bridges the activity and contacts its Session read", async () => {
     vi.useFakeTimers()
     const figure = memoryStore<EngineBalance | undefined>(undefined)
@@ -642,7 +759,7 @@ describe("engine account", () => {
 
 describe("engine kept account", () => {
   /** The app's keeper, with what the page asked of it in order. `refuse` names asks that reject. */
-  const keeping = (refuse: { keep?: boolean; forget?: boolean } = {}) => {
+  const keeping = (refuse: { keep?: boolean; forget?: boolean; handOff?: boolean } = {}) => {
     const asked: unknown[] = []
     const keeper: AccountKeeper = {
       keep: async (account) => {
@@ -653,6 +770,11 @@ describe("engine kept account", () => {
         asked.push("forget")
         if (refuse.forget) throw new Error("the Keychain refused")
       },
+      handOff: async (account) => {
+        asked.push(["handOff", account])
+        if (refuse.handOff) throw new Error("the app took nothing")
+      },
+      handed: async () => undefined,
     }
     return { keeper, asked }
   }
@@ -711,6 +833,127 @@ describe("engine kept account", () => {
     await page.request("savePrefs", JSON.stringify({ hideBalances: true }))
     await page.request("savePrefs", JSON.stringify({ biometricUnlock: true }))
     expect(asked).toEqual([["keep", KEPT], "forget", ["keep", KEPT]])
+  })
+
+  it.each([
+    {
+      name: "keeps and hands over",
+      biometricUnlock: true,
+      kept: [
+        ["keep", KEPT],
+        ["keep", MOVED],
+        ["handOff", MOVED],
+      ],
+    },
+    {
+      name: "hands over with Face ID off",
+      biometricUnlock: false,
+      kept: ["forget", "forget", ["handOff", MOVED]],
+    },
+    {
+      name: "hands over when the phone keeps none",
+      biometricUnlock: true,
+      refuse: { keep: true },
+      kept: [
+        ["keep", KEPT],
+        ["keep", MOVED],
+        ["handOff", MOVED],
+      ],
+    },
+  ])(
+    "$name the key set's account a key's add moved to, and opens the page again on it once",
+    async ({ biometricUnlock, kept, refuse }) => {
+      const { keeper, asked } = keeping(refuse)
+      const moved = memoryStore<KeptAccount | null>(null)
+      const asks = { ...NONE_SET, biometricUnlock }
+      const opened = account({ tag: "ada", moved: moved.readonly })
+      const page = (open = running(holding(opened), undefined, asks, false, keeper))
+      await page.settled()
+      await page.request("signIn", SIGN_IN)
+      expect(page.reloads()).toBe(0)
+      moved.set(MOVED)
+      moved.set({ ...MOVED })
+      await vi.waitFor(() => expect(page.reloads()).toBe(1))
+      expect(asked).toEqual(kept)
+    },
+  )
+
+  it("stays on the account when the app takes none of the key set's account", async () => {
+    const { keeper, asked } = keeping({ handOff: true })
+    const moved = memoryStore<KeptAccount | null>(null)
+    const opened = account({ tag: "ada", moved: moved.readonly })
+    const page = (open = running(holding(opened), undefined, NONE_SET, false, keeper))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    moved.set(MOVED)
+    await vi.waitFor(() => expect(asked).toContainEqual(["handOff", MOVED]))
+    await new Promise((settle) => setTimeout(settle))
+    expect(page.reloads()).toBe(0)
+    expect(page.states.at(-1)?.account).toMatchObject({ tag: "ada" })
+  })
+
+  it("hands nothing over when the account signs out before the switch's reload", async () => {
+    const { keeper, asked } = keeping()
+    let kept!: () => void
+    const slow: AccountKeeper = {
+      ...keeper,
+      keep: (account) =>
+        account === MOVED ? new Promise((done) => (kept = done)) : keeper.keep(account),
+    }
+    const moved = memoryStore<KeptAccount | null>(null)
+    const opened = account({ tag: "ada", moved: moved.readonly })
+    const page = (open = running(holding(opened), undefined, NONE_SET, false, slow))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    moved.set(MOVED)
+    expect(await page.request("signOut")).toEqual({ ok: true, value: null })
+    kept()
+    await new Promise((settle) => setTimeout(settle))
+    expect(asked).not.toContainEqual(["handOff", MOVED])
+    expect(page.reloads()).toBe(1)
+  })
+
+  it("opens the account the last page handed over, once and without asking, with Face ID off", async () => {
+    const { keeper, asked } = keeping()
+    const reopened: KeptAccount[] = []
+    const reopen = (kept: KeptAccount) => (
+      reopened.push(kept), Promise.resolve(found(account({ tag: "ada" })))
+    )
+    const asks = { ...NONE_SET, biometricUnlock: false }
+    const page = (open = running(
+      () => Promise.resolve(booted({ reopen })),
+      undefined,
+      asks,
+      false,
+      keeper,
+      { ...BROWSER, handed: MOVED },
+    ))
+    expect(page.states[0]?.signIn).toMatchObject({ kept: true })
+    await vi.waitFor(() => expect(page.states.at(-1)?.account).toMatchObject({ tag: "ada" }))
+    expect(reopened).toEqual([MOVED])
+    expect(page.states.every((state) => !state.signIn || state.signIn.kept)).toBe(true)
+    expect(asked).toEqual(["forget"])
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({
+      ok: false,
+      failure: { code: "invariant" },
+    })
+  })
+
+  it("follows no key set's account in a page built without the multi-passkey flow", async () => {
+    const { keeper, asked } = keeping()
+    const moved = memoryStore<KeptAccount | null>(null)
+    const opened = account({ tag: "ada", moved: moved.readonly })
+    const asks = { ...NONE_SET, biometricUnlock: true }
+    const page = (open = running(holding(opened), undefined, asks, false, keeper, {
+      ...BROWSER,
+      multiPasskey: false,
+    }))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    moved.set(MOVED)
+    await page.settled()
+    expect(page.reloads()).toBe(0)
+    expect(asked).toEqual([["keep", KEPT]])
   })
 
   it("keeps nothing when Face ID is turned on with no account open", async () => {
@@ -896,6 +1139,136 @@ describe("engine kept account", () => {
     expect(asked).toEqual([["keep", KEPT], "forget", "removeData"])
     expect(page.reloads()).toBe(1)
   })
+
+  it("a sign-out keeps the data while a key's add runs, for the account's next sign-in to go on with", async () => {
+    const { keeper, asked } = keeping()
+    const removeData = async () => void asked.push("removeData")
+    const adding = memoryStore(true)
+    const page = (open = running(
+      holding(account({ adding: adding.readonly, close: () => adding.set(false) })),
+      removeData,
+      NONE_SET,
+      false,
+      keeper,
+    ))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("signOut")).toEqual({ ok: true, value: null })
+    expect(asked).toEqual([["keep", KEPT], "forget"])
+    expect(page.reloads()).toBe(1)
+  })
+
+  it("notes outside the account whether a key's add runs on it", async () => {
+    const noted: (string | undefined)[] = []
+    const runs = memoryStore<boolean | undefined>(undefined)
+    const held = account({ tag: "ada", addRuns: runs.readonly })
+    const noteAdd = async (tag: string | undefined) => void noted.push(tag)
+    const find = () => Promise.resolve(found(held))
+    const page = (open = running(() => Promise.resolve(booted({ find, noteAdd }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(noted).toEqual([])
+
+    runs.set(true)
+    await vi.waitFor(() => expect(page.states.at(-1)?.addRunsOn).toBe("ada"))
+    runs.set(false)
+    await vi.waitFor(() => expect(page.states.at(-1)).not.toHaveProperty("addRunsOn"))
+    expect(noted).toEqual(["ada", undefined])
+  })
+
+  it("waits for the page's note of a running add before Remove deletes anything", async () => {
+    const removed: true[] = []
+    let note!: (tag: string) => void
+    const addNote = () => new Promise<string | undefined>((read) => (note = read))
+    const page = (open = running(
+      () => Promise.resolve(booted({ addNote })),
+      async () => void removed.push(true),
+    ))
+    await page.settled()
+    const reply = page.request("signOut")
+    note("ada")
+    expect(await reply).toMatchObject({
+      ok: false,
+      failure: { code: "backupPasskey.attemptPending" },
+    })
+    expect(removed).toEqual([])
+  })
+
+  it("refuses Remove and another account's sign-in while a key's add runs on this phone", async () => {
+    const { keeper, asked } = keeping()
+    const removeData = async () => void asked.push("removeData")
+    const addNote = () => Promise.resolve("ada")
+    const find = () => Promise.resolve(found(account({ tag: "bob" }), true))
+    const wallet = () => Promise.resolve(booted({ addNote, find }))
+    const page = (open = running(wallet, removeData, NONE_SET, false, keeper))
+    await vi.waitFor(() => expect(page.states.at(-1)?.addRunsOn).toBe("ada"))
+    const refused = { ok: false, failure: { code: "backupPasskey.attemptPending" } }
+    expect(await page.request("signOut")).toMatchObject(refused)
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject(refused)
+    expect(asked).toEqual([])
+    expect(page.reloads()).toBe(0)
+  })
+
+  it("reads and writes no note of a key's add in a page built without the multi-passkey flow", async () => {
+    const { keeper, asked } = keeping()
+    const removeData = async () => void asked.push("removeData")
+    const notes: unknown[] = []
+    const addNote = async () => (notes.push("read"), "ada")
+    const noteAdd = async (tag: string | undefined) => void notes.push(tag)
+    const held = account({ tag: "bob", addRuns: memoryStore<boolean | undefined>(true).readonly })
+    // Another account's data is on the phone, which the sign-in deletes first.
+    let finds = 0
+    const find = () => Promise.resolve(found(held, finds++ === 0))
+    const page = (open = running(
+      () => Promise.resolve(booted({ addNote, noteAdd, find })),
+      removeData,
+      NONE_SET,
+      false,
+      keeper,
+      { ...BROWSER, multiPasskey: false },
+    ))
+    await page.settled()
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({ ok: true })
+    expect(await page.request("signOut")).toEqual({ ok: true, value: null })
+    expect(notes).toEqual([])
+    expect(page.states.some((state) => "addRunsOn" in state)).toBe(false)
+    expect(asked).toEqual(["removeData", ["keep", KEPT], "forget", "removeData"])
+  })
+
+  it("Remove deletes the data at once while the wallet can't boot, in a page built without the multi-passkey flow", async () => {
+    const { keeper, asked } = keeping()
+    const removeData = async () => void asked.push("removeData")
+    const page = (open = running(
+      () => Promise.reject(new WalletError("config.invalid")),
+      removeData,
+      NONE_SET,
+      false,
+      keeper,
+      { ...BROWSER, multiPasskey: false },
+    ))
+    await page.settled()
+    expect(await page.request("signOut")).toEqual({ ok: true, value: null })
+    expect(asked).toEqual(["forget", "removeData"])
+    expect(page.reloads()).toBe(1)
+  })
+
+  it("a sign-out deletes the data whatever a key's add says, in a page built without the multi-passkey flow", async () => {
+    const { keeper, asked } = keeping()
+    const removeData = async () => void asked.push("removeData")
+    const page = (open = running(
+      holding(account({ adding: memoryStore(true).readonly })),
+      removeData,
+      NONE_SET,
+      false,
+      keeper,
+      { ...BROWSER, multiPasskey: false },
+    ))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("signOut")).toEqual({ ok: true, value: null })
+    expect(asked).toEqual([["keep", KEPT], "forget", "removeData"])
+    expect(page.reloads()).toBe(1)
+  })
 })
 
 describe("engine sign-in of a new account whose @tag still registers", () => {
@@ -908,6 +1281,8 @@ describe("engine sign-in of a new account whose @tag still registers", () => {
         if (refuse) throw new Error("no Face ID is set up")
       },
       forget: async () => void asked.push("forget"),
+      handOff: async (account) => void asked.push(["handOff", account]),
+      handed: async () => undefined,
     }
     return { keeper, asked }
   }
@@ -1149,6 +1524,26 @@ describe("engine sign-up", () => {
       .flatMap((state) => (state.signUp ? [state.signUp.step] : []))
       .filter((step, i, steps) => step !== steps[i - 1])
   const closed = () => Promise.reject(new WalletError("aborted", "the sheet closed"))
+
+  it("makes no passkey while a key's add runs on this phone", async () => {
+    const names: string[] = []
+    const addNote = () => Promise.resolve("ada")
+    const page = (open = running(
+      () => Promise.resolve(booted({ addNote })),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet(names),
+    ))
+    await page.settled()
+    await vi.waitFor(() => expect(page.states.at(-1)?.addRunsOn).toBe("ada"))
+    expect(await page.request("signUp")).toMatchObject({
+      ok: false,
+      failure: { code: "backupPasskey.attemptPending" },
+    })
+    expect(names).toEqual([])
+  })
 
   it("draws a tag, creates its passkey, opens the account and claims the tag", async () => {
     const names: string[] = []
@@ -1419,6 +1814,479 @@ describe("engine sign-up", () => {
     })
   })
 
+  describe("with a second key", () => {
+    const SECOND = { secondKey: { phoneKey: true } }
+    const MADE = { credentialId: "phone", pubkey: "cd".repeat(64), secret: "ef".repeat(32) }
+    const SEALED = {
+      pubkeyHex: MADE.pubkey,
+      credentialId: "0x01" as const,
+      envelope: "0x02" as const,
+    }
+    /** The app's phone key, which makes `made`'s next answer for each prompt. */
+    const phoneKey = (made: (() => Promise<typeof MADE | undefined>)[] = []) => ({
+      forget: () => Promise.resolve(),
+      state: () => Promise.resolve({ state: "none" as const }),
+      make: () => made.shift()?.() ?? Promise.resolve(MADE),
+      sign: () => Promise.resolve(undefined),
+    })
+    /** A sign-up whose wallet opens each second key it is given, and seals each phone key. */
+    const signingUp = (made?: Parameters<typeof phoneKey>[0], sealed: unknown[] = []) => {
+      const seconds: unknown[] = []
+      const wallet = booted({
+        created: (_creation, second) => (seconds.push(second), Promise.resolve(found(account()))),
+        sealSecondKey: (_creation, key) => (sealed.push(key), Promise.resolve(SEALED)),
+      })
+      const page = (open = running(
+        () => Promise.resolve(wallet),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { ...sheet([]), phoneKey: phoneKey(made) },
+      ))
+      return { page, seconds, sealed }
+    }
+    const atChoosing = (page: ReturnType<typeof running>) =>
+      vi.waitFor(() => expect(page.states.at(-1)?.signUp?.step).toBe("choosing"))
+
+    it("waits at choosing, then opens the account with the phone key it sealed", async () => {
+      const { page, seconds, sealed } = signingUp()
+      await page.settled()
+      const signedUp = page.request("signUp", JSON.stringify(SECOND))
+      await atChoosing(page)
+      expect(page.states.at(-1)?.signUp).toMatchObject({ phoneKey: true })
+      expect(await page.request("signUpAction", JSON.stringify({ action: "phoneKey" }))).toEqual({
+        ok: true,
+        value: null,
+      })
+      expect(await signedUp).toMatchObject({ ok: true, value: { address: ADDRESS } })
+      expect(sealed).toEqual([phoneKeyCreation(MADE)])
+      expect(seconds).toEqual([SEALED])
+      expect(stepsOf(page.states)).toEqual([
+        "drawing",
+        "creating",
+        "choosing",
+        "adding",
+        "opening",
+        "claiming",
+      ])
+    })
+
+    it("names the passkey's manager while it offers a second key", async () => {
+      const synced = {
+        created: { credentialId: "new", aaguid: GPM_AAGUID },
+        securityKey: false,
+        backupEligible: true,
+      } as PasskeyCreation
+      const wallet = booted({ created: () => Promise.resolve(found(account())) })
+      const page = (open = running(
+        () => Promise.resolve(wallet),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { ...sheet([], [() => Promise.resolve(synced)]), phoneKey: phoneKey() },
+      ))
+      await page.settled()
+      const signedUp = page.request("signUp", JSON.stringify(SECOND))
+      await atChoosing(page)
+      expect(page.states.at(-1)?.signUp?.passkey).toEqual({
+        manager: providerNameFor(GPM_AAGUID),
+        securityKey: false,
+        deviceBound: false,
+      })
+      await page.request("signUpAction", JSON.stringify({ action: "skip" }))
+      expect(await signedUp).toMatchObject({ ok: true })
+    })
+
+    it("opens the account with its passkey alone when the person goes on without a second key", async () => {
+      const { page, seconds, sealed } = signingUp()
+      await page.settled()
+      const signedUp = page.request("signUp", JSON.stringify(SECOND))
+      await atChoosing(page)
+      expect(await page.request("signUpAction", JSON.stringify({ action: "skip" }))).toEqual({
+        ok: true,
+        value: null,
+      })
+      expect(await signedUp).toMatchObject({ ok: true })
+      expect({ seconds, sealed }).toEqual({ seconds: [undefined], sealed: [] })
+    })
+
+    it("waits at choosing again after the person closed the prompt, and takes another answer", async () => {
+      const { page, seconds } = signingUp([() => Promise.resolve(undefined)])
+      await page.settled()
+      const signedUp = page.request("signUp", JSON.stringify(SECOND))
+      await atChoosing(page)
+      expect(
+        await page.request("signUpAction", JSON.stringify({ action: "phoneKey" })),
+      ).toMatchObject({ ok: false, failure: { code: "aborted" } })
+      expect(page.states.at(-1)?.signUp?.step).toBe("choosing")
+      expect(await page.request("signUpAction", JSON.stringify({ action: "phoneKey" }))).toEqual({
+        ok: true,
+        value: null,
+      })
+      expect(await signedUp).toMatchObject({ ok: true })
+      expect(seconds).toEqual([SEALED])
+    })
+
+    it("keeps the second key when the claim failed, and asks for none on the next try", async () => {
+      const claims = [() => Promise.reject(new WalletError("registration.claimConflict"))]
+      const seconds: unknown[] = []
+      const held = account({ claimTag: () => claims.shift()?.() ?? Promise.resolve() })
+      const wallet = booted({
+        created: (_creation, second) => (seconds.push(second), Promise.resolve(found(held))),
+        sealSecondKey: () => Promise.resolve(SEALED),
+      })
+      const page = (open = running(
+        () => Promise.resolve(wallet),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { ...sheet([]), phoneKey: phoneKey() },
+      ))
+      await page.settled()
+      const failed = page.request("signUp", JSON.stringify(SECOND))
+      await atChoosing(page)
+      await page.request("signUpAction", JSON.stringify({ action: "phoneKey" }))
+      expect(await failed).toMatchObject({
+        ok: false,
+        failure: { code: "registration.claimConflict" },
+      })
+      expect(await page.request("signUp", JSON.stringify(SECOND))).toMatchObject({ ok: true })
+      expect(seconds).toEqual([SEALED])
+    })
+
+    it("deletes the phone key whose seal failed, and makes another on the next pick", async () => {
+      const seals = [() => Promise.reject(new Error("no network"))]
+      const seconds: unknown[] = []
+      const wallet = booted({
+        created: (_creation, second) => (seconds.push(second), Promise.resolve(found(account()))),
+        sealSecondKey: () => seals.shift()?.() ?? Promise.resolve(SEALED),
+      })
+      const key = { ...phoneKey(), make: vi.fn(() => Promise.resolve(MADE)), forget: vi.fn() }
+      const page = (open = running(
+        () => Promise.resolve(wallet),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { ...sheet([]), phoneKey: key },
+      ))
+      await page.settled()
+      const signedUp = page.request("signUp", JSON.stringify(SECOND))
+      await atChoosing(page)
+      const add = () => page.request("signUpAction", JSON.stringify({ action: "phoneKey" }))
+      expect(await add()).toMatchObject({ ok: false })
+      expect(page.states.at(-1)?.signUp?.step).toBe("choosing")
+      expect(await add()).toEqual({ ok: true, value: null })
+      expect(await signedUp).toMatchObject({ ok: true })
+      expect(key.make).toHaveBeenCalledTimes(2)
+      expect(key.forget).toHaveBeenCalledOnce()
+      expect(seconds).toEqual([SEALED])
+    })
+
+    it.each(["ready", "unavailable"] as const)(
+      "offers a phone key while another account's %s key sits in its slot, and makes one in the new account's",
+      async (state) => {
+        const slots = new Map([["cd".repeat(16), { state, pubkey: "ef".repeat(64) }]])
+        const held = {
+          ...phoneKey(),
+          state: (slot: string) => Promise.resolve(slots.get(slot) ?? { state: "none" as const }),
+          make: vi.fn((_slot: string) => Promise.resolve(MADE)),
+        }
+        const seconds: unknown[] = []
+        const wallet = booted({
+          created: (_creation, second) => (seconds.push(second), Promise.resolve(found(account()))),
+          sealSecondKey: () => Promise.resolve(SEALED),
+        })
+        const page = (open = running(
+          () => Promise.resolve(wallet),
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          { ...sheet([]), phoneKey: held },
+        ))
+        await page.settled()
+        const signedUp = page.request("signUp", JSON.stringify(SECOND))
+        await atChoosing(page)
+        await page.request("signUpAction", JSON.stringify({ action: "phoneKey" }))
+        expect(await signedUp).toMatchObject({ ok: true })
+        expect(held.make).toHaveBeenCalledExactlyOnceWith(SLOT)
+        expect(seconds).toEqual([SEALED])
+      },
+    )
+
+    it("offers no second key while the phone can't read the new account's slot", async () => {
+      const seconds: unknown[] = []
+      const wallet = booted({
+        created: (_creation, second) => (seconds.push(second), Promise.resolve(found(account()))),
+      })
+      const unread = { ...phoneKey(), state: () => Promise.reject(new Error("no answer")) }
+      const page = (open = running(
+        () => Promise.resolve(wallet),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { ...sheet([]), phoneKey: unread },
+      ))
+      await page.settled()
+      expect(await page.request("signUp", JSON.stringify(SECOND))).toMatchObject({ ok: true })
+      expect(seconds).toEqual([undefined])
+      expect(stepsOf(page.states)).not.toContain("choosing")
+    })
+
+    it("refuses an answer when no sign-up waits for a second key", async () => {
+      const { page } = signingUp()
+      await page.settled()
+      expect(await page.request("signUpAction", JSON.stringify({ action: "skip" }))).toMatchObject({
+        ok: false,
+        failure: { code: "invariant" },
+      })
+    })
+
+    describe("a backup passkey", () => {
+      const BACKUP_OFFER = { secondKey: { phoneKey: true, backupPasskey: true } }
+      /** A backup passkey on a YubiKey, as passkey-web's backup creation returns it. */
+      const BACKUP = {
+        created: {
+          credentialId: "key",
+          pubkey: new Uint8Array(64),
+          aaguid: YUBIKEY_5_SERIES_NFC_AAGUID,
+          transports: ["nfc"],
+          userHandle: new Uint8Array(),
+          backupEligible: false,
+        },
+        slot: "first",
+        prfOutput: new Uint8Array(32),
+        securityKey: true,
+      } as unknown as BackupPasskeyCreation
+      /** A sign-up whose app creates each backup passkey `made` answers, on a phone that makes no phone key. */
+      const backingUp = (
+        made: (() => Promise<BackupPasskeyCreation>)[] = [],
+        /** Each seal's and each claim's next answer. */
+        {
+          seals = [],
+          claims = [],
+        }: { seals?: (() => Promise<typeof SEALED>)[]; claims?: (() => Promise<void>)[] } = {},
+      ) => {
+        const seconds: unknown[] = []
+        const sealed: unknown[] = []
+        const sheets: unknown[] = []
+        const asked: unknown[] = []
+        const held = account({ claimTag: () => claims.shift()?.() ?? Promise.resolve() })
+        const wallet = booted({
+          created: (_creation, second) => (seconds.push(second), Promise.resolve(found(held))),
+          sealSecondKey: (_creation, key) => (
+            sealed.push(key), seals.shift()?.() ?? Promise.resolve(SEALED)
+          ),
+        })
+        const page = (open = running(
+          () => Promise.resolve(wallet),
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          {
+            ...sheet(
+              [],
+              [
+                () =>
+                  Promise.resolve({
+                    ...CREATION,
+                    created: { credentialId: "new", aaguid: GPM_AAGUID },
+                  } as PasskeyCreation),
+              ],
+            ),
+            backupCeremony: (backup) => (sheets.push(backup), {} as PasskeyCeremony),
+            createBackupPasskey: (_ceremony, request) => {
+              asked.push(request)
+              return made.shift()?.() ?? Promise.resolve(BACKUP)
+            },
+          },
+        ))
+        return { page, seconds, sealed, sheets, asked }
+      }
+
+      it("creates it where the person picked, outside the passkey's manager, and opens the account with it", async () => {
+        const { page, seconds, sealed, sheets, asked } = backingUp()
+        await page.settled()
+        const signedUp = page.request("signUp", JSON.stringify(BACKUP_OFFER))
+        await atChoosing(page)
+        // The phone makes no phone key, so the sheet offers the backup passkey alone.
+        expect(page.states.at(-1)?.signUp).not.toHaveProperty("phoneKey")
+        const add = { action: "backupPasskey", where: "securityKey" }
+        expect(await page.request("signUpAction", JSON.stringify(add))).toEqual({
+          ok: true,
+          value: {
+            manager: providerNameFor(YUBIKEY_5_SERIES_NFC_AAGUID),
+            securityKey: true,
+            deviceBound: true,
+          },
+        })
+        expect(await signedUp).toMatchObject({ ok: true })
+        expect(sheets).toEqual([{ exclude: "new", where: "securityKey" }])
+        expect(asked).toEqual([{ name: DRAWN, signUpAaguid: GPM_AAGUID, where: "securityKey" }])
+        expect(sealed).toEqual([BACKUP])
+        expect(seconds).toEqual([SEALED])
+      })
+
+      it.each([
+        {
+          name: "the person closed the sheet",
+          failed: new WalletError("aborted"),
+          code: "aborted",
+        },
+        {
+          name: "the passkey's own manager answered",
+          failed: backupRefused("same-manager"),
+          code: "passkey.backupRefused",
+        },
+      ])(
+        "waits at choosing again when $name, and goes on without one",
+        async ({ failed, code }) => {
+          const { page, seconds, sealed } = backingUp([() => Promise.reject(failed)])
+          await page.settled()
+          const signedUp = page.request("signUp", JSON.stringify(BACKUP_OFFER))
+          await atChoosing(page)
+          expect(
+            await page.request(
+              "signUpAction",
+              JSON.stringify({ action: "backupPasskey", where: "manager" }),
+            ),
+          ).toMatchObject({ ok: false, failure: { code } })
+          expect(page.states.at(-1)?.signUp?.step).toBe("choosing")
+          await page.request("signUpAction", JSON.stringify({ action: "skip" }))
+          expect(await signedUp).toMatchObject({ ok: true })
+          expect({ seconds, sealed }).toEqual({ seconds: [undefined], sealed: [] })
+        },
+      )
+
+      it("words a backup the manager refused before saving it with nothing to delete", async () => {
+        const refused = backupRefused("same-manager")
+        const { page } = backingUp([() => Promise.reject(refused)])
+        await page.settled()
+        const signedUp = page.request("signUp", JSON.stringify(BACKUP_OFFER))
+        await atChoosing(page)
+        const pick = JSON.stringify({ action: "backupPasskey", where: "manager" })
+        const { failure } = (await page.request("signUpAction", pick)) as {
+          failure: { refusal?: { name: string; message: string } }
+        }
+        expect(failure.refusal?.name).toBe(refused.code)
+        expect(failure.refusal?.message).toContain(errorCopy(refused, "fix"))
+        expect(failure.refusal?.message).not.toContain(errorCopy(refused, "cleanup"))
+        await page.request("signUpAction", JSON.stringify({ action: "skip" }))
+        expect(await signedUp).toMatchObject({ ok: true })
+      })
+
+      const pickManager = (page: ReturnType<typeof running>) =>
+        page.request("signUpAction", JSON.stringify({ action: "backupPasskey", where: "manager" }))
+
+      it("keeps the backup when the claim failed, and creates none on the next try", async () => {
+        const claims = [() => Promise.reject(new WalletError("registration.claimConflict"))]
+        const { page, seconds, asked } = backingUp([], { claims })
+        await page.settled()
+        const failed = page.request("signUp", JSON.stringify(BACKUP_OFFER))
+        await atChoosing(page)
+        await pickManager(page)
+        expect(await failed).toMatchObject({
+          ok: false,
+          failure: { code: "registration.claimConflict" },
+        })
+        expect(await page.request("signUp", JSON.stringify(BACKUP_OFFER))).toMatchObject({
+          ok: true,
+        })
+        expect({ seconds, asked: asked.length }).toEqual({ seconds: [SEALED], asked: 1 })
+      })
+
+      it("waits at choosing again when the seal failed, and seals the next backup", async () => {
+        const seals = [() => Promise.reject(new Error("no network"))]
+        const { page, seconds, sealed } = backingUp([], { seals })
+        await page.settled()
+        const signedUp = page.request("signUp", JSON.stringify(BACKUP_OFFER))
+        await atChoosing(page)
+        const failed = (await pickManager(page)) as { ok: boolean; failure: object }
+        expect(failed.ok).toBe(false)
+        expect(failed.failure).not.toHaveProperty("refusal")
+        expect(failed.failure).toMatchObject({ passkeyWritten: true })
+        expect(page.states.at(-1)?.signUp?.step).toBe("choosing")
+        expect(await pickManager(page)).toMatchObject({ ok: true })
+        expect(await signedUp).toMatchObject({ ok: true })
+        expect({ seconds, sealed: sealed.length }).toEqual({ seconds: [SEALED], sealed: 2 })
+      })
+
+      it("refuses a backup whose id no backup key carries, as the web does, and says it was saved", async () => {
+        const seals = [() => Promise.reject(new BackupCredentialIdLengthError(200))]
+        const { page } = backingUp([], { seals })
+        await page.settled()
+        const signedUp = page.request("signUp", JSON.stringify(BACKUP_OFFER))
+        await atChoosing(page)
+        expect(await pickManager(page)).toMatchObject({
+          ok: false,
+          failure: {
+            code: "passkey.backupRefused",
+            passkeyWritten: true,
+            refusal: { name: "passkey.backupRefused" },
+          },
+        })
+        await page.request("signUpAction", JSON.stringify({ action: "skip" }))
+        expect(await signedUp).toMatchObject({ ok: true })
+      })
+
+      it("refuses a backup passkey the sign-up doesn't offer", async () => {
+        const { page } = signingUp()
+        await page.settled()
+        const signedUp = page.request("signUp", JSON.stringify(SECOND))
+        await atChoosing(page)
+        expect(await pickManager(page)).toMatchObject({ ok: false, failure: { code: "invariant" } })
+        await page.request("signUpAction", JSON.stringify({ action: "skip" }))
+        expect(await signedUp).toMatchObject({ ok: true })
+      })
+
+      it("refuses a phone key the sign-up doesn't offer", async () => {
+        const { page } = backingUp()
+        await page.settled()
+        const signedUp = page.request("signUp", JSON.stringify(BACKUP_OFFER))
+        await atChoosing(page)
+        expect(
+          await page.request("signUpAction", JSON.stringify({ action: "phoneKey" })),
+        ).toMatchObject({ ok: false, failure: { code: "invariant" } })
+        await page.request("signUpAction", JSON.stringify({ action: "skip" }))
+        expect(await signedUp).toMatchObject({ ok: true })
+      })
+    })
+
+    it("asks for no second key when the app offers none", async () => {
+      const { page, seconds } = signingUp()
+      await page.settled()
+      expect(await page.request("signUp")).toMatchObject({ ok: true })
+      expect(seconds).toEqual([undefined])
+      expect(stepsOf(page.states)).not.toContain("choosing")
+    })
+
+    it("offers no second key in a page built without the multi-passkey flow", async () => {
+      const seconds: unknown[] = []
+      const wallet = booted({
+        created: (_creation, second) => (seconds.push(second), Promise.resolve(found(account()))),
+      })
+      const page = (open = running(
+        () => Promise.resolve(wallet),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { ...sheet([]), phoneKey: phoneKey(), multiPasskey: false },
+      ))
+      await page.settled()
+      const offer = { secondKey: { phoneKey: true, backupPasskey: true } }
+      expect(await page.request("signUp", JSON.stringify(offer))).toMatchObject({ ok: true })
+      expect(seconds).toEqual([undefined])
+      expect(stepsOf(page.states)).not.toContain("choosing")
+    })
+  })
+
   it("is refused in a page with no app to ask for a passkey", async () => {
     const page = (open = running(holding(account())))
     await page.settled()
@@ -1545,6 +2413,51 @@ describe("engine payments", () => {
     expect(run(page)).toEqual(left)
     await page.request("send", PAYMENT)
     expect(run(page)).toMatchObject({ amount: "5", tag: "bob" })
+  })
+
+  it("pauses payments while a key's add moves the balance, and says so", async () => {
+    const moving = memoryStore(true)
+    const page = (open = running(holding(account({ moving: moving.readonly }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(page.states.at(-1)?.account?.moving).toBe(true)
+    expect(await page.request("send", PAYMENT)).toMatchObject({
+      ok: false,
+      failure: { code: "backupPasskey.balanceMoving" },
+    })
+
+    moving.set(false)
+    await vi.waitFor(() => expect(page.states.at(-1)?.account?.moving).toBeUndefined())
+    expect(await page.request("send", PAYMENT)).toMatchObject({ ok: true })
+  })
+
+  it.each([
+    { kind: "createPaylink", code: "backupPasskey.linkWaits" },
+    { kind: "moveSavings", code: "backupPasskey.savingsWaits" },
+  ])("holds a $kind until a key's add switched the account", async ({ kind, code }) => {
+    const page = (open = running(holding(account({ switching: memoryStore(true).readonly }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request(kind, PAYMENT)).toMatchObject({ ok: false, failure: { code } })
+    expect(await page.request("send", PAYMENT)).toMatchObject({ ok: true })
+  })
+
+  it("holds no payment for a key's add in a page built without the multi-passkey flow", async () => {
+    const held = account({
+      moving: memoryStore(true).readonly,
+      switching: memoryStore(true).readonly,
+    })
+    const page = (open = running(holding(held), undefined, undefined, false, undefined, {
+      ...BROWSER,
+      multiPasskey: false,
+    }))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(page.states.at(-1)?.account?.moving).toBeUndefined()
+    expect(await page.request("send", PAYMENT)).toMatchObject({ ok: true })
+    expect(await page.request("createPaylink", '{"amount":"5"}')).toMatchObject({ ok: true })
+    const move = { direction: "out", amount: "21" }
+    expect(await page.request("moveSavings", JSON.stringify(move))).toMatchObject({ ok: true })
   })
 
   it("says the account's @tag is registering until its registration lands", async () => {
