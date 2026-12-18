@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom"
-import { RowGroup, Section, SectionHeader } from "@obsidion/web-ds"
+import { ActivityFeedSkeleton, RowGroup, Section, SectionHeader } from "@obsidion/web-ds"
 import { UNREAD, type InvestLine } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { selectInvestPreview } from "@obsidion/wallet-features/flows/invest/assetActivity"
@@ -16,7 +16,7 @@ const PREVIEW_ROWS = 3
 /**
  * The Investments overview's newest activity across its assets as one card, what still runs first.
  * View all opens Activity filtered to the asset when there is one, else all of Activity, which
- * lists every asset's. Shows nothing once read with no row.
+ * lists every asset's. A skeleton while unread; nothing once read with no row.
  */
 export function InvestActivity({ invest }: { invest: InvestLine }) {
   const navigate = useNavigate()
@@ -47,7 +47,9 @@ export function InvestActivity({ invest }: { invest: InvestLine }) {
         title={copy.title}
         action={rows ? { label: copy.viewAll, onClick: () => navigate(viewAll) } : undefined}
       />
-      {rows && (
+      {!rows ? (
+        <ActivityFeedSkeleton rows={PREVIEW_ROWS} label={false} />
+      ) : (
         <RowGroup testId="invest-activity">
           {rows.map((row) => (
             <AssetActivityEntry key={row.item.id} row={row} now={now} />
