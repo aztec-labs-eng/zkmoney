@@ -113,6 +113,7 @@ export const components = {
   PinnedHead: { native: "PinnedHead" },
   ProfileBackground: { web: "ProfileBackground" },
   ProgressSpinner: { web: "ProgressSpinner" },
+  ProtectionCard: { web: "ProtectionCard", native: "ProtectionCard" },
   PromoBanner: { web: "PromoBanner" },
   PurpleBlueGradientBackground: { web: "PurpleBlueGradientBackground" },
   Qr: { native: "Qr", note: "the web wallet's StyledQr" },

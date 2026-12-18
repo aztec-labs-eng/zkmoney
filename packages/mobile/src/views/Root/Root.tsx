@@ -1,4 +1,9 @@
-import type { ActivityItem, DepositToken, PasskeyAssertion } from "@obsidion/mobile-engine/protocol"
+import type {
+  ActivityItem,
+  DepositToken,
+  EngineFailure,
+  PasskeyAssertion,
+} from "@obsidion/mobile-engine/protocol"
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react"
 import { BackHandler } from "react-native"
 import { Sheet, usePageSlide } from "@obsidion/mobile-ds"
@@ -47,6 +52,7 @@ import {
   trying,
   type SignUp,
 } from "../../logic/signUp/signUp"
+import { secondKeyView, type PickedKey } from "../../logic/secondKey/secondKey"
 import { savingsAccount } from "../../logic/accounts/accounts"
 import {
   back,
@@ -102,6 +108,7 @@ import { RequestSheet, type OpenedRequest } from "../RequestSheet/RequestSheet"
 import { TxDetailSheet } from "../TxDetailSheet/TxDetailSheet"
 import { VaultDetailsSheet } from "../VaultDetailsSheet/VaultDetailsSheet"
 import { WayInNotice } from "../WayInNotice/WayInNotice"
+import { SecondKeySheet } from "../SecondKeySheet/SecondKeySheet"
 import { WayInSheet } from "../WayInSheet/WayInSheet"
 import { WelcomeScreen } from "../WelcomeScreen/WelcomeScreen"
 
@@ -117,6 +124,8 @@ interface Props {
   appearance: Appearance
   /** The app's version and build number, which Settings shows. */
   app: { version: string; build: string }
+  /** The build shows the multi-passkey flow, as `app.config.ts` sets it for its variant. */
+  multiPasskey: boolean
   /** A development build's recorded answer of a test passkey, for a build iOS cannot ask for. */
   testPasskey?: PasskeyAssertion
   /** Opens the demo from the way in, and leaves it from the menu while `engine` is the demo's. */
@@ -170,6 +179,7 @@ export function Root({
   sends,
   appearance,
   app,
+  multiPasskey,
   testPasskey,
   demo,
   askEarly,
@@ -203,6 +213,10 @@ export function Root({
   const [signOut, setSignOut] = useState(SIGNED_IN)
   /** The sign-up, from Create an account until its account opens or the person leaves it. */
   const [signUp, setSignUp] = useState<SignUp>()
+  /** The phone key the sign-up's person picked, being made, then whose ready card shows until Done. */
+  const [pickedKey, setPickedKey] = useState<PickedKey>()
+  /** Why the sign-up's last phone key didn't go on, until the next pick. */
+  const [keyFailure, setKeyFailure] = useState<EngineFailure>()
   /** The person chose another account on a one-account Welcome back, until an account opens. */
   const [elsewhere, setElsewhere] = useState(false)
   /** The tab the bar shows. The app opens on Accounts, and the way in draws there. */
@@ -405,14 +419,40 @@ export function Root({
     setSignUp(trying(from))
     // The sign-up funnel starts at the first Create an account, which the page hears before it.
     if (!signUp) await engine.request("signUpOffered", null)
-    const reply = await engine.requestCreating("signUp", null)
+    setKeyFailure(undefined)
+    // A phone that can make a phone key offers it beside the passkey, once the passkey is saved.
+    const reply = await engine.requestCreating(
+      "signUp",
+      engine.phoneKeyAvailable() ? { secondKey: true } : null,
+    )
     if (!reply.ok) {
       setSignUp((current) => current && afterSignUp(current, reply.failure))
+      // The account isn't ready after all: the welcome says why.
+      setPickedKey(undefined)
       return
     }
     setSignUp(undefined)
     setSignOut(SIGNED_IN)
   }
+
+  /**
+   * The sign-up's second key: the phone makes a phone key, with one Face ID glance or fingerprint,
+   * and the page seals the account's key to it. A closed prompt leaves the choice up as it was.
+   */
+  const onPhoneKey = async () => {
+    if (pickedKey) return
+    const { passkey } = state?.signUp ?? {}
+    const picked = { ...(passkey && { passkey }) }
+    setKeyFailure(undefined)
+    setPickedKey({ ...picked, added: false })
+    const reply = await engine.requestPhoneKey("signUpAction", { action: "phoneKey" })
+    setPickedKey(reply.ok ? { ...picked, added: true } : undefined)
+    if (!reply.ok && reply.failure.code !== "aborted") setKeyFailure(reply.failure)
+  }
+  const secondKey =
+    signUp?.busy || pickedKey
+      ? secondKeyView(state?.signUp, pickedKey, keyFailure, !!state?.account)
+      : undefined
 
   const awaitingDeposit = !!state?.account?.tag && noMoney
   useEffect(() => {
@@ -913,8 +953,21 @@ export function Root({
       !consentAnswered &&
       asksConsent(state, payment, !!engine.demo) && <ConsentSheet onAnswer={onConsent} />
     )
+  // The sign-up waits for the second key's answer, so its sheet comes before any other.
+  const topSheet = secondKey ? (
+    <SecondKeySheet
+      view={secondKey}
+      method={method?.kind ?? "biometrics"}
+      reports={engine.reports}
+      onPhoneKey={() => void onPhoneKey()}
+      onSkip={() => void engine.request("signUpAction", { action: "skip" })}
+      onDone={() => setPickedKey(undefined)}
+    />
+  ) : (
+    sheet
+  )
   /** A sheet or the scanner is over the page. */
-  const covered = !!sheet || scanning
+  const covered = !!topSheet || scanning
   const walletOpen = tabOpen("wallet", where, covered)
   /**
    * The payment's notice under `on`'s balance, so it shows on whichever tab the person opens.
@@ -970,7 +1023,7 @@ export function Root({
     heads: BAR_TABS.map((name) => heads[name]),
   }
   // The sheet outlives the switch from the welcome to the shell, which iOS needs to dismiss it.
-  const sheets = <Sheet.Presence>{sheet}</Sheet.Presence>
+  const sheets = <Sheet.Presence>{topSheet}</Sheet.Presence>
   // A pay or move sheet keeps the shell under it, after a lost page too.
   if (page.welcome && !holding) {
     return (
@@ -1283,6 +1336,7 @@ export function Root({
                   unlock={method}
                   unlockOn={state?.prefs?.biometricUnlock !== false}
                   onUnlock={onUnlock}
+                  multiPasskey={multiPasskey}
                   showingWork={showingWork}
                   checkPace={checkPace}
                   network={state?.network}
