@@ -6,10 +6,10 @@ Obsidion Labs Limited (“Obsidion Labs,” “we” or “us,” or “our”) 
 committed to protecting it through our compliance with this Privacy Policy.
 
 This Privacy Policy describes the types of information we may collect from you or that you may
-provide when you access or use the Services and our practices for collecting, using, maintaining,
-protecting, and disclosing that information. If you’re a resident of the United Kingdom, California,
-Washington, or Nevada or from the European Economic Area (“EEA”), you should read this Privacy
-Policy and the applicable sections below.
+provide when you access or use zk.money or any of our other Services (including any Application) and
+our practices for collecting, using, maintaining, protecting, and disclosing that information. If
+you’re a resident of California, Washington, or Nevada or from the European Economic Area (“EEA”),
+you should read this Privacy Policy and the applicable sections below.
 
 Please read this Privacy Policy carefully to understand our policies and practices regarding your
 information and how we will treat it. By accessing or using the Services, you agree to the
@@ -30,8 +30,8 @@ without exposing public transaction links between your source and destination ad
 The core function of our Services rely on zero-knowledge cryptography. This architectural choice
 ensures that:
 
-- Money you send between zk.money accounts reveals no amount and no name on a public chain.
-  Deposits and withdrawals are Ethereum transactions, so their amounts and addresses are public.
+- Money you send between zk.money accounts reveals no amount and no name on a public chain. Deposits
+  and withdrawals are Ethereum transactions, so their amounts and addresses are public.
 - Your signing keys never leave your device. To check each transaction, the wallet sends its private
   details, encrypted, to an Oxide enclave, which keeps nothing once it answers. The wallet also
   reads your balance from an Aztec node, which can link those reads to one account.
@@ -64,40 +64,48 @@ Services:
 - **Wallet Connection Information.** When you voluntarily connect a publicly available blockchain
   wallet address to access the Services, we process that public address to enable wallet connection,
   surface on-chain positions and activity, and facilitate on-chain interactions you initiate. We do
-  not have access to your private keys or seed phrase and cannot initiate transactions on your
+  **not** have access to your private keys or seed phrase and cannot initiate transactions on your
   behalf. We send that address, and any Ethereum address you withdraw to, to our screening provider,
   Predicate, to check it against a sanctions policy.
 - **Technical and Device Information.** We and our Third-Party Services may automatically collect
-  technical information when you access the Site, such as IP address (which may be truncated or
-  anonymized where configured), browser type, operating system, device type, language preferences,
+  technical information when you access the Site or any Application, such as IP address (which may
+  be truncated or anonymized where configured), browser type, operating system, device type, device
+  identifiers, app version, crash logs, push notification tokens (if enabled), language preferences,
   referring URLs, internet connection, and diagnostic information. We use this information to
-  maintain security, prevent fraud and abuse, measure performance, and debug issues.
+  maintain security, prevent fraud and abuse, measure performance, and debug issues. If you enable
+  device-level features in an Application (such as biometric authentication like Face ID, Touch ID,
+  or fingerprint unlock, or camera access for QR code scanning), biometric data is processed solely
+  on your device by your operating system and is not collected or stored by Obsidion Labs.
 - **Fees.** With respect to any paid feature (if and once available), we (or our third-party payment
-  processor) collect information necessary to process your transaction, such as your name, billing
-  address, email address, and/or payment card details. Payment card information is collected and
-  processed directly by our third-party payment processor and is not stored on our servers. Today
-  the only fee of this kind is a one-time handle registration fee, paid on-chain out of the deposit
-  that claims the handle, with no subscription and no renewal.
+  processor, including the Apple App Store or Google Play Store, where applicable) collect
+  information necessary to process your transaction, such as your name, billing address, email
+  address, and/or payment card details. Payment card information is collected and processed directly
+  by our third-party payment processor and is not stored on our servers. We retain records of
+  transactions, subscription tier, billing cycle, and payment history to manage your handle, process
+  renewals or cancellations, provide receipts, prevent fraud, and comply with tax and accounting
+  obligations. Today the only fee of this kind is a one-time handle registration fee, paid on-chain
+  out of the deposit that claims the handle, with no subscription and no renewal.
 - **Referral Program Information.** If you participate in our referral programs, we may collect
-  information necessary to attribute and credit referrals, including the identities of the referring
-  and referred handles.
+  information necessary to attribute and credit referrals, including the identifiers of the
+  referring and referred handles.
 - **Usage Data.** We may collect information about your interactions with the Site and the Services,
   such as pages viewed, features used, links clicked, time and duration of visits, and referral
   sources. We use this information to operate, maintain, and improve the Services, including user
-  experience and performance. The wallet sends usage data only if you choose “Share anonymous data”. Sign-up and login steps, and one wallet visit a day, are
-  counted either way, with no identifier. Our analytics service passes usage data on to PostHog. An
-  error report is sent only when you choose to send one, and it may be passed on to Sentry, in the
-  United States.
+  experience and performance. The wallet sends usage data only if you choose “Share anonymous data”.
+  Sign-up and login steps, and one wallet visit a day, are counted either way, with no identifier.
+  Our analytics service passes usage data on to PostHog. An error report is sent only when you
+  choose to send one, and it may be passed on to Sentry, in the United States.
 - **Location Data.** We may derive coarse location information from IP addresses or similar signals
   to enforce geographic restrictions, such as blocking access from jurisdictions where use of the
-  Services is not permitted under our Terms of Use. If you share usage data, we also record the country and region each usage event comes from.
+  Services is not permitted under our Terms of Use. If you share usage data, we also record the
+  country and region each usage event comes from.
 - **On-Chain Data.** We may surface publicly available on-chain information associated with your
   connected Wallet or other electronic wallet, including transaction hashes, amounts, timestamps,
   positions, and funding or fee activity.
 - **Cookies and Similar Technologies.** We and our third-party infrastructure and analytics
-  providers may use cookies, pixels, web beacons, and similar technologies to collect and store the
-  types of information described above. Further information can be found in the “Cookie Policy”
-  Section below.
+  providers may use cookies, pixels, web beacons, Mobile SDKs, and similar technologies to collect
+  and store the types of information described above. Further information can be found in the
+  “Cookie Policy” Section below.
 
 ## III. Use of Personal Information
 
@@ -168,6 +176,10 @@ Policy:
 - we may also share aggregated or de-identified information, which cannot reasonably be used to
   identify you.
 
+Where we share personal information with third parties (including affiliates, analytics providers,
+or third-party SDKs), we require them to provide the same or equal protection of user data as stated
+in this Privacy Policy and as required by Applicable Law and applicable app store guidelines.
+
 ## VI. Cookie Policy
 
 We may use cookies and similar tracking technologies (“Cookies”) to automatically track user
@@ -175,20 +187,20 @@ activity. Cookies help us authenticate requests, remember preferences, enhance p
 security, and understand how the Site is used. Cookies are small pieces of data placed on your
 computer, phone, or other device that you use to access the Services. The zk.money wallet sets no
 cookies. It asks before it shares usage data: choose “No thanks” to decline, or turn off “Share
-anonymous usage data” in Settings at any time. You also have the
-ability to manage Cookies through your personal browser settings. Please be aware that disabling
-certain Cookies may impair Site or Services functionalities.
+anonymous usage data” in Settings at any time. You also have the ability to manage Cookies through
+your personal browser settings. Please be aware that disabling certain Cookies may impair Site or
+Services functionalities.
 
 ## VII. Artificial Intelligence
 
-The Services do not include any chat or prompt feature that uses artificial intelligence (“AI”).
-The feedback and bug report forms in Settings send your message to us by email.
+The Services do not include any chat or prompt feature that uses artificial intelligence (“AI”). The
+feedback and bug report forms in Settings send your message to us by email.
 
 ## VIII. Legal Bases for Processing (For EEA and other Users)
 
 **Specific Provisions for EU-Residents.** This Section VIII applies to you, if you are from the
-European Union. Obsidion Labs adopted the following provisions, to comply with the EU 2016/679
-Directive General Data Protection Regulation (“GDPR”), pursuant to which Obsidion Labs will be
+European Union. Obsidion Labs adopted the following provisions, to comply with the Regulation EU
+2016/679 General Data Protection Regulation (“GDPR”), pursuant to which Obsidion Labs will be
 considered as a “Data Controller” with respect to our use of personal information of resident of the
 European Union.
 
@@ -229,7 +241,7 @@ and all personal information will be secure. Our standard practice is to use ‘
 protection clauses’ which have been approved by the European Commission for such transfers. Obsidion
 Labs shall not charge you for requesting to exercise any of the aforementioned rights.
 
-Please also note that we cannot change, edit or delete information that is stored on a public
+Please also note that we **cannot** change, edit or delete information that is stored on a public
 blockchain.
 
 ## IX. Transfer of Personal Information to Other Countries
@@ -316,7 +328,10 @@ obligations), to object to the use of your personal information or to withdraw c
 have a right to lodge a complaint with the local data protection authority if you believe that we
 have not complied with the applicable data protection laws. You may also contact us to address and
 resolve concerns you may have about our use of your Personal Information. Please contact us at
-[company@obsidion.xyz](mailto:company@obsidion.xyz).
+[company@obsidion.xyz](mailto:company@obsidion.xyz). Where available in an Application, you may also
+request deletion of your account or off-chain data directly within the Application settings or by
+emailing [company@obsidion.xyz](mailto:company@obsidion.xyz); however, please note that information
+recorded on a public blockchain cannot be altered or deleted.
 
 ## XV. Modifications To This Privacy Policy
 
@@ -361,14 +376,15 @@ OF YOUR PERSONAL INFORMATION, EXCEPT TO THE EXTENT SUCH LIABILITY CANNOT BE EXCL
 UNDER APPLICABLE LAW. ANY LIMITATIONS OF LIABILITY SET FORTH IN THE TERMS OF USE ARE INCORPORATED
 HEREIN BY REFERENCE.
 
-**Your Obligations.** You sign in to your account with a passkey, which your device or password manager stores. We may use authentication technologies to register or authenticate you and
-enable you to use the Site. You are responsible for preventing unauthorized access to your Wallet,
-other electronic wallet, account, and personal information by appropriately safeguarding all
-credentials and access methods associated with your use of the Services and the Site, including
-passwords, private keys, seed phrases, recovery codes, and access to your computer, device, and
-browser, and by logging out or disconnecting your wallets when you have finished using the Services
-or the Site. We are not responsible for any lost, stolen, or compromised credentials or access
-methods, or for any unauthorized activity conducted through your account or connected wallet.
+**Your Obligations.** You sign in to your account with a passkey, which your device or password
+manager stores. We may use authentication technologies to register or authenticate you and enable
+you to use the Site. You are responsible for preventing unauthorized access to your Wallet, other
+electronic wallet, account, and personal information by appropriately safeguarding all credentials
+and access methods associated with your use of the Services and the Site, including passwords,
+private keys, seed phrases, recovery codes, and access to your computer, device, and browser, and by
+logging out or disconnecting your wallets when you have finished using the Services or the Site. We
+are not responsible for any lost, stolen, or compromised credentials or access methods, or for any
+unauthorized activity conducted through your account or connected wallet.
 
 ## XVIII. Governing Law
 
