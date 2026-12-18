@@ -40,7 +40,9 @@ interface Props {
 export function PaymentOutcome({ outcome, failure, reports, onRetry, announce }: Props) {
   const { title, subtitle, amount, facts, tile, standing } = outcome
   const report = useReport({ failure, title: sentences(tile.title, tile.body), reports })
-  const status = standing ?? activityCopy.status.failed
+  const pill = standing
+    ? ({ label: standing, icon: "clock", tone: "pending" } as const)
+    : ({ label: activityCopy.status.failed, icon: "x-bold", tone: "failed" } as const)
   const rows: DetailItem[] = [
     standing
       ? [copy.facts.amount, amount]
@@ -54,15 +56,7 @@ export function PaymentOutcome({ outcome, failure, reports, onRetry, announce }:
           spoken: amount,
         },
     ...facts,
-    {
-      label: copy.facts.status,
-      value: standing ? (
-        <StatusPill label={status} icon="clock" tone="pending" />
-      ) : (
-        <StatusPill label={status} icon="x-bold" tone="failed" />
-      ),
-      spoken: status,
-    },
+    { label: copy.facts.status, value: <StatusPill {...pill} />, spoken: pill.label },
   ]
   return (
     <>

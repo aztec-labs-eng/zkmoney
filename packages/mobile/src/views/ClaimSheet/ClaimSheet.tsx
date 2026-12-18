@@ -9,7 +9,7 @@ import { claimStep, type ClaimStep } from "../../logic/links/claimSheet"
 import { claimOutcome } from "../../logic/outcome/outcome"
 import { elapsed } from "../../logic/time/time"
 import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
-import { LinkSheetFrame, type LinkSheetProps } from "../LinkSheetFrame/LinkSheetFrame"
+import { LinkSheetContent, type LinkSheetProps } from "../LinkSheetFrame/LinkSheetFrame"
 import { PaymentOutcome } from "../PaymentOutcome/PaymentOutcome"
 import { ReportAction } from "../ReportAction/ReportAction"
 import { LinkReading, LinkRefused, LinkUnread, signedOutLink } from "../SignedOutLink/SignedOutLink"
@@ -72,44 +72,40 @@ export function ClaimSheet({
     )
   }
 
-  // The claim went and didn't go through: the sheet becomes its outcome, Paper's M6.1. A refusal,
-  // or a network that didn't answer, keeps its Notice.
-  if (step.kind === "failed" && amount && paymentFailed(step.failure, failureCopy)) {
-    const from = view?.senderTag && `@${view.senderTag}`
-    return (
-      <Sheet onClose={onClose}>
+  // One Sheet for every step: iOS can't present another while the one on screen goes.
+  return (
+    <Sheet onClose={onClose}>
+      {step.kind === "failed" && amount && paymentFailed(step.failure, failureCopy) ? (
+        // Paper's M6.1.
         <PaymentOutcome
-          outcome={claimOutcome({ amount, from })}
+          outcome={claimOutcome({ amount, from: view?.senderTag && `@${view.senderTag}` })}
           failure={step.failure}
           reports={engine.reports}
           onRetry={() => void claim()}
-          announce
+          announce={!!mine}
         />
-      </Sheet>
-    )
-  }
-
-  return (
-    <LinkSheetFrame
-      title={amount ? signed(amount, "in") : copy.title}
-      subtitle={view?.senderTag && fill(copy.from, { tag: view.senderTag })}
-      note={view?.memo}
-      onClose={onClose}
-    >
-      <Body
-        step={step}
-        amount={amount}
-        remembered={remembered}
-        now={now}
-        signingIn={signingIn}
-        openInBrowser={link.openInBrowser}
-        reports={engine.reports}
-        onClaim={() => void claim()}
-        onReadAgain={() => void engine.request("readLinkAgain", { id: link.id })}
-        onLogIn={onLogIn}
-        onClose={onClose}
-      />
-    </LinkSheetFrame>
+      ) : (
+        <LinkSheetContent
+          title={amount ? signed(amount, "in") : copy.title}
+          subtitle={view?.senderTag && fill(copy.from, { tag: view.senderTag })}
+          note={view?.memo}
+        >
+          <Body
+            step={step}
+            amount={amount}
+            remembered={remembered}
+            now={now}
+            signingIn={signingIn}
+            openInBrowser={link.openInBrowser}
+            reports={engine.reports}
+            onClaim={() => void claim()}
+            onReadAgain={() => void engine.request("readLinkAgain", { id: link.id })}
+            onLogIn={onLogIn}
+            onClose={onClose}
+          />
+        </LinkSheetContent>
+      )}
+    </Sheet>
   )
 }
 

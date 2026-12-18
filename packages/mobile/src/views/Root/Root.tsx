@@ -718,6 +718,7 @@ export function Root({
   /** Try again on a failed payment's outcome: its pay sheet, or its move sheet, filled in again. */
   const retry = (again: Retry) =>
     again.kind === "move" ? openMove(again.direction, again.amount, again.vault) : pay(again)
+  const sendRetry = sendOutcome?.retry
   /** iOS or Android ended the app's background time while the payment ran. */
   const paused = !!state?.busy?.interrupted
   // The sheet follows its item as the page updates it.
@@ -846,7 +847,7 @@ export function Root({
         outcome={sendOutcome.outcome}
         failure={sendOutcome.failure}
         reports={engine.reports}
-        onRetry={sendOutcome.retry && (() => sendOutcome.retry && retry(sendOutcome.retry))}
+        onRetry={sendRetry && (() => retry(sendRetry))}
         onClose={() => closeSheet(pageSheet)}
       />
     ) : opened ? (

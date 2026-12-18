@@ -319,21 +319,22 @@ export function PaySheet({
   )
   const standing =
     link && linkStanding({ payment: ours, last, failure, linked: outcome?.kind === "link" })
-  /**
-   * It went and didn't go through, its money still in the Wallet: the sheet becomes its outcome,
-   * Paper's M1.2 and M3.1. A refusal, or a network that didn't answer, says so over the form.
-   */
+  // Paper's M1.2 and M3.1. Once Wallet carries a send, its notice says how it ends.
   const unsent = standing
-    ? standing.kind === "unsent" && standing
-    : !!failure && paymentFailed(failure, failureCopy) && { failure }
-  const failed =
-    sent && unsent ? confirmedOutcome(sent, payee, unsent.failure, Date.now()) : undefined
+    ? standing.kind === "unsent"
+      ? standing
+      : undefined
+    : failure && !went?.carried && paymentFailed(failure, failureCopy)
+    ? { failure }
+    : undefined
+  const failed = sent && unsent && confirmedOutcome(sent, payee, unsent.failure, Date.now())
   useHaptic(failed && `failed:${askedAt}`, failed && "failure")
 
   // Try again: the form again, with its amount and note, which sends nothing until a confirm.
   const retry = () => {
     setLast(undefined)
     sends.clear()
+    draftSend(engine, to, { amount, note }, account.balance)
   }
   // The page takes no payment until the last one has landed, so the store asks for this one then.
   const onConfirm = () => {
@@ -352,12 +353,12 @@ export function PaySheet({
     if (sends.cancel()) onClose()
   }
 
-  if (failed && unsent) {
+  if (failed) {
     return (
       <Sheet onClose={onClose}>
         <PaymentOutcome
           outcome={failed}
-          failure={unsent.failure}
+          failure={unsent?.failure}
           reports={engine.reports}
           onRetry={retry}
           announce

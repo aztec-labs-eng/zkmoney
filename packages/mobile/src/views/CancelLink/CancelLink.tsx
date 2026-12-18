@@ -81,7 +81,7 @@ interface Props {
 export function CancelLink({ run, item, reports, onKeep, onClose }: Props) {
   const { step } = run
   const amount = figure(item)
-  if (step.kind === "failed" && unsent(step.failure))
+  if (step.kind === "failed" && cancelFailed(step.failure))
     return (
       <PaymentOutcome
         outcome={cancelOutcome(item, Date.now())}
@@ -117,12 +117,8 @@ const cancelFailureCopy = {
   byCode: { ...failureCopy.byCode, ...copy.failed.byCode },
 }
 
-/**
- * The cancel went and didn't go through, so the paylink still stands: the sheet becomes its
- * outcome, Paper's M7.1. A link that was claimed or closed, a refusal, and a network that didn't
- * answer keep their Notice.
- */
-const unsent = (failure: EngineFailure) =>
+/** Paper's M7.1: the paylink still stands. Already claimed and Too late to cancel keep their Notice. */
+const cancelFailed = (failure: EngineFailure) =>
   !failure.linkCancel && paymentFailed(failure, cancelFailureCopy)
 
 /**
@@ -145,7 +141,7 @@ function spoken(step: CancelStep, amount: string): string | undefined {
   if (step.kind === "cancelled")
     return sentences(copy.cancelled.title, fill(copy.cancelled.body, { amount }))
   // The outcome's tile says its own.
-  if (step.kind === "failed" && !unsent(step.failure)) {
+  if (step.kind === "failed" && !cancelFailed(step.failure)) {
     const { title, body } = failedWords(step.failure)
     return sentences(title, body)
   }

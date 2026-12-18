@@ -50,6 +50,15 @@ const inCents = (shown: string) => {
   return dollars ? shownAmount(dollars) : shown
 }
 
+/**
+ * An item's figure signed for the balance, in cents as its tile names it. A figure that isn't whole
+ * dollars, such as `<$0.01`, keeps the row's own sign.
+ */
+const signedCents = (item: ActivityItem) => {
+  const amount = inCents(figure(item))
+  return amount === figure(item) ? signedFigure(item) : signed(amount, item.direction)
+}
+
 /** Why a failed payment's money never left: zk.money closed before it went out, or it failed. */
 const unsentBy = (failure: EngineFailure | undefined): Unsent =>
   failure?.code === "tx.interrupted" ? "closed" : "failed"
@@ -115,8 +124,7 @@ export function itemOutcome(
 ): Outcome | undefined {
   const amount = inCents(figure(item))
   const when = rowTime(item.ts, now)
-  // A figure that isn't whole dollars, such as `<$0.01`, keeps the row's own sign.
-  const struck = amount === figure(item) ? signedFigure(item) : signed(amount, item.direction)
+  const struck = signedCents(item)
   switch (item.kind) {
     case "transfer":
       return item.unsent
@@ -195,7 +203,7 @@ export const claimOutcome = (claim: { amount: string; from?: string | undefined 
   icon: "link",
   title: copy.claim.title,
   ...(claim.from && { subtitle: fill(copy.claim.subtitle, { tag: claim.from }) }),
-  amount: signed(claim.amount, "in"),
+  amount: signed(inCents(claim.amount), "in"),
   facts: claim.from ? [[copy.facts.from, claim.from]] : [],
   tile: { title: copy.claim.tile, body: copy.claim.failed },
 })
@@ -211,7 +219,7 @@ export const cancelOutcome = (link: ActivityItem, now: number): Outcome => ({
   icon: "link",
   title: copy.cancel.title,
   subtitle: fill(copy.cancel.subtitle, { when: inLine(link.ts, now) }),
-  amount: signedFigure(link),
+  amount: signedCents(link),
   standing: copy.cancel.standing,
   facts: [],
   tile: {

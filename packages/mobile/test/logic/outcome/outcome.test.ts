@@ -234,8 +234,8 @@ test("a failed claim's outcome says the money is still in the paylink, from whom
       body: "The money is still in the paylink. Try again in a moment.",
     },
   })
-  const unnamed = claimOutcome({ amount: "$40.00" })
-  assert.deepEqual([unnamed.subtitle, unnamed.facts], [undefined, []])
+  const unnamed = claimOutcome({ amount: "$1234.5" })
+  assert.deepEqual([unnamed.subtitle, unnamed.facts, unnamed.amount], [undefined, [], "+$1,234.50"])
 })
 
 test("a failed cancel's outcome shows the paylink still standing, and what it still holds", () => {
@@ -243,7 +243,7 @@ test("a failed cancel's outcome shows the paylink still standing, and what it st
   assert.deepEqual(cancelOutcome(made, NOW), {
     icon: "link",
     title: "Paylink not cancelled",
-    subtitle: `Created ${WHEN.charAt(0).toLowerCase()}${WHEN.slice(1)}`,
+    subtitle: `Created ${WHEN.toLowerCase()}`,
     amount: "-$40.00",
     standing: "Not claimed",
     facts: [],
@@ -252,4 +252,9 @@ test("a failed cancel's outcome shows the paylink still standing, and what it st
       body: "The paylink still holds $40.00, and anyone with the link can claim it.",
     },
   })
+  const large = cancelOutcome({ ...made, amount: "-$1234.5" } as ActivityItem, NOW)
+  assert.deepEqual(
+    [large.amount, large.tile.body],
+    ["-$1,234.50", "The paylink still holds $1,234.50, and anyone with the link can claim it."],
+  )
 })
