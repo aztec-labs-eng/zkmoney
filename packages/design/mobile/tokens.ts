@@ -153,7 +153,7 @@ export const opacity = {
   /** A figure under a GlyphShimmer, where its light is not: the web's `--glyph-shimmer-base`. */
   shimmerBase: 0.55,
   /** The page's color over the page while the search dock's menu or search is open. */
-  dockScrim: 0.85,
+  dockScrim: 0.7,
   /** A disc of white on the action fill, such as the open tab's in the search dock's menu. */
   onBrandDisc: 0.2,
 } as const

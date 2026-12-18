@@ -58,6 +58,7 @@ export {
   SearchDock,
   type SearchDockMenu,
   type SearchDockProps,
+  type SearchDockScroll,
   type SearchDockTab,
 } from "./SearchDock"
 export { SearchField, type SearchFieldProps } from "./SearchField"
