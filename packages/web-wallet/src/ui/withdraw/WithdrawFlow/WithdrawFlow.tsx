@@ -149,7 +149,7 @@ import type { WithdrawInputs } from "@obsidion/wallet-features/flows/withdraw/wi
 import { RecipientCoinBalance } from "../RecipientCoinBalance/RecipientCoinBalance"
 import { SpeedCards } from "./SpeedCards/SpeedCards"
 import { InvestEthSteps } from "./InvestEthSteps/InvestEthSteps"
-import { useInvest } from "@obsidion/wallet-features/flows/invest/useInvest"
+import { useInvestLines } from "@obsidion/wallet-features/flows/withdraw/useInvestLines"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
 import {
   selectEthSources,
@@ -157,7 +157,7 @@ import {
   withdrawSourceDestination,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawSource"
 import { assetFigure } from "@obsidion/wallet-features/format"
-import { useInvestWithdraw } from "../../invest/useInvestWithdraw"
+import { useInvestWithdraw } from "../useInvestWithdraw"
 import type { TransferAsset } from "../../parts/TransferWidget/TransferWidget"
 import copy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
 import brandCopy from "../../parts/brand/brand.copy"
@@ -375,10 +375,10 @@ export function WithdrawFlow({
   const etherfiRead = etherfiCheck.kind
   const privacy = facts && ratePrivacy(facts, etherfiContact)
   const etherfiCash = !s.donation && (etherfiContact || isEtherfiCash(etherfiRead))
-  const invest = useInvest(session)
+  const investLines = useInvestLines(session)
   const payee = { donation: !!s.donation, etherfiCash }
-  const ethSources = selectEthSources(invest.lines, payee)
-  const source = selectWithdrawSource(invest.lines, picked, payee)
+  const ethSources = selectEthSources(investLines, payee)
+  const source = selectWithdrawSource(investLines, picked, payee)
   const investLine = source.kind === "invest" ? source.line : undefined
   const locked = withdrawSourceDestination(source, l1ChainId)
   const ethWithdrawal = useInvestWithdraw({

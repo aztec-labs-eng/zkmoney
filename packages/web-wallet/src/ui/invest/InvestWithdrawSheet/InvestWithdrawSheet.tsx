@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { bestEffort, type InvestLineFigures } from "@obsidion/front-core"
 import { FactBox, Icon, PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
-import copy from "@obsidion/wallet-features/invest/InvestWithdrawSheet/InvestWithdrawSheet.copy"
+import copy from "@obsidion/wallet-features/withdraw/investWithdraw.copy"
 import { useAnalytics } from "../../../lib/analytics"
 import { fmt } from "../../../lib/fmt"
 import { SponsoredActionNotice } from "../../allowance/SponsoredActionNotice"
@@ -12,7 +12,7 @@ import { Modal } from "../../parts/Modal"
 import { SheetHeader } from "../../parts/SheetHeader/SheetHeader"
 import { useOpened } from "../../parts/useScreenFlow"
 import { Warning } from "../../parts/Warning"
-import { useInvestWithdraw } from "../useInvestWithdraw"
+import { useInvestWithdraw } from "../../withdraw/useInvestWithdraw"
 import { SpeedRow } from "../../withdraw/speedChoice"
 
 const PHASE_DEPTH = { form: 0, review: 1, working: 2 } as const

@@ -29,7 +29,7 @@ import {
 import { formatUnits, type Address, type Hex } from "viem"
 import { fmt } from "../../fmt"
 import { assetFigure } from "../../format"
-import copy from "../../invest/InvestWithdrawSheet/InvestWithdrawSheet.copy"
+import copy from "../../withdraw/investWithdraw.copy"
 import { flowCancelled } from "../../operations/flowCancelled"
 import { runOperation } from "../../operations/operations"
 import { l2TokenService } from "../../token/l2TokenService"
@@ -41,7 +41,7 @@ import {
   withdrawalOptions,
   type RescanToken,
   type WithdrawSession,
-} from "../withdraw/withdrawGateway"
+} from "./withdrawGateway"
 import {
   investWithdrawTransition,
   type InvestWithdrawEvent,

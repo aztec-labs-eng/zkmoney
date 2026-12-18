@@ -2,7 +2,7 @@ import { parseUnits } from "viem"
 import type { ArrivalGrid, AssetPrice, FeedItem } from "@obsidion/front-core/headless"
 import { assetFigure } from "../../format"
 import { arrivalAhead, depositUnits, rescale } from "./investAsset"
-import { unitsUsd } from "./investView"
+import { unitsUsd } from "../../format"
 
 /** The fewest and most decimals an activity amount shows. */
 const PLACES = { min: 2, max: 4 }

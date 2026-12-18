@@ -4,28 +4,27 @@ import type { InvestLineFigures } from "@obsidion/front-core"
 import { useLookup, useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { actionFailed } from "@obsidion/wallet-features/failureCode"
-import { unitsUsd } from "@obsidion/wallet-features/flows/invest/investView"
 import {
   investWithdrawFee,
   investWithdrawMax,
   selectInvestFasterCovers,
   selectInvestWithdrawProblem,
   selectInvestWithdrawRequest,
-} from "@obsidion/wallet-features/flows/invest/investWithdraw"
+} from "@obsidion/wallet-features/flows/withdraw/investWithdraw"
 import {
   useSpeedChoice,
   useSpeedOutcome,
 } from "@obsidion/wallet-features/flows/withdraw/useSpeedChoice"
-import { openInvestWithdrawFlow } from "@obsidion/wallet-features/flows/invest/investWithdrawFlow"
+import { openInvestWithdrawFlow } from "@obsidion/wallet-features/flows/withdraw/investWithdrawFlow"
 import {
   useCurrentOperation,
   useUserFlowActive,
 } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
-import { assetFigure } from "@obsidion/wallet-features/format"
+import { assetFigure, unitsUsd } from "@obsidion/wallet-features/format"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
-import { tipsOf } from "@obsidion/wallet-features/savings/moveFee"
-import copy from "@obsidion/wallet-features/invest/InvestWithdrawSheet/InvestWithdrawSheet.copy"
+import { tipsOf } from "@obsidion/wallet-features/fees/refusedTips"
+import copy from "@obsidion/wallet-features/withdraw/investWithdraw.copy"
 import quoteCopy from "@obsidion/wallet-features/withdraw/withdrawQuote.copy"
 import { useAnalytics } from "../../lib/analytics"
 import { fmt } from "../../lib/fmt"
@@ -35,7 +34,7 @@ import { amountError } from "../parts/format"
 import { useProvingOutcome } from "../parts/hooks"
 import { useScreenedAddress } from "../parts/screening"
 import { useScreenFlow } from "../parts/useScreenFlow"
-import { FASTER_BLOCKED_COPY } from "../withdraw/speedChoice"
+import { FASTER_BLOCKED_COPY } from "./speedChoice"
 
 const QUOTE_DEBOUNCE_MS = 400
 const SCREEN_DEBOUNCE_MS = 300

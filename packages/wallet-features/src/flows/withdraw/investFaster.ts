@@ -5,7 +5,7 @@ import {
   type FasterOffer,
 } from "@obsidion/front-core/headless"
 import { ethUsdFeedOf } from "@obsidion/sdk"
-import { leavesAsEth } from "../withdraw/withdrawSource"
+import { leavesAsEth } from "./withdrawSource"
 
 /**
  * Wrapped ether's bridge for a tipped burn: the prover subsidy its own tuple names, and its tip

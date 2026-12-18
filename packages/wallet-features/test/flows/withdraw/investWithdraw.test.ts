@@ -8,7 +8,7 @@ import {
   selectInvestWithdrawRequest,
   type InvestWithdrawQuote,
   type InvestWithdrawState,
-} from "../../../src/flows/invest/investWithdraw"
+} from "../../../src/flows/withdraw/investWithdraw"
 
 const E18 = 10n ** 18n
 const CAP = 3n * E18

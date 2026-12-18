@@ -26,14 +26,14 @@ import {
 import type {
   InvestWithdrawQuote,
   InvestWithdrawRequest,
-} from "@obsidion/wallet-features/flows/invest/investWithdraw"
+} from "@obsidion/wallet-features/flows/withdraw/investWithdraw"
 import {
   investWithdrawQuotes,
   openInvestWithdrawFlow,
   submitInvestWithdrawal,
   type InvestWithdrawSession,
-} from "@obsidion/wallet-features/flows/invest/investWithdrawFlow"
-import { tipsOf } from "@obsidion/wallet-features/savings/moveFee"
+} from "@obsidion/wallet-features/flows/withdraw/investWithdrawFlow"
+import { tipsOf } from "@obsidion/wallet-features/fees/refusedTips"
 import {
   getAddress,
   parseEther,
