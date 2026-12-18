@@ -29,7 +29,7 @@ const LOOK: AppearanceChoice = { theme: "light" }
 
 /** The page's state with nobody signed in. */
 const SIGNED_OUT: WalletState = {
-  protocol: 52,
+  protocol: 51,
   build: "test",
   network: "staging",
   wallet: "ready",
