@@ -26,6 +26,7 @@ import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView
 import { isSavedPayerTag, taggedPayerName } from "@obsidion/wallet-features/splits/splitPayer"
 import splitCopy from "@obsidion/wallet-features/splits/SplitScreen/SplitScreen.copy"
 import copy from "@obsidion/wallet-features/splits/RequestLinkScreen/RequestLinkScreen.copy"
+import coinLogo from "../../../assets/receive/coin.webp"
 import { fmt } from "../../../lib/fmt"
 import { useContactDirectory } from "../../../session/contacts"
 import { useSession } from "../../../session/session"
@@ -34,7 +35,6 @@ import { rowTimestamp, shortL1Addr } from "../../parts/format"
 import { useBack, useLinkSharing } from "../../parts/hooks"
 import { StyledQr } from "../../parts/StyledQr"
 import { useScreenFlow } from "../../parts/useScreenFlow"
-import { CODE_LOGO } from "../../receive/ReceiveCodeFace"
 import { CancelRequestLinkModal } from "../../requests/CancelRequestLinkModal"
 import { useRequestLinkUrl } from "../../requests/useRequestLinkUrl"
 import { ConfirmShareModal } from "../ConfirmShareModal/ConfirmShareModal"
@@ -211,7 +211,7 @@ function RequestLinkPage({ request, back }: { request: PaymentRequest; back: () 
               <QrShareCard
                 code={
                   link.url && (
-                    <StyledQr value={link.url} icon={CODE_LOGO} label={copy.scanToPay} size={144} />
+                    <StyledQr value={link.url} icon={coinLogo} label={copy.scanToPay} size={144} />
                   )
                 }
                 title={copy.scanToPay}
@@ -270,7 +270,7 @@ function RequestLinkPage({ request, back }: { request: PaymentRequest; back: () 
             <div className="ww-receive__card">
               <span className="ww-receive__eyebrow">{copy.scanToPay}</span>
               <span className="ww-receive__qr">
-                <StyledQr value={link.url} icon={CODE_LOGO} label={copy.scanToPay} size={236} />
+                <StyledQr value={link.url} icon={coinLogo} label={copy.scanToPay} size={236} />
               </span>
             </div>
           </div>,

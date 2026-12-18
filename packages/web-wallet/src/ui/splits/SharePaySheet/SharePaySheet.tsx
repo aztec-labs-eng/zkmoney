@@ -87,12 +87,12 @@ export function SharePaySheet(
         {...(props.onAddMoney && { onAddMoney: props.onAddMoney })}
       />
     ) : null
-  const { share, link, claim, payDetails } = props.linkShare
+  const { share, link, claim, longLink, payDetails } = props.linkShare
   return (
     <ShareSheet
       share={share}
       link={link}
-      {...(claim && { claim })}
+      {...(claim && !longLink && { claim })}
       {...(payDetails && { payDetails })}
       fulfilled={!!claim || linkSharePaid(tagged, [sending, paying], id)}
       savesRequester={linkShareSavesRequester(contacts, share.contactTag, link.requesterPin)}
