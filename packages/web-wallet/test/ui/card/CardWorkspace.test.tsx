@@ -1,8 +1,10 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { CardWorkspace, type CardWorkspaceProps } from "../../../src/ui/card/CardWorkspace/CardWorkspace"
-import { cardCopy } from "@obsidion/wallet-features/card/card.copy"
+import {
+  CardWorkspace,
+  type CardWorkspaceProps,
+} from "../../../src/ui/card/CardWorkspace/CardWorkspace"
 const props: CardWorkspaceProps = {
   state: { panel: "overview", phase: "idle" },
   fresh: false,
@@ -26,27 +28,58 @@ afterEach(() => {
 })
 const show = (overrides: Partial<CardWorkspaceProps>) =>
   act(() => root.render(<CardWorkspace {...props} {...overrides} />))
+
 describe("card workspace", () => {
   it.each(["unknown", "pending", "completed", "refused"] as const)(
-    "renders %s without inventing a finalized balance",
+    "renders %s without inventing a balance",
     (phase) => {
       show({ state: { panel: "overview", phase, operation: "op-1" } })
       expect(host.querySelector('[role="status"]')).not.toBeNull()
-      expect(host.textContent).toContain(cardCopy.balance)
-      expect(host.querySelector("strong")?.textContent).toBe("Unavailable")
+      expect(host.querySelector("strong")?.textContent).not.toMatch(/[0-9]/)
     },
   )
-  it("keeps application submission gated until identity support and agreement acceptance", () => {
-    show({ state: { panel: "application", phase: "idle" } })
-    act(() => host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click())
+  it.each([
+    "application",
+    "fund",
+    "withdraw",
+    "independent",
+    "dispute",
+    "recovery",
+    "migration",
+  ] as const)("marks %s unavailable and exposes no active submission", (panel) => {
+    show({ state: { panel, phase: "idle" } })
+    expect(host.querySelector('[role="status"]')).not.toBeNull()
+    expect(host.querySelector("section button:disabled")).not.toBeNull()
     expect(
-      [...host.querySelectorAll("button")].find(
-        (b) => b.textContent === "Verify identity and apply",
-      )?.disabled,
-    ).toBe(true)
+      host.querySelector("section input:not(:disabled),section select:not(:disabled)"),
+    ).toBeNull()
+    expect(host.querySelector('input[type="checkbox"]')).toBeNull()
+    expect(props.submit).not.toHaveBeenCalled()
   })
-  it("offers the independent route with 35 days and no support approval", () => {
-    show({ state: { panel: "independent", phase: "idle" } })
-    expect(host.textContent).toContain(cardCopy.independentDetail)
+  it("keeps locally enforced, last confirmed, and requested caps separate", () => {
+    show({
+      state: { panel: "controls", phase: "idle" },
+      snapshot: {
+        holderStatus: "active",
+        cards: [],
+        vaults: [],
+        capsEffective: { perTransaction: "100", perDay: "200" },
+        capsConfirmed: { revision: "1", perTransaction: "300", perDay: "400" },
+        caps: { revision: "2", perTransaction: "500", perDay: "600", processorStatus: "pending" },
+      },
+    })
+    const amounts = (kind: string) =>
+      [...host.querySelectorAll(`[data-testid="card-caps-${kind}"] dd`)].map((entry) =>
+        parseFloat(entry.textContent ?? ""),
+      )
+    expect(amounts("effective")).toEqual([1, 2])
+    expect(amounts("confirmed")).toEqual([3, 4])
+    expect(amounts("requested")).toEqual([5, 6])
+  })
+  it("shows a typed command failure", () => {
+    show({ state: { panel: "controls", phase: "refused", failure: { code: "account.locked" } } })
+    expect(host.querySelector('[role="alert"]')?.getAttribute("data-error-code")).toBe(
+      "account.locked",
+    )
   })
 })

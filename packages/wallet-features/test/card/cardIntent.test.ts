@@ -3,6 +3,8 @@ import { cardControlIntent, parseCardAmount } from "../../src/card/cardIntent"
 import type { CardSnapshot } from "../../src/card/cardView"
 const snapshot: CardSnapshot = {
   holderStatus: "active",
+  capsEffective: { perTransaction: "1000", perDay: "2000" },
+  capsConfirmed: null,
   caps: { revision: "7", perTransaction: "1000", perDay: "2000", processorStatus: "pending" },
   cards: [
     {

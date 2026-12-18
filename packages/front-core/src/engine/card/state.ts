@@ -10,6 +10,8 @@ export const cardStateSchema = z.object({
       processorStatus: z.string(),
     })
     .nullable(),
+  capsEffective: z.object({ perTransaction: amount, perDay: amount }).nullable(),
+  capsConfirmed: z.object({ revision: amount, perTransaction: amount, perDay: amount }).nullable(),
   cards: z.array(
     z.object({
       id: z.string(),

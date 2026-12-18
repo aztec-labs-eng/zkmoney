@@ -13,7 +13,10 @@ import type { AccountPasskey } from "@obsidion/front-core/headless"
 
 /** Fresh devices discover authority through a retained passkey before they select an auth profile. */
 export async function connectCard(
-  gateway: ReturnType<typeof createCardGateway>,
+  gateway: Pick<
+    ReturnType<typeof createCardGateway>,
+    "challenge" | "authority" | "recoverSalt" | "session"
+  >,
   input: { program: string; account: string; masterSecret: Fr; passkey: AccountPasskey },
   signal?: AbortSignal,
 ): Promise<{ session: CardSession; signer: ReturnType<typeof deriveCardAuth> }> {

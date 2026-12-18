@@ -8,6 +8,8 @@ export interface CardCommand {
   id: string
   method: "POST" | "PUT"
   path: string
+  /** Missing only on legacy records, which cannot prove nonacceptance. */
+  authVersion?: string
   intent: CardSignedIntent
   state: "prepared" | "unknown" | "pending" | "completed" | "refused"
   operation?: string
@@ -28,6 +30,7 @@ export function cardCommandTransition(
       current &&
       (current.method !== event.command.method ||
         current.path !== event.command.path ||
+        current.authVersion !== event.command.authVersion ||
         JSON.stringify(current.intent) !== JSON.stringify(event.command.intent))
     ) {
       throw new WalletError("card.intentConflict")

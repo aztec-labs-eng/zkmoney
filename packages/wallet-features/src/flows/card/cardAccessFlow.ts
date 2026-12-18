@@ -1,5 +1,7 @@
 import {
   WalletError,
+  toFailure,
+  type Failure,
   cardBase64,
   createCardCommands,
   createCardGateway,
@@ -20,7 +22,9 @@ import { openCardFlow, type CardFlowDeps } from "./cardFlow"
 
 /** The connection's authority is recovered through the same verified identity query as account settings. */
 export function openCardAccessFlow(
-  session: Session,
+  session: Pick<Session, "identity" | "accountKeys" | "db"> & {
+    page: Pick<Session["page"], "now">
+  },
   config: CardGatewayConfig | undefined,
   fetcher: typeof fetch,
   ports: {
@@ -29,6 +33,7 @@ export function openCardAccessFlow(
     query: QueryFactory
   },
 ) {
+  const failure = memoryStore<Failure | undefined>(undefined)
   const connection = memoryStore<"idle" | "connecting" | "ready" | "failed">("idle")
   let signal: AbortSignal | undefined
   let release: (() => void) | undefined
@@ -37,6 +42,7 @@ export function openCardAccessFlow(
   const form = openCardFlow(() => deps)
   return {
     connection: connection.readonly,
+    failure: failure.readonly,
     state: form.state,
     get snapshot() {
       return queries?.state
@@ -47,26 +53,50 @@ export function openCardAccessFlow(
     start(ended: AbortSignal) {
       signal = ended
       form.start(ended)
-      ended.addEventListener("abort", () => release?.(), { once: true })
+      ended.addEventListener(
+        "abort",
+        () => {
+          release?.()
+          release = undefined
+          deps = undefined
+          queries = undefined
+        },
+        { once: true },
+      )
     },
     open: form.open,
     submit: form.submit,
     async control(action: "lock" | "caps", fields: Record<string, string>, decimals: number) {
       const loaded = queries?.state.get()
-      if (loaded?.status !== "ready" || loaded.error) return
+      if (loaded?.status !== "ready" || loaded.error) {
+        failure.set({ code: "card.requestFailed" })
+        return
+      }
       const intent = cardControlIntent(action, fields, loaded.value, decimals, fields.cardId)
-      if (!intent) throw new WalletError("invariant", "invalid_card_control_input")
+      if (!intent) {
+        failure.set({ code: "card.requestFailed" })
+        return
+      }
+      failure.set(undefined)
       await form.submit(intent.method, intent.path, intent.payload)
     },
     check: form.check,
     async connect() {
       if (
         !config ||
+        signal?.aborted ||
         connection.get() === "connecting" ||
         (connection.get() === "ready" && !queries?.state.get().error)
       )
         return
+      // This flow owns one screen's resources. Returning to Card requires a fresh ceremony.
+      release?.()
+      release = undefined
+      deps = undefined
+      queries = undefined
+      failure.set(undefined)
       connection.set("connecting")
+      let candidate: (() => void) | undefined
       try {
         const address = session.identity.get().value?.address
         if (!address) throw new WalletError("account.locked")
@@ -92,14 +122,13 @@ export function openCardAccessFlow(
           connected.signer.destroy()
           return
         }
-        release?.()
         const cardSession = createCardSession(gateway, {
           initial: connected.session,
           signer: connected.signer,
           account: cardBase64(hexToBytes(identity.owner)),
           program: config.program,
         })
-        release = () => {
+        candidate = () => {
           cardSession.close()
           connected.signer.destroy()
         }
@@ -110,11 +139,23 @@ export function openCardAccessFlow(
           commands: createCardCommands(session.db),
           now: session.page.now,
           requestRef: ports.requestRef,
+          refresh: () => queries?.state.refresh(),
         }
         await form.resume()
+        if (signal?.aborted) {
+          candidate()
+          deps = undefined
+          return
+        }
         queries = createCardQueries(ports.query, gateway, cardSession)
+        release = candidate
+        candidate = undefined
         connection.set("ready")
-      } catch {
+      } catch (error) {
+        candidate?.()
+        deps = undefined
+        if (signal?.aborted) return
+        failure.set(toFailure(error, "card.requestFailed"))
         connection.set("failed")
       }
     },

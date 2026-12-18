@@ -1,3 +1,5 @@
+import type { Failure } from "@obsidion/front-core/headless"
+
 export type CardPanel =
   | "overview"
   | "application"
@@ -13,13 +15,19 @@ export type CardFlowState = {
   phase: "idle" | "submitting" | "pending" | "unknown" | "completed" | "refused"
   requestRef?: string
   operation?: string
+  failure?: Failure
 }
 export type CardFlowEvent =
   | { type: "open"; panel: CardPanel }
   | { type: "submit"; requestRef: string }
   | { type: "restore"; requestRef: string; operation?: string }
   | { type: "accepted"; requestRef: string; operation: string }
-  | { type: "outcome"; requestRef: string; phase: "unknown" | "completed" | "refused" }
+  | {
+      type: "outcome"
+      requestRef: string
+      phase: "unknown" | "completed" | "refused"
+      failure?: Failure
+    }
 
 /** Request identity guards every async result. Navigation preserves unresolved work. */
 export function cardFlowTransition(current: CardFlowState, event: CardFlowEvent): CardFlowState {
@@ -47,6 +55,7 @@ export function cardFlowTransition(current: CardFlowState, event: CardFlowEvent)
     current.phase === "refused"
   )
     return current
-  if (event.type === "accepted") return { ...current, phase: "pending", operation: event.operation }
-  return { ...current, phase: event.phase }
+  if (event.type === "accepted")
+    return { ...current, phase: "pending", operation: event.operation, failure: undefined }
+  return { ...current, phase: event.phase, failure: event.failure }
 }

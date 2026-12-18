@@ -7,6 +7,7 @@ import {
 import {
   loadRecords,
   cardOperationStatusSchema,
+  toFailure,
   WalletError,
   type Service,
   memoryStore,
@@ -24,8 +25,16 @@ export interface CardFlowDeps {
   commands: ReturnType<typeof createCardCommands>
   now(): number
   requestRef(): string
+  refresh(): void
 }
-/** Each mutation saves its exact intent before HTTP. Pending never means final funds. */
+const outcome = (status: string) =>
+  ["confirmed", "complete"].includes(status)
+    ? ("completed" as const)
+    : ["rejected", "cancelled"].includes(status)
+    ? ("refused" as const)
+    : undefined
+
+/** Exact request receipts resolve uncertainty. A newer control revision never identifies this request. */
 export function openCardFlow(input?: CardFlowDeps | (() => CardFlowDeps | undefined)) {
   const state = memoryStore<CardFlowState>({ panel: "overview", phase: "idle" })
   const dispatch = (event: CardFlowEvent) => state.set(cardFlowTransition(state.get(), event))
@@ -42,46 +51,77 @@ export function openCardFlow(input?: CardFlowDeps | (() => CardFlowDeps | undefi
     async resume() {
       const deps = dependencies()
       if (!deps) return
-      const records = await loadRecords(deps.commands.view)
-      const unresolved = records.find(
-        (command) => !["completed", "refused"].includes(command.state),
-      )
-      if (unresolved)
-        dispatch({ type: "restore", requestRef: unresolved.id, operation: unresolved.operation })
+      try {
+        const records = await loadRecords(deps.commands.view)
+        const unresolved = records.find(
+          (command) => !["completed", "refused"].includes(command.state),
+        )
+        if (unresolved)
+          dispatch({ type: "restore", requestRef: unresolved.id, operation: unresolved.operation })
+      } catch (error) {
+        throw new WalletError("card.storageUnavailable", undefined, { cause: error })
+      }
     },
     async submit(method: "POST" | "PUT", path: string, payload: unknown) {
       const deps = dependencies()
-      if (!deps) return
-      const session = await deps.session.ready(signal)
+      if (!deps || state.get().phase !== "idle") return
       const requestRef = deps.requestRef()
-      const before = state.get()
       dispatch({ type: "submit", requestRef })
-      if (state.get() === before) return
-      const expires = String(Math.floor(deps.now() / 1000) + 180)
-      const intent = deps.gateway.signIntent(
-        method,
-        path,
-        session,
-        deps.signer,
-        requestRef,
-        payload,
-        expires,
-      )
-      const command: CardCommand = { id: requestRef, method, path, intent, state: "prepared" }
+      let prepared = false
       try {
-        await deps.commands.apply(requestRef, { type: "prepare", command })
-      } catch {
-        dispatch({ type: "outcome", requestRef, phase: "refused" })
-        return
-      }
-      try {
+        const session = await deps.session.ready(signal)
+        const intent = deps.gateway.signIntent(
+          method,
+          path,
+          session,
+          deps.signer,
+          requestRef,
+          payload,
+          String(Math.floor(deps.now() / 1000) + 180),
+        )
+        const command: CardCommand = {
+          id: requestRef,
+          method,
+          path,
+          authVersion: session.authVersion,
+          intent,
+          state: "prepared",
+        }
+        try {
+          await deps.commands.apply(requestRef, { type: "prepare", command })
+        } catch (error) {
+          if (
+            error instanceof WalletError &&
+            ["card.intentConflict", "card.storageUnavailable"].includes(error.code)
+          )
+            throw error
+          throw new WalletError("card.storageUnavailable", undefined, { cause: error })
+        }
+        prepared = true
         const result = await deps.gateway.submit(method, path, session, intent, signal)
         await deps.commands.apply(requestRef, { type: "accepted", operation: result.operation })
         dispatch({ type: "accepted", requestRef, operation: result.operation })
+        deps.refresh()
       } catch (error) {
-        const refused = error instanceof WalletError && error.code === "card.requestRefused"
-        await deps.commands.apply(requestRef, { type: refused ? "notAccepted" : "unknown" })
-        dispatch({ type: "outcome", requestRef, phase: refused ? "refused" : "unknown" })
+        if (prepared) {
+          try {
+            await deps.commands.apply(requestRef, { type: "unknown" })
+          } catch (storageError) {
+            dispatch({
+              type: "outcome",
+              requestRef,
+              phase: "unknown",
+              failure: toFailure(storageError, "card.storageUnavailable"),
+            })
+            return
+          }
+        }
+        dispatch({
+          type: "outcome",
+          requestRef,
+          phase: prepared ? "unknown" : "refused",
+          failure: toFailure(error, "card.requestFailed"),
+        })
       }
     },
     async check() {
@@ -90,43 +130,55 @@ export function openCardFlow(input?: CardFlowDeps | (() => CardFlowDeps | undefi
       if (!deps || !current.requestRef) return
       try {
         const session = await deps.session.ready(signal)
-        if (!current.operation) {
+        let operation = current.operation
+        let status: string
+        if (!operation) {
           const records = await loadRecords(deps.commands.view)
           const command = records.find((saved) => saved.id === current.requestRef)
-          if (!command) return
-          const found = await deps.gateway.operationFor(
-            command.path,
-            current.requestRef,
+          if (!command?.authVersion) throw new WalletError("card.intentConflict")
+          const receipt = await deps.gateway.resolve(
+            {
+              method: command.method,
+              path: command.path,
+              authVersion: command.authVersion,
+              intent: command.intent,
+            },
             session,
             signal,
           )
-          await deps.commands.apply(current.requestRef, {
-            type: "accepted",
-            operation: found.operation,
-          })
-          dispatch({ type: "accepted", requestRef: current.requestRef, operation: found.operation })
-          return
+          if (receipt.kind === "unresolved") return
+          if (receipt.kind === "not_accepted") {
+            await deps.commands.apply(current.requestRef, { type: "notAccepted" })
+            dispatch({ type: "outcome", requestRef: current.requestRef, phase: "refused" })
+            deps.refresh()
+            return
+          }
+          operation = receipt.operation
+          status = receipt.status
+          await deps.commands.apply(current.requestRef, { type: "accepted", operation })
+          dispatch({ type: "accepted", requestRef: current.requestRef, operation })
+          deps.refresh()
+        } else {
+          const result = await deps.gateway.read(
+            `/card/operations/${operation}`,
+            session,
+            cardOperationStatusSchema,
+            signal,
+          )
+          status = result.status
         }
-        const result = await deps.gateway.read(
-          `/card/operations/${current.operation}`,
-          session,
-          cardOperationStatusSchema,
-          signal,
-        )
-        const outcome = ["confirmed", "complete"].includes(result.status)
-          ? "completed"
-          : ["rejected", "cancelled"].includes(result.status)
-          ? "refused"
-          : undefined
-        if (!outcome) return
-        await deps.commands.apply(current.requestRef, {
-          type: "resolved",
-          operation: current.operation,
-          state: outcome,
+        const phase = outcome(status)
+        if (!phase) return
+        await deps.commands.apply(current.requestRef, { type: "resolved", operation, state: phase })
+        dispatch({ type: "outcome", requestRef: current.requestRef, phase })
+        deps.refresh()
+      } catch (error) {
+        dispatch({
+          type: "outcome",
+          requestRef: current.requestRef,
+          phase: "unknown",
+          failure: toFailure(error, "card.requestFailed"),
         })
-        dispatch({ type: "outcome", requestRef: current.requestRef, phase: outcome })
-      } catch {
-        dispatch({ type: "outcome", requestRef: current.requestRef, phase: "unknown" })
       }
     },
   }

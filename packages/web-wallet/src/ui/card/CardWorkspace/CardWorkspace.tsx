@@ -1,3 +1,4 @@
+import { codeCopy } from "@obsidion/wallet-features/errorCatalog"
 import { parseCardAmount } from "@obsidion/wallet-features/card/cardIntent"
 import { cardTransactions } from "@obsidion/wallet-features/card/cardHistory"
 import { cardUI } from "@obsidion/wallet-features/card/card.copy"
@@ -17,14 +18,8 @@ export interface CardWorkspaceProps {
   decimals: number
   symbol: string
   enabled: boolean
-  applicationEnabled?: boolean
-  withdrawalEnabled?: boolean
-  disputeEnabled?: boolean
   open(panel: CardPanel): void
-  submit(
-    action: "application" | "lock" | "caps" | "dispute" | "withdraw",
-    fields: Record<string, string>,
-  ): void
+  submit(action: "lock" | "caps", fields: Record<string, string>): void
   check(): void
 }
 const units = (value: bigint, decimals: number) => {
@@ -36,12 +31,12 @@ const units = (value: bigint, decimals: number) => {
 export function CardWorkspace(props: CardWorkspaceProps) {
   const { state, snapshot, fresh, enabled, open, submit } = props
   const [fields, setFields] = useState<Record<string, string>>({})
-  const [accepted, setAccepted] = useState(false)
   const field = (name: string, label: string, type = "text") => (
     <label className={styles.field}>
       {label}
       <input
         type={type}
+        disabled={state.panel !== "controls"}
         value={fields[name] ?? ""}
         onChange={(e) => setFields({ ...fields, [name]: e.target.value })}
       />
@@ -80,7 +75,6 @@ export function CardWorkspace(props: CardWorkspaceProps) {
             aria-current={state.panel === panel ? "page" : undefined}
             onClick={() => {
               setFields({})
-              setAccepted(false)
               open(panel as CardPanel)
             }}
           >
@@ -88,6 +82,11 @@ export function CardWorkspace(props: CardWorkspaceProps) {
           </button>
         ))}
       </nav>
+      {state.failure && (
+        <p role="alert" data-error-code={state.failure.code}>
+          {codeCopy(state.failure)}
+        </p>
+      )}
       {state.phase !== "idle" && (
         <section className={styles.recovery} role="status">
           <h2>
@@ -129,6 +128,7 @@ export function CardWorkspace(props: CardWorkspaceProps) {
               <dt>{cardCopy.arriving}</dt>
               <dd>{amount(funds?.pendingCredits)}</dd>
             </dl>
+            {!fresh && snapshot && <p>{cardCopy.staleValues}</p>}
             {snapshot?.cards.map((card) => (
               <div key={card.id}>
                 <p>
@@ -149,14 +149,16 @@ export function CardWorkspace(props: CardWorkspaceProps) {
               cardTransactions(props.history).map((transaction) => (
                 <article className={styles.posting} key={transaction.id}>
                   <strong>
-                    {transaction.decision === "decline"
+                    {transaction.kind === "declined"
                       ? cardUI.declinedPurchase
-                      : cardUI.cardPurchase}
+                      : transaction.kind === "credit"
+                      ? cardUI.refundOrCredit
+                      : transaction.kind === "approved"
+                      ? cardUI.cardPurchase
+                      : cardUI.activityRecorded}
                   </strong>
                   <time dateTime={transaction.createdAt}>{transaction.createdAt.slice(0, 10)}</time>
-                  {transaction.postings.length === 0 && (
-                    <p>{cardUI.purchaseRecordedPostingPending}</p>
-                  )}
+                  {transaction.postingPending && <p>{cardUI.purchaseRecordedPostingPending}</p>}
                   {transaction.postings.map((posting) => (
                     <p key={posting.posting_id}>
                       {posting.direction === "credit" && <span>{cardUI.refundOrCredit} · </span>}
@@ -179,28 +181,14 @@ export function CardWorkspace(props: CardWorkspaceProps) {
         {state.panel === "application" && (
           <>
             <h2>{cardUI.getACard}</h2>
-            {field("country", cardUI.countryOfResidence)}
-            <p>{cardUI.identityEvidenceIsEncryptedForThe}</p>
-            <p>{cardUI.continueWithTheSupportedIdentityCheck}</p>
-            <label className={styles.field}>
-              <input
-                type="checkbox"
-                checked={accepted}
-                onChange={(e) => setAccepted(e.target.checked)}
-              />
-              {cardUI.iReviewedTheSponsorSAgreements}
-            </label>
-            {action(
-              "application",
-              cardUI.verifyIdentityAndApply,
-              enabled && props.applicationEnabled === true && accepted,
-            )}
-            <p>{cardUI.reviewCorrectionRefusalAndIssuanceRemain}</p>
+            <p role="status">{cardCopy.applicationUnavailable}</p>
+            <button disabled>{cardUI.verifyIdentityAndApply}</button>
           </>
         )}
         {state.panel === "fund" && (
           <>
             <h2>{cardUI.addFunds}</h2>
+            <p role="status">{cardCopy.fundingUnavailable}</p>
             <p>{cardUI.onlyAdmittedDepositsBecomeCardFunds}</p>
             {field("amount", cardUI.amount, "text")}
             <button disabled>{cardUI.verifyDepositEligibility}</button>
@@ -211,11 +199,8 @@ export function CardWorkspace(props: CardWorkspaceProps) {
           <>
             <h2>{cardUI.withdrawFunds}</h2>
             {field("amount", cardUI.amount)}
-            {action(
-              "withdraw",
-              cardUI.requestWithdrawalApproval,
-              enabled && props.withdrawalEnabled === true,
-            )}
+            <p role="status">{cardCopy.withdrawalUnavailable}</p>
+            <button disabled>{cardUI.requestWithdrawalApproval}</button>
             <p>{cardUI.aCoSignatureApprovesTheExact}</p>
             <button onClick={() => open("independent")}>{cardCopy.independent}</button>
           </>
@@ -223,6 +208,7 @@ export function CardWorkspace(props: CardWorkspaceProps) {
         {state.panel === "independent" && (
           <>
             <h2>{cardCopy.independent}</h2>
+            <p role="status">{cardCopy.independentUnavailable}</p>
             <p>{cardCopy.independentDetail}</p>
             {field("amount", cardUI.amountToWithdraw)}
             <button disabled>{cardUI.requestIndependentWithdrawal}</button>
@@ -233,6 +219,7 @@ export function CardWorkspace(props: CardWorkspaceProps) {
         {state.panel === "controls" && (
           <>
             <h2>{cardUI.cardControls}</h2>
+            {!fresh && snapshot && <p>{cardCopy.staleValues}</p>}
             <p>{cardUI.aLockBlocksNewApprovalsLocally}</p>
             {cards.length > 1 && (
               <select
@@ -252,6 +239,56 @@ export function CardWorkspace(props: CardWorkspaceProps) {
               selectedCard?.user_lock_desired ? cardUI.unlockCard : cardUI.lockCard,
               enabled && selectedCard !== undefined,
             )}
+            <section data-testid="card-caps-effective">
+              <h3>{cardCopy.localCaps}</h3>
+              <dl>
+                <dt>{cardCopy.capPurchase}</dt>
+                <dd>
+                  {amount(
+                    snapshot?.capsEffective
+                      ? BigInt(snapshot.capsEffective.perTransaction)
+                      : undefined,
+                  )}
+                </dd>
+                <dt>{cardCopy.capDay}</dt>
+                <dd>
+                  {amount(
+                    snapshot?.capsEffective ? BigInt(snapshot.capsEffective.perDay) : undefined,
+                  )}
+                </dd>
+              </dl>
+            </section>
+            <section data-testid="card-caps-confirmed">
+              <h3>{cardCopy.confirmedCaps}</h3>
+              <dl>
+                <dt>{cardCopy.capPurchase}</dt>
+                <dd>
+                  {amount(
+                    snapshot?.capsConfirmed
+                      ? BigInt(snapshot.capsConfirmed.perTransaction)
+                      : undefined,
+                  )}
+                </dd>
+                <dt>{cardCopy.capDay}</dt>
+                <dd>
+                  {amount(
+                    snapshot?.capsConfirmed ? BigInt(snapshot.capsConfirmed.perDay) : undefined,
+                  )}
+                </dd>
+              </dl>
+            </section>
+            {snapshot?.caps && (
+              <section data-testid="card-caps-requested">
+                <h3>{cardCopy.requestedCaps}</h3>
+                <p>{snapshot.caps.processorStatus}</p>
+                <dl>
+                  <dt>{cardCopy.capPurchase}</dt>
+                  <dd>{amount(BigInt(snapshot.caps.perTransaction))}</dd>
+                  <dt>{cardCopy.capDay}</dt>
+                  <dd>{amount(BigInt(snapshot.caps.perDay))}</dd>
+                </dl>
+              </section>
+            )}
             {field("perTransaction", cardUI.perPurchaseCap)}
             {field("perDay", cardUI.dailyCap)}
             {action("caps", cardUI.updateSpendingCaps, enabled && capsValid)}
@@ -261,10 +298,12 @@ export function CardWorkspace(props: CardWorkspaceProps) {
         {state.panel === "dispute" && (
           <>
             <h2>{cardUI.reportAProblem}</h2>
+            <p role="status">{cardCopy.disputeUnavailable}</p>
             {field("transactionId", cardUI.transaction)}
             <label className={styles.field}>
               {cardUI.reasonCode}
               <select
+                disabled
                 value={fields.reasonCode ?? "unauthorized"}
                 onChange={(event) => setFields({ ...fields, reasonCode: event.target.value })}
               >
@@ -276,13 +315,14 @@ export function CardWorkspace(props: CardWorkspaceProps) {
               </select>
             </label>
             {field("description", cardUI.describeTheProblem)}
-            {action("dispute", cardUI.submitReport, enabled && props.disputeEnabled === true)}
+            <button disabled>{cardUI.submitReport}</button>
             <p>{cardUI.aSubmittedCaseDoesNotCreate}</p>
           </>
         )}
         {state.panel === "recovery" && (
           <>
             <h2>{cardUI.recoverYourAccount}</h2>
+            <p role="status">{cardCopy.recoveryUnavailable}</p>
             <p>{cardUI.recoverTheVerifiedMasterSecretThrough}</p>
             <ol>
               <li>{cardUI.confirmTheAccountTransition}</li>
@@ -296,9 +336,7 @@ export function CardWorkspace(props: CardWorkspaceProps) {
         {state.panel === "migration" && (
           <>
             <h2>{cardUI.networkMigration}</h2>
-            <p>{cardCopy.pausedDetail}</p>
-            <h2>{cardCopy.frozen}</h2>
-            <p>{cardCopy.frozenDetail}</p>
+            <p role="status">{cardCopy.migrationUnavailable}</p>
             <p>{cardUI.chooseASupportedExitOrMigration}</p>
             <button disabled>{cardUI.recoverFrozenFunds}</button>
           </>

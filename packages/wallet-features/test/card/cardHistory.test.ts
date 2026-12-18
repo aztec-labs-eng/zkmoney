@@ -22,3 +22,30 @@ it("keeps postings under one purchase and preserves the original card for late c
   expect(view[0]?.cardId).toBe("old-card")
   expect(view[0]?.postings.map((posting) => posting.direction)).toEqual(["debit", "credit"])
 })
+
+it.each([
+  ["decline", "card", null, "declined", false],
+  ["approve", "card", null, "approved", true],
+  [null, null, "credit", "credit", false],
+  [null, "card", null, "unknown", false],
+] as const)(
+  "preserves the history meaning for %s and %s",
+  (decision, card_id, direction, kind, postingPending) => {
+    const [entry] = cardTransactions({
+      transactions: [
+        {
+          id: "entry",
+          card_id,
+          decision,
+          created_at: "2026-12-18",
+          posting_id: direction ? "posting" : null,
+          direction,
+          amount_token: direction ? "100" : null,
+          finalized_paid: direction ? "0" : null,
+          status: null,
+        },
+      ],
+    })
+    expect(entry).toMatchObject({ kind, postingPending })
+  },
+)

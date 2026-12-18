@@ -1,5 +1,28 @@
+/** Proposed product copy. Cached Paper defines the visual source, not approval of these added flow messages. */
 export const cardCopy = {
   title: "Card",
+  applicationUnavailable:
+    "Card applications are not available in this wallet yet. Identity checks and sponsor documents are required.",
+  fundingUnavailable:
+    "Deposits are not available in this wallet yet. Credential verification and the contract connection are required.",
+  withdrawalUnavailable:
+    "Fast withdrawals are not available in this wallet yet. The approval and contract connection are required.",
+  independentUnavailable:
+    "Independent withdrawals are not available in this wallet yet. Request recovery and collection need the contract connection.",
+  disputeUnavailable:
+    "Dispute reports are not available in this wallet yet. The encrypted evidence connection is required.",
+  recoveryUnavailable:
+    "Controller recovery is not available in this wallet yet. Each account and Vault transition requires confirmation.",
+  migrationUnavailable:
+    "Network migration and frozen-fund recovery are not available in this wallet yet.",
+  reconnect:
+    "Card access closes when you leave this screen. Return with your passkey to reconnect.",
+  localCaps: "Locally enforced caps",
+  confirmedCaps: "Last provider-confirmed caps",
+  requestedCaps: "Latest cap request",
+  capPurchase: "Per purchase",
+  capDay: "Per day",
+  staleValues: "These saved figures may be out of date.",
   unavailable: "Card service unavailable",
   unavailableDetail: "Card applications and controls are unavailable for this wallet network.",
   balance: "Available to spend",
@@ -37,6 +60,7 @@ export const cardPanels = {
 } as const
 
 export const cardUI = {
+  activityRecorded: "Card account activity",
   declinedPurchase: "Declined purchase",
   finalizedPosting: "Finalized {paid} of {amount}",
   zkMoney: "zk.money",
@@ -44,7 +68,8 @@ export const cardUI = {
   yourCardAccount: "Your card account",
   connectingYourCardAccount: "Connecting your card account",
   connectYourCardAccount: "Connect your card account",
-  useACurrentAccountPasskeyTo: "Use a current account passkey to restore your card access.",
+  useACurrentAccountPasskeyTo:
+    "Use a current account passkey to connect. Your first connection registers card access.",
   connectWithPasskey: "Connect with passkey",
   loadingCardBalancesAndActivity: "Loading card balances and activity.",
   cardValuesAreUnavailableRefreshBefore:
@@ -85,7 +110,7 @@ export const cardUI = {
   amountToWithdraw: "Amount to withdraw",
   requestIndependentWithdrawal: "Request independent withdrawal",
   yourWalletRecoversTheCurrentWithdrawal:
-    "Your wallet recovers the current withdrawal state from the chain. You can collect without zk.money or support approval.",
+    "The independent route is designed to use your account authority without support approval.",
   partialCollectionPreservesTheOriginalMaturity:
     "Collecting part of your withdrawal keeps its original collection time. Check an unconfirmed request before you submit another.",
   cardControls: "Card controls",

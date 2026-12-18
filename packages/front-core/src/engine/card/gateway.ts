@@ -1,9 +1,10 @@
 import { z } from "zod"
-import { WalletError } from "../errors"
+import { WalletError, type ErrorCode } from "../errors"
 import { Buffer } from "buffer"
 import { ed25519 } from "@noble/curves/ed25519"
 import {
   cardBase64,
+  cardDigest,
   cardChallengeBytes,
   cardIntentBytes,
   type CardAuthChallenge,
@@ -73,6 +74,22 @@ export const cardOperationSchema = z.object({
   status: z.string().min(1),
 })
 export const cardOperationStatusSchema = z.object({ status: z.string().min(1) })
+const receiptSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("operation"),
+    operation: z.string().min(1),
+    status: z.string().min(1),
+    intentDigest: base64(32),
+  }),
+  z.object({
+    kind: z.literal("not_accepted"),
+    accepted: z.literal(false),
+    authoritative: z.literal(true),
+    error: z.literal("intent_expired"),
+    intentDigest: base64(32),
+  }),
+  z.object({ kind: z.literal("unresolved"), intentDigest: base64(32) }),
+])
 const challengeSchema = z.object({
   challenge: z.object({
     version: z.literal(1),
@@ -113,6 +130,7 @@ export function createCardGateway(
     body?: unknown,
     token?: string,
     signal?: AbortSignal,
+    invalidResponse: ErrorCode = "card.requestFailed",
   ): Promise<T> => {
     if (!/^\/card\/[A-Za-z0-9/_-]+$/.test(path))
       throw new WalletError("invariant", "invalid_card_route")
@@ -135,7 +153,7 @@ export function createCardGateway(
         })
       }
       const parsed = schema.safeParse(await response.json())
-      if (!parsed.success) throw new WalletError("card.requestFailed")
+      if (!parsed.success) throw new WalletError(invalidResponse)
       return parsed.data
     } catch (error) {
       if (error instanceof WalletError) throw error
@@ -175,9 +193,8 @@ export function createCardGateway(
         input,
         undefined,
         signal,
-      ).catch(() => {
-        throw new WalletError("card.invalidChallenge")
-      })
+        "card.invalidChallenge",
+      )
       validate(result.challenge, result.signature)
       if (
         Object.entries(input).some(
@@ -258,6 +275,36 @@ export function createCardGateway(
         session.token,
         signal,
       )
+    },
+    async resolve(
+      original: {
+        method: "POST" | "PUT"
+        path: string
+        authVersion: string
+        intent: CardSignedIntent
+      },
+      session: CardSession,
+      signal?: AbortSignal,
+    ) {
+      const receipt = await request(
+        receiptSchema,
+        "POST",
+        "/card/operations/resolve",
+        original,
+        session.token,
+        signal,
+      )
+      const digest = cardDigest(
+        cardIntentBytes(
+          original.method,
+          original.path,
+          session.holderId,
+          original.authVersion,
+          original.intent,
+        ),
+      )
+      if (receipt.intentDigest !== digest) throw new WalletError("card.intentConflict")
+      return receipt
     },
     read<T>(path: string, session: CardSession, schema: z.ZodType<T>, signal?: AbortSignal) {
       return request(schema, "GET", path, undefined, session.token, signal)

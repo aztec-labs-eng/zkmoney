@@ -1,3 +1,4 @@
+import { cardStateSchema } from "../../src/engine/card/state"
 import { describe, expect, it } from "vitest"
 import { ed25519 } from "@noble/curves/ed25519"
 import {
@@ -7,6 +8,7 @@ import {
 } from "../../src/engine/card/gateway"
 import {
   cardBase64,
+  cardDigest,
   cardChallengeBytes,
   cardIntentBytes,
   type CardAuthChallenge,
@@ -180,4 +182,52 @@ it("rejects malformed signature lengths with a typed challenge error", async () 
   await expect(gateway.challenge(challenge)).rejects.toMatchObject({
     code: "card.invalidChallenge",
   })
+})
+
+it("matches historical-version receipts to exact saved signed intent bytes", async () => {
+  const current = { ...session, authVersion: "2" }
+  const gateway = createCardGateway(
+    config,
+    (async (_url, init) => {
+      const original = JSON.parse(String(init?.body))
+      expect(original.authVersion).toBe("1")
+      return Response.json({
+        kind: "not_accepted",
+        accepted: false,
+        authoritative: true,
+        error: "intent_expired",
+        intentDigest: cardDigest(
+          cardIntentBytes(
+            original.method,
+            original.path,
+            session.holderId,
+            original.authVersion,
+            original.intent,
+          ),
+        ),
+      })
+    }) as typeof fetch,
+    () => 100_000,
+  )
+  const intent = gateway.signIntent("PUT", "/card/caps", session, signer, "original", {}, "90")
+  await expect(
+    gateway.resolve({ method: "PUT", path: "/card/caps", authVersion: "1", intent }, current),
+  ).resolves.toMatchObject({ kind: "not_accepted", accepted: false })
+})
+
+it("preserves separate requested, local, and confirmed caps at the HTTP boundary", async () => {
+  const state = {
+    holderStatus: "active",
+    cards: [],
+    vaults: [],
+    caps: { revision: "2", perTransaction: "300", perDay: "400", processorStatus: "pending" },
+    capsEffective: { perTransaction: "100", perDay: "200" },
+    capsConfirmed: { revision: "1", perTransaction: "500", perDay: "600" },
+  }
+  const gateway = createCardGateway(
+    config,
+    (async () => Response.json(state)) as typeof fetch,
+    () => 100_000,
+  )
+  await expect(gateway.read("/card/state", session, cardStateSchema)).resolves.toEqual(state)
 })

@@ -1,3 +1,4 @@
+import { codeCopy } from "@obsidion/wallet-features/errorCatalog"
 import { cardUI } from "@obsidion/wallet-features/card/card.copy"
 import { UNREAD } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
@@ -30,6 +31,7 @@ export function CardScreen() {
   )
   const state = useStore(flow.state)
   const connection = useStore(flow.connection)
+  const failure = useStore(flow.failure)
   const snapshot = useStore(flow.snapshot ?? UNREAD)
   const history = useStore(flow.history ?? UNREAD)
   const loaded = snapshot.status === "ready" ? snapshot.value : undefined
@@ -63,6 +65,12 @@ export function CardScreen() {
             {connection === "failed" ? cardCopy.retry : cardUI.connectWithPasskey}
           </button>
         )}
+        {failure && (
+          <p role="alert" data-error-code={failure.code}>
+            {codeCopy(failure)}
+          </p>
+        )}
+        {program && <p>{cardCopy.reconnect}</p>}
         {ready && snapshot.status === "pending" && (
           <p role="status">{cardUI.loadingCardBalancesAndActivity}</p>
         )}
@@ -70,23 +78,25 @@ export function CardScreen() {
           <p role="alert">{cardUI.cardValuesAreUnavailableRefreshBefore}</p>
         )}
       </section>
-      <CardWorkspace
-        state={state}
-        snapshot={loaded}
-        history={history.status === "ready" ? history.value : undefined}
-        fresh={
-          ready && checkpointFresh && snapshot.status === "ready" && snapshot.error === undefined
-        }
-        decimals={program?.asset.decimals ?? 0}
-        symbol={program?.asset.symbol ?? ""}
-        enabled={ready && snapshot.status === "ready" && snapshot.error === undefined}
-        open={flow.open}
-        submit={(action, fields) => {
-          if ((action === "lock" || action === "caps") && program)
-            void flow.control(action, fields, program.asset.decimals)
-        }}
-        check={() => void flow.check()}
-      />
+      {program && (
+        <CardWorkspace
+          state={state}
+          snapshot={loaded}
+          history={history.status === "ready" ? history.value : undefined}
+          fresh={
+            ready && checkpointFresh && snapshot.status === "ready" && snapshot.error === undefined
+          }
+          decimals={program?.asset.decimals ?? 0}
+          symbol={program?.asset.symbol ?? ""}
+          enabled={ready && snapshot.status === "ready" && snapshot.error === undefined}
+          open={flow.open}
+          submit={(action, fields) => {
+            if ((action === "lock" || action === "caps") && program)
+              void flow.control(action, fields, program.asset.decimals)
+          }}
+          check={() => void flow.check()}
+        />
+      )}
     </main>
   )
 }
