@@ -713,7 +713,7 @@ export function sessionFront(
     const moves = openMoves({ ...movesDeps, refreshBalance })
     const settle = settleMoves({ ...movesDeps, refreshBalance })
     const holding = savingsLine(session, account, balanceStore)
-    const invest = investLine(page, account, balanceStore)
+    const invest = investLine(page, account, balanceStore, session.moves)
     const bound = boundRails(ports)
     const rails = {
       recoverable: derived([bound], recoverableRails),

@@ -6,12 +6,14 @@ import {
   investTotal,
   selectInvestLine,
   spotPrices,
+  tradingAssets,
   type SpotAsset,
   type SpotPriceRead,
 } from "../../../src/engine/balances/investLine"
 import { assetPrices, type AssetPriceReads } from "../../../src/engine/prices/assetPrices"
 import { createPace } from "@obsidion/core/cadence"
 import { queries, type QueryState } from "../../../src/engine/runtime/query"
+import type { MovePhase, MoveRecord } from "../../../src/engine/moves/moveTransition"
 import type { RecordSet } from "../../../src/engine/store/persistentStore"
 import { memoryStore } from "../../../src/engine/store/store"
 
@@ -82,6 +84,24 @@ describe("selectInvestLine", () => {
     expect(lines(["0xe1", 0n], ["0xb2", 0n]).lines).toEqual([{ asset: ETH, units: 0n }])
     // An unlisted asset's unread units never hold the listed lines back.
     expect(lines(["0xe1", 0n])).toMatchObject({ lines: [{ asset: ETH }], hydrated: true })
+  })
+
+  it("keeps a delisted asset the account sold all of while its order still runs", () => {
+    const lines = (trading: ReadonlySet<string>) =>
+      selectInvestLine(
+        ["eth"],
+        ready([BTC, ETH]),
+        pending,
+        balances(["0xe1", 0n], ["0xb2", 0n]),
+        SCOPE,
+        trading,
+      ).lines
+
+    expect(lines(new Set(["btc"]))).toEqual([
+      { asset: ETH, units: 0n },
+      { asset: BTC, units: 0n, delisted: true },
+    ])
+    expect(lines(new Set())).toEqual([{ asset: ETH, units: 0n }])
   })
 
   it("gives units no value while their price is unread or its read failed, and marks the failure", () => {
@@ -156,5 +176,22 @@ describe("spotPrices", () => {
       { asset: ETH, usd: ETH_USD, at: 100 },
       { asset: BTC, failed: true },
     ])
+  })
+})
+
+describe("tradingAssets", () => {
+  const order = (holdingId: string, phase: MovePhase, trade = true) =>
+    ({ holdingId, phase, ...(trade ? { trade: true } : {}) } as MoveRecord)
+
+  it("names each asset with an order that has not landed or ended, and no Savings move", () => {
+    const moves = [
+      order("btc", "burned"),
+      order("eth", "depositSeen"),
+      order("sol", "claimed"),
+      order("doge", "failed"),
+      order("fea-sky", "burned", false),
+    ]
+
+    expect(tradingAssets(moves)).toEqual(new Set(["btc", "eth"]))
   })
 })
