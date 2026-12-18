@@ -3,11 +3,13 @@ import styles from "./TermsAccept.module.css"
 
 /**
  * A provider's terms on a review and the box that accepts them, in one type and box for Savings'
- * vaults and for Across. The box hides once the account `remembered` accepting them.
+ * vaults and for Across. The box hides once the account `remembered` accepting them, and
+ * `notice` above it says why it asks again.
  */
 export function TermsAccept({
   title,
   terms,
+  notice,
   accept,
   remembered,
   accepted,
@@ -19,6 +21,8 @@ export function TermsAccept({
   title?: ReactNode
   /** The note above the box, with its links. */
   terms?: ReactNode
+  /** Why the box shows again, such as the provider updating its terms. */
+  notice?: ReactNode
   /** The box's label. */
   accept: ReactNode
   remembered: boolean
@@ -31,6 +35,11 @@ export function TermsAccept({
     <div className={styles.terms} data-testid={testId}>
       {title && <p className={styles.title}>{title}</p>}
       {terms && <p className={`ww-sheet__note ${styles.note}`}>{terms}</p>}
+      {!remembered && notice && (
+        <p className={`ww-sheet__note ${styles.notice}`} data-testid={`${testId}-notice`}>
+          {notice}
+        </p>
+      )}
       {!remembered && (
         <label className={`ww-deposit-warning__again ${styles.accept}`}>
           <input

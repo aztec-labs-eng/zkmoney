@@ -18,8 +18,15 @@
 .terms .note {
   font-size: 14px;
 }
-.note + .accept {
+.note + .accept,
+.note + .notice {
   margin-top: 8px;
+}
+/* Why the box asks again, in the note's size and the primary color. */
+.terms .notice {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
 }
 /* Over the shared checkbox row's alignment, size and box. */
 .terms .accept {
