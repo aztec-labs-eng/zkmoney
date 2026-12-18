@@ -3,45 +3,115 @@ import errors from "@obsidion/wallet-features/errorCatalog.copy"
 import withdrawCopy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
 import type { FailureCopy } from "../../logic/failure/failure"
 
+/**
+ * A failure's tile, by code: a title that says what happened, a line with what to do next, and a
+ * tone. The Paper page "Errors (app)" draws them. A tile names no error code, and says whether money
+ * moved only for a payment.
+ */
 export const copy: FailureCopy = {
   byCode: {
     "config.invalid": "The app's settings are wrong.",
-    "wallet.notReady": "The wallet is still starting. Try again in a moment.",
+    "wallet.notReady": {
+      title: "zk.money is still starting",
+      body: "Try again in a moment.",
+      tone: "warn",
+    },
     // The page took the request and went away before it answered, so it may still finish.
-    "wallet.lost": "It's still pending. Wait for it to finish before you try again.",
-    "account.unlockFailed": "That passkey couldn't sign in.",
-    "tx.failed": "The payment didn't go through.",
-    "operation.running": "Another payment is on its way. Wait for it to finish.",
-    "passkey.unasked": "Another passkey signed. Use the one you signed in with.",
-    "passkey.none": "There's no zk.money passkey on this phone.",
-    "passkey.noScreenLock":
-      "This phone has no screen lock, which a passkey needs. Set one in Settings, then try again.",
-    "passkey.unverified":
-      "This iPhone hasn't confirmed that zk.money can use your passkey yet. Try again later.",
-    "contact.unregistered": "No account uses that @tag.",
+    "wallet.lost": {
+      title: "Still pending",
+      body: "Wait for it to finish before you try again.",
+      tone: "warn",
+    },
+    "account.unlockFailed": {
+      title: "That passkey didn't log in",
+      body: "Try again, or use a passkey saved on another device.",
+    },
+    "tx.failed": {
+      title: "Money not sent",
+      body: "This payment didn't go through. Your money is still in your Wallet.",
+    },
+    "operation.running": {
+      title: "Another payment is on its way",
+      body: "Try again when it's done.",
+      tone: "warn",
+    },
+    "passkey.unasked": {
+      title: "That passkey isn't for this account",
+      body: "Use the passkey you logged in with, then try again.",
+    },
+    "passkey.none": { title: "No zk.money passkey on this phone", tone: "neutral" },
+    "passkey.noScreenLock": {
+      title: "Set a screen lock first",
+      body: "A passkey needs one. Set it in Settings, then come back.",
+      tone: "warn",
+    },
+    "passkey.unverified": {
+      title: "Passkeys aren't ready on this iPhone",
+      body: "Try again in a few minutes.",
+      tone: "warn",
+    },
+    "contact.unregistered": { title: "No account uses that @tag", tone: "neutral" },
     // Proposed copy, pending review: the web wallet's words for a payee who has not upgraded.
-    "contact.notUpgraded": "They haven't upgraded yet. Try again once they do.",
-    "contact.unavailable": "Requests need a @tag, and this passkey carries none.",
+    "contact.notUpgraded": {
+      title: "They haven't upgraded yet",
+      body: "Try again once they do.",
+      tone: "neutral",
+    },
+    "contact.unavailable": {
+      title: "Requests need a @tag",
+      body: "This account has no @tag.",
+      tone: "neutral",
+    },
     /** A request's @tag names another account than the one it was made for. `{tag}` is the payee's. */
     "contact.requestMismatch": errors["contact.requestMismatch"],
-    "sponsorship.paused": "Payments aren't available on this network yet.",
-    "sponsorship.feesTooHigh": "Network fees are too high right now. Your money wasn't sent.",
+    "sponsorship.paused": {
+      title: "Payments aren't available on this network yet",
+      tone: "neutral",
+    },
+    "sponsorship.feesTooHigh": {
+      title: "Network fees are high right now",
+      body: "Try again in a few minutes.",
+      tone: "warn",
+    },
     "bridge.quoteFailed": withdrawCopy.amount.quoteFailed,
     "withdraw.bridgeRepriced": sendFromWalletCopy.progress.repriced,
     // Proposed copy, pending review: a request to a contact that didn't reach them. No money moves.
-    "contact.cannotReceive":
-      "This contact can't receive requests yet. Share a request link from Receive instead.",
-    "request.undelivered": "Your request didn't reach them. Try again.",
-    "messaging.failed": "zk.money couldn't get ready to send requests yet. Try again in a minute.",
-    "messaging.unsupported":
-      "This phone can't send requests to contacts. Share a request link from Receive instead.",
+    "contact.cannotReceive": {
+      title: "This contact can't receive requests yet",
+      body: "Share a request link from Receive instead.",
+      tone: "neutral",
+    },
+    "request.undelivered": {
+      title: "Request not delivered",
+      body: "@{tag} didn't get it. Try again in a moment.",
+    },
+    "messaging.failed": {
+      title: "Requests aren't ready yet",
+      body: "Try again in a minute.",
+      tone: "warn",
+    },
+    "messaging.unsupported": {
+      title: "This phone can't send requests to contacts",
+      body: "Share a request link from Receive instead.",
+      tone: "neutral",
+    },
     // Proposed copy, pending review: a key's add runs, so another add, a way in or Remove waits.
-    "backupPasskey.attemptPending":
-      "A key is still being added on this phone. Finish adding it first.",
+    "backupPasskey.attemptPending": {
+      title: "A key is still being added on this phone",
+      body: "Finish adding it first.",
+      tone: "warn",
+    },
   },
-  unreachable: "zk.money can't reach the network. Check your connection and try again.",
+  unreachable: {
+    title: "Can't reach the network",
+    body: "Check your connection, then try again.",
+    tone: "warn",
+  },
   fallback: "Something went wrong.",
 }
 
 // Proposed copy, pending review.
 export const tryAgain = "Try again"
+
+/** On the tile of a phone with no screen lock, which a passkey needs. */
+export const openSettings = "Open Settings"

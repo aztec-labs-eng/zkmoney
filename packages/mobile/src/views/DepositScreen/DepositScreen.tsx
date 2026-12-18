@@ -127,6 +127,7 @@ export function DepositScreen({
         <FailureMessage
           failure={failure}
           reports={engine.reports}
+          words={copy.notLoaded}
           onRetry={() => {
             setFailure(undefined)
             setAttempt((n) => n + 1)

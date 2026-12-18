@@ -1,34 +1,23 @@
 export default {
-  title: "Invest",
+  // Proposed copy, pending review: the account renamed from Invest.
+  title: "Investments",
+  comingSoon: "Investments are coming soon",
   currency: "USD",
   toggleBalance: "Toggle balance visibility",
-  comingSoon: "Invest is coming soon",
   // Proposed copy, pending review.
   body: "Buy ether, bitcoin and gold, straight from your wallet.",
   unpriced: "Not priced yet",
   failed: "Couldn't load your investments. Your balance hasn't changed.",
   retry: "Try again",
   actions: { deposit: "Deposit", withdraw: "Withdraw" },
-  price: "{symbol} price",
-  priceFailed: "Couldn't load the price. Trying again shortly.",
-  move: {
-    up: "↑ {usd} ({percent}%) today",
-    down: "↓ {usd} ({percent}%) today",
-    flat: "No change today",
-  },
-  chart: "{symbol} price, {timeframe}",
-  chartFailed: "Couldn't load the chart. Trying again shortly.",
-  timeframes: "Chart range",
-  about: "About {symbol}",
-  market: {
-    title: "Asset info",
-    marketCap: "Market cap",
-    volume: "24h volume",
-    fullyDiluted: "Fully diluted value",
-    supply: "Total supply",
-  },
-  soon: {
-    title: "Buy and sell are coming soon",
-    body: "Until then, deposit {symbol} from an Ethereum wallet and withdraw it to one.",
+  // Proposed copy, pending review.
+  caption: "Across all assets",
+  assets: "Assets",
+  moreSoon: {
+    title: "More coming soon",
+    // Approved copy.
+    body: "Stocks, commodities and more are on their way to Investments.",
+    // Proposed copy, pending review.
+    marks: "Ether, stocks, commodities and more",
   },
 } as const
