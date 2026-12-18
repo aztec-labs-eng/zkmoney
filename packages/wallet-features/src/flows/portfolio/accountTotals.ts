@@ -6,7 +6,10 @@ export interface AccountTotals {
   main: Figure
   /** Savings as last read plus funds arriving, or what the upgrade will land while held. */
   savings: Figure
-  /** The investing assets' worth as last read; unknown until every asset held is priced. */
+  /**
+   * The investing assets' worth as last read plus the dollars buys spent that have yet to land;
+   * unknown until every asset held is priced.
+   */
   invest: Figure
   /**
    * Main, Savings and Invest together. Savings counts where the deployment has it, and Invest
@@ -33,7 +36,7 @@ export function selectAccountTotals(
     investValue,
     investTokens = [],
   }: {
-    arriving: Pick<Feed["arriving"], "main" | "savings">
+    arriving: Pick<Feed["arriving"], "main" | "savings" | "invest">
     upgradesLoaded: boolean
     lock: { checked: boolean; held: boolean; main?: bigint; savings?: bigint }
     savingsAvailable: boolean
@@ -65,7 +68,10 @@ export function selectAccountTotals(
         tokensSync(view, savingsTokens),
       )
   const invest = investAvailable
-    ? selectFigure(investValue, tokensSync(view, investTokens))
+    ? selectFigure(
+        investValue === undefined ? undefined : investValue + arriving.invest,
+        tokensSync(view, investTokens),
+      )
     : UNKNOWN
   return {
     main,

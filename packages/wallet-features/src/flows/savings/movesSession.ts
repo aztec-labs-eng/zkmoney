@@ -1,7 +1,8 @@
 /**
  * The session's moves ports: the Sky escrow rail and, when the profile lists a vault on it or the
- * account holds one, the executor rail, over the pinned deployment's holdings, and this browser's
- * account. Each burn runs as one user operation through the withdrawal burn sequence.
+ * account holds one, the executor rail, over the pinned deployment's holdings, the executor rail
+ * again for the investing assets the profile names a trade for, and this browser's account. Each
+ * burn runs as one user operation through the withdrawal burn sequence.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
@@ -28,6 +29,9 @@ import {
   skyEscrowExecutors,
   skyEscrowMoveBurns,
   skyEscrowRoutes,
+  tokenMetadata,
+  spotRailHolding,
+  spotRoutes,
   TxInFlightError,
   WalletError,
   bestEffort,
@@ -43,6 +47,7 @@ import {
   type ReadonlyStore,
   type RecordSet,
   type Service,
+  type SpotRailHolding,
   type WithdrawalRecord,
   type ChainReads,
   type withdrawalReads,
@@ -78,7 +83,8 @@ import {
   type RescanToken,
   type WithdrawSession,
 } from "../withdraw/withdrawGateway"
-import { moveSummary } from "./moveSummary"
+import { assetSymbol, type AssetWords } from "../token/assetUnits"
+import { moveSummary, tradeSummary } from "./moveSummary"
 
 const RETRY = { baseMs: 30_000, maxMs: 30_000 }
 
@@ -86,9 +92,10 @@ export type MovesSession = BurnSession &
   ClaimSponsorDeps["session"] &
   Pick<WithdrawSession, "auth" | "contractService" | "moves"> & {
     page: WithdrawSession["page"] & {
-      chain: Pick<ChainReads, "holdingPrice"> &
+      chain: Pick<ChainReads, "holdingPrice" | "spotHoldings"> &
         Pick<ReturnType<typeof withdrawalReads>, "executorPortalAt">
       tokenServices: TokenServices
+      config: { investCopy: AssetWords }
     }
   }
 
@@ -108,8 +115,9 @@ export function movesPorts(
     "movePorts",
     { from: [wallet, account, token, contractService], retry: RETRY },
     async ([wallet, account, main, contractService], signal) => {
-      const [deployment, pinned, secret] = await Promise.all([
+      const [deployment, spotHoldings, pinned, secret] = await Promise.all([
         page.chain.holdings.read(signal),
+        page.chain.spotHoldings.read(signal),
         page.chain.oxideTuple.read(signal),
         session.auth.getSecretKey(),
       ])
@@ -117,26 +125,30 @@ export function movesPorts(
       const sky = deployment.holdings.filter(isSky)
       const vaults = deployment.holdings.filter(isVault)
       const { holdings: listed } = holdingCatalog(deployment, page.config.holdings)
+      const spots = spotHoldings.flatMap((holding) => spotRailHolding(holding) ?? [])
       const l1 = l1PublicClient(page.config)
+      const eth = { chainId: BigInt(page.config.l1ChainId) }
       const routes = {
         sky: () =>
           skyEscrowRoutes({
             l1,
             broadcaster: (address) => registerBroadcaster(wallet, contractService, address),
           }),
-        executor: () => executorRoutes({ l1, eth: { chainId: BigInt(page.config.l1ChainId) } }),
+        executor: () => executorRoutes({ l1, eth }),
       }
-      const rails = liveMoveRails(deployment.holdings, listed, routes, {
+      const savings = liveMoveRails(deployment.holdings, listed, routes, {
         moves: session.moves.view,
         balances: session.balances,
         sighted: session.sighted,
         scope: balanceScope(page.config.network, account.getCompleteAddress().toString()),
       })
+      const trades = spotRail(spots, page.config.invest, () => spotRoutes({ l1, eth }))
+      const rails = derived([savings], (bound) => [...bound, ...trades])
       const { account: recoveryAccount } = await walletRecoverer(session, l1)
       return {
         rails,
         account: browserAccount(
-          { session, wallet, account, main, contractService, sky, vaults, recoveryAccount },
+          { session, wallet, account, main, contractService, sky, vaults, spots, recoveryAccount },
           secret,
           pinned.portal,
         ),
@@ -183,17 +195,34 @@ export function moveRails(
 }
 
 /**
- * Whether the account has an unfinished move on the executor, a swap out of Sky among them, or
- * shares of one of `vaults`.
+ * The rail of the investing assets the profile names a trade for; none when it names none. Only an
+ * asset the profile lists is bought: a delisted one is only sold.
+ */
+export const spotRail = (
+  spots: readonly SpotRailHolding[],
+  listed: readonly string[] | undefined,
+  routes: () => ReturnType<typeof spotRoutes>,
+): BoundRail[] =>
+  spots.length === 0
+    ? []
+    : [bindRail({ routes: routes(), holdings: spots, listed: new Set(listed) })]
+
+/**
+ * Whether the account has an unfinished move of one of `holdings` on the executor, a swap out of
+ * Sky among them, or shares of one of their vaults. An investing asset's trade is no such move.
  */
 const holdsVault = (
-  vaults: readonly ExecutorHolding[],
+  holdings: readonly Holding[],
   moves: readonly MoveRecord[],
   balances: RecordSet<BalanceEntry>,
   scope: string,
 ) =>
-  moves.some((move) => move.rail === "executor" && !isMoveSettled(move)) ||
-  vaults.some((vault) => (heldShares(balances, scope, vault.l2Token) ?? 0n) > 0n)
+  moves.some(
+    (move) =>
+      move.rail === "executor" &&
+      !isMoveSettled(move) &&
+      holdings.some((holding) => holding.id === move.holdingId),
+  ) || holdings.filter(isVault).some((v) => (heldShares(balances, scope, v.l2Token) ?? 0n) > 0n)
 
 /** Builds a port once, on first use. */
 const once = <T>(build: () => T): (() => T) => {
@@ -221,7 +250,8 @@ export function liveMoveRails(
   const held = derived(
     [account.moves, account.balances, account.sighted],
     (moves, balances, sighted) =>
-      (sighted && vaults.length > 0) || holdsVault(vaults, moves.records, balances, account.scope),
+      (sighted && vaults.length > 0) ||
+      holdsVault(holdings, moves.records, balances, account.scope),
   )
   const ports = { sky: once(routes.sky), executor: once(routes.executor) }
   return derived([held], (holds) => moveRails(holdings, listed, ports, holds))
@@ -269,6 +299,7 @@ interface AccountParts {
   contractService: ContractService
   sky: readonly SkyEscrowHolding[]
   vaults: readonly ExecutorHolding[]
+  spots: readonly SpotRailHolding[]
   recoveryAccount: Address
 }
 
@@ -277,7 +308,7 @@ function browserAccount(
   secret: Parameters<typeof deriveSkyEscrowSalts>[0],
   mainPortal: string,
 ): MovesAccount<MoveSendWatch> {
-  const { session, wallet, account, main, sky, vaults } = parts
+  const { session, wallet, account, main, sky, vaults, spots } = parts
   const { page } = session
   const l1 = l1PublicClient(page.config)
   const onMain = (bridge: OxideBridge) =>
@@ -294,7 +325,13 @@ function browserAccount(
         ? await bestEffort("unknown", page.chain.holdingPrice(holding).read())
         : undefined
     const vaultSwapping = request.intoHoldingId !== undefined
-    const summary = moveSummary(vaultSwapping ? "vaultSwap" : direction, amount, price)
+    const spot = spots.find((h) => h.id === request.holdingId)
+    const summary = spot
+      ? tradeSummary(direction, amount, {
+          symbol: assetSymbol(page.config.investCopy, spot.id),
+          decimals: (await tokenMetadata(page, spot.held.underlying as Address)).decimals,
+        })
+      : moveSummary(vaultSwapping ? "vaultSwap" : direction, amount, price)
     const input = { operationId: request.operationId, flow: "savings" as const, summary }
     return runOperation(session, flowCancelled(session.page.platform), input, async (op) => {
       const sourceToken = await tokenOf(source)
@@ -321,7 +358,10 @@ function browserAccount(
         record: {
           recipient: request.target,
           recipientProvenance: "saved-recipient",
-          recipientAlias: direction === "in" || vaultSwapping ? "Savings" : "Main Account",
+          // A trade's record names no account: its move's trade flag says, and a view words it.
+          ...(spot
+            ? {}
+            : { recipientAlias: direction === "in" || vaultSwapping ? "Savings" : "Main Account" }),
           amount: formatUnits(amount, tokenInfo.decimals),
           rawAmount: amount.toString(),
           relayerTip: request.releaseTip.toString(),
@@ -434,7 +474,13 @@ function browserAccount(
       })
       const range = { fromBlock: 1, toBlockExclusive: (await source.headBlock()) + 1 }
       if (rail === "executor") {
-        const executors = [...new Set(vaults.map((h) => h.executor.address as Address))]
+        const executors = [
+          ...new Set(
+            [...vaults.map((h) => h.executor), ...spots.map((h) => h.trade.executor)].map(
+              (executor) => executor.address as Address,
+            ),
+          ),
+        ]
         const scan = await recoverVaultMoveBurns({ wallet, portal, owner, executors, ...range })
         return executorMoveBurns(scan, source.blockTimestampMs)
       }

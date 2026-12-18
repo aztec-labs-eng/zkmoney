@@ -155,6 +155,11 @@ export async function quoteMove(
     /** Below the current rate, in basis points. Defaults by direction. */
     bufferBps?: bigint
     eth: EthUsdSource
+    /**
+     * What the relayer's tip is priced in. Defaults to the base's token at par moving in and the
+     * vault's share moving out.
+     */
+    tipToken?: TipTokenPrice
     /** The memo the burn will carry, which sizes its recovery data. */
     recoveryMemo: Buffer
     /**
@@ -170,7 +175,9 @@ export async function quoteMove(
   if (executed <= 0n) throw tipsExceedAmount(args.amount, proverTip)
   assertMoveFits(route, direction, args.recoveryMemo)
   try {
-    const token = direction === "in" ? PAR_TIP_TOKEN : await vaultShareTipPrice(client, route)
+    const token =
+      args.tipToken ??
+      (direction === "in" ? PAR_TIP_TOKEN : await vaultShareTipPrice(client, route))
     // The route's gas does not depend on its amount, so it is measured before the tip is priced, on
     // an amount the route gets at least: the whole of it with the tips on top, else half.
     const probe = tipsOnTop ? executed : executed / 2n

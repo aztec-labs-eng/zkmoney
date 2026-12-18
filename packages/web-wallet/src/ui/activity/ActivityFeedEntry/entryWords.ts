@@ -89,6 +89,7 @@ export interface WordsContext {
     | "depositUnit"
     | "withdrawalUnit"
     | "savingsEta"
+    | "orderRow"
   >
   config: Parameters<typeof upgradeRunAccount>[0]
   /** The withdrawal recipient's ENS name, once read. */
@@ -112,6 +113,14 @@ export function moveWords(
   { host, vaults }: Pick<WordsContext, "host" | "vaults">,
 ): EntryWords {
   const { move, state } = item
+  const order = item.trade ? host.orderRow(item) : undefined
+  if (order)
+    return {
+      title: order.title,
+      ...(order.open ? { note: order.detail } : { detail: order.detail }),
+      amount: order.amount,
+      ...(order.landed === undefined || order.estimate ? { neutral: true as const } : {}),
+    }
   const vaultTitle = (holdingId: string) => {
     const vault = vaults.get(holdingId)
     return vault ? fmt(copy.title.vault, { vault: vault.name }) : copy.title.savings

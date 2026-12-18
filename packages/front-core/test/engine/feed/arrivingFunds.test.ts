@@ -135,12 +135,14 @@ describe("arrivingFunds", () => {
     expect(at({ main: 500 })).toEqual({
       main: 0n,
       savings: 2n * shares,
+      invest: 0n,
       vaultSwapping: new Map(),
       savingsInto: new Map([["fea-sky", 2n * shares]]),
     })
     expect(at({ holdings: new Map([["fea-sky", 500]]) })).toEqual({
       main: 0n,
       savings: 0n,
+      invest: 0n,
       vaultSwapping: new Map(),
       savingsInto: new Map(),
     })
@@ -172,6 +174,7 @@ describe("arrivingFunds", () => {
     expect(at({}, prices)).toEqual({
       main: 0n,
       savings: 3n * shares,
+      invest: 0n,
       vaultSwapping: new Map(),
       savingsInto: new Map([["fea-second", 3n * shares]]),
     })
@@ -181,6 +184,7 @@ describe("arrivingFunds", () => {
     expect(at({}, { "fea-first": 2n * E18 })).toEqual({
       main: 0n,
       savings: 0n,
+      invest: 0n,
       vaultSwapping: new Map(),
       savingsInto: new Map(),
     })
@@ -211,12 +215,38 @@ describe("arrivingFunds", () => {
     expect(at(migration("failed"))).toBe(0n)
   })
 
+  it("counts a buy of an investing asset at the dollars it spent, out of Savings, until it lands", () => {
+    const buy = (patch: Partial<MoveRecord>) => move({ holdingId: "eth", trade: true, ...patch })
+    const at = (moves: MoveRecord[], burns = mined) =>
+      arrivingFunds({ ...none, burns, moves, holdingPrices: pricedAt({ eth: E18 }) })
+    expect(at([buy({})])).toMatchObject({ main: 0n, savings: 0n, invest: 800n * E18 })
+    expect(at([buy({ phase: "depositSeen", deposit: deposited(E18) })]).invest).toBe(800n * E18)
+    expect(at([buy({})], [moveBurn("submitting")]).invest).toBe(0n)
+    expect(at([buy({ phase: "failed", endTime: 2_000 })]).invest).toBe(0n)
+  })
+
+  it("counts a claimed buy until a read of the asset's units resolves after its claim", () => {
+    const claimed = move({ holdingId: "eth", trade: true, phase: "claimed", endTime: 2_000 })
+    const at = (invest?: ReadonlyMap<string, number>) =>
+      arrivingFunds({
+        ...none,
+        burns: mined,
+        moves: [claimed],
+        balanceReadAt: { main: 5_000, ...(invest ? { invest } : {}) },
+      }).invest
+    expect(at()).toBe(800n * E18)
+    expect(at(new Map([["eth", 1_500]]))).toBe(800n * E18)
+    expect(at(new Map([["btc", 3_000]]))).toBe(800n * E18)
+    expect(at(new Map([["eth", 2_000]]))).toBe(0n)
+  })
+
   it("counts a move into Savings at its quote, then at the shares it landed, at its holding's price", () => {
     const quoted = (79_937n * E18) / 100n
     const holdingPrices = pricedAt({ "fea-sky": (105n * E18) / 100n })
     expect(arrivingFunds({ ...none, burns: mined, moves: [move({})], holdingPrices })).toEqual({
       main: 0n,
       savings: quoted,
+      invest: 0n,
       vaultSwapping: new Map(),
       savingsInto: new Map([["fea-sky", quoted]]),
     })
@@ -244,17 +274,25 @@ describe("arrivingFunds", () => {
     expect(arrivingFunds({ ...none, burns: mined, moves: [vaultSwapped], holdingPrices })).toEqual({
       main: 0n,
       savings: quoted,
+      invest: 0n,
       vaultSwapping: new Map([["fea-a", quoted]]),
       savingsInto: new Map([["fea-b", quoted]]),
     })
     expect(arrivingFunds({ ...none, burns: mined, moves: [landed], holdingPrices })).toMatchObject({
       savings: 798n * E18,
+      invest: 0n,
       vaultSwapping: new Map([["fea-a", 798n * E18]]),
     })
     const source = pricedAt({ "fea-a": E18 })
     expect(
       arrivingFunds({ ...none, burns: mined, moves: [vaultSwapped], holdingPrices: source }),
-    ).toEqual({ main: 0n, savings: 0n, vaultSwapping: new Map(), savingsInto: new Map() })
+    ).toEqual({
+      main: 0n,
+      savings: 0n,
+      invest: 0n,
+      vaultSwapping: new Map(),
+      savingsInto: new Map(),
+    })
   })
 
   it("counts a move into a vault of a 6-decimal asset at dollars, at DEFAULT_DECIMALS", () => {
@@ -279,6 +317,7 @@ describe("arrivingFunds", () => {
     expect(arrivingFunds({ ...none, burns: mined, moves: [out] })).toEqual({
       main: 500n * E18,
       savings: 0n,
+      invest: 0n,
       vaultSwapping: new Map(),
       savingsInto: new Map(),
     })
@@ -405,6 +444,7 @@ describe("arrivingFunds beside an upgrade", () => {
     ).toEqual({
       main: NET + 59n * E18,
       savings: 40n * E18,
+      invest: 0n,
       vaultSwapping: new Map(),
       savingsInto: new Map(),
     })
@@ -426,6 +466,7 @@ describe("arrivingFunds during a backup passkey add", () => {
     expect(arrivingFunds({ ...none, oldVersions, backupMove, holdingPrices })).toEqual({
       main: 3n * E18,
       savings: 2n * E18 + 11n * E18,
+      invest: 0n,
       vaultSwapping: new Map(),
       savingsInto: new Map([
         ["fea-sky", 2n * E18],

@@ -33,11 +33,15 @@
       {
         "id": "eth",
         "portal": "0xf8C85A40C4ef394a680ED22972fbF68861c070A3",
+        "base": "0x5A97eE89b45628441D2884a2Ce274BeEbe8D0Eb8",
+        "conversion": "UniswapV3",
         "price": {
           "kind": "defillama",
           "coin": "ethereum:0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
         },
-        "market": { "kind": "coinmarketcap", "id": 1027 }
+        "market": { "kind": "coinmarketcap", "id": 1027 },
+        "path": [{ "fee": 500, "token": "0xA0b86991c6218b36c1d19d4a2e9Eb0cE3606eB48" }],
+        "maxSlippageBps": 100
       }
     ]
   },

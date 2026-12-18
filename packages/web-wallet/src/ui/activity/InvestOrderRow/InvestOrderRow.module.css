@@ -1,0 +1,5 @@
+/* A waiting order's line wraps instead of clipping. */
+:global(.ww-shell) .row :global(.zkm-activity-row__name) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

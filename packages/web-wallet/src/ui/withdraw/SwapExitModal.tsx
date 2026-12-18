@@ -106,11 +106,15 @@ export function SwapExitModal({
       /** The move's burn, when this device made it. */
       record?: WithdrawalRecord
       /**
-       * A stalled Savings move: `run` once its release funded the escrow, which goes on to the
+       * A stalled Savings move or trade: `run` once its release funded the escrow, which goes on to the
        * move's destination; recovery sends what its burn released back to L1. `price`: the moved
        * holding's, once read.
        */
-      move: { record: MoveRecord; run: boolean; price?: HoldingPrice }
+      move: {
+        record: MoveRecord
+        run: boolean
+        price?: Pick<HoldingPrice, "shareSymbol" | "shareDecimals">
+      }
     }
 )) {
   const analytics = useAnalytics()
@@ -125,7 +129,12 @@ export function SwapExitModal({
   // The tracker may park the escrow `recoverable` while the sheet is open; a swap sent then reverts.
   const canExecute = move ? move.run : reason === "stuck" && swap?.phase === "swapping"
   // A move's burn paid its escrow, so there is no recipient of its own to recover to.
-  const moveTo = moved?.direction === "in" ? exitCopy.savings : exitCopy.mainAccount
+  const moveTo =
+    moved?.direction !== "in"
+      ? exitCopy.mainAccount
+      : moved.trade
+      ? exitCopy.investments
+      : exitCopy.savings
   const pays = moved && moveRecoveryPays(moved, move?.price)
   const moveEscrow = moved?.rail === "skyEscrow" ? moved.escrow.address : undefined
   const escrow = swap && { bridgeRefund: isBridgeRefund(swap), recoverable: !!escrowLeg(swap) }

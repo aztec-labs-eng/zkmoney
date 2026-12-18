@@ -4,8 +4,8 @@
  * Otherwise Withdraw may refund an old balance to L1. Without a refund, each action checks
  * the name, tag claim and upgrade it needs before the backup passkey and sponsored rail.
  * An owed deposit can open after the name check; Receive handles unread registrations itself.
- * New links and Savings moves also wait for a backup passkey add to switch the account. Before the
- * tag is claimed, the actions that spend the balance and the Requests page open as usual, so the
+ * New links, Savings moves and trades also wait for a backup passkey add to switch the account.
+ * Before the tag is claimed, the actions that spend the balance and the Requests page open as usual, so the
  * account can see what it offers: the balance is empty until the claim lands, so nothing can be
  * spent.
  */
@@ -20,6 +20,7 @@ export type WalletAction =
   | "link"
   | "requests"
   | "savings"
+  | "trade"
   | "claim"
 
 /**
@@ -92,6 +93,7 @@ const NEEDS: Record<
   receive: { claim: true },
   requests: { claim: true, preview: true },
   savings: { sponsor: true, switched: true },
+  trade: { sponsor: true, switched: true },
   claim: { sponsor: true },
 }
 
@@ -124,7 +126,11 @@ export function actionWaitCode(
 ): ErrorCode | undefined {
   if (verdict === "moving") return "backupPasskey.balanceMoving"
   if (verdict === "backup")
-    return action === "savings" ? "backupPasskey.savingsWaits" : "backupPasskey.linkWaits"
+    return action === "savings"
+      ? "backupPasskey.savingsWaits"
+      : action === "trade"
+      ? "backupPasskey.tradeWaits"
+      : "backupPasskey.linkWaits"
   return undefined
 }
 

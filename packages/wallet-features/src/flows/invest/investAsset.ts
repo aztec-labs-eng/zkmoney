@@ -13,15 +13,18 @@ import {
 import { lineFigure, worthMove, type DayMove, type LineFigure } from "./investView"
 import { selectFigure, type FigureSync } from "../../balanceFigure"
 
-type AssetTokens = Pick<SpotAsset, "held">
+type AssetTokens = Pick<SpotAsset, "id" | "held">
 
 const same = (a: string | undefined, b: string) => a?.toLowerCase() === b.toLowerCase()
 
-/** Whether a feed item moves `asset`: a deposit that settles in its token, or a withdrawal that burns it. */
+/**
+ * Whether a feed item moves `asset`: a deposit that settles in its token, a withdrawal that burns
+ * it, or a buy or sale of it.
+ */
 export function movesAsset(item: FeedItem, asset: AssetTokens): boolean {
   if (item.kind === "deposit") return same(depositSettlesIn(item.record), asset.held.underlying)
   if (item.kind === "withdrawal") return same(item.record.deployment?.l2Token, asset.held.l2Token)
-  return false
+  return item.kind === "move" && item.trade === true && item.move.holdingId === asset.id
 }
 
 /**
@@ -128,7 +131,7 @@ export function selectAssetPage({
   grid,
   now,
 }: {
-  line: Pick<InvestLineFigures, "units" | "value" | "priceFailed">
+  line: Pick<InvestLineFigures, "units" | "value" | "priceFailed" | "delisted">
   hidden: boolean
   sync: FigureSync
   arriving: AssetArriving | undefined

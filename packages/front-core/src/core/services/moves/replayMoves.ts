@@ -53,6 +53,7 @@ function burnedMove(
   burn: MoveBurn,
   scanFrom: bigint,
   into: RouteHolding | undefined,
+  trade: true | undefined,
 ): ReplayedMove {
   const { txHash, timestampMs, withdrawalId, amount, nonce, recipientCommitment, ...rail } = burn
   return {
@@ -60,6 +61,7 @@ function burnedMove(
     id: `replayed-${txHash}`,
     holdingId: holding.id,
     direction,
+    ...(trade ? { trade } : {}),
     ...(into ? { intoHoldingId: into.id } : {}),
     amount,
     nonce,
@@ -239,7 +241,7 @@ async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends
         continue
       }
       const scanFrom = await routes.blockAt(burn.timestampMs - REPLAY_CLOCK_MARGIN_MS)
-      const move = burnedMove(holding, direction, burn, scanFrom, into?.holding)
+      const move = burnedMove(holding, direction, burn, scanFrom, into?.holding, routes.trade)
       const at = deps.now()
       const chain = await chainEvents(
         { routes, route, into },
@@ -264,7 +266,9 @@ async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends
     }
   }
   // A burn this device saw land that the node does not list yet is read on a later pass.
-  if (landed.some((m) => m.rail === routes.rail && !known.has(lower(m.nonce)))) result.unread = true
+  const served = (m: MoveRecord) => vaultSwapped.some(({ holding }) => holding.id === m.holdingId)
+  if (landed.some((m) => m.rail === routes.rail && served(m) && !known.has(lower(m.nonce))))
+    result.unread = true
   await rebindRail(deps, routes, vaultSwapped, head, signal)
   return result
 }

@@ -1,0 +1,39 @@
+import { ActivityListRow } from "@obsidion/web-ds"
+import copy from "@obsidion/wallet-features/invest/InvestOrders/InvestOrders.copy"
+import { rowTimestamp } from "../../parts/format"
+import styles from "./InvestOrderRow.module.css"
+import type { InvestOrderWords } from "./orderWords"
+
+/** One order's row. An order that waits past the relayer's patience offers its way out. */
+export function InvestOrderRow({
+  row,
+  startTime,
+  now,
+  onRecover,
+  onOpen,
+}: {
+  row: InvestOrderWords
+  startTime: number
+  /** Which day reads as today. */
+  now: number
+  /** Set while the order can be sent to an Ethereum address in place of its route. */
+  onRecover?: () => void
+  onOpen: () => void
+}) {
+  return (
+    <ActivityListRow
+      counterparty={row.title}
+      timestamp={`${row.detail} · ${rowTimestamp(startTime, now)}`}
+      amount={row.amount}
+      avatarIcon={row.side === "buy" ? "plus" : "minus"}
+      className={styles.row}
+      actions={
+        onRecover
+          ? [{ title: copy.recover, actionStyle: "gradient", onClick: onRecover }]
+          : undefined
+      }
+      onClick={onOpen}
+      ariaLabel={row.title}
+    />
+  )
+}

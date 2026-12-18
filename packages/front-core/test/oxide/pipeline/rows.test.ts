@@ -421,6 +421,7 @@ describe("a recovered wallet's arriving deposits", () => {
     expect(unknown.arriving).toEqual({
       main: 0n,
       savings: 0n,
+      invest: 0n,
       vaultSwapping: new Map(),
       savingsInto: new Map(),
     })
@@ -428,6 +429,7 @@ describe("a recovered wallet's arriving deposits", () => {
     expect(known.arriving).toEqual({
       main: 0n,
       savings: savingsValue(shares, PRICE),
+      invest: 0n,
       vaultSwapping: new Map(),
       savingsInto: new Map([["fea-sky", savingsValue(shares, PRICE)]]),
     })
@@ -456,6 +458,7 @@ describe("a recovered wallet's arriving deposits", () => {
     expect(before.arriving).toEqual({
       main: ONE - FEE,
       savings: savingsValue(shares, PRICE),
+      invest: 0n,
       vaultSwapping: new Map(),
       savingsInto: new Map([["fea-sky", savingsValue(shares, PRICE)]]),
     })
@@ -468,6 +471,7 @@ describe("a recovered wallet's arriving deposits", () => {
     expect(after.arriving).toEqual({
       main: 0n,
       savings: 0n,
+      invest: 0n,
       vaultSwapping: new Map(),
       savingsInto: new Map(),
     })

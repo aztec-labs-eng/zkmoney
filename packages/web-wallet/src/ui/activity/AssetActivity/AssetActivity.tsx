@@ -19,37 +19,55 @@ import { useRowBehavior } from "../ActivityRow/ActivityRow"
 /** The rows the preview shows before View all. */
 const PREVIEW_ROWS = 3
 
-const ICON = { deposit: "arrow-down", withdraw: "arrow-up-right" } as const
+const ICON = {
+  deposit: "arrow-down",
+  withdraw: "arrow-up-right",
+  buy: "arrows-down-up",
+  sell: "arrows-down-up",
+} as const
 
 /** One row of the asset's activity: its detail opens on a press. */
 function AssetActivityEntry({ row, now }: { row: AssetActivityRow; now: number }) {
   const { open } = useRowBehavior(row.item)
-  const { kind, status, arriving } = row
+  const { kind, status, arriving, estimate } = row
   const subtitle = arriving
     ? arriving.at === undefined
       ? copy.arrivingSoon
       : fmt(copy.arriving, { time: formatTimeLabel(arriving.at) })
+    : status === "unrun"
+    ? copy.unrun
     : status === "recovered"
     ? fmt(copy.recovered, { date: rowDateLabel(row.ts, now) })
     : rowDateLabel(row.ts, now)
+  const approx = (amount: string, of: "figure" | "usd") =>
+    estimate === of ? fmt(copy.estimate, { amount }) : amount
+  const usd = row.usd === undefined ? undefined : approx(row.usd, "usd")
+  const amount =
+    row.figure !== undefined
+      ? approx(`${row.sign}${row.figure}`, "figure")
+      : row.usd !== undefined
+      ? approx(`${row.sign}${row.usd}`, "usd")
+      : row.sign
   return (
     <ActivityFeedRow
       title={copy.kind[kind]}
       subtitle={subtitle}
-      amount={`${row.sign}${row.figure}`}
+      amount={amount}
       amountTone={
-        status === "pending" || status === "recovered"
+        status === "pending" || status === "unrun" || status === "recovered"
           ? "muted"
           : status === "failed"
           ? "failed"
-          : kind === "deposit"
+          : row.sign === "+"
           ? "in"
           : "out"
       }
-      amountDetail={row.usd}
+      amountDetail={row.figure === undefined ? undefined : usd}
       icon={ICON[kind]}
-      badge={status === "pending" ? "progress" : undefined}
-      badgeLabel={status === "pending" ? copy.inProgress : undefined}
+      badge={status === "pending" ? "progress" : status === "unrun" ? "waiting" : undefined}
+      badgeLabel={
+        status === "pending" ? copy.inProgress : status === "unrun" ? copy.unrun : undefined
+      }
       onClick={open}
       ariaLabel={`${copy.kind[kind]}, ${subtitle}`}
       testId="asset-activity-row"
@@ -64,7 +82,7 @@ function AssetActivityEntry({ row, now }: { row: AssetActivityRow; now: number }
 export function AssetActivity({ line }: { line: InvestLineFigures }) {
   const navigate = useNavigate()
   const { page } = useSession()
-  const { feed } = useActivityHost()
+  const { feed, savingsEta } = useActivityHost()
   const now = useStore(page.wallClock)
   const { asset } = line
   const symbol = assetSymbol(page.config.investCopy, asset.id)
@@ -81,6 +99,7 @@ export function AssetActivity({ line }: { line: InvestLineFigures }) {
     grid: grid.status === "ready" ? grid.value : undefined,
     now,
     limit: PREVIEW_ROWS,
+    orderEta: (item) => savingsEta(item.move, item.burn),
   })
   if (feed.hydrated && rows.length === 0) return null
   return (

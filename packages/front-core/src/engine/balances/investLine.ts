@@ -5,11 +5,12 @@ import type { ObsidionAccount } from "@obsidion/sdk"
 import { USD_PRICE_DECIMALS, type AssetPrice, type AssetPrices } from "../prices/assetPrices"
 import type { QueryEntry, QueryFactory, QueryState } from "../runtime/query"
 import type { Service } from "../runtime/service"
+import type { MovePhase, MoveRecord } from "../moves/moveTransition"
 import type { RecordSet } from "../store/persistentStore"
 import { derived, memoryStore, type ReadonlyStore } from "../store/store"
 import { rescale } from "../../utils/rescale"
 import { balanceScope, type BalanceEntry } from "./balances"
-import { heldShares } from "./holdings"
+import { heldEntry, heldShares } from "./holdings"
 
 /**
  * A spot holding with what its screens read of its token and portal: the token's decimals, which
@@ -55,7 +56,10 @@ export const spotUsd = (units: bigint, decimals: number, price: Pick<AssetPrice,
 /** One investing asset the profile lists or the account still holds, with what is read of it. */
 export interface InvestLineFigures {
   asset: SpotAsset
-  /** The profile no longer lists the asset: the account holds some, and can only withdraw it. */
+  /**
+   * The profile no longer lists the asset: the account holds some or has an order of it still
+   * running, and can only withdraw or sell it.
+   */
   delisted?: true
   /** The units held, in the token's base units; absent until read. */
   units?: bigint
@@ -68,12 +72,17 @@ export interface InvestLineFigures {
 }
 
 export interface InvestLine {
-  /** The listed assets, in the profile's order, then each delisted asset the account holds. */
+  /**
+   * The listed assets, in the profile's order, then each delisted asset the account holds or has
+   * an order of still running.
+   */
   lines: InvestLineFigures[]
   /** The assets and the units of each are read. */
   hydrated: boolean
   /** The assets' read failed, with none read before. */
   failed: boolean
+  /** When each asset's units were last read, ms, by asset id; absent while unread. */
+  unitsReadAt: ReadonlyMap<string, number>
 }
 
 /** A visitor's: it holds no investing asset. */
@@ -81,14 +90,22 @@ export const NO_INVEST: ReadonlyStore<InvestLine> = memoryStore<InvestLine>({
   lines: [],
   hydrated: false,
   failed: false,
+  unitsReadAt: new Map(),
 }).readonly
 
 const ready = <T>(state: QueryState<T>): T | undefined =>
   state.status === "ready" ? state.value : undefined
 
+/** The phases of an order that has not landed or ended: its row still offers what it waits on. */
+const RUNNING: ReadonlySet<MovePhase> = new Set(["burning", "burned", "released", "depositSeen"])
+
+/** The ids of the investing assets with an order still running among `moves`. */
+export const tradingAssets = (moves: readonly MoveRecord[]): ReadonlySet<string> =>
+  new Set(moves.flatMap((move) => (move.trade && RUNNING.has(move.phase) ? [move.holdingId] : [])))
+
 /**
- * The investing assets `listed` names, in its order, then each other asset the account holds, from
- * what is already read.
+ * The investing assets `listed` names, in its order, then each other asset the account holds or
+ * has an order of still running in `trading`, from what is already read.
  */
 export function selectInvestLine(
   listed: readonly string[] | undefined,
@@ -96,6 +113,7 @@ export function selectInvestLine(
   prices: QueryState<readonly SpotPriceRead[]>,
   balances: RecordSet<BalanceEntry>,
   scope: string | undefined,
+  trading: ReadonlySet<string> = new Set(),
 ): InvestLine {
   const all = ready(assets) ?? []
   const unitsOf = (asset: SpotAsset) =>
@@ -113,7 +131,9 @@ export function selectInvestLine(
       ...(price || prices.status === "pending" ? {} : { priceFailed: true as const }),
     }
   }
-  const kept = all.filter((asset) => !shown.includes(asset) && (unitsOf(asset) ?? 0n) > 0n)
+  const kept = all.filter(
+    (asset) => !shown.includes(asset) && ((unitsOf(asset) ?? 0n) > 0n || trading.has(asset.id)),
+  )
   return {
     lines: [
       ...shown.map(figures),
@@ -121,6 +141,13 @@ export function selectInvestLine(
     ],
     hydrated: assets.status === "ready" && shown.every((asset) => unitsOf(asset) !== undefined),
     failed: assets.status === "failed",
+    unitsReadAt: new Map(
+      all.flatMap((asset) => {
+        const at =
+          scope === undefined ? undefined : heldEntry(balances, scope, asset.l2Token)?.readAt
+        return at === undefined ? [] : [[asset.id, at] as const]
+      }),
+    ),
   }
 }
 
@@ -154,15 +181,17 @@ export interface InvestPage {
   spotPrices: QueryEntry<readonly SpotPriceRead[]>
 }
 
-/** The session's Invest, rebuilt as its assets, their prices and its balances change. */
+/** The session's Invest, rebuilt as its assets, their prices, its balances and its orders change. */
 export function investLine(
   page: InvestPage,
   account: Service<ObsidionAccount>,
   balances: { view: ReadonlyStore<RecordSet<BalanceEntry>> },
+  moves: { view: ReadonlyStore<RecordSet<MoveRecord>> },
 ): ReadonlyStore<InvestLine> {
+  const trading = derived([moves.view] as const, (set) => tradingAssets(set.records))
   return derived(
-    [page.chain.spotAssets, page.spotPrices, balances.view, account] as const,
-    (assets, prices, balances, owner) =>
+    [page.chain.spotAssets, page.spotPrices, balances.view, account, trading] as const,
+    (assets, prices, balances, owner, trading) =>
       selectInvestLine(
         page.config.invest,
         assets,
@@ -171,6 +200,7 @@ export function investLine(
         owner.status === "ready"
           ? balanceScope(page.config.network, owner.value.getCompleteAddress().toString())
           : undefined,
+        trading,
       ),
   )
 }

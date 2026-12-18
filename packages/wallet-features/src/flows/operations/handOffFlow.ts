@@ -122,6 +122,9 @@ export function openHandOffFlow(latest: () => HandOffInputs) {
       check()
       const { progress } = page.prover
       let last = progress.get().signing
+      // A prompt already up when the flow opens.
+      if (last.started > last.ended)
+        step({ type: "signing", started: true, ended: false, failed: false })
       const offs = [
         operations.live.subscribe(check),
         operations.view.subscribe(check),
