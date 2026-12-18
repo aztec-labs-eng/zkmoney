@@ -48,7 +48,7 @@ export function LinkSheetContent({ title, subtitle, note, children }: ContentPro
   )
 }
 
-/** A paylink's or a request link's sheet: the amount, who, the link's mark and the note, over its step. */
+/** A request link's sheet: the amount, who, the link's mark and the note, over its step. */
 export function LinkSheetFrame({ onClose, ...content }: ContentProps & { onClose(): void }) {
   return (
     <Sheet onClose={onClose}>
