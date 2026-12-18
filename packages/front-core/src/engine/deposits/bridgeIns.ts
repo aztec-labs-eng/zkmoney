@@ -39,8 +39,6 @@ export interface BridgeInStart {
   inputDecimals: number
   outputSymbol: string
   outputDecimals: number
-  /** The L1 token that lands. */
-  outputToken: Address
   /** The quote the call is sent from: its last tx is the bridge call. */
   quote: BridgeInQuote
   feeUsd?: string
@@ -88,7 +86,6 @@ export function bridgeInTransition(
         inputDecimals: event.start.inputDecimals,
         outputSymbol: event.start.outputSymbol,
         outputDecimals: event.start.outputDecimals,
-        outputToken: event.start.outputToken,
         ...(bridged && { bridged: { ...bridged, amount: bridged.amount.toString() } }),
         status: "signing",
         startTime: event.start.startTime,

@@ -13,6 +13,7 @@ import {
   type SpotAsset,
 } from "@obsidion/front-core/headless"
 import { useAfter, useStore } from "@obsidion/front-core/react"
+import { NO_PAGED_ASSETS, selectPagedAssets, type PagedAssets } from "./investAsset"
 
 /** Invest's figures show after the first balance, as Savings' do. */
 const SHOWN_AFTER: After = { firstBalance: true }
@@ -90,28 +91,13 @@ declare module "@obsidion/front-core/headless" {
 
 const NO_ASSETS: readonly SpotAsset[] = []
 
-/**
- * The investing assets Wallet leaves out of its lists, from their read: none for a Session that
- * cannot invest, or once the read failed, so Wallet lists everything. Undefined while it is out.
- */
-export const walletAssets = (
-  canInvest: boolean,
-  assets: QueryState<readonly SpotAsset[]>,
-): readonly SpotAsset[] | undefined =>
-  !canInvest || assets.status === "failed"
-    ? NO_ASSETS
-    : assets.status === "ready"
-    ? assets.value
-    : undefined
-
-/** The investing assets Wallet leaves out of its lists; undefined until read. */
-export function useWalletAssets({
+/** The investing assets that have a page, as their read stands; none for a Session that cannot invest. */
+export function usePagedAssets({
   moveCommands,
-  page,
-}: Pick<Session, "moveCommands" | "page">): readonly SpotAsset[] | undefined {
-  return useStore(moveCommands ? page.chain.spotAssets : UNREAD, (assets) =>
-    walletAssets(!!moveCommands, assets),
-  )
+  investLine,
+}: Pick<Session, "moveCommands" | "investLine">): PagedAssets {
+  const assets = useStore(investLine, selectPagedAssets)
+  return moveCommands ? assets : NO_PAGED_ASSETS
 }
 
 /**

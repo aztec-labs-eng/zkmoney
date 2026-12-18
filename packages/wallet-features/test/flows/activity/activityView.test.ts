@@ -8,15 +8,14 @@ import {
   NO_FILTERS,
   removeFilter,
   selectActivity,
-  selectWalletItems,
+  selectWalletPreview,
   withPaylinks,
   type ActivityFilters,
 } from "../../../src/flows/activity/activityView"
+import type { PagedAssets } from "../../../src/flows/invest/investAsset"
 
 const at = (month: number, day: number, hour = 12, minute = 0, ms = 0) =>
   new Date(2026, month - 1, day, hour, minute, 0, ms).getTime()
-
-const NATIVE_ETH = "0x0000000000000000000000000000000000000000"
 
 // 13 November 2026, 15:00 local.
 const now = at(11, 13, 15)
@@ -85,7 +84,7 @@ const feed: Pick<Feed, "savings"> = {
 }
 
 const ids = (filters: Partial<ActivityFilters>) =>
-  selectActivity(feed, main, { ...NO_FILTERS, ...filters }, now, []).items.map((i) => i.id)
+  selectActivity(feed, main, { ...NO_FILTERS, ...filters }, now).items.map((i) => i.id)
 
 describe("selectActivity", () => {
   it("lists Main's feed without unpaid requests when nothing is filtered", () => {
@@ -261,103 +260,54 @@ describe("the asset filter", () => {
   })
   const items = [...main, wrapped, unwrapped]
 
+  const read = { status: "ready", assets: [eth] } as const
+  const listed = (filters: Partial<ActivityFilters>, assets: PagedAssets = read) =>
+    selectActivity(feed, items, { ...NO_FILTERS, ...filters }, now, assets)
+
   it("lists what moves the asset, under the Wallet, with its chip", () => {
     const filters = { ...NO_FILTERS, asset: "eth" }
-    const list = selectActivity(feed, items, filters, now, [eth])
-    expect(list.items.map((i) => i.id)).toEqual(["wrapped", "unwrapped"])
+    expect(listed(filters).items.map((i) => i.id)).toEqual(["wrapped", "unwrapped"])
     expect(activeFilters(filters)).toEqual([{ kind: "asset", value: "eth" }])
   })
 
-  it("lists nothing until the assets are read", () => {
-    expect(selectActivity(feed, items, { ...NO_FILTERS, asset: "eth" }, now).items).toEqual([])
-  })
-})
-
-describe("investing activity", () => {
-  const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
-  const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
-  const L2 = `0x${"e7".repeat(32)}`
-  const eth = { id: "eth", held: { underlying: WETH, l2Token: L2 } } as never
-  const ethDeposit = item("ethDeposit", at(11, 12, 9), {
-    kind: "deposit",
-    direction: "in",
-    record: { phase: "claimed", tokenAddress: WETH.toLowerCase() },
-  })
-  const bridging = item("bridging", at(11, 12, 8), {
-    kind: "bridgeIn",
-    direction: "in",
-    pending: true,
-    record: { status: "pending", outputToken: WETH },
-  })
-  const bridgeFilled = item("bridgeFilled", at(11, 12, 7), {
-    kind: "bridgeIn",
-    direction: "in",
-    pending: true,
-    record: { status: "filled", outputToken: WETH },
-  })
-  const bridgedLanded = item("bridgedLanded", at(11, 12, 6), {
-    kind: "deposit",
-    direction: "in",
-    pending: true,
-    record: { phase: "sweeping", tokenAddress: NATIVE_ETH, rowToken: WETH },
-  })
-  const ethWithdrawal = item("ethWithdrawal", at(11, 12, 5), {
-    kind: "withdrawal",
-    record: { phase: "done", deployment: { l2Token: L2 } },
-  })
-  const usdcDeposit = item("usdcDeposit", at(11, 12, 4), {
-    kind: "deposit",
-    direction: "in",
-    record: { phase: "claimed", tokenAddress: USDC },
-  })
-  const bridgePays = item("bridgePays", at(11, 12, 3), {
-    kind: "bridgeIn",
-    direction: "out",
-    record: { status: "filled", outputToken: WETH },
-    pays: { name: "leo" },
-  })
-  const investing = ["ethDeposit", "bridging", "bridgeFilled", "bridgedLanded", "ethWithdrawal"]
-  const items = [
-    ethDeposit,
-    bridging,
-    bridgeFilled,
-    bridgedLanded,
-    ethWithdrawal,
-    usdcDeposit,
-    bridgePays,
-  ]
-
-  it("lists what moves an investing asset on its page, bridge-ins on their way included", () => {
-    const list = selectActivity(feed, items, { ...NO_FILTERS, asset: "eth" }, now, [eth])
-    expect(list.items.map((i) => i.id)).toEqual(investing)
+  it("leaves what moves the asset to its page, off the Wallet filter", () => {
+    expect(listed({ account: "wallet" }).items.map((i) => i.id)).toEqual(ids({ account: "wallet" }))
   })
 
-  it("keeps it off the Wallet filter, which keeps the rest", () => {
-    const list = selectActivity(feed, items, { ...NO_FILTERS, account: "wallet" }, now, [eth])
-    expect(list.items.map((i) => i.id)).toEqual(["usdcDeposit", "bridgePays"])
+  it("keeps it in the unfiltered list, read or not", () => {
+    const all = [...ids({}), "wrapped", "unwrapped"]
+    expect(listed({}).items.map((i) => i.id)).toEqual(all)
+    expect(listed({}, { status: "pending" }).items.map((i) => i.id)).toEqual(all)
   })
 
-  it("keeps it in the unfiltered list", () => {
-    const list = selectActivity(feed, items, NO_FILTERS, now, [eth])
-    expect(list.items).toEqual(items)
+  it.each([
+    ["the asset", { asset: "eth" }],
+    ["the Wallet", { account: "wallet" as const }],
+  ])("lists nothing under %s filter while the assets are unread or failed", (_, filters) => {
+    for (const status of ["pending", "failed"] as const)
+      expect(listed(filters, { status })).toEqual({ account: "main", items: [], assets: status })
   })
 
-  it("keeps it off the Wallet page", () => {
-    expect(selectWalletItems(items, [eth])?.map((i) => i.id)).toEqual(["usdcDeposit", "bridgePays"])
-  })
+  describe("the Wallet preview", () => {
+    const home = { items, hydrated: true }
+    const settled = main.filter((i) => i !== request)
 
-  it("lists nothing on the Wallet page or under its filter until the assets are read", () => {
-    expect(selectWalletItems(items, undefined)).toBeUndefined()
-    const list = selectActivity(feed, items, { ...NO_FILTERS, account: "wallet" }, now)
-    expect(list).toEqual({ account: "main", items: [], unread: true })
-  })
+    it("lists Main's settled items but what moves an asset with a page", () => {
+      expect(selectWalletPreview(home, read)).toEqual(settled)
+    })
 
-  it("lists everything on the Wallet page when there is no investing asset", () => {
-    expect(selectWalletItems(items, [])).toEqual(items)
-  })
+    it("lists everything once the assets' read failed", () => {
+      expect(selectWalletPreview(home, { status: "failed" })).toEqual([
+        ...settled,
+        wrapped,
+        unwrapped,
+      ])
+    })
 
-  it("lists the unfiltered list before the assets are read", () => {
-    expect(selectActivity(feed, items, NO_FILTERS, now).items).toEqual(items)
+    it("is unread while the feed or the assets are", () => {
+      expect(selectWalletPreview(home, { status: "pending" })).toBeUndefined()
+      expect(selectWalletPreview({ ...home, hydrated: false }, read)).toBeUndefined()
+    })
   })
 })
 

@@ -36,7 +36,7 @@ import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNot
 import { OldVersionWithdrawalsNotice } from "../OldVersionWithdrawalsNotice/OldVersionWithdrawalsNotice"
 import { getOldVersionWithdrawalStore } from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
 import { useSavingsAvailable } from "@obsidion/wallet-features/flows/savings/useSavings"
-import { useWalletAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
+import { usePagedAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
 import {
   ActivityDetailHost,
   useActivityHost,
@@ -142,7 +142,7 @@ function Activity({ pages }: { pages: TransferPages }) {
       ? { ...NO_FILTERS, asset: params.get("asset")! }
       : NO_FILTERS,
   )
-  const assets = useWalletAssets(walletSession)
+  const assets = usePagedAssets(walletSession)
   const [draft, setDraft] = useState<FilterDraft | null>(null)
   const panelId = useId()
   const titleId = useId()
@@ -155,8 +155,8 @@ function Activity({ pages }: { pages: TransferPages }) {
   const list = selectActivity(feed, pagedItems(feed.items, page), filters, now, assets)
   const onSavings = list.account === "savings"
   const hydrated = onSavings ? feed.savings.hydrated : feed.hydrated
-  // The Wallet filter waits on the investing assets too, so it never shows what it then drops.
-  const shown = hydrated && !(list.account === "main" && list.unread)
+  const assetsRead = list.account === "main" ? list.assets : undefined
+  const shown = hydrated && !assetsRead
   const total = onSavings ? feed.savings.items.length : feed.items.length
   // Requests from contacts only: the count leaves out sent requests and the non-contact inbox.
   const open = selectRequests(feed).received.length
@@ -354,7 +354,8 @@ function Activity({ pages }: { pages: TransferPages }) {
           ariaLabel={copy.applied}
         />
       )}
-      {!shown && <ActivityFeedSkeleton />}
+      {(!hydrated || assetsRead === "pending") && <ActivityFeedSkeleton />}
+      {hydrated && assetsRead === "failed" && <EmptyState body={copy.assetsFailed} />}
       {shown &&
         days.map(({ day, rows }) => (
           <Section key={day}>

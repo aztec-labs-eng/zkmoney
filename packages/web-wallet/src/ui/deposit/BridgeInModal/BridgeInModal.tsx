@@ -408,7 +408,6 @@ export function BridgeInModal({
         inputDecimals: inDecimals,
         outputSymbol: landing.symbol,
         outputDecimals: outDecimals,
-        outputToken: quoteRequest.outputToken,
       },
       feeUsd: feeDollars,
       ...(paying && {

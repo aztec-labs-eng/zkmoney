@@ -20,7 +20,7 @@ const UNIT = 10n ** 18n
 const DAY = 86_400_000
 const MINUTE = 60_000
 
-const KINDS = ["held", "arriving", "long", "bridging"] as const
+const KINDS = ["held", "arriving", "long"] as const
 export type InvestFixture = (typeof KINDS)[number]
 
 /** Keeps the fixture across the app's own navigation, which drops the query. */
@@ -30,8 +30,7 @@ const KEY = "ui-capture.invest-fixture"
  * `?investFixture=<kind>`: ETH listed and priced, with its activity.
  * - `held`: 0.5 ETH held, landed a couple of minutes ago, and a dollar deposit that landed today;
  * - `arriving`: none held, and 0.5 ETH on its way;
- * - `long`: as `held`, with a dollar deposit large enough that its amount wraps in the bell;
- * - `bridging`: as `held`, with 0.0998 ETH bridging in from Base.
+ * - `long`: as `held`, with a dollar deposit large enough that its amount wraps in the bell.
  */
 export function investFixture(): InvestFixture | null {
   if (!fixtureState()) return null
@@ -184,23 +183,6 @@ export async function seedInvest(session: Session, kind: InvestFixture): Promise
       kind === "long" ? 123_456_789_012_345n * UNIT + (67n * UNIT) / 100n : 250n * UNIT
     await landed("d4", dollars, now - 5.5 * 60 * MINUTE, DEMO_L1_TOKEN as Address)
     await landed("d3", HELD, now - 2 * MINUTE)
-    if (kind === "bridging")
-      await session.bridgeIns.rebuild({
-        originTxHash: field("b1") as Hex,
-        originChainId: 8453,
-        depositor: "0x5e0de4c0ffee00000000000000000000000000e7",
-        recipient: `0x${"b2".repeat(20)}` as Address,
-        symbol: "ETH",
-        inputAmount: ((UNIT * 1_000n) / 10_000n).toString(),
-        outputAmount: ((UNIT * 998n) / 10_000n).toString(),
-        fee: ((UNIT * 2n) / 10_000n).toString(),
-        inputDecimals: 18,
-        outputSymbol: "WETH",
-        outputDecimals: 18,
-        outputToken: WETH,
-        status: "pending",
-        startTime: now - 3 * MINUTE,
-      })
     return
   }
   await sipaDeposits.adopt({

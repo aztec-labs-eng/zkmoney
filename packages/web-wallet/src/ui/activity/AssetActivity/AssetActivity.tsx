@@ -68,9 +68,10 @@ export function AssetActivity({ line }: { line: InvestLineFigures }) {
   const now = useStore(page.wallClock)
   const { asset } = line
   const symbol = assetSymbol(page.config.investCopy, asset.id)
-  const items = selectActivity(feed, feed.items, { ...NO_FILTERS, asset: asset.id }, now, [
-    asset,
-  ]).items
+  const items = selectActivity(feed, feed.items, { ...NO_FILTERS, asset: asset.id }, now, {
+    status: "ready",
+    assets: [asset],
+  }).items
   // The slot grid times a deposit on its way: read only while one is.
   const coming = items.some((item) => item.kind === "deposit" && item.pending)
   const grid = useStore(coming ? page.slotGrid : UNREAD)

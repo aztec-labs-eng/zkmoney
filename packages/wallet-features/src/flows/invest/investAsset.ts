@@ -5,6 +5,7 @@ import {
   isUnfundedSipaDeposit,
   type ArrivalGrid,
   type FeedItem,
+  type InvestLine,
   type InvestLineFigures,
   type QueryState,
   type SipaDeposit,
@@ -17,21 +18,37 @@ type AssetTokens = Pick<SpotAsset, "held">
 
 const same = (a: string | undefined, b: string) => a?.toLowerCase() === b.toLowerCase()
 
-/**
- * Whether a feed item moves `asset`: a deposit that settles in its token, a bridge-in on its way
- * that lands it, or a withdrawal that burns it.
- */
+/** Whether a feed item moves `asset`: a deposit that settles in its token, or a withdrawal that burns it. */
 export function movesAsset(item: FeedItem, asset: AssetTokens): boolean {
   if (item.kind === "deposit") return same(depositSettlesIn(item.record), asset.held.underlying)
-  if (item.kind === "bridgeIn")
-    return !item.pays && same(item.record.outputToken, asset.held.underlying)
   if (item.kind === "withdrawal") return same(item.record.deployment?.l2Token, asset.held.l2Token)
   return false
 }
 
-/** Whether a feed item moves any of the investing `assets`: its asset's page lists it, not Wallet. */
+/** Whether a feed item moves any of `assets`. */
 export const movesInvesting = (item: FeedItem, assets: readonly AssetTokens[]): boolean =>
   assets.some((asset) => movesAsset(item, asset))
+
+/** The investing assets that have a page, as their read stands. */
+export type PagedAssets =
+  | { status: "pending" }
+  | { status: "ready"; assets: readonly Pick<SpotAsset, "id" | "held">[] }
+  | { status: "failed" }
+
+/** No investing asset has a page: a Session that cannot invest, or a deployment without Investments. */
+export const NO_PAGED_ASSETS: PagedAssets = { status: "ready", assets: [] }
+
+/**
+ * The assets with a page, from the Invest line: the listed ones, then each delisted one the account
+ * still holds. Pending until the line is read.
+ */
+export function selectPagedAssets({ lines, hydrated, failed }: InvestLine): PagedAssets {
+  if (failed) return { status: "failed" }
+  if (!hydrated) return { status: "pending" }
+  return lines.length
+    ? { status: "ready", assets: lines.map((line) => line.asset) }
+    : NO_PAGED_ASSETS
+}
 
 /**
  * The id of the investing asset a deposit that settles in `settlesIn` lands in; undefined when it
