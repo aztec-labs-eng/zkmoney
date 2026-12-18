@@ -4,9 +4,15 @@ import { cardTransactions } from "@obsidion/wallet-features/card/cardHistory"
 import { cardUI } from "@obsidion/wallet-features/card/card.copy"
 import { fmt } from "../../../lib/fmt"
 import { useState } from "react"
-import { cardCopy, cardPanels, cardDisputeReasons } from "@obsidion/wallet-features/card/card.copy"
+import { cardCopy, cardPanels } from "@obsidion/wallet-features/card/card.copy"
 import { cardFunds, type CardSnapshot } from "@obsidion/wallet-features/card/cardView"
-import type { CardHistorySnapshot } from "@obsidion/front-core"
+import { CardRecords } from "../CardRecords/CardRecords"
+import type {
+  CardApplications,
+  CardDisputes,
+  QueryState,
+  CardHistorySnapshot,
+} from "@obsidion/front-core"
 import type { CardFlowState, CardPanel } from "@obsidion/wallet-features/card/cardFlowState"
 import styles from "../CardScreen/CardScreen.module.css"
 
@@ -14,6 +20,10 @@ export interface CardWorkspaceProps {
   state: CardFlowState
   snapshot?: CardSnapshot
   history?: CardHistorySnapshot
+  applications?: QueryState<CardApplications>
+  disputes?: QueryState<CardDisputes>
+  connected?: boolean
+  refreshRecords?(): void
   fresh: boolean
   decimals: number
   symbol: string
@@ -183,6 +193,12 @@ export function CardWorkspace(props: CardWorkspaceProps) {
             <h2>{cardUI.getACard}</h2>
             <p role="status">{cardCopy.applicationUnavailable}</p>
             <button disabled>{cardUI.verifyIdentityAndApply}</button>
+            <CardRecords
+              kind="application"
+              records={props.applications}
+              connected={props.connected ?? false}
+              refresh={() => props.refreshRecords?.()}
+            />
           </>
         )}
         {state.panel === "fund" && (
@@ -299,24 +315,14 @@ export function CardWorkspace(props: CardWorkspaceProps) {
           <>
             <h2>{cardUI.reportAProblem}</h2>
             <p role="status">{cardCopy.disputeUnavailable}</p>
-            {field("transactionId", cardUI.transaction)}
-            <label className={styles.field}>
-              {cardUI.reasonCode}
-              <select
-                disabled
-                value={fields.reasonCode ?? "unauthorized"}
-                onChange={(event) => setFields({ ...fields, reasonCode: event.target.value })}
-              >
-                {Object.entries(cardDisputeReasons).map(([code, label]) => (
-                  <option key={code} value={code}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {field("description", cardUI.describeTheProblem)}
             <button disabled>{cardUI.submitReport}</button>
             <p>{cardUI.aSubmittedCaseDoesNotCreate}</p>
+            <CardRecords
+              kind="dispute"
+              records={props.disputes}
+              connected={props.connected ?? false}
+              refresh={() => props.refreshRecords?.()}
+            />
           </>
         )}
         {state.panel === "recovery" && (

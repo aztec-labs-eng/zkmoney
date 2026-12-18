@@ -1,0 +1,26 @@
+.record {
+  margin-top: 16px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--surface-card);
+  overflow-wrap: anywhere;
+}
+.record h4 {
+  margin: 0 0 12px;
+}
+.record .details {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.record time {
+  color: var(--text-secondary);
+}
+
+.details dt {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.details dd {
+  margin-bottom: 8px;
+}

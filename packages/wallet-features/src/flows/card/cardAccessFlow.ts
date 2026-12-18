@@ -50,6 +50,16 @@ export function openCardAccessFlow(
     get history() {
       return queries?.history
     },
+    get applications() {
+      return queries?.applications
+    },
+    get disputes() {
+      return queries?.disputes
+    },
+    refreshRecords() {
+      queries?.applications.refresh()
+      queries?.disputes.refresh()
+    },
     start(ended: AbortSignal) {
       signal = ended
       form.start(ended)
@@ -139,7 +149,11 @@ export function openCardAccessFlow(
           commands: createCardCommands(session.db),
           now: session.page.now,
           requestRef: ports.requestRef,
-          refresh: () => queries?.state.refresh(),
+          refresh: () => {
+            queries?.state.refresh()
+            queries?.applications.refresh()
+            queries?.disputes.refresh()
+          },
         }
         await form.resume()
         if (signal?.aborted) {

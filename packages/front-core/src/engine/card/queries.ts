@@ -1,4 +1,8 @@
 import {
+  cardApplicationsSchema,
+  cardDisputesSchema,
+  type CardApplications,
+  type CardDisputes,
   cardHistorySchema,
   cardStateSchema,
   type CardHistorySnapshot,
@@ -33,5 +37,15 @@ export function createCardQueries(
     poll: 5_000,
     final: (value) => ["confirmed", "complete", "rejected", "cancelled"].includes(value.status),
   })
-  return { state, history, operation }
+  const applications = query<[], CardApplications, typeof needs>("card.applications", {
+    needs,
+    load: (signal, { session }) =>
+      gateway.read("/card/applications", session, cardApplicationsSchema, signal),
+  })()
+  const disputes = query<[], CardDisputes, typeof needs>("card.disputes", {
+    needs,
+    load: (signal, { session }) =>
+      gateway.read("/card/disputes", session, cardDisputesSchema, signal),
+  })()
+  return { state, history, operation, applications, disputes }
 }

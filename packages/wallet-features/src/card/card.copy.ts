@@ -1,8 +1,26 @@
 /** Proposed product copy. Cached Paper defines the visual source, not approval of these added flow messages. */
 export const cardCopy = {
   title: "Card",
+  applications: "Your applications",
+  disputes: "Your reports",
+  recordsLoading: "Loading saved updates…",
+  recordsUnavailable:
+    "We cannot load your saved updates. Try again before you start another request.",
+  recordsStale: "These saved updates may be out of date.",
+  noApplications: "No saved applications.",
+  noDisputes: "No saved reports.",
+  refreshRecords: "Refresh status",
+  updated: "Last update",
+  reference: "Reference",
+  correctionUnavailable:
+    "The sponsor needs more information. Correction details and secure submission are not available here yet.",
+  applicationApproved: "Your application is approved. Card setup remains a separate step.",
+  reportAccepted:
+    "Your report is saved. This does not confirm a refund or a decision from the provider.",
+  lifecycleUnknown: "Status unavailable",
+
   applicationUnavailable:
-    "Card applications are not available in this wallet yet. Identity checks and sponsor documents are required.",
+    "New applications and corrections require the identity check and sponsor documents. These are not available here yet.",
   fundingUnavailable:
     "Deposits are not available in this wallet yet. Credential verification and the contract connection are required.",
   withdrawalUnavailable:
@@ -10,7 +28,7 @@ export const cardCopy = {
   independentUnavailable:
     "Independent withdrawals are not available in this wallet yet. Request recovery and collection need the contract connection.",
   disputeUnavailable:
-    "Dispute reports are not available in this wallet yet. The encrypted evidence connection is required.",
+    "New reports require a secure evidence connection. This is not available here yet.",
   recoveryUnavailable:
     "Controller recovery is not available in this wallet yet. Each account and Vault transition requires confirmation.",
   migrationUnavailable:
@@ -153,3 +171,21 @@ export const cardDisputeReasons = {
   refund_not_received: "I did not receive a promised refund",
   other: "Another problem",
 } as const
+
+/** These labels describe safe gateway snapshots. They do not promise provider deadlines or outcomes. */
+export const cardApplicationStatuses: Record<string, string> = {
+  pending: "Application pending",
+  submitted: "Application under review",
+  unknown: "Application outcome not confirmed",
+  correction: "More information needed",
+  approved: "Application approved",
+  rejected: "Application not approved",
+}
+export const cardDisputeStatuses: Record<string, string> = {
+  requested: "Report saved",
+  submitted: "Report submitted",
+  unknown: "Report outcome not confirmed",
+  open: "Case open",
+  resolved: "Case resolved",
+  rejected: "Report not accepted",
+}

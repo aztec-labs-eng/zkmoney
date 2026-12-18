@@ -62,3 +62,15 @@ export const cardHistorySchema = z.object({
   ),
 })
 export type CardHistorySnapshot = z.infer<typeof cardHistorySchema>
+
+/** Safe lifecycle projections. Provider evidence and refusal bodies never enter these records. */
+const lifecycleRecord = z.object({
+  id: z.uuid(),
+  status: z.string(),
+  local_revision: amount,
+  updated_at: z.iso.datetime(),
+})
+export const cardApplicationsSchema = z.array(lifecycleRecord)
+export const cardDisputesSchema = z.array(lifecycleRecord.extend({ transaction_id: z.uuid() }))
+export type CardApplications = z.infer<typeof cardApplicationsSchema>
+export type CardDisputes = z.infer<typeof cardDisputesSchema>

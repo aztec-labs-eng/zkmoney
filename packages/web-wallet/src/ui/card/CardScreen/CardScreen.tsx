@@ -34,6 +34,8 @@ export function CardScreen() {
   const failure = useStore(flow.failure)
   const snapshot = useStore(flow.snapshot ?? UNREAD)
   const history = useStore(flow.history ?? UNREAD)
+  const applications = useStore(flow.applications ?? UNREAD)
+  const disputes = useStore(flow.disputes ?? UNREAD)
   const loaded = snapshot.status === "ready" ? snapshot.value : undefined
   const ready = connection === "ready"
   const checkpointFresh =
@@ -82,6 +84,10 @@ export function CardScreen() {
         <CardWorkspace
           state={state}
           snapshot={loaded}
+          applications={applications}
+          disputes={disputes}
+          connected={ready}
+          refreshRecords={flow.refreshRecords}
           history={history.status === "ready" ? history.value : undefined}
           fresh={
             ready && checkpointFresh && snapshot.status === "ready" && snapshot.error === undefined
