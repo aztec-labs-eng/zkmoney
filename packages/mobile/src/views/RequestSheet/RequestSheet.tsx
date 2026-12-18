@@ -5,9 +5,9 @@ import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
 import { useRef, useState } from "react"
 import { Alert, StyleSheet, View } from "react-native"
 import {
-  Announced,
   Avatar,
   Button,
+  Callout,
   type DetailItem,
   DetailRows,
   Sheet,
@@ -17,8 +17,10 @@ import {
 } from "@obsidion/mobile-ds"
 import { bubbleFigure } from "../../logic/contacts/contacts"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
+import { splitWords } from "../../logic/failure/failure"
 import { fill } from "../../logic/fill/fill"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
+import { tryAgain } from "../FailureMessage/FailureMessage.copy"
 import type { PaidRequest } from "../PaySheet/PaySheet"
 import { copy as txCopy } from "../TxDetailSheet/TxDetailSheet.copy"
 import { copy } from "./RequestSheet.copy"
@@ -60,7 +62,8 @@ export function RequestSheet({
   onClose(): void
 }) {
   const [busy, setBusy] = useState<"answer" | "remind">()
-  const [reminded, setReminded] = useState<"sent" | "failed">()
+  /** The reminder went, or it didn't, with the page's failure when it gave one. */
+  const [reminded, setReminded] = useState<"sent" | { failure?: EngineFailure }>()
   const [problem, setProblem] = useState<string | EngineFailure>()
   // One question at a time: a second tap before the first shows would ask twice.
   const asking = useRef(false)
@@ -85,7 +88,7 @@ export function RequestSheet({
     setReminded(undefined)
     const reply = await engine.request("remindRequest", { id: request.id })
     setBusy(undefined)
-    setReminded(reply.ok && reply.value ? "sent" : "failed")
+    setReminded(reply.ok ? (reply.value ? "sent" : {}) : { failure: reply.failure })
   }
 
   const confirmCancel = () => {
@@ -108,13 +111,8 @@ export function RequestSheet({
   }
 
   const remindState =
-    busy === "remind"
-      ? "sending"
-      : reminded === "failed"
-      ? "failed"
-      : request.reminded || reminded === "sent"
-      ? "sent"
-      : "idle"
+    busy === "remind" ? "sending" : request.reminded || reminded === "sent" ? "sent" : "idle"
+  const unreminded = typeof reminded === "object" ? reminded : undefined
   const rows: DetailItem[] = [
     [requestCopy.rows.amount, bubbleFigure(line)],
     ...(request.note ? [[requestCopy.rows.note, request.note] as const] : []),
@@ -161,15 +159,34 @@ export function RequestSheet({
         subtitle={who.title}
         mark={<Avatar name={who.initial} size={size.sheetAvatar} />}
         markAction={
-          contact && { label: fill(txCopy.openContact, { name: contact.name }), onPress: contact.open }
+          contact && {
+            label: fill(txCopy.openContact, { name: contact.name }),
+            onPress: contact.open,
+          }
         }
       />
       <DetailRows rows={rows} />
       {problem &&
         (typeof problem === "string" ? (
-          <Announced tone="bad">{problem}</Announced>
+          <Callout tone="bad" {...splitWords(problem)} announce />
         ) : (
           <FailureMessage failure={problem} reports={engine.reports} />
+        ))}
+      {unreminded &&
+        (unreminded.failure ? (
+          <FailureMessage
+            failure={unreminded.failure}
+            reports={engine.reports}
+            words={copy.errors.remindFailed}
+            onRetry={() => void remind()}
+          />
+        ) : (
+          <Callout
+            tone="bad"
+            {...splitWords(copy.errors.remindFailed)}
+            announce
+            actions={[{ title: tryAgain, onPress: () => void remind() }]}
+          />
         ))}
       <View style={styles.buttons}>
         <View style={styles.half}>

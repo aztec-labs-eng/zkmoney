@@ -28,6 +28,7 @@ import {
   oldVersionWithdrawalTask,
   incomingRequestTrim,
   payerApprovals,
+  sentRecipientApprovals,
   moveQuotes,
   vaultSwapQuotes,
   vaultSwapTargets,
@@ -582,7 +583,14 @@ export function sessionFront(
             payerApprovals({
               requests: signedIn.requests,
               rows: derived([signedIn.reads.paying], (rows) => rows.records),
-              approve: (address) => contacts.approveAutoAdded(address),
+              approve: (address) => contacts.approveContact(address),
+            }),
+            // One-time backfill for outgoing sends synced on older builds.
+            sentRecipientApprovals({
+              db,
+              contacts,
+              transfers,
+              operations: session.operations,
             }),
             incomingRequestTrim(signedIn.requests),
             ensContactNames(contacts, page.chain.ensName),

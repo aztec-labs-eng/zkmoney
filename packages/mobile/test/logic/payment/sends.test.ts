@@ -166,6 +166,37 @@ test("a send whose last payment failed while it waited goes only if the person s
   assert.deepEqual(asked, ["queueAction:hold", "send"])
 })
 
+test("a held send confirmed again from its sheet goes once, as the form now has it", () => {
+  const { payment, sends, asked, goTo } = phone()
+  payment.set(LAST)
+  sends.pay(SEND)
+  payment.set(failed())
+  assert.equal(sends.get()?.step, "held")
+  const edited: PayRequest = { method: "send", params: { amount: "7", tag: "alex" } }
+  sends.pay(edited)
+  assert.deepEqual(asked, ["queueAction:hold", "queueAction:forget", "send"])
+  assert.deepEqual(sends.get()?.request, edited)
+  // The passkey's sheet takes the app out of front, and back.
+  goTo(false)
+  goTo(true)
+  payment.set(running("proving", Date.now() + 1))
+  assert.deepEqual(asked, ["queueAction:hold", "queueAction:forget", "send"])
+  assert.equal(carried(sends.get()), true)
+})
+
+test("a held send the person drops never goes, and the page drops its hold", () => {
+  const { payment, sends, asked, goTo } = phone()
+  payment.set(LAST)
+  sends.pay(SEND)
+  payment.set(failed())
+  assert.equal(sends.cancel(), true)
+  sends.sendAnyway()
+  goTo(false)
+  goTo(true)
+  payment.set(landed())
+  assert.deepEqual(asked, ["queueAction:hold", "queueAction:forget"])
+})
+
 test("a held send that the person cancels still shows as held while its sheet closes", () => {
   const { payment, sends } = phone()
   payment.set(LAST)

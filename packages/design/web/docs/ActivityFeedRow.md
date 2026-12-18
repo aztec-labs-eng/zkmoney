@@ -27,6 +27,10 @@ the full button size, for a list whose rows are mostly their actions, as Paylink
 link. Group rows under `SectionHeader tone="muted"` date labels with 6px between rows and 24px
 between groups.
 
+`amountDetail` puts a second, smaller line under the amount in the secondary color, such as its
+worth in dollars under an asset amount. `ActivityFeedGroup` holds rows as one card divided by lines,
+in place of a card per row, for a short list such as an asset's Activity.
+
 `ActivityFeedSkeleton` stands in for the feed while it loads: a date label over `rows` placeholders
 with the row's size and the same 6px gap, under one `Shimmer`, so the loaded feed lands without a
 jump.

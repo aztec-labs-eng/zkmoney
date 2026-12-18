@@ -53,6 +53,9 @@ const featureId = z.string().min(1)
 /** A line of text a wallet shows as it is: bounded, so a document cannot break a layout. */
 const words = z.string().min(1).max(80)
 
+/** A paragraph a wallet shows as it is: longer than `words`, still bounded for a layout. */
+const prose = z.string().min(1).max(600)
+
 /** A page a user opens from the wallet: https on every network. */
 const termsLink = z.strictObject({
   label: words,
@@ -85,6 +88,8 @@ const assetWords = z.strictObject({
   /** What the wallet calls the token, which may differ from the token's own symbol. */
   symbol: assetSymbol,
   about: words,
+  /** What the asset is, in one paragraph; a build that reads it shows it in place of `about`. */
+  description: prose.optional(),
   /** Where the dollar price comes from. */
   priceFrom: words,
   risk: words,

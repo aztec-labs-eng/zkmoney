@@ -12,7 +12,8 @@ import {
   selectInvestDepositFunds,
   selectInvestDepositLimits,
   selectInvestDepositOutcome,
-} from "../../../src/flows/invest/investDeposit"
+  selectInvestCoins,
+} from "../../../src/flows/deposit/investDeposit"
 
 const E18 = 10n ** 18n
 const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
@@ -63,6 +64,32 @@ describe("investDepositCoin", () => {
 
   it("names no coin for an asset no row of the table takes", () => {
     expect(investDepositCoin({ options: [coin(DAI, "DAI")] }, asset(WETH))).toBeUndefined()
+  })
+})
+
+describe("selectInvestCoins", () => {
+  const options = [coin(DAI, "DAI"), coin(NATIVE, "ETH", WETH), coin(WBTC, "WBTC")]
+  const line = (underlying: string, delisted?: true) => ({
+    asset: asset(underlying),
+    ...(delisted ? { delisted } : {}),
+  })
+  const symbols = (...args: Parameters<typeof selectInvestCoins>) =>
+    selectInvestCoins(...args).map(({ coin }) => coin.symbol)
+
+  it.each([
+    ["each listed asset the table takes", [line(WETH), line(WBTC)], [], false, ["ETH", "WBTC"]],
+    ["no delisted asset", [line(WETH, true), line(WBTC)], [], false, ["WBTC"]],
+    [
+      "no coin Wallet already lists",
+      [line(WETH), line(WBTC)],
+      [{ symbol: "WBTC" }],
+      false,
+      ["ETH"],
+    ],
+    ["no asset the table does not take", [line(CBBTC)], [], false, []],
+    ["nothing while the account settles its name", [line(WETH)], [], true, []],
+  ])("lists %s", (_, lines, offered, settling, expected) => {
+    expect(symbols(lines, { options }, offered, settling)).toEqual(expected)
   })
 })
 
