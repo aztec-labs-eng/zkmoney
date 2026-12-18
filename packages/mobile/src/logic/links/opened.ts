@@ -10,7 +10,7 @@ export interface LinksNative {
   addListener(event: "onLink", listener: () => void): { remove(): void }
 }
 
-/** Where a link the phone opened the app with takes it, when not to a paylink's or a request link's sheet. */
+/** Where a link the phone opened the app with takes it, when not to a link's own sheet. */
 export type OpenedNext =
   /** Send, with the payee's @tag in its search, as a scanned pay link opens it. */
   | { kind: "send"; tag: string }
@@ -32,8 +32,8 @@ export interface OpenedLinks {
 /**
  * Follows the links the phone opens the app with (internal-docs/mobile/README.md, "Links"). The native
  * module holds each link and hands it to the page, and this file hears only the page's reply: a
- * paylink's or a request link's id, which opens its sheet through `links`, a payee's @tag, or a
- * kind. It asks
+ * paylink's, a request link's or a split link's id, which opens its sheet through `links`, a
+ * payee's @tag, or a kind. It asks
  * when a link arrives and whenever the page has loaded, so a link that cold-started the app waits
  * for the page, and a page that iOS or Android reloaded gets the open link again.
  */
@@ -57,11 +57,12 @@ export function followOpenedLinks(
     // The phone holds only the newest link, so it replaces the link's sheet, as a newer link's does.
     // A claim Wallet carries runs on, since dropping its link would stop it.
     const shown = links.get()
-    if (shown && !shown.carried && link.kind !== "paylink" && link.kind !== "request")
-      links.close(shown.id)
+    const sheet = link.kind === "paylink" || link.kind === "request" || link.kind === "split"
+    if (shown && !shown.carried && !sheet) links.close(shown.id)
     switch (link.kind) {
       case "paylink":
-      case "request": {
+      case "request":
+      case "split": {
         const { kind, id } = link
         show(undefined)
         links.show({
@@ -84,8 +85,6 @@ export function followOpenedLinks(
       case "connect":
         show({ kind: "missing", feature: "connect" })
         return
-      // The app has no split link's sheet, so the browser takes the link.
-      case "split":
       case "unknown":
         show(undefined)
         void native.openInBrowser()

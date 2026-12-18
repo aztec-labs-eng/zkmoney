@@ -96,11 +96,18 @@ import { AskScreen } from "../AskScreen/AskScreen"
 import { AskSheet } from "../AskSheet/AskSheet"
 import type { BalancePage, BalancePager } from "../BalanceHead/BalanceHead"
 import { RenameSheet, type Renamed } from "../RenameSheet/RenameSheet"
-import { PaySheet, draftSend, openingForm, type PayTo } from "../PaySheet/PaySheet"
+import {
+  PaySheet,
+  draftSend,
+  openingForm,
+  type PaidRequest,
+  type PayTo,
+} from "../PaySheet/PaySheet"
 import { AddFundsScreen } from "../AddFundsScreen/AddFundsScreen"
 import { DepositScreen } from "../DepositScreen/DepositScreen"
 import { ReceiveSheet } from "../ReceiveSheet/ReceiveSheet"
 import { RequestLinkSheet } from "../RequestLinkSheet/RequestLinkSheet"
+import { SplitLinkSheet } from "../SplitLinkSheet/SplitLinkSheet"
 import { RequestScreen } from "../RequestScreen/RequestScreen"
 import { ScanScreen } from "../ScanScreen/ScanScreen"
 import { SendScreen } from "../SendScreen/SendScreen"
@@ -940,19 +947,19 @@ export function Root({
         links.close(claiming.id)
       },
     }
+  const payLinked = (id: string) => (payee: string, request: PaidRequest) => {
+    if (!account) return
+    // The pay sheet carries the request from here, so the page no longer holds the link.
+    links.close(id)
+    pay({ kind: "tag", tag: payee, request })
+  }
   const sheet =
     linkSheet && linkSheet.link.kind === "paylink" ? (
       <ClaimSheet {...linkSheet} />
+    ) : linkSheet && linkSheet.link.kind === "split" ? (
+      <SplitLinkSheet {...linkSheet} onPay={payLinked(linkSheet.link.id)} />
     ) : linkSheet ? (
-      <RequestLinkSheet
-        {...linkSheet}
-        onSend={(payee, request) => {
-          if (!account) return
-          // The pay sheet carries the request from here, so the page no longer holds the link.
-          links.close(linkSheet.link.id)
-          pay({ kind: "tag", tag: payee, request })
-        }}
-      />
+      <RequestLinkSheet {...linkSheet} onSend={payLinked(linkSheet.link.id)} />
     ) : !account && choosing ? (
       <PasskeyChoiceSheet
         tag={choosing.tag}
