@@ -51,7 +51,7 @@ describe("executorRail", () => {
 
   it.each([
     { name: "no fee jar", tuple: { feeJar: undefined } },
-    { name: "a token with no fee", tuple: { bridgeKey: "dai" } },
+    { name: "a token with no fee", tuple: { bridgeKey: "susds" } },
     { name: "a bridge with no key", tuple: { bridgeKey: undefined } },
   ])("refuses a deployment with $name, so no burn skips the fee", async ({ tuple }) => {
     await expect(rail(tuple)).rejects.toMatchObject({ code: "config.invalid" })
