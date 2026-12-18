@@ -122,6 +122,13 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   "migration_step_failed",
   "migration_resumed",
   "migration_completed",
+  // The 2026 Wrapped pill and video (web-wallet/src/ui/wrapped). The post's URL is never sent.
+  "wrapped_shown",
+  "wrapped_opened",
+  "wrapped_watched",
+  "wrapped_shared",
+  "wrapped_dismissed",
+  "wrapped_failed",
 ])
 
 /**
@@ -369,7 +376,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // or an investing asset by its profile id. A new investing asset adds its id here.
   asset: enumOf("main", "eth"),
   // The campaign reservation attempt lifecycle: the page load's first attempt or a later one;
-  // backup_passkey_add: the add attempt in this sheet.
+  // backup_passkey_add: the add attempt in this sheet; wrapped_failed: the video's first load or a
+  // retry.
   attempt: enumOf("1", "2+"),
   attempts: INT,
   // backup_rotation_phase with phase=attention: what the rotation needs.
@@ -586,7 +594,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   device_bound: BOOL,
   duration_ms: INT,
   deposit_intent: BOOL,
-  // docs_page_depth: the percent of the page's article shown so far.
+  // docs_page_depth: the percent of the page's article shown so far; wrapped_watched: the percent
+  // of the Wrapped video played.
   depth: enumOf("25", "50", "75", "100"),
   // savings_move_completed: into Savings, or out of it to the wallet.
   direction: enumOf("in", "out"),

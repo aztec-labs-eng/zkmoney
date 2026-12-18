@@ -77,6 +77,9 @@ import { useDomEffect, useDomLayoutEffect } from "../../parts/useDomEffect"
 import { activePath } from "./activePath"
 import { NoticeSlot } from "./noticeSlot"
 import { HeaderSlot } from "./headerSlot"
+import { useWrapped } from "../../wrapped/useWrapped"
+import { WrappedPill } from "../../wrapped/WrappedPill/WrappedPill"
+import { WrappedPlayer } from "../../wrapped/WrappedPlayer/WrappedPlayer"
 
 /**
  * Root frame: dark canvas at full viewport width. Layout comes from the nested layouts below.
@@ -223,6 +226,17 @@ export function SidebarLayout({
     phone && unlocked && mobilePageHeaderPaths.some((path) => matchPath(path, location.pathname))
   const setNoticeSlot = useContext(NoticeSlot)
   const noticeHost = <div ref={setNoticeSlot} className={styles.noticeHost} />
+  const wrapped = useWrapped(unlocked && active === PORTFOLIO_PATH)
+  const wrappedPill = wrapped.shown && (
+    <WrappedPill
+      campaign={wrapped.campaign}
+      phone={phone}
+      shimmer={wrapped.shimmer}
+      onShimmered={wrapped.shimmered}
+      onWatch={wrapped.watch}
+      onDismiss={wrapped.dismiss}
+    />
+  )
   const [headerEnd, setHeaderEnd] = useState<HTMLElement | null>(null)
   const [headerLead, setHeaderLead] = useState<HTMLElement | null>(null)
   const headerSlot = useMemo(() => ({ lead: headerLead, end: headerEnd }), [headerLead, headerEnd])
@@ -526,7 +540,11 @@ export function SidebarLayout({
                       </div>
                     </div>
                   ) : (
-                    <TopBar banner={noticeHost}>
+                    <TopBar
+                      leading={wrappedPill || undefined}
+                      leadingGrows
+                      banner={wrappedPill ? undefined : noticeHost}
+                    >
                       {unlocked && <NotificationsBell />}
                       {receiveButton}
                       {account}
@@ -534,6 +552,7 @@ export function SidebarLayout({
                     </TopBar>
                   )}
                   {phone && noticeHost}
+                  {phone && wrappedPill}
                 </div>
               )}
               {pageHeader && <div className={styles.pageNotice}>{noticeHost}</div>}
@@ -543,6 +562,9 @@ export function SidebarLayout({
           {tabBar}
           {unlocked && <AnalyticsConsentPrompt />}
           {unlocked && asksAddMoney(location.state) && <AddMoneyOver onClose={closeAddMoney} />}
+          {wrapped.watching && (
+            <WrappedPlayer campaign={wrapped.campaign} onClose={wrapped.close} />
+          )}
           {logoutPrompt && (
             <LogoutPrompt kind={logoutPrompt} onClose={() => setLogoutPrompt(null)} />
           )}

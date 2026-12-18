@@ -59,7 +59,8 @@ describe.each(PAGES)("the $folder page", ({ list, folder }) => {
     for (const a of anchors) {
       const href = a.getAttribute("href")!
       if (href.startsWith("/")) {
-        expect(existsSync(join(root, href, "index.html")), href).toBe(true)
+        const url = new URL(href, "https://zk.money")
+        expect(existsSync(join(root, url.pathname, "index.html")), href).toBe(true)
         continue
       }
       const url = new URL(href)
@@ -69,18 +70,12 @@ describe.each(PAGES)("the $folder page", ({ list, folder }) => {
     }
   })
 
-  it("sends Create account to the wallet and offers the other lists once joined", () => {
+  it("offers only Create account once joined, with no link to another list", () => {
     const joined = document.querySelector<HTMLElement>("[data-joined]")!
-    const links = Array.from(joined.querySelectorAll<HTMLAnchorElement>("a"))
-      .filter((a) => !a.hidden)
-      .map((a) => a.getAttribute("href"))
-    const others = PAGES.filter(
-      (page) =>
-        page.list !== list &&
-        page.list !== "card" &&
-        (list === "general" || page.list !== "general"),
-    ).map((page) => `/${page.folder}/`)
-    expect(links).toEqual(["https://wallet.zk.money/?flow=create", ...others])
+    const links = Array.from(joined.querySelectorAll<HTMLAnchorElement>("a")).map((a) =>
+      a.getAttribute("href"),
+    )
+    expect(links).toEqual(["https://wallet.zk.money/?flow=create"])
   })
 
   it("references only images that ship in public/, hidden from screen readers when decorative", () => {
@@ -108,7 +103,9 @@ describe.each(PAGES)("the $folder page", ({ list, folder }) => {
           .filter((input) => !input.closest<HTMLElement>("[data-interest-option]")?.hidden)
           .map((input) => input.value),
       ).toEqual(["app", "beta"])
-      expect(document.querySelector<HTMLElement>('[data-interest-option="card"]')?.hidden).toBe(true)
+      expect(document.querySelector<HTMLElement>('[data-interest-option="card"]')?.hidden).toBe(
+        true,
+      )
       expect(
         document
           .querySelector<HTMLElement>('[data-interest-option="card"] [data-follow]')
@@ -172,15 +169,13 @@ describe("the form", () => {
   interface Mount {
     folder?: string
     submit?: (signup: Signup) => Promise<void>
-    recalled?: string
     href?: string
   }
 
-  function mount({ folder = "mobile-app", submit, recalled, href }: Mount = {}) {
+  function mount({ folder = "mobile-app", submit, href }: Mount = {}) {
     const { window } = new JSDOM(html(folder))
     const document = window.document
     const signups: Signup[] = []
-    const remembered: string[] = []
     mountWaitlist({
       root: document.body,
       submit:
@@ -188,8 +183,6 @@ describe("the form", () => {
         (async (signup) => {
           signups.push(signup)
         }),
-      recall: () => recalled,
-      remember: (email) => void remembered.push(email),
       href,
     })
     const field = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!
@@ -198,12 +191,14 @@ describe("the form", () => {
     return {
       document,
       signups,
-      remembered,
       email,
       region,
       error: (name: string) => field(`[data-error="${name}"]`).textContent,
       joined: () => !field("[data-joined]").hidden && field("[data-pitch]").hidden,
-      type: (control: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement, value: string) => {
+      type: (
+        control: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement,
+        value: string,
+      ) => {
         control.value = value
         control.dispatchEvent(new window.Event(control.tagName === "SELECT" ? "change" : "input"))
       },
@@ -346,7 +341,9 @@ describe("the form", () => {
     }
     await page.send()
     expect(page.joined()).toBe(false)
-    const error = page.document.querySelector('[data-interest-option="app"] [data-error]')?.textContent
+    const error = page.document.querySelector(
+      '[data-interest-option="app"] [data-error]',
+    )?.textContent
     expect(error).not.toBe("")
 
     page.follow("app")
@@ -400,7 +397,6 @@ describe("the form", () => {
     const body = page.document.querySelector("[data-joined-body]")!.textContent!
     expect(body).toContain("maria@example.com")
     if (page.region) expect(body).toContain(page.region.selectedOptions[0].text)
-    expect(page.remembered).toEqual(["maria@example.com"])
   })
 
   it("stays on the form and says so when the sign-up fails", async () => {
@@ -410,7 +406,6 @@ describe("the form", () => {
     expect(page.joined()).toBe(false)
     expect(page.error("form")).toBe("We couldn’t add you to the list. Nothing was saved.")
     expect(page.document.querySelector('button[type="submit"]')?.textContent).toBe("Try again")
-    expect(page.remembered).toEqual([])
   })
 
   it("marks the email as invalid when the API returns 400", async () => {
@@ -440,11 +435,6 @@ describe("the form", () => {
     finish()
     await vi.runAllTimersAsync()
     expect(page.joined()).toBe(true)
-  })
-
-  it("fills in the email the visitor joined another list with", () => {
-    expect(mount({ recalled: "maria@example.com" }).email.value).toBe("maria@example.com")
-    expect(mount().email.value).toBe("")
   })
 
   it("keeps Card options hidden while the promotion is held", () => {
