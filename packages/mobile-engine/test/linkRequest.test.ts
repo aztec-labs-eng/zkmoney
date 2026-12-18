@@ -1,8 +1,11 @@
 import { createPace } from "@obsidion/core/cadence"
 import {
+  createPaidClaims,
   encodeRequestInline,
   fixed,
+  memoryBackend,
   memoryStore,
+  openDatabase,
   queries,
   requestAmountBucket,
 } from "@obsidion/front-core/headless"
@@ -70,6 +73,7 @@ function booted(network = { down: false }, events: [string, object?][] = []): Re
       now: () => NOW,
     }),
     wallet: fixed("wallet", { node: {} }),
+    paidClaims: createPaidClaims({ db: openDatabase(memoryBackend()) }),
     // The classes a short link's lookup reads: unreadable here, so the lookup never ends.
     contractService: fixed("contractService", {
       getKnownClassIds: async () => {

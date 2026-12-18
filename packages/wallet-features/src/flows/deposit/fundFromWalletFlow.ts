@@ -215,6 +215,7 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
       telemetry.event("deposit_funded", {
         duration_ms: elapsed(),
         funding: "wallet",
+        asset: "main",
         amount_bucket: amountBucket(transfer.amountAtomic, token.decimals),
         ...(inputs.target === "registration" && { registration: true }),
       })

@@ -139,7 +139,7 @@ export interface SheetActionsProps {
 
 /**
  * A sheet's actions, pinned to the bottom of its scrolling card while the content scrolls under
- * them. The host sets `--sheet-actions-inset` to its bottom padding.
+ * them.
  */
 export function SheetActions({ children, className }: SheetActionsProps) {
   return (

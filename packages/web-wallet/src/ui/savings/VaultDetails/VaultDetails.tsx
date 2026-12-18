@@ -5,6 +5,7 @@ import { Modal } from "../../parts/Modal"
 import { SheetHeader } from "../../parts/SheetHeader/SheetHeader"
 import { useSession } from "../../../session/session"
 import { HoldingLineRow } from "../HoldingLineRow/HoldingLineRow"
+import { holdingSync } from "@obsidion/wallet-features/flows/savings/holdingSync"
 import { moveNowEta, selectHoldingRows, selectVaultSwappable } from "@obsidion/front-core"
 import type { HoldingWords } from "../../../config/env"
 import { etaPhrase } from "@obsidion/wallet-features/savings/savingsEta"
@@ -42,6 +43,7 @@ export function VaultDetails({
   const { savingsLine, device, page, vaultSwapTargets } = session
   const savings = useStore(savingsLine)
   const hidden = useStore(device, (s) => s.hideBalances)
+  const balance = useStore(session.balances.view)
   const now = useStore(page.wallClock)
   const timing = useSavingsMoveTiming(session)
   const vaultSwappable = useStore(vaultSwapTargets, (targets) =>
@@ -52,7 +54,9 @@ export function VaultDetails({
   )
   if (!row) return null
   const eta = timing && moveNowEta(timing, now)
-  const line = <HoldingLineRow row={row} hidden={hidden} />
+  const line = (
+    <HoldingLineRow row={row} hidden={hidden} sync={holdingSync(savings, holdingId, balance)} />
+  )
   return (
     <Modal
       variant="bare"

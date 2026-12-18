@@ -89,6 +89,11 @@ See [Signing key and secret key](/docs/passkeys#signing-and-secret-keys).
 <span id="sweep"></span>
 **Sweep.** Moving a deposit from its arrival address into the shared pool.
 
+<span id="swap-escrow"></span>
+**Swap escrow.** A single-use contract on Ethereum that takes a withdrawal, swaps or bridges it,
+and pays the address the user chose. A relayer runs it, or the user can run it from an Ethereum
+wallet.
+
 <span id="tag"></span>
 **Tag.** A name you choose. Your tag and your account address are a public pair on Ethereum.
 

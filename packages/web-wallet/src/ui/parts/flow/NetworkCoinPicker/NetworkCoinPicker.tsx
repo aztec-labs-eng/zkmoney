@@ -95,7 +95,7 @@ export function NetworkCoinPicker({
       selected={String(shownChain)}
       items={networks.map((n) => ({
         id: String(n.chainId),
-        icon: <ChainIcon chainId={n.chainId} name={n.name} />,
+        icon: <ChainIcon chainId={n.chainId} name={n.name} size={40} />,
         title: n.name,
         detail: n.eta,
         testId: `${testIdPrefix}-chain-${n.chainId}`,

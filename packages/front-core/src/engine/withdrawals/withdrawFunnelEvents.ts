@@ -6,8 +6,8 @@ import type { WithdrawalRecord } from "../../core/services/bridge/types"
  * persisted record (`phaseEnteredAt` = when finalizing_l1 began, untouched by the `done` patch;
  * `endTime` = terminal stamp), so durations survive reloads — an L1 wait typically outlives the
  * tab. What must NOT survive twice is the report itself, so each record's reported phase is saved,
- * keyed by its random localId, in the write that decides what to emit. Only phase names and
- * durations are emitted — never the recipient, amount, or any hash.
+ * keyed by its random localId, in the write that decides what to emit. Only phase names, durations
+ * and the balance the withdrawal left are emitted — never the recipient, amount, or any hash.
  */
 
 /** Phases past the L1 release: the finalization the funnel measures has happened. */
@@ -28,8 +28,11 @@ export function withdrawKind(r: WithdrawalRecord): "withdraw" | "savings" | "pay
 const isUserWithdrawal = (r: WithdrawalRecord) =>
   withdrawKind(r) === "withdraw" && !r.intent && r.groupLeg !== "gas"
 
-/** Durations in ms; undefined where a timestamp is missing. */
-type FunnelProps = Record<string, number | undefined>
+/** Durations in ms, undefined where a timestamp is missing, and the balance the withdrawal left. */
+type FunnelProps = Record<string, number | string | undefined>
+
+/** An unwrap pays out an investing asset, ether: every other withdrawal leaves Main. */
+const assetOf = (r: WithdrawalRecord) => (r.executorUnwrap ? "eth" : "main")
 
 export interface FunnelEvent {
   event: "withdraw_finalization_ready" | "withdraw_finalized"
@@ -39,6 +42,7 @@ export interface FunnelEvent {
 function readyProps(r: WithdrawalRecord): FunnelProps {
   return {
     since_confirm_ms: r.phaseEnteredAt !== undefined ? r.phaseEnteredAt - r.startTime : undefined,
+    asset: assetOf(r),
   }
 }
 
@@ -49,6 +53,7 @@ function finalizedProps(r: WithdrawalRecord): FunnelProps {
         ? r.endTime - r.phaseEnteredAt
         : undefined,
     total_ms: r.endTime !== undefined ? r.endTime - r.startTime : undefined,
+    asset: assetOf(r),
   }
 }
 

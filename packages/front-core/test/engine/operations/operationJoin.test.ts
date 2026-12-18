@@ -99,7 +99,7 @@ function feed(over: Partial<FeedSources>) {
     oldVersionWithdrawals: [],
     processing: new Map(),
     refunding: new Set(),
-    catchingUp: false,
+    syncing: false,
     now: 1_000,
     ...over,
   }

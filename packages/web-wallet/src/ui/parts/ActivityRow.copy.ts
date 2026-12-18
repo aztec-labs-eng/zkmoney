@@ -68,7 +68,7 @@ export default {
     copyLink: "Copy link",
     decline: "Decline",
     pay: "Pay",
-    cancel: "Cancel",
+    cancelRequest: "Cancel request",
   },
   shareText: "I sent you {amount} on zk.money",
   aria: {

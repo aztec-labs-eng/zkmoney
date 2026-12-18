@@ -1,9 +1,7 @@
 import { useState } from "react"
-import { SheetHeader } from "../parts/SheetHeader/SheetHeader"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { useAnalytics } from "../../lib/analytics"
 import { actionFailed } from "@obsidion/wallet-features/failureCode"
-import { Modal } from "../parts/Modal"
+import { CancelRequestSheet } from "../parts/CancelRequestSheet/CancelRequestSheet"
 import { cancelRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
 import { useSession } from "../../session/session"
 import copy from "@obsidion/wallet-features/requests/CancelRequestLinkModal/CancelRequestLinkModal.copy"
@@ -24,10 +22,12 @@ export function CancelRequestLinkModal({
   const [busy, setBusy] = useState(false)
   // The row settled or left the list while this sat open, so there is nothing to cancel.
   const [gone, setGone] = useState(false)
+  const [failed, setFailed] = useState(false)
 
   const cancel = async () => {
     if (busy) return
     setBusy(true)
+    setFailed(false)
     try {
       if (await cancelRequestById(session, requestId)) {
         onClose()
@@ -37,42 +37,19 @@ export function CancelRequestLinkModal({
     } catch (cause) {
       actionFailed(analytics.fireEvent, "request-link:remove", cause)
       session.page.platform.errors.report(cause, "request-link:remove")
+      setFailed(true)
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <Modal variant="bare" label={copy.label} onClose={onClose}>
-      <SheetHeader title={copy.title} onClose={onClose} closeLabel={copy.close} />
-      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-        {gone ? (
-          <>
-            <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
-              {copy.gone}
-            </p>
-            <PrimaryGradientButton title={copy.close} buttonStyle="secondary" onClick={onClose} />
-          </>
-        ) : (
-          <>
-            <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
-              {copy.warning}
-            </p>
-            <PrimaryGradientButton
-              title={busy ? copy.cancelling : copy.cancel}
-              buttonStyle="danger"
-              isLoading={busy}
-              onClick={() => void cancel()}
-            />
-            <PrimaryGradientButton
-              title={copy.keep}
-              buttonStyle="secondary"
-              isDisabled={busy}
-              onClick={onClose}
-            />
-          </>
-        )}
-      </div>
-    </Modal>
+    <CancelRequestSheet
+      busy={busy}
+      failure={failed ? copy.failed : undefined}
+      gone={gone}
+      onCancel={() => void cancel()}
+      onClose={onClose}
+    />
   )
 }

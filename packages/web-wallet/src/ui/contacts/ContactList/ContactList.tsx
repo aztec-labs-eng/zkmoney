@@ -50,6 +50,7 @@ export function ContactList({
   notUpgraded,
   rated,
   onOpen,
+  isSaved = () => true,
 }: {
   label: string
   contacts: readonly DirectoryRow[]
@@ -57,6 +58,8 @@ export function ContactList({
   rated: ReadonlyMap<string, WalletPrivacy>
   /** Defaults to the contact's page. */
   onOpen?: (contact: DirectoryRow) => void
+  /** Whether a row is a saved contact, which colors its avatar. Defaults to every row. */
+  isSaved?: (contact: DirectoryRow) => boolean
 }) {
   const navigate = useNavigate()
   const open = onOpen ?? ((c: DirectoryRow) => navigate(`/contacts/${encodeURIComponent(c.id)}`))
@@ -76,7 +79,7 @@ export function ContactList({
           return (
             <MenuListRow
               key={c.id}
-              leading={<ContactKindAvatar contact={c} name={initialSource} />}
+              leading={<ContactKindAvatar contact={c} name={initialSource} saved={isSaved(c)} />}
               title={title}
               subtitle={subtitle}
               value={
