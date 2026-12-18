@@ -33,13 +33,17 @@ export function AnalyticsConsentPrompt() {
 export function AnalyticsConsentModal({ onChoose }: { onChoose: (granted: boolean) => void }) {
   const ref = useRef<HTMLDialogElement>(null)
 
+  // showModal focuses the first button, which Safari rings in the system accent color; the sheet
+  // takes focus instead, as every shared sheet does.
   useDomEffect(() => {
     ref.current?.showModal()
+    ref.current?.focus()
   }, [])
 
   return (
     <dialog
       ref={ref}
+      tabIndex={-1}
       className="ww-consent-dialog"
       onCancel={(e) => {
         e.preventDefault()

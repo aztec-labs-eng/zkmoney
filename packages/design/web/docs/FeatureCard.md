@@ -15,5 +15,5 @@ Lay cards out with `FeatureCardRow`: two equal columns 12px apart that stack bel
 (`--breakpoint-phone`). Use them for the two ways to pay at the top of Payments; a row of many
 promotions is a `PromoCarousel`.
 
-Its title and subtitle follow the row text standard beside a 40px avatar: `--row-title-line-height`
-(20px), `--row-text-gap` (4px) and `--row-subtitle-line-height` (16px), 40px in all.
+Its title and subtitle take the row text tokens for a 40px avatar, `--row-40-*` in `styles.css`: a
+16px title on a 20px line, a 4px gap and a 12px subtitle on a 16px line.

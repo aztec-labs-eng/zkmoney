@@ -43,6 +43,13 @@
     clip-path: inset(50%);
   }
 }
+/* An inline rating that opens the explainer takes no hover fill, as it sits in a row: its label
+   brightens instead. */
+@media (hover: hover) {
+  .zkm-btn-reset.zkm-privacy-rating--inline:hover .zkm-privacy-rating__label {
+    color: var(--text-primary);
+  }
+}
 .zkm-privacy-rating__chevron {
   margin-left: calc(-1 * var(--space-4));
 }
@@ -50,7 +57,6 @@
   box-sizing: border-box;
   height: 40px;
   padding: 0 var(--space-14) 0 var(--space-12);
-  border: 1px solid var(--border-hairline);
   border-radius: var(--radius-full);
   background: var(--surface-segment);
 }
@@ -76,8 +82,7 @@ button.zkm-privacy-rating:focus-visible {
   border-radius: var(--radius-full);
 }
 .zkm-contact-avatar--wallet {
-  border: 1px solid rgba(var(--ink-rgb), 0.14);
-  background: var(--surface-icon);
+  background: var(--avatar-other);
   color: var(--text-primary);
 }
 .zkm-contact-avatar--logo {
@@ -91,10 +96,6 @@ button.zkm-privacy-rating:focus-visible {
   gap: 10px;
   min-width: 0;
   max-width: 100%;
-  padding: var(--space-4) var(--space-14) var(--space-4) var(--space-4);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-full);
-  background: rgba(var(--ink-rgb), 0.06);
   font-family: var(--font-body);
 }
 .zkm-identity-pill__text {

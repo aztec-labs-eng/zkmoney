@@ -308,7 +308,7 @@ function PasskeyHero(props: { onCreate: () => void }) {
             rel="noreferrer"
           >
             {PHONE_STEPS_COPY.local.docs.label}
-            <Icon name="share-box" size={12} color="currentColor" />
+            <Icon name="arrow-square-out" size={12} color="currentColor" />
           </a>
         </div>
       }

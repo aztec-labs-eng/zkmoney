@@ -1,4 +1,12 @@
 export const copy = {
+  /** A request's cancel, in the words of the web's cancel sheet, which each front draws on its own. */
+  cancelRequest: {
+    title: "Cancel request?",
+    warning: "This will remove the request from your list and can't be undone.",
+    keep: "Keep",
+    cancel: "Cancel request",
+    gone: "This request was already paid or cancelled.",
+  },
   /** A value the transaction does not have yet. */
   noValue: "--",
   row: {

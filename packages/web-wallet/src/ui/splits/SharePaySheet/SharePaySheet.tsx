@@ -1,7 +1,7 @@
 import { useCallback, useState, type ReactNode } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { exceedsBalance, NO_SERVICE, serviceStatus } from "@obsidion/front-core"
+import { exceedsBalance, NO_SERVICE, serviceStatus, type PayDetailsRef } from "@obsidion/front-core"
 import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { useStore } from "@obsidion/front-core/react"
 import { FocusAmount, FocusSheet, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
@@ -13,6 +13,10 @@ import {
   type ShareLink,
 } from "@obsidion/wallet-features/flows/splits/sharePayFlow"
 import type { LinkShare } from "@obsidion/wallet-features/flows/splits/splitLanding"
+import type { Claim } from "@obsidion/wallet-features/flows/requests/requestLandingTransition"
+import { payWayName } from "@obsidion/wallet-features/flows/payDetails/payWays"
+import { usePayMethods } from "@obsidion/wallet-features/flows/requests/usePayMethods"
+import { remindable } from "@obsidion/wallet-features/flows/requests/requestReports"
 import {
   useCurrentOperation,
   useUserFlowActive,
@@ -44,6 +48,7 @@ import { contactBook } from "../../../session/contacts"
 import { useOpenSession, useSession } from "../../../session/session"
 import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
+import { useToWallet } from "../../operations/OperationHandOff/useToWallet"
 import styles from "./SharePaySheet.module.css"
 
 /**
@@ -82,12 +87,14 @@ export function SharePaySheet(
         {...(props.onAddMoney && { onAddMoney: props.onAddMoney })}
       />
     ) : null
-  const { share, link } = props.linkShare
+  const { share, link, claim, payDetails } = props.linkShare
   return (
     <ShareSheet
       share={share}
       link={link}
-      fulfilled={linkSharePaid(tagged, [sending, paying], id)}
+      {...(claim && { claim })}
+      {...(payDetails && { payDetails })}
+      fulfilled={!!claim || linkSharePaid(tagged, [sending, paying], id)}
       savesRequester={linkShareSavesRequester(contacts, share.contactTag, link.requesterPin)}
       onClose={props.onClose}
       {...(props.onAddMoney && { onAddMoney: props.onAddMoney })}
@@ -98,6 +105,8 @@ export function SharePaySheet(
 function ShareSheet({
   share,
   link,
+  claim,
+  payDetails,
   fulfilled,
   savesRequester = false,
   intro,
@@ -106,6 +115,10 @@ function ShareSheet({
 }: {
   share: PayableShare
   link?: ShareLink
+  /** This device said the payer paid it another way. */
+  claim?: Claim
+  /** The requester's ways the link names, which name the way a claim says. */
+  payDetails?: PayDetailsRef
   /** Paid already: `undefined` while that is not known yet. */
   fulfilled: boolean | undefined
   /** The payment adds the requester to the contacts. A link's sheet says so. */
@@ -115,9 +128,19 @@ function ShareSheet({
   onAddMoney?: (amountAtomic: bigint) => void
 }) {
   const session = useSession()
+  const way = usePayMethods(session.page, claim && payDetails).find((m) => m.id === claim?.method)
   const outcome = useProvingOutcome("send")
+  const toWallet = useToWallet()
   const flow = useScreenFlow(
-    { share, ...(link && { link }), savesRequester, outcome, close: onClose },
+    {
+      share,
+      ...(link && { link }),
+      ...(claim && { claim }),
+      savesRequester,
+      outcome,
+      close: onClose,
+      toWallet,
+    },
     (latest) =>
       openSharePayFlow(
         sharePayFlowDeps(session, resolveAssetConstants(session.network).DAI),
@@ -125,6 +148,12 @@ function ShareSheet({
       ),
   )
   const s = useStore(flow.state)
+  const reminder = useStore(flow.reminder)
+  // An hour after the payer last said they paid another way, they can say it again.
+  const remindDue = useStore(
+    session.page.wallClock,
+    (now) => !!reminder && remindable(reminder.at, now),
+  )
   const balance = useStore(session.balances.view)
   const decimals = useStore(session.mainToken)?.decimals ?? DEFAULT_DECIMALS
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
@@ -185,7 +214,16 @@ function ShareSheet({
         <>
           <PayModalChrome
             title={words.paid}
-            subtitle={words.seen}
+            subtitle={
+              claim ? (
+                <span className={styles.claim}>
+                  {way && <span>{fmt(copy.via, { method: payWayName(way) })}</span>}
+                  <span>{fmt(copy.confirmsOnArrival, { name })}</span>
+                </span>
+              ) : (
+                words.seen
+              )
+            }
             onClose={onClose}
             avatar={
               <span className={styles.mark}>
@@ -194,7 +232,25 @@ function ShareSheet({
             }
           />
           <div className="ww-pay__form">
-            <PrimaryGradientButton title={splitCopy.done} onClick={onClose} />
+            {reminder?.report.kind === "failed" && (
+              <span className="ww-pay__error" role="alert">
+                {errorMessage(reminder.report.error)}
+              </span>
+            )}
+            {remindDue || reminder?.report.kind === "sending" ? (
+              <div className={styles.actions}>
+                <PrimaryGradientButton
+                  title={copy.remind}
+                  buttonStyle="secondary"
+                  isLoading={reminder?.report.kind === "sending"}
+                  isDisabled={reminder?.report.kind === "sending"}
+                  onClick={flow.remind}
+                />
+                <PrimaryGradientButton title={splitCopy.done} onClick={onClose} />
+              </div>
+            ) : (
+              <PrimaryGradientButton title={splitCopy.done} onClick={onClose} />
+            )}
           </div>
         </>
       ) : (
@@ -236,7 +292,7 @@ function ShareSheet({
         >
           {savesRequester && link && (
             <p className="ww-pay__notice">
-              <Icon name="user-follow" size={16} color="currentColor" />
+              <Icon name="user-plus" size={16} color="currentColor" />
               {fmt(payCopy.savesContact, { tag: share.contactTag })}
             </p>
           )}

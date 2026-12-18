@@ -11,6 +11,7 @@ import {
   removeEntry,
   updateL1WalletContact,
   upsertL1WalletContact,
+  upsertL1WalletContacts,
   type Contact,
   type StoredContact,
 } from "../../../src/engine/contacts/contacts"
@@ -226,6 +227,26 @@ describe("merging L1 wallets", () => {
       1,
     )
     expect(next[0].name).toBe(LABEL)
+  })
+})
+
+describe("upsertL1WalletContacts", () => {
+  it("skips live and tombstoned replaced addresses and counts what it applied", () => {
+    const [REPLACED, TOMB_REPLACED, TOMB] = ["33", "44", "55"].map((h) => "0x" + h.repeat(20))
+    const book = stored(l1("metamask", { replacedAddresses: [REPLACED] }), {
+      ...l1("rainbow", { deletedAt: 5, replacedAddresses: [TOMB_REPLACED] }),
+      address: TOMB,
+    })
+    const inputs = [L1, REPLACED, TOMB_REPLACED].map((address) => ({
+      name: "External Wallet",
+      address,
+      provider: "manual",
+      provenance: "saved-recipient" as const,
+      lastUsedAt: 10,
+    }))
+    const [next, applied] = upsertL1WalletContacts(book, inputs, 100, ids(book))
+    expect(applied).toBe(1)
+    expect(next.map((c) => c.address)).toEqual([L1, TOMB])
   })
 })
 

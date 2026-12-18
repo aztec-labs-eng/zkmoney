@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { InfoBox, PrimaryGradientButton } from "@obsidion/web-ds"
 import { CornerButton } from "../../parts/flow/CornerButton/CornerButton"
 import { Modal } from "../../parts/Modal"
 import depositCopy from "@obsidion/wallet-features/deposit/DepositScreen/DepositScreen.copy"
@@ -45,13 +45,7 @@ export function DepositPrivacyDisclaimer({
       </div>
       <div className={styles.facts}>
         <div className="ww-deposit-coin__rows">{rows}</div>
-        <div className={styles.note} role="note">
-          <Icon name="alert-triangle" size={16} color="var(--text-primary)" />
-          <span>
-            <b>{depositCopy.info.lossTitle}</b>
-            <span>{depositCopy.info.lossBody}</span>
-          </span>
-        </div>
+        <InfoBox title={depositCopy.info.lossTitle}>{depositCopy.info.lossBody}</InfoBox>
       </div>
       <PrimaryGradientButton
         title={copy.continue}
