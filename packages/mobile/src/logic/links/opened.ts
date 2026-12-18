@@ -84,6 +84,8 @@ export function followOpenedLinks(
       case "connect":
         show({ kind: "missing", feature: "connect" })
         return
+      // The app has no split link's sheet, so the browser takes the link.
+      case "split":
       case "unknown":
         show(undefined)
         void native.openInBrowser()
