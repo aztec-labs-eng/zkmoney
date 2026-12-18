@@ -4,9 +4,10 @@ import { fileURLToPath } from "node:url"
 import { JSDOM } from "jsdom"
 import { describe, expect, it } from "vitest"
 import { fillCopy } from "../src/fillCopy"
+import { fillNotFound } from "../src/notFound/fillNotFound"
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
-const html = fillCopy(readFileSync(join(root, "not-found.html"), "utf-8"))
+const html = fillNotFound(fillCopy(readFileSync(join(root, "not-found.html"), "utf-8")))
 const document = new JSDOM(html).window.document as unknown as Document
 
 // The distribution serves this page at any missing path, so it must stand on its own.

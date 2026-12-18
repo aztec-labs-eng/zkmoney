@@ -1,6 +1,6 @@
-/* The 404 that the marketing site and the wallet share: a gradient numeral, a heading, a line and an
-   action. A page sets --gradient-brand, --text-primary, --text-secondary and --font-display, as the
-   wallet's theme does. */
+/* The styles of `NotFound`, the 404 that the marketing site and the wallet share: a gradient numeral,
+   a heading, a line and an action. A page sets --gradient-brand, --text-primary, --text-secondary
+   and --font-display, as the wallet's theme does. */
 
 .zkm-not-found {
   display: flex;

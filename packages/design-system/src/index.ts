@@ -355,4 +355,4 @@ export {
   type PrivacyView,
 } from "./components/PrivacyFlipCard"
 export { PrivatePaymentCard, type PrivatePaymentCardProps } from "./components/PrivatePaymentCard"
-export { default as notFoundCopy } from "./notFound/notFound.copy"
+export { NotFound } from "./notFound/NotFound"
