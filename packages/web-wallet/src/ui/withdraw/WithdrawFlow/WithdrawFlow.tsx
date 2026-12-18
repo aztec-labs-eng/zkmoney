@@ -418,7 +418,7 @@ export function WithdrawFlow({
   }
 
   const connected = l1.account
-  const faster = useFasterWithdrawal(session, { active: !choosingAddress && !locked })
+  const faster = useFasterWithdrawal(session, { active: !choosingAddress })
 
   // Cash credits only its own assets, from its top-up chains.
   const ethCoins: readonly WithdrawalReceiveAsset[] = etherfiCash
@@ -1101,6 +1101,8 @@ export function WithdrawFlow({
     return (
       <InvestAssetSteps
         coin={destination.coin}
+        // Only Wallet's standard ETA: its offer and tip are DAI's.
+        standardEta={faster.eta}
         withdrawal={investWithdrawal}
         from={fromAsset()}
         to={{ who, name: name ?? short4, address: recipient ?? "" }}

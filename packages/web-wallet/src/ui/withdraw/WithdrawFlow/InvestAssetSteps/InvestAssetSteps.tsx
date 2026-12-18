@@ -22,6 +22,7 @@ import type {
   SpeedChoice,
   SpeedOutcome,
 } from "@obsidion/wallet-features/flows/withdraw/useSpeedChoice"
+import type { WithdrawalEta } from "@obsidion/front-core/headless"
 
 /** An investing asset's withdrawal offers Standard alone: no Faster offer, no tip. */
 const STANDARD: SpeedChoice = {
@@ -41,6 +42,7 @@ const UNTIPPED: SpeedOutcome = { proverTip: 0n }
 export function InvestAssetSteps({
   withdrawal: w,
   coin,
+  standardEta,
   from,
   to,
   pill,
@@ -53,6 +55,8 @@ export function InvestAssetSteps({
   withdrawal: InvestWithdrawal
   /** The coin the withdrawal lands as. */
   coin: WithdrawalReceiveAsset
+  /** When a burn lands at Standard, from the burn timing, which no token changes. */
+  standardEta?: WithdrawalEta
   /** The From chip, with the picker that switches back to Wallet. */
   from: TransferAsset
   /** The recipient: its name or short address, and the full address. */
@@ -169,7 +173,11 @@ export function InvestAssetSteps({
                 {sheetCopy.address.retry}
               </TextLink>
             )}
-            <SpeedCards choice={STANDARD} outcome={UNTIPPED} unavailable={copy.source.fastSoon} />
+            <SpeedCards
+              choice={{ ...STANDARD, eta: standardEta }}
+              outcome={UNTIPPED}
+              unavailable={copy.source.fastSoon}
+            />
             <p className="ww-sheet__note" data-testid="withdraw-invest-locked">
               {fmt(copy.source.locked, { symbol, coin })}
             </p>
