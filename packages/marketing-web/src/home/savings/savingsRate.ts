@@ -1,13 +1,7 @@
 import { fetchConfigProfile, resolveVersion } from "@obsidion/config-client"
 import type { Network } from "@obsidion/core/constants"
-import {
-  RATE_WINDOW_BLOCKS,
-  highestRate,
-  holdingCatalog,
-  loadOxideDeployment,
-  pinnedHoldings,
-  yearlyRate,
-} from "@obsidion/core/oxide"
+import { holdingCatalog, loadOxideDeployment, pinnedHoldings } from "@obsidion/core/oxide"
+import { RATE_WINDOW_BLOCKS, highestRate, yearlyRate } from "@obsidion/core/savingsRate"
 import { createPublicClient, erc20Abi, erc4626Abi, http, type PublicClient } from "viem"
 import { tierApex } from "../../tier"
 

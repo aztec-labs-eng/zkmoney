@@ -1,4 +1,5 @@
-import { holdingCatalog, highestRate } from "@obsidion/core/oxide"
+import { holdingCatalog } from "@obsidion/core/oxide"
+import { highestRate } from "@obsidion/core/savingsRate"
 import type { ChainReads } from "../../oxide/chainReads"
 import { bestEffort } from "../errors"
 import type { QueryEntry, QueryFactory } from "../runtime/query"

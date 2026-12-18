@@ -1,6 +1,6 @@
 // The calculator's arithmetic, after Harry's earnMath (#2198). `rate` is a holding's yearly rate
 // at `RATE_SCALE`.
-import { RATE_SCALE } from "@obsidion/core/oxide"
+import { RATE_SCALE } from "@obsidion/core/savingsRate"
 
 /** One sUSDS share, 18 decimals; a share price is the assets this many shares redeem for. */
 export const SHARE = 10n ** 18n

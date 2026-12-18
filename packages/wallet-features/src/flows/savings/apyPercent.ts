@@ -1,4 +1,4 @@
-import { RATE_SCALE } from "@obsidion/core/oxide"
+import { RATE_SCALE } from "@obsidion/core/savingsRate"
 
 /** A tenth of a percent at `RATE_SCALE`. */
 const TENTH_PERCENT = RATE_SCALE / 1000n

@@ -1,7 +1,8 @@
 // A holding's vault share price and yearly rate, read on L1.
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
-import { RATE_WINDOW_BLOCKS, yearlyRate, type Holding } from "@obsidion/core/oxide"
+import type { Holding } from "@obsidion/core/oxide"
+import { RATE_WINDOW_BLOCKS, yearlyRate } from "@obsidion/core/savingsRate"
 import { ContractFunctionZeroDataError, erc20Abi, erc4626Abi } from "viem"
 import type { Address, BaseError, PublicClient } from "viem"
 import type { QueryEntry, QueryFactory } from "../../../engine/runtime/query"

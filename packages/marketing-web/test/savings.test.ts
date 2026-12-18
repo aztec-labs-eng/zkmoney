@@ -5,7 +5,7 @@ import { JSDOM } from "jsdom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { fillCopy } from "../src/fillCopy"
 import { balance, mountSavings } from "../src/home/savings/savings"
-import { RATE_WINDOW_BLOCKS, yearlyRate } from "@obsidion/core/oxide"
+import { RATE_WINDOW_BLOCKS, yearlyRate } from "@obsidion/core/savingsRate"
 import { readSavingsRate, vaultYearlyRate } from "../src/home/savings/savingsRate"
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")

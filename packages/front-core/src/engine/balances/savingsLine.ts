@@ -1,5 +1,6 @@
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { highestRate, holdingCatalog, type DeploymentHoldings } from "@obsidion/core/oxide"
+import { holdingCatalog, type DeploymentHoldings } from "@obsidion/core/oxide"
+import { highestRate } from "@obsidion/core/savingsRate"
 import type { WithdrawalRecord } from "../../core/services/bridge/types"
 import {
   assetUsd,
