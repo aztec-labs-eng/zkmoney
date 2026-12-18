@@ -11,22 +11,22 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Default: Story = {
-  args: { icon: "line-chart-line", label: "Savings" },
+  args: { icon: "coins", label: "Savings" },
 }
 
 export const Selected: Story = {
-  args: { icon: "home-3-line", label: "Accounts", selected: true },
+  args: { icon: "house", label: "Accounts", selected: true },
 }
 
 /** Under a non-collapsible SideNavExpandable: 36px, indented to the header's label. */
 export const Sub: Story = {
-  args: { icon: "exchange-funds-line", label: "Payments", sub: true },
+  args: { icon: "receipt", label: "Payments", sub: true },
 }
 
 /** A count of open received requests; at zero the pill is gone. */
 export const SubWithCount: Story = {
   args: {
-    icon: "arrow-up-down-fill",
+    icon: "arrows-down-up",
     label: "Requests",
     sub: true,
     count: 3,
@@ -35,16 +35,16 @@ export const SubWithCount: Story = {
 }
 
 export const SubSelected: Story = {
-  args: { icon: "arrow-up-down-fill", label: "Requests", sub: true, selected: true, count: 12 },
+  args: { icon: "arrows-down-up", label: "Requests", sub: true, selected: true, count: 12 },
 }
 
 export const ComingSoon: Story = {
-  args: { icon: "coins-line", label: "Invest", comingSoon: "Coming soon" },
+  args: { icon: "chart-line-up", label: "Invest", comingSoon: "Coming soon" },
 }
 
 export const WithBadge: Story = {
   args: {
-    icon: "history-line",
+    icon: "clock-counter-clockwise",
     label: "Activity",
     badge: <CountBadge count={1} label="1 needs attention" />,
   },

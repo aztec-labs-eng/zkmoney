@@ -700,8 +700,9 @@ export function transferEvents(
 
   /**
    * Display attribution: a saved contact's tag wins, when the Registry vouched for it; else the
-   * claimed tag, only when the registry resolves it to the on-chain sender (then auto-added as a
-   * contact); else the raw address.
+   * claimed tag, only when the registry resolves it to the on-chain sender; else the raw address.
+   * Whoever pays the user is most likely someone they know, so the sender becomes a contact, and a
+   * row the wallet added for them is approved.
    * A resolver transport failure throws so the caller defers.
    */
   async function attributeSender(
@@ -709,7 +710,10 @@ export function transferEvents(
     ctx: TransferScanContext,
   ): Promise<string> {
     const contact = await bestEffort("unknown", deps.contacts.findByL2Address(event.from))
-    if (contact?.tag) return contact.tag
+    if (contact?.tag) {
+      if (contact.autoAdded) await approve(event.from)
+      return contact.tag
+    }
     if (!event.senderTag) return event.from
     const adopted = await adoptTag(event.senderTag, event.from, ctx)
     return adopted ? event.senderTag : event.from
@@ -717,20 +721,30 @@ export function transferEvents(
 
   /**
    * The sender's mirror of `attributeSender`: the recipient tag it wrote into its own event copy
-   * becomes a contact once the registry resolves it to the on-chain `to`. The row keeps the raw
-   * address either way; contact history resolves the display name from it.
+   * becomes an approved contact once the registry resolves it to the on-chain `to`. An existing
+   * `autoAdded` row for `to` is approved without a registry read. The row keeps the raw address
+   * either way; contact history resolves the display name from it.
    */
   async function adoptRecipient(
     event: ScannedTransferEvent,
     ctx: TransferScanContext,
   ): Promise<void> {
-    if (!event.recipientTag) return
     const contact = await bestEffort("unknown", deps.contacts.findByL2Address(event.to))
-    if (contact?.tag) return
+    if (contact?.tag) {
+      if (contact.autoAdded) await approve(event.to)
+      return
+    }
+    if (!event.recipientTag) return
     await adoptTag(event.recipientTag, event.to, ctx)
   }
 
-  /** Registers `tag` as a contact when the registry resolves it to `l2Address`; throws on transport failure. */
+  /** Approves the `autoAdded` row at `l2Address`; a failed write is logged and skipped. */
+  async function approve(l2Address: string): Promise<void> {
+    const approved = deps.contacts.approveL2?.(l2Address)
+    if (approved) await bestEffort("contact.unsaved", approved)
+  }
+
+  /** Saves `tag` as a contact when the registry resolves it to `l2Address`; throws on transport failure. */
   async function adoptTag(
     tag: string,
     l2Address: string,

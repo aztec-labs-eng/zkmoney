@@ -85,9 +85,10 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
     BigInt(burned.withdrawalFee ?? 0) -
     BigInt(burned.relayerTip!)
 
-  // Signed and mined, the sheet can be left; the bell carries the release.
+  // Once the passkey is done the sheet leaves for the Wallet page, where the bell and the activity
+  // carry the release.
   await leaveWithdrawalStatus(sheet)
-  expect(new URL(page.url()).pathname).toBe("/withdraw")
+  expect(new URL(page.url()).pathname).toBe("/wallet")
 
   // Finalization is oxide's relayer calling the portal. It needs the burn proven, which needs
   // blocks — nothing mines on its own under --no-ticker.

@@ -528,13 +528,13 @@ export function ClaimToL1Modal({
           items={[
             {
               id: String(config.l1ChainId),
-              icon: <ChainIcon chainId={config.l1ChainId} name={chainsCopy.ethereum} />,
+              icon: <ChainIcon chainId={config.l1ChainId} name={chainsCopy.ethereum} size={40} />,
               title: chainsCopy.ethereum,
               detail: claimCopy.directDetail,
             },
             ...routes.map(({ chain }) => ({
               id: String(chain.chainId),
-              icon: <ChainIcon chainId={chain.chainId} name={chain.name} />,
+              icon: <ChainIcon chainId={chain.chainId} name={chain.name} size={40} />,
               title: chain.name,
             })),
           ]}

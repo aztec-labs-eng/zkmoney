@@ -10,5 +10,4 @@ actions.
 `iconPosition="leading"` draws the 60px outlined row that ends Settings: the icon in a 32px pink
 disc before the label, as "Log out".
 
-Pair with `PrimaryGradientButton` (dark style) in confirm sheets where the destructive action is the
-highlighted choice.
+A confirm sheet's own destructive choice is `PrimaryGradientButton` with `buttonStyle="danger"`.

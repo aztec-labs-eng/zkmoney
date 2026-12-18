@@ -44,13 +44,13 @@ function Menu({ variant }: { variant?: "rail" | "drawer" }) {
       search={<SearchField placeholder="Search" aria-label="Search" />}
       bottom={
         <>
-          {item("activity", "history-line", "Activity")}
-          {item("contacts", "contacts-book-line", "Contacts")}
+          {item("activity", "clock-counter-clockwise", "Activity")}
+          {item("contacts", "address-book", "Contacts")}
         </>
       }
-      footer={<SideNavFooterCard icon="hearts-fill" label="Give feedback" />}
+      footer={<SideNavFooterCard icon="heart-fill" label="Give feedback" />}
     >
-      {item("accounts", "home-3-line", "Accounts")}
+      {item("accounts", "house", "Accounts")}
       <SideNavExpandable
         icon="wallet"
         label="Wallet"
@@ -59,11 +59,11 @@ function Menu({ variant }: { variant?: "rail" | "drawer" }) {
         onSelect={() => setPage("wallet")}
         collapsible={false}
       >
-        {item("payments", "exchange-funds-line", "Payments", {})}
-        {item("requests", "arrow-up-down-fill", "Requests", { count: 3 })}
+        {item("payments", "receipt", "Payments", {})}
+        {item("requests", "arrows-down-up", "Requests", { count: 3 })}
       </SideNavExpandable>
-      {item("savings", "line-chart-line", "Savings")}
-      <SideNavItem icon="coins-line" label="Invest" comingSoon="Coming soon" />
+      {item("savings", "coins", "Savings")}
+      <SideNavItem icon="chart-line-up" label="Invest" comingSoon="Coming soon" />
     </SideNav>
   )
 }
@@ -72,7 +72,7 @@ function Menu({ variant }: { variant?: "rail" | "drawer" }) {
 function GroupedMenu() {
   return (
     <SideNav ariaLabel="Main" brand={brand}>
-      <SideNavItem icon="home-3-line" label="Accounts" />
+      <SideNavItem icon="house" label="Accounts" />
       <SideNavGroupLabel>Accounts</SideNavGroupLabel>
       <SideNavExpandable
         icon="wallet"
@@ -80,8 +80,8 @@ function GroupedMenu() {
         onSelect={() => {}}
         toggleLabel="Show wallet pages"
       >
-        <SideNavItem icon="exchange-funds-line" label="Payments" />
-        <SideNavItem icon="arrow-up-down-fill" label="Requests" />
+        <SideNavItem icon="receipt" label="Payments" />
+        <SideNavItem icon="arrows-down-up" label="Requests" />
       </SideNavExpandable>
     </SideNav>
   )

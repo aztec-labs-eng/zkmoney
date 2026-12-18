@@ -1,7 +1,7 @@
 import { Fragment, useState, type ReactNode } from "react"
 import { useStore } from "@obsidion/front-core/react"
 import type { Address } from "viem"
-import { Icon, PrimaryGradientButton, RowChevron, TextLink } from "@obsidion/web-ds"
+import { Icon, InfoBox, PrimaryGradientButton, RowChevron, TextLink } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
 import { Crumb } from "../../parts/flow/Crumb/Crumb"
 import { FlowCard, FlowHead } from "../../parts/flow/FlowCard/FlowCard"
@@ -32,6 +32,11 @@ import { DepositPrivacyDisclaimer } from "../DepositPrivacyDisclaimer/DepositPri
 import walletCopy from "@obsidion/wallet-features/deposit/ChangeWalletPicker/ChangeWalletPicker.copy"
 import copy from "@obsidion/wallet-features/deposit/DepositFlow/DepositFlow.copy"
 import styles from "./DepositFlow.module.css"
+import {
+  addMoneyNetworkMinutes,
+  orderAddMoneyTokens,
+} from "@obsidion/wallet-features/flows/deposit/addMoney"
+import { useDepositArrivalMinutes } from "@obsidion/wallet-features/flows/deposit/useDepositArrivalMinutes"
 import type { DepositTokenOption } from "@obsidion/front-core"
 import type { SavedL1Wallet } from "@obsidion/front-core"
 import type {
@@ -94,6 +99,9 @@ export function DepositFlow({
   l1ChainId,
   chainName,
   coins,
+  investCoins = [],
+  onInvestCoin,
+  onCoinPicked,
   token,
   onPickToken,
   routes,
@@ -117,12 +125,18 @@ export function DepositFlow({
   onWallet,
   sheet,
   walletPicker,
+  onConnect,
   onClose,
 }: {
   l1ChainId: number
   chainName: string
   /** The L1 deposit coins. */
   coins: DepositTokenOption[]
+  /** The L1 coins an investing asset takes, listed after `coins`; picking one hands it to `onInvestCoin`. */
+  investCoins?: DepositTokenOption[]
+  onInvestCoin?: (coin: DepositTokenOption) => void
+  /** Each coin picked from a picker, before the flow follows it. */
+  onCoinPicked?: (chainId: number, symbol: string) => void
   /** The L1 coin the screen prices. */
   token: DepositTokenOption
   onPickToken: (token: DepositTokenOption) => void
@@ -132,7 +146,7 @@ export function DepositFlow({
   saved?: SavedL1Wallet
   /** The connected wallet; named over the picker when the flow sends from it. */
   wallet?: { name: string; address: string }
-  /** The connected wallet's chain: a wallet's flow opens on it where offered. */
+  /** The connected wallet's chain: a wallet's first picker opens on it where offered. */
   walletChainId?: number
   /** The connected account: the picker shows its balance of each coin. */
   account?: Address
@@ -166,13 +180,19 @@ export function DepositFlow({
   sheet: (nav: DepositFlowNav) => DepositFlowSheet | undefined
   /** The wallet picker's rows; `close` returns to the sheet under it. */
   walletPicker?: (close: () => void) => ReactNode
+  /** Connects an L1 wallet from the picker's header, while none is connected. */
+  onConnect?: () => void
   onClose: () => void
 }) {
-  const { device, database } = useSession()
+  const session = useSession()
+  const { device, database } = session
+  const l1Minutes = useDepositArrivalMinutes(session)
   const first: DepositFlowStep = intro ? "intro" : "pick"
   const [history, setHistory] = useState<DepositFlowStep[]>(steps ?? [first])
   const [chainId, setChainId] = useState(startChainId ?? l1ChainId)
   const [symbol, setSymbol] = useState(startSymbol ?? token.symbol)
+  // The first picker checks no coin, so a coin is the person's own pick; after one it checks it.
+  const [picked, setPicked] = useState(!!startSymbol)
   const [picking, setPicking] = useState<PickerMode | null>(null)
   // The last mode opened, still shown while the closed picker slides out.
   const [mode, setMode] = useState<PickerMode>("start")
@@ -180,9 +200,21 @@ export function DepositFlow({
   const [opened, setOpened] = useState(0)
   const lastNetwork = lastDepositNetwork(useStore(device).lastDepositNetwork)
 
+  const timed = (
+    chainId: number,
+    name: string,
+    bridged?: { etaMinutes: number },
+  ): PickerNetwork => {
+    const minutes = addMoneyNetworkMinutes(bridged, l1Minutes)
+    return {
+      chainId,
+      name,
+      ...(minutes === undefined ? {} : { eta: fmt(copy.networkEta, { minutes }) }),
+    }
+  }
   const networks: PickerNetwork[] = [
-    { chainId: l1ChainId, name: chainName },
-    ...routes.map(({ chain }) => ({ chainId: chain.chainId, name: chain.name })),
+    timed(l1ChainId, chainName),
+    ...routes.map(({ chain }) => timed(chain.chainId, chain.name, chain)),
   ]
   const balance = (id: number, address: Address, coinSymbol: string, label = coinSymbol) =>
     account && (
@@ -196,9 +228,9 @@ export function DepositFlow({
         pricing={coinPricing(coins, coinSymbol)}
       />
     )
-  const coinsOn = (id: number, size = 32): Coin[] =>
+  const coinsOn = (id: number, size = 40): Coin[] =>
     id === l1ChainId
-      ? coins.map((coin) => ({
+      ? orderAddMoneyTokens([...coins, ...investCoins]).map((coin) => ({
           symbol: coin.symbol,
           name: tokenName(coin.symbol),
           icon: <CoinIcon token={coin} size={size} />,
@@ -240,6 +272,7 @@ export function DepositFlow({
     }
     if (!kept) return undefined
     setSymbol(kept.symbol)
+    setPicked(true)
     const l1Coin = nextChain === l1ChainId && coins.find((c) => c.symbol === kept.symbol)
     if (l1Coin) onPickToken(l1Coin)
     return { chainId: nextChain, symbol: kept.symbol }
@@ -325,6 +358,10 @@ export function DepositFlow({
     const was = picking
     if (!was || was === "wallet") return
     setPicking(null)
+    onCoinPicked?.(chain, symbol)
+    // An investing asset's coin has its own address sheet, outside this flow.
+    const invested = chain === l1ChainId && investCoins.find((c) => c.symbol === symbol)
+    if (invested) return onInvestCoin?.(invested)
     if (was === "change") return change(chain, symbol)
     pick(chain, symbol)
     go("method")
@@ -379,9 +416,22 @@ export function DepositFlow({
   )
 
   const pickerTitle = labels?.from ?? copy.title
-  const walletAside = intent === "wallet" && wallet && (
-    <WalletPill wallet={wallet.name} address={wallet.address} />
-  )
+  const walletAside =
+    intent === "wallet" && wallet ? (
+      <WalletPill wallet={wallet.name} address={wallet.address} />
+    ) : (
+      !wallet &&
+      onConnect && (
+        <button
+          type="button"
+          className={`zkm-btn-reset zkm-pressable zkm-hover ${styles.connect}`}
+          data-testid="deposit-connect-wallet"
+          onClick={onConnect}
+        >
+          {copy.connectWallet}
+        </button>
+      )
+    )
   const picker = () => {
     if (mode === "wallet" && walletPicker) {
       const close = () => setPicking(null)
@@ -392,7 +442,7 @@ export function DepositFlow({
         </FlowCard>
       )
     }
-    // A later step keeps its coin where the chain offers it; the intro picks a coin.
+    // It opens on the shown network with no coin checked, so the coin is always a fresh pick.
     return (
       <NetworkCoinPicker
         key={opened}
@@ -401,6 +451,7 @@ export function DepositFlow({
         networks={networks}
         coinsOn={coinsOn}
         current={{ chainId: network.chainId }}
+        networkRow
         onPick={choose}
         onBack={back}
         onClose={onClose}
@@ -438,10 +489,9 @@ export function DepositFlow({
             )}
             {walletOff && labels?.walletBlocked && (
               // Outside the disabled row, so it reads at full contrast and a screen reader reaches it.
-              <p className={flowStyles.note} role="status" data-testid="deposit-method-wallet-off">
-                <Icon name="information-line" size={12} color="var(--text-secondary)" />
-                <span>{labels.walletBlocked}</span>
-              </p>
+              <InfoBox role="status" testId="deposit-method-wallet-off">
+                {labels.walletBlocked}
+              </InfoBox>
             )}
             {row(
               {
@@ -455,16 +505,13 @@ export function DepositFlow({
               !addressReady,
             )}
             {!onL1 && (
-              <p className={flowStyles.note}>
-                <Icon name="information-line" size={12} color="var(--text-secondary)" />
-                <span>
-                  {fmt(copy.method.l1Only, { network: chainName })}{" "}
-                  <TextLink onClick={toL1} inline>
-                    {chainName}
-                  </TextLink>{" "}
-                  {copy.method.l1OnlyAfter}
-                </span>
-              </p>
+              <InfoBox>
+                {fmt(copy.method.l1Only, { network: chainName })}{" "}
+                <TextLink onClick={toL1} inline>
+                  {chainName}
+                </TextLink>{" "}
+                {copy.method.l1OnlyAfter}
+              </InfoBox>
             )}
           </div>
         </>,
@@ -483,11 +530,16 @@ export function DepositFlow({
           titleAside={walletAside}
           networks={networks}
           coinsOn={coinsOn}
-          current={{ chainId: firstNetwork }}
+          current={{ chainId: picked ? network.chainId : firstNetwork }}
+          selected={picked ? coin.symbol : undefined}
+          networkRow
           onPick={(chain, symbol) => {
+            onCoinPicked?.(chain, symbol)
+            const invested = chain === l1ChainId && investCoins.find((c) => c.symbol === symbol)
+            if (invested) return onInvestCoin?.(invested)
             if (pick(chain, symbol)) proceed(chain)
           }}
-          onBack={history.length > 1 ? back : undefined}
+          onBack={history.length > 1 ? back : onClose}
           onClose={onClose}
         />
       )

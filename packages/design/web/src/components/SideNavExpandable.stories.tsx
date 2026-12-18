@@ -22,8 +22,8 @@ export const Expanded: Story = {
     ...base,
     children: (
       <>
-        <SideNavItem icon="exchange-funds-line" label="Payments" sub />
-        <SideNavItem icon="arrow-up-down-fill" label="Requests" sub count={3} />
+        <SideNavItem icon="receipt" label="Payments" sub />
+        <SideNavItem icon="arrows-down-up" label="Requests" sub count={3} />
       </>
     ),
   },
@@ -36,8 +36,8 @@ export const SubItemSelected: Story = {
     childSelected: true,
     children: (
       <>
-        <SideNavItem icon="exchange-funds-line" label="Payments" sub selected />
-        <SideNavItem icon="arrow-up-down-fill" label="Requests" sub count={3} />
+        <SideNavItem icon="receipt" label="Payments" sub selected />
+        <SideNavItem icon="arrows-down-up" label="Requests" sub count={3} />
       </>
     ),
   },
@@ -51,8 +51,8 @@ export const NotCollapsible: Story = {
     collapsible: false,
     children: (
       <>
-        <SideNavItem icon="exchange-funds-line" label="Payments" sub />
-        <SideNavItem icon="arrow-up-down-fill" label="Requests" sub count={3} />
+        <SideNavItem icon="receipt" label="Payments" sub />
+        <SideNavItem icon="arrows-down-up" label="Requests" sub count={3} />
       </>
     ),
   },
@@ -66,8 +66,8 @@ export const Collapsed: Story = {
     onExpandedChange: () => {},
     children: (
       <>
-        <SideNavItem icon="exchange-funds-line" label="Payments" sub />
-        <SideNavItem icon="arrow-up-down-fill" label="Requests" sub />
+        <SideNavItem icon="receipt" label="Payments" sub />
+        <SideNavItem icon="arrows-down-up" label="Requests" sub />
       </>
     ),
   },
@@ -77,6 +77,6 @@ export const Selected: Story = {
   args: {
     ...base,
     selected: true,
-    children: <SideNavItem icon="exchange-funds-line" label="Payments" sub />,
+    children: <SideNavItem icon="receipt" label="Payments" sub />,
   },
 }

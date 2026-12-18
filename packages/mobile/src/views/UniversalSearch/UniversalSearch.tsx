@@ -429,14 +429,11 @@ export function UniversalSearch({
         />
       ))}
       {typedToken && deposits.failure && (
-        <ListRow size="large">
-          <FailureMessage
-            failure={deposits.failure}
-            reports={engine.reports}
-            onRetry={deposits.retry}
-            style={styles.failure}
-          />
-        </ListRow>
+        <FailureMessage
+          failure={deposits.failure}
+          reports={engine.reports}
+          onRetry={deposits.retry}
+        />
       )}
       {scanned && <LinkRow next={scanned} hit={hit === "scanned"} onGo={go} />}
       {tagShown && (
@@ -924,5 +921,4 @@ const styles = StyleSheet.create({
   grid: { gap: space[8], padding: space[4] },
   gridRow: { flexDirection: "row", gap: space[8] },
   cell: { flex: 1 },
-  failure: { flex: 1 },
 })

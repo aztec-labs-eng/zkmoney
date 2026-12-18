@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from "react"
 import { GradientInitialAvatar } from "./Avatars"
+import { ContactAvatar } from "./ContactAvatar"
 import { IconCircle, RowChevron } from "./GlassCircle"
 import { GradientText } from "./GradientText"
 
@@ -83,7 +84,9 @@ export interface ContactRowProps {
   /** L1 wallet label, or the name a user gave an L2 contact (shown over its full tag). */
   name?: string
   isL1?: boolean
-  colors?: readonly [string, string]
+  /** Whether the person is in the contact book: a saved zk.money contact is indigo, anyone not
+   *  saved is grey. An L1 wallet shows the wallet tile either way. Default true. */
+  saved?: boolean
   onClick?: () => void
   /** Optional avatar presentation; the default size and style remain unchanged. */
   avatarStyle?: CSSProperties
@@ -122,12 +125,13 @@ export function contactRowLabels({
   }
 }
 
-/** Contact list row: gradient initial avatar, gradient handle, muted subtitle, trailing chevron. */
+/** Contact list row: initial avatar (grey for someone not saved) or an L1 wallet's wallet tile,
+ *  gradient handle, muted subtitle, trailing chevron. */
 export function ContactRow({
   tag,
   name,
   isL1 = false,
-  colors,
+  saved = true,
   onClick,
   avatarStyle,
   trailing,
@@ -143,10 +147,19 @@ export function ContactRow({
   } = contactRowLabels({ tag, name, isL1 })
   const who = (
     <>
-      <GradientInitialAvatar name={initialSource} colors={colors} size={40} style={avatarStyle} />
+      {isL1 ? (
+        <ContactAvatar kind="wallet" name={initialSource} size={40} />
+      ) : (
+        <GradientInitialAvatar
+          name={initialSource}
+          tone={saved ? "friend" : "other"}
+          size={40}
+          style={avatarStyle}
+        />
+      )}
       <span className="zkm-contact-row__text">
         <GradientText
-          size={16}
+          size="var(--row-40-title-size)"
           weight={500}
           className={hasLabel || isL1 ? undefined : "zkm-contact-row__tag"}
         >
@@ -290,7 +303,11 @@ export function ListRow({
             {title}
           </span>
         ) : (
-          <GradientText size={16} weight={500} className="zkm-list-row__title">
+          <GradientText
+            size="var(--row-40-title-size)"
+            weight={500}
+            className="zkm-list-row__title"
+          >
             {title}
           </GradientText>
         )}
