@@ -5,4 +5,5 @@ export default {
   and: " and ",
   comma: ", ",
   accept: "Confirm you have read and accept the terms",
+  updated: "{provider} updated its terms on {date}.",
 } as const
