@@ -190,7 +190,28 @@ account depend on Aztec proofs, portal co-signatures and Ethereum transactions; 
 and understand Sky’s [terms of use](https://docs.sky.money/legal/skybase-international/terms-of-use)
 and [risks](https://docs.sky.money/legal/skybase-international/user-risks) before using Savings.
 
-### Cross-chain transfers through Across
+### Cross-Chain Transfers
+
+The Services may allow you to withdraw Digital Assets to, or deposit Digital Assets from, supported
+blockchain networks other than Ethereum through Across Protocol, a third-party cross-chain bridge
+that operates independently of Obsidion Labs, or any other bridge we may support (each, a “Bridge
+Provider”). For a withdrawal to another network, your Digital Assets are released on Ethereum to a
+single-use smart contract that may swap them into another stablecoin (such as USDC or USDT) and
+deposit them with the Bridge Provider, whose independent relayers deliver them on the destination
+network. Obsidion Labs does not operate, control or guarantee any Bridge Provider or its relayers,
+does not custody Digital Assets in transit, and cannot reverse, redirect or expedite any cross-chain
+transfer.
+
+Cross-chain transfers carry additional risks, including smart-contract defects in a Bridge Provider
+or on the destination network, delays, a Bridge Provider’s relayers not filling a transfer before it
+expires, swap slippage, stablecoin depegging, and the permanent loss of Digital Assets sent to an
+incorrect address, an unsupported network or an address you do not control on the destination
+network. If a transfer expires unfilled, the Digital Assets may be returned to the single-use smart
+contract on Ethereum in the swapped stablecoin rather than DAI, and you may need to recover them
+yourself, including by paying network fees. The amounts and addresses of cross-chain transfers are
+publicly visible on each blockchain involved. Your use of a Bridge Provider is also subject to its
+own terms, including, for Across Protocol, the Across [terms of
+service](https://across.to/terms-of-service) and [privacy policy](https://across.to/privacy-policy).
 
 Transfers between Ethereum and other networks are carried out by Across Protocol, a third-party
 bridge run independently by Risk Labs, and by Across’s independent relayers. They are not carried
@@ -214,7 +235,8 @@ the Services and for taking appropriate action to secure your data and devices w
 including without limitation, financial information, Digital Assets, authentication service
 passwords and data (e.g., Passkeys), and private keys, (b) verifying the details of any transaction
 submitted through the Services, (c) verifying recipient information (including, but not limited to,
-ENS handles, smart contract addresses), and (d) withholding, filing, collecting, reporting, and
+ENS handles, smart contract addresses, and, for cross-chain transfers, the destination network and
+address), and (d) withholding, filing, collecting, reporting, and
 remitting all taxes, duties and other governmental assessments associated with your Digital Assets
 and activity in connection with the Services; (ii) you have read and understand these Terms; (iii)
 you are eighteen (18) years of age or older; (iv) you have the financial and technical
@@ -280,7 +302,9 @@ billed to you separately. Depending upon your transaction path, FPC Funding Fees
 from transfer amounts through self-service and relayer-swept transactions. Certain transactions may
 be eligible for network fee sponsorships through fee juice balances. Deposits and withdrawals also pay
 tips to the relayers and provers that complete them on Ethereum. Changes to any fee structure
-should be expected over time.
+should be expected over time. Cross-chain transfers may also incur bridge fees retained by a Bridge
+Provider or its relayers, swap costs and execution tips, which are deducted from the amount
+transferred and shown as estimates before you confirm.
 
 ## 9. Access and Use; Prohibited Conduct
 
@@ -368,8 +392,8 @@ The Services may be integrated with or otherwise give access to applications, se
 tools, technology, data, operations, features or resources that are provided or otherwise made
 available by third parties (“Third-Party Services”), including without limitation, authentication
 services (e.g., Passkeys), Ethereum network, the Aztec network, stablecoin issuers, Github, Domain
-registrar and DNS, AWS (including AWS Nitro), Ethereum Name Service, Uniswap, Curve,
-Sky Protocol, Predicate and Across Protocol.
+registrar and DNS, AWS (including AWS Nitro), Ethereum Name Service, Across Protocol and any other
+Bridge Provider, Uniswap, Curve, Sky Protocol and Predicate.
 
 If the Services contain links to such Third-Party Services, they are provided for your convenience
 only. We have no control over the content of those sites or resources, and accept no responsibility
@@ -453,7 +477,8 @@ third-party materials.
 
 WE DO NOT HAVE ANY CONTROL, MANAGEMENT OR ADMINISTRATIVE CAPABILITIES OVER AZTEC, ETHEREUM, OR ANY
 OTHER BLOCKCHAIN AND ARE NOT RESPONSIBLE FOR YOUR TRANSACTIONS THEREON. FOR THE AVOIDANCE OF DOUBT,
-ETHEREUM AND AZTEC IS NOT PART OF THE SITE OR THE SERVICES MADE AVAILABLE BY US UNDER THESE TERMS OR
+ETHEREUM, AND AZTEC AND ANY BRIDGE PROVIDER ARE NOT PART OF THE SITE OR THE SERVICES MADE AVAILABLE
+BY US UNDER THESE TERMS OR
 OTHERWISE. WE EXPRESSLY DISCLAIM ANY LIABILITY FOR LOSSES OR DAMAGES ARISING FROM OR RELATING TO
 YOUR INTERACTION WITH, OR ACTIONS TAKEN ON, ETHEREUM, AZTEC, OR ANY OTHER BLOCKCHAIN NETWORK,
 WALLET, OR OTHER ELECTRONIC WALLET, THROUGH THE SERVICES OR OTHERWISE, INCLUDING BUT NOT LIMITED TO
@@ -461,7 +486,8 @@ ANY LOSSES, DAMAGES OR CLAIMS ARISING FROM: LOST PASSKEYS, LOST PASSWORDS, MALFU
 CONGESTION, NETWORK FAILURE, CONSENSUS FAILURES, SERVER FAILURE, EXPLOITS, FORKS, NODE ISSUES,
 NETWORK CONGESTION, CONSENSUS FAILURES, CHAIN REORGANIZATIONS, FEE SETTINGS, USER ERROR, INCORRECT
 RECIPIENT DATA, INCORRECT TRANSACTION DATA, VALIDATOR BEHAVIOR, EXECUTION SPEED, LANDING TIME,
-TRANSACTION ORDERING, MAXIMAL EXTRACTABLE VALUE OUTCOMES, THIRD-PARTY SMART CONTRACT BEHAVIOR,
+TRANSACTION ORDERING, MAXIMAL EXTRACTABLE VALUE OUTCOMES, CROSS-CHAIN BRIDGE DELAYS, FAILURES OR
+REFUNDS, THIRD-PARTY SMART CONTRACT BEHAVIOR,
 SOFTWARE BUGS, ERRORS, SIMULATION INACCURACIES, DOWNTIME, TECHNICAL FAULTS IN THE BLOCK BUILDING OR
 SUBMISSION PROCESS, OR DATA LOSS.
 

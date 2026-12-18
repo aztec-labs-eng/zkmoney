@@ -67,11 +67,6 @@ Services:
   not have access to your private keys or seed phrase and cannot initiate transactions on your
   behalf. We send that address, and any Ethereum address you withdraw to, to our screening provider,
   Predicate, to check it against a sanctions policy.
-- **Cross-chain Transfers.** Transfers between Ethereum and other networks are carried out by
-  Across Protocol, a third-party bridge run independently by Risk Labs. To quote and send one, the
-  wallet sends Across the networks, addresses and amounts of your transfer. Across collects and uses
-  data under its own [Privacy Policy](https://across.to/privacy-policy), including your IP address,
-  device and browser details, and the networks, addresses and amounts of your transfer.
 - **Technical and Device Information.** We and our Third-Party Services may automatically collect
   technical information when you access the Site, such as IP address (which may be truncated or
   anonymized where configured), browser type, operating system, device type, language preferences,
@@ -341,6 +336,11 @@ Services or made available by using our Site or Services may have separate user 
 policies that are independent of this Privacy Policy. We are not responsible for the privacy
 practices of these Third-Party Services or applications. We recommend carefully reviewing the user
 terms and privacy policy of each Third-Party Service, website, and/or application prior to use.
+
+**Cross-Chain Transfers.** When you start a cross-chain transfer through the Services, your device
+sends its details (networks, tokens, amounts and wallet addresses) directly to Across Protocol,
+operated by Risk Labs, which also receives your IP address and device information. Risk Labs uses
+this data under its own [privacy policy](https://across.to/privacy-policy).
 
 ## XVII. Data Security
 

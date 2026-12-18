@@ -15,7 +15,7 @@ import copy from "./AcrossTerms.copy"
 import styles from "./AcrossTerms.module.css"
 
 /** The section of zk.money's Terms of Use that covers transfers through Across. */
-const ACROSS_SECTION_URL = `${TERMS_URL}#cross-chain-transfers-through-across`
+const ACROSS_SECTION_URL = `${TERMS_URL}#cross-chain-transfers`
 
 const link = (href: string, text: string) => (
   <TextLink href={href} inline>
