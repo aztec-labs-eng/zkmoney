@@ -28,6 +28,8 @@ function fakeNative() {
     requestCreating: () => Promise.resolve('{"ok":true,"value":null}'),
     requestPhoneKey: () => Promise.resolve('{"ok":true,"value":null}'),
     phoneKeyAvailable: () => false,
+    requestBackupPasskey: () => Promise.resolve('{"ok":true,"value":null}'),
+    backupPasskeyPlaces: () => [],
     passkeyDomain: () => null,
     rememberedAccounts: () => "[]",
     forgetRememberedAccount: () => {},

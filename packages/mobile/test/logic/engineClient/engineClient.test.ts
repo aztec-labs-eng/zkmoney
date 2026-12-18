@@ -43,6 +43,9 @@ function fakeNative(last: object | null, reply: string | null | Error, remembere
     requestPhoneKey: (method) =>
       answer().then((text) => text ?? `{"ok":true,"value":"phone key ${method}"}`),
     phoneKeyAvailable: () => true,
+    requestBackupPasskey: (method) =>
+      answer().then((text) => text ?? `{"ok":true,"value":"backup passkey ${method}"}`),
+    backupPasskeyPlaces: () => ["manager"],
     passkeyDomain: () => null,
     rememberedAccounts: () => phone.remembered,
     forgetRememberedAccount(credentialId) {
@@ -142,6 +145,12 @@ test("only a confirmed payment, sign-up or second key goes the way that lets iOS
     value: "phone key signUpAction",
   })
   assert.equal(client.phoneKeyAvailable(), true)
+  const backup = { action: "backupPasskey", where: "manager" } as const
+  assert.deepEqual(await client.requestBackupPasskey("signUpAction", backup), {
+    ok: true,
+    value: "backup passkey signUpAction",
+  })
+  assert.deepEqual(client.backupPasskeyPlaces(), ["manager"])
   assert.deepEqual(await client.request("findTag", { tag: "bob" }), {
     ok: true,
     value: "plain findTag",
@@ -164,18 +173,27 @@ test("production's client sends none of the multi-passkey flow's requests, and m
         reached.push(method), native.requestPhoneKey(method, params)
       ),
       phoneKeyAvailable: () => (reached.push("phoneKeyAvailable"), true),
+      requestBackupPasskey: (method, params) => (
+        reached.push(method), native.requestBackupPasskey(method, params)
+      ),
+      backupPasskeyPlaces: () => (reached.push("backupPasskeyPlaces"), ["manager"]),
     },
     { multiPasskey: false },
   )
   assert.equal(client.phoneKeyAvailable(), false)
+  assert.deepEqual(client.backupPasskeyPlaces(), [])
   const refused = [
     await client.requestPhoneKey("signUpAction", { action: "phoneKey" }),
+    await client.requestBackupPasskey("signUpAction", {
+      action: "backupPasskey",
+      where: "manager",
+    }),
     await client.request("signUpAction", { action: "skip" }),
     await client.request("accountProtection", null),
   ]
   assert.deepEqual(
     refused.map((reply) => !reply.ok && reply.failure.code),
-    ["invariant", "invariant", "invariant"],
+    ["invariant", "invariant", "invariant", "invariant"],
   )
   assert.deepEqual(reached, [])
   assert.deepEqual(await client.request("findTag", { tag: "bob" }), {

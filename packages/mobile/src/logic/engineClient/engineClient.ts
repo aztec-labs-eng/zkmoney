@@ -1,4 +1,6 @@
 import type {
+  BackupPasskeyMethod,
+  BackupPlace,
   BridgedStores,
   CreatingMethod,
   EngineAccount,
@@ -82,6 +84,8 @@ export interface EngineNative {
   requestCreating(method: string, params: string): Promise<string>
   requestPhoneKey(method: string, params: string): Promise<string>
   phoneKeyAvailable(): boolean
+  requestBackupPasskey(method: string, params: string): Promise<string>
+  backupPasskeyPlaces(): BackupPlace[]
   passkeyDomain(): string | null
   rememberedAccounts(): string
   forgetRememberedAccount(credentialId: string): void
@@ -158,6 +162,17 @@ export interface EngineClient {
   ): Promise<EngineReply<M>>
   /** Whether this phone can make a phone key now: Face ID or a fingerprint is set up for the app. */
   phoneKeyAvailable(): boolean
+  /**
+   * A backup passkey's choice, made from the tap that confirms it: the page may have the phone
+   * create one passkey where the person picked, while the sign-up passkey stays the one that
+   * signs. Never rejects.
+   */
+  requestBackupPasskey<M extends BackupPasskeyMethod>(
+    method: M,
+    params: EngineRequests[M]["params"],
+  ): Promise<EngineReply<M>>
+  /** Where this phone can create a backup passkey now: on a security key, or in a password manager. */
+  backupPasskeyPlaces(): BackupPlace[]
   /** The bundled page's passkey domain. */
   passkeyDomain: string | undefined
   /**
@@ -273,7 +288,8 @@ const MULTI_PASSKEY: ReadonlySet<EngineMethod> = new Set<EngineMethod>([
 
 /**
  * `multiPasskey`: the build shows the multi-passkey flow, as `app.config.ts` sets it for its
- * variant. Without it the client sends none of the flow's requests, and the phone makes no phone key.
+ * variant. Without it the client sends none of the flow's requests, and the phone can make neither
+ * a phone key nor a backup passkey.
  */
 export function createEngineClient(
   native: EngineNative,
@@ -368,7 +384,12 @@ export function createEngineClient(
     settle(changed, (name) => values[name] ?? undefined)
   })
   const ask = async (
-    via: "request" | "requestSigned" | "requestCreating" | "requestPhoneKey",
+    via:
+      | "request"
+      | "requestSigned"
+      | "requestCreating"
+      | "requestPhoneKey"
+      | "requestBackupPasskey",
     method: string,
     params: unknown,
   ) => {
@@ -457,6 +478,8 @@ export function createEngineClient(
     requestCreating: (method, params) => ask("requestCreating", method, params),
     requestPhoneKey: (method, params) => ask("requestPhoneKey", method, params),
     phoneKeyAvailable: () => multiPasskey && native.phoneKeyAvailable(),
+    requestBackupPasskey: (method, params) => ask("requestBackupPasskey", method, params),
+    backupPasskeyPlaces: () => (multiPasskey ? native.backupPasskeyPlaces() : []),
     passkeyDomain: native.passkeyDomain() ?? undefined,
     store,
     payment: followPayment(
