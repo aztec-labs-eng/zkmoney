@@ -21,22 +21,6 @@
 .about a {
   color: var(--text-primary);
 }
-/* The terms scroll inside their own box, so the review keeps its button in view. */
-.text {
-  display: grid;
-  gap: 8px;
-  max-height: 160px;
-  overflow-y: auto;
-  padding: 10px 12px;
-  border-radius: var(--radius-12);
-  background: var(--surface-sheet-card);
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--text-secondary);
-}
-.text p {
-  margin: 0;
-}
 /* Over the shared checkbox row's alignment, color and margin, as Savings' terms set them. */
 .accept {
   align-items: flex-start;

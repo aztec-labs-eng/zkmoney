@@ -1,6 +1,6 @@
 # Terms of Use
 
-Last updated: 11 November 2026
+Last updated: 18 December 2026
 
 Please read the following Terms of Use (the “Terms”) carefully before using, interacting with or
 accessing the website at zk.money (the “Site”), and the tools, products, and services (provided
@@ -190,6 +190,23 @@ account depend on Aztec proofs, portal co-signatures and Ethereum transactions; 
 and understand Sky’s [terms of use](https://docs.sky.money/legal/skybase-international/terms-of-use)
 and [risks](https://docs.sky.money/legal/skybase-international/user-risks) before using Savings.
 
+### Cross-chain transfers through Across
+
+Transfers between Ethereum and other networks are carried out by Across Protocol, a third-party
+bridge run independently by Risk Labs, and by Across’s independent relayers. They are not carried
+out by zk.money or Obsidion Labs Limited. Once you transfer to Across, zk.money can’t speed up,
+reverse or redirect the transfer.
+
+If a transfer isn’t completed, any refund is made under Across’s terms. For withdrawals, the funds
+are returned as USDC or USDT to a single-use contract on Ethereum, and you recover them from the
+Activity tab on zk.money, paying Ethereum network fees.
+
+Cross-chain transfers are governed by these Terms and by the [Across Terms of
+Service](https://across.to/terms-of-service), which you accept directly with Risk Labs. The Across
+terms have their own governing law, arbitration and class-action waiver. Across collects and uses
+data under its own [Privacy Policy](https://across.to/privacy-policy), including your IP address,
+device and browser details, and the networks, addresses and amounts of your transfer.
+
 ## 7. Representations
 
 You represent and warrant that (i) you are solely responsible for (a) properly configuring and using
@@ -351,8 +368,8 @@ The Services may be integrated with or otherwise give access to applications, se
 tools, technology, data, operations, features or resources that are provided or otherwise made
 available by third parties (“Third-Party Services”), including without limitation, authentication
 services (e.g., Passkeys), Ethereum network, the Aztec network, stablecoin issuers, Github, Domain
-registrar and DNS, AWS (including AWS Nitro), Ethereum Name Service, Uniswap, Curve, Sky Protocol
-and Predicate.
+registrar and DNS, AWS (including AWS Nitro), Ethereum Name Service, Uniswap, Curve,
+Sky Protocol, Predicate and Across Protocol.
 
 If the Services contain links to such Third-Party Services, they are provided for your convenience
 only. We have no control over the content of those sites or resources, and accept no responsibility
