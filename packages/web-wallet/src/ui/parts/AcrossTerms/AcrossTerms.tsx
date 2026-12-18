@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { GradientText } from "@obsidion/web-ds"
 import {
   ACROSS_PRIVACY_URL,
   ACROSS_TERMS_URL,
@@ -6,11 +7,11 @@ import {
 } from "@obsidion/wallet-features/flows/useAcrossTerms"
 import { fmtNodes } from "../../../lib/fmt"
 import { TERMS_URL } from "../../../lib/links"
+import { CornerButton } from "../flow/CornerButton/CornerButton"
 import { InfoButton } from "../InfoButton/InfoButton"
 import { Modal } from "../Modal"
 import { TermsAccept } from "../TermsAccept/TermsAccept"
 import copy from "./AcrossTerms.copy"
-import styles from "./AcrossTerms.module.css"
 
 /** The section of zk.money's Terms of Use that covers transfers through Across. */
 const ACROSS_SECTION_URL = `${TERMS_URL}#cross-chain-transfers-through-across`
@@ -27,13 +28,24 @@ const policyLinks = () =>
     acrossPrivacy: link(ACROSS_PRIVACY_URL, copy.acrossPrivacy),
   })
 
-/** What Across is, from the info button beside "Powered by Across". */
+/** What Across is, from the info button beside "Powered by Across", as the fee's sheet is drawn. */
 export function AboutAcrossSheet({ onClose }: { onClose: () => void }) {
   return (
-    <Modal title={copy.about.title} onClose={onClose}>
-      <div className={styles.about} data-testid="about-across-sheet">
-        <p className="ww-sheet__note">{copy.about.body}</p>
-        <p className="ww-sheet__note">{policyLinks()}</p>
+    <Modal
+      variant="bare"
+      label={copy.about.title}
+      className="ww-deposit-warning ww-deposit-sheet"
+      onClose={onClose}
+    >
+      <div className="ww-deposit-warning__close">
+        <CornerButton kind="close" onClick={onClose} />
+      </div>
+      <div className="ww-deposit-sheet__head" data-testid="about-across-sheet">
+        <GradientText size={24} weight={700}>
+          {copy.about.title}
+        </GradientText>
+        <p>{copy.about.body}</p>
+        <p>{policyLinks()}</p>
       </div>
     </Modal>
   )
@@ -46,19 +58,21 @@ export function AboutAcrossSheet({ onClose }: { onClose: () => void }) {
 export function AcrossTerms({ terms }: { terms: AcrossTermsState }) {
   const [about, setAbout] = useState(false)
   return (
-    <div className={styles.terms} data-testid="across-terms">
-      <p className={styles.powered}>
-        <b>{copy.powered}</b>
-        <InfoButton
-          label={copy.aboutLabel}
-          outline
-          testId="across-about"
-          onClick={() => setAbout(true)}
-        />
-      </p>
+    <>
       <TermsAccept
-        testId="across-terms-box"
+        testId="across-terms"
         boxTestId="across-terms-accept"
+        title={
+          <>
+            {copy.powered}
+            <InfoButton
+              label={copy.aboutLabel}
+              outline
+              testId="across-about"
+              onClick={() => setAbout(true)}
+            />
+          </>
+        }
         // The box's label links the terms; once accepted, the links stand alone.
         terms={terms.remembered ? policyLinks() : undefined}
         accept={fmtNodes(copy.accept, {
@@ -71,6 +85,6 @@ export function AcrossTerms({ terms }: { terms: AcrossTermsState }) {
         onChange={terms.setTicked}
       />
       {about && <AboutAcrossSheet onClose={() => setAbout(false)} />}
-    </div>
+    </>
   )
 }

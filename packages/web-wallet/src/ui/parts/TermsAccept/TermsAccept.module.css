@@ -1,12 +1,25 @@
 /* A provider's terms, then the box that accepts them, above a review's button. */
 .terms {
   display: grid;
-  gap: 20px;
+  gap: 12px;
   width: 100%;
   text-align: left;
 }
+.title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 20px;
+  color: var(--text-primary);
+}
 .terms .note {
   font-size: 14px;
+}
+.note + .accept {
+  margin-top: 8px;
 }
 .terms a {
   color: var(--text-primary);
