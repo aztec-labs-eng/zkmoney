@@ -9,7 +9,7 @@ import { createTermsAcceptances, memoryBackend, openDatabase } from "@obsidion/f
 import {
   useAcrossTerms,
   type AcrossTermsState,
-} from "@obsidion/wallet-features/flows/across/useAcrossTerms"
+} from "@obsidion/wallet-features/flows/useAcrossTerms"
 import { AcrossTerms } from "../../../src/ui/parts/AcrossTerms/AcrossTerms"
 import copy from "../../../src/ui/parts/AcrossTerms/AcrossTerms.copy"
 import { pageRoot } from "../../support/page"

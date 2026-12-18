@@ -161,7 +161,7 @@ import { useToWallet } from "../../operations/OperationHandOff/useToWallet"
 import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
 import { isEtherfiContact, type SavedL1Wallet } from "@obsidion/front-core"
 import { AcrossTerms } from "../../parts/AcrossTerms/AcrossTerms"
-import { useAcrossTerms } from "@obsidion/wallet-features/flows/across/useAcrossTerms"
+import { useAcrossTerms } from "@obsidion/wallet-features/flows/useAcrossTerms"
 
 /** A token amount floored to its coin's display decimals, grouped. */
 const shownAmount = (atomic: bigint, decimals: number, symbol: string) => {

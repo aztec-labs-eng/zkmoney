@@ -3,7 +3,7 @@ import {
   ACROSS_PRIVACY_URL,
   ACROSS_TERMS_URL,
   type AcrossTermsState,
-} from "@obsidion/wallet-features/flows/across/useAcrossTerms"
+} from "@obsidion/wallet-features/flows/useAcrossTerms"
 import { fmtNodes } from "../../../lib/fmt"
 import { TERMS_URL } from "../../../lib/links"
 import { InfoButton } from "../InfoButton/InfoButton"

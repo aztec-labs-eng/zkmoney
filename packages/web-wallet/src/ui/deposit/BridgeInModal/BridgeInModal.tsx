@@ -74,7 +74,7 @@ import {
 } from "@obsidion/wallet-features/limits/publicLimitWords"
 import { usePayeeName } from "../../../session/contacts"
 import { AcrossTerms } from "../../parts/AcrossTerms/AcrossTerms"
-import { useAcrossTerms } from "@obsidion/wallet-features/flows/across/useAcrossTerms"
+import { useAcrossTerms } from "@obsidion/wallet-features/flows/useAcrossTerms"
 
 /** How deep each step sits, for the direction it swaps in from. */
 const STEP_DEPTH: Record<BridgeInStep, number> = {
