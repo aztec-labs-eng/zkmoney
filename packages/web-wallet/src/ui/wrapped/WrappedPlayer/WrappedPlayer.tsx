@@ -110,6 +110,7 @@ export function WrappedPlayer({
               ref={video}
               className={styles.video}
               src={campaign.videoUrl}
+              crossOrigin="anonymous"
               preload="metadata"
               playsInline
               muted={muted}
