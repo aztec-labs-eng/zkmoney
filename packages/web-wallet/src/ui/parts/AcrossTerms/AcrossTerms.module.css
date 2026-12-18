@@ -1,7 +1,10 @@
-/* Across's attribution and terms on a cross-chain review, above its button. */
+/*
+ * Across's attribution and terms on a cross-chain review, above its button. The sizes and the box
+ * are those the Savings move sheet gives its terms.
+ */
 .terms {
   display: grid;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
   text-align: left;
 }
@@ -10,25 +13,45 @@
   align-items: center;
   gap: 6px;
   margin: 0;
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 20px;
   color: var(--text-primary);
 }
-.links {
-  margin: 0;
-  font-size: 12px;
-  color: var(--text-secondary);
+.terms :global(.ww-sheet__note) {
+  font-size: 14px;
 }
 .terms a,
 .about a {
   color: var(--text-primary);
+  text-decoration: none;
 }
-/* Over the shared checkbox row's alignment, color and margin, as Savings' terms set them. */
+/* The box's text shares its links' color, so they underline, as the donate terms do. */
+.accept a {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* Over the shared checkbox row's alignment, color, size and box. */
 .accept {
   align-items: flex-start;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 18px;
   color: var(--text-primary);
 }
 .accept input {
-  margin-top: 1px;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px rgba(var(--ink-rgb), 0.3);
+}
+.accept input:checked {
+  background: var(--gradient-brand);
+  box-shadow: none;
+}
+.accept input:checked::after {
+  margin-top: 5px;
 }
 .about {
   display: grid;

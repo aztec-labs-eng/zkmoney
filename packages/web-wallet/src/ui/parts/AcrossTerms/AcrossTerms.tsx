@@ -32,7 +32,7 @@ export function AboutAcrossSheet({ onClose }: { onClose: () => void }) {
     <Modal title={copy.about.title} onClose={onClose}>
       <div className={styles.about} data-testid="about-across-sheet">
         <p className="ww-sheet__note">{copy.about.body}</p>
-        <p className={styles.links}>{policyLinks()}</p>
+        <p className="ww-sheet__note">{policyLinks()}</p>
       </div>
     </Modal>
   )
@@ -56,7 +56,7 @@ export function AcrossTerms({ terms }: { terms: AcrossTermsState }) {
         />
       </p>
       {terms.remembered ? (
-        <p className={styles.links}>{policyLinks()}</p>
+        <p className="ww-sheet__note">{policyLinks()}</p>
       ) : (
         <label className={`ww-deposit-warning__again ${styles.accept}`}>
           <input
