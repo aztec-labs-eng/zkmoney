@@ -258,7 +258,7 @@ export function SearchDock<K extends string>({
               <Icon
                 name="search-field"
                 size={20}
-                color={open ? color.action : color.textSecondary}
+                color={open ? color.dockSearching : color.textSecondary}
               />
               <TextInput
                 ref={input}
@@ -527,11 +527,9 @@ function Pill({
         onPress={onPress}
         style={({ pressed }) => pressed && !liquidGlass && pressable.pressed}
       >
-        <Glass
-          fill={color.float}
-          interactive
-          style={[styles.tab, !liquidGlass && styles.lift, on && styles.tabOn]}
-        >
+        <Glass fill={color.float} interactive style={[styles.tab, !liquidGlass && styles.lift]}>
+          {/* Over the glass, since iOS 26's glass would pale a fill under it. */}
+          {on && <View style={[StyleSheet.absoluteFill, styles.tabOn]} />}
           <View style={styles.tabInside}>
             <Disc icon={tab.icon} size={size.rowMark} tone={on ? "onBrand" : "control"} />
             <Text variant="label" tone={on ? "white" : "primary"} maxFontSizeMultiplier={1.3}>
@@ -696,7 +694,11 @@ const useStyles = themedStyles(({ color, gradient, shadow }) => ({
     paddingLeft: space[6],
     paddingRight: space[20],
   },
-  tabOn: { backgroundColor: color.action, backgroundImage: gradient.brand },
+  tabOn: {
+    borderRadius: radius.full,
+    backgroundColor: color.action,
+    backgroundImage: gradient.brand,
+  },
   field: { flex: 1, height: size.dock, borderRadius: radius.full },
   solidField: { borderWidth: 1, borderColor: color.float },
   fieldInside: {

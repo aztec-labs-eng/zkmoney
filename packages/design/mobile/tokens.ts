@@ -42,6 +42,11 @@ function palette(theme: Theme) {
       tile,
       /** What the search dock floats over the page: its buttons, its field and its menu's tabs. */
       float: design["surface-dock"],
+      /**
+       * The search dock's search icon while its search is open: the action color, and in dark the
+       * strong text, since the action's blue is barely lighter than the dark field.
+       */
+      dockSearching: theme === "dark" ? design["text-strong"] : design["border-active"],
       /** A secondary button's, a chip's and an initial disc's fill, and a menu item that is on. */
       control,
       /** A danger button's fill: the bad tone, faint. */
