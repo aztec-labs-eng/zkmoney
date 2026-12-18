@@ -124,13 +124,16 @@ export type * from "./protocol/withdraw"
  * Version 44 adds the app's `unverified` passkey refusal, when iOS has not verified the passkey
  * domain for the app, and `reportPasskeyUnverified`, which counts a sign-in it refused.
  * Version 45 adds a new passkey's `transports`, which tell a sign-up's passkey on a security key.
- * Version 46 adds Invest: the `invest` Store, with each investing asset's units, worth and price,
+ * Version 46 adds a withdrawal on another chain: `withdrawNetworks` with each chain's coins, and
+ * `chainId` on `quoteWithdrawal` and `withdraw`, whose `coin` then picks what lands. A withdrawal in
+ * Activity names its `network` and the `coin` it arrives as.
+ * Version 47 adds Invest: the `invest` Store, with each investing asset's units, worth and price,
  * `investChart` and `investMarket`, which read an asset's chart and market figures, and
  * `investDeposit` with the `investDeposit` Store, which hand out an asset's deposit address and
  * watch it, and `quoteInvestWithdrawal` with the `investWithdraw` payment, which withdraw an asset
  * as ETH.
  */
-export type ProtocolVersion = 46
+export type ProtocolVersion = 47
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

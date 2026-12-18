@@ -71,8 +71,9 @@ import type {
   SignUpStep,
   WithdrawArrival,
   WithdrawArrivalAsk,
+  WithdrawQuoteAsk,
+  WithdrawNetwork,
   WithdrawQuote,
-  WithdrawTo,
 } from "../protocol"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
@@ -152,9 +153,11 @@ export interface OpenedAccount extends Payments {
   /** Whether network fees are above what the ClaimFPC pays, read every minute while subscribed. */
   feesTooHigh: ReadonlyStore<QueryState<boolean>>
   /** What a withdrawal to an address costs, the coins it takes, and whether the account sent there before. */
-  quoteWithdrawal(to: WithdrawTo): Promise<WithdrawQuote>
+  quoteWithdrawal(to: WithdrawQuoteAsk): Promise<WithdrawQuote>
   /** What a swapped withdrawal delivers now. */
   quoteWithdrawalArrival(ask: WithdrawArrivalAsk): Promise<WithdrawArrival>
+  /** The chains beside Ethereum the account's withdrawals land on. */
+  withdrawNetworks(): Promise<WithdrawNetwork[]>
   /** What a move between the wallet and Savings takes, lands and costs, and what stops it. */
   quoteSavingsMove(ask: SavingsMoveAsk): Promise<SavingsMoveQuote>
   /** The payment the app queues behind the last one, kept so a restart that drops it says so. */
@@ -249,7 +252,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 46
+const PROTOCOL: ProtocolVersion = 47
 
 /** The error report's title for pages the phone ended while the account opened (`reportPageLoss`). */
 export const PAGE_LOSS_TITLE = "Wallet page ended while the account opened"
@@ -636,10 +639,18 @@ export function createEngine(deps: EngineDeps): Engine {
         amount: string
         tag?: unknown
         address?: unknown
+        chainId?: unknown
         move?: "in" | "out"
         vault?: unknown
       }
-      const { amount, tag: typed, address, move, vault }: Paid = about?.(params) ?? (params as Paid)
+      const {
+        amount,
+        tag: typed,
+        address,
+        chainId,
+        move,
+        vault,
+      }: Paid = about?.(params) ?? (params as Paid)
       const { requestId, requesterPin } = params as { requestId?: unknown; requesterPin?: unknown }
       const tag = typeof typed === "string" ? normalizeTag(typed) : null
       deps.payment.hear({
@@ -651,6 +662,7 @@ export function createEngine(deps: EngineDeps): Engine {
         ...(typeof requestId === "string" && requestId && { requestId }),
         ...(typeof requesterPin === "string" && requesterPin && { requesterPin }),
         ...(typeof address === "string" && { address }),
+        ...(typeof chainId === "number" && { chainId }),
         ...(move && { move }),
         ...(typeof vault === "string" && vault && { vault }),
         ...(ready && { startedAt: ready.at }),
@@ -1042,6 +1054,7 @@ export function createEngine(deps: EngineDeps): Engine {
       return null
     },
     quoteWithdrawal: async (to) => signedIn().quoteWithdrawal(to),
+    withdrawNetworks: async () => signedIn().withdrawNetworks(),
     quoteWithdrawalArrival: async (ask) => signedIn().quoteWithdrawalArrival(ask),
     quoteSavingsMove: async (ask) => signedIn().quoteSavingsMove(ask),
     investChart: async (ask) => signedIn().investChart(ask),

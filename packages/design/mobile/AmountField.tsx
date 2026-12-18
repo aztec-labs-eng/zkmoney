@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { Pressable, TextInput, View } from "react-native"
-import { Announced } from "./Announced"
+import { FieldError } from "./FieldError"
 import { pressable } from "./pressable"
 import { SIGN, withoutSign, withSign } from "./signedAmount"
 import { Text } from "./Text"
@@ -79,11 +79,7 @@ export function AmountField({
           </View>
         )}
       </View>
-      {error && (
-        <Announced variant="caption" tone="bad" align="center">
-          {error}
-        </Announced>
-      )}
+      {error && <FieldError center>{error}</FieldError>}
     </View>
   )
 }

@@ -103,6 +103,17 @@ import type { MovePrices } from "@obsidion/wallet-features/flows/savings/movePri
 import { absent, accountPrefix, refuse } from "../platform/mobilePlatform"
 import { markWalletOpened } from "../platform/walletStore"
 import { walletOpenedReport } from "@obsidion/wallet-features/flows/identity/walletOpenedReport"
+import {
+  acrossEscrowFactory,
+  acrossExit,
+  type Features,
+  type HoldingWords,
+} from "@obsidion/config-client"
+import {
+  acrossBridgeOut,
+  bridgeOutQueries,
+} from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
+import { acrossBridge, bridgeChainClients } from "@obsidion/wallet-features/flows/walletChains"
 import { withdrawReports } from "@obsidion/wallet-features/flows/withdraw/withdrawReports"
 import { moveReports } from "@obsidion/wallet-features/flows/savings/moveReports"
 import { openMessaging } from "@obsidion/wallet-features/flows/contacts/inbox"
@@ -184,7 +195,7 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import type { WebXmtpEnv } from "@obsidion/front-core/opfs"
-import type { AssetWords, HoldingWords } from "@obsidion/config-client"
+import type { AssetWords } from "@obsidion/config-client"
 import type { Hex } from "viem"
 import type { EngineBalance } from "../protocol"
 import { dayChanges } from "./invest"
@@ -271,6 +282,7 @@ type MobileAuth = SponsorSession & Pick<WithdrawAuth, "getSecretKey">
  * `profileRollupVersion` is the profile's rollup, which tells a paylink made on a retired one.
  * `node` is the page's node client, which reads the rollup's slot grid.
  * `screener` checks a withdrawal's recipient against the policy oxide's relayer enforces.
+ * `features` also names the chains a withdrawal can land on beside Ethereum.
  * `ticketKeys` are the phone's ticket keys, read already.
  */
 export function mobilePage(
@@ -279,6 +291,7 @@ export function mobilePage(
     SavingsProfile &
     Pick<CorePage["config"], "invest"> &
     FillDetectorConfig & {
+      features: Features
       featuresUnread: boolean
       investCopy: Readonly<Record<string, AssetWords>>
       pricesUrl?: string
@@ -290,25 +303,21 @@ export function mobilePage(
   ticketKeys: ReadonlyStore<TicketDeviceKeys>,
 ) {
   const { query, now, visible, wallet, config } = page
+  const { features } = profile
+  const bridgeChainClient = bridgeChainClients({ features })
   const reads = createChainReads(
     profile,
     {
       query,
       client: page.chain.l1Client,
       now,
-      bridgeChainClient: refuse("bridge chain"),
+      bridgeChainClient,
       ensClient: () => l1EnsClient(config),
       recordedRowToken: refuse("recorded SIPA row"),
     },
     page.chain,
   )
-  // The page makes no bridge-out, so the tracker follows no bridge.
-  const rails = keyedService<[], TrackerRails | null>(
-    "withdrawalRails",
-    { retry: "manual" },
-    async (_args, _inputs, signal) =>
-      trackerRails(page.chain.l1Client(), await page.chain.oxideTuple.read(signal), () => null),
-  )
+  const across = acrossBridge({ features })
   const executorReads = withdrawalReads(page.chain.l1Client, query)
   const speedupEstimator = pageSpeedupEstimator(wallet, config, now)
   // One co-signer per fleet and portal domain, as the web's page chain keeps them.
@@ -327,6 +336,63 @@ export function mobilePage(
       ? defillamaPrices(profile.pricesUrl, now)
       : { price: unpriced, dayChange: unpriced, chart: unpriced },
   )
+  const chain = {
+    ...page.chain,
+    /** The Across escrow factory a burn from `tuple` pays; undefined where nothing bridges out. */
+    acrossEscrowFactory: async (tuple: OxideEnvTuple) => {
+      if (!across?.oxide.exit) return undefined
+      const { deployment } = await page.chain.oxideDeployment.read()
+      return acrossEscrowFactory(acrossExit(across, deployment), tuple)
+    },
+    holdings: reads.holdings,
+    spotHoldings: reads.spotHoldings,
+    spotAssets: reads.spotAssets,
+    savingsPrices: reads.savingsPrices,
+    holdingPrice: reads.holdingPrice,
+    ensName: reads.ensName,
+    withdrawalRails: () => rails(),
+    ...executorReads,
+    /** The pinned deployment's stablecoin executor, whose fee a paylink ticket's burn pays. */
+    activeWithdrawalExecutor: query<[], WithdrawalExecutor>("activeWithdrawalExecutor", {
+      load: async (signal) =>
+        withdrawalExecutor(executorReads, await page.chain.oxideTuple.read(signal), "stablecoin"),
+    })(),
+    /** The deployment a paylink in `token` was made on, which a link's note must name. */
+    paylinkTuple: query<[string], OxideEnvTuple>("paylinkTuple", {
+      load: (token) => paylinkTuple({ config, chain: page.chain }, token),
+    }),
+    /** The pinned deployment's `MultiStepExecutor`, as the web's page chain reads it. */
+    async multiStepExecutor(tuple: OxideEnvTuple) {
+      const { deployment } = await page.chain.oxideDeployment.read()
+      return bridgeByPortal(deployment, tuple.portal)
+        ? deploymentMultiStepExecutor(deployment.features ?? [])
+        : undefined
+    },
+    /** The co-signer of `token`'s deployment, which a burn out of Savings needs. */
+    async teeSignerOfToken(token: string) {
+      const [bridge, { portal }] = await Promise.all([
+        page.chain.bridgeOfToken(token).read(),
+        page.chain.tokenImmutablesOf(token).read(),
+      ])
+      // The page has no enclave override, so the deployment's own router, as Main's co-signer.
+      return fleetSigners(bridge.enclaveUrl, portal.toString() as Hex).ready()
+    },
+  }
+  const facts = { config: { ...config, features }, chain }
+  // The page bridges out of Main alone, so every token's deployment is the active one.
+  const bridgeOut =
+    across &&
+    acrossBridgeOut(facts, {
+      tupleOf: () => page.chain.oxideTuple.read(),
+      client: bridgeChainClient,
+    })
+  const bridgeOutOf = (provider: string) => (provider === "across" ? bridgeOut ?? null : null)
+  const rails = keyedService<[], TrackerRails | null>(
+    "withdrawalRails",
+    { retry: "manual" },
+    async (_args, _inputs, signal) =>
+      trackerRails(page.chain.l1Client(), await page.chain.oxideTuple.read(signal), bridgeOutOf),
+  )
   const mobile = {
     ...page,
     // The page reads no retired rollup.
@@ -336,44 +402,9 @@ export function mobilePage(
       sourceRollups: undefined,
       profileRollupVersion,
     },
-    chain: {
-      ...page.chain,
-      // The page bridges nothing to another chain.
-      acrossEscrowFactory: refuse("bridge-out escrow"),
-      holdings: reads.holdings,
-      spotHoldings: reads.spotHoldings,
-      spotAssets: reads.spotAssets,
-      savingsPrices: reads.savingsPrices,
-      holdingPrice: reads.holdingPrice,
-      ensName: reads.ensName,
-      withdrawalRails: () => rails(),
-      ...executorReads,
-      /** The pinned deployment's stablecoin executor, whose fee a paylink ticket's burn pays. */
-      activeWithdrawalExecutor: query<[], WithdrawalExecutor>("activeWithdrawalExecutor", {
-        load: async (signal) =>
-          withdrawalExecutor(executorReads, await page.chain.oxideTuple.read(signal), "stablecoin"),
-      })(),
-      /** The deployment a paylink in `token` was made on, which a link's note must name. */
-      paylinkTuple: query<[string], OxideEnvTuple>("paylinkTuple", {
-        load: (token) => paylinkTuple({ config, chain: page.chain }, token),
-      }),
-      /** The pinned deployment's `MultiStepExecutor`, as the web's page chain reads it. */
-      async multiStepExecutor(tuple: OxideEnvTuple) {
-        const { deployment } = await page.chain.oxideDeployment.read()
-        return bridgeByPortal(deployment, tuple.portal)
-          ? deploymentMultiStepExecutor(deployment.features ?? [])
-          : undefined
-      },
-      /** The co-signer of `token`'s deployment, which a burn out of Savings needs. */
-      async teeSignerOfToken(token: string) {
-        const [bridge, { portal }] = await Promise.all([
-          page.chain.bridgeOfToken(token).read(),
-          page.chain.tokenImmutablesOf(token).read(),
-        ])
-        // The page has no enclave override, so the deployment's own router, as Main's co-signer.
-        return fleetSigners(bridge.enclaveUrl, portal.toString() as Hex).ready()
-      },
-    },
+    chain,
+    /** The chains a withdrawal lands on beside Ethereum, and their quotes: none without Across. */
+    bridge: bridgeOutQueries(query, facts, { bridgeOut: bridgeOutOf }),
     screener,
     /** Whether an address is an ether.fi Cash account, read again on every read, as the web's page keeps it. */
     etherfiVerdict: etherfiVerdicts(query, () => etherfiDeps(config, () => page.chain.l1Client())),
@@ -718,8 +749,8 @@ const mobileFront =
       readExecutor: page.chain.withdrawalExecutorAt,
       multiStepExecutor: page.chain.multiStepExecutor,
       chain: page.chain,
-      // The page bridges no withdrawal to another chain.
-      chainName: () => undefined,
+      chainName: (chainId) =>
+        acrossBridge(page.config)?.chains.find((c) => c.chainId === chainId)?.name,
       now: page.now,
       onSighted: () => sighted.set(true),
     }

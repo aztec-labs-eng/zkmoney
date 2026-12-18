@@ -4,23 +4,19 @@ import type {
   EngineInvestLine,
 } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useState } from "react"
-import { ScrollView, StyleSheet, View } from "react-native"
+import { StyleSheet, View } from "react-native"
 import {
-  ChainIcon,
   Chip,
   CoinIcon,
   GradientSpinner,
   GroupLabel,
   ListRow,
+  NetworkPicker,
   Notice,
   ScreenHeader,
   SearchField,
-  Text,
   TextButton,
-  radius,
-  size,
   space,
-  usePalette,
 } from "@obsidion/mobile-ds"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
@@ -67,7 +63,6 @@ export function AddFundsScreen({
   const [failure, setFailure] = useState<EngineFailure>()
   const [attempt, setAttempt] = useState(0)
   const [network, setNetwork] = useState<Network>("ethereum")
-  const [choosing, setChoosing] = useState(false)
   const [query, setQuery] = useState("")
   const [searching, setSearching] = useState(false)
   useEffect(() => {
@@ -81,7 +76,6 @@ export function AddFundsScreen({
       current = false
     }
   }, [engine, attempt])
-  const { color } = usePalette()
   const test = network === "ethereum" ? testNetwork : undefined
   const name = test ?? copy.networks[network]
   const shown =
@@ -105,47 +99,23 @@ export function AddFundsScreen({
       ],
       query,
     )
-  const pickNetwork = (next: Network) => {
-    setNetwork(next)
-    setChoosing(false)
-  }
   return (
     <>
       <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
       {CONNECT_WALLET && onConnectWallet && (
         <Chip label={copy.connectWallet} active={false} onPress={onConnectWallet} />
       )}
-      <View style={styles.group}>
-        <GroupLabel>{copy.network}</GroupLabel>
-        <ListRow leading={<ChainIcon chain={network} size={40} />} accessibilityLabel={name}>
-          <Text variant="label" style={styles.grow}>
-            {name}
-          </Text>
-          {OTHER_NETWORKS && (
-            <TextButton
-              label={copy.change}
-              icon={choosing ? "chevron-up" : "chevron-down"}
-              onPress={() => setChoosing((open) => !open)}
-            />
-          )}
-        </ListRow>
-        {choosing && (
-          <ScrollView
-            style={[styles.dropdown, { backgroundColor: color.tile }]}
-            nestedScrollEnabled
-          >
-            {NETWORKS.filter((n) => n !== network).map((n) => (
-              <ListRow
-                key={n}
-                size="large"
-                leading={<ChainIcon chain={n} size={32} />}
-                title={copy.networks[n]}
-                onPress={() => pickNetwork(n)}
-              />
-            ))}
-          </ScrollView>
-        )}
-      </View>
+      <NetworkPicker
+        label={copy.network}
+        change={copy.change}
+        options={(OTHER_NETWORKS ? NETWORKS : [network]).map((n) => ({
+          key: n,
+          name: n === network ? name : copy.networks[n],
+          chain: n,
+        }))}
+        current={network}
+        onPick={(n) => setNetwork(n as Network)}
+      />
       {test && (
         <Notice
           icon="info"
@@ -205,7 +175,7 @@ export function AddFundsScreen({
       {network !== "ethereum" && (
         <Notice icon="info" tone="warn" title={fill(copy.walletOnly, { network: name })}>
           <View style={styles.start}>
-            <TextButton label={copy.switchToEthereum} onPress={() => pickNetwork("ethereum")} />
+            <TextButton label={copy.switchToEthereum} onPress={() => setNetwork("ethereum")} />
           </View>
         </Notice>
       )}
@@ -215,9 +185,6 @@ export function AddFundsScreen({
 
 const styles = StyleSheet.create({
   group: { gap: space[8] },
-  grow: { flex: 1 },
-  // A cut-off last row shows the list scrolls.
-  dropdown: { maxHeight: size.row * 3.5, borderRadius: radius[16], paddingHorizontal: space[8] },
   start: { alignSelf: "flex-start" },
   busy: { alignItems: "center", paddingVertical: space[24] },
 })

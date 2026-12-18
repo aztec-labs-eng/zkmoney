@@ -1,6 +1,7 @@
 // The balance the app is shown: Main's stored read, complete once read after the deposits settled.
 // And the holdings the page's chain lists, which take in the vaults the profile defines, and the
 // MultiStepExecutor it reads for a burn.
+import type { Features } from "@obsidion/config-client"
 import { createPace } from "@obsidion/core/cadence"
 import { Network } from "@obsidion/core/constants"
 import { pinnedOxideDeployment } from "@obsidion/core/oxide"
@@ -166,7 +167,7 @@ describe("mobilePage", () => {
       invest: undefined,
       investCopy: {},
     }
-    const configOf = (features: { across?: { spokePool?: string } }) =>
+    const configOf = (features: Features) =>
       mobilePage(
         page,
         { ...profile, features, featuresUnread: false },
@@ -175,7 +176,18 @@ describe("mobilePage", () => {
         {} as never,
         NO_TICKETS,
       ).config
-    expect(readsBridgeFills(configOf({ across: { spokePool: address("5c") } }))).toBe(true)
+    expect(
+      readsBridgeFills(
+        configOf({
+          across: {
+            spokePool: address("5c"),
+            apiUrl: "https://across.test",
+            chains: [],
+            oxide: {},
+          },
+        }),
+      ),
+    ).toBe(true)
     expect(readsBridgeFills(configOf({}))).toBe(false)
   })
 })

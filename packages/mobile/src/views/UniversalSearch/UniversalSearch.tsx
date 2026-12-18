@@ -72,6 +72,7 @@ import { copy as searchCopy } from "./UniversalSearch.copy"
 import type { PayTo } from "../PaySheet/PaySheet"
 import { copy as tagCopy } from "../ShareTag/ShareTag.copy"
 import { copy as withdrawCopy } from "../WithdrawScreen/WithdrawScreen.copy"
+import { networkName } from "../WithdrawScreen/WithdrawScreen"
 import { LookupRow, useTagLookup } from "../TagSearch/TagSearch"
 
 const ICONS: Record<SearchAction, IconName> = {
@@ -356,7 +357,11 @@ export function UniversalSearch({
                   name: l1WalletTitle(l1Wallet),
                 })
           }
-          subtitle={l1Wallet.name ? shortAddress(l1Wallet.address) : withdrawCopy.l1Wallet}
+          subtitle={
+            l1Wallet.name
+              ? shortAddress(l1Wallet.address)
+              : fill(withdrawCopy.l1Wallet, { network: networkName() })
+          }
           onPress={() => withdraw(l1Wallet)}
         />
       ))}
@@ -386,14 +391,11 @@ export function UniversalSearch({
         />
       ))}
       {typedToken && deposits.failure && (
-        <ListRow size="large">
-          <FailureMessage
-            failure={deposits.failure}
-            reports={engine.reports}
-            onRetry={deposits.retry}
-            style={styles.failure}
-          />
-        </ListRow>
+        <FailureMessage
+          failure={deposits.failure}
+          reports={engine.reports}
+          onRetry={deposits.retry}
+        />
       )}
       {scanned && <LinkRow next={scanned} onGo={go} />}
       {tagShown && (
@@ -794,5 +796,4 @@ const styles = StyleSheet.create({
   grid: { gap: space[8], padding: space[4] },
   gridRow: { flexDirection: "row", gap: space[8] },
   cell: { flex: 1 },
-  failure: { flex: 1 },
 })

@@ -32,6 +32,7 @@ export const components = {
   BrandLockup: { native: "BrandLockup" },
   BrandTile: { native: "BrandTile" },
   Button: { web: "PrimaryGradientButton", native: "Button" },
+  Callout: { native: "Callout" },
   Card: { web: "Card", native: "Card" },
   ChainIcon: { native: "ChainIcon", note: "the web wallet's ui/parts ChainIcon" },
   ChatBubble: { native: "ChatBubble", note: "the web wallet's ChatBubble" },
@@ -89,6 +90,10 @@ export const components = {
   },
   ModalBackground: { web: "ModalBackground" },
   MoreButton: { native: "MoreButton", note: "the web wallet's .homeTxnsViewall" },
+  NetworkPicker: {
+    native: "NetworkPicker",
+    note: "the network of Add money and Send to a wallet address",
+  },
   NextSteps: { web: "NextSteps" },
   Notice: { native: "Notice" },
   NoticeRow: { native: "NoticeRow" },

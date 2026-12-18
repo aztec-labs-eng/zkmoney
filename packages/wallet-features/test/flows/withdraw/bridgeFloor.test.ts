@@ -63,6 +63,19 @@ describe("belowFloorCost", () => {
     expect(belowFloorCost(await refusal(E18, tooLow))).toBe(39_556n * 10n ** 12n)
   })
 
+  it("keeps Across's code when it refuses too small an amount without naming its least", async () => {
+    const tooLow = new Response(
+      JSON.stringify({
+        code: "AMOUNT_TOO_LOW",
+        message: "Sent amount is too low relative to fees",
+      }),
+      { status: 400 },
+    )
+    const refused = await refusal(E18, tooLow)
+    expect(refused).toMatchObject({ code: "bridge.belowFee" })
+    expect(belowFloorCost(refused)).toBeUndefined()
+  })
+
   it("leaves any other failure alone", () => {
     expect(belowFloorCost(new Error("Across has no route there"))).toBeUndefined()
   })

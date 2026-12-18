@@ -402,12 +402,7 @@ function Unsure({
         title={copy.reached.title}
         onClose={onClose}
       />
-      <FailureMessage
-        failure={failure}
-        reports={reports}
-        words={copy.reached.body}
-        style={styles.unsure}
-      />
+      <FailureMessage failure={failure} reports={reports} words={copy.reached.body} tone="warn" />
       <Button title={copy.done} onPress={onClose} />
     </>
   )
@@ -415,5 +410,4 @@ function Unsure({
 
 const styles = StyleSheet.create({
   unit: { flexDirection: "row", alignItems: "center", gap: space[8] },
-  unsure: { alignItems: "center", gap: space[8] },
 })
