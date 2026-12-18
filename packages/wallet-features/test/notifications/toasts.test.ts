@@ -104,7 +104,14 @@ describe("freshToasts", () => {
 })
 
 describe("toastsTransition", () => {
-  const start: Toasts = { seen: null, backlog: new Map(), queue: [], open: false, held: false }
+  const start: Toasts = {
+    seen: null,
+    backlog: new Map(),
+    queue: [],
+    open: false,
+    held: false,
+    openedEntry: false,
+  }
   const read = (toasts: Toasts, entries: NotificationEntry[], open = false, hydrated = true) =>
     toastsTransition(toasts, {
       type: "list",
@@ -223,7 +230,7 @@ describe("the bell's starting list beside an upgrade waiting on its price", () =
   it("toasts a receive that lands while the price is pending, and not the upgrade once priced", () => {
     const pending: UpgradePricing = { settled: false }
     const started = bell(
-      { seen: null, backlog: new Map(), queue: [], open: false, held: false },
+      { seen: null, backlog: new Map(), queue: [], open: false, held: false, openedEntry: false },
       sources([], pending),
       rows([DONE, NOW]),
     )
@@ -232,5 +239,42 @@ describe("the bell's starting list beside an upgrade waiting on its price", () =
     expect(received.queue.map((e) => e.id)).toEqual([RECEIVE])
     const priced = bell(received, sources([receive], { mainToken: MAIN, settled: true }), landed)
     expect(priced.queue.map((e) => e.id)).toEqual([RECEIVE])
+  })
+})
+
+describe("an entry opened from the panel", () => {
+  const closed: Toasts = {
+    seen: new Set(),
+    backlog: new Map(),
+    queue: [],
+    open: false,
+    held: false,
+    openedEntry: false,
+  }
+  const list = (toasts: Toasts, open: boolean) =>
+    toastsTransition(toasts, {
+      type: "list",
+      entries: [],
+      state: new Map(),
+      hydrated: true,
+      open,
+      held: false,
+      since: 0,
+    })
+  const opened = (toasts: Toasts) => toastsTransition(toasts, { type: "entryOpened" })
+
+  it("counts while the panel is open, and the close that follows clears it", () => {
+    const marked = opened(list(closed, true))
+    expect(marked.openedEntry).toBe(true)
+    expect(list(marked, false).openedEntry).toBe(false)
+  })
+
+  it("does not count from a toast, with the panel closed", () => {
+    expect(opened(closed)).toBe(closed)
+  })
+
+  it("never carries into the panel's next opening", () => {
+    const stale = { ...closed, openedEntry: true }
+    expect(list(stale, true).openedEntry).toBe(false)
   })
 })

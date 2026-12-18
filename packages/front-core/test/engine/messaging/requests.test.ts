@@ -771,7 +771,7 @@ describe("payerApprovals", () => {
     return runtime.end
   }
 
-  /** A contacts book where `approve` makes a wallet-added contact full, as `approveAutoAdded` does. */
+  /** A contacts book where `approve` makes a wallet-added contact full, as `approveContact` does. */
   async function watch(backend: MemoryBackend = memoryBackend()) {
     const { requests, payments } = await open(backend)
     const rows = memoryStore<readonly Transaction[]>([])

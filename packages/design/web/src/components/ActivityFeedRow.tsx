@@ -23,6 +23,8 @@ export interface ActivityFeedRowProps {
   /** Signed, such as "-$45.00". */
   amount: string
   amountTone?: ActivityAmountTone
+  /** A smaller secondary line under the amount, such as its worth in dollars. */
+  amountDetail?: string
   /** Glyph on a tinted 40px tile. */
   icon?: string
   tone?: ActivityTileTone
@@ -73,6 +75,7 @@ export function ActivityFeedRow({
   subtitle,
   amount,
   amountTone = "out",
+  amountDetail,
   icon,
   tone = "out",
   leading,
@@ -101,9 +104,18 @@ export function ActivityFeedRow({
       </span>
     </>
   )
-  const figure = (
+  const amountText = (
     <span className={`zkm-feed-row__amount zkm-feed-row__amount--${amountTone}`}>{amount}</span>
   )
+  const figure =
+    amountDetail === undefined ? (
+      amountText
+    ) : (
+      <span className="zkm-feed-row__figure">
+        {amountText}
+        <span className="zkm-feed-row__amount-detail">{amountDetail}</span>
+      </span>
+    )
   const main = (body: ReactNode) =>
     onClick ? (
       <button
@@ -154,6 +166,15 @@ export function ActivityFeedRow({
           ))}
         </div>
       )}
+    </div>
+  )
+}
+
+/** Feed rows as one card, divided by lines, in place of a card per row. */
+export function ActivityFeedGroup({ children, testId }: { children: ReactNode; testId?: string }) {
+  return (
+    <div className="zkm-feed-group" data-testid={testId}>
+      {children}
     </div>
   )
 }
