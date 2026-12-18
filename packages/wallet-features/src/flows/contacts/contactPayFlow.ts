@@ -118,6 +118,11 @@ export interface ContactPayInputs {
   note: string
   outcome: ProvingOutcome
   navigate: Navigate & ((delta: -1) => void)
+  /**
+   * Past the hand-off: where the send's status shows. The chat it was sent from shows it in its
+   * bubble; otherwise the Wallet's running row does.
+   */
+  toStatus: () => void
 }
 
 export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPayInputs) {
@@ -237,7 +242,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
     leave() {
       left = true
       latest().outcome.finish()
-      finish()
+      latest().toStatus()
     },
 
     async submit() {

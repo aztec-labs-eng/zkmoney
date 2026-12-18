@@ -32,6 +32,11 @@
       "source": "./src/noir/index.ts",
       "types": "./dist/noir/index.d.ts",
       "default": "./dist/noir/index.js"
+    },
+    "./tag": {
+      "source": "./src/utils/normalizeTag.ts",
+      "types": "./dist/utils/normalizeTag.d.ts",
+      "default": "./dist/utils/normalizeTag.js"
     }
   },
   "private": true,

@@ -20,7 +20,7 @@ export const PendingRow: Story = {
 }
 
 export const Proving: Story = {
-  args: { size: 20, color: "#A000FF" },
+  args: { size: 20, color: "var(--accent-indigo)" },
   render: (args) => (
     <div style={{ display: "flex", alignItems: "center", gap: 10, color: "#FDFDFD", fontSize: 14 }}>
       <Spinner {...args} />

@@ -31,7 +31,6 @@ import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
   ActionPill,
-  avatarColors,
   BackButton,
   DateDivider,
   DropdownMenu,
@@ -451,7 +450,7 @@ function ContactDetail() {
       const state = remindStateOf(m.id, requests.find((r) => r.id === m.id)?.remindedAt)
       return [
         {
-          label: copy.actions.cancel,
+          label: copy.actions.cancelRequest,
           onClick: () => setRequestDetail({ id: m.id, step: "confirm" }),
         },
         {
@@ -603,10 +602,13 @@ function ContactDetail() {
                 contact={{ addressKind: chat.addressKind, provider: entry.l1Wallet?.provider }}
                 name={isL1 ? header.title : l2ContactLabel(entry) ?? handle}
                 size={36}
+                saved={saved}
               />
             }
             name={name}
-            badge={saved ? (compact ? copy.kindShort : copy.kind)[kind] : undefined}
+            badge={
+              saved && kind !== "friend" ? (compact ? copy.kindShort : copy.kind)[kind] : undefined
+            }
             subtitle={subtitle}
           />
         </span>
@@ -767,7 +769,7 @@ function ContactDetail() {
                 person={{
                   name: l2ContactLabel(entry) ?? handle,
                   handle: `@${handle}`,
-                  colors: avatarColors(handle),
+                  saved,
                 }}
                 amount={
                   <input
@@ -938,6 +940,7 @@ function ContactDetail() {
           requestId={requestDetail.id}
           initialStep={requestDetail.step}
           tag={handle}
+          saved={saved}
           onClose={() => setRequestDetail(undefined)}
         />
       )}

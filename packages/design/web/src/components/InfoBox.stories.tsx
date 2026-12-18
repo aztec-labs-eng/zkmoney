@@ -57,3 +57,12 @@ export const ValidAddress: Story = {
     children: "This is a valid Ethereum address. Give it a name to save it.",
   },
 }
+
+/** `icon` and `action`: a note about something still to happen, with the one thing to do about it. */
+export const WithAction: Story = {
+  args: {
+    icon: "clock",
+    children: "Waiting for @ada to confirm",
+    action: { title: "Remind", onClick: () => {} },
+  },
+}

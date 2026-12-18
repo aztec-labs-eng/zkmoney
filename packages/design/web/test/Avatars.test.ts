@@ -25,19 +25,17 @@ function render(props: GradientInitialAvatarProps) {
 }
 
 describe("GradientInitialAvatar updates", () => {
-  it("changes a renamed contact's initial and colors while preserving its ring and margin", () => {
+  it("changes a renamed contact's initial while preserving its ring and margin", () => {
     const errors = vi.spyOn(console, "error")
     const props = { name: "Rainbow", ringed: true, size: 96, style: { margin: "0 auto" } }
     const avatar = render(props)
     const before = {
-      image: avatar.style.backgroundImage,
       padding: avatar.style.padding,
       shadow: avatar.style.boxShadow,
       width: avatar.style.width,
       height: avatar.style.height,
     }
     expect(avatar.textContent).toBe("R")
-    expect(before.image).toContain("linear-gradient")
     expect(Number.parseFloat(before.padding)).toBeGreaterThan(0)
     expect(before.shadow).toContain("inset")
 
@@ -45,7 +43,6 @@ describe("GradientInitialAvatar updates", () => {
 
     expect(host.firstElementChild).toBe(avatar)
     expect(avatar.textContent).toBe("W")
-    expect(avatar.style.backgroundImage).not.toBe(before.image)
     expect(getComputedStyle(avatar).backgroundClip).toBe("content-box")
     expect(avatar.style.padding).toBe(before.padding)
     expect(avatar.style.boxShadow).toBe(before.shadow)
@@ -56,16 +53,17 @@ describe("GradientInitialAvatar updates", () => {
     expect(errors).not.toHaveBeenCalled()
   })
 
-  it("updates explicit colors without resetting clipping or reporting conflicting styles", () => {
+  it("switches between the friend and other fills without resetting clipping", () => {
     const errors = vi.spyOn(console, "error")
-    const avatar = render({ name: "Ada", colors: ["#ff0000", "#0000ff"] })
-    const before = avatar.style.backgroundImage
+    const avatar = render({ name: "Ada" })
+    expect(avatar.classList).toContain("zkm-avatar--friend")
 
-    render({ name: "Ada", colors: ["#00ff00", "#ff00ff"] })
+    render({ name: "Ada", tone: "other" })
 
     expect(host.firstElementChild).toBe(avatar)
     expect(avatar.textContent).toBe("A")
-    expect(avatar.style.backgroundImage).not.toBe(before)
+    expect(avatar.classList).toContain("zkm-avatar--other")
+    expect(avatar.classList).not.toContain("zkm-avatar--friend")
     expect(getComputedStyle(avatar).backgroundClip).toBe("content-box")
     expect(errors).not.toHaveBeenCalled()
   })

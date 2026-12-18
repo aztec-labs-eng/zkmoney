@@ -45,6 +45,7 @@ import { errorMessage } from "../../../errors/catalog"
 import copy from "@obsidion/wallet-features/contacts/ContactPayScreen/ContactPayScreen.copy"
 import { fmt } from "../../../lib/fmt"
 import { useOpenDeposit } from "../../registration/useOpenDeposit"
+import { useToWallet } from "../../operations/OperationHandOff/useToWallet"
 
 /** Send to / request from a contact as a modal over the page it was opened from: amount →
  *  confirm → progress, then straight into the contact chat. A fulfilling send (activity-row Send on an
@@ -82,7 +83,12 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const outcome = useProvingOutcome("send")
 
   const parsed = parseAmount(amount)
-  const flow = useScreenFlow({ amount, note, outcome, navigate }, (latest) =>
+  const toWallet = useToWallet()
+  const fromChat = routerState?.from === "detail"
+  // The chat pushed this page, so a sent payment steps back to it rather than stacking a copy.
+  const toChat = useBack(`/contacts/${encodeURIComponent(idOrTag ?? "")}`)
+  const toStatus = () => (fromChat ? toChat() : toWallet(true))
+  const flow = useScreenFlow({ amount, note, outcome, navigate, toStatus }, (latest) =>
     openContactPayFlow(
       contactPayFlowDeps(
         session,
@@ -170,6 +176,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
               title={payTitle}
               subtitle={paying ? note.trim() || null : fmt(copy.tag, { handle })}
               name={paying ? undefined : handle}
+              saved={!savesPayee}
               onClose={back}
               // A request that names an amount opens on review: there is no amount to go back to.
               onBack={phase === "confirm" && !request?.amount ? flow.toAmount : undefined}

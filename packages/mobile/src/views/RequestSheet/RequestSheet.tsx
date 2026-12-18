@@ -97,7 +97,7 @@ export function RequestSheet({
     const answered = () => {
       asking.current = false
     }
-    Alert.alert(requestCopy.cancel.title, undefined, [
+    Alert.alert(txCopy.cancelRequest.title, undefined, [
       { text: copy.cancelConfirm.keep, style: "cancel", onPress: answered },
       {
         text: requestCopy.cancel.action,

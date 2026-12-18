@@ -82,7 +82,8 @@ test("the sign-in card's Endpoints link opens the editor over the card and hands
   // The invitation page behind the card has a field of the same name.
   const tag = card.getByRole("textbox", { name: "Your tag" })
   await tag.fill("someone")
-  // Settled, so the click's blur starts no lookup that shifts the link under the pointer.
+  // Login reads the tag; once its notice shows, nothing shifts the link under the pointer.
+  await card.getByTestId("sign-in-login").click()
   await expect(card.getByTestId("by-tag-notFound")).toBeVisible()
   const link = page.getByTestId("sign-in-endpoints")
   const editor = page.getByRole("dialog", { name: "Endpoints" })
