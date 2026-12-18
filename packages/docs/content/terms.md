@@ -76,9 +76,11 @@ of Oxide. zk.money is composed of the following key components:
 - **Credentials.** Users’ credentials may be set up through an authenticator that supports
   pseudo-random function (“PRF”), including, but not limited to, Passkey, Apple’s native
   implementation, Google Password Manager / Android’s native implementation, and 1Password.
-- **Links.** Users have the ability to send money through links. Anyone who holds a Link can claim
-  it. The sender can take them back while the Link is unclaimed. Users can also use links to request
-  money. Obsidion Labs does not custody Digital Assets or control Links’ intended recipient.
+- **Links.** Users have the ability to send Digital Assets through links using recipients’ smart
+  contract addresses or ENS handles (the “Links”). Recipients may claim sent Digital Assets by
+  proving ownership of that identifier. Users will also be able to send links that may be claimable
+  by anyone with the link and also use links to receive Digital Assets. Obsidion Labs does not
+  custody Digital Assets or control Links’ intended recipient.
 - **Requests.** A user may request that a certain amount of Digital Assets be paid. These requests
   are sent to a contact via XMTP or as a shareable link.
 
