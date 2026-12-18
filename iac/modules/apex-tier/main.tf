@@ -103,6 +103,10 @@ resource "aws_cloudfront_response_headers_policy" "xcard" {
   }
 }
 
+data "aws_cloudfront_response_headers_policy" "simple_cors" {
+  name = "Managed-SimpleCORS"
+}
+
 resource "aws_cloudfront_distribution" "apex" {
   enabled             = true
   is_ipv6_enabled     = true
