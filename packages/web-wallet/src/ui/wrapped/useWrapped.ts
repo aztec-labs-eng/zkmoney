@@ -1,7 +1,7 @@
 import { useStore } from "@obsidion/front-core/react"
 import { useState } from "react"
 import { selectWrappedShown } from "@obsidion/wallet-features/wrapped/wrapped"
-import { wrapped2026 } from "./wrapped2026"
+import { WRAPPED_ENABLED, wrapped2026 } from "./wrapped2026"
 import { useAnalytics } from "../../lib/analytics"
 import { savePrefs } from "../../platform/storage/deviceKeys"
 import { useSession } from "../../session/session"
@@ -21,7 +21,10 @@ export function useWrapped(onAccounts: boolean) {
   const [shimmered, setShimmered] = useState(false)
   const shown = useStore(
     page.wallClock,
-    (now) => onAccounts && selectWrappedShown(wrapped2026, { now, dismissed, noticeShown }),
+    (now) =>
+      onAccounts &&
+      WRAPPED_ENABLED &&
+      selectWrappedShown(wrapped2026, { now, dismissed, noticeShown }),
   )
   return {
     campaign: wrapped2026,

@@ -1,6 +1,9 @@
 import type { WrappedCampaign } from "@obsidion/wallet-features/wrapped/wrapped"
 import poster from "../../assets/wrapped/2026-poster.png"
 
+/** Whether the 2026 Wrapped pill can show at all. Off until the campaign launches. */
+export const WRAPPED_ENABLED = false
+
 /**
  * The 2026 Wrapped campaign. The video lives on the config CDN, outside the build, and the desktop
  * app leaves `videoUrl` empty, so it never shows the pill. The end date and the share page are
