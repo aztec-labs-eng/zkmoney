@@ -14,6 +14,8 @@ export interface SignOut {
   deleting?: true
   /** The page could not be asked, so the account stays signed in. */
   failure?: EngineFailure
+  /** The remembered account a Remove on the welcome asked the sign-out for, which shows its failure. */
+  removing?: string
   /** The page signed the account out and could not delete its data. */
   dataStayed?: EngineFailure
 }
@@ -22,10 +24,11 @@ export const SIGNED_IN: SignOut = { leaving: false }
 
 export function afterSignOut(reply: EngineReply<"signOut">): SignOut {
   if (reply.ok) return { leaving: true }
-  // The app's own answers for a page it could not reach, or that went away before it replied. The
-  // page never gives these codes. A page that went away may not have signed out.
+  // The app's own answers for a page it could not reach, one that went away before it replied, and
+  // the native module's own failures. The page never gives these codes. A page that went away may
+  // not have signed out.
   const { code } = reply.failure
-  if (code === "wallet.notReady" || code === "wallet.lost")
+  if (code === "wallet.notReady" || code === "wallet.lost" || code.startsWith("native."))
     return { leaving: false, failure: reply.failure }
   return { leaving: true, dataStayed: reply.failure }
 }

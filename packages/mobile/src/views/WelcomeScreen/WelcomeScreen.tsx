@@ -52,6 +52,8 @@ interface Props {
   routeNote?: RouteNote
   /** The last sign-out could not delete the account's data. */
   dataStayed?: EngineFailure
+  /** The page could not be asked to sign out for a Remove, so the account's row stays. */
+  unremoved?: { failure: EngineFailure; retry(): void }
   /** Starts the sign-up, or goes on from where the last try stopped. */
   onCreate(): void
   /** Logs in as the remembered account, with its passkey. */
@@ -95,6 +97,7 @@ export function WelcomeScreen({
   route,
   routeNote,
   dataStayed,
+  unremoved,
   onCreate,
   onLogIn,
   onUnlock,
@@ -286,7 +289,14 @@ export function WelcomeScreen({
         {copy.closed}
       </Text>
     ),
-    failure && <FailureMessage key="failure" failure={failure} reports={reports} />,
+    failure && (
+      <FailureMessage
+        key="failure"
+        failure={failure}
+        reports={reports}
+        words={failure.unreachable ? copy.offline : undefined}
+      />
+    ),
     signUp && (
       <FailureMessage
         key="signUp"
@@ -299,6 +309,15 @@ export function WelcomeScreen({
             ? copy.signUpFailed
             : undefined
         }
+      />
+    ),
+    !failure && !signUp && unremoved && (
+      <FailureMessage
+        key="unremoved"
+        failure={unremoved.failure}
+        reports={reports}
+        words={copy.unremoved}
+        onRetry={unremoved.retry}
       />
     ),
     !failure && !signUp && dataStayed && (
