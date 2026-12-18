@@ -124,10 +124,11 @@ Stores analytics events, paylink events and error reports in Postgres, forwards 
 | `POST /v1/usage/error-reports` | Error reports: Postgres, or Sentry with `SENTRY_DSN` |
 | `POST /v1/usage/feedback` | Feedback email |
 | `GET /v1/app/minimum-version` | The mobile app's oldest build that may still run, per platform. See [Set the mobile app's minimum version](#set-the-mobile-apps-minimum-version) |
+| `GET /v1/terms` | The date at the top of each provider's terms page, by URL, which the wallets compare with the date an account accepted. Public, like the minimum version. The service reads the pages on the first request, then at most hourly |
 | `POST /v1/waitlist` | marketing-web's waitlist pages: one row per email in `waitlist_signups`, holding every list and interest it joined. Public, like the minimum version, with a WAF limit of 20 posts per IP every 5 minutes |
 | `GET /health` | 200 when Postgres answers |
 
-Every ingest route needs `x-metrics-key`. Browsers never hold it: the wallet's `/svc/usage` proxy adds it. The minimum version and the waitlist are public and need no key: the app reads the minimum version from `api.<zone>` directly, and the waitlist pages post there from the browser.
+Every ingest route needs `x-metrics-key`. Browsers never hold it: the wallet's `/svc/usage` proxy adds it. The minimum version, the terms dates and the waitlist are public and need no key: the app reads the minimum version and the wallets read the terms dates from `api.<zone>` directly, and the waitlist pages post there from the browser.
 
 ### Secrets
 
