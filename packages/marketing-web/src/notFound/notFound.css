@@ -1,8 +1,13 @@
 /* The page an unknown path serves. It follows the visitor's color scheme: the dark `.wl` chrome of
-   src/waitlist/waitlist.css, or the light one of its general list. */
+   src/waitlist/waitlist.css, or the light one of its general list. The 404 itself is the design
+   system's, shared with the wallet, so this page maps its tokens onto the site's. */
 @import "../home/shared/base.css";
+@import "../../../design-system/src/notFound/notFound.css";
 
 .nf {
+  --font-display: var(--font);
+  --text-primary: var(--night-ink);
+  --text-secondary: var(--night-muted);
   display: flex;
   flex-direction: column;
   min-height: 100vh;
@@ -38,52 +43,19 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 16px;
   padding: 32px var(--gutter) 96px;
-  text-align: center;
-}
-
-.nf-code {
-  background: var(--accent-gradient);
-  background-clip: text;
-  -webkit-background-clip: text;
-  color: transparent;
-  font-size: clamp(96px, 30vw, 160px);
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: -0.06em;
-}
-
-.nf-title {
-  font-size: clamp(30px, 8vw, 42px);
-  font-weight: 400;
-  line-height: 1.1;
-  letter-spacing: -0.045em;
-  text-wrap: balance;
-}
-
-.nf-lede {
-  color: var(--night-muted);
-  font-size: 17px;
-  line-height: 26px;
-}
-
-.nf-back {
-  margin-top: 16px;
 }
 
 @media (prefers-color-scheme: light) {
   .nf {
+    --text-primary: var(--ink);
+    --text-secondary: var(--muted);
     background: var(--surface-soft);
     color: var(--ink);
   }
 
   .nf-brand img {
     box-shadow: 0 0 0 1px var(--line);
-  }
-
-  .nf-lede {
-    color: var(--muted);
   }
 }
 
@@ -94,12 +66,7 @@
   }
 }
 
-/* A landscape phone drops the decorative numeral, so the button stays above the fold. */
 @media (max-height: 500px) {
-  .nf-code {
-    display: none;
-  }
-
   .nf-main {
     padding-bottom: 32px;
   }
