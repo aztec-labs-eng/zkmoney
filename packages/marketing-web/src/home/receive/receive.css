@@ -1041,6 +1041,10 @@
     display: none;
   }
 
+  .receive__uses + .step-pager {
+    margin-top: -28px;
+  }
+
   .receive__use {
     gap: 16px;
     min-width: 0;
@@ -1054,16 +1058,16 @@
 
   .receive__head {
     align-items: flex-start;
-    gap: 8px;
-    font-size: 16px;
+    gap: 6px;
+    font-size: 15px;
     line-height: 22px;
     white-space: nowrap;
   }
 
   .receive__tile {
-    width: 34px;
-    height: 34px;
-    border-radius: 10px;
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
     margin-top: 3px;
   }
 
@@ -1072,6 +1076,10 @@
     padding-left: 0;
     font-size: 14px;
     line-height: 20px;
+  }
+
+  .receive--tabs .receive__use:not(.is-on) .receive__text {
+    display: block;
   }
 
   .receive__text-long {

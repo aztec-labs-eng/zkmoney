@@ -1,6 +1,7 @@
 /* The homepage. Each section's styles live beside its copy, in src/home/<section>/<section>.css. */
 @import "./shared/base.css";
 @import "./shared/nav.css";
+@import "./shared/stepPager.css";
 @import "./hero/hero.css";
 @import "./overview/overview.css";
 @import "./privacy/privacy.css";

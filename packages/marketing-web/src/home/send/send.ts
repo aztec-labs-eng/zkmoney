@@ -1,4 +1,5 @@
 import { mountAutoTabs } from "../shared/autoTabs"
+import { mountStepPager } from "../shared/stepPager"
 import { send } from "./send.copy"
 
 const PRESS = "send__pressable"
@@ -212,4 +213,5 @@ export function mountSend(root: HTMLElement, reduceMotion: boolean) {
       if (cycle.playing) beats[index].play(cycle.at)
     },
   })
+  mountStepPager(list, steps, reduceMotion)
 }
