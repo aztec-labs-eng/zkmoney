@@ -1,0 +1,167 @@
+{
+  "scenario": "fresh",
+  "fixtureTime": "2026-12-15T16:36:00.000Z",
+  "bootstrap": "/?demo=fresh&flowFixture=success&investFixture=held",
+  "path": "/withdraw?demo=fresh&flowFixture=success&investFixture=held",
+  "ready": {
+    "testId": "withdraw-bridge-out"
+  },
+  "finalScreenshot": false,
+  "steps": [
+    {
+      "action": "click",
+      "testId": "withdraw-bridge-out"
+    },
+    {
+      "action": "waitFor",
+      "testId": "withdraw-address"
+    },
+    {
+      "action": "fill",
+      "testId": "withdraw-address",
+      "value": "0x7777777777777777777777777777777777777777"
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=\"withdraw-address-continue\"]:enabled"
+    },
+    {
+      "action": "click",
+      "testId": "withdraw-address-continue"
+    },
+    {
+      "action": "waitFor",
+      "testId": "withdraw-source"
+    },
+    {
+      "action": "click",
+      "testId": "withdraw-source"
+    },
+    {
+      "action": "waitFor",
+      "testId": "withdraw-source-eth"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "from-picker.png",
+      "state": "The amount step's From picker: Wallet and ETH from Investments with the amount held"
+    },
+    {
+      "action": "click",
+      "testId": "withdraw-source-eth"
+    },
+    {
+      "action": "waitFor",
+      "testId": "withdraw-invest-locked"
+    },
+    {
+      "action": "fill",
+      "testId": "withdraw-amount",
+      "value": "0.25"
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=\"withdraw-amount-continue\"]:enabled"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "amount-eth.png",
+      "state": "The amount step with ETH as From: Fast coming soon and Standard picked, the fee in ETH and To locked to ETH on Ethereum"
+    },
+    {
+      "action": "click",
+      "testId": "withdraw-amount-continue"
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=\"withdraw-confirm\"]:enabled"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "review-eth.png",
+      "state": "The review of an ETH withdrawal from Investments"
+    },
+    {
+      "action": "goto",
+      "path": "/invest?demo=fresh&flowFixture=success&investFixture=held"
+    },
+    {
+      "action": "waitFor",
+      "testId": "invest-asset-eth"
+    },
+    {
+      "action": "click",
+      "testId": "invest-asset-eth"
+    },
+    {
+      "action": "waitFor",
+      "testId": "invest-about"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Withdraw",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "testId": "invest-withdraw-address"
+    },
+    {
+      "action": "fill",
+      "testId": "invest-withdraw-address",
+      "value": "0x7777777777777777777777777777777777777777"
+    },
+    {
+      "action": "fill",
+      "label": "Amount of ETH to withdraw",
+      "value": "0.25"
+    },
+    {
+      "action": "waitFor",
+      "selector": "[role=\"dialog\"] button:has-text(\"Review\"):not([disabled])"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "sheet-form.png",
+      "state": "The Ether page's withdraw sheet, with no Speed row"
+    },
+    {
+      "action": "waitFor",
+      "selector": "[role=\"dialog\"] button:has-text(\"Review\"):not([disabled])"
+    },
+    {
+      "action": "click",
+      "selector": "[role=\"dialog\"] button:has-text(\"Review\")"
+    },
+    {
+      "action": "waitFor",
+      "selector": "[role=\"dialog\"] button:has-text(\"Withdraw ETH\"):not([disabled])"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "sheet-review.png",
+      "state": "The sheet's review of an ETH withdrawal"
+    }
+  ]
+}

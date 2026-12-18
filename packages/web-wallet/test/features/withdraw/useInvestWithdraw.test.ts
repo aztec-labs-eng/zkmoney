@@ -1,0 +1,85 @@
+/**
+ * An investing asset's withdrawal as useInvestWithdraw holds it: closing its steps starts the next
+ * form empty, whatever was typed. The session is real; the withdrawal's quote is a fake that answers
+ * at once.
+ */
+import { act, createElement } from "react"
+import type { Root } from "react-dom/client"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { getAddress, parseEther } from "viem"
+import { passThroughScreener, type InvestLineFigures } from "@obsidion/front-core"
+import { ScreeningProvider } from "@obsidion/front-core/react"
+import type {
+  InvestWithdrawQuote,
+  InvestWithdrawRequest,
+} from "@obsidion/wallet-features/flows/withdraw/investWithdraw"
+import {
+  useInvestWithdraw,
+  type InvestWithdrawal,
+} from "../../../src/ui/withdraw/useInvestWithdraw"
+import { closeTestSession, pageRoot, testScreenings } from "../../support/page"
+import { testQuery } from "../../support/query"
+import { openTestSession } from "../../support/session"
+
+const RECIPIENT = getAddress(`0x${"dd".repeat(20)}`)
+const LINE = {
+  asset: { id: "eth", decimals: 18, txAmountCap: parseEther("1") },
+  units: parseEther("0.5"),
+} as unknown as InvestLineFigures
+
+describe("useInvestWithdraw", () => {
+  let container: HTMLDivElement
+  let root: Root
+  let w: InvestWithdrawal
+  /** The investing asset the steps show; none once they close. */
+  let line: InvestLineFigures | undefined
+  const Probe = () => {
+    w = useInvestWithdraw({ line, address: RECIPIENT, onClose: () => {} })
+    return null
+  }
+  const render = () =>
+    act(async () =>
+      root.render(
+        createElement(ScreeningProvider, {
+          screenings: testScreenings(passThroughScreener),
+          children: createElement(Probe),
+        }),
+      ),
+    )
+
+  beforeEach(async () => {
+    line = LINE
+    const session = openTestSession({ wallet: {} })
+    const quote = testQuery()<[InvestWithdrawRequest], InvestWithdrawQuote>("investWithdrawQuote", {
+      load: async ({ amount }) => ({
+        amount,
+        networkFee: 1_000n,
+        relayerFloor: 1_000n,
+        protocolFee: 0n,
+        receives: amount - 1_000n,
+      }),
+      stale: 0,
+    })
+    Object.defineProperty(session, "investWithdrawQuote", { configurable: true, value: quote })
+    container = document.createElement("div")
+    document.body.appendChild(container)
+    root = pageRoot(container)
+    await render()
+  })
+
+  afterEach(async () => {
+    await act(async () => root.unmount())
+    container.remove()
+    closeTestSession()
+  })
+
+  it("starts an empty form once the steps close on text that is not an amount", async () => {
+    await act(async () => w.type("1e3"))
+
+    line = undefined
+    await render()
+
+    expect(w.amount).toBe("")
+    expect(w.atomic).toBeUndefined()
+  })
+})

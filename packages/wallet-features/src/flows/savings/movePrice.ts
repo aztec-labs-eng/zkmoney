@@ -8,7 +8,7 @@ import {
   type MoveDirection,
   type VaultSwapQuotes,
 } from "@obsidion/front-core/headless"
-import { tipsOf } from "../../savings/moveFee"
+import { tipsOf } from "../../fees/refusedTips"
 
 /** A move's quote as the sheet shows it, in DAI: what leaves the source, what lands, the fee. */
 export interface SheetQuote {

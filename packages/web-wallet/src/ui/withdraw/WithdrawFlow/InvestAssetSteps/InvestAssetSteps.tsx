@@ -1,0 +1,195 @@
+import { GradientText, PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
+import { displayDecimals } from "@obsidion/wallet-features/format"
+import sheetCopy from "@obsidion/wallet-features/withdraw/investWithdraw.copy"
+import copy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
+import { fmt } from "../../../../lib/fmt"
+import { SponsoredActionNotice } from "../../../allowance/SponsoredActionNotice"
+import { LocalPasskeyHint } from "../../../identity/LocalPasskeyHint/LocalPasskeyHint"
+import type { InvestWithdrawal } from "../../useInvestWithdraw"
+import { OperationHandOff } from "../../../operations/OperationHandOff/OperationHandOff"
+import brandCopy from "../../../parts/brand/brand.copy"
+import { CoinIcon } from "../../../parts/CoinIcon/CoinIcon"
+import { AmountStep } from "../../../parts/flow/AmountStep/AmountStep"
+import { FlowCard } from "../../../parts/flow/FlowCard/FlowCard"
+import { floorTo } from "../../../parts/format"
+import { Hops, MoveReview } from "../../../parts/MoveReview/MoveReview"
+import type { TransferAsset } from "../../../parts/TransferWidget/TransferWidget"
+import { Warning } from "../../../parts/Warning"
+import { receiveAssetIcon } from "../../withdrawAssetIcons/withdrawAssetIcons"
+import { SpeedCards } from "../SpeedCards/SpeedCards"
+import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
+import type {
+  SpeedChoice,
+  SpeedOutcome,
+} from "@obsidion/wallet-features/flows/withdraw/useSpeedChoice"
+import type { WithdrawalEta } from "@obsidion/front-core/headless"
+
+/** An investing asset's withdrawal offers Standard alone: no Faster offer, no tip. */
+const STANDARD: SpeedChoice = {
+  loading: false,
+  speed: "standard",
+  setSpeed: () => {},
+  settled: false,
+  held: false,
+  pricedTip: 0n,
+}
+const UNTIPPED: SpeedOutcome = { proverTip: 0n }
+
+/**
+ * The withdraw flow's steps for an investing asset as From: its amount, with To fixed to its exit's
+ * coin on Ethereum, then the review and the burn of the asset's own withdrawal.
+ */
+export function InvestAssetSteps({
+  withdrawal: w,
+  coin,
+  standardEta,
+  from,
+  to,
+  pill,
+  network,
+  onPickWho,
+  onBack,
+  onClose,
+  className,
+}: {
+  withdrawal: InvestWithdrawal
+  /** The coin the withdrawal lands as. */
+  coin: WithdrawalReceiveAsset
+  /** When a burn lands at Standard, from the burn timing, which no token changes. */
+  standardEta?: WithdrawalEta
+  /** The From chip, with the picker that switches back to Wallet. */
+  from: TransferAsset
+  /** The recipient: its name or short address, and the full address. */
+  to: { who: string; name: string; address: string }
+  pill?: { name: string; address: string }
+  network: { chainId: number; name: string }
+  onPickWho?: () => void
+  /** Back from the amount, to the flow's step before it. */
+  onBack?: () => void
+  onClose: () => void
+  className?: string
+}) {
+  const { symbol, quoted, phase } = w
+  const coinIcon = { icon: receiveAssetIcon(coin) }
+  const arrival = fmt(copy.source.arrival, { coin })
+  const badge = { id: network.chainId, name: network.name }
+
+  if (phase === "working") {
+    return (
+      <FlowCard label={copy.status.label} onClose={w.leave}>
+        <OperationHandOff onLeave={w.leave} title={fmt(sheetCopy.working, { symbol })} />
+      </FlowCard>
+    )
+  }
+
+  if (phase === "review") {
+    return (
+      <FlowCard label={copy.title} onBack={w.busy ? undefined : w.flow.back} onClose={onClose}>
+        <div className="ww-deposit-sheet__head ww-deposit-sheet__head--tight">
+          <CoinIcon token={coinIcon} badge={badge} />
+          <GradientText size={24} weight={700}>
+            {fmt(sheetCopy.title, { symbol })}
+          </GradientText>
+        </div>
+        <MoveReview
+          to={to.name}
+          toDetail={to.address}
+          token={
+            <Hops
+              hops={[
+                {
+                  label: symbol,
+                  icon: <img src={coinIcon.icon} alt="" width={16} height={16} />,
+                },
+              ]}
+            />
+          }
+          send={w.priced(quoted?.amount)}
+          receive={w.receives.value}
+          feeLabel={w.fee.label}
+          fee={w.fee.value}
+          total={w.priced(quoted?.amount)}
+          network={{ hops: [brandCopy.name, network.name] }}
+          note={w.fee.note ? `${w.fee.note} ${arrival}` : arrival}
+        />
+        {w.requoted && <Warning tone="warning" title={sheetCopy.requoted} />}
+        <SponsoredActionNotice reason={w.unsponsored} />
+        <LocalPasskeyHint />
+        <PrimaryGradientButton
+          title={w.busy ? w.busyLabel : fmt(sheetCopy.confirm, { symbol })}
+          testId="withdraw-confirm"
+          isDisabled={!quoted || w.busy || !!w.unsponsored}
+          onClick={() => void w.confirm()}
+          className="ww-deposit-sheet__cta"
+        />
+      </FlowCard>
+    )
+  }
+
+  const errors = [w.addressLine, w.problemLine].filter((line): line is string => !!line)
+  return (
+    <FlowCard label={copy.title} onBack={onBack} onClose={onClose} className={className}>
+      <AmountStep
+        title={copy.title}
+        pill={pill}
+        subtitle={fmt(copy.amount.subtitle, { name: to.who })}
+        send={{
+          who: copy.source.invest,
+          testId: "withdraw-from",
+          inputTestId: "withdraw-amount",
+          ariaLabel: fmt(sheetCopy.amountField, { symbol }),
+          value: w.amount,
+          onChange: w.type,
+          balance: { figure: w.figure(w.units), loading: w.units === undefined },
+          max: { disabled: !w.max, onClick: w.useMax },
+          asset: from,
+        }}
+        receive={{
+          who: to.who,
+          onPickWho,
+          whoTestId: onPickWho ? "withdraw-change-wallet" : undefined,
+          testId: "withdraw-to",
+          inputTestId: "withdraw-receive",
+          value: quoted ? floorTo(quoted.receives, w.decimals, displayDecimals(symbol)) : "",
+          fee: !w.atomic
+            ? "none"
+            : quoted
+            ? { figure: w.fee.value }
+            : w.quote.status === "failed"
+            ? "none"
+            : "unknown",
+          asset: {
+            icon: <CoinIcon token={coinIcon} size={32} badge={badge} />,
+            symbol,
+            detail: network.name,
+            testId: "withdraw-invest-destination",
+          },
+        }}
+        errors={errors}
+        notices={
+          <>
+            {w.screenFailed && (
+              <TextLink onClick={w.screened.rescreen} testId="withdraw-invest-rescreen" inline>
+                {sheetCopy.address.retry}
+              </TextLink>
+            )}
+            <SpeedCards
+              choice={{ ...STANDARD, eta: standardEta }}
+              outcome={UNTIPPED}
+              unavailable={copy.source.fastSoon}
+            />
+            <p className="ww-sheet__note" data-testid="withdraw-invest-locked">
+              {fmt(copy.source.locked, { symbol, coin })}
+            </p>
+          </>
+        }
+        button={{
+          title: copy.continue,
+          testId: "withdraw-amount-continue",
+          disabled: !quoted,
+          onClick: w.flow.review,
+        }}
+      />
+    </FlowCard>
+  )
+}
