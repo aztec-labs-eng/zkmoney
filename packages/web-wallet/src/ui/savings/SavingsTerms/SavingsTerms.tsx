@@ -2,7 +2,7 @@ import { Fragment } from "react"
 import type { HoldingWords } from "../../../config/env"
 import { fmtNodes } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/savings/SavingsTerms/SavingsTerms.copy"
-import styles from "./SavingsTerms.module.css"
+import { TermsAccept } from "../../parts/TermsAccept/TermsAccept"
 
 /** Where zk.money's own terms live. */
 const ZK_MONEY_TERMS = "https://docs.zk.money/terms"
@@ -40,20 +40,17 @@ export function SavingsTermsAccept({
 }) {
   const zkMoney = link(ZK_MONEY_TERMS, copy.termsOfUse)
   return (
-    <div className={styles.terms} data-testid="savings-terms">
-      <p className="ww-sheet__note">
-        {fmtNodes(copy.terms, {
-          zkMoney,
-          provider: words.provider,
-          providerTerms: linkList(words.terms),
-        })}
-      </p>
-      {!remembered && (
-        <label className={`ww-deposit-warning__again ${styles.accept}`}>
-          <input type="checkbox" checked={accepted} onChange={(e) => onChange(e.target.checked)} />
-          {copy.accept}
-        </label>
-      )}
-    </div>
+    <TermsAccept
+      testId="savings-terms"
+      terms={fmtNodes(copy.terms, {
+        zkMoney,
+        provider: words.provider,
+        providerTerms: linkList(words.terms),
+      })}
+      accept={copy.accept}
+      remembered={remembered}
+      accepted={accepted}
+      onChange={onChange}
+    />
   )
 }

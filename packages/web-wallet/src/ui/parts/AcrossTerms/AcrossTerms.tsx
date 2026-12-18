@@ -8,6 +8,7 @@ import { fmtNodes } from "../../../lib/fmt"
 import { TERMS_URL } from "../../../lib/links"
 import { InfoButton } from "../InfoButton/InfoButton"
 import { Modal } from "../Modal"
+import { TermsAccept } from "../TermsAccept/TermsAccept"
 import copy from "./AcrossTerms.copy"
 import styles from "./AcrossTerms.module.css"
 
@@ -55,25 +56,20 @@ export function AcrossTerms({ terms }: { terms: AcrossTermsState }) {
           onClick={() => setAbout(true)}
         />
       </p>
-      {terms.remembered ? (
-        <p className="ww-sheet__note">{policyLinks()}</p>
-      ) : (
-        <label className={`ww-deposit-warning__again ${styles.accept}`}>
-          <input
-            type="checkbox"
-            checked={terms.ticked}
-            data-testid="across-terms-accept"
-            onChange={(e) => terms.setTicked(e.target.checked)}
-          />
-          <span>
-            {fmtNodes(copy.accept, {
-              acrossTerms: link(ACROSS_TERMS_URL, copy.acrossTerms),
-              zkMoneyTerms: link(ACROSS_SECTION_URL, copy.zkMoneyTerms),
-              acrossPrivacy: link(ACROSS_PRIVACY_URL, copy.acrossPrivacy),
-            })}
-          </span>
-        </label>
-      )}
+      <TermsAccept
+        testId="across-terms-box"
+        boxTestId="across-terms-accept"
+        // The box's label links the terms; once accepted, the links stand alone.
+        terms={terms.remembered ? policyLinks() : undefined}
+        accept={fmtNodes(copy.accept, {
+          acrossTerms: link(ACROSS_TERMS_URL, copy.acrossTerms),
+          zkMoneyTerms: link(ACROSS_SECTION_URL, copy.zkMoneyTerms),
+          acrossPrivacy: link(ACROSS_PRIVACY_URL, copy.acrossPrivacy),
+        })}
+        remembered={terms.remembered}
+        accepted={terms.ticked}
+        onChange={terms.setTicked}
+      />
       {about && <AboutAcrossSheet onClose={() => setAbout(false)} />}
     </div>
   )

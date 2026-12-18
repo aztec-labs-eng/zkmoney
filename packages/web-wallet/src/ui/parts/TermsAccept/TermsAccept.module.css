@@ -1,0 +1,43 @@
+/* A provider's terms, then the box that accepts them, above a review's button. */
+.terms {
+  display: grid;
+  gap: 20px;
+  width: 100%;
+  text-align: left;
+}
+.terms .note {
+  font-size: 14px;
+}
+.terms a {
+  color: var(--text-primary);
+  text-decoration: none;
+}
+/* Over the shared checkbox row's alignment, color, size and box. */
+.terms .accept {
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-primary);
+}
+.terms .accept input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px rgba(var(--ink-rgb), 0.3);
+}
+.terms .accept input:checked {
+  background: var(--gradient-brand);
+  box-shadow: none;
+}
+.terms .accept input:checked::after {
+  margin-top: 5px;
+}
+/* The label's text shares its links' color, so they underline. */
+.terms .accept a {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
