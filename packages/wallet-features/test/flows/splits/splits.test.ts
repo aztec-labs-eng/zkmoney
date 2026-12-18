@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
  * A split share's paid state has one owner, its request: a confirm writes only the request, and
- * `splitsPublish` publishes the share from it. A cancel commits the split and its requests together.
+ * `splitsPublish` publishes the share from it. A cancel closes the split's requests once it lands.
  * A version another device published reaches this device's requests before it publishes again.
  */
 import { afterEach, expect, it, vi } from "vitest"
@@ -18,8 +18,6 @@ import {
   splitShareRequestId,
   splitShareRows,
   startRuntime,
-  WalletError,
-  type Requests,
   type Split,
 } from "@obsidion/front-core/headless"
 import { bundledLinkLocator, linkRecordPayloads, LinkKind, sealLinkPayload } from "@obsidion/sdk"
@@ -126,6 +124,13 @@ async function seeded(node: Node = noSplits) {
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 50))
 
+/**
+ * `vi.waitFor` with a deadline that measures the Tasks, not the host. A run's first `readSplit` loads
+ * the hash WASM and derives the link locator's addresses, which outlasts the 1s default when every
+ * core runs a test.
+ */
+const eventually = <T>(check: () => T | Promise<T>) => vi.waitFor(check, { timeout: 30_000 })
+
 it("confirms a share by its request alone, and the Task publishes it paid another way, never owed", async () => {
   const { session, requests, splits } = await seeded()
   await confirmSharePaid(session, 0, 1)
@@ -148,7 +153,7 @@ it("confirms a share by its request alone, and the Task publishes it paid anothe
   h.tasks.push(...splitTasks(session))
   h.start()
   ends.push(h.end)
-  await vi.waitFor(() => expect(splits.view.get().records[0]?.version).toBe(2))
+  await eventually(() => expect(splits.view.get().records[0]?.version).toBe(2))
   await settled()
   expect(splits.view.get().records).toMatchObject([
     {
@@ -162,25 +167,20 @@ it("confirms a share by its request alone, and the Task publishes it paid anothe
   )
 })
 
-it("cancels the split and its owed requests in one write, or neither when a request's cancel fails", async () => {
-  const { session, requests, splits } = await seeded()
+it("keeps a cancelled split's owed requests open until its cancel lands, then cancels them", async () => {
+  const { session, requests, splits, operations } = await seeded()
   const statuses = () =>
     Promise.all([0, 1].map(async (share) => (await requests.get(requestOf(share)))?.status))
-  const refusing: Requests = {
-    ...requests,
-    cancel: (id, w) =>
-      id === requestOf(1)
-        ? Promise.reject(new WalletError("unknown", "cancel failed"))
-        : requests.cancel(id, w),
-  }
-
-  await expect(cancelSplit({ ...session, requests: refusing }, 0)).rejects.toThrow()
-  expect(splits.view.get().records).toMatchObject([{ version: 1, cancelled: false }])
-  expect(await statuses()).toEqual(["pending", "pending"])
 
   await cancelSplit(session, 0)
-  expect(splits.view.get().records).toMatchObject([{ version: 2, cancelled: true }])
-  expect(await statuses()).toEqual(["cancelled", "cancelled"])
+  run(session, "splitsPublish")
+  await settled()
+  const record = splits.view.get().records[0]
+  expect(record).toMatchObject({ version: 2, cancelled: true })
+  expect(await statuses()).toEqual(["pending", "pending"])
+
+  await operations.apply(record!.operationId!, { type: "settled", at: 0 })
+  await eventually(async () => expect(await statuses()).toEqual(["cancelled", "cancelled"]))
 })
 
 /** Starts `names` of the session's split Tasks. */
@@ -196,7 +196,7 @@ it("takes a share another device confirmed before it publishes again, so the sha
   await confirmSharePaid(session, 0, 0)
   run(session, "splitsPublish")
 
-  await vi.waitFor(() => expect(splits.view.get().records[0]?.version).toBe(3))
+  await eventually(() => expect(splits.view.get().records[0]?.version).toBe(3))
   await settled()
   expect(splits.view.get().records).toMatchObject([
     { version: 3, shares: [{ state: "paidOutside" }, { state: "paidOutside" }] },
@@ -210,7 +210,7 @@ it("reads a held split again, and takes the shares and the cancel another device
   )
   run(session, "splitsRebuild", "splitsPublish")
 
-  await vi.waitFor(() => expect(splits.view.get().records[0]?.version).toBe(2))
+  await eventually(() => expect(splits.view.get().records[0]?.version).toBe(2))
   await settled()
   expect(splits.view.get().records).toMatchObject([{ version: 2, cancelled: true }])
   const rows = await requests.all()
@@ -247,7 +247,7 @@ it("publishes a cancel again when the tab closed before its publish was sent", a
   expect(splits.view.get().records).toMatchObject([{ version: 2, cancelled: true }])
 
   await reload(operations)
-  await vi.waitFor(() => expect(splits.view.get().records[0]?.version).toBe(3))
+  await eventually(() => expect(splits.view.get().records[0]?.version).toBe(3))
   expect(splits.view.get().records).toMatchObject([
     { version: 3, cancelled: true, operationId: expect.stringMatching(/^split_0_3_/) },
   ])
@@ -278,7 +278,7 @@ it.each([
     const listed = operations.ended.get().map((r) => r.operationId)
     run(session, "splitsPublish")
 
-    await vi.waitFor(() => expect(prover.runBackground).toHaveBeenCalledOnce())
+    await eventually(() => expect(prover.runBackground).toHaveBeenCalledOnce())
     const published = splits.view.get().records[0]
     expect(published?.version).toBe(version)
     expect(prover.runUserFlow).toHaveBeenCalledTimes(userFlows)
@@ -307,7 +307,7 @@ it("publishes every other split when one split's publish fails again, then backs
   run(session, "splitsPublish")
 
   const versions = () => splits.view.get().records.map((r) => r.version)
-  await vi.waitFor(() => expect(versions().sort()).toEqual([1, 2]))
+  await eventually(() => expect(versions().sort()).toEqual([1, 2]))
   await settled()
   expect(versions().sort()).toEqual([1, 2])
 })
@@ -322,7 +322,7 @@ it("cancels again over a version another device published since the cancel's pub
   run(session, "splitsPublish")
 
   await reload(operations)
-  await vi.waitFor(() => expect(splits.view.get().records[0]?.version).toBe(4))
+  await eventually(() => expect(splits.view.get().records[0]?.version).toBe(4))
   expect(splits.view.get().records).toMatchObject([
     { version: 4, cancelled: true, shares: [{ state: "owed" }, { state: "paidOutside" }] },
   ])
@@ -339,5 +339,5 @@ it("reads a split another device made, past more owed splits than one pass re-re
   })
   run(session, "splitsRebuild")
 
-  await vi.waitFor(() => expect(splits.view.get().records.map((r) => r.index)).toContain(70))
+  await eventually(() => expect(splits.view.get().records.map((r) => r.index)).toContain(70))
 })

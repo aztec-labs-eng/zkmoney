@@ -1,0 +1,48 @@
+{
+  "scenario": "fresh",
+  "fixtureTime": "2026-12-15T16:36:00.000Z",
+  "bootstrap": "/invest?demo=fresh&flowFixture=success&investFixture=held",
+  "path": "/invest?demo=fresh&flowFixture=success&investFixture=held",
+  "ready": {
+    "testId": "invest-asset-eth"
+  },
+  "steps": [
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Notifications",
+      "exact": false
+    },
+    {
+      "action": "waitFor",
+      "selector": "text=0.5 ETH arrived"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "bell-landed.png",
+      "state": "The bell: each deposit opens where it landed"
+    },
+    {
+      "action": "click",
+      "selector": "text=0.5 ETH arrived"
+    },
+    {
+      "action": "waitFor",
+      "testId": "invest-about"
+    },
+    {
+      "action": "wait",
+      "ms": 600
+    },
+    {
+      "action": "screenshot",
+      "file": "opened-from-bell.png",
+      "state": "The Ether page, opened from the notification",
+      "fullPage": true
+    }
+  ]
+}

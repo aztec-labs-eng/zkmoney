@@ -312,6 +312,14 @@ export interface SipaDeposit {
 }
 
 /**
+ * The L1 token a deposit settles in, in lowercase: the row token its address swaps or wraps the
+ * funds into, else the token sent. It names the account the deposit lands in.
+ */
+export const depositSettlesIn = (
+  record: Pick<SipaDeposit, "rowToken" | "tokenAddress">,
+): string | undefined => (record.rowToken ?? record.tokenAddress)?.toLowerCase()
+
+/**
  * `registration`: a name's deposit address. `deposit`: an address handed to the user. `pool`: one
  * broadcast ahead of need, which nobody has seen yet.
  */
@@ -362,6 +370,11 @@ export interface SipaBroadcast {
   /** The last attempt's failure. */
   failure?: Failure
   wait?: SipaBroadcastWait
+  /**
+   * The lowercase tokens the last broadcast sent routes a sweep of. Unset when it is unknown: a
+   * broadcast sent before the wallet recorded them, or one sent elsewhere.
+   */
+  tokens?: Address[]
 }
 
 /** A record's broadcast with its lowercase address: what an executor runs. */

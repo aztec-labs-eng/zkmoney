@@ -1,6 +1,6 @@
-/** The request detail sheet: the row it loads once, and the cancel chain's beat and races. */
+/** The request detail sheet: the row it loads once, and the cancel chain's close and races. */
 import { describe, expect, it, vi } from "vitest"
-import { memoryStore, type PaymentRequest } from "@obsidion/front-core/headless"
+import type { PaymentRequest } from "@obsidion/front-core/headless"
 import {
   openRequestDetailFlow,
   type RequestDetailDeps,
@@ -18,14 +18,6 @@ const ROW = {
 function world(over: Partial<RequestDetailDeps> = {}) {
   const reported: unknown[] = []
   let closed = 0
-  let now = 10_000
-  const seconds = memoryStore(now)
-  /** Moves the page's clock on, ticking its seconds as the page does, and lets the beats it ends land. */
-  const pass = async (ms: number) => {
-    now += ms
-    seconds.set(Math.floor(now / 1000) * 1000)
-    await new Promise((resolve) => setTimeout(resolve, 0))
-  }
   const deps: RequestDetailDeps = {
     requestId: ROW.id,
     initialStep: "detail",
@@ -35,12 +27,11 @@ function world(over: Partial<RequestDetailDeps> = {}) {
       telemetry: { event: () => {} },
       errors: { report: (error: unknown) => void reported.push(error) },
     } as unknown as RequestDetailDeps["platform"],
-    clock: { now: () => now, seconds: seconds.readonly },
     ...over,
   }
   const flow = openRequestDetailFlow(deps, () => ({ onClose: () => void closed++ }))
   const shown = new AbortController()
-  return { flow, shown, pass, reported, closed: () => closed }
+  return { flow, shown, reported, closed: () => closed }
 }
 
 async function opened(w: ReturnType<typeof world>) {
@@ -75,20 +66,11 @@ describe("the request detail sheet", () => {
     expect(w.closed()).toBe(0)
   })
 
-  it("shows the cancelled beat, then closes; the sheet going drops the close", async () => {
-    for (const leaves of [false, true]) {
-      const w = await opened(world())
-      w.flow.confirm()
-      await w.flow.cancel()
-      expect(w.flow.state.get()).toMatchObject({ step: "cancelled", busy: false })
-      await w.pass(1000)
-      expect(w.closed()).toBe(0)
-      if (leaves) w.shown.abort()
-      await w.pass(1000)
-      expect(w.closed()).toBe(leaves ? 0 : 1)
-      await w.pass(1000)
-      expect(w.closed()).toBe(leaves ? 0 : 1)
-    }
+  it("closes as soon as the cancel lands", async () => {
+    const w = await opened(world())
+    w.flow.confirm()
+    await w.flow.cancel()
+    expect(w.closed()).toBe(1)
   })
 
   it("shows what the row became when the cancel lost the race", async () => {

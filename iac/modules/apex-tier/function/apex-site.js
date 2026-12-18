@@ -8,7 +8,18 @@ const WELL_KNOWN = ${well_known};
 const PAGES = { '/p': '/link', '/r': '/request', '/s': '/split', '/connect': '/connect' };
 const PAY_PAGE = /^\/pay\/[A-Za-z0-9_-]+$/;
 // S3 serves no folder index, so a page kept as a folder's index.html is served under its folder.
-const FOLDER_PAGES = { '/welcome-back': '/welcome-back/index.html', '/welcome-back/': '/welcome-back/index.html' };
+const FOLDER_PAGES = {
+  '/welcome-back': '/welcome-back/index.html',
+  '/welcome-back/': '/welcome-back/index.html',
+  '/waitlist': '/waitlist/index.html',
+  '/waitlist/': '/waitlist/index.html',
+  '/mobile-app': '/mobile-app/index.html',
+  '/mobile-app/': '/mobile-app/index.html',
+  '/card': '/card/index.html',
+  '/card/': '/card/index.html',
+  '/beta': '/beta/index.html',
+  '/beta/': '/beta/index.html',
+};
 
 // utm_* tags ride the redirect so the wallet can attribute the visit; no other parameter does.
 function query(parts) {
