@@ -16,7 +16,8 @@ import {
   type HomeQuickAction,
   type StackMark,
 } from "@obsidion/web-ds"
-import { investTotal, type InvestLineFigures } from "@obsidion/front-core"
+import type { ReactNode } from "react"
+import { investTotal, type InvestLine, type InvestLineFigures } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import {
   investOpen,
@@ -54,9 +55,12 @@ const MORE_SOON: readonly StackMark[] = [
  */
 export function InvestScreen({
   openMigrationDialog,
+  activity,
 }: {
   /** Opens the upgrade dialog, for an account that must upgrade before it deposits. */
   openMigrationDialog: () => void
+  /** The assets' activity, which Activity draws. */
+  activity?: (invest: InvestLine) => ReactNode
 }) {
   const navigate = useNavigate()
   const analytics = useAnalytics()
@@ -181,6 +185,7 @@ export function InvestScreen({
             </MenuList>
           )}
         </Section>
+        {activity?.(invest)}
         <div className={styles.moreSoon}>
           <ComingSoonCard
             plain

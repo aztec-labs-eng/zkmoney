@@ -22,7 +22,7 @@ const PREVIEW_ROWS = 3
 const ICON = { deposit: "arrow-down", withdraw: "arrow-up-right" } as const
 
 /** One row of the asset's activity: its detail opens on a press. */
-function AssetActivityEntry({ row, now }: { row: AssetActivityRow; now: number }) {
+export function AssetActivityEntry({ row, now }: { row: AssetActivityRow; now: number }) {
   const { open } = useRowBehavior(row.item)
   const { kind, status, arriving } = row
   const subtitle = arriving

@@ -258,9 +258,16 @@ describe("the asset filter", () => {
     kind: "withdrawal",
     record: { phase: "done", deployment: { l2Token: L2.toUpperCase().replace("0X", "0x") } },
   })
-  const items = [...main, wrapped, unwrapped]
+  const WBTC = "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599"
+  const btc = { id: "btc", held: { underlying: WBTC, l2Token: `0x${"b7".repeat(32)}` } } as never
+  const bought = item("bought", at(11, 7), {
+    kind: "deposit",
+    direction: "in",
+    record: { phase: "claimed", tokenAddress: WBTC },
+  })
+  const items = [...main, wrapped, unwrapped, bought]
 
-  const read = { status: "ready", assets: [eth] } as const
+  const read = { status: "ready", assets: [eth, btc] } as const
   const listed = (filters: Partial<ActivityFilters>, assets: PagedAssets = read) =>
     selectActivity(feed, items, { ...NO_FILTERS, ...filters }, now, assets)
 
@@ -270,12 +277,16 @@ describe("the asset filter", () => {
     expect(activeFilters(filters)).toEqual([{ kind: "asset", value: "eth" }])
   })
 
-  it("leaves what moves the asset to its page, off the Wallet filter", () => {
+  it("lists only the named asset's activity when several have a page", () => {
+    expect(listed({ asset: "btc" }).items.map((i) => i.id)).toEqual(["bought"])
+  })
+
+  it("leaves what moves any asset to its page, off the Wallet filter", () => {
     expect(listed({ account: "wallet" }).items.map((i) => i.id)).toEqual(ids({ account: "wallet" }))
   })
 
   it("keeps it in the unfiltered list, read or not", () => {
-    const all = [...ids({}), "wrapped", "unwrapped"]
+    const all = [...ids({}), "wrapped", "unwrapped", "bought"]
     expect(listed({}).items.map((i) => i.id)).toEqual(all)
     expect(listed({}, { status: "pending" }).items.map((i) => i.id)).toEqual(all)
   })
@@ -301,6 +312,7 @@ describe("the asset filter", () => {
         ...settled,
         wrapped,
         unwrapped,
+        bought,
       ])
     })
 
