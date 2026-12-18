@@ -129,8 +129,7 @@ export function selectInvestLine(
     }
   }
   const kept = all.filter(
-    (asset) =>
-      !shown.includes(asset) && ((unitsOf(asset) ?? 0n) > 0n || trading.has(asset.id)),
+    (asset) => !shown.includes(asset) && ((unitsOf(asset) ?? 0n) > 0n || trading.has(asset.id)),
   )
   return {
     lines: [
