@@ -37,6 +37,7 @@ import {
   SearchBar,
   SearchDock,
   type SearchDockMenu,
+  type SearchDockScroll,
   SearchOverlay,
   ShortcutTile,
   size,
@@ -359,8 +360,9 @@ export function UniversalSearch({
   /** The row of the result Go takes, which the search dock fills. */
   const hit = dock ? enter?.key : undefined
 
-  const results = (
+  const results = (scroll?: SearchDockScroll) => (
     <ScrollView
+      onContentSizeChange={scroll?.onContentSizeChange}
       style={dock ? styles.docked : styles.scroll}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode={query ? "on-drag" : "none"}
@@ -517,7 +519,7 @@ export function UniversalSearch({
         onModalChange={dock.onModalChange}
         disabled={disabled}
       >
-        <OnCard.Provider value>{results}</OnCard.Provider>
+        {(scroll) => <OnCard.Provider value>{results(scroll)}</OnCard.Provider>}
       </SearchDock>
     )
   return (
@@ -544,7 +546,7 @@ export function UniversalSearch({
         onClosed={closed}
         from={from}
       >
-        {results}
+        {results()}
       </SearchOverlay>
     </>
   )
