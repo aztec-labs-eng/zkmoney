@@ -326,6 +326,43 @@ describe("the key that signs on this phone", () => {
     ])
   })
 
+  it("reports the passkey while a key's add runs, and still pays with the phone key", async () => {
+    const [vector] = fixture.vectors
+    const passkey = { pubkey: "ab".repeat(64), sign: vi.fn() }
+    const phone = {
+      ...host({ state: "ready", pubkey: fixture.pubkey }),
+      sign: () =>
+        Promise.resolve({
+          authenticatorData: vector!.authenticatorData,
+          clientDataJSON: vector!.clientDataJSON,
+          signature: vector!.signatures.lowS,
+        }),
+    }
+    let adding = true
+    const signer = accountSigner(
+      ["ab".repeat(64), fixture.pubkey],
+      passkey,
+      at(phone),
+      () => {},
+      () => adding,
+    )
+
+    expect(Buffer.concat(await signer.getPubkeys()).toString("hex")).toBe("ab".repeat(64))
+    const witness = await signer.createAuthWit(Fr.fromHexString(vector!.challenge))
+    expect(
+      Buffer.concat(witness.witness.slice(0, 64).map((f) => f.toBuffer().subarray(31))),
+    ).toEqual(Buffer.from(fixture.pubkey, "hex"))
+    expect(passkey.sign).not.toHaveBeenCalled()
+    // The passkey's signer, which has no app to ask here.
+    await expect(signer.signChallenge(Buffer.from(vector!.challenge, "hex"))).rejects.toBeDefined()
+    expect(passkey.sign).toHaveBeenCalledOnce()
+
+    adding = false
+    expect(Buffer.concat(await signer.getPubkeys()).toString("hex")).toBe(fixture.pubkey)
+    await expect(signer.signChallenge(Buffer.from(vector!.challenge, "hex"))).resolves.toBeDefined()
+    expect(passkey.sign).toHaveBeenCalledOnce()
+  })
+
   it.each([
     { name: "a closed prompt", sign: () => Promise.resolve(undefined) },
     { name: "a failed check", sign: () => Promise.reject(new Error("the check failed")) },

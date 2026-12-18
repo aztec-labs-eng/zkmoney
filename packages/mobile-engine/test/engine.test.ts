@@ -96,6 +96,8 @@ const KEPT: KeptAccount = {
   credentialId: "id",
 }
 const REOPEN = JSON.stringify(KEPT)
+/** `KEPT` moved to the key set a key's add switched it to. */
+const MOVED: KeptAccount = { ...KEPT, address: "0x0b", passkeys: [KEPT.pubkeyHex, "cd".repeat(64)] }
 
 const SENT = { txHash: "0x01" }
 const PAYLINK = { txHash: "0x02", url: "https://wallet.test/link#a" }
@@ -199,6 +201,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   feesTooHigh: memoryStore<QueryState<boolean>>({ status: "pending", refreshing: false }).readonly,
   bridged: bridged(),
   kept: KEPT,
+  moved: memoryStore<KeptAccount | null>(null).readonly,
   protection: () => Promise.resolve({}),
   queued: {
     dropped: memoryStore(undefined).readonly,
@@ -757,6 +760,51 @@ describe("engine kept account", () => {
     await page.request("savePrefs", JSON.stringify({ hideBalances: true }))
     await page.request("savePrefs", JSON.stringify({ biometricUnlock: true }))
     expect(asked).toEqual([["keep", KEPT], "forget", ["keep", KEPT]])
+  })
+
+  it.each([
+    {
+      name: "keeps the key set's account",
+      biometricUnlock: true,
+      kept: [
+        ["keep", KEPT],
+        ["keep", MOVED],
+      ],
+    },
+    { name: "keeps nothing with Face ID off", biometricUnlock: false, kept: ["forget", "forget"] },
+  ])(
+    "$name a key's add moved to, and opens the page again on it once",
+    async ({ biometricUnlock, kept }) => {
+      const { keeper, asked } = keeping()
+      const moved = memoryStore<KeptAccount | null>(null)
+      const asks = { ...NONE_SET, biometricUnlock }
+      const opened = account({ tag: "ada", moved: moved.readonly })
+      const page = (open = running(holding(opened), undefined, asks, false, keeper))
+      await page.settled()
+      await page.request("signIn", SIGN_IN)
+      expect(page.reloads()).toBe(0)
+      moved.set(MOVED)
+      moved.set({ ...MOVED })
+      await vi.waitFor(() => expect(page.reloads()).toBe(1))
+      expect(asked).toEqual(kept)
+    },
+  )
+
+  it("follows no key set's account in a page built without the multi-passkey flow", async () => {
+    const { keeper, asked } = keeping()
+    const moved = memoryStore<KeptAccount | null>(null)
+    const opened = account({ tag: "ada", moved: moved.readonly })
+    const asks = { ...NONE_SET, biometricUnlock: true }
+    const page = (open = running(holding(opened), undefined, asks, false, keeper, {
+      ...BROWSER,
+      multiPasskey: false,
+    }))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    moved.set(MOVED)
+    await page.settled()
+    expect(page.reloads()).toBe(0)
+    expect(asked).toEqual([["keep", KEPT]])
   })
 
   it("keeps nothing when Face ID is turned on with no account open", async () => {

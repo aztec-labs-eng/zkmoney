@@ -194,13 +194,16 @@ export function signerFor(
  * Face ID or the fingerprints change, the next payment asks the passkey, with the account still
  * open. Only an account with two keys reads the phone's. A payment's auth witness that the phone
  * can't approve now, such as in a lockout, goes to the passkey. A signature over a challenge stays
- * with the key its caller read, so it fails then. The payment hears which key asks.
+ * with the key its caller read, so it fails then. The payment hears which key asks. While
+ * `rooted()`, as while a key's add runs on the account, the signer reports the passkey and signs
+ * challenges with it, since the add reads the account's root from it. Payments still pick their key.
  */
 export function accountSigner(
   passkeys: readonly string[],
   passkey: Signer,
   phone: AccountPhone | undefined,
   hear: PaymentStage["hear"],
+  rooted: () => boolean = () => false,
 ): WebAuthnAlphaAuthProvider {
   const over = ({ pubkey, sign }: Signer, phoneKey = false) => {
     const key = Buffer.from(pubkey, "hex")
@@ -226,14 +229,15 @@ export function accountSigner(
       ? own
       : (phoneSide ??= new WebAuthnAlphaAuthProvider(...over(signer, true)))
   }
+  const reported = () => (rooted() ? Promise.resolve(own) : picked())
   // A WebAuthn provider still, which front-core's Oxide signatures need.
   return new (class extends WebAuthnAlphaAuthProvider {
     override async getPubkeys() {
-      read = await picked()
+      read = await reported()
       return read.getPubkeys()
     }
     override async signChallenge(challenge: Buffer, opts?: SignChallengeOptions) {
-      return (read ?? (await picked())).signChallenge(challenge, opts)
+      return (read ?? (await reported())).signChallenge(challenge, opts)
     }
     override async createAuthWit(messageHash: Fr, opts?: SignChallengeOptions) {
       const signer = await picked()
