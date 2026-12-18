@@ -28,6 +28,7 @@ import { ClaimLinkPrompt } from "../../paylink/ClaimLinkPrompt/ClaimLinkPrompt"
 import { AfterActivation } from "../../onboarding/AfterActivation/AfterActivation"
 import { useNameClaimPending } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { useAccountTotals } from "../accountTotals"
+import type { Figure } from "@obsidion/wallet-features/balanceFigure"
 import { apyPercent } from "@obsidion/wallet-features/flows/savings/apyPercent"
 import { selectOfferedRate, selectSavingsRate } from "@obsidion/front-core"
 import { useSavings } from "@obsidion/wallet-features/flows/savings/useSavings"
@@ -79,9 +80,9 @@ function Portfolio() {
   const claimPending = useNameClaimPending(session)
   const apy = selectSavingsRate(savings, feed.arriving.savingsInto)
   const offered = selectOfferedRate(savings)
-  const figure = (value: bigint | undefined) =>
+  const figure = ({ value }: Figure) =>
     hidden ? HIDDEN_BALANCE : value === undefined ? undefined : usdAtomicFloor(value)
-  const total = figure(totals.total)
+  const busy = ({ state }: Figure) => !hidden && state !== "final"
   const investValue = (worth: string | undefined) =>
     worth === undefined || hidden ? worth : <WorthAndMove worth={worth} move={investMove} />
 
@@ -102,9 +103,9 @@ function Portfolio() {
             }}
           />
           <BalanceHero
-            figure={total ?? ""}
-            loading={total === undefined}
-            busy={totals.busy}
+            figure={figure(totals.total) ?? ""}
+            loading={!hidden && totals.total.state === "unknown"}
+            busy={!hidden && totals.total.state === "provisional"}
             amountTestId="portfolio-total"
             caption={copy.totalCaption}
           >
@@ -120,9 +121,9 @@ function Portfolio() {
                 iconTone="brand"
                 title={copy.wallet.title}
                 subtitle={copy.wallet.subtitle}
-                value={figure(totals.main.known ? totals.main.shown : undefined)}
+                value={figure(totals.main)}
                 valueTestId="wallet-balance"
-                valueBusy={totals.busy}
+                valueBusy={busy(totals.main)}
                 onClick={() => navigate(WALLET_PATH)}
               />
               <MenuListRow
@@ -137,7 +138,7 @@ function Portfolio() {
                 subtitleTone={apy === undefined ? "default" : "positive"}
                 value={figure(totals.savings)}
                 valueTestId="savings-balance"
-                valueBusy={totals.syncing}
+                valueBusy={busy(totals.savings)}
                 onClick={() => navigate(SAVINGS_PATH)}
               />
               <MenuListRow
@@ -150,7 +151,7 @@ function Portfolio() {
                   ? {
                       value: investValue(figure(totals.invest)),
                       valueTestId: "invest-balance",
-                      valueBusy: totals.syncing,
+                      valueBusy: busy(totals.invest),
                       onClick: () => navigate(INVEST_PATH),
                     }
                   : { comingSoon: copy.comingSoon })}

@@ -311,7 +311,9 @@ export function WithdrawFlow({
   const [replacing, setReplacing] = useState(false)
   const [keep, setKeep] = useState(true)
   const usingSaved = onEtherfi && !!savedEtherfi && !replacing
-  useOpened(() => onEtherfi && analytics.fireEvent("withdraw_opened", { method: "etherfi" }))
+  useOpened(
+    () => onEtherfi && analytics.fireEvent("withdraw_opened", { method: "etherfi", asset: "main" }),
+  )
 
   // The address and ether.fi steps read the field; later steps read the chosen address.
   const search = query.trim()

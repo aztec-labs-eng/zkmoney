@@ -11,6 +11,10 @@ The row is a 70px card of its own (`--surface-faint`, hairline border, `--radius
 16px apart in a card. Unlike `ListRow`, its title is plain 16px text, not a gradient, and its
 trailing side holds two lines.
 
+`valueBusy` is for a worth still being read, as in `MenuList`: the value shimmers like
+`BalanceHeroCard`'s busy amount (`zkm-glyph-shimmer`, `aria-busy`), and with no `value` yet a
+shimmering placeholder stands in for it.
+
 `onClick` makes the row a button that ends in a `RowChevron`.
 
 The title keeps to one line; a long `subtitle` wraps and the row grows past 70px, so a vault's rate

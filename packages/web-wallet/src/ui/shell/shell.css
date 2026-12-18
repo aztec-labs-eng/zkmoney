@@ -1238,7 +1238,7 @@
   background: rgba(var(--ink-rgb), 0.05);
 }
 .ww-verify-field__input[data-error] {
-  --field-edge: var(--accent-pink);
+  --field-state-edge: var(--accent-pink);
   background: rgba(var(--accent-pink-rgb), 0.05);
 }
 .ww-verify-field__input input {
@@ -6133,7 +6133,7 @@ details[open] .ww-withdraw__warning-chevron {
   color: var(--text-secondary);
 }
 .ww-endpoints__input[aria-invalid="true"] {
-  --field-edge: var(--accent-pink);
+  --field-state-edge: var(--accent-pink);
 }
 .ww-endpoints__input--secret:not(:placeholder-shown) {
   -webkit-text-security: disc;

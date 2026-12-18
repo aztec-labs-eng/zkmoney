@@ -69,6 +69,8 @@
   --surface-strong: var(
     --palette-neutral-700
   ); /* controls on a card: secondary buttons, the active tab */
+  --skeleton-opacity: 0.35; /* a loading placeholder's block and its light, over --surface-strong */
+  --skeleton-shine-alpha: 0.1; /* the white light that crosses a loading placeholder */
   --surface-pink: var(--palette-red-900); /* destructive fills */
   --surface-aztec-mark: var(--palette-aztec-ink); /* the disc behind Aztec's symbol */
   --surface-raised: var(--palette-neutral-800); /* fields, menus and chips over a sheet */
@@ -198,8 +200,11 @@
   --border-active: rgba(var(--ink-rgb), 0.3); /* the active end of a date range */
   --border-selected: rgba(var(--ink-rgb), 0.3); /* a selected outlined filter chip */
   --border-field: var(--palette-neutral-700); /* the side navigation's search field */
-  /* A text field while it is typed in: a 1px ring in the indigo accent, around every input alike. */
-  --shadow-field-focus: 0 0 0 1px var(--accent-indigo);
+  /* A text field while it is typed in, around every input alike: a 1px edge in the indigo accent,
+     drawn inside the box so it keeps its size, and a 3px halo of the accent at 14% outside it. A
+     box in the error or valid state keeps that state's edge. */
+  --shadow-field-focus: inset 0 0 0 1px var(--field-state-edge, var(--accent-indigo)),
+    0 0 0 3px color-mix(in srgb, var(--accent-indigo) 14%, transparent);
   --border-empty: rgba(var(--ink-rgb), 0.12); /* an EmptyState's dashed outline */
   --border-menu-field: var(--border-solid); /* a field on a menu, which shares the field's fill */
   --border-accent: var(
@@ -367,6 +372,9 @@
   --surface-card: var(--palette-neutral-50);
   --surface-faint: var(--palette-neutral-50);
   --surface-strong: var(--palette-neutral-100);
+  --skeleton-opacity: 0.5;
+  --surface-hover: rgba(var(--ink-rgb), 0.02);
+  --skeleton-shine-alpha: 0.5;
   --surface-pink: var(--palette-red-100);
   --surface-raised: var(--palette-neutral-50);
   --surface-sheet-float: var(--palette-white);
@@ -1263,6 +1271,13 @@ a.zkm-primary-btn {
   font-weight: 600;
   line-height: 20px;
 }
+.zkm-holding-row__value.zkm-glyph-shimmer {
+  color: transparent;
+}
+.zkm-holding-row__placeholder {
+  display: block;
+  width: 72px;
+}
 
 /* ============================================================
    Rows
@@ -2062,26 +2077,27 @@ a.zkm-primary-btn {
   --field-edge: var(--block-well-edge, transparent);
 }
 .zkm-field--error .zkm-field__box {
-  --field-edge: var(--accent-pink);
+  --field-state-edge: var(--accent-pink);
 }
 .zkm-field--valid .zkm-field__box {
-  --field-edge: var(--accent-green);
+  --field-state-edge: var(--accent-green);
 }
 /* The one input edge: TextField's box, SearchField and every other text box (which carries
    zkm-field-focus) draw their resting edge as an inset shadow in --field-edge, never a border, and
-   focus only adds the ring, so a focused box keeps its size. The ring is the keyboard focus
-   indicator too, so the input inside draws no outline. */
+   focus swaps it for the indigo edge and adds the halo, so a focused box keeps its size. An error
+   or valid box sets --field-state-edge, which wins at rest and in focus. The focus is the keyboard
+   focus indicator too, so the input inside draws no outline. */
 .zkm-field__box,
 .zkm-search-field,
 .zkm-field-focus {
-  box-shadow: inset 0 0 0 1px var(--field-edge, transparent);
+  box-shadow: inset 0 0 0 1px var(--field-state-edge, var(--field-edge, transparent));
   transition: box-shadow 0.15s ease;
 }
 .zkm-field__box:focus-within:not(:has(button:focus)),
 .zkm-search-field:focus-within:not(:has(button:focus)),
 .zkm-field-focus:focus-within:not(:has(button:focus)) {
   outline: none;
-  box-shadow: inset 0 0 0 1px var(--field-edge, transparent), var(--shadow-field-focus);
+  box-shadow: var(--shadow-field-focus);
 }
 .zkm-field__suffix {
   flex: none;

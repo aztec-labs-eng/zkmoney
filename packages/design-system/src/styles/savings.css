@@ -77,6 +77,10 @@
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
 }
+.zkm-vault-card__placeholder {
+  display: block;
+  width: 140px;
+}
 .zkm-vault-card__note {
   font-size: var(--font-size-14);
   font-weight: 500;
@@ -192,7 +196,7 @@
 /* StepperField: a TextField whose box holds the figure in the display face and the two steps. */
 /* The ring marks the figure being typed: minus and plus leave the box without it. */
 .zkm-stepper .zkm-field__box:focus-within:not(:has(input:focus)) {
-  box-shadow: inset 0 0 0 1px var(--field-edge, transparent);
+  box-shadow: inset 0 0 0 1px var(--field-state-edge, var(--field-edge, transparent));
 }
 .zkm-stepper .zkm-field__box {
   height: auto;

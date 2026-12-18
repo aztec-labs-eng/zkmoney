@@ -11,7 +11,7 @@ its title whether the page has a back button or not.
 
 `back` puts a round back button before the title, for a page the user reached from another, as New
 request: a `BackButton`, the same 40px ringed disc with a left arrow at every width, 16px before a
-20px title (Figma 586:37217). Its `label` names the button. The back button, the title and
+20px title (Figma 586:37217). A subpage with a `currency`, as an investing asset's, keeps the 26px title. Its `label` names the button. The back button, the title and
 `trailing` share one vertical center; at or below `--breakpoint-compact` (960px) a subpage's
 `trailing` takes its own line under the title, as Decline all under "Requests from non-contacts".
 

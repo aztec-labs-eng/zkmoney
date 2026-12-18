@@ -408,7 +408,8 @@
   overflow-x: clip;
 }
 .zkm-skeleton {
-  background: var(--surface-card);
+  background: var(--surface-strong);
+  opacity: var(--skeleton-opacity);
 }
 @media (prefers-reduced-motion: no-preference) {
   .zkm-shimmer--active .zkm-skeleton::after {
@@ -418,7 +419,12 @@
     bottom: 0;
     left: 0;
     width: 50%;
-    background-image: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.1), transparent);
+    background-image: linear-gradient(
+      90deg,
+      transparent,
+      rgba(255, 255, 255, var(--skeleton-shine-alpha)),
+      transparent
+    );
     animation: zkm-shimmer-slide 2s ease-in-out infinite;
     will-change: transform;
   }
@@ -2055,6 +2061,10 @@
 /* Figma 586:37217 and 2637:51110: a titled subpage's title is 20px at every width. */
 .zkm-page-header--back .zkm-page-header__title {
   font-size: var(--font-size-20);
+}
+/* A subpage with a balance, as an investing asset's, keeps a page's 26px title beside its currency. */
+.zkm-page-header--back:has(.zkm-page-header__currency) .zkm-page-header__title {
+  font-size: var(--font-size-26);
 }
 /* At or below --breakpoint-compact (960px) a subpage's trailing control takes its own line under
    the title, so a long title is never cut short beside it. */
