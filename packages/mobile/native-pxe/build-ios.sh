@@ -7,6 +7,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
+./patch-aztec-rs.sh
 : "${ARTIFACTS:?set ARTIFACTS to an aztec-rs artifact bundle}"
 OUT=../modules/wallet-engine/ios
 TARGETS="aarch64-apple-ios aarch64-apple-ios-sim"

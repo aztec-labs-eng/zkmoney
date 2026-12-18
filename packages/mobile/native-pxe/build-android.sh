@@ -8,6 +8,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
+./patch-aztec-rs.sh
 SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}
 export ANDROID_HOME="$SDK"
 if [ -z "${ANDROID_NDK_HOME:-}" ]; then

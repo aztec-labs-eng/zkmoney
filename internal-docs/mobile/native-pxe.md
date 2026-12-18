@@ -30,7 +30,7 @@ The app keeps the PXE's store per rollup, beside the page's, encrypted with the 
 
 ## The crate
 
-`packages/mobile/native-pxe` wraps aztec-rs's `aztec-pxe` for the apps over UniFFI. It pins aztec-rs by commit in `Cargo.toml`. `open.rs` opens the PXE over the node, with the API key on every request, and with auto-sync off, since the wallet owns sync. `codec.rs` maps each TypeScript method's JSON to the Rust call. Every call runs on one tokio runtime whose threads have 8 MB stacks, which the ACVM's recursion needs.
+`packages/mobile/native-pxe` wraps aztec-rs's `aztec-pxe` for the apps over UniFFI. It pins aztec-rs by commit in `Cargo.toml`, and builds it with the fixes in `patches/` applied ([Patches](#patches)). `open.rs` opens the PXE over the node, with the API key on every request, and with auto-sync off, since the wallet owns sync. `codec.rs` maps each TypeScript method's JSON to the Rust call. Every call runs on one tokio runtime whose threads have 8 MB stacks, which the ACVM's recursion needs.
 
 - `build-ios.sh` builds `NativePxeCore.xcframework`, its Swift and the artifacts into `modules/wallet-engine/ios`. The podspec links them and then leaves the native prover out, since both carry barretenberg.
 - `build-android.sh` builds `libnative_pxe.so` per ABI, its Kotlin and the artifacts into `modules/wallet-engine/android/native-pxe`. It needs barretenberg built with the NDK, as aztec-rs's `tools/aztec-ffi/build-bb-android.sh` builds it.
@@ -38,9 +38,17 @@ The app keeps the PXE's store per rollup, beside the page's, encrypted with the 
 
 Both need read access to the private aztec-rs repository.
 
+### Patches
+
+`patches/` holds fixes that aztec-rs does not have yet. `patch-aztec-rs.sh` checks out aztec-rs at the pinned commit into `aztec-rs/`, which git ignores, and applies them. The `[patch]` table in `Cargo.toml` builds every aztec-rs crate from that checkout, so run the script before any cargo command. Both build scripts run it first.
+
+- `aztec-stdlib-js-record.patch` makes `JsRecord`, aztec-rs's string-keyed map in JavaScript's key order, insert in O(log n) instead of O(n²). The PXE reads every function's debug symbols into it when it runs the function, and at the pinned commit that took most of its execution time ([The debug-symbol fix](#the-debug-symbol-fix)). aztec-stdlib's `keeps_javascript_property_order` test checks that the order stays JavaScript's.
+
+The patches wait on an aztec-rs pull request, which needs someone with access to that repository. Niall owns them. Once aztec-rs holds them, repin to its commit and remove `patches/`, the script and the `[patch]` table.
+
 ## Running it in a browser
 
-`native-pxe-dev` (`cargo run --features dev-server --bin native-pxe-dev -- <config.json> [port]`) serves the same calls over HTTP on 127.0.0.1. Its config is a `NativePxeConfig` in camelCase JSON. With `VITE_NATIVE_PXE_DEV_URL` naming it, the page in a desktop browser calls it as the app's bridge would.
+`native-pxe-dev` (`./patch-aztec-rs.sh && cargo run --features dev-server --bin native-pxe-dev -- <config.json> [port]`) serves the same calls over HTTP on 127.0.0.1. Its config is a `NativePxeConfig` in camelCase JSON. With `VITE_NATIVE_PXE_DEV_URL` naming it, the page in a desktop browser calls it as the app's bridge would.
 
 ## What ran
 
@@ -97,7 +105,7 @@ At the pinned commit the Rust process used 38.1 s of CPU.
 
 A `perf` profile of a Rust run at the pinned commit put 88% of the PXE's execution CPU in `aztec_stdlib::abi::parse_debug_symbols`. Running the circuits on the ACVM took under 0.4 s of the whole run. The PXE reads a function's debug symbols each time it runs the function, in every simulation, utility call and contract sync. They map each opcode location to a call stack, and aztec-rs reads those maps into `JsRecord`, a `Vec` that keeps JavaScript's key order. Each insert compared the new key with every key before it, and parsed each of them as an integer, so a map of n locations took n² parses.
 
-The fix keeps the index keys in a `BTreeMap` and the others in an `IndexMap`, with the same order and the same results; aztec-stdlib's ABI tests pass on it. It is not in the aztec-rs commit the crate pins. The runs with it used a local `[patch]` of aztec-rs.
+The fix keeps the index keys in a `BTreeMap` and the others in an `IndexMap`, with the same order and the same results; aztec-stdlib's ABI tests pass on it. aztec-rs does not have it yet, so the crate applies it from `patches/` ([Patches](#patches)).
 
 What the numbers say, with the fix:
 

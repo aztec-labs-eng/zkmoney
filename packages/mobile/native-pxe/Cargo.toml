@@ -26,7 +26,7 @@ required-features = ["dev-server"]
 bindgen = ["uniffi/cli"]
 dev-server = ["dep:tiny_http"]
 
-# aztec-rs at one commit. The app builds whatever this pins.
+# aztec-rs at one commit. The app builds whatever this pins, with patches/ applied.
 [dependencies]
 aztec-artifacts = { git = "https://github.com/aztec-labs-eng/aztec-rs", rev = "500a1c4f09f6152b5854b383f656743c6f7e2f1f" }
 aztec-bb = { git = "https://github.com/aztec-labs-eng/aztec-rs", rev = "500a1c4f09f6152b5854b383f656743c6f7e2f1f" }
@@ -45,6 +45,17 @@ tiny_http = { version = "0.12", optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
 uniffi = { version = "0.33", features = ["tokio"] }
 zeroize = "1"
+
+# Builds aztec-rs from aztec-rs/: the pinned commit with patches/ applied, which ./patch-aztec-rs.sh
+# checks out. Remove this table, patches/ and the script once aztec-rs holds the patches.
+[patch."https://github.com/aztec-labs-eng/aztec-rs"]
+aztec-artifacts = { path = "aztec-rs/crates/aztec-artifacts" }
+aztec-bb = { path = "aztec-rs/crates/aztec-bb" }
+aztec-foundation = { path = "aztec-rs/crates/aztec-foundation" }
+aztec-js = { path = "aztec-rs/crates/aztec-js" }
+aztec-key-store = { path = "aztec-rs/crates/aztec-key-store" }
+aztec-pxe = { path = "aztec-rs/crates/aztec-pxe" }
+aztec-stdlib = { path = "aztec-rs/crates/aztec-stdlib" }
 
 [profile.release]
 lto = true
