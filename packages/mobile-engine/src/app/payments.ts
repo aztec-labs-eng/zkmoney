@@ -132,7 +132,7 @@ export function openPayments(deps: PaymentsDeps): Payments {
             tokenDecimals: row.tokenDecimals,
           }),
         })
-      if (replaced) void bestEffort("unknown", deps.requests.cancel(replaced))
+      if (replaced) void bestEffort("unknown", deps.requests.cancel(replaced, deps.now()))
       return { url, id: row.id }
     },
 

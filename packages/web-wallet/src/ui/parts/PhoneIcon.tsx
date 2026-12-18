@@ -1,8 +1,6 @@
 import home from "../../assets/phone/home.svg"
 import person from "../../assets/phone/person.svg"
 import coins from "../../assets/phone/coins.svg"
-import arrow_down from "../../assets/phone/arrow-down.svg"
-import send from "../../assets/phone/send.svg"
 import tray_withdraw from "../../assets/phone/tray-withdraw.svg"
 import history_clock from "../../assets/phone/history-clock.svg"
 import settings from "../../assets/phone/settings.svg"
@@ -23,8 +21,6 @@ const sources = {
   "home": home,
   "person": person,
   "coins": coins,
-  "arrow-down": arrow_down,
-  "send": send,
   "tray-withdraw": tray_withdraw,
   "history-clock": history_clock,
   "settings": settings,

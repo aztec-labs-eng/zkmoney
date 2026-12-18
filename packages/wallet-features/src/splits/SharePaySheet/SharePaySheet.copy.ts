@@ -14,4 +14,10 @@ export default {
   seenUntitled: "{name} will see your share as paid.",
   /** Proposed: a request that is no split share. */
   seenRequest: "{name} will see their request as paid.",
+  /** Beside Done, an hour after the payer said they paid another way. Proposed. */
+  remind: "Remind",
+  /** Under the paid amount: the requester's way the payer said they paid by. */
+  via: "Via {method}",
+  /** A payment said to be made another way, which the requester confirms once it arrives. */
+  confirmsOnArrival: "{name} will confirm it once the money arrives.",
 } as const

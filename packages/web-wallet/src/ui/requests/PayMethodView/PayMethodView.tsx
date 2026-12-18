@@ -65,7 +65,7 @@ export function PayMethodView({
           {report && (
             <PrimaryGradientButton
               title={copy.method.sent}
-              {...(open && { buttonStyle: "dark" as const })}
+              {...(open && { buttonStyle: "secondary" as const })}
               isLoading={report.sending}
               isDisabled={report.sending}
               onClick={report.send}
@@ -74,7 +74,7 @@ export function PayMethodView({
           {open && (
             <PrimaryGradientButton
               title={open.label}
-              trailingIcon="arrow-right-up-line"
+              trailingIcon="arrow-up-right"
               onClick={() => window.open(open.href, "_blank", "noopener,noreferrer")}
             />
           )}

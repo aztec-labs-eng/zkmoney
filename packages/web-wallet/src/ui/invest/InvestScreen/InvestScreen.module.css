@@ -10,6 +10,9 @@
   color: var(--text-secondary);
   font-size: 14px;
 }
+.join {
+  width: 220px;
+}
 @media (max-width: 640px) {
   .moreSoon :global(.zkm-coming-soon-card) {
     padding: var(--space-48) var(--space-24);

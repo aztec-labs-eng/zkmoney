@@ -5,6 +5,7 @@ import {
   accountKitOf,
   deriveSwapEscrowRecoverySalt,
   executorRail,
+  lapTimer,
   memoryStore,
   tokenMetadata,
   type AddressScreener,
@@ -224,7 +225,7 @@ export interface InvestWithdrawFlow {
 /**
  * An Invest withdraw sheet's steps and its burn. A burn that does not go out returns to the review:
  * a passkey the person closed says nothing, a fee that rose shows the new quote, and anything else
- * is reported.
+ * is reported. The confirm and a burn that went out send the withdraw funnel's steps.
  */
 export function openInvestWithdrawFlow(
   session: InvestWithdrawSession & { investWithdrawQuote: InvestWithdrawQuotes },
@@ -248,10 +249,24 @@ export function openInvestWithdrawFlow(
     async confirm(request, quote) {
       if (state.get().phase !== "review") return false
       dispatch({ type: "confirm" })
+      const { telemetry } = session.page.platform
+      telemetry.event("withdraw_confirmed", { asset: request.asset })
+      const elapsed = lapTimer(session.page.now)
       const { screener, symbol, requote, cancelled, failed } = latest()
       const quotes = session.investWithdrawQuote
       try {
-        await submitInvestWithdrawal({ session, screener, quotes }, request, quote, symbol)
+        const record = await submitInvestWithdrawal(
+          { session, screener, quotes },
+          request,
+          quote,
+          symbol,
+        )
+        // `submitting`: sent, receipt pending. Only a mined burn's duration spans confirm to mine.
+        const mined = record.phase !== "submitting"
+        telemetry.event("withdraw_submitted", {
+          asset: request.asset,
+          duration_ms: mined ? elapsed() : undefined,
+        })
         return true
       } catch (error) {
         const requoted = error instanceof WalletError && error.code === "move.quoteChanged"

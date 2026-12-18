@@ -103,6 +103,7 @@ export function feedOf(
     requests: PaymentRequest[]
     deposits: SipaDeposit[]
     withdrawals: WithdrawalRecord[]
+    withdrawalsHydrated: boolean
     bridgeIns: BridgeInRecord[]
     bridgeInsHydrated: boolean
     upgrades: UpgradeBatchItem[]
@@ -110,7 +111,7 @@ export function feedOf(
     oldVersionWithdrawals: OldVersionWithdrawal[]
     oldVersionWithdrawalsUnread: boolean
     rotations: BackupRotationRecord[] | "unread"
-    catchingUp: boolean
+    syncing: boolean
     moves: MoveRecord[]
     movesReplayed: boolean
   }> = {},
@@ -122,7 +123,7 @@ export function feedOf(
     operations: { records: over.operations ?? [], loaded: true, failed: false },
     requests: over.requests ?? [],
     deposits: { records: over.deposits ?? [], loaded: true, failed: false },
-    withdrawals: { records: over.withdrawals ?? [], hydrated: true },
+    withdrawals: { records: over.withdrawals ?? [], hydrated: over.withdrawalsHydrated ?? true },
     bridgeIns: { records: over.bridgeIns ?? [], hydrated: over.bridgeInsHydrated ?? true },
     upgrades: {
       items: over.upgrades ?? [],
@@ -135,7 +136,7 @@ export function feedOf(
     oldVersionWithdrawalsUnread: over.oldVersionWithdrawalsUnread,
     processing: new Map(),
     rotations: over.rotations ?? [],
-    catchingUp: over.catchingUp ?? false,
+    syncing: over.syncing ?? false,
     now: NOW,
   }
   return selectFeed(sources, {

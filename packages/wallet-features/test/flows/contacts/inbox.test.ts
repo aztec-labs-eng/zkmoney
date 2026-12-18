@@ -558,6 +558,25 @@ describe("openMessaging", () => {
     expect(second.timeline).toContain("listConversations")
   })
 
+  it("catches up in sight only once: a new client after the page shows again refreshes unseen", async () => {
+    vi.useFakeTimers()
+    const { shown, states } = messagingFor([async () => fakeClient(), async () => fakeClient()])
+    await vi.advanceTimersByTimeAsync(0)
+
+    shown.set(false)
+    await vi.advanceTimersByTimeAsync(0)
+    shown.set(true)
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(states()).toEqual([
+      "state:catching-up",
+      "state:ready",
+      "state:idle",
+      "state:refreshing",
+      "state:ready",
+    ])
+  })
+
   it("starts a failed inbox again after its backoff, and not before", async () => {
     vi.useFakeTimers()
     vi.spyOn(console, "warn").mockImplementation(() => {})
