@@ -120,17 +120,6 @@
   transform: scale(0.9091);
 }
 /* I’m not on the list: a small link under Continue. */
-:global(.zkm-btn-reset).notListed {
+.notListed {
   align-self: center;
-  width: auto;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 16px;
-  color: var(--accent-indigo-text);
-}
-@media (hover: hover) {
-  :global(.zkm-btn-reset).notListed:hover:not(:disabled) {
-    text-decoration: underline;
-    text-underline-offset: 2px;
-  }
 }

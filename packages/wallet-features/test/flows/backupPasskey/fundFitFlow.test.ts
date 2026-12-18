@@ -8,6 +8,7 @@ import { openFundFitFlow } from "../../../src/flows/backupPasskey/fundFitFlow"
 const balanceOf = (main: bigint): BalanceView => ({
   main: { atomic: main },
   readThisSession: true,
+  readTokens: new Set(),
   known: false,
   syncing: false,
   progress: null,

@@ -139,10 +139,17 @@ internal class EngineHost(activity: Activity) {
     private set
   /** The page has put its entry on `window` since it last loaded: it posts its first state right after. */
   private var entered = false
+  /**
+   * The account a page handed over before it reloaded onto it, until the next page takes it. It
+   * rests in memory alone, so a closed app holds none.
+   */
+  private var handed: String? = null
   /** Signs the payments the page sends. */
   val signer = PaymentSigner()
   /** Creates the passkey a sign-up asks for. */
   val creator = PasskeyCreator()
+  /** Makes the phone key a sign-up's choice asks for. */
+  val phoneKeys = PhoneKeyMaker()
   /** Tells the page about the app's lifecycle, and keeps its work running while the app is away. */
   private val lifecycle: AppLifecycle
 
@@ -321,6 +328,17 @@ internal class EngineHost(activity: Activity) {
       kind == "read" && text != null -> respond(answer) {
         creator.read(text, { activity }, activity.applicationContext)
       }
+      // The Keystore may sit in StrongBox, whose calls are slow for the main thread.
+      kind == "phoneKey" && text != null -> respond(answer) {
+        withContext(Dispatchers.IO) { PhoneKeyMaker.state(activity.applicationContext, text) }
+      }
+      kind == "makePhoneKey" && text != null -> respond(answer) {
+        phoneKeys.make(activity, activity.applicationContext, text)
+      }
+      kind == "forgetPhoneKey" -> respond(answer) { phoneKeys.forget(activity.applicationContext) }
+      kind == "signPhoneKey" && text != null -> respond(answer) {
+        signer.signPhoneKey(text, { activity }, activity.applicationContext)
+      }
       kind == "storeKey" -> runCatching { storeKey.read() }
         .onSuccess { answer(it, null) }
         .onFailure { answer(null, it.message ?: "the store key could not be read") }
@@ -359,10 +377,26 @@ internal class EngineHost(activity: Activity) {
           .onSuccess { answer(null, null) }
           .onFailure { answer(null, it.message ?: "the account could not be kept") }
       }
-      kind == "forgetAccount" -> scope.launch {
-        runCatching { withContext(Dispatchers.IO) { kept.forget() } }
-          .onSuccess { answer(null, null) }
-          .onFailure { answer(null, it.message ?: "the kept account could not be deleted") }
+      kind == "handOffAccount" && text != null -> {
+        handed = text
+        answer(null, null)
+      }
+      // The page that loads next opens the account, whose passkey signs its payments.
+      kind == "takeHandedAccount" -> {
+        val record = handed
+        handed = null
+        record?.let { KeptAccount.credential(it) }
+          ?.let { runCatching { Base64.getUrlDecoder().decode(it) }.getOrNull() }
+          ?.let { signer.credential = it }
+        answer(record, null)
+      }
+      kind == "forgetAccount" -> {
+        handed = null
+        scope.launch {
+          runCatching { withContext(Dispatchers.IO) { kept.forget() } }
+            .onSuccess { answer(null, null) }
+            .onFailure { answer(null, it.message ?: "the kept account could not be deleted") }
+        }
       }
       else -> answer(null, "unknown message")
     }
@@ -473,7 +507,8 @@ internal class EngineHost(activity: Activity) {
     attach(activity)
   }
 
-  private fun notLoaded() = EngineException("WalletEngineReply", "the wallet page has not loaded")
+  private fun notLoaded() =
+    EngineException("WalletEnginePageNotLoaded", "the wallet page has not loaded")
 
   /** What the page ran may go on in the page that loads next, which restores a payment. */
   private fun lost() =

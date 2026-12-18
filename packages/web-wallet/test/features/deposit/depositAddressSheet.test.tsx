@@ -63,7 +63,9 @@ const { DepositAddressSheet } = await import(
 )
 const { setIdentity } = await import("../../support/identity")
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
-const { openDepositSheet, depositAddressSheet } = await import("../../support/depositFlow")
+const { backToMethod, openDepositSheet, depositAddressSheet } = await import(
+  "../../support/depositFlow"
+)
 const { forceSipaDeposit } = await import("../../support/sipaDeposits")
 const { MAINNET_DAI } = await import("../../support/depositTokens")
 const { default: pausedCopy } = await import(
@@ -103,14 +105,12 @@ describe("DepositScreen with the address sheet", () => {
       root.render(
         <MemoryRouter>
           <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
-            <DepositScreen />
+            <DepositScreen over={{ onClose: () => {} }} />
           </ScreeningProvider>
         </MemoryRouter>,
       )
     })
   const openCoin = openDepositSheet
-  const closeSheet = () =>
-    act(async () => sheet()!.querySelector<HTMLButtonElement>("[aria-label='Close']")!.click())
   // The copied note ends on the first Page clock second past COPIED_MS, so a wait past it ticks a
   // second more.
   const tick = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
@@ -192,7 +192,7 @@ describe("DepositScreen with the address sheet", () => {
     await openCoin("USDC")
     await act(async () => byTestId("deposit-copy")!.click())
     expect(byTestId("deposit-copy")!.textContent).toBe(sheetCopy.copiedCta)
-    await closeSheet()
+    await backToMethod()
     await openCoin("USDC")
     await tick(COPIED_MS + 1_000)
     expect(sheet()!.textContent).toContain("Send USDC to this address")
@@ -310,6 +310,42 @@ describe("DepositAddressSheet over a withheld address", () => {
     expect(byTestId("address-limits")).not.toBeNull()
     expect(byTestId("deposit-capacity-note")).not.toBeNull()
 
+    await act(async () => root.unmount())
+    container.remove()
+  })
+
+  it.each([
+    { limitNow: "$1", head: fmt(sheetCopy.limitNow, { limit: "$1" }) },
+    { limitNow: undefined, head: sheetCopy.limitPending },
+  ])("heads its limits row with $limitNow as what fits now", async ({ limitNow, head }) => {
+    const container = document.createElement("div")
+    document.body.appendChild(container)
+    const root = pageRoot(container)
+    await act(async () =>
+      root.render(
+        <MemoryRouter>
+          <DepositAddressSheet
+            token={dai}
+            chainId={1}
+            chainName="Ethereum"
+            phase="ready"
+            address={ADDRESS}
+            paymentUri={`ethereum:${MAINNET_DAI}/transfer?address=${ADDRESS}`}
+            canCopy
+            copied={false}
+            onCopy={() => {}}
+            balance={0n}
+            checking={false}
+            onCheck={() => {}}
+            limitNow={limitNow}
+            limits={<span />}
+            onPayWithWallet={() => {}}
+            onClose={() => {}}
+          />
+        </MemoryRouter>,
+      ),
+    )
+    expect(byTestId("address-limits")!.querySelector("b")!.textContent).toBe(head)
     await act(async () => root.unmount())
     container.remove()
   })

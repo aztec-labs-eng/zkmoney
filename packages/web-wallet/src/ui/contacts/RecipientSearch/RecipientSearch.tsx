@@ -276,7 +276,7 @@ export function RecipientSearch({
               <ListRow
                 title={`@${panel.tag}`}
                 subtitle={tagCopy.zkMoney}
-                leading={<IconCircle name="user-follow" glyphSize={24} />}
+                leading={<IconCircle name="user-plus" glyphSize={24} />}
                 trailing={
                   <span className={styles.trailing}>
                     {tagCopy.notContact}

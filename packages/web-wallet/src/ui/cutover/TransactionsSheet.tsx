@@ -1,4 +1,4 @@
-import { EmptyState } from "@obsidion/web-ds"
+import { EmptyState, RowGroup } from "@obsidion/web-ds"
 /**
  * The Choose page's transactions sheet (Figma 489:38896): everything on the balance before the
  * upgrade, as the wallet's own activity rows grouped by day. Presentational: the groups come in.
@@ -47,7 +47,7 @@ export function TransactionsSheet({
             groups.map((group) => (
               <div key={group.label} className="ww-cutover__txns-day">
                 <span>{group.label}</span>
-                <div className="ww-cutover__txns-rows">{group.rows}</div>
+                <RowGroup>{group.rows}</RowGroup>
               </div>
             ))}
           {hydrated && end}

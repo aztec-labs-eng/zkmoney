@@ -1,0 +1,168 @@
+{
+  "scenario": "fresh",
+  "fixtureTime": "2026-12-15T16:36:00.000Z",
+  "bootstrap": "/?demo=fresh&flowFixture=success&investFixture=held",
+  "path": "/?demo=fresh&flowFixture=success&investFixture=held",
+  "ready": {
+    "testId": "portfolio"
+  },
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 600
+    },
+    {
+      "action": "screenshot",
+      "file": "accounts.png",
+      "state": "Accounts"
+    },
+    {
+      "action": "goto",
+      "path": "/invest?demo=fresh&flowFixture=success&investFixture=held"
+    },
+    {
+      "action": "waitFor",
+      "testId": "invest-asset-eth"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "investments.png",
+      "state": "Investments: the total and Assets"
+    },
+    {
+      "action": "reachable",
+      "text": "More coming soon",
+      "exact": true
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "investments-beta.png",
+      "state": "Investments: the More coming soon card and its marks"
+    },
+    {
+      "action": "click",
+      "testId": "invest-asset-eth"
+    },
+    {
+      "action": "waitFor",
+      "testId": "invest-about"
+    },
+    {
+      "action": "wait",
+      "ms": 600
+    },
+    {
+      "action": "screenshot",
+      "file": "ether-held.png",
+      "state": "The Ether page, held"
+    },
+    {
+      "action": "reachable",
+      "testId": "invest-chart"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "ether-chart.png",
+      "state": "The Ether page: the chart fills its card"
+    },
+    {
+      "action": "reachable",
+      "testId": "invest-about"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "ether-about.png",
+      "state": "The Ether page: About, no Read more"
+    },
+    {
+      "action": "scroll",
+      "selector": ".ww-main",
+      "top": "end"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "ether-held-lower.png",
+      "state": "The Ether page, held: About and Activity"
+    },
+    {
+      "action": "goto",
+      "path": "/invest/eth?demo=fresh&flowFixture=success&investFixture=arriving"
+    },
+    {
+      "action": "waitFor",
+      "testId": "invest-asset-arriving"
+    },
+    {
+      "action": "wait",
+      "ms": 600
+    },
+    {
+      "action": "screenshot",
+      "file": "ether-arriving.png",
+      "state": "The Ether page while 0.5 ETH arrives"
+    },
+    {
+      "action": "scroll",
+      "selector": ".ww-main",
+      "top": "end"
+    },
+    {
+      "action": "waitFor",
+      "testId": "asset-activity"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "ether-arriving-lower.png",
+      "state": "The Ether page while 0.5 ETH arrives: its Activity"
+    },
+    {
+      "action": "scroll",
+      "selector": ".ww-main",
+      "top": 0
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Notifications",
+      "exact": false
+    },
+    {
+      "action": "waitFor",
+      "selector": "text=Arrives in Investments"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "bell-arriving.png",
+      "state": "The bell's sheet while 0.5 ETH arrives"
+    }
+  ],
+  "finalScreenshot": false
+}

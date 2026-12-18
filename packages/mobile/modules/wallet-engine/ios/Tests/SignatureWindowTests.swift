@@ -2,7 +2,7 @@ import XCTest
 
 @testable import WalletEngine
 
-/// The eight cases of the rule both apps share (internal-docs/mobile/README.md, "Signing a payment"), on
+/// The ten cases of the rule both apps share (internal-docs/mobile/README.md, "Signing a payment"), on
 /// virtual time. The person confirms the payment at 0 s, so its window ends at 120 s. Each case
 /// checks the reply and when a sheet came up.
 @MainActor
@@ -16,7 +16,7 @@ final class SignatureWindowTests: XCTestCase {
   private var sheets: [TimeInterval] = []
   private lazy var payments = SignatureWindow(now: { [unowned self] in Date(timeIntervalSince1970: time) })
 
-  private func sign() async -> String {
+  private func sign(answer: String = "signature") async -> String {
     do {
       return try await payments.sign(
         inFront: { [unowned self] in !away(time) },
@@ -26,10 +26,11 @@ final class SignatureWindowTests: XCTestCase {
             time += 1
             await at[time]?()
           }
-        }
+        },
+        made: { $0 == "signature" }
       ) { [unowned self] in
         sheets.append(time)
-        return "signature"
+        return answer
       }
     } catch {
       return "refused at \(Int(time)) s: \((error as? LocalizedError)?.errorDescription ?? "\(error)")"
@@ -95,6 +96,37 @@ final class SignatureWindowTests: XCTestCase {
     XCTAssertEqual(second, "refused at 5 s: \(refused)")
     XCTAssertEqual(first, "signature")
     XCTAssertEqual(sheets, [8])
+  }
+
+  func testAnswerWithoutSignature() async throws {
+    _ = try payments.confirm()
+    time = 3
+    let unavailable = await sign(answer: "unavailable")
+    time = 4
+    let passkey = await sign()
+    time = 5
+    let third = await sign()
+    XCTAssertEqual(unavailable, "unavailable")
+    XCTAssertEqual(passkey, "signature")
+    XCTAssertEqual(third, "refused at 5 s: \(refused)")
+    XCTAssertEqual(sheets, [3, 4])
+  }
+
+  func testAnswerWithoutSignatureAfterItsRequestEnded() async throws {
+    let first = try payments.confirm()
+    time = 3
+    var second = ""
+    let unavailable = try await payments.sign(inFront: { true }, wait: {}, made: { $0 == "signature" }) {
+      [unowned self] in
+      payments.end(first)
+      _ = try payments.confirm()
+      second = await sign()
+      return "unavailable"
+    }
+    let third = await sign()
+    XCTAssertEqual(unavailable, "unavailable")
+    XCTAssertEqual(second, "signature")
+    XCTAssertEqual(third, "refused at 3 s: \(refused)")
   }
 
   func testRequestEndsWhileWaiting() async throws {

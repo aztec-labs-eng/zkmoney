@@ -60,6 +60,7 @@ export async function cancelRequestById(session: RequestSession, id: string): Pr
     broadcaster: requestBroadcaster(session),
     resolveXmtpAddress: (tag) => resolveXmtpAddress(session, tag),
     networkId: valueOf(session.wallet)?.networkId,
+    now: () => session.page.now(),
   })
 }
 

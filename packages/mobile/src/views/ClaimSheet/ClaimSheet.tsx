@@ -5,10 +5,11 @@ import { exactDollars, signed } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import { claimStep, type ClaimStep } from "../../logic/links/claimSheet"
+import { beatWords, type EnginePayment } from "../../logic/payment/payment"
 import { elapsed } from "../../logic/time/time"
 import { LinkSheetFrame, type LinkSheetProps } from "../LinkSheetFrame/LinkSheetFrame"
 import { ReportAction } from "../ReportAction/ReportAction"
-import { LinkReading, LinkRefused, signedOutLink } from "../SignedOutLink/SignedOutLink"
+import { LinkReading, LinkRefused, LinkUnread, signedOutLink } from "../SignedOutLink/SignedOutLink"
 import { copy } from "./ClaimSheet.copy"
 
 /**
@@ -83,6 +84,7 @@ export function ClaimSheet({
         signingIn={signingIn}
         openInBrowser={link.openInBrowser}
         reports={engine.reports}
+        payment={payment}
         onClaim={() => void claim()}
         onReadAgain={() => void engine.request("readLinkAgain", { id: link.id })}
         onLogIn={onLogIn}
@@ -100,6 +102,7 @@ function Body({
   signingIn,
   openInBrowser,
   reports,
+  payment,
   onClaim,
   onReadAgain,
   onLogIn,
@@ -112,6 +115,8 @@ function Body({
   signingIn: boolean
   openInBrowser: (() => void) | undefined
   reports: EngineClient["reports"]
+  /** The account's payment, whose `phoneKey` names the phone's check in place of the passkey. */
+  payment: EnginePayment | undefined
   onClaim(): void
   onReadAgain(): void
   onLogIn(): void
@@ -125,7 +130,13 @@ function Body({
     case "refused": {
       const said = copy[step.reason]
       return (
-        <LinkRefused title={said.title} body={said.body} close={copy.close} onClose={onClose} />
+        <LinkRefused
+          title={said.title}
+          body={said.body}
+          tone={step.reason === "unreadable" ? "neutral" : "bad"}
+          close={copy.close}
+          onClose={onClose}
+        />
       )
     }
     case "taken":
@@ -159,12 +170,7 @@ function Body({
         </>
       )
     case "unread":
-      return (
-        <>
-          <NoteLine icon="info" label={copy.windowUnread} />
-          <Button title={copy.readAgain} onPress={onReadAgain} />
-        </>
-      )
+      return <LinkUnread {...copy.unread} retry={copy.readAgain} onRetry={onReadAgain} />
     case "ready":
       return (
         <>
@@ -183,7 +189,7 @@ function Body({
         onLogIn,
       })
     case "claiming":
-      return <Notice icon="link" title={copy.beat[step.beat]} busy />
+      return <Notice icon="link" title={beatWords(copy.beat, step.beat, payment)} busy />
     case "failed":
       return (
         <>

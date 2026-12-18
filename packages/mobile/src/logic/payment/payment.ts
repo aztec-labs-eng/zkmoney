@@ -10,7 +10,7 @@ import type {
   RecordsView,
 } from "@obsidion/mobile-engine/protocol"
 import type { ActivityRowProps } from "@obsidion/mobile-ds"
-import type { EngineStore } from "../engineClient/engineClient.ts"
+import type { EngineStore, UnlockMethod } from "../engineClient/engineClient.ts"
 import { copy as activityCopy } from "../activity/activity.copy.ts"
 import { exactDollars, signed } from "../amount/amount.ts"
 import { shownAmount, type Balance } from "../pay/pay.ts"
@@ -60,6 +60,11 @@ export type EnginePayment = {
   since: number
   /** Its Operation, once it began. The feed lists it by this id until it holds the hash. */
   operationId?: string
+  /**
+   * How the phone checks its owner while the phone key, not the passkey, is asked for its
+   * signature.
+   */
+  phoneKey?: UnlockMethod["kind"]
 } & (
   | {
       step: PaymentRunningStep
@@ -97,12 +102,14 @@ const operationOfRun = (run: PaymentRun, operations: readonly OperationView[]) =
 /**
  * The payment from the page's run and its Operation: the run's steps until the Operation holds the
  * transaction, then the Operation's. `sentAt` is when the app first saw the Operation sent.
+ * `unlockMethod` names the phone's check while the phone key asks.
  */
 export function paymentOf(
   run: PaymentRun | undefined,
   operation: OperationView | undefined,
   sentAt: number,
   now: number,
+  unlockMethod: () => UnlockMethod | undefined = () => undefined,
 ): EnginePayment | undefined {
   if (!run) return undefined
   const about = {
@@ -117,6 +124,7 @@ export function paymentOf(
     ...(run.move && { move: run.move }),
     ...(run.vault && { vault: run.vault }),
     ...(operation && { operationId: operation.operationId }),
+    ...(run.phoneKey && { phoneKey: unlockMethod()?.kind ?? "biometrics" }),
   }
   const txHash = operation?.txHash
   if (operation && operation.state !== "local" && txHash) {
@@ -154,19 +162,26 @@ export function followPayment(
   run: EngineStore<PaymentRun | undefined>,
   operations: EngineStore<RecordsView<OperationView>>,
   now: () => number = Date.now,
+  unlockMethod?: () => UnlockMethod | undefined,
 ): EngineStore<EnginePayment> {
   let current: EnginePayment | undefined
   let seen: { operationId: string; at: number } | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   const listeners = new Set<() => void>()
   let stops: (() => void)[] = []
+  /** The phone's check, read once for each run the phone key asks for, by when the run began. */
+  let check: { run: number; method: UnlockMethod | undefined } | undefined
+  const checkOf = (r: PaymentRun) => () => {
+    if (check?.run !== r.startedAt) check = { run: r.startedAt, method: unlockMethod?.() }
+    return check.method
+  }
   const update = () => {
     const r = run.get()
     const operation = r && operationOfRun(r, operations.get()?.records ?? [])
     // An earlier page's payment waits from its proof, the nearest its Operation tells to the node's.
     if (operation && operation.state !== "local" && seen?.operationId !== operation.operationId)
       seen = { operationId: operation.operationId, at: r.restored ? r.since : now() }
-    const next = paymentOf(r, operation, seen?.at ?? now(), now())
+    const next = paymentOf(r, operation, seen?.at ?? now(), now(), r && checkOf(r))
     clearTimeout(timer)
     if (next?.step === "sent") timer = setTimeout(update, next.since + INCLUDED_WAIT_MS - now())
     // The same object while nothing changed, for useSyncExternalStore.
@@ -317,6 +332,17 @@ export function sheetBeat(payment: EnginePayment | undefined): SheetBeat {
   return step === "sent" || step === "settled" ? "sending" : step
 }
 
+/**
+ * A sheet's words for its beat. While the phone key asks, the passkey's beat names the phone's
+ * check, the payment's `phoneKey`.
+ */
+export const beatWords = <B extends string>(
+  words: Readonly<Record<B, string>>,
+  beat: B,
+  payment: EnginePayment | undefined,
+): string =>
+  beat === "passkey" && payment?.phoneKey ? copy.phoneKeyBeat[payment.phoneKey] : words[beat]
+
 /** The node has the payment's transaction, so it may land whatever the page replied. */
 export const atNode = (payment: EnginePayment) =>
   payment.step === "sent" ||
@@ -361,9 +387,9 @@ export function linkStanding({
   return link.step === "settled" && link.inBlock ? { kind: "confirmed" } : { kind: "pending" }
 }
 
-/** The page lists the payment in its activity: its Operation's row, or its transaction's. */
-const listed = (payment: EnginePayment, activity: EngineActivity | undefined) =>
-  !!activity?.items.some(
+/** The payment's row in the page's activity, once listed: its Operation's row, or its transaction's. */
+export const listedItem = (payment: EnginePayment, activity: EngineActivity | undefined) =>
+  activity?.items.find(
     (item) =>
       (payment.operationId !== undefined && item.id === payment.operationId) ||
       ("txHash" in payment && !!payment.txHash && item.tx?.hash === payment.txHash),
@@ -453,7 +479,7 @@ export function paymentNotice(
     case "settled":
       if (claim && payment.inBlock)
         return now - payment.since < SENT_NOTE_MS ? { ...about, kind: "sent" } : undefined
-      return payment.inBlock || listed(payment, activity)
+      return payment.inBlock || !!listedItem(payment, activity)
         ? undefined
         : { ...about, kind: "unconfirmed" }
     case "failed":
@@ -595,7 +621,7 @@ export function paymentRow(
   activity: EngineActivity | undefined,
   now: number,
 ): PaymentRow | undefined {
-  if (!payment || payment.kind !== "send" || !onWallet(payment) || listed(payment, activity))
+  if (!payment || payment.kind !== "send" || !onWallet(payment) || listedItem(payment, activity))
     return undefined
   const counterparty = `@${payment.tag ?? ""}`
   const amount = signed(paymentFigure(payment.amount), "out")

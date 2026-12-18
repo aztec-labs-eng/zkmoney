@@ -36,12 +36,14 @@ export type SignInStart = {
   onTagKey: (credentialId: string) => void
   value: string
   onTagChange: (tag: string) => void
-  onTagBlur: () => void
   /** A remembered tag's way in with a passkey its row does not hold: the tag is read like any other. */
   onDifferentPasskey: () => void
-  /** The typed text is the tag the resolve found: Login (and Enter) fire only then. */
+  /** The typed text is the tag the last read found. */
   submitReady: boolean
+  /** Login's read of the typed tag is running: Login is off until it answers or the tag changes. */
   resolving: boolean
+  /** That read is taking a while: Login shows a spinner. */
+  slow: boolean
   /** The manifest and the cache proof are in hand; until then no ceremony action is live. */
   prepared: "pending" | "ready" | "failed"
   onPrepareAgain: () => void
@@ -237,7 +239,12 @@ function SignInAction({
           aria-disabled={dimmed || undefined}
           onClick={submit}
         >
-          {submitTitle}
+          <span className={start.slow ? styles.held : undefined}>{submitTitle}</span>
+          {start.slow && (
+            <span className={styles.spinner}>
+              <Spinner size={14} />
+            </span>
+          )}
         </button>
         {endpoints}
       </>
@@ -250,7 +257,7 @@ function SignInAction({
         testId={start ? "sign-in-login" : undefined}
         isDisabled={!canSubmit && !dimmed}
         isDimmed={dimmed}
-        isLoading={start?.busy ?? false}
+        isLoading={(start?.busy || start?.slow) ?? false}
         onClick={submit}
       />
       {foot}
@@ -261,8 +268,8 @@ function SignInAction({
 
 /**
  * The tag card in its two roles. As the sign-in screen (`start`): the remembered accounts this
- * browser holds, a field that resolves as it is typed, Login pinned to what resolved, and "Show
- * passkeys" for the browser's full chooser. As the confirm step (no `start`): the passkey resolved
+ * browser holds, a field read only when Login is pressed, and "Show passkeys" for the browser's
+ * full chooser. As the confirm step (no `start`): the passkey resolved
  * an account whose claim is only known by hash — on the chain, or in a signup's reservation — so
  * the user names it, and "Show passkeys" re-opens the prompt for a different passkey. An account
  * with more than one key shows its keys as cards in place of Login, before any prompt: a typed
@@ -300,8 +307,12 @@ export function ConfirmTagModal({
   const rowKeys = start?.rowKeys
   const selected = rowKeys && start?.candidates.find((c) => c.credentialId === rowKeys.credentialId)
   const tagKeys = !selected && start?.submitReady ? start.tagKeys : undefined
-  // The confirm role submits any well-formed tag; the start role only the tag that resolved.
-  const canSubmit = start ? start.submitReady && !tagKeys && !selected && prepared && !busy : valid
+  // The confirm role submits any well-formed tag. The start role reads it first: Login is off while
+  // the read runs, and after a read that said why it cannot sign in, until the tag changes.
+  const answered = start?.notice !== undefined && start.notice.kind !== "lookupFailed"
+  const canSubmit = start
+    ? valid && !start.resolving && !answered && !tagKeys && !selected && prepared && !busy
+    : valid
   // A malformed tag says why only when Login is tapped, so typing does not flash rules.
   const dimmed = !valid && prepared && !busy && !selected
   const submit = () => {
@@ -394,14 +405,8 @@ export function ConfirmTagModal({
                 if (start) start.onTagChange(next)
                 else setOwn(next)
               }}
-              onBlur={start?.onTagBlur}
             />
             <span>{copy.domain}</span>
-            {start?.resolving && (
-              <span className={styles.resolving} role="status" aria-label={copy.findingPasskey}>
-                <Spinner size={18} />
-              </span>
-            )}
           </label>
         </div>
         {shapeShown && !valid && !start?.notice && (
@@ -433,7 +438,7 @@ export function ConfirmTagModal({
             {start.notice.kind === "lookupFailed" && (
               <>
                 {" "}
-                <TextLink testId="by-tag-retry" onClick={start.onTagBlur} inline>
+                <TextLink testId="by-tag-retry" onClick={submit} inline>
                   {copy.tryAgain}
                 </TextLink>{" "}
                 {copy.orShowPasskeys}

@@ -5,7 +5,7 @@ import type {
   SavingsMoveQuote,
 } from "@obsidion/mobile-engine/protocol"
 import { Fragment, useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
-import { AccessibilityInfo, Linking, StyleSheet, View } from "react-native"
+import { AccessibilityInfo, Linking } from "react-native"
 import {
   Button,
   CheckRow,
@@ -16,14 +16,13 @@ import {
   Sheet,
   SheetHead,
   size,
-  space,
   Text,
   usePalette,
   type DetailItem,
 } from "@obsidion/mobile-ds"
 import { useSavingsMoveQuote } from "../../hooks/useSavingsMoveQuote"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
-import { failureWords } from "../../logic/failure/failure"
+import { failureTile, failureWords } from "../../logic/failure/failure"
 import { fill, sentences } from "../../logic/fill/fill"
 import { TERMS_URL } from "../../logic/legal/legal"
 import { shownAmount } from "../../logic/pay/pay"
@@ -228,6 +227,7 @@ export function SavingsMoveSheet({
           what={what}
           paused={paused}
           demo={demo}
+          payment={ours}
         />
         <NoteLine icon="info" label={copy.lands[direction]} />
       </Sheet>
@@ -258,6 +258,7 @@ export function SavingsMoveSheet({
                 reached: false,
                 general: fill(failureWords(failure, failureCopy), { tag: "" }),
               })}
+              tone={failureTile(failure, failureCopy).tone}
             />
           )}
           {quoted.failure && (
@@ -493,10 +494,8 @@ function Unsure({
         title={title}
         onClose={onClose}
       />
-      <FailureMessage failure={failure} reports={reports} words={body} style={styles.unsure} />
+      <FailureMessage failure={failure} reports={reports} words={body} tone="warn" />
       <Button title={copy.done.button} onPress={onClose} />
     </>
   )
 }
-
-const styles = StyleSheet.create({ unsure: { alignItems: "center", gap: space[8] } })

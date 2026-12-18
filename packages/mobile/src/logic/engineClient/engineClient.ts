@@ -1,4 +1,6 @@
 import type {
+  BackupPasskeyMethod,
+  BackupPlace,
   BridgedStores,
   CreatingMethod,
   EngineAccount,
@@ -13,6 +15,7 @@ import type {
   EngineState,
   LoginMethod,
   PageStoreName,
+  PhoneKeyMethod,
   ProtocolVersion,
   SignedMethod,
   SignedParams,
@@ -23,7 +26,7 @@ import { followPayment, type EnginePayment } from "../payment/payment.ts"
 import { createReports, type Reports } from "../report/report.ts"
 
 /** The bridge protocol this app speaks: a page that posts another can't serve it. */
-export const PROTOCOL: ProtocolVersion = 47
+export const PROTOCOL: ProtocolVersion = 53
 
 /** The account as the screens read it: the page's, with the Stores the client follows for it. */
 export interface WalletAccount extends EngineAccount {
@@ -98,6 +101,10 @@ export interface EngineNative {
   request(method: string, params: string): Promise<string>
   requestSigned(method: string, params: string): Promise<string>
   requestCreating(method: string, params: string): Promise<string>
+  requestPhoneKey(method: string, params: string): Promise<string>
+  phoneKeyAvailable(): boolean
+  requestBackupPasskey(method: string, params: string): Promise<string>
+  backupPasskeyPlaces(): BackupPlace[]
   passkeyDomain(): string | null
   rememberedAccounts(): string
   forgetRememberedAccount(credentialId: string): void
@@ -167,6 +174,27 @@ export interface EngineClient {
     method: M,
     params: EngineRequests[M]["params"],
   ): Promise<EngineReply<M>>
+  /**
+   * A second key's choice, made from the tap that confirms it: the page may have the phone make one
+   * phone key. Never rejects.
+   */
+  requestPhoneKey<M extends PhoneKeyMethod>(
+    method: M,
+    params: EngineRequests[M]["params"],
+  ): Promise<EngineReply<M>>
+  /** Whether this phone can make a phone key now: Face ID or a fingerprint is set up for the app. */
+  phoneKeyAvailable(): boolean
+  /**
+   * A backup passkey's choice, made from the tap that confirms it: the page may have the phone
+   * create one passkey where the person picked, while the sign-up passkey stays the one that
+   * signs. Never rejects.
+   */
+  requestBackupPasskey<M extends BackupPasskeyMethod>(
+    method: M,
+    params: EngineRequests[M]["params"],
+  ): Promise<EngineReply<M>>
+  /** Where this phone can create a backup passkey now: on a security key, or in a password manager. */
+  backupPasskeyPlaces(): BackupPlace[]
   /** The bundled page's passkey domain. */
   passkeyDomain: string | undefined
   /**
@@ -214,6 +242,39 @@ const SIGN_IN_FAILURES: Record<string, string> = {
   WalletEnginePageNotLoaded: "wallet.notReady",
   // iOS has not verified the passkey domain for the app, so no passkey sheet came up.
   WalletEnginePasskeyUnverified: "passkey.unverified",
+}
+
+/**
+ * A request's failure, by the native module's name for its error. A page that has not started or
+ * loaded could not take the request: the wallet is still starting. One that took it and went away
+ * may still run it. Every other error is the app's own, and keeps a code of its own.
+ */
+const REQUEST_FAILURES: Record<string, string> = {
+  WalletEngineNotStarted: "wallet.notReady",
+  WalletEnginePageNotLoaded: "wallet.notReady",
+  WalletEnginePageLost: "wallet.lost",
+  // iOS refused a sign-up's passkey before any sheet came up.
+  WalletEnginePasskeyUnverified: "passkey.unverified",
+  WalletEngineRefused: "native.refused",
+  WalletEngineReply: "native.reply",
+  WalletEnginePasskeyAnswer: "native.passkeyAnswer",
+  WalletEnginePasskeyUnavailable: "native.passkeyUnavailable",
+  WalletEngineNoWindow: "native.noWindow",
+  WalletEnginePageMissing: "native.pageMissing",
+}
+
+/**
+ * The native module's name for an error: Android's errors carry it as their code, and iOS's carry
+ * the code expo-modules derives from it, such as `ERR_WALLET_ENGINE_NO_WINDOW`.
+ */
+function nativeName(e: unknown): string {
+  const code = String((e as { code?: unknown } | null)?.code)
+  const [, words] = /^ERR_WALLET_ENGINE_([A-Z_]+)$/.exec(code) ?? []
+  if (!words) return code
+  return `WalletEngine${words
+    .split("_")
+    .map((word) => word.charAt(0) + word.slice(1).toLowerCase())
+    .join("")}`
 }
 
 /** The passkeys in a remembered account's `passkeys`, without anything that is not one. */
@@ -267,7 +328,24 @@ const revive = (_key: string, value: unknown) =>
     ? BigInt((value as { $bigint: string }).$bigint)
     : value
 
-export function createEngineClient(native: EngineNative): EngineClient {
+/** The requests of the multi-passkey flow, which a build without it never sends. */
+const MULTI_PASSKEY: ReadonlySet<EngineMethod> = new Set<EngineMethod>([
+  "signUpAction",
+  "accountProtection",
+  "keyAdd",
+  "keyAddCreate",
+  "keyAddSign",
+])
+
+/**
+ * `multiPasskey`: the build shows the multi-passkey flow, as `app.config.ts` sets it for its
+ * variant. Without it the client sends none of the flow's requests, and the phone can make neither
+ * a phone key nor a backup passkey.
+ */
+export function createEngineClient(
+  native: EngineNative,
+  { multiPasskey = false }: { multiPasskey?: boolean } = {},
+): EngineClient {
   let state: EngineState | undefined
   /** `state` with the account's Stores. Undefined while stale. */
   let view: WalletState | undefined
@@ -357,24 +435,22 @@ export function createEngineClient(native: EngineNative): EngineClient {
     settle(changed, (name) => values[name] ?? undefined)
   })
   const ask = async (
-    via: "request" | "requestSigned" | "requestCreating",
+    via:
+      | "request"
+      | "requestSigned"
+      | "requestCreating"
+      | "requestPhoneKey"
+      | "requestBackupPasskey",
     method: string,
     params: unknown,
   ) => {
+    if (!multiPasskey && MULTI_PASSKEY.has(method as EngineMethod))
+      return { ok: false, failure: { code: "invariant", detail: `this build has no ${method}` } }
     try {
       return JSON.parse(await native[via](method, JSON.stringify(params)))
     } catch (e) {
-      const code = (e as { code?: unknown } | null)?.code
-      // iOS refused a sign-up's passkey before any sheet came up. Otherwise the page could not take
-      // the request: it has not loaded. Or it took it, and the phone ended its process or a new
-      // page replaced it before it replied, so what it ran may still go on.
-      const failure =
-        code === "WalletEnginePasskeyUnverified"
-          ? "passkey.unverified"
-          : code === "WalletEnginePageLost"
-          ? "wallet.lost"
-          : "wallet.notReady"
-      return { ok: false, failure: { code: failure, detail: String(e) } }
+      const code = REQUEST_FAILURES[nativeName(e)] ?? "native.failed"
+      return { ok: false, failure: { code, detail: String(e) } }
     } finally {
       // A development build's recorded sign-in goes this way, and a sign-up remembers its account.
       if (method === "signIn" || method === "signUp") reread()
@@ -451,9 +527,18 @@ export function createEngineClient(native: EngineNative): EngineClient {
     request: (method, params) => ask("request", method, params),
     requestSigned: (method, params) => ask("requestSigned", method, params),
     requestCreating: (method, params) => ask("requestCreating", method, params),
+    requestPhoneKey: (method, params) => ask("requestPhoneKey", method, params),
+    phoneKeyAvailable: () => multiPasskey && native.phoneKeyAvailable(),
+    requestBackupPasskey: (method, params) => ask("requestBackupPasskey", method, params),
+    backupPasskeyPlaces: () => (multiPasskey ? native.backupPasskeyPlaces() : []),
     passkeyDomain: native.passkeyDomain() ?? undefined,
     store,
-    payment: followPayment(store("paymentRun"), store("operations")),
+    payment: followPayment(
+      store("paymentRun"),
+      store("operations"),
+      Date.now,
+      () => native.unlockMethod() ?? undefined,
+    ),
     reports: createReports((params) => ask("request", "sendReport", params)),
     async signInWithPasskey(credentialId) {
       try {
@@ -461,7 +546,7 @@ export function createEngineClient(native: EngineNative): EngineClient {
         const reply = await native.signInWithPasskey(credentialId ?? null)
         return reply === null ? undefined : JSON.parse(reply)
       } catch (e) {
-        const thrown = String((e as { code?: unknown } | null)?.code)
+        const thrown = nativeName(e)
         if (thrown === "WalletEnginePasskeyUnverified") {
           unverifiedSignIns.push(credentialId ? "pinned" : "chooser")
           countUnverified()
@@ -484,7 +569,7 @@ export function createEngineClient(native: EngineNative): EngineClient {
         if (opened.outcome !== "opened") return { outcome: opened.outcome }
         return { outcome: "opened", reply: JSON.parse(opened.reply) }
       } catch (e) {
-        const code = SIGN_IN_FAILURES[String((e as { code?: unknown } | null)?.code)]
+        const code = SIGN_IN_FAILURES[nativeName(e)]
         const failure = { code: code ?? "wallet.notReady", detail: String(e) }
         return { outcome: "opened", reply: { ok: false, failure } }
       } finally {
