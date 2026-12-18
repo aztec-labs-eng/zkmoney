@@ -10,3 +10,6 @@ already warns about. Group rows in a `SheetCard` labeled "On this account".
 the row has no mark. `action` puts a small violet button at the trailing edge, as "Add" on the
 passkey-ready list's backup row (Paper "Multi-passkey flows", 30-0). A `detail` with a line break
 shows on two lines.
+
+Its title and subtitle take the row text tokens for a 36px avatar, `--row-36-*` in `styles.css`: a
+14px title on an 18px line, a 2px gap and a 12px subtitle on a 16px line.

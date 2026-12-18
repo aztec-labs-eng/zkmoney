@@ -2,7 +2,7 @@
 // The landing's live Savings rate: the highest share price growth of the vaults the profile lists,
 // each read over L1 once per page.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { RATE_WINDOW_BLOCKS, yearlyRate } from "@obsidion/front-core"
+import { RATE_WINDOW_BLOCKS, yearlyRate } from "@obsidion/core/savingsRate"
 import { encodeAbiParameters, toFunctionSelector, toHex } from "viem"
 import { PORTAL } from "../../fixtures/sandboxProfile"
 import { testPageChain } from "../../support/pageChain"

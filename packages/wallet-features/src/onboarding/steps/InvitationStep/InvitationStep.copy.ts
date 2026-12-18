@@ -5,7 +5,6 @@ export default {
   domain: ".zk.money",
   continueWithPasskey: "Continue with passkey",
   createAccount: "Create account",
-  cancelSignIn: "Cancel sign-in",
   haveAccount: "Already have an account?",
   logIn: "Log in",
   title: "You're in",

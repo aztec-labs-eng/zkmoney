@@ -71,7 +71,7 @@ function feedAt(
       processing: new Map(),
       refunding: new Set(),
       rotations: [],
-      catchingUp: false,
+      syncing: false,
       now,
     } satisfies FeedSources,
     {

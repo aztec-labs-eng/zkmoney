@@ -16,7 +16,7 @@ export const RequestsAndPaylinks: Story = {
       <>
         <MenuList ariaLabel="Requests">
           <MenuListRow
-            icon="arrow-up-down-line"
+            icon="arrows-down-up"
             title="Requests"
             subtitle="Ask for funds and see what is owed."
             value={<CountBadge count={5} />}
