@@ -37,26 +37,38 @@
       {
         "id": "tsta",
         "portal": "0xECD9027001Fe2D7213dc975e702DbCeF5645e984",
+        "base": "0xa9604F4C0f27937D9e8D2534308F104b8f625afd",
+        "conversion": "Curve",
         "price": {
           "kind": "defillama",
           "coin": "ethereum:0x8aD3c73F833d3F9A523aB01476625F269aEB7Cf0"
-        }
+        },
+        "maxSlippageBps": 300,
+        "pool": "0x5BDF8F913023afE0B248582C247f90406dF3463a"
       },
       {
         "id": "tstb",
         "portal": "0x4Fab8606a7b35eDeb1f64bc1097585dC35ed2cF2",
+        "base": "0xa9604F4C0f27937D9e8D2534308F104b8f625afd",
+        "conversion": "Curve",
         "price": {
           "kind": "defillama",
           "coin": "ethereum:0x9d275685dc284C8eB1C79f6ABA7a63Dc75ec890a"
-        }
+        },
+        "maxSlippageBps": 300,
+        "pool": "0x5BDF8F913023afE0B248582C247f90406dF3463a"
       },
       {
         "id": "tstc",
         "portal": "0x7b086f7353DceB1aA386F41fA0A7efe8a6Ed8bc9",
+        "base": "0xa9604F4C0f27937D9e8D2534308F104b8f625afd",
+        "conversion": "Curve",
         "price": {
           "kind": "defillama",
           "coin": "ethereum:0xc845b2894dbddd03858fd2d643b4ef725fe0849d"
-        }
+        },
+        "maxSlippageBps": 300,
+        "pool": "0x5BDF8F913023afE0B248582C247f90406dF3463a"
       }
     ]
   },
