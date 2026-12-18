@@ -20,7 +20,9 @@ import {
   useAcrossTerms,
   type AcrossTermsState,
 } from "@obsidion/wallet-features/flows/useAcrossTerms"
+import { fmt } from "../../../src/lib/fmt"
 import { AcrossTerms } from "../../../src/ui/parts/AcrossTerms/AcrossTerms"
+import copy from "../../../src/ui/parts/AcrossTerms/AcrossTerms.copy"
 import { pageRoot } from "../../support/page"
 
 let host: HTMLDivElement
@@ -108,7 +110,7 @@ it("asks again, saying Across updated its terms, once its pages carry a later da
     await act(async () => {})
   }
   await reopen()
-  expect(notice()?.textContent).toBe("Across updated its terms on 5 Jan 2027.")
+  expect(notice()?.textContent).toBe(fmt(copy.updated, { date: "5 Jan 2027" }))
   expect(send().disabled).toBe(true)
   await acceptAndSend(() => saving)
 
