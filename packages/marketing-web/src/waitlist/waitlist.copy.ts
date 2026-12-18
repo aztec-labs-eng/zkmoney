@@ -67,8 +67,8 @@ export default {
       phones: { iphone: "iPhone", android: "Android" },
     },
     nowBody: "Start on the web today. Nothing to download.",
-    laterTitle: "When you’re in",
-    laterBody: "We email you once, with a link for the thing you picked.",
+    laterTitle: "Hold tight",
+    laterBody: "We will email you once the product is ready.",
   },
   app: {
     title: "The zk.money app for iPhone and Android: join the waitlist",
