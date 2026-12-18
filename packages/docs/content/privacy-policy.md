@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Last updated: 15 September 2026
+Last updated: 18 December 2026
 
 Obsidion Labs Limited (“Obsidion Labs,” “we” or “us,” or “our”) respects your privacy and is
 committed to protecting it through our compliance with this Privacy Policy.
@@ -67,6 +67,11 @@ Services:
   not have access to your private keys or seed phrase and cannot initiate transactions on your
   behalf. We send that address, and any Ethereum address you withdraw to, to our screening provider,
   Predicate, to check it against a sanctions policy.
+- **Cross-chain Transfers.** Transfers between Ethereum and other networks are carried out by
+  Across Protocol, a third-party bridge run independently by Risk Labs. To quote and send one, the
+  wallet sends Across the networks, addresses and amounts of your transfer. Across collects and uses
+  data under its own [Privacy Policy](https://across.to/privacy-policy), including your IP address,
+  device and browser details, and the networks, addresses and amounts of your transfer.
 - **Technical and Device Information.** We and our Third-Party Services may automatically collect
   technical information when you access the Site, such as IP address (which may be truncated or
   anonymized where configured), browser type, operating system, device type, language preferences,
