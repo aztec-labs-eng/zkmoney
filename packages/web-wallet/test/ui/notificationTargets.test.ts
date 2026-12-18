@@ -6,7 +6,6 @@ vi.mock("@obsidion/web-ds", () => ({
   ActivityListRow: () => null,
   GradientInitialAvatar: () => null,
   Icon: () => null,
-  avatarColors: () => ["#000", "#fff"],
 }))
 
 /** Whether the open registration is one a payment link funds. */

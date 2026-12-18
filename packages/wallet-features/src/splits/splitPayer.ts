@@ -7,3 +7,8 @@ import { payeeName } from "../contactName"
 export function taggedPayerName(tag: string, contacts: readonly ContactRow[]): string {
   return payeeName(contacts, tag)
 }
+
+/** Whether a split payer's tag is a saved zk.money contact. */
+export function isSavedPayerTag(tag: string, contacts: readonly ContactRow[]): boolean {
+  return contacts.some((c) => c.addressKind === "aztec-l2" && c.tag.toLowerCase() === tag)
+}
