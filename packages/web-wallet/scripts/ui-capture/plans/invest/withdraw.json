@@ -74,24 +74,7 @@
     {
       "action": "screenshot",
       "file": "amount-eth.png",
-      "state": "The amount step with ETH as From: Fast and Standard with the tip in ETH, the fee in ETH and To locked to ETH on Ethereum"
-    },
-    {
-      "action": "click",
-      "testId": "withdraw-speed-fast"
-    },
-    {
-      "action": "waitFor",
-      "selector": "[data-testid=\"withdraw-amount-continue\"]:enabled"
-    },
-    {
-      "action": "wait",
-      "ms": 400
-    },
-    {
-      "action": "screenshot",
-      "file": "amount-eth-fast.png",
-      "state": "The ETH amount step with Fast picked: the tip comes out of what arrives"
+      "state": "The amount step with ETH as From: Fast coming soon and Standard picked, the fee in ETH and To locked to ETH on Ethereum"
     },
     {
       "action": "click",
@@ -108,7 +91,7 @@
     {
       "action": "screenshot",
       "file": "review-eth.png",
-      "state": "The review of a Fast ETH withdrawal from Investments"
+      "state": "The review of an ETH withdrawal from Investments"
     },
     {
       "action": "goto",
@@ -156,25 +139,8 @@
     },
     {
       "action": "screenshot",
-      "file": "sheet-speed.png",
-      "state": "The Ether page's withdraw sheet with its Speed row, on Standard"
-    },
-    {
-      "action": "click",
-      "selector": "[role=\"dialog\"] button[aria-haspopup=\"listbox\"]"
-    },
-    {
-      "action": "wait",
-      "ms": 300
-    },
-    {
-      "action": "screenshot",
-      "file": "sheet-speed-open.png",
-      "state": "The sheet's Speed choice open: Standard, and Fast with its tip in ETH"
-    },
-    {
-      "action": "click",
-      "selector": "[role=\"option\"]:has-text(\"Fast\")"
+      "file": "sheet-form.png",
+      "state": "The Ether page's withdraw sheet, with no Speed row"
     },
     {
       "action": "waitFor",
@@ -194,8 +160,8 @@
     },
     {
       "action": "screenshot",
-      "file": "sheet-review-fast.png",
-      "state": "The sheet's review of a Fast ETH withdrawal"
+      "file": "sheet-review.png",
+      "state": "The sheet's review of an ETH withdrawal"
     }
   ]
 }

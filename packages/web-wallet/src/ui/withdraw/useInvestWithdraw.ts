@@ -7,18 +7,10 @@ import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import {
   investFigures,
   investWithdrawMax,
-  selectInvestFasterCovers,
-  selectInvestReviewRequoted,
   selectInvestWithdrawLines,
   selectInvestWithdrawProblem,
   selectInvestWithdrawRequest,
 } from "@obsidion/wallet-features/flows/withdraw/investWithdraw"
-import {
-  useSpeedChoice,
-  useSpeedOutcome,
-  type SpeedChoice,
-  type SpeedOutcome,
-} from "@obsidion/wallet-features/flows/withdraw/useSpeedChoice"
 import { openInvestWithdrawFlow } from "@obsidion/wallet-features/flows/withdraw/investWithdrawFlow"
 import {
   useCurrentOperation,
@@ -34,7 +26,6 @@ import { amountError } from "../parts/format"
 import { useProvingOutcome } from "../parts/hooks"
 import { useScreenedAddress } from "../parts/screening"
 import { useScreenFlow } from "../parts/useScreenFlow"
-import { FASTER_BLOCKED_COPY } from "./speedChoice"
 
 const QUOTE_DEBOUNCE_MS = 400
 const SCREEN_DEBOUNCE_MS = 300
@@ -44,9 +35,9 @@ const SCREEN_WAIT_MS = 5_000
 export type InvestWithdrawal = ReturnType<typeof useInvestWithdraw>
 
 /**
- * An investing asset's withdrawal through its exit, for every view that sends one: the amount and Max over
- * `line`'s units, the address's screening, the quote and its problems, and the Ether page's
- * withdrawal flow. `line` unset, nothing is priced or sent. A new asset, or none, starts an empty
+ * An investing asset's withdrawal through its exit, for every view that sends one: the amount
+ * and Max over `line`'s units, the address's screening, the quote and its problems, and the Ether
+ * page's withdrawal flow. `line` unset, nothing is priced or sent. A new asset, or none, starts an empty
  * form. `onClose` runs once a burn went out.
  */
 export function useInvestWithdraw({
@@ -70,8 +61,6 @@ export function useInvestWithdraw({
 
   const [amount, setAmount] = useState("")
   const [maxed, setMaxed] = useState(false)
-  // The speed the review was opened on: no later quote moves its tip.
-  const [reviewed, setReviewed] = useState<{ choice: SpeedChoice; outcome: SpeedOutcome }>()
   const left = useRef(false)
 
   const typed = address.trim()
@@ -88,20 +77,12 @@ export function useInvestWithdraw({
   const typedError = asset ? amountError(amount, decimals) : undefined
   const atomic = asset && amount && !typedError ? parseUnits(amount, decimals) : undefined
   const cleared = screened.cleared ? recipient : null
-  // Faster on the asset's own bridge; it opens on Standard whatever the tip.
-  const choice = useSpeedChoice(session, {
-    active: !!line,
-    initialSpeed: "standard",
-    offers: asset && session.investFasterOffer(asset.id),
-  })
   const [formFor, setFormFor] = useState(asset?.id)
   if (formFor !== asset?.id) {
     setFormFor(asset?.id)
     setAmount("")
     setMaxed(false)
-    choice.setSpeed("standard")
   }
-  const proverTip = reviewed ? reviewed.outcome.proverTip : choice.pricedTip
   const request = useMemo(
     () =>
       asset &&
@@ -111,17 +92,14 @@ export function useInvestWithdraw({
         units,
         cap: asset.txAmountCap,
         recipient: cleared,
-        proverTip,
       }),
-    [asset, atomic, units, cleared, proverTip],
+    [asset, atomic, units, cleared],
   )
   const quote = useLookup(request, session.investWithdrawQuote, { delayMs: QUOTE_DEBOUNCE_MS })
   const quoted = quote.status === "answered" ? quote.value : undefined
   const problem = asset
     ? selectInvestWithdrawProblem({ amount: atomic, units, cap: asset.txAmountCap }, quote, tipsOf)
     : undefined
-  const covers = selectInvestFasterCovers(atomic, quote, tipsOf, choice.offer?.proverTip)
-  const outcome = useSpeedOutcome(choice, covers, FASTER_BLOCKED_COPY)
 
   const proving = useProvingOutcome("withdraw")
   const flow = useScreenFlow(
@@ -138,11 +116,6 @@ export function useInvestWithdraw({
     (latest) => openInvestWithdrawFlow(session, latest),
   )
   const { phase, requoted } = useStore(flow.state)
-  const reviewing = phase !== "form"
-  if (reviewing && !reviewed) setReviewed({ choice, outcome })
-  if (!reviewing && reviewed) setReviewed(undefined)
-  const speed = reviewed ?? { choice, outcome }
-  const frozenCovers = reviewed && selectInvestFasterCovers(atomic, quote, tipsOf, proverTip)
   const busy = useUserFlowActive(session)
   const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const unsponsored = useSponsoredActionBlock(!!line && phase === "review")
@@ -195,7 +168,7 @@ export function useInvestWithdraw({
     quoted,
     flow,
     phase,
-    requoted: selectInvestReviewRequoted(requoted, reviewed ? proverTip : 0n, frozenCovers),
+    requoted,
     busy,
     busyLabel,
     unsponsored,
@@ -205,7 +178,5 @@ export function useInvestWithdraw({
     problemLine: lines.problemLine,
     fee: lines.fee,
     receives: lines.receives,
-    /** The Standard/Faster choice and its outcome, as the review froze them, and the tip's figure. */
-    speed: { ...speed, tipFigure: figure },
   }
 }

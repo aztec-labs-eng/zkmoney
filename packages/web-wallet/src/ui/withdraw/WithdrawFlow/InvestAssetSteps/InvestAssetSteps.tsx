@@ -17,10 +17,22 @@ import type { TransferAsset } from "../../../parts/TransferWidget/TransferWidget
 import { Warning } from "../../../parts/Warning"
 import { receiveAssetIcon } from "../../withdrawAssetIcons/withdrawAssetIcons"
 import { SpeedCards } from "../SpeedCards/SpeedCards"
-import { DepositFact } from "../../../parts/DepositFact"
-import { etaLabel } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
-import { selectSpeedShown } from "@obsidion/wallet-features/withdraw/speedChoice"
 import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
+import type {
+  SpeedChoice,
+  SpeedOutcome,
+} from "@obsidion/wallet-features/flows/withdraw/useSpeedChoice"
+
+/** An investing asset's withdrawal offers Standard alone: no Faster offer, no tip. */
+const STANDARD: SpeedChoice = {
+  loading: false,
+  speed: "standard",
+  setSpeed: () => {},
+  settled: false,
+  held: false,
+  pricedTip: 0n,
+}
+const UNTIPPED: SpeedOutcome = { proverTip: 0n }
 
 /**
  * The withdraw flow's steps for an investing asset as From: its amount, with To fixed to its exit's
@@ -67,12 +79,6 @@ export function InvestAssetSteps({
   }
 
   if (phase === "review") {
-    const { fast, etaSeconds: eta } = selectSpeedShown(w.speed.choice, w.speed.outcome.proverTip)
-    const speedName = fast ? copy.review.fast : copy.review.standard
-    const speedLine =
-      eta === undefined
-        ? speedName
-        : fmt(copy.review.speed, { speed: speedName, eta: etaLabel(eta) })
     return (
       <FlowCard label={copy.title} onBack={w.busy ? undefined : w.flow.back} onClose={onClose}>
         <div className="ww-deposit-sheet__head ww-deposit-sheet__head--tight">
@@ -99,11 +105,6 @@ export function InvestAssetSteps({
           feeLabel={w.fee.label}
           fee={w.fee.value}
           total={w.priced(quoted?.amount)}
-          speed={
-            <DepositFact label={copy.review.speedLabel}>
-              <b>{speedLine}</b>
-            </DepositFact>
-          }
           network={{ hops: [brandCopy.name, network.name] }}
           note={w.fee.note ? `${w.fee.note} ${arrival}` : arrival}
         />
@@ -168,7 +169,7 @@ export function InvestAssetSteps({
                 {sheetCopy.address.retry}
               </TextLink>
             )}
-            <SpeedCards {...w.speed} />
+            <SpeedCards choice={STANDARD} outcome={UNTIPPED} unavailable={copy.source.fastSoon} />
             <p className="ww-sheet__note" data-testid="withdraw-invest-locked">
               {fmt(copy.source.locked, { symbol, coin })}
             </p>

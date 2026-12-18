@@ -1,26 +1,16 @@
 import type { InvestLineFigures, SpotAsset } from "@obsidion/front-core/headless"
-import { EXECUTOR_UNWRAP_BRIDGE, ethUsdFeedOf } from "@obsidion/sdk"
-import type { Address } from "viem"
+import { EXECUTOR_UNWRAP_BRIDGE } from "@obsidion/sdk"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 
-/**
- * How an investing asset leaves the wallet: the coin it lands as on Ethereum, whether its release
- * unwraps it to that native coin, and the feed the prover's oracle values a tip in it by.
- */
+/** How an investing asset leaves the wallet: the coin it lands as on Ethereum. */
 export interface InvestExit {
   coin: WithdrawalReceiveAsset
-  unwraps: boolean
-  tipFeed: (chainId: bigint) => Address
 }
 
 /** Each bridge an investing asset can leave through, by its tuple's bridge key. */
 const EXITS: Readonly<Record<string, InvestExit>> = {
   // The executor's unwrap adapter takes wrapped ether alone and pays ETH.
-  [EXECUTOR_UNWRAP_BRIDGE]: {
-    coin: "ETH",
-    unwraps: true,
-    tipFeed: (chainId) => ethUsdFeedOf({ chainId }),
-  },
+  [EXECUTOR_UNWRAP_BRIDGE]: { coin: "ETH" },
 }
 
 /** How `asset` leaves, by the bridge its tuple names; undefined where no withdrawal takes it. */

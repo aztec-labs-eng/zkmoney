@@ -131,6 +131,8 @@ export default {
     invest: "Investments",
     /** Under an investing asset's amount: where it lands, the one place it can. */
     locked: "{symbol} from Investments withdraws as {coin} on Ethereum.",
+    /** Fast on an investing asset's amount step, which offers Standard alone. */
+    fastSoon: "Coming soon",
     /** Under an investing asset's review: when its coin lands. */
     arrival:
       "{coin} arrives in one Ethereum transaction, once the network confirms your withdrawal.",

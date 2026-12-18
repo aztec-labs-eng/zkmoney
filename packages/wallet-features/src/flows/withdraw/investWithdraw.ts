@@ -16,23 +16,20 @@ export interface InvestWithdrawQuote {
   relayerFloor: bigint
   /** The protocol fee the release pays the deployment's fee jar, taken out of the burn. */
   protocolFee: bigint
-  /** The Faster tip the burn pays its checkpoint's first prover, taken out of the burn. */
-  proverTip: bigint
   /** What the recipient gets. */
   receives: bigint
 }
 
-/** Everything a withdrawal costs: the network fee, the protocol fee and the Faster tip. */
+/** Everything a withdrawal costs: the network fee and the protocol fee. */
 export const investWithdrawFee = (
-  quote: Pick<InvestWithdrawQuote, "networkFee" | "protocolFee" | "proverTip">,
-): bigint => quote.networkFee + quote.protocolFee + quote.proverTip
+  quote: Pick<InvestWithdrawQuote, "networkFee" | "protocolFee">,
+): bigint => quote.networkFee + quote.protocolFee
 
-/** A withdrawal the sheet prices: the asset, what it burns, who is paid, and the Faster tip. */
+/** A withdrawal the sheet prices: the asset, what it burns, and who is paid. */
 export interface InvestWithdrawRequest {
   asset: string
   amount: bigint
   recipient: string
-  proverTip: bigint
 }
 
 /** The most one withdrawal takes: the units held, up to the asset's limit per withdrawal. */
@@ -41,8 +38,7 @@ export const investWithdrawMax = (units: bigint | undefined, cap: bigint): bigin
 
 /**
  * The withdrawal to price: `amount` of `asset` when it is more than nothing, within the units held
- * and the limit per withdrawal, to a recipient that screening cleared, with the chosen tip.
- * Undefined until all hold.
+ * and the limit per withdrawal, to a recipient that screening cleared. Undefined until all hold.
  */
 export function selectInvestWithdrawRequest(input: {
   asset: string
@@ -51,32 +47,11 @@ export function selectInvestWithdrawRequest(input: {
   cap: bigint
   /** Null until the address is valid and screening cleared it. */
   recipient: string | null
-  proverTip: bigint
 }): InvestWithdrawRequest | undefined {
-  const { asset, amount, units, cap, recipient, proverTip } = input
+  const { asset, amount, units, cap, recipient } = input
   if (!recipient || amount === undefined || amount <= 0n) return undefined
   if (amount > (units ?? 0n) || amount > cap) return undefined
-  return { asset, amount, recipient, proverTip }
-}
-
-/**
- * Whether `amount` pays Faster's `tip` on top of the network fee and the protocol fee: the quote's
- * fees once one answers, or the fees a quote that left nothing named. Unknown until either is read.
- */
-export function selectInvestFasterCovers(
-  amount: bigint | undefined,
-  quote: Lookup<InvestWithdrawQuote>,
-  tipsOf: (error: unknown) => bigint | undefined,
-  tip: bigint | undefined,
-): boolean | undefined {
-  if (amount === undefined || tip === undefined) return undefined
-  const fees =
-    quote.status === "answered"
-      ? quote.value.networkFee + quote.value.protocolFee
-      : quote.status === "failed"
-      ? tipsOf(quote.error)
-      : undefined
-  return fees === undefined ? undefined : amount > fees + tip
+  return { asset, amount, recipient }
 }
 
 /** Why a withdrawal cannot go as typed. `fee`: the fees left nothing of the amount. */
@@ -184,16 +159,6 @@ export function selectInvestWithdrawLines(input: {
   const receives = { label: copy.receives, value: priced(quoted?.receives) }
   return { screenFailed, addressLine, problemLine, fee, receives }
 }
-
-/**
- * Whether the review says the fees went up: the burn stopped on a moved quote, or the Faster tip
- * frozen at the review no longer fits the amount on a fresh quote.
- */
-export const selectInvestReviewRequoted = (
-  requoted: boolean | undefined,
-  frozenTip: bigint,
-  covers: boolean | undefined,
-): boolean => !!requoted || (frozenTip > 0n && covers === false)
 
 /** The sheet's step: the form, the review of a quoted withdrawal, or the burn being sent. */
 export interface InvestWithdrawState {

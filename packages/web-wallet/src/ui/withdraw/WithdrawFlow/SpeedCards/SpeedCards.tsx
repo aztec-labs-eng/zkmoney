@@ -29,12 +29,12 @@ interface Card {
 export function SpeedCards({
   choice,
   outcome,
-  tipFigure = (tip) => usdFigure(formatUnits(tip, DEFAULT_DECIMALS)),
+  unavailable = copy.unavailable,
 }: {
   choice: SpeedChoice
   outcome: SpeedOutcome
-  /** The tip as the card shows it: dollars of DAI unless the burn pays it in another token. */
-  tipFigure?: (tip: bigint) => string
+  /** What Fast says while no offer stands. */
+  unavailable?: string
 }) {
   const { offer, loading, settled } = choice
   const standard = (seconds: number) => [etaLabel(seconds), copy.onceConfirmed]
@@ -53,7 +53,7 @@ export function SpeedCards({
     ]
   } else if (!offer) {
     cards = [
-      { id: "faster", title: copy.fast, lines: [copy.unavailable], disabled: true },
+      { id: "faster", title: copy.fast, lines: [unavailable], disabled: true },
       { id: "standard", title: copy.standard, lines: standardLines ?? [] },
     ]
     selected = "standard"
@@ -64,7 +64,12 @@ export function SpeedCards({
         title: copy.fast,
         lines: settled
           ? [etaLabel(offer.tippedEtaSeconds)]
-          : [etaLabel(offer.tippedEtaSeconds), fmt(copy.tip, { tip: tipFigure(offer.proverTip) })],
+          : [
+              etaLabel(offer.tippedEtaSeconds),
+              fmt(copy.tip, {
+                tip: usdFigure(formatUnits(offer.proverTip, DEFAULT_DECIMALS)),
+              }),
+            ],
         note: outcome.blocked,
         disabled: settled || !!outcome.blocked,
       },

@@ -84,13 +84,13 @@ export function investWithdrawQuotes(
   page: { chain: InvestChain; config: { l1ChainId: number } },
 ): InvestWithdrawQuotes {
   return query<[InvestWithdrawRequest], InvestWithdrawQuote>("investWithdrawQuote", {
-    load: async ({ asset, amount, recipient, proverTip }, signal) => {
+    load: async ({ asset, amount, recipient }, signal) => {
       const { deployment, fee } = await unwrapRail(page.chain, asset, signal)
       const { tip, amountOut } = await quoteExecutorUnwrap(
         page.chain.l1Client(),
         { chainId: BigInt(page.config.l1ChainId) },
         deployment,
-        { amount, proverTip, fee, recipient: recipient as Address },
+        { amount, proverTip: 0n, fee, recipient: recipient as Address },
       )
       if (amountOut === undefined) throw tipsExceedAmount(amount, tip.relayerTip + fee)
       return {
@@ -98,7 +98,6 @@ export function investWithdrawQuotes(
         networkFee: tip.relayerTip,
         relayerFloor: tip.minPayout,
         protocolFee: fee,
-        proverTip,
         receives: amountOut,
       }
     },
@@ -159,7 +158,7 @@ export function submitInvestWithdrawal(
       const { operation } = buildExecutorUnwrap(deployment, {
         from: account.getAddress(),
         amount,
-        proverTip: quote.proverTip,
+        proverTip: 0n,
         relayerTip: quote.networkFee,
         fee: quote.protocolFee,
         recipient,
@@ -179,7 +178,6 @@ export function submitInvestWithdrawal(
           rawAmount: amount.toString(),
           relayerTip: quote.networkFee.toString(),
           ...(quote.protocolFee > 0n ? { withdrawalFee: quote.protocolFee.toString() } : {}),
-          ...(quote.proverTip > 0n ? { proverTip: quote.proverTip.toString() } : {}),
           tokenSymbol: unit.symbol,
           tokenDecimals: asset.decimals,
           phase: "submitting",
@@ -200,7 +198,6 @@ export function submitInvestWithdrawal(
               operationId,
               userAccount: account,
               useRawAmount: true,
-              proverTip: quote.proverTip,
               withdrawal: {
                 ...withdrawalOptions(chain.l1Client(), asset.held.tuple),
                 multiStep: { operation, executor: deployment.executor },

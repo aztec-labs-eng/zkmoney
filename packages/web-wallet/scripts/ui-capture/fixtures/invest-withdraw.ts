@@ -8,6 +8,6 @@ export const investWithdrawQuotes: typeof actual.investWithdrawQuotes = (query, 
   investFixture()
     ? query<[InvestWithdrawRequest], ReturnType<typeof investWithdrawQuote>>(
         "investWithdrawQuote",
-        { load: async ({ amount, proverTip }) => investWithdrawQuote(amount, proverTip), stale: 0 },
+        { load: async ({ amount }) => investWithdrawQuote(amount), stale: 0 },
       )
     : actual.investWithdrawQuotes(query, page)

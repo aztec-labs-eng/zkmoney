@@ -1,14 +1,10 @@
-/**
- * The rules of the Standard/Faster choice: the speed it opens on, a refused Faster, the tip and
- * what a review shows.
- */
+/** The rules of the Standard/Faster choice: the speed it opens on, a refused Faster and the tip. */
 import { describe, expect, it } from "vitest"
 import type { FasterWithdrawal } from "@obsidion/front-core/headless"
 import {
   FASTER_DEFAULT_MAX_TIP,
   opensOnFaster,
   selectFasterBlocked,
-  selectSpeedShown,
   selectSpeedTip,
 } from "../../src/withdraw/speedChoice"
 
@@ -56,35 +52,5 @@ describe("selectSpeedTip", () => {
     ["when Faster is refused", ["faster", offer(5n), false, true]],
   ])("burns none %s", (_, args) => {
     expect(selectSpeedTip(...args)).toBe(0n)
-  })
-})
-
-describe("selectSpeedShown", () => {
-  const timed = { ...offer(5n), standardEtaSeconds: 2_700, tippedEtaSeconds: 600 }
-  const eta = { standardSeconds: 3_000 } as Parameters<typeof selectSpeedShown>[0]["eta"]
-
-  it.each<[string, Parameters<typeof selectSpeedShown>, boolean, number | undefined]>([
-    [
-      "a tipped burn as fast, at the offer's tipped ETA",
-      [{ offer: timed, settled: false, eta }, 5n],
-      true,
-      600,
-    ],
-    ["a settled offer as fast, with no tip", [{ offer: timed, settled: true, eta }, 0n], true, 600],
-    [
-      "Standard at the offer's own standard ETA",
-      [{ offer: timed, settled: false, eta }, 0n],
-      false,
-      2_700,
-    ],
-    [
-      "Standard with no offer at the quote's standard ETA",
-      [{ settled: false, eta }, 0n],
-      false,
-      3_000,
-    ],
-    ["no ETA before any quote", [{ settled: false }, 0n], false, undefined],
-  ])("shows %s", (_, args, fast, etaSeconds) => {
-    expect(selectSpeedShown(...args)).toEqual({ fast, etaSeconds })
   })
 })

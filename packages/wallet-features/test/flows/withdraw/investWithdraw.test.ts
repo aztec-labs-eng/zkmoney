@@ -7,11 +7,8 @@ import copy from "../../../src/withdraw/investWithdraw.copy"
 import quoteCopy from "../../../src/withdraw/withdrawQuote.copy"
 import {
   investFigures,
-  investWithdrawFee,
   investWithdrawMax,
   investWithdrawTransition,
-  selectInvestFasterCovers,
-  selectInvestReviewRequoted,
   selectInvestWithdrawLines,
   selectInvestWithdrawProblem,
   selectInvestWithdrawRequest,
@@ -26,7 +23,6 @@ const QUOTE: InvestWithdrawQuote = {
   networkFee: 30n,
   relayerFloor: 27n,
   protocolFee: 70n,
-  proverTip: 0n,
   receives: E18 - 100n,
 }
 
@@ -40,20 +36,13 @@ describe("investWithdrawMax", () => {
   })
 })
 
-describe("investWithdrawFee", () => {
-  it("counts the network fee, the protocol fee and the Faster tip", () => {
-    expect(investWithdrawFee({ networkFee: 30n, protocolFee: 70n, proverTip: 5n })).toBe(105n)
-  })
-})
-
 describe("selectInvestWithdrawRequest", () => {
   const TO = "0x7777777777777777777777777777777777777777"
   const request = (
     amount: bigint | undefined,
     units: bigint | undefined,
     recipient: string | null,
-  ) =>
-    selectInvestWithdrawRequest({ asset: "eth", amount, units, cap: CAP, recipient, proverTip: 5n })
+  ) => selectInvestWithdrawRequest({ asset: "eth", amount, units, cap: CAP, recipient })
 
   it.each([
     ["an amount within the balance and the limit", request(E18, 2n * E18, TO), E18],
@@ -66,45 +55,7 @@ describe("selectInvestWithdrawRequest", () => {
     ["more than one withdrawal takes", request(CAP + 1n, 5n * E18, TO), undefined],
     ["an address screening has not cleared", request(E18, 2n * E18, null), undefined],
   ])("prices %s", (_name, read, amount) => {
-    expect(read).toEqual(
-      amount === undefined ? undefined : { asset: "eth", amount, recipient: TO, proverTip: 5n },
-    )
-  })
-})
-
-describe("selectInvestFasterCovers", () => {
-  const answered: Lookup<InvestWithdrawQuote> = { status: "answered", value: QUOTE }
-  const left = (fees: bigint): Lookup<InvestWithdrawQuote> => ({
-    status: "failed",
-    error: fees,
-  })
-  const feesOf = (error: unknown) => (typeof error === "bigint" ? error : undefined)
-  // QUOTE's network fee and protocol fee come to 100.
-  it.each<
-    [
-      string,
-      bigint | undefined,
-      Lookup<InvestWithdrawQuote>,
-      bigint | undefined,
-      boolean | undefined,
-    ]
-  >([
-    ["an amount over the fees and the tip", 151n, answered, 50n, true],
-    ["an amount the fees and the tip use up", 150n, answered, 50n, false],
-    ["the fees a refused quote named, and the tip", 150n, left(90n), 50n, true],
-    ["a refused quote's fees that leave no room for the tip", 140n, left(90n), 50n, false],
-    [
-      "a refusal that names no fees",
-      150n,
-      { status: "failed", error: new Error("x") },
-      50n,
-      undefined,
-    ],
-    ["a quote on its way", 150n, { status: "waiting", late: false }, 50n, undefined],
-    ["no amount typed", undefined, answered, 50n, undefined],
-    ["no offer", 150n, answered, undefined, undefined],
-  ])("reads %s", (_name, amount, quote, tip, covers) => {
-    expect(selectInvestFasterCovers(amount, quote, feesOf, tip)).toBe(covers)
+    expect(read).toEqual(amount === undefined ? undefined : { asset: "eth", amount, recipient: TO })
   })
 })
 
@@ -233,10 +184,10 @@ describe("selectInvestWithdrawLines", () => {
   })
 
   it("prices every fee and what arrives, noting the protocol fee", () => {
-    const read = lines({ quoted: { ...QUOTE, proverTip: 5n } })
+    const read = lines({ quoted: QUOTE })
     expect(read.fee).toEqual({
       label: copy.fee,
-      value: figures.priced(105n),
+      value: figures.priced(100n),
       note: fmt(quoteCopy.protocolFee, { fee: figures.priced(70n) }),
     })
     expect(read.receives).toEqual({ label: copy.receives, value: figures.priced(QUOTE.receives) })
@@ -246,18 +197,6 @@ describe("selectInvestWithdrawLines", () => {
     const read = lines()
     expect(read.fee).toEqual({ label: copy.fee, value: figures.priced(undefined) })
     expect(read.receives.value).toBe(figures.priced(undefined))
-  })
-})
-
-describe("selectInvestReviewRequoted", () => {
-  it.each<[string, boolean | undefined, bigint, boolean | undefined, boolean]>([
-    ["a burn stopped on a moved quote", true, 0n, undefined, true],
-    ["a frozen tip the fresh fees no longer leave room for", undefined, 5n, false, true],
-    ["a frozen tip that still fits", undefined, 5n, true, false],
-    ["a frozen tip while the fresh quote is out", undefined, 5n, undefined, false],
-    ["no tip, whatever the fees", undefined, 0n, false, false],
-  ])("says the fees went up for %s: %s", (_name, requoted, tip, covers, said) => {
-    expect(selectInvestReviewRequoted(requoted, tip, covers)).toBe(said)
   })
 })
 

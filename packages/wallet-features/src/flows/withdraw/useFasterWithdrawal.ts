@@ -14,8 +14,7 @@ import { useStore } from "@obsidion/front-core/react"
 type OfferPage = Pick<Page, "now" | "seconds"> & { loaders: { fasterOffer?: unknown } }
 
 /**
- * The faster option of `offers`, the session's own by default, while `active` and the wallet's node
- * is up; none while loading or at a zero tip.
+ * The faster option while `active` and the wallet's node is up; none while loading or at a zero tip.
  * It loads until a quote answers or gives up, or until `answerWithinMs` after the view opened.
  */
 export function useFasterWithdrawal(
@@ -27,13 +26,10 @@ export function useFasterWithdrawal(
   {
     active,
     answerWithinMs,
-    offers,
   }: {
     active: boolean
     /** A shorter wait of the view's own for its first quote. */
     answerWithinMs?: number
-    /** Another bridge's offer, such as wrapped ether's, in place of the session's own. */
-    offers?: FasterOffer
   },
 ): FasterWithdrawalState {
   const built = useStore(wallet, serviceStatus) === "ready"
@@ -41,7 +37,7 @@ export function useFasterWithdrawal(
   const on = active && (!!page.loaders.fasterOffer || built)
   const [openedAt, setOpenedAt] = useState<number>()
   if (on !== (openedAt !== undefined)) setOpenedAt(on ? page.now() : undefined)
-  const state = useStore(on ? offers ?? fasterOffer : UNREAD)
+  const state = useStore(on ? fasterOffer : UNREAD)
   const now = useStore(page.seconds)
   if (!on || openedAt === undefined) return { current: false, loading: false }
   return shownOffer(

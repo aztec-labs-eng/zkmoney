@@ -383,7 +383,7 @@ export function WithdrawFlow({
   const locked = withdrawSourceDestination(source, l1ChainId)
   const investShown = !!locked && step === "amount"
   // Read only while the investing asset's steps show; another asset, or none, starts an empty form.
-  const ethWithdrawal = useInvestWithdraw({
+  const investWithdrawal = useInvestWithdraw({
     line: investShown ? investLine : undefined,
     address: investShown ? recipient ?? "" : "",
     onClose,
@@ -557,8 +557,8 @@ export function WithdrawFlow({
   const walletPill = walletId && <WalletPill wallet={walletId.name} address={walletId.address} />
 
   const { showPicker, key, dir } = useFlowSteps({
-    key: investShown ? `invest-${ethWithdrawal.phase}` : step,
-    depth: s.history.length + (investShown ? INVEST_DEPTH[ethWithdrawal.phase] : 0),
+    key: investShown ? `invest-${investWithdrawal.phase}` : step,
+    depth: s.history.length + (investShown ? INVEST_DEPTH[investWithdrawal.phase] : 0),
     picking: picking || walletPicking,
   })
   const back = () => {
@@ -1101,7 +1101,7 @@ export function WithdrawFlow({
     return (
       <InvestAssetSteps
         coin={destination.coin}
-        withdrawal={ethWithdrawal}
+        withdrawal={investWithdrawal}
         from={fromAsset()}
         to={{ who, name: name ?? short4, address: recipient ?? "" }}
         pill={walletId}

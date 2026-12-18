@@ -407,8 +407,6 @@ export interface PageLoaders {
   }
   /** One quote of the faster withdrawal's reads. */
   fasterOffer: (signal: AbortSignal) => Promise<FasterWithdrawalQuote>
-  /** One quote of the faster withdrawal's reads on wrapped ether's bridge, its tip in wei. */
-  investFasterOffer: (signal: AbortSignal) => Promise<FasterWithdrawalQuote>
   /** The rollup's slot grid, which the deposit arrival time follows. */
   slotGrid: () => Promise<ArrivalGrid>
   /** ETH's price in USD, at the feed's decimals. */

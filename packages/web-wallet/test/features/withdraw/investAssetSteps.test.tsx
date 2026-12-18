@@ -1,11 +1,13 @@
 /**
- * The withdraw flow's amount step for an investing asset: what it offers when the Ethereum address check fails. The
- * withdrawal it shows is a fake with only the fields the step reads.
+ * The withdraw flow's amount step for an investing asset: its speed, and what it offers when the
+ * Ethereum address check fails. The withdrawal it shows is a fake with only the fields the step
+ * reads.
  */
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import sheetCopy from "@obsidion/wallet-features/withdraw/investWithdraw.copy"
+import copy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
 import { InvestAssetSteps } from "../../../src/ui/withdraw/WithdrawFlow/InvestAssetSteps/InvestAssetSteps"
 import type { InvestWithdrawal } from "../../../src/ui/withdraw/useInvestWithdraw"
 import { closeTestSession, pageRoot } from "../../support/page"
@@ -33,18 +35,6 @@ const withdrawal = (screenFailed: boolean, rescreen: () => void) =>
     screened: { rescreen },
     flow: { review: () => {} },
     leave: () => {},
-    speed: {
-      choice: {
-        loading: true,
-        speed: "standard",
-        setSpeed: () => {},
-        settled: false,
-        held: false,
-        pricedTip: 0n,
-      },
-      outcome: { proverTip: 0n },
-      tipFigure: () => "",
-    },
   } as unknown as InvestWithdrawal)
 
 describe("InvestAssetSteps", () => {
@@ -91,5 +81,15 @@ describe("InvestAssetSteps", () => {
     await render(withdrawal(false, vi.fn()))
 
     expect(retry()).toBeNull()
+  })
+
+  it("offers Standard alone, with Fast off as coming soon", async () => {
+    await render(withdrawal(false, vi.fn()))
+
+    const card = (id: string) =>
+      container.querySelector<HTMLButtonElement>(`[data-testid="withdraw-speed-${id}"]`)!
+    expect(card("fast").disabled).toBe(true)
+    expect(card("fast").textContent).toContain(copy.source.fastSoon)
+    expect(card("standard").getAttribute("aria-checked")).toBe("true")
   })
 })
