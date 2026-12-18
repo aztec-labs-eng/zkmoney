@@ -19,6 +19,7 @@ import { useDemoMode } from "../../../dev/demoFlag"
 import { AppMarks } from "../../parts/AppMarks/AppMarks"
 import { PAYMENTS_PATH } from "../../shell/navPaths"
 import { useActivationFirst } from "../../shell/useActivationFirst"
+import { useOpenDeposit } from "../../registration/useOpenDeposit"
 import { NEW_LINK_PATH, newLinkOpenedFrom } from "../../paylink/NewLinkScreen/NewLinkScreen"
 import { WithdrawFlow } from "../../withdraw/WithdrawFlow/WithdrawFlow"
 import { useBridgeOutRoutes } from "../../withdraw/useWithdrawChains"
@@ -40,6 +41,7 @@ export function PaymentsScreen() {
   ).press
   const open = (action: WalletAction, path: string) => () => guard(action, () => navigate(path))
   const activationFirst = useActivationFirst()
+  const openDeposit = useOpenDeposit()
   // "Send to an app, card or wallet" opens the withdrawal over this page. When withdrawing waits on
   // something first (a refund, a move, a backup, a tag), the route's gate says what.
   const withdrawOpen = useActionVerdict(session, "withdraw", demo) === "open"
@@ -72,28 +74,28 @@ export function PaymentsScreen() {
         <MenuList ariaLabel={copy.otherTypes}>
           <MenuListRow
             iconTone="brand"
-            icon="arrow-down-line"
+            icon="arrow-down"
             title={copy.deposit.title}
             subtitle={copy.deposit.subtitle}
-            onClick={open("deposit", "/deposit")}
+            onClick={() => guard("deposit", () => openDeposit())}
           />
           <MenuListRow
             iconTone="brand"
-            icon="arrow-right-up-line"
+            icon="arrow-up-right"
             title={copy.send.title}
             subtitle={copy.send.subtitle}
             onClick={open("send", "/send")}
           />
           <MenuListRow
             iconTone="brand"
-            icon="arrow-left-down-line"
+            icon="arrow-down-left"
             title={copy.request.title}
             subtitle={copy.request.subtitle}
             onClick={() => activationFirst(open("receive", "/receive"))}
           />
           <MenuListRow
             iconTone="brand"
-            icon="expand-right-line"
+            icon="arrow-line-right"
             title={copy.withdraw.title}
             subtitle={copy.withdraw.subtitle}
             onClick={open("withdraw", "/withdraw")}
@@ -102,7 +104,7 @@ export function PaymentsScreen() {
       </Section>
       {bridging && bridge.routesKnown && (
         <WithdrawFlow
-          entry={bridge.bridgeEntry}
+          entry={{}}
           routes={bridge.routes}
           l1ChainId={session.page.config.l1ChainId}
           onClose={() => setBridging(false)}

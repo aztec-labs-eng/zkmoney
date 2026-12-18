@@ -58,7 +58,7 @@ export function PayConfirmForm({
           </div>
           {payee.savesContact && (
             <p className="ww-pay__notice">
-              <Icon name="user-follow" size={16} color="currentColor" />
+              <Icon name="user-plus" size={16} color="currentColor" />
               {fmt(copy.savesContact, { tag: payee.tag })}
             </p>
           )}

@@ -35,4 +35,18 @@ describe("transferEvents outgoing contact adoption", () => {
     expect(h.adds).toEqual([expect.objectContaining({ action: "send", to: ALICE })])
     expect(await h.cursor()).toBe(100)
   })
+
+  it("approves a sender the wallet added when they pay the user", async () => {
+    const resolve = vi.fn(async () => ({ l2Address: ALICE }))
+    const h = harness({
+      contactTag: "alice",
+      contactAutoAdded: true,
+      resolve,
+      events: [event({ from: ALICE, senderTag: "alice" })],
+    })
+    expect((await h.pass()).complete).toBe(true)
+    expect(resolve).not.toHaveBeenCalled()
+    expect(h.approved).toEqual([ALICE])
+    expect(h.adds[0]).toMatchObject({ from: "alice" })
+  })
 })

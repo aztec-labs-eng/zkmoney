@@ -36,3 +36,6 @@ export const Waiting: Story = { args: { state: "waiting", label: "Waiting on you
 
 /** A cross-chain avatar's direction, as a withdrawal to Ethereum. */
 export const Brand: Story = { args: { state: "brand", icon: "tray-withdraw" } }
+
+/** Needs recovering, as a Savings move left stranded (Paper p-7-0 c24LX). */
+export const Recovery: Story = { args: { state: "recovery", label: "Needs recovery" } }
