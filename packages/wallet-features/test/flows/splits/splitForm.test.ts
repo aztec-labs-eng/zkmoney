@@ -98,10 +98,23 @@ it("offers what is left to no place while more than one is empty", () => {
     { type: "more" },
     { type: "more" },
     { type: "custom", each: "", mine: "" },
+    { type: "mine", value: "20" },
     { type: "amount", place: 0, value: "100" },
   )
   expect(splitFormView(s).fill).toBeUndefined()
   expect(splitFormView(run(s, { type: "amount", place: 1, value: "10" })).fill).toBe(2)
+})
+
+it("offers what is left to the requester's own part when it is the last empty field", () => {
+  const s = run(
+    base,
+    { type: "more" },
+    { type: "custom", each: "", mine: "" },
+    { type: "amount", place: 0, value: "100" },
+  )
+  expect(splitFormView(s).fill).toBeUndefined()
+  const last = run(s, { type: "amount", place: 1, value: "50" })
+  expect(splitFormView(last)).toMatchObject({ left: cents(3600n), fill: "mine" })
 })
 
 it("refuses a custom split with a place at zero", () => {

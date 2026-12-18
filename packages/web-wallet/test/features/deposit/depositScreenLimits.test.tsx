@@ -120,7 +120,7 @@ describe("DepositScreen limits in the address sheet", () => {
       root.render(
         <MemoryRouter>
           <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
-            <DepositScreen />
+            <DepositScreen over={{ onClose: () => {} }} />
           </ScreeningProvider>
         </MemoryRouter>,
       )

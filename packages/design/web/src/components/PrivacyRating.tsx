@@ -57,7 +57,8 @@ export interface PrivacyRatingProps {
   hideLabel?: boolean
   /** A trailing chevron, as on a row that opens. */
   chevron?: boolean
-  /** Makes the rating a button, as one that opens the explainer. */
+  /** Makes the rating a button, as one that opens the explainer. Only the pill lights under the
+   *  pointer; an inline rating sits in a row that lights on its own. */
   onClick?: () => void
   ariaLabel?: string
 }
@@ -83,7 +84,9 @@ export function PrivacyRating({
   return onClick ? (
     <button
       type="button"
-      className={`zkm-btn-reset zkm-pressable zkm-hover ${className}`}
+      className={`zkm-btn-reset zkm-pressable ${
+        variant === "pill" ? "zkm-hover " : ""
+      }${className}`}
       aria-label={ariaLabel ?? (hideLabel ? label : undefined)}
       onClick={onClick}
     >
