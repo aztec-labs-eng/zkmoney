@@ -112,7 +112,7 @@ const ROW = 3
 const OFFER_ICONS: Record<Offer["kind"], IconName> = { send: ICONS.send, request: ICONS.receive }
 /** The marks of the actions the empty search dock suggests, where they differ from their page's. */
 const SUGGESTED_ICONS: Partial<Record<SearchAction, IconName>> = {
-  addMoney: "plus",
+  addMoney: "plus-bold",
   withdraw: "arrow-up",
   addToSavings: ICONS.savings,
 }
