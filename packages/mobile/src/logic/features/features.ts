@@ -4,6 +4,11 @@
  */
 export interface Features {
   /**
+   * The multi-passkey flow: a second key at sign-up, Account protection, a later key's add, and
+   * payments a phone key signs.
+   */
+  multiPasskey: boolean
+  /**
    * The search dock: one bar at the foot of the shell, a grid button that lists the tabs and the
    * search at full width, in place of the tab bar and the top bar's search.
    */
@@ -15,5 +20,8 @@ export function featuresOf(extra: unknown): Features {
   const named = (
     extra as { features?: Partial<Record<keyof Features, unknown>> } | null | undefined
   )?.features
-  return { searchDock: named?.searchDock === true }
+  return {
+    multiPasskey: named?.multiPasskey === true,
+    searchDock: named?.searchDock === true,
+  }
 }

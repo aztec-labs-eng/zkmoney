@@ -37,10 +37,10 @@ import { UpdateScreen } from "./src/views/UpdateScreen/UpdateScreen"
 
 // The features this build turns on, which `app.config.ts` sets for its variant. Nothing turns one on
 // at run time.
-const { searchDock } = featuresOf(Constants.expoConfig?.extra)
+const { multiPasskey, searchDock } = featuresOf(Constants.expoConfig?.extra)
 
 // One per app: the native module holds the one web view the wallet runs in.
-const engine = createEngineClient(WalletEngine)
+const engine = createEngineClient(WalletEngine, { multiPasskey })
 
 // The paylink or request link whose sheet shows, by the page's id. A link the phone opened the app
 // with comes in through `links.show`, as a scanned one does (src/logic/links/links.ts).
@@ -185,6 +185,7 @@ function App() {
           sends={demo?.sends ?? sends}
           appearance={demo?.appearance ?? appearance}
           app={app}
+          multiPasskey={multiPasskey}
           testPasskey={testPasskey}
           askEarly={!left}
           showingWork={showingWork}
