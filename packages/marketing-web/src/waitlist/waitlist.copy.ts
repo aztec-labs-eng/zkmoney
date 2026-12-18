@@ -20,12 +20,7 @@ export default {
   next: "What happens next",
   now: "Now",
   createAccount: "Create account",
-  more: "Want early access to more?",
-  moreHint: "We’ll fill in your email.",
   joinGeneral: "Join the general list",
-  joinApp: "Join app waitlist",
-  joinCard: "Join Card list",
-  joinBeta: "Join the beta",
   general: {
     title: "Early access to zk.money",
     headline: "Be first to try what’s next",
@@ -72,8 +67,8 @@ export default {
       phones: { iphone: "iPhone", android: "Android" },
     },
     nowBody: "Start on the web today. Nothing to download.",
-    laterTitle: "When you’re in",
-    laterBody: "We email you once, with a link for the thing you picked.",
+    laterTitle: "Hold tight",
+    laterBody: "We will email you once the product is ready.",
   },
   app: {
     title: "The zk.money app for iPhone and Android: join the waitlist",

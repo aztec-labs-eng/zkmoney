@@ -8,9 +8,6 @@ export interface WaitlistOptions {
   /** The page's `[data-waitlist]` element, which names its list and holds both states. */
   root: HTMLElement
   submit: (signup: Signup) => Promise<void>
-  /** The email the visitor joined another list with on this visit, to fill in. */
-  recall: () => string | undefined
-  remember: (email: string) => void
   /** The page URL. Visible `interest` values start selected; the visitor can change them. */
   href?: string
 }
@@ -26,7 +23,7 @@ const LISTS: readonly string[] = ["general", "app", "card", "beta"] satisfies Li
 /** Time for a screen reader to find the joined state before its live text fills in. */
 const ANNOUNCE_MS = 150
 
-export function mountWaitlist({ root, submit, recall, remember, href }: WaitlistOptions) {
+export function mountWaitlist({ root, submit, href }: WaitlistOptions) {
   const list = root.dataset.waitlist as List
   if (!LISTS.includes(list)) throw new Error(`Unknown waitlist: ${list}`)
   const find = <T extends HTMLElement>(selector: string) => {
@@ -37,8 +34,7 @@ export function mountWaitlist({ root, submit, recall, remember, href }: Waitlist
   const pitch = find("[data-pitch]")
   const form = find<HTMLFormElement>("[data-form]")
   const email = find<HTMLInputElement>("[data-email]")
-  for (const el of root.querySelectorAll<HTMLElement>("[data-card-promo]"))
-    el.hidden = !cardPromo
+  for (const el of root.querySelectorAll<HTMLElement>("[data-card-promo]")) el.hidden = !cardPromo
   const region = list === "card" ? find<HTMLSelectElement>("[data-region]") : undefined
   const interests = list === "general" ? find<HTMLElement>("[data-interests]") : undefined
   const interestsError = interests ? find('[data-error="interests"]') : undefined
@@ -168,9 +164,6 @@ export function mountWaitlist({ root, submit, recall, remember, href }: Waitlist
     syncFollowUps()
   }
 
-  const known = recall()
-  if (known && !email.value) email.value = known
-
   const showJoined = (address: string) => {
     pitch.hidden = true
     joined.hidden = false
@@ -249,7 +242,6 @@ export function mountWaitlist({ root, submit, recall, remember, href }: Waitlist
     } finally {
       sending = false
     }
-    remember(address)
     showJoined(address)
   })
 }

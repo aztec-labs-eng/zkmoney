@@ -341,7 +341,10 @@ export function ModalFrame({
     }
     if (e.key !== "Tab") return
     const items = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
-      (item) => !item.closest("[hidden], [inert]") && item.closest("dialog") === dialog,
+      (item) =>
+        !item.closest("[hidden], [inert]") &&
+        item.closest("dialog") === dialog &&
+        item.checkVisibility(),
     )
     if (items.length === 0) {
       e.preventDefault()

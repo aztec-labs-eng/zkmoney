@@ -26,5 +26,8 @@ wallet), `copy`, `chevron-right` for a row or link that opens more, `x` to close
 `arrow-left` to go back, and `plus` and `minus` for adding and stepping. Use these names rather than
 a lookalike.
 
+A video's controls take Paper's Phosphor glyphs: `play-fill`, `pause-fill`, `speaker-high` and
+`speaker-x` for sound on and off, and `arrow-counter-clockwise` to play it again.
+
 Every icon slot in the system (buttons, rows, pills, nav bars) renders through this component. Never
 inline your own SVGs.

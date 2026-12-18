@@ -27,6 +27,8 @@ export interface PrimaryGradientButtonProps {
   style?: CSSProperties
   /** Stable hook for the e2e. Set it on CTAs that drive a flow, so a copy change is not a red suite. */
   testId?: string
+  /** The button's name where an icon stands for a word of the title, as Share on X's logo. */
+  ariaLabel?: string
 }
 
 /** Tint and optics of the "secondary" capsule's glass: flat, no bend, no rim. */
@@ -60,6 +62,7 @@ export function PrimaryGradientButton({
   className,
   style,
   testId,
+  ariaLabel,
 }: PrimaryGradientButtonProps) {
   const disabled = isLoading || isDisabled
   const looksOff = disabled || isDimmed
@@ -79,6 +82,7 @@ export function PrimaryGradientButton({
         data-testid={testId}
         tabIndex={disabled ? -1 : 0}
         aria-disabled={disabled || undefined}
+        aria-label={ariaLabel}
         className={[
           "zkm-btn-reset zkm-pressable zkm-hover zkm-primary-btn",
           `zkm-primary-btn--${buttonStyle}`,
@@ -131,6 +135,7 @@ export function PrimaryGradientButton({
       className={classes}
       disabled={disabled}
       aria-disabled={isDimmed || undefined}
+      aria-label={ariaLabel}
       onClick={onClick}
       style={style}
     >

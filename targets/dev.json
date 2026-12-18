@@ -33,6 +33,42 @@
           "coin": "ethereum:0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
         },
         "market": { "kind": "coinmarketcap", "id": 1027 }
+      },
+      {
+        "id": "tsta",
+        "portal": "0xECD9027001Fe2D7213dc975e702DbCeF5645e984",
+        "base": "0xa9604F4C0f27937D9e8D2534308F104b8f625afd",
+        "conversion": "Curve",
+        "price": {
+          "kind": "defillama",
+          "coin": "ethereum:0x8aD3c73F833d3F9A523aB01476625F269aEB7Cf0"
+        },
+        "maxSlippageBps": 300,
+        "pool": "0x5BDF8F913023afE0B248582C247f90406dF3463a"
+      },
+      {
+        "id": "tstb",
+        "portal": "0x4Fab8606a7b35eDeb1f64bc1097585dC35ed2cF2",
+        "base": "0xa9604F4C0f27937D9e8D2534308F104b8f625afd",
+        "conversion": "Curve",
+        "price": {
+          "kind": "defillama",
+          "coin": "ethereum:0x9d275685dc284C8eB1C79f6ABA7a63Dc75ec890a"
+        },
+        "maxSlippageBps": 300,
+        "pool": "0x5BDF8F913023afE0B248582C247f90406dF3463a"
+      },
+      {
+        "id": "tstc",
+        "portal": "0x7b086f7353DceB1aA386F41fA0A7efe8a6Ed8bc9",
+        "base": "0xa9604F4C0f27937D9e8D2534308F104b8f625afd",
+        "conversion": "Curve",
+        "price": {
+          "kind": "defillama",
+          "coin": "ethereum:0xc845b2894dbddd03858fd2d643b4ef725fe0849d"
+        },
+        "maxSlippageBps": 300,
+        "pool": "0x5BDF8F913023afE0B248582C247f90406dF3463a"
       }
     ]
   },
@@ -55,13 +91,34 @@
       ]
     }
   },
-  "invest": ["eth"],
+  "invest": ["eth", "tsta", "tstb", "tstc"],
   "investCopy": {
     "eth": {
       "name": "Ether",
       "symbol": "ETH",
       "about": "Ether is Ethereum's native coin. It pays network fees on Ethereum.",
       "priceFrom": "DefiLlama",
+      "risk": "The price can go up or down"
+    },
+    "tsta": {
+      "name": "Tesla",
+      "symbol": "TSLA",
+      "about": "A Testnet token (TSTA) that stands for one share of Tesla.",
+      "priceFrom": "DefiLlama, from Tesla xStock (TSLAx)",
+      "risk": "The price can go up or down"
+    },
+    "tstb": {
+      "name": "Apple",
+      "symbol": "AAPL",
+      "about": "A Testnet token (TSTB) that stands for one share of Apple.",
+      "priceFrom": "DefiLlama, from Apple xStock (AAPLx)",
+      "risk": "The price can go up or down"
+    },
+    "tstc": {
+      "name": "Nvidia",
+      "symbol": "NVDA",
+      "about": "A Testnet token (TSTC) that stands for one share of Nvidia.",
+      "priceFrom": "DefiLlama, from Nvidia xStock (NVDAx)",
       "risk": "The price can go up or down"
     }
   },
