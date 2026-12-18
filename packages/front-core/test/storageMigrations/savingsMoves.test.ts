@@ -324,7 +324,7 @@ describe("an upgraded device shows each retired move as the base build did", () 
       oldVersionWithdrawals: [],
       processing: new Map(),
       rotations: [],
-      catchingUp: false,
+      syncing: false,
       now: base.now,
     }
     const readAt = base.base.arriving.balanceReadAt

@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom"
-import { ActivityFeedGroup, ActivityFeedRow, Section, SectionHeader } from "@obsidion/web-ds"
+import { ActivityFeedRow, RowGroup, Section, SectionHeader } from "@obsidion/web-ds"
 import { UNREAD, type InvestLineFigures } from "@obsidion/front-core"
 import { NO_FILTERS, selectActivity } from "@obsidion/wallet-features/flows/activity/activityView"
 import {
@@ -20,13 +20,11 @@ import { useRowBehavior } from "../ActivityRow/ActivityRow"
 const PREVIEW_ROWS = 3
 
 const ICON = {
-  deposit: "arrow-down-line",
-  withdraw: "arrow-right-up-line",
-  buy: "arrow-left-right-fill",
-  sell: "arrow-left-right-fill",
+  deposit: "arrow-down",
+  withdraw: "arrow-up-right",
+  buy: "arrows-down-up",
+  sell: "arrows-down-up",
 } as const
-
-const TONE = { deposit: "in", withdraw: "out", buy: "move", sell: "move" } as const
 
 /** One row of the asset's activity: its detail opens on a press. */
 function AssetActivityEntry({ row, now }: { row: AssetActivityRow; now: number }) {
@@ -61,7 +59,6 @@ function AssetActivityEntry({ row, now }: { row: AssetActivityRow; now: number }
       }
       amountDetail={figure === undefined ? undefined : usd}
       icon={ICON[kind]}
-      tone={TONE[kind]}
       badge={status === "pending" ? "progress" : status === "unrun" ? "waiting" : undefined}
       badgeLabel={
         status === "pending" ? copy.inProgress : status === "unrun" ? copy.unrun : undefined
@@ -114,11 +111,11 @@ export function AssetActivity({ line }: { line: InvestLineFigures }) {
         }
       />
       {rows.length > 0 && (
-        <ActivityFeedGroup testId="asset-activity">
+        <RowGroup testId="asset-activity">
           {rows.map((row) => (
             <AssetActivityEntry key={row.item.id} row={row} now={now} />
           ))}
-        </ActivityFeedGroup>
+        </RowGroup>
       )}
     </Section>
   )

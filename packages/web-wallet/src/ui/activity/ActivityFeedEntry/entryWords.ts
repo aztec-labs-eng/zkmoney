@@ -71,6 +71,10 @@ export interface EntryWords {
   neutral?: true
   /** A deposit that waits on a manual sweep. */
   sweep?: true
+  /** The tile's glyph where the kind of activity does not give it: a paylink's link. */
+  glyph?: string
+  /** The tile's badge where the state alone does not give it: a delayed move's clock. */
+  badge?: { state: "waiting"; label: string }
 }
 
 /** What the words read beyond the item. */
@@ -139,13 +143,17 @@ export function moveWords(
     })
   return {
     coin: vaults.get(lands)?.coin,
+    glyph: into ? "arrow-down-left" : "arrow-up-right",
     title: route ? moveRowCopy.switched : vaultTitle(lands),
     label:
       status?.kind === "failed"
         ? moveCopy.failed
         : status?.kind === "recovered"
         ? moveCopy.recovered
+        : status?.kind === "stranded"
+        ? moveRowCopy.stranded
         : undefined,
+    badge: status?.kind === "delayed" ? { state: "waiting", label: moveCopy.delayed } : undefined,
     detail: route || (into ? copy.move.movedFromWallet : copy.move.movedToWallet),
     note: move.recoveredTo
       ? fmt(moveCopy.recoveredTo, { address: shortL1Addr(move.recoveredTo) })
@@ -194,6 +202,7 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
       const sending = item.kind === "tx" && item.pending
       return {
         title: viaLink ? copy.title.paylink : row.counterparty,
+        ...(viaLink && { glyph: "link" }),
         label: sending ? undefined : row.statusLabel,
         note: sending
           ? item.direction === "in"

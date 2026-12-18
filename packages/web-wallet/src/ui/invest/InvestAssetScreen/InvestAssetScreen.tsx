@@ -36,14 +36,17 @@ import {
   selectAssetPage,
   type AssetFigure,
 } from "@obsidion/wallet-features/flows/invest/investAsset"
+import { tokensSync } from "@obsidion/wallet-features/balanceFigure"
 import { formatTimeLabel, localDay } from "@obsidion/wallet-features/dateLabels"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { assetFigure, usdAtomicFloor } from "@obsidion/wallet-features/format"
 import copy from "@obsidion/wallet-features/invest/InvestAssetScreen/InvestAssetScreen.copy"
+import { useAnalytics } from "../../../lib/analytics"
 import { useSession } from "../../../session/session"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { fmt } from "../../../lib/fmt"
 import { HIDDEN_BALANCE, splitCents } from "../../parts/format"
+import { Opened } from "../../parts/useScreenFlow"
 import { INVEST_PATH } from "../../shell/navPaths"
 import { InvestSheets, useInvestActions } from "../InvestSheets/InvestSheets"
 import { PriceChart } from "../PriceChart/PriceChart"
@@ -64,6 +67,7 @@ export function InvestAssetScreen({
   activity?: (line: InvestLineFigures) => ReactNode
 }) {
   const { assetId } = useParams()
+  const analytics = useAnalytics()
   const session = useSession()
   const invest = useInvest(session)
   const { page } = session
@@ -79,7 +83,15 @@ export function InvestAssetScreen({
         </Shimmer>
       </div>
     )
-  return <AssetPage line={line} openMigrationDialog={openMigrationDialog} activity={activity} />
+  return (
+    <>
+      <Opened
+        key={line.asset.id}
+        fire={() => analytics.fireEvent("invest_asset_opened", { asset: line.asset.id })}
+      />
+      <AssetPage line={line} openMigrationDialog={openMigrationDialog} activity={activity} />
+    </>
+  )
 }
 
 function AssetPage({
@@ -105,9 +117,11 @@ function AssetPage({
   const arriving = useMemo(() => selectArriving(deposits, asset), [deposits, asset])
   const grid = useStore(arriving ? page.slotGrid : UNREAD)
   const now = useStore(page.wallClock)
+  const balance = useStore(session.balances.view)
   const hero = selectAssetPage({
     line,
     hidden,
+    sync: tokensSync(balance, [asset.l2Token]),
     arriving,
     change,
     grid: grid.status === "ready" ? grid.value : undefined,
@@ -122,14 +136,12 @@ function AssetPage({
   const heroActions: HomeQuickAction[] = [
     ...(onBuy ? [{ title: copy.actions.buy, icon: "plus", onClick: onBuy }] : []),
     ...(onSell ? [{ title: copy.actions.sell, icon: "minus", onClick: onSell }] : []),
-    ...(onDeposit
-      ? [{ title: copy.actions.deposit, icon: "arrow-down-line", onClick: onDeposit }]
-      : []),
+    ...(onDeposit ? [{ title: copy.actions.deposit, icon: "arrow-down", onClick: onDeposit }] : []),
     ...(hero.withdraw !== "none"
       ? [
           {
             title: copy.actions.withdraw,
-            icon: "arrow-right-up-line",
+            icon: "arrow-up-right",
             onClick: onWithdraw,
             disabled: waiting,
           },
@@ -161,6 +173,7 @@ function AssetPage({
             amount={figure?.amount ?? ""}
             fraction={figure?.fraction}
             loading={figure === undefined}
+            busy={hero.figure?.kind === "worth" && !hero.figure.final}
             amountTestId="invest-asset-value"
             caption={
               <span className={styles.caption}>

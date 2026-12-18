@@ -14,8 +14,9 @@ const ROLE_CHIP: Record<TwoPartyRole, { label: string; icon: string }> = {
 export interface TwoPartyPerson {
   name: string
   handle: string
-  colors?: readonly [string, string]
   ringed?: boolean
+  /** A saved contact's avatar is indigo, anyone else's grey. Default true. */
+  saved?: boolean
 }
 
 export interface TwoPartyAmountCardProps {
@@ -72,9 +73,9 @@ export function TwoPartyAmountCard({
       <div className="zkm-two-party-card__person">
         <GradientInitialAvatar
           name={person.name}
-          colors={person.colors}
           size={32}
           ringed={person.ringed}
+          tone={person.saved === false ? "other" : "friend"}
         />
         <span className="zkm-two-party-card__id">
           <span className="zkm-two-party-card__name">{person.name}</span>

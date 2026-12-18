@@ -73,13 +73,17 @@ const SLIPPAGE_BPS = 100n
 /** Dollars a token, whole: the price the fixture's trades fill at. */
 const USD_WHOLE = 3_424n
 
+const L2_TOKEN = `0x${"e7".repeat(32)}`
+
 export const INVEST_ASSET = {
   id: INVEST_ID,
+  kind: "spot",
+  l2Token: L2_TOKEN,
   held: {
     portal: PORTAL,
     token: WETH,
     underlying: WETH,
-    l2Token: `0x${"e7".repeat(32)}`,
+    l2Token: L2_TOKEN,
   },
   price: { kind: "defillama", coin: `ethereum:${WETH}` },
   market: { kind: "coinmarketcap", id: 1027 },

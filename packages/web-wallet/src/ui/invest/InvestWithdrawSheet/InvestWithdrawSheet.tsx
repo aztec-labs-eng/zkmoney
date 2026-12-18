@@ -37,7 +37,7 @@ import { L1AddressText } from "../../parts/L1AddressText"
 import { Modal } from "../../parts/Modal"
 import { useScreenedAddress } from "../../parts/screening"
 import { SheetHeader } from "../../parts/SheetHeader/SheetHeader"
-import { useScreenFlow } from "../../parts/useScreenFlow"
+import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
 import { Warning } from "../../parts/Warning"
 
 const QUOTE_DEBOUNCE_MS = 400
@@ -61,6 +61,7 @@ export function InvestWithdrawSheet({
   const session = useSession()
   const analytics = useAnalytics()
   const { asset, units } = line
+  useOpened(() => analytics.fireEvent("withdraw_opened", { asset: asset.id }))
   const symbol = assetSymbol(session.page.config.investCopy, asset.id)
   const figure = (atomic: bigint | undefined) =>
     atomic === undefined ? copy.noFigure : assetFigure(atomic, asset.decimals, symbol)

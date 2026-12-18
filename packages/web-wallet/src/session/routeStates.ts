@@ -5,6 +5,11 @@ export interface WithdrawLocationState {
   withdraw: WithdrawFlowEntry
 }
 
+/** The route state on a `/withdraw/<entry>` route a landing card pushed, which closing the flow leaves. */
+export interface WithdrawEntryState {
+  entry: "pushed"
+}
+
 /** The route state a navigation to `/splits/new` carries: the bill Receive had typed. */
 export interface SplitFormLocationState {
   split: { total?: string; note?: string }

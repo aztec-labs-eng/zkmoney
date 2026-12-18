@@ -11,6 +11,7 @@ import {
   type SpotAsset,
 } from "@obsidion/front-core/headless"
 import { lineFigure, worthMove, type DayMove, type LineFigure } from "./investView"
+import { selectFigure, type FigureSync } from "../../balanceFigure"
 
 type AssetTokens = Pick<SpotAsset, "id" | "held">
 
@@ -101,7 +102,10 @@ export type AssetFigure =
 export interface AssetPage {
   /** Undefined while the line is unread. */
   figure: AssetFigure | undefined
-  /** The units held, under the figure; undefined while they are unread or arriving. */
+  /**
+   * The units held, under the figure; undefined while they are unread, while none are found yet in
+   * the sync, and while some are arriving.
+   */
   units: bigint | undefined
   /** The worth's move today, once held, priced and the day's change is read. */
   move: DayMove | undefined
@@ -115,18 +119,21 @@ export interface AssetPage {
 }
 
 /**
- * The holding card of an asset `line`'s page, from what is arriving, the day's change and the clock.
+ * The holding card of an asset `line`'s page, from what is arriving, the day's change, how far the
+ * balances are read and the clock.
  */
 export function selectAssetPage({
   line,
   hidden,
+  sync,
   arriving,
   change,
   grid,
   now,
 }: {
-  line: Pick<InvestLineFigures, "units" | "value" | "delisted">
+  line: Pick<InvestLineFigures, "units" | "value" | "priceFailed" | "delisted">
   hidden: boolean
+  sync: FigureSync
   arriving: AssetArriving | undefined
   change: QueryState<number> | undefined
   grid: ArrivalGrid | undefined
@@ -136,10 +143,12 @@ export function selectAssetPage({
   const held = (units ?? 0n) > 0n
   const waiting = !held && arriving !== undefined
   const figure: AssetFigure | undefined =
-    waiting && !hidden ? { kind: "arriving", units: arriving.units } : lineFigure(line, hidden)
+    waiting && !hidden
+      ? { kind: "arriving", units: arriving.units }
+      : lineFigure(line, hidden, sync)
   return {
     figure,
-    units: waiting ? undefined : units,
+    units: waiting ? undefined : selectFigure(units, sync).value,
     move:
       held && value !== undefined && change?.status === "ready" && !hidden
         ? worthMove(value, change.value)

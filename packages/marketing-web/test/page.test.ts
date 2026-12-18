@@ -11,7 +11,13 @@ const html = fillCopy(readFileSync(join(root, "index.html"), "utf-8"))
 const document = new JSDOM(html).window.document as unknown as Document
 
 /** Every host the page may send a visitor to. A link anywhere else is a mistake, not a feature. */
-const ALLOWED_HOSTS = new Set(["wallet.zk.money", "docs.zk.money", "github.com"])
+const ALLOWED_HOSTS = new Set([
+  "wallet.zk.money",
+  "docs.zk.money",
+  "github.com",
+  "ethbeat.org",
+  "x.com",
+])
 
 const anchors = Array.from(document.querySelectorAll<HTMLAnchorElement>("a[href]"))
 
@@ -47,10 +53,73 @@ describe("links", () => {
     }
   })
 
-  it("sends the primary calls to action to the wallet", () => {
-    const primary = anchors.filter((a) => a.classList.contains("btn--primary"))
-    expect(primary.length).toBeGreaterThanOrEqual(2)
-    for (const a of primary) expect(a.getAttribute("href")).toBe("https://wallet.zk.money")
+  it("points Security at the Your key is you section", () => {
+    const security = Array.from(
+      document.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Site"] a'),
+    ).filter((a) => a.textContent?.trim() === "Security")
+    expect(security.length).toBeGreaterThan(0)
+    for (const a of security) expect(a.getAttribute("href")).toBe("#passkeys")
+  })
+
+  it("keeps exactly one CTA in the hero", () => {
+    const heroLinks = Array.from(document.querySelectorAll<HTMLAnchorElement>(".hero a[href]"))
+    expect(heroLinks.map((a) => a.getAttribute("href"))).toEqual([
+      "https://wallet.zk.money/?flow=create",
+    ])
+    expect(heroLinks[0]?.textContent).toContain("Create account")
+  })
+
+  it("keeps one static accessible rotating line and the full phrase list in one array", () => {
+    const rotator = document.querySelector("[data-hero-rotator]")
+    expect(rotator?.querySelector(".sr-only")?.textContent).toContain(
+      "Your balance is nobody's business.",
+    )
+    expect(rotator?.getAttribute("aria-live")).not.toBe("polite")
+    const phrases = JSON.parse(
+      rotator?.querySelector(".hero__rotator-line")?.getAttribute("data-phrases") ?? "[]",
+    )
+    expect(phrases).toEqual([
+      "Your balance is nobody's business.",
+      "Send money without showing your activity.",
+      "Request money without exposing your wallet.",
+      "Send money without asking for an address.",
+      "Split the bill without chasing anyone.",
+      "Earn on savings, take it out any time.",
+    ])
+    expect(rotator?.querySelectorAll(".hero__rotator-line")).toHaveLength(1)
+  })
+
+  it("moves the promises under the tag section lede", () => {
+    expect(document.querySelector(".hero .hero__promises")).toBeNull()
+    const promises = document.querySelector(".tags__copy .tags__promises")
+    expect(promises?.previousElementSibling?.classList.contains("tags__lede")).toBe(true)
+    expect(promises?.querySelectorAll("li")).toHaveLength(3)
+    expect(promises?.textContent).toContain("No seed phrase")
+    expect(promises?.textContent).not.toContain("Free payments")
+    expect(promises?.textContent).toContain("Self-custodial")
+    expect(promises?.textContent).toContain("Open source")
+  })
+
+  it("sends every create-account and sign-in call to action to its wallet flow", () => {
+    const flows: Record<string, string> = {
+      nav_wallet: "https://wallet.zk.money/?flow=create",
+      menu_wallet: "https://wallet.zk.money/?flow=create",
+      hero_wallet: "https://wallet.zk.money/?flow=create",
+      overview_wallet: "https://wallet.zk.money/?flow=create",
+      invest_wallet: "https://wallet.zk.money/?flow=create",
+      savings_wallet: "https://wallet.zk.money/?flow=create",
+      start_tag_wallet: "https://wallet.zk.money/?flow=tag",
+      start_past_tag: "https://wallet.zk.money/?welcome-back",
+      nav_sign_in: "https://wallet.zk.money/enter",
+      menu_sign_in: "https://wallet.zk.money/enter",
+    }
+    for (const [cta, href] of Object.entries(flows)) {
+      const a = document.querySelector<HTMLAnchorElement>(`[data-cta="${cta}"]`)
+      expect(a?.getAttribute("href"), cta).toBe(href)
+    }
+    expect(document.querySelector('[data-cta="footer_wallet"]')?.getAttribute("href")).toBe(
+      "https://wallet.zk.money",
+    )
   })
 })
 
@@ -80,13 +149,6 @@ describe("assets", () => {
       expect(alt, img.outerHTML).not.toBeNull()
       if (alt === "") expect(img.getAttribute("aria-hidden"), img.outerHTML).toBe("true")
     }
-  })
-
-  it("plays the film with sound only from the dialog, never on autoplay", () => {
-    const film = document.querySelector<HTMLVideoElement>("[data-film-video]")!
-    expect(film.hasAttribute("autoplay")).toBe(false)
-    expect(film.hasAttribute("controls")).toBe(true)
-    expect(film.closest("dialog")).not.toBeNull()
   })
 })
 
@@ -152,6 +214,16 @@ describe("search metadata", () => {
     expect(app.description).toBe(meta('meta[name="description"]'))
   })
 
+  it("keeps general waitlist entry points separate from campaign pages", () => {
+    const general = Array.from(document.querySelectorAll<HTMLAnchorElement>("a")).filter((a) =>
+      ["strip_waitlist", "menu_waitlist", "closing_waitlist", "footer_waitlist"].includes(
+        a.dataset.cta ?? "",
+      ),
+    )
+    expect(general.length).toBe(4)
+    for (const a of general) expect(a.getAttribute("href")).toBe("/waitlist/")
+  })
+
   it("builds FAQPage from every FAQ item", () => {
     const faq = faqPage(html)
     const items = Array.from(document.querySelectorAll(".faq__item"))
@@ -185,8 +257,22 @@ describe("no-script page", () => {
   })
 })
 
+describe("closing artwork", () => {
+  it("uses the same dollar on both sides of the phone", () => {
+    const dollars = Array.from(document.querySelectorAll<HTMLImageElement>("[data-closing-logo]"))
+    expect(dollars).toHaveLength(2)
+    for (const img of dollars) expect(img.getAttribute("src")).toBe("/home/dollar-3d.webp")
+  })
+})
+
 describe("copy", () => {
-  it("uses US spelling and says funds, not money, for product actions", () => {
+  it("removes the Savings year tabs and keeps the ten-year result", () => {
+    expect(document.querySelector("[data-savings-years]")).toBeNull()
+    expect(document.querySelector(".savings__years")).toBeNull()
+    expect(document.querySelector(".savings__could")?.textContent).toContain("10 years")
+  })
+
+  it("uses US spelling, the paylink word and no money in button labels", () => {
     const text = document.body.textContent ?? ""
     expect(text).not.toMatch(/\b(authorise|finalise|colour|behaviour|centre)\b/i)
     expect(text).not.toMatch(/\bpay[ -]links?\b/i)

@@ -1,0 +1,18 @@
+export const invest = {
+  titleA: "Invest smarter,",
+  titleB: "keep it private.",
+  lede: "Buy ether right from your balance. No one else sees what you invest in or how much.",
+  cta: "Start investing",
+  cardTitle: "Buy ether",
+  private: "Private by default",
+  pay: "You pay",
+  payValue: "$100",
+  usdSymbol: "$",
+  usd: "USD",
+  get: "You get",
+  getValue: "0.0293",
+  eth: "ETH",
+  rate: "1 ETH = $3,412.50",
+  buy: "Buy ether",
+  bought: "Bought 0.0293 ETH",
+} as const

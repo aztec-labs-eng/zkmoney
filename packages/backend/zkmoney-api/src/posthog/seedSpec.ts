@@ -104,10 +104,17 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "deposit_swept",
   "deposit_self_swept",
   "deposit_recovered",
+  "invest_opened",
+  "invest_asset_opened",
+  "deposit_coin_picked",
   "marketing_landing_view",
   "marketing_cta_clicked",
   "marketing_film_opened",
   "marketing_section_viewed",
+  "marketing_waitlist_joined",
+  "marketing_tag_checked",
+  "marketing_tag_suggestion_tapped",
+  "marketing_tag_claim_clicked",
   "docs_page_viewed",
   "docs_page_depth",
   "docs_searched",
@@ -214,11 +221,21 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "account",
   "action",
   "amount_bucket",
+  "asset",
   "choice",
   "claim_status",
   "code",
+  "coin",
   "cta",
   "section",
+  "list",
+  "campaign",
+  "tag_result",
+  "position",
+  "referrer",
+  // Set by the API on marketing-web's pings from the User-Agent (routes/events.ts MARKETING_DEVICE_PROPS).
+  "device_class",
+  "browser_family",
   "doc",
   "from_doc",
   "from_search",
@@ -373,6 +390,8 @@ export const ONBOARDING_VALUES: ReadonlySet<string> = new Set([
   "direct",
   "unknown",
   "welcome_back",
+  // A signup that made a new account, not a recovery.
+  "create",
   // Past-user check outcomes and the route a past user's name takes.
   "passed",
   "linked",
@@ -383,6 +402,27 @@ export const ONBOARDING_VALUES: ReadonlySet<string> = new Set([
   "failed",
   "past_user",
 ])
+
+/** The website's Create account links: every link into the wallet but Sign in. */
+const SITE_CREATE_CTAS = [
+  "nav_wallet",
+  "menu_wallet",
+  "hero_wallet",
+  "tag_card_wallet",
+  "overview_wallet",
+  "savings_wallet",
+  "invest_wallet",
+  "start_random_wallet",
+  "start_tag_wallet",
+  "closing_wallet",
+  "footer_wallet",
+  "waitlist_wallet",
+]
+
+/** The website's Sign in links. */
+const SITE_SIGN_IN_CTAS = ["nav_sign_in", "menu_sign_in"]
+
+const quoted = (values: readonly string[]) => values.map((value) => `'${value}'`).join(", ")
 
 /**
  * Campaign prop values that seeded HogQL quotes: ping values from zkmoney-api's FORWARDED_PROPS,
@@ -407,6 +447,9 @@ export const CAMPAIGN_VALUES: ReadonlySet<string> = new Set([
   // The welcome-back page's offer and its Verify button.
   "left",
   "welcome_back_verify",
+  // The website's links into the wallet (marketing-web data-cta).
+  ...SITE_CREATE_CTAS,
+  ...SITE_SIGN_IN_CTAS,
 ])
 
 const PING_ENVELOPE = ["platform", "app_version", "metrics_environment"]
@@ -1362,14 +1405,17 @@ group by week order by week desc`,
       {
         name: "Withdraw funnel",
         description:
-          "From opening a withdrawal to its finalization on Ethereum. Savings moves and paylink claims are not withdrawals and send no ready or finalized step.",
-        query: funnel([
-          ev("withdraw_opened", { label: "Withdraw opened" }),
-          ev("withdraw_confirmed", { label: "Withdraw confirmed" }),
-          ev("withdraw_submitted", { label: "Withdraw submitted" }),
-          ev("withdraw_finalization_ready", { label: "Ready to finalize" }),
-          ev("withdraw_finalized", { label: "Finalized" }),
-        ]),
+          "From opening a withdrawal to its finalization on Ethereum, by asset: main for dollars, eth for Ether from Investments. Rows with no asset come from older builds and are main. Savings moves and paylink claims are not withdrawals and send no ready or finalized step.",
+        query: funnel(
+          [
+            ev("withdraw_opened", { label: "Withdraw opened" }),
+            ev("withdraw_confirmed", { label: "Withdraw confirmed" }),
+            ev("withdraw_submitted", { label: "Withdraw submitted" }),
+            ev("withdraw_finalization_ready", { label: "Ready to finalize" }),
+            ev("withdraw_finalized", { label: "Finalized" }),
+          ],
+          { breakdown: "asset" },
+        ),
       },
       {
         name: "Time until ready to finalize",
@@ -1475,22 +1521,25 @@ group by week order by week desc`,
       {
         name: "Deposit funnel",
         description:
-          "From opening the deposit screen to the swept deposit. Address shown is the address sheet showing it, after a coin is picked. Registration deposits are left out. An outside transfer counts as funded only while the deposit screen is open; swept counts every claimed deposit.",
-        query: funnel([
-          ev("deposit_sheet_opened", {
-            label: "Deposit sheet opened",
-            filters: [whereNot("registration", true)],
-          }),
-          ev("deposit_address_shown", { label: "Address shown" }),
-          ev("deposit_funded", {
-            label: "Deposit funded",
-            filters: [whereNot("registration", true)],
-          }),
-          ev("deposit_swept", {
-            label: "Deposit swept",
-            filters: [whereNot("registration", true)],
-          }),
-        ]),
+          "From opening the deposit screen to the swept deposit, by the asset of the address shown: main for dollars, eth for Ether. Address shown is the address sheet showing it, after a coin is picked. Registration deposits are left out. An outside transfer counts as funded only while the deposit screen is open; swept counts every claimed deposit.",
+        query: funnel(
+          [
+            ev("deposit_sheet_opened", {
+              label: "Deposit sheet opened",
+              filters: [whereNot("registration", true)],
+            }),
+            ev("deposit_address_shown", { label: "Address shown" }),
+            ev("deposit_funded", {
+              label: "Deposit funded",
+              filters: [whereNot("registration", true)],
+            }),
+            ev("deposit_swept", {
+              label: "Deposit swept",
+              filters: [whereNot("registration", true)],
+            }),
+          ],
+          { breakdown: "asset", breakdownStep: 1 },
+        ),
       },
       {
         name: "Address source",
@@ -1575,6 +1624,72 @@ group by week order by week desc`,
           {
             breakdown: ["reason"],
           },
+        ),
+      },
+    ],
+  },
+  {
+    name: "Investments",
+    description:
+      "Investments, an investing asset's page, the coin picked in Add money, and Ether's deposits and withdrawals (internal-docs/analytics/dashboards.md §4b). Consenting devices only. The chain holds every Ether deposit and its amount.",
+    insights: [
+      {
+        name: "Investments and asset page opens",
+        description:
+          "Devices a week that open Investments, and that open an investing asset's page, by asset. Investments opens show no asset.",
+        query: trends(
+          [
+            ev("invest_opened", { math: "dau", label: "Investments opened" }),
+            ev("invest_asset_opened", { math: "dau", label: "Asset page opened" }),
+          ],
+          { interval: "week", breakdown: ["asset"] },
+        ),
+      },
+      {
+        name: "Add money coin picks",
+        description:
+          "Coins picked in Add money, by coin. A coin the export does not list shows as other.",
+        query: trends([ev("deposit_coin_picked", { label: "Coins picked" })], {
+          breakdown: ["coin"],
+        }),
+      },
+      {
+        name: "Ether deposit funnel",
+        description:
+          "From the Ether address shown to the swept deposit. An outside transfer counts as funded only while the Ether sheet is open; swept counts every claimed Ether deposit.",
+        query: funnel([
+          ev("deposit_address_shown", { label: "Address shown", filters: [where("asset", "eth")] }),
+          ev("deposit_funded", { label: "Deposit funded", filters: [where("asset", "eth")] }),
+          ev("deposit_swept", { label: "Deposit swept", filters: [where("asset", "eth")] }),
+        ]),
+      },
+      {
+        name: "Ether withdraw funnel",
+        description: "From opening an Ether withdrawal to its finalization on Ethereum.",
+        query: funnel([
+          ev("withdraw_opened", { label: "Withdraw opened", filters: [where("asset", "eth")] }),
+          ev("withdraw_confirmed", {
+            label: "Withdraw confirmed",
+            filters: [where("asset", "eth")],
+          }),
+          ev("withdraw_submitted", {
+            label: "Withdraw submitted",
+            filters: [where("asset", "eth")],
+          }),
+          ev("withdraw_finalized", { label: "Finalized", filters: [where("asset", "eth")] }),
+        ]),
+      },
+      {
+        name: "Ether withdraw failures",
+        description: "Failed Ether withdrawals, by failure code.",
+        query: trends(
+          [
+            ev("action_failed", {
+              label: "Failed actions",
+              filters: [where("action", "invest:withdraw")],
+            }),
+          ],
+          { breakdown: ["code"] },
         ),
       },
     ],
@@ -3452,12 +3567,12 @@ group by day order by day`,
       {
         name: "Page views by source",
         description:
-          "zk.money page loads by where the visit came from: a known utm_source, else the referrer's site, in the wallet's source values. Loads, not visitors: a reload counts again. /welcome-back loads count in the Welcome-back funnel instead.",
+          "zk.money page loads by where the visit came from: a known utm_source, else the referrer's site, in the wallet's source values. Loads, not visitors: a reload counts again. /welcome-back loads count in the Welcome-back funnel and waitlist page loads in Waitlist page views instead.",
         query: trends(
           [
             ev("marketing_landing_view", {
               label: "Page views",
-              filters: [whereNot("page", "welcome_back")],
+              filters: [whereNot("page", "welcome_back", "waitlist", "mobile_app", "card", "beta")],
             }),
           ],
           {
@@ -3472,6 +3587,50 @@ group by day order by day`,
         query: trends([ev("marketing_cta_clicked", { label: "Clicks" })], {
           breakdown: ["cta"],
         }),
+      },
+      {
+        name: "Waitlist page views",
+        description:
+          "Loads of /waitlist/ and the campaign pages /mobile-app/, /card/ and /beta/, by page. Loads, not visitors.",
+        query: trends(
+          [
+            ev("marketing_landing_view", {
+              label: "Page views",
+              filters: [where("page", "waitlist", "mobile_app", "card", "beta")],
+            }),
+          ],
+          { breakdown: ["page"] },
+        ),
+      },
+      {
+        name: "Waitlist joins by list",
+        description:
+          "Signups the API accepted, by the list the page joins. A repeat signup counts again; the waitlist holds one row per email.",
+        query: trends([ev("marketing_waitlist_joined", { label: "Joins" })], {
+          breakdown: ["list"],
+        }),
+      },
+      {
+        name: "Waitlist joins by source and campaign",
+        description:
+          "Signups by where the visit came from and its utm_campaign, mapped to the site's campaigns or other.",
+        query: trends([ev("marketing_waitlist_joined", { label: "Joins" })], {
+          breakdown: ["source", "campaign"],
+        }),
+      },
+      {
+        name: "Waitlist joins from the wallet",
+        description:
+          "Signups that came from a link inside the wallet app (utm_source=wallet), by the screen's campaign. The Investments screen sends investments.",
+        query: trends(
+          [
+            ev("marketing_waitlist_joined", {
+              label: "Joins",
+              filters: [where("source", "wallet")],
+            }),
+          ],
+          { breakdown: ["campaign"] },
+        ),
       },
       {
         name: "Film opens",
@@ -3517,6 +3676,115 @@ group by day order by day desc`,
           "-60d",
           { display: "table" },
         ),
+      },
+    ],
+  },
+  {
+    name: "Website funnel",
+    description:
+      "zk.money visits through to wallet signups (internal-docs/analytics/dashboards.md, Website funnel). The site's pings and the wallet's signup stream carry no identifier and never join: each step is a count of events in the range, not people followed through. Wallet steps count only arrivals the wallet tagged via=site, dated to the hour.",
+    insights: [
+      {
+        name: "Website funnel per day",
+        description:
+          "Per day: site clicks on Create account and Sign in, then what the wallet saw arriving from the site (channel site): landings, signups started, accounts created with a new passkey, and signups that ended with a confirmed tag. Rows are counted once by uuid. Counts per step, not a per-person conversion.",
+        query: hogql(
+          `
+select toStartOfDay(timestamp) as day,
+  countIf(event = 'marketing_cta_clicked' and cta in (${quoted(
+    SITE_CREATE_CTAS,
+  )})) as create_account_clicks,
+  countIf(event = 'marketing_cta_clicked' and cta in (${quoted(
+    SITE_SIGN_IN_CTAS,
+  )})) as sign_in_clicks,
+  countIf(event = 'landing_viewed' and channel = 'site') as wallet_arrivals,
+  countIf(event = 'onboarding_started' and channel = 'site') as signups_started,
+  countIf(event = 'onboarding_account_created' and channel = 'site' and mode = 'create') as passkeys_created,
+  countIf(event = 'onboarding_completed' and channel = 'site' and named = true) as tags_confirmed
+from (
+  select distinct uuid, event, timestamp, properties.cta as cta, properties.channel as channel,
+    properties.mode as mode, properties.named as named
+  from events
+  where event in ('marketing_cta_clicked', 'landing_viewed', 'onboarding_started', 'onboarding_account_created', 'onboarding_completed')
+    and {filters}
+)
+group by day order by day desc`,
+          "-30d",
+          { display: "table" },
+        ),
+      },
+      {
+        name: "Website funnel by source",
+        description:
+          "The wallet's site arrivals and their signup steps by the website visit's source (utm_source bucket, else the referrer's site), next to the site's own page loads by source. Rows are counted once by uuid.",
+        query: hogql(
+          `
+select ifNull(source, 'unknown') as source_bucket,
+  countIf(event = 'marketing_landing_view') as site_page_loads,
+  countIf(event = 'landing_viewed' and channel = 'site') as wallet_arrivals,
+  countIf(event = 'onboarding_started' and channel = 'site') as signups_started,
+  countIf(event = 'onboarding_account_created' and channel = 'site' and mode = 'create') as passkeys_created,
+  countIf(event = 'onboarding_completed' and channel = 'site' and named = true) as tags_confirmed
+from (
+  select distinct uuid, event, properties.source as source, properties.channel as channel,
+    properties.mode as mode, properties.named as named
+  from events
+  where event in ('marketing_landing_view', 'landing_viewed', 'onboarding_started', 'onboarding_account_created', 'onboarding_completed')
+    and {filters}
+)
+group by source_bucket order by site_page_loads desc`,
+          "-30d",
+          { display: "table" },
+        ),
+      },
+      {
+        name: "Site clicks by button",
+        description:
+          "Clicks on every link of the site, Create account and Sign in included, by the link's place on the page (data-cta).",
+        query: trends([ev("marketing_cta_clicked", { label: "Clicks" })], {
+          breakdown: ["cta"],
+        }),
+      },
+      {
+        name: "Tag picker results",
+        description:
+          "The homepage tag picker's settled checks by what they said: available, taken, invalid, or unknown when the answer could not be read. The tag itself is never sent.",
+        query: trends([ev("marketing_tag_checked", { label: "Checks" })], {
+          breakdown: ["tag_result"],
+        }),
+      },
+      {
+        name: "Tag picker suggestions and claims",
+        description:
+          "Taps on a suggested tag after a taken result, and clicks on Claim with the check's result at the click.",
+        query: trends([
+          ev("marketing_tag_suggestion_tapped", { label: "Suggestion taps" }),
+          ev("marketing_tag_claim_clicked", { label: "Claim clicks" }),
+        ]),
+      },
+      {
+        name: "Site page loads by device and browser",
+        description:
+          "Site page loads by device class and browser family, which the API reads from the request's User-Agent into fixed buckets.",
+        query: hogql(
+          `
+select ifNull(properties.device_class, 'unknown') as device,
+  ifNull(properties.browser_family, 'unknown') as browser,
+  count() as page_loads
+from events
+where event = 'marketing_landing_view' and {filters}
+group by device, browser order by page_loads desc`,
+          "-30d",
+          { display: "table" },
+        ),
+      },
+      {
+        name: "Site page loads by source and referrer",
+        description:
+          "Site page loads by the visit's source bucket and the referring site, mapped to a fixed list of sites. A visit with no referrer, or from zk.money itself, has none.",
+        query: trends([ev("marketing_landing_view", { label: "Page loads" })], {
+          breakdown: ["source", "referrer"],
+        }),
       },
     ],
   },
