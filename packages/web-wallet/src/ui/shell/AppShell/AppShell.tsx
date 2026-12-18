@@ -52,7 +52,8 @@ import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { useNotificationsPanelOpen } from "../NotificationsPanel/NotificationsPanel"
 import { NotificationsBell } from "../NotificationsBell/NotificationsBell"
 import { useStore } from "@obsidion/front-core/react"
-import { useOpenDeposit } from "../../registration/useOpenDeposit"
+import { asksAddMoney, useCloseAddMoney, useOpenDeposit } from "../../registration/useOpenDeposit"
+import { AddMoneyOver } from "../../deposit/DepositRoute/DepositRoute"
 import { useDemoMode } from "../../../dev/demoFlag"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { useReceivedRequestCount } from "../../requests/receivedRequestCount"
@@ -131,8 +132,8 @@ const NAV = {
   wallet: { label: copy.nav.wallet, icon: "wallet", path: WALLET_PATH },
   payments: { label: copy.nav.payments, icon: "plus", path: PAYMENTS_PATH },
   requests: { label: copy.nav.requests, icon: "arrow-up-down-line", path: REQUESTS_PATH },
-  savings: { label: copy.nav.savings, icon: "line-chart-line", path: SAVINGS_PATH },
-  invest: { label: copy.nav.invest, icon: "coins-line", path: INVEST_PATH },
+  savings: { label: copy.nav.savings, icon: "coins-line", path: SAVINGS_PATH },
+  invest: { label: copy.nav.invest, icon: "line-chart-line", path: INVEST_PATH },
   activity: { label: copy.nav.activity, icon: "history-line", path: ACTIVITY_PATH },
   contacts: { label: copy.nav.contacts, icon: "contacts-book-line", path: CONTACTS_PATH },
   settings: { label: copy.nav.settings, icon: "settings", path: "/settings" },
@@ -189,6 +190,7 @@ export function SidebarLayout({
   const tagPending = useTagPresentationPending(session)
   const awaitingActivation = useRegistrationDepositOwed(session)
   const openDeposit = useOpenDeposit()
+  const closeAddMoney = useCloseAddMoney()
   const guard = useScreenFlow(
     {
       state: useActionState(session, session.page.demo.active()),
@@ -543,6 +545,7 @@ export function SidebarLayout({
           </main>
           {tabBar}
           {unlocked && <AnalyticsConsentPrompt />}
+          {unlocked && asksAddMoney(location.state) && <AddMoneyOver onClose={closeAddMoney} />}
           {logoutPrompt && (
             <LogoutPrompt kind={logoutPrompt} onClose={() => setLogoutPrompt(null)} />
           )}

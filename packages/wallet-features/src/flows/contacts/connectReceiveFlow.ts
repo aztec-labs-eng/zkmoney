@@ -62,7 +62,7 @@ export function connectReceiveFlowDeps(
       }),
     confirm: (preview) =>
       confirmConnect(preview, {
-        addOrMergeContact: (entry) => accountContacts(session).addOrMergeContact(entry),
+        mergeContact: (entry) => accountContacts(session).mergeContact(entry),
         // Goes once the client is built; a session that runs no messaging sends none.
         sendConnectBack: session.xmtpClient
           ? async (peer, content) => (await messagingClient(session)).sendConnectBack(peer, content)

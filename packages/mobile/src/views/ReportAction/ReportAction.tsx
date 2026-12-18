@@ -1,7 +1,7 @@
 import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
 import { useState, useSyncExternalStore } from "react"
 import { StyleSheet, View } from "react-native"
-import { Announced, Text, TextButton } from "@obsidion/mobile-ds"
+import { Announced, Text, TextButton, type CalloutAction } from "@obsidion/mobile-ds"
 import type { Reports } from "../../logic/report/report"
 import { copy } from "./ReportAction.copy"
 
@@ -11,7 +11,39 @@ import { copy } from "./ReportAction.copy"
  * it. VoiceOver hears that only after the tap here, not each time a view of a reported failure
  * mounts. Nothing for a failure that is no fault to report.
  */
-export function ReportAction({
+export function ReportAction(props: { failure: EngineFailure; title: string; reports: Reports }) {
+  const report = useReport(props)
+  if (!report) return null
+  return (
+    <View style={styles.row}>
+      {report.action ? (
+        <TextButton label={report.action.title} onPress={report.action.onPress} />
+      ) : (
+        <ReportNote {...report} />
+      )}
+    </View>
+  )
+}
+
+/** What came of a report, in a caption: read out by VoiceOver when it follows the person's tap. */
+export function ReportNote({ note, tapped }: { note?: string; tapped: boolean }) {
+  if (!note) return null
+  return tapped ? (
+    <Announced variant="caption" tone="secondary">
+      {note}
+    </Announced>
+  ) : (
+    <Text variant="caption" tone="secondary">
+      {note}
+    </Text>
+  )
+}
+
+/**
+ * A failure's report: Report while it can be sent, else what came of it. Nothing for a failure that
+ * is no fault to report.
+ */
+export function useReport({
   failure,
   title,
   reports,
@@ -19,36 +51,26 @@ export function ReportAction({
   failure: EngineFailure
   title: string
   reports: Reports
-}) {
+}): { action?: CalloutAction; note?: string; tapped: boolean } | undefined {
   const id = failure.report
   const [tapped, setTapped] = useState(false)
   const status = useSyncExternalStore(reports.subscribe, () => (id ? reports.status(id) : "ready"))
-  if (!id) return null
-  return (
-    <View style={styles.row}>
-      {status === "ready" ? (
-        <TextButton
-          label={copy.report}
-          onPress={() => {
-            setTapped(true)
-            void reports.send(failure, title)
-          }}
-        />
-      ) : status === "sending" ? (
-        <Text variant="caption" tone="secondary">
-          {copy.sending}
-        </Text>
-      ) : tapped ? (
-        <Announced variant="caption" tone="secondary">
-          {status === "sent" ? copy.sent : copy.unsent}
-        </Announced>
-      ) : (
-        <Text variant="caption" tone="secondary">
-          {status === "sent" ? copy.sent : copy.unsent}
-        </Text>
-      )}
-    </View>
-  )
+  if (!id) return undefined
+  if (status === "ready")
+    return {
+      action: {
+        title: copy.report,
+        onPress: () => {
+          setTapped(true)
+          void reports.send(failure, title)
+        },
+      },
+      tapped,
+    }
+  return {
+    note: status === "sending" ? copy.sending : status === "sent" ? copy.sent : copy.unsent,
+    tapped: tapped && status !== "sending",
+  }
 }
 
 const styles = StyleSheet.create({ row: { flexDirection: "row" } })

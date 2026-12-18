@@ -7,7 +7,7 @@ import {
   type SpotAsset,
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
-import { openDepositHandOutFlow } from "../deposit/depositHandOutFlow"
+import { openDepositHandOutFlow } from "./depositHandOutFlow"
 import {
   investDepositTransition,
   selectInvestDepositFunds,
