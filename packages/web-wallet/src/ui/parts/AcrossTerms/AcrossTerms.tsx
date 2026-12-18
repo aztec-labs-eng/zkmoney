@@ -1,5 +1,4 @@
 import { useState } from "react"
-import copy from "@obsidion/wallet-features/across/AcrossTerms/AcrossTerms.copy"
 import {
   ACROSS_PRIVACY_URL,
   ACROSS_TERMS_URL,
@@ -9,6 +8,7 @@ import { fmtNodes } from "../../../lib/fmt"
 import { TERMS_URL } from "../../../lib/links"
 import { InfoButton } from "../InfoButton/InfoButton"
 import { Modal } from "../Modal"
+import copy from "./AcrossTerms.copy"
 import styles from "./AcrossTerms.module.css"
 
 /** The section of zk.money's Terms of Use that covers transfers through Across. */

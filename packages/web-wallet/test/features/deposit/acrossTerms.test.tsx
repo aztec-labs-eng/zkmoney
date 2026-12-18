@@ -11,6 +11,7 @@ import {
   type AcrossTermsState,
 } from "@obsidion/wallet-features/flows/across/useAcrossTerms"
 import { AcrossTerms } from "../../../src/ui/parts/AcrossTerms/AcrossTerms"
+import copy from "../../../src/ui/parts/AcrossTerms/AcrossTerms.copy"
 import { pageRoot } from "../../support/page"
 
 let host: HTMLDivElement
@@ -53,7 +54,7 @@ it("holds the action until the box is ticked, then asks no more once the accepta
   let saving: Promise<void> | undefined
   const onSend = (terms: AcrossTermsState) => (saving = terms.save())
   await act(async () => root.render(<Review termsAcceptances={termsAcceptances} onSend={onSend} />))
-  expect(host.textContent).toContain("Powered by Across")
+  expect(host.textContent).toContain(copy.powered)
   expect(send().disabled).toBe(true)
   act(() => box()!.click())
   expect(send().disabled).toBe(false)
@@ -69,5 +70,5 @@ it("holds the action until the box is ticked, then asks no more once the accepta
   await act(async () => {})
   expect(box()).toBeNull()
   expect(send().disabled).toBe(false)
-  expect(host.textContent).toContain("Powered by Across")
+  expect(host.textContent).toContain(copy.powered)
 })
