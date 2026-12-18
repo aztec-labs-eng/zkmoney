@@ -147,8 +147,10 @@ export type * from "./protocol/withdraw"
  * in or Remove meanwhile. It hands the app the key set's account for its one reload
  * (`handOffAccount`), and the page that loads takes it back (`takeHandedAccount`) and opens it
  * without asking.
+ * Version 52 adds fast exits for withdrawals: the `fasterOffer` Store, plus `proverTip` on
+ * `quoteWithdrawal`, `quoteWithdrawalArrival` and `withdraw`.
  */
-export type ProtocolVersion = 51
+export type ProtocolVersion = 52
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

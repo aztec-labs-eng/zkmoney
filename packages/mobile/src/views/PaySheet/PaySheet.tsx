@@ -1,4 +1,9 @@
 import type { EngineFailure, WithdrawCoin } from "@obsidion/mobile-engine/protocol"
+import {
+  coversFastTip,
+  selectWithdrawalSpeed,
+} from "@obsidion/wallet-features/withdraw/speedChoice"
+import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AccessibilityInfo, Share, View } from "react-native"
 import {
@@ -25,6 +30,7 @@ import type { EngineClient, WalletAccount } from "../../logic/engineClient/engin
 import { fill, sentences } from "../../logic/fill/fill"
 import {
   arrivalAsk,
+  atomicAmount,
   checkAmount,
   payRequest,
   pricedAmount,
@@ -49,13 +55,20 @@ import { copy as paymentCopy } from "../../logic/payment/payment.copy"
 import { useCopy } from "../../hooks/useCopy"
 import { useEngineReply } from "../../hooks/useEngineReply"
 import { networkName } from "../WithdrawScreen/WithdrawScreen"
-import { networkCoin, shortAddress, l1WalletAt, withdrawCoin } from "../../logic/withdraw/withdraw"
+import {
+  l1WalletAt,
+  networkCoin,
+  shortAddress,
+  speedOfferSnapshot,
+  withdrawCoin,
+} from "../../logic/withdraw/withdraw"
 import type { Reports } from "../../logic/report/report"
 import { AmountForm } from "../AmountForm/AmountForm"
 import { useWithdrawNetworks, WithdrawRoute } from "../WithdrawRoute/WithdrawRoute"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy as noticeCopy } from "../PaymentNotice/PaymentNotice.copy"
 import { ReportAction } from "../ReportAction/ReportAction"
+import { SpeedPicker } from "../SpeedPicker/SpeedPicker"
 import { copy as withdrawCopy } from "../WithdrawScreen/WithdrawScreen.copy"
 import { copy } from "./PaySheet.copy"
 
@@ -106,6 +119,8 @@ interface Props {
 }
 
 const IDLE: TagCheck = { status: "idle" }
+/** No-op store used when the sheet is not showing a withdrawal form, so `fasterOffer` does not poll. */
+const NO_OFFER = { get: () => undefined, subscribe: () => () => {} }
 /** How often a shown price is read again: the page's swap and bridge quotes go stale as often. */
 const QUOTE_REFRESH_MS = 30_000
 /** How long typing rests before another chain's withdrawal is priced. */
@@ -215,15 +230,40 @@ export function PaySheet({
   const network = networks?.find((n) => n.chainId === chainId)
   /** A chain picked before the page lists it: nothing is priced or sent until it is listed. */
   const networkPending = chainId !== undefined && !network
+  const fasterStore = address && formShown ? engine.store("fasterOffer") : NO_OFFER
+  const speedOffer = useSyncExternalStore(fasterStore.subscribe, fasterStore.get)
+  /** The speed the person picked; Fast by default while an offer stands. */
+  const [pickedSpeed, setPickedSpeed] = useState<WithdrawalSpeed | undefined>(() =>
+    sent?.request.method === "withdraw"
+      ? sent.request.params.proverTip
+        ? "faster"
+        : "standard"
+      : undefined,
+  )
+  const snapshot = speedOfferSnapshot(speedOffer)
+  /** The withdrawal's own fee on a chain, from its last quote: it holds whatever the amount. */
+  const [ownFee, setOwnFee] = useState<{ chainId: number; fee: bigint }>()
+  const covers = coversFastTip(
+    !network,
+    balance && atomicAmount(amount, balance.decimals),
+    network && ownFee?.chainId === network.chainId ? ownFee.fee : undefined,
+    snapshot?.faster?.proverTip,
+  )
+  const speedAt = (baseFee?: bigint) =>
+    selectWithdrawalSpeed(snapshot, pickedSpeed, covers, baseFee)
+  // Off Ethereum the bridge quote prices the tip into its fee and minimum.
+  const bridgedSpeed = network ? speedAt() : undefined
+  const bridgedTip = bridgedSpeed?.proverTip ? bridgedSpeed.proverTip.toString() : undefined
   /** The coin the person picked: the default until they pick one the network or address takes. */
   const [picked, setPicked] = useState<WithdrawCoin | undefined>(
     sent?.request.method === "withdraw" ? sent.request.params.coin : undefined,
   )
   const landingCoin = network && networkCoin(network, picked)
   const landing = landingCoin?.symbol
-  // Another chain's quote is for a spendable amount after typing rests, and refreshes while shown.
+  // Another chain's quote is for a spendable amount after typing rests and the speed is known, and
+  // refreshes while shown.
   const over = checkAmount(amount, balance) === "over"
-  const typed = network && !over ? pricedAmount(amount) : undefined
+  const typed = network && !over && !bridgedSpeed?.loading ? pricedAmount(amount) : undefined
   const quoted = useEngineReply(
     engine,
     "quoteWithdrawal",
@@ -233,6 +273,7 @@ export function PaySheet({
           chainId: network?.chainId,
           ...(landing && { coin: landing }),
           ...(typed && { amount: typed }),
+          ...(typed && bridgedTip && { proverTip: bridgedTip }),
         }
       : undefined,
     typed ? QUOTE_REFRESH_MS : undefined,
@@ -250,8 +291,16 @@ export function PaySheet({
     if (offer && network) setUnsupportedOn(offer.unsupported ? network.chainId : undefined)
   }, [offer, network])
   const unsupported = offer ? !!offer.unsupported : !!network && unsupportedOn === network.chainId
-  const fee = offer?.fee
+  useEffect(() => {
+    if (network && offer?.ownFee) setOwnFee({ chainId: network.chainId, fee: BigInt(offer.ownFee) })
+  }, [offer, network])
+  // On Ethereum the quote's fee is the base fee, and the chosen tip adds to it.
+  const baseFeeAtomic = !network && offer?.fee !== undefined ? BigInt(offer.fee) : undefined
+  const speed = bridgedSpeed ?? speedAt(baseFeeAtomic)
+  const fee = network ? offer?.fee : speed.totalFeeAtomic?.toString()
+  const proverTip = speed.proverTip > 0n ? speed.proverTip.toString() : undefined
   const feeText = fee && balance ? feeDollars(fee, balance.decimals) : undefined
+  const tipText = proverTip && balance ? feeDollars(proverTip, balance.decimals) : undefined
   const lands = offer?.lands
   const minimum = offer?.minimum
   const coin = network ? landing : withdrawCoin(offer?.coins, picked)
@@ -276,6 +325,7 @@ export function PaySheet({
             ...(asked?.requesterPin && { requesterPin: asked.requesterPin }),
             ...(address && { address, ...(coin && { coin }) }),
             ...(fee && { fee }),
+            ...(proverTip && { proverTip }),
             ...(network && { chainId: network.chainId, ...(lands && { lands: lands.atomic }) }),
           },
           tag,
@@ -408,6 +458,9 @@ export function PaySheet({
 
   // A withdrawal pays only above its fee, which comes out of the amount.
   const belowFee = !!fee && !!balance && checkAmount(amount, { ...balance, atomic: fee }) === "ok"
+  const feeNote = tipText
+    ? fill(copy.address.noteWithTip, { fee: feeText ?? "…", tip: tipText })
+    : fill(copy.address.note, { fee: feeText ?? "…" })
   /** What there is to spend, as the sheet shows it. */
   const shownBalance = hidden
     ? copy.hidden
@@ -461,12 +514,17 @@ export function PaySheet({
               : copy.tag.submit
             : copy.link.submit
         }
-        ready={!!request && (!swapped || !!arrival)}
-        busy={!!network && !!typed && !offer && !quoted.failure}
+        ready={!!request && (!address || !speed.loading) && (!swapped || !!arrival)}
+        busy={
+          (!!address && checkAmount(amount, balance) === "ok" && speed.loading) ||
+          (!!network && !!typed && !offer && !quoted.failure)
+        }
         onSubmit={onConfirm}
         footnote={
           demo
             ? copy.demo.note
+            : address && speed.loading
+            ? undefined
             : network
             ? unsupported
               ? undefined
@@ -490,20 +548,23 @@ export function PaySheet({
                 })
             : coin && swapped && request
             ? arrival
-              ? fill(copy.address.arrives, {
+              ? fill(tipText ? copy.address.arrivesWithTip : copy.address.arrives, {
                   amount: coinAmount(arrival.atomic, arrival.decimals),
                   coin,
                   fee: feeText ?? "…",
+                  ...(tipText && { tip: tipText }),
                 })
               : arrival === null
-              ? copy.address.swapBelowFee
+              ? tipText
+                ? copy.address.swapBelowFeeWithTip
+                : copy.address.swapBelowFee
               : arriving.failure
-              ? fill(copy.address.note, { fee: feeText ?? "…" })
+              ? feeNote
               : fill(copy.address.pricing, { coin })
             : address
             ? quoted.failure
               ? undefined
-              : fill(copy.address.note, { fee: feeText ?? "…" })
+              : feeNote
             : toTag
             ? undefined
             : copy.link.note
@@ -555,6 +616,9 @@ export function PaySheet({
           <Text variant="fine" tone="secondary">
             {fill(copy.address.etherfiUnsupported, { network: network.name })}
           </Text>
+        )}
+        {address && (
+          <SpeedPicker speed={speed} decimals={balance?.decimals ?? 18} onPick={setPickedSpeed} />
         )}
         {quoted.failure && (
           <FailureMessage
