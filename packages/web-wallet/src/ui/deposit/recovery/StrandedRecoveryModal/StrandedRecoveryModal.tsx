@@ -7,6 +7,7 @@ import {
   SettingsRow,
   TextField,
 } from "@obsidion/web-ds"
+import { NATIVE_ETH } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
 import { sourceChainOpener } from "../../../../platform/sourceChain"
 import { useSession } from "../../../../session/session"
@@ -19,12 +20,13 @@ import copy from "@obsidion/wallet-features/deposit/recovery/StrandedRecoveryMod
 import { errorMessage } from "../../../../errors/catalog"
 
 /**
- * Settings entry to recover a token left at one of this wallet's deposit addresses, for a case the
- * deposit's own row does not offer: a token sent after the deposit settled, or one no sweep accepts.
+ * Settings entry to recover a token, or ETH, left at one of this wallet's deposit addresses, for a case
+ * the deposit's own row does not offer: a token sent after the deposit settled, or one no sweep accepts.
  */
 export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
   const [sipa, setSipa] = useState("")
   const [token, setToken] = useState("")
+  const [eth, setEth] = useState(false)
   const [previousVersion, setPreviousVersion] = useState(false)
   const session = useSession()
   const networkId = useStore(session.page.networkId)
@@ -51,7 +53,8 @@ export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
     )
   }
 
-  const valid = isAddress(sipa) && isAddress(token) && !!networkId
+  const asked = eth ? NATIVE_ETH.address : token
+  const valid = isAddress(sipa) && isAddress(asked) && !!networkId
   const invalid = (v: string) => (v && !isAddress(v) ? copy.invalidAddress : undefined)
 
   return (
@@ -68,13 +71,16 @@ export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
           onChange={setSipa}
           error={invalid(sipa)}
         />
-        <TextField
-          label={copy.tokenAddress}
-          placeholder={copy.placeholder}
-          value={token}
-          onChange={setToken}
-          error={invalid(token)}
-        />
+        <SettingsRow label={copy.eth} trailing={<GradientToggle isOn={eth} onChange={setEth} />} />
+        {!eth && (
+          <TextField
+            label={copy.tokenAddress}
+            placeholder={copy.placeholder}
+            value={token}
+            onChange={setToken}
+            error={invalid(token)}
+          />
+        )}
         <SettingsRow
           label={copy.previousVersion}
           trailing={<GradientToggle isOn={previousVersion} onChange={setPreviousVersion} />}
@@ -90,7 +96,7 @@ export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
         isLoading={checking}
         isDisabled={!valid || checking}
         onClick={() =>
-          void flow.check({ sipa: sipa as Address, token: token as Address, previousVersion })
+          void flow.check({ sipa: sipa as Address, token: asked as Address, previousVersion })
         }
       />
       <PrimaryGradientButton title={copy.cancel} buttonStyle="secondary" onClick={onClose} />

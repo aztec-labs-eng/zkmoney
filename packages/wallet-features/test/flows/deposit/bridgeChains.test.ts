@@ -58,6 +58,11 @@ describe("firstDepositNetwork", () => {
     expect(first({ intent: "wallet", walletChainId: 10 })).toBe(8453)
   })
 
+  it("opens Add money on the remembered chain, else on the L1", () => {
+    expect(first({ lastNetwork: 42161 })).toBe(42161)
+    expect(first({})).toBe(L1)
+  })
+
   it("keeps an address on the L1 and a bridge off it, whatever the wallet's chain", () => {
     expect(first({ intent: "address", walletChainId: 8453, lastNetwork: 8453 })).toBe(L1)
     expect(first({ intent: "bridge", walletChainId: 42161, lastNetwork: L1 })).toBe(8453)
