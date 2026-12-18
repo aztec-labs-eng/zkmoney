@@ -1,6 +1,6 @@
-/* The styles of `NotFound`, the 404 that the marketing site and the wallet share: a gradient numeral,
-   a heading, a line and an action. A page sets --gradient-brand, --text-primary, --text-secondary
-   and --font-display, as the wallet's theme does. */
+/* The styles of `NotFound`, the 404 that the marketing site and the wallet share: a blurred numeral,
+   a heading, a line and an action. A page sets --text-primary, --text-secondary and --font-display,
+   as the wallet's theme does. */
 
 .zkm-not-found {
   display: flex;
@@ -15,16 +15,16 @@
   margin: 0;
 }
 
+/* Blurred like the wallet's hidden amounts, so the numeral tells the "Or it's private" joke. */
 .zkm-not-found__code {
-  background: var(--gradient-brand);
-  background-clip: text;
-  -webkit-background-clip: text;
-  color: transparent;
+  color: var(--text-secondary);
   font-family: var(--font-display);
   font-size: clamp(96px, 30vw, 160px);
   font-weight: 700;
   line-height: 1;
   letter-spacing: -0.06em;
+  filter: blur(0.05em);
+  user-select: none;
 }
 
 .zkm-not-found__title {

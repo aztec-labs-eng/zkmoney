@@ -5,7 +5,6 @@
 @import "../../../design-system/src/notFound/notFound.css";
 
 .nf {
-  --gradient-brand: var(--accent-gradient);
   --font-display: var(--font);
   --text-primary: var(--night-ink);
   --text-secondary: var(--night-muted);
