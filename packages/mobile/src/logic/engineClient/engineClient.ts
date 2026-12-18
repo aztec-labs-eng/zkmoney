@@ -7,6 +7,7 @@ import type {
   EngineActivity,
   EngineChats,
   EngineContacts,
+  EngineInvest,
   EngineMethod,
   EngineNotifications,
   EngineReply,
@@ -26,7 +27,7 @@ import { followPayment, type EnginePayment } from "../payment/payment.ts"
 import { createReports, type Reports } from "../report/report.ts"
 
 /** The bridge protocol this app speaks: a page that posts another can't serve it. */
-export const PROTOCOL: ProtocolVersion = 51
+export const PROTOCOL: ProtocolVersion = 52
 
 /** The account as the screens read it: the page's, with the Stores the client follows for it. */
 export interface WalletAccount extends EngineAccount {
@@ -40,13 +41,22 @@ export interface WalletAccount extends EngineAccount {
   notifications?: EngineNotifications
   /** What Savings holds and earns. Absent until the page reads it. */
   savings?: EngineSavings
+  /** The investing assets, such as ETH, and what the account holds of each. Absent until read. */
+  invest?: EngineInvest
 }
 
 /** The page's state, as the screens read it. */
 export type WalletState = Omit<EngineState, "account"> & { account?: WalletAccount }
 
 /** The Stores the client folds into the account. */
-const FOLDED: readonly StoreName[] = ["activity", "contacts", "chats", "notifications", "savings"]
+const FOLDED: readonly StoreName[] = [
+  "activity",
+  "contacts",
+  "chats",
+  "notifications",
+  "savings",
+  "invest",
+]
 
 /** The page's own Stores, which it serves with no account signed in (`PageStoreName`). */
 const PAGE_STORES: readonly string[] = [
@@ -440,6 +450,7 @@ export function createEngineClient(
     const chats = value("chats")
     const notifications = value("notifications")
     const savings = value("savings")
+    const invest = value("invest")
     return {
       ...state,
       account: {
@@ -449,6 +460,7 @@ export function createEngineClient(
         ...(chats && { chats }),
         ...(notifications && { notifications }),
         ...(savings && { savings }),
+        ...(invest && { invest }),
       },
     }
   }

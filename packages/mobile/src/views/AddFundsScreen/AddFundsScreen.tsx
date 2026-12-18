@@ -1,4 +1,8 @@
-import type { DepositToken, EngineFailure } from "@obsidion/mobile-engine/protocol"
+import type {
+  DepositToken,
+  EngineFailure,
+  EngineInvestLine,
+} from "@obsidion/mobile-engine/protocol"
 import { useEffect, useState } from "react"
 import { StyleSheet, View } from "react-native"
 import {
@@ -31,6 +35,10 @@ interface Props {
   engine: EngineClient
   /** Opens the deposit address page for the token. */
   onPick(token: DepositToken): void
+  /** The investing assets. Ethereum lists each with a `coin`, which its Invest page deposits. */
+  invest: EngineInvestLine[]
+  /** Opens the Invest deposit page for the asset. */
+  onInvest(line: EngineInvestLine): void
   /** Absent while the build has no Connect wallet path. */
   onConnectWallet?(): void
   onBack(): void
@@ -38,8 +46,19 @@ interface Props {
   testNetwork?: string
 }
 
-/** Add money's page: the network, and the token a deposit address on Ethereum takes. */
-export function AddFundsScreen({ engine, onPick, onConnectWallet, onBack, testNetwork }: Props) {
+/**
+ * Add money's page: the network, and the token a deposit address on Ethereum takes. An investing
+ * asset's row opens its Invest deposit page instead.
+ */
+export function AddFundsScreen({
+  engine,
+  onPick,
+  invest,
+  onInvest,
+  onConnectWallet,
+  onBack,
+  testNetwork,
+}: Props) {
   const [tokens, setTokens] = useState<DepositToken[]>()
   const [failure, setFailure] = useState<EngineFailure>()
   const [attempt, setAttempt] = useState(0)
@@ -57,9 +76,29 @@ export function AddFundsScreen({ engine, onPick, onConnectWallet, onBack, testNe
       current = false
     }
   }, [engine, attempt])
-  const shown = tokens && searchTokens(tokens, query)
   const test = network === "ethereum" ? testNetwork : undefined
   const name = test ?? copy.networks[network]
+  const shown =
+    tokens &&
+    searchTokens(
+      [
+        ...tokens.map((token) => ({
+          key: token.address,
+          symbol: token.symbol,
+          name: token.name,
+          pick: () => onPick(token),
+        })),
+        // No other network takes a deposit into Invest. The row names no destination: the
+        // deposit page says where the funds land.
+        // ponytail: Invest's coins follow Wallet's, as the web's `orderAddMoneyTokens` lists ETH
+        // after USDC, USDT and DAI. A Wallet coin outside those needs the engine to order the
+        // whole list, since `orderAddMoneyTokens` runs in the page only.
+        ...(network === "ethereum" ? invest : []).flatMap((line) =>
+          line.coin ? [{ key: line.id, ...line.coin, pick: () => onInvest(line) }] : [],
+        ),
+      ],
+      query,
+    )
   return (
     <>
       <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
@@ -104,17 +143,17 @@ export function AddFundsScreen({ engine, onPick, onConnectWallet, onBack, testNe
             {fill(copy.tokens, { network: name, count: String(shown.length) })}
           </GroupLabel>
         )}
-        {shown?.map((token) => (
+        {shown?.map((row) => (
           <ListRow
-            key={token.address}
-            leading={<CoinIcon symbol={token.symbol} chain={network} />}
+            key={row.key}
+            leading={<CoinIcon symbol={row.symbol} chain={network} />}
             title={
               test
-                ? fill(receiveCopy.testTokenTitle, { symbol: token.symbol })
-                : `${token.name} ${token.symbol}`
+                ? fill(receiveCopy.testTokenTitle, { symbol: row.symbol })
+                : `${row.name} ${row.symbol}`
             }
             subtitle={name}
-            onPress={network === "ethereum" ? () => onPick(token) : undefined}
+            onPress={network === "ethereum" ? row.pick : undefined}
           />
         ))}
         {!tokens && !failure && (

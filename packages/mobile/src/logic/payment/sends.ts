@@ -95,7 +95,8 @@ export function followSends(
         : await engine.requestSigned(request.method, request.params)
     if (queue !== mine || current?.step !== "asked") return
     const result = afterPay(request, reply)
-    set({ ...current, result, ...(result.outcome?.kind === "sent" && { carried: true as const }) })
+    const carried = result.outcome?.kind === "sent" && CARRIED.has(request.method)
+    set({ ...current, result, ...(carried && { carried: true as const }) })
   }
   const follow = () => {
     if (current?.step === "asked") {
@@ -127,7 +128,9 @@ export function followSends(
       set(waiting)
       follow()
       const { method, params } = request
-      if (current !== waiting || !holdsNext(payment.get()) || method === "createRequestLink") return
+      if (current !== waiting || !holdsNext(payment.get())) return
+      // The page's queue keeps no reviewed fees, so an Invest withdrawal waits on its sheet.
+      if (method === "createRequestLink" || method === "investWithdraw") return
       kept = true
       void engine.request("queueAction", {
         action: "hold",

@@ -1,7 +1,7 @@
 import type { LogOutStops } from "../../logic/signOut/signOut"
 
 export const copy = {
-  nav: { accounts: "Accounts", wallet: "Wallet", savings: "Savings" },
+  nav: { accounts: "Accounts", wallet: "Wallet", savings: "Savings", invest: "Invest" },
   openMenu: "Open menu",
   scan: "Scan QR code",
   settings: "Settings",
@@ -49,6 +49,9 @@ export const copy = {
             : move === "in"
             ? `Your ${amount} move to Savings is still being sent. Log out once it's sent.`
             : `Your ${amount} move is still being sent. Log out once it's sent.`
+        // Proposed copy, pending review. Its amount is ETH, which `amount` would show as dollars.
+        case "investWithdraw":
+          return "Your withdrawal from Invest is still being sent. Log out once it's sent."
       }
     },
     ok: "OK",

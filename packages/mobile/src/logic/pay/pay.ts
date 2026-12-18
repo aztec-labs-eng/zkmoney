@@ -134,6 +134,7 @@ export type PayRequest =
   | Asked<"createPaylink">
   | Asked<"createRequestLink">
   | Asked<"moveSavings">
+  | Asked<"investWithdraw">
 
 /**
  * The price the pay sheet reads for `request`: a withdrawal that arrives as USDC or USDT, while the
@@ -225,7 +226,8 @@ export function afterPay(
   if (
     request.method === "send" ||
     request.method === "withdraw" ||
-    request.method === "moveSavings"
+    request.method === "moveSavings" ||
+    request.method === "investWithdraw"
   )
     return { outcome: { kind: "sent" } }
   const { url } = reply.value as { url: string }

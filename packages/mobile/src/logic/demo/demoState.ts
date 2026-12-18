@@ -379,6 +379,8 @@ export function demoState(now: number): WalletState {
         balance: { atomic: "0", decimals: DECIMALS },
         lines: [],
       },
+      // The demo holds no investing asset, so Invest says it is coming, as Savings stays hidden.
+      invest: { available: false, complete: true, failed: false, lines: [] },
       chats: demoChats(items, demoAsks(now), now),
     },
     prefs: { hideBalances: false, biometricUnlock: true },

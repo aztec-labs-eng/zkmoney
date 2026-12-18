@@ -37,13 +37,15 @@ import type { ActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 import rowCopy from "../../parts/ActivityRow.copy"
 import {
   depositRowAmount,
+  withdrawalHeroAmount,
+} from "@obsidion/wallet-features/flows/activity/activityRows"
+import {
   depositRowStatusLabel,
   requestAmountText,
   rowView,
   upgradeRowStatusLabel,
 } from "../../parts/activityView"
 import { backupFeeStatus, backupFundingTitle, backupHoldLine } from "../../parts/backupFee"
-import { withdrawalHeroAmount } from "../../withdraw/WithdrawalDetailModal"
 import type { ActivityStatus } from "@obsidion/wallet-features/flows/activity/activityView"
 import type { VaultFaces } from "../../savings/vaultFaces"
 import copy from "./ActivityFeedEntry.copy"

@@ -202,7 +202,7 @@ const styles = StyleSheet.create({
 })
 
 /** The address, its first and last characters standing out. */
-function AddressText({ address }: { address: string }) {
+export function AddressText({ address }: { address: string }) {
   const { head, middle, tail } = addressParts(address)
   return (
     <Text variant="caption" tone="secondary" align="center" selectable>

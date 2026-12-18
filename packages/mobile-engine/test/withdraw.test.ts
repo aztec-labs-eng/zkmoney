@@ -564,6 +564,7 @@ describe("sending a withdrawal to another chain", () => {
         book: { upsertL1WalletContact: async () => ({} as never) },
         madeLink: () => undefined,
         payout: { arrival: noPrice, coins: async () => ["DAI"], etherfi: async () => isCash },
+        investLine: () => undefined,
       },
     )
     const sent = payments.withdraw.run(

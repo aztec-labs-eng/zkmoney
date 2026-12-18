@@ -264,13 +264,14 @@ const bringsIn = (payment: EnginePayment) =>
 /**
  * What the account can still pay: its balance, less the last payment while the page holds the next
  * one, since the balance moves only once that payment is in a block. A paylink's claim or cancel
- * takes nothing from it.
+ * takes nothing from it, and neither does an Invest withdrawal, which pays out of Invest.
  */
 export function spendable(
   balance: Balance | undefined,
   last: EnginePayment | undefined,
 ): Balance | undefined {
-  if (!balance || !last || bringsIn(last) || !holdsNext(last)) return balance
+  if (!balance || !last || bringsIn(last) || last.kind === "investWithdraw" || !holdsNext(last))
+    return balance
   const [whole = "0", fraction = ""] = last.amount.split(".")
   const paid = BigInt(
     `${whole}${fraction.padEnd(balance.decimals, "0").slice(0, balance.decimals)}`,
@@ -450,10 +451,14 @@ export type PaymentNotice = PaymentAbout &
     | { kind: "dropped" }
   )
 
+/** A paylink's cancel and an Invest withdrawal: their own sheets follow them, not a notice. */
+const ownSheet = (payment: EnginePayment) =>
+  payment.kind === "cancelPaylink" || payment.kind === "investWithdraw"
+
 /**
- * The payment notice on the payment the app carries, at `now`, or none: none for a paylink's
- * cancel, which its own sheet follows, none before the payment reaches Wallet, none from a few
- * seconds after the node has it, and none once it is in a block. A claim's money is in only once a
+ * The payment notice on the payment the app carries, at `now`, or none: none for a payment its own
+ * sheet follows (`ownSheet`), none before the payment reaches Wallet, none from a few seconds after
+ * the node has it, and none once it is in a block. A claim's money is in only once a
  * block has it, so its notice runs until then and says so for a few seconds after. `paused` is the
  * page's word that the phone ended the app's background time while the payment ran.
  */
@@ -463,7 +468,7 @@ export function paymentNotice(
   paused: boolean,
   now: number,
 ): PaymentNotice | undefined {
-  if (!payment || payment.kind === "cancelPaylink" || !onWallet(payment)) return undefined
+  if (!payment || ownSheet(payment) || !onWallet(payment)) return undefined
   const about = aboutOf(payment)
   const claim = payment.kind === "claimPaylink"
   switch (payment.step) {
@@ -498,7 +503,7 @@ export function paymentNotice(
  * `paymentNotice` so views schedule no timer for paylinks, in-flight claims, or unconfirmed runs.
  */
 export function noticeUntil(payment: EnginePayment | undefined): number | undefined {
-  if (!payment || payment.kind === "cancelPaylink") return undefined
+  if (!payment || ownSheet(payment)) return undefined
   const timed =
     (payment.step === "sent" &&
       payment.kind !== "claimPaylink" &&

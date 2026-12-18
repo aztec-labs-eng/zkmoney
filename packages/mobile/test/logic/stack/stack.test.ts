@@ -31,6 +31,21 @@ test("a tab's stack holds the pages opened over its own page, someone's page on 
     ["Request money", at({ tab: "ask" }), ["wallet", "ask"]],
     ["Add money", at({ tab: "addFunds" }), ["wallet", "addFunds"]],
     ["a deposit address", at({ tab: "deposit" }), ["wallet", "addFunds", "deposit"]],
+    [
+      "an Invest deposit from Invest",
+      at({ bar: "invest", tab: "investDeposit" }),
+      ["invest", "investDeposit"],
+    ],
+    [
+      "an Invest deposit from Add money",
+      at({ tab: "investDeposit", investFrom: "addFunds" }),
+      ["wallet", "addFunds", "investDeposit"],
+    ],
+    [
+      "Add money, back from an Invest deposit over it",
+      at({ tab: "addFunds", investFrom: "addFunds" }),
+      ["wallet", "addFunds"],
+    ],
     ["Settings", at({ tab: "settings" }), ["wallet", "settings"]],
     ["Account protection", at({ tab: "protection" }), ["wallet", "settings", "protection"]],
     ["Contacts from Wallet", at({ tab: "contacts" }), ["wallet", "contacts"]],
@@ -69,6 +84,16 @@ test("back leads to the page under the open one, and nowhere from a tab's own pa
     ["Request money", at({ tab: "ask" }), at({})],
     ["Add money", at({ tab: "addFunds" }), at({})],
     ["a deposit address", at({ tab: "deposit" }), at({ tab: "addFunds" })],
+    [
+      "an Invest deposit from Invest",
+      at({ bar: "invest", tab: "investDeposit" }),
+      at({ bar: "invest", tab: "invest" }),
+    ],
+    [
+      "an Invest deposit from Add money",
+      at({ tab: "investDeposit", investFrom: "addFunds" }),
+      at({ tab: "addFunds", investFrom: "addFunds" }),
+    ],
     ["Settings", at({ tab: "settings" }), at({})],
     [
       "Contacts from Send",
@@ -171,10 +196,12 @@ test("Accounts is a tab: its stack holds the pages opened from it, and back retu
   assert.deepEqual(seen, ["person", "contacts", "send", "accounts"])
 })
 
-test("only Accounts, Wallet and Savings are the tab bar's: Activity opens over them", () => {
+test("only Accounts, Wallet, Savings and Invest are the tab bar's: Activity opens over them", () => {
   assert.deepEqual(
-    (["accounts", "wallet", "savings", "activity", "send", "settings"] as const).filter(isBarTab),
-    ["accounts", "wallet", "savings"],
+    (["accounts", "wallet", "savings", "invest", "activity", "send", "settings"] as const).filter(
+      isBarTab,
+    ),
+    ["accounts", "wallet", "savings", "invest"],
   )
 })
 

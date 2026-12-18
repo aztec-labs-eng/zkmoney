@@ -1,12 +1,13 @@
 import type { EngineFailure, EngineMethod, EngineRequests } from "@obsidion/mobile-engine/protocol"
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import type { EngineClient } from "../logic/engineClient/engineClient"
 
 /**
  * The page's reply to a read, or its failure, shown only for the params it answered; none while
  * `params` is absent. With `refreshMs`, it asks again that long after each reply lands, so a late
- * reply never covers a newer one, and a refresh keeps the last reply meanwhile. With `delayMs`,
- * each new ask waits that long before reading, so rapid typing sends only the settled ask.
+ * reply never covers a newer one, and a refresh keeps the last reply meanwhile. With `delayMs`, new
+ * params ask only once they held still that long, so a typed figure asks once. The first read and
+ * a retry ask at once.
  */
 export function useEngineReply<M extends EngineMethod>(
   engine: EngineClient,
@@ -22,17 +23,22 @@ export function useEngineReply<M extends EngineMethod>(
     failure?: EngineFailure
   }>()
   const [attempt, setAttempt] = useState(0)
+  /** The params last asked for, so only a change of them waits `delayMs`. */
+  const asked = useRef<string | undefined>(undefined)
   useEffect(() => {
     if (params === undefined || key === undefined) return
     let current = true
     let timer: ReturnType<typeof setTimeout> | undefined
-    const read = () =>
+    const read = () => {
+      asked.current = key
       void engine.request(method, params).then((r) => {
         if (!current) return
         setReply(r.ok ? { key, value: r.value } : { key, failure: r.failure })
         if (refreshMs !== undefined) timer = setTimeout(read, refreshMs)
       })
-    if (delayMs) timer = setTimeout(read, delayMs)
+    }
+    if (delayMs && asked.current !== undefined && asked.current !== key)
+      timer = setTimeout(read, delayMs)
     else read()
     return () => {
       current = false
@@ -40,13 +46,10 @@ export function useEngineReply<M extends EngineMethod>(
     }
     // `key` stands for `params`, which a render builds afresh.
   }, [engine, method, key, refreshMs, delayMs, attempt])
+  const retry = useCallback(() => {
+    setReply(undefined)
+    setAttempt((n) => n + 1)
+  }, [])
   const mine = reply?.key === key ? reply : undefined
-  return {
-    value: mine?.value,
-    failure: mine?.failure,
-    retry: () => {
-      setReply(undefined)
-      setAttempt((n) => n + 1)
-    },
-  }
+  return { value: mine?.value, failure: mine?.failure, retry }
 }

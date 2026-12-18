@@ -5,6 +5,7 @@ export type Tab =
   | "request"
   | "addFunds"
   | "deposit"
+  | "investDeposit"
   | "send"
   | "ask"
   | "withdraw"
@@ -18,14 +19,14 @@ export type Tab =
  * The tab bar's tabs. Each holds a stack of pages, its own page at the bottom. Every other page,
  * Activity included, opens over the tab it was opened from.
  */
-export type BarTab = "accounts" | "wallet" | "savings"
+export type BarTab = "accounts" | "wallet" | "savings" | "invest"
 
 /** Whether `tab` is one of the tab bar's, whose page has no page under it. */
 export const isBarTab = (tab: Tab): tab is BarTab =>
-  tab === "accounts" || tab === "wallet" || tab === "savings"
+  tab === "accounts" || tab === "wallet" || tab === "savings" || tab === "invest"
 
 /** The tab bar's tabs, in order. They never change: Android's bar draws a tab added later blank. */
-export const BAR_TABS: readonly BarTab[] = ["accounts", "wallet", "savings"]
+export const BAR_TABS: readonly BarTab[] = ["accounts", "wallet", "savings", "invest"]
 
 /**
  * Whether `on`'s own page is on screen, with no page over it and no sheet or scanner (`covered`).
@@ -47,6 +48,8 @@ export interface Where {
   tab: Tab
   /** The page Contacts opened over, and goes back to. */
   contactsFrom: Opener
+  /** Set when the Invest deposit page opened over Add money rather than over Invest. */
+  investFrom?: "addFunds"
   /** Someone's page is open over the page. */
   person: boolean
 }
@@ -66,21 +69,34 @@ export interface Holds {
 export type BackAction = { kind: "page"; to: Where }
 
 /** The pages of the open tab's stack, its own page first and the open page last. */
-export function stackOf({ bar, tab, contactsFrom, person }: Where): [BarTab, ...Page[]] {
-  const pages = pagesOf(bar, tab, contactsFrom)
+export function stackOf({
+  bar,
+  tab,
+  contactsFrom,
+  investFrom,
+  person,
+}: Where): [BarTab, ...Page[]] {
+  const pages = pagesOf(bar, tab, contactsFrom, investFrom)
   return person ? [...pages, "person"] : pages
 }
 
 /**
- * A deposit address opens over Add money, where its token was picked, and Account protection over
- * Settings.
+ * A deposit address opens over Add money, where its token was picked, and so does an Invest
+ * deposit picked there. Account protection opens over Settings.
  */
-function pagesOf(bar: BarTab, tab: Tab, contactsFrom: Opener): [BarTab, ...Tab[]] {
+function pagesOf(
+  bar: BarTab,
+  tab: Tab,
+  contactsFrom: Opener,
+  investFrom?: "addFunds",
+): [BarTab, ...Tab[]] {
   if (isBarTab(tab)) return [tab]
   if (tab === "protection") return [bar, "settings", "protection"]
-  if (tab === "contacts") return [...pagesOf(bar, contactsFrom, contactsFrom), "contacts"]
-  if (tab === "requests") return [...pagesOf(bar, "contacts", contactsFrom), "requests"]
+  if (tab === "contacts")
+    return [...pagesOf(bar, contactsFrom, contactsFrom, investFrom), "contacts"]
+  if (tab === "requests") return [...pagesOf(bar, "contacts", contactsFrom, investFrom), "requests"]
   if (tab === "deposit") return [bar, "addFunds", "deposit"]
+  if (tab === "investDeposit" && investFrom) return [bar, investFrom, tab]
   return [bar, tab]
 }
 

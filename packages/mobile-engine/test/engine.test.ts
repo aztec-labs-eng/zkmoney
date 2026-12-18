@@ -50,6 +50,7 @@ import type {
   AppEvent,
   EngineActivity,
   EngineBalance,
+  EngineInvest,
   EngineSavings,
   EngineContacts,
   EnginePrefs,
@@ -107,6 +108,7 @@ const SHORT_REQUEST_LINK = "https://wallet.test/request#c"
 
 const NOTHING_YET: EngineActivity = { items: [], complete: true }
 const NO_SAVINGS: EngineSavings = { shown: false, complete: true, lines: [] }
+const NO_INVEST: EngineInvest = { available: false, complete: true, failed: false, lines: [] }
 const NOTHING_ARRIVING = { main: 0n, savings: 0n, savingsInto: new Map(), vaultSwapping: new Map() }
 const NOBODY: EngineContacts = { all: [], l1Wallets: [], recent: [], complete: true }
 
@@ -145,6 +147,7 @@ const bridged = (
       about: () => ({ amount: "5" }),
     },
     withdraw: { flow: "withdraw", run: () => Promise.resolve(SENT) },
+    investWithdraw: { flow: "withdraw", run: () => Promise.resolve(SENT) },
     moveSavings: {
       flow: "savings",
       run: () => Promise.resolve(SENT),
@@ -159,6 +162,16 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   address: ADDRESS,
   activity: activity(memoryStore(NOTHING_YET).readonly),
   savings: memoryStore(NO_SAVINGS).readonly,
+  invest: memoryStore(NO_INVEST).readonly,
+  investChart: async () => ({ failed: true }),
+  investMarket: async () => null,
+  investDeposit: async () => {
+    throw new Error("no Invest deposit")
+  },
+  investDeposits: memoryStore(undefined).readonly,
+  quoteInvestWithdrawal: async () => {
+    throw new Error("no Invest withdrawal")
+  },
   notifications: {
     list: memoryStore({ items: [], requests: [] }).readonly,
     action: () => null,
@@ -262,7 +275,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 51, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 52, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"

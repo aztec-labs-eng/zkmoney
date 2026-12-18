@@ -13,6 +13,7 @@ import type {
 } from "./protocol/account"
 import type { ContactRequests } from "./protocol/contacts"
 import type { DepositRequests } from "./protocol/deposits"
+import type { InvestRequests } from "./protocol/invest"
 import type { EngineBusy } from "./protocol/lifecycle"
 import type { LinkRequests } from "./protocol/links"
 import type { NotificationRequests } from "./protocol/notifications"
@@ -44,6 +45,7 @@ export type * from "./protocol/protection"
 export type * from "./protocol/keyAdd"
 export type * from "./protocol/reports"
 export type * from "./protocol/savings"
+export type * from "./protocol/invest"
 export type * from "./protocol/savingsMove"
 export type * from "./protocol/scan"
 export type * from "./protocol/signUp"
@@ -147,8 +149,13 @@ export type * from "./protocol/withdraw"
  * in or Remove meanwhile. It hands the app the key set's account for its one reload
  * (`handOffAccount`), and the page that loads takes it back (`takeHandedAccount`) and opens it
  * without asking.
+ * Version 52 adds Invest: the `invest` Store, with each investing asset's units, worth and price,
+ * `investChart` and `investMarket`, which read an asset's chart and market figures, and
+ * `investDeposit` with the `investDeposit` Store, which hand out an asset's deposit address and
+ * watch it, and `quoteInvestWithdrawal` with the `investWithdraw` payment, which withdraw an asset
+ * as ETH.
  */
-export type ProtocolVersion = 51
+export type ProtocolVersion = 52
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -255,6 +262,7 @@ export interface EngineRequests
     PaymentRequests,
     ContactRequests,
     DepositRequests,
+    InvestRequests,
     LinkRequests,
     NotificationRequests,
     PasskeyCreationRequests,

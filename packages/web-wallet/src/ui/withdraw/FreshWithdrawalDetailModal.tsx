@@ -26,7 +26,8 @@ import { L1AddressLabel } from "../parts/L1AddressLabel"
 import { Modal } from "../parts/Modal"
 import { DepositFact } from "../parts/DepositFact"
 import { DepositStatusValue } from "../parts/DepositStatusValue"
-import { withdrawalHeroAmount, withdrawalStatus } from "./WithdrawalDetailModal"
+import { withdrawalHeroAmount } from "@obsidion/wallet-features/flows/activity/activityRows"
+import { withdrawalStatus } from "./WithdrawalDetailModal"
 import { waitingNote } from "@obsidion/wallet-features/withdraw/waitingNote"
 
 export function FreshWithdrawalDetailModal({

@@ -16,9 +16,7 @@ import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
 import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
 import {
   depositAttribution,
-  depositGrossFigure,
   depositHeadline,
-  depositRowAmount,
   depositRowStatusLabel,
   upgradeRowStatusLabel,
 } from "../../../src/ui/parts/activityView"
@@ -91,31 +89,6 @@ describe("depositStatus", () => {
       DEPOSIT_PHASE_COPY.pendingClaim.status,
     )
     expect(depositStatus(deposit("claimed")).label).toBe("Completed")
-  })
-})
-
-describe("depositRowAmount", () => {
-  it("reads what landed for a registration, its tag price and fee taken", () => {
-    const E16 = 10n ** 16n
-    const registered = {
-      ...deposit("claimed"),
-      netAmount: (75n * E16).toString(),
-      fee: (425n * E16).toString(),
-    }
-    expect(depositRowAmount(registered, false)).toBe("+$0.75")
-  })
-
-  it("reads an investing asset's deposit in the asset's units, never as dollars", () => {
-    const E14 = 10n ** 14n
-    const swept = { ...deposit("claimed"), netAmount: (4999n * E14).toString(), fee: `${E14}` }
-    const waiting = { ...deposit("funded"), amountAtomic: (5000n * E14).toString() }
-    const short = { ...swept, netAmount: (499_996n * 10n ** 12n).toString() }
-
-    expect(depositRowAmount(swept, false, 18, "ETH")).toBe("+0.4999 ETH") // debt-check-ignore: a figure, not copy
-    expect(depositRowAmount(waiting, false, 18, "ETH")).toBe("0.5 ETH") // debt-check-ignore: a figure, not copy
-    // Floored, never rounded up to more than arrived.
-    expect(depositRowAmount(short, false, 18, "ETH")).toBe("+0.49999 ETH") // debt-check-ignore: a figure, not copy
-    expect(depositGrossFigure(swept, "full", 18, "ETH")).toBe("0.5 ETH") // debt-check-ignore: a figure, not copy
   })
 })
 
@@ -291,16 +264,5 @@ describe("a deposit's detail headline and gross", () => {
       FUNDING_TX,
     )
     expect(depositAttribution(deposit("claimed", SWEEP_TX), true).fundingTxHash).toBeUndefined()
-  })
-
-  it("shows a stable in dollars and ETH in ETH, trimmed only on a row", () => {
-    expect(depositGrossFigure(deposit("funded"))).toBe("$18")
-    const eth: SipaDeposit = {
-      ...deposit("funded"),
-      amountAtomic: "123456789000000000",
-      tokenAddress: "0x0000000000000000000000000000000000000000",
-    }
-    expect(depositGrossFigure(eth)).toBe("0.123456789 ETH") // debt-check-ignore: a figure, not copy
-    expect(depositGrossFigure(eth, "row")).toBe("0.12346 ETH") // debt-check-ignore: a figure, not copy
   })
 })
