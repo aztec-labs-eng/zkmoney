@@ -139,6 +139,15 @@ export type AnalyticsEvent =
   | "migration_step_failed"
   | "migration_resumed"
   | "migration_completed"
+  // ── 2026 Wrapped (ui/wrapped) ── The Accounts pill shown (once per page load), Watch video and
+  // Dismiss; how far the video played (`depth`), Share on X, and a failed load (`attempt`). The
+  // post's URL is never sent.
+  | "wrapped_shown"
+  | "wrapped_opened"
+  | "wrapped_watched"
+  | "wrapped_shared"
+  | "wrapped_dismissed"
+  | "wrapped_failed"
 
 /**
  * The onboarding stream (internal-docs/analytics/signup-funnel-events.md): sent on the signup platform
