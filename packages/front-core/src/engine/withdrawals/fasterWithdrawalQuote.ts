@@ -39,11 +39,11 @@ export const pageSpeedupEstimator = (
 
 /**
  * The bridge a tipped burn leaves through: the tuple that names its prover subsidy, and how the
- * prover's oracle values its token, an 18-dec dollar token when unset.
+ * prover's oracle values its token on the L1 chain, an 18-dec dollar token when unset.
  */
 export interface FasterBridge {
   tuple: (signal: AbortSignal) => Promise<{ proverSubsidy?: string }>
-  token?: TipTokenPrice
+  token?: (chainId: bigint) => TipTokenPrice
 }
 
 /** The offer's reads, a demo page's in place of {@link loadFasterWithdrawal}. */
@@ -66,11 +66,12 @@ export const loadFasterWithdrawal = async (
   const { config, chain } = page
   const tuple = await bridge.tuple(signal)
   const estimate = await estimator.estimate(await burnLanding(durations))
+  const chainId = BigInt(config.l1ChainId)
   const quote = await quoteWithdrawalProverTip(chain.l1Client(), {
-    chainId: BigInt(config.l1ChainId),
+    chainId,
     proverSubsidy: tuple.proverSubsidy as Address | undefined,
     checkpointCount: BigInt(estimate.checkpointIndex),
-    ...(bridge.token ? { token: bridge.token } : {}),
+    ...(bridge.token ? { token: bridge.token(chainId) } : {}),
   })
   return { estimate, quote }
 }

@@ -80,7 +80,7 @@ describe("wethFasterBridge", () => {
       { config: { l1ChainId: 1 }, chain } as never,
       ESTIMATE as never,
       new AbortController().signal,
-      eth ? wethFasterBridge(chain, 1) : undefined,
+      eth ? wethFasterBridge(chain) : undefined,
     )
   }
   const ASSETS = [

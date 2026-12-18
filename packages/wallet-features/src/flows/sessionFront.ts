@@ -1291,10 +1291,7 @@ export function sessionFront(
       /** The faster withdrawal's tip. */
       fasterOffer,
       /** The faster tip of a withdrawal as ETH. */
-      investFasterOffer: offersOn(
-        "investFasterOffer",
-        wethFasterBridge(page.chain, page.config.l1ChainId),
-      ),
+      investFasterOffer: offersOn("investFasterOffer", wethFasterBridge(page.chain)),
       /** When a backup add's funding is released, by its landing. */
       backupAddRelease,
       /** The saved rotations' Task, drives and steps; null for a visitor. */

@@ -11,17 +11,14 @@ import { leavesAsEth } from "./withdrawSource"
  * Wrapped ether's bridge for a tipped burn: the prover subsidy its own tuple names, and its tip
  * valued at ETH's price, so the tip is in wei.
  */
-export function wethFasterBridge(
-  chain: Pick<ChainReads, "spotAssets">,
-  l1ChainId: number,
-): FasterBridge {
+export function wethFasterBridge(chain: Pick<ChainReads, "spotAssets">): FasterBridge {
   return {
     tuple: async (signal) => {
       const asset = (await chain.spotAssets.read(signal)).find(leavesAsEth)
       if (!asset) throw new WalletError("config.invalid", "no investing asset leaves as ETH")
       return asset.held.tuple
     },
-    token: { kind: "feed", feed: ethUsdFeedOf({ chainId: BigInt(l1ChainId) }), decimals: 18 },
+    token: (chainId) => ({ kind: "feed", feed: ethUsdFeedOf({ chainId }), decimals: 18 }),
   }
 }
 
