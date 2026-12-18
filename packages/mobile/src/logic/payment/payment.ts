@@ -361,9 +361,9 @@ export function linkStanding({
   return link.step === "settled" && link.inBlock ? { kind: "confirmed" } : { kind: "pending" }
 }
 
-/** The page lists the payment in its activity: its Operation's row, or its transaction's. */
-const listed = (payment: EnginePayment, activity: EngineActivity | undefined) =>
-  !!activity?.items.some(
+/** The payment's row in the page's activity, once listed: its Operation's row, or its transaction's. */
+export const listedItem = (payment: EnginePayment, activity: EngineActivity | undefined) =>
+  activity?.items.find(
     (item) =>
       (payment.operationId !== undefined && item.id === payment.operationId) ||
       ("txHash" in payment && !!payment.txHash && item.tx?.hash === payment.txHash),
@@ -453,7 +453,7 @@ export function paymentNotice(
     case "settled":
       if (claim && payment.inBlock)
         return now - payment.since < SENT_NOTE_MS ? { ...about, kind: "sent" } : undefined
-      return payment.inBlock || listed(payment, activity)
+      return payment.inBlock || !!listedItem(payment, activity)
         ? undefined
         : { ...about, kind: "unconfirmed" }
     case "failed":
@@ -595,7 +595,7 @@ export function paymentRow(
   activity: EngineActivity | undefined,
   now: number,
 ): PaymentRow | undefined {
-  if (!payment || payment.kind !== "send" || !onWallet(payment) || listed(payment, activity))
+  if (!payment || payment.kind !== "send" || !onWallet(payment) || listedItem(payment, activity))
     return undefined
   const counterparty = `@${payment.tag ?? ""}`
   const amount = signed(paymentFigure(payment.amount), "out")

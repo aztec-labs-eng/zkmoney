@@ -91,6 +91,8 @@ export const copy = {
     cancel: "Cancel",
     wrong: "That isn't this account's @tag.",
   },
+  /** A sign-in whose request to the network got no answer. */
+  offline: "Can't reach the network. Check your connection, then log in.",
   /** A sign-up that failed before the phone saved its passkey. */
   signUpFailed: "Account not created. Try again to create your account.",
   /** A sign-up that failed after the phone saved its passkey, which the next try reuses. */
@@ -99,6 +101,8 @@ export const copy = {
   back: "Back",
   /** The demo's link, when the way in offers one in place of the hold on the title. */
   demo: "Try the demo",
+  /** A Remove the page could not be asked for, which leaves the account's row. */
+  unremoved: "Account not removed. Try again.",
   /** After a sign-out whose delete failed. */
   dataStayed:
     "Account data not removed. You're logged out, but the app couldn't remove the account's data from this phone.",

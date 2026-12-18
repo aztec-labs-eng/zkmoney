@@ -106,3 +106,6 @@ export const copy: FailureCopy = {
 
 // Proposed copy, pending review.
 export const tryAgain = "Try again"
+
+/** On the tile of a phone with no screen lock, which a passkey needs. */
+export const openSettings = "Open Settings"
