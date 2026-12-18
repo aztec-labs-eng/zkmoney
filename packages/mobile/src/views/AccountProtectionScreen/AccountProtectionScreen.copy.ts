@@ -53,6 +53,10 @@ export const copy = {
         return secondKey.ready.phoneKey
     }
   },
+  // ZKT-1226's 2.1: the badge on the passkey that logged in on this phone, and on this phone's
+  // phone key, which approves payments here.
+  loggedIn: "Logged in",
+  approvesPayments: "Approves payments",
   /** Where the account's passkey lives, under its name. */
   passkeyPlace: {
     ...secondKey.passkeyPlace,

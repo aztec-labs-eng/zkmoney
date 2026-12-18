@@ -4,6 +4,7 @@ import { GroupLabel } from "./GroupLabel"
 import { haptic } from "./haptics"
 import { Icon, type IconName } from "./Icon"
 import { pressable } from "./pressable"
+import { StatusBadge, type StatusBadgeProps } from "./StatusBadge"
 import { Text } from "./Text"
 import { opacity, radius, size, space } from "./tokens"
 import { themedStyles, usePalette } from "./theme"
@@ -32,9 +33,17 @@ export type SettingsRowProps =
     }
   /**
    * One of the things a page lists, read-only: its mark, then a line under its label, such as one
-   * of the account's keys and where it works. `dimmed` while it doesn't work here.
+   * of the account's keys and where it works. `dimmed` while it doesn't work here. `badge` marks
+   * it beside its label, such as the key that logged in.
    */
-  | { kind: "item"; label: string; icon: IconName; detail?: string; dimmed?: boolean }
+  | {
+      kind: "item"
+      label: string
+      icon: IconName
+      detail?: string
+      dimmed?: boolean
+      badge?: StatusBadgeProps
+    }
 
 /**
  * Settings' rows on one tile, under the group's title if it has one. A group whose rows are choices
@@ -143,12 +152,15 @@ function SettingsRow(row: SettingsRowProps) {
         <View
           style={[styles.row, row.dimmed && styles.dimmed]}
           accessible
-          accessibilityLabel={row.detail ? `${row.label}, ${row.detail}` : row.label}
+          accessibilityLabel={[row.label, row.badge?.label, row.detail].filter(Boolean).join(", ")}
           accessibilityState={{ disabled: !!row.dimmed }}
         >
           <Disc icon={row.icon} shape="tile" tone="control" size={size.optionMark} />
           <View style={styles.item}>
-            <Text variant="label">{row.label}</Text>
+            <View style={styles.name}>
+              <Text variant="label">{row.label}</Text>
+              {row.badge && <StatusBadge {...row.badge} />}
+            </View>
             {row.detail && (
               <Text variant="caption" tone="secondary">
                 {row.detail}
@@ -209,6 +221,7 @@ const useStyles = themedStyles(({ color }) => ({
   label: { flex: 1 },
   value: { flex: 1 },
   item: { flex: 1, gap: space[4] },
+  name: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space[8] },
   dimmed: { opacity: opacity.off },
   // React Native's iOS switch aligns itself to the top of a row taller than it.
   switch: { alignSelf: "center" },
