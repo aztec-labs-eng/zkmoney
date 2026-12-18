@@ -98,7 +98,7 @@ zk.money uses your browser's standard passkey prompt, so it works the same way a
 [passkeys.dev](https://passkeys.dev) explains how passkeys work across devices and security keys. If
 the prompt goes wrong, see [Problems at sign-up](#sign-up-problems).
 
-For zk.money Desktop, see [How to run the desktop app](/docs/desktop).
+For zk.money Desktop, see [Run the desktop app](/docs/desktop).
 
 ## <span id="sign-up-problems"></span>Problems at sign-up
 

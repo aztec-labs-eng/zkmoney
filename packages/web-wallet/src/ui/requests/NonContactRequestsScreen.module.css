@@ -9,16 +9,10 @@
   background: rgba(var(--ink-rgb), 0.05);
   text-align: left;
 }
-.avatars {
-  display: flex;
-  flex: none;
-}
-.avatars > * {
-  flex: none;
-  box-shadow: 0 0 0 2px rgba(var(--ink-rgb), 0.1);
-}
-.avatars > * + * {
-  margin-left: -12px;
+:global(.ww-shell .zkm-row-group) > .entry {
+  padding: 12px 16px;
+  border-radius: 0;
+  background: none;
 }
 .text {
   flex: 1;

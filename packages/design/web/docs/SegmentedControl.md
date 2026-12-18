@@ -24,6 +24,7 @@ Pointing at a segment turns its label to the primary color; it lays no fill over
 Use it to switch between views of one list, or between a setting's two or three values. To filter a
 long list by several categories, use `FilterChips`.
 
-`variant="pills"` sets each option apart as its own 40px pill on `--surface-faint`, spanning the
-container in equal shares, the selected one on `--surface-segment-selected`, as the earnings
-calculator's 1Y, 5Y, 10Y and 30Y.
+`variant="pills"` is a centered row of round periods, as Paper 01M90XKNP5ZJ91DYCJ72SGT4T8 bHPN draws
+a chart's 1H to 1Y: each 36px tall and at least 44px wide, 8px apart, with 12px text. Only the
+selected one has a fill, `--surface-segment-selected`; a pointer lays the shared hover fill over the
+same box. Investments' price chart and the earnings calculator's 1Y to 30Y both use it.

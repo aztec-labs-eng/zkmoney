@@ -7,6 +7,9 @@ export default {
     releasingTo: "Releasing to {chain}",
     depositLive: "Deposit in progress",
     live: "{amount} · {label}",
+    // Proposed copy, pending review.
+    arrivesInvestments: "Arrives in Investments around {time}",
+    arrivesInvestmentsSoon: "Arrives in Investments",
     upgradeComplete: "Upgrade complete",
     upgradeFailed: "Upgrade failed",
     moveFailed: "Move failed",

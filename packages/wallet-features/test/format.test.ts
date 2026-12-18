@@ -114,6 +114,16 @@ describe("assetFigure", () => {
       expect(assetFigure(units, decimals, symbol)).toBe(text)
     },
   )
+
+  it.each([
+    [E18 / 2n, "0.50 ETH"],
+    [29_091_000_000_000_000n, "0.029 ETH"],
+    [12n * E18, "12.00 ETH"],
+    [E18 / 3n, "0.3333 ETH"],
+    [10n ** 13n, "<0.0001 ETH"],
+  ])("shows %s wei between the places asked for, floored, never as none", (units, text) => {
+    expect(assetFigure(units, 18, "ETH", { min: 2, max: 4 })).toBe(text)
+  })
 })
 
 describe("coinFigure", () => {

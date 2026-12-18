@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { ComingSoonPill, RatePill, VaultCard } from "@obsidion/web-ds"
+import { ComingSoonPill, RatePill, Shimmer, SkeletonBlock, VaultCard } from "@obsidion/web-ds"
 
 const coin = (color: string) => (
   <svg width={40} height={40} viewBox="0 0 40 40" aria-hidden="true">
@@ -42,6 +42,36 @@ export const Empty: Story = {
   },
 }
 
+/** A worth that may still change: it shimmers and is marked busy. */
+export const Busy: Story = {
+  args: { valueBusy: true },
+}
+
+/** A worth not known yet: a shimmering placeholder stands in for it, with no note. */
+export const Unknown: Story = {
+  args: { value: undefined, valueBusy: true, note: undefined },
+}
+
+/** While the vault is read: blocks in the coin's, the name's, the rate name's and the worth's places. */
+export const Loading: Story = {
+  decorators: [
+    (Story) => (
+      <Shimmer active>
+        <Story />
+      </Shimmer>
+    ),
+  ],
+  args: {
+    icon: <SkeletonBlock width={40} height={40} radius={20} />,
+    title: <SkeletonBlock width={56} height={19} />,
+    subtitle: <SkeletonBlock width={140} height={17} />,
+    rate: undefined,
+    value: <SkeletonBlock width={140} height={38} />,
+    note: undefined,
+    onClick: undefined,
+  },
+}
+
 /** A long rate name at phone width wraps onto a second line rather than being cut off. */
 export const LongName: Story = {
   decorators: [
@@ -57,7 +87,7 @@ export const LongName: Story = {
   },
 }
 
-/** Two side by side, as "Your vaults" on desktop. */
+/** Two side by side, as "Vaults" on desktop. */
 export const Pair: Story = {
   decorators: [
     (Story) => (

@@ -49,6 +49,7 @@ import { rollupAddressOf } from "../../../session/chainIdentity"
 import { useSession } from "../../../session/session"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { InvitationChrome } from "../../onboarding/InvitationChrome"
+import { LinkNotReady } from "../LinkNotReady/LinkNotReady"
 import { resolveAccountlessRequest } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
 import type { TagWarning } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
 import { ExternalWalletPayModal } from "../ExternalWalletPayModal"
@@ -58,6 +59,8 @@ import { payMethodPage, requestAsk } from "@obsidion/wallet-features/flows/reque
 import { usePayMethods } from "@obsidion/wallet-features/flows/requests/usePayMethods"
 import { requestAmountDisplay } from "@obsidion/wallet-features/flows/requests/requestLink"
 import {
+  cameFromPaid,
+  fromPaidPath,
   landingPacket,
   openAccountlessRequestFlow,
   openSignedInRequestFlow,
@@ -74,6 +77,7 @@ import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/requests/RequestLandingScreen/RequestLandingScreen.copy"
 import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
 import paid from "../paidPage.module.css"
+import { PaidClaimNote } from "../PaidClaimNote/PaidClaimNote"
 
 function tagWarningCopy(warning: TagWarning, tag: string): string {
   return fmt(copy.tagWarning, {
@@ -130,7 +134,7 @@ function ShortRequestLookup({
   const navigate = useNavigate()
   const location = useLocation()
   const session = useSession()
-  useScreenFlow(
+  const flow = useScreenFlow(
     {
       open: (fragment: string) =>
         navigate(`${location.pathname}#${fragment}`, { replace: true, state: location.state }),
@@ -157,7 +161,8 @@ function ShortRequestLookup({
             latest,
           ),
   )
-  return <BootSplash />
+  const unpublished = useStore(flow.unpublished)
+  return unpublished ? <LinkNotReady kind="request" page={session.page} /> : <BootSplash />
 }
 
 function FullRequestLanding({
@@ -245,16 +250,18 @@ function SignedInRequest({
   chainIdentity?: ChainIdentity
 }) {
   const navigate = useNavigate()
-  const { pathname, hash } = useLocation()
+  const { pathname, hash, search } = useLocation()
   const { page } = useSession()
   const { analytics } = page
-  const flow = useScreenFlow({ navigate, link: `${pathname}${hash}` }, (latest) =>
+  const inputs = { navigate, link: `${pathname}${hash}`, fromPaid: cameFromPaid(search) }
+  const flow = useScreenFlow(inputs, (latest) =>
     openSignedInRequestFlow(
       {
         page,
         packet,
         standing,
         rollupAddress: () => rollupAddressOf(analytics, page, node, chainIdentity),
+        claims: page.paidClaims,
       },
       latest,
     ),
@@ -381,10 +388,12 @@ function AccountlessRequest({
 
   const result = state.kind === "resolved" ? state.result : undefined
   const refused = state.kind === "problem" && refusesRequester(state.problem)
-  // Signup returns here, where the identity branch hands the request to the send flow.
-  const startSignup = () => {
+  // Signup returns here, where the identity branch hands the request to the send flow. From the
+  // paid page it carries the paid query, so the new account opens Home bare.
+  const startSignup = (fromPaid = false) => {
     setSignup(true)
-    navigate({ pathname, hash }, { replace: true, state: { next: here } })
+    const next = fromPaid ? fromPaidPath(pathname, hash) : here
+    navigate(next, { replace: true, state: { next } })
   }
 
   if (signup) {
@@ -418,8 +427,8 @@ function AccountlessRequest({
             />
             <PrimaryGradientButton
               title={copy.createAccount}
-              buttonStyle="dark"
-              onClick={startSignup}
+              buttonStyle="secondary"
+              onClick={() => startSignup()}
             />
           </div>
           <p className="ww-invite-modal-foot">
@@ -436,7 +445,15 @@ function AccountlessRequest({
     return (
       <InvitationChrome page={page}>
         <div className="ww-invite__content ww-invite__content--landing ww-invite__content--pay">
-          <PaidPill label={requestPaidTitle(packet)} mine />
+          <div className={paid.top}>
+            <PaidPill label={requestPaidTitle(packet)} mine />
+            <PaidClaimNote
+              tag={packet.requesterTag}
+              at={way.claim.at}
+              {...(way.remind && { remind: way.remind })}
+              onRemind={flow.remind}
+            />
+          </div>
           <h1 className={paid.heading}>{copy.payPrivately}</h1>
           <PrivatePaymentCard
             fromLabel={copy.from}
@@ -446,16 +463,18 @@ function AccountlessRequest({
           />
           {!signedIn && (
             <div className={paid.foot}>
-              <PrimaryGradientButton title={copy.createAccount} onClick={startSignup} />
+              <PrimaryGradientButton title={copy.createAccount} onClick={() => startSignup(true)} />
               <p className="ww-invite-modal-foot">
                 {copy.alreadyHaveAccount}{" "}
-                <button
-                  type="button"
-                  className="zkm-btn-reset ww-invite__link"
-                  onClick={() => navigate("/enter", { state: { next: here } })}
+                <TextLink
+                  onClick={() =>
+                    navigate("/enter", { state: { next: fromPaidPath(pathname, hash) } })
+                  }
+                  inline
+                  gradient
                 >
                   {copy.logIn}
-                </button>
+                </TextLink>
               </p>
             </div>
           )}
@@ -574,8 +593,8 @@ function AccountlessRequest({
             <p className="ww-invite-modal-foot">{copy.ownPreview}</p>
             <PrimaryGradientButton
               title={copied ? copy.copied : copy.shareLink}
-              leadingIcon="share"
-              buttonStyle="dark"
+              leadingIcon="arrow-square-out"
+              buttonStyle="secondary"
               onClick={() => void share()}
             />
           </>
@@ -590,7 +609,7 @@ function AccountlessRequest({
         ) : (
           <p className="ww-invite-modal-foot">
             {copy.alreadyHaveAccount}{" "}
-            <TextLink inline onClick={() => navigate("/enter", { state: { next: here } })}>
+            <TextLink inline gradient onClick={() => navigate("/enter", { state: { next: here } })}>
               {copy.logIn}
             </TextLink>
           </p>

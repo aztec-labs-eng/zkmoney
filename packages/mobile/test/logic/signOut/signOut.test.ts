@@ -14,8 +14,9 @@ test("an answered sign-out leaves, since the page reloads whether or not its del
   })
 })
 
-test("a page that could not be asked, or went away before it replied, keeps the account signed in", () => {
-  for (const failure of [NOT_REACHED, { code: "wallet.lost", detail: "page gone" }])
+test("a page that could not be asked, went away before it replied, or a native failure keeps the account signed in", () => {
+  const nativeFailure = { code: "native.refused", detail: "signOut takes no signature" }
+  for (const failure of [NOT_REACHED, { code: "wallet.lost", detail: "page gone" }, nativeFailure])
     assert.deepEqual(
       afterSignOut({ ok: false, failure }),
       { leaving: false, failure },

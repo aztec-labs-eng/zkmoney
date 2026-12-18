@@ -247,7 +247,11 @@ export interface RegistrationBroadcastPayload {
  */
 export type RegistrationBroadcaster = (
   payload: RegistrationBroadcastPayload,
-  attempt?: { operationId?: string; onTxHash?: (txHash: string) => Promise<void> },
+  attempt?: {
+    operationId?: string
+    /** Saves the hash, with the tokens the broadcast's routes sweep. */
+    onTxHash?: (txHash: string, tokens: readonly Address[]) => Promise<void>
+  },
 ) => Promise<string>
 
 export type OxideRegistrationStage = "derive" | "claim" | "broadcast"

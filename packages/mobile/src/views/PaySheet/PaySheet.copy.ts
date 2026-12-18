@@ -68,9 +68,14 @@ export const copy = {
     slow: "Taking longer than usual · {time}",
     slowSpoken: "Taking longer than usual, {time}",
     slowWhy: "The first payment after you sign in takes the longest.",
-    /** The last payment failed while this one waited for it: it goes only if sent anyway. */
+    /**
+     * The last payment failed while this one waited for it: it goes only if sent anyway. The pay
+     * sheet's tile shows `title`, `body` and `view`; the move sheet `title`, `send` and `cancel`.
+     */
     held: {
       title: "Your last payment didn't go through",
+      body: "This one waited and wasn't sent. Send it now, or open the last one first.",
+      view: "View last payment",
       send: "Send anyway",
       cancel: "Cancel",
     },

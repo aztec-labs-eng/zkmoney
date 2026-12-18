@@ -80,6 +80,9 @@ import { PortfolioScreen } from "./ui/portfolio/PortfolioScreen/PortfolioScreen"
 import { PaymentsScreen } from "./ui/payments/PaymentsScreen/PaymentsScreen"
 import { PAYLINKS_PATH, PAYMENTS_PATH } from "./ui/shell/navPaths"
 import { InvestScreen } from "./ui/invest/InvestScreen/InvestScreen"
+import { InvestAssetScreen } from "./ui/invest/InvestAssetScreen/InvestAssetScreen"
+import { ActivityDetailHost } from "./ui/activity/ActivityDetailHost/ActivityDetailHost"
+import { AssetActivity } from "./ui/activity/AssetActivity/AssetActivity"
 import { PotsScreen } from "./ui/pots/PotsScreen/PotsScreen"
 import { BakedProfileNotice, CustomProfileNotice } from "./ui/shell/ConfigNotice"
 import { BootErrorScreen } from "./ui/shell/BootErrorScreen"
@@ -114,7 +117,7 @@ import { ActivityScreen } from "./ui/activity/ActivityScreen/ActivityScreen"
 import { WalletScreen } from "./ui/wallet/WalletScreen/WalletScreen"
 import { SavingsScreen } from "./ui/savingsAccount/SavingsScreen/SavingsScreen"
 import { EarningsCalculatorScreen } from "./ui/savingsAccount/EarningsCalculatorScreen/EarningsCalculatorScreen"
-import { NotFoundScreen } from "./ui/shell/NotFoundScreen"
+import { NotFoundScreen } from "./ui/shell/NotFoundScreen/NotFoundScreen"
 import { SettingsScreen } from "./ui/settings/SettingsScreen"
 import { LeaveGuard } from "./ui/operations/LeaveGuard/LeaveGuard"
 import { KeepOpenNotice } from "./ui/operations/KeepOpenNotice/KeepOpenNotice"
@@ -633,6 +636,17 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                             <InvestScreen
                                               openMigrationDialog={openMigrationDialog}
                                             />
+                                          }
+                                        />
+                                        <Route
+                                          path="invest/:assetId"
+                                          element={
+                                            <ActivityDetailHost>
+                                              <InvestAssetScreen
+                                                openMigrationDialog={openMigrationDialog}
+                                                activity={(line) => <AssetActivity line={line} />}
+                                              />
+                                            </ActivityDetailHost>
                                           }
                                         />
                                         <Route path="pots" element={<PotsScreen />} />

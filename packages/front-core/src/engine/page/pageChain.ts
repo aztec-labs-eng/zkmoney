@@ -46,6 +46,9 @@ import {
 /** The page's chain reads the wallet database keeps, beside the device's keys. */
 export const CHAIN_READS_PREFIX = "webwallet.chain."
 
+/** What a payer said to requesters from this device, whoever is signed in. */
+export const PAYER_PREFIX = "webwallet.payer."
+
 /** How long a signup's resolver operator is reused before the registry is read again. */
 export const RESOLVER_OPERATOR_REUSE_MS = 5 * 60_000
 

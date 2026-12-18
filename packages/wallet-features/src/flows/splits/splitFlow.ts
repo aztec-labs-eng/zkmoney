@@ -81,8 +81,8 @@ export interface SplitFlow {
   /** The name the requester goes by on the split's list; an empty one lists their tag. */
   setMyName(name: string): void
   setMine(value: string): void
-  /** Gives the place what is left of the bill. */
-  fill(place: number): void
+  /** Gives the place, or the requester's own part, what is left of the bill. */
+  fill(place: number | "mine"): void
   /** On to how they can pay, once the amounts add up. */
   next(): void
   back(): void
@@ -168,8 +168,9 @@ export function openSplitFlow(
     fill(place) {
       const s = state.get()
       const { left } = splitFormView(s)
-      if (left !== undefined && left > 0n && s.decimals !== undefined)
-        dispatch({ type: "amount", place, value: text(left, s.decimals) })
+      if (left === undefined || left <= 0n || s.decimals === undefined) return
+      const value = text(left, s.decimals)
+      dispatch(place === "mine" ? { type: "mine", value } : { type: "amount", place, value })
     },
     next() {
       if (splitFormView(state.get()).ready) dispatch({ type: "step", step: "ways" })
