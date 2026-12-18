@@ -21,7 +21,7 @@ Each deposit credits at most 3 ETH. All users share 60 ETH of deposit capacity, 
 4. Select **Review** and check the fee.
 5. Select **Withdraw ETH** and confirm with the passkey.
 
-[Predicate](/docs/glossary#predicate) checks the address first; see [Address screening](/docs/address-screening). Each withdrawal takes up to 3 ETH. The fee comes out of the amount: a network fee that follows Ethereum gas prices, plus a 0.00007 ETH protocol fee. The address must be able to receive ETH. ETH arrives in one Ethereum transaction, once the Aztec Network proves the withdrawal.
+[Predicate](/docs/glossary#predicate) checks the address first; see [Address screening](/docs/address-screening). Each withdrawal takes up to 3 ETH. The fee comes out of the amount: a network fee that follows Ethereum gas prices, plus a 0.00007 ETH protocol fee.
 
 ## Price and risk
 
