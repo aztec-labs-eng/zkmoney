@@ -23,20 +23,16 @@ Each deposit credits at most 3 ETH. All users share 60 ETH of deposit capacity, 
 
 [Predicate](/docs/glossary#predicate) checks the address first; see [Address screening](/docs/address-screening). Each withdrawal takes up to 3 ETH. The fee comes out of the amount: a network fee that follows Ethereum gas prices, plus a 0.00007 ETH protocol fee.
 
-## Price and risk
+## Price risk
 
-The price and chart come from DefiLlama, and the market figures from CoinMarketCap. The wallet reads both through zk.money's own server, which forwards each request without the user's headers. DefiLlama and CoinMarketCap see only zk.money's server. zk.money's server sees the user's IP address and the asset being priced, not their wallet address or balance.
-
-ETH's price goes up and down, so a withdrawal can be worth less in dollars than the deposit was.
+ETH is a cryptocurrency, and its price is volatile. It can rise or fall sharply in a short time, so the value of ETH in Investments can go down as well as up. Users can get back less than they put in. Past performance is not a guide to future returns. zk.money does not give investment advice.
 
 ## What is private and what is public
 
-An ETH balance sits on the [Aztec Network](/docs/glossary#aztec-network) like DAI in Wallet, so Ethereum does not show who holds it. [Oxide enclaves](/docs/glossary#enclave) decrypt amounts and addresses to check the operations they co-sign.
-
-Ethereum shows each deposit's sending address, deposit address, amount and time, and each withdrawal's amount, receiving address and time. Neither shows the user's tag. Fewer deposits pass through the WETH portal than the DAI portal, so a deposit and a withdrawal of similar amounts are easier to connect. See [Privacy](/docs/privacy).
+ETH held in Investments is private. Only deposits and withdrawals are public, because they are Ethereum transactions. See [Privacy](/docs/privacy).
 
 ## Exit and trust
 
 No zk.money service holds a user's keys or can move a user's ETH. The WETH portal runs the same contract as the DAI portal, with no owner, fixed caps and the same Oxide enclaves. The relayer and Oxide enclave steps on [Exiting zk.money](/docs/exit) apply to ETH. If no relayer finishes a withdrawal, **Activity** offers **Finalize manually**.
 
-Deposit addresses reach the WETH portal through a forwarding table contract. A single Ethereum account, not a multisig, owns it and added the ETH route. The owner can add routes for new tokens and change who receives the fees, but cannot change a route it already added. See the [trust model](/docs/trust#parties).
+See the [trust model](/docs/trust).
