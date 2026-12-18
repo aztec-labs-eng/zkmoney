@@ -1,4 +1,4 @@
-import { GradientText, PrimaryGradientButton } from "@obsidion/web-ds"
+import { GradientText, PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
 import { displayDecimals } from "@obsidion/wallet-features/format"
 import sheetCopy from "@obsidion/wallet-features/withdraw/investWithdraw.copy"
 import copy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
@@ -162,6 +162,11 @@ export function InvestEthSteps({
         errors={errors}
         notices={
           <>
+            {w.screenFailed && (
+              <TextLink onClick={w.screened.rescreen} testId="withdraw-eth-rescreen" inline>
+                {sheetCopy.address.retry}
+              </TextLink>
+            )}
             <SpeedCards {...w.speed} />
             <p className="ww-sheet__note" data-testid="withdraw-eth-locked">
               {fmt(copy.source.locked, { symbol })}

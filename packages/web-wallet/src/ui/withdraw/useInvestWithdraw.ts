@@ -86,7 +86,7 @@ export function useInvestWithdraw({
   if (maxed && max !== undefined && formatUnits(max, decimals) !== amount)
     setAmount(formatUnits(max, decimals))
   const typedError = asset ? amountError(amount, decimals) : undefined
-  const atomic = amount && !typedError ? parseUnits(amount, decimals) : undefined
+  const atomic = asset && amount && !typedError ? parseUnits(amount, decimals) : undefined
   const cleared = screened.cleared ? recipient : null
   // Faster on wrapped ether's own bridge; it opens on Standard whatever the tip.
   const choice = useSpeedChoice(session, {

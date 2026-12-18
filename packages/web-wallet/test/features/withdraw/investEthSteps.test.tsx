@@ -1,0 +1,95 @@
+/**
+ * The withdraw flow's ETH amount step: what it offers when the Ethereum address check fails. The
+ * withdrawal it shows is a fake with only the fields the step reads.
+ */
+import { act } from "react"
+import type { Root } from "react-dom/client"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import sheetCopy from "@obsidion/wallet-features/withdraw/investWithdraw.copy"
+import { InvestEthSteps } from "../../../src/ui/withdraw/WithdrawFlow/InvestEthSteps/InvestEthSteps"
+import type { InvestWithdrawal } from "../../../src/ui/withdraw/useInvestWithdraw"
+import { closeTestSession, pageRoot } from "../../support/page"
+import { openTestSession } from "../../support/session"
+
+const ADDRESS = `0x${"dd".repeat(20)}`
+
+/** A form whose address check `screenFailed` says failed, retried through `rescreen`. */
+const withdrawal = (screenFailed: boolean, rescreen: () => void) =>
+  ({
+    symbol: "ETH",
+    decimals: 18,
+    units: 5n * 10n ** 17n,
+    phase: "form",
+    amount: "",
+    type: () => {},
+    max: 5n * 10n ** 17n,
+    useMax: () => {},
+    figure: () => "0.5 ETH",
+    quote: { status: "waiting", late: false },
+    fee: { label: sheetCopy.fee, value: sheetCopy.noFigure },
+    receives: { label: sheetCopy.receives, value: sheetCopy.noFigure },
+    addressLine: screenFailed ? sheetCopy.address.unchecked : undefined,
+    screenFailed,
+    screened: { rescreen },
+    flow: { review: () => {} },
+    leave: () => {},
+    speed: {
+      choice: {
+        loading: true,
+        speed: "standard",
+        setSpeed: () => {},
+        settled: false,
+        held: false,
+        pricedTip: 0n,
+      },
+      outcome: { proverTip: 0n },
+      tipFigure: () => "",
+    },
+  } as unknown as InvestWithdrawal)
+
+describe("InvestEthSteps", () => {
+  let container: HTMLDivElement
+  let root: Root
+  const render = (w: InvestWithdrawal) =>
+    act(async () =>
+      root.render(
+        <InvestEthSteps
+          withdrawal={w}
+          coin="ETH"
+          from={{ icon: null, symbol: "ETH", detail: "Investments" }}
+          to={{ who: ADDRESS, name: ADDRESS, address: ADDRESS }}
+          network={{ chainId: 1, name: "Ethereum" }}
+          onClose={() => {}}
+        />,
+      ),
+    )
+  const retry = () => container.querySelector('[data-testid="withdraw-eth-rescreen"]')
+
+  beforeEach(() => {
+    openTestSession()
+    container = document.createElement("div")
+    document.body.appendChild(container)
+    root = pageRoot(container)
+  })
+
+  afterEach(async () => {
+    await act(async () => root.unmount())
+    container.remove()
+    closeTestSession()
+  })
+
+  it("retries a failed address check from the amount step", async () => {
+    const rescreen = vi.fn()
+    await render(withdrawal(true, rescreen))
+
+    await act(async () => (retry() as HTMLElement).click())
+
+    expect(rescreen).toHaveBeenCalledOnce()
+  })
+
+  it("offers no retry while the check has not failed", async () => {
+    await render(withdrawal(false, vi.fn()))
+
+    expect(retry()).toBeNull()
+  })
+})

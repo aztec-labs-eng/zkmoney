@@ -1,5 +1,5 @@
 /**
- * An ETH withdrawal's speed as useInvestWithdraw prices it: the tip comes from wrapped ether's own
+ * An ETH withdrawal as useInvestWithdraw prices it: the tip comes from wrapped ether's own
  * offer, never Wallet's, and the tip the review opened on stands through later quotes. The session
  * is real; its two offers and the withdrawal's quote are fakes that answer at once.
  */
@@ -51,17 +51,28 @@ const offerAt = (tip: () => bigint) => async (): Promise<FasterWithdrawalQuote> 
   quote: { proverTip: tip(), gasPriceWei: 1n, usdPerEth: 3_000n * 10n ** 8n, subsidy: 0n },
 })
 
-describe("useInvestWithdraw: speed", () => {
+describe("useInvestWithdraw", () => {
   let container: HTMLDivElement
   let root: Root
   let w: InvestWithdrawal
   let wethTip: bigint
+  /** The investing asset the steps show; none once they close. */
+  let line: InvestLineFigures | undefined
   let asked: InvestWithdrawRequest[]
   let session: ReturnType<typeof openTestSession>
   const Probe = () => {
-    w = useInvestWithdraw({ line: LINE, address: RECIPIENT, onClose: () => {} })
+    w = useInvestWithdraw({ line, address: RECIPIENT, onClose: () => {} })
     return null
   }
+  const render = () =>
+    act(async () =>
+      root.render(
+        createElement(ScreeningProvider, {
+          screenings: testScreenings(passThroughScreener),
+          children: createElement(Probe),
+        }),
+      ),
+    )
   const lastTip = () => asked.at(-1)?.proverTip
   const offeredTip = () => {
     const state = session.investFasterOffer.get()
@@ -72,6 +83,7 @@ describe("useInvestWithdraw: speed", () => {
 
   beforeEach(async () => {
     wethTip = WETH_TIP
+    line = LINE
     asked = []
     session = openTestSession({ wallet: {} })
     const page = session.page
@@ -110,14 +122,7 @@ describe("useInvestWithdraw: speed", () => {
     container = document.createElement("div")
     document.body.appendChild(container)
     root = pageRoot(container)
-    await act(async () =>
-      root.render(
-        createElement(ScreeningProvider, {
-          screenings: testScreenings(passThroughScreener),
-          children: createElement(Probe),
-        }),
-      ),
-    )
+    await render()
     await act(async () => w.type("0.25"))
     await settle()
   })
@@ -152,5 +157,15 @@ describe("useInvestWithdraw: speed", () => {
     expect(w.quoted?.proverTip).toBe(WETH_TIP)
     expect(lastTip()).toBe(WETH_TIP)
     expect(w.requoted).toBe(false)
+  })
+
+  it("starts an empty form once the steps close on text that is not an amount", async () => {
+    await act(async () => w.type("1e3"))
+
+    line = undefined
+    await render()
+
+    expect(w.amount).toBe("")
+    expect(w.atomic).toBeUndefined()
   })
 })
