@@ -1,17 +1,21 @@
-/* The marketing site's 404 look (packages/marketing-web/src/notFound/notFound.css), drawn with the
-   wallet's tokens so it follows the wallet's theme. */
+/* The 404 that the marketing site and the wallet share: a gradient numeral, a heading, a line and an
+   action. A page sets --gradient-brand, --text-primary, --text-secondary and --font-display, as the
+   wallet's theme does. */
 
-/* `.ww-invite__content`, wide enough for the heading to sit on one line on a desktop. */
-.content {
+.zkm-not-found {
   display: flex;
   flex-direction: column;
   align-items: center;
+  gap: 16px;
   width: min(720px, 100%);
   text-align: center;
 }
 
-.code {
-  margin: 0 0 16px;
+.zkm-not-found > * {
+  margin: 0;
+}
+
+.zkm-not-found__code {
   background: var(--gradient-brand);
   background-clip: text;
   -webkit-background-clip: text;
@@ -23,8 +27,7 @@
   letter-spacing: -0.06em;
 }
 
-.title {
-  margin: 0 0 16px;
+.zkm-not-found__title {
   color: var(--text-primary);
   font-family: var(--font-display);
   font-size: clamp(30px, 8vw, 42px);
@@ -34,9 +37,19 @@
   text-wrap: balance;
 }
 
-/* A landscape phone drops the decorative numeral, so the button stays above the fold. */
+.zkm-not-found__lede {
+  color: var(--text-secondary);
+  font-size: 17px;
+  line-height: 26px;
+}
+
+.zkm-not-found__action {
+  margin-top: 16px;
+}
+
+/* A landscape phone drops the decorative numeral, so the action stays above the fold. */
 @media (max-height: 500px) {
-  .code {
+  .zkm-not-found__code {
     display: none;
   }
 }
