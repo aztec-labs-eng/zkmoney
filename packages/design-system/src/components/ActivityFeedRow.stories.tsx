@@ -1,5 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { ActivityFeedRow, ActivityFeedSkeleton, RowGroup, SectionHeader } from "@obsidion/web-ds"
+import {
+  ActivityFeedRow,
+  ActivityFeedSkeleton,
+  RowGroup,
+  SectionHeader,
+} from "@obsidion/web-ds"
 
 const meta = {
   title: "Rows & Lists/ActivityFeedRow",

@@ -11,5 +11,5 @@ divider and outline uses.
 Use it for every list of status rows: a day on Activity, the Wallet page's latest activity,
 Requests' received and sent lists, Paylinks, Savings' activity and an asset's Activity. A pointer
 over a row lights it across the card's full width, with the card's corners on the first and last
-row, and leaves the dividers as they are; a pointer over a row's button lights only the button. Keep
-an `EmptyState` outside the group.
+row, and leaves the dividers as they are; a pointer over a row's button lights only the button.
+Keep an `EmptyState` outside the group.

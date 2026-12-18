@@ -9,7 +9,6 @@ box.
 
 `art` takes the circle's place, such as a `MarkStack` of what is held and what is coming.
 
-`plain` drops the card's fill and edge, so the column sits on the page, as Investments' More coming
-soon under its assets.
+`plain` drops the card's fill and edge, so the column sits on the page, as Investments' More coming soon under its assets.
 
 Use it as the whole content of such a page. A pill beside a navigation entry is `ComingSoonPill`.

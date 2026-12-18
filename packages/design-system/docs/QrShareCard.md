@@ -7,8 +7,7 @@ the `code` the caller draws (a QR with a mark in its middle), and the right colu
 `title`, the `body` in the secondary color, and an `expandLabel` link with a QR glyph. The tile is a
 button named by `codeLabel`; it and the link both call `onExpand`, which shows the code full screen.
 
-With `shareLabel` and `onShare` a second link with a share glyph sits beside it, 16px away, as Split
-a bill's "Share".
+With `shareLabel` and `onShare` a second link with a share glyph sits beside it, 16px away, as Split a bill's "Share".
 
 The tile is white in every theme (`--qr-surface`), so any camera reads the code. It is 160px on
 wider screens and 132px on a phone.

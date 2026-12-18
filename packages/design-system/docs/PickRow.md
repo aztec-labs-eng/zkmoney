@@ -3,9 +3,8 @@ category: Rows & Lists
 ---
 
 One row of a list to pick one from, as the names on a split: a 32px initial avatar, the name, the
-value at the end (an amount) and a radio after it (the shared `zkm-radio` disc, as the withdrawal
-speed cards draw it), on the card fill with 16px corners. The rows of one list form a radio group:
-each is a `radio` button.
+value at the end (an amount) and a radio after it (the shared `zkm-radio` disc, as the withdrawal speed cards draw it), on the card fill with 16px corners. The rows of
+one list form a radio group: each is a `radio` button.
 
 The picked row takes a 2px indigo edge, the indigo avatar and the filled radio. A row with no
 `onPick` is done, as a share already paid: no fill, a hairline edge, the avatar and name dimmed, its
