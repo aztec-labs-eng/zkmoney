@@ -26,3 +26,6 @@ centered on the dot.
 
 `avatar` takes the disc's place, such as the avatar of the person a notification is about, and
 `action` is a button of its own after the row, such as "Pay" on a split share still owed.
+
+Its title and subtitle take the row text tokens for a 36px avatar, `--row-36-*` in `styles.css`: a
+14px title on an 18px line, a 2px gap and a 12px subtitle on a 16px line.

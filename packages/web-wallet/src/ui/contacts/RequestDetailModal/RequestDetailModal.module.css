@@ -1,21 +1,7 @@
 .reviewCardDivider {
   border-top: 1px solid var(--border-hairline);
 }
-/* Request detail modal: the red cancel pill and the cancel-confirm art card. */
-:global(.ww-shell) .dangerBtn {
-  width: 100%;
-  padding: 16px;
-  border-radius: 9999px;
-  border: 1px solid var(--border-hairline);
-  background: rgba(var(--accent-pink-rgb), 0.05);
-  color: var(--accent-pink);
-  font-size: 18px;
-  font-weight: 600;
-  text-align: center;
-}
-:global(.ww-shell) .dangerBtn:disabled {
-  opacity: 0.6;
-}
+/* Request detail modal: the centered card a failed load shows. */
 .cancelConfirm {
   display: flex;
   flex-direction: column;

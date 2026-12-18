@@ -32,7 +32,7 @@ export function InviteCard({
     <section className={`zkm-invite-card zkm-invite-card--${layout}`}>
       <div className="zkm-invite-card__info">
         <span className="zkm-invite-card__icon">
-          <Icon name="contacts-line" size={16} />
+          <Icon name="user-plus" size={16} />
         </span>
         <span className="zkm-invite-card__text">
           <span className="zkm-invite-card__title">{title}</span>
@@ -59,7 +59,7 @@ export function InviteCard({
           onClick={onShare}
         >
           {shareLabel}
-          <Icon name="share" size={16} />
+          <Icon name="arrow-square-out" size={16} />
         </button>
       </div>
     </section>

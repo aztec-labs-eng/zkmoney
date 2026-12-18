@@ -10,12 +10,18 @@ export interface ComingSoonCardProps {
   body?: string
   /** Under the body, such as a "Notify me" button. */
   action?: ReactNode
+  /** No card behind it: the column sits on the page, as Investments' More coming soon. */
+  plain?: boolean
 }
 
 /** Stands in for a section that is not open yet. */
-export function ComingSoonCard({ icon, art, title, body, action }: ComingSoonCardProps) {
+export function ComingSoonCard({ icon, art, title, body, action, plain }: ComingSoonCardProps) {
   return (
-    <section className="zkm-coming-soon-card">
+    <section
+      className={
+        plain ? "zkm-coming-soon-card zkm-coming-soon-card--plain" : "zkm-coming-soon-card"
+      }
+    >
       {art ?? (
         <span className="zkm-coming-soon-card__icon">
           <Icon name={icon} size={28} />
