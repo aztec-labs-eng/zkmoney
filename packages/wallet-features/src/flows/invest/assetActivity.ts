@@ -58,6 +58,17 @@ function rowOf(
       since: record.startTime,
     }
   }
+  // A bridge-in on its way: once filled, its deposit's row carries it.
+  if (item.kind === "bridgeIn" && !item.pays) {
+    const { record } = item
+    const failed = record.status !== "pending" && record.status !== "filled"
+    return {
+      kind: "deposit",
+      status: failed ? "failed" : item.pending ? "pending" : "done",
+      units: rescale(BigInt(record.outputAmount), record.outputDecimals, decimals),
+      since: record.startTime,
+    }
+  }
   if (item.kind === "withdrawal") {
     const { record } = item
     return {

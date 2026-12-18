@@ -17,12 +17,21 @@ type AssetTokens = Pick<SpotAsset, "held">
 
 const same = (a: string | undefined, b: string) => a?.toLowerCase() === b.toLowerCase()
 
-/** Whether a feed item moves `asset`: a deposit that settles in its token, or a withdrawal that burns it. */
+/**
+ * Whether a feed item moves `asset`: a deposit that settles in its token, a bridge-in on its way
+ * that lands it, or a withdrawal that burns it.
+ */
 export function movesAsset(item: FeedItem, asset: AssetTokens): boolean {
   if (item.kind === "deposit") return same(depositSettlesIn(item.record), asset.held.underlying)
+  if (item.kind === "bridgeIn")
+    return !item.pays && same(item.record.outputToken, asset.held.underlying)
   if (item.kind === "withdrawal") return same(item.record.deployment?.l2Token, asset.held.l2Token)
   return false
 }
+
+/** Whether a feed item moves any of the investing `assets`: its asset's page lists it, not Wallet. */
+export const movesInvesting = (item: FeedItem, assets: readonly AssetTokens[]): boolean =>
+  assets.some((asset) => movesAsset(item, asset))
 
 /**
  * The id of the investing asset a deposit that settles in `settlesIn` lands in; undefined when it

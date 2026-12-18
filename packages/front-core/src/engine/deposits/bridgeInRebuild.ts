@@ -81,6 +81,7 @@ async function bridgeInOf(
     inputDecimals: token?.decimals ?? outputDecimals,
     outputSymbol,
     outputDecimals,
+    outputToken: fill.token,
     status: "filled",
     fillTxHash: deposit.fundingTxHash,
     startTime: deposit.startTime,

@@ -1,0 +1,27 @@
+{
+  "scenario": "fresh",
+  "fixtureTime": "2026-12-15T16:36:00.000Z",
+  "bootstrap": "/invest?demo=fresh&flowFixture=success&investFixture=bridging",
+  "path": "/invest?demo=fresh&flowFixture=success&investFixture=bridging",
+  "ready": { "testId": "invest-asset-eth" },
+  "steps": [
+    { "action": "click", "testId": "invest-asset-eth" },
+    { "action": "waitFor", "testId": "asset-activity" },
+    { "action": "scroll", "selector": ".ww-main", "top": "end" },
+    { "action": "wait", "ms": 600 },
+    {
+      "action": "screenshot",
+      "file": "ether-activity.png",
+      "state": "The Ether page's Activity: ETH bridging in from Base, the ETH deposit and the ETH withdrawal"
+    },
+    { "action": "goto", "path": "/wallet?demo=fresh&flowFixture=success&investFixture=bridging" },
+    { "action": "waitFor", "testId": "wallet" },
+    { "action": "wait", "ms": 1500 },
+    {
+      "action": "screenshot",
+      "file": "wallet.png",
+      "state": "Wallet: the dollar deposit and the send, none of Ether's activity",
+      "fullPage": true
+    }
+  ]
+}

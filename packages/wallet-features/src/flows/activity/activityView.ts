@@ -7,7 +7,7 @@ import {
   type SpotAsset,
 } from "@obsidion/front-core/headless"
 import { isUnsettled, isUnclaimedLink } from "../paylink/unclaimedLink"
-import { movesAsset } from "../invest/investAsset"
+import { movesAsset, movesInvesting } from "../invest/investAsset"
 
 export { isUnclaimedLink }
 
@@ -20,7 +20,10 @@ export type CalendarDay = string
 export type ActivityDate = { period: ActivityPeriod } | { from: CalendarDay; to: CalendarDay }
 
 export interface ActivityFilters {
-  /** Unset lists the Wallet's feed, which carries every Savings move too. */
+  /**
+   * Unset lists the Wallet's feed, which carries every Savings move and investing asset's activity
+   * too. `wallet` leaves out what moves an investing asset, unless an asset filter names it.
+   */
   account?: ActivityAccount
   /** A holding id; applies under Savings only. */
   vault?: string
@@ -174,11 +177,22 @@ export function selectActivity(
     items: paged.filter(
       (item) =>
         (filters.paylinks ? isUnclaimedLink(item) : !isUnsettled(item)) &&
-        (filters.asset === undefined || (!!asset && movesAsset(item, asset))) &&
+        (filters.asset === undefined
+          ? filters.account !== "wallet" || !movesInvesting(item, assets)
+          : !!asset && movesAsset(item, asset)) &&
         keep(item),
     ),
   }
 }
+
+/**
+ * What the Wallet page lists of Main's `items`: all but what moves an investing asset, which that
+ * asset's page lists. Everything until the assets are read.
+ */
+export const selectWalletItems = (
+  items: readonly FeedItem[],
+  assets: readonly Pick<SpotAsset, "held">[] | undefined,
+): FeedItem[] => items.filter((item) => !assets || !movesInvesting(item, assets))
 
 /** Items under the day each falls on, newest day first, in the order given. */
 export function groupByDay<T extends { ts: number }>(

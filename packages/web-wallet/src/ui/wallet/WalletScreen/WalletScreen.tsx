@@ -19,6 +19,8 @@ import { OldVersionLeftoversNotice } from "../../migration/OldVersionLeftoversNo
 import { oldVersionLeftovers } from "@obsidion/wallet-features/flows/migration/oldVersionLeftovers"
 import { UpgradeBanner } from "../../migration/UpgradeIntro"
 import { useUpgradeLock } from "@obsidion/wallet-features/flows/migration/useUpgradeLock"
+import { selectWalletItems } from "@obsidion/wallet-features/flows/activity/activityView"
+import { useSpotAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { ActivationHome } from "../../onboarding/ActivationHome/ActivationHome"
 import { LandingNotices } from "../../onboarding/LandingNotices/LandingNotices"
 import { ClaimLinkPrompt } from "../../paylink/ClaimLinkPrompt/ClaimLinkPrompt"
@@ -75,7 +77,10 @@ function Wallet() {
   // Requests from contacts only: the count leaves out sent requests and the non-contact inbox.
   const receivedCount = selectRequests(feed).received.length
   const unclaimedLinks = feed.items.filter(isOutstandingLink).length
-  const transactions = selectHome(feed).feed.filter((item) => !isUnsettled(item))
+  const assets = useSpotAssets(session)
+  const transactions = selectWalletItems(selectHome(feed).feed, assets).filter(
+    (item) => !isUnsettled(item),
+  )
   const vaultNames = useVaultFaces()
   const oldVersionLeft = oldVersionLeftovers({
     moves: feed.savings.items.map((item) => item.move),

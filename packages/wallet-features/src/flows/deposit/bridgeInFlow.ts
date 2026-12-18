@@ -86,7 +86,13 @@ export interface BridgeInSend {
   /** A fresh deposit address for this bridge-in. */
   recipient: () => Promise<Address | undefined>
   /** The record's units. */
-  units: { symbol: string; inputDecimals: number; outputSymbol: string; outputDecimals: number }
+  units: {
+    symbol: string
+    inputDecimals: number
+    outputSymbol: string
+    outputDecimals: number
+    outputToken: Address
+  }
   /** The bridge's fee in dollars, decimal, where it can be priced. */
   feeUsd: (quote: BridgeInQuote) => string | undefined
   /** Set when the bridge pays someone else's deposit address. */

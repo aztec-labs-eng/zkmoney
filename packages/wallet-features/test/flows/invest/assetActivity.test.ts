@@ -39,6 +39,22 @@ const withdrawal = (id: string, ts: number, phase = "done", raw: string | undefi
     },
   } as unknown as FeedItem)
 
+/** A bridge-in from Base landing 0.0998 ETH as WETH, as the feed lists it until its deposit is funded. */
+const bridgeIn = (id: string, ts: number, status: string) =>
+  ({
+    id,
+    ts,
+    kind: "bridgeIn",
+    direction: "in",
+    pending: status === "pending" || status === "filled",
+    record: {
+      status,
+      outputAmount: String((E18 * 998n) / 10_000n),
+      outputDecimals: 18,
+      startTime: ts,
+    },
+  } as unknown as FeedItem)
+
 const rows = (items: FeedItem[], over: { now?: number; price?: AssetPrice } = {}) =>
   selectAssetActivity({
     items,
@@ -87,6 +103,11 @@ describe("selectAssetActivity", () => {
     ["a failed withdrawal", withdrawal("w", SINCE, "failed"), { status: "failed" }],
     ["a failed deposit", deposit("d", SINCE, false, "failed"), { status: "failed" }],
     [
+      "a bridge-in refunded to its chain as failed",
+      bridgeIn("b", SINCE, "refunded"),
+      { kind: "deposit", status: "failed", figure: eth("0.0998") },
+    ],
+    [
       "a deposit waiting on recovery as failed",
       deposit("d", SINCE, true, "recoverable"),
       { kind: "deposit", status: "failed" },
@@ -100,6 +121,17 @@ describe("selectAssetActivity", () => {
     const [row] = rows([item])
     expect(row).toMatchObject(expected)
     expect(row?.arriving).toBeUndefined()
+  })
+
+  it("lists a bridge-in on its way as a deposit arriving", () => {
+    const [row] = rows([bridgeIn("b", SINCE, "pending")])
+    expect(row).toMatchObject({
+      kind: "deposit",
+      status: "pending",
+      arriving: { at: arrivalAt(GRID, SINCE) },
+      sign: "+",
+      figure: eth("0.0998"),
+    })
   })
 
   it("shows a deposit too small for its places as less than the smallest, never as none", () => {

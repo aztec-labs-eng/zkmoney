@@ -135,6 +135,8 @@ export interface BridgeInRecord {
   inputDecimals: number
   outputSymbol: string
   outputDecimals: number
+  /** The L1 token that lands; unset on a record kept before the token was. */
+  outputToken?: Address
   /** What the bridge carries, and a refund returns, where it is not `symbol`. Base units. */
   bridged?: { symbol: string; amount: string; decimals: number }
   /** `signing` until the wallet returns the call's hash or the chain shows where its nonce went. */
