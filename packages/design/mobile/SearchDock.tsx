@@ -231,6 +231,7 @@ export function SearchDock<K extends string>({
               }
               accessibilityState={{ expanded: listing }}
               accessibilityValue={activeLabel ? { text: activeLabel } : undefined}
+              focusable={!open}
               onPress={() => setListing(!listing)}
               style={({ pressed }) => pressed && !liquidGlass && pressable.pressed}
             >
@@ -301,6 +302,7 @@ export function SearchDock<K extends string>({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={copy.close}
+              focusable={open}
               onPress={dismiss}
               style={({ pressed }) => pressed && !liquidGlass && pressable.pressed}
             >
@@ -382,8 +384,8 @@ function PageResults({
 /**
  * The grid button and its menu, or the close button at the field's end, stepping aside as the search
  * opens (`p`): the grid leaves the field all the width, and the close button comes in. Glass only
- * shrinks, since UIKit draws none under a faded parent. Out of `shown`, it takes no touch and screen
- * readers skip it.
+ * shrinks, since UIKit draws none under a faded parent. While not `shown`, it takes no touch and
+ * screen readers skip it.
  */
 function Tuck({
   p,

@@ -40,7 +40,7 @@ function palette(theme: Theme) {
       menuRim: control,
       /** A card's, a row's, a field's and a round button's fill, and the tab bar's on Android and iOS 18. */
       tile,
-      /** What the search dock floats over the page: its buttons, its field, its menu's tabs and its card. */
+      /** What the search dock floats over the page: its buttons, its field and its menu's tabs. */
       float: design["surface-dock"],
       /** A secondary button's, a chip's and an initial disc's fill, and a menu item that is on. */
       control,
@@ -105,7 +105,7 @@ function palette(theme: Theme) {
     shadow: {
       /** The lift of what floats over the page, such as the menu. */
       float: design["shadow-float"],
-      /** The lift of the search dock's buttons, field, tabs and card. */
+      /** The lift of the search dock's buttons, field and tabs. */
       dock: design["shadow-dock"],
     },
   } as const
