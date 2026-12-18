@@ -56,7 +56,7 @@
     },
     {
       "action": "waitFor",
-      "testId": "withdraw-eth-locked"
+      "testId": "withdraw-invest-locked"
     },
     {
       "action": "fill",

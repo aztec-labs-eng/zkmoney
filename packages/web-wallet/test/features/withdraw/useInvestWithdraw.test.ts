@@ -1,5 +1,5 @@
 /**
- * An ETH withdrawal as useInvestWithdraw prices it: the tip comes from wrapped ether's own
+ * An investing asset's withdrawal as useInvestWithdraw prices it: the tip comes from the asset's own
  * offer, never Wallet's, and the tip the review opened on stands through later quotes. The session
  * is real; its two offers and the withdrawal's quote are fakes that answer at once.
  */
@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { getAddress, parseEther } from "viem"
 import {
   fasterOffers,
+  keyedFasterOffers,
   type FasterWithdrawalQuote,
   type InvestLineFigures,
 } from "@obsidion/front-core"
@@ -75,7 +76,7 @@ describe("useInvestWithdraw", () => {
     )
   const lastTip = () => asked.at(-1)?.proverTip
   const offeredTip = () => {
-    const state = session.investFasterOffer.get()
+    const state = session.investFasterOffer(LINE.asset.id).get()
     return state.status === "ready" ? state.value.offer?.proverTip : undefined
   }
   const settle = () =>
@@ -109,10 +110,11 @@ describe("useInvestWithdraw", () => {
         offerAt(() => DAI_TIP),
         page.now,
       ),
-      investFasterOffer: fasterOffers(
+      // Only the line's own asset has an offer.
+      investFasterOffer: keyedFasterOffers<[string], Record<string, never>>(
         page.query,
         {},
-        offerAt(() => wethTip),
+        ([assetId]) => offerAt(() => (assetId === LINE.asset.id ? wethTip : 0n))(),
         page.now,
         "investFasterOffer",
       ),
@@ -150,7 +152,7 @@ describe("useInvestWithdraw", () => {
     expect(w.phase).toBe("review")
 
     wethTip = WETH_TIP * 3n
-    await act(async () => session.investFasterOffer.refresh())
+    await act(async () => session.investFasterOffer(LINE.asset.id).refresh())
     await act(async () => void (await vi.waitFor(() => expect(offeredTip()).toBe(wethTip))))
 
     expect(w.speed.outcome.proverTip).toBe(WETH_TIP)

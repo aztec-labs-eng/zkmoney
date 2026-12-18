@@ -38,12 +38,14 @@ export const pageSpeedupEstimator = (
   )
 
 /**
- * The bridge a tipped burn leaves through: the tuple that names its prover subsidy, and how the
- * prover's oracle values its token on the L1 chain, an 18-dec dollar token when unset.
+ * The bridge a tipped burn leaves through, as read on the L1 chain `chainId`: the prover subsidy its
+ * tuple names, and how the prover's oracle values its token, an 18-dec dollar token when unset.
  */
 export interface FasterBridge {
-  tuple: (signal: AbortSignal) => Promise<{ proverSubsidy?: string }>
-  token?: (chainId: bigint) => TipTokenPrice
+  read: (
+    signal: AbortSignal,
+    chainId: bigint,
+  ) => Promise<{ proverSubsidy?: string; tipToken?: TipTokenPrice }>
 }
 
 /** The offer's reads, a demo page's in place of {@link loadFasterWithdrawal}. */
@@ -61,17 +63,17 @@ export const loadFasterWithdrawal = async (
   },
   estimator: Pick<WithdrawalSpeedupEstimator, "estimate">,
   signal: AbortSignal,
-  bridge: FasterBridge = { tuple: (s) => page.chain.oxideTuple.read(s) },
+  bridge: FasterBridge = { read: async (s) => page.chain.oxideTuple.read(s) },
 ): Promise<FasterWithdrawalQuote> => {
   const { config, chain } = page
-  const tuple = await bridge.tuple(signal)
-  const estimate = await estimator.estimate(await burnLanding(durations))
   const chainId = BigInt(config.l1ChainId)
+  const { proverSubsidy, tipToken } = await bridge.read(signal, chainId)
+  const estimate = await estimator.estimate(await burnLanding(durations))
   const quote = await quoteWithdrawalProverTip(chain.l1Client(), {
     chainId,
-    proverSubsidy: tuple.proverSubsidy as Address | undefined,
+    proverSubsidy: proverSubsidy as Address | undefined,
     checkpointCount: BigInt(estimate.checkpointIndex),
-    ...(bridge.token ? { token: bridge.token(chainId) } : {}),
+    ...(tipToken ? { token: tipToken } : {}),
   })
   return { estimate, quote }
 }

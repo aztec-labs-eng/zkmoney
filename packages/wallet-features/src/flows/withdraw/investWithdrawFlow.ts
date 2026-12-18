@@ -18,7 +18,6 @@ import {
 } from "@obsidion/front-core/headless"
 import {
   EXECUTOR_UNWRAP_ADAPTERS,
-  EXECUTOR_UNWRAP_BRIDGE,
   RAIL_REGISTERED,
   buildExecutorUnwrap,
   nextOperationId,
@@ -42,6 +41,7 @@ import {
   type RescanToken,
   type WithdrawSession,
 } from "./withdrawGateway"
+import { investExit } from "./withdrawSource"
 import {
   investWithdrawTransition,
   type InvestWithdrawEvent,
@@ -65,10 +65,8 @@ export type InvestWithdrawQuotes = (
 async function unwrapRail(chain: InvestChain, id: string, signal?: AbortSignal) {
   const asset = (await chain.spotAssets.read(signal)).find((held) => held.id === id)
   if (!asset) throw new WalletError("invariant", `no investing asset ${id}`)
-  // The adapter unwraps wrapped ether alone: another token sent through it would stay in it.
-  if (asset.held.tuple.bridgeKey !== EXECUTOR_UNWRAP_BRIDGE) {
-    throw new WalletError("config.invalid", `${id} is not wrapped ether`)
-  }
+  // The adapter unwraps only what its exit says unwraps: another token would stay in it.
+  if (!investExit(asset)?.unwraps) throw new WalletError("config.invalid", `${id} does not unwrap`)
   const rail = await executorRail(chain, asset.held.tuple, EXECUTOR_UNWRAP_ADAPTERS)
   if (!rail) throw new WalletError("config.invalid", `no executor unwraps ${id}`)
   return { asset, ...rail }

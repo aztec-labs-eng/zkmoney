@@ -148,11 +148,11 @@ import {
 import type { WithdrawInputs } from "@obsidion/wallet-features/flows/withdraw/withdrawScreenFlow"
 import { RecipientCoinBalance } from "../RecipientCoinBalance/RecipientCoinBalance"
 import { SpeedCards } from "./SpeedCards/SpeedCards"
-import { InvestEthSteps } from "./InvestEthSteps/InvestEthSteps"
+import { InvestAssetSteps } from "./InvestAssetSteps/InvestAssetSteps"
 import { useInvestLines } from "@obsidion/wallet-features/flows/withdraw/useInvestLines"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
 import {
-  selectEthSources,
+  selectInvestSources,
   selectWithdrawSource,
   withdrawSourceDestination,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawSource"
@@ -377,12 +377,12 @@ export function WithdrawFlow({
   const etherfiCash = !s.donation && (etherfiContact || isEtherfiCash(etherfiRead))
   const investLines = useInvestLines(session)
   const payee = { donation: !!s.donation, etherfiCash }
-  const ethSources = selectEthSources(investLines, payee)
+  const investSources = selectInvestSources(investLines, payee)
   const source = selectWithdrawSource(investLines, picked, payee)
   const investLine = source.kind === "invest" ? source.line : undefined
   const locked = withdrawSourceDestination(source, l1ChainId)
   const investShown = !!locked && step === "amount"
-  // Read only while the ETH steps show; another asset, or none, starts an empty form.
+  // Read only while the investing asset's steps show; another asset, or none, starts an empty form.
   const ethWithdrawal = useInvestWithdraw({
     line: investShown ? investLine : undefined,
     address: investShown ? recipient ?? "" : "",
@@ -1045,7 +1045,7 @@ export function WithdrawFlow({
             detail: copy.source.invest,
           }
         : mainTransferAsset()
-    if (ethSources.length === 0 && !investLine) return base
+    if (investSources.length === 0 && !investLine) return base
     const pick = (id: string) => {
       setSourceOpen(false)
       setPicked(id === WALLET_SOURCE ? undefined : id)
@@ -1075,9 +1075,9 @@ export function WithdrawFlow({
                 ),
                 testId: "withdraw-source-wallet",
               },
-              ...ethSources.map((line) => {
+              ...investSources.map((line) => {
                 const symbol = sourceSymbol(line.asset.id)
-                const leaves = withdrawSourceDestination({ kind: "invest", line }, l1ChainId)!.coin
+                const leaves = line.exit.coin
                 return {
                   id: line.asset.id,
                   icon: (
@@ -1099,7 +1099,7 @@ export function WithdrawFlow({
     // Ethereum, the first network, is where an investing asset leaves.
     const network = networks[0]!
     return (
-      <InvestEthSteps
+      <InvestAssetSteps
         coin={destination.coin}
         withdrawal={ethWithdrawal}
         from={fromAsset()}

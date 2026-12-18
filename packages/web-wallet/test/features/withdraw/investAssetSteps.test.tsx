@@ -1,12 +1,12 @@
 /**
- * The withdraw flow's ETH amount step: what it offers when the Ethereum address check fails. The
+ * The withdraw flow's amount step for an investing asset: what it offers when the Ethereum address check fails. The
  * withdrawal it shows is a fake with only the fields the step reads.
  */
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import sheetCopy from "@obsidion/wallet-features/withdraw/investWithdraw.copy"
-import { InvestEthSteps } from "../../../src/ui/withdraw/WithdrawFlow/InvestEthSteps/InvestEthSteps"
+import { InvestAssetSteps } from "../../../src/ui/withdraw/WithdrawFlow/InvestAssetSteps/InvestAssetSteps"
 import type { InvestWithdrawal } from "../../../src/ui/withdraw/useInvestWithdraw"
 import { closeTestSession, pageRoot } from "../../support/page"
 import { openTestSession } from "../../support/session"
@@ -47,13 +47,13 @@ const withdrawal = (screenFailed: boolean, rescreen: () => void) =>
     },
   } as unknown as InvestWithdrawal)
 
-describe("InvestEthSteps", () => {
+describe("InvestAssetSteps", () => {
   let container: HTMLDivElement
   let root: Root
   const render = (w: InvestWithdrawal) =>
     act(async () =>
       root.render(
-        <InvestEthSteps
+        <InvestAssetSteps
           withdrawal={w}
           coin="ETH"
           from={{ icon: null, symbol: "ETH", detail: "Investments" }}
@@ -63,7 +63,7 @@ describe("InvestEthSteps", () => {
         />,
       ),
     )
-  const retry = () => container.querySelector('[data-testid="withdraw-eth-rescreen"]')
+  const retry = () => container.querySelector('[data-testid="withdraw-invest-rescreen"]')
 
   beforeEach(() => {
     openTestSession()

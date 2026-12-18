@@ -23,10 +23,10 @@ import { selectSpeedShown } from "@obsidion/wallet-features/withdraw/speedChoice
 import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 
 /**
- * The withdraw flow's steps for an investing asset as From: its amount, with To fixed to ETH on
- * Ethereum, then the review and the burn of the Ether page's withdrawal.
+ * The withdraw flow's steps for an investing asset as From: its amount, with To fixed to its exit's
+ * coin on Ethereum, then the review and the burn of the asset's own withdrawal.
  */
-export function InvestEthSteps({
+export function InvestAssetSteps({
   withdrawal: w,
   coin,
   from,
@@ -54,7 +54,8 @@ export function InvestEthSteps({
   className?: string
 }) {
   const { symbol, quoted, phase } = w
-  const ethIcon = { icon: receiveAssetIcon(coin) }
+  const coinIcon = { icon: receiveAssetIcon(coin) }
+  const arrival = fmt(sheetCopy.arrival, { symbol })
   const badge = { id: network.chainId, name: network.name }
 
   if (phase === "working") {
@@ -75,7 +76,7 @@ export function InvestEthSteps({
     return (
       <FlowCard label={copy.title} onBack={w.busy ? undefined : w.flow.back} onClose={onClose}>
         <div className="ww-deposit-sheet__head ww-deposit-sheet__head--tight">
-          <CoinIcon token={ethIcon} badge={badge} />
+          <CoinIcon token={coinIcon} badge={badge} />
           <GradientText size={24} weight={700}>
             {fmt(sheetCopy.title, { symbol })}
           </GradientText>
@@ -88,7 +89,7 @@ export function InvestEthSteps({
               hops={[
                 {
                   label: symbol,
-                  icon: <img src={ethIcon.icon} alt="" width={16} height={16} />,
+                  icon: <img src={coinIcon.icon} alt="" width={16} height={16} />,
                 },
               ]}
             />
@@ -104,7 +105,7 @@ export function InvestEthSteps({
             </DepositFact>
           }
           network={{ hops: [brandCopy.name, network.name] }}
-          note={w.fee.note ? `${w.fee.note} ${sheetCopy.arrival}` : sheetCopy.arrival}
+          note={w.fee.note ? `${w.fee.note} ${arrival}` : arrival}
         />
         {w.requoted && <Warning tone="warning" title={sheetCopy.requoted} />}
         <SponsoredActionNotice reason={w.unsponsored} />
@@ -153,22 +154,22 @@ export function InvestEthSteps({
             ? "none"
             : "unknown",
           asset: {
-            icon: <CoinIcon token={ethIcon} size={32} badge={badge} />,
+            icon: <CoinIcon token={coinIcon} size={32} badge={badge} />,
             symbol,
             detail: network.name,
-            testId: "withdraw-eth-destination",
+            testId: "withdraw-invest-destination",
           },
         }}
         errors={errors}
         notices={
           <>
             {w.screenFailed && (
-              <TextLink onClick={w.screened.rescreen} testId="withdraw-eth-rescreen" inline>
+              <TextLink onClick={w.screened.rescreen} testId="withdraw-invest-rescreen" inline>
                 {sheetCopy.address.retry}
               </TextLink>
             )}
             <SpeedCards {...w.speed} />
-            <p className="ww-sheet__note" data-testid="withdraw-eth-locked">
+            <p className="ww-sheet__note" data-testid="withdraw-invest-locked">
               {fmt(copy.source.locked, { symbol })}
             </p>
           </>

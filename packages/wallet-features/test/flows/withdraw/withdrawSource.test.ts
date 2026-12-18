@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import type { InvestLineFigures } from "@obsidion/front-core/headless"
 import { EXECUTOR_UNWRAP_BRIDGE } from "@obsidion/sdk"
 import {
-  selectEthSources,
+  selectInvestSources,
   selectWithdrawSource,
   withdrawSourceDestination,
 } from "../../../src/flows/withdraw/withdrawSource"
@@ -18,17 +18,20 @@ const ETH = line("eth", EXECUTOR_UNWRAP_BRIDGE, 5n * 10n ** 17n)
 const EMPTY_ETH = line("eth", EXECUTOR_UNWRAP_BRIDGE, 0n)
 const UNREAD_ETH = line("eth", EXECUTOR_UNWRAP_BRIDGE, undefined)
 const OTHER = line("btc", "wbtc", 10n ** 8n)
+/** A second investing asset on wrapped ether's exit. */
+const SECOND = line("eth2", EXECUTOR_UNWRAP_BRIDGE, 10n ** 18n)
 
-describe("selectEthSources", () => {
+describe("selectInvestSources", () => {
   it.each([
     ["held wrapped ether", [ETH, OTHER], OPEN, ["eth"]],
+    ["every held asset with an exit", [ETH, OTHER, SECOND], OPEN, ["eth", "eth2"]],
     ["wrapped ether with nothing held", [EMPTY_ETH], OPEN, []],
     ["units not read yet", [UNREAD_ETH], OPEN, []],
-    ["an asset that does not leave as ETH", [OTHER], OPEN, []],
+    ["an asset with no exit", [OTHER], OPEN, []],
     ["a donation", [ETH], { donation: true, etherfiCash: false }, []],
     ["an ether.fi Cash address", [ETH], { donation: false, etherfiCash: true }, []],
   ])("offers for %s", (_name, lines, payee, offered) => {
-    expect(selectEthSources(lines, payee).map((l) => l.asset.id)).toEqual(offered)
+    expect(selectInvestSources(lines, payee).map((l) => l.asset.id)).toEqual(offered)
   })
 })
 
@@ -39,7 +42,8 @@ describe("selectWithdrawSource", () => {
     // A withdrawal on its way empties the balance: its steps stay up.
     ["picked wrapped ether once emptied", [EMPTY_ETH], "eth", OPEN, "eth"],
     ["a picked asset no longer read", [OTHER], "eth", OPEN, "wallet"],
-    ["a picked asset that does not leave as ETH", [OTHER], "btc", OPEN, "wallet"],
+    ["a picked asset with no exit", [OTHER], "btc", OPEN, "wallet"],
+    ["a second picked asset with an exit", [ETH, SECOND], "eth2", OPEN, "eth2"],
     [
       "a picked asset for a donation",
       [ETH],
@@ -62,13 +66,11 @@ describe("selectWithdrawSource", () => {
 
 describe("withdrawSourceDestination", () => {
   it.each([
-    [
-      "locks an investing asset to ETH on Ethereum",
-      { kind: "invest", line: ETH } as const,
-      { chainId: L1, coin: "ETH" },
-    ],
-    ["leaves Wallet's route to the picker", { kind: "wallet" } as const, undefined],
-  ])("%s", (_name, source, destination) => {
+    ["locks wrapped ether to ETH on Ethereum", "eth", { chainId: L1, coin: "ETH" }],
+    ["locks a second asset to its exit's coin on Ethereum", "eth2", { chainId: L1, coin: "ETH" }],
+    ["leaves Wallet's route to the picker", undefined, undefined],
+  ])("%s", (_name, picked, destination) => {
+    const source = selectWithdrawSource([ETH, SECOND], picked, OPEN)
     expect(withdrawSourceDestination(source, L1)).toEqual(destination)
   })
 })

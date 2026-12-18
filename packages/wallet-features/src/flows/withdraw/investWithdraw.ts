@@ -144,6 +144,8 @@ export function selectInvestWithdrawLines(input: {
   quoted: InvestWithdrawQuote | undefined
   units: bigint | undefined
   cap: bigint | undefined
+  /** The asset's symbol, which a failed quote names. */
+  symbol: string
   figures: ReturnType<typeof investFigures>
 }) {
   const { screening, problem, quoted, figures } = input
@@ -172,7 +174,7 @@ export function selectInvestWithdrawLines(input: {
         ? copy.feeOverAmount
         : fmt(copy.feeNotCovered, { fee: figure(problem.fee) })
       : problem?.kind === "unquoted"
-      ? copy.unquoted
+      ? fmt(copy.unquoted, { symbol: input.symbol })
       : undefined)
   const fee = {
     label: copy.fee,

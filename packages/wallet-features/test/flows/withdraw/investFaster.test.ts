@@ -12,10 +12,12 @@ import {
   type SpotAsset,
 } from "@obsidion/front-core/headless"
 import { EXECUTOR_UNWRAP_BRIDGE, ethUsdFeedOf } from "@obsidion/sdk"
-import { wethFasterBridge } from "../../../src/flows/withdraw/investFaster"
+import { investFasterBridge } from "../../../src/flows/withdraw/investFaster"
 
 const DAI_SUBSIDY = `0x${"33".repeat(20)}` as const
 const WETH_SUBSIDY = `0x${"44".repeat(20)}` as const
+/** A second investing asset's subsidy, on the same exit as wrapped ether. */
+const SECOND_SUBSIDY = `0x${"55".repeat(20)}` as const
 const NOW = 1_800_000_000n
 /** A whole ETH at $2,500. */
 const ETH_USD = 2_500n * 10n ** 8n
@@ -58,7 +60,7 @@ const l1 = (subsidies: Record<string, bigint> = {}, chainId = MAINNET) => {
 }
 
 const asset = (id: string, bridgeKey: string, proverSubsidy: string) =>
-  ({ id, held: { tuple: { bridgeKey, proverSubsidy } } } as unknown as SpotAsset)
+  ({ id, decimals: 18, held: { tuple: { bridgeKey, proverSubsidy } } } as unknown as SpotAsset)
 
 const ESTIMATE = {
   estimate: async () => ({
@@ -73,11 +75,12 @@ const ESTIMATE = {
   }),
 }
 
-describe("wethFasterBridge", () => {
+describe("investFasterBridge", () => {
   const load = (
     client: ReturnType<typeof l1>,
     assets: SpotAsset[],
-    eth: boolean,
+    /** The investing asset whose bridge the tip is quoted on; the deployment's own when unset. */
+    assetId: string | undefined,
     chainId = MAINNET,
   ) => {
     const chain = {
@@ -90,12 +93,13 @@ describe("wethFasterBridge", () => {
       { config: { l1ChainId: chainId }, chain } as never,
       ESTIMATE as never,
       new AbortController().signal,
-      eth ? wethFasterBridge(chain) : undefined,
+      assetId === undefined ? undefined : investFasterBridge(chain, assetId),
     )
   }
   const ASSETS = [
     asset("btc", "wbtc", DAI_SUBSIDY),
     asset("eth", EXECUTOR_UNWRAP_BRIDGE, WETH_SUBSIDY),
+    asset("eth2", EXECUTOR_UNWRAP_BRIDGE, SECOND_SUBSIDY),
   ]
 
   it.each([
@@ -107,7 +111,7 @@ describe("wethFasterBridge", () => {
       const result = await load(
         l1({ [WETH_SUBSIDY]: WHOLE_SUBSIDY }, chainId),
         ASSETS,
-        true,
+        "eth",
         chainId,
       )
 
@@ -117,7 +121,7 @@ describe("wethFasterBridge", () => {
       const onMain = await load(
         l1({ [DAI_SUBSIDY]: WHOLE_SUBSIDY }, chainId),
         ASSETS,
-        true,
+        "eth",
         chainId,
       )
       expect(onMain.quote.subsidy).toBe(0n)
@@ -125,14 +129,24 @@ describe("wethFasterBridge", () => {
   )
 
   it("prices the tip in wei: far fewer units than the same tip in a dollar token", async () => {
-    const inEth = await load(l1(), ASSETS, true)
-    const inDai = await load(l1(), ASSETS, false)
+    const inEth = await load(l1(), ASSETS, "eth")
+    const inDai = await load(l1(), ASSETS, undefined)
 
     expect(inEth.quote.proverTip).toBeGreaterThan(0n)
     expect(inEth.quote.proverTip * 100n).toBeLessThan(inDai.quote.proverTip)
   })
 
-  it("quotes nothing while no investing asset leaves as ETH", async () => {
-    await expect(load(l1(), [ASSETS[0]!], true)).rejects.toMatchObject({ code: "config.invalid" })
+  it("quotes each investing asset on its own prover subsidy", async () => {
+    const subsidies = { [SECOND_SUBSIDY]: WHOLE_SUBSIDY }
+
+    expect((await load(l1(subsidies), ASSETS, "eth2")).quote.subsidy).toBe(WHOLE_SUBSIDY)
+    expect((await load(l1(subsidies), ASSETS, "eth")).quote.subsidy).toBe(0n)
+  })
+
+  it.each([
+    ["an asset with no exit", "btc"],
+    ["an asset the deployment does not hold", "sol"],
+  ])("quotes nothing for %s", async (_, assetId) => {
+    await expect(load(l1(), ASSETS, assetId)).rejects.toMatchObject({ code: "config.invalid" })
   })
 })

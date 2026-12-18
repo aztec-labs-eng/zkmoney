@@ -90,7 +90,7 @@ import {
   sponsoredRail,
   type RailQuery,
   broadcastState,
-  fasterOffers,
+  keyedFasterOffers,
   loadFasterWithdrawal,
   rotationView,
   savedRotations,
@@ -166,7 +166,7 @@ import { registrationWork, type RegistrationParts } from "./registrationWork"
 import { movesPorts, shareRescanTokens } from "./savings/movesSession"
 import { movePrices, type MovePrices } from "./savings/movePrice"
 import { investRescanTokens, investWithdrawQuotes } from "./withdraw/investWithdrawFlow"
-import { wethFasterBridge } from "./withdraw/investFaster"
+import { investFasterBridge } from "./withdraw/investFaster"
 import { l2TokenService } from "../token/l2TokenService"
 import { upgradePricing } from "./migration/upgradeRunAccount"
 import { settleOldVersionWithdrawal } from "./withdraw/oldVersionWithdrawals"
@@ -425,7 +425,7 @@ interface ReadParts extends RegistrationParts {
   subscriptionChecks: ReturnType<typeof createSubscriptionChecks>
   sponsoredAllowance: SponsoredAllowance | null
   fasterOffer: FasterOffer
-  investFasterOffer: FasterOffer
+  investFasterOffer: (assetId: string) => FasterOffer
   moveCommands: ReturnType<typeof openMoves> | null
   savingsLine: ReadonlyStore<SavingsLine>
   investLine: ReadonlyStore<InvestLine>
@@ -1173,21 +1173,39 @@ export function sessionFront(
     ...tagged("contacts", messaging ? messaging.tasks : []),
     ...(work?.tasks ?? []),
   ]
-  /** A bridge's faster offer under `name`: the deployment's own when `bridge` is unset. */
-  const offersOn = (name: "fasterOffer" | "investFasterOffer", bridge?: FasterBridge) => {
+  /** The offer on the bridge `bridgeOf` names for a key: the deployment's own when it names none. */
+  const offersBy = <A extends unknown[]>(
+    name: "fasterOffer" | "investFasterOffer",
+    bridgeOf: (...key: A) => FasterBridge | undefined,
+  ) => {
     const demo = page.loaders?.[name]
     return demo
-      ? fasterOffers(page.query, {}, demo, page.now, name)
-      : fasterOffers(
+      ? keyedFasterOffers<A, Record<string, never>>(
+          page.query,
+          {},
+          (_, s) => demo(s),
+          page.now,
+          name,
+        )
+      : keyedFasterOffers(
           page.query,
           { speedupEstimator: page.speedupEstimator },
-          (signal, { speedupEstimator }) =>
-            loadFasterWithdrawal(session.burnDurations, page, speedupEstimator, signal, bridge),
+          (key: A, signal, { speedupEstimator }) =>
+            loadFasterWithdrawal(
+              session.burnDurations,
+              page,
+              speedupEstimator,
+              signal,
+              bridgeOf(...key),
+            ),
           page.now,
           name,
         )
   }
-  const fasterOffer = offersOn("fasterOffer")
+  const fasterOffer = offersBy("fasterOffer", () => undefined)()
+  const investFasterOffer = offersBy("investFasterOffer", (assetId: string) =>
+    investFasterBridge(page.chain, assetId),
+  )
   const backupAddRelease = backupAddReleases(page.query, session.burnDurations, {
     wallet: page.wallet,
     speedupEstimator: page.speedupEstimator,
@@ -1293,7 +1311,7 @@ export function sessionFront(
       /** The faster withdrawal's tip. */
       fasterOffer,
       /** The faster tip of a withdrawal as ETH. */
-      investFasterOffer: offersOn("investFasterOffer", wethFasterBridge(page.chain)),
+      investFasterOffer,
       /** When a backup add's funding is released, by its landing. */
       backupAddRelease,
       /** The saved rotations' Task, drives and steps; null for a visitor. */

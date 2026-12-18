@@ -40,11 +40,11 @@ const QUOTE_DEBOUNCE_MS = 400
 const SCREEN_DEBOUNCE_MS = 300
 const SCREEN_WAIT_MS = 5_000
 
-/** An investing asset's withdrawal as ETH, as {@link useInvestWithdraw} hands it to a view. */
+/** An investing asset's withdrawal, as {@link useInvestWithdraw} hands it to a view. */
 export type InvestWithdrawal = ReturnType<typeof useInvestWithdraw>
 
 /**
- * An investing asset's withdrawal as ETH, for every view that sends one: the amount and Max over
+ * An investing asset's withdrawal through its exit, for every view that sends one: the amount and Max over
  * `line`'s units, the address's screening, the quote and its problems, and the Ether page's
  * withdrawal flow. `line` unset, nothing is priced or sent. A new asset, or none, starts an empty
  * form. `onClose` runs once a burn went out.
@@ -88,11 +88,11 @@ export function useInvestWithdraw({
   const typedError = asset ? amountError(amount, decimals) : undefined
   const atomic = asset && amount && !typedError ? parseUnits(amount, decimals) : undefined
   const cleared = screened.cleared ? recipient : null
-  // Faster on wrapped ether's own bridge; it opens on Standard whatever the tip.
+  // Faster on the asset's own bridge; it opens on Standard whatever the tip.
   const choice = useSpeedChoice(session, {
     active: !!line,
     initialSpeed: "standard",
-    offers: session.investFasterOffer,
+    offers: asset && session.investFasterOffer(asset.id),
   })
   const [formFor, setFormFor] = useState(asset?.id)
   if (formFor !== asset?.id) {
@@ -170,6 +170,7 @@ export function useInvestWithdraw({
     quoted,
     units,
     cap: asset?.txAmountCap,
+    symbol,
     figures,
   })
 

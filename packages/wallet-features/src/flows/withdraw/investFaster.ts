@@ -4,27 +4,32 @@ import {
   type FasterBridge,
   type FasterOffer,
 } from "@obsidion/front-core/headless"
-import { ethUsdFeedOf } from "@obsidion/sdk"
-import { leavesAsEth } from "./withdrawSource"
+import { investExit } from "./withdrawSource"
 
 /**
- * Wrapped ether's bridge for a tipped burn: the prover subsidy its own tuple names, and its tip
- * valued at ETH's price, so the tip is in wei.
+ * The bridge a tipped burn of the investing asset `assetId` leaves through: the prover subsidy its
+ * own tuple names, and its tip valued by its exit's feed, in the asset's own units.
  */
-export function wethFasterBridge(chain: Pick<ChainReads, "spotAssets">): FasterBridge {
+export function investFasterBridge(
+  chain: Pick<ChainReads, "spotAssets">,
+  assetId: string,
+): FasterBridge {
   return {
-    tuple: async (signal) => {
-      const asset = (await chain.spotAssets.read(signal)).find(leavesAsEth)
-      if (!asset) throw new WalletError("config.invalid", "no investing asset leaves as ETH")
-      return asset.held.tuple
+    read: async (signal, chainId) => {
+      const asset = (await chain.spotAssets.read(signal)).find((held) => held.id === assetId)
+      const exit = asset && investExit(asset)
+      if (!asset || !exit) throw new WalletError("config.invalid", `${assetId} has no exit`)
+      return {
+        proverSubsidy: asset.held.tuple.proverSubsidy,
+        tipToken: { kind: "feed", feed: exit.tipFeed(chainId), decimals: asset.decimals },
+      }
     },
-    token: (chainId) => ({ kind: "feed", feed: ethUsdFeedOf({ chainId }), decimals: 18 }),
   }
 }
 
 declare module "@obsidion/front-core/headless" {
   interface SessionParts {
-    /** The Faster tip of a withdrawal as ETH, on wrapped ether's bridge. */
-    investFasterOffer: FasterOffer
+    /** The Faster tip of a withdrawal of an investing asset, by its id, on the asset's bridge. */
+    investFasterOffer: (assetId: string) => FasterOffer
   }
 }
