@@ -9,4 +9,4 @@ Focused, the field opens the search: it rides on the keyboard, following the iOS
 
 `hidden` steps the dock aside, closing what it shows, while a page with its own head is open. `disabled` dims the field and takes no typing. Everything comes and goes on one 340 ms curve, at once when the phone asks for less motion.
 
-From iOS 26 the dock's buttons, field and pills are Liquid Glass. On iOS before 26 and on Android they take the float fill and the dock shadow, the field's rim takes the focus color while it searches, and the page only dims, with no blur.
+From iOS 26 the dock's buttons, field and pills are Liquid Glass. On iOS before 26 and on Android they take the float fill and the dock shadow, the field's rim takes the focus color while it searches, and the page dims nearly to its own color, with no blur, so the results read clearly on it.

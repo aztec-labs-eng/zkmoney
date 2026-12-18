@@ -152,8 +152,11 @@ export const opacity = {
   idle: 0.8,
   /** A figure under a GlyphShimmer, where its light is not: the web's `--glyph-shimmer-base`. */
   shimmerBase: 0.55,
-  /** The page's color over the page while the search dock's menu or search is open. */
-  dockScrim: 0.85,
+  /**
+   * The page's color over the page while the search dock's menu or search is open, where the page
+   * does not blur. Nearly opaque, since the search's results sit on it.
+   */
+  dockScrim: 0.95,
   /** The same, lighter over the page's blur on iOS 26. */
   dockBlurScrim: 0.55,
   /** A disc of white on the action fill, such as the open tab's in the search dock's menu. */
