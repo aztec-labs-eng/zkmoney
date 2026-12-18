@@ -10,7 +10,6 @@ import {
 } from "@obsidion/front-core/headless"
 import type {
   AccountWait,
-  DepositEntry,
   DepositScreenState,
   DepositSheet,
   WalletView,
@@ -113,10 +112,3 @@ export function selectQuote(s: QueryState<DepositDisplayFacts>): {
   if (s.status === "failed" || s.error !== undefined) return { pending: false, failed: true }
   return { facts: s.value, pending: false, failed: false }
 }
-
-/** The deposit modal: the one opened, else the router's start not acted on yet. */
-export const selectEntry = (
-  s: Pick<DepositScreenState, "entry" | "startHandled">,
-  startKey: string | undefined,
-): DepositEntry | undefined =>
-  s.entry ?? (startKey !== undefined && startKey !== s.startHandled ? {} : undefined)

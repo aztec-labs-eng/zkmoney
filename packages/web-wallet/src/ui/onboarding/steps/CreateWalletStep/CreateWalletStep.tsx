@@ -70,7 +70,7 @@ export function CreateWalletLanding({
         ) : (
           <p className="ww-invite__footer">
             {copy.haveAccount}{" "}
-            <TextLink onClick={onLogIn} testId="have-wallet" disabled={busy} inline>
+            <TextLink onClick={onLogIn} testId="have-wallet" disabled={busy} inline gradient>
               {copy.logIn}
             </TextLink>
           </p>
