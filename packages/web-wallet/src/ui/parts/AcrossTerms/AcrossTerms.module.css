@@ -2,6 +2,7 @@
 .terms {
   display: grid;
   gap: 10px;
+  width: 100%;
   text-align: left;
 }
 .powered {

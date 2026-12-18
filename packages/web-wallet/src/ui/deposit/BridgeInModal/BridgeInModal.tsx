@@ -723,7 +723,8 @@ export function BridgeInModal({
               {fmt(copy.progress.unreachable, { network: chainName })}
             </p>
           )}
-          <AcrossTerms terms={acrossTerms} />
+          {/* Gone once sent: that press accepted the terms, and the wallet prompt needs the room. */}
+          {!sending && <AcrossTerms terms={acrossTerms} />}
         </>
       }
       button={{
