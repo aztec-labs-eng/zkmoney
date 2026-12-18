@@ -101,7 +101,9 @@ Services:
   country and region each usage event comes from.
 - **On-Chain Data.** We may surface publicly available on-chain information associated with your
   connected Wallet or other electronic wallet, including transaction hashes, amounts, timestamps,
-  positions, and funding or fee activity.
+  positions, block proposals submitted by builders (block headers, bid amounts, builder
+  identifiers), block contents for verification purposes, MEV-Boost configuration details from
+  validator connections, and funding or fee activity.
 - **Cookies and Similar Technologies.** We and our third-party infrastructure and analytics
   providers may use cookies, pixels, web beacons, Mobile SDKs, and similar technologies to collect
   and store the types of information described above. Further information can be found in the
@@ -193,8 +195,10 @@ Services functionalities.
 
 ## VII. Artificial Intelligence
 
-The Services do not include any chat or prompt feature that uses artificial intelligence (“AI”). The
-feedback and bug report forms in Settings send your message to us by email.
+Artificial intelligence (“AI”) technologies, such as those provided by our AI platform providers,
+OpenAI, Anthropic, Google, and AWS are used to operate the chat and/or user input/prompt features
+that you can use to communicate with us and/or input your prompts and other data through the Site or
+Services. WE ADVISE AGAINST SHARING PERSONAL INFORMATION IN CHATBOT INTERACTIONS.
 
 ## VIII. Legal Bases for Processing (For EEA and other Users)
 
@@ -376,15 +380,15 @@ OF YOUR PERSONAL INFORMATION, EXCEPT TO THE EXTENT SUCH LIABILITY CANNOT BE EXCL
 UNDER APPLICABLE LAW. ANY LIMITATIONS OF LIABILITY SET FORTH IN THE TERMS OF USE ARE INCORPORATED
 HEREIN BY REFERENCE.
 
-**Your Obligations.** You sign in to your account with a passkey, which your device or password
-manager stores. We may use authentication technologies to register or authenticate you and enable
-you to use the Site. You are responsible for preventing unauthorized access to your Wallet, other
-electronic wallet, account, and personal information by appropriately safeguarding all credentials
-and access methods associated with your use of the Services and the Site, including passwords,
-private keys, seed phrases, recovery codes, and access to your computer, device, and browser, and by
-logging out or disconnecting your wallets when you have finished using the Services or the Site. We
-are not responsible for any lost, stolen, or compromised credentials or access methods, or for any
-unauthorized activity conducted through your account or connected wallet.
+**Your Obligations.** You may log in to your account using third-party credentials or by connecting
+a digital asset wallet. We may use authentication technologies to register or authenticate you and
+enable you to use the Site. You are responsible for preventing unauthorized access to your Wallet,
+other electronic wallet, account, and personal information by appropriately safeguarding all
+credentials and access methods associated with your use of the Services and the Site, including
+passwords, private keys, seed phrases, recovery codes, and access to your computer, device, and
+browser, and by logging out or disconnecting your wallets when you have finished using the Services
+or the Site. We are not responsible for any lost, stolen, or compromised credentials or access
+methods, or for any unauthorized activity conducted through your account or connected wallet.
 
 ## XVIII. Governing Law
 

@@ -262,7 +262,7 @@ If a transfer isn’t completed, any refund is made under Across’s terms. For 
 are returned as USDC or USDT to a single-use contract on Ethereum, and you recover them from the
 Activity tab on zk.money, paying Ethereum network fees.
 
-Cross-chain transfers are governed by these Terms and by the
+Cross-chain transfers are governed by zk.money’s Terms of Use and by the
 [Across Terms of Service](https://across.to/terms-of-service), which you accept directly with Risk
 Labs. The Across terms have their own governing law, arbitration and class-action waiver. Across
 collects and uses data under its own [Privacy Policy](https://across.to/privacy-policy), including
