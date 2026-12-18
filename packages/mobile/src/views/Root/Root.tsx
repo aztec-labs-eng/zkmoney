@@ -1251,6 +1251,7 @@ export function Root({
         onL1Wallet={(address) => setOver({ kind: "l1Wallet", address })}
         onSend={openSend}
         onPaylink={(id) => links.show({ kind: "paylink", id })}
+        onSplit={(id) => links.show({ kind: "split", id })}
         onPay={pay}
         onRequest={openRequest}
         onAsk={(tag, amount, address) => openAsk({ tag, address }, amount)}
