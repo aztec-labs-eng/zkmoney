@@ -108,9 +108,9 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
     }
   }
 
-  /// The page's reply to `method`, as JSON. Throws while the page has no entry on `window`, and
-  /// throws `WalletEnginePageLost` when the page took the request and went away before it replied:
-  /// what it ran may go on in the page that loads next.
+  /// The page's reply to `method`, as JSON. Throws `WalletEnginePageNotLoaded` while the page has
+  /// not loaded, and `WalletEnginePageLost` when the page took the request and went away before it
+  /// replied: what it ran may go on in the page that loads next.
   func request(method: String, params: String) async throws -> String {
     let body = """
       const entry = window.\(Self.bridge)
@@ -124,10 +124,16 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
       reply = try await web.callAsyncJavaScript(
         body, arguments: ["method": method, "params": params], in: nil, contentWorld: .page)
     } catch {
-      // WebKit gets no result from a page whose process ended, nor from one a new page replaced. A
-      // page that had not loaded when asked took nothing.
+      // A page that had not loaded when asked took nothing.
+      guard took else {
+        throw Exception(
+          name: "WalletEnginePageNotLoaded",
+          description: "The wallet page has not loaded.",
+          code: "WalletEnginePageNotLoaded")
+      }
+      // WebKit gets no result from a page whose process ended, nor from one a new page replaced.
       let unanswered = (error as? WKError)?.code == .javaScriptResultTypeIsUnsupported
-      guard took && (pagesGone != asked || unanswered) else { throw error }
+      guard pagesGone != asked || unanswered else { throw error }
       throw Exception(
         name: "WalletEnginePageLost",
         description: "The wallet page went away before it replied.",

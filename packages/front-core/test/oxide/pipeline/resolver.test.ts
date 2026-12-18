@@ -13,12 +13,14 @@ import {
 } from "../../../src/oxide/resolverPayments"
 import {
   DAI,
+  DAI_ROW,
   DEPOSIT_IMPL,
   FACTORY,
   pipelineWorld,
   PORTAL,
   RECIPIENT,
   RECOVERY_ACCOUNT,
+  SAVINGS_ROW,
   TABLE,
   TUPLE,
   type PipelineWorld,
@@ -40,11 +42,14 @@ const deployment: ResolverDeployment = {
   tokens: [{ address: DAI, symbol: "DAI", decimals: 18 }],
 }
 
+/** The marker a route that sweeps ETH lists it by. */
+const ETH_MARKER = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE" as Address
+
 /** The resolver's addresses for the chain's day, as the scan task reads them. */
-async function candidates(w: PipelineWorld) {
+async function candidates(w: PipelineWorld, tokens = deployment.tokens) {
   return createResolverWindow(RESOLVER_SLOTS)(
     { stealthScalar: w.stealth.scalar, selfSipaKey: new Fr(9n), recipient: RECIPIENT },
-    [deployment],
+    [{ ...deployment, tokens }],
     await w.records(),
     Number(w.l1.timeOf(w.l1.head)) * 1000,
   )
@@ -97,7 +102,7 @@ describe("resolver payments", { timeout: 60_000 }, () => {
     },
   )
 
-  it("records the asset that arrived: ETH on any deployment", async () => {
+  it("records ETH no route sweeps, and owes it no broadcast", async () => {
     const w = await pipelineWorld()
     const window = await candidates(w)
     w.l1.setBalance(window[3]!.sipaAddress, zeroAddress, ONE / 10n)
@@ -110,8 +115,25 @@ describe("resolver payments", { timeout: 60_000 }, () => {
       tokenAddress: zeroAddress,
       tokenSymbol: "ETH",
     })
-    // No sweep moves ETH: nothing to publish.
     expect(record.broadcast).toBeUndefined()
+  })
+
+  it("owes the broadcast of ETH a route sweeps, on the pass that sees it", async () => {
+    const ether = { address: ETH_MARKER, symbol: "ETH", decimals: 18 }
+    const w = await pipelineWorld([DAI_ROW, { ...SAVINGS_ROW, swapped: [ether] }])
+    const window = await candidates(w, [...deployment.tokens, ether])
+    const paid = window[3]!
+    w.l1.setBalance(paid.sipaAddress, zeroAddress, ONE)
+
+    await w.scan({ resolverCandidates: window })
+
+    expect(await w.get(paid.sipaAddress)).toMatchObject({
+      phase: "sweeping",
+      amountAtomic: ONE.toString(),
+      tokenAddress: ETH_MARKER,
+      tokenSymbol: "ETH",
+      broadcast: { kind: "deposit", source: { type: "slot" }, state: "queued" },
+    })
   })
 
   it("owes the broadcast of a payment from days back, ahead of a pool fill", async () => {

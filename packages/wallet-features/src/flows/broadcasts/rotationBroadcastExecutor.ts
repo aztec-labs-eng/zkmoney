@@ -233,7 +233,10 @@ export function rotationExecutor(
         ...(attempt.operationId ? { operationId: attempt.operationId } : {}),
         onTxHash: async (txHash) => {
           await recordPublishSend(bookkeeping(), record)
-          await attempt.onTxHash(txHash)
+          await attempt.onTxHash(
+            txHash,
+            routes.map((r) => r.token),
+          )
         },
         from: NO_FROM,
         sendMessagesAs: user,
