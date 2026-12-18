@@ -147,9 +147,10 @@ export type * from "./protocol/withdraw"
  * in or Remove meanwhile. It hands the app the key set's account for its one reload
  * (`handOffAccount`), and the page that loads takes it back (`takeHandedAccount`) and opens it
  * without asking.
+ * Version 52 adds fast exits for withdrawals: the `fasterOffer` Store, plus `proverTip` on
+ * `quoteWithdrawal`, `quoteWithdrawalArrival` and `withdraw`.
  * Version 53 adds the account's `passkeys` to a sign-in's and a reopen's reply, so the phone
- * remembers each passkey of the account, not only the one that logged in. Version 52 was held by
- * an open PR when it landed.
+ * remembers each passkey of the account, not only the one that logged in.
  */
 export type ProtocolVersion = 53
 
