@@ -76,11 +76,8 @@ export interface SignedIn {
   name(typed: string): string | undefined
 }
 
-/** The master key each PRF slot derives, behind the wallet's own gates on the answer. */
+/** The master key each PRF slot derives, behind the first passkey's backup gate. */
 function masterKeys(assertion: PasskeyAssertResult): { first?: Fr; second?: Fr } {
-  // A PRF read without user verification is another secret, so it is never the account's.
-  if (!assertion.userVerified)
-    throw new WalletError("account.unlockFailed", "the passkey answered without user verification")
   // The page runs in the iOS app alone, so a refusal is worded for an iPhone.
   const prf = candidatesFrom(assertion, "ios")
   return {
@@ -92,7 +89,19 @@ function masterKeys(assertion: PasskeyAssertResult): { first?: Fr; second?: Fr }
 /** The account a passkey opens: steps 1 to 3 of the mobile doc's "Signing in". */
 export async function signIn(chain: SignInChain, answer: PasskeyAssertion): Promise<SignedIn> {
   const assertion = assertionResult(answer)
-  const candidates = masterKeys(assertion)
+  // A PRF read without user verification is another secret, so it is never the account's.
+  if (!assertion.userVerified)
+    throw new WalletError("account.unlockFailed", "the passkey answered without user verification")
+  let candidates: ReturnType<typeof masterKeys>
+  try {
+    candidates = masterKeys(assertion)
+  } catch (refusal) {
+    // As on the web, a backup on one device opens its envelope: the gate is the first passkey's.
+    if (!(refusal instanceof WalletError && refusal.code === "passkey.deviceBound")) throw refusal
+    const backup = await backupAccount(chain, assertion, await candidatePubkeys(assertion))
+    if (backup) return backup
+    throw refusal
+  }
   const keys = [candidates.first, candidates.second].filter((msk) => msk !== undefined)
   try {
     return await signInHere(chain, assertion, candidates, keys)
