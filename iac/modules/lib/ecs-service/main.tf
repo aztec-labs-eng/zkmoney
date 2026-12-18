@@ -280,8 +280,9 @@ resource "aws_ecs_service" "this" {
   enable_execute_command = true
 
   lifecycle {
-    # desired_count is managed by App Auto Scaling once it kicks in.
-    ignore_changes = [desired_count]
+    # desired_count is managed by App Auto Scaling once it kicks in. task_definition is moved only
+    # by the CI roll, so an apply never restarts tasks.
+    ignore_changes = [desired_count, task_definition]
   }
 
   depends_on = [aws_lb_listener_rule.this]
