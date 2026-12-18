@@ -123,6 +123,8 @@ export type WebWalletConfig = {
   pricesUrl: string
   /** Where CoinMarketCap's API answers: the same-origin proxy, which adds the API key. */
   marketUrl: string
+  /** zkmoney-api's `/v1/terms`, from the profile's `zkmoneyApiUrl`; unset without one. */
+  termsUrl?: string
   /**
    * Skip the account-service bootstrap-key signature gate. Only valid against an
    * `IS_TEST_MODE=true` instance, whose gate is a pass-through. Defaults ON only
@@ -474,6 +476,7 @@ function mergeProfileConfig(
     // A loopback origin keeps `loadConfig`'s value — sandbox's browser-restricted port needs the
     // same-origin proxy, which a document (absolute URLs only) cannot express.
     accountServiceUrl: accountServiceFrom(boot),
+    termsUrl: termsUrlFrom(boot),
     xmtpEnv: boot.profile.shared.xmtpEnv,
     oxideProfile,
     sourceRollupNodes,
@@ -512,6 +515,12 @@ function resolveEndpoint(
 
 function customDigest({ url, provenance }: { url: string; provenance: EndpointProvenance }) {
   return provenance.isDefault ? undefined : endpointDigest(tryNormalizeEndpoint(url) ?? url)
+}
+
+/** The dates on the providers' terms pages, from the profile's zkmoney-api. */
+function termsUrlFrom(boot: WalletProfileBoot): string | undefined {
+  const api = boot.version.zkmoneyApiUrl
+  return api ? `${api.replace(/\/$/, "")}/v1/terms` : undefined
 }
 
 /** Browser-restricted SIP ports reach the profile's local service through the app proxy. */

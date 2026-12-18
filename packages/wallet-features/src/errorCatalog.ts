@@ -328,6 +328,7 @@ export const errorCatalog = {
   "bridge.quoteFailed": { ...failure, words: copy["bridge.quoteFailed"] },
   "bridge.statusMalformed": failure,
   "price.unavailable": failure,
+  "terms.unavailable": failure,
   "screening.unavailable": failure,
   "withdraw.bridgeBelowFloor": { ...failure, words: copy["withdraw.bridgeBelowFloor"] },
   "withdraw.escrowRan": { ...notice, words: copy["withdraw.escrowRan"] },
