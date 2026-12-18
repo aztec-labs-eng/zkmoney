@@ -1,5 +1,5 @@
 # Publishes the public oxide-relayer image to Docker Hub on relayer/vX.Y.Z tag pushes, as Oxide did before oxide#1678
-# moved the relayer here. The relayer has its own version, separate from the protocol labels. The "release"
+# moved the relayer here. The relayer has its own version, separate from the protocol labels. The "release-relayer"
 # environment holds the Docker Hub credentials and MUST restrict its deployments to relayer/v* tags; without that
 # policy, a workflow on any branch can read the secrets. Login runs only after all repository-controlled build code.
 # The build job has a read-only token; only the release job, which runs no repository code, can write.
@@ -24,7 +24,7 @@ env:
 jobs:
   image:
     runs-on: ubuntu-24.04
-    environment: release
+    environment: release-relayer
     outputs:
       version: ${{ steps.version.outputs.version }}
       prerelease: ${{ steps.version.outputs.prerelease }}

@@ -2,8 +2,6 @@ import type { CSSProperties, ReactNode } from "react"
 import { GradientInitialAvatar } from "./Avatars"
 import { Spinner } from "./Effects"
 
-const DEFAULT_AVATAR_COLORS: readonly [string, string] = ["#A000FF", "#0099FF"]
-
 /** "$" currency, 0 fraction digits when whole else 2. */
 function formatBalance(balance: number): string {
   return Number.isInteger(balance) ? `$${balance}` : `$${balance.toFixed(2)}`
@@ -12,8 +10,6 @@ function formatBalance(balance: number): string {
 export interface AmountSourceCardProps {
   senderName: string
   senderHandle: string
-  /** Avatar gradient pair. Default brand purple→cyan. */
-  senderAvatarColors?: readonly [string, string]
   balance: number
   /** Amount view at the trailing edge (text, input, or formatted node). */
   amount: ReactNode
@@ -28,7 +24,6 @@ export interface AmountSourceCardProps {
 export function AmountSourceCard({
   senderName,
   senderHandle,
-  senderAvatarColors,
   balance,
   amount,
   className,
@@ -47,11 +42,7 @@ export function AmountSourceCard({
         </span>
       </div>
       <div className="zkm-amount-source__row">
-        <GradientInitialAvatar
-          name={senderName}
-          colors={senderAvatarColors ?? DEFAULT_AVATAR_COLORS}
-          size={40}
-        />
+        <GradientInitialAvatar name={senderName} size={40} />
         <span className="zkm-amount-source__id">
           <span className="zkm-amount-source__name">{senderName}</span>
           <span className="zkm-amount-source__handle">{senderHandle}</span>
@@ -66,8 +57,6 @@ export function AmountSourceCard({
 export interface TransferAmountPerson {
   name: string
   handle: string
-  /** Avatar gradient pair. Default brand purple→cyan. */
-  colors?: readonly [string, string]
 }
 
 const CORNERS: Record<NonNullable<TransferAmountCardProps["cornerStyle"]>, string> = {
@@ -126,11 +115,7 @@ export function TransferAmountCard({
         </span>
       </div>
       <div className="zkm-amount-source__row">
-        <GradientInitialAvatar
-          name={person.name}
-          colors={person.colors ?? DEFAULT_AVATAR_COLORS}
-          size={40}
-        />
+        <GradientInitialAvatar name={person.name} size={40} />
         <span className="zkm-amount-source__id">
           <span className="zkm-amount-source__name">{person.name}</span>
           <span className="zkm-amount-source__handle">{person.handle}</span>

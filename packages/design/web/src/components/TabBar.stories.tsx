@@ -62,8 +62,8 @@ export const OverAurora: Story = {
         padding: "56px 10px 12px",
       }}
     >
-      {blob({ width: 180, height: 180, left: -30, top: -60, background: "#a000ff" })}
-      {blob({ width: 160, height: 160, right: -30, top: -20, background: "#0099ff" })}
+      {blob({ width: 180, height: 180, left: -30, top: -60, background: "var(--purple-500)" })}
+      {blob({ width: 160, height: 160, right: -30, top: -20, background: "var(--blue-500)" })}
       {blob({ width: 140, height: 140, left: 120, top: 36, background: "#FE708B" })}
       <div style={{ position: "relative" }}>
         <InteractiveTabBar key={args.activeTab} {...args} />
@@ -73,11 +73,11 @@ export const OverAurora: Story = {
 }
 
 const dockedTabs = [
-  { name: "accounts", label: "Accounts", icon: "home-3-line" },
+  { name: "accounts", label: "Accounts", icon: "house" },
   { name: "wallet", label: "Wallet", icon: "wallet" },
-  { name: "savings", label: "Savings", icon: "line-chart-line" },
-  { name: "invest", label: "Invest", icon: "coins-line" },
-  { name: "activity", label: "Activity", icon: "history-line" },
+  { name: "savings", label: "Savings", icon: "coins" },
+  { name: "invest", label: "Invest", icon: "chart-line-up" },
+  { name: "activity", label: "Activity", icon: "clock-counter-clockwise" },
 ]
 
 /** Docked to a phone's bottom edge across the full width (Figma 3263:2289). */

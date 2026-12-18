@@ -11,5 +11,5 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const GiveFeedback: Story = {
-  args: { icon: "hearts-fill", label: "Give feedback" },
+  args: { icon: "heart-fill", label: "Give feedback" },
 }

@@ -13,7 +13,7 @@ type Story = StoryObj<typeof meta>
 /** Requests with nothing on either side (Figma 3297:4714). */
 export const NoRequests: Story = {
   args: {
-    icon: "arrow-up-down-line",
+    icon: "arrows-down-up",
     title: "No requests yet",
     body: "When you ask someone for funds, the request stays here until they pay you.",
   },

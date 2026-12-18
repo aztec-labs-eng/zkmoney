@@ -80,14 +80,14 @@ describe("PaylinkEntry", () => {
   })
 
   it.each([false, true])(
-    "offers Cancel and Copy link on a cancelable link (phone: %s)",
+    "offers Cancel link and Copy link on a cancelable link (phone: %s)",
     async (phone) => {
       const { host, calls } = fakeHost()
       const item = link("cancel")
       await render(item, host, phone)
-      expect(button("Cancel")).toBeDefined()
+      expect(button("Cancel link")).toBeDefined()
       expect(button("Copy link")).toBeDefined()
-      await act(async () => button("Cancel")!.click())
+      await act(async () => button("Cancel link")!.click())
       expect(calls.recovered).toEqual([item])
       await act(async () => button("Copy link")!.click())
       expect(calls.copied).toEqual([["0xlink", PAYLINK]])
@@ -97,12 +97,12 @@ describe("PaylinkEntry", () => {
   it("names the action Reclaim money when the engine offers a reclaim", async () => {
     await render(link("reclaim"), fakeHost().host)
     expect(button(rowCopy.action.reclaim)).toBeDefined()
-    expect(button("Cancel")).toBeUndefined()
+    expect(button("Cancel link")).toBeUndefined()
   })
 
   it("offers only Copy link while the engine offers no creator action", async () => {
     await render(link(), fakeHost().host)
-    expect(button("Cancel")).toBeUndefined()
+    expect(button("Cancel link")).toBeUndefined()
     expect(button("Copy link")).toBeDefined()
   })
 })

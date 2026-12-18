@@ -18,6 +18,11 @@ export default {
     // Approved copy.
     body: "Stocks, commodities and more are on their way to Investments.",
     // Proposed copy, pending review.
-    marks: "Ether, stocks, commodities and more",
+    marks: "Aztec, stocks, commodities and more",
+    // Paper's copy, for a build with a mailing list.
+    mailingList: {
+      body: "Join our mailing list to get priority access to new features.",
+      join: "Join waitlist",
+    },
   },
 } as const

@@ -5,7 +5,6 @@ export default {
   tagPlaceholder: "tag",
   domain: ".zk.money",
   free: "Free",
-  available: "Tag available",
   usedBefore: "Used zk.money before?",
   verify: "Verify for free",
   haveAccount: "Already have an account?",

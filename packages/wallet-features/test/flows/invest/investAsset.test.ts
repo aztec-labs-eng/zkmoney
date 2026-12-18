@@ -86,6 +86,7 @@ describe("selectAssetPage", () => {
     selectAssetPage({
       line: { units: E18 / 2n, value: 1_712n * E18 },
       hidden: false,
+      sync: { syncing: false, readThisSession: true },
       arriving: undefined,
       change: ready(121),
       grid: GRID,
