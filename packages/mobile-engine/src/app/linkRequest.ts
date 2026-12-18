@@ -172,12 +172,20 @@ export function openLinkRequests(deps: LinkRequestDeps): LinkRequests {
     if (!deps.account.get()) opened()
     const flow = openSignedInRequestFlow(
       // A request link always carries its request: a bare `/pay/<tag>` opens Send instead.
-      { page, packet, standing: false, rollupAddress: async () => rollupAddress },
+      {
+        page,
+        packet,
+        standing: false,
+        rollupAddress: async () => rollupAddress,
+        claims: page.paidClaims,
+      },
       () => ({
         // The web's send screen links back to its pay page, which the app has none of.
         link: "",
+        // The app has no paid page to sign in from, so a hand-off always carries its request.
+        fromPaid: false,
         navigate: (_to, { state }) => {
-          if (signal.aborted) return
+          if (signal.aborted || !state) return
           // A set amount hands off as a split's share does, and any amount as the send screen's.
           const { id, requesterPin } =
             "request" in state

@@ -203,6 +203,7 @@ describe("cancelOutgoingRequest", () => {
     broadcaster: { signalCancelled },
     resolveXmtpAddress: async () => "0xabc",
     networkId: "fallback-net",
+    now: () => 0,
   })
 
   it("cancels a request sent to a contact and tells the payer", async () => {

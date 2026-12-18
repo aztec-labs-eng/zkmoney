@@ -39,7 +39,6 @@ import {
 } from "@obsidion/wallet-features/flows/deposit/depositScreenTransition"
 import {
   selectDepositHold,
-  selectEntry,
   selectEntrySheet,
   selectQuote,
 } from "@obsidion/wallet-features/flows/deposit/depositScreenView"
@@ -149,12 +148,10 @@ function world(
     },
   }
   const resumed: unknown[][] = []
-  const clearStart = vi.fn()
   const leave = vi.fn()
   const latest = (): DepositScreenInputs => ({
     bridgeMode: false,
     resume: (...args) => void resumed.push(args),
-    clearStart,
     watching: false,
     decimals: { coin: 18, settlement: 18 },
     leave,
@@ -224,7 +221,6 @@ function world(
     passedAt,
     picker,
     resumed,
-    clearStart,
     leave,
     owed,
     quoteReads,
@@ -334,16 +330,6 @@ describe("the deposit screen's held wallet steps", () => {
     picker(true)
     connect(ACCOUNT)
     expect(resumed).toEqual([])
-  })
-
-  it("opens the deposit modal for each router start until the user acts on it", () => {
-    const { flow, clearStart } = world({}, { startKey: "k1" })
-    expect(selectEntry(flow.state.get(), "k1")).toEqual({})
-    flow.close()
-    expect(clearStart).toHaveBeenCalledOnce()
-    expect(selectEntry(flow.state.get(), "k1")).toBeUndefined()
-    // Deposit pressed again while the screen shows.
-    expect(selectEntry(flow.state.get(), "k2")).toEqual({})
   })
 })
 

@@ -52,7 +52,7 @@ function Option(props: {
       data-testid={props.testId}
       onClick={props.onSelect}
     >
-      <span className="ww-cutover__radio" aria-hidden />
+      <span className="ww-cutover__radio zkm-radio" aria-hidden />
       <span className="ww-cutover__option-text">
         <b>{props.title}</b>
         <span>{props.body}</span>

@@ -3,7 +3,6 @@ import type {
   EngineFailure,
   EngineSavingsLine,
 } from "@obsidion/mobile-engine/protocol"
-import cancelCopy from "@obsidion/wallet-features/requests/CancelRequestLinkModal/CancelRequestLinkModal.copy"
 import { useRef, useState } from "react"
 import { Alert, Linking, StyleSheet, View } from "react-native"
 import {
@@ -212,7 +211,7 @@ export function TxDetailSheet({
       )}
       {openRequestLink(item) &&
         (request.gone ? (
-          <Announced tone="secondary">{cancelCopy.gone}</Announced>
+          <Announced tone="secondary">{copy.cancelRequest.gone}</Announced>
         ) : (
           <>
             {request.failure && (
@@ -220,7 +219,7 @@ export function TxDetailSheet({
             )}
             <Button
               buttonStyle="danger"
-              title={cancelCopy.cancel}
+              title={copy.cancelRequest.cancel}
               busy={request.busy}
               onPress={request.confirm}
             />
@@ -283,10 +282,10 @@ function useCancelRequest(engine: EngineClient, id: string, onClose: () => void)
     const answered = () => {
       asking.current = false
     }
-    Alert.alert(cancelCopy.title, cancelCopy.warning, [
-      { text: cancelCopy.keep, style: "cancel", onPress: answered },
+    Alert.alert(copy.cancelRequest.title, copy.cancelRequest.warning, [
+      { text: copy.cancelRequest.keep, style: "cancel", onPress: answered },
       {
-        text: cancelCopy.cancel,
+        text: copy.cancelRequest.cancel,
         style: "destructive",
         onPress: () => {
           answered()

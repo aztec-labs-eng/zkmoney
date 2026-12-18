@@ -101,6 +101,8 @@ export interface CancelDeps extends SignalDeps {
   store: Pick<Requests, "get" | "cancel">
   /** Null in a session that runs no messaging: the local flip still applies. */
   broadcaster: Pick<RequestBroadcaster, "signalCancelled"> | null
+  /** The cancel's time (epoch ms), which the request keeps. */
+  now(): number
 }
 
 /** Tells the request's other party over XMTP, best-effort. Never throws. */
@@ -143,7 +145,7 @@ export async function declineIncomingRequest(id: string, deps: DeclineDeps): Pro
  */
 export async function cancelOutgoingRequest(id: string, deps: CancelDeps): Promise<boolean> {
   const target = await deps.store.get(id)
-  const { applied } = await deps.store.cancel(id)
+  const { applied } = await deps.store.cancel(id, deps.now())
   if (!applied) return false
   const { broadcaster } = deps
   if (broadcaster && target?.kind === "contact" && target.direction === "outgoing")
