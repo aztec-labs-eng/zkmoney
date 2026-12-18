@@ -105,19 +105,14 @@ async function leavePortfolio(page: Page) {
 }
 
 /**
- * Wait through the registration gate and the upgrade check, then open the deposit flow at its coin
- * pick: on the page, Show deposit address opens the picker on Ethereum; over Home the privacy step
- * comes first, then the coin step. Returns the dialog holding the coin pick.
+ * Wait through the registration gate and the upgrade check, then take the deposit modal to its coin
+ * pick: the modal opens on it, and Home's deposit sheet shows the privacy step first. Returns the
+ * dialog holding the coin pick.
  */
 export async function openDepositCoinStep(page: Page): Promise<Locator> {
-  const start = page.getByTestId("deposit-show-address")
   const privacy = page.getByTestId("deposit-privacy-continue")
   const select = page.getByTestId("deposit-coin-select")
   const coin = depositCoinOption(page)
-  await expect(start.or(privacy).or(select).or(coin).first()).toBeVisible({ timeout: 60_000 })
-  // The page may open the flow itself while this looks.
-  if (!(await select.or(coin).first().isVisible()) && (await start.isVisible()))
-    await start.click({ timeout: 5_000 }).catch(() => {})
   await expect(privacy.or(select).or(coin).first()).toBeVisible({ timeout: 60_000 })
   if (!(await select.or(coin).first().isVisible())) await privacy.click({ timeout: 15_000 })
   await expect(select.or(coin).first()).toBeVisible({ timeout: 60_000 })

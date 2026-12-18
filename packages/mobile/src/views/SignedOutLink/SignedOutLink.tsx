@@ -1,4 +1,4 @@
-import { Button, Notice, Text } from "@obsidion/mobile-ds"
+import { Button, Callout, Notice, Text } from "@obsidion/mobile-ds"
 import { fill } from "../../logic/fill/fill"
 import type { SignedOutStep } from "../../logic/links/signedOut"
 import type { PasskeyChoice } from "../../logic/passkeyChoice/passkeyChoice"
@@ -77,22 +77,47 @@ export function LinkReading({ title }: { title: string }) {
   return <Notice icon="link" title={title} busy />
 }
 
-/** A link the page can't take, over Close. */
+/**
+ * A link the page can't take, over Close: red for a refusal, grey for a link it can't read, which is
+ * a result and no fault.
+ */
 export function LinkRefused({
   title,
   body,
+  tone,
   close,
   onClose,
 }: {
   title: string
   body: string
+  tone: "bad" | "neutral"
   close: string
   onClose(): void
 }) {
   return (
     <>
-      <Notice icon="alert" tone="bad" title={title} body={body} />
+      <Callout tone={tone} title={title} body={body} announce />
       <Button buttonStyle="secondary" title={close} onPress={onClose} />
+    </>
+  )
+}
+
+/** A link the page couldn't read for want of the network, over Try again. */
+export function LinkUnread({
+  title,
+  body,
+  retry,
+  onRetry,
+}: {
+  title: string
+  body: string
+  retry: string
+  onRetry(): void
+}) {
+  return (
+    <>
+      <Callout tone="warn" icon="wifi-slash" title={title} body={body} announce />
+      <Button title={retry} onPress={onRetry} />
     </>
   )
 }

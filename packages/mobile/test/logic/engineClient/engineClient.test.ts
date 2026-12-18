@@ -114,9 +114,14 @@ test("a request returns the page's reply, a page that cannot answer is not ready
   const answered = createEngineClient(fakeNative(null, '{"ok":true,"value":7}').native)
   assert.deepEqual(await answered.request("blockNumber", null), { ok: true, value: 7 })
 
-  const silent = createEngineClient(fakeNative(null, new Error("no page")).native)
+  const silent = createEngineClient(fakeNative(null, coded("WalletEnginePageNotLoaded")).native)
   const reply = await silent.request("blockNumber", null)
   assert.equal(!reply.ok && reply.failure.code, "wallet.notReady")
+  const unstarted = createEngineClient(
+    fakeNative(null, coded("ERR_WALLET_ENGINE_NOT_STARTED")).native,
+  )
+  const early = await unstarted.request("blockNumber", null)
+  assert.equal(!early.ok && early.failure.code, "wallet.notReady")
 
   // The page took the paylink, and went away before it replied: the paylink may still go.
   const gone = createEngineClient(fakeNative(null, coded("WalletEnginePageLost")).native)
@@ -137,9 +142,24 @@ test("only a confirmed payment or sign-up goes the way that lets iOS sign or cre
     value: "plain findTag",
   })
 
-  const silent = createEngineClient(fakeNative(null, new Error("no page")).native)
+  const silent = createEngineClient(fakeNative(null, coded("WalletEnginePageNotLoaded")).native)
   const reply = await silent.requestSigned("send", payment)
   assert.equal(!reply.ok && reply.failure.code, "wallet.notReady")
+})
+
+test("a request the native module refused keeps its own code, never the wallet still starting", async () => {
+  const failure = async (error: Error) => {
+    const reply = await createEngineClient(fakeNative(null, error).native).request(
+      "blockNumber",
+      null,
+    )
+    return !reply.ok && reply.failure.code
+  }
+  assert.equal(await failure(coded("WalletEngineRefused")), "native.refused")
+  // iOS's code, which expo-modules derives from the module's name for the error.
+  assert.equal(await failure(coded("ERR_WALLET_ENGINE_NO_WINDOW")), "native.noWindow")
+  assert.equal(await failure(coded("ERR_WALLET_ENGINE_PASSKEY_ANSWER")), "native.passkeyAnswer")
+  assert.equal(await failure(new Error("the Keychain refused")), "native.failed")
 })
 
 test("Report asks the page's sendReport, and a page that cannot answer leaves it unsent", async () => {

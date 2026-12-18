@@ -1,5 +1,6 @@
 import { Toast, TopNavIconButton } from "@obsidion/web-ds"
 import { useCallback, useRef, useState } from "react"
+import { UNREAD } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
 import {
@@ -51,7 +52,7 @@ function BellButton({
   return (
     <TopNavIconButton
       variant="outline"
-      icon="notification-2-line"
+      icon="bell"
       ariaLabel={label}
       expanded={expanded}
       onClick={onClick}
@@ -122,6 +123,8 @@ function SessionBell({ openEntry, place = "tab", scope }: NotificationsBellProps
   const close = useCallback(() => setOpen(false), [setOpen])
 
   const toast = useStore(flow.state, (t) => (t.held ? null : t.queue[0] ?? null))
+  const grid = useStore(toast?.about.kind === "bridgeLive" ? session.page.slotGrid : UNREAD)
+  const now = useStore(session.page.wallClock)
   const openToast = () => {
     if (!toast) return
     flow.opened(toast)
@@ -194,7 +197,15 @@ function SessionBell({ openEntry, place = "tab", scope }: NotificationsBellProps
         <Toast
           className="ww-notifications__toast"
           kind={toast.severity === "error" ? "error" : "success"}
-          message={toastLine(notificationText(toast, bridge, claims, units))}
+          message={toastLine(
+            notificationText(
+              toast,
+              bridge,
+              claims,
+              units,
+              grid.status === "ready" ? { grid: grid.value, now } : undefined,
+            ),
+          )}
           actionLabel={opener(toast) ? copy.panel.open : undefined}
           onAction={openToast}
           onDismiss={flow.dropToast}

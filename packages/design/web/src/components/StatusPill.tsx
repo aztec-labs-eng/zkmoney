@@ -40,7 +40,7 @@ export type StatusBadgeStyle =
   | "paid"
 
 const BADGE_COLORS: Record<StatusBadgeStyle, string> = {
-  pending: "var(--accent-orange)",
+  pending: "var(--accent-warning)",
   awaitingClaim: "var(--accent-gold)",
   request: "var(--accent-gold)",
   failed: "var(--accent-pink)",

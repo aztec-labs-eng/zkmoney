@@ -77,7 +77,7 @@ const message = (err: unknown) => (err instanceof Error ? err.message : String(e
  */
 export async function saveScannedContact(args: {
   link: string
-  contacts: Pick<Contacts, "addOrMergeContact" | "updateL2Address" | "all">
+  contacts: Pick<Contacts, "mergeContact" | "updateL2Address" | "all">
   storage: IStorageAdapter
   resolveTag: (tag: string) => Promise<RegistryTagResolution>
   ownXmtpAddress: string
@@ -134,7 +134,7 @@ export async function saveScannedContact(args: {
       )
     }
   }
-  let saved = await args.contacts.addOrMergeContact(entry)
+  let saved = await args.contacts.mergeContact(entry)
   if (tag && verified && saved.tag?.toLowerCase() === tag.toLowerCase()) {
     await args.contacts.updateL2Address(tag, entry.address)
     saved = (await args.contacts.all()).find((e) => e.tag === tag) ?? saved
