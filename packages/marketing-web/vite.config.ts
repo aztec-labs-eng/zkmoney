@@ -29,7 +29,8 @@ const copy = (): Plugin => ({
 export default defineConfig({
   plugins: [copy(), seo()],
   // The donation card X frames (/xcard/donate/), the past-user offer (/welcome-back/) and the
-  // waitlist pages (/waitlist/, /mobile-app/, /card/, /beta/) are their own pages beside the site.
+  // general waitlist (/waitlist/) are their own pages beside the site. The campaign page source
+  // stays in the repository, but it is not in the launch build.
   build: {
     rollupOptions: {
       input: {
@@ -37,9 +38,6 @@ export default defineConfig({
         xcard: join(__dirname, "xcard/donate/index.html"),
         pastUsers: join(__dirname, "welcome-back/index.html"),
         waitlist: join(__dirname, "waitlist/index.html"),
-        mobileApp: join(__dirname, "mobile-app/index.html"),
-        card: join(__dirname, "card/index.html"),
-        beta: join(__dirname, "beta/index.html"),
       },
     },
   },

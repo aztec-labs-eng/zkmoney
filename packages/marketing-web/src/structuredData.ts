@@ -27,8 +27,8 @@ export function faqPage(html: string) {
   }
 }
 
-/** The pages search engines should index: the homepage and the waitlist pages. */
-const PAGES = ["/", "/waitlist/", "/mobile-app/", "/card/", "/beta/"]
+/** The pages search engines should index while the campaign pages stay out of the launch build. */
+const PAGES = ["/", "/waitlist/"]
 
 export function sitemap(lastmod: string) {
   const urls = PAGES.map(
