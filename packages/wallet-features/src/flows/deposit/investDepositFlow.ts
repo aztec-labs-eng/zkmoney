@@ -32,11 +32,12 @@ export interface InvestDepositFlow {
 /**
  * An Invest deposit sheet's address and what it takes in: the account's deposit address, handed out
  * when the sheet shows, and `asset`'s funds its rail record names, held in one of `coins` or swept.
- * No address is derived while the account's name is still being claimed.
+ * No address is derived while the account's name is still being claimed. It reports each address
+ * it shows once, and the first funds it sees.
  */
 export function openInvestDepositFlow(
   { identity, registrations, sipaAddresses, sipaDeposits, page }: DepositSession,
-  asset: Pick<SpotAsset, "held">,
+  asset: Pick<SpotAsset, "id" | "held">,
   coins: readonly string[],
 ): InvestDepositFlow {
   const state = memoryStore<InvestDepositState>({})
@@ -56,11 +57,21 @@ export function openInvestDepositFlow(
     sipaDeposits.view,
     page.platform,
   )
+  const { telemetry } = page.platform
+  const shown = new Set<string>()
   const watch = () => {
-    const address = handOut.state.get().address?.address
-    if (!address) return
+    const handed = handOut.state.get().address
+    if (!handed) return
+    const { address, source } = handed
+    if (!shown.has(address)) {
+      shown.add(address)
+      telemetry.event("deposit_address_shown", { address_source: source, asset: asset.id })
+    }
     const record = selectSipaDeposit(sipaDeposits.view.get(), address)
+    const unfunded = state.get().funded === undefined
     dispatch({ type: "seen", funds: selectInvestDepositFunds(record, asset, coins) })
+    if (unfunded && state.get().funded !== undefined)
+      telemetry.event("deposit_funded", { funding: "external", asset: asset.id })
   }
   return {
     state: state.readonly,

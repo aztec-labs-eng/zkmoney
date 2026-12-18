@@ -63,6 +63,8 @@ export interface InvestLineFigures {
   price?: AssetPrice
   /** What the units are worth, in dollars at `DEFAULT_DECIMALS`; absent while unread or unpriced. */
   value?: bigint
+  /** The price read answered without a price for the asset. */
+  priceFailed?: true
 }
 
 export interface InvestLine {
@@ -108,6 +110,7 @@ export function selectInvestLine(
       ...(units === undefined ? {} : { units }),
       ...(price ? { price } : {}),
       ...(units !== undefined && price ? { value: spotUsd(units, asset.decimals, price) } : {}),
+      ...(price || prices.status === "pending" ? {} : { priceFailed: true as const }),
     }
   }
   const kept = all.filter((asset) => !shown.includes(asset) && (unitsOf(asset) ?? 0n) > 0n)

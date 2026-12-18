@@ -2,7 +2,7 @@
 import { WalletError } from "@obsidion/core/errors"
 import { act } from "react"
 import type { Root } from "react-dom/client"
-import { MemoryRouter, Route, Routes } from "react-router-dom"
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   type PendingRegistrationRecord,
@@ -66,7 +66,7 @@ const { setIdentity } = await import("../../support/identity")
 const { seedRegistration } = await import("../../support/registrationFixtures")
 const { defaultConfig, openedTestSession } = await import("../../support/page")
 const { DepositRoute } = await import("../../../src/ui/deposit/DepositRoute/DepositRoute")
-const { useOpenDeposit } = await import("../../../src/ui/registration/useOpenDeposit")
+const { asksAddMoney, useOpenDeposit } = await import("../../../src/ui/registration/useOpenDeposit")
 const { checkUpgradeLock } = await import("@obsidion/wallet-features/flows/migration/upgradeLock")
 const { platformStorage } = await import("../../../src/platform/storage/platformStorage")
 const lockPage = { config: defaultConfig, platform: { storage: platformStorage } }
@@ -115,6 +115,12 @@ beforeEach(async () => {
 })
 afterEach(closeTestSession)
 
+/** Home, saying whether Add money opened over it. */
+function Home() {
+  const { state } = useLocation()
+  return <i data-testid="home" data-add-money={asksAddMoney(state)} />
+}
+
 describe("DepositScreen — claiming gate", () => {
   let container: HTMLDivElement
   let root: Root
@@ -152,15 +158,13 @@ describe("DepositScreen — claiming gate", () => {
     return { upsert: patch }
   }
 
-  /** `start` opens on the flow's first step, whose picks lead to the method step. */
-  const render = (start = false) =>
+  /** The deposit modal, on the flow's first step, whose picks lead to the method step. */
+  const render = () =>
     act(async () => {
       root.render(
-        <MemoryRouter
-          initialEntries={[{ pathname: "/deposit", state: start ? { startDeposit: true } : null }]}
-        >
+        <MemoryRouter>
           <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
-            <DepositScreen />
+            <DepositScreen over={{ onClose: vi.fn() }} />
           </ScreeningProvider>
         </MemoryRouter>,
       )
@@ -185,7 +189,7 @@ describe("DepositScreen — claiming gate", () => {
           <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
             <Routes>
               <Route path="/deposit" element={<DepositRoute />} />
-              <Route path="/" element={<i data-testid="home" />} />
+              <Route path="/" element={<Home />} />
               <Route path="/claim/:tag" element={<i data-testid="pending-step" />} />
             </Routes>
           </ScreeningProvider>
@@ -308,13 +312,13 @@ describe("DepositScreen — claiming gate", () => {
     expect(depositAddress).not.toHaveBeenCalled()
   })
 
-  it("keeps /deposit the deposit page with nothing owed", async () => {
+  it("sends /deposit with nothing owed to Home with Add money over it", async () => {
     localStorage.clear()
     await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     await renderRoute()
 
-    await vi.waitFor(() => expect(container.querySelector(".ww-move-landing")).not.toBeNull())
-    expect(byId("home")).toBeNull()
+    await vi.waitFor(() => expect(byId("home")).not.toBeNull())
+    expect(byId("home")!.dataset.addMoney).toBe("true")
     expect(openedTestSession()!.page.depositSheet.get()).toBe(false)
   })
 
@@ -450,6 +454,7 @@ describe("DepositScreen — claiming gate", () => {
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
       expect(fireEvent).toHaveBeenCalledWith("deposit_funded", {
         funding: "external",
+        asset: "main",
         amount_bucket: expect.anything(),
         registration: true,
       })
@@ -463,7 +468,7 @@ describe("DepositScreen — claiming gate", () => {
     await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     // A pool hit gives the sheet an address to fund without a derivation.
     depositAddress.mockResolvedValueOnce({ address: "0xp001ed", name: "alice.oxide.eth" })
-    await render(true)
+    await render()
     await openCoin()
 
     const connect = await backToMethod()

@@ -17,7 +17,7 @@ export function OnboardingLayout({ children }: { children?: ReactNode }) {
       <div className="ww-onboard__brand">
         <AuroraBackground style={{ position: "absolute", inset: 0 }} />
         <div className="ww-onboard__brand-row">
-          <Icon name="lock-shield" size={20} color="#A000FF" />
+          <Icon name="lock-shield" size={20} color="var(--accent-indigo)" />
           <GradientText gradient="brand" size={18} weight={700}>
             {brandCopy.name}
           </GradientText>

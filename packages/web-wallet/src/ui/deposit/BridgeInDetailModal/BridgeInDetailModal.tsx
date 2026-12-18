@@ -40,7 +40,7 @@ export function BridgeInDetailModal({ id, onClose }: { id: string; onClose: () =
           // A payment starts over on its payee's pay page, with the wallet-pay sheet.
           if (pays)
             navigate(`/pay/${encodeURIComponent(pays.payee)}`, { state: { external: true } })
-          else openDeposit({ state: { startDeposit: true } })
+          else openDeposit()
         }}
         onClose={onClose}
       />
