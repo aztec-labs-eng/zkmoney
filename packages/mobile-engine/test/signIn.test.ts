@@ -1,6 +1,6 @@
 // Sign-in over a software passkey and an Ethereum that exists only in the tests.
 import { randomBytes } from "node:crypto"
-import type { OxideL1Reader } from "@obsidion/front-core/headless"
+import { credentialIdToMetadata, type OxideL1Reader } from "@obsidion/front-core/headless"
 import type { Address } from "viem"
 import { describe, expect, it } from "vitest"
 import { signIn, type SignInChain } from "../src/app/signIn"
@@ -8,6 +8,7 @@ import {
   ENS_DOMAIN,
   FACTORY,
   NOT_VERIFIED,
+  NOT_VERIFIED_DEVICE_BOUND,
   VERIFIED_AND_BACKED_UP,
   VERIFIED_DEVICE_BOUND,
   WEB_WALLET,
@@ -97,7 +98,8 @@ describe("signIn", () => {
       name: "a sign-up passkey on one device",
       world: async () => {
         const key = passkey({ flags: VERIFIED_DEVICE_BOUND })
-        return { key, chain: chain(await accountOf(key)) }
+        const metadata = { [key.pubkey]: credentialIdToMetadata(key.credentialId) }
+        return { key, chain: chain({ ...(await accountOf(key)), metadata }) }
       },
       refusal: { code: "passkey.deviceBound" },
     },
@@ -156,6 +158,22 @@ describe("signIn with a backup passkey added on the web", () => {
   it("refuses a backup whose PRF does not open its envelope", async () => {
     const backup = passkey()
     const account = await backedUpAccountOf(passkey(), backup, randomBytes(32))
+    await expect(signIn(chain(account), backup.assert())).rejects.toMatchObject({
+      code: "account.unlockFailed",
+    })
+  })
+
+  it.each([
+    {
+      name: "whose PRF does not open its envelope",
+      flags: VERIFIED_DEVICE_BOUND,
+      sealedWith: randomBytes(32),
+    },
+    // User verification is checked before the envelope, so this answer opens nothing.
+    { name: "that answered without user verification", flags: NOT_VERIFIED_DEVICE_BOUND },
+  ])("refuses a backup on one device $name", async ({ flags, sealedWith }) => {
+    const backup = passkey({ flags })
+    const account = await backedUpAccountOf(passkey(), backup, sealedWith)
     await expect(signIn(chain(account), backup.assert())).rejects.toMatchObject({
       code: "account.unlockFailed",
     })
