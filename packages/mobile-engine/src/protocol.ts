@@ -126,11 +126,11 @@ export type * from "./protocol/withdraw"
  * Version 46 adds a withdrawal on another chain: `withdrawNetworks` with each chain's coins, and
  * `chainId` on `quoteWithdrawal` and `withdraw`, whose `coin` then picks what lands. A withdrawal in
  * Activity names its `network` and the `coin` it arrives as.
- * Version 48 lets a sign-up add a phone key beside its passkey: `signUp`'s `secondKey` waits at the
+ * Version 47 lets a sign-up add a phone key beside its passkey: `signUp`'s `secondKey` waits at the
  * `choosing` step for `signUpAction`, which the sign-up's `passkey` rates, and the `adding` step
- * makes the key. Version 47 was held by an open PR when it landed.
+ * makes the key.
  */
-export type ProtocolVersion = 48
+export type ProtocolVersion = 47
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
