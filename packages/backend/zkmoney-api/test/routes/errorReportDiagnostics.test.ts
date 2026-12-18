@@ -106,14 +106,19 @@ const stored = () => {
   expect(query).toHaveBeenCalledOnce()
   const [sql, params] = query.mock.calls[0] as unknown as [string, unknown[]]
   expect(sql).toContain("diagnostics")
-  return params[10]
+  return params[9]
 }
 const event = () => JSON.parse(String(sentry.mock.calls[0]![1]!.body).split("\n")[2]!)
 
 describe("POST /error-reports with passkey diagnostics", () => {
-  it("stores the snapshot passkey-web builds as JSON, unchanged", async () => {
+  it("stores the snapshot passkey-web builds as JSON, at its hour and without the user agent", async () => {
     expect((await post({ ...report, diagnostics })).status).toBe(204)
-    expect(JSON.parse(stored() as string)).toEqual(diagnostics)
+    const { userAgent: _userAgent, ...device } = diagnostics.device
+    expect(JSON.parse(stored() as string)).toEqual({
+      ...diagnostics,
+      takenAt: "2026-12-02T09:00:00.000Z",
+      device,
+    })
   })
 
   it("stores a null snapshot for a report without one", async () => {
@@ -209,6 +214,12 @@ describe("POST /error-reports with the snapshot of a real device", () => {
     })
 
   const named = (name: string) => Object.assign(new Error("refused"), { name })
+  /** A snapshot without the two fields the route cuts before storing it, which the test above checks. */
+  const comparable = ({
+    takenAt: _takenAt,
+    device: { userAgent: _userAgent, ...device },
+    ...rest
+  }: PasskeyDiagnostics) => ({ ...rest, device })
 
   it.each([
     ["ChromeOS, by its user agent", laptop({ userAgent: CHROMEOS })],
@@ -248,7 +259,7 @@ describe("POST /error-reports with the snapshot of a real device", () => {
     ],
   ])("stores the snapshot of %s", async (_case, snapshot) => {
     expect((await post({ ...report, diagnostics: snapshot })).status).toBe(204)
-    expect(JSON.parse(stored() as string)).toEqual(snapshot)
+    expect(comparable(JSON.parse(stored() as string))).toEqual(comparable(snapshot))
   })
 
   it("sends Sentry the snapshot of a ChromeOS laptop", async () => {

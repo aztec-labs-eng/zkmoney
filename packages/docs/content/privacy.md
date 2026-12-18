@@ -60,7 +60,7 @@ A [new address](/docs/withdraw#fresh-address) avoids a link to earlier activity.
 - **Oxide enclaves** decrypt amounts and wallet addresses to check payments. The server operator sees the timing and size of encrypted requests, not the content.
 - **Address screening.** When you connect a wallet to deposit, verify an old account, recover money or withdraw, zk.money sends the address and network to Predicate for [screening](/docs/address-screening). This includes paylink payouts.
 - **Usage data.** zk.money counts sign-up and sign-in steps and daily wallet opens without a user ID. If you turn on analytics, usage events can include a device ID, approximate region, timings and amount ranges. The device ID is a random ID your browser creates, not linked to your account or addresses. It stays until you clear the site's data. Paylink reports use a separate ID to count opens and claims for the same link.
-- **Error reports.** If you send a report, zk.money receives what you type, including any tag or address you mention, even with analytics off.
+- **Error reports.** If you send a report, zk.money receives what you type, including any tag or address you mention, even with analytics off. A report travels under its own ID, not the device ID your usage events carry. It still says when it was sent, which step failed and what kind of device you use. Someone who can read both could use those to match a report to your usage events.
 - **Docs.** These pages report views, reading depth and searches without a user ID. zk.money can store the words you search for. Don't paste personal details into search.
 
 See the [Privacy Policy](/privacy-policy) for how zk.money uses this information.
