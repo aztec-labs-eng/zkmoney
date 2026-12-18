@@ -4,6 +4,11 @@ import { Icon } from "./Icon"
 export interface TopBarProps {
   /** Start of the bar, such as the phone search field; the actions stay at the end. */
   leading?: ReactNode
+  /**
+   * With no `banner`, `leading` takes all the room the actions leave, and its own line under them
+   * once its minimum no longer fits beside them.
+   */
+  leadingGrows?: boolean
   /** Actions, right-aligned: TopNavIconButtons and an AccountPill. */
   children: ReactNode
   /**
@@ -15,11 +20,12 @@ export interface TopBarProps {
 }
 
 /** The shell's action bar above the content. */
-export function TopBar({ leading, children, banner, className }: TopBarProps) {
+export function TopBar({ leading, leadingGrows, children, banner, className }: TopBarProps) {
   const bannerRef = useRef<HTMLDivElement>(null)
   const actionsRef = useRef<HTMLDivElement>(null)
   const [wrapped, setWrapped] = useState(false)
   const hasBanner = banner !== undefined
+  const grows = !!leading && !!leadingGrows && !hasBanner
 
   // Marks the bar while the banner has its own line, so the banner can lay out for a full line.
   useEffect(() => {
@@ -40,6 +46,7 @@ export function TopBar({ leading, children, banner, className }: TopBarProps) {
         "zkm-top-bar",
         hasBanner && "zkm-top-bar--banner",
         hasBanner && wrapped && "zkm-top-bar--banner-wrapped",
+        grows && "zkm-top-bar--leading-grows",
         className,
       ]
         .filter(Boolean)

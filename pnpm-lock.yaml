@@ -1221,18 +1221,33 @@ importers:
         specifier: 2.57.1
         version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
     devDependencies:
+      '@obsidion/web-ds':
+        specifier: workspace:*
+        version: link:../design-system
       '@types/jsdom':
         specifier: ^21.1.7
         version: 21.1.7
       '@types/node':
         specifier: ^20.10.0
         version: 20.19.42
+      '@types/react':
+        specifier: ^19.0.0
+        version: 19.1.17
+      '@types/react-dom':
+        specifier: ^19.0.0
+        version: 19.1.11(@types/react@19.1.17)
       '@types/three':
         specifier: 0.187.0
         version: 0.187.0
       jsdom:
         specifier: ^25.0.1
         version: 25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10)
+      react:
+        specifier: 19.2.0
+        version: 19.2.0
+      react-dom:
+        specifier: 19.2.0
+        version: 19.2.0(react@19.2.0)
       typescript:
         specifier: 5.7.3
         version: 5.7.3

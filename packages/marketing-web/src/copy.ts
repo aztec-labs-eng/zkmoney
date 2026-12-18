@@ -10,6 +10,7 @@ import { savings } from "./home/savings/savings.copy"
 import { send } from "./home/send/send.copy"
 import { start } from "./home/start/start.copy"
 import { tags } from "./home/tags/tags.copy"
+import notFound from "./notFound/notFound.copy"
 import pastUsers from "./pastUsers/pastUsers.copy"
 import waitlist from "./waitlist/waitlist.copy"
 
@@ -104,6 +105,7 @@ export const copy = {
     githubIcon: "zk.money on GitHub",
     x: "zk.money on X",
   },
+  notFound,
   pastUsers,
   waitlist,
 } as const
