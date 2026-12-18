@@ -1,11 +1,12 @@
 import { type ReactNode, useState } from "react"
 import { useStore } from "@obsidion/front-core/react"
-import { GradientText, Spinner, TopNavIconButton } from "@obsidion/web-ds"
+import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
 import { errorMessage } from "../../../errors/catalog"
 import { useSession } from "../../../session/session"
 import { Modal } from "../../parts/Modal"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { TagAvailabilityNotes } from "../TagAvailabilityNotes/TagAvailabilityNotes"
+import { TagFieldStatus } from "../TagFieldStatus/TagFieldStatus"
 import {
   openTagPickFlow,
   type TagPickDeps,
@@ -15,14 +16,14 @@ import styles from "./TagPickSheet.module.css"
 
 type Flow = ReturnType<typeof openTagPickFlow>
 /**
- * `errorNote`: the pick's error, for a host that shows it with its actions. `malformed`: the typed
- * tag is not well formed, so the host's button looks disabled and its tap calls `explain`, which
+ * `errorNote`: the pick's error, for a host that shows it with its actions. `dimmed`: the typed
+ * tag cannot be taken, so the host's button looks disabled and its tap calls `explain`, which
  * says why under the field.
  */
 type View = ReturnType<Flow["view"]["get"]> & {
   pick: Flow["pick"]
   errorNote: ReactNode
-  malformed: boolean
+  dimmed: boolean
   explain: () => void
 }
 
@@ -37,10 +38,8 @@ export function TagPickSheet(props: {
   input: { label: string; placeholder: string }
   /** A visible label over the field, which then also holds the pick's error. */
   fieldLabel?: string
-  /** In the field after the input. */
+  /** In the field after the input and its availability icon. */
   adornment?: (view: View) => ReactNode
-  /** The line for a free tag. */
-  available: (name: string) => ReactNode
   onClose: () => void
   children: (view: View) => ReactNode
 }) {
@@ -50,19 +49,19 @@ export function TagPickSheet(props: {
   )
   const state = useStore(flow.view)
   const { typed, name, status, checking, available, busy, error } = state
-  const [shapeShown, setShapeShown] = useState(false)
+  const [explained, setExplained] = useState(false)
   const errorNote = error !== undefined && (
     <p className="ww-invite__error" role="alert">
       {errorMessage(error)}
     </p>
   )
-  const malformed = name === null && !busy
+  const dimmed = !available && !busy && !checking
   const view = {
     ...state,
     pick: flow.pick,
     errorNote,
-    malformed,
-    explain: () => setShapeShown(true),
+    dimmed,
+    explain: () => setExplained(true),
   }
   const Field = props.fieldLabel ? "label" : "div"
   const onClose = busy ? undefined : props.onClose
@@ -90,24 +89,20 @@ export function TagPickSheet(props: {
             autoCapitalize="none"
             spellCheck={false}
             onChange={(e) => {
-              setShapeShown(false)
+              setExplained(false)
               flow.type(e.target.value)
             }}
           />
+          <TagFieldStatus checking={checking} ok={available && name !== null} />
           {props.adornment?.(view)}
-          {checking && <Spinner size={16} />}
         </span>
-        {available && name ? (
-          <p className={styles.ok}>{props.available(name)}</p>
-        ) : (
-          <TagAvailabilityNotes
-            typed={typed}
-            valid={name !== null}
-            shapeShown={shapeShown}
-            availability={status}
-            resuming={false}
-          />
-        )}
+        <TagAvailabilityNotes
+          typed={typed}
+          valid={name !== null}
+          explained={explained}
+          availability={status}
+          resuming={false}
+        />
         {props.fieldLabel && errorNote}
       </Field>
       {props.children(view)}

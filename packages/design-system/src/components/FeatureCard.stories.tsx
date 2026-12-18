@@ -60,7 +60,7 @@ export const WithIcon: Story = {
   render: () => (
     <FeatureCardRow>
       <FeatureCard
-        icon="hearts-fill"
+        icon="heart-fill"
         title="Help us improve zk.money"
         body="How do you find the wallet?"
         onClick={() => {}}

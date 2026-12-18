@@ -47,6 +47,9 @@ export type AnalyticsEvent =
   | "request_opened"
   | "request_paid"
   | "request_declined"
+  // ── Split bills ── `split_created` on the requester's device once a split is saved. Its shares
+  // report through the request events above, with `split`.
+  | "split_created"
   // ── Proving outcomes ── `proving_cancelled` = an accepted user cancellation or leaving an
   // unfinished attempt before handoff; `proving_abandoned` = page teardown during that attempt.
   // Normal background handoffs, completion, and failures end tracking without either event.
@@ -91,6 +94,12 @@ export type AnalyticsEvent =
   | "deposit_swept"
   | "deposit_self_swept"
   | "deposit_recovered"
+  // ── Investments ── The screen and an investing asset's page, each once per mount, and each coin
+  // picked in Add money: its `coin`, its `network` and the `asset` it lands in. The deposit and
+  // withdraw events above carry `asset` too: `main`, or the investing asset's profile id.
+  | "invest_opened"
+  | "invest_asset_opened"
+  | "deposit_coin_picked"
   // The registration terms the user accepted, and whether they chose to pay the deposit.
   | "registration_terms_accepted"
   // ── Find my passkey by tag ── The L1 read found the tag's credential (`more_keys`: the account
