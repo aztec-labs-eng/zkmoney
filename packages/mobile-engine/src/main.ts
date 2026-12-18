@@ -1,7 +1,7 @@
 import { createPace } from "@obsidion/core/cadence"
 import { bestEffort } from "@obsidion/core/errors"
 import { bootWallet } from "./app/boot"
-import { multiPasskeyOf, readEngineConfig } from "./app/config"
+import { multiPasskeyOf, readEngineConfig, splitBillOf } from "./app/config"
 import { createEngine } from "./app/engine"
 import { createLifecycle } from "./app/lifecycle"
 import { createPaymentStage } from "./app/paymentStage"
@@ -82,6 +82,7 @@ async function openPage() {
     postStores: nativeStores(window),
     ceremony: nativeCeremony(window),
     multiPasskey,
+    splitBill: splitBillOf(import.meta.env),
     phoneKey,
     createPasskey: (ceremony, name) =>
       createPasskey(ceremony, { rpId: __PASSKEY_RP_ID__, name, userAgent: navigator.userAgent }),

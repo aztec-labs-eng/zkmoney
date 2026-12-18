@@ -2,7 +2,7 @@
 import type { EngineActivity } from "./activity"
 import type { EngineChats, EngineContacts } from "./contacts"
 import type { EngineDeposit } from "./deposits"
-import type { LinkClaim, LinkRequest } from "./links"
+import type { LinkClaim, LinkRequest, LinkSplit } from "./links"
 import type { EngineNotifications } from "./notifications"
 import type { Payment, PaymentRun, RequestLinkShare, Sent, TagQuery } from "./payments"
 import type { EngineKeyAdd } from "./keyAdd"
@@ -71,10 +71,15 @@ export interface BridgedStores {
    * Undefined while no request link is open.
    */
   linkRequest: LinkRequest | undefined
+  /**
+   * The split link the app opened last, until it closes. The page's own Store, as `linkClaim`.
+   * Undefined while no split link is open.
+   */
+  linkSplit: LinkSplit | undefined
 }
 
 /** The Stores the page holds for itself, which the app reads before any account signs in. */
-export type PageStoreName = "linkClaim" | "linkRequest"
+export type PageStoreName = "linkClaim" | "linkRequest" | "linkSplit"
 
 export type StoreName = keyof BridgedStores
 

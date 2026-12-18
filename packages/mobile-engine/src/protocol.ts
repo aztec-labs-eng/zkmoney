@@ -161,8 +161,10 @@ export type * from "./protocol/withdraw"
  * `quoteWithdrawal`'s reply also says when an Ethereum address is `unused`.
  * Version 57 adds `retryBoot`, which boots the wallet again at once after a failed boot, and
  * `reportCrash`, which reports a screen of the app that crashed.
+ * Version 58 opens a split link in the page: `openLink` and `readScan` answer `split` with its id,
+ * and the `linkSplit` Store holds the split.
  */
-export type ProtocolVersion = 57
+export type ProtocolVersion = 58
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

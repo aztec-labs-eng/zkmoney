@@ -66,3 +66,9 @@ export function readEngineConfig(env: Env): EngineConfig {
  * (packages/mobile/app.config.ts).
  */
 export const multiPasskeyOf = (env: Env): boolean => env.VITE_PASSKEY_ENVIRONMENT !== "production"
+
+/**
+ * Whether the page reads split links. A page built for production's passkeys leaves them to the
+ * browser, as the app's production variant does (packages/mobile/app.config.ts).
+ */
+export const splitBillOf = (env: Env): boolean => env.VITE_PASSKEY_ENVIRONMENT !== "production"
