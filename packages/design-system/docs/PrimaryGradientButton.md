@@ -24,3 +24,6 @@ field still empty instead of doing nothing, as Other ways to pay's.
 
 The label is 16px at weight 500 on a 24px line, 8px from its icons, as Paper p-Q-5 15ON-1 draws
 Share and Copy link.
+
+`ariaLabel` names the button when an icon stands for a word of its title, as "Share on" and the X
+logo, named "Share on X".
