@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AccessibilityInfo, Share, View } from "react-native"
 import {
   Button,
+  Callout,
   Disc,
   GradientSpinner,
   haptic,
@@ -55,6 +56,7 @@ import { useWithdrawNetworks, WithdrawRoute } from "../WithdrawRoute/WithdrawRou
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy as noticeCopy } from "../PaymentNotice/PaymentNotice.copy"
 import { ReportAction } from "../ReportAction/ReportAction"
+import { copy as withdrawCopy } from "../WithdrawScreen/WithdrawScreen.copy"
 import { copy } from "./PaySheet.copy"
 
 /**
@@ -99,6 +101,8 @@ interface Props {
   sends: Sends
   /** The person confirmed the payment, which the sheet holds until it closes. */
   onConfirmed?(): void
+  /** Opens the last payment, which failed while the sheet's payment waited for it. */
+  onViewLast(): void
 }
 
 const IDLE: TagCheck = { status: "idle" }
@@ -162,6 +166,7 @@ export function PaySheet({
   onClose,
   sends,
   onConfirmed,
+  onViewLast,
 }: Props) {
   const styles = useStyles()
   const demo = !!engine.demo
@@ -172,8 +177,9 @@ export function PaySheet({
    */
   const sent = useSyncExternalStore(sends.subscribe, sends.get)
   const went = sent?.step === "asked" ? sent : undefined
-  const waitingSince = sent && !went ? sent.confirmedAt : undefined
+  /** The last payment failed while this one waited: the form again, which sends it now. */
   const held = sent?.step === "held"
+  const waitingSince = sent && !went && !held ? sent.confirmedAt : undefined
   const askedAt = went?.at
   /** The page has not replied, or replied that it sent what Wallet now carries: the sheet waits. */
   const working = !!went && (!went.result || !!went.carried)
@@ -316,6 +322,12 @@ export function PaySheet({
     onConfirmed?.()
     sends.pay(request)
   }
+  useEffect(() => {
+    if (held) haptic("failure")
+  }, [held])
+  const viewLast = () => {
+    if (sends.cancel()) onViewLast()
+  }
   // A close in the frame the payment went finds it gone, and the passkey needs the sheet.
   const cancel = () => {
     if (sends.cancel()) onClose()
@@ -375,11 +387,7 @@ export function PaySheet({
   if (waitingSince !== undefined) {
     return (
       <Sheet onClose={cancel}>
-        {held ? (
-          <Held what={what} onSend={sends.sendAnyway} onCancel={cancel} />
-        ) : (
-          <Wait beat="landing" since={waitingSince} what={what} paused={false} demo={demo} />
-        )}
+        <Wait beat="landing" since={waitingSince} what={what} paused={false} demo={demo} />
       </Sheet>
     )
   }
@@ -406,13 +414,15 @@ export function PaySheet({
     : balance
     ? dollars(balance.atomic, balance.decimals)
     : "…"
+  // A held payment goes with the sheet.
+  const close = held ? cancel : onClose
   return (
-    <Sheet onClose={onClose}>
+    <Sheet onClose={close}>
       <AmountForm
         title={title}
         subtitle={subtitle}
         mark={demo && <Pill label={copy.demo.pill} />}
-        onClose={onClose}
+        onClose={close}
         amount={amount}
         onAmount={(next) => edit({ amount: next, note })}
         editable={fixed === undefined}
@@ -491,12 +501,23 @@ export function PaySheet({
               ? fill(copy.address.note, { fee: feeText ?? "…" })
               : fill(copy.address.pricing, { coin })
             : address
-            ? fill(copy.address.note, { fee: feeText ?? "…" })
+            ? quoted.failure
+              ? undefined
+              : fill(copy.address.note, { fee: feeText ?? "…" })
             : toTag
             ? undefined
             : copy.link.note
         }
       >
+        {held && (
+          <Callout
+            tone="bad"
+            title={copy.wait.held.title}
+            body={copy.wait.held.body}
+            announce
+            actions={[{ title: copy.wait.held.view, onPress: viewLast }]}
+          />
+        )}
         {failure && (
           <FailureMessage
             failure={failure}
@@ -539,6 +560,12 @@ export function PaySheet({
           <FailureMessage
             failure={quoted.failure}
             reports={engine.reports}
+            // A bridge that couldn't price another chain's withdrawal has words of its own.
+            words={
+              quoted.failure.code === "bridge.quoteFailed" && !quoted.failure.unreachable
+                ? undefined
+                : withdrawCopy.feeFailed[quoted.failure.unreachable ? "offline" : "other"]
+            }
             onRetry={quoted.retry}
           />
         )}
