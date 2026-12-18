@@ -1,10 +1,11 @@
 import Foundation
 
-/// The leave a sign-up the user has just confirmed gives the page: create one passkey, then read
-/// that passkey's PRF once (internal-docs/mobile/README.md, "Creating a passkey"). It uses
-/// Foundation alone, so a test drives it on virtual time. Android's `PasskeyCreator.kt` follows the
-/// same rule. It also marks a request whose passkey iOS refused to create for an unverified passkey
-/// domain, which only iOS reports.
+/// The leave a request the user has just confirmed gives the page: create one passkey, then read
+/// that passkey's PRF once (internal-docs/mobile/README.md, "Creating a passkey"). A backup
+/// passkey's request runs inside the sign-up's, with leave of its own. It uses Foundation alone, so
+/// a test drives it on virtual time. Android's `PasskeyCreator.kt` follows the same rule. It also
+/// marks a request whose passkey iOS refused to create for an unverified passkey domain, which
+/// only iOS reports.
 @MainActor
 final class PasskeyLeave {
   /// The page asks for the passkey as soon as the request starts, and for the read as soon as the
@@ -13,6 +14,7 @@ final class PasskeyLeave {
 
   /// One confirmed request's leave.
   final class Approval {
+    let backup: Bool
     /// Until when the request may ask for its one passkey, then for its one read.
     fileprivate var until: Date
     fileprivate var asked = false
@@ -23,34 +25,42 @@ final class PasskeyLeave {
     /// iOS refused to create the request's passkey, as it has not verified the passkey domain.
     fileprivate var unverified = false
 
-    fileprivate init(until: Date) {
+    fileprivate init(backup: Bool, until: Date) {
+      self.backup = backup
       self.until = until
     }
   }
 
   private let now: () -> Date
   private var signUp: Approval?
+  /// A backup passkey's request, which runs while the sign-up waits for its second key.
+  private var backup: Approval?
 
   init(now: @escaping () -> Date = Date.init) {
     self.now = now
   }
 
-  /// Runs a request the user has just confirmed, and gives its reply, the passkey it created, and
-  /// whether iOS refused to create it, as it has not verified the passkey domain. One at a time.
-  func approving(_ request: () async throws -> String) async throws
+  /// Runs a request the user has just confirmed, a backup passkey's when `backup`, and gives its
+  /// reply, the passkey it created, and whether iOS refused to create it, as it has not verified the
+  /// passkey domain. One of each kind at a time.
+  func approving(backup isBackup: Bool = false, _ request: () async throws -> String) async throws
     -> (reply: String, created: Data?, unverified: Bool)
   {
-    guard signUp == nil else { throw Refused(errorDescription: "a sign-up is still running") }
-    let approval = Approval(until: now().addingTimeInterval(Self.lasts))
-    signUp = approval
-    defer { signUp = nil }
+    let slot: ReferenceWritableKeyPath<PasskeyLeave, Approval?> = isBackup ? \.backup : \.signUp
+    guard self[keyPath: slot] == nil else {
+      throw Refused(errorDescription: "a request that creates a passkey is still running")
+    }
+    let approval = Approval(backup: isBackup, until: now().addingTimeInterval(Self.lasts))
+    self[keyPath: slot] = approval
+    defer { self[keyPath: slot] = nil }
     let reply = try await request()
     return (reply, approval.created, approval.unverified)
   }
 
-  /// Takes the running request's one passkey. The sheet comes up only while the app is in front.
+  /// Takes the running request's one passkey, the backup passkey's request's while one runs. The
+  /// sheet comes up only while the app is in front.
   func create(inFront: Bool) throws -> Approval {
-    guard let approval = signUp, !approval.asked, now() < approval.until, inFront else {
+    guard let approval = backup ?? signUp, !approval.asked, now() < approval.until, inFront else {
       throw Refused(errorDescription: "no confirmed sign-up is waiting for a passkey")
     }
     approval.asked = true
@@ -79,14 +89,14 @@ final class PasskeyLeave {
   func read(
     _ named: Data?, inFront: () -> Bool, wait: () async throws -> Void
   ) async throws -> (credential: Data, onSecurityKey: Bool) {
-    guard let approval = signUp, let created = approval.created, !approval.read,
+    guard let approval = backup ?? signUp, let created = approval.created, !approval.read,
       now() < approval.until
     else { throw Self.noRead }
     approval.read = true
     guard named == created else {
       throw Refused(errorDescription: "the page named another passkey than the one just created")
     }
-    let open = { self.signUp === approval && self.now() < approval.until }
+    let open = { (self.backup ?? self.signUp) === approval && self.now() < approval.until }
     while !inFront() {
       guard open() else { throw Self.noRead }
       try await wait()

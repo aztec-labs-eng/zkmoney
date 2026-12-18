@@ -17,7 +17,8 @@ export interface SegmentedControlProps<T extends string> {
   ariaLabel: string
   /**
    * "brand" is the larger control a setting uses, as Light and Dark: the selected segment takes the
-   * brand gradient. "pills" sets each option apart as its own 40px pill, as the calculator's 1Y to 30Y.
+   * brand gradient. "pills" is a centered row of round periods, only the chosen one filled, as a
+   * chart's 1H to 1Y.
    */
   variant?: "default" | "brand" | "pills"
   /** Spans its container, each segment an equal share, as New request's "Who from?". */
@@ -89,7 +90,13 @@ export function SegmentedControl<T extends string>({
             onClick={() => onChange(option.value)}
           >
             {icon && <Icon name={icon} size={14} />}
-            {option.label}
+            {variant === "pills" ? (
+              <span className="zkm-segmented__label" data-label={option.label}>
+                {option.label}
+              </span>
+            ) : (
+              option.label
+            )}
           </button>
         )
       })}

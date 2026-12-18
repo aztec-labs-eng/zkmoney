@@ -114,6 +114,7 @@ const savingsReplayed = memoryStore(true)
 const MAIN: BalanceView = {
   main: { atomic: 3n * DAI },
   readThisSession: true,
+  readTokens: new Set(),
   known: true,
   syncing: false,
   progress: null,

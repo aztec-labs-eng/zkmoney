@@ -269,8 +269,10 @@ test("a sign-up spins Create an account until the phone saved its passkey, then 
       asking: { kind: "signUp" },
     })
   }
-  for (const saved of [reach(asked, "opening"), reach(asked, "claiming")]) {
-    assert.deepEqual(show(READY, IDLE, { remembered: null, signUp: saved }), {
+  const saved = ["choosing", "adding", "opening", "claiming"] as const
+  for (const step of saved) {
+    const reached = reach(asked, step)
+    assert.deepEqual(show(READY, IDLE, { remembered: null, signUp: reached }), {
       mark: { kind: "tile" },
       notice: { kind: "creating" },
       ...SHUT,

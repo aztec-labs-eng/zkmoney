@@ -3,12 +3,8 @@ export default {
   currency: "USD",
   toggleBalance: "Toggle balance visibility",
   caption: "Available to spend",
-  syncing: "Syncing deposits",
-  syncingProgress: "Syncing deposits: {percent}%",
   transactions: "Activity",
   viewAll: "View all",
-  noTransactions: "No payments yet",
-  depositFunds: "Add money",
   requests: {
     title: "Requests",
     // Proposed copy, pending review.

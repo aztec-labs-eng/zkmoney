@@ -124,7 +124,7 @@ export function ClaimLinkModal({
                   rel="noreferrer"
                 >
                   {shortAddr(link.txHash)}
-                  <Icon name="share-box" size={16} color="currentColor" />
+                  <Icon name="arrow-square-out" size={16} color="currentColor" />
                 </a>
               }
             />

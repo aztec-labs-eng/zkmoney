@@ -9,7 +9,6 @@ export {
   type IconCircleProps,
 } from "./components/GlassCircle"
 export { LiquidGlassPill, type LiquidGlassPillProps } from "./components/LiquidGlassPill"
-export { avatarColors, AVATAR_PAIRS } from "./avatarPalette"
 export {
   GradientInitialAvatar,
   StoryRingAvatar,
@@ -124,7 +123,6 @@ export {
 export { IconLoader, type IconLoaderProps } from "./components/IconLoader"
 export { Toast, type ToastProps, type ToastKind } from "./components/Toast"
 export { PromoBanner, type PromoBannerProps } from "./components/PromoBanner"
-export { PromoArt, type PromoArtProps } from "./components/PromoArt"
 export {
   PaymentMethodGrid,
   type PaymentMethodGridProps,
@@ -269,7 +267,10 @@ export {
   type FeatureCardRowProps,
 } from "./components/FeatureCard"
 export { ComingSoonCard, type ComingSoonCardProps } from "./components/ComingSoonCard"
+export { MarkStack, type StackMark } from "./components/MarkStack"
+export { AztecMark } from "./components/AztecMark"
 export { EmptyState, type EmptyStateProps } from "./components/EmptyState"
+export { StatusMessage, type StatusMessageProps } from "./components/StatusMessage"
 export {
   SegmentedControl,
   type SegmentedControlOption,
@@ -281,9 +282,9 @@ export {
   ActivityFeedSkeleton,
   type ActivityFeedRowProps,
   type ActivityAmountTone,
-  type ActivityTileTone,
 } from "./components/ActivityFeedRow"
 export { TileBadge, type TileBadgeProps, type TileBadgeState } from "./components/TileBadge"
+export { RowGroup, type RowGroupProps } from "./components/RowGroup"
 
 // ---- end shell content ----
 
@@ -354,3 +355,4 @@ export {
   type PrivacyView,
 } from "./components/PrivacyFlipCard"
 export { PrivatePaymentCard, type PrivatePaymentCardProps } from "./components/PrivatePaymentCard"
+export { NotFound } from "./notFound/NotFound"

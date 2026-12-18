@@ -19,19 +19,9 @@ export const Surfaces: Story = {
   render: () => (
     <div style={{ display: "flex", flexDirection: "column", gap: 24, width: 420 }}>
       <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-        <TopNavIconButton
-          variant="outline"
-          icon="notification-2-line"
-          ariaLabel="Notifications"
-          onClick={noop}
-        />
-        <TopNavIconButton
-          variant="outline"
-          icon="qr-code-line"
-          ariaLabel="Receive"
-          onClick={noop}
-        />
-        <TopNavIconButton variant="brand" icon="user-line" ariaLabel="Account" onClick={noop} />
+        <TopNavIconButton variant="outline" icon="bell" ariaLabel="Notifications" onClick={noop} />
+        <TopNavIconButton variant="outline" icon="qr-code" ariaLabel="Receive" onClick={noop} />
+        <TopNavIconButton variant="brand" icon="user" ariaLabel="Account" onClick={noop} />
         <AccountPill
           name="honktheg00se"
           domain=".zk.money"
@@ -46,12 +36,7 @@ export const Surfaces: Story = {
         <PillButton label="View" tone="brand" size="md" onClick={noop} />
       </div>
       <MenuList>
-        <MenuListRow
-          icon="arrow-left-down-line"
-          title="Requests"
-          subtitle="2 to pay"
-          onClick={noop}
-        />
+        <MenuListRow icon="arrow-down-left" title="Requests" subtitle="2 to pay" onClick={noop} />
         <MenuListRow icon="link" title="Paylinks" subtitle="1 open" onClick={noop} />
       </MenuList>
     </div>

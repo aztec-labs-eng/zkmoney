@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** The Savings figure's carry at the rate. */
 import { describe, expect, it } from "vitest"
-import { RATE_SCALE } from "../../../src/core/services/holdings/holdingFigures"
+import { RATE_SCALE } from "@obsidion/core/savingsRate"
 import type { HoldingLedger } from "../../../src/engine/balances/holdingLedger"
 import type { HoldingLine } from "../../../src/engine/balances/holdings"
 import { selectSavingsEstimate } from "../../../src/engine/balances/savingsEstimate"

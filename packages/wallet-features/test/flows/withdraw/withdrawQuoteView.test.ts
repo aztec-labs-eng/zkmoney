@@ -27,6 +27,7 @@ const dai = (amount: string) => parseUnits(amount, 18)
 const wallet = (readThisSession = true, main = dai("100")): BalanceView => ({
   main: { atomic: main },
   readThisSession,
+  readTokens: new Set(),
   known: true,
   syncing: false,
   progress: null,
