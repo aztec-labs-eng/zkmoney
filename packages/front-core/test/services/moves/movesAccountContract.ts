@@ -176,7 +176,7 @@ export function movesAccountContract<
     const of = { txHash: result.txHash, source: holding.base, executor }
     const prove = await subject.unprove(opened.l1, result.txHash)
     await expect(opened.account.releaseArgs(of, TIP_RECIPIENT)).rejects.toMatchObject({
-      code: "move.noRecovery",
+      code: "move.notProven",
     })
     await prove()
     const args = await opened.account.releaseArgs(of, TIP_RECIPIENT)
