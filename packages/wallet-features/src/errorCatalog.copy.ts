@@ -154,6 +154,10 @@ export default {
   "recovery.tokenUnread":
     "Couldn't read this deposit address, so nothing moved. Check your connection and try again.",
   "recovery.noDepositAnyVersion": "This wallet has no deposit at that address on v6 or v5.",
+  "recovery.searchIncomplete":
+    "This wallet hasn't found that address in the first {searched} v5 deposit addresses of each day. Choose Continue to check more.",
+  "recovery.currentSearchIncomplete":
+    "This wallet hasn't found that address in the first {searched} deposit addresses of each day. Choose Continue to check more.",
   "recovery.previousVersionUnreadable":
     "Couldn't read v5. Check the old network node under Endpoints in Settings, then try again.",
   "recovery.passkeyNotInstalled": "This passkey is not installed on the recovery account",
@@ -161,6 +165,9 @@ export default {
     "This deposit's address has not been deployed yet, and its deployment details could not " +
     "be reconstructed. The funds are safe at the deposit address.",
   "recovery.depositEmpty": "This deposit address holds none of that token.",
+  // Proposed copy, pending review.
+  "recovery.rejected":
+    "Ethereum refused this recovery. Nothing was sent and no money moved. Check the deposit and try again.",
   "recovery.signedOut": "Sign in to look up this deposit.",
   "sweep.detailsPending":
     "This wallet is still looking up this deposit's details. You can add it to your balance once it has them.",

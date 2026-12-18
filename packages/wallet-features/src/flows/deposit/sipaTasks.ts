@@ -12,6 +12,7 @@ import {
   bestEffort,
   claimSipaDeposits,
   createTurn,
+  createResolverPassReads,
   createResolverWindow,
   derived,
   ensureDirectMigrationDepositRecords,
@@ -38,6 +39,7 @@ import {
   type Task,
   type Service,
   type Page,
+  type ChainReads,
   type TokenServices,
   l1PublicClient,
   requireTupleField,
@@ -58,6 +60,7 @@ import {
   type ObsidionWallet,
   type TokenService,
 } from "@obsidion/sdk"
+import type { SpotHolding } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { registrationScheduleForSipa } from "../registration/registrationDetection"
 import { l2TokenService } from "../../token/l2TokenService"
@@ -85,6 +88,20 @@ export function createClaimSweepReporter(
       seen.add(r.sipaAddress)
       return r.endTime !== undefined && r.endTime >= since
     })
+}
+
+/**
+ * The balances a claimed deposit's sweeps landed in, each once: an investing asset's id where a
+ * sweep went to its portal, else `main`. A record with no sweep, such as a direct deposit, is Main's.
+ */
+export function sweptAssets(
+  record: Pick<SipaDeposit, "sweeps">,
+  holdings: readonly (Pick<SpotHolding, "id"> & { held: Pick<SpotHolding["held"], "portal"> })[],
+): string[] {
+  const assetOf = (portal: string | undefined) =>
+    holdings.find(({ held }) => held.portal.toLowerCase() === portal?.toLowerCase())?.id ?? "main"
+  const assets = new Set((record.sweeps ?? []).map(({ portal }) => assetOf(portal)))
+  return assets.size > 0 ? [...assets] : ["main"]
 }
 
 /** Reports failing runs only on the way into failure; a clean run arms the next report. */
@@ -132,7 +149,10 @@ export interface SipaPipelineDeps {
   /** The upgrade runs, whose direct deposits each get a record. */
   upgrades: Pick<UpgradeActivity, "directBatches">
   /** The page's config, chain and clock, the account's token services, and where passes report. */
-  page: Pick<Page, "config" | "chain" | "now" | "platform"> & { tokenServices: TokenServices }
+  page: Pick<Page, "config" | "chain" | "now" | "platform"> & {
+    chain: Pick<ChainReads, "spotHoldings">
+    tokenServices: TokenServices
+  }
 }
 
 /** A pass's inputs read once per run. */
@@ -160,6 +180,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
   /** The head's time at the last balance read, ms epoch. */
   const chainTime = memoryStore<number | undefined>(undefined)
   const window = createResolverWindow(RESOLVER_SLOTS)
+  const passReads = createResolverPassReads()
   const ownWindow = createResolverWindow(SELF_SLOTS)
   // Addresses are keyed by the chain's UTC day, not the device's.
   const chainNow = () => chainTime.get() ?? deps.page.now()
@@ -168,6 +189,8 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
    * replays the deposits.
    */
   const scanFailed = memoryStore<number | undefined>(undefined)
+  /** The last `sipaScan` pass read every deposit address: see `SipaScanResult.complete`. */
+  const scanComplete = memoryStore(false)
   const reportSweeps = createClaimSweepReporter(deps.page.now())
   const reportFailures = createSyncFailureReporter()
   /** The tasks' and `passFor`'s passes, one at a time. */
@@ -222,13 +245,15 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     now: deps.page.now,
   })
 
-  /** The resolver's addresses with no record yet, read while the page is shown. */
+  /** The resolver's addresses with no record yet, read while the page is shown, a pass's share each. */
   const resolverCandidates = async (keys: SipaKeys, signal: AbortSignal) => {
-    return window(
-      windowKeys(keys),
-      await deps.deployments(keys).read(signal),
-      await loadRecords(store.view),
-      chainNow(),
+    return passReads(
+      await window(
+        windowKeys(keys),
+        await deps.deployments(keys).read(signal),
+        await loadRecords(store.view),
+        chainNow(),
+      ),
     )
   }
 
@@ -298,11 +323,17 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
           action: "deposit:sync",
           code: "note_sync_failed",
         })
+      // Without the investing assets a sweep can't be told apart from Main's: the next run reports it.
+      const holdings = await bestEffort("unknown", deps.page.chain.spotHoldings.read(signal))
+      if (!holdings) return
       for (const r of reportSweeps(await loadRecords(store.view))) {
-        deps.page.platform.telemetry.event("deposit_swept", {
-          duration_ms: r.endTime! - r.startTime,
-          ...(r.intent === "registration" && { registration: true }),
-        })
+        for (const asset of sweptAssets(r, holdings)) {
+          deps.page.platform.telemetry.event("deposit_swept", {
+            duration_ms: r.endTime! - r.startTime,
+            asset,
+            ...(r.intent === "registration" && { registration: true }),
+          })
+        }
       }
     },
   })
@@ -381,6 +412,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       )
       observed(result)
       scanFailed.set(result.failed)
+      scanComplete.set(result.complete)
       if (result.resolverFunded > 0) void wake(scan)
       // History replayed onto this device holds the balance and activity placeholders until its
       // claims refreshed the chain view; otherwise the claim run joins a catch-up in progress.
@@ -399,6 +431,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     check,
     scan,
     claim,
+    scanComplete: scanComplete.readonly,
     /** `observedAt` without asking for reads: a flow follows the passes a screen asked for. */
     passedAt: observedAt.readonly,
     /**

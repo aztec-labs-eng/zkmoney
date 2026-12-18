@@ -4,11 +4,10 @@ import {
   GradientInitialAvatar,
   NotificationRow,
   TopNavIconButton,
-  avatarColors,
 } from "@obsidion/web-ds"
 import { useCallback } from "react"
-import { useNavigate } from "react-router-dom"
-import type { NotificationEntry, OperationRecord } from "@obsidion/front-core"
+import { useLocation, useNavigate } from "react-router-dom"
+import { UNREAD, type NotificationEntry, type OperationRecord } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { fmt } from "../../../lib/fmt"
@@ -29,7 +28,10 @@ import { useSession } from "../../../session/session"
 import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { openTicketClaimReview } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { useClaimSources } from "@obsidion/wallet-features/flows/notifications/useClaimSources"
+import { useAssetUnits } from "@obsidion/wallet-features/flows/token/useAssetUnits"
+import { useLandingAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { useContactDirectory } from "../../../session/contacts"
+import { notificationLanding } from "@obsidion/wallet-features/flows/notifications/notificationLanding"
 import { notificationRoute } from "./notificationRoute"
 import styles from "./NotificationsPanel.module.css"
 import { savedTagName } from "@obsidion/wallet-features/contactName"
@@ -40,19 +42,74 @@ export function useNotificationsPanelOpen(): [boolean, (open: boolean) => void] 
   return [useStore(open), open.set]
 }
 
+/** The activity feed's glyph for each kind of transaction, so a running one reads as what it is. */
+const SENT = "arrow-up-right"
+const RECEIVED = "arrow-down-left"
+const DEPOSIT = "arrow-down"
+const WITHDRAWAL = "arrow-line-right"
+
 /** SF Symbol names the entries carry → web-ds glyphs. */
 const ICON: Record<string, string> = {
-  "arrow.down.left": "receive",
-  "arrow.up.right": "send",
+  "arrow.down.left": RECEIVED,
+  "arrow.up.right": SENT,
   "link": "link",
-  "checkmark.circle": "check-circle",
-  "checkmark.circle.fill": "check-circle",
+  "checkmark.circle": "check-bold",
+  "checkmark.circle.fill": "check-bold",
   "exclamationmark.triangle": "alert-triangle",
   "exclamationmark.triangle.fill": "alert-triangle",
   "arrow.uturn.backward": "reply",
-  "person.crop.circle.badge.plus": "user-follow",
+  "person.crop.circle.badge.plus": "user-plus",
   "clock.arrow.circlepath": "history-clock",
   "key": "passkey",
+  "ladybug": "bug",
+}
+
+/** Each operation flow's activity glyph; a flow not listed keeps its own icon. */
+const FLOW_GLYPH: Record<string, string> = {
+  "send": SENT,
+  "withdraw": WITHDRAWAL,
+  "old-version-withdraw": WITHDRAWAL,
+  "paylink-claim-l1": WITHDRAWAL,
+  "deposit-refund": WITHDRAWAL,
+  "savings": SENT,
+  "backup-move": SENT,
+  "paylink-claim": RECEIVED,
+  "paylink-reclaim": RECEIVED,
+  "deposit": DEPOSIT,
+  "migration": DEPOSIT,
+  "migration-arrival": DEPOSIT,
+}
+
+/** A finished item's glyph, as Paper 01M90XKNP5ZJ91DYCJ72SGT4T8 bH35 draws one: a check. */
+const DONE = "check-bold"
+
+/**
+ * An entry's glyph: a finished transaction takes the check, and a running one its kind's activity
+ * glyph, so every arrow in the bell is one the activity feed draws.
+ */
+function entryGlyph(entry: NotificationEntry): string {
+  const icon = ICON[entry.icon] ?? "bell"
+  if (icon !== SENT && icon !== RECEIVED) return icon
+  if (!entry.pending && entry.severity === "success") return DONE
+  const { about } = entry
+  switch (about.kind) {
+    case "operation":
+      return FLOW_GLYPH[about.record.flow] ?? icon
+    case "bridgeLive":
+    case "bridgeEnded":
+      if (about.item.kind !== "bridge.withdrawal") return DEPOSIT
+      return about.item.record.skyMove || about.move ? SENT : WITHDRAWAL
+    case "oldVersionWithdrawal":
+      return WITHDRAWAL
+    case "registrationLive":
+    case "upgradeRun":
+    case "bridgeInEnded":
+      return DEPOSIT
+    case "paymentBridgeEnded":
+      return SENT
+    default:
+      return icon
+  }
 }
 
 /** What opening an entry does; null when it has nothing to open here. */
@@ -61,23 +118,32 @@ export type EntryOpener = (entry: NotificationEntry) => (() => void) | null
 /** The wallet's opener: every entry's detail is a route. */
 export function useRouteOpener(): EntryOpener {
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const session = useSession()
   const claims = useClaimSources(session, useContactDirectory().contacts)
+  const units = useAssetUnits(session)
+  const assets = useLandingAssets(session)
   const { paylinkSweep: sweep } = session
   return useCallback(
     (entry: NotificationEntry) => {
-      const route = notificationRoute(entry, session, claims)
+      const route = notificationRoute(entry, session, claims, units, assets)
       return route
         ? () => {
             if (route.migration)
               openMigrationDialog(route.migration === "residuals" ? "residuals" : undefined)
             if (route.activate) openTicketClaimReview(session)
             if (route.recheckLinks) sweep.recheck()
-            if (route.to) navigate(route.to, route.state ? { state: route.state } : undefined)
+            // An entry for the page already open swaps its history entry, so closing what it
+            // opened leaves no copy of the page to step back through.
+            if (route.to)
+              navigate(route.to, {
+                replace: route.to.split(/[?#]/)[0] === pathname,
+                state: route.state,
+              })
           }
         : null
     },
-    [navigate, sweep, session, claims],
+    [navigate, pathname, sweep, session, claims, units, assets],
   )
 }
 
@@ -118,24 +184,11 @@ export function NotificationsPanel({
 
   const content = (
     <>
-      {phone && <div className="ww-shell__glow" aria-hidden />}
       <div className={styles.notificationsHead}>
-        {phone && (
-          <TopNavIconButton
-            variant="sheet"
-            icon="arrow-left"
-            ariaLabel={copy.panel.close}
-            onClick={onClose}
-          />
-        )}
         <span className={styles.notificationsTitle}>{copy.panel.title}</span>
         <span className={styles.notificationsHeadActions}>
           {unreadCount > 0 && (
-            <CountBadge
-              count={unreadCount}
-              tone="gradient"
-              text={fmt(copy.panel.new, { count: unreadCount })}
-            />
+            <CountBadge count={unreadCount} text={fmt(copy.panel.new, { count: unreadCount })} />
           )}
           {entries.some((e) => !e.pending) && (
             <button
@@ -145,6 +198,14 @@ export function NotificationsPanel({
             >
               {copy.panel.clearAll}
             </button>
+          )}
+          {phone && (
+            <TopNavIconButton
+              variant="sheet"
+              icon="x"
+              ariaLabel={copy.panel.close}
+              onClick={onClose}
+            />
           )}
         </span>
       </div>
@@ -182,18 +243,28 @@ function EntryRow({
 }) {
   const session = useSession()
   const claims = useClaimSources(session, useContactDirectory().contacts)
-  const { title, description } = notificationText(entry, acrossBridge(session.page.config), claims)
+  const units = useAssetUnits(session)
+  const grid = useStore(entry.about.kind === "bridgeLive" ? session.page.slotGrid : UNREAD)
+  const now = useStore(session.page.wallClock)
+  const assets = useLandingAssets(session)
+  const { title, description } = notificationText(
+    entry,
+    acrossBridge(session.page.config),
+    claims,
+    units,
+    grid.status === "ready" ? { grid: grid.value, now } : undefined,
+  )
   // A contact's request names its requester, and an owed one is paid from its row.
   const share = entry.about.kind === "incomingRequest" ? entry.about.request : undefined
   const today = useStore(useSession().page.wallClock, localDay)
+  const landing = notificationLanding(entry, assets)
   return (
     <NotificationRow
-      icon={ICON[entry.icon] ?? "bell"}
+      icon={entryGlyph(entry)}
       avatar={
         share && (
           <GradientInitialAvatar
             name={savedTagName(share.contactTag, claims.contacts) ?? share.contactTag}
-            colors={avatarColors(share.contactTag)}
             size={36}
           />
         )
@@ -204,6 +275,7 @@ function EntryRow({
       status={entry.pending ? "pending" : entry.read || share ? undefined : "unread"}
       statusLabel={entry.pending ? copy.panel.pending : copy.panel.unread}
       onOpen={() => onOpen(entry)}
+      chevron={landing !== undefined}
       action={
         share?.status === "pending" && (
           <button
@@ -237,7 +309,7 @@ function OperationRow({ operation }: { operation: OperationRecord }) {
   const sent = operation.state === "sent"
   return (
     <NotificationRow
-      icon={ICON[flow.icon] ?? "bell"}
+      icon={FLOW_GLYPH[operation.flow] ?? ICON[flow.icon] ?? "bell"}
       title={sent ? copy.panel.confirming : flow.live}
       description={
         stage && stage !== flow.live && operation.summary

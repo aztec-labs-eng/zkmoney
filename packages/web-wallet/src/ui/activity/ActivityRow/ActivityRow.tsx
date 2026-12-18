@@ -4,7 +4,6 @@ import {
   ActivityListRow,
   GradientInitialAvatar,
   TileBadge,
-  avatarColors,
   type IconName,
   type StatusLabel,
   type TransactionRowAction,
@@ -266,7 +265,7 @@ export function useRequestRow(item: Of<"request">) {
       : role === "outgoingContact"
       ? [
           {
-            title: copy.action.cancel,
+            title: copy.action.cancelRequest,
             onClick: () => host.open({ kind: "cancelRequest", id: request.id }),
           },
           {
@@ -279,7 +278,7 @@ export function useRequestRow(item: Of<"request">) {
         ]
       : [
           {
-            title: copy.action.cancel,
+            title: copy.action.cancelRequest,
             onClick: () => host.open({ kind: "cancelLink", id: request.id }),
           },
           {
@@ -337,8 +336,8 @@ function RequestRow({
         tag ? (
           <GradientInitialAvatar
             name={(item.contact ? contactDisplayName(item.contact) : tag).replace(/^@/, "")}
-            colors={avatarColors(tag)}
             size={40}
+            tone={item.contact ? "friend" : "other"}
           />
         ) : undefined
       }
@@ -363,8 +362,8 @@ function TxRow({ item, now }: { item: RowItem; now: number }) {
         row.contact ? (
           <GradientInitialAvatar
             name={row.contact.name}
-            colors={avatarColors(row.contact.id)}
             size={40}
+            tone={row.contact.addressKind === "ethereum-l1" ? "other" : "friend"}
           />
         ) : undefined
       }
@@ -377,6 +376,7 @@ function TxRow({ item, now }: { item: RowItem; now: number }) {
 
 function WithdrawalRow({ item, now }: { item: Of<"withdrawal">; now: number }) {
   const { open, actions } = useRowBehavior(item)
+  const { withdrawalUnit } = useActivityHost()
   const { record, intent, registrationTag, delayed, fee, cost } = item
   const migration = intent === "migration"
   // A burn to a backup passkey's deposit address pays for the key; the add has this one row.
@@ -412,7 +412,7 @@ function WithdrawalRow({ item, now }: { item: Of<"withdrawal">; now: number }) {
           ? copy.stuck
           : (fee && backupHoldLine(fee, record.tokenDecimals)) ?? rowTimestamp(item.ts, now)
       }
-      amount={withdrawalHeroAmount(record, fee?.amount ?? cost)}
+      amount={withdrawalHeroAmount(record, fee?.amount ?? cost, withdrawalUnit(record))}
       statusLabel={backup ? backupFeeStatus(item) : phaseLabel(record.phase)}
       avatar={
         record.bridgeOut ? (
@@ -528,7 +528,12 @@ function DepositRow({ item, now }: { item: Of<"deposit">; now: number }) {
           ? arriving.net !== undefined
             ? `+${usdFigure(formatUnits(arriving.net, DEFAULT_DECIMALS))}`
             : ""
-          : depositRowAmount(record, !!offer, host.depositDecimals(record.tokenAddress))
+          : depositRowAmount(
+              record,
+              !!offer,
+              host.depositDecimals(record.tokenAddress),
+              host.depositUnit(record),
+            )
       }
       statusLabel={arriving ? copy.status.pending : depositRowStatusLabel(record)}
       avatar={

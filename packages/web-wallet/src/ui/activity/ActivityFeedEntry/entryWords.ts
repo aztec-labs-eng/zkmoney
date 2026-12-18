@@ -71,13 +71,24 @@ export interface EntryWords {
   neutral?: true
   /** A deposit that waits on a manual sweep. */
   sweep?: true
+  /** The tile's glyph where the kind of activity does not give it: a paylink's link. */
+  glyph?: string
+  /** The tile's badge where the state alone does not give it: a delayed move's clock. */
+  badge?: { state: "waiting"; label: string }
 }
 
 /** What the words read beyond the item. */
 export interface WordsContext {
   host: Pick<
     ActivityHost,
-    "chainName" | "registration" | "movePrice" | "upgradePricing" | "depositDecimals" | "savingsEta"
+    | "chainName"
+    | "registration"
+    | "movePrice"
+    | "upgradePricing"
+    | "depositDecimals"
+    | "depositUnit"
+    | "withdrawalUnit"
+    | "savingsEta"
   >
   config: Parameters<typeof upgradeRunAccount>[0]
   /** The withdrawal recipient's ENS name, once read. */
@@ -123,13 +134,17 @@ export function moveWords(
     })
   return {
     coin: vaults.get(lands)?.coin,
+    glyph: into ? "arrow-down-left" : "arrow-up-right",
     title: route ? moveRowCopy.switched : vaultTitle(lands),
     label:
       status?.kind === "failed"
         ? moveCopy.failed
         : status?.kind === "recovered"
         ? moveCopy.recovered
+        : status?.kind === "stranded"
+        ? moveRowCopy.stranded
         : undefined,
+    badge: status?.kind === "delayed" ? { state: "waiting", label: moveCopy.delayed } : undefined,
     detail: route || (into ? copy.move.movedFromWallet : copy.move.movedToWallet),
     note: move.recoveredTo
       ? fmt(moveCopy.recoveredTo, { address: shortL1Addr(move.recoveredTo) })
@@ -178,6 +193,7 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
       const sending = item.kind === "tx" && item.pending
       return {
         title: viaLink ? copy.title.paylink : row.counterparty,
+        ...(viaLink && { glyph: "link" }),
         label: sending ? undefined : row.statusLabel,
         note: sending
           ? item.direction === "in"
@@ -226,7 +242,7 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
         note: delayed
           ? rowCopy.stuck
           : (fee && backupHoldLine(fee, record.tokenDecimals)) || undefined,
-        amount: withdrawalHeroAmount(record, fee?.amount ?? cost),
+        amount: withdrawalHeroAmount(record, fee?.amount ?? cost, host.withdrawalUnit(record)),
       }
     }
     case "withdrawalGroup":
@@ -285,7 +301,12 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
           ? arriving.net !== undefined
             ? `+${usdFigure(formatUnits(arriving.net, DEFAULT_DECIMALS))}`
             : ""
-          : depositRowAmount(record, !!offer, host.depositDecimals(record.tokenAddress)),
+          : depositRowAmount(
+              record,
+              !!offer,
+              host.depositDecimals(record.tokenAddress),
+              host.depositUnit(record),
+            ),
         ...(offer?.action === "sweep" ? { sweep: true as const } : {}),
       }
     }

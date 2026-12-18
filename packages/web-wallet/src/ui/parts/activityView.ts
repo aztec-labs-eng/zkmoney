@@ -35,6 +35,7 @@ import { PAYLINK_ROW_STATUS, PAYLINK_ROW_TITLE } from "@obsidion/wallet-features
 import { fmt } from "../../lib/fmt"
 import copy from "./ActivityRow.copy"
 import { rowTimestamp, tokenAmount, usdFigure } from "./format"
+import { assetFigure } from "@obsidion/wallet-features/format"
 import { usdCents } from "@obsidion/wallet-features/money"
 import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
 
@@ -129,16 +130,23 @@ export function depositHeadline(
 }
 
 /**
- * A deposit's gross: ETH sent by mistake in ETH, the stables in dollars. The detail sheet shows
- * every ETH digit; a row trims them, or a long figure squeezes out the row's label.
+ * A deposit's gross: ETH sent by mistake in ETH, an investing asset in its `unit`, the stables in
+ * dollars. The detail sheet shows every digit of a coin; a row trims them, or a long figure
+ * squeezes out the row's label.
  */
 export function depositGrossFigure(
   record: SipaDeposit,
   precision: "full" | "row" = "full",
   /** The row token's, which the record's amounts are in. */
   decimals?: number,
+  /** The symbol the row token counts in, when it is an investing asset's. */
+  unit?: string,
 ): string {
-  const { grossDisplay } = depositAmounts(record, decimals)
+  const { grossAtomic, grossDisplay } = depositAmounts(record, decimals)
+  if (unit)
+    return precision === "row"
+      ? assetFigure(grossAtomic, decimals ?? DEFAULT_DECIMALS, unit)
+      : `${grossDisplay} ${unit}`
   if (!isNativeEth(record.tokenAddress)) return usdFigure(grossDisplay)
   return `${precision === "row" ? tokenAmount(grossDisplay) : grossDisplay} ETH`
 }
@@ -154,13 +162,17 @@ export function depositRowAmount(
   exitable: boolean,
   /** The row token's, which the record's amounts are in. */
   decimals?: number,
+  /** The symbol the row token counts in, when it is an investing asset's. */
+  unit?: string,
 ): string {
   const amounts = depositAmounts(record, decimals)
-  const gross = depositGrossFigure(record, "row", decimals)
+  const gross = depositGrossFigure(record, "row", decimals, unit)
   if (neverCreditsL2(record.phase)) return gross
   // An exact net needs a stored fee or a stored net; crediting a record with neither hands the user the fee.
   if ((amounts.feeKnown || record.netAmount != null) && amounts.netAtomic > 0n)
-    return `+${usdFigure(formatUnits(amounts.netAtomic, decimals ?? DEFAULT_DECIMALS))}`
+    return unit
+      ? `+${assetFigure(amounts.netAtomic, decimals ?? DEFAULT_DECIMALS, unit)}`
+      : `+${usdFigure(formatUnits(amounts.netAtomic, decimals ?? DEFAULT_DECIMALS))}`
   // A gross of zero on a phase still headed for L2 means the L1 amount is not read yet, never a real zero.
   return exitable || amounts.grossAtomic > 0n ? gross : DETECTING_AMOUNT
 }
@@ -263,7 +275,7 @@ export function txRowView(item: TxItem, now: number): ActivityRowView {
     counterparty,
     contact: item.contact,
     counterpartyTag: item.counterpartyTag,
-    avatarIcon: link ? "link" : tx.status === "pending" ? "clock-outline" : undefined,
+    avatarIcon: link ? "link" : tx.status === "pending" ? "clock" : undefined,
     timestamp: rowTimestamp(tx.timestamp, now),
     timestampMs: tx.timestamp,
     amount: `${item.direction === "out" ? "-" : "+"}${usdCents(item.amount)}`,

@@ -81,6 +81,16 @@ export function filterContacts(contacts: ContactRow[], query: string): ContactRo
   )
 }
 
+/**
+ * The Contacts page's list: the people the user added or paid. A sender the wallet added stays out
+ * until then, as its chat and its requests treat it as not a contact.
+ */
+export function listedContacts<T extends Pick<ContactRow, "address" | "autoAdded">>(
+  contacts: readonly T[],
+): T[] {
+  return contacts.filter((c) => !c.autoAdded)
+}
+
 /** Inline registry resolution fires only when the query has no exact local match (san
  *  already-saved tag surfaces as its directory row, never as a duplicate add offer). The user's
  *  own tag never resolves — it must not surface as an add offer. */

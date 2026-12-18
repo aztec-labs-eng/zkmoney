@@ -172,8 +172,8 @@ describe("requests store", () => {
     expect(await requests.markReminded("in", 5)).toEqual({ applied: false })
     expect(await requests.markReminded("out", 5)).toEqual({ applied: true })
     expect(await requests.decline("in")).toEqual({ applied: true })
-    expect(await requests.cancel("in")).toEqual({ applied: false })
-    expect(await requests.cancel("missing")).toEqual({ applied: false })
+    expect(await requests.cancel("in", 0)).toEqual({ applied: false })
+    expect(await requests.cancel("missing", 0)).toEqual({ applied: false })
     expect((await requests.get("out"))?.remindedAt).toBe(5)
     await requests.remove("out")
     expect(requests.view.get().map((r) => r.id)).toEqual(["in"])
@@ -217,12 +217,12 @@ describe("requestTransition", () => {
   ]
   const EVENTS: RequestEvent[] = [
     { type: "decline" },
-    { type: "cancel" },
+    { type: "cancel", at: 7 },
     { type: "remind", at: 7 },
   ]
   const moved = { decline: "declined", cancel: "cancelled", remind: "pending" }
 
-  it("moves a request only while it reads pending, and reminds only an outgoing one", () => {
+  it("moves a request only while it reads pending, stamps a cancel, and reminds only an outgoing one", () => {
     for (const direction of ["outgoing", "incoming"] as const) {
       for (const [status, resolved] of STATES) {
         for (const event of EVENTS) {
@@ -233,6 +233,7 @@ describe("requestTransition", () => {
             applies ? moved[event.type] : undefined,
           )
           if (applies && event.type === "remind") expect(next?.remindedAt).toBe(7)
+          if (applies && event.type === "cancel") expect(next?.cancelledAt).toBe(7)
         }
       }
     }
@@ -721,7 +722,7 @@ describe("payerApprovals", () => {
     return runtime.end
   }
 
-  /** A contacts book where `approve` makes a wallet-added contact full, as `approveAutoAdded` does. */
+  /** A contacts book where `approve` makes a wallet-added contact full, as `approveContact` does. */
   async function watch(backend: MemoryBackend = memoryBackend()) {
     const { requests, payments } = await open(backend)
     const rows = memoryStore<readonly Transaction[]>([])

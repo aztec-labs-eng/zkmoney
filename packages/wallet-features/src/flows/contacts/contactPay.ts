@@ -160,8 +160,7 @@ async function sendToContactFlow(
   if (args.saveContact) {
     const unapproved = { ...contact, autoAdded: true }
     added =
-      (await bestEffort("contact.unsaved", deps.contacts.addOrMergeContact(unapproved))) ===
-      unapproved
+      (await bestEffort("contact.unsaved", deps.contacts.mergeContact(unapproved))) === unapproved
   }
   return sendResolved(op, deps, args, resolved.l2Address, onStage, reads).catch(async (err) => {
     // A send that may still land keeps the row; one that cannot takes back the row it added.
@@ -250,7 +249,7 @@ async function sendResolved(
   onStage("submitting")
   // Paying someone makes them a contact whose requests show as a contact's.
   if (!args.saveContact) {
-    void bestEffort("contact.unsaved", deps.contacts.approveAutoAdded(l2Address))
+    void bestEffort("contact.unsaved", deps.contacts.approveContact(l2Address))
     return { txHash }
   }
   const saved = await bestEffort(

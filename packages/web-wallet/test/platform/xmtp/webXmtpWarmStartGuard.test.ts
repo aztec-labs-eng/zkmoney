@@ -1,175 +1,46 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vitest"
+import { deriveBootstrapKey } from "@obsidion/front-core"
 import {
-  createClock,
-  createXmtpInbox,
-  deriveBootstrapKey,
-  memoryBackend,
-  openDatabase,
-  type FieldLike,
-  type XmtpInbox,
-} from "@obsidion/front-core"
-import { Fr } from "@aztec-labs/aztec.js/fields"
-
-const {
+  BACKEND,
+  BOOTSTRAP_ADDRESS,
+  CAP_ERROR,
+  INBOX_ID,
+  MSK,
+  MSK_B,
   build,
+  builtInbox,
   constructed,
   create,
   createBackend,
+  createThroughBackoff,
+  createWith,
+  deleteFile,
+  expectNoCapCheck,
+  fakeClient,
   fetchInboxStates,
+  fetchKeyPackageStatuses,
   getInboxIdForIdentifier,
+  inboxWith,
+  installations,
+  keyPackagesOf,
+  memoryInbox,
+  opfsClose,
+  opfsInit,
+  pageNow,
   revokeInstallations,
-} = vi.hoisted(() => ({
-  build: vi.fn(),
-  constructed: [] as { close: () => void }[],
-  create: vi.fn(),
-  createBackend: vi.fn(),
-  fetchInboxStates: vi.fn(),
-  getInboxIdForIdentifier: vi.fn(),
-  revokeInstallations: vi.fn(),
-}))
+  stamped,
+  useFakeSdk,
+} from "../../support/fakeXmtpSdk"
 
-/**
- * A warm start constructs a client and initializes it. `build` stands for that pair: once it
- * resolves, the constructed client takes on the fake it returned.
- */
-function FakeClient(options: unknown) {
-  const client = {
-    close: vi.fn(),
-    async init(identifier: unknown) {
-      Object.assign(client, await build(identifier, options))
-    },
-  }
-  constructed.push(client)
-  return client
-}
+vi.mock("@xmtp/browser-sdk", async () => (await import("../../support/fakeXmtpSdk")).sdkModule)
 
-vi.mock("@xmtp/browser-sdk", () => ({
-  Client: Object.assign(FakeClient, { create, fetchInboxStates, revokeInstallations }),
-  createBackend,
-  getInboxIdForIdentifier,
-  ConsentState: { Allowed: 0, Denied: 1, Unknown: 2 },
-  IdentifierKind: { Ethereum: 0 },
-  LogLevel: { Off: "off" },
-  SortDirection: { Ascending: 0 },
-  Opfs: { create: vi.fn() },
-}))
+import { XMTP_BUILD_RETRY_MS, type WebXmtpClient } from "../../../src/platform/xmtp/WebXmtpClient"
 
-import { WebXmtpClient, XMTP_BUILD_RETRY_MS } from "../../../src/platform/xmtp/WebXmtpClient"
-
-const MSK = new Fr(0x1d2e6d495f21b28eb37e21e0dbbbd45dc18ed2eb2785be076d1c1d18c9c0efbbn)
-const MSK_B = new Fr(2n)
-const BOOTSTRAP_ADDRESS = deriveBootstrapKey(MSK).address
-const BACKEND = { kind: "backend" }
-const INBOX_ID = "inbox-full"
 /** Where an older build kept the inbox's revoke stamp; the inbox store carries it. */
 const REVOKED_AT_KEY = `xmtp.v2.revokedAt.${INBOX_ID}`
 
-const CAP_ERROR = new Error(
-  "Cannot register a new installation because the InboxID 81e13de9204a0 has already registered 10/10 installations. Please revoke existing installations first.",
-)
-
-/** The account's XMTP inbox store over a memory database holding `legacy` keys. */
-function memoryInbox(legacy: Record<string, string> = {}): XmtpInbox {
-  return createXmtpInbox({ db: openDatabase(memoryBackend(new Map(Object.entries(legacy)))) })
-}
-
-/** An inbox store that built `inboxId` for this account's identity. */
-async function builtInbox(inboxId: string): Promise<XmtpInbox> {
-  const inbox = memoryInbox()
-  await inbox.markBuilt(BOOTSTRAP_ADDRESS, inboxId)
-  return inbox
-}
-
-const stamped = async (inbox: XmtpInbox) => (await inbox.revokedAtMs(INBOX_ID)) !== undefined
-
-interface FakeClientOptions {
-  inboxId?: string
-  registered?: boolean
-  register?: () => Promise<void>
-  close?: () => void
-}
-
-function fakeClient(overrides: FakeClientOptions = {}) {
-  return {
-    inboxId: "inboxId" in overrides ? overrides.inboxId : "inbox-fresh",
-    isRegistered: vi.fn(async () => overrides.registered ?? true),
-    register: vi.fn(overrides.register ?? (async () => {})),
-    close: vi.fn(overrides.close ?? (() => {})),
-  }
-}
-
-/** `count` installations with distinct timestamps; `oldest` gets the smallest one. */
-function installations(count: number, oldest = 0) {
-  return Array.from({ length: count }, (_, i) => ({
-    id: `inst-${i}`,
-    bytes: Uint8Array.of(i),
-    clientTimestampNs: i === oldest ? 1n : BigInt(100 + i),
-  }))
-}
-
-/** Put the account's inbox on the network with the given installations. */
-function inboxWith(list: ReturnType<typeof installations>) {
-  getInboxIdForIdentifier.mockResolvedValue(INBOX_ID)
-  fetchInboxStates.mockResolvedValue([{ inboxId: INBOX_ID, installations: list }])
-}
-
-/** A page clock over the test's timers, an hour behind the system's, so a stamp read off `Date.now` shows. */
-const pageNow = () => Date.now() - 60 * 60_000
-const clock = { now: pageNow, seconds: createClock(1_000, pageNow) }
-
-async function createWith(inbox: XmtpInbox, msk: FieldLike = MSK, signal?: AbortSignal) {
-  return WebXmtpClient.create({
-    msk,
-    dbEncryptionKey: new Uint8Array(32),
-    env: "local",
-    inbox,
-    clock,
-    signal,
-  })
-}
-
-/** Runs a cold start on fake timers so the cap-check backoff elapses instantly. */
-async function createThroughBackoff(inbox: XmtpInbox, signal?: AbortSignal) {
-  vi.useFakeTimers()
-  try {
-    const pending = createWith(inbox, MSK, signal)
-    pending.catch(() => {})
-    await vi.runAllTimersAsync()
-    return await pending
-  } finally {
-    vi.useRealTimers()
-  }
-}
-
-function expectNoCapCheck() {
-  expect(createBackend).not.toHaveBeenCalled()
-  expect(fetchInboxStates).not.toHaveBeenCalled()
-  expect(revokeInstallations).not.toHaveBeenCalled()
-}
-
-beforeEach(() => {
-  for (const mock of [
-    build,
-    create,
-    createBackend,
-    fetchInboxStates,
-    getInboxIdForIdentifier,
-    revokeInstallations,
-  ]) {
-    mock.mockReset()
-  }
-  constructed.length = 0
-  createBackend.mockResolvedValue(BACKEND)
-  getInboxIdForIdentifier.mockResolvedValue(undefined)
-  fetchInboxStates.mockResolvedValue([])
-  revokeInstallations.mockResolvedValue(undefined)
-  vi.spyOn(console, "warn").mockImplementation(() => {})
-})
-
-afterEach(() => {
-  vi.restoreAllMocks()
-})
+useFakeSdk()
 
 describe("WebXmtpClient warm-start registration guard", () => {
   it("cold-starts via Client.create when no inboxId is cached for this account", async () => {
@@ -276,6 +147,80 @@ describe("WebXmtpClient warm-start registration guard", () => {
   })
 })
 
+describe("WebXmtpClient revoked installation", () => {
+  it("deletes the database of an installation the network no longer lists and registers anew", async () => {
+    const revoked = fakeClient({ inboxId: INBOX_ID, listed: false })
+    build.mockResolvedValue(revoked)
+    const fresh = fakeClient({ inboxId: INBOX_ID })
+    create.mockResolvedValue(fresh)
+    inboxWith(installations(10))
+    const client = await createWith(await builtInbox(INBOX_ID))
+    expect(revoked.close).toHaveBeenCalledTimes(1)
+    expect(deleteFile).toHaveBeenCalledWith(`xmtp-local-${INBOX_ID}.db3`)
+    const order = [revoked.close, deleteFile, create].map((fn) => fn.mock.invocationCallOrder[0]!)
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+    expect(revokeInstallations).toHaveBeenCalledTimes(1)
+    expect(fresh.register).toHaveBeenCalledTimes(1)
+    expect(client.isFirstInstallation).toBe(true)
+  })
+
+  it("fails the start and keeps the database when the network cannot list the inbox", async () => {
+    const err = new Error("network down")
+    const cached = fakeClient({ inboxId: INBOX_ID, fetchInboxState: () => Promise.reject(err) })
+    build.mockResolvedValue(cached)
+    await expect(createWith(await builtInbox(INBOX_ID))).rejects.toMatchObject({
+      code: "messaging.failed",
+      cause: err,
+    })
+    expect(cached.close).toHaveBeenCalledTimes(1)
+    expect(deleteFile).not.toHaveBeenCalled()
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it("deletes the database once the closed client lets go of it", async () => {
+    build.mockResolvedValue(fakeClient({ inboxId: INBOX_ID, listed: false }))
+    create.mockResolvedValue(fakeClient({ inboxId: INBOX_ID }))
+    opfsInit.mockRejectedValueOnce(new Error("pool busy")).mockResolvedValue(undefined)
+    const client = await createThroughBackoff(await builtInbox(INBOX_ID))
+    expect(opfsInit).toHaveBeenCalledTimes(2)
+    expect(opfsClose).toHaveBeenCalledTimes(2)
+    expect(deleteFile).toHaveBeenCalledTimes(1)
+    expect(client.isFirstInstallation).toBe(true)
+  })
+
+  it.each([
+    ["it could not delete", () => opfsInit.mockRejectedValue(new Error()), "messaging.failed"],
+    ["not at the path it deletes", () => deleteFile.mockResolvedValue(false), "invariant"],
+  ])("never registers over a database %s", async (_, fail, code) => {
+    build.mockResolvedValue(fakeClient({ inboxId: INBOX_ID, listed: false }))
+    fail()
+    await expect(createThroughBackoff(await builtInbox(INBOX_ID))).rejects.toMatchObject({ code })
+    expect(opfsInit).toHaveBeenCalledTimes(
+      code === "invariant" ? 1 : XMTP_BUILD_RETRY_MS.length + 1,
+    )
+    expect(create).not.toHaveBeenCalled()
+    expectNoCapCheck()
+  })
+
+  it("keeps the database when abandoned during the check", async () => {
+    const ac = new AbortController()
+    const revoked = fakeClient({
+      inboxId: INBOX_ID,
+      fetchInboxState: async () => {
+        ac.abort()
+        return { inboxId: INBOX_ID, installations: [] }
+      },
+    })
+    build.mockResolvedValue(revoked)
+    await expect(createWith(await builtInbox(INBOX_ID), MSK, ac.signal)).rejects.toThrow(
+      "abandoned",
+    )
+    expect(revoked.close).toHaveBeenCalledTimes(1)
+    expect(deleteFile).not.toHaveBeenCalled()
+    expect(create).not.toHaveBeenCalled()
+  })
+})
+
 describe("WebXmtpClient cold-start registration failure", () => {
   it("closes the client and rethrows the registration error", async () => {
     const err = new Error("network down")
@@ -300,7 +245,7 @@ describe("WebXmtpClient cold-start registration failure", () => {
 })
 
 describe("WebXmtpClient installation cap preflight", () => {
-  it("revokes the oldest of ten installations before building the client", async () => {
+  it("revokes the least recently active of ten installations before building the client", async () => {
     const storage = memoryInbox()
     const fresh = fakeClient({ inboxId: INBOX_ID })
     create.mockResolvedValue(fresh)
@@ -326,6 +271,8 @@ describe("WebXmtpClient installation cap preflight", () => {
     expect(inboxId).toBe(INBOX_ID)
     expect(ids).toEqual([Uint8Array.of(6)])
     expect(backend).toBe(BACKEND)
+    expect(constructed).toHaveLength(1)
+    expect(constructed[0]!.close).toHaveBeenCalledTimes(1)
     expect(revokeInstallations.mock.invocationCallOrder[0]).toBeLessThan(
       create.mock.invocationCallOrder[0]!,
     )
@@ -355,13 +302,28 @@ describe("WebXmtpClient installation cap preflight", () => {
     expect(create).toHaveBeenCalledTimes(1)
   })
 
-  it("treats an installation without a timestamp as the oldest", async () => {
+  it("treats an installation with no key package as the least recently active", async () => {
     create.mockResolvedValue(fakeClient())
     const list = installations(10, 0)
-    delete (list[3] as { clientTimestampNs?: bigint }).clientTimestampNs
+    list[3]!.lastActive = undefined
     inboxWith(list)
     await createWith(memoryInbox())
     expect(revokeInstallations.mock.calls[0]![2]).toEqual([Uint8Array.of(3)])
+  })
+
+  it.each([
+    ["cannot be read", () => fetchKeyPackageStatuses.mockRejectedValue(new Error("network down"))],
+    ["date no installation", () => fetchKeyPackageStatuses.mockResolvedValue(new Map())],
+  ])("revokes nothing when the key package statuses %s", async (_, answer) => {
+    create.mockResolvedValue(fakeClient())
+    inboxWith(installations(10))
+    answer()
+    const storage = memoryInbox()
+    await createThroughBackoff(storage)
+    expect(revokeInstallations).not.toHaveBeenCalled()
+    expect(await stamped(storage)).toBe(false)
+    for (const reader of constructed) expect(reader.close).toHaveBeenCalledTimes(1)
+    expect(create).toHaveBeenCalledTimes(1)
   })
 
   it("does not revoke when the inbox is below the cap", async () => {
@@ -467,6 +429,7 @@ describe("WebXmtpClient installation cap preflight", () => {
     fetchInboxStates
       .mockResolvedValueOnce([{ inboxId: INBOX_ID, installations: installations(10) }])
       .mockResolvedValue([{ inboxId: INBOX_ID, installations: installations(9) }])
+    fetchKeyPackageStatuses.mockResolvedValue(keyPackagesOf(installations(10)))
     revokeInstallations.mockRejectedValueOnce(new Error("timeout"))
     const storage = memoryInbox()
     await createThroughBackoff(storage)

@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from "express"
-import { VIEWER_IP_HEADER } from "@obsidion/core/constants"
+import { LANDING_ATTRIBUTION_VALUES, VIEWER_IP_HEADER } from "@obsidion/core/constants"
 import {
   PASSKEY_CAMPAIGN_APP_VERSION,
   PASSKEY_CEREMONY_ENUM_PROPS as CEREMONY_ENUM_PROPS,
@@ -14,6 +14,7 @@ import { z } from "zod"
 import { APP_VERSION_PATTERN } from "../appVersion.js"
 import type { Pool } from "../db/pool.js"
 import type { PosthogEvent, PosthogForwarder } from "../posthog/forwarder.js"
+import { browserFamily, deviceClass } from "../userAgentClass.js"
 
 /** Lenient by design: unknown event names land anyway; SQL filters later. */
 export const EventSchema = z.object({
@@ -50,6 +51,7 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   "request_opened",
   "request_paid",
   "request_declined",
+  "split_created",
   "proving_cancelled",
   "proving_abandoned",
   "proving_leave_prompted",
@@ -62,6 +64,8 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   "withdrawal_self_finalized",
   "withdrawal_swap_executed",
   "withdrawal_swap_recovered",
+  // A move into or out of Savings that landed: its direction and vault, never an amount.
+  "savings_move_completed",
   "deposit_sheet_opened",
   "deposit_address_shown",
   "address_resolve_started",
@@ -75,6 +79,10 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   "deposit_swept",
   "deposit_self_swept",
   "deposit_recovered",
+  // Investments: the screen, an investing asset's page, and the coin picked in Add money.
+  "invest_opened",
+  "invest_asset_opened",
+  "deposit_coin_picked",
   // Registration terms (ULT-777).
   "registration_terms_accepted",
   // Find my passkey by tag: the L1 read found the tag's credential.
@@ -114,6 +122,13 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   "migration_step_failed",
   "migration_resumed",
   "migration_completed",
+  // The 2026 Wrapped pill and video (web-wallet/src/ui/wrapped). The post's URL is never sent.
+  "wrapped_shown",
+  "wrapped_opened",
+  "wrapped_watched",
+  "wrapped_shared",
+  "wrapped_dismissed",
+  "wrapped_failed",
 ])
 
 /**
@@ -138,6 +153,10 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "marketing_cta_clicked",
   "marketing_film_opened",
   "marketing_section_viewed",
+  "marketing_waitlist_joined",
+  "marketing_tag_checked",
+  "marketing_tag_suggestion_tapped",
+  "marketing_tag_claim_clicked",
   // The docs site's identifier-free reading pings.
   "docs_page_viewed",
   "docs_page_depth",
@@ -225,17 +244,19 @@ const DOCS_PAGES = [
   "get-started",
   "passkeys",
   "deposit",
-  "receive-and-send",
+  "send-and-receive",
   "withdraw",
   "savings",
-  "settings",
+  "investments",
   "limits",
+  "fees",
+  "address-screening",
   "trust",
   "privacy",
   "exit",
   "upgrades",
   "glossary",
-  "download",
+  "desktop-app",
   "desktop",
   "how-it-works",
   "run-an-enclave",
@@ -318,6 +339,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "unlock_access",
     // A restarted signup's pick of the backup passkey its first run added.
     "use_existing_backup",
+    // An investing asset's withdrawal as ETH, from its Withdraw sheet.
+    "invest:withdraw",
     // Opening the upgrade dialog.
     "upgrade:open",
     // Process manually on an old-version withdrawal no relayer sent.
@@ -350,8 +373,12 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   answer: enumOf("stay", "confirm"),
   // backup_pay_submitted / account_history_move_ended: the passkey approvals the step asks for.
   approvals: enumOf("1", "2-3", "4+"),
+  // The deposit and withdraw events and Investments: the balance the funds land in or leave, Main
+  // or an investing asset by its profile id. A new investing asset adds its id here.
+  asset: enumOf("main", "eth"),
   // The campaign reservation attempt lifecycle: the page load's first attempt or a later one;
-  // backup_passkey_add: the add attempt in this sheet.
+  // backup_passkey_add: the add attempt in this sheet; wrapped_failed: the video's first load or a
+  // retry.
   attempt: enumOf("1", "2+"),
   attempts: INT,
   // backup_rotation_phase with phase=attention: what the rotation needs.
@@ -378,6 +405,10 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   cached: BOOL,
   // node_identity_unverified: the L1 read that yielded no identity (sdk PortalIdentityCall).
   call: enumOf("eth_chainId", "ROLLUP_VERSION", "ROLLUP", "INBOX"),
+  // marketing_landing_view / marketing_waitlist_joined: the visit's utm_campaign, mapped by
+  // marketing-web to one of these closed values; any other tag is `other`, and an untagged visit sends none.
+  // `investments` is the wallet's Investments screen, which links to the waitlist.
+  campaign: enumOf("waitlist", "mobile-app", "card", "beta", "investments", "other"),
   // backup_step_failed / backup_cancelled: whether the attempt had taken the user's funding.
   charged: enumOf("nothing", "funding"),
   // marketing_cta_clicked: the link's place on the page and where it leads (marketing-web data-cta).
@@ -402,6 +433,38 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "footer_privacy_policy",
     "footer_terms",
     "github",
+    // The redesigned homepage's other links: the waitlist strip and menu, the hero card, and the
+    // sections' outside links.
+    "menu_waitlist",
+    "strip_waitlist",
+    "hero_card",
+    "privacy_ethbeat",
+    "oxide_docs",
+    "oxide_github",
+    "start_past_tag",
+    "start_fees",
+    "closing_waitlist",
+    "footer_waitlist",
+    "footer_x",
+    // The redesigned homepage's wallet links: Create account and Sign in in the nav, the phone menu
+    // and the sections, and the tag picker's two routes.
+    "nav_sign_in",
+    "menu_wallet",
+    "menu_sign_in",
+    "overview_wallet",
+    "savings_wallet",
+    "invest_wallet",
+    "start_random_wallet",
+    "start_tag_wallet",
+    // The waitlist pages' links, with the page in `page`.
+    "waitlist_home",
+    "waitlist_wallet",
+    "waitlist_general",
+    "waitlist_mobile_app",
+    "waitlist_card",
+    "waitlist_beta",
+    "waitlist_privacy_policy",
+    "waitlist_terms",
   ),
   // campaign_phone_help_answer: the one-tap answer to "What happened?".
   close_answer: enumOf("no_phone", "no_bluetooth", "windows_hello", "phone_failed", "other"),
@@ -445,6 +508,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "registry_unanchored",
     "passkey_key_mismatch",
     "backup_envelope_failed",
+    // The mobile app's sign-in or sign-up, when iOS had not verified the passkey domain for the app.
+    "passkey_unverified",
     "unknown",
     // campaign_reserve_failed (launch-campaign-web, closed set — never free text).
     "taken",
@@ -482,6 +547,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "timeout",
     "invariant",
   ),
+  // deposit_coin_picked: the coin picked in Add money, in lower case; any other coin is `other`.
+  coin: enumOf("dai", "usdc", "usdt", "eth", "weth", "other"),
   choice: enumOf(
     "account",
     "ethereum",
@@ -528,8 +595,11 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   device_bound: BOOL,
   duration_ms: INT,
   deposit_intent: BOOL,
-  // docs_page_depth: the percent of the page's article shown so far.
+  // docs_page_depth: the percent of the page's article shown so far; wrapped_watched: the percent
+  // of the Wrapped video played.
   depth: enumOf("25", "50", "75", "100"),
+  // savings_move_completed: into Savings, or out of it to the wallet.
+  direction: enumOf("in", "out"),
   // docs_*: the docs page read, measured or searched from.
   doc: enumOf(...DOCS_PAGES),
   enclave_ms: INT,
@@ -595,6 +665,10 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   in_app: enumOf("ios_x", "ios_other", "android_x", "android_other"),
   // send_submitted: the send left the device but its receipt was not back when the sheet closed.
   in_flight: BOOL,
+  // marketing_waitlist_joined: the interests the signup named, or the one its campaign page implies.
+  interest_app: BOOL,
+  interest_beta: BOOL,
+  interest_card: BOOL,
   kernel_witgen_ms: INT,
   // registration_deposit_shown: which registration schedule the ask was quoted on;
   // campaign_wallet_handoff: which route the hand-off carries; the withdraw exit modals: which
@@ -638,8 +712,12 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // profile_rollup_skew: the portal's rollup version.
   l1_version: INT,
   l1_wait_ms: INT,
+  // marketing_tag_suggestion_tapped: which of the picker's suggestions, left to right.
+  position: enumOf("1", "2", "3"),
   // backup_add_checked: on a ready add, the open paylinks it takes back.
   links: enumOf("0", "1", "2+"),
+  // marketing_waitlist_joined: the list the page joins, as POST /v1/waitlist names it.
+  list: enumOf("general", "app", "card", "beta"),
   // withdraw_opened: the withdraw screen opened (`picker` only when it shows on its own).
   method: enumOf("picker", "existing", "fresh", "etherfi"),
   mode: enumOf("create", "enter"),
@@ -647,6 +725,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   more_keys: BOOL,
   // Whether onboarding_completed ended with a claimed tag; nameless wallets complete without one.
   named: BOOL,
+  // deposit_coin_picked: the coin picked on Ethereum, or on a network that bridges it there.
+  network: enumOf("ethereum", "other"),
   notes_used: INT,
   // marketing_landing_view / marketing_cta_clicked on /welcome-back: the past-user paylinks' count
   // as the page showed it (marketing-web pastUsers/offer.ts), `loading` before its first read.
@@ -681,8 +761,9 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "stuck",
   ),
   // campaign_landing_view: the plain landing vs the invite-redirect arrival. marketing_landing_view:
-  // `welcome_back` on the past-user offer's page; the landing page sends none.
-  page: enumOf("landing", "invite", "welcome_back"),
+  // `welcome_back` on the past-user offer's page and the four waitlist pages, which also mark their
+  // marketing_cta_clicked; the landing page sends none.
+  page: enumOf("landing", "invite", "welcome_back", "waitlist", "mobile_app", "card", "beta"),
   // campaign_wallet_handoff with transport=plain: why the link carries no sealed material.
   plain_reason: enumOf(
     "sign_in",
@@ -775,20 +856,50 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "unreadable",
   ),
   // marketing_section_viewed: the page section seen (marketing-web data-section).
+  // marketing_landing_view: the referring site, mapped by marketing-web from the referrer's host to
+  // one of these names; any other site is `other`, and zk.money's own hosts or no referrer send none.
+  referrer: enumOf(
+    "google",
+    "bing",
+    "duckduckgo",
+    "brave",
+    "yahoo",
+    "x",
+    "reddit",
+    "telegram",
+    "discord",
+    "youtube",
+    "linkedin",
+    "facebook",
+    "instagram",
+    "github",
+    "hacker-news",
+    "farcaster",
+    "aztec",
+    "other",
+  ),
   section: enumOf(
-    "demo",
+    "overview",
+    "private",
     "tags",
     "paylinks",
+    "receive",
     "savings",
-    "private",
+    "invest",
     "passkeys",
-    "how",
+    "oxide",
+    "start",
     "faq",
     "closing",
     "footer",
+    // The previous homepage's sections, which a cached page still sends.
+    "demo",
+    "how",
   ),
   // migration_completed: page loads that saw the upgrade between its start and its end.
   sessions: INT,
+  // split_created: how many payers the split lists besides its requester.
+  shares: enumOf("1", "2", "3", "4", "5+"),
   // backup_failure_answered: the failure sheet shown.
   sheet: enumOf("closed", "refused", "changed", "failed", "fees", "damaged", "mismatch"),
   // campaign_phone_help_*: how long the passkey request was open before it closed.
@@ -804,7 +915,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   since_start_ms: INT,
   // request events (contact|link|pay_page) + the campaign acquisition-channel taxonomy (ULT-775;
   // launch-campaign-web lib/traffic-source/constants.ts is the minting rule) + marketing-web's
-  // landing source, in the wallet's TrafficSource values.
+  // landing source, in the wallet's TrafficSource values, and `wallet` for a visit from a link inside
+  // the wallet app (utm_source=wallet).
   // migration_prompted / migration_started / migration_step_failed: the old deployments' labels,
   // joined with "+" (useMigrationFunnel.ts migrationSource).
   source: enumOf(
@@ -820,6 +932,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "telegram",
     "discord",
     "reddit",
+    "wallet",
     "other",
     "v6",
     "v6-sky",
@@ -827,6 +940,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   ),
   // backup_pay_submitted: the speed picked.
   speed: enumOf("standard", "faster"),
+  // request_opened / request_paid / request_declined: the request is a split bill's share.
+  split: BOOL,
   // admission_checked: which surface ran the verify.
   surface: enumOf("gate", "enter", "onboarding"),
   stage: enumOf(
@@ -889,6 +1004,9 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   ),
   sync_ms: INT,
   // paylink_visitor_chose: whether the network offered to pay the visitor's registration.
+  // marketing_tag_checked / marketing_tag_claim_clicked: what the picker's check said. `unknown` is
+  // an answer the page could not read. Never the tag.
+  tag_result: enumOf("available", "taken", "invalid", "unknown"),
   ticket: BOOL,
   time_to_claim: enumOf("<1h", "<1d", "<1w", ">=1w", "out_of_order"),
   total_duration_ms: INT,
@@ -900,6 +1018,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // backup_rotation_unreadable: the row marks funds held at its deposit address.
   unswept: BOOL,
   user_witgen_ms: INT,
+  // savings_move_completed: Sky's savings, or a vault by the profile's id.
+  vault: enumOf("sky", "steakhouse-usdc"),
   // campaign_landing_view / campaign_reserved: a page load reached from the in-app card's link
   // outside an app's browser, or a phone's page load reached from the laptop help card's link.
   // `try_anyway` is accepted for cached old pages only; no current page sends it.
@@ -1046,9 +1166,28 @@ export function isConsentedWalletEvent(row: {
   )
 }
 
+/**
+ * Set only by the wallet's /svc proxy on the usage events route: the viewer's User-Agent, since the
+ * proxy's own request carries the proxy's (iac/modules/app-tier/modules/web-wallet/lambda/index.mjs).
+ * Read only into the marketing pings' buckets, never stored.
+ */
+export const VIEWER_USER_AGENT_HEADER = "x-viewer-user-agent"
+
+/** PostHog keys the API writes on marketing-web's pings, read from the viewer's User-Agent. */
+export const MARKETING_DEVICE_PROPS: readonly string[] = ["device_class", "browser_family"]
+
+/** The device and browser buckets of a marketing-web ping; nothing for any other platform. */
+export function marketingDevice(
+  platform: string | undefined,
+  userAgent: string | undefined,
+): Record<string, string> {
+  if (platform !== "marketing-web") return {}
+  return { device_class: deviceClass(userAgent), browser_family: browserFamily(userAgent) }
+}
+
 function withoutViewerGeo(props: Record<string, unknown>): Record<string, unknown> {
   const kept = { ...props }
-  for (const key of VIEWER_GEO_PROPS) delete kept[key]
+  for (const key of [...VIEWER_GEO_PROPS, ...MARKETING_DEVICE_PROPS]) delete kept[key]
   return kept
 }
 
@@ -1153,6 +1292,10 @@ const ENTRY = enumOf("direct", "link", "invite", "ticket")
  * `invite` as a source is an older build's.
  */
 const ATTRIBUTION = {
+  utm_medium: enumOf(...LANDING_ATTRIBUTION_VALUES.utm_medium),
+  utm_campaign: enumOf(...LANDING_ATTRIBUTION_VALUES.utm_campaign),
+  utm_content: enumOf(...LANDING_ATTRIBUTION_VALUES.utm_content),
+  referring_domain: enumOf(...LANDING_ATTRIBUTION_VALUES.referring_domain),
   channel: enumOf(
     "paylink",
     "ticket",
@@ -1499,6 +1642,10 @@ export function createEventsRouter(
         properties: {
           ...sanitizeForwardedProps(props),
           ...forwardedEnvelope(platform, app_version),
+          ...marketingDevice(
+            platform,
+            req.get(VIEWER_USER_AGENT_HEADER) ?? req.headers["user-agent"],
+          ),
         },
       }
     }

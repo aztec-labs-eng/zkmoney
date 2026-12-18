@@ -18,6 +18,26 @@
         "susds": {
           "sweepTip": "250000000000000000",
           "beneficiaryFee": "0"
+        },
+        "weth": {
+          "sweepTip": "170000000000000",
+          "beneficiaryFee": "0"
+        },
+        "tsta": {
+          "sweepTip": "250000000000000000",
+          "beneficiaryFee": "0"
+        },
+        "tstb": {
+          "sweepTip": "250000000000000000",
+          "beneficiaryFee": "0"
+        },
+        "tstc": {
+          "sweepTip": "250000000000000000",
+          "beneficiaryFee": "0"
+        },
+        "tstd": {
+          "sweepTip": "250000000000000000",
+          "beneficiaryFee": "0"
         }
       },
       "registration": {
@@ -42,6 +62,31 @@
       "susds": {
         "targetRelayerProfit": "100000000000000000",
         "maxSubsidyPerOperation": "12000000000000000000",
+        "minCreditedAmount": "1000000000000000000"
+      },
+      "weth": {
+        "targetRelayerProfit": "70000000000000",
+        "maxSubsidyPerOperation": "0",
+        "minCreditedAmount": "700000000000000"
+      },
+      "tsta": {
+        "targetRelayerProfit": "100000000000000000",
+        "maxSubsidyPerOperation": "0",
+        "minCreditedAmount": "1000000000000000000"
+      },
+      "tstb": {
+        "targetRelayerProfit": "100000000000000000",
+        "maxSubsidyPerOperation": "0",
+        "minCreditedAmount": "1000000000000000000"
+      },
+      "tstc": {
+        "targetRelayerProfit": "100000000000000000",
+        "maxSubsidyPerOperation": "0",
+        "minCreditedAmount": "1000000000000000000"
+      },
+      "tstd": {
+        "targetRelayerProfit": "100000000000000000",
+        "maxSubsidyPerOperation": "0",
         "minCreditedAmount": "1000000000000000000"
       }
     }

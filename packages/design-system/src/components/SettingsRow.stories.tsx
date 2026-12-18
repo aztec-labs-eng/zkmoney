@@ -34,7 +34,7 @@ export const DisabledRow: Story = {
 
 export const DescribedRow: Story = {
   args: {
-    icon: "contacts-line",
+    icon: "address-book",
     label: "Allow requests from people not in your contacts",
     description:
       "Anyone who knows your tag can ask you for funds. Their requests go to a separate inbox in Contacts.",

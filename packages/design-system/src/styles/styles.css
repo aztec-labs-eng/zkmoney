@@ -6,43 +6,97 @@
    ============================================================ */
 
 :root {
+  /* ---- Palette: Paper "Web Wallet · NEW". Every color token below names one of these, so a
+     palette change here reaches every theme. Only the -rgb channel triples repeat their values. ---- */
+  --palette-white: #ffffff;
+  --palette-neutral-25: #fdfdfd;
+  --palette-neutral-50: #f4f4f6;
+  --palette-neutral-100: #e8e8eb;
+  --palette-neutral-300: #c9cacf;
+  --palette-neutral-400: #949494;
+  --palette-neutral-500: #6a6b71;
+  --palette-neutral-600: #5a5a5a;
+  --palette-neutral-700: #3c3c3c;
+  --palette-neutral-800: #292929;
+  --palette-neutral-850: #1e1e1e;
+  --palette-neutral-900: #1d1e21;
+  --palette-neutral-950: #181818;
+  --palette-indigo-50: #eef0ff;
+  --palette-indigo-100: #e3e5fc;
+  --palette-indigo-150: #c9ceff;
+  --palette-indigo-200: #b7bdff;
+  --palette-indigo-300: #8986fe;
+  --palette-indigo-400: #6656eb;
+  --palette-indigo-500: #5762ea;
+  --palette-indigo-600: #3f4ac9;
+  --palette-indigo-900: #2e3160;
+  --palette-indigo-950: #292d49;
+  --palette-blue-300: #6a8dff;
+  --palette-blue-500: #4a6be8;
+  --palette-gold-50: #fffaec;
+  --palette-gold-400: #f2c14e;
+  --palette-gold-700: #8a5d06;
+  --palette-gold-950: #2b2617;
+  --palette-red-100: #fadcdc;
+  --palette-red-300: #f08c8c;
+  --palette-red-600: #a93232;
+  --palette-red-900: #45282a;
+  --palette-aztec-ink: #141900; /* Aztec's brand ink (aztec.network/brand), for its mark only */
+
   /* ---- Brand ---- */
-  --purple-500: #a000ff; /* cardGradientStart / purpleAccent */
-  --purple-400: #ad33ff; /* Figma brand-primary-40 */
-  --blue-500: #0099ff; /* cardGradientEnd / cyanAccent */
-  --blue-400: #47b3ff; /* Figma brand-secondary-40 */
+  --purple-500: var(--palette-indigo-400); /* the brand gradient's start: glows and accents */
+  --purple-400: var(--palette-indigo-200); /* links, bullets and accents over the page */
+  --blue-500: var(--palette-blue-500); /* the brand gradient's end */
+  --blue-400: var(--palette-indigo-200); /* focus rings */
 
   /* ---- Ink: the foreground channel. Translucent text, lines and fills mix it with an alpha. ---- */
   --ink-rgb: 255, 255, 255;
   --ink: rgb(var(--ink-rgb));
   /* The page's own color, for scrims and frosted bars over it. */
-  --canvas-rgb: 7, 7, 7;
+  --canvas-rgb: 24, 24, 24;
 
   /* ---- Surfaces ---- */
-  --surface-bubble-out: rgba(168, 204, 244, 0.12); /* a payment the user sent */
-  --surface-bubble-in: rgba(168, 229, 193, 0.12); /* a payment or request a contact sent */
+  --surface-bubble-out: var(--surface-card); /* a payment the user sent */
+  --surface-bubble-in: var(--surface-card); /* a payment or request a contact sent */
   --privacy-weak-rgb: 245, 197, 66; /* a privacy ring's weak tone: at risk, or Medium */
-  --privacy-unknown: #6b6f80; /* a privacy ring segment with no answer */
-  --surface-canvas: #181818; /* AppTheme.background */
-  --surface-dark: #070707; /* AppTheme.surfaceDark — card/modal base, radial stop */
-  --surface-tabbar: #141414; /* the docked tab bar: --surface-card composited over --surface-dark */
-  --surface-sheet: #141418; /* Figma 3294:25165, sheets and modals */
-  --surface-card: rgba(255, 255, 255, 0.05); /* AppTheme.cardSurface — cards, row groups */
-  --surface-faint: rgba(255, 255, 255, 0.03); /* searchBar / sendFunds button bg */
-  --surface-strong: rgba(255, 255, 255, 0.2); /* tabBarActive / addFunds button bg */
-  --surface-pink: rgba(230, 101, 126, 0.1); /* AppTheme.pinkSurface — destructive fills */
-  --surface-track: #0f100f; /* progressTrackBackground / cardImagePlaceholder */
-  --surface-raised: #2c2c2c; /* menus, tooltips and chips over a sheet */
-  --surface-popover: #2b2b2b; /* dropdown lists */
-  --glass-tint: rgba(16, 16, 20, 0.35); /* under the "dark" capsule's glass */
-  --glass-secondary-tint: rgba(36, 36, 36, 0.75); /* the "secondary" capsule's charcoal glass */
-  /* The pinned top bar's glass once the page slides under it: a phone's, and a desktop's lighter one. */
-  --glass-header: rgba(29, 10, 58, 0.6);
-  --glass-header-desktop: rgba(29, 10, 58, 0.15);
-  --brand-disabled-base: #1a1a1a; /* under a disabled brand-gradient button's dimmed gradient */
+  --privacy-unknown: var(--palette-neutral-500); /* a privacy ring segment with no answer */
+  --surface-canvas: var(--palette-neutral-950); /* the page */
+  --surface-dark: var(--palette-neutral-950); /* the page behind the shell, and card/modal base */
+  --surface-tabbar: var(--palette-neutral-800); /* the docked tab bar */
+  --surface-sheet: var(--palette-neutral-950); /* bottom sheets and dialogs */
+  --surface-card: var(--palette-neutral-800); /* cards, row groups and the side navigation */
+  --surface-faint: var(--palette-neutral-800); /* controls on the page: search, top-bar buttons */
+  --surface-strong: var(
+    --palette-neutral-700
+  ); /* controls on a card: secondary buttons, the active tab */
+  --skeleton-opacity: 0.35; /* a loading placeholder's block and its light, over --surface-strong */
+  --skeleton-shine-alpha: 0.1; /* the white light that crosses a loading placeholder */
+  --surface-pink: var(--palette-red-900); /* destructive fills */
+  --surface-aztec-mark: var(--palette-aztec-ink); /* the disc behind Aztec's symbol */
+  --surface-raised: var(--palette-neutral-800); /* fields, menus and chips over a sheet */
+  --glass-secondary-tint: var(--surface-strong); /* the "secondary" capsule's fill */
+  /* The pinned top bar's glass once the page slides under it, on a phone and a desktop alike, and
+     the line under it. */
+  --glass-header: color-mix(in srgb, var(--palette-neutral-850) 85%, transparent);
+  --border-header: rgba(var(--ink-rgb), 0.08);
+  --brand-disabled-base: var(
+    --palette-neutral-800
+  ); /* under a disabled brand-gradient button's dimmed gradient */
   --brand-disabled-text: rgba(255, 255, 255, 0.5);
-  --surface-chip: rgba(var(--ink-rgb), 0.15); /* the neutral coming-soon pill */
-  --surface-icon: rgba(var(--ink-rgb), 0.1); /* the disc behind a list row's glyph */
+  --surface-chip: var(--palette-neutral-700); /* the neutral coming-soon pill */
+  --surface-icon: var(--palette-neutral-700); /* the disc behind a list row's glyph */
+  /* An initial avatar: indigo for a person on zk.money, grey for anyone else. */
+  --avatar-friend: var(--palette-indigo-900);
+  --avatar-friend-ink: var(--text-primary);
+  --avatar-other: var(--palette-neutral-700);
+  --avatar-other-ink: var(--palette-neutral-400);
+  /* A selected option card's edge, and the radio beside an option: on, the brand gradient with a dot;
+     off, the page color in a ring. */
+  --option-selected-border: var(--accent-indigo);
+  --radio-on-fill: var(--gradient-brand);
+  --radio-on-dot: var(--palette-neutral-850);
+  --radio-off-fill: var(--surface-canvas);
+  --radio-off-border: var(--palette-neutral-600);
   --surface-segment: rgba(
     var(--ink-rgb),
     0.05
@@ -54,41 +108,41 @@
   ); /* what a pointer lays over a clickable surface: .zkm-hover */
   --surface-empty: rgba(var(--ink-rgb), 0.02); /* an EmptyState box */
   --surface-empty-icon: rgba(var(--ink-rgb), 0.06); /* the disc behind an EmptyState glyph */
-  --surface-disc: rgba(var(--ink-rgb), 0.2); /* the disc behind a settings row's glyph */
-  --surface-menu: #060606; /* a dropdown menu over the page */
-  --surface-search: rgba(var(--ink-rgb), 0.08); /* a page's large search field */
-  --surface-sheet-card: rgba(
-    var(--ink-rgb),
-    0.05
-  ); /* a card or field on a sheet, Figma 3294:25165 */
-  --surface-sheet-pill: rgba(var(--ink-rgb), 0.08); /* a pill or chip on such a card */
-  --surface-sheet-float: #27272b; /* --surface-sheet-pill over --surface-sheet, opaque: tips, popovers and toasts */
-  --surface-step: rgba(var(--ink-rgb), 0.08); /* a stepper's round minus and plus */
+  --surface-menu: var(
+    --palette-neutral-800
+  ); /* a dropdown menu or popover over the page, Paper p-Q-5 1F7C-5 */
+  --surface-search: var(--surface-card); /* a page's large search field */
+  --surface-sheet-card: var(--surface-card); /* a card or field on a sheet, Paper p-L-0 */
+  --surface-sheet-pill: var(--surface-strong); /* a pill or chip on such a card */
+  --surface-sheet-button: var(--palette-neutral-800); /* a modal's back and close discs */
+  --surface-sheet-float: var(--palette-neutral-700); /* tips, popovers and toasts over a sheet */
+  --surface-step: var(--surface-strong); /* a stepper's round minus and plus */
   --surface-step-hover: rgba(
     var(--ink-rgb),
     0.16
   ); /* a stepper's minus or plus under the pointer */
-  /* An activity row's glyph tile: funds out, funds in, a move between accounts, waiting on the user. */
-  --tile-out: #a8ccf4;
-  --tile-out-bg: rgba(168, 204, 244, 0.14);
-  --tile-in: #a8e5c1;
-  --tile-in-bg: rgba(168, 229, 193, 0.14);
-  --tile-move: #ccb5f2;
-  --tile-move-bg: rgba(204, 181, 242, 0.14);
-  --tile-wait: #dec971;
-  --tile-wait-bg: rgba(249, 210, 127, 0.16);
-  /* The mark on a tile's corner: in progress, failed, waiting, and the ring that cuts it from the tile. */
-  --badge-progress: #44444f;
-  --badge-failed: #db3838;
-  --badge-ring: #111114;
-  --badge-waiting: #212121;
+  /* An activity row (Paper p-L-0/17XV-1): its fill and outline, and the neutral disc behind its glyph. */
+  --surface-activity-row: var(--surface-card);
+  --border-activity-row: var(--surface-card);
+  --activity-tile: var(--surface-icon); /* an avatar's default disc */
+  --surface-block-well: var(--palette-neutral-850); /* a text box inside a grey block */
+  /* The mark on a tile's corner: in progress, failed and waiting (each a fill and its glyph), and the
+     ring in the row's own fill that cuts it from the tile. */
+  --badge-progress: var(--palette-indigo-900);
+  --badge-progress-ink: var(--palette-indigo-200);
+  --badge-failed: var(--palette-red-900);
+  --badge-failed-ink: var(--palette-red-300);
+  --badge-waiting: var(--surface-warning);
+  --tile-wait: var(--palette-gold-400);
+  --badge-ring: var(--surface-activity-row);
 
   /* ---- Shadows ---- */
+  --scrim: rgba(0, 0, 0, 0.6); /* behind a dialog, in both themes */
+  --shadow-modal: 0 8px 24px rgba(0, 0, 0, 0.4); /* a dialog over the scrim */
   --shadow-raised: 0 0 #0000; /* cards and controls lifted off the canvas */
   /* The glow under a large tappable card (zkm-glow), at rest and lifted; its color is --glow-color. */
   --shadow-glow-rest: 0 18px 40px -24px;
   --shadow-glow-lift: 0 24px 48px -20px;
-  --shadow-disc: 0 0 9.5px 2.6px rgba(0, 0, 0, 0.1); /* a settings row's glyph disc */
   --shadow-menu: 0 8px 24px rgba(0, 0, 0, 0.4); /* a dropdown menu */
   /* The one scrollbar (zkm scrollbar, below): a thin rounded thumb on a faint track. */
   --scrollbar-size: 6px;
@@ -99,82 +153,82 @@
 
   /* ---- On-brand foreground: the same in every theme (see zkm-on-brand) ---- */
   --on-brand-ink-rgb: 255, 255, 255;
-  --on-brand-text-primary: #fdfdfd;
-  --on-brand-text-secondary: #bfc2d7;
-  --on-brand-blue-400: #47b3ff; /* focus rings inside such a fill */
+  --on-brand-text-primary: var(--palette-neutral-25);
+  --on-brand-text-secondary: var(--palette-indigo-100);
+  --on-brand-blue-400: var(--palette-indigo-200); /* focus rings on the always-dark fill */
 
   /* ---- Text ---- */
-  --text-primary: #fdfdfd; /* AppTheme.primaryText */
-  --text-secondary: #bfc2d7; /* AppTheme.secondaryText */
-  --text-tab-inactive: #c7cdea; /* AppTheme.inactiveTabText */
-  --text-muted: #8b8fa8; /* finished and upcoming steps */
-  --text-label: #8b9dbc; /* group labels in the side navigation */
+  --text-primary: var(--palette-neutral-25); /* AppTheme.primaryText */
+  --text-secondary: var(--palette-neutral-400); /* AppTheme.secondaryText */
+  --text-tab-inactive: var(--palette-neutral-400); /* AppTheme.inactiveTabText */
+  --text-muted: var(--palette-neutral-400); /* finished and upcoming steps */
+  --text-label: var(--palette-neutral-400); /* group labels in the side navigation */
 
   /* ---- Semantic accents; the -rgb channels tint fills with an alpha ---- */
-  --accent-gold-rgb: 238, 208, 78;
+  --accent-gold-rgb: 242, 193, 78;
   /* warning / awaiting: status text and gold surfaces */
   --accent-gold: rgb(var(--accent-gold-rgb));
-  --accent-warning: #dec971; /* Figma "warning": alert glyphs and gold text actions */
-  --accent-violet: #b99cff; /* the step in progress */
+  --accent-warning: var(--palette-gold-400); /* alert glyphs and gold text actions */
+  --accent-violet: var(--palette-indigo-200); /* the step in progress */
   --accent-green-rgb: 86, 231, 157;
   --accent-green: rgb(var(--accent-green-rgb)); /* success / credit */
   --chart-brand: linear-gradient(
     180deg,
-    #7380f2 0%,
-    #5762ea 100%
-  ); /* a StackedBarChart's "brand" segment */
-  --chart-brand-swatch: #5762ea; /* its legend swatch */
-  --accent-pink-rgb: 254, 112, 139;
-  --accent-pink: rgb(var(--accent-pink-rgb)); /* destructive / error */
-  --accent-amber: #f5a524; /* tx-race: mined despite cancel */
-  --accent-bluegrey: #7aa8c7; /* tx-race: informational */
-  --accent-yellow: #f5d547; /* payment warnings */
-  --accent-orange: #ee9b4e; /* in progress: pending badges */
-  --accent-indigo: #5762ea; /* count badges in the side navigation; white text holds on both themes */
-  --accent-indigo-soft: #2e3160; /* an accent chip's fill, as Fill in */
-  --accent-indigo-text: #b7bdff; /* an accent chip's label */
+    var(--palette-indigo-400) 0%,
+    var(--palette-blue-500) 100%
+  ); /* a StackedBarChart's "brand" segment: the primary button's colors, top to bottom */
+  --chart-brand-swatch: var(--palette-indigo-500); /* its legend swatch */
+  --accent-pink-rgb: 240, 140, 140;
+  --accent-pink: var(--palette-red-300); /* destructive / error */
+  --surface-warning: var(--palette-gold-950); /* warning and notice blocks, pending badges */
+  --surface-info: var(--palette-indigo-950); /* info blocks */
+  --accent-info: var(--palette-indigo-150); /* an info block's glyph and text */
+  --accent-indigo: var(
+    --palette-indigo-500
+  ); /* count badges in the side navigation; white text holds on both themes */
+  --accent-indigo-soft: var(--palette-indigo-900); /* an accent chip's fill, as Fill in */
+  --accent-indigo-text: var(--palette-indigo-200); /* an accent chip's label */
 
   /* ---- Borders ---- */
-  --border-hairline: rgba(var(--ink-rgb), 0.08); /* AppTheme.divider */
-  --border-solid: #303030;
-  --border-card: rgba(var(--ink-rgb), 0.07); /* card and list outlines on the shell */
-  --border-panel: rgba(var(--ink-rgb), 0.1); /* the side navigation's edge */
-  --border-sheet-card: rgba(var(--ink-rgb), 0.1); /* the hairline round a card on a sheet */
-  --border-strong: rgba(var(--ink-rgb), 0.2); /* the account pill's outline */
+  --border-hairline: var(--palette-neutral-700); /* dividers */
+  --border-solid: var(--palette-neutral-700);
+  --border-card: transparent; /* card and list outlines on the shell: none, the fill sets a card off */
+  --border-panel: transparent; /* the side navigation's edge: none, its fill sets it off */
+  --border-modal: var(--palette-neutral-700); /* a dialog's 1px edge */
+  --border-sheet-card: transparent; /* a card or field on a sheet: none, its fill sets it off */
+  --border-strong: transparent; /* the account pill's outline: none, its fill sets it off */
   --border-active: rgba(var(--ink-rgb), 0.3); /* the active end of a date range */
   --border-selected: rgba(var(--ink-rgb), 0.3); /* a selected outlined filter chip */
-  --border-field: rgba(76, 94, 160, 0.5); /* the side navigation's search field */
-  /* A text field while it is typed in: a 1px ring in the indigo accent, around every input alike. */
-  --shadow-field-focus: 0 0 0 1px var(--accent-indigo);
+  --border-field: var(--palette-neutral-700); /* the side navigation's search field */
+  /* A text field while it is typed in, around every input alike: a 1px edge in the indigo accent,
+     drawn inside the box so it keeps its size, and a 3px halo of the accent at 14% outside it. A
+     box in the error or valid state keeps that state's edge. */
+  --shadow-field-focus: inset 0 0 0 1px var(--field-state-edge, var(--accent-indigo)),
+    0 0 0 3px color-mix(in srgb, var(--accent-indigo) 14%, transparent);
   --border-empty: rgba(var(--ink-rgb), 0.12); /* an EmptyState's dashed outline */
-  --border-search: rgba(var(--ink-rgb), 0.12); /* a page's large search field */
-  --border-accent: #254a88; /* the side navigation's rule under the search field */
+  --border-menu-field: var(--border-solid); /* a field on a menu, which shares the field's fill */
+  --border-accent: var(
+    --palette-neutral-700
+  ); /* the side navigation's rule under the search field */
 
   /* ---- Gradients ---- */
-  --gradient-brand: linear-gradient(90deg, #a000ff 0%, #0099ff 100%); /* purpleCyanGradient */
-  --gradient-check: linear-gradient(90deg, #6656eb 0%, #4a6be8 100%); /* Checkbox, Paper E2.S2 */
-  --link-from: #8986fe; /* a gradient link's lighter end, which its glyph takes */
-  --link-to: #6a8dff;
-  --gradient-title: linear-gradient(52deg, #ffffff 30.5%, #f0f0f0 69.5%); /* titleTextGradient */
-  --gradient-icon: linear-gradient(to top, #ffffff 0%, #cacaca 71.2%); /* iconGradient */
-  --gradient-bg: linear-gradient(
-    to top,
-    var(--surface-dark) 0%,
-    var(--surface-dark) 35%,
-    #0d0b17 55%,
-    #1a1046 75%,
-    #2e1865 90%,
-    #3b1d84 100%
-  ); /* backgroundGradient */
-  --gradient-bg-launch: linear-gradient(
-    to bottom,
-    var(--surface-dark) 0%,
-    var(--surface-dark) 35%,
-    #0d0b17 55%,
-    #1a1046 75%,
-    #2e1865 90%,
-    #3b1d84 100%
-  );
+  --gradient-brand: linear-gradient(
+    90deg,
+    var(--palette-indigo-400) 0%,
+    var(--palette-blue-500) 100%
+  ); /* primary buttons and account tiles */
+  --gradient-check: linear-gradient(
+    90deg,
+    var(--palette-indigo-400) 0%,
+    var(--palette-blue-500) 100%
+  ); /* Checkbox, Paper E2.S2 */
+  --link-from: var(--palette-indigo-300); /* a gradient link's lighter end, which its glyph takes */
+  --link-to: var(--palette-blue-300);
+  --gradient-title: linear-gradient(
+    52deg,
+    var(--palette-white) 30.5%,
+    var(--palette-neutral-50) 69.5%
+  ); /* titleTextGradient */
 
   /* ---- Radii ---- */
   --radius-4: 4px;
@@ -187,7 +241,6 @@
   --radius-full: 9999px;
 
   /* ---- Spacing scale ---- */
-  --space-1: 1px; /* a small count capsule's vertical padding */
   --space-2: 2px;
   --space-4: 4px;
   --space-6: 6px;
@@ -199,11 +252,29 @@
   --space-16: 16px;
   --space-20: 20px;
 
-  /* ---- Row text: a 40px avatar's row ---- */
-  /* A title, a gap and a subtitle that add up to the 40px avatar beside them. */
-  --row-title-line-height: 20px;
-  --row-text-gap: 4px;
-  --row-subtitle-line-height: 16px;
+  /* ---- Row text: the title and subtitle beside an avatar, one set per avatar size ---- */
+  /* Every avatar row takes its text from the set for its avatar, so one edit here moves them all. */
+  --row-40-title-size: var(--font-size-16);
+  --row-40-title-line-height: 20px;
+  --row-40-text-gap: 4px;
+  --row-40-subtitle-size: var(--font-size-12);
+  --row-40-subtitle-line-height: 16px;
+  --row-36-title-size: var(--font-size-14);
+  --row-36-title-line-height: 18px;
+  --row-36-text-gap: 2px;
+  --row-36-subtitle-size: var(--font-size-12);
+  --row-36-subtitle-line-height: 16px;
+  --row-32-title-size: var(--font-size-14);
+  --row-32-title-line-height: 18px;
+  --row-32-text-gap: 0px;
+  --row-32-subtitle-size: var(--font-size-12);
+  --row-32-subtitle-line-height: 16px;
+
+  /* ---- Field label: the caption over an input, Paper p-Q-5 15ON-1 ---- */
+  --field-label-size: var(--font-size-12);
+  --field-label-weight: 500;
+  --field-label-line-height: 18px;
+  --field-label-gap: var(--space-4); /* from the label down to its input */
   --space-24: 24px;
   --space-32: 32px;
   --space-40: 40px;
@@ -220,6 +291,7 @@
   --font-size-12: 12px;
   --font-size-13: 13px;
   --font-size-14: 14px;
+  --font-size-15: 15px; /* a StatusMessage body */
   --font-size-16: 16px;
   --font-size-17: 17px;
   --font-size-18: 18px;
@@ -237,7 +309,6 @@
   --shell-content-width: 820px; /* a page's column inside the shell */
   --page-form-width: 480px; /* a SecondaryPage form column, as Send and New request */
   --popover-width: 340px; /* a panel under its trigger, such as the Activity filters */
-  --shell-aside-width: 244px; /* a card beside a page's lead card, such as Invite friends */
   --calendar-day-height: 30px; /* a MonthCalendar day and weekday cell */
 
   /* ---- Breakpoints, mirrored by BREAKPOINTS in tokens.ts. Custom properties cannot drive a
@@ -288,94 +359,87 @@
   color-scheme: light;
 
   /* The 400 steps color links, bullets and focus rings, so light takes darker ones. */
-  --purple-400: #8a1fd9;
-  --blue-400: #0a6cc2;
+  --purple-400: var(--palette-indigo-600);
+  --blue-400: var(--palette-indigo-600);
 
-  --ink-rgb: 27, 25, 48;
-  --canvas-rgb: 244, 243, 249;
+  --ink-rgb: 29, 30, 33;
+  --canvas-rgb: 253, 253, 253;
 
-  --surface-canvas: #f7f6fb;
-  --surface-dark: #f4f3f9;
-  --surface-tabbar: #fdfdfe;
-  --surface-sheet: #fbfbfe;
-  --surface-card: rgba(255, 255, 255, 0.8);
-  --surface-faint: rgba(255, 255, 255, 0.72);
-  --surface-strong: rgba(255, 255, 255, 0.95);
-  --surface-pink: rgba(214, 52, 90, 0.08);
-  --surface-track: #e4e2ee;
-  --surface-raised: #ffffff;
-  --surface-sheet-float: #ffffff;
-  --surface-popover: #ffffff;
-  --surface-menu: #ffffff;
-  --tile-out: #2f6aa8;
-  --tile-out-bg: rgba(47, 106, 168, 0.12);
-  --tile-in: #23804c;
-  --tile-in-bg: rgba(35, 128, 76, 0.12);
-  --tile-move: #6b46b8;
-  --tile-move-bg: rgba(107, 70, 184, 0.12);
-  --tile-wait: #805900;
-  --tile-wait-bg: rgba(128, 89, 0, 0.12);
-  --badge-progress: #5d5d6b;
-  --badge-failed: #d02f2f;
-  --badge-ring: #ffffff;
-  --badge-waiting: #f4ecd8;
-  --glass-tint: rgba(var(--ink-rgb), 0.06);
-  --glass-secondary-tint: rgba(var(--ink-rgb), 0.06);
-  --glass-header: rgba(var(--canvas-rgb), 0.65);
-  --glass-header-desktop: rgba(var(--canvas-rgb), 0.2);
-  --brand-disabled-base: #ffffff;
+  --surface-canvas: var(--palette-neutral-25);
+  --surface-dark: var(--palette-neutral-25);
+  --surface-tabbar: var(--palette-neutral-50);
+  --surface-sheet: var(--palette-neutral-25);
+  --surface-card: var(--palette-neutral-50);
+  --surface-faint: var(--palette-neutral-50);
+  --surface-strong: var(--palette-neutral-100);
+  --skeleton-opacity: 0.5;
+  --surface-hover: rgba(var(--ink-rgb), 0.02);
+  --skeleton-shine-alpha: 0.5;
+  --surface-pink: var(--palette-red-100);
+  --surface-raised: var(--palette-neutral-50);
+  --surface-sheet-float: var(--palette-white);
+  --surface-sheet-button: var(--palette-neutral-50);
+  --surface-menu: var(--surface-sheet);
+  --surface-chip: var(--palette-neutral-100);
+  --surface-icon: var(--palette-neutral-100);
+  --avatar-friend: var(--palette-indigo-100);
+  --avatar-friend-ink: var(--text-primary);
+  --avatar-other: var(--palette-neutral-100);
+  --avatar-other-ink: var(--palette-neutral-500);
+  --radio-on-dot: var(--palette-white);
+  --radio-off-border: var(--palette-neutral-300);
+  --surface-activity-row: var(--surface-card);
+  --border-activity-row: var(--surface-card);
+  --activity-tile: var(--surface-icon);
+  --surface-block-well: var(--palette-white);
+  --badge-progress: var(--palette-indigo-100);
+  --badge-progress-ink: var(--palette-indigo-600);
+  --badge-failed: var(--palette-red-100);
+  --badge-failed-ink: var(--palette-red-600);
+  --badge-waiting: var(--surface-warning);
+  --tile-wait: var(--palette-gold-700);
+  --glass-secondary-tint: var(--surface-strong);
+  --glass-header: color-mix(in srgb, var(--palette-white) 92%, transparent);
+  --border-header: rgba(var(--ink-rgb), 0.06);
+  --brand-disabled-base: var(--palette-white);
   --brand-disabled-text: rgba(var(--ink-rgb), 0.45);
 
-  --shadow-raised: 0 8px 24px -8px rgba(60, 40, 120, 0.12);
-  --shadow-disc: 0 0 9.5px 2.6px rgba(60, 40, 120, 0.06);
-  --shadow-menu: 0 8px 24px -4px rgba(60, 40, 120, 0.18);
+  --shadow-menu: 0 8px 24px rgba(var(--ink-rgb), 0.1);
 
-  --text-primary: #1b1930;
-  --text-secondary: #5d5b74;
-  --text-tab-inactive: #5d5b74;
-  --text-muted: #625f7a;
+  --text-primary: var(--palette-neutral-900);
+  --text-secondary: var(--palette-neutral-500);
+  --text-tab-inactive: var(--palette-neutral-500);
+  --text-muted: var(--palette-neutral-500);
 
-  --accent-gold-rgb: 143, 100, 0;
+  --accent-gold-rgb: 138, 93, 6;
   --privacy-weak-rgb: var(--accent-gold-rgb);
-  --surface-bubble-out: rgba(46, 109, 254, 0.08);
-  --surface-bubble-in: rgba(6, 112, 66, 0.08);
-  --accent-green-rgb: 6, 112, 66;
-  --accent-pink-rgb: 184, 36, 74;
-  --accent-warning: #805900;
-  --accent-violet: #6b46d6;
-  --accent-amber: #a85f00;
-  --accent-bluegrey: #3c6a8a;
-  --accent-yellow: #8a6a00;
-  --accent-orange: #a3560f;
-  --accent-indigo-soft: #e1e3fc;
-  --accent-indigo-text: #3a44c4;
+  --accent-green-rgb: 28, 122, 71;
+  --accent-pink-rgb: 169, 50, 50;
+  --accent-pink: var(--palette-red-600);
+  --accent-warning: var(--palette-gold-700);
+  --accent-violet: var(--palette-indigo-600);
+  --surface-warning: var(--palette-gold-50);
+  --surface-info: var(--palette-indigo-50);
+  --accent-info: var(--palette-indigo-600);
+  --accent-indigo-soft: var(--palette-indigo-100);
+  --accent-indigo-text: var(--palette-indigo-600);
 
-  --border-solid: #e1dfea;
-  --border-field: rgba(76, 94, 160, 0.35);
-  --border-accent: #c9c3e6;
+  --border-hairline: var(--palette-neutral-100);
+  --border-solid: var(--palette-neutral-100);
+  --border-modal: var(--palette-neutral-100);
+  --border-field: var(--palette-neutral-100);
+  --border-menu-field: transparent;
+  --border-accent: var(--palette-neutral-100);
 
-  --text-label: #5f6b85;
+  --text-label: var(--palette-neutral-500);
 
-  --gradient-title: linear-gradient(52deg, #1b1930 30.5%, #2d2a48 69.5%);
-  --link-from: #6656eb;
-  --link-to: #3d5fe0;
-  --gradient-icon: linear-gradient(to top, #1b1930 0%, #4a4766 71.2%);
-  --gradient-bg: linear-gradient(
-    to top,
-    #f4f3f9 0%,
-    #f4f3f9 35%,
-    #eee8fb 60%,
-    #e5dbfa 85%,
-    #dccdf8 100%
+  --gradient-title: linear-gradient(
+    52deg,
+    var(--palette-neutral-900) 30.5%,
+    var(--palette-neutral-800) 69.5%
   );
-  --gradient-bg-launch: linear-gradient(
-    to bottom,
-    #f4f3f9 0%,
-    #f4f3f9 35%,
-    #eee8fb 60%,
-    #e5dbfa 85%,
-    #dccdf8 100%
-  );
+  --link-from: var(--palette-indigo-500);
+  --link-to: var(--palette-indigo-500);
 }
 
 /* Fills that keep their color in every theme (brand gradients, tooltips, toasts) keep the dark
@@ -388,7 +452,6 @@
     .zkm-gradient-button,
     .zkm-amount-chip--selected,
     .zkm-coming-soon,
-    .zkm-activity-row__glyph,
     .zkm-search-row__dot,
     .zkm-fact-hint__tip,
     .zkm-toast
@@ -396,7 +459,8 @@
   --ink-rgb: var(--on-brand-ink-rgb);
   --ink: rgb(var(--ink-rgb));
   --surface-hover: rgba(var(--ink-rgb), 0.04);
-  --surface-sheet-float: #27272b;
+  --border-hairline: rgba(var(--ink-rgb), 0.1);
+  --surface-sheet-float: var(--palette-neutral-700);
   --text-primary: var(--on-brand-text-primary);
   --text-secondary: var(--on-brand-text-secondary);
   color: var(--text-primary);
@@ -514,6 +578,12 @@
    Primitives
    ============================================================ */
 
+/* A link takes its surroundings' color, never the browser's blue; TextLink and the classes that
+   style a link set its own. */
+:where(a) {
+  color: inherit;
+}
+
 .zkm-btn-reset {
   border: none;
   background: none;
@@ -558,10 +628,14 @@
     background-image: linear-gradient(var(--surface-hover), var(--surface-hover)),
       var(--zkm-hover-base, none);
   }
-  /* Where the pointer target is a button inside a card, the card takes the fill: a feed row's
-     whole card, a quick action's tile rather than tile and caption together. */
-  .zkm-feed-row:has(> button.zkm-feed-row__main:hover),
-  .zkm-feed-row:has(> .zkm-feed-row__line > button.zkm-feed-row__main:hover),
+  /* Where the pointer target is a button inside a card, the card takes the fill: a status row
+     outside a RowGroup, a quick action's tile rather than tile and caption together. */
+  .zkm-feed-row:not(.zkm-row-group > *):has(> button.zkm-feed-row__main:hover),
+  .zkm-feed-row:not(.zkm-row-group > *):has(
+      > .zkm-feed-row__line > button.zkm-feed-row__main:hover
+    ) {
+    background-image: linear-gradient(var(--surface-hover), var(--surface-hover));
+  }
   .zkm-quick-action:not(:disabled, .zkm-quick-action--disabled):hover .zkm-quick-action__tile {
     background-image: linear-gradient(var(--surface-hover), var(--surface-hover));
   }
@@ -605,7 +679,7 @@
   }
 }
 
-/* Liquid-glass chrome: translucent fill + backdrop blur + soft ambient shadow. */
+/* Liquid-glass chrome: translucent fill + backdrop blur. */
 .zkm-glass-circle {
   display: inline-flex;
   align-items: center;
@@ -613,18 +687,17 @@
   border-radius: 9999px;
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
-  box-shadow: 0 0 8px rgba(0, 0, 0, 0.1);
   flex: none;
 }
 .zkm-glass-circle--faint {
   background: rgba(var(--ink-rgb), 0.03);
-  box-shadow: 0 0 5.5px rgba(0, 0, 0, 0.1);
 }
 .zkm-glass-circle--bright {
   background: rgba(var(--ink-rgb), 0.2);
 }
 .zkm-glass-circle--square {
   border-radius: var(--radius-8);
+  background: var(--activity-tile);
 }
 button.zkm-glass-circle:disabled {
   cursor: default;
@@ -675,6 +748,33 @@ button.zkm-glass-circle:disabled {
   font-weight: 600;
   user-select: none;
 }
+.zkm-avatar--friend {
+  background-color: var(--avatar-friend);
+  color: var(--avatar-friend-ink);
+}
+.zkm-avatar--other {
+  background-color: var(--avatar-other);
+  color: var(--avatar-other-ink);
+}
+
+/* The radio beside an option, in any size its component sets: off, a ring around the page color;
+   on (`zkm-radio--on`, or inside an `aria-checked="true"` option), the brand gradient with a dot. */
+.zkm-radio {
+  box-sizing: border-box;
+  border: 2px solid var(--radio-off-border);
+  border-radius: var(--radius-full);
+  background: var(--radio-off-fill);
+}
+.zkm-radio.zkm-radio--on,
+[aria-checked="true"] .zkm-radio {
+  border: none;
+  background: radial-gradient(
+      circle closest-side,
+      var(--radio-on-dot) 40%,
+      transparent calc(40% + 0.5px)
+    ),
+    var(--radio-on-fill);
+}
 .zkm-story-avatar {
   position: relative;
   flex: none;
@@ -698,8 +798,8 @@ button.zkm-glass-circle:disabled {
   align-items: center;
   justify-content: center;
   width: 100%;
-  height: 56px;
-  /* A CTA inside a height-capped flex column (the modal sheets) must keep its 56px: with
+  height: 48px;
+  /* A CTA inside a height-capped flex column (the modal sheets) must keep its 48px: with
      overflow hidden its flex min-height is 0, so without this it collapses when the sheet scrolls. */
   flex-shrink: 0;
   border-radius: 9999px;
@@ -711,6 +811,10 @@ button.zkm-glass-circle:disabled {
    a row's gradient action, PillButton's brand tone, PaymentBubble's primary, InviteCard's Share, the
    brand top-bar icon, and the wallet's own few. The fill is the whole button: no border, no ring. The
    class is doubled so it outranks a button's own base fill, whichever stylesheet that sits in. */
+/* An `href` button is a link: no underline. */
+a.zkm-primary-btn {
+  text-decoration: none;
+}
 .zkm-gradient-button.zkm-gradient-button {
   --zkm-hover-base: var(--gradient-brand);
   border: none;
@@ -726,27 +830,28 @@ button.zkm-glass-circle:disabled {
 }
 .zkm-gradient-button.zkm-gradient-button.zkm-primary-btn--disabled {
   /* opaque dimmed gradient: brand gradient at 30% composited over the theme's base */
-  background: linear-gradient(90deg, rgba(160, 0, 255, 0.3) 0%, rgba(0, 153, 255, 0.3) 100%),
+  background: linear-gradient(90deg, rgba(102, 86, 235, 0.3) 0%, rgba(74, 107, 232, 0.3) 100%),
     var(--brand-disabled-base);
   color: var(--brand-disabled-text);
 }
+/* Paper p-Q-5 a2L6E: a flat dark red capsule with a pink label, no edge. */
 .zkm-primary-btn--danger {
-  background: color-mix(in srgb, var(--accent-pink) 5%, transparent);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
+  background: var(--surface-pink);
+  box-shadow: none;
   color: var(--accent-pink);
+}
+/* Two buttons side by side and equally wide, the safe choice first, as a confirm sheet's Keep and
+   Cancel request. */
+.zkm-btn-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-12);
 }
 /* After the base disabled rule, so the label keeps its color and only the opacity dims it. */
 .zkm-primary-btn--plain {
   background: rgba(var(--ink-rgb), 0.1);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
   color: var(--ink);
-}
-/* Evens out the glass's top-lit rim. */
-.zkm-primary-btn--secondary {
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
-}
-.zkm-primary-btn--secondary .zkm-primary-btn__label {
-  gap: var(--space-8);
 }
 .zkm-primary-btn--danger.zkm-primary-btn--disabled,
 .zkm-primary-btn--plain.zkm-primary-btn--disabled {
@@ -755,10 +860,11 @@ button.zkm-glass-circle:disabled {
 .zkm-primary-btn__label {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-8);
   font-family: var(--font-display);
-  font-size: 18px;
-  font-weight: 600;
+  font-size: var(--font-size-16);
+  font-weight: 500;
+  line-height: 24px;
 }
 
 .zkm-spinner {
@@ -911,9 +1017,8 @@ button.zkm-glass-circle:disabled {
   width: 100%;
   height: 70.5px;
   border-radius: 15.69px;
-  background: var(--surface-faint);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.06), 0 0 22px rgba(0, 0, 0, 0.05),
-    var(--shadow-raised);
+  background: var(--surface-strong);
+  box-shadow: inset 0 0 0 1px var(--border-hairline), var(--shadow-raised);
 }
 .zkm-quick-action__caption {
   font-family: var(--font-body);
@@ -924,8 +1029,13 @@ button.zkm-glass-circle:disabled {
 .zkm-quick-action--disabled {
   cursor: default;
 }
+/* A disabled tile has no fill, an outline, and its icon and caption in the disabled ink. */
+.zkm-quick-action--disabled .zkm-quick-action__tile {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
 .zkm-quick-action--disabled .zkm-quick-action__caption {
-  color: #565656;
+  color: var(--brand-disabled-text);
 }
 
 .zkm-amount-chips {
@@ -947,7 +1057,6 @@ button.zkm-glass-circle:disabled {
   background: var(--surface-card);
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
-  box-shadow: 0 0 4px rgba(0, 0, 0, 0.1);
 }
 .zkm-amount-chip--flat {
   background: rgba(var(--ink-rgb), 0.06);
@@ -992,7 +1101,6 @@ button.zkm-glass-circle:disabled {
   /* Whole pixels of its own, so the clock rounds alike with the label wherever the badge rests,
      and a row's line height does not stretch the badge (ZKM-2220). */
   line-height: 16px;
-  box-shadow: 0 0 5px rgba(0, 0, 0, 0.1);
 }
 
 .zkm-coming-soon {
@@ -1094,9 +1202,6 @@ button.zkm-glass-circle:disabled {
 .zkm-holding-select--plain::before {
   content: none;
 }
-.zkm-holding-select .zkm-holding-row__text {
-  gap: 1px;
-}
 .zkm-holding-select .zkm-holding-row__name {
   gap: var(--space-4);
 }
@@ -1125,7 +1230,7 @@ button.zkm-glass-circle:disabled {
 .zkm-holding-row__text {
   display: grid;
   flex: 1;
-  gap: 2px;
+  gap: var(--row-40-text-gap);
   min-width: 0;
 }
 .zkm-holding-row__name {
@@ -1144,14 +1249,14 @@ button.zkm-glass-circle:disabled {
 }
 .zkm-holding-row__title {
   color: var(--text-primary);
-  font-size: 14px;
+  font-size: var(--row-40-title-size);
   font-weight: 600;
-  line-height: 20px;
+  line-height: var(--row-40-title-line-height);
 }
 .zkm-holding-row__subtitle {
   color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 16px;
+  font-size: var(--row-40-subtitle-size);
+  line-height: var(--row-40-subtitle-line-height);
 }
 .zkm-holding-row__end {
   display: grid;
@@ -1166,6 +1271,13 @@ button.zkm-glass-circle:disabled {
   font-weight: 600;
   line-height: 20px;
 }
+.zkm-holding-row__value.zkm-glyph-shimmer {
+  color: transparent;
+}
+.zkm-holding-row__placeholder {
+  display: block;
+  width: 72px;
+}
 
 /* ============================================================
    Rows
@@ -1176,14 +1288,81 @@ button.zkm-glass-circle:disabled {
   min-width: 8px;
 }
 
+/* A grey block gives the text boxes and pills inside it a darker well, the boxes with an edge, as
+   Paper p-Q-5 1707-1 draws Split a bill's amounts, so they read against the block's own fill. */
+.zkm-card,
+.zkm-row-group {
+  --block-well: var(--surface-block-well);
+  --block-well-edge: var(--border-hairline);
+}
+/* An input shows an edge only on a block of its own fill. A menu shares a field's fill in the dark
+   theme, so a field on it, as the payment method menu's search, keeps an edge. */
+.zkm-menu-surface {
+  --block-well-edge: var(--border-menu-field);
+}
+
+/* ---- RowGroup: status rows in one card, Paper p-D-0 224A-4; full-width hairlines, Paper
+   01M90XKNP5ZJ91DYCJ72SGT4T8 bHN4 ---- */
+.zkm-row-group {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-16);
+  background: var(--surface-card);
+}
+.zkm-row-group > .zkm-feed-row,
+.zkm-row-group > .zkm-activity-row,
+.zkm-row-group > .zkm-row-group__row {
+  padding: var(--space-12) var(--space-16);
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.zkm-row-group.zkm-row-group > * + * {
+  border-top: 1px solid var(--border-hairline);
+}
+/* A row's pointer fill spans the card and takes the card's corners on the first and last row. */
+.zkm-row-group > * {
+  position: relative;
+  isolation: isolate;
+}
+.zkm-row-group > *::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.zkm-row-group > :first-child::before {
+  border-top-left-radius: var(--radius-16);
+  border-top-right-radius: var(--radius-16);
+}
+.zkm-row-group > :last-child::before {
+  border-bottom-left-radius: var(--radius-16);
+  border-bottom-right-radius: var(--radius-16);
+}
+@media (hover: hover) {
+  .zkm-row-group > .zkm-hover.zkm-hover:hover {
+    background-image: none;
+  }
+  .zkm-row-group
+    > :is(
+      .zkm-hover:hover:where(:not(:disabled, [aria-disabled="true"])),
+      :has(> button.zkm-feed-row__main:hover),
+      :has(> .zkm-feed-row__line > button.zkm-feed-row__main:hover)
+    )::before {
+    background: var(--surface-hover);
+  }
+}
+
 .zkm-activity-row {
   display: flex;
   flex-direction: column;
   gap: 12px;
   padding: 12px;
   border-radius: var(--radius-12);
-  background: var(--surface-card);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
+  background: var(--surface-activity-row);
+  box-shadow: inset 0 0 0 1px var(--border-activity-row);
 }
 .zkm-activity-row__top {
   display: flex;
@@ -1193,13 +1372,14 @@ button.zkm-glass-circle:disabled {
 .zkm-activity-row__glyph {
   width: 40px;
   height: 40px;
-  background: var(--gradient-brand);
+  background: var(--activity-tile);
+  color: var(--text-primary);
   flex: none;
 }
 .zkm-activity-row__who {
   display: flex;
   flex-direction: column;
-  gap: var(--row-text-gap);
+  gap: var(--row-40-text-gap);
   min-width: 0;
   flex: 1 1 0;
 }
@@ -1207,13 +1387,13 @@ button.zkm-glass-circle:disabled {
   display: flex;
   align-items: center;
   gap: 8px;
-  line-height: var(--row-title-line-height);
+  line-height: var(--row-40-title-line-height);
   min-width: 0;
   overflow: hidden;
 }
 .zkm-activity-row__name {
   font-family: var(--font-display);
-  font-size: 16px;
+  font-size: var(--row-40-title-size);
   font-weight: 500;
   color: var(--text-primary);
   overflow: hidden;
@@ -1235,8 +1415,8 @@ button.zkm-glass-circle:disabled {
 }
 .zkm-activity-row__time {
   font-family: var(--font-body);
-  font-size: 12px;
-  line-height: var(--row-subtitle-line-height);
+  font-size: var(--row-40-subtitle-size);
+  line-height: var(--row-40-subtitle-line-height);
   color: var(--text-secondary);
 }
 .zkm-activity-row__right {
@@ -1280,15 +1460,7 @@ button.zkm-glass-circle:disabled {
   font-weight: 600;
 }
 .zkm-activity-action--neutral {
-  background: rgba(var(--ink-rgb), 0.1);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
-}
-.zkm-activity-action--sm {
-  flex: none;
-  height: auto;
-  padding: var(--space-6) var(--space-14);
-  font-weight: 500;
-  line-height: 1.2;
+  background: var(--surface-strong);
 }
 .zkm-activity-action:disabled:not([aria-busy]) {
   opacity: 0.5;
@@ -1359,9 +1531,9 @@ button.zkm-glass-circle:disabled {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--row-text-gap);
+  gap: var(--row-40-text-gap);
   min-width: 0;
-  line-height: var(--row-title-line-height);
+  line-height: var(--row-40-title-line-height);
 }
 /* A tag has no break points, so it ends in an ellipsis before the trailing view. */
 .zkm-contact-row__tag {
@@ -1372,8 +1544,8 @@ button.zkm-glass-circle:disabled {
 }
 .zkm-contact-row__subtitle {
   font-family: var(--font-body);
-  font-size: 12px;
-  line-height: var(--row-subtitle-line-height);
+  font-size: var(--row-40-subtitle-size);
+  line-height: var(--row-40-subtitle-line-height);
   color: var(--text-secondary);
 }
 .zkm-contact-row__leading {
@@ -1385,7 +1557,7 @@ button.zkm-glass-circle:disabled {
   height: 40px;
 }
 .zkm-contact-row__status {
-  font-size: 16px;
+  font-size: var(--row-40-title-size);
   font-weight: 500;
   color: var(--text-primary);
 }
@@ -1403,7 +1575,7 @@ button.zkm-glass-circle:disabled {
 .zkm-contact-row__sizer {
   display: flex;
   flex-direction: column;
-  gap: var(--row-text-gap);
+  gap: var(--row-40-text-gap);
   visibility: hidden;
 }
 
@@ -1415,7 +1587,7 @@ button.zkm-glass-circle:disabled {
   padding: 14px;
   border-radius: var(--radius-16);
   background: rgba(0, 0, 0, 0.45);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.12);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
 }
 .zkm-search-row__avatar {
   display: flex;
@@ -1431,24 +1603,26 @@ button.zkm-glass-circle:disabled {
   width: 12px;
   height: 12px;
   border-radius: 9999px;
-  background: rgba(160, 0, 255, 0.6);
+  background: color-mix(in srgb, var(--accent-indigo) 60%, transparent);
 }
 .zkm-search-row__text {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
+  gap: var(--row-40-text-gap);
   min-width: 0;
 }
 .zkm-search-row__title {
   font-family: var(--font-body);
-  font-size: 15px;
+  font-size: var(--row-40-title-size);
   font-weight: 600;
+  line-height: var(--row-40-title-line-height);
   color: var(--ink);
 }
 .zkm-search-row__subtitle {
   font-family: var(--font-body);
-  font-size: 13px;
+  font-size: var(--row-40-subtitle-size);
+  line-height: var(--row-40-subtitle-line-height);
   color: rgba(var(--ink-rgb), 0.6);
 }
 
@@ -1463,14 +1637,17 @@ button.zkm-glass-circle:disabled {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--row-text-gap);
+  gap: var(--row-40-text-gap);
   min-width: 0;
-  line-height: var(--row-title-line-height);
+  line-height: var(--row-40-title-line-height);
+}
+.zkm-list-row__title {
+  font-size: var(--row-40-title-size);
 }
 .zkm-list-row__subtitle {
   font-family: var(--font-body);
-  font-size: 12px;
-  line-height: var(--row-subtitle-line-height);
+  font-size: var(--row-40-subtitle-size);
+  line-height: var(--row-40-subtitle-line-height);
   color: var(--text-secondary);
 }
 .zkm-list-row__floating-trailing {
@@ -1682,7 +1859,7 @@ button.zkm-glass-circle:disabled {
   height: auto;
   padding: var(--space-10) var(--space-8);
   border-radius: 0;
-  border-top: 1px solid rgba(var(--ink-rgb), 0.06);
+  border-top: 1px solid var(--border-hairline);
   background: var(--surface-tabbar);
 }
 .zkm-tab-bar--docked .zkm-tab-bar__tab {
@@ -1697,8 +1874,8 @@ button.zkm-glass-circle:disabled {
   color: var(--ink);
 }
 .zkm-tab-bar--docked .zkm-tab-bar__icon {
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
 }
 .zkm-tab-bar--docked .zkm-tab-bar__label {
   line-height: 16px;
@@ -1788,7 +1965,7 @@ button.zkm-glass-circle:disabled {
   display: flex;
   flex-direction: column;
   border-radius: var(--radius-12);
-  background: linear-gradient(100deg, #7529ff 0%, #2e6dfe 100%);
+  background: var(--gradient-brand);
   overflow: hidden;
 }
 .zkm-promo__body {
@@ -1845,7 +2022,7 @@ button.zkm-glass-circle:disabled {
   height: 68px;
   border-radius: var(--radius-12);
   background: var(--surface-card);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.06);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
   color: var(--ink);
 }
 .zkm-method-tile--disabled {
@@ -1876,12 +2053,13 @@ button.zkm-glass-circle:disabled {
 .zkm-field {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--field-label-gap);
 }
 .zkm-field__label {
   font-family: var(--font-body);
-  font-size: 13px;
-  font-weight: 500;
+  font-size: var(--field-label-size);
+  font-weight: var(--field-label-weight);
+  line-height: var(--field-label-line-height);
   color: var(--text-primary);
 }
 /* A form a page holds, as New request: its labels step back behind what is typed. */
@@ -1895,30 +2073,31 @@ button.zkm-glass-circle:disabled {
   height: 48px;
   padding: 0 16px;
   border-radius: var(--radius-12);
-  background: var(--surface-faint);
-  --field-edge: var(--border-hairline);
+  background: var(--block-well, var(--surface-faint));
+  --field-edge: var(--block-well-edge, transparent);
 }
 .zkm-field--error .zkm-field__box {
-  --field-edge: var(--accent-pink);
+  --field-state-edge: var(--accent-pink);
 }
 .zkm-field--valid .zkm-field__box {
-  --field-edge: var(--accent-green);
+  --field-state-edge: var(--accent-green);
 }
 /* The one input edge: TextField's box, SearchField and every other text box (which carries
    zkm-field-focus) draw their resting edge as an inset shadow in --field-edge, never a border, and
-   focus only adds the ring, so a focused box keeps its size. The ring is the keyboard focus
-   indicator too, so the input inside draws no outline. */
+   focus swaps it for the indigo edge and adds the halo, so a focused box keeps its size. An error
+   or valid box sets --field-state-edge, which wins at rest and in focus. The focus is the keyboard
+   focus indicator too, so the input inside draws no outline. */
 .zkm-field__box,
 .zkm-search-field,
 .zkm-field-focus {
-  box-shadow: inset 0 0 0 1px var(--field-edge, transparent);
+  box-shadow: inset 0 0 0 1px var(--field-state-edge, var(--field-edge, transparent));
   transition: box-shadow 0.15s ease;
 }
-.zkm-field__box:focus-within,
-.zkm-search-field:focus-within,
-.zkm-field-focus:focus-within {
+.zkm-field__box:focus-within:not(:has(button:focus)),
+.zkm-search-field:focus-within:not(:has(button:focus)),
+.zkm-field-focus:focus-within:not(:has(button:focus)) {
   outline: none;
-  box-shadow: inset 0 0 0 1px var(--field-edge, transparent), var(--shadow-field-focus);
+  box-shadow: var(--shadow-field-focus);
 }
 .zkm-field__suffix {
   flex: none;
@@ -2018,10 +2197,10 @@ button.zkm-glass-circle:disabled {
 }
 .zkm-step-row__text {
   font-family: var(--font-body);
-  font-size: 13px;
-  line-height: 1.45;
+  font-size: var(--row-32-title-size);
+  line-height: var(--row-32-title-line-height);
   color: var(--text-primary);
-  padding-top: 6px;
+  padding-top: calc((32px - var(--row-32-title-line-height)) / 2);
 }
 
 /* ============================================================
