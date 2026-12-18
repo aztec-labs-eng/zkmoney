@@ -227,8 +227,9 @@ export function SearchDock<K extends string>({
           rest,
         ]}
       >
-        {/* From iOS 26 the stack takes every touch on its area: it spans only its pieces, and a tap
-            between them closes what is open. */}
+        {/* From iOS 26 the stack takes every touch on its area. So it spans only its pieces, with room
+            for the menu while the menu shows, since glass outside it takes no touch, and a tap between
+            the pieces closes what is open. */}
         <Stack
           pointerEvents="box-none"
           style={[
