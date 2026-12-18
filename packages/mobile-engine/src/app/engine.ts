@@ -80,6 +80,7 @@ import type {
   WithdrawQuoteAsk,
   WithdrawNetwork,
   WithdrawQuote,
+  WithdrawSpeedOffer,
 } from "../protocol"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
@@ -134,6 +135,8 @@ export interface OpenedAccount extends Payments {
   deposits: AccountDeposits
   /** The account's Savings, as the web's Savings view reads it. */
   savings: ReadonlyStore<EngineSavings>
+  /** The fast exit offer for withdrawals, polled while subscribed. */
+  fasterOffer: ReadonlyStore<WithdrawSpeedOffer>
   /** Reads a scanned or pasted text against the account and its contacts. */
   readScan(text: string): Promise<PageScanReading>
   /** What a paylink's claim reads of the account: its Session, which the claim pays to. */
@@ -296,7 +299,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 51
+const PROTOCOL: ProtocolVersion = 52
 
 /** The error report's title for pages the phone ended while the account opened (`reportPageLoss`). */
 export const PAGE_LOSS_TITLE = "Wallet page ended while the account opened"
@@ -789,6 +792,7 @@ export function createEngine(deps: EngineDeps): Engine {
             chats: held.activity.chats,
             deposits: held.deposits.list,
             savings: held.savings,
+            fasterOffer: held.fasterOffer,
             requestLink: held.requestLink,
             keyAdd: derived(
               [keyAddOf(held).screen, phoneKeyMayOf(held), keyAddOf(held).adding],
