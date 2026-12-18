@@ -4,6 +4,7 @@ import {
   queries,
   splitShareRequestId,
   type FoundSplit,
+  type QueryState,
 } from "@obsidion/front-core/headless"
 import { encodeLinkFragment, LinkKind } from "@obsidion/sdk"
 import type { SentRows } from "@obsidion/wallet-features/splits/sharePay"
@@ -216,6 +217,35 @@ describe("openLinkSplits", () => {
     await vi.waitFor(() => expect(splits.view.get()).toMatchObject({ tag: "alice" }))
     expect(arrival).toHaveBeenCalled()
     splits.close()
+  })
+
+  it("follows the arrival read once, and stops it when the link closes", () => {
+    const state = (value?: null): QueryState<FoundSplit | null> =>
+      value === null
+        ? { status: "ready", value, refreshing: false }
+        : { status: "pending", refreshing: true }
+    const arriving = memoryStore(state())
+    let following = 0
+    const page = {
+      splitOf: () => ({ ...memoryStore(state(null)).readonly, refresh: () => {} }),
+      splitArrivalOf: () => ({
+        get: arriving.get,
+        subscribe(listener: () => void) {
+          following++
+          const off = arriving.subscribe(listener)
+          // Following a query starts its read, which changes its state at once.
+          arriving.set(state())
+          return () => {
+            following--
+            off()
+          }
+        },
+      }),
+    } as unknown as SplitPage
+    const { splits } = open(page)
+    expect(following).toBe(1)
+    splits.close()
+    expect(following).toBe(0)
   })
 
   it("reads a failed split again when the app asks", async () => {
