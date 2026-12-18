@@ -1,6 +1,18 @@
 :global(.zkm-btn-reset).alt {
+  position: relative;
   display: block;
   margin: 12px auto 0;
+}
+/* The label keeps the pill's width while the spinner shows over it. */
+.held {
+  visibility: hidden;
+}
+.spinner {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 /* The sign-in screen's remembered accounts: five rows tall, the rest scroll inside the box. */
 .list {
@@ -16,7 +28,7 @@
 }
 /* The separator is drawn inside the row, so five rows are exactly five row heights. */
 .list li + li .row {
-  box-shadow: inset 0 1px 0 rgba(var(--ink-rgb), 0.08);
+  box-shadow: inset 0 1px 0 var(--border-hairline);
 }
 :global(.zkm-btn-reset).row {
   display: flex;
@@ -62,8 +74,8 @@
 .list :global(.zkm-btn-reset).selected,
 .list :global(.zkm-btn-reset).selected:not(:disabled):hover {
   border-radius: 12px;
-  background: rgba(160, 0, 255, 0.1);
-  box-shadow: inset 0 0 0 1.5px rgba(173, 51, 255, 0.75);
+  background: color-mix(in srgb, var(--accent-indigo) 10%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--option-selected-border);
 }
 .check {
   display: grid;
@@ -76,9 +88,4 @@
 }
 .keyStatus {
   text-align: center;
-}
-/* The tag lookup's spinner, inside the field after the domain. */
-.resolving {
-  display: inline-flex;
-  margin-left: 8px;
 }

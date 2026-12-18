@@ -279,6 +279,7 @@ function routeOf(sent: Burn[]) {
 afterEach(() => {
   closeTestSession()
   localStorage.clear()
+  vi.restoreAllMocks()
 })
 
 describe("investWithdrawQuotes", () => {
@@ -452,5 +453,19 @@ describe("openInvestWithdrawFlow", () => {
     expect(failed).not.toHaveBeenCalled()
     expect(flow.state.get()).toEqual({ phase: "review", requoted: true })
     await expectNothingSent()
+  })
+
+  it("reports the confirm, then the mined burn with its duration, under the asset's id", async () => {
+    const fireEvent = vi.spyOn(testCore().analytics, "fireEvent")
+    const { flow, quote } = sheet()
+    const fresh = await quote()
+    flow.review()
+
+    expect(await flow.confirm(REQUEST, fresh)).toBe(true)
+
+    expect(fireEvent.mock.calls.filter(([event]) => event.startsWith("withdraw_"))).toEqual([
+      ["withdraw_confirmed", { asset: "eth" }],
+      ["withdraw_submitted", { asset: "eth", duration_ms: expect.any(Number) }],
+    ])
   })
 })

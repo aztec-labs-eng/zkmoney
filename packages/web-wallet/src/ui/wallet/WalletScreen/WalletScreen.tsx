@@ -2,28 +2,19 @@ import { useNavigate } from "react-router-dom"
 import {
   ActivityFeedSkeleton,
   CountBadge,
-  EmptyState,
   EntryTiles,
   LiquidGlassPill,
   MenuList,
   MenuListRow,
   PageHeader,
-  PrimaryGradientButton,
-  ProgressSpinner,
   Section,
   SectionHeader,
-  Spinner,
+  RowGroup,
 } from "@obsidion/web-ds"
 import { selectHome, selectRequests } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
-import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
-import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
-import { useOpenDeposit } from "../../registration/useOpenDeposit"
-import { useScreenFlow } from "../../parts/useScreenFlow"
 import { MovedAccountLine } from "../../identity/MovedAccountLine/MovedAccountLine"
 import { InviteRow } from "../../invite/InviteRow/InviteRow"
-import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
 import { OldVersionLeftoversNotice } from "../../migration/OldVersionLeftoversNotice"
 import { oldVersionLeftovers } from "@obsidion/wallet-features/flows/migration/oldVersionLeftovers"
 import { UpgradeBanner } from "../../migration/UpgradeIntro"
@@ -41,7 +32,6 @@ import {
   ActivityDetailHost,
   useActivityHost,
 } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
-import { DepositArt } from "../../parts/DepositArt"
 import { customEndpointsLabel } from "../../parts/EndpointsModal"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../parts/format"
 import { ACTIVITY_PATH, PAYLINKS_PATH } from "../../shell/navPaths"
@@ -51,7 +41,6 @@ import {
   isOutstandingLink,
   isUnsettled,
 } from "@obsidion/wallet-features/flows/paylink/unclaimedLink"
-import { fmt } from "../../../lib/fmt"
 import { BalanceHero } from "../../portfolio/BalanceHero/BalanceHero"
 import copy from "./WalletScreen.copy"
 import styles from "./WalletScreen.module.css"
@@ -71,24 +60,14 @@ export function WalletScreen() {
 function Wallet() {
   const navigate = useNavigate()
   const session = useSession()
-  const guard = useScreenFlow(
-    {
-      state: useActionState(session, session.page.demo.active()),
-      page: session.page,
-      openMigrationDialog,
-    },
-    openActionGuard,
-  ).press
   const { database, device, identity, page } = session
   const hidden = useStore(device, (s) => s.hideBalances)
-  const balance = useStore(session.balances.view)
   const networkId = useStore(page.networkId)
   const lock = useUpgradeLock(
     session,
     useStore(identity, (s) => s.value?.address),
     session.page.demo.active(),
   )
-  const oldHoldings = useOldVersionHoldings(session, session.page.demo.active())
   const claimPending = useNameClaimPending(session)
   const { feed, movePrice } = useActivityHost()
   const { hydrated, requestsUnavailable } = feed
@@ -106,18 +85,12 @@ function Wallet() {
   })
   const customEndpoints = customEndpointsLabel(page.config.endpoints)
 
-  const { shown, known, updating } = totals.main
-  const figure = hidden ? HIDDEN_BALANCE : shown === undefined ? "--" : usdAtomicFloor(shown)
-  const syncing = known && balance.syncing
-  const frozen = lock.state === "held"
-  const empty =
-    hydrated &&
-    transactions.length === 0 &&
-    !frozen &&
-    !oldHoldings.pending &&
-    oldHoldings.total === 0n
-  const toDeposit = useOpenDeposit()
-  const openDeposit = () => guard("deposit", () => toDeposit())
+  const main = totals.main
+  const figure = hidden
+    ? HIDDEN_BALANCE
+    : main.value === undefined
+    ? ""
+    : usdAtomicFloor(main.value)
 
   if (claimPending)
     return (
@@ -141,54 +114,28 @@ function Wallet() {
             onToggle: () => void savePrefs(database, { hideBalances: String(!hidden) }),
           }}
           trailing={
-            (syncing || customEndpoints) && (
+            customEndpoints && (
               <span className={styles.status}>
-                {syncing && (
+                <button
+                  type="button"
+                  className="zkm-btn-reset"
+                  onClick={() => navigate("/settings")}
+                >
                   <LiquidGlassPill
-                    label={
-                      balance.progress === null
-                        ? copy.syncing
-                        : fmt(copy.syncingProgress, {
-                            percent: Math.round(balance.progress * 100),
-                          })
-                    }
-                    customIcon={
-                      balance.progress === null ? (
-                        <Spinner size={12} color="currentColor" />
-                      ) : (
-                        <ProgressSpinner
-                          progress={balance.progress}
-                          size={12}
-                          color="currentColor"
-                        />
-                      )
-                    }
+                    label={customEndpoints}
+                    icon="settings"
                     iconLeading
                     labelFontSize={12}
                   />
-                )}
-                {customEndpoints && (
-                  <button
-                    type="button"
-                    className="zkm-btn-reset"
-                    onClick={() => navigate("/settings")}
-                  >
-                    <LiquidGlassPill
-                      label={customEndpoints}
-                      icon="settings"
-                      iconLeading
-                      labelFontSize={12}
-                    />
-                  </button>
-                )}
+                </button>
               </span>
             )
           }
         />
         <BalanceHero
           figure={figure}
-          loading={!hidden && !known}
-          busy={syncing || updating}
+          loading={!hidden && main.state === "unknown"}
+          busy={!hidden && main.state === "provisional"}
           amountTestId="wallet-balance"
           caption={copy.caption}
         >
@@ -204,34 +151,30 @@ function Wallet() {
         <Section>
           <SectionHeader
             title={copy.transactions}
-            action={
-              empty ? undefined : { label: copy.viewAll, onClick: () => navigate(ACTIVITY_PATH) }
-            }
+            action={{ label: copy.viewAll, onClick: () => navigate(ACTIVITY_PATH) }}
           />
           {!hydrated ? (
             <ActivityFeedSkeleton rows={PREVIEW_ROWS} label={false} />
-          ) : empty ? (
-            <div className={styles.cta}>
-              <DepositArt />
-              <PrimaryGradientButton title={copy.depositFunds} onClick={openDeposit} />
-            </div>
           ) : (
-            <div className={styles.rows}>
+            <RowGroup>
               {transactions.slice(0, PREVIEW_ROWS).map((item) => (
                 <ActivityFeedEntry
                   key={item.id}
                   item={item}
-                  source={{ vaults: vaultNames, config: page.config, ensNames: page.chain.ensName }}
+                  source={{
+                    vaults: vaultNames,
+                    config: page.config,
+                    ensNames: page.chain.ensName,
+                  }}
                 />
               ))}
-              {transactions.length === 0 && <EmptyState body={copy.noTransactions} />}
-            </div>
+            </RowGroup>
           )}
         </Section>
         <EntryTiles>
           <MenuList ariaLabel={copy.requests.title}>
             <MenuListRow
-              icon="arrow-up-down-line"
+              icon="arrows-down-up"
               title={copy.requests.title}
               subtitle={copy.requests.body}
               value={receivedCount > 0 ? <CountBadge count={receivedCount} /> : undefined}

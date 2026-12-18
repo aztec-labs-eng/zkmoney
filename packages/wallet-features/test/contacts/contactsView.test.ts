@@ -10,6 +10,7 @@ import {
   contactSaveError,
   inlinePanelState,
   inlineResolution,
+  listedContacts,
   reservedAnswer,
   searchShows,
   selectRecipientUpgraded,
@@ -179,5 +180,16 @@ describe("searchShows", () => {
   it("names the user's own tag and shows nothing for an empty field", () => {
     expect(searchShows([], "@joe", 0, { kind: "none" }, "joe")).toBe("own")
     expect(searchShows([], " ", 0, { kind: "none" })).toBe("idle")
+  })
+})
+
+describe("listedContacts", () => {
+  it("leaves out a sender the wallet added", () => {
+    const added = { address: "0xada" }
+    const paid = { address: "0xkit", autoAdded: false }
+    expect(listedContacts([added, { address: "0xsam", autoAdded: true }, paid])).toEqual([
+      added,
+      paid,
+    ])
   })
 })

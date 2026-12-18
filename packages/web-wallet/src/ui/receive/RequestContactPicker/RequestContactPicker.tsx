@@ -10,7 +10,6 @@ import {
   IconCircle,
   ContactStatusRow,
   TextField,
-  avatarColors,
 } from "@obsidion/web-ds"
 import { filterContacts, searchShows } from "@obsidion/wallet-features/contacts/contactsView"
 import { useInlineContactSearch } from "@obsidion/wallet-features/flows/contacts/useInlineContactSearch"
@@ -83,14 +82,14 @@ export function RequestContactPicker({
       ? { title: fmt(tagCopy.reserved, { tag: panel.tag }), line: tagCopy.reservedHint }
       : undefined
 
-  const row = (tag: string, name?: string, key = tag) => {
+  const row = (tag: string, name?: string, key = tag, saved = false) => {
     const target = normalizeTag(tag) ?? tag
     return (
       <ContactRow
         key={key}
         tag={tag}
         name={name}
-        colors={avatarColors(tag)}
+        saved={saved}
         onOpen={() => navigate(`/contacts/${encodeURIComponent(target)}`)}
         openLabel={fmt(copy.openChat, {
           name: (name !== undefined && l2ContactLabel({ name, tag })) || `@${target}`,
@@ -123,7 +122,14 @@ export function RequestContactPicker({
       )}
       {(listed.length > 0 || lookingUp || offered || miss) && (
         <div className="ww-contacts__group">
-          {listed.map((c) => row(c.tag, c.name, c.id))}
+          {listed.map((c) =>
+            row(
+              c.tag,
+              c.name,
+              c.id,
+              contacts.some((saved) => saved.id === c.id),
+            ),
+          )}
           {lookingUp ? (
             <ContactStatusRow
               title={tagCopy.lookingUp}

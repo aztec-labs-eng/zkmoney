@@ -19,15 +19,17 @@ import { AddContactSheet } from "../AddContactSheet/AddContactSheet"
 import { useActivationFirst } from "../../shell/useActivationFirst"
 import styles from "./ContactsScreen.module.css"
 import copy from "@obsidion/wallet-features/contacts/ContactsScreen/ContactsScreen.copy"
+import { listedContacts } from "@obsidion/wallet-features/contacts/contactsView"
 
-/** Every contact, filtered by kind, each with its privacy rating where every answer is known, under
+/** Every contact the user added or paid, filtered by kind, each with its privacy rating where every answer is known, under
  *  the recipient search. Add contact opens the add-contact sheet, or the deposit before the account
  *  is activated; a pasted address opens it on that address. */
 export function ContactsScreen() {
   const navigate = useNavigate()
   const [adding, setAdding] = useState<{ address?: Address }>()
   const activationFirst = useActivationFirst()
-  const { contacts } = useContactDirectory()
+  const directory = useContactDirectory().contacts
+  const contacts = useMemo(() => listedContacts(directory), [directory])
   const [filter, setFilter] = useState<ContactFilter>("all")
   const [query, setQuery] = useState("")
   const { rated, notUpgraded } = useContactListFacts()
@@ -89,7 +91,7 @@ export function ContactsScreen() {
                 </Section>
               </>
             ) : (
-              <EmptyState icon="contacts-book-line" title={copy.emptyTitle} body={copy.emptyBody} />
+              <EmptyState icon="address-book" title={copy.emptyTitle} body={copy.emptyBody} />
             )}
           </div>
         </>

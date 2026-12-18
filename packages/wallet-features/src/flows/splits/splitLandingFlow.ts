@@ -12,6 +12,7 @@ import {
   memoryStore,
   splitShareRequestId,
   type Page,
+  type PaidClaims,
   type ReadonlyStore,
   type RequestInlinePacket,
   type Split,
@@ -22,6 +23,7 @@ import type { resolveAccountlessRequest } from "../requests/accountlessRequest"
 import { resolvePanel, type AccountlessRequestDeps } from "../requests/requestLandingFlow"
 import { reportPaidAnotherWay } from "../requests/requestReports"
 import { reportDepositAddress, shareRequest, type ShareReport } from "./splitReports"
+import type { Claim } from "../requests/requestLandingTransition"
 import {
   splitLandingStep,
   splitLandingTransition,
@@ -53,6 +55,8 @@ export interface SplitLandingDeps {
   /** Every token a SIPA of the table accepts: the page's deposit tokens unless a test replaces it. */
   acceptedTokens?: AccountlessRequestDeps["acceptedTokens"]
   reports?: ShareReports
+  /** What this device told requesters it paid: the page's unless a test replaces it. */
+  claims?: PaidClaims
 }
 
 export interface SplitLandingInputs {
@@ -88,6 +92,8 @@ export interface SplitLandingFlow {
   payMethod(method: number): void
   /** The payer paid by the way on screen: the requester hears so, and confirms it. */
   sent(): void
+  /** Says again that the payer paid the share, for a requester who hasn't confirmed it. */
+  remind(): void
 }
 
 /** The request a share is paid as: the share's id, its amount, and the requester's tag and pin. */
@@ -120,7 +126,8 @@ export function openSplitLandingFlow(
     depositAddress: (share, address) => reportDepositAddress(page, share, address),
     paidAnotherWay: (share, method) => reportPaidAnotherWay(page, shareRequest(share), method),
   }
-  const state = memoryStore<SplitLanding>({ step: "pick" })
+  const claims = deps.claims ?? page.paidClaims
+  const state = memoryStore<SplitLanding>({ step: "pick", restoring: true })
   // Each command and event starts from the step as the split now reads.
   const current = () => {
     const { split, signedIn, payer, sent } = latest()
@@ -133,6 +140,36 @@ export function openSplitLandingFlow(
   const dispatch = (event: SplitLandingEvent) => state.set(splitLandingTransition(current(), event))
   let shown: AbortSignal | undefined
   let attempts = 0
+
+  /** Tells the requester the payer paid `share` by `method`, and keeps the claim on this device. */
+  const claim = async (share: number, method: number): Promise<Claim> => {
+    await reports.paidAnotherWay(await shareReport(share), method)
+    const at = page.now()
+    await bestEffort(
+      "unknown",
+      claims.save({ requestId: splitShareRequestId(seed, share), method, at }),
+    )
+    return { method, at }
+  }
+
+  /** The first share still owed that this device said it paid. */
+  const savedClaim = async (): Promise<{ share: number; claim: Claim } | undefined> => {
+    const { split } = latest()
+    if (split.cancelled) return undefined
+    for (const [share, { state: owed }] of split.shares.entries()) {
+      if (owed !== "owed") continue
+      const saved = await claims.get(splitShareRequestId(seed, share))
+      if (saved) return { share, claim: { method: saved.method, at: saved.at } }
+    }
+    return undefined
+  }
+
+  /** The link opens on a share this device said it paid; until that is read, nothing is paid. */
+  const restore = async (signal: AbortSignal) => {
+    const found = await bestEffort("unknown", savedClaim())
+    if (signal.aborted) return
+    dispatch(found ? { type: "claimed", ...found } : { type: "restored" })
+  }
 
   const shareReport = async (share: number): Promise<ShareReport> => ({
     seed,
@@ -193,6 +230,7 @@ export function openSplitLandingFlow(
     state: state.readonly,
     start(signal) {
       shown = signal
+      void restore(signal)
     },
     pick: (share) => dispatch({ type: "pick", share }),
     next() {
@@ -216,12 +254,22 @@ export function openSplitLandingFlow(
       if (now.step !== "method" || now.report.kind === "sending") return
       const signal = shown
       dispatch({ type: "reporting" })
-      void shareReport(now.share)
-        .then((share) => reports.paidAnotherWay(share, now.method))
-        .then(
-          () => !signal?.aborted && dispatch({ type: "reported" }),
-          (error: unknown) => !signal?.aborted && dispatch({ type: "reportFailed", error }),
-        )
+      void claim(now.share, now.method).then(
+        (said) => !signal?.aborted && dispatch({ type: "reported", claim: said }),
+        (error: unknown) => !signal?.aborted && dispatch({ type: "reportFailed", error }),
+      )
+    },
+    remind() {
+      const now = current()
+      if (now.step !== "paid" || !now.claim || now.remind?.kind === "sending") return
+      const { split } = latest()
+      if (split.cancelled || split.shares[now.share]?.state !== "owed") return
+      const signal = shown
+      dispatch({ type: "reminding" })
+      void claim(now.share, now.claim.method).then(
+        (said) => !signal?.aborted && dispatch({ type: "reminded", claim: said }),
+        (error: unknown) => !signal?.aborted && dispatch({ type: "remindFailed", error }),
+      )
     },
   }
 }
