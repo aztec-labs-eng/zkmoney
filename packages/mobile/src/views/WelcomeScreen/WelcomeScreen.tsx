@@ -52,6 +52,10 @@ interface Props {
   routeNote?: RouteNote
   /** The last sign-out could not delete the account's data. */
   dataStayed?: EngineFailure
+  /** The build shows the multi-passkey flow, where a key's add may move an account's money. */
+  multiPasskey: boolean
+  /** The @tag of the account a key's add runs on: Remove waits for it to end. */
+  addRunsOn?: string
   /** The page could not be asked to sign out for a Remove, so the account's row stays. */
   unremoved?: { failure: EngineFailure; retry(): void }
   /** Starts the sign-up, or goes on from where the last try stopped. */
@@ -73,6 +77,12 @@ interface Props {
   /** Opens the demo, from the hold on the title. */
   onDemo?(): void
 }
+
+/** Says that the key's add on `tag`'s account holds what the person asked for until it ends. */
+export const alertAddRuns = (tag: string) =>
+  Alert.alert(fill(copy.addRuns.title, { tag }), fill(copy.addRuns.body, { tag }), [
+    { text: copy.addRuns.ok },
+  ])
 
 /** The welcome carries on from the launch screen once a launch. Any later one shows at once. */
 let launched = false
@@ -97,6 +107,8 @@ export function WelcomeScreen({
   route,
   routeNote,
   dataStayed,
+  multiPasskey,
+  addRunsOn,
   unremoved,
   onCreate,
   onLogIn,
@@ -127,8 +139,13 @@ export function WelcomeScreen({
   // launch's ask, so only a build the page says cannot sign in turns them off.
   const off = routeNote === "unavailable"
   const note = routeNote && copy[routeNote]
-  const remove = (tag: string) =>
-    Alert.alert(fill(copy.remove.title, { tag }), fill(copy.remove.body, { tag }), [
+  const remove = (tag: string) => {
+    if (addRunsOn !== undefined) {
+      setSwiped(undefined)
+      return alertAddRuns(addRunsOn)
+    }
+    const body = multiPasskey ? copy.remove.bodySecondKey : copy.remove.body
+    Alert.alert(fill(copy.remove.title, { tag }), fill(body, { tag }), [
       { text: copy.remove.cancel, style: "cancel", onPress: () => setSwiped(undefined) },
       {
         text: copy.remove.confirm,
@@ -139,6 +156,7 @@ export function WelcomeScreen({
         },
       },
     ])
+  }
   // A wallet that stopped twice says so in a tile, under the screen's own line.
   const unlockLine = (unlock?: KeptMissed) =>
     unlock?.kind === "cancelled"

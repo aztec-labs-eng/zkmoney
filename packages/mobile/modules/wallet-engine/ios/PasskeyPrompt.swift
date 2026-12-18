@@ -14,7 +14,7 @@ final class NoScreenLockException: Exception, @unchecked Sendable {
 
 /// iOS failed the request twice before any passkey sheet came up: it has not verified that the
 /// passkey domain names this app (`PasskeyRetry`). The app's JavaScript reads it by its code, and
-/// a sign-up's request fails with it in place of the page's reply.
+/// a sign-up's or a backup passkey's request fails with it in place of the page's reply.
 final class PasskeyUnverifiedException: Exception, @unchecked Sendable {
   override var code: String { "WalletEnginePasskeyUnverified" }
   override var reason: String {
@@ -25,6 +25,12 @@ final class PasskeyUnverifiedException: Exception, @unchecked Sendable {
 /// The page reads an error's `localizedDescription`: the reason, then iOS's own words.
 extension PasskeyUnverifiedException: LocalizedError {
   var errorDescription: String? { description }
+}
+
+/// Where a backup passkey goes, and the sign-up passkey it must not be.
+struct PasskeyBackup {
+  let exclude: Data
+  let onSecurityKey: Bool
 }
 
 /// Asks iOS for a passkey of the build's domain, or for a new one, and gives the passkey's answer
@@ -81,12 +87,19 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
   /// A new passkey for `userName`, as the page's `PasskeyRegistration`, or nil when the user
   /// dismissed the sheet. The page wrote `userHandle`; iOS stores it with the passkey and hands it
   /// back at each sign-in. From iOS 26.5 on, the sheet also offers a security key
-  /// (`keyRegistration`). Throws `NoScreenLockException` on a phone with no passcode.
+  /// (`keyRegistration`). A `backup` passkey goes on a security key or in a manager other than the
+  /// sign-up passkey's. Throws `NoScreenLockException` on a phone with no passcode.
   func create(
-    userName: String, userHandle: Data, for request: PasskeyRequest
+    userName: String, userHandle: Data, for request: PasskeyRequest, backup: PasskeyBackup? = nil
   ) async throws -> Asked? {
     try Self.requirePasscode()
     let made = try await performNeedingPasscode {
+      if let backup, backup.onSecurityKey {
+        return [
+          Self.keyRegistration(
+            userName: userName, userHandle: userHandle, for: request, excluding: backup.exclude)
+        ]
+      }
       let provider = ASAuthorizationPlatformPublicKeyCredentialProvider(
         relyingPartyIdentifier: request.rpId)
       // Random, as for a sign-in: the page never picks what a passkey signs.
@@ -96,8 +109,16 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
       // A PRF read without user verification is another secret.
       registration.userVerificationPreference = .required
       registration.prf = .inputValues(Self.salts(of: request))
+      if let backup {
+        // The manager that holds the sign-up passkey refuses, so the person picks another one.
+        registration.excludedCredentials = [
+          ASAuthorizationPlatformPublicKeyCredentialDescriptor(credentialID: backup.exclude)
+        ]
+        return [registration]
+      }
       guard #available(iOS 26.5, *) else { return [registration] }
-      let key = Self.keyRegistration(userName: userName, userHandle: userHandle, for: request)
+      let key = Self.keyRegistration(
+        userName: userName, userHandle: userHandle, for: request, excluding: nil)
       return [registration, key]
     }
     guard let made else { return nil }
@@ -197,11 +218,12 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
     ]
   }
 
-  /// A new passkey on a security key, from iOS 26.5 on: 26.4 gave a key's PRF still encrypted
-  /// (WebKit bug 311099), a value that opens the account on that iPhone alone.
-  @available(iOS 26.5, *)
+  /// A new passkey on a security key. iOS gives a key's PRF as other devices do from 26.5 on: 26.4
+  /// gave it still encrypted (WebKit bug 311099), a value that opens the account on that iPhone
+  /// alone. The passkey is discoverable, as a sign-in that names no passkey finds no other, and a
+  /// backup's excludes the sign-up passkey's key.
   private static func keyRegistration(
-    userName: String, userHandle: Data, for request: PasskeyRequest
+    userName: String, userHandle: Data, for request: PasskeyRequest, excluding signUp: Data?
   ) -> ASAuthorizationSecurityKeyPublicKeyCredentialRegistrationRequest {
     let provider = ASAuthorizationSecurityKeyPublicKeyCredentialProvider(
       relyingPartyIdentifier: request.rpId)
@@ -210,8 +232,13 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
     // The account verifies a P-256 key alone.
     registration.credentialParameters = [.init(algorithm: .ES256)]
     registration.residentKeyPreference = .required
+    if let signUp {
+      registration.excludedCredentials = [
+        KeyDescriptor(credentialID: signUp, transports: KeyDescriptor.Transport.allSupported)
+      ]
+    }
     registration.userVerificationPreference = .required
-    registration.prf = .inputValues(salts(of: request))
+    if #available(iOS 26.5, *) { registration.prf = .inputValues(salts(of: request)) }
     return registration
   }
 

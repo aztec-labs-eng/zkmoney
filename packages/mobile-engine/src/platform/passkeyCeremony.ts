@@ -1,6 +1,7 @@
 import { diagnosticText, WalletError } from "@obsidion/core/errors"
 import {
   authDataFromAttestation,
+  backupRefused,
   bytesToHex,
   encodeUserHandle,
   hexToBytes,
@@ -15,6 +16,7 @@ import {
 } from "@obsidion/passkey-web"
 import type {
   PasskeyAssertion,
+  PasskeyBackup,
   PasskeyRefused,
   PasskeyRegistration,
   RecordedCreation,
@@ -86,9 +88,13 @@ export function registrationResult(
 /**
  * The app's passkey sheet, as passkey-web's ceremony (internal-docs/mobile/README.md, "Creating a
  * passkey"). The app picks the challenge and the salts, so the page sends neither, and it reads
- * only the passkey it has just created. A plain browser has no app.
+ * only the passkey it has just created. With `backup`, it creates a backup passkey where the
+ * person picked, which the sign-up passkey's manager refuses. A plain browser has no app.
  */
-export function nativeCeremony(scope: WebKitScope): PasskeyCeremony | undefined {
+export function nativeCeremony(
+  scope: WebKitScope,
+  backup?: PasskeyBackup,
+): PasskeyCeremony | undefined {
   const handler = scope.webkit?.messageHandlers?.zkmEngine
   if (!handler) return undefined
   const ask = async <T extends object>(kind: "create" | "read", body: unknown): Promise<T> => {
@@ -104,6 +110,7 @@ export function nativeCeremony(scope: WebKitScope): PasskeyCeremony | undefined 
     if (!answer) throw new WalletError("aborted", "the passkey sheet was closed")
     if ("refused" in answer) {
       if (answer.refused === "unverified") throw passkeyUnverified()
+      if (answer.refused === "excluded") throw backupRefused("same-manager")
       throw new WalletError("passkey.noScreenLock", "the app opened no sheet: no screen lock")
     }
     return answer
@@ -114,6 +121,7 @@ export function nativeCeremony(scope: WebKitScope): PasskeyCeremony | undefined 
       const answer = await ask<PasskeyRegistration>("create", {
         userName: request.userName,
         userHandle: bytesToHex(userHandle),
+        ...(backup && { backup }),
       })
       // The passkey exists from here on, so a refusal says so.
       try {

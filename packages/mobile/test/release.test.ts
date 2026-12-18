@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
+import { featuresOf } from "../src/logic/features/features.ts"
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const eas = JSON.parse(readFileSync(resolve(app, "eas.json"), "utf8"))
@@ -125,6 +126,46 @@ test("each EAS profile checks its own tier's minimum and sends an update to its 
       `https://play.google.com/store/apps/details?id=${expected[name].package}`,
       name,
     )
+  }
+})
+
+/** The features the app reads, and Face ID's words, when app.config.ts loads with `env`. */
+function features(env: Record<string, string>) {
+  const script =
+    'const { extra, ios } = (await import("./app.config.ts")).default; console.log(JSON.stringify({ extra, faceID: ios.infoPlist.NSFaceIDUsageDescription }))'
+  const out = execFileSync(
+    process.execPath,
+    ["--no-warnings", "--input-type=module", "-e", script],
+    { cwd: app, env: { ...process.env, ...env }, encoding: "utf8" },
+  )
+  const { extra, faceID } = JSON.parse(out) as { extra: unknown; faceID: string }
+  return { ...featuresOf(extra), faceID }
+}
+
+test("only the staging build shows the multi-passkey flow, and production's Face ID words name no payment", () => {
+  assert.deepEqual(features(eas.build.staging.env), {
+    multiPasskey: true,
+    faceID: "zk.money uses Face ID to open your wallet and approve payments on this phone.",
+  })
+  assert.deepEqual(features(eas.build.production.env), {
+    multiPasskey: false,
+    faceID: "zk.money uses Face ID to open your wallet on this phone.",
+  })
+})
+
+/** The passkey environment the release workflow builds `variant`'s page with. */
+function pageEnvironment(variant: string) {
+  const start = workflow.indexOf(`- name: Build the page for ${variant}`)
+  assert.ok(start >= 0, variant)
+  const step = workflow.slice(start, workflow.indexOf("- name:", start + 1))
+  return step.match(/VITE_PASSKEY_ENVIRONMENT: (\S+)/)?.[1]
+}
+
+test("each variant's page offers the multi-passkey flow exactly when the variant shows it", () => {
+  for (const variant of ["staging", "production"]) {
+    // mobile-engine's `multiPasskeyOf`: a page built for production's passkeys offers none.
+    const offered = pageEnvironment(variant) !== "production"
+    assert.equal(features(eas.build[variant].env).multiPasskey, offered, variant)
   }
 })
 

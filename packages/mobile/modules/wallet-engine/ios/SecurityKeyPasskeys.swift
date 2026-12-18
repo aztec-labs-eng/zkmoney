@@ -1,7 +1,7 @@
 import Foundation
 
-/// The passkeys this phone has seen on a security key, by id: one a sign-up made there, or one
-/// that answered a sign-in from there. iOS finds no such passkey on the phone, so a payment, and a
+/// The passkeys this phone has seen on a security key, by id: one this phone created there, or
+/// one that answered a sign-in from there. iOS finds no such passkey on the phone, so a payment, and a
 /// sign-in that names the passkey, ask the key for it (internal-docs/mobile/README.md, "Signing
 /// in").
 enum SecurityKeyPasskeys {

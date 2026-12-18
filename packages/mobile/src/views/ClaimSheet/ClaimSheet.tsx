@@ -5,6 +5,7 @@ import { exactDollars, signed } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import { claimStep, type ClaimStep } from "../../logic/links/claimSheet"
+import { beatWords, type EnginePayment } from "../../logic/payment/payment"
 import { elapsed } from "../../logic/time/time"
 import { LinkSheetFrame, type LinkSheetProps } from "../LinkSheetFrame/LinkSheetFrame"
 import { ReportAction } from "../ReportAction/ReportAction"
@@ -86,6 +87,7 @@ export function ClaimSheet({
         choices={choices}
         openInBrowser={link.openInBrowser}
         reports={engine.reports}
+        payment={payment}
         onClaim={() => void claim()}
         onReadAgain={() => void engine.request("readLinkAgain", { id: link.id })}
         onLogIn={onLogIn}
@@ -105,6 +107,7 @@ function Body({
   choices,
   openInBrowser,
   reports,
+  payment,
   onClaim,
   onReadAgain,
   onLogIn,
@@ -119,6 +122,8 @@ function Body({
   choices: LinkSheetProps["choices"]
   openInBrowser: (() => void) | undefined
   reports: EngineClient["reports"]
+  /** The account's payment, whose `phoneKey` names the phone's check in place of the passkey. */
+  payment: EnginePayment | undefined
   onClaim(): void
   onReadAgain(): void
   onLogIn(): void
@@ -194,7 +199,7 @@ function Body({
         onChoose,
       })
     case "claiming":
-      return <Notice icon="link" title={copy.beat[step.beat]} busy />
+      return <Notice icon="link" title={beatWords(copy.beat, step.beat, payment)} busy />
     case "failed":
       return (
         <>

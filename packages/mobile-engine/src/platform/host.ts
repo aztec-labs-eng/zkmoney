@@ -1,5 +1,11 @@
 import { bestEffort, WalletError } from "@obsidion/core/errors"
-import type { EngineState, KeptAccount, PasskeySignature } from "../protocol"
+import type {
+  EngineState,
+  KeptAccount,
+  MadePhoneKey,
+  PasskeySignature,
+  PhoneKeyState,
+} from "../protocol"
 
 /** The handlers the app's web view installs for the page. */
 export interface WebKitScope {
@@ -99,6 +105,62 @@ export function nativeSign(scope: WebKitScope): NativeSign | undefined {
   }
 }
 
+/** The app's phone keys, one in each account's slot (`protocol/phoneKey.ts`). */
+export interface PhoneKeyHost {
+  /** Deletes the key `make` made, while the person's choice that made it still runs. */
+  forget(): Promise<void>
+  /** The phone key in `slot`, read with no prompt. */
+  state(slot: string): Promise<PhoneKeyState>
+  /**
+   * Makes a phone key in `slot` with one Face ID glance or fingerprint, in place of the slot's
+   * earlier key, or nothing when the person closed the prompt. The app makes one only while the
+   * person's choice runs, and none in the empty slot.
+   */
+  make(slot: string): Promise<MadePhoneKey | undefined>
+  /**
+   * The signature over `hash` of the phone key in `slot`, or nothing when the person closed the
+   * prompt. Throws `phoneKeyUnavailable()` while Face ID or the fingerprint check can't approve it,
+   * such as in a lockout, which leaves the payment's one signature to the passkey.
+   */
+  sign(slot: string, hash: Uint8Array): ReturnType<NativeSign>
+}
+
+/** The phone can't approve its phone key now, so it made no signature (`isPhoneKeyUnavailable`). */
+export const phoneKeyUnavailable = () =>
+  new WalletError("invariant", "Face ID or the fingerprint check can't approve the phone key now", {
+    data: { kind: "phoneKeyUnavailable" },
+  })
+
+/** Whether `e` is the phone's refusal to approve its phone key now (`phoneKeyUnavailable`). */
+export const isPhoneKeyUnavailable = (e: unknown) =>
+  e instanceof WalletError && e.code === "invariant" && e.data?.kind === "phoneKeyUnavailable"
+
+/** The app's phone key. A plain browser has none. */
+export function nativePhoneKey(scope: WebKitScope): PhoneKeyHost | undefined {
+  const handler = scope.webkit?.messageHandlers?.zkmEngine
+  if (!handler) return undefined
+  // The app replies with JSON text, as it takes the page's: `null` for a closed prompt.
+  const ask = async <T>(kind: string, body?: string): Promise<T | undefined> =>
+    (JSON.parse(String(await handler.postMessage({ kind, body }))) as T | null) ?? undefined
+  return {
+    forget: async () => void (await ask("forgetPhoneKey")),
+    async state(slot) {
+      const read = await ask<PhoneKeyState>("phoneKey", slot)
+      if (!read) throw new WalletError("invariant", "the app read no phone key state")
+      return read
+    },
+    make: (slot) => ask<MadePhoneKey>("makePhoneKey", slot),
+    async sign(slot, hash) {
+      const answer = await ask<PasskeySignature | { unavailable: true }>(
+        "signPhoneKey",
+        JSON.stringify({ slot, hash: Buffer.from(hash).toString("hex") }),
+      )
+      if (answer && "unavailable" in answer) throw phoneKeyUnavailable()
+      return answer
+    },
+  }
+}
+
 /** The key the page encrypts its stores with, which the app keeps on the phone. */
 export interface StoreKey {
   /** The key's 32 bytes. The app makes it on the first read. */
@@ -131,11 +193,19 @@ export interface AccountKeeper {
   keep(account: KeptAccount): Promise<void>
   /** Deletes it, so no launch opens the account without its passkey. */
   forget(): Promise<void>
+  /**
+   * Holds `account` in the app's memory for the page's next load, which opens it once without
+   * Face ID, a fingerprint or its passkey. Nothing is stored, and a closed app holds nothing.
+   */
+  handOff(account: KeptAccount): Promise<void>
+  /** The account the last page handed over, as the app held it, once: the next call gives undefined. */
+  handed(): Promise<unknown>
 }
 
 /**
- * The app's keeper (internal-docs/mobile/README.md, "Where keys rest"). The app hands the key back itself,
- * with the `reopen` request. A plain browser has none.
+ * The app's keeper (internal-docs/mobile/README.md, "Where keys rest"). The app hands a kept key back
+ * itself, with the `reopen` request, and a handed one when the next page asks. A plain browser has
+ * none.
  */
 export function nativeKeeper(scope: WebKitScope): AccountKeeper | undefined {
   const handler = scope.webkit?.messageHandlers?.zkmEngine
@@ -146,6 +216,13 @@ export function nativeKeeper(scope: WebKitScope): AccountKeeper | undefined {
     },
     async forget() {
       await handler.postMessage({ kind: "forgetAccount" })
+    },
+    async handOff(account) {
+      await handler.postMessage({ kind: "handOffAccount", body: JSON.stringify(account) })
+    },
+    async handed() {
+      const reply = await handler.postMessage({ kind: "takeHandedAccount" })
+      return typeof reply === "string" ? (JSON.parse(reply) as unknown) : undefined
     },
   }
 }
