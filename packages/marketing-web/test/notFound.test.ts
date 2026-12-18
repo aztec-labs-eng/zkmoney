@@ -27,6 +27,13 @@ describe("not-found page", () => {
     }
   })
 
+  it("renders the shared 404 into main and ships no script", () => {
+    expect(html).not.toContain("<!-- not-found -->")
+    expect(document.querySelector("main .zkm-not-found h1")).not.toBeNull()
+    expect(document.querySelector('main .zkm-not-found__action a[href="/"]')).not.toBeNull()
+    expect(document.querySelectorAll("script")).toHaveLength(0)
+  })
+
   it("links only home", () => {
     const hrefs = Array.from(document.querySelectorAll("a[href]"), (a) => a.getAttribute("href"))
     expect(new Set(hrefs)).toEqual(new Set(["/"]))
