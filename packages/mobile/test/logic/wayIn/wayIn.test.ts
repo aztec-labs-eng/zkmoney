@@ -179,6 +179,11 @@ test("a failed sign-in names why: no wallet, an account to upgrade, no passkey, 
   assert.deepEqual(kinds, ["noWallet", "notUpgraded", "noPasskey", "offline", "failed"])
 })
 
+test("a refusal from a network that did not answer is offline, not a passkey with no wallet", () => {
+  const failure = { ...NO_WALLET, unreachable: true as const }
+  assert.equal(wayIn(READY, afterSignIn({ ok: false, failure }), NOW).error?.kind, "offline")
+})
+
 test("a sign-in that runs again, or an account that opened, drops the last one's error", () => {
   const failed = afterSignIn({ ok: false, failure: NO_WALLET })
   assert.equal(wayIn(READY, { ...ASKED, failure: NO_WALLET }, NOW).error, undefined)

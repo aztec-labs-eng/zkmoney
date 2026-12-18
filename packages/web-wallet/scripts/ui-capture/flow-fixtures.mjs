@@ -42,6 +42,10 @@ export function flowFixturePlugin(walletDir) {
       ["../../wallet-features/src/flows/backupPasskey/accountHistory.ts", "account-history.ts"],
       ["../../front-core/src/engine/page/oxideGenerations.ts", "oxide-generations.ts"],
       ["../../front-core/src/engine/balances/savingsLine.ts", "savings.ts"],
+      ["../../wallet-features/src/flows/invest/useInvest.ts", "invest.ts"],
+      ["../../wallet-features/src/flows/sipa/useDepositTokens.ts", "invest-tokens.ts"],
+      ["../../wallet-features/src/flows/token/useAssetUnits.ts", "asset-units.ts"],
+      ["../../wallet-features/src/flows/deposit/useInvestCoins.ts", "invest-coins.ts"],
       ["../../front-core/src/engine/paylinks/ticketOffer.ts", "golden-ticket-offer.ts"],
       ["ui/portfolio/accountTotals.ts", "account-totals.ts"],
     ].map(([source, fixture]) => [

@@ -7,6 +7,7 @@
  * whether the broadcast already landed, and a failed one retries after a backoff, without end. Every
  * attempt runs as the job's Operation, which holds the hash the chain decides.
  */
+import type { Address } from "viem"
 import { bestEffort, WalletError, toFailure } from "../errors"
 import type { Database } from "../store/database"
 import type { Operations } from "../operations/operations"
@@ -44,13 +45,17 @@ export interface BroadcastExecutor<J extends BroadcastJob = BroadcastJob> {
   landed(job: J): Promise<boolean>
   /**
    * Build and send it. `onTxHash` must resolve before the node takes the tx: it saves the hash, so
-   * a page that stops mid-send leaves the chain to decide. Resolves with the hash once the node
+   * a page that stops mid-send leaves the chain to decide. It also takes the tokens the tx's routes
+   * sweep, which the record keeps to tell a token added to the table since. Resolves with the hash once the node
    * accepted the tx, or with a deferral when the job cannot run yet. Throws
    * `WalletError("deposit.addressRetired")` when nothing is left to publish.
    */
   send(
     job: J,
-    attempt: { operationId?: string; onTxHash: (txHash: string) => Promise<void> },
+    attempt: {
+      operationId?: string
+      onTxHash: (txHash: string, tokens: readonly Address[]) => Promise<void>
+    },
   ): Promise<string | BroadcastDeferral>
   /**
    * The broadcast landed, however the task learned it: the owner's records follow. `txHash` is
@@ -88,6 +93,11 @@ export function broadcastJob(
   const record = selectSipaDeposit({ records }, address)
   return record?.broadcast && { ...record.broadcast, address: address.toLowerCase() }
 }
+
+/** `tokens` lowercase, each once. */
+const lowered = (tokens: readonly Address[]): Address[] => [
+  ...new Set(tokens.map((t) => t.toLowerCase() as Address)),
+]
 
 const rank = (job: BroadcastJob) =>
   job.fundedAt !== undefined ? 0 : job.kind === "registration" ? 1 : job.kind === "deposit" ? 2 : 3
@@ -236,9 +246,9 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
         executor.send(job, {
           operationId: owned,
           // The Operation takes the hash as the job goes sent: the chain decides both from here.
-          onTxHash: (txHash) =>
+          onTxHash: (txHash, tokens) =>
             deps.db.write(async (w) => {
-              await store.apply(job.address, { type: "broadcastSent" }, w)
+              await store.apply(job.address, { type: "broadcastSent", tokens: lowered(tokens) }, w)
               await operations.apply(owned, { type: "sent", txHash }, w)
             }),
         }),
