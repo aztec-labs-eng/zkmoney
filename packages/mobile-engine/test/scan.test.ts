@@ -12,6 +12,7 @@ import { readScan } from "../src/app/scan"
 const OWN = `0x${"25".repeat(32)}`
 const BOB = `0x${"b0".repeat(32)}`
 const PAYLINK = encodeLinkFragment(LinkKind.Paylink, new Uint8Array(16).fill(1))
+const SPLIT = encodeLinkFragment(LinkKind.Split, new Uint8Array(16).fill(2))
 const REQUEST = encodeRequestInline({
   requestId: `0x${"01".repeat(32)}`,
   requesterTag: "alice",
@@ -45,6 +46,8 @@ describe("readScan", () => {
     ],
     [`https://wallet.zk.money/link#${PAYLINK}`, { kind: "paylink", fragment: PAYLINK }],
     [REQUEST, { kind: "request", fragment: REQUEST }],
+    [`https://zk.money/s#${SPLIT}`, { kind: "split", fragment: SPLIT }],
+    [SPLIT, { kind: "split", fragment: SPLIT }],
     [`https://wallet.zk.money/connect#${CONNECT}`, { kind: "connect", packet: CONNECT }],
     ["bob", { kind: "contact", id: "bob" }],
     [BOB, { kind: "contact", id: "bob" }],

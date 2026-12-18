@@ -1,18 +1,19 @@
 /**
  * Links that reach the app: a URL the phone opened the app with, or a scanned or pasted one. The
  * page reads each one and keeps a paylink's fragment, a bearer secret, in its own memory: the app
- * gets an id (internal-docs/mobile/README.md, "Claiming a paylink").
+ * gets an id (internal-docs/mobile/README.md, "Claiming a paylink" and "Paying a split link").
  */
 import type { EngineFailure } from "../protocol"
 
 /**
- * What a link that reached the app is. A paylink and a request link stay in the page: the app gets
- * an id.
+ * What a link that reached the app is. A paylink, a request link and a split link stay in the page:
+ * the app gets an id.
  */
 export type OpenedLink =
   | { kind: "paylink"; id: string }
   | { kind: "pay"; tag: string }
   | { kind: "request"; id: string }
+  | { kind: "split"; id: string }
   | { kind: "connect" }
   | { kind: "unknown" }
 
@@ -28,7 +29,7 @@ export interface LinkRequests {
   closeLink: { params: { id: string }; result: null }
   /**
    * Reads the shown link again: a paylink's escrow once the reads missed its note, which needs an
-   * account, or a request link whose checks failed.
+   * account, a request link whose checks failed, or a split whose read failed.
    */
   readLinkAgain: { params: { id: string }; result: null }
 }
@@ -145,6 +146,81 @@ export interface LinkRequest {
    * what Share link hands out: a short link as the web shares one, and any other on the wallet.
    */
   own?: { link: string }
+  /** An account is signed in on this page, which a payment pays from. */
+  signedIn: boolean
+}
+
+/** A share of a split, in the split's order, as the split link's sheet lists and pays it. */
+export interface LinkSplitShare {
+  /** Its payer's name or @tag without the @, as the list shows it. Absent for an open place. */
+  name?: string
+  /** What the list shows: dollars, cents rounded up so the payer never sends short, "$12.50". */
+  shown: string
+  /** Decimal text in whole tokens: what the send that pays it sends. */
+  amount: string
+  /** Paid in zk.money, by a crypto wallet, or another way the requester confirmed. */
+  paid: boolean
+  /** The share's request. The send that pays it carries it, so the requester sees it paid. */
+  requestId: string
+}
+
+/**
+ * The split link the app opened last, as the page reads it: the `linkSplit` Store. Who is on the
+ * list and what it offers follow wallet-features' split landing rules, the web's, and a share is
+ * paid with `send` (internal-docs/mobile/README.md, "Paying a split link").
+ */
+export interface LinkSplit {
+  /** The id `openLink` or `readScan` gave the link. */
+  id: string
+  /** The link doesn't carry a split's seed. */
+  refused?: "unreadable"
+  /** The page reads the split and has nothing to show yet. */
+  reading: boolean
+  /**
+   * No split is on chain under the link yet, as for a link shared before its publish landed. The
+   * page looks again every few seconds.
+   */
+  missing?: true
+  /** The read failed, as with no network: `readLinkAgain`. */
+  failed?: true
+  /** Who asks, without the @. */
+  tag?: string
+  note?: string
+  /** The bill: every share and the requester's own part, as the list shows it, "$60.00". */
+  total?: string
+  /** Everyone splitting the bill, the requester included. */
+  people?: number
+  shares?: readonly LinkSplitShare[]
+  /** The owed shares on the list, by their place in `shares`: with `own`, the account's alone. */
+  choices?: readonly number[]
+  /** Who has paid, by name: the requester first, by the part they kept, then each paid share. */
+  paid?: readonly { name: string; detail?: string }[]
+  /** The open place a payer not on the list takes, while one is owed. */
+  open?: number
+  /**
+   * The open places by amount, owed ones first, when their amounts differ: a payer not on the list
+   * picks one.
+   */
+  places?: readonly number[]
+  /** The list offers the signed-in account its own share alone. */
+  own?: true
+  /**
+   * The share the signed-in account pays without picking: its own, or the open place where the list
+   * names nobody.
+   */
+  taken?: number
+  /** The signed-in account's sends already pay this share. */
+  sent?: number
+  /** Whether the account's sends pay a share is unknown yet, so nothing is paid until it is. */
+  checking?: true
+  /** The requester cancelled it, so nobody pays it. */
+  cancelled?: true
+  /** Nobody owes anything: every share is paid. */
+  settled?: true
+  /** The signed-in account asks for it, so it pays no share. */
+  mine?: true
+  /** The account the link was made for: `send` refuses to pay should the @tag name another now. */
+  requesterPin?: string
   /** An account is signed in on this page, which a payment pays from. */
   signedIn: boolean
 }

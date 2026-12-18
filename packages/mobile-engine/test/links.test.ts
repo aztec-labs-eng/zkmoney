@@ -8,6 +8,8 @@ describe("classifyLink", () => {
     ["https://zk.money/link", { kind: "paylink", fragment: "" }],
     ["https://zk.money/request#abc", { kind: "request", fragment: "abc" }],
     ["https://zk.money/r#abc", { kind: "request", fragment: "abc" }],
+    ["https://wallet.zk.money/split#abc", { kind: "split", fragment: "abc" }],
+    ["https://zk.money/s#abc", { kind: "split", fragment: "abc" }],
     ["https://zk.money/connect#abc", { kind: "connect" }],
     ["https://zk.money/pay/Ada", { kind: "pay", tag: "ada" }],
     ["https://zk.money/pay/Ada#abc", { kind: "request", fragment: "abc", tag: "ada" }],
@@ -41,6 +43,15 @@ describe("createLinkInbox", () => {
     expect(inbox.shown.get()).toBeUndefined()
     expect(inbox.hold({ kind: "paylink", fragment: "two" })).not.toBe(scanned)
     expect(inbox.open("https://zk.money/pay/ada")).toEqual({ kind: "pay", tag: "ada" })
+  })
+
+  it("keeps a split link under one id, apart from a request link with the same fragment", () => {
+    const inbox = createLinkInbox()
+    const split = inbox.open("https://zk.money/s#same")
+    expect(split).toEqual({ kind: "split", id: expect.any(String) })
+    expect(inbox.open("https://wallet.zk.money/split#same")).toEqual(split)
+    expect(inbox.shown.get()).toMatchObject({ kind: "split", fragment: "same" })
+    expect(inbox.open("https://zk.money/r#same")).not.toEqual(split)
   })
 
   it("keeps a request link under its own id, apart from a paylink or another payee's with the same fragment", () => {
