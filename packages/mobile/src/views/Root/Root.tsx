@@ -512,6 +512,10 @@ export function Root({
     const chosen = remembered.find((one) => one.tag === tag)
     if (!chosen || signOut.deleting) return
     if (chosen !== last) return engine.forgetRemembered(chosen.credentialId)
+    if (signIn.busy || keptTurn === "opening") return
+    // The sign-out drops a sign-up, so only one the person may leave gives way to it.
+    if (signUp && !closable(signUp)) return
+    setSignUp(undefined)
     void onSignOut().then((out) =>
       out.leaving
         ? engine.forgetRemembered(chosen.credentialId)
