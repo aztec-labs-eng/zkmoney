@@ -1,5 +1,4 @@
 import { BlurView } from "expo-blur"
-import { GlassView } from "expo-glass-effect"
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react"
 import {
   BackHandler,
@@ -10,8 +9,6 @@ import {
   TextInput,
   View,
   type KeyboardEvent,
-  type StyleProp,
-  type ViewStyle,
 } from "react-native"
 import Animated, {
   Easing,
@@ -32,7 +29,7 @@ import Animated, {
 import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context"
 import { copy } from "./SearchDock.copy"
 import { Disc } from "./Disc"
-import { liquidGlass } from "./Glass"
+import { Glass, liquidGlass } from "./Glass"
 import { Icon, type IconName } from "./Icon"
 import { pressable } from "./pressable"
 import { useReduceMotion } from "./reduceMotion"
@@ -112,9 +109,9 @@ export interface SearchDockProps<K extends string> {
  * pills over the dimmed page, one after another, the open one in the action fill, and turns into a
  * cross that closes them, as a tap outside does. VoiceOver reads the grid button by the tabs it lists,
  * and the open one. The field is the search: focused, it rises with the keyboard, the grid steps aside
- * for a close button at the field's end, the page dims and blurs, and what the search found shows on
- * the page itself. From iOS 26 the pieces are Liquid Glass. Everything comes at once when the phone
- * asks for less motion.
+ * for a close button at the field's end, the page dims, blurred on iOS 26, and what the search found
+ * shows on the page itself. From iOS 26 the pieces are Liquid Glass. Everything comes at once when the
+ * phone asks for less motion.
  */
 export function SearchDock<K extends string>({
   menu,
@@ -140,7 +137,6 @@ export function SearchDock<K extends string>({
   const sides = usePageSides()
   const reduce = useReduceMotion()
   const input = useRef<ComponentRef<typeof TextInput>>(null)
-  const glass = liquidGlass
   const [listing, setListing] = useState(false)
   const { lift, focus, blur } = useLift(frame.y + frame.height)
   const veil = usePresence(open || listing, reduce)
@@ -197,7 +193,7 @@ export function SearchDock<K extends string>({
         pointerEvents="none"
         style={[styles.fade, { height: bottom + size.dock + 2 * space[40] }]}
       />
-      {veil.mounted && <Veil p={veil.p} modal={modal} glass={glass} onPress={dismiss} />}
+      {veil.mounted && <Veil p={veil.p} modal={modal} onPress={dismiss} />}
       <Animated.View
         pointerEvents="box-none"
         style={[
@@ -216,13 +212,12 @@ export function SearchDock<K extends string>({
           </PageResults>
         )}
         <View pointerEvents="box-none" style={styles.row}>
-          <Tuck p={results.p} side="start" glass={glass}>
+          <Tuck p={results.p} side="start" shown={!open}>
             {tabs.mounted && (
               <PillMenu
                 listing={listing}
                 menu={menu}
                 reduce={reduce}
-                glass={glass}
                 onPick={(name) => {
                   setListing(false)
                   menu.onTabChange(name)
@@ -236,28 +231,29 @@ export function SearchDock<K extends string>({
               }
               accessibilityState={{ expanded: listing }}
               accessibilityValue={activeLabel ? { text: activeLabel } : undefined}
-              onPress={() => {
-                if (open) onClose()
-                setListing(!listing)
-              }}
-              style={({ pressed }) => pressed && !glass && pressable.pressed}
+              onPress={() => setListing(!listing)}
+              style={({ pressed }) => pressed && !liquidGlass && pressable.pressed}
             >
-              <Surface glass={glass} interactive style={[styles.grid, !glass && styles.lift]}>
+              <Glass
+                fill={color.float}
+                interactive
+                style={[styles.grid, !liquidGlass && styles.lift]}
+              >
                 <GridIcon p={tabs.p} />
-              </Surface>
+              </Glass>
             </Pressable>
           </Tuck>
-          <Surface
-            glass={glass}
+          <Glass
+            fill={color.float}
             style={[
               styles.field,
-              !glass && styles.lift,
-              !glass && styles.solidField,
-              !glass && open && styles.focused,
-              !glass && disabled && styles.off,
+              !liquidGlass && styles.lift,
+              !liquidGlass && styles.solidField,
+              !liquidGlass && open && styles.focused,
+              !liquidGlass && disabled && styles.off,
             ]}
           >
-            <View style={[styles.fieldInside, glass && disabled && styles.off]}>
+            <View style={[styles.fieldInside, liquidGlass && disabled && styles.off]}>
               <Icon
                 name="search-field"
                 size={20}
@@ -300,17 +296,21 @@ export function SearchDock<K extends string>({
                 </Pressable>
               )}
             </View>
-          </Surface>
-          <Tuck p={results.p} side="end" glass={glass}>
+          </Glass>
+          <Tuck p={results.p} side="end" shown={open}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={copy.close}
               onPress={dismiss}
-              style={({ pressed }) => pressed && !glass && pressable.pressed}
+              style={({ pressed }) => pressed && !liquidGlass && pressable.pressed}
             >
-              <Surface glass={glass} interactive style={[styles.grid, !glass && styles.lift]}>
+              <Glass
+                fill={color.float}
+                interactive
+                style={[styles.grid, !liquidGlass && styles.lift]}
+              >
                 <Icon name="close" size={size.menuIcon} color={color.textPrimary} />
-              </Surface>
+              </Glass>
             </Pressable>
           </Tuck>
         </View>
@@ -324,55 +324,21 @@ function drive(to: number, reduce: boolean, done?: (finished?: boolean) => void)
   return withTiming(to, { duration: reduce ? 0 : DURATION, easing: CURVE }, done)
 }
 
-/** A piece of the dock: regular Liquid Glass with `glass`, else a plain fill. */
-function Surface({
-  glass,
-  interactive,
-  style,
-  children,
-}: {
-  glass: boolean
-  interactive?: boolean
-  style?: StyleProp<ViewStyle>
-  children?: ReactNode
-}) {
-  const styles = useStyles()
-  if (!glass) return <View style={[styles.solid, style]}>{children}</View>
-  return (
-    <GlassView glassEffectStyle="regular" isInteractive={interactive} style={style}>
-      {children}
-    </GlassView>
-  )
-}
-
 /**
  * The page under the open search or menu: blurred on iOS 26, then dimmed in its own color, lighter
  * over the blur. A tap on it closes them.
  */
-function Veil({
-  p,
-  modal,
-  glass,
-  onPress,
-}: {
-  p: SharedValue<number>
-  modal: boolean
-  glass: boolean
-  onPress(): void
-}) {
+function Veil({ p, modal, onPress }: { p: SharedValue<number>; modal: boolean; onPress(): void }) {
   const styles = useStyles()
-  const blurred = ios && glass
-  const dim = blurred ? opacity.dockBlurScrim : opacity.dockScrim
-  const tint = useAnimatedStyle(() => ({
-    opacity: Math.min(1, Math.max(0, p.value)) * dim,
-  }))
+  const dim = liquidGlass ? opacity.dockBlurScrim : opacity.dockScrim
+  const tint = useAnimatedStyle(() => ({ opacity: p.value * dim }))
   // UIKit's blur draws nothing under a faded parent, so its strength is what changes.
   const strength = useAnimatedProps(() => ({
     intensity: interpolate(p.value, [0, 1], [0, BLUR], Extrapolation.CLAMP),
   }))
   return (
     <View pointerEvents={modal ? "auto" : "none"} style={StyleSheet.absoluteFill}>
-      {blurred && (
+      {liquidGlass && (
         <AnimatedBlur
           tint="systemUltraThinMaterial"
           intensity={0}
@@ -416,33 +382,38 @@ function PageResults({
 /**
  * The grid button and its menu, or the close button at the field's end, stepping aside as the search
  * opens (`p`): the grid leaves the field all the width, and the close button comes in. Glass only
- * shrinks, since UIKit draws none under a faded parent.
+ * shrinks, since UIKit draws none under a faded parent. Out of `shown`, it takes no touch and screen
+ * readers skip it.
  */
 function Tuck({
   p,
   side,
-  glass,
+  shown,
   children,
 }: {
   p: SharedValue<number>
   side: "start" | "end"
-  glass: boolean
+  shown: boolean
   children: ReactNode
 }) {
   const style = useAnimatedStyle(() => {
-    const t = Math.min(1, Math.max(0, p.value))
-    const shown = side === "start" ? 1 - t : t
-    const margin = (shown - 1) * space[10]
+    const share = side === "start" ? 1 - p.value : p.value
+    const margin = (share - 1) * space[10]
     return {
-      width: shown * size.dock,
+      width: share * size.dock,
       marginRight: side === "start" ? margin : 0,
       marginLeft: side === "end" ? margin : 0,
-      opacity: glass ? 1 : interpolate(shown, [0, 0.4], [0, 1], Extrapolation.CLAMP),
-      transform: [{ scale: interpolate(shown, [0, 1], [glass ? 0 : 0.4, 1]) }],
+      opacity: liquidGlass ? 1 : interpolate(share, [0, 0.4], [0, 1], Extrapolation.CLAMP),
+      transform: [{ scale: interpolate(share, [0, 1], [liquidGlass ? 0 : 0.4, 1]) }],
     }
   })
   return (
-    <Animated.View pointerEvents="box-none" style={[{ alignItems: "center" }, style]}>
+    <Animated.View
+      pointerEvents={shown ? "box-none" : "none"}
+      accessibilityElementsHidden={!shown}
+      importantForAccessibility={shown ? "auto" : "no-hide-descendants"}
+      style={[{ alignItems: "center" }, style]}
+    >
       {children}
     </Animated.View>
   )
@@ -482,13 +453,11 @@ function PillMenu<K extends string>({
   listing,
   menu,
   reduce,
-  glass,
   onPick,
 }: {
   listing: boolean
   menu: SearchDockMenu<K>
   reduce: boolean
-  glass: boolean
   onPick(name: K): void
 }) {
   const styles = useStyles()
@@ -503,7 +472,6 @@ function PillMenu<K extends string>({
           above={index}
           listing={listing}
           reduce={reduce}
-          glass={glass}
           onPress={() => onPick(tab.name)}
         />
       ))}
@@ -522,7 +490,6 @@ function Pill({
   above,
   listing,
   reduce,
-  glass,
   onPress,
 }: {
   tab: SearchDockTab<string>
@@ -531,10 +498,10 @@ function Pill({
   above: number
   listing: boolean
   reduce: boolean
-  glass: boolean
   onPress(): void
 }) {
   const styles = useStyles()
+  const { color } = usePalette()
   const t = useSharedValue(0)
   useEffect(() => {
     const wait = reduce ? 0 : (listing ? below : above) * STAGGER
@@ -543,10 +510,10 @@ function Pill({
   // From the pill's middle down to the grid's middle.
   const drop = size.dock / 2 + space[32] + below * (size.dockTab + space[10]) + size.dockTab / 2
   const style = useAnimatedStyle(() => ({
-    opacity: glass ? 1 : interpolate(t.value, [0, 0.35], [0, 1], Extrapolation.CLAMP),
+    opacity: liquidGlass ? 1 : interpolate(t.value, [0, 0.35], [0, 1], Extrapolation.CLAMP),
     transform: [
       { translateY: (1 - t.value) * drop },
-      { scale: interpolate(t.value, [0, 1], [glass ? 0.2 : 0.5, 1]) },
+      { scale: interpolate(t.value, [0, 1], [liquidGlass ? 0.2 : 0.5, 1]) },
     ],
   }))
   return (
@@ -556,12 +523,12 @@ function Pill({
         accessibilityLabel={tab.label}
         accessibilityState={{ selected: on }}
         onPress={onPress}
-        style={({ pressed }) => pressed && !glass && pressable.pressed}
+        style={({ pressed }) => pressed && !liquidGlass && pressable.pressed}
       >
-        <Surface
-          glass={glass}
+        <Glass
+          fill={color.float}
           interactive
-          style={[styles.tab, !glass && styles.lift, on && styles.tabOn]}
+          style={[styles.tab, !liquidGlass && styles.lift, on && styles.tabOn]}
         >
           <View style={styles.tabInside}>
             <Disc icon={tab.icon} size={size.rowMark} tone={on ? "onBrand" : "control"} />
@@ -569,7 +536,7 @@ function Pill({
               {tab.label}
             </Text>
           </View>
-        </Surface>
+        </Glass>
       </Pressable>
     </Animated.View>
   )
@@ -593,9 +560,10 @@ function useLift(end: number) {
       if (!focused.value && state === KeyboardState.CLOSED) owner.value = false
     },
   )
+  const android = timed.lift
   const lift = useDerivedValue(() => {
     if (keyboard) return owner.value ? keyboard.height.value : 0
-    return timed.lift.value
+    return android.value
   })
   return {
     lift,
@@ -701,7 +669,6 @@ const useStyles = themedStyles(({ color, gradient, shadow }) => ({
   scrim: { backgroundColor: color.canvas },
   column: { ...StyleSheet.absoluteFill, justifyContent: "flex-end", gap: space[10] },
   results: { flex: 1 },
-  solid: { backgroundColor: color.float },
   lift: { boxShadow: shadow.dock },
   row: { flexDirection: "row", alignItems: "center", gap: space[10] },
   grid: {
