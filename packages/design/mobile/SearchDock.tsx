@@ -96,9 +96,9 @@ export interface SearchDockProps<K extends string> {
   /** A page with its own head is open: the dock steps aside, as the tab bar does. */
   hidden?: boolean
   /**
-   * What the search found, on the page between the top bar and the dock: a ScrollView no taller than
-   * what it holds (`flexGrow: 0`) that may shrink (`flexShrink: 1`), so it scrolls once it fills
-   * the room.
+   * What the search found, on the page from just below the status bar down to the dock: a
+   * ScrollView no taller than what it holds (`flexGrow: 0`) that may shrink (`flexShrink: 1`), so it
+   * scrolls once it fills the room.
    */
   children: ReactNode
 }
@@ -199,7 +199,7 @@ export function SearchDock<K extends string>({
         style={[
           styles.column,
           {
-            paddingTop: insets.top + layout.topBarInset + size.iconButton + space[16],
+            paddingTop: insets.top + layout.topBarInset,
             paddingLeft: sides.left,
             paddingRight: sides.right,
           },
@@ -359,7 +359,7 @@ function Veil({ p, modal, onPress }: { p: SharedValue<number>; modal: boolean; o
   )
 }
 
-/** What the search found, on the page itself under the top bar, rising as it fades in. */
+/** What the search found, on the page itself up to the status bar, rising as it fades in. */
 function PageResults({
   p,
   open,
