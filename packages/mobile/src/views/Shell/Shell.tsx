@@ -102,6 +102,8 @@ interface Props {
   onSend(tag: string): void
   /** Opens the claim sheet on a paylink pasted into the search, which the page holds as `id`. */
   onPaylink(id: string): void
+  /** Opens the sheet of a split link pasted into the search, which the page holds as `id`. */
+  onSplit(id: string): void
   /** Opens the pay sheet for a send typed into the search. */
   onPay(to: PayTo): void
   /** Opens Receive for a request typed into the search. */
@@ -164,6 +166,7 @@ export function Shell({
   onL1Wallet,
   onSend,
   onPaylink,
+  onSplit,
   onPay,
   onRequest,
   onAsk,
@@ -254,6 +257,7 @@ export function Shell({
     onL1Wallet,
     onSend,
     onPaylink,
+    onSplit,
     onPay,
     onRequest,
     onAsk,
