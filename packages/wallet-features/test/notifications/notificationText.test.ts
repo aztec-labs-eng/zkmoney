@@ -20,6 +20,10 @@ import {
 } from "../../src/flows/notifications/notificationText"
 import { payWayInline } from "../../src/flows/payDetails/payWays"
 import { shareRequestAmount } from "../../src/splits/sharePay"
+import { assetFigure } from "../../src/format"
+import { formatTimeLabel } from "../../src/dateLabels"
+import { arrivalAt } from "../../src/flows/invest/investAsset"
+import { DEPOSIT_PHASE_COPY } from "../../src/depositPhase"
 
 const ZERO = "0x" + "0".repeat(40)
 const SENDER = "0x" + "12ab".repeat(16)
@@ -47,12 +51,15 @@ function received(
     claims,
   )
 }
-const from = (who: string, amount = "$5") => fmt(copy.receive.description, { amount, from: who })
+const from = (who: string, amount = "$5.00") => fmt(copy.receive.description, { amount, from: who })
 
 describe("a received payment's entry", () => {
-  it("quotes whole dollars bare and cents to two places", () => {
+  it("quotes dollars to two places, whole ones too, grouped by thousands, floored", () => {
     expect(received({ from: "alice" }).description).toBe(from("@alice"))
     expect(received({ from: "alice" }, 2_500_000n).description).toBe(from("@alice", "$2.50"))
+    expect(received({ from: "alice" }, 1_234_569_999n).description).toBe(
+      from("@alice", "$1,234.56"),
+    )
   })
 
   it("names a tag by the name the account saved for it", () => {
@@ -382,5 +389,60 @@ describe("a withdrawal of an investing asset", () => {
 
   it("counts an unwrap in the ether it pays until the assets are read, never as dollars", () => {
     expect(ended()).toBe(fmt(copy.bridge.sentToEthereum, { amount: ["0.25", "ETH"].join(" ") }))
+  })
+})
+
+describe("a deposit on its way to an investing asset", () => {
+  const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+  const NATIVE = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
+  const SINCE = 1_797_000_000_000
+  const grid = { l1GenesisTime: 0, slotDuration: 1 }
+  const units = new Map([[WETH.toLowerCase(), "ETH"]])
+  const live = (clock?: { grid: typeof grid; now: number }, token = WETH) =>
+    notificationText(
+      {
+        about: {
+          kind: "bridgeLive",
+          item: {
+            kind: "bridge.sipaDeposit",
+            record: {
+              phase: "sweeping",
+              amountAtomic: `${10n ** 17n * 5n}`,
+              tokenAddress: NATIVE,
+              rowToken: token,
+              tokenSymbol: "ETH",
+              tokenDecimals: 18,
+              startTime: SINCE,
+            },
+          },
+          migration: false,
+        } as unknown as NotificationEntry["about"],
+      },
+      undefined,
+      undefined,
+      units,
+      clock,
+    ).description
+  const ether = assetFigure(10n ** 17n * 5n, 18, "ETH")
+  const line = (amount: string, label: string) => fmt(copy.bridge.live, { amount, label })
+
+  it("names Investments and when it arrives while that is ahead", () => {
+    const time = formatTimeLabel(arrivalAt(grid, SINCE))
+    expect(live({ grid, now: SINCE })).toBe(
+      line(ether, fmt(copy.bridge.arrivesInvestments, { time })),
+    )
+  })
+
+  it.each([
+    ["the slot grid is unread", undefined],
+    ["the time has passed", { grid, now: SINCE + 86_400_000 }],
+  ])("names Investments alone while %s", (_, clock) => {
+    expect(live(clock)).toBe(line(ether, copy.bridge.arrivesInvestmentsSoon))
+  })
+
+  it("gives a deposit that lands in Wallet its phase's live words", () => {
+    expect(live({ grid, now: SINCE }, "0x6B175474E89094C44Da98b954EedeAC495271d0F")).toBe(
+      line(ether, DEPOSIT_PHASE_COPY.sweeping.live!),
+    )
   })
 })

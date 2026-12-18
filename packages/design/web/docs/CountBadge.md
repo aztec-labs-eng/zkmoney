@@ -11,11 +11,9 @@ contacts" row, and the notification panel's new count. `size="sm"` is the 16px p
 the number alone means nothing to a screen reader.
 
 Put it in a row's trailing slot, such as `MenuListRow`'s `value`, just before the chevron. `text`
-replaces the bare number when the pill reads more than a count, as the notification panel's "3 new".
+replaces the bare number when the pill reads more than a count, as the notification panel's "3 new",
+which keeps the solid indigo.
 
 `tone="neutral"` is the quiet glass capsule beside a group label, as the "Received 2" and "Sent 3"
 headings on Requests. It counts what a list holds rather than what waits on the person, so it does
 not take the indigo.
-
-`tone="gradient"` puts the pill on the brand gradient with 8px either side, as the notification
-panel's "4 new" (Figma 2685:43542).

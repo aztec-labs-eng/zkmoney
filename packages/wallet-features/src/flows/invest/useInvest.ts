@@ -1,10 +1,16 @@
+import { useMemo } from "react"
 import {
   UNREAD,
+  derived,
   selectInvestTokens,
   type After,
+  type AssetPrices,
+  type InvestLineFigures,
   type InvestLine,
+  type QueryState,
   type ReadonlyStore,
   type Session,
+  type SpotAsset,
 } from "@obsidion/front-core/headless"
 import { useAfter, useStore } from "@obsidion/front-core/react"
 
@@ -34,6 +40,26 @@ export function useInvest({
   return { ...line, available: shown && investOpen(page.config.invest, line) }
 }
 
+/** The day's price change of each line's asset, at the line's index, as its reads stand. */
+export function useDayChanges(
+  { assetPrices }: { assetPrices: Pick<AssetPrices, "dayChange"> },
+  lines: readonly Pick<InvestLineFigures, "asset">[],
+): readonly QueryState<number>[] {
+  const coins = lines.map((line) => line.asset.price.coin).join(" ")
+  const changes = useMemo(
+    () =>
+      derived(
+        coins
+          .split(" ")
+          .filter(Boolean)
+          .map((coin) => assetPrices.dayChange(coin)),
+        (...states: readonly QueryState<number>[]) => states,
+      ),
+    [assetPrices, coins],
+  )
+  return useStore(changes)
+}
+
 /** The L1 token of each investing asset, in lowercase; undefined for a visitor and until read. */
 export function useInvestTokens({
   moveCommands,
@@ -42,8 +68,35 @@ export function useInvestTokens({
   return useStore(moveCommands ? page.chain.spotHoldings : UNREAD, selectInvestTokens)
 }
 
+/**
+ * Every investing asset the deployment reads, listed on Investments or not: Activity's asset
+ * filter names its rows by it, and `useLandingAssets` finds where a deposit landed. Undefined for a
+ * visitor and until read.
+ */
+export function useSpotAssets({
+  moveCommands,
+  page,
+}: Pick<Session, "moveCommands" | "page">): readonly SpotAsset[] | undefined {
+  return useStore(moveCommands ? page.chain.spotAssets : UNREAD, (assets) =>
+    assets.status === "ready" ? assets.value : undefined,
+  )
+}
+
 declare module "@obsidion/front-core/headless" {
   interface SessionParts {
     investLine: ReadonlyStore<InvestLine>
   }
+}
+
+const NO_ASSETS: readonly SpotAsset[] = []
+
+/**
+ * The investing assets a deposit may land in: none for a Session that cannot invest, such as a
+ * visitor's, so its deposits land in Wallet. Undefined until read.
+ */
+export function useLandingAssets(
+  session: Pick<Session, "moveCommands" | "page">,
+): readonly SpotAsset[] | undefined {
+  const assets = useSpotAssets(session)
+  return session.moveCommands ? assets : NO_ASSETS
 }
