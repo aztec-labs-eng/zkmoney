@@ -67,8 +67,16 @@ import { openPayments, paylinkUrl } from "./payments"
 import { openQueued } from "./queued"
 import { openAccountSession, type MobilePage } from "./session"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
-import { accountSigner, phoneKeysFor, phoneKeySlot, sealSecondKey } from "./phoneKey"
+import {
+  accountPhoneKey,
+  accountSigner,
+  listed,
+  phoneKeysFor,
+  phoneKeySlot,
+  sealSecondKey,
+} from "./phoneKey"
 import { answerFacts, passkeyFacts, protectionOf } from "./protection"
+import { phoneKeyAttempts } from "./phoneKeyAdds"
 import { quoteSavingsMove } from "./savingsMove"
 import { exportTransferChecks } from "./transferCheck"
 import {
@@ -432,7 +440,12 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       resolveFresh: (tag) => chain.resolveTag(tag, { fresh: true, signIn: false }),
     })
 
-    const notifications = openNotifications(session, ctx.page, activity.asks, activity.asked)
+    // The account's keys stay the same for the page's life: an add's switch reloads it.
+    const phoneKey = phone && (await accountPhoneKey(phone.host, phone.slot, found.passkeys))
+    const notifications = openNotifications(session, ctx.page, activity.asks, activity.asked, {
+      attempts: derived([rotationView(session)], (view) => phoneKeyAttempts(view.records)),
+      phoneKeyListed: listed(found.passkeys, phoneKey?.pubkey),
+    })
     const kept: KeptAccount = {
       version: 1,
       msk: found.msk.toString(),
@@ -512,6 +525,11 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
           !identity.loaded ||
           identity.failed ||
           (!!identity.value && addingKey(view, identity.value.address)),
+      ),
+      addRuns: derived([rotationView(session), session.identity], (view, identity) =>
+        view.loaded && !view.failed && identity.loaded && !identity.failed
+          ? !!identity.value && addingKey(view, identity.value.address)
+          : undefined,
       ),
       // Records not read yet, or unreadable, hold what the switch would leave behind, as on the web.
       switching: derived([rotationView(session), session.identity], (view, identity) => {

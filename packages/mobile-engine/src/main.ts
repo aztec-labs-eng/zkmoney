@@ -48,6 +48,10 @@ async function openPage() {
   // backup passkey.
   const multiPasskey = multiPasskeyOf(import.meta.env)
   const phoneKey = multiPasskey ? nativePhoneKey(window) : undefined
+  // The app hands back the account the last page reloaded onto, once. Only a key's add reloads onto
+  // one.
+  const keeper = nativeKeeper(window)
+  const handed = multiPasskey && keeper ? await bestEffort("unknown", keeper.handed()) : undefined
   const engine = createEngine({
     build: __PAGE_BUILD__,
     network: config.network,
@@ -72,7 +76,8 @@ async function openPage() {
     lifecycle,
     now,
     removeData: () => removePageData(storeKey),
-    keeper: nativeKeeper(window),
+    keeper,
+    handed,
     reload: () => setTimeout(() => location.reload()),
     postStores: nativeStores(window),
     ceremony: nativeCeremony(window),

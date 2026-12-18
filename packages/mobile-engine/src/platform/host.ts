@@ -193,11 +193,19 @@ export interface AccountKeeper {
   keep(account: KeptAccount): Promise<void>
   /** Deletes it, so no launch opens the account without its passkey. */
   forget(): Promise<void>
+  /**
+   * Holds `account` in the app's memory for the page's next load, which opens it once without
+   * Face ID, a fingerprint or its passkey. Nothing is stored, and a closed app holds nothing.
+   */
+  handOff(account: KeptAccount): Promise<void>
+  /** The account the last page handed over, as the app held it, once: the next call gives undefined. */
+  handed(): Promise<unknown>
 }
 
 /**
- * The app's keeper (internal-docs/mobile/README.md, "Where keys rest"). The app hands the key back itself,
- * with the `reopen` request. A plain browser has none.
+ * The app's keeper (internal-docs/mobile/README.md, "Where keys rest"). The app hands a kept key back
+ * itself, with the `reopen` request, and a handed one when the next page asks. A plain browser has
+ * none.
  */
 export function nativeKeeper(scope: WebKitScope): AccountKeeper | undefined {
   const handler = scope.webkit?.messageHandlers?.zkmEngine
@@ -208,6 +216,13 @@ export function nativeKeeper(scope: WebKitScope): AccountKeeper | undefined {
     },
     async forget() {
       await handler.postMessage({ kind: "forgetAccount" })
+    },
+    async handOff(account) {
+      await handler.postMessage({ kind: "handOffAccount", body: JSON.stringify(account) })
+    },
+    async handed() {
+      const reply = await handler.postMessage({ kind: "takeHandedAccount" })
+      return typeof reply === "string" ? (JSON.parse(reply) as unknown) : undefined
     },
   }
 }
