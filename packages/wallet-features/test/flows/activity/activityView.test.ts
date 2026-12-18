@@ -238,6 +238,38 @@ describe("the Paylinks filter", () => {
   })
 })
 
+describe("the asset filter", () => {
+  const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+  const L2 = `0x${"e7".repeat(32)}`
+  const eth = { id: "eth", held: { underlying: WETH, l2Token: L2 } } as never
+  const wrapped = item("wrapped", at(11, 9), {
+    kind: "deposit",
+    direction: "in",
+    pending: true,
+    record: {
+      phase: "sweeping",
+      tokenAddress: "0x0000000000000000000000000000000000000000",
+      rowToken: WETH,
+    },
+  })
+  const unwrapped = item("unwrapped", at(11, 8), {
+    kind: "withdrawal",
+    record: { phase: "done", deployment: { l2Token: L2.toUpperCase().replace("0X", "0x") } },
+  })
+  const items = [...main, wrapped, unwrapped]
+
+  it("lists what moves the asset, under the Wallet, with its chip", () => {
+    const filters = { ...NO_FILTERS, asset: "eth" }
+    const list = selectActivity(feed, items, filters, now, [eth])
+    expect(list.items.map((i) => i.id)).toEqual(["wrapped", "unwrapped"])
+    expect(activeFilters(filters)).toEqual([{ kind: "asset", value: "eth" }])
+  })
+
+  it("lists nothing until the assets are read", () => {
+    expect(selectActivity(feed, items, { ...NO_FILTERS, asset: "eth" }, now).items).toEqual([])
+  })
+})
+
 describe("groupByDay", () => {
   it("puts items under the local day each falls on", () => {
     const groups = groupByDay([sent, sending, received, lastYear])
