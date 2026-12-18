@@ -32,5 +32,7 @@
       "challengeIndex": "23",
       "typeIndex": "1"
     }
-  }
+  },
+  "authSeedTestOnly": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
+  "authSignature": "RIcHyX/Ydn+HNDoFrMMUrwEO+no88T5hBr9dxJxxt6Gl8vI2nn9o/14ObbRwBYyBtJybnqRcJUIfBRDFX/0NAg=="
 }

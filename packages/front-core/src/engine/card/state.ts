@@ -23,6 +23,13 @@ export const cardStateSchema = z.object({
     z.object({
       id: z.string(),
       status: z.string(),
+      observation: z.object({
+        state: z.enum(["current", "stale", "unavailable"]),
+        checkpointId: z.string().nullable(),
+        revision: amount.nullable(),
+        finality: z.literal("finalized"),
+      }),
+      available: z.object({ purchase: amount.nullable(), fast: amount.nullable() }),
       admitted_cash: amount.nullable(),
       raw_token_cash: amount.nullable(),
       holds: amount,
@@ -42,7 +49,8 @@ export const cardHistorySchema = z.object({
     z.object({
       id: z.string(),
       created_at: z.string(),
-      card_id: z.string().optional(),
+      card_id: z.string().nullable().optional(),
+      decision: z.enum(["approve", "decline"]).nullable().optional(),
       posting_id: z.string().nullable(),
       direction: z.enum(["debit", "credit"]).nullable(),
       amount_token: amount.nullable(),

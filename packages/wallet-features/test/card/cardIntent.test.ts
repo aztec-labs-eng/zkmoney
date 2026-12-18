@@ -25,7 +25,7 @@ describe("card control intents", () => {
     expect(parseCardAmount(input, 2)).toBe(expected)
   })
   it("binds loaded control revisions without a Vault cap transaction", () => {
-    expect(cardControlIntent("lock", {}, snapshot, 2)).toEqual({
+    expect(cardControlIntent("lock", {}, snapshot, 2, "card-1")).toEqual({
       method: "PUT",
       path: "/card/cards/card-1/lock",
       payload: { locked: true, expectedRevision: "3" },
@@ -38,4 +38,17 @@ describe("card control intents", () => {
       payload: { perTransaction: "1000", perDay: "2000", expectedRevision: "7" },
     })
   })
+})
+
+it("requires a selected live card for lock but keeps caps at holder level", () => {
+  const replaced = {
+    ...snapshot,
+    cards: [{ ...snapshot.cards[0]!, id: "closed", status: "closed" }, ...snapshot.cards],
+  }
+  expect(cardControlIntent("lock", {}, replaced, 2, "closed")).toBeUndefined()
+  expect(cardControlIntent("lock", {}, replaced, 2, "card-1")?.path).toBe("/card/cards/card-1/lock")
+  expect(
+    cardControlIntent("caps", { perTransaction: "1", perDay: "2" }, { ...snapshot, cards: [] }, 2)
+      ?.path,
+  ).toBe("/card/caps")
 })

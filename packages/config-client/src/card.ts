@@ -4,8 +4,11 @@ const digest = z.string().regex(/^0x[0-9a-fA-F]{64}$/)
 const endpoint = z.url().refine((value) => {
   const url = new URL(value)
   return (
-    url.protocol === "https:" ||
-    (url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname))
+    url.pathname === "/" &&
+    url.search === "" &&
+    url.hash === "" &&
+    (url.protocol === "https:" ||
+      (url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname)))
   )
 }, "Card endpoint requires HTTPS")
 /** Absence disables card activation. Deployment identity and capability evidence come from the profile. */

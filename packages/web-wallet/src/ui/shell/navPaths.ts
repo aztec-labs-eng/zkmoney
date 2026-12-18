@@ -2,6 +2,7 @@
 export const PORTFOLIO_PATH = "/"
 export const WALLET_PATH = "/wallet"
 export const PAYMENTS_PATH = "/payments"
+export const CARD_PATH = "/card"
 export const SAVINGS_PATH = "/savings"
 export const INVEST_PATH = "/invest"
 export const POTS_PATH = "/pots"

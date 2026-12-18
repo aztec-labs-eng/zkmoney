@@ -1,3 +1,4 @@
+import { z } from "zod"
 import { WalletError } from "../errors"
 import { Buffer } from "buffer"
 import { ed25519 } from "@noble/curves/ed25519"
@@ -45,6 +46,50 @@ export type CardAuthority =
       profile: "initial_v1" | "rotated_v2"
     }
 
+const decimal = z.string().regex(/^(0|[1-9][0-9]*)$/)
+const base64 = (bytes: number) =>
+  z.string().refine((text) => {
+    const decoded = Buffer.from(text, "base64")
+    return decoded.length === bytes && decoded.toString("base64") === text
+  })
+const authorityFields = {
+  holderId: z.string().min(1),
+  authVersion: decimal,
+  generationId: z.string().min(1),
+  generation: decimal,
+  profile: z.enum(["initial_v1", "rotated_v2"]),
+}
+const sessionSchema = z.object({
+  ...authorityFields,
+  token: z.string().min(1),
+  expiresIn: z.number().int().positive().max(900),
+})
+const authoritySchema = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("unbound") }),
+  z.object({ status: z.literal("bound"), ...authorityFields }),
+])
+export const cardOperationSchema = z.object({
+  operation: z.string().min(1),
+  status: z.string().min(1),
+})
+export const cardOperationStatusSchema = z.object({ status: z.string().min(1) })
+const challengeSchema = z.object({
+  challenge: z.object({
+    version: z.literal(1),
+    purpose: z.enum(["bind", "session", "rotate", "recover"]),
+    audience: z.string().min(1),
+    program: z.string().min(1),
+    chain: z.string().min(1),
+    account: base64(20),
+    key: base64(32),
+    generation: decimal,
+    payloadDigest: base64(32),
+    nonce: z.string().min(1).max(256),
+    expires: decimal,
+  }),
+  signature: base64(64),
+})
+
 /** HTTP transport never retries a mutation. Its caller retains the signed intent for reconciliation. */
 export function createCardGateway(
   config: CardGatewayConfig,
@@ -53,12 +98,16 @@ export function createCardGateway(
 ) {
   const base = new URL(config.url)
   if (
-    base.protocol !== "https:" &&
-    !(base.protocol === "http:" && ["localhost", "127.0.0.1"].includes(base.hostname))
+    base.pathname !== "/" ||
+    base.search !== "" ||
+    base.hash !== "" ||
+    (base.protocol !== "https:" &&
+      !(base.protocol === "http:" && ["localhost", "127.0.0.1"].includes(base.hostname)))
   ) {
     throw new WalletError("invariant", "card_gateway_requires_https")
   }
   const request = async <T>(
+    schema: z.ZodType<T>,
     method: string,
     path: string,
     body?: unknown,
@@ -67,25 +116,44 @@ export function createCardGateway(
   ): Promise<T> => {
     if (!/^\/card\/[A-Za-z0-9/_-]+$/.test(path))
       throw new WalletError("invariant", "invalid_card_route")
-    const response = await fetcher(new URL(path, base), {
-      method,
-      signal,
-      cache: "no-store",
-      credentials: "omit",
-      redirect: "error",
-      headers: {
-        "Content-Type": "application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    })
-    if (!response.ok)
-      throw new WalletError("card.requestFailed", undefined, {
-        data: { status: String(response.status) },
+    try {
+      const response = await fetcher(new URL(path, base), {
+        method,
+        signal,
+        cache: "no-store",
+        credentials: "omit",
+        redirect: "error",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       })
-    return response.json() as Promise<T>
+      if (!response.ok) {
+        throw new WalletError("card.requestFailed", undefined, {
+          data: { status: String(response.status) },
+        })
+      }
+      const parsed = schema.safeParse(await response.json())
+      if (!parsed.success) throw new WalletError("card.requestFailed")
+      return parsed.data
+    } catch (error) {
+      if (error instanceof WalletError) throw error
+      throw new WalletError("card.requestFailed")
+    }
   }
+
   const validate = (c: CardAuthChallenge, signature: string) => {
+    let verified = false
+    try {
+      verified = ed25519.verify(
+        Uint8Array.from(Buffer.from(signature, "base64")),
+        cardChallengeBytes(c),
+        config.signingPublicKey,
+      )
+    } catch {
+      throw new WalletError("card.invalidChallenge")
+    }
     if (
       c.version !== 1 ||
       c.audience !== config.audience ||
@@ -93,24 +161,23 @@ export function createCardGateway(
       c.program !== config.program ||
       !/^[0-9]{1,20}$/.test(c.expires) ||
       BigInt(c.expires) <= BigInt(Math.floor(now() / 1000)) ||
-      !ed25519.verify(
-        Uint8Array.from(Buffer.from(signature, "base64")),
-        cardChallengeBytes(c),
-        config.signingPublicKey,
-      )
+      !verified
     ) {
       throw new WalletError("card.invalidChallenge")
     }
   }
   return {
     async challenge(input: CardChallengeInput, signal?: AbortSignal) {
-      const result = await request<{ challenge: CardAuthChallenge; signature: string }>(
+      const result = await request(
+        challengeSchema,
         "POST",
         "/card/auth/challenge",
         input,
         undefined,
         signal,
-      )
+      ).catch(() => {
+        throw new WalletError("card.invalidChallenge")
+      })
       validate(result.challenge, result.signature)
       if (
         Object.entries(input).some(
@@ -127,7 +194,8 @@ export function createCardGateway(
       signal?: AbortSignal,
     ) {
       validate(challenge, serverSignature)
-      return request<CardAuthority>(
+      return request(
+        authoritySchema,
         "POST",
         "/card/auth/authority",
         { challenge, serverSignature, proof },
@@ -143,7 +211,8 @@ export function createCardGateway(
       signal?: AbortSignal,
     ) {
       validate(challenge, serverSignature)
-      return request<{ salt: string }>(
+      return request(
+        z.object({ salt: base64(32) }),
         "POST",
         "/card/auth/rotation/recover",
         { challenge, serverSignature, proof, generation },
@@ -161,7 +230,8 @@ export function createCardGateway(
       validate(challenge, serverSignature)
       if (cardBase64(signer.publicKey) !== challenge.key)
         throw new WalletError("card.invalidChallenge")
-      return request<CardSession>(
+      return request(
+        sessionSchema,
         "POST",
         "/card/auth/session",
         {
@@ -180,7 +250,8 @@ export function createCardGateway(
         .replace(/=/g, "")
         .replace(/\+/g, "-")
         .replace(/\//g, "_")
-      return request<CardOperation>(
+      return request(
+        cardOperationSchema,
         "GET",
         `/card/operations/by-request/${route}/${requestRef}`,
         undefined,
@@ -188,8 +259,8 @@ export function createCardGateway(
         signal,
       )
     },
-    read<T>(path: string, session: CardSession, signal?: AbortSignal) {
-      return request<T>("GET", path, undefined, session.token, signal)
+    read<T>(path: string, session: CardSession, schema: z.ZodType<T>, signal?: AbortSignal) {
+      return request(schema, "GET", path, undefined, session.token, signal)
     },
     signIntent(
       method: "POST" | "PUT",
@@ -220,7 +291,7 @@ export function createCardGateway(
       intent: CardSignedIntent,
       signal?: AbortSignal,
     ) {
-      return request<CardOperation>(method, path, intent, session.token, signal)
+      return request(cardOperationSchema, method, path, intent, session.token, signal)
     },
   }
 }

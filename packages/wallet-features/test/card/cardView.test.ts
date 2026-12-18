@@ -8,6 +8,13 @@ import {
 const vault: CardVaultSnapshot = {
   id: "vault",
   status: "active",
+  observation: {
+    state: "current",
+    checkpointId: "checkpoint-1",
+    revision: "3",
+    finality: "finalized",
+  },
+  available: { purchase: "38260", fast: null },
   admitted_cash: "45000",
   raw_token_cash: "90000",
   holds: "3740",
@@ -19,7 +26,7 @@ const vault: CardVaultSnapshot = {
   block_time: "2026-12-18T12:00:00Z",
 }
 describe("card funds", () => {
-  it("subtracts obligations once and keeps arriving credits out of spendable cash", () => {
+  it("uses authoritative capacity and keeps arriving credits out of spendable cash", () => {
     expect(cardFunds(vault, true)).toEqual({
       available: 38260n,
       cash: 45000n,
@@ -31,17 +38,19 @@ describe("card funds", () => {
     [{ ...vault, accounting_blocked: true }, true],
     [{ ...vault, height: null }, true],
     [vault, false],
+    [{ ...vault, observation: { ...vault.observation, state: "stale" } }, true],
+    [{ ...vault, available: { purchase: null, fast: null } }, true],
   ] as const)("does not guess unavailable capacity", (snapshot, fresh) => {
     expect(cardFunds(snapshot, fresh).available).toBeUndefined()
   })
 })
-it("collects independently after 35 days from inclusion, including a partial collection", () => {
-  const exit = { state: "included" as const, includedAt: 1000n, requested: 500n, collected: 100n }
-  expect(independentExitView(exit, 3024999n).state).toBe("waiting")
-  expect(independentExitView(exit, 3025000n)).toEqual({
+it("uses the exit note maturity, including its request window and partial collection", () => {
+  const exit = { state: "included" as const, maturesAt: 3025180n, requested: 500n, collected: 100n }
+  expect(independentExitView(exit, 3025179n).state).toBe("waiting")
+  expect(independentExitView(exit, 3025180n)).toEqual({
     state: "ready",
     remaining: 400n,
-    maturesAt: 3025000n,
+    maturesAt: 3025180n,
   })
   expect(independentExitView({ ...exit, state: "unknown" }, 4025000n).state).toBe("unknown")
 })

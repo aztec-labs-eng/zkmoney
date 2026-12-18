@@ -21,10 +21,14 @@ export function cardControlIntent(
   fields: Record<string, string>,
   snapshot: CardSnapshot,
   decimals: number,
+  cardId?: string,
 ) {
-  const card = snapshot.cards[0]
-  if (!card) return undefined
-  if (action === "lock")
+  const card = snapshot.cards.find(
+    (entry) =>
+      entry.id === cardId && entry.status !== "closed" && entry.provider_restriction !== "closed",
+  )
+  if (action === "lock" && !card) return undefined
+  if (action === "lock" && card)
     return {
       method: "PUT" as const,
       path: `/card/cards/${card.id}/lock`,

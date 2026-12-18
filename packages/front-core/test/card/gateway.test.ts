@@ -31,10 +31,10 @@ const challenge: CardAuthChallenge = {
   audience: "wallet",
   chain: "31337",
   program: "program",
-  account: "account",
+  account: cardBase64(new Uint8Array(20)),
   key: cardBase64(signer.publicKey),
   generation: "1",
-  payloadDigest: "digest",
+  payloadDigest: cardBase64(new Uint8Array(32)),
   nonce: "nonce",
   expires: "200",
 }
@@ -111,9 +111,13 @@ describe("card gateway transport", () => {
     expect(new Headers(sent?.headers).get("Authorization")?.split(" ")[1]).toBe(session.token)
   })
   it("does not retry an ambiguous mutation or expose response diagnostics", async () => {
+    let calls = 0
     const gateway = createCardGateway(
       config,
-      (async () => new Response("private provider error", { status: 503 })) as typeof fetch,
+      (async () => {
+        calls++
+        return new Response("private provider error", { status: 503 })
+      }) as typeof fetch,
       () => 100_000,
     )
     const intent = gateway.signIntent(
@@ -129,5 +133,51 @@ describe("card gateway transport", () => {
       code: "card.requestFailed",
       data: { status: "503" },
     })
+    expect(calls).toBe(1)
+  })
+})
+
+it("rejects a matching challenge signed with an untrusted key", async () => {
+  const gateway = createCardGateway(
+    config,
+    (async () =>
+      Response.json({
+        challenge,
+        signature: cardBase64(
+          ed25519.sign(cardChallengeBytes(challenge), new Uint8Array(32).fill(9)),
+        ),
+      })) as typeof fetch,
+    () => 100_000,
+  )
+  await expect(gateway.challenge(challenge)).rejects.toMatchObject({
+    code: "card.invalidChallenge",
+  })
+})
+it.each([
+  async () => {
+    throw new Error("private network diagnostics")
+  },
+  async () => new Response("<html>private diagnostics</html>"),
+  async () => Response.json({ operation: 23, status: "pending" }),
+])("maps transport or malformed operation responses to a wallet error", async (fetcher) => {
+  const gateway = createCardGateway(config, fetcher as typeof fetch, () => 100_000)
+  await expect(
+    gateway.read(
+      "/card/operations/op",
+      session,
+      (
+        await import("../../src/engine/card/gateway")
+      ).cardOperationSchema,
+    ),
+  ).rejects.toMatchObject({ code: "card.requestFailed" })
+})
+it("rejects malformed signature lengths with a typed challenge error", async () => {
+  const gateway = createCardGateway(
+    config,
+    (async () => Response.json({ challenge, signature: "AA==" })) as typeof fetch,
+    () => 100_000,
+  )
+  await expect(gateway.challenge(challenge)).rejects.toMatchObject({
+    code: "card.invalidChallenge",
   })
 })

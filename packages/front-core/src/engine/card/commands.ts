@@ -15,6 +15,7 @@ export interface CardCommand {
 export type CardCommandEvent =
   | { type: "prepare"; command: CardCommand }
   | { type: "unknown" }
+  | { type: "notAccepted" }
   | { type: "accepted"; operation: string }
   | { type: "resolved"; operation: string; state: "completed" | "refused" }
 
@@ -41,14 +42,16 @@ export function cardCommandTransition(
       throw new WalletError("card.intentConflict")
     return { ...current, state: "pending", operation: event.operation }
   }
+  if (event.type === "notAccepted")
+    return current.operation ? undefined : { ...current, state: "refused" }
   if (current.operation !== event.operation) return undefined
   return { ...current, state: event.state }
 }
 
 /** The session namespace prevents another account from resuming a saved signed command. */
-export function createCardCommands(db: Database, namespace: string) {
+export function createCardCommands(db: Database) {
   const store = persistentStore<CardCommand>(db, {
-    prefix: `${namespace}card/commands`,
+    prefix: "card/commands",
     version: 1,
     id: (r) => r.id,
     load: "all",

@@ -65,6 +65,7 @@ const backup = (part: keyof BackupWords, end = ""): Choice => ({
 /** One entry per code, so a code without an entry, or an entry naming no code, fails the typecheck. */
 export const errorCatalog = {
   "card.requestFailed": failure,
+  "card.requestRefused": failure,
   "card.invalidChallenge": failure,
   "card.intentConflict": failure,
   "card.storageUnavailable": failure,

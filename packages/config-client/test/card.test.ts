@@ -36,10 +36,13 @@ describe("card program profile", () => {
       }).success,
     ).toBe(false)
   })
-  it.each(["http://card.example", "javascript:alert(1)", "http://localhost.evil.test"])(
-    "rejects an insecure remote gateway: %s",
-    (gatewayUrl) => {
-      expect(cardProgramSchema.safeParse({ ...program, gatewayUrl }).success).toBe(false)
-    },
-  )
+  it.each([
+    "http://card.example",
+    "javascript:alert(1)",
+    "http://localhost.evil.test",
+    "https://card.example/prefix",
+    "https://card.example/?secret=1",
+  ])("rejects an insecure remote gateway: %s", (gatewayUrl) => {
+    expect(cardProgramSchema.safeParse({ ...program, gatewayUrl }).success).toBe(false)
+  })
 })
