@@ -275,7 +275,7 @@ export function txRowView(item: TxItem, now: number): ActivityRowView {
     counterparty,
     contact: item.contact,
     counterpartyTag: item.counterpartyTag,
-    avatarIcon: link ? "link" : tx.status === "pending" ? "clock-outline" : undefined,
+    avatarIcon: link ? "link" : tx.status === "pending" ? "clock" : undefined,
     timestamp: rowTimestamp(tx.timestamp, now),
     timestampMs: tx.timestamp,
     amount: `${item.direction === "out" ? "-" : "+"}${usdCents(item.amount)}`,

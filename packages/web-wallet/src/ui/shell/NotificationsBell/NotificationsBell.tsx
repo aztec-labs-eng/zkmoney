@@ -52,7 +52,7 @@ function BellButton({
   return (
     <TopNavIconButton
       variant="outline"
-      icon="notification-2-line"
+      icon="bell"
       ariaLabel={label}
       expanded={expanded}
       onClick={onClick}

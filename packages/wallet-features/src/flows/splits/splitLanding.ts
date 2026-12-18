@@ -2,15 +2,18 @@
 import {
   splitShareRequestId,
   type FoundSplit,
+  type PayDetailsRef,
   type PayMethod,
   type QueryState,
   type Split,
   type SplitPayer,
+  type SplitRecord,
 } from "@obsidion/front-core/headless"
 import { fmt } from "../../fmt"
 import copy from "../../splits/SplitLandingScreen/SplitLandingScreen.copy"
 import { shareSentIn, type SentRows } from "../../splits/sharePay"
 import { payAmount, type PayAsk } from "../requests/payMethods"
+import type { Claim } from "../requests/requestLandingTransition"
 import type { PayableShare, ShareLink } from "./sharePayFlow"
 
 /**
@@ -223,10 +226,16 @@ export function settledAmount(split: Pick<Split, "token" | "shares">): {
   return { amount: total.slice(0, dot), cents: total.slice(dot) }
 }
 
-/** A share a signed-in payer opened from its split's link, as Home's pay sheet takes it. */
+/**
+ * A share a signed-in payer opened from its split's or request's link, as Home's pay sheet takes it.
+ * `claim`: this device said the payer paid it another way, so the sheet opens on its paid page.
+ */
 export interface LinkShare {
   share: PayableShare
   link: ShareLink
+  claim?: Claim
+  /** The requester's ways the link names, which name the way a claim says. */
+  payDetails?: PayDetailsRef
 }
 
 /** The router state a split's link sends a signed-in payer Home with: the share's pay sheet. */
@@ -252,7 +261,7 @@ export function hostsSignup(state: unknown): boolean {
  * Share `share` of the split `seed` names, as a signed-in payer pays it from their balance: the
  * request it fulfills, and the requester's address the link pins.
  */
-export function linkShare(split: Split, seed: Uint8Array, share: number): LinkShare {
+export function linkShare(split: Split, seed: Uint8Array, share: number, claim?: Claim): LinkShare {
   const { token, requester, note } = split
   return {
     share: {
@@ -264,6 +273,8 @@ export function linkShare(split: Split, seed: Uint8Array, share: number): LinkSh
       ...(note && { note }),
     },
     link: { ...(requester.address && { requesterPin: requester.address }) },
+    ...(claim && { claim }),
+    ...(claim && split.payDetails && { payDetails: split.payDetails }),
   }
 }
 
@@ -286,4 +297,18 @@ export function splitSentShare(
   const share = sent.indexOf(true)
   if (share !== -1) return share
   return sent.includes(undefined) ? undefined : null
+}
+
+/**
+ * Which of the requester's own splits a link shows: the record created at the same moment with the
+ * same bill. Undefined while this device holds no such record.
+ */
+export function ownSplitIndex(records: readonly SplitRecord[], split: Split): number | undefined {
+  const same = (record: SplitRecord) =>
+    record.createdAt === split.createdAt &&
+    record.mineAtomic === split.mineAtomic &&
+    record.token.address === split.token.address &&
+    record.shares.length === split.shares.length &&
+    record.shares.every((share, i) => share.amountAtomic === split.shares[i]!.amountAtomic)
+  return records.find(same)?.index
 }

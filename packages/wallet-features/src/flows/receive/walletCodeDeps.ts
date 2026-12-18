@@ -49,7 +49,7 @@ export function walletCodeDeps(
     Pick<PayDetailsSession, "auth" | "payDetails"> & {
       sipaAddresses: SipaAddresses | null
       requests: Requests
-      page: Pick<Page, "platform">
+      page: Pick<Page, "platform" | "now">
     },
   wallet: ReceiveOwner,
 ): CodeDeps | null {
@@ -85,7 +85,7 @@ export function walletCodeDeps(
         async (sipa) => (await sipaDeposits.get(sipa))?.origin,
       )
     },
-    cancel: (requestId) => requests.cancel(requestId),
+    cancel: (requestId) => requests.cancel(requestId, session.page.now()),
     list: (requestId) => requests.list(requestId),
     paid: async (code) => {
       const saved = (await requests.all()).find((r) => r.id === code.requestId)
