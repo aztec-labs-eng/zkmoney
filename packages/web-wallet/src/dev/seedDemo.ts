@@ -334,6 +334,8 @@ export async function seedDemo(
     loaders: {
       bridgeOutQuote: (_facts, ask) => mockQuoteBridgeOut(ask, page),
       resolveTag: (tag, { fresh }) => demoContactResolution(demo, tag, fresh, page),
+      // The demo has no node to read the rollup's slots from; one-second slots, as the mocks use.
+      slotGrid: async () => ({ l1GenesisTime: 0, slotDuration: 1 }),
       ...mock?.loaders,
     },
     l1Wallet: (deps) =>

@@ -232,8 +232,8 @@ export function DepositAddressSheet({
   arriving?: string
   /** The settlement token a spotted amount is swapped into, when the coin is not it. */
   swapInto?: Pick<DepositTokenOption, "symbol">
-  /** The `$` figure that fits right now, on the limits row. */
-  limitNow: string
+  /** The `$` figure that fits right now, on the limits row; undefined while the limits are unread. */
+  limitNow: string | undefined
   /** The limits drawer's rows; no drawer without them. */
   limits?: ReactNode
   /** Why capacity holds a deposit sent now: zero, short, or unreadable. */
@@ -500,7 +500,9 @@ export function DepositAddressSheet({
               >
                 <span>{copy.limits}</span>
                 <b>
-                  {fmt(copy.limitNow, { limit: limitNow })}
+                  {limitNow === undefined
+                    ? copy.limitPending
+                    : fmt(copy.limitNow, { limit: limitNow })}
                   <Icon name={limitsOpen ? "chevron-up" : "chevron-down"} size={12} />
                 </b>
               </button>
