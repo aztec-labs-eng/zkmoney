@@ -11,8 +11,9 @@ view. It has no scroll buttons. A mouse drag glides to the nearest card when rel
 that ends a drag does not press the card it started on. `ariaLabel` names the region.
 
 `PromoCard` is 88px tall with a 16px radius on the card surface, as the Accounts list. It takes a
-`title` (16px, a 20px line), an optional `body` (13px, a 16px line, secondary) 4px under it, and
-`art` in its bottom-right corner, 52x54, such as a `PromoArt`. Both lines end in an ellipsis rather
-than wrap. `onClick` makes the card a button that lifts on press and shades on hover.
+`title` (16px, a 20px line), an optional `body` (13px, a 16px line, secondary) 4px under it, and an
+`icon` centered on its right, a 20px glyph in a 40px `--surface-strong` disc (Paper
+01M90XKNP5ZJ91DYCJ72SGT4T8 b97I). Both lines end in an ellipsis rather than wrap. `onClick` makes
+the card a button that lifts on press and shades on hover.
 
 Use it for the Explore row on Accounts. One-off announcements use `PromoBanner`.

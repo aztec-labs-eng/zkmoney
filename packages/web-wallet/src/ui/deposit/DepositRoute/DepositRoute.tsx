@@ -11,10 +11,11 @@ import { useDemoMode } from "../../../dev/demoFlag"
 import { Opened } from "../../parts/useScreenFlow"
 import { BootSplash } from "../../shell/PxeBoot/PxeBoot"
 import { DepositScreen } from "../DepositScreen/DepositScreen"
+import { withAddMoney } from "../../registration/useOpenDeposit"
 
 /**
- * The deposit page, which never shows an owed registration: its way in leads where
- * `selectDepositShow` sends it once the open registration's stage is known.
+ * `/deposit` behind its gate. There is no deposit page: once the open registration's stage is known
+ * it opens Add money over Home, or goes where `selectDepositShow` sends an owed registration.
  */
 export function DepositRoute() {
   const session = useSession()
@@ -22,7 +23,7 @@ export function DepositRoute() {
   const to = useStore(session.owedRegistration, selectDepositRoute)
   const show = selectDepositShow({ to, stageUnread: !!open?.record && open.stage === undefined })
   if (show === "wait") return <BootSplash inShell />
-  if (show === "screen") return <DepositScreen />
+  if (show === "screen") return <Navigate to="/" replace state={withAddMoney(null, true)} />
   return (
     <>
       <Navigate to={show.to} replace />

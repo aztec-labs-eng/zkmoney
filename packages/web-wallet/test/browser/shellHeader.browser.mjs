@@ -124,13 +124,17 @@ const scrollTo = (page, top) =>
     }
   }, top)
 
-/** The relative luminance of a computed `rgb()` or `rgba()` color, from 0 (black) to 1 (white). */
+/**
+ * The relative luminance of a computed `rgb()`, `rgba()` or `color(srgb …)` color, from 0 (black)
+ * to 1 (white). A `color-mix()` computes to `color(srgb …)`, whose channels run from 0 to 1.
+ */
 function luminance(color) {
+  const scale = color.startsWith("color(srgb") ? 1 : 255
   const [r, g, b] = color
     .match(/[\d.]+/g)
     .slice(0, 3)
     .map((c) => {
-      const s = Number(c) / 255
+      const s = Number(c) / scale
       return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
     })
   return 0.2126 * r + 0.7152 * g + 0.0722 * b

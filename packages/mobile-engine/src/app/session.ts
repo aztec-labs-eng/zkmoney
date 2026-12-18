@@ -595,6 +595,7 @@ const mobileFront =
       core.operations,
       core.moves,
       movesReplayed.readonly,
+      derived([milestones.sync], (sync) => sync.syncing),
       {
         upgrades: core.rollup.upgrades,
         oldVersionWithdrawals: core.rollup.oldVersionWithdrawals(),

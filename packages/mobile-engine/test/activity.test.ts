@@ -617,7 +617,7 @@ describe("openActivity", () => {
       oldVersionWithdrawals: [],
       processing: new Map(),
       rotations: [],
-      catchingUp: false,
+      syncing: false,
       now: nowSec * 1000,
     } as FeedSources)
   const opened = (

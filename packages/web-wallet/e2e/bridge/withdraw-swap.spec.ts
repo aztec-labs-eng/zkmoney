@@ -183,10 +183,9 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   }
   expect(swap!.phase).toBe("done")
   expect(swap!.swapExecuteTxHash).toBeTruthy()
-  // The sheet's status step reads the record as done; leaving it lands on the withdraw page.
-  await expect(sheet.getByRole("button", { name: "Done" })).toBeVisible({ timeout: 30_000 })
+  // The sheet left for the Wallet page once the passkey was done.
   await leaveWithdrawalStatus(sheet)
-  expect(new URL(page.url()).pathname).toBe("/withdraw")
+  expect(new URL(page.url()).pathname).toBe("/wallet")
 
   // What L1 paid, against what the wallet simulated. The execution log names the tip recipient;
   // the escrow's DAI transfer to it in that tx is the tip, and it must be the committed one — the

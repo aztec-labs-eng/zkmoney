@@ -202,7 +202,7 @@ export function SideNavExpandable({
         aria-label={toggleLabel}
         onClick={() => setExpanded(!expanded)}
       >
-        <Icon name={expanded ? "arrow-down-s-line" : "chevron-right"} size={12} />
+        <Icon name={expanded ? "chevron-down" : "chevron-right"} size={12} />
       </button>
     </div>
   ) : (
@@ -236,7 +236,7 @@ export function SideNavFooterCard({ icon, label, onClick }: SideNavFooterCardPro
         <Icon name={icon} size={20} color="var(--ink)" />
       </span>
       <span className="zkm-side-nav-footer__label">{label}</span>
-      <Icon name="arrow-right-up-line" size={16} className="zkm-side-nav-footer__arrow" />
+      <Icon name="arrow-up-right" size={16} className="zkm-side-nav-footer__arrow" />
     </button>
   )
 }
@@ -244,8 +244,10 @@ export function SideNavFooterCard({ icon, label, onClick }: SideNavFooterCardPro
 export type SearchFieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, "size"> & {
   /** Muted text after the input, such as ".zk.money". */
   suffix?: ReactNode
-  /** "lg" is the 56px capsule a page leads with, as Send's. Default "md", the navigation's. */
-  size?: "md" | "lg"
+  /** "md", the default, is the 48px input a list or a dialog leads with, as the network and token
+   *  picker's. "sm" is the navigation's 44px field; "lg" is the 56px capsule a page leads with, as
+   *  Send's. */
+  size?: "sm" | "md" | "lg"
   /** After the input, such as a `SearchFieldButton` that pastes or clears. */
   trailing?: ReactNode
   /** Applies to the field's frame; the other props reach the input. */
@@ -259,11 +261,11 @@ export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(functi
 ) {
   return (
     <label
-      className={["zkm-search-field", size === "lg" && "zkm-search-field--lg", className]
+      className={["zkm-search-field", size !== "md" && `zkm-search-field--${size}`, className]
         .filter(Boolean)
         .join(" ")}
     >
-      <Icon name="magnifying-glass" size={18} className="zkm-search-field__glyph" />
+      <Icon name="search" size={18} className="zkm-search-field__glyph" />
       <input
         ref={ref}
         className="zkm-search-field__input"

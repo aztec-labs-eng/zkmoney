@@ -50,22 +50,25 @@ describe("firstDepositNetwork", () => {
 
   it("opens a wallet's flow on the wallet's chain over the remembered one", () => {
     expect(first({ intent: "wallet", walletChainId: 42161, lastNetwork: 8453 })).toBe(42161)
-    expect(first({ intent: "wallet", walletChainId: L1, lastNetwork: 8453 })).toBe(L1)
+    expect(first({ intent: "wallet", walletChainId: 10, lastNetwork: 8453 })).toBe(8453)
+    expect(first({ walletChainId: 42161 })).toBe(L1)
   })
 
-  it("falls back to the remembered, then the preferred chain when the wallet's is not offered", () => {
-    expect(first({ intent: "wallet", walletChainId: 10, lastNetwork: 42161 })).toBe(42161)
-    expect(first({ intent: "wallet", walletChainId: 10 })).toBe(8453)
-  })
-
-  it("opens Add money on the remembered chain, else on the L1", () => {
+  it("opens on the remembered chain, else on the L1, with or without a way picked", () => {
     expect(first({ lastNetwork: 42161 })).toBe(42161)
     expect(first({})).toBe(L1)
+    expect(first({ intent: "wallet", lastNetwork: 8453 })).toBe(8453)
+    expect(first({ intent: "wallet" })).toBe(L1)
   })
 
-  it("keeps an address on the L1 and a bridge off it, whatever the wallet's chain", () => {
-    expect(first({ intent: "address", walletChainId: 8453, lastNetwork: 8453 })).toBe(L1)
-    expect(first({ intent: "bridge", walletChainId: 42161, lastNetwork: L1 })).toBe(8453)
+  it("opens on the L1 when the remembered chain is no longer offered", () => {
+    expect(first({ intent: "wallet", lastNetwork: 10 })).toBe(L1)
+  })
+
+  it("keeps an address on the L1 and a bridge off it", () => {
+    expect(first({ intent: "address", lastNetwork: 8453 })).toBe(L1)
+    expect(first({ intent: "bridge", lastNetwork: L1 })).toBe(8453)
+    expect(first({ intent: "bridge", lastNetwork: 42161 })).toBe(42161)
   })
 })
 

@@ -181,6 +181,68 @@ describe("demo mode", () => {
 })
 
 describe("reportLanding", () => {
+  it("sends the same approved landing values at signup and login after a redirect", async () => {
+    vi.resetModules()
+    vi.stubEnv("VITE_ZKMONEY_API_URL", "/svc/usage")
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => ({ ok: true } as Response))
+    vi.stubGlobal("fetch", fetch)
+    const referrer = vi.spyOn(document, "referrer", "get")
+    try {
+      const { createAnalytics, ATTRIBUTED_EVENTS } = await import("../../src/lib/analytics")
+      const { captureLanding } = await import("../../src/lib/trafficSource")
+      referrer.mockReturnValue("https://www.google.com/search?q=private")
+      window.history.replaceState(
+        null,
+        "",
+        "/?utm_source=x&utm_medium=paid&utm_campaign=welcome-back-dec26&utm_content=ad-video-a",
+      )
+      createAnalytics(captureLanding(0), pageDemo).reportLanding("signup")
+      window.history.replaceState(null, "", "/onboarding")
+      referrer.mockReturnValue("https://wallet.zk.money/")
+      const analytics = createAnalytics(captureLanding(1), pageDemo)
+      for (const event of ATTRIBUTED_EVENTS) {
+        if (event !== "landing_viewed") analytics.fireOnboardingEvent(event)
+      }
+      const details = {
+        channel: "none",
+        source: "other",
+        utm_medium: "paid",
+        utm_campaign: "welcome-back-dec26",
+        utm_content: "ad-video-a",
+        referring_domain: "google.com",
+      }
+      const events = fetch.mock.calls.map(([, init]) => {
+        expect(init.credentials).toBe("omit")
+        const body = JSON.parse(String(init.body))
+        expect(body).not.toHaveProperty("session_id")
+        expect(body.props).toStrictEqual(
+          body.event === "landing_viewed" ? { page: "signup", ...details } : details,
+        )
+        return body.event
+      })
+      expect(events).toEqual(
+        expect.arrayContaining([
+          "landing_viewed",
+          "onboarding_started",
+          "onboarding_create_attempted",
+          "onboarding_account_created",
+          "wallet_entered",
+          "login_opened",
+          "login_succeeded",
+          "login_failed",
+        ]),
+      )
+    } finally {
+      referrer.mockRestore()
+      window.history.replaceState(null, "", "/")
+      localStorage.removeItem("webwallet.attribution")
+      sessionStorage.removeItem("zkm.once.landing_viewed")
+      vi.unstubAllGlobals()
+      vi.unstubAllEnvs()
+      vi.resetModules()
+    }
+  })
+
   it("reports the first landing page in a tab, once", async () => {
     vi.resetModules()
     vi.stubEnv("VITE_ZKMONEY_API_URL", "/svc/usage")
