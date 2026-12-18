@@ -33,28 +33,27 @@ export function withoutAddMoney(state: unknown): Record<string, unknown> | null 
 /**
  * Opens the deposit where `selectDepositRoute` sends it: Home's deposit sheet, the pending step
  * that resolves an owed registration, or Add money over the current page, which keeps the page's
- * router state and hash. A deposit its gate does not let through yet opens the deposit page, whose
- * gate shows what it waits on. The deposit page alone takes `state`, so a call with `state` opens
- * the page.
+ * router state and hash. A deposit its gate does not let through yet opens `/deposit`, whose gate
+ * shows what it waits on.
  */
-export function useOpenDeposit(): (options?: { replace?: boolean; state?: unknown }) => void {
+export function useOpenDeposit(): (options?: { replace?: boolean }) => void {
   const session = useSession()
   const navigate = useNavigate()
   const location = useLocation()
   const verdict = useActionVerdict(session, "deposit", useDemoMode().active())
   return useCallback(
-    ({ replace = false, state }: { replace?: boolean; state?: unknown } = {}) => {
-      if (verdict !== "open") return navigate("/deposit", { replace, state })
+    ({ replace = false }: { replace?: boolean } = {}) => {
+      if (verdict !== "open") return navigate("/deposit", { replace })
       const to = selectDepositRoute(session.owedRegistration.get())
       if (to === "/") session.page.depositSheet.set(true)
-      if (to === "/deposit" && state === undefined) {
+      if (to === "/deposit") {
         const { pathname, search, hash } = location
         return navigate(
           { pathname, search, hash },
           { replace, state: withAddMoney(location.state, replace) },
         )
       }
-      navigate(to, { replace, state: to === "/deposit" ? state : undefined })
+      navigate(to, { replace })
     },
     [verdict, session, navigate, location],
   )

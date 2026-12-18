@@ -34,6 +34,9 @@ export type AccountlessPanelEvent =
 /** Telling the requester the payer paid another way: `failed` holds why the last try didn't. */
 export type Report = { kind: "idle" } | { kind: "sending" } | { kind: "failed"; error: unknown }
 
+/** The payer's word that they paid by the requester's way `method`, last said at `at`. */
+export type Claim = { method: number; at: number }
+
 /**
  * An accountless payer's way through the requester's own ways to be paid: the ways, one way's page
  * with the payer telling the requester they paid by it, and the page once the requester heard.
@@ -41,14 +44,20 @@ export type Report = { kind: "idle" } | { kind: "sending" } | { kind: "failed"; 
 export type RequestWay =
   | { step: "ways" }
   | { step: "method"; method: number; report: Report }
-  | { step: "sent" }
+  /** The requester was told: `claim` is what the payer said, and `remind` is saying it again. */
+  | { step: "sent"; claim: Claim; remind?: Report }
 
 export type RequestWayEvent =
   | { type: "method"; method: number }
   | { type: "back" }
   | { type: "reporting" }
   | { type: "reportFailed"; error: unknown }
-  | { type: "reported" }
+  | { type: "reported"; claim: Claim }
+  /** This device told the requester earlier: the link opens on it sent. */
+  | { type: "claimed"; claim: Claim }
+  | { type: "reminding" }
+  | { type: "remindFailed"; error: unknown }
+  | { type: "reminded"; claim: Claim }
 
 export function requestWayTransition(s: RequestWay, e: RequestWayEvent): RequestWay {
   switch (e.type) {
@@ -65,7 +74,23 @@ export function requestWayTransition(s: RequestWay, e: RequestWayEvent): Request
         ? { ...s, report: { kind: "failed", error: e.error } }
         : s
     case "reported":
-      return s.step === "method" && s.report.kind === "sending" ? { step: "sent" } : s
+      return s.step === "method" && s.report.kind === "sending"
+        ? { step: "sent", claim: e.claim }
+        : s
+    case "claimed":
+      return s.step === "ways" ? { step: "sent", claim: e.claim } : s
+    case "reminding":
+      return s.step === "sent" && s.remind?.kind !== "sending"
+        ? { ...s, remind: { kind: "sending" } }
+        : s
+    case "remindFailed":
+      return s.step === "sent" && s.remind?.kind === "sending"
+        ? { ...s, remind: { kind: "failed", error: e.error } }
+        : s
+    case "reminded":
+      return s.step === "sent" && s.remind?.kind === "sending"
+        ? { step: "sent", claim: e.claim }
+        : s
   }
 }
 

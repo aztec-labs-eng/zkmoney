@@ -4,15 +4,15 @@ import { Icon } from "@obsidion/web-ds"
 const meta = {
   title: "Foundations/Icon",
   component: Icon,
-  args: { name: "send" },
+  args: { name: "arrow-up-right" },
 } satisfies Meta<typeof Icon>
 
 export default meta
 type Story = StoryObj<typeof meta>
 
 const NAMES = [
-  "send",
-  "receive",
+  "arrow-up-right",
+  "arrow-down-left",
   "scan",
   "qr-code",
   "question-circle",
@@ -36,7 +36,7 @@ const NAMES = [
   "clock",
   "copy",
   "copy",
-  "share",
+  "arrow-square-out",
   "trash",
 ]
 
@@ -64,27 +64,26 @@ export const Glyphs: Story = {
 
 /** Remix line glyphs the shell navigation and its pages use. */
 const SHELL_NAMES = [
-  "home-3-line",
+  "house",
   "wallet",
   "plus",
-  "arrow-left-right-fill",
-  "line-chart-line",
-  "coins-line",
+  "chart-line-up",
+  "coins",
   "safe-line",
-  "history-line",
-  "contacts-book-line",
-  "hearts-fill",
-  "notification-2-line",
-  "qr-code-line",
-  "eye-line",
-  "arrow-down-line",
-  "arrow-right-up-line",
-  "arrow-up-down-line",
-  "arrow-left-down-line",
-  "expand-right-line",
-  "magnifying-glass",
-  "arrow-down-s-line",
-  "arrow-up-s-line",
+  "clock-counter-clockwise",
+  "address-book",
+  "heart-fill",
+  "bell",
+  "qr-code",
+  "eye",
+  "arrow-down",
+  "arrow-up-right",
+  "arrows-down-up",
+  "arrow-down-left",
+  "arrow-line-right",
+  "search",
+  "chevron-down",
+  "chevron-up",
 ]
 
 export const ShellGlyphs: Story = {

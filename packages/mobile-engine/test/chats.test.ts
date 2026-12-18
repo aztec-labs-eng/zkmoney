@@ -68,7 +68,7 @@ function linesOf(rows: Transaction[], stored: StoredRequest[]) {
       bridgeIns: { records: [], hydrated: true },
       processing: new Map(),
       rotations: [],
-      catchingUp: false,
+      syncing: false,
       now: NOW,
     } satisfies FeedSources,
     {

@@ -70,8 +70,8 @@
   margin-left: 6px;
   color: var(--text-secondary);
 }
-.phone strong::after,
-.stacked strong::after {
+.tab.phone strong::after,
+.tab.stacked strong::after {
   content: none;
 }
 .ask {
@@ -245,12 +245,17 @@
 .tab.inline.phone {
   box-sizing: border-box;
   width: 100%;
-  padding: 4px 8px 8px;
 }
 /* Sent or failed: no sweep under the words, so no room kept for it. */
-.tab:not([data-line="keep"], .room),
-.tab.inline.phone:not([data-line="keep"]) {
+.tab:not([data-line="keep"], .room) {
   padding-bottom: 4px;
+}
+/* On a phone it is roomier, and only the sweep keeps 12px under the words. */
+.tab.phone {
+  padding: var(--space-8) var(--space-12) var(--space-12);
+}
+.tab.phone:not([data-line="keep"]) {
+  padding-bottom: var(--space-8);
 }
 .tab.inline.phone:is([data-line="safe"], [data-line="failed"]) {
   animation: drop-in 360ms cubic-bezier(0.2, 0.9, 0.3, 1.15) both,

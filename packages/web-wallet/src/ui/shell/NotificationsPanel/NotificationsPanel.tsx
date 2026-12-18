@@ -4,10 +4,9 @@ import {
   GradientInitialAvatar,
   NotificationRow,
   TopNavIconButton,
-  avatarColors,
 } from "@obsidion/web-ds"
 import { useCallback } from "react"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import { UNREAD, type NotificationEntry, type OperationRecord } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { localDay } from "@obsidion/wallet-features/dateLabels"
@@ -43,20 +42,74 @@ export function useNotificationsPanelOpen(): [boolean, (open: boolean) => void] 
   return [useStore(open), open.set]
 }
 
+/** The activity feed's glyph for each kind of transaction, so a running one reads as what it is. */
+const SENT = "arrow-up-right"
+const RECEIVED = "arrow-down-left"
+const DEPOSIT = "arrow-down"
+const WITHDRAWAL = "arrow-line-right"
+
 /** SF Symbol names the entries carry → web-ds glyphs. */
 const ICON: Record<string, string> = {
-  "arrow.down.left": "receive",
-  "arrow.up.right": "send",
+  "arrow.down.left": RECEIVED,
+  "arrow.up.right": SENT,
   "link": "link",
-  "checkmark.circle": "check",
-  "checkmark.circle.fill": "check",
+  "checkmark.circle": "check-bold",
+  "checkmark.circle.fill": "check-bold",
   "exclamationmark.triangle": "alert-triangle",
   "exclamationmark.triangle.fill": "alert-triangle",
   "arrow.uturn.backward": "reply",
-  "person.crop.circle.badge.plus": "user-follow",
+  "person.crop.circle.badge.plus": "user-plus",
   "clock.arrow.circlepath": "history-clock",
   "key": "passkey",
   "ladybug": "bug",
+}
+
+/** Each operation flow's activity glyph; a flow not listed keeps its own icon. */
+const FLOW_GLYPH: Record<string, string> = {
+  "send": SENT,
+  "withdraw": WITHDRAWAL,
+  "old-version-withdraw": WITHDRAWAL,
+  "paylink-claim-l1": WITHDRAWAL,
+  "deposit-refund": WITHDRAWAL,
+  "savings": SENT,
+  "backup-move": SENT,
+  "paylink-claim": RECEIVED,
+  "paylink-reclaim": RECEIVED,
+  "deposit": DEPOSIT,
+  "migration": DEPOSIT,
+  "migration-arrival": DEPOSIT,
+}
+
+/** A finished item's glyph, as Paper 01M90XKNP5ZJ91DYCJ72SGT4T8 bH35 draws one: a check. */
+const DONE = "check-bold"
+
+/**
+ * An entry's glyph: a finished transaction takes the check, and a running one its kind's activity
+ * glyph, so every arrow in the bell is one the activity feed draws.
+ */
+function entryGlyph(entry: NotificationEntry): string {
+  const icon = ICON[entry.icon] ?? "bell"
+  if (icon !== SENT && icon !== RECEIVED) return icon
+  if (!entry.pending && entry.severity === "success") return DONE
+  const { about } = entry
+  switch (about.kind) {
+    case "operation":
+      return FLOW_GLYPH[about.record.flow] ?? icon
+    case "bridgeLive":
+    case "bridgeEnded":
+      if (about.item.kind !== "bridge.withdrawal") return DEPOSIT
+      return about.item.record.skyMove || about.move ? SENT : WITHDRAWAL
+    case "oldVersionWithdrawal":
+      return WITHDRAWAL
+    case "registrationLive":
+    case "upgradeRun":
+    case "bridgeInEnded":
+      return DEPOSIT
+    case "paymentBridgeEnded":
+      return SENT
+    default:
+      return icon
+  }
 }
 
 /** What opening an entry does; null when it has nothing to open here. */
@@ -65,6 +118,7 @@ export type EntryOpener = (entry: NotificationEntry) => (() => void) | null
 /** The wallet's opener: every entry's detail is a route. */
 export function useRouteOpener(): EntryOpener {
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const session = useSession()
   const claims = useClaimSources(session, useContactDirectory().contacts)
   const units = useAssetUnits(session)
@@ -79,11 +133,17 @@ export function useRouteOpener(): EntryOpener {
               openMigrationDialog(route.migration === "residuals" ? "residuals" : undefined)
             if (route.activate) openTicketClaimReview(session)
             if (route.recheckLinks) sweep.recheck()
-            if (route.to) navigate(route.to, route.state ? { state: route.state } : undefined)
+            // An entry for the page already open swaps its history entry, so closing what it
+            // opened leaves no copy of the page to step back through.
+            if (route.to)
+              navigate(route.to, {
+                replace: route.to.split(/[?#]/)[0] === pathname,
+                state: route.state,
+              })
           }
         : null
     },
-    [navigate, sweep, session, claims, units, assets],
+    [navigate, pathname, sweep, session, claims, units, assets],
   )
 }
 
@@ -200,12 +260,11 @@ function EntryRow({
   const landing = notificationLanding(entry, assets)
   return (
     <NotificationRow
-      icon={ICON[entry.icon] ?? "bell"}
+      icon={entryGlyph(entry)}
       avatar={
         share && (
           <GradientInitialAvatar
             name={savedTagName(share.contactTag, claims.contacts) ?? share.contactTag}
-            colors={avatarColors(share.contactTag)}
             size={36}
           />
         )
@@ -250,7 +309,7 @@ function OperationRow({ operation }: { operation: OperationRecord }) {
   const sent = operation.state === "sent"
   return (
     <NotificationRow
-      icon={ICON[flow.icon] ?? "bell"}
+      icon={FLOW_GLYPH[operation.flow] ?? ICON[flow.icon] ?? "bell"}
       title={sent ? copy.panel.confirming : flow.live}
       description={
         stage && stage !== flow.live && operation.summary
