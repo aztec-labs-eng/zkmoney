@@ -46,11 +46,13 @@ import { usePageSides } from "./usePageSides"
 
 const ios = Platform.OS === "ios"
 const AnimatedGlass = Animated.createAnimatedComponent(GlassView)
+/** Holds the dock's pieces. From iOS 26 it lets one piece of glass flow out of another. */
+const Stack = liquidGlass ? GlassContainer : View
 
 /**
  * The dock's spring: it settles in about 0.4 s and overshoots by about 3%. It rests once about 1% of
  * its travel is left (`energyThreshold` is a share of the energy it starts with), since Reanimated's
- * default tail runs a second longer and the field keeps its old query until the card has gone.
+ * default rests later and the field keeps its old query until the card has gone.
  */
 const SPRING = { damping: 24, stiffness: 260, mass: 1, energyThreshold: 1e-4 }
 
@@ -145,7 +147,6 @@ export function SearchDock<K extends string>({
   const sides = usePageSides()
   const reduce = useReduceMotion()
   const input = useRef<ComponentRef<typeof TextInput>>(null)
-  const glass = liquidGlass
   const [listing, setListing] = useState(false)
   const { lift, focus, blur } = useLift(frame.y + frame.height)
   const veil = usePresence(open || listing, reduce)
@@ -183,7 +184,7 @@ export function SearchDock<K extends string>({
 
   const top = insets.top + layout.topBarInset + size.iconButton + space[16]
   const bottom = Math.max(insets.bottom, space[8]) + space[8]
-  const pad = useDerivedValue(() => Math.max(bottom, lift.value + space[8]), [bottom])
+  const pad = useDerivedValue(() => Math.max(bottom, lift.value + space[8]))
   const rest = useAnimatedStyle(() => ({ paddingBottom: pad.value }))
 
   // The card's height follows what it holds, on the spring, no taller than the room above the dock.
@@ -198,14 +199,10 @@ export function SearchDock<K extends string>({
   useEffect(() => {
     if (!card.mounted) shown.value = 0
   }, [card.mounted])
-  const room = useDerivedValue(
-    () => frame.height - top - pad.value - size.dock - space[10],
-    [frame.height, top],
-  )
+  const room = useDerivedValue(() => frame.height - top - pad.value - size.dock - space[10])
   const cardHeight = useDerivedValue(() => Math.max(0, Math.min(shown.value, room.value)))
 
   const activeLabel = menu.tabs.find((tab) => tab.name === menu.activeTab)?.label
-  const Stack = glass ? GlassContainer : View
   if (hidden) return null
   // The root keeps its native view. Fabric would add one only once `accessibilityViewIsModal` turns
   // on, and moving the focused field into it would take the keyboard down.
@@ -230,21 +227,36 @@ export function SearchDock<K extends string>({
           rest,
         ]}
       >
-        <Stack pointerEvents="box-none" style={styles.stack} spacing={space[8]}>
-          {card.mounted && <CardShape p={card.p} glass={glass} height={cardHeight} />}
+        {/* From iOS 26 the stack takes every touch on its area: it spans only its pieces, and a tap
+            between them closes what is open. */}
+        <Stack
+          pointerEvents="box-none"
+          style={[
+            styles.stack,
+            tabs.mounted && { minHeight: size.dock + space[16] + menuHeight(menu.tabs.length) },
+          ]}
+          spacing={space[8]}
+        >
+          <Pressable
+            accessible={false}
+            importantForAccessibility="no"
+            pointerEvents={modal ? "auto" : "none"}
+            onPress={dismiss}
+            style={StyleSheet.absoluteFill}
+          />
+          {card.mounted && <CardShape p={card.p} height={cardHeight} />}
           {card.mounted && (
             <CardBody p={card.p} open={open} height={cardHeight}>
               {children(scroll)}
             </CardBody>
           )}
           <View pointerEvents="box-none" style={styles.row}>
-            <View pointerEvents="box-none" style={styles.gridSlot}>
+            <View pointerEvents="box-none">
               {tabs.mounted && (
                 <MorphMenu
                   p={tabs.p}
                   listing={listing}
                   menu={menu}
-                  glass={glass}
                   onPick={(name) => {
                     setListing(false)
                     menu.onTabChange(name)
@@ -262,24 +274,22 @@ export function SearchDock<K extends string>({
                   if (open) onClose()
                   setListing(!listing)
                 }}
-                style={({ pressed }) => pressed && !glass && pressable.pressed}
+                style={({ pressed }) => pressed && !liquidGlass && pressable.pressed}
               >
-                <Surface glass={glass} interactive style={[styles.grid, !glass && styles.lift]}>
+                <Surface interactive style={styles.grid}>
                   <GridIcon p={tabs.p} />
                 </Surface>
               </Pressable>
             </View>
             <Surface
-              glass={glass}
               style={[
                 styles.field,
-                !glass && styles.lift,
-                !glass && styles.solidField,
-                !glass && open && styles.focused,
-                !glass && disabled && styles.off,
+                !liquidGlass && styles.solidField,
+                !liquidGlass && open && styles.focused,
+                !liquidGlass && disabled && styles.off,
               ]}
             >
-              <View style={[styles.fieldInside, glass && disabled && styles.off]}>
+              <View style={[styles.fieldInside, liquidGlass && disabled && styles.off]}>
                 <Icon
                   name="search-field"
                   size={20}
@@ -336,20 +346,20 @@ function drive(to: number, reduce: boolean, done?: (finished?: boolean) => void)
   return withSpring(to, SPRING, done)
 }
 
-/** A piece of the dock: regular Liquid Glass with `glass`, else a plain fill. */
+/** A piece of the dock: regular Liquid Glass from iOS 26, else a plain fill with the dock shadow. */
 function Surface({
-  glass,
   interactive,
   style,
   children,
 }: {
-  glass: boolean
   interactive?: boolean
   style?: ComponentProps<typeof Animated.View>["style"]
   children?: ReactNode
 }) {
   const styles = useStyles()
-  if (!glass) return <Animated.View style={[styles.solid, style]}>{children}</Animated.View>
+  if (!liquidGlass) {
+    return <Animated.View style={[styles.solid, styles.lift, style]}>{children}</Animated.View>
+  }
   return (
     <AnimatedGlass glassEffectStyle="regular" isInteractive={interactive} style={style}>
       {children}
@@ -381,29 +391,22 @@ function Veil({ p, modal, onPress }: { p: SharedValue<number>; modal: boolean; o
  * back into it. Its place counts up from the bar's lower edge, which holds still as the card's height
  * changes.
  */
-function CardShape({
-  p,
-  glass,
-  height,
-}: {
-  p: SharedValue<number>
-  glass: boolean
-  height: SharedValue<number>
-}) {
+function CardShape({ p, height }: { p: SharedValue<number>; height: SharedValue<number> }) {
   const styles = useStyles()
   const above = size.dock + space[10]
   const shape = useAnimatedStyle(() => {
     const t = p.value
     return {
       left: interpolate(t, [0, 1], [above, 0]),
-      bottom: interpolate(t, [0, 1], [0, above]),
+      // The spring's undershoot as it closes would push the shape under the field.
+      bottom: Math.max(0, interpolate(t, [0, 1], [0, above])),
       height: interpolate(t, [0, 1], [size.dock, height.value]),
       borderRadius: interpolate(t, [0, 1], [size.dock / 2, radius[24]], Extrapolation.CLAMP),
     }
   })
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <Surface glass={glass} style={[styles.shape, !glass && styles.lift, shape]} />
+      <Surface style={[styles.shape, shape]} />
     </View>
   )
 }
@@ -422,10 +425,7 @@ function CardBody({
 }) {
   const styles = useStyles()
   const slot = useAnimatedStyle(() => ({ height: height.value }))
-  const style = useAnimatedStyle(() => ({
-    opacity: interpolate(p.value, [0.55, 1], [0, 1], Extrapolation.CLAMP),
-    transform: [{ translateY: (1 - p.value) * space[12] }],
-  }))
+  const style = useRise(p)
   return (
     <Animated.View pointerEvents={open ? "box-none" : "none"} style={slot}>
       <Animated.View style={[styles.body, style]}>{children}</Animated.View>
@@ -467,24 +467,21 @@ function MorphMenu<K extends string>({
   p,
   listing,
   menu,
-  glass,
   onPick,
 }: {
   p: SharedValue<number>
   listing: boolean
   menu: SearchDockMenu<K>
-  glass: boolean
   onPick(name: K): void
 }) {
   const styles = useStyles()
-  const count = menu.tabs.length
-  const height = count * size.dockTab + (count - 1) * space[4] + 2 * space[8]
+  const height = menuHeight(menu.tabs.length)
   const shape = useAnimatedStyle(() => {
     const t = p.value
     return {
       width: interpolate(t, [0, 1], [size.dock, MENU_WIDTH]),
       height: interpolate(t, [0, 1], [size.dock, height]),
-      bottom: interpolate(t, [0, 1], [0, size.dock + space[16]]),
+      bottom: Math.max(0, interpolate(t, [0, 1], [0, size.dock + space[16]])),
       borderRadius: interpolate(
         t,
         [0, 1],
@@ -493,13 +490,10 @@ function MorphMenu<K extends string>({
       ),
     }
   })
-  const rows = useAnimatedStyle(() => ({
-    opacity: interpolate(p.value, [0.55, 1], [0, 1], Extrapolation.CLAMP),
-    transform: [{ translateY: (1 - p.value) * space[12] }],
-  }))
+  const rows = useRise(p)
   return (
     <View pointerEvents="box-none" style={styles.menu}>
-      <Surface glass={glass} style={[styles.menuShape, !glass && styles.lift, shape]} />
+      <Surface style={[styles.menuShape, shape]} />
       <Animated.View
         pointerEvents={listing ? "box-none" : "none"}
         style={[styles.menuRows, { height, bottom: size.dock + space[16] }, rows]}
@@ -534,6 +528,19 @@ function MorphMenu<K extends string>({
 /** The menu's width once open. */
 const MENU_WIDTH = 216
 
+/** The menu's height once open, for `count` tabs. */
+function menuHeight(count: number) {
+  return count * size.dockTab + (count - 1) * space[4] + 2 * space[8]
+}
+
+/** What the card or the menu holds, fading in and rising once its shape has nearly grown. */
+function useRise(p: SharedValue<number>) {
+  return useAnimatedStyle(() => ({
+    opacity: interpolate(p.value, [0.55, 1], [0, 1], Extrapolation.CLAMP),
+    transform: [{ translateY: (1 - p.value) * space[12] }],
+  }))
+}
+
 /**
  * How far the keyboard reaches up over the screen while the dock's field has focus, on the UI
  * thread, with the field's `focus` and `blur` to call. On iOS it follows the keyboard's frame each
@@ -552,9 +559,10 @@ function useLift(end: number) {
       if (!focused.value && state === KeyboardState.CLOSED) owner.value = false
     },
   )
+  const android = timed.lift
   const lift = useDerivedValue(() => {
     if (keyboard) return owner.value ? keyboard.height.value : 0
-    return timed.lift.value
+    return android.value
   })
   return {
     lift,
@@ -657,14 +665,13 @@ const useStyles = themedStyles(({ color, gradient, shadow }) => ({
     backgroundImage: gradient.dockFade,
   },
   scrim: { backgroundColor: color.canvas },
-  column: { ...StyleSheet.absoluteFill },
-  stack: { flex: 1, justifyContent: "flex-end", gap: space[10] },
+  column: { ...StyleSheet.absoluteFill, justifyContent: "flex-end" },
+  stack: { justifyContent: "flex-end", gap: space[10] },
   solid: { backgroundColor: color.float },
   lift: { boxShadow: shadow.dock },
   shape: { position: "absolute", right: 0 },
   body: { flex: 1, padding: space[8] },
   row: { flexDirection: "row", alignItems: "center", gap: space[10] },
-  gridSlot: { alignItems: "center" },
   grid: {
     width: size.dock,
     height: size.dock,
