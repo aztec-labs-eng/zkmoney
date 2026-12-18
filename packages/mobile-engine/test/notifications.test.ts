@@ -17,6 +17,7 @@ import { notificationText } from "@obsidion/wallet-features/flows/notifications/
 import { bell } from "@obsidion/wallet-features/notifications/notifications"
 import { describe, expect, it, vi } from "vitest"
 import { notificationItem, openNotifications } from "../src/app/notifications"
+import { copy as addCopy } from "../src/app/notifications.copy"
 import type { ContactAsk } from "../src/app/requestNotices"
 import type { NotificationItem } from "../src/protocol"
 
@@ -39,6 +40,16 @@ const receive = (target: NotificationEntry["target"]): NotificationEntry => ({
   read: false,
   firstSeenAt: 1_700_000_000_000,
   target,
+})
+
+/** A key's add as the web's bell lists it, under `id`, the web's `backup-add:` and the attempt. */
+const add = (
+  id: string,
+  about: Partial<Extract<NotificationEntry["about"], { kind: "backupAdd" }>>,
+): NotificationEntry => ({
+  ...receive({ type: "backup.add" }),
+  id,
+  about: { kind: "backupAdd", step: 4, ...about },
 })
 
 describe("notificationItem", () => {
@@ -73,8 +84,43 @@ describe("notificationItem", () => {
       opens: { withdrawal: "w1", tx: HASH },
     },
     { target: { type: "request.share", requestId: "r1" }, opens: { request: "r1" } },
-  ])("names the row the web opens for $target.type: $opens", ({ target, opens }) => {
+    // In place of the web's Passkeys sheet.
+    { target: { type: "backup.add" }, opens: { protection: true } },
+  ])("names where the web opens $target.type: $opens", ({ target, opens }) => {
     expect(notificationItem(receive(target)).opens).toEqual(opens)
+  })
+
+  describe("a key's add", () => {
+    const phoneAdd = { phoneKeyAttempts: ["a1"], phoneKeyListed: false }
+
+    it("names the phone key while its record says the add is for one, and a backup passkey else", () => {
+      const live = add("backup-add:a1:live", { step: 3 })
+      expect(notificationItem(live, phoneAdd)).toMatchObject({
+        title: addCopy.phoneKey.live,
+        description: notificationText(live).description,
+      })
+      expect(notificationItem(live).title).toBe(addCopy.backupPasskey.live)
+      const yours = add("backup-add:a1:live", { step: 2, waiting: "you" })
+      expect(notificationItem(yours, phoneAdd).title).toBe(addCopy.phoneKey.you)
+      const held = add("backup-add:a1:attention:5", { outcome: "attention" })
+      expect(notificationItem(held, phoneAdd)).toMatchObject({
+        title: addCopy.phoneKey.attention,
+        description: addCopy.attentionDescription,
+      })
+    })
+
+    it("names the account's listed phone key once a protected add's record is gone, and only then", () => {
+      const listed = { phoneKeyAttempts: [], phoneKeyListed: true }
+      const protectedAdd = add("backup-add:a2", { outcome: "protected" })
+      expect(notificationItem(protectedAdd, listed)).toMatchObject({
+        title: notificationText(protectedAdd).title,
+        description: addCopy.phoneKey.protectedDescription,
+      })
+      expect(notificationItem(add("backup-add:a2", { outcome: "stopped" }), listed)).toMatchObject({
+        title: addCopy.backupPasskey.stopped,
+        description: addCopy.stoppedDescription,
+      })
+    })
   })
 
   it.each([
@@ -184,6 +230,57 @@ describe("openNotifications", () => {
     await vi.waitFor(() => expect(list.list.get()).toEqual({ items: [], requests: [] }))
     off()
     list.close()
+  })
+
+  it("names an add of this phone's key once its record is gone, from the attempts it kept", async () => {
+    const db = openDatabase(memoryBackend())
+    const notifications = createNotifications({ db, now: () => NOW })
+    const operations = createOperations({ db, now: () => NOW })
+    await Promise.all([notifications.ready, operations.ready])
+    const seconds = memoryStore(NOW)
+    const session = {
+      bell: bell(memoryStore(SOURCES), memoryStore({ settled: true }), notifications, seconds),
+      notifications,
+      operations,
+      db,
+    }
+    const open = (attempts: readonly string[]) =>
+      openNotifications(
+        session,
+        { now: () => NOW, seconds: seconds.readonly },
+        memoryStore<readonly ContactAsk[]>([]).readonly,
+        memoryStore<readonly string[] | undefined>([]).readonly,
+        { attempts: memoryStore(attempts).readonly, phoneKeyListed: false },
+      )
+    // One page sees the add's record, which names this phone's key.
+    const first = open(["a1"])
+    const offFirst = first.list.subscribe(() => {})
+    await vi.waitFor(async () => expect(await db.get("mobile/phoneKeyAdds")).toContain("a1"))
+    offFirst()
+    first.close()
+
+    // The records are gone, and the bell keeps each add's end.
+    const stopped = (attempt: string) =>
+      notifications.record({
+        id: `backup-add:${attempt}`,
+        at: NOW,
+        kind: "backupAddEnded",
+        data: { step: 2, outcome: "stopped", endedAt: NOW },
+      })
+    await Promise.all([stopped("a1"), stopped("a2")])
+    const next = open([])
+    const offNext = next.list.subscribe(() => {})
+    const titles = () => new Map(next.list.get().items.map(({ id, title }) => [id, title]))
+    await vi.waitFor(() =>
+      expect(titles()).toEqual(
+        new Map([
+          ["backup-add:a1", addCopy.phoneKey.stopped],
+          ["backup-add:a2", addCopy.backupPasskey.stopped],
+        ]),
+      ),
+    )
+    offNext()
+    next.close()
   })
 
   it("leaves out a request link that published, and keeps a failed one and a send", async () => {

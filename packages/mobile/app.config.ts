@@ -8,7 +8,10 @@ import { versionCode } from "./plugins/androidRelease.js"
  * the apex and the wallet host whose links open the app (internal-docs/mobile/README.md, "Links").
  * `zkmoneyApi` is zkmoney-api on the variant's tier, which names the oldest build that may still
  * run, and `stores` are the variant's own pages that the Update screen opens (internal-docs/mobile/README.md,
- * "Mandatory updates").
+ * "Mandatory updates"). `features` are the features the variant's build turns on, which the app
+ * reads as `src/logic/features/features.ts` says. The page the variant bundles turns
+ * `multiPasskey` on or off by its own build (mobile-engine's `multiPasskeyOf`), and
+ * test/release.test.ts checks that the two agree.
  */
 export const VARIANTS = {
   staging: {
@@ -32,6 +35,7 @@ export const VARIANTS = {
       ios: "https://beta.itunes.apple.com/v1/app/6836748899",
       android: "https://play.google.com/store/apps/details?id=money.zk.mobile.staging",
     },
+    features: { multiPasskey: true },
   },
   production: {
     icons: {
@@ -52,6 +56,8 @@ export const VARIANTS = {
       ios: "https://apps.apple.com/app/id6838345195",
       android: "https://play.google.com/store/apps/details?id=money.zk.mobile",
     },
+    // Off in production until the multi-passkey flow ships there (Théo, 2026-12-16).
+    features: { multiPasskey: false },
   },
 }
 
@@ -59,8 +65,16 @@ const variant = process.env.APP_VARIANT || "staging"
 if (!Object.hasOwn(VARIANTS, variant)) {
   throw new Error(`APP_VARIANT is "${variant}"; set it to ${Object.keys(VARIANTS).join(" or ")}`)
 }
-const { icons, bundleIdentifier, passkeyDomain, uploadCertificate, linkHosts, zkmoneyApi, stores } =
-  VARIANTS[variant as keyof typeof VARIANTS]
+const {
+  icons,
+  bundleIdentifier,
+  passkeyDomain,
+  uploadCertificate,
+  linkHosts,
+  zkmoneyApi,
+  stores,
+  features,
+} = VARIANTS[variant as keyof typeof VARIANTS]
 const now = new Date()
 
 // The pages each host opens the app on, as its apple-app-site-association and Digital Asset Links
@@ -79,6 +93,8 @@ const config: ExpoConfig = {
     eas: { projectId: "694e3dd1-0183-49b7-8383-65dd942ec4a3" },
     // Read through expo-constants (App.tsx, src/logic/appUpdate/appUpdate.ts).
     appUpdate: { minimumVersionUrl: `${zkmoneyApi}/v1/app/minimum-version`, stores },
+    // Read through expo-constants (App.tsx), and fixed for the build.
+    features,
   },
   version: "0.1.1",
   orientation: "portrait",
@@ -97,8 +113,11 @@ const config: ExpoConfig = {
     config: { usesNonExemptEncryption: false },
     infoPlist: {
       CFBundleURLTypes: [],
-      // The words under iOS's question the first time the app asks for Face ID.
-      NSFaceIDUsageDescription: "zk.money uses Face ID to open your wallet on this phone.",
+      // The words under iOS's question the first time the app asks for Face ID. Proposed copy:
+      // staging's words, which name a phone key's payments.
+      NSFaceIDUsageDescription: features.multiPasskey
+        ? "zk.money uses Face ID to open your wallet and approve payments on this phone."
+        : "zk.money uses Face ID to open your wallet on this phone.",
       // On iOS 26 and later a payment runs on past the background time as a continued processing
       // task, one identifier each. The mode may be unneeded, which a phone has yet to show
       // (internal-docs/mobile/README.md, "Leaving the app").
