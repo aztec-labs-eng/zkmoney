@@ -44,16 +44,60 @@ Both need read access to the private aztec-rs repository.
 
 ## What ran
 
-On 2026-12-18, against staging (rollup `0x1f43…efba`), the SDK's `ObsidionWallet` ran on the Rust PXE through `NativePxe`, with a release build of `native-pxe-dev` on Linux x86_64. It registered a fresh account, synced, registered the sponsor and claim fee contracts, simulated a private call to the sponsor contract with its fee, and ran two utility functions. The same script on the TypeScript PXE, in Node, gave the same return values and the same gas.
+On 2026-12-18, against staging (rollup `0x1f43…efba`), the SDK's `ObsidionWallet` ran on the Rust PXE through `NativePxe`. It registered a fresh account, synced, registered the sponsor and claim fee contracts, simulated and sent transactions that the node took into blocks, and ran utility functions. The same steps on the TypeScript PXE gave the same return values and the same gas. The page in Chromium booted on the dev server to `wallet: "ready"` with `store: "native"`.
 
-| Step | aztec-rs | TypeScript |
-| --- | --- | --- |
-| `simulateTx` of one private call with its fee, wallet to result | 4.3 to 4.5 s | 2.1 to 2.2 s |
-| First `executeUtility` on a contract, with its sync | 1.6 to 1.8 s | 0.44 s |
-| Later `executeUtility` | 21 ms | 11 ms |
+No phone has run it: the iOS and Android builds need a Mac and the NDK, and neither ran here.
 
-The page in Chromium booted on the dev server to `wallet: "ready"` with `store: "native"`. No phone has run it: the iOS and Android builds need a Mac and the NDK, and neither ran here. No transaction was proven or sent.
+## Benchmarks
 
+`test/live/run.sh` in mobile-engine runs one wallet's lifecycle on each PXE, in rotating order, and prints the medians. A run opens a PXE on an empty store and syncs, registers an account and two contracts, simulates, then sends two transactions to inclusion. Each transaction is one private call with the sponsor contract paying its fee. The run then reads, closes the PXE and opens it again on the same store. It needs a staging node key, a native-pxe-dev config and a release build of native-pxe-dev.
+
+It compares three PXEs:
+
+- **Rust:** aztec-rs, in a release build of native-pxe-dev. The wallet calls it over HTTP on the same machine, as JSON, as the app's bridge carries it.
+- **TS, native bb:** the TypeScript PXE in Node, where bb.js proves with its native bb binary. This is the closest to the app with its native prover.
+- **TS, WASM bb:** the same, with every bb call in WASM, as the page runs without the app's prover.
+
+On 2026-12-18 it ran 5 rounds against staging, on a 4-core x86_64 Linux machine with barretenberg's CRS already downloaded. All 30 transactions reached a block. The table gives medians, with the range in brackets; an indented row is the PXE call inside the step above it.
+
+| Step | Rust | TS, native bb | TS, WASM bb |
+| --- | --- | --- | --- |
+| Open on an empty store | 0.56 s | 0.93 s | 1.49 s |
+| First sync | 0.30 s | 0.46 s | 0.32 s |
+| Register an account | 0.79 s | 0.56 s | 0.50 s |
+| Register two contracts | 0.78 s | 0.70 s | 0.64 s |
+| Simulate a transaction | 4.39 s | 2.30 s | 2.19 s |
+|   `simulateTx` | 3.15 s | 1.22 s | 1.20 s |
+| Send the first transaction, to inclusion | 10.9 s (10.2 to 13.8) | 11.6 s (11.0 to 21.4) | 15.3 s (14.5 to 18.1) |
+|   `proveTx` | 6.28 s (5.45 to 8.02) | 5.84 s (5.78 to 6.26) | 9.94 s (8.80 to 10.19) |
+| Send the second transaction, to inclusion | 11.0 s (10.8 to 26.7) | 10.9 s (10.2 to 14.2) | 14.0 s (13.1 to 20.4) |
+|   `proveTx` | 5.00 s (4.72 to 8.33) | 5.78 s (5.27 to 6.06) | 8.24 s (7.86 to 9.07) |
+|   `simulateTx`, the send's own pre-simulation | 1.53 s | 0.49 s | 0.50 s |
+| Sync after a transaction | 95 ms | 99 ms | 97 ms |
+| Read the account's notes, the first read on it | 1.74 s | 0.74 s | 0.78 s |
+| First utility call on a contract | 1.88 s | 0.81 s | 0.86 s |
+| Five more utility calls | 136 ms | 64 ms | 65 ms |
+| Open again on the same store | 0.77 s | 0.15 s | 0.15 s |
+| First utility call after that | 1.80 s | 0.64 s | 0.65 s |
+| The whole run | 36.1 s | 30.0 s | 37.1 s |
+
+Each send also holds about 4.2 s that is not the PXE's: the wallet's own work, the submit and the wait for a block.
+
+| Peak memory and CPU per run | Rust | TS, native bb | TS, WASM bb |
+| --- | --- | --- | --- |
+| The PXE's process | 465 MB (Rust process) | 1,030 MB (Node, with the wallet) | 1,383 MB (Node, with the wallet) |
+| bb | in the Rust process | 273 MB | in Node |
+| Node, with the wallet and no PXE | 785 MB | | |
+| CPU | 39.8 s Rust, 6.3 s Node | 12.0 s Node, 29.3 s bb | 60.1 s Node |
+
+What the numbers say:
+
+- **Proving is on par.** The Rust PXE proves as fast as bb's native binary does for the TypeScript PXE, and in about 40% less time than bb.js in WASM.
+- **Executing is 2 to 10 times slower.** Both PXEs made the same node calls, 8 for the simulation and 7 for the first utility call, which blocked for the same 0.76 to 0.84 s. One run's own timings split the rest. In the simulation, the sponsor contract's `fee_entrypoint_private` took 1.35 s in Rust and 0.28 s in TypeScript, and the time outside the functions, the kernels among it, took 1.74 s against 0.79 s. In the first utility call, the time beside the node calls was about 1.18 s against 0.11 s. So aztec-rs's private and utility execution is where it loses, not its node client.
+- **Opening again costs 0.6 s more** for Rust, which here starts a new process. Both PXEs sync a contract again on its first call after opening, which costs Rust 1.8 s and TypeScript 0.64 s.
+- **Memory is about even.** The Rust process peaked at 465 MB. The TypeScript PXE added about 245 MB to Node and 273 MB in bb, or about 600 MB to Node with WASM.
+
+The runs do not cover a phone, an account with history to sync, notes received from another account, or the first CRS download. Node runs the TypeScript PXE faster than the page's web view would.
 ## What it does not do yet
 
 - **Paylink claims.** `registerPaylinkContractWithKeys` writes the escrow's keys into the TypeScript PXE's own key and address stores, which the Rust PXE does not expose. A claim fails with "PXE explicit paylink key registration is unavailable".
