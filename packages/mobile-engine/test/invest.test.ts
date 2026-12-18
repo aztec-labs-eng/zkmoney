@@ -1,6 +1,7 @@
 // The account's Invest as the app reads it, and the investing assets' tokens the feed keeps out of
 // the dollar balance, and what an Invest deposit address took in.
 import type {
+  DepositTokens,
   InvestLine,
   QueryState,
   SipaDeposit,
@@ -11,7 +12,7 @@ import { memoryStore } from "@obsidion/front-core/headless"
 import type { AssetWords } from "@obsidion/config-client"
 import { describe, expect, it } from "vitest"
 import { getAddress } from "viem"
-import { selectInvestView } from "../src/app/invest"
+import { selectInvestView, type InvestDepositGate } from "../src/app/invest"
 import { selectInvestDepositView, type InvestDepositFacts } from "../src/app/investDeposit"
 import { savingsFeedContext } from "../src/app/savings"
 
@@ -38,6 +39,13 @@ const ready = <T>(value: T): QueryState<T> => ({ status: "ready", value, refresh
 const PENDING = { status: "pending", refreshing: false } as const
 // $2,000.00 at 8 decimals.
 const PRICE = { usd: 2_000n * 10n ** 8n, at: 1 }
+// An account with nothing owed.
+const SETTLED: InvestDepositGate = {
+  named: true,
+  claimPending: false,
+  depositOwed: false,
+  settling: false,
+}
 const line = (over: Partial<InvestLine["lines"][number]> = {}): InvestLine => ({
   lines: [{ asset: ETH, ...over }],
   hydrated: over.units !== undefined,
@@ -47,14 +55,32 @@ const line = (over: Partial<InvestLine["lines"][number]> = {}): InvestLine => ({
 describe("selectInvestView", () => {
   it("holds Invest back until the first balance, then opens it for a listed asset", () => {
     const view = (first: boolean) =>
-      selectInvestView(line(), ready([]), ready(new Map()), first, ["eth"], WORDS)
+      selectInvestView(
+        line(),
+        ready([]),
+        ready(new Map()),
+        first,
+        ["eth"],
+        WORDS,
+        undefined,
+        SETTLED,
+      )
     expect(view(false).available).toBe(false)
     expect(view(true).available).toBe(true)
   })
 
   it("opens Invest for a delisted asset the account holds, and gives it no words", () => {
     const held = line({ units: 1n, delisted: true })
-    const view = selectInvestView(held, ready([]), ready(new Map()), true, [], WORDS)
+    const view = selectInvestView(
+      held,
+      ready([]),
+      ready(new Map()),
+      true,
+      [],
+      WORDS,
+      undefined,
+      SETTLED,
+    )
     expect(view.available).toBe(true)
     expect(view.lines[0]?.words).toBeUndefined()
     expect(view.lines[0]?.delisted).toBe(true)
@@ -70,6 +96,8 @@ describe("selectInvestView", () => {
       true,
       ["eth"],
       WORDS,
+      undefined,
+      SETTLED,
     ).lines
     expect(eth).toMatchObject({
       id: "eth",
@@ -87,11 +115,54 @@ describe("selectInvestView", () => {
 
   it("marks a failed price read only while no price is held", () => {
     const failed: QueryState<readonly SpotPriceRead[]> = ready([{ asset: ETH, failed: true }])
-    const unpriced = selectInvestView(line(), failed, PENDING, true, ["eth"], WORDS)
+    const unpriced = selectInvestView(
+      line(),
+      failed,
+      PENDING,
+      true,
+      ["eth"],
+      WORDS,
+      undefined,
+      SETTLED,
+    )
     expect(unpriced.lines[0]?.priceFailed).toBe(true)
-    const kept = selectInvestView(line({ price: PRICE }), failed, PENDING, true, ["eth"], WORDS)
+    const kept = selectInvestView(
+      line({ price: PRICE }),
+      failed,
+      PENDING,
+      true,
+      ["eth"],
+      WORDS,
+      undefined,
+      SETTLED,
+    )
     expect(kept.lines[0]?.priceFailed).toBeUndefined()
     expect(kept.lines[0]?.move).toBeUndefined()
+  })
+
+  it("routes Deposit, Withdraw and Add money's coin by what the account owes", () => {
+    const tokens: Pick<DepositTokens, "options" | "offered"> = {
+      options: [{ address: WETH, symbol: "WETH", decimals: 18, settlesIn: WETH, swapped: false }],
+      offered: [],
+    }
+    const view = (held: InvestLine, read: typeof tokens | undefined, gate = SETTLED) =>
+      selectInvestView(held, ready([]), PENDING, true, ["eth"], WORDS, read, gate).lines[0]
+    expect(view(line({ units: 1n }), tokens)).toMatchObject({
+      deposit: "sheet",
+      withdraw: true,
+      coin: { symbol: "WETH" },
+    })
+    // An account owing its registration deposits through Add money, which lists no investing asset.
+    const owed = view(line({ units: 1n }), tokens, {
+      ...SETTLED,
+      depositOwed: true,
+      settling: true,
+    })
+    expect(owed?.deposit).toBe("page")
+    expect(owed?.coin).toBeUndefined()
+    // With the tokens unread and none held, the line offers neither.
+    const bare = view(line({ units: 0n }), undefined)
+    expect([bare?.deposit, bare?.withdraw, bare?.coin]).toEqual([undefined, undefined, undefined])
   })
 })
 

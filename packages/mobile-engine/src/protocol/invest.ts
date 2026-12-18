@@ -42,6 +42,20 @@ export interface EngineInvestLine {
   move?: InvestDayMove
   /** The price read failed and no earlier price is held. */
   priceFailed?: true
+  /**
+   * What Deposit opens, as wallet-features' `selectInvestActions` picks it: `sheet` the asset's
+   * deposit page, `page` Add money, where an account still claiming its @tag or owing its
+   * registration deposits first. Absent while no deposit takes the asset, as a delisted one, and
+   * until the deposit tokens are read.
+   */
+  deposit?: "sheet" | "page"
+  /** Withdraw shows: the account holds some. */
+  withdraw?: true
+  /**
+   * The coin Add money lists for the asset on Ethereum, as wallet-features' `selectInvestCoins`
+   * picks it. Absent while Add money lists none.
+   */
+  coin?: { symbol: string; name: string }
 }
 
 /** The account's Invest, as the web's Invest page reads it. */

@@ -1,11 +1,14 @@
 // The account's Invest: the Session's Invest line and the page's price reads, as the app reads them.
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import type { SipaIntentName } from "@obsidion/core/oxide"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   derived,
   memoryStore,
+  tagPresentationPendingOf,
   type AssetMarkets,
   type AssetPrices,
+  type DepositTokens,
   type InvestLine,
   type InvestLineFigures,
   type Milestones,
@@ -17,6 +20,9 @@ import {
   type SpotPriceRead,
 } from "@obsidion/front-core/headless"
 import type { AssetWords } from "@obsidion/config-client"
+import type { ActionState } from "@obsidion/wallet-features/actionGate"
+import { selectInvestCoins } from "@obsidion/wallet-features/flows/deposit/investDeposit"
+import { selectInvestActions } from "@obsidion/wallet-features/flows/invest/investActions"
 import {
   chartPointView,
   dayMove,
@@ -24,8 +30,14 @@ import {
   selectChartView,
   selectMarketView,
 } from "@obsidion/wallet-features/flows/invest/investView"
+import {
+  nameClaimPending,
+  registrationDepositOwed,
+  type OpenRegistrationReads,
+} from "@obsidion/wallet-features/flows/registration/openRegistration"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { assetFigure } from "@obsidion/wallet-features/format"
+import { tokenName } from "@obsidion/wallet-features/token/tokenName"
 import type {
   EngineInvest,
   EngineInvestLine,
@@ -96,6 +108,37 @@ export function selectInvestLine(
   }
 }
 
+/**
+ * Where the account stands for a deposit into Invest, as the web reads it: what Invest's Deposit
+ * reads, as wallet-features' `useActionState` reads it, and `settling` for Add money, which lists
+ * no investing asset while the account owes its registration or its @tag still shows as pending.
+ */
+export type InvestDepositGate = Pick<ActionState, "named" | "claimPending" | "depositOwed"> & {
+  settling: boolean
+}
+
+/** The account's {@link InvestDepositGate}, kept current. */
+export function investDepositGate(
+  session: OpenRegistrationReads,
+): ReadonlyStore<InvestDepositGate> {
+  const { identity, registrations, sipaDeposits, withdrawals } = session
+  return derived(
+    [identity, registrations.view, sipaDeposits.view, withdrawals.list] as const,
+    ({ value: wallet }, records) => {
+      const depositOwed = registrationDepositOwed(session)
+      return {
+        named: !wallet || !!wallet.handle,
+        claimPending: nameClaimPending(session),
+        depositOwed,
+        settling: depositOwed || tagPresentationPendingOf(records, wallet),
+      }
+    },
+  )
+}
+
+/** What Invest's Deposit and Add money read of the deposit tokens. */
+type InvestDepositTokens = Pick<DepositTokens, "options" | "offered">
+
 /** The ids of the assets whose price read failed with no earlier price held. */
 const failedPrices = (read: QueryState<readonly SpotPriceRead[]>): ReadonlySet<string> =>
   new Set(
@@ -109,7 +152,8 @@ const failedPrices = (read: QueryState<readonly SpotPriceRead[]>): ReadonlySet<s
 /**
  * The account's Invest as the web's Invest page reads it. It is available once the first balance
  * is read and the profile lists an asset or the account holds one, as wallet-features'
- * `investOpen` decides; that check sits in a hook file, which the page can't load.
+ * `investOpen` decides; that check sits in a hook file, which the page can't load. Each line's
+ * Deposit, Withdraw and Add money coin follow the web's.
  */
 export function selectInvestView(
   line: InvestLine,
@@ -118,21 +162,31 @@ export function selectInvestView(
   firstBalance: boolean,
   listed: readonly string[] | undefined,
   words: Readonly<Record<string, AssetWords>>,
+  tokens: InvestDepositTokens | undefined,
+  gate: InvestDepositGate,
 ): EngineInvest {
   const failed = failedPrices(prices)
   const changeOf = (id: string) => (changes.status === "ready" ? changes.value.get(id) : undefined)
+  const coins = tokens ? selectInvestCoins(line.lines, tokens, tokens.offered, gate.settling) : []
   return {
     available: firstBalance && (!!listed?.length || line.lines.length > 0),
     complete: line.hydrated,
     failed: line.failed,
-    lines: line.lines.map((figures) =>
-      selectInvestLine(
-        figures,
-        words,
-        changeOf(figures.asset.id),
-        failed.has("*") || failed.has(figures.asset.id),
-      ),
-    ),
+    lines: line.lines.map((figures) => {
+      const { deposit, withdraw } = selectInvestActions(figures, tokens, gate)
+      const coin = coins.find((c) => c.asset.id === figures.asset.id)?.coin
+      return {
+        ...selectInvestLine(
+          figures,
+          words,
+          changeOf(figures.asset.id),
+          failed.has("*") || failed.has(figures.asset.id),
+        ),
+        ...(deposit && { deposit }),
+        ...(withdraw && { withdraw: true as const }),
+        ...(coin && { coin: { symbol: coin.symbol, name: tokenName(coin.symbol) } }),
+      }
+    }),
   }
 }
 
@@ -190,7 +244,10 @@ export async function investMarket(
 export function openInvest(
   milestones: Pick<Milestones, "after">,
   line: ReadonlyStore<InvestLine>,
-  reads: Pick<InvestReads, "spotPrices" | "dayChanges">,
+  reads: Pick<InvestReads, "spotPrices" | "dayChanges"> & {
+    depositTokens(intent: SipaIntentName): QueryEntry<DepositTokens>
+  },
+  gate: ReadonlyStore<InvestDepositGate>,
   listed: readonly string[] | undefined,
   words: Readonly<Record<string, AssetWords>>,
 ): { view: ReadonlyStore<EngineInvest>; close(): void } {
@@ -201,9 +258,25 @@ export function openInvest(
   })
   return {
     view: derived(
-      [line, reads.spotPrices, reads.dayChanges, firstBalance.readonly] as const,
-      (invest, prices, changes, read) =>
-        selectInvestView(invest, prices, changes, read, listed, words),
+      [
+        line,
+        reads.spotPrices,
+        reads.dayChanges,
+        firstBalance.readonly,
+        reads.depositTokens("deposit"),
+        gate,
+      ] as const,
+      (invest, prices, changes, read, tokens, account) =>
+        selectInvestView(
+          invest,
+          prices,
+          changes,
+          read,
+          listed,
+          words,
+          tokens.status === "ready" ? tokens.value : undefined,
+          account,
+        ),
     ),
     close: () => closed.abort(),
   }

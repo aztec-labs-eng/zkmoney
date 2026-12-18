@@ -43,7 +43,7 @@ interface Props {
   notice?: ReactNode
   /** The tab bar's tabs, as dots under the figure. */
   pager: BalancePager
-  /** Opens the deposit address of an asset the account can deposit. */
+  /** Opens what the line's Deposit opens. */
   onDeposit(line: EngineInvestLine): void
   /** Opens the withdraw sheet of an asset the account holds some of. */
   onWithdraw(line: EngineInvestLine): void
@@ -124,15 +124,12 @@ function AssetSection({
         <AssetPrice engine={engine} line={line} />
       </Card>
       <View style={styles.actions}>
-        {/* ponytail: every listed asset has a deposit route today (ETH wraps into WETH); gate on
-            the engine's deposit tokens, as the web does, once one has none. */}
-        {!line.delisted && (
+        {line.deposit && (
           <View style={styles.action}>
             <Button icon="arrow-down-left-bold" title={copy.actions.deposit} onPress={onDeposit} />
           </View>
         )}
-        {/* As the web's, a delisted asset the account holds can still be withdrawn. */}
-        {!!line.units && BigInt(line.units) > 0n && (
+        {line.withdraw && (
           <View style={styles.action}>
             <Button
               icon="arrow-up-right-bold"

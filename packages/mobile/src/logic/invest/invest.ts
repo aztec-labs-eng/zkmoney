@@ -17,16 +17,6 @@ export function investFigure(invest: EngineInvest | undefined): Figure | undefin
 }
 
 /**
- * The investing assets Add money lists beside the dollar coins: each the profile still lists, once
- * Invest shows, as Invest's own Deposit does. None while the first deposit registers the account's
- * @tag, which only a dollar coin pays.
- */
-export function investDepositOptions(invest: EngineInvest | undefined, registering: boolean) {
-  if (registering || !invest?.available) return []
-  return invest.lines.filter((line) => !line.delisted)
-}
-
-/**
  * What the Invest deposit page shows: the address to copy, then to send to, the deposit on its
  * way, the deposit in Invest, or funds over the most one deposit sends.
  */

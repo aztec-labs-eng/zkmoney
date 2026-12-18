@@ -147,7 +147,7 @@ import {
   feedBase,
   feedSources,
 } from "@obsidion/wallet-features/flows/feedSources"
-import { slotGrids } from "@obsidion/wallet-features/flows/pageChain"
+import { depositTokenReads, slotGrids } from "@obsidion/wallet-features/flows/pageChain"
 import {
   bell,
   bellRows,
@@ -441,6 +441,8 @@ export function mobilePage(
     spotPrices: spotPrices(query, reads.spotAssets, prices),
     /** Each investing asset's change over a day, which Invest's price shows. */
     dayChanges: dayChanges(query, reads.spotAssets, prices),
+    /** What a deposit address takes for each intent, as the web's page reads it. */
+    depositTokens: depositTokenReads(query, { config: { ...config, ...profile }, chain }),
     tokenServices: pageTokenServices(wallet),
     // The app redeems no paylink ticket at sign-up.
     preparedTicket: absent<PreparedTicket>("paylink ticket"),

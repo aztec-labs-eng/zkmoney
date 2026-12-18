@@ -3,11 +3,11 @@ import { WalletError } from "@obsidion/core/errors"
 import {
   derived,
   loadDepositDisplayFacts,
-  loadDepositTokens,
   memoryStore,
   selectSipaDeposit,
   sipaSweepsReceived,
   type DepositDisplayFacts,
+  type DepositTokens,
   type QueryEntry,
   type ReadonlyStore,
   type Session,
@@ -78,6 +78,7 @@ export interface InvestDeposits {
  */
 export function openInvestDeposits(
   session: Session,
+  tokens: QueryEntry<DepositTokens>,
   spotAssets: QueryEntry<readonly SpotAsset[]>,
   words: Readonly<Record<string, AssetWords>>,
 ): InvestDeposits {
@@ -91,7 +92,7 @@ export function openInvestDeposits(
         throw new WalletError("invariant", "the account owes its registration deposit")
       const asset = (await spotAssets.read()).find((a) => a.id === id)
       if (!asset) throw new WalletError("invariant", `no investing asset ${id}`)
-      const coin = investDepositCoin(await loadDepositTokens(session.page), asset)
+      const coin = investDepositCoin(await tokens.read(), asset)
       if (!coin) throw new WalletError("invariant", `no deposit takes ${id}`)
       const [facts, minutes] = await Promise.all([
         loadDepositDisplayFacts(session.page, coin),

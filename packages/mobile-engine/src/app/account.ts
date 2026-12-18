@@ -48,7 +48,7 @@ import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDete
 import { shortRequestLink } from "@obsidion/wallet-features/flows/requests/shortRequestLink"
 import { selectAssetUnits } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { openActivity } from "./activity"
-import { investChart, investMarket, openInvest } from "./invest"
+import { investChart, investDepositGate, investMarket, openInvest } from "./invest"
 import { openSavings, savingsFeedContext, unlistedHoldings } from "./savings"
 import { openNotifications } from "./notifications"
 import { openContacts } from "./contacts"
@@ -356,12 +356,14 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       session.milestones,
       session.investLine,
       ctx.page,
+      investDepositGate(session),
       ctx.page.config.invest,
       ctx.page.config.investCopy,
     )
     const investLine = (id: string) => invest.view.get().lines.find((line) => line.id === id)
     const investDeposits = openInvestDeposits(
       session,
+      ctx.page.depositTokens("deposit"),
       ctx.page.chain.spotAssets,
       ctx.page.config.investCopy,
     )

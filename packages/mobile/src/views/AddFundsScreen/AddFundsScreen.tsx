@@ -35,7 +35,7 @@ interface Props {
   engine: EngineClient
   /** Opens the deposit address page for the token. */
   onPick(token: DepositToken): void
-  /** The investing assets Add money lists on Ethereum, each deposited through its Invest page. */
+  /** The investing assets. Ethereum lists each with a `coin`, which its Invest page deposits. */
   invest: EngineInvestLine[]
   /** Opens the Invest deposit page for the asset. */
   onInvest(line: EngineInvestLine): void
@@ -90,12 +90,12 @@ export function AddFundsScreen({
         })),
         // No other network takes a deposit into Invest. The row names no destination: the
         // deposit page says where the funds land.
-        ...(network === "ethereum" ? invest : []).map((line) => ({
-          key: line.id,
-          symbol: line.symbol,
-          name: line.words?.name ?? line.symbol,
-          pick: () => onInvest(line),
-        })),
+        // ponytail: Invest's coins follow Wallet's, as the web's `orderAddMoneyTokens` lists ETH
+        // after USDC, USDT and DAI. A Wallet coin outside those needs the engine to order the
+        // whole list, since `orderAddMoneyTokens` runs in the page only.
+        ...(network === "ethereum" ? invest : []).flatMap((line) =>
+          line.coin ? [{ key: line.id, ...line.coin, pick: () => onInvest(line) }] : [],
+        ),
       ],
       query,
     )

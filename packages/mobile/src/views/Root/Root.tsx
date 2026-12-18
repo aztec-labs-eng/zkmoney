@@ -53,7 +53,6 @@ import {
   type SignUp,
 } from "../../logic/signUp/signUp"
 import { investAccount, savingsAccount } from "../../logic/accounts/accounts"
-import { investDepositOptions } from "../../logic/invest/invest"
 import {
   back,
   backAction,
@@ -1217,9 +1216,9 @@ export function Root({
                   onHide={onHide}
                   notice={page.notice ? null : paymentNoticeOn("invest")}
                   pager={pager}
-                  // The first deposit registers the account's @tag, so it goes through Add money.
+                  // An account claiming its @tag or owing its registration uses Add money.
                   onDeposit={(line) => {
-                    if (state?.account?.registering) return open("addFunds")
+                    if (line.deposit === "page") return open("addFunds")
                     setInvesting(line)
                     setInvestFrom(undefined)
                     open("investDeposit")
@@ -1285,7 +1284,7 @@ export function Root({
                     setDepositToken(token)
                     open("deposit")
                   }}
-                  invest={investDepositOptions(account.invest, !!state?.account?.registering)}
+                  invest={account.invest?.lines ?? []}
                   onInvest={(line) => {
                     setInvesting(line)
                     setInvestFrom("addFunds")
