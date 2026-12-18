@@ -172,16 +172,24 @@ export function openLinkSplits(deps: LinkSplitDeps): LinkSplits {
     const key = bytesToHex(seed)
     const minute = page.splitOf(key)
     const arrival = page.splitArrivalOf(key)
+    let arriving = false
     let stopArrival: (() => void) | undefined
     const follow = () => {
       const now = minute.get()
       // Not on chain yet: a link shared before its publish landed opens once the arrival read finds
       // it.
       const unpublished = now.status === "ready" && now.value === null
-      if (unpublished && !stopArrival) stopArrival = arrival.subscribe(follow)
-      if (!unpublished && stopArrival) {
-        stopArrival()
-        stopArrival = undefined
+      if (unpublished !== arriving) {
+        // Set first: following the arrival read starts it, which calls `follow` again at once.
+        arriving = unpublished
+        if (unpublished) {
+          const off = arrival.subscribe(follow)
+          if (arriving) stopArrival = off
+          else off()
+        } else {
+          stopArrival?.()
+          stopArrival = undefined
+        }
       }
       const landed = arrival.get()
       const found = unpublished && landed.status === "ready" && landed.value ? landed : now
@@ -193,6 +201,8 @@ export function openLinkSplits(deps: LinkSplitDeps): LinkSplits {
     stop = () => {
       stopMinute()
       stopArrival?.()
+      stopArrival = undefined
+      arriving = false
     }
   }
   let signedIn = !!deps.account.get()
