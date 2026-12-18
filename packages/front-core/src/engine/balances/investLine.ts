@@ -10,7 +10,7 @@ import type { RecordSet } from "../store/persistentStore"
 import { derived, memoryStore, type ReadonlyStore } from "../store/store"
 import { rescale } from "../../utils/rescale"
 import { balanceScope, type BalanceEntry } from "./balances"
-import { heldShares } from "./holdings"
+import { heldEntry, heldShares } from "./holdings"
 
 /**
  * A spot holding with what its screens read of its token and portal: the token's decimals, which
@@ -81,6 +81,8 @@ export interface InvestLine {
   hydrated: boolean
   /** The assets' read failed, with none read before. */
   failed: boolean
+  /** When each asset's units were last read, ms, by asset id; absent while unread. */
+  unitsReadAt: ReadonlyMap<string, number>
 }
 
 /** A visitor's: it holds no investing asset. */
@@ -88,6 +90,7 @@ export const NO_INVEST: ReadonlyStore<InvestLine> = memoryStore<InvestLine>({
   lines: [],
   hydrated: false,
   failed: false,
+  unitsReadAt: new Map(),
 }).readonly
 
 const ready = <T>(state: QueryState<T>): T | undefined =>
@@ -138,6 +141,13 @@ export function selectInvestLine(
     ],
     hydrated: assets.status === "ready" && shown.every((asset) => unitsOf(asset) !== undefined),
     failed: assets.status === "failed",
+    unitsReadAt: new Map(
+      all.flatMap((asset) => {
+        const at =
+          scope === undefined ? undefined : heldEntry(balances, scope, asset.l2Token)?.readAt
+        return at === undefined ? [] : [[asset.id, at] as const]
+      }),
+    ),
   }
 }
 

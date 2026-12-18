@@ -222,7 +222,22 @@ describe("arrivingFunds", () => {
     expect(at([buy({})])).toMatchObject({ main: 0n, savings: 0n, invest: 800n * E18 })
     expect(at([buy({ phase: "depositSeen", deposit: deposited(E18) })]).invest).toBe(800n * E18)
     expect(at([buy({})], [moveBurn("submitting")]).invest).toBe(0n)
-    expect(at([buy({ phase: "claimed", endTime: 2_000 })]).invest).toBe(0n)
+    expect(at([buy({ phase: "failed", endTime: 2_000 })]).invest).toBe(0n)
+  })
+
+  it("counts a claimed buy until a read of the asset's units resolves after its claim", () => {
+    const claimed = move({ holdingId: "eth", trade: true, phase: "claimed", endTime: 2_000 })
+    const at = (invest?: ReadonlyMap<string, number>) =>
+      arrivingFunds({
+        ...none,
+        burns: mined,
+        moves: [claimed],
+        balanceReadAt: { main: 5_000, ...(invest ? { invest } : {}) },
+      }).invest
+    expect(at()).toBe(800n * E18)
+    expect(at(new Map([["eth", 1_500]]))).toBe(800n * E18)
+    expect(at(new Map([["btc", 3_000]]))).toBe(800n * E18)
+    expect(at(new Map([["eth", 2_000]]))).toBe(0n)
   })
 
   it("counts a move into Savings at its quote, then at the shares it landed, at its holding's price", () => {

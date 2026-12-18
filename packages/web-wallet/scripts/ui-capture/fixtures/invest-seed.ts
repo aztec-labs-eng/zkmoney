@@ -120,6 +120,8 @@ export function investLine(kind: InvestFixture): InvestLine {
     lines: [{ asset: INVEST_ASSET, units, price, value: spotUsd(units, 18, price) }],
     hydrated: true,
     failed: false,
+    // Read now: the units hold every buy the fixture claimed before.
+    unitsReadAt: new Map([[INVEST_ASSET.id, Date.now()]]),
   }
 }
 

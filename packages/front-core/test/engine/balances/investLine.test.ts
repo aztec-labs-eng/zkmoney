@@ -86,6 +86,23 @@ describe("selectInvestLine", () => {
     expect(lines(["0xe1", 0n])).toMatchObject({ lines: [{ asset: ETH }], hydrated: true })
   })
 
+  it("tells when each asset's units were read, by asset id", () => {
+    const read = {
+      records: [
+        { scope: SCOPE, token: "0xe1", atomic: E18, readAt: 4_000 },
+        { scope: SCOPE, token: "0xb2", atomic: 0n },
+      ],
+      loaded: true,
+      failed: false,
+    } as RecordSet<BalanceEntry>
+    const line = selectInvestLine(["eth", "btc"], ready([ETH, BTC]), pending, read, SCOPE)
+
+    expect(line.unitsReadAt).toEqual(new Map([["eth", 4_000]]))
+    expect(selectInvestLine(["eth"], ready([ETH]), pending, read, undefined).unitsReadAt).toEqual(
+      new Map(),
+    )
+  })
+
   it("keeps a delisted asset the account sold all of while its order still runs", () => {
     const lines = (trading: ReadonlySet<string>) =>
       selectInvestLine(
@@ -132,7 +149,7 @@ describe("selectInvestLine", () => {
     const failed = { status: "failed", refreshing: false, error: new Error("rpc") } as const
     const line = selectInvestLine(["eth"], failed, pending, balances(), SCOPE)
 
-    expect(line).toEqual({ lines: [], hydrated: false, failed: true })
+    expect(line).toEqual({ lines: [], hydrated: false, failed: true, unitsReadAt: new Map() })
   })
 })
 

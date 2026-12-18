@@ -350,10 +350,14 @@ export interface BackupMove {
   shares: ReadonlyMap<string, bigint>
 }
 
-/** When each stored balance's read resolved, ms: Main's, and each holding's shares by holding id. */
+/**
+ * When each stored balance's read resolved, ms: Main's, each holding's shares by holding id, and
+ * each investing asset's units by asset id.
+ */
 export interface BalanceReadAt {
   main?: number
   holdings?: ReadonlyMap<string, number>
+  invest?: ReadonlyMap<string, number>
 }
 
 export interface Feed {
@@ -1021,14 +1025,17 @@ export function arrivingFunds(input: {
   const burnById = new Map(burns.map((burn) => [burn.localId, burn] as const))
   for (const move of moves) {
     if (move.replayedFrom !== undefined) continue
+    const claimedAt = move.phase === "claimed" ? move.endTime : undefined
     if (move.trade && move.direction === "in") {
+      // A claimed buy counts until a read of the asset's units holds it.
+      const unread =
+        claimedAt !== undefined && (balanceReadAt.invest?.get(move.holdingId) ?? 0) < claimedAt
       const local = move.withdrawalLocalId
-      if (!isMoveSettled(move) && local !== undefined && left(burnById.get(local)))
+      if ((!isMoveSettled(move) || unread) && local !== undefined && left(burnById.get(local)))
         invest += move.amount
       continue
     }
     const holding = landsIn(move)
-    const claimedAt = move.phase === "claimed" ? move.endTime : undefined
     const unread = claimedAt !== undefined && readAt(holding) < claimedAt
     if (isMoveSettled(move) && !unread) continue
     const local = move.withdrawalLocalId
