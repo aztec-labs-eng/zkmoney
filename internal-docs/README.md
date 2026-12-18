@@ -63,6 +63,7 @@ The copy of a document in this repository is authoritative. Some documents also 
 - [`mobile/README.md`](mobile/README.md): the mobile app: why the wallet runs as a page in a hidden web view, the page and the Expo app, the bridge between them, how the app proves, and how a release reaches the stores.
 - [`mobile/android.md`](mobile/android.md): the Android app, where it differs from iOS, and what the test phone measured.
 - [`mobile/native-prover.md`](mobile/native-prover.md): the app's native Chonk prover, its barretenberg pin, builds and parity tests.
+- [`mobile/native-pxe.md`](mobile/native-pxe.md): an experiment that runs aztec-rs's PXE natively in place of the page's, its bridge, builds and what ran.
 - [`mobile/transfer-check.md`](mobile/transfer-check.md): the native background transfer-check crate, its Aztec 6 derivation exception, parity test, and removal condition.
 
 ## Security

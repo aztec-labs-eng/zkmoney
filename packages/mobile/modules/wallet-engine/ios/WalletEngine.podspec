@@ -19,9 +19,22 @@ Pod::Spec.new do |s|
   # downloads the CRS.
   crs = 'zkm-prover-v6-crs'
   s.resources = ['engine-page'] + (File.exist?(File.join(__dir__, crs)) ? [crs] : [])
+  # The app's aztec-rs PXE and its artifacts, copied here by native-pxe/build-ios.sh
+  # (internal-docs/mobile/native-pxe.md). With it the page runs no PXE of its own and the PXE proves,
+  # so the native prover is left out: both link barretenberg.
+  pxe = 'NativePxeCore.xcframework'
+  pxe_artifacts = 'native-pxe-artifacts'
+  native_pxe = File.exist?(File.join(__dir__, pxe)) && File.exist?(File.join(__dir__, pxe_artifacts))
+  s.resources += [pxe_artifacts] if native_pxe
   # The native prover, copied here by `pnpm prover:sync`. Without it the page proves with bb.js.
   prover = 'ZkmProverV6.xcframework'
-  s.vendored_frameworks = prover if File.exist?(File.join(__dir__, prover))
+  if native_pxe
+    s.vendored_frameworks = pxe
+    s.libraries = ['c++', 'iconv']
+    s.frameworks = ['CoreFoundation', 'Security']
+  elsif File.exist?(File.join(__dir__, prover))
+    s.vendored_frameworks = prover
+  end
   s.pod_target_xcconfig = {
     'DEFINES_MODULE' => 'YES'
   }

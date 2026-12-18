@@ -1,0 +1,53 @@
+[package]
+name = "native-pxe"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+
+[lib]
+# cdylib for the Android app (UniFFI), staticlib for the iOS app, rlib for the dev server and tests.
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+# Generates the apps' Kotlin and Swift bindings.
+[[bin]]
+name = "uniffi-bindgen"
+path = "uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+# Serves the page's PXE calls over HTTP, so a desktop browser or a node script can drive the
+# Rust PXE the way the app does.
+[[bin]]
+name = "native-pxe-dev"
+path = "src/bin/dev.rs"
+required-features = ["dev-server"]
+
+[features]
+bindgen = ["uniffi/cli"]
+dev-server = ["dep:tiny_http"]
+
+# aztec-rs at one commit. The app builds whatever this pins.
+[dependencies]
+aztec-artifacts = { git = "https://github.com/aztec-labs-eng/aztec-rs", rev = "500a1c4f09f6152b5854b383f656743c6f7e2f1f" }
+aztec-bb = { git = "https://github.com/aztec-labs-eng/aztec-rs", rev = "500a1c4f09f6152b5854b383f656743c6f7e2f1f" }
+aztec-foundation = { git = "https://github.com/aztec-labs-eng/aztec-rs", rev = "500a1c4f09f6152b5854b383f656743c6f7e2f1f" }
+aztec-js = { git = "https://github.com/aztec-labs-eng/aztec-rs", rev = "500a1c4f09f6152b5854b383f656743c6f7e2f1f" }
+aztec-key-store = { git = "https://github.com/aztec-labs-eng/aztec-rs", rev = "500a1c4f09f6152b5854b383f656743c6f7e2f1f" }
+aztec-pxe = { git = "https://github.com/aztec-labs-eng/aztec-rs", rev = "500a1c4f09f6152b5854b383f656743c6f7e2f1f" }
+aztec-stdlib = { git = "https://github.com/aztec-labs-eng/aztec-rs", rev = "500a1c4f09f6152b5854b383f656743c6f7e2f1f" }
+futures = "0.3"
+hex = "0.4"
+http = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
+thiserror = "2"
+tiny_http = { version = "0.12", optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
+uniffi = { version = "0.33", features = ["tokio"] }
+zeroize = "1"
+
+[profile.release]
+lto = true
+strip = true
+codegen-units = 1
+panic = "unwind"

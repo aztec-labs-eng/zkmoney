@@ -19,6 +19,11 @@ export interface EngineConfig {
    * reports to (`vite.config.ts`). Without it the page sends none.
    */
   usageUrl?: string
+  /**
+   * A `native-pxe-dev` server that stands in for the app's aztec-rs PXE in a desktop browser
+   * (internal-docs/mobile/native-pxe.md). Development only.
+   */
+  nativePxeDevUrl?: string
 }
 
 type Env = Partial<
@@ -33,7 +38,8 @@ type Env = Partial<
     | "VITE_PREDICATE_CHAIN"
     | "VITE_PREDICATE_API_KEY"
     | "VITE_PREDICATE_BASE_URL"
-    | "VITE_ZKMONEY_API_URL",
+    | "VITE_ZKMONEY_API_URL"
+    | "VITE_NATIVE_PXE_DEV_URL",
     string
   >
 >
@@ -56,5 +62,6 @@ export function readEngineConfig(env: Env): EngineConfig {
       },
     }),
     usageUrl: env.VITE_ZKMONEY_API_URL?.replace(/\/$/, "") || undefined,
+    nativePxeDevUrl: env.VITE_NATIVE_PXE_DEV_URL || undefined,
   }
 }

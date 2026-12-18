@@ -1,0 +1,8 @@
+[bindings.swift]
+module_name = "NativePxe"
+ffi_module_name = "NativePxeCore"
+ffi_module_filename = "NativePxeCore"
+
+[bindings.kotlin]
+package_name = "money.zk.nativepxe"
+cdylib_name = "native_pxe"

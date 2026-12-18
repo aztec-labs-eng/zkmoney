@@ -16,6 +16,14 @@ export interface WebKitScope {
             streams?: boolean
           }
         | undefined
+      /** The app's aztec-rs PXE, named by its Aztec major (internal-docs/mobile/native-pxe.md). */
+      [pxe: `zkmPxeV${string}`]:
+        | {
+            postMessage(
+              message: { method: string; args: string } | { open: string },
+            ): Promise<unknown>
+          }
+        | undefined
     }
   }
 }
