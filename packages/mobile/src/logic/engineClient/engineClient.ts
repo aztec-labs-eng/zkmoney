@@ -222,6 +222,39 @@ const SIGN_IN_FAILURES: Record<string, string> = {
   WalletEnginePasskeyUnverified: "passkey.unverified",
 }
 
+/**
+ * A request's failure, by the native module's name for its error. A page that has not started or
+ * loaded could not take the request: the wallet is still starting. One that took it and went away
+ * may still run it. Every other error is the app's own, and keeps a code of its own.
+ */
+const REQUEST_FAILURES: Record<string, string> = {
+  WalletEngineNotStarted: "wallet.notReady",
+  WalletEnginePageNotLoaded: "wallet.notReady",
+  WalletEnginePageLost: "wallet.lost",
+  // iOS refused a sign-up's passkey before any sheet came up.
+  WalletEnginePasskeyUnverified: "passkey.unverified",
+  WalletEngineRefused: "native.refused",
+  WalletEngineReply: "native.reply",
+  WalletEnginePasskeyAnswer: "native.passkeyAnswer",
+  WalletEnginePasskeyUnavailable: "native.passkeyUnavailable",
+  WalletEngineNoWindow: "native.noWindow",
+  WalletEnginePageMissing: "native.pageMissing",
+}
+
+/**
+ * The native module's name for an error: Android's errors carry it as their code, and iOS's carry
+ * the code expo-modules derives from it, such as `ERR_WALLET_ENGINE_NO_WINDOW`.
+ */
+function nativeName(e: unknown): string {
+  const code = String((e as { code?: unknown } | null)?.code)
+  const [, words] = /^ERR_WALLET_ENGINE_([A-Z_]+)$/.exec(code) ?? []
+  if (!words) return code
+  return `WalletEngine${words
+    .split("_")
+    .map((word) => word.charAt(0) + word.slice(1).toLowerCase())
+    .join("")}`
+}
+
 /** The remembered accounts in the native module's JSON, without anything that is not one. */
 function rememberedFrom(json: string): readonly RememberedAccount[] {
   let items: unknown
@@ -368,17 +401,8 @@ export function createEngineClient(
     try {
       return JSON.parse(await native[via](method, JSON.stringify(params)))
     } catch (e) {
-      const code = (e as { code?: unknown } | null)?.code
-      // iOS refused a sign-up's passkey before any sheet came up. Otherwise the page could not take
-      // the request: it has not loaded. Or it took it, and the phone ended its process or a new
-      // page replaced it before it replied, so what it ran may still go on.
-      const failure =
-        code === "WalletEnginePasskeyUnverified"
-          ? "passkey.unverified"
-          : code === "WalletEnginePageLost"
-          ? "wallet.lost"
-          : "wallet.notReady"
-      return { ok: false, failure: { code: failure, detail: String(e) } }
+      const code = REQUEST_FAILURES[nativeName(e)] ?? "native.failed"
+      return { ok: false, failure: { code, detail: String(e) } }
     } finally {
       // A development build's recorded sign-in goes this way, and a sign-up remembers its account.
       if (method === "signIn" || method === "signUp") reread()
@@ -474,7 +498,7 @@ export function createEngineClient(
         const reply = await native.signInWithPasskey(credentialId ?? null)
         return reply === null ? undefined : JSON.parse(reply)
       } catch (e) {
-        const thrown = String((e as { code?: unknown } | null)?.code)
+        const thrown = nativeName(e)
         if (thrown === "WalletEnginePasskeyUnverified") {
           unverifiedSignIns.push(credentialId ? "pinned" : "chooser")
           countUnverified()
@@ -497,7 +521,7 @@ export function createEngineClient(
         if (opened.outcome !== "opened") return { outcome: opened.outcome }
         return { outcome: "opened", reply: JSON.parse(opened.reply) }
       } catch (e) {
-        const code = SIGN_IN_FAILURES[String((e as { code?: unknown } | null)?.code)]
+        const code = SIGN_IN_FAILURES[nativeName(e)]
         const failure = { code: code ?? "wallet.notReady", detail: String(e) }
         return { outcome: "opened", reply: { ok: false, failure } }
       } finally {
