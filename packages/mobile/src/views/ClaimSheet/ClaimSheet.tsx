@@ -127,7 +127,7 @@ function Body({
   onClaim(): void
   onReadAgain(): void
   onLogIn(): void
-  onChoose(credentialId: string): void
+  onChoose: LinkSheetProps["onChoose"]
   onClose(): void
 }) {
   const close = <Button buttonStyle="secondary" title={copy.close} onPress={onClose} />

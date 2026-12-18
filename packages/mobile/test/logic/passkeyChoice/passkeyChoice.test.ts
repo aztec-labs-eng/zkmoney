@@ -1,6 +1,10 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { choicesFor, passkeyChoices } from "../../../src/logic/passkeyChoice/passkeyChoice.ts"
+import {
+  choicesFor,
+  isPhoneKey,
+  passkeyChoices,
+} from "../../../src/logic/passkeyChoice/passkeyChoice.ts"
 
 const signUp = { credentialId: "c2lnbnVw" }
 const backup = { credentialId: "YmFja3Vw", backup: true as const }
@@ -11,6 +15,30 @@ test("an account with one passkey offers no choice, so Log in asks for it at onc
     passkeyChoices({ credentialId: signUp.credentialId, passkeys: [signUp] }, []),
     undefined,
   )
+})
+
+test("an account with one passkey and a phone key on this phone offers both, the phone key last", () => {
+  const account = { credentialId: signUp.credentialId, passkeys: [signUp] }
+  assert.deepEqual(passkeyChoices(account, [], "faceID"), [
+    { credentialId: signUp.credentialId, role: "signUp" },
+    { credentialId: signUp.credentialId, phoneKey: "faceID" },
+  ])
+  // One the page has not named passkeys for yet still offers its phone key.
+  assert.deepEqual(passkeyChoices({ credentialId: signUp.credentialId }, [], "biometrics"), [
+    { credentialId: signUp.credentialId, role: "unknown" },
+    { credentialId: signUp.credentialId, phoneKey: "biometrics" },
+  ])
+})
+
+test("an account with several passkeys lists its phone key after them", () => {
+  const account = { credentialId: backup.credentialId, passkeys: [signUp, backup] }
+  const choices = passkeyChoices(account, [], "touchID")
+  assert.deepEqual(choices, [
+    { credentialId: backup.credentialId, role: "backup", lastUsed: true },
+    { credentialId: signUp.credentialId, role: "signUp" },
+    { credentialId: backup.credentialId, phoneKey: "touchID" },
+  ])
+  assert.deepEqual(choices?.map(isPhoneKey), [false, false, true])
 })
 
 test("Log in offers each passkey by its role, the last used first and marked", () => {

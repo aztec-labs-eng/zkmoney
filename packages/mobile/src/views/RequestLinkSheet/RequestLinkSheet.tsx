@@ -111,7 +111,7 @@ function Body({
   onSend(tag: string, request: PaidRequest): void
   onReadAgain(): void
   onLogIn(): void
-  onChoose(credentialId: string): void
+  onChoose: Props["onChoose"]
   onClose(): void
 }) {
   const close = <Button buttonStyle="secondary" title={copy.close} onPress={onClose} />

@@ -18,12 +18,10 @@ import {
   BrandTile,
   Button,
   Card,
-  Disc,
   Divider,
   GradientSpinner,
   keepTagsWhole,
   LinkRow,
-  ListRow,
   motion,
   RoundButton,
   size,
@@ -33,7 +31,6 @@ import {
   themedStyles,
 } from "@obsidion/mobile-ds"
 import { DEMO_ENTRY } from "../../logic/demo/demoEntry"
-import type { UnlockMethod } from "../../logic/engineClient/engineClient"
 import { debugText } from "../../logic/failure/failure"
 import { fill } from "../../logic/fill/fill"
 import { PRIVACY_URL, TERMS_URL } from "../../logic/legal/legal"
@@ -44,7 +41,6 @@ import { AccountRow } from "../AccountRow/AccountRow"
 import { DemoHold } from "../DemoHold/DemoHold"
 import { Debug, FailureMessage } from "../FailureMessage/FailureMessage"
 import { ReportAction } from "../ReportAction/ReportAction"
-import { phoneKeyIcon } from "../SecondKeySheet/SecondKeySheet"
 import { copy } from "../WayInSheet/WayInSheet.copy"
 import { WayInNotice } from "../WayInNotice/WayInNotice"
 
@@ -62,11 +58,6 @@ interface Props {
   multiPasskey: boolean
   /** The @tag of the account a key's add runs on: Remove waits for it to end. */
   addRunsOn?: string
-  /**
-   * The remembered accounts whose phone key logs in, by @tag, and how the phone checks its owner,
-   * which names the option. Only with the multi-passkey flow.
-   */
-  phoneKeys?: { tags: readonly string[]; method: UnlockMethod["kind"] }
   /** Starts the sign-up, or goes on from where the last try stopped. */
   onCreate(): void
   /** Logs in as the remembered account, with its passkey. */
@@ -83,8 +74,6 @@ interface Props {
   onOpen(tag: string): void
   /** Removes a remembered account from the phone, once the person said yes. */
   onRemove(tag: string): void
-  /** Logs in as a remembered account with its phone key, behind Face ID or a fingerprint. */
-  onPhoneKey(tag: string): void
   /** Opens the demo, from the hold on the title. */
   onDemo?(): void
 }
@@ -120,7 +109,6 @@ export function WelcomeScreen({
   dataStayed,
   multiPasskey,
   addRunsOn,
-  phoneKeys,
   onCreate,
   onLogIn,
   onUnlock,
@@ -129,7 +117,6 @@ export function WelcomeScreen({
   onBack,
   onOpen,
   onRemove,
-  onPhoneKey,
   onDemo,
 }: Props) {
   const styles = useStyles()
@@ -182,10 +169,7 @@ export function WelcomeScreen({
   const taps = asking || !ready ? "none" : "auto"
   const asks = (kind: NonNullable<typeof asking>["kind"], tag?: string) =>
     asking?.kind === kind &&
-    (tag === undefined ||
-      ((asking.kind === "account" || asking.kind === "phoneKey") && asking.tag === tag))
-  /** How the phone checks its owner, when `tag`'s phone key logs in. */
-  const phoneKeyOf = (tag: string) => (phoneKeys?.tags.includes(tag) ? phoneKeys.method : undefined)
+    (tag === undefined || (asking.kind === "account" && asking.tag === tag))
   // A link that asks the phone spins in the links' place.
   const linked = (ways: ReactNode) => (
     <View style={styles.row} pointerEvents={taps} collapsable={false}>
@@ -244,8 +228,6 @@ export function WelcomeScreen({
           onPress={onLogIn}
         />
       )
-      // While a kept account's Face ID missed, the welcome offers no phone key for it.
-      const phoneKey = !unlock && phoneKeyOf(tag)
       account = tag
       title = fill(copy.welcomeBack, { tag })
       lead = unlock ? unlockLine(unlock) : copy.logInLine
@@ -263,18 +245,7 @@ export function WelcomeScreen({
               {logIn}
             </>
           ) : (
-            <>
-              {logIn}
-              {phoneKey && (
-                <Button
-                  buttonStyle="secondary"
-                  title={copy.phoneKey.logIn[phoneKey]}
-                  busy={asks("phoneKey", tag)}
-                  isDisabled={!ready || off}
-                  onPress={() => onPhoneKey(tag)}
-                />
-              )}
-            </>
+            logIn
           )}
         </View>
       )
@@ -293,50 +264,22 @@ export function WelcomeScreen({
       lead = unlock ? unlockLine(unlock) : copy.accounts.line
       actions = (
         <Card style={styles.list}>
-          {tags.map((tag, at) => {
-            // While the kept account's Face ID missed, its row offers no phone key.
-            const phoneKey = !(at === 0 && unlock) && phoneKeyOf(tag)
-            return (
-              <View key={tag}>
-                {at > 0 && <Divider />}
-                <AccountRow
-                  tag={tag}
-                  open={swiped === tag}
-                  busy={asks("account", tag) || (at === 0 && asks("unlock"))}
-                  onOpen={() => {
-                    setSwiped(undefined)
-                    if (ready && !off && !asking) onOpen(tag)
-                  }}
-                  onSwipe={(open) => setSwiped(open ? tag : undefined)}
-                  onRemove={() => ready && !asking && remove(tag)}
-                />
-                {phoneKey && (
-                  <ListRow
-                    size="large"
-                    leading={
-                      asks("phoneKey", tag) ? (
-                        <GradientSpinner size={size.optionMark} />
-                      ) : (
-                        <Disc
-                          icon={phoneKeyIcon(phoneKey)}
-                          shape="tile"
-                          tone="control"
-                          size={size.optionMark}
-                        />
-                      )
-                    }
-                    title={copy.phoneKey.logIn[phoneKey]}
-                    subtitle={copy.phoneKey.name}
-                    accessibilityLabel={fill(copy.phoneKey.logInAs[phoneKey], { tag })}
-                    onPress={() => {
-                      setSwiped(undefined)
-                      if (ready && !off && !asking) onPhoneKey(tag)
-                    }}
-                  />
-                )}
-              </View>
-            )
-          })}
+          {tags.map((tag, at) => (
+            <View key={tag}>
+              {at > 0 && <Divider />}
+              <AccountRow
+                tag={tag}
+                open={swiped === tag}
+                busy={asks("account", tag) || (at === 0 && asks("unlock"))}
+                onOpen={() => {
+                  setSwiped(undefined)
+                  if (ready && !off && !asking) onOpen(tag)
+                }}
+                onSwipe={(open) => setSwiped(open ? tag : undefined)}
+                onRemove={() => ready && !asking && remove(tag)}
+              />
+            </View>
+          ))}
         </Card>
       )
       links = linked(

@@ -1,5 +1,4 @@
 import type { UnlockMethod } from "../../logic/engineClient/engineClient"
-import { copy as secondKey } from "../SecondKeySheet/SecondKeySheet.copy"
 
 /**
  * The way in's words: the welcome screen's (src/views/WelcomeScreen/) and the sheets that rise over
@@ -29,28 +28,6 @@ export const copy = {
   } satisfies Record<UnlockMethod["kind"], string>,
   /** Welcome back's line after the phone ended the wallet twice while the account opened. */
   stoppedLine: "Your wallet failed to sync twice. Please try again.",
-  /**
-   * With the multi-passkey flow, a remembered account's phone key, which logs in with Face ID or a
-   * fingerprint in place of its passkey. Choose an account names the key under its action as the
-   * sign-up's ready card does.
-   */
-  phoneKey: {
-    name: secondKey.ready.phoneKey,
-    // Proposed copy, pending review (MOB-243): the action, on Welcome back's button and Choose an account's
-    // row, by how the phone checks its owner.
-    logIn: {
-      faceID: "Log in with Face ID",
-      touchID: "Log in with Touch ID",
-      biometrics: "Log in with fingerprint or face",
-    } satisfies Record<UnlockMethod["kind"], string>,
-    // Proposed copy, pending review (MOB-243): what VoiceOver and TalkBack read for its row on Choose an
-    // account, which starts with the row's own words.
-    logInAs: {
-      faceID: "Log in with Face ID as @{tag}",
-      touchID: "Log in with Touch ID as @{tag}",
-      biometrics: "Log in with fingerprint or face as @{tag}",
-    } satisfies Record<UnlockMethod["kind"], string>,
-  },
   /** Any passkey of the domain, on this phone or another device. */
   anotherPasskey: "Use another passkey",
   /** The accounts the phone remembers, the last used first. */

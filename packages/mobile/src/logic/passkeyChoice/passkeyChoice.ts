@@ -1,4 +1,4 @@
-import type { RememberedAccount } from "../engineClient/engineClient.ts"
+import type { RememberedAccount, UnlockMethod } from "../engineClient/engineClient.ts"
 import { accountPasskeys } from "../signIn/signIn.ts"
 
 /** One passkey Log in offers for a remembered account, each asked for alone. */
@@ -19,10 +19,23 @@ export interface PasskeyChoice {
   securityKey?: true
 }
 
-/** Log in's open list of passkeys, for the account `tag` names. */
+/**
+ * The account's phone key on this phone, which Log in offers beside its passkeys. Its log-in asks
+ * Face ID, Touch ID or a fingerprint (`phoneKey`) for the key of the remembered account whose last
+ * used passkey is `credentialId`.
+ */
+export interface PhoneKeyChoice {
+  credentialId: string
+  phoneKey: UnlockMethod["kind"]
+}
+
+/** One key Log in offers for a remembered account: one of its passkeys, or its phone key. */
+export type LogInChoice = PasskeyChoice | PhoneKeyChoice
+
+/** Log in's open list of keys, for the account `tag` names. */
 export interface Choosing {
   tag: string
-  choices: readonly PasskeyChoice[]
+  choices: readonly LogInChoice[]
 }
 
 /** The passkeys `choosing` lists for `tag`'s Log in, none while it lists another account's. */
@@ -30,19 +43,21 @@ export const choicesFor = (choosing: Choosing | undefined, tag: string | undefin
   choosing && choosing.tag === tag ? choosing.choices : undefined
 
 /**
- * The passkeys Log in offers for `account`, the last used first, or none for an account with one
- * passkey, which Log in asks for at once. `onSecurityKey` names the passkeys the phone has seen
- * on a key, beside those the account's record marks.
+ * The keys Log in offers for `account`: its passkeys, the last used first, then its phone key when
+ * the phone checks its owner by `phoneKey`. None for an account with one passkey and no phone key,
+ * which Log in asks for at once. `onSecurityKey` names the passkeys the phone has seen on a key,
+ * beside those the account's record marks.
  */
 export function passkeyChoices(
   account: Pick<RememberedAccount, "credentialId" | "passkeys">,
   onSecurityKey: readonly string[],
-): PasskeyChoice[] | undefined {
+  phoneKey?: UnlockMethod["kind"],
+): LogInChoice[] | undefined {
   const offered = accountPasskeys(account)
-  if (offered.length < 2) return undefined
+  if (offered.length < 2 && !phoneKey) return undefined
   const listed = account.passkeys ?? []
   const backups = listed.filter((one) => one.backup)
-  return offered.map(({ credentialId }) => {
+  const passkeys = offered.map(({ credentialId }): PasskeyChoice => {
     const known = listed.find((one) => one.credentialId === credentialId)
     const number = backups.findIndex((one) => one.credentialId === credentialId) + 1
     return {
@@ -50,10 +65,16 @@ export function passkeyChoices(
       role: !known ? "unknown" : known.backup ? "backup" : "signUp",
       ...(backups.length > 1 && number > 0 && { number }),
       ...(known?.manager && { manager: known.manager }),
-      ...(credentialId === account.credentialId && { lastUsed: true as const }),
+      // With one passkey, beside the phone key, there is no other passkey to tell it from.
+      ...(offered.length > 1 &&
+        credentialId === account.credentialId && { lastUsed: true as const }),
       ...((known?.securityKey || onSecurityKey.includes(credentialId)) && {
         securityKey: true as const,
       }),
     }
   })
+  return phoneKey ? [...passkeys, { credentialId: account.credentialId, phoneKey }] : passkeys
 }
+
+/** Whether `choice` is the account's phone key rather than one of its passkeys. */
+export const isPhoneKey = (choice: LogInChoice): choice is PhoneKeyChoice => "phoneKey" in choice
