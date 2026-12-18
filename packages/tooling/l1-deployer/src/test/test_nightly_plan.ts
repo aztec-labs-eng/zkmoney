@@ -35,6 +35,10 @@ function inputs(): NightlyInputs {
         susds: { id: 'brg-susds-globals', token: hex('e', 40), portal: hex('f', 40) },
         dai: { id: 'brg-dai-globals', token: '0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334', portal: hex('d', 40) },
         weth: { id: 'brg-weth-globals', token: '0xfff9976782d46cc05630d1f6ebab18b2324d6b14', portal: hex('8', 40) },
+        tsta: { id: 'brg-tsta-globals', token: '0xbb592dc0837469197e07427f07d0da797f37cd0a', portal: hex('4', 40) },
+        tstb: { id: 'brg-tstb-globals', token: '0x98254a8205051a72fc94540f676b578a9dbcf744', portal: hex('5', 40) },
+        tstc: { id: 'brg-tstc-globals', token: '0x8442f5cff664f8cc002227b824a3ab2286e39470', portal: hex('6', 40) },
+        tstd: { id: 'brg-tstd-globals', token: '0xd2c26c2ba06d1134f82f03bcf7e17f40fe425675', portal: hex('7', 40) },
       },
     },
     nameOwner: hex('a', 40),
@@ -130,7 +134,15 @@ test('the same inputs plan the same IDs, each its seed name and a hyphen-free la
     assert.match(id, /^[a-z-]+-[0-9a-f]{8}$/, name);
     assert.equal(seedName(environment, id), name);
   }
-  assert.deepEqual(first.bridgeIds, { dai: 'brg-dai-globals', susds: 'brg-susds-globals', weth: 'brg-weth-globals' });
+  assert.deepEqual(first.bridgeIds, {
+    dai: 'brg-dai-globals',
+    susds: 'brg-susds-globals',
+    tsta: 'brg-tsta-globals',
+    tstb: 'brg-tstb-globals',
+    tstc: 'brg-tstc-globals',
+    tstd: 'brg-tstd-globals',
+    weth: 'brg-weth-globals',
+  });
   assert.deepEqual(planNightlyIds(config, inputs(), published(first, inputs())), first);
 });
 

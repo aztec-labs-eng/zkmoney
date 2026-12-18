@@ -11,6 +11,7 @@ export default {
     pay: "Pay",
     send: "Send",
     cancel: "Cancel",
+    cancelRequest: "Cancel request",
     request: "Request",
     requesting: "Requesting…",
     deposit: "Deposit",
@@ -25,8 +26,8 @@ export default {
     editName: "Edit name",
     delete: "Delete contact",
   },
-  kind: { friend: "zk.money friend", wallet: "External wallet", app: "App" },
-  kindShort: { friend: "Friend", wallet: "External", app: "App" },
+  kind: { wallet: "External wallet", app: "App" },
+  kindShort: { wallet: "External", app: "App" },
   privacy: "{level}. {rated}",
   // Proposed copy, pending review.
   unsaved: {

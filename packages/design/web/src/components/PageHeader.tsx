@@ -31,7 +31,7 @@ export function PageHeader({ title, currency, hideBalance, trailing, back }: Pag
           aria-pressed={hideBalance.hidden}
           onClick={hideBalance.onToggle}
         >
-          <Icon name={hideBalance.hidden ? "eye-off" : "eye-line"} size={20} />
+          <Icon name={hideBalance.hidden ? "eye-off" : "eye"} size={20} />
         </button>
       )}
       {trailing !== undefined && <div className="zkm-page-header__trailing">{trailing}</div>}

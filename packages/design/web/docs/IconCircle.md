@@ -8,5 +8,5 @@ named white icon. Purely decorative, never a button; taps belong to the enclosin
 Use as the leading icon in settings/profile rows and payment-method rows. Pairs with `SettingsRow`
 and `RowChevron`.
 
-`square` rounds it to an 8px square in place of the circle, as a way to pay's tile on Split a bill
-and Other ways to pay.
+`square` rounds it to an 8px square on `--activity-tile`, the status row's avatar grey, in place of
+the circle, as a way to pay's tile on Split a bill and Other ways to pay (Paper p-Q-5 1754-1).

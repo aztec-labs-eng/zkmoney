@@ -16,6 +16,7 @@ const NO_RECORDS = memoryStore<RecordSet<BalanceEntry>>({
 const UNKNOWN: BalanceView = {
   main: null,
   readThisSession: false,
+  readTokens: new Set(),
   known: false,
   syncing: false,
   progress: null,
