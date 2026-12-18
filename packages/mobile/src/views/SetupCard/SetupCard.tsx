@@ -17,12 +17,15 @@ export function SetupCard({
   tag,
   onAddMoney,
   testNetwork,
+  spoken,
 }: {
   engine: EngineClient
   tag: string
   onAddMoney(): void
   /** The test network a test build takes deposits on, named where Ethereum would be. */
   testNetwork?: string
+  /** VoiceOver reads each step as one line that ends with where it stands. */
+  spoken?: boolean
 }) {
   // Subscribing makes the page watch L1 for the account's deposits.
   const store = engine.store("deposits")
@@ -36,15 +39,18 @@ export function SetupCard({
           <ProgressStep
             state="done"
             title={fill(deposit.steps.received, { network: testNetwork ?? deposit.ethereum })}
+            spoken={spoken}
           />
           <ProgressStep
             state={stage === "added" ? "done" : "now"}
             title={stage === "added" ? deposit.steps.moved : deposit.steps.moving}
+            spoken={spoken}
           />
           <ProgressStep
             state={stage === "added" ? "now" : "next"}
             title={deposit.steps.inWallet}
             last
+            spoken={spoken}
           />
         </View>
       </Card>
@@ -60,12 +66,13 @@ export function SetupCard({
         </Text>
       </View>
       <View>
-        <ProgressStep state="done" title={copy.setup.created} line={`@${tag}`} />
+        <ProgressStep state="done" title={copy.setup.created} line={`@${tag}`} spoken={spoken} />
         <ProgressStep
           state="now"
           title={copy.setup.add}
           line={fill(copy.setup.addLine, { tag })}
           last
+          spoken={spoken}
         />
       </View>
       <Button title={copy.setup.addMoney} onPress={onAddMoney} />
@@ -88,7 +95,13 @@ export function TagReadyCard({ tag, onDismiss }: { tag: string; onDismiss(): voi
         <Text variant="bodyBold" style={styles.grow}>
           {fill(copy.yours.title, { tag })}
         </Text>
-        <RoundButton icon="close" label={copy.yours.dismiss} size={28} iconSize={14} onPress={onDismiss} />
+        <RoundButton
+          icon="close"
+          label={copy.yours.dismiss}
+          size={28}
+          iconSize={14}
+          onPress={onDismiss}
+        />
       </View>
       <Text variant="caption" tone="secondary">
         {copy.yours.body}

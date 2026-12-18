@@ -13,11 +13,14 @@ export interface NotificationItem {
   /** Work still in flight: it cannot be cleared. */
   pending: boolean
   read: boolean
-  /** The Activity row it opens, where the web's bell opens one. */
+  /** Where it opens: the Activity row the web's bell opens, or Account protection. */
   opens?: NotificationOpens
 }
 
-/** The Activity row an entry opens, found as the web's bell finds it. Hashes match in any case. */
+/**
+ * Where an entry opens: an Activity row, found as the web's bell finds it, or Account protection.
+ * Hashes match in any case.
+ */
 export type NotificationOpens =
   /** The row whose transaction it is: a transfer, a paylink, or a withdrawal's or Savings move's burn. */
   | { tx: string }
@@ -33,6 +36,8 @@ export type NotificationOpens =
   | { withdrawal: string; tx?: string }
   /** A request link's row by the request's id: its own, or the receive that paid it. */
   | { request: string }
+  /** Account protection, where a key's add shows its row, in place of the web's Passkeys sheet. */
+  | { protection: true }
 
 /**
  * An open request one of the account's contacts sent it over XMTP, or their reminder of it. The web's

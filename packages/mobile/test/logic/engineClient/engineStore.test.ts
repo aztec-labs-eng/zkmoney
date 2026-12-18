@@ -6,7 +6,7 @@ import {
 } from "../../../src/logic/engineClient/engineClient.ts"
 
 const signedIn = (address: string) => ({
-  protocol: 46,
+  protocol: 51,
   build: "b",
   network: "sandbox",
   wallet: "ready",
@@ -26,6 +26,10 @@ function fakeNative() {
     ),
     requestSigned: () => Promise.resolve('{"ok":true,"value":null}'),
     requestCreating: () => Promise.resolve('{"ok":true,"value":null}'),
+    requestPhoneKey: () => Promise.resolve('{"ok":true,"value":null}'),
+    phoneKeyAvailable: () => false,
+    requestBackupPasskey: () => Promise.resolve('{"ok":true,"value":null}'),
+    backupPasskeyPlaces: () => [],
     passkeyDomain: () => null,
     rememberedAccounts: () => "[]",
     forgetRememberedAccount: () => {},

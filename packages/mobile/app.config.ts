@@ -9,7 +9,9 @@ import { versionCode } from "./plugins/androidRelease.js"
  * `zkmoneyApi` is zkmoney-api on the variant's tier, which names the oldest build that may still
  * run, and `stores` are the variant's own pages that the Update screen opens (internal-docs/mobile/README.md,
  * "Mandatory updates"). `features` are the features the variant's build turns on, which the app
- * reads as `src/logic/features/features.ts` says.
+ * reads as `src/logic/features/features.ts` says. The page the variant bundles turns
+ * `multiPasskey` on or off by its own build (mobile-engine's `multiPasskeyOf`), and
+ * test/release.test.ts checks that the two agree.
  */
 export const VARIANTS = {
   staging: {
@@ -33,7 +35,7 @@ export const VARIANTS = {
       ios: "https://beta.itunes.apple.com/v1/app/6836748899",
       android: "https://play.google.com/store/apps/details?id=money.zk.mobile.staging",
     },
-    features: { searchDock: true },
+    features: { multiPasskey: true, searchDock: true },
   },
   production: {
     icons: {
@@ -54,8 +56,9 @@ export const VARIANTS = {
       ios: "https://apps.apple.com/app/id6838345195",
       android: "https://play.google.com/store/apps/details?id=money.zk.mobile",
     },
-    // Off in production until the search dock ships there.
-    features: { searchDock: false },
+    // Off in production until each ships there: the multi-passkey flow (Théo, 2026-12-16) and the
+    // search dock.
+    features: { multiPasskey: false, searchDock: false },
   },
 }
 
@@ -111,8 +114,11 @@ const config: ExpoConfig = {
     config: { usesNonExemptEncryption: false },
     infoPlist: {
       CFBundleURLTypes: [],
-      // The words under iOS's question the first time the app asks for Face ID.
-      NSFaceIDUsageDescription: "zk.money uses Face ID to open your wallet on this phone.",
+      // The words under iOS's question the first time the app asks for Face ID. Proposed copy:
+      // staging's words, which name a phone key's payments.
+      NSFaceIDUsageDescription: features.multiPasskey
+        ? "zk.money uses Face ID to open your wallet and approve payments on this phone."
+        : "zk.money uses Face ID to open your wallet on this phone.",
       // On iOS 26 and later a payment runs on past the background time as a continued processing
       // task, one identifier each. The mode may be unneeded, which a phone has yet to show
       // (internal-docs/mobile/README.md, "Leaving the app").
