@@ -10,6 +10,7 @@ import shareCopy from "@obsidion/wallet-features/splits/SharePaySheet/SharePaySh
 import splitCopy from "@obsidion/wallet-features/splits/SplitLandingScreen/SplitLandingScreen.copy"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AccessibilityInfo, Share, View } from "react-native"
+import splitCopy from "@obsidion/wallet-features/splits/SplitLandingScreen/SplitLandingScreen.copy"
 import {
   Button,
   Callout,
@@ -444,7 +445,11 @@ export function PaySheet({
     to.kind === "tag"
       ? {
           title: fill(copy.tag.title, { tag: to.tag }),
-          subtitle: fill(copy.tag.subtitle, { tag: to.tag }),
+          subtitle: !to.request?.splitShare
+            ? fill(copy.tag.subtitle, { tag: to.tag })
+            : to.request.note
+            ? fill(splitCopy.yourShareOf, { note: to.request.note })
+            : splitCopy.yourShare,
         }
       : to.kind === "address"
       ? {
