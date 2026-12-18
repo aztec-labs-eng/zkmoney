@@ -5,12 +5,6 @@ import { TileBadge } from "./TileBadge"
 import type { TransactionRowAction } from "./ActivityListRow"
 
 /**
- * The tint of a glyph tile: funds leaving, arriving, or moving between the user's accounts, or
- * waiting on the user.
- */
-export type ActivityTileTone = "out" | "in" | "move" | "wait"
-
-/**
  * A row's amount: "in" green, "out" primary, "muted" while in progress, "failed" struck through,
  * "words" smaller and secondary for a figure that is words, as "Any amount".
  */
@@ -25,37 +19,39 @@ export interface ActivityFeedRowProps {
   amountTone?: ActivityAmountTone
   /** A smaller secondary line under the amount, such as its worth in dollars. */
   amountDetail?: string
-  /** Glyph on a tinted 40px tile. */
+  /** Glyph on a neutral 40px tile. */
   icon?: string
-  tone?: ActivityTileTone
   /** In place of the glyph tile, such as a vault's coin or a chain's mark, 40px. */
   leading?: ReactNode
   /** A small mark on the tile's corner; "waiting" is a clock, for a row that waits on the user. */
-  badge?: "progress" | "failed" | "waiting"
+  badge?: "progress" | "failed" | "waiting" | "recovery"
   /** The badge for screen readers, such as "In progress". */
   badgeLabel?: string
   /** Buttons under the row, for a row that needs the user, such as Recover. */
   actions?: readonly TransactionRowAction[]
-  /** Small buttons just before the amount, in place of `actions` where the row has room. */
-  trailingActions?: readonly TransactionRowAction[]
   /**
-   * "afterAmount" puts `trailingActions` after the amount at the full button size, for a list
-   * whose rows are mostly their actions, as Paylinks' Cancel and Copy link. Default "beforeAmount".
+   * Buttons just before the amount, in place of `actions` where the row has room, so every row's
+   * amount lines up at the end, as Paper p-D-0 23EU-4 draws Cancel link and Copy link.
    */
-  trailingActionsPlacement?: "beforeAmount" | "afterAmount"
+  trailingActions?: readonly TransactionRowAction[]
   onClick?: () => void
   ariaLabel?: string
   testId?: string
+  /**
+   * The row is going: dimmed with no buttons and no tap, it folds away toward its middle in 0.35s,
+   * `later` after 1.5s, as a request just cancelled, or `now`. `held` keeps it dimmed, as a split
+   * while its cancel publishes. The list drops it once it has folded.
+   */
+  leaving?: "later" | "now" | "held"
 }
 
-function ActionButton({ action, size }: { action: TransactionRowAction; size?: "sm" }) {
+function ActionButton({ action }: { action: TransactionRowAction }) {
   return (
     <button
       type="button"
       className={[
         "zkm-btn-reset zkm-pressable zkm-hover zkm-activity-action",
         action.actionStyle === "gradient" ? "zkm-gradient-button" : "zkm-activity-action--neutral",
-        size && `zkm-activity-action--${size}`,
       ]
         .filter(Boolean)
         .join(" ")}
@@ -77,24 +73,24 @@ export function ActivityFeedRow({
   amountTone = "out",
   amountDetail,
   icon,
-  tone = "out",
   leading,
   badge,
   badgeLabel,
   actions = [],
   trailingActions = [],
-  trailingActionsPlacement = "beforeAmount",
-  onClick,
+  onClick: click,
   ariaLabel,
   testId,
+  leaving,
 }: ActivityFeedRowProps) {
+  const onClick = leaving ? undefined : click
+  const pills = leaving ? [] : trailingActions
+  const below = leaving ? [] : actions
   const lead = (
     <>
       <span className="zkm-feed-row__tile-wrap">
         {leading ?? (
-          <span className={`zkm-feed-row__tile zkm-feed-row__tile--${tone}`}>
-            {icon && <Icon name={icon} size={20} />}
-          </span>
+          <span className="zkm-feed-row__tile">{icon && <Icon name={icon} size={20} />}</span>
         )}
         {badge && <TileBadge state={badge} label={badgeLabel} />}
       </span>
@@ -130,23 +126,20 @@ export function ActivityFeedRow({
       <div className="zkm-feed-row__main">{body}</div>
     )
   return (
-    <div className="zkm-feed-row" data-testid={testId}>
-      {trailingActions.length > 0 && trailingActionsPlacement === "afterAmount" ? (
-        <div className="zkm-feed-row__line">
-          {main(lead)}
-          {figure}
-          <span className="zkm-feed-row__pills zkm-feed-row__pills--after">
-            {trailingActions.map((a) => (
-              <ActionButton key={a.title} action={a} />
-            ))}
-          </span>
-        </div>
-      ) : trailingActions.length > 0 ? (
+    <div
+      className={
+        leaving
+          ? `zkm-feed-row zkm-feed-row--leaving zkm-feed-row--leaving-${leaving}`
+          : "zkm-feed-row"
+      }
+      data-testid={testId}
+    >
+      {pills.length > 0 ? (
         <div className="zkm-feed-row__line">
           {main(lead)}
           <span className="zkm-feed-row__pills">
-            {trailingActions.map((a) => (
-              <ActionButton key={a.title} action={a} size="sm" />
+            {pills.map((a) => (
+              <ActionButton key={a.title} action={a} />
             ))}
           </span>
           {figure}
@@ -159,22 +152,13 @@ export function ActivityFeedRow({
           </>,
         )
       )}
-      {actions.length > 0 && (
+      {below.length > 0 && (
         <div className="zkm-activity-row__actions">
-          {actions.map((a) => (
+          {below.map((a) => (
             <ActionButton key={a.title} action={a} />
           ))}
         </div>
       )}
-    </div>
-  )
-}
-
-/** Feed rows as one card, divided by lines, in place of a card per row. */
-export function ActivityFeedGroup({ children, testId }: { children: ReactNode; testId?: string }) {
-  return (
-    <div className="zkm-feed-group" data-testid={testId}>
-      {children}
     </div>
   )
 }
@@ -198,11 +182,11 @@ export function ActivityFeedSkeleton({
           <SkeletonBlock width={48} height={17} />
         </div>
       )}
-      <div className="zkm-feed-skeleton__list">
+      <div className="zkm-row-group">
         {Array.from({ length: rows }, (_, i) => (
           <div key={i} className="zkm-feed-row">
             <div className="zkm-feed-row__main">
-              <SkeletonBlock width={44} height={44} radius={22} />
+              <SkeletonBlock width={40} height={40} radius={20} />
               <span className="zkm-feed-row__text">
                 <SkeletonBlock width={140} height={14} />
                 <SkeletonBlock width={80} height={11} />

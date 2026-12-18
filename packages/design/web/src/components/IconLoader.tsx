@@ -29,8 +29,8 @@ export function IconLoader({ icon, size = 72, period = 1.4 }: IconLoaderProps) {
         <svg width={size} height={size} aria-hidden>
           <defs>
             <linearGradient id={gradId} x1="0" y1="0" x2="1" y2="0">
-              <stop stopColor="#9c04ff" />
-              <stop offset="1" stopColor="#2D6BFF" />
+              <stop style={{ stopColor: "var(--purple-500)" }} />
+              <stop offset="1" style={{ stopColor: "var(--blue-500)" }} />
             </linearGradient>
           </defs>
           <circle

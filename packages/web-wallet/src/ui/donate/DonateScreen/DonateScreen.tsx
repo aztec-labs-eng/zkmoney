@@ -251,7 +251,7 @@ export function DonateScreen({
                 />
                 <PrimaryGradientButton
                   title={copy.create}
-                  buttonStyle="dark"
+                  buttonStyle="secondary"
                   onClick={() => visitor.onCreate(dollars)}
                 />
               </div>

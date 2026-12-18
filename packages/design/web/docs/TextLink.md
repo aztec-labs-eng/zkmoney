@@ -16,8 +16,9 @@ managers work?".
 - `href` makes it a link that opens in a new tab; without it, it is a button that calls `onClick`.
 - `disabled` sets it in the secondary text color.
 - `gradient` sets it in the link gradient, `--link-from` to `--link-to`, with its icons in
-  `--link-from`. Pointed at, the lighter end reaches further across. Only the actions of New request
-  and Split a bill take it, as "Split this amount with friends" and "Set custom amounts". A label
+  `--link-from`. Pointed at, the lighter end reaches further across. The actions of New request
+  and Split a bill take it, as "Split this amount with friends" and "Set custom amounts", and so does
+  the sign-in link after "Already have an account?" (Paper p-Q-5 1HDR-7). A label
   that is not a button, as a settings row's trailing "Edit", takes the `zkm-gradient-link` class,
   and lifts when its row is pointed at.
 
