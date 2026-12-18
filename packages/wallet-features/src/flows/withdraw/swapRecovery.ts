@@ -14,6 +14,7 @@ import {
   decodePaylinkInline,
   L1SwapEscrowReader,
   L1WithdrawalFinalizationReader,
+  releaseSimulates,
   type SwapEscrowRecovery,
   type WithdrawArgs,
 } from "@obsidion/sdk"
@@ -22,7 +23,9 @@ import {
   deriveStablecoinPayoutRecoverySalt,
   deriveSwapEscrowRecoverySalt,
   escrowLeg,
+  executorRecoveryNonce,
   canBuildRelease,
+  runExecutorWithdrawalRecovery,
   runStablecoinPayoutRecovery,
   runSwapEscrowExecute,
   runSwapEscrowRecovery,
@@ -45,6 +48,7 @@ export const SWAP_EXIT_RAILS = {
   runSwapEscrowExecute,
   runSwapEscrowRecovery,
   runStablecoinPayoutRecovery,
+  runExecutorWithdrawalRecovery,
   createOxideL1Reader,
   oxideAccountPasskey,
 }
@@ -187,9 +191,47 @@ export async function recoverStablecoinPayout(
   opts: SwapExitOptions & { session: WithdrawSession },
   rails: SwapExitRails = SWAP_EXIT_RAILS,
 ): Promise<Hex> {
+  return await recoverRelease(
+    record,
+    record.stablecoinPayout?.nonce,
+    deriveStablecoinPayoutRecoverySalt,
+    rails.runStablecoinPayoutRecovery,
+    opts,
+    rails,
+  )
+}
+
+/**
+ * Send the DAI of a delayed bridge-out or withdrawal as ETH on the `MultiStepExecutor` to
+ * `opts.destination` (the recipient by default): the executor's `recover` releases the withdrawal
+ * itself. The account's passkey signs, or with `opts.linkFragment` the recipient's connected wallet.
+ */
+export async function recoverExecutorWithdrawal(
+  record: WithdrawalRecord,
+  opts: SwapExitOptions & { session: WithdrawSession },
+  rails: SwapExitRails = SWAP_EXIT_RAILS,
+): Promise<Hex> {
+  return await recoverRelease(
+    record,
+    executorRecoveryNonce(record),
+    deriveSwapEscrowRecoverySalt,
+    rails.runExecutorWithdrawalRecovery,
+    opts,
+    rails,
+  )
+}
+
+/** An executor's `recover` of `record`, with the recovery salt `salt` derives from its `nonce`. */
+async function recoverRelease(
+  record: WithdrawalRecord,
+  nonce: Hex | undefined,
+  salt: typeof deriveSwapEscrowRecoverySalt,
+  run: SwapExitRails["runStablecoinPayoutRecovery"],
+  opts: SwapExitOptions & { session: WithdrawSession },
+  rails: SwapExitRails,
+): Promise<Hex> {
   const target = opts.destination ?? record.recipient
   if (!isAddress(target)) throw new WalletError("recovery.destinationMissing")
-  const nonce = record.stablecoinPayout?.nonce
   if (!nonce || !record.l2TxHash || !record.deployment?.executor || !canBuildRelease(record)) {
     throw new WalletError("withdraw.detailsUnstored", record.localId)
   }
@@ -204,10 +246,16 @@ export async function recoverStablecoinPayout(
     "Recover your zk.money withdrawal",
     opts,
   )
-  return await rails.runStablecoinPayoutRecovery({
+  return await run({
     record,
-    release: () => payoutRelease(record, target, opts.session),
-    recovery: { account, salt: deriveStablecoinPayoutRecoverySalt(secret, nonce) },
+    release: async () =>
+      payoutRelease(
+        record,
+        target,
+        opts.session.page.chain,
+        await releaseServices(opts.session, record),
+      ),
+    recovery: { account, salt: salt(secret, nonce) },
     signAccount,
     target,
     chainId: config.l1ChainId,
@@ -218,36 +266,70 @@ export async function recoverStablecoinPayout(
 }
 
 /**
+ * Whether the committed release of `record`, a withdrawal on the `MultiStepExecutor`, runs its route
+ * now. Building the release asks the enclave to sign, so a sheet reads this once when it opens.
+ */
+export async function executorReleaseRuns(
+  record: WithdrawalRecord,
+  chain: WithdrawSession["page"]["chain"],
+  services: ReleaseServices,
+): Promise<boolean> {
+  const portal = record.deployment?.portal
+  if (!portal || !record.l2TxHash || !record.deployment?.executor || !canBuildRelease(record)) {
+    throw new WalletError("withdraw.detailsUnstored", record.localId)
+  }
+  const release = await payoutRelease(record, record.recipient, chain, services)
+  return await releaseSimulates(chain.l1Client(), portal as Address, release)
+}
+
+/**
+ * What a release's arguments are built with: the wallet, and the account only for a burn whose
+ * record kept no finalization request.
+ */
+export interface ReleaseServices {
+  wallet: Awaited<ReturnType<WithdrawSession["wallet"]["ready"]>>
+  account?: Awaited<ReturnType<NonNullable<WithdrawSession["account"]>["ready"]>>
+}
+
+async function releaseServices(
+  session: WithdrawSession,
+  record: WithdrawalRecord,
+): Promise<ReleaseServices> {
+  if (record.finalizationRequest) return { wallet: await session.wallet.ready() }
+  const [wallet, account] = await Promise.all([session.wallet.ready(), session.account!.ready()])
+  return { wallet, account }
+}
+
+/**
  * A payout's release arguments: from the finalization request its record kept, else from the account's recovery data
  * for its burn. The enclave signer is the one of the deployment the burn named, which may no longer be the active one.
  */
 async function payoutRelease(
   record: WithdrawalRecord,
   tipRecipient: Address,
-  session: WithdrawSession,
+  chain: WithdrawSession["page"]["chain"],
+  { wallet, account }: ReleaseServices,
 ): Promise<WithdrawArgs> {
   const {
     portal: portalAddress,
     l2Token,
     executor,
   } = record.deployment as Required<NonNullable<WithdrawalRecord["deployment"]>>
-  const l1 = session.page.chain.l1Client()
+  const l1 = chain.l1Client()
   const [portal, signer] = await Promise.all([
-    session.page.chain.portalDomain(portalAddress).read(),
-    session.page.chain.teeSignerOfToken(l2Token),
+    chain.portalDomain(portalAddress).read(),
+    chain.teeSignerOfToken(l2Token),
   ])
   const args = { burnTxHash: record.l2TxHash!, tipRecipient }
   if (record.finalizationRequest) {
-    const { node } = await session.wallet.ready()
     return buildBurnReleaseArgs(
-      { node, signer, portal, executor, l1 },
+      { node: wallet.node, signer, portal, executor, l1 },
       { ...args, finalizationRequest: record.finalizationRequest },
     )
   }
-  const [wallet, account] = await Promise.all([session.wallet.ready(), session.account!.ready()])
   return buildBurnReleaseArgs(
     { node: wallet.node, wallet, signer, portal, executor, l1 },
-    { ...args, owner: account.getAddress() },
+    { ...args, owner: account!.getAddress() },
   )
 }
 

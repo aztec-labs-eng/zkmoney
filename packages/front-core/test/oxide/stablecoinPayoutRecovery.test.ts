@@ -1,15 +1,21 @@
-// A USDC or USDT payout's recovery: refused before any prompt when this wallet's account does not open the payout's
-// commitment, and recorded as recovered once its transaction lands.
+// A USDC or USDT payout's recovery, and a multi-step executor withdrawal's: refused before any prompt when this wallet's
+// account does not open the payout's commitment, and recorded as recovered once its transaction lands.
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { WithdrawArgs } from "@oxide/l1-contracts/oxide_portal.js"
+import { MultiStepExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { encodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import { stablecoinUserPayload } from "@obsidion/sdk"
-import { bytesToHex, getAddress, type Address, type Hex } from "viem"
+import { bytesToHex, decodeFunctionData, getAddress, type Address, type Hex } from "viem"
 import { openDatabase } from "../../src/engine/store/database"
 import { memoryBackend } from "../../src/engine/store/memoryBackend"
 import { createWithdrawals } from "../../src/engine/withdrawals/withdrawals"
-import { runStablecoinPayoutRecovery } from "../../src/oxide/stablecoinPayoutRecovery"
+import {
+  runExecutorWithdrawalRecovery,
+  runStablecoinPayoutRecovery,
+} from "../../src/oxide/stablecoinPayoutRecovery"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
 
 const EXECUTOR = getAddress(`0x${"5c".repeat(20)}`)
@@ -18,6 +24,7 @@ const RECIPIENT = getAddress(`0x${"0d".repeat(20)}`)
 const TARGET = getAddress(`0x${"7a".repeat(20)}`)
 const L2TX = `0x${"2b".repeat(32)}` as Hex
 const RECOVERY_TX = `0x${"7e".repeat(32)}` as Hex
+const PORTAL = getAddress(`0x${"aa".repeat(20)}`)
 const salt = new Fr(11n)
 const payout = {
   route: "USDC" as const,
@@ -58,7 +65,7 @@ async function seeded() {
     phase: "submitting",
     startTime: 1_700_000_000_000,
     deployment: {
-      portal: `0x${"aa".repeat(20)}`,
+      portal: PORTAL,
       l2Token: `0x${"0b".repeat(32)}`,
       executor: EXECUTOR,
     },
@@ -137,5 +144,79 @@ describe("runStablecoinPayoutRecovery", () => {
     await expect(run()).rejects.toMatchObject({ code: "tx.failed" })
     expect(sent).toHaveLength(1)
     expect(await store.get(L2TX)).toEqual(before)
+  })
+})
+
+describe("runExecutorWithdrawalRecovery", () => {
+  const multiStep: WithdrawArgs = {
+    ...release,
+    userPayload: bytesToHex(
+      encodeMultiStepPayload({
+        relayerTip: 0n,
+        recoveryCommitment: deriveRecoveryCommitment(
+          salt,
+          EthAddress.fromString(ACCOUNT),
+        ).toString() as Hex,
+        remainderRecipient: RECIPIENT,
+        transfers: [],
+        steps: [],
+      }),
+    ),
+  }
+
+  async function seededSwap() {
+    const store = await seeded()
+    await store.apply(L2TX, {
+      type: "patch",
+      fields: {
+        stablecoinPayout: undefined,
+        executorSwap: {
+          executor: EXECUTOR,
+          nonce: payout.nonce,
+          minOut: "1",
+          wethAdapter: EXECUTOR,
+        },
+      },
+    })
+    return store
+  }
+
+  function run(store: Awaited<ReturnType<typeof seeded>>, account: Address) {
+    const sent: { to: Address; data: Hex }[] = []
+    const done = (async () =>
+      runExecutorWithdrawalRecovery({
+        record: (await store.get(L2TX))!,
+        release: async () => multiStep,
+        recovery: { account, salt },
+        signAccount: async () => "0x01",
+        target: TARGET,
+        chainId: 1,
+        chainNow: async () => 1_700_000_000n,
+        channel: {
+          sendTransaction: async (to: Address, data: Hex) => {
+            sent.push({ to, data })
+            return RECOVERY_TX
+          },
+          waitForReceipt: async () => true,
+        },
+        store,
+      }))()
+    return { sent, done }
+  }
+
+  it("sends the executor's recover from the burn's portal to the target, and records it recovered", async () => {
+    const store = await seededSwap()
+    const { sent, done } = run(store, ACCOUNT)
+    expect(await done).toBe(RECOVERY_TX)
+    const [call] = sent
+    expect(call!.to).toBe(EXECUTOR)
+    const { functionName, args } = decodeFunctionData({
+      abi: MultiStepExecutorAbi,
+      data: call!.data,
+    })
+    expect(functionName).toBe("recover")
+    expect(args).toContain(PORTAL)
+    expect(args).toContain(TARGET)
+    expect(await store.get(L2TX)).toMatchObject({ phase: "recovered", recoveryTarget: TARGET })
   })
 })
