@@ -6,13 +6,16 @@ import { WalletError } from "../engine/errors"
 
 export async function oxideAccountPasskey(
   provider: AlphaAuthProvider,
+  signal?: AbortSignal,
 ): Promise<AccountPasskey | undefined> {
   if (!(provider instanceof WebAuthnAlphaAuthProvider)) return undefined
   const [x, y] = await provider.getPubkeys()
   return {
     key: { qx: bytesToHex(x), qy: bytesToHex(y) },
     sign: async (challenge) => {
-      const result = await provider.signChallenge(Buffer.from(challenge.slice(2), "hex"))
+      const result = await provider.signChallenge(Buffer.from(challenge.slice(2), "hex"), {
+        signal,
+      })
       const clientDataJSON = Buffer.from(result.clientDataJSON).toString("utf8")
       const challengeIndex = clientDataJSON.indexOf('"challenge":')
       const typeIndex = clientDataJSON.indexOf('"type":')

@@ -1,0 +1,54 @@
+import { z } from "zod"
+const amount = z.string().regex(/^(0|[1-9][0-9]*)$/)
+export const cardStateSchema = z.object({
+  holderStatus: z.string(),
+  caps: z
+    .object({
+      revision: amount,
+      perTransaction: amount,
+      perDay: amount,
+      processorStatus: z.string(),
+    })
+    .nullable(),
+  cards: z.array(
+    z.object({
+      id: z.string(),
+      status: z.string(),
+      user_lock_desired: z.boolean(),
+      provider_restriction: z.enum(["none", "locked", "closed", "unknown"]),
+      user_intent_revision: amount,
+    }),
+  ),
+  vaults: z.array(
+    z.object({
+      id: z.string(),
+      status: z.string(),
+      admitted_cash: amount.nullable(),
+      raw_token_cash: amount.nullable(),
+      holds: amount,
+      unpaid_debits: amount,
+      unpaid_credits: amount,
+      withdrawals: amount,
+      accounting_blocked: z.boolean().nullable(),
+      height: amount.nullable(),
+      block_time: z.string().nullable(),
+    }),
+  ),
+})
+export type CardStateSnapshot = z.infer<typeof cardStateSchema>
+
+export const cardHistorySchema = z.object({
+  transactions: z.array(
+    z.object({
+      id: z.string(),
+      created_at: z.string(),
+      card_id: z.string().optional(),
+      posting_id: z.string().nullable(),
+      direction: z.enum(["debit", "credit"]).nullable(),
+      amount_token: amount.nullable(),
+      finalized_paid: amount.nullable(),
+      status: z.string().nullable(),
+    }),
+  ),
+})
+export type CardHistorySnapshot = z.infer<typeof cardHistorySchema>

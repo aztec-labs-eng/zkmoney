@@ -64,6 +64,10 @@ const backup = (part: keyof BackupWords, end = ""): Choice => ({
 
 /** One entry per code, so a code without an entry, or an entry naming no code, fails the typecheck. */
 export const errorCatalog = {
+  "card.requestFailed": failure,
+  "card.invalidChallenge": failure,
+  "card.intentConflict": failure,
+  "card.storageUnavailable": failure,
   "tx.interrupted": failure,
   "tx.failed": failure,
   "tx.overGasLimit": { ...failure, words: copy["tx.overGasLimit"] },

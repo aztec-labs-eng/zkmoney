@@ -1,5 +1,9 @@
 /** Why something failed, as data. The words for each code live in wallet-features. */
 export type ErrorCode =
+  | "card.requestFailed"
+  | "card.invalidChallenge"
+  | "card.intentConflict"
+  | "card.storageUnavailable"
   | "tx.interrupted"
   | "tx.failed"
   | "tx.overGasLimit"

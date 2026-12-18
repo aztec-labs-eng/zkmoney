@@ -1,0 +1,133 @@
+import { describe, expect, it } from "vitest"
+import { ed25519 } from "@noble/curves/ed25519"
+import {
+  createCardGateway,
+  type CardGatewayConfig,
+  type CardSession,
+} from "../../src/engine/card/gateway"
+import {
+  cardBase64,
+  cardChallengeBytes,
+  cardIntentBytes,
+  type CardAuthChallenge,
+} from "../../src/engine/card/wire"
+
+const serverSeed = new Uint8Array(32).fill(1)
+const clientSeed = new Uint8Array(32).fill(2)
+const signer = {
+  publicKey: ed25519.getPublicKey(clientSeed),
+  sign: (bytes: Uint8Array) => ed25519.sign(bytes, clientSeed),
+}
+const config: CardGatewayConfig = {
+  url: "https://card.example",
+  audience: "wallet",
+  chain: "31337",
+  program: "program",
+  signingPublicKey: ed25519.getPublicKey(serverSeed),
+}
+const challenge: CardAuthChallenge = {
+  version: 1,
+  purpose: "session",
+  audience: "wallet",
+  chain: "31337",
+  program: "program",
+  account: "account",
+  key: cardBase64(signer.publicKey),
+  generation: "1",
+  payloadDigest: "digest",
+  nonce: "nonce",
+  expires: "200",
+}
+const session: CardSession = {
+  token: "secret",
+  expiresIn: 900,
+  holderId: "holder",
+  authVersion: "1",
+  generationId: "generation",
+  generation: "1",
+  profile: "initial_v1",
+}
+
+describe("card gateway transport", () => {
+  it("accepts a matching server-signed challenge", async () => {
+    const fetcher = (async () =>
+      Response.json({
+        challenge,
+        signature: cardBase64(ed25519.sign(cardChallengeBytes(challenge), serverSeed)),
+      })) as typeof fetch
+    const gateway = createCardGateway(config, fetcher, () => 100_000)
+    await expect(gateway.challenge(challenge)).resolves.toMatchObject({ challenge })
+  })
+  it.each(["audience", "chain", "program", "generation", "key", "expires"] as const)(
+    "rejects a signed challenge with a changed %s",
+    async (field) => {
+      const changed = { ...challenge, [field]: field === "expires" ? "90" : "wrong" }
+      const fetcher = (async () =>
+        Response.json({
+          challenge: changed,
+          signature: cardBase64(ed25519.sign(cardChallengeBytes(changed), serverSeed)),
+        })) as typeof fetch
+      const gateway = createCardGateway(config, fetcher, () => 100_000)
+      await expect(gateway.challenge(challenge)).rejects.toMatchObject({
+        code: "card.invalidChallenge",
+      })
+    },
+  )
+  it("signs exact intent bytes and preserves a pending operation instead of reporting success", async () => {
+    let sent: RequestInit | undefined
+    const fetcher = (async (_url, init) => {
+      sent = init
+      return Response.json({ operation: "op-1", status: "pending" })
+    }) as typeof fetch
+    const gateway = createCardGateway(config, fetcher, () => 100_000)
+    const intent = gateway.signIntent(
+      "PUT",
+      "/card/cards/card-1/lock",
+      session,
+      signer,
+      "request-1",
+      { locked: true, expectedRevision: "0" },
+      "150",
+    )
+    expect(
+      ed25519.verify(
+        Uint8Array.from(Buffer.from(intent.signature, "base64")),
+        cardIntentBytes("PUT", "/card/cards/card-1/lock", "holder", "1", intent),
+        signer.publicKey,
+      ),
+    ).toBe(true)
+    expect(
+      ed25519.verify(
+        Uint8Array.from(Buffer.from(intent.signature, "base64")),
+        cardIntentBytes("PUT", "/card/cards/card-2/lock", "holder", "1", intent),
+        signer.publicKey,
+      ),
+    ).toBe(false)
+    await expect(
+      gateway.submit("PUT", "/card/cards/card-1/lock", session, intent),
+    ).resolves.toEqual({ operation: "op-1", status: "pending" })
+    expect(sent?.redirect).toBe("error")
+    expect(sent?.cache).toBe("no-store")
+    expect(new Headers(sent?.headers).get("Authorization")?.split(" ")[1]).toBe(session.token)
+  })
+  it("does not retry an ambiguous mutation or expose response diagnostics", async () => {
+    const gateway = createCardGateway(
+      config,
+      (async () => new Response("private provider error", { status: 503 })) as typeof fetch,
+      () => 100_000,
+    )
+    const intent = gateway.signIntent(
+      "POST",
+      "/card/disputes",
+      session,
+      signer,
+      "same-request",
+      {},
+      "150",
+    )
+    await expect(gateway.submit("POST", "/card/disputes", session, intent)).rejects.toMatchObject({
+      code: "card.requestFailed",
+      data: { status: "503" },
+    })
+  })
+})
