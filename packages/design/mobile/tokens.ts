@@ -154,6 +154,8 @@ export const opacity = {
   shimmerBase: 0.55,
   /** The page's color over the page while the search dock's menu or search is open. */
   dockScrim: 0.85,
+  /** The same, lighter over the page's blur on iOS 26. */
+  dockBlurScrim: 0.55,
   /** A disc of white on the action fill, such as the open tab's in the search dock's menu. */
   onBrandDisc: 0.2,
 } as const
