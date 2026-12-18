@@ -3,6 +3,7 @@ import { test } from "node:test"
 import {
   isEthAddress,
   shortAddress,
+  speedOfferSnapshot,
   withdrawCoin,
   l1WalletChat,
   l1WalletNamed,
@@ -12,7 +13,11 @@ import {
   l1WalletsOffered,
   l1WalletToSave,
 } from "../../../src/logic/withdraw/withdraw.ts"
-import type { ActivityItem, EngineContacts } from "@obsidion/mobile-engine/protocol"
+import type {
+  ActivityItem,
+  EngineContacts,
+  WithdrawSpeedOffer,
+} from "@obsidion/mobile-engine/protocol"
 
 const ADDRESS = "0x7a3F9c21e84B0d5f6A12c3E9b74D08fA6e21C000"
 
@@ -37,6 +42,24 @@ test("arrives as the coin picked while the address takes it, else the page's fir
     ["at an ether.fi Cash address where the page pays DAI alone", [[], "DAI"], undefined],
   ]
   for (const [name, args, coin] of cases) assert.equal(withdrawCoin(...args), coin, name)
+})
+
+test("maps bridged WithdrawSpeedOffer strings to wallet-features SpeedOfferSnapshot bigints", () => {
+  assert.equal(speedOfferSnapshot(undefined), undefined)
+  assert.deepEqual(speedOfferSnapshot({ loading: true, standardEtaSeconds: 2_400 }), {
+    loading: true,
+    standardEtaSeconds: 2_400,
+  })
+  const live: WithdrawSpeedOffer = {
+    loading: false,
+    standardEtaSeconds: 2_400,
+    faster: { proverTip: "500000", etaSeconds: 180, settled: false },
+  }
+  assert.deepEqual(speedOfferSnapshot(live), {
+    loading: false,
+    standardEtaSeconds: 2_400,
+    faster: { proverTip: 500_000n, etaSeconds: 180, settled: false },
+  })
 })
 
 test("keeps the first six characters and the last four", () => {
