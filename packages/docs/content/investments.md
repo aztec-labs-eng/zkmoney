@@ -2,12 +2,6 @@
 
 Investments is the zk.money feature that holds ETH (more to come).
 
-## What users can do with ETH
-
-ETH is the only asset in Investments. Users can deposit it from Ethereum, withdraw it to Ethereum and follow its price.
-
-Users cannot buy ETH with DAI, send it to another user or move it to Wallet or Savings. ETH sent through **Deposit from another chain** lands in Wallet as DAI.
-
 ## Deposit ETH
 
 1. Open **Investments** and select **Deposit**. ETH is also listed on the **Deposit** screen.
@@ -15,7 +9,7 @@ Users cannot buy ETH with DAI, send it to another user or move it to Wallet or S
 3. Copy the address.
 4. Send ETH to it on Ethereum.
 
-The address is one of the [deposit addresses](/docs/glossary#deposit-address) Wallet uses. Use each one once. An [Oxide relayer](/docs/glossary#oxide-relayer) sweeps it: the address wraps the ETH into WETH and deposits it in the WETH [Oxide portal](/docs/glossary#oxide-portal), less the 0.00027 ETH network fee. The sheet shows the expected arrival time.
+The address is one of the [deposit addresses](/docs/glossary#deposit-address) Wallet uses. Use each one once. An [Oxide relayer](/docs/glossary#oxide-relayer) sweeps it: the address wraps the ETH into WETH and deposits it in the WETH [Oxide portal](/docs/glossary#oxide-portal), less the 0.00027 ETH network fee.
 
 Each deposit credits at most 3 ETH. All users share 60 ETH of deposit capacity, which refills at 60 ETH a day. Limit right now shows how much fits at that moment. ETH over either limit is not lost. A deposit over Max per deposit stays at the address, and **Activity** offers **Recover**. Over the limit right now, it waits until capacity refills.
 
