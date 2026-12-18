@@ -4,10 +4,13 @@ import { bestEffort, bestEffortSync, WalletError } from "@obsidion/core/errors"
 import {
   ACTIVE_SOURCE,
   amountBucket,
+  derived,
+  fasterIsWorthIt,
   isEtherfiCash,
   isEtherfiContact,
   lapTimer,
   routeFee,
+  shownOffer,
   withdrawalExecutor,
   within,
   type Contacts,
@@ -17,6 +20,8 @@ import {
   type PageChainCore,
   type PlatformTelemetry,
   type QueryEntry,
+  type QueryState,
+  type QuotedOffer,
   type ReadonlyStore,
   type SwapKey,
   type SwapQuote,
@@ -43,6 +48,7 @@ import type {
   WithdrawNetwork,
   WithdrawQuote,
   WithdrawQuoteAsk,
+  WithdrawSpeedOffer,
   WithdrawTo,
 } from "../protocol"
 
@@ -134,14 +140,16 @@ export async function withdrawNetworks(deps: RouteDeps): Promise<WithdrawNetwork
 }
 
 /**
- * The ask that bridges `amount` to `chainId` as `coin`, the chain's default when absent. A chain
- * the deployment does not reach, or a coin it does not land there, refuses.
+ * The ask that bridges `amount` to `chainId` as `coin`, the chain's default when absent, paying
+ * `proverTip` out of the burn. A chain the deployment does not reach, or a coin it does not land
+ * there, refuses.
  */
 export async function bridgeAsk(
   deps: RouteDeps,
   chainId: number,
   amount: bigint,
   coin?: WithdrawCoin,
+  proverTip = 0n,
 ) {
   const found = (await bridgeRoutes(deps)).find((r) => r.route.chain.chainId === chainId)
   if (!found) throw new WalletError("invariant", `No withdrawal lands on chain ${chainId}`)
@@ -155,19 +163,19 @@ export async function bridgeAsk(
     chainId,
     token,
     amount,
-    proverTip: 0n,
+    proverTip,
   }
   return { chain: route.chain, token, label: picked.label, ask }
 }
 
 /**
  * The fee `submitSponsoredWithdrawal` takes with no prover tip, as the web's direct route quotes it,
- * and the coins the address can receive. To another chain, the Across quote for `amount`; none
- * until the amount is typed.
+ * and the coins the address can receive. To another chain, the Across quote for `amount` at
+ * `proverTip`; none until the amount is typed.
  */
 export async function quoteWithdrawal(
   deps: WithdrawQuoteDeps,
-  { address, chainId, amount, coin }: WithdrawQuoteAsk,
+  { address, chainId, amount, coin, proverTip }: WithdrawQuoteAsk,
 ): Promise<WithdrawQuote> {
   if (!isAddress(address)) return { valid: false }
   const firstTime = withdrawalsTo(address.toLowerCase(), deps.withdrawals.get().records) === 0
@@ -185,17 +193,19 @@ export async function quoteWithdrawal(
   }
   const atomic = amount ? parseUnits(amount, DEFAULT_DECIMALS) : 0n
   const [{ token, label, ask }, cash, plain] = await Promise.all([
-    bridgeAsk(deps, chainId, atomic, coin),
+    bridgeAsk(deps, chainId, atomic, coin, parseProverTip(proverTip)),
     isEtherfiAddress(etherfi, checksummed),
-    amount ? withdrawalExecutor(chain, tuple, "plain") : undefined,
+    withdrawalExecutor(chain, tuple, "plain"),
   ])
   if (cash && !etherfiAcceptsChain(chainId, token)) {
     return { valid: true, firstTime, etherfi: true as const, unsupported: true as const }
   }
-  if (!amount || !plain) return { valid: true, firstTime, ...(cash && { etherfi: true as const }) }
-  // Under the withdrawal's own fee and relayer tip nothing reaches the escrow, so probe above them
-  // to price the escrow tip and Across fee, as the web's withdraw quote does.
-  const fixedFee = routeFee(0n, plain).floorAtomic
+  const ownFee = routeFee(0n, plain).floorAtomic
+  const known = { valid: true as const, firstTime, ownFee: ownFee.toString() }
+  if (!amount) return { ...known, ...(cash && { etherfi: true as const }) }
+  // Under the withdrawal's own fee and the prover tip nothing reaches the escrow, so probe above
+  // them to price the escrow tip and Across fee, as the web's withdraw quote does.
+  const fixedFee = ownFee + ask.proverTip
   const read = (amount: bigint) => deps.bridge.bridgeOutQuote({ ...ask, amount }).read()
   let probe = atomic <= fixedFee
   // Across refuses too small an amount without naming its least, so the probe prices it.
@@ -206,16 +216,14 @@ export async function quoteWithdrawal(
   })
   if (probe || !answer.quote) {
     return {
-      valid: true,
-      firstTime,
+      ...known,
       ...(cash && { etherfi: true as const }),
       minimum: answerFloor(answer).toString(),
     }
   }
   const decimals = bridgeOutDecimals(token, chainId)
   return {
-    valid: true,
-    firstTime,
+    ...known,
     ...(cash && { etherfi: true as const }),
     fee: bridgeFee(atomic, answer.quote, decimals).toString(),
     lands: { atomic: answer.quote.minReceived.toString(), decimals, symbol: label },
@@ -225,21 +233,64 @@ export async function quoteWithdrawal(
 /** The page's swap simulations, front-core's `swapQuotes`, as the web's page keeps them. */
 export type SwapQuoteRead = (key: SwapKey) => QueryEntry<SwapQuote>
 
+const sameJson = <T>(a: T, b: T) => JSON.stringify(a) === JSON.stringify(b)
+
+/**
+ * Parses a decimal base-unit prover tip from the bridge. Absent or blank means 0n; anything other
+ * than non-negative whole base units is refused as an invariant.
+ */
+export function parseProverTip(raw?: string): bigint {
+  if (raw === undefined || raw === "") return 0n
+  if (!/^\d+$/.test(raw))
+    throw new WalletError("invariant", "proverTip must be non-negative whole base units")
+  return BigInt(raw)
+}
+
+/**
+ * The session's faster withdrawal offer as the app reads it, matching front-core's `shownOffer`
+ * and `fasterIsWorthIt`. Subscribing starts `offer`'s 30-second poll and unsubscribing stops it.
+ */
+export function fasterOfferView(
+  offer: ReadonlyStore<QueryState<QuotedOffer>>,
+  seconds: ReadonlyStore<number>,
+): ReadonlyStore<WithdrawSpeedOffer> {
+  return derived(
+    [offer, seconds] as const,
+    (state, now): WithdrawSpeedOffer => {
+      const shown = shownOffer(state, now)
+      const standardEtaSeconds = shown.offer?.standardEtaSeconds ?? shown.eta?.standardSeconds
+      return {
+        loading: shown.loading,
+        ...(standardEtaSeconds !== undefined && { standardEtaSeconds }),
+        ...(shown.offer && {
+          faster: {
+            proverTip: shown.offer.proverTip.toString(),
+            etaSeconds: shown.offer.tippedEtaSeconds,
+            settled: !fasterIsWorthIt(shown.offer),
+          },
+        }),
+      }
+    },
+    sameJson,
+  )
+}
+
 /**
  * The swap route a withdrawal of `amountAtomic` to `recipient` arriving as `coin` prices, on the
- * active deployment with no prover tip and no gas share. The sheet and the confirm read the same
+ * active deployment at `proverTip` with no gas share. The sheet and the confirm read the same
  * key, so the confirm commits to the quote the sheet showed while it is fresh.
  */
 export const arrivalKey = (
   recipient: Address,
   amountAtomic: bigint,
   coin: WithdrawCoin,
+  proverTip = 0n,
 ): SwapKey => ({
   source: ACTIVE_SOURCE,
   output: coin,
   amountAtomic,
   recipient,
-  proverTip: 0n,
+  proverTip,
   daiForGas: 0n,
 })
 
@@ -252,8 +303,11 @@ export async function arrivalCommit(
   recipient: Address,
   amountAtomic: bigint,
   coin: WithdrawCoin,
+  proverTip = 0n,
 ): Promise<SwapCommit | undefined> {
-  const { fee, estimate } = await swapQuote(arrivalKey(recipient, amountAtomic, coin)).read()
+  const { fee, estimate } = await swapQuote(
+    arrivalKey(recipient, amountAtomic, coin, proverTip),
+  ).read()
   return estimate && { ...estimate, relayerTip: fee.swapRelayerTip }
 }
 
@@ -262,6 +316,7 @@ export type ArrivalRead = (
   recipient: Address,
   amountAtomic: bigint,
   coin: WithdrawCoin,
+  proverTip?: bigint,
 ) => Promise<SwapCommit | undefined>
 
 /** What a withdrawal reads while the person prices it and once they confirm it. */
@@ -276,11 +331,11 @@ export interface PayoutReads {
 /** An {@link ArrivalRead} as the pay sheet shows it. */
 export async function quoteWithdrawalArrival(
   arrival: ArrivalRead,
-  { address, coin }: WithdrawTo & { coin: WithdrawCoin },
+  { address, coin, proverTip }: WithdrawTo & { coin: WithdrawCoin; proverTip?: string },
   amountAtomic: bigint,
 ): Promise<WithdrawArrival> {
   if (!isAddress(address)) throw new WalletError("invariant", "the address fails its checksum")
-  const commit = await arrival(getAddress(address), amountAtomic, coin)
+  const commit = await arrival(getAddress(address), amountAtomic, coin, parseProverTip(proverTip))
   return commit ? { atomic: commit.amountOut.toString(), decimals: commit.decimals } : null
 }
 
@@ -294,11 +349,12 @@ export async function withdrawalSwap(
   recipient: Address,
   amountAtomic: bigint,
   coin: WithdrawCoin,
+  proverTip = 0n,
 ): Promise<SwapCommit | undefined> {
   if (!(await reads.coins(recipient)).includes(coin))
     throw new WalletError("invariant", `the address is not offered ${coin}`)
   if (coin === "DAI") return undefined
-  const swap = await reads.arrival(recipient, amountAtomic, coin)
+  const swap = await reads.arrival(recipient, amountAtomic, coin, proverTip)
   if (!swap) throw new WalletError("withdraw.swapFeeUnavailable", coin)
   return swap
 }
@@ -313,16 +369,20 @@ export async function reportedWithdrawal(
   telemetry: Pick<PlatformTelemetry, "event">,
   now: () => number,
   send: () => Promise<WithdrawalRecord>,
+  onMined?: (durationMs: number) => Promise<unknown>,
 ): Promise<WithdrawalRecord> {
   bestEffortSync("unknown", () => telemetry.event("withdraw_confirmed"), undefined)
   const elapsed = lapTimer(now)
   const record = await send()
+  const mined = record.phase !== "submitting"
+  const durationMs = elapsed()
+  if (mined && onMined) void bestEffort("unknown", onMined(durationMs))
   bestEffortSync(
     "unknown",
     () =>
       telemetry.event("withdraw_submitted", {
         // Only a mined burn's duration spans the confirm to the mine.
-        duration_ms: record.phase === "submitting" ? undefined : elapsed(),
+        duration_ms: mined ? durationMs : undefined,
         amount_bucket: amountBucket(BigInt(record.rawAmount ?? 0), record.tokenDecimals),
       }),
     undefined,

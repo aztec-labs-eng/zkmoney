@@ -16,6 +16,8 @@ export const copy = {
     title: "Send to {address}",
     subtitle: "{network} wallet",
     note: "Includes a {fee} network fee.",
+    /** Under the button for a fast DAI withdrawal, where `{fee}` includes the `{tip}` fast tip. */
+    noteWithTip: "Includes {fee} in fees (with {tip} tip).",
     /** Under the amount, when it does not cover the fee. */
     belowFee: "Enter more than the {fee} fee",
     /** Under the amount, when another chain's fees take more than it. */
@@ -34,10 +36,14 @@ export const copy = {
     etherfiUnsupported: "ether.fi Cash doesn't accept deposits on {network}.",
     /** Under the button, `{amount}` in `{coin}` rounded down, for USDC or USDT. */
     arrives: "About {amount} {coin} arrives after the {fee} network fee.",
+    /** Under the button for a fast USDC or USDT withdrawal, where `{fee}` includes the `{tip}` fast tip. */
+    arrivesWithTip: "About {amount} {coin} arrives after {fee} in fees (with {tip} tip).",
     /** Under the button while the page prices `{coin}`. */
     pricing: "Checking the {coin} price…",
     /** Under the button when the fee, read again for the price, leaves nothing to swap. */
     swapBelowFee: "Enter more to cover the network fee",
+    /** Under the button when the fee and fast tip leave nothing to swap. */
+    swapBelowFeeWithTip: "Enter more to cover the fees",
   },
   link: {
     title: "Send a paylink",
