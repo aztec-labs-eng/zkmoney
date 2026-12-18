@@ -322,18 +322,18 @@ You further represent that:
   regulations; (d) will not be located, ordinarily resident, organized, established, operationally
   based, or domiciled in the United Kingdom or the State of New York (USA); (e) will not be located,
   ordinarily resident, organized, established, operationally based, or domiciled in Cuba, Iran,
-  North Korea, the Crimea, Donetsk, Luhansk, Zaporizhzhia and Kherson Regions of Ukraine, any
-  country that is subject to a U.S. Government embargo or that has been designated by the U.S.
-  Government as a “terrorist supporting” country, or any other country or territory in which
-  sanctions imposed by the United Nations (whether through Security Council or otherwise), OFAC, the
-  EU or FCDO apply, or otherwise pursuant to sanctions imposed by the U.N., OFAC, FCDO, or the EU;
-  and (f) will not be engaged in the business of offering illegal or controlled products or services
-  including, without limitation, firearms, explosives, dangerous materials, drugs, pornography,
-  illegal gambling, human trafficking, wildlife trade, products and services derived from endangered
-  or threatened species or other activities which may be considered illegal, dangerous or harmful;
-  and (g) shall not and will not allow restricted persons to use a virtual private network (e.g., a
-  VPN) or other means to inappropriately/evasively access any of the Services. If you do not meet
-  the aforementioned requirements, you must immediately cease accessing or using the Services.
+  North Korea, the Crimea, Donetsk and Luhansk Regions of Ukraine, any country that is subject to a
+  U.S. Government embargo or that has been designated by the U.S. Government as a “terrorist
+  supporting” country, or any other country or territory in which sanctions imposed by the United
+  Nations (whether through Security Council or otherwise), OFAC, the EU or FCDO apply, or otherwise
+  pursuant to sanctions imposed by the U.N., OFAC, FCDO, or the EU; and (f) will not be engaged in
+  the business of offering illegal or controlled products or services including, without limitation,
+  firearms, explosives, dangerous materials, drugs, pornography, illegal gambling, human
+  trafficking, wildlife trade, products and services derived from endangered or threatened species
+  or other activities which may be considered illegal, dangerous or harmful; and (g) shall not and
+  will not allow restricted persons to use a virtual private network (e.g., a VPN) or other means to
+  inappropriately/evasively access any of the Services. If you do not meet the aforementioned
+  requirements, you must immediately cease accessing or using the Services.
 
 ## 8. Fees
 
