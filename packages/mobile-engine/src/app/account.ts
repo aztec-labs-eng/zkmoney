@@ -36,7 +36,7 @@ import { claimTag } from "@obsidion/wallet-features/flows/onboarding/oxideOnboar
 import { defineChain, parseUnits, type Address, type PublicClient } from "viem"
 import type { NativeSign, PhoneKeyHost } from "../platform/host"
 import type { SecondKey } from "../platform/secondKey"
-import type { KeptAccount, MadePhoneKey, PasskeyAssertion } from "../protocol"
+import type { KeptAccount, MadePhoneKey, PasskeyAssertion, SignUpPasskey } from "../protocol"
 import { requestFromContact } from "@obsidion/wallet-features/flows/contacts/contactPay"
 import {
   cancelRequestById,
@@ -62,6 +62,7 @@ import { openQueued } from "./queued"
 import { openAccountSession, type MobilePage } from "./session"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { accountSigner, phoneKeysFor, phoneKeySlot, sealPhoneKey } from "./phoneKey"
+import { answerFacts, passkeyFacts, protectionOf } from "./protection"
 import { quoteSavingsMove } from "./savingsMove"
 import { exportTransferChecks } from "./transferCheck"
 import {
@@ -201,12 +202,14 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
    */
   const open = async (
     tuple: OxideEnvTuple,
-    found: Pick<SignedIn, "msk" | "pubkeyHex" | "passkeys" | "backup">,
+    found: Pick<SignedIn, "msk" | "pubkeyHex" | "passkeys" | "backup"> & {
+      passkey?: SignUpPasskey
+    },
     tag: string,
     credentialId: string,
     second?: SecondKey,
   ): Promise<OpenedAccount> => {
-    const { backup } = found
+    const { backup, passkey } = found
     // The account's phone key sits in its own slot on this phone.
     const phone = page.phoneKey && { host: page.phoneKey, slot: await phoneKeySlot(found.msk) }
     const signerOver = (passkeys: readonly string[]) =>
@@ -417,7 +420,17 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         tag,
         credentialId,
         ...(backup && { backup }),
+        ...(passkey && { passkey }),
       },
+      protection: () =>
+        protectionOf({
+          passkeys: found.passkeys,
+          pubkeyHex: found.pubkeyHex,
+          ...(backup && { backup }),
+          ...(passkey && { passkey }),
+          ...(phone && { phoneKey: phone }),
+          byTag: () => lookupPasskeyByTag(tag, { page: ctx.page, resolveTag: resolveSignInTag }),
+        }),
       readScan: async (text) =>
         readScan(text, {
           ownTag: tag,
@@ -494,7 +507,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         stale: await holdsOtherAccount(held, found, deriveAddress),
         ...(found.tag && { tag: found.tag }),
         name: found.name,
-        open: (tag) => open(tuple, found, tag, assertion.credentialId),
+        open: (tag) =>
+          open(tuple, { ...found, passkey: answerFacts(assertion) }, tag, assertion.credentialId),
       }
     },
     /** A @tag for a new account, and the grant its claim spends. */
@@ -524,7 +538,13 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         ),
         name: () => undefined,
         open: (tag) =>
-          open(tuple, { msk, pubkeyHex, passkeys }, tag, creation.created.credentialId, second),
+          open(
+            tuple,
+            { msk, pubkeyHex, passkeys, passkey: passkeyFacts(creation) },
+            tag,
+            creation.created.credentialId,
+            second,
+          ),
       }
     },
     /** The account a sign-in kept: its key derives it again, and it opens without the chain. */
@@ -535,7 +555,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       if (!kept.passkeys.includes(kept.pubkeyHex) || !same(derived, kept.address))
         throw new WalletError("account.unlockFailed", "the kept key derives another account")
       const held = await wallet.pxe.getRegisteredAccounts()
-      const { pubkeyHex, passkeys, tag, credentialId, backup } = kept
+      const { pubkeyHex, passkeys, tag, credentialId, backup, passkey } = kept
       return {
         stale: await holdsOtherAccount(
           held.map((other) => other.address.toString()),
@@ -544,7 +564,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         ),
         tag,
         name: () => undefined,
-        open: (named) => open(tuple, { msk, pubkeyHex, passkeys, backup }, named, credentialId),
+        open: (named) =>
+          open(tuple, { msk, pubkeyHex, passkeys, backup, passkey }, named, credentialId),
       }
     },
   }

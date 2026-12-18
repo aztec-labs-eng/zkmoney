@@ -24,7 +24,7 @@ import { followPayment, type EnginePayment } from "../payment/payment.ts"
 import { createReports, type Reports } from "../report/report.ts"
 
 /** The bridge protocol this app speaks: a page that posts another can't serve it. */
-export const PROTOCOL: ProtocolVersion = 48
+export const PROTOCOL: ProtocolVersion = 49
 
 /** The account as the screens read it: the page's, with the Stores the client follows for it. */
 export interface WalletAccount extends EngineAccount {
@@ -266,7 +266,10 @@ const revive = (_key: string, value: unknown) =>
     : value
 
 /** The requests of the multi-passkey flow, which a build without it never sends. */
-const MULTI_PASSKEY: ReadonlySet<EngineMethod> = new Set<EngineMethod>(["signUpAction"])
+const MULTI_PASSKEY: ReadonlySet<EngineMethod> = new Set<EngineMethod>([
+  "signUpAction",
+  "accountProtection",
+])
 
 /**
  * `multiPasskey`: the build shows the multi-passkey flow, as `app.config.ts` sets it for its

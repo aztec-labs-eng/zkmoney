@@ -19,6 +19,7 @@ import type { NotificationRequests } from "./protocol/notifications"
 import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests, QueuedPayment } from "./protocol/payments"
 import type { EnginePrefs, PrefsRequests } from "./protocol/prefs"
+import type { ProtectionRequests } from "./protocol/protection"
 import type { ReportRequests } from "./protocol/reports"
 import type { SavingsMoveRequests } from "./protocol/savingsMove"
 import type { ScanRequests } from "./protocol/scan"
@@ -38,6 +39,7 @@ export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
 export type * from "./protocol/phoneKey"
 export type * from "./protocol/prefs"
+export type * from "./protocol/protection"
 export type * from "./protocol/reports"
 export type * from "./protocol/savings"
 export type * from "./protocol/savingsMove"
@@ -131,8 +133,10 @@ export type * from "./protocol/withdraw"
  * makes the key.
  * Version 48 says which key a payment asks: its `phoneKey` is set while the phone key, not the
  * passkey, is asked to sign.
+ * Version 49 adds `accountProtection`, the open account's keys for Settings, and a kept account's
+ * `passkey`, which rates the passkey that signed in.
  */
-export type ProtocolVersion = 48
+export type ProtocolVersion = 49
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -232,6 +236,7 @@ export interface EngineRequests
     NotificationRequests,
     PasskeyCreationRequests,
     PrefsRequests,
+    ProtectionRequests,
     ReportRequests,
     SavingsMoveRequests,
     ScanRequests,

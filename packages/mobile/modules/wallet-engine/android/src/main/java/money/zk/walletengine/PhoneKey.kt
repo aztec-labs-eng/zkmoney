@@ -62,7 +62,7 @@ internal class PhoneKeyUnavailableException : CodedException(
  * passkey would, in StrongBox where the phone has one, else in other secure hardware. Only a strong
  * fingerprint or face approves each use, never the screen lock, and Android makes it unusable when
  * a fingerprint or face is added or all are removed. The account installs it as a backup passkey,
- * with a random credential id and a random secret that stands in for a passkey's PRF output: the
+ * with a marked credential id and a random secret that stands in for a passkey's PRF output: the
  * page seals the account's master key under it. The secret is sealed by a Keystore AES key behind
  * the same check, in the one sheet that makes the key. The sealed secret, its IV, the credential id
  * and the public key sit in `no_backup/`, which enters no backup or transfer, and Android deletes
@@ -102,6 +102,11 @@ internal class PhoneKey(private val context: Context, private val slot: PhoneKey
     private const val PREFIX = "money.zk.wallet.phone-key."
     private const val SEAL = "AES/GCM/NoPadding"
     private const val ID_BYTES = 16
+    /**
+     * The first bytes of every phone key's credential id, `zkpk`: another phone's page tells a
+     * phone key from a backup passkey on the account by them.
+     */
+    private val ID_MARK = "zkpk".toByteArray()
     private const val PUBKEY_BYTES = 64
     private const val IV_BYTES = 12
     private const val SECRET_BYTES = 32
@@ -159,7 +164,7 @@ internal class PhoneKey(private val context: Context, private val slot: PhoneKey
     if (slot.name.isEmpty()) {
       throw EngineException("WalletEngineRefused", "a new phone key goes in an account's slot")
     }
-    val id = ByteArray(ID_BYTES).also(random::nextBytes)
+    val id = ID_MARK + ByteArray(ID_BYTES - ID_MARK.size).also(random::nextBytes)
     var kept = false
     try {
       val (pubkey, seal) = withContext(Dispatchers.IO) { generate(id) }

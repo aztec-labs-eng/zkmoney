@@ -194,6 +194,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   feesTooHigh: memoryStore<QueryState<boolean>>({ status: "pending", refreshing: false }).readonly,
   bridged: bridged(),
   kept: KEPT,
+  protection: () => Promise.resolve({}),
   queued: {
     dropped: memoryStore(undefined).readonly,
     hold: () => Promise.resolve(),
@@ -246,7 +247,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 48, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 49, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -437,6 +438,23 @@ describe("engine state", () => {
 })
 
 describe("engine account", () => {
+  it.each([
+    [true, { ok: true, value: { second: "phoneKey" } }],
+    [false, { ok: false, failure: { code: "invariant" } }],
+  ])(
+    "reads the account's keys only in a page with the multi-passkey flow (%s)",
+    async (multiPasskey, reply) => {
+      const held = account({ protection: () => Promise.resolve({ second: "phoneKey" as const }) })
+      const page = (open = running(holding(held), undefined, undefined, undefined, undefined, {
+        ...BROWSER,
+        multiPasskey,
+      }))
+      await page.settled()
+      await page.request("signIn", SIGN_IN)
+      expect(await page.request("accountProtection")).toMatchObject(reply)
+    },
+  )
+
   it("shows the account and its balance, and bridges the activity and contacts its Session read", async () => {
     vi.useFakeTimers()
     const figure = memoryStore<EngineBalance | undefined>(undefined)
