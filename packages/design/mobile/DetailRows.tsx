@@ -36,11 +36,19 @@ export function DetailRow(row: DetailRowProps) {
           {value}
         </Text>
       ) : (
-        <View style={styles.node}>{value}</View>
+        <View style={styles.node} {...(link ? {} : UNSPOKEN)}>
+          {value}
+        </View>
       )}
     </View>
   )
 }
+
+/** Keeps TalkBack from stopping on a value the row already speaks. A link stays reachable. */
+const UNSPOKEN = {
+  accessibilityElementsHidden: true,
+  importantForAccessibility: "no-hide-descendants",
+} as const
 
 /** The tile of label and value rows a review or a transaction's detail shows. */
 export function DetailRows({ rows }: { rows: readonly DetailItem[] }) {

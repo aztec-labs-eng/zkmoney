@@ -125,8 +125,11 @@ export type * from "./protocol/withdraw"
  * Version 46 adds a withdrawal on another chain: `withdrawNetworks` with each chain's coins, and
  * `chainId` on `quoteWithdrawal` and `withdraw`, whose `coin` then picks what lands. A withdrawal in
  * Activity names its `network` and the `coin` it arrives as.
+ * Version 54 says why a failed send's, made paylink's or withdrawal's money never left, `unsent`:
+ * zk.money `closed` before it went out, or it `failed`. A paylink, a withdrawal and a move name
+ * the Operation that made them, `operationId`.
  */
-export type ProtocolVersion = 46
+export type ProtocolVersion = 54
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

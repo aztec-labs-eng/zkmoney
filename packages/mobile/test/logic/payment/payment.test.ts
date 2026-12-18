@@ -18,6 +18,7 @@ import {
   holdsNext,
   INCLUDED_WAIT_MS,
   linkStanding,
+  listedItem,
   noticeHaptic,
   onWallet,
   paymentFigure,
@@ -549,6 +550,13 @@ test("a send's row leads Wallet's activity from its proof until the page lists i
   const operationRow = { ...transfer, id: "send-1", pending: true, state: "pending" } as const
   assert.equal(paymentRow(proving, { items: [operationRow], complete: true }, NOW), undefined)
   assert.equal(paymentRow(at("sent", { txHash: HASH }, LINK), NOTHING, NOW), undefined)
+})
+
+test("a payment finds its row by the Operation that made it, and none without one", () => {
+  const withdrawal = { ...transfer, id: "w1", kind: "withdrawal", operationId: "op-w" }
+  const rows = { items: [transfer, withdrawal], complete: true } as EngineActivity
+  assert.equal(listedItem(failed("proving", { ...SEND, operationId: "op-w" }), rows), withdrawal)
+  assert.equal(listedItem(failed("proving"), rows), undefined)
 })
 
 test("a send's row reads as the transfer's once it is in a block, and Failed when it failed", () => {

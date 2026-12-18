@@ -94,6 +94,7 @@ const transfer =
     ...(note && { note }),
     kind: "transfer",
     state,
+    ...(state === "failed" && direction === "out" && { unsent: "failed" as const }),
     counterparty: tag ? { tag, address: person(tag).address } : {},
   })
 

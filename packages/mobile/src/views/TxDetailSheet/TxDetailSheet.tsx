@@ -28,6 +28,7 @@ import {
 import {
   expiryLabel,
   figure,
+  moveFigure,
   openRequestLink,
   rowView,
   sheetHead,
@@ -37,6 +38,7 @@ import {
 import { dollars } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
+import type { Retry, ShownOutcome } from "../../logic/outcome/outcome"
 import type { SavingsMove } from "../../logic/savings/savings"
 import { rowTime } from "../../logic/time/time"
 import { useCopy } from "../../hooks/useCopy"
@@ -44,6 +46,7 @@ import { sharePaylink } from "../ActivityItemRow/ActivityItemRow"
 import { CancelLink, useCancelLink } from "../CancelLink/CancelLink"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
+import { PaymentOutcome } from "../PaymentOutcome/PaymentOutcome"
 import { copy } from "./TxDetailSheet.copy"
 
 /**
@@ -51,17 +54,22 @@ import { copy } from "./TxDetailSheet.copy"
  * status. A paylink the account can still cancel offers Cancel link, whose confirmation takes the
  * sheet's place. An open request link offers Cancel request, which asks first in an alert, in the
  * web's words. A deposit no sweep can move says so, and sends the person to the web wallet's
- * Recover.
+ * Recover. A failed payment whose money never left shows its outcome instead.
  */
 export function TxDetailSheet({
   engine,
   item,
+  outcome,
+  onRetry,
   onClose,
   contact,
   vaults,
 }: {
   engine: EngineClient
   item: ActivityItem
+  /** The item's outcome, for a failed payment whose money never left. */
+  outcome?: ShownOutcome
+  onRetry(retry: Retry): void
   onClose(): void
   /** The page its mark opens: the counterparty's, or the wallet a bridge moved funds with. */
   contact?: { name: string; open(): void }
@@ -69,10 +77,25 @@ export function TxDetailSheet({
   vaults?: readonly EngineSavingsLine[]
 }) {
   const [cancelling, setCancelling] = useState(false)
+  // A row that fails while its detail shows turns into its outcome, which VoiceOver then reads.
+  const [openedOnOutcome] = useState(!!outcome)
   const { copied, copyText } = useCopy()
   const run = useCancelLink(engine, item)
   const request = useCancelRequest(engine, item.id, onClose)
-  // One Sheet from the detail to the cancel and back: iOS can't take a sheet from under itself.
+  // One Sheet from the detail to the outcome or the cancel and back: iOS can't take a sheet from
+  // under itself.
+  if (outcome) {
+    return (
+      <Sheet onClose={onClose}>
+        <PaymentOutcome
+          shown={outcome}
+          reports={engine.reports}
+          onRetry={onRetry}
+          announce={!openedOnOutcome}
+        />
+      </Sheet>
+    )
+  }
   if (cancelling) {
     return (
       <Sheet onClose={run.closable ? onClose : undefined}>
@@ -149,9 +172,7 @@ export function TxDetailSheet({
           "divider",
           [copy.row.amount, shown],
           badge,
-          ...(item.state === "failed"
-            ? []
-            : [[copy.row.linkExpiry, expiryLabel(item.claimableUntil, now)] as const]),
+          [copy.row.linkExpiry, expiryLabel(item.claimableUntil, now)],
         ]
       : [
           [copy.row.amount, shown],
@@ -300,8 +321,8 @@ function useCancelRequest(engine: EngineClient, id: string, onClose: () => void)
 
 /**
  * A move's figures, Paper's S4: what left one side, then, while it is on its way or once it landed,
- * what reaches the other. A move that never left shows its figure alone, as does a switch between
- * two vaults.
+ * what reaches the other. A recovered move shows its figure alone, as does a switch between two
+ * vaults. A failed one shows its outcome instead.
  */
 function moveFigures(item: SavingsMove, shown: string): DetailItem[] {
   const fee: DetailItem[] = item.fee
@@ -316,7 +337,6 @@ function moveFigures(item: SavingsMove, shown: string): DetailItem[] {
   const into = item.move === "in"
   const out = into ? shown : item.savings.amount
   const lands = into ? item.savings.amount : shown
-  const left = item.state !== "failed" && item.state !== "recovered"
   const words = into ? copy.move.toSavings : copy.move.toWallet
   const landing =
     item.state === "done"
@@ -325,7 +345,7 @@ function moveFigures(item: SavingsMove, shown: string): DetailItem[] {
       ? words.lands
       : undefined
   return [
-    [into || !left ? copy.row.amount : copy.move.leftSavings, out],
+    [into || item.state === "recovered" ? copy.row.amount : copy.move.leftSavings, out],
     ...fee,
     ...(landing ? [[landing, lands] as const] : []),
   ]
@@ -340,27 +360,15 @@ function moveTimes(item: SavingsMove, now: number): DetailItem[] {
 }
 
 /**
- * What a move that is late, failed or stuck means for its money, Paper's S4: a late one is still on
- * its way, a failed one stayed where it was, and a stuck one is recovered from the web wallet.
+ * What a move that is late or stuck means for its money, Paper's S4: a late one is still on its way,
+ * and a stuck one is recovered from the web wallet. A failed one shows its outcome instead.
  */
 function MoveNotice({ item }: { item: SavingsMove }) {
   if (item.move === "switch") return null
-  const into = item.move === "in"
-  const words = into ? copy.move.toSavings : copy.move.toWallet
-  // Savings' figure for a move out is unknown until its vault is priced.
-  const own = item.savings.amount.replace(/^[+-]/, "")
-  const amount = into || !own.startsWith("$") ? figure(item) : own
+  const words = item.move === "in" ? copy.move.toSavings : copy.move.toWallet
+  const amount = moveFigure(item)
   if (item.state === "delayed")
     return <Notice icon="clock" tone="warn" title={copy.move.delayed} body={words.delayed} />
-  if (item.state === "failed")
-    return (
-      <Notice
-        icon="alert"
-        tone="bad"
-        title={copy.move.failed}
-        body={fill(words.failed, { amount })}
-      />
-    )
   if (item.state === "stranded")
     return (
       <Notice
