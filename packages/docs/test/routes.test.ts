@@ -24,6 +24,7 @@ const EXPECTED_ROUTES = [
   "/docs/send-and-receive",
   "/docs/withdraw",
   "/docs/savings",
+  "/docs/investments",
   "/docs/trust",
   "/docs/privacy",
   "/docs/limits",
@@ -53,6 +54,7 @@ const EXPECTED_NAV = [
       "Send and receive",
       "Withdraw",
       "Savings",
+      "Investments",
     ],
   },
   {
