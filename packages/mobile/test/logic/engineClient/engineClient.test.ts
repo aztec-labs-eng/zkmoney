@@ -8,7 +8,7 @@ import {
 } from "../../../src/logic/engineClient/engineClient.ts"
 
 const LOADING = {
-  protocol: 50,
+  protocol: 51,
   build: "b",
   network: "sandbox",
   wallet: "loading",
@@ -169,6 +169,9 @@ test("production's client sends none of the multi-passkey flow's requests, and m
     {
       ...native,
       request: (method, params) => (reached.push(method), native.request(method, params)),
+      requestSigned: (method, params) => (
+        reached.push(method), native.requestSigned(method, params)
+      ),
       requestPhoneKey: (method, params) => (
         reached.push(method), native.requestPhoneKey(method, params)
       ),
@@ -190,10 +193,13 @@ test("production's client sends none of the multi-passkey flow's requests, and m
     }),
     await client.request("signUpAction", { action: "skip" }),
     await client.request("accountProtection", null),
+    await client.request("keyAdd", { action: "start" }),
+    await client.requestPhoneKey("keyAddCreate", { key: "phoneKey" }),
+    await client.requestSigned("keyAddSign", { step: "approve" }),
   ]
   assert.deepEqual(
     refused.map((reply) => !reply.ok && reply.failure.code),
-    ["invariant", "invariant", "invariant", "invariant"],
+    Array(refused.length).fill("invariant"),
   )
   assert.deepEqual(reached, [])
   assert.deepEqual(await client.request("findTag", { tag: "bob" }), {

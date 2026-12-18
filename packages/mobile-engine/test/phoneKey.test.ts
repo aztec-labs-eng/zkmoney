@@ -518,6 +518,14 @@ describe("each account's phone key, in its own slot", () => {
     expect(await phoneKeyFree(phone({ [a]: key(A) }), a, ["00"])).toBe(true)
   })
 
+  it("keeps a key in its slot that the account's running add holds, until the add ends", async () => {
+    const a = await phoneKeySlot(first)
+    const host = phone({ [a]: key(A) })
+    expect(await phoneKeyFree(host, a, ["00"], "id")).toBe(false)
+    expect(await phoneKeyFree(host, a, ["00"], "another")).toBe(true)
+    expect(await phoneKeyFree(host, a, ["00"], undefined)).toBe(true)
+  })
+
   it("signs with the key from before slots for the account that lists it, and no other", async () => {
     const [a, b] = [await phoneKeySlot(first), await phoneKeySlot(second)]
     const host = phone({ "": key(OLD) })

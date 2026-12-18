@@ -126,17 +126,19 @@ export async function accountPhoneKey(
 
 /**
  * Whether the account in `slot`, which lists `passkeys`, may make a phone key: it has none, one
- * that signs no more, or one in its slot that it doesn't list, which the new key replaces. False
- * when the phone can't say.
+ * that signs no more, or one in its slot that it doesn't list and that no running add of its holds
+ * (`adding`, the add's credential id), which the new key replaces. False when the phone can't say.
  */
 export async function phoneKeyFree(
   host: PhoneKeyHost | undefined,
   slot: string,
   passkeys: readonly string[],
+  adding?: string,
 ): Promise<boolean> {
   const key = await accountPhoneKey(host, slot, passkeys)
   if (!key) return false
-  return key.state === "none" || key.state === "invalidated" || !listed(passkeys, key.pubkey)
+  if (key.state === "none" || key.state === "invalidated") return true
+  return !listed(passkeys, key.pubkey) && key.credentialId !== adding
 }
 
 /**
