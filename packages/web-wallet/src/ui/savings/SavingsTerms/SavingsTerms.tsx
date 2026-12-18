@@ -1,4 +1,5 @@
 import { Fragment } from "react"
+import { TextLink } from "@obsidion/web-ds"
 import type { HoldingWords } from "../../../config/env"
 import { fmtNodes } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/savings/SavingsTerms/SavingsTerms.copy"
@@ -8,9 +9,9 @@ import { TermsAccept } from "../../parts/TermsAccept/TermsAccept"
 const ZK_MONEY_TERMS = "https://docs.zk.money/terms"
 
 const link = (href: string, text: string) => (
-  <a href={href} target="_blank" rel="noreferrer">
+  <TextLink href={href} inline>
     {text}
-  </a>
+  </TextLink>
 )
 
 /** "A", "A and B", "A, B and C". */

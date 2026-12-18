@@ -21,17 +21,12 @@
 .note + .accept {
   margin-top: 8px;
 }
-.terms a {
-  color: var(--text-primary);
-  text-decoration: none;
-}
-/* Over the shared checkbox row's alignment, color, size and box. */
+/* Over the shared checkbox row's alignment, size and box. */
 .terms .accept {
   align-items: flex-start;
   gap: 10px;
   font-size: 13px;
   line-height: 18px;
-  color: var(--text-primary);
 }
 .terms .accept input {
   width: 18px;
@@ -47,8 +42,4 @@
 }
 .terms .accept input:checked::after {
   margin-top: 5px;
-}
-/* The label's text shares its links' color, so they stand out by weight. */
-.terms .accept a {
-  font-weight: 600;
 }

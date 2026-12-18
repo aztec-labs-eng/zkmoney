@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { GradientText } from "@obsidion/web-ds"
+import { GradientText, TextLink } from "@obsidion/web-ds"
 import {
   ACROSS_PRIVACY_URL,
   ACROSS_TERMS_URL,
@@ -12,14 +12,15 @@ import { InfoButton } from "../InfoButton/InfoButton"
 import { Modal } from "../Modal"
 import { TermsAccept } from "../TermsAccept/TermsAccept"
 import copy from "./AcrossTerms.copy"
+import styles from "./AcrossTerms.module.css"
 
 /** The section of zk.money's Terms of Use that covers transfers through Across. */
 const ACROSS_SECTION_URL = `${TERMS_URL}#cross-chain-transfers-through-across`
 
 const link = (href: string, text: string) => (
-  <a href={href} target="_blank" rel="noreferrer">
+  <TextLink href={href} inline>
     {text}
-  </a>
+  </TextLink>
 )
 
 const policyLinks = () =>
@@ -40,12 +41,14 @@ export function AboutAcrossSheet({ onClose }: { onClose: () => void }) {
       <div className="ww-deposit-warning__close">
         <CornerButton kind="close" onClick={onClose} />
       </div>
-      <div className="ww-deposit-sheet__head" data-testid="about-across-sheet">
+      <div className="ww-deposit-sheet__head">
         <GradientText size={24} weight={700}>
           {copy.about.title}
         </GradientText>
-        <p>{copy.about.body}</p>
-        <p>{policyLinks()}</p>
+      </div>
+      <div className={styles.about} data-testid="about-across-sheet">
+        <p className="ww-sheet__note">{copy.about.body}</p>
+        <p className="ww-sheet__note">{policyLinks()}</p>
       </div>
     </Modal>
   )
