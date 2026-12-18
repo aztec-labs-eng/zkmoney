@@ -102,13 +102,7 @@ export interface BridgeInSend {
   /** A fresh deposit address for this bridge-in. */
   recipient: () => Promise<Address | undefined>
   /** The record's units. */
-  units: {
-    symbol: string
-    inputDecimals: number
-    outputSymbol: string
-    outputDecimals: number
-    outputToken: Address
-  }
+  units: { symbol: string; inputDecimals: number; outputSymbol: string; outputDecimals: number }
   /** The bridge's fee in dollars, decimal, where it can be priced. */
   feeUsd: (quote: BridgeInQuote) => string | undefined
   /** Set when the bridge pays someone else's deposit address. */
@@ -356,6 +350,8 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
             depositor: account,
             recipient: to,
             ...send.units,
+            // Native ether out lands as the wrapped token the fill carries.
+            outputToken: sendRequest.filledAs ?? sendRequest.outputToken,
             quote: fresh,
             ...(feeUsd !== undefined && { feeUsd }),
             nonceHint,

@@ -123,12 +123,12 @@ describe("selectAssetActivity", () => {
     expect(row?.arriving).toBeUndefined()
   })
 
-  it("lists a bridge-in on its way as a deposit arriving", () => {
+  it("lists a bridge-in on its way as a deposit arriving, with no time", () => {
     const [row] = rows([bridgeIn("b", SINCE, "pending")])
     expect(row).toMatchObject({
       kind: "deposit",
       status: "pending",
-      arriving: { at: arrivalAt(GRID, SINCE) },
+      arriving: { at: undefined },
       sign: "+",
       figure: eth("0.0998"),
     })

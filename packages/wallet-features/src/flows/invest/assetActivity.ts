@@ -41,7 +41,9 @@ export interface AssetActivityRow {
 function rowOf(
   item: FeedItem,
   decimals: number,
-): (Pick<AssetActivityRow, "kind" | "status"> & { units: bigint; since: number }) | undefined {
+):
+  | (Pick<AssetActivityRow, "kind" | "status"> & { units: bigint; since: number | undefined })
+  | undefined {
   if (item.kind === "deposit") {
     const { record } = item
     return {
@@ -58,15 +60,16 @@ function rowOf(
       since: record.startTime,
     }
   }
-  // A bridge-in on its way: once filled, its deposit's row carries it.
-  if (item.kind === "bridgeIn" && !item.pays) {
+  // A bridge-in on its way: once funded, its deposit's row carries it. Its deposit address is not
+  // funded yet, so nothing times its arrival.
+  if (item.kind === "bridgeIn") {
     const { record } = item
     const failed = record.status !== "pending" && record.status !== "filled"
     return {
       kind: "deposit",
       status: failed ? "failed" : item.pending ? "pending" : "done",
       units: rescale(BigInt(record.outputAmount), record.outputDecimals, decimals),
-      since: record.startTime,
+      since: undefined,
     }
   }
   if (item.kind === "withdrawal") {
@@ -117,7 +120,7 @@ export function selectAssetActivity({
         status,
         ts: item.ts,
         ...(status === "pending" && kind === "deposit"
-          ? { arriving: { at: arrivalAhead(grid, since, now) } }
+          ? { arriving: { at: since === undefined ? undefined : arrivalAhead(grid, since, now) } }
           : {}),
         sign: status === "recovered" ? "" : kind === "deposit" ? "+" : MINUS,
         figure: assetFigure(units, asset.decimals, asset.symbol, PLACES),

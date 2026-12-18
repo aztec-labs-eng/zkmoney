@@ -408,7 +408,7 @@ export function BridgeInModal({
     })
   }
   const send = () => {
-    if (!quote || !quoteRequest || !quoteKey || !origin || !landing || !output || !admit) return
+    if (!quote || !quoteRequest || !quoteKey || !origin || !landing || !admit) return
     if (depositFee === undefined || inDecimals === undefined) return
     void flow.send({
       cleared,
@@ -423,7 +423,6 @@ export function BridgeInModal({
         inputDecimals: inDecimals,
         outputSymbol: landing.symbol,
         outputDecimals: outDecimals,
-        outputToken: output.filled,
       },
       feeUsd: feeDollars,
       ...(paying && {

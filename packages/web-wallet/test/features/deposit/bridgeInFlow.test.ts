@@ -126,7 +126,7 @@ describe("bridging in", () => {
     )
   })
 
-  it("sends ether out as the WETH the review quoted it to be filled as", async () => {
+  it("sends ether out as the WETH the review quoted it to be filled as, and saves that it lands WETH", async () => {
     const w = world()
     const NATIVE = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE" as Address
     const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" as Address
@@ -141,7 +141,17 @@ describe("bridging in", () => {
       expect.objectContaining({ outputToken: NATIVE, filledAs: WETH, recipient: FRESH }),
     )
     expect(sent.map((tx) => tx.data)).toEqual(["0xa0", "0xb0"])
-    expect(await w.saved()).toMatchObject({ status: "pending", originTxHash: DEPOSIT })
+    expect(await w.saved()).toMatchObject({
+      status: "pending",
+      originTxHash: DEPOSIT,
+      outputToken: WETH,
+    })
+  })
+
+  it("saves the token a dollar coin bridge-in lands", async () => {
+    const w = world()
+    await reviewAndSend(w, request({ inputAmount: 20_000_000n }))
+    expect(await w.saved()).toMatchObject({ outputToken: L1_USDC })
   })
 
   it("asks no wallet and saves nothing until the depositor clears screening", async () => {
@@ -208,13 +218,7 @@ describe("bridging in", () => {
       request: r,
       fixed: false,
       recipient: async () => FRESH,
-      units: {
-        symbol: "USDC",
-        inputDecimals: 6,
-        outputSymbol: "USDC",
-        outputDecimals: 6,
-        outputToken: L1_USDC,
-      },
+      units: { symbol: "USDC", inputDecimals: 6, outputSymbol: "USDC", outputDecimals: 6 },
       feeUsd: () => undefined,
       admit,
       depositFee: DEPOSIT_FEE,
