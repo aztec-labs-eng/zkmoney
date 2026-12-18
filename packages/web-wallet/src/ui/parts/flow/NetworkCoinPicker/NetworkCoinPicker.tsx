@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { Icon } from "@obsidion/web-ds"
 import type { ReactNode } from "react"
 import { fmt } from "../../../../lib/fmt"
 import { ChainIcon } from "../../ChainIcon/ChainIcon"
@@ -15,6 +16,8 @@ const PHONE_COIN_SEARCH = 6
 export interface PickerNetwork {
   chainId: number
   name: string
+  /** About how long a deposit on it takes, such as "About 7 min"; none where nothing estimates it. */
+  eta?: string
 }
 
 export interface Coin {
@@ -40,6 +43,8 @@ export function NetworkCoinPicker({
   onPick,
   onBack,
   onClose,
+  selected,
+  networkRow = false,
   testIdPrefix = "deposit",
 }: {
   title: string
@@ -54,11 +59,18 @@ export function NetworkCoinPicker({
   onBack?: () => void
   /** Closes the whole flow. */
   onClose: () => void
+  /** The coin that carries the check, on the network it opens on. */
+  selected?: string
+  /**
+   * On a phone, open on the coins under the shown network's row, whose Change opens the networks,
+   * in place of opening on the networks.
+   */
+  networkRow?: boolean
   testIdPrefix?: string
 }) {
   const phone = usePhoneLayout()
   const [pickChain, setPickChain] = useState<number | null>(null)
-  const [phoneCoins, setPhoneCoins] = useState(false)
+  const [phoneCoins, setPhoneCoins] = useState(networkRow)
   // The phone's networks and coins views swap with a fade; the first one arrives with the picker.
   const [swapped, setSwapped] = useState(false)
 
@@ -85,6 +97,7 @@ export function NetworkCoinPicker({
         id: String(n.chainId),
         icon: <ChainIcon chainId={n.chainId} name={n.name} />,
         title: n.name,
+        detail: n.eta,
         testId: `${testIdPrefix}-chain-${n.chainId}`,
       }))}
       onPick={(id) => showChain(Number(id))}
@@ -95,6 +108,7 @@ export function NetworkCoinPicker({
       inPane
       searchLabel={!phone || coins.length > PHONE_COIN_SEARCH ? copy.searchCoins : undefined}
       section={(count) => fmt(copy.coinsOn, { network: shownNetwork.name, count })}
+      selected={shownChain === currentNetwork.chainId ? selected : undefined}
       items={coins.map((c) => ({
         id: c.symbol,
         icon: (
@@ -119,7 +133,7 @@ export function NetworkCoinPicker({
       label={title}
       title={title}
       titleAside={titleAside}
-      onBack={phone && phoneCoins ? () => showCoins(false) : onBack}
+      onBack={phone && phoneCoins && !networkRow ? () => showCoins(false) : onBack}
       onClose={onClose}
       className={flowStyles.picker}
     >
@@ -128,6 +142,27 @@ export function NetworkCoinPicker({
           key={phoneCoins ? "coins" : "networks"}
           className={`${flowStyles.pane} ${swapped ? flowStyles.fade : ""}`}
         >
+          {phoneCoins && networkRow && (
+            <div className={styles.networkSection}>
+              <span className={styles.sectionLabel}>{copy.network}</span>
+              <button
+                type="button"
+                className={`zkm-btn-reset zkm-pressable zkm-hover ${styles.networkRow}`}
+                data-testid={`${testIdPrefix}-network-change`}
+                onClick={() => showCoins(false)}
+              >
+                <ChainIcon chainId={shownChain} name={shownNetwork.name} />
+                <span className={styles.networkText}>
+                  <b>{shownNetwork.name}</b>
+                  {shownNetwork.eta && <small>{shownNetwork.eta}</small>}
+                </span>
+                <span className={styles.change}>
+                  {copy.change}
+                  <Icon name="chevron-down" size={14} />
+                </span>
+              </button>
+            </div>
+          )}
           {phoneCoins ? coinList : networkList}
         </div>
       ) : (
