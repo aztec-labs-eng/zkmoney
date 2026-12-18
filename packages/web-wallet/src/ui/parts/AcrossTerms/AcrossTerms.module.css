@@ -1,0 +1,51 @@
+/* Across's attribution and terms on a cross-chain review, above its button. */
+.terms {
+  display: grid;
+  gap: 10px;
+  text-align: left;
+}
+.powered {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+.links {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.terms a,
+.about a {
+  color: var(--text-primary);
+}
+/* The terms scroll inside their own box, so the review keeps its button in view. */
+.text {
+  display: grid;
+  gap: 8px;
+  max-height: 160px;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border-radius: var(--radius-12);
+  background: var(--surface-sheet-card);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+.text p {
+  margin: 0;
+}
+/* Over the shared checkbox row's alignment, color and margin, as Savings' terms set them. */
+.accept {
+  align-items: flex-start;
+  color: var(--text-primary);
+}
+.accept input {
+  margin-top: 1px;
+}
+.about {
+  display: grid;
+  gap: 12px;
+}

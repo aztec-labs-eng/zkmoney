@@ -73,6 +73,8 @@ import {
   type LimitProblem,
 } from "@obsidion/wallet-features/limits/publicLimitWords"
 import { usePayeeName } from "../../../session/contacts"
+import { AcrossTerms } from "../../parts/AcrossTerms/AcrossTerms"
+import { useAcrossTerms } from "@obsidion/wallet-features/flows/across/useAcrossTerms"
 
 /** How deep each step sits, for the direction it swaps in from. */
 const STEP_DEPTH: Record<BridgeInStep, number> = {
@@ -171,6 +173,7 @@ export function BridgeInModal({
   )
   const session = useSession()
   const { page } = session
+  const acrossTerms = useAcrossTerms(session)
   const flow = useScreenFlow({ onSent }, (latest) =>
     openBridgeInFlow(
       {
@@ -394,7 +397,8 @@ export function BridgeInModal({
   }
   const send = () => {
     if (!quote || !quoteRequest || !quoteKey || !origin || !landing || !admit) return
-    if (depositFee === undefined || inDecimals === undefined) return
+    if (depositFee === undefined || inDecimals === undefined || !acrossTerms.accepted) return
+    void acrossTerms.save()
     void flow.send({
       cleared,
       key: quoteKey,
@@ -719,6 +723,7 @@ export function BridgeInModal({
               {fmt(copy.progress.unreachable, { network: chainName })}
             </p>
           )}
+          <AcrossTerms terms={acrossTerms} />
         </>
       }
       button={{
@@ -726,7 +731,7 @@ export function BridgeInModal({
         testId: "bridge-in-send",
         loading: sending,
         // Capacity is read again when sent: a refusal goes back to the amount and says why.
-        disabled: !admission || !!admission.problem || !cleared,
+        disabled: !admission || !!admission.problem || !cleared || !acrossTerms.accepted,
         onClick: send,
       }}
     />
