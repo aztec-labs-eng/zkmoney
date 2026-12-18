@@ -183,3 +183,48 @@ test("Try again repeats a row's payment, where the pay sheet or the move sheet c
   ]
   for (const [failed, retry] of cases) assert.deepEqual(outcomeRetry(failed, undefined), retry)
 })
+
+test("Try again on a failed move types Savings' figure, never the network fee on top of it", () => {
+  const moved = (direction: "in" | "out", amount?: string) => ({
+    kind: "move",
+    direction,
+    ...(amount && { amount }),
+    vault: "ssr",
+  })
+  const restored = failedSend("tx.interrupted", {
+    ...{ kind: "moveSavings", amount: "301.234567", move: "in", vault: "ssr" },
+  })
+  const cases: [
+    what: string,
+    failed: ActivityItem,
+    page: EnginePayment | undefined,
+    retry: unknown,
+  ][] = [
+    [
+      "a move in, whose wallet figure has its fee",
+      item("in", { amount: "-$301.00" }),
+      undefined,
+      moved("in", "300.00"),
+    ],
+    [
+      "a move out, whose wallet figure lacks its fee",
+      item("out", { amount: "+$309.00" }),
+      undefined,
+      moved("out", "310.00"),
+    ],
+    [
+      "a move whose vault isn't priced yet",
+      item("in", { savings: { amount: "--" } }),
+      undefined,
+      moved("in"),
+    ],
+    [
+      "a move the page restored, whose amount has its fee",
+      item("in", { amount: "-$301.00" }),
+      restored,
+      moved("in", "300.00"),
+    ],
+  ]
+  for (const [what, failed, page, retry] of cases)
+    assert.deepEqual(outcomeRetry(failed, page), retry, what)
+})

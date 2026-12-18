@@ -26,10 +26,13 @@ export interface Outcome {
   tile: { title: string; body: string }
 }
 
-/** Where Try again takes a failed payment: the pay sheet to the same payee, or the move sheet. */
+/**
+ * Where Try again takes a failed payment: the pay sheet to the same payee, or the move sheet, with
+ * the figure that was typed when it is known.
+ */
 export type Retry =
   | NonNullable<ReturnType<typeof retryOf>>
-  | { kind: "move"; direction: "in" | "out"; amount: string; vault?: string }
+  | { kind: "move"; direction: "in" | "out"; amount?: string; vault?: string }
 
 /** An outcome sheet: with its payment's failure while the page holds it, and where Try again goes. */
 export interface ShownOutcome {
@@ -183,15 +186,19 @@ export function outcomeRetry(
       return item.network
         ? undefined
         : { kind: "address", address: item.address, amount: dollarsOf(figure(item)) }
-    case "savingsMove":
-      return item.move === "switch"
-        ? undefined
-        : {
-            kind: "move",
-            direction: item.move,
-            amount: dollarsOf(moveFigure(item)),
-            ...(item.vault && { vault: item.vault }),
-          }
+    case "savingsMove": {
+      if (item.move === "switch") return undefined
+      // A move in pays its fee on top and a move out pays it from what lands, so Savings' figure
+      // is the one to type again, after MAX too. The wallet's figure and a restored run's amount
+      // hold the fee, so a move whose vault isn't priced yet opens with no figure.
+      const typed = item.savings.amount.replace(/^[+-]/, "")
+      return {
+        kind: "move",
+        direction: item.move,
+        ...(typed.startsWith("$") && { amount: dollarsOf(typed) }),
+        ...(item.vault && { vault: item.vault }),
+      }
+    }
     default:
       return undefined
   }
