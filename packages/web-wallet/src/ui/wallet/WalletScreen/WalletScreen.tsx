@@ -20,7 +20,7 @@ import { oldVersionLeftovers } from "@obsidion/wallet-features/flows/migration/o
 import { UpgradeBanner } from "../../migration/UpgradeIntro"
 import { useUpgradeLock } from "@obsidion/wallet-features/flows/migration/useUpgradeLock"
 import { selectWalletItems } from "@obsidion/wallet-features/flows/activity/activityView"
-import { useSpotAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
+import { useWalletAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { ActivationHome } from "../../onboarding/ActivationHome/ActivationHome"
 import { LandingNotices } from "../../onboarding/LandingNotices/LandingNotices"
 import { ClaimLinkPrompt } from "../../paylink/ClaimLinkPrompt/ClaimLinkPrompt"
@@ -77,9 +77,9 @@ function Wallet() {
   // Requests from contacts only: the count leaves out sent requests and the non-contact inbox.
   const receivedCount = selectRequests(feed).received.length
   const unclaimedLinks = feed.items.filter(isOutstandingLink).length
-  const assets = useSpotAssets(session)
-  const transactions = selectWalletItems(selectHome(feed).feed, assets).filter(
-    (item) => !isUnsettled(item),
+  const transactions = selectWalletItems(
+    selectHome(feed).feed.filter((item) => !isUnsettled(item)),
+    useWalletAssets(session),
   )
   const vaultNames = useVaultFaces()
   const oldVersionLeft = oldVersionLeftovers({
@@ -158,7 +158,7 @@ function Wallet() {
             title={copy.transactions}
             action={{ label: copy.viewAll, onClick: () => navigate(ACTIVITY_PATH) }}
           />
-          {!hydrated ? (
+          {!hydrated || !transactions ? (
             <ActivityFeedSkeleton rows={PREVIEW_ROWS} label={false} />
           ) : (
             <RowGroup>

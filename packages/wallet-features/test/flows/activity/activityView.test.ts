@@ -85,7 +85,7 @@ const feed: Pick<Feed, "savings"> = {
 }
 
 const ids = (filters: Partial<ActivityFilters>) =>
-  selectActivity(feed, main, { ...NO_FILTERS, ...filters }, now).items.map((i) => i.id)
+  selectActivity(feed, main, { ...NO_FILTERS, ...filters }, now, []).items.map((i) => i.id)
 
 describe("selectActivity", () => {
   it("lists Main's feed without unpaid requests when nothing is filtered", () => {
@@ -343,11 +343,21 @@ describe("investing activity", () => {
   })
 
   it("keeps it off the Wallet page", () => {
-    expect(selectWalletItems(items, [eth]).map((i) => i.id)).toEqual(["usdcDeposit", "bridgePays"])
+    expect(selectWalletItems(items, [eth])?.map((i) => i.id)).toEqual(["usdcDeposit", "bridgePays"])
   })
 
-  it("keeps everything on the Wallet page until the assets are read", () => {
-    expect(selectWalletItems(items, undefined)).toEqual(items)
+  it("lists nothing on the Wallet page or under its filter until the assets are read", () => {
+    expect(selectWalletItems(items, undefined)).toBeUndefined()
+    const list = selectActivity(feed, items, { ...NO_FILTERS, account: "wallet" }, now)
+    expect(list).toEqual({ account: "main", items: [], unread: true })
+  })
+
+  it("lists everything on the Wallet page when there is no investing asset", () => {
+    expect(selectWalletItems(items, [])).toEqual(items)
+  })
+
+  it("lists the unfiltered list before the assets are read", () => {
+    expect(selectActivity(feed, items, NO_FILTERS, now).items).toEqual(items)
   })
 })
 

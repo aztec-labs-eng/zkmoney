@@ -49,7 +49,8 @@ export const ACTIVITY_STATUSES: readonly ActivityStatus[] = ["completed", "inPro
 export const ACTIVITY_PERIODS: readonly ActivityPeriod[] = ["last7", "last30", "thisYear"]
 
 export type ActivityList =
-  | { account: "main"; items: readonly FeedItem[] }
+  /** `unread`: the Wallet filter waits on the investing assets, so it lists nothing yet. */
+  | { account: "main"; items: readonly FeedItem[]; unread?: true }
   | { account: "savings"; items: readonly MoveItem[] }
 
 /** Which Type chip an item files under; an unpaid request files under none. */
@@ -147,11 +148,15 @@ export function selectActivity(
   paged: readonly FeedItem[],
   filters: ActivityFilters,
   now: number,
-  /** The investing assets; an asset filter keeps nothing until they are read. */
-  assets: readonly Pick<SpotAsset, "id" | "held">[] = [],
+  /**
+   * The investing assets, undefined until read. An asset filter keeps nothing until they are, and
+   * the Wallet filter is unread until they are.
+   */
+  assets?: readonly Pick<SpotAsset, "id" | "held">[],
 ): ActivityList {
   const bounds = filters.date && dateBounds(filters.date, now)
-  const asset = filters.asset === undefined ? undefined : assets.find((a) => a.id === filters.asset)
+  const asset =
+    filters.asset === undefined ? undefined : assets?.find((a) => a.id === filters.asset)
   const keep = (item: FeedItem) => {
     const type = activityType(item)
     if (filters.types.length > 0 && (!type || !filters.types.includes(type))) return false
@@ -172,13 +177,15 @@ export function selectActivity(
       ),
     }
   }
+  const wallet = filters.account === "wallet" && filters.asset === undefined
+  if (wallet && !assets) return { account: "main", items: [], unread: true }
   return {
     account: "main",
     items: paged.filter(
       (item) =>
         (filters.paylinks ? isUnclaimedLink(item) : !isUnsettled(item)) &&
         (filters.asset === undefined
-          ? filters.account !== "wallet" || !movesInvesting(item, assets)
+          ? !wallet || !movesInvesting(item, assets ?? [])
           : !!asset && movesAsset(item, asset)) &&
         keep(item),
     ),
@@ -187,12 +194,12 @@ export function selectActivity(
 
 /**
  * What the Wallet page lists of Main's `items`: all but what moves an investing asset, which that
- * asset's page lists. Everything until the assets are read.
+ * asset's page lists. Undefined until the assets are read.
  */
 export const selectWalletItems = (
   items: readonly FeedItem[],
   assets: readonly Pick<SpotAsset, "held">[] | undefined,
-): FeedItem[] => items.filter((item) => !assets || !movesInvesting(item, assets))
+): FeedItem[] | undefined => assets && items.filter((item) => !movesInvesting(item, assets))
 
 /** Items under the day each falls on, newest day first, in the order given. */
 export function groupByDay<T extends { ts: number }>(

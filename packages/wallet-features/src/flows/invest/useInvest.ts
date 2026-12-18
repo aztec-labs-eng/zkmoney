@@ -91,6 +91,30 @@ declare module "@obsidion/front-core/headless" {
 const NO_ASSETS: readonly SpotAsset[] = []
 
 /**
+ * The investing assets Wallet leaves out of its lists, from their read: none for a Session that
+ * cannot invest, or once the read failed, so Wallet lists everything. Undefined while it is out.
+ */
+export const walletAssets = (
+  canInvest: boolean,
+  assets: QueryState<readonly SpotAsset[]>,
+): readonly SpotAsset[] | undefined =>
+  !canInvest || assets.status === "failed"
+    ? NO_ASSETS
+    : assets.status === "ready"
+    ? assets.value
+    : undefined
+
+/** The investing assets Wallet leaves out of its lists; undefined until read. */
+export function useWalletAssets({
+  moveCommands,
+  page,
+}: Pick<Session, "moveCommands" | "page">): readonly SpotAsset[] | undefined {
+  return useStore(moveCommands ? page.chain.spotAssets : UNREAD, (assets) =>
+    walletAssets(!!moveCommands, assets),
+  )
+}
+
+/**
  * The investing assets a deposit may land in: none for a Session that cannot invest, such as a
  * visitor's, so its deposits land in Wallet. Undefined until read.
  */
