@@ -83,6 +83,7 @@ import { quoteSavingsMove } from "./savingsMove"
 import { exportTransferChecks } from "./transferCheck"
 import {
   arrivalCommit,
+  fasterOfferView,
   isEtherfiAddress,
   quoteWithdrawal,
   quoteWithdrawalArrival,
@@ -484,8 +485,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     const rotations = session.backupRotations
     const etherfi: EtherfiReads = { book, etherfiVerdict: ctx.page.etherfiVerdict }
     const payout: PayoutReads = {
-      arrival: (recipient, amountAtomic, coin) =>
-        arrivalCommit(ctx.page.swapQuote, recipient, amountAtomic, coin),
+      arrival: (recipient, amountAtomic, coin, proverTip = 0n) =>
+        arrivalCommit(ctx.page.swapQuote, recipient, amountAtomic, coin, proverTip),
       coins: async (recipient) =>
         withdrawCoins(await ctx.page.chain.oxideTuple.read(), await savedEtherfi(book, recipient)),
       etherfi: (recipient) => isEtherfiAddress(etherfi, recipient),
@@ -499,6 +500,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       contacts,
       deposits: openDeposits(session, tag, account.getAddress().toString()),
       savings: savings.view,
+      fasterOffer: fasterOfferView(session.fasterOffer, ctx.page.seconds),
       bridged: bridgedSession(session, {
         prepare: connected,
         feesTooHigh: ctx.page.highFees.aboveCap,

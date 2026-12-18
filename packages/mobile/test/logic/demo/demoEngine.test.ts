@@ -172,6 +172,62 @@ test("a payment over the balance, a bad amount or a name nobody holds is refused
   assert.equal(client.getState(), before)
 })
 
+test("demo serves a stable fasterOffer store and deducts proverTip from withdrawal arrival quotes", async () => {
+  const { client } = demo()
+  const storeA = client.store("fasterOffer")
+  const storeB = client.store("fasterOffer")
+  assert.equal(storeA, storeB)
+  const offer = storeA.get()
+  assert.equal(offer?.loading, false)
+  assert.ok(offer?.faster)
+  const tip = offer.faster.proverTip
+  const address = "0x8ba1f109551bD432803012645Ac136ddd64DBA72"
+  const standard = await client.request("quoteWithdrawalArrival", {
+    address,
+    amount: "10.00",
+    coin: "USDC",
+  })
+  const fast = await client.request("quoteWithdrawalArrival", {
+    address,
+    amount: "10.00",
+    coin: "USDC",
+    proverTip: tip,
+  })
+  assert.deepEqual(standard, { ok: true, value: { atomic: "9950000", decimals: 6 } })
+  assert.deepEqual(fast, { ok: true, value: { atomic: "9450000", decimals: 6 } })
+  const tooSmall = await client.request("quoteWithdrawalArrival", {
+    address,
+    amount: "0.50",
+    coin: "USDC",
+    proverTip: tip,
+  })
+  assert.deepEqual(tooSmall, { ok: true, value: null })
+  // Another chain's bridge takes its dollar and the tip.
+  const bridged = { address, chainId: 8453, amount: "10.00" }
+  assert.deepEqual(await client.request("quoteWithdrawal", { ...bridged, proverTip: tip }), {
+    ok: true,
+    value: {
+      valid: true,
+      firstTime: true,
+      ownFee: "50000000000000000",
+      fee: "1500000000000000000",
+      lands: { atomic: "8500000", decimals: 6, symbol: "USDC" },
+    },
+  })
+  assert.deepEqual(
+    await client.request("quoteWithdrawal", { ...bridged, amount: "1.50", proverTip: tip }),
+    {
+      ok: true,
+      value: {
+        valid: true,
+        firstTime: true,
+        ownFee: "50000000000000000",
+        minimum: "1510000000000000000",
+      },
+    },
+  )
+})
+
 test("one payment runs at a time, until it lands", async () => {
   const { client, tick } = demo()
   const first = client.requestSigned("send", { tag: "bo-marsh", amount: "2.00" })

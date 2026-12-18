@@ -7,6 +7,7 @@ import {
   amountProblem,
   amountText,
   arrivalAsk,
+  atomicAmount,
   checkAmount,
   contactRequest,
   EMPTY_FORM,
@@ -62,6 +63,12 @@ test("an amount the page cannot take says why, except a zero", () => {
   for (const [text, problem] of cases) {
     assert.equal(amountProblem(text), problem, `"${text}"`)
   }
+})
+
+test("a typed amount in base units, as a fee is compared with it", () => {
+  assert.equal(atomicAmount("12,5", 6), 12_500_000n)
+  assert.equal(atomicAmount("0.01", 18), 10n ** 16n)
+  for (const text of ["", "0", "1.234", "abc"]) assert.equal(atomicAmount(text, 6), undefined, text)
 })
 
 test("a request for zero asks for any amount, as the web wallet's does", () => {
@@ -210,6 +217,26 @@ test("the form asks the page for a send, a paylink or a request link", () => {
     method: "withdraw",
     params: { amount: "3.00", address, coin: "USDC" },
   })
+  // A fast exit passes its proverTip; a zero tip is omitted.
+  assert.deepEqual(payRequest("send", { ...withdraw, proverTip: "0" }, IDLE, BALANCE), {
+    method: "withdraw",
+    params: { amount: "3.00", address },
+  })
+  assert.deepEqual(
+    payRequest("send", { ...withdraw, coin: "USDC", proverTip: "500000" }, IDLE, BALANCE),
+    {
+      method: "withdraw",
+      params: { amount: "3.00", address, coin: "USDC", proverTip: "500000" },
+    },
+  )
+  // Another chain's fast exit carries its tip too.
+  assert.deepEqual(
+    payRequest("send", { ...bridged, lands: "2900000", proverTip: "500000" }, IDLE, BALANCE),
+    {
+      method: "withdraw",
+      params: { amount: "3.00", address, chainId: 8453, lands: "2900000", proverTip: "500000" },
+    },
+  )
   // A request leaves the balance alone, and may ask for any amount.
   assert.deepEqual(payRequest("request", form({ amount: "", tag: "bob" }), BOB), {
     method: "createRequestLink",
@@ -224,7 +251,17 @@ test("the form asks the page for a send, a paylink or a request link", () => {
 test("the sheet prices a USDC or USDT withdrawal while its form shows, a failed attempt's included", () => {
   const address = `0x${"ab".repeat(20)}`
   const usdc = { method: "withdraw", params: { amount: "3.00", address, coin: "USDC" } } as const
+  const fastUsdc = {
+    method: "withdraw",
+    params: { amount: "3.00", address, coin: "USDC", proverTip: "500000" },
+  } as const
   assert.deepEqual(arrivalAsk(usdc, true), { amount: "3.00", address, coin: "USDC" })
+  assert.deepEqual(arrivalAsk(fastUsdc, true), {
+    amount: "3.00",
+    address,
+    coin: "USDC",
+    proverTip: "500000",
+  })
   const cases: [string, Parameters<typeof arrivalAsk>][] = [
     ["while the payment runs", [usdc, false]],
     ["for DAI", [{ method: "withdraw", params: { amount: "3.00", address } }, true]],
