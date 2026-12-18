@@ -27,10 +27,12 @@ import {
   decodeUserHandle,
   hexToBytes,
   passkeyWritten,
+  providerNameFor,
   type PasskeyCeremony,
   type PasskeyCreation,
 } from "@obsidion/passkey-web"
-import type { AccountKeeper } from "../platform/host"
+import type { AccountKeeper, PhoneKeyHost } from "../platform/host"
+import type { SecondKey } from "../platform/secondKey"
 import { isPasskeyUnverified, recordedCeremony } from "../platform/passkeyCeremony"
 import { until } from "@obsidion/wallet-features/operations/operations"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
@@ -54,6 +56,7 @@ import type {
   EngineSignUp,
   EngineState,
   KeptAccount,
+  MadePhoneKey,
   PasskeyAssertion,
   ProtocolVersion,
   QueuedPayment,
@@ -62,6 +65,7 @@ import type {
   Sent,
   SignedInAccount,
   SignInStep,
+  SignUpPasskey,
   SignUpStep,
   WithdrawArrival,
   WithdrawArrivalAsk,
@@ -74,6 +78,7 @@ import type { AccountContacts } from "./contacts"
 import type { AccountDeposits } from "./deposits"
 import type { Lifecycle } from "./lifecycle"
 import { heldPasskey } from "./passkeyCreation"
+import { phoneKeyFree } from "./phoneKey"
 import type { BridgedPayment, BridgedSession } from "./bridged"
 import { openLinkClaims, type ClaimAccount } from "./linkClaim"
 import { openLinkRequests } from "./linkRequest"
@@ -180,8 +185,16 @@ export interface BootedWallet
   reopen(kept: KeptAccount): Promise<FoundAccount>
   /** A @tag account-service draws for a new account. */
   drawTag(): Promise<DrawnTag>
-  /** The new account a sign-up's passkey makes. */
-  created(creation: PasskeyCreation): Promise<FoundAccount>
+  /** The new account a sign-up's passkey makes, with `second` beside it when the sign-up added one. */
+  created(creation: PasskeyCreation, second?: SecondKey): Promise<FoundAccount>
+  /** The phone key slot of the account a sign-up's passkey makes. */
+  phoneKeySlot(creation: PasskeyCreation): Promise<string>
+  /** Seals the master key a sign-up's passkey derives to a made phone key, as its second key. */
+  sealPhoneKey(
+    creation: PasskeyCreation,
+    made: MadePhoneKey,
+    signal: AbortSignal,
+  ): Promise<SecondKey>
   /** Closes the PXE's store and the wallet's. A second call does nothing. */
   stop(): Promise<void>
 }
@@ -207,6 +220,13 @@ export interface EngineDeps {
   ceremony: PasskeyCeremony | undefined
   /** A new passkey for `name` over `ceremony`, under the build's domain (`passkeyCreation.ts`). */
   createPasskey(ceremony: PasskeyCeremony, name: string): Promise<PasskeyCreation>
+  /**
+   * The build offers the multi-passkey flow. Without it a sign-up offers no second key and the page
+   * refuses the flow's requests, as a page built for production's passkeys does (`config.ts`).
+   */
+  multiPasskey?: boolean
+  /** The app's phone key, which a sign-up may add as its second key. A plain browser has none. */
+  phoneKey?: PhoneKeyHost
   /** The phone's settings, kept apart from the data a sign-out deletes. */
   prefs: { read(): EnginePrefs; write(prefs: EnginePrefs): void }
   /** Where the app keeps the account's key, for a launch without its passkey. A plain browser has none. */
@@ -232,7 +252,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 46
+const PROTOCOL: ProtocolVersion = 47
 
 /** The error report's title for pages the phone ended while the account opened (`reportPageLoss`). */
 export const PAGE_LOSS_TITLE = "Wallet page ended while the account opened"
@@ -276,6 +296,12 @@ function keptAccount(params: unknown): KeptAccount {
 }
 
 // The scan rewrites an equal balance each pass, which the app need not hear again.
+/** What Account protection rates a sign-up's passkey on, from the answer that created it. */
+function passkeyFacts({ created, securityKey, backupEligible }: PasskeyCreation): SignUpPasskey {
+  const manager = providerNameFor(created.aaguid)
+  return { ...(manager && { manager }), securityKey, deviceBound: !backupEligible }
+}
+
 const sameState = (a: EngineState, b: EngineState) => JSON.stringify(a) === JSON.stringify(b)
 
 const failureOf = (e: unknown): EngineFailure => {
@@ -821,7 +847,29 @@ export function createEngine(deps: EngineDeps): Engine {
    * The sign-up that failed, kept from its last step: its drawn tag, its passkey, and its account
    * once open, which waits for its tag before the app sees it.
    */
-  let joined: { drawn?: DrawnTag; creation?: PasskeyCreation; held?: OpenedAccount } = {}
+  let joined: {
+    drawn?: DrawnTag
+    creation?: PasskeyCreation
+    /** The second key the person added, or null when they went on without one. */
+    second?: SecondKey | null
+    held?: OpenedAccount
+  } = {}
+  /** The sign-up that waits at `choosing` for the person's second key. */
+  let choosing:
+    | {
+        /** The new account's phone key slot. */
+        slot: string
+        /** Seals the account's key to the made phone key. */
+        add(made: MadePhoneKey): Promise<SecondKey>
+        chose(second: SecondKey | null): void
+        step(next: "choosing" | "adding"): void
+        adding: boolean
+      }
+    | undefined
+  /** Refuses a request of the multi-passkey flow in a page built without it. */
+  const multiPasskeyOnly = () => {
+    if (!deps.multiPasskey) throw new WalletError("invariant", "the page has no multi-passkey flow")
+  }
   /** When the app first offered this page's sign-up, which the sign-up funnel times it from. */
   let offeredAt: number | undefined
   /** The sign-up's tries on this page. */
@@ -831,7 +879,10 @@ export function createEngine(deps: EngineDeps): Engine {
    * account and claims the tag. A failed step keeps what the steps before it made, so trying
    * again goes on from there. A page opens one account.
    */
-  const signUp = async (ceremony: PasskeyCeremony | undefined): Promise<SignedInAccount> => {
+  const signUp = async (
+    ceremony: PasskeyCeremony | undefined,
+    offersSecond: boolean,
+  ): Promise<SignedInAccount> => {
     if (!ceremony) throw new WalletError("invariant", "no app to ask for a passkey")
     if (signingUp.get()) throw new WalletError("operation.running", "a sign-up is running")
     // An account the sign-up opened is this page's one.
@@ -840,8 +891,13 @@ export function createEngine(deps: EngineDeps): Engine {
     entered = true
     const startedAt = (offeredAt ??= deps.now())
     deps.usage.signupEvent("onboarding_create_attempted", { attempt: ++tries === 1 ? "1" : "2+" })
-    const step = (next: SignUpStep, tag?: string) =>
-      signingUp.set({ step: next, since: deps.now(), ...(tag && { tag }) })
+    const step = (next: SignUpStep, tag?: string, passkey?: SignUpPasskey) =>
+      signingUp.set({
+        step: next,
+        since: deps.now(),
+        ...(tag && { tag }),
+        ...(passkey && { passkey }),
+      })
     try {
       step(valueOf(wallet) ? "drawing" : "waiting")
       let booted = await wallet.ready()
@@ -851,14 +907,34 @@ export function createEngine(deps: EngineDeps): Engine {
         deps.usage.signupEvent("onboarding_tag_drawn")
       }
       const { tag, grantToken } = joined.drawn
-      const accountFrom = deps.now()
+      let accountFrom = deps.now()
       if (!joined.creation) {
         step("creating", tag)
         joined.creation = await deps.createPasskey(ceremony, tag)
       }
+      const creation = joined.creation
+      const slot =
+        offersSecond && joined.second === undefined && (await booted.phoneKeySlot(creation))
+      if (slot && (await phoneKeyFree(deps.phoneKey, slot, []))) {
+        const passkey = passkeyFacts(creation)
+        const choiceFrom = deps.now()
+        step("choosing", tag, passkey)
+        joined.second = await new Promise<SecondKey | null>((chose) => {
+          choosing = {
+            slot,
+            add: (made) => booted.sealPhoneKey(creation, made, new AbortController().signal),
+            chose,
+            step: (next) => step(next, tag, passkey),
+            adding: false,
+          }
+        })
+        // As on the web, the account's time leaves out the backup choice, and the total keeps it.
+        accountFrom += deps.now() - choiceFrom
+      }
+      const second = joined.second ?? undefined
       if (!joined.held) {
         step("opening", tag)
-        let found = await booted.created(joined.creation)
+        let found = await booted.created(joined.creation, second)
         if (found.stale) {
           try {
             await wipe()
@@ -867,7 +943,7 @@ export function createEngine(deps: EngineDeps): Engine {
             wallet.retry()
           }
           booted = await wallet.ready()
-          found = await booted.created(joined.creation)
+          found = await booted.created(joined.creation, second)
           if (found.stale)
             throw new WalletError("invariant", "the emptied PXE still holds another account")
         }
@@ -970,7 +1046,40 @@ export function createEngine(deps: EngineDeps): Engine {
       return null
     },
     createPasskey: ({ name }) => createPasskey(deps.ceremony, name),
-    signUp: () => signUp(deps.ceremony),
+    signUp: (params) =>
+      signUp(deps.ceremony, deps.multiPasskey === true && params?.secondKey === true),
+    async signUpAction(choice) {
+      multiPasskeyOnly()
+      const waiting = choosing
+      if (!waiting) throw new WalletError("invariant", "no sign-up waits for a second key")
+      if (waiting.adding) throw new WalletError("operation.running", "a phone key is being made")
+      if (choice.action === "skip") {
+        choosing = undefined
+        waiting.chose(null)
+        return null
+      }
+      if (!deps.phoneKey) throw new WalletError("invariant", "no app to make a phone key")
+      waiting.adding = true
+      waiting.step("adding")
+      const { phoneKey } = deps
+      let made: MadePhoneKey | undefined
+      try {
+        made = await phoneKey.make(waiting.slot)
+        if (!made) throw new WalletError("aborted", "the phone key prompt was closed")
+        const second = await waiting.add(made)
+        choosing = undefined
+        waiting.chose(second)
+      } catch (e) {
+        // No account lists a key whose seal failed.
+        if (made) await bestEffort("unknown", phoneKey.forget())
+        // The sheet stays up: the person picks again, or goes on without a second key.
+        waiting.step("choosing")
+        throw e
+      } finally {
+        waiting.adding = false
+      }
+      return null
+    },
     async signUpOffered() {
       if (offeredAt === undefined) {
         offeredAt = deps.now()

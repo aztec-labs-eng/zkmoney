@@ -2,9 +2,14 @@
 // TypeScript. `pnpm test:phone-key-parity` runs the same fixture through the Noir account, Oxide's
 // circuit and OxideAccount on L1.
 import { readFileSync } from "node:fs"
-import { toWebAuthnAuthArg } from "@obsidion/front-core"
-import { hexToBytes } from "@obsidion/passkey-web"
-import { verifyWebAuthnUserOpSignature } from "@obsidion/sdk"
+import { Fr } from "@aztec-labs/foundation/curves/bn254"
+import { deriveBootstrapKey, openMasterKey, toWebAuthnAuthArg } from "@obsidion/front-core"
+import { bytesToBase64Url, hexToBytes } from "@obsidion/passkey-web"
+import {
+  BackupCredentialIdLengthError,
+  predictAccountAddressLocally,
+  verifyWebAuthnUserOpSignature,
+} from "@obsidion/sdk"
 // The page's `Buffer`: the npm package, which lacks encodings that Node's has.
 import { Buffer as PageBuffer } from "buffer/"
 import {
@@ -16,7 +21,16 @@ import {
   type Hex,
 } from "viem"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { phoneKeyAnswer } from "../src/app/phoneKey"
+import {
+  accountPhoneKey,
+  phoneKeyAnswer,
+  phoneKeyFree,
+  phoneKeysFor,
+  phoneKeySlot,
+  sealPhoneKey,
+} from "../src/app/phoneKey"
+import type { PhoneKeyHost } from "../src/platform/host"
+import type { PhoneKeyState } from "../src/protocol"
 import { passkeySigner } from "../src/app/signer"
 
 /** Answers a software P-256 key made, as the app's phone key gives them: each signature is DER. */
@@ -174,5 +188,145 @@ describe("the account's signer over a phone key's answer", () => {
     expect(
       verifyWebAuthnUserOpSignature(userOpSignature(0, answer), key, bytesToHex(other)),
     ).toMatchObject({ valid: false })
+  })
+})
+
+describe("a sign-up's phone key", () => {
+  const FACTORY = "0x00000000000000000000000000000000000f4c70"
+  const page = {
+    chain: { oxideEnv: { read: () => Promise.resolve({ env: { factory: FACTORY } }) } },
+    platform: { passkey: { base64Url: bytesToBase64Url } },
+  } as never
+  const made = {
+    credentialId: bytesToBase64Url(new Uint8Array(16).fill(7)),
+    pubkey: fixture.pubkey,
+    secret: "5a".repeat(32),
+  }
+
+  it("seals the master key to the phone key's secret, for the account's L1 owner", async () => {
+    const msk = new Fr(0x1234n)
+    const second = await sealPhoneKey(page, msk, made, new AbortController().signal)
+    expect(second).toMatchObject({
+      pubkeyHex: fixture.pubkey,
+      credentialId: `0x${"07".repeat(16)}`,
+      pointer: expect.stringMatching(/^0x[0-9a-f]+$/) as string,
+    })
+    const opened = await openMasterKey({
+      envelope: hexToBytes(second.envelope.slice(2)),
+      prf: { first: hexToBytes(made.secret) },
+      account: predictAccountAddressLocally(FACTORY, deriveBootstrapKey(msk).address),
+      credentialId: made.credentialId,
+    })
+    expect(bytesToHex(opened)).toBe(msk.toString())
+  })
+
+  it("is refused with a credential id the registration could not install", async () => {
+    const long = { ...made, credentialId: bytesToBase64Url(new Uint8Array(1024)) }
+    await expect(
+      sealPhoneKey(page, new Fr(1n), long, new AbortController().signal),
+    ).rejects.toBeInstanceOf(BackupCredentialIdLengthError)
+  })
+})
+
+describe("each account's phone key, in its own slot", () => {
+  const first = new Fr(0x1234n)
+  const second = new Fr(0x5678n)
+  const A = "a1".repeat(64)
+  const B = "b2".repeat(64)
+  const OLD = "c3".repeat(64)
+  /** A phone whose slots hold `slots`' keys, and whose reads fail once `unread`. */
+  const phone = (slots: Record<string, PhoneKeyState>, unread = false): PhoneKeyHost => ({
+    forget: () => Promise.resolve(),
+    make: () => Promise.resolve(undefined),
+    state: (slot) =>
+      unread
+        ? Promise.reject(new Error("no answer"))
+        : Promise.resolve(slots[slot] ?? { state: "none" }),
+  })
+  const key = (pubkey: string, state: PhoneKeyState["state"] = "ready"): PhoneKeyState => ({
+    state,
+    credentialId: "id",
+    pubkey,
+  })
+
+  it("names each account's slot by its master key, and tells nothing of it", async () => {
+    const slot = await phoneKeySlot(first)
+    expect(slot).toMatch(/^[0-9a-f]{32}$/)
+    expect(await phoneKeySlot(new Fr(0x1234n))).toBe(slot)
+    expect(await phoneKeySlot(second)).not.toBe(slot)
+    expect(first.toString()).not.toContain(slot)
+  })
+
+  it("gives two accounts on one phone a key each, from their own slots", async () => {
+    const [a, b] = [await phoneKeySlot(first), await phoneKeySlot(second)]
+    const host = phone({ [a]: key(A), [b]: key(B) })
+    expect(await accountPhoneKey(host, a, ["00", A])).toMatchObject({ slot: a, pubkey: A })
+    expect(await accountPhoneKey(host, b, ["00", B])).toMatchObject({ slot: b, pubkey: B })
+    expect(await phoneKeyFree(host, a, ["00", A])).toBe(false)
+    expect(await phoneKeyFree(host, b, ["00", B])).toBe(false)
+  })
+
+  it("lets an account make a key while another account's sits in its slot", async () => {
+    const [a, b] = [await phoneKeySlot(first), await phoneKeySlot(second)]
+    const host = phone({ [a]: key(A) })
+    expect(await accountPhoneKey(host, b, ["00"])).toEqual({ slot: b, state: "none" })
+    expect(await phoneKeyFree(host, b, ["00"])).toBe(true)
+  })
+
+  it("lets both accounts make a key again once a Face ID change stopped both", async () => {
+    const [a, b] = [await phoneKeySlot(first), await phoneKeySlot(second)]
+    const host = phone({ [a]: key(A, "invalidated"), [b]: key(B, "invalidated") })
+    expect(await accountPhoneKey(host, a, ["00", A])).toMatchObject({ state: "invalidated" })
+    expect(await accountPhoneKey(host, b, ["00", B])).toMatchObject({ state: "invalidated" })
+    expect(await phoneKeyFree(host, a, ["00", A])).toBe(true)
+    expect(await phoneKeyFree(host, b, ["00", B])).toBe(true)
+  })
+
+  it("keeps a key its account lists while Face ID can't approve it now", async () => {
+    const a = await phoneKeySlot(first)
+    expect(await phoneKeyFree(phone({ [a]: key(A, "unavailable") }), a, ["00", A])).toBe(false)
+  })
+
+  it("lets an account replace a key in its slot that it doesn't list", async () => {
+    const a = await phoneKeySlot(first)
+    expect(await phoneKeyFree(phone({ [a]: key(A) }), a, ["00"])).toBe(true)
+  })
+
+  it("signs with the key from before slots for the account that lists it, and no other", async () => {
+    const [a, b] = [await phoneKeySlot(first), await phoneKeySlot(second)]
+    const host = phone({ "": key(OLD) })
+    expect(await accountPhoneKey(host, a, ["00", OLD])).toMatchObject({ slot: "", pubkey: OLD })
+    expect(await phoneKeyFree(host, a, ["00", OLD])).toBe(false)
+    expect(await accountPhoneKey(host, b, ["00"])).toEqual({ slot: b, state: "none" })
+    expect(await phoneKeyFree(host, b, ["00"])).toBe(true)
+  })
+
+  it("says nothing while the phone can't read its keys", async () => {
+    const a = await phoneKeySlot(first)
+    expect(await accountPhoneKey(phone({}, true), a, ["00"])).toBeUndefined()
+    expect(await phoneKeyFree(phone({}, true), a, ["00"])).toBe(false)
+    expect(await phoneKeyFree(undefined, a, ["00"])).toBe(false)
+  })
+
+  it("says nothing of a two-key account while the phone can't read the key from before slots", async () => {
+    const a = await phoneKeySlot(first)
+    const host: PhoneKeyHost = {
+      ...phone({}),
+      state: (slot) =>
+        slot ? Promise.resolve({ state: "none" }) : Promise.reject(new Error("no answer")),
+    }
+    expect(await accountPhoneKey(host, a, ["00", OLD])).toBeUndefined()
+    expect(await phoneKeyFree(host, a, ["00", OLD])).toBe(false)
+    // A sign-up or a one-key account lists no key the empty slot could hold.
+    expect(await phoneKeyFree(host, a, [])).toBe(true)
+    expect(await phoneKeyFree(host, a, ["00"])).toBe(true)
+  })
+
+  it("reads the keys a sign-in's master keys may list: their slots', and the one from before slots", async () => {
+    const [a, b] = [await phoneKeySlot(first), await phoneKeySlot(second)]
+    const host = phone({ [a]: key(A), [b]: key(B), "": key(OLD) })
+    expect(await phoneKeysFor(host, [first])).toEqual([A, OLD])
+    expect(await phoneKeysFor(host, [first, second])).toEqual([A, B, OLD])
+    expect(await phoneKeysFor(undefined, [first])).toEqual([])
   })
 })

@@ -42,6 +42,11 @@ export interface SignInChain {
   ensDomain: string
   /** The accounts this phone's page holds, which name a new account before the Registry does. */
   held: readonly string[]
+  /**
+   * The keys of this phone's phone keys that an account with one of the master keys `msks` may list
+   * beside its passkey, as a new account the phone holds may.
+   */
+  phoneKeys?(msks: readonly Fr[]): Promise<readonly string[]>
   /** The keys L1 lists for a tag's account, which name a backup passkey's account. */
   byTag(tag: string): Promise<PasskeyByTagLookup>
   /**
@@ -261,9 +266,10 @@ const unverifiedIdentity = (accounts: readonly string[]) =>
 /**
  * A new account this phone holds, which no Registry record names until its @tag registers: a
  * phone with no Face ID copy of its key opens it with the passkey alone. The address must be one
- * the page's PXE kept, and of the signature's two keys only one derives it. The only nameless
- * account a phone holds is one its own sign-up made, and that sign-up named the passkey with the
- * tag it drew, so the tag comes from the passkey's handle.
+ * the page's PXE kept, and of the signature's two keys, alone or beside one of this phone's phone
+ * keys, only one set derives it. The only nameless account a phone holds is one its own sign-up
+ * made, and that sign-up named the passkey with the tag it drew, so the tag comes from the
+ * passkey's handle.
  */
 async function heldAccount(
   chain: SignInChain,
@@ -273,12 +279,21 @@ async function heldAccount(
 ): Promise<SignedIn> {
   const tag = decodeUserHandle(assertion.userHandle)
   if (!tag || chain.held.length === 0) throw new WalletError("passkey.noWallet")
-  const steps = await Promise.all(
-    pubkeys.map(async (pubkeyHex) => ({
+  const msks = [candidates.first, candidates.second].filter((msk) => msk !== undefined)
+  const phoneKeys = (await chain.phoneKeys?.(msks)) ?? []
+  const sets = pubkeys.flatMap((pubkeyHex) =>
+    [[pubkeyHex], ...phoneKeys.map((phoneKey) => [pubkeyHex, phoneKey])].map((passkeys) => ({
       pubkeyHex,
+      passkeys,
+    })),
+  )
+  const steps = await Promise.all(
+    sets.map(async ({ pubkeyHex, passkeys }) => ({
+      pubkeyHex,
+      passkeys,
       step: await verifyAnswer(
         {
-          deriveAddress: collectingDeriver((msk) => chain.deriveAddress(msk, [pubkeyHex])).derive,
+          deriveAddress: collectingDeriver((msk) => chain.deriveAddress(msk, passkeys)).derive,
           tiers: [
             {
               name: "device",
@@ -308,6 +323,6 @@ async function heldAccount(
   // An account the Registry names lists its keys on Ethereum, and this passkey's is not among them.
   if (match?.step.kind !== "unclaimed") throw new WalletError("passkey.noWallet")
   const { msk, address } = match.step.key
-  const { pubkeyHex } = match
-  return { msk, address, pubkeyHex, passkeys: [pubkeyHex], tag, name: () => undefined }
+  const { pubkeyHex, passkeys } = match
+  return { msk, address, pubkeyHex, passkeys, tag, name: () => undefined }
 }

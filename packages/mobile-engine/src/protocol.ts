@@ -36,6 +36,7 @@ export type * from "./protocol/links"
 export type * from "./protocol/notifications"
 export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
+export type * from "./protocol/phoneKey"
 export type * from "./protocol/prefs"
 export type * from "./protocol/reports"
 export type * from "./protocol/savings"
@@ -125,8 +126,11 @@ export type * from "./protocol/withdraw"
  * Version 46 adds a withdrawal on another chain: `withdrawNetworks` with each chain's coins, and
  * `chainId` on `quoteWithdrawal` and `withdraw`, whose `coin` then picks what lands. A withdrawal in
  * Activity names its `network` and the `coin` it arrives as.
+ * Version 47 lets a sign-up add a phone key beside its passkey: `signUp`'s `secondKey` waits at the
+ * `choosing` step for `signUpAction`, which the sign-up's `passkey` rates, and the `adding` step
+ * makes the key.
  */
-export type ProtocolVersion = 46
+export type ProtocolVersion = 47
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -251,6 +255,9 @@ export type SignedParams<M extends SignedMethod> = SignedRequests[M] extends str
 
 /** The requests that ask the app to create a passkey. */
 export type CreatingMethod = "createPasskey" | "signUp"
+
+/** The requests that ask the app to make a phone key. */
+export type PhoneKeyMethod = "signUpAction"
 
 export type EngineReply<M extends EngineMethod> =
   | { ok: true; value: EngineRequests[M]["result"] }
