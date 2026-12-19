@@ -38,6 +38,7 @@ import {
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
+import { holdBuildLock } from "./build-lock.mjs"
 import { moveChanged } from "./move-changed.mjs"
 import { extractOxidePin, hasOxidePin } from "./oxide-pins.mjs"
 
@@ -119,6 +120,10 @@ function run(cmd, args, cwd) {
   console.error(`> ${cmd} ${args.join(" ")}   (cwd: ${cwd})`)
   execFileSync(cmd, args, { cwd, stdio: "inherit" })
 }
+
+// Runs share the sentinels below, each package's sibling build config and its dest/, and CI's app-deps and e2e-world
+// steps run this script side by side. Under `dist/`, which vendor/oxide ignores and the pin-bump invalidation keeps.
+await holdBuildLock(resolve(VENDOR_ROOT, "dist/.wallet-build.lock"))
 
 // --- Upstream-build steps (idempotent) -------------------------------------
 
