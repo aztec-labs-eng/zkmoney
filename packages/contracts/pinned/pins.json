@@ -201,7 +201,7 @@
   },
   "password_fpc": {
     "dir": "packages/contracts/contracts/fee_paying/password_fpc",
-    "source": "b74058693377701eda3d3164fc22b2c023275d00eacc33047c3fc04f2fc67605",
+    "source": "ea9e4cfe6ceb02be6187d815e6e7f47d13e44e7a5b941729fe3146df7b2aee64",
     "aztecVersion": "6.0.0",
     "deps": [
       "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/address-note",
@@ -214,8 +214,8 @@
     ],
     "artifacts": {
       "password_fpc-PasswordFPC.json": {
-        "sha256": "420d3783aebe95a85e3429e3bd63bfdbbe2bdd6b2c2348314cbc0b5e2bd0a7e8",
-        "classId": "0x15bfb34047d8023fd35a969d6fbaadde4f35f66b3483a2745a99a70ff0155b7c"
+        "sha256": "9f8464fd9a0edf10980361e226dc2bbc8b84f2dbdd030f5e0897390087238370",
+        "classId": "0x2b4276fb3d4d83e36d8ddfe0abb1af9bdc01fe1a3061693f17fab46006e30039"
       }
     }
   },

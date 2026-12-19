@@ -30,7 +30,7 @@ import {
 } from "@obsidion/core/constants"
 import { L1FeeJuicePortalManager, type L2AmountClaim } from "@aztec-labs/aztec.js/ethereum"
 import { waitForTx } from "@aztec-labs/aztec.js/node"
-import { BatchCall } from "@aztec-labs/aztec.js/contracts"
+import { BatchCall, Contract } from "@aztec-labs/aztec.js/contracts"
 import { createLogger } from "@aztec-labs/foundation/log"
 import { TxExecutionResult } from "@aztec-labs/stdlib/tx"
 import { PasswordFPCBootstrapPaymentMethod, PasswordFPCPaymentMethod } from "@obsidion/sdk"
@@ -78,6 +78,7 @@ describe("PasswordFPC self-funded bootstrap", () => {
   let deps: BootstrapDeps
   let params: BootstrapParams
   let admin: AztecAddress
+  let outsider: AztecAddress
   let first: BootstrapResult
   let adminBefore: bigint
   let feeJuiceContract: Awaited<
@@ -94,6 +95,7 @@ describe("PasswordFPC self-funded bootstrap", () => {
     bridgeHandler = harness.bridgeHandler
     feeJuiceContract = harness.feeJuiceContract
     admin = harness.deployerAccount.getAddress()
+    outsider = harness.recipientAccount.getAddress()
 
     const pre = await import(
       "../../../../../contracts/src/artifacts/target/password_fpc/password_fpc-PasswordFPC.json"
@@ -160,6 +162,58 @@ describe("PasswordFPC self-funded bootstrap", () => {
   const bridgeOnly = async (recipient: AztecAddress): Promise<L2AmountClaim> => {
     while ((await bridgeHandler.getL1Balance()) < BRIDGE_AMOUNT) await bridgeHandler.mintOnL1()
     return await portalManager.bridgeTokensPublic(recipient, BRIDGE_AMOUNT, false)
+  }
+
+  /** check_balance asserts the caller holds at least the amount, and nobody holds u128 max. */
+  const revertingCall = () => feeJuiceContract.methods.check_balance((1n << 128n) - 1n)
+
+  /**
+   * Prove `calls` with `fpc` as fee payer and submit them straight to the node: `sendTx`
+   * pre-simulates public execution and would reject a reverting call before submission.
+   */
+  const sendPaidBy = async (fpc: AztecAddress, from: AztecAddress, calls: unknown[]) => {
+    const gasSettings = await bootstrapGasSettings(wallet.node as never)
+    const payload = await new BatchCall(wallet as never, calls as never).request({
+      fee: { paymentMethod: new PasswordFPCBootstrapPaymentMethod(fpc, gasSettings) },
+    } as never)
+    const proven = await wallet.proveTx(payload as never, { from, fee: { gasSettings } } as never)
+    await wallet.node.sendTx(proven as never)
+    return await waitForTx(wallet.node as never, proven.getTxHash(), {
+      dontThrowOnRevert: true,
+    } as never)
+  }
+
+  /** A bootstrap whose claim lands and whose app phase then reverts. */
+  const bootstrapThatReverts = async () => {
+    const store = freshStore()
+    const failedParams = { ...params, salt: Fr.random() }
+    const instance = await derivePasswordFpcInstance(failedParams, admin)
+    await wallet.registerContract(instance, failedParams.artifact)
+
+    const claim = await bridgeOnly(instance.address)
+    await store.stage(instance.address.toString(), recordOf(claim))
+    await warpUntilMessageReady(
+      wallet.node as never,
+      AZTEC_NODE_URL,
+      Fr.fromHexString(claim.messageHash),
+    )
+
+    const calls = await bootstrapBatchCalls(
+      { wallet: wallet as unknown as ObsidionWalletBackend, admin: deps.admin },
+      failedParams,
+      instance,
+      {
+        claimAmount: claim.claimAmount,
+        claimSecret: claim.claimSecret,
+        messageLeafIndex: claim.messageLeafIndex,
+      },
+      // The class is already on chain from the first bootstrap (same artifact, same class id);
+      // publishing it again would be a duplicate nullifier and the tx would never reach the revert.
+      { kind: "build", publishClass: false, publishInstance: true, initialise: true },
+    )
+    const receipt = await sendPaidBy(instance.address, admin, [...calls, revertingCall()])
+    expect(receipt.executionResult).toBe(TxExecutionResult.REVERTED)
+    return { instance, failedParams, store }
   }
 
   it("creates the instance on a chain that had nothing at that address", async () => {
@@ -441,55 +495,7 @@ describe("PasswordFPC self-funded bootstrap", () => {
   it("refuses an instance whose bootstrap claimed and then failed", async () => {
     // Call ① is non-revertible, so a later revert leaves the FPC funded and unpublished. Bridging
     // again would double-fund it, and completing it needs a tool this deploy does not carry.
-    const store = freshStore()
-    const failedParams = { ...params, salt: Fr.random() }
-    const instance = await derivePasswordFpcInstance(failedParams, admin)
-    await wallet.registerContract(instance, failedParams.artifact)
-
-    const claim = await bridgeOnly(instance.address)
-    await store.stage(instance.address.toString(), recordOf(claim))
-    await warpUntilMessageReady(
-      wallet.node as never,
-      AZTEC_NODE_URL,
-      Fr.fromHexString(claim.messageHash),
-    )
-
-    // The real payload plus a public call that always reverts: check_balance asserts the caller
-    // holds at least the amount, and nobody holds u128 max.
-    const calls = await bootstrapBatchCalls(
-      { wallet: wallet as unknown as ObsidionWalletBackend, admin: deps.admin },
-      failedParams,
-      instance,
-      {
-        claimAmount: claim.claimAmount,
-        claimSecret: claim.claimSecret,
-        messageLeafIndex: claim.messageLeafIndex,
-      },
-      // The class is already on chain from the first bootstrap (same artifact, same class id);
-      // publishing it again would be a duplicate nullifier and the tx would never reach the revert.
-      { kind: "build", publishClass: false, publishInstance: true, initialise: true },
-    )
-    calls.push(feeJuiceContract.methods.check_balance((1n << 128n) - 1n))
-
-    const gasSettings = await bootstrapGasSettings(wallet.node as never)
-    const payload = await new BatchCall(wallet as never, calls as never).request({
-      fee: { paymentMethod: new PasswordFPCBootstrapPaymentMethod(instance.address, gasSettings) },
-    } as never)
-    // `sendTx` pre-simulates public execution and would reject this before submission, so the
-    // proven transaction goes straight to the node.
-    const proven = await wallet.proveTx(
-      payload as never,
-      {
-        from: admin,
-        fee: { gasSettings },
-      } as never,
-    )
-    await wallet.node.sendTx(proven as never)
-    const receipt = await waitForTx(wallet.node as never, proven.getTxHash(), {
-      dontThrowOnRevert: true,
-    } as never)
-
-    expect(receipt.executionResult).toBe(TxExecutionResult.REVERTED)
+    const { instance, failedParams, store } = await bootstrapThatReverts()
     expect(await feeJuiceOf(instance.address)).toBeGreaterThan(0n)
     expect(await wallet.node.getContract(instance.address)).toBeUndefined()
 
@@ -499,6 +505,51 @@ describe("PasswordFPC self-funded bootstrap", () => {
     )
     expect(await bridgeHandler.getL1Balance()).toBe(l1Before)
     expect(await store.load(instance.address.toString())).toBeUndefined() // spent record dropped
+  }, 900_000)
+
+  it("lets no outsider charge the reserve of a bootstrap that claimed and then failed", async () => {
+    // The revert also drops the init nullifier, so the initializer stays callable. Two charges from
+    // one account and one from an account with no fee juice: none may reach the reserve.
+    const { instance } = await bootstrapThatReverts()
+    const reserve = await feeJuiceOf(instance.address)
+    const passwordSlot = params.artifact.storageLayout!["password"]!.slot
+
+    // The outsider's arguments: each value a live FPC of the tier shows in public storage, matched
+    // by parameter name, and a guess for anything else.
+    const exposed: Record<string, unknown> = {
+      admin,
+      password_hash: await wallet.node.getPublicStorageAt(
+        "latest",
+        first.instance.address,
+        passwordSlot,
+      ),
+      max_fee: MAX_FEE,
+    }
+    const args = params.artifact.functions
+      .find((f) => f.name === "constructor_and_pay")!
+      .parameters.map(({ name }) => (name in exposed ? exposed[name] : "a-guess"))
+    const fpc = Contract.at(instance.address, params.artifact, wallet as never)
+
+    const secret = Fr.random()
+    const unfunded = await wallet.createSchnorrAccount(
+      secret,
+      Fr.ZERO,
+      deriveMasterMessageSigningSecretKey(secret),
+      "schnorr_initializerless",
+    )
+    const senders = [outsider, outsider, (await unfunded.getCompleteAddress()).address]
+
+    for (const sender of senders) {
+      const charge = fpc.methods.constructor_and_pay!(...args)
+      const outcome = await sendPaidBy(instance.address, sender, [charge, revertingCall()]).then(
+        (receipt) => receipt.executionResult,
+        (error: Error) => error.message,
+      )
+      expect(await feeJuiceOf(instance.address)).toBe(reserve)
+      expect(outcome).toMatch(/Initialization hash does not match/)
+    }
+    const stored = await wallet.node.getPublicStorageAt("latest", instance.address, passwordSlot)
+    expect(stored.isZero()).toBe(true)
   }, 900_000)
 
   it("rejects a payment whose declared fee exceeds the FPC's immutable max_fee", async () => {
