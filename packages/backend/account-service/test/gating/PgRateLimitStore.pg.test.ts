@@ -174,4 +174,16 @@ describe("PgRateLimitStore — retention", () => {
     expect(await store.cleanupExpired(2)).toBe(2)
     expect(await rowCount()).toBe(3)
   })
+
+  it("holds the cap when the join rescans the batch", async () => {
+    const limiter = store.namespaced(NS, WINDOW_MS)
+    await limiter.increment("198.51.100.0")
+    // Statistics of a one-row table make Postgres 16 scan the batch once per row of the table.
+    await pool.query("ANALYZE rate_limit_counters")
+    for (let i = 1; i < 5; i++) await limiter.increment(`198.51.100.${i}`)
+    await expire()
+
+    expect(await store.cleanupExpired(2)).toBe(2)
+    expect(await rowCount()).toBe(3)
+  })
 })

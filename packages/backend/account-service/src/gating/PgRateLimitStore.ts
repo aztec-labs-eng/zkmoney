@@ -82,18 +82,21 @@ export class PgRateLimitStore {
   /**
    * Delete a batch of lapsed rows, oldest first. Bounded per sweep, so sustained churn above the
    * batch size drains over several passes rather than in one — retention is bounded, not exactly
-   * one window. `SKIP LOCKED` keeps a sweep from blocking concurrent increments.
+   * one window. `SKIP LOCKED` keeps a sweep from blocking concurrent increments. `MATERIALIZED`
+   * picks the batch once: a join that rescans it would skip the rows already deleted and pick the
+   * next ones, past the limit.
    */
   async cleanupExpired(limit = CLEANUP_BATCH): Promise<number> {
     const result = await this.pool.query(
-      `DELETE FROM rate_limit_counters c
-        USING (
-          SELECT namespace, key_hash FROM rate_limit_counters
-           WHERE expires_at <= now()
-           ORDER BY expires_at
-           LIMIT $1
-           FOR UPDATE SKIP LOCKED
-        ) victim
+      `WITH victim AS MATERIALIZED (
+         SELECT namespace, key_hash FROM rate_limit_counters
+          WHERE expires_at <= now()
+          ORDER BY expires_at
+          LIMIT $1
+          FOR UPDATE SKIP LOCKED
+       )
+       DELETE FROM rate_limit_counters c
+        USING victim
         WHERE c.namespace = victim.namespace AND c.key_hash = victim.key_hash`,
       [limit],
     )
