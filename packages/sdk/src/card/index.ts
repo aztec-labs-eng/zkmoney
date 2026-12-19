@@ -1,4 +1,5 @@
 export * from "./keys.js"
+export * from "./privacyPackage.js"
 export * from "./vault.js"
 export * from "./fastWithdrawal.js"
 export * from "./configuration.js"
