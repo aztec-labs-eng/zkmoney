@@ -1,21 +1,8 @@
 /**
- * OxideToken class-id drift sentinel.
- *
- * `EXPECTED_CLASS_ID` is the LOCAL-build class id of `vendor/oxide`'s
- * oxide_token_contract at the vendor pin, compiled with the same
- * `--inliner-aggressiveness 0` flag oxide's cd-dev pipeline uses.
- *
- * `VERIFY_ONCHAIN_CLASS_ID=1` checks the local build against the class the live instance runs,
- * resolved from the entry `OXIDE_PORTAL` pins in `OXIDE_MANIFEST_URL`. That check is the one that matters —
- * a divergence there breaks every oxide-token read and send.
- *
- * Re-pin per oxide deployment roll:
- * 1. Bump `vendor/oxide` to the new deploy commit.
- * 2. Run `pnpm build-contracts -c oxide_token_contract`.
- * 3. Run with `VERIFY_ONCHAIN_CLASS_ID=1` to confirm local-build == on-chain.
- * 4. `EXPECTED_CLASS_ID` follows the local build. The on-chain half resolves its address
- *    from the manifest, so it follows whichever deployment `OXIDE_PORTAL` names. A move can
- *    come from the contract source or from the toolchain; the id alone does not say which.
+ * The bundled token artifact keeps the reviewed deployed class identity.
+ * Its source provenance is recorded in pinned/pins.json and contracts/libs/oxide-legacy.
+ * VERIFY_ONCHAIN_CLASS_ID=1 also checks the instance selected by OXIDE_MANIFEST_URL and OXIDE_PORTAL.
+ * New token classes resolve through the reviewed artifact catalog without replacing this artifact.
  */
 
 import { describe, expect, it } from "vitest"
