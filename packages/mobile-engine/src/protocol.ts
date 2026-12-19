@@ -149,8 +149,10 @@ export type * from "./protocol/withdraw"
  * without asking.
  * Version 52 adds fast exits for withdrawals: the `fasterOffer` Store, plus `proverTip` on
  * `quoteWithdrawal`, `quoteWithdrawalArrival` and `withdraw`.
+ * Version 53 adds the account's `passkeys` to a sign-in's and a reopen's reply, so the phone
+ * remembers each passkey of the account, not only the one that logged in.
  */
-export type ProtocolVersion = 52
+export type ProtocolVersion = 53
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

@@ -8,7 +8,7 @@ import {
 } from "../../../src/logic/engineClient/engineClient.ts"
 
 const LOADING = {
-  protocol: 52,
+  protocol: 53,
   build: "b",
   network: "sandbox",
   wallet: "loading",
@@ -436,5 +436,51 @@ test("the client takes nothing for a remembered account that is not one", () => 
       '[{"tag":"maya"},{"tag":"","credentialId":"a"},null,7,{"tag":"bob","credentialId":"b","registering":"yes"}]',
     ),
     [{ tag: "bob", credentialId: "b" }],
+  )
+})
+
+test("the client reads each remembered account's passkeys, without anything that is not one", () => {
+  const remembered = (passkeys: unknown) =>
+    createEngineClient(
+      fakeNative(null, null, JSON.stringify([{ tag: "maya", credentialId: "a", passkeys }])).native,
+    ).getRemembered()
+  assert.deepEqual(
+    remembered([
+      { credentialId: "a" },
+      { credentialId: "b", backup: true },
+      { credentialId: "" },
+      7,
+    ]),
+    [
+      {
+        tag: "maya",
+        credentialId: "a",
+        passkeys: [{ credentialId: "a" }, { credentialId: "b", backup: true }],
+      },
+    ],
+  )
+  for (const passkeys of [undefined, [], "a", [{ backup: true }]]) {
+    assert.deepEqual(remembered(passkeys), [{ tag: "maya", credentialId: "a" }])
+  }
+  assert.deepEqual(remembered([{ credentialId: "a", backup: "yes" }]), [
+    { tag: "maya", credentialId: "a", passkeys: [{ credentialId: "a" }] },
+  ])
+  assert.deepEqual(
+    remembered([
+      { credentialId: "a", manager: "1Password" },
+      { credentialId: "b", manager: "", securityKey: true },
+      { credentialId: "c", manager: 7, securityKey: "yes" },
+    ]),
+    [
+      {
+        tag: "maya",
+        credentialId: "a",
+        passkeys: [
+          { credentialId: "a", manager: "1Password" },
+          { credentialId: "b", securityKey: true },
+          { credentialId: "c" },
+        ],
+      },
+    ],
   )
 })

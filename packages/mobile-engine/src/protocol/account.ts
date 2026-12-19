@@ -76,16 +76,41 @@ export interface SignedInAccount {
   tag?: string
 }
 
+/** A passkey an account lists on Ethereum, by the id a sign-in asks the phone for it with. */
+export interface AccountPasskey {
+  /** base64url. */
+  credentialId: string
+  /** A backup passkey the web wallet added. Absent for the passkey the account signed up with. */
+  backup?: true
+  /**
+   * The manager the passkey is saved in, by the name it goes by, such as 1Password or a YubiKey
+   * model. Absent where no record of the passkey's creation names one.
+   */
+  manager?: string
+  /** The account's record says the passkey was made on a security key. */
+  securityKey?: true
+}
+
+/** The account a sign-in opened, and its passkeys, so the phone can offer each at the next log-in. */
+export interface EnteredAccount extends SignedInAccount {
+  /**
+   * Every passkey the account lists on Ethereum, by id, without a phone key, which never logs in.
+   * A sign-up's names the one passkey it made. Absent when the page couldn't read them in time or
+   * found none, and then the phone keeps the ones it knew.
+   */
+  passkeys?: readonly AccountPasskey[]
+}
+
 export interface AccountRequests {
   /** The newest block the node reports. */
   blockNumber: { params: null; result: number }
   /** Finds the account the passkey opens and registers it in the PXE. It sends nothing. */
-  signIn: { params: PasskeyAssertion; result: SignedInAccount }
+  signIn: { params: PasskeyAssertion; result: EnteredAccount }
   /**
    * Opens the account the app kept, without its passkey. The app hands the key to the page itself,
    * so its JavaScript never sends this. A key that opens no account here is deleted.
    */
-  reopen: { params: KeptAccount; result: SignedInAccount }
+  reopen: { params: KeptAccount; result: EnteredAccount }
   /** Deletes the PXE's data and reloads the page. A failed delete still reloads it. */
   signOut: { params: null; result: null }
   /**
