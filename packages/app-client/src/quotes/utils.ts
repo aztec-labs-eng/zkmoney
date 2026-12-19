@@ -6,8 +6,9 @@ export function fetchWithTimeout(
   url: string,
   init: RequestInit = {},
   timeoutMs = DEFAULT_FETCH_TIMEOUT_MS,
+  fetchFn: typeof fetch = fetch,
 ): Promise<Response> {
-  return fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+  return fetchFn(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
 }
 
 export function stepMinOut(quote: Quote, options: SwapStepOptions) {
