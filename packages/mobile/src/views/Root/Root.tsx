@@ -147,6 +147,8 @@ interface Props {
    * then waits for a tap.
    */
   askEarly: boolean
+  /** The build shows the search dock in place of the tab bar (`Features`). */
+  searchDock: boolean
 }
 
 /** How long the chat with someone who just got a request says so. */
@@ -200,6 +202,7 @@ export function Root({
   showingWork,
   checkPace,
   paymentProgress,
+  searchDock,
 }: Props) {
   const state = useSyncExternalStore(engine.subscribe, engine.getState)
   const claiming = useSyncExternalStore(links.subscribe, links.get)
@@ -1127,6 +1130,7 @@ export function Root({
     <>
       <Shell
         engine={engine}
+        dock={searchDock}
         account={account}
         pages={stackOf(account ? where : { ...where, person: false })}
         onTab={open}
