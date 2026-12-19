@@ -7,7 +7,7 @@ export const copy = {
   title: wayIn.logInAs,
   lead: {
     two: "Either passkey opens the same wallet.",
-    // Proposed copy, pending review (MOB-243): one passkey beside this phone's phone key.
+    // One passkey beside this phone's phone key.
     twoKeys: "Either key opens the same wallet.",
     more: "Any of them opens the same wallet.",
   },

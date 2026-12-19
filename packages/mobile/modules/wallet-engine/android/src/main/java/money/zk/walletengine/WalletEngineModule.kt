@@ -49,8 +49,7 @@ class WalletEngineModule : Module() {
      */
     private val recorded = setOf("signIn", "createPasskeyFromRecord", "reopen", "phoneKeySignIn")
     /**
-     * The sheet's title while the phone key opens an account, over its @tag. Proposed copy, pending
-     * review (MOB-243).
+     * The sheet's title while the phone key opens an account, over its @tag.
      */
     private const val PHONE_KEY_SIGN_IN_TITLE = "Log in"
 
