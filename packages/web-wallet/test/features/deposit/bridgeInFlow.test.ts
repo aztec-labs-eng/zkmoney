@@ -5,7 +5,7 @@
  * `signing` record and then by its hash.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { Address, Hex } from "viem"
+import { decodeFunctionData, encodeFunctionData, erc20Abi, type Address, type Hex } from "viem"
 import {
   admitDeposit,
   createBridgeIns,
@@ -44,6 +44,16 @@ const SPOKE_POOL = `0x${"b5".repeat(20)}` as Address
 const APPROVE = `0x${"01".repeat(32)}` as Hex
 const DEPOSIT = `0x${"02".repeat(32)}` as Hex
 
+const approve = (amount: bigint) =>
+  encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [SPOKE_POOL, amount] })
+/** What the wallet signed: an approval by what it grants, else the call's data. */
+const calls = () =>
+  sent.map((tx) =>
+    tx.to === BASE_USDC
+      ? `approve ${decodeFunctionData({ abi: erc20Abi, data: tx.data as Hex }).args[1]}`
+      : tx.data,
+  )
+
 /** Across's shape: 0.5 USDC of fee, the rest lands as USDC. */
 const priced = async (request: BridgeInQuoteRequest): Promise<BridgeInQuote> => {
   const input = request.inputAmount ?? request.outputAmount! + 500_000n
@@ -57,7 +67,7 @@ const priced = async (request: BridgeInQuoteRequest): Promise<BridgeInQuote> => 
     fillSeconds: 10,
     expiresAt: 60_000,
     txs: [
-      { chainId: 8453, to: BASE_USDC, data: "0xa0" as Hex },
+      { chainId: 8453, to: BASE_USDC, data: approve(input) },
       { chainId: 8453, to: SPOKE_POOL, data: "0xb0" as Hex },
     ],
   }
@@ -246,7 +256,8 @@ describe("bridging in", () => {
   it("signs the approvals first, then the bridge call, saved with its hash and followed", async () => {
     const w = world()
     await reviewAndSend(w, request({ inputAmount: 20_000_000n }))
-    expect(sent.map((tx) => tx.data)).toEqual(["0xa0", "0xb0"])
+    // The approval grants the most the review lets a quote pull: 1% over what it charges.
+    expect(calls()).toEqual(["approve 20200000", "0xb0"])
     // Only the approval's receipt is waited on.
     expect(waited).toEqual([APPROVE])
     expect(provider).toHaveBeenLastCalledWith(
@@ -390,7 +401,7 @@ describe("bridging in", () => {
         expectedOutputAmount: 26_000_000n,
       }))
     await reviewAndSend(w, request({ inputAmount: 20_000_000n }))
-    expect(sent.map((tx) => tx.data)).toEqual(["0xa0"])
+    expect(calls()).toEqual(["approve 20200000"])
     expect(await w.store.all()).toEqual([])
     expect(w.flow.state.get().repriced).toBe(true)
   })
@@ -405,7 +416,7 @@ describe("bridging in", () => {
         return { ...fresh, expiresAt: 123, txs: [{ ...fresh.txs[1]!, data: "0xb1" as Hex }] }
       })
     await reviewAndSend(w, request({ inputAmount: 20_000_000n }))
-    expect(sent.map((tx) => tx.data)).toEqual(["0xa0", "0xb1"])
+    expect(calls()).toEqual(["approve 20200000", "0xb1"])
     expect(await w.saved()).toMatchObject({
       call: { to: SPOKE_POOL, data: "0xb1" },
       quoteExpiresAt: 123,
@@ -422,7 +433,7 @@ describe("bridging in", () => {
         return { ...fresh, outputAmount: fresh.outputAmount - 1_000_000n }
       })
     await reviewAndSend(w, request({ inputAmount: 20_000_000n }))
-    expect(sent.map((tx) => tx.data)).toEqual(["0xa0"])
+    expect(calls()).toEqual(["approve 20200000"])
     expect(w.onSent).not.toHaveBeenCalled()
     expect(w.flow.state.get().repriced).toBe(true)
     expect(await w.store.all()).toEqual([])
@@ -500,6 +511,73 @@ describe("paying a request", () => {
     provider.mockImplementationOnce(pulls(20_600_000n)).mockImplementationOnce(pulls(20_800_000n))
     await reviewAndSend(w, owed, { fixed: true, pays })
     expect(sent).toHaveLength(2)
+  })
+
+  it("approves no more than the balance", async () => {
+    const w = world()
+    provider.mockImplementation(pulls(20_600_000n))
+    await reviewAndSend(w, owed, { fixed: true, pays, balance: 20_700_000n })
+    expect(calls()).toEqual(["approve 20700000", "0xb0"])
+  })
+})
+
+describe("a quote that pulls more after the approval, within 1% of the review", () => {
+  // Niall's bridge from Base: approved for 1.036094 USDC, then quoted at 1.038751.
+  const rise = () => {
+    for (const most of [1_036_094n, 1_036_094n, 1_038_751n])
+      provider.mockImplementationOnce(async (r) => ({ ...(await priced(r)), maxInputAmount: most }))
+  }
+  /** No minimum, so a 1 USDC bridge-in is admitted. */
+  const admitAny = (quote: BridgeInQuote) =>
+    admitDeposit(
+      {
+        token: { symbol: "USDC", decimals: 6, settlesIn: L1_USDC, swapped: false },
+        depositFeeAtomic: 0n,
+        minimumAtomic: 0n,
+        txAmountCap: 25_000_000n,
+      },
+      {
+        landedAtomic: quote.expectedOutputAmount,
+        gross: { atomic: quote.inputAmount, decimals: 6, valuation: NOMINAL_USD_VALUATION },
+      },
+    )
+
+  it.each([
+    ["a plain deposit", request({ inputAmount: 1_036_094n }), {}],
+    [
+      "a request payment",
+      request({ outputAmount: 1_000_000n }),
+      { fixed: true, pays: { payee: "bob", requestId: "req-1" } },
+    ],
+  ] as const)("asks %s's wallet for one approval, of the review's margin", async (_, r, more) => {
+    const w = world()
+    rise()
+    await reviewAndSend(w, r, { ...more, admit: admitAny })
+    expect(calls()).toEqual(["approve 1046454", "0xb0"])
+    expect(w.flow.state.get().repriced).toBe(false)
+    expect(await w.saved()).toMatchObject({ originTxHash: DEPOSIT })
+  })
+})
+
+describe("a send that stops before the bridge call", () => {
+  it("says the bridge didn't start when the quote after the approval fails", async () => {
+    const w = world()
+    provider
+      .mockImplementationOnce(priced)
+      .mockImplementationOnce(priced)
+      .mockRejectedValueOnce(new Error("Across is down"))
+    await reviewAndSend(w, request({ inputAmount: 20_000_000n }))
+    expect(calls()).toEqual(["approve 20200000"])
+    expect(w.report).toHaveBeenCalledOnce()
+    expect(w.flow.state.get()).toMatchObject({ sending: false, failure: "stopped" })
+    expect(await w.store.all()).toEqual([])
+  })
+
+  it("says nothing when the wallet refuses: the person did", async () => {
+    sendError = { code: 4001, message: "User rejected the request." }
+    const w = world()
+    await reviewAndSend(w, request({ inputAmount: 20_000_000n }))
+    expect(w.flow.state.get().failure).toBeUndefined()
   })
 })
 
