@@ -19,7 +19,6 @@ vi.mock("@rainbow-me/rainbowkit", () => ({
   darkTheme: () => ({ colors: {}, radii: {} }),
   lightTheme: () => ({ colors: {}, radii: {} }),
   getDefaultConfig: vi.fn((args: unknown) => ({ args })),
-  getWalletConnectConnector: () => stock.wcConnector,
 }))
 vi.mock("@rainbow-me/rainbowkit/wallets", () => {
   const stub = (id: string) => () => ({ id })
@@ -44,7 +43,7 @@ vi.mock("@rainbow-me/rainbowkit/wallets", () => {
     safeWallet: stub("safe"),
     trustWallet: stub("trust"),
     uniswapWallet: stub("uniswap"),
-    walletConnectWallet: stub("walletConnect"),
+    walletConnectWallet: () => ({ id: "walletConnect", createConnector: stock.wcConnector }),
     zerionWallet: stub("zerion"),
   }
 })
