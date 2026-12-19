@@ -1,5 +1,5 @@
 /** Creating an account: the page draws its @tag, has the app create its passkey, opens it and claims the tag. */
-import type { SignedInAccount } from "./account"
+import type { EnteredAccount } from "./account"
 import type { BackupPlace } from "./passkeyCreation"
 
 /**
@@ -65,7 +65,7 @@ export interface SignUpRequests {
    * beside it. A sign-up that failed goes on from its last step, with the same tag, passkey and
    * second key. Refused once an account has signed in.
    */
-  signUp: { params: { secondKey: SecondKeyOffer } | null; result: SignedInAccount }
+  signUp: { params: { secondKey: SecondKeyOffer } | null; result: EnteredAccount }
   /**
    * Answers a sign-up at `choosing`. `phoneKey` has the app make a phone key, and `backupPasskey`
    * has it create a passkey where the person picked, under the web's backup rules. The page seals
