@@ -9,7 +9,8 @@
  * claim sweep, whose flip updates the feed row and this sheet together.
  *
  * A creator paylink row whose escrow is still spendable also carries its recovery: "Cancel link"
- * during the grace window, "Reclaim funds" once the claim window has closed (`creatorLinkActions.ts`).
+ * while its refund window is open, "Reclaim funds" once the claim window has closed (front-core's
+ * `creatorLinkAction.ts`).
  * The gate reads the stored status, so a link the sweep shows claimed offers neither, and stays
  * inert while a woken sweep is in flight. What the sheet offers is front-core's `paylinkRowView`, as
  * on the feed row: an unsettled create or a refund in flight offers no recovery.
