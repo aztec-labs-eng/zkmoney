@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { WalletAccount, WalletState } from "../../../src/logic/engineClient/engineClient.ts"
 import {
+  accountPasskeys,
   afterPost,
   afterSignIn,
   asked,
@@ -10,8 +11,12 @@ import {
   keptDue,
   NO_LOSSES,
   OPENING_MS,
+  phoneKeyGone,
+  phoneKeyOf,
+  type PhoneKeys,
   registeredTag,
   rememberedTag,
+  rememberedWith,
   settle,
   stoppedAsking,
   unlocked,
@@ -25,6 +30,80 @@ test("a sign-in that found the account leaves no message", () => {
 
 test("a closed passkey sheet says so, for a screen that answers it", () => {
   assert.deepEqual(afterSignIn(undefined), { busy: false, closed: true })
+})
+
+test("a phone key's log-in asks for the remembered account's key, and a closed Face ID says nothing", () => {
+  const asked = asking(7, "cred", true)
+  assert.deepEqual(asked, { busy: true, since: 7, credentialId: "cred", phoneKey: true })
+  assert.deepEqual(asking(7, undefined, true), { busy: true, since: 7 })
+  assert.deepEqual(settle(asked, asked, undefined), IDLE)
+  const failure = { code: "phoneKey.refused" }
+  assert.deepEqual(settle(asked, asked, { ok: false, failure }), { busy: false, failure })
+})
+
+test("a phone key the page refused, or one that no longer opens, leaves the account to its passkey", () => {
+  const ended = (code: string) => phoneKeyGone({ ok: false, failure: { code } })
+  assert.equal(ended("phoneKey.refused"), true)
+  assert.equal(ended("phoneKey.invalidated"), true)
+  assert.equal(ended("phoneKey.missing"), true)
+  // A lockout, a network out of reach or a closed check leaves the key to try again.
+  assert.equal(ended("phoneKey.unavailable"), false)
+  assert.equal(ended("wallet.notReady"), false)
+  assert.equal(phoneKeyGone(undefined), false)
+  assert.equal(phoneKeyGone({ ok: true, value: { address: "0x1" } }), false)
+})
+
+test("Log in offers a phone key the phone listed as ready, by how the phone checks its owner", () => {
+  const keys: PhoneKeys = {
+    method: { kind: "faceID", ready: true },
+    unlockOn: true,
+    ready: ["a", "c"],
+    gone: [],
+  }
+  const cases: [string, Parameters<typeof phoneKeyOf>, ReturnType<typeof phoneKeyOf>][] = [
+    ["a ready key", [{ credentialId: "a" }, keys, false], "faceID"],
+    ["an account whose key the phone didn't list", [{ credentialId: "b" }, keys, false], undefined],
+    [
+      "a key that opened nothing",
+      [{ credentialId: "a" }, { ...keys, gone: ["a"] }, false],
+      undefined,
+    ],
+    [
+      "Unlock with Face ID off",
+      [{ credentialId: "a" }, { ...keys, unlockOn: false }, false],
+      undefined,
+    ],
+    ["no sensor set up", [{ credentialId: "a" }, { ...keys, method: undefined }, false], undefined],
+    [
+      "a sensor the app may not use",
+      [{ credentialId: "a" }, { ...keys, method: { kind: "touchID", ready: false } }, false],
+      undefined,
+    ],
+    ["the kept account whose Face ID missed", [{ credentialId: "a" }, keys, true], undefined],
+    [
+      "a fingerprint",
+      [{ credentialId: "c" }, { ...keys, method: { kind: "biometrics", ready: true } }, false],
+      "biometrics",
+    ],
+  ]
+  for (const [name, args, expected] of cases) assert.equal(phoneKeyOf(...args), expected, name)
+})
+
+test("a phone key that opened nothing drops from Log in, and one in a lockout stays", () => {
+  const keys: PhoneKeys = {
+    method: { kind: "faceID", ready: true },
+    unlockOn: true,
+    ready: ["a"],
+    gone: [],
+  }
+  const after = (code: string) =>
+    phoneKeyOf(
+      { credentialId: "a" },
+      { ...keys, gone: phoneKeyGone({ ok: false, failure: { code } }) ? ["a"] : [] },
+      false,
+    )
+  assert.equal(after("phoneKey.refused"), undefined)
+  assert.equal(after("phoneKey.unavailable"), "faceID")
 })
 
 test("a refused sign-in keeps its failure for the screen", () => {
@@ -72,6 +151,48 @@ test("the app answers the ask for a @tag with a remembered one only for that acc
     undefined,
   )
   assert.equal(rememberedTag(asks, IDLE, remembered), undefined)
+})
+
+test("the app answers the ask for a @tag for any passkey the remembered account lists", () => {
+  const backup = { credentialId: "backup", backup: true } as const
+  const remembered = [
+    { tag: "maya", credentialId: "signup", passkeys: [{ credentialId: "signup" }, backup] },
+  ]
+  const asks = { step: "needsTag", since: 7 } as const
+  assert.equal(rememberedTag(asks, asking(7, "backup"), remembered), "maya")
+})
+
+test("a remembered account offers the passkey that last logged in first, then the others it lists", () => {
+  const signup = { credentialId: "signup" }
+  const backup = { credentialId: "backup", backup: true } as const
+  assert.deepEqual(accountPasskeys({ credentialId: "signup" }), [signup])
+  assert.deepEqual(accountPasskeys({ credentialId: "backup", passkeys: [signup, backup] }), [
+    backup,
+    signup,
+  ])
+  assert.deepEqual(accountPasskeys({ credentialId: "signup", passkeys: [signup, backup] }), [
+    signup,
+    backup,
+  ])
+  // A list read before the last log-in's passkey was added still offers that passkey.
+  assert.deepEqual(accountPasskeys({ credentialId: "new", passkeys: [signup] }), [
+    { credentialId: "new" },
+    signup,
+  ])
+})
+
+test("a passkey's id finds the remembered account that lists it", () => {
+  const maya = {
+    tag: "maya",
+    credentialId: "signup",
+    passkeys: [{ credentialId: "signup" }, { credentialId: "backup", backup: true as const }],
+  }
+  const leo = { tag: "leo", credentialId: "leo" }
+  assert.equal(rememberedWith([leo, maya], "backup"), maya)
+  assert.equal(rememberedWith([leo, maya], "signup"), maya)
+  assert.equal(rememberedWith([leo, maya], "leo"), leo)
+  assert.equal(rememberedWith([leo, maya], "other"), undefined)
+  assert.equal(rememberedWith([leo, maya], undefined), undefined)
 })
 
 test("the phone hears a new account's @tag registered once the page says so and has read its balance", () => {

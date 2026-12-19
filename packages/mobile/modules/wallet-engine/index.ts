@@ -69,16 +69,19 @@ declare class WalletEngineModule extends NativeModule<Events> {
   /** The bundled page's passkey domain, null when it names none. */
   passkeyDomain(): string | null
   /**
-   * The accounts the phone remembers, `[{ tag, credentialId, registering? }]` as JSON, the last
-   * used first. Each sign-in or sign-up that opens an account with a tag puts it first, and a
-   * sign-out keeps it. `registering` from a sign-up until `rememberRegistered`.
+   * The accounts the phone remembers, `[{ tag, credentialId, registering?, passkeys? }]` as JSON,
+   * the last used first. Each sign-in or sign-up that opens an account with a tag puts it first,
+   * and a sign-out keeps it. `registering` from a sign-up until `rememberRegistered`. `passkeys`
+   * once a sign-in's or a reopen's reply named the account's passkeys.
    */
   rememberedAccounts(): string
   /**
-   * Forgets the account whose passkey is `credentialId`, and the key the phone kept when that is
-   * the last used account's.
+   * Forgets the account whose last used passkey is `credentialId`, and the key the phone kept when
+   * that is the last used account's.
    */
   forgetRememberedAccount(credentialId: string): void
+  /** The passkeys the phone has seen on a security key, by id in base64url. Read at once. */
+  securityKeyPasskeys(): string[]
   /** The account `tag` has registered its @tag, so the way in lists it with the others. */
   rememberRegistered(tag: string): void
   /**
@@ -109,6 +112,22 @@ declare class WalletEngineModule extends NativeModule<Events> {
    * (`WalletEnginePageNotLoaded`), or the page could not take the answer.
    */
   signInWithPasskey(credentialId: string | null): Promise<string | null>
+  /**
+   * The remembered accounts whose phone key can log in now, by their passkey's id, as JSON: each
+   * one the phone remembered with its phone key's slot, whose slot holds a ready key. Read off the
+   * main thread, with no prompt.
+   */
+  phoneKeySignIns(): Promise<string>
+  /**
+   * Asks Face ID, Touch ID, or a fingerprint or face for the phone key of the remembered account
+   * whose passkey is `credentialId`, then hands the key, its secret among it, to the page's
+   * `phoneKeySignIn`, once the page has loaded. Resolves with the page's reply, or null when the
+   * person closed the check. Rejects when the key no longer opens
+   * (`WalletEnginePhoneKeyInvalidated`), the phone holds none for the account
+   * (`WalletEnginePhoneKeyMissing`), or the check can't approve it now (`WalletEnginePhoneKeyCheck`).
+   * The secret never reaches JavaScript. The account's passkey signs its payments from then on.
+   */
+  signInWithPhoneKey(credentialId: string): Promise<string | null>
   /**
    * Whether the phone keeps an account that opens with Face ID, Touch ID, or a fingerprint or face
    * on Android: one a sign-in kept, for the faces and fingers set up then. Read at once, so the

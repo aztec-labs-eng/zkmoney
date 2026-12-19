@@ -1,6 +1,7 @@
 // A software passkey and an Ethereum that exists only in the tests, for the app's own sign-in.
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto"
 import type { Fr } from "@aztec-labs/foundation/curves/bn254"
+import type { PrfSlot } from "@obsidion/core/types"
 import {
   credentialIdToMetadata,
   deriveBootstrapKey,
@@ -26,6 +27,8 @@ export const ENS_DOMAIN = "zk.test"
 export const WEB_WALLET = "https://wallet.zk.test"
 export const VERIFIED_AND_BACKED_UP = 0x1d
 export const NOT_VERIFIED = 0x19
+export const VERIFIED_DEVICE_BOUND = 0x05
+export const NOT_VERIFIED_DEVICE_BOUND = 0x01
 
 /** The handle the app's sign-up gives a passkey: the tag it drew, then 22 bytes of its own. */
 export const handleNaming = (tag: string) =>
@@ -94,18 +97,20 @@ export async function accountOf(key: Passkey, name = "ada", factory = FACTORY): 
 
 /**
  * `root`'s account after `backup` was added on the web: the backup's key is installed with an
- * envelope that holds the master key, sealed under `sealedWith` (the backup's second PRF output).
+ * envelope that holds the master key, sealed under `sealedWith` in `slot` (by default the backup's
+ * second PRF output). A phone key's is sealed under its secret in the first slot.
  */
 export async function backedUpAccountOf(
   root: Passkey,
   backup: Passkey,
   sealedWith: Uint8Array = backup.prfSecond,
+  slot: PrfSlot = "second",
 ): Promise<Account> {
   const one = await accountOf(root)
   const envelope = await sealMasterKey({
     masterKey: one.msk.toBuffer(),
     prfOutput: sealedWith,
-    slot: "second",
+    slot,
     account: one.owner,
     credentialId: backup.credentialId,
   })
