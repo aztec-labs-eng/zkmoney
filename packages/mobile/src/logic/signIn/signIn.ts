@@ -2,6 +2,7 @@ import type { EngineFailure, EngineReply, EngineSignIn } from "@obsidion/mobile-
 import type {
   RememberedAccount,
   RememberedPasskey,
+  UnlockMethod,
   WalletAccount,
   WalletState,
 } from "../engineClient/engineClient.ts"
@@ -14,6 +15,8 @@ export interface SignIn {
   since?: number
   /** The passkey the running one asked for, by its id: a remembered account's. Absent for any. */
   credentialId?: string
+  /** The running one asked for the phone key of the account whose passkey `credentialId` names. */
+  phoneKey?: true
   /** The last one ended with the passkey sheet closed. */
   closed?: true
   /** The last one failed. */
@@ -45,19 +48,27 @@ export const rememberedWith = <A extends Pick<RememberedAccount, "credentialId" 
         accountPasskeys(one).some((passkey) => passkey.credentialId === credentialId),
       )
 
-/** A sign-in asked at `now`, for the passkey `credentialId` names, else for any. */
-export const asking = (now: number, credentialId?: string): SignIn => ({
+/**
+ * A sign-in asked at `now`, for the passkey `credentialId` names, else for any. With `phoneKey`, for
+ * the phone key of that passkey's account.
+ */
+export const asking = (now: number, credentialId?: string, phoneKey?: true): SignIn => ({
   busy: true,
   since: now,
   ...(credentialId && { credentialId }),
+  ...(credentialId && phoneKey && { phoneKey }),
 })
 
 /**
- * Where a sign-in's reply leaves the screen. No reply: the user closed the passkey sheet. One the
- * person cancelled at its @tag leaves nothing to say.
+ * Where a sign-in's reply leaves the screen. No reply: the user closed the passkey sheet, or Face ID
+ * for a phone key, which the person knows they closed. One the person cancelled at its @tag leaves
+ * nothing to say.
  */
-export function afterSignIn(reply: EngineReply<"signIn"> | undefined): SignIn {
-  if (!reply) return { busy: false, closed: true }
+export function afterSignIn(
+  reply: EngineReply<"signIn" | "phoneKeySignIn"> | undefined,
+  phoneKey?: true,
+): SignIn {
+  if (!reply) return phoneKey ? IDLE : { busy: false, closed: true }
   if (reply.ok || reply.failure.code === "aborted") return IDLE
   return { busy: false, failure: reply.failure }
 }
@@ -69,8 +80,54 @@ export function afterSignIn(reply: EngineReply<"signIn"> | undefined): SignIn {
 export const settle = (
   current: SignIn,
   asked: SignIn,
-  reply: EngineReply<"signIn"> | undefined,
-): SignIn => (current.since === asked.since ? afterSignIn(reply) : current)
+  reply: EngineReply<"signIn" | "phoneKeySignIn"> | undefined,
+): SignIn => (current.since === asked.since ? afterSignIn(reply, asked.phoneKey) : current)
+
+/** What decides whether Log in offers a remembered account's phone key. */
+export interface PhoneKeys {
+  /** How the phone checks its owner, when one is set up. */
+  method: UnlockMethod | undefined
+  /** Unlock with Face ID is on. */
+  unlockOn: boolean
+  /** The passkey ids of the accounts whose phone key the phone listed as ready. */
+  ready: readonly string[]
+  /** The passkey ids of the accounts whose phone key opened nothing since the last sign-in. */
+  gone: readonly string[]
+}
+
+/**
+ * How the phone checks its owner when Log in offers `account`'s phone key beside its passkeys, else
+ * undefined: the sensor is ready, Unlock with Face ID is on, and the phone listed the account's key
+ * as ready and it hasn't opened nothing since. Not for the account the phone kept while its Face ID
+ * missed (`missed`): the welcome then points to Face ID or the passkey.
+ */
+export const phoneKeyOf = (
+  { credentialId }: Pick<RememberedAccount, "credentialId">,
+  { method, unlockOn, ready, gone }: PhoneKeys,
+  missed: boolean,
+): UnlockMethod["kind"] | undefined =>
+  method?.ready &&
+  unlockOn &&
+  !missed &&
+  ready.includes(credentialId) &&
+  !gone.includes(credentialId)
+    ? method.kind
+    : undefined
+
+/** The phone key's log-ins that end this way leave Log in to the account's passkeys. */
+const PHONE_KEY_GONE: ReadonlySet<string> = new Set([
+  "phoneKey.refused",
+  "phoneKey.invalidated",
+  "phoneKey.missing",
+])
+
+/**
+ * Whether a phone key's log-in that ended with `reply` drops the key from Log in: the page
+ * refused it, or the phone holds no key that opens. A closed check, a network out of reach or a
+ * lockout leaves it to try again.
+ */
+export const phoneKeyGone = (reply: EngineReply<"phoneKeySignIn"> | undefined) =>
+  !!reply && !reply.ok && PHONE_KEY_GONE.has(reply.failure.code)
 
 /**
  * The tag the app answers the page's `needsTag` with by itself: a remembered account's, when the

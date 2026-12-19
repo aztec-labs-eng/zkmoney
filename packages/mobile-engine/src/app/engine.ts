@@ -67,6 +67,7 @@ import type {
   KeyAddKey,
   PasskeyAssertion,
   PasskeyBackup,
+  PhoneKeySignIn,
   ProtocolVersion,
   QueuedPayment,
   SavingsMoveAsk,
@@ -153,6 +154,8 @@ export interface OpenedAccount extends Payments {
   kept: KeptAccount
   /** The account's phone key on this phone, in the app's phone keys, at the account's slot. */
   phone?: AccountPhone
+  /** The slot of the phone key the account lists on this phone, which the app remembers. */
+  phoneKeySlot?: string
   /** `kept` moved to the key set a key's add switched the account to, once the switch is saved. */
   moved: ReadonlyStore<KeptAccount | null>
   /** A key's add moves the balance, which a payment's sponsored note would spend from under it. */
@@ -219,6 +222,8 @@ export interface BootedWallet
   page: MobilePage
   blockNumber(): Promise<number>
   find(assertion: PasskeyAssertion): Promise<FoundAccount>
+  /** The remembered account a phone key opens (`phoneKeySignIn`). */
+  findByPhoneKey(ask: PhoneKeySignIn): Promise<FoundAccount>
   /** The account `kept` opens. It refuses a key that derives another account (`account.unlockFailed`). */
   reopen(kept: KeptAccount): Promise<FoundAccount>
   /** A @tag account-service draws for a new account. */
@@ -306,7 +311,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 53
+const PROTOCOL: ProtocolVersion = 54
 
 /** The error report's title for pages the phone ended while the account opened (`reportPageLoss`). */
 export const PAGE_LOSS_TITLE = "Wallet page ended while the account opened"
@@ -347,6 +352,19 @@ function keptAccount(params: unknown): KeptAccount {
   if (!read)
     throw new WalletError("account.unlockFailed", "the app kept no account this page reads")
   return kept as KeptAccount
+}
+
+/** `params` as a phone key's log-in. One this page cannot read opens nothing. */
+function phoneKeyAsk(params: unknown): PhoneKeySignIn {
+  const ask = params as Partial<PhoneKeySignIn> | null
+  const key = ask?.phoneKey
+  const read =
+    [ask?.tag, ask?.credentialId, key?.credentialId].every(text) &&
+    /^[0-9a-f]{128}$/i.test(String(key?.pubkey)) &&
+    /^[0-9a-f]{64}$/i.test(String(key?.secret))
+  if (!read)
+    throw new WalletError("invariant", "the app's phone key log-in is not one this page reads")
+  return ask as PhoneKeySignIn
 }
 
 // The scan rewrites an equal balance each pass, which the app need not hear again.
@@ -971,7 +989,12 @@ export function createEngine(deps: EngineDeps): Engine {
     stopDraft = followDraft(held)
     await keepFor(held)
     stopMove = followMove(held)
-    return { address: held.address, ...(held.tag && { tag: held.tag }) }
+    const slot = deps.multiPasskey ? held.phoneKeySlot : undefined
+    return {
+      address: held.address,
+      ...(held.tag && { tag: held.tag }),
+      ...(slot !== undefined && { phoneKeySlot: slot }),
+    }
   }
   /**
    * Opens the account `find` gives: a passkey's, `finding` it on L1 first, or the one the app
@@ -1323,6 +1346,14 @@ export function createEngine(deps: EngineDeps): Engine {
     storeUnsubscribe: async (params) => bridge.unsubscribe(params),
     blockNumber: async () => (await wallet.ready()).blockNumber(),
     signIn: (assertion) => enter((booted) => booted.find(assertion)),
+    async phoneKeySignIn(params) {
+      multiPasskeyOnly()
+      // The switch that keeps no account for Face ID also opens none with a phone key.
+      if (!prefs.get().biometricUnlock)
+        throw new WalletError("account.unlockFailed", "unlock with Face ID is off")
+      const ask = phoneKeyAsk(params)
+      return enter((booted) => booted.findByPhoneKey(ask))
+    },
     async reopen(params) {
       try {
         // A key the switch turned off opens nothing, even when the phone failed to delete it.

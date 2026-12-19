@@ -236,6 +236,7 @@ export async function bootWallet(
       page: shared,
       blockNumber: () => node.getBlockNumber(),
       find: accounts.find,
+      findByPhoneKey: accounts.findByPhoneKey,
       reopen: accounts.reopen,
       drawTag: accounts.drawTag,
       created: accounts.created,

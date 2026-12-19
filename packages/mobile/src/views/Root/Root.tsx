@@ -42,6 +42,9 @@ import {
   NO_LOSSES,
   registeredTag,
   rememberedTag,
+  phoneKeyGone,
+  phoneKeyOf,
+  type PhoneKeys,
   settle,
   stoppedAsking,
   unlocked,
@@ -218,6 +221,10 @@ export function Root({
   const link = useSyncExternalStore(openedLinks.subscribe, openedLinks.get)
   const [notHosted, setNotHosted] = useState<string>()
   const [signIn, setSignIn] = useState(IDLE)
+  /** The passkey ids of the remembered accounts whose phone key can log in, read of the phone. */
+  const [phoneKeyIds, setPhoneKeyIds] = useState<readonly string[]>([])
+  /** The passkey ids of the accounts whose phone key opened nothing since the last sign-in. */
+  const [phoneKeysGone, setPhoneKeysGone] = useState<readonly string[]>([])
   /** When the sign-in whose @tag the app answered by itself was asked, so it answers once. */
   const answeredTag = useRef<number>(undefined)
   /** The launch may still ask the remembered account's passkey by itself: until anything signs in or out. */
@@ -333,6 +340,24 @@ export function Root({
     keptTurn === "opening" ||
     (keptTurn === "due" && !!last && engine.keepsAccount() && !stoppedAsking(losses))
   const way = wayIn(state, signIn, Date.now())
+  // The phone's keys are read again whenever the welcome may show and the remembered accounts change.
+  const welcoming = !state?.account
+  useEffect(() => {
+    if (!welcoming || remembered.length === 0) return
+    let current = true
+    void engine.phoneKeySignIns().then((ids) => current && setPhoneKeyIds(ids))
+    return () => {
+      current = false
+    }
+  }, [engine, welcoming, remembered])
+  // Log in offers each phone key that can log in beside the account's passkeys. The phone lists none
+  // without the multi-passkey flow.
+  const phoneKeys: PhoneKeys = {
+    method,
+    unlockOn: state?.prefs?.biometricUnlock !== false,
+    ready: phoneKeyIds,
+    gone: phoneKeysGone,
+  }
   const page = walletFirst(way, remembered, {
     // Nothing signs in while a sign-out deletes the account's data: the welcome waits for the page.
     posted: !!state && !signOut.deleting,
@@ -397,42 +422,55 @@ export function Root({
     (!!signUp && !closable(signUp))
 
   /**
-   * With `credentialId`, the remembered account's passkey alone; without, any of the domain. A
-   * sign-up the person may leave gives way to it, and one whose account the page holds keeps it.
+   * With `credentialId`, the remembered account's passkey alone, or its phone key with `phoneKey`;
+   * without, any passkey of the domain. A sign-up the person may leave gives way to it, and one
+   * whose account the page holds keeps it. A phone key that opens nothing leaves the account to its
+   * passkey until an account signs in.
    */
-  const onSignIn = async (credentialId?: string) => {
+  const onSignIn = async (credentialId?: string, phoneKey?: true) => {
     if (!route || logInBlocked()) return
     setSignUp(undefined)
     setChoosing(undefined)
     setMayAskEarly(false)
-    const asked = asking(Date.now(), credentialId)
+    const asked = asking(Date.now(), credentialId, phoneKey)
+    const keyOf = asked.phoneKey && credentialId
     setSignIn(asked)
     toAccounts()
-    const reply =
-      route.kind === "recorded"
-        ? await engine.request("signIn", route.answer)
-        : await engine.signInWithPasskey(credentialId)
+    const reply = keyOf
+      ? await engine.signInWithPhoneKey(keyOf)
+      : route.kind === "recorded"
+      ? await engine.request("signIn", route.answer)
+      : await engine.signInWithPasskey(credentialId)
     if (reply?.ok) {
       setSignOut(SIGNED_IN)
       setMissed(undefined)
+      setPhoneKeysGone([])
     }
+    if (keyOf && phoneKeyGone(reply)) setPhoneKeysGone((gone) => [...gone, keyOf])
     setSignIn((current) => settle(current, asked, reply))
   }
 
   /**
-   * Logs in as a remembered account. One with several passkeys lists them in a sheet first, and the
-   * one the person picks is asked for alone. One with a single passkey asks for it at once.
+   * Logs in as a remembered account. One with several keys, passkeys or a phone key on this phone,
+   * lists them in a sheet first, and the one the person picks is asked for alone. One with a single
+   * passkey asks for it at once.
    */
   const onLogIn = (account: RememberedAccount | undefined) => {
     if (logInBlocked()) return
-    const choices = account && passkeyChoices(account, engine.securityKeyPasskeys())
+    const choices =
+      account &&
+      passkeyChoices(
+        account,
+        engine.securityKeyPasskeys(),
+        phoneKeyOf(account, phoneKeys, account === last && !!missed),
+      )
     if (account && choices) setChoosing({ tag: account.tag, choices })
     else void onSignIn(account?.credentialId)
   }
 
-  const onChoose = (credentialId: string) => {
+  const onChoose = (credentialId: string, phoneKey?: true) => {
     setChoosing(undefined)
-    void onSignIn(credentialId)
+    void onSignIn(credentialId, phoneKey)
   }
 
   /**

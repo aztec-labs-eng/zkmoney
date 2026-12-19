@@ -21,7 +21,7 @@ import type { UnlockMethod, WalletState } from "../../../src/logic/engineClient/
 const NOW = 1_800_000_000_000
 const TAG = "maya"
 const page = {
-  protocol: 53,
+  protocol: 54,
   build: "b",
   network: "staging",
   threads: true,
@@ -398,6 +398,11 @@ test("the welcome's button spins for the sign-up first, then the passkey asked, 
     // The account's backup passkey, asked alone, spins the same account.
     [
       [asking(NOW, "id-backup"), undefined, remembered, undefined, false],
+      { kind: "account", tag: TAG },
+    ],
+    // The account's phone key, picked in Log in's sheet, spins the same account.
+    [
+      [{ ...ASKED_MAYA, phoneKey: true }, undefined, remembered, undefined, true],
       { kind: "account", tag: TAG },
     ],
     [[ASKED, undefined, remembered, undefined, true], { kind: "anyPasskey" }],

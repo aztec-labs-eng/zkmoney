@@ -30,7 +30,9 @@ import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +46,16 @@ import kotlinx.coroutines.withContext
 internal class PhoneKeyInvalidatedException : CodedException(
   "WalletEnginePhoneKeyInvalidated",
   "The phone key no longer signs: this phone's fingerprints or faces changed since it was made.",
+  null,
+)
+
+/**
+ * The slot holds no phone key, or the account the phone remembers lists none. The app's JavaScript
+ * reads it by its code.
+ */
+internal class PhoneKeyMissingException : CodedException(
+  "WalletEnginePhoneKeyMissing",
+  "This phone holds no phone key for the account.",
   null,
 )
 
@@ -69,8 +81,8 @@ internal class PhoneKeyUnavailableException : CodedException(
  * all of it on uninstall and on clear data. Each account has a key of its own, in `slot`
  * (`PhoneKeySlot`), whose file is named by the slot. Each key's Keystore entries are named by its
  * credential id, so a new key replaces its slot's last one only once its sheet passed. The words of
- * each sheet come from the app. `make` and `sign` do the Keystore's work off the main thread and
- * show the sheet on it.
+ * each sheet come from the app. `make`, `sign` and `open` do the Keystore's work off the main
+ * thread and show the sheet on it.
  */
 internal class PhoneKey(private val context: Context, private val slot: PhoneKeySlot) {
   /** Whether the slot holds a phone key, and whether it still signs. */
@@ -82,8 +94,8 @@ internal class PhoneKey(private val context: Context, private val slot: PhoneKey
   }
 
   /**
-   * A key just made, as the page installs it: the credential id as base64url, the public key's x
-   * and y and the secret as lowercase hex.
+   * A key with its secret, as the page installs it or signs in with it: the credential id as
+   * base64url, the public key's x and y and the secret as lowercase hex.
    */
   class Made(val credentialId: String, val pubkey: String, val secret: String)
 
@@ -112,6 +124,7 @@ internal class PhoneKey(private val context: Context, private val slot: PhoneKey
     private const val SECRET_BYTES = 32
     /** The secret, then GCM's 16-byte tag. */
     private const val SEALED_BYTES = SECRET_BYTES + 16
+    private const val TAG_BITS = 128
 
     /**
      * The answer in place of a signature while the fingerprint or face check can't approve the key
@@ -236,6 +249,50 @@ internal class PhoneKey(private val context: Context, private val slot: PhoneKey
       }
     }
     return PhoneKeyAnswer.json(authenticatorData, clientDataJSON, der)
+  }
+
+  /**
+   * The slot's phone key with its secret, as the page signs in with it, behind one sheet for a
+   * strong fingerprint or face that opens the sealed secret. Null when the sheet was closed. Throws
+   * `PhoneKeyMissingException` when the slot holds no key, `PhoneKeyInvalidatedException` when it
+   * opens no more, and `PhoneKeyUnavailableException` while the check can't approve it now, such as
+   * after too many tries.
+   */
+  suspend fun open(
+    activity: FragmentActivity,
+    title: String,
+    subtitle: String?,
+    cancel: String,
+  ): Made? {
+    val (saved, opener) = withContext(Dispatchers.IO) {
+      when (state()) {
+        State.NONE -> throw PhoneKeyMissingException()
+        State.INVALIDATED -> throw PhoneKeyInvalidatedException()
+        State.READY -> {}
+      }
+      val saved = saved() ?: throw PhoneKeyMissingException()
+      val key = keystore().getKey(sealer(saved.credentialId), null) as? SecretKey
+        ?: throw PhoneKeyInvalidatedException()
+      saved to invalidating {
+        Cipher.getInstance(SEAL).apply {
+          init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, saved.iv))
+        }
+      }
+    }
+    val words = Words(title, subtitle, cancel)
+    val passed = withContext(Dispatchers.Main) {
+      ask(activity, BiometricPrompt.CryptoObject(opener), words)
+    } ?: return null
+    val cipher = passed.cipher
+      ?: throw EngineException("WalletEngineRefused", "the sheet passed without the cipher")
+    return withContext(Dispatchers.IO) {
+      val secret = invalidating { cipher.doFinal(saved.sealed) }
+      try {
+        Made(saved.credentialId.base64url(), saved.pubkey.toHex(), secret.toHex())
+      } finally {
+        secret.fill(0)
+      }
+    }
   }
 
   /**
