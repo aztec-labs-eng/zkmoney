@@ -1,9 +1,7 @@
 package money.zk.walletengine
 
 import android.content.Context
-import android.os.StatFs
 import android.os.SystemClock
-import android.system.Os
 import android.util.Log
 import java.io.File
 import java.util.Locale
@@ -42,9 +40,6 @@ internal object ChonkProver {
   /** The page's name for the handler that makes proofs of this Aztec version. */
   const val HANDLER = "zkmProverV6"
 
-  /** The figure is provisional (internal-docs/mobile/README.md, "Proving"). */
-  private const val LOW_MEMORY_FREE_BYTES = 1L shl 30
-
   /** The CRS file the app ships, named as barretenberg names it in its CRS folder. */
   private const val SEED = "bn254_g1_compressed.dat"
 
@@ -60,16 +55,6 @@ internal object ChonkProver {
     }
   }
 
-  /**
-   * Normal mode on every phone: barretenberg 6.0.0's low memory mode takes as much memory as normal
-   * mode, and more time (internal-docs/mobile/native-prover.md, "Parity test"). A debug build takes
-   * `--ez ZKMProverLowMemory true` on the launch intent instead. Streamed proofs take normal mode,
-   * so the page proves in one go while low memory mode is on.
-   */
-  fun lowMemory(context: Context, launch: android.content.Intent?): Boolean =
-    WalletEngineModule.debuggable(context) &&
-      launch?.getBooleanExtra("ZKMProverLowMemory", false) == true
-
   /** Each proof's steps, for as long as it runs, out of the app's backups. */
   private fun work(context: Context) = File(context.noBackupFilesDir, "zkm-prover")
   private fun crs(context: Context) = File(context.cacheDir, "zkm-prover-v6-crs")
@@ -83,57 +68,46 @@ internal object ChonkProver {
    * Proves `steps`, which the page's `serializePrivateExecutionSteps` wrote. `zkm_prove_v6` runs
    * one proof at a time.
    */
-  suspend fun prove(context: Context, launch: android.content.Intent?, steps: ByteArray): Proof {
-    val low = lowMemory(context, launch)
-    return suspendCancellableCoroutine { continuation ->
-      proverThread { continuation.resumeWith(runCatching { proveLogged(context, steps, low) }) }.start()
+  suspend fun prove(context: Context, steps: ByteArray): Proof =
+    suspendCancellableCoroutine { continuation ->
+      proverThread { continuation.resumeWith(runCatching { proveLogged(context, steps) }) }.start()
     }
-  }
 
   /** A thread the runtime makes has about 1 MB of stack. Barretenberg's command line proves on 8. */
   private fun proverThread(body: Runnable) = Thread(null, body, "zkm-prover", 8L shl 20)
 
   /** A release build logs how each proof went, as iOS does, and never what it proved. */
-  private fun proveLogged(context: Context, steps: ByteArray, low: Boolean): Proof {
-    val mode = if (low) "low" else "normal"
+  private fun proveLogged(context: Context, steps: ByteArray): Proof {
     val crs = crs(context).apply { mkdirs() }
     seed(context, crs)
     val held = files(crs)
-    Log.i(TAG, "proof started, $mode memory mode")
+    Log.i(TAG, "proof started")
     val started = SystemClock.elapsedRealtime()
-    val made = runCatching { proveNow(context, crs, steps, low) }
+    val made = runCatching { proveNow(context, crs, steps) }
     val seconds = String.format(Locale.ROOT, "%.2f", (SystemClock.elapsedRealtime() - started) / 1000.0)
     val fetched = files(crs).filter { (name, size) -> held[name] != size }.values
     val crsLine = "CRS downloaded ${fetched.size} files, ${fetched.sum()} bytes"
     made.onSuccess { proof ->
       Log.i(
         TAG,
-        "proof ok in $seconds s, $mode memory mode, ${proof.fields.size} bytes, " +
+        "proof ok in $seconds s, ${proof.fields.size} bytes, " +
           "${proof.compressed.size} compressed, $crsLine",
       )
     }.onFailure { error ->
       // The reason is the library's free text, which could quote an input.
       val reason = if (WalletEngineModule.debuggable(context)) ": ${error.message}" else ""
       val step = (error as? Failed)?.step ?: "files"
-      Log.w(TAG, "proof failed at $step in $seconds s, $mode memory mode, $crsLine$reason")
+      Log.w(TAG, "proof failed at $step in $seconds s, $crsLine$reason")
     }
     return made.getOrThrow()
   }
 
-  private fun proveNow(context: Context, crs: File, steps: ByteArray, low: Boolean): Proof {
-    if (low) {
-      // Low memory mode writes its files under TMPDIR, which Android leaves unset for an app.
-      val temp = File(context.cacheDir, "zkm-prover-tmp").apply { mkdirs() }
-      Os.setenv("TMPDIR", temp.path, true)
-      if (StatFs(temp.path).availableBytes < LOW_MEMORY_FREE_BYTES) {
-        throw Failed("free storage", "too little free storage for a low memory proof")
-      }
-    }
+  private fun proveNow(context: Context, crs: File, steps: ByteArray): Proof {
     val run = File(work(context), UUID.randomUUID().toString()).apply { mkdirs() }
     try {
       val inputs = File(run, "steps.msgpack").apply { writeBytes(steps) }
       val out = File(run, "out")
-      ZkmProverV6.prove(inputs.path, out.path, crs.path, low)?.let { throw Failed("framework", it) }
+      ZkmProverV6.prove(inputs.path, out.path, crs.path, lowMemory = false)?.let { throw Failed("framework", it) }
       return readProof(out)
     } finally {
       run.deleteRecursively()
