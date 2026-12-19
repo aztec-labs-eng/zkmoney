@@ -19,6 +19,7 @@ import type { ObsidionWallet, SendTxOptions } from "../obsidion/ObsidionWallet.j
 import { restoreCardVault, type RestoredCardVaultDescriptor } from "./restoredVault.js"
 import {
   assertCardWithdrawalAuthority,
+  cardFastWithdrawalBytes,
   cardWithdrawalDomainFields,
   verifyCardFastWithdrawal,
   type CardFastWithdrawal,
@@ -69,6 +70,110 @@ export class CardFastWithdrawalExecution {
     } = {},
   ) {}
 
+  private async restoreContext() {
+    const restored = await restoreCardVault(
+      this.wallet,
+      this.contracts,
+      this.wallet.node,
+      this.descriptor,
+    )
+    const p = restored.config.program
+    const chain = await this.wallet.getChainInfo()
+    const domain = [
+      p.posting_version,
+      p.chain_id.toBigInt(),
+      ...p.rollup_id,
+      ...p.program_id_hash,
+      p.token.toBigInt(),
+      restored.config.buffer.toBigInt(),
+    ]
+    const pinned = this.profile
+    if (
+      !pinned.programConfigHash.equals(restored.programConfigHash) ||
+      !pinned.protocolVersion.equals(p.protocol_version) ||
+      !pinned.registry.address.equals(p.cosigner_registry) ||
+      !pinned.registry.classId.equals(p.cosigner_registry_class) ||
+      !domain.every((value, index) => value === cardWithdrawalDomainFields(pinned.domain)[index])
+    )
+      throw new Error("card_withdrawal_wrong_profile")
+    if (!chain.chainId.equals(p.chain_id) || !chain.version.equals(p.protocol_version))
+      throw new Error("card_withdrawal_wrong_program")
+    return { restored, chain }
+  }
+
+  /** Build fresh authority bytes once. A saved request must keep these exact bytes. */
+  async createIntent(amount: bigint, controller: AztecAddress): Promise<CardFastWithdrawal> {
+    const { restored } = await this.restoreContext()
+    const { value } = await this.wallet.atAnchor(
+      async (anchor) => {
+        const control = await this.readControl(restored)
+        if (!control.cardholder.equals(controller))
+          throw new Error("card_withdrawal_wrong_controller")
+        const intent: CardFastWithdrawal = {
+          domain: {
+            ...this.profile.domain,
+            rollupId: this.profile.domain.rollupId.slice(),
+            programIdHash: this.profile.domain.programIdHash.slice(),
+          },
+          vault: this.descriptor.address,
+          cardholder: controller,
+          controllerEpoch: control.epoch,
+          actionNonce: control.nonce,
+          amount,
+          recipient: controller,
+          expiresAt: uint(anchor.timestamp, 64) + restored.config.program.request_window,
+        }
+        cardFastWithdrawalBytes(intent)
+        return intent
+      },
+      { fresh: true },
+    )
+    return value
+  }
+
+  private async readControl(restored: Awaited<ReturnType<typeof restoreCardVault>>) {
+    const getter = restored.contract.methods.get_control
+    if (!getter) throw new Error("card_control_read_unavailable")
+    const control = record(
+      (
+        await getter().simulate({
+          from: NO_FROM,
+          additionalScopes: [this.descriptor.address],
+        })
+      ).result,
+    )
+    if (!(control.cardholder instanceof AztecAddress))
+      throw new Error("card_chain_observation_unavailable")
+    return {
+      cardholder: control.cardholder,
+      epoch: uint(control.epoch, 64),
+      nonce: uint(control.nonce, 64),
+    }
+  }
+
+  /** Check approval bytes before the durable chain-attempt marker. Chain authority is checked again at send. */
+  verifyApproval(input: {
+    intent: CardFastWithdrawal
+    keyRevision: Uint8Array
+    signature: Uint8Array
+  }) {
+    if (
+      !(input.keyRevision instanceof Uint8Array) ||
+      input.keyRevision.length < 1 ||
+      input.keyRevision.length > 256
+    )
+      throw new Error("card_withdrawal_unknown_key_revision")
+    const matching = this.keys.filter(
+      (key) =>
+        key.revision.length === input.keyRevision.length &&
+        key.revision.every((byte, index) => byte === input.keyRevision[index]),
+    )
+    if (matching.length !== 1) throw new Error("card_withdrawal_unknown_key_revision")
+    const key = matching[0]!
+    verifyCardFastWithdrawal(input.intent, key, input.signature)
+    return key
+  }
+
   /** A rejection after onTxHash is unknown. Reconcile it through the persisted hash. */
   async submit(input: {
     intent: CardFastWithdrawal
@@ -85,55 +190,17 @@ export class CardFastWithdrawalExecution {
   }) {
     if (!input.operationId || typeof input.onTxHash !== "function")
       throw new Error("card_withdrawal_identity_required")
-    if (
-      !(input.keyRevision instanceof Uint8Array) ||
-      input.keyRevision.length < 1 ||
-      input.keyRevision.length > 256
-    )
-      throw new Error("card_withdrawal_unknown_key_revision")
-    const matching = this.keys.filter(
-      (key) =>
-        key.revision.length === input.keyRevision.length &&
-        key.revision.every((byte, index) => byte === input.keyRevision[index]),
-    )
-    if (matching.length !== 1) throw new Error("card_withdrawal_unknown_key_revision")
-    const key = matching[0]!
+    const key = this.verifyApproval(input)
     const w = input.intent
-    verifyCardFastWithdrawal(w, key, input.signature)
-    const restored = await restoreCardVault(
-      this.wallet,
-      this.contracts,
-      this.wallet.node,
-      this.descriptor,
-    )
+    const { restored, chain } = await this.restoreContext()
     const p = restored.config.program
-    const chain = await this.wallet.getChainInfo()
-    const pinned = this.profile
     if (
-      !pinned.programConfigHash.equals(restored.programConfigHash) ||
-      !pinned.protocolVersion.equals(p.protocol_version) ||
-      !pinned.registry.address.equals(p.cosigner_registry) ||
-      !pinned.registry.classId.equals(p.cosigner_registry_class) ||
-      !cardWithdrawalDomainFields(pinned.domain).every(
+      !w.vault.equals(this.descriptor.address) ||
+      !cardWithdrawalDomainFields(this.profile.domain).every(
         (value, index) => value === cardWithdrawalDomainFields(w.domain)[index],
       )
     )
       throw new Error("card_withdrawal_wrong_profile")
-    const domain = [
-      p.posting_version,
-      p.chain_id.toBigInt(),
-      ...p.rollup_id,
-      ...p.program_id_hash,
-      p.token.toBigInt(),
-      restored.config.buffer.toBigInt(),
-    ]
-    if (
-      !chain.chainId.equals(p.chain_id) ||
-      !chain.version.equals(p.protocol_version) ||
-      !w.vault.equals(this.descriptor.address) ||
-      !domain.every((value, index) => value === cardWithdrawalDomainFields(w.domain)[index])
-    )
-      throw new Error("card_withdrawal_wrong_program")
     // Oxide token immutables use the wallet's existing source and commitment checks.
     if (!this.wallet.tokenImmutables) throw new Error("card_token_configuration_unavailable")
     const tokenArtifact = await this.contracts.getArtifactForClass(p.token_class.toString())
@@ -152,14 +219,7 @@ export class CardFastWithdrawalExecution {
       onTxHash: input.onTxHash,
       wait: NO_WAIT,
       preparePayload: async (anchor) => {
-        const getter = restored.contract.methods.get_control
-        if (!getter) throw new Error("card_control_read_unavailable")
-        const control = record(
-          (await getter().simulate({ from: NO_FROM, additionalScopes: [this.descriptor.address] }))
-            .result,
-        )
-        if (!(control.cardholder instanceof AztecAddress))
-          throw new Error("card_chain_observation_unavailable")
+        const control = await this.readControl(restored)
         const registryArtifact = await this.contracts.getArtifactForClass(
           p.cosigner_registry_class.toString(),
         )

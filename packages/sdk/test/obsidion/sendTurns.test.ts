@@ -384,4 +384,22 @@ describe("ObsidionWallet payload preparation", () => {
     expect(c.proved).toEqual([])
     expect(c.sent).toEqual([])
   })
+  it("awaits durable hash persistence before broadcast", async () => {
+    const c = sendsOverFakeChain()
+    const onTxHash = vi.fn(async () => {
+      throw new Error("storage unavailable")
+    })
+    const payload = { calls: [{}], authWitnesses: [], capsules: [], extraHashedArgs: [] }
+    await expect(
+      c.wallet.sendTx(payload as never, {
+        from: NO_FROM,
+        wait: NO_WAIT,
+        onTxHash,
+        fee: { gasSettings: { maxFeesPerGas: new GasFees(1, 1) } },
+      }),
+    ).rejects.toThrow("storage unavailable")
+    expect(onTxHash).toHaveBeenCalledTimes(1)
+    expect(c.proved).toEqual([1])
+    expect(c.sent).toEqual([])
+  })
 })

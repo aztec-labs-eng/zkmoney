@@ -36,6 +36,7 @@ function context() {
   const domain = cardWithdrawalDomainFields(intent.domain)
   const p = {
     posting_version: 1n,
+    request_window: 180n,
     chain_id: intent.domain.chainId,
     protocol_version: new Fr(6),
     rollup_id: domain.slice(2, 4),
@@ -87,6 +88,12 @@ function context() {
     node: {
       getBlockData: vi.fn().mockResolvedValue({ header: { globalVariables: { timestamp: 1n } } }),
     },
+    atAnchor: vi.fn(
+      async (read: (anchor: { blockNumber: number; timestamp: bigint }) => Promise<unknown>) => ({
+        value: await read({ blockNumber: 8, timestamp: 100n }),
+        anchorBlock: 8,
+      }),
+    ),
     getChainInfo: vi.fn().mockResolvedValue({ chainId: p.chain_id, version: p.protocol_version }),
     tokenImmutables: {},
     ensureTokenImmutablesStored: vi.fn(),
@@ -212,3 +219,24 @@ it.each(["programConfigHash", "protocolVersion", "registryAddress", "registryCla
     expect(mocks.prepare).not.toHaveBeenCalled()
   },
 )
+
+it("constructs authority from the same fresh header and exact committed request window", async () => {
+  const c = context()
+  const intent = await c.execution.createIntent(77n, c.input.intent.cardholder)
+  expect(intent).toMatchObject({
+    amount: 77n,
+    controllerEpoch: 0n,
+    actionNonce: 0n,
+    expiresAt: 280n,
+  })
+  expect(intent.recipient.equals(c.input.intent.cardholder)).toBe(true)
+  expect(c.wallet.atAnchor).toHaveBeenCalledWith(expect.any(Function), { fresh: true })
+  expect(c.wallet.node.getBlockData).not.toHaveBeenCalled()
+  expect(c.wallet.sendTx).not.toHaveBeenCalled()
+})
+it("refuses constructing authority for a different current account", async () => {
+  const c = context()
+  await expect(
+    c.execution.createIntent(77n, c.input.intent.domain.settlementBuffer),
+  ).rejects.toThrow("card_withdrawal_wrong_controller")
+})

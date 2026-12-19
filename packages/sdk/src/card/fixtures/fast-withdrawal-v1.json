@@ -673,5 +673,12 @@
         "kind": "field"
       }
     }
+  },
+  "rollupIdentity": {
+    "source": "packages/sdk/src/card/fastWithdrawal.ts:cardRollupId and packages/sdk/src/card/fastWithdrawal.test.ts canonical vector inputs",
+    "chainId": "1",
+    "address": "0x0101010101010101010101010101010101010101",
+    "version": "1",
+    "digest": "1b081c948e7b6934cb4274f8226527daafb65935f4a9e09144eee5facddbcaed"
   }
 }

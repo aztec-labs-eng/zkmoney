@@ -54,7 +54,7 @@ export function openCardFlow(input?: CardFlowDeps | (() => CardFlowDeps | undefi
       try {
         const records = await loadRecords(deps.commands.view)
         const unresolved = records.find(
-          (command) => !["completed", "refused"].includes(command.state),
+          (command) => !command.withdrawal && !["completed", "refused"].includes(command.state),
         )
         if (unresolved)
           dispatch({ type: "restore", requestRef: unresolved.id, operation: unresolved.operation })

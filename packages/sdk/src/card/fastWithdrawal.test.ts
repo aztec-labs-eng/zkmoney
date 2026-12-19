@@ -1,5 +1,6 @@
 import { expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { encodeArguments, FunctionType, type FunctionAbi } from "@aztec-labs/stdlib/abi"
 import { secp256k1 } from "@noble/curves/secp256k1"
@@ -8,6 +9,7 @@ const { default: fixture } = await import("./fixtures/fast-withdrawal-v1.json", 
 })
 import {
   cardFastWithdrawalBytes,
+  cardRollupId,
   cardFastWithdrawalDigest,
   decodeCardFastWithdrawal,
   cardFastWithdrawalArgs,
@@ -174,4 +176,17 @@ it("checks the committed program, exact native key, validity and current control
       authority(),
     ),
   ).toThrow()
+})
+
+it("binds the explicit L1 chain, Rollup address and version to the shared identity vector", () => {
+  const v = fixture.rollupIdentity
+  expect(
+    Buffer.from(
+      cardRollupId(BigInt(v.chainId), EthAddress.fromString(v.address), new Fr(BigInt(v.version))),
+    ).toString("hex"),
+  ).toBe(v.digest)
+  expect(
+    Buffer.from(cardRollupId(2n, EthAddress.fromString(v.address), new Fr(1))).toString("hex"),
+  ).not.toBe(v.digest)
+  expect(() => cardRollupId(1n, EthAddress.ZERO, new Fr(1))).toThrow("card_withdrawal_empty_rollup")
 })

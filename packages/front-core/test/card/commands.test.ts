@@ -54,3 +54,78 @@ it("records a refusal without an operation and never overrides an accepted opera
   await commands.apply("next", { type: "notAccepted" })
   expect(commands.view.get().records.find((row) => row.id === "next")?.state).toBe("pending")
 })
+
+it("retains exact withdrawal bytes and hash across restart, and ignores generic operation completion", async () => {
+  const backend = memoryBackend()
+  const commands = createCardCommands(openDatabase(backend))
+  const withdrawal: CardCommand = {
+    ...command,
+    method: "POST",
+    path: "/card/vaults/fixture/withdrawals",
+    withdrawal: {
+      vaultId: "fixture",
+      intent: "ZXhhY3Qtd2lyZS1ieXRlcw==",
+      stage: "waitingApproval",
+    },
+  }
+  await commands.apply(command.id, { type: "prepare", command: withdrawal })
+  await commands.apply(command.id, { type: "accepted", operation: "op" })
+  await commands.apply(command.id, { type: "resolved", operation: "op", state: "completed" })
+  expect(commands.view.get().records[0]?.state).toBe("pending")
+  expect(
+    await commands.apply(command.id, { type: "withdrawalStart", operation: "op" }),
+  ).toBeDefined()
+  expect(
+    await commands.apply(command.id, { type: "withdrawalStart", operation: "op" }),
+  ).toBeUndefined()
+  await commands.apply(command.id, { type: "withdrawalNotBroadcast" })
+  expect(commands.view.get().records[0]?.withdrawal?.stage).toBe("waitingApproval")
+  await commands.apply(command.id, { type: "withdrawalStart", operation: "op" })
+  const txHash = `0x${"11".repeat(32)}`
+  await commands.apply(command.id, { type: "withdrawalHash", txHash, expiresAtMs: 123000 })
+  await commands.apply(command.id, { type: "withdrawalProgress", stage: "unknown" })
+  await expect(
+    commands.apply(command.id, { type: "withdrawalNotBroadcast" }),
+  ).rejects.toMatchObject({ code: "card.intentConflict" })
+  const restored = createCardCommands(openDatabase(backend))
+  const [record] = await loadRecords(restored.view)
+  expect(record).toMatchObject({
+    state: "pending",
+    intent: command.intent,
+    withdrawal: { intent: withdrawal.withdrawal!.intent, stage: "unknown", txHash },
+  })
+  await expect(
+    restored.apply(command.id, {
+      type: "withdrawalHash",
+      txHash: `0x${"22".repeat(32)}`,
+      expiresAtMs: 123000,
+    }),
+  ).rejects.toMatchObject({ code: "card.intentConflict" })
+  await restored.apply(command.id, { type: "withdrawalFinalized", txHash })
+  expect(restored.view.get().records[0]).toMatchObject({
+    state: "completed",
+    withdrawal: { stage: "delivered" },
+  })
+})
+
+it("atomically reserves one active withdrawal command per Vault with its exact envelope", async () => {
+  const commands = createCardCommands(openDatabase(memoryBackend()))
+  const create = (id: string): CardCommand => ({
+    ...command,
+    id,
+    intent: { ...command.intent, requestRef: id },
+    withdrawal: { vaultId: "same-vault", intent: "ZXhhY3Q=", stage: "waitingApproval" },
+  })
+  const results = await Promise.allSettled(
+    ["first", "second"].map((id) => commands.apply(id, { type: "prepare", command: create(id) })),
+  )
+  expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1)
+  const [active] = await loadRecords(commands.view)
+  await commands.apply(active!.id, { type: "unknown" })
+  await expect(
+    commands.apply("third", { type: "prepare", command: create("third") }),
+  ).rejects.toMatchObject({ code: "card.intentConflict" })
+  await commands.apply(active!.id, { type: "notAccepted" })
+  await commands.apply("third", { type: "prepare", command: create("third") })
+  expect(await loadRecords(commands.view)).toHaveLength(2)
+})

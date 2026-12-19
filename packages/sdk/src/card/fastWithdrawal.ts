@@ -1,3 +1,4 @@
+import type { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { secp256k1 } from "@noble/curves/secp256k1"
@@ -47,6 +48,19 @@ const number = (bytes: Uint8Array) => bytes.reduce((value, byte) => value * 256n
 const address = (value: AztecAddress) => {
   if (value.isZero()) throw new Error("card_withdrawal_empty_address")
   return value.toBuffer()
+}
+
+/** Exact tagged Rollup identity from the shared protocol. The configured address never comes from a node's claim. */
+export function cardRollupId(chainId: bigint, rollup: EthAddress, version: Fr): Uint8Array {
+  if (rollup.isZero()) throw new Error("card_withdrawal_empty_rollup")
+  return sha256(
+    concatBytes(
+      utf8ToBytes("zk.money/card/rollup/v1\0"),
+      integer(chainId, 32),
+      fixed(rollup.toBuffer(), 20),
+      version.toBuffer(),
+    ),
+  )
 }
 
 /** Protocol v1 uses big-endian integers and the exact purpose tag from card_protocol/codec.nr. */
