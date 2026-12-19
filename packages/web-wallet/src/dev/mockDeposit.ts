@@ -217,14 +217,32 @@ export const DEPOSIT_MOCKS: Record<DepositMockName, MockDef> = {
   },
 }
 
-/** A sent bridge-in at `status`, landing as `landing`; 500 in, 499.5 out unless `amounts` says otherwise. */
+/**
+ * A bridge-in of ether's fill: WETH on L1, which the SpokePool unwraps for the deposit address and
+ * the deposit address sweeps into Investments.
+ */
+const ETH_LANDING = {
+  symbol: "ETH",
+  decimals: 18,
+  address: "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" as Address,
+}
+/** 0.1 ETH in, under the ETH portal's cap of one deposit. */
+const ETH_AMOUNTS = { input: "0.1", output: "0.0998", fee: "0.0002" }
+/** What a native deposit bridges, and Across refunds: the origin chain's WETH. */
+const ETH_BRIDGED = { symbol: "WETH", amount: parseUnits("0.1", 18).toString(), decimals: 18 }
+
+/**
+ * A sent bridge-in at `status`, landing as `landing`; 500 in, 499.5 out unless `amounts` says
+ * otherwise. `bridged` is what the deposit carries, and a refund returns, where the coin was wrapped.
+ */
 export function mockBridgeRecord(
   chainId: number,
   symbol: string,
-  landing: Pick<DepositTokenOption, "symbol" | "decimals">,
+  landing: Pick<DepositTokenOption, "symbol" | "decimals"> & { address?: Address },
   status: BridgeStatus,
   now: number,
   amounts = { input: "500", output: "499.5", fee: "0.5" },
+  bridged?: BridgeInRecord["bridged"],
 ): Omit<BridgeInRecord, "id"> {
   const unit = (amount: string, decimals: number) => parseUnits(amount, decimals).toString()
   const decimals = decimalsOf(symbol)
@@ -241,6 +259,8 @@ export function mockBridgeRecord(
     inputDecimals: decimals,
     outputSymbol: landing.symbol,
     outputDecimals: landing.decimals,
+    ...(landing.address && { outputToken: landing.address }),
+    ...(bridged && { bridged }),
     status,
     startTime: start,
     ...(status !== "pending" && { endTime: start + 60_000 }),
@@ -423,10 +443,19 @@ export function depositMock(
       if (def.address === "arrived") await deposits.adopt(claimed)
       const bridgeIn = def.bridgeIn
       let bridgeSent: string | undefined
-      const landing = bridgeLanding(tokens.offered, symbol)
+      // Ether lands in Investments, filled as WETH, which no Wallet coin offers.
+      const landing = symbol === "ETH" ? ETH_LANDING : bridgeLanding(tokens.offered, { symbol })
       if (bridgeIn?.status && landing) {
         const record = await session.bridgeIns.rebuild(
-          mockBridgeRecord(chainId, symbol, landing, bridgeIn.status, now),
+          mockBridgeRecord(
+            chainId,
+            symbol,
+            landing,
+            bridgeIn.status,
+            now,
+            symbol === "ETH" ? ETH_AMOUNTS : undefined,
+            symbol === "ETH" ? ETH_BRIDGED : undefined,
+          ),
         )
         bridgeSent = record?.id
         if (bridgeIn.landed) await deposits.adopt(claimed)

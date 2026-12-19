@@ -81,6 +81,45 @@ describe("readSipaFunding of ETH", () => {
     expect(funding.token).toBe(ETH)
     expect(funding.status).toMatchObject({ balance: 50n, sweepable: true })
   })
+
+  /** The sweep's order: ether first, whose sweep forwards the WETH beside it. */
+  const sweepOrder = [ETH, WETH].map((token) => ({
+    token,
+    settlesIn: WETH,
+    fee: 10n,
+    txAmountCap: 100n,
+  }))
+
+  it.each([
+    ["ether with the WETH beside it, by the marker", 50n, 30n, ETH, 80n],
+    ["WETH alone by itself, since the marker's sweep would revert", 0n, 30n, WETH, 30n],
+    ["WETH alone when ether and WETH together pass the cap", 50n, 80n, WETH, 80n],
+  ])("sweeps %s", async (_, ether, weth, token, balance) => {
+    const funding = await readSipaFunding(client({}), {
+      sipa: "0xdead",
+      routes: sweepOrder,
+      balances: new Map([
+        [WETH.address, weth],
+        ["0x0000000000000000000000000000000000000000", ether],
+      ]),
+    })
+    expect(funding.token).toBe(token)
+    expect(funding.status).toMatchObject({ balance, sweepable: true })
+  })
+
+  it("holds ether by its own balance when no sweep is priced", async () => {
+    const funding = await readSipaFunding(client({}), {
+      sipa: "0xdead",
+      routes: sweepOrder,
+      decided: false,
+      balances: new Map([
+        [WETH.address, 30n],
+        ["0x0000000000000000000000000000000000000000", 50n],
+      ]),
+    })
+    expect(funding.token).toBe(ETH)
+    expect(funding.status.balance).toBe(50n)
+  })
 })
 
 describe("readSipaFunding across rows", () => {

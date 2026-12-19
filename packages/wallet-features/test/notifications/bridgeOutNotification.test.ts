@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest"
 import { tokenFigure } from "../../src/format"
 import type { NotificationEntry, WithdrawalRecord } from "@obsidion/front-core/headless"
-import { notificationText, type BridgeChains } from "../../src/flows/notifications/notificationText"
+import {
+  bridgeInFilledWords,
+  notificationText,
+  type BridgeChains,
+} from "../../src/flows/notifications/notificationText"
 
 const bridge: BridgeChains = { chains: [{ chainId: 8453, name: "Base" }] }
 
@@ -123,5 +127,16 @@ describe("bridge-in notifications", () => {
     })
     expect(refunded.description).toContain("ETH")
     expect(refunded.description).toContain("WETH")
+  })
+
+  const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" as const
+  const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F" as const
+  const units = new Map([[WETH.toLowerCase(), "ETH"]])
+  it.each([
+    ["an investing asset's token on its way to Investments", WETH, "filledInvestmentsDescription"],
+    ["a Wallet coin on its way to the private balance", DAI, "filledDescription"],
+    ["a record kept before its token was, as a Wallet coin", undefined, "filledDescription"],
+  ] as const)("tells a fill of %s", (_, outputToken, words) => {
+    expect(bridgeInFilledWords({ outputToken }, units)).toBe(words)
   })
 })

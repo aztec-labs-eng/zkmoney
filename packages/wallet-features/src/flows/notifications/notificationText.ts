@@ -13,6 +13,7 @@ import {
   type BridgeActivityItem,
   type BurnMove,
   type ContactRow,
+  type BridgeInRecord,
   type MoveDirection,
   type NotificationAbout,
   type NotificationEntry,
@@ -27,6 +28,7 @@ import {
   shownSipaPhase,
 } from "@obsidion/front-core/headless"
 import { savingsMoveLabel } from "../../savings/savingsMoveLabel"
+import { bridgeInCoinFigure, bridgeLandsInvested } from "../../deposit/bridgeInView"
 import processingReasonCopy from "../../deposit/processingReason.copy"
 import { WITHDRAWAL_PHASE_COPY } from "../../withdraw/withdrawalPhase"
 import { DEPOSIT_PHASE_COPY } from "../../depositPhase"
@@ -296,19 +298,38 @@ function bridgeEnded(
   return { title, description }
 }
 
-/** Origin amounts in the origin token's decimals. A payment to someone else names its payee. */
+/**
+ * Which words tell a bridge-in's fill: on its way to Investments where it fills as an investing
+ * asset's token, one of `units`, else to the private balance.
+ */
+export function bridgeInFilledWords(
+  record: Pick<BridgeInRecord, "outputToken">,
+  units?: AssetUnits,
+): "filledInvestmentsDescription" | "filledDescription" {
+  return bridgeLandsInvested(record.outputToken, units?.keys())
+    ? "filledInvestmentsDescription"
+    : "filledDescription"
+}
+
+/**
+ * Origin amounts in the origin token's decimals. A payment to someone else names its payee. A fill
+ * of an investing asset's token says it is on its way to Investments.
+ */
 function bridgeInEnded(
   about: Extract<NotificationAbout, { kind: "bridgeInEnded" | "paymentBridgeEnded" }>,
   contacts: readonly ContactRow[],
   bridge?: BridgeChains,
+  units?: AssetUnits,
 ): NotificationText {
   const { record } = about
   const words = copy.bridgeIn
   if (record.status === "filled") {
-    const amount = tokenFigure(
-      formatUnits(BigInt(record.outputAmount), record.outputDecimals),
-      record.outputSymbol,
-    )
+    const amount =
+      bridgeInCoinFigure(record) ??
+      tokenFigure(
+        formatUnits(BigInt(record.outputAmount), record.outputDecimals),
+        record.outputSymbol,
+      )
     return record.pays
       ? {
           title: copy.paymentBridge.filled,
@@ -317,7 +338,10 @@ function bridgeInEnded(
             name: taggedPayerName(record.pays.payee, contacts),
           }),
         }
-      : { title: words.filled, description: fmt(words.filledDescription, { amount }) }
+      : {
+          title: words.filled,
+          description: fmt(words[bridgeInFilledWords(record, units)], { amount }),
+        }
   }
   // What comes back is what Across bridged, which an origin swap or wrap makes another token: the
   // refund then names both.
@@ -543,7 +567,7 @@ export function notificationText(
     }
     case "bridgeInEnded":
     case "paymentBridgeEnded":
-      return bridgeInEnded(about, contacts, bridge)
+      return bridgeInEnded(about, contacts, bridge, units)
     case "registrationEnded":
       return about.registered
         ? {

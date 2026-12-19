@@ -4,6 +4,7 @@ import {
   isSettledSipaPhase,
   isUnfundedSipaDeposit,
   type ArrivalGrid,
+  type BridgeInRecord,
   type FeedItem,
   type InvestLineFigures,
   type QueryState,
@@ -17,9 +18,14 @@ type AssetTokens = Pick<SpotAsset, "held">
 
 const same = (a: string | undefined, b: string) => a?.toLowerCase() === b.toLowerCase()
 
-/** Whether a feed item moves `asset`: a deposit that settles in its token, or a withdrawal that burns it. */
+/**
+ * Whether a feed item moves `asset`: a deposit that settles in its token, a bridge-in on its way
+ * that lands it, or a withdrawal that burns it.
+ */
 export function movesAsset(item: FeedItem, asset: AssetTokens): boolean {
   if (item.kind === "deposit") return same(depositSettlesIn(item.record), asset.held.underlying)
+  if (item.kind === "bridgeIn")
+    return !item.pays && same(item.record.outputToken, asset.held.underlying)
   if (item.kind === "withdrawal") return same(item.record.deployment?.l2Token, asset.held.l2Token)
   return false
 }
@@ -37,8 +43,11 @@ export const landingAsset = (
 export interface AssetArriving {
   /** In the asset's base units. */
   units: bigint
-  /** When the earliest of its deposits was funded, ms epoch. */
-  since: number
+  /**
+   * When the earliest of its deposits was funded, ms epoch. Undefined while a bridge-in is still on
+   * its way to its deposit address: nothing times its arrival before the address is funded.
+   */
+  since: number | undefined
 }
 
 /** `atomic` of a token with `from` decimals, in an asset's `to` decimals. */
@@ -53,22 +62,35 @@ export const depositUnits = (
 
 /**
  * The deposits still on their way that settle in `asset`; undefined when none is. A deposit waiting
- * on its owner's recovery, or one whose address was never funded, is not on its way.
+ * on its owner's recovery, or one whose address was never funded, is not on its way. A bridge-in of
+ * the asset's token is, pending or filled, until its address shows the funds, as the feed shows it.
  */
 export function selectArriving(
   records: readonly SipaDeposit[],
   asset: Pick<SpotAsset, "held" | "decimals">,
+  bridgeIns: readonly BridgeInRecord[] = [],
 ): AssetArriving | undefined {
   let units = 0n
   let since = Infinity
+  let bridging = false
+  const funded = new Set<string>()
   for (const record of records) {
-    if (isSettledSipaPhase(record.phase) || record.phase === "recoverable") continue
     if (isUnfundedSipaDeposit(record)) continue
+    funded.add(record.sipaAddress.toLowerCase())
+    if (isSettledSipaPhase(record.phase) || record.phase === "recoverable") continue
     if (!same(depositSettlesIn(record), asset.held.underlying)) continue
     units += depositUnits(record, asset.decimals)
     since = Math.min(since, record.startTime)
   }
-  return since === Infinity ? undefined : { units, since }
+  for (const bridge of bridgeIns) {
+    if (bridge.pays || (bridge.status !== "pending" && bridge.status !== "filled")) continue
+    if (!same(bridge.outputToken, asset.held.underlying)) continue
+    if (funded.has(bridge.recipient.toLowerCase())) continue
+    units += rescale(BigInt(bridge.outputAmount), bridge.outputDecimals, asset.decimals)
+    bridging = true
+  }
+  if (!bridging && since === Infinity) return undefined
+  return { units, since: bridging || since === Infinity ? undefined : since }
 }
 
 /** When a deposit funded at `since` should credit the balance, ms epoch, from the slot grid. */
@@ -151,6 +173,8 @@ export function selectAssetPage({
         ? worthMove(value, change.value)
         : undefined,
     withdraw: held ? "on" : waiting ? "off" : "none",
-    arriving: arriving && { at: arrivalAhead(grid, arriving.since, now) },
+    arriving: arriving && {
+      at: arriving.since === undefined ? undefined : arrivalAhead(grid, arriving.since, now),
+    },
   }
 }

@@ -7,6 +7,7 @@ import {
   type DepositTokenOption,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
+import { useAssetUnits } from "@obsidion/wallet-features/flows/token/useAssetUnits"
 import { tokenFigure } from "../../parts/format"
 import { coinFigure } from "@obsidion/wallet-features/format"
 import { Link } from "react-router-dom"
@@ -20,7 +21,12 @@ import {
   bridgeCredit,
   bridgeTokenLabel,
 } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
-import { bridgeInPhase } from "@obsidion/wallet-features/deposit/bridgeInView"
+import {
+  bridgeInCoinFigure,
+  bridgeInLandingSymbol,
+  bridgeInPhase,
+  bridgeLandsInvested,
+} from "@obsidion/wallet-features/deposit/bridgeInView"
 import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
 import copy from "@obsidion/wallet-features/deposit/BridgeInStatus/BridgeInStatus.copy"
 import {
@@ -65,11 +71,15 @@ export function BridgeInStatus({
   onClose: () => void
 }) {
   const payeeShown = usePayeeName(payee)
-  const { sipaDeposits, page } = useSession()
+  const session = useSession()
+  const { sipaDeposits, page } = session
+  // The investing assets' tokens, as the bell reads them; none for a visitor.
+  const units = useAssetUnits(session)
   const landed = useStore(sipaDeposits.view, (set) =>
     sipaSweepsReceived(selectSipaDeposit(set, record.recipient)),
   )
   const phase = bridgeInPhase(record, landed)
+  const invested = bridgeLandsInvested(record.outputToken, units?.keys())
   const label = (symbol: string) =>
     bridgeTokenLabel(page.config, "in", record.originChainId, symbol)
   const amount = coinFigure(
@@ -83,10 +93,12 @@ export function BridgeInStatus({
     coins,
     coins.find((c) => c.symbol === record.outputSymbol),
   )
-  const figure = tokenFigure(
-    formatUnits(BigInt(record.outputAmount), record.outputDecimals),
-    credit?.coin.symbol ?? record.outputSymbol,
-  )
+  const figure =
+    bridgeInCoinFigure(record) ??
+    tokenFigure(
+      formatUnits(BigInt(record.outputAmount), record.outputDecimals),
+      credit?.coin.symbol ?? record.outputSymbol,
+    )
   const landing =
     arriving ?? (credit?.approx ? fmt(sendCopy.arrived.approx, { amount: figure }) : figure)
 
@@ -121,7 +133,7 @@ export function BridgeInStatus({
         : fmt(copy.bridging.title, { coin: label(record.symbol) }),
       line: payeeShown
         ? fmt(copy.paying.line, { amount, chain: chainName, payee: payeeShown })
-        : fmt(copy.bridging.line, { amount, chain: chainName }),
+        : fmt(invested ? copy.investments.line : copy.bridging.line, { amount, chain: chainName }),
       noteLines: [
         fillMinutes === undefined
           ? fmt(copy.bridging.confirming, { chain: chainName })
@@ -141,6 +153,8 @@ export function BridgeInStatus({
       },
       title: payeeShown
         ? fmt(sendCopy.paying.status, { payee: payeeShown })
+        : invested
+        ? copy.investments.arriving
         : sendCopy.arriving.title,
       line: fmt(copy.arriving.line, { amount, landing }),
       note: payeeShown ? fmt(sendCopy.paying.note, { payee: payeeShown }) : sendCopy.arriving.note,
@@ -148,9 +162,9 @@ export function BridgeInStatus({
     },
     {
       key: "arrived",
-      chip: { text: sendCopy.arrived.chip, tone: "done" },
+      chip: { text: invested ? copy.investments.chip : sendCopy.arrived.chip, tone: "done" },
       title: fmt(sendCopy.arrived.landedLine, { amount: landing }),
-      line: sendCopy.arrived.line,
+      line: invested ? copy.investments.arrived : sendCopy.arrived.line,
       // Linked only while shown; a hidden block only reserves space.
       note: fmtNodes(sendCopy.arrived.note, {
         activity:
@@ -180,7 +194,13 @@ export function BridgeInStatus({
       back={<ChainIcon chainId={record.originChainId} name={chainName} size={RING_TOKEN_SIZE} />}
       landing={
         <img
-          src={credit ? depositTokenIcon(credit.coin.symbol) : daiIcon}
+          src={
+            credit
+              ? depositTokenIcon(credit.coin.symbol)
+              : invested
+              ? depositTokenIcon(bridgeInLandingSymbol(record))
+              : daiIcon
+          }
           alt=""
           width={RING_TOKEN_SIZE}
           height={RING_TOKEN_SIZE}

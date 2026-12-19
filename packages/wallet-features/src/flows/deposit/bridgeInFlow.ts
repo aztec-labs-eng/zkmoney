@@ -261,6 +261,7 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
           destinationChainId: request.destinationChainId,
           outputToken: request.outputToken,
           outputSymbol: request.outputSymbol,
+          ...(request.filledAs && { filledAs: request.filledAs }),
           depositor: account,
           recipient: to,
           ...(fixed
@@ -352,6 +353,8 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
             depositor: account,
             recipient: to,
             ...send.units,
+            // Native ether out lands as the wrapped token the fill carries.
+            outputToken: sendRequest.filledAs ?? sendRequest.outputToken,
             quote: fresh,
             ...(feeUsd !== undefined && { feeUsd }),
             nonceHint,

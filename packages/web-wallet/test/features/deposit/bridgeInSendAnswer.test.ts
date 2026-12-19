@@ -16,6 +16,7 @@ import {
   bridgeInWorld,
   DEPOSIT,
   FRESH,
+  L1_USDC,
   SPOKE_POOL,
   NONCE,
   priced,
@@ -173,6 +174,7 @@ describe("a bridge call whose wallet gives no hash", () => {
       inputDecimals: 6,
       outputSymbol: "USDC",
       outputDecimals: 6,
+      outputToken: L1_USDC,
       quote: await priced(request({ inputAmount: 5_000_000n })),
       nonceHint: 3,
       // Newer than the sheet's own record, so it lists first.

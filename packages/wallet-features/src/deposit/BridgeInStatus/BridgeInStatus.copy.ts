@@ -23,4 +23,11 @@ export default {
       "Your {amount} didn't arrive in time. It's refunded as {returned} and back in your wallet on {chain}.",
     notSent: "Your deposit didn't go through. Your {amount} stayed in your wallet.",
   },
+  // Proposed copy, pending review.
+  investments: {
+    line: "{amount} from {chain} to Investments.",
+    arriving: "Arriving in Investments",
+    chip: "In Investments",
+    arrived: "It's in Investments.",
+  },
 } as const

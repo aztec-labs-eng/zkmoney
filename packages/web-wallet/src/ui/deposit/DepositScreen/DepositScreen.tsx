@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react"
+import { useCallback, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { formatUnits, type Address } from "viem"
 import {
@@ -332,6 +332,8 @@ function DepositScreenBody({
   )
   const coins = tokens.offered
   const investCoins = useInvestCoins(session, tokens, coins, owed || claiming)
+  // A bridge-in to an investing asset lands as the coin its deposit address asks for.
+  const investLandings = useMemo(() => investCoins.map(({ coin }) => coin), [investCoins])
   const settlement = settlementOf(tokens, token)
   const flow = screen.picking
   const closeFlow = () => (onClose ? onClose() : steps.pick("closed"))
@@ -969,6 +971,7 @@ function DepositScreenBody({
         l1ChainId={l1ChainId}
         l1ChainName={chainName}
         coins={coins}
+        invested={investLandings}
         carried={carried}
         onCarry={steps.carry}
         recipient={bridgeRecipient}
@@ -1190,7 +1193,7 @@ function DepositScreenBody({
       token={token}
       onPickToken={steps.pickToken}
       onConnect={bridgeMode || l1.account ? undefined : () => void l1.connect()}
-      routes={canBridge && bridge ? bridgeRoutes(bridge, coins) : []}
+      routes={canBridge && bridge ? bridgeRoutes(bridge, coins, { invested: investLandings }) : []}
       steps={opening?.steps}
       startChainId={opening?.origin?.chainId}
       startSymbol={opening?.origin?.symbol}

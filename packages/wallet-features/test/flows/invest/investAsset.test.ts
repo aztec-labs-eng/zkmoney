@@ -1,9 +1,15 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import type { QueryState, SipaDeposit } from "@obsidion/front-core/headless"
+import type {
+  BridgeInRecord,
+  FeedItem,
+  QueryState,
+  SipaDeposit,
+} from "@obsidion/front-core/headless"
 import {
   arrivalAhead,
   arrivalAt,
+  movesAsset,
   selectArriving,
   selectAssetPage,
 } from "../../../src/flows/invest/investAsset"
@@ -18,6 +24,7 @@ const SINCE = 1_797_000_000_000
 
 const deposit = (over: Partial<SipaDeposit> = {}): SipaDeposit =>
   ({
+    sipaAddress: "0x00000000000000000000000000000000000000bb",
     phase: "sweeping",
     amountAtomic: String(E18 / 2n),
     tokenAddress: NATIVE,
@@ -64,6 +71,87 @@ describe("selectArriving", () => {
     ["nothing for a deposit of another token", [deposit({ rowToken: DAI })], undefined],
   ])("sums %s", (_, records, expected) => {
     expect(selectArriving(records, ETH)).toEqual(expected)
+  })
+
+  const SIPA = "0x00000000000000000000000000000000000000aa"
+  const bridging = (over: Partial<BridgeInRecord> = {}): BridgeInRecord =>
+    ({
+      status: "pending",
+      recipient: SIPA,
+      outputToken: WETH,
+      outputAmount: String(E18 / 4n),
+      outputDecimals: 18,
+      startTime: SINCE - 5,
+      ...over,
+    } as BridgeInRecord)
+  const unfunded = deposit({ sipaAddress: SIPA, phase: "broadcast", amountAtomic: "0" })
+
+  it.each([
+    [
+      "a bridge-in of WETH still crossing to an unfunded address, untimed",
+      [unfunded],
+      [bridging()],
+      { units: E18 / 4n, since: undefined },
+    ],
+    [
+      "a funded address once, not again for its bridge-in",
+      [deposit({ sipaAddress: SIPA })],
+      [bridging()],
+      { units: E18 / 2n, since: SINCE },
+    ],
+    [
+      "a bridge-in that filled to an address not yet funded, untimed",
+      [unfunded],
+      [bridging({ status: "filled" })],
+      { units: E18 / 4n, since: undefined },
+    ],
+    [
+      "a funded deposit and a bridge-in still crossing, untimed together",
+      [deposit(), unfunded],
+      [bridging()],
+      { units: (E18 * 3n) / 4n, since: undefined },
+    ],
+    [
+      "nothing for a bridge-in whose address was funded and settled",
+      [deposit({ sipaAddress: SIPA, phase: "claimed" })],
+      [bridging({ status: "filled" })],
+      undefined,
+    ],
+    [
+      "nothing for a bridge-in that was refunded",
+      [unfunded],
+      [bridging({ status: "refunded" })],
+      undefined,
+    ],
+    [
+      "nothing for a bridge-in of a dollar coin",
+      [unfunded],
+      [bridging({ outputToken: DAI })],
+      undefined,
+    ],
+    [
+      "nothing for a bridge-in that pays someone else",
+      [unfunded],
+      [bridging({ pays: { payee: "ada" } as never })],
+      undefined,
+    ],
+  ])("sums %s", (_, records, bridgeIns, expected) => {
+    expect(selectArriving(records, ETH, bridgeIns)).toEqual(expected)
+  })
+})
+
+describe("movesAsset", () => {
+  const bridgeIn = (outputToken: string | undefined, pays?: object) =>
+    ({ kind: "bridgeIn", record: { outputToken }, ...(pays && { pays }) } as unknown as FeedItem)
+
+  it.each([
+    ["a bridge-in that lands its WETH", bridgeIn(WETH), true],
+    ["a bridge-in that lands a dollar coin", bridgeIn(DAI), false],
+    ["a bridge-in kept before its token was", bridgeIn(undefined), false],
+    ["a bridge-in that pays someone else", bridgeIn(WETH, { payee: "ada" }), false],
+    ["a deposit of ether, which settles in WETH", { kind: "deposit", record: deposit() }, true],
+  ])("moves Ether for %s: %s", (_, item, moves) => {
+    expect(movesAsset(item as FeedItem, ETH)).toBe(moves)
   })
 })
 
@@ -114,6 +202,11 @@ describe("selectAssetPage", () => {
         withdraw: "off",
         arriving: { at: arrivalAt(GRID, SINCE) },
       },
+    ],
+    [
+      "arriving by a bridge-in still crossing: no time",
+      { line: { units: 0n, value: 0n }, arriving: { units: E18 / 2n, since: undefined } },
+      { figure: { kind: "arriving", units: E18 / 2n }, arriving: { at: undefined } },
     ],
     [
       "arriving late: no time",

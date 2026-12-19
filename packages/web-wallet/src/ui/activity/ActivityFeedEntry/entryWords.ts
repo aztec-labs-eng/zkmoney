@@ -19,7 +19,7 @@ import withdrawalPhaseCopy from "@obsidion/wallet-features/withdraw/withdrawalPh
 import { fmt } from "../../../lib/fmt"
 import { upgradeRunTitle } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { upgradeRunAccount } from "@obsidion/wallet-features/flows/migration/upgradeRunAccount"
-import { bridgeInPaid } from "@obsidion/wallet-features/deposit/bridgeInView"
+import { bridgeInCoinFigure, bridgeInPaid } from "@obsidion/wallet-features/deposit/bridgeInView"
 import { withdrawalSent } from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
 import { savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
 import moveCopy from "@obsidion/wallet-features/savings/savingsMove.copy"
@@ -321,9 +321,10 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
         label: bridgeInPaid(record) ? rowCopy.status.paid : BRIDGE_IN_LABEL[record.status],
         amount: back
           ? tokenFigure(formatUnits(returned.amount, returned.decimals), returned.symbol)
-          : `${pays ? "-" : "+"}${usdFigure(
-              formatUnits(BigInt(record.outputAmount), record.outputDecimals),
-            )}`,
+          : `${pays ? "-" : "+"}${
+              bridgeInCoinFigure(record) ??
+              usdFigure(formatUnits(BigInt(record.outputAmount), record.outputDecimals))
+            }`,
       }
     }
     case "move":

@@ -34,6 +34,9 @@ export default {
   bridgeIn: {
     filled: "Deposit reached Ethereum",
     filledDescription: "Your {amount} reached Ethereum and is on its way to your private balance.",
+    // Proposed copy, pending review.
+    filledInvestmentsDescription:
+      "Your {amount} reached Ethereum and is on its way to Investments.",
     refunded: "Money back in your wallet",
     refundedDescription: "Your {amount} is back in your wallet on {network}.",
     /** The bridge carried another token than the one sent, and refunds that one. */

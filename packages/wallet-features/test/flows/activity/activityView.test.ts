@@ -256,12 +256,23 @@ describe("the asset filter", () => {
     kind: "withdrawal",
     record: { phase: "done", deployment: { l2Token: L2.toUpperCase().replace("0X", "0x") } },
   })
-  const items = [...main, wrapped, unwrapped]
+  const bridging = item("bridging", at(11, 8, 9), {
+    kind: "bridgeIn",
+    direction: "in",
+    pending: true,
+    record: { status: "pending", outputToken: WETH },
+  })
+  const paying = item("paying", at(11, 8, 8), {
+    kind: "bridgeIn",
+    record: { status: "filled", outputToken: WETH },
+    pays: { payee: "leo" },
+  })
+  const items = [...main, wrapped, bridging, paying, unwrapped]
 
   it("lists what moves the asset, under the Wallet, with its chip", () => {
     const filters = { ...NO_FILTERS, asset: "eth" }
     const list = selectActivity(feed, items, filters, now, [eth])
-    expect(list.items.map((i) => i.id)).toEqual(["wrapped", "unwrapped"])
+    expect(list.items.map((i) => i.id)).toEqual(["wrapped", "bridging", "unwrapped"])
     expect(activeFilters(filters)).toEqual([{ kind: "asset", value: "eth" }])
   })
 
