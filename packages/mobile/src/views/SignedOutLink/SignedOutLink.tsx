@@ -1,7 +1,7 @@
 import { Button, Callout, Notice, Text } from "@obsidion/mobile-ds"
 import { fill } from "../../logic/fill/fill"
 import type { SignedOutStep } from "../../logic/links/signedOut"
-import type { PasskeyChoice } from "../../logic/passkeyChoice/passkeyChoice"
+import type { LogInChoice } from "../../logic/passkeyChoice/passkeyChoice"
 import { PasskeyChoices } from "../PasskeyChoiceSheet/PasskeyChoiceSheet"
 
 /** A link's sheet's words for a phone with no account signed in. `{tag}` is a tag without its @. */
@@ -22,18 +22,19 @@ interface Props {
   remembered: string
   /** A sign-in runs. */
   signingIn: boolean
-  /** The remembered account's passkeys, once Log in found several: they take Log in's place. */
-  choices: readonly PasskeyChoice[] | undefined
+  /** The remembered account's keys, once Log in found several: they take Log in's place. */
+  choices: readonly LogInChoice[] | undefined
   openInBrowser: (() => void) | undefined
   onLogIn(): void
-  onChoose(credentialId: string): void
+  onChoose(credentialId: string, phoneKey?: true): void
 }
 
 /**
  * Log in as the account the phone remembers, else Open in browser, for a link the phone opened. A
  * plain function rather than a component, so its Button sits where the sheet's next step puts its
- * own, and stays mounted when a sign-in turns Log in into Claim. An account with several passkeys
- * lists them in Log in's place, in the same sheet, once Log in is tapped.
+ * own, and stays mounted when a sign-in turns Log in into Claim. An account with several passkeys,
+ * or a phone key on this phone, lists them in Log in's place, in the same sheet, once Log in is
+ * tapped.
  */
 export function signedOutLink({
   step,

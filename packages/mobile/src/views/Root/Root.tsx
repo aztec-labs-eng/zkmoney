@@ -349,12 +349,13 @@ export function Root({
       current = false
     }
   }, [engine, welcoming, remembered])
-  // The welcome offers each phone key that can log in. None without the multi-passkey flow, a
-  // sensor the app may use, or Unlock with Face ID, which the person may have turned off.
-  const phoneKeys =
+  // Log in offers each phone key that can log in beside the account's passkeys. None without the
+  // multi-passkey flow, a sensor the app may use, or Unlock with Face ID, which the person may have
+  // turned off.
+  const phoneKeyTagsNow =
     method?.ready && state?.prefs?.biometricUnlock !== false
-      ? { tags: phoneKeyTags(remembered, phoneKeyIds, phoneKeysGone), method: method.kind }
-      : undefined
+      ? phoneKeyTags(remembered, phoneKeyIds, phoneKeysGone)
+      : []
   const page = walletFirst(way, remembered, {
     // Nothing signs in while a sign-out deletes the account's data: the welcome waits for the page.
     posted: !!state && !signOut.deleting,
@@ -448,19 +449,30 @@ export function Root({
   }
 
   /**
-   * Logs in as a remembered account. One with several passkeys lists them in a sheet first, and the
-   * one the person picks is asked for alone. One with a single passkey asks for it at once.
+   * How the phone checks its owner, when `account`'s phone key can log in. Not while the account
+   * the phone kept missed its Face ID, whose welcome offers Face ID again.
+   */
+  const phoneKeyOf = (account: RememberedAccount) =>
+    method && phoneKeyTagsNow.includes(account.tag) && !(account === last && missed)
+      ? method.kind
+      : undefined
+
+  /**
+   * Logs in as a remembered account. One with several keys, passkeys or a phone key on this phone,
+   * lists them in a sheet first, and the one the person picks is asked for alone. One with a single
+   * passkey asks for it at once.
    */
   const onLogIn = (account: RememberedAccount | undefined) => {
     if (logInBlocked()) return
-    const choices = account && passkeyChoices(account, engine.securityKeyPasskeys())
+    const choices =
+      account && passkeyChoices(account, engine.securityKeyPasskeys(), phoneKeyOf(account))
     if (account && choices) setChoosing({ tag: account.tag, choices })
     else void onSignIn(account?.credentialId)
   }
 
-  const onChoose = (credentialId: string) => {
+  const onChoose = (credentialId: string, phoneKey?: true) => {
     setChoosing(undefined)
-    void onSignIn(credentialId)
+    void onSignIn(credentialId, phoneKey)
   }
 
   /**
@@ -639,13 +651,6 @@ export function Root({
   /** Logs in as the account used last, unless a key's add on another account holds the way in. */
   const onLogInLast = () => {
     if (!last || !heldByAdd(last.tag)) onLogIn(last)
-  }
-
-  /** A remembered account's phone key, chosen on the welcome. */
-  const onPhoneKey = (tag: string) => {
-    const chosen = remembered.find((one) => one.tag === tag)
-    if (!chosen || heldByAdd(tag)) return
-    void onSignIn(chosen.credentialId, true)
   }
 
   /**
@@ -1190,7 +1195,6 @@ export function Root({
           dataStayed={signOut.dataStayed}
           multiPasskey={multiPasskey}
           addRunsOn={state?.addRunsOn}
-          phoneKeys={phoneKeys}
           unremoved={unremoved}
           onCreate={() => void onSignUp()}
           onLogIn={onLogInLast}
@@ -1203,7 +1207,6 @@ export function Root({
           }}
           onOpen={onOpenAccount}
           onRemove={onRemoveAccount}
-          onPhoneKey={onPhoneKey}
           onDemo={onDemo}
         />
         {sheets}

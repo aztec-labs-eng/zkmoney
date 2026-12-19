@@ -400,9 +400,10 @@ test("the welcome's button spins for the sign-up first, then the passkey asked, 
       [asking(NOW, "id-backup"), undefined, remembered, undefined, false],
       { kind: "account", tag: TAG },
     ],
+    // The account's phone key, picked in Log in's sheet, spins the same account.
     [
       [{ ...ASKED_MAYA, phoneKey: true }, undefined, remembered, undefined, true],
-      { kind: "phoneKey", tag: TAG },
+      { kind: "account", tag: TAG },
     ],
     [[ASKED, undefined, remembered, undefined, true], { kind: "anyPasskey" }],
     // A passkey the phone no longer remembers is any passkey's.
