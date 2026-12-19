@@ -143,6 +143,15 @@ function transferStatus({ state, direction }: Of<"transfer">): Badge {
 export const figure = (item: ActivityItem): string => item.amount.replace(/^[+-]/, "")
 
 /**
+ * What a move moved, as a sentence names it: what left the wallet, or for a move out what left
+ * Savings, once its vault is priced. Until then, what reaches the wallet.
+ */
+export function moveFigure(item: Of<"savingsMove">): string {
+  const own = item.savings.amount.replace(/^[+-]/, "")
+  return item.move === "in" || !own.startsWith("$") ? figure(item) : own
+}
+
+/**
  * The figure with the sign of the way the item's money moves the balance, as its row and sheet show
  * it: a pending, failed or cancelled item and an unpaid request keep it (Théo, 2026-12-04). A switch
  * between two vaults moves nothing in or out of the balance, so it keeps the page's unsigned figure.

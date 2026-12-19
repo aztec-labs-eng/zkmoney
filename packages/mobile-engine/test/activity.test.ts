@@ -203,6 +203,42 @@ describe("activityItems", () => {
     expect(failed).toHaveProperty("error", expect.any(String))
   })
 
+  it("says a failed send's money never left, and that zk.money closed before one went out", () => {
+    const [dropped, closed, received, sent, claimed] = activityItems(
+      [
+        transfer("out", { txHash: "0xf1", to: BOB, status: "failed" }),
+        transfer("out", {
+          txHash: "0xf2",
+          to: BOB,
+          status: "failed",
+          failure: { code: "tx.interrupted" },
+        }),
+        transfer("in", { txHash: "0xf3", from: BOB, status: "failed" }),
+        transfer("out", { txHash: "0xf4", to: BOB }),
+        transfer("out", { txHash: "0xf5", status: "failed" }, { link: { kind: "sent" } }),
+      ],
+      url,
+    )
+    expect(dropped).toMatchObject({ unsent: "failed" })
+    expect(closed).toMatchObject({ unsent: "closed" })
+    expect(received).not.toHaveProperty("unsent")
+    expect(sent).not.toHaveProperty("unsent")
+    expect(claimed).toMatchObject({ kind: "paylink", created: false, state: "failed" })
+    expect(claimed).not.toHaveProperty("unsent")
+  })
+
+  it("says a made paylink's money never left once its funding failed, and names its Operation", () => {
+    const failedLink = (op?: object): FeedItem =>
+      ({ ...link(false), funding: "unsent", ...(op && { op }) } as FeedItem)
+    const [failed, closed, made] = activityItems(
+      [failedLink(), failedLink({ cause: "interrupted", operationId: "op-2" }), link(true)],
+      url,
+    )
+    expect(failed).toMatchObject({ kind: "paylink", state: "failed", unsent: "failed" })
+    expect(closed).toMatchObject({ unsent: "closed", operationId: "op-2" })
+    expect(made).not.toHaveProperty("unsent")
+  })
+
   it("gives a created link's address only while whoever holds it can claim it", () => {
     const [open, claimed] = activityItems([link(true), link(false)], url)
     expect(open).toEqual({
@@ -470,7 +506,7 @@ describe("activityItems", () => {
 
 describe("a withdrawal", () => {
   const L1_WALLET = `0x${"3c".repeat(20)}`
-  const withdrawal = (recipientAlias?: string) =>
+  const withdrawal = (recipientAlias?: string, over: object = {}) =>
     ({
       id: "w-1",
       ts: 3_000,
@@ -487,6 +523,7 @@ describe("a withdrawal", () => {
         minedAt: 2_000,
         endTime: 3_000,
         ...(recipientAlias && { recipientAlias }),
+        ...over,
       },
     } as unknown as FeedItem)
   const saved = (name: string): ContactRow => ({
@@ -494,6 +531,27 @@ describe("a withdrawal", () => {
     name,
     address: L1_WALLET.toUpperCase().replace("0X", "0x"),
     addressKind: "ethereum-l1",
+  })
+
+  it("says a failed withdrawal's money never left, but not one whose money went to recovery", () => {
+    const [failed, closed, recoverable, recovered] = activityItems(
+      [
+        withdrawal(undefined, {
+          phase: "failed",
+          failure: { code: "withdrawal.dropped" },
+          operationId: "op-w",
+        }),
+        withdrawal(undefined, { phase: "failed", failure: { code: "withdrawal.interrupted" } }),
+        withdrawal(undefined, { phase: "recoverable" }),
+        withdrawal(undefined, { phase: "recovered" }),
+      ],
+      url,
+    )
+    expect(failed).toMatchObject({ state: "failed", unsent: "failed", operationId: "op-w" })
+    expect(closed).toMatchObject({ unsent: "closed" })
+    expect(recoverable).toMatchObject({ state: "failed" })
+    expect(recoverable).not.toHaveProperty("unsent")
+    expect(recovered).not.toHaveProperty("unsent")
   })
 
   it("takes the wallet's saved name, over the name the withdrawal was sent with", () => {

@@ -210,6 +210,9 @@ export const size = {
   optionMark: 40,
   /** The check on a finished payment's sheet. */
   resultMark: 64,
+  /** The disc over a failed payment's outcome sheet, and the badge on its corner. */
+  outcomeMark: 56,
+  outcomeBadge: 24,
   /** The spinner, or the passkey's disc, on a payment's sheet while it waits. */
   waitMark: 44,
   /** The disc or spinner leading a compact notice, such as a payment's on Wallet. */
