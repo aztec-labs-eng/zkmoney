@@ -1,6 +1,7 @@
 /* The homepage. Each section's styles live beside its copy, in src/home/<section>/<section>.css. */
 @import "./shared/base.css";
 @import "./shared/nav.css";
+@import "./shared/stepPager.css";
 @import "./hero/hero.css";
 @import "./overview/overview.css";
 @import "./privacy/privacy.css";
@@ -14,3 +15,57 @@
 @import "./start/start.css";
 @import "./faq/faq.css";
 @import "./closing/closing.css";
+
+/* Maria's phone alignment pass: reading copy follows the left edge. Only the hero and the final
+   waitlist block keep their centered composition. */
+@media (max-width: 899px) {
+  .section:not(.savings):not(.oxide) .title,
+  .section:not(.savings):not(.oxide) .lede,
+  .section:not(.savings):not(.oxide) h3,
+  .section:not(.savings):not(.oxide) p,
+  .section:not(.savings):not(.oxide) li,
+  .section:not(.savings):not(.oxide) summary {
+    text-align: left;
+  }
+
+  .section:not(.savings):not(.oxide) .wrap,
+  .section:not(.savings):not(.oxide) [class*="__copy"],
+  .section:not(.savings):not(.oxide) [class*="__intro"],
+  .section:not(.savings):not(.oxide) [class*="__head"] {
+    text-align: left;
+  }
+
+  .section:not(.savings):not(.oxide) [class*="__copy"],
+  .section:not(.savings):not(.oxide) [class*="__intro"] {
+    align-items: flex-start;
+  }
+
+  .section:not(.savings):not(.oxide) summary > * {
+    text-align: left;
+  }
+
+  .hero,
+  .hero .title,
+  .hero .lede,
+  .hero__copy,
+  .closing,
+  .closing .title,
+  .closing .lede,
+  .closing__copy {
+    text-align: center;
+  }
+
+  .hero__copy,
+  .closing__copy {
+    align-items: center;
+  }
+
+  .tags__promises li {
+    text-align: left;
+  }
+
+  .passkeys__points,
+  .passkeys__point {
+    text-align: left;
+  }
+}

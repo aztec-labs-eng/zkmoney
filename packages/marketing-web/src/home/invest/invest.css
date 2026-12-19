@@ -351,3 +351,10 @@
     --scale: 1;
   }
 }
+
+@media (max-width: 899px) {
+  .invest__cta {
+    align-self: stretch;
+    width: 100%;
+  }
+}

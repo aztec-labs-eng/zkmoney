@@ -134,6 +134,11 @@
   line-height: 24px;
 }
 
+/* Phones read the short sentence; the wider layout reads the full one. */
+.receive__text-short {
+  display: none;
+}
+
 .receive--tabs .receive__use {
   cursor: pointer;
 }
@@ -1010,5 +1015,82 @@
 
   .receive__use.is-auto .receive__bar::after {
     animation: none;
+  }
+}
+
+@media (max-width: 899px) {
+  .receive__intro {
+    text-align: left;
+  }
+
+  /* One step and most of the next show; only this row scrolls. */
+  .receive__uses {
+    display: grid;
+    grid-template-columns: repeat(3, 176px);
+    gap: 12px;
+    width: calc(100vw - 2 * var(--gutter));
+    margin-right: calc(-1 * var(--gutter));
+    padding-right: var(--gutter);
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: none;
+    scroll-snap-type: inline mandatory;
+  }
+
+  .receive__uses::-webkit-scrollbar {
+    display: none;
+  }
+
+  .receive__uses + .step-pager {
+    margin-top: -28px;
+  }
+
+  .receive__use {
+    gap: 16px;
+    min-width: 0;
+    scroll-snap-align: start;
+  }
+
+  .receive__body {
+    gap: 6px;
+    padding-block: 14px;
+  }
+
+  .receive__head {
+    align-items: flex-start;
+    gap: 6px;
+    font-size: 15px;
+    line-height: 22px;
+    white-space: nowrap;
+  }
+
+  .receive__tile {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    margin-top: 3px;
+  }
+
+  /* The sentence sits under the row, at the step's full width, and is never cut. */
+  .receive__text {
+    padding-left: 0;
+    font-size: 14px;
+    line-height: 20px;
+  }
+
+  .receive--tabs .receive__use:not(.is-on) .receive__text {
+    display: block;
+  }
+
+  .receive__text-long {
+    display: none;
+  }
+
+  .receive__text-short {
+    display: inline;
+  }
+
+  .receive__stage {
+    min-height: 430px;
   }
 }

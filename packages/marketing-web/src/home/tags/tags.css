@@ -331,3 +331,44 @@
     opacity: 1;
   }
 }
+
+/* Phone: the three trust points stay in one row. The row alone scrolls if the labels need it. */
+@media (max-width: 899px) {
+  .tags__promises {
+    display: flex;
+    width: calc(100vw - 2 * var(--gutter));
+    margin-right: calc(-1 * var(--gutter));
+    padding-right: var(--gutter);
+    gap: 12px;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: none;
+    scroll-snap-type: inline mandatory;
+    text-align: left;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 20px;
+  }
+
+  .tags__promises::-webkit-scrollbar {
+    display: none;
+  }
+
+  .tags__promises li {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding-inline: 14px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--paper);
+    scroll-snap-align: start;
+    white-space: nowrap;
+  }
+
+  .tags__promises svg {
+    flex-shrink: 0;
+  }
+}

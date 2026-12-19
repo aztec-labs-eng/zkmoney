@@ -497,7 +497,10 @@
                   </span>
                   {{send.steps.create.title}}
                 </h3>
-                <p class="send__text" id="send-step-create-text">{{send.steps.create.text}}</p>
+                <p class="send__text" id="send-step-create-text">
+                  <span class="send__text-long">{{send.steps.create.text}}</span
+                  ><span class="send__text-short">{{send.steps.create.phoneText}}</span>
+                </p>
               </li>
               <li class="send__step" data-send-step>
                 <span class="send__bar" aria-hidden="true"></span>
@@ -511,7 +514,10 @@
                   </span>
                   {{send.steps.share.title}}
                 </h3>
-                <p class="send__text" id="send-step-share-text">{{send.steps.share.text}}</p>
+                <p class="send__text" id="send-step-share-text">
+                  <span class="send__text-long">{{send.steps.share.text}}</span
+                  ><span class="send__text-short">{{send.steps.share.phoneText}}</span>
+                </p>
               </li>
               <li class="send__step" data-send-step>
                 <span class="send__bar" aria-hidden="true"></span>
@@ -525,7 +531,10 @@
                   </span>
                   {{send.steps.claim.title}}
                 </h3>
-                <p class="send__text" id="send-step-claim-text">{{send.steps.claim.text}}</p>
+                <p class="send__text" id="send-step-claim-text">
+                  <span class="send__text-long">{{send.steps.claim.text}}</span
+                  ><span class="send__text-short">{{send.steps.claim.phoneText}}</span>
+                </p>
               </li>
             </ol>
           </div>
@@ -809,7 +818,8 @@
                     {{receive.uses.friends.title}}
                   </h3>
                   <p class="receive__text" id="receive-use-friends-text">
-                    {{receive.uses.friends.text}}
+                    <span class="receive__text-long">{{receive.uses.friends.text}}</span
+                    ><span class="receive__text-short">{{receive.uses.friends.phoneText}}</span>
                   </p>
                 </div>
               </li>
@@ -827,7 +837,8 @@
                     {{receive.uses.split.title}}
                   </h3>
                   <p class="receive__text" id="receive-use-split-text">
-                    {{receive.uses.split.text}}
+                    <span class="receive__text-long">{{receive.uses.split.text}}</span
+                    ><span class="receive__text-short">{{receive.uses.split.phoneText}}</span>
                   </p>
                 </div>
               </li>
@@ -844,7 +855,10 @@
                     </span>
                     {{receive.uses.work.title}}
                   </h3>
-                  <p class="receive__text" id="receive-use-work-text">{{receive.uses.work.text}}</p>
+                  <p class="receive__text" id="receive-use-work-text">
+                    <span class="receive__text-long">{{receive.uses.work.text}}</span
+                    ><span class="receive__text-short">{{receive.uses.work.phoneText}}</span>
+                  </p>
                 </div>
               </li>
             </ul>

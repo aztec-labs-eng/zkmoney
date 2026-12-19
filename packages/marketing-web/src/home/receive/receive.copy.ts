@@ -8,14 +8,17 @@ export const receive = {
     friends: {
       title: "From friends",
       text: "Share your QR code or pay page. Friends can send any amount.",
+      phoneText: "Share your QR code or link.",
     },
     split: {
       title: "Split a bill",
       text: "Add the total and names. Everyone picks their name and pays their share.",
+      phoneText: "Add names and split the total.",
     },
     work: {
       title: "For onchain work",
       text: "Request money for work. Each request uses a new address.",
+      phoneText: "Request money. New address each time.",
     },
   },
   friends: {
