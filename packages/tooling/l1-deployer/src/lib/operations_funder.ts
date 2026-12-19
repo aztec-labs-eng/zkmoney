@@ -15,7 +15,6 @@ import { sha256 } from '@aztec-labs/foundation/crypto/sha256';
 import { sha512ToGrumpkinScalar } from '@aztec-labs/foundation/crypto/sha512';
 import { createLogger } from '@aztec-labs/foundation/log';
 import { deriveMasterMessageSigningSecretKey } from '@aztec-labs/stdlib/keys';
-import { EmbeddedWallet } from '@aztec-labs/wallets/embedded';
 
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -26,6 +25,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { deploymentAztecNode } from './aztec_node.js';
 import { bytes32, parseJson, record, requireValue, run, stringField } from './commands.js';
 import { deployEnvironment } from './environment.js';
+import { OperatorWallet } from './operator_wallet.js';
 import { catalogPath } from './s3_catalog_store.js';
 import { waitForReceipt } from './l1_receipt.js';
 
@@ -190,7 +190,7 @@ export async function fundL2Account(args: string[]): Promise<void> {
   const bucket = stringField(process.env.RELEASE_BUCKET, 'RELEASE_BUCKET');
   const { secret, salt, initializerless } = l2AccountKeys(kind as L2AccountKind, secretValue(secretId));
   const node = deploymentAztecNode(stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL'));
-  const wallet = await EmbeddedWallet.create(node, { ephemeral: true, pxe: { proverEnabled: true } });
+  const wallet = await OperatorWallet.create(node, { ephemeral: true, pxe: { proverEnabled: true } });
   try {
     // The same derivations the registrar, the resolver watcher and the bridge deployments use for their accounts.
     const account: AccountManager =

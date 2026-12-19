@@ -97,7 +97,7 @@ export class NativeChonkProver extends BBLazyPrivateKernelProver {
   }
 
   /**
-   * The list the PXE pushes a proof's steps to (patches/@aztec-labs__pxe@6.0.0.patch). Each step
+   * The list the PXE pushes a proof's steps to (patches/@aztec-labs__pxe@6.2.0.patch). Each step
    * goes to the app as it is pushed, so the app proves while the PXE makes the next one. The PXE
    * then passes the same list to `createChonkProof`.
    */
