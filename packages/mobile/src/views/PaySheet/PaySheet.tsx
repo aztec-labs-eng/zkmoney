@@ -6,6 +6,7 @@ import {
 import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AccessibilityInfo, Share, View } from "react-native"
+import splitCopy from "@obsidion/wallet-features/splits/SplitLandingScreen/SplitLandingScreen.copy"
 import {
   Button,
   Callout,
@@ -96,6 +97,8 @@ export interface PaidRequest {
   note?: string
   /** A request link's: the account it was made for, which the send checks the @tag still names. */
   requesterPin?: string
+  /** A split's share, which the sheet reads as the person's share of the bill, as the web's does. */
+  splitShare?: true
 }
 
 interface Props {
@@ -419,7 +422,11 @@ export function PaySheet({
     to.kind === "tag"
       ? {
           title: fill(copy.tag.title, { tag: to.tag }),
-          subtitle: fill(copy.tag.subtitle, { tag: to.tag }),
+          subtitle: !to.request?.splitShare
+            ? fill(copy.tag.subtitle, { tag: to.tag })
+            : to.request.note
+            ? fill(splitCopy.yourShareOf, { note: to.request.note })
+            : splitCopy.yourShare,
         }
       : to.kind === "address"
       ? {
