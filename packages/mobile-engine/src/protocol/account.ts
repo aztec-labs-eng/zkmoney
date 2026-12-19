@@ -1,4 +1,5 @@
 /** The wallet and the account it opens: sign-in, sign-out and the balance. */
+import type { MadePhoneKey } from "./phoneKey"
 import type { SignUpPasskey } from "./signUp"
 
 /**
@@ -74,18 +75,67 @@ export interface SignedInAccount {
   address: string
   /** Its name: the one the passkey carries, else the one the person typed at `needsTag`. */
   tag?: string
+  /**
+   * The slot of the phone key the account lists on this phone, which the app remembers with the
+   * account so a later log-in can offer the phone key. Absent when the account lists none here.
+   */
+  phoneKeySlot?: string
+}
+
+/**
+ * A log-in with the phone key of an account the phone remembers. The app reads the key's secret
+ * behind Face ID or a fingerprint and hands it to the page itself, so its JavaScript never sends
+ * this.
+ */
+export interface PhoneKeySignIn {
+  /** The remembered account's @tag, whose keys on Ethereum list the phone key. */
+  tag: string
+  /** The passkey the phone remembers the account by, base64url: it signs the account's payments. */
+  credentialId: string
+  /** The phone key, with the secret its envelope opens with. */
+  phoneKey: MadePhoneKey
+}
+
+/** A passkey an account lists on Ethereum, by the id a sign-in asks the phone for it with. */
+export interface AccountPasskey {
+  /** base64url. */
+  credentialId: string
+  /** A backup passkey the web wallet added. Absent for the passkey the account signed up with. */
+  backup?: true
+  /**
+   * The manager the passkey is saved in, by the name it goes by, such as 1Password or a YubiKey
+   * model. Absent where no record of the passkey's creation names one.
+   */
+  manager?: string
+  /** The account's record says the passkey was made on a security key. */
+  securityKey?: true
+}
+
+/** The account a sign-in opened, and its passkeys, so the phone can offer each at the next log-in. */
+export interface EnteredAccount extends SignedInAccount {
+  /**
+   * Every passkey the account lists on Ethereum, by id, without a phone key, which never logs in.
+   * A sign-up's names the one passkey it made. Absent when the page couldn't read them in time or
+   * found none, and then the phone keeps the ones it knew.
+   */
+  passkeys?: readonly AccountPasskey[]
 }
 
 export interface AccountRequests {
   /** The newest block the node reports. */
   blockNumber: { params: null; result: number }
   /** Finds the account the passkey opens and registers it in the PXE. It sends nothing. */
-  signIn: { params: PasskeyAssertion; result: SignedInAccount }
+  signIn: { params: PasskeyAssertion; result: EnteredAccount }
   /**
    * Opens the account the app kept, without its passkey. The app hands the key to the page itself,
    * so its JavaScript never sends this. A key that opens no account here is deleted.
    */
-  reopen: { params: KeptAccount; result: SignedInAccount }
+  reopen: { params: KeptAccount; result: EnteredAccount }
+  /**
+   * Opens a remembered account with its phone key, which opens the master key's envelope as a
+   * backup passkey's PRF does. The account then signs with its passkey, as after a sign-in with it.
+   */
+  phoneKeySignIn: { params: PhoneKeySignIn; result: EnteredAccount }
   /** Deletes the PXE's data and reloads the page. A failed delete still reloads it. */
   signOut: { params: null; result: null }
   /**

@@ -16,6 +16,7 @@ final class SecurityKeyPasskeysTests: XCTestCase {
     SecurityKeyPasskeys.remember(onKey, in: defaults)
     XCTAssertTrue(SecurityKeyPasskeys.holds(onKey, in: defaults))
     XCTAssertFalse(SecurityKeyPasskeys.holds(other, in: defaults))
+    XCTAssertEqual(SecurityKeyPasskeys.all(in: defaults), [onKey])
     XCTAssertEqual(defaults.array(forKey: "money.zk.wallet.security-key-passkeys")?.count, 1)
   }
 }
