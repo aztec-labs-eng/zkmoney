@@ -46,6 +46,7 @@ export interface EndpointProvenance {
 }
 
 export type WebWalletConfig = {
+  card?: ConfigVersion["card"]
   network: Network
   nodeUrl: string
   /**
@@ -428,6 +429,7 @@ function mergeProfileConfig(
   }
   return {
     ...base,
+    card: boot.version.card,
     nodeUrl: node.url,
     nodeApiKey:
       (node.provenance.source === "settings" ? stored.nodeApiKey : undefined) ??

@@ -1,0 +1,40 @@
+{
+  "repository": "https://github.com/aztec-labs-eng/oxide",
+  "commit": "63b9267e8a2db69407cbbb310cceeafa4daf8495",
+  "sourceDirectory": "noir-projects",
+  "packages": [
+    "oxide_lib",
+    "oxide_token_lib",
+    "oxide_token_contract"
+  ],
+  "files": {
+    "oxide_lib/Nargo.toml": "35fa190a9eec30edbaf758021c10eeb1eec0d6898a38211deab76dfa6ebccefe",
+    "oxide_lib/src/account_address.nr": "6d53650878619cdc70dd549c8b89d068ce8e40ac3fc1702b030119691bfa7d6d",
+    "oxide_lib/src/constants.nr": "d8984b011c2f2f3b01b160193dfed05a02f70beefc89a2a0f8168a32a29d7174",
+    "oxide_lib/src/lib.nr": "c09a9b9fa0d6041a68b04f874224cc885e185084288188ea9230b2c2c13b9eab",
+    "oxide_lib/src/recipient_commitment.nr": "2330bc052f4afc6d8cc9aa14b719af310a2c2306ea7fee6dc99583e76f870f73",
+    "oxide_lib/src/webauthn.nr": "13edc5dfec63095365f1555d39f347167182f3359f528c189020dd5e354866ae",
+    "oxide_token_lib/Nargo.toml": "d94d909d95f958405a82972da1d12408b11a3c71f5d15402887606f44d21ef9b",
+    "oxide_token_lib/src/content_hash.nr": "752092c6dd580cee5cf6c981c97f869b4fa89cfa9fea50843bab8a3627778bd8",
+    "oxide_token_lib/src/deposit_message_hashing.nr": "f63f78e00d18a25a20f4e55b6397e375373750caab8f9f99a96a02a02d600ae9",
+    "oxide_token_lib/src/lib.nr": "7e0b62cfd9389290c1974087ccbd2097f5efd0611996f15cc9a82d5cc88feb08",
+    "oxide_token_lib/src/note.nr": "dee442fff1aa25ade6f72f698855e94beeab3192158ff207a4cc908659a34ab9",
+    "oxide_token_contract/Nargo.toml": "009784f27d5a5fe3ad58c1678a72b2528fd876bfd2411884207206cc92d45597",
+    "oxide_token_contract/src/asserted_note.nr": "8b52af64f8ba3f75f431b67056888ba385acb45ed420583db2c85912704cd2a8",
+    "oxide_token_contract/src/balance.nr": "1532a16ee982042570daba69cb7a5ebccea285b07bb57aa74ea3f0c4de55ca40",
+    "oxide_token_contract/src/consume_deposit_message.nr": "4a20e8d9e11faaf4ead178ad5e29b52af4964d1c9f6b218db4f6b0ff0e5b95ee",
+    "oxide_token_contract/src/da.nr": "a028cf09f3bc4b5b33105eb5515eb5a90b5d7321637a1c1afaee8f06076fa969",
+    "oxide_token_contract/src/delivery.nr": "6b17f038a4feceecbda94e5c6a5b27b32e6f12baeaa84b3691b63b63f972c945",
+    "oxide_token_contract/src/deposits.nr": "45ab0b5ea9d94cff381b4419c086fddd25b58c7103ebfc6887fbfdc08f253f94",
+    "oxide_token_contract/src/effects.nr": "32f3eb329d0376edc4c7db8fa0bafa9ff4288f50dc82e802d30359b03115865c",
+    "oxide_token_contract/src/immutables.nr": "c2f9e242c74528f52c8ca9c96598a4d830a5551ebb3837b4b22e958529ec18f7",
+    "oxide_token_contract/src/k1_verify.nr": "ec38e20c698b97390cb8132ff0b034ddfaa7b6e7cecbb31ea7afc7d941a6afc9",
+    "oxide_token_contract/src/main.nr": "1acfe91f3a8921ae926cfe676f17c167377fd1a56f5daa83314447367e5b5c56",
+    "oxide_token_contract/src/randomness.nr": "68052c1a9c446b07d233a1a027f915a67003cff96e8737c4904f071544b70b43",
+    "oxide_token_contract/src/recovery.nr": "aa9e5684e15d7551d83cb17934de9ff01e05510c40f567defb447bae28f0dc33",
+    "oxide_token_contract/src/strict_mode.nr": "92e9da62c146960fe9bc39fb885840b4daf2957fab0164d91799803cbbeb4ace",
+    "oxide_token_contract/src/test.nr": "7b77df3b7a3ad9f9eb8e9a1119b02cb8266b3cceca8bffc88b071d1744e5e43c",
+    "oxide_token_contract/src/utils.nr": "252d987603435f7677bf411d2f23b4709b805bd6d2cb5d1b34066a95247ce10a",
+    "oxide_token_contract/src/validation.nr": "f5d199f488d9d3a7d209d78dc590fd980fb8ced7aa304e2de48ad324acec71c7"
+  }
+}

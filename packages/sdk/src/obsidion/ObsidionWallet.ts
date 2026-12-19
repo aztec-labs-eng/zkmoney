@@ -174,24 +174,29 @@ export interface ObsidionWalletOptions {
 
 /** `sendTx`'s options beside upstream's. */
 export type SendTxOptions<W extends InteractionWaitOptions> = SendOptions<W> & {
-    operationId?: string
-    /** Flow that originated the tx; threaded to op-id minting, scope and pending record. Defaults to `"send"`. */
-    kind?: OriginalFlowKind
-    /**
-     * Staged execution (`stagedExecution.ts`): the given payload is only simulated; the
-     * finalizer's payload is what gets proven and persisted. Gas limits become
-     * `estimate(pre-sim) + gasDelta`, checked against the proven tx before submit. Producer:
-     * `buildTeeOperation`.
-     */
-    finalize?: PayloadFinalizer
-    /**
-     * Lazy-start gate. Sync, pre-simulation, finalize, estimation and zero-witness authwit
-     * capture run before it (node + TEE, no passkey, no scope, no submit); everything after
-     * blocks on it. Reject with an AbortError to abort before signing.
-     */
-    confirmGate?: Promise<unknown>
-    onTxHash?: TxHashCallback
-  }
+  operationId?: string
+  /** Flow that originated the tx; threaded to op-id minting, scope and pending record. Defaults to `"send"`. */
+  kind?: OriginalFlowKind
+  /**
+   * Staged execution (`stagedExecution.ts`): the given payload is only simulated; the
+   * finalizer's payload is what gets proven and persisted. Gas limits become
+   * `estimate(pre-sim) + gasDelta`, checked against the proven tx before submit. Producer:
+   * `buildTeeOperation`.
+   */
+  finalize?: PayloadFinalizer
+  /**
+   * Build the payload inside the send's fresh anchor lease, before simulation.
+   * The callback must not advance, read notes, or open another anchor lease.
+   */
+  preparePayload?: (anchor: { blockNumber: number; timestamp: bigint }) => Promise<ExecutionPayload>
+  /**
+   * Lazy-start gate. Sync, pre-simulation, finalize, estimation and zero-witness authwit
+   * capture run before it (node + TEE, no passkey, no scope, no submit); everything after
+   * blocks on it. Reject with an AbortError to abort before signing.
+   */
+  confirmGate?: Promise<unknown>
+  onTxHash?: TxHashCallback
+}
 
 /** A wallet's contract service, over the wallet's node and PXE. */
 export type ContractServiceFactory = (node: AztecNode, pxe: PXE) => ContractService
@@ -775,14 +780,23 @@ export class ObsidionWallet extends BaseWallet {
    * another lease, advance or read notes: each of them waits for this lease to end.
    */
   async atAnchor<T>(
-    read: () => Promise<T>,
+    read: (anchor: { blockNumber: number; timestamp: bigint }) => Promise<T>,
     opts: { fresh?: boolean } = {},
   ): Promise<{ value: T; anchorBlock: number }> {
     if (opts.fresh) await this.advance()
     else await this.anchored()
     return this.gate.lease(async () => {
       const header = await this.pxe.getSyncedBlockHeader()
-      return { value: await read(), anchorBlock: Number(header.globalVariables.blockNumber) }
+      // A callback failure must keep its original error without reading unused anchor metadata.
+      const anchor = {
+        get blockNumber() {
+          return Number(header.globalVariables.blockNumber)
+        },
+        get timestamp() {
+          return header.globalVariables.timestamp
+        },
+      }
+      return { value: await read(anchor), anchorBlock: anchor.blockNumber }
     })
   }
 
@@ -920,6 +934,13 @@ export class ObsidionWallet extends BaseWallet {
     const opId: string = opts.operationId ?? _nextOperationId(flowKind)
 
     const { value: sent } = await this.atAnchor(async () => {
+      if (opts.preparePayload) {
+        const header = await this.pxe.getSyncedBlockHeader()
+        executionPayload = await opts.preparePayload({
+          blockNumber: Number(header.globalVariables.blockNumber),
+          timestamp: BigInt(header.globalVariables.timestamp),
+        })
+      }
       const entrySyncMs = timingBench ? benchNow() - t_entrySync : 0
       const t_total_start = Date.now()
       if (timingBench) {

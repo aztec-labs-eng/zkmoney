@@ -8,6 +8,7 @@ export default {
     requests: "Requests",
     // Proposed copy, pending review.
     requestsCount: "{count} waiting on you",
+    card: "Card",
     savings: "Savings",
     invest: "Invest",
     activity: "Activity",

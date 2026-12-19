@@ -11,6 +11,12 @@
       "@zkpassport/*": ["./node_modules/@zkpassport/*"]
     }
   },
-  "include": ["src/index.ts", "src/test.ts", "src/backend.ts", "src/donation.ts"],
+  "include": [
+    "src/index.ts",
+    "src/test.ts",
+    "src/backend.ts",
+    "src/donation.ts",
+    "src/card/index.ts"
+  ],
   "exclude": ["node_modules", "dist", "src/**/*.test.ts"]
 }

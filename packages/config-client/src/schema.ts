@@ -1,3 +1,4 @@
+import { cardProgramSchema } from "./card.js"
 import { z } from "zod"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { assetSymbol, fullGitSha, httpUrl, isoInstant, l1Address, profileId } from "./fields.js"
@@ -141,6 +142,7 @@ const versionSchema = z.strictObject({
   /** Obsidion's own account-service. Oxide's manifest has a same-named field for their resolver-side service; these are different deployments. */
   accountServiceUrl: httpUrl,
   zkmoneyApiUrl: httpUrl.optional(),
+  card: cardProgramSchema.optional(),
   /** The tier's wallet origin, e.g. `https://wallet.staging.zk.money`. Required, but nothing reads it at runtime: the wallet mints links on its own origin. */
   paylinkDomain: httpUrl,
   // Oxide by pointer, never copied. `expectedGitSha` is optional here but required on mainnet by
@@ -444,6 +446,7 @@ export const configProfileSchema = baseSchema.check((ctx) => {
       urls.push([`versions.${id}.nodeUrl`, version.nodeUrl])
       urls.push([`versions.${id}.l1RpcUrl`, version.l1RpcUrl])
       urls.push([`versions.${id}.accountServiceUrl`, version.accountServiceUrl])
+      if (version.card) urls.push([`versions.${id}.card.gatewayUrl`, version.card.gatewayUrl])
       if (version.zkmoneyApiUrl) urls.push([`versions.${id}.zkmoneyApiUrl`, version.zkmoneyApiUrl])
       urls.push([`versions.${id}.paylinkDomain`, version.paylinkDomain])
       urls.push([`versions.${id}.oxide.manifestUrl`, version.oxide.manifestUrl])

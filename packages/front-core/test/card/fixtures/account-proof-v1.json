@@ -1,0 +1,38 @@
+{
+  "testOnly": true,
+  "challenge": {
+    "version": 1,
+    "purpose": "bind",
+    "audience": "wallet-card-test",
+    "program": "00000000-0000-4000-8000-000000000001",
+    "chain": "31337",
+    "account": "AwMDAwMDAwMDAwMDAwMDAwMDAwM=",
+    "key": "gTl3Dqh9F19Wo1Rmw0x+zMuNipG07jeiXfYPW4/Js5Q=",
+    "generation": "0",
+    "payloadDigest": "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=",
+    "nonce": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=",
+    "expires": "2000000000"
+  },
+  "canonical": "[1,\"bind\",\"wallet-card-test\",\"00000000-0000-4000-8000-000000000001\",\"31337\",\"AwMDAwMDAwMDAwMDAwMDAwMDAwM=\",\"gTl3Dqh9F19Wo1Rmw0x+zMuNipG07jeiXfYPW4/Js5Q=\",\"0\",\"47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=\",\"BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=\",\"2000000000\"]",
+  "challengeHash": "0x198adb38f3dc8e794efc866ff85cf696d305d2810fa5d6f49f685c1b0b26a4b2",
+  "rpId": "wallet.example",
+  "origin": "https://wallet.example",
+  "proof": {
+    "version": 1,
+    "scheme": "webauthn-p256",
+    "key": {
+      "qx": "0x07810ea974cea5773e63b897f37e3be9a09e7a5fe9b971a44d1065ac2a3a9311",
+      "qy": "0x637e47a4f99464a0fdce44a88ec7d703a9183c1d06552d9e2d6b76069481c577"
+    },
+    "auth": {
+      "r": "0x29539de1c1682a056f39560db3c117187411917f40b6525f5aab84e98ab1655e",
+      "s": "0x159cced0a90d349f5d1bb5e1b9837a142c056037a1f8611434a1925e880c6a67",
+      "authenticatorData": "0xf34f7fb99d0c0e35e4dcd9e337700bbc66bbc64ead5e3f674968feac210344550500000001",
+      "clientDataJSON": "{\"type\":\"webauthn.get\",\"challenge\":\"GYrbOPPcjnlO_IZv-Fz2ltMF0oEPpdb0n2hcGwsmpLI\",\"origin\":\"https://wallet.example\",\"crossOrigin\":false}",
+      "challengeIndex": "23",
+      "typeIndex": "1"
+    }
+  },
+  "authSeedTestOnly": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
+  "authSignature": "RIcHyX/Ydn+HNDoFrMMUrwEO+no88T5hBr9dxJxxt6Gl8vI2nn9o/14ObbRwBYyBtJybnqRcJUIfBRDFX/0NAg=="
+}

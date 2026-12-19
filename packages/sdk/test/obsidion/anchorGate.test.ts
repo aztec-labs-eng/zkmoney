@@ -17,7 +17,10 @@ function makeWallet(opts: { synced?: boolean } = {}) {
     }),
     getSyncedBlockHeader: vi.fn(async () => {
       if (block === undefined) throw new Error("not-yet-synchronized PXE")
-      return { hash: async () => new Fr(block!), globalVariables: { blockNumber: block } }
+      return {
+        hash: async () => new Fr(block!),
+        globalVariables: { blockNumber: block, timestamp: BigInt(block! * 10) },
+      }
     }),
     executeUtility: vi.fn(async () => ({})),
     debug: {
@@ -46,6 +49,33 @@ function deferred() {
 }
 
 describe("ObsidionWallet anchor", () => {
+  it("passes block and time from the same synced header into a fresh read", async () => {
+    const { wallet, pxe } = makeWallet()
+    const observed = await wallet.atAnchor(async (anchor) => anchor, { fresh: true })
+    expect(observed).toEqual({ value: { blockNumber: 101, timestamp: 1010n }, anchorBlock: 101 })
+    expect(pxe.sync).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps a rejected read's error without evaluating unused anchor metadata", async () => {
+    const { wallet, pxe } = makeWallet()
+    const metadata = vi.fn(() => {
+      throw new Error("unused header metadata")
+    })
+    pxe.getSyncedBlockHeader.mockResolvedValueOnce({
+      get globalVariables() {
+        return metadata()
+      },
+    } as never)
+    const reason = new Error("simulation refused")
+    const read = vi.fn(async () => {
+      throw reason
+    })
+    await expect(wallet.atAnchor(read, { fresh: true })).rejects.toBe(reason)
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(metadata).not.toHaveBeenCalled()
+    expect(pxe.getSyncedBlockHeader).toHaveBeenCalledTimes(1)
+  })
+
   it("a reloaded PXE's first read waits for the session's first advance, and later reads never sync", async () => {
     const reloaded = makeWallet()
     expect(await reloaded.wallet.atAnchor(async () => 7n)).toEqual({ value: 7n, anchorBlock: 101 })
