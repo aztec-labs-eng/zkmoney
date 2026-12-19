@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # Early factory gate: the deploy binds oxide's manifest `accountFactory` immutably into ClaimFPC,
 # so refuse BEFORE anything mutates (terraform, contracts) when the pinned deployment carries
-# none. Uses the same @obsidion/core/oxide parser as the tuple loader. Mainnet publishes a zero
-# placeholder until oxide ships their ERC-4337 stack there — this gate is what makes that a clean
-# early refusal.
+# none. Uses the same @obsidion/core/oxide parser as the tuple loader.
 #
 # Read-only: one manifest fetch, no credentials. Shared by `deployctl deploy`'s gates and
 # run_contract_deployer.sh.
@@ -24,7 +22,7 @@ portal="${OXIDE_PORTAL:?OXIDE_PORTAL unset}"
 # The format check runs INSIDE jq on the raw JSON value: command substitution strips trailing
 # newlines, so a bash-side match would pass a value the loader rejects. The raw value is
 # manifest-controlled, so failures print a truncated escaped form, never the raw bytes.
-# Oxide owns the factory on every network; mainnet publishes a zero placeholder until they ship it.
+# Oxide owns the factory on every network; an absent, zero or malformed value is refused.
 require_factory() { # <json value> <scope for the message>
   local factory got
   factory="$(printf '%s' "$1" | jq -r '

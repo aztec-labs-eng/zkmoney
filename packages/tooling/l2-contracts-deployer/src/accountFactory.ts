@@ -13,9 +13,9 @@ import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 import type { Address, Hex } from "viem"
 
 /**
- * The manifest's accountFactory, or a failure naming the ownership gate. Mainnet's manifest
- * carries a zero placeholder until oxide ships their ERC-4337 stack there. The deploy pipeline's
- * pre-terraform gate (packages/tooling/deployctl/bash/contracts/check_manifest_factory.sh) mirrors this check in shell.
+ * The manifest's accountFactory, or a failure naming the ownership gate. An absent, zero or
+ * malformed value is refused on every network. The deploy pipeline's pre-terraform gate
+ * (packages/tooling/deployctl/bash/contracts/check_manifest_factory.sh) mirrors this check in bash.
  */
 export function requireManifestFactory(value: unknown): string {
   try {

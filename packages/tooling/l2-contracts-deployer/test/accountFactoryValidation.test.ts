@@ -34,7 +34,7 @@ describe("requireManifestFactory", () => {
     expect(() => requireManifestFactory(undefined)).toThrow(/oxide owns the factory/)
   })
 
-  it("rejects the zero placeholder mainnet ships today", () => {
+  it("rejects a zero factory", () => {
     expect(() => requireManifestFactory("0x" + "0".repeat(40))).toThrow(/stays blocked/)
   })
 
