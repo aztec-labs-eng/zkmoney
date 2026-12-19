@@ -151,11 +151,10 @@ export type * from "./protocol/withdraw"
  * `quoteWithdrawal`, `quoteWithdrawalArrival` and `withdraw`.
  * Version 53 adds the account's `passkeys` to a sign-in's and a reopen's reply, so the phone
  * remembers each passkey of the account, not only the one that logged in.
- * Version 55 adds `phoneKeySignIn`, which opens a remembered account with its phone key, and a
- * sign-in's `phoneKeySlot`, which the app remembers with the account. Version 54 was held by an
- * open PR when it landed.
+ * Version 54 adds `phoneKeySignIn`, which opens a remembered account with its phone key, and a
+ * sign-in's `phoneKeySlot`, which the app remembers with the account.
  */
-export type ProtocolVersion = 55
+export type ProtocolVersion = 54
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
