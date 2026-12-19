@@ -185,6 +185,11 @@ export type SendTxOptions<W extends InteractionWaitOptions> = SendOptions<W> & {
      */
     finalize?: PayloadFinalizer
     /**
+     * Build the payload inside the send's fresh anchor lease, before simulation.
+     * The callback must not advance, read notes, or open another anchor lease.
+     */
+    preparePayload?: (anchor: { blockNumber: number; timestamp: bigint }) => Promise<ExecutionPayload>
+    /**
      * Lazy-start gate. Sync, pre-simulation, finalize, estimation and zero-witness authwit
      * capture run before it (node + TEE, no passkey, no scope, no submit); everything after
      * blocks on it. Reject with an AbortError to abort before signing.
@@ -920,6 +925,13 @@ export class ObsidionWallet extends BaseWallet {
     const opId: string = opts.operationId ?? _nextOperationId(flowKind)
 
     const { value: sent } = await this.atAnchor(async () => {
+      if (opts.preparePayload) {
+        const header = await this.pxe.getSyncedBlockHeader()
+        executionPayload = await opts.preparePayload({
+          blockNumber: Number(header.globalVariables.blockNumber),
+          timestamp: BigInt(header.globalVariables.timestamp),
+        })
+      }
       const entrySyncMs = timingBench ? benchNow() - t_entrySync : 0
       const t_total_start = Date.now()
       if (timingBench) {

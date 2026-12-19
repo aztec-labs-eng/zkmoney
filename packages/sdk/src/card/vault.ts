@@ -1,3 +1,8 @@
+import {
+  cardFastWithdrawalArgs,
+  type CardFastWithdrawal,
+  type CardNativeKey,
+} from "./fastWithdrawal.js"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -29,6 +34,10 @@ export async function openCardVault(
     /** The contract enforces credential admission. A gateway credential check cannot replace it. */
     deposit: (amount: bigint, authwitNonce: Fr, validThrough: bigint) =>
       call("deposit", positive(amount), authwitNonce, validThrough),
+    fastWithdrawal: (intent: CardFastWithdrawal, key: CardNativeKey, signature: Uint8Array) => {
+      if (!intent.vault.equals(address)) throw new Error("card_withdrawal_wrong_vault")
+      return call("withdraw_fast", ...cardFastWithdrawalArgs(intent, key, signature))
+    },
     requestWithdrawal: (ceiling: bigint) => call("request_withdraw", positive(ceiling)),
     collectWithdrawal: (id: Fr, amount: bigint) => call("collect_withdraw", id, positive(amount)),
     cancelWithdrawal: (id: Fr) => call("cancel_withdraw", id),

@@ -26,6 +26,47 @@ export const cardProgramSchema = z.strictObject({
     token: digest,
     registry: digest,
   }),
+  /** Candidate native profile only. Registry observations remain the authority for each execution. */
+  fastWithdrawal: z
+    .strictObject({
+      profile: z.literal("native_secp256k1_v1_candidate"),
+      protocolVersion: digest,
+      programConfigHash: digest,
+      registry: z.strictObject({ address: digest, classId: digest }),
+      domain: z.strictObject({
+        chainId: digest,
+        rollupId: digest,
+        programIdHash: digest,
+        settlementBuffer: digest,
+      }),
+      keys: z
+        .array(
+          z.strictObject({
+            revision: z.string().refine((text) => {
+              if (text.length > 344) return false
+              try {
+                const bytes = Uint8Array.from(atob(text), (character) => character.charCodeAt(0))
+                return (
+                  bytes.length >= 1 &&
+                  bytes.length <= 256 &&
+                  btoa(String.fromCharCode(...bytes)) === text
+                )
+              } catch {
+                return false
+              }
+            }, "Card key revision requires canonical Base64"),
+            keyId: z.number().int().min(1).max(0xffffffff),
+            publicKeyX: digest,
+            publicKeyY: digest,
+          }),
+        )
+        .min(1)
+        .refine(
+          (keys) => new Set(keys.map((key) => key.revision)).size === keys.length,
+          "Card key revisions must be unique",
+        ),
+    })
+    .optional(),
   provider: z.strictObject({
     profile: z.string().min(1),
     capabilityEvidence: digest,

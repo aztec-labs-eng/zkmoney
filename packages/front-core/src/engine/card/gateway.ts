@@ -48,10 +48,13 @@ export type CardAuthority =
     }
 
 const decimal = z.string().regex(/^(0|[1-9][0-9]*)$/)
-const base64 = (bytes: number) =>
+const base64 = (bytes: number, minimum = bytes) =>
   z.string().refine((text) => {
+    if (text.length > 4 * Math.ceil(bytes / 3)) return false
     const decoded = Buffer.from(text, "base64")
-    return decoded.length === bytes && decoded.toString("base64") === text
+    return (
+      decoded.length >= minimum && decoded.length <= bytes && decoded.toString("base64") === text
+    )
   })
 const authorityFields = {
   holderId: z.string().min(1),
@@ -74,6 +77,30 @@ export const cardOperationSchema = z.object({
   status: z.string().min(1),
 })
 export const cardOperationStatusSchema = z.object({ status: z.string().min(1) })
+/** Candidate native profile only. A co-signature is an approval, never evidence of token delivery. */
+export const cardWithdrawalOperationSchema = z
+  .object({
+    id: z.uuid(),
+    status: z.enum([
+      "reserved",
+      "signing",
+      "signed",
+      "unknown",
+      "included",
+      "complete",
+      "cancelled",
+    ]),
+    withdrawal: z
+      .object({
+        encodingVersion: z.literal(1),
+        intent: base64(331),
+        cosignature: base64(64),
+        keyRevision: base64(256, 1),
+      })
+      .optional(),
+  })
+  .refine((value) => !value.withdrawal || ["signed", "unknown"].includes(value.status))
+export type CardWithdrawalOperation = z.infer<typeof cardWithdrawalOperationSchema>
 const receiptSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("operation"),

@@ -46,3 +46,32 @@ describe("card program profile", () => {
     expect(cardProgramSchema.safeParse({ ...program, gatewayUrl }).success).toBe(false)
   })
 })
+
+const native = {
+  profile: "native_secp256k1_v1_candidate",
+  protocolVersion: digest,
+  programConfigHash: digest,
+  registry: { address: digest, classId: digest },
+  domain: { chainId: digest, rollupId: digest, programIdHash: digest, settlementBuffer: digest },
+  keys: [
+    { revision: btoa("opaque/key-revision"), keyId: 7, publicKeyX: digest, publicKeyY: digest },
+  ],
+}
+it("keeps candidate signing metadata explicit and the key revision opaque", () => {
+  const parsed = cardProgramSchema.parse({ ...program, fastWithdrawal: native })
+  expect(parsed.fastWithdrawal?.keys[0]?.revision).toBe(native.keys[0]!.revision)
+  expect(parsed.fastWithdrawal?.keys[0]?.keyId).toBe(7)
+  expect(cardProgramSchema.parse(program).fastWithdrawal).toBeUndefined()
+})
+it.each([
+  { ...native, profile: "production" },
+  { ...native, registry: undefined },
+  { ...native, programConfigHash: undefined },
+  { ...native, keys: [] },
+  { ...native, keys: [{ ...native.keys[0], keyId: 0 }] },
+  { ...native, keys: [{ ...native.keys[0], keyId: 0x100000000 }] },
+  { ...native, keys: [{ ...native.keys[0], revision: "7" }] },
+  { ...native, keys: [native.keys[0], native.keys[0]] },
+])("rejects incomplete or ambiguous native deployment metadata", (fastWithdrawal) => {
+  expect(cardProgramSchema.safeParse({ ...program, fastWithdrawal }).success).toBe(false)
+})

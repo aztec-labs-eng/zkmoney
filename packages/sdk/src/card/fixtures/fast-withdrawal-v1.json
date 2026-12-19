@@ -1,0 +1,677 @@
+{
+  "source": "zkmoney-card protocol/test/vectors.json and processed CardVault withdraw_fast ABI",
+  "artifactSha256": "760b730794576a51247021654b026e774c73ea3d8f036d6b6a1622f652bb3f8b",
+  "bytes": "7a6b2e6d6f6e65792f636172642f666173742d7769746864726177616c2f763100000100000000000000000000000000000000000000000000000000000000000000010202020202020202020202020202020202020202020202020202020202020202eb72b719d4e4b70287274389da46355b1fe349d91ad2a36f3a7bf86306fa9e190000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000010000000000000009",
+  "digest": "505bb67ee4195863cfdd7e4bba5a1aa33e5259ff8c6c34340feb898c56503de5",
+  "parameters": [
+    {
+      "name": "w",
+      "type": {
+        "fields": [
+          {
+            "name": "domain",
+            "type": {
+              "fields": [
+                {
+                  "name": "version",
+                  "type": {
+                    "kind": "integer",
+                    "sign": "unsigned",
+                    "width": 16
+                  }
+                },
+                {
+                  "name": "chain_id",
+                  "type": {
+                    "kind": "field"
+                  }
+                },
+                {
+                  "name": "rollup_id",
+                  "type": {
+                    "kind": "array",
+                    "length": 32,
+                    "type": {
+                      "kind": "integer",
+                      "sign": "unsigned",
+                      "width": 8
+                    }
+                  }
+                },
+                {
+                  "name": "program_id_hash",
+                  "type": {
+                    "kind": "array",
+                    "length": 32,
+                    "type": {
+                      "kind": "integer",
+                      "sign": "unsigned",
+                      "width": 8
+                    }
+                  }
+                },
+                {
+                  "name": "token",
+                  "type": {
+                    "fields": [
+                      {
+                        "name": "inner",
+                        "type": {
+                          "kind": "field"
+                        }
+                      }
+                    ],
+                    "kind": "struct",
+                    "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+                  }
+                },
+                {
+                  "name": "settlement_buffer",
+                  "type": {
+                    "fields": [
+                      {
+                        "name": "inner",
+                        "type": {
+                          "kind": "field"
+                        }
+                      }
+                    ],
+                    "kind": "struct",
+                    "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+                  }
+                }
+              ],
+              "kind": "struct",
+              "path": "card_protocol::codec::Domain"
+            }
+          },
+          {
+            "name": "vault",
+            "type": {
+              "fields": [
+                {
+                  "name": "inner",
+                  "type": {
+                    "kind": "field"
+                  }
+                }
+              ],
+              "kind": "struct",
+              "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+            }
+          },
+          {
+            "name": "cardholder",
+            "type": {
+              "fields": [
+                {
+                  "name": "inner",
+                  "type": {
+                    "kind": "field"
+                  }
+                }
+              ],
+              "kind": "struct",
+              "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+            }
+          },
+          {
+            "name": "controller_epoch",
+            "type": {
+              "kind": "integer",
+              "sign": "unsigned",
+              "width": 64
+            }
+          },
+          {
+            "name": "action_nonce",
+            "type": {
+              "kind": "integer",
+              "sign": "unsigned",
+              "width": 64
+            }
+          },
+          {
+            "name": "amount",
+            "type": {
+              "kind": "integer",
+              "sign": "unsigned",
+              "width": 128
+            }
+          },
+          {
+            "name": "recipient",
+            "type": {
+              "fields": [
+                {
+                  "name": "inner",
+                  "type": {
+                    "kind": "field"
+                  }
+                }
+              ],
+              "kind": "struct",
+              "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+            }
+          },
+          {
+            "name": "expires_at",
+            "type": {
+              "kind": "integer",
+              "sign": "unsigned",
+              "width": 64
+            }
+          }
+        ],
+        "kind": "struct",
+        "path": "card_protocol::codec::FastWithdrawal"
+      },
+      "visibility": "private"
+    },
+    {
+      "name": "signature",
+      "type": {
+        "fields": [
+          {
+            "name": "key_id",
+            "type": {
+              "kind": "integer",
+              "sign": "unsigned",
+              "width": 32
+            }
+          },
+          {
+            "name": "public_key_x",
+            "type": {
+              "kind": "array",
+              "length": 32,
+              "type": {
+                "kind": "integer",
+                "sign": "unsigned",
+                "width": 8
+              }
+            }
+          },
+          {
+            "name": "public_key_y",
+            "type": {
+              "kind": "array",
+              "length": 32,
+              "type": {
+                "kind": "integer",
+                "sign": "unsigned",
+                "width": 8
+              }
+            }
+          },
+          {
+            "name": "signature",
+            "type": {
+              "kind": "array",
+              "length": 64,
+              "type": {
+                "kind": "integer",
+                "sign": "unsigned",
+                "width": 8
+              }
+            }
+          }
+        ],
+        "kind": "struct",
+        "path": "card_protocol::codec::SignatureWitness"
+      },
+      "visibility": "private"
+    }
+  ],
+  "native": {
+    "keyId": 7,
+    "seedTestOnly": "0404040404040404040404040404040404040404040404040404040404040404",
+    "publicKeyX": "462779ad4aad39514614751a71085f2f10e1c7a593e4e030efb5b8721ce55b0b",
+    "publicKeyY": "199c07969f5442000bea455d72ae826a86bfac9089cb18152ed756ebb2a596f5",
+    "signature": "7ed35cb1cc0a1094f8d9a48400e22e0144479b08f3e4a4f9692e6ab081e90f911a08f3de671d964983db5535e28110e50542c2cc55eb06efe3ff02f5aba79c9d"
+  },
+  "storeImmutablesParameters": [
+    {
+      "name": "config",
+      "type": {
+        "fields": [
+          {
+            "name": "program",
+            "type": {
+              "fields": [
+                {
+                  "name": "config_version",
+                  "type": {
+                    "kind": "integer",
+                    "sign": "unsigned",
+                    "width": 16
+                  }
+                },
+                {
+                  "name": "posting_version",
+                  "type": {
+                    "kind": "integer",
+                    "sign": "unsigned",
+                    "width": 16
+                  }
+                },
+                {
+                  "name": "chain_id",
+                  "type": {
+                    "kind": "field"
+                  }
+                },
+                {
+                  "name": "protocol_version",
+                  "type": {
+                    "kind": "field"
+                  }
+                },
+                {
+                  "name": "rollup_id",
+                  "type": {
+                    "kind": "array",
+                    "length": 2,
+                    "type": {
+                      "kind": "integer",
+                      "sign": "unsigned",
+                      "width": 128
+                    }
+                  }
+                },
+                {
+                  "name": "program_id_hash",
+                  "type": {
+                    "kind": "array",
+                    "length": 2,
+                    "type": {
+                      "kind": "integer",
+                      "sign": "unsigned",
+                      "width": 128
+                    }
+                  }
+                },
+                {
+                  "name": "token",
+                  "type": {
+                    "fields": [
+                      {
+                        "name": "inner",
+                        "type": {
+                          "kind": "field"
+                        }
+                      }
+                    ],
+                    "kind": "struct",
+                    "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+                  }
+                },
+                {
+                  "name": "token_decimals",
+                  "type": {
+                    "kind": "integer",
+                    "sign": "unsigned",
+                    "width": 8
+                  }
+                },
+                {
+                  "name": "currency",
+                  "type": {
+                    "kind": "integer",
+                    "sign": "unsigned",
+                    "width": 32
+                  }
+                },
+                {
+                  "name": "currency_decimals",
+                  "type": {
+                    "kind": "integer",
+                    "sign": "unsigned",
+                    "width": 8
+                  }
+                },
+                {
+                  "name": "record_registry",
+                  "type": {
+                    "fields": [
+                      {
+                        "name": "inner",
+                        "type": {
+                          "kind": "field"
+                        }
+                      }
+                    ],
+                    "kind": "struct",
+                    "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+                  }
+                },
+                {
+                  "name": "cosigner_registry",
+                  "type": {
+                    "fields": [
+                      {
+                        "name": "inner",
+                        "type": {
+                          "kind": "field"
+                        }
+                      }
+                    ],
+                    "kind": "struct",
+                    "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+                  }
+                },
+                {
+                  "name": "posting_profile",
+                  "type": {
+                    "kind": "integer",
+                    "sign": "unsigned",
+                    "width": 32
+                  }
+                },
+                {
+                  "name": "cosigner_profile",
+                  "type": {
+                    "kind": "integer",
+                    "sign": "unsigned",
+                    "width": 32
+                  }
+                },
+                {
+                  "name": "credential_verifier",
+                  "type": {
+                    "fields": [
+                      {
+                        "name": "inner",
+                        "type": {
+                          "kind": "field"
+                        }
+                      }
+                    ],
+                    "kind": "struct",
+                    "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+                  }
+                },
+                {
+                  "name": "credential_policy",
+                  "type": {
+                    "kind": "integer",
+                    "sign": "unsigned",
+                    "width": 32
+                  }
+                },
+                {
+                  "name": "debit_limit",
+                  "type": {
+                    "kind": "integer",
+                    "sign": "unsigned",
+                    "width": 128
+                  }
+                },
+                {
+                  "name": "debit_window",
+                  "type": {
+                    "kind": "integer",
+                    "sign": "unsigned",
+                    "width": 64
+                  }
+                },
+                {
+                  "name": "independent_withdraw_delay",
+                  "type": {
+                    "kind": "integer",
+                    "sign": "unsigned",
+                    "width": 64
+                  }
+                },
+                {
+                  "name": "request_window",
+                  "type": {
+                    "kind": "integer",
+                    "sign": "unsigned",
+                    "width": 64
+                  }
+                },
+                {
+                  "name": "sponsor_controller",
+                  "type": {
+                    "fields": [
+                      {
+                        "name": "inner",
+                        "type": {
+                          "kind": "field"
+                        }
+                      }
+                    ],
+                    "kind": "struct",
+                    "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+                  }
+                },
+                {
+                  "name": "portal",
+                  "type": {
+                    "fields": [
+                      {
+                        "name": "inner",
+                        "type": {
+                          "kind": "field"
+                        }
+                      }
+                    ],
+                    "kind": "struct",
+                    "path": "aztec::protocol_types::address::eth_address::EthAddress"
+                  }
+                },
+                {
+                  "name": "executor",
+                  "type": {
+                    "fields": [
+                      {
+                        "name": "inner",
+                        "type": {
+                          "kind": "field"
+                        }
+                      }
+                    ],
+                    "kind": "struct",
+                    "path": "aztec::protocol_types::address::eth_address::EthAddress"
+                  }
+                },
+                {
+                  "name": "sponsor_recipient",
+                  "type": {
+                    "fields": [
+                      {
+                        "name": "inner",
+                        "type": {
+                          "kind": "field"
+                        }
+                      }
+                    ],
+                    "kind": "struct",
+                    "path": "aztec::protocol_types::address::eth_address::EthAddress"
+                  }
+                },
+                {
+                  "name": "payout_profile",
+                  "type": {
+                    "kind": "integer",
+                    "sign": "unsigned",
+                    "width": 32
+                  }
+                },
+                {
+                  "name": "executor_fee",
+                  "type": {
+                    "kind": "integer",
+                    "sign": "unsigned",
+                    "width": 128
+                  }
+                },
+                {
+                  "name": "vault_class",
+                  "type": {
+                    "kind": "field"
+                  }
+                },
+                {
+                  "name": "buffer_class",
+                  "type": {
+                    "kind": "field"
+                  }
+                },
+                {
+                  "name": "token_class",
+                  "type": {
+                    "kind": "field"
+                  }
+                },
+                {
+                  "name": "record_registry_class",
+                  "type": {
+                    "kind": "field"
+                  }
+                },
+                {
+                  "name": "cosigner_registry_class",
+                  "type": {
+                    "kind": "field"
+                  }
+                },
+                {
+                  "name": "credential_verifier_class",
+                  "type": {
+                    "kind": "field"
+                  }
+                }
+              ],
+              "kind": "struct",
+              "path": "card_common::config::ProgramConfig"
+            }
+          },
+          {
+            "name": "buffer",
+            "type": {
+              "fields": [
+                {
+                  "name": "inner",
+                  "type": {
+                    "kind": "field"
+                  }
+                }
+              ],
+              "kind": "struct",
+              "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+            }
+          },
+          {
+            "name": "initial_cardholder",
+            "type": {
+              "fields": [
+                {
+                  "name": "inner",
+                  "type": {
+                    "kind": "field"
+                  }
+                }
+              ],
+              "kind": "struct",
+              "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+            }
+          }
+        ],
+        "kind": "struct",
+        "path": "card_common::config::VaultConfig"
+      },
+      "visibility": "private"
+    }
+  ],
+  "artifactSource": "Source HEAD 08aa26cfb4cde8a86a16700c4149a0ec762ef73d plus get_control checkpoint. Snapshot identity only, not a deployment profile.",
+  "registryArtifactSha256": "7c00485f39c33284fb067c2ced47a44a90ac73e412ec5c665ed0ad296da1bcac",
+  "registryReturnTypes": {
+    "get_deployment_config": {
+      "fields": [
+        {
+          "name": "namespace",
+          "type": {
+            "kind": "array",
+            "length": 2,
+            "type": {
+              "kind": "integer",
+              "sign": "unsigned",
+              "width": 128
+            }
+          }
+        },
+        {
+          "name": "domain",
+          "type": {
+            "kind": "array",
+            "length": 8,
+            "type": {
+              "kind": "field"
+            }
+          }
+        },
+        {
+          "name": "config",
+          "type": {
+            "kind": "field"
+          }
+        },
+        {
+          "name": "profile",
+          "type": {
+            "kind": "integer",
+            "sign": "unsigned",
+            "width": 32
+          }
+        },
+        {
+          "name": "protocol_version",
+          "type": {
+            "kind": "field"
+          }
+        },
+        {
+          "name": "admin",
+          "type": {
+            "fields": [
+              {
+                "name": "inner",
+                "type": {
+                  "kind": "field"
+                }
+              }
+            ],
+            "kind": "struct",
+            "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+          }
+        },
+        {
+          "name": "pending",
+          "type": {
+            "fields": [
+              {
+                "name": "inner",
+                "type": {
+                  "kind": "field"
+                }
+              }
+            ],
+            "kind": "struct",
+            "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+          }
+        }
+      ],
+      "kind": "struct",
+      "path": "CoSignerRegistry::RegistryConfig"
+    },
+    "get_key": {
+      "kind": "array",
+      "length": 7,
+      "type": {
+        "kind": "field"
+      }
+    }
+  }
+}

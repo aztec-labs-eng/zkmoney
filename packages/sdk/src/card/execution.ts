@@ -1,0 +1,224 @@
+import { ExecutionPayload } from "@aztec-labs/stdlib/tx"
+import {
+  BatchCall,
+  Contract,
+  NO_WAIT,
+  type SendInteractionOptions,
+} from "@aztec-labs/aztec.js/contracts"
+import { NO_FROM } from "@aztec-labs/aztec.js/account"
+import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import type { ContractService } from "@obsidion/contracts"
+import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
+import { prepareAttestedOperation } from "@oxide/oxide-client/attested_operations.js"
+import type {
+  SpendMetadataResolver,
+  DepositSpendMetadataResolver,
+} from "@oxide/oxide-client/token_operations_collector.js"
+import type { ObsidionWallet, SendTxOptions } from "../obsidion/ObsidionWallet.js"
+import { restoreCardVault, type RestoredCardVaultDescriptor } from "./restoredVault.js"
+import {
+  assertCardWithdrawalAuthority,
+  cardWithdrawalDomainFields,
+  verifyCardFastWithdrawal,
+  type CardFastWithdrawal,
+  type CardNativeKey,
+} from "./fastWithdrawal.js"
+
+const record = (value: unknown): Record<string, unknown> => {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error("card_chain_observation_unavailable")
+  return value as Record<string, unknown>
+}
+const field = (value: unknown) => {
+  if (typeof value !== "bigint" || value < 0n || value >= Fr.MODULUS)
+    throw new Error("card_chain_observation_unavailable")
+  return new Fr(value)
+}
+const uint = (value: unknown, bits: number) => {
+  if (typeof value !== "bigint" || value < 0n || value >= 1n << BigInt(bits))
+    throw new Error("card_chain_observation_unavailable")
+  return value
+}
+const fields = (value: unknown, length: number) => {
+  if (!Array.isArray(value) || value.length !== length)
+    throw new Error("card_chain_observation_unavailable")
+  return value.map((item) => field(item).toBigInt())
+}
+
+export interface CardFastWithdrawalProfile {
+  programConfigHash: Fr
+  protocolVersion: Fr
+  registry: { address: AztecAddress; classId: Fr }
+  domain: CardFastWithdrawal["domain"]
+}
+
+/** Concrete session-wallet execution. Registration discovery must supply the verified descriptor first. */
+export class CardFastWithdrawalExecution {
+  constructor(
+    private wallet: ObsidionWallet,
+    private contracts: ContractService,
+    private descriptor: RestoredCardVaultDescriptor,
+    private signer: RegisteredTeeSigner,
+    private profile: CardFastWithdrawalProfile,
+    private keys: ReadonlyArray<CardNativeKey & { revision: Uint8Array }>,
+    /** Resolvers run inside the send lease. They must not advance or open another lease. */
+    private metadata: {
+      resolveSpendMetadata?: SpendMetadataResolver
+      resolveDepositSpendMetadata?: DepositSpendMetadataResolver
+    } = {},
+  ) {}
+
+  /** A rejection after onTxHash is unknown. Reconcile it through the persisted hash. */
+  async submit(input: {
+    intent: CardFastWithdrawal
+    keyRevision: Uint8Array
+    signature: Uint8Array
+    sendOptions?: Omit<
+      SendInteractionOptions<typeof NO_WAIT> &
+        Pick<SendTxOptions<typeof NO_WAIT>, "finalize" | "confirmGate">,
+      "wait" | "from"
+    >
+    operationId: string
+    /** This callback must persist the hash. A storage failure prevents the broadcast. */
+    onTxHash: NonNullable<SendTxOptions<typeof NO_WAIT>["onTxHash"]>
+  }) {
+    if (!input.operationId || typeof input.onTxHash !== "function")
+      throw new Error("card_withdrawal_identity_required")
+    if (
+      !(input.keyRevision instanceof Uint8Array) ||
+      input.keyRevision.length < 1 ||
+      input.keyRevision.length > 256
+    )
+      throw new Error("card_withdrawal_unknown_key_revision")
+    const matching = this.keys.filter(
+      (key) =>
+        key.revision.length === input.keyRevision.length &&
+        key.revision.every((byte, index) => byte === input.keyRevision[index]),
+    )
+    if (matching.length !== 1) throw new Error("card_withdrawal_unknown_key_revision")
+    const key = matching[0]!
+    const w = input.intent
+    verifyCardFastWithdrawal(w, key, input.signature)
+    const restored = await restoreCardVault(
+      this.wallet,
+      this.contracts,
+      this.wallet.node,
+      this.descriptor,
+    )
+    const p = restored.config.program
+    const chain = await this.wallet.getChainInfo()
+    const pinned = this.profile
+    if (
+      !pinned.programConfigHash.equals(restored.programConfigHash) ||
+      !pinned.protocolVersion.equals(p.protocol_version) ||
+      !pinned.registry.address.equals(p.cosigner_registry) ||
+      !pinned.registry.classId.equals(p.cosigner_registry_class) ||
+      !cardWithdrawalDomainFields(pinned.domain).every(
+        (value, index) => value === cardWithdrawalDomainFields(w.domain)[index],
+      )
+    )
+      throw new Error("card_withdrawal_wrong_profile")
+    const domain = [
+      p.posting_version,
+      p.chain_id.toBigInt(),
+      ...p.rollup_id,
+      ...p.program_id_hash,
+      p.token.toBigInt(),
+      restored.config.buffer.toBigInt(),
+    ]
+    if (
+      !chain.chainId.equals(p.chain_id) ||
+      !chain.version.equals(p.protocol_version) ||
+      !w.vault.equals(this.descriptor.address) ||
+      !domain.every((value, index) => value === cardWithdrawalDomainFields(w.domain)[index])
+    )
+      throw new Error("card_withdrawal_wrong_program")
+    // Oxide token immutables use the wallet's existing source and commitment checks.
+    if (!this.wallet.tokenImmutables) throw new Error("card_token_configuration_unavailable")
+    const tokenArtifact = await this.contracts.getArtifactForClass(p.token_class.toString())
+    await this.wallet.ensureTokenImmutablesStored(this.contracts, p.token, tokenArtifact)
+    const token = Contract.at(p.token, tokenArtifact, this.wallet)
+    const sendOptions = input.sendOptions ?? (await this.wallet.getDefaultSendOptions(w.cardholder))
+    const paymentMethod =
+      sendOptions.fee && "paymentMethod" in sendOptions.fee
+        ? sendOptions.fee.paymentMethod
+        : undefined
+    const options: SendTxOptions<typeof NO_WAIT> = {
+      ...sendOptions,
+      from: w.cardholder,
+      additionalScopes: [...(sendOptions.additionalScopes ?? []), w.vault],
+      operationId: input.operationId,
+      onTxHash: input.onTxHash,
+      wait: NO_WAIT,
+      preparePayload: async (anchor) => {
+        const getter = restored.contract.methods.get_control
+        if (!getter) throw new Error("card_control_read_unavailable")
+        const control = record(
+          (await getter().simulate({ from: NO_FROM, additionalScopes: [this.descriptor.address] }))
+            .result,
+        )
+        if (!(control.cardholder instanceof AztecAddress))
+          throw new Error("card_chain_observation_unavailable")
+        const registryArtifact = await this.contracts.getArtifactForClass(
+          p.cosigner_registry_class.toString(),
+        )
+        const registry = Contract.at(p.cosigner_registry, registryArtifact, this.wallet)
+        if (!registry.methods.get_deployment_config || !registry.methods.get_key)
+          throw new Error("card_registry_read_unavailable")
+        const [deployment, registeredKey] = await Promise.all([
+          registry.methods.get_deployment_config().simulate({ from: w.cardholder }),
+          registry.methods.get_key(BigInt(key.keyId)).simulate({ from: w.cardholder }),
+        ])
+        const observed = record(deployment.result)
+        assertCardWithdrawalAuthority(w, key, {
+          registry: {
+            domain: fields(observed.domain, 8),
+            programConfigHash: field(observed.config),
+            profile: uint(observed.profile, 32),
+            protocolVersion: field(observed.protocol_version),
+            key: fields(registeredKey.result, 7),
+          },
+          expectedProgramConfigHash: restored.programConfigHash,
+          expectedProtocolVersion: chain.version,
+          blockTime: anchor.timestamp,
+          control: {
+            cardholder: control.cardholder,
+            epoch: uint(control.epoch, 64),
+            nonce: uint(control.nonce, 64),
+          },
+        })
+        const prepared = await prepareAttestedOperation(
+          {
+            wallet: this.wallet,
+            chain: this.wallet.node,
+            paymentMethod,
+          },
+          {
+            contract: token,
+            signer: this.signer,
+            intent: {
+              from: w.vault,
+              to: w.recipient,
+              amount: w.amount,
+              withdraw: false,
+              executor: EthAddress.ZERO,
+              userPayloadHash: Fr.ZERO,
+              proverTip: 0n,
+            },
+            ...this.metadata,
+          },
+        )
+        // The Vault makes the token call. An extra direct token call would duplicate the action.
+        const call = restored.vault.fastWithdrawal(w, key, input.signature)
+        return new BatchCall(this.wallet, [call]).request({
+          authWitnesses: sendOptions.authWitnesses,
+          fee: paymentMethod ? { paymentMethod } : undefined,
+          capsules: [...(sendOptions.capsules ?? []), ...prepared.capsules],
+        })
+      },
+    }
+    // The wallet holds one anchor from payload preparation through proof and broadcast.
+    return this.wallet.sendTx(new ExecutionPayload([], [], [], []), options)
+  }
+}

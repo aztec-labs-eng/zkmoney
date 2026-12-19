@@ -28,9 +28,9 @@ async function contractService() {
   const locator = await getHardcodedArtifact(DEFAULT_CONTRACTS.linkLocator)
   const { id } = await getContractClassFromArtifact(artifact)
   const { id: locatorId } = await getContractClassFromArtifact(locator)
-  const isLocator = (name: string) => name === DEFAULT_CONTRACTS.linkLocator
+  const isLocator = (name?: string) => name === DEFAULT_CONTRACTS.linkLocator
   return {
-    getArtifactForClass: async (_: string, name: string) => (isLocator(name) ? locator : artifact),
+    getArtifactForClass: async (_: string, name?: string) => (isLocator(name) ? locator : artifact),
     getKnownClassIds: async (name: string) => [(isLocator(name) ? locatorId : id).toString()],
     classId: id,
   }

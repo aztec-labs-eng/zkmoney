@@ -2,6 +2,7 @@ import { cardStateSchema } from "../../src/engine/card/state"
 import { describe, expect, it } from "vitest"
 import { ed25519 } from "@noble/curves/ed25519"
 import {
+  cardWithdrawalOperationSchema,
   createCardGateway,
   type CardGatewayConfig,
   type CardSession,
@@ -231,3 +232,51 @@ it("preserves separate requested, local, and confirmed caps at the HTTP boundary
   )
   await expect(gateway.read("/card/state", session, cardStateSchema)).resolves.toEqual(state)
 })
+
+const withdrawalId = "00000000-0000-4000-8000-000000000001"
+const approval = {
+  encodingVersion: 1,
+  intent: cardBase64(new Uint8Array(331)),
+  cosignature: cardBase64(new Uint8Array(64)),
+  keyRevision: cardBase64(new TextEncoder().encode("opaque-key-revision")),
+}
+it("reads a native co-signature as signed approval without treating it as completed withdrawal", async () => {
+  const fetcher = (async () =>
+    Response.json({ id: withdrawalId, status: "signed", withdrawal: approval })) as typeof fetch
+  const gateway = createCardGateway(config, fetcher, () => 100_000)
+  const result = await gateway.read(
+    `/card/operations/${withdrawalId}`,
+    session,
+    cardWithdrawalOperationSchema,
+  )
+  expect(result.status).toBe("signed")
+  expect(result.withdrawal).toEqual(approval)
+})
+it.each([
+  { ...approval, encodingVersion: 2 },
+  { ...approval, cosignature: cardBase64(new Uint8Array(65)) },
+  { ...approval, intent: cardBase64(new Uint8Array(332)) },
+  { ...approval, keyRevision: "7" },
+  { ...approval, keyRevision: cardBase64(new Uint8Array(257)) },
+])("rejects unsupported native approval wire data", async (withdrawal) => {
+  const gateway = createCardGateway(
+    config,
+    (async () => Response.json({ id: withdrawalId, status: "signed", withdrawal })) as typeof fetch,
+    () => 100_000,
+  )
+  await expect(
+    gateway.read(`/card/operations/${withdrawalId}`, session, cardWithdrawalOperationSchema),
+  ).rejects.toMatchObject({ code: "card.requestFailed" })
+})
+it.each(["reserved", "signing", "included", "complete", "cancelled"])(
+  "accepts status-only %s without releasing an approval",
+  (status) => {
+    expect(
+      cardWithdrawalOperationSchema.parse({ id: withdrawalId, status }).withdrawal,
+    ).toBeUndefined()
+    expect(
+      cardWithdrawalOperationSchema.safeParse({ id: withdrawalId, status, withdrawal: approval })
+        .success,
+    ).toBe(false)
+  },
+)

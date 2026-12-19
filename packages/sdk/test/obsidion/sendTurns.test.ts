@@ -4,6 +4,7 @@ import { NO_WAIT } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { Gas, GasFees } from "@aztec-labs/stdlib/gas"
 import {
+  ExecutionPayload,
   MinedTxReceipt,
   PendingTxReceipt,
   TxExecutionResult,
@@ -14,7 +15,7 @@ import { TxSimulationResultWithAppOffset } from "@aztec-labs/aztec.js/wallet"
 import { BaseWallet } from "@aztec-labs/wallet-sdk/base-wallet"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
+import { ObsidionWallet, type SendTxOptions } from "../../src/obsidion/ObsidionWallet.js"
 import { serialTurns } from "../../src/obsidion/sendTurns.js"
 import type { PayloadFinalizer } from "../../src/obsidion/stagedExecution.js"
 
@@ -101,7 +102,9 @@ function sendsOverFakeChain(expiresInS = 0, proving: Promise<void> = Promise.res
       block++
       syncs.push({ mined: chain.mined, at: Date.now() })
     },
-    getSyncedBlockHeader: async () => ({ globalVariables: { blockNumber: block } }),
+    getSyncedBlockHeader: async () => ({
+      globalVariables: { blockNumber: block, timestamp: BigInt(block * 10) },
+    }),
     proveTx: async () => {
       proved.push(block)
       await proving
@@ -145,7 +148,7 @@ function sendsOverFakeChain(expiresInS = 0, proving: Promise<void> = Promise.res
         : new PendingTxReceipt(hash, undefined)
     },
   }
-  vi.spyOn(BaseWallet.prototype, "simulateViaEntrypoint").mockResolvedValue(
+  const simulated = vi.spyOn(BaseWallet.prototype, "simulateViaEntrypoint").mockResolvedValue(
     TxSimulationResultWithAppOffset.fromResultAndOffset(
       {
         privateExecutionResult: {
@@ -183,7 +186,7 @@ function sendsOverFakeChain(expiresInS = 0, proving: Promise<void> = Promise.res
         fee: { gasSettings: { maxFeesPerGas: new GasFees(1, 1) } },
       } as never,
     )
-  return { chain, sent, syncs, proved, waits, wallet, send, payload }
+  return { chain, sent, syncs, proved, waits, wallet, send, payload, simulated }
 }
 
 describe("ObsidionWallet sends after a send that did not wait", () => {
@@ -325,5 +328,60 @@ describe("ObsidionWallet staged send", () => {
       finalizer(async () => {}),
     )
     expect(sent).toHaveLength(1)
+  })
+})
+
+describe("ObsidionWallet payload preparation", () => {
+  it("holds one fresh anchor for preparation, simulation, finalization and proof while an advance waits", async () => {
+    const c = sendsOverFakeChain()
+    const payload = c.payload as unknown as ExecutionPayload
+    const observed: number[] = []
+    let advance: Promise<void> | undefined
+    const prepared = vi.fn(async (anchor: { blockNumber: number; timestamp: bigint }) => {
+      expect(anchor).toEqual({ blockNumber: 1, timestamp: 10n })
+      observed.push(anchor.blockNumber) // Authority observation and attestation use this header.
+      advance = c.wallet.advance()
+      await flush()
+      expect(c.syncs).toHaveLength(1)
+      return payload
+    })
+    const finalize = vi.fn(async () => {
+      expect(c.syncs).toHaveLength(1)
+      return { payload }
+    })
+    await c.wallet.sendTx(new ExecutionPayload([], [], [], []), {
+      from: NO_FROM,
+      wait: NO_WAIT,
+      preparePayload: prepared,
+      finalize,
+      fee: { gasSettings: { maxFeesPerGas: new GasFees(1, 1) } },
+    })
+    await advance
+    expect(observed).toEqual([1])
+    expect(c.proved).toEqual([1])
+    expect(c.syncs).toHaveLength(2)
+    expect((c.simulated.mock.calls as unknown[][])[0]![0]).toEqual(payload)
+    expect(finalize).toHaveBeenCalledTimes(1)
+    expect(c.sent).toHaveLength(1)
+  })
+
+  it("rejects preparation before simulation, hash persistence or broadcast", async () => {
+    const c = sendsOverFakeChain()
+    const onTxHash = vi.fn()
+    const options: SendTxOptions<typeof NO_WAIT> = {
+      from: NO_FROM,
+      wait: NO_WAIT,
+      onTxHash,
+      preparePayload: async () => {
+        throw new Error("authority unavailable")
+      },
+    }
+    await expect(c.wallet.sendTx(new ExecutionPayload([], [], [], []), options)).rejects.toThrow(
+      "authority unavailable",
+    )
+    expect(c.simulated).not.toHaveBeenCalled()
+    expect(onTxHash).not.toHaveBeenCalled()
+    expect(c.proved).toEqual([])
+    expect(c.sent).toEqual([])
   })
 })
