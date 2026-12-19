@@ -72,6 +72,10 @@ describe('e2e_epoch_proofs_relayer', () => {
       await getBroadcasterArtifact(),
     ).send({ from: alice }));
 
+    // The setup above takes more than half of an epoch. The test checks that the starter's proof lands in the epoch of
+    // the withdrawal, so the withdrawal goes at the start of a new epoch.
+    await rollupSetup.advanceAndProveEpoch();
+
     relayer = await RelayerHarness.start({
       rollupSetup,
       tempDirPrefix: 'oxide-epoch-proofs-e2e-',
