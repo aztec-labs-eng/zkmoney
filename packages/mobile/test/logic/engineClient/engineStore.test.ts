@@ -33,6 +33,7 @@ function fakeNative() {
     passkeyDomain: () => null,
     rememberedAccounts: () => "[]",
     forgetRememberedAccount: () => {},
+    securityKeyPasskeys: () => [],
     rememberRegistered: () => {},
     signInWithPasskey: () => Promise.resolve(null),
     phoneKeySignIns: () => Promise.resolve("[]"),

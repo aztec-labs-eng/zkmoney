@@ -27,6 +27,8 @@ export const ENS_DOMAIN = "zk.test"
 export const WEB_WALLET = "https://wallet.zk.test"
 export const VERIFIED_AND_BACKED_UP = 0x1d
 export const NOT_VERIFIED = 0x19
+export const VERIFIED_DEVICE_BOUND = 0x05
+export const NOT_VERIFIED_DEVICE_BOUND = 0x01
 
 /** The handle the app's sign-up gives a passkey: the tag it drew, then 22 bytes of its own. */
 export const handleNaming = (tag: string) =>

@@ -200,6 +200,11 @@ class WalletEngineModule : Module() {
       RememberedAccount.json(RememberedAccount.read(context))
     }
 
+    /** The passkeys the phone has seen on a security key, by id in base64url. Read at once. */
+    Function("securityKeyPasskeys") {
+      SecurityKeyPasskeys.all(context)
+    }
+
     /** Forgets the account whose last used passkey is `credentialId`. The key the phone kept is the
      * last used account's, so it goes with that account. */
     Function("forgetRememberedAccount") { credentialId: String ->

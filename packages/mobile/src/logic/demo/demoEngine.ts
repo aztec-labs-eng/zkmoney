@@ -679,6 +679,7 @@ export function createDemoEngineClient(
     },
     getRemembered: () => NONE_REMEMBERED,
     forgetRemembered: () => undefined,
+    securityKeyPasskeys: () => [],
     rememberRegistered: () => undefined,
     start: () => Promise.resolve(),
     request: answer,

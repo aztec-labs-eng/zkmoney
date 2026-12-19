@@ -57,18 +57,22 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
 
   /// A sign-in: the passkey's answer as the page's `PasskeyAssertion`, or nil when the user
   /// dismissed the sheet. With `credential`, iOS offers that passkey alone, from a security key
-  /// when `onSecurityKey`; without, every passkey of the domain, another device's included, and
-  /// from iOS 26.5 on, a security key's. Throws `NoScreenLockException` on a phone with no passcode.
+  /// when `onSecurityKey`, else from the phone, and from iOS 26.5 on also from a key when
+  /// `unseen`, a passkey this phone has never logged in with; without, every passkey of the domain,
+  /// another device's included, and from iOS 26.5 on, a security key's. Throws
+  /// `NoScreenLockException` on a phone with no passcode.
   func ask(
-    _ request: PasskeyRequest, allowing credential: Data?, onSecurityKey: Bool
+    _ request: PasskeyRequest, allowing credential: Data?, onSecurityKey: Bool, unseen: Bool
   ) async throws -> Asked? {
     try Self.requirePasscode()
     let answered = try await performNeedingPasscode {
       if let credential {
-        return [
-          Self.only(
-            credential, onSecurityKey: onSecurityKey, for: request, over: Self.challenge(), prf: true)
-        ]
+        let only = Self.only(
+          credential, onSecurityKey: onSecurityKey, for: request, over: Self.challenge(), prf: true)
+        guard unseen, !onSecurityKey, #available(iOS 26.5, *) else { return [only] }
+        let key = Self.keyAssertion(for: request, over: Self.challenge(), allowing: credential)
+        key.prf = .inputValues(Self.salts(of: request))
+        return [only, key]
       }
       let assertion = Self.assertion(for: request, over: Self.challenge())
       assertion.prf = .inputValues(Self.salts(of: request))

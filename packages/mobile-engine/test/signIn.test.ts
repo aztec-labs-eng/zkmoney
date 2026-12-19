@@ -18,6 +18,9 @@ import {
   ENS_DOMAIN,
   FACTORY,
   NOT_VERIFIED,
+  NOT_VERIFIED_DEVICE_BOUND,
+  VERIFIED_AND_BACKED_UP,
+  VERIFIED_DEVICE_BOUND,
   WEB_WALLET,
   accountOf,
   address,
@@ -104,6 +107,15 @@ describe("signIn", () => {
       refusal: { code: "passkey.noPrf" },
     },
     {
+      name: "a sign-up passkey on one device",
+      world: async () => {
+        const key = passkey({ flags: VERIFIED_DEVICE_BOUND })
+        const metadata = { [key.pubkey]: credentialIdToMetadata(key.credentialId) }
+        return { key, chain: chain({ ...(await accountOf(key)), metadata }) }
+      },
+      refusal: { code: "passkey.deviceBound" },
+    },
+    {
       name: "an answer without user verification",
       world: async () => ({ key: passkey({ flags: NOT_VERIFIED }), chain: chain() }),
       refusal: { code: "account.unlockFailed" },
@@ -124,21 +136,28 @@ describe("signIn", () => {
 })
 
 describe("signIn with a backup passkey added on the web", () => {
-  it("opens the account from the envelope its L1 key holds, under the account's whole key set", async () => {
-    const root = passkey()
-    const backup = passkey()
-    const account = await backedUpAccountOf(root, backup)
-    const found = await signIn(chain(account), backup.assert())
-    expect({ ...found, msk: found.msk.toString() }).toEqual({
-      msk: account.msk.toString(),
-      address: account.l2Address,
-      pubkeyHex: backup.pubkey,
-      passkeys: [root.pubkey, backup.pubkey],
-      tag: "ada",
-      backup: true,
-      name: expect.any(Function),
-    })
-  })
+  it.each([
+    { name: "a synced backup", flags: VERIFIED_AND_BACKED_UP },
+    // The web's backup rules admit it, though the first passkey's gate refuses one.
+    { name: "a backup on one device", flags: VERIFIED_DEVICE_BOUND },
+  ])(
+    "opens the account of $name from the envelope its L1 key holds, under the account's whole key set",
+    async ({ flags }) => {
+      const root = passkey()
+      const backup = passkey({ flags })
+      const account = await backedUpAccountOf(root, backup)
+      const found = await signIn(chain(account), backup.assert())
+      expect({ ...found, msk: found.msk.toString() }).toEqual({
+        msk: account.msk.toString(),
+        address: account.l2Address,
+        pubkeyHex: backup.pubkey,
+        passkeys: [root.pubkey, backup.pubkey],
+        tag: "ada",
+        backup: true,
+        name: expect.any(Function),
+      })
+    },
+  )
 
   it("still opens the account with the sign-up passkey", async () => {
     const root = passkey()
@@ -151,6 +170,22 @@ describe("signIn with a backup passkey added on the web", () => {
   it("refuses a backup whose PRF does not open its envelope", async () => {
     const backup = passkey()
     const account = await backedUpAccountOf(passkey(), backup, randomBytes(32))
+    await expect(signIn(chain(account), backup.assert())).rejects.toMatchObject({
+      code: "account.unlockFailed",
+    })
+  })
+
+  it.each([
+    {
+      name: "whose PRF does not open its envelope",
+      flags: VERIFIED_DEVICE_BOUND,
+      sealedWith: randomBytes(32),
+    },
+    // User verification is checked before the envelope, so this answer opens nothing.
+    { name: "that answered without user verification", flags: NOT_VERIFIED_DEVICE_BOUND },
+  ])("refuses a backup on one device $name", async ({ flags, sealedWith }) => {
+    const backup = passkey({ flags })
+    const account = await backedUpAccountOf(passkey(), backup, sealedWith)
     await expect(signIn(chain(account), backup.assert())).rejects.toMatchObject({
       code: "account.unlockFailed",
     })
