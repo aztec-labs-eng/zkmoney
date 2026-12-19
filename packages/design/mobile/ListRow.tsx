@@ -6,11 +6,11 @@ import {
   type AccessibilityActionInfo,
 } from "react-native"
 import { Announced } from "./Announced"
-import { Icon } from "./Icon"
+import { Icon, type IconName } from "./Icon"
 import { pressable } from "./pressable"
 import { SettingSwitch } from "./SettingsGroup"
 import { Text } from "./Text"
-import { radius, size, space } from "./tokens"
+import { opacity, radius, size, space } from "./tokens"
 import { themedStyles, usePalette } from "./theme"
 
 export interface ListRowProps {
@@ -28,6 +28,11 @@ export interface ListRowProps {
   aside?: string
   /** Shows a chevron and makes the row a button. */
   onPress?(): void
+  /**
+   * The search result the keyboard's Go takes: the row takes the action fill, with white text, and
+   * ends in this icon on a white disc in place of the chevron. Give its leading disc the `onBrand` tone.
+   */
+  hit?: IconName
   /**
    * Ends the row in a switch, as a setting a search found, in place of `onPress`. VoiceOver and
    * TalkBack read the switch by the title.
@@ -52,6 +57,7 @@ export function ListRow({
   announce,
   aside,
   onPress,
+  hit,
   toggle,
   accessibilityLabel,
   accessibilityHint,
@@ -72,12 +78,20 @@ export function ListRow({
         >
           {title &&
             (announce ? (
-              <Announced variant="label">{title}</Announced>
+              <Announced variant="label" tone={hit ? "white" : "primary"}>
+                {title}
+              </Announced>
             ) : (
-              <Text variant="label">{title}</Text>
+              <Text variant="label" tone={hit ? "white" : "primary"}>
+                {title}
+              </Text>
             ))}
           {subtitle && (
-            <Text variant="caption" tone="secondary">
+            <Text
+              variant="caption"
+              tone={hit ? "white" : "secondary"}
+              style={hit && styles.hitSubtitle}
+            >
               {subtitle}
             </Text>
           )}
@@ -95,13 +109,20 @@ export function ListRow({
           onChange={toggle.onChange}
         />
       )}
-      {onPress && <Icon name="chevron-right" size={16} color={color.textPrimary} />}
+      {hit ? (
+        <View style={styles.go}>
+          <Icon name={hit} size={size.rowActionIcon} color={color.action} />
+        </View>
+      ) : (
+        onPress && <Icon name="chevron-right" size={16} color={color.textPrimary} />
+      )}
     </>
   )
   const style = [
     styles.row,
     rowSize === "large" ? styles.large : styles.regular,
     dashed && styles.dashed,
+    hit && styles.hit,
   ]
   if (!onPress) {
     return (
@@ -129,8 +150,18 @@ export function ListRow({
   )
 }
 
-const useStyles = themedStyles(({ color }) => ({
+const useStyles = themedStyles(({ color, gradient }) => ({
   row: { flexDirection: "row", alignItems: "center", gap: space[16] },
+  hit: { backgroundColor: color.action, backgroundImage: gradient.brand },
+  hitSubtitle: { opacity: opacity.idle },
+  go: {
+    width: size.rowButton,
+    height: size.rowButton,
+    borderRadius: radius.full,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: color.white,
+  },
   regular: { padding: space[16], borderRadius: radius[16], backgroundColor: color.tile },
   dashed: {
     backgroundColor: "transparent",
