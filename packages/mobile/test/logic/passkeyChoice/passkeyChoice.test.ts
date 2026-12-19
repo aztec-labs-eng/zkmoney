@@ -3,6 +3,7 @@ import { test } from "node:test"
 import {
   choicesFor,
   isPhoneKey,
+  leadOf,
   passkeyChoices,
 } from "../../../src/logic/passkeyChoice/passkeyChoice.ts"
 
@@ -113,4 +114,15 @@ test("a Log in that names an account lists only that account's passkeys", () => 
   assert.equal(choicesFor(choosing, "last"), undefined)
   assert.equal(choicesFor(choosing, undefined), undefined)
   assert.equal(choicesFor(undefined, "last"), undefined)
+})
+
+test("Log in's lead says either passkey, either key beside a phone key, or any of more", () => {
+  const two = [signUp, backup]
+  const listed = { credentialId: signUp.credentialId, passkeys: two }
+  assert.equal(leadOf(passkeyChoices(listed, []) ?? []), "two")
+  assert.equal(
+    leadOf(passkeyChoices({ ...listed, passkeys: [signUp] }, [], "faceID") ?? []),
+    "twoKeys",
+  )
+  assert.equal(leadOf(passkeyChoices(listed, [], "faceID") ?? []), "more")
 })

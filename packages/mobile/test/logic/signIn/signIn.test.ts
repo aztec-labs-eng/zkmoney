@@ -12,7 +12,8 @@ import {
   NO_LOSSES,
   OPENING_MS,
   phoneKeyGone,
-  phoneKeyTags,
+  phoneKeyOf,
+  type PhoneKeys,
   registeredTag,
   rememberedTag,
   rememberedWith,
@@ -52,23 +53,57 @@ test("a phone key the page refused, or one that no longer opens, leaves the acco
   assert.equal(phoneKeyGone({ ok: true, value: { address: "0x1" } }), false)
 })
 
-test("the welcome offers the phone keys the phone listed, less those that opened nothing", () => {
-  const remembered = [
-    { tag: "ada", credentialId: "a" },
-    { tag: "bo", credentialId: "b" },
-    { tag: "cy", credentialId: "c" },
+test("Log in offers a phone key the phone listed as ready, by how the phone checks its owner", () => {
+  const keys: PhoneKeys = {
+    method: { kind: "faceID", ready: true },
+    unlockOn: true,
+    ready: ["a", "c"],
+    gone: [],
+  }
+  const cases: [string, Parameters<typeof phoneKeyOf>, ReturnType<typeof phoneKeyOf>][] = [
+    ["a ready key", [{ credentialId: "a" }, keys, false], "faceID"],
+    ["an account whose key the phone didn't list", [{ credentialId: "b" }, keys, false], undefined],
+    [
+      "a key that opened nothing",
+      [{ credentialId: "a" }, { ...keys, gone: ["a"] }, false],
+      undefined,
+    ],
+    [
+      "Unlock with Face ID off",
+      [{ credentialId: "a" }, { ...keys, unlockOn: false }, false],
+      undefined,
+    ],
+    ["no sensor set up", [{ credentialId: "a" }, { ...keys, method: undefined }, false], undefined],
+    [
+      "a sensor the app may not use",
+      [{ credentialId: "a" }, { ...keys, method: { kind: "touchID", ready: false } }, false],
+      undefined,
+    ],
+    ["the kept account whose Face ID missed", [{ credentialId: "a" }, keys, true], undefined],
+    [
+      "a fingerprint",
+      [{ credentialId: "c" }, { ...keys, method: { kind: "biometrics", ready: true } }, false],
+      "biometrics",
+    ],
   ]
-  assert.deepEqual(phoneKeyTags(remembered, ["c", "a"], []), ["ada", "cy"])
-  assert.deepEqual(phoneKeyTags(remembered, ["a", "c", "z"], ["a"]), ["cy"])
-  assert.deepEqual(phoneKeyTags(remembered, [], []), [])
+  for (const [name, args, expected] of cases) assert.equal(phoneKeyOf(...args), expected, name)
 })
 
-test("a phone key that opened nothing drops from the welcome, and one in a lockout stays", () => {
-  const remembered = [{ tag: "ada", credentialId: "a" }]
+test("a phone key that opened nothing drops from Log in, and one in a lockout stays", () => {
+  const keys: PhoneKeys = {
+    method: { kind: "faceID", ready: true },
+    unlockOn: true,
+    ready: ["a"],
+    gone: [],
+  }
   const after = (code: string) =>
-    phoneKeyTags(remembered, ["a"], phoneKeyGone({ ok: false, failure: { code } }) ? ["a"] : [])
-  assert.deepEqual(after("phoneKey.refused"), [])
-  assert.deepEqual(after("phoneKey.unavailable"), ["ada"])
+    phoneKeyOf(
+      { credentialId: "a" },
+      { ...keys, gone: phoneKeyGone({ ok: false, failure: { code } }) ? ["a"] : [] },
+      false,
+    )
+  assert.equal(after("phoneKey.refused"), undefined)
+  assert.equal(after("phoneKey.unavailable"), "faceID")
 })
 
 test("a refused sign-in keeps its failure for the screen", () => {

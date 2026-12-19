@@ -3,6 +3,7 @@ import { Disc, ListRow, Sheet, SheetHead, size, space } from "@obsidion/mobile-d
 import { fill } from "../../logic/fill/fill"
 import {
   isPhoneKey,
+  leadOf,
   type LogInChoice,
   type PasskeyChoice,
 } from "../../logic/passkeyChoice/passkeyChoice"
@@ -24,15 +25,11 @@ interface Props {
 export function PasskeyChoiceSheet({ tag, choices, onChoose, onClose }: Props) {
   return (
     <Sheet onClose={onClose}>
-      <SheetHead title={fill(copy.title, { tag })} subtitle={lead(choices)} />
+      <SheetHead title={fill(copy.title, { tag })} subtitle={copy.lead[leadOf(choices)]} />
       <PasskeyChoices choices={choices} onChoose={onChoose} />
     </Sheet>
   )
 }
-
-/** The sheet's lead: either passkey, or either key beside a phone key, or any of several. */
-const lead = (choices: readonly LogInChoice[]) =>
-  choices.length > 2 ? copy.lead.more : choices.some(isPhoneKey) ? copy.lead.twoKeys : copy.lead.two
 
 /**
  * A remembered account's keys, one row each: its passkeys, the last used first, under the manager

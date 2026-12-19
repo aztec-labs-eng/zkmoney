@@ -2,6 +2,7 @@ import type { EngineFailure, EngineReply, EngineSignIn } from "@obsidion/mobile-
 import type {
   RememberedAccount,
   RememberedPasskey,
+  UnlockMethod,
   WalletAccount,
   WalletState,
 } from "../engineClient/engineClient.ts"
@@ -82,21 +83,38 @@ export const settle = (
   reply: EngineReply<"signIn" | "phoneKeySignIn"> | undefined,
 ): SignIn => (current.since === asked.since ? afterSignIn(reply, asked.phoneKey) : current)
 
-/**
- * The @tags of the remembered accounts the welcome offers a phone key's log-in for: those whose
- * passkey id the phone listed (`ready`), less those whose key opened nothing since the last sign-in
- * (`gone`), the last used first.
- */
-export const phoneKeyTags = (
-  remembered: readonly Pick<RememberedAccount, "tag" | "credentialId">[],
-  ready: readonly string[],
-  gone: readonly string[],
-): string[] =>
-  remembered
-    .filter(({ credentialId }) => ready.includes(credentialId) && !gone.includes(credentialId))
-    .map(({ tag }) => tag)
+/** What decides whether Log in offers a remembered account's phone key. */
+export interface PhoneKeys {
+  /** How the phone checks its owner, when one is set up. */
+  method: UnlockMethod | undefined
+  /** Unlock with Face ID is on. */
+  unlockOn: boolean
+  /** The passkey ids of the accounts whose phone key the phone listed as ready. */
+  ready: readonly string[]
+  /** The passkey ids of the accounts whose phone key opened nothing since the last sign-in. */
+  gone: readonly string[]
+}
 
-/** The phone key's log-ins that end this way leave the welcome to the account's passkey. */
+/**
+ * How the phone checks its owner when Log in offers `account`'s phone key beside its passkeys, else
+ * undefined: the sensor is ready, Unlock with Face ID is on, and the phone listed the account's key
+ * as ready and it hasn't opened nothing since. Not for the account the phone kept while its Face ID
+ * missed (`missed`): the welcome then points to Face ID or the passkey.
+ */
+export const phoneKeyOf = (
+  { credentialId }: Pick<RememberedAccount, "credentialId">,
+  { method, unlockOn, ready, gone }: PhoneKeys,
+  missed: boolean,
+): UnlockMethod["kind"] | undefined =>
+  method?.ready &&
+  unlockOn &&
+  !missed &&
+  ready.includes(credentialId) &&
+  !gone.includes(credentialId)
+    ? method.kind
+    : undefined
+
+/** The phone key's log-ins that end this way leave Log in to the account's passkeys. */
 const PHONE_KEY_GONE: ReadonlySet<string> = new Set([
   "phoneKey.refused",
   "phoneKey.invalidated",
@@ -104,7 +122,7 @@ const PHONE_KEY_GONE: ReadonlySet<string> = new Set([
 ])
 
 /**
- * Whether a phone key's log-in that ended with `reply` drops the key from the welcome: the page
+ * Whether a phone key's log-in that ended with `reply` drops the key from Log in: the page
  * refused it, or the phone holds no key that opens. A closed check, a network out of reach or a
  * lockout leaves it to try again.
  */

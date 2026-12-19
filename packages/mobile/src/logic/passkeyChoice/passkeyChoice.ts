@@ -38,7 +38,7 @@ export interface Choosing {
   choices: readonly LogInChoice[]
 }
 
-/** The passkeys `choosing` lists for `tag`'s Log in, none while it lists another account's. */
+/** The keys `choosing` lists for `tag`'s Log in, none while it lists another account's. */
 export const choicesFor = (choosing: Choosing | undefined, tag: string | undefined) =>
   choosing && choosing.tag === tag ? choosing.choices : undefined
 
@@ -87,3 +87,7 @@ export function passkeyChoices(
 
 /** Whether `choice` is the account's phone key rather than one of its passkeys. */
 export const isPhoneKey = (choice: LogInChoice): choice is PhoneKeyChoice => "phoneKey" in choice
+
+/** Log in's lead for `choices`: either of two passkeys, either key beside a phone key, or any of more. */
+export const leadOf = (choices: readonly LogInChoice[]): "two" | "twoKeys" | "more" =>
+  choices.length > 2 ? "more" : choices.some(isPhoneKey) ? "twoKeys" : "two"

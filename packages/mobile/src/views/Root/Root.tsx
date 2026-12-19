@@ -43,7 +43,8 @@ import {
   registeredTag,
   rememberedTag,
   phoneKeyGone,
-  phoneKeyTags,
+  phoneKeyOf,
+  type PhoneKeys,
   settle,
   stoppedAsking,
   unlocked,
@@ -349,13 +350,14 @@ export function Root({
       current = false
     }
   }, [engine, welcoming, remembered])
-  // Log in offers each phone key that can log in beside the account's passkeys. None without the
-  // multi-passkey flow, a sensor the app may use, or Unlock with Face ID, which the person may have
-  // turned off.
-  const phoneKeyTagsNow =
-    method?.ready && state?.prefs?.biometricUnlock !== false
-      ? phoneKeyTags(remembered, phoneKeyIds, phoneKeysGone)
-      : []
+  // Log in offers each phone key that can log in beside the account's passkeys. The phone lists none
+  // without the multi-passkey flow.
+  const phoneKeys: PhoneKeys = {
+    method,
+    unlockOn: state?.prefs?.biometricUnlock !== false,
+    ready: phoneKeyIds,
+    gone: phoneKeysGone,
+  }
   const page = walletFirst(way, remembered, {
     // Nothing signs in while a sign-out deletes the account's data: the welcome waits for the page.
     posted: !!state && !signOut.deleting,
@@ -449,15 +451,6 @@ export function Root({
   }
 
   /**
-   * How the phone checks its owner, when `account`'s phone key can log in. Not while the account
-   * the phone kept missed its Face ID, whose welcome offers Face ID again.
-   */
-  const phoneKeyOf = (account: RememberedAccount) =>
-    method && phoneKeyTagsNow.includes(account.tag) && !(account === last && missed)
-      ? method.kind
-      : undefined
-
-  /**
    * Logs in as a remembered account. One with several keys, passkeys or a phone key on this phone,
    * lists them in a sheet first, and the one the person picks is asked for alone. One with a single
    * passkey asks for it at once.
@@ -465,7 +458,12 @@ export function Root({
   const onLogIn = (account: RememberedAccount | undefined) => {
     if (logInBlocked()) return
     const choices =
-      account && passkeyChoices(account, engine.securityKeyPasskeys(), phoneKeyOf(account))
+      account &&
+      passkeyChoices(
+        account,
+        engine.securityKeyPasskeys(),
+        phoneKeyOf(account, phoneKeys, account === last && !!missed),
+      )
     if (account && choices) setChoosing({ tag: account.tag, choices })
     else void onSignIn(account?.credentialId)
   }
