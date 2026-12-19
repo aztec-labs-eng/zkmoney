@@ -1,6 +1,6 @@
 # zk.money Wallet
 
-The monorepo of zk.money, an Aztec privacy wallet: the web wallet, its backend and its contracts. `@aztec-labs/*` is pinned to `6.0.0`, the vendored Oxide pin. The [internal docs index](./internal-docs/README.md) lists the system docs.
+The monorepo of zk.money, an Aztec privacy wallet: the web wallet, its backend and its contracts. `@aztec-labs/*` is pinned to `6.0.0`. The pin can move ahead of the vendored Oxide pin: the wallet builds Oxide's TypeScript against this repo's lockfile, and Oxide builds the deployed enclave from its own. The [internal docs index](./internal-docs/README.md) lists the system docs.
 
 The wallet trusts what [trust assumptions](./internal-docs/conventions/trust-assumptions.md) lists. A bug or security report that needs one of them to fail is out of scope: cite its ID when you triage it.
 
