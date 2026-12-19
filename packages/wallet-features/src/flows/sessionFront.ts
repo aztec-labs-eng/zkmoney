@@ -4,17 +4,12 @@
  * Task groups it runs, and adds the parts it types itself.
  */
 import { WalletError } from "@obsidion/core/errors"
-import type { Holding } from "@obsidion/core/oxide"
 import {
-  broadcastDeferral,
-  transferEvents,
   bridgeInRebuild,
   oneKeyBalances,
   bridgeInTracker,
-  createCatchUp,
   createRequests,
   selectContactDirectory,
-  createTagForwardResolver,
   createXmtpCatchUp,
   backupAddEndingReports,
   claimReversalReports,
@@ -34,12 +29,6 @@ import {
   incomingRequestTrim,
   payerApprovals,
   sentRecipientApprovals,
-  previousAccountFind,
-  previousAccountHistory,
-  previousAccountScan,
-  provingBusy,
-  rebuildPaylinks,
-  isMoveBurn,
   moveQuotes,
   vaultSwapQuotes,
   vaultSwapTargets,
@@ -64,11 +53,9 @@ import {
   type NotificationSources,
   type OldVersionWithdrawal,
   type OxideResumeDeps,
-  type Prover,
   type ReadonlyStore,
   type Requests,
   type Task,
-  type SipaBroadcastsDeps,
   type SignInDeps,
   type SipaProcessingState,
   type Service,
@@ -110,13 +97,7 @@ import {
   type TokenServices,
   type WithdrawalSpeedupEstimator,
 } from "@obsidion/front-core/headless"
-import {
-  PaylinkService,
-  createTransferEventSource,
-  encodePaylinkInline,
-  type ObsidionWallet,
-  type TokenService,
-} from "@obsidion/sdk"
+import { encodePaylinkInline, type ObsidionWallet, type TokenService } from "@obsidion/sdk"
 import type { AccountReads, AccountScan, FrontWork, SharedWork } from "./sessionTasks"
 import {
   previousMoveOf,
@@ -128,6 +109,7 @@ import { accountKeys, readKeysOnDone } from "./backupPasskey/accountKeys"
 import { readOneKeyAccount, sharesUsd } from "./backupPasskey/backupMoveTokens"
 import { backupChainReads } from "./backupPasskey/backupPasskeyFacts"
 import { PreviousAccountWatcher } from "./backupPasskey/previousAccountWatcher"
+import { previousAccountTasks } from "./backupPasskey/previousAccountTasks"
 import { webAccountRecordState, type MigrationAuth } from "./migration/createWebMetadataMigration"
 import { metadataRecordStates, oldVersionsByRecord } from "./migration/metadataRecord"
 import {
@@ -136,10 +118,10 @@ import {
   type RegistrationPayloads,
   type RegistrationRebuildFront,
 } from "./broadcasts/registrationExecutor"
-import { broadcastOperation } from "./broadcasts/broadcastOperation"
 import { readAllowanceUsage } from "./broadcasts/readAllowanceUsage"
 import { rotationExecutor } from "./broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "./broadcasts/slotExecutor"
+import { broadcastGate } from "./broadcasts/broadcastGate"
 import { resolveTagForCommit, verifyTag } from "./contacts/registryResolution"
 import { movedAccountCatchUp } from "./identity/movedAccountCatchUp"
 import { l1HistoryContacts } from "./contacts/l1HistoryContacts"
@@ -312,28 +294,6 @@ function views(
     accountHistory: history,
   }
 }
-
-/**
- * Every SIPA broadcast this wallet owes is proven one at a time, after the user's own transaction:
- * local proving is single-flight, so an attempt never starts under another proof.
- */
-export const broadcastGate = (
-  proving: Prover,
-  now: () => number,
-): Required<Pick<SipaBroadcastsDeps<ObsidionWallet>, "runExclusive" | "busy" | "describe">> => ({
-  // Checked in the same synchronous block that registers the proof, so a user flow raised during
-  // the attempt's reads makes it wait instead of colliding with it.
-  runExclusive: async (attempt) => {
-    if (provingBusy(proving.state.get())) return broadcastDeferral(now())
-    let result!: Awaited<ReturnType<typeof attempt>>
-    await proving.runBackground(async () => {
-      result = await attempt()
-    })
-    return result
-  },
-  busy: () => provingBusy(proving.state.get()),
-  describe: broadcastOperation,
-})
 
 /** The groups a front picks the Tasks it runs by: each Task belongs to one. */
 export type TaskGroup =
@@ -679,7 +639,7 @@ export function sessionFront(
         },
       },
     )
-    const { scan, paylinks } = accountScan({
+    const reads: AccountReads = {
       account,
       token,
       balanceStore,
@@ -687,8 +647,10 @@ export function sessionFront(
       contactsByL2: () => createContactsByL2(contacts),
       endpointScope: () => page.config.nodeEndpointDigest,
       secretKey: () => page.auth.getSecretKey(),
+      lastFeeSponsor: page.sponsors.lastFeeSponsor,
       linkFor: (params) => `${page.platform.links.origin}/link#${encodePaylinkInline(params)}`,
-    })
+    }
+    const { scan, paylinks } = accountScan(reads)
     const sighted = memoryStore(false)
     const ports = movesPorts({
       ...session,
@@ -729,14 +691,6 @@ export function sessionFront(
       now: page.now,
     }
     const rescan = rescanWithdrawals({ ...rescanDeps, onSighted: () => sighted.set(true) })
-    // Move burns stay out: their deposits were paid to the previous account, so nothing here can
-    // claim them. `deployed` is read before each scan.
-    let deployed: readonly Holding[] = []
-    const previousRescan = rescanWithdrawals({
-      ...rescanDeps,
-      keep: (burn) => !isMoveBurn(burn, deployed),
-      strict: true,
-    })
     const replay = replayMoves({ ...movesDeps, milestones, settle })
     const rebuild = withdrawalRescan({ wallet, account, token }, rescan, async (account) => [
       ...(await shareRescanTokens(page, account)),
@@ -839,75 +793,23 @@ export function sessionFront(
     const previousDeposits = memoryStore(false)
     if (previousAccount) {
       tasks.push(
-        ...tagged("previousAccount", [
-          previousAccountFind({ wallet, account, find: (ready) => previousAccount.locate(ready) }),
-          previousAccountHistory({
-            wallet,
-            account,
-            read: async (ready) => {
-              const read = await previousAccount.readHistory(ready)
-              if (read) previousDeposits.set(true)
-              return read
+        ...tagged(
+          "previousAccount",
+          previousAccountTasks({
+            watcher: {
+              locate: (ready) => previousAccount.locate(ready),
+              registeredAddress: (ready) => previousAccount.registeredAddress(ready),
+              readHistory: async (ready) => {
+                const read = await previousAccount.readHistory(ready)
+                if (read) previousDeposits.set(true)
+                return read
+              },
             },
+            session,
+            reads,
+            rescan: rescanDeps,
           }),
-          previousAccountScan({
-            now: page.now,
-            wallet,
-            account,
-            token,
-            contractService,
-            previousAccount: (ready) => previousAccount.registeredAddress(ready),
-            tag: () => session.identity.get().value?.handle,
-            endpointScope: () => page.config.nodeEndpointDigest,
-            scanner: ({ wallet, token, contractService }, address) =>
-              transferEvents({
-                source: createTransferEventSource({
-                  wallet,
-                  tokenAddress: token.metadata.address,
-                  accountAddress: address,
-                  contractService,
-                }),
-                db,
-                now: page.now,
-                transactionStore: transfers,
-                tags: createTagForwardResolver((tag) => resolveTagForCommit(page, tag)),
-                contacts: createContactsByL2(contacts),
-                token: token.metadata,
-                // Its rows land live: the account's own scan holds the activity skeleton.
-                catchUp: createCatchUp(),
-              }),
-            links: async ({ wallet, account, token, contractService }, address, signal) => {
-              const masterSecret = await page.auth.getSecretKey()
-              if (!masterSecret) return false
-              const { complete } = await rebuildPaylinks({
-                source: createTransferEventSource({
-                  wallet,
-                  tokenAddress: token.metadata.address,
-                  accountAddress: address,
-                  contractService,
-                }),
-                accountAddress: address,
-                masterSecret,
-                networkId: wallet.networkId,
-                endpointScope: page.config.nodeEndpointDigest,
-                signal,
-                paylinkService: new PaylinkService(wallet, account, token, contractService),
-                linkFor: (params) =>
-                  `${page.platform.links.origin}/link#${encodePaylinkInline(params)}`,
-                store: transfers,
-                links: session.paylinks,
-                now: page.now,
-                db,
-                token: token.metadata,
-              })
-              return complete
-            },
-            burns: async ({ wallet, token }, address) => {
-              deployed = (await page.chain.holdings.read()).holdings
-              return previousRescan(wallet, address, [{ tokenService: token }])
-            },
-          }),
-        ]),
+        ),
       )
     } else {
       previousDeposits.set(true)

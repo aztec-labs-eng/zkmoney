@@ -13,7 +13,7 @@ import { build, type Rollup } from "vite"
 import { describe, expect, it } from "vitest"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-const ROOTS = [join(HERE, "../../src"), join(HERE, "../../../design-system/src")]
+const ROOTS = [join(HERE, "../../src"), join(HERE, "../../../design/web/src")]
 
 function cssFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

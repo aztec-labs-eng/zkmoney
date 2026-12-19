@@ -45,6 +45,20 @@ class FakeStore implements RequestStoreWrites {
     return { applied: this.applyResult }
   }
 
+  cancelled: string[] = []
+
+  async cancel(requestId: string): Promise<{ applied: boolean }> {
+    this.cancelled.push(requestId)
+    return { applied: this.applyResult }
+  }
+
+  reminded: [string, string, number][] = []
+
+  async remind(requestId: string, requesterTag: string, at: number): Promise<{ applied: boolean }> {
+    this.reminded.push([requestId, requesterTag, at])
+    return { applied: this.applyResult }
+  }
+
   async claimPaidAnotherWay(requestId: string): Promise<{ applied: boolean }> {
     this.claimed.push(requestId)
     return { applied: this.applyResult }
@@ -104,6 +118,23 @@ describe("RequestReceiver", () => {
     expect(result).toEqual({ status: "duplicate" })
   })
 
+  it("passes a request sent again to the store as a reminder, at its send time", async () => {
+    const store = new FakeStore()
+    store.insertResult = false
+    const receiver = new RequestReceiver(store)
+    expect(await receiver.process({ content: requestContent, sentAt: 50 })).toEqual({
+      status: "duplicate",
+    })
+    await receiver.process({ content: requestContent })
+    expect(store.reminded).toEqual([["req-1", "alice", 50]])
+  })
+
+  it("records no reminder for a request it inserts", async () => {
+    const store = new FakeStore()
+    await new RequestReceiver(store).process({ content: requestContent, sentAt: 50 })
+    expect(store.reminded).toEqual([])
+  })
+
   it("ignores a request the store's budgets are too full to keep", async () => {
     const store = new FakeStore()
     store.overBudget = true
@@ -151,6 +182,23 @@ describe("RequestReceiver", () => {
     })
     expect(result).toEqual({ status: "accepted", kind: "request-declined" })
     expect(store.declined).toHaveLength(1)
+  })
+
+  it("applies a requester's cancel, and ignores one with no request to close", async () => {
+    const store = new FakeStore()
+    const cancel = {
+      content: { kind: "request-cancelled", requestId: "req-1", networkId: "aztec-sandbox" },
+    } as const
+    expect(await new RequestReceiver(store).process(cancel)).toEqual({
+      status: "accepted",
+      kind: "request-cancelled",
+    })
+    expect(store.cancelled).toEqual(["req-1"])
+    store.applyResult = false
+    expect(await new RequestReceiver(store).process(cancel)).toEqual({
+      status: "ignored",
+      reason: "no-matching-request",
+    })
   })
 
   it("defers on a store-write throw", async () => {
@@ -234,6 +282,24 @@ describe("RequestReceiver", () => {
       })
       expect(result).toEqual({ status: "ignored", reason: "sender-binding-mismatch" })
       expect(store.declined).toHaveLength(0)
+    })
+
+    it("skips a cancel from a peer not bound to the requester's tag", async () => {
+      const store = new FakeStore()
+      store.rows["req-1"] = { contactTag: "alice", direction: "incoming" }
+      const receiver = new RequestReceiver(store, noopLogger, bindingOf({ alice: "0xalice" }))
+      const cancel = (peer: string) =>
+        receiver.process({
+          content: { kind: "request-cancelled", requestId: "req-1", networkId: "aztec-sandbox" },
+          senderXmtpAddresses: [peer],
+        })
+      expect(await cancel("0xmallory")).toEqual({
+        status: "ignored",
+        reason: "sender-binding-mismatch",
+      })
+      expect(store.cancelled).toEqual([])
+      expect(await cancel("0xalice")).toEqual({ status: "accepted", kind: "request-cancelled" })
+      expect(store.cancelled).toEqual(["req-1"])
     })
 
     it("takes a split payer's claim and shown address from any sender: no tag binds them", async () => {

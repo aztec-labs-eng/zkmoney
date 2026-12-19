@@ -71,8 +71,8 @@ const config: Config = {
         blog: false,
         theme: {
           customCss: [
-            "../design-system/fonts/fonts.css",
-            "../design-system/src/styles/styles.css",
+            "../design/web/fonts/fonts.css",
+            "../design/web/src/styles/styles.css",
             "./src/css/custom.css",
           ],
         },

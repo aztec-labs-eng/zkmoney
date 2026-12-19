@@ -31,6 +31,7 @@ import {
 import { freshDaiForGas, type FreshQuote } from "./freshAddressGateway"
 import type { WithdrawalSpeed } from "../../withdraw/withdrawalSpeed"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
+import { coversFastTip, selectFasterBlocked, selectSpeedTip } from "../../withdraw/speedChoice"
 import type { LimitProblem } from "../../limits/publicLimitWords"
 
 /** How the burn leaves: straight to the recipient, through a swap escrow, or across a bridge. */
@@ -251,7 +252,7 @@ export function withdrawAsks(
   const { offer } = ctx
   const speed = state.speed ?? (offer ? "faster" : "standard")
   const settled = !!offer && !fasterIsWorthIt(offer)
-  const pricedTip = speed === "faster" && offer && !settled ? offer.proverTip : 0n
+  const pricedTip = selectSpeedTip(speed, offer, settled)
   const gaslessLive = onL1 && gasAtomic > 0n && (step === "gas" || step === "review")
   return {
     bridgeRoutes,
@@ -442,14 +443,15 @@ export function selectWithdrawQuote(
   /** A gas chip fits when From, its gas and what the gas adds to the fee fit in the balance. */
   const chipFits = (gas: bigint) => (fundsAtomic ?? 0n) + gas + topUp <= asks.balanceAtomic
 
-  // The tip is inside the fee, so Ethereum never refuses Fast; a bridge needs it under the amount.
-  const covers =
-    !onL1 && offer && fundsAtomic !== undefined && bridgeQuote
-      ? fundsAtomic > bridgeQuote.withdrawalFee + WITHDRAW_RELAYER_TIP + offer.proverTip
-      : undefined
+  const covers = coversFastTip(
+    onL1,
+    fundsAtomic,
+    bridgeQuote && bridgeQuote.withdrawalFee + WITHDRAW_RELAYER_TIP,
+    offer?.proverTip,
+  )
   // A blocked Faster falls back to Standard.
-  const blocked = !!offer && !settled && covers === false
-  const proverTip = asks.speed === "faster" && offer && !settled && !blocked ? offer.proverTip : 0n
+  const blocked = selectFasterBlocked(offer, settled, false, covers)
+  const proverTip = selectSpeedTip(asks.speed, offer, settled, blocked)
   const fast = proverTip > 0n || settled
   const etaSeconds = offer
     ? fast

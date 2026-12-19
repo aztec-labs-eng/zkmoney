@@ -186,6 +186,7 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
         direction: "incoming",
         status: "pending",
         createdAt: Date.now(),
+        ...(input.sentAt !== undefined && input.sentAt > 0 && { sentAt: input.sentAt }),
         kind: "contact",
         tokenAddress: input.tokenAddress,
         amountAtomic: input.amountAtomic,
@@ -198,6 +199,9 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
       return result
     },
     decline: (requestId) => requests.decline(requestId),
+    cancel: (requestId) => requests.markCancelReceived(requestId),
+    remind: (requestId, requesterTag, sentAt) =>
+      requests.markReminderReceived(requestId, { from: requesterTag, sentAt, now: Date.now() }),
     claimPaidAnotherWay: (requestId, method, sentAt) =>
       requests.claimPaidAnotherWay(requestId, method, Math.min(sentAt ?? Date.now(), Date.now())),
     setDepositAddress: (requestId, sipaAddress) =>

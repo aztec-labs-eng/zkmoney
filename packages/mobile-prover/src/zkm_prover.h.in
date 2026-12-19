@@ -1,0 +1,53 @@
+#pragma once
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/// Proves one Aztec @AZTEC_VERSION@ transaction with barretenberg, in this process.
+///
+/// inputs_path  a file that holds the PXE's private execution steps, as
+///              serializePrivateExecutionSteps writes them.
+/// out_dir      receives two files, and is created when missing. `proof` holds the proof as
+///              32-byte fields, public inputs first, for
+///              ChonkProofWithPublicInputs.fromBufferArray. `proof.compressed` holds the form a
+///              transaction carries, for compressedProof.
+/// crs_dir      a folder that outlives the call. A proof that needs more of the CRS than the
+///              folder holds downloads it over plain HTTP. The first call's folder serves every
+///              later call.
+/// low_memory   non-zero proves in barretenberg's low memory mode, as `bb prove --slow_low_memory`
+///              does: each polynomial is mapped from its own file under TMPDIR. In 6.0.0 the
+///              mapping is private, so the proof takes about as much memory as in normal mode,
+///              and more time. The mode holds for this call only.
+/// err          receives the reason on failure.
+///
+/// Returns 0 on success and 1 on failure. Calls from several threads take turns. The library of
+/// another Aztec version takes no part in that, so prove with one version at a time.
+int @ZKM_PROVE@(const char* inputs_path,
+                const char* out_dir,
+                const char* crs_dir,
+                int low_memory,
+                char* err,
+                int err_len);
+
+/// Adds one step to a streamed proof, so proving overlaps the PXE's work on the next steps. The
+/// call accumulates the step before this one and holds this one, because Chonk needs the next
+/// circuit's kind to accumulate a circuit.
+///
+/// step_path  a file that holds one private execution step, as serializePrivateExecutionSteps
+///            writes a list of one.
+/// crs_dir    as for @ZKM_PROVE@. Only the first step's folder counts.
+/// first      non-zero starts a new streamed proof, and drops one left open.
+///
+/// Returns 0 on success and 1 on failure, with the reason in err. A failure after the null path
+/// check ends the streamed proof.
+/// Streamed proofs take normal memory mode, and take turns with @ZKM_PROVE@. A streamed proof that
+/// never finishes keeps its memory until the next first step.
+int @ZKM_STREAM_STEP@(const char* step_path, const char* crs_dir, int first, char* err, int err_len);
+
+/// Accumulates the held step, proves, and writes the proof to out_dir as @ZKM_PROVE@ does. The
+/// streamed proof ends either way.
+int @ZKM_STREAM_FINISH@(const char* out_dir, char* err, int err_len);
+
+#ifdef __cplusplus
+}
+#endif

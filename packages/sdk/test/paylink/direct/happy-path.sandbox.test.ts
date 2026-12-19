@@ -151,6 +151,33 @@ describe("PaylinkDirect: deposit flows", () => {
   // deposit -> claim (no proof)
   // =============================================
 
+  it("a claimer resolves a link as soon as its deposit is mined, a block past its anchor", async () => {
+    await receiverWallet.pxe.sync()
+    const memo = "lunch"
+    const paylinkParams = await paylinkService.createPaylinkContract(
+      {
+        amount: 1000000n,
+        hash: 0n,
+        token: token,
+        window: {
+          fromClaimable: 0n,
+          untilClaimable: BigInt((await getChainTimestamp(node)) + 86400),
+          refundableUntil: 0n,
+        },
+        masterSecret: Fr.random(),
+        memo,
+        senderTag: "creator-tag",
+      },
+      DEFAULT_CONTRACTS.paylinkDirect,
+      { profile, resolveSpendMetadata, resolveDepositSpendMetadata },
+    )
+    await waitForPaylinkDepositMined(node, paylinkParams)
+
+    const resolved = await receiverPaylinkService.resolveLink(paylinkParams)
+    expect(resolved.note.amount).toBe(1000000n)
+    expect(resolved.memo).toBe(memo)
+  })
+
   it("deposit -> claim (direct, no proof)", async () => {
     const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect)
     expect(commitment).toBe(0n)

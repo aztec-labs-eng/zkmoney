@@ -83,6 +83,7 @@ describe("transferScan task", () => {
             return { complete: !opts.incomplete, atHead: full ? 100 : undefined, filed: [] }
           },
           readBalance,
+          readDueAt: () => undefined,
         }
       },
       now: () => Date.now(),

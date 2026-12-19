@@ -1,0 +1,295 @@
+import type {
+  EngineAccount,
+  EngineActivity,
+  EngineFailure,
+  EngineL1Wallet,
+} from "@obsidion/mobile-engine/protocol"
+import { useEffect, useReducer, useState } from "react"
+import { AccessibilityInfo } from "react-native"
+import { Button, Notice, NoteLine, useHaptic } from "@obsidion/mobile-ds"
+import { fill, sentences } from "../../logic/fill/fill"
+import {
+  atNode,
+  droppedNotice,
+  droppedVoiceKey,
+  hearOnce,
+  noticeHaptic,
+  noticeUntil,
+  noticeVoiceKey,
+  payeeOf,
+  paymentNotice,
+  retryOf,
+  type EnginePayment,
+  type PaymentNotice as Said,
+} from "../../logic/payment/payment"
+import { copy as paymentCopy } from "../../logic/payment/payment.copy"
+import { copy as moveCopy } from "../../logic/savings/savingsMove.copy"
+import { useTick } from "../../hooks/useTick"
+import type { Reports } from "../../logic/report/report"
+import type { PayTo } from "../PaySheet/PaySheet"
+import { ReportAction } from "../ReportAction/ReportAction"
+import { copy } from "./PaymentNotice.copy"
+
+interface Props {
+  /** The account's payment, or the last it ran. */
+  payment?: EnginePayment
+  /** A payment the person queued, which a restart dropped before it went. */
+  dropped?: EngineAccount["dropped"]
+  activity?: EngineActivity
+  /** The saved wallets, whose names the words use for a withdrawal. */
+  l1Wallets?: readonly EngineL1Wallet[]
+  /** The phone ended the app's background time while the payment ran. */
+  paused: boolean
+  /** The failures the person reported, for Report under a payment that failed. */
+  reports: Reports
+  /** The page that holds the notice is on screen, with no sheet or scanner over it. */
+  open: boolean
+  /** Opens the pay sheet again, for a payment that failed. */
+  onRetry(to: PayTo): void
+  /** How far a proving payment has likely come, from 0 to 1. None, or none known, a spinner. */
+  paymentProgress?(payment: EnginePayment, now: number): number | undefined
+  /** Opens the claim sheet again, for a claim that failed while the page still holds its paylink. */
+  onClaimAgain?(): void
+  /** Opens the move sheet again with the move's amount, for a move to or from Savings that failed. */
+  onMoveAgain?(direction: "in" | "out", amount: string, vault?: string): void
+}
+
+/**
+ * The notice on the payment the app carries once the pay sheet closed: the beat while the page
+ * proves and sends, and a few seconds of "Sent" once the node has it. Below it, one on a queued
+ * payment a restart dropped. Accounts, Wallet and Savings each show it under their balance, and
+ * `PaymentVoice` says its result to VoiceOver.
+ */
+export function PaymentNotice({
+  payment,
+  dropped,
+  activity,
+  l1Wallets,
+  paused,
+  reports,
+  open,
+  onRetry,
+  paymentProgress,
+  onClaimAgain,
+  onMoveAgain,
+}: Props) {
+  const filling = open && paymentProgress && payment?.step === "proving" && !paused
+  useTick(!!filling)
+  const { notice, lost, now } = useNotices(payment, dropped, activity, paused)
+  // Played only while its page shows: under a sheet, a page or the scanner it takes the payment
+  // silently.
+  const felt = noticeHaptic(payment, notice)
+  useHaptic(felt?.key, open ? felt?.haptic : undefined)
+  const retry = payment && retryOf(payment)
+  const retryDropped = dropped && retryOf(dropped)
+  return (
+    <>
+      <Tile
+        notice={notice}
+        progress={filling ? paymentProgress(payment, now) : undefined}
+        l1Wallets={l1Wallets}
+        report={payment?.step === "failed" ? { failure: payment.failure, reports } : undefined}
+        onRetry={
+          payment?.kind === "claimPaylink"
+            ? onClaimAgain
+            : payment?.kind === "moveSavings"
+            ? moveAgain(payment, onMoveAgain)
+            : retry && (() => onRetry(retry))
+        }
+      />
+      <Tile
+        notice={lost}
+        l1Wallets={l1Wallets}
+        // A dropped move names no direction, and another chain's withdrawal can't reopen its network.
+        onRetry={
+          dropped && dropped.kind !== "moveSavings" && retryDropped
+            ? () => onRetry(retryDropped)
+            : undefined
+        }
+      />
+    </>
+  )
+}
+
+/**
+ * Says a payment's result, and a payment a restart dropped, to VoiceOver, whose focus is elsewhere
+ * on the page. Root renders it once: each tab shows its own copy of the notice, and a tab that
+ * opens later would say a standing result again.
+ */
+export function PaymentVoice({
+  payment,
+  dropped,
+  activity,
+  l1Wallets,
+  paused,
+}: Pick<Props, "payment" | "dropped" | "activity" | "l1Wallets" | "paused">) {
+  const { notice, lost } = useNotices(payment, dropped, activity, paused)
+  useHeard(notice, noticeVoiceKey(payment, notice), l1Wallets)
+  useHeard(lost, droppedVoiceKey(dropped), l1Wallets)
+  return null
+}
+
+/** The notices on the payment and on a dropped one, at a `now` that moves on as "Sent" ends. */
+function useNotices(
+  payment: EnginePayment | undefined,
+  dropped: EngineAccount["dropped"],
+  activity: EngineActivity | undefined,
+  paused: boolean,
+) {
+  const now = useNow(noticeUntil(payment))
+  return {
+    notice: paymentNotice(payment, activity, paused, now),
+    lost: droppedNotice(dropped),
+    now,
+  }
+}
+
+/** Says a result, a failure or a dropped payment once per key, even if its words change later. */
+function useHeard(
+  notice: Said | undefined,
+  key: string | undefined,
+  l1Wallets: readonly EngineL1Wallet[] | undefined,
+) {
+  const [hears] = useState(hearOnce)
+  const words = notice && wordsOf(notice, l1Wallets)
+  const heard = key && words ? sentences(words.title, words.body) : undefined
+  useEffect(() => {
+    if (hears(key) && heard) AccessibilityInfo.announceForAccessibility(heard)
+  }, [hears, key, heard])
+}
+
+/**
+ * Try again on a move: its sheet, in its direction, with its amount and through its vault. None once
+ * the node had its burn, since the money may have moved.
+ */
+const moveAgain = (
+  payment: EnginePayment,
+  onMoveAgain: Props["onMoveAgain"],
+): (() => void) | undefined => {
+  const { move, amount, vault } = payment
+  return move && onMoveAgain && !atNode(payment)
+    ? () => onMoveAgain(move, amount, vault)
+    : undefined
+}
+
+interface TileProps {
+  notice: Said | undefined
+  l1Wallets: readonly EngineL1Wallet[] | undefined
+  /** How far the running payment has likely come, from 0 to 1. */
+  progress?: number
+  /** The failure Report sends, for a payment that failed in the page. */
+  report?: { failure: EngineFailure; reports: Reports }
+  /** Try again, for the payment the notice is on. None, no Try again. */
+  onRetry: (() => void) | undefined
+}
+
+function Tile({ notice, l1Wallets, progress, report, onRetry }: TileProps) {
+  const words = notice && wordsOf(notice, l1Wallets)
+  if (!notice || !words) return null
+  switch (notice.kind) {
+    case "running":
+      return (
+        <Notice
+          compact
+          busy
+          sweep
+          icon="info"
+          title={words.title}
+          progress={progress}
+          body={words.body}
+        />
+      )
+    case "sent":
+      return <Notice compact icon="check" tone="brand" title={words.title} body={words.body} />
+    case "failed":
+    case "dropped":
+      return (
+        <Notice compact icon="alert" tone="bad" title={words.title} body={words.body}>
+          {onRetry && <Button buttonStyle="secondary" title={copy.tryAgain} onPress={onRetry} />}
+          {report && (
+            <ReportAction failure={report.failure} title={words.title} reports={report.reports} />
+          )}
+        </Notice>
+      )
+    case "unconfirmed":
+      return <NoteLine icon="clock-outline" label={words.title} />
+  }
+}
+
+function wordsOf(
+  notice: Said,
+  l1Wallets: readonly EngineL1Wallet[] | undefined,
+): { title: string; body?: string } {
+  const payee = payeeOf(notice, l1Wallets)
+  const values = { amount: notice.amount, tag: payee ?? "" }
+  const link = payee === undefined
+  if (notice.move) return moveWordsOf(notice, notice.move.direction)
+  if (notice.claim && notice.kind !== "dropped") {
+    const from = notice.tag !== undefined
+    switch (notice.kind) {
+      case "running":
+        return {
+          title: fill(from ? copy.claim.running : copy.claim.runningNoTag, values),
+          body: beatOf(notice),
+        }
+      case "sent":
+        return { title: fill(from ? copy.claim.received : copy.claim.receivedNoTag, values) }
+      case "unconfirmed":
+        return { title: fill(copy.claim.unconfirmed, values) }
+      case "failed":
+        return { title: copy.claim.failed, body: copy.claim.failedBody }
+    }
+  }
+  switch (notice.kind) {
+    case "running":
+      return {
+        title: fill(link ? paymentCopy.creating : paymentCopy.sending, values),
+        body: beatOf(notice),
+      }
+    case "sent":
+      return { title: fill(copy.sent, values), body: copy.sentBody }
+    case "unconfirmed":
+      return { title: link ? copy.unconfirmedLink : fill(copy.unconfirmed, values) }
+    case "failed":
+      return { title: link ? copy.failedLink : copy.failed, body: copy.failedBody }
+    case "dropped":
+      return { title: fill(link ? copy.droppedLink : copy.dropped, values), body: copy.droppedBody }
+  }
+}
+
+function moveWordsOf(notice: Said, direction: "in" | "out" | undefined) {
+  const values = { amount: notice.amount }
+  switch (notice.kind) {
+    case "running":
+      return {
+        title: fill(direction ? moveCopy.what[direction] : copy.move.running, values),
+        body: beatOf(notice),
+      }
+    case "sent":
+      return { title: direction ? copy.move.sent[direction] : fill(copy.move.running, values) }
+    case "unconfirmed":
+      return { title: copy.move.unconfirmed }
+    case "failed":
+      return notice.move?.reached
+        ? moveCopy.failure.reached
+        : { title: copy.move.failed, body: copy.failedBody }
+    case "dropped":
+      return { title: fill(copy.move.dropped, values), body: copy.droppedBody }
+  }
+}
+
+const beatOf = (notice: Extract<Said, { kind: "running" }>) =>
+  [copy.beat[notice.beat], notice.paused && paymentCopy.paused].filter(Boolean).join(" ")
+
+/** The time, drawn again at `until`, when what shows depends on it. */
+function useNow(until: number | undefined) {
+  const [, redraw] = useReducer((n: number) => n + 1, 0)
+  useEffect(() => {
+    if (until === undefined) return
+    const wait = until - Date.now()
+    if (wait <= 0) return
+    const timer = setTimeout(redraw, wait)
+    return () => clearTimeout(timer)
+  }, [until])
+  return Date.now()
+}
