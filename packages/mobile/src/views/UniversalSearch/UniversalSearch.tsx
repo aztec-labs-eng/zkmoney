@@ -596,7 +596,7 @@ function useScanned(
   return afterScan(reading.reply, contacts)
 }
 
-/** The search shows on the search dock's card, where a group's label lines up with its rows' text. */
+/** The search shows in the search dock, where a group's label lines up with its rows' text. */
 const OnCard = createContext(false)
 
 function SectionLabel({ children }: { children: string }) {

@@ -150,6 +150,11 @@ public final class WalletEngineModule: Module {
       RememberedAccount.json(RememberedAccount.read()) ?? "[]"
     }
 
+    /// The passkeys the phone has seen on a security key, by id in base64url. Read at once.
+    Function("securityKeyPasskeys") { () -> [String] in
+      SecurityKeyPasskeys.all().map(\.base64url)
+    }
+
     /// Forgets the account whose last used passkey is `credentialId`. The key the phone kept is the
     /// last used account's, so it goes with that account.
     Function("forgetRememberedAccount") { (credentialId: String) in
@@ -288,8 +293,14 @@ public final class WalletEngineModule: Module {
       }
       let prompt = PasskeyPrompt(window: window)
       let onSecurityKey = allowed.map { SecurityKeyPasskeys.holds($0) } ?? false
+      // The last used passkey of a remembered account answered here, so the phone knows whether it
+      // is on a key. Another one, which the log-in sheet offers, may be on a key it never saw.
+      let unseen = credentialId.map { id in
+        !RememberedAccount.read().contains { $0.credentialId == id }
+      } ?? false
       guard
-        let asked = try await prompt.ask(request, allowing: allowed, onSecurityKey: onSecurityKey)
+        let asked = try await prompt.ask(
+          request, allowing: allowed, onSecurityKey: onSecurityKey, unseen: unseen)
       else { return nil }
       if asked.onSecurityKey { SecurityKeyPasskeys.remember(asked.credential) }
       try await host.untilLoaded()

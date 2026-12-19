@@ -1,3 +1,4 @@
+import { BlurView } from "expo-blur"
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react"
 import {
   BackHandler,
@@ -11,14 +12,24 @@ import {
 } from "react-native"
 import Animated, {
   Easing,
+  Extrapolation,
+  KeyboardState,
+  interpolate,
   runOnJS,
+  useAnimatedKeyboard,
+  useAnimatedProps,
+  useAnimatedReaction,
   useAnimatedStyle,
+  useDerivedValue,
   useSharedValue,
+  withDelay,
   withTiming,
+  type SharedValue,
 } from "react-native-reanimated"
 import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context"
 import { copy } from "./SearchDock.copy"
 import { Disc } from "./Disc"
+import { Glass, liquidGlass } from "./Glass"
 import { Icon, type IconName } from "./Icon"
 import { pressable } from "./pressable"
 import { useReduceMotion } from "./reduceMotion"
@@ -28,6 +39,15 @@ import { themedStyles, usePalette } from "./theme"
 import { usePageSides } from "./usePageSides"
 
 const ios = Platform.OS === "ios"
+const AnimatedBlur = Animated.createAnimatedComponent(BlurView)
+
+/** How long the search and the menu take to come and go, in ms, and their curve. */
+const DURATION = 340
+const CURVE = Easing.bezier(0.25, 0.8, 0.25, 1)
+/** Between one tab rising out of the grid and the next, in ms. */
+const STAGGER = 35
+/** How strongly the page blurs under the open search or menu on iOS 26, out of 100. */
+const BLUR = 90
 
 export interface SearchDockTab<K extends string> {
   name: K
@@ -45,11 +65,14 @@ export interface SearchDockMenu<K extends string> {
 
 export interface SearchDockProps<K extends string> {
   menu: SearchDockMenu<K>
-  /** The search is open: what it found shows over the dock, and the page dims under it. */
+  /** The search is open: what it found shows on the page over the dock, and the page dims under it. */
   open: boolean
   /** The field took focus, which opens the search. */
   onOpen(): void
-  /** Closes the search: a tap on the dimmed page, Android's back, VoiceOver's escape, and the grid button. */
+  /**
+   * Closes the search: a tap on the dimmed page, the close button beside the field, Android's back
+   * and VoiceOver's escape.
+   */
   onClose(): void
   value: string
   onChangeText(text: string): void
@@ -61,7 +84,7 @@ export interface SearchDockProps<K extends string> {
   clear: { label: string; onPress(): void }
   /** The keyboard's Go key. */
   onSubmit?(): void
-  /** The search has closed and its card has faded out. */
+  /** The search has closed and what it found has faded out. */
   onClosed?(): void
   /**
    * The menu or the search is open, so the rest of the screen should leave TalkBack's reach, as
@@ -73,20 +96,22 @@ export interface SearchDockProps<K extends string> {
   /** A page with its own head is open: the dock steps aside, as the tab bar does. */
   hidden?: boolean
   /**
-   * What the search found, on a card over the dock: a ScrollView no taller than what it holds
-   * (`flexGrow: 0`) that may shrink (`flexShrink: 1`), so it scrolls once the card meets the top bar.
+   * What the search found, on the page from just below the status bar down to the dock: a
+   * ScrollView no taller than what it holds (`flexGrow: 0`) that may shrink (`flexShrink: 1`), so it
+   * scrolls once it fills the room.
    */
   children: ReactNode
 }
 
 /**
  * The phone shell's bottom bar in place of the tab bar: a grid button and a search field that is
- * always at full width. The grid raises the tabs as a stack of pills over the dimmed page, the open
- * one in the action fill, and turns into a cross that closes them, as a tap outside does. VoiceOver
- * reads the grid button by the tabs it lists, and the open one. The field is the search: focused, it
- * rises with the keyboard, the page dims under it, and what the search found shows on a card above
- * it. The grid stays beside it and leaves the search for the menu. The page fades into the canvas
- * under the dock. The menu and the card fade in, at once when the phone asks for less motion.
+ * always at full width, as iOS 26's own search draws it. The grid raises the tabs as a stack of
+ * pills over the dimmed page, one after another, the open one in the action fill, and turns into a
+ * cross that closes them, as a tap outside does. VoiceOver reads the grid button by the tabs it lists,
+ * and the open one. The field is the search: focused, it rises with the keyboard, the grid steps aside
+ * for a close button at the field's end, the page dims, blurred on iOS 26, and what the search found
+ * shows on the page itself. From iOS 26 the pieces are Liquid Glass. Everything comes at once when the
+ * phone asks for less motion.
  */
 export function SearchDock<K extends string>({
   menu,
@@ -115,8 +140,9 @@ export function SearchDock<K extends string>({
   const [listing, setListing] = useState(false)
   const { lift, focus, blur } = useLift(frame.y + frame.height)
   const veil = usePresence(open || listing, reduce)
-  const card = usePresence(open, reduce, space[16], onClosed)
-  const tabs = usePresence(listing, reduce, space[16])
+  const results = usePresence(open, reduce, 0, onClosed)
+  // The menu stays until its last pill has gone back into the grid.
+  const tabs = usePresence(listing, reduce, STAGGER * Math.max(0, menu.tabs.length - 1))
   const modal = open || listing
 
   const wasOpen = useRef(open)
@@ -167,74 +193,36 @@ export function SearchDock<K extends string>({
         pointerEvents="none"
         style={[styles.fade, { height: bottom + size.dock + 2 * space[40] }]}
       />
-      {veil.mounted && (
-        <Animated.View
-          pointerEvents={modal ? "auto" : "none"}
-          style={[StyleSheet.absoluteFill, veil.style]}
-        >
-          <View style={[StyleSheet.absoluteFill, styles.scrim]} />
-          <Pressable
-            accessible={false}
-            importantForAccessibility="no"
-            onPress={dismiss}
-            style={StyleSheet.absoluteFill}
-          />
-        </Animated.View>
-      )}
+      {veil.mounted && <Veil p={veil.p} modal={modal} onPress={dismiss} />}
       <Animated.View
         pointerEvents="box-none"
         style={[
           styles.column,
           {
-            paddingTop: insets.top + layout.topBarInset + size.iconButton + space[16],
+            paddingTop: insets.top + layout.topBarInset,
             paddingLeft: sides.left,
             paddingRight: sides.right,
           },
           rest,
         ]}
       >
-        {card.mounted && (
-          <Animated.View pointerEvents={open ? "auto" : "none"} style={[styles.card, card.style]}>
+        {results.mounted && (
+          <PageResults p={results.p} open={open}>
             {children}
-          </Animated.View>
+          </PageResults>
         )}
         <View pointerEvents="box-none" style={styles.row}>
-          <View pointerEvents="box-none">
+          <Tuck p={results.p} side="start" shown={!open}>
             {tabs.mounted && (
-              <Animated.View
-                pointerEvents={listing ? "box-none" : "none"}
-                style={[styles.tabs, tabs.style]}
-              >
-                {menu.tabs.map((tab) => {
-                  const on = tab.name === menu.activeTab
-                  return (
-                    <Pressable
-                      key={tab.name}
-                      accessibilityRole="button"
-                      accessibilityLabel={tab.label}
-                      accessibilityState={{ selected: on }}
-                      onPress={() => {
-                        setListing(false)
-                        menu.onTabChange(tab.name)
-                      }}
-                      style={({ pressed }) => [
-                        styles.tab,
-                        on && styles.tabOn,
-                        pressed && pressable.pressed,
-                      ]}
-                    >
-                      <Disc icon={tab.icon} size={size.rowMark} tone={on ? "onBrand" : "control"} />
-                      <Text
-                        variant="label"
-                        tone={on ? "white" : "primary"}
-                        maxFontSizeMultiplier={1.3}
-                      >
-                        {tab.label}
-                      </Text>
-                    </Pressable>
-                  )
-                })}
-              </Animated.View>
+              <PillMenu
+                listing={listing}
+                menu={menu}
+                reduce={reduce}
+                onPick={(name) => {
+                  setListing(false)
+                  menu.onTabChange(name)
+                }}
+              />
             )}
             <Pressable
               accessibilityRole="button"
@@ -243,72 +231,362 @@ export function SearchDock<K extends string>({
               }
               accessibilityState={{ expanded: listing }}
               accessibilityValue={activeLabel ? { text: activeLabel } : undefined}
-              onPress={() => {
-                if (open) onClose()
-                setListing(!listing)
-              }}
-              style={({ pressed }) => [styles.grid, pressed && pressable.pressed]}
+              focusable={!open}
+              onPress={() => setListing(!listing)}
+              style={({ pressed }) => pressed && !liquidGlass && pressable.pressed}
             >
-              <Icon
-                name={listing ? "close" : "grid"}
-                size={size.menuIcon}
-                color={color.textPrimary}
-              />
-            </Pressable>
-          </View>
-          <View style={[styles.field, open && styles.focused, disabled && styles.off]}>
-            <Icon name="search-field" size={20} color={open ? color.action : color.textSecondary} />
-            <TextInput
-              ref={input}
-              value={value}
-              onChangeText={onChangeText}
-              onFocus={() => {
-                focus()
-                setListing(false)
-                if (!open) onOpen()
-              }}
-              onBlur={blur}
-              onSubmitEditing={onSubmit}
-              submitBehavior="submit"
-              accessibilityLabel={label}
-              accessibilityState={{ disabled }}
-              editable={!disabled}
-              placeholder={placeholder}
-              placeholderTextColor={color.textSecondary}
-              maxFontSizeMultiplier={1.3}
-              selectionColor={color.fieldFocus}
-              autoCapitalize="none"
-              autoCorrect={false}
-              spellCheck={false}
-              returnKeyType="go"
-              style={styles.input}
-            />
-            {value !== "" && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={clear.label}
-                hitSlop={space[12]}
-                onPress={clear.onPress}
-                style={({ pressed }) => [styles.clear, pressed && pressable.pressed]}
+              <Glass
+                fill={color.float}
+                interactive
+                style={[styles.grid, !liquidGlass && styles.lift]}
               >
-                <Icon name="x-bold" size={size.clearIcon} color={color.textSecondary} />
-              </Pressable>
-            )}
-          </View>
+                <GridIcon p={tabs.p} />
+              </Glass>
+            </Pressable>
+          </Tuck>
+          <Glass
+            fill={color.float}
+            style={[
+              styles.field,
+              !liquidGlass && styles.lift,
+              !liquidGlass && styles.solidField,
+              !liquidGlass && open && styles.focused,
+              !liquidGlass && disabled && styles.off,
+            ]}
+          >
+            <View style={[styles.fieldInside, liquidGlass && disabled && styles.off]}>
+              <Icon
+                name="search-field"
+                size={20}
+                color={open ? color.dockSearching : color.textSecondary}
+              />
+              <TextInput
+                ref={input}
+                value={value}
+                onChangeText={onChangeText}
+                onFocus={() => {
+                  focus()
+                  setListing(false)
+                  if (!open) onOpen()
+                }}
+                onBlur={blur}
+                onSubmitEditing={onSubmit}
+                submitBehavior="submit"
+                accessibilityLabel={label}
+                accessibilityState={{ disabled }}
+                editable={!disabled}
+                placeholder={placeholder}
+                placeholderTextColor={color.textSecondary}
+                maxFontSizeMultiplier={1.3}
+                selectionColor={color.fieldFocus}
+                autoCapitalize="none"
+                autoCorrect={false}
+                spellCheck={false}
+                returnKeyType="go"
+                style={styles.input}
+              />
+              {value !== "" && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={clear.label}
+                  hitSlop={space[12]}
+                  onPress={clear.onPress}
+                  style={({ pressed }) => [styles.clear, pressed && pressable.pressed]}
+                >
+                  <Icon name="x-bold" size={size.clearIcon} color={color.textSecondary} />
+                </Pressable>
+              )}
+            </View>
+          </Glass>
+          <Tuck p={results.p} side="end" shown={open}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={copy.close}
+              focusable={open}
+              onPress={dismiss}
+              style={({ pressed }) => pressed && !liquidGlass && pressable.pressed}
+            >
+              <Glass
+                fill={color.float}
+                interactive
+                style={[styles.grid, !liquidGlass && styles.lift]}
+              >
+                <Icon name="close" size={size.menuIcon} color={color.textPrimary} />
+              </Glass>
+            </Pressable>
+          </Tuck>
         </View>
       </Animated.View>
     </View>
   )
 }
 
+/** Runs a shared value to `to` on the dock's curve, at once when the phone asks for less motion. */
+function drive(to: number, reduce: boolean, done?: (finished?: boolean) => void): number {
+  return withTiming(to, { duration: reduce ? 0 : DURATION, easing: CURVE }, done)
+}
+
+/**
+ * The page under the open search or menu: blurred on iOS 26, then dimmed in its own color, lighter
+ * over the blur. A tap on it closes them.
+ */
+function Veil({ p, modal, onPress }: { p: SharedValue<number>; modal: boolean; onPress(): void }) {
+  const styles = useStyles()
+  const dim = liquidGlass ? opacity.dockBlurScrim : opacity.dockScrim
+  const tint = useAnimatedStyle(() => ({ opacity: p.value * dim }))
+  // UIKit's blur draws nothing under a faded parent, so its strength is what changes.
+  const strength = useAnimatedProps(() => ({
+    intensity: interpolate(p.value, [0, 1], [0, BLUR], Extrapolation.CLAMP),
+  }))
+  return (
+    <View pointerEvents={modal ? "auto" : "none"} style={StyleSheet.absoluteFill}>
+      {liquidGlass && (
+        <AnimatedBlur
+          tint="systemUltraThinMaterial"
+          intensity={0}
+          animatedProps={strength}
+          style={StyleSheet.absoluteFill}
+        />
+      )}
+      <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, tint]} />
+      <Pressable
+        accessible={false}
+        importantForAccessibility="no"
+        onPress={onPress}
+        style={StyleSheet.absoluteFill}
+      />
+    </View>
+  )
+}
+
+/** What the search found, on the page itself up to the status bar, rising as it fades in. */
+function PageResults({
+  p,
+  open,
+  children,
+}: {
+  p: SharedValue<number>
+  open: boolean
+  children: ReactNode
+}) {
+  const styles = useStyles()
+  const style = useAnimatedStyle(() => ({
+    opacity: interpolate(p.value, [0.2, 1], [0, 1], Extrapolation.CLAMP),
+    transform: [{ translateY: (1 - p.value) * space[24] }],
+  }))
+  return (
+    <Animated.View pointerEvents={open ? "box-none" : "none"} style={[styles.results, style]}>
+      {children}
+    </Animated.View>
+  )
+}
+
+/**
+ * The grid button and its menu, or the close button at the field's end, stepping aside as the search
+ * opens (`p`): the grid leaves the field all the width, and the close button comes in. Glass only
+ * shrinks, since UIKit draws none under a faded parent. While not `shown`, it takes no touch and
+ * screen readers skip it.
+ */
+function Tuck({
+  p,
+  side,
+  shown,
+  children,
+}: {
+  p: SharedValue<number>
+  side: "start" | "end"
+  shown: boolean
+  children: ReactNode
+}) {
+  const style = useAnimatedStyle(() => {
+    const share = side === "start" ? 1 - p.value : p.value
+    const margin = (share - 1) * space[10]
+    return {
+      width: share * size.dock,
+      marginRight: side === "start" ? margin : 0,
+      marginLeft: side === "end" ? margin : 0,
+      opacity: liquidGlass ? 1 : interpolate(share, [0, 0.4], [0, 1], Extrapolation.CLAMP),
+      transform: [{ scale: interpolate(share, [0, 1], [liquidGlass ? 0 : 0.4, 1]) }],
+    }
+  })
+  return (
+    <Animated.View
+      pointerEvents={shown ? "box-none" : "none"}
+      accessibilityElementsHidden={!shown}
+      importantForAccessibility={shown ? "auto" : "no-hide-descendants"}
+      style={[{ alignItems: "center" }, style]}
+    >
+      {children}
+    </Animated.View>
+  )
+}
+
+/** The grid turning into the cross that closes its menu. */
+function GridIcon({ p }: { p: SharedValue<number> }) {
+  const { color } = usePalette()
+  const grid = useAnimatedStyle(() => ({
+    opacity: interpolate(p.value, [0, 0.6], [1, 0], Extrapolation.CLAMP),
+    transform: [
+      { rotate: `${p.value * 90}deg` },
+      { scale: interpolate(p.value, [0, 1], [1, 0.6]) },
+    ],
+  }))
+  const cross = useAnimatedStyle(() => ({
+    opacity: interpolate(p.value, [0.4, 1], [0, 1], Extrapolation.CLAMP),
+    transform: [
+      { rotate: `${(p.value - 1) * 90}deg` },
+      { scale: interpolate(p.value, [0, 1], [0.6, 1]) },
+    ],
+  }))
+  return (
+    <View style={{ width: size.menuIcon, height: size.menuIcon }}>
+      <Animated.View style={[StyleSheet.absoluteFill, grid]}>
+        <Icon name="grid" size={size.menuIcon} color={color.textPrimary} />
+      </Animated.View>
+      <Animated.View style={[StyleSheet.absoluteFill, cross]}>
+        <Icon name="close" size={size.menuIcon} color={color.textPrimary} />
+      </Animated.View>
+    </View>
+  )
+}
+
+/** The menu: a stack of pills over the grid, rising out of it one after another. */
+function PillMenu<K extends string>({
+  listing,
+  menu,
+  reduce,
+  onPick,
+}: {
+  listing: boolean
+  menu: SearchDockMenu<K>
+  reduce: boolean
+  onPick(name: K): void
+}) {
+  const styles = useStyles()
+  return (
+    <View pointerEvents={listing ? "box-none" : "none"} style={styles.tabs}>
+      {menu.tabs.map((tab, index) => (
+        <Pill
+          key={tab.name}
+          tab={tab}
+          on={tab.name === menu.activeTab}
+          below={menu.tabs.length - 1 - index}
+          above={index}
+          listing={listing}
+          reduce={reduce}
+          onPress={() => onPick(tab.name)}
+        />
+      ))}
+    </View>
+  )
+}
+
+/**
+ * A tab's pill, on its own clock: it rises out of the grid after the pills `below` it, and goes back
+ * after the ones `above` it.
+ */
+function Pill({
+  tab,
+  on,
+  below,
+  above,
+  listing,
+  reduce,
+  onPress,
+}: {
+  tab: SearchDockTab<string>
+  on: boolean
+  below: number
+  above: number
+  listing: boolean
+  reduce: boolean
+  onPress(): void
+}) {
+  const styles = useStyles()
+  const { color } = usePalette()
+  const t = useSharedValue(0)
+  useEffect(() => {
+    const wait = reduce ? 0 : (listing ? below : above) * STAGGER
+    t.value = withDelay(wait, drive(listing ? 1 : 0, reduce))
+  }, [listing, reduce])
+  // From the pill's middle down to the grid's middle.
+  const drop = size.dock / 2 + space[32] + below * (size.dockTab + space[10]) + size.dockTab / 2
+  const style = useAnimatedStyle(() => ({
+    opacity: liquidGlass ? 1 : interpolate(t.value, [0, 0.35], [0, 1], Extrapolation.CLAMP),
+    transform: [
+      { translateY: (1 - t.value) * drop },
+      { scale: interpolate(t.value, [0, 1], [liquidGlass ? 0.2 : 0.5, 1]) },
+    ],
+  }))
+  return (
+    <Animated.View style={[styles.fromLeft, style]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={tab.label}
+        accessibilityState={{ selected: on }}
+        onPress={onPress}
+        style={({ pressed }) => pressed && !liquidGlass && pressable.pressed}
+      >
+        <Glass fill={color.float} interactive style={[styles.tab, !liquidGlass && styles.lift]}>
+          {/* Over the glass, since iOS 26's glass would pale a fill under it. */}
+          {on && <View style={[StyleSheet.absoluteFill, styles.tabOn]} />}
+          <View style={styles.tabInside}>
+            <Disc icon={tab.icon} size={size.rowMark} tone={on ? "onBrand" : "control"} />
+            <Text variant="label" tone={on ? "white" : "primary"} maxFontSizeMultiplier={1.3}>
+              {tab.label}
+            </Text>
+          </View>
+        </Glass>
+      </Pressable>
+    </Animated.View>
+  )
+}
+
 /**
  * How far the keyboard reaches up over the screen while the dock's field has focus, on the UI
- * thread, with the field's `focus` and `blur` to call. It follows the keyboard's own motion on iOS,
- * and catches up once the keyboard is up on Android, which says nothing sooner. iOS can tell of the
- * keyboard before the field's focus reaches JS, so `focus` lifts the dock to where it last went.
- * `end` is the screen's lower edge in the window.
+ * thread, with the field's `focus` and `blur` to call. On iOS it follows the keyboard's frame each
+ * frame. On Android it catches up once the keyboard is up, since Android says nothing sooner. `end` is
+ * the screen's lower edge in the window.
  */
 function useLift(end: number) {
+  const timed = useTimedLift(end)
+  const keyboard = useIosKeyboard()
+  const focused = useSharedValue(false)
+  // The dock's field has the keyboard, or the keyboard it had is still going down.
+  const owner = useSharedValue(false)
+  useAnimatedReaction(
+    () => keyboard?.state.value,
+    (state) => {
+      if (!focused.value && state === KeyboardState.CLOSED) owner.value = false
+    },
+  )
+  const android = timed.lift
+  const lift = useDerivedValue(() => {
+    if (keyboard) return owner.value ? keyboard.height.value : 0
+    return android.value
+  })
+  return {
+    lift,
+    focus() {
+      timed.focus()
+      focused.value = true
+      owner.value = true
+    },
+    blur() {
+      timed.blur()
+      focused.value = false
+      if (!keyboard || keyboard.state.value === KeyboardState.CLOSED) owner.value = false
+    },
+  }
+}
+
+/** The keyboard's height and state on the UI thread, on iOS only. */
+const useIosKeyboard: () => ReturnType<typeof useAnimatedKeyboard> | undefined = ios
+  ? () => useAnimatedKeyboard()
+  : () => undefined
+
+/** The keyboard's reach on Android, eased on the keyboard's curve once Android tells of it. */
+function useTimedLift(end: number) {
   const lift = useSharedValue(0)
   const focused = useRef(false)
   const last = useRef({ overlap: 0, duration: 0 })
@@ -319,21 +597,19 @@ function useLift(end: number) {
     })
   }
   useEffect(() => {
+    if (ios) return
     // A keyboard for another field moves nothing, but one going away always lets the dock down.
-    const changed = (e: KeyboardEvent) => {
-      const overlap = Math.max(0, end - e.endCoordinates.screenY)
-      last.current = { overlap, duration: e.duration }
-      if (overlap === 0 || focused.current) move(overlap, e.duration)
-    }
-    const subscriptions = ios
-      ? [Keyboard.addListener("keyboardWillChangeFrame", changed)]
-      : [
-          Keyboard.addListener("keyboardDidShow", changed),
-          Keyboard.addListener("keyboardDidHide", () => {
-            last.current = { overlap: 0, duration: 0 }
-            move(0)
-          }),
-        ]
+    const subscriptions = [
+      Keyboard.addListener("keyboardDidShow", (e: KeyboardEvent) => {
+        const overlap = Math.max(0, end - e.endCoordinates.screenY)
+        last.current = { overlap, duration: e.duration }
+        if (overlap === 0 || focused.current) move(overlap, e.duration)
+      }),
+      Keyboard.addListener("keyboardDidHide", () => {
+        last.current = { overlap: 0, duration: 0 }
+        move(0)
+      }),
+    ]
     return () => subscriptions.forEach((subscription) => subscription.remove())
   }, [end])
   return {
@@ -349,11 +625,11 @@ function useLift(end: number) {
 }
 
 /**
- * Keeps what `on` shows mounted while it fades out, and fades it in, rising by `rise`, as it comes.
- * `onGone` runs once what showed has faded out.
+ * Keeps what `on` shows mounted while it goes, and runs `p` to 1 as it comes and back to 0 as it
+ * goes. Going waits `hold` ms first. `onGone` runs once what showed has gone.
  */
-function usePresence(on: boolean, reduce: boolean, rise = 0, onGone?: () => void) {
-  const shown = useSharedValue(on ? 1 : 0)
+function usePresence(on: boolean, reduce: boolean, hold = 0, onGone?: () => void) {
+  const p = useSharedValue(on ? 1 : 0)
   const [mounted, setMounted] = useState(on)
   if (on && !mounted) setMounted(true)
   const latest = useRef(onGone)
@@ -361,7 +637,7 @@ function usePresence(on: boolean, reduce: boolean, rise = 0, onGone?: () => void
     latest.current = onGone
   })
   const wasOn = useRef(on)
-  // `on` turned false and what showed has yet to fade out.
+  // `on` turned false and what showed has yet to go.
   const going = useRef(false)
   useEffect(() => {
     going.current = wasOn.current ? !on : going.current && !on
@@ -373,19 +649,13 @@ function usePresence(on: boolean, reduce: boolean, rise = 0, onGone?: () => void
       going.current = false
       latest.current?.()
     }
-    shown.value = withTiming(
-      on ? 1 : 0,
-      { duration: reduce ? 0 : motion.search, easing: Easing.out(Easing.cubic) },
-      (finished) => {
-        if (finished && !on) runOnJS(gone)()
-      },
-    )
+    const run = drive(on ? 1 : 0, reduce, (finished) => {
+      "worklet"
+      if (finished && !on) runOnJS(gone)()
+    })
+    p.value = on || reduce || hold === 0 ? run : withDelay(hold, run)
   }, [on, reduce])
-  const style = useAnimatedStyle(() => ({
-    opacity: shown.value,
-    transform: [{ translateY: (1 - shown.value) * rise }],
-  }))
-  return { mounted, style }
+  return { mounted, p }
 }
 
 const useStyles = themedStyles(({ color, gradient, shadow }) => ({
@@ -396,15 +666,10 @@ const useStyles = themedStyles(({ color, gradient, shadow }) => ({
     bottom: 0,
     backgroundImage: gradient.dockFade,
   },
-  scrim: { backgroundColor: color.canvas, opacity: opacity.dockScrim },
+  scrim: { backgroundColor: color.canvas },
   column: { ...StyleSheet.absoluteFill, justifyContent: "flex-end", gap: space[10] },
-  card: {
-    flexShrink: 1,
-    padding: space[8],
-    borderRadius: radius[24],
-    backgroundColor: color.float,
-    boxShadow: shadow.dock,
-  },
+  results: { flex: 1 },
+  lift: { boxShadow: shadow.dock },
   row: { flexDirection: "row", alignItems: "center", gap: space[10] },
   grid: {
     width: size.dock,
@@ -412,8 +677,6 @@ const useStyles = themedStyles(({ color, gradient, shadow }) => ({
     borderRadius: radius.full,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: color.float,
-    boxShadow: shadow.dock,
   },
   tabs: {
     position: "absolute",
@@ -422,31 +685,29 @@ const useStyles = themedStyles(({ color, gradient, shadow }) => ({
     alignItems: "flex-start",
     gap: space[10],
   },
-  tab: {
-    minHeight: size.dockTab,
+  fromLeft: { transformOrigin: "0% 50%" },
+  tab: { minHeight: size.dockTab, borderRadius: radius.full, justifyContent: "center" },
+  tabInside: {
     flexDirection: "row",
     alignItems: "center",
     gap: space[10],
     paddingLeft: space[6],
     paddingRight: space[20],
-    borderRadius: radius.full,
-    backgroundColor: color.float,
-    boxShadow: shadow.dock,
   },
-  tabOn: { backgroundColor: color.action, backgroundImage: gradient.brand },
-  field: {
+  tabOn: {
+    borderRadius: radius.full,
+    backgroundColor: color.action,
+    backgroundImage: gradient.brand,
+  },
+  field: { flex: 1, height: size.dock, borderRadius: radius.full },
+  solidField: { borderWidth: 1, borderColor: color.float },
+  fieldInside: {
     flex: 1,
-    height: size.dock,
     flexDirection: "row",
     alignItems: "center",
     gap: space[10],
     paddingLeft: space[16],
     paddingRight: space[16],
-    borderRadius: radius.full,
-    borderWidth: 1,
-    borderColor: color.float,
-    backgroundColor: color.float,
-    boxShadow: shadow.dock,
   },
   focused: { borderColor: color.fieldFocus },
   off: { opacity: opacity.off },

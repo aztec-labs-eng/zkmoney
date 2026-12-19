@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 import { StyleSheet, View } from "react-native"
 import { Disc, NoteLine, Sheet, SheetHead, size, space } from "@obsidion/mobile-ds"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
+import type { PasskeyChoice } from "../../logic/passkeyChoice/passkeyChoice"
 import { fill } from "../../logic/fill/fill"
 import type { ShownLink } from "../../logic/links/links"
 import { copy } from "./LinkSheetFrame.copy"
@@ -15,7 +16,11 @@ export interface LinkSheetProps {
   remembered?: string
   /** A sign-in runs. */
   signingIn: boolean
+  /** The remembered account's passkeys, once Log in found several, for the person to pick one. */
+  choices: readonly PasskeyChoice[] | undefined
   onLogIn(): void
+  /** Asks the phone for that passkey alone. */
+  onChoose(credentialId: string): void
   onClose(): void
 }
 
