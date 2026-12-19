@@ -1,3 +1,4 @@
+import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
 import { StyleSheet, View } from "react-native"
 import {
   Button,
@@ -15,17 +16,19 @@ import {
 import { copy as activityCopy } from "../../logic/activity/activity.copy"
 import { sentences } from "../../logic/fill/fill"
 import { copy } from "../../logic/outcome/outcome.copy"
-import type { Retry, ShownOutcome } from "../../logic/outcome/outcome"
+import type { Outcome } from "../../logic/outcome/outcome"
 import type { Reports } from "../../logic/report/report"
 import { tryAgain } from "../FailureMessage/FailureMessage.copy"
 import { copy as reportCopy } from "../ReportAction/ReportAction.copy"
 import { ReportNote, useReport } from "../ReportAction/ReportAction"
 
 interface Props {
-  shown: ShownOutcome
+  outcome: Outcome
+  /** The payment's failure, which Report sends, while the page still holds it. */
+  failure?: EngineFailure | undefined
   reports: Reports
-  /** Opens the pay sheet or the move sheet again, where `shown` offers Try again. */
-  onRetry(retry: Retry): void
+  /** Try again, where the payment can run again. */
+  onRetry?: (() => void) | undefined
   /** VoiceOver reads the tile as it appears: the outcome took the place of a sheet on screen. */
   announce?: boolean
 }
@@ -34,27 +37,26 @@ interface Props {
  * A failed payment's outcome, Paper's M1.4, with Report while the page still holds the failure and
  * Try again where the payment can run again. It is read-only, so its sheet has no close cross.
  */
-export function PaymentOutcome({ shown, reports, onRetry, announce }: Props) {
-  const { outcome, failure, retry } = shown
-  const { title, subtitle, amount, facts, tile } = outcome
+export function PaymentOutcome({ outcome, failure, reports, onRetry, announce }: Props) {
+  const { title, subtitle, amount, facts, tile, standing } = outcome
   const report = useReport({ failure, title: sentences(tile.title, tile.body), reports })
-  const failed = activityCopy.status.failed
+  const pill = standing
+    ? ({ label: standing, icon: "clock", tone: "pending" } as const)
+    : ({ label: activityCopy.status.failed, icon: "x-bold", tone: "failed" } as const)
   const rows: DetailItem[] = [
-    {
-      label: copy.facts.amount,
-      value: (
-        <Text variant="bodyMed" tone="secondary" style={styles.struck}>
-          {amount}
-        </Text>
-      ),
-      spoken: amount,
-    },
+    standing
+      ? [copy.facts.amount, amount]
+      : {
+          label: copy.facts.amount,
+          value: (
+            <Text variant="bodyMed" tone="secondary" style={styles.struck}>
+              {amount}
+            </Text>
+          ),
+          spoken: amount,
+        },
     ...facts,
-    {
-      label: copy.facts.status,
-      value: <StatusPill label={failed} icon="x-bold" tone="failed" />,
-      spoken: failed,
-    },
+    { label: copy.facts.status, value: <StatusPill {...pill} />, spoken: pill.label },
   ]
   return (
     <>
@@ -67,7 +69,7 @@ export function PaymentOutcome({ shown, reports, onRetry, announce }: Props) {
       <Callout tone="bad" title={tile.title} body={tile.body} announce={announce}>
         {report?.note && <ReportNote {...report} />}
       </Callout>
-      {(report || retry) && (
+      {(report || onRetry) && (
         <View style={styles.buttons}>
           {report && (
             // Stays once tapped, so Try again keeps its place while the tile says what came of it.
@@ -80,9 +82,9 @@ export function PaymentOutcome({ shown, reports, onRetry, announce }: Props) {
               />
             </View>
           )}
-          {retry && (
+          {onRetry && (
             <View style={styles.half}>
-              <Button title={tryAgain} onPress={() => onRetry(retry)} />
+              <Button title={tryAgain} onPress={onRetry} />
             </View>
           )}
         </View>

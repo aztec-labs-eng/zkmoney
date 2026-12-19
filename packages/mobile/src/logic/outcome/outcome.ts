@@ -11,6 +11,7 @@ import { signed } from "../amount/amount.ts"
 import { fill } from "../fill/fill.ts"
 import { decimalAmount, shownAmount } from "../pay/pay.ts"
 import { listedItem, payeeOf, retryOf, type EnginePayment } from "../payment/payment.ts"
+import type { Send } from "../payment/sends.ts"
 import { rowTime } from "../time/time.ts"
 import { copy } from "./outcome.copy.ts"
 
@@ -19,8 +20,10 @@ export interface Outcome {
   icon: IconName
   title: string
   subtitle?: string
-  /** Signed for the balance, and struck out: its money never moved. */
+  /** Signed for the balance, and struck out unless `standing`: its money never moved. */
   amount: string
+  /** The status of a payment that still stands, in place of Failed: a paylink a cancel left. */
+  standing?: string
   /** Between the figure and the status: whom it was for, its message, or when it started. */
   facts: readonly (readonly [label: string, value: string])[]
   tile: { title: string; body: string }
@@ -50,23 +53,66 @@ const inCents = (shown: string) => {
   return dollars ? shownAmount(dollars) : shown
 }
 
-/** A send's outcome, from its row or from the payment Wallet carries before Activity lists it. */
-const sendOutcome = (send: {
-  name: string
+/**
+ * An item's figure signed for the balance, in cents as its tile names it. A figure that isn't whole
+ * dollars, such as `<$0.01`, keeps the row's own sign.
+ */
+const signedCents = (item: ActivityItem) => {
+  const amount = inCents(figure(item))
+  return amount === figure(item) ? signedFigure(item) : signed(amount, item.direction)
+}
+
+/** Why a failed payment's money never left: zk.money closed before it went out, or it failed. */
+const unsentBy = (failure: EngineFailure | undefined): Unsent =>
+  failure?.code === "tx.interrupted" ? "closed" : "failed"
+
+/** A payment whose money never left, as its outcome names it. */
+interface Unmoved {
+  /** In cents, as its tile names it: `$25.00`. */
   amount: string
+  /** The figure the sheet strikes, when the row's differs from `-{amount}`. */
+  struck?: string
   unsent: Unsent
   when: string
   note?: string | undefined
-}): Outcome => ({
+}
+
+const noted = (note: string | undefined) => (note ? [[copy.facts.message, note] as const] : [])
+
+/** A send's outcome, from its row, Wallet's row or the pay sheet. */
+const sendOutcome = (send: Unmoved & { name: string }): Outcome => ({
   icon: "arrow-up-right",
   title: fill(copy.send.title, { name: send.name }),
   subtitle: send.when,
-  amount: signed(send.amount, "out"),
-  facts: [
-    [copy.facts.to, send.name],
-    ...(send.note ? [[copy.facts.message, send.note] as const] : []),
-  ],
+  amount: send.struck ?? signed(send.amount, "out"),
+  facts: [[copy.facts.to, send.name], ...noted(send.note)],
   tile: { title: copy.send.tile, body: fill(copy.send[send.unsent], { amount: send.amount }) },
+})
+
+/** A made paylink's outcome, from its row or the pay sheet. */
+const linkOutcome = (link: Unmoved): Outcome => ({
+  icon: "link",
+  title: copy.paylink.title,
+  subtitle: link.when,
+  amount: link.struck ?? signed(link.amount, "out"),
+  facts: noted(link.note),
+  tile: {
+    title: copy.paylink.tile,
+    body: fill(copy.paylink[link.unsent], { amount: link.amount }),
+  },
+})
+
+/** A withdrawal's outcome, from its row or the pay sheet. */
+const withdrawalOutcome = (withdrawal: Unmoved & { to: string }): Outcome => ({
+  icon: "bank",
+  title: copy.withdrawal.title,
+  subtitle: withdrawal.when,
+  amount: withdrawal.struck ?? signed(withdrawal.amount, "out"),
+  facts: [[copy.facts.to, withdrawal.to]],
+  tile: {
+    title: copy.withdrawal.tile,
+    body: fill(copy.withdrawal[withdrawal.unsent], { amount: withdrawal.amount }),
+  },
 })
 
 /**
@@ -81,10 +127,7 @@ export function itemOutcome(
 ): Outcome | undefined {
   const amount = inCents(figure(item))
   const when = rowTime(item.ts, now)
-  // A figure that isn't whole dollars, such as `<$0.01`, keeps the row's own sign.
-  const struck = amount === figure(item) ? signedFigure(item) : signed(amount, item.direction)
-  const sheet = { amount: struck, subtitle: when }
-  const where = (words: Record<Unsent, string>, unsent: Unsent) => fill(words[unsent], { amount })
+  const struck = signedCents(item)
   switch (item.kind) {
     case "transfer":
       return item.unsent
@@ -92,23 +135,11 @@ export function itemOutcome(
         : undefined
     case "paylink":
       return item.unsent && item.created
-        ? {
-            ...sheet,
-            icon: "link",
-            title: copy.paylink.title,
-            facts: item.note ? [[copy.facts.message, item.note]] : [],
-            tile: { title: copy.paylink.tile, body: where(copy.paylink, item.unsent) },
-          }
+        ? linkOutcome({ amount, struck, unsent: item.unsent, when, note: item.note })
         : undefined
     case "withdrawal":
       return item.unsent
-        ? {
-            ...sheet,
-            icon: "bank",
-            title: copy.withdrawal.title,
-            facts: [[copy.facts.to, item.title]],
-            tile: { title: copy.withdrawal.tile, body: where(copy.withdrawal, item.unsent) },
-          }
+        ? withdrawalOutcome({ amount, struck, unsent: item.unsent, when, to: item.title })
         : undefined
     case "savingsMove": {
       if (item.state !== "failed" || item.move === "switch") return undefined
@@ -137,10 +168,68 @@ export function paymentOutcome(payment: EnginePayment, now: number): Outcome | u
   return sendOutcome({
     name: payeeOf(payment) ?? "",
     amount: shownAmount(payment.amount),
-    unsent: payment.failure.code === "tx.interrupted" ? "closed" : "failed",
+    unsent: unsentBy(payment.failure),
     when: rowTime(payment.since, now),
   })
 }
+
+/**
+ * The outcome of the payment the pay sheet confirmed, which went and didn't go through before Wallet
+ * carried it: the sheet becomes it, Paper's M1.2 and M3.1. `payee` is whom a send or a withdrawal
+ * pays, as the sheet names it. None for a request link or a move, whose sheets aren't the pay sheet.
+ */
+export function confirmedOutcome(
+  { request, confirmedAt }: Pick<Send, "request" | "confirmedAt">,
+  payee: string | undefined,
+  failure: EngineFailure | undefined,
+  now: number,
+): Outcome | undefined {
+  const unmoved = {
+    amount: shownAmount(request.params.amount),
+    unsent: unsentBy(failure),
+    when: rowTime(confirmedAt, now),
+  }
+  switch (request.method) {
+    case "send":
+      return sendOutcome({ ...unmoved, name: payee ?? "", note: request.params.note })
+    case "createPaylink":
+      return linkOutcome({ ...unmoved, note: request.params.note })
+    case "withdraw":
+      return withdrawalOutcome({ ...unmoved, to: payee ?? "" })
+    default:
+      return undefined
+  }
+}
+
+/** A claim that didn't go through, which its sheet becomes: Paper's M6.1. `from` has its @. */
+export const claimOutcome = (claim: { amount: string; from?: string | undefined }): Outcome => ({
+  icon: "link",
+  title: copy.claim.title,
+  ...(claim.from && { subtitle: fill(copy.claim.subtitle, { tag: claim.from }) }),
+  amount: signed(inCents(claim.amount), "in"),
+  facts: claim.from ? [[copy.facts.from, claim.from]] : [],
+  tile: { title: copy.claim.tile, body: copy.claim.failed },
+})
+
+/** `today, 08:12`: a row's time inside a line, where its day is lower case. */
+const inLine = (ms: number, now: number) => {
+  const time = rowTime(ms, now)
+  return time.charAt(0).toLowerCase() + time.slice(1)
+}
+
+/** A made paylink's cancel that didn't go through, which its sheet becomes: Paper's M7.1. */
+export const cancelOutcome = (link: ActivityItem, now: number): Outcome => ({
+  icon: "link",
+  title: copy.cancel.title,
+  subtitle: fill(copy.cancel.subtitle, { when: inLine(link.ts, now) }),
+  amount: signedCents(link),
+  standing: copy.cancel.standing,
+  facts: [],
+  tile: {
+    title: copy.cancel.tile,
+    body: fill(copy.cancel.failed, { amount: inCents(figure(link)) }),
+  },
+})
 
 /**
  * What an outcome sheet shows: an Activity item's, or for `"payment"` the failed send Wallet carries,

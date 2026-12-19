@@ -84,12 +84,14 @@ export function TxDetailSheet({
   // One Sheet from the detail to the outcome or the cancel and back: iOS can't take a sheet from
   // under itself.
   if (outcome) {
+    const { retry } = outcome
     return (
       <Sheet onClose={onClose}>
         <PaymentOutcome
-          shown={outcome}
+          outcome={outcome.outcome}
+          failure={outcome.failure}
           reports={engine.reports}
-          onRetry={onRetry}
+          onRetry={retry && (() => onRetry(retry))}
           announce={!openedOnOutcome}
         />
       </Sheet>

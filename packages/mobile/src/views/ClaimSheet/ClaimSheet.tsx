@@ -1,13 +1,17 @@
 import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useReducer, useState, useSyncExternalStore } from "react"
-import { Button, Notice, NoteLine, useHaptic } from "@obsidion/mobile-ds"
+import { Button, Notice, NoteLine, Sheet, useHaptic } from "@obsidion/mobile-ds"
 import { exactDollars, signed } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
+import { paymentFailed } from "../../logic/failure/failure"
 import { fill } from "../../logic/fill/fill"
 import { claimStep, type ClaimStep } from "../../logic/links/claimSheet"
+import { claimOutcome } from "../../logic/outcome/outcome"
 import { beatWords, type EnginePayment } from "../../logic/payment/payment"
 import { elapsed } from "../../logic/time/time"
-import { LinkSheetFrame, type LinkSheetProps } from "../LinkSheetFrame/LinkSheetFrame"
+import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
+import { LinkSheetContent, type LinkSheetProps } from "../LinkSheetFrame/LinkSheetFrame"
+import { PaymentOutcome } from "../PaymentOutcome/PaymentOutcome"
 import { ReportAction } from "../ReportAction/ReportAction"
 import { LinkReading, LinkRefused, LinkUnread, signedOutLink } from "../SignedOutLink/SignedOutLink"
 import { copy } from "./ClaimSheet.copy"
@@ -71,30 +75,43 @@ export function ClaimSheet({
     )
   }
 
+  // One Sheet for every step: iOS can't present another while the one on screen goes.
   return (
-    <LinkSheetFrame
-      title={amount ? signed(amount, "in") : copy.title}
-      subtitle={view?.senderTag && fill(copy.from, { tag: view.senderTag })}
-      note={view?.memo}
-      onClose={onClose}
-    >
-      <Body
-        step={step}
-        amount={amount}
-        remembered={remembered}
-        now={now}
-        signingIn={signingIn}
-        choices={choices}
-        openInBrowser={link.openInBrowser}
-        reports={engine.reports}
-        payment={payment}
-        onClaim={() => void claim()}
-        onReadAgain={() => void engine.request("readLinkAgain", { id: link.id })}
-        onLogIn={onLogIn}
-        onChoose={onChoose}
-        onClose={onClose}
-      />
-    </LinkSheetFrame>
+    <Sheet onClose={onClose}>
+      {step.kind === "failed" && amount && paymentFailed(step.failure, failureCopy) ? (
+        // Paper's M6.1.
+        <PaymentOutcome
+          outcome={claimOutcome({ amount, from: view?.senderTag && `@${view.senderTag}` })}
+          failure={step.failure}
+          reports={engine.reports}
+          onRetry={() => void claim()}
+          announce={!!mine}
+        />
+      ) : (
+        <LinkSheetContent
+          title={amount ? signed(amount, "in") : copy.title}
+          subtitle={view?.senderTag && fill(copy.from, { tag: view.senderTag })}
+          note={view?.memo}
+        >
+          <Body
+            step={step}
+            amount={amount}
+            remembered={remembered}
+            now={now}
+            signingIn={signingIn}
+            choices={choices}
+            openInBrowser={link.openInBrowser}
+            reports={engine.reports}
+            payment={payment}
+            onClaim={() => void claim()}
+            onReadAgain={() => void engine.request("readLinkAgain", { id: link.id })}
+            onLogIn={onLogIn}
+            onChoose={onChoose}
+            onClose={onClose}
+          />
+        </LinkSheetContent>
+      )}
+    </Sheet>
   )
 }
 
