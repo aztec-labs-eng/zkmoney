@@ -5,6 +5,7 @@ import {
   deriveCardAuth,
   cardFastWithdrawalBytes,
   cardRollupId,
+  verifyCardHeaderFinality,
   type CardFinalityConfig,
   type CardFastWithdrawal,
 } from "@obsidion/sdk/card"
@@ -21,7 +22,10 @@ import {
   type CardSession,
 } from "@obsidion/front-core/headless"
 import { createCardFinalityTestFixture } from "@obsidion/sdk/test"
-import { openCardWithdrawalFlow } from "../../src/flows/card/cardWithdrawalFlow"
+import {
+  openCardWithdrawalFlow,
+  type CardWithdrawalFlowDeps,
+} from "../../src/flows/card/cardWithdrawalFlow"
 const controller = AztecAddress.fromNumberUnsafe(1)
 const vaultId = "11111111-1111-4111-8111-111111111111"
 const operation = "22222222-2222-4222-8222-222222222222"
@@ -58,6 +62,7 @@ function fixture() {
     expiresAt: 280n,
   }
   let approvalIntent = cardBase64(cardFastWithdrawalBytes(withdrawal))
+  let approvalSignature = new Uint8Array(64)
   let approvalAvailable = true
   let withheldStatus = "complete"
   const fetcher = vi.fn<typeof fetch>(async (_url, options) =>
@@ -71,7 +76,7 @@ function fixture() {
                 withdrawal: {
                   encodingVersion: 1,
                   intent: approvalIntent,
-                  cosignature: cardBase64(new Uint8Array(64)),
+                  cosignature: cardBase64(approvalSignature),
                   keyRevision: cardBase64(new Uint8Array([9, 8, 7])),
                 },
               }
@@ -116,6 +121,7 @@ function fixture() {
     realProofs: true,
     l1ContractAddresses: { rollupAddress: EthAddress.fromString(`0x${"01".repeat(20)}`) },
   }))
+  const tip = vi.fn(async () => ({ header: { globalVariables: { timestamp: 100n } } }))
   const deps = {
     gateway,
     session: fixed("test.card", session),
@@ -126,9 +132,10 @@ function fixture() {
     refresh: vi.fn(),
     vaultId,
     controller,
+    readFinalizedControl: vi.fn<CardWithdrawalFlowDeps["readFinalizedControl"]>(async () => null),
     execution,
     finality: {
-      node: { getNodeInfo: nodeInfo, getTxReceipt: observe },
+      node: { getNodeInfo: nodeInfo, getTxReceipt: observe, getBlockData: tip },
       l1: { getChainId: async () => 1 },
       l1ChainId: 1,
       rollupAddress: `0x${"01".repeat(20)}`,
@@ -145,6 +152,10 @@ function fixture() {
     execution,
     observe,
     nodeInfo,
+    tip,
+    renewApproval() {
+      approvalSignature = new Uint8Array(64).fill(2)
+    },
     alterApproval() {
       approvalIntent = cardBase64(cardFastWithdrawalBytes({ ...withdrawal, amount: 11n }))
     },
@@ -413,4 +424,197 @@ it("delivers through the concrete verifier and then allows a new request using s
   await flow.request(10n)
   expect(flow.state.get()).toMatchObject({ phase: "waitingApproval", requestRef: "request-2" })
   expect(await loadRecords(f.commands.view)).toHaveLength(2)
+})
+
+async function finalizedControl(f: ReturnType<typeof fixture>, blockTime = 100n, nonce = 8n) {
+  const finality = await createCardFinalityTestFixture(f.deps.finality, hash, "success", blockTime)
+  const block = await finality.node.getBlockData(1 as never)
+  const evidence = await verifyCardHeaderFinality(finality, block!.header)
+  return {
+    ...evidence!,
+    vault: f.withdrawal.vault,
+    control: { cardholder: controller, epoch: 7n, nonce },
+  }
+}
+
+it("retains a reverted attempt across restart and waits while the service withholds approval", async () => {
+  const f = fixture()
+  const flow = openCardWithdrawalFlow(f.deps)
+  await flow.request(10n)
+  await flow.execute({})
+  f.deps.finality = await createCardFinalityTestFixture(f.deps.finality, hash, "reverted")
+  f.deps.readFinalizedControl.mockResolvedValue(await finalizedControl(f))
+  f.completeOperation("included")
+  const restored = openCardWithdrawalFlow({
+    ...f.deps,
+    commands: createCardCommands(openDatabase(f.backend)),
+  })
+  await restored.resume()
+  await restored.check()
+  // Reload from the database because the restored Store owns this write.
+  const [durable] = await loadRecords(createCardCommands(openDatabase(f.backend)).view)
+  expect(durable).toMatchObject({
+    id: "request-1",
+    operation,
+    state: "pending",
+    withdrawal: {
+      intent: cardBase64(cardFastWithdrawalBytes(f.withdrawal)),
+      stage: "waitingApproval",
+      attempts: [{ txHash: hash, outcome: "reverted", finality: { height: "1" } }],
+    },
+  })
+  expect(durable?.withdrawal?.txHash).toBeUndefined()
+  await restored.check()
+  await restored.execute({})
+  expect(f.execution.submit).toHaveBeenCalledTimes(1)
+  expect(restored.state.get().phase).toBe("waitingApproval")
+})
+
+it("retains a reverted attempt when finalized authority advanced", async () => {
+  const f = fixture()
+  const flow = openCardWithdrawalFlow(f.deps)
+  await flow.request(10n)
+  await flow.execute({})
+  f.deps.finality = await createCardFinalityTestFixture(f.deps.finality, hash, "reverted")
+  f.deps.readFinalizedControl.mockResolvedValue(await finalizedControl(f, 100n, 9n))
+  await flow.check()
+  expect((await loadRecords(f.commands.view))[0]?.withdrawal).toMatchObject({
+    txHash: hash,
+    stage: "unknown",
+    attempts: [{ txHash: hash, outcome: "reverted" }],
+  })
+})
+
+it.each([
+  { time: 280n, nonce: 8n },
+  { time: 281n, nonce: 9n },
+])(
+  "does not release a crashed attempt at expiry equality or with advanced nonce: %s",
+  async ({ time, nonce }) => {
+    const f = fixture()
+    const flow = openCardWithdrawalFlow(f.deps)
+    await flow.request(10n)
+    await f.commands.apply("request-1", { type: "withdrawalStart", operation })
+    f.deps.readFinalizedControl.mockResolvedValue(await finalizedControl(f, time, nonce))
+    f.tip.mockResolvedValue({ header: { globalVariables: { timestamp: 281n } } })
+    const restored = openCardWithdrawalFlow(f.deps)
+    await restored.resume()
+    await restored.check()
+    expect((await loadRecords(f.commands.view))[0]?.state).toBe("pending")
+    expect(restored.state.get().phase).toBe("unknown")
+  },
+)
+
+it("closes a crashed no-hash attempt only after finalized strict expiry and unchanged authority", async () => {
+  const f = fixture()
+  const flow = openCardWithdrawalFlow(f.deps)
+  await flow.request(10n)
+  await f.commands.apply("request-1", { type: "withdrawalStart", operation })
+  f.deps.readFinalizedControl.mockResolvedValue(await finalizedControl(f, 281n))
+  f.tip.mockResolvedValue({ header: { globalVariables: { timestamp: 281n } } })
+  const restored = openCardWithdrawalFlow(f.deps)
+  await restored.resume()
+  await restored.check()
+  const [command] = await loadRecords(f.commands.view)
+  expect(command).toMatchObject({
+    state: "refused",
+    withdrawal: {
+      stage: "expired",
+      nonexecution: { blockTime: "281", height: "1" },
+    },
+  })
+  expect(restored.state.get().phase).toBe("expired")
+  expect(f.execution.submit).not.toHaveBeenCalled()
+  const next = { ...command!, id: "next", intent: { ...command!.intent, requestRef: "next" } }
+  await expect(f.commands.apply("next", { type: "prepare", command: next })).resolves.toBeDefined()
+})
+
+it("submits a distinct attempt with current approval while retaining exact W and operation identity", async () => {
+  const f = fixture()
+  const flow = openCardWithdrawalFlow(f.deps)
+  await flow.request(10n)
+  await flow.execute({})
+  const [original] = await loadRecords(f.commands.view)
+  f.deps.finality = await createCardFinalityTestFixture(f.deps.finality, hash, "reverted")
+  f.deps.readFinalizedControl.mockResolvedValue(await finalizedControl(f))
+  await flow.check()
+  f.renewApproval()
+  const nextHash = `0x${"22".repeat(32)}`
+  f.execution.submit.mockImplementationOnce(async (input) => {
+    await input.onTxHash(nextHash, { expiresAtMs: 300000 })
+    return nextHash as never
+  })
+  await flow.execute({})
+  const [retried] = await loadRecords(createCardCommands(openDatabase(f.backend)).view)
+  expect(retried).toMatchObject({
+    id: original!.id,
+    intent: original!.intent,
+    operation: original!.operation,
+    withdrawal: {
+      intent: original!.withdrawal!.intent,
+      stage: "submitted",
+      txHash: nextHash,
+      attempts: [{ txHash: hash, outcome: "reverted" }],
+    },
+  })
+  expect(f.execution.submit).toHaveBeenCalledTimes(2)
+  const [first, second] = f.execution.submit.mock.calls.map(
+    ([value]) =>
+      value as unknown as {
+        intent: CardFastWithdrawal
+        operationId: string
+        signature: Uint8Array
+      },
+  )
+  expect(cardFastWithdrawalBytes(first!.intent)).toEqual(cardFastWithdrawalBytes(second!.intent))
+  expect(first!.operationId).toBe(second!.operationId)
+  expect(second!.signature).toEqual(new Uint8Array(64).fill(2))
+  expect(f.fetcher.mock.calls.filter(([, options]) => options?.method !== "POST")).toHaveLength(2)
+})
+
+it("does not open a cold recovery PXE while approval or transaction inclusion is pending before expiry", async () => {
+  const f = fixture()
+  const flow = openCardWithdrawalFlow(f.deps)
+  await flow.request(10n)
+  f.completeOperation("signing")
+  await flow.check()
+  await flow.check()
+  expect(flow.state.get().phase).toBe("waitingApproval")
+  expect(f.deps.readFinalizedControl).not.toHaveBeenCalled()
+  const next = fixture()
+  const sent = openCardWithdrawalFlow(next.deps)
+  await sent.request(10n)
+  await sent.execute({})
+  await sent.check()
+  await sent.check()
+  expect(sent.state.get().phase).toBe("submitted")
+  expect(next.deps.readFinalizedControl).not.toHaveBeenCalled()
+})
+
+it.each(["approval", "gateway_error"])(
+  "runs canonical expiry recovery independently of %s",
+  async (kind) => {
+    const f = fixture()
+    const flow = openCardWithdrawalFlow(f.deps)
+    await flow.request(10n)
+    f.tip.mockResolvedValue({ header: { globalVariables: { timestamp: 281n } } })
+    f.deps.readFinalizedControl.mockResolvedValue(await finalizedControl(f, 281n))
+    if (kind === "gateway_error") f.fetcher.mockRejectedValueOnce(new Error("gateway unavailable"))
+    await flow.check()
+    expect(flow.state.get().phase).toBe("expired")
+    expect((await loadRecords(f.commands.view))[0]?.state).toBe("refused")
+    expect(f.fetcher).toHaveBeenCalledTimes(1)
+    expect(f.execution.submit).not.toHaveBeenCalled()
+  },
+)
+
+it("uses a past-expiry tip only as a schedule hint when finalized proof is unavailable", async () => {
+  const f = fixture()
+  const flow = openCardWithdrawalFlow(f.deps)
+  await flow.request(10n)
+  f.tip.mockResolvedValue({ header: { globalVariables: { timestamp: 999999n } } })
+  await flow.check()
+  expect((await loadRecords(f.commands.view))[0]?.state).toBe("pending")
+  expect(f.execution.submit).not.toHaveBeenCalled()
+  expect(f.deps.readFinalizedControl).toHaveBeenCalledOnce()
 })

@@ -79,23 +79,7 @@ export class CardFastWithdrawalExecution {
     )
     const p = restored.config.program
     const chain = await this.wallet.getChainInfo()
-    const domain = [
-      p.posting_version,
-      p.chain_id.toBigInt(),
-      ...p.rollup_id,
-      ...p.program_id_hash,
-      p.token.toBigInt(),
-      restored.config.buffer.toBigInt(),
-    ]
-    const pinned = this.profile
-    if (
-      !pinned.programConfigHash.equals(restored.programConfigHash) ||
-      !pinned.protocolVersion.equals(p.protocol_version) ||
-      !pinned.registry.address.equals(p.cosigner_registry) ||
-      !pinned.registry.classId.equals(p.cosigner_registry_class) ||
-      !domain.every((value, index) => value === cardWithdrawalDomainFields(pinned.domain)[index])
-    )
-      throw new Error("card_withdrawal_wrong_profile")
+    assertCardVaultProfile(restored, this.profile)
     if (!chain.chainId.equals(p.chain_id) || !chain.version.equals(p.protocol_version))
       throw new Error("card_withdrawal_wrong_program")
     return { restored, chain }
@@ -134,7 +118,7 @@ export class CardFastWithdrawalExecution {
   private async readControl(restored: Awaited<ReturnType<typeof restoreCardVault>>) {
     const getter = restored.contract.methods.get_control
     if (!getter) throw new Error("card_control_read_unavailable")
-    const control = record(
+    return decodeCardControl(
       (
         await getter().simulate({
           from: NO_FROM,
@@ -142,13 +126,6 @@ export class CardFastWithdrawalExecution {
         })
       ).result,
     )
-    if (!(control.cardholder instanceof AztecAddress))
-      throw new Error("card_chain_observation_unavailable")
-    return {
-      cardholder: control.cardholder,
-      epoch: uint(control.epoch, 64),
-      nonce: uint(control.nonce, 64),
-    }
   }
 
   /** Check approval bytes before the durable chain-attempt marker. Chain authority is checked again at send. */
@@ -281,4 +258,40 @@ export class CardFastWithdrawalExecution {
     // The wallet holds one anchor from payload preparation through proof and broadcast.
     return this.wallet.sendTx(new ExecutionPayload([], [], [], []), options)
   }
+}
+
+/** Named utility ABI output. Packed note offsets do not establish current authority. */
+export function decodeCardControl(value: unknown) {
+  const control = record(value)
+  if (!(control.cardholder instanceof AztecAddress))
+    throw new Error("card_chain_observation_unavailable")
+  return {
+    cardholder: control.cardholder,
+    epoch: uint(control.epoch, 64),
+    nonce: uint(control.nonce, 64),
+  }
+}
+
+/** The trusted profile pins the complete immutable program, not only its domain. */
+export function assertCardVaultProfile(
+  restored: Pick<Awaited<ReturnType<typeof restoreCardVault>>, "config" | "programConfigHash">,
+  pinned: CardFastWithdrawalProfile,
+) {
+  const p = restored.config.program
+  const domain = [
+    p.posting_version,
+    p.chain_id.toBigInt(),
+    ...p.rollup_id,
+    ...p.program_id_hash,
+    p.token.toBigInt(),
+    restored.config.buffer.toBigInt(),
+  ]
+  if (
+    !pinned.programConfigHash.equals(restored.programConfigHash) ||
+    !pinned.protocolVersion.equals(p.protocol_version) ||
+    !pinned.registry.address.equals(p.cosigner_registry) ||
+    !pinned.registry.classId.equals(p.cosigner_registry_class) ||
+    !domain.every((value, index) => value === cardWithdrawalDomainFields(pinned.domain)[index])
+  )
+    throw new Error("card_withdrawal_wrong_profile")
 }

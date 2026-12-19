@@ -3,6 +3,11 @@ import { createLogger } from "@aztec-labs/foundation/log"
 import { pxeStoreNames } from "../engine/store/storeNames"
 import { openPooledStore } from "./openPooledStore"
 
+/** A separate read-only recovery PXE owns this memory store and closes it through PXE.stop(). */
+export function createEphemeralPxeStore() {
+  return AztecSQLiteOPFSStore.open(createLogger("front-core:pxe:recovery"), undefined, true)
+}
+
 /**
  * Safari Private Browsing rejects `navigator.storage.getDirectory()` (an ephemeral WebKit session
  * has no storage directory), so the OPFS SAH pool cannot open there. Fails closed.

@@ -2,7 +2,8 @@ import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import {
   cardFastWithdrawalBytes,
   assertCardFinalityIdentity,
-  verifyCardFinality,
+  verifyCardTransactionFinality,
+  type openCardFinalizedReader,
   type CardFinalityConfig,
   decodeCardFastWithdrawal,
   type CardFastWithdrawalExecution,
@@ -29,6 +30,10 @@ export interface CardWithdrawalFlowDeps extends CardFlowDeps {
   controller: AztecAddress
   execution: Pick<CardFastWithdrawalExecution, "createIntent" | "verifyApproval" | "submit">
   finality: CardFinalityConfig
+  /** The host opens a separate finalized PXE only for this read and closes it afterwards. */
+  readFinalizedControl: (
+    signal?: AbortSignal,
+  ) => ReturnType<Awaited<ReturnType<typeof openCardFinalizedReader>>["read"]>
 }
 export interface CardWithdrawalFlowState {
   phase:
@@ -41,6 +46,7 @@ export interface CardWithdrawalFlowState {
     | "included"
     | "delivered"
     | "refused"
+    | "expired"
   requestRef?: string
   operation?: string
   operationStatus?: string
@@ -54,7 +60,7 @@ const operationId = (id: string) => {
   return id
 }
 
-/** One exact gateway request and one durable chain attempt. A restart observes; it never resends a chain attempt. */
+/** One attempt stays outstanding. A finalized revert and unchanged authority permit another attempt of the same request. */
 export function openCardWithdrawalFlow(deps: CardWithdrawalFlowDeps) {
   const state = memoryStore<CardWithdrawalFlowState>({ phase: "idle" })
   let signal: AbortSignal | undefined
@@ -84,7 +90,9 @@ export function openCardWithdrawalFlow(deps: CardWithdrawalFlowDeps) {
   const display = (command: CardCommand, failure?: Failure, operationStatus?: string) => {
     const withdrawal = command.withdrawal!
     const phase =
-      command.state === "refused"
+      withdrawal.stage === "expired"
+        ? "expired"
+        : command.state === "refused"
         ? "refused"
         : withdrawal.stage === "waitingApproval"
         ? command.operation
@@ -143,6 +151,69 @@ export function openCardWithdrawalFlow(deps: CardWithdrawalFlowDeps) {
     }
     deps.execution.verifyApproval(input)
     return input
+  }
+  const finalityRecord = (evidence: {
+    blockHash: Uint8Array
+    height: bigint
+    blockTime: bigint
+    evidence: Uint8Array
+  }) => ({
+    blockHash: cardBase64(evidence.blockHash),
+    height: evidence.height.toString(),
+    blockTime: evidence.blockTime.toString(),
+    evidence: cardBase64(evidence.evidence),
+  })
+  const recover = async (command: CardCommand) => {
+    const w = original(command)
+    assertCardFinalityIdentity(deps.finality, w.domain)
+    const finalized = await deps.readFinalizedControl(signal)
+    if (!finalized || finalized.mode !== "finalized_l1_rpc") return
+    const control = finalized.control
+    if (
+      !finalized.vault.equals(w.vault) ||
+      !control.cardholder.equals(w.cardholder) ||
+      control.epoch !== w.controllerEpoch ||
+      control.nonce !== w.actionNonce
+    )
+      return
+    if (finalized.blockTime > w.expiresAt) {
+      const expired = await save(command.id, {
+        type: "withdrawalExpired",
+        finality: finalityRecord(finalized),
+      })
+      if (expired) display(expired)
+      deps.refresh()
+      return
+    }
+    const hash = command.withdrawal?.txHash
+    const reverted = command.withdrawal?.attempts?.find(
+      (attempt) => attempt.txHash === hash && attempt.outcome === "reverted",
+    )
+    if (
+      hash &&
+      reverted &&
+      finalized.height >= BigInt(reverted.finality.height) &&
+      finalized.blockTime < w.expiresAt
+    ) {
+      const retryable = await save(command.id, { type: "withdrawalRetry", txHash: hash })
+      if (retryable) display(retryable)
+    }
+  }
+  const recoveryTrigger = async (command: CardCommand) => {
+    const withdrawal = command.withdrawal!
+    if (
+      withdrawal.txHash &&
+      withdrawal.attempts?.some(
+        (attempt) => attempt.txHash === withdrawal.txHash && attempt.outcome === "reverted",
+      )
+    )
+      return "reverted"
+    // The tip only schedules an authenticated read. It cannot establish nonexecution.
+    const tip = await deps.finality.node.getBlockData("latest")
+    if (!tip) throw new WalletError("card.requestFailed")
+    return BigInt(tip.header.globalVariables.timestamp) > original(command).expiresAt
+      ? "expiry"
+      : undefined
   }
   return {
     state: state.readonly,
@@ -236,20 +307,43 @@ export function openCardWithdrawalFlow(deps: CardWithdrawalFlowDeps) {
         let command = await saved()
         if (!command?.withdrawal) return
         original(command)
+        if (["completed", "refused"].includes(command.state)) {
+          display(command)
+          return
+        }
+        const trigger = await recoveryTrigger(command)
+        if (trigger) {
+          await recover(command)
+          command = await saved()
+          if (!command?.withdrawal) return
+          if (["completed", "refused"].includes(command.state)) {
+            display(command)
+            return
+          }
+        }
         if (command.withdrawal.txHash) {
           assertCardFinalityIdentity(deps.finality, original(command).domain)
-          const evidence = await verifyCardFinality(deps.finality, command.withdrawal.txHash)
+          const evidence = await verifyCardTransactionFinality(
+            deps.finality,
+            command.withdrawal.txHash,
+          )
           if (evidence?.mode === "finalized_l1_rpc") {
             const next = await save(command.id, {
-              type: "withdrawalFinalized",
+              type: evidence.execution === "success" ? "withdrawalFinalized" : "withdrawalReverted",
               txHash: command.withdrawal.txHash,
+              finality: finalityRecord(evidence),
             })
             if (next) display(next)
+            if (next && evidence.execution === "reverted" && !trigger) await recover(next)
           } else display(command)
           deps.refresh()
           return
         }
         if (command.withdrawal.stage !== "waitingApproval") {
+          display(command)
+          return
+        }
+        if (trigger === "expiry") {
           display(command)
           return
         }

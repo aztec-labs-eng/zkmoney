@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { createCardFinalityTestFixture } from "../test/cardFinalityFixture.js"
 import { MembershipWitness } from "@aztec-labs/foundation/trees"
 import { computeMerkleHash } from "@aztec-labs/stdlib/hash"
 import {
@@ -18,6 +19,8 @@ import {
   assertCardFinalityIdentity,
   verifyCardFinality,
   verifyCardFinalityFixture,
+  verifyCardTransactionFinality,
+  verifyCardHeaderFinality,
   type CardFinalityConfig,
 } from "./finality.js"
 
@@ -184,3 +187,42 @@ it.each(["chain", "rollup", "version"])(
     expect(f.node.getTxReceipt).not.toHaveBeenCalled()
   },
 )
+
+it("authenticates a reverted exact effect without calling it delivery", async () => {
+  const f = await fixture()
+  const config = await createCardFinalityTestFixture(f.config, f.hash.toString(), "reverted")
+  expect(await verifyCardTransactionFinality(config, f.hash.toString())).toMatchObject({
+    execution: "reverted",
+    txHash: f.hash.toString(),
+  })
+  expect(await verifyCardFinality(config, f.hash.toString())).toBeNull()
+})
+it("rejects a receipt execution result that contradicts the exact effect", async () => {
+  const f = await fixture()
+  f.node.getTxReceipt.mockResolvedValue(
+    new MinedTxReceipt(
+      f.hash,
+      TxStatus.FINALIZED,
+      TxExecutionResult.REVERTED,
+      1n,
+      await f.header.hash(),
+      1 as never,
+      1 as never,
+      0,
+      1 as never,
+      undefined,
+    ),
+  )
+  await expect(verifyCardTransactionFinality(f.config, f.hash.toString())).rejects.toThrow(
+    "canonical transaction effect",
+  )
+})
+it("binds a local PXE header to the finalized archive independently of a receipt", async () => {
+  const f = await fixture()
+  expect(await verifyCardHeaderFinality(f.config, f.header)).toMatchObject({
+    height: 1n,
+    blockTime: 100n,
+  })
+  expect(f.node.getTxReceipt).not.toHaveBeenCalled()
+  await expect(verifyCardHeaderFinality(f.config, BlockHeader.empty())).rejects.toThrow()
+})

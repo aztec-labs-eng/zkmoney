@@ -4,7 +4,7 @@ import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { cardRollupId, type CardWithdrawalDomain } from "./fastWithdrawal.js"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
-import { TxHash, verifyTxEffectMembershipWitness } from "@aztec-labs/stdlib/tx"
+import { TxHash, type BlockHeader, verifyTxEffectMembershipWitness } from "@aztec-labs/stdlib/tx"
 import type { Address, PublicClient } from "viem"
 
 export interface CardFinalityConfig {
@@ -39,8 +39,25 @@ export function assertCardFinalityIdentity(config: CardFinalityConfig, domain = 
 }
 
 /** Production delivery requires real proofs and the archive at the L1 finalized block. */
-export function verifyCardFinality(config: CardFinalityConfig, hash: string) {
+export async function verifyCardFinality(config: CardFinalityConfig, hash: string) {
+  const result = await verifyCardTransactionFinality(config, hash)
+  return result?.execution === "success" ? result : null
+}
+
+/** An execution result is authoritative only with exact finalized effect inclusion. */
+export function verifyCardTransactionFinality(config: CardFinalityConfig, hash: string) {
   return verify(config, hash, "finalized_l1_rpc")
+}
+
+/** Binds a trusted local PXE header to the configured Rollup's finalized archive. */
+export async function verifyCardHeaderFinality(config: CardFinalityConfig, header: BlockHeader) {
+  await assertNodeIdentity(config, "finalized_l1_rpc")
+  const hash = await header.hash()
+  const block = await config.node.getBlockData(hash)
+  if (!block) return null
+  if (!block.blockHash.equals(hash)) throw new Error("Invalid canonical block header")
+  const result = await finalizedBlock(config, block, "finalized_l1_rpc")
+  return result ? { ...result, evidence: Buffer.from(JSON.stringify(result.evidence)) } : null
 }
 
 /** Test entry only. This evidence cannot establish production delivery. */
@@ -48,14 +65,11 @@ export function verifyCardFinalityFixture(config: CardFinalityConfig, hash: stri
   return verify(config, hash, "local_fixture")
 }
 
-// Archive paths require computeMerkleHash's domain separator. Transaction effects use a separate tree hasher.
-async function verify(
-  config: CardFinalityConfig,
-  hash: string,
-  mode: "finalized_l1_rpc" | "local_fixture",
-) {
+type FinalityMode = "finalized_l1_rpc" | "local_fixture"
+type BlockData = NonNullable<Awaited<ReturnType<AztecNode["getBlockData"]>>>
+
+async function assertNodeIdentity(config: CardFinalityConfig, mode: FinalityMode) {
   assertCardFinalityIdentity(config)
-  if (!/^0x[0-9a-f]{64}$/i.test(hash)) throw new Error("card_finality_invalid_hash")
   const { node, l1, rollupAddress } = config
   const info = await node.getNodeInfo()
   if (
@@ -67,10 +81,19 @@ async function verify(
     !config.protocolVersion.equals(new Fr(info.rollupVersion))
   )
     throw new Error("Aztec finality deployment mismatch")
+}
+
+async function verify(config: CardFinalityConfig, hash: string, mode: FinalityMode) {
+  if (!/^0x[0-9a-f]{64}$/i.test(hash)) throw new Error("card_finality_invalid_hash")
+  await assertNodeIdentity(config, mode)
+  const { node } = config
   const txHash = TxHash.fromString(hash)
   const receipt = await node.getTxReceipt(txHash)
   if (!receipt.txHash.equals(txHash)) throw new Error("card_finality_invalid_receipt")
-  if (!receipt.isMined() || !receipt.hasExecutionSucceeded()) return null
+  if (!receipt.isMined()) return null
+  const successful = receipt.hasExecutionSucceeded()
+  if (successful === receipt.hasExecutionReverted())
+    throw new Error("Invalid transaction execution result")
   const [effect, witness, block] = await Promise.all([
     node.getTxEffect(txHash),
     node.getTxEffectMembershipWitness(txHash),
@@ -87,7 +110,7 @@ async function verify(
     !block.header.globalVariables.version.equals(config.protocolVersion) ||
     !(await block.header.hash()).equals(receipt.blockHash) ||
     block.header.getBlockNumber() !== receipt.blockNumber ||
-    !effect.data.revertCode.isOK() ||
+    effect.data.revertCode.isOK() !== successful ||
     !(await verifyTxEffectMembershipWitness(
       await effect.data.computeTxEffectsTreeLeaf(),
       witness,
@@ -95,6 +118,34 @@ async function verify(
     ))
   )
     throw new Error("Invalid canonical transaction effect")
+  const finalized = await finalizedBlock(config, block, mode)
+  if (!finalized) return null
+  return {
+    ...finalized,
+    execution: successful ? ("success" as const) : ("reverted" as const),
+    txHash: txHash.toString(),
+    effectDigest: (await effect.data.computeTxEffectCategoriesHash()).toBuffer(),
+    evidence: Buffer.from(
+      JSON.stringify({
+        ...finalized.evidence,
+        effect: effect.data.toBuffer().toString("base64"),
+        txWitness: {
+          index: witness.leafIndex.toString(),
+          siblings: witness.siblingPath.toBuffer().toString("base64"),
+        },
+      }),
+    ),
+  }
+}
+
+async function finalizedBlock(config: CardFinalityConfig, block: BlockData, mode: FinalityMode) {
+  const { node, l1, rollupAddress } = config
+  if (
+    !(await block.header.hash()).equals(block.blockHash) ||
+    !block.header.globalVariables.chainId.equals(config.domain.chainId) ||
+    !block.header.globalVariables.version.equals(config.protocolVersion)
+  )
+    throw new Error("Invalid canonical block header")
   const finalized = await l1.getBlock({ blockTag: "finalized" })
   const proven = await l1.readContract({
     address: rollupAddress,
@@ -114,7 +165,7 @@ async function verify(
   const membership = await node.getBlockHashMembershipWitnessAtArchive({ archive }, block.blockHash)
   if (!membership) return null
   if (
-    membership.leafIndex !== BigInt(receipt.blockNumber) ||
+    membership.leafIndex !== BigInt(block.header.getBlockNumber()) ||
     membership.siblingPath.length !== 30 ||
     membership.leafIndex < 0n ||
     membership.leafIndex >= 1n << 30n
@@ -130,27 +181,19 @@ async function verify(
   return {
     mode,
     blockHash: block.blockHash.toBuffer(),
-    height: BigInt(receipt.blockNumber),
+    height: BigInt(block.header.getBlockNumber()),
     blockTime: BigInt(block.header.globalVariables.timestamp),
-    effectDigest: (await effect.data.computeTxEffectCategoriesHash()).toBuffer(),
-    evidence: Buffer.from(
-      JSON.stringify({
-        version: 1,
-        mode,
-        l1ChainId: config.l1ChainId,
-        rollupAddress,
-        l1BlockHash: finalized.hash,
-        l1BlockNumber: finalized.number.toString(),
-        provenCheckpoint: proven.toString(),
-        archive: archiveHex,
-        header: block.header.toBuffer().toString("base64"),
-        effect: effect.data.toBuffer().toString("base64"),
-        archiveWitness: membership.toBuffer().toString("base64"),
-        txWitness: {
-          index: witness.leafIndex.toString(),
-          siblings: witness.siblingPath.toBuffer().toString("base64"),
-        },
-      }),
-    ),
+    evidence: {
+      version: 1,
+      mode,
+      l1ChainId: config.l1ChainId,
+      rollupAddress,
+      l1BlockHash: finalized.hash,
+      l1BlockNumber: finalized.number.toString(),
+      provenCheckpoint: proven.toString(),
+      archive: archiveHex,
+      header: block.header.toBuffer().toString("base64"),
+      archiveWitness: membership.toBuffer().toString("base64"),
+    },
   }
 }

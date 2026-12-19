@@ -1,4 +1,5 @@
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { RevertCode } from "@aztec-labs/stdlib/avm"
 import { MembershipWitness } from "@aztec-labs/foundation/trees"
 import { computeMerkleHash } from "@aztec-labs/stdlib/hash"
 import {
@@ -17,10 +18,13 @@ import type { CardFinalityConfig } from "../card/finality.js"
 export async function createCardFinalityTestFixture(
   identity: Pick<CardFinalityConfig, "domain" | "protocolVersion" | "rollupAddress" | "l1ChainId">,
   hash: string,
+  execution: "success" | "reverted" = "success",
+  blockTime = 100n,
 ): Promise<CardFinalityConfig> {
   const txHash = TxHash.fromString(hash)
   const effect = TxEffect.empty()
   effect.txHash = txHash
+  effect.revertCode = execution === "success" ? RevertCode.OK : RevertCode.REVERTED
   const witness = {
     ...(await computeTxEffectMembershipWitness([effect], 0)),
     blockNumber: 1 as never,
@@ -31,14 +35,14 @@ export async function createCardFinalityTestFixture(
       chainId: identity.domain.chainId,
       version: identity.protocolVersion,
       blockNumber: 1 as never,
-      timestamp: 100n as never,
+      timestamp: blockTime as never,
     }),
   })
   const blockHash = await header.hash()
   const receipt = new MinedTxReceipt(
     txHash,
     TxStatus.FINALIZED,
-    TxExecutionResult.SUCCESS,
+    execution === "success" ? TxExecutionResult.SUCCESS : TxExecutionResult.REVERTED,
     1n,
     blockHash,
     1 as never,

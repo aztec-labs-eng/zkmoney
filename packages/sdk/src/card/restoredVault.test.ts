@@ -17,6 +17,12 @@ import {
   cardProgramFields,
   type CardProgramConfig,
 } from "./configuration.js"
+import { readCardFinalizedControl } from "./recovery.js"
+import { cardRollupId } from "./fastWithdrawal.js"
+import { createCardFinalityTestFixture } from "../test/cardFinalityFixture.js"
+import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
+import type { PXE } from "@aztec-labs/pxe/server"
+import { BlockHeader } from "@aztec-labs/stdlib/tx"
 import { restoreCardVault } from "./restoredVault.js"
 const { default: fixture } = await import("./fixtures/fast-withdrawal-v1.json", {
   with: { type: "json" },
@@ -54,7 +60,20 @@ async function context() {
     posting_version: 1n,
     chain_id: new Fr(1),
     protocol_version: new Fr(6),
-    rollup_id: [11n, 12n],
+    rollup_id: [
+      BigInt(
+        "0x" +
+          Buffer.from(cardRollupId(1n, EthAddress.fromNumber(1), new Fr(6)))
+            .subarray(0, 16)
+            .toString("hex"),
+      ),
+      BigInt(
+        "0x" +
+          Buffer.from(cardRollupId(1n, EthAddress.fromNumber(1), new Fr(6)))
+            .subarray(16)
+            .toString("hex"),
+      ),
+    ],
     program_id_hash: [13n, 14n],
     token: token.address,
     token_decimals: 6n,
@@ -183,4 +202,83 @@ it("refuses changed configuration, wrong privacy keys and upgraded dependencies 
   await expect(restoreCardVault(f.wallet, f.contracts, f.node, f.descriptor)).rejects.toThrow()
   expect(f.registerContract).not.toHaveBeenCalled()
   expect(f.simulate).not.toHaveBeenCalled()
+})
+
+it("authenticates a stable finalized-PXE Control read and rejects changed-anchor, wrong-profile and cancelled reads", async () => {
+  const f = await context()
+  const finality = await createCardFinalityTestFixture(
+    {
+      l1ChainId: 1,
+      protocolVersion: new Fr(6),
+      rollupAddress: EthAddress.fromNumber(1).toString(),
+      domain: {
+        version: 1,
+        chainId: new Fr(1),
+        rollupId: cardRollupId(1n, EthAddress.fromNumber(1), new Fr(6)),
+        programIdHash: Buffer.concat([
+          new Fr(13).toBuffer().subarray(16),
+          new Fr(14).toBuffer().subarray(16),
+        ]),
+        token: f.config.program.token,
+        settlementBuffer: f.config.buffer,
+      },
+    },
+    `0x${"11".repeat(32)}`,
+  )
+  const node = { ...finality.node, ...f.node }
+  finality.node = node
+  const block = await finality.node.getBlockData(1 as never)
+  const header = block!.header
+  let changed = false
+  let reads = 0
+  const pxe = {
+    config: { syncChainTip: "finalized" },
+    sync: async () => {},
+    getSyncedBlockHeader: async () => (++reads % 2 === 0 && changed ? BlockHeader.empty() : header),
+  }
+  const wallet = await ObsidionWallet.createWithPXE(pxe as unknown as PXE, node, "test")
+  wallet.registerContract = f.registerContract
+  vi.spyOn(Contract, "at").mockReturnValue({
+    methods: {
+      store_immutables: () => ({ simulate: f.simulate }),
+      get_control: () => ({
+        simulate: async () => ({
+          result: { cardholder: f.config.initial_cardholder, epoch: 2n, nonce: 3n },
+        }),
+      }),
+    },
+  } as unknown as Contract)
+  const input = {
+    finality,
+    descriptor: f.descriptor,
+    contracts: f.contracts,
+    profile: {
+      programConfigHash: f.hashes.program,
+      protocolVersion: f.config.program.protocol_version,
+      registry: {
+        address: f.config.program.cosigner_registry,
+        classId: f.config.program.cosigner_registry_class,
+      },
+      domain: finality.domain,
+    },
+  }
+  expect(await readCardFinalizedControl(wallet, input)).toMatchObject({
+    height: 1n,
+    blockTime: 100n,
+    control: { epoch: 2n, nonce: 3n },
+  })
+  await expect(
+    readCardFinalizedControl(wallet, {
+      ...input,
+      profile: { ...input.profile, programConfigHash: Fr.ZERO },
+    }),
+  ).rejects.toThrow("card_withdrawal_wrong_profile")
+  changed = true
+  await expect(readCardFinalizedControl(wallet, input)).rejects.toThrow(
+    "card_recovery_anchor_changed",
+  )
+  const cancelled = AbortSignal.abort()
+  await expect(readCardFinalizedControl(wallet, input, cancelled)).rejects.toMatchObject({
+    name: "AbortError",
+  })
 })

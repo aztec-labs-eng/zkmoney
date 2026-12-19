@@ -101,7 +101,11 @@ it("retains exact withdrawal bytes and hash across restart, and ignores generic 
       expiresAtMs: 123000,
     }),
   ).rejects.toMatchObject({ code: "card.intentConflict" })
-  await restored.apply(command.id, { type: "withdrawalFinalized", txHash })
+  await restored.apply(command.id, {
+    type: "withdrawalFinalized",
+    txHash,
+    finality: { blockHash: "hash", height: "1", blockTime: "100", evidence: "evidence" },
+  })
   expect(restored.view.get().records[0]).toMatchObject({
     state: "completed",
     withdrawal: { stage: "delivered" },
@@ -128,4 +132,60 @@ it("atomically reserves one active withdrawal command per Vault with its exact e
   await commands.apply(active!.id, { type: "notAccepted" })
   await commands.apply("third", { type: "prepare", command: create("third") })
   expect(await loadRecords(commands.view)).toHaveLength(2)
+})
+
+it("atomically retains a reverted attempt before clearing its hash for another attempt", async () => {
+  const backend = memoryBackend()
+  const commands = createCardCommands(openDatabase(backend))
+  const firstHash = `0x${"11".repeat(32)}`
+  const secondHash = `0x${"22".repeat(32)}`
+  const finality = {
+    blockHash: "exact-block",
+    height: "10",
+    blockTime: "100",
+    evidence: "canonical-evidence",
+  }
+  const withdrawal: CardCommand = {
+    ...command,
+    withdrawal: { vaultId: "vault", intent: "ZXhhY3Q=", stage: "waitingApproval" },
+  }
+  await commands.apply(command.id, { type: "prepare", command: withdrawal })
+  await commands.apply(command.id, { type: "accepted", operation: "op" })
+  await commands.apply(command.id, { type: "withdrawalStart", operation: "op" })
+  await commands.apply(command.id, {
+    type: "withdrawalHash",
+    txHash: firstHash,
+    expiresAtMs: 200000,
+  })
+  await expect(
+    commands.apply(command.id, { type: "withdrawalRetry", txHash: firstHash }),
+  ).rejects.toMatchObject({ code: "card.intentConflict" })
+  await commands.apply(command.id, { type: "withdrawalReverted", txHash: firstHash, finality })
+  backend.failing.commits = true
+  await expect(
+    commands.apply(command.id, { type: "withdrawalRetry", txHash: firstHash }),
+  ).rejects.toThrow()
+  backend.failing.commits = false
+  const restored = createCardCommands(openDatabase(backend))
+  expect((await loadRecords(restored.view))[0]?.withdrawal).toMatchObject({
+    txHash: firstHash,
+    attempts: [{ txHash: firstHash, outcome: "reverted", finality }],
+  })
+  await restored.apply(command.id, { type: "withdrawalRetry", txHash: firstHash })
+  await restored.apply(command.id, { type: "withdrawalStart", operation: "op" })
+  await expect(
+    restored.apply(command.id, { type: "withdrawalHash", txHash: firstHash, expiresAtMs: 200000 }),
+  ).rejects.toMatchObject({ code: "card.intentConflict" })
+  await restored.apply(command.id, {
+    type: "withdrawalHash",
+    txHash: secondHash,
+    expiresAtMs: 200000,
+  })
+  const [record] = await loadRecords(createCardCommands(openDatabase(backend)).view)
+  expect(record).toMatchObject({
+    id: command.id,
+    intent: command.intent,
+    operation: "op",
+    withdrawal: { txHash: secondHash, attempts: [{ txHash: firstHash, finality }] },
+  })
 })

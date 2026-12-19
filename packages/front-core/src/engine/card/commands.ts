@@ -3,11 +3,32 @@ import type { Database } from "../store/database"
 import { persistentStore } from "../store/persistentStore"
 import type { CardSignedIntent } from "./wire"
 
+export interface CardWithdrawalFinality {
+  blockHash: string
+  height: string
+  blockTime: string
+  evidence: string
+}
+
 export interface CardWithdrawalCommand {
   vaultId: string
   /** Exact canonical W bytes, encoded as padded Base64. */
   intent: string
-  stage: "waitingApproval" | "preparing" | "unknown" | "submitted" | "included" | "delivered"
+  stage:
+    | "waitingApproval"
+    | "preparing"
+    | "unknown"
+    | "submitted"
+    | "included"
+    | "delivered"
+    | "expired"
+
+  attempts?: Array<{
+    txHash: string
+    outcome: "reverted" | "delivered"
+    finality: CardWithdrawalFinality
+  }>
+  nonexecution?: CardWithdrawalFinality
 
   txHash?: string
   /** Wallet observation deadline. It does not prove canonical expiry or nonacceptance. */
@@ -32,7 +53,13 @@ export type CardCommandEvent =
   | { type: "withdrawalNotBroadcast" }
   | { type: "withdrawalHash"; txHash: string; expiresAtMs: number }
   | { type: "withdrawalProgress"; stage: "unknown" | "submitted" | "included" }
-  | { type: "withdrawalFinalized"; txHash: string }
+  | {
+      type: "withdrawalFinalized" | "withdrawalReverted"
+      txHash: string
+      finality: CardWithdrawalFinality
+    }
+  | { type: "withdrawalRetry"; txHash: string }
+  | { type: "withdrawalExpired"; finality: CardWithdrawalFinality }
   | { type: "unknown" }
   | { type: "notAccepted" }
   | { type: "accepted"; operation: string }
@@ -72,7 +99,15 @@ export function cardCommandTransition(
   if (!current || current.state === "completed" || current.state === "refused") return undefined
   if (event.type.startsWith("withdrawal")) {
     const withdrawal = current.withdrawal
-    if (!withdrawal || !current.operation || current.state !== "pending")
+    if (!withdrawal) throw new WalletError("card.intentConflict")
+    if (event.type === "withdrawalExpired") {
+      return {
+        ...current,
+        state: "refused",
+        withdrawal: { ...withdrawal, stage: "expired", nonexecution: event.finality },
+      }
+    }
+    if (!current.operation || current.state !== "pending")
       throw new WalletError("card.intentConflict")
     if (event.type === "withdrawalStart") {
       if (current.operation !== event.operation) throw new WalletError("card.intentConflict")
@@ -92,6 +127,7 @@ export function cardCommandTransition(
         !Number.isSafeInteger(event.expiresAtMs) ||
         event.expiresAtMs < 0 ||
         (withdrawal.txHash && withdrawal.txHash !== event.txHash) ||
+        withdrawal.attempts?.some((attempt) => attempt.txHash === event.txHash) ||
         !["preparing", "unknown"].includes(withdrawal.stage)
       )
         throw new WalletError("card.intentConflict")
@@ -108,13 +144,50 @@ export function cardCommandTransition(
         throw new WalletError("card.intentConflict")
       return { ...current, withdrawal: { ...withdrawal, stage: event.stage } }
     }
-    if (event.type === "withdrawalFinalized") {
-      if (!withdrawal.txHash || withdrawal.txHash !== event.txHash)
+    if (event.type === "withdrawalRetry") {
+      if (
+        withdrawal.txHash !== event.txHash ||
+        !withdrawal.attempts?.some(
+          (attempt) => attempt.txHash === event.txHash && attempt.outcome === "reverted",
+        )
+      )
         throw new WalletError("card.intentConflict")
       return {
         ...current,
-        state: "completed",
-        withdrawal: { ...withdrawal, stage: "delivered" },
+        withdrawal: {
+          ...withdrawal,
+          txHash: undefined,
+          expiresAtMs: undefined,
+          stage: "waitingApproval",
+        },
+      }
+    }
+    if (event.type === "withdrawalFinalized" || event.type === "withdrawalReverted") {
+      if (!withdrawal.txHash || withdrawal.txHash !== event.txHash)
+        throw new WalletError("card.intentConflict")
+      const outcome = event.type === "withdrawalFinalized" ? "delivered" : "reverted"
+      const previous = withdrawal.attempts?.find((attempt) => attempt.txHash === event.txHash)
+      if (
+        previous &&
+        (previous.outcome !== outcome ||
+          previous.finality.blockHash !== event.finality.blockHash ||
+          previous.finality.height !== event.finality.height)
+      )
+        throw new WalletError("card.intentConflict")
+      const attempts: CardWithdrawalCommand["attempts"] = previous
+        ? withdrawal.attempts
+        : [
+            ...(withdrawal.attempts ?? []),
+            { txHash: event.txHash, outcome, finality: event.finality },
+          ]
+      return {
+        ...current,
+        state: outcome === "delivered" ? "completed" : current.state,
+        withdrawal: {
+          ...withdrawal,
+          stage: outcome === "delivered" ? "delivered" : "unknown",
+          attempts,
+        },
       }
     }
   }
