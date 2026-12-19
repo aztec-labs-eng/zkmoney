@@ -149,9 +149,11 @@ export type * from "./protocol/withdraw"
  * without asking.
  * Version 52 adds fast exits for withdrawals: the `fasterOffer` Store, plus `proverTip` on
  * `quoteWithdrawal`, `quoteWithdrawalArrival` and `withdraw`.
+ * Version 53 adds the account's `passkeys` to a sign-in's and a reopen's reply, so the phone
+ * remembers each passkey of the account, not only the one that logged in.
  * Version 55 adds `phoneKeySignIn`, which opens a remembered account with its phone key, and a
- * sign-in's `phoneKeySlot`, which the app remembers with the account. Versions 53 and 54 were held
- * by open PRs when it landed.
+ * sign-in's `phoneKeySlot`, which the app remembers with the account. Version 54 was held by an
+ * open PR when it landed.
  */
 export type ProtocolVersion = 55
 

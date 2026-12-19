@@ -5,22 +5,75 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
+ * A passkey of a remembered account, by its id as base64url. `backup` for one the web wallet added,
+ * not the passkey the account signed up with. `manager` names the passkey manager it is saved in,
+ * and `securityKey` marks one made on a security key, where the page knew them.
+ */
+internal data class RememberedPasskey(
+  val credentialId: String,
+  val backup: Boolean = false,
+  val manager: String? = null,
+  val securityKey: Boolean = false,
+) {
+  /** As the app reads it: `{ credentialId, backup?, manager?, securityKey? }`. */
+  fun json(): JSONObject {
+    val fields = JSONObject().put("credentialId", credentialId)
+    if (backup) fields.put("backup", true)
+    if (manager != null) fields.put("manager", manager)
+    if (securityKey) fields.put("securityKey", true)
+    return fields
+  }
+
+  /** This passkey, with what `known` says of where it lives when it says nothing itself. */
+  fun knownFrom(known: List<RememberedPasskey>): RememberedPasskey {
+    if (manager != null || securityKey) return this
+    val earlier = known.firstOrNull { it.credentialId == credentialId } ?: return this
+    return copy(manager = earlier.manager, securityKey = earlier.securityKey)
+  }
+
+  companion object {
+    /** The passkeys `listed` names, empty for anything but a list of them. */
+    fun parse(listed: Any?): List<RememberedPasskey> {
+      val items = listed as? JSONArray ?: return emptyList()
+      return (0 until items.length()).mapNotNull { index ->
+        val fields = items.optJSONObject(index)
+        val credentialId = fields?.opt("credentialId") as? String
+        val manager = (fields?.opt("manager") as? String)?.takeIf { it.isNotEmpty() }
+        if (credentialId.isNullOrEmpty()) null
+        else RememberedPasskey(
+          credentialId,
+          fields.opt("backup") == true,
+          manager,
+          fields.opt("securityKey") == true,
+        )
+      }
+    }
+  }
+}
+
+/**
  * An account the phone remembers, so the way in can offer it before any passkey: by its @tag and
- * its passkey's id as base64url. `registering` while its @tag waits for the first deposit that
- * registers it: until then only this phone's data opens it, so the way in offers it alone
- * (internal-docs/mobile/README.md, "Signing in"). `phoneKeySlot` names the slot of the phone key
- * the account lists, as the page last named it, so the way in can open the account with that key.
+ * the id of the passkey that last logged in to it, as base64url. `passkeys` lists every passkey of
+ * the account the page named, so the way in can offer the others too. `registering` while its @tag
+ * waits for the first deposit that registers it: until then only this phone's data opens it, so the
+ * way in offers it alone (internal-docs/mobile/README.md, "Signing in"). `phoneKeySlot` names the
+ * slot of the phone key the account lists, as the page last named it, so the way in can open the
+ * account with that key.
  */
 internal data class RememberedAccount(
   val tag: String,
   val credentialId: String,
   val registering: Boolean = false,
+  val passkeys: List<RememberedPasskey> = emptyList(),
   val phoneKeySlot: String? = null,
 ) {
-  /** As the app reads it: `{ tag, credentialId, registering?, phoneKeySlot? }`. */
+  /** As the app reads it: `{ tag, credentialId, registering?, passkeys?, phoneKeySlot? }`. */
   fun json(): JSONObject {
     val fields = JSONObject().put("tag", tag).put("credentialId", credentialId)
     if (registering) fields.put("registering", true)
+    if (passkeys.isNotEmpty()) {
+      fields.put("passkeys", JSONArray().apply { passkeys.forEach { put(it.json()) } })
+    }
     if (phoneKeySlot != null) fields.put("phoneKeySlot", phoneKeySlot)
     return fields
   }
@@ -32,10 +85,12 @@ internal data class RememberedAccount(
 
     /**
      * The accounts the phone remembers once the page answered a sign-in or a sign-up by
-     * `credentialId` with `reply`, an `EngineReply`: the account it opened first, as the last used.
-     * A sign-up's account registers its @tag later, and its phone key's slot is the one the reply
-     * names. A sign-in the page refused leaves `remembered`. An account with no tag leaves none:
-     * the phone never offers an account first that isn't the last that signed in.
+     * `credentialId` with `reply`, an `EngineReply`: the account it opened first, as the last
+     * used, with the passkeys the reply names, else the ones the phone knew. A passkey the reply
+     * names without saying where it lives keeps what the phone knew of it. A sign-up's account
+     * registers its @tag later, and its phone key's slot is the one the reply names. A sign-in the
+     * page refused leaves `remembered`. An account with no tag leaves none: the phone never offers
+     * an account first that isn't the last that signed in.
      */
     fun after(
       reply: String,
@@ -49,16 +104,19 @@ internal data class RememberedAccount(
       val tag = value?.opt("tag") as? String
       if (tag.isNullOrEmpty()) return emptyList()
       val before = remembered.firstOrNull { it.tag == tag }
+      val known = before?.passkeys.orEmpty()
+      val named = RememberedPasskey.parse(value?.opt("passkeys")).map { it.knownFrom(known) }
       val opened = RememberedAccount(
         tag,
         credentialId,
-        registering = signingUp || before?.registering == true,
+        signingUp || before?.registering == true,
+        named.ifEmpty { known },
         phoneKeySlot = value?.opt("phoneKeySlot") as? String,
       )
       return listOf(opened) + remembered.filter { it.tag != tag && it.credentialId != credentialId }
     }
 
-    /** `remembered` without the account whose passkey is `credentialId`. */
+    /** `remembered` without the account whose last used passkey is `credentialId`. */
     fun removing(credentialId: String, remembered: List<RememberedAccount>) =
       remembered.filter { it.credentialId != credentialId }
 
@@ -102,7 +160,8 @@ internal data class RememberedAccount(
       return RememberedAccount(
         tag,
         credentialId,
-        registering = fields.opt("registering") == true,
+        fields.opt("registering") == true,
+        RememberedPasskey.parse(fields.opt("passkeys")),
         phoneKeySlot = fields.opt("phoneKeySlot") as? String,
       )
     }

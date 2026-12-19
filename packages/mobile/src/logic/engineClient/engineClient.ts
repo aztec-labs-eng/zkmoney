@@ -55,15 +55,34 @@ const PAGE_STORES: readonly string[] = [
 ] satisfies readonly PageStoreName[]
 
 /**
- * An account the phone remembers, by its @tag and its passkey's id (base64url). The native module
- * puts the account each sign-in or sign-up opens first, and a sign-out keeps it, so a launch can
- * offer the accounts before any passkey. `registering` from a sign-up until the app tells the
- * module its @tag registered: until then only this phone's data opens it.
+ * A passkey of a remembered account, by its id (base64url). `backup` for one the web wallet added,
+ * not the passkey the account signed up with. `manager` names the passkey manager it is saved in,
+ * such as 1Password, and `securityKey` marks one made on a security key, where the page knew them.
+ */
+export interface RememberedPasskey {
+  credentialId: string
+  backup?: true
+  manager?: string
+  securityKey?: true
+}
+
+/**
+ * An account the phone remembers, by its @tag and the id (base64url) of the passkey that last
+ * logged in to it. The native module puts the account each sign-in or sign-up opens first, and a
+ * sign-out keeps it, so a launch can offer the accounts before any passkey. `registering` from a
+ * sign-up until the app tells the module its @tag registered: until then only this phone's data
+ * opens it.
  */
 export interface RememberedAccount {
   tag: string
   credentialId: string
   registering?: true
+  /**
+   * Every passkey of the account the page named at a log-in. Absent until one names them, as for
+   * an account remembered by an earlier build, and for a new account, whose one passkey is
+   * `credentialId`'s.
+   */
+  passkeys?: readonly RememberedPasskey[]
 }
 
 /** How the phone checks its owner: Face ID or Touch ID on iOS, `biometrics` on Android. */
@@ -127,7 +146,10 @@ export interface EngineClient {
    * `forgetRemembered` and `rememberRegistered` do.
    */
   getRemembered(): readonly RememberedAccount[]
-  /** Forgets the account whose passkey is `credentialId`. An account signed in stays signed in. */
+  /**
+   * Forgets the account whose last used passkey is `credentialId`. An account signed in stays
+   * signed in.
+   */
   forgetRemembered(credentialId: string): void
   /** The account `tag` has registered its @tag, so the way in lists it with the others. */
   rememberRegistered(tag: string): void
@@ -299,6 +321,24 @@ function nativeName(e: unknown): string {
     .join("")}`
 }
 
+/** The passkeys in a remembered account's `passkeys`, without anything that is not one. */
+function passkeysFrom(listed: unknown): RememberedPasskey[] {
+  if (!Array.isArray(listed)) return []
+  return listed.flatMap((item: unknown) => {
+    const { credentialId, backup, manager, securityKey } = (item ??
+      {}) as Partial<RememberedPasskey>
+    if (typeof credentialId !== "string" || !credentialId) return []
+    return [
+      {
+        credentialId,
+        ...(backup === true && { backup }),
+        ...(typeof manager === "string" && manager && { manager }),
+        ...(securityKey === true && { securityKey }),
+      },
+    ]
+  })
+}
+
 /** The items of the native module's JSON array, or none when it is not one. */
 function arrayFrom(json: string): readonly unknown[] {
   let items: unknown
@@ -317,10 +357,18 @@ const credentialIdsFrom = (json: string): readonly string[] =>
 /** The remembered accounts in the native module's JSON, without anything that is not one. */
 function rememberedFrom(json: string): readonly RememberedAccount[] {
   return arrayFrom(json).flatMap((item: unknown) => {
-    const { tag, credentialId, registering } = (item ?? {}) as Partial<RememberedAccount>
+    const { tag, credentialId, registering, passkeys } = (item ?? {}) as Partial<RememberedAccount>
     if (typeof tag !== "string" || !tag || typeof credentialId !== "string" || !credentialId)
       return []
-    return [{ tag, credentialId, ...(registering === true && { registering }) }]
+    const listed = passkeysFrom(passkeys)
+    return [
+      {
+        tag,
+        credentialId,
+        ...(registering === true && { registering }),
+        ...(listed.length > 0 && { passkeys: listed }),
+      },
+    ]
   })
 }
 

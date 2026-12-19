@@ -1,6 +1,6 @@
 import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
 import type { RememberedAccount, UnlockMethod } from "../engineClient/engineClient.ts"
-import type { SignIn } from "../signIn/signIn.ts"
+import { rememberedWith, type SignIn } from "../signIn/signIn.ts"
 import {
   closable,
   passkeySaved,
@@ -153,14 +153,14 @@ export interface Hold {
 export function askingOf(
   signIn: SignIn,
   signUp: SignUp | undefined,
-  remembered: readonly Pick<RememberedAccount, "tag" | "credentialId">[],
+  remembered: readonly Pick<RememberedAccount, "tag" | "credentialId" | "passkeys">[],
   unlocking: UnlockMethod["kind"] | undefined,
   askingSoon: boolean,
 ): Asking | undefined {
   if (signUp?.busy) return { kind: "signUp" }
   if (signIn.busy) {
-    const asked = remembered.find(({ credentialId }) => credentialId === signIn.credentialId)
-    if (!signIn.credentialId || !asked) return { kind: "anyPasskey" }
+    const asked = rememberedWith(remembered, signIn.credentialId)
+    if (!asked) return { kind: "anyPasskey" }
     return { kind: signIn.phoneKey ? "phoneKey" : "account", tag: asked.tag }
   }
   if (unlocking) return { kind: "unlock", method: unlocking }

@@ -1,6 +1,10 @@
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { createPace } from "@obsidion/core/cadence"
-import { GPM_AAGUID, YUBIKEY_5_SERIES_NFC_AAGUID } from "@obsidion/core/constants"
+import {
+  APPLE_ICLOUD_AAGUIDS,
+  GPM_AAGUID,
+  YUBIKEY_5_SERIES_NFC_AAGUID,
+} from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import { BackupCredentialIdLengthError } from "@obsidion/sdk"
 import {
@@ -232,6 +236,7 @@ const found = (held = account(), stale = false): FoundAccount => ({
   tag: "ada",
   name: () => undefined,
   open: () => Promise.resolve(held),
+  passkeys: () => Promise.resolve([]),
 })
 
 const booted = (over: Partial<BootedWallet> = {}): BootedWallet => ({
@@ -649,6 +654,65 @@ describe("engine account", () => {
     expect(page.balance()).toEqual({ ...DAI, complete: false })
   })
 
+  /** The sign-up passkey and a backup, as a tag's read names them. */
+  const PASSKEYS = [
+    { credentialId: "c2lnbi11cA" },
+    { credentialId: "YmFja3Vw", backup: true },
+  ] as const
+  const ada = { address: ADDRESS, tag: "ada" }
+  /** A wallet whose sign-in and reopen open @ada, and whose read of its passkeys is `passkeys`. */
+  const reading = (passkeys?: FoundAccount["passkeys"]) => () => {
+    const opens = () =>
+      Promise.resolve({ ...found(account({ tag: "ada" })), ...(passkeys && { passkeys }) })
+    return Promise.resolve(booted({ find: opens, reopen: opens }))
+  }
+
+  it("hands the app the account's passkeys with the sign-in's reply", async () => {
+    const asked: string[] = []
+    const passkeys = (tag: string) => (asked.push(tag), Promise.resolve(PASSKEYS))
+    const page = (open = running(reading(passkeys)))
+    expect(await page.request("signIn", SIGN_IN)).toEqual({
+      ok: true,
+      value: { ...ada, passkeys: PASSKEYS },
+    })
+    expect(asked).toEqual(["ada"])
+  })
+
+  it("hands the app the account's passkeys with a reopen's reply", async () => {
+    const passkeys = () => Promise.resolve(PASSKEYS)
+    const page = (open = running(reading(passkeys)))
+    expect(await page.request("reopen", REOPEN)).toEqual({
+      ok: true,
+      value: { ...ada, passkeys: PASSKEYS },
+    })
+  })
+
+  it("opens the account without its passkeys when the page can't read them", async () => {
+    const passkeys = () => Promise.reject(new WalletError("unknown"))
+    const page = (open = running(reading(passkeys)))
+    expect(await page.request("signIn", SIGN_IN)).toEqual({ ok: true, value: ada })
+  })
+
+  it("answers without the passkeys once their read outlasts the account's opening by 2 seconds", async () => {
+    vi.useFakeTimers()
+    const passkeys = () => new Promise<never>(() => {})
+    const page = (open = running(reading(passkeys)))
+    let reply: unknown
+    void page.request("signIn", SIGN_IN).then((answered) => (reply = answered))
+    await vi.advanceTimersByTimeAsync(1_900)
+    expect(reply).toBeUndefined()
+    // The account shows with the reply, so the phone knows its passkey before anything signs.
+    expect(page.states.at(-1)?.account).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(reply).toEqual({ ok: true, value: ada })
+    expect(page.states.at(-1)?.account?.address).toBe(ada.address)
+  })
+
+  it("leaves out a list with no passkey", async () => {
+    const page = (open = running(reading()))
+    expect(await page.request("signIn", SIGN_IN)).toEqual({ ok: true, value: ada })
+  })
+
   /** Each step a sign-in posted, once per step. */
   const stepsOf = (states: EngineState[]) =>
     states
@@ -705,6 +769,7 @@ describe("engine account", () => {
             tag: "ada",
             name: () => undefined,
             open: () => new Promise((resolve) => (opens = resolve)),
+            passkeys: () => Promise.resolve([]),
           }),
       }),
     )
@@ -1391,6 +1456,7 @@ describe("engine sign-in of a new account whose @tag still registers", () => {
                     tag,
                     kept: { ...KEPT, address: found.address, tag },
                   }),
+                passkeys: () => Promise.resolve([]),
               }
             },
             ...over,
@@ -1482,6 +1548,7 @@ describe("engine sign-in with a passkey that carries no tag", () => {
     stale: false,
     name: (typed) => matchWireNameHash(typed, "zk.test", namehash(`${TAG}.zk.test`)) ?? undefined,
     open,
+    passkeys: () => Promise.resolve([]),
   })
 
   /** What the account pays with under `tag`, over a token that exists only here. */
@@ -1624,7 +1691,7 @@ describe("engine sign-up", () => {
     expect(names).toEqual([])
   })
 
-  it("draws a tag, creates its passkey, opens the account and claims the tag", async () => {
+  it("draws a tag, creates its passkey, opens the account and claims the tag, naming the passkey's manager", async () => {
     const names: string[] = []
     const grants: string[] = []
     const held = account({
@@ -1632,18 +1699,25 @@ describe("engine sign-up", () => {
       claimTag: (grant) => (grants.push(grant), Promise.resolve()),
     })
     const wallet = booted({ created: () => Promise.resolve(found(held)) })
+    const inPasswords = {
+      created: { credentialId: "new", aaguid: APPLE_ICLOUD_AAGUIDS[0] },
+    } as PasskeyCreation
     const page = (open = running(
       () => Promise.resolve(wallet),
       undefined,
       undefined,
       undefined,
       undefined,
-      sheet(names),
+      sheet(names, [() => Promise.resolve(inPasswords)]),
     ))
     await page.settled()
     expect(await page.request("signUp")).toEqual({
       ok: true,
-      value: { address: ADDRESS, tag: DRAWN },
+      value: {
+        address: ADDRESS,
+        tag: DRAWN,
+        passkeys: [{ credentialId: "new", manager: providerNameFor(APPLE_ICLOUD_AAGUIDS[0]) }],
+      },
     })
     expect(names).toEqual([DRAWN])
     expect(grants).toEqual([GRANT])
@@ -1777,7 +1851,7 @@ describe("engine sign-up", () => {
     })
     expect(await page.request("signUp")).toEqual({
       ok: true,
-      value: { address: ADDRESS, tag: DRAWN },
+      value: { address: ADDRESS, tag: DRAWN, passkeys: [{ credentialId: "new" }] },
     })
     expect({ draws, names, opens }).toEqual({ draws: 1, names: [DRAWN], opens: 1 })
   })

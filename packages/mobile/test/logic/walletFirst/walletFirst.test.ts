@@ -385,10 +385,21 @@ test("a new account whose @tag still registers is offered alone, and never liste
 })
 
 test("the welcome's button spins for the sign-up first, then the passkey asked, then Face ID, then the launch's own ask", () => {
-  const remembered = [{ tag: TAG, credentialId: "id-maya" }]
+  const remembered = [
+    {
+      tag: TAG,
+      credentialId: "id-maya",
+      passkeys: [{ credentialId: "id-maya" }, { credentialId: "id-backup", backup: true as const }],
+    },
+  ]
   const cases: [Parameters<typeof askingOf>, ReturnType<typeof askingOf>][] = [
     [[IDLE, trying(OFFERED), remembered, "faceID", true], { kind: "signUp" }],
     [[ASKED_MAYA, OFFERED, remembered, "faceID", true], { kind: "account", tag: TAG }],
+    // The account's backup passkey, asked alone, spins the same account.
+    [
+      [asking(NOW, "id-backup"), undefined, remembered, undefined, false],
+      { kind: "account", tag: TAG },
+    ],
     [
       [{ ...ASKED_MAYA, phoneKey: true }, undefined, remembered, undefined, true],
       { kind: "phoneKey", tag: TAG },

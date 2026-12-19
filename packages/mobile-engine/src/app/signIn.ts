@@ -10,6 +10,8 @@ import {
   deriveBootstrapKey,
   envelopeSlot,
   generationFactories,
+  installedCredentials,
+  installedPasskeyOf,
   isZeroHash,
   openMasterKey,
   readInstalledPasskeyKey,
@@ -19,19 +21,26 @@ import {
   type OxideL1Reader,
 } from "@obsidion/front-core/headless"
 import {
+  base64UrlToBytes,
   candidatePubkeys,
   candidatesFrom,
   decodeUserHandle,
   hexToBytes,
   preferredSlot,
   prfOutputsOf,
+  providerNameFor,
   type PasskeyAssertResult,
+  type PasskeyCreateResult,
 } from "@obsidion/passkey-web"
-import { deriveMskFromPrfOutput, predictAccountAddressLocally } from "@obsidion/sdk"
+import {
+  deriveMskFromPrfOutput,
+  predictAccountAddressLocally,
+  type AccountRecord,
+} from "@obsidion/sdk"
 import type { Address } from "viem"
 import type { PasskeyByTagLookup } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
 import { assertionResult } from "../platform/passkeyCeremony"
-import type { PasskeyAssertion, PhoneKeySignIn } from "../protocol"
+import type { AccountPasskey, PasskeyAssertion, PhoneKeySignIn } from "../protocol"
 
 /** What the sign-in reads the chain through. */
 export interface SignInChain {
@@ -391,4 +400,77 @@ async function heldAccount(
   const { msk, address } = match.step.key
   const { pubkeyHex, passkeys } = match
   return { msk, address, pubkeyHex, passkeys, tag, name: () => undefined }
+}
+
+/** The first bytes of a phone key's credential id, `zkpk`. A phone key signs payments only. */
+const PHONE_KEY_MARK = [0x7a, 0x6b, 0x70, 0x6b]
+
+const isPhoneKey = (credentialId: string) => {
+  const bytes = base64UrlToBytes(credentialId)
+  return PHONE_KEY_MARK.every((byte, i) => bytes[i] === byte)
+}
+
+/**
+ * The passkeys a tag's read names, by the ids the web asks for (`installedCredentials`): the one
+ * the account signed up with, and each backup. A phone key is left out, since it never logs in.
+ * Each takes where the account's `record` says it lives, as the browser that wrote the record knew
+ * it. None for a read that found no account, or one it could not finish.
+ */
+export function listedPasskeys(read: PasskeyByTagLookup, record?: AccountRecord): AccountPasskey[] {
+  if (read.kind !== "resolved") return []
+  const recorded = recordedFacts(record)
+  const listed = new Map<string, AccountPasskey>()
+  for (const { credentialId, backup, key } of installedCredentials(read.keys)) {
+    if (listed.has(credentialId) || isPhoneKey(credentialId)) continue
+    listed.set(credentialId, {
+      credentialId,
+      ...(backup && { backup: true as const }),
+      ...recorded.get(key.pubkeyHex),
+    })
+  }
+  return [...listed.values()]
+}
+
+/**
+ * Where `record` says each of its passkeys lives, by key: the manager its creation's AAGUID names,
+ * and whether it was a security key, which names a key whose AAGUID the browser hid.
+ */
+function recordedFacts(
+  record: AccountRecord | undefined,
+): Map<string, Pick<AccountPasskey, "manager" | "securityKey">> {
+  const recorded = new Map<string, Pick<AccountPasskey, "manager" | "securityKey">>()
+  for (const entry of record?.keys ?? []) {
+    const pubkeyHex = installedPasskeyOf(entry)?.pubkeyHex
+    const manager = providerNameFor(entry.facts?.aaguid)
+    const securityKey = entry.facts?.securityKey === true
+    if (pubkeyHex && (manager || securityKey))
+      recorded.set(pubkeyHex, {
+        ...(manager && { manager }),
+        ...(securityKey && { securityKey: true as const }),
+      })
+  }
+  return recorded
+}
+
+/** `work`'s value, or undefined once `opened` has settled and `graceMs` more have passed. */
+export function byOpening<T>(
+  work: Promise<T | undefined>,
+  opened: Promise<unknown>,
+  graceMs: number,
+): Promise<T | undefined> {
+  const late = opened
+    .then(noop, noop)
+    .then(() => new Promise<undefined>((done) => setTimeout(done, graceMs)))
+  return Promise.race([work, late])
+}
+
+const noop = () => {}
+
+/** The passkey a sign-up made, named by the manager its creation reported. */
+export function createdPasskey({
+  credentialId,
+  aaguid,
+}: Pick<PasskeyCreateResult, "credentialId" | "aaguid">): AccountPasskey {
+  const manager = providerNameFor(aaguid)
+  return { credentialId, ...(manager && { manager }) }
 }

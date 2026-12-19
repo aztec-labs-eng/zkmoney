@@ -1,9 +1,19 @@
 // Sign-in over a software passkey and an Ethereum that exists only in the tests.
 import { randomBytes } from "node:crypto"
-import type { OxideL1Reader } from "@obsidion/front-core/headless"
+import { APPLE_ICLOUD_AAGUIDS, ONEPASSWORD_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
+import { credentialIdToMetadata, type OxideL1Reader } from "@obsidion/front-core/headless"
+import { providerNameFor } from "@obsidion/passkey-web"
+import type { AccountRecord } from "@obsidion/sdk"
 import type { Address } from "viem"
-import { describe, expect, it } from "vitest"
-import { phoneKeySignIn, signIn, type SignInChain } from "../src/app/signIn"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import {
+  byOpening,
+  createdPasskey,
+  listedPasskeys,
+  phoneKeySignIn,
+  signIn,
+  type SignInChain,
+} from "../src/app/signIn"
 import {
   ENS_DOMAIN,
   FACTORY,
@@ -430,5 +440,123 @@ describe("signIn with an account still on the previous version", () => {
     const key = passkey()
     const refused = signIn(await read(key), key.assert())
     await expect(refused).rejects.toMatchObject({ code: "passkey.noWallet" })
+  })
+})
+
+describe("listedPasskeys", () => {
+  it("names the sign-up passkey and a backup by the ids a sign-in asks for", async () => {
+    const root = passkey()
+    const backup = passkey()
+    const read = await chain(await backedUpAccountOf(root, backup)).byTag("ada")
+    expect(listedPasskeys(read)).toEqual([
+      { credentialId: root.credentialId },
+      { credentialId: backup.credentialId, backup: true },
+    ])
+  })
+
+  it("names the one passkey of an account without a backup", async () => {
+    const root = passkey()
+    const metadata = { [root.pubkey]: credentialIdToMetadata(root.credentialId) }
+    const read = await chain({ ...(await accountOf(root)), metadata }).byTag("ada")
+    expect(listedPasskeys(read)).toEqual([{ credentialId: root.credentialId }])
+  })
+
+  it("leaves out a phone key, which signs payments and never logs in", async () => {
+    const root = passkey()
+    const phoneKey = {
+      ...passkey(),
+      credentialId: Buffer.concat([Buffer.from("zkpk"), randomBytes(12)]).toString("base64url"),
+    }
+    const read = await chain(await backedUpAccountOf(root, phoneKey)).byTag("ada")
+    expect(listedPasskeys(read)).toEqual([{ credentialId: root.credentialId }])
+  })
+
+  it("names none for a tag no account holds", async () => {
+    expect(listedPasskeys(await chain().byTag("ada"))).toEqual([])
+  })
+
+  /** The account record a browser wrote for `keys`, each with the AAGUID its creation reported. */
+  const recordOf = (keys: [Passkey, string?][]): AccountRecord => ({
+    sequence: 1n,
+    rollupVersion: 1n,
+    factory: FACTORY,
+    tag: "ada",
+    fee: 0n,
+    keys: keys.map(([key, aaguid]) => ({
+      key: { qx: `0x${key.pubkey.slice(0, 64)}`, qy: `0x${key.pubkey.slice(64)}` },
+      metadata: credentialIdToMetadata(key.credentialId),
+      ...(aaguid && { facts: { aaguid, securityKey: false } }),
+    })),
+  })
+
+  it("marks a passkey the account record says was made on a security key", async () => {
+    const root = passkey()
+    const key = passkey()
+    const read = await chain(await backedUpAccountOf(root, key)).byTag("ada")
+    const record = recordOf([[root], [key, ZERO_AAGUID]])
+    record.keys[1]!.facts = { aaguid: ZERO_AAGUID, securityKey: true }
+    expect(listedPasskeys(read, record)).toEqual([
+      { credentialId: root.credentialId },
+      { credentialId: key.credentialId, backup: true, securityKey: true },
+    ])
+  })
+
+  it("names each passkey's manager where the account record names its AAGUID", async () => {
+    const root = passkey()
+    const backup = passkey()
+    const read = await chain(await backedUpAccountOf(root, backup)).byTag("ada")
+    const record = recordOf([[root], [backup, ONEPASSWORD_AAGUID]])
+    expect(listedPasskeys(read, record)).toEqual([
+      { credentialId: root.credentialId },
+      {
+        credentialId: backup.credentialId,
+        backup: true,
+        manager: providerNameFor(ONEPASSWORD_AAGUID),
+      },
+    ])
+  })
+})
+
+describe("byOpening", () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+  const later = <T>(ms: number, value: T) =>
+    new Promise<T>((done) => setTimeout(() => done(value), ms))
+
+  it("takes a value that comes before the account opens, or within the grace after", async () => {
+    vi.useFakeTimers()
+    const early = byOpening(later(100, "record"), later(500, "opened"), 1_000)
+    const inGrace = byOpening(later(1_200, "record"), later(500, "opened"), 1_000)
+    await vi.advanceTimersByTimeAsync(1_500)
+    expect([await early, await inGrace]).toEqual(["record", "record"])
+  })
+
+  it("gives up once the grace after the opening has passed, also when the opening failed", async () => {
+    vi.useFakeTimers()
+    const opened = later(500, "opened")
+    const failed = later(500, undefined).then(() => Promise.reject(new Error("no account")))
+    const answers = Promise.all([
+      byOpening(later(5_000, "record"), opened, 1_000),
+      byOpening(later(5_000, "record"), failed, 1_000),
+    ])
+    await vi.advanceTimersByTimeAsync(1_500)
+    expect(await answers).toEqual([undefined, undefined])
+  })
+})
+
+describe("createdPasskey", () => {
+  it("names the sign-up's passkey by the manager its creation reported", () => {
+    const [icloud] = APPLE_ICLOUD_AAGUIDS
+    expect(createdPasskey({ credentialId: "bmV3", aaguid: icloud })).toEqual({
+      credentialId: "bmV3",
+      manager: providerNameFor(icloud),
+    })
+  })
+
+  it("names no manager for an AAGUID of zeros", () => {
+    expect(createdPasskey({ credentialId: "bmV3", aaguid: ZERO_AAGUID })).toEqual({
+      credentialId: "bmV3",
+    })
   })
 })

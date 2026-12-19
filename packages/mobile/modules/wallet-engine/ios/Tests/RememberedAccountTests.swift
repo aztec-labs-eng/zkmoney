@@ -61,6 +61,51 @@ final class RememberedAccountTests: XCTestCase {
     }
   }
 
+  func testASignInKeepsThePasskeysItsReplyNames() {
+    let named =
+      #"{"ok":true,"value":{"address":"0x1","tag":"bob","passkeys":"#
+      + #"[{"credentialId":"b1"},{"credentialId":"b2","backup":true},{"credentialId":""},{}]}}"#
+    let both = [
+      RememberedPasskey(credentialId: "b1"), RememberedPasskey(credentialId: "b2", backup: true),
+    ]
+    let signedIn = RememberedAccount.after(reply: named, credentialId: "b2", remembered: [ada])
+    XCTAssertEqual(signedIn, [RememberedAccount(tag: "bob", credentialId: "b2", passkeys: both), ada])
+    // A reply that names none, as a sign-up's or a read that failed, keeps the ones the phone knew.
+    let again = RememberedAccount.after(reply: opensBob, credentialId: "b1", remembered: signedIn)
+    XCTAssertEqual(again, [RememberedAccount(tag: "bob", credentialId: "b1", passkeys: both), ada])
+    XCTAssertEqual(
+      RememberedAccount.registered("bob", in: [RememberedAccount(
+        tag: "bob", credentialId: "b1", registering: true, passkeys: both)]),
+      [RememberedAccount(tag: "bob", credentialId: "b1", passkeys: both)])
+  }
+
+  func testASignInKeepsWhereEachPasskeyLivesAndWhatThePhoneKnew() {
+    let signedUp = [RememberedAccount(
+      tag: "bob", credentialId: "b1",
+      passkeys: [RememberedPasskey(credentialId: "b1", manager: "1Password")])]
+    // A reply that says where a passkey lives replaces what the phone knew of it.
+    let named =
+      #"{"ok":true,"value":{"address":"0x1","tag":"bob","passkeys":"#
+      + #"[{"credentialId":"b1","manager":"Apple Passwords"},"#
+      + #"{"credentialId":"b2","backup":true,"securityKey":true}]}}"#
+    XCTAssertEqual(
+      RememberedAccount.after(reply: named, credentialId: "b2", remembered: signedUp).first?.passkeys,
+      [
+        RememberedPasskey(credentialId: "b1", manager: "Apple Passwords"),
+        RememberedPasskey(credentialId: "b2", backup: true, securityKey: true),
+      ])
+    // One that names a passkey without saying where it lives keeps what the phone knew of it.
+    let unnamed =
+      #"{"ok":true,"value":{"address":"0x1","tag":"bob","passkeys":"#
+      + #"[{"credentialId":"b1"},{"credentialId":"b2","backup":true,"manager":""}]}}"#
+    XCTAssertEqual(
+      RememberedAccount.after(reply: unnamed, credentialId: "b2", remembered: signedUp).first?.passkeys,
+      [
+        RememberedPasskey(credentialId: "b1", manager: "1Password"),
+        RememberedPasskey(credentialId: "b2", backup: true),
+      ])
+  }
+
   func testTheReplyNamesTheSlotOfTheAccountsPhoneKey() {
     XCTAssertEqual(
       RememberedAccount.after(reply: opensBobWithKey, credentialId: "b2", remembered: [ada]),
@@ -144,6 +189,21 @@ final class RememberedAccountTests: XCTestCase {
     XCTAssertEqual(fields[0]["tag"] as? String, "bob")
     XCTAssertEqual(fields[0]["registering"] as? Bool, true)
     XCTAssertEqual(fields[1] as? [String: String], ["tag": "ada", "credentialId": "a1"])
+    let withBackup = RememberedAccount(
+      tag: "cat", credentialId: "c1",
+      passkeys: [
+        RememberedPasskey(credentialId: "c1"),
+        RememberedPasskey(credentialId: "c2", backup: true, manager: "1Password", securityKey: true),
+      ])
+    RememberedAccount.write([withBackup], to: defaults)
+    XCTAssertEqual(RememberedAccount.read(from: defaults), [withBackup])
+    let listed = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(XCTUnwrap(RememberedAccount.json([withBackup])).utf8))
+        as? [[String: Any]])
+    XCTAssertEqual(listed[0]["passkeys"] as? [NSDictionary], [
+      ["credentialId": "c1"],
+      ["credentialId": "c2", "backup": true, "manager": "1Password", "securityKey": true],
+    ])
     RememberedAccount.write([], to: defaults)
     XCTAssertEqual(RememberedAccount.read(from: defaults), [])
     defaults.set("{}", forKey: "money.zk.wallet.remembered-accounts")

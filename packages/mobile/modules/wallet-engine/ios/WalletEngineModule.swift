@@ -144,14 +144,15 @@ public final class WalletEngineModule: Module {
       PasskeyRequest.bundled?.rpId
     }
 
-    /// The accounts the phone remembers, `[{ tag, credentialId, registering?, phoneKeySlot? }]` in
+    /// The accounts the phone remembers,
+    /// `[{ tag, credentialId, registering?, passkeys?, phoneKeySlot? }]` in
     /// JSON, the last used first. Read at once, so the app can offer them on its first frame.
     Function("rememberedAccounts") { () -> String in
       RememberedAccount.json(RememberedAccount.read()) ?? "[]"
     }
 
-    /// Forgets the account whose passkey is `credentialId`. The key the phone kept is the last used
-    /// account's, so it goes with that account.
+    /// Forgets the account whose last used passkey is `credentialId`. The key the phone kept is the
+    /// last used account's, so it goes with that account.
     Function("forgetRememberedAccount") { (credentialId: String) in
       let remembered = RememberedAccount.read()
       if remembered.first?.credentialId == credentialId { try? KeptAccount.shared.forget() }

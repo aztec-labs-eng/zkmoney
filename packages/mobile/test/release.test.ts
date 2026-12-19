@@ -145,10 +145,12 @@ function features(env: Record<string, string>) {
 test("only the staging build shows the multi-passkey flow, and production's Face ID words name no payment", () => {
   assert.deepEqual(features(eas.build.staging.env), {
     multiPasskey: true,
+    searchDock: true,
     faceID: "zk.money uses Face ID to open your wallet and approve payments on this phone.",
   })
   assert.deepEqual(features(eas.build.production.env), {
     multiPasskey: false,
+    searchDock: false,
     faceID: "zk.money uses Face ID to open your wallet on this phone.",
   })
 })

@@ -193,14 +193,15 @@ class WalletEngineModule : Module() {
       PasskeyRequest.bundled(context)?.rpId
     }
 
-    /** The accounts the phone remembers, `[{ tag, credentialId, registering?, phoneKeySlot? }]` in
+    /** The accounts the phone remembers,
+     * `[{ tag, credentialId, registering?, passkeys?, phoneKeySlot? }]` in
      * JSON, the last used first. Read at once, so the app can offer them on its first frame. */
     Function("rememberedAccounts") {
       RememberedAccount.json(RememberedAccount.read(context))
     }
 
-    /** Forgets the account whose passkey is `credentialId`. The key the phone kept is the last used
-     * account's, so it goes with that account. */
+    /** Forgets the account whose last used passkey is `credentialId`. The key the phone kept is the
+     * last used account's, so it goes with that account. */
     Function("forgetRememberedAccount") { credentialId: String ->
       val remembered = RememberedAccount.read(context)
       if (remembered.firstOrNull()?.credentialId == credentialId) {

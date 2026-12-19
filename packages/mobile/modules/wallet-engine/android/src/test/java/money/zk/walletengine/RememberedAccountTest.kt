@@ -61,6 +61,50 @@ class RememberedAccountTest {
   }
 
   @Test
+  fun `a sign-in keeps the passkeys its reply names`() {
+    val named =
+      """{"ok":true,"value":{"address":"0x1","tag":"bob","passkeys":""" +
+        """[{"credentialId":"b1"},{"credentialId":"b2","backup":true},{"credentialId":""},{}]}}"""
+    val both = listOf(RememberedPasskey("b1"), RememberedPasskey("b2", backup = true))
+    val signedIn = RememberedAccount.after(named, "b2", listOf(ada))
+    assertEquals(listOf(RememberedAccount("bob", "b2", passkeys = both), ada), signedIn)
+    // A reply that names none, as a sign-up's or a read that failed, keeps the ones the phone knew.
+    val again = RememberedAccount.after(opensBob, "b1", signedIn)
+    assertEquals(listOf(RememberedAccount("bob", "b1", passkeys = both), ada), again)
+    val registering = RememberedAccount("bob", "b1", registering = true, passkeys = both)
+    assertEquals(
+      listOf(RememberedAccount("bob", "b1", passkeys = both)),
+      RememberedAccount.registered("bob", listOf(registering)),
+    )
+  }
+
+  @Test
+  fun `a sign-in keeps where each passkey lives, and what the phone knew`() {
+    val signedUp =
+      listOf(RememberedAccount("bob", "b1", passkeys = listOf(RememberedPasskey("b1", manager = "1Password"))))
+    // A reply that says where a passkey lives replaces what the phone knew of it.
+    val named =
+      """{"ok":true,"value":{"address":"0x1","tag":"bob","passkeys":""" +
+        """[{"credentialId":"b1","manager":"Apple Passwords"},""" +
+        """{"credentialId":"b2","backup":true,"securityKey":true}]}}"""
+    assertEquals(
+      listOf(
+        RememberedPasskey("b1", manager = "Apple Passwords"),
+        RememberedPasskey("b2", backup = true, securityKey = true),
+      ),
+      RememberedAccount.after(named, "b2", signedUp).first().passkeys,
+    )
+    // One that names a passkey without saying where it lives keeps what the phone knew of it.
+    val unnamed =
+      """{"ok":true,"value":{"address":"0x1","tag":"bob","passkeys":""" +
+        """[{"credentialId":"b1"},{"credentialId":"b2","backup":true,"manager":""}]}}"""
+    assertEquals(
+      listOf(RememberedPasskey("b1", manager = "1Password"), RememberedPasskey("b2", backup = true)),
+      RememberedAccount.after(unnamed, "b2", signedUp).first().passkeys,
+    )
+  }
+
+  @Test
   fun `the reply names the slot of the account's phone key`() {
     assertEquals(listOf(bobWithKey, ada), RememberedAccount.after(opensBobWithKey, "b2", listOf(ada)))
     // The key a phone made before accounts had slots.
@@ -132,6 +176,20 @@ class RememberedAccountTest {
     assertEquals(true, items.getJSONObject(0).get("registering"))
     assertEquals(setOf("tag", "credentialId"), items.getJSONObject(1).keys().asSequence().toSet())
     assertEquals(listOf(registering, ada), RememberedAccount.parse(json, null))
+    val withBackup =
+      RememberedAccount(
+        "cat",
+        "c1",
+        passkeys = listOf(RememberedPasskey("c1"), RememberedPasskey("c2", true, "1Password", true)),
+      )
+    val kept = RememberedAccount.json(listOf(withBackup))
+    val passkeys = JSONArray(kept).getJSONObject(0).getJSONArray("passkeys")
+    assertEquals(setOf("credentialId"), passkeys.getJSONObject(0).keys().asSequence().toSet())
+    assertEquals("c2", passkeys.getJSONObject(1).get("credentialId"))
+    assertEquals(true, passkeys.getJSONObject(1).get("backup"))
+    assertEquals("1Password", passkeys.getJSONObject(1).get("manager"))
+    assertEquals(true, passkeys.getJSONObject(1).get("securityKey"))
+    assertEquals(listOf(withBackup), RememberedAccount.parse(kept, null))
     assertEquals(listOf(ada), RememberedAccount.parse("""[{"tag":"ada","credentialId":"a1"},{},1]""", null))
     for (list in listOf("", "{}", "not json")) {
       assertEquals(list, emptyList<RememberedAccount>(), RememberedAccount.parse(list, null))

@@ -1,5 +1,10 @@
 import type { EngineFailure, EngineReply, EngineSignIn } from "@obsidion/mobile-engine/protocol"
-import type { RememberedAccount, WalletAccount, WalletState } from "../engineClient/engineClient.ts"
+import type {
+  RememberedAccount,
+  RememberedPasskey,
+  WalletAccount,
+  WalletState,
+} from "../engineClient/engineClient.ts"
 
 /** Where the app's last sign-in stands, from the tap or the early ask on. */
 export interface SignIn {
@@ -18,6 +23,29 @@ export interface SignIn {
 }
 
 export const IDLE: SignIn = { busy: false }
+
+/**
+ * The passkeys a remembered account's log-in can ask for, the one that last logged in first. An
+ * account whose passkeys the page has not named yet has that one alone.
+ */
+export function accountPasskeys(
+  account: Pick<RememberedAccount, "credentialId" | "passkeys">,
+): readonly RememberedPasskey[] {
+  const { credentialId, passkeys = [] } = account
+  const last = passkeys.find((one) => one.credentialId === credentialId) ?? { credentialId }
+  return [last, ...passkeys.filter((one) => one.credentialId !== credentialId)]
+}
+
+/** The remembered account whose passkey `credentialId` names. */
+export const rememberedWith = <A extends Pick<RememberedAccount, "credentialId" | "passkeys">>(
+  remembered: readonly A[],
+  credentialId: string | undefined,
+): A | undefined =>
+  credentialId === undefined
+    ? undefined
+    : remembered.find((one) =>
+        accountPasskeys(one).some((passkey) => passkey.credentialId === credentialId),
+      )
 
 /**
  * A sign-in asked at `now`, for the passkey `credentialId` names, else for any. With `phoneKey`, for
@@ -95,7 +123,7 @@ export function rememberedTag(
 ): string | undefined {
   if (entering?.step !== "needsTag" || entering.wrongTag !== undefined || !signIn.busy)
     return undefined
-  return remembered.find(({ credentialId }) => credentialId === signIn.credentialId)?.tag
+  return rememberedWith(remembered, signIn.credentialId)?.tag
 }
 
 /**

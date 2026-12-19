@@ -8,6 +8,11 @@ export interface Features {
    * payments a phone key signs.
    */
   multiPasskey: boolean
+  /**
+   * The search dock: one bar at the foot of the shell, a grid button that lists the tabs and the
+   * search at full width, in place of the tab bar and the top bar's search.
+   */
+  searchDock: boolean
 }
 
 /** The build's features. A feature `extra` doesn't turn on is off. */
@@ -15,5 +20,8 @@ export function featuresOf(extra: unknown): Features {
   const named = (
     extra as { features?: Partial<Record<keyof Features, unknown>> } | null | undefined
   )?.features
-  return { multiPasskey: named?.multiPasskey === true }
+  return {
+    multiPasskey: named?.multiPasskey === true,
+    searchDock: named?.searchDock === true,
+  }
 }
