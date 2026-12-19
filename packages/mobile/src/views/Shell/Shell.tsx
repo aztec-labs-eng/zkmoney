@@ -77,9 +77,15 @@ const TABS: Readonly<Record<BarTab, TabBarItem<BarTab>>> = {
   wallet: { name: "wallet", icon: "wallet", label: copy.nav.wallet },
   savings: { name: "savings", icon: "chart-line-up", label: copy.nav.savings },
 }
+const BAR_ITEMS = BAR_TABS.map((tab) => TABS[tab])
 
 interface Props {
   engine: EngineClient
+  /**
+   * The search dock stands in for the tab bar: a grid button that lists the tabs, and the search at
+   * full width at the screen's foot, out of the top bar.
+   */
+  dock: boolean
   /**
    * Absent on the way in, before the account opens: the menu's button shows the remembered
    * account's avatar, or the brand tile on a first run, and the search takes no typing.
@@ -88,9 +94,9 @@ interface Props {
   /** The open tab's pages, its own page first and the open page last. */
   pages: readonly [BarTab, ...Page[]]
   onTab(tab: Tab): void
-  /** Opens someone the top bar's search found. */
+  /** Opens someone the search found. */
   onOpen(person: Person): void
-  /** Opens the chat with a saved wallet the top bar's search found. */
+  /** Opens the chat with a saved wallet the search found. */
   onL1Wallet(address: string): void
   /** Opens Send with a tag in its search, for a pasted pay link. */
   onSend(tag: string): void
@@ -145,10 +151,12 @@ interface Props {
 
 /**
  * The phone shell: the top bar, and the tab bar with the pages its tabs hold. The menu's button is
- * the account's avatar.
+ * the account's avatar. With `dock`, the search dock at the screen's foot lists the tabs and holds
+ * the search, and the tab bar stays hidden.
  */
 export function Shell({
   engine,
+  dock,
   account,
   pages,
   onTab,
@@ -184,6 +192,8 @@ export function Shell({
   // A tab's page mounts when the tab first opens.
   const [opened, setOpened] = useState<ReadonlySet<BarTab>>(() => new Set([open]))
   if (!opened.has(open)) setOpened(new Set(opened).add(open))
+  // The search dock's menu or search is open, which keeps the pages out of TalkBack's reach.
+  const [covered, setCovered] = useState(false)
   // One question at a time: a second tap before the first shows would ask twice.
   const asking = useRef(false)
   const face = account ? account.tag : remembered
@@ -233,6 +243,32 @@ export function Shell({
           onPress: confirmSignOut,
         },
   ]
+  const search = {
+    engine,
+    contacts: account?.contacts?.all ?? NONE,
+    l1Wallets: account?.contacts?.l1Wallets ?? NONE,
+    recent: account?.contacts?.complete ? account.contacts.recent : undefined,
+    activity: account?.activity?.items ?? NONE,
+    ownTag: account?.tag,
+    onOpen,
+    onL1Wallet,
+    onSend,
+    onPaylink,
+    onPay,
+    onRequest,
+    onAsk,
+    onDeposit,
+    onMove,
+    onDetail,
+    onAction,
+    hidden,
+    onHide,
+    onDark,
+    onNotifications,
+    onLogOut: onLeaveDemo ? undefined : confirmSignOut,
+    disabled: !account,
+    savings: savingsMovable(account?.savings),
+  }
   const topBar = (scroll: Animated.Value, scrollView: RefObject<ScrollViewInstance | null>) => (
     <TopBar scroll={scroll} scrollView={scrollView}>
       {!account ? (
@@ -256,33 +292,7 @@ export function Shell({
           )}
         </Menu>
       )}
-      <UniversalSearch
-        key={account?.tag}
-        engine={engine}
-        contacts={account?.contacts?.all ?? NONE}
-        l1Wallets={account?.contacts?.l1Wallets ?? NONE}
-        recent={account?.contacts?.complete ? account.contacts.recent : undefined}
-        activity={account?.activity?.items ?? NONE}
-        ownTag={account?.tag}
-        onOpen={onOpen}
-        onL1Wallet={onL1Wallet}
-        onSend={onSend}
-        onPaylink={onPaylink}
-        onPay={onPay}
-        onRequest={onRequest}
-        onAsk={onAsk}
-        onDeposit={onDeposit}
-        onMove={onMove}
-        onDetail={onDetail}
-        onAction={onAction}
-        hidden={hidden}
-        onHide={onHide}
-        onDark={onDark}
-        onNotifications={onNotifications}
-        onLogOut={onLeaveDemo ? undefined : confirmSignOut}
-        disabled={!account}
-        savings={savingsMovable(account?.savings)}
-      />
+      {dock ? <View style={styles.spacer} /> : <UniversalSearch key={account?.tag} {...search} />}
       <RoundButton
         big
         icon="qr-code"
@@ -316,40 +326,65 @@ export function Shell({
       />
     </TopBar>
   )
+  const tabBar = (
+    <TabBar<BarTab>
+      tabs={BAR_ITEMS}
+      activeTab={open}
+      onTabChange={onTab}
+      hidden={dock || bare(top)}
+    >
+      {(holds) =>
+        opened.has(holds) && (
+          <PageStack
+            swipeBack={holds === open && swipeBack}
+            onSwipedBack={onSwipedBack}
+            pages={(holds === open ? pages : [holds]).map((page) => {
+              const on = holds === open && page === top
+              return {
+                key: page,
+                page: (
+                  <Page
+                    bare={bare(page)}
+                    docked={dock && !bare(page)}
+                    fixed={page === "person"}
+                    demo={!!onLeaveDemo}
+                    onEnd={on ? onEnd : undefined}
+                    topBar={bare(page) ? undefined : topBar}
+                  >
+                    {children(page)}
+                  </Page>
+                ),
+              }
+            })}
+          />
+        )
+      }
+    </TabBar>
+  )
   return (
     <View style={styles.screen}>
-      <TabBar<BarTab>
-        tabs={BAR_TABS.map((tab) => TABS[tab])}
-        activeTab={open}
-        onTabChange={onTab}
-        hidden={bare(top)}
-      >
-        {(holds) =>
-          opened.has(holds) && (
-            <PageStack
-              swipeBack={holds === open && swipeBack}
-              onSwipedBack={onSwipedBack}
-              pages={(holds === open ? pages : [holds]).map((page) => {
-                const on = holds === open && page === top
-                return {
-                  key: page,
-                  page: (
-                    <Page
-                      bare={bare(page)}
-                      fixed={page === "person"}
-                      demo={!!onLeaveDemo}
-                      onEnd={on ? onEnd : undefined}
-                      topBar={bare(page) ? undefined : topBar}
-                    >
-                      {children(page)}
-                    </Page>
-                  ),
-                }
-              })}
-            />
-          )
-        }
-      </TabBar>
+      {dock ? (
+        <View
+          collapsable={false}
+          style={styles.page}
+          importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
+        >
+          {tabBar}
+        </View>
+      ) : (
+        tabBar
+      )}
+      {dock && (
+        <UniversalSearch
+          key={account?.tag}
+          {...search}
+          dock={{
+            menu: { tabs: BAR_ITEMS, activeTab: open, onTabChange: onTab },
+            hidden: bare(top),
+            onModalChange: setCovered,
+          }}
+        />
+      )}
       {signingOut && account && (
         // Nothing else may start while the page wipes the account.
         <View
@@ -376,6 +411,7 @@ export function Shell({
  */
 function Page({
   bare,
+  docked,
   fixed,
   demo,
   onEnd,
@@ -383,6 +419,8 @@ function Page({
   children,
 }: {
   bare: boolean
+  /** The search dock stands over the page's foot, which the page scrolls clear of. */
+  docked: boolean
   fixed: boolean
   /** The demo runs: the page opens with its pill. */
   demo: boolean
@@ -403,7 +441,7 @@ function Page({
     styles.pageBody,
     {
       paddingTop: insets.top + (bare ? (fixed ? space[16] : headInset) : layout.pageInset),
-      paddingBottom: insets.bottom + space[24],
+      paddingBottom: insets.bottom + space[24] + (docked ? size.dock + space[8] : 0),
       paddingLeft: sides.left,
       paddingRight: sides.right,
     },
@@ -530,6 +568,7 @@ const useStyles = themedStyles(({ color }) => ({
   screen: { flex: 1, backgroundColor: color.canvas, overflow: "hidden" },
   page: { flex: 1 },
   pageBody: { flexGrow: 1, gap: space[24] },
+  spacer: { flex: 1 },
   demo: { alignItems: "center" },
   leaving: {
     ...StyleSheet.absoluteFill,
