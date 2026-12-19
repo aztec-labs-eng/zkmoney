@@ -2083,15 +2083,27 @@ importers:
       '@obsidion/metrics-policy':
         specifier: workspace:*
         version: link:../metrics-policy
+      '@obsidion/oxide-build':
+        specifier: workspace:*
+        version: link:../oxide-build
       '@obsidion/sandbox-env':
         specifier: workspace:*
         version: link:../tooling/sandbox-env
       '@obsidion/zkmoney-api':
         specifier: workspace:*
         version: link:../backend/zkmoney-api
+      '@oxide/deploy-lib':
+        specifier: workspace:*
+        version: link:../../vendor/oxide/yarn-project/deploy-lib
       '@oxide/l1-contracts':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/l1-contracts
+      '@oxide/oxide-client':
+        specifier: workspace:*
+        version: link:../../vendor/oxide/yarn-project/oxide-client
+      '@oxide/oxide-lib':
+        specifier: workspace:*
+        version: link:../../vendor/oxide/yarn-project/oxide-lib
       '@playwright/test':
         specifier: 1.63.0
         version: 1.63.0
