@@ -787,9 +787,14 @@ export class ObsidionWallet extends BaseWallet {
     else await this.anchored()
     return this.gate.lease(async () => {
       const header = await this.pxe.getSyncedBlockHeader()
+      // A callback failure must keep its original error without reading unused anchor metadata.
       const anchor = {
-        blockNumber: Number(header.globalVariables.blockNumber),
-        timestamp: header.globalVariables.timestamp,
+        get blockNumber() {
+          return Number(header.globalVariables.blockNumber)
+        },
+        get timestamp() {
+          return header.globalVariables.timestamp
+        },
       }
       return { value: await read(anchor), anchorBlock: anchor.blockNumber }
     })
