@@ -5,7 +5,11 @@ import { Buffer32 } from "@aztec-labs/foundation/buffer"
 import { BlockHeader } from "@aztec-labs/stdlib/tx"
 import { encodeRequest } from "@oxide/oxide-lib/codec.js"
 import type { TokenOperation } from "@oxide/oxide-lib/types.js"
-import { cardRecoveryBrowserSigner, cardRecoverySignerHost } from "./cardRecovery.signer"
+import {
+  cardRecoveryBrowserSigner,
+  cardRecoverySignerHost,
+  CardRecoverySignerClosedError,
+} from "./cardRecovery.signer"
 
 const metadata = {
   teeRegistry: `0x${"01".repeat(20)}`,
@@ -58,20 +62,25 @@ it("roundtrips the exact operation and result through published schemas", async 
   expect(result.publicKey.x.equals(output().publicKey.x)).toBe(true)
   expect(result.registrationLeafIndex).toBe(4n)
   host.close()
-  await expect(browser.signTokenOperation(operation())).rejects.toThrow("Fixture signer is closed")
+  await expect(browser.signTokenOperation(operation())).rejects.toThrow(
+    CardRecoverySignerClosedError,
+  )
 })
 
 it.each([
   encodeRequest("getAttestation", undefined),
   JSON.stringify({ method: "signTokenOperation", params: {} }),
 ])("rejects unsupported or invalid input before signing", async (request) => {
+  let calls = 0
   const host = cardRecoverySignerHost({
     ...signer(),
     async signTokenOperation() {
-      throw new Error("Signer must not receive invalid input")
+      calls++
+      return output()
     },
   })
-  await expect(host.invoke(request)).rejects.not.toThrow("Signer must not receive invalid input")
+  await expect(host.invoke(request)).rejects.toThrow()
+  expect(calls).toBe(0)
 })
 
 it("preserves a signer rejection and rejects a changed signer identity", async () => {

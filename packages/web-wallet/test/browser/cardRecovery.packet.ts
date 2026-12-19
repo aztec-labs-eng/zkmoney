@@ -20,6 +20,14 @@ export interface RecoveryGatewayPacket {
   nativeKeys: Array<CardNativeKey & { revision: Uint8Array }>
 }
 
+/** Test packet validation failure, distinct from a serializer or transport exception. */
+export class CardRecoveryPacketError extends Error {
+  constructor() {
+    super("Invalid recovery gateway packet")
+    this.name = "CardRecoveryPacketError"
+  }
+}
+
 /** Checks the recovered envelope against the exact fixture W before any durable import. */
 export function assertCardRecoveryPacket(packet: RecoveryGatewayPacket, expectedW: Uint8Array) {
   const command = packet.command
@@ -39,7 +47,7 @@ export function assertCardRecoveryPacket(packet: RecoveryGatewayPacket, expected
     withdrawal.txHash !== undefined ||
     withdrawal.intent !== cardBase64(expectedW)
   )
-    throw new Error("Invalid recovery gateway packet")
+    throw new CardRecoveryPacketError()
   const payload = JSON.parse(Buffer.from(cardDecodeBase64(command.intent.payload)).toString())
   if (
     !payload ||
@@ -57,5 +65,5 @@ export function assertCardRecoveryPacket(packet: RecoveryGatewayPacket, expected
       ed25519.getPublicKey(packet.authSeedTestOnly),
     )
   )
-    throw new Error("Invalid recovery gateway packet")
+    throw new CardRecoveryPacketError()
 }

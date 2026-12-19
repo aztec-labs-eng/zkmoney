@@ -1,7 +1,11 @@
 import { expect, it } from "vitest"
 import { ed25519 } from "@noble/curves/ed25519"
 import { cardBase64, createCardGateway } from "@obsidion/front-core/headless"
-import { assertCardRecoveryPacket, type RecoveryGatewayPacket } from "./cardRecovery.packet"
+import {
+  assertCardRecoveryPacket,
+  CardRecoveryPacketError,
+  type RecoveryGatewayPacket,
+} from "./cardRecovery.packet"
 
 // Transport fixtures only. The live callback requires an actually admitted canonical W.
 const bytes = new Uint8Array([1, 2, 3])
@@ -79,6 +83,6 @@ it.each(["expiry", "seed", "version", "path", "W", "signature", "operation"])(
     if (change === "W") value.command.withdrawal!.intent = cardBase64(new Uint8Array([9]))
     if (change === "signature") value.command.intent.signature = cardBase64(new Uint8Array(64))
     if (change === "operation") value.command.operation = undefined
-    expect(() => assertCardRecoveryPacket(value, bytes)).toThrow("Invalid recovery gateway packet")
+    expect(() => assertCardRecoveryPacket(value, bytes)).toThrow(CardRecoveryPacketError)
   },
 )

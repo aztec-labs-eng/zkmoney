@@ -22,6 +22,14 @@ interface FixtureSigner extends RegisteredTeeSigner {
   readonly registrationLeafIndex: bigint
 }
 
+/** The test host rejects further operations after its owner closes the binding. */
+export class CardRecoverySignerClosedError extends Error {
+  constructor() {
+    super("Fixture signer is closed")
+    this.name = "CardRecoverySignerClosedError"
+  }
+}
+
 /** Test transport to the fixture's actual signer. It does not establish encrypted transport or hardware attestation. */
 export function cardRecoverySignerHost(signer: FixtureSigner) {
   let closed = false
@@ -37,7 +45,7 @@ export function cardRecoverySignerHost(signer: FixtureSigner) {
       closed = true
     },
     async invoke(request: string): Promise<string> {
-      if (closed) throw new Error("Fixture signer is closed")
+      if (closed) throw new CardRecoverySignerClosedError()
       const decoded = await decodeRequest(request)
       if (decoded.kind !== "plaintext" || decoded.method !== "signTokenOperation")
         throw new Error("Unsupported fixture signer method")
