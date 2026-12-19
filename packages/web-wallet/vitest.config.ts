@@ -1,6 +1,9 @@
 import { defineConfig } from "vitest/config"
 import path from "path"
 
+// CI runs in UTC. Tests that format dates in local time must see the same zone on every machine.
+process.env.TZ = "UTC"
+
 export default defineConfig({
   test: {
     globals: true,
