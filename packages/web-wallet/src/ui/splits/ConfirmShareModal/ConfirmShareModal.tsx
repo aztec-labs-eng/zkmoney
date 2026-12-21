@@ -2,15 +2,19 @@ import { DetailRows, PrimaryGradientButton, TopNavIconButton } from "@obsidion/w
 import type { PayMethod } from "@obsidion/front-core"
 import { payWayAccount, payWayInline } from "@obsidion/wallet-features/flows/payDetails/payWays"
 import copy from "@obsidion/wallet-features/splits/SplitScreen/SplitScreen.copy"
-import { fmtNodes } from "../../../lib/fmt"
+import { fmt, fmtNodes } from "../../../lib/fmt"
 import { Modal } from "../../parts/Modal"
 import styles from "./ConfirmShareModal.module.css"
 
-/** Did a payment made another way arrive? Yes marks the share paid and tells everyone with the link. */
+/**
+ * Did a payment made another way arrive? Yes marks the share paid and tells everyone with the link.
+ * With `unclaimed`, the requester marks a share paid that its payer never said they paid.
+ */
 export function ConfirmShareModal({
   name,
   amount,
   method,
+  unclaimed = false,
   busy,
   failure,
   onConfirm,
@@ -20,13 +24,15 @@ export function ConfirmShareModal({
   amount: string
   /** The way the payer said they paid with, while it is still saved. */
   method?: PayMethod
+  /** The payer has not said they paid. */
+  unclaimed?: boolean
   busy: boolean
   /** Why the last confirm failed, in words. */
   failure?: string
   onConfirm: () => void
   onClose: () => void
 }) {
-  const title = copy.confirmTitle
+  const title = unclaimed ? fmt(copy.markPaidTitle, { name }) : copy.confirmTitle
   const sent = <b>{amount}</b>
   return (
     <Modal variant="bare" label={title} onClose={onClose}>
@@ -36,7 +42,9 @@ export function ConfirmShareModal({
       </div>
       <div className={styles.body}>
         <p className={styles.text}>
-          {!method
+          {unclaimed
+            ? fmtNodes(copy.markPaidBody, { name, amount: sent })
+            : !method
             ? fmtNodes(copy.confirmBodyAnotherWay, { name, amount: sent })
             : method.kind === "bank"
             ? fmtNodes(copy.confirmBody, { name, amount: sent, method: payWayInline(method) })
@@ -52,12 +60,16 @@ export function ConfirmShareModal({
         {failure && <span className="ww-receive__error">{failure}</span>}
         <div className={styles.actions}>
           <PrimaryGradientButton
-            title={copy.notYet}
+            title={unclaimed ? copy.markPaidCancel : copy.notYet}
             buttonStyle="secondary"
             isDisabled={busy}
             onClick={onClose}
           />
-          <PrimaryGradientButton title={copy.yesArrived} isLoading={busy} onClick={onConfirm} />
+          <PrimaryGradientButton
+            title={unclaimed ? copy.markPaid : copy.yesArrived}
+            isLoading={busy}
+            onClick={onConfirm}
+          />
         </div>
       </div>
     </Modal>
