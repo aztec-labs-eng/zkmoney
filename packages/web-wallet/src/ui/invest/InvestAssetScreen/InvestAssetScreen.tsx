@@ -48,6 +48,7 @@ import { fmt } from "../../../lib/fmt"
 import { HIDDEN_BALANCE, splitCents } from "../../parts/format"
 import { Opened } from "../../parts/useScreenFlow"
 import { INVEST_PATH } from "../../shell/navPaths"
+import { useInvestNew } from "../useInvestNew"
 import { InvestSheets, useInvestActions } from "../InvestSheets/InvestSheets"
 import { PriceChart } from "../PriceChart/PriceChart"
 import styles from "./InvestAssetScreen.module.css"
@@ -72,6 +73,7 @@ export function InvestAssetScreen({
   const invest = useInvest(session)
   const { page } = session
   const line = invest.lines.find((l) => l.asset.id === assetId)
+  const { seen } = useInvestNew(true)
   // A closed Investments, or a line read and not there, sends the link to Investments.
   if (!investOpen(page.config.invest, invest) || (!line && (invest.hydrated || invest.failed)))
     return <Navigate to={INVEST_PATH} replace />
@@ -87,7 +89,10 @@ export function InvestAssetScreen({
     <>
       <Opened
         key={line.asset.id}
-        fire={() => analytics.fireEvent("invest_asset_opened", { asset: line.asset.id })}
+        fire={() => {
+          analytics.fireEvent("invest_asset_opened", { asset: line.asset.id })
+          seen()
+        }}
       />
       <AssetPage line={line} openMigrationDialog={openMigrationDialog} activity={activity} />
     </>
