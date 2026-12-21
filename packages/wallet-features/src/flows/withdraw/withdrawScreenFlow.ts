@@ -124,6 +124,8 @@ export interface WithdrawInputs {
   outcome: ProvingOutcome
   handOff: { current: SendHandOff | null }
   onClose: () => void
+  /** Past the hand-off: where the withdrawal's running row shows. */
+  toWallet: () => void
 }
 
 /** The flow's opening state, from its entry and its start. */
@@ -569,6 +571,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       latest().handOff.current?.leave()
       dispatch({ type: "closed" })
       latest().onClose()
+      latest().toWallet()
     },
     solve,
 
@@ -618,7 +621,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       dispatch({ type: "submitted", plan, chain: network })
       const { telemetry, errors } = deps.platform
       outcome.start("building")
-      telemetry.event("withdraw_confirmed")
+      telemetry.event("withdraw_confirmed", { asset: "main" })
       const elapsed = lapTimer(deps.now)
       const onStage = (stage: WithdrawStage) => {
         // Only here: past `proving` the burn may be away, and a cancel would drop its record.
@@ -640,6 +643,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
         if (mined && plan.route.kind !== "bridge")
           void bestEffort("unknown", deps.recordBurn(durationMs))
         telemetry.event("withdraw_submitted", {
+          asset: "main",
           duration_ms: mined ? durationMs : undefined,
           amount_bucket: amountBucket(BigInt(record.rawAmount ?? 0), record.tokenDecimals),
         })

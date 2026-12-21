@@ -507,12 +507,12 @@ function VisitorChoices({
           <p className="ww-invite-modal-error" role="alert">
             {error}
           </p>
-          <PrimaryGradientButton title={copy.tryAgain} buttonStyle="dark" onClick={onRetry} />
+          <PrimaryGradientButton title={copy.tryAgain} buttonStyle="secondary" onClick={onRetry} />
         </>
       )}
       <p className="ww-invite-modal-foot">
         {copy.haveAccount}{" "}
-        <TextLink onClick={onLogIn} inline>
+        <TextLink onClick={onLogIn} inline gradient>
           {copy.logIn}
         </TextLink>
       </p>

@@ -2,7 +2,7 @@
 # (internal-docs/oxide-periphery/nightly-dev.md): it plans the unit IDs against the deployment that Oxide's
 # bridges/current.json for the target names, deploys the periphery and publishes the app manifest, and deploys every
 # layer of the wallet. nightly-dev.yml calls it for dev every night and weekly-staging.yml for staging every Monday.
-# A run that succeeds posts the PRs it shipped to #team-obsidion.
+# A run that succeeds posts the PRs it shipped to #obsidion-ci.
 name: Scheduled deploy
 
 on:
@@ -156,11 +156,11 @@ jobs:
             /targets/
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - name: Post to #team-obsidion
+      - name: Post to #obsidion-ci
         env:
           GITHUB_TOKEN: ${{ github.token }}
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
-          DIGEST_CHANNEL: C0ADAFFC25S # #team-obsidion
+          DIGEST_CHANNEL: C0CFDNFTTEE # #obsidion-ci
           TARGET: ${{ inputs.target }}
         run: node .github/scripts/deploy-digest.mjs
 

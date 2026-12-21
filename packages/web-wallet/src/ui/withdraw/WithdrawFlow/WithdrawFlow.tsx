@@ -153,6 +153,11 @@ import brandCopy from "../../parts/brand/brand.copy"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import balanceCopy from "../../parts/balance.copy"
 import styles from "./WithdrawFlow.module.css"
+import {
+  lastWithdrawNetwork,
+  rememberWithdrawNetwork,
+} from "../../../platform/storage/lastDepositNetwork"
+import { useToWallet } from "../../operations/OperationHandOff/useToWallet"
 import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
 import { isEtherfiContact, type SavedL1Wallet } from "@obsidion/front-core"
 
@@ -260,6 +265,7 @@ export function WithdrawFlow({
   const busyLabel = busyLabelOf(useCurrentOperation(session))
   const { records } = useWithdrawals(session)
   const outcome = useProvingOutcome("withdraw")
+  const toWallet = useToWallet()
   const handOff = useRef<OperationHandOffHandle>(null)
 
   // Filled in below, once this render has read its quotes.
@@ -267,7 +273,15 @@ export function WithdrawFlow({
   const flow = useScreenFlow(
     () => inputs!,
     (latest) => {
-      const initial = withdrawInitial(entry, l1ChainId, start)
+      // Ethereum, or the network last picked here while a route still reaches it.
+      const last = lastWithdrawNetwork(session.device.get().lastWithdrawNetwork)
+      const remembered =
+        last === l1ChainId || routes.some((r) => r.chain.chainId === last) ? last : undefined
+      const initial = withdrawInitial(
+        { ...entry, startChainId: entry.startChainId ?? remembered },
+        l1ChainId,
+        start,
+      )
       const deps = withdrawFlowDeps(session, initial, start?.signing)
       return openWithdrawFlow(deps, () => latest()())
     },
@@ -277,6 +291,7 @@ export function WithdrawFlow({
   const opensAtAmount = !!entry.atAmount && !!entry.recipient
   const [picking, setPicking] = useState(!!start?.picker || (opensAtAmount && !!entry.pick))
   const [walletPicking, setWalletPicking] = useState(false)
+  const [networkPicked, setNetworkPicked] = useState(!!start?.chainId)
   // The overlay last opened, still shown while it slides out.
   const [overlay, setOverlay] = useState<"network" | "wallet">("network")
   // Each opening remounts the picker, which starts it again from the current pick.
@@ -296,7 +311,9 @@ export function WithdrawFlow({
   const [replacing, setReplacing] = useState(false)
   const [keep, setKeep] = useState(true)
   const usingSaved = onEtherfi && !!savedEtherfi && !replacing
-  useOpened(() => onEtherfi && analytics.fireEvent("withdraw_opened", { method: "etherfi" }))
+  useOpened(
+    () => onEtherfi && analytics.fireEvent("withdraw_opened", { method: "etherfi", asset: "main" }),
+  )
 
   // The address and ether.fi steps read the field; later steps read the chosen address.
   const search = query.trim()
@@ -434,7 +451,7 @@ export function WithdrawFlow({
       symbol,
       label: bridgeTokenLabel(page.config, "out", id, symbol),
       name: tokenName(symbol),
-      icon: <CoinIcon token={{ icon: receiveAssetIcon(symbol) }} size={32} />,
+      icon: <CoinIcon token={{ icon: receiveAssetIcon(symbol) }} size={40} />,
       // Only the connected wallet's balances: a typed or saved address is not read.
       trailing: recipient && same(recipient, connected) && (
         <RecipientCoinBalance
@@ -460,6 +477,7 @@ export function WithdrawFlow({
     outcome,
     handOff,
     onClose,
+    toWallet,
   }
 
   const speedChoice: SpeedChoice = {
@@ -527,13 +545,23 @@ export function WithdrawFlow({
     setOverlay("wallet")
     setWalletPicking(true)
   }
+  /** The connected wallet as the recipient opens on the wallet's network, until one is picked here. */
+  const toWalletNetwork = (next: string) => {
+    const chain = l1.chainId
+    if (networkPicked || !connected || !same(next, connected) || chain == null) return
+    if (chain !== l1ChainId && !ctx.routes.some((r) => r.chain.chainId === chain)) return
+    flow.route(chain, s.route.coin)
+  }
   /** A saved wallet is only an address to pay: it becomes the recipient at once, as on the landing. */
   const pickSaved = (picked: SavedL1Wallet) => {
     flow.pickSaved(picked, isEtherfiContact(picked.entry))
+    toWalletNetwork(picked.address)
     setWalletPicking(false)
   }
   const choose = (nextChain: number, nextSymbol: string) => {
     setPicking(false)
+    setNetworkPicked(true)
+    rememberWithdrawNetwork(session.database, nextChain)
     flow.route(nextChain, nextSymbol as WithdrawalReceiveAsset)
   }
   const card = (label: string, children: ReactNode, backable = true, className?: string) => (
@@ -744,7 +772,7 @@ export function WithdrawFlow({
                 <p>
                   {copy.address.etherscan}{" "}
                   <a href={explorer} target="_blank" rel="noreferrer">
-                    {copy.address.openEtherscan} <Icon name="share-box" size={12} />
+                    {copy.address.openEtherscan} <Icon name="arrow-square-out" size={12} />
                   </a>
                 </p>
               )}
@@ -772,7 +800,11 @@ export function WithdrawFlow({
           title={copy.continue}
           testId="withdraw-address-continue"
           isDisabled={!target || reading || !screened.cleared}
-          onClick={() => target && flow.choose({ recipient: target, name: fieldName }, "amount")}
+          onClick={() => {
+            if (!target) return
+            flow.choose({ recipient: target, name: fieldName }, "amount")
+            toWalletNetwork(target)
+          }}
           className="ww-deposit-sheet__cta"
         />
         {!isDesktopL1SubmitActive() && (
@@ -872,7 +904,7 @@ export function WithdrawFlow({
                   <b>{ec.getAddress}</b>
                   <span>{ec.getAddressHint}</span>
                 </span>
-                <Icon name="share-box" size={16} color="var(--text-secondary)" />
+                <Icon name="arrow-square-out" size={16} color="var(--text-secondary)" />
               </a>
               <div className="ww-withdraw__field">
                 <span>{ec.field}</span>
@@ -1278,8 +1310,10 @@ export function WithdrawFlow({
         onPicked={(changed) => {
           if (changed) flow.walletPicked()
           // The connected wallet's own row: it becomes the recipient.
-          else if (connected && !same(connected, recipient))
+          else if (connected && !same(connected, recipient)) {
             flow.choose(connectedRecipient(connected, saved, l1.walletName))
+            toWalletNetwork(connected)
+          }
           setWalletPicking(false)
         }}
       />

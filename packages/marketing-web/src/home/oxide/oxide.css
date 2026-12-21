@@ -1,0 +1,380 @@
+/* Two locks on every payment (Paper a1LS, phone b3LK) */
+.section.oxide {
+  --oxide-pass: #5fb97a;
+  --oxide-fail: #fe708b;
+  --oxide-wait: var(--night-muted);
+  --oxide-accent-a: #6352e8;
+  --oxide-accent-b: #4f6fe0;
+  padding-block: 72px 56px;
+  overflow: clip;
+}
+
+.oxide__layout {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.oxide__copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 28px;
+  max-width: 560px;
+}
+
+.oxide .oxide__title {
+  font-size: 40px;
+  line-height: 44px;
+  letter-spacing: -0.045em;
+}
+
+.oxide__modes {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--night-card);
+}
+
+.oxide__mode {
+  height: 44px;
+  padding-inline: clamp(14px, 5.2vw, 20px);
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--night-muted);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.oxide__mode:hover {
+  color: var(--night-ink);
+}
+
+.oxide__mode[aria-pressed="true"] {
+  background: var(--night-control);
+  color: #ffffff;
+}
+
+.oxide__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 32px;
+  padding-top: 20px;
+}
+
+.oxide__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 20px;
+  text-decoration: none;
+}
+
+.oxide__link svg {
+  fill: currentColor;
+  transition: transform 0.2s ease;
+}
+
+.oxide__link:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.oxide__link:hover svg {
+  transform: translate(2px, -2px);
+}
+
+/* The vault, its two locks and the payment's result. The lock labels hang beside the dials with
+   leader lines at every width. On narrow phones the picture shifts left to make room for them;
+   the section clips its empty left edge. */
+.oxide__stage {
+  position: relative;
+  left: clamp(-32px, (100vw - 470px) / 2, 0px);
+  width: min(100% + 20px, 520px);
+  margin-inline: -10px;
+  align-self: center;
+}
+
+.oxide__vault {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  perspective: 1100px;
+  perspective-origin: 34% 44%;
+}
+
+.oxide__vault-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* The moved-dial base and the cut-out door share one 840 × 630 coordinate space. The door's
+   left edge is the hinge; it swings toward the viewer without exposing a seam. */
+.oxide__door {
+  position: absolute;
+  left: 36.5476%;
+  top: 22.8571%;
+  width: 36.3095%;
+  height: 57.3016%;
+  transform-origin: 0 50%;
+  transform-style: flat;
+  will-change: transform;
+}
+
+.oxide__door-img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.oxide__door-shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #0000 10%, #00000038);
+  opacity: 0;
+}
+
+.oxide__door-rings {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.oxide__spill {
+  position: absolute;
+  left: 66.6667%;
+  top: 22.2222%;
+  width: 23.8095%;
+  height: 60.3175%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, #e9e6ff40, #6656eb1c 55%, transparent);
+  mix-blend-mode: screen;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.oxide__leak {
+  position: absolute;
+  right: -1px;
+  top: 4%;
+  width: 3px;
+  height: 92%;
+  border-radius: 3px;
+  background: linear-gradient(#fdfdfd00, #fdfdfd 14%, #fdfdfd 86%, #fdfdfd00);
+  box-shadow: 0 0 10px 2px #fdfdfdbb, 0 0 34px 8px #fdfdfd38, 0 0 80px 22px #6656eb4d;
+  opacity: 0;
+}
+
+.oxide__rings {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.oxide__ring {
+  fill: none;
+  stroke: var(--oxide-pass);
+  stroke-width: 2.5;
+  vector-effect: non-scaling-stroke;
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
+  /* The whole dial, not just the stroke, is the hover target. */
+  pointer-events: all;
+  transition: stroke 0.25s ease, filter 0.25s ease, opacity 0.25s ease;
+}
+
+.oxide__ring[data-state="pass"] {
+  opacity: 1;
+  filter: drop-shadow(0 0 6px #5fb97a99);
+}
+
+.oxide__ring[data-state="fail"] {
+  stroke: var(--oxide-fail);
+  opacity: 1;
+  filter: drop-shadow(0 0 8px #fe708baa);
+  animation: oxide-no 0.45s ease;
+}
+
+.oxide__ring[data-state="wait"] {
+  stroke: url(#oxide-accent);
+  stroke-dasharray: 6 10;
+  opacity: 1;
+  filter: drop-shadow(0 0 6px #6352e8aa);
+  animation: oxide-dash 1s linear infinite;
+}
+
+.oxide__leader {
+  stroke: var(--night-control);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.oxide__lock {
+  position: absolute;
+  left: 79.5%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transform: translateY(-50%);
+  white-space: nowrap;
+}
+
+.oxide__lock--aztec {
+  top: 40.05%;
+}
+
+.oxide__lock--oxide {
+  top: 63.02%;
+}
+
+.oxide__lock-name {
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.oxide__lock-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--oxide-wait);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+  transition: color 0.25s ease;
+}
+
+.oxide__lock-status svg {
+  flex-shrink: 0;
+  fill: currentColor;
+}
+
+.oxide__lock[data-state="pass"] .oxide__lock-status {
+  color: var(--oxide-pass);
+}
+
+.oxide__lock[data-state="fail"] .oxide__lock-status {
+  color: var(--oxide-fail);
+}
+
+.oxide__lock[data-state="wait"] .oxide__lock-status {
+  color: var(--oxide-wait);
+}
+
+[data-state="wait"] > .oxide__lock-status svg {
+  animation: oxide-spin 0.8s linear infinite;
+}
+
+@media (min-width: 900px) {
+  .section.oxide {
+    padding-block: clamp(96px, 9.72vw, 140px);
+  }
+
+  .oxide__layout {
+    display: grid;
+    grid-template-columns: clamp(360px, 32vw, 460px) minmax(0, 1fr);
+    align-items: center;
+    gap: 0;
+  }
+
+  .oxide .oxide__title {
+    font-size: clamp(44px, 4.58vw, 66px);
+    line-height: 1.06;
+  }
+
+  .oxide__lede {
+    max-width: 420px;
+  }
+
+  /* The picture starts at the copy column's edge, then runs up to 80px past the content edge
+     where the page has room. It never covers the copy or its controls. */
+  .oxide__copy {
+    position: relative;
+    z-index: 1;
+  }
+
+  .oxide__stage {
+    left: 0;
+    width: auto;
+    margin-block: 15px;
+    margin-inline: 0 calc(-1 * clamp(0px, (100vw - 1200px) / 2 - 40px, 80px));
+  }
+
+  .oxide__door {
+    perspective: none;
+  }
+
+  .oxide__lock {
+    gap: 4px;
+  }
+
+  .oxide__lock-name {
+    font-size: 17px;
+    line-height: 22px;
+  }
+
+  .oxide__lock-status {
+    font-size: 14px;
+    line-height: 18px;
+  }
+}
+
+@keyframes oxide-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@keyframes oxide-dash {
+  to {
+    stroke-dashoffset: -16;
+  }
+}
+
+@keyframes oxide-no {
+  0%,
+  100% {
+    transform: none;
+  }
+  25% {
+    transform: translateX(-4px);
+  }
+  75% {
+    transform: translateX(4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .oxide__ring,
+  .oxide__door,
+  .oxide__door-shade,
+  .oxide__leak,
+  .oxide__spill,
+  .oxide__lock-status svg {
+    animation: none !important;
+    transition: none;
+  }
+}
+
+.section.oxide.is-offscreen * {
+  animation-play-state: paused !important;
+}

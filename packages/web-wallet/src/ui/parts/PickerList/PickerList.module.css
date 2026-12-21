@@ -6,25 +6,6 @@
   width: 100%;
   text-align: left;
 }
-.search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: rgba(var(--ink-rgb), 0.05);
-  color: var(--text-secondary);
-}
-.search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: 14px;
-  color: var(--text-primary);
-  outline: none;
-}
 .rows {
   display: flex;
   flex-direction: column;
@@ -32,7 +13,9 @@
 }
 .section {
   margin-bottom: 4px;
-  font-size: 13px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
   color: var(--text-secondary);
 }
 .empty {
@@ -62,27 +45,43 @@
     animation: global(ww-fade-in) 0.18s ease both;
   }
 }
+/* The shared row text beside a 40px avatar: a 20px title, a 4px gap and a 16px detail. */
 .text {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 0;
+  gap: var(--row-40-text-gap);
   min-width: 0;
 }
+/* A long name ends in "…": the icon, the trailing figure and the check keep their size. */
+.row > :first-child {
+  flex: none;
+}
 .text b {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  font-size: 15px;
+  overflow: hidden;
+  font-size: var(--row-40-title-size);
   font-weight: 600;
+  line-height: var(--row-40-title-line-height);
   color: var(--text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.text b > * + *,
+.text b > small {
+  margin-left: 6px;
+}
+.text > small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .badge {
   display: inline-flex;
-  align-self: center;
+  vertical-align: middle;
 }
 .text small {
-  font-size: 12px;
+  font-size: var(--row-40-subtitle-size);
+  line-height: var(--row-40-subtitle-line-height);
   color: var(--text-secondary);
 }
 .text b small {
@@ -98,6 +97,7 @@
 }
 .check {
   display: grid;
+  flex: none;
   place-items: center;
   width: 20px;
   height: 20px;
@@ -105,26 +105,7 @@
   background: var(--accent-green);
   color: var(--surface-sheet);
 }
-/* Inside a flow's pane: roomier text on a lighter search. */
-.list.pane {
-  gap: 12px;
-}
-/* The search icon takes the placeholder's color. */
-.pane .search,
-.pane .search input::placeholder {
-  color: var(--ww-hint);
-}
-.pane .search {
-  padding: 10px 14px;
-  background: rgba(var(--ink-rgb), 0.06);
-}
-.pane .search input {
-  font-size: 15px;
-}
-.pane .section {
-  font-size: 14px;
-  font-weight: 500;
-}
+/* Inside a flow's pane: a larger ticker. */
 .pane .text b small {
   font-size: 15px;
 }

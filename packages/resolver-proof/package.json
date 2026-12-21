@@ -18,8 +18,8 @@
   "dependencies": {
     "@aztec-foundation/bb.js": "v6.2.0",
     "@aztec-foundation/noir-noir_js": "v6.2.0",
-    "@aztec-labs/foundation": "v6.2.0",
-    "@aztec-labs/stdlib": "v6.2.0",
+    "@aztec-labs/foundation": "v6.3.0-nightly.20261221",
+    "@aztec-labs/stdlib": "v6.3.0-nightly.20261221",
     "@obsidion/contracts": "workspace:*",
     "@obsidion/resolver-lib": "workspace:*"
   },

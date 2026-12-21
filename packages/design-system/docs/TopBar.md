@@ -19,3 +19,8 @@ banner can restyle for a line of its own, such as rounding the corners a top-hun
 `leading` holds what starts the bar, such as a `SearchField` on a phone. At phone width
 (`--breakpoint-phone`) the bar tightens to 16px padding and 12px gaps, `leading` takes the free
 width, and the `AccountPill` shows only its avatar.
+
+With `leadingGrows` and no `banner`, `leading` takes all the room the actions leave, 16px clear of
+them. Once its minimum width (its content's min-content) no longer fits beside the actions, it moves
+to its own full-width line under them and the bar grows, pushing the page down. Give its content a
+`min-width` of what must stay readable on one line.

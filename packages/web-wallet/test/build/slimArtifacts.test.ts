@@ -64,6 +64,12 @@ function slimmedFiles(): { aztec: string[]; ours: string[] } {
 
 const files = slimmedFiles()
 const name = (file: string) => file.slice(file.lastIndexOf("/node_modules/") + 1 || REPO.length + 1)
+/** Whether any function of the artifact carries debug symbols. Aztec ships some versioned artifacts without them. */
+const shipsDebug = (file: string) =>
+  (JSON.parse(readFileSync(file, "utf8")).functions as Record<string, unknown>[]).some(
+    (fn) => fn.debug_symbols || fn.debugSymbols,
+  )
+const all = [...files.ours, ...files.aztec]
 
 const classId = async (json: unknown) =>
   (await getContractClassFromArtifact(loadContractArtifact(json as never))).id.toString()
@@ -90,7 +96,7 @@ describe("slim contract artifacts", () => {
     expect(files.aztec.map(name).join("\n")).toMatch(/standard-contracts\/artifacts\//)
   })
 
-  it.each([...files.ours, ...files.aztec].map((file) => [name(file), file]))(
+  it.each(all.filter(shipsDebug).map((file) => [name(file), file]))(
     "%s keeps every bytecode, verification key and its class id",
     async (_name, file) => {
       const original = JSON.parse(readFileSync(file, "utf8"))
@@ -109,6 +115,14 @@ describe("slim contract artifacts", () => {
       expect(await classId(slim)).toBe(await classId(original))
     },
     120_000,
+  )
+
+  it.each(all.filter((file) => !shipsDebug(file)).map((file) => [name(file), file]))(
+    "%s ships without debug data, so the build leaves it as it is",
+    (_name, file) => {
+      const original = JSON.parse(readFileSync(file, "utf8"))
+      expect(slimContractArtifact(original)).toEqual(original)
+    },
   )
 
   it("slims those files in a build and leaves every other JSON alone", () => {

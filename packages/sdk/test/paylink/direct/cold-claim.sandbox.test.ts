@@ -15,7 +15,7 @@ import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { BaseAccount } from "@aztec-labs/aztec.js/account"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { defaultTaggingSecretStrategy } from "@aztec-labs/pxe/config"
+import { defaultMessagingSecretStrategy } from "@aztec-labs/pxe/config"
 import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 import { getInitialTestAccountsData } from "@aztec-labs/accounts/testing"
@@ -77,10 +77,10 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
       pxeOptions: {
         loggers: {},
         hooks: {
-          resolveTaggingSecretStrategy: async (request) =>
+          resolveMessagingSecretStrategy: async (request) =>
             legacyTagging && request.deliveryMode === "unconstrained"
               ? { type: "address-derived" }
-              : defaultTaggingSecretStrategy(request),
+              : defaultMessagingSecretStrategy(request),
         },
       },
     })

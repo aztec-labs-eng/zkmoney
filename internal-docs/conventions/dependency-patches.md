@@ -15,12 +15,12 @@ named below fail until it is redone or removed. Patches that exist for tests cha
 a test-only switch is set or proving is off, so the shipped wallet, which proves, behaves as the
 unpatched package does. The PXE's expiration rule is the exception, as its section says.
 
-## `@aztec-labs/aztec@6.2.0`
+## `@aztec-labs/aztec@6.3.0-nightly.20261221`
 
 The deployment planner (`planDeployment`) has a page of its own:
 [Aztec deploy-plan patch](./aztec-deploy-plan-patch.md).
 
-## `@aztec-labs/pxe@6.2.0`
+## `@aztec-labs/pxe@6.3.0-nightly.20261221`
 
 ### Kernelless proving when proving is off
 
@@ -45,7 +45,7 @@ The deployment planner (`planDeployment`) has a page of its own:
 - **Owner and removal**: nventuro, through the upstream issue. Drop the hunks when the PXE proves
   kernelless with proving off and its simulator takes the expiration as the kernels do.
 
-## `@aztec-labs/kv-store@6.2.0`
+## `@aztec-labs/kv-store@6.3.0-nightly.20261221`
 
 - **What**: with `__KV_SKIP_VALUE_HASH` set, the OPFS store's map, singleton and array rows skip
   hashing their value. The hash column only keeps those rows unique under the
@@ -83,7 +83,7 @@ Not a pnpm patch, but the same boundary rule applies, so it is recorded here too
 - **Upstream**: none is possible without a PCR0 migration.
 - **Owner and removal**: ZKM-1807. Delete the copy when an enclave release that migrates PCR0 anyway takes the seed and the in-process start.
 
-## Copies of `@aztec-labs/aztec.js@6.2.0` code
+## Copies of `@aztec-labs/aztec.js@6.3.0-nightly.20261221` code
 
 Not a patch, but the same boundary rule applies, so the copies are recorded here too.
 
@@ -111,8 +111,8 @@ Not a patch, but the same boundary rule applies, so the copies are recorded here
 
 Not a patch, but the same boundary rule applies, so it is recorded here too.
 
-- **What**: the operator and admin accounts use the Schnorr classes of `@aztec-labs/accounts@6.0.0`, installed as `@aztec-labs/accounts-6.0.0` beside the 6.2.0 package. l1-deployer's `OperatorWallet` gives them to the deploy tooling's `EmbeddedWallet`. `seed_aws_params`, the sdk's `ObsidionWalletBackend`, l2-contracts-deployer's `ADMIN_ACCOUNT_ARTIFACT` and config-service's published admin artifact import them directly. The 6.0.0 Schnorr JavaScript is identical to 6.2.0's. Only the compiled artifacts differ.
-- **Why**: 6.2.0 recompiles the Schnorr account contracts with Noir 1.0.0, which moves their class ids and so every address derived from them. The operators' addresses are recorded in AWS, in on-chain roles and in the manifest, and they hold funds.
+- **What**: the operator and admin accounts use the Schnorr classes of `@aztec-labs/accounts@6.0.0`, installed as `@aztec-labs/accounts-6.0.0` beside the pinned package. l1-deployer's `OperatorWallet` gives them to the deploy tooling's `EmbeddedWallet`. `seed_aws_params`, the sdk's `ObsidionWalletBackend`, l2-contracts-deployer's `ADMIN_ACCOUNT_ARTIFACT` and config-service's published admin artifact import them directly. The 6.0.0 Schnorr JavaScript is identical to 6.2.0's. Only the compiled artifacts differ.
+- **Why**: 6.2.0 and later recompile the Schnorr account contracts with Noir 1.0.0, which moves their class ids and so every address derived from them. The operators' addresses are recorded in AWS, in on-chain roles and in the manifest, and they hold funds.
 - **Test**: `packages/tooling/l1-deployer/src/test/test_operator_accounts.ts` and the admin case in `packages/tooling/l2-contracts-deployer/test/manifestSlice.test.ts` hold the 6.0.0 class ids. They fail when the alias moves.
 - **Upstream**: none applies. A recompiled contract is a new class by design.
 - **Owner and removal**: ZKM-2717. Remove the alias when a migration moves the operators to new accounts, funds them and hands over their roles.

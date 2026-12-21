@@ -1,9 +1,5 @@
-import { AVATAR_PAIRS } from "../avatarPalette"
 import { GradientInitialAvatar } from "./Avatars"
 import { Icon } from "./Icon"
-
-/** The brand gradient, the one pair every zk.money friend shares. */
-const BRAND = AVATAR_PAIRS[1]
 
 export interface ContactAvatarProps {
   /** "friend": a person on zk.money; "wallet": an external wallet with no saved logo; "logo": a
@@ -15,11 +11,15 @@ export interface ContactAvatarProps {
   src?: string
   /** Diameter. Default 40. */
   size?: number
+  /** A friend in the contact book shows on indigo, anyone not saved on grey. Default true. */
+  saved?: boolean
 }
 
-/** A contact's avatar: the brand gradient with an initial, a neutral wallet tile, or a logo. */
-export function ContactAvatar({ kind, name, src, size = 40 }: ContactAvatarProps) {
-  if (kind === "friend") return <GradientInitialAvatar name={name} colors={BRAND} size={size} />
+/** A contact's avatar: a disc with an initial (indigo when saved, grey when not), a grey wallet
+ *  tile, or a logo. */
+export function ContactAvatar({ kind, name, src, size = 40, saved = true }: ContactAvatarProps) {
+  if (kind === "friend")
+    return <GradientInitialAvatar name={name} size={size} tone={saved ? "friend" : "other"} />
   if (kind === "logo" && src)
     return (
       <img

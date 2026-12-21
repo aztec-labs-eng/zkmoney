@@ -223,8 +223,6 @@ folder ui/shell/ConfigNotice.tsx no-css  # ZKM-1668
 folder ui/shell/ConfigNotice.tsx no-folder  # ZKM-1668
 folder ui/shell/NameRequiredScreen.tsx no-copy  # ZKM-1668
 folder ui/shell/NameRequiredScreen.tsx no-folder  # ZKM-1668
-folder ui/shell/NotFoundScreen.tsx no-copy  # ZKM-1668
-folder ui/shell/NotFoundScreen.tsx no-folder  # ZKM-1668
 folder ui/shell/PreBootLayer.tsx no-folder  # ZKM-1668
 folder ui/shell/ResetScreen.tsx no-copy  # ZKM-1668
 folder ui/shell/ResetScreen.tsx no-css  # ZKM-1668

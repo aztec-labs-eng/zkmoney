@@ -112,7 +112,7 @@ export function MenuListRow({
     </span>
   )
   const mark = external
-    ? "share-box"
+    ? "arrow-square-out"
     : !dimmed && !comingSoon && (chevron ?? interactive)
     ? "chevron-right"
     : undefined

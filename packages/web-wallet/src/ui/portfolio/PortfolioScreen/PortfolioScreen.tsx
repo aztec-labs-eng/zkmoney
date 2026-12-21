@@ -3,14 +3,18 @@ import {
   MenuList,
   MenuListRow,
   PageHeader,
-  PromoArt,
   PromoCard,
   PromoCarousel,
   Section,
   SectionHeader,
 } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
-import { investOpen } from "@obsidion/wallet-features/flows/invest/useInvest"
+import {
+  investOpen,
+  useDayChanges,
+  useInvest,
+} from "@obsidion/wallet-features/flows/invest/useInvest"
+import { selectDayMove } from "@obsidion/wallet-features/flows/invest/investView"
 import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
@@ -24,6 +28,7 @@ import { ClaimLinkPrompt } from "../../paylink/ClaimLinkPrompt/ClaimLinkPrompt"
 import { AfterActivation } from "../../onboarding/AfterActivation/AfterActivation"
 import { useNameClaimPending } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { useAccountTotals } from "../accountTotals"
+import type { Figure } from "@obsidion/wallet-features/balanceFigure"
 import { apyPercent } from "@obsidion/wallet-features/flows/savings/apyPercent"
 import { selectOfferedRate, selectSavingsRate } from "@obsidion/front-core"
 import { useSavings } from "@obsidion/wallet-features/flows/savings/useSavings"
@@ -38,6 +43,7 @@ import { HIDDEN_BALANCE, usdAtomicFloor } from "../../parts/format"
 import { INVEST_PATH, SAVINGS_PATH, WALLET_PATH } from "../../shell/navPaths"
 import { fmt } from "../../../lib/fmt"
 import { BalanceHero } from "../BalanceHero/BalanceHero"
+import { WorthAndMove } from "../../parts/WorthAndMove/WorthAndMove"
 import copy from "./PortfolioScreen.copy"
 import styles from "./PortfolioScreen.module.css"
 
@@ -65,17 +71,20 @@ function Portfolio() {
   const hidden = useStore(device, (s) => s.hideBalances)
   const { feed } = useActivityHost()
   const totals = useAccountTotals(feed)
-  const { invest: listed = [], investCopy } = session.page.config
-  // A live Invest row names the assets it holds.
-  const investNames = listed.flatMap((id) => investCopy[id]?.name ?? []).join(", ")
-  const investIsOpen = useStore(session.investLine, (line) => investOpen(listed, line))
+  const { invest: listed = [] } = session.page.config
+  const invest = useInvest(session)
+  const investIsOpen = investOpen(listed, invest)
+  // With several assets, the change is the whole account's.
+  const investMove = selectDayMove(invest.lines, useDayChanges(session.page, invest.lines))
   const savings = useSavings(session)
   const claimPending = useNameClaimPending(session)
   const apy = selectSavingsRate(savings, feed.arriving.savingsInto)
   const offered = selectOfferedRate(savings)
-  const figure = (value: bigint | undefined) =>
+  const figure = ({ value }: Figure) =>
     hidden ? HIDDEN_BALANCE : value === undefined ? undefined : usdAtomicFloor(value)
-  const total = figure(totals.total)
+  const busy = ({ state }: Figure) => !hidden && state !== "final"
+  const investValue = (worth: string | undefined) =>
+    worth === undefined || hidden ? worth : <WorthAndMove worth={worth} move={investMove} />
 
   return (
     <>
@@ -94,9 +103,9 @@ function Portfolio() {
             }}
           />
           <BalanceHero
-            figure={total ?? ""}
-            loading={total === undefined}
-            busy={totals.busy}
+            figure={figure(totals.total) ?? ""}
+            loading={!hidden && totals.total.state === "unknown"}
+            busy={!hidden && totals.total.state === "provisional"}
             amountTestId="portfolio-total"
             caption={copy.totalCaption}
           >
@@ -112,13 +121,13 @@ function Portfolio() {
                 iconTone="brand"
                 title={copy.wallet.title}
                 subtitle={copy.wallet.subtitle}
-                value={figure(totals.main.known ? totals.main.shown : undefined)}
+                value={figure(totals.main)}
                 valueTestId="wallet-balance"
-                valueBusy={totals.busy}
+                valueBusy={busy(totals.main)}
                 onClick={() => navigate(WALLET_PATH)}
               />
               <MenuListRow
-                icon="line-chart-line"
+                icon="coins"
                 iconTone="brand"
                 title={copy.savings.title}
                 subtitle={
@@ -129,19 +138,20 @@ function Portfolio() {
                 subtitleTone={apy === undefined ? "default" : "positive"}
                 value={figure(totals.savings)}
                 valueTestId="savings-balance"
-                valueBusy={totals.syncing}
+                valueBusy={busy(totals.savings)}
                 onClick={() => navigate(SAVINGS_PATH)}
               />
               <MenuListRow
-                icon="coins-line"
+                icon="chart-line-up"
                 iconTone="brand"
                 title={copy.invest.title}
-                subtitle={investNames || copy.invest.subtitle}
+                subtitle={copy.invest.subtitle}
+                wrap
                 {...(investIsOpen
                   ? {
-                      value: figure(totals.invest),
+                      value: investValue(figure(totals.invest)),
                       valueTestId: "invest-balance",
-                      valueBusy: totals.syncing,
+                      valueBusy: busy(totals.invest),
                       onClick: () => navigate(INVEST_PATH),
                     }
                   : { comingSoon: copy.comingSoon })}
@@ -155,7 +165,7 @@ function Portfolio() {
                 <PromoCard
                   title={copy.promos.split.title}
                   body={copy.promos.split.body}
-                  art={<PromoArt name="link" />}
+                  icon="receipt"
                   onClick={() => navigate("/splits/new")}
                 />
               )}
@@ -166,13 +176,13 @@ function Portfolio() {
                     ? undefined
                     : fmt(copy.promos.savings.body, { apy: apyPercent(offered) })
                 }
-                art={<PromoArt name="chart" />}
+                icon="coins"
                 onClick={() => navigate(SAVINGS_PATH)}
               />
               <PromoCard
                 title={copy.promos.receive.title}
                 body={copy.promos.receive.body}
-                art={<PromoArt name="qr" />}
+                icon="qr-code"
                 onClick={() => guard("receive", () => navigate("/receive"))}
               />
             </PromoCarousel>

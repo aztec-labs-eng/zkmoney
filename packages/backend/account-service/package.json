@@ -21,8 +21,8 @@
   },
   "dependencies": {
     "@aztec-foundation/bb.js": "v6.2.0",
-    "@aztec-labs/foundation": "v6.2.0",
-    "@aztec-labs/stdlib": "v6.2.0",
+    "@aztec-labs/foundation": "v6.3.0-nightly.20261221",
+    "@aztec-labs/stdlib": "v6.3.0-nightly.20261221",
     "@aws-sdk/client-kms": "^3.658.0",
     "@obsidion/config-client": "workspace:*",
     "@obsidion/core": "workspace:*",

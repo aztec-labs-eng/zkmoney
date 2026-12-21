@@ -1,6 +1,7 @@
 import type { ReactNode, Ref } from "react"
 import { RowChevron } from "./GlassCircle"
 import { Icon } from "./Icon"
+import { Shimmer, SkeletonBlock } from "./Effects"
 
 export interface RatePillProps {
   /** The rate as it reads, e.g. "3.8% APY". */
@@ -34,6 +35,11 @@ export interface HoldingRowProps {
   subtitle?: ReactNode
   /** What the holding is worth. */
   value?: ReactNode
+  /**
+   * A figure still being read: the `value` shimmers and is marked busy; without a `value`, a
+   * shimmering placeholder stands in for it.
+   */
+  valueBusy?: boolean
   /** Under the value, such as a `RatePill`. */
   rate?: ReactNode
   /** Makes the row a button that ends in a chevron. */
@@ -47,6 +53,7 @@ export function HoldingRow({
   badge,
   subtitle,
   value,
+  valueBusy,
   rate,
   onClick,
 }: HoldingRowProps) {
@@ -60,9 +67,26 @@ export function HoldingRow({
         </span>
         {subtitle !== undefined && <span className="zkm-holding-row__subtitle">{subtitle}</span>}
       </span>
-      {(value !== undefined || rate !== undefined) && (
+      {(value !== undefined || valueBusy || rate !== undefined) && (
         <span className="zkm-holding-row__end">
-          {value !== undefined && <span className="zkm-holding-row__value">{value}</span>}
+          {value !== undefined ? (
+            <span
+              className={
+                valueBusy ? "zkm-holding-row__value zkm-glyph-shimmer" : "zkm-holding-row__value"
+              }
+              aria-busy={valueBusy || undefined}
+            >
+              {value}
+            </span>
+          ) : (
+            valueBusy && (
+              <span className="zkm-holding-row__placeholder" aria-busy="true">
+                <Shimmer>
+                  <SkeletonBlock width="100%" height={20} radius={6} />
+                </Shimmer>
+              </span>
+            )
+          )}
           {rate}
         </span>
       )}

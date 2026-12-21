@@ -340,3 +340,16 @@ export function moveTransition(
       return { ...record, phase: "dropped", endTime: event.at }
   }
 }
+
+/** The withdrawal record that carries `move`'s burn, whether created locally or replayed from chain. */
+export function burnForMove<R extends { localId: string; l2TxHash?: string }>(
+  move: Pick<MoveRecord, "withdrawalLocalId" | "replayedFrom">,
+  withdrawals: readonly R[],
+): R | undefined {
+  const replayed = move.replayedFrom?.toLowerCase()
+  return withdrawals.find(
+    (r) =>
+      r.localId === move.withdrawalLocalId ||
+      (replayed !== undefined && r.l2TxHash?.toLowerCase() === replayed),
+  )
+}

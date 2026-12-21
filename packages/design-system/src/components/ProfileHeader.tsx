@@ -23,7 +23,7 @@ export function ProfileHeader({ name, domain, subtitle, actions = [] }: ProfileH
     <div className="zkm-profile-header">
       <div className="zkm-profile-header__identity">
         <span className="zkm-profile-header__avatar" aria-hidden="true">
-          <Icon name="user-line" size={32} />
+          <Icon name="user" size={32} />
         </span>
         <div className="zkm-profile-header__text">
           <span className="zkm-profile-header__name">

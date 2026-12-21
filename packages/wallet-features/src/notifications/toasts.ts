@@ -67,6 +67,11 @@ export interface Toasts {
   open: boolean
   /** The queue waits, its head unshown, while an open sheet or the keep-open notice asks first. */
   held: boolean
+  /**
+   * An entry was opened from the open panel: the close that follows leaves the rest unread. Each
+   * close and each opening of the panel clears it.
+   */
+  openedEntry: boolean
 }
 
 /** The bell read its list, or its head toast has shown. */
@@ -81,6 +86,8 @@ export type ToastsEvent =
       since: number
     }
   | { type: "shown" }
+  /** An entry was opened; it counts only while the panel is open. */
+  | { type: "entryOpened" }
 
 /**
  * The toasts after an event. On a list, fresh entries join the queue, opening the panel empties
@@ -91,6 +98,8 @@ export type ToastsEvent =
 export function toastsTransition(toasts: Toasts, event: ToastsEvent): Toasts {
   if (event.type === "shown")
     return toasts.queue.length ? { ...toasts, queue: toasts.queue.slice(1) } : toasts
+  if (event.type === "entryOpened")
+    return toasts.open && !toasts.openedEntry ? { ...toasts, openedEntry: true } : toasts
   let { seen, backlog, queue } = toasts
   if (event.hydrated) {
     const keys = new Set(event.entries.map(toastKey))
@@ -102,12 +111,14 @@ export function toastsTransition(toasts: Toasts, event: ToastsEvent): Toasts {
   if (event.open && !toasts.open && queue.length) queue = []
   const listed = new Set(event.entries.map((e) => e.id))
   if (queue.some((e) => !listed.has(e.id))) queue = queue.filter((e) => listed.has(e.id))
+  const openedEntry = toasts.openedEntry && event.open && toasts.open
   if (
     seen === toasts.seen &&
     queue === toasts.queue &&
     event.open === toasts.open &&
-    event.held === toasts.held
+    event.held === toasts.held &&
+    openedEntry === toasts.openedEntry
   )
     return toasts
-  return { seen, backlog, queue, open: event.open, held: event.held }
+  return { seen, backlog, queue, open: event.open, held: event.held, openedEntry }
 }
