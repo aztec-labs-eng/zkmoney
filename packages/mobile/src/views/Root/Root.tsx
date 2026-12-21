@@ -970,7 +970,11 @@ export function Root({
     linkSheet && linkSheet.link.kind === "paylink" ? (
       <ClaimSheet {...linkSheet} />
     ) : linkSheet && linkSheet.link.kind === "split" ? (
-      <SplitLinkSheet {...linkSheet} onPay={payLinked(linkSheet.link.id)} />
+      <SplitLinkSheet
+        {...linkSheet}
+        contacts={account?.contacts}
+        onPay={payLinked(linkSheet.link.id)}
+      />
     ) : linkSheet ? (
       <RequestLinkSheet {...linkSheet} onSend={payLinked(linkSheet.link.id)} />
     ) : !account && choosing ? (
