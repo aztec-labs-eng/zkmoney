@@ -1073,6 +1073,7 @@ export function Root({
       <ClaimSheet {...linkSheet} />
     ) : linkSheet && linkSheet.link.kind === "split" ? (
       <SplitLinkSheet
+        key={linkSheet.link.id}
         {...linkSheet}
         contacts={account?.contacts}
         onPay={payLinked(linkSheet.link.id)}
