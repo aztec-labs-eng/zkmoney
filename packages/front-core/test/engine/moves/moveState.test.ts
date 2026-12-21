@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import { WITHDRAWAL_DELAYED_THRESHOLD_MS } from "../../../src/core/services/bridge/withdrawalPhases"
 import { RELAYER_MAX_PENDING_AGE_MS, selectMoveState } from "../../../src/engine/moves/moveState"
 
 const MINED = 10_000
@@ -37,9 +38,12 @@ describe("selectMoveState", () => {
     })
   })
 
+  // The escrow rail's: an executor move is late long before.
+  const sky = { rail: "skyEscrow" } as const
+
   it("marks the relayer's drop at its max pending age", () => {
-    expect(selectMoveState(move(), burn("finalizing_l1"), LATE - 1).kind).toBe("pending")
-    expect(selectMoveState(move(), burn("finalizing_l1"), LATE)).toEqual({
+    expect(selectMoveState(move(sky), burn("finalizing_l1"), LATE - 1).kind).toBe("pending")
+    expect(selectMoveState(move(sky), burn("finalizing_l1"), LATE)).toEqual({
       kind: "delayed",
       reason: "relayerDropped",
       dropped: true,
@@ -48,8 +52,8 @@ describe("selectMoveState", () => {
 
   it("counts the wait from the burn's start when it was never seen mined", () => {
     const unseen = burn("finalizing_l1", { minedAt: undefined, startTime: MINED + 1 })
-    expect(selectMoveState(move(), unseen, LATE).kind).toBe("pending")
-    expect(selectMoveState(move(), unseen, LATE + 1).kind).toBe("delayed")
+    expect(selectMoveState(move(sky), unseen, LATE).kind).toBe("pending")
+    expect(selectMoveState(move(sky), unseen, LATE + 1).kind).toBe("delayed")
   })
 
   it("waits on whoever runs the escrow once its burn is spent, on the escrow rail only", () => {
@@ -74,13 +78,27 @@ describe("selectMoveState", () => {
 
   it("reads a replayed burn's wait from its own start time", () => {
     const replayed = (over: Partial<Move>) =>
-      move({ startTime: MINED, replayedFrom: "0x0b", ...over })
+      move({ startTime: MINED, replayedFrom: "0x0b", ...sky, ...over })
     expect(selectMoveState(replayed({}), undefined, LATE - 1).kind).toBe("pending")
     expect(selectMoveState(replayed({}), undefined, LATE)).toEqual({
       kind: "delayed",
       reason: "relayerDropped",
       dropped: true,
     })
+  })
+
+  it("marks an executor move's release late a withdrawal's wait after its proof, or a replayed move's start", () => {
+    const late = { kind: "delayed", reason: "releaseLate", dropped: false }
+    const proven = burn("finalizing_l1", { phaseEnteredAt: MINED * 2 })
+    const at = MINED * 2 + WITHDRAWAL_DELAYED_THRESHOLD_MS
+    expect(selectMoveState(move(), proven, at - 1).kind).toBe("pending")
+    expect(selectMoveState(move(), proven, at)).toEqual(late)
+    // Unproven, it waits on the proof.
+    expect(selectMoveState(move(), burn("l2_mined"), at).kind).toBe("pending")
+    const replayed = move({ startTime: MINED, replayedFrom: "0x0b" })
+    expect(selectMoveState(replayed, undefined, MINED + WITHDRAWAL_DELAYED_THRESHOLD_MS)).toEqual(
+      late,
+    )
   })
 
   it("reads the move's own phases over its burn", () => {

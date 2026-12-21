@@ -196,6 +196,8 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
       send: sendL1,
     },
     runRoute: sendL1,
+    // The recovery account submits, so it takes the release's tip.
+    sendRelease: async (build) => sendL1(await build(recovery.address)),
     salts: (nonce, rail) =>
       rail === "skyEscrow"
         ? deriveSkyEscrowSalts(secret, nonce)
@@ -255,7 +257,11 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
       } catch (error) {
         if (!(error instanceof WithdrawFinalizationError)) throw error
         const code =
-          error.reason === "enclave-unavailable" ? "move.signerUnreachable" : "move.noRecovery"
+          error.reason === "enclave-unavailable"
+            ? "move.signerUnreachable"
+            : error.reason === "not-yet-finalizable"
+            ? "move.notProven"
+            : "move.noRecovery"
         throw new WalletError(code, `${txHash}: ${error.reason}`, { cause: error })
       }
     },

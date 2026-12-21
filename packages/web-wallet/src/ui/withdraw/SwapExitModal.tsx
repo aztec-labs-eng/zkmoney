@@ -18,6 +18,7 @@ import {
   escrowHeldDecimals,
   escrowLeg,
   isBridgeRefund,
+  savingsMoveDestination,
   WalletError,
   type MoveRecord,
   type WithdrawalRecord,
@@ -125,7 +126,8 @@ export function SwapExitModal({
   // The tracker may park the escrow `recoverable` while the sheet is open; a swap sent then reverts.
   const canExecute = move ? move.run : reason === "stuck" && swap?.phase === "swapping"
   // A move's burn paid its escrow, so there is no recipient of its own to recover to.
-  const moveTo = moved?.direction === "in" ? exitCopy.savings : exitCopy.mainAccount
+  const moveTo =
+    moved && savingsMoveDestination(moved) === "savings" ? exitCopy.savings : exitCopy.mainAccount
   const pays = moved && moveRecoveryPays(moved, move?.price)
   const moveEscrow = moved?.rail === "skyEscrow" ? moved.escrow.address : undefined
   const escrow = swap && { bridgeRefund: isBridgeRefund(swap), recoverable: !!escrowLeg(swap) }
@@ -287,7 +289,9 @@ export function SwapExitModal({
             <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
               {move
                 ? move.run
-                  ? fmt(exitCopy.moveRun, { to: moveTo })
+                  ? fmt(moved?.rail === "executor" ? exitCopy.moveRelease : exitCopy.moveRun, {
+                      to: moveTo,
+                    })
                   : fmt(exitCopy.moveRecover, { symbol: held })
                 : swap && escrow && (canExecute ? exitCopy.swapRun : unswappableCopy(swap, escrow))}
             </p>
@@ -334,7 +338,13 @@ export function SwapExitModal({
 
             {canExecute && (
               <PrimaryGradientButton
-                title={move ? exitCopy.runMove : exitCopy.runSwap}
+                title={
+                  move
+                    ? moved?.rail === "executor"
+                      ? exitCopy.releaseMove
+                      : exitCopy.runMove
+                    : exitCopy.runSwap
+                }
                 isDisabled={!readyToExecute}
                 onClick={() => void submit("execute")}
               />
@@ -344,7 +354,9 @@ export function SwapExitModal({
               <p
                 style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}
               >
-                {move ? exitCopy.moveRecoverInstead : exitCopy.swapRecoverInstead}
+                {move
+                  ? fmt(exitCopy.moveRecoverInstead, { symbol: held })
+                  : exitCopy.swapRecoverInstead}
               </p>
             )}
             <TextField
