@@ -458,7 +458,8 @@ export function withdrawalStepper(
         ? "swapping"
         : "done"
       // An executor swap pays ETH, which no Transfer log counts: the WETH adapter's unwrap does. An
-      // unwrap pays ETH too, and nothing counts it: a reader takes what its tips leave.
+      // unwrap pays ETH through the same adapter, but its record keeps none, so a reader takes what
+      // its tips leave.
       const ethFrom = record.executorSwap?.wethAdapter
       const received = recovery
         ? recovery.amount

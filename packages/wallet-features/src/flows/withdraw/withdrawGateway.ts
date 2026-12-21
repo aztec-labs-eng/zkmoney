@@ -98,7 +98,10 @@ const RESCAN_BACKOFF = { baseMs: 30_000, maxMs: 10 * 60_000 }
 /** Progress stages the modal's proving view renders. */
 export type WithdrawStage = "building" | "proving" | "submitting"
 
-/** What a swap route commits to at confirm: the tip the escrow pays, and the estimate the record keeps. */
+/**
+ * What a swap route commits to at confirm: the relayer tip its run pays, and the estimate the
+ * record keeps.
+ */
 export type SwapCommit = Pick<SwapSimulation, "relayerTip" | "amountOut" | "decimals"> & {
   gasOut?: bigint
 }
@@ -535,8 +538,8 @@ export interface SwapLeg {
 }
 
 /**
- * Who may recover a swap escrow the route cannot deliver, and the secret its recovery salt derives
- * from.
+ * Who may recover a swap the route cannot deliver, from its escrow or the executor, and the secret
+ * its recovery salt derives from.
  */
 export interface SwapRecoverer {
   account: Address
@@ -826,7 +829,7 @@ async function submitSponsoredWithdrawalFlow(
   recipientAlias?: string,
   receiveAsset: WithdrawalReceiveAsset = "DAI",
   /**
-   * The simulation the user confirmed: the escrow commits to its tip, and the record keeps its estimate
+   * The simulation the user confirmed: the route commits to its tip, and the record keeps its estimate
    * for the detail sheet. Required for a swap route — without a simulated tip there is nothing to offer
    * the relayer.
    */

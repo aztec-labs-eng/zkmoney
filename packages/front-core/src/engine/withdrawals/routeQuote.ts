@@ -124,9 +124,10 @@ export function routeFee(
 }
 
 /**
- * Simulate the swap oxide's relayer will run for this withdrawal on `tuple`'s deployment and price
- * its tip off that. The fee is always answered: an amount the fee leaves nothing of gets its floor
- * back without an estimate, and no amount at all prices the route on a reference amount.
+ * Simulate the swap that pays this withdrawal on `tuple`'s deployment and price its tip off that:
+ * the stablecoin payout's, the executor's release where it has the swap adapters, else the escrow's
+ * run. The fee is always answered: an amount the fee leaves nothing of gets its floor back without
+ * an estimate, and no amount at all prices the route on a reference amount.
  */
 export async function simulateSwapForTuple(
   args: SwapArgs,
