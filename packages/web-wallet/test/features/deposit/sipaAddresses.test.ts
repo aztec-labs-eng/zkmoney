@@ -360,7 +360,7 @@ describe("fillVerified", () => {
     await expect(addresses.fillVerified(wallet, keys, since)).resolves.toBeUndefined()
     expect(verifiedFundedSince(store.view.get().records)).toBeUndefined()
     // Funded, it gives up its place: the pool is empty, so a fill derives, and the node is down.
-    await store.apply(address, { type: "observed", fields: { amount: "1", tokenDecimals: 18 } })
+    await store.apply(address, { type: "observed", fields: { amountAtomic: "1" } })
     const funded = verifiedFundedSince(store.view.get().records)
     expect(funded).toBeDefined()
     await expect(addresses.fillVerified(wallet, keys, funded ?? since)).rejects.toBe(NODE_DOWN)

@@ -82,7 +82,7 @@ describe("verifiedFill", () => {
   })
 
   it.each<[string, Parameters<SipaDeposits["apply"]>[1]]>([
-    ["the scan sees funds at", { type: "observed", fields: { amount: "1", tokenDecimals: 18 } }],
+    ["the scan sees funds at", { type: "observed", fields: { amountAtomic: "1" } }],
     ["this device's send confirms to", { type: "fundingSent", fields: { fundingTxHash: "0x01" } }],
   ])("fills again once %s the address handed out", async (_, funding) => {
     const world = chain()
