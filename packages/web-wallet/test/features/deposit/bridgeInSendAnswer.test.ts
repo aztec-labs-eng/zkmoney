@@ -264,6 +264,36 @@ describe("an approval whose wallet gives no hash", () => {
     expect(w.flow.state.get()).toMatchObject({ sending: true, step: "progress" })
   })
 
+  it("waits for a read that succeeds, not the spent allowance a failed read keeps", async () => {
+    fakes.approvalAnswer = new Promise<Hex>(() => {})
+    const first = await approvingSend()
+    fakes.allowance = GRANT
+    first.w.pace.wake()
+    await first.sending
+
+    // The bridge call spent the allowance, and the next read fails.
+    fakes.allowance = 0n
+    fakes.sent = []
+    let refuse!: (e: unknown) => void
+    fakes.approvalAnswer = new Promise<Hex>((_, reject) => (refuse = reject))
+    first.w.readContract.mockRejectedValueOnce(new Error("429 Too Many Requests"))
+    const w = bridgeInWorld(() => fakes, { allowances: first.w.allowance })
+    const sending = reviewAndSend(w, request({ inputAmount: 20_000_000n }))
+    await settle()
+    expect(first.w.allowance(8453, BASE_USDC, ACCOUNT, SPOKE_POOL).get()).toMatchObject({
+      status: "ready",
+      value: GRANT,
+      error: expect.any(Error),
+    })
+    expect(fakes.sent).toHaveLength(1)
+
+    refuse(REFUSAL)
+    await sending
+    expect(fakes.sent).toHaveLength(1)
+    expect(await w.saved()).toBeUndefined()
+    expect(w.flow.state.get()).toMatchObject({ sending: false, step: "progress" })
+  })
+
   it("stops, saving nothing, when the wallet refuses the approval", async () => {
     let refuse!: (e: unknown) => void
     fakes.approvalAnswer = new Promise<Hex>((_, reject) => (refuse = reject))
