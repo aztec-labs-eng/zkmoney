@@ -36,11 +36,11 @@ export interface InvestTradeFlow {
 
 /**
  * A trade sheet's steps and its burn, as a withdraw sheet's. A burn that does not go out returns
- * to the review: a passkey the person closed says nothing, a price past the reviewed floor shows
- * the new quote, and anything else is reported.
+ * to the review: a passkey the person closed says nothing, a price past the reviewed floor loads
+ * the quote again, past its cache, and shows it, and anything else is reported.
  */
 export function openInvestTradeFlow(
-  session: Pick<Session, "moveCommands">,
+  session: Pick<Session, "moveCommands" | "investTradeQuote">,
   latest: () => {
     /** Prices the sheet's trade again, so the review shows what it lands now. */
     requote(): void
@@ -76,8 +76,10 @@ export function openInvestTradeFlow(
         return true
       } catch (error) {
         const requoted = error instanceof WalletError && error.code === "move.quoteChanged"
-        if (requoted) requote()
-        else if (!cancelled(error)) failed(error)
+        if (requoted) {
+          session.investTradeQuote?.({ asset, direction, amount }).refresh()
+          requote()
+        } else if (!cancelled(error)) failed(error)
         dispatch({ type: "stopped", requoted })
         return false
       }
