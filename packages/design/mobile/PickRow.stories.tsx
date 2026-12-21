@@ -42,7 +42,7 @@ export const Places: Story = {
       <PickRow
         name="$24.00"
         leading={<Disc icon="link" size={size.pickMark} />}
-        action={<TextButton label="Pay" onPress={() => {}} />}
+        action={<TextButton label="Pay" tone="brand" onPress={() => {}} />}
       />
       <PickRow name="$24.00" leading={<Disc icon="link" size={size.pickMark} />} value="Paid" />
     </View>
