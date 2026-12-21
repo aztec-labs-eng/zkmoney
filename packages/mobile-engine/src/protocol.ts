@@ -153,8 +153,10 @@ export type * from "./protocol/withdraw"
  * remembers each passkey of the account, not only the one that logged in.
  * Version 54 adds `phoneKeySignIn`, which opens a remembered account with its phone key, and a
  * sign-in's `phoneKeySlot`, which the app remembers with the account.
+ * Version 55 adds ETH for gas to a withdrawal to Ethereum: `gas` on `quoteWithdrawal`'s reply, on
+ * `quoteWithdrawalArrival` and on `withdraw`.
  */
-export type ProtocolVersion = 54
+export type ProtocolVersion = 55
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

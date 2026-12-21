@@ -3,6 +3,7 @@ import {
   coversFastTip,
   selectWithdrawalSpeed,
 } from "@obsidion/wallet-features/withdraw/speedChoice"
+import { defaultGas } from "@obsidion/wallet-features/withdraw/gasShare"
 import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AccessibilityInfo, Share, View } from "react-native"
@@ -32,6 +33,7 @@ import {
   arrivalAsk,
   atomicAmount,
   checkAmount,
+  gasFits,
   payRequest,
   pricedAmount,
   shownAmount,
@@ -66,6 +68,7 @@ import type { Reports } from "../../logic/report/report"
 import { AmountForm } from "../AmountForm/AmountForm"
 import { useWithdrawNetworks, WithdrawRoute } from "../WithdrawRoute/WithdrawRoute"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
+import { GasPicker } from "../GasPicker/GasPicker"
 import { copy as noticeCopy } from "../PaymentNotice/PaymentNotice.copy"
 import { ReportAction } from "../ReportAction/ReportAction"
 import { SpeedPicker } from "../SpeedPicker/SpeedPicker"
@@ -260,6 +263,10 @@ export function PaySheet({
   )
   const landingCoin = network && networkCoin(network, picked)
   const landing = landingCoin?.symbol
+  /** The ETH for gas the person picked, or sent; the default until they pick. */
+  const [pickedGas, setPickedGas] = useState<bigint | undefined>(() =>
+    sent?.request.method === "withdraw" ? BigInt(sent.request.params.gas ?? "0") : undefined,
+  )
   // Another chain's quote is for a spendable amount after typing rests and the speed is known, and
   // refreshes while shown.
   const over = checkAmount(amount, balance) === "over"
@@ -285,6 +292,15 @@ export function PaySheet({
     if (repriced !== undefined) quoted.retry()
   }, [repriced])
   const offer = quoted.value?.valid ? quoted.value : undefined
+  // ETH for gas goes only to an Ethereum address that can take it, on top of the amount. A pick
+  // the balance no longer covers falls back to the default, as the web's gas step does.
+  const gasOffer = network ? undefined : offer?.gas
+  const gasFitsBalance = (g: bigint) => !balance || gasFits(amount, g, balance)
+  const gas = !gasOffer
+    ? 0n
+    : pickedGas !== undefined && gasFitsBalance(pickedGas)
+    ? pickedGas
+    : defaultGas(gasOffer.hasEth, gasFitsBalance)
   // ether.fi's answer turns on the chain and address alone: it holds while a new amount is priced.
   const [unsupportedOn, setUnsupportedOn] = useState<number>()
   useEffect(() => {
@@ -311,6 +327,8 @@ export function PaySheet({
   }, [network, offer])
   const coins = network?.coins ?? (ethereumCoins ?? ["DAI"]).map((c) => ({ symbol: c, label: c }))
   const swapped = !network && !!coin && coin !== "DAI"
+  /** What arrives is priced: a swap, or a gas share, which goes through the same executor. */
+  const priced = swapped || gas > 0n
   // On Ethereum, an address offered no coin takes no withdrawal; off it, an unsupported address takes none.
   const request =
     !unsupported && !networkPending && (network || coin)
@@ -327,6 +345,7 @@ export function PaySheet({
             ...(fee && { fee }),
             ...(proverTip && { proverTip }),
             ...(network && { chainId: network.chainId, ...(lands && { lands: lands.atomic }) }),
+            ...(gas > 0n && { gas: gas.toString() }),
           },
           tag,
           balance,
@@ -347,7 +366,9 @@ export function PaySheet({
     setNote(next.note)
     draftSend(engine, to, next, account.balance)
   }
-  const figure = shownAmount(amount)
+  // What leaves the balance: the amount, and any gas share on top of it.
+  const figure =
+    gas > 0n ? dollars(String((atomicAmount(amount, 18) ?? 0n) + gas), 18) : shownAmount(amount)
   /** The confirmed payment's amount, which its wait and link show. */
   const paid = shownAmount(sent ? sent.request.params.amount : amount)
   const ours = askedAt === undefined ? undefined : paymentSince(payment, askedAt)
@@ -514,7 +535,7 @@ export function PaySheet({
               : copy.tag.submit
             : copy.link.submit
         }
-        ready={!!request && (!address || !speed.loading) && (!swapped || !!arrival)}
+        ready={!!request && (!address || !speed.loading) && (!priced || !!arrival)}
         busy={
           (!!address && checkAmount(amount, balance) === "ok" && speed.loading) ||
           (!!network && !!typed && !offer && !quoted.failure)
@@ -546,7 +567,7 @@ export function PaySheet({
                   network: network.name,
                   fee: "…",
                 })
-            : coin && swapped && request
+            : coin && priced && request
             ? arrival
               ? fill(tipText ? copy.address.arrivesWithTip : copy.address.arrives, {
                   amount: coinAmount(arrival.atomic, arrival.decimals),
@@ -560,7 +581,7 @@ export function PaySheet({
                 : copy.address.swapBelowFee
               : arriving.failure
               ? feeNote
-              : fill(copy.address.pricing, { coin })
+              : fill(copy.address.pricing, { coin: swapped ? coin : "ETH" })
             : address
             ? quoted.failure
               ? undefined
@@ -616,6 +637,20 @@ export function PaySheet({
           <Text variant="fine" tone="secondary">
             {fill(copy.address.etherfiUnsupported, { network: network.name })}
           </Text>
+        )}
+        {address && gasOffer && (
+          <GasPicker
+            name={payee ?? shortAddress(address)}
+            hasEth={gasOffer.hasEth}
+            gas={gas}
+            fits={gasFitsBalance}
+            lands={
+              priced && coin && request && arrival !== null && !arriving.failure
+                ? { received: arrival ? coinAmount(arrival.atomic, arrival.decimals) : "…", coin }
+                : undefined
+            }
+            onPick={setPickedGas}
+          />
         )}
         {address && (
           <SpeedPicker speed={speed} decimals={balance?.decimals ?? 18} onPick={setPickedSpeed} />

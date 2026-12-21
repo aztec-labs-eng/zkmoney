@@ -275,6 +275,31 @@ test("the sheet prices a USDC or USDT withdrawal while its form shows, a failed 
   for (const [when, args] of cases) assert.equal(arrivalAsk(...args), undefined, when)
 })
 
+test("ETH for gas rides on top of an Ethereum withdrawal, and is priced with what lands", () => {
+  const address = `0x${"ab".repeat(20)}`
+  // $1 of the six-decimal balance, beside a $3 withdrawal.
+  const withdraw = form({ amount: "3", target: "address", address, fee: "50000", gas: "1000000" })
+  const request = payRequest("send", withdraw, IDLE, BALANCE)
+  assert.deepEqual(request, {
+    method: "withdraw",
+    params: { amount: "3.00", address, gas: "1000000" },
+  })
+  // Even as DAI, what lands is priced: the gas share goes through the executor's swap.
+  assert.deepEqual(arrivalAsk(request, true), {
+    amount: "3.00",
+    address,
+    coin: "DAI",
+    gas: "1000000",
+  })
+  // The gas has to fit beside the amount: $12 and $1 is over a $12.50 balance.
+  assert.equal(payRequest("send", { ...withdraw, amount: "12" }, IDLE, BALANCE), undefined)
+  // None carries no gas.
+  assert.deepEqual(payRequest("send", { ...withdraw, gas: "0" }, IDLE, BALANCE), {
+    method: "withdraw",
+    params: { amount: "3.00", address },
+  })
+})
+
 test("a form that cannot be sent asks for nothing", () => {
   const cases: [string, Parameters<typeof payRequest>][] = [
     [

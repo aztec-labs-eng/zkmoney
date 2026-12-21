@@ -79,6 +79,12 @@ export type WithdrawQuote =
        * in base units as decimal text. Fast is refused unless the amount exceeds it plus the tip.
        */
       ownFee?: string
+      /**
+       * On Ethereum, the address can take ETH for network fees with the withdrawal: the deployment
+       * swaps a gas share, and the address is neither a contract nor an ether.fi Cash account.
+       * `hasEth` says the address already holds some. Absent when it can't, or a read failed.
+       */
+      gas?: { hasEth: boolean }
     }
 
 /**
@@ -108,6 +114,8 @@ export interface WithdrawArrivalAsk extends WithdrawTo {
   coin: WithdrawCoin
   /** Optional prover tip for a fast exit, in DAI base units as decimal text. */
   proverTip?: string
+  /** DAI base units as decimal text that land as ETH, on top of `amount`. */
+  gas?: string
 }
 
 /**

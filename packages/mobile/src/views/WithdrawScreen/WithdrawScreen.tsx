@@ -22,6 +22,7 @@ import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { sentences } from "../../logic/fill/fill"
 import { isEthAddress, shortAddress, l1WalletAt } from "../../logic/withdraw/withdraw"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
+import withdrawCopy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { useWithdrawNetworks } from "../WithdrawRoute/WithdrawRoute"
 import { copy } from "./WithdrawScreen.copy"
@@ -62,6 +63,8 @@ export function WithdrawScreen({ engine, l1Wallets, onBack, onSend, onL1Wallet }
   // The warning shows unless the page confirms an earlier withdrawal there.
   const firstTime = !(quote?.valid && !quote.firstTime)
   const recipientLabel = l1WalletAt(l1Wallets, address)?.name || shortAddress(address)
+  // A fresh address: the pay sheet offers ETH for its network fees.
+  const freshAddress = quote?.valid && quote.gas && !quote.gas.hasEth
 
   return (
     <>
@@ -121,7 +124,12 @@ export function WithdrawScreen({ engine, l1Wallets, onBack, onSend, onL1Wallet }
           <View style={styles.about}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={sentences(copy.send, recipientLabel, copy.field)}
+              accessibilityLabel={sentences(
+                copy.send,
+                recipientLabel,
+                copy.field,
+                freshAddress && withdrawCopy.gas.noEth,
+              )}
               disabled={!quote?.valid}
               onPress={() => onSend(address)}
               style={({ pressed }) => pressed && styles.pressed}
@@ -136,8 +144,9 @@ export function WithdrawScreen({ engine, l1Wallets, onBack, onSend, onL1Wallet }
                     </Text>
                   </View>
                 </View>
-                <View style={styles.badge}>
+                <View style={styles.badges}>
                   <StatusBadge label={copy.private} tone="paid" icon="shield-check" />
+                  {freshAddress && <StatusBadge label={withdrawCopy.gas.noEth} tone="cancelled" />}
                 </View>
               </Card>
             </Pressable>
@@ -172,7 +181,7 @@ const styles = StyleSheet.create({
   about: { gap: space[12] },
   card: { gap: space[16] },
   who: { flexDirection: "row", alignItems: "center", gap: space[12] },
-  badge: { alignSelf: "flex-start" },
+  badges: { flexDirection: "row", flexWrap: "wrap", gap: space[8] },
   pressed: { opacity: opacity.pressed },
   // The button sits at the foot of the page, as the redesign's do.
   foot: { flexGrow: 1, justifyContent: "flex-end" },

@@ -6,6 +6,7 @@ import {
   amountBucket,
   derived,
   fasterIsWorthIt,
+  freshAddressAvailable,
   isEtherfiCash,
   isEtherfiContact,
   lapTimer,
@@ -16,6 +17,7 @@ import {
   type Contacts,
   type EtherfiAddressVerdict,
   type ExecutorReads,
+  type L1AddressActivity,
   type Loaded,
   type PageChainCore,
   type PlatformTelemetry,
@@ -40,7 +42,7 @@ import {
   ETHERFI_TOP_UP_CHAINS,
 } from "@obsidion/wallet-features/withdraw/etherfi"
 import { withdrawalReceiveAssets } from "@obsidion/wallet-features/withdraw/withdrawAssets"
-import type { SwapCommit } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
+import type { FreshQuote } from "@obsidion/wallet-features/flows/withdraw/freshAddressGateway"
 import { getAddress, isAddress, parseUnits, type Address } from "viem"
 import type {
   WithdrawArrival,
@@ -115,6 +117,31 @@ export interface WithdrawQuoteDeps {
   withdrawals: ReadonlyStore<Loaded<WithdrawalRecord>>
   etherfi: EtherfiReads
   bridge: BridgeQueries
+  /** The page's reads of an address's code, nonce and ETH on the L1. */
+  activity(address: Address): QueryEntry<L1AddressActivity>
+}
+
+/** How long a quote waits on the address's L1 reads before it offers no ETH for gas. */
+export const ADDRESS_READ_WAIT_MS = 5_000
+
+/**
+ * Whether `address` can take ETH for gas with a withdrawal, as the web's gas step offers it: the
+ * deployment swaps a gas share, and the address is no contract. A read that fails or takes over
+ * {@link ADDRESS_READ_WAIT_MS} offers none. The caller drops it for an ether.fi Cash address.
+ */
+async function gasOffer(
+  deps: Pick<WithdrawQuoteDeps, "activity">,
+  tuple: Parameters<typeof freshAddressAvailable>[1],
+  address: Address,
+): Promise<{ hasEth: boolean } | undefined> {
+  if (!freshAddressAvailable({}, tuple)) return undefined
+  const facts = await bestEffort(
+    "unknown",
+    within(deps.activity(address).read(), "address check", { ms: ADDRESS_READ_WAIT_MS }),
+  )
+  // The subsidy pays no gas share to an address with code.
+  if (facts?.code !== false || facts.balance === undefined) return undefined
+  return { hasEth: facts.balance > 0n }
 }
 
 export type RouteDeps = Pick<WithdrawQuoteDeps, "chain" | "bridge">
@@ -183,13 +210,21 @@ export async function quoteWithdrawal(
   const checksummed = getAddress(address)
   const tuple = await chain.oxideTuple.read()
   if (chainId === undefined) {
-    const [executor, cash] = await Promise.all([
+    const [executor, cash, gas] = await Promise.all([
       withdrawalExecutor(chain, tuple, "stablecoin"),
       isEtherfiAddress(etherfi, checksummed),
+      gasOffer(deps, tuple, checksummed),
     ])
     const fee = routeFee(0n, executor).floorAtomic.toString()
     const coins = withdrawCoins(tuple, cash)
-    return { valid: true, fee, firstTime, coins, ...(cash && { etherfi: true as const }) }
+    return {
+      valid: true,
+      fee,
+      firstTime,
+      coins,
+      ...(cash && { etherfi: true as const }),
+      ...(gas && !cash && { gas }),
+    }
   }
   const atomic = amount ? parseUnits(amount, DEFAULT_DECIMALS) : 0n
   const [{ token, label, ask }, cash, plain] = await Promise.all([
@@ -236,15 +271,18 @@ export type SwapQuoteRead = (key: SwapKey) => QueryEntry<SwapQuote>
 const sameJson = <T>(a: T, b: T) => JSON.stringify(a) === JSON.stringify(b)
 
 /**
- * Parses a decimal base-unit prover tip from the bridge. Absent or blank means 0n; anything other
- * than non-negative whole base units is refused as an invariant.
+ * Parses a decimal base-unit `what` from the bridge, such as a prover tip. Absent or blank means 0n;
+ * anything other than non-negative whole base units is refused as an invariant.
  */
-export function parseProverTip(raw?: string): bigint {
+export function parseBaseUnits(raw: string | undefined, what = "proverTip"): bigint {
   if (raw === undefined || raw === "") return 0n
   if (!/^\d+$/.test(raw))
-    throw new WalletError("invariant", "proverTip must be non-negative whole base units")
+    throw new WalletError("invariant", `${what} must be non-negative whole base units`)
   return BigInt(raw)
 }
+
+/** A prover tip from the bridge: {@link parseBaseUnits}. */
+export const parseProverTip = (raw?: string) => parseBaseUnits(raw)
 
 /**
  * The session's faster withdrawal offer as the app reads it, matching front-core's `shownOffer`
@@ -277,26 +315,28 @@ export function fasterOfferView(
 
 /**
  * The swap route a withdrawal of `amountAtomic` to `recipient` arriving as `coin` prices, on the
- * active deployment at `proverTip` with no gas share. The sheet and the confirm read the same
- * key, so the confirm commits to the quote the sheet showed while it is fresh.
+ * active deployment at `proverTip`, with `daiForGas` of it landing as ETH. The sheet and the
+ * confirm read the same key, so the confirm commits to the quote the sheet showed while it is fresh.
  */
 export const arrivalKey = (
   recipient: Address,
   amountAtomic: bigint,
   coin: WithdrawCoin,
   proverTip = 0n,
+  daiForGas = 0n,
 ): SwapKey => ({
   source: ACTIVE_SOURCE,
   output: coin,
   amountAtomic,
   recipient,
   proverTip,
-  daiForGas: 0n,
+  daiForGas,
 })
 
 /**
  * What the withdrawal pays out in `coin`, as the web's confirm commits to its quote: the estimate,
- * with the relayer tip its swap pays. Undefined when the fee leaves nothing to swap.
+ * with the relayer tip its swap pays and the route's floor. Undefined when the fee leaves nothing to
+ * swap.
  */
 export async function arrivalCommit(
   swapQuote: SwapQuoteRead,
@@ -304,11 +344,12 @@ export async function arrivalCommit(
   amountAtomic: bigint,
   coin: WithdrawCoin,
   proverTip = 0n,
-): Promise<SwapCommit | undefined> {
+  daiForGas = 0n,
+): Promise<FreshQuote | undefined> {
   const { fee, estimate } = await swapQuote(
-    arrivalKey(recipient, amountAtomic, coin, proverTip),
+    arrivalKey(recipient, amountAtomic, coin, proverTip, daiForGas),
   ).read()
-  return estimate && { ...estimate, relayerTip: fee.swapRelayerTip }
+  return estimate && { ...estimate, relayerTip: fee.swapRelayerTip, floorAtomic: fee.floorAtomic }
 }
 
 /** Reads what a withdrawal pays out in a coin now: `arrivalCommit` over the page's quotes. */
@@ -317,7 +358,8 @@ export type ArrivalRead = (
   amountAtomic: bigint,
   coin: WithdrawCoin,
   proverTip?: bigint,
-) => Promise<SwapCommit | undefined>
+  daiForGas?: bigint,
+) => Promise<FreshQuote | undefined>
 
 /** What a withdrawal reads while the person prices it and once they confirm it. */
 export interface PayoutReads {
@@ -328,21 +370,34 @@ export interface PayoutReads {
   etherfi(recipient: Address): Promise<boolean>
 }
 
-/** An {@link ArrivalRead} as the pay sheet shows it. */
+/** An {@link ArrivalRead} as the pay sheet shows it. A gas share burns on top of `amountAtomic`. */
 export async function quoteWithdrawalArrival(
   arrival: ArrivalRead,
-  { address, coin, proverTip }: WithdrawTo & { coin: WithdrawCoin; proverTip?: string },
+  {
+    address,
+    coin,
+    proverTip,
+    gas,
+  }: WithdrawTo & { coin: WithdrawCoin; proverTip?: string; gas?: string },
   amountAtomic: bigint,
 ): Promise<WithdrawArrival> {
   if (!isAddress(address)) throw new WalletError("invariant", "the address fails its checksum")
-  const commit = await arrival(getAddress(address), amountAtomic, coin, parseProverTip(proverTip))
+  const daiForGas = parseBaseUnits(gas, "gas")
+  const commit = await arrival(
+    getAddress(address),
+    amountAtomic + daiForGas,
+    coin,
+    parseProverTip(proverTip),
+    daiForGas,
+  )
   return commit ? { atomic: commit.amountOut.toString(), decimals: commit.decimals } : null
 }
 
 /**
- * The swap a withdrawal arriving as `coin` commits to: none for DAI, else the page's quote, the one
- * the sheet showed while it is fresh, as the web's confirm commits to its last quote. Refuses before any burn a coin the
- * address is not offered, and a swap the fee leaves nothing of.
+ * The swap a withdrawal arriving as `coin` commits to: none for DAI without a gas share, else the
+ * page's quote for `amountAtomic` and `daiForGas` on top of it, the one the sheet showed while it is
+ * fresh, as the web's confirm commits to its last quote. Refuses before any burn a coin the address
+ * is not offered, and a swap the fee leaves nothing of.
  */
 export async function withdrawalSwap(
   reads: Pick<PayoutReads, "arrival" | "coins">,
@@ -350,11 +405,12 @@ export async function withdrawalSwap(
   amountAtomic: bigint,
   coin: WithdrawCoin,
   proverTip = 0n,
-): Promise<SwapCommit | undefined> {
+  daiForGas = 0n,
+): Promise<FreshQuote | undefined> {
   if (!(await reads.coins(recipient)).includes(coin))
     throw new WalletError("invariant", `the address is not offered ${coin}`)
-  if (coin === "DAI") return undefined
-  const swap = await reads.arrival(recipient, amountAtomic, coin, proverTip)
+  if (coin === "DAI" && daiForGas === 0n) return undefined
+  const swap = await reads.arrival(recipient, amountAtomic + daiForGas, coin, proverTip, daiForGas)
   if (!swap) throw new WalletError("withdraw.swapFeeUnavailable", coin)
   return swap
 }

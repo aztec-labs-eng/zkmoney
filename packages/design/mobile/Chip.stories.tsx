@@ -29,4 +29,6 @@ export const Idle: Story = {}
 
 export const Active: Story = { args: { label: "All", active: true } }
 
+export const Disabled: Story = { args: { label: "$15", disabled: true } }
+
 export const Row: Story = { render: () => <Filters /> }

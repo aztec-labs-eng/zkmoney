@@ -32,6 +32,7 @@ import { freshDaiForGas, type FreshQuote } from "./freshAddressGateway"
 import type { WithdrawalSpeed } from "../../withdraw/withdrawalSpeed"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 import { coversFastTip, selectFasterBlocked, selectSpeedTip } from "../../withdraw/speedChoice"
+import { defaultGas } from "../../withdraw/gasShare"
 import type { LimitProblem } from "../../limits/publicLimitWords"
 
 /** How the burn leaves: straight to the recipient, through a swap escrow, or across a bridge. */
@@ -147,13 +148,6 @@ export interface WithdrawBalance {
   txAmountCap?: bigint
 }
 
-/** Dollars of DAI that land as ETH, on top of the funds; within the executor's gas share cap. */
-export const GAS_CHIPS: readonly bigint[] = [0n, 1n, 5n, 10n, 15n].map(
-  (d) => d * 10n ** BigInt(DEFAULT_DECIMALS),
-)
-/** Where an address without ETH starts, when the balance covers it; then $1, then None. */
-const DEFAULT_GAS = [GAS_CHIPS[2]!, GAS_CHIPS[1]!]
-
 /** USDC and USDT on Ethereum. */
 const STABLE_DECIMALS = 6
 export const CENT = 10n ** BigInt(DEFAULT_DECIMALS - 2)
@@ -240,7 +234,7 @@ export function withdrawAsks(
       ? maxAtomic
       : typedAtomic || undefined
   const fits = (gas: bigint) => (fundsAtomic ?? 0n) + gas <= balanceAtomic
-  const defaultGasAtomic = ctx.hasEth ? 0n : DEFAULT_GAS.find(fits) ?? 0n
+  const defaultGasAtomic = defaultGas(ctx.hasEth, fits)
   // A chip that no longer fits falls back to the default.
   const chipAtomic =
     step === "gas" && state.gasAtomic > 0n && !fits(state.gasAtomic)
