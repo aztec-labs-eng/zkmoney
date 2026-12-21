@@ -13,5 +13,5 @@ export const wrapped2026: WrappedCampaign = {
       : "https://cdn.zk.money/media/wrapped/2026.mp4",
   posterUrl: poster,
   stillAt: 1.25,
-  shareUrl: "https://zk.money",
+  shareUrl: "https://x.com/zk_money/status/2135042668166103467",
 }
