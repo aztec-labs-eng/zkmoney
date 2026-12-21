@@ -16,3 +16,15 @@ export const useAssetUnits: typeof actual.useAssetUnits = (session) => {
     session.page.config.investCopy,
   )
 }
+
+/**
+ * The fixture's one asset's token, unless `?investRead=pending` holds the deployment unread or
+ * `?investRead=failed` fails its read.
+ */
+export const useDeploymentInvestTokens: typeof actual.useDeploymentInvestTokens = (session) => {
+  const read = actual.useDeploymentInvestTokens(session)
+  if (!investFixture()) return read
+  const held = new URLSearchParams(location.search).get("investRead")
+  if (held) return held === "failed" ? null : undefined
+  return new Set([INVEST_ASSET.held.underlying.toLowerCase()])
+}

@@ -8,7 +8,7 @@ import {
   type DepositTokenOption,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { useDeploymentInvestTokens } from "@obsidion/wallet-features/flows/invest/useInvest"
+import { useDeploymentInvestTokens } from "@obsidion/wallet-features/flows/token/useAssetUnits"
 import { tokenFigure } from "../../parts/format"
 import { coinFigure } from "@obsidion/wallet-features/format"
 import { Link } from "react-router-dom"
@@ -37,6 +37,7 @@ import {
   type RingStageBlock,
 } from "../../parts/flow/RingStage/RingStage"
 import { usePayeeName } from "../../../session/contacts"
+import styles from "./BridgeInStatus.module.css"
 
 /** The status sheet's spacing, for the card that shows it. */
 export const bridgeInStatusSheet = ringStageSheet
@@ -106,7 +107,7 @@ export function BridgeInStatus({
   // their read fails, no place is named.
   const where = (investments: string, wallet: string, unplaced: string): ReactNode =>
     invested === undefined ? (
-      <span className="ww-words-wait" aria-busy="true" />
+      <span className={styles.wordsWait} aria-busy="true" />
     ) : invested === null ? (
       unplaced
     ) : invested ? (

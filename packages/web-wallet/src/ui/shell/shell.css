@@ -435,30 +435,6 @@
 .ww-deposit__connect-text > [aria-busy="true"] {
   --glyph-shimmer-base: var(--text-secondary);
 }
-/* Words that wait on a read: a bar one line high where they will sit, swept as a figure is. */
-.ww-words-wait {
-  display: inline-block;
-  width: 10em;
-  max-width: 100%;
-  height: 1lh;
-  vertical-align: top;
-  border-radius: 8px;
-  background-image: linear-gradient(
-      90deg,
-      transparent 0%,
-      rgba(255, 255, 255, 0.6) 50%,
-      transparent 100%
-    ),
-    linear-gradient(rgba(var(--ink-rgb), 0.08), rgba(var(--ink-rgb), 0.08));
-  background-size: 55% 100%, 100% 100%;
-  background-repeat: no-repeat;
-  animation: zkm-shimmer-sweep 1.4s linear infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-  .ww-words-wait {
-    animation: none;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .ww-available[aria-busy="true"],
   .ww-deposit__connect-text > [aria-busy="true"] {
