@@ -149,7 +149,9 @@ function Portfolio() {
                 iconTone="brand"
                 title={copy.invest.title}
                 subtitle={copy.invest.subtitle}
-                badge={investNew ? <ComingSoonPill size="sm" label={copy.newBadge} /> : undefined}
+                titleBadge={
+                  investNew ? <ComingSoonPill size="sm" label={copy.newBadge} /> : undefined
+                }
                 wrap
                 {...(investIsOpen
                   ? {
