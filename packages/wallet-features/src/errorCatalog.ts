@@ -637,6 +637,7 @@ export const errorCatalog = {
   "prover.assertionFailed": failure,
   "node.unreachable": failure,
   "bugReport.fixesUnread": failure,
+  "wrapped.videoUnread": failure,
   "storage.unavailable": failure,
   "tab.locksUnavailable": failure,
   "browser.outOfMemory": {

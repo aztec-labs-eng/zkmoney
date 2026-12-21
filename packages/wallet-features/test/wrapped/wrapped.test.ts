@@ -5,6 +5,7 @@ import {
   depthsReached,
   playTime,
   selectWrappedShown,
+  wrappedPostText,
   wrappedPostUrl,
   type WrappedCampaign,
 } from "../../src/wrapped/wrapped"
@@ -39,6 +40,12 @@ describe("wrappedPostUrl", () => {
     expect(url.origin + url.pathname).toBe("https://x.com/intent/post")
     expect(url.searchParams.get("text")).toBe(copy.post)
     expect(url.searchParams.get("url")).toBe(campaign.shareUrl)
+  })
+})
+
+describe("wrappedPostText", () => {
+  it("ends the post with the campaign's page, since the share sheet has no link field", () => {
+    expect(wrappedPostText(campaign, copy.post)).toBe(`${copy.post} ${campaign.shareUrl}`)
   })
 })
 

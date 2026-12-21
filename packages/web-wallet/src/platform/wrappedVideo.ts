@@ -8,14 +8,12 @@ import type { QueryFactory } from "@obsidion/front-core"
 export const wrappedVideos = (query: QueryFactory) =>
   query<[url: string], File>("wrappedVideo", {
     load: async (url, signal) => {
-      try {
-        const res = await fetch(url, { signal })
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        return new File([await res.blob()], url.split("/").pop() || "wrapped.mp4", {
-          type: "video/mp4",
-        })
-      } catch (cause) {
+      const unread = (cause: unknown) => {
         throw new WalletError("wrapped.videoUnread", url, { cause })
       }
+      const res = await fetch(url, { signal }).catch(unread)
+      if (!res.ok) throw new WalletError("wrapped.videoUnread", `${url}: HTTP ${res.status}`)
+      const blob = await res.blob().catch(unread)
+      return new File([blob], url.split("/").pop() || "wrapped.mp4", { type: "video/mp4" })
     },
   })
