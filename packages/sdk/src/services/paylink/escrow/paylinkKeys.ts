@@ -71,6 +71,7 @@ type KeyStoreMethods = {
   getAccounts: () => Promise<AztecAddress[]>
   hasAccount: (account: AztecAddress) => Promise<boolean>
   getMasterIncomingViewingSecretKey: (account: AztecAddress) => Promise<GrumpkinScalar>
+  getMasterTaggingSecretKey: (account: AztecAddress) => Promise<GrumpkinScalar>
   getAppOutgoingViewingSecretKey: (account: AztecAddress, app: AztecAddress) => Promise<Fr>
   getMasterNullifierPublicKey: (account: AztecAddress) => Promise<PublicKey>
   getMasterIncomingViewingPublicKey: (account: AztecAddress) => Promise<PublicKey>
@@ -393,6 +394,7 @@ function patchKeyStore(keyStore: PatchedKeyStore) {
     getAccounts: keyStore.getAccounts,
     hasAccount: keyStore.hasAccount,
     getMasterIncomingViewingSecretKey: keyStore.getMasterIncomingViewingSecretKey,
+    getMasterTaggingSecretKey: keyStore.getMasterTaggingSecretKey,
     getAppOutgoingViewingSecretKey: keyStore.getAppOutgoingViewingSecretKey,
     getMasterNullifierPublicKey: keyStore.getMasterNullifierPublicKey,
     getMasterIncomingViewingPublicKey: keyStore.getMasterIncomingViewingPublicKey,
@@ -426,6 +428,17 @@ function patchKeyStore(keyStore: PatchedKeyStore) {
     return (
       findByAddress(this, account)?.masterIncomingViewingSecretKey ??
       (await this[PAYLINK_KEY_ORIGINALS]!.getMasterIncomingViewingSecretKey.call(this, account))
+    )
+  }
+
+  // The PXE scans the recipient-tsk messaging secrets of every account it holds keys for.
+  keyStore.getMasterTaggingSecretKey = async function (
+    this: PatchedKeyStore,
+    account: AztecAddress,
+  ) {
+    return (
+      findByAddress(this, account)?.masterTaggingSecretKey ??
+      (await this[PAYLINK_KEY_ORIGINALS]!.getMasterTaggingSecretKey.call(this, account))
     )
   }
 
