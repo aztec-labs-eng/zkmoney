@@ -30,7 +30,10 @@ export type SplitStep =
   | { kind: "mine" }
   /** The account's sends already pay `share`. */
   | { kind: "sent"; share: SplitShareOffer }
-  /** Pay opens the pay sheet on `share`, taken without a pick: the account's own, or the open place. */
+  /**
+   * The pay sheet opens on `share` at once, taken without a pick: the account's own, or the open
+   * place.
+   */
   | { kind: "pay"; share: SplitShareOffer }
   /** The shares still owed to pick from, who has paid, and the open places. */
   | {

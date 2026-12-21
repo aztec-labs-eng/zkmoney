@@ -1,8 +1,23 @@
-import { useSyncExternalStore } from "react"
-import { Button, GroupLabel, ListRow, Notice, Text } from "@obsidion/mobile-ds"
+import { useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { StyleSheet, View } from "react-native"
+import {
+  Button,
+  Disc,
+  LinkRow,
+  Notice,
+  PickRow,
+  Text,
+  TextButton,
+  size,
+  space,
+} from "@obsidion/mobile-ds"
+import type { EngineContacts } from "@obsidion/mobile-engine/protocol"
+import { payeeName } from "@obsidion/wallet-features/contactName"
 import notReady from "@obsidion/wallet-features/requests/LinkNotReady/LinkNotReady.copy"
 import landing from "@obsidion/wallet-features/requests/RequestLandingScreen/RequestLandingScreen.copy"
+import shareCopy from "@obsidion/wallet-features/splits/SharePaySheet/SharePaySheet.copy"
 import splitCopy from "@obsidion/wallet-features/splits/SplitLandingScreen/SplitLandingScreen.copy"
+import billCopy from "@obsidion/wallet-features/splits/SplitScreen/SplitScreen.copy"
 import { fill } from "../../logic/fill/fill"
 import { splitStep, type SplitShareOffer, type SplitStep } from "../../logic/links/splitSheet"
 import { LinkSheetFrame, type LinkSheetProps } from "../LinkSheetFrame/LinkSheetFrame"
@@ -16,20 +31,27 @@ const signedOut = {
   noAccount: copy.noAccount,
 }
 
+type Pick = Extract<SplitStep, { kind: "pick" }>
+
 interface Props extends LinkSheetProps {
+  /** The signed-in account's contacts, which name the requester as the person saved them. */
+  contacts: EngineContacts | undefined
   /** Opens the pay sheet on the requester's @tag, for the share's request. */
   onPay(tag: string, request: PaidRequest): void
 }
 
 /**
- * A split link: the bill, then the shares still owed, who has paid and the open place, as the web's
- * split link lists them. A share opens the pay sheet on its amount (internal-docs/mobile/README.md,
- * "Paying a split link"). A crypto wallet, a bank or a pay app pays it in the browser. Log in comes
- * first on a phone that remembers an account, and the browser pays it on one with none.
+ * A split link, as the web's split link shows it: the names still owing to pick one from, who has
+ * paid, then Continue to the pay sheet (internal-docs/mobile/README.md, "Paying a split link"). A
+ * payer not on the list takes the open place, or picks one by its amount when the amounts differ.
+ * A share the list takes without a pick goes straight to the pay sheet. A crypto wallet, a bank or
+ * a pay app pays it in the browser. Log in comes first on a phone that remembers an account, and
+ * the browser pays it on one with none.
  */
 export function SplitLinkSheet({
   engine,
   link,
+  contacts,
   remembered,
   signingIn,
   choices,
@@ -43,28 +65,49 @@ export function SplitLinkSheet({
   const view = read?.id === link.id ? read : undefined
   const step = splitStep(view, { remembered: !!remembered })
   const tag = view?.tag ?? ""
-  const subtitle =
-    step.kind === "pick"
-      ? fill(splitCopy.caption, { total: view?.total ?? "", count: String(view?.people ?? 0) })
-      : tag && step.kind !== "mine"
-      ? fill(splitCopy.payTag, { tag })
-      : undefined
+  // A payer not on the list picks an open place by its amount, when the amounts differ. A list that
+  // names nobody still owing opens on the amounts, with nothing to go back to.
+  const [placing, setPlacing] = useState(false)
+  const placesOnly = step.kind === "pick" && !!step.places && step.choices.length === 0
+  const places = step.kind === "pick" && (placing || placesOnly) ? step.places : undefined
+  // As on the web, a share the list takes without a pick goes straight to the pay sheet, once.
+  const taken = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (step.kind !== "pay" || taken.current === step.share.request.id) return
+    taken.current = step.share.request.id
+    onPay(tag, step.share.request)
+  })
+  const subtitle = places
+    ? splitCopy.pickAmount
+    : step.kind === "pick"
+    ? fill(splitCopy.caption, { total: view?.total ?? "", count: String(view?.people ?? 0) })
+    : tag && step.kind !== "mine"
+    ? fill(splitCopy.payTag, { tag })
+    : undefined
+  const pay = (share: SplitShareOffer) => onPay(tag, share.request)
 
   return (
     <LinkSheetFrame
       title={view?.note || splitCopy.title}
       subtitle={subtitle}
       note={undefined}
+      {...(places && !placesOnly && { onBack: () => setPlacing(false) })}
       onClose={onClose}
     >
       <Body
         step={step}
+        places={places}
         tag={tag}
+        seen={fill(view?.note ? shareCopy.seen : shareCopy.seenUntitled, {
+          name: payeeName(contacts?.all ?? [], tag),
+          note: view?.note ?? "",
+        })}
         remembered={remembered ?? ""}
         signingIn={signingIn}
         choices={choices}
         openInBrowser={link.openInBrowser}
-        onPay={(share) => onPay(tag, share.request)}
+        onPay={pay}
+        onPlaces={() => setPlacing(true)}
         onReadAgain={() => void engine.request("readLinkAgain", { id: link.id })}
         onLogIn={onLogIn}
         onChoose={onChoose}
@@ -76,24 +119,32 @@ export function SplitLinkSheet({
 
 function Body({
   step,
+  places,
   tag,
+  seen,
   remembered,
   signingIn,
   choices,
   openInBrowser,
   onPay,
+  onPlaces,
   onReadAgain,
   onLogIn,
   onChoose,
   onClose,
 }: {
   step: SplitStep
+  /** The open places to pick one by amount, while that step shows. */
+  places: readonly SplitShareOffer[] | undefined
   tag: string
+  /** Under a paid share: the requester sees it paid. */
+  seen: string
   remembered: string
   signingIn: boolean
   choices: Props["choices"]
   openInBrowser: (() => void) | undefined
   onPay(share: SplitShareOffer): void
+  onPlaces(): void
   onReadAgain(): void
   onLogIn(): void
   onChoose: Props["onChoose"]
@@ -116,6 +167,7 @@ function Body({
   )
   switch (step.kind) {
     case "reading":
+    case "pay":
       return <LinkReading title={copy.reading} />
     case "missing":
       return (
@@ -167,82 +219,126 @@ function Body({
         </>
       )
     case "sent":
+      // The web's pay sheet on a share already paid.
       return (
         <>
           <Notice
             icon="check"
             tone="brand"
-            title={fill(splitCopy.youPaid, { amount: step.share.shown })}
+            title={fill(shareCopy.paid, { amount: step.share.shown })}
+            body={seen}
           />
-          {close}
+          <Button title={billCopy.done} onPress={onClose} />
         </>
       )
-    case "pay":
+    case "pick":
       return (
         <>
-          <ListRow title={splitCopy.yourShare} aside={step.share.shown} />
-          <Button title={splitCopy.pay} onPress={() => onPay(step.share)} />
-          {otherWays}
-        </>
-      )
-    case "pick": {
-      // Until the page knows whether the account paid a share already, no share opens the pay sheet.
-      const pay = step.checking ? undefined : onPay
-      return (
-        <>
-          {step.choices.map((share) => (
-            <ListRow
-              key={share.request.id}
-              title={share.name}
-              aside={share.shown}
-              {...(pay && { onPress: () => pay(share) })}
-            />
-          ))}
-          {step.paid.map(({ name, detail }, i) => (
-            <ListRow key={`paid-${i}`} title={name} subtitle={detail} aside={splitCopy.paidRow} />
-          ))}
-          {step.open && (
-            <Place
-              share={step.open}
-              title={splitCopy.notOnList}
-              amount={step.open.shown}
-              onPay={pay}
-            />
-          )}
-          {step.places && (
-            <>
-              <GroupLabel>{splitCopy.pickAmount}</GroupLabel>
-              {step.places.map((share) => (
-                <Place key={share.request.id} share={share} title={share.shown} onPay={pay} />
-              ))}
-            </>
-          )}
-          {step.ask && (
-            <Text tone="secondary" align="center">
-              {fill(splitCopy.askToAdd, { tag })}
-            </Text>
+          {places ? (
+            <Places places={places} checking={step.checking} onPay={onPay} />
+          ) : (
+            <Picker step={step} tag={tag} onPay={onPay} onPlaces={onPlaces} />
           )}
           {otherWays}
         </>
       )
-    }
   }
 }
 
-/** An open place, set apart from the names: Paid once someone paid it, else it opens the pay sheet. */
-function Place({
-  share,
-  title,
-  amount,
+/**
+ * The names still owing, each a radio, and who has paid, dimmed. Continue opens the pay sheet on the
+ * name picked. Who isn't on the list takes the open place, or picks one by its amount.
+ */
+function Picker({
+  step,
+  tag,
   onPay,
+  onPlaces,
 }: {
-  share: SplitShareOffer
-  title: string
-  amount?: string
-  onPay: ((share: SplitShareOffer) => void) | undefined
+  step: Pick
+  tag: string
+  onPay(share: SplitShareOffer): void
+  onPlaces(): void
 }) {
-  if (share.paid) return <ListRow dashed title={title} aside={splitCopy.paidRow} />
+  const [picked, setPicked] = useState<string>()
+  const chosen = step.choices.find((share) => share.request.id === picked)
+  // Until the page knows whether the account paid a share already, no share opens the pay sheet.
+  const { checking, open, places } = step
+  const notOnList = () => {
+    if (checking) return
+    if (places) onPlaces()
+    else if (open) onPay(open)
+  }
   return (
-    <ListRow dashed title={title} aside={amount} {...(onPay && { onPress: () => onPay(share) })} />
+    <>
+      <View accessibilityRole="radiogroup" style={styles.rows}>
+        {step.choices.map((share) => (
+          <PickRow
+            key={share.request.id}
+            name={share.name ?? share.shown}
+            value={share.shown}
+            checked={share === chosen}
+            onPick={() => setPicked(share.request.id)}
+          />
+        ))}
+        {step.paid.map(({ name, detail }, i) => (
+          <PickRow key={`paid-${i}`} name={name} detail={detail} value={splitCopy.paidRow} />
+        ))}
+      </View>
+      <Button
+        title={splitCopy.continue}
+        isDisabled={!chosen || checking}
+        onPress={() => chosen && onPay(chosen)}
+      />
+      {open || places ? (
+        <LinkRow links={[{ label: splitCopy.notOnList, onPress: notOnList }]} />
+      ) : (
+        step.ask && (
+          <Text tone="secondary" align="center">
+            {fill(splitCopy.askToAdd, { tag })}
+          </Text>
+        )
+      )}
+    </>
   )
 }
+
+/** The open places by amount, when they differ: Pay on each one still owed, Paid on the rest. */
+function Places({
+  places,
+  checking,
+  onPay,
+}: {
+  places: readonly SplitShareOffer[]
+  checking: boolean
+  onPay(share: SplitShareOffer): void
+}) {
+  const mark = <Disc icon="link" tone="control" size={size.pickMark} />
+  return (
+    <View style={styles.rows}>
+      {places.map((place) => (
+        <PickRow
+          key={place.request.id}
+          name={place.shown}
+          leading={mark}
+          {...(place.paid
+            ? { value: splitCopy.paidRow }
+            : {
+                action: (
+                  <TextButton
+                    label={splitCopy.pay}
+                    tone="brand"
+                    disabled={checking}
+                    onPress={() => onPay(place)}
+                  />
+                ),
+              })}
+        />
+      ))}
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  rows: { gap: space[8] },
+})
