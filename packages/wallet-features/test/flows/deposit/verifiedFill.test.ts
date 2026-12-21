@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
  * `verifiedFill` fills the verified pool and sends each fresh address its first authorization, when
- * the Session opens, as soon as an `issue` settles, and once the address last handed out is paid.
+ * the Session opens, as soon as an `issue` settles, and once the user asks for another.
  */
 import { describe, expect, it, vi } from "vitest"
 import { loadRecords, memoryBackend, type SipaDeposits } from "@obsidion/front-core/headless"
@@ -68,7 +68,7 @@ describe("verifiedFill", () => {
     await page.run()
     expect(world.sent).toEqual([{ step: "authorize" }, { step: "log", notify: true }])
 
-    // A hand-out empties the pool, and nothing derives or authorizes until the next open or payment.
+    // A hand-out empties the pool, and nothing derives or authorizes until the next open or request.
     expect(await page.store.handOut([SIPA], NOW)).toMatchObject({ sipaAddress: SIPA })
     world.state.fills = [NEXT]
     await page.run()
@@ -84,37 +84,67 @@ describe("verifiedFill", () => {
   it.each<[string, Parameters<SipaDeposits["apply"]>[1]]>([
     ["the scan sees funds at", { type: "observed", fields: { amountAtomic: "1" } }],
     ["this device's send confirms to", { type: "fundingSent", fields: { fundingTxHash: "0x01" } }],
-  ])("fills again once %s the address handed out", async (_, funding) => {
-    const world = chain()
-    world.state.held = LOG
-    world.state.fills = [SIPA]
-    const page = openPage(memoryBackend(), world)
-    await page.opened()
-    await page.run()
-    expect(await page.store.handOut([SIPA], NOW)).toMatchObject({ sipaAddress: SIPA })
-    world.state.fills = [NEXT]
-    world.state.now += 120_000
-
-    // A send this device only began proves nothing: the user may still turn it down.
-    page.hold(SIPA)
-    await page.run()
-    expect(world.to).toEqual([SIPA, SIPA])
-
-    await page.store.apply(SIPA, funding)
-    // The deposit screen waits for the next verified address instead of handing out a plain one.
-    expect((await page.ready()).kind).not.toBe("none")
-    await vi.waitFor(async () => {
+  ])(
+    "authorizes the next address only once the user asks, after %s the last",
+    async (_, funding) => {
+      const world = chain()
+      world.state.held = LOG
+      world.state.fills = [SIPA]
+      const page = openPage(memoryBackend(), world)
+      await page.opened()
       await page.run()
-      expect(await page.ready()).toMatchObject({ kind: "ready", address: NEXT })
-    })
-    expect(world.to.slice(2)).toEqual([NEXT, NEXT])
+      // Handed out, paid and asked past in one ms: the request still counts from after the hand-out.
+      expect(await page.store.handOut([SIPA], NOW)).toMatchObject({ sipaAddress: SIPA })
+      world.state.fills = [NEXT, LAST]
 
-    // Handing the new address out runs nothing.
-    world.state.fills = [LAST]
-    expect(await page.store.handOut([NEXT], world.state.now)).toMatchObject({ sipaAddress: NEXT })
-    await page.run()
-    expect(world.to.slice(2)).toEqual([NEXT, NEXT])
-  })
+      await page.store.apply(SIPA, funding)
+      await page.run()
+      expect(world.to).toEqual([SIPA, SIPA])
+      expect(await page.ready()).toEqual({ kind: "unrequested" })
+
+      page.request()
+      expect(await page.ready()).toEqual({ kind: "authorizing" })
+      await vi.waitFor(async () => {
+        await page.run()
+        expect(await page.ready()).toMatchObject({ kind: "ready", address: NEXT })
+      })
+      expect(world.to.slice(2)).toEqual([NEXT, NEXT])
+
+      // Handing the new address out runs nothing.
+      expect(await page.store.handOut([NEXT], world.state.now + 1)).toMatchObject({
+        sipaAddress: NEXT,
+      })
+      await page.run()
+      expect(world.to.slice(2)).toEqual([NEXT, NEXT])
+    },
+  )
+
+  it.each(["derivation", "authorization"] as const)(
+    "reads failed once a requested address's %s fails, and prepares it when the user asks again",
+    async (step) => {
+      const world = chain()
+      world.state.held = LOG
+      world.state.fills = [SIPA]
+      const page = openPage(memoryBackend(), world)
+      await page.opened()
+      await page.run()
+      await page.store.handOut([SIPA], NOW)
+      page.hold(SIPA)
+      world.state.fills = [NEXT]
+      if (step === "derivation") world.state.down = "fill"
+      else world.state.failOn = "authorize"
+
+      page.request()
+      await vi.waitFor(async () => expect(await page.ready()).toEqual({ kind: "failed" }))
+
+      world.state.down = undefined
+      page.request()
+      await vi.waitFor(async () => {
+        await page.run()
+        expect(await page.ready()).toMatchObject({ kind: "ready", address: NEXT })
+      })
+    },
+  )
 
   it.each(["credential", "fill"] as const)(
     "fills and authorizes on the retry of an open whose %s read failed",

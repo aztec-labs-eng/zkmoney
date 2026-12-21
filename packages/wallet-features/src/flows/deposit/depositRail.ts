@@ -19,7 +19,7 @@ export type DepositRail =
   /** A read the choice needs is pending: the hand-out waits for it. */
   | { kind: "unknown" }
   | { kind: "plain" }
-  /** A verified address is ready, or being prepared: the hand-out waits until it is ready. */
+  /** A verified address is ready, or one is prepared or may be: the hand-out waits for it. */
   | { kind: "verified"; ready: Exclude<VerifiedReady, { kind: "none" }> }
 
 /** What the verified rail's choice reads, for an account the screen may offer it to. */
@@ -30,8 +30,9 @@ export interface DepositRailReads {
   credential: QueryState<HeldCredential | null>
   /** Where `credential` stands at `now`, Unix seconds: the verified feature's `selectCredential`. */
   standing(credential: HeldCredential | null, now: number): VerifiedStanding
-  /** When the verified pool's fill counts from, ms, and its newest run. */
+  /** When the verified pool's fill counts from, ms, the newest request, and its newest run. */
   since: number
+  requested: number | undefined
   run: VerifiedFillRun | undefined
   operations: Pick<RecordSet<OperationRecord>, "records">
   /** The addresses this device sent funds to (`selectPaidAddresses`). */
@@ -52,9 +53,10 @@ export function verifiedCoin(
 /**
  * The rail `account`'s deposit screen hands out on for `token`, the coin sent, at `now`, ms.
  * Verified while `token` is the verified route's own, the credential is valid or up for renewal,
- * and a verified address is ready or being prepared. Unknown while the deployment or the credential
- * is unread, or while an `issue`'s refresh may replace a credential that stands at none. Plain
- * otherwise: without `reads`, and on a failed read, so no read blocks a deposit.
+ * and a verified address is ready, being prepared, or prepared once the user asks. Unknown while
+ * the deployment or the credential is unread, or while an `issue`'s refresh may replace a credential
+ * that stands at none. Plain otherwise: without `reads`, and on a failed read, so no read blocks a
+ * deposit.
  */
 export function selectDepositRail(
   records: Pick<RecordSet<SipaDeposit>, "records">,
@@ -76,9 +78,10 @@ export function selectDepositRail(
   if (standing.kind === "none")
     return credential.refreshing ? { kind: "unknown" } : { kind: "plain" }
   const set = verifiedSipaSet(routes.bridge.tuple, routes)
-  const { since, run, operations, paid } = reads
+  const { since, requested, run, operations, paid } = reads
   const ready = selectVerifiedReady(records, account, set, now, {
     since,
+    requested,
     run,
     standing,
     operations,

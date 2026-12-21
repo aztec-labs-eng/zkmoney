@@ -11,6 +11,7 @@ import { pinnedOxideDeployment, type SipaIntentName } from "@obsidion/core/oxide
 import type { HeldCredential } from "@obsidion/sdk"
 import {
   createProver,
+  derived,
   memoryStore,
   selectVerifiedRoutes,
   VERIFIED_DEPOSIT_MARGIN_SECONDS,
@@ -144,6 +145,8 @@ const settled = () => new Promise((resolve) => setTimeout(resolve, 0))
 function verifiedRail() {
   const credential = memoryStore<QueryState<HeldCredential | null>>(ready(VALID))
   const run = memoryStore<VerifiedFillRun | undefined>({ since: 0, state: "done" })
+  const requested = memoryStore<number | undefined>(undefined)
+  const request = vi.fn(() => requested.set((requested.get() ?? 0) + 1))
   const wallClock = memoryStore(Date.now())
   const depositAddress = vi.fn(
     async (): Promise<DepositAddress | null> => ({
@@ -158,8 +161,12 @@ function verifiedRail() {
     profile: PROFILE,
     credential: credential.readonly,
     standing: selectCredential,
-    since: memoryStore(0).readonly,
-    run: run.readonly,
+    fill: {
+      since: derived([requested], (at) => at ?? 0),
+      requested: requested.readonly,
+      request,
+      run: run.readonly,
+    },
     operations: memoryStore<RecordSet<OperationRecord>>({
       records: [],
       loaded: true,
@@ -168,7 +175,7 @@ function verifiedRail() {
     paid: memoryStore<ReadonlySet<string>>(new Set()).readonly,
     wallClock: wallClock.readonly,
   }
-  return { verified, credential, run, wallClock, depositAddress }
+  return { verified, credential, run, request, wallClock, depositAddress }
 }
 
 /** A main rail whose pool holds PLAIN. */
@@ -301,6 +308,56 @@ describe("the deposit screen's rail", () => {
     rail.run.set({ since: 0, state: "done" })
 
     await vi.waitFor(() => expect(shownAddress(flow)).toBe(PLAIN))
+  })
+
+  /** The verified address handed out this session, then paid. */
+  const spent = { ...pooled("ready", true), sipaAddress: PLAIN, amountAtomic: "1" } as SipaDeposit
+
+  it("requests another verified address once the user asks, not on the open's pool read, and hands it out", async () => {
+    const rail = verifiedRail()
+    const addresses = plainPool()
+    const { flow, records } = screen(rail, { addresses, records: [spent] })
+    await settled()
+    expect(rail.request).not.toHaveBeenCalled()
+
+    const taps = [flow.handOut.handOut(), flow.handOut.handOut()]
+    expect(rail.request).toHaveBeenCalledOnce()
+    expect(flow.rail.get()).toEqual({ kind: "verified", ready: { kind: "authorizing" } })
+
+    records.set({ records: [spent, pooled("ready")] })
+    await expect(Promise.all(taps)).resolves.toEqual([true, true])
+    expect(shownAddress(flow)).toBe(VERIFIED)
+    expect(addresses.depositAddress).not.toHaveBeenCalled()
+  })
+
+  it("requests an address for a tap made while the credential was unread", async () => {
+    const rail = verifiedRail()
+    rail.credential.set({ status: "pending", refreshing: false })
+    const { flow } = screen(rail, { records: [spent] })
+    void flow.handOut.handOut()
+    expect(rail.request).not.toHaveBeenCalled()
+
+    rail.credential.set(ready(VALID))
+
+    expect(rail.request).toHaveBeenCalledOnce()
+  })
+
+  it("fails a tap whose verified address cannot be prepared, with no plain one, and requests again on the next", async () => {
+    const rail = verifiedRail()
+    const addresses = plainPool()
+    const { flow, records } = screen(rail, { addresses, records: [spent] })
+    const tapped = flow.handOut.handOut()
+    rail.run.set({ since: 1, state: "failed" })
+    await expect(tapped).resolves.toBe(false)
+    expect(flow.handOut.state.get().failed).toBe(true)
+    expect(rail.request).toHaveBeenCalledOnce()
+
+    const again = flow.handOut.handOut()
+    expect(rail.request).toHaveBeenCalledTimes(2)
+    records.set({ records: [spent, pooled("ready")] })
+    await expect(again).resolves.toBe(true)
+    expect(shownAddress(flow)).toBe(VERIFIED)
+    expect(addresses.depositAddress).not.toHaveBeenCalled()
   })
 
   it("hands out nothing while the credential is unread, then the verified address over the plain pool's", async () => {

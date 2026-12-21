@@ -23,7 +23,6 @@ import {
   createSipaAddresses,
   selectPaidAddresses,
   sipaPoolDeployment,
-  verifiedFundedSince,
 } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { selectVerifiedReady } from "@obsidion/wallet-features/flows/deposit/verifiedReady"
 import { defaultConfig, testPage } from "../../support/page"
@@ -206,6 +205,7 @@ describe("depositAddress", () => {
     const screen = ({ store }: Over) =>
       selectVerifiedReady(store.view.get(), ACCOUNT, VERIFIED_SET, Date.now(), {
         since: 0,
+        requested: undefined,
         run: { since: 0, state: "done" },
         standing: { kind: "valid" },
         operations: { records: [] },
@@ -246,7 +246,7 @@ describe("depositAddress", () => {
       expect(await view(over)).toBe(next)
     })
 
-    it("offers a handed-out address no more once its authorization ends, then none", async () => {
+    it("offers a handed-out address no more once its authorization ends, then waits for a request", async () => {
       vi.useFakeTimers({ toFake: ["Date"] })
       const over = await addressesOver([
         verified(first, "ready", 1),
@@ -259,7 +259,7 @@ describe("depositAddress", () => {
       expect(await view(over)).toBe(next)
 
       vi.setSystemTime(Date.now() + 2 * DAY_MS)
-      expect(screen(over)).toEqual({ kind: "none" })
+      expect(screen(over)).toEqual({ kind: "unrequested" })
       expect(await view(over)).toBeUndefined()
     })
 
@@ -351,18 +351,15 @@ describe("depositAddress", () => {
 })
 
 describe("fillVerified", () => {
-  it("fills the verified pool as it stood at `since`: an address handed out after it holds its place until funded", async () => {
-    const address = "0x00000000000000000000000000000000000000e4"
-    const { addresses, wallet, keys, store } = await addressesOver([verified(address, "ready")])
+  it("fills the verified pool as it stood at `since`: an address handed out after it holds its place", async () => {
+    const { addresses, wallet, keys } = await addressesOver([
+      verified("0x00000000000000000000000000000000000000e4", "ready"),
+    ])
     const since = Date.now()
     expect(await addresses.depositAddress("alice", { rail: "verified" })).not.toBeNull()
 
     await expect(addresses.fillVerified(wallet, keys, since)).resolves.toBeUndefined()
-    expect(verifiedFundedSince(store.view.get().records)).toBeUndefined()
-    // Funded, it gives up its place: the pool is empty, so a fill derives, and the node is down.
-    await store.apply(address, { type: "observed", fields: { amountAtomic: "1" } })
-    const funded = verifiedFundedSince(store.view.get().records)
-    expect(funded).toBeDefined()
-    await expect(addresses.fillVerified(wallet, keys, funded ?? since)).rejects.toBe(NODE_DOWN)
+    // From a later `since` the pool is empty, so a fill derives, and the node is down.
+    await expect(addresses.fillVerified(wallet, keys, Date.now() + 1)).rejects.toBe(NODE_DOWN)
   })
 })

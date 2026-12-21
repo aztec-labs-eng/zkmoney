@@ -154,7 +154,7 @@ import {
   findSentAuthorization,
   verifiedAddresses,
   verifiedFill,
-  verifiedFillSince,
+  verifiedFillRequests,
   type VerifiedAddressesDeps,
 } from "./deposit/verifiedAddresses"
 import { verifiedSends } from "./deposit/verifiedSends"
@@ -988,12 +988,16 @@ export function sessionFront(
           findSentAuthorization(verifiedDeps, authorization, signal),
       }),
     })
-  const verifiedSince = verifiedFillSince(
-    issuedSince(session.operations.view, page.now()),
-    sipaDeposits.view,
-  )
   /** The verified fill's newest run, which lives as long as the Session. */
   const verifiedRun = verifiedFillRunStore()
+  const verifiedRequests = verifiedFillRequests({
+    issued: issuedSince(session.operations.view, page.now()),
+    run: verifiedRun.readonly,
+    now: page.now,
+    retry() {
+      for (const work of [verifiedPoolFill, verifiedTask]) if (work) void wake(work)
+    },
+  })
   /** Fills the verified pool and first authorizes what it derives. */
   const verifiedPoolFill =
     verifiedDeps &&
@@ -1001,7 +1005,7 @@ export function sessionFront(
     verifiedFill({
       ...verifiedDeps,
       fill: sipaAddresses.fillVerified,
-      since: verifiedSince,
+      since: verifiedRequests.since,
       run: verifiedRun,
     })
   const { receiveVisits, receiveCodes } = core
@@ -1329,8 +1333,8 @@ export function sessionFront(
       savingsLine: work?.holding ?? NO_SAVINGS,
       /** The account's zkPassport credential; null for a visitor. */
       credential: work?.credential ?? null,
-      /** When the verified pool's fill counts from, and its newest run. */
-      verifiedFill: verifiedPoolFill && { since: verifiedSince, run: verifiedRun.readonly },
+      /** The verified pool's fill: its requests and its newest run. */
+      verifiedFill: verifiedPoolFill && { ...verifiedRequests, run: verifiedRun.readonly },
       /** What values an upgrade run: the tokens it credits and the Savings share price. */
       upgradePricing: runPricing,
       /** The account's sponsored-transaction allowance; null for a visitor. */

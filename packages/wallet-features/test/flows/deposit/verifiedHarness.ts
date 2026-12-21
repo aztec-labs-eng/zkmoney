@@ -33,7 +33,7 @@ import { sipaPoolDeployment } from "../../../src/flows/deposit/sipaAddresses"
 import {
   verifiedAddresses,
   verifiedFill,
-  verifiedFillSince,
+  verifiedFillRequests,
   type VerifiedSends,
 } from "../../../src/flows/deposit/verifiedAddresses"
 import { selectVerifiedReady } from "../../../src/flows/deposit/verifiedReady"
@@ -220,8 +220,15 @@ export function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>
   })
   /** The addresses this device sent funds to. */
   const paid = memoryStore<ReadonlySet<string>>(new Set())
-  const since = verifiedFillSince(issuedSince(operations.view, now()), store.view)
   const fillRun = verifiedFillRunStore()
+  const { since, requested, request } = verifiedFillRequests({
+    issued: issuedSince(operations.view, now()),
+    run: fillRun.readonly,
+    now,
+    retry() {
+      for (const work of [fill, task]) void runtime.wake(work)
+    },
+  })
   const fill = verifiedFill({
     ...deps,
     fill: async () => {
@@ -251,6 +258,7 @@ export function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>
       now(),
       {
         since: since.get(),
+        requested: requested.get(),
         run: fillRun.get(),
         standing: selectCredential(await credential.read(), Math.floor(now() / 1000)),
         operations: operations.view.get(),
@@ -265,6 +273,8 @@ export function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>
     opened: () => runtime.wake(fill),
     runtime,
     ready,
+    /** The user asks the deposit screen for an address while none is left. */
+    request,
     /** This device begins a send to `address`: the deposit screen holds it before the approval. */
     hold: (address: string) => paid.set(new Set([...paid.get(), address.toLowerCase()])),
   }

@@ -6,19 +6,28 @@ import {
   type SipaDeposit,
   type VerifiedFillRun,
 } from "@obsidion/front-core/headless"
-import { inSipaPool, SIPA_POOL_MAX_AGE_MS, verifiedOffer } from "./sipaAddresses"
+import {
+  holdsVerifiedPlace,
+  inSipaPool,
+  SIPA_POOL_MAX_AGE_MS,
+  verifiedOffer,
+} from "./sipaAddresses"
 
 const DAY_MS = 24 * 60 * 60_000
 
 /** What the deposit screen shows for the verified rail. */
 export type VerifiedReady =
   | { kind: "none" }
+  /** The address handed out is spent, and another is prepared once the user asks for one. */
+  | { kind: "unrequested" }
+  /** Preparing the address the user asked for failed: another ask tries again. */
+  | { kind: "failed" }
   | { kind: "authorizing" }
   | { kind: "publishing" }
   /** An address to show: `deadline` is when its authorization ends, in unix seconds. */
   | { kind: "ready"; address: string; deadline: number }
 
-type Waiting = Exclude<VerifiedReady["kind"], "ready">
+type Waiting = "none" | "authorizing" | "publishing"
 
 const RANK: Record<Waiting, number> = { none: 0, authorizing: 1, publishing: 2 }
 
@@ -32,8 +41,9 @@ export interface VerifiedStanding {
 
 /** What tells whether a verified address is still being prepared. */
 export interface VerifiedPreparing {
-  /** When the pool's fill counts from, ms: `verifiedFillSince`. */
+  /** When the pool's fill counts from, ms, and the user's newest request: `VerifiedFillRequests`. */
   since: number
+  requested: number | undefined
   /** `verifiedFill`'s newest run. */
   run: VerifiedFillRun | undefined
   standing: VerifiedStanding
@@ -49,14 +59,15 @@ export interface VerifiedPreparing {
  *
  * An unauthorized step counts while its Operation may still authorize the address: in every state
  * but `failed`, so a failed preparation falls back to a plain address until its retry. A settled
- * one counts until `verifiedAddresses` writes it authorized. A fill that threw prepares nothing.
+ * one counts until `verifiedAddresses` writes it authorized. A fill that threw prepares nothing:
+ * `failed` when the user asked for it, else `none`, so a plain address takes its place.
  */
 export function selectVerifiedReady(
   { records }: Pick<RecordSet<SipaDeposit>, "records">,
   account: string,
   set: OxideEnvTuple,
   now: number,
-  { since, run, standing, operations, paid }: VerifiedPreparing,
+  { since, requested, run, standing, operations, paid }: VerifiedPreparing,
 ): VerifiedReady {
   const offer = verifiedOffer(records, account, set, now, paid)
   const offered = offer && verifiedReadiness(offer, now)
@@ -76,13 +87,21 @@ export function selectVerifiedReady(
   })
   let best: Waiting = "none"
   const oldestDay = (now - SIPA_POOL_MAX_AGE_MS) / DAY_MS
-  for (const record of records) {
-    if (!inSipaPool(record, account, set, oldestDay, "verified")) continue
+  const pool = records.filter((r) => inSipaPool(r, account, set, oldestDay, "verified"))
+  for (const record of pool) {
     const { status } = verifiedReadiness(live(record), now)
     if (status !== "ready" && RANK[status] > RANK[best]) best = status
   }
   if (best !== "none") return { kind: best }
   // A record with no authorization counts only through the fill that derives it.
-  const filling = run?.since === since ? run.state === "running" : standing.kind === "valid"
-  return filling ? { kind: "authorizing" } : { kind: "none" }
+  const valid = standing.kind === "valid"
+  const state = run?.since === since ? run.state : valid ? "running" : "done"
+  if (state === "running") return { kind: "authorizing" }
+  if (!valid) return { kind: "none" }
+  if (since === requested && (state === "failed" || pool.length > 0)) return { kind: "failed" }
+  const spent =
+    state === "done" &&
+    pool.length === 0 &&
+    records.some((r) => holdsVerifiedPlace(r, account, set, since))
+  return { kind: spent ? "unrequested" : "none" }
 }

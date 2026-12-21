@@ -172,16 +172,13 @@ export function selectPaidAddresses(
   return paid
 }
 
-/** Whether funds reached `record`'s address: a scan saw them, or this device's send confirmed. */
-const funded = (record: SipaDeposit) =>
+/** Whether funds reached `record`'s address, or this device sent some (`paid`). */
+const paidTo = (record: SipaDeposit, paid: ReadonlySet<string>) =>
   !isUnfundedSipaDeposit(record) ||
   newestSweep(record) !== undefined ||
   !!record.fundingTxHash ||
-  !!record.funding
-
-/** Whether `record` is funded, or this device sent some to it (`paid`). */
-const paidTo = (record: SipaDeposit, paid: ReadonlySet<string>) =>
-  funded(record) || paid.has(record.sipaAddress.toLowerCase())
+  !!record.funding ||
+  paid.has(record.sipaAddress.toLowerCase())
 
 /**
  * The verified address the rail offers `account` under `set` at `now`, ms: the last one handed out
@@ -206,17 +203,20 @@ export function verifiedOffer(
 }
 
 /**
- * Just after the newest verified hand-out that is `funded`, ms; undefined while none is.
- * `fillVerified` counts the pool from here on, so a funded address gives up its place and one
- * handed out later keeps it. A send this device only began is not funding: one the user then
- * turns down must start no authorization.
+ * Whether `record` was handed out to `account` at `since`, ms, or later: it then still holds the
+ * verified pool's place on `set`'s deployment, so no derivation follows a hand-out.
  */
-export function verifiedFundedSince(records: readonly SipaDeposit[]): number | undefined {
-  const at = records.reduce<number | undefined>((newest, r) => {
-    const shownAt = r.verified?.shownAt
-    return shownAt !== undefined && shownAt > (newest ?? -1) && funded(r) ? shownAt : newest
-  }, undefined)
-  return at === undefined ? undefined : at + 1
+export function holdsVerifiedPlace(
+  record: SipaDeposit,
+  account: string,
+  set: OxideEnvTuple,
+  since: number,
+): boolean {
+  return (
+    record.slot?.deployment === sipaPoolDeployment(set) &&
+    record.recipientL2Address.toLowerCase() === account.toLowerCase() &&
+    (record.verified?.shownAt ?? -Infinity) >= since
+  )
 }
 
 /**
@@ -586,8 +586,8 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     depositAddress,
     /**
      * Derives a verified address while the verified pool, as it stood at `since`, ms, holds fewer
-     * than SIPA_POOL_TARGET: one handed out after `since` still holds its place, so no derivation
-     * follows a hand-out. `verifiedFill` fills, and authorizes what it derives, in one run.
+     * than SIPA_POOL_TARGET, counting those that hold their place (`holdsVerifiedPlace`).
+     * `verifiedFill` fills, and authorizes what it derives, in one run.
      */
     async fillVerified(wallet: ObsidionWallet, keys: SipaKeys, since: number): Promise<void> {
       const set = await deps.verified?.set()
@@ -598,9 +598,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
       const held = (await loadRecords(store.view)).filter(
         (r) =>
           inSipaPool(r, account, set, oldestDay, "verified") ||
-          (r.slot?.deployment === deployment &&
-            r.recipientL2Address.toLowerCase() === account.toLowerCase() &&
-            (r.verified?.shownAt ?? -Infinity) >= since),
+          holdsVerifiedPlace(r, account, set, since),
       ).length
       if (held >= SIPA_POOL_TARGET) return
       await deriveSlot(wallet, set, keys, { kind: "verified", deployment })
