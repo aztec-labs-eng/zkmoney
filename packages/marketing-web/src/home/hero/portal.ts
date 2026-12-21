@@ -8,10 +8,12 @@ import { TextGeometry } from "three/addons/geometries/TextGeometry.js"
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js"
 
 // The hero's portal: extruded Sen dollar signs drift toward a quiet seam of light, a steel box with a
-// smoked glass front closes around each one, and the seam seals it. The dollars leave whole, held
-// in their boxes. Loaded on demand by hero.ts, so the page never waits on three.js. The hero's still
-// is a capture of the first frame (public/home/portal-start*.webp). Recapture it when the look or
-// framing changes.
+// smoked glass door closes around each one, and its corners and dial lock on at the seam. The
+// dollars leave whole, held in their boxes. Loaded on demand by hero.ts, so the page never waits on
+// three.js. The hero's still is a capture of the first frame (public/home/portal-start*.webp).
+// Recapture it when the look or framing changes.
+
+const { clamp, euclideanModulo, smoothstep } = THREE.MathUtils
 
 const LINE_X = 0
 const LINE_H = 2.7
@@ -19,10 +21,12 @@ const LINE_W = 5
 const LINE_PH = 4.2
 const SPEED = 1.55
 const SPACING = 4.4
-// Enough dollars to fill a stage about 2700px wide, so none appears or leaves in view.
-const COUNT = 10
+// Enough dollars to fill a stage about 2600px wide, so none appears or leaves in view.
+const COUNT = 11
 const LOOP = SPACING * COUNT
 const SPIN = 0.85
+// The dollar's spin per unit of travel.
+const SPIN_RATE = SPIN / SPEED
 // The box's outer side, and the width and depth of the steel rim around each pane.
 const BOX = 1.95
 const RIM = 0.12
@@ -32,6 +36,8 @@ const BOX_YAW = 0.36
 // How far left of the seam the box starts to close, and where it is shut.
 const CLOSE_FROM = 2.9
 const SHUT_AT = 0.3
+// The distance over which the dollar's spin slows to a stop.
+const SETTLE = CLOSE_FROM - SHUT_AT
 // The sides close back first and front last, each from this far out.
 const SIDES: [number, number, number][] = [
   [0, 0, -1],
@@ -42,9 +48,12 @@ const SIDES: [number, number, number][] = [
   [0, 0, 1],
 ]
 const STAGGER = 0.1
+// The share of the close each side takes.
+const SIDE_SPAN = 1 - (SIDES.length - 1) * STAGGER
 const SIDE_OUT = 0.9
 const SIDE_TILT = 0.45
-// Steel corners lock onto the box as it crosses the seam, overshooting a little like a click.
+// Steel corners and a dial on the door lock onto the box as it crosses the seam, overshooting a
+// little like a click.
 const CORNER = 0.3
 const LOCK_LENGTH = 0.7
 const OVERSHOOT = 1.7
@@ -64,8 +73,8 @@ export async function startPortal(
   // only cost memory. The default power preference keeps dual-GPU laptops on the integrated GPU.
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false })
   const small = stage.clientWidth < 900
-  // The stage shows up to seven dollars at once, so they are built from coarse curves, and coarser
-  // on phones. At the hero's size the facets don't show.
+  // The stage shows many dollars at once, so they are built from coarse curves, and coarser on
+  // phones. At the hero's size the facets don't show.
   const CURVE = small ? 12 : 16
   const BEVEL = small ? 4 : 5
 
@@ -105,53 +114,81 @@ export async function startPortal(
     clearcoatRoughness: 0.3,
   })
 
-  // One side of the box: a bevelled steel rim around a steel plate, or around smoked glass on the
-  // front.
+  // One side of the box: a beveled steel rim around a steel plate, or around smoked glass on the
+  // front. The rims meet without overlapping, so their faces never fight: the front and back rims
+  // reach the box's edges, the left and right ones stop at them, and the top and bottom ones stop
+  // at all four. Turned into place, a left or right rim's x and a top or bottom rim's y run front
+  // to back.
   const outer = BOX / 2 - 0.02
   const inner = outer - RIM
-  const rimShape = new THREE.Shape()
-    .moveTo(-outer, -outer)
-    .lineTo(outer, -outer)
-    .lineTo(outer, outer)
-    .lineTo(-outer, outer)
-    .closePath()
-  rimShape.holes.push(
-    new THREE.Path()
-      .moveTo(-inner, -inner)
-      .lineTo(-inner, inner)
-      .lineTo(inner, inner)
-      .lineTo(inner, -inner)
-      .closePath(),
-  )
-  const rimGeo = new THREE.ExtrudeGeometry(rimShape, {
-    depth: RIM_DEPTH - 0.04,
-    bevelEnabled: true,
-    bevelThickness: 0.02,
-    bevelSize: 0.02,
-    bevelSegments: 3,
-  })
-  rimGeo.center()
+  const short = outer - RIM_DEPTH
+  const rim = (x: number, y: number) => {
+    const shape = new THREE.Shape()
+      .moveTo(-x, -y)
+      .lineTo(x, -y)
+      .lineTo(x, y)
+      .lineTo(-x, y)
+      .closePath()
+    shape.holes.push(
+      new THREE.Path()
+        .moveTo(-inner, -inner)
+        .lineTo(-inner, inner)
+        .lineTo(inner, inner)
+        .lineTo(inner, -inner)
+        .closePath(),
+    )
+    return new THREE.ExtrudeGeometry(shape, {
+      depth: RIM_DEPTH - 0.04,
+      bevelEnabled: true,
+      bevelThickness: 0.02,
+      bevelSize: 0.02,
+      bevelSegments: 3,
+    }).center()
+  }
+  const frontRim = rim(outer, outer)
+  const sideRim = rim(short, outer)
+  const capRim = rim(short, short)
   const paneGeo = new THREE.PlaneGeometry(inner * 2 + 0.02, inner * 2 + 0.02)
   const plateMat = new THREE.MeshPhysicalMaterial({
-    color: 0x5a5e68,
+    color: 0x3c3f46,
     metalness: 1,
     roughness: 0.46,
     side: THREE.DoubleSide,
   })
-  const up = new THREE.Vector3(0, 0, 1)
+  // The way a side's rim and pane face before the side turns into place.
+  const facing = new THREE.Vector3(0, 0, 1)
+  const lockMat = new THREE.MeshPhysicalMaterial({
+    color: 0xc2c5ce,
+    metalness: 1,
+    roughness: 0.28,
+    clearcoat: 0.35,
+    clearcoatRoughness: 0.3,
+  })
   const corners = new THREE.InstancedMesh(
     new RoundedBoxGeometry(CORNER, CORNER, CORNER, 2, 0.07),
-    new THREE.MeshPhysicalMaterial({
-      color: 0xc2c5ce,
-      metalness: 1,
-      roughness: 0.28,
-      clearcoat: 0.35,
-      clearcoatRoughness: 0.3,
-    }),
+    lockMat,
     COUNT * 8,
   )
+  // A two-step combination dial, turned to face out of the door.
+  const dials = new THREE.InstancedMesh(
+    new THREE.LatheGeometry(
+      [
+        [0.17, 0],
+        [0.165, 0.04],
+        [0.15, 0.055],
+        [0.085, 0.06],
+        [0.08, 0.1],
+        [0.065, 0.115],
+        [0, 0.115],
+      ].map(([r, h]) => new THREE.Vector2(r, h)),
+      24,
+    ).rotateX(Math.PI / 2),
+    lockMat,
+    COUNT,
+  )
   corners.frustumCulled = false
-  scene.add(corners)
+  dials.frustumCulled = false
+  scene.add(corners, dials)
   const cornerAt = BOX / 2 - CORNER / 2 + 0.03
   const cornerSpots = Array.from(
     { length: 8 },
@@ -162,8 +199,12 @@ export async function startPortal(
         c & 4 ? cornerAt : -cornerAt,
       ),
   )
-  const cornerMatrix = new THREE.Matrix4()
-  const cornerScale = new THREE.Matrix4()
+  const dialSpot = new THREE.Vector3(0.62, 0, BOX / 2)
+  const partLocal = new THREE.Matrix4()
+  const partWorld = new THREE.Matrix4()
+  // A lock part's world matrix: at `spot` on box `g`, at scale `s`.
+  const placed = (g: THREE.Object3D, spot: THREE.Vector3, s: number) =>
+    partWorld.multiplyMatrices(g.matrixWorld, partLocal.makeScale(s, s, s).setPosition(spot))
 
   const items = Array.from({ length: COUNT }, (_, i) => {
     const group = new THREE.Group()
@@ -172,7 +213,7 @@ export async function startPortal(
     // Each box gets its own rim and glass materials, so its rims can catch the seam and its glass
     // can darken on its own schedule.
     const rimMat = new THREE.MeshPhysicalMaterial({
-      color: 0xa4a8b2,
+      color: 0x666a74,
       metalness: 1,
       roughness: 0.34,
       clearcoat: 0.3,
@@ -199,9 +240,12 @@ export async function startPortal(
     })
     const sides = SIDES.map(([nx, ny, nz]) => {
       const pivot = new THREE.Group()
-      pivot.quaternion.setFromUnitVectors(up, new THREE.Vector3(nx, ny, nz))
+      pivot.quaternion.setFromUnitVectors(facing, new THREE.Vector3(nx, ny, nz))
       const side = new THREE.Group()
-      side.add(new THREE.Mesh(rimGeo, rimMat), new THREE.Mesh(paneGeo, nz > 0 ? paneMat : plateMat))
+      side.add(
+        new THREE.Mesh(nz ? frontRim : nx ? sideRim : capRim, rimMat),
+        new THREE.Mesh(paneGeo, nz > 0 ? paneMat : plateMat),
+      )
       pivot.add(side)
       group.add(pivot)
       return side
@@ -285,20 +329,19 @@ export async function startPortal(
   const resizer = new ResizeObserver(resize)
   resizer.observe(stage)
 
-  // Starts mid-flight, so the first frame already shows a box shut at the seam.
-  let time = (LOOP / 2 + 0.1) / SPEED
+  // Starts mid-flight, so the first frame already shows a box closing left of the seam and a
+  // sealed one right of it, with the seam in the gap between them.
+  let time = (LOOP / 2 + 2.8) / SPEED
 
   function step(dt: number) {
     time += dt
     // Each dollar's state follows from how far it is left of the seam, so every dollar takes the
     // same path.
-    const spinRate = SPIN / SPEED
-    const settle = CLOSE_FROM - SHUT_AT
     for (const it of items) {
-      const x = ((((it.offset + SPEED * time) % LOOP) + LOOP) % LOOP) - LOOP / 2
+      const x = euclideanModulo(it.offset + SPEED * time, LOOP) - LOOP / 2
       const d = LINE_X - x
-      const closing = clamp01((CLOSE_FROM - d) / settle)
-      const sealed = clamp01((SHUT_AT - d) / 1.6)
+      const closing = clamp((CLOSE_FROM - d) / SETTLE, 0, 1)
+      const sealed = clamp((SHUT_AT - d) / 1.6, 0, 1)
 
       const g = it.group
       g.position.set(x, 0.12 * (1 - 0.5 * closing) * Math.sin(time * 1.1 + it.phase), 0)
@@ -307,9 +350,10 @@ export async function startPortal(
 
       // The spin slows to a stop as the box shuts, with the dollar facing the box's front.
       const r = d - SHUT_AT
-      const yaw =
-        r >= settle ? spinRate * (r - settle / 2) : r > 0 ? (spinRate * r * r) / (2 * settle) : 0
-      const sway = 1 - smooth(closing)
+      let yaw = 0
+      if (r >= SETTLE) yaw = SPIN_RATE * (r - SETTLE / 2)
+      else if (r > 0) yaw = (SPIN_RATE * r * r) / (2 * SETTLE)
+      const sway = 1 - smoothstep(closing, 0, 1)
       it.dollar.rotation.set(
         0.18 * sway * Math.sin(time * 0.7 + it.phase),
         yaw,
@@ -318,7 +362,7 @@ export async function startPortal(
 
       // Each side flies in from outside, turns flat and closes, back first and front last.
       it.sides.forEach((side, k) => {
-        const q = clamp01((closing - k * STAGGER) / (1 - (SIDES.length - 1) * STAGGER))
+        const q = clamp((closing - k * STAGGER) / SIDE_SPAN, 0, 1)
         const e = 1 - (1 - q) ** 3
         side.visible = q > 0
         side.scale.setScalar(Math.max(e, 0.001))
@@ -326,22 +370,20 @@ export async function startPortal(
         side.rotation.x = SIDE_TILT * (1 - e)
       })
 
-      const lock = clamp01((SHUT_AT - d) / LOCK_LENGTH) - 1
+      const lock = clamp((SHUT_AT - d) / LOCK_LENGTH, 0, 1) - 1
       const snap = 1 + (OVERSHOOT + 1) * lock ** 3 + OVERSHOOT * lock ** 2
-      g.updateMatrixWorld()
-      cornerSpots.forEach((spot, c) => {
-        cornerScale.makeScale(snap, snap, snap).setPosition(spot)
-        cornerMatrix.multiplyMatrices(g.matrixWorld, cornerScale)
-        corners.setMatrixAt(it.index * 8 + c, cornerMatrix)
-      })
+      g.updateWorldMatrix(false, false)
+      cornerSpots.forEach((spot, c) => corners.setMatrixAt(it.index * 8 + c, placed(g, spot, snap)))
+      dials.setMatrixAt(it.index, placed(g, dialSpot, snap))
 
       // The seam catches on the rims as the box passes through it, and the glass darkens.
       const glint = Math.exp(-(d * d) / 0.25)
-      it.rimMat.emissiveIntensity = 0.12 * glint
-      it.paneMat.uniforms.uTint.value = 0.2 + 0.25 * smooth(sealed)
+      it.rimMat.emissiveIntensity = 0.06 * glint
+      it.paneMat.uniforms.uTint.value = 0.2 + 0.25 * smoothstep(sealed, 0, 1)
       it.paneMat.uniforms.uShift.value = 0.12 * (g.rotation.y - BOX_YAW)
     }
     corners.instanceMatrix.needsUpdate = true
+    dials.instanceMatrix.needsUpdate = true
     lineMat.uniforms.uTime.value = time
   }
   step(0)
@@ -367,14 +409,6 @@ export async function startPortal(
     resizer.disconnect()
     renderer.dispose()
   }
-}
-
-function clamp01(v: number) {
-  return Math.min(1, Math.max(0, v))
-}
-
-function smooth(v: number) {
-  return v * v * (3 - 2 * v)
 }
 
 /** A soft studio, baked into an environment map, that the metal dollars reflect. */
