@@ -388,4 +388,24 @@ describe("exportTransferChecks", () => {
       stop()
     }
   })
+  it("still exports the bundle, without a digest, when the digest's reads fail", async () => {
+    const { deps, token } = makeDeps({
+      activity: () => {
+        throw new Error("feed not open")
+      },
+    })
+    const stop = exportTransferChecks(deps)
+    try {
+      const secret = new AppTaggingSecret(new Fr(14n), token, AppTaggingSecretKind.UNCONSTRAINED)
+      await SiloedTag.compute({ extendedSecret: secret, index: 0 })
+      await vi.advanceTimersByTimeAsync(5_000)
+
+      expect(posted).toHaveLength(1)
+      const bundle = JSON.parse(posted[0]!.body!) as Record<string, unknown>
+      expect(bundle.digest).toBeUndefined()
+      expect(bundle.l1FromBlock).toBeDefined()
+    } finally {
+      stop()
+    }
+  })
 })

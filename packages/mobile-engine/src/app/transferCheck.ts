@@ -352,7 +352,8 @@ export function exportTransferChecks(deps: TransferCheckDeps): () => void {
         ),
       },
       notice: copy.receive,
-      digest: await digestInputs(deps),
+      // A digest that fails to read leaves the payment check its bundle, with no digest that day.
+      digest: await bestEffort("unknown", digestInputs(deps)),
       ...lastL1,
     }
     if (stopped) return
