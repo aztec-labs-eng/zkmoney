@@ -188,4 +188,17 @@ describe("releaseNote", () => {
     expect(late).toContain(copy.releaseItYourself)
     expect(late).toContain(leg)
   })
+
+  it("offers a late release on the multi-step executor to the visitor", () => {
+    const executor = `0x${"e5".repeat(20)}` as Address
+    const late = release(
+      delayed({
+        phase: "finalizing_l1",
+        l2TxHash: L2_TX,
+        swapOutput: "ETH",
+        executorSwap: { executor, nonce: NONCE, minOut: "1", wethAdapter: executor },
+      }),
+    )
+    expect(late).toContain(copy.releaseItYourself)
+  })
 })

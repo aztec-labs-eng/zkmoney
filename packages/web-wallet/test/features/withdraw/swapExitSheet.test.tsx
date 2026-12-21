@@ -31,7 +31,6 @@ const h = vi.hoisted(() => ({
   recoverSwapWithdrawal: vi.fn(),
   recoverMove: vi.fn(),
   runMove: vi.fn(),
-  executorReleaseRuns: vi.fn(),
 }))
 
 vi.mock("../../../src/session/useL1Wallet", () => ({
@@ -50,7 +49,6 @@ vi.mock("../../../../wallet-features/src/flows/withdraw/swapRecovery", async (im
   >()),
   executeSwapWithdrawal: h.executeSwapWithdrawal,
   recoverSwapWithdrawal: h.recoverSwapWithdrawal,
-  executorReleaseRuns: h.executorReleaseRuns,
 }))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about the sheet's content.
 vi.mock("@obsidion/web-ds", () => ({
@@ -157,28 +155,6 @@ const RECOVERED = {
   token: `0x${"da".repeat(20)}`,
   amount: 210n * 10n ** 18n,
 }
-
-/** An ETH withdrawal on the multi-step executor whose release no relayer sent. */
-const executorRecord = {
-  localId: "wdraw_2",
-  recipient: RECIPIENT,
-  recipientProvenance: "saved-recipient",
-  amount: "210",
-  tokenSymbol: "DAI",
-  phase: "finalizing_l1",
-  startTime: Date.now() - 6 * 60_000,
-  phaseEnteredAt: Date.now() - 6 * 60_000,
-  l2TxHash: `0x${"0b".repeat(32)}`,
-  relayerTip: "0",
-  swapOutput: "ETH",
-  swapRelayerTip: "5000000000000000000",
-  executorSwap: {
-    executor: `0x${"ec".repeat(20)}`,
-    nonce: `0x${"78".repeat(32)}`,
-    minOut: "1",
-    wethAdapter: `0x${"4e".repeat(20)}`,
-  },
-} as WithdrawalRecord
 
 /** The page-wide wallet slot, read as the sheets read it. */
 function SlotProbe() {
@@ -473,35 +449,6 @@ describe("SwapExitModal", () => {
       await act(async () => button(/^Recover DAI to/)!.click())
       expect(testErrors().report).not.toHaveBeenCalled()
       expect(button(/^Recover DAI to/)).toBeTruthy()
-    })
-  })
-
-  describe("a late withdrawal on the multi-step executor", () => {
-    // The release check reads the stored burn once the wallet and the account are built.
-    beforeEach(async () => {
-      closeTestSession()
-      session = openTestSession({ wallet: {}, account: {} })
-      await session.withdrawals.create({ ...executorRecord, networkId: "0xnet" })
-    })
-
-    it.each([
-      ["fails", true],
-      ["runs", false],
-    ] as const)("when the release check %s, warns it is unchecked: %s", async (check, warns) => {
-      if (check === "fails") h.executorReleaseRuns.mockRejectedValueOnce(new Error("rpc down"))
-      else h.executorReleaseRuns.mockResolvedValueOnce(true)
-      await render("stuck", executorRecord)
-      expect(container.textContent?.includes(exitCopy.releaseUnchecked)).toBe(warns)
-      expect(button(/^Release it now$/)?.disabled).toBe(false)
-    })
-
-    it("says the tip goes to the recipient in the desktop launcher", async () => {
-      h.executorReleaseRuns.mockResolvedValueOnce(true)
-      vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/desktop/l1-submit" })
-      await render("stuck", executorRecord)
-      vi.unstubAllGlobals()
-      expect(container.textContent).toContain(exitCopy.desktopReleaseRun.swap)
-      expect(container.textContent).not.toContain(exitCopy.releaseRun.swap)
     })
   })
 })

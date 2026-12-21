@@ -73,7 +73,7 @@ export function releaseNote(
 ): string | undefined {
   if (record.phase === "recoverable") return unswappableCopy(record, wait)
   if (!record.l2TxHash || wait.ended) return
-  if (wait.selfFinalize)
+  if (wait.selfFinalize || wait.executorExit)
     return withSwapLeg(`${copy.releaseDelayed} ${copy.releaseItYourself}`, wait)
   if (wait.selfSwap) return `${copy.releaseDelayed} ${copy.swapItYourself}`
   if (wait.delayed) return copy.releaseDelayed

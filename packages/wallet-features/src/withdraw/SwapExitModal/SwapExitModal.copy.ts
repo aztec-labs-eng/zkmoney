@@ -52,6 +52,9 @@ export default {
     "The wallet couldn't check whether this release can complete. You can still send it, but if it can't, the transaction fails and you lose the gas.",
   releaseRecoverInstead:
     "Or send the DAI to an Ethereum address instead of releasing the withdrawal.",
+  /** A withdrawal a relayer or another device released or recovered while its sheet was open. */
+  releaseGone:
+    "This withdrawal changed while this sheet was open, so there is nothing left to send. Close the sheet to see where it is now.",
   savings: "Savings",
   mainAccount: "Main Account",
   moveFunds: "the move's money",
@@ -71,6 +74,7 @@ export default {
     swapStuck: "Swap taking too long",
     withdrawalStuck: "Withdrawal taking too long",
     withdrawalReleased: "Withdrawal released",
+    withdrawalUpdated: "Withdrawal updated",
     recover: "Recover withdrawal",
   },
   close: "Close",
