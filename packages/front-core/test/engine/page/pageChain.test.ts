@@ -15,6 +15,7 @@ import {
   memoryBackend,
   memoryStore,
   openDatabase,
+  l1EnsClient,
   openPageChain,
   queries,
   RESOLVER_OPERATOR_REUSE_MS,
@@ -190,5 +191,16 @@ describe.each(Object.values(Network))("the oxide env on %s", (network) => {
 
   it("refuses a profile that carries no ClaimFPC", async () => {
     await expect(oxideEnvOver(profileConfig(network)).read()).rejects.toThrow()
+  })
+})
+
+describe("l1EnsClient", () => {
+  it.each<[string, Chain, boolean]>([
+    ["mainnet", mainnet, true],
+    ["sepolia", sepolia, true],
+    ["a local chain, which has no ENS registry", foundry, false],
+  ])("reads ENS names on %s", (_, l1Chain, reads) => {
+    const client = l1EnsClient({ l1Chain, l1RpcUrl: "http://l1.test" })
+    expect(client?.chain?.id ?? null).toBe(reads ? l1Chain.id : null)
   })
 })
