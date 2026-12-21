@@ -152,7 +152,8 @@ beforeEach(() => {
   h.config = { oxideProfile: {}, network: "sandbox", l1ChainId: 1, assets: [], features: {} }
   closeTestSession()
   // The account's session, its own tasks left out; `h.storageId` is the device's committed account.
-  const page = { ...testPage(fakeAuth()), device: { get: () => ({ storageId: h.storageId }) } }
+  const device = { get: () => ({ storageId: h.storageId }), subscribe: () => () => {} }
+  const page = { ...testPage(fakeAuth()), device }
   page.contractService = fixed("contractService", {} as never)
   page.config = h.config as never
   const openSourceChain: typeof page.platform.sourceChainOpener =
