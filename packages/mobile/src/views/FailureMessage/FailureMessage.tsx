@@ -28,6 +28,13 @@ const toSettings = () =>
     ? Linking.sendIntent("android.settings.SECURITY_SETTINGS").catch(() => Linking.openSettings())
     : Linking.openSettings())
 
+/** The tile `FailureMessage` draws for a failure, in the caller's `words` or the app's own. */
+export const tileOf = (
+  failure: EngineFailure,
+  words?: string,
+  tone?: FailureTile["tone"],
+): FailureTile => (words ? wordsTile(words, failure, tone) : failureTile(failure, copy))
+
 /**
  * A failure as a tile in the app's words: a title, a line with what to do, Open Settings for a
  * phone with no screen lock, Try again where the request can run again, and Report when it is a
@@ -51,7 +58,7 @@ export function FailureMessage({
   tone?: FailureTile["tone"]
   onRetry?(): void
 }) {
-  const tile: FailureTile = own ? wordsTile(own, failure, tone) : failureTile(failure, copy)
+  const tile = tileOf(failure, own, tone)
   const title = fill(tile.title, { tag })
   const body = tile.body && fill(tile.body, { tag })
   const reported = useReport({ failure, title: sentences(title, body), reports })
