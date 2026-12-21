@@ -31,7 +31,7 @@ import {
   themedStyles,
 } from "@obsidion/mobile-ds"
 import { DEMO_ENTRY } from "../../logic/demo/demoEntry"
-import { loudest, type FailureTile } from "../../logic/failure/failure"
+import { loudest } from "../../logic/failure/failure"
 import { fill } from "../../logic/fill/fill"
 import { PRIVACY_URL, TERMS_URL } from "../../logic/legal/legal"
 import type { RouteNote, SignInRoute } from "../../logic/passkey/passkey"
@@ -39,7 +39,7 @@ import type { Reports } from "../../logic/report/report"
 import type { KeptMissed, Welcome } from "../../logic/walletFirst/walletFirst"
 import { AccountRow } from "../AccountRow/AccountRow"
 import { DemoHold } from "../DemoHold/DemoHold"
-import { FailureMessage, tileOf } from "../FailureMessage/FailureMessage"
+import { failureOption, type TileOption } from "../FailureMessage/FailureMessage"
 import { copy } from "../WayInSheet/WayInSheet.copy"
 import { WayInNotice } from "../WayInNotice/WayInNotice"
 
@@ -87,12 +87,6 @@ export const alertAddRuns = (tag: string) =>
 
 /** The welcome carries on from the launch screen once a launch. Any later one shows at once. */
 let launched = false
-
-/** A tile the welcome could show under its buttons, and how loud it is. */
-interface Tile {
-  tone: FailureTile["tone"]
-  node: ReactNode
-}
 
 /** The brand tile only decorates: the title says whose welcome it is. */
 const DECORATIVE = {
@@ -297,37 +291,45 @@ export function WelcomeScreen({
       break
     }
   }
-  const tileFor = (
-    key: string,
-    failure: EngineFailure,
-    words?: string,
-    own: { tone?: FailureTile["tone"]; onRetry?(): void } = {},
-  ): Tile => ({
-    tone: tileOf(failure, words, own.tone).tone,
-    node: <FailureMessage key={key} failure={failure} reports={reports} words={words} {...own} />,
-  })
   // One tile at a time, so two never tell the same trouble: the loudest, and of two as loud, the
   // first. A sign-up, sign-in or Remove the person just tried comes before what the wallet does
   // by itself.
-  const tile = loudest<Tile>([
+  const tile = loudest<TileOption>([
     signUp &&
-      tileFor(
-        "signUp",
-        signUp.failure,
-        signUp.kind === "saved"
-          ? copy.signUpSaved
-          : signUp.kind === "failed"
-          ? copy.signUpFailed
-          : undefined,
-      ),
-    failure && tileFor("failure", failure, failure.unreachable ? copy.offline : undefined),
+      failureOption("signUp", {
+        failure: signUp.failure,
+        reports,
+        words:
+          signUp.kind === "saved"
+            ? copy.signUpSaved
+            : signUp.kind === "failed"
+            ? copy.signUpFailed
+            : undefined,
+      }),
+    failure &&
+      failureOption("failure", {
+        failure,
+        reports,
+        words: failure.unreachable ? copy.offline : undefined,
+      }),
     unremoved &&
-      tileFor("unremoved", unremoved.failure, copy.unremoved, { onRetry: unremoved.retry }),
+      failureOption("unremoved", {
+        failure: unremoved.failure,
+        reports,
+        words: copy.unremoved,
+        onRetry: unremoved.retry,
+      }),
     trouble && {
       tone: "warn",
       node: <WayInNotice key="trouble" notice={trouble} reports={reports} />,
     },
-    dataStayed && tileFor("dataStayed", dataStayed, copy.dataStayed, { tone: "warn" }),
+    dataStayed &&
+      failureOption("dataStayed", {
+        failure: dataStayed,
+        reports,
+        words: copy.dataStayed,
+        tone: "warn",
+      }),
     stopped && {
       tone: "warn",
       node: (

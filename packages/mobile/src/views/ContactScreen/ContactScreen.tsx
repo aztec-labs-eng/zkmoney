@@ -28,7 +28,7 @@ import type { EngineClient, WalletAccount } from "../../logic/engineClient/engin
 import { splitWords } from "../../logic/failure/failure"
 import { fill } from "../../logic/fill/fill"
 import { ChatScroll } from "../ChatList/ChatList"
-import { FailureMessage } from "../FailureMessage/FailureMessage"
+import { failureOption, oneOf, type TileOption } from "../FailureMessage/FailureMessage"
 import type { PaidRequest } from "../PaySheet/PaySheet"
 import type { Renamed } from "../RenameSheet/RenameSheet"
 import type { OpenedRequest } from "../RequestSheet/RequestSheet"
@@ -129,6 +129,21 @@ export function ContactScreen({
   }
 
   const action = (label: string, onPress: () => void) => (saved ? { label, onPress } : undefined)
+  // One warning or error at a time: the loudest, and of two as loud, the one higher on the page.
+  const unadded: TileOption | undefined =
+    addProblem &&
+    (addProblem.failure
+      ? failureOption("unadded", {
+          failure: addProblem.failure,
+          reports: engine.reports,
+          words: addProblem.words,
+        })
+      : {
+          tone: "neutral",
+          node: <Callout key="unadded" tone="neutral" {...splitWords(addProblem.words)} announce />,
+        })
+  const failed = problem && failureOption("failed", { failure: problem, reports: engine.reports })
+  const pick = oneOf([unadded, failed])
   return (
     <>
       <ChatHeader
@@ -148,16 +163,7 @@ export function ContactScreen({
           onPress={() => void add()}
         />
       )}
-      {addProblem &&
-        (addProblem.failure ? (
-          <FailureMessage
-            failure={addProblem.failure}
-            reports={engine.reports}
-            words={addProblem.words}
-          />
-        ) : (
-          <Callout tone="neutral" {...splitWords(addProblem.words)} announce />
-        ))}
+      {pick(unadded)}
       <ChatScroll
         empty={chat.length === 0}
         over={asked && <Toast message={fill(copy.requested, { tag, amount: asked })} />}
@@ -205,7 +211,7 @@ export function ContactScreen({
           )
         })}
       </ChatScroll>
-      {problem && <FailureMessage failure={problem} reports={engine.reports} />}
+      {pick(failed)}
       {address && !account.tag && (
         <Text variant="caption" tone="secondary">
           {copy.noTag}

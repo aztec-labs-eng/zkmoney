@@ -606,6 +606,18 @@ export function droppedNotice(dropped: EngineAccount["dropped"]): PaymentNotice 
   return { ...aboutOf(dropped), kind: "dropped" }
 }
 
+/**
+ * Whether the payment notice shows a failure, the payment's own or a dropped one's. Under a balance
+ * it outranks every other warning or error, which waits until it goes.
+ */
+export const noticeFails = (
+  payment: EnginePayment | undefined,
+  dropped: EngineAccount["dropped"],
+  activity: EngineActivity | undefined,
+  paused: boolean,
+  now: number,
+) => !!droppedNotice(dropped) || paymentNotice(payment, activity, paused, now)?.kind === "failed"
+
 /** The payment's row as Wallet's activity draws it. */
 export type PaymentRow = Pick<
   ActivityRowProps,

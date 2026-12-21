@@ -17,9 +17,9 @@ import {
 } from "@obsidion/mobile-ds"
 import { bubbleFigure } from "../../logic/contacts/contacts"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
-import { splitWords } from "../../logic/failure/failure"
+import { loudest, splitWords } from "../../logic/failure/failure"
 import { fill } from "../../logic/fill/fill"
-import { FailureMessage } from "../FailureMessage/FailureMessage"
+import { failureOption, type TileOption } from "../FailureMessage/FailureMessage"
 import { tryAgain } from "../FailureMessage/FailureMessage.copy"
 import type { PaidRequest } from "../PaySheet/PaySheet"
 import { copy as txCopy } from "../TxDetailSheet/TxDetailSheet.copy"
@@ -152,6 +152,35 @@ export function RequestSheet({
           onPress: () => void remind(),
         },
       ]
+  // One warning or error at a time: the loudest, and of two as loud, the first.
+  const problemTile = loudest<TileOption>([
+    typeof problem === "string"
+      ? !!problem && {
+          tone: "bad",
+          node: <Callout key="problem" tone="bad" {...splitWords(problem)} announce />,
+        }
+      : problem && failureOption("problem", { failure: problem, reports: engine.reports }),
+    unreminded &&
+      (unreminded.failure
+        ? failureOption("unreminded", {
+            failure: unreminded.failure,
+            reports: engine.reports,
+            words: copy.errors.remindFailed,
+            onRetry: () => void remind(),
+          })
+        : {
+            tone: "bad",
+            node: (
+              <Callout
+                key="unreminded"
+                tone="bad"
+                {...splitWords(copy.errors.remindFailed)}
+                announce
+                actions={[{ title: tryAgain, onPress: () => void remind() }]}
+              />
+            ),
+          }),
+  ])
   return (
     <Sheet onClose={onClose}>
       <SheetHead
@@ -166,28 +195,7 @@ export function RequestSheet({
         }
       />
       <DetailRows rows={rows} />
-      {problem &&
-        (typeof problem === "string" ? (
-          <Callout tone="bad" {...splitWords(problem)} announce />
-        ) : (
-          <FailureMessage failure={problem} reports={engine.reports} />
-        ))}
-      {unreminded &&
-        (unreminded.failure ? (
-          <FailureMessage
-            failure={unreminded.failure}
-            reports={engine.reports}
-            words={copy.errors.remindFailed}
-            onRetry={() => void remind()}
-          />
-        ) : (
-          <Callout
-            tone="bad"
-            {...splitWords(copy.errors.remindFailed)}
-            announce
-            actions={[{ title: tryAgain, onPress: () => void remind() }]}
-          />
-        ))}
+      {problemTile?.node}
       <View style={styles.buttons}>
         <View style={styles.half}>
           <Button buttonStyle="secondary" {...quiet} />

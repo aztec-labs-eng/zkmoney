@@ -1,9 +1,11 @@
 import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
+import type { ReactNode } from "react"
 import { Linking, Platform } from "react-native"
 import { Callout, Text, type CalloutAction, type IconName } from "@obsidion/mobile-ds"
 import {
   debugText,
   failureTile,
+  loudest,
   offersReport,
   wordsTile,
   type FailureTile,
@@ -29,11 +31,42 @@ const toSettings = () =>
     : Linking.openSettings())
 
 /** The tile `FailureMessage` draws for a failure, in the caller's `words` or the app's own. */
-export const tileOf = (
-  failure: EngineFailure,
-  words?: string,
-  tone?: FailureTile["tone"],
-): FailureTile => (words ? wordsTile(words, failure, tone) : failureTile(failure, copy))
+const tileOf = (failure: EngineFailure, words?: string, tone?: FailureTile["tone"]): FailureTile =>
+  words ? wordsTile(words, failure, tone) : failureTile(failure, copy)
+
+interface Props {
+  failure: EngineFailure
+  reports: Reports
+  tag?: string
+  words?: string
+  tone?: FailureTile["tone"]
+  onRetry?(): void
+}
+
+/**
+ * A warning or error tile a screen could show, and how loud it is. A screen shows one at a time,
+ * the one `loudest` picks.
+ */
+export interface TileOption {
+  tone: FailureTile["tone"]
+  node: ReactNode
+}
+
+/**
+ * For a screen whose tiles sit in several places: the node of an option where it sits, when it is
+ * the one `loudest` picks of `options`, else nothing.
+ */
+export function oneOf(options: readonly (TileOption | false | null | undefined)[]) {
+  const shown = loudest(options)
+  return (option: TileOption | false | null | undefined) =>
+    option && option === shown ? option.node : null
+}
+
+/** A failure's tile as one a screen could show, as loud as `FailureMessage` draws it. */
+export const failureOption = (key: string, props: Props): TileOption => ({
+  tone: tileOf(props.failure, props.words, props.tone).tone,
+  node: <FailureMessage key={key} {...props} />,
+})
 
 /**
  * A failure as a tile in the app's words: a title, a line with what to do, Open Settings for a
@@ -43,21 +76,7 @@ export const tileOf = (
  * that name one. `words` stand in for the app's, as a move's say whether its money moved. They
  * make a red tile, or an amber one when the network did not answer, unless `tone` says otherwise.
  */
-export function FailureMessage({
-  failure,
-  reports,
-  tag = "",
-  words: own,
-  tone,
-  onRetry,
-}: {
-  failure: EngineFailure
-  reports: Reports
-  tag?: string
-  words?: string
-  tone?: FailureTile["tone"]
-  onRetry?(): void
-}) {
+export function FailureMessage({ failure, reports, tag = "", words: own, tone, onRetry }: Props) {
   const tile = tileOf(failure, own, tone)
   const title = fill(tile.title, { tag })
   const body = tile.body && fill(tile.body, { tag })

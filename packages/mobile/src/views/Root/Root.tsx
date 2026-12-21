@@ -19,6 +19,7 @@ import { contactOf, counterpartyOf, requestParty, type Person } from "../../logi
 import { entryTap, unseenRequest } from "../../logic/notifications/notifications"
 import { l1WalletNamed, l1WalletTitle } from "../../logic/withdraw/withdraw"
 import { offersDemo } from "../../logic/demo/demoEntry"
+import { loudest } from "../../logic/failure/failure"
 import {
   PROTOCOL,
   type EngineClient,
@@ -26,7 +27,12 @@ import {
   type WalletAccount,
 } from "../../logic/engineClient/engineClient"
 import { routeNote, signInRoute } from "../../logic/passkey/passkey"
-import { listedItem, paymentRow, type EnginePayment } from "../../logic/payment/payment"
+import {
+  listedItem,
+  noticeFails,
+  paymentRow,
+  type EnginePayment,
+} from "../../logic/payment/payment"
 import { followProtection } from "../../logic/protection/protectionReads"
 import type { ShowingWork } from "../../logic/payment/showingWork"
 import type { ActivityFilter } from "../../logic/activity/activity"
@@ -1149,11 +1155,30 @@ export function Root({
   )
   const logOutStops = stoppedByLogOut(payment)
   /**
-   * A log out that didn't finish, first under the balance of the tab it left from while the page
-   * still holds the account, with Try again unless a payment now runs, which Log out waits for.
+   * The one warning or error under `on`'s balance, the loudest: a failed payment's notice, then
+   * a log out that didn't finish, then high fees. A running payment's notice, the demo's and the
+   * setup cards show beside it, and the way in's notice holds the place alone until the account
+   * opens.
+   */
+  const warningOn = (on: BarTab) =>
+    loudest([
+      !page.notice &&
+        noticeFails(payment, account?.dropped, account?.activity, paused, Date.now()) && {
+          tone: "bad" as const,
+          key: "payment",
+        },
+      on === bar &&
+        !!state?.account &&
+        !!signOut.failure &&
+        !signOut.removing && { tone: "bad" as const, key: "logOut" },
+      on === "wallet" && account?.feesTooHigh && { tone: "warn" as const, key: "fees" },
+    ])?.key
+  /**
+   * A log out that didn't finish, under the balance of the tab it left from while the page still
+   * holds the account, with Try again unless a payment now runs, which Log out waits for.
    */
   const logOutNoticeOn = (on: BarTab) =>
-    on === bar && state?.account && signOut.failure && !signOut.removing ? (
+    signOut.failure && warningOn(on) === "logOut" ? (
       <FailureMessage
         failure={signOut.failure}
         reports={engine.reports}
@@ -1349,7 +1374,7 @@ export function Root({
                       ) : (
                         <>
                           {engine.demo && <DemoNotice />}
-                          {account?.feesTooHigh && <FeesNotice />}
+                          {warningOn("wallet") === "fees" && <FeesNotice />}
                           {paymentNoticeOn("wallet")}
                         </>
                       )}
