@@ -17,6 +17,7 @@ import {
   type WithdrawalGroup,
 } from "../../core/services/bridge/withdrawalGroups"
 import { isWithdrawalDelayed } from "../../core/services/bridge/withdrawalPhases"
+import { buysArriving } from "../balances/investLine"
 import type {
   ActivityCsvSources,
   SavingsCsvSources,
@@ -968,7 +969,6 @@ export function arrivingFunds(input: {
   const upgrades = input.upgradeRecipients ?? new Set<string>()
   let main = (input.oldVersions?.main ?? 0n) + (backupMove?.main ?? 0n)
   let savings = input.oldVersions?.savings ?? 0n
-  let invest = 0n
   const vaultSwapping = new Map<string, bigint>()
   const savingsInto = new Map<string, bigint>()
   const into = (holdingId: string, usd: bigint) => {
@@ -1025,17 +1025,9 @@ export function arrivingFunds(input: {
   const burnById = new Map(burns.map((burn) => [burn.localId, burn] as const))
   for (const move of moves) {
     if (move.replayedFrom !== undefined) continue
-    const claimedAt = move.phase === "claimed" ? move.endTime : undefined
-    if (move.trade && move.direction === "in") {
-      // A claimed buy counts until a read of the asset's units holds it.
-      const unread =
-        claimedAt !== undefined && (balanceReadAt.invest?.get(move.holdingId) ?? 0) < claimedAt
-      const local = move.withdrawalLocalId
-      if ((!isMoveSettled(move) || unread) && local !== undefined && left(burnById.get(local)))
-        invest += move.amount
-      continue
-    }
+    if (move.trade && move.direction === "in") continue
     const holding = landsIn(move)
+    const claimedAt = move.phase === "claimed" ? move.endTime : undefined
     const unread = claimedAt !== undefined && readAt(holding) < claimedAt
     if (isMoveSettled(move) && !unread) continue
     const local = move.withdrawalLocalId
@@ -1064,6 +1056,7 @@ export function arrivingFunds(input: {
     const scale = DEFAULT_DECIMALS - decimals
     main += scale >= 0 ? tx.amountAtomic * 10n ** BigInt(scale) : tx.amountAtomic
   }
+  const invest = buysArriving(moves, burns, balanceReadAt.invest)
   return { main, savings, vaultSwapping, savingsInto, invest }
 }
 

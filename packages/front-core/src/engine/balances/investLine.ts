@@ -5,7 +5,8 @@ import type { ObsidionAccount } from "@obsidion/sdk"
 import { USD_PRICE_DECIMALS, type AssetPrice, type AssetPrices } from "../prices/assetPrices"
 import type { QueryEntry, QueryFactory, QueryState } from "../runtime/query"
 import type { Service } from "../runtime/service"
-import type { MovePhase, MoveRecord } from "../moves/moveTransition"
+import type { WithdrawalRecord } from "../../core/services/bridge/types"
+import { isMoveSettled, type MovePhase, type MoveRecord } from "../moves/moveTransition"
 import type { RecordSet } from "../store/persistentStore"
 import { derived, memoryStore, type ReadonlyStore } from "../store/store"
 import { rescale } from "../../utils/rescale"
@@ -83,6 +84,8 @@ export interface InvestLine {
   failed: boolean
   /** When each asset's units were last read, ms, by asset id; absent while unread. */
   unitsReadAt: ReadonlyMap<string, number>
+  /** The dollars buys spent that have yet to land in the units, at `DEFAULT_DECIMALS`. */
+  arriving: bigint
 }
 
 /** A visitor's: it holds no investing asset. */
@@ -91,6 +94,7 @@ export const NO_INVEST: ReadonlyStore<InvestLine> = memoryStore<InvestLine>({
   hydrated: false,
   failed: false,
   unitsReadAt: new Map(),
+  arriving: 0n,
 }).readonly
 
 const ready = <T>(state: QueryState<T>): T | undefined =>
@@ -98,6 +102,32 @@ const ready = <T>(state: QueryState<T>): T | undefined =>
 
 /** The phases of an order that has not landed or ended: its row still offers what it waits on. */
 const RUNNING: ReadonlySet<MovePhase> = new Set(["burning", "burned", "released", "depositSeen"])
+
+/**
+ * The dollars buys among `moves` spent that have yet to land: from when the burn leaves its source
+ * until a read of the asset's units, by asset id in `unitsReadAt`, resolves after the claim.
+ */
+export function buysArriving(
+  moves: readonly MoveRecord[],
+  burns: readonly WithdrawalRecord[],
+  unitsReadAt: ReadonlyMap<string, number> | undefined,
+): bigint {
+  const left = new Set(
+    burns.flatMap((burn) =>
+      burn.phase !== "submitting" && burn.phase !== "failed" ? [burn.localId] : [],
+    ),
+  )
+  let total = 0n
+  for (const move of moves) {
+    if (!move.trade || move.direction !== "in" || move.replayedFrom !== undefined) continue
+    const claimedAt = move.phase === "claimed" ? move.endTime : undefined
+    const unread = claimedAt !== undefined && (unitsReadAt?.get(move.holdingId) ?? 0) < claimedAt
+    const local = move.withdrawalLocalId
+    if ((!isMoveSettled(move) || unread) && local !== undefined && left.has(local))
+      total += move.amount
+  }
+  return total
+}
 
 /** The ids of the investing assets with an order still running among `moves`. */
 export const tradingAssets = (moves: readonly MoveRecord[]): ReadonlySet<string> =>
@@ -141,6 +171,7 @@ export function selectInvestLine(
     ],
     hydrated: assets.status === "ready" && shown.every((asset) => unitsOf(asset) !== undefined),
     failed: assets.status === "failed",
+    arriving: 0n,
     unitsReadAt: new Map(
       all.flatMap((asset) => {
         const at =
@@ -181,15 +212,19 @@ export interface InvestPage {
   spotPrices: QueryEntry<readonly SpotPriceRead[]>
 }
 
-/** The session's Invest, rebuilt as its assets, their prices, its balances and its orders change. */
+/**
+ * The session's Invest, rebuilt as its assets, their prices, its balances, its orders and their
+ * burns change.
+ */
 export function investLine(
   page: InvestPage,
   account: Service<ObsidionAccount>,
   balances: { view: ReadonlyStore<RecordSet<BalanceEntry>> },
   moves: { view: ReadonlyStore<RecordSet<MoveRecord>> },
+  burns: ReadonlyStore<RecordSet<WithdrawalRecord>>,
 ): ReadonlyStore<InvestLine> {
   const trading = derived([moves.view] as const, (set) => tradingAssets(set.records))
-  return derived(
+  const line = derived(
     [page.chain.spotAssets, page.spotPrices, balances.view, account, trading] as const,
     (assets, prices, balances, owner, trading) =>
       selectInvestLine(
@@ -203,4 +238,8 @@ export function investLine(
         trading,
       ),
   )
+  return derived([line, moves.view, burns] as const, (line, moves, burns) => ({
+    ...line,
+    arriving: buysArriving(moves.records, burns.records, line.unitsReadAt),
+  }))
 }

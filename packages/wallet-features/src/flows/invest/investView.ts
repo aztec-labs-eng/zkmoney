@@ -7,11 +7,12 @@ import {
   type AssetPrice,
   type InvestLineFigures,
   type PriceTimeframe,
+  type BalanceView,
   type QueryState,
 } from "@obsidion/front-core/headless"
 import { formatDateLabel, formatTimeLabel } from "../../dateLabels"
 import { assetFigure, usdAtomicFloor, usdCharge } from "../../format"
-import { selectFigure, type FigureSync } from "../../balanceFigure"
+import { selectFigure, tokensSync, type Figure, type FigureSync } from "../../balanceFigure"
 
 /** `$1,729.25`: a dollar price at `USD_PRICE_DECIMALS`, the cents truncated. */
 export const priceUsd = (usd: bigint): string => usdAtomicFloor(usd, USD_PRICE_DECIMALS)
@@ -299,3 +300,21 @@ export function chartPointView(
     : `${date.getDate()} ${date.toLocaleString("en-US", { month: "long" })} ${date.getFullYear()}`
   return { price: priceUsd(usd), when }
 }
+
+/**
+ * Investments' figure, on Portfolio and on Investments alike: the assets' worth as last read plus
+ * the dollars `arriving` that buys spent and have yet to land, unknown while an asset held is
+ * unpriced.
+ */
+export const selectInvestFigure = (
+  view: Pick<BalanceView, "syncing" | "readTokens">,
+  {
+    investValue,
+    arriving,
+    investTokens,
+  }: { investValue: bigint | undefined; arriving: bigint; investTokens: readonly string[] },
+): Figure =>
+  selectFigure(
+    investValue === undefined ? undefined : investValue + arriving,
+    tokensSync(view, investTokens),
+  )

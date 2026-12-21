@@ -122,6 +122,8 @@ export function investLine(kind: InvestFixture): InvestLine {
     failed: false,
     // Read now: the units hold every buy the fixture claimed before.
     unitsReadAt: new Map([[INVEST_ASSET.id, Date.now()]]),
+    // The trade fixture's running buy of $100.
+    arriving: kind === "trade" ? 100n * UNIT : 0n,
   }
 }
 

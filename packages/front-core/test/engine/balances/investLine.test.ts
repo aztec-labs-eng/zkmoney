@@ -149,7 +149,13 @@ describe("selectInvestLine", () => {
     const failed = { status: "failed", refreshing: false, error: new Error("rpc") } as const
     const line = selectInvestLine(["eth"], failed, pending, balances(), SCOPE)
 
-    expect(line).toEqual({ lines: [], hydrated: false, failed: true, unitsReadAt: new Map() })
+    expect(line).toEqual({
+      lines: [],
+      hydrated: false,
+      failed: true,
+      unitsReadAt: new Map(),
+      arriving: 0n,
+    })
   })
 })
 
