@@ -221,7 +221,7 @@ export function investLine(
   account: Service<ObsidionAccount>,
   balances: { view: ReadonlyStore<RecordSet<BalanceEntry>> },
   moves: { view: ReadonlyStore<RecordSet<MoveRecord>> },
-  burns: ReadonlyStore<RecordSet<WithdrawalRecord>>,
+  burns: ReadonlyStore<{ readonly records: readonly WithdrawalRecord[] }>,
 ): ReadonlyStore<InvestLine> {
   const trading = derived([moves.view] as const, (set) => tradingAssets(set.records))
   const line = derived(
