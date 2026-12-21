@@ -8,13 +8,13 @@ import { TxHash } from "@aztec-labs/stdlib/tx"
 import type { SkyEscrowHolding } from "@obsidion/core/oxide"
 import {
   createWithdrawals,
+  executorRoutes,
   memoryBackend,
   memoryStore,
   openDatabase,
   savingsHoldings,
-  skyEscrowRoutes,
 } from "@obsidion/front-core/headless"
-import { readPortalDeposits, registerBroadcaster } from "@obsidion/sdk"
+import { readPortalDeposits } from "@obsidion/sdk"
 import { depositThroughPortal } from "@obsidion/sdk/test"
 import { MockSUsdsAbi } from "@obsidion/l1-contracts/abis/MockSUsds.js"
 import { createWalletClient, http, parseAbi, type Address, type Hex } from "viem"
@@ -60,8 +60,8 @@ const served = await readServed(PROFILE_URL)
 const sky = served.holdings.holdings.filter((h): h is SkyEscrowHolding => h.rail === "skyEscrow")
 const holding = savingsHoldings(served.holdings, served.listed).find(
   (h): h is SkyEscrowHolding => h.rail === "skyEscrow",
-)
-if (!holding) throw new Error(`the sandbox at ${PROFILE_URL} serves no Sky escrow holding`)
+)?.executorView
+if (!holding) throw new Error(`the sandbox at ${PROFILE_URL} serves no Sky holding on the executor`)
 
 const stateDir = mkdtempSync(join(tmpdir(), "holdings-contract-"))
 const env = { stateDir, served }
@@ -110,13 +110,7 @@ async function mintShares(key: Hex, vault: Address, shares: bigint) {
     await l1.waitForTransactionReceipt({ hash })
 }
 
-const routes = () => {
-  const { l1, wallet } = account()
-  return skyEscrowRoutes({
-    l1,
-    broadcaster: (address) => registerBroadcaster(wallet, wallet.contractService, address),
-  })
-}
+const routes = () => executorRoutes({ l1: account().l1, eth: { chainId: BigInt(foundry.id) } })
 
 beforeAll(async () => {
   await createAccount(env, ALIAS)
@@ -146,7 +140,7 @@ describe("nodeAccount keeps the MovesAccount contract", () => {
       nodeAccount({
         opened: account(),
         sky,
-        vaults: [],
+        vaults: [holding],
         withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()), now: Date.now }),
         live: memoryStore<ReadonlySet<string>>(new Set()),
         now: Date.now,

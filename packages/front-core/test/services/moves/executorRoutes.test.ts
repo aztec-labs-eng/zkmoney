@@ -26,7 +26,6 @@ describe("executorRoutes", () => {
     amount: AMOUNT,
     token: { address: DAI, symbol: "DAI", decimals: 18 },
     keys: RECOVERY_KEYS,
-    escrowTip: () => undefined,
     recoveredToken: () => {
       throw new Error("the executor rail recovers no escrow")
     },

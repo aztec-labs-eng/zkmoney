@@ -131,11 +131,3 @@ export function tipQuote(
 export function withTipMargin(minPayout: bigint): bigint {
   return (minPayout * L1_OPERATION_TIP_MARGIN_BPS + 9_999n) / 10_000n
 }
-
-/**
- * What the tip still owes once a subsidy pays part of the relayer's cost. Subsidies pay in the tip's token, so the
- * two subtract as token amounts.
- */
-export function netOfSubsidy(tip: bigint, subsidy: bigint): bigint {
-  return tip > subsidy ? tip - subsidy : 0n
-}

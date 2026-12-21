@@ -1,8 +1,8 @@
 /**
  * Each non-DAI route is gated on what the manifest publishes. USDC and USDT come out of the stablecoin withdrawal
- * executor, which swaps only on a deployment paying mainnet DAI; ETH needs the escrow factory, without which there is
- * no counterfactual escrow to burn to. Both gates fail closed rather than offer a route that would strand the DAI. A
- * bearer cash-out gets no ETH, whatever the manifest publishes.
+ * executor, which swaps only on a deployment paying mainnet DAI; ETH comes out of the executor, which serves only the
+ * pinned deployment. Both gates fail closed rather than offer a route that would strand the DAI. A bearer cash-out gets
+ * no ETH, whatever the manifest publishes.
  */
 import { describe, expect, it } from "vitest"
 import { withdrawalReceiveAssets } from "../../src/withdraw/withdrawAssets"
@@ -14,11 +14,12 @@ const ids = (
 
 const MAINNET_DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
 const EXECUTOR = `0x${"5c".repeat(20)}`
+const PINNED = { portal: `0x${"70".repeat(20)}` }
 
 describe("withdrawalReceiveAssets", () => {
-  it("offers DAI only without a factory or a swapping stablecoin executor", () => {
+  it("offers DAI only without the pinned deployment or a swapping stablecoin executor", () => {
     expect(ids({})).toEqual(["DAI"])
-    expect(ids({ swapEscrowFactoryV2: undefined })).toEqual(["DAI"])
+    expect(ids(PINNED)).toEqual(["DAI"])
   })
 
   it("offers USDC and USDT only where the stablecoin executor pays mainnet DAI", () => {
@@ -30,19 +31,17 @@ describe("withdrawalReceiveAssets", () => {
     expect(ids({ stablecoinWithdrawalExecutor: EXECUTOR, token: `0x${"33".repeat(20)}` })).toEqual([
       "DAI",
     ])
-    expect(ids({ token: MAINNET_DAI, swapEscrowFactoryV2: `0x${"55".repeat(20)}` })).toEqual([
-      "DAI",
-      "ETH",
-    ])
+  })
+
+  it("offers ETH on the pinned deployment only", () => {
+    expect(ids({ ...PINNED, token: MAINNET_DAI }, { pinned: PINNED })).toEqual(["DAI", "ETH"])
+    const historic = { portal: `0x${"0e".repeat(20)}`, token: MAINNET_DAI }
+    expect(ids(historic, { pinned: PINNED })).toEqual(["DAI"])
   })
 
   it("offers a bearer cash-out no ETH, and keeps its stablecoins", () => {
-    const tuple = {
-      stablecoinWithdrawalExecutor: EXECUTOR,
-      token: MAINNET_DAI,
-      swapEscrowFactoryV2: `0x${"55".repeat(20)}`,
-    }
-    expect(ids(tuple, { bearer: true })).toEqual(["DAI", "USDC", "USDT"])
-    expect(ids(tuple)).toEqual(["DAI", "USDC", "USDT", "ETH"])
+    const tuple = { ...PINNED, stablecoinWithdrawalExecutor: EXECUTOR, token: MAINNET_DAI }
+    expect(ids(tuple, { bearer: true, pinned: PINNED })).toEqual(["DAI", "USDC", "USDT"])
+    expect(ids(tuple, { pinned: PINNED })).toEqual(["DAI", "USDC", "USDT", "ETH"])
   })
 })

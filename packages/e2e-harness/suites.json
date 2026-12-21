@@ -170,18 +170,6 @@
     "phase": "ordinary"
   },
   {
-    "id": "sdk-direct-relayer",
-    "runner": "vitest",
-    "path": "test/sandbox/paylinkSwap.relayer.test.ts",
-    "phase": "ordinary"
-  },
-  {
-    "id": "sdk-sky-savings",
-    "runner": "vitest",
-    "path": "test/sandbox/skySavings.relayer.test.ts",
-    "phase": "ordinary"
-  },
-  {
     "id": "sdk-forwarding-table",
     "runner": "vitest",
     "path": "test/sandbox/forwardingTable.relayer.test.ts",

@@ -22,7 +22,7 @@ import {
   VAULT_HOLDING,
   VAULT_PORTAL,
 } from "./fixtures"
-import { moveWorld, type MoveWorld, type WorldOptions } from "./moveWorld"
+import { moveWorld, olderSkyMove, type MoveWorld, type WorldOptions } from "./moveWorld"
 
 const SKY = SKY_HOLDING.id
 const V = VAULT_HOLDING.id
@@ -162,10 +162,10 @@ describe("a swap between Sky's savings and a vault", () => {
     ])
   })
 
-  it("tells a fresh device's swaps out of Sky from its escrow moves out, by the rail that reads each burn", async () => {
+  it("tells a fresh device's swaps out of Sky from an older build's escrow moves out, by the rail that reads each burn", async () => {
     const world = await skyWorld()
     const before = await moveWorld({ l1: world.l1, account: world.account })
-    const escrowOut = await before.service.withdraw(SKY, 100n, "op-1")
+    const escrowOut = await olderSkyMove(before, "out", 100n)
     const out = await world.service.vaultSwap(SKY, V, AMOUNT / 2n, "op-2")
     const back = await world.service.vaultSwap(V, SKY, AMOUNT, "op-3")
     await runVaultSwap(world, out)

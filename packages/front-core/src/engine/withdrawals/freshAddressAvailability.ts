@@ -17,29 +17,15 @@ export const networkHasSwapStack = (network: Network) =>
 export const swapManifestRead = (config: SwapRouteConfig) =>
   !config.swapRouteShowcase && networkHasSwapStack(config.network)
 
-/** The optional manifest fields a swap escrow's quote or burn reads. */
-const SWAP_ESCROW_FIELDS = [
-  "swapEscrowFactoryV2",
-  "operationExecutor",
-  "accountFactory",
-  "l2Broadcaster",
-  "plainWithdrawalExecutor",
-] as const satisfies readonly (keyof OxideEnvTuple)[]
-
 /**
- * Whether this deployment can withdraw as ETH: the burn pays a swap escrow, so the network must
- * carry a swap stack and the manifest must name every contract the quotes and burns read.
+ * Whether this deployment can withdraw as ETH: the burn runs a swap on the deployment's executor, so
+ * the network must carry a swap stack and the manifest must name the fee jar the route pays.
  * `undefined` until the manifest answers; one that cannot be read fails closed.
  */
-export function swapEscrowAvailable(
-  config: SwapRouteConfig,
-  tuple: TupleRead,
-): boolean | undefined {
+export function ethPayoutAvailable(config: SwapRouteConfig, tuple: TupleRead): boolean | undefined {
   if (config.swapRouteShowcase) return true
   if (!networkHasSwapStack(config.network)) return false
-  return tuple === undefined
-    ? undefined
-    : SWAP_ESCROW_FIELDS.every((field) => !!tuple?.[field]?.trim())
+  return tuple === undefined ? undefined : !!tuple?.feeJar?.trim()
 }
 
 /**

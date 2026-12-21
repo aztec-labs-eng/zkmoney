@@ -267,10 +267,7 @@ export class ClaimBatchFullError extends Error {
   }
 }
 
-/**
- * Where a `claim_to_l1` burns to and what it pays. A swap-on-withdraw passes the counterfactual
- * `SwapEscrow` from `planSwapOnWithdraw` as `l1Recipient` and its args as `withdrawal.swap`.
- */
+/** Where a `claim_to_l1` burns to and what it pays. */
 export type ClaimToL1Args = {
   withdrawal: WithdrawalOptions
   l1Recipient: EthAddress
@@ -1491,9 +1488,8 @@ export class PaylinkService extends ServiceBase {
   /**
    * ClaimFPC-sponsored, TEE-attested `claim_to_l1` (both flavors): the escrow burns its whole
    * balance to `l1Recipient` through the plain withdrawal executor instead of paying the claimer's
-   * account. The prover tip and the relayer tip come out of the escrow amount. A swap-on-withdraw
-   * passes the planned `SwapEscrow` as the recipient and its args as `withdrawal.swap`. Returns the
-   * burn tx hash and block so the caller can track the withdrawal.
+   * account. The prover tip and the relayer tip come out of the escrow amount. Returns the burn tx
+   * hash and block so the caller can track the withdrawal.
    */
   public async claimSponsoredPaylinkToL1(
     claimParams: PaylinkParams,

@@ -1,6 +1,4 @@
 import { z } from "zod"
-import type { OxideDeployment } from "@obsidion/core/oxide"
-import type { OxideEnvTuple, OxideFeature } from "@obsidion/core/types"
 import { assetSymbol, httpUrl, l1Address, nonEmpty, tokenLabel } from "../../fields.js"
 import {
   defineFeature,
@@ -8,7 +6,6 @@ import {
   type FeatureEntry,
   type FeatureIssue,
 } from "../define.js"
-import { resolveOxideRole } from "../oxideRole.js"
 
 type Erc20Token = { symbol: string; label?: string; address: string; comingSoon?: true }
 type NativeToken = { symbol: string; label?: string; native: true; comingSoon?: true }
@@ -142,40 +139,3 @@ export const acrossFeature = defineFeature({
 export type AcrossBridge = FeatureEntry<typeof acrossFeature>
 export type AcrossChain = AcrossBridge["chains"][number]
 export type BridgeToken = AcrossChain["in"][number]
-
-/** The Oxide feature Across bridges out through, and the bridges of the deployment it is in. */
-export interface AcrossExit {
-  feature: OxideFeature
-  pinnedBridges: ReadonlySet<string>
-}
-
-/** `across`'s `exit` role in the pinned `deployment`; absent, nothing bridges out through Across. */
-export function acrossExit(
-  across: AcrossBridge,
-  deployment: OxideDeployment,
-): AcrossExit | undefined {
-  if (!across.oxide.exit) return undefined
-  const feature = resolveOxideRole(deployment, EXIT_ROLE, across.oxide.exit)
-  if ("code" in feature) return undefined
-  return {
-    feature,
-    pinnedBridges: new Set(deployment.bridges.flatMap((bridge) => bridge.id ?? [])),
-  }
-}
-
-/**
- * The escrow factory a burn from `tuple`'s bridge pays. On the pinned deployment it is `exit`'s,
- * for the bridge it binds as `dai`. A deployment the profile left keeps the one its own manifest
- * entry names: a features document binds only the pinned deployment's features.
- */
-export function acrossEscrowFactory(
-  exit: AcrossExit | undefined,
-  tuple: Pick<OxideEnvTuple, "bridgeId" | "acrossBridgeEscrowFactory">,
-): string | undefined {
-  if (!exit) return undefined
-  if (tuple.bridgeId === undefined || !exit.pinnedBridges.has(tuple.bridgeId))
-    return tuple.acrossBridgeEscrowFactory
-  return exit.feature.bridges.dai === tuple.bridgeId
-    ? exit.feature.contracts.acrossBridgeEscrowFactory
-    : undefined
-}

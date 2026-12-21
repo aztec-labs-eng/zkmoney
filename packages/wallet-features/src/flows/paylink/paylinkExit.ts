@@ -37,12 +37,7 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
 import type { OperationHandle } from "../../operations/operations"
-import {
-  assertPaylinkSwapSource,
-  paylinkTuple,
-  readPaylinkSource,
-  type PaylinkSourcePage,
-} from "./paylinkSource"
+import { paylinkTuple, readPaylinkSource, type PaylinkSourcePage } from "./paylinkSource"
 import { linkIdentity } from "./linkIdentity"
 import { flowCancelled } from "../../operations/flowCancelled"
 import { runLinkBurn } from "./linkBurn"
@@ -58,7 +53,6 @@ import {
   stablecoinRecordFields,
   runBurn,
   type BurnSession,
-  swapRecordFields,
   payoutOptions,
   withdrawalOptions,
   type SwapCommit,
@@ -218,7 +212,7 @@ async function cashOutLinkFlow(
   // A bridge leg's refund is the destination's to recover too, salted from the link's secret.
   const bridgeLeg =
     bridge &&
-    (await planBridgeLeg(deps.session.page, voucher, tuple, {
+    (await planBridgeLeg(deps.session.page, tuple, {
       ...bridge,
       // The builder's own withdraw operation is never sent; only its payload and run are used.
       from: AztecAddress.ZERO,
@@ -227,7 +221,6 @@ async function cashOutLinkFlow(
       recoverer: { account: recipient, secret: params.secret },
     }))
   const {
-    swap,
     stablecoin,
     options,
     record: legRecord,
@@ -238,8 +231,7 @@ async function cashOutLinkFlow(
   )
   // A route the burn runs on L1: a bridge-out, or ETH on the executor.
   const routed = bridgeLeg ?? (options && { options, record: legRecord ?? {} })
-  assertPaylinkSwapSource(swap, tuple)
-  const payout = burnPayout({ swap, ...routed?.options })
+  const payout = burnPayout({ ...routed?.options })
   const { withdrawalFee, relayerTip } = burnCharges(
     routed,
     await withdrawalExecutorFee(deps.session.page.chain, tuple, payout),
@@ -249,7 +241,7 @@ async function cashOutLinkFlow(
   const l1 = deps.session.page.chain.l1Client()
   const withdrawal = routed
     ? { ...withdrawalOptions(l1, tuple), ...routed.options }
-    : payoutOptions(l1, tuple, swap, stablecoin)
+    : payoutOptions(l1, tuple, stablecoin)
 
   const net = formatUnits(cashOutNet(amount, withdrawalFee, relayerTip), decimals)
   op.describe(`$${net} to ${bridge?.chain.name ?? "Ethereum"}`)
@@ -281,9 +273,7 @@ async function cashOutLinkFlow(
       phase: "submitting",
       startTime: deps.session.page.now(),
       deployment: await currentDeployment(tuple, payout),
-      ...(routed
-        ? routed.record
-        : { ...swapRecordFields(swap, quote), ...stablecoinRecordFields(stablecoin) }),
+      ...(routed ? routed.record : stablecoinRecordFields(stablecoin)),
     },
     burn: (seeded, onTxHash) => {
       onStage?.("proving")

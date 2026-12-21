@@ -2,21 +2,15 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { broadcastL1Operation } from "@obsidion/app-client/broadcaster_calls.js"
 import { readPlainWithdrawalFee } from "@obsidion/app-client/executors/plain_withdrawal_executor.js"
 import {
   buildStablecoinWithdrawal,
   readStablecoinWithdrawalExecutor,
 } from "@obsidion/app-client/executors/stablecoin_withdrawal_executor.js"
 import {
-  assertSwapEscrowDeployable,
-  buildSwapOnWithdraw,
-} from "@obsidion/app-client/withdraw_escrows/swap.js"
-import {
   type FinalizationRequestBroadcastParams,
   finalizationRequestCallFor,
 } from "@obsidion/app-client/withdrawal_finalization_request.js"
-import type { BroadcastL1Operation } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import { encodePlainWithdrawalPayload } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import {
@@ -41,13 +35,9 @@ import type {
   PlainWithdrawalContext,
   WithdrawOperation,
 } from "../../oxide/withdrawal/plainWithdrawal.js"
-import {
-  swapOutputForRoute,
-  type SwapOnWithdrawPlan,
-  type SwapRecovery,
-} from "../../oxide/escrow/swapOnWithdraw.js"
+import type { SwapRecovery } from "../../oxide/escrow/swapOnWithdraw.js"
 import { assertRouteOnExecutor } from "../../oxide/holdings/holdingDeployment.js"
-import { encodeWithdrawalMemo, memoDerivesEscrow, type EscrowMemo } from "./withdrawalMemo.js"
+import { encodeWithdrawalMemo } from "./withdrawalMemo.js"
 
 export type WithdrawalDeployment = Pick<
   OxideEnvTuple,
@@ -65,27 +55,8 @@ export type WithdrawalDeployment = Pick<
 export interface WithdrawalOptions {
   /** The source deployment. Absent: the contract service's current tuple. */
   tuple?: WithdrawalDeployment
-  /** Reads the executor's fee, and a swap factory, which must confirm the escrow before the burn is planned. */
+  /** Reads the executor's fee. */
   l1: Pick<PublicClient, "readContract">
-  /** Swap-on-withdraw: the burn pays this escrow, and the escrow's swap broadcast rides the burn tx. */
-  swap?: Pick<SwapOnWithdrawPlan, "escrowArgs" | "recovery">
-  /**
-   * An escrow oxide-client built (a Sky savings move or a bridge-out): the burn pays `escrow` under
-   * its `userPayload`, and the escrow's `l1Operation` rides the burn tx. `broadcaster` is the L2
-   * broadcaster of the deployment whose relayer runs it; absent, the source's. `memo` is what the
-   * escrow address commits to, checked against `escrow` and carried in the burn's recovery memo.
-   * `executor` is the executor the burn pays; absent, the source's plain one. `withdrawalFee` is
-   * what that executor takes, as the escrow was priced with: a Sky withdrawal executor takes none.
-   */
-  escrow?: {
-    escrow: EthAddress
-    userPayload: Buffer
-    l1Operation: BroadcastL1Operation
-    broadcaster?: string
-    memo: Exclude<EscrowMemo, { swap: unknown }>
-    executor?: Address
-    withdrawalFee: bigint
-  }
   /**
    * A vault move `buildMove` built, a bridge-out `buildExecutorBridgeOut` built, an unwrap
    * `buildExecutorUnwrap` built, or an ETH swap `buildExecutorSwap` built: the burn pays
@@ -192,9 +163,8 @@ export interface PlannedBurn {
 /**
  * Plan a burn of `amount` from `from` to `recipient`, and the finalization request the same tx broadcasts. A
  * stablecoin payout settles into the deployment's stablecoin withdrawal executor, whose subsidy the request targets.
- * Any other burn settles into the plain withdrawal executor: a swap or escrow withdrawal pays the escrow `recipient`
- * names and broadcasts the escrow's run too. A vault move, an executor bridge-out, an executor unwrap or an executor
- * ETH swap pays the `MultiStepExecutor` `recipient` names, and is refused beside an escrow or a swap.
+ * A vault move, an executor bridge-out, an executor unwrap or an executor ETH swap pays the `MultiStepExecutor`
+ * `recipient` names. Any other burn settles into the plain withdrawal executor.
  */
 export async function planPayout(
   wallet: ObsidionWallet,
@@ -213,12 +183,12 @@ export async function planPayout(
   if (!tuple.plainWithdrawalExecutor || !tuple.l2Broadcaster) {
     throw new Error("The withdrawal deployment has no plain withdrawal executor or broadcaster")
   }
-  if (options.multiStep) assertMultiStepBurn(burn, options, options.multiStep, tuple.feeJar)
-  const executor = EthAddress.fromString(options.escrow?.executor ?? tuple.plainWithdrawalExecutor)
+  if (options.multiStep) assertMultiStepBurn(burn, options.multiStep, tuple.feeJar)
+  const executor = EthAddress.fromString(tuple.plainWithdrawalExecutor)
   const dai = EthAddress.fromString(tuple.token)
   const [broadcaster, fee] = await Promise.all([
     registerBroadcaster(wallet, service, tuple.l2Broadcaster),
-    options.escrow?.withdrawalFee ?? readPlainWithdrawalFee(options.l1, executor),
+    readPlainWithdrawalFee(options.l1, executor),
   ])
 
   const portal = EthAddress.fromString(tuple.portal)
@@ -237,86 +207,13 @@ export async function planPayout(
     }
   }
 
-  if (options.escrow) {
-    const { escrow, userPayload, l1Operation: run, broadcaster: runner, memo } = options.escrow
-    if (!escrow.equals(burn.recipient)) {
-      throw new Error("The escrow differs from the withdrawal destination")
-    }
-    if (!memoDerivesEscrow(memo, escrow.toString() as Address)) {
-      throw new Error("The escrow args do not derive the withdrawal destination")
-    }
-    const runBroadcaster =
-      !runner || runner.toLowerCase() === tuple.l2Broadcaster.toLowerCase()
-        ? broadcaster
-        : await registerBroadcaster(wallet, service, runner)
-    return {
-      executor,
-      plainWithdrawal,
-      userPayload,
-      finalizationRequest,
-      memo: encodeWithdrawalMemo(memo),
-      broadcasts: [broadcastL1Operation(runBroadcaster, run)],
-    }
-  }
-
-  if (!options.swap) {
-    return {
-      executor,
-      plainWithdrawal,
-      userPayload: plainUserPayload(burn.recipient),
-      finalizationRequest,
-      memo: Buffer.alloc(0),
-      broadcasts: [],
-    }
-  }
-
-  const { escrowArgs: swap, recovery } = options.swap
-  if (!tuple.swapEscrowFactoryV2) throw new Error("The source deployment has no swap factory")
-  const output = swapOutputForRoute(swap.route)
-  if (!output) throw new Error(`Unknown swap route ${swap.route}`)
-  const built = buildSwapOnWithdraw({
-    broadcaster,
-    swapEscrowFactoryV2: EthAddress.fromString(tuple.swapEscrowFactoryV2),
-    dai,
-    from: burn.from,
-    plainWithdrawalExecutor: { address: executor, fee },
-    amount: burn.amount,
-    withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
-    proverTip: burn.proverTip ?? 0n,
-    portal,
-    route: swap.route,
-    l1Recipient: EthAddress.fromString(swap.recipient),
-    daiForGas: swap.daiForGas,
-    minEthForGas: swap.minEthForGas,
-    recoveryAccount: EthAddress.fromString(recovery.account),
-    relayerTip: swap.relayerTip,
-    nonce: swap.nonce,
-    recoverySalt: recovery.salt,
-  })
-  if (!built.escrow.equals(burn.recipient)) {
-    throw new Error("The swap escrow differs from the withdrawal destination")
-  }
-  if (built.operation.kind !== "withdraw") throw new Error("The swap built no withdrawal")
-  // A factory with another `Args` layout could never deploy the escrow, and the burned DAI would be lost.
-  await assertSwapEscrowDeployable(options.l1, built)
   return {
     executor,
     plainWithdrawal,
-    userPayload: built.operation.userPayload,
+    userPayload: plainUserPayload(burn.recipient),
     finalizationRequest,
-    memo: encodeWithdrawalMemo({
-      swap: {
-        output,
-        recipient: swap.recipient,
-        factory: tuple.swapEscrowFactoryV2 as Address,
-        recoveryCommitment: swap.recoveryCommitment,
-        relayerTip: swap.relayerTip,
-        nonce: swap.nonce,
-        daiForGas: swap.daiForGas,
-        minEthForGas: swap.minEthForGas,
-      },
-    }),
-    broadcasts: [built.broadcast],
+    memo: Buffer.alloc(0),
+    broadcasts: [],
   }
 }
 
@@ -329,8 +226,8 @@ async function planStablecoinPayout(
   options: WithdrawalOptions,
   payout: StablecoinPayout,
 ): Promise<PlannedPayout> {
-  if (options.escrow || options.swap || options.multiStep) {
-    throw new WalletError("invariant", "a stablecoin payout pays its recipient, not an escrow")
+  if (options.multiStep) {
+    throw new WalletError("invariant", "a stablecoin payout pays its recipient, not an executor")
   }
   const { stablecoinWithdrawalExecutor, stablecoinWithdrawalSubsidy, l2Broadcaster } = tuple
   if (!stablecoinWithdrawalExecutor || !stablecoinWithdrawalSubsidy || !l2Broadcaster) {
@@ -434,13 +331,9 @@ export async function planWithdrawal(
  */
 function assertMultiStepBurn(
   burn: PlannedBurn,
-  options: WithdrawalOptions,
   route: NonNullable<WithdrawalOptions["multiStep"]>,
   feeJar: string | undefined,
 ): void {
-  if (options.escrow || options.swap) {
-    throw new WalletError("invariant", "a multi-step burn pays no escrow")
-  }
   const { operation, executor } = route
   if (
     !operation.executor.equals(burn.recipient) ||

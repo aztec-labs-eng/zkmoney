@@ -112,7 +112,10 @@ export function WithdrawalAssetPicker({
   bearer?: boolean
 }) {
   const active = useOxideTuple(useSession())
-  const options = withdrawalReceiveAssets((tuple === undefined ? active : tuple) ?? {}, { bearer })
+  const options = withdrawalReceiveAssets((tuple === undefined ? active : tuple) ?? {}, {
+    bearer,
+    pinned: active ?? undefined,
+  })
   return (
     <AssetPicker {...props} options={only ? options.filter((o) => only.includes(o.id)) : options} />
   )

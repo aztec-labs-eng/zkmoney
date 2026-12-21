@@ -1,5 +1,5 @@
 import { bestEffortSync, diagnosticText, WalletError } from "@obsidion/core/errors"
-import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
+import { readPaylinkSource } from "./paylinkSource"
 import { paylinkRowUrl, paylinkShareUrl } from "../shortLinks"
 /**
  * Web glue for ClaimFPC-sponsored direct paylinks, and for the refund of an email-locked link an
@@ -137,7 +137,6 @@ import {
   stablecoinRecordFields,
   sessionSwapRecoverer,
   runBurn,
-  swapRecordFields,
   withdrawalFailure,
   withdrawalOptions,
   type SwapCommit,
@@ -1588,7 +1587,7 @@ async function claimLinkToL1Flow(
   // The escrow is sized off the note; the burn refuses to sign if the note holds anything else.
   const bridgeLeg =
     bridge &&
-    (await planBridgeLeg(input.session.page, deps, tuple, {
+    (await planBridgeLeg(input.session.page, tuple, {
       ...bridge,
       from: deps.account.getAddress(),
       amount,
@@ -1597,7 +1596,6 @@ async function claimLinkToL1Flow(
       recoverer: await sessionSwapRecoverer(deps.session, tuple),
     }))
   const {
-    swap,
     stablecoin,
     options,
     record: legRecord,
@@ -1616,8 +1614,7 @@ async function claimLinkToL1Flow(
   )
   // A route the burn runs on L1: a bridge-out, or ETH on the executor.
   const routed = bridgeLeg ?? (options && { options, record: legRecord ?? {} })
-  assertPaylinkSwapSource(swap, tuple)
-  const payout = burnPayout({ swap, ...routed?.options })
+  const payout = burnPayout({ ...routed?.options })
   const { withdrawalFee, relayerTip } = burnCharges(
     routed,
     await withdrawalExecutorFee(input.session.page.chain, tuple, payout),
@@ -1626,7 +1623,7 @@ async function claimLinkToL1Flow(
   if (amount <= fee) throw new WalletError("paylink.belowWithdrawalFee", `${amount} <= ${fee}`)
   const withdrawal = routed
     ? { ...withdrawalOptions(chain.l1Client(), tuple), ...routed.options }
-    : payoutOptions(chain.l1Client(), tuple, swap, stablecoin)
+    : payoutOptions(chain.l1Client(), tuple, stablecoin)
   const token = await deps.tokenService.fetchTokenInformation()
   op.describe(`$${formatUnits(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)
@@ -1656,9 +1653,7 @@ async function claimLinkToL1Flow(
       phase: "submitting",
       startTime: deps.session.page.now(),
       deployment: await currentDeployment(tuple, payout),
-      ...(routed
-        ? routed.record
-        : { ...swapRecordFields(swap, quote), ...stablecoinRecordFields(stablecoin) }),
+      ...(routed ? routed.record : stablecoinRecordFields(stablecoin)),
     },
     burn: (seeded, onTxHash) => {
       onStage("proving")
