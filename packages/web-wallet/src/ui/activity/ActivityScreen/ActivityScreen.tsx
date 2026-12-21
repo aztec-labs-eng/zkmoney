@@ -36,7 +36,7 @@ import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNot
 import { OldVersionWithdrawalsNotice } from "../OldVersionWithdrawalsNotice/OldVersionWithdrawalsNotice"
 import { getOldVersionWithdrawalStore } from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
 import { useSavingsAvailable } from "@obsidion/wallet-features/flows/savings/useSavings"
-import { useInvestingAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
+import { investOpen, useInvestingAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
 import {
   ActivityDetailHost,
   useActivityHost,
@@ -136,6 +136,9 @@ function Activity({ pages }: { pages: TransferPages }) {
   const phone = usePhoneLayout()
   const [params, setParams] = useSearchParams()
   const savingsShown = useSavingsAvailable(walletSession)
+  const investShown = useStore(walletSession.investLine, (line) =>
+    investOpen(session.config.invest, line),
+  )
   const [filters, setFilters] = useState<Filters>(() => openingFilters(params))
   const assets = useInvestingAssets(walletSession)
   const [draft, setDraft] = useState<FilterDraft | null>(null)
@@ -233,6 +236,7 @@ function Activity({ pages }: { pages: TransferPages }) {
       onChange={setDraft}
       vaults={vaults}
       savings={savingsShown || filters.account === "savings"}
+      investments={investShown || filters.account === "investments"}
       today={today}
       onApply={() => apply(draft.filters)}
       titleId={titleId}

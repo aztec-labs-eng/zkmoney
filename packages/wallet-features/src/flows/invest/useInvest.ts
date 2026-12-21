@@ -11,6 +11,9 @@ import {
   type ReadonlyStore,
   type Session,
   type SpotAsset,
+  type SpotPriceRead,
+  type ChainReads,
+  type QueryEntry,
 } from "@obsidion/front-core/headless"
 import { useAfter, useStore } from "@obsidion/front-core/react"
 import { NO_INVESTING_ASSETS, selectInvestingAssets, type InvestingAssets } from "./investAsset"
@@ -39,6 +42,24 @@ export function useInvest({
   const shown = useAfter(milestones, SHOWN_AFTER)
   const line = useStore(investLine)
   return { ...line, available: shown && investOpen(page.config.invest, line) }
+}
+
+/**
+ * What the Investments preview reads: every investing asset with its decimals, and their prices,
+ * each in one load.
+ */
+export function useInvestPreviewReads({
+  page,
+}: {
+  page: {
+    chain: Pick<ChainReads, "spotAssets">
+    spotPrices: QueryEntry<readonly SpotPriceRead[]>
+  }
+}): {
+  assets: QueryState<readonly SpotAsset[]>
+  prices: QueryState<readonly SpotPriceRead[]>
+} {
+  return { assets: useStore(page.chain.spotAssets), prices: useStore(page.spotPrices) }
 }
 
 /** The day's price change of each line's asset, at the line's index, as its reads stand. */

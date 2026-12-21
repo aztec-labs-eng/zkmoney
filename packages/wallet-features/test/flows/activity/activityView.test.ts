@@ -14,6 +14,7 @@ import {
   type ActivityFilters,
 } from "../../../src/flows/activity/activityView"
 import { selectInvestingAssets, type InvestingAssets } from "../../../src/flows/invest/investAsset"
+import { selectInvestPreview } from "../../../src/flows/invest/assetActivity"
 
 const at = (month: number, day: number, hour = 12, minute = 0, ms = 0) =>
   new Date(2026, month - 1, day, hour, minute, 0, ms).getTime()
@@ -295,9 +296,63 @@ describe("the asset filter", () => {
   it.each([
     ["the asset", { asset: "eth" }],
     ["the Wallet", { account: "wallet" as const }],
+    ["the Investments", { account: "investments" as const }],
   ])("lists nothing under %s filter while the assets are unread or failed", (_, filters) => {
     for (const status of ["pending", "failed"] as const)
       expect(listed(filters, { status })).toEqual({ account: "main", items: [], assets: status })
+  })
+
+  describe("the Investments filter", () => {
+    const only = { status: "ready", assets: [eth] } as const
+    const idsOf = (filters: Partial<ActivityFilters>, assets: InvestingAssets) =>
+      listed(filters, assets).items.map((i) => i.id)
+
+    it.each([
+      ["one asset", only, ["wrapped", "unwrapped"]],
+      ["several assets", read, ["wrapped", "unwrapped", "bought"]],
+    ] as const)("lists what moves any investing asset, with %s", (_, assets, expected) => {
+      expect(idsOf({ account: "investments" }, assets)).toEqual(expected)
+    })
+
+    it.each([
+      ["one asset", only],
+      ["several assets", read],
+    ] as const)("and the Wallet filter split the whole list between them, with %s", (_, assets) => {
+      const wallet = idsOf({ account: "wallet" }, assets)
+      const investments = idsOf({ account: "investments" }, assets)
+      expect(wallet.filter((id) => investments.includes(id))).toEqual([])
+      expect([...wallet, ...investments].sort()).toEqual(idsOf({}, assets).sort())
+    })
+
+    it("lists the same rows as the Investments preview", () => {
+      const amounted = items.map((item) =>
+        "record" in item
+          ? ({
+              ...item,
+              record: { ...item.record, amountAtomic: "1", rawAmount: "1", tokenDecimals: 18 },
+            } as unknown as FeedItem)
+          : item,
+      )
+      const preview = selectInvestPreview({
+        feed: { items: amounted, hydrated: true },
+        assets: {
+          status: "ready",
+          value: [
+            Object.assign({ decimals: 18 }, eth),
+            Object.assign({ decimals: 8 }, btc),
+          ] as never,
+          refreshing: false,
+        },
+        prices: { status: "pending", refreshing: true },
+        symbolOf: (id) => id,
+        grid: undefined,
+        now,
+        limit: 3,
+      })
+      expect(preview?.map((r) => r.item.id).sort()).toEqual(
+        idsOf({ account: "investments" }, read).sort(),
+      )
+    })
   })
 
   describe("the Wallet preview", () => {
@@ -362,6 +417,7 @@ describe("openingFilters", () => {
   it.each([
     ["account=wallet", { ...NO_FILTERS, account: "wallet" }],
     ["account=savings", { ...NO_FILTERS, account: "savings" }],
+    ["account=investments", { ...NO_FILTERS, account: "investments" }],
     ["asset=eth", { ...NO_FILTERS, asset: "eth" }],
     ["account=other", NO_FILTERS],
     ["", NO_FILTERS],

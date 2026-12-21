@@ -16,7 +16,7 @@ import {
 
 export { isUnclaimedLink }
 
-export type ActivityAccount = "wallet" | "savings"
+export type ActivityAccount = "wallet" | "savings" | "investments"
 export type ActivityType = "sent" | "received" | "deposits" | "withdrawals" | "moves"
 export type ActivityStatus = "completed" | "inProgress" | "failed"
 export type ActivityPeriod = "last7" | "last30" | "thisYear"
@@ -27,7 +27,8 @@ export type ActivityDate = { period: ActivityPeriod } | { from: CalendarDay; to:
 export interface ActivityFilters {
   /**
    * Unset lists the Wallet's feed, which carries every Savings move and investing asset's activity
-   * too. `wallet` leaves out what moves an investing asset; an asset filter wins over it.
+   * too. `wallet` leaves out what moves an investing asset, and `investments` keeps only that; an asset
+   * filter wins over either.
    */
   account?: ActivityAccount
   /** A holding id; applies under Savings only. */
@@ -44,12 +45,13 @@ export interface ActivityFilters {
 export const NO_FILTERS: ActivityFilters = { types: [], statuses: [] }
 
 /**
- * The filters Activity opens with from its link: `?account=wallet` or `?account=savings` for an
- * account's "View all", `?asset=` for an investing asset's.
+ * The filters Activity opens with from its link: `?account=wallet`, `?account=savings` or
+ * `?account=investments` for an account's "View all", `?asset=` for an investing asset's.
  */
 export function openingFilters(params: Pick<URLSearchParams, "get">): ActivityFilters {
   const account = params.get("account")
-  if (account === "wallet" || account === "savings") return { ...NO_FILTERS, account }
+  if (account === "wallet" || account === "savings" || account === "investments")
+    return { ...NO_FILTERS, account }
   const asset = params.get("asset")
   return asset ? { ...NO_FILTERS, asset } : NO_FILTERS
 }
@@ -66,7 +68,7 @@ export const ACTIVITY_PERIODS: readonly ActivityPeriod[] = ["last7", "last30", "
 
 export type ActivityList =
   /**
-   * `assets`: the asset or Wallet filter waits on the investing assets' read, `pending` or
+   * `assets`: the asset, Wallet or Investments filter waits on the investing assets' read, `pending` or
    * `failed`, and lists nothing. A failed read is read again, so both wait the same way.
    */
   | { account: "main"; items: readonly FeedItem[]; assets?: "pending" | "failed" }
@@ -192,7 +194,7 @@ export function selectActivity(
     }
   }
   const { asset: id, account } = filters
-  const readsAssets = id !== undefined || account === "wallet"
+  const readsAssets = id !== undefined || account === "wallet" || account === "investments"
   if (readsAssets && investing.status !== "ready")
     return { account: "main", items: [], assets: investing.status }
   const assets = investing.status === "ready" ? investing.assets : []
@@ -200,7 +202,9 @@ export function selectActivity(
   const shows = (item: FeedItem) =>
     id !== undefined
       ? !!asset && movesAsset(item, asset)
-      : account !== "wallet" || !movesInvesting(item, assets)
+      : account === "wallet"
+      ? !movesInvesting(item, assets)
+      : account !== "investments" || movesInvesting(item, assets)
   return {
     account: "main",
     items: paged.filter(
