@@ -57,7 +57,6 @@ export default {
     // Proposed: a feed row's own sweep button.
     sweepRow: "Add",
     recover: "Recover",
-    runSwap: "Run swap manually",
     finalize: "Finalize manually",
     runMove: "Run move manually",
     processManually: "Process manually",

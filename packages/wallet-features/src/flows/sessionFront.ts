@@ -176,6 +176,7 @@ import {
   type WithdrawAuth,
 } from "./withdraw/withdrawGateway"
 import { withdrawReports } from "./withdraw/withdrawReports"
+import { executorReleases } from "./withdraw/swapRecovery"
 import { moveReports } from "./savings/moveReports"
 import { backupReports } from "./backupPasskey/backupReports"
 import { walletOpenedReport } from "./identity/walletOpenedReport"
@@ -1304,6 +1305,13 @@ export function sessionFront(
       movePrice: movePrices(page.query, { moveQuote, vaultSwapQuote }),
       /** What a withdrawal of an investing asset as ETH costs and pays. */
       investWithdrawQuote: investWithdrawQuotes(page.query, page),
+      /** Whether a late executor withdrawal's release runs, read as its exit sheet opens. */
+      executorRelease: executorReleases(page.query, {
+        wallet,
+        account,
+        withdrawals,
+        chain: page.chain,
+      }),
       /** Each link's status, read again while a page follows it. */
       linkStatus: linkStatuses(
         page.query,
