@@ -4,12 +4,13 @@
  * the Session opens, as soon as an `issue` settles, and once the address last handed out is paid.
  */
 import { describe, expect, it, vi } from "vitest"
-import { loadRecords, memoryBackend } from "@obsidion/front-core/headless"
+import { loadRecords, memoryBackend, type SipaDeposits } from "@obsidion/front-core/headless"
 import { verifiedDeadline } from "../../../src/verified/credential"
 import {
   A_MONTH,
   chain,
   issue,
+  LAST,
   LOG,
   newest,
   NEXT,
@@ -80,35 +81,40 @@ describe("verifiedFill", () => {
     expect(world.sent.slice(2)).toEqual([{ step: "authorize" }, { step: "log", notify: true }])
   })
 
-  it.each(["the scan sees", "this device sends"] as const)(
-    "fills again once %s a payment to the address handed out",
-    async (payment) => {
-      const world = chain()
-      world.state.held = LOG
-      world.state.fills = [SIPA]
-      const page = openPage(memoryBackend(), world)
-      await page.opened()
+  it.each<[string, Parameters<SipaDeposits["apply"]>[1]]>([
+    ["the scan sees funds at", { type: "observed", fields: { amount: "1", tokenDecimals: 18 } }],
+    ["this device's send confirms to", { type: "fundingSent", fields: { fundingTxHash: "0x01" } }],
+  ])("fills again once %s the address handed out", async (_, funding) => {
+    const world = chain()
+    world.state.held = LOG
+    world.state.fills = [SIPA]
+    const page = openPage(memoryBackend(), world)
+    await page.opened()
+    await page.run()
+    expect(await page.store.handOut([SIPA], NOW)).toMatchObject({ sipaAddress: SIPA })
+    world.state.fills = [NEXT]
+    world.state.now += 120_000
+
+    // A send this device only began proves nothing: the user may still turn it down.
+    page.hold(SIPA)
+    await page.run()
+    expect(world.to).toEqual([SIPA, SIPA])
+
+    await page.store.apply(SIPA, funding)
+    // The deposit screen waits for the next verified address instead of handing out a plain one.
+    expect((await page.ready()).kind).not.toBe("none")
+    await vi.waitFor(async () => {
       await page.run()
-      expect(await page.store.handOut([SIPA], NOW)).toMatchObject({ sipaAddress: SIPA })
-      world.state.fills = [NEXT]
-      world.state.now += 120_000
+      expect(await page.ready()).toMatchObject({ kind: "ready", address: NEXT })
+    })
+    expect(world.to.slice(2)).toEqual([NEXT, NEXT])
 
-      if (payment === "this device sends") page.pay(SIPA)
-      else
-        await page.store.apply(SIPA, {
-          type: "observed",
-          fields: { phase: "sweeping", amount: "1", tokenDecimals: 18, fee: "0" },
-        })
-
-      // The deposit screen waits for the next verified address instead of handing out a plain one.
-      expect((await page.ready()).kind).not.toBe("none")
-      await vi.waitFor(async () => {
-        await page.run()
-        expect(await page.ready()).toMatchObject({ kind: "ready", address: NEXT })
-      })
-      expect(world.to.slice(2)).toEqual([NEXT, NEXT])
-    },
-  )
+    // Handing the new address out runs nothing.
+    world.state.fills = [LAST]
+    expect(await page.store.handOut([NEXT], world.state.now)).toMatchObject({ sipaAddress: NEXT })
+    await page.run()
+    expect(world.to.slice(2)).toEqual([NEXT, NEXT])
+  })
 
   it.each(["credential", "fill"] as const)(
     "fills and authorizes on the retry of an open whose %s read failed",

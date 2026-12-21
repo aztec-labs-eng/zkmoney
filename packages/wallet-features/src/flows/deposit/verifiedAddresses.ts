@@ -48,7 +48,7 @@ import {
   onVerifiedSet,
   POOL_AFTER,
   SIPA_POOL_MAX_AGE_MS,
-  verifiedPaidSince,
+  verifiedFundedSince,
 } from "./sipaAddresses"
 
 const DAY_MS = 24 * 60 * 60_000
@@ -470,24 +470,23 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
 
 /**
  * When the verified pool's fill counts from, ms: the later of `issued` (`issuedSince`) and
- * `verifiedPaidSince`, which moves once the address last handed out is paid. The paid address then
- * gives up its place, so the next deposit gets a verified address too.
+ * `verifiedFundedSince`, which moves forward each time funds reach an address handed out. The
+ * funded address then gives up its place, so the next deposit gets a verified address too.
  */
 export function verifiedFillSince(
   issued: ReadonlyStore<number>,
   deposits: ReadonlyStore<RecordSet<SipaDeposit>>,
-  paid: ReadonlyStore<ReadonlySet<string>>,
 ): ReadonlyStore<number> {
-  return derived([issued, deposits, paid], (since, { records }, sent) =>
-    Math.max(since, verifiedPaidSince(records, sent) ?? since),
+  return derived([issued, deposits], (since, { records }) =>
+    Math.max(since, verifiedFundedSince(records) ?? since),
   )
 }
 
 /**
  * The Task that derives the verified pool's fresh addresses and sends each its first
- * authorization. It runs when the Session opens, as soon as an `issue` settles, and once the
- * address last handed out is paid (`verifiedFillSince`). It never runs on a hand-out, so no
- * authorization tells when a deposit follows, though one soon after a payment can tie the paid
+ * authorization. It runs when the Session opens, as soon as an `issue` settles, and once funds
+ * reach an address handed out (`verifiedFillSince`). It never runs on a hand-out, so no
+ * authorization tells when a deposit follows, though one soon after a deposit can tie the funded
  * address to the next. Its run after an issue reads the credential the issue wrote, which
  * `readCredentialOnIssue` loads as the issue settles. A failed run retries on its backoff;
  * `verifiedAddresses` takes every later step. The run it writes to `run` tells a waiting sheet

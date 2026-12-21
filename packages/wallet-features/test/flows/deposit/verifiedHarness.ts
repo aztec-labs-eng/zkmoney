@@ -220,7 +220,7 @@ export function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>
   })
   /** The addresses this device sent funds to. */
   const paid = memoryStore<ReadonlySet<string>>(new Set())
-  const since = verifiedFillSince(issuedSince(operations.view, now()), store.view, paid.readonly)
+  const since = verifiedFillSince(issuedSince(operations.view, now()), store.view)
   const fillRun = verifiedFillRunStore()
   const fill = verifiedFill({
     ...deps,
@@ -265,8 +265,8 @@ export function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>
     opened: () => runtime.wake(fill),
     runtime,
     ready,
-    /** This device sends funds to `address`. */
-    pay: (address: string) => paid.set(new Set([...paid.get(), address.toLowerCase()])),
+    /** This device begins a send to `address`: the deposit screen holds it before the approval. */
+    hold: (address: string) => paid.set(new Set([...paid.get(), address.toLowerCase()])),
   }
 }
 

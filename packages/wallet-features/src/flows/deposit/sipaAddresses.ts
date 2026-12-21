@@ -168,13 +168,16 @@ export function selectPaidAddresses(
   return paid
 }
 
-/** Whether funds reached `record`'s address, or this device sent some (`paid`). */
-const paidTo = (record: SipaDeposit, paid: ReadonlySet<string>) =>
+/** Whether funds reached `record`'s address: a scan saw them, or this device's send confirmed. */
+const funded = (record: SipaDeposit) =>
   !isUnfundedSipaDeposit(record) ||
   newestSweep(record) !== undefined ||
   !!record.fundingTxHash ||
-  !!record.funding ||
-  paid.has(record.sipaAddress.toLowerCase())
+  !!record.funding
+
+/** Whether `record` is funded, or this device sent some to it (`paid`). */
+const paidTo = (record: SipaDeposit, paid: ReadonlySet<string>) =>
+  funded(record) || paid.has(record.sipaAddress.toLowerCase())
 
 /**
  * The verified address the rail offers `account` under `set` at `now`, ms: the last one handed out
@@ -199,20 +202,17 @@ export function verifiedOffer(
 }
 
 /**
- * Just after the hand-out of the verified address last handed out, ms, once it is paid, from here
- * (`paid`) or as a scan sees; undefined while it is unpaid or none was handed out. `fillVerified`
- * counts the pool from here on, so the paid address no longer holds its place.
+ * Just after the newest verified hand-out that is `funded`, ms; undefined while none is.
+ * `fillVerified` counts the pool from here on, so a funded address gives up its place and one
+ * handed out later keeps it. A send this device only began is not funding: one the user then
+ * turns down must start no authorization.
  */
-export function verifiedPaidSince(
-  records: readonly SipaDeposit[],
-  paid: ReadonlySet<string>,
-): number | undefined {
-  const shown = records.reduce<SipaDeposit | undefined>(
-    (newest, r) => ((r.verified?.shownAt ?? -1) > (newest?.verified?.shownAt ?? -1) ? r : newest),
-    undefined,
-  )
-  const at = shown?.verified?.shownAt
-  return shown && at !== undefined && paidTo(shown, paid) ? at + 1 : undefined
+export function verifiedFundedSince(records: readonly SipaDeposit[]): number | undefined {
+  const at = records.reduce<number | undefined>((newest, r) => {
+    const shownAt = r.verified?.shownAt
+    return shownAt !== undefined && shownAt > (newest ?? -1) && funded(r) ? shownAt : newest
+  }, undefined)
+  return at === undefined ? undefined : at + 1
 }
 
 /**

@@ -23,6 +23,7 @@ import {
   createSipaAddresses,
   selectPaidAddresses,
   sipaPoolDeployment,
+  verifiedFundedSince,
 } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { selectVerifiedReady } from "@obsidion/wallet-features/flows/deposit/verifiedReady"
 import { defaultConfig, testPage } from "../../support/page"
@@ -349,15 +350,18 @@ describe("depositAddress", () => {
 })
 
 describe("fillVerified", () => {
-  it("fills the verified pool as it stood at `since`: an address handed out after it holds its place", async () => {
-    const { addresses, wallet, keys } = await addressesOver([
-      verified("0x00000000000000000000000000000000000000e4", "ready"),
-    ])
+  it("fills the verified pool as it stood at `since`: an address handed out after it holds its place until funded", async () => {
+    const address = "0x00000000000000000000000000000000000000e4"
+    const { addresses, wallet, keys, store } = await addressesOver([verified(address, "ready")])
     const since = Date.now()
     expect(await addresses.depositAddress("alice", { rail: "verified" })).not.toBeNull()
 
     await expect(addresses.fillVerified(wallet, keys, since)).resolves.toBeUndefined()
-    // From a later `since` the pool is empty, so a fill derives, and the node is down.
-    await expect(addresses.fillVerified(wallet, keys, Date.now() + 1)).rejects.toBe(NODE_DOWN)
+    expect(verifiedFundedSince(store.view.get().records)).toBeUndefined()
+    // Funded, it gives up its place: the pool is empty, so a fill derives, and the node is down.
+    await store.apply(address, { type: "observed", fields: { amount: "1", tokenDecimals: 18 } })
+    const funded = verifiedFundedSince(store.view.get().records)
+    expect(funded).toBeDefined()
+    await expect(addresses.fillVerified(wallet, keys, funded ?? since)).rejects.toBe(NODE_DOWN)
   })
 })

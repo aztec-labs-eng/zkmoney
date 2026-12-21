@@ -922,8 +922,6 @@ export function sessionFront(
   }
   const credential = work?.credential
   const authorizedUntil = credential && credentialDeadline(credential)
-  /** The addresses this device sent funds to: a verified one is never handed out again. */
-  const paid = derived([session.unresolvedSends.view, session.bridgeIns.list], selectPaidAddresses)
   const sipaAddresses =
     sipaKeys &&
     createSipaAddresses({
@@ -942,7 +940,8 @@ export function sessionFront(
             const routes = await verifiedRoutes()
             return routes && verifiedSipaSet(routes.bridge.tuple, routes)
           },
-          paid: () => paid.get(),
+          paid: () =>
+            selectPaidAddresses(session.unresolvedSends.view.get(), session.bridgeIns.list.get()),
         },
       }),
     })
@@ -975,7 +974,6 @@ export function sessionFront(
   const verifiedSince = verifiedFillSince(
     issuedSince(session.operations.view, page.now()),
     sipaDeposits.view,
-    paid,
   )
   /** The verified fill's newest run, which lives as long as the Session. */
   const verifiedRun = verifiedFillRunStore()
