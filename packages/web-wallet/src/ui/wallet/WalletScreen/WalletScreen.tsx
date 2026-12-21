@@ -150,7 +150,10 @@ function Wallet() {
         <Section>
           <SectionHeader
             title={copy.transactions}
-            action={{ label: copy.viewAll, onClick: () => navigate(ACTIVITY_PATH) }}
+            action={{
+              label: copy.viewAll,
+              onClick: () => navigate(`${ACTIVITY_PATH}?account=wallet`),
+            }}
           />
           {!transactions ? (
             <ActivityFeedSkeleton rows={PREVIEW_ROWS} label={false} />

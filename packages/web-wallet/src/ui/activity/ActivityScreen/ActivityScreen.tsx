@@ -50,6 +50,7 @@ import {
   dayOf,
   groupByDay,
   NO_FILTERS,
+  openingFilters,
   removeFilter,
   selectActivity,
   type ActiveFilter,
@@ -104,8 +105,8 @@ function dayLabel(day: string, today: string): string {
 }
 
 /**
- * Activity: the feed under date labels, the way to Requests, and filters. `?account=savings` opens
- * on Savings, which Savings' "View all" links to.
+ * Activity: the feed under date labels, the way to Requests, and filters. `?account=wallet` and
+ * `?account=savings` open on an account, which its "View all" links to.
  */
 export function ActivityScreen() {
   const { transfers, reads } = useSession()
@@ -135,13 +136,7 @@ function Activity({ pages }: { pages: TransferPages }) {
   const phone = usePhoneLayout()
   const [params, setParams] = useSearchParams()
   const savingsShown = useSavingsAvailable(walletSession)
-  const [filters, setFilters] = useState<Filters>(() =>
-    params.get("account") === "savings"
-      ? { ...NO_FILTERS, account: "savings" }
-      : params.get("asset")
-      ? { ...NO_FILTERS, asset: params.get("asset")! }
-      : NO_FILTERS,
-  )
+  const [filters, setFilters] = useState<Filters>(() => openingFilters(params))
   const assets = useInvestingAssets(walletSession)
   const [draft, setDraft] = useState<FilterDraft | null>(null)
   const panelId = useId()
@@ -354,8 +349,7 @@ function Activity({ pages }: { pages: TransferPages }) {
           ariaLabel={copy.applied}
         />
       )}
-      {(!hydrated || assetsRead === "pending") && <ActivityFeedSkeleton />}
-      {hydrated && assetsRead === "failed" && <EmptyState body={copy.assetsFailed} />}
+      {(!hydrated || assetsRead) && <ActivityFeedSkeleton />}
       {shown &&
         days.map(({ day, rows }) => (
           <Section key={day}>

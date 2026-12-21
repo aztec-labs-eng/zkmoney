@@ -43,6 +43,17 @@ export interface ActivityFilters {
 
 export const NO_FILTERS: ActivityFilters = { types: [], statuses: [] }
 
+/**
+ * The filters Activity opens with from its link: `?account=wallet` or `?account=savings` for an
+ * account's "View all", `?asset=` for an investing asset's.
+ */
+export function openingFilters(params: Pick<URLSearchParams, "get">): ActivityFilters {
+  const account = params.get("account")
+  if (account === "wallet" || account === "savings") return { ...NO_FILTERS, account }
+  const asset = params.get("asset")
+  return asset ? { ...NO_FILTERS, asset } : NO_FILTERS
+}
+
 export const ACTIVITY_TYPES: readonly ActivityType[] = [
   "sent",
   "received",
@@ -56,7 +67,7 @@ export const ACTIVITY_PERIODS: readonly ActivityPeriod[] = ["last7", "last30", "
 export type ActivityList =
   /**
    * `assets`: the asset or Wallet filter waits on the investing assets' read, `pending` or
-   * `failed`, and lists nothing.
+   * `failed`, and lists nothing. A failed read is read again, so both wait the same way.
    */
   | { account: "main"; items: readonly FeedItem[]; assets?: "pending" | "failed" }
   | { account: "savings"; items: readonly MoveItem[] }

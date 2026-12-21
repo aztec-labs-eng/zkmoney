@@ -6,6 +6,7 @@ import {
   groupByDay,
   isUnclaimedLink,
   NO_FILTERS,
+  openingFilters,
   removeFilter,
   selectActivity,
   selectWalletPreview,
@@ -324,6 +325,22 @@ describe("the asset filter", () => {
       },
     )
 
+    it("agrees with the Wallet filter its View all opens: the same items once read, both waiting until then", () => {
+      const filter = (assets: InvestingAssets) =>
+        selectActivity(
+          feed,
+          items,
+          openingFilters(new URLSearchParams("account=wallet")),
+          now,
+          assets,
+        )
+      expect(filter(read).items).toEqual(selectWalletPreview(home, read))
+      for (const status of ["pending", "failed"] as const) {
+        expect(selectWalletPreview(home, { status })).toBeUndefined()
+        expect(filter({ status })).toMatchObject({ items: [], assets: status })
+      }
+    })
+
     it("is unread while the feed is", () => {
       expect(selectWalletPreview({ ...home, hydrated: false }, read)).toBeUndefined()
     })
@@ -338,5 +355,17 @@ describe("groupByDay", () => {
       ["2026-11-12", ["received"]],
       ["2025-12-31", ["lastYear"]],
     ])
+  })
+})
+
+describe("openingFilters", () => {
+  it.each([
+    ["account=wallet", { ...NO_FILTERS, account: "wallet" }],
+    ["account=savings", { ...NO_FILTERS, account: "savings" }],
+    ["asset=eth", { ...NO_FILTERS, asset: "eth" }],
+    ["account=other", NO_FILTERS],
+    ["", NO_FILTERS],
+  ])("opens ?%s on its filter", (query, filters) => {
+    expect(openingFilters(new URLSearchParams(query))).toEqual(filters)
   })
 })
