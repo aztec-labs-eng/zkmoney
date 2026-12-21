@@ -10,7 +10,8 @@ Ethereum shows each withdrawal's amount, token, destination and time, but not th
 
 1. Select **Withdraw**, then **To an Ethereum address**.
 2. Paste the address.
-3. Enter the amount and choose the token that arrives: DAI, USDC, USDT or ETH.
+3. Enter the amount. It arrives as USDC, which more exchanges accept than DAI, unless you pick DAI,
+   USDT or ETH.
 4. Choose how much ETH to add for the address's network fees.
 5. Choose a speed and confirm with the passkey.
 
@@ -58,7 +59,7 @@ zk.money offers Fast only when it can guarantee that time can be saved.
 
 Fees come out of the amount sent.
 
-- A withdrawal as DAI costs $0.20, split between the release on Ethereum and the
+- A withdrawal as DAI or USDC costs $0.20, split between the release on Ethereum and the
   [fee-paying contract](/docs/glossary#fee-paying-contract).
 - A swap, added ETH or a bridge adds the relayer's tip at the current Ethereum gas price. A bridge
   also adds the bridging fee.

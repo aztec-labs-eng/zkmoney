@@ -34,6 +34,9 @@ USDT through Curve. You pay the price of that swap. If the swap would return les
 every 100 USDC or USDT, it does not go through, and the deposit stays at its address. A deposit of
 100 USDC does not necessarily become 100 DAI.
 
+A withdrawal that arrives as USDC is swapped from DAI through Maker's LitePSM, which charges no swap
+fee today: each DAI left after the withdrawal fee becomes one USDC.
+
 ## Network fees inside zk.money
 
 No network fees are paid in zk.money today. You get **100 free transactions per day**. A payment, a

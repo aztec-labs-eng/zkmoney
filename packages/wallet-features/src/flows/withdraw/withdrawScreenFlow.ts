@@ -56,7 +56,10 @@ import {
   type WithdrawStep,
 } from "./withdrawQuoteView"
 import type { WithdrawalSpeed } from "../../withdraw/withdrawalSpeed"
-import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
+import {
+  DEFAULT_WITHDRAWAL_RECEIVE_ASSET,
+  type WithdrawalReceiveAsset,
+} from "../../withdraw/withdrawAssets"
 import { connectedRecipient } from "./walletRecipient"
 import type { WithdrawStart } from "./withdrawStart"
 import type { WithdrawFlowEntry } from "../../withdrawEntry"
@@ -142,7 +145,7 @@ export function withdrawInitial(
       start?.chosen ?? (atAmount ? { recipient: entry.recipient!, name: entry.name } : undefined),
     route: {
       chainId: start?.chainId ?? entry.startChainId ?? l1ChainId,
-      coin: start?.coin ?? "DAI",
+      coin: start?.coin ?? DEFAULT_WITHDRAWAL_RECEIVE_ASSET,
     },
     amount: { text: start?.amount ?? "", side: start?.side ?? "from", maxed: !!start?.maxed },
     gasAtomic: start?.gasAtomic ?? 5n * 10n ** BigInt(DEFAULT_DECIMALS),
