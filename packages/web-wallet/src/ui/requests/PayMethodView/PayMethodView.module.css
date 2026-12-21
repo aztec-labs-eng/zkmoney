@@ -1,0 +1,7 @@
+/* A detail's copy button, at its row's end. */
+:global(.zkm-btn-reset).copy {
+  display: inline-flex;
+  flex: none;
+  padding: 4px;
+  border-radius: var(--radius-8, 8px);
+}

@@ -267,7 +267,7 @@ describe("a send that stops before any transfer", () => {
     })
     await flow.send()
     expect(callbacks.onSent).toHaveBeenCalledWith(
-      expect.objectContaining({ txHash: SENT, amount: "2.25" }),
+      expect.objectContaining({ txHash: SENT, amountAtomic: 2_250_000_000_000_000_000n }),
     )
     expect(callbacks.onSendFailed).toHaveBeenCalledOnce()
     expect(report).toHaveBeenCalledWith(broken, "deposit:confirm")
@@ -288,6 +288,22 @@ describe("the sending wallet", () => {
         { address: ACCOUNT, l1Wallet: { provenance: "deposit-attested", walletName: "Rabby" } },
       ]),
     )
+  })
+
+  it("saves a payer's hold before the wallet prompt, with what the wallet is asked to send", async () => {
+    const { flow, callbacks } = world(
+      async (params) => {
+        expect(callbacks.onApproving).not.toHaveBeenCalled()
+        await params.beforeSend?.()
+        expect(callbacks.onApproving).toHaveBeenCalledWith(expect.any(String), 225n * 10n ** 16n)
+        return broadcast(params)
+      },
+      1,
+      "bob",
+    )
+    await flow.send()
+    expect(callbacks.onApproving).toHaveBeenCalledOnce()
+    expect(callbacks.onSent).toHaveBeenCalledOnce()
   })
 
   it("stays out of the saved wallets when it pays someone else", async () => {

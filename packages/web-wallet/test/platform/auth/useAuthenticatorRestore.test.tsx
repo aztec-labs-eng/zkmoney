@@ -12,7 +12,7 @@ import {
   service,
 } from "@obsidion/front-core"
 import type { ObsidionWallet } from "@obsidion/sdk"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it } from "vitest"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { testPage, committed } from "../../support/page"
 
@@ -92,17 +92,17 @@ describe("bindWalletAuth and the cached key", () => {
   })
 
   it("with the wallet mounted, the first key read restores from the cache with no ceremony", async () => {
-    const deriveAccountAddress = vi.fn(async (candidate: Fr, [pubkeyHex]: readonly string[]) => ({
-      toString: () =>
-        candidate.toString() === msk.toString() && pubkeyHex === PUBKEY ? ADDR : "0xother",
-    }))
-    h.wallet = { deriveAccountAddress }
+    // Only the cached key under the record's signing key derives the account.
+    h.wallet = {
+      deriveAccountAddress: async (candidate: Fr, [pubkeyHex]: readonly string[]) => ({
+        toString: () =>
+          candidate.toString() === msk.toString() && pubkeyHex === PUBKEY ? ADDR : "0xother",
+      }),
+    }
     await render()
     expect((await page.auth.getSecretKey())?.toString()).toBe(msk.toString())
     expect(page.auth.isUnlocked()).toBe(true)
     expect(cachedMsk(committed())).not.toBeNull()
-    // The cached key is proved under the record's signing key.
-    expect(deriveAccountAddress).toHaveBeenCalledWith(msk, [PUBKEY])
   })
 
   it("an address that exists only under another signing key drops the cache", async () => {

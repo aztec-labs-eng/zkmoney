@@ -251,7 +251,7 @@
   },
   "paylink_email": {
     "dir": "packages/contracts/contracts/paylink/paylink_email",
-    "source": "59911bcf9bfb25e6e0dcb68b7aa0d7ebd406a0b35df63ae9cf7a46eb8f975374",
+    "source": "3414466c57e8ed814c6fbe3425b117ef258a4ea32ca01e59730f475887ff5f4e",
     "aztecVersion": "6.0.0",
     "deps": [
       "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
@@ -264,7 +264,7 @@
     ],
     "artifacts": {
       "paylink_email-PaylinkEmail.json": {
-        "sha256": "0dcbd59f914c219c5625c5db91c94c2f9e31f916f90cc33ab94436241afedfa6",
+        "sha256": "a95dc695726e2c86770758756e89f7e0f7a0f0f76465002ea0d415e3ce79a15a",
         "classId": "0x009eadb30bac16703cd1043228f746ed771d483caca544b7a5c825f905addbc6"
       }
     }

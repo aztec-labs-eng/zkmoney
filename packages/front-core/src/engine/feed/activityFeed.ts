@@ -26,7 +26,7 @@ import {
   sipaReasonShown,
   type SipaProcessingState,
 } from "../../core/services/deposits/sipaProcessing"
-import { isFirstSipaPayment, sipaCredits } from "../../core/services/deposits/sipaCredits"
+import { sipaCredits } from "../../core/services/deposits/sipaCredits"
 import {
   isAccountMoveSipa,
   isSettledSipaPhase,
@@ -71,6 +71,7 @@ import {
   backupAddRunning,
   backupAdded,
   backupFee,
+  registrationCost,
   bridgeItemTime,
   depositExitOffer,
   depositRowPayment,
@@ -84,7 +85,6 @@ import {
   registrationFor,
   registrationTagForDeposit,
   registrationTagForSipa,
-  tagPriceOf,
   withdrawalExit,
   withdrawalIntent,
   type BackupFee,
@@ -99,6 +99,7 @@ import { derived, type ReadonlyStore } from "../store/store"
 import { selectMoveState, type MoveState } from "../moves/moveState"
 import { isMoveSettled, landsIn, type MoveRecord } from "../moves/moveTransition"
 import { fulfillingReceive, type PaymentRequest } from "../messaging/requests"
+import { rowKey } from "../transfers/transfers"
 
 /** An amount in base units at its decimals. */
 export interface Money {
@@ -193,6 +194,11 @@ export interface FeedContext {
    * waiting there, which the Passkeys panel's check finds.
    */
   previousAccount?: string
+  /**
+   * The account is saved but not activated: the chain holds nothing of it yet, so the feed waits
+   * for its saved records only, not for the history scan or the Savings replay.
+   */
+  activating?: boolean
 }
 
 interface Base {
@@ -264,6 +270,8 @@ export type FeedItem = Base &
         added?: true
         /** A backup passkey funding's fee and hold, as {@link backupFee} reads them. */
         fee?: BackupFee
+        /** A registration burn's cost, as {@link registrationCost} reads it. */
+        cost?: bigint
         /** A backup passkey funding whose add still runs, as {@link backupAddRunning} reads it. */
         running?: true
       }
@@ -279,11 +287,6 @@ export type FeedItem = Base &
         /** A backup passkey's deposit that was swept: the add ran. */
         added?: true
         tag?: string
-        /**
-         * The price its tag purchase row lists, in the record's units. The row's figure adds it to
-         * what landed, so the two rows net what the balance gained.
-         */
-        tagPrice?: bigint
         offer: DepositOffer | null
         /** What the timestamp slot says instead of the time. */
         subline?: { reason: SipaProcessingState["reason"]["kind"] } | "stuck"
@@ -292,7 +295,6 @@ export type FeedItem = Base &
         /** The bridge-in that paid the address from another chain. */
         bridgeIn?: BridgeInRecord
       }
-    | { kind: "tagPurchase"; record: SipaDeposit; tag: string; price: bigint }
     | { kind: "registration" }
     | { kind: "oldVersionWithdrawal"; record: OldVersionWithdrawal }
     | {
@@ -375,11 +377,11 @@ export interface Feed {
 
 const lower = (value: string) => value.toLowerCase()
 
-/** A request's amount. Rows from before `amountAtomic` carry only the dollar figure. */
-export function requestMoney(request: PaymentRequest): Money {
-  if (request.amountAtomic !== undefined && request.tokenDecimals !== undefined)
-    return { atomic: BigInt(request.amountAtomic), decimals: request.tokenDecimals }
-  return { atomic: BigInt(Math.round(request.amount * 100)), decimals: 2 }
+/** A stored request's or Receive code's amount, as the `Money` a view formats. */
+export function requestMoney(
+  request: Pick<PaymentRequest, "amountAtomic" | "tokenDecimals">,
+): Money {
+  return { atomic: BigInt(request.amountAtomic), decimals: request.tokenDecimals }
 }
 
 const isExpired = (request: PaymentRequest, now: number) =>
@@ -399,7 +401,9 @@ export function isFromNonContact(
   request: Pick<PaymentRequest, "direction" | "contactTag">,
   contactTags: ReadonlySet<string>,
 ): boolean {
-  return request.direction === "incoming" && !contactTags.has(request.contactTag.toLowerCase())
+  return (
+    request.direction === "incoming" && !contactTags.has(request.contactTag.trim().toLowerCase())
+  )
 }
 
 /** The inbox for requests from non-contacts: pending, unexpired, unpaid, newest first. */
@@ -421,7 +425,7 @@ export interface PaidLinkPayer {
 
 /** Who paid a request link, from the receive that paid it. */
 export function payerForPaidLink(
-  request: Pick<PaymentRequest, "fulfillmentTxHash">,
+  request: Pick<PaymentRequest, "id" | "fulfillmentTxHash">,
   rows: readonly Transaction[],
   contacts: readonly ContactRow[],
 ): PaidLinkPayer | undefined {
@@ -568,7 +572,7 @@ function txItems(
       }
       return {
         kind: "tx",
-        id: tx.txHash || tx.id,
+        id: rowKey(tx),
         ts: tx.timestamp,
         direction: tx.action === "send" || create ? "out" : "in",
         pending: tx.status === "pending",
@@ -753,6 +757,7 @@ function withdrawalItem(
     ...(added ? { added: true as const } : {}),
     ...(running ? { running: true as const } : {}),
     fee: backupFee(record, sources.rotations, recipient, ops),
+    cost: registrationCost(record, recipient),
   }
 }
 
@@ -791,26 +796,7 @@ function depositItems(
     : offer?.waiting
     ? ("stuck" as const)
     : undefined
-  // The tag's price came out of the address's first payment before it reached L2; its own row says
-  // where it went.
-  const price = tagPriceOf(record)
-  const purchase: FeedItem[] =
-    tag && price && record.phase === "claimed" && isFirstSipaPayment(record)
-      ? [
-          {
-            kind: "tagPurchase",
-            id: `${record.sipaAddress}:tag`,
-            ts: ts - 1,
-            direction: "out",
-            pending: false,
-            record,
-            tag,
-            price,
-          },
-        ]
-      : []
   return [
-    ...purchase,
     {
       kind: "deposit",
       // A past payment to the address is a row of its own.
@@ -834,7 +820,6 @@ function depositItems(
         ? { added: true as const }
         : {}),
       tag,
-      ...(purchase.length ? { tagPrice: price } : {}),
       offer,
       subline,
       arriving: arriving ? { net: burn && migrationAmounts(burn)?.netAtomic } : undefined,
@@ -1175,7 +1160,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       sources.bridgeIns.hydrated &&
       movesRead &&
       (ctx.contacts.hydrated || ctx.contacts.failed) &&
-      !sources.catchingUp,
+      (ctx.activating === true || !sources.catchingUp),
     requestsUnavailable: ctx.contacts.failed,
     oldVersionWithdrawalsUnread: sources.oldVersionWithdrawalsUnread === true,
     // The store, not the feed: the feed hides a deposit behind the burn that paid it.
@@ -1198,7 +1183,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       items: holdingMoves.items
         .map((item) => ({ ...item, direction: item.move.direction }))
         .sort((a, b) => b.ts - a.ts),
-      hydrated: movesRead && (moves.length > 0 || sources.movesReplayed),
+      hydrated: movesRead && (moves.length > 0 || sources.movesReplayed || ctx.activating === true),
     },
     csv: {
       transactions: rows,
@@ -1246,16 +1231,11 @@ export function selectActivity<T extends Base & { kind?: string }>(
   return items.filter((item) => matchesFilter(item, filter))
 }
 
-/** Requests' boxes: the unpaid ones made by the user, those made to them, and the inbox count. */
-export function selectRequests(
-  feed: Feed,
-  nonContacts: number,
-): { sent: FeedItem[]; received: FeedItem[]; receivedCount: number } {
+/** Requests' boxes: the unpaid ones made by the user and those made to them by contacts. */
+export function selectRequests(feed: Feed): { sent: FeedItem[]; received: FeedItem[] } {
   const unpaid = feed.items.filter(isUnpaidRequest)
-  const received = unpaid.filter(isIncomingRequest)
   return {
     sent: unpaid.filter((item) => !isIncomingRequest(item)),
-    received,
-    receivedCount: received.length + nonContacts,
+    received: unpaid.filter(isIncomingRequest),
   }
 }

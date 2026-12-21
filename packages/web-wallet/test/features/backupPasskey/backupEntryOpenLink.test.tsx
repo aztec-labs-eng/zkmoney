@@ -14,6 +14,7 @@ import {
   recordOf,
   type BalanceView,
   type PaylinkTransaction,
+  type ReplayedMove,
 } from "@obsidion/front-core"
 
 declare global {
@@ -107,6 +108,8 @@ let root: Root
 const rescanned = memoryStore<boolean | undefined>(undefined)
 const wake = vi.fn()
 const markPaylinksRescanned = (complete: boolean) => rescanned.set(complete)
+/** Whether the session has read every Savings move the account made. */
+const savingsReplayed = memoryStore(true)
 /** Main Account's balance as the session shows it. */
 const MAIN: BalanceView = {
   main: { atomic: 3n * DAI },
@@ -123,6 +126,7 @@ const mainBalance = memoryStore(MAIN)
 beforeEach(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   rescanned.set(undefined)
+  savingsReplayed.set(true)
   wake.mockClear()
   const open = switchSession(
     activeNamespace(testCore().device),
@@ -142,7 +146,7 @@ beforeEach(async () => {
       createObsidionAccount: async () => ({ getAddress: () => ({ toString: () => ONE_KEY }) }),
     }),
     contractService: fixed("contractService", {}),
-    savingsReplayed: memoryStore(true).readonly,
+    savingsReplayed: savingsReplayed.readonly,
     paylinkSweep: {
       rescanned: rescanned.readonly,
       checking: memoryStore(false).readonly,
@@ -341,5 +345,66 @@ describe("the backup entry's chain read", () => {
     })
     await settle()
     expect(facts).toMatchObject({ links: 1, linkHold: { kind: "creating" } })
+  })
+})
+
+/** A move into a vault, rebuilt from its burn and waiting for its deposit. */
+const vaultMove: ReplayedMove = {
+  id: "replayed-0xb1",
+  holdingId: "fea-vault-svdai",
+  rail: "executor",
+  destination: `0x${"5d".repeat(20)}`,
+  direction: "in",
+  amount: 100n * DAI,
+  nonce: "0x02",
+  recipientCommitment: "0x03",
+  scanFrom: 0n,
+  withdrawalId: `0x${"0d".repeat(32)}`,
+  phase: "burned",
+  startTime: (NOW - 600) * 1000,
+  replayedFrom: `0x${"b1".repeat(32)}`,
+}
+
+describe("the backup entry on a fresh device with a Savings move in flight", () => {
+  beforeEach(() => markPaylinksRescanned(true))
+
+  it("checks after the moves replay outlasts its wait, and never offers the add", async () => {
+    savingsReplayed.set(false)
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    try {
+      await act(async () => openTestSession().milestones.mark("firstBalance"))
+      await act(async () => vi.advanceTimersByTimeAsync(10 * 60_000))
+    } finally {
+      vi.useRealTimers()
+    }
+    await settle()
+    expect(facts).toBe("checking")
+  })
+
+  it("checks until the rail-change replay rebuilds the move, then waits for it to land", async () => {
+    // The first pass ran with no vault rail: it marks the milestone with no move to show.
+    savingsReplayed.set(false)
+    await sync()
+    await settle()
+    expect(facts).toBe("checking")
+
+    await act(async () => {
+      await openTestSession().moves.apply(vaultMove.id, { type: "replayed", record: vaultMove })
+      savingsReplayed.set(true)
+    })
+    await settle()
+    expect(facts).toMatchObject({ savingsMoving: true })
+
+    await act(async () => {
+      const { moves } = openTestSession()
+      await moves.apply(vaultMove.id, {
+        type: "depositSeen",
+        txHash: `0x${"de".repeat(32)}`,
+        deposit: { inboxIndex: 1n, amount: 100n * DAI, at: NOW * 1000 },
+      })
+      await moves.apply(vaultMove.id, { type: "claimed", at: NOW * 1000 })
+    })
+    await settle()
+    expect(facts).toMatchObject({ savingsMoving: false, balance: 3n * DAI })
   })
 })

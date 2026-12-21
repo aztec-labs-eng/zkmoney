@@ -210,6 +210,10 @@ for (const circuit of REFUND_CIRCUITS) {
   }
 }
 
+// oxide-lib compiles a copy of oxide-lib-tee's sources, which Oxide's own script writes into its
+// src/tee/. It goes before the builds, whose freshness check reads src/.
+run("node", ["scripts/copy_tee_sources.mjs"], resolve(YARN_PROJECT, "oxide-lib"))
+
 // --- tsc build per package -------------------------------------------------
 
 // Resolve a tsc binary from any sibling workspace that has typescript hoisted.

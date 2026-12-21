@@ -1,4 +1,4 @@
-import { RowChevron, SettingsRow } from "@obsidion/web-ds"
+import { MenuListRow } from "@obsidion/web-ds"
 import {
   selectCredentialAction,
   selectCredentialDetail,
@@ -17,12 +17,12 @@ export function CredentialRow({
 }) {
   const due = selectCredentialAction(standing) !== undefined
   return (
-    <SettingsRow
+    <MenuListRow
       icon="check-seal"
-      label={copy.credential.title}
-      description={selectCredentialDetail(standing, formatLocalDay)}
+      title={copy.credential.title}
+      subtitle={selectCredentialDetail(standing, formatLocalDay)}
+      wrap
       onClick={due ? onClick : undefined}
-      trailing={due ? <RowChevron /> : undefined}
     />
   )
 }

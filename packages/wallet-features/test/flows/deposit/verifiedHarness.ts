@@ -3,7 +3,7 @@
  * real credential Query, with the sends, the witness, the credential's read and the pool's fill
  * faked at their ports.
  */
-import { formatUnits, type Address } from "viem"
+import type { Address } from "viem"
 import { afterEach, vi } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { createPace } from "@obsidion/core/cadence"
@@ -291,7 +291,7 @@ const fields = (
   recoveryAddress: "",
   l1ChainId: 31337,
   networkId: "0xnet",
-  amount: "0",
+  amountAtomic: "0",
   tokenSymbol: "DAI",
   phase: "resolved",
   startTime: NOW,
@@ -373,7 +373,7 @@ export async function funded(
     type: "observed",
     fields: {
       phase: "sweeping",
-      amount: formatUnits(credit, 18),
+      amountAtomic: credit.toString(),
       tokenDecimals: 18,
       fee: "0",
       ...(claimed ? { endTime: undefined, netAmount: undefined, sweepTxHash: undefined } : {}),

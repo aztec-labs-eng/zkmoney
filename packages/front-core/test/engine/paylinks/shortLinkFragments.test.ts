@@ -17,7 +17,7 @@ describe("shortLinkFragments", () => {
     })
     const answers = [undefined, "full"]
     let reads = 0
-    const entry = shortLinkFragments(query, async () => answers[reads++])(new Uint8Array(16))
+    const entry = shortLinkFragments(query, {}, async () => answers[reads++])(new Uint8Array(16))
     const off = entry.subscribe(() => {})
     await flush()
     expect(entry.get()).toMatchObject({ status: "ready", value: undefined })

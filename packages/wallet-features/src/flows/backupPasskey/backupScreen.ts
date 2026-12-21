@@ -950,7 +950,7 @@ function recordScreen(
       return recoveryScreen(record, "recovered", input)
     case "attention": {
       const left = tracked(record.suspended) ? record.suspended : undefined
-      // Once paid, a route that is not paying is a delay the chain lifts; before, a wait to retry.
+      // Once paid, a sweep that would not run is a delay the chain lifts; before, a wait to retry.
       if (record.attention === "route")
         return left && charged(record, ops) === "funding"
           ? { ...waiting(left), delay: "route" }

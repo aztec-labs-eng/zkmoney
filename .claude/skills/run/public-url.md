@@ -16,7 +16,7 @@ With `SANDBOX_PUBLIC_ORIGIN` set, the dev server (`packages/web-wallet/serviceMo
 
 - accepts the public host, which vite's host check otherwise refuses with 403. A forwarder that rewrites `Host` to `localhost:5173`, as Capy's does, gets the page either way, but without the next point every sandbox request goes to the viewer's own `localhost`;
 - runs a script before the app that sends each request for a loopback service to the path the dev server always serves it at on its own origin: `/svc/node` (8080), `/svc/l1` (8545), `/svc/config` (8083), `/svc/resolver` (5070), `/svc/account` and `/svc/enclave`;
-- uses the public host as the passkey RP. A local build may name any host outside zk.money; a deployed environment's RP cannot change ([browser passkey RPs](../../../docs/account/web-passkey-rps.md)).
+- uses the public host as the passkey RP. A local build may name any host outside zk.money; a deployed environment's RP cannot change ([browser passkey RPs](../../../internal-docs/account/web-passkey-rps.md)).
 
 The profile, the Oxide manifest and the chain keep their `localhost` URLs, because the sandbox writes the manifest's resolver gateway URL into the operator record on L1, and SIPA discovery still matches that URL for a `sandbox.json` written before the manifest named its `resolverOperator`. So only where a request goes changes. Analytics has no mount: point `VITE_ZKMONEY_API_URL` at `/svc/usage` and `ANALYTICS_TARGET` at `http://localhost:5090`.
 

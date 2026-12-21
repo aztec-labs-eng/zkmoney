@@ -1,6 +1,12 @@
-import { useRef, useState, type ComponentProps } from "react"
+import { useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { floorToCents } from "../../parts/format"
+import {
+  GoldenTicket,
+  ticketAmountFigure,
+  ticketTone as tone,
+  type GoldenTicketProps,
+  type TicketVariant,
+} from "../../parts/GoldenTicket/GoldenTicket"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { useSession } from "../../../session/session"
 import { senderLine } from "@obsidion/wallet-features/paylink/senderLine"
@@ -8,14 +14,8 @@ import { useStore } from "@obsidion/front-core/react"
 import { openTicketIntroFlow } from "@obsidion/wallet-features/flows/onboarding/ticketIntroFlow"
 import { useDomEffect, useDomLayoutEffect } from "../../parts/useDomEffect"
 import { useScreenFlow } from "../../parts/useScreenFlow"
-
-/** `25.00`: a ticket amount floored to cents, so it never shows more than the link pays. */
-export function ticketAmountFigure(amount: bigint, decimals: number): string {
-  return Number(floorToCents(amount, decimals)).toLocaleString("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })
-}
+import { fmt } from "@obsidion/wallet-features/fmt"
+import copy from "@obsidion/wallet-features/onboarding/steps/GoldenTicketHead.copy"
 
 /** `Claim @river and 25.00 DAI`; undefined until the amount is read. */
 export function ticketClaimLabel(
@@ -25,7 +25,7 @@ export function ticketClaimLabel(
   symbol: string,
 ): string | undefined {
   if (amount === undefined) return undefined
-  return `Claim @${tag} and ${ticketAmountFigure(amount, decimals)} ${symbol}`
+  return fmt(copy.claim, { tag, amount: ticketAmountFigure(amount, decimals), symbol })
 }
 
 /** What the link pays the new account. */
@@ -34,14 +34,16 @@ export function TicketPaymentCard({
   tokenDecimals,
   tokenSymbol,
   senderTag,
+  variant = "golden",
 }: {
   amount: bigint
   tokenDecimals: number
   tokenSymbol: string
   senderTag?: string
+  variant?: TicketVariant
 }) {
   return (
-    <div className="ww-ticket-payment">
+    <div className={`ww-ticket-payment${tone(variant)}`}>
       <span className="ww-ticket-payment__label">{senderLine(senderTag)}</span>
       <span className="ww-ticket-payment__amount" data-testid="paylink-signup-paylink">
         {ticketAmountFigure(amount, tokenDecimals)}{" "}
@@ -57,7 +59,7 @@ export function GoldenTicketHead({
   tokenDecimals,
   tokenSymbol,
   senderTag,
-  paid,
+  variant = "golden",
 }: {
   /** The link's amount; the payment card waits for it. */
   amount?: bigint
@@ -65,31 +67,30 @@ export function GoldenTicketHead({
   tokenSymbol: string
   /** The link creator's verified tag. */
   senderTag?: string
-  /** No ticket: the payment pays the name's own price, so nothing here says free. */
-  paid?: boolean
+  /** Which ticket this is. `paid` has none: the payment pays the name's own price. */
+  variant?: TicketVariant
 }) {
   return (
-    <div className="ww-ticket-head">
-      <span className="ww-ticket-head__badge">{paid ? "Payment link" : "Golden ticket"}</span>
-      <h2 className="ww-ticket-head__title">{paid ? "Pick any name" : "Pick any name, free"}</h2>
+    <div className={`ww-ticket-head${tone(variant)}`}>
+      <span className="ww-ticket-head__badge">{copy[variant].badge}</span>
+      <h2 className="ww-ticket-head__title">{copy[variant].title}</h2>
       {amount !== undefined && (
         <TicketPaymentCard
           amount={amount}
           tokenDecimals={tokenDecimals}
           tokenSymbol={tokenSymbol}
           senderTag={senderTag}
+          variant={variant}
         />
       )}
     </div>
   )
 }
 
-type TicketProps = ComponentProps<typeof GoldenTicketHead> & { tag: string }
-
 /** The ticket itself, beside the form on a wide screen: what the link pays and the tag it names. */
-export function GoldenTicketArt(props: TicketProps) {
+export function GoldenTicketArt(props: GoldenTicketProps) {
   return (
-    <div className="ww-ticket-step__art" aria-hidden>
+    <div className={`ww-ticket-step__art${tone(props.variant ?? "golden")}`} aria-hidden>
       <GoldenTicket {...props} />
     </div>
   )
@@ -108,7 +109,7 @@ export const ticketIntroShows = (seen: boolean) => matches("(max-width: 959px)")
 export function GoldenTicketIntro({
   onGone,
   ...props
-}: Omit<TicketProps, "tag"> & { onGone: () => void }) {
+}: Omit<GoldenTicketProps, "tag"> & { onGone: () => void }) {
   const { database, device, page } = useSession()
   const flow = useScreenFlow(
     {
@@ -157,49 +158,22 @@ export function GoldenTicketIntro({
   const [host, setHost] = useState<HTMLElement | null>()
   useDomLayoutEffect(() => setHost(anchor.current?.closest("dialog") ?? null), [])
   if (state === "gone") return null
+  const variant = props.variant ?? "golden"
   if (host === undefined) return <span ref={anchor} hidden />
   const intro = (
     <button
       ref={button}
       type="button"
-      className="zkm-btn-reset ww-ticket-intro"
+      className={`zkm-btn-reset ww-ticket-intro${tone(variant)}`}
       data-leaving={state === "leaving" || undefined}
-      aria-label={props.paid ? "Open your payment" : "Open your golden ticket"}
+      aria-label={copy[variant].introLabel}
       // The dialog's first focus lands here while the form behind is inert.
       data-autofocus
       onClick={flow.open}
     >
       <GoldenTicket {...props} tag="" />
-      <span className="ww-ticket-intro__hint">
-        {props.paid ? "Tap to open your payment" : "Tap to open your ticket"}
-      </span>
+      <span className="ww-ticket-intro__hint">{copy[variant].introHint}</span>
     </button>
   )
   return host ? createPortal(intro, host) : intro
-}
-
-function GoldenTicket({ amount, tokenDecimals, tokenSymbol, senderTag, tag, paid }: TicketProps) {
-  return (
-    <div className="ww-golden-ticket">
-      <div className="ww-golden-ticket__top">
-        <span className="ww-golden-ticket__kicker">{paid ? "Payment link" : "Golden ticket"}</span>
-        <span className="ww-golden-ticket__admit">Admit one</span>
-      </div>
-      <div className="ww-golden-ticket__body">
-        <span className="ww-golden-ticket__label">{senderLine(senderTag)}</span>
-        <span className="ww-golden-ticket__amount">
-          {amount === undefined ? "…" : ticketAmountFigure(amount, tokenDecimals)}
-          <small>{tokenSymbol}</small>
-        </span>
-      </div>
-      <div className="ww-golden-ticket__stub">
-        <span className="ww-golden-ticket__label">Your name</span>
-        <span className={`ww-golden-ticket__tag${tag ? "" : " ww-golden-ticket__tag--empty"}`}>
-          @{tag || "yourname"}
-          <small>.zk.money</small>
-        </span>
-        {!paid && <span className="ww-golden-ticket__stamp">Free</span>}
-      </div>
-    </div>
-  )
 }

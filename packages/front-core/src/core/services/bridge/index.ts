@@ -1,6 +1,3 @@
-export { RecordStorage } from "./RecordStorage"
-export type { RecordStorageOptions } from "./RecordStorage"
-
 export { WITHDRAWAL_RECORD_VERSION, WITHDRAWAL_TERMINAL_PHASES } from "./types"
 export type {
   WithdrawalCancelReason,
@@ -22,6 +19,7 @@ export type { SwapWithdrawalAmounts, WithdrawalAmounts } from "./withdrawalAmoun
 export { withdrawalRecipients } from "./withdrawalRecipients"
 export type { WithdrawalRecipients } from "./withdrawalRecipients"
 export {
+  escrowHeldDecimals,
   escrowHeldToken,
   escrowLeg,
   escrowRecoverCall,

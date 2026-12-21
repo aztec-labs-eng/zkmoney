@@ -11,8 +11,9 @@ data "aws_iam_policy_document" "ec2_assume" {
 }
 
 resource "aws_iam_role" "relayer" {
-  name               = "${local.short}-host"
-  assume_role_policy = data.aws_iam_policy_document.ec2_assume.json
+  name                 = "${local.short}-host"
+  assume_role_policy   = data.aws_iam_policy_document.ec2_assume.json
+  permissions_boundary = var.permissions_boundary_arn
 }
 resource "aws_iam_role_policy_attachment" "ssm" {
   role       = aws_iam_role.relayer.name

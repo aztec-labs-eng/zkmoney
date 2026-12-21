@@ -1,13 +1,33 @@
 import { useMemo, useState } from "react"
+import { useNavigate } from "react-router-dom"
 import { normalizeTag } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useContactDirectory } from "../../../session/contacts"
-import { ContactRow, TextField, avatarColors } from "@obsidion/web-ds"
-import { filterContacts } from "@obsidion/wallet-features/contacts/contactsView"
+import {
+  ContactRow,
+  EmptyState,
+  GradientSpinner,
+  IconCircle,
+  ContactStatusRow,
+  TextField,
+  avatarColors,
+} from "@obsidion/web-ds"
+import { filterContacts, searchShows } from "@obsidion/wallet-features/contacts/contactsView"
+import { useInlineContactSearch } from "@obsidion/wallet-features/flows/contacts/useInlineContactSearch"
+import {
+  contactSearchFlowDeps,
+  openContactSearchFlow,
+} from "@obsidion/wallet-features/flows/contacts/contactSearchFlow"
+import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
+import tagCopy from "@obsidion/wallet-features/contacts/TagSearchBar.copy"
+import { useScreenFlow } from "../../parts/useScreenFlow"
+import { l2ContactLabel } from "@obsidion/wallet-features/contactName"
 import { recentPeople } from "@obsidion/wallet-features/contacts/recentPeople"
 import { useSession } from "../../../session/session"
 import styles from "./RequestContactPicker.module.css"
+import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/receive/RequestContactPicker/RequestContactPicker.copy"
+import searchCopy from "@obsidion/wallet-features/contacts/RecipientSearch/RecipientSearch.copy"
 
 const RECENT_COUNT = 4
 
@@ -23,6 +43,7 @@ export function RequestContactPicker({
   dimmed?: boolean
   onRequest: (tag: string) => void
 }) {
+  const navigate = useNavigate()
   const { contacts } = useContactDirectory()
   const sources = useStore(useSession().contactActivity)
   const [query, setQuery] = useState("")
@@ -37,9 +58,30 @@ export function RequestContactPicker({
       ).filter((c) => c.addressKind === "aztec-l2"),
     [contacts, sources, query],
   )
-  const typed = normalizeTag(query)
-  const offerTyped =
-    !!typed && typed !== ownTag && !people.some((c) => normalizeTag(c.tag) === typed)
+  // A typed tag no contact holds is looked up as the side navigation's search does: only one the
+  // registry holds gets a Request.
+  const session = useSession()
+  const search = useScreenFlow({ query }, (latest) =>
+    openContactSearchFlow(contactSearchFlowDeps(session), latest),
+  )
+  const panel = useInlineContactSearch(session, search, contacts, query).panel
+  const shows = searchShows(contacts, query, people.length, panel, ownTag)
+  const listed = !query.trim() || shows === "results" ? people : []
+  const lookingUp = shows === "looking-up"
+  const offered = shows === "results" && panel.kind === "add-offer" ? panel.tag : undefined
+  const miss =
+    shows === "no-one"
+      ? { title: tagCopy.notFound, line: tagCopy.notFoundHint }
+      : shows !== "results"
+      ? undefined
+      : panel.kind === "not-upgraded"
+      ? {
+          title: recipientNotUpgradedCopy.title(panel.tag),
+          line: recipientNotUpgradedCopy.searchSubtitle,
+        }
+      : panel.kind === "reserved"
+      ? { title: fmt(tagCopy.reserved, { tag: panel.tag }), line: tagCopy.reservedHint }
+      : undefined
 
   const row = (tag: string, name?: string, key = tag) => {
     const target = normalizeTag(tag) ?? tag
@@ -49,14 +91,19 @@ export function RequestContactPicker({
         tag={tag}
         name={name}
         colors={avatarColors(tag)}
-        onClick={() => !sending && onRequest(target)}
+        onOpen={() => navigate(`/contacts/${encodeURIComponent(target)}`)}
+        openLabel={fmt(copy.openChat, {
+          name: (name !== undefined && l2ContactLabel({ name, tag })) || `@${target}`,
+        })}
         trailing={
-          <span
-            className={`zkm-on-brand ${styles.requestPickAsk}`}
+          <button
+            type="button"
+            className={`zkm-btn-reset zkm-hover zkm-pressable zkm-gradient-button ${styles.requestPickAsk}`}
             data-dimmed={dimmed || undefined}
+            onClick={() => !sending && onRequest(target)}
           >
             {sending === target ? copy.sending : copy.request}
-          </span>
+          </button>
         }
       />
     )
@@ -64,17 +111,39 @@ export function RequestContactPicker({
 
   return (
     <div className="ww-request-pick">
-      <TextField value={query} onChange={setQuery} placeholder={copy.search} />
+      <TextField
+        value={query}
+        onChange={setQuery}
+        placeholder={copy.search}
+        onClear={() => setQuery("")}
+        clearLabel={searchCopy.clear}
+      />
       {!query.trim() && people.length > 0 && (
         <span className="ww-contacts__label">{copy.recent}</span>
       )}
-      <div className="ww-contacts__group">
-        {people.map((c) => row(c.tag, c.name, c.id))}
-        {offerTyped && row(typed)}
-      </div>
-      {!query.trim() && people.length === 0 && (
-        <span className="ww-contacts__label ww-contacts__empty">{copy.empty}</span>
+      {(listed.length > 0 || lookingUp || offered || miss) && (
+        <div className="ww-contacts__group">
+          {listed.map((c) => row(c.tag, c.name, c.id))}
+          {lookingUp ? (
+            <ContactStatusRow
+              title={tagCopy.lookingUp}
+              muted
+              leading={<GradientSpinner size={24} />}
+            />
+          ) : offered ? (
+            row(offered)
+          ) : (
+            miss && (
+              <ContactStatusRow
+                title={miss.title}
+                subtitle={miss.line}
+                leading={<IconCircle name="user-unfollow" size={40} glyphSize={20} />}
+              />
+            )
+          )}
+        </div>
       )}
+      {!query.trim() && people.length === 0 && <EmptyState body={copy.empty} />}
     </div>
   )
 }

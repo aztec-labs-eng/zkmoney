@@ -16,7 +16,8 @@ import { useOpened } from "../ui/parts/useScreenFlow"
 import { DepositScreen } from "../ui/deposit/DepositScreen/DepositScreen"
 import { WithdrawMethodScreen } from "../ui/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
 import { RequestLandingScreen } from "../ui/requests/RequestLandingScreen/RequestLandingScreen"
-import { HomeScreen } from "../ui/home/HomeScreen/HomeScreen"
+import { PortfolioScreen } from "../ui/portfolio/PortfolioScreen/PortfolioScreen"
+import { SplitLandingScreen } from "../ui/splits/SplitLandingScreen/SplitLandingScreen"
 import { onboardingMockLinks } from "./onboardingMockLinks"
 import copy from "./devRoutes.copy"
 
@@ -32,6 +33,7 @@ interface MockListing {
 const SEND = "Send from wallet (Ethereum)"
 const BRIDGE = "Bridge in"
 const PAY = "Pay a request"
+const SPLIT = "Pay a split"
 
 const DEPOSIT_MOCKS = {
   "landing-empty": { group: "Landing", about: "New address only, no saved wallets" },
@@ -129,6 +131,7 @@ const WITHDRAW_MOCKS = {
     about: "The address read timed out: Couldn't verify, Retry, Continue on",
   },
   "address-checking": { group: "Address", about: "Reads still running" },
+  "address-etherfi": { group: "Address", about: "Pasted ether.fi Cash address, recognized" },
   "etherfi": { group: "ether.fi", about: "Empty field, the three steps" },
   "etherfi-saved": { group: "ether.fi", about: "The saved ether.fi Cash address with Change" },
   "etherfi-confirmed": { group: "ether.fi", about: "Address confirmed" },
@@ -210,6 +213,7 @@ const PAY_MOCKS = {
     group: PAY,
     about: "The pay flow: network and coin, then the address or a wallet",
   },
+  "pay-ways": { group: PAY, about: "Names a bank account and Revolut: Other ways to pay" },
   "pay-unresolved": { group: PAY, about: "A payment may already be on its way: Pay again" },
   "pay-bridge-amount": { group: PAY, about: "Bridge amount: $26 from Base" },
   "pay-bridge-review": { group: PAY, about: "Review before approving" },
@@ -219,11 +223,19 @@ const PAY_MOCKS = {
   "pay-bridge-failed": { group: PAY, about: "The bridge didn't go through: Try again" },
   "pay-bridge-expired": { group: PAY, about: "Expired before it filled: Try again" },
   "pay-bridge-refunded": { group: PAY, about: "Refunded on the origin chain: Try again" },
+  "split": { group: SPLIT, about: "Same amounts, an open place, two paid (try ?tag=)" },
+  "split-own": { group: SPLIT, about: "Own amounts, no open place: ask to be added" },
+  "split-nameless": { group: SPLIT, about: "Nobody named: three open places, one paid" },
+  "split-settled": { group: SPLIT, about: "Everyone has paid their share" },
+  "split-mine": { group: SPLIT, about: "Signed in, with a share in your name: Home pays it" },
+  "split-places": { group: SPLIT, about: "Open places of different amounts: pick one" },
 } satisfies Record<string, MockListing>
 
 const LOADING = "Banners with a loader"
+const OWED = "Before activation"
 
 const HOME_MOCKS = {
+  "deposit-owed": { group: OWED, about: "The name waits for its activation deposit" },
   "ticket-sent": { group: LOADING, about: "A paylink's ticket is on its way to the address" },
   "deposit-detected": { group: LOADING, about: "The deposit reached the address" },
   "claiming": { group: LOADING, about: "Funds are in, the name is being claimed" },
@@ -310,8 +322,25 @@ export function DevMock({
   if (!screens) return <p className="ww-move-landing">{copy.notSeeded}</p>
   if (area === "deposit") return <DepositScreen start={screens.deposit} />
   if (area === "withdraw") return <WithdrawMethodScreen start={screens.withdraw} />
-  if (area === "home") return <HomeScreen />
-  return <RequestLandingScreen node={node} chainIdentity={chainIdentity} start={screens.pay} />
+  if (area === "home") return <PortfolioScreen />
+  if (screens.split)
+    return (
+      <SplitLandingScreen
+        node={node}
+        chainIdentity={screens.split.chainIdentity}
+        seed={screens.split.seed}
+        account={!!screens.split.account}
+        reports={screens.split.reports}
+      />
+    )
+  return (
+    <RequestLandingScreen
+      node={node}
+      chainIdentity={chainIdentity}
+      start={screens.pay}
+      reports={screens.payReports}
+    />
+  )
 }
 
 /** A link to every mock of `area`. */

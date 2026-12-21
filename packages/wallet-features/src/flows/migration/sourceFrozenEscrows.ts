@@ -65,10 +65,7 @@ export async function sourceFrozenEscrows(o: {
   masterSecret: Fr
   /** The source's link rows, from {@link sourceLinkRows}. */
   rows: Transaction[]
-  /** Front-core's own unless the caller passes them. */
-  linkRows?: LinkRows
 }): Promise<FrozenEscrow[]> {
-  const { creatorLinksFromRows } = o.linkRows ?? FRONT_CORE_ROWS
   const { wallet, account } = o.chain
   const token = AztecAddress.fromStringUnsafe(o.tuple.l2Token)
   const tokenService = await TokenService.create(wallet, account, token)

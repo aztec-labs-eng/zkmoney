@@ -24,6 +24,8 @@ export interface DatabaseBackend {
   range(prefix: string, opts?: RangeOptions): Promise<[string, string][]>
   /** All or nothing. */
   apply(ops: readonly Op[]): Promise<void>
+  /** Whether a commit outlives the page. A backend that leaves it out keeps its commits. */
+  durable?(): boolean
 }
 
 /** Reads of saved state. Keys are relative to the database's `prefix`. */
@@ -54,6 +56,11 @@ export interface Database extends Reads {
   scoped(prefix: string, signal?: AbortSignal): Database
   /** Hears each committed transaction's writes under this prefix, all in one store `batch`. */
   onCommit(listener: (ops: readonly Op[]) => void): () => void
+  /**
+   * Whether a commit outlives the page. While it is false, a write that gates an irreversible step
+   * refuses: a reload would lose it.
+   */
+  durable(): boolean
 }
 
 /** A listener that throws must not fail a commit that landed; the error still surfaces. */
@@ -143,6 +150,7 @@ export function openDatabase(backend: DatabaseBackend): Database {
         return entries.map(([key, value]) => [key.slice(prefix.length), value])
       },
       write: (fn) => write((w) => fn(prefix ? w.scoped(prefix) : w)),
+      durable: () => backend.durable?.() ?? true,
       scoped: (inner, own) =>
         view(prefix + inner, own && signal ? AbortSignal.any([signal, own]) : own ?? signal),
       onCommit(listener) {

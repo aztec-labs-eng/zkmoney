@@ -5,7 +5,7 @@ export default {
   protocolFeeTo: "Includes a {fee} protocol fee paid to {beneficiary}.",
   loading: "Loading…",
   unavailable: "Estimate unavailable",
-  none: "—",
+  none: "--",
   estimated: "Estimated received:",
   netOfFees:
     "Already net of withdrawal and swap fees. Estimate uses current pool state; the final amount can change before L1 execution.",

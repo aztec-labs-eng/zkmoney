@@ -4,7 +4,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { ScannedTransferEvent } from "@obsidion/sdk"
 import { rebuildPaylinks } from "../../src/core/services/paylink/paylinkRescan"
 
-import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
+import { scannedRow } from "../../src/engine/transfers/transferEvents"
 import { memoryBackend, type MemoryBackend } from "../../src/engine/store/memoryBackend"
 import { deriveNotifications } from "../../src/engine/notifications/notificationFeed"
 import { isOld, NOTIFICATION_WINDOW_MS } from "../../src/engine/notifications/notifications"
@@ -164,7 +164,7 @@ describe("rebuildPaylinks", () => {
       refundableUntil: 200,
       memo: "lunch",
       networkId: "network-a",
-      token: { symbol: "DAI", amount: 2.5, price: 1 },
+      token: { symbol: "DAI" },
     })
     expect((await filed(store))[1]).toMatchObject({
       txHash: "0x2",
@@ -456,7 +456,7 @@ describe("paylink rescan ownership", () => {
           from: ME,
           senderL2Address: ME,
           to: "0xescrow",
-          token: { ...TOKEN, name: "DAI", logo: "", amount: 2.5, price: 0 },
+          token: { ...TOKEN, name: "DAI", logo: "" },
           amountAtomic: 2_500_000_000_000_000_000n,
           timestamp: 1_000,
           networkId: "network-A",
@@ -493,7 +493,7 @@ describe("paylink rescan ownership", () => {
     })
     const { deps } = makeDeps([event({}), payout], { paylinkClaimBlock: vi.fn(async () => 12) })
     const storage = seededActivity()
-    const token = { ...TOKEN, name: "DAI", logo: "", amount: 2.5, price: 0 }
+    const token = { ...TOKEN, name: "DAI", logo: "" }
     const row = {
       token,
       amountAtomic: 2_500_000_000_000_000_000n,
@@ -620,6 +620,7 @@ describe("a rebuilt claim in the bell", () => {
       upgrades: { items: [], recipients: new Set<string>(), loaded: true },
       processing: new Map(),
       registrations: [],
+      requests: [],
       operations: { ended: [], running: [], records: [] },
       loaded: true,
     }

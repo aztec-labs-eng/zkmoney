@@ -150,6 +150,7 @@ describe("a link-funded registration's binding", () => {
       ...terms,
       paylinkFunded: true,
       paylinkDeposit: true,
+      paylinkPastUser: true,
       paylinkId: "id:link",
       paylinkAmount: "9",
       paylinkSender: "bob",

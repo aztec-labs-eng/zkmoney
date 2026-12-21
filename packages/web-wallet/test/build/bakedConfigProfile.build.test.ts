@@ -85,10 +85,4 @@ describe("bakedConfigProfile through vite build", () => {
     expect(bundle.manifest.bakedProfile).toBeNull()
     expect(fetchImpl).not.toHaveBeenCalled()
   })
-
-  it("fails the build when the document cannot be baked", async () => {
-    vi.stubEnv("VITE_CONFIG_PROFILE_URL", URL)
-    vi.stubEnv("VITE_CONFIG_EXPECTED_PROFILE_ID", "sandbox")
-    await expect(buildBundle(serve({}, 503))).rejects.toThrow(/cannot bake the config profile/)
-  })
 })

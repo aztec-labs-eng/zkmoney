@@ -348,6 +348,17 @@ export class PgNamePolicyStore {
     })
   }
 
+  /** Whether `earnedBy` holds an unspent earned grant on the name, the one `revokeEarnedGrant` voids. */
+  async holdsEarnedGrant(nameHash: Hex, earnedBy: Buffer): Promise<boolean> {
+    const result = await this.pool.query(
+      `SELECT 1 FROM name_grants
+        WHERE name_hash = $1 AND kind = 'earned' AND earned_by = $2
+          AND used_at IS NULL AND revoked_at IS NULL`,
+      [hexToBuf(nameHash), earnedBy],
+    )
+    return (result.rowCount ?? 0) > 0
+  }
+
   /** Voids the name's unspent earned grant that `earnedBy` minted; false when it holds none. */
   async revokeEarnedGrant(nameHash: Hex, earnedBy: Buffer): Promise<boolean> {
     const result = await this.pool.query(

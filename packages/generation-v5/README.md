@@ -1,6 +1,6 @@
 # @obsidion/generation-v5
 
-The Aztec v5 source generation: wallet code built for Aztec 5.2.0 that the v6 web wallet loads to read and refund a frozen v5 deployment. See [metadata migration](../../docs/state-migration/metadata-migration.md#source-proof-systems).
+The Aztec v5 source generation: wallet code built for Aztec 5.2.0 that the v6 web wallet loads to read and refund a frozen v5 deployment. See [metadata migration](../../internal-docs/state-migration/metadata-migration.md#source-proof-systems).
 
 ## Build
 

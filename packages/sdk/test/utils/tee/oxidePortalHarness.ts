@@ -40,7 +40,7 @@ import type { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import type { PortalFactoryContract } from "@oxide/l1-contracts/portal_factory.js"
 import type { TeeRegistryContract } from "@oxide/l1-contracts/tee_registry.js"
 import { hashPcr0 } from "@oxide/oxide-lib/attestation/pcr0.js"
-import type { P256PublicKey } from "@oxide/oxide-lib/encryption.js"
+import type { EncryptionPublicKey } from "@oxide/oxide-lib/encryption.js"
 import type { OxideTokenImmutables } from "@oxide/oxide-lib/token_immutables.js"
 import {
   erc20Abi,
@@ -116,7 +116,7 @@ export interface TEEDraftKeys {
   pubKeyX: Buffer32
   pubKeyY: Buffer32
   ethAddress: EthAddress
-  encryptionPublicKey: P256PublicKey
+  encryptionPublicKey: EncryptionPublicKey
 }
 
 /**
@@ -236,8 +236,7 @@ export async function deploySandboxOxidePortalStack(
   const fixture = generateTestAttestation({
     pubKeyX: teeKeys.pubKeyX,
     pubKeyY: teeKeys.pubKeyY,
-    encPubKeyX: teeKeys.encryptionPublicKey.x,
-    encPubKeyY: teeKeys.encryptionPublicKey.y,
+    encryptionPublicKey: teeKeys.encryptionPublicKey,
     timestampMillis: options.l1ChainTimestampMillis,
   })
 

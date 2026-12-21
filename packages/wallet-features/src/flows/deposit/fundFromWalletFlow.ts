@@ -1,5 +1,5 @@
 /** The send-from-wallet sheet's flow: Send switches the wallet's chain when it must, then transfers. */
-import type { Address, Hex } from "viem"
+import { parseUnits, type Address, type Hex } from "viem"
 import {
   isHoldRefusal,
   memoryStore,
@@ -79,7 +79,8 @@ export interface FundInputs {
   mint: boolean
   /** The row's capacity bucket, once its key is known. */
   capacity?: PortalCapacityStore
-  onApproving: (submission: string) => Promise<void>
+  /** `sent`: the base units the wallet is asked to send, fee included. */
+  onApproving: (submission: string, sent: bigint) => Promise<void>
   onNotApproved: (submission: string) => void
   onSent: (sent: SentDeposit) => void
   onSendFailed: () => void
@@ -155,6 +156,7 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
     let approving: string | undefined
     let request: WalletPromptToken | undefined
     try {
+      const sent = parseUnits(transfer.charged, token.decimals)
       request = prompt.begin()
       const funded = await deps.fundDeposit({
         target: deposit,
@@ -169,13 +171,13 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
         onBrowserSubmit: (url) => dispatch({ type: "browser", url }),
         beforeApprove: (submission) => {
           approving = submission
-          return latest().onApproving(submission)
+          return latest().onApproving(submission, sent)
         },
         // A payer's hold is saved before the wallet prompt: the page may close before the hash.
         beforeSend: payee
           ? () => {
               approving = browserSubmission()
-              return latest().onApproving(approving)
+              return latest().onApproving(approving, sent)
             }
           : undefined,
         preflight: (fresh) =>
@@ -198,7 +200,7 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
           latest().onSent({
             address: deposit.address,
             txHash,
-            amount: transfer.charged,
+            amountAtomic: sent,
             tokenSymbol: token.symbol,
             tokenAddress: token.address as Address,
             tokenDecimals: token.decimals,

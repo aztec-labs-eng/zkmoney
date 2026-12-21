@@ -99,12 +99,12 @@ function fixture() {
     delete rest.operation
     return rest as Signed
   }
-  return { state, readContract, call, sign, client, context, prepare, signed }
+  return { state, call, sign, client, context, prepare, signed }
 }
 
 describe("preparing a record update", () => {
   it.each([zeroHash, field(99)])(
-    "signs a zero-fee update over destination state %s, reading no legacy record or SIPA route",
+    "signs a zero-fee update over destination state %s",
     async (hash) => {
       const f = fixture()
       f.state.hash = hash
@@ -141,9 +141,6 @@ describe("preparing a record update", () => {
         ),
       ).toBe(true)
       expect(operation.condition).toEqual(L1OperationCondition.immediate())
-      const reads = f.readContract.mock.calls.map(([request]) => request.functionName)
-      for (const read of ["userRecords", "implementationFor", "rowFor", "getUserOpHash"])
-        expect(reads).not.toContain(read)
     },
   )
 

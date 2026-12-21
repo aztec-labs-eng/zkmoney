@@ -38,14 +38,11 @@ export function recoveryLogs(
   wallet: Service<ObsidionWallet>,
   contractService: Service<ContractService>,
 ): RecoveryLogs {
-  return query("recoveryLogs", {
-    load: async (kind, tag, signal) => {
-      const [{ node }, classes] = await Promise.all([
-        wallet.ready(signal),
-        contractService.ready(signal),
-      ])
-      return recoveryPayloads(node, classes, { kind, tag })
-    },
+  const needs = { wallet, contractService }
+  return query<[kind: RecoveryEntryKind, tag: Fr], Fr[][], typeof needs>("recoveryLogs", {
+    needs,
+    load: (kind, tag, _signal, { wallet, contractService }) =>
+      recoveryPayloads(wallet.node, contractService, { kind, tag }),
     stale: RECOVERY_LOGS_STALE_MS,
   })
 }

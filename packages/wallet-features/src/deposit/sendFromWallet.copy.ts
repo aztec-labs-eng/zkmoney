@@ -1,14 +1,14 @@
 /** The send-from-wallet sheets, on Ethereum and bridged in. */
 export default {
   title: "Send from your wallet",
-  payTitle: "Pay @{payee}",
-  payTitleAmount: "Pay {amount} to @{payee}",
+  payTitle: "Pay {payee}",
+  payTitleAmount: "Pay {amount} to {payee}",
   browserOpened: "A page opened in your regular browser at",
   browserCopyLink: "copy link",
   browserCopied: "copied",
   browserOpenedEnd: "and open it there yourself if nothing appeared.",
-  bridgeTitle: "Bridge in",
-  bridgeButton: "Bridge in",
+  bridgeTitle: "Deposit",
+  bridgeButton: "Deposit",
   payButton: "Pay",
   review: "Review",
   from: "{wallet} · {address}",
@@ -22,8 +22,8 @@ export default {
   // Proposed: a bridge-in that lands a coin the verified deposit address does not take.
   onlyCoin: "Your deposit address takes only {coin}, and this bridge-in lands {landing}.",
   quoteFailed: "Couldn't get a quote. Check the amount and try again.",
-  short: "Balance not enough",
-  overspent: "Not enough funds in your wallet",
+  short: "You don't have enough money for this. Enter a lower amount.",
+  overspent: "Not enough money in your wallet. Enter a lower amount.",
   send: "Send {coin}",
   checkingWallet: "Checking your wallet…",
   walletBlocked: "This wallet can't be used to deposit. Connect a different one.",
@@ -33,7 +33,7 @@ export default {
   progress: {
     switchChain: "Switch to {network} in your wallet",
     switchFailed: "Switch your wallet to {network}, then try again.",
-    repriced: "The bridge price changed. Check the new amounts.",
+    repriced: "The price changed. Check the new amounts.",
     unreachable: "Couldn't reach {network}. Try again in a few minutes.",
     feeChanged: "The fee changed. Check the new amounts before sending.",
     capacityChanged: "Network capacity changed. Review your deposit.",
@@ -41,10 +41,10 @@ export default {
     lapsed: "This deposit address has stopped taking deposits. Try again to get a new one.",
   },
   fees: {
-    bridging: "Bridging fee",
+    bridging: "Cross-chain fee",
     deposit: "Deposit fee",
   },
-  approve: "Approve the transfer in your wallet",
+  approve: "Approve it in your wallet",
   arriving: {
     title: "Arriving in your private balance",
     chip: "Arriving",
@@ -64,11 +64,11 @@ export default {
   confirming: "Confirming on {network}. You can find it in Activity once it arrives.",
   chipAbout: "{chip} · about {minutes} min",
   paying: {
-    status: "On its way to @{payee}",
-    note: "You can close this screen. The payment will reach @{payee} shortly.",
+    status: "On its way to {payee}",
+    note: "You can close this screen. The payment will reach {payee} shortly.",
   },
   failed: {
-    title: "Bridge didn't complete",
+    title: "Deposit didn't complete",
     happened: "What happened",
     retry: "Try again",
   },
