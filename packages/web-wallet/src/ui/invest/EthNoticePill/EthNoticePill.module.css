@@ -1,0 +1,11 @@
+/* The ETH mark at the pill's start, in the place of the Wrapped poster. */
+.mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-full);
+  background: var(--text-primary);
+  color: var(--palette-indigo-500);
+}
