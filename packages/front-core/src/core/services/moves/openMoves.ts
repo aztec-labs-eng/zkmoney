@@ -1,5 +1,6 @@
 import type { Address, Hash } from "viem"
 import { bytesToHex } from "viem"
+import { RAIL_RANK } from "@obsidion/core/oxide"
 import { bestEffort, WalletError } from "../../../engine/errors"
 import { liveStore } from "../../../engine/store/liveStore"
 import { selectMoveState } from "../../../engine/moves/moveState"
@@ -195,7 +196,7 @@ export async function withVaultSwap<T>(
 
 /**
  * Runs `use` with the rail that moves the holding `holdingId` in and out, in its port's types, and
- * it.
+ * it. Of the rails that serve it, the best by `RAIL_RANK`.
  */
 export async function withHolding<T>(
   ports: MovePorts,
@@ -205,13 +206,17 @@ export async function withHolding<T>(
     holding: H,
   ) => Promise<T>,
 ): Promise<T> {
+  let best: { rank: number; run: () => Promise<T> } | undefined
   for (const bound of ports.rails.get()) {
+    const rank = bound((rail) => RAIL_RANK[rail.routes.rail])
+    if (best && best.rank <= rank) continue
     const run = bound((rail) => {
       const holding = rail.holdings.find((h) => h.id === holdingId)
       return holding && (() => use(rail, holding))
     })
-    if (run) return run()
+    if (run) best = { rank, run }
   }
+  if (best) return best.run()
   throw new WalletError("holding.noRoute", `no holding ${holdingId}`)
 }
 
@@ -444,17 +449,11 @@ function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> 
         const { routes } = rail
         const { releaseCall } = routes
         if (releaseCall && onRail(record, routes.rail)) {
-          if (!BEFORE_RELEASE.has(record.phase))
-            throw new WalletError("move.noRecovery", `${moveId}: ${record.phase}`)
+          if (!BEFORE_RELEASE.has(record.phase)) throw new WalletError("move.escrowRan", moveId)
           // A swap's release pays out of its source, as its recovery does.
-          const own = { holding, routes, route: await routes.read(holding) }
-          const at =
-            (await bestEffort("unknown", withInto(own, record, rail.holdings, routes.read))) ?? own
-          const args = await burnRelease(record, holding)
-          return account.sendRelease(
-            (tip) => releaseCall(at.route, record, args.release, tip),
-            watch,
-          )
+          const route = await routes.read(holding)
+          const { release } = await burnRelease(record, holding)
+          return account.sendRelease((tip) => releaseCall(route, record, release, tip), watch)
         }
         if (!routes.run || !onRail(record, routes.rail))
           throw new WalletError("invariant", `${moveId}: no run on ${record.rail}`)

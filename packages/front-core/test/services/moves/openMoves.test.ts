@@ -461,6 +461,15 @@ describe("openMoves", () => {
       },
     )
 
+    it("refuses to send the release of a move a relayer already released", async () => {
+      const world = await vaultWorld()
+      const move = await moveOn(world, "in")
+      await runVaultRoute(world, move, ROUTE)
+      await world.settle()
+      await expect(world.service.run(move.id)).rejects.toMatchObject({ code: "move.escrowRan" })
+      expect(world.l1.sentReleases).toEqual([])
+    })
+
     it("settles a released vault move in one pass, from burned to its claim", async () => {
       const world = await vaultWorld()
       const move = await moveOn(world, "in")

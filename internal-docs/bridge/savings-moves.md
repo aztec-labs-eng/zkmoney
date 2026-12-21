@@ -12,7 +12,7 @@ Both bridges are rows of the pinned deployment, and oxide lists Sky savings as a
 
 Before a move's quote, the Sky escrow port (front-core `skyEscrowRoutes.ts`) reads the holding's route on L1: the factory's `DAI_PORTAL()` and `SUSDS_PORTAL()`, and the portal each executor serves. It refuses with `move.routeMismatch` unless they are the base and held bridges' portals, so a misconfigured feature never burns into an escrow that deposits elsewhere. Both bridges sign through the deployment's one fleet, each request under its own portal's domain (see [Withdrawals](withdrawals.md#the-burn)).
 
-A move belongs to the holding whose factory made its escrow. On a fresh device the replay (`replayMoves.ts`) rebuilds each move from the account's burns whose recovery memo names a listed holding's factory; a burn it cannot place is counted and logged. A rebuilt move has no burn record, so its settle pass reads its release's time from the release's L1 block, and an escrow nobody ran offers its run as it does on the device that moved. An upgraded device rebuilds its moves the same way: an older build's saved moves of this rollup are not read. The moves store's first open converts only the retired rollup's moves an older build's historic import carried into the active database (`storageMigrations/savingsMoves.ts`), since no replay here rebuilds them and an unfinished one marks funds the old version still holds.
+An escrow move belongs to the holding whose factory made its escrow. On a fresh device the replay (`replayMoves.ts`) rebuilds each move from the account's burns whose recovery memo names a listed holding's factory; a burn it cannot place is counted and logged. A rebuilt move has no burn record, so its settle pass reads its release's time from the release's L1 block, and an escrow nobody ran offers its run as it does on the device that moved. An upgraded device rebuilds its moves the same way: an older build's saved moves of this rollup are not read. The moves store's first open converts only the retired rollup's moves an older build's historic import carried into the active database (`storageMigrations/savingsMoves.ts`), since no replay here rebuilds them and an unfinished one marks funds the old version still holds.
 
 ## Which run and deposit are the move's
 
@@ -71,8 +71,10 @@ A swap moves a holding's shares straight into another holding in one burn, witho
 
 ## Savings on the executor
 
-When the deployment's executor has the `erc4626`, `skyConverter` and `portalDeposit` adapters, the Sky holding gets an `executorView`: Savings as a USDS vault with the `DaiUsds` conversion. The session binds the executor rail before the escrow rail, so new moves and swaps run on the executor, and the escrow rail only finishes its own moves. Without the view, Savings moves through its escrows and a swap to or from Savings is refused with `move.noVaultSwap`.
+When the deployment's executor has the `erc4626`, `skyConverter` and `portalDeposit` adapters, the Sky holding gets an `executorView`: Savings as a USDS vault with the `DaiUsds` conversion. A holding on both rails takes new moves and swaps on the executor (`RAIL_RANK`); the escrow rail only finishes its own moves. Without the view, Savings moves through its escrows and a swap to or from Savings is refused with `move.noVaultSwap`.
 
 Both rails burn zk-sUSDS, so a fresh device tells their moves apart by the burn's recovery memo and where it pays: an escrow move names a listed Sky factory and is replayed by the escrow rail, while an executor move names a vault move, pays the executor and is replayed by the executor rail.
 
 A recovered move out or swap out of Savings on the executor pays sUSDS shares on L1 to the recovery address. A recovered escrow move out pays DAI.
+
+**Late release.** An executor move goes late an hour after its burn is proven (a replayed move: after its burn). Its sheet then offers to send the release yourself, for the tip, or to recover. The relayer may still win; the loser reverts.

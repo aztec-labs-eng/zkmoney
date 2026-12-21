@@ -172,8 +172,8 @@ type RailRoutes = {
 }
 
 /**
- * The rails the session binds: the executor's first, so new moves use it, then Sky's escrow rail.
- * The executor's only when `listed` has a holding on it or the account `holdsOnExecutor`, so a session
+ * The rails the session binds: the executor's, and Sky's escrow rail for its own moves. The
+ * executor's only when `listed` has a holding on it or the account `holdsOnExecutor`, so a session
  * with neither builds no executor port and makes no executor read. Only a listed holding takes a
  * move in: an unlisted vault's funds can only leave.
  */

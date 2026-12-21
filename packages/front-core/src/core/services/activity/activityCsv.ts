@@ -483,10 +483,24 @@ function withdrawalRow(record: WithdrawalRecord, move?: MoveDirection): Activity
   }
 }
 
-/** Main's side of a claimed move: the DAI it burned moving in, or the DAI that landed moving out. */
+/**
+ * Main's side of a move with no burn record: the DAI it burned moving in, landed or recovered, or
+ * the DAI that landed moving out.
+ */
 function unburnedMoveRow(move: MoveRecord, { walletToken }: ItemContext): ActivityCsvRow[] {
-  if (move.phase !== "claimed" || !move.deposit) return []
   const { symbol, decimals } = walletToken
+  if (move.phase === "recovered" && move.direction === "in")
+    return [
+      {
+        timestampMs: move.endTime ?? move.startTime,
+        type: "Savings deposit",
+        sent: money(move.amount, decimals, symbol),
+        counterparty: { address: move.recoveredTo, network: "Ethereum" },
+        aztecTxHash: move.replayedFrom,
+        ethereumTxHash: move.l1?.recoveryTx,
+      },
+    ]
+  if (move.phase !== "claimed" || !move.deposit) return []
   const hashes = {
     aztecTxHash: move.replayedFrom,
     ethereumTxHash: move.l1?.depositTx ?? move.l1?.releaseTx,

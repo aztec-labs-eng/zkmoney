@@ -591,7 +591,12 @@ export function sessionFront(
         claims: session.owedClaims,
         telemetry: page.platform.telemetry,
       }),
-      moveReports({ moves: session.moves, telemetry: page.platform.telemetry, now: page.now }),
+      moveReports({
+        moves: session.moves,
+        holdings: page.chain.holdings,
+        telemetry: page.platform.telemetry,
+        now: page.now,
+      }),
       ...(session.backupRotations && session.backupFunnel
         ? [
             backupReports({

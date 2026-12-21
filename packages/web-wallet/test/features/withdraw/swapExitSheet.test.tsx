@@ -312,8 +312,14 @@ describe("SwapExitModal", () => {
     await render("stuck", undefined, { record: late, run: true })
     expect(container.textContent).toContain(exitCopy.moveRelease.replace("{to}", "Main Account"))
     expect(button(/^Recover /)).toBeTruthy()
-    await act(async () => button(/^Run move now$/)!.click())
+    await act(async () => button(new RegExp(`^${exitCopy.releaseMove}$`))!.click())
     expect(h.runMove).toHaveBeenCalledWith(late.id, expect.anything())
+  })
+
+  it("says a late swap's release lands in Savings", async () => {
+    const swap = moveRecord({ direction: "out", amount: 10n, intoHoldingId: "fea-vault" })
+    await render("stuck", undefined, { record: swap, run: true })
+    expect(container.textContent).toContain(exitCopy.moveRelease.replace("{to}", "Savings"))
   })
 
   describe("a Savings move whose escrow nobody ran", () => {

@@ -257,7 +257,11 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
       } catch (error) {
         if (!(error instanceof WithdrawFinalizationError)) throw error
         const code =
-          error.reason === "enclave-unavailable" ? "move.signerUnreachable" : "move.noRecovery"
+          error.reason === "enclave-unavailable"
+            ? "move.signerUnreachable"
+            : error.reason === "not-yet-finalizable"
+            ? "move.notProven"
+            : "move.noRecovery"
         throw new WalletError(code, `${txHash}: ${error.reason}`, { cause: error })
       }
     },

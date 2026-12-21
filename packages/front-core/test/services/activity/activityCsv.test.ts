@@ -207,7 +207,7 @@ describe("withdrawals", () => {
     expect(only({ items: [withdrawal()], moveBurns })?.type).toBe(type)
   })
 
-  describe("a claimed move with no stored burn", () => {
+  describe("a move with no stored burn", () => {
     const type: Record<"in" | "out", ActivityCsvRow["type"]> = {
       in: "Savings deposit",
       out: "Savings withdrawal",
@@ -244,6 +244,24 @@ describe("withdrawals", () => {
 
     it("reports none before its deposit is claimed", () => {
       expect(only({ unburnedMoves: [moved({ phase: "released" })] })).toBeUndefined()
+    })
+
+    it("reports a move in recovered to L1 as Main sending what it burned to that address", () => {
+      const recovered = {
+        phase: "recovered",
+        deposit: undefined,
+        endTime: T0 + 2000,
+        recoveredTo: "0xrecovered",
+        l1: { recoveryTx: "0xrecovery" },
+      } as Partial<MoveRecord>
+      expect(only({ unburnedMoves: [moved(recovered)] })).toMatchObject({
+        timestampMs: T0 + 2000,
+        type: type.in,
+        sent: { amount: "10", currency: "DAI" },
+        counterparty: { address: "0xrecovered", network: "Ethereum" },
+        ethereumTxHash: "0xrecovery",
+      })
+      expect(only({ unburnedMoves: [moved({ ...recovered, direction: "out" })] })).toBeUndefined()
     })
   })
 

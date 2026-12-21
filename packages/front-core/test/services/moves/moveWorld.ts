@@ -55,7 +55,7 @@ export interface WorldOptions {
   listed?: readonly string[]
   /**
    * The rail the world moves on: Sky's escrows by default, or a vault's multi-step executor. `both`
-   * binds the two, the executor first with Sky's holding as `SKY_VIEW`.
+   * binds the two, Sky's escrows first and the executor with Sky's holding as `SKY_VIEW`.
    */
   rail?: "skyEscrow" | "executor" | "both"
   /** Binds no rail until `bind()`, as a wallet does for a rail it learns to bind later. */
@@ -100,8 +100,9 @@ export async function moveWorld(opts: WorldOptions = {}) {
     holdings: [SKY_HOLDING],
     listed: listedIds([SKY_HOLDING.id, ...(both ? vaults.map((h) => h.id) : [])]),
   })
+  // Escrow first, so the tests check that `RAIL_RANK`, not bind order, picks the rail.
   const bound =
-    opts.rail === "executor" ? [executorRail] : both ? [executorRail, escrowRail] : [escrowRail]
+    opts.rail === "executor" ? [executorRail] : both ? [escrowRail, executorRail] : [escrowRail]
   const rails = memoryStore<readonly BoundRail[]>(opts.unbound ? [] : bound)
   const front = frontAccount(account, withdrawals, now, opts.burns)
   const { held } = opts

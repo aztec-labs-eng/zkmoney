@@ -368,7 +368,8 @@ export function pinnedHoldings(
   return { ...read, listedByDefault: sky.id }
 }
 
-const RAIL_RANK = { executor: 0, skyEscrow: 1 } as const
+/** Which rail the wallet prefers for a holding on more than one: lower ranks first. */
+export const RAIL_RANK = { executor: 0, skyEscrow: 1 } as const
 
 /**
  * The holdings the wallet lists, one per L2 token: those the profile's `listed` ids name, in its

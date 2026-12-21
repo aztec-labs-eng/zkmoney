@@ -1,4 +1,3 @@
-// A move takes the first rail that holds its holding, so the session binds the executor's first.
 import type { ExecutorHolding, SkyEscrowHolding } from "@obsidion/core/oxide"
 import { describe, expect, it } from "vitest"
 import { holdingRails } from "../../scripts/holdings/session"

@@ -151,10 +151,7 @@ export const onExecutor = (holdings: readonly Holding[]): ExecutorHolding[] => [
   ...holdings.filter(isSky).flatMap((holding) => holding.executorView ?? []),
 ]
 
-/**
- * The rails a session binds: the executor's first, so a new move uses it, then Sky's escrow rail,
- * which settles the moves made on it.
- */
+/** The rails a session binds: the executor's, and Sky's escrow rail for its own moves. */
 export function holdingRails(
   holdings: readonly Holding[],
   listed: ReadonlySet<string>,
