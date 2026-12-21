@@ -121,7 +121,7 @@ test("shows the account with the activity, contacts, chats, notifications, Savin
   const chats = { byTag: {}, nonContact: [], complete: true }
   const notifications = { items: [] }
   const savings = { shown: true, complete: true, lines: [] }
-  const invest = { available: true, complete: true, failed: false, lines: [] }
+  const invest = { available: true, failed: false, lines: [] }
   post("onStores", {
     values: JSON.stringify({ activity, contacts, chats, notifications, savings, invest }),
   })

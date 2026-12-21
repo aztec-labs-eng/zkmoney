@@ -4,14 +4,15 @@ import type { EngineDollars } from "./savings"
 /** A chart's span, as front-core's `PRICE_TIMEFRAMES` name them. */
 export type InvestTimeframe = "1H" | "1D" | "1W" | "1M" | "1Y"
 
-/** How a price moved over a day, as wallet-features' `dayMove` words it. */
-export interface InvestDayMove {
+/** How a price or a holding moved, as wallet-features' `selectDayMove` and `selectRangeMove` word it. */
+export interface InvestMove {
   direction: "up" | "down" | "flat"
-  /** The dollars one token moved by, unsigned, as `$75.35`. */
-  usd: string
   /** The percent it moved by, unsigned, as `4.18`. */
   percent: string
 }
+
+/** Dollars, and whether they can no longer change, as wallet-features' `selectFigure` decides. */
+export type InvestFigure = EngineDollars & { complete: boolean }
 
 /** One investing asset the profile lists or the account still holds. */
 export interface EngineInvestLine {
@@ -32,15 +33,20 @@ export interface EngineInvestLine {
   units?: string
   /** The token's decimals, which `units` counts in. */
   decimals: number
-  /** `units` as the web shows them, as `0.0523 ETH`; absent until read. */
+  /** The units held, as the web's row shows them, as `0.0523 ETH`; absent while unknown. */
   unitsText?: string
-  /** What the units are worth; absent while unread or unpriced. */
-  value?: EngineDollars
+  /** What the units are worth, as wallet-features' `lineFigure` decides; absent while unknown. */
+  worth?: InvestFigure
+  /** Units are held but their price read failed, so they show as not priced: `lineFigure`'s. */
+  unpriced?: true
   /** One whole token's price, as `$1,729.25`; absent until read. */
   price?: string
-  /** Absent until the price and its day's change are both read. */
-  move?: InvestDayMove
-  /** The price read failed and no earlier price is held. */
+  /**
+   * How the holding moved today, as wallet-features' `selectDayMove` reads it. Absent while it is
+   * worth nothing, and until the day's change is read.
+   */
+  move?: InvestMove
+  /** The price read answered without a price for the asset. */
   priceFailed?: true
   /**
    * What Deposit opens, as wallet-features' `selectInvestActions` picks it: `sheet` the asset's
@@ -62,10 +68,13 @@ export interface EngineInvestLine {
 export interface EngineInvest {
   /** Invest has an asset to show and the first balance is read. Until then the app shows it coming. */
   available: boolean
-  /** The assets and the units of each are read. */
-  complete: boolean
   /** The assets' read failed, with none read before. */
   failed: boolean
+  /**
+   * What the assets are worth together, as front-core's `investTotal` and wallet-features'
+   * `selectFigure` read it. Absent until each held asset is read and priced.
+   */
+  total?: InvestFigure
   lines: EngineInvestLine[]
 }
 
@@ -79,10 +88,15 @@ export interface InvestChartPoint {
   when: string
 }
 
-/** A chart of an asset's price, oldest point first. */
-export type InvestChart =
-  | { direction: InvestDayMove["direction"]; points: InvestChartPoint[] }
+/**
+ * A chart of an asset's price, oldest point first, and how the price moved over the chart's span,
+ * as wallet-features' `selectRangeMove` reads it. The move is absent until its reads land. On `1D`
+ * it needs no chart, so it shows when the chart failed.
+ */
+export type InvestChart = (
+  | { direction: InvestMove["direction"]; points: InvestChartPoint[] }
   | { failed: true }
+) & { move?: InvestMove & { range: InvestTimeframe } }
 
 /** An asset's market figures, as the web's Asset info shows them: `$211.91B`, `122.24M ETH`. */
 export interface InvestMarket {

@@ -9,12 +9,8 @@ import {
   SectionHeader,
 } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
-import {
-  investOpen,
-  useDayChanges,
-  useInvest,
-} from "@obsidion/wallet-features/flows/invest/useInvest"
-import { selectDayMove } from "@obsidion/wallet-features/flows/invest/investView"
+import { useDayChanges, useInvest } from "@obsidion/wallet-features/flows/invest/useInvest"
+import { investOpen, selectDayMove } from "@obsidion/wallet-features/flows/invest/investView"
 import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"

@@ -13,15 +13,10 @@ import {
   type SpotAsset,
 } from "@obsidion/front-core/headless"
 import { useAfter, useStore } from "@obsidion/front-core/react"
+import { investOpen } from "./investView"
 
 /** Invest's figures show after the first balance, as Savings' do. */
 const SHOWN_AFTER: After = { firstBalance: true }
-
-/** Whether Invest has an asset to show: one the profile lists, or a delisted one the account holds. */
-export const investOpen = (
-  listed: readonly string[] | undefined,
-  line: Pick<InvestLine, "lines">,
-): boolean => !!listed?.length || line.lines.length > 0
 
 /**
  * The session's Invest for a view: its assets, each with the units held and their worth.

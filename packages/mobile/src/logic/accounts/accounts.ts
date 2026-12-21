@@ -1,7 +1,6 @@
 import { cents, type Figure } from "../amount/amount.ts"
 import type { WalletAccount } from "../engineClient/engineClient.ts"
 import { fill } from "../fill/fill.ts"
-import { investFigure } from "../invest/invest.ts"
 import { savingsFigure } from "../savings/savings.ts"
 import { copy } from "./accounts.copy.ts"
 
@@ -42,7 +41,7 @@ export interface InvestAccount {
 export function investAccount(account: WalletAccount | undefined): InvestAccount | undefined {
   const invest = account?.invest
   if (!invest?.available) return undefined
-  const value = investFigure(invest)
+  const value = invest.total
   const note = invest.lines
     .filter((line) => !line.delisted)
     .map((line) => line.words?.name ?? line.symbol)

@@ -1,3 +1,5 @@
+import addressCopy from "@obsidion/wallet-features/deposit/DepositAddressSheet/DepositAddressSheet.copy"
+import sheetCopy from "@obsidion/wallet-features/deposit/InvestDepositSheet/InvestDepositSheet.copy"
 import type {
   EngineFailure,
   EngineInvestLine,
@@ -96,9 +98,9 @@ export function InvestDepositScreen({ engine, line, onBack, tabName, onTab }: Pr
     stage === "added"
       ? copy.added
       : stage === "limit"
-      ? fill(copy.limit, { limit: offer?.max ?? "" })
+      ? fill(addressCopy.spotted.limit, { limit: offer?.max ?? "" })
       : stage === "arriving"
-      ? fill(copy.arriving, { amount: view?.arriving ?? "" })
+      ? fill(addressCopy.spotted.arriving, { amount: view?.arriving ?? "" })
       : depositCopy.view[stage].lead
 
   const showsAddress = stage === "copy" || stage === "waiting"
@@ -106,9 +108,9 @@ export function InvestDepositScreen({ engine, line, onBack, tabName, onTab }: Pr
     ? []
     : showsAddress
     ? [
-        [copy.max, offer.max],
-        [copy.fee, offer.fee],
-        [copy.arrival, fill(copy.arrivalMinutes, { minutes })],
+        [sheetCopy.limits.max, offer.max],
+        [sheetCopy.limits.fee, offer.fee],
+        [sheetCopy.limits.arrival, fill(sheetCopy.limits.arrivalMinutes, { minutes })],
       ]
     : view?.arrived
     ? [[depositCopy.youGot, view.arrived]]
@@ -146,8 +148,8 @@ export function InvestDepositScreen({ engine, line, onBack, tabName, onTab }: Pr
           <AddressText address={view.address} />
           <Text variant="caption" tone="secondary" align="center">
             {coin === offer.symbol
-              ? fill(copy.direct, { coin })
-              : fill(copy.wrapped, { coin, symbol: offer.symbol })}
+              ? fill(sheetCopy.direct, { coin })
+              : fill(sheetCopy.wrapped, { coin, symbol: offer.symbol })}
           </Text>
           <View style={styles.button}>
             <Button

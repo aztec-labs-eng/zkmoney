@@ -477,6 +477,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     const invest = openInvest(
       session.milestones,
       session.investLine,
+      session.balances.view,
       ctx.page,
       investDepositGate(session),
       ctx.page.config.invest,

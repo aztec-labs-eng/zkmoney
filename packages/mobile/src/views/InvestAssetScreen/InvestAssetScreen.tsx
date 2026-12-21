@@ -1,4 +1,5 @@
 import type { EngineInvestLine, InvestTimeframe } from "@obsidion/mobile-engine/protocol"
+import assetCopy from "@obsidion/wallet-features/invest/InvestAssetScreen/InvestAssetScreen.copy"
 import investCopy from "@obsidion/wallet-features/invest/InvestScreen/InvestScreen.copy"
 import { useState } from "react"
 import { Pressable, StyleSheet, View } from "react-native"
@@ -10,6 +11,7 @@ import {
   CoinIcon,
   DetailRows,
   Divider,
+  GlyphShimmer,
   Icon,
   opacity,
   PriceChart,
@@ -44,9 +46,9 @@ interface Props {
 
 /**
  * An investing asset's page, which its row on Investments opens, as the web's asset page: what the
- * account holds of it, its price, how the price moved today and its chart, its Deposit and
- * Withdraw, then what it is and its market figures. A delisted asset the account still holds shows
- * its holding and price alone.
+ * account holds of it, its price, how the price moved over the chart's span and its chart, its
+ * Deposit and Withdraw, then what it is and its market figures. A delisted asset the account still
+ * holds shows its holding and price alone.
  */
 export function InvestAssetScreen({ engine, line, hidden, onBack, onDeposit, onWithdraw }: Props) {
   return (
@@ -89,9 +91,9 @@ export function InvestAssetScreen({ engine, line, hidden, onBack, onDeposit, onW
 
 /**
  * What the account holds of an asset: its coin, its name over the units, and their worth, as the
- * web's Invest card shows it: a skeleton until the units are read, and "Not priced yet" for units
- * with no price. With `onPress` it is the asset's row on Investments: the price's move today under
- * the worth, and a chevron that says it opens the asset's page.
+ * web's Invest row shows it: a skeleton until the worth is known, a shimmer while it can still
+ * climb, and "Not priced yet" for units with no price. With `onPress` it is the asset's row on
+ * Investments: the holding's move today under the worth, and a chevron that opens the asset's page.
  */
 export function Holding({
   line,
@@ -104,14 +106,11 @@ export function Holding({
 }) {
   const { color } = usePalette()
   const name = line.words?.name ?? line.symbol
-  const worth =
-    line.units === undefined
-      ? undefined
-      : line.value
-      ? dollars(line.value.atomic, line.value.decimals)
-      : BigInt(line.units) === 0n
-      ? dollars("0", 2)
-      : copy.unpriced
+  const worth = line.worth
+    ? dollars(line.worth.atomic, line.worth.decimals)
+    : line.unpriced
+    ? investCopy.unpriced
+    : undefined
   const units = hidden ? undefined : line.unitsText
   const direction = line.move?.direction
   const move =
@@ -125,6 +124,8 @@ export function Holding({
     move?.text,
   ]
   const label = spoken.filter(Boolean).join(", ")
+  // As the web's row: busy while the worth is unknown or can still climb.
+  const busy = !hidden && !line.unpriced && line.worth?.complete !== true
   const body = (
     <>
       <CoinIcon symbol={line.symbol} size={DISC} />
@@ -138,9 +139,11 @@ export function Holding({
       </View>
       <View style={styles.worth}>
         {hidden ? (
-          <Text variant="label">{copy.hidden}</Text>
+          <Text variant="label">{balanceCopy.hidden}</Text>
         ) : worth ? (
-          <Text variant="label">{worth}</Text>
+          <GlyphShimmer active={line.worth?.complete === false}>
+            <Text variant="label">{worth}</Text>
+          </GlyphShimmer>
         ) : (
           <Shimmer style={skeleton.amount}>
             <SkeletonBlock {...skeleton.amount} />
@@ -159,13 +162,14 @@ export function Holding({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={{ busy }}
       onPress={onPress}
       style={({ pressed }) => [styles.line, pressed && styles.pressed]}
     >
       {body}
     </Pressable>
   ) : (
-    <View style={styles.line} accessible accessibilityLabel={label}>
+    <View style={styles.line} accessible accessibilityLabel={label} accessibilityState={{ busy }}>
       {body}
     </View>
   )
@@ -179,8 +183,8 @@ const OPENS_ON: InvestTimeframe = "1D"
 const CHART_REFRESH_MS = 60_000
 
 /**
- * An asset's price, how it moved today, and its chart over a span the person picks. A finger on the
- * chart shows the price under it, and when, in place of the live price and the day's move.
+ * An asset's price, how it moved over the span the person picks, and its chart over that span. A
+ * finger on the chart shows the price under it, and when, in place of the live price and the move.
  */
 function AssetPrice({ engine, line }: { engine: EngineClient; line: EngineInvestLine }) {
   const [timeframe, setTimeframe] = useState(OPENS_ON)
@@ -193,17 +197,18 @@ function AssetPrice({ engine, line }: { engine: EngineClient; line: EngineInvest
   )
   const drawn = chart && "points" in chart ? chart : undefined
   const pointed = point === undefined ? undefined : drawn?.points[point]
-  const { move, symbol } = line
+  const move = chart?.move
+  const { symbol } = line
   return (
     <View style={styles.price}>
       <Text variant="caption" tone="secondary">
-        {fill(copy.price, { symbol })}
+        {fill(assetCopy.price, { symbol })}
       </Text>
       {pointed ? (
         <Text variant="title">{pointed.price}</Text>
       ) : line.priceFailed ? (
         <Text tone="secondary" accessibilityRole="alert">
-          {copy.priceFailed}
+          {assetCopy.priceFailed}
         </Text>
       ) : line.price === undefined ? (
         <Shimmer style={skeleton.price}>
@@ -216,30 +221,37 @@ function AssetPrice({ engine, line }: { engine: EngineClient; line: EngineInvest
         <Text variant="caption" tone="secondary">
           {pointed.when}
         </Text>
+      ) : move ? (
+        <Text
+          variant="captionMed"
+          tone={move.direction === "up" ? "good" : move.direction === "down" ? "bad" : "secondary"}
+        >
+          {fill(assetCopy.priceMove[move.direction], {
+            percent: move.percent,
+            range: assetCopy.range[move.range],
+          })}
+        </Text>
       ) : (
-        move && (
-          <Text
-            variant="captionMed"
-            tone={
-              move.direction === "up" ? "good" : move.direction === "down" ? "bad" : "secondary"
-            }
-          >
-            {move.direction === "flat"
-              ? copy.move.flat
-              : fill(copy.move[move.direction], { usd: move.usd, percent: move.percent })}
-          </Text>
-        )
+        // Holds the line, at the reader's text size, while a new span's move loads, so the chart
+        // holds still.
+        <Text
+          variant="captionMed"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
+          {" "}
+        </Text>
       )}
       <View style={styles.chart}>
         {failure || (chart && "failed" in chart) ? (
           <Text tone="secondary" accessibilityRole="alert">
-            {copy.chartFailed}
+            {assetCopy.chartFailed}
           </Text>
         ) : drawn ? (
           <PriceChart
             values={drawn.points.map((p) => Number(p.usd))}
             tone={drawn.direction}
-            label={fill(copy.chart, { symbol, timeframe })}
+            label={fill(assetCopy.chart, { symbol, timeframe })}
             point={point}
             pointText={pointed && `${pointed.price}, ${pointed.when}`}
             onPoint={setPoint}
@@ -267,38 +279,33 @@ function AssetPrice({ engine, line }: { engine: EngineClient; line: EngineInvest
   )
 }
 
-/** What an asset is, from the profile's words, and its market figures once read. */
+/**
+ * What an asset is, from the profile's words, with its market figures under them once read, as the
+ * web's About card shows them.
+ */
 function AssetFacts({ engine, line }: { engine: EngineClient; line: EngineInvestLine }) {
   const { value: market } = useEngineReply(engine, "investMarket", { id: line.id })
   const about = line.words?.about
+  if (!about && !market) return null
   return (
-    <>
-      {about && (
-        <View style={styles.section}>
-          <Text variant="section" accessibilityRole="header">
-            {fill(copy.about, { symbol: line.symbol })}
-          </Text>
-          <Text tone="secondary">{about}</Text>
-        </View>
-      )}
+    <View style={styles.section}>
+      <Text variant="section" accessibilityRole="header">
+        {fill(assetCopy.about, { name: line.words?.name ?? line.symbol })}
+      </Text>
+      {about && <Text tone="secondary">{about}</Text>}
       {market && (
-        <View style={styles.section}>
-          <Text variant="section" accessibilityRole="header">
-            {copy.market.title}
-          </Text>
-          <Card>
-            <DetailRows
-              rows={[
-                [copy.market.marketCap, market.marketCap],
-                [copy.market.volume, market.volume24h],
-                [copy.market.fullyDiluted, market.fullyDiluted],
-                [copy.market.supply, market.totalSupply],
-              ]}
-            />
-          </Card>
-        </View>
+        <Card>
+          <DetailRows
+            rows={[
+              [assetCopy.market.marketCap, market.marketCap],
+              [assetCopy.market.volume, market.volume24h],
+              [assetCopy.market.fullyDiluted, market.fullyDiluted],
+              [assetCopy.market.supply, market.totalSupply],
+            ]}
+          />
+        </Card>
       )}
-    </>
+    </View>
   )
 }
 

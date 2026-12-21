@@ -6,13 +6,13 @@ import type {
   QueryState,
   SipaDeposit,
   SpotAsset,
-  SpotPriceRead,
 } from "@obsidion/front-core/headless"
-import { memoryStore } from "@obsidion/front-core/headless"
+import { assetPrices, memoryStore, queries } from "@obsidion/front-core/headless"
+import { createPace } from "@obsidion/core/cadence"
 import type { AssetWords } from "@obsidion/config-client"
 import { describe, expect, it } from "vitest"
 import { getAddress } from "viem"
-import { selectInvestView, type InvestDepositGate } from "../src/app/invest"
+import { investChart, selectInvestView, type InvestDepositGate } from "../src/app/invest"
 import { selectInvestDepositView, type InvestDepositFacts } from "../src/app/investDeposit"
 import { savingsFeedContext } from "../src/app/savings"
 
@@ -46,98 +46,118 @@ const SETTLED: InvestDepositGate = {
   depositOwed: false,
   settling: false,
 }
+// Balances this session read, so a figure is final.
+const READ = { syncing: false, readTokens: new Set([ETH.l2Token]) }
 const line = (over: Partial<InvestLine["lines"][number]> = {}): InvestLine => ({
   lines: [{ asset: ETH, ...over }],
   hydrated: over.units !== undefined,
   failed: false,
 })
 
+describe("investChart", () => {
+  it("keeps the day's move when the chart read fails, as the web's asset page does", async () => {
+    const query = queries({
+      pace: createPace(),
+      visible: memoryStore(true).readonly,
+      now: () => Date.now(),
+    })
+    const prices = assetPrices(query, {
+      price: async () => PRICE,
+      dayChange: async () => -418,
+      chart: async () => {
+        throw new Error("no chart")
+      },
+    })
+    const reads = { spotAssets: query("assets", { load: async () => [ETH] })(), now: () => 0 }
+    const chart = await investChart(
+      { ...reads, assetPrices: prices },
+      { id: "eth", timeframe: "1D" },
+    )
+    expect(chart).toEqual({
+      failed: true,
+      move: { direction: "down", percent: "4.18", range: "1D" },
+    })
+  })
+})
+
 describe("selectInvestView", () => {
   it("holds Invest back until the first balance, then opens it for a listed asset", () => {
     const view = (first: boolean) =>
-      selectInvestView(
-        line(),
-        ready([]),
-        ready(new Map()),
-        first,
-        ["eth"],
-        WORDS,
-        undefined,
-        SETTLED,
-      )
+      selectInvestView(line(), ready(new Map()), READ, first, ["eth"], WORDS, undefined, SETTLED)
     expect(view(false).available).toBe(false)
     expect(view(true).available).toBe(true)
   })
 
   it("opens Invest for a delisted asset the account holds, and gives it no words", () => {
     const held = line({ units: 1n, delisted: true })
-    const view = selectInvestView(
-      held,
-      ready([]),
-      ready(new Map()),
-      true,
-      [],
-      WORDS,
-      undefined,
-      SETTLED,
-    )
+    const view = selectInvestView(held, ready(new Map()), READ, true, [], WORDS, undefined, SETTLED)
     expect(view.available).toBe(true)
     expect(view.lines[0]?.words).toBeUndefined()
     expect(view.lines[0]?.delisted).toBe(true)
   })
 
-  it("shows the units held, their worth, the price and the day's move", () => {
+  it("shows the units held, their worth and total, the price and the day's move", () => {
     const units = 5n * 10n ** 16n
-    const held = line({ units, price: PRICE, value: 100n * 10n ** 18n })
-    const [eth] = selectInvestView(
-      held,
-      ready([]),
-      ready(new Map([["eth", 418]])),
-      true,
-      ["eth"],
-      WORDS,
-      undefined,
-      SETTLED,
-    ).lines
-    expect(eth).toMatchObject({
+    const value = 100n * 10n ** 18n
+    const worth = value.toString()
+    const held = line({ units, price: PRICE, value })
+    const view = (balances: typeof READ) =>
+      selectInvestView(
+        held,
+        ready(new Map([["eth", 418]])),
+        balances,
+        true,
+        ["eth"],
+        WORDS,
+        undefined,
+        SETTLED,
+      )
+    const final = view(READ)
+    expect(final.total).toEqual({ atomic: worth, decimals: 18, complete: true })
+    expect(final.lines[0]).toMatchObject({
       id: "eth",
       symbol: "ETH",
-      units: units.toString(),
       decimals: 18,
-      value: { atomic: (100n * 10n ** 18n).toString() },
+      worth: { atomic: worth, decimals: 18, complete: true },
       move: { direction: "up", percent: "4.18" },
     })
-    expect(eth?.words?.name).toBe("Ether")
-    expect(eth?.price).toBeDefined()
-    expect(eth?.unitsText).toBeDefined()
-    expect(eth?.priceFailed).toBeUndefined()
+    expect(final.lines[0]?.words?.name).toBe("Ether")
+    expect(final.lines[0]?.price).toBeDefined()
+    expect(final.lines[0]?.unitsText).toBeDefined()
+    // A balance this session has not read yet can still change.
+    const provisional = view({ syncing: false, readTokens: new Set() })
+    expect(provisional.total?.complete).toBe(false)
+    expect(provisional.lines[0]?.worth?.complete).toBe(false)
+    // While the sync runs, no units show and a zero is no worth at all, as on the web's row.
+    const syncing = selectInvestView(
+      line({ units: 0n, price: PRICE, value: 0n }),
+      PENDING,
+      { syncing: true, readTokens: new Set() },
+      true,
+      ["eth"],
+      WORDS,
+      undefined,
+      SETTLED,
+    )
+    expect(syncing.lines[0]?.unitsText).toBeUndefined()
+    expect(syncing.lines[0]?.worth).toBeUndefined()
   })
 
-  it("marks a failed price read only while no price is held", () => {
-    const failed: QueryState<readonly SpotPriceRead[]> = ready([{ asset: ETH, failed: true }])
-    const unpriced = selectInvestView(
-      line(),
-      failed,
-      PENDING,
+  it("shows held units whose price failed as not priced, with no worth, move or total", () => {
+    const view = selectInvestView(
+      line({ units: 1n, priceFailed: true }),
+      ready(new Map([["eth", 418]])),
+      READ,
       true,
       ["eth"],
       WORDS,
       undefined,
       SETTLED,
     )
-    expect(unpriced.lines[0]?.priceFailed).toBe(true)
-    const kept = selectInvestView(
-      line({ price: PRICE }),
-      failed,
-      PENDING,
-      true,
-      ["eth"],
-      WORDS,
-      undefined,
-      SETTLED,
-    )
-    expect(kept.lines[0]?.priceFailed).toBeUndefined()
-    expect(kept.lines[0]?.move).toBeUndefined()
+    expect(view.total).toBeUndefined()
+    expect(view.lines[0]).toMatchObject({ unpriced: true, priceFailed: true })
+    expect(view.lines[0]?.worth).toBeUndefined()
+    expect(view.lines[0]?.move).toBeUndefined()
   })
 
   it("routes Deposit, Withdraw and Add money's coin by what the account owes", () => {
@@ -146,7 +166,7 @@ describe("selectInvestView", () => {
       offered: [],
     }
     const view = (held: InvestLine, read: typeof tokens | undefined, gate = SETTLED) =>
-      selectInvestView(held, ready([]), PENDING, true, ["eth"], WORDS, read, gate).lines[0]
+      selectInvestView(held, PENDING, READ, true, ["eth"], WORDS, read, gate).lines[0]
     expect(view(line({ units: 1n }), tokens)).toMatchObject({
       deposit: "sheet",
       withdraw: true,

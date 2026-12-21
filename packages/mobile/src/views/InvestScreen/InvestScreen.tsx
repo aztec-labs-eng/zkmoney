@@ -11,7 +11,6 @@ import {
   space,
   Text,
 } from "@obsidion/mobile-ds"
-import { investFigure } from "../../logic/invest/invest"
 import { BalanceHead, type BalancePage, type BalancePager } from "../BalanceHead/BalanceHead"
 import { Holding } from "../InvestAssetScreen/InvestAssetScreen"
 
@@ -38,7 +37,7 @@ export function investHead(invest: EngineInvest | undefined): BalancePage {
   return {
     label: investCopy.title,
     spoken: investCopy.title,
-    figure: investFigure(invest),
+    figure: invest?.total,
     note: invest?.lines.length ? (
       <Text variant="caption" tone="secondary">
         {investCopy.caption}

@@ -8,6 +8,7 @@ import {
   tagPresentationPendingOf,
   type AssetMarkets,
   type AssetPrices,
+  type BalanceView,
   type DepositTokens,
   type InvestLine,
   type InvestLineFigures,
@@ -17,18 +18,22 @@ import {
   type QueryState,
   type ReadonlyStore,
   type SpotAsset,
-  type SpotPriceRead,
 } from "@obsidion/front-core/headless"
 import type { AssetWords } from "@obsidion/config-client"
 import type { ActionState } from "@obsidion/wallet-features/actionGate"
+import { selectFigure, tokensSync } from "@obsidion/wallet-features/balanceFigure"
 import { selectInvestCoins } from "@obsidion/wallet-features/flows/deposit/investDeposit"
 import { selectInvestActions } from "@obsidion/wallet-features/flows/invest/investActions"
 import {
   chartPointView,
-  dayMove,
+  investOpen,
+  lineFigure,
   priceUsd,
   selectChartView,
+  selectDayMove,
+  selectInvestFigure,
   selectMarketView,
+  selectRangeMove,
 } from "@obsidion/wallet-features/flows/invest/investView"
 import {
   nameClaimPending,
@@ -42,6 +47,7 @@ import type {
   EngineInvest,
   EngineInvestLine,
   InvestChart,
+  InvestFigure,
   InvestMarket,
   InvestTimeframe,
 } from "../protocol/invest"
@@ -77,18 +83,37 @@ export function dayChanges(
   })()
 }
 
+/** How far the balances behind a figure are read: the account's sync and their reads this session. */
+type BalancesRead = Pick<BalanceView, "syncing" | "readTokens">
+
+/** Dollars at `DEFAULT_DECIMALS`, as the bridge carries them. */
+const figureOf = (usd: bigint, final: boolean): InvestFigure => ({
+  atomic: usd.toString(),
+  decimals: DEFAULT_DECIMALS,
+  complete: final,
+})
+
 /**
- * One asset's line as the web's Invest page shows it: its words, its units and their worth, and
- * its price with the day's move. `priceFailed`: its price read failed with none held.
+ * One asset's line as the web's Invest page shows it: its words, its units, their worth and how
+ * they moved today, and its price. `change`: its day's change, once read.
  */
 export function selectInvestLine(
-  { asset, delisted, units, value, price }: InvestLineFigures,
+  figures: InvestLineFigures,
   words: Readonly<Record<string, AssetWords>>,
   change: number | undefined,
-  priceFailed: boolean,
+  balances: BalancesRead,
 ): EngineInvestLine {
+  const { asset, delisted, units, price, priceFailed } = figures
   const symbol = assetSymbol(words, asset.id)
   const said = delisted ? undefined : words[asset.id]
+  const sync = tokensSync(balances, [asset.l2Token])
+  // As the web's row: no units while the sync can still turn a zero into a holding.
+  const held = selectFigure(units, sync).value
+  const figure = lineFigure(figures, false, sync)
+  const move =
+    change === undefined
+      ? undefined
+      : selectDayMove([figures], [{ status: "ready", value: change, refreshing: false }])
   return {
     id: asset.id,
     symbol,
@@ -103,14 +128,13 @@ export function selectInvestLine(
     }),
     ...(delisted && { delisted }),
     decimals: asset.decimals,
-    ...(units !== undefined && {
-      units: units.toString(),
-      unitsText: assetFigure(units, asset.decimals, symbol),
-    }),
-    ...(value !== undefined && { value: { atomic: value.toString(), decimals: DEFAULT_DECIMALS } }),
+    ...(units !== undefined && { units: units.toString() }),
+    ...(held !== undefined && { unitsText: assetFigure(held, asset.decimals, symbol) }),
+    ...(figure?.kind === "worth" && { worth: figureOf(figure.usd, figure.final) }),
+    ...(figure?.kind === "unpriced" && { unpriced: true as const }),
     ...(price && { price: priceUsd(price.usd) }),
-    ...(price && change !== undefined && { move: dayMove(price, change) }),
-    ...(!price && priceFailed && { priceFailed: true as const }),
+    ...(move && { move }),
+    ...(priceFailed && { priceFailed }),
   }
 }
 
@@ -145,49 +169,33 @@ export function investDepositGate(
 /** What Invest's Deposit and Add money read of the deposit tokens. */
 type InvestDepositTokens = Pick<DepositTokens, "options" | "offered">
 
-/** The ids of the assets whose price read failed with no earlier price held. */
-const failedPrices = (read: QueryState<readonly SpotPriceRead[]>): ReadonlySet<string> =>
-  new Set(
-    read.status === "ready"
-      ? read.value.flatMap((p) => ("failed" in p ? [p.asset.id] : []))
-      : read.status === "failed"
-      ? ["*"]
-      : [],
-  )
-
 /**
  * The account's Invest as the web's Invest page reads it. It is available once the first balance
- * is read and the profile lists an asset or the account holds one, as wallet-features'
- * `investOpen` decides; that check sits in a hook file, which the page can't load. Each line's
- * Deposit, Withdraw and Add money coin follow the web's.
+ * is read and wallet-features' `investOpen` finds an asset to show. Its total, and each line's
+ * worth, move, Deposit, Withdraw and Add money coin, follow the web's.
  */
 export function selectInvestView(
   line: InvestLine,
-  prices: QueryState<readonly SpotPriceRead[]>,
   changes: QueryState<ReadonlyMap<string, number>>,
+  balances: BalancesRead,
   firstBalance: boolean,
   listed: readonly string[] | undefined,
   words: Readonly<Record<string, AssetWords>>,
   tokens: InvestDepositTokens | undefined,
   gate: InvestDepositGate,
 ): EngineInvest {
-  const failed = failedPrices(prices)
   const changeOf = (id: string) => (changes.status === "ready" ? changes.value.get(id) : undefined)
   const coins = tokens ? selectInvestCoins(line.lines, tokens, tokens.offered, gate.settling) : []
+  const total = selectInvestFigure(line, balances)
   return {
-    available: firstBalance && (!!listed?.length || line.lines.length > 0),
-    complete: line.hydrated,
+    available: firstBalance && investOpen(listed, line),
     failed: line.failed,
+    ...(total.value !== undefined && { total: figureOf(total.value, total.state === "final") }),
     lines: line.lines.map((figures) => {
       const { deposit, withdraw } = selectInvestActions(figures, tokens, gate)
       const coin = coins.find((c) => c.asset.id === figures.asset.id)?.coin
       return {
-        ...selectInvestLine(
-          figures,
-          words,
-          changeOf(figures.asset.id),
-          failed.has("*") || failed.has(figures.asset.id),
-        ),
+        ...selectInvestLine(figures, words, changeOf(figures.asset.id), balances),
         ...(deposit && { deposit }),
         ...(withdraw && { withdraw: true as const }),
         ...(coin && { coin: { symbol: coin.symbol, name: tokenName(coin.symbol) } }),
@@ -199,7 +207,6 @@ export function selectInvestView(
 /** The page's reads Invest shows. */
 export interface InvestReads {
   spotAssets: QueryEntry<readonly SpotAsset[]>
-  spotPrices: QueryEntry<readonly SpotPriceRead[]>
   assetPrices: AssetPrices
   assetMarkets: AssetMarkets
   dayChanges: QueryEntry<ReadonlyMap<string, number>>
@@ -213,16 +220,27 @@ async function assetOf(reads: Pick<InvestReads, "spotAssets">, id: string) {
   return asset
 }
 
-/** The chart of the asset `id` over `timeframe`, each point as the web's chart shows it scrubbed. */
+/**
+ * The chart of the asset `id` over `timeframe`, each point as the web's chart shows it scrubbed,
+ * and how the price moved over it, as the web's asset page says.
+ */
 export async function investChart(
   reads: Pick<InvestReads, "spotAssets" | "assetPrices" | "now">,
   { id, timeframe }: { id: string; timeframe: InvestTimeframe },
 ): Promise<InvestChart> {
-  const asset = await assetOf(reads, id)
-  const entry = reads.assetPrices.chart(asset.price.coin, timeframe)
-  await bestEffort("price.unavailable", entry.read())
+  const { coin } = (await assetOf(reads, id)).price
+  const entry = reads.assetPrices.chart(coin, timeframe)
+  const price = reads.assetPrices.price(coin)
+  const change = reads.assetPrices.dayChange(coin)
+  await Promise.all([
+    bestEffort("price.unavailable", entry.read()),
+    bestEffort("price.unavailable", price.read()),
+    // Only `1D` takes its move from the day's change; the others take it from the chart.
+    timeframe === "1D" && bestEffort("price.unavailable", change.read()),
+  ])
   const chart = selectChartView(entry.get())
-  if (chart === undefined || chart === "failed") return { failed: true }
+  const move = selectRangeMove(price.get(), change.get(), chart, timeframe)
+  if (chart === undefined || chart === "failed") return { failed: true, ...(move && { move }) }
   const today = reads.now()
   return {
     direction: chart.direction,
@@ -230,6 +248,7 @@ export async function investChart(
       const point = chartPointView(chart, index, timeframe, today)
       return point ? [{ usd: usd.toString(), ...point }] : []
     }),
+    ...(move && { move }),
   }
 }
 
@@ -250,7 +269,8 @@ export async function investMarket(
 export function openInvest(
   milestones: Pick<Milestones, "after">,
   line: ReadonlyStore<InvestLine>,
-  reads: Pick<InvestReads, "spotPrices" | "dayChanges"> & {
+  balances: ReadonlyStore<BalancesRead>,
+  reads: Pick<InvestReads, "dayChanges"> & {
     depositTokens(intent: SipaIntentName): QueryEntry<DepositTokens>
   },
   gate: ReadonlyStore<InvestDepositGate>,
@@ -266,18 +286,18 @@ export function openInvest(
     view: derived(
       [
         line,
-        reads.spotPrices,
         reads.dayChanges,
+        balances,
         firstBalance.readonly,
         reads.depositTokens("deposit"),
         gate,
       ] as const,
-      (invest, prices, changes, read, tokens, account) =>
+      (invest, changes, balances, first, tokens, account) =>
         selectInvestView(
           invest,
-          prices,
           changes,
-          read,
+          balances,
+          first,
           listed,
           words,
           tokens.status === "ready" ? tokens.value : undefined,

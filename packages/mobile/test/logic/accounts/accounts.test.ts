@@ -8,7 +8,6 @@ import {
   type SavingsAccount,
 } from "../../../src/logic/accounts/accounts.ts"
 import type { WalletAccount } from "../../../src/logic/engineClient/engineClient.ts"
-import { investFigure } from "../../../src/logic/invest/invest.ts"
 import type {
   EngineInvest,
   EngineInvestLine,
@@ -109,36 +108,25 @@ const ETH_LINE: EngineInvestLine = {
   id: "eth",
   symbol: "ETH",
   words: { name: "Ether", about: "", priceFrom: "DefiLlama", risk: "" },
-  units: "50000000000000000",
   decimals: 18,
-  value: { atomic: "100000000000000000000", decimals: 18 },
 }
+const TOTAL = { atomic: "100000000000000000000", decimals: 18, complete: true }
 const investing = (invest: Partial<EngineInvest>) =>
   ({
     tag: "maya",
-    invest: { available: true, complete: true, failed: false, lines: [ETH_LINE], ...invest },
+    invest: {
+      available: true,
+      failed: false,
+      total: TOTAL,
+      lines: [ETH_LINE],
+      ...invest,
+    },
   } as WalletAccount)
 
 test("Accounts lists Invest only once the page has an asset to show", () => {
   assert.equal(investAccount(holding()), undefined)
   assert.equal(investAccount(investing({ available: false })), undefined)
-  assert.deepEqual(investAccount(investing({})), {
-    value: { atomic: "10000", decimals: 2, complete: true },
-    note: "Ether",
-  })
-})
-
-test("Invest has no figure while a held asset is unpriced or its units are unread", () => {
-  const { value: _, ...unpriced } = ETH_LINE
-  assert.equal(investFigure({ ...investing({}).invest!, lines: [unpriced] }), undefined)
-  const { units: __, ...unread } = unpriced
-  assert.equal(investFigure({ ...investing({}).invest!, lines: [unread] }), undefined)
-  const none = { ...unpriced, units: "0" }
-  assert.deepEqual(investFigure({ ...investing({}).invest!, lines: [none] }), {
-    atomic: "0",
-    decimals: 2,
-    complete: true,
-  })
+  assert.deepEqual(investAccount(investing({})), { value: TOTAL, note: "Ether" })
 })
 
 test("Total value adds Invest beside Savings, and climbs while Invest has no figure", () => {
