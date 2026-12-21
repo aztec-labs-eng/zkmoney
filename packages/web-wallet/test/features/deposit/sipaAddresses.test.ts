@@ -77,7 +77,10 @@ afterEach(() => vi.restoreAllMocks())
 const UNPAID = "0x00000000000000000000000000000000000000c1"
 
 it.each([
-  ["the deposit screen", (a: Awaited<ReturnType<typeof addressesOver>>) => a.depositAddress("alice")],
+  [
+    "the deposit screen",
+    (a: Awaited<ReturnType<typeof addressesOver>>) => a.depositAddress("alice"),
+  ],
   ["a request link", (a: Awaited<ReturnType<typeof addressesOver>>) => a.requestAddress()],
 ])("derives a fresh address for %s though an unpaid one is on record", async (_, ask) => {
   const addresses = await addressesOver([own(UNPAID)])

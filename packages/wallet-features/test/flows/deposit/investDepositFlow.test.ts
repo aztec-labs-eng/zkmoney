@@ -1,8 +1,8 @@
 // @vitest-environment node
 /**
  * What an investing asset's deposit sheet reports: the address it shows, once, and the first funds
- * it sees there. The address source hands out a pool address at once, and the rail's records are a
- * store the case writes.
+ * it sees there. The address source derives an address at once, and the rail's records are a store
+ * the case writes.
  */
 import { describe, expect, it, vi } from "vitest"
 import { memoryStore, type SipaDeposit, type SpotAsset } from "@obsidion/front-core/headless"
@@ -25,7 +25,7 @@ function open() {
       identity: memoryStore({ value: { handle: "alice", address: `0x${"a1".repeat(32)}` } }),
       registrations: { view: memoryStore({ records: [], loaded: true, failed: false }) },
       sipaAddresses: {
-        depositAddress: async () => ({ address: ADDRESS, name: "alice", source: "pool" }),
+        depositAddress: async () => ({ address: ADDRESS, name: "alice" }),
       },
       sipaDeposits: { view: records.readonly },
       page: {
@@ -54,13 +54,15 @@ describe("openInvestDepositFlow", () => {
   it("reports the address it shows once, and the first funds it sees there once, under the asset", async () => {
     const { flow, hold, reports } = open()
     await vi.waitFor(() => expect(flow.handOut.state.get().address).toBeDefined())
-    expect(reports()).toEqual([["deposit_address_shown", { address_source: "pool", asset: "eth" }]])
+    expect(reports()).toEqual([
+      ["deposit_address_shown", { address_source: "derived", asset: "eth" }],
+    ])
 
     hold(1n)
     hold(2n)
 
     expect(reports()).toEqual([
-      ["deposit_address_shown", { address_source: "pool", asset: "eth" }],
+      ["deposit_address_shown", { address_source: "derived", asset: "eth" }],
       ["deposit_funded", { funding: "external", asset: "eth" }],
     ])
   })
