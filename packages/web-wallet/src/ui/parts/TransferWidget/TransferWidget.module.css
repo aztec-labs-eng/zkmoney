@@ -67,6 +67,11 @@
   color: inherit;
   outline: none;
 }
+/* A figure waiting on a read is as wide as its glyphs, so the shimmer sweeps across them. */
+.amount input[aria-busy="true"] {
+  width: fit-content;
+  field-sizing: content;
+}
 /* "≈" before a derived figure, outside the field's value. */
 .approx {
   position: relative;

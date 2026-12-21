@@ -108,22 +108,27 @@ export const tokenAddress = (token: OriginToken): Address =>
 export const isNativeToken = (address: Address) => isAddressEqual(address, zeroAddress)
 
 /**
+ * What a bridge-in lands as in each investing asset, or the investing assets' read while it is
+ * `pending` or `failed`: such a read says nothing about where a chain's own ETH lands.
+ */
+export type BridgeInvested = readonly DepositTokenOption[] | "pending" | "failed"
+
+/**
  * The chains a bridge-in can start from, in profile order: a chain lists the tokens that have a
- * landing in `coins` or `invested`, its gas token among them, and needs one it can bridge now.
- * `sameToken` keeps the tokens that land as themselves, the only ones that can land an exact amount.
+ * landing in `coins` or `invested`, its gas token among them, and needs one it can bridge now. A
+ * chain's own ETH is listed while `invested` is unread. `sameToken` keeps the tokens that land as
+ * themselves, the only ones that can land an exact amount.
  */
 export function bridgeRoutes<C extends BridgeChain>(
   bridge: { chains: readonly C[] },
   coins: DepositTokenOption[],
-  {
-    sameToken = false,
-    invested = [],
-  }: { sameToken?: boolean; invested?: readonly DepositTokenOption[] } = {},
+  { sameToken = false, invested = [] }: { sameToken?: boolean; invested?: BridgeInvested } = {},
 ): BridgeRoute<C>[] {
   return bridge.chains
     .map((chain) => ({
       chain,
       tokens: chain.in.filter((t) => {
+        if (bridgeLandingWaits(t, invested)) return true
         const landing = bridgeLanding(coins, t, invested)
         return landing && (!sameToken || landing.symbol === t.symbol)
       }),
@@ -263,22 +268,35 @@ const BRIDGE_CARRIED: readonly string[] = ["USDC", "USDT"]
 /** The gas tokens that land as themselves in an investing asset of their own, where one takes them. */
 const BRIDGE_INVESTED: readonly string[] = ["ETH"]
 
+/** Whether `token` is a chain's own coin that lands in an investing asset of its own, as ETH does. */
+const investsAsItself = (token: Pick<OriginToken, "symbol" | "address">) =>
+  !token.address && BRIDGE_INVESTED.includes(token.symbol)
+
+/**
+ * Whether where a bridge-in of `token` lands waits for the investing assets' read: a chain's own
+ * ETH, while `invested` is unread.
+ */
+export const bridgeLandingWaits = (
+  token: Pick<OriginToken, "symbol" | "address"> | undefined,
+  invested: BridgeInvested,
+) => typeof invested === "string" && !!token && investsAsItself(token)
+
 /**
  * The deposit option a bridge-in of `token` lands as. A chain's own ETH lands as the investing
- * asset's landing of the same symbol in `invested`. Any other token, a contract named ETH such as a
- * chain's WETH among them, and a chain's own ETH no investing asset takes, lands as the coin of the
- * same symbol when Across carries it as itself and the table offers it, else as USDC. The SIPA
- * swaps the landing where its row does.
+ * asset's landing of the same symbol in `invested`, and has none while `invested` is unread. Any
+ * other token, a contract named ETH such as a chain's WETH among them, and a chain's own ETH no
+ * investing asset takes, lands as the coin of the same symbol when Across carries it as itself and
+ * the table offers it, else as USDC. The SIPA swaps the landing where its row does.
  */
 export const bridgeLanding = (
   coins: readonly DepositTokenOption[],
   token: Pick<OriginToken, "symbol" | "address"> | undefined,
-  invested: readonly DepositTokenOption[] = [],
+  invested: BridgeInvested = [],
 ) => {
-  if (!token) return undefined
+  if (!token || bridgeLandingWaits(token, invested)) return undefined
   const { symbol } = token
   const investing =
-    !token.address && BRIDGE_INVESTED.includes(symbol)
+    investsAsItself(token) && typeof invested !== "string"
       ? invested.find((c) => c.symbol === symbol)
       : undefined
   return (

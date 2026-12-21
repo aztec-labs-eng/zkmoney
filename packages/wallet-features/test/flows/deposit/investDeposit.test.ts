@@ -12,9 +12,15 @@ import {
   selectInvestDepositFunds,
   selectInvestDepositLimits,
   selectInvestDepositOutcome,
+  selectBridgeInvested,
   selectInvestCoins,
 } from "../../../src/flows/deposit/investDeposit"
-import { bridgeLanding, bridgeOutput, bridgeRoutes } from "../../../src/flows/deposit/bridgeChains"
+import {
+  bridgeLanding,
+  bridgeLandingWaits,
+  bridgeOutput,
+  bridgeRoutes,
+} from "../../../src/flows/deposit/bridgeChains"
 
 const E18 = 10n ** 18n
 const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
@@ -113,6 +119,47 @@ describe("a bridge-in to an investing coin", () => {
       token: "0x0000000000000000000000000000000000000000",
       filled: "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
     })
+  })
+
+  // The investing assets' read is pending or failed: the invest lines are empty, as they are when no
+  // asset takes ETH, so the landing must come from the read's status, not from the empty lines.
+  const BASE_ETH = { symbol: "ETH" }
+  const landingWhile = (lines: { asset: SpotAsset }[], read: "pending" | "ready" | "failed") =>
+    bridgeLanding(
+      wallet,
+      BASE_ETH,
+      selectBridgeInvested(selectInvestCoins(lines, { options }, wallet, false), read, false),
+    )
+
+  it.each(["pending", "failed"] as const)(
+    "never lands Base's native ETH in Wallet while the investing assets' read is %s",
+    (read) => {
+      expect(landingWhile([], read)).toBeUndefined()
+      expect(bridgeLandingWaits(BASE_ETH, selectBridgeInvested([], read, false))).toBe(true)
+    },
+  )
+
+  it("lands it in Investments once the read answers, and in Wallet when no asset takes ETH", () => {
+    expect(landingWhile([{ asset: asset(WETH) }], "ready")?.symbol).toBe("ETH")
+    expect(landingWhile([], "ready")?.symbol).toBe("USDC")
+  })
+
+  it("lands it in Wallet at once while the account owes or claims its name", () => {
+    const invested = selectBridgeInvested([], "pending", true)
+    expect(bridgeLanding(wallet, BASE_ETH, invested)?.symbol).toBe("USDC")
+  })
+
+  it("never holds a contract token named ETH, which lands as USDC", () => {
+    const AVALANCHE_WETH = { symbol: "ETH", address: "0x49D5c2BdFfac6CE2BFdB6640F4F80f226bc10bAB" }
+    expect(bridgeLandingWaits(AVALANCHE_WETH, "failed")).toBe(false)
+    expect(bridgeLanding(wallet, AVALANCHE_WETH, "failed")?.symbol).toBe("USDC")
+  })
+
+  it("still lists ETH-only chains while the read is unanswered", () => {
+    const routes = bridgeRoutes({ chains: [{ chainId: 4663, in: [BASE_ETH] }] }, wallet, {
+      invested: "pending",
+    })
+    expect(routes.map((route) => route.tokens.map((t) => t.symbol))).toEqual([["ETH"]])
   })
 })
 

@@ -41,11 +41,13 @@ import {
   bridgeReceived,
   bridgeLanding,
   bridgeLandingView,
+  bridgeLandingWaits,
   bridgeRefusedFee,
   bridgeSize,
   bridgeRoutes,
   isNativeToken,
   tokenAddress,
+  type BridgeInvested,
 } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import type { useL1Wallet } from "../../../session/useL1Wallet"
 import type { CarriedAmount } from "@obsidion/wallet-features/flows/deposit/depositScreenTransition"
@@ -145,8 +147,11 @@ export function BridgeInModal({
   l1ChainName: string
   /** The L1 deposit tokens: a bridge-in lands as the one {@link bridgeLanding} picks. */
   coins: DepositTokenOption[]
-  /** What a bridge-in lands as in each investing asset Add money lists, ETH's among them. */
-  invested?: DepositTokenOption[]
+  /**
+   * What a bridge-in lands as in each investing asset Add money lists, ETH's among them, or
+   * the investing assets' read while it is `pending` or `failed`.
+   */
+  invested?: BridgeInvested
   /** The chain and token to start from, where they were picked before this sheet. */
   origin?: { chainId: number; symbol: string }
   /** The amount typed on another sheet, which this one starts from. */
@@ -214,10 +219,13 @@ export function BridgeInModal({
   const symbol = picked?.symbol ?? s.token
   const origin = route?.tokens.find((t) => t.symbol === symbol && !t.comingSoon)
   const originCoin = coins.find((c) => c.symbol === symbol)
+  // A chain's own ETH waits for the investing assets' read: a pending or failed one never lands it
+  // in Wallet instead.
+  const waits = bridgeLandingWaits(origin, invested)
   const landing = bridgeLanding(coins, origin, invested)
   const { investing, ownUnits, exactCredit, output } = bridgeLandingView(
     landing,
-    invested.map((c) => c.settlesIn),
+    typeof invested === "string" ? [] : invested.map((c) => c.settlesIn),
   )
   const originLabel = origin ? tokenLabel(origin) : symbol ?? ""
   // The sheet names what is credited; quotes, limits and the send stay in the landing coin.
@@ -575,6 +583,9 @@ export function BridgeInModal({
         inputTestId: "bridge-in-amount",
         value: fromShown,
         onChange: fixed ? undefined : typeFrom,
+        // While ETH's landing waits on the investing assets' read, the side not typed shimmers, as
+        // it would while a quote loads.
+        loading: waits && toTyped && !!typedAtomic,
         balance: account
           ? {
               figure:
@@ -621,6 +632,7 @@ export function BridgeInModal({
         feeTestId: "bridge-in-fee",
         value: fixed ? landed?.amount ?? "0" : toShown,
         onChange: fixed ? undefined : typeTo,
+        loading: waits && !toTyped && !!typedAtomic,
         // Every bridge is quoted: what lands follows from a typed From, or from a swap.
         approx: (!fixed && (side === "from" || originSwap)) || !!credit?.approx,
         fee: !typedAtomic
@@ -632,11 +644,17 @@ export function BridgeInModal({
           : refusal
           ? { error: copy.quoteFailed }
           : "unknown",
-        asset: {
-          icon: <CoinIcon token={settlement ?? coins[0]} size={32} badge="brand" />,
-          symbol: settlement?.symbol ?? "",
-          detail: investing ? bridgeCopy.investments : brandCopy.name,
-        },
+        asset: waits
+          ? {
+              icon: <CoinIcon token={{ symbol: origin.symbol }} size={32} badge="brand" />,
+              symbol: origin.symbol,
+              detail: bridgeCopy.investments,
+            }
+          : {
+              icon: <CoinIcon token={settlement ?? coins[0]} size={32} badge="brand" />,
+              symbol: settlement?.symbol ?? "",
+              detail: investing ? bridgeCopy.investments : brandCopy.name,
+            },
       }}
       errors={[typedError, short && copy.short].filter((e): e is string => !!e)}
       disabledHint={

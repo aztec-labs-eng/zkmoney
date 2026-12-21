@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react"
+import { useCallback, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { formatUnits, type Address } from "viem"
 import {
@@ -29,7 +29,10 @@ import errorWords from "@obsidion/wallet-features/errorCatalog.copy"
 import { useAnalytics } from "../../../lib/analytics"
 import type { InvestCoin } from "@obsidion/wallet-features/flows/deposit/investDeposit"
 import { coinPicked } from "@obsidion/wallet-features/flows/deposit/addMoney"
-import { useInvestCoins } from "@obsidion/wallet-features/flows/deposit/useInvestCoins"
+import {
+  useBridgeInvested,
+  useInvestCoins,
+} from "@obsidion/wallet-features/flows/deposit/useInvestCoins"
 import { InvestDepositSheet } from "../InvestDepositSheet/InvestDepositSheet"
 import { writeClipboard } from "../../parts/hooks"
 import { shortL1Addr, tokenFigure, usdFigure } from "../../parts/format"
@@ -333,7 +336,7 @@ function DepositScreenBody({
   const coins = tokens.offered
   const investCoins = useInvestCoins(session, tokens, coins, owed || claiming)
   // A bridge-in to an investing asset lands as the coin its deposit address asks for.
-  const investLandings = useMemo(() => investCoins.map(({ coin }) => coin), [investCoins])
+  const investLandings = useBridgeInvested(session, investCoins, owed || claiming)
   const settlement = settlementOf(tokens, token)
   const flow = screen.picking
   const closeFlow = () => (onClose ? onClose() : steps.pick("closed"))
