@@ -68,10 +68,7 @@ export function selectAccountTotals(
         tokensSync(view, savingsTokens),
       )
   const invest = investAvailable
-    ? selectFigure(
-        investValue === undefined ? undefined : investValue + arriving.invest,
-        tokensSync(view, investTokens),
-      )
+    ? selectInvestFigure(view, { investValue, arriving: arriving.invest, investTokens })
     : UNKNOWN
   return {
     main,
@@ -86,3 +83,21 @@ export function selectAccountTotals(
     savingsHeld,
   }
 }
+
+/**
+ * Investments' figure, on Portfolio and on Investments alike: the assets' worth as last read plus
+ * the dollars `arriving` that buys spent and have yet to land, unknown while an asset held is
+ * unpriced.
+ */
+export const selectInvestFigure = (
+  view: Pick<BalanceView, "syncing" | "readTokens">,
+  {
+    investValue,
+    arriving,
+    investTokens,
+  }: { investValue: bigint | undefined; arriving: bigint; investTokens: readonly string[] },
+): Figure =>
+  selectFigure(
+    investValue === undefined ? undefined : investValue + arriving,
+    tokensSync(view, investTokens),
+  )

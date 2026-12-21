@@ -2,7 +2,7 @@
 /** The whole account's figures: Main, Savings and their total, as Portfolio, Wallet and Savings show them. */
 import { describe, expect, it } from "vitest"
 import type { BalanceView } from "@obsidion/front-core"
-import { selectAccountTotals } from "../../../src/flows/portfolio/accountTotals"
+import { selectAccountTotals, selectInvestFigure } from "../../../src/flows/portfolio/accountTotals"
 
 const view = (main: bigint | null, known = true): BalanceView => ({
   main: main === null ? null : { atomic: main },
@@ -74,6 +74,24 @@ describe("selectAccountTotals", () => {
       expect(totals.invest.value).toBe(invest)
     },
   )
+
+  it("gives Investments the same figure as the account's Invest, a buy in flight in it", () => {
+    const arriving = { ...input.arriving, invest: 3n }
+    const totals = selectAccountTotals(view(7n), {
+      ...input,
+      arriving,
+      investAvailable: true,
+      investValue: 4n,
+      investTokens: ["0xmain"],
+    })
+    const figure = selectInvestFigure(view(7n), {
+      investValue: 4n,
+      arriving: 3n,
+      investTokens: ["0xmain"],
+    })
+    expect(figure).toEqual({ value: 7n, state: "final" })
+    expect(totals.invest).toEqual(figure)
+  })
 
   it("shimmers with the accounts known while one is unknown", () => {
     expect(selectAccountTotals(view(7n, false), { ...input, savingsValue: 3n }).total).toEqual({

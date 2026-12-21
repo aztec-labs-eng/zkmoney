@@ -25,6 +25,7 @@ import {
 } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { lineFigure, selectDayMove } from "@obsidion/wallet-features/flows/invest/investView"
 import { selectFigure, tokensSync } from "@obsidion/wallet-features/balanceFigure"
+import { selectInvestFigure } from "@obsidion/wallet-features/flows/portfolio/accountTotals"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { assetFigure, usdAtomicFloor } from "@obsidion/wallet-features/format"
 import { useAnalytics } from "../../../lib/analytics"
@@ -34,6 +35,7 @@ import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { CoinIcon } from "../../parts/CoinIcon/CoinIcon"
 import { HIDDEN_BALANCE, splitCents } from "../../parts/format"
 import { useOpened } from "../../parts/useScreenFlow"
+import { useActivityHost } from "../../activity/ActivityDetailHost/ActivityDetailHost"
 import { INVEST_PATH } from "../../shell/navPaths"
 import { InvestSheets, useInvestActions } from "../InvestSheets/InvestSheets"
 import { WorthAndMove } from "../../parts/WorthAndMove/WorthAndMove"
@@ -65,6 +67,7 @@ export function InvestScreen({
   const hidden = useStore(device, (s) => s.hideBalances)
   const invest = useInvest(session)
   const balance = useStore(session.balances.view)
+  const { feed } = useActivityHost()
   const changes = useDayChanges(page, invest.lines)
   const actions = useInvestActions(openMigrationDialog)
   const symbolOf = ({ asset }: InvestLineFigures) => assetSymbol(page.config.investCopy, asset.id)
@@ -79,13 +82,11 @@ export function InvestScreen({
         <ComingSoonCard icon="chart-line-up" title={copy.comingSoon} body={copy.body} />
       </div>
     )
-  const total = selectFigure(
-    investTotal(invest),
-    tokensSync(
-      balance,
-      invest.lines.map(({ asset }) => asset.l2Token),
-    ),
-  )
+  const total = selectInvestFigure(balance, {
+    investValue: investTotal(invest),
+    arriving: feed.arriving.invest,
+    investTokens: invest.lines.map(({ asset }) => asset.l2Token),
+  })
   const figure = hidden
     ? { amount: HIDDEN_BALANCE }
     : total.value === undefined
