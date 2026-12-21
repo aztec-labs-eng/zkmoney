@@ -156,7 +156,7 @@ export async function quoteExecutorBridgeOut(
     recipient: SIMULATION_ADDRESS,
     acrossFee: ceiling.acrossFee,
     // The floor the burn will carry, so a pool that pays less refuses the quote, not the release.
-    conversionMinOut: bridgeOutConversionMinOut({
+    conversionMinOut: stableConversionMinOut({
       amount: args.amount,
       proverTip: args.proverTip,
       fee: args.fee,
@@ -183,8 +183,11 @@ export async function quoteExecutorBridgeOut(
   return { acrossFee, minReceived, tip }
 }
 
-/** The least the conversion must return of `amount` after the fee and the tip: the swap floor. */
-export function bridgeOutConversionMinOut(args: {
+/**
+ * The least a route's DAI-to-stablecoin conversion must return of `amount` after the fee and the
+ * tip, in 6-decimal units: 1% under the peg.
+ */
+export function stableConversionMinOut(args: {
   amount: bigint
   proverTip: bigint
   fee: bigint

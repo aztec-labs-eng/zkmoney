@@ -23,7 +23,7 @@ import {
 import { mappingSlot } from "../../../src/oxide/escrow/swapOnWithdrawSimulator.js"
 import { assertRouteOnExecutor } from "../../../src/oxide/holdings/holdingDeployment.js"
 import {
-  bridgeOutConversionMinOut,
+  stableConversionMinOut,
   buildExecutorBridgeOut,
   decodeExecutorBridgeOut,
   quoteExecutorBridgeOut,
@@ -212,7 +212,7 @@ describe("quoteExecutorBridgeOut", () => {
     })
 
   /** The conversion floor a burn of `AMOUNT` carries at the simulation's one-unit tip. */
-  const floor = bridgeOutConversionMinOut({
+  const floor = stableConversionMinOut({
     amount: AMOUNT,
     proverTip: PROVER_TIP,
     fee: FEE,

@@ -265,7 +265,7 @@ describe("releaseIn", () => {
   })
 })
 
-describe("gasShareIn", () => {
+describe("ethUnwrappedIn", () => {
   const WETH = MAINNET_WETH.toString() as Hex
   const WITHDRAWAL = parseAbi(["event Withdrawal(address indexed src, uint256 wad)"])
   const unwrapped = (weth: Hex, src: Hex, wad: bigint) => ({
@@ -281,16 +281,16 @@ describe("gasShareIn", () => {
 
   it("reads the ETH the executor unwrapped from WETH, and none when it skipped the share", async () => {
     const paid = receipt([unwrapped(WETH, OTHER_PORTAL, 5n), unwrapped(WETH, EXECUTOR, 7n)])
-    expect(await reader(paid).gasShareIn!(TX1, EXECUTOR)).toBe(7n)
-    expect(await reader(receipt([])).gasShareIn!(TX1, EXECUTOR)).toBe(0n)
+    expect(await reader(paid).ethUnwrappedIn!(TX1, EXECUTOR)).toBe(7n)
+    expect(await reader(receipt([])).ethUnwrappedIn!(TX1, EXECUTOR)).toBe(0n)
     const forged = receipt([unwrapped(OTHER_PORTAL, EXECUTOR, 7n)])
-    expect(await reader(forged).gasShareIn!(TX1, EXECUTOR)).toBe(0n)
+    expect(await reader(forged).ethUnwrappedIn!(TX1, EXECUTOR)).toBe(0n)
   })
 
   it("propagates RPC errors: the answer decides what the screens say arrived", async () => {
     const down = {
       getTransactionReceipt: vi.fn(async () => Promise.reject(new Error("rpc down"))),
     } as unknown as PublicClient
-    await expect(reader(down).gasShareIn!(TX1, EXECUTOR)).rejects.toThrow("rpc down")
+    await expect(reader(down).ethUnwrappedIn!(TX1, EXECUTOR)).rejects.toThrow("rpc down")
   })
 })

@@ -206,6 +206,21 @@ export interface WithdrawalRecord {
   }
 
   /**
+   * A withdrawal as ETH on the deployment's `MultiStepExecutor`: the burn pays `executor`, whose
+   * release buys USDC through the PSM, swaps it to WETH and unwraps it to `recipient`. A swap below
+   * `minOut` reverts the release, and the recovery account can then `recover` the DAI.
+   * `receivedAmount` counts the ETH, wei.
+   */
+  executorSwap?: {
+    executor: Address
+    /** What the recovery salt derives from. */
+    nonce: Hex
+    /** The least ETH the recipient gets, wei (bigint as string). */
+    minOut: string
+    /** The adapter that unwraps the WETH: its WETH `Withdrawal` log counts the ETH the release paid. */
+    wethAdapter: Address
+  }
+  /**
    * A withdrawal of wrapped ether as ETH on the deployment's `MultiStepExecutor`: the burn pays
    * `executor`, whose release unwraps what the tips leave and pays it to `recipient`. A recipient
    * that refuses ETH reverts the release, and the recovery account can then `recover` the WETH.
