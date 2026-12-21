@@ -62,7 +62,7 @@ describe("discovery", () => {
       ],
       netAmount: (ONE - FEE).toString(),
       fee: FEE.toString(),
-      amount: "0.9",
+      amountAtomic: "900000000000000000",
       sweepTxHash: sweep.tx,
       messageSecret: sipa.salt.toString(),
       recipientL2Address: RECIPIENT.toString(),
@@ -117,7 +117,12 @@ describe("discovery", () => {
   it("backfills empty discovery-derived fields on an existing self-initiated record", async () => {
     const w = await pipelineWorld()
     const sipa = await w.announced(1)
-    await w.saved(sipa, { phase: "funded", messageSecret: "", recipientHash: "", amount: "1.0" })
+    await w.saved(sipa, {
+      phase: "funded",
+      messageSecret: "",
+      recipientHash: "",
+      amountAtomic: "1000000000000000000",
+    })
 
     await w.scan()
 
@@ -125,7 +130,7 @@ describe("discovery", () => {
       phase: "funded",
       messageSecret: sipa.salt.toString(),
       recipientHash: sipa.commitment,
-      amount: "1.0",
+      amountAtomic: "1000000000000000000",
     })
   })
 
@@ -202,7 +207,7 @@ describe("self-initiated records", () => {
     expect(await w.records()).toHaveLength(1)
   })
 
-  // Another device of the wallet seeded the fee; this one lists the tag purchase all the same.
+  // Another device of the wallet seeded the fee; this one lists the tag price all the same.
   it("takes an unseeded registration's fee from what its first sweep took", async () => {
     const w = await pipelineWorld()
     const sipa = await w.announced(1, {

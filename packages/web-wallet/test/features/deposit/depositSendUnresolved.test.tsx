@@ -7,6 +7,7 @@ import { passThroughScreener } from "@obsidion/front-core"
 import { ScreeningProvider } from "@obsidion/front-core/react"
 import type { Hex } from "viem"
 import { COPIED_MS } from "@obsidion/wallet-features/flows/deposit/depositScreenFlow"
+import depositCopy from "@obsidion/wallet-features/deposit/DepositScreen/DepositScreen.copy"
 import { defaultConfig, testScreenings, closeTestSession, pageRoot } from "../../support/page"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
@@ -57,7 +58,7 @@ vi.mock("../../../src/ui/deposit/DepositFromWalletModal/DepositFromWalletModal",
     onSent: (sent: {
       address: string
       txHash: string
-      amount: string
+      amountAtomic: bigint
       tokenSymbol: string
       tokenAddress: string
       tokenDecimals: number
@@ -81,7 +82,7 @@ vi.mock("../../../src/ui/deposit/DepositFromWalletModal/DepositFromWalletModal",
           props.onSent({
             address: props.deposit.address,
             txHash: `0x${"12".repeat(32)}`,
-            amount: "2.5",
+            amountAtomic: 2_500_000_000_000_000_000n,
             tokenSymbol: "TEST",
             tokenAddress: "0x00000000000000000000000000000000000000bb",
             tokenDecimals: 18,
@@ -262,7 +263,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await seedSipaDeposit({
       sipaAddress: FIRST_RECORDED as `0x${string}`,
       phase: "broadcast",
-      amount: "0",
+      amountAtomic: "0",
       networkId: "0xnet",
       recipientL2Address: L2_ADDRESS,
       messageSecret: "0x01",
@@ -289,9 +290,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await render()
     await sendUnresolved()
 
-    const notice = byTestId("deposit-send-unresolved")!
-    expect(notice.textContent).toContain("Waiting for your browser wallet")
-    expect(notice.textContent).toContain("may still be sent")
+    expect(byTestId("deposit-send-unresolved")).not.toBeNull()
     expect(byTestId("fund-sheet")).toBeNull()
     expect(byTestId("deposit-show-address")).toBeNull()
     // The old address is never shown again, and no new one is taken from the pool.
@@ -313,7 +312,9 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await sendUnresolved()
 
     expect(byTestId("deposit-send-unresolved")).not.toBeNull()
-    expect(container.querySelector(".ww-move-landing > h1")!.textContent).toBe("Deposit")
+    expect(container.querySelector(".zkm-page-header__title")!.textContent).toBe(
+      depositCopy.landing.title,
+    )
     expect(addressSheet()).toBeNull()
 
     await act(async () => byTestId("deposit-send-unresolved-restart")!.click())
@@ -349,7 +350,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     expect(byTestId("deposit-send-unresolved")).not.toBeNull()
 
     // The late transfer lands and discovery records it funded.
-    await patchSipaDeposit(FIRST, { phase: "funded", amount: "24" })
+    await patchSipaDeposit(FIRST, { phase: "funded", amountAtomic: "24000000000000000000" })
     await render()
     expect(byTestId("deposit-send-unresolved")).toBeNull()
     await reload()

@@ -63,6 +63,7 @@ module "resolver" {
   shared_secret_arns         = local.shared_secret_arns
   shared_secrets_kms_key_arn = aws_kms_key.shared_secrets.arn
   otel_collector             = local.otel_collector
+  permissions_boundary_arn   = var.permissions_boundary_arn
 }
 
 module "relayer" {
@@ -93,6 +94,7 @@ module "relayer" {
   shared_secret_arns         = local.shared_secret_arns
   shared_secrets_kms_key_arn = aws_kms_key.shared_secrets.arn
   otel_collector             = local.otel_collector
+  permissions_boundary_arn   = var.permissions_boundary_arn
 }
 
 # The target's collector, as oxide's root runs its own (infra/root/otel_collector.tf).
@@ -122,4 +124,6 @@ module "otel_collector" {
 
   # Null keeps the environment CloudWatch-only. Set only after <ssm_prefix>/secrets/global-otel-api-key exists.
   global_otel_endpoint = var.global_otel_endpoint
+
+  permissions_boundary_arn = var.permissions_boundary_arn
 }

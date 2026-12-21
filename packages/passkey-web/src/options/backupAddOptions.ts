@@ -1,12 +1,12 @@
 import type { PhoneReach } from "../browser/passkeyCapabilities.js"
-import type { PasskeyExtension } from "../telemetry/passkeyTelemetryVocabulary.js"
+import type { PasskeyExtension } from "@obsidion/core/passkeyTelemetry"
 import {
   BACKUP_ADD_SHEET_COPY,
   PHONE_STEPS_COPY,
   SIGN_UP_SHEET_COPY,
 } from "../refusals/refusalCopy.js"
 import type { OsFamily } from "../browser/userAgentInfo.js"
-import type { PasskeyProvider } from "../telemetry/passkeyTelemetryVocabulary.js"
+import type { PasskeyProvider } from "@obsidion/core/passkeyTelemetry"
 
 /** Where the user says the backup passkey will live. */
 export type BackupAddChoice = "1password" | "proton" | "computer" | "phone" | "phone-or-key" | "key"

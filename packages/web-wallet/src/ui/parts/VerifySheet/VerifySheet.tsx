@@ -1,11 +1,5 @@
 import type { ReactNode } from "react"
-import {
-  GradientSpinner,
-  Icon,
-  PrimaryGradientButton,
-  SheetLink,
-  TopNavIconButton,
-} from "@obsidion/web-ds"
+import { GradientSpinner, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { WalletError } from "@obsidion/core/errors"
 import { useStore } from "@obsidion/front-core/react"
 import type { VerifyPorts } from "@obsidion/wallet-features/flows/verified/verifyTypes"
@@ -50,7 +44,9 @@ export function VerifySheet<Proof>({
             <span className={styles.qr}>
               <StyledQr value={step.url} size={208} label={copy.verify.codeLabel} />
             </span>
-            <SheetLink label={copy.verify.openOnPhone} href={step.url} />
+            <a className={styles.link} href={step.url} target="_blank" rel="noreferrer">
+              {copy.verify.openOnPhone}
+            </a>
           </>
         )}
         {step.kind === "phone" && <Working line={copy.verify.phone[step.stage]} />}

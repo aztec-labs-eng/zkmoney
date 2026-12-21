@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { Network } from "../../dist/constants/index.js"
+import { MAINNET_ENS_DOMAIN, MAINNET_ENTRY_POINT, Network } from "../../dist/constants/index.js"
 import {
   OxideManifestValidationError,
   loadOxideManifestTuple,
@@ -198,17 +198,30 @@ test("the mainnet gate rejects two bridges for one token", () => {
 })
 
 test("loadOxideDeployment overlays the mainnet constants on every bridge", async () => {
-  const { deployment, pinned } = await loadOxideDeployment({
-    manifestUrl: "https://oxide.example/manifest.json",
-    portal: USDC_PORTAL,
-    network: Network.MAINNET,
-    expectedGitSha: GIT_SHA,
-    fetchImpl: async () => ({ ok: true, status: 200, json: async () => twoBridges() }),
-  })
+  for (const [ensDomain, expected] of [
+    [undefined, MAINNET_ENS_DOMAIN],
+    ["zkmoneystaging.eth", "zkmoneystaging.eth"],
+  ]) {
+    const manifest = twoBridges()
+    manifest.deployments[0].ensDomain = ensDomain
+    const { deployment, pinned } = await loadOxideDeployment({
+      manifestUrl: "https://oxide.example/manifest.json",
+      portal: USDC_PORTAL,
+      network: Network.MAINNET,
+      expectedGitSha: GIT_SHA,
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => manifest }),
+    })
 
-  assert.equal(pinned.portal, USDC_PORTAL)
-  assert.ok(deployment.bridges.every((b) => b.tuple.ensDomain && b.tuple.entryPoint))
-  assert.ok(deployment.bridges.includes(pinned))
+    assert.equal(pinned.portal, USDC_PORTAL)
+    assert.deepEqual(
+      deployment.bridges.map((b) => [b.tuple.ensDomain, b.tuple.entryPoint]),
+      [
+        [expected, MAINNET_ENTRY_POINT],
+        [expected, MAINNET_ENTRY_POINT],
+      ],
+    )
+    assert.ok(deployment.bridges.includes(pinned))
+  }
 })
 
 test("table rows answer by portal, by fee token and by intent", () => {

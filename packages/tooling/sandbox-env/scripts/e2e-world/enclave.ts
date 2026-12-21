@@ -1,16 +1,16 @@
 // The E2E world's mock enclave: tee-enclave's worker pool behind keys derived from a seed, with no TCP server.
 // A copy of how tee-enclave's startEnclave and createEnclaveKeyMaterial build it. Oxide cannot take the seed or the
 // in-process start, because any change to the enclave's sources changes its image's PCR0
-// (docs/conventions/dependency-patches.md).
+// (internal-docs/conventions/dependency-patches.md).
 import { createHash } from "node:crypto"
 import { Buffer32 } from "@aztec-labs/foundation/buffer"
-import { DhkemP256HkdfSha256 } from "@hpke/core"
 import { computeAttestationUserData } from "@oxide/oxide-lib-tee/attestation/user_data.js"
-import { P256PublicKey } from "@oxide/oxide-lib-tee/encryption.js"
+import { EncryptionPublicKey } from "@oxide/oxide-lib-tee/encryption.js"
 import { secpPublicKeyFromPrivateKey } from "@oxide/tee-enclave/libsecp256k1_signer.js"
 import { SignatureBudget } from "@oxide/tee-enclave/signature_budget.js"
 import { toWorkerData, type EnclaveKeyMaterial } from "@oxide/tee-enclave/worker_data.js"
 import { WorkerPool } from "@oxide/tee-enclave/worker_pool.js"
+import * as HPKE from "hpke"
 
 export type Attest = (userData: Buffer) => Promise<Buffer>
 
@@ -21,20 +21,21 @@ const derive = (seed: string, label: string) =>
 export async function seededKeyMaterial(seed: string, attest: Attest): Promise<EnclaveKeyMaterial> {
   const signingKey = Buffer32.fromBuffer(derive(seed, "signing"))
   const publicKey = secpPublicKeyFromPrivateKey(signingKey)
-  // The KEM of oxide-lib-tee's HPKE suite. The copy holds exactly the derived bytes.
-  const kem = new DhkemP256HkdfSha256()
-  const keypair = await kem.deriveKeyPair(Uint8Array.from(derive(seed, "encryption")).buffer)
+  // oxide-lib-tee's HPKE suite with the runtime's native MLKEM1024-P384, as the enclave generates its key.
+  const suite = new HPKE.CipherSuite(
+    HPKE.KEM_MLKEM1024_P384,
+    HPKE.KDF_HKDF_SHA384,
+    HPKE.AEAD_AES_256_GCM,
+  )
+  const keypair = await suite.DeriveKeyPair(derive(seed, "encryption"), false)
   const encryptionKeypair = {
-    publicKey: P256PublicKey.fromSec1Uncompressed(
-      Buffer.from(await kem.serializePublicKey(keypair.publicKey)),
-    ),
-    privateKey: keypair.privateKey,
+    publicKey: EncryptionPublicKey.fromBuffer(await suite.SerializePublicKey(keypair.publicKey)),
+    privateKey: keypair.privateKey as CryptoKey,
   }
   const userData = {
     publicKeyX: publicKey.x,
     publicKeyY: publicKey.y,
-    encPubKeyX: encryptionKeypair.publicKey.x,
-    encPubKeyY: encryptionKeypair.publicKey.y,
+    encryptionPublicKey: encryptionKeypair.publicKey,
   }
   const attestation = await attest(computeAttestationUserData(userData))
   return { signingKey, encryptionKeypair, attestation: { attestation, userData } }

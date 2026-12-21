@@ -12,7 +12,6 @@ import {
   memoryBackend,
   memoryStore,
   openDatabase,
-  requestAmountBucket,
   service,
   WalletError,
   type IdentityView,
@@ -24,7 +23,7 @@ import {
   type ReceiveDemo,
   type RequestContact,
 } from "../../../src/flows/receive/receiveFlow"
-import { addr, harness } from "../../receive/codeHarness"
+import { addr, codeAmount, harness } from "../../receive/codeHarness"
 import { NOW, at, receiveClock, receiveWork } from "./receiveWork"
 
 receiveClock()
@@ -41,6 +40,7 @@ function receiveScreen(
   demo?: ReceiveDemo,
   identity = memoryStore(river),
   request: RequestContact = async () => {},
+  from?: { amount: string; note: string },
 ) {
   const db = openDatabase(memoryBackend())
   const now = () => Date.now()
@@ -52,6 +52,7 @@ function receiveScreen(
     transfers: createTransfers({ db, now }),
     sipaDeposits: createSipaDeposits({ db, account: true, now }),
     requests: createRequests({
+      milestones: { reached: () => true },
       db,
       payments: memoryStore({ rows: [], deposits: [], loaded: true, failed: false }).readonly,
     }),
@@ -72,7 +73,7 @@ function receiveScreen(
     },
   }
   let requestsOpened = 0
-  const flow = openReceiveFlow({ session, demo, request }, () => ({
+  const flow = openReceiveFlow({ session, demo, request, from }, () => ({
     contacts: [],
     openRequests: () => void requestsOpened++,
   }))
@@ -113,18 +114,59 @@ it("mints the settled form onto the code once, and a code from elsewhere resets 
   const work = receiveWork([at(1)])
   const { flow, shown } = receiveScreen(work)
   await vi.advanceTimersByTimeAsync(0)
-  expect(shown().code).toMatchObject({ amount: 0, address: addr(1) })
+  expect(shown().code).toMatchObject({ amountAtomic: codeAmount(0), address: addr(1) })
   flow.setAmount("5")
   flow.setNote("Lunch")
   await vi.advanceTimersByTimeAsync(799)
   expect(work.minted).toHaveLength(1)
   await vi.advanceTimersByTimeAsync(1)
-  expect(shown()).toMatchObject({ amount: "5", note: "Lunch", code: { amount: 5, note: "Lunch" } })
+  expect(shown()).toMatchObject({
+    amount: "5",
+    note: "Lunch",
+    code: { amountAtomic: codeAmount(5), note: "Lunch" },
+  })
   expect(work.minted).toHaveLength(2)
   await flow.requestContact("alice")
-  expect(shown()).toMatchObject({ amount: "", note: "", code: { amount: 0, address: addr(1) } })
+  expect(shown()).toMatchObject({
+    amount: "",
+    note: "",
+    code: { amountAtomic: codeAmount(0), address: addr(1) },
+  })
   await vi.advanceTimersByTimeAsync(10_000)
   expect(work.minted).toHaveLength(3)
+})
+
+it("reads as updating from a keystroke until the code holds what was typed", async () => {
+  const work = receiveWork([at(1)])
+  const { flow, shown } = receiveScreen(work)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(shown().updating).toBe(false)
+  flow.setAmount("5")
+  expect(shown().updating).toBe(true)
+  await vi.advanceTimersByTimeAsync(800)
+  expect(shown()).toMatchObject({ updating: false, code: { amountAtomic: "5000000000000000000" } })
+  flow.setAmount("5.")
+  expect(shown().updating).toBe(false)
+})
+
+it("shows the form it was left with again over the visit's plain code, and mints it once settled", async () => {
+  const work = receiveWork([at(1)])
+  const { shown } = receiveScreen(work, undefined, undefined, undefined, {
+    amount: "83",
+    note: "Dinner",
+  })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(shown()).toMatchObject({
+    amount: "83",
+    note: "Dinner",
+    code: { amountAtomic: codeAmount(0) },
+  })
+  await vi.advanceTimersByTimeAsync(800)
+  expect(shown()).toMatchObject({
+    amount: "83",
+    note: "Dinner",
+    code: { amountAtomic: codeAmount(83), note: "Dinner" },
+  })
 })
 
 it("stops a contact request that still waits when the screen goes, and keeps the code's amount", async () => {
@@ -137,13 +179,16 @@ it("stops a contact request that still waits when the screen goes, and keeps the
   await vi.advanceTimersByTimeAsync(0)
   flow.setAmount("5")
   await vi.advanceTimersByTimeAsync(800)
-  expect(shown().code).toMatchObject({ amount: 5 })
+  expect(shown().code).toMatchObject({ amountAtomic: codeAmount(5) })
 
   const requested = flow.requestContact("alice")
   leave()
   await requested
 
-  expect(shown()).toMatchObject({ requestFailure: { code: "aborted" }, code: { amount: 5 } })
+  expect(shown()).toMatchObject({
+    requestFailure: { code: "aborted" },
+    code: { amountAtomic: codeAmount(5) },
+  })
 })
 
 it("leaves for Requests once a contact request goes while Receive shows", async () => {
@@ -195,7 +240,7 @@ it("shows a contact as sending at once while the Services build, and requests on
   expect(events).toEqual([
     {
       name: "request_created",
-      props: { source: "contact", amount_bucket: requestAmountBucket(5) },
+      props: { source: "contact", amount_bucket: "<10" },
     },
   ])
 })
@@ -233,7 +278,7 @@ it("leaves a contact not sending when the build fails, with the build's code as 
   expect(shown().requestFailure).toMatchObject({ code: "messaging.failed" })
   expect(requested).toEqual([])
   expect(requestsOpened()).toBe(0)
-  expect(shown().code).toMatchObject({ amount: 5 })
+  expect(shown().code).toMatchObject({ amountAtomic: codeAmount(5) })
 })
 
 it("marks a contact still on a retired rollup as not upgraded, with no failure", async () => {
@@ -263,10 +308,14 @@ it("marks a form the code didn't take, until a later form is minted", async () =
   }
   flow.setAmount("5")
   await vi.advanceTimersByTimeAsync(800)
-  expect(shown()).toMatchObject({ failed: true, code: { amount: 0 } })
+  expect(shown()).toMatchObject({ failed: true, code: { amountAtomic: codeAmount(0) } })
   flow.setAmount("6")
   await vi.advanceTimersByTimeAsync(800)
-  expect(shown()).toMatchObject({ failed: false, amount: "6", code: { amount: 6 } })
+  expect(shown()).toMatchObject({
+    failed: false,
+    amount: "6",
+    code: { amountAtomic: codeAmount(6) },
+  })
 })
 
 it("mints a form the code didn't take again at once when it is typed back to", async () => {
@@ -280,12 +329,12 @@ it("mints a form the code didn't take again at once when it is typed back to", a
   }
   flow.setAmount("5")
   await vi.advanceTimersByTimeAsync(800)
-  expect(shown()).toMatchObject({ failed: true, code: { amount: 0 } })
+  expect(shown()).toMatchObject({ failed: true, code: { amountAtomic: codeAmount(0) } })
   flow.setAmount("50")
   await vi.advanceTimersByTimeAsync(100)
   flow.setAmount("5")
   await vi.advanceTimersByTimeAsync(0)
-  expect(shown()).toMatchObject({ failed: false, code: { amount: 5 } })
+  expect(shown()).toMatchObject({ failed: false, code: { amountAtomic: codeAmount(5) } })
   await vi.advanceTimersByTimeAsync(800)
   expect(work.minted).toHaveLength(2)
 })
@@ -297,10 +346,10 @@ it("mints the settled form once the token's service is rebuilt, rather than mark
   work.rebuild()
   flow.setAmount("5")
   await vi.advanceTimersByTimeAsync(800)
-  expect(shown()).toMatchObject({ failed: false, code: { amount: 0 } })
+  expect(shown()).toMatchObject({ failed: false, code: { amountAtomic: codeAmount(0) } })
   work.build()
   await vi.advanceTimersByTimeAsync(0)
-  expect(shown()).toMatchObject({ failed: false, code: { amount: 5 } })
+  expect(shown()).toMatchObject({ failed: false, code: { amountAtomic: codeAmount(5) } })
 })
 
 it("never mints a form still waiting for its turn when the screen goes", async () => {
@@ -338,14 +387,18 @@ it("shows a deposit's receipt with the next code at once, and watches only a cod
     recoveryAddress: "0x03",
     l1ChainId: 1,
     networkId: "0xnet",
-    amount: "12.5",
+    amountAtomic: "12500000000000000000",
     tokenSymbol: "USDC",
     phase: "broadcast",
     startTime: NOW,
   } as SipaDepositFields)
   await vi.advanceTimersByTimeAsync(0)
-  expect(screen.shown().payment).toEqual({ via: "ethereum", amount: 12.5, hadAddress: true })
-  expect(screen.shown().code).toMatchObject({ amount: 0, address: addr(4) })
+  expect(screen.shown().payment).toEqual({
+    via: "ethereum",
+    amount: { atomic: 12_500_000_000_000_000_000n, decimals: 18 },
+    hadAddress: true,
+  })
+  expect(screen.shown().code).toMatchObject({ amountAtomic: codeAmount(0), address: addr(4) })
   expect(screen.railWatched.get()).toBe(false)
   screen.flow.showCode()
   expect(screen.shown().payment).toBeUndefined()
@@ -366,7 +419,12 @@ it("opens the dev demo's stand-in code and its payment once the name loads, with
       tags.push(tag)
       return {
         deps: standIn.deps,
-        payment: { via: "private", amount: 12.5, payer: "@bob", hadAddress: true },
+        payment: {
+          via: "private",
+          amount: { atomic: 12_500_000_000_000_000_000n, decimals: 18 },
+          payer: "@bob",
+          hadAddress: true,
+        },
       }
     },
     identity,
@@ -378,7 +436,7 @@ it("opens the dev demo's stand-in code and its payment once the name loads, with
   expect(tags).toEqual(["river"])
   expect(shown()).toMatchObject({
     payment: { via: "private", payer: "@bob" },
-    code: { amount: 0, address: addr(5) },
+    code: { amountAtomic: codeAmount(0), address: addr(5) },
   })
   expect(work.minted).toHaveLength(0)
 })

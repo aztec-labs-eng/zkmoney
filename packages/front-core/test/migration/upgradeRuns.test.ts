@@ -39,7 +39,7 @@ const deposit = (sipa: string, phase: SIPADepositPhase, over: Partial<SipaDeposi
     record: {
       sipaAddress: sipa,
       phase,
-      amount: "9.9",
+      amountAtomic: ((99n * DAI) / 10n).toString(),
       netAmount: ((99n * DAI) / 10n).toString(),
       tokenSymbol: "DAI",
       startTime: 1_100,
@@ -100,7 +100,7 @@ describe("upgrade runs", () => {
       batch: (batch("remaining-1", state) as { batch: UpgradeBatchItem }).batch,
       arrival: (arrival as { record: SipaDeposit } | undefined)?.record,
     })
-    const unfunded = deposit("0xremaining-1", "resolved", { amount: "0" })
+    const unfunded = deposit("0xremaining-1", "resolved", { amountAtomic: "0" })
     const phases: SIPADepositPhase[] = [
       "funded",
       "broadcast",
@@ -201,7 +201,7 @@ describe("upgrade dollar values", () => {
       batch("remaining-1", "sent"),
       deposit("0xremaining-1", "broadcast", {
         tokenAddress: "0xDai",
-        amount: "0",
+        amountAtomic: "0",
         netAmount: undefined,
       }),
     ])[0]!

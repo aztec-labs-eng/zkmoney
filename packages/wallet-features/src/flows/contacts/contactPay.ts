@@ -31,6 +31,7 @@ import { runOperation, type OperationHandle } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
 import { messagingClient } from "./inbox"
 import { resolveTagForCommit } from "./registryResolution"
+import { payeeName } from "../../contactName"
 
 export type PayStage = "resolving" | "proving" | "submitting"
 
@@ -39,8 +40,8 @@ export type ContactSession = Session & SponsorParts & { page: Page; requests: Re
 
 type ContactPayKit = AccountKit & { session: ContactSession; contacts: Contacts }
 
-/** The wallet token's logo and price, which a send's row keeps. */
-export type WalletAsset = { logo: string; price: number }
+/** The wallet token's logo, which a send's row keeps. */
+export type WalletAsset = { logo: string }
 
 /** The front-core reads a contact send makes, which its tests replace. */
 export interface ContactSendReads {
@@ -114,7 +115,14 @@ export function sendToContact(
   return runOperation(
     session,
     flowCancelled(session.page.platform),
-    { operationId, flow: "send", summary: `$${args.amountDisplay} to @${args.tag}` },
+    {
+      operationId,
+      flow: "send",
+      summary: `$${args.amountDisplay} to ${payeeName(
+        session.contacts?.view.get().records ?? [],
+        args.tag,
+      )}`,
+    },
     (op) => sendToContactFlow(op, session, args, onStage, reads),
     (r) => r.txHash,
   )
@@ -195,8 +203,6 @@ async function sendResolved(
         symbol: token.symbol,
         decimals: token.decimals,
         logo: walletAsset.logo,
-        price: walletAsset.price,
-        amount: Number(args.amountDisplay),
       },
       amountAtomic: parseUnits(args.amountDisplay, token.decimals).toString(),
       to: l2Address,
@@ -232,6 +238,7 @@ async function sendResolved(
     // Failed only if the send never reached the node or a receipt says so; past the submit boundary
     // the operation stays sent for the chain to settle.
     const inFlight = await submission.survived(deps.wallet.node)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (inFlight) throw new TxInFlightError(inFlight, err)
     throw err
   } finally {
@@ -263,9 +270,9 @@ export interface ContactRequest {
 
 /**
  * Announce a payment request over XMTP and persist the outgoing row on delivery. It waits for the
- * account's services, then its client, until `signal`, the screen's, aborts. The services come
- * first because waiting for them asks for the wallet, and the client builds only from a built
- * account.
+ * account's services, then its client, until `signal`, the screen's, aborts, and once it has, it
+ * rejects `aborted` without sending. The services come first because waiting for them asks for the
+ * wallet, and the client builds only from a built account.
  */
 export async function requestFromContact(
   session: ContactSession,
@@ -280,23 +287,25 @@ export async function requestFromContact(
   const requestId = Fr.random().toString()
   const amountAtomic = parseUnits(args.amountDisplay, token.decimals).toString()
 
-  const status = await broadcaster.announce({
-    recipientXmtpAddress: resolved.xmtpAddress,
-    requestId,
-    requesterTag: args.requesterTag,
-    amountAtomic,
-    token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
-    // The wire value a receiver compares: another network's packet is dropped.
-    networkId: wallet.networkId,
-    note: args.note,
-  })
+  const status = await broadcaster.announce(
+    {
+      recipientXmtpAddress: resolved.xmtpAddress,
+      requestId,
+      requesterTag: args.requesterTag,
+      amountAtomic,
+      token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
+      // The wire value a receiver compares: another network's packet is dropped.
+      networkId: wallet.networkId,
+      note: args.note,
+    },
+    signal,
+  )
   if (status.status === "skipped") throw new WalletError("contact.cannotReceive", status.reason)
   if (status.status === "failed") throw new WalletError(status.failure.code, status.failure.detail)
 
   await session.requests.add({
     id: requestId,
     contactTag: args.tag,
-    amount: Number(args.amountDisplay),
     asset: token.symbol,
     direction: "outgoing",
     status: "pending",

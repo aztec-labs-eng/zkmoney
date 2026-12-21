@@ -31,6 +31,7 @@ import {
   getStubEcdsaAccountContractArtifact,
 } from "@aztec-labs/accounts/ecdsa/stub/lazy"
 import { getPXEConfig, type PXEConfig } from "@aztec-labs/pxe/config"
+import { WASMSimulator } from "@aztec-labs/simulator/client"
 import {
   createPXE as createPXELazy,
   type NotesFilter,
@@ -46,6 +47,7 @@ import {
 import { alphaPasskeySet } from "./alpha/account/alphaPasskeySet.js"
 import { nodeRefusal } from "./TxRejectedError.js"
 import { sponsorshipRefusal } from "./sponsorshipRefusal.js"
+import { AnchorGate } from "./anchorGate.js"
 import type { AlphaAuthProvider } from "./alpha/auth/AlphaAuthProvider.js"
 import {
   collectOffchainEffects,
@@ -117,6 +119,7 @@ import {
 import { getGasLimits } from "@aztec-labs/wallet-sdk/base-wallet"
 import type { SendOptions } from "@aztec-labs/aztec.js/wallet"
 import { createPace, type Pace } from "@obsidion/core/cadence"
+import { bestEffort } from "@obsidion/core/errors"
 import { serialTurns, type SendProgress, type SendTurns } from "./sendTurns.js"
 import { waitForTx } from "../utils/waitForTx.js"
 import { displayDebugLogs } from "@aztec-labs/pxe/client/lazy"
@@ -254,14 +257,14 @@ export async function readNetworkId(
   return opts?.networkId ?? (await node.getNodeInfo()).l1ContractAddresses.rollupAddress.toString()
 }
 
-/** Reads of one snapshot before it gives up on an anchor that keeps moving. */
-const SNAPSHOT_READ_ATTEMPTS = 3
-
 /** The longest a send waits for the last send's tx. If it lands later, the chain rejects the send. */
 const LAST_SEND_WAIT_CAP_MS = 5 * 60_000
 
 /** How long a failed receipt read of the last send's tx waits before it reads again. */
 const RECEIPT_RETRY_MS = 1_000
+
+/** `atAnchor` options for a read at the chain head. */
+const FRESH = { fresh: true } as const
 
 /** Wallet for the alpha (non-modular) account system. Auth is handled by AlphaAuthProvider. */
 export class ObsidionWallet extends BaseWallet {
@@ -284,7 +287,7 @@ export class ObsidionWallet extends BaseWallet {
 
   /** What every receipt wait reads on. */
   public readonly pace: Pick<Pace, "wait" | "mark">
-  /** Grants the anchor pin to one send at a time. */
+  /** Runs one send at a time. */
   private readonly prover: SendTurns
   /** Where token calls read a token's name, symbol, decimals and the immutables the PXE stores. */
   public readonly tokenImmutables: OxideTokenImmutablesSource | undefined
@@ -314,12 +317,14 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /**
-   * Stores `token`'s immutables in this PXE, once per token, from the artifact `contractService` finds
-   * on this wallet's rollup. A failed store is not kept. Without a source, nothing is stored.
+   * Stores `token`'s immutables in this PXE, once per token, from `artifact`, else the artifact
+   * `contractService` finds on this wallet's rollup. A failed store is not kept. Without a source,
+   * nothing is stored.
    */
   async ensureTokenImmutablesStored(
     contractService: ContractService,
     token: AztecAddress,
+    artifact?: ContractArtifact,
   ): Promise<void> {
     const source = this.tokenImmutables
     if (!source) return
@@ -327,12 +332,10 @@ export class ObsidionWallet extends BaseWallet {
     let stored = this.storedTokenImmutables.get(key)
     if (!stored) {
       const pending = (async () => {
-        const artifact = await contractService.getArtifactForContract(
-          DEFAULT_CONTRACTS.oxideToken,
-          token,
-          this,
-        )
-        await registerOxideTokenWithArtifact(this, artifact, await source(token), token)
+        const tokenArtifact =
+          artifact ??
+          (await contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken, token, this))
+        await registerOxideTokenWithArtifact(this, tokenArtifact, await source(token), token)
       })()
       this.storedTokenImmutables.set(key, pending)
       pending.catch(() => {
@@ -386,7 +389,12 @@ export class ObsidionWallet extends BaseWallet {
     // Rollup-keyed default so restarts reuse the cache; tests pass their own for isolation.
     pxeConfig.dataDirectory ??= `pxe-${networkId}`
 
-    const pxe = await createPXELazy(node, pxeConfig, options)
+    // The simulator's wasm loads while the PXE opens, not at the first simulation after it.
+    const simulator = options.simulator ? undefined : new WASMSimulator()
+    const [pxe] = await Promise.all([
+      createPXELazy(node, pxeConfig, simulator ? { ...options, simulator } : options),
+      simulator?.init(),
+    ])
     return new ObsidionWallet(pxe, node, networkId, walletOpts)
   }
 
@@ -592,15 +600,15 @@ export class ObsidionWallet extends BaseWallet {
     executionPayload: ExecutionPayload,
     opts: SimulateInteractionOptions,
   ): Promise<TxSimulationResultWithAppOffset> {
-    // `sendTx` calls `simulateTxAssumingSynced` directly under its own single sync.
-    await this.syncPXEUnlessPinned()
-    return this.simulateTxAssumingSynced(executionPayload, opts).catch((err: unknown) =>
+    // `sendTx` calls `simulateTxAtAnchor` directly inside its own lease.
+    await this.anchored()
+    return this.simulateTxAtAnchor(executionPayload, opts).catch((err: unknown) =>
       this.refusalOr(executionPayload, err),
     )
   }
 
-  /** `simulateTx` without the entry sync. The caller owns freshness. */
-  private async simulateTxAssumingSynced(
+  /** `simulateTx` at the current anchor, with no wait for the first one. */
+  private async simulateTxAtAnchor(
     executionPayload: ExecutionPayload,
     opts: SimulateInteractionOptions,
     forEstimation = false,
@@ -732,123 +740,78 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   // ────────────────────────────────────────────────────────────────────────
-  // Manual PXE sync
+  // PXE anchor
   //
-  // The PXE runs with `autoSync: false`; the wallet syncs on demand:
-  //   - `sendTx`: one sync covering pre-simulation, finalize and proving.
-  //   - `simulateTx` and the read paths below: one sync on entry, unless a send is in flight.
-  //   - proves outside `sendTx` (test wallets): `proveTxWithProgress`'s `sync` flag.
-  // No boot-time sync.
-  //
-  // ANCHOR PIN: adopting a newer anchor block wipes the PXE's contract-sync cache and forces the
-  // next execution to re-run full note discovery (tens of seconds on a populated account). It
-  // also re-opens the sim-vs-attestation drift window the single send sync closes. So while a
-  // send is in flight, reads skip their sync and execute at the send's anchor — at most one
-  // send-duration stale, fine for balances, events and profiling. Snapshots run one at a time and
-  // hold reads' syncs the same way, so no read moves the anchor a snapshot checks.
+  // The PXE runs with `autoSync: false`, and only `advance()` syncs it. Moving the anchor wipes the
+  // PXE's contract-sync cache, so the next execution runs note discovery again (tens of seconds on
+  // a populated account). The anchor therefore moves only when a caller needs a newer block:
+  //   - `atAnchor(read)` holds the anchor while `read` runs, and returns the block it ran at.
+  //   - `atAnchor(read, { fresh: true })` advances first, for a read that needs the chain head.
+  //   - a send is a fresh lease from its entry until submit, so its simulation, attestation and
+  //     proof share one anchor.
+  //   - every other read runs at the current anchor and never syncs. The session's first read
+  //     waits for its first advance: a reloaded PXE holds the anchor the last session left.
   // ────────────────────────────────────────────────────────────────────────
 
-  /** In-flight `sendTx` count: 0 or 1, since the prover grants one send at a time. */
-  private anchorPinDepth = 0
-  /** A snapshot is reading. Unlike a send's pin, it never blocks a send. */
-  private snapshotHeld = false
-  private snapshots: Promise<unknown> = Promise.resolve()
+  private readonly gate = new AnchorGate()
+  /** The session's first advance, which every read waits for. A failed one is tried again. */
+  private firstAnchor?: Promise<void>
 
-  private async syncPXEUnlessPinned(): Promise<void> {
-    if (this.anchorPinDepth > 0 || this.snapshotHeld) {
-      return
+  /** Syncs the PXE to the chain head once no lease is open. Calls before it starts share it. */
+  advance(): Promise<void> {
+    const synced = this.gate.advance(() => this.pxe.sync())
+    if (!this.firstAnchor) {
+      this.firstAnchor = synced
+      // Its caller gets the error. The next read advances again.
+      synced.then(undefined, () => {
+        if (this.firstAnchor === synced) this.firstAnchor = undefined
+      })
     }
-    await this.pxe.sync()
+    return synced
+  }
+
+  /**
+   * `read` at one anchor, with the block it ran at. `fresh` advances first. `read` must not open
+   * another lease, advance or read notes: each of them waits for this lease to end.
+   */
+  async atAnchor<T>(
+    read: () => Promise<T>,
+    opts: { fresh?: boolean } = {},
+  ): Promise<{ value: T; anchorBlock: number }> {
+    if (opts.fresh) await this.advance()
+    else await this.anchored()
+    return this.gate.lease(async () => {
+      const header = await this.pxe.getSyncedBlockHeader()
+      return { value: await read(), anchorBlock: Number(header.globalVariables.blockNumber) }
+    })
+  }
+
+  /**
+   * `PXE.debug.getNotes`, the one note-preimage read. It syncs the PXE whatever the wallet holds,
+   * so it runs as an advance, never inside a lease.
+   */
+  getNotes(filter: NotesFilter): Promise<NoteDao[]> {
+    return this.gate.exclusive(() => this.pxe.debug.getNotes(filter))
+  }
+
+  /** Settles once the session's first advance lands, and starts it if nothing did. */
+  private anchored(): Promise<void> {
+    return this.firstAnchor ?? this.advance()
   }
 
   override async executeUtility(
     call: FunctionCall,
     opts: ExecuteUtilityOptions,
   ): Promise<UtilityExecutionResult> {
-    await this.syncPXEUnlessPinned()
+    await this.anchored()
     return super.executeUtility(call, opts)
-  }
-
-  /** Utility read at the current anchor, no entry sync. For callers that just synced. */
-  executeUtilityAssumingSynced(
-    call: FunctionCall,
-    opts: ExecuteUtilityOptions,
-  ): Promise<UtilityExecutionResult> {
-    return super.executeUtility(call, opts)
-  }
-
-  /**
-   * Events plus a projection on one sync. Throws if the anchor moved in between (a send's entry
-   * sync can advance PXE); callers retry rather than publish mixed state. `assumeSynced` skips the
-   * entry sync, for a caller reading several ranges at the anchor its first read adopted.
-   */
-  async getPrivateEventsSnapshot<T, P>(
-    eventDef: EventMetadataDefinition,
-    eventFilter: PrivateEventFilter,
-    readProjection: () => Promise<P>,
-    opts: { assumeSynced?: boolean } = {},
-  ): Promise<{ events: PrivateEvent<T>[]; projection: P; anchorBlock: number }> {
-    const { value, anchorBlock } = await this.readAtOneAnchor(async () => {
-      const events = await super.getPrivateEvents<T>(eventDef, eventFilter)
-      return { events, projection: await readProjection() }
-    }, opts)
-    return { ...value, anchorBlock }
-  }
-
-  /** `read` on one sync, with the anchor it ran at. Throws like `getPrivateEventsSnapshot`. */
-  async getSnapshot<P>(read: () => Promise<P>): Promise<{ value: P; anchorBlock: number }> {
-    return this.readAtOneAnchor(read, {})
-  }
-
-  /**
-   * `PXE.debug.getNotes`, the one note-preimage read. It syncs PXE whatever the wallet holds, so it
-   * runs between snapshots, never inside one. Do not await it inside a snapshot's read.
-   */
-  getNotes(filter: NotesFilter): Promise<NoteDao[]> {
-    const turn = this.snapshots.then(() => this.pxe.debug.getNotes(filter))
-    this.snapshots = turn.catch(() => {})
-    return turn
-  }
-
-  /** Queued behind any snapshot in flight, so each one's entry sync follows the call. */
-  private readAtOneAnchor<P>(
-    read: () => Promise<P>,
-    opts: { assumeSynced?: boolean },
-  ): Promise<{ value: P; anchorBlock: number }> {
-    const turn = this.snapshots.then(() => this.readHeld(read, opts))
-    this.snapshots = turn.catch(() => {})
-    return turn
-  }
-
-  private async readHeld<P>(
-    read: () => Promise<P>,
-    opts: { assumeSynced?: boolean },
-  ): Promise<{ value: P; anchorBlock: number }> {
-    // Held before the entry sync: a sync queued earlier lands before it, none can start after it.
-    this.snapshotHeld = true
-    try {
-      if (!opts.assumeSynced && this.anchorPinDepth === 0) await this.pxe.sync()
-      // A sync that started before the hold can still land mid-read: read again at its anchor, a few times.
-      for (let attempt = 1; ; attempt++) {
-        const before = await this.pxe.getSyncedBlockHeader()
-        const beforeHash = (await before.hash()).toString()
-        const value = await read()
-        const after = await this.pxe.getSyncedBlockHeader()
-        if ((await after.hash()).toString() === beforeHash)
-          return { value, anchorBlock: Number(before.globalVariables.blockNumber) }
-        if (attempt === SNAPSHOT_READ_ATTEMPTS)
-          throw new Error("PXE anchor changed during wallet snapshot; retry the read")
-      }
-    } finally {
-      this.snapshotHeld = false
-    }
   }
 
   override async getPrivateEvents<T>(
     eventDef: EventMetadataDefinition,
     eventFilter: PrivateEventFilter,
   ): Promise<PrivateEvent<T>[]> {
-    await this.syncPXEUnlessPinned()
+    await this.anchored()
     return super.getPrivateEvents(eventDef, eventFilter)
   }
 
@@ -856,7 +819,7 @@ export class ObsidionWallet extends BaseWallet {
     executionPayload: ExecutionPayload,
     opts: ProfileOptions,
   ): Promise<TxProfileResult> {
-    await this.syncPXEUnlessPinned()
+    await this.anchored()
     return super.profileTx(executionPayload, opts)
   }
 
@@ -866,9 +829,9 @@ export class ObsidionWallet extends BaseWallet {
    * `pxe.proveTx`, and Mining after `toTx()` and right before `aztecNode.sendTx`. Persist happens
    * after a successful submit, so a submit error has nothing to clean up.
    *
-   * Waits its turn on the prover, which holds the anchor pin for the send's whole life. A second
-   * send that started inside that window would re-select the notes the first is spending, and the
-   * chain would reject it with "Existing nullifier". A send must not start another send.
+   * Waits its turn on the prover. A second send that started before the first one's tx landed
+   * would re-select the notes the first is spending, and the chain would reject it with "Existing
+   * nullifier". A send must not start another send.
    *
    * A batch the ClaimFPC refuses to sponsor fails with the refusal's code.
    */
@@ -879,7 +842,7 @@ export class ObsidionWallet extends BaseWallet {
     return this.prover
       .turn(async (progress) => {
         await this.lastSendIncluded(progress)
-        return this.sendPinned(executionPayload, opts, progress)
+        return this.sendAtFreshAnchor(executionPayload, opts, progress)
       })
       .catch((err: unknown) => this.refusalOr(executionPayload, err))
   }
@@ -930,53 +893,35 @@ export class ObsidionWallet extends BaseWallet {
     }
   }
 
-  private async sendPinned<W extends InteractionWaitOptions = undefined>(
+  /**
+   * The send in one fresh lease, from its entry until submit: pre-simulation, finalize (TEE
+   * attestation) and proving all run at one anchor. The wait for mining runs after the lease.
+   */
+  private async sendAtFreshAnchor<W extends InteractionWaitOptions = undefined>(
     executionPayload: ExecutionPayload,
     opts: SendTxOptions<W>,
     progress: SendProgress,
   ): Promise<SendReturn<W>> {
-    // Read before the entry sync: the sync is the first timed phase.
+    // Read before the lease: its advance is the first timed phase.
     const timingBench = readTimingBenchFlag()
-
-    // Pin before the entry sync so no unpinned await exists in the send. Released exactly once on
-    // every exit path.
-    this.anchorPinDepth++
-    let pinReleased = false
-    const releaseAnchorPin = (): void => {
-      if (!pinReleased) {
-        pinReleased = true
-        this.anchorPinDepth--
-      }
-    }
-
-    // THE sync for the whole send: pre-simulation, finalize (TEE attestation) and proving all
-    // execute at this anchor.
-    let entrySyncMs = 0
-    try {
-      const t_entrySync = timingBench ? benchNow() : 0
-      await this.pxe.sync()
-      entrySyncMs = timingBench ? benchNow() - t_entrySync : 0
-    } catch (err) {
-      releaseAnchorPin()
-      throw err
-    }
+    const t_entrySync = timingBench ? benchNow() : 0
 
     // NO_FROM sends (FPC-sponsored batches, signerless deploys) ride the same pipeline: both
-    // `simulateTxAssumingSynced` and `buildSendRequest` dispatch to upstream's DefaultEntrypoint.
+    // `simulateTxAtAnchor` and `buildSendRequest` dispatch to upstream's DefaultEntrypoint.
     // Only pending-record persistence is skipped for them.
 
     const proveTxPerfLogs = readPerfLogFlag()
     let simulationMs = 0
     let simFunctions: ReturnType<typeof extractSimFunctions>
 
-    const t_total_start = Date.now()
-
     // Resolved before the scope so the stage emits below and the scope itself share one id.
     // A caller-supplied id wins, so the UI row and the wallet emit the same one.
     const flowKind: OriginalFlowKind = opts.kind ?? "send"
     const opId: string = opts.operationId ?? _nextOperationId(flowKind)
 
-    try {
+    const { value: sent } = await this.atAnchor(async () => {
+      const entrySyncMs = timingBench ? benchNow() - t_entrySync : 0
+      const t_total_start = Date.now()
       if (timingBench) {
         // Bench-only anchor-drift probe; compared against the proven anchor below.
         let simAnchorBlock = "?"
@@ -1004,7 +949,7 @@ export class ObsidionWallet extends BaseWallet {
       // the prove will use (padding 0: gas is deterministic per call). Caller-supplied limits still
       // win.
       const t_simulation = timingBench || proveTxPerfLogs ? benchNow() : 0
-      const simResult = await this.simulateTxAssumingSynced(
+      const simResult = await this.simulateTxAtAnchor(
         executionPayload,
         {
           from: opts.from,
@@ -1155,127 +1100,127 @@ export class ObsidionWallet extends BaseWallet {
       const pre_prove_ms = Date.now() - t_pre_prove_start
 
       const scopeResult = await (async () => {
-          const provenTx = await proveTxWithProgress(
-            this.pxe,
-            txRequest,
-            {
-              scopes: this.scopesFrom(opts.from, opts.additionalScopes ?? [], opts.sendMessagesAs),
-              senderForTags: this.senderForTagsFrom(opts.from, opts.sendMessagesAs),
-            },
-            { perfLog: proveTxPerfLogs, logger: this.log, progress, operationId: opId },
-          )
-          const proveTimings = proveTxPerfLogs ? provenTx.stats?.timings : undefined
-          // Prove-side benchmark scalars, read+cached in-process BEFORE
-          // `toTx()` so a benchmarked sample never depends on post-prove
-          // transforms; contributed to the registry after a successful submit.
-          // Defensive: extraction must never throw into the send path — a
-          // malformed/unexpected stats shape degrades to `null` (incomplete).
-          let benchProveScalars: ReturnType<typeof extractProveTimings> = null
-          if (timingBench) {
-            try {
-              benchProveScalars = extractProveTimings(provenTx.stats?.timings)
-            } catch {
-              benchProveScalars = null
-            }
+        const provenTx = await proveTxWithProgress(
+          this.pxe,
+          txRequest,
+          {
+            scopes: this.scopesFrom(opts.from, opts.additionalScopes ?? [], opts.sendMessagesAs),
+            senderForTags: this.senderForTagsFrom(opts.from, opts.sendMessagesAs),
+          },
+          { perfLog: proveTxPerfLogs, logger: this.log, progress, operationId: opId },
+        )
+        const proveTimings = proveTxPerfLogs ? provenTx.stats?.timings : undefined
+        // Prove-side benchmark scalars, read+cached in-process BEFORE
+        // `toTx()` so a benchmarked sample never depends on post-prove
+        // transforms; contributed to the registry after a successful submit.
+        // Defensive: extraction must never throw into the send path — a
+        // malformed/unexpected stats shape degrades to `null` (incomplete).
+        let benchProveScalars: ReturnType<typeof extractProveTimings> = null
+        if (timingBench) {
+          try {
+            benchProveScalars = extractProveTimings(provenTx.stats?.timings)
+          } catch {
+            benchProveScalars = null
           }
+        }
 
-          await verifyProven?.(provenTx)
-          // The sequencer would reject an over-limit tx anyway; failing here is free and the
-          // message says whether to suspect the finalizer or estimation drift.
-          assertProvenGasWithinLimits(
-            provenTx.publicInputs.gasUsed,
-            feeOptions.gasSettings.gasLimits,
-            opts.finalize
-              ? "Staged send: the finalizer's gasDelta likely under-declares what the finalized payload consumes."
-              : "The simulation-derived estimate diverged from proving (PXE state may have changed between the two).",
+        await verifyProven?.(provenTx)
+        // The sequencer would reject an over-limit tx anyway; failing here is free and the
+        // message says whether to suspect the finalizer or estimation drift.
+        assertProvenGasWithinLimits(
+          provenTx.publicInputs.gasUsed,
+          feeOptions.gasSettings.gasLimits,
+          opts.finalize
+            ? "Staged send: the finalizer's gasDelta likely under-declares what the finalized payload consumes."
+            : "The simulation-derived estimate diverged from proving (PXE state may have changed between the two).",
+        )
+
+        if (timingBench) {
+          // Bench-only probes. Anchor: with autoSync off the proven anchor always equals the sim
+          // anchor, so chainTip (a plain RPC read) is the witness that a block crossed the window
+          // and the lease held. Nullifiers: index 0 is poseidon2([tx_nonce]) and always differs;
+          // matching spent-note nullifiers across runs mean same-note re-selection.
+          let chainTip = "?"
+          try {
+            chainTip = (await this.aztecNode.getBlockNumber()).toString()
+          } catch {
+            /* bench-only; ignore */
+          }
+          this.log.info(
+            `[LazySim] proven anchor op=${opId} provenAnchorBlock=${provenTx.publicInputs.constants.anchorBlockHeader.globalVariables.blockNumber.toString()} chainTip=${chainTip}`,
           )
 
-          if (timingBench) {
-            // Bench-only probes. Anchor: with autoSync off the proven anchor always equals the sim
-            // anchor, so chainTip (a plain RPC read) is the witness that a block crossed the window
-            // and the pin held. Nullifiers: index 0 is poseidon2([tx_nonce]) and always differs;
-            // matching spent-note nullifiers across runs mean same-note re-selection.
-            let chainTip = "?"
-            try {
-              chainTip = (await this.aztecNode.getBlockNumber()).toString()
-            } catch {
-              /* bench-only; ignore */
-            }
+          try {
+            const nullifiers = provenTx.publicInputs
+              .getNonEmptyNullifiers()
+              .map((n) => n.toString())
             this.log.info(
-              `[LazySim] proven anchor op=${opId} provenAnchorBlock=${provenTx.publicInputs.constants.anchorBlockHeader.globalVariables.blockNumber.toString()} chainTip=${chainTip}`,
+              `[LazySim] proven nullifiers op=${opId} count=${nullifiers.length} [${nullifiers.join(
+                ", ",
+              )}]`,
             )
-
-            try {
-              const nullifiers = provenTx.publicInputs
-                .getNonEmptyNullifiers()
-                .map((n) => n.toString())
-              this.log.info(
-                `[LazySim] proven nullifiers op=${opId} count=${
-                  nullifiers.length
-                } [${nullifiers.join(", ")}]`,
-              )
-            } catch {
-              /* bench-only; ignore */
-            }
+          } catch {
+            /* bench-only; ignore */
           }
+        }
 
-          const offchainOutput = extractOffchainOutput(
-            provenTx.getOffchainEffects(),
-            provenTx.publicInputs.constants.anchorBlockHeader.globalVariables.timestamp,
-          )
-          const tx = await provenTx.toTx()
-          const txHash = tx.getTxHash()
-          if (await this.aztecNode.getTxEffect(txHash)) {
-            throw new Error(`A settled tx with equal hash ${txHash.toString()} exists.`)
-          }
-          const expiresAtMs = txExpiresAtMs(provenTx.publicInputs.expirationTimestamp)
-          await opts.onTxHash?.(txHash.toString(), { expiresAtMs, finalizationRequests })
+        const offchainOutput = extractOffchainOutput(
+          provenTx.getOffchainEffects(),
+          provenTx.publicInputs.constants.anchorBlockHeader.globalVariables.timestamp,
+        )
+        const tx = await provenTx.toTx()
+        const txHash = tx.getTxHash()
+        if (await this.aztecNode.getTxEffect(txHash)) {
+          throw new Error(`A settled tx with equal hash ${txHash.toString()} exists.`)
+        }
+        const expiresAtMs = txExpiresAtMs(provenTx.publicInputs.expirationTimestamp)
+        await opts.onTxHash?.(txHash.toString(), { expiresAtMs, finalizationRequests })
 
-          // The op id and the client-side txHash let the caller stamp the real hash on its row
-          // before submit (`trackSubmission`), without waiting for the post-mining patch.
-          progress.stage(ProvingStage.Mining, opId, txHash.toString())
-          this.log.debug(`Sending transaction ${txHash}`)
+        // The op id and the client-side txHash let the caller stamp the real hash on its row
+        // before submit (`trackSubmission`), without waiting for the post-mining patch.
+        progress.stage(ProvingStage.Mining, opId, txHash.toString())
+        this.log.debug(`Sending transaction ${txHash}`)
 
-          await this.aztecNode.sendTx(tx).catch((err) => {
-            throw nodeRefusal(err, txHash.toString()) ?? this.contextualizeError(err, inspect(tx))
+        await this.aztecNode.sendTx(tx).catch((err) => {
+          throw nodeRefusal(err, txHash.toString()) ?? this.contextualizeError(err, inspect(tx))
+        })
+        this.submitted = { txHash, expiresAtMs }
+        this.log.info(`Sent transaction ${txHash}`)
+
+        // Only after a successful submit (a persist-error tx is still on-chain, so before the
+        // persist). Gated on staged sends with a caller id, symmetric with the finalizer's
+        // `contributeTee`: anything else would mint a never-finalizable orphan.
+        if (timingBench && opts.finalize && opts.operationId) {
+          benchmarkRegistry.contributeProve(opId, {
+            flow: flowKind,
+            sync: entrySyncMs + (benchProveScalars?.sync ?? 0),
+            simulation: simulationMs,
+            userWitgen: benchProveScalars?.userWitgen ?? 0,
+            kernelWitgen: benchProveScalars?.kernelWitgen ?? 0,
+            proving: benchProveScalars?.proving ?? 0,
+            unaccounted: benchProveScalars?.unaccounted ?? 0,
+            incomplete: benchProveScalars === null,
+            simFunctions,
           })
-          this.submitted = { txHash, expiresAtMs }
-          this.log.info(`Sent transaction ${txHash}`)
+        }
 
-          // Only after a successful submit (a persist-error tx is still on-chain, so before the
-          // persist). Gated on staged sends with a caller id, symmetric with the finalizer's
-          // `contributeTee`: anything else would mint a never-finalizable orphan.
-          if (timingBench && opts.finalize && opts.operationId) {
-            benchmarkRegistry.contributeProve(opId, {
-              flow: flowKind,
-              sync: entrySyncMs + (benchProveScalars?.sync ?? 0),
-              simulation: simulationMs,
-              userWitgen: benchProveScalars?.userWitgen ?? 0,
-              kernelWitgen: benchProveScalars?.kernelWitgen ?? 0,
-              proving: benchProveScalars?.proving ?? 0,
-              unaccounted: benchProveScalars?.unaccounted ?? 0,
-              incomplete: benchProveScalars === null,
-              simFunctions,
-            })
+        // The record is what lets the lifecycle flip the activity row to mined or dropped. NO_FROM
+        // (sponsored batches, signerless deploys) has no activity row to flip.
+        if (opts.from !== NO_FROM) {
+          try {
+            await this.persistPendingRecord(
+              txHash.toString(),
+              provenTx.publicInputs.expirationTimestamp,
+            )
+          } catch (persistErr) {
+            throw new SubmittedPendingRecordPersistError(
+              txHash.toString(),
+              persistErr instanceof Error ? persistErr : new Error(String(persistErr)),
+            )
           }
+        }
 
-          // The record is what lets the lifecycle flip the activity row to mined or dropped. NO_FROM
-          // (sponsored batches, signerless deploys) has no activity row to flip.
-          if (opts.from !== NO_FROM) {
-            try {
-              await this.persistPendingRecord(
-                txHash.toString(),
-                provenTx.publicInputs.expirationTimestamp,
-              )
-            } catch (persistErr) {
-              throw new SubmittedPendingRecordPersistError(
-                txHash.toString(),
-                persistErr instanceof Error ? persistErr : new Error(String(persistErr)),
-              )
-            }
-          }
-
-          return { txHash, offchainOutput, proveTimings }
+        return { txHash, offchainOutput, proveTimings }
       })()
 
       const { txHash, offchainOutput, proveTimings } = scopeResult
@@ -1296,28 +1241,31 @@ export class ObsidionWallet extends BaseWallet {
         }
       }
 
-      if (opts.wait === NO_WAIT) {
-        return { txHash, ...offchainOutput } as SendReturn<W>
-      }
+      return { txHash, offchainOutput }
+    }, FRESH)
+    const { txHash, offchainOutput } = sent
 
-      const waitOpts = typeof opts.wait === "object" ? opts.wait : undefined
-      const receipt = await waitForTx(
-        this.aztecNode,
-        txHash,
-        { ...this.defaultWaitOpts, ...waitOpts },
-        this.pace,
-      )
-      this.submitted = undefined
-
-      if (receipt.isMined() && receipt.debugLogs?.length) {
-        await displayDebugLogs(receipt.debugLogs, this.getContractName.bind(this))
-      }
-
-      return { receipt, ...offchainOutput } as SendReturn<W>
-    } finally {
-      // Also covers a `wait`-ful caller's `waitForTx`.
-      releaseAnchorPin()
+    if (opts.wait === NO_WAIT) {
+      return { txHash, ...offchainOutput } as SendReturn<W>
     }
+
+    const waitOpts = typeof opts.wait === "object" ? opts.wait : undefined
+    const receipt = await waitForTx(
+      this.aztecNode,
+      txHash,
+      { ...this.defaultWaitOpts, ...waitOpts },
+      this.pace,
+    )
+    this.submitted = undefined
+    // The tx's effects are readable once the send returns. A failed sync leaves the next read to
+    // catch up: the tx landed either way.
+    await bestEffort("unknown", this.advance())
+
+    if (receipt.isMined() && receipt.debugLogs?.length) {
+      await displayDebugLogs(receipt.debugLogs, this.getContractName.bind(this))
+    }
+
+    return { receipt, ...offchainOutput } as SendReturn<W>
   }
 
   // ────────────────────────────────────────────────────────────────────────

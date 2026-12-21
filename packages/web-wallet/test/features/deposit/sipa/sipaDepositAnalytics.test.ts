@@ -13,7 +13,7 @@ function record(over: Partial<SipaDeposit>): SipaDeposit {
     recipientHash: "0x3",
     recoveryAddress: "0x4",
     l1ChainId: 31337,
-    amount: "5",
+    amountAtomic: "5000000000000000000",
     tokenSymbol: "DAI",
     phase: "claimed",
     startTime: 1_000,

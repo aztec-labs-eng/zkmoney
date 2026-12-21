@@ -98,7 +98,7 @@ const changedLines = (files) =>
     .reduce((sum, f) => sum + f.additions + f.deletions, 0)
 
 const ALLOWED_MD =
-  /^(docs|\.claude\/(skills|agents|review)|\.labsbox|\.design-sync)\//
+  /^((internal-docs|packages\/docs\/content|\.claude\/(skills|agents|review)|\.labsbox|\.design-sync)\/|SECURITY\.md$)/
 
 /** The Markdown files a PR adds outside the places docs belong. */
 const misplacedDocs = (files) =>
@@ -118,7 +118,7 @@ function relativeLinks(markdown) {
     ...[...text.matchAll(/\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g)].map((m) => m[1]),
     ...[...text.matchAll(/^\s*\[[^\]]+\]:\s*<?(\S+?)>?(?:\s|$)/gm)].map((m) => m[1]),
   ]
-  // A root-absolute target can be a site route, as in desktop-download-web's content.
+  // A root-absolute target can be a site route, as in the product docs in packages/docs/content.
   return targets
     .filter((t) => !/^([a-z][a-z0-9+.-]*:|#|\/)/i.test(t))
     .map((t) => t.replace(/[#?].*$/, ""))
@@ -268,7 +268,9 @@ export function evaluate(facts) {
     const misplaced = misplacedDocs(files)
     const broken = Object.entries(markdown).flatMap(([file, text]) => brokenLinks(file, text, tree))
     const docProblems = [
-      ...misplaced.map((p) => `${p} is outside docs/ and is not a README`),
+      ...misplaced.map(
+        (p) => `${p} is outside internal-docs/ and packages/docs/content/, and is not a README`,
+      ),
       ...broken.map((b) => `${b} does not resolve`),
     ]
     rows.push(

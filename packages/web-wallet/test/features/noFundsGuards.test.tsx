@@ -182,7 +182,7 @@ describe.each([
   it("blocks an empty account — the balance is known to be $0", async () => {
     await type("5")
     expect(lastButton(container).disabled).toBe(true)
-    expect(container.textContent).toMatch(/Not enough funds|Balance not enough/)
+    expect(container.textContent).toMatch(/Not enough funds|Enter a lower amount/)
   })
 
   it("blocks more than the balance, allows up to it", async () => {
@@ -191,7 +191,7 @@ describe.each([
     expect(lastButton(container).disabled).toBe(true)
     await type(upTo)
     expect(lastButton(container).disabled).toBe(false)
-    expect(container.textContent).not.toMatch(/Not enough funds|Balance not enough/)
+    expect(container.textContent).not.toMatch(/Not enough funds|Enter a lower amount/)
   })
 
   it("holds a cached balance until this session's read lands", async () => {
@@ -232,7 +232,7 @@ beforeEach(() => seedOnboarded({ handle: "me", address: "0xme" }, "localhost"))
 describe("ContactPayScreen — paying a request", () => {
   let container: HTMLDivElement
   let root: Root
-  const request = { id: "request", tag: "alice", amount: 5 }
+  const request = { id: "request", tag: "alice", amount: "5" }
   const render = () => (
     <MemoryRouter initialEntries={[{ pathname: "/contacts/alice/send", state: { request } }]}>
       <Routes>

@@ -11,7 +11,6 @@ import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxHash } from "@aztec-labs/aztec.js/tx"
 import { bestEffort } from "@obsidion/core/errors"
-import { parseUnits } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   isAwaitingSweep,
@@ -153,7 +152,7 @@ interface StepRule {
 /** What sweeping `record`'s balance credits, raw units; undefined until the scan prices it. */
 function sweepCredit(record: SipaDeposit): bigint | undefined {
   if (record.tokenDecimals === undefined || record.fee === undefined) return undefined
-  return parseUnits(record.amount, record.tokenDecimals) - BigInt(record.fee)
+  return BigInt(record.amountAtomic) - BigInt(record.fee)
 }
 
 /**

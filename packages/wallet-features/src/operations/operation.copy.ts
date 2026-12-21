@@ -16,6 +16,18 @@ export default {
       failed: "Withdrawal failed",
       busy: "Waiting for your withdrawal to finish",
     },
+    // A withdrawal of an old version's balance.
+    "old-version-withdraw": {
+      live: "Withdrawing",
+      failed: "Withdrawal failed",
+      busy: "Waiting for your withdrawal to finish",
+    },
+    // A refund of a deposit that reached v5 after it closed.
+    "deposit-refund": {
+      live: "Refunding",
+      failed: "Refund failed",
+      busy: "Waiting for your refund to finish",
+    },
     "savings": {
       live: "Moving",
       failed: "Move failed",
@@ -30,7 +42,7 @@ export default {
     "paylink-create": {
       live: "Creating",
       settled: "Paylink created",
-      failed: "Paylink failed",
+      failed: "Paylink not created",
       busy: "Waiting for your new paylink to be created",
     },
     "paylink-claim": {
@@ -56,10 +68,34 @@ export default {
       busy: "Waiting for your deposit address",
     },
     "request-link": {
-      live: "Publishing",
-      settled: "Request link ready",
-      failed: "Request link not published",
+      live: "Creating",
+      settled: "Request link created",
+      failed: "Request link not created",
       busy: "Waiting for your request link",
+    },
+    // Saving is no news: the bell lists only a save that failed.
+    "pay-details": {
+      live: "Saving",
+      failed: "Payment method not saved",
+      busy: "Waiting for your payment method to save",
+    },
+    "split": {
+      live: "Creating",
+      settled: "Split link created",
+      failed: "Split link not created",
+      busy: "Waiting for your split link",
+    },
+    "split-update": {
+      live: "Updating",
+      settled: "Split link updated",
+      failed: "Split link not updated",
+      busy: "Waiting for your split link to update",
+    },
+    "split-cancel": {
+      live: "Cancelling",
+      settled: "Split link cancelled",
+      failed: "Split link not cancelled",
+      busy: "Waiting for your split link to cancel",
     },
     "migration": {
       live: "Upgrading",
@@ -102,7 +138,7 @@ export default {
   /** An arrival address runs before the burn: nothing moved, and the move is offered again. */
   migrationArrival: "Nothing moved. You can try again.",
   /** A transaction button's label while a transaction proves that no flow names. */
-  busy: "Another transaction in progress…",
+  busy: "Another payment in progress…",
   /** A backup add's move send as an operation's one line, after its verb ("Moving"). */
   moves: {
     // Proposed: a chunk the move sends to the two-key account.

@@ -3,7 +3,6 @@ import {
   type PasskeyClassification,
   type PasskeyEnvironment,
   type PasskeyErrorPredicate,
-  type PasskeyFlow,
   type PasskeyTelemetry,
   type PasskeyTelemetryOptions,
   createPasskeyTelemetry,
@@ -11,6 +10,7 @@ import {
   readPasskeyCapabilities,
 } from "@obsidion/passkey-web"
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
+import type { PasskeyFlow } from "@obsidion/core/passkeyTelemetry"
 import { sinceLoad, wallNow } from "../platform/wallClock"
 
 const PASSKEY_MISMATCH: PasskeyClassification = { outcome: "refused", reason: "passkey_mismatch" }

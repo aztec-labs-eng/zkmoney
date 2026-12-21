@@ -95,36 +95,34 @@ const text = (value: unknown): string | undefined => {
   return s.trim() ? s : undefined
 }
 
-interface ContractAddressServices {
+type ContractAddressServices = {
   contractService: Service<ContractService>
   wallet: Service<Pick<ObsidionWallet, "node">>
 }
 
 /**
- * The deployment contracts the wallet points at: the profile L2 set, the oxide manifest tuple and,
- * keyed `true`, the Aztec protocol's as the wallet's node names them. A failed read fails the load,
+ * The deployment contracts the wallet points at: the profile L2 set, the oxide manifest tuple and
+ * the Aztec protocol's as the wallet's node names them. A failed read fails the load,
  * so a row is missing only when the deployment names no address for it.
  */
 export const contractAddresses = (
   query: QueryFactory,
-  services: ContractAddressServices,
-): Query<[boolean], Group[]> =>
-  query<[boolean], Group[]>("contractAddresses", {
-    load: (withNode, signal) => addressGroups(services, withNode, signal),
+  needs: ContractAddressServices,
+): Query<[], Group[]> =>
+  query<[], Group[], ContractAddressServices>("contractAddresses", {
+    needs,
+    load: (_signal, { contractService, wallet }) => addressGroups(contractService, wallet.node),
   })
 
 async function addressGroups(
-  services: ContractAddressServices,
-  withNode: boolean,
-  signal: AbortSignal,
+  contractService: ContractService,
+  node: ObsidionWallet["node"],
 ): Promise<Group[]> {
-  const contractService = await services.contractService.ready(signal)
-  const node = withNode ? (await services.wallet.ready(signal)).node : undefined
   const tuple = await contractService.oxideTuple()
   const l2 = await Promise.all(
     FLEET_CONTRACTS.map((name) => contractService.getContractAddress(name)),
   )
-  const info = node ? await node.getNodeInfo() : undefined
+  const info = await node.getNodeInfo()
   const l2Rows = FLEET_CONTRACTS.map(
     (label, i): Row => ({ label, chain: "L2", value: text(l2[i]?.toString()) }),
   )
@@ -149,13 +147,13 @@ async function addressGroups(
       ([label, key]): Row => ({
         label,
         chain: "L1",
-        value: text(info?.l1ContractAddresses[key]?.toString()),
+        value: text(info.l1ContractAddresses[key]?.toString()),
       }),
     ),
     {
       label: "feeJuice (L2)",
       chain: "L2",
-      value: text(info?.protocolContractAddresses.feeJuice?.toString()),
+      value: text(info.protocolContractAddresses.feeJuice?.toString()),
     },
   ]
   return [

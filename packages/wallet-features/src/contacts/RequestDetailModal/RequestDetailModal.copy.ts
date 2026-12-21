@@ -13,14 +13,13 @@ export default {
   },
   title: "Request",
   handle: "{handle}.zk.money",
+  openChat: "Open chat with {handle}",
   viaPaylink: "Via paylink",
   rows: {
-    type: "Type",
-    receive: "Receive",
     amount: "Amount",
     note: "Note",
     date: "Request date",
-    hash: "Tx hash",
+    hash: "Payment ID",
     status: "Status",
   },
 } as const

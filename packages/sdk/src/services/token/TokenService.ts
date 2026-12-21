@@ -4,7 +4,7 @@ import type { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { BlockNumber, Fr } from "@aztec-labs/aztec.js/fields"
 import { type Account, NO_FROM } from "@aztec-labs/aztec.js/account"
 import { type AuthWitness, computeAuthWitMessageHash } from "@aztec-labs/aztec.js/authorization"
-import { decodeFromAbi, type FieldLike } from "@aztec-labs/aztec.js/abi"
+import { type FieldLike } from "@aztec-labs/aztec.js/abi"
 import type { Contract } from "@aztec-labs/aztec.js/contracts"
 import type { TxHash, TxReceipt } from "@aztec-labs/stdlib/tx"
 import { formatUnits, parseUnits } from "viem"
@@ -30,7 +30,7 @@ import {
   type Transfer as TransferEvent,
 } from "@obsidion/contracts"
 import { emptyTransferMeta } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import type { ObsidionWallet, TxHashCallback } from "../../obsidion/ObsidionWallet.js"
 import { buildTransferMetaForSend, decodeTransferMeta } from "./transferMeta.js"
 import type {
@@ -115,7 +115,8 @@ export type VerifyTransferClaimsResult =
  */
 export class TokenService extends ServiceContractBase {
   private tokenInfo?: Token
-  private bridgeContract?: OxideTokenContract
+  /** The token contract: its load, in flight or done. A failed load is not kept. */
+  private bridgeContract?: Promise<OxideTokenContract>
   private relayerUrl?: string
   private relayerHeaders?: Record<string, string>
   private relayerSenderAddress?: AztecAddress
@@ -138,26 +139,8 @@ export class TokenService extends ServiceContractBase {
     relayerUrl?: string,
     relayerHeaders?: Record<string, string>,
   ): Promise<TokenService> {
-    const holderAccount = (await wallet.getAccounts()).some((acc) =>
-      acc.item.equals(account.getAddress()),
-    )
-
-    if (!holderAccount) {
-      throw new Error("Account not found in wallet")
-    }
-
     const service = new TokenService(wallet, account, teeSigner)
-    await service.ensureContractsRegistered()
-
     if (contractAddress) {
-      // Another asset's token, or a retired deployment's, can be new to this PXE.
-      await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, contractAddress, () =>
-        service.contractService.getArtifactForContract(
-          DEFAULT_CONTRACTS.oxideToken,
-          contractAddress,
-          wallet,
-        ),
-      )
       service.contractAddress = contractAddress
     } else {
       // Try to resolve existing address
@@ -170,6 +153,31 @@ export class TokenService extends ServiceContractBase {
         if (error instanceof OxideTupleUnresolvedError) throw error
         // Token not deployed yet — that's OK for deploy scenarios
       }
+    }
+    // The first balance read needs the token contract, whose load starts on the node, so it runs
+    // while the PXE work below waits its turn behind the PXE's sync. A failed start leaves that
+    // read to retry.
+    if (service.contractAddress) void bestEffort("unknown", service.requireBridgeContract())
+
+    const holderAccount = (await wallet.getAccounts()).some((acc) =>
+      acc.item.equals(account.getAddress()),
+    )
+
+    if (!holderAccount) {
+      throw new Error("Account not found in wallet")
+    }
+
+    await service.ensureContractsRegistered()
+
+    if (contractAddress) {
+      // Another asset's token, or a retired deployment's, can be new to this PXE.
+      await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, contractAddress, () =>
+        service.contractService.getArtifactForContract(
+          DEFAULT_CONTRACTS.oxideToken,
+          contractAddress,
+          wallet,
+        ),
+      )
     }
 
     service.relayerUrl = relayerUrl
@@ -263,15 +271,29 @@ export class TokenService extends ServiceContractBase {
     return this.contractAddress
   }
 
+  /** The token contract, loaded once. */
+  private loadBridgeContract(): Promise<OxideTokenContract> {
+    if (!this.bridgeContract) {
+      const load = this.getContract(this.requireTokenAddress()).then(
+        (contract) => contract as OxideTokenContract,
+      )
+      this.bridgeContract = load
+      load.catch(() => {
+        if (this.bridgeContract === load) this.bridgeContract = undefined
+      })
+    }
+    return this.bridgeContract
+  }
+
   /** The token contract, with its immutables stored: every token function, `sync_state` included, reads them. */
   private async requireBridgeContract(): Promise<OxideTokenContract> {
-    if (!this.bridgeContract) {
-      const address = this.requireTokenAddress()
-      const contract = await this.getContract(address)
-      this.bridgeContract = contract as OxideTokenContract
-    }
-    await this.wallet.ensureTokenImmutablesStored(this.contractService, this.bridgeContract.address)
-    return this.bridgeContract
+    const contract = await this.loadBridgeContract()
+    await this.wallet.ensureTokenImmutablesStored(
+      this.contractService,
+      contract.address,
+      contract.artifact,
+    )
+    return contract
   }
 
   /** The token contract, with its immutables stored so its private functions can run. */
@@ -296,6 +318,19 @@ export class TokenService extends ServiceContractBase {
     recipient: AztecAddress
     sharedSecretSalt: Fr
   }): Promise<void> {
+    // Resolved before the lease: storing the token's immutables never holds the anchor.
+    await this.requireBridgeContract()
+    // The message settles in a recent block, so the read runs at the chain head.
+    await this.wallet.atAnchor(() => this.storeSweptDeposit(params), { fresh: true })
+  }
+
+  /**
+   * `claimSweptDeposit` at the current anchor, for a caller that holds a lease at the chain head
+   * over several claims.
+   */
+  public async storeSweptDeposit(
+    params: Parameters<TokenService["claimSweptDeposit"]>[0],
+  ): Promise<void> {
     const tokenContract = await this.requireBridgeContract()
     await tokenContract
       .withWallet(this.wallet)
@@ -351,18 +386,6 @@ export class TokenService extends ServiceContractBase {
     } catch (error) {
       throw new Error(`Failed to get private balance for ${this.requireTokenAddress()}: ${error}`)
     }
-  }
-
-  /**
-   * `balance_of` at the PXE's current anchor, with no sync. For the chain-sync tick, which has
-   * just synced to read events and wants the balance at that same anchor.
-   */
-  public async readBalanceAssumingSynced(userAccount: Account = this.account): Promise<bigint> {
-    const from = userAccount.getAddress()
-    const contract = await this.requireBridgeContract()
-    const call = await contract.methods.balance_of(from).getFunctionCall()
-    const { result } = await this.wallet.executeUtilityAssumingSynced(call, { scopes: [from] })
-    return BigInt(decodeFromAbi(call.returnType, result) as bigint)
   }
 
   /** The token's address, and its name, symbol and decimals from its immutables. */
@@ -543,14 +566,16 @@ export class TokenService extends ServiceContractBase {
     }
 
     try {
-      const events = await this.wallet.getPrivateEvents<TransferEvent>(
-        OxideTokenContract.events.Transfer,
-        {
-          contractAddress: this.requireTokenAddress(),
-          txHash: claims.txHash,
-          fromBlock: eventBlock,
-          scopes: [claims.recipient],
-        },
+      // The claimed transfer is recent, so the read runs at the chain head.
+      const { value: events } = await this.wallet.atAnchor(
+        () =>
+          this.wallet.getPrivateEvents<TransferEvent>(OxideTokenContract.events.Transfer, {
+            contractAddress: this.requireTokenAddress(),
+            txHash: claims.txHash,
+            fromBlock: eventBlock,
+            scopes: [claims.recipient],
+          }),
+        { fresh: true },
       )
 
       if (events.length === 0) {
@@ -1114,12 +1139,13 @@ export class TokenService extends ServiceContractBase {
       deployer,
     )
 
-    this.bridgeContract = OxideTokenContract.at(token.address, artifact, this.wallet)
+    const contract = OxideTokenContract.at(token.address, artifact, this.wallet)
+    this.bridgeContract = Promise.resolve(contract)
     this.contractAddress = token.address
     const { name, symbol, decimals } = immutables
     this.tokenInfo = { address: token.address.toString(), name, symbol, decimals }
     await this.contractService.setContractAddress(this.contractName, token.address)
-    return this.bridgeContract
+    return contract
   }
 
   // ============================================================

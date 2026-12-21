@@ -29,7 +29,7 @@ const deposit = {
   sipaAddress: SIPA,
   phase: "funded",
   intent: "registration",
-  amount: "20",
+  amountAtomic: (20n * 10n ** 18n).toString(),
   startTime: NOW - 30_000,
 } as SipaDeposit
 
@@ -46,6 +46,7 @@ function liveAbout(processing?: SipaProcessingState, deposits: SipaDeposit[] = [
     moves: [],
     processing: new Map(processing ? [[SIPA, processing]] : []),
     registrations: [record],
+    requests: [],
     operations: { ended: [], running: [], records: [] },
     loaded: true,
     account: "0xl2",

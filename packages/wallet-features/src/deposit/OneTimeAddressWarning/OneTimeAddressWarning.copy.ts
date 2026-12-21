@@ -1,7 +1,7 @@
 export default {
   label: "Network capacity",
   title: "Before you share this address",
-  gotIt: "Got it!",
+  gotIt: "Got it",
   points: {
     loss: {
       title: "Risk of loss",

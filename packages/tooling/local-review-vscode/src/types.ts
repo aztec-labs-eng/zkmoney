@@ -127,6 +127,7 @@ export interface LocalPrRegistry {
 export interface GitApi {
     repositories: GitRepository[];
     onDidOpenRepository: (cb: (repo: GitRepository) => void) => vscode.Disposable;
+    openRepository?: (root: vscode.Uri) => Promise<GitRepository | null>;
 }
 
 export interface GitRepository {

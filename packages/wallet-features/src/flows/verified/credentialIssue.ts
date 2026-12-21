@@ -85,6 +85,7 @@ async function sendIssue(
     })
   } catch (e) {
     const inFlight = await submission.survived(wallet.node)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (inFlight) throw new TxInFlightError(inFlight, e)
     throw e
   } finally {

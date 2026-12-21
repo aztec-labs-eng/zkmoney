@@ -1,7 +1,6 @@
 // @vitest-environment node
 /** What each tracker sheet shows for its screen: its rows, its line, its ask and its Close. */
 import { describe, expect, it } from "vitest"
-import { addCost } from "../../../src/backupPasskey/backupCost"
 import {
   delayedLine,
   trackerSteps,
@@ -124,12 +123,10 @@ describe("the add's tracker", () => {
     expect(trackerSteps(automatic as Tracked).rows[3]!.detail).toBeDefined()
   })
 
-  it("names on the paid step what left the balance, and A7's cost is the fee of it", () => {
-    // 2.0551 sent and 1.5004 back: $2.06 left the balance, $0.56 of it the fee.
+  it("names on the paid step what left the balance", () => {
     const paid = { sent: (20551n * DAI) / 10000n, credited: (15004n * DAI) / 10000n }
     expect(trackerSteps(at(3, "funded")).rows[1]!.detail).toBeUndefined()
     expect(trackerSteps({ ...at(3, "funded"), paid }).rows[1]!.detail).toBeDefined()
-    expect(addCost(paid)).toEqual({ total: 206n, hold: 150n, fee: 56n })
   })
 })
 

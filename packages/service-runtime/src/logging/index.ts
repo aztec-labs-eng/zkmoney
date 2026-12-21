@@ -47,7 +47,42 @@ export function scrubSensitiveText(text: string): string {
 /** Bounded, URL-scrubbed error detail suitable for an operational log field. */
 export function safeErrorDetail(error: unknown, maxLength = 1_000): string {
   const detail = error instanceof Error ? error.message : String(error)
-  return scrubSensitiveText(detail).slice(0, maxLength)
+  return credentialParts(error)
+    .reduce((text, part) => text.split(part).join("[credential]"), scrubSensitiveText(detail))
+    .slice(0, maxLength)
+}
+
+/**
+ * The parts that can hold a credential of each URL an error or its causes carry in a `url` field,
+ * as viem's request errors do: the path and query, together and apart, and each path segment or
+ * query value long enough to be a key. scrubUrls misses them when a provider's error body echoes
+ * them without a scheme, as in `Cannot POST /v2/<key>`. Longest first, so a shorter part never
+ * splits a longer one. A chain that throws while it is read ends the walk, so logging never fails.
+ */
+function credentialParts(error: unknown): string[] {
+  const parts = new Set<string>()
+  const seen = new Set<unknown>()
+  let current = error
+  try {
+    while (current instanceof Error && !seen.has(current)) {
+      seen.add(current)
+      const url = (current as { url?: unknown }).url
+      const parsed = typeof url === "string" ? URL.parse(url) : null
+      if (parsed) {
+        const { pathname, search, searchParams } = parsed
+        for (const part of [pathname + search, pathname, search]) {
+          if (part.length > 1) parts.add(part).add(part.replaceAll("/", "\\/"))
+        }
+        for (const part of [...pathname.split("/"), ...searchParams.values()]) {
+          if (part.length >= 16) parts.add(part)
+        }
+      }
+      current = current.cause
+    }
+  } catch {
+    // The parts found so far still apply.
+  }
+  return [...parts].sort((a, b) => b.length - a.length)
 }
 
 /** Builds a JSON-safe, low-cardinality envelope. Undefined optional fields are omitted. */

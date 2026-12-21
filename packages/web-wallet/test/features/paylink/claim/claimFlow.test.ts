@@ -67,6 +67,17 @@ describe("a signup review's split", () => {
     expect(quote({ quoting: true, live: { tip: 5n } })).toBeUndefined()
   })
 
+  it.each([
+    ["free on the signed waiver", true, true],
+    ["at its price without one", false, false],
+  ])(
+    "prices the tag on a deposit the link pays %s, whatever the sweep fee",
+    (_, feeWaived, waived) => {
+      const paid = { ...terms, paylinkDeposit: true, feeWaived }
+      expect(quote({ terms: paid, sweepFee: 100n })?.tagWaived).toBe(waived)
+    },
+  )
+
   it("prices an older build's terms, which carry no fee, off the live fee", () => {
     const older = { deadline: 1, proverTip: "40" }
     expect(quote({ terms: older })).toBeUndefined()
@@ -161,9 +172,11 @@ async function sheet(over: Partial<ClaimInputs> = {}, registration?: Registratio
   const session = openTestSession()
   Object.defineProperty(session, "linkStatus", {
     configurable: true,
-    value: linkStatuses<LinkStatus>(
+    value: linkStatuses(
       session.page.query,
-      () => new Promise((resolve, reject) => void pending.push({ resolve, reject })),
+      {},
+      (): Promise<LinkStatus> =>
+        new Promise((resolve, reject) => void pending.push({ resolve, reject })),
     ),
   })
   const claim: { end: (e?: unknown) => void; calls: number } = { end: () => {}, calls: 0 }
@@ -313,7 +326,9 @@ describe("Home's claim sheet", () => {
     ],
     [
       "a window that has not opened",
-      new Error("execution reverted: window not open"),
+      new WalletError("paylink.windowNotOpen", undefined, {
+        cause: new Error("execution reverted: window not open"),
+      }),
       "paylink.windowNotOpen",
       {
         title: errorCatalog["paylink.windowNotOpen"].title,
@@ -323,13 +338,22 @@ describe("Home's claim sheet", () => {
     ],
     [
       "a window that has closed",
-      new Error("Invalid expiration timestamp"),
+      new WalletError("paylink.windowClosed", undefined, {
+        cause: new Error("Invalid expiration timestamp"),
+      }),
       "paylink.windowClosed",
       {
         title: errorCatalog["paylink.windowClosed"].title,
         message: errorCatalog["paylink.windowClosed"].words,
       },
       undefined,
+    ],
+    [
+      "a window revert its send left uncoded",
+      new Error("Invalid expiration timestamp"),
+      "unknown",
+      { message: errorCatalog.unknown.words },
+      true,
     ],
   ] as const)(
     "keeps %s's code as the tapped link's reason and shows that code's entry",

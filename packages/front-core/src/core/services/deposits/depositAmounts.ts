@@ -1,7 +1,7 @@
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { parseEscrowAmount } from "../../../utils/escrowAmount"
 import { sipaSweepParts, type SipaDeposit } from "../../../engine/deposits/sipaDeposits"
+import { rescale } from "../../../utils/rescale"
 
 /**
  * Gross / net / fee for a SIPA deposit, in exact base units plus 2dp-safe
@@ -9,10 +9,9 @@ import { sipaSweepParts, type SipaDeposit } from "../../../engine/deposits/sipaD
  * what credits the L2 balance (gross − fee); the entry screen
  * shows the send amount (gross) while the detail/list show net.
  *
- * Encoding is per-field: `amount` is a human-decimal string (parseUnits),
- * `netAmount`/`fee` are raw base-unit strings (BigInt). `amount` is gross until
- * a sweep is seen and net after, so gross comes from the authoritative
- * `netAmount + fee` once the sweep is known and from `amount` only before it.
+ * `amountAtomic` is gross until a sweep is seen and net after, so gross comes
+ * from the authoritative `netAmount + fee` once the sweep is known and from
+ * `amountAtomic` only before it, rescaled from the funding token's decimals.
  * A sweep credited in several parts nets their sum; the record reads as its
  * latest part, which carries the sweep's fee.
  */
@@ -27,7 +26,10 @@ export interface DepositAmounts {
   feeDisplay: string
 }
 
-type DepositAmountFields = Pick<SipaDeposit, "amount" | "netAmount" | "fee"> &
+type DepositAmountFields = Pick<
+  SipaDeposit,
+  "amountAtomic" | "tokenDecimals" | "netAmount" | "fee"
+> &
   Partial<Pick<SipaDeposit, "inboxIndex" | "sweeps" | "pendingSweeps">>
 
 /** `decimals`: the row token's, which `netAmount` and `fee` are in; 18 where the caller cannot name the row. */
@@ -44,7 +46,10 @@ export function depositAmounts(
     for (const [index, credit] of sipaSweepParts(record, record.inboxIndex))
       if (index !== record.inboxIndex) swept += credit
   }
-  const grossAtomic = swept !== undefined ? swept + feeAtomic : parseAmount(record.amount, decimals)
+  const grossAtomic =
+    swept !== undefined
+      ? swept + feeAtomic
+      : rescale(BigInt(record.amountAtomic), record.tokenDecimals ?? decimals, decimals)
 
   const diff = grossAtomic - feeAtomic
   const netAtomic = swept ?? (diff > 0n ? diff : 0n)
@@ -57,15 +62,5 @@ export function depositAmounts(
     grossDisplay: formatUnits(grossAtomic, decimals),
     netDisplay: formatUnits(netAtomic, decimals),
     feeDisplay: formatUnits(feeAtomic, decimals),
-  }
-}
-
-// A corrupt/legacy `amount` must not crash the feed or detail — mirror the
-// existing degrade-to-zero posture in the activity transforms.
-function parseAmount(amount: string, decimals: number): bigint {
-  try {
-    return parseEscrowAmount(amount, decimals).atomic
-  } catch {
-    return 0n
   }
 }

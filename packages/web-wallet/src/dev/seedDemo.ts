@@ -42,11 +42,13 @@ import {
 import { activeNamespace, commitSecret, sessionLoaded, signedInAccount } from "../session/session"
 import { DEMO_DEFAULT_SCENARIO, DEMO_SCENARIOS, type DemoMode, type DemoScenario } from "./demoFlag"
 import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
+import { shortAddr, usdAtomic } from "../ui/parts/format"
 import {
   activityDeposits,
   demoBridgeIns,
   demoClaimFragments,
   demoContacts,
+  demoPayDetails,
   demoRequests,
   demoTransactions,
   demoWithdrawals,
@@ -85,11 +87,22 @@ import type { WebWalletConfig } from "../config/env"
 import type { Analytics } from "../lib/analytics"
 import type { DialogLayers } from "../app/dialogLayers"
 import type { ErrorModal } from "../errors/errorModal"
+import { liveStore, type ChainClock, type ChainTime } from "@obsidion/front-core"
 
 /**
  * Demo mode owns this origin's wallet state — seeding on top of whatever is there would duplicate
  * contacts and interleave two accounts' history. Scoped to the keys the wallet itself writes.
  */
+/** The chain's time on a demo page, which reads no node: the page's clock when a view subscribes. */
+function demoChainClock(page: () => Pick<Page, "now">): ChainClock {
+  return liveStore<ChainTime | undefined>(undefined, {
+    whileSubscribed(set) {
+      set({ seconds: Math.floor(page().now() / 1000), lead: 0 })
+      return () => {}
+    },
+  })
+}
+
 async function resetWalletStorage(): Promise<void> {
   // Both prefixes: front-core's stores go through the adapter, while the identity record and the
   // session are written directly.
@@ -188,7 +201,8 @@ async function seedTransactions(session: Session, rows: Transaction[]): Promise<
       const { token, to = "", toTag } = row as TokenTransaction
       const operationId = row.operationId ?? `demo-${row.txHash}`
       const payload = { networkId: DEMO_NETWORK_ID, token, amountAtomic: String(row.amountAtomic) }
-      await operations.begin({ operationId, flow: "send", summary: "" }, row.timestamp)
+      const summary = `${usdAtomic(row.amountAtomic)} to ${toTag ? `@${toTag}` : shortAddr(to)}`
+      await operations.begin({ operationId, flow: "send", summary }, row.timestamp)
       await operations.apply(operationId, {
         type: "transfer",
         transfer: { kind: "send", payload: { ...payload, to, toTag } },
@@ -205,9 +219,11 @@ async function seedContactsAndRequests(
   networkId: string,
   longContacts = false,
 ): Promise<void> {
-  const { contacts, requests } = session
-  if (!contacts) throw new WalletError("wallet.notReady", "the demo seeds an account session")
+  const { contacts, requests, payDetails } = session
+  if (!contacts || !payDetails)
+    throw new WalletError("wallet.notReady", "the demo seeds an account session")
   await contacts.addEntries(longContacts ? longDemoContacts() : demoContacts())
+  await payDetails.apply({ type: "found", ...demoPayDetails() })
   for (const request of demoRequests(now, networkId)) await requests.add(request)
 }
 
@@ -311,6 +327,7 @@ export async function seedDemo(
     dialogs,
     errors,
     now: testNow,
+    chainClock: demoChainClock(() => page),
     ...(mock && { screens }),
     teeSignerSource: demoTeeSigner,
     bridgeInProvider: mock?.bridgeInProvider ?? demoBridgeIn(() => page.now()),

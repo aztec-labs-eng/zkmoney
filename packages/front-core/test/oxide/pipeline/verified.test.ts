@@ -93,7 +93,7 @@ describe("verified deposits on one token", () => {
   it("claims a verified address funded after its event was scanned, and drops the plain record", async () => {
     const { w, plain, verified } = await announcedPair()
     await w.scan()
-    expect(await w.get(plain.address)).toMatchObject({ replayed: true, amount: "0" })
+    expect(await w.get(plain.address)).toMatchObject({ replayed: true, amountAtomic: "0" })
     expect(await w.get(verified.address)).toBeUndefined()
 
     w.l1.head += 100n
@@ -158,7 +158,10 @@ describe("verified deposits on one token", () => {
     w.sweep(verified, 8n)
     await w.pass()
 
-    expect(await w.get(plain.address)).toMatchObject({ phase: "claimed", amount: "0.9" })
+    expect(await w.get(plain.address)).toMatchObject({
+      phase: "claimed",
+      amountAtomic: "900000000000000000",
+    })
     expect(await w.get(verified.address)).toMatchObject({ phase: "claimed" })
     expect(claimedAmounts(w)).toEqual([
       [L2_TOKEN, ONE - FEE],

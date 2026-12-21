@@ -306,6 +306,7 @@ describe("resume: reconciliation before any precondition", () => {
     expect(kept).toMatchObject({ wait: "sweep", record: { phase: "funded" } })
     expect((await fundingsNow(kept.record.fundings))[0]?.state).toBe("pending")
     await expect(fundRotation(deps, { ...kept.record, phase: "published" })).rejects.toThrow(
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
       "may still land",
     )
     expect(deps.fund).not.toHaveBeenCalled()
@@ -350,6 +351,7 @@ describe("resume: reconciliation before any precondition", () => {
     expect(kept.record.fundings[0]?.outcome).toBe("mined")
     expect(cancellable(kept.record, await landing(kept.record))).toBe(false)
     await expect(fundRotation(deps, { ...kept.record, phase: "published" })).rejects.toThrow(
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
       "may still land",
     )
     ;(deps.fundability as ReturnType<typeof vi.fn>).mockResolvedValue("superseded")

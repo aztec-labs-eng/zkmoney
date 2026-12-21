@@ -4,7 +4,7 @@
 // circuit's verification key. A change to a pinned package's own source fails until someone re-pins
 // it. An `upstream` pin names a package in Oxide's pinned archive; Oxide checks that pin against
 // its source, and the wallet checks only the bytes and the class id.
-// See docs/conventions/pinned-contracts.md.
+// See internal-docs/conventions/pinned-contracts.md.
 //
 // Usage:
 //   pinned-contracts.mjs extract         # check sources and bytes, write src/artifacts/target/<pkg>/,
@@ -116,7 +116,7 @@ const repin = (name, pin) => {
       ? ["recompile:paylinks", "pin:contracts zkJWT paylink_email paylink_direct"]
       : [`pin:contracts ${name}`]
   const run = steps.map((s) => `\`pnpm --filter @obsidion/contracts ${s}\``).join(" and then ")
-  return `run ${run} to re-pin it (${effect}; see docs/conventions/pinned-contracts.md)`
+  return `run ${run} to re-pin it (${effect}; see internal-docs/conventions/pinned-contracts.md)`
 }
 
 const pinnedBytes = (name, pin, file) => {
@@ -266,7 +266,7 @@ async function pin(names) {
     if (missing.length) {
       const which = missing.join(", ")
       throw new Error(
-        `${name}: the compile produced no ${which}, which its pin holds; see docs/conventions/pinned-contracts.md`,
+        `${name}: the compile produced no ${which}, which its pin holds; see internal-docs/conventions/pinned-contracts.md`,
       )
     }
     outputs.set(name, files)

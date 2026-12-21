@@ -33,12 +33,12 @@ function isLinkPreview(request) {
   const uri = request.uri;
   return (request.method === 'GET' || request.method === 'HEAD') &&
     (uri === '/og.png' || uri === '/favicon.png' || uri === '/link' || uri === '/request' ||
-      PAY_PAGE.test(uri) || HOME_SCREEN_FILE.test(uri));
+      uri === '/split' || PAY_PAGE.test(uri) || HOME_SCREEN_FILE.test(uri));
 }
 
 function spaPage(uri) {
   if (PAY_PAGE.test(uri)) return '/pay.html';
-  return uri === '/link' || uri === '/request' ? uri + '.html' : '/index.html';
+  return uri === '/link' || uri === '/request' || uri === '/split' ? uri + '.html' : '/index.html';
 }
 
 function isTwitterCardRequest(request, host) {
@@ -112,11 +112,14 @@ async function handler(event) {
     return wellKnown(request, document);
   }
 
-  const publicMetrics = !!WALLET_HOSTNAME && host === WALLET_HOSTNAME && request.method === 'POST' &&
-    (uri === '/svc/usage/events' || uri === '/svc/usage/error-reports');
+  // Callers that hold no credential post here: the marketing and docs pages, and the mobile and
+  // desktop apps.
+  const publicPost = !!WALLET_HOSTNAME && host === WALLET_HOSTNAME && request.method === 'POST' &&
+    (uri === '/svc/usage/events' || uri === '/svc/usage/error-reports' ||
+      uri === '/svc/predicate/v2/attestation');
   const servesWallet = (!!WALLET_HOSTNAME && host === WALLET_HOSTNAME) || preview;
   const publicPreview = servesWallet && isLinkPreview(request);
-  if (!publicMetrics && !publicPreview) {
+  if (!publicPost && !publicPreview) {
     const credential = await readCredential();
     if (credential.state === 'unavailable') return unavailable();
     if (credential.state === 'missing' && BASIC_AUTH_REQUIRED) return unavailable();

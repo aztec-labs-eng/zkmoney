@@ -10,12 +10,15 @@ describe("readChainReads", () => {
     const auth = { sessionKeys: async () => undefined } as unknown as KeyedSession["auth"]
     const wallet = { createObsidionAccount: vi.fn() } as unknown as ObsidionWallet
     await expect(
-      readChainReads({
-        auth,
-        page: {} as Parameters<typeof readChainReads>[0]["page"],
-        wallet: fixed("wallet", wallet),
-        contractService: fixed("contractService", {} as ContractService),
-      }),
+      readChainReads(
+        {
+          auth,
+          page: {} as Parameters<typeof readChainReads>[0]["page"],
+          wallet: fixed("wallet", wallet),
+          contractService: fixed("contractService", {} as ContractService),
+        },
+        { wallet, contractService: {} as ContractService },
+      ),
     ).rejects.toThrow("locked")
     expect(wallet.createObsidionAccount).not.toHaveBeenCalled()
   })

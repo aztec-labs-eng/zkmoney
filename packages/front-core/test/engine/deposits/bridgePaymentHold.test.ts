@@ -37,6 +37,14 @@ describe("a bridge payment's hold on the pay sheet", () => {
     expect(bridgePaymentHold([saved], PAYEE.toLowerCase())).toBe(held)
   })
 
+  it("holds the request a bridge-in pays at another address, as the caller matches it", () => {
+    const pays = (paid: { requestId?: string }) => paid.requestId === "r"
+    expect(bridgePaymentHold([record("a", { recipient: OTHER })], PAYEE, pays)).toBe("a")
+    expect(
+      bridgePaymentHold([record("a", { recipient: OTHER, status: "failed" })], PAYEE, pays),
+    ).toBeUndefined()
+  })
+
   it("names the newest payment, so paying again over it leaves a later one held", () => {
     expect(bridgePaymentHold([record("new"), record("old", { status: "filled" })], PAYEE)).toBe(
       "new",

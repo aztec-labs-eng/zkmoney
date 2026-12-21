@@ -290,6 +290,24 @@ describe("openWithdrawFlow: submit", () => {
     expect(closed()).toBe(1)
     expect(auth.open.size).toBe(0)
   })
+
+  it("closes once the passkey is done, and the burn runs on", async () => {
+    let release = () => {}
+    const hold = new Promise<void>((resolve) => (release = resolve))
+    const gateway = fakeGateway({ hold })
+    const { flow, closed } = harness(atReview(), { send: gateway.send })
+    const submitting = flow.submit()
+    flow.beat("signing")
+    expect(closed()).toBe(0)
+    flow.beat("proving")
+    expect(closed()).toBe(1)
+    expect(flow.state.get().closed).toBe(true)
+    release()
+    await submitting
+    expect(gateway.burned).toHaveLength(1)
+    flow.beat("proving")
+    expect(closed()).toBe(1)
+  })
 })
 
 /** At the review of 20 DAI to RECIPIENT on Base in USDC, its bridge quote read. */

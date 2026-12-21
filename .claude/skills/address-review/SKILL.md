@@ -53,6 +53,29 @@ Each **thread**:
 | `passes` | on a thread posted from review findings: the review passes that raised it (`learnings`, `team`, `guidelines`, `claude`, `codex`) |
 | `comments` | array of `{ id, body, author, timestamp }`; `comments[0].body` is the review note, later entries are replies |
 
+## Stacks
+
+`/start-review` can review a stack: several PRs of one change, each in its own
+worktree. It then writes a stack file that names them. Find the newest stack
+file that names this worktree:
+
+```bash
+ls -t "$(git rev-parse --path-format=absolute --git-common-dir)/local-review/stacks/"*.json 2>/dev/null \
+  | xargs -r grep -lF "\"$(git rev-parse --show-toplevel)\"" | head -1
+```
+
+With a stack file, run steps 1–3 once per worktree `<wt>` in it, bottom PR
+first, with each poster command as
+`(cd <wt> && python3 "<repo_root>/.claude/scripts/local-review-post.py" <command>)`.
+`<repo_root>` is this worktree. Each thread's `filePath` is relative to its own
+worktree, and its edits land there. Skip a worktree whose path no longer
+exists. The step 4 report sums all worktrees, and adds one line per worktree
+with its count of threads handled.
+
+An edit in a lower PR reaches the PRs above it only after a commit and a
+restack (`gh stack rebase`). When you edited a lower worktree, end the report
+with the worktrees above it that need the restack.
+
 ## Steps
 
 1. **Get the threads With Claude — one call does the selection.** From the repo root:
@@ -183,7 +206,7 @@ Each **thread**:
 ## Notes
 
 - Run this from the repo checkout, where `.vscode/local-reviews/` lives and where
-  the edits land.
+  the edits land. In a stack, run it from any worktree of the stack.
 - The extension shows comments **inline** via VS Code's native Comments API. The
   user sets the diff (Base vs Compare) in its sidebar; that's their concern, not
   this skill's — just read whatever review is active.

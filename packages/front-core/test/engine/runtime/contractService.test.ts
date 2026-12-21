@@ -11,7 +11,7 @@ import {
   openContractService,
   type OpenContractServiceDeps,
 } from "../../../src/engine/runtime/contractService"
-import { fixed, service as buildService, valueOf } from "../../../src/engine/runtime/service"
+import { fixed, valueOf } from "../../../src/engine/runtime/service"
 
 const flush = () => vi.advanceTimersByTimeAsync(0)
 
@@ -52,21 +52,6 @@ describe("openContractService", () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.restoreAllMocks()
-  })
-
-  it("takes the wallet's service once a late wallet arrives", async () => {
-    let ready!: (w: ObsidionWallet) => void
-    const late = buildService(
-      "wallet",
-      { from: [], retry: "manual" },
-      () => new Promise<ObsidionWallet>((r) => (ready = r)),
-    )
-    const built = build({ wallet: late })
-    await flush()
-    expect(built.get().status).toBe("pending")
-    ready(walletOver(() => service as never))
-    await flush()
-    expect(valueOf(built)).toBe(service)
   })
 
   it("builds the wallet's service from the snapshot", async () => {

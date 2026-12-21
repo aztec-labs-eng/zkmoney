@@ -10,7 +10,7 @@ import {
   memoryStore,
   normalizeAmountInput,
   parseRequestAmount,
-  requestAmountBucket,
+  typedAmountBucket,
   type ContactRow,
   type IdentityView,
   type ReadonlyStore,
@@ -18,7 +18,14 @@ import {
   type Session,
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
-import { clearCode, openCode, setCodeAmount, type CodeDeps } from "../../receive/receiveCode"
+import {
+  clearCode,
+  codeAmountInput,
+  listCode,
+  openCode,
+  setCodeAmount,
+  type CodeDeps,
+} from "../../receive/receiveCode"
 import type { ContactRequest } from "../contacts/contactPay"
 import type { CodeWrite } from "./receiveCodeTask"
 import {
@@ -57,6 +64,8 @@ export type ReceiveSession = Pick<
 export interface ReceiveView extends ReceiveScreenState {
   /** The visit's code, once it resolved. */
   code?: ReceiveCode
+  /** The code doesn't hold the typed amount and note yet: handing it out now would share the old one. */
+  updating: boolean
 }
 
 export interface ReceiveFlow {
@@ -73,6 +82,8 @@ export interface ReceiveFlow {
    * only while the screen still shows.
    */
   requestContact(tag: string): Promise<void>
+  /** The code was copied, shared or shown full screen: Requests lists it from now on. */
+  handOut(requestId: string): void
   start(signal: AbortSignal): void
 }
 
@@ -87,13 +98,22 @@ export function openReceiveFlow(
     session,
     demo,
     request,
-  }: { session: ReceiveSession; demo?: ReceiveDemo; request: RequestContact },
+    from,
+  }: {
+    session: ReceiveSession
+    demo?: ReceiveDemo
+    request: RequestContact
+    /** The form as Receive was left with it, such as for Other ways to pay, to show again. */
+    from?: Pick<ReceiveScreenState, "amount" | "note">
+  },
   latest: () => ReceiveInputs,
 ): ReceiveFlow {
   const work = session.receiveCode
   if (!work) throw new WalletError("wallet.notReady", "no account session")
   const { visits } = work
-  const screen = memoryStore(RECEIVE_SCREEN)
+  const screen = memoryStore<ReceiveScreenState>(
+    from ? { ...RECEIVE_SCREEN, amount: from.amount, note: from.note } : RECEIVE_SCREEN,
+  )
   const dispatch = (event: ReceiveScreenEvent) =>
     screen.set(receiveScreenTransition(screen.get(), event))
   /** The dev demo's stand-in for the wallet's code, once loaded. */
@@ -114,7 +134,7 @@ export function openReceiveFlow(
   /** The typed form's key, while the visit shows a code and the amount reads. */
   const typed = derived([screen.readonly, visits.visit], (s, v) => {
     const amount = formAmount(s.amount)
-    return v.code && amount !== null ? codeFormKey(amount, s.note) : undefined
+    return v.code && amount !== null ? codeFormKey(amount ? String(amount) : "", s.note) : undefined
   })
   const submit = (key: string | undefined, signal: AbortSignal) => {
     if (key === undefined || key === screen.get().applied) return
@@ -164,12 +184,25 @@ export function openReceiveFlow(
     return () => stops.forEach((stop) => stop())
   }
   return {
-    state: derived(
-      [screen.readonly, visits.visit],
-      (s, v): ReceiveView => ({ ...s, code: v.code }),
-    ),
+    state: derived([screen.readonly, visits.visit], (s, v): ReceiveView => {
+      const amount = formAmount(s.amount)
+      const updating =
+        !!v.code &&
+        amount !== null &&
+        !s.failed &&
+        codeFormKey(amount ? String(amount) : "", s.note) !==
+          codeFormKey(codeAmountInput(v.code), v.code.note ?? "")
+      return { ...s, code: v.code, updating }
+    }),
     setAmount: (value) => dispatch({ type: "amount", value: normalizeAmountInput(value) }),
     setNote: (value) => dispatch({ type: "note", value }),
+    handOut(requestId) {
+      // Finishes after the screen goes: a link handed out stays listed.
+      void bestEffort(
+        "storage.unavailable",
+        write((deps) => listCode(deps, requestId), new AbortController().signal),
+      )
+    },
     async requestContact(tag) {
       const signal = current
       const { amount, note } = screen.get()
@@ -200,7 +233,7 @@ export function openReceiveFlow(
       }
       session.page.platform.telemetry.event("request_created", {
         source: "contact",
-        amount_bucket: requestAmountBucket(parsed),
+        amount_bucket: typedAmountBucket(amount),
       })
       await bestEffort("unknown", clearAmount())
       if (!signal.aborted) latest().openRequests()
