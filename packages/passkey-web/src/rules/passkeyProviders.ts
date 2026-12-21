@@ -55,6 +55,9 @@ export const SAMSUNG_PASS_AAGUID = "53414d53-554e-4700-0000-000000000000"
 /** The id Chromium's virtual authenticators report, which the wallet's browser-test build admits. */
 export const CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID = "01020304-0506-0708-0102-030405060708"
 
+/** What iCloud Keychain calls itself under each of its ids. */
+const APPLE_PASSWORDS = "Apple Passwords"
+
 /** The name a refusal gives Windows' own passkey store; its copy is about Windows' prompt. */
 export const WINDOWS_HELLO = "Windows Hello"
 
@@ -82,7 +85,7 @@ const PROVIDERS: Readonly<Record<string, { name: string; slug: PasskeyProvider }
   ...Object.fromEntries(
     APPLE_ICLOUD_AAGUIDS.map((id) => [
       id,
-      { name: "Apple Passwords", slug: "icloud_keychain" as const },
+      { name: APPLE_PASSWORDS, slug: "icloud_keychain" as const },
     ]),
   ),
   "dd4ec289-e01d-41c9-bb89-70fa845d4bf2": {
@@ -122,15 +125,45 @@ const PROVIDERS: Readonly<Record<string, { name: string; slug: PasskeyProvider }
   },
 }
 
+/** What a creation reported beside its provider id, which can tell iCloud Keychain without one. */
+export type CreationTrace = {
+  /** The id as attested, all zeros included. */
+  attestedAaguid?: string
+  backupEligible?: boolean
+  authenticatorAttachment?: PasskeyAttachment
+  osFamily?: OsFamily
+  /** The creation was judged a security key. */
+  securityKey?: boolean
+}
+
 /**
- * A provider's name for a refusal message; undefined where naming one would be a guess. Every
- * Ledger and Trezor id is listed above, and every Yubico id is admitted, so an unlisted one in the
- * key set is still named for what it is.
+ * iCloud Keychain where it reported no id, as it does to an app on iOS: a backup-eligible platform
+ * passkey made on an Apple device, with an id attested as all zeros. A security key has neither the
+ * attachment nor the backup flag, and a zero id off Apple's platforms may be any provider. A
+ * third-party manager on an Apple device that withholds its id looks the same, and is counted here.
  */
-export function providerNameFor(aaguid: string | undefined): string | undefined {
-  if (!aaguid) return undefined
-  const id = aaguid.toLowerCase()
-  if (id === ZERO_AAGUID) return undefined
+function isAppleZeroId(created: CreationTrace): boolean {
+  return (
+    created.attestedAaguid?.toLowerCase() === ZERO_AAGUID &&
+    created.backupEligible === true &&
+    created.authenticatorAttachment === "platform" &&
+    (created.osFamily === "ios" || created.osFamily === "macos")
+  )
+}
+
+/**
+ * A provider's name for a refusal message or a passkey's row; undefined where naming one would be
+ * a guess. Every Ledger and Trezor id is listed above, and every Yubico id is admitted, so an
+ * unlisted one in the key set is still named for what it is. A missing or all-zero id is named only
+ * from `created`, the creation that reported it, and only as Apple Passwords.
+ */
+export function providerNameFor(
+  aaguid: string | undefined,
+  created?: CreationTrace,
+): string | undefined {
+  const id = aaguid?.toLowerCase()
+  if (!id || id === ZERO_AAGUID)
+    return created && !created.securityKey && isAppleZeroId(created) ? APPLE_PASSWORDS : undefined
   if (Object.hasOwn(PROVIDERS, id)) return PROVIDERS[id]!.name
   return SECURITY_KEY_AAGUIDS.has(id) ? "YubiKey" : undefined
 }
@@ -184,11 +217,7 @@ export function isNonDiscoverable(created: {
   ) {
     return false
   }
-  const appleZeroId =
-    created.attestedAaguid?.toLowerCase() === ZERO_AAGUID &&
-    created.authenticatorAttachment === "platform" &&
-    (created.osFamily === "ios" || created.osFamily === "macos")
-  return !appleZeroId
+  return !isAppleZeroId(created)
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
