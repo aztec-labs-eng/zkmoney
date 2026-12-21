@@ -134,7 +134,8 @@ internal object TransferCheck {
   private const val EVERY = "transferCheck.everyMinutes"
   private const val DEFAULT_EVERY_MINUTES = 60
 
-  private const val BUNDLE = "transfer-check-bundle"
+  /** The sealed bundle's file, which the daily digest reads too (DailyDigest.kt). */
+  internal const val BUNDLE = "transfer-check-bundle"
   private const val SEEN_FILE = "transfer-check-seen"
 
   /** How often a run starts while the app stays away, in minutes, as Settings picked. Each run books the next. */
@@ -200,9 +201,13 @@ internal object TransferCheck {
     Log.i(TRANSFER_TAG, "[foreground] bundle saved: ${JSONObject(bundle).getJSONArray("senders").length()} senders")
   }
 
-  /** Cancels scheduled checks, deletes the sealed bundle and seen ids, and clears active notices. */
+  /**
+   * Cancels scheduled checks and the daily digest, deletes the sealed bundle and seen ids, and
+   * clears active notices.
+   */
   fun deleteBundle(context: Context) {
     cancel(context)
+    DailyDigest.cancel(context)
     runCatching {
       TransferCheckStore.withLock(context, BUNDLE) {
         File(context.noBackupFilesDir, BUNDLE).delete()

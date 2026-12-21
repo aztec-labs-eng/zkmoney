@@ -11,6 +11,10 @@
  * For the L1 checks it holds the account's deposit addresses, by the commitment the portal's
  * `Deposit` names, and each withdrawal still to be released, with the words the bell shows once it
  * is. A Savings move is a withdrawal here, as its burn's release is in the bell.
+ *
+ * For the daily digest it holds the last day's payments in and out, and the shares the account
+ * holds of each priced Savings vault, none included. The check adds each payment it finds to the
+ * list.
  */
 
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
@@ -24,12 +28,15 @@ import {
   LIVE_WITHDRAWAL_PHASES,
   withdrawalRecipients,
   type BurnMove,
+  type SavingsLine,
   type SipaDeposit,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
 import { OxideTokenContract, type ObsidionAccount, type ObsidionWallet } from "@obsidion/sdk"
 import { notificationText } from "@obsidion/wallet-features/flows/notifications/notificationText"
 import copy from "@obsidion/wallet-features/notifications/notifications.copy"
+import type { ActivityItem } from "../protocol"
+import { copy as digestCopy } from "./notifications.copy"
 
 /** No tag computed for this long after one: the sync ended. */
 const QUIET_MS = 5_000
@@ -44,6 +51,17 @@ const L1_RETRY_MAX_MS = 5 * 60_000
 const L1_OVERLAP_BLOCKS = 64
 /** Maximum L1 block lookback the native check reads in one run (`L1_LOG_RANGE` in lib.rs). */
 const L1_LOG_RANGE = 10_000
+/** The daily digest's window, and how long the bundle keeps a payment for it (`DAY_MS` in digest.rs). */
+const DIGEST_DAY_MS = 86_400_000
+/**
+ * The rows the daily digest counts: funds in or out, not a request or a move into Savings. A
+ * deposit's row has no phase, so its record counts it.
+ */
+const DIGEST_KINDS: ReadonlySet<ActivityItem["kind"]> = new Set([
+  "transfer",
+  "paylink",
+  "withdrawal",
+])
 
 export interface TransferCheckDeps {
   account: ObsidionAccount
@@ -62,6 +80,10 @@ export interface TransferCheckDeps {
   deposits: () => Promise<readonly SipaDeposit[]>
   withdrawals: () => Promise<readonly WithdrawalRecord[]>
   moves: () => Promise<readonly (BurnMove & { withdrawalLocalId?: string })[]>
+  /** The account's activity rows and Savings, read at each export for the daily digest. */
+  activity: () => readonly ActivityItem[]
+  savings: () => SavingsLine
+  now: () => number
   /** Optional tag computation implementation (defaults to `SiloedTag.compute`). */
   computeTag?: (preTag: PreTag) => Promise<SiloedTag>
   /** Optional persistent store for the last successful L1 inputs across app restarts. */
@@ -156,6 +178,53 @@ async function l1Inputs(deps: TransferCheckDeps) {
       return { withdrawalId: record.withdrawalId, ...words }
     }),
     deposit: { title: copy.bridge.depositComplete, description: copy.bridge.arrived },
+  }
+}
+
+/** The daily digest's part of the bundle. */
+async function digestInputs(deps: TransferCheckDeps) {
+  const since = deps.now() - DIGEST_DAY_MS
+  // A payment out counts once sent, unless it failed. A payment in counts once it landed.
+  const rows = deps
+    .activity()
+    .flatMap((item) =>
+      DIGEST_KINDS.has(item.kind) &&
+      !("state" in item && item.state === "failed") &&
+      !(item.direction === "in" && item.pending)
+        ? [{ ts: item.ts, direction: item.direction }]
+        : [],
+    )
+  // One per claimed sweep, at its L1 block, so a re-used address counts each payment. A
+  // registration's or a new passkey's deposit pays for that, and a migration's moves the
+  // account's own funds, so neither counts.
+  const deposits = ((await bestEffort("unknown", deps.deposits())) ?? []).flatMap((d) => {
+    if (d.intent || d.direct) return []
+    const sweeps = d.sweeps ?? []
+    if (sweeps.length === 0)
+      return d.phase === "claimed"
+        ? [{ ts: d.endTime ?? d.startTime, direction: "in" as const }]
+        : []
+    return sweeps.map((s) => ({
+      ts: s.settledAt ?? d.endTime ?? d.startTime,
+      direction: "in" as const,
+    }))
+  })
+  return {
+    activity: [...rows, ...deposits].filter((a) => a.ts > since),
+    // Each line priced, held or not, so the job's price reads don't say which vaults it holds.
+    savings: deps.savings().lines.flatMap(({ line, position }) =>
+      position
+        ? [
+            {
+              vault: line.held.underlying,
+              shares: position.shares.toString(),
+              shareDecimals: position.shareDecimals,
+              assetDecimals: position.assetDecimals,
+            },
+          ]
+        : [],
+    ),
+    words: digestCopy.digest,
   }
 }
 
@@ -283,6 +352,7 @@ export function exportTransferChecks(deps: TransferCheckDeps): () => void {
         ),
       },
       notice: copy.receive,
+      digest: await digestInputs(deps),
       ...lastL1,
     }
     if (stopped) return

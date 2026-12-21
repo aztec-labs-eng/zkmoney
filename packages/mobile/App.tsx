@@ -110,6 +110,15 @@ const checkPace =
       }
     : undefined
 
+// Whether the phone sends a daily summary, on platforms that implement it.
+const dailyDigest =
+  WalletEngine.dailyDigest && WalletEngine.setDailyDigest
+    ? {
+        on: () => WalletEngine.dailyDigest!(),
+        setOn: (on: boolean) => WalletEngine.setDailyDigest!(on),
+      }
+    : undefined
+
 // Wallet carries a claim once its passkey answered, as it does a send (src/logic/links/claims.ts).
 followClaims(engine.store("linkClaim"), engine.payment, links)
 
@@ -190,6 +199,7 @@ function App() {
           askEarly={!left}
           showingWork={showingWork}
           checkPace={demo ? undefined : checkPace}
+          dailyDigest={demo ? undefined : dailyDigest}
           paymentProgress={paymentProgress}
           searchDock={searchDock}
           demo={{

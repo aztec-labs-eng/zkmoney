@@ -7,7 +7,7 @@
   <!-- The payment's notification while the app is away, from Android 16 as a Live Update (WorkService.kt). -->
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
-  <!-- Keeps the background payment check booked across a restart of the phone (TransferCheck.kt). -->
+  <!-- Keeps the background payment check and the daily digest booked across a restart of the phone (TransferCheck.kt, DailyDigest.kt). -->
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
   <!-- The browsers an app link goes on to (AppLinks.kt). -->
   <queries>
@@ -32,6 +32,12 @@
          startup (plugins/withCheckProcess.js) to stay within tight background memory limits. -->
     <service
       android:name=".TransferCheckJob"
+      android:process=":check"
+      android:exported="false"
+      android:permission="android.permission.BIND_JOB_SERVICE" />
+    <!-- The daily digest's job, a job of its own in the same `:check` process (DailyDigest.kt). -->
+    <service
+      android:name=".DailyDigestJob"
       android:process=":check"
       android:exported="false"
       android:permission="android.permission.BIND_JOB_SERVICE" />

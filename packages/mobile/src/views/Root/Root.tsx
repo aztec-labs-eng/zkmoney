@@ -108,7 +108,7 @@ import { SendSheet } from "../SendSheet/SendSheet"
 import { L1WalletScreen } from "../L1WalletScreen/L1WalletScreen"
 import { WithdrawScreen } from "../WithdrawScreen/WithdrawScreen"
 import { NotificationsScreen } from "../NotificationsScreen/NotificationsScreen"
-import { SettingsScreen, type CheckPace } from "../SettingsScreen/SettingsScreen"
+import { SettingsScreen, type CheckPace, type DailyDigest } from "../SettingsScreen/SettingsScreen"
 import { AccountProtectionScreen } from "../AccountProtectionScreen/AccountProtectionScreen"
 import { KeyAddSheet } from "../KeyAddSheet/KeyAddSheet"
 import { SetupCard, TagReadyCard } from "../SetupCard/SetupCard"
@@ -146,6 +146,8 @@ interface Props {
   showingWork?: ShowingWork
   /** How often the phone checks for payments while the app is away, for Settings. */
   checkPace?: CheckPace
+  /** Whether the phone sends a daily summary, for Settings' switch. */
+  dailyDigest?: DailyDigest
   /** How far a proving payment has likely come, for the payment notice. None, a spinner. */
   paymentProgress?(payment: EnginePayment, now: number): number | undefined
   /**
@@ -207,6 +209,7 @@ export function Root({
   askEarly,
   showingWork,
   checkPace,
+  dailyDigest,
   paymentProgress,
   searchDock,
 }: Props) {
@@ -1505,6 +1508,7 @@ export function Root({
                   onProtection={() => open("protection")}
                   showingWork={showingWork}
                   checkPace={checkPace}
+                  dailyDigest={dailyDigest}
                   network={state?.network}
                   app={app}
                   pageBuild={state?.build}
