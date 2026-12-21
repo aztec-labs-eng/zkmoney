@@ -994,9 +994,8 @@ export function sessionFront(
     issued: issuedSince(session.operations.view, page.now()),
     run: verifiedRun.readonly,
     now: page.now,
-    retry() {
-      for (const work of [verifiedPoolFill, verifiedTask]) if (work) void wake(work)
-    },
+    wakeFill: () => void (verifiedPoolFill && wake(verifiedPoolFill)),
+    wakeAddresses: () => void (verifiedTask && wake(verifiedTask)),
   })
   /** Fills the verified pool and first authorizes what it derives. */
   const verifiedPoolFill =

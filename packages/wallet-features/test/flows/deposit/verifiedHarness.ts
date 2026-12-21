@@ -115,6 +115,8 @@ export function chain() {
     heldBy: {} as Record<string, HeldWitness>,
     /** Witness reads so far: each is a round of node and L1 calls. */
     reads: 0,
+    /** Every witness read waits on this. */
+    readable: Promise.resolve() as Promise<void>,
     credential: A_MONTH as HeldCredential | null,
     /** The addresses the pool's next fills derive, one each. */
     fills: [] as string[],
@@ -212,6 +214,7 @@ export function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>
     witness: (authorization) => ({
       read: async () => {
         world.state.reads++
+        await world.state.readable
         return world.state.heldBy[authorization] ?? world.state.held
       },
     }),
@@ -225,9 +228,8 @@ export function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>
     issued: issuedSince(operations.view, now()),
     run: fillRun.readonly,
     now,
-    retry() {
-      for (const work of [fill, task]) void runtime.wake(work)
-    },
+    wakeFill: () => void runtime.wake(fill),
+    wakeAddresses: () => void runtime.wake(task),
   })
   const fill = verifiedFill({
     ...deps,

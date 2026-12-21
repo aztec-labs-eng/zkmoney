@@ -98,7 +98,14 @@ export function selectVerifiedReady(
   const state = run?.since === since ? run.state : valid ? "running" : "done"
   if (state === "running") return { kind: "authorizing" }
   if (!valid) return { kind: "none" }
-  if (since === requested && (state === "failed" || pool.length > 0)) return { kind: "failed" }
+  if (since === requested && (state === "failed" || pool.length > 0)) {
+    // A pooled address holds a failed authorization, which `verifiedAddresses` sends again: one that
+    // failed before the request is not its outcome.
+    const ended = operations.records.some(
+      (r) => r.flow === "authorize" && r.state === "failed" && (r.endedAt ?? 0) >= requested,
+    )
+    return { kind: state === "failed" || ended ? "failed" : "authorizing" }
+  }
   const spent =
     state === "done" &&
     pool.length === 0 &&

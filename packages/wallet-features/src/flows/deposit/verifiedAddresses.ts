@@ -482,12 +482,16 @@ export interface VerifiedFillRequests {
   request(): void
 }
 
-/** The fill's requests over `issued` (`issuedSince`). `retry` runs both Tasks now, past a backoff. */
+/**
+ * The fill's requests over `issued` (`issuedSince`). `wakeFill` and `wakeAddresses` run their Task
+ * now, past a backoff: a new `since` alone waits for one.
+ */
 export function verifiedFillRequests(deps: {
   issued: ReadonlyStore<number>
   run: ReadonlyStore<VerifiedFillRun | undefined>
   now(): number
-  retry(): void
+  wakeFill(): void
+  wakeAddresses(): void
 }): VerifiedFillRequests {
   const requested = memoryStore<number | undefined>(undefined)
   const since = derived([deps.issued, requested], (issued, at) => Math.max(issued, at ?? issued))
@@ -496,9 +500,12 @@ export function verifiedFillRequests(deps: {
     requested: requested.readonly,
     request() {
       const failed = deps.run.get()?.state === "failed"
+      const again = requested.get() !== undefined
       // Past a hand-out of this same ms, and past the `since` before it.
       requested.set(Math.max(deps.now(), since.get()) + 1)
-      if (failed) deps.retry()
+      if (failed) deps.wakeFill()
+      // An earlier request's address may hold a failed authorization, which this Task sends again.
+      if (again) deps.wakeAddresses()
     },
   }
 }
