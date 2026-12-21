@@ -64,9 +64,10 @@ export async function startPortal(
   // only cost memory. The default power preference keeps dual-GPU laptops on the integrated GPU.
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false })
   const small = stage.clientWidth < 900
-  // Phones build the dollar signs from coarser curves.
-  const CURVE = small ? 12 : 24
-  const BEVEL = small ? 4 : 8
+  // The stage shows up to seven dollars at once, so they are built from coarse curves, and coarser
+  // on phones. At the hero's size the facets don't show.
+  const CURVE = small ? 12 : 16
+  const BEVEL = small ? 4 : 5
 
   renderer.setPixelRatio(Math.min(devicePixelRatio, small ? 1.5 : 2))
   renderer.setClearColor(BACKGROUND, 1)
