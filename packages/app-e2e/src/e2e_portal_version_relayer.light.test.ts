@@ -1,6 +1,6 @@
 import { BatchCall } from '@aztec-labs/aztec.js/contracts';
 import { Fr } from '@aztec-labs/aztec.js/fields';
-import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { getLogger } from '@oxide/end-to-end/dest/src/aztec_e2e/fixtures/setup.js';
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 

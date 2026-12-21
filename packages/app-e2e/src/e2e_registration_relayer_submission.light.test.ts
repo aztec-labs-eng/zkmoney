@@ -1,7 +1,7 @@
 import { BatchCall } from '@aztec-labs/aztec.js/contracts';
 import { Fr } from '@aztec-labs/aztec.js/fields';
-import { L1_DIRECT_WRITE_ACCOUNT_INDEX } from '@aztec-labs/end-to-end/fixtures/fixtures.js';
-import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { L1_DIRECT_WRITE_ACCOUNT_INDEX } from '@oxide/end-to-end/dest/src/aztec_e2e/fixtures/fixtures.js';
+import { getLogger } from '@oxide/end-to-end/dest/src/aztec_e2e/fixtures/setup.js';
 import { MULTI_CALL_3_ADDRESS, deployMulticall3 } from '@aztec-labs/ethereum/contracts';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { retryUntil } from '@aztec-labs/foundation/retry';

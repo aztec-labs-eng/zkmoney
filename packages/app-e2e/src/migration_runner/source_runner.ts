@@ -3,7 +3,7 @@
 // only sees what the protocol carries.
 import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
-import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { getLogger } from '@oxide/end-to-end/dest/src/aztec_e2e/fixtures/setup.js';
 import { createExtendedL1Client } from '@aztec-labs/ethereum/client';
 import type { ViemClient } from '@aztec-labs/ethereum/types';
 import { Buffer32 } from '@aztec-labs/foundation/buffer';

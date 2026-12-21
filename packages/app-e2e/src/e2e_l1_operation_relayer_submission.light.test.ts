@@ -1,6 +1,6 @@
 import { TestERC20Abi } from '@aztec-foundation/l1-artifacts/TestERC20Abi';
 import { TestERC20Bytecode } from '@aztec-foundation/l1-artifacts/TestERC20Bytecode';
-import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { getLogger } from '@oxide/end-to-end/dest/src/aztec_e2e/fixtures/setup.js';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { sleep } from '@aztec-labs/foundation/sleep';
 

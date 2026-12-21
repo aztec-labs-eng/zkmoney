@@ -1,4 +1,4 @@
-import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { getLogger } from '@oxide/end-to-end/dest/src/aztec_e2e/fixtures/setup.js';
 
 /** Where in a migration run a step runs: the source, and the scenario when the step belongs to one. */
 export interface MigrationContext {
