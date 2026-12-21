@@ -20,5 +20,7 @@ export default {
   failed: "The video didn't load.",
   retry: "Try again",
   /** The post X opens with, before the campaign's link. */
-  post: "My 2026 on @zk_money: nothing to show. Private by default.",
+  post: "2026 Wrapped by @zk_money\n\nNothing to show.\n\nPrivate by default.",
+  /** The post's last line, with the person's invite link. */
+  postInvite: "User {link}",
 } as const
