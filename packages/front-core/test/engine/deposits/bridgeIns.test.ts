@@ -121,6 +121,13 @@ describe("bridgeInTransition", () => {
     expect(bridgeInTransition(signing, again)).toBeUndefined()
   })
 
+  it("keeps that a bridge-in lands in Investments, as it was sent", () => {
+    const started = (more: Partial<BridgeInStart>) =>
+      bridgeInTransition(undefined, { type: "started", id: "bridge-in:i", start: start(more) })!
+    expect(started({ invested: true }).invested).toBe(true)
+    expect(started({})).not.toHaveProperty("invested")
+  })
+
   it("keeps what the quote bridges only where it is not the origin coin", () => {
     const started = (symbol: string) =>
       bridgeInTransition(undefined, {

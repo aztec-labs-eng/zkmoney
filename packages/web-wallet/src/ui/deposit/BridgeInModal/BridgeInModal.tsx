@@ -440,6 +440,7 @@ export function BridgeInModal({
       ...(paying && {
         pays: { payee: toLabel, ...(requestId !== undefined && { requestId }) },
       }),
+      ...(investing && { invested: true }),
       walletName: l1?.walletName ?? undefined,
       admit,
       capacity: capacity.store,

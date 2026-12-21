@@ -139,4 +139,9 @@ describe("bridge-in notifications", () => {
   ] as const)("tells a fill of %s", (_, outputToken, words) => {
     expect(bridgeInFilledWords({ outputToken }, units)).toBe(words)
   })
+  it("tells a fill sent to Investments on its way there before the investing assets are read", () => {
+    expect(bridgeInFilledWords({ outputToken: WETH, invested: true }, undefined)).toBe(
+      "filledInvestmentsDescription",
+    )
+  })
 })

@@ -148,6 +148,15 @@ describe("bridging in", () => {
     })
   })
 
+  it("saves that a bridge-in lands in Investments only where the review quoted it so", async () => {
+    const toInvestments = world()
+    await reviewAndSend(toInvestments, request({ inputAmount: 20_000_000n }), { invested: true })
+    expect(await toInvestments.saved()).toMatchObject({ originTxHash: DEPOSIT, invested: true })
+    const toWallet = world()
+    await reviewAndSend(toWallet, request({ inputAmount: 20_000_000n }))
+    expect(await toWallet.saved()).not.toHaveProperty("invested")
+  })
+
   it("saves the token a dollar coin bridge-in lands", async () => {
     const w = world()
     await reviewAndSend(w, request({ inputAmount: 20_000_000n }))

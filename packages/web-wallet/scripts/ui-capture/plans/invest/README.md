@@ -1,6 +1,6 @@
 # Investments plans
 
-`invest.json` opens Accounts with 0.5 ETH held, then Investments, the Ether page held (top, then About and Activity), View all into Activity filtered to ETH, then the Ether page while 0.5 ETH arrives, and the bell. `bell.json` opens the bell on Investments and taps the ETH deposit, which opens the Ether page. `bell-landed.json` opens the bell with the ETH and dollar deposits and a Sent row, hovers the ETH row, taps it into the Ether page, opens the bell again and taps the dollar deposit into Wallet. `bell-long.json` opens the bell with a dollar amount long enough to wrap. `deposit.json` opens Add money's deposit address, where Ether follows the stablecoins, and picks it. `bridge-eth.json` fills 0.1 ETH from Base in the bridge-in sheet, which lands in Investments, reviews it, then shows it arriving. `bridge-eth-wait.json` shows the same sheet once the investing assets are read, then four frames each while that read is pending and while it failed, with the amount and fee shimmering. `break.json` walks Accounts, Investments, the Ether page held (top, chart, About, lower) and arriving, and the bell, for the narrow, large-text check: Run each at a phone and a desktop size:
+`invest.json` opens Accounts with 0.5 ETH held, then Investments, the Ether page held (top, then About and Activity), View all into Activity filtered to ETH, then the Ether page while 0.5 ETH arrives, and the bell. `bell.json` opens the bell on Investments and taps the ETH deposit, which opens the Ether page. `bell-landed.json` opens the bell with the ETH and dollar deposits and a Sent row, hovers the ETH row, taps it into the Ether page, opens the bell again and taps the dollar deposit into Wallet. `bell-long.json` opens the bell with a dollar amount long enough to wrap. `deposit.json` opens Add money's deposit address, where Ether follows the stablecoins, and picks it. `bridge-eth.json` fills 0.1 ETH from Base in the bridge-in sheet, which lands in Investments, reviews it, then shows it arriving. `bridge-eth-wait.json` shows the same sheet once the investing assets are read, then four frames each while that read is pending and while it failed, with the amount and fee shimmering. `bridge-eth-unread.json` shows ETH from Base filled and arriving in Investments with the investing assets read, then arriving and arrived with them unread. `break.json` walks Accounts, Investments, the Ether page held (top, chart, About, lower) and arriving, and the bell, for the narrow, large-text check: Run each at a phone and a desktop size:
 
 ```sh
 pnpm ui:capture --plan scripts/ui-capture/plans/invest/invest.json --viewport 402x879,1280x832
@@ -10,6 +10,7 @@ pnpm ui:capture --plan scripts/ui-capture/plans/invest/bell-long.json --viewport
 pnpm ui:capture --plan scripts/ui-capture/plans/invest/deposit.json --viewport 402x879,1280x832
 pnpm ui:capture --plan scripts/ui-capture/plans/invest/bridge-eth.json --viewport 402x879,1280x832 --theme light
 pnpm ui:capture --plan scripts/ui-capture/plans/invest/bridge-eth-wait.json --viewport 402x879,320x700 --theme light
+pnpm ui:capture --plan scripts/ui-capture/plans/invest/bridge-eth-unread.json --viewport 402x879 --theme light
 pnpm ui:capture --plan scripts/ui-capture/plans/invest/break.json --viewport 320x700 --theme light --text-scale 1.3
 ```
 
@@ -19,6 +20,6 @@ pnpm ui:capture --plan scripts/ui-capture/plans/invest/break.json --viewport 320
 - `arriving`: the same, with nothing held and 0.5 ETH on its way.
 - `long`: as `held`, with a dollar deposit of $123,456,789,012,345.67.
 
-`?investRead=pending|failed` holds the bridge-in sheet's investing assets' read in that state.
+`?investRead=pending|failed` holds the investing assets' read in that state, for the bridge-in sheet and the status sheet.
 
 `fixtures/invest.ts` stands in for the deployment's investing line and assets, `fixtures/asset-units.ts` for the units they count in, `fixtures/invest-coins.ts` for Add money's investing coins, and `fixtures/invest-tokens.ts` lists the coin Ether deposits take. The selectors, stores and views are the wallet's own. These captures show what Investments draws; they deposit and withdraw nothing.

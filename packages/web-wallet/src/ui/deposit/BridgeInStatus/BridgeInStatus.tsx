@@ -23,9 +23,9 @@ import {
 } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import {
   bridgeInCoinFigure,
+  bridgeInInvested,
   bridgeInLandingSymbol,
   bridgeInPhase,
-  bridgeLandsInvested,
 } from "@obsidion/wallet-features/deposit/bridgeInView"
 import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
 import copy from "@obsidion/wallet-features/deposit/BridgeInStatus/BridgeInStatus.copy"
@@ -73,13 +73,13 @@ export function BridgeInStatus({
   const payeeShown = usePayeeName(payee)
   const session = useSession()
   const { sipaDeposits, page } = session
-  // The investing assets' tokens, as the bell reads them; none for a visitor.
+  // The investing assets' tokens, for a record rebuilt from its fill; none for a visitor.
   const units = useAssetUnits(session)
   const landed = useStore(sipaDeposits.view, (set) =>
     sipaSweepsReceived(selectSipaDeposit(set, record.recipient)),
   )
   const phase = bridgeInPhase(record, landed)
-  const invested = bridgeLandsInvested(record.outputToken, units?.keys())
+  const invested = bridgeInInvested(record, units?.keys())
   const label = (symbol: string) =>
     bridgeTokenLabel(page.config, "in", record.originChainId, symbol)
   const amount = coinFigure(

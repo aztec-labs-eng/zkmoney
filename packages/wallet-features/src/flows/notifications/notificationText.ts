@@ -28,7 +28,7 @@ import {
   shownSipaPhase,
 } from "@obsidion/front-core/headless"
 import { savingsMoveLabel } from "../../savings/savingsMoveLabel"
-import { bridgeInCoinFigure, bridgeLandsInvested } from "../../deposit/bridgeInView"
+import { bridgeInCoinFigure, bridgeInInvested } from "../../deposit/bridgeInView"
 import processingReasonCopy from "../../deposit/processingReason.copy"
 import { WITHDRAWAL_PHASE_COPY } from "../../withdraw/withdrawalPhase"
 import { DEPOSIT_PHASE_COPY } from "../../depositPhase"
@@ -299,14 +299,14 @@ function bridgeEnded(
 }
 
 /**
- * Which words tell a bridge-in's fill: on its way to Investments where it fills as an investing
- * asset's token, one of `units`, else to the private balance.
+ * Which words tell a bridge-in's fill: on its way to Investments where {@link bridgeInInvested},
+ * else to the private balance.
  */
 export function bridgeInFilledWords(
-  record: Pick<BridgeInRecord, "outputToken">,
+  record: Pick<BridgeInRecord, "invested" | "outputToken">,
   units?: AssetUnits,
 ): "filledInvestmentsDescription" | "filledDescription" {
-  return bridgeLandsInvested(record.outputToken, units?.keys())
+  return bridgeInInvested(record, units?.keys())
     ? "filledInvestmentsDescription"
     : "filledDescription"
 }

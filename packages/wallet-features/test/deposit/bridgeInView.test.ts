@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { BridgeInRecord } from "@obsidion/front-core/headless"
 import {
   bridgeInCoinFigure,
+  bridgeInInvested,
   bridgeInLandingSymbol,
   bridgeLandsInvested,
   bridgeInPaid,
@@ -39,6 +40,21 @@ describe("what a bridge-in lands as", () => {
     const record = { outputSymbol, outputAmount, outputDecimals: 18 }
     expect(bridgeInLandingSymbol(record)).toBe(symbol)
     expect(bridgeInCoinFigure(record)).toBe(figure)
+  })
+})
+
+describe("bridgeInInvested", () => {
+  const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" as const
+  const investTokens = new Set([WETH.toLowerCase()])
+
+  it.each([
+    ["sent to Investments, before the investing assets are read", true, undefined, true],
+    ["sent to Investments, once they are read", true, investTokens, true],
+    ["sent to Wallet, before the investing assets are read", undefined, undefined, false],
+    ["rebuilt from a fill of an investing asset's token", undefined, investTokens, true],
+  ] as const)("names a bridge-in %s", (_, invested, tokens, expected) => {
+    const record = { outputToken: WETH, ...(invested && { invested }) }
+    expect(bridgeInInvested(record, tokens)).toBe(expected)
   })
 })
 

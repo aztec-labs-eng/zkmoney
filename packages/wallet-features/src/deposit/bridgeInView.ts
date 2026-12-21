@@ -47,6 +47,15 @@ export function bridgeLandsInvested(
 }
 
 /**
+ * Whether a bridge-in lands in Investments: as it was sent, else, for a record rebuilt from its
+ * fill, by its token against `investTokens`.
+ */
+export const bridgeInInvested = (
+  record: Pick<BridgeInRecord, "invested" | "outputToken">,
+  investTokens: Iterable<string> | undefined,
+): boolean => !!record.invested || bridgeLandsInvested(record.outputToken, investTokens)
+
+/**
  * What a bridge-in lands, floored in its coin's own units where it counts in them, such as ETH, as
  * the asset page shows it. Undefined for a dollar coin, which each view figures its own way.
  */
