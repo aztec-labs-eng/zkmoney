@@ -3,7 +3,13 @@
  * created and its page opened.
  */
 import { bestEffort, WalletError } from "@obsidion/core/errors"
-import { memoryStore, type ReadonlyStore, type Session } from "@obsidion/front-core/headless"
+import {
+  amountBucket,
+  memoryStore,
+  type PlatformTelemetry,
+  type ReadonlyStore,
+  type Session,
+} from "@obsidion/front-core/headless"
 import { fixedCents } from "../../money"
 import {
   listFull,
@@ -75,8 +81,8 @@ export interface SplitFlow {
   /** The name the requester goes by on the split's list; an empty one lists their tag. */
   setMyName(name: string): void
   setMine(value: string): void
-  /** Gives the place what is left of the bill. */
-  fill(place: number): void
+  /** Gives the place, or the requester's own part, what is left of the bill. */
+  fill(place: number | "mine"): void
   /** On to how they can pay, once the amounts add up. */
   next(): void
   back(): void
@@ -87,6 +93,24 @@ export interface SplitFlow {
 
 const text = (atomic: bigint | undefined, decimals: number) =>
   atomic === undefined ? "" : fixedCents({ atomic, decimals })
+
+/** How many payers a split lists besides its requester, in the ranges `split_created` reports. */
+function sharesRange(count: number): string {
+  return count >= 5 ? "5+" : String(count)
+}
+
+/** `split_created`: how many payers the split lists, and the range its total falls in. */
+function reportCreated(
+  telemetry: Pick<PlatformTelemetry, "event">,
+  split: NewSplit,
+  decimals: number,
+) {
+  const total = split.shares.reduce((sum, share) => sum + share.amountAtomic, split.mineAtomic)
+  telemetry.event("split_created", {
+    shares: sharesRange(split.shares.length),
+    amount_bucket: amountBucket(total, decimals),
+  })
+}
 
 export function openSplitFlow(
   deps: {
@@ -99,6 +123,7 @@ export function openSplitFlow(
     registered: (tag: string) => Promise<boolean>
     /** A bill to start from, such as Receive's amount and note. */
     from?: { total?: string; note?: string }
+    telemetry: Pick<PlatformTelemetry, "event">
   },
   latest: () => SplitInputs,
 ): SplitFlow {
@@ -143,8 +168,9 @@ export function openSplitFlow(
     fill(place) {
       const s = state.get()
       const { left } = splitFormView(s)
-      if (left !== undefined && left > 0n && s.decimals !== undefined)
-        dispatch({ type: "amount", place, value: text(left, s.decimals) })
+      if (left === undefined || left <= 0n || s.decimals === undefined) return
+      const value = text(left, s.decimals)
+      dispatch(place === "mine" ? { type: "mine", value } : { type: "amount", place, value })
     },
     next() {
       if (splitFormView(state.get()).ready) dispatch({ type: "step", step: "ways" })
@@ -154,7 +180,7 @@ export function openSplitFlow(
     async create() {
       const s = state.get()
       const view = splitFormView(s)
-      if (s.creating || !view.ready || view.mine === undefined) return
+      if (s.creating || !view.ready || view.mine === undefined || s.decimals === undefined) return
       const split: NewSplit = {
         note: s.note,
         ...(s.myName && { myName: s.myName }),
@@ -167,7 +193,9 @@ export function openSplitFlow(
       }
       dispatch({ type: "creating" })
       try {
-        latest().opened(await deps.create(split))
+        const created = await deps.create(split)
+        reportCreated(deps.telemetry, split, s.decimals)
+        latest().opened(created)
       } catch (e) {
         dispatch({
           type: "failed",

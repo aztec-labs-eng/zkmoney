@@ -4,8 +4,8 @@ export interface GradientTextProps {
   children: ReactNode
   /** "brand" = purple→cyan (zk.money label); "title" = white→gray (section/card titles). */
   gradient?: "brand" | "title"
-  /** Font size in px. Defaults: brand 12, title 20. */
-  size?: number
+  /** Font size in px, or a CSS length such as a row-text token. Defaults: brand 12, title 20. */
+  size?: number | string
   /** Font weight. Defaults: brand 400, title 600. */
   weight?: number
   /** Font family override; defaults to the display token. Both tokens are Sen. */

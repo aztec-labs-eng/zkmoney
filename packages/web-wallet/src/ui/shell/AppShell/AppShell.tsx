@@ -52,7 +52,8 @@ import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { useNotificationsPanelOpen } from "../NotificationsPanel/NotificationsPanel"
 import { NotificationsBell } from "../NotificationsBell/NotificationsBell"
 import { useStore } from "@obsidion/front-core/react"
-import { useOpenDeposit } from "../../registration/useOpenDeposit"
+import { asksAddMoney, useCloseAddMoney, useOpenDeposit } from "../../registration/useOpenDeposit"
+import { AddMoneyOver } from "../../deposit/DepositRoute/DepositRoute"
 import { useDemoMode } from "../../../dev/demoFlag"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { useReceivedRequestCount } from "../../requests/receivedRequestCount"
@@ -76,6 +77,9 @@ import { useDomEffect, useDomLayoutEffect } from "../../parts/useDomEffect"
 import { activePath } from "./activePath"
 import { NoticeSlot } from "./noticeSlot"
 import { HeaderSlot } from "./headerSlot"
+import { useWrapped } from "../../wrapped/useWrapped"
+import { WrappedPill } from "../../wrapped/WrappedPill/WrappedPill"
+import { WrappedPlayer } from "../../wrapped/WrappedPlayer/WrappedPlayer"
 
 /**
  * Root frame: dark canvas at full viewport width. Layout comes from the nested layouts below.
@@ -127,14 +131,14 @@ export function ShellRoot({ children }: { children: ReactNode }) {
 type NavItem = { label: string; icon: IconName; path: string }
 
 const NAV = {
-  portfolio: { label: copy.nav.portfolio, icon: "home-3-line", path: PORTFOLIO_PATH },
+  portfolio: { label: copy.nav.portfolio, icon: "house", path: PORTFOLIO_PATH },
   wallet: { label: copy.nav.wallet, icon: "wallet", path: WALLET_PATH },
-  payments: { label: copy.nav.payments, icon: "plus", path: PAYMENTS_PATH },
-  requests: { label: copy.nav.requests, icon: "arrow-up-down-line", path: REQUESTS_PATH },
-  savings: { label: copy.nav.savings, icon: "line-chart-line", path: SAVINGS_PATH },
-  invest: { label: copy.nav.invest, icon: "coins-line", path: INVEST_PATH },
-  activity: { label: copy.nav.activity, icon: "history-line", path: ACTIVITY_PATH },
-  contacts: { label: copy.nav.contacts, icon: "contacts-book-line", path: CONTACTS_PATH },
+  payments: { label: copy.nav.payments, icon: "receipt", path: PAYMENTS_PATH },
+  requests: { label: copy.nav.requests, icon: "arrows-down-up", path: REQUESTS_PATH },
+  savings: { label: copy.nav.savings, icon: "coins", path: SAVINGS_PATH },
+  invest: { label: copy.nav.invest, icon: "chart-line-up", path: INVEST_PATH },
+  activity: { label: copy.nav.activity, icon: "clock-counter-clockwise", path: ACTIVITY_PATH },
+  contacts: { label: copy.nav.contacts, icon: "address-book", path: CONTACTS_PATH },
   settings: { label: copy.nav.settings, icon: "settings", path: "/settings" },
 } satisfies Record<string, NavItem>
 /** Phone tab bar (Figma 3263:2289). The Payments page itself is in the desktop side nav only. */
@@ -189,6 +193,7 @@ export function SidebarLayout({
   const tagPending = useTagPresentationPending(session)
   const awaitingActivation = useRegistrationDepositOwed(session)
   const openDeposit = useOpenDeposit()
+  const closeAddMoney = useCloseAddMoney()
   const guard = useScreenFlow(
     {
       state: useActionState(session, session.page.demo.active()),
@@ -221,6 +226,17 @@ export function SidebarLayout({
     phone && unlocked && mobilePageHeaderPaths.some((path) => matchPath(path, location.pathname))
   const setNoticeSlot = useContext(NoticeSlot)
   const noticeHost = <div ref={setNoticeSlot} className={styles.noticeHost} />
+  const wrapped = useWrapped(unlocked && active === PORTFOLIO_PATH)
+  const wrappedPill = wrapped.shown && (
+    <WrappedPill
+      campaign={wrapped.campaign}
+      phone={phone}
+      shimmer={wrapped.shimmer}
+      onShimmered={wrapped.shimmered}
+      onWatch={wrapped.watch}
+      onDismiss={wrapped.dismiss}
+    />
+  )
   const [headerEnd, setHeaderEnd] = useState<HTMLElement | null>(null)
   const [headerLead, setHeaderLead] = useState<HTMLElement | null>(null)
   const headerSlot = useMemo(() => ({ lead: headerLead, end: headerEnd }), [headerLead, headerEnd])
@@ -415,7 +431,7 @@ export function SidebarLayout({
       }
       footer={
         <SideNavFooterCard
-          icon="hearts-fill"
+          icon="heart-fill"
           label={copy.nav.feedback}
           onClick={() => setFeedbackOpen(true)}
         />
@@ -430,15 +446,12 @@ export function SidebarLayout({
         onSelect={() => go(NAV.wallet.path)}
         toggleLabel={copy.nav.walletToggle}
       >
-        {navItem({ ...NAV.payments, icon: "exchange-funds-line" }, { sub: true })}
-        {navItem(
-          { ...NAV.requests, icon: "arrow-up-down-fill" },
-          {
-            sub: true,
-            count: requestCount,
-            countLabel: fmt(copy.nav.requestsCount, { count: requestCount }),
-          },
-        )}
+        {navItem(NAV.payments, { sub: true })}
+        {navItem(NAV.requests, {
+          sub: true,
+          count: requestCount,
+          countLabel: fmt(copy.nav.requestsCount, { count: requestCount }),
+        })}
       </SideNavExpandable>
       {navItem(NAV.savings)}
       {navItem(NAV.invest, investIsOpen ? undefined : { comingSoon: copy.nav.comingSoon })}
@@ -453,7 +466,7 @@ export function SidebarLayout({
     (phone ? (
       <TopNavIconButton
         variant="brand"
-        icon="user-line"
+        icon="user"
         ariaLabel={fmt(copy.settingsButton, { identity: identityLabel })}
         onClick={() => go(NAV.settings.path)}
       />
@@ -482,7 +495,7 @@ export function SidebarLayout({
   const receiveButton = !unpicked && (
     <TopNavIconButton
       variant="outline"
-      icon="qr-code-line"
+      icon="qr-code"
       ariaLabel={copy.receiveCode}
       onClick={() => receive()}
     />
@@ -527,7 +540,11 @@ export function SidebarLayout({
                       </div>
                     </div>
                   ) : (
-                    <TopBar banner={noticeHost}>
+                    <TopBar
+                      leading={wrappedPill || undefined}
+                      leadingGrows
+                      banner={wrappedPill ? undefined : noticeHost}
+                    >
                       {unlocked && <NotificationsBell />}
                       {receiveButton}
                       {account}
@@ -535,14 +552,19 @@ export function SidebarLayout({
                     </TopBar>
                   )}
                   {phone && noticeHost}
+                  {phone && wrappedPill}
                 </div>
               )}
-              {pageHeader && noticeHost}
+              {pageHeader && <div className={styles.pageNotice}>{noticeHost}</div>}
               <Outlet />
             </div>
           </main>
           {tabBar}
           {unlocked && <AnalyticsConsentPrompt />}
+          {unlocked && asksAddMoney(location.state) && <AddMoneyOver onClose={closeAddMoney} />}
+          {wrapped.watching && (
+            <WrappedPlayer campaign={wrapped.campaign} onClose={wrapped.close} />
+          )}
           {logoutPrompt && (
             <LogoutPrompt kind={logoutPrompt} onClose={() => setLogoutPrompt(null)} />
           )}

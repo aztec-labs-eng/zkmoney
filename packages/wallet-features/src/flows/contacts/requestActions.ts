@@ -44,13 +44,14 @@ export async function declineRequestById(session: RequestSession, id: string): P
     session.page.platform.telemetry.event("request_declined", {
       source: "contact",
       amount_bucket: row ? requestAmountBucket(BigInt(row.amountAtomic), row.tokenDecimals) : "any",
+      ...(row?.splitShare && { split: true }),
     })
   }
   return declined
 }
 
 export async function cancelRequestById(session: RequestSession, id: string): Promise<boolean> {
-  const { applied } = await session.requests.cancel(id)
+  const { applied } = await session.requests.cancel(id, session.page.now())
   return applied
 }
 

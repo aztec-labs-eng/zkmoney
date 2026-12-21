@@ -9,7 +9,6 @@ import {
   IconCircle,
   PrimaryGradientButton,
   StepButton,
-  avatarColors,
 } from "@obsidion/web-ds"
 import { WalletError } from "@obsidion/core/errors"
 import type { SplitPayer } from "@obsidion/front-core"
@@ -35,7 +34,7 @@ import {
 } from "@obsidion/wallet-features/flows/splits/splitForm"
 import { createSplit } from "@obsidion/wallet-features/flows/splits/splits"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
-import { taggedPayerName } from "@obsidion/wallet-features/splits/splitPayer"
+import { isSavedPayerTag, taggedPayerName } from "@obsidion/wallet-features/splits/splitPayer"
 import copy from "@obsidion/wallet-features/splits/SplitFormScreen/SplitFormScreen.copy"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { useContactDirectory } from "../../../session/contacts"
@@ -85,6 +84,7 @@ export function SplitFormScreen() {
               : tokenDecimals(session, signal),
           registered: async (tag) => (await verifyTag(session.page, tag)) !== null,
           from,
+          telemetry: session.page.platform.telemetry,
         },
         latest,
       ),
@@ -163,7 +163,11 @@ export function SplitFormScreen() {
       : { title: copy.openPlace, line: copy.openPlaceNote }
 
   const avatar = (title: string, tag?: string) => (
-    <GradientInitialAvatar name={title} colors={tag ? avatarColors(tag) : undefined} size={32} />
+    <GradientInitialAvatar
+      name={title}
+      tone={tag && isSavedPayerTag(tag, contacts) ? "friend" : "other"}
+      size={32}
+    />
   )
 
   const payeeRow = (leading: ReactNode, title: ReactNode, line: string, trailing?: ReactNode) => (
@@ -194,6 +198,20 @@ export function SplitFormScreen() {
       />
     </span>
   )
+
+  // The last empty amount offers what is left of the bill.
+  const fillHint = (field: number | "mine") =>
+    s.custom &&
+    view.fill === field &&
+    view.left !== undefined && (
+      <span className={styles.fill}>
+        <ChipButton
+          label={fmt(copy.fillIn, { amount: usd(view.left) })}
+          tone="accent"
+          onClick={() => flow.fill(field)}
+        />
+      </span>
+    )
 
   const person = (i: number) => {
     const { payer, amount } = s.places[i]!
@@ -231,15 +249,7 @@ export function SplitFormScreen() {
             )}
           </>,
         )}
-        {s.custom && view.fill === i && view.left !== undefined && (
-          <span className={styles.fill}>
-            <ChipButton
-              label={fmt(copy.fillIn, { amount: usd(view.left) })}
-              tone="accent"
-              onClick={() => flow.fill(i)}
-            />
-          </span>
-        )}
+        {fillHint(i)}
       </div>
     )
   }
@@ -365,37 +375,43 @@ export function SplitFormScreen() {
           </button>
         </div>
         <div className={`ww-contacts__group ${styles.payees}`}>
-          {payeeRow(
-            avatar(s.myName || ownTag || copy.you, ownTag),
-            <PayeeName
-              value={s.myName}
-              placeholder={copy.you}
-              label={copy.yourName}
-              own
-              onCommit={flow.setMyName}
-            />,
-            copy.yourShare,
-            <>
-              {amountField(s.mine, copy.yourShare, flow.setMine)}
-              <span className={styles.clearSpace} />
-            </>,
-          )}
+          <div className={styles.person}>
+            {payeeRow(
+              avatar(s.myName || ownTag || copy.you, ownTag),
+              <PayeeName
+                value={s.myName}
+                placeholder={copy.you}
+                label={copy.yourName}
+                own
+                onCommit={flow.setMyName}
+              />,
+              copy.yourShare,
+              <>
+                {amountField(s.mine, copy.yourShare, flow.setMine)}
+                <span className={styles.clearSpace} />
+              </>,
+            )}
+            {fillHint("mine")}
+          </div>
           {s.places.map((_, i) => person(i))}
           {addRow}
         </div>
+        {view.total !== undefined && view.left !== undefined && (
+          <span className={`${styles.note} ${styles.under}`}>
+            {view.left > 0n
+              ? fmtNodes(copy.leftToAssign, {
+                  left: <b>{usd(view.left)}</b>,
+                  total: usd(view.total),
+                })
+              : view.left < 0n
+              ? fmt(copy.overAssigned, { over: usd(-view.left) })
+              : fmtNodes(copy.addsUp, {
+                  total: <b>{usd(view.total)}</b>,
+                  back: <b className={styles.back}>{usd(view.back ?? 0n)}</b>,
+                })}
+          </span>
+        )}
       </div>
-      {view.total !== undefined && view.left !== undefined && (
-        <span className={styles.note}>
-          {view.left > 0n
-            ? fmtNodes(copy.leftToAssign, { left: <b>{usd(view.left)}</b>, total: usd(view.total) })
-            : view.left < 0n
-            ? fmt(copy.overAssigned, { over: usd(-view.left) })
-            : fmtNodes(copy.addsUp, {
-                total: <b>{usd(view.total)}</b>,
-                back: <b className={styles.back}>{usd(view.back ?? 0n)}</b>,
-              })}
-        </span>
-      )}
     </>
   ) : (
     <>

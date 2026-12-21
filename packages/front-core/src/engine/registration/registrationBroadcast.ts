@@ -119,12 +119,13 @@ export async function registeredBroadcaster(
 /**
  * The calls that publish a registration SIPA: the `SIPA` event to the account, the sweeps the
  * relayer runs, and the recovery entries. Its own broadcast sends them, and so does a ticket claim
- * batch that carries them. Refuses an address the subsidy would not sweep.
+ * batch that carries them. Refuses an address the subsidy would not sweep. `tokens` are the ones
+ * the sweeps route.
  */
 export async function registrationBroadcastCalls(
   deps: Omit<RegistrationBroadcasterDeps, "account" | "handle">,
   payload: RegistrationBroadcastPayload,
-): Promise<ContractFunctionInteraction[]> {
+): Promise<{ calls: ContractFunctionInteraction[]; tokens: Address[] }> {
   const { wallet, contractService } = deps
   const { config, chain } = deps.session.page
   // A registration settles on the fee token's row, so it sweeps through that bridge.
@@ -179,7 +180,7 @@ export async function registrationBroadcastCalls(
     chainId: BigInt(config.l1ChainId),
     routes: sweepRoutes,
   })
-  return [...sweeps, ...recovery]
+  return { calls: [...sweeps, ...recovery], tokens: sweepRoutes.map((r) => r.token) }
 }
 
 /**
@@ -193,16 +194,17 @@ export function createRegistrationBroadcaster(
   return async (payload: RegistrationBroadcastPayload, attempt = {}) => {
     const address = account.getAddress()
     await cacheFreshClaim(deps, payload)
-    const [sponsor, broadcastCalls] = await Promise.all([
+    const [sponsor, { broadcastCalls, tokens }] = await Promise.all([
       session.page.sponsors.context(
         { session, wallet, account, contractService },
         RAIL_REGISTRATION_BROADCAST,
       ),
-      registrationBroadcastCalls(deps, payload).then(async (interactions) =>
-        (
-          await Promise.all(interactions.map((call) => call.request()))
+      registrationBroadcastCalls(deps, payload).then(async ({ calls, tokens }) => ({
+        broadcastCalls: (
+          await Promise.all(calls.map((call) => call.request()))
         ).flatMap((request) => request.calls),
-      ),
+        tokens,
+      })),
     ])
     const { fpcAddress, fpcArtifact, railId, policy, subscribe } = sponsor
 
@@ -225,7 +227,7 @@ export function createRegistrationBroadcaster(
     // Resolves once mined, so the next scheduler step finds it included.
     const { receipt } = await wallet.sendTx(txPayload, {
       ...(operationId ? { operationId } : {}),
-      ...(onTxHash ? { onTxHash } : {}),
+      ...(onTxHash ? { onTxHash: (txHash: string) => onTxHash(txHash, tokens) } : {}),
       from: NO_FROM,
       sendMessagesAs: address,
       additionalScopes: [address],

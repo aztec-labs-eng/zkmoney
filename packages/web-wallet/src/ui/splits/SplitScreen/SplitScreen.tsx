@@ -6,10 +6,11 @@ import {
   SecondaryPage,
   Icon,
   IconCircle,
+  InfoBox,
   PrimaryGradientButton,
+  QrShareCard,
   SettingsRow,
   TopNavIconButton,
-  avatarColors,
 } from "@obsidion/web-ds"
 import { WalletError } from "@obsidion/core/errors"
 import { useStore } from "@obsidion/front-core/react"
@@ -24,7 +25,7 @@ import {
 } from "@obsidion/wallet-features/flows/splits/splitPageFlow"
 import { useSplitPage } from "@obsidion/wallet-features/flows/splits/useSplitPage"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
-import { taggedPayerName } from "@obsidion/wallet-features/splits/splitPayer"
+import { isSavedPayerTag, taggedPayerName } from "@obsidion/wallet-features/splits/splitPayer"
 import copy from "@obsidion/wallet-features/splits/SplitScreen/SplitScreen.copy"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { useContactDirectory } from "../../../session/contacts"
@@ -34,9 +35,10 @@ import { BrandLockup } from "../../parts/BrandLockup"
 import { rowTimestamp, shortL1Addr } from "../../parts/format"
 import { useBack, useLinkSharing } from "../../parts/hooks"
 import { StyledQr } from "../../parts/StyledQr"
+import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { CODE_LOGO } from "../../receive/ReceiveCodeFace"
-import { CancelSplitModal } from "../CancelSplitModal/CancelSplitModal"
+import { CancelRequestSheet } from "../../parts/CancelRequestSheet/CancelRequestSheet"
 import { ConfirmShareModal } from "../ConfirmShareModal/ConfirmShareModal"
 import styles from "./SplitScreen.module.css"
 
@@ -68,6 +70,7 @@ export function SplitScreen() {
       : undefined
   const resendFailed = failedLine("resend", copy.notSent)
   const { copied, copy: copyLink, share } = useLinkSharing(session.page, s.url, copy.shareTitle)
+  const phone = usePhoneLayout()
   const [full, setFull] = useState(false)
 
   const panel = (title: string, body: ReactNode) => (
@@ -102,7 +105,7 @@ export function SplitScreen() {
     ) : (
       <GradientInitialAvatar
         name={named(who)}
-        colors={"tag" in who ? avatarColors(who.tag) : undefined}
+        tone={"tag" in who && isSavedPayerTag(who.tag, contacts) ? "friend" : "other"}
         size={32}
       />
     )
@@ -240,8 +243,8 @@ export function SplitScreen() {
             </div>
           </section>
           {resendFailed && <span className="ww-receive__error">{resendFailed}</span>}
-          {record.cancelled ? (
-            <span className="ww-receive__hint">{copy.cancelled}</span>
+          {view.cancelled ? (
+            <InfoBox>{copy.cancelled}</InfoBox>
           ) : view.everyonePaid ? (
             <>
               <span className={`ww-receive__hint ${styles.fullyPaid}`}>
@@ -252,55 +255,40 @@ export function SplitScreen() {
             </>
           ) : (
             <>
-              <div className="ww-request-anyone__code">
-                <button
-                  type="button"
-                  className={`zkm-btn-reset ww-request-anyone__qr${
-                    s.url ? "" : " ww-deposit-sheet__qr--pulse"
-                  }`}
-                  aria-label={copy.fullScreen}
-                  disabled={!s.url}
-                  onClick={() => setFull(true)}
-                >
-                  {s.url && <StyledQr value={s.url} icon={CODE_LOGO} label={eyebrow} size={128} />}
-                </button>
-                <span className="ww-request-anyone__text">
-                  <b>{eyebrow}</b>
-                  <span>{howToPay}</span>
-                  <span className={styles.links}>
-                    <button
-                      type="button"
-                      className="zkm-btn-reset zkm-gradient-link ww-receive__full"
-                      disabled={!s.url}
-                      onClick={() => setFull(true)}
-                    >
-                      <Icon name="qr-code" size={14} />
-                      {copy.fullScreen}
-                    </button>
-                    <button
-                      type="button"
-                      className="zkm-btn-reset zkm-gradient-link ww-receive__full"
-                      disabled={!s.url}
-                      onClick={() => void share()}
-                    >
-                      <Icon name="share" size={14} />
-                      {copy.share}
-                    </button>
-                  </span>
-                </span>
-              </div>
+              <QrShareCard
+                code={
+                  s.url && <StyledQr value={s.url} icon={CODE_LOGO} label={eyebrow} size={144} />
+                }
+                title={eyebrow}
+                body={howToPay}
+                expandLabel={copy.fullScreen}
+                codeLabel={copy.fullScreen}
+                onExpand={() => setFull(true)}
+                shareLabel={phone ? undefined : copy.share}
+                onShare={phone ? undefined : () => void share()}
+                pending={!s.url}
+              />
               <div className={styles.actions}>
                 <PrimaryGradientButton
                   title={copy.cancel}
-                  buttonStyle="danger"
+                  buttonStyle="secondary"
                   onClick={flow.openCancel}
                 />
-                <PrimaryGradientButton
-                  title={copied ? copy.copied : copy.copyLink}
-                  leadingIcon={copied ? "check" : "copy"}
-                  isDisabled={!s.url}
-                  onClick={() => void copyLink()}
-                />
+                {phone ? (
+                  <PrimaryGradientButton
+                    title={copy.share}
+                    leadingIcon="arrow-square-out"
+                    isDisabled={!s.url}
+                    onClick={() => void share()}
+                  />
+                ) : (
+                  <PrimaryGradientButton
+                    title={copied ? copy.copied : copy.copyLink}
+                    leadingIcon={copied ? "check" : "copy"}
+                    isDisabled={!s.url}
+                    onClick={() => void copyLink()}
+                  />
+                )}
               </div>
             </>
           )}
@@ -318,7 +306,7 @@ export function SplitScreen() {
         />
       )}
       {s.sheet?.kind === "cancel" && (
-        <CancelSplitModal
+        <CancelRequestSheet
           busy={s.busy}
           failure={failedLine("cancel", copy.cancelFailed)}
           onCancel={() => void flow.cancel()}
