@@ -65,6 +65,7 @@ import {
   slotGrids,
 } from "@obsidion/wallet-features/flows/pageChain"
 import { phoneReach, userAgentClaims } from "../../src/platform/userAgent"
+import { wrappedVideos } from "../../src/platform/wrappedVideo"
 import { pageTheme } from "../../src/platform/storage/theme"
 import {
   browserSourceChainOpener,
@@ -405,6 +406,7 @@ export function testPage(
     depositTokens: depositTokenReads(query, { config, chain }),
     userAgent: userAgentClaims(query),
     phoneReach: phoneReach(query, pageAuth),
+    wrappedVideo: wrappedVideos(query),
     networkReady: networkReadiness(query, wallet.wallet),
     highFees: highFees(
       query,

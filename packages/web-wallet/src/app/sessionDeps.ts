@@ -22,6 +22,7 @@ import {
   type Page as EnginePage,
   type PortalCapacityRegistry,
   type PrimedReads,
+  type Query,
   type QueryEntry,
   type Screenings,
   type Service,
@@ -151,6 +152,7 @@ import {
 } from "@obsidion/wallet-features/flows/payDetails/payDetails"
 import type { FoundPayDetails, FoundSplit } from "@obsidion/front-core"
 import { phoneReach, userAgentClaims } from "../platform/userAgent"
+import { wrappedVideos } from "../platform/wrappedVideo"
 import { pageNoirWasm, type NoirWasm } from "@obsidion/front-core/noir"
 import type { DepositStart } from "@obsidion/wallet-features/deposit/depositStart"
 import type { WithdrawStart } from "@obsidion/wallet-features/flows/withdraw/withdrawStart"
@@ -228,6 +230,8 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   userAgent: ReadonlyStore<UserAgentInfo | undefined>
   /** Whether this laptop can reach a phone for a passkey. */
   phoneReach: QueryEntry<PhoneReach>
+  /** The Wrapped video as a file, by its URL, for the share sheet. */
+  wrappedVideo: Query<[url: string], File>
   /** Whether a node's network has proven a checkpoint. */
   networkReady: NetworkReady
   /** The fee reads Home warns on. */
@@ -485,6 +489,7 @@ export function openPage(
     depositTokens: depositTokenReads(query, { config, chain }),
     userAgent: userAgentClaims(query),
     phoneReach: phoneReach(query, auth),
+    wrappedVideo: wrappedVideos(query),
     networkReady: networkReadiness(query, wallet),
     highFees: highFees(
       query,

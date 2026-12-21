@@ -733,6 +733,8 @@ export type ErrorCode =
   | "node.unreachable"
   /** The published list of fixed bug reports could not be read, or did not parse. */
   | "bugReport.fixesUnread"
+  /** The Wrapped video could not be downloaded for the share sheet. */
+  | "wrapped.videoUnread"
   /** Device storage (tab stash, `localStorage`, the wallet's key-value store) refused a read, write or close. */
   | "storage.unavailable"
   /** The browser refused the memory the page asked for. */

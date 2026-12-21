@@ -25,6 +25,10 @@ export const selectWrappedShown = (
 export const wrappedPostUrl = (campaign: WrappedCampaign, text: string): string =>
   `https://x.com/intent/post?${new URLSearchParams({ text, url: campaign.shareUrl })}`
 
+/** The share sheet's post: `text`, then the campaign's page. */
+export const wrappedPostText = (campaign: WrappedCampaign, text: string): string =>
+  `${text} ${campaign.shareUrl}`
+
 /** The points in the video `wrapped_watched` reports, in percent of its length. */
 export const WATCHED_DEPTHS = ["25", "50", "75", "100"] as const
 export type WatchedDepth = (typeof WATCHED_DEPTHS)[number]

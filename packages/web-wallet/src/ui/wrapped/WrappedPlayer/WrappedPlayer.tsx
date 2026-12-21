@@ -1,15 +1,19 @@
 import { bestEffort } from "@obsidion/core/errors"
+import { UNREAD } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { Icon, PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
 import { useRef, useState } from "react"
 import {
   depthsReached,
   playTime,
+  wrappedPostText,
   wrappedPostUrl,
   type WatchedDepth,
   type WrappedCampaign,
 } from "@obsidion/wallet-features/wrapped/wrapped"
 import copy from "@obsidion/wallet-features/wrapped/wrapped.copy"
 import { useAnalytics } from "../../../lib/analytics"
+import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import { Modal } from "../../parts/Modal"
 import { SheetHeader } from "../../parts/SheetHeader/SheetHeader"
@@ -19,10 +23,23 @@ import styles from "./WrappedPlayer.module.css"
 const reducedMotion = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
 
 /**
+ * Whether Share hands the video to the share sheet, so X attaches it. A desktop's share menu rarely
+ * offers X, so a desktop keeps X's post composer, which takes text and a link only.
+ */
+const sharesVideo = () =>
+  // ponytail: a coarse pointer stands in for a phone or tablet.
+  !!window.matchMedia?.("(pointer: coarse)").matches &&
+  !!navigator.canShare?.({ files: [new File([], "wrapped.mp4", { type: "video/mp4" })] })
+
+const cancelled = (e: unknown) => e instanceof DOMException && e.name === "AbortError"
+
+/**
  * The 2026 Wrapped video (Paper Pi5: iJMV and iJVY on a desktop, iK7V and iK8H on a phone), in a
  * dialog over Accounts on a desktop and on the whole screen of a phone. The press that opened it
  * lets it start with sound. With reduced motion it opens paused on the video's 2026 frame, and Play
  * starts it from the beginning. Share on X and Close sit under it, and closing keeps the pill.
+ * On a phone, Share opens the share sheet with the video and the post, once the video has
+ * downloaded, and X's post composer until then.
  */
 export function WrappedPlayer({
   campaign,
@@ -32,6 +49,11 @@ export function WrappedPlayer({
   onClose: () => void
 }) {
   const analytics = useAnalytics()
+  const { page } = useSession()
+  const [shareSheet] = useState(sharesVideo)
+  const file = useStore(shareSheet ? page.wrappedVideo(campaign.videoUrl) : UNREAD, (s) =>
+    s.status === "ready" ? s.value : undefined,
+  )
   const video = useRef<HTMLVideoElement>(null)
   /** The depths this opening has reported. */
   const watched = useRef(new Set<WatchedDepth>())
@@ -71,8 +93,18 @@ export function WrappedPlayer({
       analytics.fireEvent("wrapped_watched", { depth })
     }
   }
-  const share = () => {
+  const share = async () => {
     analytics.fireEvent("wrapped_shared")
+    if (file) {
+      const text = wrappedPostText(campaign, copy.post)
+      // Ready to paste if X attaches the video but drops the text.
+      if (navigator.clipboard) void bestEffort("unknown", navigator.clipboard.writeText(text))
+      const sheet = navigator.share({ files: [file], text }).then(
+        () => true,
+        (e: unknown) => (cancelled(e) ? true : Promise.reject(e)),
+      )
+      if (await bestEffort("unknown", sheet)) return
+    }
     window.open(wrappedPostUrl(campaign, copy.post), "_blank", "noopener")
   }
 
@@ -194,7 +226,7 @@ export function WrappedPlayer({
             title={copy.shareShown}
             trailingIcon="x-logo"
             ariaLabel={copy.share}
-            onClick={share}
+            onClick={() => void share()}
             testId="wrapped-share"
           />
           <TextLink className={styles.closeLink} onClick={onClose}>
