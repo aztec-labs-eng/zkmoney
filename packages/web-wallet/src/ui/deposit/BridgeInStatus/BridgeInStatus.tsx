@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { formatUnits } from "viem"
 import {
   selectSipaDeposit,
@@ -7,7 +8,7 @@ import {
   type DepositTokenOption,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { useAssetUnits } from "@obsidion/wallet-features/flows/token/useAssetUnits"
+import { useDeploymentInvestTokens } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { tokenFigure } from "../../parts/format"
 import { coinFigure } from "@obsidion/wallet-features/format"
 import { Link } from "react-router-dom"
@@ -73,13 +74,13 @@ export function BridgeInStatus({
   const payeeShown = usePayeeName(payee)
   const session = useSession()
   const { sipaDeposits, page } = session
-  // The investing assets' tokens, for a record rebuilt from its fill; none for a visitor.
-  const units = useAssetUnits(session)
+  // Every investing asset's L1 token, off the deployment the page booted with.
+  const investTokens = useDeploymentInvestTokens(session)
   const landed = useStore(sipaDeposits.view, (set) =>
     sipaSweepsReceived(selectSipaDeposit(set, record.recipient)),
   )
   const phase = bridgeInPhase(record, landed)
-  const invested = bridgeInInvested(record, units?.keys())
+  const invested = bridgeInInvested(record, investTokens)
   const label = (symbol: string) =>
     bridgeTokenLabel(page.config, "in", record.originChainId, symbol)
   const amount = coinFigure(
@@ -101,6 +102,18 @@ export function BridgeInStatus({
     )
   const landing =
     arriving ?? (credit?.approx ? fmt(sendCopy.arrived.approx, { amount: figure }) : figure)
+  // Where it lands waits on the deployment's investing tokens, which the page boots with; once
+  // their read fails, no place is named.
+  const where = (investments: string, wallet: string, unplaced: string): ReactNode =>
+    invested === undefined ? (
+      <span className="ww-words-wait" aria-busy="true" />
+    ) : invested === null ? (
+      unplaced
+    ) : invested ? (
+      investments
+    ) : (
+      wallet
+    )
 
   // A refund of another token than the one sent names both.
   const returned = bridgeInReturned(record)
@@ -133,7 +146,11 @@ export function BridgeInStatus({
         : fmt(copy.bridging.title, { coin: label(record.symbol) }),
       line: payeeShown
         ? fmt(copy.paying.line, { amount, chain: chainName, payee: payeeShown })
-        : fmt(invested ? copy.investments.line : copy.bridging.line, { amount, chain: chainName }),
+        : where(
+            fmt(copy.investments.line, { amount, chain: chainName }),
+            fmt(copy.bridging.line, { amount, chain: chainName }),
+            fmt(copy.unplaced.line, { amount, chain: chainName }),
+          ),
       noteLines: [
         fillMinutes === undefined
           ? fmt(copy.bridging.confirming, { chain: chainName })
@@ -153,18 +170,19 @@ export function BridgeInStatus({
       },
       title: payeeShown
         ? fmt(sendCopy.paying.status, { payee: payeeShown })
-        : invested
-        ? copy.investments.arriving
-        : sendCopy.arriving.title,
+        : where(copy.investments.arriving, sendCopy.arriving.title, copy.unplaced.arriving),
       line: fmt(copy.arriving.line, { amount, landing }),
       note: payeeShown ? fmt(sendCopy.paying.note, { payee: payeeShown }) : sendCopy.arriving.note,
       button: { label: sendCopy.arrived.close, onClick: onClose },
     },
     {
       key: "arrived",
-      chip: { text: invested ? copy.investments.chip : sendCopy.arrived.chip, tone: "done" },
+      chip: {
+        text: where(copy.investments.chip, sendCopy.arrived.chip, copy.unplaced.chip),
+        tone: "done",
+      },
       title: fmt(sendCopy.arrived.landedLine, { amount: landing }),
-      line: invested ? copy.investments.arrived : sendCopy.arrived.line,
+      line: where(copy.investments.arrived, sendCopy.arrived.line, copy.unplaced.arrived),
       // Linked only while shown; a hidden block only reserves space.
       note: fmtNodes(sendCopy.arrived.note, {
         activity:
@@ -197,7 +215,7 @@ export function BridgeInStatus({
           src={
             credit
               ? depositTokenIcon(credit.coin.symbol)
-              : invested
+              : invested !== false
               ? depositTokenIcon(bridgeInLandingSymbol(record))
               : daiIcon
           }

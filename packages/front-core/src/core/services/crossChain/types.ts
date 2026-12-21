@@ -170,8 +170,6 @@ export interface BridgeInRecord {
   replayed?: true
   /** Set when the bridge pays someone else's deposit address. */
   pays?: BridgeInPays
-  /** Lands in Investments, as the sheet that sent it quoted; unset on a rebuilt record. */
-  invested?: true
 }
 
 export const BRIDGE_IN_TERMINAL: readonly BridgeInRecord["status"][] = [

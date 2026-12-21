@@ -48,8 +48,6 @@ export interface BridgeInStart {
   nonceHint: number
   startTime: number
   pays?: BridgeInPays
-  /** Lands in Investments, as the sheet that sent it quoted. */
-  invested?: true
 }
 
 export type BridgeInEvent =
@@ -98,7 +96,6 @@ export function bridgeInTransition(
         nonceHint: event.start.nonceHint,
         ...(quote.expiresAt !== undefined && { quoteExpiresAt: quote.expiresAt }),
         ...(pays && { pays }),
-        ...(event.start.invested && { invested: true }),
       }
     }
     case "sent": {

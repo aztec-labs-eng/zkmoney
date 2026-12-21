@@ -69,6 +69,18 @@ export function useInvestTokens({
 }
 
 /**
+ * The L1 token of each investing asset, in lowercase, off the deployment the page boots with, for
+ * a visitor too; undefined until read, null once its read failed and no new one is out.
+ */
+export function useDeploymentInvestTokens({
+  page,
+}: Pick<Session, "page">): ReadonlySet<string> | null | undefined {
+  return useStore(page.chain.spotHoldings, (s) =>
+    s.status === "failed" && !s.refreshing ? null : selectInvestTokens(s),
+  )
+}
+
+/**
  * Every investing asset the deployment reads, listed on Investments or not: Activity's asset
  * filter names its rows by it, and `useLandingAssets` finds where a deposit landed. Undefined for a
  * visitor and until read.

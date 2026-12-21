@@ -107,8 +107,6 @@ export interface BridgeInSend {
   feeUsd: (quote: BridgeInQuote) => string | undefined
   /** Set when the bridge pays someone else's deposit address. */
   pays?: BridgeInPays
-  /** Lands in Investments, as the review quoted it. */
-  invested?: true
   walletName?: string
   /** The portal's answer for a quote: a refused one sends nothing. */
   admit: (quote: BridgeInQuote) => DepositAdmission
@@ -363,7 +361,6 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
             nonceHint,
             startTime: now(),
             ...(send.pays && { pays: send.pays }),
-            ...(send.invested && { invested: true }),
           })
         ).id
         const signed = walletClient.sendTransaction({

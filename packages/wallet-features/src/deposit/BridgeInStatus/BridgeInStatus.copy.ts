@@ -30,4 +30,11 @@ export default {
     chip: "In Investments",
     arrived: "It's in Investments.",
   },
+  // Proposed copy, pending review: where it lands can't be read, so no place is named.
+  unplaced: {
+    line: "{amount} from {chain}.",
+    arriving: "Arriving",
+    chip: "Arrived",
+    arrived: "It's ready to use.",
+  },
 } as const

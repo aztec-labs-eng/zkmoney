@@ -47,13 +47,18 @@ export function bridgeLandsInvested(
 }
 
 /**
- * Whether a bridge-in lands in Investments: as it was sent, else, for a record rebuilt from its
- * fill, by its token against `investTokens`.
+ * Whether a bridge-in lands in Investments: its fill's token is one of `investTokens`, every
+ * investing asset's L1 token in the deployment. A payment lands at its payee's address, and a
+ * record kept before its token was lands in Wallet. Undefined while `investTokens` is unread, and
+ * null once its read failed: nothing can say.
  */
-export const bridgeInInvested = (
-  record: Pick<BridgeInRecord, "invested" | "outputToken">,
-  investTokens: Iterable<string> | undefined,
-): boolean => !!record.invested || bridgeLandsInvested(record.outputToken, investTokens)
+export function bridgeInInvested(
+  record: Pick<BridgeInRecord, "outputToken" | "pays">,
+  investTokens: Iterable<string> | null | undefined,
+): boolean | null | undefined {
+  if (record.pays || !record.outputToken) return false
+  return investTokens && bridgeLandsInvested(record.outputToken, investTokens)
+}
 
 /**
  * What a bridge-in lands, floored in its coin's own units where it counts in them, such as ETH, as

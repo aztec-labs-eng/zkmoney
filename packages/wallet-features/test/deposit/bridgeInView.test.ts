@@ -47,14 +47,24 @@ describe("bridgeInInvested", () => {
   const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" as const
   const investTokens = new Set([WETH.toLowerCase()])
 
+  const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" as const
+
   it.each([
-    ["sent to Investments, before the investing assets are read", true, undefined, true],
-    ["sent to Investments, once they are read", true, investTokens, true],
-    ["sent to Wallet, before the investing assets are read", undefined, undefined, false],
-    ["rebuilt from a fill of an investing asset's token", undefined, investTokens, true],
-  ] as const)("names a bridge-in %s", (_, invested, tokens, expected) => {
-    const record = { outputToken: WETH, ...(invested && { invested }) }
-    expect(bridgeInInvested(record, tokens)).toBe(expected)
+    ["a fill of an investing asset's token, sent or rebuilt, as landing there", WETH, {}, true],
+    ["a fill of a Wallet coin as landing in Wallet", USDC, {}, false],
+    ["a payment as landing at its payee's address", WETH, { pays }, false],
+    ["a record kept before its token was as landing in Wallet", undefined, {}, false],
+  ] as const)("names %s", (_, outputToken, more, expected) => {
+    expect(bridgeInInvested({ outputToken, ...more }, investTokens)).toBe(expected)
+  })
+
+  it("leaves where a fill lands unknown while the investing tokens are unread", () => {
+    expect(bridgeInInvested({ outputToken: WETH }, undefined)).toBeUndefined()
+    expect(bridgeInInvested({ outputToken: USDC }, undefined)).toBeUndefined()
+  })
+
+  it("says nothing can tell where a fill lands once the investing tokens' read failed", () => {
+    expect(bridgeInInvested({ outputToken: WETH }, null)).toBeNull()
   })
 })
 

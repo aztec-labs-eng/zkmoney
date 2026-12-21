@@ -300,15 +300,15 @@ function bridgeEnded(
 
 /**
  * Which words tell a bridge-in's fill: on its way to Investments where {@link bridgeInInvested},
- * else to the private balance.
+ * else to the private balance. Undefined while the investing assets' tokens are unread.
  */
 export function bridgeInFilledWords(
-  record: Pick<BridgeInRecord, "invested" | "outputToken">,
+  record: Pick<BridgeInRecord, "outputToken" | "pays">,
   units?: AssetUnits,
-): "filledInvestmentsDescription" | "filledDescription" {
-  return bridgeInInvested(record, units?.keys())
-    ? "filledInvestmentsDescription"
-    : "filledDescription"
+): "filledInvestmentsDescription" | "filledDescription" | undefined {
+  const invested = bridgeInInvested(record, units?.keys())
+  if (invested === undefined) return undefined
+  return invested ? "filledInvestmentsDescription" : "filledDescription"
 }
 
 /**
@@ -340,7 +340,12 @@ function bridgeInEnded(
         }
       : {
           title: words.filled,
-          description: fmt(words[bridgeInFilledWords(record, units)], { amount }),
+          description: fmt(
+            words[bridgeInFilledWords(record, units) ?? "filledUnplacedDescription"],
+            {
+              amount,
+            },
+          ),
         }
   }
   // What comes back is what Across bridged, which an origin swap or wrap makes another token: the

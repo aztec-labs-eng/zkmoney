@@ -446,8 +446,8 @@ export function depositMock(
       // Ether lands in Investments, filled as WETH, which no Wallet coin offers.
       const landing = symbol === "ETH" ? ETH_LANDING : bridgeLanding(tokens.offered, { symbol })
       if (bridgeIn?.status && landing) {
-        const record = await session.bridgeIns.rebuild({
-          ...mockBridgeRecord(
+        const record = await session.bridgeIns.rebuild(
+          mockBridgeRecord(
             chainId,
             symbol,
             landing,
@@ -456,9 +456,7 @@ export function depositMock(
             symbol === "ETH" ? ETH_AMOUNTS : undefined,
             symbol === "ETH" ? ETH_BRIDGED : undefined,
           ),
-          // Sent from the sheet, which quoted it into Investments.
-          ...(symbol === "ETH" && { invested: true as const }),
-        })
+        )
         bridgeSent = record?.id
         if (bridgeIn.landed) await deposits.adopt(claimed)
         if (bridgeIn.journey && record)
