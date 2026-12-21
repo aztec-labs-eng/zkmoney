@@ -81,6 +81,26 @@ describe("createChainReads", () => {
   })
 })
 
+describe("spotHoldings", () => {
+  it("recovers from a failed manifest read once a subscribed spotAssets retries", async () => {
+    vi.useFakeTimers()
+    let manifestReads = 0
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (!url.startsWith(L1_RPC_URL) && ++manifestReads === 1) throw new TypeError("offline")
+      return revertingL1(url, init)
+    })
+    const { spotHoldings, spotAssets } = reads()
+    const failed = failures(spotHoldings)
+    const offAssets = spotAssets.subscribe(() => {})
+    await vi.waitFor(() => expect(failed.at).toHaveLength(1))
+    await vi.advanceTimersByTimeAsync(1_000)
+    await vi.waitFor(() => expect(spotHoldings.get()).toMatchObject({ status: "ready" }))
+    expect(manifestReads).toBe(2)
+    offAssets()
+    failed.off()
+  })
+})
+
 describe("l1AddressActivities", () => {
   it("reads the address again on every read", async () => {
     const client = {

@@ -20,7 +20,7 @@ import { oldVersionLeftovers } from "@obsidion/wallet-features/flows/migration/o
 import { UpgradeBanner } from "../../migration/UpgradeIntro"
 import { useUpgradeLock } from "@obsidion/wallet-features/flows/migration/useUpgradeLock"
 import { selectWalletPreview } from "@obsidion/wallet-features/flows/activity/activityView"
-import { usePagedAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
+import { useInvestingAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
 import { ActivationHome } from "../../onboarding/ActivationHome/ActivationHome"
 import { LandingNotices } from "../../onboarding/LandingNotices/LandingNotices"
 import { ClaimLinkPrompt } from "../../paylink/ClaimLinkPrompt/ClaimLinkPrompt"
@@ -74,7 +74,7 @@ function Wallet() {
   // Requests from contacts only: the count leaves out sent requests and the non-contact inbox.
   const receivedCount = selectRequests(feed).received.length
   const unclaimedLinks = feed.items.filter(isOutstandingLink).length
-  const transactions = selectWalletPreview(feed, usePagedAssets(session))
+  const transactions = selectWalletPreview(feed, useInvestingAssets(session))
   const vaultNames = useVaultFaces()
   const oldVersionLeft = oldVersionLeftovers({
     moves: feed.savings.items.map((item) => item.move),

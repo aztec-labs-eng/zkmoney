@@ -4,10 +4,12 @@ import type {
   AssetPrice,
   Feed,
   FeedItem,
-  InvestLine,
+  QueryState,
+  SpotAsset,
+  SpotPriceRead,
 } from "@obsidion/front-core/headless"
 import { assetFigure } from "../../format"
-import { arrivalAhead, depositUnits, movesAsset, rescale, selectPagedAssets } from "./investAsset"
+import { arrivalAhead, depositUnits, movesAsset, rescale } from "./investAsset"
 import { unitsUsd } from "./investView"
 
 /** The fewest and most decimals an activity amount shows. */
@@ -128,40 +130,45 @@ const runningThenNewest = (a: AssetActivityRow, b: AssetActivityRow) =>
   running(a) - running(b) || b.ts - a.ts
 
 /**
- * The Investments overview's activity rows: what moves each asset with a page, those still running
- * first, then the newest; at most `limit`. Undefined while the feed or the assets are unread. None
- * once the assets' read failed: the overview's asset list reports it.
+ * The Investments overview's activity rows: what moves each investing asset the wallet knows,
+ * those still running first, then the newest; at most `limit`. Undefined until the feed and the
+ * assets are read, so every row shows at once. None once the assets' read failed: the overview's
+ * asset list reports it. A row's dollar worth shows once the prices are read.
  */
 export function selectInvestPreview({
   feed,
-  invest,
+  assets,
+  prices,
   symbolOf,
   grid,
   now,
   limit,
 }: {
   feed: Pick<Feed, "items" | "hydrated">
-  invest: InvestLine
+  /** Every investing asset, with its decimals, read in one load. */
+  assets: QueryState<readonly SpotAsset[]>
+  prices: QueryState<readonly SpotPriceRead[]>
   /** The symbol an asset's amounts show. */
   symbolOf: (id: string) => string
   grid: ArrivalGrid | undefined
   now: number
   limit: number
 }): AssetActivityRow[] | undefined {
-  const paged = selectPagedAssets(invest)
-  if (!feed.hydrated || paged.status === "pending") return undefined
-  if (paged.status === "failed") return []
-  return invest.lines
-    .flatMap(({ asset, price }) =>
-      selectAssetActivity({
+  if (!feed.hydrated || assets.status === "pending") return undefined
+  if (assets.status === "failed") return []
+  const priced = prices.status === "ready" ? prices.value : []
+  return assets.value
+    .flatMap((asset) => {
+      const read = priced.find((p) => p.asset.id === asset.id)
+      return selectAssetActivity({
         items: feed.items.filter((item) => movesAsset(item, asset)),
         asset: { decimals: asset.decimals, symbol: symbolOf(asset.id) },
-        price,
+        price: read && !("failed" in read) ? read : undefined,
         grid,
         now,
         limit,
-      }),
-    )
+      })
+    })
     .sort(runningThenNewest)
     .slice(0, limit)
 }

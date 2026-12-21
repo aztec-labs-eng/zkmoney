@@ -19,7 +19,7 @@ export const useLandingAssets: typeof actual.useLandingAssets = (session) => {
   return investFixture() ? [INVEST_ASSET] : read
 }
 
-export const usePagedAssets: typeof actual.usePagedAssets = (session) => {
-  const read = actual.usePagedAssets(session)
+export const useInvestingAssets: typeof actual.useInvestingAssets = (session) => {
+  const read = actual.useInvestingAssets(session)
   return investFixture() ? { status: "ready", assets: [INVEST_ASSET] } : read
 }

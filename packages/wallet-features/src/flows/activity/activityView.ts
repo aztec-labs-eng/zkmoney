@@ -10,8 +10,8 @@ import { isUnsettled, isUnclaimedLink } from "../paylink/unclaimedLink"
 import {
   movesAsset,
   movesInvesting,
-  NO_PAGED_ASSETS,
-  type PagedAssets,
+  NO_INVESTING_ASSETS,
+  type InvestingAssets,
 } from "../invest/investAsset"
 
 export { isUnclaimedLink }
@@ -27,7 +27,7 @@ export type ActivityDate = { period: ActivityPeriod } | { from: CalendarDay; to:
 export interface ActivityFilters {
   /**
    * Unset lists the Wallet's feed, which carries every Savings move and investing asset's activity
-   * too. `wallet` leaves out what moves an investing asset with a page; an asset filter wins over it.
+   * too. `wallet` leaves out what moves an investing asset; an asset filter wins over it.
    */
   account?: ActivityAccount
   /** A holding id; applies under Savings only. */
@@ -156,8 +156,8 @@ export function selectActivity(
   paged: readonly FeedItem[],
   filters: ActivityFilters,
   now: number,
-  /** The investing assets with a page, which the asset and Wallet filters read. */
-  pagedAssets: PagedAssets = NO_PAGED_ASSETS,
+  /** Every investing asset the wallet knows, which the asset and Wallet filters read. */
+  investing: InvestingAssets = NO_INVESTING_ASSETS,
 ): ActivityList {
   const bounds = filters.date && dateBounds(filters.date, now)
   const keep = (item: FeedItem) => {
@@ -182,9 +182,9 @@ export function selectActivity(
   }
   const { asset: id, account } = filters
   const readsAssets = id !== undefined || account === "wallet"
-  if (readsAssets && pagedAssets.status !== "ready")
-    return { account: "main", items: [], assets: pagedAssets.status }
-  const assets = pagedAssets.status === "ready" ? pagedAssets.assets : []
+  if (readsAssets && investing.status !== "ready")
+    return { account: "main", items: [], assets: investing.status }
+  const assets = investing.status === "ready" ? investing.assets : []
   const asset = assets.find((a) => a.id === id)
   const shows = (item: FeedItem) =>
     id !== undefined
@@ -202,18 +202,18 @@ export function selectActivity(
 }
 
 /**
- * What the Wallet page previews of Main's feed: its settled items but what moves an asset with a
- * page, which that page lists. Undefined while either is unread. A failed read of the assets lists
- * everything: Wallet would rather show an investing asset's activity than none of its own.
+ * What the Wallet page previews of Main's feed: its settled items but what moves an investing
+ * asset, which Investments lists. Undefined while the feed or the assets are unread, so an investing
+ * asset's row never shows on Wallet and then leaves.
  */
 export function selectWalletPreview(
   feed: Pick<Feed, "items" | "hydrated">,
-  pagedAssets: PagedAssets,
+  investing: InvestingAssets,
 ): FeedItem[] | undefined {
-  if (!feed.hydrated || pagedAssets.status === "pending") return undefined
-  const assets = pagedAssets.status === "ready" ? pagedAssets.assets : []
+  if (!feed.hydrated || investing.status !== "ready") return undefined
   return feed.items.filter(
-    (item) => !isIncomingRequest(item) && !isUnsettled(item) && !movesInvesting(item, assets),
+    (item) =>
+      !isIncomingRequest(item) && !isUnsettled(item) && !movesInvesting(item, investing.assets),
   )
 }
 

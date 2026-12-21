@@ -5,7 +5,6 @@ import {
   isUnfundedSipaDeposit,
   type ArrivalGrid,
   type FeedItem,
-  type InvestLine,
   type InvestLineFigures,
   type QueryState,
   type SipaDeposit,
@@ -29,25 +28,26 @@ export function movesAsset(item: FeedItem, asset: AssetTokens): boolean {
 export const movesInvesting = (item: FeedItem, assets: readonly AssetTokens[]): boolean =>
   assets.some((asset) => movesAsset(item, asset))
 
-/** The investing assets that have a page, as their read stands. */
-export type PagedAssets =
+/** The investing assets the profile's `portals.invest` names, as their read stands. */
+export type InvestingAssets =
   | { status: "pending" }
   | { status: "ready"; assets: readonly Pick<SpotAsset, "id" | "held">[] }
   | { status: "failed" }
 
-/** No investing asset has a page: a Session that cannot invest, or a deployment without Investments. */
-export const NO_PAGED_ASSETS: PagedAssets = { status: "ready", assets: [] }
+/** No investing asset: a Session that cannot invest, or a deployment without Investments. */
+export const NO_INVESTING_ASSETS: InvestingAssets = { status: "ready", assets: [] }
 
 /**
- * The assets with a page, from the Invest line: the listed ones, then each delisted one the account
- * still holds. Pending until the line is read.
+ * Every investing asset the profile's `portals.invest` names with a bridge in the deployment, listed
+ * or delisted, held or not: what moves one shows under Investments, and everything else under
+ * Wallet. Neither a listing nor a balance moves a row between them.
  */
-export function selectPagedAssets({ lines, hydrated, failed }: InvestLine): PagedAssets {
-  if (failed) return { status: "failed" }
-  if (!hydrated) return { status: "pending" }
-  return lines.length
-    ? { status: "ready", assets: lines.map((line) => line.asset) }
-    : NO_PAGED_ASSETS
+export function selectInvestingAssets(
+  holdings: QueryState<readonly Pick<SpotAsset, "id" | "held">[]>,
+): InvestingAssets {
+  return holdings.status === "ready"
+    ? { status: "ready", assets: holdings.value }
+    : { status: holdings.status }
 }
 
 /**

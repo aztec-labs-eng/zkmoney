@@ -36,7 +36,7 @@ import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNot
 import { OldVersionWithdrawalsNotice } from "../OldVersionWithdrawalsNotice/OldVersionWithdrawalsNotice"
 import { getOldVersionWithdrawalStore } from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
 import { useSavingsAvailable } from "@obsidion/wallet-features/flows/savings/useSavings"
-import { usePagedAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
+import { useInvestingAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
 import {
   ActivityDetailHost,
   useActivityHost,
@@ -142,7 +142,7 @@ function Activity({ pages }: { pages: TransferPages }) {
       ? { ...NO_FILTERS, asset: params.get("asset")! }
       : NO_FILTERS,
   )
-  const assets = usePagedAssets(walletSession)
+  const assets = useInvestingAssets(walletSession)
   const [draft, setDraft] = useState<FilterDraft | null>(null)
   const panelId = useId()
   const titleId = useId()

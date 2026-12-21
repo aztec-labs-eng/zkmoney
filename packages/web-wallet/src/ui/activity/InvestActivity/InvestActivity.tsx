@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router-dom"
 import { ActivityFeedSkeleton, RowGroup, Section, SectionHeader } from "@obsidion/web-ds"
-import { UNREAD, type InvestLine } from "@obsidion/front-core"
+import { UNREAD } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { selectInvestPreview } from "@obsidion/wallet-features/flows/invest/assetActivity"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
@@ -18,15 +18,18 @@ const PREVIEW_ROWS = 3
  * View all opens Activity filtered to the asset when there is one, else all of Activity, which
  * lists every asset's. A skeleton while unread; nothing once read with no row.
  */
-export function InvestActivity({ invest }: { invest: InvestLine }) {
+export function InvestActivity() {
   const navigate = useNavigate()
   const { page } = useSession()
   const { feed } = useActivityHost()
   const now = useStore(page.wallClock)
+  const assets = useStore(page.chain.spotAssets)
+  const prices = useStore(page.spotPrices)
   const preview = (grid?: Parameters<typeof selectInvestPreview>[0]["grid"]) =>
     selectInvestPreview({
       feed,
-      invest,
+      assets,
+      prices,
       symbolOf: (id) => assetSymbol(page.config.investCopy, id),
       grid,
       now,
@@ -37,10 +40,8 @@ export function InvestActivity({ invest }: { invest: InvestLine }) {
   const grid = useStore(coming ? page.slotGrid : UNREAD)
   const rows = preview(grid.status === "ready" ? grid.value : undefined)
   if (rows?.length === 0) return null
-  const [only] = invest.lines.length === 1 ? invest.lines : []
-  const viewAll = only
-    ? `${ACTIVITY_PATH}?asset=${encodeURIComponent(only.asset.id)}`
-    : ACTIVITY_PATH
+  const [only] = assets.status === "ready" && assets.value.length === 1 ? assets.value : []
+  const viewAll = only ? `${ACTIVITY_PATH}?asset=${encodeURIComponent(only.id)}` : ACTIVITY_PATH
   return (
     <Section>
       <SectionHeader

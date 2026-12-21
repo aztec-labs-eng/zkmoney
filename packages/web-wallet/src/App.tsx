@@ -637,9 +637,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                             <ActivityDetailHost>
                                               <InvestScreen
                                                 openMigrationDialog={openMigrationDialog}
-                                                activity={(invest) => (
-                                                  <InvestActivity invest={invest} />
-                                                )}
+                                                activity={<InvestActivity />}
                                               />
                                             </ActivityDetailHost>
                                           }

@@ -1,19 +1,12 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import {
-  selectInvestLine,
-  type BalanceEntry,
-  type QueryState,
-  type RecordSet,
-  type SipaDeposit,
-  type SpotAsset,
-} from "@obsidion/front-core/headless"
+import type { QueryState, SipaDeposit, SpotAsset } from "@obsidion/front-core/headless"
 import {
   arrivalAhead,
   arrivalAt,
   selectArriving,
   selectAssetPage,
-  selectPagedAssets,
+  selectInvestingAssets,
 } from "../../../src/flows/invest/investAsset"
 
 const E18 = 10n ** 18n
@@ -144,51 +137,33 @@ describe("selectAssetPage", () => {
   })
 })
 
-const SCOPE = "sandbox:0xaccount"
-const LISTED = { id: "eth", l2Token: "0xe1", decimals: 18 } as SpotAsset
-const DELISTED = { id: "btc", l2Token: "0xb2", decimals: 8 } as SpotAsset
+const LISTED = { id: "eth", held: { underlying: "0xe1", l2Token: "0xe2" } } as SpotAsset
+const DELISTED = { id: "btc", held: { underlying: "0xb1", l2Token: "0xb2" } } as SpotAsset
 
-const readOf = <T>(value: T): QueryState<T> => ({ status: "ready", value, refreshing: false })
-const held = (...units: [token: string, atomic: bigint][]) =>
-  ({
-    records: units.map(([token, atomic]) => ({ scope: SCOPE, token, atomic })),
-    loaded: true,
-    failed: false,
-  } as RecordSet<BalanceEntry>)
-
-/** The assets with a page, for `listed` and the read `assets`, with `units` held. */
-const paged = (
-  listed: readonly string[] | undefined,
-  assets: QueryState<readonly SpotAsset[]>,
-  ...units: [token: string, atomic: bigint][]
-) => selectPagedAssets(selectInvestLine(listed, assets, readOf([]), held(...units), SCOPE))
-
-describe("selectPagedAssets", () => {
-  it("is pending until the assets and the listed ones' units are read", () => {
-    expect(paged(["eth"], { status: "pending", refreshing: true })).toEqual({ status: "pending" })
-    expect(paged(["eth"], readOf([LISTED]))).toEqual({ status: "pending" })
-  })
-
-  it("is the listed assets, then a delisted one the account still holds", () => {
-    expect(paged(["eth"], readOf([LISTED, DELISTED]), ["0xe1", 0n], ["0xb2", 1n])).toEqual({
+describe("selectInvestingAssets", () => {
+  it("is every asset the manifest names, with no balance, listing or Ethereum read", () => {
+    const holdings: QueryState<readonly SpotAsset[]> = {
       status: "ready",
-      assets: [LISTED, DELISTED],
-    })
+      value: [LISTED, DELISTED],
+      refreshing: false,
+    }
+    expect(selectInvestingAssets(holdings)).toEqual({ status: "ready", assets: [LISTED, DELISTED] })
   })
 
-  it("leaves out a delisted asset the account no longer holds: it has no page", () => {
-    expect(paged(["eth"], readOf([LISTED, DELISTED]), ["0xe1", 0n], ["0xb2", 0n])).toEqual({
+  it("keeps the last read through a failed re-read", () => {
+    const kept = {
       status: "ready",
-      assets: [LISTED],
-    })
+      value: [LISTED],
+      refreshing: false,
+      error: new Error("rpc"),
+    } as const
+    expect(selectInvestingAssets(kept)).toEqual({ status: "ready", assets: [LISTED] })
   })
 
-  it("is none while Investments is closed", () => {
-    expect(paged(undefined, readOf([DELISTED]))).toEqual({ status: "ready", assets: [] })
-  })
-
-  it("reports a failed read as failed", () => {
-    const failed = { status: "failed", error: new Error("rpc"), refreshing: false } as const
-    expect(paged(["eth"], failed)).toEqual({ status: "failed" })
+  it.each([
+    [{ status: "pending", refreshing: true }, "pending"],
+    [{ status: "failed", error: new Error("rpc"), refreshing: false }, "failed"],
+  ] as const)("reports %o as %s", (holdings, status) => {
+    expect(selectInvestingAssets(holdings)).toEqual({ status })
   })
 })

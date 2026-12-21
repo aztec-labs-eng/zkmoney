@@ -12,7 +12,7 @@ import {
   withPaylinks,
   type ActivityFilters,
 } from "../../../src/flows/activity/activityView"
-import type { PagedAssets } from "../../../src/flows/invest/investAsset"
+import { selectInvestingAssets, type InvestingAssets } from "../../../src/flows/invest/investAsset"
 
 const at = (month: number, day: number, hour = 12, minute = 0, ms = 0) =>
   new Date(2026, month - 1, day, hour, minute, 0, ms).getTime()
@@ -268,7 +268,7 @@ describe("the asset filter", () => {
   const items = [...main, wrapped, unwrapped, bought]
 
   const read = { status: "ready", assets: [eth, btc] } as const
-  const listed = (filters: Partial<ActivityFilters>, assets: PagedAssets = read) =>
+  const listed = (filters: Partial<ActivityFilters>, assets: InvestingAssets = read) =>
     selectActivity(feed, items, { ...NO_FILTERS, ...filters }, now, assets)
 
   it("lists what moves the asset, under the Wallet, with its chip", () => {
@@ -303,21 +303,28 @@ describe("the asset filter", () => {
     const home = { items, hydrated: true }
     const settled = main.filter((i) => i !== request)
 
-    it("lists Main's settled items but what moves an asset with a page", () => {
+    it("lists Main's settled items but what moves an investing asset", () => {
       expect(selectWalletPreview(home, read)).toEqual(settled)
     })
 
-    it("lists everything once the assets' read failed", () => {
-      expect(selectWalletPreview(home, { status: "failed" })).toEqual([
-        ...settled,
-        wrapped,
-        unwrapped,
-        bought,
-      ])
+    it("keeps a delisted asset's activity under Investments, held or not", () => {
+      const manifest = selectInvestingAssets({
+        status: "ready",
+        value: [eth, btc],
+        refreshing: false,
+      })
+      expect(selectWalletPreview(home, manifest)).toEqual(settled)
+      expect(listed({ asset: "btc" }, manifest).items.map((i) => i.id)).toEqual(["bought"])
     })
 
-    it("is unread while the feed or the assets are", () => {
-      expect(selectWalletPreview(home, { status: "pending" })).toBeUndefined()
+    it.each(["pending", "failed"] as const)(
+      "is unread while the assets' read is %s, so no investing row shows and then leaves",
+      (status) => {
+        expect(selectWalletPreview(home, { status })).toBeUndefined()
+      },
+    )
+
+    it("is unread while the feed is", () => {
       expect(selectWalletPreview({ ...home, hydrated: false }, read)).toBeUndefined()
     })
   })
