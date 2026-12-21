@@ -139,6 +139,7 @@ import { withdrawReports } from "@obsidion/wallet-features/flows/withdraw/withdr
 import { moveReports } from "@obsidion/wallet-features/flows/savings/moveReports"
 import { openMessaging } from "@obsidion/wallet-features/flows/contacts/inbox"
 import { createContactsByL2 } from "@obsidion/wallet-features/flows/contacts/inboxPorts"
+import { l1HistoryContacts } from "@obsidion/wallet-features/flows/contacts/l1HistoryContacts"
 import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import { broadcastGate } from "@obsidion/wallet-features/flows/broadcasts/broadcastGate"
 import type { RegistrationPayloads } from "@obsidion/wallet-features/flows/broadcasts/registrationExecutor"
@@ -872,6 +873,12 @@ const mobileFront =
       savingsValue: (token, shares) => sharesUsd(page.chain, token, shares),
     })
     stops.push(() => previousAccount.stop())
+    // The previous account's deposit addresses are read (so burns to them are skipped), or there is none.
+    const previousDeposits = memoryStore(false)
+    const savingsReplayed = derived(
+      [rebuild.rescanned, savings.replayed],
+      (rescanned, replayed) => rescanned && replayed,
+    )
     const xmtpCatchUp = createXmtpCatchUp()
     /** Whether the account's first balance is read: the client's build waits for it, as the web's does. */
     const balanceRead = memoryStore(false)
@@ -947,6 +954,18 @@ const mobileFront =
         incomingRequestTrim(requests),
         // Names each saved wallet the user left unnamed after its ENS name.
         ensContactNames(contacts, page.chain.ensName),
+        // Saves each rebuilt withdrawal's recipient as an Ethereum wallet, as the web's Session does.
+        l1HistoryContacts({
+          db: core.db,
+          contacts,
+          withdrawals: core.withdrawals.list,
+          deposits: core.sipaDeposits.view,
+          moves: core.moves.view,
+          ready: derived(
+            [savingsReplayed, previousDeposits.readonly, deposits.scanComplete],
+            (replayed, previous, scanned) => replayed && previous && scanned,
+          ),
+        }),
         ...registration.tasks,
         ticket,
         walletOpenedReport({
@@ -968,7 +987,15 @@ const mobileFront =
         ...(messaging?.tasks ?? []),
         ...(rotation ? [rotation.work.task] : []),
         ...previousAccountTasks({
-          watcher: previousAccount,
+          watcher: {
+            locate: (ready) => previousAccount.locate(ready),
+            registeredAddress: (ready) => previousAccount.registeredAddress(ready),
+            readHistory: async (ready) => {
+              const read = await previousAccount.readHistory(ready)
+              if (read) previousDeposits.set(true)
+              return read
+            },
+          },
           session: core,
           reads: scanReads,
           rescan: rescanDeps,
@@ -1035,10 +1062,7 @@ const mobileFront =
           speedupEstimator: page.speedupEstimator,
         }),
         // A re-root to a key set waits until the moves and withdrawals replayed.
-        savingsReplayed: derived(
-          [rebuild.rescanned, savings.replayed],
-          (rescanned, replayed) => rescanned && replayed,
-        ),
+        savingsReplayed,
         sipaKeys,
         sipaDiscovery,
         sipaPipeline: deposits,
