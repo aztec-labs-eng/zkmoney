@@ -10,7 +10,6 @@ import {
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { TextLink } from "@obsidion/web-ds"
-import errorWords from "@obsidion/wallet-features/errorCatalog.copy"
 import {
   buildErc20TransferUriWithoutAmount,
   buildEthTransferUriWithoutAmount,
@@ -19,6 +18,7 @@ import { useDepositArrivalMinutes } from "@obsidion/wallet-features/flows/deposi
 import { useTargetCapacity } from "@obsidion/wallet-features/flows/deposit/useTargetCapacity"
 import { openInvestDepositFlow } from "@obsidion/wallet-features/flows/deposit/investDepositFlow"
 import { useDepositWatch } from "@obsidion/wallet-features/flows/sipa/useDepositWatch"
+import { broadcastOpen } from "@obsidion/wallet-features/sipa/depositTarget"
 import {
   selectInvestDepositFunds,
   selectInvestDepositLimits,
@@ -101,8 +101,7 @@ export function InvestDepositSheet({
       chainName={l1Chain.name}
       phase={phase}
       address={address}
-      publishing={!!handed.address?.publishing}
-      creatingNote={handed.capped ? errorWords["deposit.addressesPublishing"] : undefined}
+      publishing={!!handed.address?.publishing || broadcastOpen(watch.record?.broadcast)}
       paymentUri={
         !ready
           ? undefined
