@@ -62,6 +62,7 @@ const ICON: Record<string, string> = {
   "clock.arrow.circlepath": "history-clock",
   "key": "passkey",
   "ladybug": "bug",
+  "eth": "eth-line",
 }
 
 /** Each operation flow's activity glyph; a flow not listed keeps its own icon. */

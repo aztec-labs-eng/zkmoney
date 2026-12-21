@@ -4,7 +4,7 @@ import type { WalletNews } from "@obsidion/front-core/headless"
 export const ETH_IN_INVESTMENTS: WalletNews = {
   id: "eth-in-investments",
   at: Date.UTC(2026, 11, 18, 13, 38),
-  icon: "eth-line",
+  icon: "eth",
 }
 
 /** What the bell announces as new: ETH in Investments while the page lists an investing asset. */
