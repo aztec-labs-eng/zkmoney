@@ -1847,6 +1847,13 @@ a.zkm-primary-btn {
   width: 24px;
   height: 24px;
 }
+.zkm-tab-bar__badge {
+  position: absolute;
+  top: 0;
+  left: calc(50% + 4px);
+  display: flex;
+  pointer-events: none;
+}
 .zkm-tab-bar__label {
   font-family: var(--font-display);
   font-size: clamp(11px, calc(7px + 1.25vw), 12px);

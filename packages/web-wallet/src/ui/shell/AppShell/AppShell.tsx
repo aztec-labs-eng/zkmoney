@@ -1,5 +1,6 @@
 import {
   AccountPill,
+  ComingSoonPill,
   DropdownMenu,
   PrimaryGradientButton,
   SideNav,
@@ -80,6 +81,7 @@ import { HeaderSlot } from "./headerSlot"
 import { useWrapped } from "../../wrapped/useWrapped"
 import { WrappedPill } from "../../wrapped/WrappedPill/WrappedPill"
 import { WrappedPlayer } from "../../wrapped/WrappedPlayer/WrappedPlayer"
+import { useInvestNew } from "../../invest/useInvestNew"
 
 /**
  * Root frame: dark canvas at full viewport width. Layout comes from the nested layouts below.
@@ -214,6 +216,9 @@ export function SidebarLayout({
   const analyticsConsent = useStore(session.device, (s) => s.analyticsConsent)
   const investIsOpen = useStore(session.investLine, (line) =>
     investOpen(session.page.config.invest, line),
+  )
+  const investNew = useInvestNew(investIsOpen).shown && (
+    <ComingSoonPill size="sm" label={copy.nav.new} />
   )
   const main = useRef<HTMLElement>(null)
   const header = useRef<HTMLDivElement>(null)
@@ -454,7 +459,10 @@ export function SidebarLayout({
         })}
       </SideNavExpandable>
       {navItem(NAV.savings)}
-      {navItem(NAV.invest, investIsOpen ? undefined : { comingSoon: copy.nav.comingSoon })}
+      {navItem(
+        NAV.invest,
+        investIsOpen ? { badge: investNew || undefined } : { comingSoon: copy.nav.comingSoon },
+      )}
     </SideNav>
   )
 
@@ -504,7 +512,12 @@ export function SidebarLayout({
   const tabBar = phone && unlocked && !pageHeader && (
     <nav className="ww-tabbar" aria-label={copy.quickNav}>
       <TabBar
-        tabs={NAV_TABS.map((item) => ({ name: item.path, label: item.label, icon: item.icon }))}
+        tabs={NAV_TABS.map((item) => ({
+          name: item.path,
+          label: item.label,
+          icon: item.icon,
+          badge: (item === NAV.invest && investNew) || undefined,
+        }))}
         activeTab={WALLET_PAGES.includes(active) ? WALLET_PATH : active}
         onTabChange={go}
         gap={0}
