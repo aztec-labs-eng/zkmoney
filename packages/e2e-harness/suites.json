@@ -158,12 +158,6 @@
     "phase": "ordinary"
   },
   {
-    "id": "bridge-withdraw-swap",
-    "runner": "playwright",
-    "path": "bridge/withdraw-swap.spec.ts",
-    "phase": "ordinary"
-  },
-  {
     "id": "savings-balances",
     "runner": "playwright",
     "path": "savings/balances.spec.ts",

@@ -201,6 +201,11 @@ would rewrite.
   (enclave, config service, account service on PGlite, resolver, relayer, fixture coordinator)
   around a light node, all in the test's process at placeholder origins (`*.e2e.invalid`): a
   Playwright worker, or the Vitest worker of a sandbox-env sandbox suite.
+  Its L1 starts with the mainnet accounts and slots the forge fork suites recorded
+  (`packages/l1-contracts/solidity/test/fixtures/fork`), so the deploy binds mainnet's DAI and Sky
+  and deploys the executor with adapters bound to mainnet's contracts, as on a mainnet fork, with no
+  RPC. `test/fork/repin.sh` records them again. A slot no fork suite reads stays empty in the world,
+  so a route the world runs needs a fork suite that runs it too.
   The `e2e-world` target generates its snapshot once (its deploys write their files under a
   directory of their own, `SANDBOX_STATE_ROOT`, never over a local sandbox's); each test restores
   it. A Playwright worker also serves the wallet `wallet-dist` built, from `dist/`, on a port of

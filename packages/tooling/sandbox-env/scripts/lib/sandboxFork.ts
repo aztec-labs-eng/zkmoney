@@ -1,11 +1,15 @@
 /**
- * A sandbox whose L1 forks Ethereum mainnet runs on mainnet's DAI and Sky in place of the mocks. DAI and USDS gate
+ * A sandbox whose L1 holds Ethereum mainnet's contracts runs on mainnet's DAI and Sky in place of the mocks: an L1
+ * that forks mainnet, or one etched with the forge fork suites' recorded mainnet state. DAI and USDS gate
  * `mint(address,uint256)`, which is also the mocks' mint, behind `wards`, so a ward on each dev account and on a
  * deposit's own key keeps every funding path minting.
  */
+import { readFileSync, readdirSync } from "node:fs"
+import { join, resolve } from "node:path"
 import { ANVIL_TEST_MNEMONIC } from "@obsidion/core/constants"
 import { encodeAbiParameters, keccak256, type Address, type Hex } from "viem"
 import { mnemonicToAccount } from "viem/accounts"
+import { REPO_ROOT } from "../sandboxPaths.js"
 
 /** The tokens and the converter a Sky bridge runs on. */
 export interface SkyContracts {
@@ -74,22 +78,64 @@ async function ward(
   }
 }
 
+const devAccounts = (): Address[] =>
+  Array.from(
+    { length: 10 },
+    (_, addressIndex) => mnemonicToAccount(ANVIL_TEST_MNEMONIC, { addressIndex }).address,
+  )
+
 /** Lets each anvil dev account mint `tokens`. */
 export const wardDevAccounts = (
   client: Pick<L1, "request">,
   tokens: readonly Address[],
-): Promise<void> =>
-  ward(
-    client,
-    tokens,
-    Array.from(
-      { length: 10 },
-      (_, addressIndex) => mnemonicToAccount(ANVIL_TEST_MNEMONIC, { addressIndex }).address,
-    ),
-  )
+): Promise<void> => ward(client, tokens, devAccounts())
 
 /** Lets `minter` mint a fork's DAI and USDS. A plain L1's tokens mint for anyone. */
 export async function wardOnFork(client: L1, minter: Address): Promise<void> {
   const sky = await readForkSky(client)
   if (sky) await ward(client, [sky.dai, sky.usds], [minter])
+}
+
+/** Where the forge fork suites keep the mainnet state they read, which `test/fork/repin.sh` records. */
+const FORK_FIXTURES = resolve(REPO_ROOT, "packages/l1-contracts/solidity/test/fixtures/fork")
+
+/** The fork suites' one allocs file: every account and slot their routes read at the pinned block. */
+export function mainnetAllocsPath(): string {
+  const files = readdirSync(FORK_FIXTURES).filter((f) => /^mainnet_\d+_allocs\.json$/.test(f))
+  if (files.length !== 1)
+    throw new Error(`${FORK_FIXTURES} holds ${files.length} mainnet allocs files, not one`)
+  return join(FORK_FIXTURES, files[0]!)
+}
+
+interface Alloc {
+  nonce: Hex
+  balance: Hex
+  code?: Hex
+  storage?: Record<Hex, Hex>
+}
+
+/**
+ * Writes the fork suites' mainnet state into an L1 that has none, so it runs mainnet's DAI, Sky, PSM, Uniswap and
+ * WETH offline, as a fork at the pinned block would. A slot the suites never read stays empty. Returns the accounts
+ * written.
+ */
+export async function etchMainnetAllocs(
+  client: Pick<L1, "request">,
+  path = mainnetAllocsPath(),
+): Promise<number> {
+  const allocs = JSON.parse(readFileSync(path, "utf8")) as Record<Address, Alloc>
+  const dev = new Set(devAccounts().map((a) => a.toLowerCase()))
+  const set = (method: string, params: unknown[]) => client.request({ method, params } as never)
+  let etched = 0
+  for (const [address, alloc] of Object.entries(allocs)) {
+    const storage = Object.entries(alloc.storage ?? {})
+    const blank = BigInt(alloc.balance) === 0n && BigInt(alloc.nonce) === 0n
+    if (dev.has(address.toLowerCase()) || (!alloc.code && blank && storage.length === 0)) continue
+    if (alloc.code) await set("anvil_setCode", [address, alloc.code])
+    if (BigInt(alloc.balance) !== 0n) await set("anvil_setBalance", [address, alloc.balance])
+    if (BigInt(alloc.nonce) !== 0n) await set("anvil_setNonce", [address, alloc.nonce])
+    for (const [slot, value] of storage) await set("anvil_setStorageAt", [address, slot, value])
+    etched++
+  }
+  return etched
 }

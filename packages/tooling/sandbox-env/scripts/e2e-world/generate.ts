@@ -88,7 +88,7 @@ const env = {
   L1_RPC_URL: http.l1Url,
   AZTEC_NODE_URL: http.nodeUrl,
   CI: "true",
-  // The world deploys no vault holding, nor the executor they move through.
+  // The world deploys no vault holding. Its L1 holds mainnet's contracts, so it deploys the executor alone.
   OXIDE_SANDBOX_VAULTS: "0",
   // The world's L1 is the in-process L1 sim, which the roots' CLIs cannot deploy on yet: Oxide's run_local_bridges
   // forks the L1 with anvil to measure its pins, and `cast codehash` reads eth_getProof. The world keeps the old path.
@@ -109,6 +109,12 @@ if (!stateRoot || existsSync(dirname(SANDBOX_DEPLOY_STATE_PATH)))
   )
 const manifestPath = join(out, "oxide-sandbox.json")
 try {
+  // Mainnet's DAI, Sky, PSM, Uniswap and WETH, as the forge fork suites recorded them: the deploy then binds them as
+  // on a mainnet fork, and the executor's Sky moves and ETH payouts run with no RPC.
+  const { etchMainnetAllocs } = await import("../lib/sandboxFork.js")
+  const { createPublicClient, http: viemHttp } = await import("viem")
+  const etched = await etchMainnetAllocs(createPublicClient({ transport: viemHttp(http.l1Url) }))
+  console.log(`[e2e-world] etched ${etched} mainnet accounts`)
   await run(
     "oxide:sandbox:deploy",
     "pnpm",
@@ -172,7 +178,7 @@ try {
   const { buildSandboxProfile, SANDBOX_HOLDING_COPY_PATH } = await import(
     "../../../../backend/config-service/src/generateSandboxProfile.js"
   )
-  const { createPublicClient, erc20Abi, http: viemHttp } = await import("viem")
+  const { erc20Abi } = await import("viem")
   const l1 = createPublicClient({ transport: viemHttp(PLACEHOLDERS.l1) })
   const placeholderProfile = await buildSandboxProfile({
     envelope: JSON.parse(readFileSync(join(out, "obsidion-envelope.json"), "utf8")),

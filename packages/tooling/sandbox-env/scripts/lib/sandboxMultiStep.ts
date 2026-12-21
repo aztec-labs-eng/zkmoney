@@ -1,10 +1,41 @@
 /**
  * The `MultiStepExecutor` every executor-rail move runs through, and its adapters: oxide's
- * `multistep` feature project, applied by Etherplan at oxide's pin.
+ * `multistep` feature project, applied by Etherplan at oxide's pin, or deployed contract by
+ * contract where Etherplan cannot run.
  */
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { keccak256, type Address, type Hex, type PublicClient } from "viem"
+import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
+import type { ExtendedViemWalletClient } from "@aztec-labs/ethereum/types"
+import {
+  AcrossAdapterAbi,
+  AcrossAdapterBytecode,
+  CctpAdapterAbi,
+  CctpAdapterBytecode,
+  CheckAdapterAbi,
+  CheckAdapterBytecode,
+  CurveAdapterAbi,
+  CurveAdapterBytecode,
+  ERC4626AdapterAbi,
+  ERC4626AdapterBytecode,
+  LifiIntentAdapterAbi,
+  LifiIntentAdapterBytecode,
+  MakerPsmAdapterAbi,
+  MakerPsmAdapterBytecode,
+  MultiStepExecutorAbi,
+  MultiStepExecutorBytecode,
+  PortalDepositAdapterAbi,
+  PortalDepositAdapterBytecode,
+  SkyConverterAdapterAbi,
+  SkyConverterAdapterBytecode,
+  UniswapV3AdapterAbi,
+  UniswapV3AdapterBytecode,
+  UserOpAdapterAbi,
+  UserOpAdapterBytecode,
+  WethAdapterAbi,
+  WethAdapterBytecode,
+} from "@obsidion/l1-contracts/artifacts.js"
+import { keccak256, type Abi, type Address, type Hex, type PublicClient } from "viem"
 import { REPO_ROOT } from "../sandboxPaths.js"
 import { applyOxideFeature } from "./etherplan.js"
 import { MULTI_STEP_KEY, multiStepFeature } from "./holdingFeatures.js"
@@ -105,6 +136,17 @@ export async function externalVariables(
   return variables
 }
 
+/** The project's variables that name Sky's DAI/USDS converter, with which it deploys the skyConverterAdapter. */
+async function skyConverterVariables(
+  client: Pick<PublicClient, "getCode">,
+  daiUsds: Address | undefined,
+): Promise<Record<string, string>> {
+  if (!daiUsds) return {}
+  const code = await client.getCode({ address: daiUsds })
+  if (!code || code === "0x") throw new Error(`the DaiUsds converter ${daiUsds} has no code`)
+  return { skyDaiUsdsAddress: daiUsds.toLowerCase(), skyDaiUsdsCodeHash: keccak256(code) }
+}
+
 export async function deployMultiStep(params: {
   client: Pick<PublicClient, "getCode" | "getChainId" | "getBlock" | "request">
   rpcUrl: string
@@ -113,20 +155,66 @@ export async function deployMultiStep(params: {
   /** Etherplan's state for this sandbox; each chain keeps its own below it. */
   stateRoot: string
   externals?: Partial<Record<MultiStepExternal, Address>>
+  /** Mainnet's DAI/USDS converter, which a Sky move converts through. */
+  skyDaiUsds?: Address
 }): Promise<SandboxFeature> {
   await ensureCreate2Factory(params.client)
-  const [chainId, genesis, externals] = await Promise.all([
+  const [chainId, genesis, externals, sky] = await Promise.all([
     params.client.getChainId(),
     params.client.getBlock({ blockNumber: 0n }),
     externalVariables(params.client, params.externals ?? {}),
+    skyConverterVariables(params.client, params.skyDaiUsds),
   ])
   const contracts = await applyOxideFeature({
     project: MULTI_STEP_KEY,
     rpcUrl: params.rpcUrl,
     deployerKey: params.deployerKey,
     deployer: params.deployer,
-    variables: { mixer: "obsidion/sandbox/fea-multistep", chainId, ...externals },
+    variables: { mixer: "obsidion/sandbox/fea-multistep", chainId, ...externals, ...sky },
     stateDir: `${params.stateRoot}/${genesis.hash}/${MULTI_STEP_KEY}`,
   })
-  return multiStepFeature(liveContracts(contracts, externals), externals)
+  return multiStepFeature(liveContracts(contracts, externals), { ...externals, ...sky })
+}
+
+/**
+ * The project's contracts with its constructor arguments, deployed one by one: the E2E world's in-process L1 runs
+ * no Etherplan. Its externals are mainnet's, so it takes an L1 that holds mainnet's contracts.
+ */
+export async function deployMultiStepContracts(params: {
+  client: ExtendedViemWalletClient
+  externals: Record<MultiStepExternal, Address>
+  skyDaiUsds: Address
+}): Promise<SandboxFeature> {
+  const { client, externals } = params
+  const deploy = async (abi: Abi, bytecode: Hex, args: readonly unknown[] = []) =>
+    (await deployL1Contract(client, abi, bytecode, args)).address.toString() as Address
+  const contracts: Record<string, Address> = {
+    multiStepExecutor: await deploy(MultiStepExecutorAbi, MultiStepExecutorBytecode),
+    curveAdapter: await deploy(CurveAdapterAbi, CurveAdapterBytecode),
+    makerPsmAdapter: await deploy(MakerPsmAdapterAbi, MakerPsmAdapterBytecode),
+    erc4626Adapter: await deploy(ERC4626AdapterAbi, ERC4626AdapterBytecode),
+    portalDepositAdapter: await deploy(PortalDepositAdapterAbi, PortalDepositAdapterBytecode),
+    lifiIntentAdapter: await deploy(LifiIntentAdapterAbi, LifiIntentAdapterBytecode),
+    userOpAdapter: await deploy(UserOpAdapterAbi, UserOpAdapterBytecode),
+    checkAdapter: await deploy(CheckAdapterAbi, CheckAdapterBytecode),
+    uniswapV3Adapter: await deploy(UniswapV3AdapterAbi, UniswapV3AdapterBytecode, [
+      externals.uniswapUniversalRouter,
+    ]),
+    wethAdapter: await deploy(WethAdapterAbi, WethAdapterBytecode, [externals.weth]),
+    acrossAdapter: await deploy(AcrossAdapterAbi, AcrossAdapterBytecode, [
+      externals.acrossSpokePool,
+    ]),
+    cctpAdapter: await deploy(CctpAdapterAbi, CctpAdapterBytecode, [
+      externals.cctpTokenMessenger,
+      externals.usdc,
+    ]),
+    skyConverterAdapter: await deploy(SkyConverterAdapterAbi, SkyConverterAdapterBytecode, [
+      params.skyDaiUsds,
+    ]),
+  }
+  const [variables, sky] = await Promise.all([
+    externalVariables(client, externals),
+    skyConverterVariables(client, params.skyDaiUsds),
+  ])
+  return multiStepFeature(contracts, { ...variables, ...sky })
 }
