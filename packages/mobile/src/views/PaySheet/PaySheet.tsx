@@ -5,7 +5,10 @@ import {
 } from "@obsidion/wallet-features/withdraw/speedChoice"
 import { defaultGas, GAS_CHIPS } from "@obsidion/wallet-features/withdraw/gasShare"
 import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
+import { payeeName } from "@obsidion/wallet-features/contactName"
+import payCopy from "@obsidion/wallet-features/contacts/PayConfirmForm.copy"
 import shareCopy from "@obsidion/wallet-features/splits/SharePaySheet/SharePaySheet.copy"
+import splitCopy from "@obsidion/wallet-features/splits/SplitLandingScreen/SplitLandingScreen.copy"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AccessibilityInfo, Share, View } from "react-native"
 import {
@@ -58,7 +61,7 @@ import {
 } from "../../logic/payment/payment"
 import type { Sends } from "../../logic/payment/sends"
 import { copy as paymentCopy } from "../../logic/payment/payment.copy"
-import { savesContact, shareWords } from "../../logic/pay/sharePay"
+import { savesRequester, shareLine } from "../../logic/pay/sharePay"
 import { useCopy } from "../../hooks/useCopy"
 import { useEngineReply } from "../../hooks/useEngineReply"
 import { networkName } from "../WithdrawScreen/WithdrawScreen"
@@ -494,8 +497,11 @@ export function PaySheet({
   const share =
     to.kind === "tag" && asked && fixed !== undefined
       ? {
-          ...shareWords(to.tag, asked, account.contacts),
-          savesContact: savesContact(account.contacts, to.tag, asked.requesterPin),
+          title: fill(shareCopy.payName, { name: payeeName(account.contacts?.all ?? [], to.tag) }),
+          caption: shareLine(asked, splitCopy),
+          savesContact: savesRequester(account.contacts, to.tag, asked.requesterPin)
+            ? fill(payCopy.savesContact, { tag: to.tag })
+            : undefined,
         }
       : undefined
   const named =
@@ -741,7 +747,7 @@ export function PaySheet({
             : addMoney
             ? shareCopy.addMoney
             : share
-            ? share.pay
+            ? splitCopy.pay
             : to.kind !== "link"
             ? request
               ? send

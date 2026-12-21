@@ -1,51 +1,38 @@
 import type { EngineContacts } from "@obsidion/mobile-engine/protocol"
-import { payeeName } from "@obsidion/wallet-features/contactName"
-import payCopy from "@obsidion/wallet-features/contacts/PayConfirmForm.copy"
-import shareCopy from "@obsidion/wallet-features/splits/SharePaySheet/SharePaySheet.copy"
-import splitCopy from "@obsidion/wallet-features/splits/SplitLandingScreen/SplitLandingScreen.copy"
 import { fill } from "../fill/fill.ts"
 import { checkAmount, type Balance } from "./pay.ts"
 
 /**
- * A request's words on its pay sheet, a split's share or not, as wallet-features' `sharePayWords`
- * gives the web's: "Pay {name}", by the name the person saved else the @tag, the share's or the
- * request's line, and Pay. The app can't bundle `sharePay`, whose amounts import core.
+ * The line under a request's pay sheet title, as wallet-features' `sharePayWords` gives the web's:
+ * a split's share reads as the person's share of the bill, and another request by its note. The
+ * app can't bundle `sharePay`, whose amounts import core, so the sheet passes the same `words`, from
+ * `SplitLandingScreen.copy`.
  */
-export function shareWords(
-  tag: string,
-  request: { note?: string; splitShare?: true },
-  contacts: EngineContacts | undefined,
-) {
-  const { note, splitShare } = request
-  return {
-    title: fill(shareCopy.payName, { name: payeeName(contacts?.all ?? [], tag) }),
-    caption: splitShare
-      ? note
-        ? fill(splitCopy.yourShareOf, { note })
-        : splitCopy.yourShare
-      : note || undefined,
-    pay: splitCopy.pay,
-  }
+export function shareLine(
+  { note, splitShare }: { note?: string; splitShare?: true },
+  words: Record<"yourShareOf" | "yourShare", string>,
+): string | undefined {
+  if (!splitShare) return note || undefined
+  return note ? fill(words.yourShareOf, { note }) : words.yourShare
 }
 
 /**
- * What a request link's pay sheet says of its requester, as the web's does: paying adds them to the
- * contacts, since the page's `send` saves its payee, while the book is read and holds nobody the
- * person saved under their @tag or at the link's account (`pin`). A contact's request says nothing.
+ * Whether paying a request link adds its requester to the contacts, which its sheet says, as the
+ * web's does: the page's `send` saves its payee, while the book is read and holds nobody the person
+ * saved under their @tag or at the link's account (`pin`). A contact's request has no `pin`.
  */
-export function savesContact(
+export function savesRequester(
   contacts: EngineContacts | undefined,
   tag: string,
   pin: string | undefined,
-): string | undefined {
-  if (!pin || !contacts?.complete) return undefined
+): boolean {
+  if (!pin || !contacts?.complete) return false
   const lower = tag.toLowerCase()
   const pinned = pin.toLowerCase()
-  const saved = contacts.all.some(
+  return !contacts.all.some(
     (c) =>
       !c.autoAdded && (c.tag.toLowerCase() === lower || c.address.toLowerCase().startsWith(pinned)),
   )
-  return saved ? undefined : fill(payCopy.savesContact, { tag })
 }
 
 /**
