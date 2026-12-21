@@ -73,6 +73,7 @@ import {
   type BarTab,
   type Opener,
   type Tab,
+  type InvestFrom,
   type Where,
 } from "../../logic/stack/stack"
 import { choicesFor, passkeyChoices, type Choosing } from "../../logic/passkeyChoice/passkeyChoice"
@@ -116,6 +117,7 @@ import { KeyAddSheet } from "../KeyAddSheet/KeyAddSheet"
 import { SetupCard, TagReadyCard } from "../SetupCard/SetupCard"
 import { SavingsMoveSheet } from "../SavingsMoveSheet/SavingsMoveSheet"
 import { InvestWithdrawSheet } from "../InvestWithdrawSheet/InvestWithdrawSheet"
+import { InvestAssetScreen } from "../InvestAssetScreen/InvestAssetScreen"
 import { InvestScreen, investHead } from "../InvestScreen/InvestScreen"
 import { SavingsScreen, savingsHead } from "../SavingsScreen/SavingsScreen"
 import { Shell } from "../Shell/Shell"
@@ -306,7 +308,9 @@ export function Root({
   const [depositToken, setDepositToken] = useState<DepositToken>()
   /** The investing asset the Invest deposit page buys, and the page it opened from. */
   const [investing, setInvesting] = useState<EngineInvestLine>()
-  const [investFrom, setInvestFrom] = useState<"addFunds">()
+  const [investFrom, setInvestFrom] = useState<InvestFrom>()
+  /** The id of the investing asset whose page is open. */
+  const [investAsset, setInvestAsset] = useState<string>()
   /** What Send's search holds as it opens: a tag the scanner read, else nothing. */
   const [sendQuery, setSendQuery] = useState("")
   const [requestAmount, setRequestAmount] = useState("")
@@ -801,6 +805,22 @@ export function Root({
     account?.chats?.byTag[asked.tag.toLowerCase()]?.find((line) => line.request?.id === asked.id)
   // A vault's details follow its line, and go while Savings doesn't list it, as the web's do.
   const vaultLine = vaultSheet && account?.savings?.lines.find((line) => line.id === vaultSheet.id)
+  /** The investing asset whose page is open, as Invest lists it now. */
+  const investShown = account?.invest?.lines.find((line) => line.id === investAsset)
+  /**
+   * Opens an investing asset's deposit page over the page it was picked on. An account claiming
+   * its @tag or owing its registration uses Add money.
+   */
+  const investDeposit = (line: EngineInvestLine, from?: InvestFrom) => {
+    if (line.deposit === "page") return open("addFunds")
+    setInvesting(line)
+    setInvestFrom(from)
+    open("investDeposit")
+  }
+  const investWithdraw = (line: EngineInvestLine) => {
+    sends.clear()
+    openSheet({ kind: "investWithdraw", line })
+  }
   const investWithdrawn =
     investWithdrawing &&
     (account?.invest?.lines.find((line) => line.id === investWithdrawing.line.id) ??
@@ -1420,23 +1440,28 @@ export function Root({
               )}
               {holds === "invest" && (
                 <InvestScreen
-                  engine={engine}
                   invest={account?.invest}
                   hidden={hidden}
                   onHide={onHide}
                   notice={page.notice ? null : paymentNoticeOn("invest")}
                   pager={pager}
-                  // An account claiming its @tag or owing its registration uses Add money.
-                  onDeposit={(line) => {
-                    if (line.deposit === "page") return open("addFunds")
-                    setInvesting(line)
-                    setInvestFrom(undefined)
-                    open("investDeposit")
+                  onOpen={(line) => {
+                    setInvestAsset(line.id)
+                    open("investAsset")
                   }}
-                  onWithdraw={(line) => {
-                    sends.clear()
-                    openSheet({ kind: "investWithdraw", line })
-                  }}
+                  onDeposit={(line) => investDeposit(line)}
+                  onWithdraw={investWithdraw}
+                />
+              )}
+              {holds === "investAsset" && investShown && (
+                <InvestAssetScreen
+                  key={investShown.id}
+                  engine={engine}
+                  line={investShown}
+                  hidden={hidden}
+                  onBack={() => open(bar)}
+                  onDeposit={() => investDeposit(investShown, "investAsset")}
+                  onWithdraw={() => investWithdraw(investShown)}
                 />
               )}
               {holds === "activity" && (

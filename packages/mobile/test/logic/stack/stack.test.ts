@@ -42,6 +42,11 @@ test("a tab's stack holds the pages opened over its own page, someone's page on 
       ["wallet", "addFunds", "investDeposit"],
     ],
     [
+      "an Invest deposit from an asset's page",
+      at({ bar: "invest", tab: "investDeposit", investFrom: "investAsset" }),
+      ["invest", "investAsset", "investDeposit"],
+    ],
+    [
       "Add money, back from an Invest deposit over it",
       at({ tab: "addFunds", investFrom: "addFunds" }),
       ["wallet", "addFunds"],
@@ -93,6 +98,16 @@ test("back leads to the page under the open one, and nowhere from a tab's own pa
       "an Invest deposit from Add money",
       at({ tab: "investDeposit", investFrom: "addFunds" }),
       at({ tab: "addFunds", investFrom: "addFunds" }),
+    ],
+    [
+      "an Invest deposit from an asset's page",
+      at({ bar: "invest", tab: "investDeposit", investFrom: "investAsset" }),
+      at({ bar: "invest", tab: "investAsset", investFrom: "investAsset" }),
+    ],
+    [
+      "an asset's page",
+      at({ bar: "invest", tab: "investAsset" }),
+      at({ bar: "invest", tab: "invest" }),
     ],
     ["Settings", at({ tab: "settings" }), at({})],
     [

@@ -5,6 +5,7 @@ export type Tab =
   | "request"
   | "addFunds"
   | "deposit"
+  | "investAsset"
   | "investDeposit"
   | "send"
   | "ask"
@@ -48,11 +49,14 @@ export interface Where {
   tab: Tab
   /** The page Contacts opened over, and goes back to. */
   contactsFrom: Opener
-  /** Set when the Invest deposit page opened over Add money rather than over Invest. */
-  investFrom?: "addFunds"
+  /** Set when the Invest deposit page opened over Add money or an asset's page rather than over Invest. */
+  investFrom?: InvestFrom
   /** Someone's page is open over the page. */
   person: boolean
 }
+
+/** The page an Invest deposit page opened over, when not Investments itself. */
+export type InvestFrom = "addFunds" | "investAsset"
 
 /** What can stop back from leaving the open page. */
 export interface Holds {
@@ -81,14 +85,14 @@ export function stackOf({
 }
 
 /**
- * A deposit address opens over Add money, where its token was picked, and so does an Invest
- * deposit picked there. Account protection opens over Settings.
+ * A deposit address opens over Add money, where its token was picked, and an Invest deposit over
+ * Add money or the asset's page it was picked on. Account protection opens over Settings.
  */
 function pagesOf(
   bar: BarTab,
   tab: Tab,
   contactsFrom: Opener,
-  investFrom?: "addFunds",
+  investFrom?: InvestFrom,
 ): [BarTab, ...Tab[]] {
   if (isBarTab(tab)) return [tab]
   if (tab === "protection") return [bar, "settings", "protection"]

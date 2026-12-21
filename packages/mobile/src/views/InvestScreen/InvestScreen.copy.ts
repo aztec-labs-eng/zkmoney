@@ -1,11 +1,8 @@
-/** Invest's words, as the web's Invest page has them (wallet-features' InvestScreen copy). */
+/**
+ * The Investments words the app draws itself, as the web's Invest page has them. The rest come from
+ * wallet-features' InvestScreen copy, which the web shares.
+ */
 export const copy = {
-  /** Over the figure and on the tab. */
-  label: "Invest",
-  comingSoon: "Invest is coming soon",
-  body: "Buy ether, bitcoin and gold, straight from your wallet.",
-  failed: "Couldn't load your investments. Your balance hasn't changed.",
-  actions: { deposit: "Deposit", withdraw: "Withdraw" },
   /** An asset's figure while the eye hides it, and its worth while unpriced. */
   hidden: "$••••••",
   unpriced: "Not priced yet",
@@ -16,6 +13,8 @@ export const copy = {
     down: "↓ {usd} ({percent}%) today",
     flat: "No change today",
   },
+  /** An asset row's move today under its worth, as the web's row shows it. Proposed copy, pending review. */
+  rowMove: { up: "↑ {percent}%", down: "↓ {percent}%" },
   chart: "{symbol} price, {timeframe}",
   chartFailed: "Couldn't load the chart. Trying again shortly.",
   about: "About {symbol}",

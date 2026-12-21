@@ -1,7 +1,7 @@
 import type { LogOutStops } from "../../logic/signOut/signOut"
 
 export const copy = {
-  nav: { accounts: "Accounts", wallet: "Wallet", savings: "Savings", invest: "Invest" },
+  nav: { accounts: "Accounts", wallet: "Wallet", savings: "Savings", invest: "Investments" },
   openMenu: "Open menu",
   scan: "Scan QR code",
   settings: "Settings",
