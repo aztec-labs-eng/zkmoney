@@ -116,6 +116,8 @@ for (const check of ["test:passkey-rp-browser", "test:wallet-modal"]) medium.pus
 medium.push(`:ISOLATE=1 ${runTest("packages/web-wallet", "test/browser/shellHeader.browser.mjs")}`)
 // The page behind an open sheet against a scroll bar that takes room (ZKM-2181), the same way.
 medium.push(`:ISOLATE=1 ${runTest("packages/web-wallet", "test/browser/sheetScrollLock.browser.mjs")}`)
+// The mobile page's encrypted stores in Chromium (WebKit runs by hand: CI's image has no WebKit).
+medium.push(runTest("packages/mobile-engine", "test:browser"))
 
 // The L1 contracts' forge suite, and their format and generated-test checks, on Foundry as sandbox-env's test:native.
 medium.push(runTest("packages/l1-contracts", "test:forge"), runTest("packages/l1-contracts", "check:forge"))
@@ -127,6 +129,9 @@ if (process.platform !== "linux" || process.arch === "x64")
 
 // The desktop app's own checks, and the repository's (scripts/run_test.sh).
 medium.push(runTest("packages/web-wallet-desktop", "check"), runTest("packages/web-wallet-desktop", "test"))
+// The mobile app and its design system, outside the workspace: their tests need no install, and
+// packages/design/mobile/design.test.ts holds the design system to the app's versions and fonts.
+medium.push(runTest("packages/mobile", "test"), runTest("packages/design/mobile", "test"))
 for (const check of ["graph-check", "tf-check", "stand-ins-only"]) medium.push(`scripts/run_test.sh ${check}`)
 // The debt check's result depends on the branch it compares against, not only on the tree, so CI3
 // never serves it from its test cache: a command whose text holds disabled-cache always runs.

@@ -28,6 +28,7 @@ import type {
   RecoverPasskeyResult,
   RecoveryMetadata,
 } from "@obsidion/sdk"
+import { decodePaylinkInline, readPaylinkEscrow } from "@obsidion/sdk"
 import type { Address, Chain, Hex, PublicClient, WalletClient } from "viem"
 import type { AccountRecord } from "../account/account"
 import type { IdentityView, WalletIdentity } from "../account/identity"
@@ -50,6 +51,7 @@ import { memoryStore, type ReadonlyStore, type Store } from "../store/store"
 import { createTurn, type Turn } from "../store/turns"
 import type { Namespace, Session, SessionParts } from "../session/session"
 import type { PaylinkLifecycleEvent } from "../paylinks/paylinkAnalytics"
+import { escrowReads, type EscrowReads } from "../paylinks/escrowReads"
 import type { frontAskRules } from "../registration/askRules"
 import type { RecoveredCandidates } from "../../core/services/resolveRecoveredMsk"
 import type { InstalledPasskey } from "../../oxide/passkeyCredentialByTag"
@@ -903,6 +905,8 @@ export interface Page extends PageWallet {
   pace: Pace
   /** Every remote value of the page, read at its pace while the page is visible. */
   query: QueryFactory
+  /** Each link's escrow note and funding meta, which its view reads and its claim reuses. */
+  escrowRead: EscrowReads
   /** Wall time, ms epoch: every clock and task of the page reads it. */
   now: () => number
   /** Wall time each second, ticking while a countdown reads it. */
@@ -989,6 +993,16 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
     visible,
     pace,
     query,
+    escrowRead: escrowReads(query, async (fragment, held, signal) =>
+      readPaylinkEscrow(
+        {
+          wallet: await wallet.wallet.ready(signal),
+          contractService: await contractService.ready(signal),
+        },
+        decodePaylinkInline(fragment),
+        held,
+      ),
+    ),
     now,
     seconds: createClock(1000, now),
     wallClock: createClock(30_000, now),

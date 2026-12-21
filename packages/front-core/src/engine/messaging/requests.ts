@@ -54,8 +54,16 @@ export interface StoredRequest {
   /** Self-broadcast L1 SIPA at mint time. */
   sipaAddress?: string
   sipaPreimage?: SipaLinkPreimage
-  /** When the payer was last reminded (epoch ms). */
+  /**
+   * When the payer was last reminded (epoch ms): by the user on an outgoing request, by its requester
+   * on an incoming one.
+   */
   remindedAt?: number
+  /**
+   * An incoming request's newest message, at its sender's time as XMTP gives it, unclamped. A replay
+   * of a message already seen is no later, so it records no reminder.
+   */
+  sentAt?: number
   /** When the requester cancelled it (epoch ms), so a list can let its row go. */
   cancelledAt?: number
   /** The payment's tx hash; unset while a paying send has none yet. Stored only on `paid`. */
@@ -119,7 +127,11 @@ export interface Requests {
   decline(id: string): Promise<{ applied: boolean }>
   /** Stamped `at` (epoch ms); with `w`, it joins that transaction. */
   cancel(id: string, at: number, w?: Write): Promise<{ applied: boolean }>
+  /** Its requester cancelled the incoming request. */
+  markCancelReceived(id: string): Promise<{ applied: boolean }>
   markReminded(id: string, at: number): Promise<{ applied: boolean }>
+  /** Its requester, `from`, sent the incoming request again at `sentAt`, as a reminder. */
+  markReminderReceived(id: string, reminder: ReminderReceived): Promise<{ applied: boolean }>
   markPayerApproved(id: string): Promise<{ applied: boolean }>
   setShortLink(id: string, shortLink: string): Promise<{ applied: boolean }>
   /** Lists a Receive code's request once it is handed out. */
@@ -197,11 +209,20 @@ export interface RequestsDeps {
   milestones: Pick<Milestones, "reached">
 }
 
+/** A request its sender sent again: who sent it, at their time, and the device's time now. */
+export interface ReminderReceived {
+  from: string
+  sentAt: number
+  now: number
+}
+
 /** What the user, or the payer, does to a request. */
 export type RequestEvent =
   | { type: "decline" }
   | { type: "cancel"; at: number }
+  | { type: "cancelReceived" }
   | { type: "remind"; at: number }
+  | ({ type: "reminderReceived" } & ReminderReceived)
   | { type: "payerApproved" }
   | { type: "shortLink"; shortLink: string }
   | { type: "list" }
@@ -212,12 +233,15 @@ export type RequestEvent =
 /**
  * The one place a stored request changes; `undefined` leaves it as it is. A short link is recorded
  * whatever the request reads. A paid request only records its payer's approval, once. Otherwise only
- * a request that reads pending moves: a declined or cancelled one stays so. Only an outgoing request
- * is reminded. Only an outgoing request the feed lists is marked paid another way or claimed so,
- * once: a Receive code minted without an amount is kept out of it, so nobody would see the claim.
- * A claim is only recorded until its requester confirms it, on a plain request as on a split share.
- * Only an outgoing split share is given the deposit address its payer was shown. A declined incoming
- * request keeps only what dedupes its re-delivery.
+ * a request that reads pending moves: a declined or cancelled one stays so. Only its requester's
+ * cancel closes an incoming request. Only an outgoing request is reminded, and only an incoming one
+ * receives a reminder, from its requester, sent after the request and any earlier reminder. A
+ * reminder's time is never later than the device's. Only an outgoing request the feed lists is
+ * marked paid another way or claimed so, once: a Receive code minted without an amount is kept out
+ * of it, so nobody would see the claim. A claim is only recorded until its requester confirms it,
+ * on a plain request as on a split share. Only an outgoing split share is given the deposit
+ * address its payer was shown. A declined incoming request keeps only what dedupes its
+ * re-delivery.
  */
 export function requestTransition(
   row: StoredRequest,
@@ -236,8 +260,21 @@ export function requestTransition(
       return row.direction === "incoming" ? declinedIncoming(row) : { ...row, status: "declined" }
     case "cancel":
       return { ...row, status: "cancelled", cancelledAt: event.at }
+    case "cancelReceived":
+      return row.direction === "incoming" ? { ...row, status: "cancelled" } : undefined
     case "remind":
       return row.direction === "outgoing" ? { ...row, remindedAt: event.at } : undefined
+    case "reminderReceived": {
+      const at = Math.min(event.sentAt, event.now)
+      // A row saved without its message's time compares the device's times.
+      const later =
+        row.sentAt === undefined
+          ? at > (row.remindedAt ?? row.createdAt)
+          : event.sentAt > row.sentAt
+      return row.direction === "incoming" && lower(row.contactTag) === lower(event.from) && later
+        ? { ...row, remindedAt: at, sentAt: event.sentAt }
+        : undefined
+    }
     case "list":
       return row.unlisted ? { ...row, unlisted: false } : undefined
   }
@@ -364,6 +401,8 @@ export function createRequests({ db, payments, legacy, milestones }: RequestsDep
     decline: (id) => apply(id, { type: "decline" }),
     cancel: (id, at, w) => apply(id, { type: "cancel", at }, w),
     markReminded: (id, at) => apply(id, { type: "remind", at }),
+    markCancelReceived: (id) => apply(id, { type: "cancelReceived" }),
+    markReminderReceived: (id, reminder) => apply(id, { type: "reminderReceived", ...reminder }),
     markPayerApproved: (id) => apply(id, { type: "payerApproved" }),
     setShortLink: (id, shortLink) => apply(id, { type: "shortLink", shortLink }),
     list: (id) => apply(id, { type: "list" }),

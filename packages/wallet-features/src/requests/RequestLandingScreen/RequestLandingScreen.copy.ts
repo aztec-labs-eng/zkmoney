@@ -11,7 +11,7 @@ export default {
       "This link is from an older version of zk.money. To pay it, sign up or open it in the zk.money app.",
     // Proposed copy, pending review.
     requesterMoved: "@{tag} moved to a new account. Ask them for a new request link.",
-    requesterChanged: "@{tag} now belongs to a different account. Don't pay this link.",
+    requesterChanged: "@{tag} now belongs to a different account. Don't send money with this link.",
   },
   payWithWallet: "Pay with a wallet",
   publicPayment: "This payment will be public on the blockchain.",
@@ -26,10 +26,16 @@ export default {
     unchecked: "We couldn't look up @{tag}",
   },
   title: "Request link",
-  unreadable: "This request link couldn't be read.",
+  // Proposed copy, pending review.
+  unreadable: "Can't read this request link",
+  // Proposed copy, pending review: under `unreadable`, the way on.
+  unreadableBody: "Check that you have the whole link, then open it again.",
   openFailed: "Couldn't open this request. Check your connection and reload.",
-  payTag: "Pay @{tag}",
-  shareTitle: "Pay @{tag}",
+  // Proposed copy, pending review.
+  payTag: "Send to @{tag}",
+  anyAmount: "Any amount",
+  // Proposed copy, pending review.
+  shareTitle: "Send to @{tag}",
   payWithZkMoney: "Pay with zk.money",
   logIn: "Log in",
   createAccount: "Create account",

@@ -38,11 +38,22 @@ export async function instanceUnderClasses(
   return [instance, ...others]
 }
 
-/** Salt 0, no initializer, no keys: the address follows from the class. */
+const classOnlyInstances = new WeakMap<ContractArtifact, Promise<ContractInstanceWithAddress>>()
+
+/**
+ * Salt 0, no initializer, no keys: the address follows from the class. Kept per artifact, since
+ * hashing the class dominates the derivation.
+ */
 export function classOnlyInstance(
   artifact: ContractArtifact,
 ): Promise<ContractInstanceWithAddress> {
-  return getContractInstanceFromInstantiationParams(artifact, { salt: new Fr(0n) })
+  let instance = classOnlyInstances.get(artifact)
+  if (!instance) {
+    instance = getContractInstanceFromInstantiationParams(artifact, { salt: new Fr(0n) })
+    classOnlyInstances.set(artifact, instance)
+    instance.catch(() => classOnlyInstances.delete(artifact))
+  }
+  return instance
 }
 
 /** `contract`'s bundled class alone, for a reader with no contract service, such as a signed-out browser. */

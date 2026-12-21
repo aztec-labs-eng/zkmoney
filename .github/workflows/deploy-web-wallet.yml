@@ -12,7 +12,7 @@ on:
       - "packages/web-wallet/**"
       - "packages/metrics-policy/**"
       - "packages/front-core/**"
-      - "packages/design-system/**"
+      - "packages/design/web/**"
       - "packages/sdk/**"
       - "packages/core/**"
       - "packages/config-client/**"

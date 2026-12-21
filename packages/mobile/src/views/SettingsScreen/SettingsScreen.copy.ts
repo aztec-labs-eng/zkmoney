@@ -1,0 +1,69 @@
+import type { ThemeChoice } from "../../logic/appearance/appearance"
+import type { UnlockMethod } from "../../logic/engineClient/engineClient"
+
+export const copy = {
+  back: "Back",
+  title: "Settings",
+  security: "Security",
+  // Proposed copy, pending review: P4.3's row, under the card's title.
+  protection: "Account protection",
+  /**
+   * Under the @tag, on an account with two passkeys: the one that logged in on this phone.
+   * Proposed copy, pending review: ZKT-1226's 2.3.
+   */
+  loggedIn: {
+    signUp: "Logged in with your sign-up passkey",
+    backup: "Logged in with your backup passkey",
+  },
+  appearance: "Appearance",
+  theme: "Theme",
+  themes: { system: "System", light: "Light", dark: "Dark" } satisfies Record<ThemeChoice, string>,
+  notifications: "Notifications",
+  /** The switch, named as the phone's own setting that decides it. */
+  showingWork: { ios: "Live Activities", android: "Payment notifications" },
+  /** Under the switch: what it shows, and that the phone keeps the choice. */
+  showingWorkNote: {
+    ios: "Shows a payment's progress in the Dynamic Island and on the Lock Screen while you're away from zk.money. Your iPhone's Settings keep this choice.",
+    android:
+      "Shows payment progress and incoming activity while you're away. Managed in your phone's settings.",
+  },
+  /** How often the phone checks for payments while the app is away. */
+  checkEvery: "Check for payments",
+  checkEveryChoices: { 20: "Every 20 minutes", 60: "Every hour", 180: "Every 3 hours" },
+  checkEveryNote:
+    "How often to sync wallet in the background. Faster uses more battery.",
+  privacy: "Privacy",
+  hideBalance: "Hide balance",
+  usageData: "Share usage data",
+  /** The switch, by how the phone checks its owner. */
+  unlock: {
+    faceID: "Unlock with Face ID",
+    touchID: "Unlock with Touch ID",
+    biometrics: "Unlock with fingerprint or face",
+  } satisfies Record<UnlockMethod["kind"], string>,
+  /** Under the switch: what it does, and what still asks for the passkey. */
+  unlockNote:
+    "Opens your wallet on this phone without your passkey. Sending money still asks for your passkey.",
+  /**
+   * The same with the multi-passkey flow, where a phone key may approve a payment in the passkey's
+   * place. Proposed copy, pending review.
+   */
+  unlockNoteSecondKey:
+    "Opens your wallet on this phone without your passkey. Sending money still asks you to confirm.",
+  /** Under the switch, off, while the phone has none set up. */
+  unlockSetUp: {
+    faceID: "Set up Face ID in your iPhone's Settings to use this.",
+    touchID: "Set up Touch ID in your iPhone's Settings to use this.",
+    biometrics: "Set up a fingerprint in your phone's settings to use this.",
+  } satisfies Record<UnlockMethod["kind"], string>,
+  about: "About",
+  network: "Network",
+  version: "Version",
+  /** The app's version and build, then the wallet page's build, when the page has posted it. */
+  versionValue: (app: { version: string; build: string }, page?: string) =>
+    `${app.version} (${app.build})` + (page ? `\nWallet page ${page}` : ""),
+  faqs: "FAQs",
+  followOnX: "Follow us on X",
+  terms: "Terms and Conditions",
+  privacyPolicy: "Privacy Policy",
+}

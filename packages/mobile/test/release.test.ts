@@ -1,0 +1,216 @@
+import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
+import { readFileSync } from "node:fs"
+import { dirname, resolve } from "node:path"
+import { test } from "node:test"
+import { fileURLToPath } from "node:url"
+import { featuresOf } from "../src/logic/features/features.ts"
+
+const app = resolve(dirname(fileURLToPath(import.meta.url)), "..")
+const eas = JSON.parse(readFileSync(resolve(app, "eas.json"), "utf8"))
+const workflow = readFileSync(resolve(app, "../../.github/workflows/mobile-eas.yml"), "utf8")
+
+/** The app's IDs when app.config.ts loads with `env`, as EAS loads it for a build profile. */
+function ids(env: Record<string, string>) {
+  const script =
+    'const { ios, android } = (await import("./app.config.ts")).default; console.log(JSON.stringify([ios.bundleIdentifier, android.package]))'
+  const out = execFileSync(
+    process.execPath,
+    ["--no-warnings", "--input-type=module", "-e", script],
+    {
+      cwd: app,
+      env: { ...process.env, ...env },
+      encoding: "utf8",
+    },
+  )
+  return JSON.parse(out)
+}
+
+test("each EAS profile builds its own variant, numbered by app.config.ts, and sends only to internal testers", () => {
+  const expected: Record<string, string> = {
+    staging: "money.zk.mobile.staging",
+    production: "money.zk.mobile",
+  }
+  assert.deepEqual(Object.keys(eas.build).sort(), Object.keys(expected).sort())
+  assert.equal(eas.cli.appVersionSource, "local")
+  for (const [name, profile] of Object.entries<{
+    env: Record<string, string>
+    autoIncrement?: boolean
+  }>(eas.build)) {
+    assert.deepEqual(ids(profile.env), [expected[name], expected[name]], name)
+    assert.equal(profile.autoIncrement, undefined, name)
+  }
+  assert.deepEqual(Object.keys(eas.submit).sort(), Object.keys(expected).sort())
+  for (const [name, profile] of Object.entries<{ android: { track: string } }>(eas.submit)) {
+    assert.equal(profile.android.track, "internal", name)
+  }
+})
+
+/** The hosts and schemes that open the app when app.config.ts loads with `env`. */
+function links(env: Record<string, string>) {
+  const script =
+    'const { scheme, ios, android } = (await import("./app.config.ts")).default; console.log(JSON.stringify({ scheme, domains: ios.associatedDomains, urlTypes: ios.infoPlist.CFBundleURLTypes, filters: android.intentFilters }))'
+  const out = execFileSync(
+    process.execPath,
+    ["--no-warnings", "--input-type=module", "-e", script],
+    { cwd: app, env: { ...process.env, ...env }, encoding: "utf8" },
+  )
+  return JSON.parse(out) as {
+    scheme?: string
+    domains: string[]
+    urlTypes: unknown[]
+    filters: { autoVerify: boolean; data: { scheme: string; host: string; path?: string }[] }[]
+  }
+}
+
+test("each EAS profile opens links on its own variant's apex and wallet host, over https alone", () => {
+  const hosts: Record<string, string[]> = {
+    staging: ["dev.zk.money", "wallet.dev.zk.money"],
+    production: ["zk.money", "wallet.zk.money"],
+  }
+  for (const [name, profile] of Object.entries<{ env: Record<string, string> }>(eas.build)) {
+    const { scheme, domains, urlTypes, filters } = links(profile.env)
+    assert.equal(scheme, undefined, name)
+    assert.deepEqual(urlTypes, [], name)
+    assert.deepEqual(
+      domains.filter((domain) => domain.startsWith("applinks:")),
+      hosts[name].map((host) => `applinks:${host}`),
+      name,
+    )
+    assert.deepEqual(
+      filters.map(({ data }) => [...new Set(data.map(({ host }) => host))]),
+      hosts[name].map((host) => [host]),
+      name,
+    )
+    for (const filter of filters) {
+      assert.equal(filter.autoVerify, true, name)
+      assert.deepEqual([...new Set(filter.data.map(({ scheme }) => scheme))], ["https"], name)
+    }
+  }
+})
+
+test("the staging page makes its paylinks on the host that opens them in the staging build", () => {
+  const start = workflow.indexOf("- name: Build the page for staging")
+  const step = workflow.slice(start, workflow.indexOf("- name:", start + 1))
+  const paylinks = links(eas.build.staging.env)
+    .filters.flatMap(({ data }) => data)
+    .find(({ path }) => path === "/link")
+  assert.ok(paylinks, "the staging build opens /link")
+  assert.equal(step.match(/VITE_LINK_ORIGIN: (\S+)/)?.[1], `https://${paylinks.host}`)
+})
+
+/** The mandatory update check's settings when app.config.ts loads with `env`. */
+function appUpdate(env: Record<string, string>) {
+  const script =
+    'const { extra } = (await import("./app.config.ts")).default; console.log(JSON.stringify(extra.appUpdate))'
+  const out = execFileSync(
+    process.execPath,
+    ["--no-warnings", "--input-type=module", "-e", script],
+    { cwd: app, env: { ...process.env, ...env }, encoding: "utf8" },
+  )
+  return JSON.parse(out) as { minimumVersionUrl: string; stores: { ios: string; android: string } }
+}
+
+test("each EAS profile checks its own tier's minimum and sends an update to its own app's store page", () => {
+  const expected: Record<string, { api: string; package: string }> = {
+    staging: { api: "https://api.dev.zk.money", package: "money.zk.mobile.staging" },
+    production: { api: "https://api.zk.money", package: "money.zk.mobile" },
+  }
+  for (const [name, profile] of Object.entries<{ env: Record<string, string> }>(eas.build)) {
+    const { minimumVersionUrl, stores } = appUpdate(profile.env)
+    assert.equal(minimumVersionUrl, `${expected[name].api}/v1/app/minimum-version`, name)
+    assert.match(stores.ios, /^https:\/\/[a-z.]+\.apple\.com\//, name)
+    assert.ok(stores.ios.endsWith(eas.submit[name].ios.ascAppId), name)
+    assert.equal(
+      stores.android,
+      `https://play.google.com/store/apps/details?id=${expected[name].package}`,
+      name,
+    )
+  }
+})
+
+/** The features the app reads, and Face ID's words, when app.config.ts loads with `env`. */
+function features(env: Record<string, string>) {
+  const script =
+    'const { extra, ios } = (await import("./app.config.ts")).default; console.log(JSON.stringify({ extra, faceID: ios.infoPlist.NSFaceIDUsageDescription }))'
+  const out = execFileSync(
+    process.execPath,
+    ["--no-warnings", "--input-type=module", "-e", script],
+    { cwd: app, env: { ...process.env, ...env }, encoding: "utf8" },
+  )
+  const { extra, faceID } = JSON.parse(out) as { extra: unknown; faceID: string }
+  return { ...featuresOf(extra), faceID }
+}
+
+test("only the staging build shows the multi-passkey flow, both show the search dock, and production's Face ID words name no payment", () => {
+  assert.deepEqual(features(eas.build.staging.env), {
+    multiPasskey: true,
+    searchDock: true,
+    faceID: "zk.money uses Face ID to open your wallet and approve payments on this phone.",
+  })
+  assert.deepEqual(features(eas.build.production.env), {
+    multiPasskey: false,
+    searchDock: true,
+    faceID: "zk.money uses Face ID to open your wallet on this phone.",
+  })
+})
+
+/** The passkey environment the release workflow builds `variant`'s page with. */
+function pageEnvironment(variant: string) {
+  const start = workflow.indexOf(`- name: Build the page for ${variant}`)
+  assert.ok(start >= 0, variant)
+  const step = workflow.slice(start, workflow.indexOf("- name:", start + 1))
+  return step.match(/VITE_PASSKEY_ENVIRONMENT: (\S+)/)?.[1]
+}
+
+test("each variant's page offers the multi-passkey flow exactly when the variant shows it", () => {
+  for (const variant of ["staging", "production"]) {
+    // mobile-engine's `multiPasskeyOf`: a page built for production's passkeys offers none.
+    const offered = pageEnvironment(variant) !== "production"
+    assert.equal(features(eas.build[variant].env).multiPasskey, offered, variant)
+  }
+})
+
+test("a release build refuses from JavaScript each request that carries a kept answer or a phone key's secret", () => {
+  const native = resolve(app, "modules/wallet-engine")
+  for (const file of [
+    "ios/WalletEngineModule.swift",
+    "android/src/main/java/money/zk/walletengine/WalletEngineModule.kt",
+  ]) {
+    const source = readFileSync(resolve(native, file), "utf8")
+    const set = source.match(/\brecorded\b[^=\n]*=\s*(?:setOf\(|\[)([^\])]*)/)?.[1] ?? ""
+    const names = [...set.matchAll(/"(\w+)"/g)].map((name) => name[1]).sort()
+    assert.deepEqual(names, ["createPasskeyFromRecord", "phoneKeySignIn", "reopen", "signIn"], file)
+  }
+})
+
+test("EAS builds the app with the Xcode that the release workflow builds the prover with", () => {
+  const prover = workflow.match(/Xcode_(\d+\.\d+)\.app/)?.[1]
+  for (const [name, profile] of Object.entries<{ ios: { image: string } }>(eas.build)) {
+    assert.equal(profile.ios.image.match(/xcode-(\d+\.\d+)$/)?.[1], prover, name)
+  }
+})
+
+const easignore = readFileSync(resolve(app, "../../.easignore"), "utf8")
+  .split("\n")
+  .filter((line) => line !== "" && !line.startsWith("#"))
+
+test("no .easignore pattern ends in a slash, since EAS tests a folder's path without one", () => {
+  const patterns = easignore
+  assert.ok(patterns.includes("!/packages/mobile"))
+  assert.deepEqual(
+    patterns.filter((pattern) => pattern.endsWith("/")),
+    [],
+  )
+})
+
+test("the EAS upload keeps each package the app links from the monorepo", () => {
+  const { dependencies, devDependencies } = JSON.parse(
+    readFileSync(resolve(app, "package.json"), "utf8"),
+  )
+  const linked = Object.values<string>({ ...dependencies, ...devDependencies })
+    .filter((spec) => spec.startsWith("link:../"))
+    .map((spec) => "!/packages/" + spec.slice("link:../".length))
+  assert.ok(linked.length > 0)
+  for (const pattern of linked) assert.ok(easignore.includes(pattern), pattern)
+})

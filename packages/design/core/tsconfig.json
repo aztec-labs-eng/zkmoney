@@ -1,0 +1,12 @@
+{
+  // Typecheck and editor config. The tests import the source by its .ts path, as Node runs it.
+  "extends": "./tsconfig.build.json",
+  "compilerOptions": {
+    "customConditions": ["source"],
+    "noEmit": true,
+    "rootDir": ".",
+    "allowImportingTsExtensions": true,
+    "types": ["node"]
+  },
+  "include": ["src/**/*.ts", "test/**/*.ts"]
+}

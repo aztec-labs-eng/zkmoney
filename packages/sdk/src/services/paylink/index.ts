@@ -31,6 +31,7 @@ export {
   type PaylinkVoucherDeps,
 } from "./claim/paylinkVoucher.js"
 export { makePaylinkSpendMetadataResolver } from "./claim/paylinkSpendMetadata.js"
+export { readPaylinkEscrow, type EscrowRead } from "./escrow/escrowRegistration.js"
 export { discoverFrozenEscrows, paylinkRefundOwner } from "./escrow/frozenEscrows.js"
 export {
   assertPaylinkTerms,

@@ -1,4 +1,8 @@
-import { nestedWithdrawal, planPayout, type WithdrawalOptions } from "../../withdrawal/plainWithdrawal.js"
+import {
+  nestedWithdrawal,
+  planPayout,
+  type WithdrawalOptions,
+} from "../../withdrawal/plainWithdrawal.js"
 /**
  * A paylink's voucher: the escrow's own single-use subscription on the ClaimFPC voucher rail, gifted
  * by the creator in the create batch and spent by whoever holds the link. These legs take a wallet,
@@ -25,15 +29,13 @@ import {
 import type { PaylinkParams } from "../PaylinkService.js"
 import { buildSponsoredTeeOperation } from "../../tee/sponsoredTeeOperation.js"
 import { buildOperationCall } from "./paylinkClaimSubmit.js"
-import { registerEscrow, sharedNoteRead } from "../escrow/escrowRegistration.js"
+import { escrowDepositTx, readEscrowNote, registerEscrow } from "../escrow/escrowRegistration.js"
 import { paylinkL1ClaimArgs, type PaylinkL1Proof } from "./paylinkL1Claim.js"
 import {
-  assertPaylinkTerms,
   buildPaylinkNoteView,
   claimTermsArgs,
   type PaylinkNoteView,
 } from "../escrow/paylinkNoteData.js"
-import { findEscrowDepositTx } from "../escrow/paylinkRecovery.js"
 import { makePaylinkSpendMetadataResolver } from "./paylinkSpendMetadata.js"
 
 export interface PaylinkVoucherDeps {
@@ -54,23 +56,15 @@ export async function readPaylinkEscrowNote(
   params: PaylinkParams,
 ): Promise<PaylinkNoteView> {
   const { instance, artifact } = await registerEscrow(deps, params)
+  const escrow = Contract.at(instance.address, artifact, deps.wallet)
   // At the chain head: a visitor has no transfer scan to move the anchor to a note that just landed.
   // The lease comes first, as in `PaylinkService`: a shared read started outside a lease would wait
   // for the advance, and the advance for the lease that joined it.
   const { value: note } = await deps.wallet.atAnchor(
-    () =>
-      sharedNoteRead(deps.wallet, instance.address, async () => {
-        const escrow = Contract.at(instance.address, artifact, deps.wallet)
-        const sim = await escrow.methods.sync_note!().simulate({
-          from: NO_FROM,
-          additionalScopes: [instance.address],
-        })
-        return buildPaylinkNoteView(sim.result)
-      }),
+    () => readEscrowNote(deps.wallet, escrow, params),
     { fresh: true },
   )
-  await assertPaylinkTerms(params, note)
-  return note
+  return buildPaylinkNoteView(note)
 }
 
 /** Sponsored txs the link's escrow still holds on the voucher rail: how many exits it can pay for. */
@@ -172,7 +166,7 @@ export async function exitPaylinkWithVoucher(
       resolveSpendMetadata: makePaylinkSpendMetadataResolver(
         instance,
         (
-          await findEscrowDepositTx(args.wallet.node, instance)
+          await escrowDepositTx(args.wallet, instance)
         )?.txHash,
         keys,
       ),

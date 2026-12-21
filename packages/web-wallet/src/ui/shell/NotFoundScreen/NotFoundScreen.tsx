@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom"
 import { InvitationChrome } from "../../onboarding/InvitationChrome"
 import { useSession } from "../../../session/session"
 import copy from "./NotFoundScreen.copy"
-import "../../../../../design-system/src/notFound/notFound.css"
+import "../../../../../design/web/src/notFound/notFound.css"
 
 /** Catch-all for unknown routes. Mounted outside AccountGate so it never waits on PXE boot. */
 export function NotFoundScreen() {

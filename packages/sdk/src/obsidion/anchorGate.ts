@@ -19,6 +19,11 @@ export class AnchorGate {
   /** The advance that waits to start, which an advance asked for meanwhile joins. */
   private nextAdvance?: Promise<void>
 
+  /** Whether a lease holds the anchor: an advance started now would wait for it. */
+  get leased(): boolean {
+    return this.leases > 0
+  }
+
   /** Runs `read` while the anchor holds. */
   async lease<T>(read: () => Promise<T>): Promise<T> {
     while (this.exclusiveJobs > 0) await new Promise<void>((r) => this.onJobsDone.push(r))

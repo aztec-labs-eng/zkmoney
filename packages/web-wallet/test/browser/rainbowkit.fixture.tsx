@@ -7,7 +7,7 @@ import { getDefaultConfig, RainbowKitProvider, useConnectModal } from "@rainbow-
 import { metaMaskWallet } from "@rainbow-me/rainbowkit/wallets"
 import { useStore } from "@obsidion/front-core/react"
 import "@rainbow-me/rainbowkit/styles.css"
-import "../../../design-system/src/styles/styles.css"
+import "../../../design/web/src/styles/styles.css"
 import "../../src/ui/shell/shell.css"
 import { Modal } from "../../src/ui/parts/Modal"
 import { RainbowKitModalLayer } from "../../src/ui/shell/RainbowKitModalLayer/RainbowKitModalLayer"

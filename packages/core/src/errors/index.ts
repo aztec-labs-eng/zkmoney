@@ -98,6 +98,8 @@ export type ErrorCode =
   | "registration.pending"
   | "contact.unavailable"
   | "contact.unregistered"
+  /** The tag's account is still on a retired rollup, so a payment would not reach it. */
+  | "contact.notUpgraded"
   | "contact.requestMismatch"
   | "contact.cannotReceive"
   /** The contact's tag is still on a retired rollup, so nothing reaches them yet; `data.tag` names it. */
@@ -306,6 +308,8 @@ export type ErrorCode =
   | "screening.unavailable"
   /** A bridge-out under the least burn that pays its escrow; `data.floor` is that burn, atomic. */
   | "withdraw.bridgeBelowFloor"
+  /** A bridge-out's fresh quote lands less than the one the person reviewed. */
+  | "withdraw.bridgeRepriced"
   | "withdraw.escrowRan"
   /** This wallet's account does not open a payout's recovery commitment, so its `recover` would revert. */
   | "withdraw.recoveryAccountMismatch"

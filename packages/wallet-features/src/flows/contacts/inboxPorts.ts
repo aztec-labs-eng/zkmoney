@@ -115,6 +115,9 @@ export function createRequestStoreWrites(store: Requests, now: () => number): Re
     addIncomingRequest: (input: IncomingRequestInput) =>
       store.addIncoming(incomingRequestToRow(input, now())),
     decline: (requestId) => store.decline(requestId),
+    cancel: (requestId) => store.markCancelReceived(requestId),
+    remind: (requestId, requesterTag, sentAt) =>
+      store.markReminderReceived(requestId, { from: requesterTag, sentAt, now: now() }),
     // Dated by its send time, never ahead of this device's clock.
     claimPaidAnotherWay: (requestId, method, sentAt) =>
       store.claimPaidAnotherWay(requestId, method, Math.min(sentAt ?? now(), now())),
