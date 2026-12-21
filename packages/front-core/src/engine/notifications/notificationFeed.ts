@@ -78,6 +78,7 @@ export type NotificationTarget =
   | { type: "backup.add" }
   | { type: "previous.move" }
   | { type: "bugReport.list" }
+  | { type: "news"; id: string }
 
 export type RegistrationLiveStage = Exclude<RegistrationStage, "reserved" | "registered" | "failed">
 
@@ -112,6 +113,8 @@ export type NotificationAbout =
   | { kind: "previousMove"; state: PreviousMove["state"] }
   /** A bug report this device sent that the team marked fixed. */
   | { kind: "bugReportFixed"; report: BugReport }
+  /** A note about something new in the wallet, such as ETH in Investments. */
+  | { kind: "news"; id: string }
   /** A contact's request of this account, a split share or not: owed, then paid. */
   | { kind: "incomingRequest"; request: PaymentRequest }
   /** A payer said they paid one of the account's request links or split shares another way. */
@@ -149,6 +152,8 @@ export interface NotificationSources extends BridgeSources {
   registrations: readonly PendingRegistrationRecord[]
   /** The bug reports this device sent. */
   bugReports: readonly BugReport[]
+  /** Notes about what is new in the wallet; none when absent. */
+  news?: readonly WalletNews[]
   bridgeIns: Loaded<BridgeInRecord>
   /** The account's requests: the bell lists those its contacts made of it. */
   requests: readonly PaymentRequest[]
@@ -400,6 +405,27 @@ function bridgeInEntries(sources: NotificationSources): DerivedNotification[] {
   })
 }
 
+/** Something new in the wallet that the bell announces once: its copy is keyed by `id`. */
+export interface WalletNews {
+  id: string
+  /** When it shipped. */
+  at: number
+  icon: string
+}
+
+/** One entry per note about something new; like a fixed bug report, it rings when first seen. */
+function newsEntries(sources: NotificationSources): DerivedNotification[] {
+  return (sources.news ?? []).map((news) => ({
+    id: `news:${news.id}`,
+    about: { kind: "news", id: news.id },
+    timestampMs: news.at,
+    severity: "info",
+    icon: news.icon,
+    pending: false,
+    target: { type: "news", id: news.id },
+  }))
+}
+
 /** One entry per bug report the team marked fixed; it rings when first seen, whatever its age. */
 function bugReportEntries(sources: NotificationSources): DerivedNotification[] {
   return sources.bugReports.flatMap((report): DerivedNotification[] =>
@@ -599,6 +625,7 @@ export function deriveNotifications(
     ...oldVersionWithdrawalEntries(sources),
     ...bridgeInEntries(sources),
     ...bugReportEntries(sources),
+    ...newsEntries(sources),
     ...incomingRequestEntries(sources),
     ...claimedPaidEntries(sources),
     ...rowEntries(sources, reversed),

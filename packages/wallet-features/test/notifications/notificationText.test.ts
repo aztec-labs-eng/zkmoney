@@ -446,3 +446,11 @@ describe("a deposit on its way to an investing asset", () => {
     )
   })
 })
+
+describe("news of the wallet", () => {
+  it("words ETH in Investments from its id, and any other id plainly", () => {
+    const text = (id: string) => notificationText({ about: { kind: "news", id } }, undefined)
+    expect(text("eth-in-investments")).toEqual(copy.news["eth-in-investments"])
+    expect(text("unknown")).toEqual({ title: copy.newsFallback, description: "" })
+  })
+})

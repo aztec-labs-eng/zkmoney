@@ -48,6 +48,14 @@ export default {
     failedDescription: "Your {amount} stayed in your wallet on {network}.",
     otherChain: "the other network",
   },
+  // Proposed copy, pending review: what the bell announces as new, by its id.
+  newsFallback: "Something new in zk.money",
+  news: {
+    "eth-in-investments": {
+      title: "ETH is now in Investments",
+      description: "Make your ETH private. Open Investments to add some.",
+    },
+  } as Record<string, { title: string; description: string } | undefined>,
   bugReport: {
     fixed: "A bug you reported is fixed",
     fixedDescription: "“{text}” Retry the flow.",

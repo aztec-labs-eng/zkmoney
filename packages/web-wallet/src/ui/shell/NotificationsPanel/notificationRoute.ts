@@ -64,6 +64,7 @@ export function notificationRoute(
   if (t.type === "backup.add") return { to: "/activity", state: { openPasskeys: true } }
   if (t.type === "previous.move") return { to: "/settings", state: { openAccountHistory: true } }
   if (t.type === "bugReport.list") return { to: BUG_REPORTS_PATH }
+  if (t.type === "news") return { to: INVEST_PATH }
   if (t.type === "registration.pending") {
     // A payment link's registration is Home's: its claim runs there and its review reports it, so
     // the wizard's deposit ask is never the place to land.

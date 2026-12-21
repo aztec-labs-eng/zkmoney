@@ -33,6 +33,7 @@ import type {
   WalletIdentity,
   Transaction,
   UpgradePricing,
+  WalletNews,
 } from "@obsidion/front-core/headless"
 import { flowCopy } from "../operations/operationCopy"
 import { listsEnding } from "../operations/operationEntries"
@@ -106,9 +107,14 @@ export function bellRows(
   })
 }
 
+const NO_NEWS: ReadonlyStore<readonly WalletNews[]> = memoryStore<readonly WalletNews[]>(
+  [],
+).readonly
+
 /**
  * The records the bell's entries are read from: `rows` are the activity rows and links read,
- * `requests` hold the requests the account's contacts made of it, and `contacts` say whose it lists.
+ * `requests` hold the requests the account's contacts made of it, `contacts` say whose it lists,
+ * and `news` what is new in the wallet.
  */
 export function notificationSources(
   feed: ReadonlyStore<FeedBase>,
@@ -122,6 +128,7 @@ export function notificationSources(
   requests: Pick<Requests, "view" | "loaded">,
   contacts: ReadonlyStore<ContactDirectory>,
   bugReports: ReadonlyStore<RecordSet<BugReport>>,
+  news: ReadonlyStore<readonly WalletNews[]> = NO_NEWS,
 ): ReadonlyStore<NotificationSources> {
   return derived(
     [
@@ -138,6 +145,7 @@ export function notificationSources(
       requests.loaded,
       contacts,
       bugReports,
+      news,
     ] as const,
     (
       feed,
@@ -153,6 +161,7 @@ export function notificationSources(
       requestsLoaded,
       directory,
       bugReports,
+      news,
     ) => ({
       rows: rows.records,
       links: rows.links,
@@ -176,6 +185,7 @@ export function notificationSources(
       account: identity.value?.address,
       previousAccount,
       bugReports: bugReports.records,
+      news,
       operations: {
         ended: ended.filter(listsEnding),
         // A sent withdrawal is already its own record's live row.

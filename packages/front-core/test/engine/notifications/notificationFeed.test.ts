@@ -227,6 +227,20 @@ describe("bridge entries", () => {
     })
   })
 
+  it("rings once for news of the wallet, whatever its age, and opens it by its id", () => {
+    expect(ids(sources({}))).toEqual([])
+    const news = { id: "eth-in-investments", at: NOW - 72 * HOUR, icon: "eth-line" }
+    const [entry] = deriveNotifications(sources({ news: [news] }), new Map(), NOW)
+    expect(isOld(entry!, () => false, NOW)).toBe(false)
+    expect(entry).toMatchObject({
+      id: "news:eth-in-investments",
+      about: { kind: "news", id: "eth-in-investments" },
+      severity: "info",
+      timestampMs: news.at,
+      target: { type: "news", id: "eth-in-investments" },
+    })
+  })
+
   it("keeps an earlier claim's unread ending when the address is paid and claimed again", () => {
     const first = {
       inboxIndex: "3",

@@ -158,6 +158,7 @@ import { historicImports } from "./migration/historicActivityImport"
 import { upgradeStatusStore } from "./migration/upgradeStatus"
 import { upgradeLockReads } from "./migration/upgradeLock"
 import { bell, bellRows, notificationSources } from "../notifications/notifications"
+import { walletNews } from "../notifications/walletNews"
 import { TICKET_CLAIM_IO, ticketClaim } from "./paylink/ticketClaim"
 import { claimVerdictNow } from "./claimVerdict"
 import type { OwedRegistration } from "./registration/owedRegistration"
@@ -296,6 +297,7 @@ function views(
     requests,
     session.contacts ? derived([session.contacts.view], selectContactDirectory) : NO_CONTACTS,
     session.bugReports.list,
+    memoryStore(walletNews(session.page.config.invest)).readonly,
   )
   // Home: the window, with every pending row and request payment.
   const homeRows = mergedRows([transfers.view, reads.pending, reads.paying, reads.transfers])

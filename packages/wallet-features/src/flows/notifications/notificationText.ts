@@ -602,6 +602,8 @@ export function notificationText(
               }),
       }
     }
+    case "news":
+      return copy.news[about.id] ?? { title: copy.newsFallback, description: "" }
     case "bugReportFixed": {
       const { text } = about.report
       return {
