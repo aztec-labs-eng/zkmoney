@@ -198,8 +198,9 @@ describe("a token the landed broadcast does not route", () => {
     const w = await pipelineWorld()
     await setCursor(w, w.l1.head - 1n)
     const sipa = await observed(w, 1, { phase: "sweeping", startTime: Date.now() - 60_000, origin })
-    // Its broadcast landed, naming `tokens`. An older build's send named none.
-    const owed = { kind: "deposit", source: { type: "slot" } } as const
+    // Its broadcast, owed once its funds were seen, landed naming `tokens`. An older build's send
+    // named none.
+    const owed = { kind: "deposit", source: { type: "slot" }, fundedAt: 1 } as const
     await w.store.apply(sipa.address, { type: "broadcastOwed", address: sipa.address, owed, at: 1 })
     await w.store.apply(sipa.address, { type: "broadcastProving", operationId: "op" })
     if (tokens) await w.store.apply(sipa.address, { type: "broadcastSent", tokens })
