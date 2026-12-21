@@ -49,7 +49,16 @@ describe("claims", () => {
     expect(w.l1.calls.length).toBe(calls)
   })
 
-  it("leaves an unsettled sweep pendingClaim and claims nothing yet", async () => {
+  it("claims a run's sweeps at one chain-head anchor, with one sync", async () => {
+    const { w } = await twoSweeps()
+    w.l2.block = 42
+
+    await w.claim()
+    expect(w.l2.claimAnchors).toEqual([42, 42])
+    expect(w.l2.syncs).toBe(1)
+  })
+
+  it("leaves an unsettled sweep pendingClaim, and claims and syncs nothing yet", async () => {
     const w = await pipelineWorld()
     const sipa = await w.announced(1)
     w.pay(sipa.address, ONE)
@@ -58,11 +67,12 @@ describe("claims", () => {
 
     expect(await w.claim()).toMatchObject({ claimed: 0, pendingSettlement: 1 })
     expect(w.l2.claims).toEqual([])
+    expect(w.l2.syncs).toBe(0)
     expect(await w.get(sipa.address)).toMatchObject({
       phase: "pendingClaim",
       inboxIndex: "7",
       netAmount: (ONE - FEE).toString(),
-      amount: "0.9",
+      amountAtomic: "900000000000000000",
     })
   })
 

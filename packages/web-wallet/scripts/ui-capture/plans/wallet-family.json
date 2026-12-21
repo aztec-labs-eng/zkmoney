@@ -1,0 +1,81 @@
+{
+  "scenario": "activity",
+  "bootstrap": "/wallet?demo=activity&flowFixture=success",
+  "path": "/wallet?demo=activity&flowFixture=success",
+  "ready": {
+    "testId": "wallet"
+  },
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 800
+    },
+    {
+      "action": "screenshot",
+      "file": "wallet-top.png",
+      "state": "Wallet, activity feed"
+    },
+    {
+      "action": "scroll",
+      "selector": ".ww-main",
+      "top": "end"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "wallet-cards.png",
+      "state": "Wallet, Requests and Paylinks cards with counts"
+    },
+    {
+      "action": "goto",
+      "path": "/requests"
+    },
+    {
+      "action": "waitFor",
+      "testId": "requests"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "requests-top.png",
+      "state": "Requests, Received"
+    },
+    {
+      "action": "scroll",
+      "selector": ".ww-main",
+      "top": "end"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "requests-sent.png",
+      "state": "Requests, Sent"
+    },
+    {
+      "action": "goto",
+      "path": "/paylinks"
+    },
+    {
+      "action": "waitFor",
+      "testId": "paylinks"
+    },
+    {
+      "action": "wait",
+      "ms": 600
+    },
+    {
+      "action": "screenshot",
+      "file": "paylinks.png",
+      "state": "Paylinks, chain time read, Cancel offered"
+    }
+  ]
+}

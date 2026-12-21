@@ -9,6 +9,7 @@ import { parseEscrowAmount } from "../../utils/escrowAmount"
 import type { StoredRequest } from "../../engine/messaging/requests"
 import type { SipaOrigin } from "../../engine/deposits/sipaDeposits"
 import { WalletError } from "../../engine/errors"
+import type { PayDetailsRef } from "../payDetails/payDetailsCodec"
 import { encodeRequestInline, type SipaLinkPreimage } from "./requestInlineCodec"
 
 /** The payee's pay page carrying this request: `<wallet origin>/pay/<tag>#<fragment>`. */
@@ -37,12 +38,14 @@ export interface MintRequestLinkArgs {
   sipaAddress?: string
   sipaPreimage?: SipaLinkPreimage
   /**
-   * Mint a compact Receive code; `requestId` must come from `randomCodeRequestId`. One without an
-   * amount is unlisted.
+   * Mint a compact Receive code; `requestId` must come from `randomCodeRequestId`. It is unlisted
+   * until it is handed out.
    */
   compact?: boolean
   /** A compact code's `sipaDeploymentTag` for `sipaAddress`. */
   sipaDeployment?: string
+  /** The requester's other ways to pay that the link shows. */
+  payDetails?: PayDetailsRef
 }
 
 /** What a link carries so a payer can re-predict the SIPA that `origin` records. */
@@ -102,12 +105,10 @@ export function buildRequestShareUrl(
         ...(request.requesterAddress !== undefined && {
           requesterAddress: request.requesterAddress,
         }),
-        amountAtomic: BigInt(request.amountAtomic ?? "0"),
+        amountAtomic: BigInt(request.amountAtomic),
         tokenAddress,
         tokenSymbol: request.asset,
-        // Preserve absence for legacy 6-dp rows so the decoder's 6-dp fallback remains
-        // authoritative.
-        ...(request.tokenDecimals !== undefined && { tokenDecimals: request.tokenDecimals }),
+        tokenDecimals: request.tokenDecimals,
         ...(request.note !== undefined && { note: request.note }),
         ...(request.expiresAt !== undefined && { expiresAt: request.expiresAt }),
         networkId,
@@ -123,15 +124,11 @@ export function buildRequestShareUrl(
 
 /** Throws `invariant` for an unparseable non-empty amount. */
 export function mintRequestLink(args: MintRequestLinkArgs): MintedRequestLink {
-  let human = 0
   let amountAtomic = "0"
   if (args.amountInput.trim()) {
     try {
       const escrow = parseEscrowAmount(args.amountInput, args.tokenDecimals)
-      if (escrow.human > 0) {
-        human = escrow.human
-        amountAtomic = escrow.atomic.toString()
-      }
+      if (escrow.atomic > 0n) amountAtomic = escrow.atomic.toString()
     } catch {
       throw new WalletError("invariant", `invalid amount: ${args.amountInput}`)
     }
@@ -154,12 +151,12 @@ export function mintRequestLink(args: MintRequestLinkArgs): MintedRequestLink {
     sipaPreimage: args.sipaPreimage,
     compact: args.compact,
     sipaDeployment: args.sipaDeployment,
+    payDetails: args.payDetails,
   })
 
   const row: StoredRequest = {
     id: args.requestId,
     contactTag: "",
-    amount: human,
     asset: args.tokenSymbol,
     direction: "outgoing",
     status: "pending",
@@ -175,7 +172,7 @@ export function mintRequestLink(args: MintRequestLinkArgs): MintedRequestLink {
     requesterAddress: args.requesterAddress,
     sipaAddress: args.sipaAddress,
     sipaPreimage: args.sipaPreimage,
-    ...(args.compact && human === 0 ? { unlisted: true } : {}),
+    ...(args.compact ? { unlisted: true } : {}),
   }
 
   return {

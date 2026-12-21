@@ -21,13 +21,25 @@ capture_command() {
   shift
   local log="${DEPLOY_LOG_DIR}/${name}.log" command
   printf -v command ' %q' "${@/#"${REPO_ROOT}/"/}"
-  printf '[%s] $%s\n' "${name}" "${command}" >&2
+  local layer_color="" gray="" green="" red="" reset=""
+  if [[ -t 2 || ${GITHUB_ACTIONS:-} = true ]]; then
+    gray=$'\e[90m' green=$'\e[38;5;65m' red=$'\e[31m' reset=$'\e[0m'
+    case "${name}" in
+      images|*-backend) layer_color=$'\e[34m' ;;
+      terraform) layer_color=$'\e[35m' ;;
+      *contracts*|check-factory) layer_color=$'\e[36m' ;;
+      *wallet) layer_color=$'\e[33m' ;;
+      *) layer_color=$'\e[37m' ;;
+    esac
+  fi
+  local label="${layer_color}[${name}]${reset}"
+  printf '%s %s$%s%s\n' "${label}" "${gray}" "${command}" "${reset}" >&2
   "$@" 2>&1 | { trap '' INT; capture_log "${name}"; } > "${log}" || status=$?
   if [ "${status}" = 0 ]; then
-    printf '[%s] succeeded (%ss)\n' "${name}" "$((SECONDS - started))" >&2
+    printf '%s %ssucceeded (%ss)%s\n' "${label}" "${green}" "$((SECONDS - started))" "${reset}" >&2
     rm -f "${log}"
   else
-    printf '[%s] failed (exit %s, %ss)\n' "${name}" "${status}" "$((SECONDS - started))" >&2
+    printf '%s %sfailed (exit %s, %ss)%s\n' "${label}" "${red}" "${status}" "$((SECONDS - started))" "${reset}" >&2
   fi
   return "${status}"
 }

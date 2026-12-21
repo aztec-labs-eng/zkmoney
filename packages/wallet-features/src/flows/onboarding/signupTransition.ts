@@ -107,6 +107,8 @@ export type SignupEvent<P extends CreateTypes = CreateTypes> =
   | { type: "to"; step: Step }
   | { type: "checking"; handle: string }
   | { type: "checked"; taken: boolean }
+  /** The tag field changed: a note about the tag it held no longer applies. */
+  | { type: "typed" }
   | { type: "inviteFailed"; note?: InviteNote }
   | { type: "inviteSettled" }
   | { type: "settled"; route?: ChosenTag["route"]; handle: string; chosen?: string }
@@ -158,6 +160,8 @@ export function signupTransition<P extends CreateTypes>(
       return { ...s, step: e.step }
     case "checking":
       return { ...s, handle: e.handle, inviteBusy: true, inviteNote: undefined }
+    case "typed":
+      return s.inviteNote ? { ...s, inviteNote: undefined } : s
     case "checked":
       if (e.taken)
         return { ...s, inviteBusy: false, inviteNote: { kind: "taken", handle: s.handle } }

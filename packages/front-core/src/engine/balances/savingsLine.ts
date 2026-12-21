@@ -6,7 +6,6 @@ import {
   holdingValue,
   type HoldingPrice,
 } from "../../core/services/holdings/holdingFigures"
-import type { SavingsDirection } from "../../core/services/savings/types"
 import type { ChainReads, SavingsPrice, SavingsPriceRead } from "../../oxide/chainReads"
 import {
   balanceToMove,
@@ -14,7 +13,7 @@ import {
   type TokenAmount,
 } from "../backup/backupRotations"
 import { WalletError } from "../errors"
-import type { MoveRecord } from "../moves/moveTransition"
+import type { MoveDirection, MoveRecord } from "../moves/moveTransition"
 import type { QueryState } from "../runtime/query"
 import type { Service } from "../runtime/service"
 import type { Session, CorePage } from "../session/session"
@@ -72,7 +71,11 @@ export interface SavingsLineFigures {
 export interface SavingsLine {
   /** The profile's lines in its order, then each unlisted one the account holds, exit-only. */
   lines: readonly SavingsLineFigures[]
-  /** Every line's shares are read and the first price read has answered, with a price or not. */
+  /**
+   * The deployment is read and, where the account has lines, every line's shares are read and the
+   * first price read has answered, with a price or not. With no lines, nothing is held once every
+   * deployment holding's shares are read for the account, or at once on a deployment with none.
+   */
   hydrated: boolean
   /**
    * When the balance store last read each of the deployment's holdings' shares, by holding id. A
@@ -184,7 +187,10 @@ export function selectSavingsLine(
   return {
     lines,
     hydrated:
-      prices.status !== "pending" && lines.length > 0 && lines.every((l) => l.shares !== undefined),
+      !!deployment &&
+      (lines.length === 0
+        ? deployment.holdings.every((holding) => entryOf(holding) !== undefined)
+        : prices.status !== "pending" && lines.every((l) => l.shares !== undefined)),
     sharesReadAt: new Map(
       (deployment?.holdings ?? []).flatMap((holding) => {
         const at = entryOf(holding)?.readAt
@@ -334,7 +340,7 @@ export function moveOutSource(savings: SavingsLine): PricedLine | undefined {
  */
 export function moveLine(
   savings: SavingsLine,
-  direction: SavingsDirection,
+  direction: MoveDirection,
   picked?: string,
 ): SavingsLineFigures | undefined {
   if (picked === undefined)
@@ -344,7 +350,7 @@ export function moveLine(
 }
 
 /** The lines a move can go through: listed ones going in, those with shares going out. */
-export const moveLines = (savings: SavingsLine, direction: SavingsDirection) =>
+export const moveLines = (savings: SavingsLine, direction: MoveDirection) =>
   savings.lines.filter(({ line, shares }) =>
     direction === "in" ? !line.exitOnly : (shares ?? 0n) > 0n,
   )

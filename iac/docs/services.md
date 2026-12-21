@@ -165,7 +165,7 @@ Then send an event through the wallet (`/svc/usage/events`) and check the stored
 
 ### Set the mobile app's minimum version
 
-A phone whose app is older than its platform's minimum shows an Update screen with one button, which opens the app's store page, and nothing else. The staging app reads the staging tier's minimum, and the production app reads prod's. With no minimum, or one the service can't read, every build runs, and so does every phone that can't reach the service.
+A phone whose app is older than its platform's minimum shows an Update screen with one button, which opens the app's store page, and nothing else. The staging app runs on dev and reads dev's minimum, and the production app reads prod's. With no minimum, or one the service can't read, every build runs, and so does every phone that can't reach the service.
 
 1. Name the oldest build that may still run, in the form the app reports its version: `<version>+<build>`. Error reports and analytics events carry it as `app_version`. iOS numbers its builds by the UTC minute they were made, such as `0.0.1+202612031200`. Android numbers them by the minutes since 1970, such as `0.0.1+29409840`. A bare version, such as `1.2.0`, stops every build of an older version, whatever its build number.
 2. Set it for each platform that needs one:
@@ -189,7 +189,7 @@ To lift a minimum, delete its key (`aws ssm delete-parameter --name /obsidion/$E
 
 ### Send error reports to Sentry
 
-With `SENTRY_DSN` set, zkmoney-api sends each error report to Sentry and writes no `error_reports` row. Without it, reports stay in Postgres. [Error reports](../../docs/analytics/dashboards.md#sentry) lists what a report holds when it reaches Sentry.
+With `SENTRY_DSN` set, zkmoney-api sends each error report to Sentry and writes no `error_reports` row. Without it, reports stay in Postgres. [Error reports](../../internal-docs/analytics/dashboards.md#sentry) lists what a report holds when it reaches Sentry.
 
 Set Sentry up once, as an owner of the organization:
 
@@ -250,7 +250,7 @@ Apply the prod account root's Sentinel subscription removal before applying the 
 
 A new container service touches the package, the image recipe, Terraform, secrets and possibly the database. Use account-service and zkmoney-api as templates.
 
-1. **Package.** Create `packages/backend/<name>` with a `GET /health` route. Load secrets with `@obsidion/service-runtime/secrets` (`OBSIDION_SECRETS_SOURCE=aws`). Follow [package graph rules](../../docs/conventions/package-graph.md).
+1. **Package.** Create `packages/backend/<name>` with a `GET /health` route. Load secrets with `@obsidion/service-runtime/secrets` (`OBSIDION_SECRETS_SOURCE=aws`). Follow [package graph rules](../../internal-docs/conventions/package-graph.md).
 2. **Image.** Add an entry to [`packages/backend/images.json`](../../packages/backend/images.json): `dir`, `entry`, `kind` (`service` or `scheduled`), `maxBytes`, and `migrations` plus `migrationsDir` if it has a database.
 3. **Terraform.** In `iac/modules/app-tier/`:
    - Add `<name>.tf` using `../lib/ecs-service`. Pick an unused listener rule priority.

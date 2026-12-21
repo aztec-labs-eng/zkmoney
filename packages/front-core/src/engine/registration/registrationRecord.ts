@@ -193,6 +193,8 @@ export interface RegistrationTerms {
   /** The link pays the signed deposit as quoted: no ticket priced it, so a renewal it covers keeps
    *  it bound. */
   paylinkDeposit?: boolean
+  /** The past-user check handed out that link: a tab without it reopens the check. */
+  paylinkPastUser?: boolean
   /** The link's note, base units, and its creator's tag: a review names them once the link reads
    *  as claimed and its note no longer can. */
   paylinkAmount?: string

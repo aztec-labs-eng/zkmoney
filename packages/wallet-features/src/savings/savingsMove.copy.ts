@@ -8,6 +8,5 @@ export default {
   switching: "Switching",
   movingIn: "Moving to Savings",
   movingOut: "Moving to Main Account",
-  // Proposed copy, pending review.
   vaultName: "Savings ({symbol})",
 } as const

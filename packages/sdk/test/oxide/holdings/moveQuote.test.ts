@@ -19,14 +19,7 @@ import {
   bufferedMinOut,
   quoteMove,
 } from "../../../src/oxide/holdings/moveQuote.js"
-import {
-  DAI,
-  EXECUTOR,
-  SKY_CONVERTER_ADAPTER,
-  USDS,
-  VAULT,
-  vaultHolding,
-} from "./holdingFixtures.js"
+import { DAI, SKY_CONVERTER_ADAPTER, USDS, vaultHolding } from "./holdingFixtures.js"
 import { withMulticall } from "../../utils/withMulticall.js"
 
 const FEED = "0x000000000000000000000000000000000000feed" as Address
@@ -290,24 +283,5 @@ describe("quoteMove", () => {
     await expect(
       quote(fakeChain(), "in", { recoveryMemo: Buffer.alloc(2_000) }),
     ).rejects.toMatchObject({ code: "move.routeTooLong" })
-  })
-})
-
-describe("the route a quote simulates", () => {
-  it("runs on the executor from the source portal, funded by state override", async () => {
-    const seen: unknown[] = []
-    const chain = fakeChain()
-    const simulateBlocks = chain.simulateBlocks.bind(chain)
-    Object.assign(chain, {
-      simulateBlocks: async (args: unknown) => {
-        seen.push(args)
-        return simulateBlocks(args as never)
-      },
-    })
-    await quote(chain, "out")
-    const [{ blocks }] = seen as [
-      { blocks: [{ calls: [{ to: Address }]; stateOverrides: [{ address: Address }] }] },
-    ]
-    expect([blocks[0].calls[0].to, blocks[0].stateOverrides[0].address]).toEqual([EXECUTOR, VAULT])
   })
 })

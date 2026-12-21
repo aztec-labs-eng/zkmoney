@@ -1,4 +1,4 @@
-/** A second send waits for the first to release the anchor pin, instead of failing at once. */
+/** A second send waits for the first one's turn to end, instead of failing at once. */
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { NO_WAIT } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
@@ -82,25 +82,39 @@ describe("ObsidionWallet send turns", () => {
 /**
  * A wallet over a fake PXE and node whose sends each submit a tx that expires `expiresInS` after
  * it is proven. The node holds every tx pending until the test sets `chain.mined`, and fails the
- * next `chain.failedReads` receipt reads; the pace moves the clock by each wait. `waits` records
- * what the sends report of their wait for the last tx.
+ * next `chain.failedReads` receipt reads and the next `chain.failedSyncs` syncs; the pace moves the clock by each wait. `waits` records
+ * what the sends report of their wait for the last tx. Each sync moves the PXE one block, and
+ * `proved` records the block each proof ran at. A proof finishes once `proving` resolves.
  */
-function sendsOverFakeChain(expiresInS = 0) {
-  const chain = { mined: false, failedReads: 0 }
+function sendsOverFakeChain(expiresInS = 0, proving: Promise<void> = Promise.resolve()) {
+  const chain = { mined: false, failedReads: 0, failedSyncs: 0 }
   const sent: string[] = []
   const syncs: { mined: boolean; at: number }[] = []
+  const proved: number[] = []
+  let block = 0
   const pxe = {
-    sync: async () => void syncs.push({ mined: chain.mined, at: Date.now() }),
-    getSyncedBlockHeader: async () => ({ globalVariables: { blockNumber: 1 } }),
-    proveTx: async () => ({
-      publicInputs: {
-        gasUsed: Gas.empty(),
-        expirationTimestamp: expiresInS ? BigInt(Math.floor(Date.now() / 1000) + expiresInS) : 0n,
-        constants: { anchorBlockHeader: { globalVariables: { timestamp: 0n } } },
-      },
-      getOffchainEffects: () => [],
-      toTx: async () => ({ getTxHash: () => TxHash.fromField(new Fr(sent.length + 1)) }),
-    }),
+    sync: async () => {
+      if (chain.failedSyncs > 0) {
+        chain.failedSyncs--
+        throw new Error("node unreachable")
+      }
+      block++
+      syncs.push({ mined: chain.mined, at: Date.now() })
+    },
+    getSyncedBlockHeader: async () => ({ globalVariables: { blockNumber: block } }),
+    proveTx: async () => {
+      proved.push(block)
+      await proving
+      return {
+        publicInputs: {
+          gasUsed: Gas.empty(),
+          expirationTimestamp: expiresInS ? BigInt(Math.floor(Date.now() / 1000) + expiresInS) : 0n,
+          constants: { anchorBlockHeader: { globalVariables: { timestamp: 0n } } },
+        },
+        getOffchainEffects: () => [],
+        toTx: async () => ({ getTxHash: () => TxHash.fromField(new Fr(sent.length + 1)) }),
+      }
+    },
   }
   const node = {
     getNodeInfo: async () => ({
@@ -169,7 +183,7 @@ function sendsOverFakeChain(expiresInS = 0) {
         fee: { gasSettings: { maxFeesPerGas: new GasFees(1, 1) } },
       } as never,
     )
-  return { chain, sent, syncs, waits, send, payload }
+  return { chain, sent, syncs, proved, waits, wallet, send, payload }
 }
 
 describe("ObsidionWallet sends after a send that did not wait", () => {
@@ -236,15 +250,56 @@ describe("ObsidionWallet sends after a send that did not wait", () => {
     expect(waits).toEqual([true, false])
   })
 
-  it("leaves nothing to wait for after a send that waited for its own receipt", async () => {
+  it("advances after a send that waited for its own receipt, and leaves nothing to wait for", async () => {
     vi.useFakeTimers({ toFake: ["Date"] })
     const { chain, syncs, waits, send } = sendsOverFakeChain()
     chain.mined = true
 
     await send()
-    await send(NO_WAIT)
+    // The entry sync, then one more once the receipt is in, so reads see the tx.
     expect(syncs).toHaveLength(2)
+    await send(NO_WAIT)
+    expect(syncs).toHaveLength(3)
     expect(waits).toEqual([])
+  })
+
+  it("returns the receipt of a send that landed when the sync after it fails", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const proving = deferred()
+    const { chain, sent, syncs, send } = sendsOverFakeChain(0, proving.promise)
+    chain.mined = true
+
+    const landed = send()
+    await flush()
+    expect(syncs).toHaveLength(1)
+    chain.failedSyncs = 1
+    proving.resolve()
+    await expect(landed).resolves.toMatchObject({ receipt: { status: TxStatus.PROPOSED } })
+    expect(sent).toHaveLength(1)
+  })
+})
+
+describe("ObsidionWallet send anchor", () => {
+  it("proves at the entry sync's block, and an advance asked for mid-send runs after submit, before the receipt", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    const proving = deferred()
+    const { chain, sent, syncs, proved, wallet, send } = sendsOverFakeChain(0, proving.promise)
+
+    let landed = false
+    const sending = send().then(() => void (landed = true))
+    await flush()
+    expect(proved).toEqual([1])
+    const advanced = wallet.advance()
+    await flush()
+    expect(syncs).toHaveLength(1)
+    proving.resolve()
+    await advanced
+    expect(sent).toHaveLength(1)
+    expect(syncs).toHaveLength(2)
+    expect(landed).toBe(false)
+    chain.mined = true
+    await sending
   })
 })
 

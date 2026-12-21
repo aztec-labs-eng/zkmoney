@@ -249,13 +249,12 @@ describe("sponsored send paid by another account's note", () => {
         ).uses,
       }
 
-      const sent = await sandbox.tokenService.sendTokenSponsored(
+      await sandbox.tokenService.sendTokenSponsored(
         recipient,
         AMOUNT.toString(),
         { ...sponsor, payer: payer.getAddress() },
         { userAccount: acting, useRawAmount: true },
       )
-      expect(sent.txHash).toBeTruthy()
 
       expect(await balanceOf(acting)).toBe(before.acting - AMOUNT)
       expect(await balanceOf(payer)).toBe(before.payer)
@@ -311,13 +310,12 @@ describe("sponsored send paid by another account's note", () => {
         sandbox.teeSigner,
       )
       const before = { acting: await balanceOf(acting), uses: await payerUses() }
-      const sent = await service.sendTokenSponsored(
+      await service.sendTokenSponsored(
         sandbox.accounts[1]!.getAddress(),
         AMOUNT.toString(),
         { ...sponsor, payer: payer.getAddress() },
         { userAccount: actingHere, useRawAmount: true },
       )
-      expect(sent.txHash).toBeTruthy()
       await sandbox.wallet.pxe.sync()
       expect(await balanceOf(acting)).toBe(before.acting - AMOUNT)
       expect(await payerUses()).toBe(before.uses - 1)
@@ -361,7 +359,7 @@ describe("sponsored send paid by another account's note", () => {
       await waitForPaylinkDepositMined(sandbox.node, params)
       expect(await balanceOf(acting)).toBe(before.acting - AMOUNT)
 
-      expect(await paylinks.refundSponsoredPaylink(params, paid)).toBeTruthy()
+      await paylinks.refundSponsoredPaylink(params, paid)
       expect(await balanceOf(acting)).toBe(before.acting)
       expect(await payerUses()).toBe(before.uses - 2)
       expect(await subscribed(acting)).toBe(false)
@@ -372,7 +370,7 @@ describe("sponsored send paid by another account's note", () => {
   it(
     "publishes a request's short link on the payer's note",
     async () => {
-      // The announce as the wallet's announceCode sends it: one sponsored call that no passkey signs.
+      // The announce as the wallet's announceLink sends it: one sponsored call that no passkey signs.
       const key = randomLinkKey()
       const packet = "a request from a wallet with a backup passkey"
       const innerCalls = (

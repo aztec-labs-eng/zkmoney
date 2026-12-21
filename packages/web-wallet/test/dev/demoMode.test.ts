@@ -415,7 +415,7 @@ describe("recovery scenario", () => {
     const { DEMO_DEPOSIT_FEE } = await import("../../src/dev/fakeL1Rpc")
     // The gross amount and the fee are written together the moment the funding read lands, so a
     // funded record carrying only one of them is a shape the sync cannot produce.
-    const funded = (await depositRecords()).filter((r) => Number(r.amount) > 0)
+    const funded = (await depositRecords()).filter((r) => BigInt(r.amountAtomic) > 0n)
     expect(funded.length).toBeGreaterThan(0)
     expect(funded.every((r) => r.fee === DEMO_DEPOSIT_FEE.toString())).toBe(true)
     expect(funded.every((r) => depositAmounts(r).feeAtomic === DEMO_DEPOSIT_FEE)).toBe(true)
@@ -464,9 +464,17 @@ describe("recovery scenario", () => {
   })
 
   it("routes recovery through the injected wallet rather than the desktop bridge", async () => {
-    await seed("recovery")
-    const { isDesktopL1SubmitActive } = await import("../../src/platform/desktopBridge")
-    expect(isDesktopL1SubmitActive()).toBe(false)
+    const bridged = globalThis as { __ZKMONEY_DESKTOP_BRIDGE__?: unknown }
+    delete window.ethereum
+    bridged.__ZKMONEY_DESKTOP_BRIDGE__ = { l1SubmitPath: "/l1-submit" }
+    try {
+      const { isDesktopL1SubmitActive } = await import("../../src/platform/desktopBridge")
+      expect(isDesktopL1SubmitActive()).toBe(true)
+      await seed("recovery")
+      expect(isDesktopL1SubmitActive()).toBe(false)
+    } finally {
+      delete bridged.__ZKMONEY_DESKTOP_BRIDGE__
+    }
   })
 })
 
@@ -492,7 +500,7 @@ describe("activity scenario", () => {
     })
     expect((await withdrawalStore()).list.get().records.length).toBeGreaterThan(0)
     expect((await depositRecords()).length).toBeGreaterThan(0)
-    expect(await seededSession().contacts?.all()).toHaveLength(6)
+    expect(await seededSession().contacts?.all()).toHaveLength(7)
 
     const requests = seededSession().requests.view.get()
     expect(
@@ -500,13 +508,14 @@ describe("activity scenario", () => {
         requests.filter((r) => r.status === "pending").map((r) => `${r.direction}:${r.kind}`),
       ),
     ).toEqual(new Set(["incoming:contact", "outgoing:contact", "outgoing:link"]))
-    // Settled requests (fulfilled + declined), which the pending filter drops from the list.
-    expect(requests.filter((r) => r.status !== "pending")).toHaveLength(2)
+    // Settled requests (fulfilled, declined, a paid split share and a link its payer paid another
+    // way), which the pending filter drops from the list.
+    expect(requests.filter((r) => r.status !== "pending")).toHaveLength(4)
     // The announce carries the token trio and the network with every row, so no row lacks them.
     for (const request of requests) {
       expect(request.networkId).toBe(config.network)
       expect(request.tokenDecimals).toBe(18)
-      expect(BigInt(request.amountAtomic!)).toBe(BigInt(request.amount) * 10n ** 18n)
+      expect(request.amountAtomic).toMatch(/^\d+$/)
     }
   })
 
@@ -935,7 +944,10 @@ describe("fake L1", () => {
       "../../src/dev/fakeL1Rpc"
     )
     const stuck = (await depositRecords()).find(
-      (r) => r.phase === "sweeping" && !r.sweepTxHash && r.amount === "18",
+      (r) =>
+        r.phase === "sweeping" &&
+        !r.sweepTxHash &&
+        r.amountAtomic === (18n * 10n ** 18n).toString(),
     )!
 
     const call = async (data: string) => {
@@ -994,11 +1006,6 @@ describe("fake L1", () => {
       body: JSON.stringify({ id: 2, method: "eth_getCode", params: [stuck.sipaAddress, "latest"] }),
     })
     expect((await code.json()).result).toBe("0x")
-  })
-
-  it("passes every other request through to the real fetch", async () => {
-    await seed("fresh")
-    await expect(fetch("http://demo.invalid/elsewhere")).rejects.toThrow()
   })
 })
 

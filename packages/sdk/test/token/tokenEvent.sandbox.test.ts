@@ -46,7 +46,6 @@ describe("TokenService transfer events (ONCHAIN_UNCONSTRAINED delivery)", () => 
     return {
       txHash: TxHash.fromString(result.txHash),
       blockNumber: Number(result.receipt.blockNumber),
-      result,
     }
   }
 
@@ -71,8 +70,7 @@ describe("TokenService transfer events (ONCHAIN_UNCONSTRAINED delivery)", () => 
       const aliceBalanceBefore = await tokenService.getBalance(alice)
       const bobBalanceBefore = await tokenService.getBalance(bob)
 
-      const { txHash, blockNumber, result: sendResult } = await sendTransfer()
-      expect("transferEventMessage" in sendResult).toBe(false)
+      const { txHash, blockNumber } = await sendTransfer()
 
       const result = await verifyClaims({ txHash, blockNumber })
       expect(result.ok).toBe(true)

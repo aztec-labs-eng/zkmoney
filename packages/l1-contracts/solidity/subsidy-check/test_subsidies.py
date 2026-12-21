@@ -1,6 +1,5 @@
-"""Tests of subsidies.py: the farm-safety and gas-row rules that zk.money's subsidy check adds to Oxide's registry, and
-the gas-row states and flows that it reads. The evidence cases run on the fixtures of Oxide's registry tests
-(vendor/oxide/l1-contracts/subsidy-check/test_registry.py).
+"""Tests of subsidies.py: the farm-safety and gas-row rules that zk.money's subsidy check adds to the registry, and the
+gas-row states and flows that it reads. The evidence cases run on the fixtures of the registry tests (test_registry.py).
 
 Run: python3 -I test_subsidies.py (check.sh runs it).
 """
@@ -15,7 +14,6 @@ import unittest
 from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[3] / "vendor" / "oxide" / "l1-contracts" / "subsidy-check"))
 sys.path.insert(0, str(HERE))
 
 import flows  # noqa: E402
@@ -159,11 +157,9 @@ class Flows(unittest.TestCase):
         self.assertFalse([p for p in gen.problems([flow], [], {}) if flow.id in p])
 
     def deposit_flows(self, cap: str):
-        """The deposit flows of a mainnet environment whose name core routes deposits on a row that gas.json lacks."""
+        """The deposit flows of a checked environment whose name core routes deposits on a row that gas.json lacks."""
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
-            (root / "profiles").mkdir()
-            (root / "profiles" / "fixture.json").write_text(json.dumps({"chain": {"chainId": 1}}))
             cores = root / "seeds" / "fixture" / "name-cores"
             cores.mkdir(parents=True)
             deployment = {
@@ -175,7 +171,7 @@ class Flows(unittest.TestCase):
             }
             (cores / "nc-fixture.json").write_text(json.dumps({"deployment": deployment}))
             with (
-                mock.patch.object(flows, "PROFILES", root / "profiles"),
+                mock.patch.object(flows, "CHECKED_ENVS", ("fixture",)),
                 mock.patch.object(flows, "SEEDS", root / "seeds"),
             ):
                 return flows.flows()

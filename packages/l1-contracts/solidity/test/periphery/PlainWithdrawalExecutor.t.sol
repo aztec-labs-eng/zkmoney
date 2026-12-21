@@ -93,15 +93,21 @@ contract PlainWithdrawalExecutorTest is Test {
   }
 
   function testForwardsTheCallingFlowToTheWithdrawalSubsidy() external {
+    IExecutor.Flow refund = IExecutor.Flow.FrozenNotesRefund;
+    vm.prank(OWNER);
+    subsidy.setFlowPricing(refund, PlainWithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 100 ether}));
+    asset.mint(address(subsidy), 100 ether);
     asset.mint(address(executor), 10 ether);
-    vm.expectCall(
-      address(subsidy),
-      abi.encodeCall(PlainWithdrawalSubsidy.paySubsidy, (IExecutor.Flow.FrozenNotesRefund, TIP_RECIPIENT))
-    );
+    vm.fee(10 gwei);
+    vm.txGasPrice(10 gwei);
+    uint256 quoted = subsidy.quoteSubsidy(refund);
+    assertGt(quoted, 0, "the refund flow must quote a payout");
+    assertEq(subsidy.quoteSubsidy(WITHDRAWAL), 0, "the withdrawal flow must stay unpriced");
+
     vm.prank(PORTAL);
-    executor.execute(
-      IExecutor.Flow.FrozenNotesRefund, 10 ether, abi.encode(RECIPIENT, 1 ether), abi.encodePacked(TIP_RECIPIENT)
-    );
+    executor.execute(refund, 10 ether, abi.encode(RECIPIENT, 1 ether), abi.encodePacked(TIP_RECIPIENT));
+
+    assertEq(asset.balanceOf(TIP_RECIPIENT), 1 ether + quoted);
   }
 
   function testPaysTheWithdrawalSubsidyToTheTipRecipient() external {

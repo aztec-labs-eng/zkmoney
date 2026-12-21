@@ -121,6 +121,7 @@ describe("rotationDepositOrigin", () => {
 
   it("refuses before any signature when the salt commits to another account", async () => {
     const { run, signAccount, sendTransaction } = recover(rotationFor(addr(0x99)))
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
     await expect(run).rejects.toThrow("does not match the SIPA commitment")
     expect(signAccount).not.toHaveBeenCalled()
     expect(sendTransaction).not.toHaveBeenCalled()

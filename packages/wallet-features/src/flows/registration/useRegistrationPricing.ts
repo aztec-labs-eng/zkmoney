@@ -1,6 +1,6 @@
 /** The session's registration pricing, for views; the queries are wallet-features'. */
 import {
-  memoryStore,
+  UNREAD,
   type PendingRegistrationRecord,
   type QueryState,
   type Session,
@@ -13,7 +13,6 @@ import {
   type RegistrationAskFacts,
 } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
-import { useState } from "react"
 import type { PastUser } from "../../registration/pastUser"
 import { retryPricing, type RegistrationPricing } from "./registrationPricing"
 
@@ -29,11 +28,8 @@ export function useRegistrationPricing(
   schedule = false,
 ) {
   const { sweepFee, registrationSchedule } = pricing
-  const [unread] = useState(
-    () => memoryStore<QueryState<never>>({ status: "pending", refreshing: false }).readonly,
-  )
-  const fee = useStore(enabled ? sweepFee : unread)
-  const amounts = useStore(enabled && schedule ? registrationSchedule : unread)
+  const fee = useStore(enabled ? sweepFee : UNREAD)
+  const amounts = useStore(enabled && schedule ? registrationSchedule : UNREAD)
   return {
     sweepFee: valueIn(fee),
     schedule: valueIn(amounts),

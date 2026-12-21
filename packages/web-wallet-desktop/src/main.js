@@ -101,6 +101,7 @@ function readBuildTarget() {
 async function start() {
   const root = resourceRoot()
   const config = loadConfig(root, packagedResource("build-meta.json"))
+  const { passkeyHostname } = config
   const chromePath = findChrome()
 
   if (!chromePath) {
@@ -148,6 +149,7 @@ async function start() {
 
   const tls = loadOrCreateCertificate({
     hostname: config.hostname,
+    passkeyHostname,
     certificateDays: config.certificateDays,
     tlsDirectory,
   })
@@ -194,6 +196,7 @@ async function start() {
 
   localServer = createLocalHttpsServer({
     hostname: config.hostname,
+    passkeyHostname,
     webRoot: servedRoot,
     certPem: tls.certPem,
     keyPem: tls.keyPem,
@@ -282,6 +285,7 @@ async function start() {
         chromePath,
         buildChromeArguments({
           hostname: config.hostname,
+          passkeyHostname,
           localPort,
           spkiSha256: tls.spkiSha256,
           profilePath,
@@ -300,6 +304,7 @@ async function start() {
         chromePath,
         buildChromeArguments({
           hostname: config.hostname,
+          passkeyHostname,
           localPort,
           spkiSha256: tls.spkiSha256,
           profilePath,

@@ -33,7 +33,7 @@ import { portalInboxMessageLog } from '@oxide/oxide-client/l1_to_l2_history.js';
 import { signMigrationOf } from '@oxide/oxide-client/sign_migration.js';
 import type { NullificationEffectData } from '@oxide/oxide-client/token_operations_collector.js';
 import { type VerifiedWithdrawalInTx, verifyWithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
-import { P256PublicKey } from '@oxide/oxide-lib/encryption.js';
+import { EncryptionPublicKey } from '@oxide/oxide-lib/encryption.js';
 import { toOutboxWithdrawal } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/refund-proof/frozen_notes_refund/types.js';
 import { captureSnapshot } from '@oxide/snapshot-service/capture.js';
@@ -200,10 +200,10 @@ export class SourceRunner {
         logger.info(`Registering a TEE signer of the host on source portal ${label}`);
         await portal.registerPeerKeys({
           publicKey: { x: Buffer32.fromString(keys.publicKey.x), y: Buffer32.fromString(keys.publicKey.y) },
-          encryptionPublicKey: P256PublicKey.fromCoordinates({
-            x: Buffer32.fromString(keys.encryptionPublicKey.x),
-            y: Buffer32.fromString(keys.encryptionPublicKey.y),
-          }),
+          // The protocol carries a P-256 encryption key, and this release's TeeRegistry binds the hash of an
+          // MLKEM1024-P384 key. The host's signer registers with a zero key: it signs with its secp256k1 key, but no
+          // client can seal a request to it through this registration.
+          encryptionPublicKey: new EncryptionPublicKey(Buffer.alloc(EncryptionPublicKey.SIZE)),
         });
       }
       this.portals.set(label, portal);

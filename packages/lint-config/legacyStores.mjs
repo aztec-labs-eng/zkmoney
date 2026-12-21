@@ -15,7 +15,7 @@ export const isWalletSource = (f) =>
 const CHANNEL_IMPLEMENTATIONS = [
   "packages/web-wallet/src/platform/storage/",
   "packages/front-core/src/core/storages/adapter.ts",
-  "packages/front-core/src/core/services/bridge/RecordStorage.ts",
+  "packages/front-core/src/core/migration/RecordStorage.ts",
 ]
 
 // The keys each channel may hold, and the key type that allows any key it types. A trailing `*` is
@@ -45,6 +45,7 @@ const TAB = {
     "zkm.once.*",
     "pxeBoot.downloadReloads",
     "webwallet.demo",
+    "webwallet.loggingOut",
     "webwallet.preview-config-draft",
     "webwallet.preview-features-draft",
   ],

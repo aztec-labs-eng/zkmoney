@@ -3,7 +3,7 @@ import { bestEffort } from "@obsidion/core/errors"
 import type { PasskeyAttachment } from "../ceremony/passkeyCeremony.js"
 import { type DevicePosture, currentDevicePosture } from "./devicePosture.js"
 import { PASSKEY_MANAGER_AAGUIDS } from "../rules/passkeyProviders.js"
-import type { PasskeyPlatformAuthenticator } from "../telemetry/passkeyTelemetryVocabulary.js"
+import type { PasskeyPlatformAuthenticator } from "@obsidion/core/passkeyTelemetry"
 import {
   type UserAgentInfo,
   UNKNOWN,

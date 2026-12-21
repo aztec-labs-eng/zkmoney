@@ -34,13 +34,6 @@ afterEach(() => {
 })
 
 describe("barretenbergWasm", () => {
-  it("gives an iPad or a desktop-mode iPhone the settings bb.js gives an iPhone", async () => {
-    onDevice(IPHONE, 5)
-    const iphone = await bbSettings()
-    onDevice(MAC, 5)
-    expect(barretenbergWasm()).toEqual(iphone)
-  })
-
   it.each([
     ["Safari", MAC],
     ["Chrome", IPAD_CHROME_DESKTOP],

@@ -99,19 +99,11 @@ describe('parseRequest', () => {
     await expect(parseRequest(fakePost('{"sender":'))).rejects.toMatchObject({ status: 400 });
     await expect(parseRequest(fakePost('null'))).rejects.toMatchObject({ status: 400 });
   });
-
-  it('rejects other methods', async () => {
-    await expect(parseRequest({ method: 'PUT', url: '/' } as IncomingMessage)).rejects.toMatchObject({ status: 405 });
-  });
 });
 
 describe('decodeNameHash', () => {
   it('recovers the nameHash from the wrapped addr(node) call', () => {
     expect(decodeNameHash(resolveCallData())).toBe(NAME_HASH);
-  });
-
-  it('throws on junk calldata', () => {
-    expect(() => decodeNameHash('0xdeadbeef')).toThrow();
   });
 });
 

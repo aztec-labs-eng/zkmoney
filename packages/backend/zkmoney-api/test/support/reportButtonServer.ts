@@ -1,6 +1,5 @@
 import express from "express"
 import pg from "pg"
-import { readFileSync } from "node:fs"
 import type { AddressInfo } from "node:net"
 import { createApp } from "../../app.js"
 import {
@@ -10,6 +9,7 @@ import {
   sql,
   testDatabaseUrl,
 } from "./provisioner.js"
+import contractJson from "../../src/db/cloud-console-read-contract.v1.json"
 
 export const reportEnvironments = ["staging", "production"] as const
 export type ReportEnvironment = (typeof reportEnvironments)[number]
@@ -39,10 +39,7 @@ const reportExportEvent = "error_reported"
 // Two 5-second timer intervals plus slack, so a background job that exported reports on such a
 // timer would have run before the zero-report-export assertion.
 const reportSettleMs = 11_000
-const contractFile = new URL("../../src/db/cloud-console-read-contract.v1.json", import.meta.url)
-const contract = JSON.parse(readFileSync(contractFile, "utf8")) as {
-  view: { name: string; columns: { name: string }[] }
-}
+const contract: { view: { name: string; columns: { name: string }[] } } = contractJson
 /** Columns the provider read contract publishes through the restricted view. */
 export const contractColumns = contract.view.columns.map((column) => column.name)
 let instances = 0

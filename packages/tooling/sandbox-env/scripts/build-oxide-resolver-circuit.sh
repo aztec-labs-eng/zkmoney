@@ -3,7 +3,7 @@
 # matches the committed PinnedResolverVerifier.sol. The resolver-service proves against this circuit on every resolve
 # and the on-chain verifier is real, so a silent drift between the pinned vk and the pinned verifier would revert every
 # on-chain resolve with no earlier signal. The circuit and its vk are pinned in @obsidion/contracts and the verifier in
-# @obsidion/l1-contracts (docs/conventions/pinned-contracts.md), so this gate only re-derives the verifier with the bb
+# @obsidion/l1-contracts (internal-docs/conventions/pinned-contracts.md), so this gate only re-derives the verifier with the bb
 # that proves at runtime and diffs it against the committed one.
 #
 # Usage: verifies only when the pinned vk or verifier changed since the last verify; --force always verifies.
@@ -71,7 +71,7 @@ if ! diff -q "$FRESH_VERIFIER" "$PINNED_VERIFIER" > /dev/null; then
   echo "The pinned vk and the pinned on-chain verifier have diverged — every on-chain resolve will revert." >&2
   echo "Fresh:  $FRESH_VERIFIER" >&2
   echo "Pinned: $PINNED_VERIFIER" >&2
-  echo "A new resolver circuit needs a new vk, verifier and Resolver module (docs/conventions/pinned-contracts.md)." >&2
+  echo "A new resolver circuit needs a new vk, verifier and Resolver module (internal-docs/conventions/pinned-contracts.md)." >&2
   exit 1
 fi
 

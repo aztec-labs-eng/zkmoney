@@ -1,5 +1,5 @@
 import type { IStorageAdapter } from "../storages/adapter"
-import { RecordStorage } from "../services/bridge/RecordStorage"
+import { RecordStorage } from "./RecordStorage"
 
 const KEY_OLD_VERSION_WITHDRAWALS = "@obsidion/migration/old-version-withdrawals"
 

@@ -10,6 +10,7 @@ import {
   Icon,
   ProgressSpinner,
   TopNavIconButton,
+  TextLink,
 } from "@obsidion/web-ds"
 import { BrandLockup } from "../parts/BrandLockup"
 import { LogoutBlockedModal } from "../parts/LogoutBlockedModal"
@@ -124,7 +125,7 @@ export function CutoverPage({
     <div className="ww-cutover" data-phone={phone || undefined} data-testid={testId}>
       <header className="ww-cutover__bar">
         {onBack && phone ? (
-          <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={onBack} />
+          <TopNavIconButton variant="sheet" icon="arrow-left" ariaLabel="Back" onClick={onBack} />
         ) : (
           <BrandLockup />
         )}
@@ -133,7 +134,7 @@ export function CutoverPage({
       <main className="ww-cutover__column" data-center={center || undefined}>
         {onBack && !phone && (
           <span className="ww-cutover__back">
-            <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={onBack} />
+            <TopNavIconButton variant="sheet" icon="arrow-left" ariaLabel="Back" onClick={onBack} />
           </span>
         )}
         {children}
@@ -170,7 +171,7 @@ export function CutoverSheet({
       <div className="ww-cutover-sheet__body" data-testid={testId}>
         {onClose && (
           <div className="ww-modal__close">
-            <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+            <TopNavIconButton variant="sheet" icon="x" ariaLabel="Close" onClick={onClose} />
           </div>
         )}
         {children}
@@ -280,14 +281,9 @@ export function BalanceCard({
             {noteAction && (
               <>
                 {" "}
-                <button
-                  type="button"
-                  className="zkm-btn-reset ww-cutover__note-link"
-                  data-testid={noteAction.testId}
-                  onClick={noteAction.onClick}
-                >
+                <TextLink testId={noteAction.testId} onClick={noteAction.onClick} inline>
                   {noteAction.label}
-                </button>
+                </TextLink>
               </>
             )}
           </span>

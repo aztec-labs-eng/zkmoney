@@ -1,13 +1,12 @@
 """The mainnet flows that the subsidy check covers, read from the seeds and from gas.json.
 
 A deposit flow is one execution variant (a row of gas.json) of one SIPA type of one forwarding-table row, in an environment
-whose profile is on chain 1. Its fee is the sweep tip that the name-core seed gives the type on the row, and its config is
-the deposit config that the name-core seed gives the row. A row whose maxSubsidyPerOperation is 0 has no subsidy, so it
-has no flows.
+of CHECKED_ENVS. Its fee is the sweep tip that the name-core seed gives the type on the row, and its config is the deposit
+config that the name-core seed gives the row. A row whose maxSubsidyPerOperation is 0 has no subsidy, so it has no flows.
 
 A withdrawal flow is one execution variant of the withdrawals of one bridge with a withdrawal subsidy, in an environment
-whose profile is on chain 1. Its config is the stablecoin withdrawal pricing of the bridge, and its tip is the relayer
-tip that a wallet puts in each withdrawal (`WITHDRAWAL_TIP`).
+of CHECKED_ENVS. Its config is the stablecoin withdrawal pricing of the bridge, and its tip is the relayer tip that a
+wallet puts in each withdrawal (`WITHDRAWAL_TIP`).
 
 The gas row of a flow gives two upper bounds that forge pins: `coverGas`, on the gas that the relayer submits to cover,
 and `unpricedGas`, on that gas less the gas that the subsidy prices.
@@ -21,11 +20,12 @@ from dataclasses import dataclass
 import gas_rows
 
 ROOT = pathlib.Path(__file__).resolve().parents[4]
-# Oxide keeps the profiles and the bridge seeds; zk.money's deployer holds the name-core and forwarding-table seeds.
-PROFILES = ROOT / "vendor" / "oxide" / "environments" / "profiles"
+# Oxide keeps the bridge seeds; zk.money's deployer holds the name-core and forwarding-table seeds.
 BRIDGE_SEEDS = ROOT / "vendor" / "oxide" / "environments" / "deployments" / "seeds"
 SEEDS = ROOT / "packages" / "tooling" / "l1-deployer" / "environments" / "deployments" / "seeds"
 OXIDE_CONSTANTS = pathlib.Path(__file__).resolve().parents[1] / "src" / "periphery" / "ZkMoneyConstants.sol"
+# The environments whose flows the check covers: production, whose contracts the settlement fixture stages on the fork.
+CHECKED_ENVS = ("v6-prod",)
 
 
 def oxide_constant(name: str) -> int:
@@ -187,19 +187,11 @@ def _number(value, what: str, problems: list[str]) -> int | None:
         return None
 
 
-def mainnet_envs() -> list[str]:
-    envs = []
-    for path in sorted(PROFILES.glob("*.json")):
-        if json.loads(path.read_text()).get("chain", {}).get("chainId") == 1:
-            envs.append(path.stem)
-    return envs
-
-
 def flows() -> tuple[list[Flow], list[str], list[str]]:
     """Each mainnet flow, the problems that leave a flow unchecked, and notes for the log."""
     gas = gas_rows.rows()
     found, problems, notes = [], [], []
-    for env in mainnet_envs():
+    for env in CHECKED_ENVS:
         cores = sorted((SEEDS / env / "name-cores").glob("*.json"))
         if not cores:
             notes.append(f"{env}: no routes (no name core)")
@@ -265,7 +257,7 @@ def withdrawal_flows() -> tuple[list[WithdrawalFlow], list[str], list[str]]:
     """Each mainnet withdrawal flow, the problems that leave a flow unchecked, and notes for the log."""
     gas = gas_rows.withdrawal_rows()
     found, problems, notes = [], [], []
-    for env in mainnet_envs():
+    for env in CHECKED_ENVS:
         for bridge in sorted((BRIDGE_SEEDS / env / "bridges").glob("*.json")):
             where = f"{env} {bridge.name}"
             seed = json.loads(bridge.read_text())

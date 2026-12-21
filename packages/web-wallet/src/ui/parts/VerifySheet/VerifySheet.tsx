@@ -3,7 +3,7 @@ import {
   GradientSpinner,
   Icon,
   PrimaryGradientButton,
-  SheetLink,
+  TextLink,
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { WalletError } from "@obsidion/core/errors"
@@ -50,7 +50,9 @@ export function VerifySheet<Proof>({
             <span className={styles.qr}>
               <StyledQr value={step.url} size={208} label={copy.verify.codeLabel} />
             </span>
-            <SheetLink label={copy.verify.openOnPhone} href={step.url} />
+            <TextLink size={13} href={step.url}>
+              {copy.verify.openOnPhone}
+            </TextLink>
           </>
         )}
         {step.kind === "phone" && <Working line={copy.verify.phone[step.stage]} />}

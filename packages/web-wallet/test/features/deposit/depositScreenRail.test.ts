@@ -115,7 +115,7 @@ const pooled = (step: "authorizing" | "publishing" | "ready", shown = false) =>
   ({
     sipaAddress: VERIFIED,
     recipientL2Address: L2,
-    amount: "0",
+    amountAtomic: "0",
     phase: "resolved",
     startTime: 1,
     slot: {

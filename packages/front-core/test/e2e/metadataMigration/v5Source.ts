@@ -78,7 +78,9 @@ export async function prepareV5FrozenSource(
     if (opened !== address) throw new Error("The v5 bundle derives two addresses for one account")
     return { ...frozen, tuple: v5.tuple, bundle, address, stop }
   } catch (error) {
-    await stop().catch(() => {})
+    await stop().catch((cleanup: unknown) =>
+      console.error("Stopping the v5 source failed", cleanup),
+    )
     throw error
   }
 }

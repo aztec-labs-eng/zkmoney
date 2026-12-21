@@ -23,8 +23,8 @@ The reviewer agent reads them itself.
 
 ### 1. Team rules file
 
-If the team rules file holds no rules (`grep -c '^- \*\*' <file>` prints `0`),
-tell the user it is empty and stop. Under `/start-review`, skip the team pass.
+If the team rules file holds no rules (`awk '/^```/{f=!f; next} !f && /^- \*\*/' <file> | wc -l` prints `0`, so the
+example in a code block does not count), tell the user it is empty and stop. Under `/start-review`, skip the team pass.
 
 ### 2. Scope + model
 
@@ -45,7 +45,7 @@ one scope has content, use it automatically and announce the selection.
 
 Model and effort for step 4, without asking the user:
 
-- `<model>` is `fable`, unless the user names a Claude model in the arguments
+- `<model>` is `opus`, unless the user names a Claude model in the arguments
   (`fable`, `opus`, `sonnet`, `haiku`).
 - `<effort>` is `xhigh`, unless the user names an effort level (`low`,
   `medium`, `high`, `xhigh`, `max`).
@@ -140,8 +140,12 @@ Output only a fenced ```json array. Each finding:
   "body": <one or two sentences: what is wrong here and what to change>,
   "suggestion": { "before": <lines copied exactly from the current file, as
                              few as needed, unique in the file>,
-                  "after": <replacement lines> } | null }
-Use a suggestion only for a concrete code change.
+                  "after": <replacement lines> } | null,
+  "worktree": <in a stack review, the worktree that the finding's `### PR`
+               section names; otherwise null> }
+Use a suggestion only for a concrete code change. In a stack review, the diff
+has one `### PR` section per worktree. Read each section's files in the
+worktree it names, and give "file" relative to that worktree.
 ```
 
 ### 5. Merge + sort

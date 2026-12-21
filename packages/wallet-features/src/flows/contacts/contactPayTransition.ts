@@ -8,13 +8,17 @@ import type { PayStage } from "./contactPay"
  * link via its pay page); `from` marks entry from the contact detail, which stays as the backdrop
  * and is popped back to on success instead of pushed again. Link requests add: `source:"link"`
  * (no local row — the fulfilled signal must not require one), the packet's requester pin, and
- * the note. amount 0 = any-amount link (starts on the amount phase).
+ * the note.
  */
 export interface ContactPayRouteState {
   request?: {
     id: string
     tag?: string
-    amount: number
+    /**
+     * The amount in whole tokens as the link shows it; "" for any amount, which starts on the
+     * amount phase.
+     */
+    amount: string
     source?: "link"
     requesterPin?: string
     note?: string
@@ -50,6 +54,8 @@ export interface ContactPayState {
   failedOnce: boolean
   /** Found at send time, from a fresh manifest the cached read may not agree with. */
   refused: boolean
+  /** Where a submit that sent nothing returns: the step it was made from. */
+  returnTo: "amount" | "confirm"
 }
 
 export type ContactPayEvent =
@@ -72,10 +78,11 @@ export type ContactPayEvent =
 export const contactPayStart = (route: ContactPayRoute): ContactPayState => ({
   entry: route.contact,
   upgrades: new Map(),
-  phase: route.request && route.request.amount > 0 ? "confirm" : "amount",
+  phase: route.request && route.request.amount !== "" ? "confirm" : "amount",
   stage: "resolving",
   failedOnce: false,
   refused: false,
+  returnTo: "confirm",
 })
 
 export function contactPayTransition(s: ContactPayState, e: ContactPayEvent): ContactPayState {
@@ -91,15 +98,20 @@ export function contactPayTransition(s: ContactPayState, e: ContactPayEvent): Co
     case "amount":
       return { ...s, phase: "amount" }
     case "working":
-      return { ...s, phase: "working", stage: "resolving" }
+      return {
+        ...s,
+        phase: "working",
+        stage: "resolving",
+        returnTo: s.phase === "amount" ? "amount" : "confirm",
+      }
     case "staged":
       return { ...s, stage: e.stage }
     case "cancelled":
-      return { ...s, phase: "confirm" }
+      return { ...s, phase: s.returnTo }
     case "refused":
-      return { ...s, refused: true, phase: "confirm" }
+      return { ...s, refused: true, phase: s.returnTo }
     case "failed":
-      return { ...s, failedOnce: true, phase: "confirm" }
+      return { ...s, failedOnce: true, phase: s.returnTo }
     case "sent":
       return { ...s, phase: "sent" }
   }
