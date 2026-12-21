@@ -49,6 +49,7 @@ export { NumberedStepRow } from "./NumberedStepRow"
 export { PageDots, usePageSlide, type PageDotsProps, type PageSlide } from "./PageDots"
 export { PageStrip } from "./PageStrip"
 export { PageStack, type StackPage } from "./PageStack"
+export { PickRow, type PickRowProps } from "./PickRow"
 export { PinnedHead, useHeadInset } from "./PinnedHead"
 export { Pill } from "./Pill"
 export {
