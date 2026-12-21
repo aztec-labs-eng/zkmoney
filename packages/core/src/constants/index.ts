@@ -703,9 +703,13 @@ export const MAINNET_ENS_DOMAIN = "zk.money"
 
 /**
  * The protocol fee a withdrawal on the multi-step executor pays the deployment's fee jar, by the
- * bridge key of the token it burns, in that token's base units. Wrapped ether's is 0.00007 ETH.
+ * bridge key of the token it burns, in that token's base units. DAI's is 0.1 DAI, and wrapped
+ * ether's is 0.00007 ETH.
  */
-export const WITHDRAWAL_FEES: Readonly<Record<string, bigint>> = { weth: 7n * 10n ** 13n }
+export const WITHDRAWAL_FEES: Readonly<Record<string, bigint>> = {
+  dai: 10n ** 17n,
+  weth: 7n * 10n ** 13n,
+}
 
 // ── Service ports ────────────────────────────────────────────────────
 // Default ports for backend services. Each service composes

@@ -1,9 +1,10 @@
 /**
  * Rebuild the withdrawal records a store lost from the account's own recovery events. Every burn
  * the account made delivered its finalization data to it, which names the executor and the L1
- * address the burn pays, the amount and the relayer tip, and a swap's, a Sky move's or a
- * bridge-out's memo also carries the escrow args, so a fresh device gets its history back — and with it a stuck escrow's
- * exits — from chain alone.
+ * address the burn pays, the amount and the relayer tip. A swap's, a Sky move's or an escrow
+ * bridge-out's memo also carries the escrow args, and an executor route's memo carries the nonce
+ * its recovery derives from, so a fresh device gets its history back — and with it a stuck
+ * escrow's exits — from chain alone.
  * Records the store already holds (by burn tx hash) keep their state, and one written before
  * executor stamps gets its burn's executor; the rest are created at `l2_mined` for the tracker to
  * walk forward like any mined burn. Pure over injected collaborators.
@@ -24,14 +25,16 @@ import type { WithdrawalDeployment, WithdrawalRecord } from "./types"
 
 /**
  * Whether a burn funds a Savings move: a Sky burn's memo names it, and a vault burn pays the move
- * executor of one of the deployment's `holdings`, unless the scan read it as an unwrap.
+ * executor of one of the deployment's `holdings`, unless the scan read it as a bridge-out or an
+ * unwrap.
  */
 export const isMoveBurn = (
-  burn: Pick<ScannedWithdrawEvent, "sky" | "executor" | "executorUnwrap">,
+  burn: Pick<ScannedWithdrawEvent, "sky" | "executor" | "executorBridge" | "executorUnwrap">,
   holdings: readonly Holding[],
 ): boolean =>
   burn.sky !== undefined ||
-  (burn.executorUnwrap === undefined &&
+  (burn.executorBridge === undefined &&
+    burn.executorUnwrap === undefined &&
     holdings.some(
       (holding) =>
         holding.rail === "executor" &&
@@ -117,14 +120,18 @@ function rebuiltRecord(
   deps: WithdrawalRescanDeps,
   startTimeEstimated: boolean,
 ): OnNetwork<WithdrawalRecord> {
-  const { swap, sky, bridge, stablecoin, executorUnwrap } = event
+  const { swap, sky, bridge, stablecoin, executorBridge, executorUnwrap } = event
   return {
     localId: newWithdrawalLocalId(deps.now()),
     networkId: deps.networkId,
     l2TxHash: event.txHash as Hash,
     blockNumber: event.blockNumber,
     recipient:
-      swap?.recipient ?? bridge?.recipient ?? executorUnwrap?.recipient ?? event.l1Recipient,
+      swap?.recipient ??
+      bridge?.recipient ??
+      executorBridge?.recipient ??
+      executorUnwrap?.recipient ??
+      event.l1Recipient,
     recipientProvenance: "saved-recipient",
     amount: formatUnits(event.amount, deps.tokenDecimals),
     rawAmount: event.amount.toString(),
@@ -170,6 +177,25 @@ function rebuiltRecord(
             recoveryCommitment: bridge.recoveryCommitment,
             relayerTip: bridge.relayerTip.toString(),
           },
+        }
+      : {}),
+    ...(executorBridge
+      ? {
+          swapOutput: executorBridge.token,
+          swapOutputDecimals: acrossBridgeRoute(executorBridge.token, executorBridge.chainId)
+            ?.acrossOutputTokenDecimals,
+          bridgeOut: {
+            provider: "across",
+            chainId: executorBridge.chainId,
+            chainName: deps.chainName?.(executorBridge.chainId) ?? String(executorBridge.chainId),
+            minReceived: executorBridge.minReceived.toString(),
+            acrossFee: executorBridge.acrossFee.toString(),
+            nonce: executorBridge.nonce,
+            relayerTip: event.relayerTip.toString(),
+            executor: event.executor,
+            refundTo: executorBridge.refundTo,
+          },
+          relayerTip: "0",
         }
       : {}),
     ...(executorUnwrap

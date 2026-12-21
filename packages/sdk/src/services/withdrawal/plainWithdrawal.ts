@@ -87,10 +87,11 @@ export interface WithdrawalOptions {
     withdrawalFee: bigint
   }
   /**
-   * A vault move `buildMove` built, or an unwrap `buildExecutorUnwrap` built: the burn pays
-   * `operation`'s executor, the deployment's `MultiStepExecutor`, which the burn's recipient names,
-   * under a route through `executor`'s adapters and to the deployment's fee jar. Its memo names the
-   * move or the unwrap. Nothing rides the burn tx.
+   * A vault move `buildMove` built, a bridge-out `buildExecutorBridgeOut` built, or an unwrap
+   * `buildExecutorUnwrap` built: the burn pays `operation`'s executor, the deployment's
+   * `MultiStepExecutor`, which the burn's recipient names, under a route through `executor`'s
+   * adapters and to the deployment's fee jar. Its memo names the move, the bridge-out or the
+   * unwrap. Nothing rides the burn tx.
    */
   multiStep?: { operation: WithdrawOperation; executor: MultiStepExecutor }
   /**
@@ -192,8 +193,8 @@ export interface PlannedBurn {
  * Plan a burn of `amount` from `from` to `recipient`, and the finalization request the same tx broadcasts. A
  * stablecoin payout settles into the deployment's stablecoin withdrawal executor, whose subsidy the request targets.
  * Any other burn settles into the plain withdrawal executor: a swap or escrow withdrawal pays the escrow `recipient`
- * names and broadcasts the escrow's run too. A vault move or an executor unwrap pays the `MultiStepExecutor`
- * `recipient` names, and is refused beside an escrow or a swap.
+ * names and broadcasts the escrow's run too. A vault move, an executor bridge-out or an executor unwrap pays the
+ * `MultiStepExecutor` `recipient` names, and is refused beside an escrow or a swap.
  */
 export async function planPayout(
   wallet: ObsidionWallet,
@@ -428,7 +429,8 @@ export async function planWithdrawal(
 
 /**
  * Throws unless `route` is this burn's, alone, over a route through its executor's adapters and
- * the deployment's fee jar.
+ * the deployment's fee jar. The route never names its sender, so a link's escrow burns a route
+ * built before its address is known.
  */
 function assertMultiStepBurn(
   burn: PlannedBurn,
@@ -442,7 +444,6 @@ function assertMultiStepBurn(
   const { operation, executor } = route
   if (
     !operation.executor.equals(burn.recipient) ||
-    !operation.from.equals(burn.from) ||
     operation.amount !== burn.amount ||
     operation.proverTip !== (burn.proverTip ?? 0n)
   ) {
