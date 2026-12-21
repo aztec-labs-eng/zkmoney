@@ -91,7 +91,7 @@
       "@aztec-labs/end-to-end>@aztec-labs/sequencer-client": "6.3.0-nightly.20261221",
       "@aztec-labs/end-to-end>@aztec-labs/simulator": "6.3.0-nightly.20261221",
       "@aztec-labs/end-to-end>@aztec-labs/slasher": "6.3.0-nightly.20261221",
-      "@aztec-labs/end-to-end>@aztec-labs/standard-contracts": "6.3.0-nightly.20261221",
+      "@aztec-labs/end-to-end>@aztec-labs/standard-contracts": "6.2.0",
       "@aztec-labs/end-to-end>@aztec-labs/telemetry-client": "6.3.0-nightly.20261221",
       "@aztec-labs/end-to-end>@aztec-labs/validator-client": "6.3.0-nightly.20261221",
       "@aztec-labs/end-to-end>@aztec-labs/validator-ha-signer": "6.3.0-nightly.20261221",
