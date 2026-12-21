@@ -93,7 +93,13 @@ export function selectInvestLine(
     id: asset.id,
     symbol,
     ...(said && {
-      words: { name: said.name, about: said.about, priceFrom: said.priceFrom, risk: said.risk },
+      words: {
+        name: said.name,
+        // As the web's asset page reads it: the description in place of `about` when there is one.
+        about: said.description ?? said.about,
+        priceFrom: said.priceFrom,
+        risk: said.risk,
+      },
     }),
     ...(delisted && { delisted }),
     decimals: asset.decimals,
