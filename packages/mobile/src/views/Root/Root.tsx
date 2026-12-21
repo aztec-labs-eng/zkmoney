@@ -44,8 +44,10 @@ import {
   listedItem,
   paymentRow,
   retryOf,
+  spendable,
   type EnginePayment,
 } from "../../logic/payment/payment"
+import { covers } from "../../logic/pay/sharePay"
 import { followProtection } from "../../logic/protection/protectionReads"
 import type { ShowingWork } from "../../logic/payment/showingWork"
 import type { ActivityFilter } from "../../logic/activity/activity"
@@ -330,6 +332,8 @@ export function Root({
   })
   /** The scanner is open. */
   const [scanning, setScanning] = useState(false)
+  /** A request's pay sheet that Add money replaced while the balance was short of its amount. */
+  const [topUp, setTopUp] = useState<PayTo>()
   /**
    * The @tag of the account last seen with no money: once its first money arrives, Accounts says
    * the @tag is theirs, until dismissed.
@@ -990,6 +994,7 @@ export function Root({
   }
   const pay = (to: PayTo) => {
     if (!account) return
+    setTopUp(undefined)
     sends.clear()
     openSheet({ kind: "pay", to, account })
     // A sheet that opens with its amount can be confirmed at once, so its send prepares now.
@@ -1008,6 +1013,15 @@ export function Root({
   }
   const sendRetry = sendOutcome?.retry
   const droppedRetry = dropped && retryOf(dropped)
+  // As on the web, the request's sheet that Add money replaced opens again once Add money is left
+  // and the balance covers it. Another sheet, or a sign-out, drops it.
+  useEffect(() => {
+    if (!topUp) return
+    if (pageSheet || !account) return setTopUp(undefined)
+    const asked = topUp.kind === "tag" ? topUp.request : undefined
+    if (tab === "addFunds" || tab === "deposit" || !asked) return
+    if (covers(asked.amount, spendable(account.balance, payment))) pay(topUp)
+  })
   /** iOS or Android ended the app's background time while the payment ran. */
   const paused = !!state?.busy?.interrupted
   // The sheet follows its item as the page updates it.
@@ -1114,6 +1128,11 @@ export function Root({
         onConfirmed={() => links.hold(true)}
         onViewLast={viewLastPayment}
         onLeftOutcome={(left) => see(failedKey(left))}
+        onAddMoney={() => {
+          closePay()
+          setTopUp(paying.to)
+          open("addFunds")
+        }}
       />
     ) : moving ? (
       <SavingsMoveSheet
