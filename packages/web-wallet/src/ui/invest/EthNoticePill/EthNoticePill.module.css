@@ -1,4 +1,31 @@
-/* The ETH mark at the pill's start, in the place of the Wrapped poster. */
+/* The ETH in Investments pill (Paper Pd7): the Wrapped pill's capsule in the link gradient, the ETH
+   mark and title at its start, View and Dismiss at its end. */
+.pill {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: 40px;
+  padding: var(--space-4);
+  border-radius: var(--radius-full);
+  background: var(--gradient-check);
+  font-family: var(--font-body);
+  font-size: var(--font-size-14);
+}
+/* In the top bar, from the page column's edge. */
+.pill:not(.phone) {
+  min-width: calc(110px + 7em);
+  margin-left: calc(var(--ww-column-inset) - var(--top-bar-inline));
+}
+/* Under the phone's top bar, gutter to gutter. */
+.phone {
+  gap: var(--space-4);
+  min-height: 44px;
+  padding: 6px var(--space-4);
+}
+
 .mark {
   display: grid;
   flex: none;
@@ -8,4 +35,70 @@
   border-radius: var(--radius-full);
   background: var(--text-primary);
   color: var(--palette-indigo-500);
+}
+.phone .mark {
+  width: 28px;
+  height: 28px;
+}
+
+.title {
+  flex: 1 1 0;
+  min-width: 0;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+
+/* View: a text link in a translucent capsule, whose press area spans the whole pill. */
+.pill .view.view {
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-full);
+  background: #ffffff1a;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+.view::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-full);
+}
+.view:focus-visible {
+  outline-color: var(--text-primary);
+}
+@media (hover: hover) {
+  .view.view:hover {
+    text-decoration: none;
+  }
+}
+
+.dismiss.dismiss {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-left: -6px;
+  border-radius: var(--radius-full);
+  color: var(--text-primary);
+}
+.phone .dismiss.dismiss {
+  width: 30px;
+  height: 30px;
+}
+/* A phone's 44px press area around the 30px glyph. */
+.phone .dismiss::before {
+  content: "";
+  position: absolute;
+  inset: -7px;
+}
+.dismiss:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: -2px;
 }
