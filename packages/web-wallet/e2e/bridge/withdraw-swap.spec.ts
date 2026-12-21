@@ -41,7 +41,7 @@ import { onboard } from "../support/onboarding"
 // The sandbox relayer normally runs the swap itself once the escrow is funded, and the tracker
 // settles the record `done` off the emptied escrow. If it has not by the time the release lands,
 // the swap is completed by calling SwapEscrowFactory.deploy directly — the permissionless
-// self-execution path the wallet's own "Run swap manually" button takes, reached here through the
+// self-execution path the wallet's own "Finalize manually" button takes, reached here through the
 // operator script because this browser has no injected L1 wallet. Either way the assertion is the
 // swap itself, not the release: a "Paid" phase alone would pass with the swap never happening.
 const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)

@@ -243,7 +243,7 @@ export function PaylinkVisitorScreen({
           )}
           {swapExit && (
             <PrimaryGradientButton
-              title={swapExit === "stuck" ? copy.runSwap : copy.recover}
+              title={swapExit === "stuck" ? copy.finalize : copy.recover}
               onClick={() => setExit(swapExit)}
             />
           )}
