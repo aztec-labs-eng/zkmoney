@@ -442,9 +442,7 @@ export function SwapExitModal({
                     })}
               </p>
             </div>
-            {txHash && (
-              <HashRow label={exitCopy.transactionId} hash={txHash} url={l1TxUrl(txHash)} />
-            )}
+            {txHash && <HashRow label={exitCopy.l1Tx} hash={txHash} url={l1TxUrl(txHash)} />}
             <PrimaryGradientButton title={exitCopy.done} onClick={onClose} />
           </div>
         )}
