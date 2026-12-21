@@ -33,6 +33,7 @@ import { sipaPoolDeployment } from "../../../src/flows/deposit/sipaAddresses"
 import {
   verifiedAddresses,
   verifiedFill,
+  verifiedFillSince,
   type VerifiedSends,
 } from "../../../src/flows/deposit/verifiedAddresses"
 import { selectVerifiedReady } from "../../../src/flows/deposit/verifiedReady"
@@ -217,7 +218,9 @@ export function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>
     renewWithin: REAUTHORIZE_SECONDS,
     l1ChainId: 31337,
   })
-  const since = issuedSince(operations.view, now())
+  /** The addresses this device sent funds to. */
+  const paid = memoryStore<ReadonlySet<string>>(new Set())
+  const since = verifiedFillSince(issuedSince(operations.view, now()), store.view, paid.readonly)
   const fillRun = verifiedFillRunStore()
   const fill = verifiedFill({
     ...deps,
@@ -251,7 +254,7 @@ export function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>
         run: fillRun.get(),
         standing: selectCredential(await credential.read(), Math.floor(now() / 1000)),
         operations: operations.view.get(),
-        paid: new Set(),
+        paid: paid.get(),
       },
     )
   return {
@@ -262,6 +265,8 @@ export function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>
     opened: () => runtime.wake(fill),
     runtime,
     ready,
+    /** This device sends funds to `address`. */
+    pay: (address: string) => paid.set(new Set([...paid.get(), address.toLowerCase()])),
   }
 }
 

@@ -152,6 +152,7 @@ import {
   findSentAuthorization,
   verifiedAddresses,
   verifiedFill,
+  verifiedFillSince,
   type VerifiedAddressesDeps,
 } from "./deposit/verifiedAddresses"
 import { verifiedSends } from "./deposit/verifiedSends"
@@ -921,6 +922,8 @@ export function sessionFront(
   }
   const credential = work?.credential
   const authorizedUntil = credential && credentialDeadline(credential)
+  /** The addresses this device sent funds to: a verified one is never handed out again. */
+  const paid = derived([session.unresolvedSends.view, session.bridgeIns.list], selectPaidAddresses)
   const sipaAddresses =
     sipaKeys &&
     createSipaAddresses({
@@ -939,8 +942,7 @@ export function sessionFront(
             const routes = await verifiedRoutes()
             return routes && verifiedSipaSet(routes.bridge.tuple, routes)
           },
-          paid: () =>
-            selectPaidAddresses(session.unresolvedSends.view.get(), session.bridgeIns.list.get()),
+          paid: () => paid.get(),
         },
       }),
     })
@@ -970,7 +972,11 @@ export function sessionFront(
           findSentAuthorization(verifiedDeps, authorization, signal),
       }),
     })
-  const verifiedSince = issuedSince(session.operations.view, page.now())
+  const verifiedSince = verifiedFillSince(
+    issuedSince(session.operations.view, page.now()),
+    sipaDeposits.view,
+    paid,
+  )
   /** The verified fill's newest run, which lives as long as the Session. */
   const verifiedRun = verifiedFillRunStore()
   /** Fills the verified pool and first authorizes what it derives. */

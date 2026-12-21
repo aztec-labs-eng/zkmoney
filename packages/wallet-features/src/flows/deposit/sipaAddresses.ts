@@ -199,6 +199,23 @@ export function verifiedOffer(
 }
 
 /**
+ * Just after the hand-out of the verified address last handed out, ms, once it is paid, from here
+ * (`paid`) or as a scan sees; undefined while it is unpaid or none was handed out. `fillVerified`
+ * counts the pool from here on, so the paid address no longer holds its place.
+ */
+export function verifiedPaidSince(
+  records: readonly SipaDeposit[],
+  paid: ReadonlySet<string>,
+): number | undefined {
+  const shown = records.reduce<SipaDeposit | undefined>(
+    (newest, r) => ((r.verified?.shownAt ?? -1) > (newest?.verified?.shownAt ?? -1) ? r : newest),
+    undefined,
+  )
+  const at = shown?.verified?.shownAt
+  return shown && at !== undefined && paidTo(shown, paid) ? at + 1 : undefined
+}
+
+/**
  * The next slot of `day` for `user`: past `floor`, what the chain shows broadcast, and past every
  * slot this device recorded, so a slot is never handed out twice.
  */

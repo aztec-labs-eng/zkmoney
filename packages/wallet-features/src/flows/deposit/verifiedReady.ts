@@ -32,7 +32,7 @@ export interface VerifiedStanding {
 
 /** What tells whether a verified address is still being prepared. */
 export interface VerifiedPreparing {
-  /** When the pool's fill counts from, ms: `issuedSince`. */
+  /** When the pool's fill counts from, ms: `verifiedFillSince`. */
   since: number
   /** `verifiedFill`'s newest run. */
   run: VerifiedFillRun | undefined

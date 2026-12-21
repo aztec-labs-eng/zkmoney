@@ -14,6 +14,7 @@ import { bestEffort } from "@obsidion/core/errors"
 import { parseUnits } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  derived,
   isAwaitingSweep,
   loadRecords,
   sipaPaymentIndex,
@@ -26,6 +27,7 @@ import {
   type Page,
   type QueryEntry,
   type ReadonlyStore,
+  type RecordSet,
   type Service,
   type SipaDeposit,
   type SipaDeposits,
@@ -46,6 +48,7 @@ import {
   onVerifiedSet,
   POOL_AFTER,
   SIPA_POOL_MAX_AGE_MS,
+  verifiedPaidSince,
 } from "./sipaAddresses"
 
 const DAY_MS = 24 * 60 * 60_000
@@ -112,10 +115,7 @@ export interface VerifiedFillDeps
   > {
   /** Tops the verified pool up as it stood at `since`, ms: `SipaAddresses.fillVerified`. */
   fill(wallet: ObsidionWallet, keys: SipaKeys, since: number): Promise<void>
-  /**
-   * When the pool's fill counts from, ms: the Session's open, or the end of the newest `issue`,
-   * which writes the credential (`issuedSince`). Each new value runs the Task again.
-   */
+  /** When the pool's fill counts from, ms: `verifiedFillSince`. Each new value runs the Task again. */
   since: ReadonlyStore<number>
   /** Where the Task writes its newest run: the Session's `verifiedFillRunStore`. */
   run: Store<VerifiedFillRun | undefined>
@@ -469,12 +469,29 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
 }
 
 /**
+ * When the verified pool's fill counts from, ms: the later of `issued` (`issuedSince`) and
+ * `verifiedPaidSince`, which moves once the address last handed out is paid. The paid address then
+ * gives up its place, so the next deposit gets a verified address too.
+ */
+export function verifiedFillSince(
+  issued: ReadonlyStore<number>,
+  deposits: ReadonlyStore<RecordSet<SipaDeposit>>,
+  paid: ReadonlyStore<ReadonlySet<string>>,
+): ReadonlyStore<number> {
+  return derived([issued, deposits, paid], (since, { records }, sent) =>
+    Math.max(since, verifiedPaidSince(records, sent) ?? since),
+  )
+}
+
+/**
  * The Task that derives the verified pool's fresh addresses and sends each its first
- * authorization. It runs when the Session opens and again as soon as an `issue` settles, never on a
- * hand-out, so no authorization tells when a deposit follows. Its run after an issue reads the
- * credential the issue wrote, which `readCredentialOnIssue` loads as the issue settles. A failed run
- * retries on its backoff; `verifiedAddresses` takes every later step. The run it writes to `run`
- * tells a waiting sheet whether the run for the current `since` may still hand it an address.
+ * authorization. It runs when the Session opens, as soon as an `issue` settles, and once the
+ * address last handed out is paid (`verifiedFillSince`). It never runs on a hand-out, so no
+ * authorization tells when a deposit follows, though one soon after a payment can tie the paid
+ * address to the next. Its run after an issue reads the credential the issue wrote, which
+ * `readCredentialOnIssue` loads as the issue settles. A failed run retries on its backoff;
+ * `verifiedAddresses` takes every later step. The run it writes to `run` tells a waiting sheet
+ * whether the run for the current `since` may still hand it an address.
  */
 export function verifiedFill(deps: VerifiedFillDeps): Task {
   const { session, store, run: newest } = deps
