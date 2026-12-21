@@ -160,6 +160,8 @@ import {
 import { useToWallet } from "../../operations/OperationHandOff/useToWallet"
 import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
 import { isEtherfiContact, type SavedL1Wallet } from "@obsidion/front-core"
+import { AcrossTerms } from "../../parts/AcrossTerms/AcrossTerms"
+import { useAcrossTerms } from "@obsidion/wallet-features/flows/useAcrossTerms"
 
 /** A token amount floored to its coin's display decimals, grouped. */
 const shownAmount = (atomic: bigint, decimals: number, symbol: string) => {
@@ -243,6 +245,7 @@ export function WithdrawFlow({
   const analytics = useAnalytics()
   const session = useSession()
   const { page } = session
+  const acrossTerms = useAcrossTerms(session)
   const { config, demo } = page
   const { l1AddressUrl } = l1Links({ config, demo })
   const statuses = [
@@ -1278,6 +1281,7 @@ export function WithdrawFlow({
         {s.review.changed && (
           <Warning title={copy.review.feeChanged} testId="withdraw-fee-changed" />
         )}
+        {!onL1 && <AcrossTerms terms={acrossTerms} />}
         <LocalPasskeyHint />
         <PrimaryGradientButton
           title={
@@ -1290,8 +1294,11 @@ export function WithdrawFlow({
               : copy.review.confirm
           }
           testId="withdraw-confirm"
-          isDisabled={!ready || !v.valid || busy}
-          onClick={() => void flow.submit()}
+          isDisabled={!ready || !v.valid || busy || (!onL1 && !acrossTerms.accepted)}
+          onClick={() => {
+            if (!onL1) void acrossTerms.save()
+            void flow.submit()
+          }}
           className="ww-deposit-sheet__cta"
         />
       </>,
