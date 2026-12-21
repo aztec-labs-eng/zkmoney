@@ -26,7 +26,8 @@ export function useAccountTotals(feed: Pick<Feed, "arriving" | "upgradesLoaded">
   const estimate = useSavingsEstimate(session, savings, false)
   const invest = useInvest(session)
   return selectAccountTotals(view, {
-    arriving: feed.arriving,
+    // Investments' buys in flight, as Investments counts them.
+    arriving: { ...feed.arriving, invest: invest.arriving },
     upgradesLoaded: feed.upgradesLoaded,
     lock: {
       checked: lock.checked,

@@ -12,9 +12,12 @@ import {
   selectDayMove,
   selectPriceView,
   selectRangeMove,
+  tradeEquivalent,
   unitsUsd,
+  usdUnits,
   worthMove,
 } from "../../../src/flows/invest/investView"
+import { assetFigure } from "../../../src/format"
 import { formatDateLabel, formatTimeLabel } from "../../../src/dateLabels"
 
 /** $1,729.25 at 8 decimals. */
@@ -84,6 +87,37 @@ describe("unitsUsd", () => {
 
   it("names no worth while the price is unread", () => {
     expect(unitsUsd(7n * E13, 18, undefined)).toBeUndefined()
+  })
+})
+
+describe("tradeEquivalent", () => {
+  const ETH = { decimals: 18, symbol: "ETH" }
+
+  it.each([
+    ["buy", 100n * 10n ** 18n, assetFigure(57_828_538_383_692_352n, 18, "ETH")],
+    ["sell", 50_000n * 10n ** 13n, "$864.62"],
+  ] as const)("gives what a %s's typed amount comes to", (side, amount, equivalent) => {
+    expect(tradeEquivalent(side, amount, ETH, PRICE)).toBe(equivalent)
+  })
+
+  it("names nothing while the amount or the price is unread", () => {
+    expect(tradeEquivalent("buy", undefined, ETH, PRICE)).toBeUndefined()
+    expect(tradeEquivalent("buy", 10n ** 18n, ETH, undefined)).toBeUndefined()
+    expect(tradeEquivalent("sell", 10n ** 18n, ETH, undefined)).toBeUndefined()
+  })
+})
+
+describe("usdUnits", () => {
+  it.each([
+    // $100 at $1,729.25 buys 0.0578 ETH, rounded down to the wei.
+    [100n * 10n ** 18n, 18, 57_828_538_383_692_352n],
+  ])("converts %s dollars into the asset's units", (usd, decimals, units) => {
+    expect(usdUnits(usd, decimals, PRICE)).toBe(units)
+  })
+
+  it("names no amount while the price is unread or zero", () => {
+    expect(usdUnits(10n ** 18n, 18, undefined)).toBeUndefined()
+    expect(usdUnits(10n ** 18n, 18, { usd: 0n })).toBeUndefined()
   })
 })
 

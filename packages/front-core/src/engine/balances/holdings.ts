@@ -26,9 +26,16 @@ export function heldShares(
   scope: string,
   token: string,
 ): bigint | undefined {
-  return balances.records.find((e) => e.scope === scope && tokenKey(e.token) === tokenKey(token))
-    ?.atomic
+  return heldEntry(balances, scope, token)?.atomic
 }
+
+/** The stored balance of `token` for `scope`, with when its read resolved. */
+export const heldEntry = (
+  balances: RecordSet<BalanceEntry>,
+  scope: string,
+  token: string,
+): BalanceEntry | undefined =>
+  balances.records.find((e) => e.scope === scope && tokenKey(e.token) === tokenKey(token))
 
 /**
  * The holdings the account sees, one line per L2 token: the catalog's in profile order, then, in

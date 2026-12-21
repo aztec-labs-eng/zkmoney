@@ -1,3 +1,4 @@
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   MARKET_FIGURE_DECIMALS,
   USD_PRICE_DECIMALS,
@@ -6,11 +7,12 @@ import {
   type AssetPrice,
   type InvestLineFigures,
   type PriceTimeframe,
+  type BalanceView,
   type QueryState,
 } from "@obsidion/front-core/headless"
 import { formatDateLabel, formatTimeLabel } from "../../dateLabels"
-import { usdAtomicFloor, usdCharge } from "../../format"
-import { selectFigure, type FigureSync } from "../../balanceFigure"
+import { assetFigure, usdAtomicFloor, usdCharge } from "../../format"
+import { selectFigure, tokensSync, type Figure, type FigureSync } from "../../balanceFigure"
 
 /** `$1,729.25`: a dollar price at `USD_PRICE_DECIMALS`, the cents truncated. */
 export const priceUsd = (usd: bigint): string => usdAtomicFloor(usd, USD_PRICE_DECIMALS)
@@ -24,6 +26,36 @@ export const unitsUsd = (
   decimals: number,
   price: Pick<AssetPrice, "usd"> | undefined,
 ): string | undefined => (price ? usdCharge(spotUsd(units, decimals, price)) : undefined)
+
+/**
+ * The units of a token with `decimals` that `usd` dollars, at `DEFAULT_DECIMALS`, buy at `price`,
+ * rounded down. Absent while the price is unread or zero.
+ */
+export const usdUnits = (
+  usd: bigint,
+  decimals: number,
+  price: Pick<AssetPrice, "usd"> | undefined,
+): bigint | undefined =>
+  price && price.usd > 0n
+    ? (usd * 10n ** BigInt(decimals + USD_PRICE_DECIMALS)) /
+      (price.usd * 10n ** BigInt(DEFAULT_DECIMALS))
+    : undefined
+
+/**
+ * What a trade's typed `amount` comes to at `price`: the asset a buy's dollars get, or a sale's
+ * units' worth in dollars. Absent while the amount or the price is unread.
+ */
+export const tradeEquivalent = (
+  side: "buy" | "sell",
+  amount: bigint | undefined,
+  asset: { decimals: number; symbol: string },
+  price: Pick<AssetPrice, "usd"> | undefined,
+): string | undefined => {
+  if (amount === undefined) return undefined
+  if (side === "sell") return unitsUsd(amount, asset.decimals, price)
+  const units = usdUnits(amount, asset.decimals, price)
+  return units === undefined ? undefined : assetFigure(units, asset.decimals, asset.symbol)
+}
 
 /** `4.18`: hundredths of a percent, unsigned, as a view shows them. */
 const percentText = (hundredths: number): string => {
@@ -268,3 +300,21 @@ export function chartPointView(
     : `${date.getDate()} ${date.toLocaleString("en-US", { month: "long" })} ${date.getFullYear()}`
   return { price: priceUsd(usd), when }
 }
+
+/**
+ * Investments' figure, on Portfolio and on Investments alike: the assets' worth as last read plus
+ * the dollars `arriving` that buys spent and have yet to land, unknown while an asset held is
+ * unpriced.
+ */
+export const selectInvestFigure = (
+  view: Pick<BalanceView, "syncing" | "readTokens">,
+  {
+    investValue,
+    arriving,
+    investTokens,
+  }: { investValue: bigint | undefined; arriving: bigint; investTokens: readonly string[] },
+): Figure =>
+  selectFigure(
+    investValue === undefined ? undefined : investValue + arriving,
+    tokensSync(view, investTokens),
+  )

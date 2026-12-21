@@ -89,6 +89,21 @@ function burnFailureReason(burn: WithdrawalRecord, keptIn: string): string | und
   return dropped ? copy.dropped : undefined
 }
 
+/** What an investing asset's order says in place of a Savings move's words. */
+export interface MoveOrderWords {
+  title: string
+  from: string
+  to: string
+  detail: string
+  /** What the order burned. */
+  burned: string
+  /** What the order lands, unsigned: its deposit, or its quote while `estimate`. */
+  landed?: string
+  estimate?: true
+  /** Whether the order still runs. */
+  open: boolean
+}
+
 /**
  * A move between Main and Savings, or a swap between two vaults: its legs, figures and status,
  * with its burn and escrow as links.
@@ -100,6 +115,7 @@ export function SavingsMoveDetailModal({
   price,
   into: intoPrice,
   eta,
+  order,
   onCheckAgain,
   exit,
   onWithdraw,
@@ -115,6 +131,8 @@ export function SavingsMoveDetailModal({
   into?: HoldingPrice
   /** How long the move still takes, while it is in flight. */
   eta?: SavingsMoveEta
+  /** A buy or a sale of an investing asset, in its own words: no Savings move. */
+  order?: MoveOrderWords
   onCheckAgain?: () => void
   /** The withdrawal sheet's exit for a burn the relayer has not released: finalize it by hand. */
   exit?: { title: string; onStart: () => void }
@@ -130,12 +148,16 @@ export function SavingsMoveDetailModal({
   const vault = (held?: HoldingPrice) =>
     held ? fmt(shared.vaultName, { symbol: held.assetSymbol }) : copy.savings
   const held = vault(price)
-  const from = vaultSwapped || !into ? held : copy.main
-  const to = vaultSwapped ? vault(intoPrice) : into ? held : copy.main
-  const { reason: delay, ...status } = moveStatus(move, state)
+  const from = order ? order.from : vaultSwapped || !into ? held : copy.main
+  const to = order ? order.to : vaultSwapped ? vault(intoPrice) : into ? held : copy.main
+  const read = moveStatus(move, state)
+  // An order's status is its row's title, and what it waits on its row's line.
+  const { reason: delay, ...status } = order
+    ? { ...read, label: order.title, reason: read.reason && order.detail }
+    : read
   const vaultSwapFigure = vaultSwapped ? vaultSwapFigures(move, price, intoPrice) : undefined
   const quoted = vaultSwapFigure ? vaultSwapFigure.left : move.quote && moveValue(move, price)
-  const value = quoted === undefined ? undefined : usdAtomicFloor(quoted)
+  const value = quoted === undefined || order ? undefined : usdAtomicFloor(quoted)
   const routed = vaultSwapFigure ? vaultSwapFigure.net : moveNet(move, price)
   const net = routed === undefined ? undefined : usdAtomicFloor(routed)
   const feeValue = vaultSwapFigure
@@ -143,7 +165,7 @@ export function SavingsMoveDetailModal({
     : quoted !== undefined && routed !== undefined
     ? quoted - routed
     : undefined
-  const fee = feeValue === undefined ? undefined : usdAtomic(feeValue)
+  const fee = feeValue === undefined || order ? undefined : usdAtomic(feeValue)
   // What the source gave up, in dollars: the quote's value, else the shares at the vault's price.
   const moved = vaultSwapFigure
     ? vaultSwapFigure.left
@@ -154,7 +176,11 @@ export function SavingsMoveDetailModal({
     : move.deposit
     ? savingsMoveFigure(move, into ? "savings" : "main", price)
     : undefined
-  const received = landed === undefined ? undefined : usdAtomicFloor(landed)
+  const received = order
+    ? order.landed && (order.estimate ? fmt(copy.about, { amount: order.landed }) : order.landed)
+    : landed === undefined
+    ? undefined
+    : usdAtomicFloor(landed)
   // The shares the move landed, in the vault they landed in.
   const landedIn = vaultSwapped ? intoPrice : into ? price : undefined
   const shares =
@@ -167,6 +193,8 @@ export function SavingsMoveDetailModal({
   const escrow = move.rail === "skyEscrow" ? move.escrow.address : undefined
   const claimed = move.phase === "claimed"
   const recoveryTx = move.l1?.recoveryTx
+  // A release this wallet sent is on its burn; one a relayer sent is read from L1 onto the move.
+  const releaseTx = burn?.finalizeTxHash ?? move.l1?.releaseTx
   // Once the burn is out, what remains is the settle pass, and a way to run it now.
   const crediting = status.badge === "pending" && burn?.phase === "done"
   const stranded = isStrandedMove(move)
@@ -178,7 +206,7 @@ export function SavingsMoveDetailModal({
   return (
     <Modal
       variant="create"
-      label={copy.label}
+      label={order ? order.title : copy.label}
       className="ww-sheet ww-sheet--detail"
       onClose={onClose}
     >
@@ -187,7 +215,7 @@ export function SavingsMoveDetailModal({
       </span>
       <div className="ww-sheet__title">
         <GradientText size={32} weight={700}>
-          {moved === undefined ? copy.noFigure : usdAtomicFloor(moved)}
+          {order ? order.burned : moved === undefined ? copy.noFigure : usdAtomicFloor(moved)}
         </GradientText>
         <small>{fmt(copy.subtitle, { from, to, when: whenLabel(move.startTime, today) })}</small>
       </div>
@@ -229,7 +257,7 @@ export function SavingsMoveDetailModal({
         <DepositFact
           label={fmt(claimed ? copy.fact.received : copy.fact.receives, { account: to })}
         >
-          <b>{received ?? (net ? fmt(copy.about, { amount: net }) : copy.noNet)}</b>
+          <b>{received ?? (net && !order ? fmt(copy.about, { amount: net }) : copy.noNet)}</b>
         </DepositFact>
         {shares && (
           <DepositFact label={copy.fact.shares}>
@@ -243,12 +271,8 @@ export function SavingsMoveDetailModal({
             url={l2TxUrl(config.network, config.nodeUrl, burn.l2TxHash)}
           />
         )}
-        {burn?.finalizeTxHash && (
-          <DepositHashFact
-            label={copy.fact.releaseTx}
-            hash={burn.finalizeTxHash}
-            url={l1TxUrl(burn.finalizeTxHash)}
-          />
+        {releaseTx && (
+          <DepositHashFact label={copy.fact.releaseTx} hash={releaseTx} url={l1TxUrl(releaseTx)} />
         )}
         {escrow && (
           <DepositHashFact label={copy.fact.escrow} hash={escrow} url={l1AddressUrl(escrow)} />

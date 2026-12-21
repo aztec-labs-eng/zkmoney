@@ -11,8 +11,9 @@ export type PayWorkingBeat = "preparing" | "signing" | "proving"
 
 /**
  * The sheet that asks for the passkey: a loader around the key, the title and `description`, then a
- * banner asking to confirm with the passkey until the ceremony is over. `title` says what the flow
- * does; `note` replaces the banner's words, and `null` drops it for a beat with no passkey. `hint`
+ * banner that says the passkey comes next while the flow prepares, and asks to confirm with it
+ * while its prompt is up. `title` says what the flow does; `note` replaces the asking words, and
+ * `null` drops the banner for a flow with no passkey. `hint`
  * is advice for the passkey prompt, under the banner. The top notice, not the sheet, says to keep
  * the tab open.
  *
@@ -38,7 +39,12 @@ export function PayWorking({
   const [heldCancel, setHeldCancel] = useState(cancellable)
   if (cancellable && !heldCancel) setHeldCancel(true)
   const proving = beat === "proving"
-  const banner = proving || note === null ? undefined : note ?? copy.passkey
+  const banner =
+    proving || note === null
+      ? undefined
+      : beat === "preparing"
+      ? copy.preparing
+      : note ?? copy.passkey
   return (
     <div className="ww-pay__working">
       <div className="ww-pay__status">

@@ -31,6 +31,8 @@ export default {
     "No relayer has run this swap. You can run it yourself: the recipient is paid in the token you chose, the tip this withdrawal set aside for whoever runs it comes back to your wallet, and you pay only the gas. If a relayer gets there first this transaction completes without doing anything.",
   swapRecoverInstead: "Or send the DAI to an Ethereum address instead of swapping it.",
   savings: "Savings",
+  // Proposed copy, pending review: where a stuck buy of an investing asset goes on to.
+  investments: "Investments",
   mainAccount: "Main Account",
   moveFunds: "the move's money",
   // What a move out recovers while its share symbol is unread.

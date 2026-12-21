@@ -149,6 +149,8 @@ export const actionUpgradeTitle: Record<WalletAction, string> = {
   link: "Upgrade to create a link",
   requests: "Upgrade to use Requests",
   savings: "Upgrade to use Savings",
+  // Proposed copy, pending review.
+  trade: "Upgrade to buy or sell",
   claim: "Upgrade to claim",
 }
 

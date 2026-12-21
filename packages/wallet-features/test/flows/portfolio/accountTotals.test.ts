@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest"
 import type { BalanceView } from "@obsidion/front-core"
 import { selectAccountTotals } from "../../../src/flows/portfolio/accountTotals"
+import { selectInvestFigure } from "../../../src/flows/invest/investView"
 
 const view = (main: bigint | null, known = true): BalanceView => ({
   main: main === null ? null : { atomic: main },
@@ -17,7 +18,7 @@ const view = (main: bigint | null, known = true): BalanceView => ({
 })
 
 const input = {
-  arriving: { main: 0n, savings: 0n },
+  arriving: { main: 0n, savings: 0n, invest: 0n },
   upgradesLoaded: true,
   lock: { checked: true, held: false },
   savingsAvailable: true,
@@ -27,7 +28,13 @@ const input = {
 
 describe("selectAccountTotals", () => {
   it.each([
-    { name: "both known", main: 10n, savings: 5n, arriving: { main: 2n, savings: 1n }, total: 18n },
+    {
+      name: "both known",
+      main: 10n,
+      savings: 5n,
+      arriving: { main: 2n, savings: 1n, invest: 0n },
+      total: 18n,
+    },
     {
       name: "Savings unread",
       main: 10n,
@@ -51,12 +58,40 @@ describe("selectAccountTotals", () => {
   })
 
   it.each([
-    { name: "priced", investValue: 4n, total: 11n },
-    { name: "unpriced", investValue: undefined, total: 7n },
-  ])("adds Invest where the account sees an asset: $name", ({ investValue, total }) => {
-    const totals = selectAccountTotals(view(7n), { ...input, investAvailable: true, investValue })
-    expect(totals.total.value).toBe(total)
-    expect(totals.invest.value).toBe(investValue)
+    { name: "priced", investValue: 4n, buying: 0n, invest: 4n, total: 11n },
+    { name: "priced, with a buy in flight", investValue: 4n, buying: 3n, invest: 7n, total: 14n },
+    { name: "unpriced", investValue: undefined, buying: 3n, invest: undefined, total: 7n },
+  ])(
+    "adds Invest where the account sees an asset: $name",
+    ({ investValue, buying, invest, total }) => {
+      const arriving = { ...input.arriving, invest: buying }
+      const totals = selectAccountTotals(view(7n), {
+        ...input,
+        arriving,
+        investAvailable: true,
+        investValue,
+      })
+      expect(totals.total.value).toBe(total)
+      expect(totals.invest.value).toBe(invest)
+    },
+  )
+
+  it("gives Investments the same figure as the account's Invest, a buy in flight in it", () => {
+    const arriving = { ...input.arriving, invest: 3n }
+    const totals = selectAccountTotals(view(7n), {
+      ...input,
+      arriving,
+      investAvailable: true,
+      investValue: 4n,
+      investTokens: ["0xmain"],
+    })
+    const figure = selectInvestFigure(view(7n), {
+      investValue: 4n,
+      arriving: 3n,
+      investTokens: ["0xmain"],
+    })
+    expect(figure).toEqual({ value: 7n, state: "final" })
+    expect(totals.invest).toEqual(figure)
   })
 
   it("shimmers with the accounts known while one is unknown", () => {

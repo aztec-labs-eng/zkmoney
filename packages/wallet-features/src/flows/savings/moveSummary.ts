@@ -1,6 +1,6 @@
 import { holdingUsd, type HoldingPrice, type MoveDirection } from "@obsidion/front-core/headless"
 import { fmt } from "../../fmt"
-import { usdAtomicFloor } from "../../format"
+import { assetFigure, usdAtomicFloor } from "../../format"
 import copy from "../../savings/moveSummary.copy"
 
 /**
@@ -20,3 +20,19 @@ export function moveSummary(
     ? fmt(copy.unpriced, { to })
     : fmt(copy.priced, { value: usdAtomicFloor(value), to })
 }
+
+/**
+ * What the tray and the bell call an investing asset's trade while it sends: the dollars a buy
+ * spends and the asset they buy, or the units a sale sells and where its dollars land.
+ */
+export const tradeSummary = (
+  direction: MoveDirection,
+  amount: bigint,
+  asset: { symbol: string; decimals: number },
+): string =>
+  direction === "in"
+    ? fmt(copy.priced, { value: usdAtomicFloor(amount), to: asset.symbol })
+    : fmt(copy.priced, {
+        value: assetFigure(amount, asset.decimals, asset.symbol),
+        to: copy.wallet,
+      })

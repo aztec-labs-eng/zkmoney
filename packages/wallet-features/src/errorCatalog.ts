@@ -575,6 +575,11 @@ export const errorCatalog = {
     title: titles["backupPasskey.savingsWaits"],
     words: copy["backupPasskey.savingsWaits"],
   },
+  "backupPasskey.tradeWaits": {
+    ...notice,
+    title: titles["backupPasskey.tradeWaits"],
+    words: copy["backupPasskey.tradeWaits"],
+  },
   "backupPasskey.linkWaits": {
     ...notice,
     title: titles["backupPasskey.linkWaits"],

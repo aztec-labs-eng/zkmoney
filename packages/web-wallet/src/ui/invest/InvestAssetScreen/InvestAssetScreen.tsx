@@ -127,11 +127,15 @@ function AssetPage({
     grid: grid.status === "ready" ? grid.value : undefined,
     now,
   })
+  const onBuy = actions.trade(line, "buy")
+  const onSell = actions.trade(line, "sell")
   const onDeposit = actions.deposit(line)
   const onWithdraw = actions.withdraw(line)
   // Money on its way can't leave yet: Withdraw shows, off, with why.
   const waiting = hero.withdraw === "off"
   const heroActions: HomeQuickAction[] = [
+    ...(onBuy ? [{ title: copy.actions.buy, icon: "plus", onClick: onBuy }] : []),
+    ...(onSell ? [{ title: copy.actions.sell, icon: "minus", onClick: onSell }] : []),
     ...(onDeposit ? [{ title: copy.actions.deposit, icon: "arrow-down", onClick: onDeposit }] : []),
     ...(hero.withdraw !== "none"
       ? [

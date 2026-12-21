@@ -23,7 +23,11 @@ import {
   useDayChanges,
   useInvest,
 } from "@obsidion/wallet-features/flows/invest/useInvest"
-import { lineFigure, selectDayMove } from "@obsidion/wallet-features/flows/invest/investView"
+import {
+  lineFigure,
+  selectDayMove,
+  selectInvestFigure,
+} from "@obsidion/wallet-features/flows/invest/investView"
 import { selectFigure, tokensSync } from "@obsidion/wallet-features/balanceFigure"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { assetFigure, usdAtomicFloor } from "@obsidion/wallet-features/format"
@@ -79,13 +83,11 @@ export function InvestScreen({
         <ComingSoonCard icon="chart-line-up" title={copy.comingSoon} body={copy.body} />
       </div>
     )
-  const total = selectFigure(
-    investTotal(invest),
-    tokensSync(
-      balance,
-      invest.lines.map(({ asset }) => asset.l2Token),
-    ),
-  )
+  const total = selectInvestFigure(balance, {
+    investValue: investTotal(invest),
+    arriving: invest.arriving,
+    investTokens: invest.lines.map(({ asset }) => asset.l2Token),
+  })
   const figure = hidden
     ? { amount: HIDDEN_BALANCE }
     : total.value === undefined

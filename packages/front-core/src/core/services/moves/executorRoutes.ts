@@ -65,12 +65,13 @@ const SIZING_MEMO = encodeWithdrawalMemo({ vaultMove: { nonce: zeroHash } })
  * `recover` with a portal of their own to log `Recovered` for any withdrawal, so nothing outside
  * that call is the move's. A route ends in its deposit into `deposit.portal`: the move's deposit is
  * the last to its commitment inside the call, and what the vault took in or paid out is
- * `vault.token`'s last `vault.event` there before it. A call without that deposit is a recovery of
+ * `vault.token`'s last `vault.event` there before it. A route with no `vault`, a spot asset's
+ * trade, took in or paid out what its deposit landed. A call without that deposit is a recovery of
  * `source.token` only when the executor paid all of it on to one address and did nothing else: that
  * payout is the call's only log, and `recover` logs `Recovered` to the same address right after
  * the release. A route's call logs more than that, and a forged `Recovered` names no payout.
  */
-async function releasedFunds(
+export async function releasedFunds(
   l1: ExecutorL1,
   {
     executor,
@@ -83,7 +84,7 @@ async function releasedFunds(
     executor: Address
     source: { portal: Address; token: Address }
     deposit: { portal: Address; recipientCommitment: Hex }
-    vault: { token: Address; event: "Deposit" | "Withdraw" }
+    vault?: { token: Address; event: "Deposit" | "Withdraw" }
   },
   signal?: AbortSignal,
 ): Promise<MoveOutcome | undefined> {
@@ -128,6 +129,7 @@ async function releasedFunds(
     if (!recovery || !isAddressEqual(recovery.recipient, payout.args.to!)) return undefined
     return { kind: "recovered", txHash, to: recovery.recipient, token: source.token, blockNumber }
   }
+  if (!vault) return { kind: "ran", assets: made.found.deposit.amount, deposit: made.found }
   const logs = await l1.getContractEvents({
     address: vault.token,
     abi: erc4626Abi,

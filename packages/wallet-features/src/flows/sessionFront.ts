@@ -165,6 +165,8 @@ import { registrationWork, type RegistrationParts } from "./registrationWork"
 import { movesPorts, shareRescanTokens } from "./savings/movesSession"
 import { movePrices, type MovePrices } from "./savings/movePrice"
 import { investRescanTokens, investWithdrawQuotes } from "./invest/investWithdrawFlow"
+import { investTradeQuotes } from "./invest/investTradeFlow"
+import type { AssetWords } from "./token/assetUnits"
 import { l2TokenService } from "../token/l2TokenService"
 import { upgradePricing } from "./migration/upgradeRunAccount"
 import { settleOldVersionWithdrawal } from "./withdraw/oldVersionWithdrawals"
@@ -388,7 +390,8 @@ export interface FrontPage
   speedupEstimator: Service<WithdrawalSpeedupEstimator>
   /** A demo page's stand-in reads: the real read where one is missing. */
   loaders?: Partial<Pick<PageLoaders, "fasterOffer">>
-  config: PageReadsConfig & FillDetectorConfig & { nodeEndpointDigest?: string }
+  config: PageReadsConfig &
+    FillDetectorConfig & { nodeEndpointDigest?: string; investCopy: AssetWords }
   chain: PageChain
 }
 
@@ -706,10 +709,11 @@ export function sessionFront(
       activeSince: () => page.activeSince.get(),
       ports,
     }
-    const moves = openMoves(movesDeps)
-    const settle = settleMoves({ ...movesDeps, refreshBalance: () => scan.refreshBalance() })
+    const refreshBalance = () => scan.refreshBalance()
+    const moves = openMoves({ ...movesDeps, refreshBalance })
+    const settle = settleMoves({ ...movesDeps, refreshBalance })
     const holding = savingsLine(session, account, balanceStore)
-    const invest = investLine(page, account, balanceStore)
+    const invest = investLine(page, account, balanceStore, session.moves, withdrawals.list)
     const bound = boundRails(ports)
     const rails = {
       recoverable: derived([bound], recoverableRails),
@@ -1299,6 +1303,8 @@ export function sessionFront(
       movePrice: movePrices(page.query, { moveQuote, vaultSwapQuote }),
       /** What a withdrawal of an investing asset as ETH costs and pays. */
       investWithdrawQuote: investWithdrawQuotes(page.query, page),
+      /** What a buy or a sale of an investing asset costs and lands; null for a visitor. */
+      investTradeQuote: moveQuote && investTradeQuotes(moveQuote),
       /** Each link's status, read again while a page follows it. */
       linkStatus: linkStatuses(
         page.query,

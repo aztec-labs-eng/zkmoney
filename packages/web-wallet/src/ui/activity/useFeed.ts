@@ -59,6 +59,7 @@ export function useFeed({
   const mainAnchor = useStore(session.balances.view, (v) => v.anchor)
   const lines = useStore(session.savingsLine, (s) => s.lines)
   const sharesReadAt = useStore(session.savingsLine, (s) => s.sharesReadAt)
+  const unitsReadAt = useStore(session.investLine, (s) => s.unitsReadAt)
   const holdingPrices = useHoldingPrices(session)
   // Pending until the deployment's holdings are read.
   const savingsTokens = useSavingsTokens(session)
@@ -95,7 +96,7 @@ export function useFeed({
       chainNowSec: chainNow,
       activeNetworkId,
       account: account ?? address,
-      balanceReadAt: { main: mainReadAt, holdings: sharesReadAt },
+      balanceReadAt: { main: mainReadAt, holdings: sharesReadAt, invest: unitsReadAt },
       holdingPrices,
       savingsTokens,
       investTokens,
@@ -117,6 +118,7 @@ export function useFeed({
     chainNow,
     mainReadAt,
     sharesReadAt,
+    unitsReadAt,
     holdingPrices,
     savingsTokens,
     investTokens,

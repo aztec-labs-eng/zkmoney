@@ -87,6 +87,8 @@ interface MoveFields {
   holdingId: string
   /** A swap's direction is `out`: it burns `holdingId`'s token. */
   direction: MoveDirection
+  /** A buy or a sale of an investing asset, which `holdingId` names: no Savings move. */
+  trade?: true
   /**
    * A swap's destination: the holding whose vault the route deposits into, in one burn. Absent on
    * a move.
@@ -153,6 +155,7 @@ export type BuiltMove = MoveRailFields &
     | "id"
     | "holdingId"
     | "direction"
+    | "trade"
     | "intoHoldingId"
     | "amount"
     | "nonce"

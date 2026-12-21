@@ -2,7 +2,8 @@ export default {
   currency: "USD",
   toggleBalance: "Toggle balance visibility",
   unpriced: "Not priced yet",
-  actions: { deposit: "Deposit", withdraw: "Withdraw" },
+  // Buy and Sell are proposed copy, pending review.
+  actions: { buy: "Buy", sell: "Sell", deposit: "Deposit", withdraw: "Withdraw" },
   price: "{symbol} price",
   priceFailed: "Couldn't load the price. Trying again shortly.",
   move: {

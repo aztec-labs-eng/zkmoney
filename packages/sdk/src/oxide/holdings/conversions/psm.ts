@@ -3,7 +3,7 @@ import { adapters } from "@obsidion/l1-contracts/multi_step/index.js"
 import { getAddress, isAddressEqual, parseAbi } from "viem"
 import type { Address } from "viem"
 import { quoteStep } from "../conversion.js"
-import type { ConversionAdapter } from "../conversion.js"
+import type { ConversionAdapter, ConversionClient } from "../conversion.js"
 import { executorAdapter } from "../holdingDeployment.js"
 import { bufferedMinOut } from "../moveQuote.js"
 
@@ -26,24 +26,38 @@ const psmAbi = parseAbi([
 ])
 
 /**
+ * Maker's mainnet LitePSM as its contract reads: the stablecoin it takes, the gem it sells, and
+ * the factor that scales the gem to 18 decimals. Throws `move.routeMismatch` when it does not take
+ * `stable`.
+ */
+export async function readLitePsm(client: Pick<ConversionClient, "readContract">, stable: Address) {
+  const address = getAddress(PSM_MAINNET.litePsm)
+  const read = <F extends "dai" | "gem" | "to18ConversionFactor">(functionName: F) =>
+    client.readContract({ address, abi: psmAbi, functionName })
+  const [dai, gem, scale] = await Promise.all([
+    read("dai"),
+    read("gem"),
+    read("to18ConversionFactor"),
+  ])
+  if (!isAddressEqual(dai, stable)) {
+    throw new WalletError("move.routeMismatch", `the PSM ${address} takes ${dai}, not ${stable}`)
+  }
+  return { psm: { address, stable: dai, gem }, scale }
+}
+
+/**
  * A vault of the PSM's gem from a DAI base. In: the PSM sells the gem for DAI at its `tout`. Out:
  * the gem swaps back to DAI through Uniswap V3. Each leg is quoted by simulating its step.
  */
 export const psmConversion: ConversionAdapter = {
   kind: "Psm",
   async bind(client, deployment, executor) {
-    const address = getAddress(PSM_MAINNET.litePsm)
-    const read = <F extends "dai" | "gem" | "to18ConversionFactor">(functionName: F) =>
-      client.readContract({ address, abi: psmAbi, functionName })
-    const [stable, gem, scale] = await Promise.all([
-      read("dai"),
-      read("gem"),
-      read("to18ConversionFactor"),
-    ])
-    if (!isAddressEqual(stable, deployment.base.token) || !isAddressEqual(gem, deployment.held.asset)) {
+    const { psm, scale } = await readLitePsm(client, deployment.base.token)
+    const { stable, gem } = psm
+    if (!isAddressEqual(gem, deployment.held.asset)) {
       throw new WalletError(
         "move.routeMismatch",
-        `the PSM ${address} swaps ${stable} and ${gem}, not the holding's tokens`,
+        `the PSM ${psm.address} swaps ${stable} and ${gem}, not the holding's tokens`,
       )
     }
     const { makerPsm, uniswapV3 } = adapters({
@@ -53,7 +67,6 @@ export const psmConversion: ConversionAdapter = {
         uniswapV3: { address: executorAdapter(executor, "uniswapV3") },
       },
     })
-    const psm = { address, stable, gem }
     const path = { tokenIn: gem, hops: [{ fee: PSM_MAINNET.exitPoolFee, tokenOut: stable }] } as const
     const legs = {
       in: (minOut: bigint) => [makerPsm.buyGem({ psm, minOut })],

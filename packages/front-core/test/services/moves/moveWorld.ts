@@ -37,6 +37,7 @@ import {
   type FakeL1,
 } from "./fixtures"
 import { sides } from "./moveRoutesContract"
+import { SPOT_HOLDING, spotRoutesOver } from "./spotFixtures"
 
 type EscrowRoutes = MoveRoutes<FakeEscrowHolding, FakeEscrowRoute, FakeEscrowQuote>
 
@@ -62,6 +63,8 @@ export interface WorldOptions {
   unbound?: boolean
   /** The executor rail's holdings; `VAULT_HOLDING` by default. */
   vaults?: readonly ExecutorHolding[]
+  /** Binds the executor rail once more, for `SPOT_HOLDING`'s trades. */
+  spot?: boolean
   /** The device's storage, as an earlier build left it; empty by default. */
   backend?: MemoryBackend
   /**
@@ -101,8 +104,14 @@ export async function moveWorld(opts: WorldOptions = {}) {
     holdings: [SKY_HOLDING],
     listed: listedIds([SKY_HOLDING.id, ...(both ? vaults.map((h) => h.id) : [])]),
   })
-  const bound =
+  const savings =
     opts.rail === "executor" ? [executorRail] : both ? [escrowRail, executorRail] : [escrowRail]
+  const spotRail = bindRail({
+    routes: spotRoutesOver(l1),
+    holdings: [SPOT_HOLDING],
+    listed: listedIds([SPOT_HOLDING.id]),
+  })
+  const bound = opts.spot ? [...savings, spotRail] : savings
   const rails = memoryStore<readonly BoundRail[]>(opts.unbound ? [] : bound)
   const front = frontAccount(account, withdrawals, now, opts.burns)
   const { held } = opts

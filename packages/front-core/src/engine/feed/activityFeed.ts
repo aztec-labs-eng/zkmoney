@@ -17,6 +17,7 @@ import {
   type WithdrawalGroup,
 } from "../../core/services/bridge/withdrawalGroups"
 import { isWithdrawalDelayed } from "../../core/services/bridge/withdrawalPhases"
+import { buysArriving } from "../balances/investLine"
 import type {
   ActivityCsvSources,
   SavingsCsvSources,
@@ -313,6 +314,8 @@ interface MoveFields {
   /** The burn's withdrawal: absent on a replayed move this device has no record of. */
   burn?: WithdrawalRecord
   state: MoveState
+  /** A buy or a sale of an investing asset: Activity shows it, and Savings does not. */
+  trade?: true
 }
 
 /** A holding move's row. */
@@ -338,6 +341,8 @@ export interface Arriving extends ArrivingFunds {
   vaultSwapping: ReadonlyMap<string, bigint>
   /** `savings` by the holding the funds land in. Older versions' funds name no holding. */
   savingsInto: ReadonlyMap<string, bigint>
+  /** The dollars each buy of an investing asset spent, until it lands. */
+  invest: bigint
 }
 
 /** Main's atomic units, and each holding's shares by holding id. */
@@ -346,10 +351,14 @@ export interface BackupMove {
   shares: ReadonlyMap<string, bigint>
 }
 
-/** When each stored balance's read resolved, ms: Main's, and each holding's shares by holding id. */
+/**
+ * When each stored balance's read resolved, ms: Main's, each holding's shares by holding id, and
+ * each investing asset's units by asset id.
+ */
 export interface BalanceReadAt {
   main?: number
   holdings?: ReadonlyMap<string, number>
+  invest?: ReadonlyMap<string, number>
 }
 
 export interface Feed {
@@ -934,7 +943,9 @@ function groupItems(groups: readonly WithdrawalGroup[], now: number): FeedItem[]
  * its deposit into the balance already. An upgrade's own deposits never count: the upgrade lock
  * holds Home's figure until the balance holds them. A backup passkey add's move counts until the
  * balance holds each chunk, each holding's shares at its own price. Shares of a holding with no
- * price yet count as nothing: no other holding's price stands in.
+ * price yet count as nothing: no other holding's price stands in. A buy of an investing asset
+ * counts in `invest` at the dollars it spent, once its burn has left Main, until it lands; a sale
+ * counts in Main as a move out does.
  */
 export function arrivingFunds(input: {
   deposits: readonly SipaDeposit[]
@@ -1014,6 +1025,7 @@ export function arrivingFunds(input: {
   const burnById = new Map(burns.map((burn) => [burn.localId, burn] as const))
   for (const move of moves) {
     if (move.replayedFrom !== undefined) continue
+    if (move.trade && move.direction === "in") continue
     const holding = landsIn(move)
     const claimedAt = move.phase === "claimed" ? move.endTime : undefined
     const unread = claimedAt !== undefined && readAt(holding) < claimedAt
@@ -1044,7 +1056,8 @@ export function arrivingFunds(input: {
     const scale = DEFAULT_DECIMALS - decimals
     main += scale >= 0 ? tx.amountAtomic * 10n ** BigInt(scale) : tx.amountAtomic
   }
-  return { main, savings, vaultSwapping, savingsInto }
+  const invest = buysArriving(moves, burns, balanceReadAt.invest)
+  return { main, savings, vaultSwapping, savingsInto, invest }
 }
 
 const SETTLED_MOVE: ReadonlySet<MoveState["kind"]> = new Set(["done", "failed", "recovered"])
@@ -1077,6 +1090,7 @@ function moveItems(
         move,
         ...(burn ? { burn } : {}),
         state,
+        ...(move.trade ? { trade: true as const } : {}),
       },
     ]
   })
@@ -1215,6 +1229,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
     upgradesLoaded: sources.upgrades.loaded,
     savings: {
       items: holdingMoves.items
+        .filter((item) => !item.trade)
         .map((item) => ({ ...item, direction: item.move.direction }))
         .sort((a, b) => b.ts - a.ts),
       hydrated:
@@ -1230,7 +1245,11 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       requests: sources.requests,
       bridgeIns: sources.bridgeIns.records,
     },
-    savingsCsv: { moves, burns, prices: ctx.holdingPrices ?? new Map() },
+    savingsCsv: {
+      moves: moves.filter((move) => !move.trade),
+      burns,
+      prices: ctx.holdingPrices ?? new Map(),
+    },
   }
 }
 

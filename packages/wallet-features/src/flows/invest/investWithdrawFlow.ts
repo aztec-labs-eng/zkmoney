@@ -2,6 +2,7 @@ import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   WalletError,
+  bestEffort,
   accountKitOf,
   deriveSwapEscrowRecoverySalt,
   executorRail,
@@ -207,7 +208,11 @@ export function submitInvestWithdrawal(
           ),
       })
       // A burn sent but not yet mined is left to the chain, and the tracker follows its record.
-      if (result) noteSponsoredMine(kit, sponsor)
+      if (result) {
+        noteSponsoredMine(kit, sponsor)
+        // The balance drops now, not at the scan's next pass.
+        if (session.refreshTransfers) void bestEffort("balance.unread", session.refreshTransfers())
+      }
       return record
     },
   )

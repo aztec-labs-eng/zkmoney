@@ -76,6 +76,22 @@ describe("openMoves", () => {
     expect(await world.account.balance(SKY_HOLDING.base)).toBe(1_000n)
   })
 
+  it("reads the balances again once a burn is mined, and not before", async () => {
+    const world = await moveWorld()
+    const phases: (string | undefined)[] = []
+    const refreshBalance = vi.fn(async () => {
+      phases.push((await world.moves.view.get()).records[0]?.phase)
+    })
+    const service = await openMoves({
+      ...world.deps,
+      ports: fixed("ports", world.ports),
+      refreshBalance,
+    }).ready()
+    await service.add(SKY, 100n, "op-1")
+    await vi.waitFor(() => expect(refreshBalance).toHaveBeenCalledTimes(1))
+    expect(phases).toEqual(["burned"])
+  })
+
   it("ends a move cancelled before its burn proves dropped, and burns nothing", async () => {
     const world = await moveWorld()
     for (const cancelled of [
