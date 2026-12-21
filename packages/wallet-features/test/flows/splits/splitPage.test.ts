@@ -7,7 +7,7 @@ import type {
   SplitRecord,
   Transaction,
 } from "@obsidion/front-core/headless"
-import { requestLinkRow, splitPageView } from "../../../src/flows/splits/splitPage"
+import { canMarkPaid, requestLinkRow, splitPageView } from "../../../src/flows/splits/splitPage"
 
 const USD = 10n ** 6n
 
@@ -125,6 +125,17 @@ it("lists an open place its payer says is paid among those owing, out of the ope
     [1, "owed", { tag: "bo" }],
   ])
   expect(view.openAmounts).toEqual([])
+})
+
+it("lets the requester mark paid only an owed share that names a payer without a tag", () => {
+  const requests = [...sources.requests.filter((r) => r.id !== "r2"), request(2)]
+  const view = splitPageView(record, { ...sources, requests })
+  const markable = (v: typeof view) =>
+    v.owing.filter((row) => canMarkPaid(row, v)).map((row) => row.share)
+  expect(view.owing.map((row) => row.share)).toEqual([1, 2])
+  expect(markable(view)).toEqual([2])
+  expect(markable(splitPageView(record, sources))).toEqual([])
+  expect(markable({ ...view, cancelled: true })).toEqual([])
 })
 
 it("reads a share with no request yet as the split records it", () => {

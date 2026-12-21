@@ -32,7 +32,7 @@ export function ConfirmShareModal({
   onConfirm: () => void
   onClose: () => void
 }) {
-  const title = unclaimed ? fmt(copy.markPaidTitle, { name }) : copy.confirmTitle
+  const title = unclaimed ? fmt(copy.markPaidTitle, { amount, name }) : copy.confirmTitle
   const sent = <b>{amount}</b>
   return (
     <Modal variant="bare" label={title} onClose={onClose}>

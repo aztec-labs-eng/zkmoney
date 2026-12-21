@@ -18,7 +18,11 @@ import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { usdCents } from "@obsidion/wallet-features/money"
 import { payWayInline, payWayName } from "@obsidion/wallet-features/flows/payDetails/payWays"
-import type { ShareWho, SplitShareRow } from "@obsidion/wallet-features/flows/splits/splitPage"
+import {
+  canMarkPaid,
+  type ShareWho,
+  type SplitShareRow,
+} from "@obsidion/wallet-features/flows/splits/splitPage"
 import {
   openSplitPageFlow,
   type SplitPageFailure,
@@ -160,13 +164,13 @@ export function SplitScreen() {
         chip(copy.confirm, () => flow.openConfirm(row.share))
       ) : s.unsent.includes(row.share) ? (
         chip(copy.sendAgain, () => void flow.resend(row.share))
-      ) : view.cancelled ? (
-        !view.even && <span className={styles.owed}>{usd(row.amount)}</span>
-      ) : (
+      ) : canMarkPaid(row, view) ? (
         <span className={styles.owedActions}>
           {!view.even && <span className={styles.owed}>{usd(row.amount)}</span>}
           {chip(copy.markPaid, () => flow.openConfirm(row.share))}
         </span>
+      ) : view.even ? undefined : (
+        <span className={styles.owed}>{usd(row.amount)}</span>
       )
     return (
       <SettingsRow

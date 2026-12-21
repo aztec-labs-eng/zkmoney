@@ -52,9 +52,9 @@ export default {
   paidInto: "Paid into",
   notYet: "Not yet",
   yesArrived: "Yes, it arrived",
-  markPaidTitle: "Mark {name}’s share paid?",
+  markPaidTitle: "Mark {amount} from {name} paid?",
   markPaidBody:
-    "Do this if {name} paid you {amount} outside zk.money. Anyone who opens the link sees their share is paid. You can’t undo this.",
+    "Only do this if {name} sent you {amount} outside zk.money. Anyone with the link will see it paid, and you can’t undo this.",
   markPaidCancel: "Cancel",
   confirmFailed: "That wasn't saved. Try again.",
   cancelFailed: "Your request wasn't cancelled. Try again.",
