@@ -203,6 +203,23 @@ export function verifiedOffer(
 }
 
 /**
+ * Whether `record` was handed out to `account` at `since`, ms, or later: it then still holds the
+ * verified pool's place on `set`'s deployment, so no derivation follows a hand-out.
+ */
+export function holdsVerifiedPlace(
+  record: SipaDeposit,
+  account: string,
+  set: OxideEnvTuple,
+  since: number,
+): boolean {
+  return (
+    record.slot?.deployment === sipaPoolDeployment(set) &&
+    record.recipientL2Address.toLowerCase() === account.toLowerCase() &&
+    (record.verified?.shownAt ?? -Infinity) >= since
+  )
+}
+
+/**
  * The next slot of `day` for `user`: past `floor`, what the chain shows broadcast, and past every
  * slot this device recorded, so a slot is never handed out twice.
  */
@@ -569,8 +586,8 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     depositAddress,
     /**
      * Derives a verified address while the verified pool, as it stood at `since`, ms, holds fewer
-     * than SIPA_POOL_TARGET: one handed out after `since` still holds its place, so no derivation
-     * follows a hand-out. `verifiedFill` fills, and authorizes what it derives, in one run.
+     * than SIPA_POOL_TARGET, counting those that hold their place (`holdsVerifiedPlace`).
+     * `verifiedFill` fills, and authorizes what it derives, in one run.
      */
     async fillVerified(wallet: ObsidionWallet, keys: SipaKeys, since: number): Promise<void> {
       const set = await deps.verified?.set()
@@ -581,9 +598,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
       const held = (await loadRecords(store.view)).filter(
         (r) =>
           inSipaPool(r, account, set, oldestDay, "verified") ||
-          (r.slot?.deployment === deployment &&
-            r.recipientL2Address.toLowerCase() === account.toLowerCase() &&
-            (r.verified?.shownAt ?? -Infinity) >= since),
+          holdsVerifiedPlace(r, account, set, since),
       ).length
       if (held >= SIPA_POOL_TARGET) return
       await deriveSlot(wallet, set, keys, { kind: "verified", deployment })

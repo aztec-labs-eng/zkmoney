@@ -163,8 +163,11 @@ export const selectRecipientTakes = (
 
 /** Why the sheet has no address yet while the verified rail prepares one; unset otherwise. */
 export function selectVerifiedWaiting(rail: DepositRail): string | undefined {
-  if (rail.kind !== "verified" || rail.ready.kind === "ready") return undefined
-  return sheetCopy.verified.waiting[rail.ready.kind]
+  if (rail.kind !== "verified") return undefined
+  const { kind } = rail.ready
+  return kind === "authorizing" || kind === "publishing"
+    ? sheetCopy.verified.waiting[kind]
+    : undefined
 }
 
 /**

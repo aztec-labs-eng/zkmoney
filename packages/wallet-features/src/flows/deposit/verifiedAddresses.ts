@@ -13,8 +13,10 @@ import { TxHash } from "@aztec-labs/aztec.js/tx"
 import { bestEffort } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  derived,
   isAwaitingSweep,
   loadRecords,
+  memoryStore,
   sipaPaymentIndex,
   sweptSince,
   task,
@@ -111,10 +113,7 @@ export interface VerifiedFillDeps
   > {
   /** Tops the verified pool up as it stood at `since`, ms: `SipaAddresses.fillVerified`. */
   fill(wallet: ObsidionWallet, keys: SipaKeys, since: number): Promise<void>
-  /**
-   * When the pool's fill counts from, ms: the Session's open, or the end of the newest `issue`,
-   * which writes the credential (`issuedSince`). Each new value runs the Task again.
-   */
+  /** When the fill counts from, ms: `VerifiedFillRequests`. Each new value runs the Task again. */
   since: ReadonlyStore<number>
   /** Where the Task writes its newest run: the Session's `verifiedFillRunStore`. */
   run: Store<VerifiedFillRun | undefined>
@@ -467,13 +466,58 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
   })
 }
 
+/** What the deposit screen reads of the verified pool's fill, and how it asks for another address. */
+export interface VerifiedFillRequests {
+  /**
+   * When the fill counts from, ms: the later of the newest issue and the newest request. An address
+   * handed out before it gives up its place in the pool.
+   */
+  since: ReadonlyStore<number>
+  /** The newest request; `since` equals it while the fill answers it. Undefined before the first. */
+  requested: ReadonlyStore<number | undefined>
+  /**
+   * Prepares another address. Only a user's ask calls it, so a payment, or a view of the screen,
+   * starts no authorization that could tie one address to the next.
+   */
+  request(): void
+}
+
+/**
+ * The fill's requests over `issued` (`issuedSince`). `wakeFill` and `wakeAddresses` run their Task
+ * now, past a backoff: a new `since` alone waits for one.
+ */
+export function verifiedFillRequests(deps: {
+  issued: ReadonlyStore<number>
+  run: ReadonlyStore<VerifiedFillRun | undefined>
+  now(): number
+  wakeFill(): void
+  wakeAddresses(): void
+}): VerifiedFillRequests {
+  const requested = memoryStore<number | undefined>(undefined)
+  const since = derived([deps.issued, requested], (issued, at) => Math.max(issued, at ?? issued))
+  return {
+    since,
+    requested: requested.readonly,
+    request() {
+      const failed = deps.run.get()?.state === "failed"
+      const again = requested.get() !== undefined
+      // Past a hand-out of this same ms, and past the `since` before it.
+      requested.set(Math.max(deps.now(), since.get()) + 1)
+      if (failed) deps.wakeFill()
+      // An earlier request's address may hold a failed authorization, which this Task sends again.
+      if (again) deps.wakeAddresses()
+    },
+  }
+}
+
 /**
  * The Task that derives the verified pool's fresh addresses and sends each its first
- * authorization. It runs when the Session opens and again as soon as an `issue` settles, never on a
- * hand-out, so no authorization tells when a deposit follows. Its run after an issue reads the
- * credential the issue wrote, which `readCredentialOnIssue` loads as the issue settles. A failed run
- * retries on its backoff; `verifiedAddresses` takes every later step. The run it writes to `run`
- * tells a waiting sheet whether the run for the current `since` may still hand it an address.
+ * authorization. It runs when the Session opens, as soon as an `issue` settles, and once the user
+ * asks for an address while none is left (`VerifiedFillRequests`). It never runs on a hand-out or a
+ * payment. Its run after an issue reads the credential the issue wrote, which
+ * `readCredentialOnIssue` loads as the issue settles. A failed run retries on its backoff;
+ * `verifiedAddresses` takes every later step. The run it writes to `run` tells a waiting sheet
+ * whether the run for the current `since` may still hand it an address.
  */
 export function verifiedFill(deps: VerifiedFillDeps): Task {
   const { session, store, run: newest } = deps
@@ -530,10 +574,9 @@ export function verifiedFill(deps: VerifiedFillDeps): Task {
 
 declare module "@obsidion/front-core/headless" {
   interface SessionParts {
-    /** When the verified pool's fill counts from, and its newest run; null without a credential. */
-    verifiedFill: {
-      since: ReadonlyStore<number>
-      run: ReadonlyStore<VerifiedFillRun | undefined>
-    } | null
+    /** The verified pool's fill: its requests and its newest run; null without a credential. */
+    verifiedFill:
+      | (VerifiedFillRequests & { run: ReadonlyStore<VerifiedFillRun | undefined> })
+      | null
   }
 }

@@ -50,6 +50,8 @@ export interface HandOutSource {
   addresses?: MainRailAddresses
   /** The verified rail's; unset while no verified hand-out may run. */
   verified?: VerifiedRailAddresses
+  /** Prepares another verified address: `VerifiedFillRequests`. Unset with `verified`. */
+  request?: () => void
 }
 
 /**
@@ -57,7 +59,9 @@ export interface HandOutSource {
  * for the account's keys until the screen goes. A refused one waits for a counted address in
  * `records` to land or be funded. While the rail is unread, or its verified address is not ready,
  * a hand-out waits, runs once the rail can hand out, and only then settles, so a tap that asked for
- * an address gets it. A shown address stays whatever the rail turns to.
+ * an address gets it. Past limit 0, a hand-out that waits also asks the rail to prepare another
+ * verified address when none is left, and fails once that does. A shown address stays whatever the
+ * rail turns to.
  */
 export function openDepositHandOutFlow(
   latest: () => HandOutInputs,
@@ -96,11 +100,29 @@ export function openDepositHandOutFlow(
     waited = waitedRun = undefined
     resolve?.(run)
   }
-  /** Runs the hand-out that waited, once the rail can hand out. */
+  const railAt = () => {
+    const on = rail.get()
+    return on.kind === "verified" ? on.ready.kind : undefined
+  }
+  /**
+   * Runs the hand-out that waited, once the rail can hand out. One the user asked for requests an
+   * address when none is left, and ends with a failure to prepare it.
+   */
   const wake = () => {
     const { waiting, address, running } = state.get()
     const on = rail.get()
-    if (waiting === undefined || address || running || railWaits(on) || on === refused) return
+    if (waiting === undefined || address || running) return
+    if (waiting > 0 && railAt() === "unrequested") return source().request?.()
+    if (waiting > 0 && railAt() === "failed") {
+      const e = new WalletError("deposit.broadcastFailed")
+      errors.report(e, "deposit:resolve", { message: errors.message(e) })
+      batch(() => {
+        set({ waiting: undefined, failed: true })
+        settleWaited(false)
+      })
+      return
+    }
+    if (railWaits(on) || on === refused) return
     batch(() => {
       set({ waiting: undefined })
       settleWaited(handOut(waiting))
@@ -175,8 +197,15 @@ export function openDepositHandOutFlow(
     const on = rail.get()
     if (railWaits(on)) {
       // A hand-out chained on a settled run lets it go, so the rail's change can wake it.
-      set({ running: undefined, waiting: Math.max(state.get().waiting ?? limit, limit) })
-      return screen?.aborted ? Promise.resolve(false) : awaitRail()
+      const waiting = Math.max(state.get().waiting ?? limit, limit)
+      const failed = waiting === 0 && state.get().failed
+      set({ running: undefined, waiting, failed })
+      if (screen?.aborted) return Promise.resolve(false)
+      const run = awaitRail()
+      // Read after the write above, whose subscribers may have joined and requested already.
+      const at = railAt()
+      if (waiting > 0 && (at === "unrequested" || at === "failed")) source().request?.()
+      return run
     }
     if (on.kind === "verified") {
       if (!handle || !verified || screen?.aborted) return Promise.resolve(false)

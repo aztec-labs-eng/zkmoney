@@ -205,6 +205,7 @@ describe("depositAddress", () => {
     const screen = ({ store }: Over) =>
       selectVerifiedReady(store.view.get(), ACCOUNT, VERIFIED_SET, Date.now(), {
         since: 0,
+        requested: undefined,
         run: { since: 0, state: "done" },
         standing: { kind: "valid" },
         operations: { records: [] },
@@ -245,7 +246,7 @@ describe("depositAddress", () => {
       expect(await view(over)).toBe(next)
     })
 
-    it("offers a handed-out address no more once its authorization ends, then none", async () => {
+    it("offers a handed-out address no more once its authorization ends, then waits for a request", async () => {
       vi.useFakeTimers({ toFake: ["Date"] })
       const over = await addressesOver([
         verified(first, "ready", 1),
@@ -258,7 +259,7 @@ describe("depositAddress", () => {
       expect(await view(over)).toBe(next)
 
       vi.setSystemTime(Date.now() + 2 * DAY_MS)
-      expect(screen(over)).toEqual({ kind: "none" })
+      expect(screen(over)).toEqual({ kind: "unrequested" })
       expect(await view(over)).toBeUndefined()
     })
 

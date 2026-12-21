@@ -33,6 +33,7 @@ import { sipaPoolDeployment } from "../../../src/flows/deposit/sipaAddresses"
 import {
   verifiedAddresses,
   verifiedFill,
+  verifiedFillRequests,
   type VerifiedSends,
 } from "../../../src/flows/deposit/verifiedAddresses"
 import { selectVerifiedReady } from "../../../src/flows/deposit/verifiedReady"
@@ -114,6 +115,8 @@ export function chain() {
     heldBy: {} as Record<string, HeldWitness>,
     /** Witness reads so far: each is a round of node and L1 calls. */
     reads: 0,
+    /** Every witness read waits on this. */
+    readable: Promise.resolve() as Promise<void>,
     credential: A_MONTH as HeldCredential | null,
     /** The addresses the pool's next fills derive, one each. */
     fills: [] as string[],
@@ -211,14 +214,23 @@ export function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>
     witness: (authorization) => ({
       read: async () => {
         world.state.reads++
+        await world.state.readable
         return world.state.heldBy[authorization] ?? world.state.held
       },
     }),
     renewWithin: REAUTHORIZE_SECONDS,
     l1ChainId: 31337,
   })
-  const since = issuedSince(operations.view, now())
+  /** The addresses this device sent funds to. */
+  const paid = memoryStore<ReadonlySet<string>>(new Set())
   const fillRun = verifiedFillRunStore()
+  const { since, requested, request } = verifiedFillRequests({
+    issued: issuedSince(operations.view, now()),
+    run: fillRun.readonly,
+    now,
+    wakeFill: () => void runtime.wake(fill),
+    wakeAddresses: () => void runtime.wake(task),
+  })
   const fill = verifiedFill({
     ...deps,
     fill: async () => {
@@ -248,10 +260,11 @@ export function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>
       now(),
       {
         since: since.get(),
+        requested: requested.get(),
         run: fillRun.get(),
         standing: selectCredential(await credential.read(), Math.floor(now() / 1000)),
         operations: operations.view.get(),
-        paid: new Set(),
+        paid: paid.get(),
       },
     )
   return {
@@ -262,6 +275,10 @@ export function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>
     opened: () => runtime.wake(fill),
     runtime,
     ready,
+    /** The user asks the deposit screen for an address while none is left. */
+    request,
+    /** This device begins a send to `address`: the deposit screen holds it before the approval. */
+    hold: (address: string) => paid.set(new Set([...paid.get(), address.toLowerCase()])),
   }
 }
 

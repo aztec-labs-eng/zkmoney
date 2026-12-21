@@ -43,6 +43,7 @@ import {
   type DepositRailReads,
 } from "./depositRail"
 import type { MainRailAddresses, VerifiedRailAddresses } from "./sipaAddresses"
+import type { VerifiedFillRequests } from "./verifiedAddresses"
 import {
   depositScreenTransition,
   walletWaitOutcome,
@@ -93,9 +94,8 @@ export interface DepositScreenVerified {
   credential: ReadonlyStore<QueryState<HeldCredential | null>>
   /** Where `credential` stands at a moment: the verified feature's `selectCredential`. */
   standing: DepositRailReads["standing"]
-  /** When the verified pool's fill counts from, ms, and its newest run. */
-  since: ReadonlyStore<number>
-  run: ReadonlyStore<VerifiedFillRun | undefined>
+  /** The verified pool's fill: its requests and its newest run. */
+  fill: VerifiedFillRequests & { run: ReadonlyStore<VerifiedFillRun | undefined> }
   operations: ReadonlyStore<RecordSet<OperationRecord>>
   /** The addresses this device sent funds to (`selectPaidAddresses`). */
   paid: ReadonlyStore<ReadonlySet<string>>
@@ -224,6 +224,7 @@ export function openDepositScreenFlow(
       account: value?.address,
       addresses: (settled && sipaAddresses) || undefined,
       verified: (settled && verified?.addresses) || undefined,
+      request: (settled && verified?.fill.request) || undefined,
     }
   }
   // Without the verified rail the choice reads nothing, so no clock moves it.
@@ -233,17 +234,19 @@ export function openDepositScreenFlow(
         [
           verified.deployment,
           verified.credential,
-          verified.since,
-          verified.run,
+          verified.fill.since,
+          verified.fill.requested,
+          verified.fill.run,
           verified.operations,
           verified.paid,
         ],
-        (deployment, credential, since, run, operations, paid) => ({
+        (deployment, credential, since, requested, run, operations, paid) => ({
           deployment,
           profile: verified.profile,
           credential,
           standing: verified.standing,
           since,
+          requested,
           run,
           operations,
           paid,
