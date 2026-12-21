@@ -239,7 +239,7 @@ function accountHistory(
 
 /** What the feed, the bell and the contact lists read, and the watchers that write from them. */
 function views(
-  session: SessionCore & { page: Page } & SponsorParts,
+  session: SessionCore & { page: Page & Pick<FrontPage, "device"> } & SponsorParts,
   pricing: ReadonlyStore<UpgradePricing>,
   previousAccount: PreviousAccountWatcher | null,
 ) {
@@ -297,7 +297,9 @@ function views(
     requests,
     session.contacts ? derived([session.contacts.view], selectContactDirectory) : NO_CONTACTS,
     session.bugReports.list,
-    memoryStore(walletNews(session.page.config.invest)).readonly,
+    derived([session.page.device], (device) =>
+      walletNews(session.page.config.invest, device.investNewSeen === true),
+    ),
   )
   // Home: the window, with every pending row and request payment.
   const homeRows = mergedRows([transfers.view, reads.pending, reads.paying, reads.transfers])
@@ -372,6 +374,8 @@ interface FrontDevice extends PendingDepositsDevice {
   msk: string | null
   credentialId?: string | null
   passkeyMap: string | null
+  /** Whether this device opened Investments, which takes away its New marks and bell news. */
+  investNewSeen?: boolean
 }
 
 /** What only a front's page holds, which a session's Tasks read beside front-core's `Page`. */

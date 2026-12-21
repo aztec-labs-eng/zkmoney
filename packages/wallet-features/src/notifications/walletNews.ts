@@ -7,6 +7,11 @@ export const ETH_IN_INVESTMENTS: WalletNews = {
   icon: "eth",
 }
 
-/** What the bell announces as new: ETH in Investments while the page lists an investing asset. */
-export const walletNews = (listedInvest: readonly string[] | undefined): readonly WalletNews[] =>
-  listedInvest?.length ? [ETH_IN_INVESTMENTS] : []
+/**
+ * What the bell announces as new: ETH in Investments while the page lists an investing asset and
+ * this device has not opened Investments yet, the same rule the New marks follow.
+ */
+export const walletNews = (
+  listedInvest: readonly string[] | undefined,
+  investSeen: boolean,
+): readonly WalletNews[] => (listedInvest?.length && !investSeen ? [ETH_IN_INVESTMENTS] : [])
