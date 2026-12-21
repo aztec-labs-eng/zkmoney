@@ -40,7 +40,7 @@ import {
   PublicProcessorFactory,
   createPublicTxSimulatorForBlockBuilding,
 } from "@aztec-labs/simulator/server"
-import { STANDARD_MULTI_CALL_ENTRYPOINT_ADDRESS } from "@aztec-labs/standard-contracts/multi-call-entrypoint"
+import { LatestStandardContractAddress } from "@aztec-labs/standard-contracts/data"
 import { CollectionLimitsConfig, PublicSimulatorConfig } from "@aztec-labs/stdlib/avm"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { CommitteeAttestationsAndSigners, type L2Tips } from "@aztec-labs/stdlib/block"
@@ -436,7 +436,7 @@ export class LightAztecNode {
       classRegistry: ProtocolContractAddress.ContractClassRegistry,
       feeJuice: ProtocolContractAddress.FeeJuice,
       instanceRegistry: ProtocolContractAddress.ContractInstanceRegistry,
-      multiCallEntrypoint: STANDARD_MULTI_CALL_ENTRYPOINT_ADDRESS,
+      multiCallEntrypoint: LatestStandardContractAddress.MultiCallEntrypoint,
     })
   }
   getNodeVersion() {
