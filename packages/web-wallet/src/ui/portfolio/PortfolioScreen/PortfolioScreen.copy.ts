@@ -26,6 +26,6 @@ export default {
     savings: { title: "Grow your savings", body: "Earn up to {apy} a year." },
     receive: { title: "Receive", body: "Share your QR code." },
     // Proposed copy, pending review.
-    eth: { title: "Make ETH private", body: "Add ETH to Investments." },
+    eth: { title: "Make ETH private", body: "Now in Investments." },
   },
 } as const
