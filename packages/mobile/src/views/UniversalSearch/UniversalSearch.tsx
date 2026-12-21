@@ -25,7 +25,7 @@ import {
   registryQuery,
   registryRow,
 } from "@obsidion/wallet-features/search/searchView"
-import { useEffect, useRef, useState } from "react"
+import { createContext, useContext, useEffect, useRef, useState } from "react"
 import { Keyboard, ScrollView, StyleSheet, View, type LayoutRectangle } from "react-native"
 import {
   CoinIcon,
@@ -35,6 +35,8 @@ import {
   ListRow,
   type ListRowProps,
   SearchBar,
+  SearchDock,
+  type SearchDockMenu,
   SearchOverlay,
   ShortcutTile,
   size,
@@ -55,7 +57,10 @@ import {
   isPaste,
   searchRow,
   settingsOffered,
+  type Suggestion,
+  suggestions,
 } from "../../logic/search/search"
+import type { BarTab } from "../../logic/stack/stack"
 import {
   shortAddress,
   l1WalletNameAsWord,
@@ -105,6 +110,12 @@ const NO_TARGETS = { people: [], activity: [] }
 /** The empty search's pages, three to a row. */
 const ROW = 3
 const OFFER_ICONS: Record<Offer["kind"], IconName> = { send: ICONS.send, request: ICONS.receive }
+/** The marks of the actions the empty search dock suggests, where they differ from their page's. */
+const SUGGESTED_ICONS: Partial<Record<SearchAction, IconName>> = {
+  addMoney: "plus-bold",
+  withdraw: "arrow-up",
+  addToSavings: ICONS.savings,
+}
 /** The most tokens a typed deposit offers. */
 const TOKENS_SHOWN = 5
 /** The phone's order for a numeric date's day and month, which the search reads "12/3" by. */
@@ -156,9 +167,23 @@ interface Props {
   disabled?: boolean
   /** A Savings move can be priced, so the search offers Savings and its moves. */
   savings: boolean
+  /**
+   * The search sits in the search dock at the screen's foot, beside the grid button and its menu,
+   * rather than in the top bar. `hidden` while a page with its own head is open. Empty, it suggests
+   * actions with words that start them, and typed, the result Go takes is filled. `onModalChange`
+   * tells while the menu or the search is open, so the screen keeps the rest from TalkBack.
+   */
+  dock?: {
+    menu: SearchDockMenu<BarTab>
+    hidden: boolean
+    onModalChange(modal: boolean): void
+  }
 }
 
-/** The top bar's search: people, activity, pages, a typed send or request, and a pasted code. */
+/**
+ * The shell's search, in the top bar or in the search dock: people, activity, pages, a typed send or
+ * request, and a pasted code.
+ */
 export function UniversalSearch({
   engine,
   contacts,
@@ -184,6 +209,7 @@ export function UniversalSearch({
   onLogOut,
   disabled,
   savings,
+  dock,
 }: Props) {
   const [query, setQuery] = useState("")
   /** The field's text as the last change left it, which the next change is compared with. */
@@ -264,12 +290,14 @@ export function UniversalSearch({
     lookup,
   })
 
-  // What a result opens waits for the search to leave the screen: iOS would take a sheet presented
-  // over it down with it. Once the search is closing, the first choice stands.
+  // What a result opens waits for the top bar's search to leave the screen: iOS would take a sheet
+  // presented over its Modal down with it. The search dock is no Modal, so it opens at once. Once
+  // the search is closing, the first choice stands.
   const then = useRef<() => void>(undefined)
   const leave = (next?: () => void) => {
     if (!open) return
-    then.current = next
+    if (dock) next?.()
+    else then.current = next
     setOpen(false)
     Keyboard.dismiss()
   }
@@ -308,7 +336,8 @@ export function UniversalSearch({
   const deposit = (token: DepositToken) => leave(() => onDeposit(token))
   const moveTo = ({ to, amount }: { to: MovePlace; amount: string }) =>
     leave(() => onMove(to, amount))
-  const submit = () => {
+  /** What Enter takes, by the key its row has among the results, if anything. */
+  const entered = (): { key: string; run(): void } | undefined => {
     const target = enterTarget(pay, offers)
     // Enter takes the wallet a typed name spells out, with an amount unless it's a withdrawal.
     const named = withdrawal || l1Amount !== undefined ? pay?.tag : undefined
@@ -316,23 +345,27 @@ export function UniversalSearch({
     const token =
       toDeposit.find((t) => t.symbol.toLowerCase() === typedToken) ??
       (toDeposit.length === 1 ? toDeposit[0] : undefined)
-    if (paylink) sendPaylink(paylink)
-    else if (move) moveTo(move)
-    else if (token) deposit(token)
-    else if (target) take(target)
+    if (paylink) return { key: "paylink", run: () => sendPaylink(paylink) }
+    if (move) return { key: "move", run: () => moveTo(move) }
+    if (token) return { key: `token:${token.address}`, run: () => deposit(token) }
+    if (target) return { key: `${target.kind}:${target.tag}`, run: () => take(target) }
     // A tag being looked up may yet be offered, and it wins over a wallet's name.
-    else if (lookup.kind === "looking-up") return
-    else if (l1Wallet) withdraw(l1Wallet)
-    else if (scanned) go(scanned)
+    if (lookup.kind === "looking-up") return undefined
+    if (l1Wallet) return { key: `l1:${l1Wallet.address}`, run: () => withdraw(l1Wallet) }
+    if (scanned) return { key: "scanned", run: () => go(scanned) }
   }
+  const enter = entered()
+  const submit = () => enter?.run()
+  /** The row of the result Go takes, which the search dock fills. */
+  const hit = dock ? enter?.key : undefined
 
   const results = (
     <ScrollView
-      style={styles.scroll}
+      style={dock ? styles.docked : styles.scroll}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode={query ? "on-drag" : "none"}
-      automaticallyAdjustKeyboardInsets
-      contentContainerStyle={styles.results}
+      automaticallyAdjustKeyboardInsets={!dock}
+      contentContainerStyle={dock ? styles.dockedResults : styles.results}
     >
       {offers.map((offer, index) => (
         <IntentRow
@@ -341,6 +374,7 @@ export function UniversalSearch({
           icon={OFFER_ICONS[offer.kind]}
           title={offer.title}
           subtitle={givenName({ tag: offer.tag, name: offer.name ?? "" })}
+          hit={hit === `${offer.kind}:${offer.tag}`}
           onPress={() => take(offer)}
         />
       ))}
@@ -349,6 +383,7 @@ export function UniversalSearch({
           key={l1Wallet.address}
           announce={offers.length === 0 && index === 0}
           icon={ICONS.send}
+          hit={hit === `l1:${l1Wallet.address}`}
           title={
             l1Amount === undefined
               ? fill(searchCopy.withdrawTo, { name: l1WalletTitle(l1Wallet) })
@@ -369,6 +404,7 @@ export function UniversalSearch({
         <IntentRow
           icon="link"
           title={fmt(copy.paylink, { amount: shownAmount(paylink) })}
+          hit={hit === "paylink"}
           onPress={() => sendPaylink(paylink)}
         />
       )}
@@ -376,6 +412,7 @@ export function UniversalSearch({
         <IntentRow
           icon={MOVE_ICONS[move.to]}
           title={fmt(copy.move[move.to], { amount: shownAmount(move.amount) })}
+          hit={hit === "move"}
           onPress={() => moveTo(move)}
         />
       )}
@@ -387,6 +424,7 @@ export function UniversalSearch({
           title={fmt(copy.deposit, { symbol: token.symbol })}
           subtitle={token.name}
           announce={index === 0}
+          hit={hit === `token:${token.address}` ? ICONS.addMoney : undefined}
           onPress={() => deposit(token)}
         />
       ))}
@@ -397,7 +435,7 @@ export function UniversalSearch({
           onRetry={deposits.retry}
         />
       )}
-      {scanned && <LinkRow next={scanned} onGo={go} />}
+      {scanned && <LinkRow next={scanned} hit={hit === "scanned"} onGo={go} />}
       {tagShown && (
         <IntentRow
           icon={copied === "tag" ? "check" : "copy"}
@@ -443,12 +481,42 @@ export function UniversalSearch({
       />
       {typed ? (
         <PagesSection actions={found.actions} onOpen={(action) => leave(() => onAction(action))} />
+      ) : dock ? (
+        <SuggestedSection
+          suggested={suggestions(searchCopy.examples, {
+            tag: exampleTag(contacts, recent),
+            l1WalletName: exampleL1WalletName(l1Wallets),
+            savings,
+          })}
+          onOpen={(action) => leave(() => onAction(action))}
+        />
       ) : (
         <StartSection actions={found.actions} onOpen={(action) => leave(() => onAction(action))} />
       )}
     </ScrollView>
   )
 
+  if (dock)
+    return (
+      <SearchDock
+        menu={dock.menu}
+        hidden={dock.hidden}
+        open={open}
+        onOpen={() => setOpen(true)}
+        onClose={() => leave()}
+        value={query}
+        onChangeText={change}
+        label={copy.label}
+        placeholder={searchCopy.placeholder}
+        clear={{ label: searchCopy.clear, onPress: () => change("") }}
+        onSubmit={submit}
+        onClosed={closed}
+        onModalChange={dock.onModalChange}
+        disabled={disabled}
+      >
+        <OnCard.Provider value>{results}</OnCard.Provider>
+      </SearchDock>
+    )
   return (
     <>
       <SearchBar
@@ -528,6 +596,14 @@ function useScanned(
   return afterScan(reading.reply, contacts)
 }
 
+/** The search shows in the search dock, where a group's label lines up with its rows' text. */
+const OnCard = createContext(false)
+
+function SectionLabel({ children }: { children: string }) {
+  const label = <GroupLabel>{children}</GroupLabel>
+  return useContext(OnCard) ? <View style={styles.cardLabel}>{label}</View> : label
+}
+
 function PeopleSection({
   people,
   onOpen,
@@ -538,7 +614,7 @@ function PeopleSection({
   if (people.length === 0) return null
   return (
     <>
-      <GroupLabel>{copy.sections.people}</GroupLabel>
+      <SectionLabel>{copy.sections.people}</SectionLabel>
       {people.map((contact) => (
         <ContactItem key={contact.tag} contact={contact} onPress={() => onOpen(contact)} />
       ))}
@@ -557,7 +633,7 @@ function L1WalletsSection({
   if (l1Wallets.length === 0) return null
   return (
     <>
-      <GroupLabel>{withdrawCopy.l1Wallets}</GroupLabel>
+      <SectionLabel>{withdrawCopy.l1Wallets}</SectionLabel>
       {l1Wallets.map((l1Wallet) => (
         <ListRow
           key={l1Wallet.address}
@@ -584,7 +660,7 @@ function ActivitySection({
   if (items.length === 0) return null
   return (
     <>
-      <GroupLabel>{copy.sections.activity}</GroupLabel>
+      <SectionLabel>{copy.sections.activity}</SectionLabel>
       {items.map((item) => (
         <ActivityItemRow key={item.id} item={item} now={now} onOpen={onOpen} />
       ))}
@@ -624,7 +700,7 @@ function SettingsSection({
   }
   return (
     <>
-      <GroupLabel>{copy.actions.settings.title}</GroupLabel>
+      <SectionLabel>{copy.actions.settings.title}</SectionLabel>
       {settings.map((setting) => (
         <ListRow
           key={setting}
@@ -650,7 +726,7 @@ function PagesSection({
   if (actions.length === 0) return null
   return (
     <>
-      <GroupLabel>{copy.sections.actions}</GroupLabel>
+      <SectionLabel>{copy.sections.actions}</SectionLabel>
       {actions.map((action) => (
         <ListRow
           key={action}
@@ -736,21 +812,63 @@ function StartSection({
   )
 }
 
-/** What a pasted link or code opens, or why the app can't open it. */
-function LinkRow({ next, onGo }: { next: ScanNext; onGo(next: ScanNext): void }) {
+/** The empty search dock: the actions it suggests, each with words that start it, as typed. */
+function SuggestedSection({
+  suggested,
+  onOpen,
+}: {
+  suggested: readonly Suggestion[]
+  onOpen(action: SearchAction): void
+}) {
+  return (
+    <>
+      <SectionLabel>{searchCopy.suggested}</SectionLabel>
+      {suggested.map(({ action, example }) => (
+        <ListRow
+          key={action}
+          size="large"
+          leading={
+            <Disc
+              icon={SUGGESTED_ICONS[action] ?? ICONS[action]}
+              tone="control"
+              size={size.avatar}
+            />
+          }
+          title={copy.actions[action].title}
+          subtitle={`“${example}”`}
+          onPress={() => onOpen(action)}
+        />
+      ))}
+    </>
+  )
+}
+
+/** What a pasted link or code opens, or why the app can't open it. `hit`: Go takes it. */
+function LinkRow({
+  next,
+  hit,
+  onGo,
+}: {
+  next: ScanNext
+  hit: boolean
+  onGo(next: ScanNext): void
+}) {
   switch (next.kind) {
     case "send":
       return (
         <IntentRow
           icon={ICONS.send}
           title={fmt(copy.sendTo, { tag: next.tag })}
+          hit={hit}
           onPress={() => onGo(next)}
         />
       )
     case "contact":
       return <ContactItem contact={next.contact} onPress={() => onGo(next)} />
     case "paylink":
-      return <IntentRow icon="link" title={searchCopy.paylink} onPress={() => onGo(next)} />
+      return (
+        <IntentRow icon="link" title={searchCopy.paylink} hit={hit} onPress={() => onGo(next)} />
+      )
     case "missing":
       return (
         <ListRow
@@ -770,21 +888,25 @@ function IntentRow({
   title,
   subtitle,
   announce = true,
+  hit,
   onPress,
 }: {
   icon: IconName
   title: string
   subtitle?: string
   announce?: boolean
+  /** Go takes it: the search dock fills it. */
+  hit?: boolean
   onPress(): void
 }) {
   return (
     <ListRow
       size="large"
-      leading={<Disc icon={icon} tone="control" size={size.avatar} />}
+      leading={<Disc icon={icon} tone={hit ? "onBrand" : "control"} size={size.avatar} />}
       title={title}
       subtitle={subtitle}
       announce={announce}
+      hit={hit ? icon : undefined}
       onPress={onPress}
     />
   )
@@ -793,6 +915,9 @@ function IntentRow({
 const styles = StyleSheet.create({
   scroll: { flexGrow: 0 },
   results: { gap: space[4], paddingBottom: space[24] },
+  docked: { flexGrow: 0, flexShrink: 1 },
+  dockedResults: { gap: space[4] },
+  cardLabel: { paddingHorizontal: space[8], paddingTop: space[8] },
   grid: { gap: space[8], padding: space[4] },
   gridRow: { flexDirection: "row", gap: space[8] },
   cell: { flex: 1 },

@@ -11,16 +11,17 @@ import org.json.JSONArray
 internal object SecurityKeyPasskeys {
   private const val KEY = "security-key-passkeys"
 
-  fun holds(context: Context, credential: ByteArray): Boolean = credential.base64url() in read(context)
+  fun holds(context: Context, credential: ByteArray): Boolean = credential.base64url() in all(context)
 
   fun remember(context: Context, credential: ByteArray) {
-    val known = read(context)
+    val known = all(context)
     val id = credential.base64url()
     if (id in known) return
     walletPreferences(context).edit().putString(KEY, JSONArray(known + id).toString()).apply()
   }
 
-  private fun read(context: Context): List<String> {
+  /** Every passkey the phone has seen on a key, so the log-in sheet can mark them. */
+  fun all(context: Context): List<String> {
     val items = walletPreferences(context).getString(KEY, null)
       ?.let { runCatching { JSONArray(it) }.getOrNull() } ?: return emptyList()
     return (0 until items.length()).mapNotNull { items.optString(it).ifEmpty { null } }

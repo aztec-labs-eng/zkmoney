@@ -1,10 +1,17 @@
 import { readFileSync } from "node:fs"
+import { Fr } from "@aztec-labs/foundation/curves/bn254"
+import { YUBIKEY_5_NFC_AAGUID } from "@obsidion/core/constants"
 import {
+  credentialIdToMetadata,
   devicePasskeyFacts,
   memoryBackend,
   memoryStore,
   openDatabase,
+  recoverySecret,
+  registrationRecoveryEntries,
 } from "@obsidion/front-core/headless"
+import { openAccountRecord, RecoveryEntryKind, recoveryKey } from "@obsidion/sdk"
+import { recordedFacts } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { bootWallet } from "../src/app/boot"
 import { multiPasskeyOf, readEngineConfig } from "../src/app/config"
@@ -18,7 +25,11 @@ import {
   nativeStoreKey,
   isPhoneKeyUnavailable,
 } from "../src/platform/host"
-import { mobilePlatform, type MobilePlatformDeps } from "../src/platform/mobilePlatform"
+import {
+  mobilePlatform,
+  signUpPasskeys,
+  type MobilePlatformDeps,
+} from "../src/platform/mobilePlatform"
 import { secondKeyMap } from "../src/platform/secondKey"
 import { pageUsage } from "../src/platform/usage"
 import { markWalletOpened } from "../src/platform/walletStore"
@@ -76,11 +87,72 @@ describe("the page's platform", () => {
     expect(accountBackupFor(null, "zk.money", address)).toBeUndefined()
   })
 
-  it("keeps no record of the passkey, so a sign-up's recovery entries go out without its facts", () => {
-    const platform = mobilePlatform({ network: "testnet" } as MobilePlatformDeps)
+  const key = { qx: `0x${"1".repeat(64)}` as const, qy: `0x${"2".repeat(64)}` as const }
+  /** A sign-up's creation of the passkey holding `key`, as passkey-web reports it. */
+  const creation = (
+    created: { aaguid?: string; backupEligible?: boolean },
+    securityKey: boolean,
+  ) => ({
+    created: {
+      credentialId: "c2lnbnVw",
+      pubkey: Buffer.from(`${key.qx.slice(2)}${key.qy.slice(2)}`, "hex"),
+      transports: undefined,
+      userHandle: new Uint8Array(16),
+      ...created,
+    },
+    securityKey,
+  })
+  const pageWith = (signUps: ReturnType<typeof signUpPasskeys>) => ({
+    platform: mobilePlatform({
+      network: "testnet",
+      signUps,
+    } as Partial<MobilePlatformDeps> as MobilePlatformDeps),
+  })
+
+  it("names only the passkey a sign-up here made, so a sign-in's account records nothing new", () => {
+    const signUps = signUpPasskeys()
     const device = memoryStore({ passkeyMap: null })
-    const key = { qx: `0x${"1".repeat(64)}` as const, qy: `0x${"2".repeat(64)}` as const }
-    expect(devicePasskeyFacts({ platform }, device, key)).toBeUndefined()
+    expect(devicePasskeyFacts(pageWith(signUps), device, key)).toBeUndefined()
+    signUps.keep(creation({ aaguid: YUBIKEY_5_NFC_AAGUID, backupEligible: false }, true))
+    const other = { ...key, qy: `0x${"3".repeat(64)}` as const }
+    expect(devicePasskeyFacts(pageWith(signUps), device, other)).toBeUndefined()
+  })
+
+  it.each([
+    {
+      made: "a security key",
+      creation: creation({ aaguid: YUBIKEY_5_NFC_AAGUID, backupEligible: false }, true),
+      read: {
+        authenticatorType: "security-key",
+        prfAaguid: YUBIKEY_5_NFC_AAGUID,
+        securityKey: true,
+        backupEligible: false,
+      },
+    },
+    {
+      made: "the phone's own manager, which named no provider",
+      creation: creation({ backupEligible: true }, false),
+      read: { authenticatorType: "platform", backupEligible: true },
+    },
+  ])("a sign-up's record reads on the web's sign-in as made on $made", async (made) => {
+    const signUps = signUpPasskeys()
+    signUps.keep(made.creation)
+    const page = pageWith(signUps)
+    const msk = new Fr(7n)
+    const entries = await registrationRecoveryEntries({
+      masterSecret: msk,
+      record: { tag: "ada", nameHash: `0x${"ab".repeat(32)}`, fee: "0", startTime: 1 },
+      env: { factory: "0x00000000000000000000000000000000000000fa", rollupVersion: 1n },
+      keys: [{ key, metadata: credentialIdToMetadata(made.creation.created.credentialId) }],
+      facts: (installed) => devicePasskeyFacts(page, memoryStore({ passkeyMap: null }), installed),
+      salt: `0x${"11".repeat(32)}`,
+    })
+    const sealed = await recoveryKey(RecoveryEntryKind.AccountRecord, recoverySecret(msk))
+    const record = openAccountRecord(
+      sealed,
+      entries.filter((entry) => entry.tag.equals(sealed.tag)).map((entry) => entry.payload),
+    )
+    expect(recordedFacts(record?.keys[0]?.facts)).toEqual(made.read)
   })
 })
 
@@ -117,7 +189,7 @@ describe("native host", () => {
         Promise.resolve(posted.push(message as (typeof posted)[0])),
     }
     const state: EngineState = {
-      protocol: 52,
+      protocol: 55,
       build: "b",
       network: "sandbox",
       wallet: "loading",

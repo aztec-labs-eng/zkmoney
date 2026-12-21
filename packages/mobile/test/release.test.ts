@@ -142,13 +142,15 @@ function features(env: Record<string, string>) {
   return { ...featuresOf(extra), faceID }
 }
 
-test("only the staging build shows the multi-passkey flow, and production's Face ID words name no payment", () => {
+test("only the staging build shows the multi-passkey flow, both show the search dock, and production's Face ID words name no payment", () => {
   assert.deepEqual(features(eas.build.staging.env), {
     multiPasskey: true,
+    searchDock: true,
     faceID: "zk.money uses Face ID to open your wallet and approve payments on this phone.",
   })
   assert.deepEqual(features(eas.build.production.env), {
     multiPasskey: false,
+    searchDock: true,
     faceID: "zk.money uses Face ID to open your wallet on this phone.",
   })
 })
@@ -166,6 +168,19 @@ test("each variant's page offers the multi-passkey flow exactly when the variant
     // mobile-engine's `multiPasskeyOf`: a page built for production's passkeys offers none.
     const offered = pageEnvironment(variant) !== "production"
     assert.equal(features(eas.build[variant].env).multiPasskey, offered, variant)
+  }
+})
+
+test("a release build refuses from JavaScript each request that carries a kept answer or a phone key's secret", () => {
+  const native = resolve(app, "modules/wallet-engine")
+  for (const file of [
+    "ios/WalletEngineModule.swift",
+    "android/src/main/java/money/zk/walletengine/WalletEngineModule.kt",
+  ]) {
+    const source = readFileSync(resolve(native, file), "utf8")
+    const set = source.match(/\brecorded\b[^=\n]*=\s*(?:setOf\(|\[)([^\])]*)/)?.[1] ?? ""
+    const names = [...set.matchAll(/"(\w+)"/g)].map((name) => name[1]).sort()
+    assert.deepEqual(names, ["createPasskeyFromRecord", "phoneKeySignIn", "reopen", "signIn"], file)
   }
 })
 

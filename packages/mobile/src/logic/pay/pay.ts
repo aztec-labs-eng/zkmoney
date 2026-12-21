@@ -36,6 +36,8 @@ export interface PayForm {
   fee?: string
   /** What a withdrawal arrives as: on Ethereum DAI when absent, on another chain its default. */
   coin?: WithdrawCoin
+  /** A fast withdrawal's prover tip in base units, already included in `fee`. */
+  proverTip?: string
   /** Another chain a withdrawal lands on, and the least that lands there, as its quote names. */
   chainId?: number
   lands?: string
@@ -75,6 +77,12 @@ export const shownAmount = (text: string) => dollars(String(cents(text) ?? 0n), 
 export const pricedAmount = (text: string) => {
   const value = cents(text)
   return value ? decimalText(value) : undefined
+}
+
+/** The typed amount in base units of `decimals`; none while it is not dollars above zero. */
+export const atomicAmount = (text: string, decimals: number) => {
+  const value = cents(text)
+  return value === undefined ? undefined : (value * BigInt(`1${"0".repeat(decimals)}`)) / 100n
 }
 
 /** Why an amount the page cannot take shows words: none for a zero, which only disables. */
@@ -145,8 +153,10 @@ export function arrivalAsk(
   formShown: boolean,
 ): WithdrawArrivalAsk | undefined {
   if (!formShown || request?.method !== "withdraw") return undefined
-  const { address, amount, coin, chainId } = request.params
-  return chainId === undefined && coin && coin !== "DAI" ? { address, amount, coin } : undefined
+  const { address, amount, coin, chainId, proverTip } = request.params
+  return chainId === undefined && coin && coin !== "DAI"
+    ? { address, amount, coin, ...(proverTip && { proverTip }) }
+    : undefined
 }
 
 /** The request the form makes as it stands, or nothing while it cannot be sent. */
@@ -181,6 +191,7 @@ export function payRequest(
             address,
             ...(!bridged && coin && coin !== "DAI" && { coin }),
             ...(bridged && { chainId, lands, ...(coin && { coin }) }),
+            ...(form.proverTip && form.proverTip !== "0" && { proverTip: form.proverTip }),
           },
         }
       : undefined

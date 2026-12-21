@@ -5,6 +5,7 @@ import {
   derived,
   loadRecords,
   normalizeTag,
+  recordBurnDuration,
   savingsMoveFigure,
   typedAmountBucket,
   upsertSavedL1WalletContact,
@@ -44,6 +45,7 @@ import type { Bridged } from "./storeBridge"
 import {
   bridgeAsk,
   etherfiAcceptsChain,
+  parseProverTip,
   reportedWithdrawal,
   withdrawalSwap,
   type PayoutReads,
@@ -340,20 +342,21 @@ export function bridgedSession(
       },
       withdraw: {
         flow: "withdraw",
-        async run({ amount, address, coin, chainId, lands }) {
+        async run({ amount, address, coin, chainId, lands, proverTip: rawTip }) {
           // viem's getAddress re-checksums a mistyped address rather than refusing it.
           if (!isAddress(address))
             throw new WalletError("invariant", "the address fails its checksum")
           if (chainId !== undefined && (!lands || !/^[1-9]\d*$/.test(lands)))
             throw new WalletError("invariant", "a bridged withdrawal names what lands")
+          const proverTip = parseProverTip(rawTip)
           const recipient = getAddress(address)
           const burn = parseUnits(amount, deps.decimals)
           const { page } = session
           const withdrawDeps = { screener: deps.screener, session }
-          const record = await reportedWithdrawal(page.platform.telemetry, page.now, async () => {
+          const send = async () => {
             if (chainId === undefined) {
               const arrives = coin ?? "DAI"
-              const swap = await withdrawalSwap(deps.payout, recipient, burn, arrives)
+              const swap = await withdrawalSwap(deps.payout, recipient, burn, arrives, proverTip)
               return submitSponsoredWithdrawal(
                 withdrawDeps,
                 recipient,
@@ -362,9 +365,10 @@ export function bridgedSession(
                 undefined,
                 arrives,
                 swap,
+                proverTip,
               )
             }
-            const { chain, token, ask } = await bridgeAsk(page, chainId, burn, coin)
+            const { chain, token, ask } = await bridgeAsk(page, chainId, burn, coin, proverTip)
             if ((await deps.payout.etherfi(recipient)) && !etherfiAcceptsChain(chainId, token))
               throw new WalletError(
                 "invariant",
@@ -378,10 +382,13 @@ export function bridgedSession(
               throw new WalletError("withdraw.bridgeRepriced", "the bridge lands less now")
             return submitBridgeOut(
               withdrawDeps,
-              { chain, token, quote, recipient, amountAtomic: burn },
+              { chain, token, quote, recipient, amountAtomic: burn, proverTip },
               () => {},
             )
-          })
+          }
+          const record = await reportedWithdrawal(page.platform.telemetry, page.now, send, (ms) =>
+            recordBurnDuration(session.burnDurations, ms),
+          )
           // The burn's hash is stamped when it is submitted.
           if (!record.l2TxHash) throw new WalletError("invariant", "the burn has no hash")
           // Best effort, as the web's: the withdrawal stands whether or not the save lands.

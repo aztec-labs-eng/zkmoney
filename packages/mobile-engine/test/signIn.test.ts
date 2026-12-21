@@ -1,19 +1,34 @@
 // Sign-in over a software passkey and an Ethereum that exists only in the tests.
 import { randomBytes } from "node:crypto"
-import type { OxideL1Reader } from "@obsidion/front-core/headless"
+import { APPLE_ICLOUD_AAGUIDS, ONEPASSWORD_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
+import { credentialIdToMetadata, type OxideL1Reader } from "@obsidion/front-core/headless"
+import { providerNameFor } from "@obsidion/passkey-web"
+import type { AccountRecord } from "@obsidion/sdk"
 import type { Address } from "viem"
-import { describe, expect, it } from "vitest"
-import { signIn, type SignInChain } from "../src/app/signIn"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import {
+  byOpening,
+  createdPasskey,
+  listedPasskeys,
+  phoneKeySignIn,
+  signIn,
+  type SignInChain,
+} from "../src/app/signIn"
 import {
   ENS_DOMAIN,
   FACTORY,
   NOT_VERIFIED,
+  NOT_VERIFIED_DEVICE_BOUND,
+  VERIFIED_AND_BACKED_UP,
+  VERIFIED_DEVICE_BOUND,
   WEB_WALLET,
   accountOf,
   address,
   backedUpAccountOf,
   chain,
+  deriveAddress,
   handleNaming,
+  hex,
   passkey,
   type Passkey,
 } from "./support/signInWorld"
@@ -92,6 +107,15 @@ describe("signIn", () => {
       refusal: { code: "passkey.noPrf" },
     },
     {
+      name: "a sign-up passkey on one device",
+      world: async () => {
+        const key = passkey({ flags: VERIFIED_DEVICE_BOUND })
+        const metadata = { [key.pubkey]: credentialIdToMetadata(key.credentialId) }
+        return { key, chain: chain({ ...(await accountOf(key)), metadata }) }
+      },
+      refusal: { code: "passkey.deviceBound" },
+    },
+    {
       name: "an answer without user verification",
       world: async () => ({ key: passkey({ flags: NOT_VERIFIED }), chain: chain() }),
       refusal: { code: "account.unlockFailed" },
@@ -112,21 +136,28 @@ describe("signIn", () => {
 })
 
 describe("signIn with a backup passkey added on the web", () => {
-  it("opens the account from the envelope its L1 key holds, under the account's whole key set", async () => {
-    const root = passkey()
-    const backup = passkey()
-    const account = await backedUpAccountOf(root, backup)
-    const found = await signIn(chain(account), backup.assert())
-    expect({ ...found, msk: found.msk.toString() }).toEqual({
-      msk: account.msk.toString(),
-      address: account.l2Address,
-      pubkeyHex: backup.pubkey,
-      passkeys: [root.pubkey, backup.pubkey],
-      tag: "ada",
-      backup: true,
-      name: expect.any(Function),
-    })
-  })
+  it.each([
+    { name: "a synced backup", flags: VERIFIED_AND_BACKED_UP },
+    // The web's backup rules admit it, though the first passkey's gate refuses one.
+    { name: "a backup on one device", flags: VERIFIED_DEVICE_BOUND },
+  ])(
+    "opens the account of $name from the envelope its L1 key holds, under the account's whole key set",
+    async ({ flags }) => {
+      const root = passkey()
+      const backup = passkey({ flags })
+      const account = await backedUpAccountOf(root, backup)
+      const found = await signIn(chain(account), backup.assert())
+      expect({ ...found, msk: found.msk.toString() }).toEqual({
+        msk: account.msk.toString(),
+        address: account.l2Address,
+        pubkeyHex: backup.pubkey,
+        passkeys: [root.pubkey, backup.pubkey],
+        tag: "ada",
+        backup: true,
+        name: expect.any(Function),
+      })
+    },
+  )
 
   it("still opens the account with the sign-up passkey", async () => {
     const root = passkey()
@@ -142,6 +173,119 @@ describe("signIn with a backup passkey added on the web", () => {
     await expect(signIn(chain(account), backup.assert())).rejects.toMatchObject({
       code: "account.unlockFailed",
     })
+  })
+
+  it.each([
+    {
+      name: "whose PRF does not open its envelope",
+      flags: VERIFIED_DEVICE_BOUND,
+      sealedWith: randomBytes(32),
+    },
+    // User verification is checked before the envelope, so this answer opens nothing.
+    { name: "that answered without user verification", flags: NOT_VERIFIED_DEVICE_BOUND },
+  ])("refuses a backup on one device $name", async ({ flags, sealedWith }) => {
+    const backup = passkey({ flags })
+    const account = await backedUpAccountOf(passkey(), backup, sealedWith)
+    await expect(signIn(chain(account), backup.assert())).rejects.toMatchObject({
+      code: "account.unlockFailed",
+    })
+  })
+})
+
+describe("phoneKeySignIn", () => {
+  /** `root`'s account with a phone key beside it, sealed under the key's secret in the first slot. */
+  const phoneKeyed = async (root = passkey(), secret = randomBytes(32)) => {
+    const key = passkey()
+    const account = await backedUpAccountOf(root, key, secret, "first")
+    const phoneKey = { credentialId: key.credentialId, pubkey: key.pubkey, secret: hex(secret) }
+    return { root, key, account, phoneKey }
+  }
+
+  it("opens the account its phone key's envelope holds, with the remembered passkey as the key that signed in", async () => {
+    const { root, key, account, phoneKey } = await phoneKeyed()
+    const ask = { tag: "ada", credentialId: root.credentialId, phoneKey }
+    const found = await phoneKeySignIn(chain(account), ask)
+    expect({ ...found, msk: found.msk.toString() }).toEqual({
+      msk: account.msk.toString(),
+      address: account.l2Address,
+      pubkeyHex: root.pubkey,
+      passkeys: [root.pubkey, key.pubkey],
+      tag: "ada",
+      name: expect.any(Function),
+    })
+  })
+
+  it("opens the account as its backup passkey's when the phone remembers the account by its backup", async () => {
+    const { root, key, account: base, phoneKey } = await phoneKeyed()
+    const backup = passkey()
+    const backedUp = await backedUpAccountOf(root, backup)
+    const keys = [root.pubkey, backup.pubkey, key.pubkey]
+    const metadata = { ...backedUp.metadata, ...base.metadata }
+    const l2Address = await deriveAddress(base.msk, keys)
+    const account = { ...base, keys, metadata, l2Address }
+    const ask = { tag: "ada", credentialId: backup.credentialId, phoneKey }
+    const found = await phoneKeySignIn(chain(account), ask)
+    expect(found).toMatchObject({ address: l2Address, pubkeyHex: backup.pubkey, backup: true })
+  })
+
+  it.each([
+    {
+      name: "a tag that names no account",
+      ask: (w: Awaited<ReturnType<typeof phoneKeyed>>) => ({
+        tag: "bob",
+        credentialId: w.root.credentialId,
+        phoneKey: w.phoneKey,
+      }),
+      code: "passkey.noWallet",
+    },
+    {
+      name: "a phone key the account doesn't list",
+      ask: (w: Awaited<ReturnType<typeof phoneKeyed>>) => {
+        const other = passkey()
+        const phoneKey = { ...w.phoneKey, credentialId: other.credentialId, pubkey: other.pubkey }
+        return { tag: "ada", credentialId: w.root.credentialId, phoneKey }
+      },
+      code: "account.unlockFailed",
+    },
+    {
+      name: "a phone key under another key's name",
+      ask: (w: Awaited<ReturnType<typeof phoneKeyed>>) => ({
+        tag: "ada",
+        credentialId: w.root.credentialId,
+        phoneKey: { ...w.phoneKey, pubkey: w.root.pubkey },
+      }),
+      code: "account.unlockFailed",
+    },
+    {
+      name: "a key the account lists without an envelope",
+      ask: (w: Awaited<ReturnType<typeof phoneKeyed>>) => ({
+        tag: "ada",
+        credentialId: w.root.credentialId,
+        phoneKey: { ...w.phoneKey, credentialId: w.root.credentialId, pubkey: w.root.pubkey },
+      }),
+      code: "account.unlockFailed",
+    },
+    {
+      name: "a secret that doesn't open the envelope",
+      ask: (w: Awaited<ReturnType<typeof phoneKeyed>>) => ({
+        tag: "ada",
+        credentialId: w.root.credentialId,
+        phoneKey: { ...w.phoneKey, secret: hex(randomBytes(32)) },
+      }),
+      code: "account.unlockFailed",
+    },
+    {
+      name: "a remembered passkey the account doesn't list",
+      ask: (w: Awaited<ReturnType<typeof phoneKeyed>>) => ({
+        tag: "ada",
+        credentialId: passkey().credentialId,
+        phoneKey: w.phoneKey,
+      }),
+      code: "account.unlockFailed",
+    },
+  ])("refuses $name", async ({ ask, code }) => {
+    const world = await phoneKeyed()
+    await expect(phoneKeySignIn(chain(world.account), ask(world))).rejects.toMatchObject({ code })
   })
 })
 
@@ -331,5 +475,123 @@ describe("signIn with an account still on the previous version", () => {
     const key = passkey()
     const refused = signIn(await read(key), key.assert())
     await expect(refused).rejects.toMatchObject({ code: "passkey.noWallet" })
+  })
+})
+
+describe("listedPasskeys", () => {
+  it("names the sign-up passkey and a backup by the ids a sign-in asks for", async () => {
+    const root = passkey()
+    const backup = passkey()
+    const read = await chain(await backedUpAccountOf(root, backup)).byTag("ada")
+    expect(listedPasskeys(read)).toEqual([
+      { credentialId: root.credentialId },
+      { credentialId: backup.credentialId, backup: true },
+    ])
+  })
+
+  it("names the one passkey of an account without a backup", async () => {
+    const root = passkey()
+    const metadata = { [root.pubkey]: credentialIdToMetadata(root.credentialId) }
+    const read = await chain({ ...(await accountOf(root)), metadata }).byTag("ada")
+    expect(listedPasskeys(read)).toEqual([{ credentialId: root.credentialId }])
+  })
+
+  it("leaves out a phone key, which signs payments and never logs in", async () => {
+    const root = passkey()
+    const phoneKey = {
+      ...passkey(),
+      credentialId: Buffer.concat([Buffer.from("zkpk"), randomBytes(12)]).toString("base64url"),
+    }
+    const read = await chain(await backedUpAccountOf(root, phoneKey)).byTag("ada")
+    expect(listedPasskeys(read)).toEqual([{ credentialId: root.credentialId }])
+  })
+
+  it("names none for a tag no account holds", async () => {
+    expect(listedPasskeys(await chain().byTag("ada"))).toEqual([])
+  })
+
+  /** The account record a browser wrote for `keys`, each with the AAGUID its creation reported. */
+  const recordOf = (keys: [Passkey, string?][]): AccountRecord => ({
+    sequence: 1n,
+    rollupVersion: 1n,
+    factory: FACTORY,
+    tag: "ada",
+    fee: 0n,
+    keys: keys.map(([key, aaguid]) => ({
+      key: { qx: `0x${key.pubkey.slice(0, 64)}`, qy: `0x${key.pubkey.slice(64)}` },
+      metadata: credentialIdToMetadata(key.credentialId),
+      ...(aaguid && { facts: { aaguid, securityKey: false } }),
+    })),
+  })
+
+  it("marks a passkey the account record says was made on a security key", async () => {
+    const root = passkey()
+    const key = passkey()
+    const read = await chain(await backedUpAccountOf(root, key)).byTag("ada")
+    const record = recordOf([[root], [key, ZERO_AAGUID]])
+    record.keys[1]!.facts = { aaguid: ZERO_AAGUID, securityKey: true }
+    expect(listedPasskeys(read, record)).toEqual([
+      { credentialId: root.credentialId },
+      { credentialId: key.credentialId, backup: true, securityKey: true },
+    ])
+  })
+
+  it("names each passkey's manager where the account record names its AAGUID", async () => {
+    const root = passkey()
+    const backup = passkey()
+    const read = await chain(await backedUpAccountOf(root, backup)).byTag("ada")
+    const record = recordOf([[root], [backup, ONEPASSWORD_AAGUID]])
+    expect(listedPasskeys(read, record)).toEqual([
+      { credentialId: root.credentialId },
+      {
+        credentialId: backup.credentialId,
+        backup: true,
+        manager: providerNameFor(ONEPASSWORD_AAGUID),
+      },
+    ])
+  })
+})
+
+describe("byOpening", () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+  const later = <T>(ms: number, value: T) =>
+    new Promise<T>((done) => setTimeout(() => done(value), ms))
+
+  it("takes a value that comes before the account opens, or within the grace after", async () => {
+    vi.useFakeTimers()
+    const early = byOpening(later(100, "record"), later(500, "opened"), 1_000)
+    const inGrace = byOpening(later(1_200, "record"), later(500, "opened"), 1_000)
+    await vi.advanceTimersByTimeAsync(1_500)
+    expect([await early, await inGrace]).toEqual(["record", "record"])
+  })
+
+  it("gives up once the grace after the opening has passed, also when the opening failed", async () => {
+    vi.useFakeTimers()
+    const opened = later(500, "opened")
+    const failed = later(500, undefined).then(() => Promise.reject(new Error("no account")))
+    const answers = Promise.all([
+      byOpening(later(5_000, "record"), opened, 1_000),
+      byOpening(later(5_000, "record"), failed, 1_000),
+    ])
+    await vi.advanceTimersByTimeAsync(1_500)
+    expect(await answers).toEqual([undefined, undefined])
+  })
+})
+
+describe("createdPasskey", () => {
+  it("names the sign-up's passkey by the manager its creation reported", () => {
+    const [icloud] = APPLE_ICLOUD_AAGUIDS
+    expect(createdPasskey({ credentialId: "bmV3", aaguid: icloud })).toEqual({
+      credentialId: "bmV3",
+      manager: providerNameFor(icloud),
+    })
+  })
+
+  it("names no manager for an AAGUID of zeros", () => {
+    expect(createdPasskey({ credentialId: "bmV3", aaguid: ZERO_AAGUID })).toEqual({
+      credentialId: "bmV3",
+    })
   })
 })

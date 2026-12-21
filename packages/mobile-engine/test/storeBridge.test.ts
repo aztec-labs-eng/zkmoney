@@ -36,6 +36,7 @@ function session() {
       savings: memoryStore({ shown: false, complete: true, lines: [] }).readonly,
       invest: memoryStore({ available: false, complete: true, failed: false, lines: [] }).readonly,
       investDeposit: memoryStore(undefined).readonly,
+      fasterOffer: memoryStore({ loading: false }).readonly,
       requestLink: memoryStore(undefined).readonly,
       keyAdd: memoryStore({ screen: "loading" as const }).readonly,
     },

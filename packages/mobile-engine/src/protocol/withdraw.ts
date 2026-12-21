@@ -28,6 +28,11 @@ export type WithdrawQuoteAsk = WithdrawTo & {
   amount?: string
   /** The network's default when absent. */
   coin?: WithdrawCoin
+  /**
+   * On another chain, a fast exit's prover tip in DAI base units as decimal text, which the fee and
+   * minimum then count. Ethereum's quote names the fee without it.
+   */
+  proverTip?: string
 }
 
 /**
@@ -69,13 +74,40 @@ export type WithdrawQuote =
       lands?: { atomic: string; decimals: number; symbol: string }
       /** On another chain, the amount is too small: the least that clears, in base units. */
       minimum?: string
+      /**
+       * On another chain, the withdrawal's own fee and relayer tip, before the bridge takes its part,
+       * in base units as decimal text. Fast is refused unless the amount exceeds it plus the tip.
+       */
+      ownFee?: string
     }
+
+/**
+ * The faster withdrawal option as the page last quoted it, matching front-core's `shownOffer` and
+ * `fasterIsWorthIt`. The page polls while the app subscribes to `fasterOffer`.
+ */
+export interface WithdrawSpeedOffer {
+  /** The first quote is still being worked out, or the last one went stale. */
+  loading: boolean
+  /** Standard exit's ETA in seconds from now, when known even with no fast offer. */
+  standardEtaSeconds?: number
+  /** The fast exit offer, when a non-zero tip is offered and the burn won't miss the tip cutoff. */
+  faster?: {
+    /** Prover tip in DAI base units as decimal text, taken out of the withdrawal amount. */
+    proverTip: string
+    /** Fast exit's ETA in seconds from now. */
+    etaSeconds: number
+    /** True when no tip would save enough time: already as fast as it can be, so no tip is paid. */
+    settled: boolean
+  }
+}
 
 /** A withdrawal of `amount` to `address` that arrives as `coin`. */
 export interface WithdrawArrivalAsk extends WithdrawTo {
   /** Decimal text in whole tokens, as the pay sheet holds it. */
   amount: string
   coin: WithdrawCoin
+  /** Optional prover tip for a fast exit, in DAI base units as decimal text. */
+  proverTip?: string
 }
 
 /**

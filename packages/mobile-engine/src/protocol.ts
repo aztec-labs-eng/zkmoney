@@ -149,13 +149,19 @@ export type * from "./protocol/withdraw"
  * in or Remove meanwhile. It hands the app the key set's account for its one reload
  * (`handOffAccount`), and the page that loads takes it back (`takeHandedAccount`) and opens it
  * without asking.
- * Version 52 adds Invest: the `invest` Store, with each investing asset's units, worth and price,
+ * Version 52 adds fast exits for withdrawals: the `fasterOffer` Store, plus `proverTip` on
+ * `quoteWithdrawal`, `quoteWithdrawalArrival` and `withdraw`.
+ * Version 53 adds the account's `passkeys` to a sign-in's and a reopen's reply, so the phone
+ * remembers each passkey of the account, not only the one that logged in.
+ * Version 54 adds `phoneKeySignIn`, which opens a remembered account with its phone key, and a
+ * sign-in's `phoneKeySlot`, which the app remembers with the account.
+ * Version 55 adds Invest: the `invest` Store, with each investing asset's units, worth and price,
  * `investChart` and `investMarket`, which read an asset's chart and market figures, and
  * `investDeposit` with the `investDeposit` Store, which hand out an asset's deposit address and
  * watch it, and `quoteInvestWithdrawal` with the `investWithdraw` payment, which withdraw an asset
  * as ETH.
  */
-export type ProtocolVersion = 52
+export type ProtocolVersion = 55
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

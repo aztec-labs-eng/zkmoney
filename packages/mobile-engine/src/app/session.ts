@@ -29,6 +29,7 @@ import {
   derived,
   etherfiDeps,
   etherfiVerdicts,
+  fasterOffers,
   fixed,
   highFees,
   incomingRequestTrim,
@@ -36,6 +37,7 @@ import {
   linkStatuses,
   linkVouchers,
   investLine,
+  loadFasterWithdrawal,
   memoryStore,
   mergedRows,
   notificationStamps,
@@ -79,6 +81,7 @@ import {
   type Claims,
   type CorePage,
   type DepositTokensConfig,
+  type FasterOffer,
   type FeePayerEntry,
   type Namespace,
   type Page,
@@ -262,6 +265,7 @@ declare module "@obsidion/front-core/headless" {
     investLine: ReadonlyStore<InvestLine>
     moveQuote: MoveQuotes | null
     movePrice: MovePrices
+    fasterOffer: FasterOffer
     /** Whether the Savings moves and withdrawals replayed, which a re-root to a key set waits on. */
     savingsReplayed: ReadonlyStore<boolean>
     /** The sponsored rail's allowance, which a key's add counts its sends against. */
@@ -939,6 +943,13 @@ const mobileFront =
             },
           )
         : null
+    const fasterOffer = fasterOffers(
+      page.query,
+      { speedupEstimator: page.speedupEstimator },
+      (signal, { speedupEstimator }) =>
+        loadFasterWithdrawal(core.burnDurations, page, speedupEstimator, signal),
+      page.now,
+    )
     return {
       tasks: [
         scan.task,
@@ -1019,6 +1030,7 @@ const mobileFront =
         savingsLine: savings.line,
         investLine: investLine(page, account, balanceStore),
         investWithdrawQuote: investWithdrawQuotes(page.query, page),
+        fasterOffer,
         signup,
         auth,
         subscriptionChecks,

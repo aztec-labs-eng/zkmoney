@@ -46,6 +46,7 @@ import {
   type SignupStage,
 } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import type {
+  AccountPasskey,
   AppEvent,
   BridgedActions,
   BridgedMethod,
@@ -66,11 +67,13 @@ import type {
   EngineSignIn,
   EngineSignUp,
   EngineState,
+  EnteredAccount,
   BackupPlace,
   KeptAccount,
   KeyAddKey,
   PasskeyAssertion,
   PasskeyBackup,
+  PhoneKeySignIn,
   ProtocolVersion,
   QueuedPayment,
   SavingsMoveAsk,
@@ -86,6 +89,7 @@ import type {
   WithdrawQuoteAsk,
   WithdrawNetwork,
   WithdrawQuote,
+  WithdrawSpeedOffer,
 } from "../protocol"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
@@ -102,7 +106,7 @@ import type { PaymentStage } from "./paymentStage"
 import type { Payments } from "./payments"
 import { queuedOf, type QueuedPayments } from "./queued"
 import { unreachable } from "./reach"
-import { upgradesAt } from "./signIn"
+import { createdPasskey, upgradesAt } from "./signIn"
 import type { PageScanReading } from "./scan"
 import type { MobilePage } from "./session"
 import type { AccountNotifications } from "./notifications"
@@ -154,6 +158,8 @@ export interface OpenedAccount extends Payments {
   quoteInvestWithdrawal(
     ask: EngineRequests["quoteInvestWithdrawal"]["params"],
   ): Promise<InvestWithdrawQuote>
+  /** The fast exit offer for withdrawals, polled while subscribed. */
+  fasterOffer: ReadonlyStore<WithdrawSpeedOffer>
   /** Reads a scanned or pasted text against the account and its contacts. */
   readScan(text: string): Promise<PageScanReading>
   /** What a paylink's claim reads of the account: its Session, which the claim pays to. */
@@ -168,6 +174,8 @@ export interface OpenedAccount extends Payments {
   kept: KeptAccount
   /** The account's phone key on this phone, in the app's phone keys, at the account's slot. */
   phone?: AccountPhone
+  /** The slot of the phone key the account lists on this phone, which the app remembers. */
+  phoneKeySlot?: string
   /** `kept` moved to the key set a key's add switched the account to, once the switch is saved. */
   moved: ReadonlyStore<KeptAccount | null>
   /** A key's add moves the balance, which a payment's sponsored note would spend from under it. */
@@ -220,6 +228,11 @@ export interface FoundAccount {
   name(typed: string): string | undefined
   /** Registers the account in the PXE, named `tag`. */
   open(tag: string): Promise<OpenedAccount>
+  /**
+   * The passkeys the account under `tag` names by id on Ethereum, with where its record says each
+   * lives once read before the account has `opened` and a moment more.
+   */
+  passkeys(tag: string, opened: Promise<unknown>): Promise<readonly AccountPasskey[]>
 }
 
 /** What the engine needs of the wallet once it has booted. */
@@ -229,12 +242,14 @@ export interface BootedWallet
   page: MobilePage
   blockNumber(): Promise<number>
   find(assertion: PasskeyAssertion): Promise<FoundAccount>
+  /** The remembered account a phone key opens (`phoneKeySignIn`). */
+  findByPhoneKey(ask: PhoneKeySignIn): Promise<FoundAccount>
   /** The account `kept` opens. It refuses a key that derives another account (`account.unlockFailed`). */
   reopen(kept: KeptAccount): Promise<FoundAccount>
   /** A @tag account-service draws for a new account. */
   drawTag(): Promise<DrawnTag>
   /** The new account a sign-up's passkey makes, with `second` beside it when the sign-up added one. */
-  created(creation: PasskeyCreation, second?: SecondKey): Promise<FoundAccount>
+  created(creation: PasskeyCreation, second?: SecondKey): Promise<Omit<FoundAccount, "passkeys">>
   /** The phone key slot of the account a sign-up's passkey makes. */
   phoneKeySlot(creation: PasskeyCreation): Promise<string>
   /** Seals the master key a sign-up's passkey derives to its second key. */
@@ -316,7 +331,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 52
+const PROTOCOL: ProtocolVersion = 55
 
 /** The error report's title for pages the phone ended while the account opened (`reportPageLoss`). */
 export const PAGE_LOSS_TITLE = "Wallet page ended while the account opened"
@@ -359,6 +374,19 @@ function keptAccount(params: unknown): KeptAccount {
   return kept as KeptAccount
 }
 
+/** `params` as a phone key's log-in. One this page cannot read opens nothing. */
+function phoneKeyAsk(params: unknown): PhoneKeySignIn {
+  const ask = params as Partial<PhoneKeySignIn> | null
+  const key = ask?.phoneKey
+  const read =
+    [ask?.tag, ask?.credentialId, key?.credentialId].every(text) &&
+    /^[0-9a-f]{128}$/i.test(String(key?.pubkey)) &&
+    /^[0-9a-f]{64}$/i.test(String(key?.secret))
+  if (!read)
+    throw new WalletError("invariant", "the app's phone key log-in is not one this page reads")
+  return ask as PhoneKeySignIn
+}
+
 // The scan rewrites an equal balance each pass, which the app need not hear again.
 const sameState = (a: EngineState, b: EngineState) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -394,6 +422,10 @@ const HELD_REPORTS = 20
 const PREPARED_MS = 45_000
 /** How long the pay form holds still before the page prepares its send. */
 const PREPARE_AFTER_MS = 500
+/** How long a sign-in's reply waits, once its account opened, for the account's passkeys. */
+const PASSKEYS_WAIT_MS = 2_000
+
+const pause = (ms: number) => new Promise<undefined>((done) => setTimeout(done, ms))
 
 export function createEngine(deps: EngineDeps): Engine {
   /** When the page first tried to boot its wallet, its tries, and whether one was reported. */
@@ -811,6 +843,7 @@ export function createEngine(deps: EngineDeps): Engine {
             savings: held.savings,
             invest: held.invest,
             investDeposit: held.investDeposits,
+            fasterOffer: held.fasterOffer,
             requestLink: held.requestLink,
             keyAdd: derived(
               [keyAddOf(held).screen, phoneKeyMayOf(held), keyAddOf(held).adding],
@@ -979,7 +1012,12 @@ export function createEngine(deps: EngineDeps): Engine {
     stopDraft = followDraft(held)
     await keepFor(held)
     stopMove = followMove(held)
-    return { address: held.address, ...(held.tag && { tag: held.tag }) }
+    const slot = deps.multiPasskey ? held.phoneKeySlot : undefined
+    return {
+      address: held.address,
+      ...(held.tag && { tag: held.tag }),
+      ...(slot !== undefined && { phoneKeySlot: slot }),
+    }
   }
   /**
    * Opens the account `find` gives: a passkey's, `finding` it on L1 first, or the one the app
@@ -988,7 +1026,7 @@ export function createEngine(deps: EngineDeps): Engine {
   const enter = async (
     find: (booted: BootedWallet) => Promise<FoundAccount>,
     kept = false,
-  ): Promise<SignedInAccount> => {
+  ): Promise<EnteredAccount> => {
     if (entered) throw new WalletError("invariant", "an account has signed in on this page")
     entered = true
     const first: SignInStep = kept ? "opening" : "finding"
@@ -1000,7 +1038,7 @@ export function createEngine(deps: EngineDeps): Engine {
     try {
       // The app may ask while the wallet boots, and its answer waits here.
       step(valueOf(wallet) ? first : "waiting")
-      const booted = await wallet.ready()
+      let booted = await wallet.ready()
       step(first)
       let found = await find(booted)
       const { name } = found
@@ -1021,12 +1059,20 @@ export function createEngine(deps: EngineDeps): Engine {
           // Also after a failed wipe, whose wallet has stopped.
           wallet.retry()
         }
-        found = await find(await wallet.ready())
+        booted = await wallet.ready()
+        found = await find(booted)
         if (found.stale)
           throw new WalletError("invariant", "the emptied PXE still holds another account")
       }
       step("opening")
-      return await publish(await found.open(tag))
+      // Read while the account opens, which takes longer, and waited for only a moment after, so
+      // the reply still follows the account's state at once.
+      const opening = found.open(tag)
+      const listed = bestEffort("unknown", found.passkeys(tag, opening))
+      const opened = await opening
+      const passkeys = await Promise.race([listed, pause(PASSKEYS_WAIT_MS)])
+      const signedIn = await publish(opened)
+      return { ...signedIn, ...(passkeys && passkeys.length > 0 && { passkeys }) }
     } catch (e) {
       entered = false
       throw e
@@ -1079,7 +1125,7 @@ export function createEngine(deps: EngineDeps): Engine {
   const signUp = async (
     ceremony: PasskeyCeremony | undefined,
     offer: SecondKeyOffer | undefined,
-  ): Promise<SignedInAccount> => {
+  ): Promise<EnteredAccount> => {
     if (!ceremony) throw new WalletError("invariant", "no app to ask for a passkey")
     if (signingUp.get()) throw new WalletError("operation.running", "a sign-up is running")
     // An account the sign-up opened is this page's one.
@@ -1169,6 +1215,7 @@ export function createEngine(deps: EngineDeps): Engine {
         lap = at
       })
       const signedUp = await publish(joined.held)
+      const made = joined.creation && createdPasskey(joined.creation.created)
       joined = {}
       deps.usage.signupEvent("onboarding_completed", {
         total_duration_ms: deps.now() - startedAt,
@@ -1176,7 +1223,7 @@ export function createEngine(deps: EngineDeps): Engine {
         resumed: false,
       })
       deps.usage.signupEvent("wallet_entered", { entry: "direct" })
-      return signedUp
+      return { ...signedUp, ...(made && { passkeys: [made] }) }
     } catch (e) {
       // As on the web, a closed passkey sheet is no failure, and a passkey's is its own step's. iOS's
       // refusal for an unverified domain is the app's, so it counts here under its own code.
@@ -1322,6 +1369,14 @@ export function createEngine(deps: EngineDeps): Engine {
     storeUnsubscribe: async (params) => bridge.unsubscribe(params),
     blockNumber: async () => (await wallet.ready()).blockNumber(),
     signIn: (assertion) => enter((booted) => booted.find(assertion)),
+    async phoneKeySignIn(params) {
+      multiPasskeyOnly()
+      // The switch that keeps no account for Face ID also opens none with a phone key.
+      if (!prefs.get().biometricUnlock)
+        throw new WalletError("account.unlockFailed", "unlock with Face ID is off")
+      const ask = phoneKeyAsk(params)
+      return enter((booted) => booted.findByPhoneKey(ask))
+    },
     async reopen(params) {
       try {
         // A key the switch turned off opens nothing, even when the phone failed to delete it.

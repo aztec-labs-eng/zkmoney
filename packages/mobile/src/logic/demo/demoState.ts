@@ -51,7 +51,10 @@ export const isDemoLink = (url: string) => url.startsWith(`${copy.linkOrigin}/`)
 export const FAILING_TAG = "unlucky-lou"
 
 /** The demo's own account: an address and a name, and no key. */
-export const ACCOUNT: Required<SignedInAccount> = { address: sampleAddress(0), tag: copy.tag }
+export const ACCOUNT: Required<Pick<SignedInAccount, "address" | "tag">> = {
+  address: sampleAddress(0),
+  tag: copy.tag,
+}
 
 /** Who the demo's registry names: the book's five, two more to find, and the one that fails. */
 export const PEOPLE: readonly { tag: string; address: string }[] = [

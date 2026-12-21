@@ -5,6 +5,7 @@ import { toFailure, WalletError } from "@obsidion/core/errors"
 import {
   frontAskRules,
   stageIdentity,
+  type AuthenticatorRecord,
   type Database,
   type DatabaseBackend,
   type Namespace,
@@ -17,7 +18,7 @@ import {
   type WalletPlatform,
   type Write,
 } from "@obsidion/front-core/headless"
-import { bytesToBase64Url } from "@obsidion/passkey-web"
+import { bytesToBase64Url, type PasskeyCreation } from "@obsidion/passkey-web"
 import { NodeContractServiceStorage } from "@obsidion/sdk"
 import { secondKeyFor } from "./secondKey"
 
@@ -160,16 +161,42 @@ const registrationAsks = frontAskRules({
 })
 
 /**
- * The web's passkey records, which the page keeps none of. Each member is named, so a member a
- * sync adds to front-core's `IdentityMap` fails the typecheck until the page answers or refuses it.
+ * What each sign-up on this page reported of the passkey it made, by key as x‖y in hex. The page
+ * keeps no other record of a passkey, and the account's registration reads these, so its record
+ * says where the passkey lives as a browser's does. A reload, or a new boot of the wallet, forgets
+ * them.
  */
-const identityMap: WalletPlatform["identityMap"] = {
+export function signUpPasskeys() {
+  const made = new Map<string, AuthenticatorRecord>()
+  return {
+    /** Keeps what `creation` reported of its passkey. */
+    keep({ created, securityKey }: Pick<PasskeyCreation, "created" | "securityKey">) {
+      made.set(Buffer.from(created.pubkey).toString("hex"), {
+        ...(created.aaguid && { prfAaguid: created.aaguid }),
+        ...(securityKey && { securityKey: true as const }),
+        ...(created.backupEligible !== undefined && { backupEligible: created.backupEligible }),
+      })
+    },
+    /** What the creation of the passkey holding `pubkeyHex` reported, when a sign-up here made it. */
+    authenticatorFor: (pubkeyHex: string) => made.get(pubkeyHex.toLowerCase()),
+  }
+}
+
+export type SignUpPasskeys = ReturnType<typeof signUpPasskeys>
+
+/**
+ * The web's passkey records, which the page keeps none of beside `signUps`. Each member is named, so
+ * a member a sync adds to front-core's `IdentityMap` fails the typecheck until the page answers or
+ * refuses it.
+ */
+const identityMapOver = (
+  signUps: Pick<SignUpPasskeys, "authenticatorFor">,
+): WalletPlatform["identityMap"] => ({
   candidates: refuse("identityMap.candidates"),
   retiredCandidates: refuse("identityMap.retiredCandidates"),
   usertagFor: refuse("identityMap.usertagFor"),
   walletKeysFor: refuse("identityMap.walletKeysFor"),
-  // The app keeps no record of its passkey, so a registration's recovery entries carry none of its facts.
-  authenticatorFor: () => undefined,
+  authenticatorFor: (_map, pubkeyHex) => signUps.authenticatorFor(pubkeyHex),
   backupRecordFor: refuse("identityMap.backupRecordFor"),
   // A sign-up's phone key, which the registration installs beside the account's passkey.
   accountBackupFor: (map, _rpId, l2Address) => secondKeyFor(map, l2Address),
@@ -177,7 +204,7 @@ const identityMap: WalletPlatform["identityMap"] = {
   userHandleFor: refuse("identityMap.userHandleFor"),
   // The app remembers the account's @tag itself, so a registration's tag needs no record here.
   rememberUsertag: async () => undefined,
-}
+})
 
 export interface MobilePlatformDeps {
   network: Network
@@ -192,11 +219,13 @@ export interface MobilePlatformDeps {
   usage: Usage
   /** The page's own origin, whose scripts' frames a report keeps. */
   origin: string
+  /** The passkeys sign-ups on this page made. */
+  signUps: Pick<SignUpPasskeys, "authenticatorFor">
 }
 
 /** The engine's platform in the app's web view. */
 export function mobilePlatform(deps: MobilePlatformDeps): WalletPlatform {
-  const { network, databaseBackend, visible, pace, now, linkOrigin, usage, origin } = deps
+  const { network, databaseBackend, visible, pace, now, linkOrigin, usage, origin, signUps } = deps
   return {
     databaseBackend,
     // An artifact memo for the page's life: every address comes from the profile at each boot.
@@ -243,7 +272,7 @@ export function mobilePlatform(deps: MobilePlatformDeps): WalletPlatform {
       linkHost: false,
       requestOrigin: () => linkOrigin,
     },
-    identityMap,
+    identityMap: identityMapOver(signUps),
     authErrors: absent("authErrors"),
     l1Wallet: absent("l1Wallet"),
     l1: absent("l1"),

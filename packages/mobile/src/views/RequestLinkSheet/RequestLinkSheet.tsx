@@ -46,7 +46,9 @@ export function RequestLinkSheet({
   link,
   remembered,
   signingIn,
+  choices,
   onLogIn,
+  onChoose,
   onSend,
   onClose,
 }: Props) {
@@ -70,10 +72,12 @@ export function RequestLinkSheet({
         tag={tag ?? ""}
         remembered={remembered ?? ""}
         signingIn={signingIn}
+        choices={choices}
         openInBrowser={link.openInBrowser}
         onSend={onSend}
         onReadAgain={() => void engine.request("readLinkAgain", { id: link.id })}
         onLogIn={onLogIn}
+        onChoose={onChoose}
         onClose={onClose}
       />
     </LinkSheetFrame>
@@ -89,10 +93,12 @@ function Body({
   tag,
   remembered,
   signingIn,
+  choices,
   openInBrowser,
   onSend,
   onReadAgain,
   onLogIn,
+  onChoose,
   onClose,
 }: {
   step: RequestStep
@@ -100,10 +106,12 @@ function Body({
   tag: string
   remembered: string
   signingIn: boolean
+  choices: Props["choices"]
   openInBrowser: (() => void) | undefined
   onSend(tag: string, request: PaidRequest): void
   onReadAgain(): void
   onLogIn(): void
+  onChoose: Props["onChoose"]
   onClose(): void
 }) {
   const close = <Button buttonStyle="secondary" title={copy.close} onPress={onClose} />
@@ -148,8 +156,10 @@ function Body({
         copy: signedOut,
         remembered,
         signingIn,
+        choices,
         openInBrowser,
         onLogIn,
+        onChoose,
       })
     case "own":
       return (

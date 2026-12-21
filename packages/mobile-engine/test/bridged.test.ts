@@ -77,6 +77,20 @@ it("names a Savings move by the figure its review showed, its direction and its 
   })
 })
 
+it("refuses a withdrawal with a malformed proverTip before touching the session", async () => {
+  const { withdraw } = bridgedWith().payments
+  await expect(
+    withdraw.run(
+      {
+        amount: "10.00",
+        address: "0x8ba1f109551bD432803012645Ac136ddd64DBA72",
+        proverTip: "-5",
+      },
+      () => {},
+    ),
+  ).rejects.toMatchObject({ code: "invariant" })
+})
+
 afterEach(() => vi.useRealTimers())
 
 describe("a payment while network fees are high", () => {

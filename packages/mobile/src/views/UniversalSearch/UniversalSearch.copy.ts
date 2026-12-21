@@ -10,6 +10,8 @@ export const copy = {
   clear: "Clear",
   /** The field's placeholder, which says it finds and sends. It is all a screen reader reads of it. */
   placeholder: "Search or send",
+  /** Proposed: over the actions the empty search dock suggests, each with words that start it. */
+  suggested: "Suggested",
   /**
    * What the empty field shows in turn after its placeholder, as typed. `{tag}` is the contact last
    * paid, `{name}` a saved wallet's name.
@@ -27,5 +29,9 @@ export const copy = {
     person: "@{tag}",
     /** A setting's words, which find Settings. */
     setting: "hide balance",
+    /** A token Add money lists, which opens its deposit address. */
+    deposit: "deposit usdc",
+    /** A typed move to Savings, which opens Add to Savings with its amount. */
+    addToSavings: "add 50 to savings",
   },
 }

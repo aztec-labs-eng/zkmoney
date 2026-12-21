@@ -95,6 +95,17 @@ export const copy: FailureCopy = {
       body: "Share a request link from Receive instead.",
       tone: "neutral",
     },
+    // A phone key's log-in that didn't open the account, an app code.
+    "phoneKey.refused": "Your phone key didn't open this account. Log in with your passkey.",
+    // The phone's faces or fingerprints changed since the key was made.
+    "phoneKey.invalidated": "This phone key no longer works. Log in with your passkey.",
+    // The phone no longer holds the account's phone key.
+    "phoneKey.missing":
+      "This account's phone key isn't on this phone anymore. Log in with your passkey.",
+    // Face ID or the fingerprint check didn't approve the key, as after too many misses or in a
+    // lockout, or the phone failed to ask.
+    "phoneKey.unavailable":
+      "This phone couldn't check it's you. Try again, or log in with your passkey.",
     // Proposed copy, pending review: a key's add runs, so another add, a way in or Remove waits.
     "backupPasskey.attemptPending": {
       title: "A key is still being added on this phone",

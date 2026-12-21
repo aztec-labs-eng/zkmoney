@@ -18,6 +18,7 @@ export { Card } from "./Card"
 export { ChatBubble, type ChatBubbleProps } from "./ChatBubble"
 export { ChatHeader, type ChatHeaderProps } from "./ChatHeader"
 export { CheckRow, type CheckRowProps } from "./CheckRow"
+export { ChoiceCard, type ChoiceCardProps } from "./ChoiceCard"
 export { Chip, ChipRow } from "./Chip"
 export { ChainIcon, CoinIcon } from "./CoinIcon"
 export { CrossFade, type CrossFadeProps } from "./CrossFade"
@@ -62,6 +63,12 @@ export { QrCard, type QrCardProps } from "./QrCard"
 export { RoundButton, type RoundButtonProps } from "./RoundButton"
 export { ScreenHeader } from "./ScreenHeader"
 export { SearchBar, type SearchBarProps } from "./SearchBar"
+export {
+  SearchDock,
+  type SearchDockMenu,
+  type SearchDockProps,
+  type SearchDockTab,
+} from "./SearchDock"
 export { SearchField, type SearchFieldProps } from "./SearchField"
 export { SearchOverlay, type SearchOverlayProps } from "./SearchOverlay"
 export { SettingsGroup, type SettingsRowProps } from "./SettingsGroup"
