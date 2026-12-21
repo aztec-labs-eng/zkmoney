@@ -138,7 +138,7 @@ export async function readRecoveredWithdrawals(
     readExecutor(address: Address): Promise<WithdrawalExecutor>
     /** The deployment's `MultiStepExecutor`: the only executor whose bridge-outs and unwraps the scan reads. */
     multiStepExecutor?: Address
-    /** The deployment's fee jar: the only address an unwrap's protocol fee pays. */
+    /** The deployment's fee jar: the only address an executor route's protocol fee pays. */
     feeJar?: Address
     /**
      * Told of each burn the moves engine may own: one whose memo names a vault move, which the scan
@@ -165,7 +165,7 @@ export async function readRecoveredWithdrawals(
       const payload = decodeMultiStepPayload(finalizationData.userPayload)
       const executorBridge =
         decoded.executorBridge &&
-        withNonce(decodeExecutorBridgeOut(payload), decoded.executorBridge)
+        withNonce(decodeExecutorBridgeOut(payload, deps.feeJar), decoded.executorBridge)
       const executorUnwrap =
         decoded.executorUnwrap &&
         withNonce(decodeExecutorUnwrap(payload, deps.feeJar), decoded.executorUnwrap)

@@ -247,7 +247,7 @@ describe("submitBridgeOut", () => {
     ).withdrawal
     expect(route.executor).toBe(EXECUTOR)
     const payload = decodeMultiStepPayload(route.operation.userPayload)
-    expect(decodeExecutorBridgeOut(payload)).toMatchObject({
+    expect(decodeExecutorBridgeOut(payload, getAddress(SWAP_TUPLE.feeJar))).toMatchObject({
       token: "USDC",
       chainId: 8453,
       recipient: getAddress(RECIPIENT),

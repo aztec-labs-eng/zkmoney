@@ -1,10 +1,11 @@
-import { WITHDRAW_RELAYER_TIP, WITHDRAWAL_FEES } from "@obsidion/core/constants"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { diagnosticText } from "@obsidion/core/errors"
 import type { MultiStepExecutor } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   ACROSS_INPUT_DECIMALS,
   acrossFills,
+  executorRail,
   l1PublicClient,
   requireTupleField,
   WalletError,
@@ -20,7 +21,7 @@ import {
   fetchAcrossDepositStatus,
   quoteAcrossBridgeOnWithdraw,
   quoteExecutorBridgeOut,
-  type ExecutorBridgeOutDeployment,
+  type ExecutorRouteDeployment,
   type BridgeOutProviderId,
   type BridgeOutQuote,
   type BridgeOutToken,
@@ -90,11 +91,14 @@ export const BRIDGE_OUT_PROVIDERS: readonly BridgeOutProviderId[] = ["across"]
  * deposits in its release and pays `fee` to the fee jar, or an Across escrow from `factory`.
  */
 export type BridgeOutRail =
-  | { kind: "executor"; deployment: ExecutorBridgeOutDeployment; fee: bigint }
+  | { kind: "executor"; deployment: ExecutorRouteDeployment; fee: bigint }
   | { kind: "escrow"; factory: Address }
 
 /** The executor's adapters a bridge-out's route calls. */
 const BRIDGE_OUT_ADAPTERS = ["makerPsm", "curve", "across"] as const
+
+/** The key of the one bridge whose token the route converts: DAI's. */
+const BRIDGE_OUT_BRIDGE = "dai"
 
 /**
  * The rail a burn from `tuple` bridges out through: its executor where it has one with the
@@ -105,23 +109,12 @@ export async function bridgeOutRail(
   chain: Pick<BridgeOutReads, "acrossEscrowFactory" | "multiStepExecutor">,
   tuple: OxideEnvTuple,
 ): Promise<BridgeOutRail | undefined> {
-  const executor = await chain.multiStepExecutor(tuple)
-  if (executor && BRIDGE_OUT_ADAPTERS.every((kind) => executor.adapters[kind])) {
-    const fee = tuple.bridgeKey === undefined ? undefined : WITHDRAWAL_FEES[tuple.bridgeKey]
-    if (!tuple.feeJar || fee === undefined) {
-      throw new WalletError("config.invalid", "No withdrawal fee jar or fee for this deployment")
-    }
-    return {
-      kind: "executor",
-      fee,
-      deployment: {
-        executor,
-        portal: requireTupleField(tuple, "portal") as Address,
-        dai: requireTupleField(tuple, "token") as Address,
-        feeJar: tuple.feeJar as Address,
-      },
-    }
-  }
+  // The route converts DAI alone: another token sent through it would fail at the conversion.
+  const onExecutor =
+    tuple.bridgeKey === BRIDGE_OUT_BRIDGE
+      ? await executorRail(chain, tuple, BRIDGE_OUT_ADAPTERS)
+      : undefined
+  if (onExecutor) return { kind: "executor", ...onExecutor }
   const factory = (await chain.acrossEscrowFactory(tuple)) as Address | undefined
   return factory && { kind: "escrow", factory }
 }

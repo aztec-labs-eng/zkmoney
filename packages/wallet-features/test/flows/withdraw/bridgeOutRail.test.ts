@@ -41,7 +41,7 @@ describe("bridgeOutRail", () => {
         deployment: {
           executor: EXECUTOR,
           portal: TUPLE.portal,
-          dai: TUPLE.token,
+          token: TUPLE.token,
           feeJar: at(0x6a),
         },
       },
@@ -56,11 +56,16 @@ describe("bridgeOutRail", () => {
     expect(await bridgeOutRail(reads(executor as never), TUPLE)).toEqual(rail)
   })
 
-  it.each([
-    ["a fee jar", { feeJar: undefined }],
-    ["a fee for its token", { bridgeKey: "usds" }],
-  ])("refuses an executor's deployment without %s", async (_, missing) => {
-    await expect(bridgeOutRail(reads(EXECUTOR), { ...TUPLE, ...missing })).rejects.toMatchObject({
+  it("takes the escrow for a token the route does not convert, though it has a fee", async () => {
+    const weth = { ...TUPLE, bridgeKey: "weth" }
+    expect(WITHDRAWAL_FEES.weth).toBeDefined()
+    expect(await bridgeOutRail(reads(EXECUTOR), weth)).toEqual(ESCROW)
+  })
+
+  it("refuses an executor's deployment without a fee jar", async () => {
+    await expect(
+      bridgeOutRail(reads(EXECUTOR), { ...TUPLE, feeJar: undefined }),
+    ).rejects.toMatchObject({
       code: "config.invalid",
     })
   })

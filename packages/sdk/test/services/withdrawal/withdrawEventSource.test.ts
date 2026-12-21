@@ -171,7 +171,7 @@ describe("readRecoveredWithdrawals", () => {
           adapters: { makerPsm: at(0xa1), curve: at(0xa2), across: at(0xa3) },
         },
         portal: PORTAL,
-        dai: MAINNET_DAI.toString() as Address,
+        token: MAINNET_DAI.toString() as Address,
         feeJar: at(0x6a),
       },
       {
@@ -202,8 +202,14 @@ describe("readRecoveredWithdrawals", () => {
     const readExecutor = async (): Promise<WithdrawalExecutor> => {
       throw new Error("no PORTAL on a MultiStepExecutor")
     }
-    const scan = (multiStepExecutor?: Address) =>
-      readRecoveredWithdrawals(bridged, { node, portal: PORTAL, readExecutor, multiStepExecutor })
+    const scan = (multiStepExecutor?: Address, feeJar: Address | undefined = at(0x6a)) =>
+      readRecoveredWithdrawals(bridged, {
+        node,
+        portal: PORTAL,
+        readExecutor,
+        multiStepExecutor,
+        feeJar,
+      })
 
     const { withdrawals } = await scan(EXECUTOR)
     expect(withdrawals).toMatchObject([
@@ -226,6 +232,8 @@ describe("readRecoveredWithdrawals", () => {
     for (const other of [undefined, at(0xe1)]) {
       expect(await scan(other)).toEqual({ withdrawals: [], unread: [] })
     }
+    // A route whose fee pays another address is no bridge-out of this deployment.
+    expect(await scan(EXECUTOR, at(0x99))).toEqual({ withdrawals: [], unread: [] })
   })
 
   it("reads an unwrap on the deployment's MultiStepExecutor off its route, and no other's", async () => {

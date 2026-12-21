@@ -23,6 +23,13 @@
  *                                  → recovered (the user's recoverERC20 emptied it)
  *                       → swapping             (a run an earlier build kept, with no run after the release)
  *
+ * A bridge-out on the `MultiStepExecutor` deposits to the bridge in the release itself, so the
+ * tracker asks the bridge about the release's tx:
+ *
+ *   finalizing_l1 → bridging → done            (filled on the other chain)
+ *                            → recovered       (the bridge refunded the record's `refundTo`)
+ *                 → done                       (no release tx found to ask the bridge about)
+ *
  * The flow (`runBurn`) writes the pre-mine `submitting` row, submits the burn, marks it mined and
  * wakes the tracker. Each pass reads chain for every record past submit:
  *   - lazily derive + stamp the `withdrawalId` (needs the burn's tx effect,

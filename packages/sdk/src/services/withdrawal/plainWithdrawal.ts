@@ -194,8 +194,7 @@ export interface PlannedBurn {
  * stablecoin payout settles into the deployment's stablecoin withdrawal executor, whose subsidy the request targets.
  * Any other burn settles into the plain withdrawal executor: a swap or escrow withdrawal pays the escrow `recipient`
  * names and broadcasts the escrow's run too. A vault move, an executor bridge-out or an executor unwrap pays the
- * `MultiStepExecutor`
- * `recipient` names, and is refused beside an escrow or a swap.
+ * `MultiStepExecutor` `recipient` names, and is refused beside an escrow or a swap.
  */
 export async function planPayout(
   wallet: ObsidionWallet,

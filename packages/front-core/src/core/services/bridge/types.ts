@@ -423,6 +423,11 @@ interface BridgeOutDeposit {
   /** Input-token units Across keeps (bigint as string). */
   acrossFee: string
   nonce: Hex
+  /**
+   * The L1 run's tip, in DAI (bigint as string): the escrow run's on an escrow, the release's on
+   * the executor. The record's own `relayerTip` is the withdrawal relayer's, which the executor
+   * rail never pays.
+   */
   relayerTip: string
   /** The Across fill on `chainId`, once it lands. */
   fillTxHash?: Hex

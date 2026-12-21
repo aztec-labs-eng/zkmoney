@@ -273,8 +273,7 @@ const ESCROW_KIND_TYPES = [TYPE_SWAP_ROUTE, TYPE_SKY_ROUTE, TYPE_BRIDGE_PROVIDER
  * an entry, naming the zero address or a zero recovery commitment, or naming a route no output maps to decodes as no
  * swap. A Sky move and a bridge-out likewise, and two kind entries decode as nothing. A vault move nonce, a
  * stablecoin payout nonce, an executor bridge-out nonce or an executor unwrap nonce decodes only as 32 bytes with no
- * other kind entry, well
- * formed or not.
+ * other kind entry, well formed or not.
  */
 export function decodeWithdrawalMemo(memo: Buffer): WithdrawalMemo {
   if (memo[0] !== VERSION) return {}

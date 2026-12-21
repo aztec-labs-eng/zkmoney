@@ -158,7 +158,7 @@ describe("acrossBridgeOut", () => {
     expect(priceOnExecutor).toHaveBeenCalledWith(
       expect.anything(),
       expect.anything(),
-      { executor, portal: RETIRED.portal, dai: RETIRED.token, feeJar: deployment.feeJar },
+      { executor, portal: RETIRED.portal, token: RETIRED.token, feeJar: deployment.feeJar },
       expect.objectContaining({ fee: 10n ** 17n }),
     )
   })
