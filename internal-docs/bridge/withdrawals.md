@@ -140,7 +140,7 @@ The sandbox relayer runs with `--allow-unprofitable`: its EOA pays the gas, and 
 
 A withdrawal or a paylink claim to L1 that receives USDC or USDT pays its recipient through the stablecoin withdrawal executor, which swaps the DAI in the release transaction: USDC through Sky's LitePSM, USDT through Curve's 3pool. The executor swaps only when it pays mainnet DAI, so the sandbox and staging offer neither (sdk `stablecoinSwapsOffered`); a claim checks the link's own deployment.
 
-The withdrawal sheet opens on USDC wherever it is offered (wallet-features `DEFAULT_WITHDRAWAL_RECEIVE_ASSET`), because more exchanges credit USDC than DAI, and on DAI where it is not. The LitePSM's `tout` is zero, so the executor's `buyGem` pays one USDC for each DAI it routes, less dust under one USDC atomic unit, which goes to the relayer with its tip.
+The withdrawal sheet opens on USDC where it is offered, else on DAI.
 
 The quote simulates the executor's release (oxide-client `quoteStablecoinWithdrawal`). Its fee is the direct route's; there is no escrow and no swap relayer tip. The burn commits to a minimum output 0.5% under the confirmed quote, and a swap that would pay less reverts the release, which then waits.
 

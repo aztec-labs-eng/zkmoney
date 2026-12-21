@@ -10,8 +10,7 @@ Ethereum shows each withdrawal's amount, token, destination and time, but not th
 
 1. Select **Withdraw**, then **To an Ethereum address**.
 2. Paste the address.
-3. Enter the amount. It arrives as USDC, which more exchanges accept than DAI, unless you pick DAI,
-   USDT or ETH.
+3. Enter the amount and choose the token that arrives: USDC (the default), DAI, USDT or ETH.
 4. Choose how much ETH to add for the address's network fees.
 5. Choose a speed and confirm with the passkey.
 

@@ -25,13 +25,7 @@ export const WITHDRAWAL_RECEIVE_ASSETS: readonly WithdrawalReceiveAssetOption[] 
   { id: "ETH", symbol: "ETH", name: tokenName("ETH"), direct: false },
 ]
 
-/**
- * What a withdrawal lands as until the user picks one. More exchanges credit USDC than DAI, so a
- * withdrawal to an exchange is less likely to arrive as an asset it can't credit. The stablecoin
- * withdrawal executor buys the USDC through Sky's LitePSM, which pays 1 USDC per DAI while its
- * `tout` is zero, and takes the DAI route's fee. Where USDC isn't offered, the flow takes the
- * first asset that is: DAI on Ethereum.
- */
+/** The asset a withdrawal opens on: more exchanges accept USDC than DAI. */
 export const DEFAULT_WITHDRAWAL_RECEIVE_ASSET: WithdrawalReceiveAsset = "USDC"
 
 /**
