@@ -19,7 +19,7 @@ pnpm typecheck  # tsc --noEmit
 
 ## Assets
 
-- The hero portal (`src/home/hero/portal.ts`) is a three.js scene: extruded Sen dollar signs fly into a quiet light seam and leave as plain numerals, without a bloom or sparkle stage. There is no flash when a dollar crosses. `src/home/hero/hero.ts` loads it after the page's `load` event, so it never delays the first paint. Until it starts, and without WebGL2 or with reduced motion, the hero shows `public/home/portal-start*.webp`, captures of its first frame.
+- The hero portal (`src/home/hero/portal.ts`) is a three.js scene: extruded Sen dollar signs drift toward a quiet light seam, a steel box with a smoked glass front closes around each one, and its corners lock on as it crosses the seam. The dollars stay whole and visible behind the glass, without a bloom or sparkle stage. There is no flash when a box crosses, only a faint glint on its rims. `src/home/hero/hero.ts` loads it after the page's `load` event, so it never delays the first paint. Until it starts, and without WebGL2 or with reduced motion, the hero shows `public/home/portal-start*.webp`, captures of its first frame.
 - `public/home/*.webp` are the 3D renders and the app screen exported from the Paper file.
 - `public/fonts/Sen-VariableFont.ttf` is the brand font from `packages/design-system/fonts`.
 - `public/favicon.png` and `public/og.png` are the wallet's own.

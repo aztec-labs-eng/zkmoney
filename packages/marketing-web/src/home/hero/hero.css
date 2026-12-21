@@ -78,10 +78,10 @@
 }
 
 /* The stage shows the portal's first frame until the canvas fades in over it, and keeps it under
-   reduced motion or without WebGL. The frame was captured from portal.ts after its pre-roll, at
-   898x250 CSS px and 1.5x on phones, and 2048x388 at 1x and 2x on desktop. Below 1.7 (phones)
-   or 2.7 times the stage's height in width, the portal's camera pulls back, so the frame shrinks
-   with the stage's width. Recapture the images when the portal's look or framing changes. */
+   reduced motion or without WebGL. The frame was captured from portal.ts at 898x250 CSS px and
+   1.5x on phones, and 2048x388 at 1x and 2x on desktop. Below 1.7 (phones) or 2.7 times the
+   stage's height in width, the portal's camera pulls back, so the frame shrinks with the stage's
+   width. Recapture the images when the portal's look or framing changes. */
 .hero__stage {
   position: relative;
   height: 250px;
