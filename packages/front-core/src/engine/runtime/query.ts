@@ -24,6 +24,11 @@ interface Held {
   refreshing: boolean
   /** The last load failed. A good load clears it, and a ready entry keeps its value beside it. */
   error?: unknown
+  /**
+   * The backoff's tries ran out on this failure: no retry is owed. A refresh, a read or the next
+   * subscribe reads it again.
+   */
+  gaveUp?: true
 }
 
 export type QueryState<T> =
@@ -55,10 +60,10 @@ type SpecBase<T> = Freshness & {
   /** A value that can no longer change: it never goes stale, and its polls stop. */
   final?: (value: T) => boolean
   /**
-   * Retries a failed load while the entry is subscribed. Without one, the next read or subscribe
-   * loads it again.
+   * Retries a failed load while the entry is subscribed, until `tries` loads in a row have failed.
+   * A refresh starts the tries over. Without one, the next read or subscribe loads it again.
    */
-  retry?: Backoff
+  retry?: Backoff & { tries?: number }
 }
 
 export type QuerySpec<A extends unknown[], T> = SpecBase<T> & {
@@ -268,8 +273,8 @@ export function queries({ pace, visible, now }: QueryDeps): QueryFactory {
         const current = (run = new AbortController())
         runValues = values
         const since = pace.mark()
-        const before = state.get()
-        if (!before.refreshing) state.set({ ...before, refreshing: true })
+        const { gaveUp, ...before } = state.get()
+        if (!before.refreshing || gaveUp) state.set({ ...before, refreshing: true })
         const given = Object.fromEntries(needs.map(([key], i) => [key, values[i]]))
         const load = spec.load as (...args: [...A, AbortSignal, Values<QueryNeeds>]) => Promise<T>
         new Promise<T>((resolve) => resolve(load(...args, current.signal, given))).then(
@@ -293,20 +298,21 @@ export function queries({ pace, visible, now }: QueryDeps): QueryFactory {
             refreshed = false
             logger.warn(`[query] ${entryName} failed:`, error)
             const settle = taken()
-            if (!backoff) dueAt = now()
-            else {
-              failures++
-              dueAt = now() + Math.min(backoff.baseMs * 2 ** (failures - 1), backoff.maxMs)
-            }
+            const gaveUp = !!backoff && ++failures >= (backoff.tries ?? Infinity)
+            dueAt =
+              backoff && !gaveUp
+                ? now() + Math.min(backoff.baseMs * 2 ** (failures - 1), backoff.maxMs)
+                : now()
             const held = state.get()
+            const ended = gaveUp ? { gaveUp } : {}
             state.set(
               held.status === "ready"
-                ? { ...held, refreshing: false, error }
-                : { status: "failed", error, refreshing: false },
+                ? { ...held, refreshing: false, error, ...ended }
+                : { status: "failed", error, refreshing: false, ...ended },
             )
             settle(false, error)
             unwatch()
-            if (backoff) arm()
+            if (backoff && !gaveUp) arm()
             else schedulePoll(since)
           },
         )
@@ -399,6 +405,7 @@ export function queries({ pace, visible, now }: QueryDeps): QueryFactory {
         },
         refresh() {
           refreshed = true
+          failures = 0
           load()
         },
       }

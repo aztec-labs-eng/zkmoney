@@ -34,6 +34,7 @@ import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDete
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import { OldVersionWithdrawalsNotice } from "../OldVersionWithdrawalsNotice/OldVersionWithdrawalsNotice"
+import { ActivityUnreadNotice } from "../ActivityUnreadNotice/ActivityUnreadNotice"
 import { getOldVersionWithdrawalStore } from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
 import { useSavingsAvailable } from "@obsidion/wallet-features/flows/savings/useSavings"
 import { investOpen, useInvestingAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
@@ -353,7 +354,10 @@ function Activity({ pages }: { pages: TransferPages }) {
           ariaLabel={copy.applied}
         />
       )}
-      {(!hydrated || assetsRead) && <ActivityFeedSkeleton />}
+      {(!hydrated || assetsRead === "pending") && <ActivityFeedSkeleton />}
+      {hydrated && assetsRead === "failed" && (
+        <ActivityUnreadNotice retry={session.chain.spotHoldings.refresh} />
+      )}
       {shown &&
         days.map(({ day, rows }) => (
           <Section key={day}>

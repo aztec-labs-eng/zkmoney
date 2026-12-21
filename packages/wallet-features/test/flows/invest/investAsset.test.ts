@@ -162,7 +162,9 @@ describe("selectInvestingAssets", () => {
 
   it.each([
     [{ status: "pending", refreshing: true }, "pending"],
-    [{ status: "failed", error: new Error("rpc"), refreshing: false }, "failed"],
+    [{ status: "failed", error: new Error("rpc"), refreshing: false }, "pending"],
+    [{ status: "failed", error: new Error("rpc"), refreshing: true }, "pending"],
+    [{ status: "failed", error: new Error("rpc"), refreshing: false, gaveUp: true }, "failed"],
   ] as const)("reports %o as %s", (holdings, status) => {
     expect(selectInvestingAssets(holdings)).toEqual({ status })
   })

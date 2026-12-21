@@ -21,6 +21,7 @@ import { UpgradeBanner } from "../../migration/UpgradeIntro"
 import { useUpgradeLock } from "@obsidion/wallet-features/flows/migration/useUpgradeLock"
 import { selectWalletPreview } from "@obsidion/wallet-features/flows/activity/activityView"
 import { useInvestingAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
+import { ActivityUnreadNotice } from "../../activity/ActivityUnreadNotice/ActivityUnreadNotice"
 import { ActivationHome } from "../../onboarding/ActivationHome/ActivationHome"
 import { LandingNotices } from "../../onboarding/LandingNotices/LandingNotices"
 import { ClaimLinkPrompt } from "../../paylink/ClaimLinkPrompt/ClaimLinkPrompt"
@@ -74,7 +75,8 @@ function Wallet() {
   // Requests from contacts only: the count leaves out sent requests and the non-contact inbox.
   const receivedCount = selectRequests(feed).received.length
   const unclaimedLinks = feed.items.filter(isOutstandingLink).length
-  const transactions = selectWalletPreview(feed, useInvestingAssets(session))
+  const investing = useInvestingAssets(session)
+  const transactions = selectWalletPreview(feed, investing)
   const vaultNames = useVaultFaces()
   const oldVersionLeft = oldVersionLeftovers({
     moves: feed.savings.items.map((item) => item.move),
@@ -155,7 +157,9 @@ function Wallet() {
               onClick: () => navigate(`${ACTIVITY_PATH}?account=wallet`),
             }}
           />
-          {!transactions ? (
+          {hydrated && investing.status === "failed" ? (
+            <ActivityUnreadNotice retry={page.chain.spotHoldings.refresh} />
+          ) : !transactions ? (
             <ActivityFeedSkeleton rows={PREVIEW_ROWS} label={false} />
           ) : (
             <RowGroup>

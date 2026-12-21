@@ -40,14 +40,14 @@ export const NO_INVESTING_ASSETS: InvestingAssets = { status: "ready", assets: [
 /**
  * Every investing asset the profile's `portals.invest` names with a bridge in the deployment, listed
  * or delisted, held or not: what moves one shows under Investments, and everything else under
- * Wallet. Neither a listing nor a balance moves a row between them.
+ * Wallet. Neither a listing nor a balance moves a row between them. A failed read is pending while
+ * its retries last, and failed once they give up.
  */
 export function selectInvestingAssets(
   holdings: QueryState<readonly Pick<SpotAsset, "id" | "held">[]>,
 ): InvestingAssets {
-  return holdings.status === "ready"
-    ? { status: "ready", assets: holdings.value }
-    : { status: holdings.status }
+  if (holdings.status === "ready") return { status: "ready", assets: holdings.value }
+  return { status: holdings.status === "failed" && holdings.gaveUp ? "failed" : "pending" }
 }
 
 /**
