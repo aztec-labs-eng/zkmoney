@@ -36,14 +36,3 @@
 .qr svg {
   display: block;
 }
-.link {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary);
-  text-decoration: underline;
-  text-underline-position: from-font;
-}
-.link:focus-visible {
-  outline: 2px solid var(--blue-400);
-  outline-offset: 2px;
-}
