@@ -11,7 +11,7 @@ import {
 } from "@obsidion/front-core"
 import { useLookup, useStore } from "@obsidion/front-core/react"
 import type { AcrossBridge } from "@obsidion/config-client"
-import { GradientText } from "@obsidion/web-ds"
+import { GradientText, TextLink } from "@obsidion/web-ds"
 import { CornerButton } from "../../parts/flow/CornerButton/CornerButton"
 import { Modal } from "../../parts/Modal"
 import { PickerList } from "../../parts/PickerList/PickerList"
@@ -768,9 +768,9 @@ export function BridgeInModal({
           {s.failure === "lapsed" && (
             <p className="ww-deposit-sheet__note" role="status" data-testid="bridge-in-lapsed">
               {copy.progress.lapsed}{" "}
-              <button type="button" className="zkm-btn-reset ww-deposit__link" onClick={onRetry}>
+              <TextLink onClick={onRetry} inline>
                 {copy.failed.retry}
-              </button>
+              </TextLink>
             </p>
           )}
         </>
