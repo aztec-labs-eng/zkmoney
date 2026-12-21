@@ -1,4 +1,3 @@
-import { fmt } from "../fmt"
 import copy from "./wrapped.copy"
 
 /** A year-end Wrapped video: until when the Accounts pill offers it, and what it plays and shares. */
@@ -30,7 +29,7 @@ export const selectWrappedShown = (
  * posting.
  */
 export const wrappedPostUrl = (campaign: WrappedCampaign, invite: string | undefined): string => {
-  const text = invite ? `${copy.post}\n\n${fmt(copy.postInvite, { link: invite })}` : copy.post
+  const text = invite ? `${copy.post}\n\n${invite}` : copy.post
   return `https://x.com/intent/post?${new URLSearchParams({ text, url: campaign.shareUrl })}`
 }
 

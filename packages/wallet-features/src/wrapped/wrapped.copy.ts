@@ -21,6 +21,4 @@ export default {
   retry: "Try again",
   /** The post X opens with, before the campaign's link. */
   post: "2026 Wrapped by @zk_money\n\nNothing to show.\n\nPrivate by default.",
-  /** The post's last line, with the person's invite link. */
-  postInvite: "User {link}",
 } as const
