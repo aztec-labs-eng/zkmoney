@@ -73,6 +73,9 @@
   field-sizing: content;
 }
 /* "≈" before a derived figure, outside the field's value. */
+.exact {
+  display: block;
+}
 .approx {
   position: relative;
   display: block;

@@ -633,8 +633,9 @@ export function BridgeInModal({
         value: fixed ? landed?.amount ?? "0" : toShown,
         onChange: fixed ? undefined : typeTo,
         loading: waits && !toTyped && !!typedAtomic,
-        // Every bridge is quoted: what lands follows from a typed From, or from a swap.
-        approx: (!fixed && (side === "from" || originSwap)) || !!credit?.approx,
+        // Every bridge is quoted: what lands follows from a typed From, from a swap, or, in
+        // Investments, from the sweep into it, as a dollar coin's landing does.
+        approx: (!fixed && (side === "from" || originSwap || investing)) || !!credit?.approx,
         fee: !typedAtomic
           ? "none"
           : refusedFee !== undefined
