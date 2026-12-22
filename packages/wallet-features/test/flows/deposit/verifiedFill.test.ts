@@ -122,6 +122,7 @@ describe("verifiedFill", () => {
   it.each(["derivation", "authorization"] as const)(
     "keeps a requested address authorizing when its %s fails, and prepares it with no further ask",
     async (step) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
       const world = chain()
       world.state.held = LOG
       world.state.fills = [SIPA]
@@ -135,14 +136,14 @@ describe("verifiedFill", () => {
       else world.state.failOn = "authorize"
 
       page.request()
-      await page.opened()
+      await vi.advanceTimersByTimeAsync(0)
       expect(await page.ready()).toEqual({ kind: "authorizing" })
 
-      // The Tasks' own retries.
+      // Nothing wakes the Tasks from here: only their own timers run them.
       world.state.down = undefined
-      await page.opened()
       await vi.waitFor(async () => {
-        await page.run()
+        world.state.now += 30_000
+        await vi.advanceTimersByTimeAsync(30_000)
         expect(await page.ready()).toMatchObject({ kind: "ready", address: NEXT })
       })
     },
