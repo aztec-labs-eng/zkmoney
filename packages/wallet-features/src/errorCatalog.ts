@@ -488,6 +488,8 @@ export const errorCatalog = {
   "registration.fundingUnpublished": { ...failure, words: copy["registration.fundingUnpublished"] },
   "registration.publishUnsettled": { ...failure, words: copy["registration.fundingUnpublished"] },
   "registration.fundingRefused": { ...failure, words: copy["registration.fundingRefused"] },
+  "resolver.operatorKeyMissing": failure,
+  "resolver.operatorKeyChanged": failure,
   "onboarding.alreadyClaimed": { ...failure, words: copy["onboarding.alreadyClaimed"] },
   "onboarding.alreadyClaimedOther": { ...failure, words: copy["onboarding.alreadyClaimedOther"] },
   "onboarding.tagMismatch": {

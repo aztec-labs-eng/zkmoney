@@ -127,11 +127,22 @@ describe("a registration's sealed resolver shared secret", () => {
     ).toBe(deriveBootstrapKey(MSK).address)
   })
 
-  it("is not sealed to a key whose hash the operator's entry does not hold", async () => {
+  it.each([
+    {
+      name: "the operator publishes no key",
+      code: "resolver.operatorKeyMissing",
+      published: false,
+    },
+    {
+      name: "the operator's entry holds another key's hash",
+      code: "resolver.operatorKeyChanged",
+      published: true,
+    },
+  ])("seals nothing when $name", async ({ code, published }) => {
     const { operatorPublicKey } = await operator
-    const other = `0x${"cd".repeat(1665)}` as Hex
+    const client = registryClient(`0x${"cd".repeat(1665)}`)
     await expect(
-      register(registryClient(other), [recordOf(operatorPublicKey)]),
-    ).rejects.toBeInstanceOf(Error)
+      register(client, published ? [recordOf(operatorPublicKey)] : []),
+    ).rejects.toMatchObject({ code })
   })
 })
