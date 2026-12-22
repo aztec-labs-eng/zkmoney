@@ -46,7 +46,6 @@ export type WithdrawalDeployment = Pick<
   | "l2Token"
   | "plainWithdrawalExecutor"
   | "stablecoinWithdrawalExecutor"
-  | "stablecoinWithdrawalSubsidy"
   | "l2Broadcaster"
   | "feeJar"
 >
@@ -72,8 +71,7 @@ export interface WithdrawalOptions {
   /** A burn to its recipient, in the burned token, through the deployment's `MultiStepExecutor`. */
   executorPayout?: ExecutorRail
   /**
-   * A burn to its recipient through the deployment's stablecoin withdrawal executor, whose subsidy relays the
-   * finalization request. Without it or `executorPayout`, a burn to its recipient pays the plain executor.
+   * A burn to its recipient through the deployment's stablecoin withdrawal executor. Without it or `executorPayout`, a burn to its recipient pays the plain executor.
    */
   stablecoin?: StablecoinPayout
 }
@@ -165,7 +163,7 @@ export interface PlannedBurn {
 
 /**
  * Plan a burn of `amount` from `from` to `recipient`, and the finalization request the same tx broadcasts. A
- * stablecoin payout settles into the deployment's stablecoin withdrawal executor, whose subsidy the request targets.
+ * stablecoin payout settles into the deployment's stablecoin withdrawal executor.
  * A vault move, or an executor bridge-out, unwrap, ETH swap or swapped payout, pays the `MultiStepExecutor`
  * `recipient` names, and an executor payout pays the same executor, whose route pays `recipient`. Any other burn
  * settles into the plain withdrawal executor.
@@ -236,10 +234,10 @@ async function planStablecoinPayout(
   options: WithdrawalOptions,
   payout: StablecoinPayout,
 ): Promise<PlannedPayout> {
-  const { stablecoinWithdrawalExecutor, stablecoinWithdrawalSubsidy, l2Broadcaster } = tuple
-  if (!stablecoinWithdrawalExecutor || !stablecoinWithdrawalSubsidy || !l2Broadcaster) {
+  const { stablecoinWithdrawalExecutor, l2Broadcaster } = tuple
+  if (!stablecoinWithdrawalExecutor || !l2Broadcaster) {
     throw new Error(
-      "The withdrawal deployment has no stablecoin withdrawal executor, subsidy or broadcaster",
+      "The withdrawal deployment has no stablecoin withdrawal executor or broadcaster",
     )
   }
   const [broadcaster, executor] = await Promise.all([
@@ -247,14 +245,11 @@ async function planStablecoinPayout(
     readStablecoinWithdrawalExecutor(
       options.l1,
       EthAddress.fromString(stablecoinWithdrawalExecutor),
-      EthAddress.fromString(stablecoinWithdrawalSubsidy),
     ),
   ])
-  // The request targets the executor's subsidy, as buildStablecoinWithdrawal's own request does.
   const finalizationRequest = {
     broadcaster,
     portal: EthAddress.fromString(tuple.portal),
-    target: executor.subsidy,
     payoutToken: EthAddress.fromString(tuple.token),
   }
   const swapped = isSwappedPayout(payout)

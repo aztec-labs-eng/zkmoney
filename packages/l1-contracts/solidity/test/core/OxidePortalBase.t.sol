@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-import {SweepGasCeilings} from "@test/helpers/SweepGasCeilings.sol";
 import {SIPAFactories, SIPAFactoriesLib} from "@test/helpers/SIPAFactories.sol";
 import {Test} from "forge-std/Test.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
@@ -18,14 +17,8 @@ import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
 import {ForwardingTable} from "@periphery/ForwardingTable.sol";
 import {ForwardingTableFixture, REGISTRATION_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
 import {Resolver} from "@periphery/Resolver.sol";
-import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
-import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
-import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
-import {ProverSubsidy} from "@periphery/ProverSubsidy.sol";
 import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
-import {StablecoinWithdrawalExecutor} from "@periphery/StablecoinWithdrawalExecutor.sol";
-import {StablecoinWithdrawalSubsidy} from "@periphery/StablecoinWithdrawalSubsidy.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
@@ -67,14 +60,9 @@ abstract contract OxidePortalBase is Test {
   DepositSIPA internal depositSIPAImplementation;
   RegistrationSIPA internal registrationSIPAImplementation;
   Resolver internal resolver;
-  DepositSubsidy internal depositSubsidy;
   OperationExecutor internal operationExecutor;
   AggregatorV3Interface internal ethUsdFeed;
-  PlainWithdrawalSubsidy internal plainWithdrawalSubsidy;
-  ProverSubsidy internal proverSubsidy;
   PlainWithdrawalExecutor internal plainWithdrawalExecutor;
-  StablecoinWithdrawalExecutor internal stablecoinWithdrawalExecutor;
-  StablecoinWithdrawalSubsidy internal stablecoinWithdrawalSubsidy;
   TestERC20 internal underlying;
   MockInbox internal inbox;
   IInbox internal wiredInbox;
@@ -104,7 +92,6 @@ abstract contract OxidePortalBase is Test {
   address internal constant PROCESSOR = address(0x9120);
 
   address internal constant TABLE_BENEFICIARY = address(0x7AB1E);
-  address internal constant WITHDRAWAL_FEE_BENEFICIARY = address(0xFEEB);
   uint256 internal constant REGISTRATION_MIN = 9.5 ether;
   uint256 internal constant REGISTRATION_FEE = 5 ether;
   uint256 internal constant REGISTRATION_FUNDER_CUT = REGISTRATION_FEE - REGISTRATION_SWEEP_TIP;
@@ -136,8 +123,6 @@ abstract contract OxidePortalBase is Test {
 
   address internal teeSigner;
   uint256 internal teePk;
-  uint256 internal plainWithdrawalFee;
-  uint256 internal stablecoinWithdrawalFee;
 
   struct WithdrawParams {
     address recipient;
@@ -211,43 +196,12 @@ abstract contract OxidePortalBase is Test {
       forwardingTable, IOxidePortal(address(portal)), ForwardingTableFixture.standardFees(sipaFactories), OWNER
     );
     ethUsdFeed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
-    plainWithdrawalExecutor = new PlainWithdrawalExecutor(
-      address(portal),
-      plainWithdrawalFee,
-      plainWithdrawalFee == 0 ? address(0) : WITHDRAWAL_FEE_BENEFICIARY,
-      OWNER,
-      ethUsdFeed
-    );
+    plainWithdrawalExecutor = new PlainWithdrawalExecutor(address(portal), 0, address(0));
     operationExecutor = new OperationExecutor();
-    depositSubsidy = new DepositSubsidy(
-      OWNER,
-      address(portal),
-      IOperationExecutor(address(operationExecutor)),
-      ethUsdFeed,
-      SweepGasCeilings.initial(sipaFactories)
-    );
-    plainWithdrawalSubsidy = plainWithdrawalExecutor.SUBSIDY();
-    proverSubsidy = new ProverSubsidy(OWNER, address(portal));
-    stablecoinWithdrawalExecutor = new StablecoinWithdrawalExecutor(
-      address(portal),
-      stablecoinWithdrawalFee,
-      stablecoinWithdrawalFee == 0 ? address(0) : WITHDRAWAL_FEE_BENEFICIARY,
-      ethUsdFeed
-    );
-    stablecoinWithdrawalSubsidy = _newStablecoinWithdrawalSubsidy(stablecoinWithdrawalExecutor, ethUsdFeed);
 
     underlying.mint(USER, TX_AMOUNT_CAP * 10);
     vm.prank(USER);
     underlying.approve(address(portal), type(uint256).max);
-  }
-
-  function _newStablecoinWithdrawalSubsidy(StablecoinWithdrawalExecutor _executor, AggregatorV3Interface _priceFeed)
-    internal
-    returns (StablecoinWithdrawalSubsidy)
-  {
-    return new StablecoinWithdrawalSubsidy(
-      OWNER, _executor.ASSET(), _executor.PORTAL(), address(_executor), address(operationExecutor).codehash, _priceFeed
-    );
   }
 
   function _buildPortal(address _underlying) internal returns (OxidePortal) {

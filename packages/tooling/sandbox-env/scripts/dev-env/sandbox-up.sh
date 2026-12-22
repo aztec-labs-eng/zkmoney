@@ -317,9 +317,9 @@ if [ -f "$MANIFEST" ]; then
     exit 1
   fi
   # The wallet's direct withdrawals pay the fee token's stablecoin withdrawal executor.
-  subsidy=$(node -e "const d = require('$MANIFEST').deployments?.flatMap((d) => (d.bridges ?? [d]).map((b) => ({ ...d, ...b }))).at(-1); console.log(d?.stablecoinWithdrawalSubsidy ?? '')")
-  if [ -z "$subsidy" ]; then
-    echo "sandbox.json names a deployment without a stablecoin withdrawal executor and subsidy."
+  stablecoin_executor=$(node -e "const d = require('$MANIFEST').deployments?.flatMap((d) => (d.bridges ?? [d]).map((b) => ({ ...d, ...b }))).at(-1); console.log(d?.stablecoinWithdrawalExecutor ?? '')")
+  if [ -z "$stablecoin_executor" ]; then
+    echo "sandbox.json names a deployment without a stablecoin withdrawal executor."
     echo "Wipe and redeploy:"
     echo ""
     echo "  pnpm sandbox:down --wipe"

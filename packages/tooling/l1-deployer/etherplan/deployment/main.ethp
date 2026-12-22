@@ -20,10 +20,6 @@ module "bridge" {
   underlyingCodeHash = each.value.underlyingCodeHash
   withdrawalPriceFeedAddress = each.value.withdrawalPriceFeedAddress
   withdrawalPriceFeedCodeHash = each.value.withdrawalPriceFeedCodeHash
-  withdrawalExecutorCodeHash = each.value.withdrawalExecutorCodeHash
-  withdrawalSubsidyCodeHash = each.value.withdrawalSubsidyCodeHash
-  operationExecutorCodeHash = var.operationExecutorCodeHash
-  owner = var.portalOwner
   portal = each.value.portal
   portalCodeHash = each.value.portalCodeHash
   rollupVersion = var.rollupVersion
@@ -31,9 +27,6 @@ module "bridge" {
   fpcBeneficiary = each.value.fpcBeneficiary
   fpcInputToken = each.value.fpcInputToken
   withdrawalFeeBeneficiary = module.fees["main"].jar
-  flowPricing = each.value.flowPricing
-  stablecoinPricing = each.value.stablecoinPricing
-  previousStablecoinPricing = each.value.previousStablecoinPricing
 }
 
 # Channel. A deployment without names can have none.
@@ -43,8 +36,7 @@ module "channel" {
   mixer = each.value.mixer
 }
 
-# Names. The accounts are permanent. A forwarding table, a name-core and the deposit subsidies of its rows can be
-# replaced.
+# Names. The accounts are permanent. A forwarding table and a name-core can be replaced.
 module "accounts" {
   source = "../modules/accounts"
   for_each = var.accounts
@@ -138,25 +130,6 @@ module "nameCore" {
   lastRegistrationFactory = each.value.lastRegistrationFactory
   previousRegistrationController = each.value.previousRegistrationController
   previousResolver = each.value.previousResolver
-}
-
-module "nameRow" {
-  source = "../modules/name-row"
-  for_each = var.nameRows
-  mixer = each.value.mixer
-  owner = each.value.owner
-  portal = module.bridge[each.value.bridge].portal
-  constructorPortal = each.value.constructorPortal
-  operationExecutor = module.channel[each.value.channel].operationExecutor
-  depositSIPAFactory = module.nameCore[each.value.nameCore].depositSIPAFactory
-  registrationSIPAFactory = module.nameCore[each.value.nameCore].registrationSIPAFactory
-  addPasskeySIPAFactory = module.nameCore[each.value.nameCore].addPasskeySIPAFactory
-  token = each.value.token
-  priceFeedAddress = each.value.priceFeedAddress
-  priceFeedCodeHash = each.value.priceFeedCodeHash
-  depositConfig = each.value.depositConfig
-  previousDepositConfig = each.value.previousDepositConfig
-  sweepGasCeilings = each.value.sweepGasCeilings
 }
 
 # Features. The escrow factories of across, cctp and swap take no contract of this root. A migration and Sky take
@@ -264,7 +237,6 @@ module "sky" {
   source = "../modules/features/sky"
   for_each = var.skyFeatures
   mixer = each.value.mixer
-  owner = var.portalOwner
   rollupVersion = var.rollupVersion
   sUsdsPortal = module.bridge[each.value.sUsdsBridge].portal
   sUsdsUnderlying = each.value.sUsdsUnderlying
@@ -277,10 +249,6 @@ module "sky" {
   skySUsdsCodeHash = each.value.skySUsdsCodeHash
   skyDaiUsdsAddress = each.value.skyDaiUsdsAddress
   skyDaiUsdsCodeHash = each.value.skyDaiUsdsCodeHash
-  withdrawalPriceFeedAddress = each.value.withdrawalPriceFeedAddress
-  withdrawalPriceFeedCodeHash = each.value.withdrawalPriceFeedCodeHash
-  skyWithdrawalExecutorCodeHash = each.value.skyWithdrawalExecutorCodeHash
-  skyWithdrawalExecutorSubsidyCodeHash = each.value.skyWithdrawalExecutorSubsidyCodeHash
   skyEscrowFactoryCodeHash = each.value.skyEscrowFactoryCodeHash
   skyEscrowFactoryImplementationCodeHash = each.value.skyEscrowFactoryImplementationCodeHash
 }

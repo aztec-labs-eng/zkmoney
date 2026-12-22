@@ -1,6 +1,5 @@
 import { createLogger } from '@aztec-labs/foundation/log';
 
-import { DepositSubsidyAbi } from '@obsidion/l1-contracts/abis/DepositSubsidy.js';
 import { OxidePortalAbi } from '@oxide/l1-contracts/abis/OxidePortal.js';
 import { MAX_ESCROW_ARGS_SIZE, predictEscrowAddressLocally } from '@obsidion/l1-contracts/escrow.js';
 import {
@@ -40,7 +39,7 @@ import {
   scanBroadcasts,
 } from './broadcast_scan.js';
 import { type CheckResult, type Deadline, type LabelFailure, labelFailure } from './checks.js';
-import type { Deployment, DeploymentManifest } from './deployment_manifest.js';
+import { type Deployment, type DeploymentManifest, manifestChainId } from './deployment_manifest.js';
 import { type ReadResult, multicallInChunks, resultOf } from './multicall.js';
 import { readTokenWeiPerEth } from './price_feed.js';
 import type {
@@ -93,7 +92,7 @@ type EscrowFactoryField = (typeof ESCROW_FACTORY_FIELDS)[number];
 
 interface SettleContext extends TrackedOperationCheckConfig {
   nowSeconds: number;
-  deployments: Deployment[];
+  chainId: number;
 }
 
 interface Simulation {
@@ -103,7 +102,7 @@ interface Simulation {
 
 interface Pricing {
   gasPrice: bigint;
-  tokenWeiPerEthByLabel: Map<string, bigint>;
+  tokenWeiPerEth: Map<Address, bigint>;
 }
 
 type RowRead = { status: 'failure'; error: Error } | { status: 'success'; values: unknown[]; simulation?: string };
@@ -179,7 +178,7 @@ export async function updateTrackedOperations(args: {
   pruneProcessedTxs(state, manifestBroadcasters(args.manifest));
   const manifestLabels = new Set(args.manifest.deployments.map(deployment => deployment.label));
   state.rows = state.rows.filter(row => manifestLabels.has(row.label));
-  const context = { ...args.config, nowSeconds: args.nowSeconds, deployments: args.manifest.deployments };
+  const context = { ...args.config, nowSeconds: args.nowSeconds, chainId: manifestChainId(args.manifest) };
   failures.push(...(await settleRows(args.client, state, context)));
   const capped = capRows(state);
   if (args.deadline?.expired) {
@@ -432,7 +431,7 @@ async function readRows(client: PublicClient, rows: TrackedOperationRow[], conte
   const env: ReadEnv = {
     client,
     context,
-    pricing: () => (pricing ??= readPricing(client, pricedDeployments(context.deployments, stuck))),
+    pricing: () => (pricing ??= readPricing(client, context.chainId, tokensOf(stuck))),
   };
   return Promise.all(rows.map((row, index) => readRow(env, row, values[index])));
 }
@@ -504,7 +503,7 @@ function outcomeOf(row: TrackedOperationRow, simulation: Simulation, pricing: Pr
   if (BigInt(row.threshold) === 0n && simulation.gas > 0n) {
     return TIP_BELOW_COST;
   }
-  const tokenWeiPerEth = pricing?.tokenWeiPerEthByLabel.get(row.label);
+  const tokenWeiPerEth = pricing?.tokenWeiPerEth.get(row.token);
   if (pricing === undefined || tokenWeiPerEth === undefined) {
     return simulation.outcome;
   }
@@ -512,54 +511,26 @@ function outcomeOf(row: TrackedOperationRow, simulation: Simulation, pricing: Pr
   return BigInt(row.threshold) >= cost ? RUNS : TIP_BELOW_COST;
 }
 
-function pricedDeployments(deployments: Deployment[], stuck: TrackedOperationRow[]): Deployment[] {
-  const labels = new Set(stuck.map(row => row.label));
-  return deployments.filter(entry => labels.has(entry.label) && !sameAddress(entry.depositSubsidy, zeroAddress));
+function tokensOf(rows: TrackedOperationRow[]): Address[] {
+  return [...new Set(rows.map(row => row.token))];
 }
 
-async function readPricing(client: PublicClient, deployments: Deployment[]): Promise<Pricing | undefined> {
-  if (deployments.length === 0) {
-    return undefined;
-  }
+async function readPricing(client: PublicClient, chainId: number, tokens: Address[]): Promise<Pricing | undefined> {
   try {
     const [block, priorityFee] = await Promise.all([
       client.getBlock({ blockTag: 'latest' }),
       client.estimateMaxPriorityFeePerGas(),
     ]);
-    const prices = await Promise.all(deployments.map(entry => readEntryTokenWeiPerEth(client, entry, block.timestamp)));
-    const tokenWeiPerEthByLabel = new Map(
-      deployments.flatMap((entry, index) =>
-        prices[index] === undefined ? [] : [[entry.label, prices[index]] as const],
-      ),
-    );
+    const tokenWeiPerEth = await readTokenWeiPerEth(client, { chainId, tokens }, block.timestamp);
     const cappedPriorityFee = priorityFee < MAX_PRIORITY_FEE_WEI ? priorityFee : MAX_PRIORITY_FEE_WEI;
-    return { gasPrice: (block.baseFeePerGas ?? 0n) + cappedPriorityFee, tokenWeiPerEthByLabel };
+    return { gasPrice: (block.baseFeePerGas ?? 0n) + cappedPriorityFee, tokenWeiPerEth };
   } catch (error) {
-    log.warn(`L1 fee read failed; every stuck escrow that runs counts: ${(error as Error).message}`, {
-      event: 'tracked_operation_pricing_failed',
-    });
-    return undefined;
-  }
-}
-
-async function readEntryTokenWeiPerEth(
-  client: PublicClient,
-  entry: Deployment,
-  nowSeconds: bigint,
-): Promise<bigint | undefined> {
-  try {
-    const subsidy = { address: entry.depositSubsidy, abi: DepositSubsidyAbi } as const;
-    const [feed, tokenDecimals] = await Promise.all([
-      client.readContract({ ...subsidy, functionName: 'PRICE_FEED' }),
-      client.readContract({ ...subsidy, functionName: 'TOKEN_DECIMALS' }),
-    ]);
-    return await readTokenWeiPerEth(client, { feed, tokenDecimals }, nowSeconds);
-  } catch (error) {
-    log.warn(`no token price for ${entry.label}; its stuck escrows with a nonzero tip count without a gas cost check`, {
-      event: 'tracked_operation_price_unavailable',
-      label: entry.label,
-      error: (error as Error).message,
-    });
+    log.warn(
+      `no gas price in tokens; every stuck escrow with a nonzero tip that runs counts: ${(error as Error).message}`,
+      {
+        event: 'tracked_operation_pricing_failed',
+      },
+    );
     return undefined;
   }
 }

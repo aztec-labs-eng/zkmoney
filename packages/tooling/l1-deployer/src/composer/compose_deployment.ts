@@ -106,13 +106,11 @@ export type BridgeFields = {
   fpcBeneficiary?: string;
   fpcBeneficiarySalt?: string;
   proverSubsidy: string;
-  withdrawalSubsidy: string;
   // The Portal's default executor: withdrawals with the plain payload, the refunds and the withdrawal fee use it.
   plainWithdrawalExecutor: string;
-  // A second executor of the Portal, which reads the packed stablecoin payload, and its own withdrawal subsidy. Absent
-  // until the bridge revision deploys it.
+  // A second executor of the Portal, which reads the packed stablecoin payload. Absent until the bridge revision deploys
+  // it.
   stablecoinWithdrawalExecutor?: string;
-  stablecoinWithdrawalSubsidy?: string;
   firstProverProofSubmitter: string;
   frozenNotesRefundVerifier: string;
   frozenDepositsRefundVerifier: string;
@@ -120,8 +118,6 @@ export type BridgeFields = {
   frozenNotesRefundVkSha256: string;
   frozenDepositsRefundVkSha256: string;
   unprocessedDepositRefundVkSha256: string;
-  // The deposit subsidy of the bridge's forwarding-table row, when it has one.
-  depositSubsidy?: string;
 };
 
 // The fields of one feature of a deployment: its Etherplan project, the bridges it binds by role, the addresses of
@@ -217,7 +213,8 @@ export function isApp(entry: Entry): entry is AppEntry {
   return entry.deploymentType === 'oxide-app';
 }
 
-// The fields of a schema 4 entry that moved into its one bridge.
+// The fields of a schema 4 entry that moved into its one bridge. A stored entry can name a withdrawal subsidy and a
+// deposit subsidy, which `BridgeFields` does not have.
 const bridgeFieldNames = [
   'bridgeId',
   'deployedAtBlock',
@@ -492,8 +489,6 @@ export function resolveRecords(
     forwardingTable,
     'the SIPA factories of name-core pin another forwarding table',
   );
-  if (nameCore.requires.channel)
-    requireSatisfied(nameCore.requires.channel, request.channel, channel, 'name-core is bound to another channel');
   // The deployment's bridges are the rows that name-core wrote on the table.
   const tableRows = nameCoreTableRows(nameCore);
   const keys = bridges.map(item => item.key!).sort();
@@ -535,9 +530,7 @@ export type LiveState = { warnings: string[] };
 
 export type EntryMeta = { gitSha: string; deployedAt: string; updatedAt: string };
 
-function bridgeFields(records: Records, item: BridgeRecords): BridgeFields {
-  const { bridge, key } = item;
-  const depositSubsidy = key === null ? undefined : records.nameCore?.depositSubsidies[key];
+function bridgeFields({ bridge, key }: BridgeRecords): BridgeFields {
   return {
     ...(key === null ? {} : { key }),
     bridgeId: bridge.id,
@@ -557,10 +550,8 @@ function bridgeFields(records: Records, item: BridgeRecords): BridgeFields {
         }
       : {}),
     proverSubsidy: bridge.proverSubsidy,
-    withdrawalSubsidy: bridge.withdrawalSubsidy,
     plainWithdrawalExecutor: bridge.plainWithdrawalExecutor,
     stablecoinWithdrawalExecutor: bridge.stablecoinWithdrawalExecutor,
-    stablecoinWithdrawalSubsidy: bridge.stablecoinWithdrawalSubsidy,
     firstProverProofSubmitter: bridge.firstProverProofSubmitter,
     frozenNotesRefundVerifier: bridge.frozenNotesRefundVerifier,
     frozenDepositsRefundVerifier: bridge.frozenDepositsRefundVerifier,
@@ -568,7 +559,6 @@ function bridgeFields(records: Records, item: BridgeRecords): BridgeFields {
     frozenNotesRefundVkSha256: bridge.frozenNotesRefundVkSha256,
     frozenDepositsRefundVkSha256: bridge.frozenDepositsRefundVkSha256,
     unprocessedDepositRefundVkSha256: bridge.unprocessedDepositRefundVkSha256,
-    ...(depositSubsidy ? { depositSubsidy } : {}),
   };
 }
 
@@ -622,7 +612,7 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     pcr0: oxide.pcr0.toLowerCase(),
     // The relayer reads this URL from the public entry.
     enclaveUrl: oxide.enclaveUrl,
-    bridges: bridges.map(item => bridgeFields(records, item)),
+    bridges: bridges.map(bridgeFields),
     ...(records.features.length
       ? { features: Object.fromEntries(records.features.map(({ feature }) => [feature.id, featureFields(feature)])) }
       : {}),
@@ -877,27 +867,19 @@ async function liveBridge(records: Records, item: BridgeRecords, rpc: string, wa
   for (const [name, contract, proof, getter, expected] of [
     ['PlainWithdrawalExecutor', bridge.plainWithdrawalExecutor, gadgets.plainWithdrawalExecutor, 'PORTAL()(address)', portal],
     [
-      'PlainWithdrawalExecutor',
-      bridge.plainWithdrawalExecutor,
-      gadgets.plainWithdrawalExecutor,
-      'SUBSIDY()(address)',
-      bridge.withdrawalSubsidy,
+      'StablecoinWithdrawalExecutor',
+      bridge.stablecoinWithdrawalExecutor,
+      gadgets.stablecoinWithdrawalExecutor,
+      'PORTAL()(address)',
+      portal,
     ],
     [
-      'PlainWithdrawalSubsidy',
-      bridge.withdrawalSubsidy,
-      gadgets.withdrawalSubsidy,
-      'EXECUTOR()(address)',
-      bridge.plainWithdrawalExecutor,
-    ],
-    [
-      'PlainWithdrawalSubsidy',
-      bridge.withdrawalSubsidy,
-      gadgets.withdrawalSubsidy,
+      'StablecoinWithdrawalExecutor',
+      bridge.stablecoinWithdrawalExecutor,
+      gadgets.stablecoinWithdrawalExecutor,
       'PRICE_FEED()(address)',
       bridge.withdrawalPriceFeed,
     ],
-    ...stablecoinWithdrawalChecks(bridge),
   ] as [string, string, DeploymentProof, string, string][]) {
     requireEqual(cast(rpc, ['codehash', contract]), proof.codeHash, `${name} code hash`);
     requireEqual(call(rpc, contract, getter), expected, `${name} ${getter.slice(0, getter.indexOf('('))}`);
@@ -908,20 +890,6 @@ async function liveBridge(records: Records, item: BridgeRecords, rpc: string, wa
   if (call(rpc, portal, '$frozen()(bool)') === 'true') warnings.push(`portal-frozen:${bridge.id}`);
   const canonical = call(rpc, chain.registryAddress, 'getCanonicalRollup()(address)');
   if (!equalHex(canonical, bridge.rollup) && !warnings.includes('rollup-not-canonical')) warnings.push('rollup-not-canonical');
-}
-
-// The stablecoin withdrawal executor and its subsidy: the code each runs, and the contracts each points at.
-function stablecoinWithdrawalChecks(bridge: BridgeRecords['bridge']): [string, string, DeploymentProof, string, string][] {
-  const { stablecoinWithdrawalExecutor: executor, stablecoinWithdrawalSubsidy: subsidy, withdrawalPriceFeed } = bridge;
-  const { stablecoinWithdrawalExecutor: executorProof, stablecoinWithdrawalSubsidy: subsidyProof } =
-    bridge.gadgetDeployment;
-  return [
-    ['StablecoinWithdrawalExecutor', executor, executorProof, 'PORTAL()(address)', bridge.portal],
-    ['StablecoinWithdrawalExecutor', executor, executorProof, 'PRICE_FEED()(address)', withdrawalPriceFeed],
-    ['StablecoinWithdrawalSubsidy', subsidy, subsidyProof, 'EXECUTOR()(address)', executor],
-    ['StablecoinWithdrawalSubsidy', subsidy, subsidyProof, 'PORTAL()(address)', bridge.portal],
-    ['StablecoinWithdrawalSubsidy', subsidy, subsidyProof, 'PRICE_FEED()(address)', withdrawalPriceFeed],
-  ];
 }
 
 // Every feature contract, and every contract that its constructor created, runs the code its revision recorded.
@@ -962,18 +930,6 @@ function liveTeeRegistry(records: Records, rpc: string): void {
 async function liveChannel(records: Records, rpc: string, node: ReturnType<typeof deploymentAztecNode>): Promise<void> {
   const { executor, broadcaster } = records.channel!;
   requireEqual(cast(rpc, ['codehash', executor.address]), executor.codeHash, 'OperationExecutor code hash');
-  // A stablecoin withdrawal subsidy pays only the withdrawals of an executor that runs the OperationExecutor code it
-  // was built with.
-  for (const { bridge } of records.bridges) {
-    if (bridge.stablecoinWithdrawalSubsidy === null) continue;
-    requireValue(
-      equalHex(
-        call(rpc, bridge.stablecoinWithdrawalSubsidy, 'OPERATION_EXECUTOR_CODEHASH()(bytes32)'),
-        executor.codeHash,
-      ),
-      `the stablecoin withdrawal subsidy of bridge ${bridge.id} does not trust the channel's OperationExecutor`,
-    );
-  }
   const instance = await node.getContract(AztecAddress.fromStringUnsafe(broadcaster.address), 'checkpointed');
   requireValue(
     instance && equalHex(instance.currentContractClassId.toString(), broadcaster.classId),

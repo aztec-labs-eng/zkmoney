@@ -3,7 +3,6 @@ import {
   L1SwapEscrowReader,
   L1WithdrawalFinalizationReader,
   readExecutorPortal,
-  readExecutorSubsidy,
   readWithdrawalExecutor,
   type WithdrawalExecutor,
   type WithdrawalExecutorKind,
@@ -59,9 +58,6 @@ export function withdrawalReads(client: () => PublicClient, query: QueryFactory)
       executors(address, kind),
     executorPortalAt: query<[Address], Address>("executorPortal", {
       load: (address) => readExecutorPortal(client(), address),
-    }),
-    executorSubsidyAt: query<[Address], Address>("executorSubsidy", {
-      load: (address) => readExecutorSubsidy(client(), address),
     }),
   }
 }

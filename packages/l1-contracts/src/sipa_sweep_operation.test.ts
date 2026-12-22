@@ -3,9 +3,9 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { L1OperationCondition } from './l1_operation_calldata.js';
 
 import { describe, expect, test } from 'vitest';
-import { type Address, type Hex, decodeFunctionData, getAddress, keccak256, multicall3Abi } from 'viem';
+import { type Address, type Hex, decodeFunctionData, multicall3Abi } from 'viem';
 
-import { DepositSubsidyAbi, ISIPAFactoryAbi, SIPAAbi } from './artifacts.js';
+import { ISIPAFactoryAbi, SIPAAbi } from './artifacts.js';
 import { encodeDepositIntentData } from './intent.js';
 import { encodeLegacySipaDeploy } from './legacy_sipa.js';
 import {
@@ -13,14 +13,12 @@ import {
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
   decodeSipaSweepOperation,
-  decodeSubsidizedDeployAndSweep,
   encodeAggregate3,
   isContractDeployed,
 } from './sipa_sweep_operation.js';
 
 const SIPA = '0x1111111111111111111111111111111111111111' as Address;
 const SIPA_FACTORY = '0x2222222222222222222222222222222222222222' as Address;
-const DEPOSIT_SUBSIDY = '0x3333333333333333333333333333333333333333' as Address;
 const EXECUTOR = '0x4444444444444444444444444444444444444444' as Address;
 const TOKEN = '0x5555555555555555555555555555555555555555' as Address;
 const IMPLEMENTATION = '0x6666666666666666666666666666666666666666' as Address;
@@ -49,17 +47,7 @@ function decodeAggregate3(calldata: Buffer) {
 }
 
 describe('buildSipaDeployAndSweepOperation', () => {
-  test('deploys and sweeps an undeployed SIPA through the deposit subsidy in one call', () => {
-    const operation = buildSipaDeployAndSweepOperation({ ...DEPLOY_BASE, depositSubsidy: DEPOSIT_SUBSIDY });
-    expect(operation.target.toString().toLowerCase()).toBe(DEPOSIT_SUBSIDY);
-    expect(operation.payoutToken.toString().toLowerCase()).toBe(TOKEN);
-    expect(decodeFunctionData({ abi: DepositSubsidyAbi, data: `0x${operation.calldata.toString('hex')}` })).toEqual({
-      functionName: 'deployAndSweepForSubsidy',
-      args: [SIPA_FACTORY, RECOVERY, true, TOKEN, EXECUTOR, INTENT_DATA, '0x'],
-    });
-  });
-
-  test('batches a legacy deploy with the subsidized sweep through Multicall3', () => {
+  test('batches a legacy deploy with the sweep through Multicall3', () => {
     const legacyDeployArgs = {
       implementation: IMPLEMENTATION,
       intentHash: INTENT_HASH,
@@ -67,22 +55,14 @@ describe('buildSipaDeployAndSweepOperation', () => {
       rollupVersion: 4n,
       resweepable: true,
     };
-    const operation = buildSipaDeployAndSweepOperation({
-      ...DEPLOY_BASE,
-      deployArgs: legacyDeployArgs,
-      depositSubsidy: DEPOSIT_SUBSIDY,
-    });
+    const operation = buildSipaDeployAndSweepOperation({ ...DEPLOY_BASE, deployArgs: legacyDeployArgs });
     expect(operation.target.toString().toLowerCase()).toBe(MULTICALL3_ADDRESS.toLowerCase());
     const [deploy, sweep] = decodeAggregate3(operation.calldata);
     expect(deploy.target).toBe(SIPA_FACTORY);
     expect(deploy.allowFailure).toBe(true);
     expect(deploy.callData).toBe(encodeLegacySipaDeploy(legacyDeployArgs));
-    expect(sweep.target).toBe(DEPOSIT_SUBSIDY);
+    expect(sweep.target).toBe(SIPA);
     expect(sweep.allowFailure).toBe(false);
-    expect(decodeFunctionData({ abi: DepositSubsidyAbi, data: sweep.callData })).toEqual({
-      functionName: 'sweepForSubsidy',
-      args: [SIPA, TOKEN, EXECUTOR, INTENT_DATA, '0x'],
-    });
   });
 
   test("carries the caller's condition", () => {
@@ -91,9 +71,10 @@ describe('buildSipaDeployAndSweepOperation', () => {
     expect(operation.condition).toEqual(condition);
   });
 
-  test('sweeps the SIPA directly when no deposit subsidy is configured', () => {
+  test('deploys and sweeps an undeployed SIPA in one Multicall3 batch', () => {
     const operation = buildSipaDeployAndSweepOperation({ ...DEPLOY_BASE, multicall3: EXECUTOR });
     expect(operation.target.toString().toLowerCase()).toBe(EXECUTOR);
+    expect(operation.payoutToken.toString().toLowerCase()).toBe(TOKEN);
     const [deploy, sweep] = decodeAggregate3(operation.calldata);
     expect(deploy.target).toBe(SIPA_FACTORY);
     expect(deploy.allowFailure).toBe(true);
@@ -109,32 +90,23 @@ describe('buildSipaDeployAndSweepOperation', () => {
   });
 
   test('a deposit bundle stays far below the 2k broadcast tier capacity', () => {
-    const operation = buildSipaDeployAndSweepOperation({ ...DEPLOY_BASE, depositSubsidy: DEPOSIT_SUBSIDY });
+    const operation = buildSipaDeployAndSweepOperation(DEPLOY_BASE);
     // The 2k tier holds 67 fields of 31 bytes.
     expect(operation.calldata.length).toBeLessThan(67 * 31);
   });
 });
 
 describe('buildSipaSweepOperation', () => {
-  test('sweeps a deployed SIPA through the deposit subsidy in one call', () => {
-    const operation = buildSipaSweepOperation({ ...BASE, depositSubsidy: DEPOSIT_SUBSIDY });
-    expect(operation.target.toString().toLowerCase()).toBe(DEPOSIT_SUBSIDY);
-    expect(operation.payoutToken.toString().toLowerCase()).toBe(TOKEN);
-    expect(decodeFunctionData({ abi: DepositSubsidyAbi, data: `0x${operation.calldata.toString('hex')}` })).toEqual({
-      functionName: 'sweepForSubsidy',
-      args: [SIPA, TOKEN, EXECUTOR, INTENT_DATA, '0x'],
-    });
-  });
-
   test("carries the caller's condition", () => {
     const condition = L1OperationCondition.balance(EthAddress.fromString(TOKEN), EthAddress.fromString(SIPA));
     const operation = buildSipaSweepOperation({ ...BASE, condition });
     expect(operation.condition).toEqual(condition);
   });
 
-  test('sweeps the SIPA directly when no deposit subsidy is configured', () => {
+  test('sweeps a deployed SIPA directly', () => {
     const operation = buildSipaSweepOperation(BASE);
     expect(operation.target.toString().toLowerCase()).toBe(SIPA);
+    expect(operation.payoutToken.toString().toLowerCase()).toBe(TOKEN);
     expect(decodeFunctionData({ abi: SIPAAbi, data: `0x${operation.calldata.toString('hex')}` })).toEqual({
       functionName: 'sweep',
       args: [TOKEN, EXECUTOR, INTENT_DATA, '0x'],
@@ -167,32 +139,12 @@ describe('decodeSipaSweepOperation', () => {
     expect(decodeSipaSweepOperation(buildSipaSweepOperation(BASE))).toEqual({ sipa: SIPA, token: TOKEN });
   });
 
-  test('reads the SIPA and the token of a subsidised sweep', () => {
-    const operation = buildSipaSweepOperation({ ...BASE, depositSubsidy: DEPOSIT_SUBSIDY });
-    expect(operation.target.toString().toLowerCase()).toBe(DEPOSIT_SUBSIDY);
-    expect(decodeSipaSweepOperation(operation)).toEqual({ sipa: SIPA, token: TOKEN });
-  });
-
   test('reads the sweep and the deploy call inside a deploy-and-sweep batch', () => {
     expect(decodeSipaSweepOperation(buildSipaDeployAndSweepOperation(DEPLOY_BASE))).toEqual({
       sipa: SIPA,
       token: TOKEN,
       deploy: { factory: SIPA_FACTORY, args: DEPLOY_ARGS },
     });
-  });
-
-  test('leaves a subsidized deploy-and-sweep to decodeSubsidizedDeployAndSweep', () => {
-    const operation = buildSipaDeployAndSweepOperation({ ...DEPLOY_BASE, depositSubsidy: DEPOSIT_SUBSIDY });
-    expect(decodeSipaSweepOperation(operation)).toBeUndefined();
-    expect(decodeSubsidizedDeployAndSweep(operation)).toEqual({
-      depositSubsidy: getAddress(DEPOSIT_SUBSIDY),
-      sipaFactory: SIPA_FACTORY,
-      token: TOKEN,
-      intentHash: keccak256(INTENT_DATA),
-      recoveryCommitment: DEPLOY_ARGS.recoveryCommitment,
-      resweepable: DEPLOY_ARGS.resweepable,
-    });
-    expect(decodeSubsidizedDeployAndSweep(buildSipaDeployAndSweepOperation(DEPLOY_BASE))).toBeUndefined();
   });
 
   test('returns undefined for an operation that is not a sweep', () => {

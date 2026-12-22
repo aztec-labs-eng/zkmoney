@@ -46,8 +46,6 @@ const REQUIRED_ENTRY_FIELDS = [
   "frozenNotesRefundVkSha256",
   "frozenDepositsRefundVkSha256",
   "unprocessedDepositRefundVkSha256",
-  "depositSubsidy",
-  "withdrawalSubsidy",
   "proverSubsidy",
   "plainWithdrawalExecutor",
   "operationExecutor",
@@ -94,8 +92,6 @@ const outputs = (n: string): OxideSandboxOutputs => ({
   portal: L1(n),
   forwardingTable: "0x" + "fb".repeat(20),
   feeToken: L1("2"),
-  depositSubsidy: L1("9"),
-  withdrawalSubsidy: L1("b"),
   proverSubsidy: L1("a"),
   plainWithdrawalExecutor: L1("7"),
   operationExecutor: L1("1"),
@@ -177,26 +173,20 @@ describe("sandboxDeployment", () => {
         token: L1("2"),
         l2Token: L2("1"),
         plainWithdrawalExecutor: L1("7"),
-        depositSubsidy: L1("9"),
       }),
     ])
     expect(deployment.bridges[0]).not.toHaveProperty("forwardingTable")
     expect(deployment.bridges[0]).not.toHaveProperty("label")
   })
 
-  it("refuses a zero subsidy or executor, which the relayer would refuse at start", () => {
-    for (const key of [
-      "depositSubsidy",
-      "withdrawalSubsidy",
-      "proverSubsidy",
-      "plainWithdrawalExecutor",
-    ] as const) {
+  it("refuses a zero prover subsidy or executor, which the relayer would refuse at start", () => {
+    for (const key of ["proverSubsidy", "plainWithdrawalExecutor"] as const) {
       expect(() => sandboxDeployment({ ...outputs("1"), [key]: L1("0") }, META), key).toThrow(
         new RegExp(key),
       )
     }
-    expect(() => sandboxDeployment({ ...outputs("1"), withdrawalSubsidy: "0x0" }, META)).toThrow(
-      /withdrawalSubsidy/,
+    expect(() => sandboxDeployment({ ...outputs("1"), proverSubsidy: "0x0" }, META)).toThrow(
+      /proverSubsidy/,
     )
   })
 
@@ -367,8 +357,6 @@ describe("a deployment with two bridges", () => {
         portal: A(`5${n}`),
         l2Token: L2("5"),
         deployedAtBlock: "42",
-        depositSubsidy: A("62"),
-        withdrawalSubsidy: A("5f"),
         proverSubsidy: A("60"),
         plainWithdrawalExecutor: A("5a"),
       },
@@ -402,14 +390,12 @@ describe("a deployment with two bridges", () => {
         token: A("5d"),
         underlying: A("5d"),
         deployedAtBlock: "42",
-        depositSubsidy: A("62"),
         plainWithdrawalExecutor: A("5a"),
       }),
       expect.objectContaining({
         bridgeId: "brg-dai-sandbox",
         portal: L1("1"),
         token: L1("2"),
-        depositSubsidy: L1("9"),
       }),
     ])
     expect(newestPortal(doc)).toBe(L1("1"))
@@ -447,21 +433,13 @@ describe("a deployment with two bridges", () => {
     ).toEqual([A("51")])
   })
 
-  it("serves the stablecoin withdrawal executor and subsidy on the fee token's bridge alone", () => {
-    const outputs = {
-      ...twoRows(),
-      stablecoinWithdrawalExecutor: A("5b"),
-      stablecoinWithdrawalSubsidy: A("5c"),
-    }
+  it("serves the stablecoin withdrawal executor on the fee token's bridge alone", () => {
+    const outputs = { ...twoRows(), stablecoinWithdrawalExecutor: A("5b") }
     const doc = sandboxManifest([sandboxDeployment(outputs, META)])
     const dai = extractPinnedOxideEnvTuple(doc, { portal: L1("1") }).tuple
     const sky = extractPinnedOxideEnvTuple(doc, { portal: A("51") }).tuple
-    expect(dai).toMatchObject({
-      stablecoinWithdrawalExecutor: A("5b"),
-      stablecoinWithdrawalSubsidy: A("5c"),
-    })
+    expect(dai.stablecoinWithdrawalExecutor).toBe(A("5b"))
     expect(sky.stablecoinWithdrawalExecutor).toBeUndefined()
-    expect(sky.stablecoinWithdrawalSubsidy).toBeUndefined()
   })
 
   it("reads as one Sky escrow holding of the sUSDS bridge, moved to and from the fee token's", () => {

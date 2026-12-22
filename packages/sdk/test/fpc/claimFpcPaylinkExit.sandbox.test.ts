@@ -13,7 +13,6 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { FunctionSelector } from "@aztec-labs/stdlib/abi"
 import { TxHash } from "@aztec-labs/stdlib/tx"
-import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
 import { predictSIPA, type SipaDeployArgs } from "@obsidion/l1-contracts/sipa_factory.js"
 import {
   encodeRegistrationIntentData,
@@ -509,7 +508,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       const bootstrap = privateKeyToAccount(generatePrivateKey())
       const sign = (what: string) => bootstrap.sign({ hash: keccak256(toBytes(what)) })
       const l1Account = () => privateKeyToAccount(generatePrivateKey()).address
-      const [operationExecutor, depositSubsidy] = [l1Account(), l1Account()]
+      const operationExecutor = l1Account()
       const registrationSipa = async (nonce: number) => {
         const resolution = await resolver.resolve(
           fresh.getAddress(),
@@ -554,7 +553,6 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
           sipa: sipa.sipaAddress,
           deployed: false,
           sipaFactory: l1Deployment.registrationSIPAFactory,
-          intent: SipaIntent.Registration,
           deployArgs: sipa.sipaArgs,
           intentData: sipa.intentData,
           proofs: encodeRegistrationProofs({
@@ -581,9 +579,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
           }),
           operationExecutor,
           chainId: 31337n,
-          routes: [
-            { token: l1Deployment.testToken, portal: l1Deployment.tokenPortal, depositSubsidy },
-          ],
+          tokens: [l1Deployment.testToken],
         })
       const SLICE = 5n * 10n ** 17n + WITHDRAW_RELAYER_TIP
       const burnTo = (sipa: RegistrationSipa) => ({
@@ -634,7 +630,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       const batchedCalls = await publish(batched)
       const merged = await withRecordedSends(
         holder,
-        "sponsor[paylink_direct.claim_with_withdrawal,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_2k,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
+        "sponsor[paylink_direct.claim_with_withdrawal,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_4k,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
         () =>
           svc.claimSponsoredPaylink(params, sponsorOn(voucherRail), {
             voucher: { railId: voucherRail.railId, withdraw: burnTo(batched) },
@@ -642,8 +638,8 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
           }),
       )
 
-      // With a backup passkey the registration's operation outgrows 2k: the merged claim carries the
-      // sweep in the 4k tier, still 5 calls. A 32-byte credential id, as most passkeys have.
+      // A backup passkey lengthens the registration's operation, which stays in the 4k tier. Its credential id is
+      // 32 bytes, as most passkeys have.
       const backup = backupKeyEntry({
         pubkey: { qx: keccak256(toBytes("backup-qx")), qy: keccak256(toBytes("backup-qy")) },
         credentialId: toHex(new Uint8Array(32).fill(7)),

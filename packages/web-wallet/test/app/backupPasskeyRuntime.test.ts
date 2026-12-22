@@ -791,7 +791,6 @@ describe("the funding", () => {
       token: addr(0xd4),
       portal: addr(0x90),
       operationExecutor: addr(0x0e),
-      depositSubsidy: addr(0xd5),
       metadataRegistry: addr(0x3e),
       namePortal: addr(0x4e),
     }

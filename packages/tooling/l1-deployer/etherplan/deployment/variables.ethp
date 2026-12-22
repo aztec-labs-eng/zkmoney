@@ -19,12 +19,12 @@ variable "rollupVersion" {
 
 variable "portalOwner" {
   type = address
-  description = "The owner of Oxide's PortalFactory, which also owns the subsidy contracts of the bridges and the features. The role portalOwner signs its calls."
+  description = "The owner of Oxide's PortalFactory, which also owns the FeePool and the subsidies of the migrations. The role portalOwner signs its calls."
 }
 
 variable "operationExecutorCodeHash" {
   type = bytes32
-  description = "The runtime hash of the OperationExecutor, from the built artifact. A subsidy pays only a caller that runs this code."
+  description = "The runtime hash of the OperationExecutor, from the built artifact. A migration subsidy pays only a caller that runs this code."
 }
 
 # The instances. A record has one field for each instance, and the name of the field is the key of the instance. A key
@@ -33,7 +33,7 @@ variable "operationExecutorCodeHash" {
 
 variable "bridges" {
   type = any
-  description = "One field for each bridge key, with the variables of the bridge module: mixer, the underlying token, the withdrawal price feed, the pinned runtimes, the Portal address with its runtime hash from Oxide's bridges file, plainWithdrawalExecutorFee, fpcBeneficiary, which is null for a bridge without an FPC funder, and nullable fpcInputToken. The pinned runtimes are those of executors that pay the jar of the fees."
+  description = "One field for each bridge key, with the variables of the bridge module: mixer, the underlying token, the withdrawal price feed, the Portal address with its runtime hash from Oxide's bridges file, plainWithdrawalExecutorFee, fpcBeneficiary, which is null for a bridge without an FPC funder, and nullable fpcInputToken."
 }
 
 variable "channels" {
@@ -59,11 +59,6 @@ variable "forwardingTables" {
 variable "nameCores" {
   type = any
   description = "Zero or one field, with the variables of the name-core module and the keys of its connections: accounts, forwardingTable, and lastForwardingRow, the last row that it writes on the table before its repoints, or null."
-}
-
-variable "nameRows" {
-  type = any
-  description = "One field for each subsidised row of the name-core's table, with the variables of the name-row module and the keys of its connections: nameCore, channel and bridge. mixer and owner are those of the name-core."
 }
 
 variable "acrossFeatures" {

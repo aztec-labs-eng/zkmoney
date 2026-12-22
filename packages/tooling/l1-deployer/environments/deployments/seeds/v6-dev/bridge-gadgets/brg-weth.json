@@ -1,14 +1,5 @@
 {
-  "withdrawalSubsidyEnabled": true,
   "withdrawalPriceFeedAddress": "0x694aa1769357215de4fac081bf1f309adc325306",
   "withdrawalPriceFeedCodeHash": "0x9190afba2a699a9627d64ed68c7cc60e4005a8830b33183c4413b4e1a93b9ccd",
-  "withdrawalFee": "70000000000000",
-  "pricing": {
-    "withdrawalSubsidyStartPriceWei": "0",
-    "stablecoinWithdrawalSubsidyStartPriceWei": "0",
-    "refundSubsidyStartPriceWei": "0",
-    "maxSubsidyPerWithdrawal": "0",
-    "maxSubsidyPerStablecoinWithdrawal": "0",
-    "maxSubsidyPerRefund": "0"
-  }
+  "withdrawalFee": "70000000000000"
 }

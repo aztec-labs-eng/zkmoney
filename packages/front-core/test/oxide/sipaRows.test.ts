@@ -35,7 +35,6 @@ const tuple = (token: string, byte: string, feeToken: string): OxideEnvTuple => 
   rollupVersion: "1",
   forwardingTable: `0x${"fb".repeat(20)}`,
   feeToken,
-  depositSubsidy: `0x${(Number(byte) + 50).toString().repeat(20)}`,
 })
 
 /** One row per `[token, intents]`, the first token the fee token. */

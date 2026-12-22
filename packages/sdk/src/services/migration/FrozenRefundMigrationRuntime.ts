@@ -5,10 +5,9 @@ import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { ViemClient } from "@aztec-labs/ethereum/types"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
-import { PlainWithdrawalSubsidyAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { resolveFreezeArchive } from "@oxide/oxide-client/archive_ref.js"
 import { classifyDepositRefund } from "@oxide/oxide-client/deposit_refund_eligibility.js"
-import { readUsdPerEth, weiToUSD } from "@obsidion/app-client/eth_usd_price_feed.js"
+import { weiToUSD } from "@obsidion/app-client/eth_usd_price_feed.js"
 import type {
   DepositSpendMetadata,
   NullificationEffectData,
@@ -23,6 +22,7 @@ import { buildPlainExecutorCall } from "@obsidion/l1-contracts/plain_withdrawal_
 import { buildMigrationExecutorCall } from "@obsidion/l1-contracts/migration_executor.js"
 import { buildMigrationOperation } from "@obsidion/app-client/migration_operation.js"
 import type { RefundOwner } from "@oxide/oxide-lib/migration_signature.js"
+import { readEthUsd } from "../../oxide/tip/tipQuote.js"
 import { keccak256, toHex, type Address, type PublicClient } from "viem"
 import type { OxideDeployment } from "@obsidion/core/oxide"
 import type { FrozenDepositDescriptor, FrozenRefundKind, OxideEnvTuple } from "@obsidion/core/types"
@@ -849,32 +849,27 @@ export function planFrozenSelfRefunds(
   }
 }
 
-const REFUND_TX_GAS = {
-  "note": "FROZEN_NOTES_REFUND_TX_GAS",
-  "escrow-note": "FROZEN_NOTES_REFUND_TX_GAS",
-  "frozen-deposit": "FROZEN_DEPOSITS_REFUND_TX_GAS",
-  "unprocessed-deposit": "UNPROCESSED_DEPOSIT_REFUND_TX_GAS",
-} as const
+/** The gas the L1 transaction of each refund uses. A refund's calldata needs its proof, so nothing simulates it. */
+const REFUND_TX_GAS: Record<FrozenRefundKind, bigint> = {
+  "note": 1_015_000n,
+  "escrow-note": 1_015_000n,
+  "frozen-deposit": 1_005_000n,
+  "unprocessed-deposit": 980_000n,
+}
 
 /**
- * What sending refunds of `kinds` costs their sender, in wei and 18-decimal USD: the gas the withdrawal
- * subsidy models for each refund, at the current gas price and the subsidy's ETH/USD feed. A model, not a
- * simulation, since a refund's calldata needs its proof.
+ * What sending refunds of `kinds` costs their sender, in wei and 18-decimal USD, at the current gas price and the
+ * chain's ETH/USD feed.
  */
 export async function estimateFrozenSelfRefundCost(
   client: PublicClient,
-  subsidy: Address,
+  chainId: bigint,
   kinds: readonly FrozenRefundKind[],
 ) {
-  const names = [...new Set(kinds.map((kind) => REFUND_TX_GAS[kind]))]
-  const read = <F extends (typeof names)[number] | "PRICE_FEED">(functionName: F) =>
-    client.readContract({ address: subsidy, abi: PlainWithdrawalSubsidyAbi, functionName })
-  const [gas, feed, gasPrice] = await Promise.all([
-    Promise.all(names.map((name) => read(name) as Promise<bigint>)),
-    read("PRICE_FEED") as Promise<Address>,
+  const [gasPrice, usdPerEth] = await Promise.all([
     client.getGasPrice(),
+    readEthUsd(client, chainId),
   ])
-  const gasOf = new Map(names.map((name, i) => [name, gas[i]!]))
-  const wei = kinds.reduce((sum, kind) => sum + gasOf.get(REFUND_TX_GAS[kind])! * gasPrice, 0n)
-  return { wei, usd: weiToUSD(wei, await readUsdPerEth(client, EthAddress.fromString(feed))) }
+  const wei = kinds.reduce((sum, kind) => sum + REFUND_TX_GAS[kind] * gasPrice, 0n)
+  return { wei, usd: weiToUSD(wei, usdPerEth) }
 }

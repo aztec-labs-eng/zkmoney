@@ -1,6 +1,8 @@
 import { MULTI_CALL_3_ADDRESS } from '@aztec-labs/ethereum/contracts';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
+import { ETH_USD_FEED_BY_CHAIN_ID } from '@obsidion/core/constants';
+
 import { type PublicClient, multicall3Abi } from 'viem';
 
 /** The read surface of a Chainlink AggregatorV3Interface feed. */
@@ -29,21 +31,12 @@ export const AGGREGATOR_V3_READ_ABI = [
 
 /**
  * Max age of a feed answer before it is rejected as stale: the 1h heartbeat of the feed plus 5 minutes for the round
- * to get on-chain. The same value as `EthUsdMinOutLib.MAX_PRICE_AGE`, which the subsidy contracts use. If this value
- * is smaller, the relayer refuses to price while the contracts accept the answer.
+ * to get on-chain. The same value as `EthUsdMinOutLib.MAX_PRICE_AGE`, which the L1 contracts use. If this value is
+ * smaller, the relayer refuses to price while the contracts accept the answer.
  */
 export const ETH_USD_MAX_PRICE_AGE_SECONDS = 65n * 60n;
 
-/**
- * The canonical Chainlink ETH/USD proxy per chain — the same table the shared-L1 deploy binds the subsidy
- * contracts to (infra/scripts/shared-l1.sh), so the oracle prices with the feed the subsidy contracts price with.
- */
-export const ETH_USD_FEED_BY_CHAIN_ID: Readonly<Record<string, `0x${string}`>> = {
-  '1': '0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419',
-  '11155111': '0x694AA1769357215DE4FAC081bf1f309aDC325306',
-};
-
-/** The decimals of every ETH/USD feed in {@link ETH_USD_FEED_BY_CHAIN_ID}. */
+/** The decimals of every ETH/USD feed in `ETH_USD_FEED_BY_CHAIN_ID`. */
 export const ETH_USD_FEED_DECIMALS = 8n;
 
 /** The L1 client reads the feed needs. A viem public client satisfies it. */

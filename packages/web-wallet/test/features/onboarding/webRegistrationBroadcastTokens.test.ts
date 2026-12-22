@@ -22,7 +22,6 @@ const TUPLE = {
   portal: `0x${"a0".repeat(20)}`,
   sipaFactory: `0x${"f0".repeat(20)}`,
   operationExecutor: `0x${"e0".repeat(20)}`,
-  depositSubsidy: `0x${"5b".repeat(20)}`,
   token: MANIFEST_TOKEN,
   underlying: MANIFEST_TOKEN,
 }
@@ -41,7 +40,6 @@ const rowTuple = (token: string, byte: string, feeToken: string): OxideEnvTuple 
   rollupVersion: "1",
   forwardingTable: FORWARDING_TABLE,
   feeToken,
-  depositSubsidy: `0x${byte.replace(/^./, "5").repeat(20)}`,
 })
 
 /** A fee-token row that prices registrations, and a second row that takes deposits alone. */
@@ -65,14 +63,14 @@ function twoRows(feeToken: string): OxideDeploymentTable {
 }
 
 const {
-  assertSubsidySweepsSipa,
+  assertFactoryDeploysSipa,
   buildSipaSweepBroadcasts,
   sendTx,
   getCode,
   broadcasterArtifact,
   sipaDeploymentTable,
 } = vi.hoisted(() => ({
-  assertSubsidySweepsSipa: vi.fn(),
+  assertFactoryDeploysSipa: vi.fn(),
   buildSipaSweepBroadcasts: vi.fn(),
   sendTx: vi.fn(),
   getCode: vi.fn(),
@@ -82,7 +80,7 @@ const {
 
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  assertSubsidySweepsSipa,
+  assertFactoryDeploysSipa,
   buildSipaSweepBroadcasts,
   buildClaimSponsorPayload: async () => ({}),
   claimFpcSponsoredFee: () => ({}),
@@ -92,7 +90,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ensureContractRegisteredInPXE: async () => {},
 }))
 
-import { OxideSipaIntent } from "@obsidion/sdk"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import { createRegistrationBroadcaster } from "@obsidion/front-core"
@@ -166,7 +163,7 @@ async function broadcastCall(network: Network) {
 
 async function broadcastTokens(network: Network): Promise<string[]> {
   const { params } = await broadcastCall(network)
-  return (params.routes as { token: string }[]).map(({ token }) => token.toLowerCase())
+  return (params.tokens as string[]).map((token) => token.toLowerCase())
 }
 
 describe("createRegistrationBroadcaster funding tokens", () => {
@@ -175,7 +172,7 @@ describe("createRegistrationBroadcaster funding tokens", () => {
     // The broadcast caches its fresh claim in the account's session.
     await seedDeviceKeys({ storageId: "a1" })
     openTestSession()
-    assertSubsidySweepsSipa.mockReset().mockResolvedValue(undefined)
+    assertFactoryDeploysSipa.mockReset().mockResolvedValue(undefined)
     buildSipaSweepBroadcasts.mockReset().mockReturnValue([])
     sendTx.mockReset().mockResolvedValue({ receipt: { txHash: { toString: () => "0x01" } } })
     getCode.mockReset().mockResolvedValue(undefined)
@@ -187,31 +184,25 @@ describe("createRegistrationBroadcaster funding tokens", () => {
     await broadcastTokens(Network.SANDBOX)
     expect(getCode).toHaveBeenCalledWith({ address: PAYLOAD.sipaAddress })
     expect(buildSipaSweepBroadcasts.mock.calls[0][2].deployed).toBe(true)
-    expect(assertSubsidySweepsSipa).not.toHaveBeenCalled()
+    expect(assertFactoryDeploysSipa).not.toHaveBeenCalled()
   })
 
-  it("publishes the registration intent once the subsidy is known to deploy the payload's SIPA", async () => {
+  it("publishes the registration intent once the factory is known to deploy the payload's SIPA", async () => {
     await broadcastTokens(Network.SANDBOX)
-    const fee = twoRows(MANIFEST_TOKEN).rows[0]!.bridge
-    expect(assertSubsidySweepsSipa).toHaveBeenCalledWith(
+    expect(assertFactoryDeploysSipa).toHaveBeenCalledWith(
       L1,
       expect.objectContaining({
-        routes: [
-          { token: fee.underlying, portal: fee.portal, depositSubsidy: fee.tuple.depositSubsidy },
-        ],
         sipaFactory: TUPLE.sipaFactory,
-        intent: OxideSipaIntent.Registration,
         deployArgs: PAYLOAD.sipaArgs,
         intentData: PAYLOAD.registrationData,
         sipa: PAYLOAD.sipaAddress,
       }),
     )
-    const [, , params] = buildSipaSweepBroadcasts.mock.calls[0]
-    expect(params.intent).toBe(OxideSipaIntent.Registration)
+    expect(buildSipaSweepBroadcasts).toHaveBeenCalledTimes(1)
   })
 
-  it("does not publish when the subsidy would deploy another SIPA", async () => {
-    assertSubsidySweepsSipa.mockRejectedValue(new Error("would deploy"))
+  it("does not publish when the factory would deploy another SIPA", async () => {
+    assertFactoryDeploysSipa.mockRejectedValue(new Error("would deploy"))
     // The PXE is readied beside the L1 checks, so the wallet answers that half.
     const broadcast = broadcaster(Network.SANDBOX)
     await expect(broadcast(PAYLOAD as never)).rejects.toThrow("would deploy")
@@ -223,7 +214,7 @@ describe("createRegistrationBroadcaster funding tokens", () => {
     "broadcasts the fee token's row alone on %s, notified on its bridge's L2 token",
     async (network) => {
       const { notifier, params } = await broadcastCall(network)
-      expect(params.routes.map(({ token }: { token: string }) => token.toLowerCase())).toEqual([
+      expect(params.tokens.map((token: string) => token.toLowerCase())).toEqual([
         MANIFEST_TOKEN.toLowerCase(),
       ])
       expect(notifier).toEqual({ l2Token: TUPLE.l2Token })
@@ -232,21 +223,10 @@ describe("createRegistrationBroadcaster funding tokens", () => {
     },
   )
 
-  it("sweeps the mainnet swap inputs through the DAI fee row's subsidy", async () => {
-    const table = twoRows(MAINNET_DAI.toString())
-    sipaDeploymentTable.mockResolvedValue(table)
-    const { params } = await broadcastCall(Network.MAINNET)
-    const subsidy = table.rows[0]!.bridge.tuple.depositSubsidy
-    expect(
-      params.routes.map(({ token, depositSubsidy }: { token: string; depositSubsidy: string }) => [
-        token.toLowerCase(),
-        depositSubsidy,
-      ]),
-    ).toEqual(
-      [MAINNET_DAI, MAINNET_USDC, MAINNET_USDT].map((token) => [
-        token.toString().toLowerCase(),
-        subsidy,
-      ]),
+  it("sweeps the mainnet swap inputs that settle on the DAI fee row", async () => {
+    sipaDeploymentTable.mockResolvedValue(twoRows(MAINNET_DAI.toString()))
+    expect(await broadcastTokens(Network.MAINNET)).toEqual(
+      [MAINNET_DAI, MAINNET_USDC, MAINNET_USDT].map((token) => token.toString().toLowerCase()),
     )
   })
 })

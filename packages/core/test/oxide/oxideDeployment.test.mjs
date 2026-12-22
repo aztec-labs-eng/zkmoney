@@ -53,7 +53,6 @@ const bridge = (key, token, portal, byte) => ({
   portal,
   l2Token: l2(byte),
   plainWithdrawalExecutor: `0x${byte.repeat(20)}`,
-  depositSubsidy: `0x${byte.repeat(19)}d1`,
 })
 
 const twoBridges = () => ({
@@ -86,22 +85,19 @@ test("the pinned deployment lists every bridge of a two-bridge schema 5 manifest
     ],
   )
   assert.equal(pinned.portal, USDC_PORTAL)
-  assert.equal(pinned.tuple.depositSubsidy, `0x${"b2".repeat(19)}d1`)
+  assert.equal(pinned.tuple.plainWithdrawalExecutor, `0x${"b2".repeat(20)}`)
 })
 
-test("a bridge's stablecoin withdrawal executor and subsidy reach its tuple", () => {
+test("a bridge's stablecoin withdrawal executor reaches its tuple", () => {
   const manifest = twoBridges()
   Object.assign(manifest.deployments[0].bridges[0], {
     stablecoinWithdrawalExecutor: `0x${"a1".repeat(19)}e5`,
-    stablecoinWithdrawalSubsidy: `0x${"a1".repeat(19)}55`,
   })
   const dai = pinnedOxideDeployment(manifest, { portal: DAI_PORTAL }).pinned.tuple
   const usdc = pinnedOxideDeployment(manifest, { portal: USDC_PORTAL }).pinned.tuple
 
   assert.equal(dai.stablecoinWithdrawalExecutor, `0x${"a1".repeat(19)}e5`)
-  assert.equal(dai.stablecoinWithdrawalSubsidy, `0x${"a1".repeat(19)}55`)
   assert.equal(usdc.stablecoinWithdrawalExecutor, undefined)
-  assert.equal(usdc.stablecoinWithdrawalSubsidy, undefined)
 })
 
 test("bridges are found by token, by portal, and as the fee token's", () => {

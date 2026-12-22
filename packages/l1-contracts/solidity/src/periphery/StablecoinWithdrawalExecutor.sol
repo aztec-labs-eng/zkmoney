@@ -18,7 +18,6 @@ import {USDT, LITE_PSM_USDC, WETH} from "@periphery/MainnetAddresses.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-address constant LITE_PSM_USDC_POCKET = 0x37305B1cD40574E4C5Ce33f8e8306Be057fD7341;
 IUniswapV2Pair constant DAI_WETH_PAIR = IUniswapV2Pair(0xA478c2975Ab1Ea89e8196811F51A7B7Ade33eB11);
 
 // solhint-disable-next-line oxide/no-comments

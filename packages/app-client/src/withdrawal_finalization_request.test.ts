@@ -20,21 +20,12 @@ const finalizationData: WithdrawalFinalizationData = {
 const broadcaster = {} as L1OperationBroadcaster;
 
 describe('buildFinalizationRequestOperation', () => {
-  it('targets the portal when no target is set', () => {
+  it('targets the portal', () => {
     const portal = EthAddress.random();
     const operation = buildFinalizationRequestOperation(
       { broadcaster, portal, payoutToken: EthAddress.random() },
       finalizationData,
     );
     expect(operation.target.equals(portal)).toBe(true);
-  });
-
-  it('targets the contract that forwards the withdrawal to the portal when it is set', () => {
-    const target = EthAddress.random();
-    const operation = buildFinalizationRequestOperation(
-      { broadcaster, portal: EthAddress.random(), target, payoutToken: EthAddress.random() },
-      finalizationData,
-    );
-    expect(operation.target.equals(target)).toBe(true);
   });
 });

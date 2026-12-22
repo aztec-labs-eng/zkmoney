@@ -21,63 +21,11 @@
       "underlyingCodeHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
       "withdrawalPriceFeedAddress": "0x5555555555555555555555555555555555555555",
       "withdrawalPriceFeedCodeHash": "0x5555555555555555555555555555555555555555555555555555555555555555",
-      "withdrawalExecutorCodeHash": "0x6666666666666666666666666666666666666666666666666666666666666666",
-      "withdrawalSubsidyCodeHash": "0x7777777777777777777777777777777777777777777777777777777777777777",
       "plainWithdrawalExecutorFee": "100",
       "fpcBeneficiary": "0x8888888888888888888888888888888888888888888888888888888888888888",
       "fpcInputToken": "0x1111111111111111111111111111111111111111",
       "subsidyPolicyEnabled": true,
       "subsidyPerProverClaim": "1",
-      "flowPricing": {
-        "flow0": {
-          "pricing": [
-            "1",
-            "2"
-          ],
-          "previous": [
-            "0",
-            "0"
-          ]
-        },
-        "flow1": {
-          "pricing": [
-            "1",
-            "2"
-          ],
-          "previous": [
-            "0",
-            "0"
-          ]
-        },
-        "flow2": {
-          "pricing": [
-            "1",
-            "2"
-          ],
-          "previous": [
-            "0",
-            "0"
-          ]
-        },
-        "flow3": {
-          "pricing": [
-            "1",
-            "2"
-          ],
-          "previous": [
-            "0",
-            "0"
-          ]
-        }
-      },
-      "stablecoinPricing": [
-        "1",
-        "2"
-      ],
-      "previousStablecoinPricing": [
-        "0",
-        "0"
-      ],
       "portal": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "portalCodeHash": "0x9999999999999999999999999999999999999999999999999999999999999999",
       "l2Token": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -91,63 +39,11 @@
       "underlyingCodeHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
       "withdrawalPriceFeedAddress": "0x5555555555555555555555555555555555555555",
       "withdrawalPriceFeedCodeHash": "0x5555555555555555555555555555555555555555555555555555555555555555",
-      "withdrawalExecutorCodeHash": "0x6666666666666666666666666666666666666666666666666666666666666666",
-      "withdrawalSubsidyCodeHash": "0x7777777777777777777777777777777777777777777777777777777777777777",
       "plainWithdrawalExecutorFee": "100",
       "fpcBeneficiary": "0x8888888888888888888888888888888888888888888888888888888888888888",
       "fpcInputToken": null,
       "subsidyPolicyEnabled": true,
       "subsidyPerProverClaim": "1",
-      "flowPricing": {
-        "flow0": {
-          "pricing": [
-            "1",
-            "2"
-          ],
-          "previous": [
-            "0",
-            "0"
-          ]
-        },
-        "flow1": {
-          "pricing": [
-            "1",
-            "2"
-          ],
-          "previous": [
-            "0",
-            "0"
-          ]
-        },
-        "flow2": {
-          "pricing": [
-            "1",
-            "2"
-          ],
-          "previous": [
-            "0",
-            "0"
-          ]
-        },
-        "flow3": {
-          "pricing": [
-            "1",
-            "2"
-          ],
-          "previous": [
-            "0",
-            "0"
-          ]
-        }
-      },
-      "stablecoinPricing": [
-        "1",
-        "2"
-      ],
-      "previousStablecoinPricing": [
-        "0",
-        "0"
-      ],
       "portal": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "portalCodeHash": "0x9999999999999999999999999999999999999999999999999999999999999999",
       "l2Token": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -161,63 +57,11 @@
       "underlyingCodeHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
       "withdrawalPriceFeedAddress": "0x5555555555555555555555555555555555555555",
       "withdrawalPriceFeedCodeHash": "0x5555555555555555555555555555555555555555555555555555555555555555",
-      "withdrawalExecutorCodeHash": "0x6666666666666666666666666666666666666666666666666666666666666666",
-      "withdrawalSubsidyCodeHash": "0x7777777777777777777777777777777777777777777777777777777777777777",
       "plainWithdrawalExecutorFee": "100",
       "fpcBeneficiary": "0x8888888888888888888888888888888888888888888888888888888888888888",
       "fpcInputToken": null,
       "subsidyPolicyEnabled": true,
       "subsidyPerProverClaim": "1",
-      "flowPricing": {
-        "flow0": {
-          "pricing": [
-            "1",
-            "2"
-          ],
-          "previous": [
-            "0",
-            "0"
-          ]
-        },
-        "flow1": {
-          "pricing": [
-            "1",
-            "2"
-          ],
-          "previous": [
-            "0",
-            "0"
-          ]
-        },
-        "flow2": {
-          "pricing": [
-            "1",
-            "2"
-          ],
-          "previous": [
-            "0",
-            "0"
-          ]
-        },
-        "flow3": {
-          "pricing": [
-            "1",
-            "2"
-          ],
-          "previous": [
-            "0",
-            "0"
-          ]
-        }
-      },
-      "stablecoinPricing": [
-        "1",
-        "2"
-      ],
-      "previousStablecoinPricing": [
-        "0",
-        "0"
-      ],
       "portal": "0xcccccccccccccccccccccccccccccccccccccccc",
       "portalCodeHash": "0x9999999999999999999999999999999999999999999999999999999999999999",
       "l2Token": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -445,149 +289,6 @@
       "previousResolver": null
     }
   },
-  "nameRows": {
-    "dai": {
-      "mixer": "oxide/v6-prod/nc-v6",
-      "owner": "0x9999999999999999999999999999999999999999",
-      "nameCore": "main",
-      "channel": "main",
-      "bridge": "dai",
-      "constructorPortal": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "token": "0x1111111111111111111111111111111111111111",
-      "priceFeedAddress": "0x5555555555555555555555555555555555555555",
-      "priceFeedCodeHash": "0x5555555555555555555555555555555555555555555555555555555555555555",
-      "depositConfig": [
-        "1",
-        "2",
-        "3"
-      ],
-      "previousDepositConfig": [
-        "0",
-        "0",
-        "0"
-      ],
-      "sweepGasCeilings": {
-        "deposit": {
-          "type": "deposit",
-          "gas": "278000",
-          "previous": [
-            false,
-            "0"
-          ]
-        },
-        "registration": {
-          "type": "registration",
-          "gas": "855000",
-          "previous": [
-            false,
-            "0"
-          ]
-        },
-        "addpasskey": {
-          "type": "add_passkey",
-          "gas": "820000",
-          "previous": [
-            false,
-            "0"
-          ]
-        }
-      }
-    },
-    "steakusdc": {
-      "mixer": "oxide/v6-prod/nc-v6",
-      "owner": "0x9999999999999999999999999999999999999999",
-      "nameCore": "main",
-      "channel": "main",
-      "bridge": "steakusdc",
-      "constructorPortal": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "token": "0x2222222222222222222222222222222222222222",
-      "priceFeedAddress": "0x5555555555555555555555555555555555555555",
-      "priceFeedCodeHash": "0x5555555555555555555555555555555555555555555555555555555555555555",
-      "depositConfig": [
-        "1",
-        "2",
-        "3"
-      ],
-      "previousDepositConfig": [
-        "0",
-        "0",
-        "0"
-      ],
-      "sweepGasCeilings": {
-        "deposit": {
-          "type": "deposit",
-          "gas": "278000",
-          "previous": [
-            false,
-            "0"
-          ]
-        },
-        "registration": {
-          "type": "registration",
-          "gas": "855000",
-          "previous": [
-            false,
-            "0"
-          ]
-        },
-        "addpasskey": {
-          "type": "add_passkey",
-          "gas": "820000",
-          "previous": [
-            false,
-            "0"
-          ]
-        }
-      }
-    },
-    "susds": {
-      "mixer": "oxide/v6-prod/nc-v6",
-      "owner": "0x9999999999999999999999999999999999999999",
-      "nameCore": "main",
-      "channel": "main",
-      "bridge": "susds",
-      "constructorPortal": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "token": "0x3333333333333333333333333333333333333333",
-      "priceFeedAddress": "0x5555555555555555555555555555555555555555",
-      "priceFeedCodeHash": "0x5555555555555555555555555555555555555555555555555555555555555555",
-      "depositConfig": [
-        "1",
-        "2",
-        "3"
-      ],
-      "previousDepositConfig": [
-        "0",
-        "0",
-        "0"
-      ],
-      "sweepGasCeilings": {
-        "deposit": {
-          "type": "deposit",
-          "gas": "278000",
-          "previous": [
-            false,
-            "0"
-          ]
-        },
-        "registration": {
-          "type": "registration",
-          "gas": "855000",
-          "previous": [
-            false,
-            "0"
-          ]
-        },
-        "addpasskey": {
-          "type": "add_passkey",
-          "gas": "820000",
-          "previous": [
-            false,
-            "0"
-          ]
-        }
-      }
-    }
-  },
   "acrossFeatures": {
     "across": {
       "mixer": "oxide/v6-prod/fea-across-v6",
@@ -722,10 +423,6 @@
       "skySUsdsCodeHash": "0x3333333333333333333333333333333333333333333333333333333333333333",
       "skyDaiUsdsAddress": "0x4444444444444444444444444444444444444444",
       "skyDaiUsdsCodeHash": "0x4444444444444444444444444444444444444444444444444444444444444444",
-      "withdrawalPriceFeedAddress": "0x5555555555555555555555555555555555555555",
-      "withdrawalPriceFeedCodeHash": "0x5555555555555555555555555555555555555555555555555555555555555555",
-      "skyWithdrawalExecutorCodeHash": "0x6666666666666666666666666666666666666666666666666666666666666666",
-      "skyWithdrawalExecutorSubsidyCodeHash": "0x7777777777777777777777777777777777777777777777777777777777777777",
       "skyEscrowFactoryCodeHash": "0x8888888888888888888888888888888888888888888888888888888888888888",
       "skyEscrowFactoryImplementationCodeHash": "0x9999999999999999999999999999999999999999999999999999999999999999"
     }

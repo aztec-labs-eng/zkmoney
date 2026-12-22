@@ -14,7 +14,6 @@ import {
   WETH,
   DAI_WETH_PAIR
 } from "@periphery/StablecoinWithdrawalExecutor.sol";
-import {StablecoinWithdrawalSubsidy} from "@periphery/StablecoinWithdrawalSubsidy.sol";
 import {RecoveryAuthLib} from "@periphery/RecoveryAuthLib.sol";
 import {USDC, USDT} from "@periphery/MainnetAddresses.sol";
 import {THREE_POOL, MAINNET_CHAIN_ID} from "@periphery/ThreePoolLib.sol";
@@ -66,7 +65,6 @@ contract StablecoinWithdrawalExecutorSwapTest is StablecoinWithdrawalExecutorHel
 
   uint256 internal constant SEPOLIA_CHAIN_ID = 11_155_111;
   uint256 internal constant OTHER_KEY = 0xBAD;
-  uint256 internal constant SUBSIDY_GAS_PRICE = 10 gwei;
 
   uint256 internal constant GAS_SHARE = 15e18;
   uint256 internal constant PAIR_DAI_RESERVE = 2_500_000e18;
@@ -83,7 +81,6 @@ contract StablecoinWithdrawalExecutorSwapTest is StablecoinWithdrawalExecutorHel
   MockUniswapV2Pair internal pair;
   MockV3Aggregator internal feed;
   StablecoinWithdrawalExecutor internal executor;
-  StablecoinWithdrawalSubsidy internal subsidy;
 
   address internal relayer = makeAddr("relayer");
   address internal alice = makeAddr("alice");
@@ -121,7 +118,6 @@ contract StablecoinWithdrawalExecutorSwapTest is StablecoinWithdrawalExecutorHel
     feed = MockV3Aggregator(address(ethUsdFeed));
 
     executor = new StablecoinWithdrawalExecutor(address(portal), FEE, feeBeneficiary, ethUsdFeed);
-    subsidy = _newStablecoinWithdrawalSubsidy(executor, ethUsdFeed);
     deadline = block.timestamp + 1 days;
   }
 
@@ -188,8 +184,7 @@ contract StablecoinWithdrawalExecutorSwapTest is StablecoinWithdrawalExecutorHel
     _assertRelayFails(_withdrawalArgs(_payload(alice, TIP, ROUTE_USDT, 0), AMOUNT, 0));
   }
 
-  function test_GivenEachRoute_WhenSentToThePortal_ThenTheTipRecipientGetsTheTipAndNoSubsidy() external {
-    _priceTheSubsidy();
+  function test_GivenEachRoute_WhenSentToThePortal_ThenTheTipRecipientGetsTheTip() external {
     bytes[4] memory payloads = [
       _payload(alice, TIP, ROUTE_DAI, 0),
       _payload(alice, TIP, ROUTE_USDC, 0),
@@ -198,12 +193,10 @@ contract StablecoinWithdrawalExecutorSwapTest is StablecoinWithdrawalExecutorHel
     ];
     for (uint256 i = 0; i < payloads.length; i++) {
       uint256 relayerBefore = dai.balanceOf(relayer);
-      uint256 subsidyBefore = dai.balanceOf(address(subsidy));
 
       _relay(payloads[i], AMOUNT);
 
       assertEq(dai.balanceOf(relayer) - relayerBefore, TIP);
-      assertEq(dai.balanceOf(address(subsidy)), subsidyBefore, "only a relay through the subsidy is subsidized");
     }
     _assertNothingSticks();
   }
@@ -285,12 +278,10 @@ contract StablecoinWithdrawalExecutorSwapTest is StablecoinWithdrawalExecutorHel
     _assertRecoverPaysTheDai(args);
   }
 
-  function test_GivenAProverTip_WhenRecovered_ThenTheRecipientGetsTheRestAfterTheFeeWithNoTipOrSubsidy() external {
-    _priceTheSubsidy();
+  function test_GivenAProverTip_WhenRecovered_ThenTheRecipientGetsTheRestAfterTheFeeWithNoTip() external {
     IOxidePortal.WithdrawArgs memory args = _withdrawalArgs(_payload(alice, TIP, ROUTE_USDC, 0), AMOUNT, PROVER_TIP);
     bytes memory signature = _recoverySignature(executor, args.withdrawalId, recoveryRecipient, deadline, RECOVERY_KEY);
     address account = _recoveryAccount();
-    uint256 subsidyBefore = dai.balanceOf(address(subsidy));
 
     vm.expectEmit(true, true, true, true, address(executor));
     emit StablecoinWithdrawalExecutor.Recovered(args.withdrawalId, recoveryRecipient, AMOUNT - PROVER_TIP - FEE);
@@ -298,7 +289,6 @@ contract StablecoinWithdrawalExecutorSwapTest is StablecoinWithdrawalExecutorHel
 
     _assertRecovered(args, AMOUNT - PROVER_TIP - FEE);
     assertEq(dai.balanceOf(address(portal)), PROVER_TIP);
-    assertEq(dai.balanceOf(address(subsidy)), subsidyBefore, "no subsidy");
   }
 
   function test_GivenAWrongSignatureSaltOrDeadline_WhenRecovered_ThenItReverts() external {
@@ -635,14 +625,6 @@ contract StablecoinWithdrawalExecutorSwapTest is StablecoinWithdrawalExecutorHel
     assertEq(dai.allowance(address(executor), address(threePool)), 0, "no 3pool allowance sticks");
     assertEq(address(executor).balance, 0, "no ETH sticks");
     assertEq(WETH.balanceOf(address(executor)), 0, "no WETH sticks");
-  }
-
-  function _priceTheSubsidy() internal {
-    vm.prank(OWNER);
-    subsidy.setPricing(StablecoinWithdrawalSubsidy.Pricing({startPriceWei: 0, maxSubsidy: 100 ether}));
-    dai.mint(address(subsidy), 100 ether);
-    vm.fee(SUBSIDY_GAS_PRICE);
-    vm.txGasPrice(SUBSIDY_GAS_PRICE);
   }
 
   function _withdrawalArgs(bytes memory _userPayload, uint256 _amount, uint256 _proverTip)

@@ -1,11 +1,5 @@
 export {
-  DepositSubsidyAbi,
-  DepositSubsidyBytecode,
   IFPCFunderAbi,
-  PlainWithdrawalSubsidyAbi,
-  PlainWithdrawalSubsidyBytecode,
-  StablecoinWithdrawalSubsidyAbi,
-  StablecoinWithdrawalSubsidyBytecode,
   PlainWithdrawalExecutorAbi,
   PlainWithdrawalExecutorBytecode,
   StablecoinWithdrawalExecutorAbi,
@@ -16,10 +10,8 @@ export {
   MigrationSubsidyBytecode,
 } from './artifacts.js';
 export {
-  deployDepositSubsidy,
   deployPlainWithdrawalExecutor,
   deployStablecoinWithdrawalExecutor,
-  deployStablecoinWithdrawalSubsidy,
   type DeployMigrationExecutorArgs,
   deployMigrationExecutor,
 } from './deploy/index.js';
@@ -98,17 +90,13 @@ export {
   addForwardingTableFactories,
   addForwardingTableRow,
   defaultForwardingTableFees,
-  defaultSweepGasCeilings,
   DEPOSIT_SWEEP_FEE,
-  DEPOSIT_SWEEP_GAS_CEILING,
   REGISTRATION_SWEEP_FEE,
-  REGISTRATION_SWEEP_GAS_CEILING,
   deployForwardingTable,
   deployDepositSIPAFactory,
   deployRegistrationSIPAFactory,
   deployAddPasskeySIPAFactory,
   readSIPAImplementations,
-  setSweepGasCeiling,
   sipaFactoryList,
   deployNamePortal,
   deploySIPAResolver,
@@ -124,7 +112,6 @@ export type {
   LinkReferences,
   SIPAFactories,
   SIPAImplementations,
-  SweepGasCeilingArg,
 } from './deploy/index.js';
 export {
   readMetadataStateHash,
@@ -222,8 +209,8 @@ export {
   getPaymasterHash,
   packPaymasterAndData,
 } from './paymaster.js';
-export { encodeDeployAndSweepForSubsidy, encodeSweep, encodeSweepForSubsidy, getSipaSweeps } from './sipa.js';
-export type { SubsidizedDeployArgs, SweepArgs, SweepEvent } from './sipa.js';
+export { encodeSweep, getSipaSweeps } from './sipa.js';
+export type { SweepArgs, SweepEvent } from './sipa.js';
 export { readForwardingTableRow } from './forwarding_table.js';
 export type { ForwardingTableRow } from './forwarding_table.js';
 export {
@@ -231,7 +218,6 @@ export {
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
   decodeSipaSweepOperation,
-  decodeSubsidizedDeployAndSweep,
   encodeAggregate3,
   isContractDeployed,
 } from './sipa_sweep_operation.js';
@@ -241,7 +227,6 @@ export type {
   BuildSipaSweepOperationParams,
   SipaDeployCall,
   SipaSweepTarget,
-  SubsidizedDeployAndSweep,
 } from './sipa_sweep_operation.js';
 export { classifyL1Operation } from './l1_operation_kind.js';
 export type { L1OperationKind } from './l1_operation_kind.js';

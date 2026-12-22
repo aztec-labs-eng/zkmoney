@@ -4,7 +4,7 @@ Run the `pnpm holdings` and `pnpm sandbox:vault` commands from `packages/tooling
 
 ## Sky savings
 
-The sUSDS bridge is laid out as staging's: mock USDS, DaiUsds and sUSDS, the sUSDS Portal with zk-sUSDS, the `SkyWithdrawalExecutor` that redeems a withdrawal's shares to DAI, and the `SkyEscrowFactory` that moves funds between the DAI and sUSDS Portals. Like every bridge, the sUSDS bridge deploys its own `PlainWithdrawalExecutor`, which the manifest names as its `plainWithdrawalExecutor` with that executor's subsidy as its `withdrawalSubsidy`. The deployment's `features` entry `fea-sky-<label>` lists the Sky executor and the escrow factory in oxide's shape, with the bridges they bind by role (`sUsds`, `dai`); the wallet reads Savings from it. The profile lists the bridge as its sUSDS asset, and the relayer serves both bridges.
+The sUSDS bridge is laid out as staging's: mock USDS, DaiUsds and sUSDS, the sUSDS Portal with zk-sUSDS, the `SkyWithdrawalExecutor` that redeems a withdrawal's shares to DAI, and the `SkyEscrowFactory` that moves funds between the DAI and sUSDS Portals. Like every bridge, the sUSDS bridge deploys its own `PlainWithdrawalExecutor`, which the manifest names as its `plainWithdrawalExecutor`. The deployment's `features` entry `fea-sky-<label>` lists the Sky executor and the escrow factory in oxide's shape, with the bridges they bind by role (`sUsds`, `dai`); the wallet reads Savings from it. The profile lists the bridge as its sUSDS asset, and the relayer serves both bridges.
 
 ## Vault holdings
 

@@ -13,10 +13,7 @@ abstract contract FeeChargingExecutorBase is IExecutor {
   address public immutable PORTAL;
   IERC20 public immutable ASSET;
   // solhint-disable-next-line oxide/no-comments
-  /**
-   * @notice The protocol fee, in `ASSET`, that the executor takes from each withdrawal. It funds the protocol, for
-   * example the FPC and the subsidies.
-   */
+  /// @notice The protocol fee, in `ASSET`, that the executor takes from each withdrawal. It funds the protocol.
   uint256 public immutable FEE;
   // solhint-disable-next-line oxide/no-comments
   /// @notice The contract that receives the fee, for example the FPC funder or a fee pool that splits it.

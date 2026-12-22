@@ -45,8 +45,8 @@
  * `failed` is reachable from a pre-mine local error (owned by the flow),
  * from a rejected/reverted paylink submission verified by its receipt,
  * or from a reorg-dropped burn (a `demoted` event
- * with `droppedBurn`, owned by the reorg layer). A post-mine stall (relayer not running, dry subsidy reserve,
- * gas spike) surfaces as the derived, non-terminal `delayed` presentation (see
+ * with `droppedBurn`, owned by the reorg layer). A post-mine stall (relayer not running, gas spike)
+ * surfaces as the derived, non-terminal `delayed` presentation (see
  * `isWithdrawalDelayed`) — never a false failure notification. Every write
  * here carries the record's `reorgEpoch`, so a demote racing a pass fences
  * the pass's stale write.

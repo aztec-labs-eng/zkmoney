@@ -13,8 +13,6 @@
     "skyUsdsCodeHash": "PENDING_MAINNET_USDS_CODE_HASH",
     "skySUsdsCodeHash": "PENDING_MAINNET_SUSDS_CODE_HASH",
     "skyDaiUsdsAddress": "0x3225737a9Bbb6473CB4a45b7244ACa2BeFdB276A",
-    "skyDaiUsdsCodeHash": "PENDING_MAINNET_DAI_USDS_CODE_HASH",
-    "withdrawalPriceFeedAddress": "PENDING_MAINNET_ETH_USD_FEED_ADDRESS",
-    "withdrawalPriceFeedCodeHash": "PENDING_MAINNET_ETH_USD_FEED_CODE_HASH"
+    "skyDaiUsdsCodeHash": "PENDING_MAINNET_DAI_USDS_CODE_HASH"
   }
 }

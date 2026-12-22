@@ -42,5 +42,5 @@ export function freshAddressAvailable(
 ): boolean | undefined {
   if (config.swapRouteShowcase) return true
   if (tuple === undefined) return undefined
-  return !!tuple && stablecoinSwapsOffered(tuple) && !!tuple.stablecoinWithdrawalSubsidy
+  return !!tuple && stablecoinSwapsOffered(tuple)
 }

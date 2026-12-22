@@ -56,8 +56,8 @@ test('a feature seed names its project, its L2, the bridges it binds and its oth
 });
 
 test('pin variables follow the contract ID and the getter of each created contract', () => {
-  assert.equal(pinVariable('skyWithdrawalExecutor'), 'skyWithdrawalExecutorCodeHash');
-  assert.equal(pinVariable('skyWithdrawalExecutor', 'SUBSIDY'), 'skyWithdrawalExecutorSubsidyCodeHash');
+  assert.equal(pinVariable('migrationExecutor'), 'migrationExecutorCodeHash');
+  assert.equal(pinVariable('migrationExecutor', 'SUBSIDY'), 'migrationExecutorSubsidyCodeHash');
   assert.equal(pinVariable('skyEscrowFactory', 'IMPLEMENTATION'), 'skyEscrowFactoryImplementationCodeHash');
   assert.equal(pinVariable('accountFactory', 'implementation'), 'accountFactoryImplementationCodeHash');
   assert.equal(pinVariable('factory', 'ESCROW_IMPLEMENTATION'), 'factoryEscrowImplementationCodeHash');
@@ -66,8 +66,6 @@ test('pin variables follow the contract ID and the getter of each created contra
 test('the Sky module declares the pin variables of its pinned contracts', () => {
   const declared = declaredVariables(featureModuleDirectory('sky'));
   for (const name of [
-    'skyWithdrawalExecutorCodeHash',
-    'skyWithdrawalExecutorSubsidyCodeHash',
     'skyEscrowFactoryCodeHash',
     'skyEscrowFactoryImplementationCodeHash',
     'sUsdsPortal',
@@ -261,13 +259,13 @@ test('a feature record takes each contract of the root result with its creation 
   };
   const unit = (executor: object) =>
     ({
-      external: { skyDai: { address: hex('8', 40), transactions: [] } },
-      contract: { skyWithdrawalExecutor: { transactions: [], ...executor } },
+      external: { payoutToken: { address: hex('8', 40), transactions: [] } },
+      contract: { migrationExecutor: { transactions: [], ...executor } },
       call: {},
     }) as unknown as UnitResult;
   const contracts = verifiedContracts(unit({ address: hex('5', 40), creationProof: proof }));
-  assert.equal(contracts.skyWithdrawalExecutor!.codeHash, hex('3', 64));
-  assert.deepEqual(contracts.skyWithdrawalExecutor!.created, [
+  assert.equal(contracts.migrationExecutor!.codeHash, hex('3', 64));
+  assert.deepEqual(contracts.migrationExecutor!.created, [
     { getter: 'SUBSIDY', address: hex('6', 40), codeHash: hex('4', 64) },
   ]);
   assert.throws(() => verifiedContracts(unit({ address: hex('5', 40) })), /creation proof/);

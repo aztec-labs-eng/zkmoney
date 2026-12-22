@@ -48,8 +48,7 @@ export type RoutedDeployment = Pick<ResolvedManifestDeployment, 'label'> & {
  *
  * The worker that handles an operation is:
  * - for a withdrawal finalization (a `MessageInOutbox` condition), the worker of the Portal that the operation
- *   targets, directly or through a contract that forwards the withdrawal to the Portal, such as the withdrawal subsidy
- *   of its executor, because only that worker can complete it;
+ *   targets, directly or through a contract that names it in `PORTAL()`, because only that worker can complete it;
  * - for any other operation, the first running worker whose token is the payout token, and else the first running
  *   worker on the Broadcaster.
  */
@@ -58,7 +57,7 @@ export class L1OperationRouter {
   private readonly workers = new Map<string, RoutedDeployment[]>();
   /** The store of each running worker, by `addressKey` of its Portal. */
   private readonly stores = new Map<string, Pick<StateStore, 'getPendingL1Operation'>>();
-  /** The Portal that each finalization target forwards to, by `addressKey` of the target. A subsidy's `PORTAL()` is immutable. */
+  /** The Portal that each finalization target forwards to, by `addressKey` of the target. The target's `PORTAL()` is immutable. */
   private readonly forwardedPortals = new Map<string, EthAddress>();
 
   constructor(
@@ -151,15 +150,9 @@ const TRANSPORT_FAILURES = [
 ];
 
 /**
- * Check if l1 operation target has PORTAL() fn on it and calls it if yes.
- * Returns the portal that `PORTAL()` names, or undefined when the target does not answer with an address.
- *
- * This function is a hack that got introduced when the withdrawals started to be routed through
- * the StablecoinWithdrawalSubsidy.sol contract as then the l1 operation didn't point directly at portal but instead it
- * started to point at the subsidy contract and we need to figure out the portal for withdrawal completion.
- *
- * WARNING: This code is not great and we will hopefully redesign it all as part of this project:
- * https://linear.app/aztec-labs/project/relayer-and-subsidies-tech-debt-28433953df9d/
+ * Returns the Portal that the target names in `PORTAL()`, or undefined when it does not answer with an address. A
+ * finalization request that an older wallet broadcasts targets the withdrawal subsidy of its executor, which forwards
+ * the withdrawal to that Portal.
  */
 async function readForwardedPortal(
   client: Pick<PublicClient, 'readContract'>,

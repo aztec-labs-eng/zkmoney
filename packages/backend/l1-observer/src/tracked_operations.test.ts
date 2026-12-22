@@ -13,6 +13,7 @@ import { LegacyFrozenDepositRefundAbi } from '@obsidion/l1-contracts/l1_operatio
 import { MULTICALL3_ADDRESS, buildSipaSweepOperation } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
 import { SwapRoute, encodeSwapEscrowDeploy } from '@obsidion/l1-contracts/swap_on_withdraw.js';
 import { type BroadcastL1Operation, L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
+import { ETH_USD_FEED_BY_CHAIN_ID } from '@obsidion/core/constants';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -28,7 +29,7 @@ import {
 
 import type { ObserverNode } from './aztec_node.js';
 import type { Deadline } from './checks.js';
-import { PORTAL, TOKEN, ZERO_ADDRESS, blockData, entry, manifestOf } from './test_helpers.js';
+import { PORTAL, TOKEN, blockData, entry, manifestOf } from './test_helpers.js';
 import {
   type TrackedOperationRow,
   type TrackedOperationState,
@@ -49,7 +50,6 @@ const CONFIG = {
 };
 const GAS = 100_000n;
 const USD_PER_ETH = 2_000n * 10n ** 8n;
-const FEED = '0x9999999999999999999999999999999999999999' as Address;
 const TIP = 7n;
 const ESCROW_A = '0x1111111111111111111111111111111111111111' as Address;
 const ESCROW_B = '0x2222222222222222222222222222222222222222' as Address;
@@ -341,21 +341,6 @@ describe('updateTrackedOperations', () => {
       [ESCROW_A, 'tip below gas cost'],
       [ESCROW_B, 'runs'],
     ]);
-  });
-
-  it('reads no price for an entry without a deposit subsidy', async () => {
-    const store = memoryStore({ rows: [{ ...row(ESCROW_A), fundedAt: NOW - 4_000 }] });
-
-    const { value: stats, client } = await run({
-      node: fakeNode({ logs: [], txs: {} }),
-      store,
-      balances: { [ESCROW_A]: 100n },
-      usdPerEth: USD_PER_ETH,
-      entryOverrides: { depositSubsidy: ZERO_ADDRESS },
-    });
-
-    expect(stats.get('v1')).toEqual({ ...IDLE, unexecuted: 1, oldestUnexecutedAgeSeconds: 4_000 });
-    expect(client.priceReads).toBe(0);
   });
 
   it('drops a funded escrow that runs after the row TTL', async () => {
@@ -999,18 +984,18 @@ type ContractCall = { functionName: string; args: readonly unknown[] };
 function fakeClient(balances: Reads, simulations: Record<Hex, Error>, usdPerEth?: bigint) {
   const calls: { account: unknown; to: Address; data: Hex }[] = [];
   const feed: Record<string, unknown> = {
-    PRICE_FEED: FEED,
-    TOKEN_DECIMALS: 18,
     latestRoundData: [1n, usdPerEth, 0n, BigInt(NOW - 60), 1n],
     decimals: 8,
   };
   const client = {
     calls,
-    priceReads: 0,
     getBlock: () => Promise.resolve({ timestamp: BigInt(NOW), baseFeePerGas: 10n ** 9n }),
     estimateMaxPriorityFeePerGas: () => Promise.resolve(10n ** 9n),
-    readContract: ({ functionName }: { functionName: string }) => {
-      client.priceReads += 1;
+    readContract: ({ address, functionName }: { address: Address; functionName: string }) => {
+      if (address === TOKEN) {
+        return Promise.resolve(18);
+      }
+      expect(address).toBe(ETH_USD_FEED_BY_CHAIN_ID['11155111']);
       return usdPerEth === undefined ? Promise.reject(new Error('no price feed')) : Promise.resolve(feed[functionName]);
     },
     multicall: (call: { contracts: ContractCall[]; multicallAddress: Address }) => {

@@ -544,7 +544,6 @@ describe("claimLinkToL1", () => {
       ...SWAP_TUPLE,
       token: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
       stablecoinWithdrawalExecutor: `0x${"e7".repeat(20)}`,
-      stablecoinWithdrawalSubsidy: `0x${"e6".repeat(20)}`,
     }
     mockTuple.mockReturnValue(tuple)
     const record = await claimLinkToL1(

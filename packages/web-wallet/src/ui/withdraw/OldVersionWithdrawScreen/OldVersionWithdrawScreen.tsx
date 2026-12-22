@@ -96,13 +96,12 @@ async function scanSources(
   }
 }
 
-/** The own-wallet route's gas, in USD: every refund it sends, at the withdrawal subsidy's model. */
-async function refundGasUsd({ config, chain }: PageFacts, reads: readonly SourceRead[]) {
-  const subsidy = (await chain.oxideTuple.read()).withdrawalSubsidy
-  if (!subsidy) return undefined
+/** The own-wallet route's gas, in USD: every refund it sends. */
+async function refundGasUsd({ config }: PageFacts, reads: readonly SourceRead[]) {
   const kinds = reads.flatMap(({ read }) => planFrozenSelfRefunds(read).map((batch) => batch.kind))
   if (!kinds.length) return undefined
-  return (await estimateFrozenSelfRefundCost(l1PublicClient(config), subsidy as Address, kinds)).usd
+  const chainId = BigInt(config.l1ChainId)
+  return (await estimateFrozenSelfRefundCost(l1PublicClient(config), chainId, kinds)).usd
 }
 
 /** `pace`: the page's, which the zk.money route's settle wait reads on. */

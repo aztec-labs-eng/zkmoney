@@ -304,7 +304,7 @@ describe('L1OperationSubmitter', () => {
 
   it('keeps each simulation and the gas limit within the transaction gas cap when the block gas limit is above it', async () => {
     await withStore(async store => {
-      // Above the cap, an RPC node can price the call's gas differently, and a subsidy that pays for gas at
+      // Above the cap, an RPC node can price the call's gas differently, and a migration subsidy that pays for gas at
       // `tx.gasprice` then pays less than in the sent transaction. 3/2 of this gas is above the cap.
       const gasUsed = 14_000_000n;
       const { submitter, simulateBlocks, sendTransaction } = buildSubmitter(store, {
@@ -468,7 +468,7 @@ describe('L1OperationSubmitter', () => {
       const feeCeiling = 3n;
       const quote = vi.fn((request: unknown) => {
         const args = request as { blocks: Array<{ calls: Array<FeeValuesEIP1559> }> };
-        // A zero-tip refund earns only a subsidy that depends on the gas price. An unpriced quote returns zero.
+        // A migration earns a subsidy that depends on the gas price. An unpriced quote returns zero.
         const payout = args.blocks[0].calls[0].maxFeePerGas === feeCeiling ? PAYOUT : 0n;
         return Promise.resolve({ status: 'success' as const, result: payout });
       });
@@ -1053,7 +1053,7 @@ describe('L1OperationSubmitter', () => {
     });
   });
 
-  it('prices the gas cost at the capped tip when the suggested tip is above the priority fee the subsidies pay for', async () => {
+  it('prices the gas cost at the capped tip when the suggested tip is above the cap', async () => {
     await withStore(async store => {
       const baseFee = 2n * 10n ** 9n;
       const suggestedTip = 50n * MAX_PRIORITY_FEE_WEI;
@@ -1181,7 +1181,7 @@ describe('L1OperationSubmitter', () => {
   });
 
   describe('a withdrawal finalization that targets a forwarder', () => {
-    /** A contract that names the Portal in `PORTAL()`, such as a withdrawal subsidy or a fake one. */
+    /** A contract that names the Portal in `PORTAL()`: the withdrawal subsidy that an older wallet targets, or a fake one. */
     const FORWARDER = EthAddress.random();
     const COMPLETED_CALLDATA = '0xc0ffee' as Hex;
     const FINALIZATION = { ...OPERATION, target: FORWARDER, condition: L1OperationCondition.messageInOutbox() };

@@ -15,6 +15,11 @@ resource "external" "underlying" {
   code_hash = var.underlyingCodeHash
 }
 
+resource "external" "withdrawalPriceFeed" {
+  address = var.withdrawalPriceFeedAddress
+  code_hash = var.withdrawalPriceFeedCodeHash
+}
+
 # The Portal of the bridge, from Oxide's bridges file. Its runtime hash pins the Portal that the gadgets bind.
 resource "external" "portal" {
   address = var.portal
@@ -58,18 +63,14 @@ resource "check" "fpcFunderInputToken" {
   inputToken = var.fpcInputToken
 }
 
-# Withdrawal executor: its constructor creates its PlainWithdrawalSubsidy with its first CREATE. Etherplan pins both
-# runtimes before it signs, because receipt-block replay cannot prove a constructor that creates a contract.
+# Withdrawal executor
 
 resource "contract" "plainWithdrawalExecutor" {
   artifact = "../../../../../l1-contracts/solidity/out/PlainWithdrawalExecutor.sol/PlainWithdrawalExecutor.json"
   source = "src/periphery/PlainWithdrawalExecutor.sol"
   name = "PlainWithdrawalExecutor"
   salt = derive
-  code_hash = var.withdrawalExecutorCodeHash
-  creation_proof_mode = "pinned_runtime"
-  created_code = [{ getter = "SUBSIDY", create_nonce = 1, code_hash = var.withdrawalSubsidyCodeHash }]
-  args = [var.portal, var.plainWithdrawalExecutorFee, var.withdrawalFeeBeneficiary, var.owner, externals.withdrawalPriceFeed.address]
+  args = [var.portal, var.plainWithdrawalExecutorFee, var.withdrawalFeeBeneficiary]
 }
 
 resource "check" "plainWithdrawalExecutorState" {
@@ -86,7 +87,7 @@ resource "check" "plainWithdrawalExecutorFee" {
 
 # Stablecoin withdrawal executor: a second executor of the Portal, with the same fee and beneficiary. It reads the
 # packed stablecoin payload. The plain withdrawal executor is the Portal's default, for clients that encode the plain
-# payload. Its withdrawal subsidy is a contract of this module (subsidies.ethp).
+# payload.
 
 resource "contract" "stablecoinWithdrawalExecutor" {
   artifact = "../../../../../l1-contracts/solidity/out/StablecoinWithdrawalExecutor.sol/StablecoinWithdrawalExecutor.json"
@@ -118,14 +119,3 @@ output "fpcFunder" {
 output "portal" {
   value = externals.portal.address
 }
-
-# Each constructor below stores the address and does not call it.
-
-execution_assumptions = [
-  {
-    consumer = contracts.stablecoinWithdrawalSubsidy
-    location = "args[3]"
-    reference = contracts.stablecoinWithdrawalExecutor.address
-    reason = "StablecoinWithdrawalSubsidy.sol: the constructor stores EXECUTOR."
-  },
-]

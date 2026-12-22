@@ -1,4 +1,6 @@
-import { type Address, type PublicClient, parseAbi } from 'viem';
+import { ETH_USD_FEED_BY_CHAIN_ID } from '@obsidion/core/constants';
+
+import { type Address, type PublicClient, erc20Abi, parseAbi } from 'viem';
 
 const MAX_PRICE_AGE_SECONDS = 3_600n;
 const PRICE_FEED_ABI = parseAbi([
@@ -6,18 +8,25 @@ const PRICE_FEED_ABI = parseAbi([
   'function decimals() view returns (uint8)',
 ]);
 
+/** The base units of each token that one ETH buys, with each token at one USD. */
 export async function readTokenWeiPerEth(
   client: PublicClient,
-  price: { feed: Address; tokenDecimals: number },
+  { chainId, tokens }: { chainId: number; tokens: Address[] },
   nowSeconds: bigint,
-): Promise<bigint> {
-  const { feed, tokenDecimals } = price;
-  const [[, answer, , updatedAt], feedDecimals] = await Promise.all([
+): Promise<Map<Address, bigint>> {
+  const feed = ETH_USD_FEED_BY_CHAIN_ID[chainId];
+  if (feed === undefined) {
+    throw new Error(`no ETH/USD price feed is known for chain ${chainId}`);
+  }
+  const [[, answer, , updatedAt], feedDecimals, tokenDecimals] = await Promise.all([
     client.readContract({ address: feed, abi: PRICE_FEED_ABI, functionName: 'latestRoundData' }),
     client.readContract({ address: feed, abi: PRICE_FEED_ABI, functionName: 'decimals' }),
+    Promise.all(tokens.map(address => client.readContract({ address, abi: erc20Abi, functionName: 'decimals' }))),
   ]);
   if (answer <= 0n || updatedAt > nowSeconds || nowSeconds - updatedAt > MAX_PRICE_AGE_SECONDS) {
     throw new Error(`the price feed ${feed} answer is not positive or is stale`);
   }
-  return (answer * 10n ** BigInt(tokenDecimals)) / 10n ** BigInt(feedDecimals);
+  return new Map(
+    tokens.map((token, index) => [token, (answer * 10n ** BigInt(tokenDecimals[index])) / 10n ** BigInt(feedDecimals)]),
+  );
 }

@@ -1,4 +1,3 @@
-import { getContractAddress } from 'viem';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -205,7 +204,6 @@ export const seed = {
   txAmountCap: '100',
   rate: '1',
   globalLimit: '1000',
-  withdrawalSubsidyEnabled: false,
   withdrawalPriceFeedAddress: hex('c', 40),
   withdrawalPriceFeedCodeHash: hex('c', 64),
   withdrawalFee: '10',
@@ -261,18 +259,14 @@ export function bridgeCandidate(_id: string, seedRef: CatalogRef, overrides: Jso
     frozenNotesRefundVkSha256: '1'.repeat(64),
     frozenDepositsRefundVkSha256: '2'.repeat(64),
     unprocessedDepositRefundVkSha256: '3'.repeat(64),
-    withdrawalSubsidy: createdWithdrawalSubsidy(hex('a', 40)),
     withdrawalPriceFeed: hex('c', 40),
     plainWithdrawalExecutor: hex('a', 40),
     stablecoinWithdrawalExecutor: hex('B', 40),
-    stablecoinWithdrawalSubsidy: createdWithdrawalSubsidy(hex('B', 40)),
     fpcFunder: hex('b', 40),
     claimFpc: { beneficiary: hex('4', 64), classId: hex('5', 64), salt: hex('6', 64), passwordHash: hex('7', 64) },
     gadgetDeployment: {
       plainWithdrawalExecutor: proof('b'),
-      withdrawalSubsidy: { ...proof('b'), codeHash: hex('3', 64) },
       stablecoinWithdrawalExecutor: proof('c'),
-      stablecoinWithdrawalSubsidy: { ...proof('c'), codeHash: hex('4', 64) },
       fpcFunder: proof('d'),
     },
     ...overrides,
@@ -315,11 +309,6 @@ export function addChannel(catalog: TestCatalog, id: string, overrides: Json = {
 // A dependency on the record at `ref` in `catalog`.
 export function dependsOn(catalog: TestCatalog, pin: 'exact' | 'identity', ref: CatalogRef) {
   return dependency(pin, ref, catalog.read(ref.path) as unknown as UnitIdentity);
-}
-
-// The address at which a withdrawal executor's constructor creates its subsidy: its first CREATE.
-export function createdWithdrawalSubsidy(executor: string): string {
-  return getContractAddress({ opcode: 'CREATE', from: executor as `0x${string}`, nonce: 1n });
 }
 
 // The SIPA factories of a name-core revision in the fixtures, by SIPA type.
@@ -412,7 +401,7 @@ export function featureCandidate(
         address: hex('5', 40),
         codeHash: hex('5', 64),
         deployment: { ...proof('5'), codeHash: hex('5', 64) },
-        created: [{ getter: 'SUBSIDY', address: createdWithdrawalSubsidy(hex('5', 40)), codeHash: hex('6', 64) }],
+        created: [],
       },
     },
     ...overrides,

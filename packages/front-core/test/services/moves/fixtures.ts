@@ -8,16 +8,11 @@ import { TxInFlightError } from "@obsidion/core/errors"
 import { MULTICALL3_ADDRESS, readVaultMove, type WithdrawArgs } from "@obsidion/sdk"
 import { SkyEscrowFactoryAbi, SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
 import { priceFeedForChainId } from "@obsidion/app-client/eth_usd_price_feed.js"
-import {
-  EscrowBaseAbi,
-  MultiStepExecutorAbi,
-  PlainWithdrawalSubsidyAbi,
-} from "@obsidion/l1-contracts/artifacts.js"
+import { EscrowBaseAbi, MultiStepExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { escrowERC20RecoveryDigest } from "@obsidion/l1-contracts/escrow.js"
 import { multiStepRecoveryDigest } from "@obsidion/l1-contracts/multi_step/index.js"
 import {
   decodeFunctionData,
-  encodeFunctionResult,
   isAddressEqual,
   multicall3Abi,
   parseGwei,
@@ -64,8 +59,6 @@ export const SKY_EXECUTOR = "0x00000000000000000000000000000000000000e2" as Addr
 export const RETIRED_SKY_EXECUTOR = "0x00000000000000000000000000000000000000e4" as Address
 /** A plain executor of the sUSDS portal, which no Sky route pays. */
 export const STRAY_EXECUTOR = "0x00000000000000000000000000000000000000e5" as Address
-export const MAIN_SUBSIDY = "0x00000000000000000000000000000000000005b1" as Address
-export const SKY_SUBSIDY = "0x00000000000000000000000000000000000005b2" as Address
 export const FEED = "0x000000000000000000000000000000000000feed" as Address
 const OPERATION_EXECUTOR = "0x00000000000000000000000000000000000000e3" as Address
 export const L2_BROADCASTER = `0x${"0b".repeat(32)}`
@@ -380,11 +373,6 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
     withdrawalFee: 1n,
     /** Who Main's plain executor pays its fee to; zero names nobody. */
     beneficiary: zeroAddress as Address,
-    /** What each executor's withdrawal subsidy pays a release, by subsidy. */
-    subsidies: new Map<string, bigint>([
-      [MAIN_SUBSIDY.toLowerCase(), 0n],
-      [SKY_SUBSIDY.toLowerCase(), 0n],
-    ]),
     /** The portals `SKY_FACTORY`'s escrows deposit into. */
     factoryPortals: { dai: DAI_PORTAL, sUsds: SUSDS_PORTAL },
     /** Gas a simulated escrow run uses. */
@@ -750,7 +738,6 @@ interface FakeContracts {
   price: { shares: bigint; assets: bigint }
   withdrawalFee: bigint
   beneficiary: Address
-  subsidies: Map<string, bigint>
   factoryPortals: { dai: Address; sUsds: Address }
   runGas: bigint
   routeGas: bigint
@@ -791,7 +778,6 @@ type FakeClientMethod =
   | "readContract"
   | "multicall"
   | "getContractEvents"
-  | "call"
   | "simulateBlocks"
 
 /**
@@ -811,13 +797,10 @@ type FakeClientMethod =
 function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, FakeClientMethod> {
   // A Sky executor charges nothing: it has neither `FEE` nor `BENEFICIARY`.
   const executors = new Map([
-    [MAIN_EXECUTOR.toLowerCase(), { portal: DAI_PORTAL, subsidy: MAIN_SUBSIDY, plain: true }],
-    [SKY_EXECUTOR.toLowerCase(), { portal: SUSDS_PORTAL, subsidy: SKY_SUBSIDY, plain: false }],
-    [
-      RETIRED_SKY_EXECUTOR.toLowerCase(),
-      { portal: SUSDS_PORTAL, subsidy: SKY_SUBSIDY, plain: false },
-    ],
-    [STRAY_EXECUTOR.toLowerCase(), { portal: SUSDS_PORTAL, subsidy: MAIN_SUBSIDY, plain: true }],
+    [MAIN_EXECUTOR.toLowerCase(), { portal: DAI_PORTAL, plain: true }],
+    [SKY_EXECUTOR.toLowerCase(), { portal: SUSDS_PORTAL, plain: false }],
+    [RETIRED_SKY_EXECUTOR.toLowerCase(), { portal: SUSDS_PORTAL, plain: false }],
+    [STRAY_EXECUTOR.toLowerCase(), { portal: SUSDS_PORTAL, plain: true }],
   ])
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
   const isFeed = (address: string) => same(address, FEED) || same(address, CHAIN_FEED)
@@ -843,17 +826,13 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
       case "SUSDS_PORTAL":
         return l1.factoryPortals.sUsds
       case "PORTAL":
-      case "SUBSIDY":
         if (!executor) break
-        return functionName === "PORTAL" ? executor.portal : executor.subsidy
+        return executor.portal
       case "FEE":
         if (executor?.plain) return l1.withdrawalFee
         break
       case "BENEFICIARY":
         if (executor?.plain) return l1.beneficiary
-        break
-      case "PRICE_FEED":
-        if (l1.subsidies.has(address.toLowerCase())) return FEED
         break
       case "latestRoundData":
         if (isFeed(address)) return [1n, 3000n * 10n ** 8n, 0n, block(chain.head()).timestamp, 1n]
@@ -986,15 +965,6 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
         : { status: "failure", error: new Error("no four-argument execute"), gasUsed: 0n }
     return [{ calls: [result] }]
   }
-  const subsidyQuote = (to: Address) => {
-    const subsidy = l1.subsidies.get(to.toLowerCase())
-    if (subsidy === undefined) throw new Error(`the fake L1 has no subsidy at ${to}`)
-    return encodeFunctionResult({
-      abi: PlainWithdrawalSubsidyAbi,
-      functionName: "quoteSubsidy",
-      result: subsidy,
-    })
-  }
   // viem types each method for every call shape; the fake answers only those the port makes.
   return {
     getChainId: async () => CHAIN_ID,
@@ -1014,7 +984,6 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
       contracts.map(read)) as unknown as PublicClient["multicall"],
     getContractEvents: (async (query: EventQuery) =>
       events(query)) as unknown as PublicClient["getContractEvents"],
-    call: (async ({ to }: { to: Address }) => ({ data: subsidyQuote(to) })) as PublicClient["call"],
     simulateBlocks: (async (request: Simulated) =>
       simulate(request)) as unknown as PublicClient["simulateBlocks"],
   }
