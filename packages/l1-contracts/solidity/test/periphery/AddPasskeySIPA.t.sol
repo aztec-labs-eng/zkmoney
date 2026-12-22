@@ -44,7 +44,7 @@ abstract contract AddPasskeySIPAFixture is RegistrationTestBase {
   string internal constant CREDENTIAL_ID_TAG = "oxide.passkey.credential-id.v1";
   bytes internal constant ENCRYPTED_WALLET_KEY =
     hex"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d";
-  uint256 internal constant VERIFICATION_GAS = 400_000;
+  uint256 internal constant VERIFICATION_GAS = 120_000;
   uint256 internal constant CALL_GAS = 400_000;
   uint256 internal constant LONGEST_CREDENTIAL_ID_BYTES = 128;
 
@@ -459,6 +459,92 @@ contract AddPasskeySIPACallGasTest is AddPasskeySIPAFixture {
     }
     return
       abi.encodePacked(PASSKEY_METADATA_VERSION, keccak256(abi.encodePacked(CREDENTIAL_ID_TAG, hex"c0ffee")), walletKey);
+  }
+}
+
+/// Measures the limits that `record_update.ts` pins for a passkey user operation.
+contract PasskeyUserOpGasTest is AddPasskeySIPAFixture {
+  uint256 internal constant RECORD_UPDATE_CALL_GAS = 480_000;
+  uint256 internal constant GENEROUS_GAS = 5_000_000;
+  uint256 internal constant HEADROOM_PERCENT = 250;
+
+  function test_verificationGasCoversAPasskeySignatureWithBoundedHeadroom() public {
+    uint256 measured = _minGas(true);
+    console2.log("passkey user op, verification phase measured", measured, "pinned", VERIFICATION_GAS);
+    assertGe(VERIFICATION_GAS, measured, "USER_OP_VERIFICATION_GAS sits under the validation phase");
+    assertLe(
+      VERIFICATION_GAS,
+      (measured * HEADROOM_PERCENT) / 100,
+      "USER_OP_VERIFICATION_GAS has drifted well above the validation phase"
+    );
+  }
+
+  function test_recordUpdateCallGasCoversAFirstWriteWithBoundedHeadroom() public {
+    uint256 overwrite = _minGas(false);
+    AccountMetadataRegistry empty = new AccountMetadataRegistry(INameRegistry(address(nameRegistry)));
+    vm.prank(OWNER);
+    nameRegistry.updateAccountMetadataRegistry(address(empty));
+    uint256 firstWrite = _minGas(false);
+    console2.log("record update, call gas of an overwrite", overwrite, "of a first write", firstWrite);
+    assertGe(firstWrite, overwrite, "a first write is the larger call");
+    assertGe(RECORD_UPDATE_CALL_GAS, firstWrite, "RECORD_UPDATE_CALL_GAS sits under a first write");
+    assertLe(
+      RECORD_UPDATE_CALL_GAS,
+      (firstWrite * HEADROOM_PERCENT) / 100,
+      "RECORD_UPDATE_CALL_GAS has drifted well above a first write"
+    );
+  }
+
+  function _minGas(bool verification) internal returns (uint256 lo) {
+    uint256 hi = GENEROUS_GAS;
+    require(_updates(GENEROUS_GAS, GENEROUS_GAS), "generous gas must update the record");
+    while (lo < hi) {
+      uint256 mid = (lo + hi) / 2;
+      bool ok = verification ? _updates(mid, GENEROUS_GAS) : _updates(GENEROUS_GAS, mid);
+      if (ok) {
+        hi = mid;
+      } else {
+        lo = mid + 1;
+      }
+    }
+  }
+
+  function _updates(uint256 verificationGas, uint256 callGas) internal returns (bool ok) {
+    uint256 snapshot = vm.snapshotState();
+    address registry = nameRegistry.accountMetadataRegistry();
+    Execution[] memory batch = new Execution[](2);
+    batch[0] =
+      Execution(registry, 0, abi.encodeCall(AccountMetadataRegistry.setUserRecord, (address(account), _newRecord())));
+    batch[1] = Execution(
+      address(namePortal),
+      0,
+      abi.encodeCall(INamePortal.notify, (address(account), NAME_PORTAL_RECIPIENT, ROLLUP_VERSION))
+    );
+    PackedUserOperation[] memory ops = new PackedUserOperation[](1);
+    ops[0].sender = address(account);
+    ops[0].nonce = entryPoint.getNonce(address(account), 0);
+    Mode mode = ERC7579Utils.encodeMode(
+      ERC7579Utils.CALLTYPE_BATCH, ERC7579Utils.EXECTYPE_DEFAULT, ModeSelector.wrap(0x00000000), ModePayload.wrap(0x00)
+    );
+    ops[0].callData = abi.encodeCall(ERC7821.execute, (Mode.unwrap(mode), abi.encode(batch)));
+    ops[0].accountGasLimits = bytes32((verificationGas << 128) | callGas);
+    ops[0].signature = AccountSignatures.r1(0, CURRENT_PASSKEY, entryPoint.getUserOpHash(ops[0]));
+    try entryPoint.handleOps(ops, payable(address(account))) {
+      ok = _holdsNewRecord(registry);
+    } catch {
+      ok = false;
+    }
+    vm.revertToState(snapshot);
+  }
+
+  function _holdsNewRecord(address registry) internal view returns (bool) {
+    try AccountMetadataRegistry(registry).getUserRecord(address(account)) returns (
+      AccountMetadataRegistry.UserRecord memory record
+    ) {
+      return record.l2Address == NEW_L2_ADDRESS;
+    } catch {
+      return false;
+    }
   }
 }
 
