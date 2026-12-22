@@ -1079,6 +1079,7 @@ export function createBackupRotations({
   db,
   after,
   onUnreadable,
+  now,
 }: {
   db: Database
   /**
@@ -1088,6 +1089,8 @@ export function createBackupRotations({
   after?: Promise<unknown>
   /** Hears a saved row that fails its check, before the read fails. */
   onUnreadable?(row: UnreadableRotationRead): void
+  /** Stamps the hold of a row the version step parks. */
+  now: () => number
 }): BackupRotations {
   const saved = (value: unknown, key: string): BackupRotationRecord => {
     if (isRecord(value, key)) return value
@@ -1097,13 +1100,13 @@ export function createBackupRotations({
   }
   const records = strictRecords(db, {
     prefix: "acct/backupRotations",
-    version: 2,
+    version: 3,
     after,
     field: "owner",
     check: rotationRecordOf,
     checkSaved: saved,
     migrate: (from, w, store) =>
-      migrateBackupRotations(from, w, store, { db, toRecord: saved, reads: isRecord }),
+      migrateBackupRotations(from, w, store, { db, toRecord: saved, reads: isRecord, now }),
   })
   return {
     ready: records.ready,

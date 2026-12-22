@@ -56,7 +56,7 @@ function makeAddDeps(
   opts: { seal?: BackupAddDeps["seal"]; backend?: MemoryBackend; upgradeUnfinished?: boolean } = {},
 ) {
   const backend = opts.backend ?? memoryBackend()
-  const store = createBackupRotations({ db: openDatabase(backend) })
+  const store = createBackupRotations({ db: openDatabase(backend), now: () => 0 })
   const handed: BackupKeyCreation[] = []
   const outcomes: ("succeeded" | "failed")[] = []
   let now = 1_000
@@ -111,7 +111,9 @@ describe("starting a backup add", () => {
   it("seals a recovery pointer to the envelope under the backup's sign-in candidate, kept across a reload", async () => {
     const { deps, backend } = makeAddDeps()
     const record = await startBackupAdd(deps)
-    const reloaded = await createBackupRotations({ db: openDatabase(backend) }).get(OWNER)
+    const reloaded = await createBackupRotations({ db: openDatabase(backend), now: () => 0 }).get(
+      OWNER,
+    )
     const pointer = recoveryEntryFromHex(reloaded!.backup.pointer!)
     const key = await recoveryKey(
       RecoveryEntryKind.BackupPointer,

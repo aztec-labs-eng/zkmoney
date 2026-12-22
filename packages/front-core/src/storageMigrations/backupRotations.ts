@@ -1,9 +1,14 @@
 /**
  * Storage migration: the backup rotations older builds saved. Version 1 carried them out of one
- * `RecordStorage` blob, and version 2 hands each send's state and hash to its Operation. Remove when
- * no supported build older than the one that writes `acct/backupRotations` v2 remains (ZKM-1992).
+ * `RecordStorage` blob, version 2 hands each send's state and hash to its Operation, and version 3
+ * parks a rotation whose account records hold a public key in place of the shared secret commitment.
+ * Remove when no supported build older than the one that writes `acct/backupRotations` v3 remains
+ * (ZKM-1992, ZKM-2813).
  */
 import { MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
+import type { Hex } from "viem"
+import type { BackupRotationRecord } from "../engine/backup/backupRotations"
+import { rotationTransition } from "../engine/backup/rotationTransition"
 import type { Database, Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
 import type { OperationRecord } from "../engine/operations/operationTransition"
@@ -20,20 +25,22 @@ type Saved = Record<string, unknown>
 const isObj = (v: unknown): v is Saved => typeof v === "object" && v !== null && !Array.isArray(v)
 
 /**
- * Version 2, from version 1's rows or from the blob before them. Each row takes its new shape and,
- * in the same write, an Operation for each send still in flight. A blob that does not parse, or one
- * record that fails `toRecord`, fails the open with nothing written: a rotation holds funds in
- * flight, and the blob stays for one release. A version 1 row that `reads` refuses once carried
- * stays as saved and takes no Operation, so its read fails as it did.
+ * Version 3, from version 2's rows, or through version 2 from version 1's rows or the blob before
+ * them. Each row takes its new shape and, in the same write, an Operation for each send still in
+ * flight. A blob that does not parse, or one record that fails `toRecord`, fails the open with
+ * nothing written: a rotation holds funds in flight, and the blob stays for one release. A saved row
+ * that `reads` refuses once carried stays as saved and takes no Operation, so its read fails as it
+ * did.
  */
-export async function migrateBackupRotations<R>(
+export async function migrateBackupRotations(
   from: number | undefined,
   w: Write,
-  store: { prefix: string; id(record: R): string },
+  store: { prefix: string; id(record: BackupRotationRecord): string },
   rows: {
     db: Pick<Database, "range">
-    toRecord(value: unknown, key: string): R
-    reads(value: unknown, key: string): boolean
+    toRecord(value: unknown, key: string): BackupRotationRecord
+    reads(value: unknown, key: string): value is BackupRotationRecord
+    now(): number
   },
 ): Promise<void> {
   if (from === undefined) {
@@ -46,20 +53,66 @@ export async function migrateBackupRotations<R>(
     )
     for (const [value, key] of blob) {
       const [next, ops] = await carried(w, value)
-      const record = rows.toRecord(next, key)
-      w.put(`${store.prefix}/${store.id(record)}`, encodeRecord(record))
+      const reshaped = withCommitment(next)
+      const record = rows.toRecord(reshaped ?? next, key)
+      const saved = reshaped ? parked(record, rows.now()) : record
+      w.put(`${store.prefix}/${store.id(saved)}`, encodeRecord(saved))
       for (const op of ops) w.put(`${OPERATIONS}/${op.operationId}`, encodeRecord(op))
     }
     return
   }
-  if (from !== 1) throw new WalletError("invariant", `backupRotations: unknown version ${from}`)
+  if (from !== 1 && from !== 2)
+    throw new WalletError("invariant", `backupRotations: unknown version ${from}`)
   for (const [key, raw] of await rows.db.range(`${store.prefix}/`)) {
-    const [next, ops] = await carried(w, decodeRecord(raw))
-    if (!rows.reads(next, key.slice(store.prefix.length + 1))) continue
-    w.put(key, encodeRecord(next))
+    const [next, ops] = from === 1 ? await carried(w, decodeRecord(raw)) : [decodeRecord(raw), []]
+    const reshaped = withCommitment(next)
+    if (from === 2 && !reshaped) continue
+    const value = reshaped ?? next
+    if (!rows.reads(value, key.slice(store.prefix.length + 1))) continue
+    w.put(key, encodeRecord(reshaped ? parked(value, rows.now()) : value))
     for (const op of ops) w.put(`${OPERATIONS}/${op.operationId}`, encodeRecord(op))
   }
 }
+
+/** The commitment a parked rotation's records hold: a corrupt record is never checked again. */
+const NO_COMMITMENT: Hex = `0x${"0".repeat(64)}`
+
+/**
+ * A row whose rotation's account records hold a public key, each such record with the zero
+ * commitment in its place; undefined for a row with no such record.
+ */
+function withCommitment(value: unknown): Saved | undefined {
+  if (!isObj(value) || !isObj(value.rotation)) return undefined
+  const { rotation } = value
+  const intent = isObj(rotation.intent) ? rotation.intent : undefined
+  if (!holdsKey(intent?.record) && !holdsKey(rotation.builtOver)) return undefined
+  return {
+    ...value,
+    rotation: {
+      ...rotation,
+      ...(intent && { intent: { ...intent, record: committed(intent.record) } }),
+      builtOver: committed(rotation.builtOver),
+    },
+  }
+}
+
+const holdsKey = (record: unknown): record is Saved => isObj(record) && "publicKey" in record
+
+function committed(record: unknown): unknown {
+  if (!holdsKey(record)) return record
+  const { publicKey: _publicKey, ...kept } = record
+  return { ...kept, sharedSecretCommitment: NO_COMMITMENT }
+}
+
+/** `record` parked at `corrupt` through its Transition, which stamps the hold at `at`. */
+const parked = (record: BackupRotationRecord, at: number): BackupRotationRecord =>
+  rotationTransition(record, {
+    type: "parked",
+    reason: "corrupt",
+    basis: record,
+    attemptId: record.attemptId,
+    at,
+  }) ?? record
 
 /** A version 1 rotation in version 2's shape, with the Operations its sends in flight take. */
 async function carried(w: Write, value: unknown): Promise<[unknown, OperationRecord[]]> {
