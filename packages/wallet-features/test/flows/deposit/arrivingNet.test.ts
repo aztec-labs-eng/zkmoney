@@ -77,6 +77,13 @@ describe("bridgeInNet", () => {
     expect(bridgeInNet(quoted, deposit({ amountAtomic: "0" }))).toBe(GROSS - FEE)
   })
 
+  it("names no net for a dollar coin the sweep swaps, even once its address stores a fee", () => {
+    const usdc = bridgeIn({ outputToken: USDC, outputSymbol: "USDC", outputDecimals: 6 })
+    const swept = deposit({ tokenAddress: USDC, rowToken: DAI, tokenDecimals: 6, fee: "1" })
+    expect(bridgeInNet(usdc, swept)).toBeUndefined()
+    expect(bridgeInNet(usdc, { ...swept, netAmount: "5" })).toBeUndefined()
+  })
+
   it.each([
     ["a dollar coin the sweep swaps", bridgeIn({ outputToken: USDC, outputSymbol: "USDC" })],
     ["a payment", bridgeIn({ pays: { payee: "ada" } as never, sweepFee: String(FEE) })],

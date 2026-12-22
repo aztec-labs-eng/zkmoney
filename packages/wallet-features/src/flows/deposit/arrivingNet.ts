@@ -48,6 +48,8 @@ export function bridgeInNet(
   >,
   deposit: DepositFields | undefined,
 ): ArrivingNet | undefined {
+  // A coin the sweep swaps credits another token, in its own units: its fill's terms can't show it.
+  if (!countsInOwnUnits(bridgeInLandingSymbol(record))) return undefined
   const quoted = record.sweepFee === undefined ? undefined : BigInt(record.sweepFee)
   if (deposit && BigInt(deposit.amountAtomic) > 0n) {
     const net = depositNet(deposit)
@@ -57,5 +59,5 @@ export function bridgeInNet(
   }
   if (record.pays || (record.status !== "pending" && record.status !== "filled")) return undefined
   if (quoted !== undefined) return less(BigInt(record.outputAmount), quoted)
-  return countsInOwnUnits(bridgeInLandingSymbol(record)) ? "unknown" : undefined
+  return "unknown"
 }
