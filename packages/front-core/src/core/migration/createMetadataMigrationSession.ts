@@ -26,6 +26,7 @@ import {
   selfSipaResolverKeys,
 } from "../../oxide/oxideAccountKeys"
 import { toWebAuthnAuthArg, type PasskeySignResult } from "../../oxide/oxideWebAuthn"
+import { createResolverSharedSecretSealer } from "../../oxide/resolverSharedSecretHandover"
 import {
   metadataMigrationBinding,
   registrationKeyProof,
@@ -264,6 +265,11 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
       ),
       resolverOperator: resolver.owner,
     },
+    sealResolverSharedSecret: (context) =>
+      createResolverSharedSecretSealer({ publicClient: o.client, tuple: metadataCurrent })(
+        o.secretKey,
+        context,
+      ),
     registrationKeyProof: (nameHash: Hex) => registrationKeyProof(o.secretKey, nameHash),
     nameClaim: async () => {
       const claim = await readNameClaimLog(o.client, destination.nameRegistry, owner)

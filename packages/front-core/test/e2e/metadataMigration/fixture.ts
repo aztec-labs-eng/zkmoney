@@ -111,7 +111,8 @@ function l1Client(sandbox: OxideTokenSandbox) {
  */
 export async function registerMigrationIdentity(
   sandbox: OxideTokenSandbox,
-  args: { bootstrapKey: Hex; nameHash: Hex; record?: UserRecordArg },
+  /** `handover` is the handover that creating `record` posts. */
+  args: { bootstrapKey: Hex; nameHash: Hex; record?: UserRecordArg; handover?: Hex },
 ) {
   const { publicClient, relayerWallet, l1Deployment: d } = sandbox.oxideStack
   const bootstrap = privateKeyToAccount(args.bootstrapKey)
@@ -152,7 +153,14 @@ export async function registerMigrationIdentity(
     }),
   )
   if (args.record)
-    await setUserRecord(asDomainOwner, publicClient, d.accountMetadataRegistry, owner, args.record)
+    await setUserRecord(
+      asDomainOwner,
+      publicClient,
+      d.accountMetadataRegistry,
+      owner,
+      args.record,
+      args.handover,
+    )
   await updateRegistrationController(
     relayerWallet,
     publicClient,

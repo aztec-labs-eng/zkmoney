@@ -153,6 +153,8 @@ export interface MetadataMigrationServiceOptions
   /** The registered OxideAccount; it recovers every migration SIPA. */
   owner: Address
   record: UserRecordArg
+  /** Seals the account's resolver shared secret when the record update sets the record's operator. */
+  sealResolverSharedSecret: RecordUpdateContext["sealResolverSharedSecret"]
   source: MetadataMigrationSource
   bootstrap: FpcOptions
   registered: FpcOptions
@@ -213,6 +215,7 @@ export class MetadataMigrationService {
       owner: o.owner,
       record: o.record,
       fpc: o.bootstrap.fpcAddress,
+      sealResolverSharedSecret: o.sealResolverSharedSecret,
     }
   }
 
