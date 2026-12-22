@@ -253,7 +253,7 @@ fn claim_to_l1(..., executor: EthAddress, user_payload_hash: Field, prover_tip: 
 - The escrow note can never exceed the token's `maxNoteAmount` (its portal's `TX_AMOUNT_CAP()`),
   because `deposit` funds it through `transfer`, which enforces it. `claim_to_l1` therefore needs no
   amount guard.
-- **Swap on claim needs no contract support.** The payload's recipient is opaque to the escrow, so a claim that should land as USDC or USDT names the stablecoin executor's swap route in its payload, and one that should land as ETH burns to the `MultiStepExecutor` under its route.
+- **Swap on claim needs no contract support.** The payload's recipient is opaque to the escrow, so a claim that should land as USDC, USDT or ETH burns to the `MultiStepExecutor` under its route. One from a deployment without that executor names the stablecoin executor's swap route in its payload.
 
 ## 5c. Claim with a withdrawal
 

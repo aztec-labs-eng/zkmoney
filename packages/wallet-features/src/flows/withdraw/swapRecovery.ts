@@ -187,8 +187,8 @@ export async function recoverSwapWithdrawal(
 }
 
 /**
- * Send a delayed swapped payout's DAI to `opts.destination` (the recipient by default): the stablecoin
- * withdrawal executor's `recover` releases the withdrawal itself. The account's passkey signs, or with
+ * Send the DAI of a delayed payout on the stablecoin withdrawal executor to `opts.destination` (the
+ * recipient by default): that executor's `recover` releases the withdrawal itself. The account's passkey signs, or with
  * `opts.linkFragment` the recipient's connected wallet.
  */
 export async function recoverStablecoinPayout(
@@ -207,7 +207,7 @@ export async function recoverStablecoinPayout(
 }
 
 /**
- * Send the DAI of a delayed bridge-out or withdrawal as ETH on the `MultiStepExecutor` to
+ * Send the DAI of a delayed bridge-out, withdrawal as ETH or swapped payout on the `MultiStepExecutor` to
  * `opts.destination` (the recipient by default): the executor's `recover` releases the withdrawal
  * itself. The account's passkey signs, or with `opts.linkFragment` the recipient's connected wallet.
  */

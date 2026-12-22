@@ -539,6 +539,7 @@ describe("a restored registration keeps the terms it was signed on", () => {
             chain: fakeReads({
               oxideTuple: async () => ({ ...TUPLE, ...executors.tuple }),
               withdrawalExecutorAt: executors.withdrawalExecutorAt,
+              multiStepExecutor: async () => undefined,
               l1Client: () => publicClient,
             }),
           },

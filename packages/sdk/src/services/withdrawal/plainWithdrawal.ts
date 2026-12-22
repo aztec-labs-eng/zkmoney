@@ -61,12 +61,17 @@ export interface WithdrawalOptions {
   l1: Pick<PublicClient, "readContract">
   /**
    * A vault move `buildMove` built, a bridge-out `buildExecutorBridgeOut` built, an unwrap
-   * `buildExecutorUnwrap` built, or an ETH swap `buildExecutorSwap` built: the burn pays
-   * `operation`'s executor, the deployment's `MultiStepExecutor`, which the burn's recipient names,
-   * under a route through `executor`'s adapters and to the deployment's fee jar. Its memo names the
-   * move, the bridge-out, the unwrap or the swap.
+   * `buildExecutorUnwrap` built, an ETH swap `buildExecutorSwap` built, or a swapped payout
+   * `buildSwappedExecutorPayout` built: the burn pays `operation`'s executor, the deployment's
+   * `MultiStepExecutor`, which the burn's recipient names, under a route through `executor`'s
+   * adapters and to the deployment's fee jar. Its memo names which of them the route is. A
+   * payout's route may also pay `recipient` straight from the executor.
    */
-  multiStep?: { operation: WithdrawOperation; executor: MultiStepExecutor }
+  multiStep?: {
+    operation: WithdrawOperation
+    executor: MultiStepExecutor
+    recipient?: Address
+  }
   /** A burn to its recipient, in the burned token, through the deployment's `MultiStepExecutor`. */
   executorPayout?: ExecutorPayoutRail
   /**
@@ -164,7 +169,7 @@ export interface PlannedBurn {
 /**
  * Plan a burn of `amount` from `from` to `recipient`, and the finalization request the same tx broadcasts. A
  * stablecoin payout settles into the deployment's stablecoin withdrawal executor, whose subsidy the request targets.
- * A vault move, an executor bridge-out, an executor unwrap or an executor ETH swap pays the `MultiStepExecutor`
+ * A vault move, or an executor bridge-out, unwrap, ETH swap or swapped payout, pays the `MultiStepExecutor`
  * `recipient` names, and an executor payout pays the same executor, whose route pays `recipient`. Any other burn
  * settles into the plain withdrawal executor.
  */
@@ -355,7 +360,7 @@ function assertMultiStepBurn(
   route: NonNullable<WithdrawalOptions["multiStep"]>,
   feeJar: string | undefined,
 ): void {
-  const { operation, executor } = route
+  const { operation, executor, recipient } = route
   if (
     !operation.executor.equals(burn.recipient) ||
     operation.amount !== burn.amount ||
@@ -370,6 +375,7 @@ function assertMultiStepBurn(
     },
     executor,
     feeJar as Address | undefined,
+    recipient,
   )
 }
 

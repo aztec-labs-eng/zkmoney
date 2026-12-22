@@ -29,10 +29,22 @@ export const escrowHeldFigure = (
   decimals: number,
 ): string => coinFigure(atomic, decimals, escrowHeldSymbol(record, escrow))
 
+/** What a swapped withdrawal pays its recipient, its gas share's ETH included. */
+export function payoutTokens(record: WithdrawalRecord): string {
+  const payout = record.stablecoinPayout
+  const output = String(record.swapOutput ?? payout?.output ?? "DAI")
+  return payout?.daiForGas ? `${output} and ETH` : output
+}
+
 export function unswappableCopy(record: WithdrawalRecord, escrow: StuckEscrow): string {
   const payout = record.stablecoinPayout
-  if (payout?.output === "DAI") {
+  if (payout?.output === "DAI" && !payout.executor) {
     return "This withdrawal hasn't been released: the ETH price may be out of date, or no relayer has released it yet. You can take it as DAI without the ETH for network fees, sent to an Ethereum address of your choice, or wait."
+  }
+  if (payout?.executor) {
+    return `The payout in ${payoutTokens(
+      record,
+    )} can't complete right now: a price moved past this withdrawal's minimum. You can take this withdrawal as DAI instead, sent to an Ethereum address of your choice, or wait for the price to return.`
   }
   if (record.executorSwap) {
     return "The swap into ETH can't complete right now: the price moved past this withdrawal's minimum. You can take this withdrawal as DAI instead, sent to an Ethereum address of your choice, or wait for the price to return."

@@ -16,6 +16,7 @@ import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_c
 import {
   decodeExecutorBridgeOut,
   decodeExecutorSwap,
+  decodeSwappedExecutorPayout,
   stablecoinPayoutMinOut,
   type ScannedWithdrawEvent,
 } from "@obsidion/sdk"
@@ -495,7 +496,60 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     multiStep.mockResolvedValue(EXECUTOR)
   })
 
-  it("pays USDC through the stablecoin executor: a buffered minimum, and a recovery only its secret rebuilds", async () => {
+  it("burns USDC to the MultiStepExecutor, whose release converts it and only the wallet recovers", async () => {
+    mockTuple.mockReturnValue({ ...SWAP_TUPLE, ...WIRED_TUPLE })
+    const d = deps()
+    const record = await submitSponsoredWithdrawal(
+      d,
+      RECIPIENT,
+      D120,
+      vi.fn(),
+      undefined,
+      "USDC",
+      SWAP_COMMIT,
+    )
+
+    const [paid, , , options] = (
+      d.tokenService.exitToL1PrivateSponsored as ReturnType<typeof vi.fn>
+    ).mock.calls[0]! as [
+      { toString(): string },
+      string,
+      unknown,
+      { withdrawal: { multiStep: { executor: unknown; operation: { userPayload: Buffer } } } },
+    ]
+    expect(paid.toString().toLowerCase()).toBe(EXECUTOR.address.toLowerCase())
+    const nonce = record.stablecoinPayout!.nonce
+    const minOut = stablecoinPayoutMinOut(SWAP_COMMIT.amountOut)
+    expect(record).toMatchObject({
+      recipient: RECIPIENT,
+      relayerTip: "0",
+      withdrawalFee: (10n ** 17n).toString(),
+      swapRelayerTip: SWAP_COMMIT.relayerTip.toString(),
+      deployment: { executor: EXECUTOR.address },
+      stablecoinPayout: {
+        executor: EXECUTOR.address,
+        output: "USDC",
+        minOut: minOut.toString(),
+        estimatedOut: SWAP_COMMIT.amountOut.toString(),
+      },
+    })
+    const payload = decodeMultiStepPayload(options.withdrawal.multiStep.operation.userPayload)
+    expect(decodeSwappedExecutorPayout(payload, getAddress(SWAP_TUPLE.feeJar), D120)).toEqual({
+      recipient: getAddress(RECIPIENT),
+      output: "USDC",
+      minOut,
+      fee: 10n ** 17n,
+    })
+    expect(payload.recoveryCommitment).toBe(
+      deriveRecoveryCommitment(
+        deriveSwapEscrowRecoverySalt(MASTER_SECRET, nonce),
+        EthAddress.fromString(ACCOUNT),
+      ).toString(),
+    )
+  })
+
+  it("pays USDC through the stablecoin executor where the deployment has no MultiStepExecutor", async () => {
+    multiStep.mockResolvedValue(undefined)
     mockTuple.mockReturnValue({ ...SWAP_TUPLE, ...WIRED_TUPLE })
     const d = deps()
     const record = await submitSponsoredWithdrawal(

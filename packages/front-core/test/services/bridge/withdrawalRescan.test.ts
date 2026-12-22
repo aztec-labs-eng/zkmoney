@@ -15,6 +15,7 @@ import type { Holding } from "@obsidion/core/oxide"
 import { createWithdrawals, type Withdrawals } from "../../../src/engine/withdrawals/withdrawals"
 import { isMoveBurn, rebuildWithdrawals } from "../../../src/core/services/bridge/withdrawalRescan"
 import { escrowLeg } from "../../../src/core/services/bridge/escrowLeg"
+import { executorRecoveryNonce } from "../../../src/core/services/bridge/withdrawalPhases"
 import { withdrawalRecipients } from "../../../src/core/services/bridge/withdrawalRecipients"
 import { syncCatchUp } from "../../../src/engine/store/catchUp"
 
@@ -440,6 +441,54 @@ describe("rebuildWithdrawals", () => {
     expect(escrowLeg(record)).toBeUndefined()
   })
 
+  it("rebuilds an executor's swapped payout released to the executor, recoverable by its nonce", async () => {
+    const store = await newStore()
+    const PAYOUT_TX = `0x${"69".repeat(32)}` as Hash
+    const wethAdapter = getAddress(`0x${"a5".repeat(20)}`)
+    const executorSwappedPayout = {
+      recipient: RECIPIENT,
+      fee: 10n ** 17n,
+      output: "USDT" as const,
+      minOut: 90_000_000n,
+      gas: { dai: 5n * 10n ** 18n, minOut: 2n * 10n ** 15n, wethAdapter },
+      nonce: NONCE,
+    }
+    const event = { ...EVENTS[0]!, txHash: PAYOUT_TX, l1Recipient: RECIPIENT, proverTip: 0n }
+
+    await rebuildWithdrawals({
+      now: () => Date.now(),
+      networkId: "0xnet",
+      source: makeSource([{ ...event, executorSwappedPayout }]),
+      store,
+      tokenSymbol: "DAI",
+      tokenDecimals: 18,
+      deployment: DEPLOYMENT,
+    })
+
+    const record = (await store.byHash(PAYOUT_TX))!
+    expect(record).toMatchObject({
+      recipient: RECIPIENT,
+      relayerTip: "0",
+      swapRelayerTip: TIP.toString(),
+      deployment: { executor: EXECUTOR },
+      stablecoinPayout: {
+        executor: EXECUTOR,
+        output: "USDT",
+        minOut: "90000000",
+        daiForGas: "5000000000000000000",
+        minGasOut: "2000000000000000",
+        wethAdapter,
+        nonce: NONCE,
+      },
+    })
+    expect(withdrawalRecipients(record)).toEqual({
+      release: EXECUTOR,
+      final: RECIPIENT,
+      viaEscrow: false,
+    })
+    expect(executorRecoveryNonce(record)).toBe(NONCE)
+  })
+
   it("rebuilds a Sky move's args, and the move from them", async () => {
     const store = await newStore()
     const SKY_TX = `0x${"55".repeat(32)}` as Hash
@@ -597,6 +646,9 @@ describe("isMoveBurn", () => {
     expect(isMoveBurn({ executor: EXECUTOR, executorBridge: {} as never }, holdings)).toBe(false)
     expect(isMoveBurn({ executor: EXECUTOR, executorSwap: {} as never }, holdings)).toBe(false)
     expect(isMoveBurn({ executor: EXECUTOR, executorPayout: {} as never }, holdings)).toBe(false)
+    expect(isMoveBurn({ executor: EXECUTOR, executorSwappedPayout: {} as never }, holdings)).toBe(
+      false,
+    )
     // The executor of a deployment with no vault is no move's.
     expect(isMoveBurn({ executor: EXECUTOR }, holdings.slice(0, 1))).toBe(false)
     // A burn the scan read as an unwrap pays the same executor, and is a withdrawal.

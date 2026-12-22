@@ -8,7 +8,10 @@ import { TxHash } from "@aztec-labs/stdlib/tx"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { encodePlainWithdrawalPayload } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { buildExecutorPayout } from "../../../src/oxide/withdrawal/executorPayout.js"
+import {
+  buildExecutorPayout,
+  buildSwappedExecutorPayout,
+} from "../../../src/oxide/withdrawal/executorPayout.js"
 import { buildExecutorUnwrap } from "../../../src/oxide/withdrawal/executorUnwrap.js"
 import { stablecoinUserPayload } from "../../../src/services/withdrawal/plainWithdrawal.js"
 import { readRecoveredWithdrawals } from "../../../src/services/withdrawal/withdrawEventSource.js"
@@ -180,6 +183,7 @@ describe("readRecoveredWithdrawals", () => {
     token: MAINNET_DAI.toString() as Address,
     feeJar: at(0x6a),
   }
+  const GAS = { dai: 5n * 10n ** 18n, minOut: 2n * 10n ** 15n }
   const BURN = {
     from: AztecAddress.ZERO,
     amount: 100n * 10n ** 18n,
@@ -215,6 +219,24 @@ describe("readRecoveredWithdrawals", () => {
       },
     },
     {
+      kind: "a swapped payout",
+      operation: () =>
+        buildSwappedExecutorPayout(
+          { deployment: ON_EXECUTOR, fee: BURN.fee },
+          { ...BURN, output: "USDC", minOut: 90_000_000n, gas: GAS },
+        ).operation,
+      pays: at(0x5e),
+      route: {
+        executorSwappedPayout: {
+          output: "USDC",
+          minOut: 90_000_000n,
+          recipient: at(0x5e),
+          gas: { ...GAS, wethAdapter: at(0xa5) },
+          nonce: NONCE,
+        },
+      },
+    },
+    {
       kind: "a swap to ETH",
       operation: () =>
         buildExecutorSwap(ON_EXECUTOR, { ...BURN, minOut: 3n * 10n ** 16n }).operation,
@@ -229,14 +251,18 @@ describe("readRecoveredWithdrawals", () => {
     },
   ])(
     "reads $kind on the deployment's executor off its route, without reading terms",
-    async ({ operation: build, route }) => {
+    async ({ operation: build, route, pays = EXECUTOR }) => {
       const [burn] = recovered.withdrawals
       const operation = build()
       const onExecutor = {
         withdrawals: [
           {
             ...burn!,
-            finalizationData: { ...burn!.finalizationData, userPayload: operation.userPayload },
+            finalizationData: {
+              ...burn!.finalizationData,
+              amount: operation.amount,
+              userPayload: operation.userPayload,
+            },
             memo: operation.recoveryMemo,
           },
         ],
@@ -258,7 +284,7 @@ describe("readRecoveredWithdrawals", () => {
       expect(withdrawals).toMatchObject([
         {
           executor: EXECUTOR,
-          l1Recipient: EXECUTOR,
+          l1Recipient: pays,
           withdrawalFee: 10n ** 17n,
           relayerTip: 10n ** 18n,
           ...route,

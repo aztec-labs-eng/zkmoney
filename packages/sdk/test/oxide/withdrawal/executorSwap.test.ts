@@ -1,22 +1,8 @@
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { ETH_USD_FEED_DECIMALS } from "@obsidion/app-client/eth_usd_price_feed.js"
-import { MultiStepExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { MAINNET_DAI } from "@obsidion/l1-contracts/deposit_tokens.js"
-import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
-import {
-  decodeFunctionData,
-  getAddress,
-  hexToBytes,
-  isAddressEqual,
-  parseGwei,
-  type Address,
-  type Hex,
-  type PublicClient,
-  type StateOverride,
-} from "viem"
-import { mappingSlot } from "../../../src/oxide/tip/balanceSlot.js"
+import { getAddress, type Address, type Hex, type PublicClient } from "viem"
 import { assertRouteOnExecutor } from "../../../src/oxide/holdings/holdingDeployment.js"
 import { buildExecutorBridgeOut } from "../../../src/oxide/withdrawal/executorBridgeOut.js"
 import {
@@ -26,7 +12,7 @@ import {
   type ExecutorSwapArgs,
 } from "../../../src/oxide/withdrawal/executorSwap.js"
 import { decodeWithdrawalMemo } from "../../../src/services/withdrawal/withdrawalMemo.js"
-import { withMulticall } from "../../utils/withMulticall.js"
+import { ethFor, FEED, fakePools, usdcFor } from "./fakePools.js"
 
 const at = (n: number) => getAddress(`0x${n.toString(16).padStart(40, "0")}`)
 const ADAPTERS = {
@@ -98,89 +84,8 @@ describe("buildExecutorSwap", () => {
 })
 
 describe("quoteExecutorSwap", () => {
-  const NOW = 1_800_000_000n
-  const BALANCE_SLOT = 3n
-  const FEED = at(0xfe)
   const AMOUNT = 100n * 10n ** 18n
   const PROVER_TIP = 10n ** 16n
-  /** The pools' prices: the PSM pays USDC at par, and Uniswap pays ETH at USD 2,000. */
-  const usdcFor = (dai: bigint) => dai / 10n ** 12n
-  const ethFor = (usdc: bigint) => usdc * 5n * 10n ** 8n
-
-  /**
-   * An ETH/USD feed, adapters that pay at the pools' prices, and an executor whose simulated release
-   * runs unless it `reverts`.
-   */
-  function fakeChain({ reverts = false } = {}) {
-    /** The transfers each simulated release carried. */
-    const simulated: { amount: bigint; recipient: string }[][] = []
-    const readContract = async ({
-      address: target,
-      functionName,
-      args = [],
-      stateOverride,
-    }: {
-      address: Address
-      functionName: string
-      args?: readonly unknown[]
-      stateOverride?: StateOverride
-    }) => {
-      switch (functionName) {
-        case "latestRoundData":
-          return [0n, 2_000n * 10n ** ETH_USD_FEED_DECIMALS, 0n, NOW, 0n]
-        case "decimals":
-          return isAddressEqual(target, FEED) ? 8 : 18
-        case "balanceOf": {
-          const wanted = mappingSlot(args[0] as Address, BALANCE_SLOT)
-          const hit = stateOverride?.[0]?.stateDiff?.find((entry) => entry.slot === wanted)
-          return hit ? BigInt(hit.value) : 0n
-        }
-        default:
-          throw new Error(`unexpected read ${functionName} on ${target}`)
-      }
-    }
-    const simulateBlocks = async ({
-      blocks: [block],
-    }: {
-      blocks: [{ stateOverrides: StateOverride; calls: { to: Address; data: Hex }[] }]
-    }) => {
-      // A step quote reads the payout's balance around the adapter's call.
-      if (block.calls.length === 3) {
-        const amountIn = BigInt(block.stateOverrides[0]!.stateDiff![0]!.value)
-        const psm = isAddressEqual(block.calls[1]!.to, ADAPTERS.makerPsm)
-        const out = psm ? usdcFor(amountIn) : ethFor(amountIn)
-        return [
-          {
-            calls: [
-              { status: "success", result: 0n },
-              { status: "success" },
-              { status: "success", result: out },
-            ],
-          },
-        ]
-      }
-      const { args } = decodeFunctionData({ abi: MultiStepExecutorAbi, data: block.calls[0]!.data })
-      if (args.length !== 4) throw new Error("not the executor's execute")
-      simulated.push([...decodeMultiStepPayload(Buffer.from(hexToBytes(args[2]))).transfers])
-      return [
-        {
-          calls: [
-            reverts
-              ? { status: "failure", error: new Error("WethAdapter__TransferFailed") }
-              : { status: "success", gasUsed: 400_000n },
-          ],
-        },
-      ]
-    }
-    const client = withMulticall({
-      getChainId: async () => 1,
-      readContract,
-      simulateBlocks,
-      getBlock: async () => ({ number: 7n, baseFeePerGas: parseGwei("10"), timestamp: NOW }),
-      estimateMaxPriorityFeePerGas: async () => parseGwei("1"),
-    }) as unknown as PublicClient
-    return { client, simulated }
-  }
 
   const quote = (client: PublicClient, amount = AMOUNT) =>
     quoteExecutorSwap(client, { feed: FEED }, DEPLOYMENT, {
@@ -191,7 +96,7 @@ describe("quoteExecutorSwap", () => {
     })
 
   it("pays the recipient the ETH the pools give for what the fee and both tips leave", async () => {
-    const { client, simulated } = fakeChain()
+    const { client, simulated } = fakePools(ADAPTERS)
 
     const { tip, amountOut } = await quote(client)
 
@@ -201,7 +106,7 @@ describe("quoteExecutorSwap", () => {
   })
 
   it("names no ETH when the release tip takes what the fee and the prover tip leave", async () => {
-    const { client } = fakeChain()
+    const { client } = fakePools(ADAPTERS)
     const { tip } = await quote(client)
 
     expect(await quote(client, tip.relayerTip + FEE + PROVER_TIP)).toEqual({
@@ -210,7 +115,7 @@ describe("quoteExecutorSwap", () => {
   })
 
   it("refuses with `move.routeUnread` when the release reverts, as for a recipient that takes no ETH", async () => {
-    await expect(quote(fakeChain({ reverts: true }).client)).rejects.toMatchObject({
+    await expect(quote(fakePools(ADAPTERS, { reverts: true }).client)).rejects.toMatchObject({
       code: "move.routeUnread",
     })
   })

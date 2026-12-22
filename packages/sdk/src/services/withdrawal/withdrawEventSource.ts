@@ -19,7 +19,9 @@ import { OxideTokenContract } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import {
   decodeExecutorPayout,
+  decodeSwappedExecutorPayout,
   type ExecutorPayoutRoute,
+  type SwappedExecutorPayoutRoute,
 } from "../../oxide/withdrawal/executorPayout.js"
 import {
   decodeExecutorUnwrap,
@@ -75,6 +77,8 @@ export interface ScannedWithdrawEvent {
   executorSwap?: ExecutorSwapRoute & { nonce: Hex }
   /** A payout in the burned token on the `MultiStepExecutor`, read off its payload; `l1Recipient` is who it pays. */
   executorPayout?: ExecutorPayoutRoute
+  /** A swapped payout on the `MultiStepExecutor`, read off its payload; `l1Recipient` is who it pays. */
+  executorSwappedPayout?: SwappedExecutorPayoutRoute & { nonce: Hex }
 }
 
 /**
@@ -162,7 +166,11 @@ export async function readRecoveredWithdrawals(
     const address = getAddress(finalizationData.executor.toString())
     const { multiStepExecutor } = deps
     const onMultiStep = !!multiStepExecutor && isAddressEqual(address, multiStepExecutor)
-    const named = decoded.executorBridge ?? decoded.executorSwap ?? decoded.executorUnwrap
+    const named =
+      decoded.executorBridge ??
+      decoded.executorSwap ??
+      decoded.executorUnwrap ??
+      decoded.executorPayout
     if (named || onMultiStep) {
       if (!onMultiStep) continue
       const payload = decodeMultiStepPayload(finalizationData.userPayload)
@@ -174,10 +182,21 @@ export async function readRecoveredWithdrawals(
       const executorUnwrap =
         decoded.executorUnwrap &&
         withNonce(decodeExecutorUnwrap(payload, deps.feeJar), decoded.executorUnwrap)
-      // A payout's memo is empty: its payload names everything.
+      const executorSwappedPayout =
+        decoded.executorPayout &&
+        withNonce(
+          decodeSwappedExecutorPayout(
+            payload,
+            deps.feeJar,
+            finalizationData.amount - finalizationData.proverTip,
+          ),
+          decoded.executorPayout,
+        )
+      // A plain payout's memo is empty: its payload names everything.
       const executorPayout =
         memo.length === 0 ? decodeExecutorPayout(payload, deps.feeJar) : undefined
-      const route = executorBridge ?? executorSwap ?? executorUnwrap ?? executorPayout
+      const payout = executorPayout ?? executorSwappedPayout
+      const route = executorBridge ?? executorSwap ?? executorUnwrap ?? payout
       if (!route) {
         log.warn(`burn ${txHash.toString()} runs a route the scan does not read`)
         continue
@@ -193,7 +212,7 @@ export async function readRecoveredWithdrawals(
         withdrawalId: computeWithdrawalId(txHash, messageHash).toString() as Hex,
         executor: address,
         withdrawalFee: route.fee,
-        l1Recipient: executorPayout?.recipient ?? address,
+        l1Recipient: payout?.recipient ?? address,
         amount: finalizationData.amount,
         proverTip: finalizationData.proverTip,
         relayerTip: payload.relayerTip,
@@ -201,6 +220,7 @@ export async function readRecoveredWithdrawals(
         ...(executorSwap && { executorSwap }),
         ...(executorUnwrap && { executorUnwrap }),
         ...(executorPayout && { executorPayout }),
+        ...(executorSwappedPayout && { executorSwappedPayout }),
       })
       continue
     }

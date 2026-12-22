@@ -471,7 +471,7 @@ export function withdrawalStepper(
       const payout = record.stablecoinPayout
       const gas =
         phase === "done" && l1TxHash && executor && payout?.daiForGas
-          ? await reader.ethUnwrappedIn?.(l1TxHash, executor as Address)
+          ? await reader.ethUnwrappedIn?.(l1TxHash, payout.wethAdapter ?? (executor as Address))
           : undefined
       const endTime =
         phase === "swapping" || phase === "bridging"

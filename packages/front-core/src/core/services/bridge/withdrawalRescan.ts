@@ -31,7 +31,13 @@ import type { WithdrawalDeployment, WithdrawalRecord } from "./types"
 export const isMoveBurn = (
   burn: Pick<
     ScannedWithdrawEvent,
-    "sky" | "executor" | "executorBridge" | "executorSwap" | "executorUnwrap" | "executorPayout"
+    | "sky"
+    | "executor"
+    | "executorBridge"
+    | "executorSwap"
+    | "executorUnwrap"
+    | "executorPayout"
+    | "executorSwappedPayout"
   >,
   holdings: readonly Holding[],
 ): boolean =>
@@ -40,6 +46,7 @@ export const isMoveBurn = (
     burn.executorSwap === undefined &&
     burn.executorUnwrap === undefined &&
     burn.executorPayout === undefined &&
+    burn.executorSwappedPayout === undefined &&
     holdings.some(
       (holding) =>
         holding.rail === "executor" &&
@@ -126,6 +133,7 @@ function rebuiltRecord(
   startTimeEstimated: boolean,
 ): OnNetwork<WithdrawalRecord> {
   const { swap, sky, bridge, stablecoin, executorBridge, executorSwap, executorUnwrap } = event
+  const { executorSwappedPayout } = event
   return {
     localId: newWithdrawalLocalId(deps.now()),
     networkId: deps.networkId,
@@ -229,6 +237,23 @@ function rebuiltRecord(
             ...(stablecoin.daiForGas > 0n ? { daiForGas: stablecoin.daiForGas.toString() } : {}),
             nonce: stablecoin.nonce,
           },
+        }
+      : {}),
+    ...(executorSwappedPayout
+      ? {
+          swapRelayerTip: event.relayerTip.toString(),
+          stablecoinPayout: {
+            executor: event.executor,
+            output: executorSwappedPayout.output,
+            minOut: executorSwappedPayout.minOut.toString(),
+            ...(executorSwappedPayout.gas && {
+              daiForGas: executorSwappedPayout.gas.dai.toString(),
+              minGasOut: executorSwappedPayout.gas.minOut.toString(),
+              wethAdapter: executorSwappedPayout.gas.wethAdapter,
+            }),
+            nonce: executorSwappedPayout.nonce,
+          },
+          relayerTip: "0",
         }
       : {}),
     ...(sky
