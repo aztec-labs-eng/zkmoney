@@ -7,10 +7,13 @@ import { hexToBytes, isHex } from 'viem';
 import { MEMORY_RATE_LIMITER_URL } from './memory_rate_limiter.js';
 
 /**
- * Where the gateway runs: `local` = one process on local state (dev/e2e), `gateway` = one instance of the Lambda fleet
- * on the shared SQL store and the shared rate limiter.
+ * Where the gateway runs: `local` = one process on local state (dev/e2e) that also runs the handover indexer on a
+ * timer, `gateway` = one instance of the Lambda fleet on the shared SQL store and the shared rate limiter.
  */
 export type ResolverMode = 'local' | 'gateway';
+
+/** What the process runs: a gateway, or `indexer` = the scheduled Lambda that indexes handovers into the SQL store. */
+export type ServiceMode = ResolverMode | 'indexer';
 
 /**
  * Which ingress fronts this listener, and therefore where the true client IP has to come from for rate-limiter
@@ -29,8 +32,6 @@ export type ResolverConfig = {
   operatorPrivateKey: Uint8Array;
   /** The address the AccountMetadataRegistry keys this operator's entry by, which records and handovers name. */
   operatorAddress: EthAddress;
-  /** The first L1 block searched for `ResolverSharedSecretSealed`: at or before the AccountMetadataRegistry's deployment. */
-  handoverFromBlock: bigint;
   /** NameRegistry — the root every record read goes through. */
   nameRegistryAddress: EthAddress;
   /** The Resolver module this gateway answers for, and the only `sender` an EIP-3668 callback may name. Configured
@@ -88,10 +89,10 @@ function requirePrivateKey(name: string): Uint8Array {
   return hexToBytes(key);
 }
 
-function loadMode(): ResolverMode {
+export function loadMode(): ServiceMode {
   const mode = optionalEnv('OXIDE_RESOLVER_MODE') ?? 'local';
-  if (mode !== 'local' && mode !== 'gateway') {
-    throw new Error(`OXIDE_RESOLVER_MODE must be local or gateway (got '${mode}')`);
+  if (mode !== 'local' && mode !== 'gateway' && mode !== 'indexer') {
+    throw new Error(`OXIDE_RESOLVER_MODE must be local, gateway or indexer (got '${mode}')`);
   }
   return mode;
 }
@@ -110,13 +111,47 @@ function loadProxyKind(mode: ResolverMode): ProxyKind {
   return raw;
 }
 
+/** Where the handovers to this operator are: the settings the gateway and the indexer share. */
+function loadHandoverSource(): Pick<ResolverConfig, 'operatorAddress' | 'nameRegistryAddress' | 'l1RpcUrl'> {
+  return {
+    operatorAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_OPERATOR_ADDRESS')),
+    nameRegistryAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS')),
+    l1RpcUrl: requireEnv('OXIDE_RESOLVER_L1_RPC_URL'),
+  };
+}
+
+/** The settings of the handover indexer, which writes the index of the gateway fleet's SQL store. */
+export type IndexerConfig = Pick<
+  ResolverConfig,
+  | 'operatorAddress'
+  | 'nameRegistryAddress'
+  | 'l1RpcUrl'
+  | 'httpHost'
+  | 'httpPort'
+  | 'dbSchema'
+  | 'dbCaPath'
+  | 'operatorId'
+> & { mode: 'indexer'; dbUrl: string };
+
+export function loadIndexerConfig(): IndexerConfig {
+  return {
+    mode: 'indexer',
+    ...loadHandoverSource(),
+    httpHost: optionalEnv('OXIDE_RESOLVER_HTTP_HOST') ?? '127.0.0.1',
+    httpPort: parseInt(optionalEnv('OXIDE_RESOLVER_HTTP_PORT') ?? '8081', 10),
+    dbUrl: requireEnv('OXIDE_RESOLVER_DB_URL'),
+    dbSchema: optionalEnv('OXIDE_RESOLVER_DB_SCHEMA'),
+    dbCaPath: optionalEnv('OXIDE_RESOLVER_DB_CA_PATH'),
+    operatorId: optionalEnv('OXIDE_RESOLVER_OPERATOR_ID'),
+  };
+}
+
 export function loadConfig(): ResolverConfig {
   const mode = loadMode();
-
-  const handoverFromBlock = optionalEnv('OXIDE_RESOLVER_HANDOVER_FROM_BLOCK') ?? '0';
-  if (!/^(0|[1-9][0-9]*)$/.test(handoverFromBlock)) {
-    throw new Error('OXIDE_RESOLVER_HANDOVER_FROM_BLOCK must be a block number');
+  if (mode === 'indexer') {
+    throw new Error('OXIDE_RESOLVER_MODE=indexer runs no gateway: load its settings with loadIndexerConfig');
   }
+  const source = loadHandoverSource();
 
   // Required: with no token, every name is undepositable.
   const depositTokens = requireEnv('OXIDE_RESOLVER_DEPOSIT_TOKENS')
@@ -156,11 +191,8 @@ export function loadConfig(): ResolverConfig {
   return {
     mode,
     operatorPrivateKey: requirePrivateKey('OXIDE_RESOLVER_PRIVATE_KEY'),
-    operatorAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_OPERATOR_ADDRESS')),
-    handoverFromBlock: BigInt(handoverFromBlock),
-    nameRegistryAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS')),
+    ...source,
     resolverAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_ADDRESS')),
-    l1RpcUrl: requireEnv('OXIDE_RESOLVER_L1_RPC_URL'),
     depositTokens,
     httpHost: optionalEnv('OXIDE_RESOLVER_HTTP_HOST') ?? '127.0.0.1',
     httpPort: parseInt(optionalEnv('OXIDE_RESOLVER_HTTP_PORT') ?? '8081', 10),

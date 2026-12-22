@@ -34,11 +34,11 @@ import {
   redactInfuraKeys,
   startGateway,
 } from './gateway.js';
-import { MemoryHandoverCache } from './handover_cache.js';
 import type { RateLimiter } from './rate_limiter.js';
 import type { ResolverStore } from './resolver_store.js';
 import {
   ACCOUNT,
+  CHAIN_ID,
   METADATA_REGISTRY,
   OPERATOR,
   accountSharedSecret,
@@ -195,7 +195,7 @@ async function startStubbedGateway(opts: {
     publicClient,
     depositSIPAFactory: DEPOSIT_SIPA_FACTORY as Address,
     operatorKey: (await operatorKey()).privateKey,
-    handovers: new MemoryHandoverCache(),
+    chainId: BigInt(CHAIN_ID),
   };
   const gateway = await startGateway(config, services, {
     resolve: opts.resolve ?? (() => Promise.resolve(RESOLVE_RESPONSE)),
@@ -457,9 +457,12 @@ describe('computeResolveResponse', () => {
   const token = '0x00000000000000000000000000000000000000d9';
 
   /** A name of ACCOUNT whose record names OPERATOR and the shared secret it sealed, on a table with an open deposit portal. */
-  async function sealedName(record: Record<string, unknown> = {}) {
+  async function sealedName(record: Record<string, unknown> = {}, { index = 'tail' as 'hit' | 'tail' | 'none' } = {}) {
     const key = await operatorKey();
     const { sharedSecret, sharedSecretCommitment } = await accountSharedSecret();
+    const handover = await sealed(key, sharedSecret);
+    const client = sealedLogsClient([handover]);
+    const hit = { cursor: 1n, handover: { ...handover, account: ACCOUNT, blockNumber: 1n, logIndex: 0 } };
     const user = {
       l2Address: `0x${'11'.repeat(32)}` as Hex,
       rollupVersion: 5n,
@@ -488,12 +491,15 @@ describe('computeResolveResponse', () => {
       config: {
         nameRegistryAddress: EthAddress.fromString(REGISTRY_ADDRESS),
         operatorAddress: EthAddress.fromString(OPERATOR),
-        handoverFromBlock: 0n,
         depositTokens: [EthAddress.fromString(token)],
       },
-      store: { nextNonce: () => Promise.resolve(nonces++), pruneNonces: () => Promise.resolve(0) },
+      store: {
+        nextNonce: () => Promise.resolve(nonces++),
+        pruneNonces: () => Promise.resolve(0),
+        readHandover: () => Promise.resolve({ hit, tail: { cursor: 0n }, none: {} }[index]),
+      },
       publicClient: {
-        ...sealedLogsClient([await sealed(key, sharedSecret)]),
+        ...client,
         readContract: ({ functionName, args }: { functionName: string; args: unknown[] }) => {
           if (functionName === 'predictSIPA') {
             predictions.push(args);
@@ -505,14 +511,17 @@ describe('computeResolveResponse', () => {
         getBlock: () => Promise.resolve({ timestamp: 0n }),
       },
       operatorKey: key.privateKey,
-      handovers: new MemoryHandoverCache(),
+      chainId: BigInt(CHAIN_ID),
       log: { info: () => {}, warn: () => {} },
     } as unknown as GatewayDeps;
-    return { deps, sharedSecret, user, predictions, nonces: () => nonces };
+    return { deps, sharedSecret, user, predictions, nonces: () => nonces, calls: client.calls };
   }
 
-  it('proves the salt of the shared secret that the account sealed to this operator', async () => {
-    const { deps, sharedSecret, user, predictions } = await sealedName();
+  it.each([
+    ['tail', ['getBlockNumber', 'getContractEvents']],
+    ['hit', []],
+  ] as const)('proves the salt of the sealed shared secret (index %s) with no chain id read', async (index, reads) => {
+    const { deps, sharedSecret, user, predictions, calls } = await sealedName({}, { index });
 
     const response = await computeResolveResponse(deps, NAME_HASH);
 
@@ -528,9 +537,10 @@ describe('computeResolveResponse', () => {
     const salt = await deriveSharedSecretSalt(sharedSecret, ACCOUNT, 0, 0);
     expect((predictions[0] as unknown[])[1]).toBe(deriveRecoveryCommitment(salt, account).toString());
     expect(decodeAbiParameters(parseAbiParameters('bytes,bytes32[],address'), response)).toEqual(['0xab', [], sipa]);
+    expect(calls).toEqual(reads);
   });
 
-  it.each<[string, Record<string, unknown>, string, RegExp]>([
+  it.each<[string, Record<string, unknown>, string, RegExp, ('none' | 'tail')?]>([
     [
       'a record that names another operator',
       { resolverOperator: '0x00000000000000000000000000000000000000ff' as Address },
@@ -549,8 +559,9 @@ describe('computeResolveResponse', () => {
       'internal_error',
       /does not match the shared secret commitment/,
     ],
-  ])('refuses %s before it spends a nonce', async (_, record, outcome, message) => {
-    const { deps, nonces } = await sealedName(record);
+    ['a name whose operator the indexer has not run for', {}, 'internal_error', /indexer has not run/, 'none'],
+  ])('refuses %s before it spends a nonce', async (_, record, outcome, message, index) => {
+    const { deps, nonces } = await sealedName(record, { index });
 
     const err = await computeResolveResponse(deps, NAME_HASH).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(Error);
