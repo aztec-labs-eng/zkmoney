@@ -10,6 +10,10 @@ zk.money is completely non-custodial and private by default. Users can check the
 - The web wallet, the desktop app, the contracts, the Oxide enclave and the relayer are open source under the MIT or Apache 2.0 license.
 - Users can run a locally hosted wallet on their own devices and choose their own Ethereum RPC, Aztec node and Oxide enclave.
 
+[![ETHBeat's privacy chart and ratings for zk.money](/img/ethbeat-zkmoney-ratings.png)](https://ethbeat.org/privacy/projects/zkmoneyv6)
+
+Source: [ETHBeat's zk.money review](https://ethbeat.org/privacy/projects/zkmoneyv6), 14 December 2026.
+
 ## Trust scorecard
 
 <div class="trust-scorecard">
