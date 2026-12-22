@@ -11,7 +11,8 @@ import {Errors} from "@periphery/Errors.sol";
  * @notice Routes SIPA funds to the correct token portal. With multi-token support, a SIPA commits to a table instead
  * of a portal, allowing the SIPA address to accept any token on that table's list. Each row on ForwardingTable maps to
  * the portal that holds it. For each SIPA factory that a token row lists, the row also sets a sweep tip for relayers
- * and a fee for a 'beneficiary', as fixed amounts of the token. When a SIPA is swept, it reads the row with the factory
+ * and a fee for a 'beneficiary', as fixed amounts of the token. Either can be zero. When a SIPA is swept, it reads the
+ * row with the factory
  * that made it. If the token or the SIPA's factory does not have a row, the sweep reverts and the funds stay in the
  * SIPA to be recovered.
  *
@@ -29,7 +30,8 @@ import {Errors} from "@periphery/Errors.sol";
 contract ForwardingTable is IForwardingTable, Ownable {
   struct Fees {
     uint128 beneficiaryFee;
-    uint128 sweepTip;
+    uint120 sweepTip;
+    bool listed;
   }
 
   struct Row {
@@ -60,7 +62,7 @@ contract ForwardingTable is IForwardingTable, Ownable {
     portal = row.portal;
     require(address(portal) != address(0), Errors.ForwardingTable__TokenNotListed(_token));
     Fees memory fees = row.fees[_sipaFactory];
-    require(fees.sweepTip > 0, Errors.ForwardingTable__FactoryNotListed(_token, _sipaFactory));
+    require(fees.listed, Errors.ForwardingTable__FactoryNotListed(_token, _sipaFactory));
     return (portal, $beneficiary, fees.beneficiaryFee, fees.sweepTip);
   }
 
@@ -102,11 +104,10 @@ contract ForwardingTable is IForwardingTable, Ownable {
     for (uint256 i = 0; i < _factories.length; i++) {
       FactoryFees memory entry = _factories[i];
       require(entry.sipaFactory != address(0), Errors.ForwardingTable__ZeroFactory());
-      require(
-        fees[entry.sipaFactory].sweepTip == 0, Errors.ForwardingTable__FactoryAlreadyListed(_token, entry.sipaFactory)
-      );
-      require(entry.sweepTip > 0, Errors.ForwardingTable__ZeroSweepTip());
-      fees[entry.sipaFactory] = Fees({beneficiaryFee: entry.beneficiaryFee, sweepTip: entry.sweepTip});
+      require(!fees[entry.sipaFactory].listed, Errors.ForwardingTable__FactoryAlreadyListed(_token, entry.sipaFactory));
+      require(entry.sweepTip <= type(uint120).max, Errors.ForwardingTable__SweepTipTooLarge(entry.sweepTip));
+      fees[entry.sipaFactory] =
+        Fees({beneficiaryFee: entry.beneficiaryFee, sweepTip: uint120(entry.sweepTip), listed: true});
     }
   }
 

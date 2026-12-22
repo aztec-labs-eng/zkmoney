@@ -7,6 +7,7 @@ import {
   encodeFunctionData,
   getContractAddress,
   numberToHex,
+  toFunctionSelector,
   zeroHash,
 } from 'viem';
 
@@ -39,6 +40,31 @@ export function encodeDeploySIPA(args: SipaCloneArgs): Hex {
     args: [args.intentHash, args.recoveryCommitment, args.resweepable],
   });
 }
+
+/** The args of `ISIPAFactory.deployAndSweep`: the clone args with the intent data for its hash, and the sweep's. */
+export interface DeployAndSweepArgs {
+  recoveryCommitment: Hex;
+  resweepable: boolean;
+  token: Address;
+  /** The address that the sweep tip goes to. */
+  relayer: Address;
+  intentData: Hex;
+  proofs: Hex;
+}
+
+/** `ISIPAFactory.deployAndSweep(...)` calldata: one call that sweeps a SIPA whether or not it has code. */
+export function encodeDeployAndSweep(args: DeployAndSweepArgs): Hex {
+  return encodeFunctionData({
+    abi: ISIPAFactoryAbi,
+    functionName: 'deployAndSweep',
+    args: [args.recoveryCommitment, args.resweepable, args.token, args.relayer, args.intentData, args.proofs],
+  });
+}
+
+/** The selector of `ISIPAFactory.deployAndSweep`, which a relay policy names. */
+export const DEPLOY_AND_SWEEP_SELECTOR = toFunctionSelector(
+  'deployAndSweep(bytes32,bool,address,address,bytes,bytes)',
+);
 
 /** The implementation that the factory deployed in its constructor. Each SIPA of the factory is a clone of it. */
 export async function readSIPAImplementation(publicClient: PublicClient, sipaFactory: Address): Promise<Address> {

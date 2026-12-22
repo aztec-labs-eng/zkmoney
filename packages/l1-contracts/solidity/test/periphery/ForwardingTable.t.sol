@@ -81,14 +81,15 @@ contract ForwardingTableTest is Test {
     _deploy(owner, funder, rows);
   }
 
-  function test_constructorRejectsAnInitialRowWithAZeroSweepTip() public {
+  function test_constructorListsAnInitialRowWithAZeroSweepTip() public {
     IForwardingTable.InitialRow[] memory rows = new IForwardingTable.InitialRow[](1);
     rows[0] = IForwardingTable.InitialRow({
       token: dai, portal: daiPortal, factories: _one(DEPOSIT_FACTORY, BENEFICIARY_FEE, 0)
     });
 
-    vm.expectRevert(Errors.ForwardingTable__ZeroSweepTip.selector);
-    _deploy(owner, funder, rows);
+    (,, uint128 beneficiaryFee, uint128 sweepTip) = _deploy(owner, funder, rows).rowFor(dai, DEPOSIT_FACTORY);
+    assertEq(beneficiaryFee, BENEFICIARY_FEE);
+    assertEq(sweepTip, 0);
   }
 
   function test_constructorPinsRollupVersionOwnerAndBeneficiary() public view {
@@ -212,7 +213,7 @@ contract ForwardingTableTest is Test {
 
   function testFuzz_addRowStoresAnyAmounts(address _sipaFactory, uint128 _beneficiaryFee, uint128 _sweepTip) public {
     address sipaFactory = address(uint160(bound(uint160(_sipaFactory), 1, type(uint160).max)));
-    _sweepTip = uint128(bound(_sweepTip, 1, type(uint128).max));
+    _sweepTip = uint128(bound(_sweepTip, 0, type(uint120).max));
     vm.prank(owner);
     table.addRow(dai, daiPortal, _one(sipaFactory, _beneficiaryFee, _sweepTip));
 
@@ -236,16 +237,51 @@ contract ForwardingTableTest is Test {
     table.addRow(dai, IOxidePortal(address(0)), fees);
   }
 
-  function test_addRowRejectsZeroSweepTip() public {
-    IForwardingTable.FactoryFees[] memory fees = new IForwardingTable.FactoryFees[](2);
-    fees[0] = IForwardingTable.FactoryFees({
-      sipaFactory: DEPOSIT_FACTORY, beneficiaryFee: BENEFICIARY_FEE, sweepTip: SWEEP_TIP
-    });
-    fees[1] =
-      IForwardingTable.FactoryFees({sipaFactory: REGISTRATION_FACTORY, beneficiaryFee: BENEFICIARY_FEE, sweepTip: 0});
-    vm.expectRevert(Errors.ForwardingTable__ZeroSweepTip.selector);
+  function test_addRowListsAFactoryWithNoFeeAndNoTip() public {
+    vm.prank(owner);
+    table.addRow(dai, daiPortal, _one(REGISTRATION_FACTORY, 0, 0));
+
+    (IOxidePortal portal,, uint128 beneficiaryFee, uint128 sweepTip) = table.rowFor(dai, REGISTRATION_FACTORY);
+    assertEq(address(portal), address(daiPortal));
+    assertEq(beneficiaryFee, 0);
+    assertEq(sweepTip, 0);
+  }
+
+  function test_aFactoryListedWithNoFeeAndNoTipCannotBeListedAgain() public {
+    vm.startPrank(owner);
+    table.addRow(dai, daiPortal, _one(REGISTRATION_FACTORY, 0, 0));
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.ForwardingTable__FactoryAlreadyListed.selector, dai, REGISTRATION_FACTORY)
+    );
+    table.addFactories(dai, _one(REGISTRATION_FACTORY, BENEFICIARY_FEE, SWEEP_TIP));
+    vm.stopPrank();
+  }
+
+  function test_aFactoryThatIsNotListedHasNoRow() public {
+    vm.prank(owner);
+    table.addRow(dai, daiPortal, _one(DEPOSIT_FACTORY, 0, 0));
+
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.ForwardingTable__FactoryNotListed.selector, dai, REGISTRATION_FACTORY)
+    );
+    table.rowFor(dai, REGISTRATION_FACTORY);
+  }
+
+  function test_addRowRejectsASweepTipAbove120Bits() public {
+    uint128 tooLarge = uint128(type(uint120).max) + 1;
+    IForwardingTable.FactoryFees[] memory fees = _one(DEPOSIT_FACTORY, BENEFICIARY_FEE, tooLarge);
+    vm.expectRevert(abi.encodeWithSelector(Errors.ForwardingTable__SweepTipTooLarge.selector, tooLarge));
     vm.prank(owner);
     table.addRow(dai, daiPortal, fees);
+  }
+
+  function test_addRowAcceptsTheLargestSweepTip() public {
+    uint128 largest = uint128(type(uint120).max);
+    vm.prank(owner);
+    table.addRow(dai, daiPortal, _one(DEPOSIT_FACTORY, BENEFICIARY_FEE, largest));
+
+    (,,, uint128 sweepTip) = table.rowFor(dai, DEPOSIT_FACTORY);
+    assertEq(sweepTip, largest);
   }
 
   function test_addRowRejectsTheZeroFactory() public {
@@ -278,7 +314,6 @@ contract ForwardingTableTest is Test {
   }
 
   function testFuzz_addFactoriesRejectsAChangeToAListedFactory(uint128 _beneficiaryFee, uint128 _sweepTip) public {
-    _sweepTip = uint128(bound(_sweepTip, 1, type(uint128).max));
     vm.startPrank(owner);
     table.addRow(dai, daiPortal, _one(DEPOSIT_FACTORY, BENEFICIARY_FEE, SWEEP_TIP));
 
