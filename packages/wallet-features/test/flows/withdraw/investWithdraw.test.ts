@@ -4,7 +4,6 @@ import { USD_PRICE_DECIMALS, type Lookup } from "@obsidion/front-core/headless"
 import { fmt } from "../../../src/fmt"
 import { assetFigure } from "../../../src/format"
 import copy from "../../../src/withdraw/investWithdraw.copy"
-import quoteCopy from "../../../src/withdraw/withdrawQuote.copy"
 import {
   selectInvestBurn,
   investFigures,
@@ -202,12 +201,11 @@ describe("selectInvestWithdrawLines", () => {
     expect(lines(over).problemLine).toBe(line)
   })
 
-  it("prices every fee and what arrives, noting and listing the protocol fee", () => {
+  it("prices every fee and what arrives, listing the protocol fee", () => {
     const read = lines({ quoted: QUOTE })
     expect(read.fee).toEqual({
       label: copy.fee,
       value: figures.priced(100n),
-      note: fmt(quoteCopy.protocolFee, { fee: figures.priced(70n) }),
       rows: [
         { label: copy.feeBreakdown.network, value: figures.priced(30n) },
         { label: copy.feeBreakdown.protocol, value: figures.priced(70n) },
@@ -216,7 +214,7 @@ describe("selectInvestWithdrawLines", () => {
     expect(read.receives).toEqual({ label: copy.receives, value: figures.priced(QUOTE.receives) })
   })
 
-  it("writes no figure and no note before a quote", () => {
+  it("writes no figure and no fee rows before a quote", () => {
     const read = lines()
     expect(read.fee).toEqual({ label: copy.fee, value: figures.priced(undefined) })
     expect(read.receives.value).toBe(figures.priced(undefined))

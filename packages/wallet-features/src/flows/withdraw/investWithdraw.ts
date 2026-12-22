@@ -3,7 +3,6 @@ import type { AssetPrice, Lookup } from "@obsidion/front-core/headless"
 import { fmt } from "../../fmt"
 import { assetFigure } from "../../format"
 import copy from "../../withdraw/investWithdraw.copy"
-import quoteCopy from "../../withdraw/withdrawQuote.copy"
 import { unitsUsd } from "../token/unitsUsd"
 
 /** What a withdrawal of an investing asset as ETH costs and pays, in the asset's base units. */
@@ -171,7 +170,6 @@ export function selectInvestWithdrawLines(input: {
     value: priced(quoted && investWithdrawFee(quoted)),
     ...(quoted?.protocolFee
       ? {
-          note: fmt(quoteCopy.protocolFee, { fee: priced(quoted.protocolFee) }),
           rows: [
             { label: copy.feeBreakdown.network, value: priced(quoted.networkFee) },
             { label: copy.feeBreakdown.protocol, value: priced(quoted.protocolFee) },

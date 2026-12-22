@@ -42,7 +42,8 @@ export function InvestWithdrawSheet({
       "unknown",
       navigator.clipboard.readText().then((text) => setAddress(text.trim())),
     )
-  const facts = [w.fee, w.receives]
+  const fee = { label: w.fee.label, value: w.fee.value }
+  const receives = w.receives
   const dismiss = phase === "working" ? undefined : onClose
 
   return (
@@ -153,8 +154,7 @@ export function InvestWithdrawSheet({
                 {problemLine}
               </span>
             )}
-            <FactBox facts={[facts[0]!]} summary={[facts[1]!]} />
-            <p className="ww-sheet__note">{copy.arrival}</p>
+            <FactBox facts={[fee]} summary={[receives]} />
           </div>
           <PrimaryGradientButton
             title={copy.review}
@@ -173,12 +173,20 @@ export function InvestWithdrawSheet({
                 { label: copy.from, value: copy.invest },
                 { label: copy.to, value: recipient && <L1AddressText address={recipient} /> },
                 { label: copy.amount, value: priced(quoted?.amount) },
-                facts[0]!,
+                {
+                  ...fee,
+                  ...(w.fee.rows && {
+                    hint: {
+                      label: copy.feeBreakdown.title,
+                      title: copy.feeBreakdown.title,
+                      rows: w.fee.rows,
+                    },
+                  }),
+                },
               ]}
-              summary={[facts[1]!]}
+              summary={[receives]}
             />
             {requoted && <Warning tone="warning" title={copy.requoted} />}
-            <p className="ww-sheet__note">{copy.arrival}</p>
           </div>
           <SponsoredActionNotice reason={unsponsored} />
           <PrimaryGradientButton

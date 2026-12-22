@@ -32,13 +32,13 @@ export default {
   fee: "Fee",
   /** The rows the review's fee info lists. Proposed copy, pending review. */
   feeBreakdown: {
+    title: "How the fee adds up",
     network: "Network fee",
     protocol: "Protocol fee",
   },
   /** An amount of the asset beside what it is worth in dollars. */
   priced: "{amount} ({usd})",
   receives: "You receive",
-  arrival: "ETH arrives in one Ethereum transaction, once the network confirms your withdrawal.",
   review: "Review",
   from: "From",
   // Proposed copy, pending review: the account renamed from Invest.
