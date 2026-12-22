@@ -54,7 +54,7 @@ This contract is replaceable, in the case that we need to change what metadata i
 
 Write methods for users:
 
-- `setUserRecord(user, record, handover)`, which writes the whole record. A write that creates the record or changes its shared secret commitment or its operator takes the shared secret sealed to the operator, the handover. Any other write takes an empty handover, or a handover that re-seals the same shared secret, for example to the operator's new key. The registry does not check the handover: the wallet sends it, and the gateway checks it when it opens it. Each write with a handover emits it in `ResolverSharedSecretSealed`.
+- `setUserRecord(user, record, handover)`, which writes the whole record. A write that creates the record or changes its shared secret commitment or its operator takes the shared secret sealed to the operator, the handover. Any other write takes an empty handover, or a handover that re-seals the same shared secret, as a future change of the operator's key would need. The registry does not check the handover: the wallet sends it, and the gateway checks it when it opens it. Each write with a handover emits it in `ResolverSharedSecretSealed`.
 - `updateL2Address(user, l2Address, rollupVersion)`, which writes the L2 address and its rollup version.
 - `updateResolution(user, operator, sharedSecretCommitment, handover)`, which moves the account to another operator with a new shared secret and its handover.
 
