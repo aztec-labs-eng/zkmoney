@@ -85,6 +85,8 @@ const TARGETS = {
   FPCFunderTestnet: { root: FOUNDRY_OUT, rel: 'FPCFunderTestnet.sol/FPCFunderTestnet.json' },
   FPCFunderDAI: { root: FOUNDRY_OUT, rel: 'FPCFunderDAI.sol/FPCFunderDAI.json' },
   FPCFunderFeePool: { root: FOUNDRY_OUT, rel: 'FPCFunderFeePool.sol/FPCFunderFeePool.json' },
+  // Deposits the FeePool's fee asset into aztec-relay's vault, as the relay balance of the ClaimFPC.
+  RelayFunderFeePool: { root: FOUNDRY_OUT, rel: 'RelayFunderFeePool.sol/RelayFunderFeePool.json' },
   FeePool: { root: FOUNDRY_OUT, rel: 'FeePool.sol/FeePool.json' },
   // Test-only UniversalRouter stand-in — e2e etches it at the funder's pinned router address.
   MockSwapRouter: { root: FOUNDRY_OUT, rel: 'MockSwapRouter.sol/MockSwapRouter.json' },
