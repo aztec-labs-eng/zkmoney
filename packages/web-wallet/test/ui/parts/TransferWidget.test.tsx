@@ -4,12 +4,11 @@
  */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { TransferSide } from "../../../src/ui/parts/TransferWidget/TransferWidget"
-
-vi.mock("@obsidion/web-ds", () => ({ Icon: () => null }))
-
-const { TransferWidget } = await import("../../../src/ui/parts/TransferWidget/TransferWidget")
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import {
+  TransferWidget,
+  type TransferSide,
+} from "../../../src/ui/parts/TransferWidget/TransferWidget"
 
 const side = (label: string, approx: boolean): TransferSide => ({
   label,
