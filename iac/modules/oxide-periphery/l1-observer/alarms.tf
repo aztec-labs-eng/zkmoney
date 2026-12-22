@@ -319,10 +319,10 @@ resource "aws_cloudwatch_metric_alarm" "migration_subsidy_low" {
   for_each = local.observer_token_alarm_mi
 
   alarm_name        = "zkmoney-l1-observer-migration-subsidy-low-${var.target}${local.observer_token_suffix[each.key]}"
-  alarm_description = "The migration subsidies of a label hold less than ${var.subsidy_low_tokens} tokens. Relayers lose the migration subsidy when it runs out, and a migration then needs a tip that pays the relayer. Find the label in oxide.l1_observer.migration.subsidy_balance and fund the MigrationSubsidy of its migration feature. Ignore this alarm after the migration ends and the owner defunds the subsidy."
+  alarm_description = "The migration subsidies of a label hold less than ${var.migration_subsidy_low_tokens} tokens. Relayers lose the migration subsidy when it runs out, and a migration then needs a tip that pays the relayer. Find the label in oxide.l1_observer.migration.subsidy_balance and fund the MigrationSubsidy of its migration feature. Ignore this alarm after the migration ends and the owner defunds the subsidy."
 
   comparison_operator = "LessThanThreshold"
-  threshold           = var.subsidy_low_tokens
+  threshold           = var.migration_subsidy_low_tokens
   evaluation_periods  = 1
   treat_missing_data  = "ignore"
 

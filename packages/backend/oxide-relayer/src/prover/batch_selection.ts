@@ -36,7 +36,7 @@ export interface BatchSelectionOpts<T> {
  *
  * Fill to the item cap, then drop the lowest-tip candidate one at a time and stop once the profit stops increasing.
  *
- * Over generic T as it's used for both ProvenWithdrawalJob and PendingProverClaim and these 2 have different shape.
+ * Generic over T: a proven withdrawal and a pending prover claim have different shapes.
  */
 export async function selectProfitableBatch<T>(
   candidates: readonly T[],

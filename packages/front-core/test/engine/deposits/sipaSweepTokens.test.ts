@@ -6,7 +6,7 @@ import {
   type SipaIntentName,
 } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { sipaSweepTokens } from "../../src/oxide/sipaSweepTokens"
+import { sipaSweepTokens } from "../../../src/engine/deposits/sipaSweepTokens"
 
 const TEST = `0x${"7e".repeat(20)}`
 const SECOND = `0x${"8e".repeat(20)}`

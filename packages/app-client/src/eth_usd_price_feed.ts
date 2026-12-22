@@ -1,7 +1,7 @@
 import { MULTI_CALL_3_ADDRESS } from '@aztec-labs/ethereum/contracts';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { ETH_USD_FEED_BY_CHAIN_ID } from '@obsidion/core/constants';
+import { ETH_USD_FEED_BY_CHAIN_ID, ETH_USD_MAX_PRICE_AGE_SECONDS } from '@obsidion/core/constants';
 
 import { type PublicClient, multicall3Abi } from 'viem';
 
@@ -28,13 +28,6 @@ export const AGGREGATOR_V3_READ_ABI = [
     stateMutability: 'view',
   },
 ] as const;
-
-/**
- * Max age of a feed answer before it is rejected as stale: the 1h heartbeat of the feed plus 5 minutes for the round
- * to get on-chain. The same value as `EthUsdMinOutLib.MAX_PRICE_AGE`, which the L1 contracts use. If this value is
- * smaller, the relayer refuses to price while the contracts accept the answer.
- */
-export const ETH_USD_MAX_PRICE_AGE_SECONDS = 65n * 60n;
 
 /** The decimals of every ETH/USD feed in `ETH_USD_FEED_BY_CHAIN_ID`. */
 export const ETH_USD_FEED_DECIMALS = 8n;

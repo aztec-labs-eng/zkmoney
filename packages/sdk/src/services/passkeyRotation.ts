@@ -435,8 +435,9 @@ async function readStateAt(
 
 /**
  * Whether the signed operation can still run. `superseded`: the factory now clones another add-passkey
- * implementation, so funding the SIPA would strand the tokens at a clone no sweep creates. `applied` holds at the settled block (`L1_SETTLED_DEPTH` behind
- * the tip); `applied-pending` is applied at the latest block only.
+ * implementation, so funding the SIPA would strand the tokens at a clone no sweep creates. `applied`
+ * holds at the settled block (`L1_SETTLED_DEPTH` behind the tip); `applied-pending` is applied at the
+ * latest block only.
  */
 export type RotationFundability = "fundable" | "superseded" | "applied" | "applied-pending"
 
@@ -829,7 +830,13 @@ export async function buildBackupSweep(
   tuple: BackupRotationTuple,
 ): Promise<BroadcastL1Operation> {
   const sipaFactory = addPasskeyFactory(tuple)
-  const operation = buildAddPasskeySweep(rotation, signature, {
+  await assertFactoryDeploysSipa(client, {
+    sipaFactory,
+    deployArgs: rotation.deployArgs,
+    intentData: encodeAddPasskeyIntentData(rotation.intent),
+    sipa: rotation.sipa,
+  })
+  return buildAddPasskeySweep(rotation, signature, {
     addPasskeySIPAFactory: sipaFactory,
     token: tuple.token,
     operationExecutor: tuple.operationExecutor,
@@ -838,13 +845,6 @@ export async function buildBackupSweep(
       EthAddress.fromString(rotation.sipa),
     ),
   })
-  await assertFactoryDeploysSipa(client, {
-    sipaFactory,
-    deployArgs: rotation.deployArgs,
-    intentData: encodeAddPasskeyIntentData(rotation.intent),
-    sipa: rotation.sipa,
-  })
-  return operation
 }
 
 export interface FundingAmount {

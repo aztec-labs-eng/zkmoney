@@ -857,15 +857,15 @@ const REFUND_TX_GAS: Record<FrozenRefundKind, bigint> = {
 }
 
 /**
- * What sending refunds of `kinds` costs their sender, in wei and 18-decimal USD, at the current gas price. `usdPerEth`
- * is `readEthUsd`'s price.
+ * What sending refunds of `kinds` costs their sender, in 18-decimal USD, at the current gas price.
+ * `usdPerEth` is `readEthUsd`'s price.
  */
 export async function estimateFrozenSelfRefundCost(
   client: PublicClient,
   usdPerEth: bigint,
   kinds: readonly FrozenRefundKind[],
-) {
+): Promise<bigint> {
   const gasPrice = await client.getGasPrice()
-  const wei = kinds.reduce((sum, kind) => sum + REFUND_TX_GAS[kind] * gasPrice, 0n)
-  return { wei, usd: weiToUSD(wei, usdPerEth) }
+  const gas = kinds.reduce((sum, kind) => sum + REFUND_TX_GAS[kind], 0n)
+  return weiToUSD(gas * gasPrice, usdPerEth)
 }

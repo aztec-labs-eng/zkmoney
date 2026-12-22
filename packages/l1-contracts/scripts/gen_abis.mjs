@@ -83,8 +83,8 @@ const TARGETS = {
   MockOperation: { root: FOUNDRY_OUT, rel: 'MockOperation.sol/MockOperation.json' },
   // Test-only operation target — runs its paid work in a try/catch; e2e checks the relayer's gas estimate with it.
   MockCatchingOperation: { root: FOUNDRY_OUT, rel: 'MockCatchingOperation.sol/MockCatchingOperation.json' },
-  // Test-only operation target — pays more on its first call in a block, as a payout that depends on the sUSDS drip does; the
-  // relayer's anvil quote test runs it.
+  // Test-only operation target — pays more on its first call in a block, as a payout that depends on the sUSDS drip
+  // does; the relayer's anvil quote test runs it.
   MockOncePerBlockOperation: {
     root: FOUNDRY_OUT,
     rel: 'MockOncePerBlockOperation.sol/MockOncePerBlockOperation.json',

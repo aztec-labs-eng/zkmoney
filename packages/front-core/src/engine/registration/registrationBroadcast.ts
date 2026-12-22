@@ -155,7 +155,7 @@ export async function registrationBroadcastCalls(
     ),
     noticeboardPostInteractions(wallet, contractService, payload.recovery),
   ])
-  const sweeps = await buildSipaSweepBroadcasts(token, broadcaster, {
+  const sweeps = buildSipaSweepBroadcasts(token, broadcaster, {
     recipient: AztecAddress.fromStringUnsafe(payload.recipient),
     sharedSecretSalt: Fr.fromString(payload.sharedSecretSalt),
     resweepable: payload.sipaArgs.resweepable,

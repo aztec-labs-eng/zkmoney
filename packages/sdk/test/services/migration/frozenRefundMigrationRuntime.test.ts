@@ -105,8 +105,7 @@ describe("estimateFrozenSelfRefundCost", () => {
       "note",
       "frozen-deposit",
     ])
-    expect(cost.wei).toBe((2n * 1_015_000n + 1_005_000n) * 10n ** 9n)
     // 0.003035 ETH at $2,000.
-    expect(cost.usd).toBe(607n * 10n ** 16n)
+    expect(cost).toBe(607n * 10n ** 16n)
   })
 })

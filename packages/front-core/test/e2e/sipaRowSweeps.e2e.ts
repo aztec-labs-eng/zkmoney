@@ -85,7 +85,7 @@ import {
   setupClaimFPC,
 } from "../../../sdk/test/utils/claimFpc/claimFpcFixture.js"
 import { getChainTimestamp } from "../../../sdk/test/utils/index.js"
-import { sipaSweepTokens } from "../../src/oxide/sipaSweepTokens"
+import { sipaSweepTokens } from "../../src/engine/deposits/sipaSweepTokens"
 import { claimSipaDeposits, type SipaClaimDeps } from "../../src/oxide/sipaClaim"
 import { scanSipaDeposits, type SipaScanDeps } from "../../src/oxide/sipaScan"
 import { sipaRows, type SipaRow } from "../../src/oxide/sipaRows"

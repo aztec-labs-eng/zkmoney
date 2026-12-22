@@ -1,8 +1,7 @@
-import { ETH_USD_FEED_BY_CHAIN_ID } from '@obsidion/core/constants';
+import { ETH_USD_FEED_BY_CHAIN_ID, ETH_USD_MAX_PRICE_AGE_SECONDS } from '@obsidion/core/constants';
 
 import { type Address, type PublicClient, erc20Abi, parseAbi } from 'viem';
 
-const MAX_PRICE_AGE_SECONDS = 3_600n;
 const PRICE_FEED_ABI = parseAbi([
   'function latestRoundData() view returns (uint80, int256, uint256, uint256, uint80)',
   'function decimals() view returns (uint8)',
@@ -28,7 +27,7 @@ export async function readTokenWeiPerEth(
       tokens.map(address => client.readContract({ address, abi: erc20Abi, functionName: 'decimals' })),
     ),
   ]);
-  if (answer <= 0n || updatedAt > nowSeconds || nowSeconds - updatedAt > MAX_PRICE_AGE_SECONDS) {
+  if (answer <= 0n || updatedAt > nowSeconds || nowSeconds - updatedAt > ETH_USD_MAX_PRICE_AGE_SECONDS) {
     throw new Error(`the price feed ${feed} answer is not positive or is stale`);
   }
   return new Map(

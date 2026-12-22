@@ -1181,7 +1181,7 @@ describe('L1OperationSubmitter', () => {
   });
 
   describe('a withdrawal finalization that targets a forwarder', () => {
-    /** A contract that names the Portal in `PORTAL()`: the withdrawal subsidy that an older wallet targets, or a fake one. */
+    /** Names the Portal in `PORTAL()`: the withdrawal subsidy that an older wallet targets, or a fake one. */
     const FORWARDER = EthAddress.random();
     const COMPLETED_CALLDATA = '0xc0ffee' as Hex;
     const FINALIZATION = { ...OPERATION, target: FORWARDER, condition: L1OperationCondition.messageInOutbox() };

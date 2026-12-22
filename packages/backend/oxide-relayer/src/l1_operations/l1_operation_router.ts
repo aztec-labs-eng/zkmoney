@@ -57,7 +57,10 @@ export class L1OperationRouter {
   private readonly workers = new Map<string, RoutedDeployment[]>();
   /** The store of each running worker, by `addressKey` of its Portal. */
   private readonly stores = new Map<string, Pick<StateStore, 'getPendingL1Operation'>>();
-  /** The Portal that each finalization target forwards to, by `addressKey` of the target. The target's `PORTAL()` is immutable. */
+  /**
+   * The Portal that each finalization target forwards to, by `addressKey` of the target. The target's `PORTAL()` is
+   * immutable.
+   */
   private readonly forwardedPortals = new Map<string, EthAddress>();
 
   constructor(
@@ -152,7 +155,7 @@ const TRANSPORT_FAILURES = [
 /**
  * Returns the Portal that the target names in `PORTAL()`, or undefined when it does not answer with an address. A
  * finalization request that an older wallet broadcasts targets the withdrawal subsidy of its executor, which forwards
- * the withdrawal to that Portal.
+ * the withdrawal to that Portal. Remove this read, and `forwardedPortals`, once no such request is pending.
  */
 async function readForwardedPortal(
   client: Pick<PublicClient, 'readContract'>,

@@ -104,7 +104,7 @@ async function refundGasUsd(
   const kinds = reads.flatMap(({ read }) => planFrozenSelfRefunds(read).map((batch) => batch.kind))
   if (!kinds.length) return undefined
   const usdPerEth = await page.ethUsd.read()
-  return (await estimateFrozenSelfRefundCost(l1PublicClient(page.config), usdPerEth, kinds)).usd
+  return estimateFrozenSelfRefundCost(l1PublicClient(page.config), usdPerEth, kinds)
 }
 
 /** `pace`: the page's, which the zk.money route's settle wait reads on. */
