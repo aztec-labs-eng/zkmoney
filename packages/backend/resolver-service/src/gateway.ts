@@ -46,8 +46,8 @@ export type GatewayDeps = {
   store: ResolverStore;
   publicClient: PublicClient;
   rateLimiter: RateLimiter;
-  /** The operator's private keys as native, non-extractable keys, in the order of `config.operatorPrivateKeys`. */
-  operatorKeys: CryptoKey[];
+  /** The operator's private key as a native, non-extractable key. */
+  operatorKey: CryptoKey;
   handovers: HandoverCache;
   log: ReturnType<typeof createLogger>;
   /** Resolution core; injectable so gateway tests can stub the proving path. */
@@ -407,7 +407,7 @@ export async function startGateway(
   config: ResolverConfig,
   services: Pick<
     GatewayDeps,
-    'store' | 'rateLimiter' | 'publicClient' | 'depositSIPAFactory' | 'operatorKeys' | 'handovers'
+    'store' | 'rateLimiter' | 'publicClient' | 'depositSIPAFactory' | 'operatorKey' | 'handovers'
   >,
   overrides: Partial<Pick<GatewayDeps, 'resolve' | 'telemetry' | 'flushAfterEachRequest' | 'log'>> = {},
 ): Promise<RunningGateway> {
