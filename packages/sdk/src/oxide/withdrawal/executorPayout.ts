@@ -155,7 +155,6 @@ export function executorPayoutAdapters(
   return [...converts, ...sells]
 }
 
-/** The adapters of every swapped payout. */
 const SWAPPED_PAYOUT_ADAPTERS = (["USDC", "USDT"] as const).flatMap((output) =>
   executorPayoutAdapters(output, true),
 )

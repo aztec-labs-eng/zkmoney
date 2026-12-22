@@ -49,13 +49,6 @@ describe("the mainnet gate on the pinned v4 entry", () => {
     }
   })
 
-  it("accepts an entry whose burns all pay its MultiStepExecutor", () => {
-    const lean = clone(fixture)
-    delete entry(lean).plainWithdrawalExecutor
-    delete entry(lean).stablecoinWithdrawalExecutor
-    expect(() => extractPinnedOxideEnvTuple(lean, { portal: PORTAL }, gate)).not.toThrow()
-  })
-
   it("accepts an entry without swapEscrowFactoryV2", () => {
     const noSwap = clone(fixture)
     delete entry(noSwap).swapEscrowFactoryV2

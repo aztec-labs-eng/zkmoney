@@ -30,7 +30,7 @@ describe("resolveWithdrawalWiring", () => {
     expect(resolveWithdrawalWiring(makeTuple())).toEqual({
       portal: PORTAL,
       l2Token: L2_TOKEN,
-      plainWithdrawalExecutor: EXECUTOR,
+      executor: EXECUTOR,
     })
   })
 
@@ -42,7 +42,7 @@ describe("resolveWithdrawalWiring", () => {
     expect(resolveWithdrawalWiring(makeTuple({ plainWithdrawalExecutor: undefined }))).toEqual({
       portal: PORTAL,
       l2Token: L2_TOKEN,
-      plainWithdrawalExecutor: undefined,
+      executor: undefined,
     })
   })
 

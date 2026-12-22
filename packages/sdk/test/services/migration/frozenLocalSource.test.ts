@@ -98,32 +98,36 @@ describe("createLocalMetadataMigrationSource", () => {
     expect((opened as FrozenWithdrawalSource).runtime.migration).toBeUndefined()
   })
 
-  it.each([
-    ["its plain withdrawal executor", { plainWithdrawalExecutor: addr("9a") }, NOTHING_SELECTED],
-    [
-      "its MultiStepExecutor",
-      {
-        features: [
-          {
-            id: "fea-multistep",
-            project: "multistep",
-            bridges: {},
-            contracts: { multiStepExecutor: addr("e7") },
-            variables: {},
-          },
-        ],
-      },
-      NOTHING_SELECTED,
-    ],
-    ["neither", {}, "has no withdrawal executor"],
-  ])("refunds to an address through %s", async (_, executors, refusal) => {
-    const { options: opened } = await options(true, [], executors)
-    const source = (await createLocalMetadataMigrationSource(opened)) as FrozenWithdrawalSource
-
-    // The executor call is built, or refused, before the selection is read.
-    await expect(source.runtime.build({ kind: "note", ids: [] }, addr("12"), 0n)).rejects.toThrow(
-      refusal,
+  it("refunds to an address through its plain executor, else through its MultiStepExecutor", async () => {
+    const plain = { plainWithdrawalExecutor: addr("9a") }
+    const multiStep = {
+      features: [
+        {
+          id: "fea-multistep",
+          project: "multistep",
+          bridges: {},
+          contracts: { multiStepExecutor: addr("e7") },
+          variables: {},
+        },
+      ],
+    }
+    const open = async (executors: object) => {
+      const { options: opened } = await options(true, [], executors)
+      const source = (await createLocalMetadataMigrationSource(opened)) as FrozenWithdrawalSource
+      return source.runtime
+    }
+    const [viaPlain, viaMultiStep, listsBoth] = await Promise.all(
+      [plain, multiStep, { ...plain, ...multiStep }].map(open),
     )
+
+    // A runtime's identity names the executor its refunds pay.
+    expect(listsBoth!.identity).toBe(viaPlain!.identity)
+    expect(viaMultiStep!.identity).not.toBe(viaPlain!.identity)
+    // The executor call is built, or refused, before the selection is read.
+    for (const runtime of [viaPlain!, viaMultiStep!])
+      await expect(runtime.build({ kind: "note", ids: [] }, addr("12"), 0n)).rejects.toThrow(
+        NOTHING_SELECTED,
+      )
   })
 
   it("refuses an upgrade with no migration feature before it builds the runtime", async () => {

@@ -485,3 +485,23 @@ test("the mainnet gate holds a deployment with a forwarding table to a non-zero 
     undefined,
   )
 })
+
+test("the mainnet gate holds a deployment to an executor that releases each bridge's withdrawals", () => {
+  const load = (features, plainWithdrawalExecutor) => {
+    const manifest = twoBridges()
+    Object.assign(manifest.deployments[0], { features })
+    Object.assign(manifest.deployments[0].bridges[1], { plainWithdrawalExecutor })
+    return pinnedOxideDeployment(manifest, { portal: DAI_PORTAL }, { requireProdSchema: true })
+  }
+  const multistep = {
+    "fea-multistep-v6": {
+      project: "multistep",
+      bridges: {},
+      contracts: { multiStepExecutor: `0x${"e7".repeat(20)}` },
+    },
+  }
+
+  assert.equal(load(multistep, undefined).deployment.bridges.length, 2)
+  assert.equal(load({}, `0x${"9a".repeat(20)}`).deployment.bridges.length, 2)
+  assert.throws(() => load({}, undefined), /no withdrawal executor/)
+})

@@ -17,10 +17,10 @@ export interface WithdrawalWiring {
   /** The L2 token whose burns the tracker reads. */
   l2Token: string
   /**
-   * The plain executor the bridge lists, which only a record that names no executor of its own
-   * reads. Absent where every burn pays the `MultiStepExecutor`.
+   * The executor a burn that names none of its own paid: the bridge's plain one. Absent where the
+   * bridge lists none.
    */
-  plainWithdrawalExecutor?: Hex
+  executor?: Hex
 }
 
 /**
@@ -36,6 +36,6 @@ export function resolveWithdrawalWiring(tuple: OxideEnvTuple): WithdrawalWiring 
     portal: tuple.portal as Hex,
     // Load-bearing: the L2 oxide-token address, NOT the L1 portal.
     l2Token: tuple.l2Token,
-    plainWithdrawalExecutor: tuple.plainWithdrawalExecutor as Hex | undefined,
+    executor: tuple.plainWithdrawalExecutor as Hex | undefined,
   }
 }

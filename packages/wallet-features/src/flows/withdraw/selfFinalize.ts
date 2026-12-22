@@ -269,15 +269,14 @@ export async function selfFinalize(
   const wiring =
     recordWiring(record) ??
     legacyWiring(record, resolveWithdrawalWiring(opts.tuple ?? (await chain.oxideTuple.read())))
-  if (!wiring?.plainWithdrawalExecutor)
-    throw new WalletError("withdraw.finalizeUnavailable", record.localId)
+  if (!wiring?.executor) throw new WalletError("withdraw.finalizeUnavailable", record.localId)
   if (!canBuildRelease(record)) throw new WalletError("withdraw.linkRelayerOnly", record.localId)
   const ctx = { portal: wiring.portal, l1: publicClient }
   const build =
     (await opts.stubBuilder?.(wiring.portal)) ??
     walletFinalizationBuilder(needWallet(wallet), {
       portal: await chain.portalDomain(wiring.portal).read(),
-      executor: wiring.plainWithdrawalExecutor,
+      executor: wiring.executor,
       l1: publicClient,
       finalizationRequest: record.finalizationRequest,
     })
@@ -295,11 +294,8 @@ export async function selfFinalize(
 function recordWiring(record: WithdrawalRecord): WithdrawalWiring | null {
   const deployment = record.deployment
   if (!deployment?.executor) return null
-  return {
-    portal: deployment.portal,
-    l2Token: deployment.l2Token,
-    plainWithdrawalExecutor: deployment.executor,
-  }
+  const { portal, l2Token, executor } = deployment
+  return { portal, l2Token, executor }
 }
 
 /**

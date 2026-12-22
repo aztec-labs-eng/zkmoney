@@ -1,5 +1,5 @@
-// Every wallet withdrawal settles into its deployment's PlainWithdrawalExecutor: the executor takes its fee, pays the
-// relayer tip named in the user payload and forwards the rest to the payload's recipient.
+// Every wallet withdrawal settles into an executor of its deployment, which pays the fee, the relayer tip named in the
+// user payload and the rest to the payload's recipient.
 import type { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { WithdrawOperation } from "@oxide/oxide-client/l2_operations.js"
 import {

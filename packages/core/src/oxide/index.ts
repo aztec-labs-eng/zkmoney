@@ -26,6 +26,7 @@ import {
   type OxideBridge,
   type OxideDeployment,
 } from "./deployment.js"
+import { deploymentMultiStepExecutor } from "./holdings.js"
 import { parsePriorSipaGenerations } from "./sipaGenerations.js"
 import {
   L1_ADDRESS,
@@ -154,8 +155,9 @@ export function assertProdOxideTuple(
     requireNonZeroL1Address(tuple.token, "token")
     requireNonZeroL1Address(tuple.portal, "portal")
     requireNonZeroL2Address(tuple.l2Token, "l2Token")
-    // Optional — a deployment whose burns all pay its `MultiStepExecutor` lists neither. A zero one
-    // would take a burn that nothing can release.
+    // Optional — a deployment whose burns all pay its `MultiStepExecutor` lists neither, and
+    // `assertProdOxideDeployment` holds it to that one. A zero one would take a burn that nothing
+    // can release.
     if (tuple.plainWithdrawalExecutor !== undefined) {
       requireNonZeroL1Address(tuple.plainWithdrawalExecutor, "plainWithdrawalExecutor")
     }
@@ -620,9 +622,9 @@ export function pinnedOxideDeployment(
 }
 
 /**
- * The table checks a deployment needs before its rows go live on mainnet: one bridge per token, a non-zero table and
- * fee token where published, and a bridge for the fee token. Each bridge's own fields are
- * {@link assertProdOxideTuple}'s.
+ * The checks a deployment needs before its rows go live on mainnet: one bridge per token, an executor that releases
+ * each bridge's withdrawals, a non-zero table and fee token where published, and a bridge for the fee token. Each
+ * bridge's own fields are {@link assertProdOxideTuple}'s.
  */
 export function assertProdOxideDeployment(
   deployment: OxideDeployment,
@@ -630,7 +632,13 @@ export function assertProdOxideDeployment(
 ): void {
   if (!opts.requireProdSchema) return
   const tokens = new Set<string>()
+  const executor = deploymentMultiStepExecutor(deployment.features ?? [])
   for (const bridge of deployment.bridges) {
+    if (!executor && bridge.tuple.plainWithdrawalExecutor === undefined) {
+      throw new OxideManifestValidationError(
+        `oxide env registry: deployment ${deployment.label} has no withdrawal executor for token ${bridge.underlying}`,
+      )
+    }
     const underlying = requireNonZeroL1Address(bridge.underlying, "underlying").toLowerCase()
     if (tokens.has(underlying)) {
       throw new OxideManifestValidationError(
