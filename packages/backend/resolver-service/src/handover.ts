@@ -87,8 +87,8 @@ export async function openAccountSharedSecret(
 }
 
 /**
- * The account's latest handover to the operator in the blocks after `cursor`. Every record has one: the write that
- * creates a record or changes its shared secret emits it.
+ * The account's latest handover to the operator in the blocks after `cursor`. The wallet posts one with each write that
+ * creates a record or changes its shared secret.
  */
 async function readTail(
   { publicClient, log }: Pick<GatewayDeps, "publicClient" | "log">,

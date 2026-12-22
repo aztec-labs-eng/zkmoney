@@ -53,10 +53,30 @@ describe("indexHandovers", () => {
         fromBlock: 0n,
         cursor: 18n,
         handovers: 4,
+        skipped: 0,
         caughtUp: true,
       },
-      { registry: METADATA_REGISTRY, fromBlock: 19n, cursor: 28n, handovers: 1, caughtUp: true },
+      {
+        registry: METADATA_REGISTRY,
+        fromBlock: 19n,
+        cursor: 28n,
+        handovers: 1,
+        skipped: 0,
+        caughtUp: true,
+      },
     ])
+  })
+
+  it("skips an event whose bytes are not a handover's length, so the account keeps its last handover", async () => {
+    const logs = [
+      sealedAt(1, 3n),
+      { ...sealedAt(2, 5n), handover: "0x02" as const },
+      { ...sealedAt(3, 6n), handover: `0x${"03".repeat(1715)}` as const },
+    ]
+    const { deps } = indexerDeps(logs, { head: 30n }, store)
+
+    expect(await indexHandovers(deps)).toMatchObject({ handovers: 1, skipped: 2 })
+    expect(await indexed(ACCOUNT)).toBe(logs[0]!.handover)
   })
 
   // One week of 12-second slots below the index depth.
