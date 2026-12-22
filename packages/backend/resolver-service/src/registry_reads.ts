@@ -59,15 +59,17 @@ const AZTEC_REGISTRY_ABI = parseAbi(['function getCanonicalRollup() view returns
  */
 export async function undepositableReason(
   publicClient: PublicClient,
+  chainId: bigint,
   depositSIPAFactory: Address,
   rollupVersion: bigint,
   tokens: Address[],
 ): Promise<string | undefined> {
   const forwardingTable = await readSIPAFactoryTable(publicClient, depositSIPAFactory);
-  const [tableVersion, chainId] = await Promise.all([
-    publicClient.readContract({ address: forwardingTable, abi: FORWARDING_TABLE_ABI, functionName: 'ROLLUP_VERSION' }),
-    publicClient.getChainId(),
-  ]);
+  const tableVersion = await publicClient.readContract({
+    address: forwardingTable,
+    abi: FORWARDING_TABLE_ABI,
+    functionName: 'ROLLUP_VERSION',
+  });
   if (tableVersion !== rollupVersion) {
     return `the user record names rollup version ${rollupVersion}, but ${forwardingTable} serves ${tableVersion}`;
   }
@@ -75,7 +77,7 @@ export async function undepositableReason(
     ...new Set(
       tokens.map(
         token =>
-          depositPayoutTokenFor(BigInt(chainId), EthAddress.fromString(token)).toString().toLowerCase() as Address,
+          depositPayoutTokenFor(chainId, EthAddress.fromString(token)).toString().toLowerCase() as Address,
       ),
     ),
   ];
