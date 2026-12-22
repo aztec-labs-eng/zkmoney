@@ -5,9 +5,9 @@ import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
 import { predictSIPA } from '@obsidion/l1-contracts/sipa_factory.js';
 import { encodeDepositIntentData } from '@obsidion/l1-contracts/intent.js';
+import { deriveSharedSecretSalt } from '@obsidion/l1-contracts/resolver_shared_secret.js';
+import { deriveRecoveryCommitment } from '@obsidion/l1-contracts/sipa_recovery_commitment.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
-import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@obsidion/resolver-lib/resolution.js';
-import { Secp256k1Point } from '@obsidion/resolver-lib/secp256k1_point.js';
 import { generateResolutionProof } from '@obsidion/resolver-proof/index.js';
 import { addressKey } from '@obsidion/watcher-lib/address-key';
 
@@ -27,10 +27,12 @@ import {
 
 import type { ProxyKind, ResolverConfig } from './config.js';
 import { dayFromTimestamp } from './day.js';
+import type { HandoverCache } from './handover_cache.js';
 import type { RateLimiter } from './rate_limiter.js';
 import { readRegistration, undepositableReason } from './registry_reads.js';
 import type { ResolverStore } from './resolver_store.js';
 import type { ResolveOutcome, ResolverTelemetry } from './resolver_telemetry.js';
+import { openAccountSharedSecret } from './handover.js';
 import { sendJson } from './send_json.js';
 
 const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view returns (address)']);
@@ -44,6 +46,9 @@ export type GatewayDeps = {
   store: ResolverStore;
   publicClient: PublicClient;
   rateLimiter: RateLimiter;
+  /** The operator's private keys as native, non-extractable keys, in the order of `config.operatorPrivateKeys`. */
+  operatorKeys: CryptoKey[];
+  handovers: HandoverCache;
   log: ReturnType<typeof createLogger>;
   /** Resolution core; injectable so gateway tests can stub the proving path. */
   resolve: (deps: GatewayDeps, nameHash: Hex) => Promise<Hex>;
@@ -176,7 +181,7 @@ export function pruneNoncesOncePerDay(deps: GatewayDeps, day: number): void {
 }
 
 /**
- * Core CCIP work: name → fresh nonce → resolution proof.
+ * Core CCIP work: name → the account's handover → fresh nonce → resolution proof.
  * Returns the ABI-encoded `(bytes proof, bytes32[] publicInputs, address expectedSIPA)` the SIPAResolver's
  * `resolveWithProof` consumes.
  *
@@ -197,6 +202,9 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
     throw new UnknownNameError(registration);
   }
   const { userAddress, user } = registration;
+  if (addressKey(user.resolverOperator) !== addressKey(config.operatorAddress)) {
+    throw new UnknownNameError(`name is served by resolver operator ${user.resolverOperator}: ${nameHash}`);
+  }
 
   // Checked before the nonce allocation, so a refused name spends no nonce.
   const undepositable = await undepositableReason(
@@ -208,6 +216,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   if (undepositable !== undefined) {
     throw new UndepositablePortalError(undepositable);
   }
+  const sharedSecret = await openAccountSharedSecret(deps, registration);
 
   const day = dayFromTimestamp(block.timestamp);
   const nonce = await store.nextNonce(userAddress, day).catch(err => {
@@ -215,26 +224,17 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   });
   pruneNoncesOncePerDay(deps, day);
 
-  const userPublicKey = new Secp256k1Point(user.publicKey.x, user.publicKey.y);
+  const account = EthAddress.fromString(userAddress);
   const userL2Address = AztecAddress.fromStringUnsafe(user.l2Address);
-  const sharedSecretSalt = computeSharedSecretSalt(userPublicKey, config.resolverPrivateKey, day, nonce);
-  const recipientCommitment = bytesToHex(
-    (await computeRecipientCommitment(sharedSecretSalt, userL2Address)).toBuffer(),
-  );
-  const recoveryCommitment = deriveRecoveryCommitment(sharedSecretSalt, EthAddress.fromString(userAddress));
+  const salt = await deriveSharedSecretSalt(sharedSecret, userAddress, day, nonce);
+  const recipientCommitment = bytesToHex((await computeRecipientCommitment(salt, userL2Address)).toBuffer());
+  const recoveryCommitment = deriveRecoveryCommitment(salt, account);
 
   // The deposit intent is the recipient commitment alone; the SIPA address commits to its keccak, not the raw word.
   const intentHash = keccak256(encodeDepositIntentData(recipientCommitment));
   const proofStart = performance.now();
   const proofPromise = generateResolutionProof(
-    {
-      day,
-      nonce,
-      userPublicKey,
-      resolverPublicKey: config.resolverPublicKey,
-      userL2Address,
-      resolverPrivateKey: config.resolverPrivateKey,
-    },
+    { day, nonce, sharedSecret, account, userL2Address },
     {
       threads: config.proverThreads,
       noirExecuteBinaryPath: config.noirExecuteBinaryPath,
@@ -405,20 +405,17 @@ export type RunningGateway = {
 /** Builds the gateway deps and starts the HTTP listener. */
 export async function startGateway(
   config: ResolverConfig,
-  store: ResolverStore,
-  rateLimiter: RateLimiter,
-  publicClient: PublicClient,
-  depositSIPAFactory: Address,
+  services: Pick<
+    GatewayDeps,
+    'store' | 'rateLimiter' | 'publicClient' | 'depositSIPAFactory' | 'operatorKeys' | 'handovers'
+  >,
   overrides: Partial<Pick<GatewayDeps, 'resolve' | 'telemetry' | 'flushAfterEachRequest' | 'log'>> = {},
 ): Promise<RunningGateway> {
   // Assert the `resolve` selector exists in the bound ABI so a stale build fails loudly here, not per-request.
   getAbiItem({ abi: RESOLVE_ABI, name: 'resolve' });
   const deps: GatewayDeps = {
     config,
-    depositSIPAFactory,
-    store,
-    publicClient,
-    rateLimiter,
+    ...services,
     log: createLogger('oxide:resolver:gateway'),
     resolve: computeResolveResponse,
     // True only for Lambda. Local mode exports on a timer and must not wait on a flush per request.
