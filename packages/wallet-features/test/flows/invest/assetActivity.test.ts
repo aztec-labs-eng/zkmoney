@@ -49,8 +49,10 @@ const bridgeIn = (id: string, ts: number, status: string) =>
     pending: status === "pending" || status === "filled",
     record: {
       status,
+      outputSymbol: "WETH",
       outputAmount: String((E18 * 998n) / 10_000n),
       outputDecimals: 18,
+      sweepFee: "0",
       startTime: ts,
     },
   } as unknown as FeedItem)
@@ -132,6 +134,33 @@ describe("selectAssetActivity", () => {
       sign: "+",
       figure: eth("0.0998"),
     })
+  })
+
+  it("counts a bridge-in on its way at its net off its quoted fee, and leaves it out where none is", () => {
+    const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+    const ether = (sweepFee?: string) => {
+      const item = bridgeIn("b", SINCE, "filled") as unknown as { record: object }
+      return {
+        ...item,
+        record: {
+          ...item.record,
+          outputToken: WETH,
+          outputSymbol: "WETH",
+          sweepFee,
+        },
+      } as unknown as FeedItem
+    }
+    const of = (item: FeedItem) =>
+      selectAssetActivity({
+        items: [item],
+        asset: ETH,
+        price: PRICE,
+        grid: GRID,
+        now: SINCE,
+        limit: 3,
+      })
+    expect(of(ether(String(27n * 10n ** 13n)))[0]).toMatchObject({ figure: eth("0.0995") })
+    expect(of(ether())).toEqual([])
   })
 
   it("shows a deposit too small for its places as less than the smallest, never as none", () => {

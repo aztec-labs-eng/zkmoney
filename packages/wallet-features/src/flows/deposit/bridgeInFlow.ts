@@ -6,6 +6,7 @@ import {
   decodeFunctionData,
   erc20Abi,
   isAddressEqual,
+  parseUnits,
   type Address,
   type Hex,
   type PublicClient,
@@ -348,6 +349,12 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
           blockTag: "pending",
         })
         const feeUsd = send.feeUsd(fresh)
+        // The fee the review showed, which the preflight just confirmed, where the fill lands on
+        // its own row: its address keeps that row's fee, so the net it credits is known now.
+        const filled = sendRequest.filledAs ?? sendRequest.outputToken
+        const sweepFee = isAddressEqual(filled as Address, send.depositFee.row as Address)
+          ? parseUnits(send.depositFee.shown, send.units.outputDecimals).toString()
+          : undefined
         started = (
           await bridgeIns.start({
             originChainId: chainId,
@@ -355,12 +362,13 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
             recipient: to,
             ...send.units,
             // Native ether out lands as the wrapped token the fill carries.
-            outputToken: sendRequest.filledAs ?? sendRequest.outputToken,
+            outputToken: filled,
             quote: fresh,
             ...(feeUsd !== undefined && { feeUsd }),
             nonceHint,
             startTime: now(),
             ...(send.pays && { pays: send.pays }),
+            ...(sweepFee !== undefined && { sweepFee }),
           })
         ).id
         const signed = walletClient.sendTransaction({

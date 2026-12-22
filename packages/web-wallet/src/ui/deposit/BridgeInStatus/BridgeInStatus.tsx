@@ -8,9 +8,10 @@ import {
   type DepositTokenOption,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
+import { bridgeInNet } from "@obsidion/wallet-features/flows/deposit/arrivingNet"
 import { useDeploymentInvestTokens } from "@obsidion/wallet-features/flows/token/useAssetUnits"
 import { tokenFigure } from "../../parts/format"
-import { coinFigure } from "@obsidion/wallet-features/format"
+import { assetFigure, coinFigure } from "@obsidion/wallet-features/format"
 import { Link } from "react-router-dom"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
@@ -77,11 +78,12 @@ export function BridgeInStatus({
   const { sipaDeposits, page } = session
   // Every investing asset's L1 token, off the deployment the page booted with.
   const investTokens = useDeploymentInvestTokens(session)
-  const landed = useStore(sipaDeposits.view, (set) =>
-    sipaSweepsReceived(selectSipaDeposit(set, record.recipient)),
-  )
+  const deposit = useStore(sipaDeposits.view, (set) => selectSipaDeposit(set, record.recipient))
+  const landed = sipaSweepsReceived(deposit)
   const phase = bridgeInPhase(record, landed)
   const invested = bridgeInInvested(record, investTokens)
+  // What it credits, off the fee its deposit stores or its review quoted.
+  const net = bridgeInNet(record, deposit)
   const label = (symbol: string) =>
     bridgeTokenLabel(page.config, "in", record.originChainId, symbol)
   const amount = coinFigure(
@@ -102,7 +104,9 @@ export function BridgeInStatus({
       credit?.coin.symbol ?? record.outputSymbol,
     )
   const landing =
-    arriving ?? (credit?.approx ? fmt(sendCopy.arrived.approx, { amount: figure }) : figure)
+    net !== undefined && net !== "unknown"
+      ? assetFigure(net, record.outputDecimals, bridgeInLandingSymbol(record))
+      : arriving ?? (credit?.approx ? fmt(sendCopy.arrived.approx, { amount: figure }) : figure)
   // Where it lands waits on the deployment's investing tokens, which the page boots with; once
   // their read fails, no place is named.
   const where = (investments: string, wallet: string, unplaced: string): ReactNode =>
@@ -172,7 +176,11 @@ export function BridgeInStatus({
       title: payeeShown
         ? fmt(sendCopy.paying.status, { payee: payeeShown })
         : where(copy.investments.arriving, sendCopy.arriving.title, copy.unplaced.arriving),
-      line: fmt(copy.arriving.line, { amount, landing }),
+      // With no fee stored yet, it names what was sent until the next scan stores one.
+      line:
+        net === "unknown"
+          ? fmt(copy.arriving.lineUnpriced, { amount })
+          : fmt(copy.arriving.line, { amount, landing }),
       note: payeeShown ? fmt(sendCopy.paying.note, { payee: payeeShown }) : sendCopy.arriving.note,
       button: { label: sendCopy.arrived.close, onClick: onClose },
     },

@@ -12,6 +12,7 @@ import {
   type SpotAsset,
 } from "@obsidion/front-core/headless"
 import { lineFigure, worthMove, type DayMove, type LineFigure } from "./investView"
+import { bridgeInNet, depositNet, type ArrivingNet } from "../deposit/arrivingNet"
 import { selectFigure, type FigureSync } from "../../balanceFigure"
 
 type AssetTokens = Pick<SpotAsset, "held">
@@ -73,24 +74,41 @@ export function selectArriving(
   let units = 0n
   let since = Infinity
   let bridging = false
+  // Each counts its net, its gross where its sweep swaps it. One with no fee stored yet is not
+  // counted: the page says money is on its way only once it knows exactly how much.
+  const count = (net: ArrivingNet | undefined, gross: bigint, decimals: number): boolean => {
+    if (net === "unknown") return false
+    units += rescale(net ?? gross, decimals, asset.decimals)
+    return true
+  }
   const funded = new Set<string>()
+  // A funded address's bridge-in carries the fee its review quoted, until the scan stores one.
+  const bridged = new Map(bridgeIns.map((b) => [b.recipient.toLowerCase(), b]))
   for (const record of records) {
     if (isUnfundedSipaDeposit(record)) continue
     funded.add(record.sipaAddress.toLowerCase())
     if (isSettledSipaPhase(record.phase) || record.phase === "recoverable") continue
     if (!same(depositSettlesIn(record), asset.held.underlying)) continue
-    units += depositUnits(record, asset.decimals)
-    since = Math.min(since, record.startTime)
+    const bridge = bridged.get(record.sipaAddress.toLowerCase())
+    const counted = count(
+      bridge ? bridgeInNet(bridge, record) : depositNet(record),
+      BigInt(record.amountAtomic),
+      record.tokenDecimals ?? asset.decimals,
+    )
+    if (counted) since = Math.min(since, record.startTime)
   }
   for (const bridge of bridgeIns) {
     if (bridge.pays || (bridge.status !== "pending" && bridge.status !== "filled")) continue
     if (!same(bridge.outputToken, asset.held.underlying)) continue
     if (funded.has(bridge.recipient.toLowerCase())) continue
-    units += rescale(BigInt(bridge.outputAmount), bridge.outputDecimals, asset.decimals)
-    bridging = true
+    if (count(bridgeInNet(bridge, undefined), BigInt(bridge.outputAmount), bridge.outputDecimals))
+      bridging = true
   }
   if (!bridging && since === Infinity) return undefined
-  return { units, since: bridging || since === Infinity ? undefined : since }
+  return {
+    units,
+    since: bridging || since === Infinity ? undefined : since,
+  }
 }
 
 /** When a deposit funded at `since` should credit the balance, ms epoch, from the slot grid. */
@@ -163,7 +181,10 @@ export function selectAssetPage({
   const waiting = !held && arriving !== undefined
   const figure: AssetFigure | undefined =
     waiting && !hidden
-      ? { kind: "arriving", units: arriving.units }
+      ? {
+          kind: "arriving",
+          units: arriving.units,
+        }
       : lineFigure(line, hidden, sync)
   return {
     figure,

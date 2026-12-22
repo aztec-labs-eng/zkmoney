@@ -10,6 +10,8 @@ export default {
     // Proposed copy, pending review.
     arrivesInvestments: "Arrives in Investments around {time}",
     arrivesInvestmentsSoon: "Arrives in Investments",
+    // Proposed copy, pending review: a deposit whose fee is not stored names its token, not an amount.
+    receiving: "Receiving {token}",
     upgradeComplete: "Upgrade complete",
     upgradeFailed: "Upgrade failed",
     moveFailed: "Move failed",

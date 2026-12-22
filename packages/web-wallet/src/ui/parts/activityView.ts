@@ -29,6 +29,7 @@ import {
   type UpgradeRun,
 } from "@obsidion/front-core"
 import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
+import type { ArrivingNet } from "@obsidion/wallet-features/flows/deposit/arrivingNet"
 import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
 import { upgradeStepLabel } from "@obsidion/wallet-features/migration/upgradeStep"
 import { PAYLINK_ROW_STATUS, PAYLINK_ROW_TITLE } from "@obsidion/wallet-features/paylink/paylinkRow"
@@ -164,15 +165,23 @@ export function depositRowAmount(
   decimals?: number,
   /** The symbol the row token counts in, when it is an investing asset's. */
   unit?: string,
+  /**
+   * What a deposit on its way credits where the record stores no fee: the net off the fee its
+   * bridge-in quoted, or `unknown`, when the row shows its gross.
+   */
+  net?: ArrivingNet,
 ): string {
   const amounts = depositAmounts(record, decimals)
   const gross = depositGrossFigure(record, "row", decimals, unit)
   if (neverCreditsL2(record.phase)) return gross
+  const credit = (atomic: bigint) =>
+    unit
+      ? `+${assetFigure(atomic, decimals ?? DEFAULT_DECIMALS, unit)}`
+      : `+${usdFigure(formatUnits(atomic, decimals ?? DEFAULT_DECIMALS))}`
   // An exact net needs a stored fee or a stored net; crediting a record with neither hands the user the fee.
   if ((amounts.feeKnown || record.netAmount != null) && amounts.netAtomic > 0n)
-    return unit
-      ? `+${assetFigure(amounts.netAtomic, decimals ?? DEFAULT_DECIMALS, unit)}`
-      : `+${usdFigure(formatUnits(amounts.netAtomic, decimals ?? DEFAULT_DECIMALS))}`
+    return credit(amounts.netAtomic)
+  if (typeof net === "bigint" && !exitable && amounts.grossAtomic > 0n) return credit(net)
   // A gross of zero on a phase still headed for L2 means the L1 amount is not read yet, never a real zero.
   return exitable || amounts.grossAtomic > 0n ? gross : DETECTING_AMOUNT
 }
@@ -184,6 +193,26 @@ export function depositRowAmount(
 export function depositRowStatusLabel(record: SipaDeposit): StatusLabel | undefined {
   return DEPOSIT_PHASE_COPY[shownSipaPhase(record)].pill as StatusLabel | undefined
 }
+
+/**
+ * The Activity feed's badge for a deposit on its way in, whose `net` the row shows: Arriving at its
+ * exact net, In progress while no fee is stored and the row shows its gross.
+ */
+export function arrivingRowLabel(net: ArrivingNet | undefined): StatusLabel {
+  return net === "unknown" ? copy.status.inProgress : copy.status.arriving
+}
+
+/** Whether `record` is between its funds leaving the sender and reaching Aztec. */
+export function depositOnItsWay(record: SipaDeposit): boolean {
+  return ON_ITS_WAY.has(shownSipaPhase(record))
+}
+
+const ON_ITS_WAY: ReadonlySet<ReturnType<typeof shownSipaPhase>> = new Set([
+  "funding",
+  "funded",
+  "broadcast",
+  "sweeping",
+])
 
 /** An upgrade's row status (`upgradeRunStep`), which the row draws a badge for. */
 export function upgradeRowStatusLabel(run: UpgradeRun): StatusLabel | undefined {

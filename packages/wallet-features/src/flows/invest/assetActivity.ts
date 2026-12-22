@@ -2,6 +2,7 @@ import { parseUnits } from "viem"
 import type { ArrivalGrid, AssetPrice, FeedItem } from "@obsidion/front-core/headless"
 import { assetFigure } from "../../format"
 import { arrivalAhead, depositUnits, rescale } from "./investAsset"
+import { bridgeInNet, depositNet, type ArrivingNet } from "../deposit/arrivingNet"
 import { unitsUsd } from "./investView"
 
 /** The fewest and most decimals an activity amount shows. */
@@ -42,10 +43,25 @@ function rowOf(
   item: FeedItem,
   decimals: number,
 ):
-  | (Pick<AssetActivityRow, "kind" | "status"> & { units: bigint; since: number | undefined })
+  | (Pick<AssetActivityRow, "kind" | "status"> & {
+      units: bigint
+      since: number | undefined
+    })
   | undefined {
+  // A deposit on its way counts its net, its gross where its sweep swaps it. One with no fee stored
+  // yet is left out until it has one: the page lists money on its way only at its exact amount.
+  const net = (live: ArrivingNet | undefined, gross: bigint, from: number) =>
+    live === "unknown" ? undefined : rescale(live ?? gross, from, decimals)
   if (item.kind === "deposit") {
     const { record } = item
+    const units = item.pending
+      ? net(
+          item.bridgeIn ? bridgeInNet(item.bridgeIn, record) : depositNet(record),
+          BigInt(record.amountAtomic),
+          record.tokenDecimals ?? decimals,
+        )
+      : depositUnits(record, decimals)
+    if (units === undefined) return undefined
     return {
       kind: "deposit",
       status:
@@ -56,7 +72,7 @@ function rowOf(
           : item.pending
           ? "pending"
           : "done",
-      units: depositUnits(record, decimals),
+      units,
       since: record.startTime,
     }
   }
@@ -65,10 +81,14 @@ function rowOf(
   if (item.kind === "bridgeIn") {
     const { record } = item
     const failed = record.status !== "pending" && record.status !== "filled"
+    const units = failed
+      ? rescale(BigInt(record.outputAmount), record.outputDecimals, decimals)
+      : net(bridgeInNet(record, undefined), BigInt(record.outputAmount), record.outputDecimals)
+    if (units === undefined) return undefined
     return {
       kind: "deposit",
       status: failed ? "failed" : item.pending ? "pending" : "done",
-      units: rescale(BigInt(record.outputAmount), record.outputDecimals, decimals),
+      units,
       since: undefined,
     }
   }

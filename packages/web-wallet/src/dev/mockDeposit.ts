@@ -230,6 +230,8 @@ const ETH_LANDING = {
 const ETH_AMOUNTS = { input: "0.1", output: "0.0998", fee: "0.0002" }
 /** What a native deposit bridges, and Across refunds: the origin chain's WETH. */
 const ETH_BRIDGED = { symbol: "WETH", amount: parseUnits("0.1", 18).toString(), decimals: 18 }
+/** The WETH row's sweep fee the review quoted; `?feeKnown=no` leaves it off, as a rebuilt record does. */
+const ETH_SWEEP_FEE = parseUnits("0.00027", 18).toString()
 
 /**
  * A sent bridge-in at `status`, landing as `landing`; 500 in, 499.5 out unless `amounts` says
@@ -446,8 +448,8 @@ export function depositMock(
       // Ether lands in Investments, filled as WETH, which no Wallet coin offers.
       const landing = symbol === "ETH" ? ETH_LANDING : bridgeLanding(tokens.offered, { symbol })
       if (bridgeIn?.status && landing) {
-        const record = await session.bridgeIns.rebuild(
-          mockBridgeRecord(
+        const record = await session.bridgeIns.rebuild({
+          ...mockBridgeRecord(
             chainId,
             symbol,
             landing,
@@ -456,7 +458,8 @@ export function depositMock(
             symbol === "ETH" ? ETH_AMOUNTS : undefined,
             symbol === "ETH" ? ETH_BRIDGED : undefined,
           ),
-        )
+          ...(symbol === "ETH" && query.get("feeKnown") !== "no" && { sweepFee: ETH_SWEEP_FEE }),
+        })
         bridgeSent = record?.id
         if (bridgeIn.landed) await deposits.adopt(claimed)
         if (bridgeIn.journey && record)

@@ -8,6 +8,8 @@ export default {
   },
   arriving: {
     line: "Your {amount} is confirmed and arriving as {landing}.",
+    // Proposed copy, pending review: names what was sent while what lands is not known.
+    lineUnpriced: "Your {amount} is confirmed and arriving.",
   },
   paying: {
     title: "Paying {payee}",

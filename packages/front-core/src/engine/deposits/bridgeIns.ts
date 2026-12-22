@@ -48,6 +48,8 @@ export interface BridgeInStart {
   nonceHint: number
   startTime: number
   pays?: BridgeInPays
+  /** The sweep fee the review quoted, in the fill's base units. */
+  sweepFee?: string
 }
 
 export type BridgeInEvent =
@@ -96,6 +98,7 @@ export function bridgeInTransition(
         nonceHint: event.start.nonceHint,
         ...(quote.expiresAt !== undefined && { quoteExpiresAt: quote.expiresAt }),
         ...(pays && { pays }),
+        ...(event.start.sweepFee !== undefined && { sweepFee: event.start.sweepFee }),
       }
     }
     case "sent": {

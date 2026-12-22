@@ -170,6 +170,11 @@ export interface BridgeInRecord {
   replayed?: true
   /** Set when the bridge pays someone else's deposit address. */
   pays?: BridgeInPays
+  /**
+   * The sweep fee the review quoted, in the fill's base units, where the fill lands on its own row.
+   * The row's fee is fixed for the deposit address. Unset on a rebuilt record.
+   */
+  sweepFee?: string
 }
 
 export const BRIDGE_IN_TERMINAL: readonly BridgeInRecord["status"][] = [

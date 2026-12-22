@@ -30,6 +30,7 @@ const deposit = (over: Partial<SipaDeposit> = {}): SipaDeposit =>
     tokenAddress: NATIVE,
     rowToken: WETH,
     tokenDecimals: 18,
+    fee: "0",
     startTime: SINCE,
     ...over,
   } as SipaDeposit)
@@ -79,8 +80,10 @@ describe("selectArriving", () => {
       status: "pending",
       recipient: SIPA,
       outputToken: WETH,
+      outputSymbol: "WETH",
       outputAmount: String(E18 / 4n),
       outputDecimals: 18,
+      sweepFee: "0",
       startTime: SINCE - 5,
       ...over,
     } as BridgeInRecord)
@@ -137,6 +140,21 @@ describe("selectArriving", () => {
     ],
   ])("sums %s", (_, records, bridgeIns, expected) => {
     expect(selectArriving(records, ETH, bridgeIns)).toEqual(expected)
+  })
+
+  it("sums each at its net off its stored or quoted fee, and leaves out one with no fee yet", () => {
+    const FEE = 27n * 10n ** 13n
+    const quoted = bridging({ sweepFee: String(FEE) })
+    expect(selectArriving([deposit({ fee: String(FEE) }), unfunded], ETH, [quoted])).toEqual({
+      units: (E18 * 3n) / 4n - 2n * FEE,
+      since: undefined,
+    })
+    expect(selectArriving([deposit({ fee: undefined })], ETH, [])).toBeUndefined()
+    expect(selectArriving([unfunded], ETH, [bridging({ sweepFee: undefined })])).toBeUndefined()
+    expect(selectArriving([deposit({ fee: undefined }), unfunded], ETH, [quoted])).toEqual({
+      units: E18 / 4n - FEE,
+      since: undefined,
+    })
   })
 })
 
