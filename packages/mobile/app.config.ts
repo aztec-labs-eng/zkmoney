@@ -10,8 +10,8 @@ import { versionCode } from "./plugins/androidRelease.js"
  * run, and `stores` are the variant's own pages that the Update screen opens (internal-docs/mobile/README.md,
  * "Mandatory updates"). `features` are the features the variant's build turns on, which the app
  * reads as `src/logic/features/features.ts` says. The page the variant bundles turns
- * `multiPasskey` on or off by its own build (mobile-engine's `multiPasskeyOf`), and
- * test/release.test.ts checks that the two agree.
+ * `multiPasskey` and `splitBill` on or off by its own build (mobile-engine's `multiPasskeyOf` and
+ * `splitBillOf`), and test/release.test.ts checks that the two agree.
  */
 export const VARIANTS = {
   staging: {
@@ -35,7 +35,7 @@ export const VARIANTS = {
       ios: "https://beta.itunes.apple.com/v1/app/6836748899",
       android: "https://play.google.com/store/apps/details?id=money.zk.mobile.staging",
     },
-    features: { multiPasskey: true, searchDock: true },
+    features: { multiPasskey: true, searchDock: true, splitBill: true },
   },
   production: {
     icons: {
@@ -56,8 +56,9 @@ export const VARIANTS = {
       ios: "https://apps.apple.com/app/id6838345195",
       android: "https://play.google.com/store/apps/details?id=money.zk.mobile",
     },
-    // Off in production until the multi-passkey flow ships there (Théo, 2026-12-16).
-    features: { multiPasskey: false, searchDock: true },
+    // Off in production until each flow ships there: the multi-passkey flow (Théo, 2026-12-16) and
+    // paying a split link.
+    features: { multiPasskey: false, searchDock: true, splitBill: false },
   },
 }
 
@@ -78,11 +79,12 @@ const {
 const now = new Date()
 
 // The pages each host opens the app on, as its apple-app-site-association and Digital Asset Links
-// name them (iac), each with a payee's `/pay/<tag>`. Every other page, `/claim` included, stays in
-// the browser.
+// name them (iac), each with a payee's `/pay/<tag>`. A split link's pages open the app only in a
+// build that reads split links. Every other page, `/claim` included, stays in the browser.
+const splits = (...paths: string[]) => (features.splitBill ? paths : [])
 const LINK_PAGES: [host: string, paths: string[]][] = [
-  [linkHosts.apex, ["/p", "/r", "/connect"]],
-  [linkHosts.wallet, ["/link", "/p", "/request", "/r", "/connect"]],
+  [linkHosts.apex, ["/p", "/r", ...splits("/s"), "/connect"]],
+  [linkHosts.wallet, ["/link", "/p", "/request", "/r", ...splits("/split", "/s"), "/connect"]],
 ]
 
 const config: ExpoConfig = {

@@ -591,6 +591,8 @@ test("Scan reads the demo's own links and names, and no other link", async () =>
     "https://zk.money/pay/ada-lumen",
     "https://wallet.zk.money/link#abc",
     "https://paylink.zk.money/link#abc",
+    "https://wallet.zk.money/split#abc",
+    "https://zk.money/s#abc",
   ]) {
     assert.deepEqual(await read(real), { kind: "error", reason: "unsupported" }, real)
   }
