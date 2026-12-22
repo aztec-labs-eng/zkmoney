@@ -6,6 +6,7 @@ import {
   createClock,
   createPortalCapacityRegistry,
   createSipaProcessingObserver,
+  encodeUserRecord,
   type NameClaimRecord,
   type PortalCapacityKey,
   type SipaFundingToken,
@@ -92,7 +93,12 @@ const DERIVATION = {
   sharedSecretSalt: SALT,
   recipientCommitment: HASH,
   registrationData: "0x1234" as Hex,
-  recordData: "0x1234" as Hex,
+  recordData: encodeUserRecord(OWNER, HASH, {
+    l2Address: L2,
+    rollupVersion: 1n,
+    sharedSecretCommitment: HASH,
+    resolverOperator: OWNER,
+  }),
   registration: HASH,
   stealthScalar: 1n,
 }
