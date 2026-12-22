@@ -81,3 +81,7 @@ The copy of a document in this repository is authoritative. Some documents also 
 
 - [`proposals/web-wallet-refactor-preamble.md`](proposals/web-wallet-refactor-preamble.md): the process every refactor task follows.
 - [`proposals/web-wallet-rewrite.md`](proposals/web-wallet-rewrite.md): the lessons, target architecture, review findings and debt that the preamble cites.
+
+## Proposals
+
+- [`proposals/kohaku-plugin.md`](proposals/kohaku-plugin.md): the spike findings for zk.money as a Kohaku SDK plugin, the upstream changes, and a draft issue for the Kohaku maintainers.

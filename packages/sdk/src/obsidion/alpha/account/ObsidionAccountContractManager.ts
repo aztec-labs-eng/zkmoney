@@ -14,12 +14,11 @@ import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { ContractName, ContractService } from "@obsidion/contracts"
 import type { PXE } from "@aztec-labs/pxe/client/lazy"
 import type {
-  DepositSpendMetadata,
   DepositSpendMetadataResolver,
-  SpendMetadata,
   SpendMetadataResolver,
 } from "@oxide/oxide-client/token_operations_collector.js"
 import { deriveAccountSecretKey } from "./accountSecretKey.js"
+import { accountSpendMetadataResolvers } from "./spendMetadata.js"
 import type { AlphaPasskeySet } from "./alphaPasskeySet.js"
 
 export const DEFAULT_ACCOUNT_SALT = new Fr(1n)
@@ -195,21 +194,11 @@ export class ObsidionAccountContractManager {
    * address — guards against accidentally wiring the wrong account.
    */
   public async makeSpendMetadataResolver(): Promise<SpendMetadataResolver> {
-    const completeAddress = await this.getCompleteAddress()
-    const keys = await deriveKeys(this.secretKey)
-    const ownerAddress = completeAddress.address
-    return async (nullified): Promise<SpendMetadata> => {
-      if (!nullified.owner.equals(ownerAddress)) {
-        throw new Error(
-          `[ObsidionAccountContractManager.makeSpendMetadataResolver] Owner mismatch: nullified note owner ${nullified.owner} != account address ${ownerAddress}`,
-        )
-      }
-      return {
-        creationTxHash: nullified.creationTxHash,
-        ownerAddressPreimage: completeAddress,
-        masterNullifierHidingKey: keys.masterNullifierHidingSecretKey,
-      }
-    }
+    const { spend } = await accountSpendMetadataResolvers(
+      this.secretKey,
+      await this.getCompleteAddress(),
+    )
+    return spend
   }
 
   /**
@@ -219,19 +208,10 @@ export class ObsidionAccountContractManager {
    * recipient is this account.
    */
   public async makeDepositSpendMetadataResolver(): Promise<DepositSpendMetadataResolver> {
-    const completeAddress = await this.getCompleteAddress()
-    const keys = await deriveKeys(this.secretKey)
-    const ownerAddress = completeAddress.address
-    return async (recipient): Promise<DepositSpendMetadata> => {
-      if (!recipient.equals(ownerAddress)) {
-        throw new Error(
-          `[ObsidionAccountContractManager.makeDepositSpendMetadataResolver] Recipient mismatch: deposit claim recipient ${recipient} != account address ${ownerAddress}`,
-        )
-      }
-      return {
-        ownerAddressPreimage: completeAddress,
-        masterNullifierHidingKey: keys.masterNullifierHidingSecretKey,
-      }
-    }
+    const { deposit } = await accountSpendMetadataResolvers(
+      this.secretKey,
+      await this.getCompleteAddress(),
+    )
+    return deposit
   }
 }
