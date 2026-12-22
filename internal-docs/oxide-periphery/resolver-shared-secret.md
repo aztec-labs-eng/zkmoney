@@ -81,9 +81,9 @@ event ResolverSharedSecretSealed(address indexed user, address indexed resolverO
 - `setResolverOperator(entry, publicKey)` stores the entry as given and emits the operator's public key in `ResolverOperatorUpdated`. The entry's `publicKeyHash` is the key's SHA-256. Oxide's `TeeRegistry` keeps its enclaves' encryption keys as SHA-256 hashes too.
 - `hasUserRecord` tests `sharedSecretCommitment != 0`.
 
-The registry checks neither a handover nor a key: their readers do. Only the account and its registration controller write its record, and only the operator writes its entry, so a malformed value affects only the name of whoever wrote it. With no fixed lengths on L1, a new suite or layout needs no new registry, and the handover's version byte tells the layouts apart.
+The registry checks neither a handover nor a key: their readers do. Only the account and its registration controller write its record, and only the operator writes its entry. A malformed handover affects only the account that posted it. A malformed key affects every account that seals to that operator: the wallet refuses to seal to it. With no fixed lengths on L1, a new suite or layout needs no new registry, and the handover's version byte tells the layouts apart.
 
-The wallet posts a handover with each write that creates a record or changes its `sharedSecretCommitment` or `resolverOperator`. Any other write may carry one, which re-seals the same shared secret, for example to the operator's new key.
+The wallet posts a handover with each write that creates a record or changes its `sharedSecretCommitment` or `resolverOperator`. Any other write may carry one, which re-seals the same shared secret, as a future change of the operator's key would need.
 
 Registration posts the handover with the record. It travels in `RegistrationSIPA`'s `proofs`, not in its `intentData`, so the registration address commits to the record alone and the MSK still derives it. The account's consent covers the handover:
 
@@ -127,7 +127,7 @@ An operator keeps its key while any account is sealed to it. No wallet re-seals 
 ## The wallet
 
 - **Derives** the shared secret from the MSK for the account's operator.
-- **Reads** the operator's public key from `ResolverOperatorUpdated` and checks its SHA-256 against `publicKeyHash` before sealing.
+- **Reads** the operator's public key from `ResolverOperatorUpdated`, and before sealing checks its length and its SHA-256 against `publicKeyHash`.
 - **Seals** the shared secret at registration, when it sweeps the registration address, and when it moves the account to another operator.
 - **Scans** each day's resolver window with salts from the shared secret.
 
