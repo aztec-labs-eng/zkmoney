@@ -22,7 +22,7 @@ import { hex } from './fixtures.js';
 
 const environment = 'v6-dev';
 const seed = (name: string) => `${name}-test`;
-const config = parseNightlyConfig({ features: ['sky', 'multistep'] }, 'nightly');
+const config = parseNightlyConfig({ features: ['mig', 'multistep'] }, 'nightly');
 
 function inputs(): NightlyInputs {
   return {
@@ -46,7 +46,7 @@ function inputs(): NightlyInputs {
     operator: hex('c', 40),
     accountsSeedSha256: null,
     features: {
-      sky: readFeatureSeedFile(environment, seed('fea-sky')),
+      mig: { project: 'migration', bridges: { destination: 'dai' } },
       multistep: readFeatureSeedFile(environment, seed('fea-multistep')),
     },
     beneficiaryRow: readForwardingTableSeed(environment, seed('ftb')).seed.beneficiaryRow,
@@ -117,10 +117,10 @@ function night(change: (given: NightlyInputs) => void, read: Reader = published)
 
 test('a nightly configuration lists the features of the app', () => {
   assert.deepEqual(parseNightlyConfig({}, 'n'), { features: [] });
-  assert.deepEqual(parseNightlyConfig({ features: ['sky', 'cctp'] }, 'n'), { features: ['cctp', 'sky'] });
+  assert.deepEqual(parseNightlyConfig({ features: ['multistep', 'mig'] }, 'n'), { features: ['mig', 'multistep'] });
   for (const [value, message] of [
-    [{ features: ['sky', 'sky'] }, /twice/],
-    [{ features: ['Sky'] }, /list of feature keys/],
+    [{ features: ['mig', 'mig'] }, /twice/],
+    [{ features: ['Mig'] }, /list of feature keys/],
     [{ branch: 'main' }, /unknown fields: branch/],
   ] as const) {
     assert.throws(() => parseNightlyConfig(value, 'n'), message);
@@ -164,13 +164,13 @@ test('a changed fixed input moves its unit and the units that depend on it, and 
     ['Portal owner', given => (given.oxide.portalOwner = hex('9', 40)), ['fee']],
     ['pool terms', given => (given.fees.pool.amountPerPeriod = '1'), ['fee']],
     ['pool minimum', given => (given.fees.pool.minFundableBalance = '1'), []],
-    ['feature project', given => (given.features.sky!.project = 'swap'), ['dep', 'fea-sky']],
+    ['feature project', given => (given.features.mig!.project = 'multistep'), ['dep', 'fea-mig']],
     [
       "Oxide's bridges",
       given => (given.oxide.bridges.dai = { ...given.oxide.bridges.dai!, id: 'brg-dai-two', portal: hex('7', 40) }),
-      ['dep', 'fea-sky', 'ftb'],
+      ['dep', 'fea-mig', 'ftb'],
     ],
-    ['L2', given => (given.oxide.rollupVersion = '1'), ['chn', 'dep', 'fea-multistep', 'fea-sky', 'fee', 'ftb']],
+    ['L2', given => (given.oxide.rollupVersion = '1'), ['chn', 'dep', 'fea-mig', 'fea-multistep', 'fee', 'ftb']],
   ];
   for (const [name, change, units] of cases) {
     const { plan, next } = night(change);
@@ -225,7 +225,6 @@ test('the deployment stays while it only gains, and a replacement never returns 
   // A bridge cannot leave a deployment.
   const fewer = inputs();
   delete fewer.sweepFees.deposit!.susds;
-  fewer.features.sky!.bridges = { dai: 'dai' };
   assert.notEqual(planNightlyIds(config, fewer, published(featured, given)).deploymentId, featured.deploymentId);
 });
 
@@ -234,7 +233,7 @@ test('the bridges of a night are the rows of the name-core seed', () => {
   delete given.oxide.bridges.susds;
   assert.throws(() => planNightlyIds(config, given, null), /dep-globals lists no bridge susds/);
   const feature = inputs();
-  feature.features.sky!.bridges = { dai: 'usdc' };
+  feature.features.mig!.bridges = { destination: 'usdc' };
   assert.throws(() => planNightlyIds(config, feature, null), /binds row usdc, which the name-core seed lacks/);
 });
 

@@ -57,5 +57,5 @@ describe('cctp', () => {
   });
 });
 
-// `bytes24("cctp-forward")`, hook version 0, data length 0, as `CCTPBridgeEscrow` packs them.
+// `bytes24("cctp-forward")`, hook version 0, data length 0.
 const FORWARD_HOOK = '0x636374702d666f72776172640000000000000000000000000000000000000000';

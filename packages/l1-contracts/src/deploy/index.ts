@@ -1,14 +1,3 @@
-export {
-  DEPOSIT_SWEEP_GAS_CEILING,
-  REGISTRATION_SWEEP_GAS_CEILING,
-  type SweepGasCeilingArg,
-  defaultSweepGasCeilings,
-  deployDepositSubsidy,
-  setSweepGasCeiling,
-} from './deploy_deposit_subsidy.js';
-export { deployPlainWithdrawalExecutor } from './deploy_plain_withdrawal_executor.js';
-export { deployStablecoinWithdrawalExecutor } from './deploy_stablecoin_withdrawal_executor.js';
-export { deployStablecoinWithdrawalSubsidy } from './deploy_stablecoin_withdrawal_subsidy.js';
 export { type DeployMigrationExecutorArgs, deployMigrationExecutor } from './deploy_migration_executor.js';
 
 // Periphery: name registry + stealth-deposit resolver.
@@ -45,7 +34,6 @@ export {
 } from './deploy_forwarding_table.js';
 export { deploySIPAResolver } from './deploy_sipa_resolver.js';
 export { deployOperationExecutor } from './deploy_operation_executor.js';
-export { deployOxidePaymaster } from './deploy_oxide_paymaster.js';
 export { deployZKTranscriptLib } from './deploy_zk_transcript_lib.js';
 export { linkBytecode } from './link_bytecode.js';
 export type { LinkLibraries, LinkReferences } from './link_bytecode.js';

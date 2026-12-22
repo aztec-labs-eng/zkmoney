@@ -1,4 +1,3 @@
-import { getContractAddress } from 'viem';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -205,10 +204,8 @@ export const seed = {
   txAmountCap: '100',
   rate: '1',
   globalLimit: '1000',
-  withdrawalSubsidyEnabled: false,
   withdrawalPriceFeedAddress: hex('c', 40),
   withdrawalPriceFeedCodeHash: hex('c', 64),
-  withdrawalFee: '10',
 };
 
 export const proof = (digit: string) => ({
@@ -261,20 +258,10 @@ export function bridgeCandidate(_id: string, seedRef: CatalogRef, overrides: Jso
     frozenNotesRefundVkSha256: '1'.repeat(64),
     frozenDepositsRefundVkSha256: '2'.repeat(64),
     unprocessedDepositRefundVkSha256: '3'.repeat(64),
-    withdrawalSubsidy: createdWithdrawalSubsidy(hex('a', 40)),
     withdrawalPriceFeed: hex('c', 40),
-    plainWithdrawalExecutor: hex('a', 40),
-    stablecoinWithdrawalExecutor: hex('B', 40),
-    stablecoinWithdrawalSubsidy: createdWithdrawalSubsidy(hex('B', 40)),
     fpcFunder: hex('b', 40),
     claimFpc: { beneficiary: hex('4', 64), classId: hex('5', 64), salt: hex('6', 64), passwordHash: hex('7', 64) },
-    gadgetDeployment: {
-      plainWithdrawalExecutor: proof('b'),
-      withdrawalSubsidy: { ...proof('b'), codeHash: hex('3', 64) },
-      stablecoinWithdrawalExecutor: proof('c'),
-      stablecoinWithdrawalSubsidy: { ...proof('c'), codeHash: hex('4', 64) },
-      fpcFunder: proof('d'),
-    },
+    gadgetDeployment: { fpcFunder: proof('d') },
     ...overrides,
   };
   return value;
@@ -315,11 +302,6 @@ export function addChannel(catalog: TestCatalog, id: string, overrides: Json = {
 // A dependency on the record at `ref` in `catalog`.
 export function dependsOn(catalog: TestCatalog, pin: 'exact' | 'identity', ref: CatalogRef) {
   return dependency(pin, ref, catalog.read(ref.path) as unknown as UnitIdentity);
-}
-
-// The address at which a withdrawal executor's constructor creates its subsidy: its first CREATE.
-export function createdWithdrawalSubsidy(executor: string): string {
-  return getContractAddress({ opcode: 'CREATE', from: executor as `0x${string}`, nonce: 1n });
 }
 
 // The SIPA factories of a name-core revision in the fixtures, by SIPA type.
@@ -376,15 +358,15 @@ export function tableRowsOf(
   );
 }
 
-// The seed of a Sky feature that binds the bridges of `bridges` by role.
+// The seed of a migration feature that binds the bridges of `bridges` by role.
 export function featureSeed(bridges: Record<string, string>, variables: Json = {}): Json {
   return {
-    project: 'sky',
+    project: 'migration',
     rollupVersion: l2.rollupVersion,
     bridges,
     variables: {
-      skyDaiAddress: hex('d', 40),
-      skyDaiCodeHash: hex('d', 64),
+      payoutToken: hex('d', 40),
+      payoutTokenCodeHash: hex('d', 64),
       ...variables,
     },
   };
@@ -404,15 +386,15 @@ export function featureCandidate(
     ),
     workspace: `v6-staging__${id}`,
     sourceCommit: 'a'.repeat(40),
-    project: 'sky',
+    project: 'migration',
     ...onChain,
     seed: featureSeed(Object.fromEntries(Object.entries(bridges).map(([role, item]) => [role, item.id]))),
     contracts: {
-      skyWithdrawalExecutor: {
+      migrationExecutor: {
         address: hex('5', 40),
         codeHash: hex('5', 64),
         deployment: { ...proof('5'), codeHash: hex('5', 64) },
-        created: [{ getter: 'SUBSIDY', address: createdWithdrawalSubsidy(hex('5', 40)), codeHash: hex('6', 64) }],
+        created: [],
       },
     },
     ...overrides,

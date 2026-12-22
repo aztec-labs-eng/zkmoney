@@ -3,19 +3,8 @@
 // the foundry artifacts — viem's contract-handle inference only narrows method return types
 // when the ABI is an `as const` literal the TS compiler can see.
 
-export { PlainWithdrawalExecutorAbi, PlainWithdrawalExecutorBytecode } from './abis/PlainWithdrawalExecutor.js';
-export {
-  StablecoinWithdrawalExecutorAbi,
-  StablecoinWithdrawalExecutorBytecode,
-} from './abis/StablecoinWithdrawalExecutor.js';
-export { DepositSubsidyAbi, DepositSubsidyBytecode } from './abis/DepositSubsidy.js';
 export { IFPCFunderAbi } from './abis/IFPCFunder.js';
 export { ErrorsAbi } from './abis/Errors.js';
-export { PlainWithdrawalSubsidyAbi, PlainWithdrawalSubsidyBytecode } from './abis/PlainWithdrawalSubsidy.js';
-export {
-  StablecoinWithdrawalSubsidyAbi,
-  StablecoinWithdrawalSubsidyBytecode,
-} from './abis/StablecoinWithdrawalSubsidy.js';
 export { MigrationExecutorAbi, MigrationExecutorBytecode } from './abis/MigrationExecutor.js';
 export { MultiStepExecutorAbi, MultiStepExecutorBytecode } from './abis/MultiStepExecutor.js';
 export { MakerPsmAdapterAbi, MakerPsmAdapterBytecode } from './abis/MakerPsmAdapter.js';
@@ -62,26 +51,11 @@ export { FPCFunderDAIAbi, FPCFunderDAIBytecode } from './abis/FPCFunderDAI.js';
 export { FPCFunderFeePoolAbi, FPCFunderFeePoolBytecode } from './abis/FPCFunderFeePool.js';
 export { FeePoolAbi, FeePoolBytecode } from './abis/FeePool.js';
 export { MockSwapRouterAbi, MockSwapRouterBytecode } from './abis/MockSwapRouter.js';
-export { EscrowBaseAbi } from './abis/EscrowBase.js';
-// Swap-on-withdraw feature (disposable — purge these with `src/swap_on_withdraw.ts`).
-export { SwapEscrowAbi, SwapEscrowBytecode } from './abis/SwapEscrow.js';
-export { SwapEscrowFactoryAbi, SwapEscrowFactoryBytecode } from './abis/SwapEscrowFactory.js';
-export { MockUniversalRouterAbi, MockUniversalRouterBytecode } from './abis/MockUniversalRouter.js';
 export { MockCurve3PoolAbi, MockCurve3PoolBytecode } from './abis/MockCurve3Pool.js';
-export { MockUniswapV2PairAbi, MockUniswapV2PairBytecode } from './abis/MockUniswapV2Pair.js';
 export { MockWETH9Abi, MockWETH9Bytecode } from './abis/MockWETH9.js';
-// CCTP bridge-on-withdraw feature (disposable — purge these with `src/cctp_bridge_on_withdraw.ts`).
-export { CCTPBridgeEscrowAbi, CCTPBridgeEscrowBytecode } from './abis/CCTPBridgeEscrow.js';
-export { CCTPBridgeEscrowFactoryAbi, CCTPBridgeEscrowFactoryBytecode } from './abis/CCTPBridgeEscrowFactory.js';
-export { MockTokenMessengerV2Abi, MockTokenMessengerV2Bytecode } from './abis/MockTokenMessengerV2.js';
-// Across bridge-on-withdraw feature (disposable — purge these with `src/across_bridge_on_withdraw.ts`).
-export { AcrossBridgeEscrowAbi, AcrossBridgeEscrowBytecode } from './abis/AcrossBridgeEscrow.js';
-export { AcrossBridgeEscrowFactoryAbi, AcrossBridgeEscrowFactoryBytecode } from './abis/AcrossBridgeEscrowFactory.js';
-export { MockAcrossSpokePoolAbi, MockAcrossSpokePoolBytecode } from './abis/MockAcrossSpokePool.js';
 export { OxideAccountAbi, OxideAccountBytecode } from './abis/OxideAccount.js';
 export { OxideAccountFactoryAbi, OxideAccountFactoryBytecode } from './abis/OxideAccountFactory.js';
 export { EntryPointAbi, EntryPointBytecode } from './abis/EntryPoint.js';
-export { OxidePaymasterAbi, OxidePaymasterBytecode } from './abis/OxidePaymaster.js';
 export {
   ResolverVerifierAbi,
   ResolverVerifierBytecode,

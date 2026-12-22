@@ -338,7 +338,7 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
 
   function test_RecoverRevertsForAWithdrawalToAnotherExecutor() external {
     IOxidePortal.WithdrawArgs memory args = _withdrawArgsFor(
-      portal, address(plainWithdrawalExecutor), AMOUNT, 0, abi.encode(_plainPayload(alice)), abi.encodePacked(relayer)
+      portal, address(payoutExecutor), AMOUNT, 0, abi.encode(_plainPayload(alice)), abi.encodePacked(relayer)
     );
     bytes memory signature = _signWithPasskey(_recoveryDigest(args.withdrawalId, recoveryRecipient, deadline));
 
