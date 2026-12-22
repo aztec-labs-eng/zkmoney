@@ -155,6 +155,7 @@ export type * from "./protocol/withdraw"
  * sign-in's `phoneKeySlot`, which the app remembers with the account.
  * Version 55 adds ETH for gas to a withdrawal to Ethereum: `gas` on `quoteWithdrawal`'s reply, on
  * `quoteWithdrawalArrival`, on `withdraw`, on `queueAction` and `dropped`, and on `paymentRun`.
+ * `quoteWithdrawal`'s reply also says when an Ethereum address is `unused`.
  */
 export type ProtocolVersion = 55
 

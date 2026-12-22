@@ -121,31 +121,35 @@ export interface WithdrawQuoteDeps {
   activity(address: Address): QueryEntry<L1AddressActivity>
 }
 
-/** How long a quote waits on the address's L1 reads before it offers no ETH for gas. */
+/** How long a quote waits on the address's L1 reads before it goes on without them. */
 export const ADDRESS_READ_WAIT_MS = 5_000
 
 /**
- * Whether `address` can take ETH for gas with a withdrawal, as the web's gas step offers it: the
- * deployment swaps a gas share, and the address is no contract. A read that fails or takes over
- * {@link ADDRESS_READ_WAIT_MS} offers none. The caller drops it for an ether.fi Cash address.
+ * What a quote says of `address` from its L1 reads: `unused` on any deployment, and `gas`, the ETH
+ * the web's gas step offers, where the deployment swaps a gas share. A contract gets neither, nor
+ * does a read that fails or takes over {@link ADDRESS_READ_WAIT_MS}. The caller drops both for an
+ * ether.fi Cash address.
  */
-async function gasOffer(
+async function addressOffer(
   deps: Pick<WithdrawQuoteDeps, "activity">,
   tuple: Parameters<typeof freshAddressAvailable>[1],
   address: Address,
-): Promise<Extract<WithdrawQuote, { valid: true }>["gas"]> {
-  if (!freshAddressAvailable({}, tuple)) return undefined
+): Promise<Pick<Extract<WithdrawQuote, { valid: true }>, "unused" | "gas">> {
   const facts = await bestEffort(
     "unknown",
     within(deps.activity(address).read(), "address check", { ms: ADDRESS_READ_WAIT_MS }),
   )
   // The subsidy pays no gas share to an address with code.
-  if (facts?.code !== false || facts.balance === undefined) return undefined
+  if (facts?.code !== false || facts.balance === undefined) return {}
   const hasEth = facts.balance > 0n
   return {
-    hasEth,
-    unused: !hasEth && facts.nonce === 0,
-    limit: parseUnits(String(PUBLIC_TX_LIMIT_USD), DEFAULT_DECIMALS).toString(),
+    ...(!hasEth && facts.nonce === 0 && { unused: true as const }),
+    ...(freshAddressAvailable({}, tuple) && {
+      gas: {
+        hasEth,
+        limit: parseUnits(String(PUBLIC_TX_LIMIT_USD), DEFAULT_DECIMALS).toString(),
+      },
+    }),
   }
 }
 
@@ -215,10 +219,10 @@ export async function quoteWithdrawal(
   const checksummed = getAddress(address)
   const tuple = await chain.oxideTuple.read()
   if (chainId === undefined) {
-    const [executor, cash, gas] = await Promise.all([
+    const [executor, cash, offered] = await Promise.all([
       withdrawalExecutor(chain, tuple, "stablecoin"),
       isEtherfiAddress(etherfi, checksummed),
-      gasOffer(deps, tuple, checksummed),
+      addressOffer(deps, tuple, checksummed),
     ])
     const fee = routeFee(0n, executor).floorAtomic.toString()
     const coins = withdrawCoins(tuple, cash)
@@ -227,8 +231,7 @@ export async function quoteWithdrawal(
       fee,
       firstTime,
       coins,
-      ...(cash && { etherfi: true as const }),
-      ...(gas && !cash && { gas }),
+      ...(cash ? { etherfi: true as const } : offered),
     }
   }
   const atomic = amount ? parseUnits(amount, DEFAULT_DECIMALS) : 0n

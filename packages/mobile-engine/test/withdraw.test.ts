@@ -69,7 +69,7 @@ const etherfi: EtherfiReads = {
     answering(async () => ({ kind: address === CASH ? "confirmed" : "rejected" })),
 }
 
-/** An address's L1 reads that fail: a deployment without a gas share never makes them. */
+/** An address's L1 reads that fail. */
 const unread = () => answering<L1AddressActivity>(() => Promise.reject(new Error("read the L1")))
 
 /**
@@ -211,25 +211,25 @@ describe("quoteWithdrawal", () => {
       "a fresh address",
       TO,
       reads({ code: false, nonce: 0, balance: 0n }),
-      { hasEth: false, unused: true, limit: `5000${"0".repeat(18)}` },
+      { hasEth: false, limit: `5000${"0".repeat(18)}` },
     ],
     [
       "a used address with no ETH",
       TO,
       reads({ code: false, nonce: 3, balance: 0n }),
-      { hasEth: false, unused: false },
+      { hasEth: false },
     ],
     [
       "an address whose nonce read failed",
       TO,
       reads({ code: false, balance: 0n }),
-      { hasEth: false, unused: false },
+      { hasEth: false },
     ],
     [
       "an address that holds ETH",
       TO,
       reads({ code: false, nonce: 3, balance: 1n }),
-      { hasEth: true, unused: false },
+      { hasEth: true },
     ],
     ["a contract", TO, reads({ code: true, nonce: 1, balance: 0n }), undefined],
     ["an address whose code read failed", TO, reads({ nonce: 0, balance: 0n }), undefined],
@@ -242,6 +242,24 @@ describe("quoteWithdrawal", () => {
       const quote = await quoteWithdrawal(deps([], MAINNET_DAI, etherfi, activity), { address })
       expect(quote).toMatchObject({ valid: true, ...(gas && { gas }) })
       expect("gas" in quote).toBe(!!gas)
+    },
+  )
+
+  it.each<[string, Address, WithdrawQuoteDeps["activity"], boolean]>([
+    ["no ETH and no sent transaction", TO, reads({ code: false, nonce: 0, balance: 0n }), true],
+    ["a sent transaction", TO, reads({ code: false, nonce: 3, balance: 0n }), false],
+    ["ETH", TO, reads({ code: false, nonce: 0, balance: 1n }), false],
+    ["code", TO, reads({ code: true, nonce: 0, balance: 0n }), false],
+    ["a failed nonce read", TO, reads({ code: false, balance: 0n }), false],
+    ["an ether.fi Cash account", CASH, reads({ code: false, nonce: 0, balance: 0n }), false],
+  ])(
+    "tells an unused address with or without a gas share: %s",
+    async (_, address, activity, unused) => {
+      const mainnet = deps([], MAINNET_DAI, etherfi, activity)
+      const testnet = { ...deps([], MAINNET_DAI), activity } as WithdrawQuoteDeps
+      for (const on of [mainnet, testnet])
+        expect("unused" in (await quoteWithdrawal(on, { address }))).toBe(unused)
+      expect("gas" in (await quoteWithdrawal(testnet, { address }))).toBe(false)
     },
   )
 

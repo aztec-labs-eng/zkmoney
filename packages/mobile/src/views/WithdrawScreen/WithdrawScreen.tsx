@@ -62,7 +62,7 @@ export function WithdrawScreen({ engine, l1Wallets, onBack, onSend, onL1Wallet }
   // The warning shows unless the page confirms an earlier withdrawal there.
   const firstTime = !(quote?.valid && !quote.firstTime)
   const recipientLabel = l1WalletAt(l1Wallets, address)?.name || shortAddress(address)
-  const freshAddress = quote?.valid && quote.firstTime && quote.gas?.unused
+  const freshAddress = quote?.valid && quote.firstTime && quote.unused
 
   return (
     <>
