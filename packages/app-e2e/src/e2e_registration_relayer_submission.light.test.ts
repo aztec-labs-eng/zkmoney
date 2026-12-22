@@ -49,10 +49,8 @@ import {
 import { R1_INSTALL_GAS, readR1InstallGas } from '@obsidion/l1-contracts/r1_install.js';
 import { setRegistrationFactory } from '@obsidion/l1-contracts/registration_controller.js';
 import { type OperatorKeyPair, generateOperatorKeyPair } from '@obsidion/l1-contracts/resolver_shared_secret.js';
-import {
-  readLatestResolverSharedSecretHandover,
-  readOperatorPublicKey,
-} from '@obsidion/l1-contracts/resolver_shared_secret_events.js';
+import { readResolverOperatorHistory } from '@obsidion/l1-contracts/resolver_operator_history.js';
+import { readLatestResolverSharedSecretHandover } from '@obsidion/l1-contracts/resolver_shared_secret_events.js';
 import { getSipaSweeps } from '@obsidion/l1-contracts/sipa.js';
 import { readSIPAImplementation } from '@obsidion/l1-contracts/sipa_factory.js';
 import { deriveRecoveryCommitment } from '@obsidion/l1-contracts/sipa_recovery_commitment.js';
@@ -534,7 +532,9 @@ describe('e2e_registration_relayer_submission', () => {
       // resolver shared secret for the account's operator is sealed to the key that the operator's entry publishes.
       const msk = Fr.random();
       const resolverSharedSecret = deriveResolverSharedSecret(msk, operator);
-      const publicKey = await readOperatorPublicKey(publicClient, accountMetadataRegistry, operator, await range());
+      // The wallet reads the key from the operator's latest entry event, as its operator-records Query does.
+      const history = await readResolverOperatorHistory(publicClient, accountMetadataRegistry, await range());
+      const publicKey = history.filter(event => event.owner.toLowerCase() === operator.toLowerCase()).at(-1)!.publicKey;
       const fixture = await prepareRegistration({
         name: 'dave.oxide.eth',
         bootstrap: deriveBootstrapKey(msk),
