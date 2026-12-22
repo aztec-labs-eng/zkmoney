@@ -141,20 +141,27 @@ export async function readTokenTransfers(
     .sort(byPosition)
 }
 
+/** A `Sweep` log: `index` is the inbox index of the first part of the deposit its emitter made. */
+export interface SweepLog {
+  emitter: Address
+  index: bigint
+  logIndex: number
+}
+
 /**
- * Every contract that emitted a `Sweep` log for the portal deposit at `index` in `txHash`, in log
- * order. The SIPA whose sweep made the deposit is among them, and so is any contract that chose to
- * emit the same log: the caller keeps the one it can vouch for.
+ * Every `Sweep` log of `txHash`, in log order. A SIPA emits one after the parts of its deposit, and
+ * any contract may emit the same log: the caller keeps the ones it can vouch for.
  */
-export async function readSweepEmitters(
-  publicClient: PublicClient,
-  txHash: Hex,
-  index: bigint,
-): Promise<Address[]> {
+export async function readSweepLogs(publicClient: PublicClient, txHash: Hex): Promise<SweepLog[]> {
   const { logs } = await publicClient.getTransactionReceipt({ hash: txHash })
   const sweeps = parseEventLogs({ abi: SIPAAbi, eventName: "Sweep", logs } as never) as unknown as {
     address: Address
     args: { index: bigint }
+    logIndex: number
   }[]
-  return sweeps.filter((log) => log.args.index === index).map((log) => log.address)
+  return sweeps.map(({ address, args, logIndex }) => ({
+    emitter: address,
+    index: args.index,
+    logIndex,
+  }))
 }

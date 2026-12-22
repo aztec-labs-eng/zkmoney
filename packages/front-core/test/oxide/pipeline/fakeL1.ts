@@ -284,8 +284,6 @@ export class FakeL1 {
         },
       )
     const at = { tx, block: s.block }
-    for (const forger of s.alsoEmitted ?? [])
-      this.emit(forger, SIPAAbi as Abi, "Sweep", { index: s.index, amount: s.credit }, at)
     this.emit(
       s.token,
       erc20Abi as Abi,
@@ -294,7 +292,6 @@ export class FakeL1 {
       at,
     )
     this.setBalance(s.sipa, s.token, this.balanceOf(s.sipa, s.token) - s.gross)
-    this.emit(s.sipa, SIPAAbi as Abi, "Sweep", { index: s.index, amount: s.credit }, at)
     const keys = (s.parts ?? [s.credit]).map((amount, i) => {
       const index = s.index + BigInt(i)
       const key = pad(toHex(0x5000n + index), { size: 32 })
@@ -307,6 +304,10 @@ export class FakeL1 {
       )
       return key
     })
+    // The SIPA logs its sweep with the index the portal returned, so after every part.
+    for (const forger of s.alsoEmitted ?? [])
+      this.emit(forger, SIPAAbi as Abi, "Sweep", { index: s.index, amount: s.credit }, at)
+    this.emit(s.sipa, SIPAAbi as Abi, "Sweep", { index: s.index, amount: s.credit }, at)
     return { tx, key: keys[0]! }
   }
 

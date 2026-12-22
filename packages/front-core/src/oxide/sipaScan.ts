@@ -48,7 +48,7 @@ import {
   readSipaCloneImplementation,
   readSipaDepositsConsumed,
   readSipaIntent,
-  readSweepEmitters,
+  readSweepLogs,
   type PortalDeposit,
   type SipaEvent,
   type TokenTransfer,
@@ -918,11 +918,8 @@ async function adoptStrays(
         "scan.incomplete",
         (async () => {
           // Any contract can emit the log: the clone is the first emitter the factory vouches for.
-          for (const sipa of await readSweepEmitters(
-            deps.publicClient,
-            deposit.txHash,
-            deposit.index,
-          )) {
+          const logs = await readSweepLogs(deps.publicClient, deposit.txHash)
+          for (const { emitter: sipa } of logs.filter((log) => log.index === deposit.index)) {
             if (await recordAnywhere(deps, sipa)) return
             const vouched = await run.vouchedClone(sipa)
             if (!vouched) continue
