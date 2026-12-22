@@ -1,5 +1,4 @@
-// A bridge-out runs on the deployment's MultiStepExecutor where it can, paying the fee jar, and
-// on the Across escrow elsewhere.
+// A bridge-out runs on the deployment's MultiStepExecutor, paying the fee jar.
 import { describe, expect, it, vi } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { WITHDRAWAL_FEES, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -9,6 +8,7 @@ import { getAddress } from "viem"
 import { planBridgeLeg } from "../../../src/flows/withdraw/bridgeOut"
 import { burnCharges } from "../../../src/flows/withdraw/withdrawGateway"
 import {
+  acrossBridgeOut,
   bridgeOutRail,
   quoteBridgeOut,
   type BridgeOutPriced,
@@ -17,7 +17,6 @@ import {
 const at = (n: number) => getAddress(`0x${n.toString(16).padStart(40, "0")}`)
 const ADAPTERS = { makerPsm: at(0xa1), curve: at(0xa2), across: at(0xa3) }
 const EXECUTOR = { id: "fea-multistep-v6", address: at(0xe0), adapters: ADAPTERS }
-const FACTORY = at(0xfa)
 const TUPLE = {
   bridgeKey: "dai",
   portal: at(0xb0),
@@ -26,17 +25,14 @@ const TUPLE = {
 } as OxideEnvTuple
 const reads = (executor: typeof EXECUTOR | undefined) => ({
   multiStepExecutor: async () => executor,
-  acrossEscrowFactory: async () => FACTORY,
 })
 
 describe("bridgeOutRail", () => {
-  const ESCROW = { kind: "escrow", factory: FACTORY }
   it.each([
     [
       "the executor, paying the token's withdrawal fee to the fee jar",
       EXECUTOR,
       {
-        kind: "executor",
         fee: WITHDRAWAL_FEES.dai,
         deployment: {
           executor: EXECUTOR,
@@ -46,20 +42,37 @@ describe("bridgeOutRail", () => {
         },
       },
     ],
-    ["the escrow with no executor", undefined, ESCROW],
+    ["nothing with no executor", undefined, undefined],
     [
-      "the escrow with an executor without the Across adapter",
+      "nothing with an executor without the Across adapter",
       { ...EXECUTOR, adapters: { curve: at(0xa2) } },
-      ESCROW,
+      undefined,
     ],
   ])("takes %s", async (_, executor, rail) => {
     expect(await bridgeOutRail(reads(executor as never), TUPLE)).toEqual(rail)
   })
 
-  it("takes the escrow for a token the route does not convert, though it has a fee", async () => {
+  it("takes nothing for a token the route does not convert, though it has a fee", async () => {
     const weth = { ...TUPLE, bridgeKey: "weth" }
     expect(WITHDRAWAL_FEES.weth).toBeDefined()
-    expect(await bridgeOutRail(reads(EXECUTOR), weth)).toEqual(ESCROW)
+    expect(await bridgeOutRail(reads(EXECUTOR), weth)).toBeUndefined()
+  })
+
+  it("lists Across's routes only for a burn the executor bridges out", async () => {
+    const base = {
+      chainId: 8453,
+      name: "Base",
+      etaMinutes: 7,
+      out: [{ symbol: "USDC", address: at(0xc0) }],
+    }
+    const config = { features: { across: { apiUrl: "https://across.example", chains: [base] } } }
+    const routes = (executor: typeof EXECUTOR | undefined) =>
+      acrossBridgeOut({ config, chain: reads(executor) } as never, {
+        tupleOf: async () => TUPLE,
+        client: () => ({} as never),
+      }).routes(TUPLE.l2Token)
+    expect((await routes(EXECUTOR)).map((route) => route.chain.chainId)).toEqual([8453])
+    expect(await routes(undefined)).toEqual([])
   })
 
   it("refuses an executor's deployment without a fee jar", async () => {
@@ -91,7 +104,7 @@ describe("quoteBridgeOut on the executor", () => {
       minReceived: 2n,
       tip: { relayerTip: 4n },
     }))
-    const quote = await quoteBridgeOut(facts, TUPLE, ask, undefined, priceOnExecutor as never)
+    const quote = await quoteBridgeOut(facts, TUPLE, ask, priceOnExecutor as never)
     expect(quote).toMatchObject({
       withdrawalFee: WITHDRAWAL_FEES.dai,
       withdrawalRelayerTip: 0n,
@@ -109,7 +122,7 @@ describe("quoteBridgeOut on the executor", () => {
     const priceOnExecutor = async () => {
       throw new Error("the deposit at the swap floor (1) is below the Across minDeposit (2000000)")
     }
-    const refused = await quoteBridgeOut(facts, TUPLE, ask, undefined, priceOnExecutor).catch(
+    const refused = await quoteBridgeOut(facts, TUPLE, ask, priceOnExecutor).catch(
       (e: unknown) => e,
     )
     expect(refused).toBeInstanceOf(WalletError)
@@ -133,7 +146,6 @@ describe("planBridgeLeg on the executor", () => {
     const recoverer = { account: at(0x5a), secret: "0x09" as never }
     const leg = await planBridgeLeg(
       { chain: reads(EXECUTOR) as never },
-      {} as never,
       { ...TUPLE, l2Token: at(0xc2), plainWithdrawalExecutor: at(0xd0) },
       {
         chain: { chainId: 8453, name: "Base" } as never,

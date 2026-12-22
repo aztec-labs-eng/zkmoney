@@ -3,6 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { keccak256, type Address, type Hex } from "viem"
+import * as artifacts from "@obsidion/l1-contracts/artifacts.js"
 import { holdingCatalog, pinnedHoldings, pinnedOxideDeployment } from "@obsidion/core/oxide"
 import { etherplanSource, featureContracts, publishBuild } from "../scripts/lib/etherplan.js"
 import {
@@ -14,6 +15,7 @@ import {
 import { parseSandboxVaults, readSandboxVaults } from "../scripts/lib/sandboxHoldings.js"
 import {
   ABSENT_EXTERNAL,
+  MULTI_STEP_CONTRACTS,
   MULTI_STEP_EXTERNALS,
   externalVariables,
   liveContracts,
@@ -244,5 +246,36 @@ describe("a deployment with a vault", () => {
       base: { id: "brg-dai-sandbox" },
       held: { id: "brg-svdai-sandbox" },
     })
+  })
+})
+
+/** Etherplan and the E2E world each deploy the executor: a contract or an argument must not differ. */
+describe("MULTI_STEP_CONTRACTS", () => {
+  it("lists the multistep project's contracts, in its constructor arguments' order", () => {
+    const project = readFileSync(
+      join(
+        REPO_ROOT,
+        "packages/tooling/l1-deployer/etherplan/modules/features/multistep/main.ethp",
+      ),
+      "utf8",
+    )
+    const listed = [...project.matchAll(/^resource "contract" "(\w+)" \{\n(.*?)^\}/gms)].map(
+      ([, id, body = ""]) => {
+        const name = /^ {2}name = "(\w+)"$/m.exec(body)?.[1]
+        const args = /^ {2}args = \[(.*)\]$/m.exec(body)?.[1]
+        return {
+          id,
+          bytecode: (artifacts as Record<string, unknown>)[`${name}Bytecode`],
+          args: args?.split(", ").filter(Boolean),
+        }
+      },
+    )
+    const deployed = Object.entries(MULTI_STEP_CONTRACTS).map(([id, { bytecode, binds }]) => ({
+      id,
+      bytecode,
+      args: binds.map((external) => `externals.${external}.address`),
+    }))
+    const byId = (a: { id?: string }, b: { id?: string }) => a.id!.localeCompare(b.id!)
+    expect(deployed.sort(byId)).toEqual(listed.sort(byId))
   })
 })

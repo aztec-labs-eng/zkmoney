@@ -21,6 +21,7 @@ import {
   DEPOSIT,
   DEPOSIT_FEE,
   FRESH,
+  L1_USDC,
   priced,
   request,
   reviewAndSend,
@@ -123,6 +124,51 @@ describe("bridging in", () => {
         { address: ACCOUNT, l1Wallet: { provenance: "deposit-attested" } },
       ]),
     )
+  })
+
+  it("sends ether out as the WETH the review quoted it to be filled as, and saves that it lands WETH", async () => {
+    const w = world()
+    const NATIVE = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE" as Address
+    const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" as Address
+    const etherOut = {
+      ...request({ inputAmount: 20_000_000n }),
+      outputToken: NATIVE,
+      outputSymbol: "ETH",
+      filledAs: WETH,
+    } as BridgeInQuoteRequest
+    await reviewAndSend(w, etherOut)
+    expect(provider).toHaveBeenLastCalledWith(
+      expect.objectContaining({ outputToken: NATIVE, filledAs: WETH, recipient: FRESH }),
+    )
+    expect(sent.map((tx) => tx.data)).toEqual(["0xa0", "0xb0"])
+    expect(await w.saved()).toMatchObject({
+      status: "pending",
+      originTxHash: DEPOSIT,
+      outputToken: WETH,
+    })
+  })
+
+  it("saves the token a dollar coin bridge-in lands", async () => {
+    const w = world()
+    await reviewAndSend(w, request({ inputAmount: 20_000_000n }))
+    expect(await w.saved()).toMatchObject({ outputToken: L1_USDC })
+  })
+
+  it("saves the sweep fee the review quoted where the fill lands on its own row, and none where it swaps", async () => {
+    const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" as Address
+    const ownRow = world()
+    await reviewAndSend(
+      ownRow,
+      { ...request({ inputAmount: 20_000_000n }), filledAs: WETH } as BridgeInQuoteRequest,
+      {
+        depositFee: { shown: "0.4", row: WETH },
+        units: { symbol: "ETH", inputDecimals: 18, outputSymbol: "WETH", outputDecimals: 18 },
+      },
+    )
+    expect(await ownRow.saved()).toMatchObject({ sweepFee: String(4n * 10n ** 17n) })
+    const swapped = world()
+    await reviewAndSend(swapped, request({ inputAmount: 20_000_000n }))
+    expect(await swapped.saved()).not.toHaveProperty("sweepFee")
   })
 
   it("asks no wallet and saves nothing until the depositor clears screening", async () => {

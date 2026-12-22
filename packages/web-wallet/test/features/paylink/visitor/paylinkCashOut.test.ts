@@ -57,24 +57,19 @@ vi.mock("../../../../../wallet-features/src/flows/migration/historicTokenContext
 
 const fakeAuth = () => ({})
 
-const SWAP_ESCROW = `0x${"ee".repeat(20)}` as Address
-const COMMITMENT = `0x${"c0".repeat(32)}` as Hex
+const NONCE = `0x${"07".repeat(32)}` as Hex
 const { planPayoutLeg, linkSecret } = vi.hoisted(() => ({
   planPayoutLeg: vi.fn(async (_reads: unknown, _recoverer: unknown, receiveAsset: string) =>
     receiveAsset === "DAI"
       ? undefined
       : {
-          output: receiveAsset,
-          source: SOURCE,
-          plan: {
-            escrow: `0x${"ee".repeat(20)}`,
-            escrowArgs: {
-              nonce: `0x${"07".repeat(32)}`,
-              recoveryCommitment: `0x${"c0".repeat(32)}`,
-              relayerTip: 5n,
-            },
+          payout: {
+            route: receiveAsset,
+            minOut: 24_000_000n,
+            nonce: `0x${"07".repeat(32)}`,
             recovery: { account: `0x${"dd".repeat(20)}`, salt: { toString: () => "0x5a" } },
           },
+          estimatedOut: 24_500_000n,
         },
   ),
   linkSecret: { toString: () => "test-secret", toBuffer: () => new Uint8Array(32).fill(3) },
@@ -187,47 +182,24 @@ describe("cashOutLink", () => {
     vi.clearAllMocks()
   })
 
-  it("burns a swap cash-out to the planned escrow, with its escrow args for the sdk's broadcast", async () => {
-    const quote = { relayerTip: 5n, amountOut: 24_500_000n, decimals: 6 as const }
-    const record = await cashOutLink(deps(), "fragment", RECIPIENT, undefined, "ETH", quote)
+  it("pays a swapped cash-out through the stablecoin executor, recovered with the link's secret", async () => {
+    const quote = { relayerTip: 0n, amountOut: 24_500_000n, decimals: 6 as const }
+    const record = await cashOutLink(deps(), "fragment", RECIPIENT, undefined, "USDC", quote)
     // A bearer has no account: recovery commits to the destination, salted from the link secret.
-    expect(planPayoutLeg).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.any(Function),
-      "ETH",
-      RECIPIENT,
-      ESCROW,
-      quote,
-      SOURCE,
-    )
-    // The bearer recovers with the link's secret, whatever the deployment.
     const [, recoverer] = vi.mocked(planPayoutLeg).mock.calls[0] as unknown as [
       unknown,
       () => Promise<unknown>,
     ]
-    await expect(recoverer()).resolves.toEqual({
-      account: RECIPIENT,
-      secret: linkSecret,
-    })
+    await expect(recoverer()).resolves.toEqual({ account: RECIPIENT, secret: linkSecret })
     const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
       l1Recipient: { toString(): string }
-      withdrawal: { tuple: unknown; l1: unknown; swap?: unknown }
+      withdrawal: { stablecoin?: unknown }
     }
-    expect(args.l1Recipient.toString().toLowerCase()).toBe(SWAP_ESCROW)
-    expect(args.withdrawal).toEqual({
-      tuple: SOURCE,
-      l1: L1,
-      swap: expect.objectContaining({
-        escrowArgs: expect.objectContaining({ relayerTip: 5n }),
-        recovery: expect.objectContaining({ account: RECIPIENT }),
-      }),
-    })
+    expect(args.l1Recipient.toString().toLowerCase()).toBe(RECIPIENT.toLowerCase())
+    expect(args.withdrawal.stablecoin).toMatchObject({ route: "USDC", minOut: 24_000_000n })
     expect(record).toMatchObject({
       recipient: RECIPIENT,
-      swapOutput: "ETH",
-      swapEscrow: SWAP_ESCROW,
-      swapRecoveryCommitment: COMMITMENT,
-      swapEstimatedOut: "24500000",
+      stablecoinPayout: { output: "USDC", minOut: "24000000", nonce: NONCE },
     })
   })
 

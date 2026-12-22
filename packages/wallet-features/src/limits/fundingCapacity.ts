@@ -6,14 +6,33 @@
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
 import { formatUnits } from "viem"
 import * as copy from "./limitsCopy"
+import { assetFigure, countsInOwnUnits } from "../format"
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
 import {
   capacityFinding,
   floorToTypeable,
   type CapacityEligibility,
   type PortalCapacityState,
+  type RequiredCredit,
   type UnknownCapacityPolicy,
 } from "@obsidion/front-core/headless"
+
+/**
+ * What the portal would credit for `amountAtomic`, in `token`, the capacity store's settlement
+ * token: known only where `exactCredit` says the portal credits that amount.
+ */
+export function fundingRequired(
+  token: string | undefined,
+  {
+    amountAtomic,
+    decimals,
+    exactCredit,
+  }: { amountAtomic?: bigint; decimals: number; exactCredit: boolean },
+): RequiredCredit {
+  return token && exactCredit && amountAtomic !== undefined
+    ? { status: "known", atomic: amountAtomic, token, decimals }
+    : { status: "unknown" }
+}
 
 /** `editable`: the user types the amount. `fixed`: a request fixes it. `address`: no amount; never gates sharing. */
 export type FundingMode = "editable" | "fixed" | "address"
@@ -46,8 +65,12 @@ export interface FundingCapacityView {
   availableAmount?: string
 }
 
-/** `12,400.5 DAI`, rounded down to cents so a shown amount never exceeds the real one. */
+/**
+ * `12,400.5 DAI`, rounded down to cents so a shown amount never exceeds the real one; a coin that
+ * counts in its own units, such as ETH, rounds down to its display decimals.
+ */
 export function capacityAmount(atomic: bigint, decimals: number, symbol: string): string {
+  if (countsInOwnUnits(symbol)) return assetFigure(atomic, decimals, symbol)
   const cents =
     decimals > 2 ? atomic / 10n ** BigInt(decimals - 2) : atomic * 10n ** BigInt(2 - decimals)
   const whole = (cents / 100n).toLocaleString("en-US")

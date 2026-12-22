@@ -4,6 +4,7 @@ import { Icon } from "@obsidion/web-ds"
 import { usePickerDismiss } from "../parts/usePickerDismiss"
 import { useSession } from "../../session/session"
 import { useOxideTuple } from "@obsidion/wallet-features/flows/withdraw/useOxideTuple"
+import { useEthPayoutAvailable } from "@obsidion/wallet-features/flows/withdraw/useSwapAvailability"
 import {
   withdrawalReceiveAsset,
   withdrawalReceiveAssets,
@@ -111,8 +112,13 @@ export function WithdrawalAssetPicker({
   /** A bearer cash-out, which `withdrawalReceiveAssets` offers no ETH. */
   bearer?: boolean
 }) {
-  const active = useOxideTuple(useSession())
-  const options = withdrawalReceiveAssets((tuple === undefined ? active : tuple) ?? {}, { bearer })
+  const session = useSession()
+  const active = useOxideTuple(session, tuple === undefined)
+  const ethPayout = useEthPayoutAvailable(session, tuple) === true
+  const options = withdrawalReceiveAssets((tuple === undefined ? active : tuple) ?? {}, {
+    bearer,
+    ethPayout,
+  })
   return (
     <AssetPicker {...props} options={only ? options.filter((o) => only.includes(o.id)) : options} />
   )

@@ -30,6 +30,8 @@ export default {
   },
   status: {
     pending: "Pending",
+    // Proposed copy, pending review: a deposit on its way in.
+    arriving: "Arriving",
     failed: "Failed",
     paid: "Paid",
     youOwe: "You owe",

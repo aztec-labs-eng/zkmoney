@@ -21,7 +21,6 @@ import {
 } from "@obsidion/sdk"
 import type { BridgeOutPriced } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import {
-  deriveBootstrapKey,
   deriveStablecoinPayoutRecoverySalt,
   deriveSwapEscrowRecoverySalt,
   withdrawalAmounts,
@@ -47,7 +46,6 @@ const PORTAL = `0x${"70".repeat(20)}`
 const EXECUTORS = fakeExecutors(PORTAL)
 const SWAP_TUPLE = {
   ...EXECUTORS.tuple,
-  swapEscrowFactoryV2: `0x${"fa".repeat(20)}`,
   accountFactory: `0x${"af".repeat(20)}`,
   portal: PORTAL,
   token: `0x${"da".repeat(20)}`,
@@ -112,14 +110,12 @@ vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (impor
     decimals: 18,
   }),
 }))
-// The escrow's recovery account and salt derive from the passkey secret; an unlocked session
-// answers it.
+// A swap's recovery account and salt derive from the passkey secret; an unlocked session answers it.
 const MASTER_SECRET = { toString: () => `0x${"11".repeat(32)}` }
 const mockSecretKey = vi.fn(async () => MASTER_SECRET as never)
 const fakeAuth = () => ({ getSecretKey: mockSecretKey })
 
-// planSwapOnWithdraw stays real, which is what makes the escrow assertions below meaningful. The
-// rescan's event source reads PXE; the test hands it the events directly.
+// The rescan's event source reads PXE; the test hands it the events directly.
 const scannedEvents = vi.fn<
   (source: { readExecutor(address: Address): Promise<unknown> }) => Promise<ScannedWithdrawEvent[]>
 >(async () => [])
@@ -133,7 +129,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 
 const D120 = parseUnits("120", 18)
-const { burnContext, planSwapLeg, rescanWithdrawals, submitSponsoredWithdrawal } = await import(
+const { burnContext, rescanWithdrawals, submitSponsoredWithdrawal } = await import(
   "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 )
 const { submitBridgeOut } = await import("@obsidion/wallet-features/flows/withdraw/bridgeOut")
@@ -566,69 +562,14 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     )
   })
 
-  it("burns to a SwapEscrow where the executor lacks the swap adapters, with the broadcast riding the same tx", async () => {
+  it("refuses ETH before any record exists where the executor lacks the swap adapters", async () => {
     multiStep.mockResolvedValue(undefined)
     const d = deps()
-    const record = await submitSponsoredWithdrawal(
-      d,
-      RECIPIENT,
-      D120,
-      vi.fn(),
-      undefined,
-      "ETH",
-      SWAP_COMMIT,
-    )
-
-    // The burn recipient is the escrow, never the user's wallet — that stays on the record.
-    const exitCall = (d.tokenService.exitToL1PrivateSponsored as ReturnType<typeof vi.fn>).mock
-      .calls[0]!
-    const burnRecipient = exitCall[0] as { toString(): string }
-    expect(record.recipient).toBe(RECIPIENT)
-    expect(record.swapEscrow?.toLowerCase()).toBe(burnRecipient.toString().toLowerCase())
-    expect(record.swapEscrow?.toLowerCase()).not.toBe(RECIPIENT.toLowerCase())
-
-    expect(record.swapOutput).toBe("ETH")
-    expect(record.swapNonce).toMatch(/^0x[0-9a-f]{64}$/i)
-    expect(record.swapRelayerTip).toBe(RELAYER_TIP.toString())
-    expect(record.phase).toBe("l2_mined")
-
-    // The escrow commits to this wallet's Oxide account under a salt only its secret re-derives,
-    // and to the factory its address came from — both stored, so a later recovery targets the same
-    // escrow.
-    expect(readContract).toHaveBeenCalledWith(
-      expect.objectContaining({
-        address: SWAP_TUPLE.accountFactory,
-        functionName: "predictAccountAddress",
-        args: [deriveBootstrapKey(MASTER_SECRET).address],
-      }),
-    )
-    expect(record.swapRecoveryCommitment).toMatch(/^0x[0-9a-f]{64}$/i)
-    expect(record.swapEscrowFactory).toBe(SWAP_TUPLE.swapEscrowFactoryV2)
-    expect(record.swapEscrowLayout).toBe("v2")
-
-    // The sdk pairs the escrow's swap with the release.
-    expect((exitCall[3] as { withdrawal?: unknown }).withdrawal).toEqual({
-      tuple: SWAP_TUPLE,
-      // The sdk reads the executor's fee, and asks the factory to confirm the escrow before the burn.
-      l1: expect.objectContaining({ readContract: expect.any(Function) }),
-      swap: expect.objectContaining({
-        escrow: record.swapEscrow,
-        escrowArgs: {
-          route: expect.any(Number),
-          recipient: RECIPIENT,
-          daiForGas: 0n,
-          minEthForGas: 0n,
-          recoveryCommitment: record.swapRecoveryCommitment,
-          relayerTip: RELAYER_TIP,
-          nonce: record.swapNonce,
-        },
-        recovery: {
-          account: ACCOUNT,
-          salt: deriveSwapEscrowRecoverySalt(MASTER_SECRET, record.swapNonce!),
-        },
-      }),
-    })
-    expect((exitCall[3] as { meta?: unknown }).meta).toBeUndefined()
+    await expect(
+      submitSponsoredWithdrawal(d, RECIPIENT, D120, vi.fn(), undefined, "ETH", SWAP_COMMIT),
+    ).rejects.toMatchObject({ code: "config.invalid" })
+    expect(d.tokenService.exitToL1PrivateSponsored).not.toHaveBeenCalled()
+    expect([...(await withdrawals().all())]).toHaveLength(0)
   })
 
   it("burns the prover tip it is given, and refuses one that leaves nothing to swap", async () => {
@@ -840,32 +781,6 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     ).rejects.toThrow(/accountFactory/)
     expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
       0,
-    )
-  })
-})
-
-describe("planSwapLeg", () => {
-  it("commits to a given recoverer, salted from its secret, without the wallet's", async () => {
-    mockTuple.mockReturnValue(SWAP_TUPLE)
-    mockSecretKey.mockClear()
-    readContract.mockClear()
-    const secret = { toString: () => `0x${"22".repeat(32)}` }
-    const leg = await planSwapLeg(
-      reads as never,
-      async () => ({ account: RECIPIENT, secret }),
-      "ETH",
-      RECIPIENT,
-      parseUnits("120", 18),
-      SWAP_COMMIT,
-    )
-
-    expect(leg!.plan.recovery).toEqual({
-      account: RECIPIENT,
-      salt: deriveSwapEscrowRecoverySalt(secret, leg!.plan.escrowArgs.nonce),
-    })
-    expect(mockSecretKey).not.toHaveBeenCalled()
-    expect(readContract).not.toHaveBeenCalledWith(
-      expect.objectContaining({ functionName: "predictAccountAddress" }),
     )
   })
 })
