@@ -68,6 +68,7 @@ export type SplitScreenEvent =
   | { type: "typing" }
   /** Custom amounts, each one starting at what the even split gave it. */
   | { type: "custom"; each: string; mine: string }
+  | { type: "even" }
   | { type: "amount"; place: number; value: string }
   | { type: "mine"; value: string }
   /** The requester's own name; an empty one lists their tag. */
@@ -151,6 +152,12 @@ export function splitScreenTransition(s: SplitScreenState, e: SplitScreenEvent):
         mine: e.mine,
         places: places.map((place) => ({ ...place, amount: e.each })),
       }
+    case "even": {
+      // Custom amounts can remove every payer and clear a name in the middle of the list. An even
+      // split keeps one place at least, its open places last, and shows no name of the requester's.
+      const ordered = [...places.filter((p) => !isOpen(p)), ...places.filter(isOpen)]
+      return { ...s, custom: false, myName: "", places: ordered.length ? ordered : [OPEN] }
+    }
     case "amount":
       return {
         ...s,
