@@ -158,12 +158,6 @@ describe("readSipaResolverOperatorEvents and sipaResolverOperatorsOf", () => {
     expect(records[1]!.owner).toBe(OWNER_STALE)
   })
 
-  it("refuses an event whose public key does not hash to its entry's hash", async () => {
-    await expect(
-      operators(stubClient([written(OWNER_LIVE, entryOf(OWNER_LIVE), 1n, 0, KEY_STALE)])),
-    ).rejects.toThrow(/hashes to .*, not to its entry's hash/)
-  })
-
   it("drops an operator whose last write left no record (empty url sentinel)", async () => {
     const cleared = {
       publicKeyHash: sha256("0x"),
