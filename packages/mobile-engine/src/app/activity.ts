@@ -7,6 +7,8 @@ import {
   fulfillingReceive,
   isZeroAddress,
   l1TxUrl,
+  liveStore,
+  memoryStore,
   isUserLabel,
   l2ExplorerTxEffectsBase,
   nonContactInbox,
@@ -26,6 +28,7 @@ import {
   type ReadonlyStore,
   type Registrations,
   type SipaDeposit,
+  type SplitRecord,
   type TokenTransaction,
   type Transaction,
   type Arriving,
@@ -40,6 +43,14 @@ import { usdFigure } from "@obsidion/wallet-features/format"
 import { usdCents } from "@obsidion/wallet-features/money"
 import { shortenAddressSm } from "@obsidion/wallet-features/shortenAddr"
 import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
+import {
+  NO_SPLIT_CANCELS,
+  withCancellingSplits,
+  withSplitEntries,
+  type ListedItem,
+  type SplitEntry,
+} from "@obsidion/wallet-features/splits/splitFeed"
+import splitCopy from "@obsidion/wallet-features/splits/SplitScreen/SplitScreen.copy"
 import {
   depositRow,
   linkRow,
@@ -77,6 +88,14 @@ export interface ActivityDeps {
   ensName: EnsNames
   /** The time, which ends a request that expires and moves a day's label. */
   clock: ReadonlyStore<number>
+  /** The time each second and now, which fold a cancelled split's row away. */
+  seconds: ReadonlyStore<number>
+  now: () => number
+  /**
+   * The account's splits, whose unpaid share requests the list folds into one row each. Absent where
+   * the build has no split page to open: each share then lists as its own request.
+   */
+  splits?: ReadonlyStore<{ records: readonly SplitRecord[] }> | undefined
   /** The chain's time, which offers a link's cancel. The activity polls it while followed. */
   chainClock: ChainClock
   /** What the feed reads of Savings: the holdings' prices and when each balance was read. */
@@ -115,6 +134,25 @@ const sameArriving = (a: Arriving, b: Arriving) =>
   a.savings === b.savings &&
   sameAmounts(a.savingsInto, b.savingsInto) &&
   sameAmounts(a.vaultSwapping, b.vaultSwapping)
+
+/** `seconds` while `on` holds, else 0: a clock that ticks only while something needs it. */
+const ticksWhile = (on: ReadonlyStore<boolean>, seconds: ReadonlyStore<number>) =>
+  liveStore(0, {
+    whileSubscribed(set) {
+      let off = () => {}
+      const follow = () => {
+        off()
+        off = on.get() ? seconds.subscribe(() => set(seconds.get())) : () => {}
+        set(on.get() ? seconds.get() : 0)
+      }
+      const offOn = on.subscribe(follow)
+      follow()
+      return () => {
+        offOn()
+        off()
+      }
+    },
+  })
 
 /** A reminder's notice id, which carries its time, so a newer reminder is a new notice. */
 const reminderId = (requestId: string, remindedAt: number) => `${requestId}:reminder:${remindedAt}`
@@ -171,13 +209,39 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
       return { ...selection, items, ensNames }
     },
   )
+  // As the web's Requests: the cancels the list saw publishing, and a second clock while one folds.
+  let cancels = NO_SPLIT_CANCELS
+  const folding = memoryStore(false)
+  const foldClock = ticksWhile(folding, deps.seconds)
+  // As the web's Activity, a split's unpaid share requests list as one row. Chats keep each one.
   const list = derived(
-    [read],
-    ({ feed, items, ensNames }): EngineActivity => ({
-      items,
-      ...(Object.keys(ensNames).length > 0 && { ensNames }),
-      complete: feed.hydrated,
-    }),
+    [
+      read,
+      deps.splits ?? memoryStore({ records: [] as readonly SplitRecord[] }).readonly,
+      foldClock,
+    ],
+    ({ sources, feed, items, ensNames }, { records: splits }, tick): EngineActivity => {
+      if (!deps.splits)
+        return {
+          items,
+          ...(Object.keys(ensNames).length > 0 && { ensNames }),
+          complete: feed.hydrated,
+        }
+      const next = withCancellingSplits(
+        withSplitEntries(feed.items, splits),
+        splits,
+        sources.operations.records,
+        cancels,
+        tick || deps.now(),
+      )
+      cancels = next.seen
+      folding.set(Object.keys(cancels.folding).length > 0)
+      return {
+        items: withSplitRows(items, next.listed),
+        ...(Object.keys(ensNames).length > 0 && { ensNames }),
+        complete: feed.hydrated,
+      }
+    },
     sameJson,
   )
   // ponytail: every chat is built again on each change and clock tick; build only the open
@@ -266,6 +330,32 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
     },
     arriving: derived([selected], ({ feed }) => feed.arriving, sameArriving),
   }
+}
+
+/** A split's row: what its unpaid shares add up to, unsigned, under its note. */
+const splitRow = (entry: SplitEntry): ActivityItem => ({
+  id: entry.id,
+  ts: entry.ts,
+  direction: entry.direction,
+  pending: entry.pending,
+  title: entry.note || splitCopy.untitled,
+  amount: usdCents(entry.amount),
+  kind: "split",
+  index: entry.index,
+  ...(entry.count !== undefined && { count: entry.count, paidCount: entry.paidCount ?? 0 }),
+  ...(entry.going && { going: entry.going }),
+})
+
+/** `items` without the share requests `listed` folds, and with a row for each split it lists. */
+export function withSplitRows(
+  items: readonly ActivityItem[],
+  listed: readonly ListedItem[],
+): ActivityItem[] {
+  const kept = new Set(listed.map((item) => item.id))
+  return [
+    ...items.filter((item) => kept.has(item.id)),
+    ...listed.flatMap((item) => (item.kind === "split" ? [splitRow(item)] : [])),
+  ].sort((a, b) => b.ts - a.ts)
 }
 
 const tagOf = (value: string | undefined) => (value ? normalizeTag(value) ?? undefined : undefined)

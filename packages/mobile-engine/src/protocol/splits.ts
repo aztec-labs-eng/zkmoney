@@ -1,7 +1,7 @@
 /**
- * Splitting a bill as its requester: the split form and the other ways a payer can pay. The page
- * runs the web's flows (wallet-features' `openSplitFlow` and the pay-details saves) and the app
- * draws their state.
+ * Splitting a bill as its requester: the split form, a split's page, and the other ways a
+ * payer can pay. The page runs the web's flows (wallet-features' `openSplitFlow`,
+ * `openSplitPageFlow` and the pay-details saves) and the app draws their state.
  */
 
 /** Who a share names: a zk.money @tag, a name a payer picks from the link, or anyone with it. */
@@ -110,7 +110,7 @@ export type SplitFormAction =
   /** Saves the split and publishes it in one sponsored transaction. It asks for no passkey. */
   | { action: "create" }
 
-/** A saved way's words. */
+/** How a payer said they paid, or a saved way's words. */
 export interface EnginePayWayWords {
   kind: "bank" | "app" | "crypto" | "other"
   /** Its name, such as PayPal or the bank's name. */
@@ -120,6 +120,71 @@ export interface EnginePayWayWords {
   /** The account a payment lands in, as the confirm sheet's Paid into shows it. */
   account: string
 }
+
+/** A share on a split's page, as wallet-features' `SplitShareRow`. */
+export interface EngineSplitShareRow {
+  share: number
+  who: SplitPayerView | { address: string }
+  /** The row's title: a contact's name, the @tag, the name, the short address, or the open place. */
+  title: string
+  amount: string
+  status: "paid" | "paidOutside" | "claimed" | "owed"
+  via?: "zkMoney" | "wallet"
+  /** When it was paid, in ms. */
+  at?: number
+  /** The way a payer said they paid with. */
+  method?: EnginePayWayWords
+  /** The share's request didn't reach its payer's wallet: Send again. */
+  unsent?: true
+}
+
+/**
+ * The split the app opened last, as the web's split page shows it. Undefined while none is open.
+ */
+export interface EngineSplitPage {
+  index: number
+  /** The device holds the split's record. False while it loads, or when it never will. */
+  loaded: boolean
+  /** The device holds no split at `index`. */
+  missing?: true
+  note?: string
+  /** The link every payer opens, once its key is read. */
+  url?: string
+  count: number
+  paidCount: number
+  /** What the shares add up to, and what of it is paid. */
+  owed: string
+  paid: string
+  /** What of `owed` is paid, in percent to one decimal, as the web's bar fills. */
+  paidPercent: number
+  /** Every share asks the same amount: that amount. */
+  each?: string
+  paidRows: readonly EngineSplitShareRow[]
+  owing: readonly EngineSplitShareRow[]
+  /** What each open place nobody has paid yet asks, in the split's order. */
+  openAmounts: readonly string[]
+  everyonePaid: boolean
+  cancelled: boolean
+  /** The split shows its payers other ways to pay. */
+  hasWays: boolean
+  /** The sheet over the page: a share's payment to confirm, or the split to cancel. */
+  sheet?: { kind: "confirm"; share: number } | { kind: "cancel" }
+  busy: boolean
+  failed?: SplitFailure & { kind: "confirm" | "cancel" | "resend" }
+}
+
+/** A tap on a split's page. `open` shows split `index`; `created` carries the form's unsent shares. */
+export type SplitPageAction =
+  | { action: "open"; index: number; created?: true }
+  | { action: "close" }
+  | { action: "openConfirm"; share: number }
+  | { action: "openCancel" }
+  | { action: "closeSheet" }
+  /** The open sheet's share was paid another way. A sponsored publish, with no passkey. */
+  | { action: "confirm" }
+  /** Cancels the split. A sponsored publish, with no passkey. */
+  | { action: "cancel" }
+  | { action: "resend"; share: number }
 
 /** A field of a bank account's form, in the order the form shows them. */
 export interface EngineBankField {
@@ -193,6 +258,8 @@ export type PayWaySaved =
 export interface SplitRequests {
   /** The split form's commands. Resolves with whether `add` added, null for every other. */
   splitFormAction: { params: SplitFormAction; result: boolean | null }
+  /** A split page's commands. Each settles once its step ends; a failure shows on the page. */
+  splitPageAction: { params: SplitPageAction; result: null }
   /** Saves a way, `id`'s in place or a new one, and publishes it with no passkey. */
   savePayWay: { params: { draft: EnginePayWayDraft; id?: number }; result: PayWaySaved }
   /** Removes way `id` and publishes it with no passkey. */
