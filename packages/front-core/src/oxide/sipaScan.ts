@@ -440,12 +440,14 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
         SipaIntent.AddPasskey,
         (await historyStart()) ?? lookbackStart(head),
       ))().then((addresses) => addresses.map((address) => EthAddress.fromString(address))))
-  const generations = sipaGenerations(tuple)
   const vouchedClone = async (clone: Address) => {
-    for (const generation of generations) {
-      const intent = sipaRecordIntentOf(await readSipaIntent(deps.publicClient, generation, clone))
-      if (intent !== null) return { intent, generation }
-    }
+    for (const set of verified ? [plain, verified] : [plain])
+      for (const generation of sipaGenerations(set.deps.tuple)) {
+        const intent = sipaRecordIntentOf(
+          await readSipaIntent(deps.publicClient, generation, clone),
+        )
+        if (intent !== null) return { intent, generation, set }
+      }
     return null
   }
   const cloneImplementation = async (clone: Address) => {
@@ -923,7 +925,8 @@ async function adoptStrays(
             if (await recordAnywhere(deps, sipa)) return
             const vouched = await run.vouchedClone(sipa)
             if (!vouched) continue
-            const { intent } = vouched
+            const { intent, set } = vouched
+            const { token } = sipaDefaultRow(set.deps.tuple, set.deps.rows, intent)
             const origin = (await cloneOrigin(deps, plan, sipa, vouched)) ?? plan.originOf(sipa)
             logger.info(
               `[sipaScan] tracking ${sipa}: it swept deposit ${deposit.index} to this wallet`,
@@ -941,11 +944,12 @@ async function adoptStrays(
                 l1ChainId: deps.l1ChainId,
                 networkId: deps.networkId,
                 amountAtomic: "0",
-                tokenSymbol: sipaDefaultRow(deps.tuple, deps.rows, intent).token.symbol,
+                tokenSymbol: token.symbol,
                 startTime: deps.now(),
-                tokenAddress: sipaDefaultRow(deps.tuple, deps.rows, intent).token.address,
+                tokenAddress: token.address,
                 ...(origin ? { origin } : {}),
                 ...(intent ? { intent } : {}),
+                ...(set.verified ? { verified: { authorizations: [] } } : {}),
               },
             })
             run.incomplete()
@@ -1107,10 +1111,13 @@ interface SyncRunContext {
   registrationImplementation: () => Promise<EthAddress>
   /** Every add-passkey implementation the factory has blessed, the current one first. */
   addPasskeyImplementations: () => Promise<EthAddress[]>
-  /** The first SIPA set whose factory cloned `clone`, and the intent it cloned it for; else null. */
+  /**
+   * The set and generation whose factory cloned `clone`, and the intent it cloned it for; else null.
+   * The verified set is asked too: a pass without events derives no verified address.
+   */
   vouchedClone: (
     clone: Address,
-  ) => Promise<{ intent: SipaDeposit["intent"]; generation: SipaGeneration } | null>
+  ) => Promise<{ intent: SipaDeposit["intent"]; generation: SipaGeneration; set: SipaSet } | null>
   /** The implementation a deployed clone delegates to, from its code. Undefined for an address without one. */
   cloneImplementation: (clone: Address) => Promise<EthAddress | undefined>
   /** A row portal's `TX_AMOUNT_CAP()`: the most one sweep may credit. */

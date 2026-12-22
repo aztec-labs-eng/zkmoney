@@ -98,8 +98,9 @@ let table: Address
 /** The verified factory's set: its row sits on the deployment's table beside the others. */
 let verified: SipaGeneration & { depositSIPAFactory: Address }
 let portal: Address
-/** A deposit SIPA with code. */
+/** A deposit SIPA with code, and the verified factory's clone of the same arguments. */
 let clone: Address
+let verifiedClone: Address
 let vault: Address
 /** The vault's blocks before and after its share price rose. */
 let priced: [bigint, bigint]
@@ -166,17 +167,21 @@ beforeAll(async () => {
     recoveryCommitment: pad("0x1234", { size: 32 }),
     resweepable: true,
   }
-  clone = await predictSIPA(chain, factories.depositSIPAFactory, cloneArgs)
-  await send(
-    await wallet.writeContract({
-      account: deployer,
-      chain: foundry,
-      address: factories.depositSIPAFactory,
-      abi: ISIPAFactoryAbi,
-      functionName: "deploySIPA",
-      args: [cloneArgs.intentHash, cloneArgs.recoveryCommitment, cloneArgs.resweepable],
-    }),
-  )
+  const deployClone = async (factory: Address) => {
+    await send(
+      await wallet.writeContract({
+        account: deployer,
+        chain: foundry,
+        address: factory,
+        abi: ISIPAFactoryAbi,
+        functionName: "deploySIPA",
+        args: [cloneArgs.intentHash, cloneArgs.recoveryCommitment, cloneArgs.resweepable],
+      }),
+    )
+    return predictSIPA(chain, factory, cloneArgs)
+  }
+  clone = await deployClone(factories.depositSIPAFactory)
+  verifiedClone = await deployClone(verified.depositSIPAFactory)
   // The funder's money moves: into the SIPA twice, and once elsewhere; ETH reaches the SIPA.
   const write = async (functionName: "mint" | "transfer", to: Address, amount: bigint) =>
     send(
@@ -234,11 +239,15 @@ beforeAll(async () => {
   const fakeTable = fake.contract(table, "typed-table")
   for (const { sipaFactory, ...rest } of [...fees, ...verifiedFees])
     fakeTable.row(token, sipaFactory, { portal, beneficiary: deployer.address, ...rest })
-  fake.clone(clone, {
-    ...cloneArgs,
-    implementation: await readSIPAImplementation(chain, factories.depositSIPAFactory),
-    forwardingTable: table,
-  })
+  for (const [deployed, factory] of [
+    [clone, factories.depositSIPAFactory],
+    [verifiedClone, verified.depositSIPAFactory],
+  ] as const)
+    fake.clone(deployed, {
+      ...cloneArgs,
+      implementation: await readSIPAImplementation(chain, factory),
+      forwardingTable: table,
+    })
   fake.setBalance(deployer.address, token, parseEther("10"))
   fake.transfer(token, deployer.address, SIPA, parseEther("3"))
   fake.transfer(token, deployer.address, OTHER, parseEther("1"))
@@ -285,16 +294,24 @@ describe("the fake L1 against the L1 sim", () => {
   it("tells a factory's clone from an address without one, and reads the clone's arguments", async () => {
     expect(await readSipaIntent(chain, generation, clone)).toBe(SipaIntent.Deposit)
     expect(await readSipaIntent(chain, generation, SIPA)).toBe(SipaIntent.None)
-    for (const address of [clone, SIPA]) {
-      const [realIntent, fakedIntent] = await both((c) => readSipaIntent(c, generation, address))
-      expect(fakedIntent).toBe(realIntent)
-      const [realImpl, fakedImpl] = await both((c) =>
-        readSipaCloneImplementation(c, generation, address),
-      )
-      expect(fakedImpl).toBe(realImpl)
+    expect(await readSipaIntent(chain, generation, verifiedClone)).toBe(SipaIntent.None)
+    expect(await readSipaIntent(chain, verified, verifiedClone)).toBe(SipaIntent.Deposit)
+    for (const set of [generation, verified])
+      for (const address of [clone, verifiedClone, SIPA]) {
+        const [realIntent, fakedIntent] = await both((c) => readSipaIntent(c, set, address))
+        expect(fakedIntent).toBe(realIntent)
+        const [realImpl, fakedImpl] = await both((c) =>
+          readSipaCloneImplementation(c, set, address),
+        )
+        expect(fakedImpl).toBe(realImpl)
+      }
+    for (const [set, address] of [
+      [generation, clone],
+      [verified, verifiedClone],
+    ] as const) {
+      const [real, faked] = await both((c) => readSipaCloneArgs(c, set, address))
+      expect(faked).toEqual(real)
     }
-    const [real, faked] = await both((c) => readSipaCloneArgs(c, generation, clone))
-    expect(faked).toEqual(real)
   })
 
   it("answers the table's row of each factory, and refuses a token or factory it does not list", async () => {

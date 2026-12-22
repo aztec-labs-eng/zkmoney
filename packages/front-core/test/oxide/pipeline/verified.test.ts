@@ -184,6 +184,28 @@ describe("verified deposits on one token", () => {
     ])
   })
 
+  it("claims every part of a verified deposit that a pass without events reads first", async () => {
+    const { w, verified } = await announcedPair()
+    await w.scan()
+    w.l1.head += 1_000n
+    w.pay(verified.address, 3n * ONE + FEE, DAI, w.l1.head - 510n)
+    w.sweep(verified, 7n, { block: w.l1.head - 500n, parts: [ONE, ONE, ONE] })
+
+    await w.scan({ discover: false })
+    await w.pass()
+
+    expect(await w.get(verified.address)).toMatchObject({
+      phase: "claimed",
+      verified: { authorizations: [] },
+      origin: { protocol: "factory", sipaFactory: VERIFIED_FACTORY },
+    })
+    expect(claimedAmounts(w)).toEqual([
+      [L2_TOKEN, ONE],
+      [L2_TOKEN, ONE],
+      [L2_TOKEN, ONE],
+    ])
+  })
+
   it("keeps a funded plain record once its verified counterpart is used", async () => {
     const { w, plain, verified } = await announcedPair()
     w.pay(plain.address, ONE)
