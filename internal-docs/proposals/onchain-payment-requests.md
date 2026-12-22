@@ -245,9 +245,9 @@ A tagged payer can therefore open the whole split. Today they get only their own
 | Message | Typical | Longest | Room |
 |---|---:|---:|---:|
 | Request to a person | about 160 bytes | 307 bytes | 355 bytes |
-| Own copy | about 165 bytes | 340 bytes | 355 bytes |
+| Own copy | about 195 bytes | 343 bytes | 355 bytes |
 | Split share | 23 bytes | 24 bytes | 355 bytes |
-| Declined | 37 bytes | 37 bytes | 355 bytes |
+| Declined | 39 bytes | 39 bytes | 355 bytes |
 | Paid another way | 4 bytes | 5 bytes | 355 bytes |
 | Split record, 3 people | 224 bytes | | 1,380 bytes over 4 parts |
 | Split record, 10 people | 385 bytes | | 1,380 bytes over 4 parts |
