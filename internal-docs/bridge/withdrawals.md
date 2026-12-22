@@ -140,6 +140,8 @@ The sandbox relayer runs with `--allow-unprofitable`: its EOA pays the gas, and 
 
 A withdrawal or a paylink claim to L1 that receives USDC or USDT pays its recipient through the stablecoin withdrawal executor, which swaps the DAI in the release transaction: USDC through Sky's LitePSM, USDT through Curve's 3pool. The executor swaps only when it pays mainnet DAI, so the sandbox and staging offer neither (sdk `stablecoinSwapsOffered`); a claim checks the link's own deployment.
 
+The withdrawal sheet opens on USDC where it is offered, else on DAI.
+
 The quote simulates the executor's release (oxide-client `quoteStablecoinWithdrawal`). Its fee is the direct route's; there is no escrow and no swap relayer tip. The burn commits to a minimum output 0.5% under the confirmed quote, and a swap that would pay less reverts the release, which then waits.
 
 A payout that waits can be taken back as DAI. Its payload commits to a recovery account, as a swap escrow's does: a signed-in wallet's own account, salted from its secret, or a paylink visitor's destination, salted from the link secret. The nonce rides the burn's memo so a rebuilt record keeps it. Past the delay threshold the withdrawal's exit is the Recover sheet: the account signs the executor's `recover`, which releases the withdrawal and pays its DAI, less the tips and the fee, to an address the user names (front-core `runStablecoinPayoutRecovery`). A link's payout recovers only from the finalization request its record kept (see [Relayed release and self-finalization](#relayed-release-and-self-finalization)).

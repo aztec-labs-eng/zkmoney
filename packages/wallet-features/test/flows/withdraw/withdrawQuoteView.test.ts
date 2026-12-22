@@ -108,8 +108,23 @@ describe("selectWithdrawQuote", () => {
     expect(live.valid).toBe(true)
   })
 
+  it.each([
+    { offered: ["DAI", "USDC", "USDT", "ETH"] as const, coin: "USDC", kind: "swap" },
+    { offered: ["DAI", "ETH"] as const, coin: "DAI", kind: "direct" },
+  ])("opens on $coin where Ethereum offers $offered", ({ offered, coin, kind }) => {
+    const out = coin === "USDC" ? parseUnits("19.9", 6) : dai("20")
+    const v = selectWithdrawQuote(
+      typed("20"),
+      quotes({ ethCoins: offered, swap: quoted("0.1", out, coin === "USDC" ? 6 : 18) }),
+      { wallet: wallet() },
+    )
+    expect(v.swapAsk.receiveAsset).toBe(coin)
+    expect(v.plan()).toMatchObject({ coin, route: { kind } })
+  })
+
   it("takes the direct route's fee out of From, exactly", () => {
-    const v = selectWithdrawQuote(typed("20"), quotes({ swap: quoted("0.1", dai("20")) }), {
+    const s = typed("20", { route: { chainId: L1, coin: "DAI" } })
+    const v = selectWithdrawQuote(s, quotes({ swap: quoted("0.1", dai("20")) }), {
       wallet: wallet(),
     })
     expect(v.direct).toBe(true)
@@ -369,7 +384,10 @@ describe("selectWithdrawQuote", () => {
   })
 
   it("guesses From for a typed To from its value and the fee", () => {
-    const s = state({ amount: { text: "10", side: "to", maxed: false } })
+    const s = state({
+      route: { chainId: L1, coin: "DAI" },
+      amount: { text: "10", side: "to", maxed: false },
+    })
     const v = selectWithdrawQuote(s, quotes(), { wallet: wallet() })
     expect(v.guessFrom(dai("10"))).toBe(dai("10.1"))
   })

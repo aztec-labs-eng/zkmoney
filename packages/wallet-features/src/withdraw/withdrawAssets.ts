@@ -25,6 +25,9 @@ export const WITHDRAWAL_RECEIVE_ASSETS: readonly WithdrawalReceiveAssetOption[] 
   { id: "ETH", symbol: "ETH", name: tokenName("ETH"), direct: false },
 ]
 
+/** The asset a withdrawal opens on: more exchanges accept USDC than DAI. */
+export const DEFAULT_WITHDRAWAL_RECEIVE_ASSET: WithdrawalReceiveAsset = "USDC"
+
 /**
  * The choices to actually offer. USDC and USDT need a stablecoin withdrawal executor that swaps, which only one paying
  * mainnet DAI does. ETH is offered only with the factory whose counterfactual escrow the burn pays, so a deployment
