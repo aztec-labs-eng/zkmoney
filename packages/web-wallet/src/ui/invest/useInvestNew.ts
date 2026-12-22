@@ -4,9 +4,9 @@ import { savePrefs } from "../../platform/storage/deviceKeys"
 import { useSession } from "../../session/session"
 
 /**
- * The New marks that point people to ETH in Investments: the chips on its navigation entries and
- * Accounts row, and its Explore card. They show while the account is open and this device has not
- * opened Investments since, and `seen` takes them away.
+ * The New chips that point people to ETH in Investments, on its navigation entries and Accounts
+ * row. They show while the account is open and this device has not opened Investments since, and
+ * `seen` takes them away.
  */
 export function useInvestNew(open: boolean) {
   const { device, database } = useSession()

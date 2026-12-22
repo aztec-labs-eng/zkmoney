@@ -167,7 +167,7 @@ function Portfolio() {
           <Section>
             <SectionHeader title={copy.explore} />
             <PromoCarousel ariaLabel={copy.promos.label}>
-              {investNew && (
+              {investIsOpen && (
                 <PromoCard
                   title={copy.promos.eth.title}
                   body={copy.promos.eth.body}
