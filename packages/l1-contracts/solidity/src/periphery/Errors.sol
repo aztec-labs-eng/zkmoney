@@ -153,6 +153,14 @@ library Errors {
   error FPCFunder__RollupNotCanonical();
   error FPCFunder__RollupStillCanonical();
 
+  error RelayFunder__ZeroApp();
+  error RelayFunder__ZeroMinimumBalance();
+  error RelayFunder__VaultOfAnotherRollup(address vaultRollup, address rollup);
+  error RelayFunder__FeePoolTokenNotFeeAsset(address feePoolToken, address feeAsset);
+  error RelayFunder__BalanceBelowMinimum(uint256 balance, uint256 minimum);
+  error RelayFunder__RollupNotCanonical();
+  error RelayFunder__RollupStillCanonical();
+
   error FeePool__TokenWithoutCode();
   error FeePool__ZeroSpender();
   error FeePool__ActiveUntilNotInFuture(uint64 activeUntil);
