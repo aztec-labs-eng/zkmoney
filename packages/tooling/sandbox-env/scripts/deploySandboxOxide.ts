@@ -2343,6 +2343,7 @@ for the DAI bridge from those supplied addresses.`)
         OXIDE_RESOLVER_L1_RPC_URL: l1RpcUrl,
         OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS: outputs.registry,
         OXIDE_RESOLVER_ADDRESS: outputs.sipaResolver,
+        OXIDE_RESOLVER_OPERATOR_ADDRESS: resolverOperator,
         OXIDE_RESOLVER_L2_ACCOUNT_SECRET: env(
           "OXIDE_RESOLVER_L2_ACCOUNT_SECRET",
           DEFAULT_RESOLVER_L2_ACCOUNT_SECRET,

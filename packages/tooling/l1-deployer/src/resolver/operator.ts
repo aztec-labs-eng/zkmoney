@@ -222,6 +222,7 @@ export function prepareOperator(args: string[]): void {
   writeJson(path.join(directory, 'gateway.json'), {
     name_registry_address: accounts.contracts.nameRegistry,
     resolver_address: nameCore.contracts.resolver,
+    operator_address: operator,
     deposit_token_addresses: Object.values(nameCoreTableRows(nameCore)).map(row => row.token),
   });
   writeJson(path.join(directory, 'operator-selection.json'), {
