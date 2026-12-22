@@ -40,6 +40,7 @@ import {
   splitTasks,
   type SplitSession,
 } from "../../../src/flows/splits/splits"
+import { openSplitPageFlow } from "../../../src/flows/splits/splitPageFlow"
 import { messageAccount } from "../../../../sdk/test/utils/noticeboard/fakeNoticeboard"
 import { anyCall } from "../../fixtures/sponsorPolicy"
 import { later, sessions } from "../../../../front-core/test/engine/taskTable"
@@ -86,8 +87,8 @@ afterEach(() => {
   for (const end of ends.splice(0)) end()
 })
 
-/** An account session holding split 0 at version 1 and its owed share requests, over `node`. */
-async function seeded(node: Node = noSplits) {
+/** An account session holding `split` as split 0 at version 1 and its owed share requests, over `node`. */
+async function seeded(node: Node = noSplits, split: Split = SPLIT) {
   const db = openDatabase(memoryBackend())
   const payments = memoryStore({ rows: [], deposits: [], loaded: true, failed: false })
   const requests = createRequests({
@@ -125,10 +126,10 @@ async function seeded(node: Node = noSplits) {
   await Promise.all([requests.ready, splits.ready, operations.ready])
   await db.write(async (w) => {
     await splits.apply(
-      { type: "saved", index: 0, version: 1, operationId: "split_0_1", ...SPLIT },
+      { type: "saved", index: 0, version: 1, operationId: "split_0_1", ...split },
       w,
     )
-    for (const row of splitShareRows(SPLIT, 0, seed, NET)) await requests.add(row, w)
+    for (const row of splitShareRows(split, 0, seed, NET)) await requests.add(row, w)
   })
   ends.push(
     requests.view.subscribe(() => {}),
@@ -180,6 +181,28 @@ it("confirms a share by its request alone, and the Task publishes it paid anothe
   expect(saved.filter(([version]) => version > 1)).toEqual(
     saved.filter(([version, state]) => version > 1 && state === "paidOutside"),
   )
+})
+
+it("marks a tagged share, a named one and one of two open places paid, and leaves the other owed", async () => {
+  const place = { payer: { open: true }, amountAtomic: 10_000_000n, state: "owed" } as const
+  const { session, splits } = await seeded(noSplits, {
+    ...SPLIT,
+    shares: [...SPLIT.shares, place, place],
+  })
+  const flow = openSplitPageFlow({ session, index: 0 }, () => ({ cancelled() {} }))
+  for (const share of [0, 1, 2]) {
+    flow.openConfirm(share)
+    await flow.confirm()
+    expect(flow.state.get()).toMatchObject({ busy: false, sheet: undefined })
+  }
+  run(session, "splitsPublish")
+  await eventually(() => expect(splits.view.get().records[0]?.version).toBe(2))
+  expect(splits.view.get().records[0]!.shares.map((s) => s.state)).toEqual([
+    "paidOutside",
+    "paidOutside",
+    "paidOutside",
+    "owed",
+  ])
 })
 
 it("keeps a cancelled split's owed requests open until its cancel lands, then cancels them", async () => {

@@ -141,6 +141,18 @@ export function SplitScreen() {
     </button>
   )
 
+  /** What an unpaid share asks, where shares differ, and the button that settles it. */
+  const settle = (row: SplitShareRow) => {
+    const claimed = row.status === "claimed"
+    return (
+      <span className={styles.settle}>
+        {!view.even && !claimed && <span className={styles.owed}>{usd(row.amount)}</span>}
+        {row.markable &&
+          chip(claimed ? copy.confirm : copy.markPaid, () => flow.openConfirm(row.share))}
+      </span>
+    )
+  }
+
   const owingRow = (row: SplitShareRow) => {
     const { method } = row
     const description =
@@ -151,12 +163,6 @@ export function SplitScreen() {
             : fmt(copy.saysPaidAmount, { amount: usd(row.amount), method: payWayInline(method) })
           : copy.saysPaidAnotherWay
         : line(tagLine(row.who), row.status === "declined" ? copy.declined : copy.hasntPaid)
-    const trailing =
-      row.status === "claimed" ? (
-        chip(copy.confirm, () => flow.openConfirm(row.share))
-      ) : view.even ? undefined : (
-        <span className={styles.owed}>{usd(row.amount)}</span>
-      )
     return (
       <SettingsRow
         key={row.share}
@@ -164,7 +170,7 @@ export function SplitScreen() {
         label={named(row.who)}
         labelSize={14}
         description={description}
-        trailing={trailing}
+        trailing={settle(row)}
       />
     )
   }
@@ -180,7 +186,10 @@ export function SplitScreen() {
   const percent = view.owed > 0n ? Number((view.paid * 1000n) / view.owed) / 10 : 0
   const { sheet } = s
   const confirming =
-    sheet?.kind === "confirm" ? view.owing.find((row) => row.share === sheet.share) : undefined
+    sheet?.kind === "confirm"
+      ? [...view.owing, ...view.open].find((row) => row.share === sheet.share)
+      : undefined
+  const nextOpen = view.open[0]
 
   return (
     <>
@@ -208,30 +217,30 @@ export function SplitScreen() {
             </div>
             <div className={styles.rows}>
               {view.paidRows.map(paidRow)}
-              {view.paidRows.length > 0 &&
-                (view.owing.length > 0 || view.openAmounts.length > 0) && (
-                  <hr className={styles.rule} />
-                )}
+              {view.paidRows.length > 0 && (view.owing.length > 0 || view.open.length > 0) && (
+                <hr className={styles.rule} />
+              )}
               {view.owing.map(owingRow)}
               {view.even
-                ? view.openAmounts.length > 0 && (
+                ? nextOpen && (
                     <SettingsRow
                       leading={<IconCircle name="link" size={32} glyphSize={16} />}
                       label={
-                        view.openAmounts.length === 1
+                        view.open.length === 1
                           ? copy.openPlace
-                          : fmt(copy.openPlaces, { count: view.openAmounts.length })
+                          : fmt(copy.openPlaces, { count: view.open.length })
                       }
                       labelSize={14}
+                      trailing={settle(nextOpen)}
                     />
                   )
-                : view.openAmounts.map((amount, i) => (
+                : view.open.map((row) => (
                     <SettingsRow
-                      key={i}
+                      key={row.share}
                       leading={<IconCircle name="link" size={32} glyphSize={16} />}
                       label={copy.anyoneCanPay}
                       labelSize={14}
-                      trailing={<span className={styles.owed}>{usd(amount)}</span>}
+                      trailing={settle(row)}
                     />
                   ))}
             </div>
@@ -292,6 +301,7 @@ export function SplitScreen() {
           name={named(confirming.who)}
           amount={usd(confirming.amount)}
           method={confirming.method}
+          unreported={confirming.status !== "claimed"}
           busy={s.busy}
           failure={failedLine("confirm", copy.confirmFailed)}
           onConfirm={() => void flow.confirm()}

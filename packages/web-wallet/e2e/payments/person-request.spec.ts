@@ -45,6 +45,31 @@ async function ask(page: Page, amount: string, note: string) {
   await expect(chat.getByText(note)).toBeVisible({ timeout: 60_000 })
 }
 
+/** Opens a split's `link` in a browser that holds nothing else, once Sam's name shows on it. */
+async function visit(browser: Browser, link: URL, baseURL: string | undefined) {
+  const visitor = await (await browser.newContext({ baseURL })).newPage()
+  forwardBrowserProblems(visitor, "visitor")
+  await reads(visitor, link, visitor.getByText("Sam", { exact: true }))
+  return visitor
+}
+
+/** Opens `link` again until the version on chain shows `row`. */
+async function reads(visitor: Page, link: URL, row: Locator) {
+  await expect
+    .poll(
+      async () => {
+        await mineBlocks(1)
+        await visitor.goto(`${link.pathname}${link.hash}`)
+        return row.waitFor({ timeout: 15_000 }).then(
+          () => true,
+          () => false,
+        )
+      },
+      { timeout: 300_000 },
+    )
+    .toBe(true)
+}
+
 /** A wallet with a registered tag, in a browser profile of its own. */
 async function person(browser: Browser, baseURL: string | undefined, prefix: string) {
   const context = await browser.newContext({ baseURL })
@@ -128,35 +153,65 @@ test("a payer with no account says they paid a share their own way, and the requ
   await page.getByRole("button", { name: "Copy link" }).click()
   const link = new URL(await page.evaluate(() => navigator.clipboard.readText()))
 
-  // The payer's browser holds the link and nothing else.
-  const visitor = await (await browser.newContext({ baseURL })).newPage()
-  forwardBrowserProblems(visitor, "visitor")
-  await expect
-    .poll(
-      async () => {
-        await mineBlocks(1)
-        await visitor.goto(`${link.pathname}${link.hash}`)
-        return visitor
-          .getByText("Sam", { exact: true })
-          .waitFor({ timeout: 15_000 })
-          .then(
-            () => true,
-            () => false,
-          )
-      },
-      { timeout: 300_000 },
-    )
-    .toBe(true)
+  const visitor = await visit(browser, link, baseURL)
   await visitor.getByText("Sam", { exact: true }).click()
   await visitor.getByRole("button", { name: "Continue" }).click()
   await visitor.getByRole("button", { name: /PayPal/ }).click()
-  // The voucher follows the split in a transaction of its own.
-  await mineBlocks(2)
-  await visitor.getByRole("button", { name: "I’ve sent it" }).click()
-  await appears(visitor.getByText(/You paid your .* share/))
+  // The voucher follows the split in a transaction of its own, and the page says so until it lands.
+  const sentIt = visitor.getByRole("button", { name: "I’ve sent it" })
+  await expect(async () => {
+    await mineBlocks(1)
+    if (await sentIt.isEnabled({ timeout: 1_000 })) await sentIt.click()
+    await expect(visitor.getByText(/You paid your .* share/)).toBeVisible({ timeout: 15_000 })
+  }).toPass({ timeout: 300_000 })
 
   await appears(page.getByText("Says they paid by PayPal"))
   await page.getByRole("button", { name: "Confirm", exact: true }).click()
   await page.getByRole("button", { name: "Yes, it arrived" }).click()
   await expect(page.getByText(/Confirmed by you/)).toBeVisible({ timeout: 60_000 })
+})
+
+test("a requester marks shares paid that nobody reported, and the link shows them paid", async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(2 * FLOW_TIMEOUT)
+  const { page } = await person(browser, baseURL, "mk")
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"])
+
+  // Sam and Kim have a share each, and anyone with the link can pay the third.
+  await page.getByRole("link", { name: "zk.money home" }).click()
+  await page.getByRole("button", { name: /^Split a bill/ }).click()
+  await page.getByLabel("Bill total").fill("40")
+  await page.getByLabel("Note (optional)").fill("Boat")
+  for (const name of ["Sam", "Kim"]) {
+    await page.getByRole("button", { name: "More people" }).click()
+    await page.getByLabel("Add a name or @tag").fill(name)
+    await page.getByRole("button", { name: "Add", exact: true }).first().click()
+  }
+  await page.getByRole("button", { name: "Continue" }).click()
+  await page.getByRole("button", { name: "Create link" }).click()
+  await page.getByRole("button", { name: "Copy link" }).click()
+  const link = new URL(await page.evaluate(() => navigator.clipboard.readText()))
+  const visitor = await visit(browser, link, baseURL)
+  // The requester's own row reads paid from the start.
+  const paidRows = visitor.getByText("Paid", { exact: true })
+  await expect(paidRows).toHaveCount(1)
+
+  const markPaid = async (row: string) => {
+    await page
+      .locator(".zkm-settings-row")
+      .filter({ hasText: row })
+      .getByRole("button", { name: "Mark as paid" })
+      .click()
+    await page.getByRole("dialog").getByRole("button", { name: "Mark as paid" }).click()
+  }
+  await markPaid("Sam")
+  await expect(page.getByText("1 of 3 paid")).toBeVisible({ timeout: 60_000 })
+  await reads(visitor, link, paidRows.nth(1))
+
+  await markPaid("Kim")
+  await markPaid("1 more person can pay with the link")
+  await expect(page.getByText("Everyone’s paid")).toBeVisible({ timeout: 60_000 })
+  await reads(visitor, link, visitor.getByText("Everyone has paid their share"))
 })
