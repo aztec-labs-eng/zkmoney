@@ -7,7 +7,7 @@ zk.money is completely non-custodial and private by default. Users can check the
 - No zk.money service holds a user's keys or can move a user's money. Users control their passkeys, and every transaction from a user's balance needs a signature from that user's passkey.
 - For transactions between zk.money users, Ethereum sees no balances, amounts, senders or recipients.
 - Deposits and withdrawals are public on Ethereum, like every Ethereum transaction. Deposits come in through [deposit addresses (SIPAs)](/docs/glossary#deposit-address), so a deposit transaction on Ethereum does not show which user the deposit address links to. The deposit that claims a tag is the one exception.
-- The web wallet, the desktop app, the contracts, the Oxide enclave and the relayer are open source under the MIT or Apache 2.0 licence.
+- The web wallet, the desktop app, the contracts, the Oxide enclave and the relayer are open source under the MIT or Apache 2.0 license.
 - Users can run a locally hosted wallet on their own devices and choose their own Ethereum RPC, Aztec node and Oxide enclave.
 
 ## Trust scorecard

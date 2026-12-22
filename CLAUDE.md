@@ -92,7 +92,7 @@ cd packages/<pkg> && pnpm typecheck && pnpm test
 
 ## Style
 
-- UK spelling everywhere, in copy, docs, comments and identifiers. Names that an outside API fixes, such as the CSS `color` property, keep their spelling.
+- US spelling everywhere, in copy, docs, comments and identifiers. "cancelled" is the one exception.
 - "Funds", not "money", for anything the product acts on. "Money" is for the `zk.money` brand and marketing voice.
 - Markdown is not hard-wrapped: a paragraph is one line.
 - Prettier: double quotes, no semicolons, trailing commas, 2-space indent, 100-column lines. Every package extends `@obsidion/lint-config/tsconfig.strict.json`.

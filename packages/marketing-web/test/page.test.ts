@@ -279,9 +279,9 @@ describe("copy", () => {
     expect(document.querySelector(".savings__could")?.textContent).toContain("10 years")
   })
 
-  it("uses UK spelling, the paylink word and no money in button labels", () => {
+  it("uses US spelling, the paylink word and no money in button labels", () => {
     const text = document.body.textContent ?? ""
-    expect(text).not.toMatch(/\b(authorize|finalize|color|behavior|center)\b/i)
+    expect(text).not.toMatch(/\b(authorise|finalise|colour|behaviour|centre)\b/i)
     expect(text).not.toMatch(/\bpay[ -]links?\b/i)
     for (const btn of document.querySelectorAll(".btn"))
       expect(btn.textContent).not.toMatch(/money/i)

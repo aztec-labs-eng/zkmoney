@@ -56,7 +56,7 @@ export function parseFaq(raw: string): FaqEntry[] {
 }
 
 export type FaqRenderOptions = {
-  /** Render `draft` entries too, each labelled. Preview builds only; see src/env.ts. */
+  /** Render `draft` entries too, each labeled. Preview builds only; see src/env.ts. */
   showDrafts: boolean
 }
 
