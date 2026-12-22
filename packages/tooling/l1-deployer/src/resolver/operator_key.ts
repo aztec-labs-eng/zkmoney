@@ -42,20 +42,6 @@ async function fromPublicKey(subtle: KemSubtle, privateKey: Hex, key: CryptoKey)
   return { privateKey, publicKey, publicKeyHash: sha256(publicKey) };
 }
 
-/** The value of an operator's `retired-circuit-keys` secret: a JSON array of its retired private keys, newest first. */
-export function parseRetiredKeys(value: string): Hex[] {
-  let keys: unknown;
-  try {
-    keys = JSON.parse(value);
-  } catch {
-    throw new Error('retired operator keys must be JSON');
-  }
-  if (!Array.isArray(keys) || !keys.every(key => typeof key === 'string' && operatorPrivateKeyPattern.test(key))) {
-    throw new Error(`retired operator keys must be an array of ${OPERATOR_PRIVATE_KEY_BYTES}-byte 0x-hex keys`);
-  }
-  return keys.map(key => key.toLowerCase() as Hex);
-}
-
 /** A new operator key. */
 export async function generateOperatorKey(): Promise<OperatorKey> {
   const subtle = kemSubtle();

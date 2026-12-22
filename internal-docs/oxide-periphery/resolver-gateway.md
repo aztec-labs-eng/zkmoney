@@ -32,15 +32,13 @@ Alternatively, accept the current candidate after checking health with the same 
 
 ## Operator key
 
-The operator's key is an MLKEM1024-P384 key pair ([resolver-shared-secret.md](resolver-shared-secret.md)). Its private key is a 32-byte seed, as 0x-hex, in the operator's `circuit-key` Secrets Manager secret. The operator's entry on L1 publishes the 1,665-byte public key that the seed expands to, and the wallet seals each account's resolver seed to that key. The `retired-circuit-keys` secret holds the operator's earlier private keys, a JSON array of 0x-hex seeds, newest first. The gateway opens a handover with its current key first, then with each retired key.
-
-A gateway release pins the versions of both secrets that are current when its plan runs. An execution loads those versions when it starts, so a new key reaches the gateway with its next release.
+The operator's key is an MLKEM1024-P384 key pair ([resolver-shared-secret.md](resolver-shared-secret.md)). Its private key is a 32-byte seed, as 0x-hex, in the operator's `circuit-key` Secrets Manager secret. The operator's entry on L1 publishes the 1,665-byte public key that the seed expands to, and the wallet seals each account's resolver shared secret to that key.
 
 Every command that handles the key needs Node 24.22 or later, which has native MLKEM1024-P384. The commands below run in `packages/tooling/l1-deployer` after `pnpm build:l1-deployer`.
 
 ### Generate the key
 
-The resolver bring-up generates the key. `bootstrap_resolver_foundation` runs `seed_aws_params`, which writes a new private key to `circuit-key`, prints the SHA-256 of its public key, and writes `[]` to `retired-circuit-keys`. The operator job of `deploy-oxide-periphery.yml` then publishes the key: `set_operator_entry` derives the public key from `RESOLVER_PRIVATE_KEY` and writes it with the entry.
+The resolver bring-up generates the key. `bootstrap_resolver_foundation` runs `seed_aws_params`, which writes a new private key to `circuit-key` and prints the SHA-256 of its public key. The operator job of `deploy-oxide-periphery.yml` then publishes the key: `set_operator_entry` derives the public key from `RESOLVER_PRIVATE_KEY` and writes it with the entry.
 
 To generate a key outside AWS, for a local gateway or to supply one yourself, run:
 
@@ -49,23 +47,6 @@ node dist/cli.js new_operator_key
 ```
 
 It prints the private key, the public key and the SHA-256 of the public key. The sandbox registers a fixed key, which `OXIDE_RESOLVER_PRIVATE_KEY` overrides.
-
-### Rotate the key
-
-An account's latest handover stays sealed to the key that was current when the wallet sealed it. The gateway needs that key until the wallet seals the account's shared secret again, so a rotation keeps every retired key.
-
-1. Rotate the key in Secrets Manager:
-
-   ```sh
-   node dist/cli.js seed_aws_params <environment> --unit <operator ID> --secrets-only \
-     --only RESOLVER_PRIVATE_KEY --rotate RESOLVER_PRIVATE_KEY
-   ```
-
-   The seeder puts the current key at the front of `retired-circuit-keys`, then writes a new key to `circuit-key` and prints the SHA-256 of its public key. To supply the new key, set `RESOLVER_PRIVATE_KEY_FILE` to a file that holds it.
-
-2. Run `deploy-oxide-periphery.yml` for the target with the operator's unit IDs. Its operator job releases the gateway, which pins the new secret versions, so every execution starts with the new key and the retired ones. The job then points the entry at the new public key, and wallets seal new shared secrets to it.
-
-Do not remove a key from `retired-circuit-keys` while an account's latest handover for this operator is sealed to it: the gateway can no longer open that account's shared secret, and its names stop resolving. `seed_aws_params` refuses to rotate `RESOLVER_RETIRED_KEYS` without a supplied value.
 
 ## Capacity
 
