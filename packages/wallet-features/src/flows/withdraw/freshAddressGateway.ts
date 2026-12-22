@@ -28,7 +28,7 @@ import {
 } from "./withdrawGateway"
 import { accountKitOf } from "@obsidion/front-core/headless"
 
-/** What the confirmed quote commits to: the escrow tip, the estimate the record keeps, and the route's floor. */
+/** What the confirmed quote commits to: the swap's relayer tip, the estimate the record keeps, and the route's floor. */
 export interface FreshQuote extends SwapCommit {
   floorAtomic: bigint
   /** The burn's prover tip, inside `floorAtomic`. */
@@ -95,15 +95,12 @@ export async function submitFreshAddressWithdrawal(
         proverTip,
         daiForGas,
       )
-      const { swap, stablecoin } = splitLeg(leg)
       const burn = {
         recipient,
         recipientAlias,
         recipientProvenance: input.recipientProvenance,
         amount,
-        swap,
-        stablecoin,
-        swapCommit: swap && quote,
+        ...splitLeg(leg),
         proverTip,
       }
       return runSponsoredBurn(op, kit, ctx, burn, onStage)

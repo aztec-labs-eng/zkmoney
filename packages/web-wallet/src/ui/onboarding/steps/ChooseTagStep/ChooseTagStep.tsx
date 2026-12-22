@@ -169,7 +169,7 @@ export function ChooseTagStep({
             )}
             <p className="ww-invite-modal-foot">
               {copy.haveAccount}{" "}
-              <TextLink onClick={onLogIn} inline>
+              <TextLink onClick={onLogIn} inline gradient>
                 {copy.showPasskeys}
               </TextLink>
             </p>

@@ -56,7 +56,10 @@ import {
   type WithdrawStep,
 } from "./withdrawQuoteView"
 import type { WithdrawalSpeed } from "../../withdraw/withdrawalSpeed"
-import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
+import {
+  DEFAULT_WITHDRAWAL_RECEIVE_ASSET,
+  type WithdrawalReceiveAsset,
+} from "../../withdraw/withdrawAssets"
 import { connectedRecipient } from "./walletRecipient"
 import type { WithdrawStart } from "./withdrawStart"
 import type { WithdrawFlowEntry } from "../../withdrawEntry"
@@ -142,7 +145,7 @@ export function withdrawInitial(
       start?.chosen ?? (atAmount ? { recipient: entry.recipient!, name: entry.name } : undefined),
     route: {
       chainId: start?.chainId ?? entry.startChainId ?? l1ChainId,
-      coin: start?.coin ?? "DAI",
+      coin: start?.coin ?? DEFAULT_WITHDRAWAL_RECEIVE_ASSET,
     },
     amount: { text: start?.amount ?? "", side: start?.side ?? "from", maxed: !!start?.maxed },
     gasAtomic: start?.gasAtomic ?? 5n * 10n ** BigInt(DEFAULT_DECIMALS),
@@ -621,7 +624,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       dispatch({ type: "submitted", plan, chain: network })
       const { telemetry, errors } = deps.platform
       outcome.start("building")
-      telemetry.event("withdraw_confirmed")
+      telemetry.event("withdraw_confirmed", { asset: "main" })
       const elapsed = lapTimer(deps.now)
       const onStage = (stage: WithdrawStage) => {
         // Only here: past `proving` the burn may be away, and a cancel would drop its record.
@@ -643,6 +646,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
         if (mined && plan.route.kind !== "bridge")
           void bestEffort("unknown", deps.recordBurn(durationMs))
         telemetry.event("withdraw_submitted", {
+          asset: "main",
           duration_ms: mined ? durationMs : undefined,
           amount_bucket: amountBucket(BigInt(record.rawAmount ?? 0), record.tokenDecimals),
         })

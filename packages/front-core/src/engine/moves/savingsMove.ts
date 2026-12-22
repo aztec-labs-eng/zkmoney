@@ -9,9 +9,11 @@ import type { MoveRecord } from "./moveTransition"
 /** The account a Savings move leaves or lands in. */
 export type SavingsAccount = "main" | "savings"
 
-/** The account a move's deposit lands in. */
-export const savingsMoveDestination = (move: Pick<MoveRecord, "direction">): SavingsAccount =>
-  move.direction === "in" ? "savings" : "main"
+/** The account a move's deposit lands in: a swap's stays in Savings. */
+export const savingsMoveDestination = (
+  move: Pick<MoveRecord, "direction" | "intoHoldingId">,
+): SavingsAccount =>
+  move.direction === "in" || move.intoHoldingId !== undefined ? "savings" : "main"
 
 /** A move an old version's record shows unfinished when that version closed. It can't finish here. */
 export const isStrandedMove = (move: Pick<MoveRecord, "phase">): boolean =>
@@ -48,8 +50,8 @@ export function savingsMoveStatus(
 }
 
 /**
- * The dollar value of what the move burned: its amount moving in, the quoted redemption moving
- * out, which is in the vault's asset and so unknown until the vault is priced.
+ * The dollar value of what the move burned: its amount moving in, the quoted redemption of the
+ * whole burn, tip included, moving out, which is unknown until the vault is priced.
  */
 export const moveValue = (
   move: Pick<MoveRecord, "direction" | "amount" | "quote">,
@@ -57,7 +59,7 @@ export const moveValue = (
 ) =>
   move.direction === "in"
     ? move.amount
-    : move.quote && price && assetUsd(move.quote.expectedOut, price)
+    : move.quote && price && assetUsd(move.quote.burnOut ?? move.quote.expectedOut, price)
 
 /** What the quote's conversion returns, in dollars: the vault's asset moving in, DAI moving out. */
 export const moveNet = (move: Pick<MoveRecord, "direction" | "quote">, price?: HoldingPrice) =>

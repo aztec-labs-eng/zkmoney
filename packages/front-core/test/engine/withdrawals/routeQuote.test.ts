@@ -1,6 +1,6 @@
 // @vitest-environment node
 /** A route's fee: the direct route off the executor alone, the floor it sets, and when it settles. */
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import { formatUnits, type Address } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
@@ -93,27 +93,23 @@ describe("simulateSwapForTuple", () => {
     stablecoinWithdrawalExecutor: `0x${"e7".repeat(20)}`,
   }
 
-  it("prices an ETH swap on its escrow, with the escrow's relayer tip", async () => {
-    const simulate = vi.fn(async () => ({
-      relayerTip: TIP,
-      amountOut: 3n * 10n ** 16n,
-      decimals: 18,
-    }))
+  it("refuses an ETH payout where the executor has no swap adapters", async () => {
     const page = {
       chain: {
-        swapSimulator: () => ({ ready: async () => ({ simulate }) }),
-        withdrawalExecutorAt: (address: Address) => ({
-          read: async () => ({ address, fee: FEE, portal: PORTAL }),
+        // A bridge-out's adapters, but no Uniswap V3 or WETH one.
+        multiStepExecutor: async () => ({
+          id: "fea-multistep",
+          address: `0x${"e0".repeat(20)}`,
+          adapters: { makerPsm: `0x${"a1".repeat(20)}`, across: `0x${"a3".repeat(20)}` },
         }),
       },
     }
-    const quote = await simulateSwapForTuple(
-      { output: "ETH", amountAtomic: 100n * 10n ** 18n },
-      tuple as never,
-      page as never,
-    )
-    expect(simulate).toHaveBeenCalledOnce()
-    expect(quote.fee).toEqual(fee())
-    expect(quote.estimate).toEqual({ amountOut: 3n * 10n ** 16n, decimals: 18 })
+    await expect(
+      simulateSwapForTuple(
+        { output: "ETH", amountAtomic: 100n * 10n ** 18n },
+        tuple as never,
+        page as never,
+      ),
+    ).rejects.toMatchObject({ code: "config.invalid" })
   })
 })

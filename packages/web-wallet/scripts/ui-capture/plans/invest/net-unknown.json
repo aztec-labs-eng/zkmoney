@@ -1,0 +1,111 @@
+{
+  "scenario": "fresh",
+  "fixtureTime": "2026-12-15T16:36:00.000Z",
+  "bootstrap": "/?demo=fresh&flowFixture=success&investFixture=bridging&feeKnown=no",
+  "path": "/dev/mock/deposit/bridged?network=base&coin=ETH&feeKnown=no",
+  "ready": {
+    "selector": "[role=\"dialog\"]"
+  },
+  "timeout": 60000,
+  "finalScreenshot": false,
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 1500
+    },
+    {
+      "action": "screenshot",
+      "file": "sheet-unknown.png",
+      "state": "Status sheet, ETH arriving (unknown)"
+    },
+    {
+      "action": "goto",
+      "path": "/activity?flowFixture=success&investFixture=bridging&feeKnown=no"
+    },
+    {
+      "action": "wait",
+      "ms": 7000
+    },
+    {
+      "action": "waitFor",
+      "selector": "[aria-label=\"Open deposit details\"] >> nth=1"
+    },
+    {
+      "action": "wait",
+      "ms": 800
+    },
+    {
+      "action": "screenshot",
+      "file": "activity-unknown.png",
+      "state": "Activity: the bridge-in and the deposit on their way (unknown)"
+    },
+    {
+      "action": "click",
+      "selector": "[aria-label=\"Open deposit details\"] >> nth=1"
+    },
+    {
+      "action": "wait",
+      "ms": 1500
+    },
+    {
+      "action": "screenshot",
+      "file": "detail-unknown.png",
+      "state": "Activity detail of the bridge-in (unknown)"
+    },
+    {
+      "action": "goto",
+      "path": "/invest/eth?flowFixture=success&investFixture=bridging&feeKnown=no"
+    },
+    {
+      "action": "wait",
+      "ms": 7000
+    },
+    {
+      "action": "waitFor",
+      "selector": "h2:has-text(\"Market\")"
+    },
+    {
+      "action": "wait",
+      "ms": 800
+    },
+    {
+      "action": "screenshot",
+      "file": "ether-unknown.png",
+      "state": "Ether page hero (unknown)"
+    },
+    {
+      "action": "scroll",
+      "selector": ".ww-main",
+      "top": "end"
+    },
+    {
+      "action": "wait",
+      "ms": 600
+    },
+    {
+      "action": "screenshot",
+      "file": "ether-activity-unknown.png",
+      "state": "Ether page activity (unknown)"
+    },
+    {
+      "action": "scroll",
+      "selector": ".ww-main",
+      "top": 0
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Notifications",
+      "exact": false
+    },
+    {
+      "action": "wait",
+      "ms": 1500
+    },
+    {
+      "action": "screenshot",
+      "file": "bell-unknown.png",
+      "state": "The bell (unknown)"
+    }
+  ]
+}

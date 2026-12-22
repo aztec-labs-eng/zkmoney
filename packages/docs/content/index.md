@@ -32,13 +32,14 @@ take user money. Whoever runs an Oxide enclave sees only encrypted data, never b
 - zk.money runs on passkeys held by a user's device, password manager or security key. zk.money
   holds no copy and can never sign in for a user. Add a
   [backup passkey](/docs/passkeys#backup-passkeys).
-- Current transaction limits are set at $5,000 per deposit, payment and withdrawal. The caps are
-  expected to grow as the system spreads across more operators. See [Limits](/docs/limits).
+- Current transaction limits are set at $5,000 per deposit, payment and withdrawal. ETH in
+  [Investments](/docs/investments) has its own cap: 3 ETH per deposit and per withdrawal. The caps
+  are expected to grow as the system spreads across more operators. See [Limits](/docs/limits).
 
 ## Where to go next
 
 - [Deposit](/docs/deposit): add money from Ethereum or another network.
-- [Receive and send](/docs/receive-and-send): share a tag, send money or create a paylink.
+- [Send and receive](/docs/send-and-receive): share a tag, send money or create a paylink.
 - [Withdraw](/docs/withdraw): move money to Ethereum or another network.
 - [FAQ](/docs/faq): common questions.
 - [Desktop app](/docs/desktop-app): run the wallet locally.

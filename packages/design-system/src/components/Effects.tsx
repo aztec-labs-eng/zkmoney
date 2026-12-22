@@ -46,7 +46,7 @@ export function SkeletonBlock({ width, height, radius = 8, style }: SkeletonBloc
 }
 
 export interface DoubleCheckIconProps {
-  /** Default success green #56E79D. */
+  /** Default success green, `--accent-green`. */
   color?: string
   size?: number
 }
@@ -158,8 +158,8 @@ export function ProgressSpinner({
       {gradient && (
         <defs>
           <linearGradient id={gradId} x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0" stopColor="#a000ff" />
-            <stop offset="1" stopColor="#0099ff" />
+            <stop offset="0" style={{ stopColor: "var(--purple-500)" }} />
+            <stop offset="1" style={{ stopColor: "var(--blue-500)" }} />
           </linearGradient>
         </defs>
       )}
@@ -214,8 +214,8 @@ export function GradientSpinner({ size = 40, period = 1.4 }: GradientSpinnerProp
       <svg width={size} height={size} viewBox="0 0 40 40" fill="none" aria-label="Loading">
         <defs>
           <linearGradient id={gradId} x1="20" y1="0" x2="20" y2="40" gradientUnits="userSpaceOnUse">
-            <stop stopColor="#7C3AED" />
-            <stop offset="1" stopColor="#2D6BFF" />
+            <stop style={{ stopColor: "var(--purple-500)" }} />
+            <stop offset="1" style={{ stopColor: "var(--blue-500)" }} />
           </linearGradient>
         </defs>
         <path d={GRADIENT_SPINNER_ARC} fill={`url(#${gradId})`} />
@@ -244,8 +244,8 @@ export function ArcSpinner({ size = 44, period = 1.4 }: GradientSpinnerProps) {
       >
         <defs>
           <linearGradient id={gradId} x1="0" y1="0" x2="1" y2="0">
-            <stop stopColor="#9c04ff" />
-            <stop offset="1" stopColor="#0693ff" />
+            <stop style={{ stopColor: "var(--purple-500)" }} />
+            <stop offset="1" style={{ stopColor: "var(--blue-500)" }} />
           </linearGradient>
         </defs>
         <circle

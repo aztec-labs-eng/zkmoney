@@ -2,7 +2,7 @@
 import type { ErrorCode } from "@obsidion/core/errors"
 import type { PaymentRequest } from "@obsidion/front-core/headless"
 
-export type RequestDetailStep = "detail" | "confirm" | "cancelled"
+export type RequestDetailStep = "detail" | "confirm"
 
 export interface RequestDetailState {
   /** The request's saved row, once loaded. */
@@ -19,7 +19,6 @@ export type RequestDetailEvent =
   | { type: "unread"; code: ErrorCode }
   | { type: "confirm" }
   | { type: "cancelling" }
-  | { type: "cancelled" }
   /** The cancel lost the race to a terminal status: the sheet shows what the row became. */
   | { type: "lost"; row?: PaymentRequest }
   | { type: "failed" }
@@ -37,8 +36,6 @@ export function requestDetailTransition(
       return { ...s, step: "confirm" }
     case "cancelling":
       return { ...s, busy: true }
-    case "cancelled":
-      return { ...s, step: "cancelled", busy: false }
     case "lost":
       return { ...s, row: e.row ?? s.row, step: "detail", busy: false }
     case "failed":

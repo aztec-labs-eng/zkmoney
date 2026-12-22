@@ -34,7 +34,7 @@ export const Read: Story = {}
 /** Work still running: a spinner after the time, and no clear button until it settles. */
 export const Pending: Story = {
   args: {
-    icon: "send",
+    icon: "arrow-up-right",
     title: "Withdrawal in progress",
     description: "$120 · Releasing to Ethereum",
     time: "Today, 17:20",

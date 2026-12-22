@@ -74,7 +74,7 @@ Your wallet data lives in the `Chrome Profile` folder inside the app's data fold
 - Windows: `%APPDATA%\zk.money Desktop`
 - Linux: `~/.config/zk.money Desktop`
 
-Signing in restores your account and balance. It doesn't copy contacts or pending work from your usual browser. Before you delete the folder, finish any pending deposits or registration and [check what you'll lose](/docs/settings).
+Signing in restores your account and balance. It doesn't copy contacts or pending work from your usual browser. Before you delete the folder, finish any pending deposits or registration.
 
 ## Change a network service
 

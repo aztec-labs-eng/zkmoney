@@ -1,5 +1,6 @@
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { holdingCatalog, type DeploymentHoldings } from "@obsidion/core/oxide"
+import { highestRate } from "@obsidion/core/savingsRate"
 import type { WithdrawalRecord } from "../../core/services/bridge/types"
 import {
   assetUsd,
@@ -29,7 +30,7 @@ import {
   type HoldingLedger,
   type LedgerBurn,
 } from "./holdingLedger"
-import { savingsHoldings, selectHoldings, type HoldingLine } from "./holdings"
+import { savingsHoldings, selectHoldings, startsMoves, type HoldingLine } from "./holdings"
 import type { ObsidionAccount } from "@obsidion/sdk"
 
 /** The shares held, valued at the vault's price. */
@@ -323,11 +324,13 @@ type PricedLine = SavingsLineFigures & { position: SavingsPosition }
 
 /**
  * The line a move out starts on. A line the profile no longer lists comes first, so it empties;
- * one holding under a cent passes to the next, as no move can carry it. An unpriced line is passed
- * over: its shares cannot be sized. Undefined while no line is priced.
+ * one holding under a cent passes to the next, as no move can carry it. Passed over are an unpriced
+ * line, whose shares cannot be sized, and one the executor cannot move. Undefined when none is left.
  */
 export function moveOutSource(savings: SavingsLine): PricedLine | undefined {
-  const priced = savings.lines.filter((l): l is PricedLine => l.position !== null)
+  const priced = savings.lines.filter(
+    (l): l is PricedLine => l.position !== null && startsMoves(l.line),
+  )
   const listed = priced.filter(({ line }) => !line.exitOnly)
   const lines = [...priced.filter(({ line }) => line.exitOnly), ...listed]
   return lines.find(({ position }) => usdAsRead(position) >= CENT) ?? listed[0] ?? lines[0]
@@ -335,31 +338,26 @@ export function moveOutSource(savings: SavingsLine): PricedLine | undefined {
 
 /**
  * The line a move uses: the one picked, or none when it cannot take the move, as a line the profile
- * no longer lists takes no move in. With nothing picked, a move in's `moveInLine`, or the line
- * `moveOutSource` empties first.
+ * no longer lists takes no move in, and one the executor cannot move takes none at all. With nothing
+ * picked, a move in's `moveInLine`, or the line `moveOutSource` empties first.
  */
 export function moveLine(
   savings: SavingsLine,
   direction: MoveDirection,
   picked?: string,
 ): SavingsLineFigures | undefined {
+  const movable = savings.lines.filter(({ line }) => startsMoves(line))
   if (picked === undefined)
-    return direction === "in" ? moveInLine(savings) : moveOutSource(savings) ?? savings.lines[0]
-  const asked = savings.lines.find(({ line }) => line.id === picked)
+    return direction === "in" ? moveInLine(savings) : moveOutSource(savings) ?? movable[0]
+  const asked = movable.find(({ line }) => line.id === picked)
   return direction === "in" && asked?.line.exitOnly ? undefined : asked
 }
 
-/** The lines a move can go through: listed ones going in, those with shares going out. */
+/** The lines a move can start on: listed ones going in, those with shares going out. */
 export const moveLines = (savings: SavingsLine, direction: MoveDirection) =>
-  savings.lines.filter(({ line, shares }) =>
-    direction === "in" ? !line.exitOnly : (shares ?? 0n) > 0n,
-  )
-
-/** The highest of `rates`, leaving out the unread ones; none while none is read. */
-export const highestRate = (rates: readonly (bigint | undefined)[]): bigint | undefined =>
-  rates.reduce<bigint | undefined>(
-    (top, rate) => (rate !== undefined && (top === undefined || rate > top) ? rate : top),
-    undefined,
+  savings.lines.filter(
+    ({ line, shares }) =>
+      startsMoves(line) && (direction === "in" ? !line.exitOnly : (shares ?? 0n) > 0n),
   )
 
 /**

@@ -67,8 +67,9 @@ resolver.
 <span id="enclave"></span> **_Oxide enclave._** A sealed server that co-signs every payment and
 withdrawal. It cannot spend your money, and nobody can read what it sees. Anyone can run one.
 
-<span id="oxide-portal"></span> **_Oxide portal._** The contract on Ethereum that holds the DAI
-behind your private balance. It has no owner and cannot be upgraded.
+<span id="oxide-portal"></span> **_Oxide portal._** A contract on Ethereum that holds one token
+behind your private balance: DAI for the wallet, ETH as WETH for [Investments](/docs/investments),
+and vault shares for each [Savings](/docs/savings) vault. It has no owner and cannot be upgraded.
 
 <span id="oxide-relayer"></span> <span id="sweep"></span> **_Oxide relayer._** The service that
 moves your deposit from its deposit address into the Aztec Network, and sends the final Ethereum
@@ -81,6 +82,10 @@ wrong address, because Ethereum checks the proof behind each lookup.
 
 <span id="predicate"></span> **_Predicate._** The outside service that checks Ethereum addresses
 against a sanctions policy before a deposit or withdrawal. The check runs offchain.
+
+<span id="swap-escrow"></span> **_Swap escrow._** A single-use contract on Ethereum that takes a
+withdrawal, swaps or bridges it, and pays the address you chose. A relayer runs it, or you can run
+it from an Ethereum wallet.
 
 ## Keys and messages
 

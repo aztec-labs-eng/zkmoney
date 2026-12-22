@@ -13,7 +13,7 @@ No zk.money or Oxide service holds a user's [signing key](/docs/passkeys#signing
 | Fee-paying contract | Pays every network fee inside zk.money. If it runs empty, transactions stop until it is topped up. |
 | Aztec node | Carries the wallet's reads and sends. If it stops, users can enter another node in **Endpoints** in Settings. |
 | Account service | Can stop new tags, but not existing accounts. |
-| Screening service | Can block a withdrawal address. The wallet will not start a withdrawal to an address Predicate flags, or while Predicate is down, and the relayer will not finish one. The portal accepts a signed withdrawal to any address, and users can finish one themselves. See [Limits](/docs/limits). |
+| Screening service | Can block a withdrawal address. The wallet will not start a withdrawal to an address Predicate flags, or while Predicate is down, and the relayer will not finish one. The portal accepts a signed withdrawal to any address, and users can finish one themselves. See [Address screening](/docs/address-screening). |
 | Contract address list | Tells the wallet which contracts to use. Nothing signs the list. If it is compromised, it can give the wallet a deposit address that someone else controls, and money sent there is lost. The same goes for registration fees and Savings deposits. |
 | Oxide resolver | Gives deposit addresses to people who pay a tag from outside zk.money. Ethereum checks the proof behind each address, and the wallet works out its own addresses without the resolver. |
 | Savings vaults | Savings sits in Sky's savings vault or the Steakhouse Prime vault on Morpho. zk.money runs neither, and each has its own risks. See [Savings](/docs/savings). |

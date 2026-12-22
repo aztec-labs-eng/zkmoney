@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#141414" />
+    <meta name="color-scheme" content="dark" />
+    <title>{{waitlist.beta.title}}</title>
+    <meta name="description" content="{{waitlist.beta.lede}}" />
+    <link rel="canonical" href="https://zk.money/beta/" />
+    <link rel="icon" type="image/png" sizes="180x180" href="/favicon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <meta property="og:site_name" content="zk.money" />
+    <meta property="og:title" content="{{waitlist.beta.title}}" />
+    <meta property="og:description" content="{{waitlist.beta.lede}}" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://zk.money/beta/" />
+    <meta property="og:image" content="https://zk.money/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="{{meta.imageAlt}}" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="{{waitlist.beta.title}}" />
+    <meta name="twitter:description" content="{{waitlist.beta.lede}}" />
+    <meta name="twitter:image" content="https://zk.money/og.png" />
+    <link rel="preload" as="font" type="font/ttf" href="/fonts/Sen-VariableFont.ttf" crossorigin />
+    <link rel="stylesheet" href="/src/waitlist/waitlist.css" />
+  </head>
+  <body class="wl" data-waitlist="beta">
+    <header class="wl-top">
+      <a class="wl-brand" data-cta="waitlist_home" href="/" aria-label="{{waitlist.home}}">
+        <img src="/home/app-icon.webp" alt="" aria-hidden="true" width="44" height="44" />
+        <span>zk.money</span>
+      </a>
+      <a class="wl-top__back" data-cta="waitlist_home" href="/">{{waitlist.back}}</a>
+    </header>
+
+    <main class="wl-main">
+      <div class="wl-main__copy">
+        <div class="wl-pitch" data-pitch>
+          <h1 class="wl-pitch__title">
+            {{waitlist.beta.headline}} <br />{{waitlist.beta.headlineEnd}}
+          </h1>
+          <p class="wl-pitch__lede">{{waitlist.beta.lede}}</p>
+          <form class="wl-form wl-form--inline" data-form novalidate>
+            <div class="wl-form__row">
+              <label class="sr-only" for="wl-email">{{waitlist.emailLabel}}</label>
+              <input
+                class="wl-input"
+                id="wl-email"
+                type="email"
+                autocomplete="email"
+                autocapitalize="off"
+                spellcheck="false"
+                placeholder="{{waitlist.emailPlaceholder}}"
+                aria-describedby="wl-email-error wl-fine-print"
+                required
+                data-email
+              />
+              <button class="btn btn--primary wl-form__submit" type="submit">
+                {{waitlist.beta.join}}
+              </button>
+            </div>
+            <p class="wl-form__error" id="wl-email-error" aria-live="polite" data-error="email"></p>
+            <p class="wl-form__error" aria-live="polite" data-error="form"></p>
+            <div class="wl-trap" aria-hidden="true">
+              <label>Leave this field empty
+                <input type="text" tabindex="-1" autocomplete="off" data-website />
+              </label>
+            </div>
+          </form>
+        </div>
+
+        <section class="wl-joined" aria-labelledby="wl-joined-title" data-joined hidden>
+          <div class="wl-joined__head">
+            <span class="wl-joined__done" aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 256 256" fill="currentColor">
+                <path
+                  d="M232.49,80.49l-128,128a12,12,0,0,1-17,0l-56-56a12,12,0,1,1,17-17L96,183,215.51,63.51a12,12,0,0,1,17,17Z"
+                />
+              </svg>
+            </span>
+            <h2 class="wl-joined__title" id="wl-joined-title" tabindex="-1" data-joined-title>
+              {{waitlist.beta.joinedTitle}}
+            </h2>
+            <p class="wl-joined__body" aria-live="polite" data-joined-body>
+              {{waitlist.joinedBefore}}
+              <span class="wl-joined__email" data-joined-email></span> {{waitlist.beta.joinedAfter}}
+            </p>
+          </div>
+          <div class="wl-joined__next">
+            <h3 class="wl-joined__label">{{waitlist.next}}</h3>
+            <ol class="wl-steps">
+              <li class="wl-step">
+                <p class="wl-step__title">{{waitlist.now}}</p>
+                <p class="wl-step__body">{{waitlist.beta.nowBody}}</p>
+                <a class="btn btn--primary wl-step__cta" data-cta="waitlist_wallet" href="https://wallet.zk.money/?flow=create"
+                  >{{waitlist.createAccount}}</a
+                >
+              </li>
+              <li class="wl-step">
+                <p class="wl-step__title">{{waitlist.beta.laterTitle}}</p>
+                <p class="wl-step__body">{{waitlist.beta.laterBody}}</p>
+              </li>
+            </ol>
+          </div>
+        </section>
+      </div>
+
+      <div class="wl-visual wl-visual--beta" aria-hidden="true">
+        <div class="wl-visual__glow"></div>
+        <img
+          class="wl-art wl-art--dollar"
+          src="/home/dollar-3d.webp"
+          alt=""
+          aria-hidden="true"
+          width="420"
+          height="667"
+        />
+        <img
+          class="wl-art wl-art--ether"
+          src="/home/invest-eth.webp"
+          alt=""
+          aria-hidden="true"
+          width="386"
+          height="640"
+        />
+        <p class="wl-sticker">
+          <svg width="22" height="22" viewBox="0 0 256 256" fill="currentColor">
+            <path
+              d="M199,125.31l-49.88-18.39L130.69,57a19.92,19.92,0,0,0-37.38,0L74.92,106.92,25,125.31a19.92,19.92,0,0,0,0,37.38l49.88,18.39L93.31,231a19.92,19.92,0,0,0,37.38,0l18.39-49.88L199,162.69a19.92,19.92,0,0,0,0-37.38Zm-63.38,35.16a12,12,0,0,0-7.11,7.11L112,212.28l-16.47-44.7a12,12,0,0,0-7.11-7.11L43.72,144l44.7-16.47a12,12,0,0,0,7.11-7.11L112,75.72l16.47,44.7a12,12,0,0,0,7.11,7.11L180.28,144ZM140,40a12,12,0,0,1,12-12h12V16a12,12,0,0,1,24,0V28h12a12,12,0,0,1,0,24H188V64a12,12,0,0,1-24,0V52H152A12,12,0,0,1,140,40ZM252,88a12,12,0,0,1-12,12h-4v4a12,12,0,0,1-24,0v-4h-4a12,12,0,0,1,0-24h4V72a12,12,0,0,1,24,0v4h4A12,12,0,0,1,252,88Z"
+            />
+          </svg>
+          {{waitlist.beta.sticker}}
+        </p>
+      </div>
+    </main>
+
+    <footer class="wl-foot">
+      <p id="wl-fine-print">
+        {{waitlist.beta.finePrint}} {{waitlist.agree}}
+        <a data-cta="waitlist_terms" href="https://docs.zk.money/terms">{{waitlist.terms}}</a> {{waitlist.and}}
+        <a data-cta="waitlist_privacy_policy" href="https://docs.zk.money/privacy-policy">{{waitlist.privacyPolicy}}</a>.
+      </p>
+    </footer>
+
+    <script type="module" src="/src/waitlist/main.ts"></script>
+  </body>
+</html>
