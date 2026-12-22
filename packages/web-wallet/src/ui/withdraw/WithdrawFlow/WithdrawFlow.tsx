@@ -1040,6 +1040,8 @@ export function WithdrawFlow({
   }
 
   const sourceSymbol = (id: string) => assetSymbol(config.investCopy, id)
+  /** Whose balance From is, whichever account it draws on. */
+  const fromWho = handle ? fmt(copy.amount.handle, { handle }) : copy.amount.balanceLabel
   /** The From chip: Wallet's DAI or the picked asset, with the picker while an asset is held. */
   const fromAsset = (): TransferAsset => {
     const base: TransferAsset =
@@ -1111,6 +1113,7 @@ export function WithdrawFlow({
       standardEta: faster.eta,
       withdrawal: investWithdrawal,
       from: fromAsset(),
+      fromWho,
       to: { who, name: name ?? short4, address: recipient ?? "" },
       pill: walletId,
       network,
@@ -1137,7 +1140,7 @@ export function WithdrawFlow({
         pill={walletId}
         subtitle={fmt(copy.amount.subtitle, { name: who })}
         send={{
-          who: handle ? fmt(copy.amount.handle, { handle }) : copy.amount.balanceLabel,
+          who: fromWho,
           testId: "withdraw-from",
           inputTestId: "withdraw-amount",
           ariaLabel: copy.amount.amount,

@@ -2,7 +2,7 @@ import daiIcon from "../../../assets/deposit/dai.svg"
 import usdcIcon from "../../../assets/deposit/USDCToken.svg"
 import usdtIcon from "../../../assets/deposit/USDTToken.svg"
 import ethIcon from "../../../assets/deposit/ethereum.webp"
-import brandCopy from "../../parts/brand/brand.copy"
+import flowCopy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
 import { CoinIcon } from "../../parts/CoinIcon/CoinIcon"
 import type { TransferAsset } from "../../parts/TransferWidget/TransferWidget"
 import {
@@ -21,11 +21,11 @@ const RECEIVE_ASSET_ICONS: Readonly<Record<WithdrawalReceiveAsset, string>> = {
 export const receiveAssetIcon = (id: WithdrawalReceiveAsset): string =>
   RECEIVE_ASSET_ICONS[withdrawalReceiveAsset(id).id]
 
-/** Main Account's DAI as a side of the transfer widget. */
+/** Wallet's DAI as a side of the transfer widget. */
 export function mainTransferAsset(): TransferAsset {
   return {
     icon: <CoinIcon token={{ icon: receiveAssetIcon("DAI") }} size={32} badge="brand" />,
     symbol: "DAI",
-    detail: brandCopy.name,
+    detail: flowCopy.source.wallet,
   }
 }

@@ -16,6 +16,7 @@ import { closeTestSession, pageRoot } from "../../support/page"
 import { openTestSession } from "../../support/session"
 
 const ADDRESS = `0x${"dd".repeat(20)}`
+const WHO = "demo.zk.money"
 
 /** A form whose address check `screenFailed` says failed, retried through `rescreen`. */
 const withdrawal = (
@@ -68,6 +69,7 @@ describe("InvestAssetSteps", () => {
           coin="ETH"
           standardEta={standardEta}
           from={{ icon: null, symbol: "ETH", detail: "Investments" }}
+          fromWho={WHO}
           to={{ who: ADDRESS, name: ADDRESS, address: ADDRESS }}
           network={{ chainId: 1, name: "Ethereum" }}
           onClose={() => {}}
@@ -92,6 +94,12 @@ describe("InvestAssetSteps", () => {
     await act(async () => root.unmount())
     container.remove()
     closeTestSession()
+  })
+
+  it("names the account From draws on, as Wallet's amount does", async () => {
+    await render(withdrawal(false, vi.fn()))
+
+    expect(container.querySelector('[data-testid="withdraw-from"]')!.textContent).toContain(WHO)
   })
 
   it("retries a failed address check from the amount step", async () => {

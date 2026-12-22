@@ -46,6 +46,7 @@ export function InvestAssetSteps({
   coin,
   standardEta,
   from,
+  fromWho,
   to,
   pill,
   network,
@@ -61,6 +62,8 @@ export function InvestAssetSteps({
   standardEta?: WithdrawalEta
   /** The From chip, with the picker that switches back to Wallet. */
   from: TransferAsset
+  /** Whose balance From is: the account's handle, as Wallet's amount says. */
+  fromWho: string
   /** The recipient: its name or short address, and the full address. */
   to: { who: string; name: string; address: string }
   pill?: { name: string; address: string }
@@ -138,6 +141,7 @@ export function InvestAssetSteps({
         coin={coin}
         standardEta={standardEta}
         from={from}
+        fromWho={fromWho}
         to={to}
         pill={pill}
         network={network}
@@ -156,6 +160,7 @@ export function InvestAmount({
   coin,
   standardEta,
   from,
+  fromWho,
   to,
   pill,
   network,
@@ -165,6 +170,7 @@ export function InvestAmount({
   coin: WithdrawalReceiveAsset
   standardEta?: WithdrawalEta
   from: TransferAsset
+  fromWho: string
   to: { who: string; name: string; address: string }
   pill?: { name: string; address: string }
   network: { chainId: number; name: string }
@@ -180,7 +186,7 @@ export function InvestAmount({
       pill={pill}
       subtitle={fmt(copy.amount.subtitle, { name: to.who })}
       send={{
-        who: copy.source.invest,
+        who: fromWho,
         testId: "withdraw-from",
         inputTestId: "withdraw-amount",
         ariaLabel: fmt(sheetCopy.amountField, { symbol }),
