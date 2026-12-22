@@ -111,7 +111,7 @@ For each request it:
 
 1. Reads the name's account and the account's record.
 2. Finds the account's latest `ResolverSharedSecretSealed` for this operator by its indexed topics. It caches the event's bytes, which are public, in Valkey.
-3. Opens the handover with the `info` above. It tries its current key first, then its retired ones.
+3. Opens the handover with its key and the `info` above.
 4. Refuses the request when the opened shared secret's commitment differs from the record's.
 5. Takes the next nonce, derives the salt and proves.
 
