@@ -10,7 +10,7 @@ A short version of the [full proposal](./onchain-payment-requests.md).
 
 ## Summary
 
-XMTP Labs shuts down its hosted networks on February 1, 2027. Requests, split shares and replies become encrypted, sponsored posts on the `Noticeboard`. Payments and contracts do not change, and reminders go away. ZKM-2800 may remove in-app requests.
+XMTP Labs shuts down its hosted networks on February 1, 2027. Requests, split shares and replies become encrypted, sponsored posts on the `Noticeboard`. Payments and contracts do not change, and reminders go away. In-app requests stay, beside links.
 
 ## How each case is handled
 
@@ -56,13 +56,12 @@ The `LinkLocator` alone cannot reach strangers. A handshake adds a contract chan
 
 ## Open questions
 
-1. Are requests links only, as ZKM-2800 says?
-2. Do we match other deposits by hand, an address per share, or digits in the amount?
-3. Can signed-in users pay from an Ethereum wallet?
-4. Does a request show its original currency, at a fixed rate?
-5. Is hiding a split's size worth more DA gas?
-6. Who does the security review that first-request encryption still needs?
-7. Does an unanswered request close by itself?
+1. Do we match other deposits by hand, an address per share, or digits in the amount?
+2. Can signed-in users pay from an Ethereum wallet?
+3. Does a request show its original currency, at a fixed rate?
+4. Is hiding a split's size worth more DA gas?
+5. Who does the security review that first-request encryption still needs?
+6. Does an unanswered request close by itself?
 
 ## Proposed stack
 
