@@ -227,7 +227,10 @@ const WORDS: Record<string, HoldingWords> = {
   },
 }
 
-/** A line of `id` holding `shares` at `sharePrice`, read and priced, with no move counted. */
+/**
+ * A line of `id` on the executor holding `shares` at `sharePrice`, read and priced, with no move
+ * counted.
+ */
 function figures(
   id: string,
   over: { shares?: bigint; sharePrice?: bigint; rate?: bigint; exitOnly?: boolean } = {},
@@ -235,7 +238,7 @@ function figures(
   const { shares = 0n, sharePrice = E18, rate, exitOnly = false } = over
   const read = price(id === SKY ? "USDS" : "USDC", sharePrice, rate)
   return {
-    line: { id, exitOnly, holdingIds: [id] } as never,
+    line: { id, exitOnly, holdingIds: [id], rail: "executor" } as never,
     price: { ...read, holding: { id } } as never,
     shares,
     position: {
