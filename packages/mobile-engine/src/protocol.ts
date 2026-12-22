@@ -153,8 +153,10 @@ export type * from "./protocol/withdraw"
  * remembers each passkey of the account, not only the one that logged in.
  * Version 54 adds `phoneKeySignIn`, which opens a remembered account with its phone key, and a
  * sign-in's `phoneKeySlot`, which the app remembers with the account.
+ * Version 56 opens a split link in the page: `openLink` and `readScan` answer `split` with its id,
+ * and the `linkSplit` Store holds the split. Version 55 was held by an open PR when it landed.
  */
-export type ProtocolVersion = 54
+export type ProtocolVersion = 56
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

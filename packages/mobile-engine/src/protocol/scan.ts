@@ -11,6 +11,8 @@ export type ScanReading =
   | { kind: "paylink"; id: string }
   /** A request to pay, or a pay link that carries one, which the page holds as `id`, as `openLink` does. */
   | { kind: "request"; id: string }
+  /** A split bill to pay a share of, which the page holds as `id`, as `openLink` does. */
+  | { kind: "split"; id: string }
   /** A saved contact, by the id the contact book gives it: its tag, else its address. */
   | { kind: "contact"; id: string }
   /** A tag that names no saved contact, to look up. */
