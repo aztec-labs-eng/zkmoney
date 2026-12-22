@@ -129,11 +129,6 @@ export default {
     menu: "Withdraw from",
     wallet: "Wallet",
     invest: "Investments",
-    /** Under an investing asset's amount: where it lands, the one place it can. */
-    locked: "{symbol} from Investments withdraws as {coin} on Ethereum.",
-    /** Under an investing asset's review: when its coin lands. */
-    arrival:
-      "{coin} arrives in one Ethereum transaction, once the network confirms your withdrawal.",
   },
   gas: {
     title: "Add ETH for network fees?",

@@ -143,4 +143,22 @@ describe("InvestAssetSteps", () => {
     await render(typed("waiting", { lastFee: FEE }))
     expect(feeNote()).toEqual({ text: FEE, loading: true })
   })
+
+  it("lists the fees behind the review's info button, with no note under the review", async () => {
+    const rows = [
+      { label: sheetCopy.feeBreakdown.network, value: "0.0004 ETH ($1.37)" },
+      { label: sheetCopy.feeBreakdown.protocol, value: "0.0001 ETH ($0.34)" },
+    ]
+    await render(
+      typed("answered", {
+        phase: "review",
+        fee: { label: sheetCopy.fee, value: FEE, note: "Includes a protocol fee.", rows },
+        flow: { back: () => {} },
+        priced: () => FEE,
+      }),
+    )
+
+    expect(container.querySelector('[data-testid="withdraw-fee-info"]')).not.toBeNull()
+    expect(container.textContent).not.toContain("Includes a protocol fee.")
+  })
 })

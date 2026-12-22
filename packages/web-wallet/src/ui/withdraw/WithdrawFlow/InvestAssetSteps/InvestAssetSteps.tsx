@@ -10,6 +10,7 @@ import type { InvestWithdrawal } from "../../useInvestWithdraw"
 import { OperationHandOff } from "../../../operations/OperationHandOff/OperationHandOff"
 import brandCopy from "../../../parts/brand/brand.copy"
 import { CoinIcon } from "../../../parts/CoinIcon/CoinIcon"
+import { FeeInfoButton } from "../../../parts/FeeBreakdown/FeeBreakdown"
 import { AmountStep } from "../../../parts/flow/AmountStep/AmountStep"
 import { FlowCard } from "../../../parts/flow/FlowCard/FlowCard"
 import { floorTo } from "../../../parts/format"
@@ -72,7 +73,6 @@ export function InvestAssetSteps({
 }) {
   const { symbol, quoted, phase } = w
   const coinIcon = { icon: receiveAssetIcon(coin) }
-  const arrival = fmt(copy.source.arrival, { coin })
   const badge = { id: network.chainId, name: network.name }
 
   if (phase === "working") {
@@ -109,9 +109,13 @@ export function InvestAssetSteps({
           receive={w.receives.value}
           feeLabel={w.fee.label}
           fee={w.fee.value}
+          feeInfo={
+            w.fee.rows && (
+              <FeeInfoButton rows={w.fee.rows} total={w.fee.value} testId="withdraw-fee-info" />
+            )
+          }
           total={w.priced(quoted?.amount)}
           network={{ hops: [brandCopy.name, network.name] }}
-          note={w.fee.note ? `${w.fee.note} ${arrival}` : arrival}
         />
         {w.requoted && <Warning tone="warning" title={sheetCopy.requoted} />}
         <SponsoredActionNotice reason={w.unsponsored} />
@@ -185,9 +189,6 @@ export function InvestAssetSteps({
               </TextLink>
             )}
             <SpeedCards choice={{ ...STANDARD, eta: standardEta }} outcome={UNTIPPED} />
-            <p className="ww-sheet__note" data-testid="withdraw-invest-locked">
-              {fmt(copy.source.locked, { symbol, coin })}
-            </p>
           </>
         }
         button={{

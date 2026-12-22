@@ -170,7 +170,13 @@ export function selectInvestWithdrawLines(input: {
     label: copy.fee,
     value: priced(quoted && investWithdrawFee(quoted)),
     ...(quoted?.protocolFee
-      ? { note: fmt(quoteCopy.protocolFee, { fee: priced(quoted.protocolFee) }) }
+      ? {
+          note: fmt(quoteCopy.protocolFee, { fee: priced(quoted.protocolFee) }),
+          rows: [
+            { label: copy.feeBreakdown.network, value: priced(quoted.networkFee) },
+            { label: copy.feeBreakdown.protocol, value: priced(quoted.protocolFee) },
+          ],
+        }
       : {}),
   }
   const receives = { label: copy.receives, value: priced(quoted?.receives) }

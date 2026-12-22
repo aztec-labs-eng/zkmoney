@@ -202,12 +202,16 @@ describe("selectInvestWithdrawLines", () => {
     expect(lines(over).problemLine).toBe(line)
   })
 
-  it("prices every fee and what arrives, noting the protocol fee", () => {
+  it("prices every fee and what arrives, noting and listing the protocol fee", () => {
     const read = lines({ quoted: QUOTE })
     expect(read.fee).toEqual({
       label: copy.fee,
       value: figures.priced(100n),
       note: fmt(quoteCopy.protocolFee, { fee: figures.priced(70n) }),
+      rows: [
+        { label: copy.feeBreakdown.network, value: figures.priced(30n) },
+        { label: copy.feeBreakdown.protocol, value: figures.priced(70n) },
+      ],
     })
     expect(read.receives).toEqual({ label: copy.receives, value: figures.priced(QUOTE.receives) })
   })
