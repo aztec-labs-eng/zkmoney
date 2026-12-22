@@ -306,6 +306,8 @@ export type ErrorCode =
   | "screening.unavailable"
   /** A bridge-out under the least burn that pays its escrow; `data.floor` is that burn, atomic. */
   | "withdraw.bridgeBelowFloor"
+  /** A bridge-out outside what the bridge takes; `data.least` or `data.most` is the burn that fits, atomic. */
+  | "withdraw.bridgeOutOfRange"
   | "withdraw.escrowRan"
   /** This wallet's account does not open a payout's recovery commitment, so its `recover` would revert. */
   | "withdraw.recoveryAccountMismatch"

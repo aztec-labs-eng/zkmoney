@@ -18,6 +18,7 @@ import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import {
   assertRouteOnExecutor,
+  decodeExecutorEthBridge,
   decodeExecutorUnwrap,
   mappingSlot,
   withTipMargin,
@@ -71,8 +72,11 @@ const CAP = parseEther("1")
 const EXECUTOR: MultiStepExecutor = {
   id: "fea-multistep",
   address: address("e7"),
-  adapters: { weth: address("ad") },
+  adapters: { weth: address("ad"), across: address("a3") },
 }
+/** The deposit address of the wallet's own an Across refund lands on. */
+const REFUND = address("5a")
+const BASE = 8453
 /** Main's deployment: it names the account factory, and no executor runs its burns' routes. */
 const MAIN = {
   bridgeKey: "dai",
@@ -107,13 +111,19 @@ const assetOn = (tuple: Partial<OxideEnvTuple> = {}): SpotAsset => ({
   txAmountCap: CAP,
 })
 
-const REQUEST: InvestWithdrawRequest = { asset: "eth", amount: CAP, recipient: RECIPIENT }
+const REQUEST: InvestWithdrawRequest = {
+  asset: "eth",
+  amount: CAP,
+  recipient: RECIPIENT,
+  chainId: 1,
+}
 /** A quote reviewed before the deployment changed under it. */
 const REVIEWED: InvestWithdrawQuote = {
   amount: CAP,
   networkFee: 33n,
   relayerFloor: 30n,
   protocolFee: FEE,
+  bridgeFee: 0n,
   receives: CAP - 33n - FEE,
 }
 const CLEARS: AddressScreener = { screen: async () => ({ compliant: true }) }
@@ -171,6 +181,12 @@ interface Over {
   screener?: AddressScreener
   /** The wallet is locked: no passkey secret. */
   locked?: boolean
+}
+
+/** The profile's Across chains: Base takes ether out. */
+const ACROSS = {
+  apiUrl: "https://across.test/api",
+  chains: [{ chainId: BASE, name: "Base", etaMinutes: 2, ethOut: true as const }],
 }
 
 /** The page's chain reads a withdrawal and a rescan take, over the fake Ethereum. */
@@ -237,6 +253,13 @@ function open(over: Over = {}) {
     },
     sponsors: { ...page.sponsors, context: async () => ({ fpcAddress: {}, policy: {} }) },
   })
+  Object.assign(page, {
+    config: {
+      ...page.config,
+      l1ChainId: 1,
+      features: { ...page.config.features, across: ACROSS },
+    },
+  })
   void switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
   const node = { getTxReceipt: async () => ({ blockNumber: BURN_BLOCK }) }
   const wallet = { networkId: "0xnet", node, pxe: {} }
@@ -244,11 +267,22 @@ function open(over: Over = {}) {
   const values = { wallet, account, contractService: {}, token: {} }
   const session = openTestSession(values) as unknown as InvestWithdrawSession &
     Parameters<typeof openInvestWithdrawFlow>[0]
+  const refunds: string[] = []
+  Object.assign(session, {
+    sipaAddresses: {
+      depositAddress: async (tag: string) => {
+        refunds.push(tag)
+        return { address: REFUND, name: tag, source: "pool" }
+      },
+    },
+  })
   const screener = over.screener ?? CLEARS
   return {
     session,
     sent,
     screener,
+    /** The deposit addresses the withdrawal asked for. */
+    refunds,
     /** What the review of {@link REQUEST}, or of `amount` of it, quotes now. */
     quote: (amount = REQUEST.amount) => session.investWithdrawQuote({ ...REQUEST, amount }).read(),
     withdraw: (reviewed: InvestWithdrawQuote) =>
@@ -284,7 +318,10 @@ afterEach(() => {
 
 describe("investWithdrawQuotes", () => {
   const quotes = () =>
-    investWithdrawQuotes(testQuery(), { chain: chainOf(), config: { l1ChainId: 1 } })
+    investWithdrawQuotes(testQuery(), {
+      chain: chainOf(),
+      config: { l1ChainId: 1, features: {} },
+    })
 
   it("quotes the relayer's floor, a network fee with a margin over it, the protocol fee, and what both leave", async () => {
     const quote = await quotes()(REQUEST).read()
@@ -295,6 +332,7 @@ describe("investWithdrawQuotes", () => {
       networkFee: withTipMargin(quote.relayerFloor),
       relayerFloor: quote.relayerFloor,
       protocolFee: FEE,
+      bridgeFee: 0n,
       receives: REQUEST.amount - withTipMargin(quote.relayerFloor) - FEE,
     })
   })
@@ -467,5 +505,95 @@ describe("openInvestWithdrawFlow", () => {
       ["withdraw_confirmed", { asset: "eth" }],
       ["withdraw_submitted", { asset: "eth", duration_ms: expect.any(Number) }],
     ])
+  })
+})
+
+describe("an ether withdrawal to another network", () => {
+  const TO_BASE: InvestWithdrawRequest = { ...REQUEST, chainId: BASE }
+  /** Across's fee for WETH to Base: a percentage fee of 0.0005 ETH and a gas fee of 0.00001. */
+  const ACROSS_FEE = 500_000_000_000_000n + 2n * 10_000_000_000_000n
+  const acrossAnswers = () =>
+    vi.stubGlobal("fetch", async () =>
+      Response.json({
+        totalRelayFee: { total: "510000000000000" },
+        relayerGasFee: { total: "10000000000000" },
+        limits: { minDeposit: "1", maxDeposit: parseEther("100").toString() },
+        inputToken: { decimals: 18 },
+        outputToken: { decimals: 18 },
+        estimatedFillTimeSec: 2,
+      }),
+    )
+  afterEach(() => vi.unstubAllGlobals())
+
+  /** A withdrawal of {@link TO_BASE}, screened by a screener that notes the chain it screens on. */
+  const toBase = (screens: (number | undefined)[] = []) => {
+    acrossAnswers()
+    const screener: AddressScreener = {
+      screen: async (_address, chainId) => {
+        screens.push(chainId)
+        return { compliant: true }
+      },
+    }
+    const opened = open({ screener })
+    const quote = () => opened.session.investWithdrawQuote(TO_BASE).read()
+    const withdraw = (reviewed: InvestWithdrawQuote) =>
+      submitInvestWithdrawal(
+        { session: opened.session, screener, quotes: opened.session.investWithdrawQuote },
+        TO_BASE,
+        reviewed,
+        "ETH",
+      )
+    return { ...opened, quote, withdraw }
+  }
+
+  it("quotes Across's fee beside the network and protocol fees, and what all three leave", async () => {
+    const quote = await toBase().quote()
+
+    expect(quote.bridgeFee).toBe(ACROSS_FEE)
+    expect(quote.receives).toBe(CAP - quote.networkFee - FEE - ACROSS_FEE)
+  })
+
+  it("burns a deposit to Across for the recipient on Base, refunded to a deposit address of the wallet's own, after screening on Base", async () => {
+    const screens: (number | undefined)[] = []
+    const { session, sent, refunds, quote, withdraw } = toBase(screens)
+    const reviewed = await quote()
+
+    const record = await withdraw(reviewed)
+
+    const { payload } = routeOf(sent)
+    expect(decodeExecutorEthBridge(payload, FEE_JAR)).toEqual({
+      chainId: BASE,
+      recipient: RECIPIENT,
+      acrossFee: ACROSS_FEE,
+      refundTo: REFUND,
+      fee: FEE,
+    })
+    expect(refunds).toHaveLength(1)
+    expect(screens).toContain(BASE)
+    expect(screens).not.toContain(undefined)
+    expect(await session.withdrawals.get(record.localId)).toMatchObject({
+      recipient: RECIPIENT,
+      relayerTip: reviewed.networkFee.toString(),
+      executorUnwrap: { executor: EXECUTOR.address },
+      bridgeOut: {
+        provider: "across",
+        chainId: BASE,
+        chainName: "Base",
+        minReceived: reviewed.receives.toString(),
+        acrossFee: ACROSS_FEE.toString(),
+        executor: EXECUTOR.address,
+        refundTo: REFUND,
+      },
+    })
+  })
+
+  it("sends a bridge that now keeps more back to the review, before anything is sent", async () => {
+    const { quote, withdraw, expectNothingSent } = toBase()
+    const fresh = await quote()
+
+    await expect(withdraw({ ...fresh, bridgeFee: fresh.bridgeFee - 1n })).rejects.toMatchObject({
+      code: "move.quoteChanged",
+    })
+    await expectNothingSent()
   })
 })

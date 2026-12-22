@@ -247,18 +247,35 @@ export async function seedInvest(session: Session, kind: InvestFixture): Promise
 const WITHDRAW_NETWORK_FEE = 4n * 10n ** 14n
 const WITHDRAW_PROTOCOL_FEE = 10n ** 14n
 
-/** A withdrawal as ETH priced from the fixture's fees, with no L1 to simulate its release. */
-export function investWithdrawQuote(amount: bigint) {
-  const fees = WITHDRAW_NETWORK_FEE + WITHDRAW_PROTOCOL_FEE
+/**
+ * A withdrawal as ETH priced from the fixture's fees, with no L1 to simulate its release. One to
+ * another network than Ethereum's `l1ChainId` pays Across its fee too.
+ */
+export function investWithdrawQuote(amount: bigint, chainId = 1, l1ChainId = 1) {
+  const bridgeFee = chainId === l1ChainId ? 0n : WITHDRAW_BRIDGE_FEE
+  const fees = WITHDRAW_NETWORK_FEE + WITHDRAW_PROTOCOL_FEE + bridgeFee
   if (amount <= fees) throw new WalletError("move.tipsExceedAmount", `${amount} under ${fees}`)
+  const deposit = amount - fees + bridgeFee
+  if (bridgeFee > 0n && deposit < ACROSS_LEAST) {
+    throw new WalletError("withdraw.bridgeOutOfRange", `deposit ${deposit} under ${ACROSS_LEAST}`, {
+      data: { least: (ACROSS_LEAST + fees - bridgeFee).toString() },
+    })
+  }
   return {
     amount,
     networkFee: WITHDRAW_NETWORK_FEE,
     relayerFloor: WITHDRAW_NETWORK_FEE,
     protocolFee: WITHDRAW_PROTOCOL_FEE,
+    bridgeFee,
     receives: amount - fees,
   }
 }
+
+/** Across's cut of a withdrawal to another network: about two cents. */
+const WITHDRAW_BRIDGE_FEE = (UNIT * 6n) / 1_000_000n
+
+/** The least Across takes to another network, as its limits read on mainnet. */
+const ACROSS_LEAST = (UNIT * 34n) / 100_000n
 
 /** The WETH row's sweep fee. */
 const SWEEP_FEE = (UNIT * 27n) / 100_000n

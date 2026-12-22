@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { USD_PRICE_DECIMALS, type Lookup } from "@obsidion/front-core/headless"
+import { USD_PRICE_DECIMALS, WalletError, type Lookup } from "@obsidion/front-core/headless"
 import { fmt } from "../../../src/fmt"
 import { assetFigure } from "../../../src/format"
 import copy from "../../../src/withdraw/investWithdraw.copy"
@@ -24,6 +24,7 @@ const QUOTE: InvestWithdrawQuote = {
   networkFee: 30n,
   relayerFloor: 27n,
   protocolFee: 70n,
+  bridgeFee: 0n,
   receives: E18 - 100n,
 }
 
@@ -66,7 +67,7 @@ describe("selectInvestWithdrawRequest", () => {
     amount: bigint | undefined,
     units: bigint | undefined,
     recipient: string | null,
-  ) => selectInvestWithdrawRequest({ asset: "eth", amount, units, cap: CAP, recipient })
+  ) => selectInvestWithdrawRequest({ asset: "eth", amount, units, cap: CAP, recipient, chainId: 1 })
 
   it.each([
     ["an amount within the balance and the limit", request(E18, 2n * E18, TO), E18],
@@ -79,7 +80,9 @@ describe("selectInvestWithdrawRequest", () => {
     ["more than one withdrawal takes", request(CAP + 1n, 5n * E18, TO), undefined],
     ["an address screening has not cleared", request(E18, 2n * E18, null), undefined],
   ])("prices %s", (_name, read, amount) => {
-    expect(read).toEqual(amount === undefined ? undefined : { asset: "eth", amount, recipient: TO })
+    expect(read).toEqual(
+      amount === undefined ? undefined : { asset: "eth", amount, recipient: TO, chainId: 1 },
+    )
   })
 })
 
@@ -87,6 +90,10 @@ describe("selectInvestWithdrawProblem", () => {
   const answered: Lookup<InvestWithdrawQuote> = { status: "answered", value: QUOTE }
   const failed: Lookup<InvestWithdrawQuote> = { status: "failed", error: new Error("reverted") }
   const noTips = () => undefined
+  const outOfRange = (data: Record<string, string>): Lookup<InvestWithdrawQuote> => ({
+    status: "failed",
+    error: new WalletError("withdraw.bridgeOutOfRange", "out", { data }),
+  })
   const problem = (
     amount: bigint | undefined,
     units: bigint | undefined,
@@ -102,6 +109,16 @@ describe("selectInvestWithdrawProblem", () => {
     ["a balance not read yet", problem(CAP + 1n, undefined), { kind: "limit" }],
     ["fees that leave nothing", problem(50n, E18, failed, () => 100n), { kind: "fee", fee: 100n }],
     ["a quote that failed", problem(E18, E18, failed), { kind: "unquoted" }],
+    [
+      "a bridge's least, as the burn that fits",
+      problem(E18, E18, outOfRange({ least: "40" })),
+      { kind: "range", least: 40n },
+    ],
+    [
+      "a bridge's most, as the burn that fits",
+      problem(E18, E18, outOfRange({ most: "90" })),
+      { kind: "range", most: 90n },
+    ],
     ["a quote on its way", problem(E18, E18, { status: "waiting", late: false }), undefined],
   ])("reads %s", (_name, read, expected) => {
     expect(read).toEqual(expected)
@@ -138,6 +155,7 @@ describe("selectInvestWithdrawLines", () => {
       quoted: undefined,
       cap: 9n,
       figures,
+      onEthereum: true,
       ...over,
     })
 
@@ -207,6 +225,21 @@ describe("selectInvestWithdrawLines", () => {
     ],
     ["a fee over the amount with no figure", { problem: { kind: "fee" } }, copy.feeOverAmount],
     ["a quote that failed", { problem: { kind: "unquoted" } }, copy.unquoted],
+    [
+      "a bridge's quote that failed, without blaming the address",
+      { problem: { kind: "unquoted" }, onEthereum: false },
+      copy.unquotedBridge,
+    ],
+    [
+      "the least the bridge takes",
+      { problem: { kind: "range", least: 4n } },
+      fmt(copy.bridgeLeast, { least: "4 ETH" }),
+    ],
+    [
+      "the most the bridge takes",
+      { problem: { kind: "range", most: 8n } },
+      fmt(copy.bridgeMost, { most: "8 ETH" }),
+    ],
   ])("says %s about the amount", (_name, over, line) => {
     expect(lines(over).problemLine).toBe(line)
   })
@@ -222,6 +255,19 @@ describe("selectInvestWithdrawLines", () => {
       ],
     })
     expect(read.receives).toEqual({ label: copy.receives, value: figures.priced(QUOTE.receives) })
+  })
+
+  it("lists the bridge's fee between the network and protocol fees of a withdrawal to another network", () => {
+    const read = lines({ quoted: { ...QUOTE, bridgeFee: 5n } })
+    expect(read.fee).toEqual({
+      label: copy.fee,
+      value: figures.priced(105n),
+      rows: [
+        { label: copy.feeBreakdown.network, value: figures.priced(30n) },
+        { label: copy.feeBreakdown.bridge, value: figures.priced(5n) },
+        { label: copy.feeBreakdown.protocol, value: figures.priced(70n) },
+      ],
+    })
   })
 
   it("writes no figure and no fee rows before a quote", () => {

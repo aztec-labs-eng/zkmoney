@@ -17,11 +17,14 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
 import {
+  EXECUTOR_ETH_BRIDGE_ADAPTERS,
   EXECUTOR_UNWRAP_ADAPTERS,
   EXECUTOR_UNWRAP_BRIDGE,
   RAIL_REGISTERED,
+  buildExecutorEthBridge,
   buildExecutorUnwrap,
   nextOperationId,
+  quoteExecutorEthBridge,
   quoteExecutorUnwrap,
   tipsExceedAmount,
   type ObsidionAccount,
@@ -33,6 +36,8 @@ import copy from "../../withdraw/investWithdraw.copy"
 import { flowCancelled } from "../../operations/flowCancelled"
 import { runOperation } from "../../operations/operations"
 import { l2TokenService } from "../../token/l2TokenService"
+import type { SipaAddresses } from "../deposit/sipaAddresses"
+import type { BridgeOutConfig } from "./bridgeOutQuote"
 import {
   assertRecipientAllowed,
   noteSponsoredMine,
@@ -54,50 +59,99 @@ type InvestChain = WithdrawSession["page"]["chain"] & Pick<ChainReads, "spotAsse
 
 /** The session an investing asset's withdrawal runs in. */
 export type InvestWithdrawSession = WithdrawSession & {
-  page: WithdrawSession["page"] & { chain: InvestChain; tokenServices: TokenServices }
+  page: WithdrawSession["page"] & {
+    chain: InvestChain
+    tokenServices: TokenServices
+    config: Pick<BridgeOutConfig, "features">
+  }
+  /** Hands out a deposit address of the wallet's own, which an Across refund lands on. */
+  sipaAddresses: Pick<SipaAddresses, "depositAddress"> | null
 }
+
+/** The page's facts an investing asset's quote reads. */
+type InvestQuotePage = {
+  chain: InvestChain
+  config: { l1ChainId: number } & Pick<BridgeOutConfig, "features">
+}
+
+/** The profile's name of the Across chain `chainId`. */
+const acrossChainName = (page: Pick<InvestQuotePage, "config">, chainId: number) =>
+  page.config.features.across?.chains.find((chain) => chain.chainId === chainId)?.name ??
+  String(chainId)
 
 export type InvestWithdrawQuotes = (
   request: InvestWithdrawRequest,
 ) => QueryEntry<InvestWithdrawQuote>
 
-/** The asset the profile's `id` names, where its burn's route runs, and its protocol fee. */
-async function unwrapRail(chain: InvestChain, id: string, signal?: AbortSignal) {
+/**
+ * The asset the profile's `id` names, where its burn's route runs, and its protocol fee. Ethereum
+ * takes the executor's unwrap, and another chain its Across deposit.
+ */
+async function unwrapRail(chain: InvestChain, id: string, bridged: boolean, signal?: AbortSignal) {
   const asset = (await chain.spotAssets.read(signal)).find((held) => held.id === id)
   if (!asset) throw new WalletError("invariant", `no investing asset ${id}`)
   // The adapter unwraps wrapped ether alone: another token sent through it would stay in it.
   if (asset.held.tuple.bridgeKey !== EXECUTOR_UNWRAP_BRIDGE) {
     throw new WalletError("config.invalid", `${id} is not wrapped ether`)
   }
-  const rail = await executorRail(chain, asset.held.tuple, EXECUTOR_UNWRAP_ADAPTERS)
-  if (!rail) throw new WalletError("config.invalid", `no executor unwraps ${id}`)
+  const adapters = bridged ? EXECUTOR_ETH_BRIDGE_ADAPTERS : EXECUTOR_UNWRAP_ADAPTERS
+  const rail = await executorRail(chain, asset.held.tuple, adapters)
+  if (!rail) throw new WalletError("config.invalid", `no executor withdraws ${id} there`)
   return { asset, ...rail }
 }
 
 /**
- * What a withdrawal of an investing asset as ETH costs and pays, priced by simulating its release
- * to the recipient. Each read prices it again. Throws `move.tipsExceedAmount` when the fees leave
- * nothing.
+ * What a withdrawal of an investing asset as ether costs and pays, priced by simulating its release:
+ * to the recipient on Ethereum, else to Across for `chainId`. Each read prices it again. Throws
+ * `move.tipsExceedAmount` when the fees leave nothing.
  */
 export function investWithdrawQuotes(
   query: QueryFactory,
-  page: { chain: InvestChain; config: { l1ChainId: number } },
+  page: InvestQuotePage,
 ): InvestWithdrawQuotes {
   return query<[InvestWithdrawRequest], InvestWithdrawQuote>("investWithdrawQuote", {
-    load: async ({ asset, amount, recipient }, signal) => {
-      const { deployment, fee } = await unwrapRail(page.chain, asset, signal)
-      const { tip, amountOut } = await quoteExecutorUnwrap(
-        page.chain.l1Client(),
-        { chainId: BigInt(page.config.l1ChainId) },
-        deployment,
-        { amount, proverTip: 0n, fee, recipient: recipient as Address },
-      )
+    load: async ({ asset, amount, recipient, chainId }, signal) => {
+      const bridged = chainId !== page.config.l1ChainId
+      const { deployment, fee } = await unwrapRail(page.chain, asset, bridged, signal)
+      const eth = { chainId: BigInt(page.config.l1ChainId) }
+      if (bridged) {
+        const { tip, acrossFee, amountOut } = await quoteExecutorEthBridge(
+          page.chain.l1Client(),
+          eth,
+          deployment,
+          {
+            chainId,
+            amount,
+            proverTip: 0n,
+            fee,
+            acrossApiUrl: page.config.features.across?.apiUrl,
+          },
+        )
+        if (amountOut === undefined) {
+          throw tipsExceedAmount(amount, tip.relayerTip + fee + acrossFee)
+        }
+        return {
+          amount,
+          networkFee: tip.relayerTip,
+          relayerFloor: tip.minPayout,
+          protocolFee: fee,
+          bridgeFee: acrossFee,
+          receives: amountOut,
+        }
+      }
+      const { tip, amountOut } = await quoteExecutorUnwrap(page.chain.l1Client(), eth, deployment, {
+        amount,
+        proverTip: 0n,
+        fee,
+        recipient: recipient as Address,
+      })
       if (amountOut === undefined) throw tipsExceedAmount(amount, tip.relayerTip + fee)
       return {
         amount,
         networkFee: tip.relayerTip,
         relayerFloor: tip.minPayout,
         protocolFee: fee,
+        bridgeFee: 0n,
         receives: amountOut,
       }
     },
@@ -107,8 +161,10 @@ export function investWithdrawQuotes(
 
 /**
  * Burns `quote.amount` of an investing asset for `recipient`: the release unwraps it and pays ETH
- * in one L1 transaction, and the relayer's tip and the protocol fee come out of the burn. Fees the
- * reviewed quote no longer covers refuse with `move.quoteChanged` before anything is signed.
+ * in one L1 transaction, and the relayer's tip and the protocol fee come out of the burn. To another
+ * chain, the release deposits it to Across in place of the unwrap, and an unfilled deposit refunds
+ * to a deposit address of the wallet's own, whose sweep brings the WETH back into the asset. Fees
+ * the reviewed quote no longer covers refuse with `move.quoteChanged` before anything is signed.
  * Resolves once the burn is sent, mined or not.
  */
 export function submitInvestWithdrawal(
@@ -127,20 +183,32 @@ export function submitInvestWithdrawal(
   const recipient = request.recipient as Address
   const amount = quote.amount
   const operationId = nextOperationId("withdraw")
+  const bridged = request.chainId !== page.config.l1ChainId
+  const network = bridged ? acrossChainName(page, request.chainId) : undefined
+  const summary = network ? fmt(copy.summaryTo, { network }) : copy.summary
   return runOperation(
     session,
     flowCancelled(page.platform),
-    { operationId, flow: "withdraw", summary: copy.summary },
+    { operationId, flow: "withdraw", summary },
     async (op) => {
       const kit = { screener, session, ...(await accountKitOf(session)) }
       const { account } = kit
-      await assertRecipientAllowed(screener, recipient)
-      const { asset, deployment } = await unwrapRail(chain, request.asset)
-      op.describe(fmt(copy.summaryAmount, { amount: assetFigure(amount, asset.decimals, symbol) }))
+      await assertRecipientAllowed(screener, recipient, bridged ? request.chainId : undefined)
+      const { asset, deployment } = await unwrapRail(chain, request.asset, bridged)
+      const figure = assetFigure(amount, asset.decimals, symbol)
+      op.describe(
+        network
+          ? fmt(copy.summaryAmountTo, { amount: figure, network })
+          : fmt(copy.summaryAmount, { amount: figure }),
+      )
       // The burn pays the reviewed fees, so only a relayer that now takes more than the reviewed
-      // tip, or a changed protocol fee, sends the person back to review.
+      // tip, a changed protocol fee, or a bridge that now keeps more, sends the person back to review.
       const fresh = await deps.quotes({ ...request, amount }).read()
-      if (fresh.relayerFloor > quote.networkFee || fresh.protocolFee !== quote.protocolFee) {
+      if (
+        fresh.relayerFloor > quote.networkFee ||
+        fresh.protocolFee !== quote.protocolFee ||
+        fresh.bridgeFee > quote.bridgeFee
+      ) {
         throw new WalletError("move.quoteChanged", request.asset)
       }
       const cap = await chain.txAmountCap(asset.held.portal as Address).read()
@@ -155,7 +223,7 @@ export function submitInvestWithdrawal(
       ])
       const nonce = Fr.random().toString() as Hex
       const executor = deployment.executor.address as Address
-      const { operation } = buildExecutorUnwrap(deployment, {
+      const burnArgs = {
         from: account.getAddress(),
         amount,
         proverTip: 0n,
@@ -167,7 +235,16 @@ export function submitInvestWithdrawal(
           salt: deriveSwapEscrowRecoverySalt(recoverer.secret, nonce),
         },
         nonce,
-      })
+      }
+      const refundTo = bridged ? await refundAddress(session) : undefined
+      const { operation } = refundTo
+        ? buildExecutorEthBridge(deployment, {
+            ...burnArgs,
+            chainId: request.chainId,
+            acrossFee: quote.bridgeFee,
+            refundTo,
+          })
+        : buildExecutorUnwrap(deployment, burnArgs)
       const { record, result } = await runBurn({
         op,
         session,
@@ -188,6 +265,19 @@ export function submitInvestWithdrawal(
             executor: executor as Hex,
           },
           executorUnwrap: { executor, nonce },
+          ...(refundTo && {
+            bridgeOut: {
+              provider: "across" as const,
+              chainId: request.chainId,
+              chainName: network!,
+              minReceived: quote.receives.toString(),
+              acrossFee: quote.bridgeFee.toString(),
+              nonce,
+              relayerTip: quote.networkFee.toString(),
+              executor,
+              refundTo,
+            },
+          }),
         },
         burn: (_record, onTxHash) =>
           token.exitToL1PrivateSponsored(
@@ -212,6 +302,20 @@ export function submitInvestWithdrawal(
     },
   )
 }
+
+/**
+ * Where Across refunds an ether withdrawal it does not fill: a single-use deposit address of the
+ * wallet's own. Its sweep lands the WETH back in the asset, and its record shows the refund
+ * arriving. Its broadcast lands behind the burn, hours before any refund can.
+ */
+async function refundAddress(session: InvestWithdrawSession): Promise<Address> {
+  if (!session.sipaAddresses) throw new WalletError("deposit.addressUnpublished")
+  const { address } = await session.sipaAddresses.depositAddress(REFUND_ADDRESS_TAG)
+  return address
+}
+
+/** What a refund address is named among the wallet's deposit addresses. */
+const REFUND_ADDRESS_TAG = "refund"
 
 export interface InvestWithdrawFlow {
   state: ReadonlyStore<InvestWithdrawState>

@@ -40,6 +40,8 @@ export interface BridgeOutChainProfile {
   out?: readonly BridgeOutTokenProfile[]
   /** Across's SpokePool and periphery there: the contracts its fills come from. */
   contracts?: readonly string[]
+  /** Ether from Investments can land here, through the executor's own Across deposit. */
+  ethOut?: true
 }
 
 /** The profile's bridge, as the bridge-out reads it: the provider's API and the chains it lands on. */

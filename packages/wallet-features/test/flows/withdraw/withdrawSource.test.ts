@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import type { InvestLineFigures } from "@obsidion/front-core/headless"
 import { EXECUTOR_UNWRAP_BRIDGE } from "@obsidion/sdk"
 import {
+  selectInvestDestinations,
   selectInvestSources,
   selectWithdrawSource,
   withdrawSourceDestination,
@@ -72,5 +73,32 @@ describe("withdrawSourceDestination", () => {
   ])("%s", (_name, picked, destination) => {
     const source = selectWithdrawSource([ETH, SECOND], picked, OPEN)
     expect(withdrawSourceDestination(source, L1)).toEqual(destination)
+  })
+})
+
+describe("selectInvestDestinations", () => {
+  const chain = (chainId: number, ethOut?: true) => ({
+    chainId,
+    name: `Chain ${chainId}`,
+    etaMinutes: 2,
+    ...(ethOut && { ethOut }),
+  })
+  const ETHEREUM = { chainId: 1, name: "Ethereum" }
+
+  it("offers Ethereum, then each Across chain the profile marks that Across pays ether on", () => {
+    const config = {
+      features: {
+        across: {
+          apiUrl: "https://across.test",
+          // Base takes ether; Optimism is not marked; 999 is marked, but Across pays no ether there.
+          chains: [chain(8453, true), chain(10), chain(999, true)],
+        },
+      },
+    }
+    expect(selectInvestDestinations(config, ETHEREUM)).toEqual([ETHEREUM, chain(8453)])
+  })
+
+  it("offers Ethereum alone without Across", () => {
+    expect(selectInvestDestinations({ features: {} }, ETHEREUM)).toEqual([ETHEREUM])
   })
 })

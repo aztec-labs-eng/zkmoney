@@ -70,6 +70,7 @@ export function demoFeatures(): Record<string, unknown> {
           { chainId: 10, name: "Optimism", etaMinutes: 7, rpcUrl: "http://demo.invalid/op" },
         ].map((chain) => ({
           ...chain,
+          ethOut: true,
           in: [
             { symbol: "USDC", address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" },
             { symbol: "USDT", address: "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2" },

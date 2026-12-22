@@ -15,6 +15,7 @@
           "chainId": 8453,
           "name": "Base",
           "etaMinutes": 2,
+          "ethOut": true,
           "rpcUrl": "https://mainnet.base.org",
           "in": [
             {
@@ -53,6 +54,7 @@
           "chainId": 42161,
           "name": "Arbitrum",
           "etaMinutes": 2,
+          "ethOut": true,
           "rpcUrl": "https://arb1.arbitrum.io/rpc",
           "in": [
             {
@@ -93,6 +95,7 @@
           "chainId": 10,
           "name": "Optimism",
           "etaMinutes": 2,
+          "ethOut": true,
           "rpcUrl": "https://mainnet.optimism.io",
           "in": [
             {
@@ -191,6 +194,7 @@
           "chainId": 480,
           "name": "World Chain",
           "etaMinutes": 7,
+          "ethOut": true,
           "rpcUrl": "https://worldchain-mainnet.g.alchemy.com/public",
           "in": [
             {
@@ -308,6 +312,7 @@
           "chainId": 4326,
           "name": "MegaETH",
           "etaMinutes": 7,
+          "ethOut": true,
           "rpcUrl": "https://mainnet.megaeth.com/rpc",
           "in": [
             {
@@ -392,6 +397,7 @@
           "chainId": 4663,
           "name": "Robinhood",
           "etaMinutes": 7,
+          "ethOut": true,
           "rpcUrl": "https://rpc.mainnet.chain.robinhood.com",
           "in": [
             {

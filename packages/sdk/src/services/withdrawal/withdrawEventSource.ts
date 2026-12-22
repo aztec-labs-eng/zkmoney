@@ -18,6 +18,10 @@ import { getAddress, isAddressEqual, type Address, type Hex } from "viem"
 import { OxideTokenContract } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import {
+  decodeExecutorEthBridge,
+  type ExecutorEthBridgeRoute,
+} from "../../oxide/withdrawal/executorEthBridge.js"
+import {
   decodeExecutorUnwrap,
   type ExecutorUnwrapRoute,
 } from "../../oxide/withdrawal/executorUnwrap.js"
@@ -67,6 +71,8 @@ export interface ScannedWithdrawEvent {
   stablecoin?: { output: "DAI" | "USDC" | "USDT"; minOut: bigint; daiForGas: bigint; nonce: Hex }
   /** A bridge-out the deployment's `MultiStepExecutor` runs, read off its route, with its memo's nonce. */
   executorBridge?: ExecutorBridgeOutRoute & { nonce: Hex }
+  /** A withdrawal of ether to another chain the `MultiStepExecutor` runs, read off its route. */
+  executorEthBridge?: ExecutorEthBridgeRoute & { nonce: Hex }
   /** A withdrawal as ETH on the `MultiStepExecutor`, read off its payload. */
   executorSwap?: ExecutorSwapRoute & { nonce: Hex }
 }
@@ -161,12 +167,17 @@ export async function readRecoveredWithdrawals(
       const executorBridge =
         decoded.executorBridge &&
         withNonce(decodeExecutorBridgeOut(payload, deps.feeJar), decoded.executorBridge)
+      // An ether bridge-out carries the bridge-out's memo, with a route of its own.
+      const executorEthBridge =
+        decoded.executorBridge &&
+        !executorBridge &&
+        withNonce(decodeExecutorEthBridge(payload, deps.feeJar), decoded.executorBridge)
       const executorSwap =
         decoded.executorSwap && withNonce(decodeExecutorSwap(payload), decoded.executorSwap)
       const executorUnwrap =
         decoded.executorUnwrap &&
         withNonce(decodeExecutorUnwrap(payload, deps.feeJar), decoded.executorUnwrap)
-      const route = executorBridge ?? executorSwap ?? executorUnwrap
+      const route = executorBridge ?? executorEthBridge ?? executorSwap ?? executorUnwrap
       if (!route) {
         log.warn(`burn ${txHash.toString()} names a route its payload does not run`)
         continue
@@ -187,6 +198,7 @@ export async function readRecoveredWithdrawals(
         proverTip: finalizationData.proverTip,
         relayerTip: payload.relayerTip,
         ...(executorBridge && { executorBridge }),
+        ...(executorEthBridge && { executorEthBridge }),
         ...(executorSwap && { executorSwap }),
         ...(executorUnwrap && { executorUnwrap }),
       })

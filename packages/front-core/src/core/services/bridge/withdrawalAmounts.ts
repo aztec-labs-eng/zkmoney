@@ -7,7 +7,8 @@ import type { WithdrawalRecord } from "./types"
  *
  * Gross is what the burn removed from the L2 balance and what the row shows; net is what reaches
  * the recipient on L1. The fee is everything the recipient does not receive: the prover tip where
- * the burn offered one, the executor's fee, and the relayer tip the executor pays out of the rest.
+ * the burn offered one, the executor's fee, the relayer tip the executor pays out of the rest, and
+ * Across's cut where the executor deposits ether to Across in place of an unwrap.
  *
  * Encoding is per-field: `amount` is a human-decimal string, `rawAmount`, `relayerTip`,
  * `withdrawalFee` and `proverTip` are raw base-unit strings, all in units of `tokenDecimals`.
@@ -32,7 +33,14 @@ export interface WithdrawalAmounts {
 
 type WithdrawalAmountFields = Pick<
   WithdrawalRecord,
-  "amount" | "rawAmount" | "relayerTip" | "proverTip" | "withdrawalFee" | "tokenDecimals"
+  | "amount"
+  | "rawAmount"
+  | "relayerTip"
+  | "proverTip"
+  | "withdrawalFee"
+  | "tokenDecimals"
+  | "executorUnwrap"
+  | "bridgeOut"
 >
 
 export function withdrawalAmounts(record: WithdrawalAmountFields): WithdrawalAmounts {
@@ -47,8 +55,11 @@ export function withdrawalAmounts(record: WithdrawalAmountFields): WithdrawalAmo
       ? BigInt(record.rawAmount)
       : parseAmount(record.amount, record.tokenDecimals)
 
+  // Ether to another chain keeps Across's cut in the burned token, as no swap output records it.
+  const bridgeFeeAtomic =
+    feeKnown && record.executorUnwrap && record.bridgeOut ? BigInt(record.bridgeOut.acrossFee) : 0n
   // The portal takes the prover tip; the executor takes its fee and pays the relayer tip out of the rest.
-  const feeAtomic = proverTipAtomic + withdrawalFeeAtomic + tipAtomic
+  const feeAtomic = proverTipAtomic + withdrawalFeeAtomic + tipAtomic + bridgeFeeAtomic
   const diff = grossAtomic - feeAtomic
   const netAtomic = diff > 0n ? diff : 0n
 

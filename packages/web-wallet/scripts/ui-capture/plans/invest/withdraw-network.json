@@ -1,0 +1,172 @@
+{
+  "scenario": "fresh",
+  "fixtureTime": "2026-12-15T16:36:00.000Z",
+  "bootstrap": "/?demo=fresh&flowFixture=success&investFixture=held",
+  "path": "/withdraw?demo=fresh&flowFixture=success&investFixture=held",
+  "ready": {
+    "testId": "withdraw-bridge-out"
+  },
+  "finalScreenshot": false,
+  "steps": [
+    {
+      "action": "click",
+      "testId": "withdraw-bridge-out"
+    },
+    {
+      "action": "waitFor",
+      "testId": "withdraw-address"
+    },
+    {
+      "action": "fill",
+      "testId": "withdraw-address",
+      "value": "0x7777777777777777777777777777777777777777"
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=\"withdraw-address-continue\"]:enabled"
+    },
+    {
+      "action": "click",
+      "testId": "withdraw-address-continue"
+    },
+    {
+      "action": "waitFor",
+      "testId": "withdraw-source"
+    },
+    {
+      "action": "click",
+      "testId": "withdraw-source"
+    },
+    {
+      "action": "waitFor",
+      "testId": "withdraw-source-eth"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "from-picker.png",
+      "state": "The amount step's From picker: Wallet and ETH from Investments with the amount held"
+    },
+    {
+      "action": "click",
+      "testId": "withdraw-source-eth"
+    },
+    {
+      "action": "waitFor",
+      "testId": "withdraw-invest-destination"
+    },
+    {
+      "action": "fill",
+      "testId": "withdraw-amount",
+      "value": "0.25"
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=\"withdraw-amount-continue\"]:enabled"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "amount-eth.png",
+      "state": "The amount step with ETH as From: Fast not available and Standard picked, the fee in ETH and To locked to ETH on Ethereum"
+    },
+    {
+      "action": "click",
+      "testId": "withdraw-invest-destination"
+    },
+    {
+      "action": "waitFor",
+      "testId": "withdraw-invest-chain-8453"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "network-picker.png",
+      "state": "The network picker for ETH from Investments: Ethereum, then each network Across pays ETH on"
+    },
+    {
+      "action": "click",
+      "testId": "withdraw-invest-chain-8453"
+    },
+    {
+      "action": "waitFor",
+      "text": "Tokens on Base \u00b7 1"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "network-picker-coin.png",
+      "state": "Base picked: Ether, the one coin it pays"
+    },
+    {
+      "action": "click",
+      "testId": "picker-ETH",
+      "first": true
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=\"withdraw-amount-continue\"]:enabled"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "amount-eth-base.png",
+      "state": "The amount step with ETH to Base: the bridge fee in the fee breakdown and the bridge's time added to the ETA"
+    },
+    {
+      "action": "fill",
+      "testId": "withdraw-amount",
+      "value": "0.0007"
+    },
+    {
+      "action": "wait",
+      "ms": 600
+    },
+    {
+      "action": "screenshot",
+      "file": "amount-eth-base-least.png",
+      "state": "An amount under what Across takes to Base, naming the least"
+    },
+    {
+      "action": "fill",
+      "testId": "withdraw-amount",
+      "value": "0.25"
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=\"withdraw-amount-continue\"]:enabled"
+    },
+    {
+      "action": "click",
+      "testId": "withdraw-amount-continue"
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=\"withdraw-confirm\"]:enabled"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "review-eth-base.png",
+      "state": "The review of an ETH withdrawal from Investments to Base"
+    }
+  ]
+}

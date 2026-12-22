@@ -41,16 +41,18 @@ export type InvestWithdrawal = ReturnType<typeof useInvestWithdraw>
  * An investing asset's withdrawal through its exit, for every view that sends one: the amount
  * and Max over `line`'s units, the address's screening, the quote and its problems, and the Ether
  * page's withdrawal flow. `line` unset, nothing is priced or sent. A new asset, or none, starts an empty
- * form. `onClose` runs once a burn went out.
+ * form. `onClose` runs once a burn went out. `chainId` is where it lands, Ethereum unless given.
  */
 export function useInvestWithdraw({
   line,
   address,
+  chainId,
   onClose,
 }: {
   line: InvestLineFigures | undefined
   /** The address as typed or chosen. */
   address: string
+  chainId?: number
   onClose: () => void
 }) {
   const session = useSession()
@@ -61,6 +63,9 @@ export function useInvestWithdraw({
   const symbol = asset ? assetSymbol(session.page.config.investCopy, asset.id) : ""
   const figures = investFigures(symbol, decimals, line?.price)
   const { figure, priced } = figures
+  const { l1ChainId } = session.page.config
+  const destination = chainId ?? l1ChainId
+  const onEthereum = destination === l1ChainId
 
   const [amount, setAmount] = useState("")
   const [side, setSide] = useState<InvestWithdrawSide>("from")
@@ -72,6 +77,7 @@ export function useInvestWithdraw({
   const screened = useScreenedAddress(recipient, {
     debounceMs: SCREEN_DEBOUNCE_MS,
     waitMs: SCREEN_WAIT_MS,
+    ...(onEthereum ? {} : { chainId: destination }),
   })
 
   const max = asset && investWithdrawMax(units, asset.txAmountCap)
@@ -100,6 +106,13 @@ export function useInvestWithdraw({
     setLastFee(undefined)
     setSolved(undefined)
   }
+  // Each network has fees of its own: a new one keeps the amount, not the fee.
+  const [feesFor, setFeesFor] = useState(destination)
+  if (feesFor !== destination) {
+    setFeesFor(destination)
+    setLastFee(undefined)
+    setSolved(undefined)
+  }
   const request = useMemo(
     () =>
       asset &&
@@ -109,8 +122,9 @@ export function useInvestWithdraw({
         units,
         cap: asset.txAmountCap,
         recipient: cleared,
+        chainId: destination,
       }),
-    [asset, atomic, units, cleared],
+    [asset, atomic, units, cleared, destination],
   )
   const quote = useLookup(request, session.investWithdrawQuote, { delayMs: QUOTE_DEBOUNCE_MS })
   const answered = quote.status === "answered" ? quote.value : undefined
@@ -165,6 +179,7 @@ export function useInvestWithdraw({
     quoted,
     cap: asset?.txAmountCap,
     figures,
+    onEthereum,
   })
 
   return {

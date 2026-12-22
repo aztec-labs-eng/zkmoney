@@ -56,6 +56,11 @@ const acrossSchema = z.strictObject({
       /** Tokens a withdrawal can land here. */
       out: z.array(outToken).optional(),
       /**
+       * A withdrawal of ether from Investments can land here, through the executor's own Across
+       * deposit. A build without the key drops it, so the chain keeps its other routes there.
+       */
+      ethOut: z.literal(true).optional(),
+      /**
        * Across's SpokePool and periphery here: the only contracts a bridge-in call and its
        * approvals may name. Without them the chain quotes nothing.
        */

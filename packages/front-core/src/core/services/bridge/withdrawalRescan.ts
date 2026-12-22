@@ -31,12 +31,13 @@ import type { WithdrawalDeployment, WithdrawalRecord } from "./types"
 export const isMoveBurn = (
   burn: Pick<
     ScannedWithdrawEvent,
-    "sky" | "executor" | "executorBridge" | "executorSwap" | "executorUnwrap"
+    "sky" | "executor" | "executorBridge" | "executorEthBridge" | "executorSwap" | "executorUnwrap"
   >,
   holdings: readonly Holding[],
 ): boolean =>
   burn.sky !== undefined ||
   (burn.executorBridge === undefined &&
+    burn.executorEthBridge === undefined &&
     burn.executorSwap === undefined &&
     burn.executorUnwrap === undefined &&
     holdings.some(
@@ -125,6 +126,7 @@ function rebuiltRecord(
   startTimeEstimated: boolean,
 ): OnNetwork<WithdrawalRecord> {
   const { swap, sky, bridge, stablecoin, executorBridge, executorSwap, executorUnwrap } = event
+  const ethBridge = event.executorEthBridge
   return {
     localId: newWithdrawalLocalId(deps.now()),
     networkId: deps.networkId,
@@ -134,6 +136,7 @@ function rebuiltRecord(
       swap?.recipient ??
       bridge?.recipient ??
       executorBridge?.recipient ??
+      ethBridge?.recipient ??
       executorSwap?.recipient ??
       executorUnwrap?.recipient ??
       event.l1Recipient,
@@ -220,6 +223,24 @@ function rebuiltRecord(
     ...(executorUnwrap
       ? { executorUnwrap: { executor: event.executor, nonce: executorUnwrap.nonce } }
       : {}),
+    // Ether to another chain pays ETH out as an unwrap does, through Across's deposit in place of
+    // the unwrap: the release's tip stays the record's own, in the burned token.
+    ...(ethBridge
+      ? {
+          executorUnwrap: { executor: event.executor, nonce: ethBridge.nonce },
+          bridgeOut: {
+            provider: "across",
+            chainId: ethBridge.chainId,
+            chainName: deps.chainName?.(ethBridge.chainId) ?? String(ethBridge.chainId),
+            minReceived: ethBridgeReceived(event, ethBridge.acrossFee).toString(),
+            acrossFee: ethBridge.acrossFee.toString(),
+            nonce: ethBridge.nonce,
+            relayerTip: event.relayerTip.toString(),
+            executor: event.executor,
+            refundTo: ethBridge.refundTo,
+          },
+        }
+      : {}),
     ...(stablecoin
       ? {
           stablecoinPayout: {
@@ -243,4 +264,10 @@ function rebuiltRecord(
         }
       : {}),
   }
+}
+
+/** What an ether bridge-out pays the recipient: the burn less its tips, its fee and Across's cut. */
+function ethBridgeReceived(event: ScannedWithdrawEvent, acrossFee: bigint): bigint {
+  const left = event.amount - event.proverTip - event.relayerTip - event.withdrawalFee - acrossFee
+  return left > 0n ? left : 0n
 }

@@ -1,5 +1,6 @@
 import type { InvestLineFigures, SpotAsset } from "@obsidion/front-core/headless"
-import { EXECUTOR_UNWRAP_BRIDGE } from "@obsidion/sdk"
+import { ACROSS_ETH_OUTPUTS, EXECUTOR_UNWRAP_BRIDGE } from "@obsidion/sdk"
+import type { BridgeOutConfig } from "./bridgeOutQuote"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 
 /** How an investing asset leaves the wallet: the coin it lands as on Ethereum. */
@@ -72,4 +73,29 @@ export function withdrawSourceDestination(
   l1ChainId: number,
 ): { chainId: number; coin: WithdrawalReceiveAsset } | undefined {
   return source.kind === "invest" ? { chainId: l1ChainId, coin: source.exit.coin } : undefined
+}
+
+/** A network an investing asset's withdrawal can land on, and Across's minutes to it after release. */
+export interface InvestDestination {
+  chainId: number
+  name: string
+  /** Undefined on Ethereum, which the release pays directly. */
+  etaMinutes?: number
+}
+
+/**
+ * Where an investing asset's withdrawal can land: Ethereum first, then each Across chain the profile
+ * marks `ethOut` that Across pays ether out on.
+ */
+export function selectInvestDestinations(
+  config: Pick<BridgeOutConfig, "features">,
+  l1: { chainId: number; name: string },
+): InvestDestination[] {
+  const chains = config.features.across?.chains ?? []
+  return [
+    l1,
+    ...chains
+      .filter((chain) => chain.ethOut && ACROSS_ETH_OUTPUTS[chain.chainId])
+      .map(({ chainId, name, etaMinutes }) => ({ chainId, name, etaMinutes })),
+  ]
 }
