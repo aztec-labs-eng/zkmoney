@@ -7,9 +7,10 @@ import {
   encodeSetUserRecord,
   type UserRecordArg,
 } from "@obsidion/l1-contracts/account_metadata_registry.js"
+import { AccountMetadataRegistryAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { recordUpdateCalls } from "@obsidion/app-client/record_update.js"
 import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
-import { zeroHash, type Address, type Hex, type PublicClient } from "viem"
+import { decodeFunctionData, zeroHash, type Address, type Hex, type PublicClient } from "viem"
 import {
   checkRecordUpdate,
   prepareRecordUpdate,
@@ -54,10 +55,19 @@ const assertion: WebAuthnAuthArg = {
   clientDataJSON: '{"type":"webauthn.get"}',
 }
 
+// A stand-in handover of the right size. L1 emits it without reading it.
+const HANDOVER = `0x01${"ab".repeat(1713)}` as Hex
+
 type Signed = Omit<PreparedRecordUpdate, "operation">
 
 function fixture() {
-  const state = { registry: destination.metadataRegistry, hash: zeroHash as Hex, nonce: 3n }
+  const state = {
+    registry: destination.metadataRegistry,
+    hash: zeroHash as Hex,
+    nonce: 3n,
+    // The destination's record of the owner, before the update.
+    current: record as UserRecordArg | undefined,
+  }
   const readContract = vi.fn(async ({ functionName }: { functionName: string }) => {
     switch (functionName) {
       case "NAME_REGISTRY":
@@ -77,6 +87,10 @@ function fixture() {
         ]
       case "getNonce":
         return state.nonce
+      case "hasUserRecord":
+        return state.current !== undefined
+      case "getUserRecord":
+        return state.current
       default:
         throw new Error(`Unexpected read: ${functionName}`)
     }
@@ -91,7 +105,8 @@ function fixture() {
   const sign = vi.fn<(userOpHash: Hex, expectedStateHash: Hex) => Promise<WebAuthnAuthArg>>(
     async () => assertion,
   )
-  const context = { client, destination, owner, record, fpc }
+  const sealResolverSharedSecret = vi.fn(async () => HANDOVER)
+  const context = { client, destination, owner, record, fpc, sealResolverSharedSecret }
   const prepare = (overrides: Partial<typeof context> = {}) =>
     prepareRecordUpdate({ ...context, ...overrides, passkey, sign })
   const signed = async (): Promise<Signed> => {
@@ -99,7 +114,7 @@ function fixture() {
     delete rest.operation
     return rest as Signed
   }
-  return { state, call, sign, client, context, prepare, signed }
+  return { state, call, sign, client, context, prepare, signed, sealResolverSharedSecret }
 }
 
 describe("preparing a record update", () => {
@@ -143,6 +158,37 @@ describe("preparing a record update", () => {
       expect(operation.condition).toEqual(L1OperationCondition.immediate())
     },
   )
+
+  /** The handover the update's write posts. */
+  const posted = (update: PreparedRecordUpdate["update"]) =>
+    decodeFunctionData({ abi: AccountMetadataRegistryAbi, data: update.write.data }).args[2]
+
+  it.each<[string, UserRecordArg | undefined]>([
+    ["creates the record", undefined],
+    ["moves the record to another operator", { ...record, resolverOperator: addr(90) }],
+    [
+      "changes the record's shared secret commitment",
+      { ...record, sharedSecretCommitment: field(90) },
+    ],
+  ])("posts the handover when the update %s", async (_, current) => {
+    const f = fixture()
+    f.state.current = current
+    const { update } = await f.prepare()
+    expect(f.sealResolverSharedSecret).toHaveBeenCalledWith({
+      chainId: destination.chainId,
+      registry: destination.metadataRegistry,
+      account: owner,
+      operator: record.resolverOperator,
+    })
+    expect(posted(update)).toBe(HANDOVER)
+    expect(update.userOp.callData).toContain(update.write.data.slice(2))
+  })
+
+  it("posts no shared secret when the record keeps its shared secret commitment and operator", async () => {
+    const f = fixture()
+    const { update } = await f.prepare({ record: { ...record, l2Address: field(90) } })
+    expect(posted(update)).toBe("0x")
+  })
 
   it("refuses a record for another rollup before signing", async () => {
     const f = fixture()
@@ -198,8 +244,12 @@ describe("checking a signed update before publication", () => {
 })
 
 describe("a saved record update", () => {
-  it("round-trips through its serialized form", async () => {
+  it.each<[string, UserRecordArg | undefined]>([
+    ["with no handover", record],
+    ["with the handover it posts", undefined],
+  ])("round-trips through its serialized form %s", async (_, current) => {
     const f = fixture()
+    f.state.current = current
     const signed = await f.signed()
     expect(await restoreRecordUpdate(serializeRecordUpdate(signed), f.context)).toEqual(signed)
   })
