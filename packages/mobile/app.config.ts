@@ -57,7 +57,7 @@ export const VARIANTS = {
       android: "https://play.google.com/store/apps/details?id=money.zk.mobile",
     },
     // Off in production until each flow ships there: the multi-passkey flow (Théo, 2026-12-16) and
-    // paying a split link.
+    // splitting a bill and paying a split link.
     features: { multiPasskey: false, searchDock: true, splitBill: false },
   },
 }

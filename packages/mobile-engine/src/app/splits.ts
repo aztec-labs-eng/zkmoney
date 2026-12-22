@@ -1,5 +1,5 @@
-// Splitting a bill as its requester, over the signed-in account's Session:
-// the split form, a split's page and the
+// Splitting a bill as its requester, over the signed-in account's Session
+// (internal-docs/mobile/README.md, "Splitting a bill"): the split form, a split's page and the
 // other ways to get paid, each the web's flow over the same Stores.
 import {
   derived,
