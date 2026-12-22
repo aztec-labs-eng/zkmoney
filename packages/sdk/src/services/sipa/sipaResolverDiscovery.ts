@@ -17,7 +17,7 @@
  * a contract call.
  */
 
-import { type Address, type Hex, type PublicClient, parseAbi } from "viem"
+import { type Address, type Hex, type PublicClient } from "viem"
 import {
   getUserRecord,
   hasUserRecord,
@@ -25,7 +25,10 @@ import {
   type ResolverOperatorArg,
 } from "@obsidion/l1-contracts/account_metadata_registry.js"
 import { chainOrder, readBlockRange } from "@obsidion/l1-contracts/block_range.js"
-import { readResolverOperatorHistory } from "@obsidion/l1-contracts/resolver_operator_history.js"
+import {
+  LEGACY_RESOLVER_OPERATOR_EVENT_ABI,
+  readResolverOperatorHistory,
+} from "@obsidion/l1-contracts/resolver_operator_history.js"
 import type { SipaK1Point } from "./sipaStealth.js"
 
 /** An operator's entry, as every schema of the registry records it. */
@@ -186,16 +189,6 @@ export function selectManifestResolverOperator<R extends SipaResolverOperatorEnt
   return candidates[candidates.length - 1]!
 }
 
-/**
- * `ResolverOperatorUpdated` as a registry from before shared secret commitments emits it: the entry holds the
- * operator's secp256k1 key, the ECDH counterparty of the account's shared secret salts.
- */
-const LEGACY_OPERATOR_EVENT_ABI = parseAbi([
-  "struct K1Point { uint256 x; uint256 y; }",
-  "struct ResolverOperator { K1Point publicKey; bytes32 l2Address; string url; address oxidePortal; }",
-  "event ResolverOperatorUpdated(address indexed resolverOperator, ResolverOperator entry)",
-])
-
 /** One write of an operator's entry, in either schema. */
 interface OperatorWrite {
   record: SipaResolverOperatorEntry
@@ -218,7 +211,7 @@ async function readOperatorWrites(
     readBlockRange(range, (fromBlock, toBlock) =>
       publicClient.getContractEvents({
         address: registry,
-        abi: LEGACY_OPERATOR_EVENT_ABI,
+        abi: LEGACY_RESOLVER_OPERATOR_EVENT_ABI,
         eventName: "ResolverOperatorUpdated",
         fromBlock,
         toBlock,
