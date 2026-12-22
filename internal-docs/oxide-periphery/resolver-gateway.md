@@ -19,13 +19,15 @@ A name refused in steps 1 to 5 spends no nonce. A lookup that fails after step 6
 
 ## The handover
 
-The gateway stores no shared secret. It reads the account's latest `ResolverSharedSecretSealed` event that names this operator, from `OXIDE_RESOLVER_HANDOVER_FROM_BLOCK` to the head, and opens its handover with the `info` of the chain, the registry, the account and the operator. It refuses the name when the account has no such event, when its key does not open the handover, or when the opened shared secret's commitment differs from the record's.
+The gateway stores no shared secret. It opens the account's latest `ResolverSharedSecretSealed` that names this operator with the `info` of the chain, the registry, the account and the operator. It refuses the name when the account has no such event, when its key does not open the handover, or when the opened shared secret's commitment differs from the record's.
 
-The gateway holds the operator's key as a native, non-extractable WebCrypto key. It imports it before it opens anything else, and it refuses to boot on a runtime without native MLKEM1024-P384, which needs Node 24.22 or later.
+The gateway holds the operator's key as a native, non-extractable WebCrypto key. It imports it before it opens anything else, and it refuses to boot on a runtime without native MLKEM1024-P384, which needs Node 24.22 or later. It reads the chain id once when it starts, so a lookup never asks L1 for it.
 
-### Handover cache
+### Handover index
 
-A handover is public: only the operator's key opens it. The gateway keeps each handover it opened in the Redis at `OXIDE_RESOLVER_REDIS_URL`, which also holds the rate limits, for a day after it read it from L1. The cache key names the registry, the account, the operator and the record's shared secret commitment, so a record with a new shared secret reads its new handover from L1. Only a handover that opened and matched the record enters the cache. A failed cache read or write is logged as a warning, and the lookup reads L1 instead. A gateway with `OXIDE_RESOLVER_REDIS_URL=memory:` runs alone and keeps the cache in its process.
+A handover is public: only the operator's key opens it. The indexer keeps, in the gateway's SQL store, the latest handover of each account to this operator, with its block and log index, and a cursor: the last block the index covers. It is the same image with `OXIDE_RESOLVER_MODE=indexer`, which an EventBridge rule runs every 5 minutes. Each run reads `ResolverSharedSecretSealed` of this operator from the block after the cursor up to 12 blocks below the head, writes the latest handover of each account, and then moves the cursor. A run starts no new 10,000-block query after 90 seconds, and the next run goes on from the cursor. The first run starts one week of blocks (50,400) below that depth, so an account whose latest handover is older than that when the indexer first runs is not indexed. The indexer has a reserved concurrency of 1, so two runs never write at once, and an alarm fires on its errors. A `local` gateway runs the indexer in its own process every 5 seconds.
+
+A lookup takes the account's handover from the index, with no L1 read. When the index has none, or the indexed one does not open to the record's shared secret commitment, the lookup reads only the blocks the index has not reached: one `eth_getLogs` from the block after the cursor to the head, filtered by the account and the operator. Before the indexer's first run there is no cursor, and the lookup is refused with no L1 read. Each miss logs one line with its reason (`not_indexed`, `indexed_mismatch` or `no_cursor`), the account, the operator and the block range. The line is a warning when the range is longer than 10,000 blocks, which means the indexer is behind.
 
 ## Operator key
 
@@ -35,7 +37,6 @@ The operator's key is an MLKEM1024-P384 key pair ([resolver-shared-secret.md](re
 | --- | --- |
 | `OXIDE_RESOLVER_PRIVATE_KEY` | The operator's private key. Required. |
 | `OXIDE_RESOLVER_OPERATOR_ADDRESS` | The address that keys the operator's entry in the `AccountMetadataRegistry`, which records and handovers name. Required. |
-| `OXIDE_RESOLVER_HANDOVER_FROM_BLOCK` | The first L1 block of the handover search, at or before the `AccountMetadataRegistry`'s deployment. Default 0. |
 
 On AWS, `OXIDE_RESOLVER_PRIVATE_KEY_SECRET_ID` names the `circuit-key` secret. The release sets `OXIDE_RESOLVER_OPERATOR_ADDRESS` from its `operator_address`.
 
