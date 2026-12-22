@@ -86,6 +86,15 @@ export const INVEST_ASSET = {
   txAmountCap: 3n * UNIT,
 } as unknown as SpotAsset
 
+/** The ETH row's own token, WETH, under the asset's symbol, as the profile names its portal. */
+export const INVEST_ROW_COIN: DepositTokenOption = {
+  address: WETH,
+  symbol: "ETH",
+  decimals: 18,
+  settlesIn: WETH,
+  swapped: false,
+}
+
 /** The coin the asset's deposit address takes: ether, which it wraps. */
 export const INVEST_COIN: DepositTokenOption = {
   address: zeroAddress,
