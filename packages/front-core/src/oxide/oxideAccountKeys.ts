@@ -8,15 +8,17 @@
  * The R1 key is NOT derived here — it is the device's real persisted passkey public
  * key (a derived software R1 would fail OxideAccount validation when the passkey
  * later signs). Derived here: the secp256k1 bootstrap and stealth keys, the self-SIPA key the
- * wallet's own deposit addresses hash from, and the escrow salts.
+ * wallet's own deposit addresses hash from, the resolver shared secret per operator, and the escrow salts.
  */
 
 import {
+  type Address,
   type Hex,
   type PrivateKeyAccount,
   bytesToHex,
   concat,
   hexToBytes,
+  isAddress,
   keccak256,
   toBytes,
 } from "viem"
@@ -24,6 +26,7 @@ import { privateKeyToAccount } from "viem/accounts"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { OXIDE_L1_BOOTSTRAP_KEY_LABEL, OXIDE_SELF_SIPA_KEY_LABEL } from "@obsidion/core/constants"
+import { deriveSharedSecretCommitment } from "@obsidion/l1-contracts/resolver_shared_secret.js"
 import type { SipaSelfResolverKeys } from "@obsidion/sdk"
 import { WalletError } from "../engine/errors"
 
@@ -73,8 +76,9 @@ export function deriveBootstrapScalar(masterSecret: FieldLike): bigint {
 }
 
 /**
- * The secp256k1 stealth key recorded as `UserRecord.publicKey`. The scalar is
- * returned so the hook can persist it (SP-B spends the user's SIPAs from it).
+ * The secp256k1 stealth key: the base of a factory SIPA's recovery key, and the key the resolver
+ * salts of a deployment without shared secret commitments take an ECDH with. The scalar is returned so the
+ * hook can persist it (SP-B spends the user's SIPAs from it).
  */
 export function deriveStealthKey(masterSecret: FieldLike): { scalar: bigint; publicKey: K1Point } {
   const scalar = deriveScalar(masterSecret, "oxide:user-stealth", secp256k1.CURVE.n)
@@ -91,6 +95,39 @@ export function deriveStealthKey(masterSecret: FieldLike): { scalar: bigint; pub
 /** The key the wallet's own SIPA salts hash from. Held by the wallet alone; the registry never sees it. */
 export function deriveSelfSipaKey(masterSecret: FieldLike): Fr {
   return new Fr(deriveScalar(masterSecret, OXIDE_SELF_SIPA_KEY_LABEL, Fr.MODULUS))
+}
+
+/**
+ * The account's resolver shared secret for `operator`, the secret every salt of the operator's resolver hashes
+ * from. The wallet seals it to the operator at registration, so only the two of them hold it.
+ */
+export function deriveResolverSharedSecret(masterSecret: FieldLike, operator: Address): Fr {
+  if (!isAddress(operator, { strict: false })) {
+    throw new WalletError(
+      "invariant",
+      "deriveResolverSharedSecret: the operator must be an L1 address",
+    )
+  }
+  return new Fr(
+    deriveScalar(
+      masterSecret,
+      `oxide:resolver-shared-secret:${operator.toLowerCase()}`,
+      Fr.MODULUS,
+    ),
+  )
+}
+
+/** The commitment to `account`'s resolver shared secret for `operator`, which the account's record holds. */
+export async function deriveResolverSharedSecretCommitment(
+  masterSecret: FieldLike,
+  operator: Address,
+  account: Address,
+): Promise<Hex> {
+  const commitment = await deriveSharedSecretCommitment(
+    deriveResolverSharedSecret(masterSecret, operator),
+    account,
+  )
+  return commitment.toString() as Hex
 }
 
 /** Both keys a `SipaSelfResolver` takes, from the master secret. */

@@ -55,7 +55,6 @@ export async function demoContactResolution(
     account: "0x00000000000000000000000000000000000000aa",
     l2Address: `0x${(fresh && tag === "mismatchfriend" ? "16" : "17").repeat(32)}`,
     rollupId: "1",
-    sipaStealthPublicKey: { x: 1n, y: 2n },
     xmtpAddress: "0x00000000000000000000000000000000000000b0",
   }
 }

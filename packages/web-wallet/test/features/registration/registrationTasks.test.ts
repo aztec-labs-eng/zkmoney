@@ -228,7 +228,7 @@ describe("the seeding tasks", () => {
     const secret = vi.fn(async (): Promise<Fr | undefined> => Fr.ONE)
     const own = { identity, auth: { getSecretKey: secret }, config: () => ({}) } as never
     // No candidates for the rederive to seed; the heal's count is unread.
-    const work = vi.fn(async () => ({ salts: [], fees: [] } as never))
+    const work = vi.fn(async () => ({ fees: [] } as never))
     h.tasks.push(factory({ wallet: wallet.service }, own, work))
     return { h, ready: () => wallet.ready(WALLET), identity, secret, work }
   }
@@ -273,15 +273,10 @@ describe("the seeding tasks", () => {
 describe("registrationRederive", () => {
   const ALICE = { value: { handle: "alice", address: "0xa1", claimedAt: 1 }, loaded: true }
   const at = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as Hex
-  // The derivation's answers, by fee and salt: fixed, never computed from what the task passes.
-  const DERIVED: Record<string, Hex> = {
-    "0:": at(1),
-    "5:": at(2),
-    "0:0x5a": at(3),
-    "5:0x5a": at(4),
-  }
+  // The derivation's answers, by fee: fixed, never computed from what the task passes.
+  const DERIVED: Record<string, Hex> = { "0": at(1), "5": at(2) }
 
-  it("seeds every fee under both salts, reading nothing but the derivations", async () => {
+  it("seeds every fee under the self-SIPA key's salt, reading nothing but the derivations", async () => {
     const h = harness()
     const wallet = later<ObsidionWallet>("wallet")
     const deposits = createSipaDeposits({
@@ -291,7 +286,7 @@ describe("registrationRederive", () => {
     })
     const ENV = { feeToken: "0xf0", l1ChainId: 1, networkId: "0xnet", now: () => Date.now() }
     // A tracked address keeps its progress.
-    const tracked = DERIVED["5:"]
+    const tracked = DERIVED["5"]
     await makeRegistrationDepositSeeder(
       deposits,
       ENV,
@@ -308,14 +303,12 @@ describe("registrationRederive", () => {
       fields: { phase: "claimed", amountAtomic: "5000000000000000000" },
     })
     const before = await deposits.get(tracked)
-    const derive = vi.fn(
-      async ({ fee, sharedSecretSalt }: { fee: bigint; sharedSecretSalt?: Hex }) => ({
-        sipaAddress: DERIVED[`${fee}:${sharedSecretSalt ?? ""}`],
-        sharedSecretSalt: sharedSecretSalt ?? "0x01",
-        recipientCommitment: "0x03",
-        origin: { protocol: "account" },
-      }),
-    )
+    const derive = vi.fn(async ({ fee }: { fee: bigint }) => ({
+      sipaAddress: DERIVED[`${fee}`],
+      sharedSecretSalt: "0x01",
+      recipientCommitment: "0x03",
+      origin: { protocol: "account" },
+    }))
     // Only what the derivations and the seeder take: any other read has nothing to read with.
     const candidates = {
       deps: {
@@ -328,7 +321,6 @@ describe("registrationRederive", () => {
       owner: "0xc3",
       nameHash: "0x0d",
       fees: [0n, 5n],
-      salts: [undefined, "0x5a"],
     }
     const own = {
       identity: memoryStore<IdentityView>({ ...ALICE, failed: false }),
@@ -344,9 +336,9 @@ describe("registrationRederive", () => {
     wallet.ready({ networkId: "0xnet" } as ObsidionWallet)
     h.start()
     await flush()
-    expect(derive).toHaveBeenCalledTimes(4)
+    expect(derive).toHaveBeenCalledTimes(2)
     const seeded = await loadRecords(deposits.view)
-    expect(seeded.map((r) => r.sipaAddress).sort()).toEqual([at(1), at(2), at(3), at(4)].sort())
+    expect(seeded.map((r) => r.sipaAddress).sort()).toEqual([at(1), at(2)].sort())
     expect(seeded.every((r) => r.intent === "registration")).toBe(true)
     expect(await deposits.get(tracked)).toEqual(before)
   })

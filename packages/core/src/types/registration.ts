@@ -5,12 +5,6 @@
 // so the client encoder that produces `recordData` and the contract that `abi.decode`s it agree
 // byte-for-byte.
 
-/** secp256k1 public-key point — the on-chain `K1Point { uint256 x; uint256 y; }`. */
-export interface K1PointArg {
-  x: bigint
-  y: bigint
-}
-
 /**
  * The per-user record the AccountMetadataRegistry stores, in the EXACT field order the contract
  * `abi.decode(recordData, (address, bytes32, AccountMetadataRegistry.UserRecord))` expects. The
@@ -18,13 +12,13 @@ export interface K1PointArg {
  *
  * - `l2Address` — the L2 account recorded as `UserRecord.l2Address` (`bytes32`).
  * - `rollupVersion` — binds the record to a rollup (`uint256`).
- * - `publicKey` — the user's registry stealth key (`K1Point`).
+ * - `sharedSecretCommitment` — the commitment to the user's resolver shared secret for `resolverOperator` (`bytes32`).
  * - `resolverOperator` — the gateway operator EOA serving this user; keys the `ResolverOperator` record.
  */
 export interface UserRecord {
   l2Address: `0x${string}`
   rollupVersion: bigint
-  publicKey: K1PointArg
+  sharedSecretCommitment: `0x${string}`
   resolverOperator: `0x${string}`
 }
 

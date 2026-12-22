@@ -1,8 +1,8 @@
 /**
  * Finds this wallet's registration addresses from its keys alone, for a device with no
- * registration record. An address commits to its fee and salt, and both have moved since addresses
- * were handed out, so every fee the account service has signed is tried under the self-SIPA key's
- * salt and under the resolver salt addresses used before it.
+ * registration record. An address commits to its fee, which has moved since addresses were handed
+ * out, so every fee the account service has signed is tried under the self-SIPA key's salt. Every
+ * registration address of a deployment with shared secret commitments takes that salt.
  */
 import type { Address, Hex } from "viem"
 import { REGISTRATION_SIGNED_FEES } from "@obsidion/core/constants"
@@ -10,7 +10,6 @@ import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { composeWireNameHash } from "../../core/services/wireDomain"
 import { deriveBootstrapKey } from "../../oxide/oxideAccountKeys"
 import { deriveRegistrationAddress } from "../../oxide/oxideRegistration"
-import { legacyRegistrationSalt } from "../../oxide/oxideRegistrationDeps"
 import type { Page } from "../page/page"
 import { l1MulticallClient, type OxideEnv, type PageChainConfig } from "../page/pageChain"
 import type { QueryEntry } from "../runtime/query"
@@ -32,7 +31,6 @@ export interface RegistrationCandidates {
   nameHash: Hex
   /** The schedule's fee and every fee the account service has signed. */
   fees: readonly bigint[]
-  salts: readonly (Hex | undefined)[]
 }
 
 export async function registrationCandidates(
@@ -53,34 +51,28 @@ export async function registrationCandidates(
     deposits,
     l1MulticallClient(page.config),
   )
-  const [owner, scheduleFee, { resolver }] = await Promise.all([
+  const [owner, scheduleFee] = await Promise.all([
     deps.l1.predictAccountAddress(deps.env.factory, deriveBootstrapKey(secret).address as Address),
     deps.scheduleFee(),
-    page.chain.oxideEnv.read(),
   ])
-  const nameHash = composeWireNameHash(handle, deps.env.ensDomain)
   return {
     deps,
     owner,
-    nameHash,
+    nameHash: composeWireNameHash(handle, deps.env.ensDomain),
     fees: [...new Set([scheduleFee, ...REGISTRATION_SIGNED_FEES])],
-    salts: [undefined, legacyRegistrationSalt(secret, resolver.resolverPublicKey, nameHash)],
   }
 }
 
 /**
- * Seeds every address at `fees` under both salts, so the deposit sync watches it, and returns them.
- * The seeder leaves an address already tracked as it is. No claim is asked for: that would reserve
- * the name.
+ * Seeds every address at `fees`, so the deposit sync watches it, and returns them. The seeder
+ * leaves an address already tracked as it is. No claim is asked for: that would reserve the name.
  */
 export async function seedRegistrationCandidates(
   c: RegistrationCandidates,
   fees = c.fees,
 ): Promise<Address[]> {
   const derived = await Promise.all(
-    c.salts.flatMap((salt) =>
-      fees.map((fee) => deriveRegistrationAddress(c.deps, c.owner, c.nameHash, fee, salt)),
-    ),
+    fees.map((fee) => deriveRegistrationAddress(c.deps, c.owner, c.nameHash, fee)),
   )
   for (const { seed } of derived) await c.deps.seedSipaDeposit(seed)
   return derived.map((d) => d.derivation.sipaAddress)

@@ -1726,7 +1726,6 @@ describe("lookupPasskeyByTag", () => {
       account: ACCOUNT,
       l2Address: ADDR,
       rollupId: "1",
-      sipaStealthPublicKey: { x: 1n, y: 2n },
       xmtpAddress: "0xeoa",
     })
 
@@ -1836,7 +1835,6 @@ describe("diagnoseMiss", () => {
       account: ACCOUNT,
       l2Address: ADDR,
       rollupId: "1",
-      sipaStealthPublicKey: { x: 1n, y: 2n },
       xmtpAddress: "0xeoa",
     })
   const evidence = (

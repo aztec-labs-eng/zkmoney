@@ -21,9 +21,10 @@ import {
   createOxideL1Reader,
   createRegistrationSipaDeriver,
   deriveRecordedRegistrationSipa,
-  signAccountDigest,
   deriveBootstrapKey,
-  consentDigest,
+  registrationConsent,
+  createResolverSharedSecretSealer,
+  type ResolverSharedSecretSealer,
   readSipaFunding,
   settledBalance,
   submissionGone,
@@ -104,6 +105,8 @@ export interface RegistrationSweepDeps {
   client: PublicClient
   reader: OxideL1Reader
   derive: RegistrationSipaDeriver
+  /** Seals the account's resolver shared secret for the record the consent covers. */
+  seal: ResolverSharedSecretSealer
   claim(...args: OwnedArgs<typeof requireNameClaim>): ReturnType<typeof requireNameClaim>
   /** The controller's own schedule. */
   schedule(): Promise<RegistrationSchedule>
@@ -144,6 +147,7 @@ export async function manualRegistrationSweep(
       client: publicClient,
       reader: createOxideL1Reader(publicClient),
       derive: createRegistrationSipaDeriver({ publicClient, env, tuple }),
+      seal: createResolverSharedSecretSealer({ publicClient, tuple }),
       claim: (...args) =>
         requireNameClaim(
           {
@@ -288,22 +292,19 @@ export async function runRegistrationSweep(
   await assertSweepCapacity(checkCapacity)
 
   // The SIPA resolves the metadata registry off the NameRegistry at sweep time, and signs the
-  // consent over its own address, so both are read the same way the sweep will.
+  // consent over its own address, so both are read the same way the sweep will. The shared secret is sealed
+  // here, and the consent covers the handover the sweep posts.
   const { reader } = deps
   const bootstrap = deriveBootstrapKey(opts.keys.secretKey)
-  const consentSig = await signAccountDigest({
-    account: record.account as Address,
-    chainId: env.l1ChainId,
-    bootstrap,
+  const { consentSig, handover } = await registrationConsent(
+    opts.keys.secretKey,
+    record.account as Address,
+    { recordData: derivation.recordData, sipaAddress: record.sipaAddress as Address },
+    env,
     reader,
-    passkey: await oxideAccountPasskey(opts.keys.account.getAuthProvider()),
-    hash: consentDigest(
-      derivation.recordData,
-      env.l1ChainId,
-      await reader.readAccountMetadataRegistry(env.registry),
-      record.sipaAddress as Address,
-    ),
-  })
+    deps.seal,
+    await oxideAccountPasskey(opts.keys.account.getAuthProvider()),
+  )
   const signedTerms: SignedTermsArg = claim.terms
     ? {
         fee: BigInt(claim.terms.fee),
@@ -348,6 +349,7 @@ export async function runRegistrationSweep(
       },
       signedTerms,
       r1Install,
+      handover,
     },
     {
       deployed,

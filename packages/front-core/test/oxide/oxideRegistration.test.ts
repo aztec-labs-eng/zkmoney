@@ -48,6 +48,7 @@ import {
   EARLIER_R1_GAS,
   ENV,
   FEE_TOKEN,
+  HANDOVER,
   MSK,
   OTHER_SIPA,
   OWNER,
@@ -70,11 +71,11 @@ import {
 describe("registrationData encoding", () => {
   it("wraps the identity record with the routing and commits to their keccak256", () => {
     const data = encodeRegistrationData(RECORD)
-    // recordData is `owner` + `nameHash` + the 5 static UserRecord words (publicKey is two) => 7.
-    expect(RECORD_DATA).toHaveLength(2 + 2 * 32 * 7)
+    // recordData is `owner` + `nameHash` + the 4 static UserRecord words => 6.
+    expect(RECORD_DATA).toHaveLength(2 + 2 * 32 * 6)
     // The intent is (bytes recordData, uint256 fee, bytes32 recipient, bytes32 namePortalRecipient):
     // 4 head words + a length word + payload.
-    expect(data).toHaveLength(2 + 2 * (32 * 5 + 32 * 7))
+    expect(data).toHaveLength(2 + 2 * (32 * 5 + 32 * 6))
     expect(registrationCommitment(RECORD)).toBe(keccak256(data))
   })
 
@@ -93,13 +94,14 @@ describe("registrationData encoding", () => {
     expect(registrationCommitment({ ...RECORD, fee: 2n })).not.toBe(registrationCommitment(RECORD))
   })
 
-  it("consentDigest binds the chain, the AccountMetadataRegistry and the settling SIPA", () => {
-    const base = consentDigest(RECORD_DATA, 31337, AMR, SIPA)
-    expect(consentDigest(RECORD_DATA, 31338, AMR, SIPA)).not.toBe(base)
-    expect(consentDigest(RECORD_DATA, 31337, REGISTRY, SIPA)).not.toBe(base)
+  it("consentDigest binds the handover, the chain, the AccountMetadataRegistry and the settling SIPA", () => {
+    const base = consentDigest(RECORD_DATA, HANDOVER, 31337, AMR, SIPA)
+    expect(consentDigest(RECORD_DATA, `0x01${"cd".repeat(1713)}`, 31337, AMR, SIPA)).not.toBe(base)
+    expect(consentDigest(RECORD_DATA, HANDOVER, 31338, AMR, SIPA)).not.toBe(base)
+    expect(consentDigest(RECORD_DATA, HANDOVER, 31337, REGISTRY, SIPA)).not.toBe(base)
     // A second blessed clone carrying the same intent hash cannot spend this consent: the
     // SIPA checks the signature over a different digest and rejects it.
-    expect(consentDigest(RECORD_DATA, 31337, AMR, OTHER_SIPA)).not.toBe(base)
+    expect(consentDigest(RECORD_DATA, HANDOVER, 31337, AMR, OTHER_SIPA)).not.toBe(base)
   })
 
   // A digest the SIPA does not check is unrecoverable at the worst moment: the sweep
@@ -120,6 +122,7 @@ describe("registrationData encoding", () => {
     const args = body![1].split(",").map((a) => a.trim())
     expect(args).toEqual([
       "recordData",
+      "keccak256(handover)",
       "block.chainid",
       "NAME_REGISTRY.accountMetadataRegistry()",
       "address(this)",

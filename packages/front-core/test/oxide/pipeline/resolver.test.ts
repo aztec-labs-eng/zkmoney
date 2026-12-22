@@ -1,11 +1,11 @@
 // @vitest-environment node
 /** Addresses the resolver handed out: recorded by the scan that sees them funded. */
 import { describe, expect, it } from "vitest"
-import { secp256k1 } from "@noble/curves/secp256k1"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { zeroAddress, type Address } from "viem"
 import { broadcastJobs, nextBroadcast } from "../../../src/engine/deposits/sipaBroadcasts"
 import { isUnfundedSipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
+import { deriveResolverSharedSecret } from "../../../src/oxide/oxideAccountKeys"
 import {
   createResolverWindow,
   RESOLVER_SLOTS,
@@ -15,6 +15,7 @@ import {
   DAI,
   DEPOSIT_IMPL,
   FACTORY,
+  MSK,
   pipelineWorld,
   PORTAL,
   RECIPIENT,
@@ -25,7 +26,6 @@ import {
 } from "./world"
 
 const ONE = 10n ** 18n
-const RESOLVER = secp256k1.ProjectivePoint.BASE.multiply(0x0a0b0c0dn).toAffine()
 
 const deployment: ResolverDeployment = {
   portal: PORTAL,
@@ -34,7 +34,7 @@ const deployment: ResolverDeployment = {
   forwardingTable: TABLE,
   implementation: DEPOSIT_IMPL,
   rollupVersion: BigInt(TUPLE.rollupVersion),
-  resolverPublicKey: { x: RESOLVER.x, y: RESOLVER.y },
+  resolverOperator: "0x00000000000000000000000000000000000000e0",
   recoveryAccount: RECOVERY_ACCOUNT,
   accountFactory: TUPLE.accountFactory as Address,
   tokens: [{ address: DAI, symbol: "DAI", decimals: 18 }],
@@ -43,7 +43,11 @@ const deployment: ResolverDeployment = {
 /** The resolver's addresses for the chain's day, as the scan task reads them. */
 async function candidates(w: PipelineWorld) {
   return createResolverWindow(RESOLVER_SLOTS)(
-    { stealthScalar: w.stealth.scalar, selfSipaKey: new Fr(9n), recipient: RECIPIENT },
+    {
+      resolverSharedSecret: (operator) => deriveResolverSharedSecret(MSK, operator),
+      selfSipaKey: new Fr(9n),
+      recipient: RECIPIENT,
+    },
     [deployment],
     await w.records(),
     Number(w.l1.timeOf(w.l1.head)) * 1000,

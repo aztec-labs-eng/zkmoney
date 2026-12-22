@@ -39,6 +39,7 @@ export * from "./sipaProcessingReason"
 export * from "./sipaProcessingObserver"
 export * from "./metadataMigrationBinding"
 export * from "./resolverPayments"
+export * from "./resolverSharedSecretHandover"
 
 export * from "./refundableSavingsDeposits"
 export * from "./registrationRefunds"

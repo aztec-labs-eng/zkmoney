@@ -1,12 +1,16 @@
 // @vitest-environment node
+import { readFile } from "node:fs/promises"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { keccak256, type Address, type Hex } from "viem"
-import { secp256k1 } from "@noble/curves/secp256k1"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { encodeDepositIntentData } from "@obsidion/l1-contracts/intent.js"
 import { computeIntentSIPAAddress } from "@obsidion/l1-contracts/intent_sipa.js"
+import {
+  deriveSharedSecretSalt,
+  deriveSharedSecretCommitment,
+} from "@obsidion/l1-contracts/resolver_shared_secret.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
@@ -30,7 +34,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
   }
 })
 
-import { computeStealthRecipientHash, deriveSharedSecret } from "@obsidion/sdk"
+import { computeStealthRecipientHash } from "@obsidion/sdk"
 import {
   createResolverWindow,
   readResolverDeployments,
@@ -60,15 +64,14 @@ const RECIPIENT = AztecAddress.fromStringUnsafe(
 )
 const ROLLUP_VERSION = 4127419662n
 
-const point = (scalar: bigint) => {
-  const p = secp256k1.ProjectivePoint.BASE.multiply(scalar).toAffine()
-  return { x: p.x, y: p.y }
+const OPERATOR = "0x0e00000000000000000000000000000000000003" as Address
+const SHARED_SECRET = new Fr(0x1f2e3d4c5b6a79881726354453627180918273645546372819a0b1c2d3e4f5an)
+/** The account's resolver shared secret for `OPERATOR`; it has none for another operator. */
+const resolverSharedSecret = (operator: Address) => {
+  if (operator.toLowerCase() !== OPERATOR) throw new Error(`no shared secret for ${operator}`)
+  return SHARED_SECRET
 }
-const STEALTH_SCALAR = 0x1f2e3d4c5b6a79881726354453627180918273645546372819a0b1c2d3e4f5a6n
-const RESOLVER_SCALAR = 0x0a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20212223242526272829n
-const STEALTH_PUBLIC = point(STEALTH_SCALAR)
-const RESOLVER_PUBLIC = point(RESOLVER_SCALAR)
-const KEYS = { stealthScalar: STEALTH_SCALAR, selfSipaKey: new Fr(9n), recipient: RECIPIENT }
+const KEYS = { resolverSharedSecret, selfSipaKey: new Fr(9n), recipient: RECIPIENT }
 
 const NOW = Date.UTC(2026, 0, 15, 12)
 const TODAY = Math.floor(NOW / 1000 / 86_400)
@@ -86,7 +89,7 @@ const deployment = (asset: "DAI" | "sUSDS"): ResolverDeployment =>
         forwardingTable: DAI_TABLE as Address,
         implementation: DAI_IMPLEMENTATION as Address,
         rollupVersion: ROLLUP_VERSION,
-        resolverPublicKey: RESOLVER_PUBLIC,
+        resolverOperator: OPERATOR,
         recoveryAccount: RECOVERY_ACCOUNT,
         accountFactory: ACCOUNT_FACTORY as Address,
         tokens: [DAI_TOKEN],
@@ -98,18 +101,15 @@ const deployment = (asset: "DAI" | "sUSDS"): ResolverDeployment =>
         forwardingTable: SUSDS_TABLE as Address,
         implementation: SUSDS_IMPLEMENTATION as Address,
         rollupVersion: ROLLUP_VERSION,
-        resolverPublicKey: RESOLVER_PUBLIC,
+        resolverOperator: OPERATOR,
         recoveryAccount: RECOVERY_ACCOUNT,
         accountFactory: ACCOUNT_FACTORY as Address,
         tokens: [SUSDS_TOKEN],
       }
 
-/**
- * What the oxide gateway hands out at `(day, nonce)`, computed from the resolver's side of the
- * ECDH: its private key against the account's registered public key.
- */
+/** What the oxide gateway hands out at `(day, nonce)`, from the shared secret it opened. */
 async function resolverHandsOut(d: ResolverDeployment, day: number, nonce: number) {
-  const salt = deriveSharedSecret(STEALTH_PUBLIC, RESOLVER_SCALAR, day, nonce)
+  const salt = await deriveSharedSecretSalt(SHARED_SECRET, d.recoveryAccount, day, nonce)
   const recipientCommitment = (await computeStealthRecipientHash(salt, RECIPIENT)).toString() as Hex
   const intentHash = keccak256(encodeDepositIntentData(recipientCommitment))
   const address = computeIntentSIPAAddress(d.sipaFactory, {
@@ -248,6 +248,39 @@ describe("createResolverWindow", { timeout: 30_000 }, () => {
   })
 })
 
+describe("RESOLVER_SLOTS", () => {
+  // The gateway's salts, pinned in the resolver shared secret's vector file.
+  const vectors = readFile(
+    new URL("../../../l1-contracts/test/fixtures/resolver_shared_secret.json", import.meta.url),
+    "utf8",
+  ).then(
+    (raw) =>
+      JSON.parse(raw) as {
+        context: { account: Address; operator: Address }
+        sharedSecret: Hex
+        salts: { account: Address; day: number; nonce: number; salt: Hex }[]
+      },
+  )
+
+  it("salts each slot as the gateway does, from the shared secret of the deployment's operator", async () => {
+    const { context, sharedSecret, salts } = await vectors
+    const keys = {
+      ...KEYS,
+      resolverSharedSecret: (operator: Address) =>
+        operator === context.operator ? Fr.fromHexString(sharedSecret) : new Fr(1n),
+    }
+    for (const { account, day, nonce, salt } of salts) {
+      const d = {
+        ...deployment("DAI"),
+        resolverOperator: context.operator,
+        recoveryAccount: account,
+      }
+      expect((await RESOLVER_SLOTS.salt(d, keys, day, nonce)).toString()).toBe(salt)
+    }
+    expect(salts.length).toBeGreaterThan(0)
+  })
+})
+
 describe("readResolverDeployments", () => {
   const daiTuple = {
     portal: DAI_PORTAL,
@@ -266,16 +299,17 @@ describe("readResolverDeployments", () => {
     { tuple: daiTuple, tokens: [DAI_TOKEN] },
     { tuple: susdsTuple, tokens: [SUSDS_TOKEN] },
   ]
-  const resolution = (forwardingTable: string, publicKey = STEALTH_PUBLIC) => ({
+  const commitment = async (sharedSecret = SHARED_SECRET, account = RECOVERY_ACCOUNT) =>
+    (await deriveSharedSecretCommitment(sharedSecret, account)).toString() as Hex
+  const resolution = async (forwardingTable: string, sharedSecretCommitment?: Hex) => ({
     l2Address: RECIPIENT.toString(),
     rollupVersion: ROLLUP_VERSION,
-    publicKey,
+    sharedSecretCommitment: sharedSecretCommitment ?? (await commitment()),
     operator: {
-      owner: "0x0e00000000000000000000000000000000000003",
+      owner: OPERATOR,
       l2Address: "0x01",
       url: "https://resolver.test/{sender}/{data}.json",
       forwardingTable,
-      resolverPublicKey: RESOLVER_PUBLIC,
     },
   })
   const read = (s: ResolverDeploymentSource[]) =>
@@ -284,11 +318,11 @@ describe("readResolverDeployments", () => {
       sources: s,
       recoveryAccount: RECOVERY_ACCOUNT,
       recipient: RECIPIENT,
-      stealthPublicKey: STEALTH_PUBLIC,
+      resolverSharedSecret,
     })
 
   it("serves only the deployment whose forwarding table the account's operator names, with its tokens", async () => {
-    mocks.readAccountResolution.mockResolvedValue(resolution(DAI_TABLE))
+    mocks.readAccountResolution.mockResolvedValue(await resolution(DAI_TABLE))
 
     expect(await read(sources)).toEqual([deployment("DAI")])
     // One registry, read once.
@@ -310,10 +344,22 @@ describe("readResolverDeployments", () => {
     ])
   })
 
-  it("skips an account with no record, or one recorded under another key", async () => {
-    mocks.readAccountResolution.mockResolvedValueOnce(null)
-    expect(await read(sources)).toEqual([])
-    mocks.readAccountResolution.mockResolvedValueOnce(resolution(DAI_TABLE, RESOLVER_PUBLIC))
+  it.each([
+    ["no record", async () => null],
+    [
+      "a record of another shared secret",
+      async () => resolution(DAI_TABLE, await commitment(new Fr(7n))),
+    ],
+    [
+      "a record of the shared secret for another account",
+      async () =>
+        resolution(
+          DAI_TABLE,
+          await commitment(SHARED_SECRET, "0x5555555555555555555555555555555555555555"),
+        ),
+    ],
+  ])("skips an account with %s", async (_, record) => {
+    mocks.readAccountResolution.mockResolvedValueOnce(await record())
     expect(await read(sources)).toEqual([])
   })
 })

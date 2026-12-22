@@ -7,7 +7,6 @@ const RESOLVED = {
   account: "0x" + "aa".repeat(20),
   l2Address: "0x" + "0c".repeat(32),
   rollupId: "sandbox",
-  sipaStealthPublicKey: { x: 1n, y: 2n },
   xmtpAddress: "0x" + "33".repeat(20),
 }
 

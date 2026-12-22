@@ -5,7 +5,7 @@
  */
 import { createPace } from "@obsidion/core/cadence"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { Address, PublicClient } from "viem"
+import { sha256, type Address, type Hex, type PublicClient } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { openDatabase, type Database } from "../../src/engine/store/database"
 import { memoryBackend } from "../../src/engine/store/memoryBackend"
@@ -27,8 +27,9 @@ const TUPLE = {
 const OWNER = `0x${"0a".repeat(20)}` as Address
 const OTHER = `0x${"0b".repeat(20)}` as Address
 
+const KEY: Hex = `0x${"a1".repeat(1665)}`
 const entry = (url: string) => ({
-  publicKey: { x: 1n, y: 2n },
+  publicKeyHash: sha256(KEY),
   l2Address: `0x${"22".repeat(32)}`,
   url,
   oxidePortal: `0x${"fb".repeat(20)}`,
@@ -43,7 +44,7 @@ function l1(head = 1_000n) {
       writes
         .filter((w) => w.block >= fromBlock && w.block <= toBlock)
         .map((w, logIndex) => ({
-          args: { resolverOperator: w.owner, entry: entry(w.url) },
+          args: { resolverOperator: w.owner, entry: entry(w.url), publicKey: KEY },
           blockNumber: w.block,
           logIndex,
           removed: false,

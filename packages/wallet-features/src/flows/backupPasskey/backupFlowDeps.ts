@@ -8,7 +8,7 @@ import { bridgeUnderlying, sipaGenerations } from "@obsidion/core/oxide"
 import {
   backupLinks,
   deriveBootstrapKey,
-  deriveStealthKey,
+  deriveResolverSharedSecretCommitment,
   FUNDING_STATUS,
   fundingFits,
   loadRecords,
@@ -665,7 +665,8 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
             keys.secretKey,
             set.map((key) => `${key.qx.slice(2)}${key.qy.slice(2)}`),
           ),
-        publicKey: deriveStealthKey(keys.secretKey).publicKey,
+        sharedSecretCommitment: (operator) =>
+          deriveResolverSharedSecretCommitment(keys.secretKey, operator, owner),
       }),
     fundability: async (rotation) =>
       readRotationFundability(client, {

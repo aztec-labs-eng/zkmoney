@@ -127,6 +127,8 @@ export function claimHarness(session: Session, tag = "demo") {
         getCode: async () => undefined,
       } as never,
       deriveRegistrationSipa: h.derive,
+      // L1 emits the handover without reading it, so a stand-in of its size serves.
+      sealResolverSharedSecret: async () => `0x01${"ab".repeat(1713)}`,
       turn: session.page.registrationTurn,
       seedSipaDeposit: makeRegistrationDepositSeeder(session.sipaDeposits, {
         feeToken: TOKEN,
