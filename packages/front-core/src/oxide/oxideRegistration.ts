@@ -27,7 +27,7 @@ import { type Address, type Hex, zeroAddress } from "viem"
 import { buildR1InstallUserOp, type R1InstallGas } from "@obsidion/l1-contracts/r1_install.js"
 import { computeUserOpHash } from "@obsidion/l1-contracts/entrypoint.js"
 import type { AuthKeyEntry, R1PublicKeyArg } from "@obsidion/l1-contracts/account.js"
-import type { R1InstallArg } from "@obsidion/l1-contracts/intent.js"
+import { decodeRegistrationRecord, type R1InstallArg } from "@obsidion/l1-contracts/intent.js"
 import type { UserRecordArg } from "@obsidion/l1-contracts/account_metadata_registry.js"
 import {
   EMPTY_SIGNED_TERMS,
@@ -369,12 +369,12 @@ export interface RegistrationConsent {
 }
 
 /**
- * The account's resolver shared secret sealed to `env.resolverOperator`, and the consent signature over a
- * derivation's identity record and that handover. Each seal draws fresh randomness, so each call
- * signs a new pair. The digest binds the AccountMetadataRegistry the controller resolves at sweep
- * time, and so does the seal, so the pointer is read off the NameRegistry here rather than taken
- * from the manifest-built env: signing against a rotated-away registry buys a consent the sweep
- * rejects, after the deposit is paid.
+ * The account's resolver shared secret sealed to the operator of the derivation's identity record,
+ * and the consent signature over that record and the handover. Each seal draws fresh randomness, so
+ * each call signs a new pair. The digest binds the AccountMetadataRegistry the controller resolves
+ * at sweep time, and so does the seal, so the pointer is read off the NameRegistry here rather than
+ * taken from the manifest-built env: signing against a rotated-away registry buys a consent the
+ * sweep rejects, after the deposit is paid.
  *
  * It also binds this derivation's own SIPA, so the signature settles the registration only from the
  * address the payer funded.
@@ -389,11 +389,12 @@ export async function registrationConsent(
   passkey?: AccountPasskey,
 ): Promise<RegistrationConsent> {
   const metadata = await l1.readAccountMetadataRegistry(env.registry)
+  const { record } = decodeRegistrationRecord(derivation.recordData)
   const handover = await seal(masterSecret, {
     chainId: BigInt(env.l1ChainId),
     registry: metadata,
     account,
-    operator: env.resolverOperator,
+    operator: record.resolverOperator,
   })
   const consentSig = await signAccountDigest({
     account,

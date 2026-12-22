@@ -5,13 +5,15 @@
  * consent names, and posted in the sweep's proofs.
  */
 import { readFile } from "node:fs/promises"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import {
   type Address,
   type Hex,
   type PublicClient,
   decodeFunctionData,
+  getAddress,
   hexToBytes,
+  isAddressEqual,
   recoverAddress,
   sha256,
 } from "viem"
@@ -33,6 +35,7 @@ import {
   AMR,
   ENV,
   FEE_TOKEN,
+  HANDOVER,
   MSK,
   OWNER,
   RECORD_DATA,
@@ -57,7 +60,7 @@ const ENTRY = {
 function registryClient(entryKey: Hex): PublicClient {
   return {
     readContract: async ({ functionName, args }: { functionName: string; args: [Address] }) => {
-      if (functionName !== "resolverOperators" || args[0] !== RESOLVER)
+      if (functionName !== "resolverOperators" || !isAddressEqual(args[0], RESOLVER))
         throw new Error(`unexpected read: ${functionName}`)
       return [sha256(entryKey), ENTRY.l2Address, ENTRY.url, ENTRY.oxidePortal]
     },
@@ -125,6 +128,14 @@ describe("a registration's sealed resolver shared secret", () => {
         signature: consentSig,
       }),
     ).toBe(deriveBootstrapKey(MSK).address)
+  })
+
+  it("is sealed to the operator the derived record names, not the one the env names", async () => {
+    const seal = vi.fn(async () => HANDOVER)
+    const env = { ...ENV, resolverOperator: "0x00000000000000000000000000000000000000e9" }
+    const { deps } = sessionDeps({ env, sealResolverSharedSecret: seal })
+    await startOxideRegistrationSession(deps)
+    expect(seal).toHaveBeenCalledWith(MSK, { ...context, operator: getAddress(RESOLVER) })
   })
 
   it.each([
