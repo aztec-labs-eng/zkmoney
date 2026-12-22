@@ -721,3 +721,22 @@ test("a bridged withdrawal shows Bridging as pending and keeps its amount whole 
   const failed = rowView({ ...base, state: "failed", label: "Failed" })
   assert.equal(failed.struck, undefined)
 })
+
+test("a split waits for its payers: it lists under Pending, and as funds moved neither way", () => {
+  const split: ActivityItem = {
+    ...at,
+    kind: "split",
+    direction: "in",
+    title: "Dinner",
+    amount: "$62.00",
+    pending: true,
+    index: 0,
+    count: 3,
+    paidCount: 1,
+  }
+  assert.equal(matches(split, "Received"), false)
+  assert.equal(matches(split, "Pending"), true)
+  assert.equal(matches(split, "Failed"), false)
+  assert.equal(rowView(split).counterparty, "Dinner")
+  assert.equal(rowView(split).amount, "$62.00")
+})

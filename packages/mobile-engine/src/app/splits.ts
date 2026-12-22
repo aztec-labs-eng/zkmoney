@@ -1,5 +1,6 @@
-// Splitting a bill as its requester, over the signed-in account's Session: the split form and
-// the other ways to get paid, each the web's flow over the same Stores.
+// Splitting a bill as its requester, over the signed-in account's Session:
+// the split form, a split's page and the
+// other ways to get paid, each the web's flow over the same Stores.
 import {
   derived,
   liveStore,
@@ -11,8 +12,10 @@ import {
   type Session,
 } from "@obsidion/front-core/headless"
 import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
+import type { ClaimSources } from "@obsidion/wallet-features/flows/notifications/notificationText"
 import { savePayDetails } from "@obsidion/wallet-features/flows/payDetails/payDetails"
 import { tokenDecimals } from "@obsidion/wallet-features/flows/splits/splitFlow"
+import { openSplitPageFlow } from "@obsidion/wallet-features/flows/splits/splitPageFlow"
 import { createSplit } from "@obsidion/wallet-features/flows/splits/splits"
 import type { BridgedStores, SplitRequests } from "../protocol"
 import {
@@ -24,11 +27,16 @@ import {
   savePayWay,
 } from "./payWays"
 import { openSplitForms } from "./splitForm"
+import { openSplitPages } from "./splitPage"
 
-type SplitStoreName = "splitForm" | "payWays"
+type SplitStoreName = "splitForm" | "splitPage" | "payWays"
 
 /** The split Stores, which a page without split bills refuses. */
-export const SPLIT_STORES: ReadonlySet<string> = new Set<SplitStoreName>(["splitForm", "payWays"])
+export const SPLIT_STORES: ReadonlySet<string> = new Set<SplitStoreName>([
+  "splitForm",
+  "splitPage",
+  "payWays",
+])
 
 export interface AccountSplits {
   stores: { [S in SplitStoreName]: ReadonlyStore<BridgedStores[S]> }
@@ -38,6 +46,23 @@ export interface AccountSplits {
     ) => Promise<SplitRequests[M]["result"]>
   }
   close(): void
+}
+
+/** What words a payer's claim on a split's share in the bell. */
+export const splitClaims = (session: Session): ReadonlyStore<ClaimSources> => {
+  const none = memoryStore(NONE).readonly
+  return derived(
+    [
+      session.payDetails?.view ?? none,
+      session.splits?.view ?? none,
+      session.contacts?.view ?? none,
+    ],
+    (details, splits, book) => ({
+      methods: details.records[0]?.methods ?? NO_METHODS,
+      splits: splits.records,
+      contacts: selectContactDirectory(book).contacts,
+    }),
+  )
 }
 
 const NONE: RecordSet<never> = { records: [], loaded: true, failed: false }
@@ -62,13 +87,23 @@ function build(session: Session) {
     contacts,
     saved: derived([methods], (ways) => ways.map((way) => way.id)),
   })
+  const pages = openSplitPages({
+    records: session.splits?.view ?? none,
+    feed: session.feed,
+    methods,
+    contacts,
+    // A saved cancel marks the page cancelled. The app leaves it once `cancel` settles.
+    flow: (index, unsent, cancelled) =>
+      openSplitPageFlow({ session, index, unsent }, () => ({ cancelled })),
+    unsent: form.unsent,
+  })
   const choices = payWayChoices(navigator.languages)
   // Its own Store, so an Operation that changes nothing here posts no new ways.
   const publishing = derived([details, session.operations.view], (set, operations) =>
     payWaysPublishing(set, operations.records),
   )
   const payWays = derived([details, publishing], (set, going) => payWaysOf(set, going, choices))
-  return { form, payWays }
+  return { form, pages, payWays }
 }
 
 /**
@@ -91,6 +126,7 @@ export function openAccountSplits(session: Session): AccountSplits {
   return {
     stores: {
       splitForm: lazy(undefined, (b) => b.form.view),
+      splitPage: lazy(undefined, (b) => b.pages.view),
       payWays: lazy(
         {
           loaded: false,
@@ -106,6 +142,7 @@ export function openAccountSplits(session: Session): AccountSplits {
     },
     requests: {
       splitFormAction: (params) => held().form.action(params),
+      splitPageAction: (params) => held().pages.action(params),
       savePayWay: ({ draft, id }) => savePayWay(save, draft, id),
       removePayWay: async ({ id }) => {
         await removePayWay(save, id)
@@ -115,6 +152,7 @@ export function openAccountSplits(session: Session): AccountSplits {
     },
     close() {
       built?.form.close()
+      built?.pages.close()
     },
   }
 }

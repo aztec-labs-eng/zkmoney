@@ -521,10 +521,12 @@ describe("engine account", () => {
 
   it.each([
     ["splitFormAction", { action: "open" }],
+    ["splitPageAction", { action: "open", index: 0 }],
     ["savePayWay", { draft: { kind: "app", app: "paypal", handle: "a@example.com" } }],
     ["removePayWay", { id: 1 }],
     ["bankFormats", { country: "GB" }],
     ["storeSubscribe", { id: "s", store: "splitForm" }],
+    ["storeSubscribe", { id: "s", store: "splitPage" }],
     ["storeSubscribe", { id: "s", store: "payWays" }],
   ])("refuses %s in a page without split bills", async (method, params) => {
     const page = (open = running(holding(account()), undefined, undefined, undefined, undefined, {
