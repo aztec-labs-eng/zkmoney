@@ -69,6 +69,7 @@ import {
   additionalWallet,
 } from "../utils/index.js"
 import { generateZkJwtFixtureForCaller } from "../utils/jwt/generateZkJwtFixture.js"
+import { standInHandover } from "../utils/oxide/handover.js"
 import {
   fixtureVkeyHash,
   registerFixtureRegistryEntries,
@@ -517,13 +518,15 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
           nonce,
           EthAddress.fromString(relayerWallet.account!.address),
         )
+        const owner = l1Account()
+        const sealed = standInHandover(owner)
         const intent: RegistrationIntent = {
-          owner: l1Account(),
+          owner,
           nameHash: keccak256(toBytes(`voucher-batch-${nonce}`)),
           record: {
             l2Address: fresh.getAddress().toString() as Hex,
             rollupVersion: sandbox.rollupVersion,
-            publicKey: resolver.userPublicKey,
+            sharedSecretCommitment: sealed.sharedSecretCommitment,
             resolverOperator: l1Account(),
           },
           fee: 5n * 10n ** 17n,
@@ -542,7 +545,13 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
           l1Deployment.registrationSIPAFactory,
           sipaArgs,
         )
-        return { sipaAddress, sipaArgs, intentData, messageSecret: resolution.messageSecret }
+        return {
+          sipaAddress,
+          sipaArgs,
+          intentData,
+          messageSecret: resolution.messageSecret,
+          handover: sealed.handover,
+        }
       }
       type RegistrationSipa = Awaited<ReturnType<typeof registrationSipa>>
       const publish = async (sipa: RegistrationSipa, backup?: AuthKeyEntry) =>
@@ -578,6 +587,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
               ],
               signature: await sign("install"),
             },
+            handover: sipa.handover,
           }),
           operationExecutor,
           chainId: 31337n,

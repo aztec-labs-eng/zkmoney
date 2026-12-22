@@ -41,7 +41,7 @@ const ZERO = "0x0000000000000000000000000000000000000000"
 const RECORD = {
   l2Address: `0x${"11".repeat(32)}` as Hex,
   rollupVersion: 4n,
-  publicKey: { x: 0x1234n, y: 0x5678n },
+  sharedSecretCommitment: `0x${"5e".repeat(32)}` as Hex,
   resolverOperator: "0x00000000000000000000000000000000000000cc" as Address,
 }
 
@@ -85,11 +85,10 @@ describe("readUserByNameHash", () => {
 
     const record = await read(client)
 
-    expect(record).toMatchObject({
+    expect(record).toEqual({
       account: ACCOUNT,
       l2Address: RECORD.l2Address,
       rollupVersion: 4n,
-      sipaStealthPublicKey: { x: 0x1234n, y: 0x5678n },
       bootstrapOwner: BOOTSTRAP,
     })
     expect(calls).toEqual([

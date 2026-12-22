@@ -92,12 +92,23 @@ const gasLimits = (callGas: bigint, verificationGas = USER_OP_VERIFICATION_GAS) 
 const ONE_KEY = AztecAddress.fromBigIntUnsafe(0x1111n)
 const TWO_KEY = AztecAddress.fromBigIntUnsafe(0x2222n)
 const OTHER_TWO_KEY = AztecAddress.fromBigIntUnsafe(0x3333n)
-const PUBLIC_KEY = { x: 11n, y: 22n }
+// The shared secret commitment the wallet's master key derives for each operator.
+const SHARED_SECRET_COMMITMENTS: Record<Address, Hex> = {
+  [OPERATOR]: `0x${"5e".repeat(32)}`,
+  [BENEFICIARY]: `0x${"5f".repeat(32)}`,
+}
+const sharedSecretCommitmentOf = (operator: Address): Hex =>
+  SHARED_SECRET_COMMITMENTS[operator.toLowerCase() as Address] ?? `0x${"00".repeat(32)}`
 const RECORD: UserRecordArg = {
   l2Address: ONE_KEY.toString() as Hex,
   rollupVersion: ROLLUP_VERSION,
-  publicKey: PUBLIC_KEY,
+  sharedSecretCommitment: sharedSecretCommitmentOf(OPERATOR),
   resolverOperator: OPERATOR,
+}
+const BENEFICIARY_RECORD: UserRecordArg = {
+  ...RECORD,
+  sharedSecretCommitment: sharedSecretCommitmentOf(BENEFICIARY),
+  resolverOperator: BENEFICIARY,
 }
 
 const A = new SoftwareWebauthnKey()
@@ -122,7 +133,7 @@ const TUPLE: BackupRotationTuple = {
 }
 const TRUTH: RotationLocalTruth = {
   derive: (keys: readonly R1PublicKeyArg[]) => (keys.length === 1 ? ONE_KEY : TWO_KEY),
-  publicKey: PUBLIC_KEY,
+  sharedSecretCommitment: sharedSecretCommitmentOf,
 }
 const PREPARE = {
   tuple: TUPLE,
@@ -428,7 +439,13 @@ describe("readRotationFundability", () => {
     expect((conflict as BackupSetConflictError).expected).toEqual([r1Key(A)])
     expect((conflict as BackupSetConflictError).live).toEqual(keys())
 
-    chain.advance({ keys: [ROOT], record: { ...RECORD, resolverOperator: BENEFICIARY } })
+    chain.advance({
+      keys: [ROOT],
+      record: { ...RECORD, sharedSecretCommitment: `0x${"03".repeat(32)}` },
+    })
+    await expect(readRotationFundability(chain.client, prepared)).rejects.toThrow(/record changed/)
+
+    chain.advance({ record: BENEFICIARY_RECORD })
     await expect(readRotationFundability(chain.client, prepared)).rejects.toThrow(/record changed/)
 
     chain.advance({ record: undefined })
@@ -629,9 +646,7 @@ describe("verifyPersistedRotation", () => {
   })
 
   it("verifies a rotation over the account's own resolver operator and keeps it", async () => {
-    const { chain, record } = await preparedAndSigned(
-      fakeChain({ record: { ...RECORD, resolverOperator: BENEFICIARY } }),
-    )
+    const { chain, record } = await preparedAndSigned(fakeChain({ record: BENEFICIARY_RECORD }))
     const verdict = await verifyPersistedRotation(chain.client, record, TUPLE, TRUTH)
     if (verdict.verdict !== "verified") throw new Error(verdict.reason)
     expect(verdict.rotation.newRecord.resolverOperator.toLowerCase()).toBe(
@@ -699,8 +714,12 @@ describe("verifyPersistedRotation", () => {
     expect(await corrupt({ builtOver: { ...RECORD, rollupVersion: 8n } })).toBe(
       "the record built over names another rollup version",
     )
-    expect(await corrupt({}, TUPLE, { ...TRUTH, publicKey: { x: 1n, y: 2n } })).toBe(
-      "the record built over names another public key",
+    expect(
+      await corrupt({ builtOver: { ...RECORD, sharedSecretCommitment: `0x${"03".repeat(32)}` } }),
+    ).toBe("the record built over names another shared secret commitment")
+    // The shared secret derives from the operator, so another operator alone names another commitment.
+    expect(await corrupt({ builtOver: { ...RECORD, resolverOperator: BENEFICIARY } })).toBe(
+      "the record built over names another shared secret commitment",
     )
     expect(await corrupt({ intent: { ...intent, owner: OTHER_IMPL } })).toBe("the owner")
     expect(await corrupt({ intent: { ...intent, rollupVersion: 8n } })).toBe("the rollup version")
@@ -772,9 +791,7 @@ describe("verifyPersistedRotation", () => {
       ),
     ).toBe("the record")
     // No local truth names the operator, so the record built over is what binds the intent's.
-    expect(await corrupt({ builtOver: { ...RECORD, resolverOperator: BENEFICIARY } })).toBe(
-      "the record",
-    )
+    expect(await corrupt({ builtOver: BENEFICIARY_RECORD })).toBe("the record")
     expect(
       await corrupt(rehashed({ ...intent, namePortalRecipient: ONE_KEY.toString() as Hex })),
     ).toBe("the name-portal recipient")

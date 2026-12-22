@@ -41,7 +41,7 @@ const fpc = AztecAddress.fromBigIntUnsafe(14n)
 const record: UserRecordArg = {
   l2Address: field(12),
   rollupVersion: 5n,
-  publicKey: { x: 21n, y: 22n },
+  sharedSecretCommitment: field(21),
   resolverOperator: addr(13),
 }
 const passkey = { qx: field(31), qy: field(32) }

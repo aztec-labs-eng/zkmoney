@@ -29,7 +29,7 @@ function stubClient(seen: string[] = []): PublicClient {
         return {
           l2Address: L2_ADDRESS,
           rollupVersion: 4n,
-          publicKey: { x: 1n, y: 2n },
+          sharedSecretCommitment: `0x${"5e".repeat(32)}`,
           resolverOperator: ACCOUNT,
         }
       if (functionName === "bootstrapOwner") return BOOTSTRAP
