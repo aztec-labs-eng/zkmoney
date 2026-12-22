@@ -48,7 +48,6 @@ const EXECUTORS = fakeExecutors(PORTAL, FEE)
 const SWAP_TUPLE = {
   ...EXECUTORS.tuple,
   l2Token: `0x${"11".repeat(32)}`,
-  swapEscrowFactoryV2: `0x${"fa".repeat(20)}`,
   accountFactory: `0x${"af".repeat(20)}`,
   portal: PORTAL,
   token: `0x${"da".repeat(20)}`,
@@ -115,7 +114,7 @@ const fakeAuth = () => ({
   getSecretKey: async () => ({ toString: () => `0x${"07".repeat(32)}` }),
 })
 
-// The burn is the sdk's; here it only reports a mined tx. planSwapOnWithdraw stays real.
+// The burn is the sdk's; here it only reports a mined tx.
 const claimToL1 = vi.fn(async () => ({ txHash: L2_TX, blockNumber: 42 }))
 // The link's other sends, as the boundary tests below drive them.
 const sends = {
@@ -479,45 +478,6 @@ describe("claimLinkToL1", () => {
         wethAdapter: EXECUTOR.adapters.weth,
       },
     })
-  })
-
-  it("burns to a SwapEscrow where the executor lacks the swap adapters, with the broadcast riding the same tx", async () => {
-    mockTuple.mockReturnValue(SWAP_TUPLE)
-    const record = await claimLinkToL1(
-      deps(),
-      "frag-swap",
-      RECIPIENT,
-      screener,
-      vi.fn(),
-      "Rainbow",
-      "ETH",
-      { relayerTip: RELAYER_TIP, amountOut: parseUnits("119", 6), decimals: 6 },
-    )
-
-    // The burn recipient is the escrow, never the user's wallet — that stays on the record.
-    const { recipient, opts } = burnArgs()
-    expect(record.recipient).toBe(RECIPIENT)
-    expect(record.recipientAlias).toBe("Rainbow")
-    expect(record.swapEscrow?.toLowerCase()).toBe(recipient)
-    expect(recipient).not.toBe(RECIPIENT.toLowerCase())
-    // The claimer's own account recovers the escrow, not the link's destination.
-    expect(opts.withdrawal).toEqual({
-      tuple: SWAP_TUPLE,
-      l1: expect.anything(),
-      swap: expect.objectContaining({
-        escrowArgs: expect.objectContaining({ relayerTip: RELAYER_TIP }),
-        recovery: expect.objectContaining({ account: ACCOUNT }),
-      }),
-    })
-
-    const stored = await withdrawals().get(record.localId)
-    expect(stored?.swapOutput).toBe("ETH")
-    expect(stored?.swapNonce).toMatch(/^0x[0-9a-f]{64}$/i)
-    expect(stored?.swapRecoveryCommitment).toMatch(/^0x[0-9a-f]{64}$/i)
-    expect(stored?.swapRelayerTip).toBe(RELAYER_TIP.toString())
-    expect(stored?.swapEstimatedOut).toBe(parseUnits("119", 6).toString())
-    expect(stored?.swapOutputDecimals).toBe(6)
-    expect(stored?.phase).toBe("l2_mined")
   })
 
   it("burns a USDC claim through the stablecoin withdrawal executor, recoverable by the session's account", async () => {

@@ -177,10 +177,8 @@ export async function exitPaylinkWithVoucher(
         keys,
       ),
       operationClassWitnesses: [await contractClassWitness(instance)],
-      teeUnsignedInteractions: payout.broadcasts,
       plainWithdrawal: payout.plainWithdrawal,
-      // The escrow note sizes any swap escrow the caller planned; a burn of anything else would
-      // strand it in an escrow that never executes.
+      // The caller quoted the payout for the escrow note's amount.
       expectedWithdrawalAmount: amount,
     },
   )

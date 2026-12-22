@@ -52,9 +52,9 @@ export interface MoveArgs {
 
 /** A move's burn as its port built it: where it pays and what rides it. */
 export type BuiltBurn<Rail extends MoveRail = MoveRail> = RailFields<Rail> & {
-  /** The L1 address the burn pays: a Sky escrow move's escrow, or a vault move's executor. */
+  /** The L1 address the burn pays: the deployment's executor. */
   target: Address
-  withdrawal: Pick<WithdrawalOptions, "escrow" | "multiStep">
+  withdrawal: Pick<WithdrawalOptions, "multiStep">
   /** What the burn pays its release's relayer: the tip its withdrawal record shows. */
   releaseTip: bigint
 }
@@ -149,9 +149,10 @@ export interface MoveRoutes<
 > {
   readonly rail: H["rail"]
   read: (holding: H) => Promise<R>
-  quote: (route: R, direction: MoveDirection, amount: bigint) => Promise<Q>
-  /** The burn `quote` priced. */
-  build: (route: R, args: MoveArgs, quote: Q) => BuiltBurn<H["rail"]>
+  /** Prices a move, on a rail that starts moves. Sky's escrows only settle older builds' moves. */
+  quote?: (route: R, direction: MoveDirection, amount: bigint) => Promise<Q>
+  /** The burn `quote` priced, on a rail that starts moves. */
+  build?: (route: R, args: MoveArgs, quote: Q) => BuiltBurn<H["rail"]>
   /** What the route's portal deposit commits to: it opens to `secret` and `recipient`. */
   commitment: (secret: Fr, recipient: AztecAddress) => Promise<Hex>
   /**
@@ -316,6 +317,28 @@ export interface RailPorts<
   holdings: readonly H[]
   /** The ids of the holdings the wallet lists: only they take a move in. */
   listed: ReadonlySet<string>
+}
+
+/** A port that starts moves. */
+export type StartingRoutes<
+  H extends RouteHolding = RouteHolding,
+  R extends MoveRoute = MoveRoute,
+  Q extends MoveQuote = MoveQuote,
+> = MoveRoutes<H, R, Q> & Required<Pick<MoveRoutes<H, R, Q>, "quote" | "build">>
+
+/** A rail whose port starts moves. */
+export type StartingRail<
+  H extends RouteHolding = RouteHolding,
+  R extends MoveRoute = MoveRoute,
+  Q extends MoveQuote = MoveQuote,
+> = Omit<RailPorts<H, R, Q>, "routes"> & { routes: StartingRoutes<H, R, Q> }
+
+/** `rail` where its port starts moves; undefined otherwise. */
+export function startingRail<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
+  rail: RailPorts<H, R, Q>,
+): StartingRail<H, R, Q> | undefined {
+  const { quote, build } = rail.routes
+  return quote && build ? { ...rail, routes: { ...rail.routes, quote, build } } : undefined
 }
 
 /**

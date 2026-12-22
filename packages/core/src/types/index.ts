@@ -284,8 +284,7 @@ export interface OxideEnvTuple {
   frozenNotesRefundVkSha256?: string
   frozenDepositRefundVkSha256?: string
   /** L1 SwapEscrowFactory for swap-on-withdraw: the factory whose `Args` carry `daiForGas`. The manifest's older
-   *  `swapEscrowFactory` key names a factory with another layout and is never read. Without this key the wallet offers
-   *  no swap routes. */
+   *  `swapEscrowFactory` key names a factory with another layout and is never read. */
   swapEscrowFactoryV2?: string
   /**
    * L1 SkyEscrowFactory published beside the deployment's fields, on a manifest that lists no Sky feature. A deployment
@@ -297,8 +296,7 @@ export interface OxideEnvTuple {
   cctpBridgeEscrowFactory?: string
   /** The deployment's features, in manifest order. */
   features?: readonly OxideFeature[]
-  /** L1 OperationExecutor oxide's relayers run broadcast L1 operations through. The swap-on-withdraw
-   *  tip is priced by simulating the relayer's exact `execute` call against it. */
+  /** L1 OperationExecutor oxide's relayers run broadcast L1 operations through. */
   operationExecutor?: string
   /** The ClaimFPC counterfactual oxide's FPCFunder deposits to, and the deploy salt it was derived
    *  with. Oxide derives both from the seeded ClaimFPC inputs at its L1 deploy; our deploy rederives

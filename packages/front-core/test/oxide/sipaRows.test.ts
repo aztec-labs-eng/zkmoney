@@ -7,7 +7,13 @@ import {
   type SipaIntentName,
 } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { sipaRowByFunding, sipaRowFundingTokens, sipaRows } from "../../src/oxide/sipaRows"
+import {
+  sipaRowByFunding,
+  sipaRowFundingTokens,
+  sipaRows,
+  sipaRowSweepTokens,
+  type SipaRow,
+} from "../../src/oxide/sipaRows"
 
 const DAI = MAINNET_DAI.toString()
 const SUSDS = `0x${"5d".repeat(20)}`
@@ -122,5 +128,23 @@ describe("sipaRows", () => {
       [SECOND, []],
     ])
     expect((await sipaRows(rows, 31337, metadata)).map((row) => row.token.symbol)).toEqual(["TEST"])
+  })
+})
+
+describe("sipaRowSweepTokens", () => {
+  const token = (address: string, symbol: string) => ({ address, symbol, decimals: 18 } as never)
+  const WETH = token(`0x${"e7".repeat(20)}`, "WETH")
+  const MARKER = token("0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE", "ETH")
+  const ZERO = token("0x0000000000000000000000000000000000000000", "ETH")
+  const USDC = token(`0x${"0c".repeat(20)}`, "USDC")
+  const row = (swapped: SipaRow["swapped"]) => ({ token: WETH, swapped } as SipaRow)
+
+  it.each([
+    ["ether by the route's marker before the row's token", [MARKER], [MARKER, WETH]],
+    ["ether by the zero address before the row's token", [ZERO], [ZERO, WETH]],
+    ["another swap input after the row's token", [USDC], [WETH, USDC]],
+    ["ether first among the swap inputs", [USDC, MARKER], [MARKER, WETH, USDC]],
+  ])("tries %s", (_, swapped, order) => {
+    expect(sipaRowSweepTokens(row(swapped))).toEqual(order)
   })
 })

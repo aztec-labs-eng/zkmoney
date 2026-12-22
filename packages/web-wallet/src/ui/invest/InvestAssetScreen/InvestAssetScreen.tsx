@@ -2,13 +2,13 @@ import { useMemo, useState, type ReactNode } from "react"
 import { Navigate, useNavigate, useParams } from "react-router-dom"
 import {
   BalanceHeroCard,
+  Icon,
   PageHeader,
   Section,
   SectionHeader,
   SegmentedControl,
   Shimmer,
   SkeletonBlock,
-  Spinner,
   type HomeQuickAction,
 } from "@obsidion/web-ds"
 import {
@@ -119,7 +119,11 @@ function AssetPage({
   const [change] = useDayChanges(page, [line])
   const actions = useInvestActions(openMigrationDialog)
   const deposits = useStore(session.sipaDeposits.view, (view) => view.records)
-  const arriving = useMemo(() => selectArriving(deposits, asset), [deposits, asset])
+  const bridgeIns = useStore(session.bridgeIns.list, (list) => list.records)
+  const arriving = useMemo(
+    () => selectArriving(deposits, asset, bridgeIns),
+    [deposits, asset, bridgeIns],
+  )
   const grid = useStore(arriving ? page.slotGrid : UNREAD)
   const now = useStore(page.wallClock)
   const balance = useStore(session.balances.view)
@@ -153,7 +157,13 @@ function AssetPage({
   const move = hero.move
   const arrivingLine =
     hero.arriving &&
-    (hero.arriving.at === undefined
+    (hero.arriving.more !== undefined
+      ? hidden
+        ? copy.arrivingSoon
+        : fmt(copy.arrivingMore, {
+            amount: assetFigure(hero.arriving.more, asset.decimals, symbol),
+          })
+      : hero.arriving.at === undefined
       ? copy.arrivingSoon
       : fmt(copy.arriving, { time: formatTimeLabel(hero.arriving.at) }))
   return (
@@ -190,7 +200,9 @@ function AssetPage({
                 )}
                 {arrivingLine && (
                   <span className={styles.arriving} data-testid="invest-asset-arriving">
-                    <Spinner size={14} />
+                    <span className="zkm-spinner-icon">
+                      <Icon name="circle-notch" size={16} color="var(--accent-indigo)" />
+                    </span>
                     {arrivingLine}
                   </span>
                 )}

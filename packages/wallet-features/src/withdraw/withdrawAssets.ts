@@ -16,7 +16,7 @@ export interface WithdrawalReceiveAssetOption {
 
 /**
  * Output choices for the web withdrawal. USDC and USDT come out of the stablecoin withdrawal executor's swap at
- * release; ETH comes out of the deployment's `MultiStepExecutor` at release, or else oxide's SwapEscrow.
+ * release; ETH comes out of the deployment's `MultiStepExecutor` at release.
  */
 export const WITHDRAWAL_RECEIVE_ASSETS: readonly WithdrawalReceiveAssetOption[] = [
   { id: "DAI", symbol: "DAI", name: tokenName("DAI"), direct: true },
@@ -25,24 +25,24 @@ export const WITHDRAWAL_RECEIVE_ASSETS: readonly WithdrawalReceiveAssetOption[] 
   { id: "ETH", symbol: "ETH", name: tokenName("ETH"), direct: false },
 ]
 
+/** The asset a withdrawal opens on: more exchanges accept USDC than DAI. */
+export const DEFAULT_WITHDRAWAL_RECEIVE_ASSET: WithdrawalReceiveAsset = "USDC"
+
 /**
  * The choices to actually offer. USDC and USDT need a stablecoin withdrawal executor that swaps, which only one paying
- * mainnet DAI does. ETH is offered only with the factory whose counterfactual escrow the burn pays, so a deployment
- * whose executor lacks the swap's adapters still has somewhere to burn to; offering the route without one would strand
- * the DAI. Fail closed instead — DAI always works.
+ * mainnet DAI does. ETH needs `ethPayout`: a deployment whose `MultiStepExecutor` runs the swap. Fail closed instead —
+ * DAI always works.
  *
  * A bearer cash-out gets no ETH. Its recovery opens to the destination, which may be an address nobody can sign for,
  * and an ETH release misses its fixed floor whenever ETH rises past the buffer before the release (ZKM-2827).
  */
 export function withdrawalReceiveAssets(
-  tuple: Partial<
-    Pick<OxideEnvTuple, "swapEscrowFactoryV2" | "stablecoinWithdrawalExecutor" | "token">
-  >,
-  { bearer = false }: { bearer?: boolean } = {},
+  tuple: Partial<Pick<OxideEnvTuple, "chainId" | "stablecoinWithdrawalExecutor" | "token">>,
+  { bearer = false, ethPayout = false }: { bearer?: boolean; ethPayout?: boolean } = {},
 ): readonly WithdrawalReceiveAssetOption[] {
   return WITHDRAWAL_RECEIVE_ASSETS.filter((o) => {
     if (o.direct) return true
-    if (o.id === "ETH") return !bearer && tuple.swapEscrowFactoryV2 != null
+    if (o.id === "ETH") return !bearer && ethPayout
     return stablecoinSwapsOffered(tuple)
   })
 }

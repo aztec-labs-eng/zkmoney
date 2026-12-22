@@ -14,14 +14,12 @@ import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
   deploymentMultiStepExecutor,
   type MultiStepExecutor,
-  type OxideDeployment,
   type SipaIntentName,
 } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   type BridgeOutProviderId,
   type RegisteredTeeSigner,
-  type SwapOnWithdrawSimulator,
   type WithdrawalExecutor,
   type WithdrawalExecutorKind,
   donationSource,
@@ -33,6 +31,7 @@ import {
 import {
   createChainReads,
   etherfiDeps,
+  ethPayoutRail,
   l1PublicClient,
   l1Transport,
   type BridgeOutTracking,
@@ -109,10 +108,9 @@ import type { AccountlessResolveResult } from "./requests/accountlessRequest"
 import { acrossBridge, bridgeChainFor, l1ChainFor, type AcrossChainProfile } from "./walletChains"
 import { resolveTagViaRegistry } from "./contacts/registryResolution"
 
-/** The profile's Across bridge, as the page's reads read it: its chains, and the exit a burn pays. */
+/** The profile's Across bridge, as the page's reads read it: its chains. */
 export interface AcrossProfile extends BridgeProfile, BridgeOutProfile {
   chains: readonly (BridgeChain & BridgeOutChainProfile & AcrossChainProfile)[]
-  oxide: { exit?: string }
 }
 
 /** The page's resolved config, as far as its chain and its reads read it. */
@@ -165,19 +163,12 @@ export interface PageChain extends PageChainCore, ChainReads {
   /** The bridge-out `provider`, one per page; null where the profile does not configure it. */
   bridgeOut(provider: BridgeOutProviderId): BridgeOutTracking | null
   /**
-   * The Across escrow factory a burn from `tuple`'s deployment pays: the profile's `exit` in the
-   * pinned deployment; undefined where the page has no Across exit for it.
-   */
-  acrossEscrowFactory(tuple: OxideEnvTuple): Promise<string | undefined>
-  /**
    * The `MultiStepExecutor` a burn from `tuple` runs a route on: the pinned deployment's, when
    * that deployment lists `tuple`'s portal; undefined elsewhere.
    */
   multiStepExecutor(tuple: OxideEnvTuple): Promise<MultiStepExecutor | undefined>
   /** The withdrawal tracker's L1 readers; null where the pinned tuple has no withdrawal rails. */
   withdrawalRails(): Service<TrackerRails | null>
-  /** The swap-on-withdraw simulator over `tuple`'s escrow factory, executor and token. */
-  swapSimulator(tuple: OxideEnvTuple): Service<SwapOnWithdrawSimulator>
   /** The co-signer of `token`'s deployment. */
   teeSignerOfToken(token: string): Promise<RegisteredTeeSigner>
   /** The co-signer of `fleet` for `portal`'s domain: one per fleet and domain. */
@@ -192,16 +183,6 @@ export interface PageChain extends PageChainCore, ChainReads {
 export interface PageFacts {
   config: PageReadsConfig
   chain: PageChain
-}
-
-/**
- * The profile's Across exit, which the page's composition root hands in with the profile's
- * features: the exit `across` binds in `deployment`, and the escrow factory a burn from `tuple`
- * pays through it.
- */
-export interface AcrossExits<E> {
-  acrossExit(across: AcrossProfile, deployment: OxideDeployment): E | undefined
-  acrossEscrowFactory(exit: E | undefined, tuple: OxideEnvTuple): string | undefined
 }
 
 /** The fleet a deployment's requests go to: the configured enclave override, else the manifest's router URL. */
@@ -265,14 +246,9 @@ function bridgeChainClients(
  * wallet's own reads beside the core. Each read is kept for the page unless its `stale` says
  * otherwise, and its next read reads a failed one again.
  */
-export function createPageChain<E>(
+export function createPageChain(
   config: PageReadsConfig,
-  {
-    query,
-    now,
-    acrossExit,
-    acrossEscrowFactory,
-  }: { query: QueryFactory; now: () => number } & AcrossExits<E>,
+  { query, now }: { query: QueryFactory; now: () => number },
   core: PageChainCore,
 ): PageChain & { bridgeOut: BridgeOutBuilder } {
   const client = core.l1Client
@@ -340,12 +316,6 @@ export function createPageChain<E>(
     ...chainReads,
     capacityKey: (rowToken) => capacityKeys(rowToken),
     bridgeOut,
-    acrossEscrowFactory: async (tuple) => {
-      const across = acrossBridge(config)
-      if (!across?.oxide.exit) return undefined
-      const { deployment } = await core.oxideDeployment.read()
-      return acrossEscrowFactory(acrossExit(across, deployment), tuple)
-    },
     multiStepExecutor: async (tuple) => {
       const { deployment } = await core.oxideDeployment.read()
       const listed = deployment.bridges.some((bridge) =>
@@ -496,6 +466,10 @@ export function createPageReads(
       bridgeOut: dev.bridgeOut,
       quote: loaders.bridgeOutQuote,
       routes: loaders.bridgeOutRoutes,
+    }),
+    /** Whether a burn from a deployment can pay out ETH. */
+    ethPayout: query<[OxideEnvTuple], boolean>("ethPayout", {
+      load: async (tuple) => (await ethPayoutRail(chain, tuple)) !== undefined,
     }),
     l1AddressActivity: loaders.l1AddressActivity
       ? query<[Address], L1AddressActivity>("l1AddressActivity", {

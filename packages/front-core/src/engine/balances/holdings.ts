@@ -18,6 +18,10 @@ export type HoldingLine = Holding & {
   holdingIds: readonly string[]
 }
 
+/** Whether the deployment's executor can start moves of a holding. */
+export const startsMoves = (holding: Holding): boolean =>
+  holding.rail === "executor" || holding.executorView !== undefined
+
 const tokenKey = (token: string) => token.toLowerCase()
 
 /** The shares `scope`'s balance reads hold of `token`; undefined until one is read. */

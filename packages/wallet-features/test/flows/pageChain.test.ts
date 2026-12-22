@@ -94,8 +94,7 @@ const testChain = () => ({
 })
 
 /**
- * The page's chain over `config`, on an engine chain core of its own as the page builds it. Its
- * profile binds no Across exit.
+ * The page's chain over `config`, on an engine chain core of its own as the page builds it.
  */
 function testPageChain(
   pageConfig: PageReadsConfig & PageChainConfig,
@@ -105,7 +104,7 @@ function testPageChain(
   const client = () => l1PublicClient(pageConfig)
   return createPageChain(
     pageConfig,
-    { ...deps, acrossExit: () => undefined, acrossEscrowFactory: () => undefined },
+    deps,
     openPageChain(
       pageConfig,
       { ...deps, client, liveProfilePortal: async () => pageConfig.oxideProfile.portal },
@@ -236,7 +235,6 @@ describe("createPageChain", () => {
     const reads = testPageChain(config)
     const services = {
       withdrawalRails: reads.withdrawalRails(),
-      swapSimulator: reads.swapSimulator(TUPLE),
       connectFleetSigner: reads.connectFleetSigner("https://fleet.example/rpc", PORTAL),
     }
     const every = {
@@ -299,7 +297,6 @@ describe("createPageChain", () => {
         | "originChain"
         | keyof typeof services
         | "teeSignerOfToken"
-        | "acrossEscrowFactory"
         | "multiStepExecutor"
         | "resolveTag"
       >,
