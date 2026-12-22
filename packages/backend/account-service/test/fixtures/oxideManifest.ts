@@ -23,6 +23,13 @@ export const MANIFEST_ENTRY = {
   registrationController: "0x5555555555555555555555555555555555555555",
   resolverGatewayUrl: "https://resolver.staging.example/gateway",
   resolverProofVerifier: "0x3333333333333333333333333333333333333333",
+  features: {
+    "fea-multistep": {
+      project: "multistep",
+      bridges: {},
+      contracts: { multiStepExecutor: "0x1111111111111111111111111111111111111111" },
+    },
+  },
 }
 
 export function oxideManifest(overrides: { entry?: Record<string, unknown> } = {}) {
