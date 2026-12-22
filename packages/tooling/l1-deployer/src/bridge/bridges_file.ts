@@ -44,10 +44,10 @@ export type OxideBridge = {
 };
 
 // A bridge's verification as Oxide's deployer lists it: the L2 DepositAuth, and for each tier its L2 credentials
-// contract, its policy and its deposit limit.
+// contract, its policy and its deposit limit. The policy ID has 128 bits, so it is a decimal string.
 export type OxideVerification = {
   depositAuth: string;
-  tiers: { tier: number; credentials: string; policyId: number; depositLimit: string }[];
+  tiers: { tier: number; credentials: string; policyId: string; depositLimit: string }[];
 };
 
 // The fields that the bridges of one deployment share: the bridge factory, its L2 and the fleet that serves it.
@@ -160,6 +160,8 @@ export function oxideDeployment(file: BridgesFile, deploymentId: string): OxideD
   };
 }
 
+const isIndex = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+
 // A verification with the shape that the wallet's Oxide manifest parser takes, so that a malformed one stops the
 // compose instead of failing the bridge in the wallet.
 function parseVerification(value: unknown, what: string): OxideVerification {
@@ -177,18 +179,17 @@ function parseVerification(value: unknown, what: string): OxideVerification {
     depositAuth: nonZero(verification.depositAuth, `${what} depositAuth`),
     tiers: (verification.tiers as unknown[]).map((item, index) => {
       const tier = record(item, `${what} tiers[${index}]`);
-      const count = (name: 'tier' | 'policyId') => {
-        const n = tier[name];
-        requireValue(
-          typeof n === 'number' && Number.isSafeInteger(n) && n >= 0,
-          `${what} tiers[${index}].${name} must be a non-negative integer`,
-        );
-        return n as number;
-      };
+      requireValue(isIndex(tier.tier), `${what} tiers[${index}].tier must be a non-negative integer`);
+      // The file can also list a small policy ID as a number.
+      const policyId = isIndex(tier.policyId) ? String(tier.policyId) : tier.policyId;
+      requireValue(
+        typeof policyId === 'string' && /^(0|[1-9][0-9]{0,38})$/.test(policyId) && BigInt(policyId) < 1n << 128n,
+        `${what} tiers[${index}].policyId must be a decimal integer below 2^128`,
+      );
       return {
-        tier: count('tier'),
+        tier: tier.tier as number,
         credentials: nonZero(tier.credentials, `${what} tiers[${index}].credentials`),
-        policyId: count('policyId'),
+        policyId: policyId as string,
         depositLimit: stringField(tier.depositLimit, `${what} tiers[${index}].depositLimit`, /^[1-9][0-9]*$/),
       };
     }),

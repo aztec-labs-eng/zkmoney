@@ -126,7 +126,7 @@ describe("ClaimFPC: a verified SIPA's authorization on the registered rail (e2e)
     await waitForSandboxL1ToL2Message(node, message.messageHash, { timeoutSeconds: 120 })
     // A batch carries at least one call: this one reads the credential and changes nothing.
     const check = await credentials.methods
-      .assert_valid_until(user.getAddress(), TIER, deadline)
+      .assert_held_until(user.getAddress(), TIER, deadline)
       .request()
     await wallet.sendTx(
       await buildClaimSubscribePayload({
@@ -138,7 +138,7 @@ describe("ClaimFPC: a verified SIPA's authorization on the registered rail (e2e)
         innerCalls: check.calls,
         gate: registrationGate(registrant, { leafIndex: message.leafIndex }),
       }),
-      railOptions("subscribe[registration,stub_credentials.assert_valid_until]"),
+      railOptions("subscribe[registration,stub_credentials.assert_held_until]"),
     )
   }, SETUP_TIMEOUT)
 

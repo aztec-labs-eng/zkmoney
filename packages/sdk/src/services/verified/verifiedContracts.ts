@@ -8,6 +8,7 @@ import {
   ensureContractRegisteredInPXE,
   getDepositAuthArtifact,
   getZkPassportCredentialsArtifact,
+  getZkPassportPolicyEvaluatorArtifact,
 } from "@obsidion/contracts"
 
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
@@ -25,6 +26,20 @@ export async function credentialsContract(
     getZkPassportCredentialsArtifact,
   )
   return Contract.at(address, await getZkPassportCredentialsArtifact(), wallet)
+}
+
+/** Oxide's ZkPassportPolicyEvaluator at `address`, registered in the wallet's PXE once. */
+export async function policyEvaluatorContract(
+  wallet: ObsidionWallet,
+  address: AztecAddress,
+): Promise<Contract> {
+  await ensureContractRegisteredInPXE(
+    wallet.pxe,
+    wallet.node,
+    address,
+    getZkPassportPolicyEvaluatorArtifact,
+  )
+  return Contract.at(address, await getZkPassportPolicyEvaluatorArtifact(), wallet)
 }
 
 /** Oxide's DepositAuth at `address`, registered in the wallet's PXE once. */

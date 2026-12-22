@@ -7,7 +7,7 @@ import {
   type Session,
   type VerifiedPage,
 } from "@obsidion/front-core/headless"
-import { readExcludedNationalities, type CredentialProof } from "@obsidion/sdk"
+import { readCredentialPolicy, type CredentialProof } from "@obsidion/sdk"
 import copy from "../../verified/verified.copy"
 import { credentialIssue, type IssueSession } from "./credentialIssue"
 import type { VerifyPorts } from "./verifyTypes"
@@ -36,15 +36,16 @@ export function verifyFlowPorts(session: VerifySession): VerifyPorts<CredentialP
         verification(signal),
         signerKitOf(session, signal),
       ])
-      const excluded = await readExcludedNationalities(
+      const policy = await readCredentialPolicy(
         wallet,
         AztecAddress.fromStringUnsafe(credentials),
         policyId,
+        account.getAddress(),
       )
       return session.page.platform.zkPassport.open(
         {
           account: account.getAddress().toString(),
-          excluded,
+          policy,
           domain: feature.domain,
           devMode: feature.devMode ?? false,
           ...copy.request,

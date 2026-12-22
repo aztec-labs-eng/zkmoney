@@ -102,8 +102,8 @@
     "upstream": "deposit_auth_contract",
     "artifacts": {
       "deposit_auth_contract-DepositAuth.json": {
-        "sha256": "c4c300f9e075fa9664055d7c5594548622869cfb6d2c96061b06fc4e5aaf22db",
-        "classId": "0x2d35a64aecf920c20cdce4795251c75cc9103d53c400e8d7f27faa2d1caa57b8"
+        "sha256": "e1c5e51ef061fadc67c75eb7fc7f7d97137c683c97556b420889a1401fff77dc",
+        "classId": "0x219ece777c2a91ccd5a9240dcbcdbf8e137b33553ac82817804c3cd236247ce6"
       }
     }
   },
@@ -344,8 +344,18 @@
     "upstream": "zkpassport_credentials_contract",
     "artifacts": {
       "zkpassport_credentials_contract-ZkPassportCredentials.json": {
-        "sha256": "141cb1df7e3ebd74159fdb0559d85e7bdca9c4a20210f4f15067bfdd72ae994b",
-        "classId": "0x03bfb1b1f4041003444fd518a20dec06a222ca430d8ca1c10372c28bc8da01b1"
+        "sha256": "a14736d37c9c892dc91f9ed11c36a100fff4a6569ce3aec62e7720598f127cd7",
+        "classId": "0x1ed3c0ae0239d2a352bfde4d1860b95a7b2cca680ec46f7b9403cba679096db1"
+      }
+    }
+  },
+  "zkpassport_policy_evaluator_contract": {
+    "dir": "vendor/oxide/noir-projects/zkpassport_policy_evaluator_contract",
+    "upstream": "zkpassport_policy_evaluator_contract",
+    "artifacts": {
+      "zkpassport_policy_evaluator_contract-ZkPassportPolicyEvaluator.json": {
+        "sha256": "932e7d25c3e61634b5c811bda1225a45afc3873be47376ffac1ae9fcc2d72151",
+        "classId": "0x28b4a6f78c336ab9d07d6226320b490083a26e0dc37203b523f6b0d9bca5e00c"
       },
       "zkpassport_registry_contract-ZKPassportRegistry.json": {
         "sha256": "aefd1b5fe1cde5f27b3e9d0c4197fc359d72c76073d594a6337389be2bbee75f",

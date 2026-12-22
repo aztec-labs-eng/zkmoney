@@ -1,7 +1,7 @@
 import type {
   HeldCredential,
   readCredential as readFromChain,
-  readExcludedNationalities as readExcludedFromChain,
+  readCredentialPolicy as readPolicyFromChain,
 } from "@obsidion/sdk"
 import { WalletError } from "@obsidion/front-core"
 import { fixtureState } from "./control"
@@ -35,5 +35,22 @@ export const readCredential: typeof readFromChain = async () => {
   return held
 }
 
-/** The countries the credential's policy excludes, as the verify flow's request reads them. */
-export const readExcludedNationalities: typeof readExcludedFromChain = async () => ["IRN", "PRK"]
+/** The credential's policy, as the verify flow's request reads it. */
+export const readCredentialPolicy: typeof readPolicyFromChain = async (
+  _,
+  credentials,
+  policyId,
+) => ({
+  credentials: credentials.toString(),
+  policyId,
+  termsVersion: 0,
+  scope: `0x${BigInt(policyId).toString(16).padStart(64, "0")}`,
+  requirements: {
+    minimumAge: 0,
+    sanctions: "strict",
+    faceMatch: "strict",
+    methods: ["chip"],
+    includedCountries: [],
+    excludedCountries: ["IRN", "PRK"],
+  },
+})

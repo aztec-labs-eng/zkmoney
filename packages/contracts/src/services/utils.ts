@@ -213,7 +213,20 @@ export const getZkPassportCredentialsArtifact = (): Promise<ContractArtifact> =>
 }
 
 /**
- * Loads Oxide's pinned ZKPassportRegistry artifact, the registry ZkPassportCredentials verifies
+ * Loads Oxide's pinned ZkPassportPolicyEvaluator artifact, which ZkPassportCredentials calls to
+ * verify a proof. Cached once per process. Oxide deploys it, and each policy names its evaluator.
+ */
+let _cachedZkPassportPolicyEvaluatorArtifact: Promise<ContractArtifact> | null = null
+
+export const getZkPassportPolicyEvaluatorArtifact = (): Promise<ContractArtifact> => {
+  _cachedZkPassportPolicyEvaluatorArtifact ??= import(
+    "../artifacts/lazy/zkpassport_policy_evaluator_contract.js"
+  ).then((m) => loadContractArtifact(m.default as unknown as NoirCompiledContract))
+  return _cachedZkPassportPolicyEvaluatorArtifact
+}
+
+/**
+ * Loads Oxide's pinned ZKPassportRegistry artifact, the registry ZkPassportPolicyEvaluator verifies
  * proofs against. Cached once per process. zkPassport deploys it.
  */
 let _cachedZkPassportRegistryArtifact: Promise<ContractArtifact> | null = null

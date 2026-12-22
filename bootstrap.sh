@@ -282,7 +282,7 @@ function e2e_runtime_outputs {
   echo vendor/oxide/yarn-project/node_modules/@aztec-labs/builder
   local p
   for p in passkey_test_account_contract oxide_token_contract broadcaster_contract deposit_auth_contract \
-    zkpassport_credentials_contract stub_credentials_contract; do
+    zkpassport_credentials_contract zkpassport_policy_evaluator_contract stub_credentials_contract; do
     echo "vendor/oxide/noir-projects/$p/target"
   done
 }
