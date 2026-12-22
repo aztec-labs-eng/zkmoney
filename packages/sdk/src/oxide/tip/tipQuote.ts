@@ -1,7 +1,6 @@
 /**
- * Prices the prover tips and the relayer tips that `quoteL1OperationTip` does not. A tip pays for L1 gas in the token
- * the operation pays out, so a quote needs the ETH/USD price and that token's price. Each quote states the token's
- * price source here; the gas maths stays oxide's.
+ * Prices prover tips and relayer tips. A tip pays for L1 gas in the token the operation pays out, so a quote needs the
+ * ETH/USD price and that token's price. Each quote states the token's price source here; the gas maths stays oxide's.
  */
 import {
   ETH_USD_FEED_DECIMALS,

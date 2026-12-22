@@ -15,7 +15,6 @@ export * from "./oxide/withdrawal/executorSwap.js"
 export * from "./oxide/withdrawal/executorUnwrap.js"
 export * from "./oxide/withdrawal/stablecoinPayoutQuote.js"
 export * from "./oxide/withdrawal/stablecoinWithdrawalRecovery.js"
-export * from "./oxide/escrow/swapOnWithdrawSimulator.js"
 export * from "./oxide/escrow/swapOnWithdraw.js"
 export * from "./oxide/escrow/skySavings.js"
 export * from "./oxide/escrow/l1LogPosition.js"
@@ -40,9 +39,14 @@ export * from "./oxide/token/tokenRegistration.js"
 export * from "./oxide/portal/portalCapError.js"
 export * from "./oxide/portal/sipaPortalTerms.js"
 export * from "./oxide/portal/deploymentTable.js"
+export * from "./oxide/tip/balanceSlot.js"
 export * from "./oxide/tip/proverTipQuote.js"
 export * from "./oxide/tip/tipQuote.js"
-export { simulateBackupSweep, RevertingSweepError } from "./oxide/tip/l1OperationQuote.js"
+export {
+  simulateBackupSweep,
+  RevertingSweepError,
+  type RelayerTipEstimate,
+} from "./oxide/tip/l1OperationQuote.js"
 export type { PlainWithdrawalContext } from "./oxide/withdrawal/plainWithdrawal.js"
 export { readPlainWithdrawalFee } from "@obsidion/app-client/executors/plain_withdrawal_executor.js"
 export { Fr } from "@aztec-labs/aztec.js/fields"

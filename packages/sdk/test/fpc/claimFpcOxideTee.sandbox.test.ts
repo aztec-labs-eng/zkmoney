@@ -14,11 +14,7 @@ import { computeAuthWitMessageHash } from "@aztec-labs/aztec.js/authorization"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import {
-  Contract,
-  type ContractBase,
-  type ContractFunctionInteraction,
-} from "@aztec-labs/aztec.js/contracts"
+import { Contract, type ContractBase } from "@aztec-labs/aztec.js/contracts"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { getContractInstanceFromInstantiationParams } from "@aztec-labs/stdlib/contract"
 import { TxHash, type Capsule } from "@aztec-labs/stdlib/tx"
@@ -675,11 +671,10 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       // The FPC dispatches the op directly (msg_sender = FPC ≠ from), so each is a delegated
       // spend authorized via the account's intent; the fresh nonce salts the authorize_once hash.
       // Batch shape mirrors TokenService's sponsored rails:
-      // [authorize_intents, op, ...broadcasts, ...finalization requests, publish_da].
+      // [authorize_intents, op, ...finalization requests, publish_da].
       const sponsoredTokenOp = async (
         op: Operation,
         gasFlavor: string,
-        broadcasts: ContractFunctionInteraction[] = [],
         withdrawalContext: PlainWithdrawalContext = plainWithdrawal(),
       ) => {
         const intentHash = await computeAuthWitMessageHash(
@@ -709,7 +704,6 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
             combinedAuthWitness: await userAuthProvider.createAuthWit(
               await intentsAuthWitHash(user, [intentHash]),
             ),
-            teeUnsignedInteractions: broadcasts,
             plainWithdrawal: withdrawalContext,
           },
         )
@@ -756,7 +750,6 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       await sponsoredTokenOp(
         withdrawal.operation,
         "sponsor[authorize_intents,oxide_token.withdraw,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
-        withdrawal.broadcasts,
         withdrawal.plainWithdrawal,
       )
       expect(afterTransfer - (await balance())).toBe(AMOUNT)

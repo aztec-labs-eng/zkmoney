@@ -114,7 +114,7 @@ const fakeAuth = () => ({
   getSecretKey: async () => ({ toString: () => `0x${"07".repeat(32)}` }),
 })
 
-// The burn is the sdk's; here it only reports a mined tx. planSwapOnWithdraw stays real.
+// The burn is the sdk's; here it only reports a mined tx.
 const claimToL1 = vi.fn(async () => ({ txHash: L2_TX, blockNumber: 42 }))
 // The link's other sends, as the boundary tests below drive them.
 const sends = {

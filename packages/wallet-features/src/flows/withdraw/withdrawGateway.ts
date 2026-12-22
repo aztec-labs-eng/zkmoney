@@ -28,7 +28,6 @@ import {
   stablecoinPayoutMinOut,
   type ObsidionAccount,
   type ObsidionWallet,
-  type SwapSimulation,
   type SwappedStablecoinPayout,
   type AlphaAuthProvider,
   type ClaimSponsorContext,
@@ -99,7 +98,12 @@ export type WithdrawStage = "building" | "proving" | "submitting"
  * What a swap route commits to at confirm: the relayer tip its run pays, and the estimate the
  * record keeps.
  */
-export type SwapCommit = Pick<SwapSimulation, "relayerTip" | "amountOut" | "decimals"> & {
+export interface SwapCommit {
+  relayerTip: bigint
+  /** What the recipient receives, in the output asset's smallest unit. */
+  amountOut: bigint
+  /** Decimal exponent of `amountOut`. */
+  decimals: number
   gasOut?: bigint
 }
 

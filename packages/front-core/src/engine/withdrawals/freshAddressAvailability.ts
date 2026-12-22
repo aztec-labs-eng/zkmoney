@@ -41,15 +41,3 @@ export function freshAddressAvailable(
   if (tuple === undefined) return undefined
   return !!tuple && stablecoinSwapsOffered(tuple) && !!tuple.stablecoinWithdrawalSubsidy
 }
-
-/**
- * Whether the ether.fi route can be offered: both of its outputs ride a swap escrow, so the network
- * must carry a swap stack and the manifest must name the factory and the executor that prices it.
- * `undefined` until the manifest answers; one that cannot be read fails closed.
- */
-export function etherfiAvailable(config: SwapRouteConfig, tuple: TupleRead): boolean | undefined {
-  if (config.swapRouteShowcase) return true
-  if (!networkHasSwapStack(config.network)) return false
-  if (tuple === undefined) return undefined
-  return !!tuple?.swapEscrowFactoryV2?.trim() && !!tuple?.operationExecutor?.trim()
-}

@@ -69,7 +69,7 @@ const l1 = () =>
 const PLAIN_EXECUTOR = EthAddress.fromString(tuple.plainWithdrawalExecutor!)
 
 describe("planPayout", () => {
-  it("burns to the recipient through the plain executor, with nothing riding the tx", async () => {
+  it("burns to the recipient through the plain executor, with no memo", async () => {
     const recipient = EthAddress.fromString(`0x${"66".repeat(20)}`)
     const burn = { from, recipient, amount }
     const payout = await planPayout(wallet, service, token, burn, { tuple, l1: l1() })
@@ -85,7 +85,6 @@ describe("planPayout", () => {
     expect(payout.finalizationRequest.portal).toEqual(EthAddress.fromString(tuple.portal))
     expect(payout.finalizationRequest.payoutToken).toEqual(EthAddress.fromString(tuple.token))
     expect(payout.memo).toEqual(Buffer.alloc(0))
-    expect(payout.broadcasts).toEqual([])
   })
 })
 
@@ -110,7 +109,7 @@ describe("planPayout of a vault move", () => {
     return { operation, executor: MULTI_STEP }
   }
 
-  it("burns to the executor under the move's own route and memo, with nothing riding the tx", async () => {
+  it("burns to the executor under the move's own route and memo", async () => {
     const multiStep = await vaultMove()
     const options = { tuple, l1: l1(), multiStep }
     const payout = await planPayout(wallet, service, token, { from, recipient, amount }, options)
@@ -121,7 +120,6 @@ describe("planPayout of a vault move", () => {
     })
     expect(payout.userPayload).toEqual(multiStep.operation.userPayload)
     expect(payout.memo).toEqual(MEMO)
-    expect(payout.broadcasts).toEqual([])
     expect(payout.finalizationRequest.broadcaster.address).toEqual(BROADCASTER)
 
     const { operation } = await planWithdrawal(
@@ -190,7 +188,6 @@ describe("planPayout of a stablecoin payout", () => {
     expect(payout.finalizationRequest.target).toEqual(EthAddress.fromString(SUBSIDY))
     expect(payout.finalizationRequest.portal).toEqual(EthAddress.fromString(tuple.portal))
     expect(payout.memo).toEqual(Buffer.alloc(0))
-    expect(payout.broadcasts).toEqual([])
 
     const { operation } = await planWithdrawal(wallet, service, token, burn, options())
     expect(operation.executor).toEqual(EthAddress.fromString(STABLECOIN))

@@ -18,7 +18,7 @@ import {
   RevertingSweepError,
   simulateBackupSweep,
 } from "../../../src/oxide/tip/l1OperationQuote.js"
-import { mappingSlot } from "../../../src/oxide/escrow/swapOnWithdrawSimulator.js"
+import { mappingSlot } from "../../../src/oxide/tip/balanceSlot.js"
 import { withMulticall } from "../../utils/withMulticall.js"
 
 const addr = (tag: string) => `0x${tag.padStart(40, "0")}` as Address

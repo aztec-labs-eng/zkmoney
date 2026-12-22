@@ -1,5 +1,4 @@
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import type { ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { readPlainWithdrawalFee } from "@obsidion/app-client/executors/plain_withdrawal_executor.js"
@@ -49,7 +48,6 @@ export type WithdrawalDeployment = Pick<
   | "stablecoinWithdrawalSubsidy"
   | "l2Broadcaster"
   | "feeJar"
-  | "swapEscrowFactoryV2"
 >
 
 export interface WithdrawalOptions {
@@ -62,7 +60,7 @@ export interface WithdrawalOptions {
    * `buildExecutorUnwrap` built, or an ETH swap `buildExecutorSwap` built: the burn pays
    * `operation`'s executor, the deployment's `MultiStepExecutor`, which the burn's recipient names,
    * under a route through `executor`'s adapters and to the deployment's fee jar. Its memo names the
-   * move, the bridge-out, the unwrap or the swap. Nothing rides the burn tx.
+   * move, the bridge-out, the unwrap or the swap.
    */
   multiStep?: { operation: WithdrawOperation; executor: MultiStepExecutor }
   /**
@@ -98,7 +96,7 @@ export const isSwappedPayout = (payout: StablecoinPayout): payout is SwappedStab
 
 const OUTPUT_TOKENS = { USDC: MAINNET_USDC, USDT: MAINNET_USDT } as const
 
-/** Where a burn settles and what rides its tx; the burn itself is a direct withdraw or a nested one. */
+/** Where a burn settles and what it commits to; the burn itself is a direct withdraw or a nested one. */
 export interface PlannedPayout {
   /** The executor the burn pays. */
   executor: EthAddress
@@ -108,14 +106,11 @@ export interface PlannedPayout {
   userPayload: Buffer
   /** Where the burn tx broadcasts the finalization request, so a relayer can release the burn. */
   finalizationRequest: FinalizationRequestBroadcastParams
-  /** The burn's recovery memo: its escrow's args or its vault move, so a rescan rebuilds it. */
+  /** The burn's recovery memo, so a rescan rebuilds its record. */
   memo: Buffer
-  /** The L1 operations that run the burn's escrow, broadcast in the burn tx. */
-  broadcasts: ContractFunctionInteraction[]
 }
 
-export interface PlannedWithdrawal
-  extends Omit<PlannedPayout, "executor" | "userPayload" | "finalizationRequest" | "memo"> {
+export interface PlannedWithdrawal extends Pick<PlannedPayout, "plainWithdrawal"> {
   operation: WithdrawOperation
 }
 
@@ -203,7 +198,6 @@ export async function planPayout(
       userPayload: operation.userPayload,
       finalizationRequest,
       memo: operation.recoveryMemo ?? Buffer.alloc(0),
-      broadcasts: [],
     }
   }
 
@@ -213,7 +207,6 @@ export async function planPayout(
     userPayload: plainUserPayload(burn.recipient),
     finalizationRequest,
     memo: Buffer.alloc(0),
-    broadcasts: [],
   }
 }
 
@@ -276,7 +269,6 @@ async function planStablecoinPayout(
     userPayload: operation.userPayload,
     finalizationRequest,
     memo: operation.recoveryMemo ?? Buffer.alloc(0),
-    broadcasts: [],
   }
 }
 
@@ -305,8 +297,13 @@ export async function planWithdrawal(
   burn: PlannedBurn & { authwitNonce?: Fr },
   options: WithdrawalOptions,
 ): Promise<PlannedWithdrawal> {
-  const { executor, plainWithdrawal, userPayload, finalizationRequest, memo, broadcasts } =
-    await planPayout(wallet, service, token, burn, options)
+  const { executor, plainWithdrawal, userPayload, finalizationRequest, memo } = await planPayout(
+    wallet,
+    service,
+    token,
+    burn,
+    options,
+  )
   return {
     operation: {
       kind: "withdraw",
@@ -320,7 +317,6 @@ export async function planWithdrawal(
       authwitNonce: burn.authwitNonce,
     },
     plainWithdrawal,
-    broadcasts,
   }
 }
 

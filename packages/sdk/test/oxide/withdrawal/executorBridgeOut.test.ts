@@ -20,7 +20,7 @@ import {
   type PublicClient,
   type StateOverride,
 } from "viem"
-import { mappingSlot } from "../../../src/oxide/escrow/swapOnWithdrawSimulator.js"
+import { mappingSlot } from "../../../src/oxide/tip/balanceSlot.js"
 import { assertRouteOnExecutor } from "../../../src/oxide/holdings/holdingDeployment.js"
 import {
   stableConversionMinOut,
