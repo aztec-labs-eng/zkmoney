@@ -1,7 +1,13 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import type { AssetPrice, FeedItem } from "@obsidion/front-core/headless"
-import { selectAssetActivity } from "../../../src/flows/invest/assetActivity"
+import type {
+  AssetPrice,
+  FeedItem,
+  QueryState,
+  SpotAsset,
+  SpotPriceRead,
+} from "@obsidion/front-core/headless"
+import { selectAssetActivity, selectInvestPreview } from "../../../src/flows/invest/assetActivity"
 import { arrivalAt } from "../../../src/flows/invest/investAsset"
 
 const E18 = 10n ** 18n
@@ -116,5 +122,107 @@ describe("selectAssetActivity", () => {
     const list = rows([deposit("d", SINCE, false), other], { price: undefined })
     expect(list).toHaveLength(1)
     expect(list[0]?.usd).toBeUndefined()
+  })
+})
+
+describe("selectInvestPreview", () => {
+  const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+  const WBTC = "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599"
+  const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+  const ether = { id: "eth", decimals: 18, held: { underlying: WETH, l2Token: "0xe7" } }
+  const bitcoin = { id: "btc", decimals: 8, held: { underlying: WBTC, l2Token: "0xb7" } }
+  const ready = <T>(value: T): QueryState<T> => ({ status: "ready", value, refreshing: false })
+  const assets = ready([ether, bitcoin] as unknown as SpotAsset[])
+  const prices = ready([{ ...PRICE, asset: ether }] as unknown as SpotPriceRead[])
+  const landed = (id: string, ts: number, tokenAddress: string, atomic: bigint) =>
+    ({
+      id,
+      ts,
+      kind: "deposit",
+      direction: "in",
+      pending: false,
+      record: {
+        phase: "claimed",
+        amountAtomic: String(atomic),
+        tokenAddress,
+        tokenDecimals: 18,
+        startTime: ts,
+      },
+    } as unknown as FeedItem)
+  const leaving = (id: string, ts: number, l2Token: string) =>
+    ({
+      id,
+      ts,
+      kind: "withdrawal",
+      direction: "out",
+      pending: true,
+      record: {
+        phase: "submitted",
+        rawAmount: "1000000",
+        amount: "0.01",
+        tokenDecimals: 8,
+        startTime: ts,
+        deployment: { l2Token },
+      },
+    } as unknown as FeedItem)
+  const items = [
+    landed("dollars", SINCE, USDC, 250n * E18),
+    landed("ether", SINCE - 1_000, WETH, E18 / 2n),
+    leaving("bitcoin", SINCE - 9_000, "0xb7"),
+    landed("older", SINCE - 20_000, WETH, E18 / 10n),
+    landed("oldest", SINCE - 30_000, WETH, E18 / 10n),
+  ]
+  const preview = (
+    over: {
+      feed?: object
+      assets?: QueryState<readonly SpotAsset[]>
+      prices?: QueryState<readonly SpotPriceRead[]>
+    } = {},
+  ) =>
+    selectInvestPreview({
+      feed: { items, hydrated: true, ...over.feed },
+      assets: over.assets ?? assets,
+      prices: over.prices ?? prices,
+      symbolOf: (id) => id.toUpperCase(),
+      grid: GRID,
+      now: SINCE,
+      limit: 3,
+    })
+
+  it("lists what moves each investing asset, a delisted one with no line included, running first, then the newest, capped", () => {
+    const rows = preview()
+    expect(rows?.map((r) => r.item.id)).toEqual(["bitcoin", "ether", "older"])
+    expect(rows?.[0]).toMatchObject({ kind: "withdraw", status: "pending" })
+    expect(rows?.[1]).toMatchObject({ figure: eth("0.50"), usd: "$1,712.40" })
+  })
+
+  it("is unread while the feed or the assets are", () => {
+    expect(preview({ feed: { hydrated: false } })).toBeUndefined()
+    expect(preview({ assets: { status: "pending", refreshing: true } })).toBeUndefined()
+  })
+
+  it("shows both assets' rows in one step, never one asset before the other", () => {
+    const steps = [
+      preview({ assets: { status: "pending", refreshing: true } }),
+      preview({ prices: { status: "pending", refreshing: true } }),
+      preview(),
+    ].map((rows) => rows?.map((r) => r.item.id))
+    expect(steps).toEqual([undefined, ["bitcoin", "ether", "older"], ["bitcoin", "ether", "older"]])
+  })
+
+  it("fills in the dollar worth once the prices are read, with the same rows", () => {
+    const unpriced = preview({ prices: { status: "pending", refreshing: true } })
+    expect(unpriced?.map((r) => r.usd)).toEqual([undefined, undefined, undefined])
+    expect(preview()?.[1]?.usd).toBe("$1,712.40")
+  })
+
+  it.each([
+    [
+      "once the assets' read failed",
+      { assets: { status: "failed", error: new Error("rpc"), refreshing: false } as const },
+    ],
+    ["with no investing activity", { feed: { items: [items[0]] } }],
+  ])("is empty %s", (_, over) => {
+    expect(preview(over)).toEqual([])
   })
 })
