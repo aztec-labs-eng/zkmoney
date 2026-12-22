@@ -93,7 +93,7 @@ describe("simulateSwapForTuple", () => {
     stablecoinWithdrawalExecutor: `0x${"e7".repeat(20)}`,
   }
 
-  it("prices an ETH swap on its escrow, with the escrow's relayer tip", async () => {
+  it("prices an ETH swap on its escrow, with the escrow's relayer tip, where the executor has no swap adapters", async () => {
     const simulate = vi.fn(async () => ({
       relayerTip: TIP,
       amountOut: 3n * 10n ** 16n,
@@ -102,6 +102,12 @@ describe("simulateSwapForTuple", () => {
     const page = {
       chain: {
         swapSimulator: () => ({ ready: async () => ({ simulate }) }),
+        // A bridge-out's adapters, but no Uniswap V3 or WETH one.
+        multiStepExecutor: async () => ({
+          id: "fea-multistep",
+          address: `0x${"e0".repeat(20)}`,
+          adapters: { makerPsm: `0x${"a1".repeat(20)}`, across: `0x${"a3".repeat(20)}` },
+        }),
         withdrawalExecutorAt: (address: Address) => ({
           read: async () => ({ address, fee: FEE, portal: PORTAL }),
         }),

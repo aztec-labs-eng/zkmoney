@@ -7,16 +7,18 @@ opens the Ether page. `bell-landed.json` opens the bell with the ETH and dollar 
 row, hovers the ETH row, taps it into the Ether page, opens the bell again and taps the dollar
 deposit into Wallet. `bell-long.json` opens the bell with a dollar amount long enough to wrap.
 `deposit.json` opens Add money's deposit address, where Ether follows the stablecoins, and picks it.
-`bridge-eth.json` fills 0.1 ETH from Base in the bridge-in sheet, which lands in Investments,
-reviews it, then shows it arriving. `bridge-eth-wait.json` shows the same sheet once the investing
-assets are read, then four frames each while that read is pending and while it failed, with the
-amount and fee shimmering. `bridge-eth-unread.json` shows ETH from Base filled and arriving in
-Investments with the investing assets read, then arriving and arrived with them unread.
-`net-known.json` and `net-unknown.json` show a 0.0998 ETH bridge-in from Base and a 0.5 ETH deposit
-on their way, on the status sheet, Activity and its detail, and the Ether page: at their net with
-their fees stored, then at most their gross with none. `break.json` walks Accounts, Investments, the
-Ether page held (top, chart, About, lower) and arriving, and the bell, for the narrow, large-text
-check: Run each at a phone and a desktop size:
+`activity.json` opens Investments with its newest activity under Assets, the Ether page's Activity
+with its ETH deposits and withdrawal, then Wallet, which lists none of them. `bridge-eth.json` fills
+0.1 ETH from Base in the bridge-in sheet, which lands in Investments, reviews it, then shows it
+arriving. `bridge-eth-wait.json` shows the same sheet once the investing assets are read, then four
+frames each while that read is pending and while it failed, with the amount and fee shimmering.
+`bridge-eth-unread.json` shows ETH from Base filled and arriving in Investments with the investing
+assets read, then arriving and arrived with them unread. `net-known.json` and `net-unknown.json`
+show a 0.0998 ETH bridge-in from Base and a 0.5 ETH deposit on their way, on the status sheet,
+Activity and its detail, the Ether page and the bell: at their net with their fees stored, then with
+none, where Activity shows their gross and the Ether page leaves them out. `net-held-known.json` and `net-held-unknown.json` show the Ether page with 0.3 ETH held and that bridge-in on its way, with its fee quoted, then with none. `break.json` walks
+Accounts, Investments, the Ether page held (top, chart, About, lower) and arriving, and the bell,
+for the narrow, large-text check: Run each at a phone and a desktop size:
 
 ```sh
 pnpm ui:capture --plan scripts/ui-capture/plans/invest/invest.json --viewport 402x879,1280x832
@@ -29,6 +31,9 @@ pnpm ui:capture --plan scripts/ui-capture/plans/invest/bridge-eth-wait.json --vi
 pnpm ui:capture --plan scripts/ui-capture/plans/invest/bridge-eth-unread.json --viewport 402x879 --theme light
 pnpm ui:capture --plan scripts/ui-capture/plans/invest/net-known.json --viewport 402x879 --theme light
 pnpm ui:capture --plan scripts/ui-capture/plans/invest/net-unknown.json --viewport 402x879 --theme light
+pnpm ui:capture --plan scripts/ui-capture/plans/invest/net-held-known.json --viewport 402x879 --theme light
+pnpm ui:capture --plan scripts/ui-capture/plans/invest/net-held-unknown.json --viewport 402x879 --theme light
+pnpm ui:capture --plan scripts/ui-capture/plans/invest/activity.json --viewport 402x879,1280x832 --theme light
 pnpm ui:capture --plan scripts/ui-capture/plans/invest/break.json --viewport 320x700 --theme light --text-scale 1.3
 ```
 

@@ -31,6 +31,32 @@ export function movesAsset(item: FeedItem, asset: AssetTokens): boolean {
   return false
 }
 
+/** Whether a feed item moves any of `assets`. */
+export const movesInvesting = (item: FeedItem, assets: readonly AssetTokens[]): boolean =>
+  assets.some((asset) => movesAsset(item, asset))
+
+/** The investing assets the profile's `portals.invest` names, as their read stands. */
+export type InvestingAssets =
+  | { status: "pending" }
+  | { status: "ready"; assets: readonly Pick<SpotAsset, "id" | "held">[] }
+  | { status: "failed" }
+
+/** No investing asset: a Session that cannot invest, or a deployment without Investments. */
+export const NO_INVESTING_ASSETS: InvestingAssets = { status: "ready", assets: [] }
+
+/**
+ * Every investing asset the profile's `portals.invest` names with a bridge in the deployment, listed
+ * or delisted, held or not: what moves one shows under Investments, and everything else under
+ * Wallet. Neither a listing nor a balance moves a row between them. A failed read is pending while
+ * its retries last, and failed once they give up.
+ */
+export function selectInvestingAssets(
+  holdings: QueryState<readonly Pick<SpotAsset, "id" | "held">[]>,
+): InvestingAssets {
+  if (holdings.status === "ready") return { status: "ready", assets: holdings.value }
+  return { status: holdings.status === "failed" && holdings.gaveUp ? "failed" : "pending" }
+}
+
 /**
  * The id of the investing asset a deposit that settles in `settlesIn` lands in; undefined when it
  * lands in Wallet.

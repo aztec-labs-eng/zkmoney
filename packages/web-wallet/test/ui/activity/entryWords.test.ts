@@ -170,7 +170,7 @@ describe("entryWords", () => {
       label: rowCopy.status.arriving,
     })
     expect(entryWords(bridging(), ctx())).toMatchObject({
-      amount: "+0.0998 ETH",
+      amount: "0.0998 ETH",
       label: rowCopy.status.inProgress,
     })
   })

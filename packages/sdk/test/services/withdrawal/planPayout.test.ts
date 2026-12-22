@@ -257,6 +257,14 @@ describe("planPayout of a vault move", () => {
     expect(operation.recoveryMemo).toEqual(MEMO)
   })
 
+  it("takes a route built for another sender, as a link's escrow burns one", async () => {
+    const multiStep = await vaultMove()
+    const escrow = AztecAddress.fromBigIntUnsafe(21n)
+    const burn = { from: escrow, recipient, amount }
+    const payout = await planPayout(wallet, service, token, burn, { tuple, l1: l1(), multiStep })
+    expect(payout.userPayload).toEqual(multiStep.operation.userPayload)
+  })
+
   it("refuses a vault move beside an escrow or a swap, or built for another burn", async () => {
     const multiStep = await vaultMove()
     const burn = { from, recipient, amount }

@@ -11,6 +11,7 @@ import type { UpgradeBatchItem } from "../../core/migration/upgradeActivity"
 import type { WithdrawalRecord } from "../../core/services/bridge/types"
 import { withdrawalAmounts } from "../../core/services/bridge/withdrawalAmounts"
 import {
+  canExitExecutorWithdrawal,
   canRecoverStablecoinPayout,
   canRecoverSwap,
   canSelfExecuteSwap,
@@ -328,7 +329,8 @@ export type SwapExitReason = "unswappable" | "stuck"
 
 export function swapExitReasonFor(record: WithdrawalRecord, now: number): SwapExitReason | null {
   if (canRecoverSwap(record) || canRecoverStablecoinPayout(record, now)) return "unswappable"
-  return canSelfExecuteSwap(record, now) ? "stuck" : null
+  // An executor's route may still run: its sheet simulates the release to tell.
+  return canSelfExecuteSwap(record, now) || canExitExecutorWithdrawal(record, now) ? "stuck" : null
 }
 
 /** The exit a withdrawal offers: finalize a stalled release, else the swap's run or recovery. */
@@ -615,8 +617,9 @@ export function backupFundingQuote(
  * The exit a stalled move offers: `finalize` when no relayer has sent its release, `run` once its
  * release funded the route and nobody ran it within a swap's wait, `recover` once the relayer
  * dropped it. The run's sheet offers recovery too. A vault move's recovery releases its burn to an
- * address in place of its route, so once the relayer dropped it, recovery comes before finalize,
- * which would run the route the relayer's release kept reverting on.
+ * address in place of its route, so once its release is late, its exits come before finalize, which
+ * would run the route the relayer's release may keep reverting on: `run`, which sends the release
+ * with recovery beside it, or `recover` on a rail that sends no release.
  */
 export function moveExitOffer(
   item: {
@@ -629,11 +632,13 @@ export function moveExitOffer(
 ): "finalize" | "run" | "recover" | null {
   const { burn } = item
   const recoverable = item.state.kind === "delayed" && item.state.dropped && rail.recoverable
-  if (recoverable && item.move.rail === "executor") return "recover"
+  if (item.move.rail === "executor" && item.state.kind === "delayed" && rail.recoverable)
+    return rail.runnable ? "run" : "recover"
   if (burn && canSelfFinalizeWithdrawal(burn, now)) return "finalize"
   const doneAt = burn?.phase === "done" ? burn.endTime ?? burn.startTime : undefined
   const released = burn ? doneAt : item.move.releasedAt
   if (
+    item.move.rail !== "executor" &&
     rail.runnable &&
     rail.recoverable &&
     item.move.phase === "burned" &&

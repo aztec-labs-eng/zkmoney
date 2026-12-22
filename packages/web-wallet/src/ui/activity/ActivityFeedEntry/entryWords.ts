@@ -346,7 +346,7 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
           : BRIDGE_IN_LABEL[record.status],
         amount: back
           ? tokenFigure(formatUnits(returned.amount, returned.decimals), returned.symbol)
-          : `${pays ? "-" : "+"}${
+          : `${pays ? "-" : net === "unknown" ? "" : "+"}${
               typeof net === "bigint"
                 ? assetFigure(net, record.outputDecimals, bridgeInLandingSymbol(record))
                 : bridgeInCoinFigure(record) ??

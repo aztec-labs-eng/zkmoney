@@ -99,6 +99,7 @@ export function ClaimToL1Modal({
   onConfirm,
   onClaimInstead,
   offersSpeed = false,
+  bearer = false,
 }: {
   link: PaymentLink
   /** The wallet can sign — the confirm CTA waits on it. */
@@ -117,6 +118,8 @@ export function ClaimToL1Modal({
   onClaimInstead?: () => void
   /** Prices the faster option; without it the review offers no speed choice. */
   offersSpeed?: boolean
+  /** A bearer cash-out: the visitor has no account, so recovery opens to the destination. */
+  bearer?: boolean
 }) {
   const analytics = useAnalytics()
   const txAmountCap = useTxAmountCap(useSession())
@@ -439,6 +442,7 @@ export function ClaimToL1Modal({
         <WithdrawalAssetPicker
           label={claimCopy.token}
           tuple={sourceTuple}
+          bearer={bearer}
           value={receiveAsset}
           onChange={(asset) => routeFlow.choose({ kind: "ethereum", asset })}
         />

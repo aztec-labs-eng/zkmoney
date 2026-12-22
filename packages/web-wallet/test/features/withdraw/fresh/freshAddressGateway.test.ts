@@ -9,8 +9,8 @@ import { testPage, testCore, closeTestSession } from "../../../support/page"
 import { openTestSession } from "../../../support/session"
 import type { AccountKit } from "@obsidion/front-core"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
-import { SwapRoute } from "@obsidion/l1-contracts/swap_on_withdraw.js"
-import { stablecoinPayoutMinOut } from "@obsidion/sdk"
+import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
+import { decodeExecutorSwap, stablecoinPayoutMinOut } from "@obsidion/sdk"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
 
 const BURN_TX = `0x${"0b".repeat(32)}` as Hex
@@ -28,6 +28,18 @@ const SWAP_TUPLE = {
   l2Broadcaster: `0x${"1b".repeat(32)}`,
   ...EXECUTORS.tuple,
   l2Token: `0x${"2a".repeat(32)}`,
+  bridgeKey: "dai",
+  feeJar: `0x${"6a".repeat(20)}`,
+}
+// The deployment's MultiStepExecutor, with every adapter a swap to ETH calls.
+const EXECUTOR = {
+  id: "fea-multistep-v6",
+  address: getAddress(`0x${"e0".repeat(20)}`),
+  adapters: {
+    makerPsm: getAddress(`0x${"a1".repeat(20)}`),
+    uniswapV3: getAddress(`0x${"a4".repeat(20)}`),
+    weth: getAddress(`0x${"a5".repeat(20)}`),
+  },
 }
 
 const QUOTE = {
@@ -77,6 +89,7 @@ beforeEach(() => {
     oxideTuple: async () => ({ ...SWAP_TUPLE }),
     currentTxAmountCap: async () => TX_AMOUNT_CAP,
     withdrawalExecutorAt: EXECUTORS.withdrawalExecutorAt,
+    multiStepExecutor: async () => EXECUTOR,
   })
   void switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
 })
@@ -85,7 +98,11 @@ const withdrawals = () => openTestSession().withdrawals
 
 type ExitOpts = {
   useRawAmount?: boolean
-  withdrawal: { swap?: { escrowArgs: { route: number; daiForGas: bigint } }; stablecoin?: unknown }
+  withdrawal: {
+    swap?: unknown
+    stablecoin?: unknown
+    multiStep?: { executor: unknown; operation: { userPayload: Buffer } }
+  }
   proverTip?: bigint
 }
 type ExitCall = [{ toString(): string }, string, unknown, ExitOpts]
@@ -192,13 +209,18 @@ describe("submitFreshAddressWithdrawal", () => {
       { ...INPUT, fundsAsset: "ETH", quote },
       vi.fn(),
     )
-    expect(record.swapOutput).toBe("ETH")
+    expect(record).toMatchObject({
+      swapOutput: "ETH",
+      executorSwap: { executor: EXECUTOR.address, wethAdapter: EXECUTOR.adapters.weth },
+    })
     expect(record.swapDaiForGas).toBeUndefined()
     expect(exitCalls(d)[0]![1]).toBe(BURN.toString())
-    expect(exitCalls(d)[0]![3].withdrawal.swap!.escrowArgs).toMatchObject({
-      route: SwapRoute.ETH,
-      daiForGas: 0n,
-    })
+    // The executor's route pays only the fee and the swap: no gas share rides along.
+    const { multiStep } = exitCalls(d)[0]![3].withdrawal
+    expect(multiStep!.executor).toBe(EXECUTOR)
+    expect(
+      decodeExecutorSwap(decodeMultiStepPayload(multiStep!.operation.userPayload)),
+    ).toMatchObject({ recipient: getAddress(INPUT.recipient), wethAdapter: EXECUTOR.adapters.weth })
   })
 
   it("burns DAI with no gas share straight to the address", async () => {

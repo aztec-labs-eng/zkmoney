@@ -72,8 +72,10 @@ export const phaseLabel = (phase: WithdrawalRecord["phase"]) =>
 const gradient = "gradient" as const
 
 export function exitTitle(exit: WithdrawalExit): string {
-  if (exit.kind === "finalize") return copy.action.finalize
-  return exit.reason === "stuck" ? copy.action.runSwap : copy.action.recover
+  // A stuck run or release is sent by the user, as a stalled finalize is.
+  return exit.kind === "finalize" || exit.reason === "stuck"
+    ? copy.action.finalize
+    : copy.action.recover
 }
 
 /**

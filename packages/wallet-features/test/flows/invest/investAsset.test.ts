@@ -5,6 +5,7 @@ import type {
   FeedItem,
   QueryState,
   SipaDeposit,
+  SpotAsset,
 } from "@obsidion/front-core/headless"
 import {
   arrivalAhead,
@@ -12,6 +13,7 @@ import {
   movesAsset,
   selectArriving,
   selectAssetPage,
+  selectInvestingAssets,
 } from "../../../src/flows/invest/investAsset"
 
 const E18 = 10n ** 18n
@@ -244,5 +246,38 @@ describe("selectAssetPage", () => {
     ["unread", { line: {} }, { figure: undefined, units: undefined, withdraw: "none" }],
   ])("%s", (_, over, expected) => {
     expect(page(over)).toMatchObject(expected)
+  })
+})
+
+const LISTED = { id: "eth", held: { underlying: "0xe1", l2Token: "0xe2" } } as SpotAsset
+const DELISTED = { id: "btc", held: { underlying: "0xb1", l2Token: "0xb2" } } as SpotAsset
+
+describe("selectInvestingAssets", () => {
+  it("is every asset the manifest names, with no balance, listing or Ethereum read", () => {
+    const holdings: QueryState<readonly SpotAsset[]> = {
+      status: "ready",
+      value: [LISTED, DELISTED],
+      refreshing: false,
+    }
+    expect(selectInvestingAssets(holdings)).toEqual({ status: "ready", assets: [LISTED, DELISTED] })
+  })
+
+  it("keeps the last read through a failed re-read", () => {
+    const kept = {
+      status: "ready",
+      value: [LISTED],
+      refreshing: false,
+      error: new Error("rpc"),
+    } as const
+    expect(selectInvestingAssets(kept)).toEqual({ status: "ready", assets: [LISTED] })
+  })
+
+  it.each([
+    [{ status: "pending", refreshing: true }, "pending"],
+    [{ status: "failed", error: new Error("rpc"), refreshing: false }, "pending"],
+    [{ status: "failed", error: new Error("rpc"), refreshing: true }, "pending"],
+    [{ status: "failed", error: new Error("rpc"), refreshing: false, gaveUp: true }, "failed"],
+  ] as const)("reports %o as %s", (holdings, status) => {
+    expect(selectInvestingAssets(holdings)).toEqual({ status })
   })
 })

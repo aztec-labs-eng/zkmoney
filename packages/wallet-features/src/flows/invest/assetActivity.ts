@@ -1,7 +1,15 @@
 import { parseUnits } from "viem"
-import type { ArrivalGrid, AssetPrice, FeedItem } from "@obsidion/front-core/headless"
+import type {
+  ArrivalGrid,
+  AssetPrice,
+  Feed,
+  FeedItem,
+  QueryState,
+  SpotAsset,
+  SpotPriceRead,
+} from "@obsidion/front-core/headless"
 import { assetFigure } from "../../format"
-import { arrivalAhead, depositUnits, rescale } from "./investAsset"
+import { arrivalAhead, depositUnits, movesAsset, rescale } from "./investAsset"
 import { bridgeInNet, depositNet, type ArrivingNet } from "../deposit/arrivingNet"
 import { unitsUsd } from "./investView"
 
@@ -34,8 +42,13 @@ export interface AssetActivityRow {
   sign: "+" | typeof MINUS | ""
   /** What it moves, at two to four decimals, floored, with its symbol: `0.50 ETH`, `<0.0001 ETH`. */
   figure: string
-  /** The amount's worth in dollars; undefined while the price is unread. */
+  /** The amount's worth in dollars; undefined while the price is unread, or while `unpriced`. */
   usd: string | undefined
+  /**
+   * A deposit on its way with no fee stored yet: `figure` is its gross, which is not what lands, so
+   * it shows unsigned, with no worth and no arrival time.
+   */
+  unpriced?: true
 }
 
 /** Where `item` stands, and what it moves of the asset; undefined for an item of another kind. */
@@ -43,25 +56,25 @@ function rowOf(
   item: FeedItem,
   decimals: number,
 ):
-  | (Pick<AssetActivityRow, "kind" | "status"> & {
+  | (Pick<AssetActivityRow, "kind" | "status" | "unpriced"> & {
       units: bigint
       since: number | undefined
     })
   | undefined {
-  // A deposit on its way counts its net, its gross where its sweep swaps it. One with no fee stored
-  // yet is left out until it has one: the page lists money on its way only at its exact amount.
-  const net = (live: ArrivingNet | undefined, gross: bigint, from: number) =>
-    live === "unknown" ? undefined : rescale(live ?? gross, from, decimals)
+  // A deposit on its way counts its net, its gross where its sweep swaps it or no fee is stored yet.
+  const net = (live: ArrivingNet | undefined, gross: bigint, from: number) => ({
+    units: rescale(typeof live === "bigint" ? live : gross, from, decimals),
+    ...(live === "unknown" && { unpriced: true as const }),
+  })
   if (item.kind === "deposit") {
     const { record } = item
-    const units = item.pending
+    const amount = item.pending
       ? net(
           item.bridgeIn ? bridgeInNet(item.bridgeIn, record) : depositNet(record),
           BigInt(record.amountAtomic),
           record.tokenDecimals ?? decimals,
         )
-      : depositUnits(record, decimals)
-    if (units === undefined) return undefined
+      : { units: depositUnits(record, decimals) }
     return {
       kind: "deposit",
       status:
@@ -72,7 +85,7 @@ function rowOf(
           : item.pending
           ? "pending"
           : "done",
-      units,
+      ...amount,
       since: record.startTime,
     }
   }
@@ -81,14 +94,13 @@ function rowOf(
   if (item.kind === "bridgeIn") {
     const { record } = item
     const failed = record.status !== "pending" && record.status !== "filled"
-    const units = failed
-      ? rescale(BigInt(record.outputAmount), record.outputDecimals, decimals)
+    const amount = failed
+      ? { units: rescale(BigInt(record.outputAmount), record.outputDecimals, decimals) }
       : net(bridgeInNet(record, undefined), BigInt(record.outputAmount), record.outputDecimals)
-    if (units === undefined) return undefined
     return {
       kind: "deposit",
       status: failed ? "failed" : item.pending ? "pending" : "done",
-      units,
+      ...amount,
       since: undefined,
     }
   }
@@ -132,22 +144,70 @@ export function selectAssetActivity({
   const rows = items.flatMap((item): AssetActivityRow[] => {
     const row = rowOf(item, asset.decimals)
     if (!row) return []
-    const { kind, status, units, since } = row
+    const { kind, status, units, since, unpriced } = row
     return [
       {
         item,
         kind,
         status,
         ts: item.ts,
-        ...(status === "pending" && kind === "deposit"
+        ...(status === "pending" && kind === "deposit" && !unpriced
           ? { arriving: { at: since === undefined ? undefined : arrivalAhead(grid, since, now) } }
           : {}),
-        sign: status === "recovered" ? "" : kind === "deposit" ? "+" : MINUS,
+        sign: status === "recovered" || unpriced ? "" : kind === "deposit" ? "+" : MINUS,
         figure: assetFigure(units, asset.decimals, asset.symbol, PLACES),
-        usd: unitsUsd(units, asset.decimals, price),
+        usd: unpriced ? undefined : unitsUsd(units, asset.decimals, price),
+        ...(unpriced && { unpriced }),
       },
     ]
   })
-  const running = (row: AssetActivityRow) => (row.status === "pending" ? 0 : 1)
-  return rows.sort((a, b) => running(a) - running(b) || b.ts - a.ts).slice(0, limit)
+  return rows.sort(runningThenNewest).slice(0, limit)
+}
+
+const running = (row: AssetActivityRow) => (row.status === "pending" ? 0 : 1)
+const runningThenNewest = (a: AssetActivityRow, b: AssetActivityRow) =>
+  running(a) - running(b) || b.ts - a.ts
+
+/**
+ * The Investments overview's activity rows: what moves each investing asset the wallet knows,
+ * those still running first, then the newest; at most `limit`. Undefined until the feed and the
+ * assets are read, so every row shows at once. None once the assets' read failed: the overview's
+ * asset list reports it. A row's dollar worth shows once the prices are read.
+ */
+export function selectInvestPreview({
+  feed,
+  assets,
+  prices,
+  symbolOf,
+  grid,
+  now,
+  limit,
+}: {
+  feed: Pick<Feed, "items" | "hydrated">
+  /** Every investing asset, with its decimals, read in one load. */
+  assets: QueryState<readonly SpotAsset[]>
+  prices: QueryState<readonly SpotPriceRead[]>
+  /** The symbol an asset's amounts show. */
+  symbolOf: (id: string) => string
+  grid: ArrivalGrid | undefined
+  now: number
+  limit: number
+}): AssetActivityRow[] | undefined {
+  if (!feed.hydrated || assets.status === "pending") return undefined
+  if (assets.status === "failed") return []
+  const priced = prices.status === "ready" ? prices.value : []
+  return assets.value
+    .flatMap((asset) => {
+      const read = priced.find((p) => p.asset.id === asset.id)
+      return selectAssetActivity({
+        items: feed.items.filter((item) => movesAsset(item, asset)),
+        asset: { decimals: asset.decimals, symbol: symbolOf(asset.id) },
+        price: read && !("failed" in read) ? read : undefined,
+        grid,
+        now,
+        limit,
+      })
+    })
+    .sort(runningThenNewest)
+    .slice(0, limit)
 }
