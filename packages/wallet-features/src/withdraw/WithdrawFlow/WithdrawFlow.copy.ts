@@ -160,7 +160,7 @@ export default {
       withdrawal: "Withdrawal fee",
       fast: "Speed-up fee",
       gas: "Fee for adding ETH",
-      bridge: "Cross-chain fee",
+      bridge: "Cross-chain fee (Across)",
     },
     speedLabel: "Speed",
     standard: "Standard",

@@ -16,6 +16,7 @@ import {
   type HomeQuickAction,
   type StackMark,
 } from "@obsidion/web-ds"
+import type { ReactNode } from "react"
 import { investTotal, type InvestLineFigures } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import {
@@ -33,8 +34,9 @@ import { investMailingListLink } from "../mailingList"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { CoinIcon } from "../../parts/CoinIcon/CoinIcon"
 import { HIDDEN_BALANCE, splitCents } from "../../parts/format"
-import { useOpened } from "../../parts/useScreenFlow"
+import { Opened, useOpened } from "../../parts/useScreenFlow"
 import { INVEST_PATH } from "../../shell/navPaths"
+import { useInvestNew } from "../useInvestNew"
 import { InvestSheets, useInvestActions } from "../InvestSheets/InvestSheets"
 import { WorthAndMove } from "../../parts/WorthAndMove/WorthAndMove"
 import copy from "@obsidion/wallet-features/invest/InvestScreen/InvestScreen.copy"
@@ -54,9 +56,12 @@ const MORE_SOON: readonly StackMark[] = [
  */
 export function InvestScreen({
   openMigrationDialog,
+  activity,
 }: {
   /** Opens the upgrade dialog, for an account that must upgrade before it deposits. */
   openMigrationDialog: () => void
+  /** The assets' activity, which Activity draws. */
+  activity?: ReactNode
 }) {
   const navigate = useNavigate()
   const analytics = useAnalytics()
@@ -70,6 +75,7 @@ export function InvestScreen({
   const symbolOf = ({ asset }: InvestLineFigures) => assetSymbol(page.config.investCopy, asset.id)
   const nameOf = (line: InvestLineFigures) =>
     page.config.investCopy[line.asset.id]?.name ?? symbolOf(line)
+  const { seen } = useInvestNew(true)
   useOpened(() => analytics.fireEvent("invest_opened"))
 
   if (!investOpen(page.config.invest, invest))
@@ -102,6 +108,7 @@ export function InvestScreen({
   ]
   return (
     <>
+      <Opened fire={seen} />
       <div
         className={styles.page}
         data-testid="invest"
@@ -181,6 +188,7 @@ export function InvestScreen({
             </MenuList>
           )}
         </Section>
+        {activity}
         <div className={styles.moreSoon}>
           <ComingSoonCard
             plain

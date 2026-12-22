@@ -206,6 +206,21 @@ export interface WithdrawalRecord {
   }
 
   /**
+   * A withdrawal as ETH on the deployment's `MultiStepExecutor`: the burn pays `executor`, whose
+   * release buys USDC through the PSM, swaps it to WETH and unwraps it to `recipient`. A swap below
+   * `minOut` reverts the release, and the recovery account can then `recover` the DAI.
+   * `receivedAmount` counts the ETH, wei.
+   */
+  executorSwap?: {
+    executor: Address
+    /** What the recovery salt derives from. */
+    nonce: Hex
+    /** The least ETH the recipient gets, wei (bigint as string). */
+    minOut: string
+    /** The adapter that unwraps the WETH: its WETH `Withdrawal` log counts the ETH the release paid. */
+    wethAdapter: Address
+  }
+  /**
    * A withdrawal of wrapped ether as ETH on the deployment's `MultiStepExecutor`: the burn pays
    * `executor`, whose release unwraps what the tips leave and pays it to `recipient`. A recipient
    * that refuses ETH reverts the release, and the recovery account can then `recover` the WETH.
@@ -225,26 +240,12 @@ export interface WithdrawalRecord {
   }
 
   /**
-   * A bridge-out: the burn pays `swapEscrow`, an Across escrow from `swapEscrowFactory`, which swaps
-   * the DAI into `swapOutput` and deposits it to Across for `recipient` on `chainId`.
+   * A bridge-out: the burn pays the DAI into `swapOutput`, deposited to Across for `recipient` on
+   * `chainId`. With `executor`, the burn pays the deployment's `MultiStepExecutor`, whose release
+   * converts and deposits. Without it, the burn pays `swapEscrow`, an Across escrow from
+   * `swapEscrowFactory`, which a later L1 tx runs.
    */
-  bridgeOut?: {
-    /** The bridge that carries it. */
-    provider: BridgeOutProviderId
-    chainId: number
-    chainName: string
-    /** Output-token units the recipient receives at the swap floor (bigint as string). */
-    minReceived: string
-    /** Input-token units Across keeps (bigint as string). */
-    acrossFee: string
-    nonce: Hex
-    recoveryCommitment: Hex
-    relayerTip: string
-    /** The Across fill on `chainId`, once it lands. */
-    fillTxHash?: Hex
-    /** Output-token units the fill paid the recipient (bigint as string), once read. */
-    filledAmount?: string
-  }
+  bridgeOut?: BridgeOutRecord
 
   /** L1 tx of the escrow execution that paid the recipient (set at `done` on a swap). */
   swapExecuteTxHash?: Hex
@@ -422,6 +423,47 @@ export interface WithdrawalRecord {
    * write "unknown"; read sites default to "unknown" for legacy records.
    */
   walletProvider?: string
+}
+
+/** A bridge-out's record: its Across deposit, and the rail that made it. */
+export type BridgeOutRecord = BridgeOutDeposit & (BridgeOutOnEscrow | BridgeOutOnExecutor)
+
+interface BridgeOutDeposit {
+  /** The bridge that carries it. */
+  provider: BridgeOutProviderId
+  chainId: number
+  chainName: string
+  /** Output-token units the recipient receives at the swap floor (bigint as string). */
+  minReceived: string
+  /** Input-token units Across keeps (bigint as string). */
+  acrossFee: string
+  nonce: Hex
+  /**
+   * The L1 run's tip, in DAI (bigint as string): the escrow run's on an escrow, the release's on
+   * the executor. The record's own `relayerTip` is the withdrawal relayer's, which the executor
+   * rail never pays.
+   */
+  relayerTip: string
+  /** The Across fill on `chainId`, once it lands. */
+  fillTxHash?: Hex
+  /** Output-token units the fill paid the recipient (bigint as string), once read. */
+  filledAmount?: string
+}
+
+/** A bridge-out through an Across escrow, which commits to its recovery. */
+interface BridgeOutOnEscrow {
+  recoveryCommitment: Hex
+  executor?: never
+  refundTo?: never
+}
+
+/** A bridge-out on the deployment's `MultiStepExecutor`, whose payload commits to its recovery. */
+interface BridgeOutOnExecutor {
+  /** The `MultiStepExecutor` the burn pays, which deposits to Across in the release. */
+  executor: Address
+  /** Who Across refunds an unfilled deposit to: the burn's recovery account. */
+  refundTo: Address
+  recoveryCommitment?: never
 }
 
 /** Phases that stop watching and stamp `endTime`. */

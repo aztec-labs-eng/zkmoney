@@ -4,7 +4,8 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { getAddress, type Address, type Hex } from "viem"
 import { SkyRoute, predictSkyEscrowAddressLocally } from "@obsidion/app-client/sky/sky_savings.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
-import { planSwapOnWithdraw } from "../../../src/oxide/escrow/swapOnWithdraw.js"
+import { SwapRoute } from "@obsidion/l1-contracts/swap_on_withdraw.js"
+import { predictSwapEscrow } from "../../../src/oxide/escrow/swapOnWithdraw.js"
 import {
   acrossBridgeEscrowArgs,
   predictAcrossBridgeEscrowAddressLocally,
@@ -35,6 +36,18 @@ const SWAP: SwapWithdrawalMemo = {
   daiForGas: 0n,
   minEthForGas: 0n,
 }
+const SWAP_ESCROW = predictSwapEscrow(SWAP.factory, {
+  layout: "v2",
+  args: {
+    route: SwapRoute.USDC,
+    recipient: SWAP.recipient,
+    daiForGas: SWAP.daiForGas,
+    minEthForGas: SWAP.minEthForGas,
+    recoveryCommitment: SWAP.recoveryCommitment,
+    relayerTip: SWAP.relayerTip,
+    nonce: SWAP.nonce,
+  },
+})
 
 const SKY: SkyWithdrawalMemo = {
   route: SkyRoute.Unstake,
@@ -62,19 +75,6 @@ const BRIDGE_ESCROW = predictAcrossBridgeEscrowAddressLocally(
   BRIDGE.factory,
   acrossBridgeEscrowArgs(BRIDGE.token, BRIDGE.chainId, { ...BRIDGE, acrossFee: BRIDGE.fee })!,
 )
-
-const PLAN = planSwapOnWithdraw({
-  swapEscrowFactoryV2: SWAP.factory,
-  output: SWAP.output,
-  l1Recipient: SWAP.recipient,
-  recovery: RECOVERY,
-  amount: 100n * 10n ** 18n,
-  withdrawalFee: 0n,
-  withdrawalRelayerTip: 0n,
-  proverTip: 0n,
-  relayerTip: SWAP.relayerTip,
-  nonce: SWAP.nonce,
-})
 
 const hex = (s: string) => [...Buffer.from(s.slice(2), "hex")]
 const entry = (type: number, value: number[]) => [type, value.length, ...value]
@@ -234,6 +234,8 @@ describe("withdrawalMemo", () => {
 
   it.each([
     ["a stablecoin payout", "stablecoin", 0x11],
+    ["an executor bridge-out", "executorBridge", 0x12],
+    ["an executor swap", "executorSwap", 0x13],
     ["an executor unwrap", "executorUnwrap", 0x14],
   ] as const)("round-trips %s's nonce, alone", (_name, kind, tag) => {
     const nonce = `0x${"9a".repeat(32)}` as const
@@ -241,7 +243,7 @@ describe("withdrawalMemo", () => {
     const memo = memoOf(nonce)
     expect([...memo]).toEqual([0x01, tag, 32, ...hex(nonce)])
     expect(decodeWithdrawalMemo(memo)).toEqual({ [kind]: { nonce } })
-    const nonces = [0x10, 0x11, 0x14].filter((other) => other !== tag)
+    const nonces = [0x10, 0x11, 0x12, 0x13, 0x14].filter((other) => other !== tag)
     for (const other of [...nonces.map((t) => entry(t, hex(nonce))), swapBytes().slice(1)]) {
       expect(decode([...memo, ...other])).toEqual({})
     }
@@ -267,6 +269,8 @@ describe("withdrawalMemo", () => {
       bridgeMinReceived: 0x0f,
       vaultMoveNonce: 0x10,
       stablecoinNonce: 0x11,
+      executorBridgeNonce: 0x12,
+      executorSwapNonce: 0x13,
       executorUnwrapNonce: 0x14,
     })
     const tags = Object.values(WITHDRAWAL_MEMO_TAGS)
@@ -350,7 +354,7 @@ describe("withdrawalMemo", () => {
 
 describe("memoForEscrow", () => {
   it.each([
-    ["swap", { swap: SWAP }, PLAN.escrow],
+    ["swap", { swap: SWAP }, SWAP_ESCROW],
     ["Sky move", { sky: SKY }, SKY_ESCROW],
     ["bridge-out", { bridge: BRIDGE }, BRIDGE_ESCROW],
   ])("keeps a %s whose args derive the escrow the burn paid", (_, memo, escrow) => {
@@ -359,15 +363,15 @@ describe("memoForEscrow", () => {
   })
 
   it.each([
-    ["swap", { swap: { ...SWAP, recipient: RECOVERY.account } }, PLAN.escrow],
-    ["swap", { swap: { ...SWAP, daiForGas: 1n } }, PLAN.escrow],
+    ["swap", { swap: { ...SWAP, recipient: RECOVERY.account } }, SWAP_ESCROW],
+    ["swap", { swap: { ...SWAP, daiForGas: 1n } }, SWAP_ESCROW],
     ["swap", { swap: SWAP }, SWAP.factory],
     ["Sky move", { sky: { ...SKY, nonce: SWAP.nonce } }, SKY_ESCROW],
     ["Sky move", { sky: { ...SKY, route: SkyRoute.Stake } }, SKY_ESCROW],
     ["bridge-out", { bridge: { ...BRIDGE, minReceived: 1n, fee: 1n } }, BRIDGE_ESCROW],
     ["bridge-out", { bridge: { ...BRIDGE, chainId: 1 } }, BRIDGE_ESCROW],
     ["bridge-out", { bridge: { ...BRIDGE, token: "USDC" as const } }, BRIDGE_ESCROW],
-    ["nothing", {}, PLAN.escrow],
+    ["nothing", {}, SWAP_ESCROW],
   ])("drops a %s that does not", (_, memo, escrow) => {
     expect(memoForEscrow(memo, escrow)).toEqual({})
   })

@@ -184,7 +184,7 @@ export function MoveFundsSheet({
   // Funds going into a vault need its terms accepted, here or on an earlier move into it; a move
   // out is the user's own funds coming back. Kept by that vault: one provider's terms never stand
   // for another's.
-  const remembered = useStore(session.savingsTerms.view, ({ records }) =>
+  const remembered = useStore(session.termsAcceptances.view, ({ records }) =>
     termsAccepted(records, termsRow),
   )
   const [acceptedFor, setAcceptedFor] = useState<string>()
@@ -366,7 +366,7 @@ export function MoveFundsSheet({
     setPhase("working")
     const operationId = moveOperationId()
     try {
-      if (termsRow) await bestEffort("unknown", session.savingsTerms.accept(termsRow))
+      if (termsRow) await bestEffort("unknown", session.termsAcceptances.accept(termsRow))
       const moves = await session.moveCommands?.ready()
       if (!moves) throw new WalletError("account.locked", "moves need a signed-in account")
       if (intoFigures) {

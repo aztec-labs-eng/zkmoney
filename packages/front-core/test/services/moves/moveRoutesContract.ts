@@ -23,6 +23,9 @@ import type {
   RouteHolding,
 } from "../../../src/core/services/moves/types"
 
+/** What an escrow's run reads of its move: the escrow, and where its route deposits. */
+export type EscrowRun = Pick<RailMove<"skyEscrow">, "escrow" | "direction" | "recipientCommitment">
+
 export interface L1Tx {
   txHash: Hash
   blockNumber: bigint
@@ -44,7 +47,7 @@ export interface MoveL1 {
    * Anyone runs the burn's escrow, which deposits into its route's destination portal under the
    * burn's commitment in the same tx; `assets`: what the vault took in or paid out.
    */
-  run: (burn: BuiltBurn<"skyEscrow">) => Promise<L1Tx & { assets: bigint; deposit: MoveDeposit }>
+  run: (move: EscrowRun) => Promise<L1Tx & { assets: bigint; deposit: MoveDeposit }>
   /** A release pays `escrow` `amount` of the token a recovery returns, and nothing runs it. */
   fund: (escrow: Address, amount: bigint) => Promise<L1Tx>
   /** Any account sends `call`; a run names the escrow it empties. */
@@ -70,8 +73,8 @@ export interface MoveRoutesSubject<
   /** A token `token` reads, and what it reads. */
   token: { address: Address; symbol: string; decimals: number }
   keys: RecoveryKeys
-  /** The escrow tip `quote` prices; undefined for a rail without an escrow. */
-  escrowTip: (quote: Q) => bigint | undefined
+  /** The burn an older build built, on a rail that starts no moves. */
+  olderBurn?: (l1: L1, route: R, args: MoveArgs) => BuiltBurn<H["rail"]>
   /** The token an unrun escrow's recovery returns for a move in `direction`. */
   recoveredToken: (route: R, direction: MoveDirection) => Address
 }
@@ -92,9 +95,9 @@ export const sides = <Side>(pair: { base: Side; held: Side }, direction: MoveDir
     ? { source: pair.base, destination: pair.held }
     : { source: pair.held, destination: pair.base }
 
-function escrowBurn(built: BuiltBurn): BuiltBurn<"skyEscrow"> {
-  if (built.rail !== "skyEscrow") throw new Error(`a ${built.rail} burn pays no escrow`)
-  return built
+function escrowMove(move: RailMove<BuiltBurn["rail"]>): EscrowRun {
+  if (move.rail !== "skyEscrow") throw new Error(`a ${move.rail} move pays no escrow`)
+  return move
 }
 
 /** A tx that paid an escrow, as the move's release: its log at `logIndex`, by default its first. */
@@ -141,9 +144,13 @@ export function moveRoutesContract<
 >(subject: MoveRoutesSubject<L1, H, R, Q>): void {
   const { holding, amount, keys } = subject
   const isEscrowRail = holding.rail === "skyEscrow"
+  const starts = !subject.olderBurn
+  /** The L1 each case's port reads, for the burns an older build built on it. */
+  const l1Of = new WeakMap<MoveRoutes<H, R, Q>, L1>()
   const open = async () => {
     const l1 = await subject.l1()
     const routes = subject.routes(l1)
+    l1Of.set(routes, l1)
     return { l1, routes, route: await routes.read(holding) }
   }
   const build = async (
@@ -152,7 +159,6 @@ export function moveRoutesContract<
     direction: MoveDirection,
     nonce = NONCE,
   ) => {
-    const quote = await routes.quote(route, direction, amount)
     const from = AztecAddress.fromBigIntUnsafe(1n)
     const args: MoveArgs = {
       direction,
@@ -162,8 +168,13 @@ export function moveRoutesContract<
       recipientCommitment: await routes.commitment(new Fr(1n), from),
       recovery: { salt: keys.salt, account: keys.account },
     }
-    const built = routes.build(route, args, quote)
-    return { built, args, quote, move: moveOf(built, args, holding) }
+    const { quote, build: started } = routes
+    const built =
+      quote && started
+        ? started(route, args, await quote(route, direction, amount))
+        : subject.olderBurn?.(l1Of.get(routes) as L1, route, args)
+    if (!built) throw new Error("the rail neither starts moves nor names an older build's burn")
+    return { built, args, move: moveOf(built, args, holding) }
   }
   const recovery = async (
     routes: MoveRoutes<H, R, Q>,
@@ -184,65 +195,39 @@ export function moveRoutesContract<
     expect(isAddressEqual(route.held.token, holding.held.underlying as Address)).toBe(true)
   })
 
-  it("quotes either way less than the burn, with floors at or below its figures", async () => {
-    const { routes, route } = await open()
-    for (const direction of DIRECTIONS) {
-      const quote = await routes.quote(route, direction, amount)
-      expect(quote.routed).toBeGreaterThan(0n)
-      expect(quote.routed + quote.relayerTip).toBeLessThanOrEqual(amount)
-      expect(quote.minOut).toBeLessThanOrEqual(quote.expectedOut)
-      expect(quote.conversionMinOut).toBeLessThanOrEqual(quote.conversionOut)
-    }
-  })
+  it.runIf(starts)(
+    "quotes either way less than the burn, with floors at or below its figures",
+    async () => {
+      const { routes, route } = await open()
+      for (const direction of DIRECTIONS) {
+        const quote = await routes.quote?.(route, direction, amount)
+        if (!quote) throw new Error("the rail starts moves")
+        expect(quote.routed).toBeGreaterThan(0n)
+        expect(quote.routed + quote.relayerTip).toBeLessThanOrEqual(amount)
+        expect(quote.minOut).toBeLessThanOrEqual(quote.expectedOut)
+        expect(quote.conversionMinOut).toBeLessThanOrEqual(quote.conversionOut)
+        // The multi-step executor takes no fee: what the tips leave is routed.
+        expect(quote.withdrawalFee).toBe(0n)
+        expect(quote.relayerTip + quote.routed).toBe(amount)
+      }
+    },
+  )
 
-  // An escrow rail's move in pays the base's plain executor, which takes a fee; the multi-step
-  // executor takes none.
-  it("charges a fee only on an escrow rail's move in, and routes what the fee and tips leave", async () => {
-    const { l1, routes, route } = await open()
-    const quote = {
-      in: await routes.quote(route, "in", amount),
-      out: await routes.quote(route, "out", amount),
-    }
-    if (isEscrowRail) expect(l1.withdrawalFee).toBeGreaterThan(0n)
-    expect(quote.in.withdrawalFee).toBe(isEscrowRail ? l1.withdrawalFee : 0n)
-    expect(quote.out.withdrawalFee).toBe(0n)
-    for (const q of [quote.in, quote.out])
-      expect(q.relayerTip + q.withdrawalFee + q.routed).toBe(amount)
-  })
-
-  it("builds either way a burn of its rail, which carries its args; an escrow burn its tip", async () => {
+  it.runIf(starts)("builds either way a burn of its rail, which carries its args", async () => {
     const { routes, route } = await open()
     expect(routes.rail).toBe(holding.rail)
-    const skyRoutes = new Set<unknown>()
     for (const direction of DIRECTIONS) {
-      const { built, args, quote } = await build(routes, route, direction)
+      const { built, args } = await build(routes, route, direction)
       const burn: BuiltBurn = built
-      expect(burn.rail).toBe(holding.rail)
-      const tip = burn.rail === "skyEscrow" ? burn.escrow.tip : undefined
-      expect(tip).toBe(subject.escrowTip(quote))
-      if (burn.rail === "executor") {
-        const { destination } = sides(route, direction)
-        expect(isAddressEqual(burn.destination, destination.portal)).toBe(true)
-        const run = burn.withdrawal.multiStep
-        expect(run?.operation.executor.toString().toLowerCase()).toBe(burn.target.toLowerCase())
-        expect(run?.operation.amount).toBe(args.amount)
-        const memo = run?.operation.recoveryMemo ?? Buffer.alloc(0)
-        expect(decodeWithdrawalMemo(memo).vaultMove?.nonce).toBe(args.nonce)
-        expect(burn.withdrawal.escrow).toBeUndefined()
-        continue
-      }
-      expect(isAddressEqual(burn.target, burn.escrow.address)).toBe(true)
-      const paid = burn.withdrawal.escrow
-      expect(paid?.escrow.toString().toLowerCase()).toBe(burn.target.toLowerCase())
-      const sky = paid && "sky" in paid.memo ? paid.memo.sky : undefined
-      expect(sky).toMatchObject({
-        recipientCommitment: args.recipientCommitment,
-        nonce: args.nonce,
-        relayerTip: burn.escrow.tip,
-      })
-      skyRoutes.add(sky?.route)
+      if (burn.rail !== "executor") throw new Error(`a ${burn.rail} rail starts no moves`)
+      const { destination } = sides(route, direction)
+      expect(isAddressEqual(burn.destination, destination.portal)).toBe(true)
+      const run = burn.withdrawal.multiStep
+      expect(run?.operation.executor.toString().toLowerCase()).toBe(burn.target.toLowerCase())
+      expect(run?.operation.amount).toBe(args.amount)
+      const memo = run?.operation.recoveryMemo ?? Buffer.alloc(0)
+      expect(decodeWithdrawalMemo(memo).vaultMove?.nonce).toBe(args.nonce)
     }
-    if (isEscrowRail) expect(skyRoutes.size).toBe(2)
   })
 
   it("commits a deposit to a 32-byte field, one per secret and recipient", async () => {
@@ -311,16 +296,16 @@ export function moveRoutesContract<
     "reads an escrow's run, the vault's figure and the run's deposit, only over its blocks",
     async () => {
       const { l1, routes, route } = await open()
-      const { built, move } = await build(routes, route, "in")
+      const { move } = await build(routes, route, "in")
       const other = await build(routes, route, "in", OTHER_NONCE)
-      const release = releasedIn(await l1.fund(escrowBurn(built).escrow.address, 97n))
+      const release = releasedIn(await l1.fund(escrowMove(move).escrow.address, 97n))
       const released = { ...move, release }
       const head = await routes.head()
       expect(await routes.outcome(route, released, { from: 0n, to: head })).toBeUndefined()
-      const otherRan = await l1.run(escrowBurn(other.built))
+      const otherRan = await l1.run(escrowMove(other.move))
       const atOther = { from: otherRan.blockNumber, to: otherRan.blockNumber }
       expect(await routes.outcome(route, released, atOther)).toBeUndefined()
-      const ran = await l1.run(escrowBurn(built))
+      const ran = await l1.run(escrowMove(move))
       const after = await l1.mine()
       const at = { from: ran.blockNumber, to: ran.blockNumber }
       expect(await routes.outcome(route, released, at)).toEqual({
@@ -341,8 +326,8 @@ export function moveRoutesContract<
     async () => {
       for (const direction of DIRECTIONS) {
         const { l1, routes, route } = await open()
-        const { built, move } = await build(routes, route, direction)
-        const burn = escrowBurn(built)
+        const { move } = await build(routes, route, direction)
+        const burn = escrowMove(move)
         await l1.run(burn)
         const release = releasedIn(await l1.fund(burn.escrow.address, 97n))
         const released = { ...move, release }
@@ -364,8 +349,8 @@ export function moveRoutesContract<
     "reads no run its release's own tx logs before the release, and the first run after it",
     async () => {
       const { l1, routes, route } = await open()
-      const { built, move } = await build(routes, route, "in")
-      const burn = escrowBurn(built)
+      const { move } = await build(routes, route, "in")
+      const burn = escrowMove(move)
       const dust = await l1.run(burn)
       await l1.fund(burn.escrow.address, 97n)
       const released = { ...move, release: releasedIn(dust, 2) }
@@ -385,8 +370,8 @@ export function moveRoutesContract<
     "reads the deposit the move's run made, not one another tx made to the move's commitment",
     async () => {
       const { l1, routes, route } = await open()
-      const { built, move } = await build(routes, route, "in")
-      const burn = escrowBurn(built)
+      const { move } = await build(routes, route, "in")
+      const burn = escrowMove(move)
       const release = releasedIn(await l1.fund(burn.escrow.address, 97n))
       const { destination } = sides(route, "in")
       await l1.deposit(destination.portal, move.recipientCommitment, 5n)
@@ -409,9 +394,9 @@ export function moveRoutesContract<
         const other = await build(routes, route, direction, OTHER_NONCE)
         const empty = { code: "move.escrowEmpty" }
         await expect(recovery(routes, route, mine)).rejects.toMatchObject(empty)
-        const release = releasedIn(await l1.fund(escrowBurn(mine.built).escrow.address, 97n))
+        const release = releasedIn(await l1.fund(escrowMove(mine.move).escrow.address, 97n))
         const released = { ...mine.move, release }
-        await l1.fund(escrowBurn(other.built).escrow.address, 97n)
+        await l1.fund(escrowMove(other.move).escrow.address, 97n)
         const otherSent = await l1.send(await recovery(routes, route, other))
         const atOther = { from: otherSent.blockNumber, to: otherSent.blockNumber }
         expect(await routes.outcome(route, released, atOther)).toBeUndefined()
@@ -435,7 +420,7 @@ export function moveRoutesContract<
     async () => {
       const { l1, routes, route } = await open()
       const made = await build(routes, route, "in")
-      const burn = escrowBurn(made.built)
+      const burn = escrowMove(made.move)
       const release = releasedIn(await l1.fund(burn.escrow.address, 97n))
       const released = { ...made.move, release }
       const call = await recovery(routes, route, made)
@@ -450,7 +435,7 @@ export function moveRoutesContract<
 
       const again = await open()
       const first = await build(again.routes, again.route, "in")
-      const paid = escrowBurn(first.built)
+      const paid = escrowMove(first.move)
       const releasedFirst = {
         ...first.move,
         release: releasedIn(await again.l1.fund(paid.escrow.address, 97n)),

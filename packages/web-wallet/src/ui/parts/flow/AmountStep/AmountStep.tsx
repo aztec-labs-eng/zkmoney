@@ -16,6 +16,8 @@ interface AmountField {
   value: string
   /** Unset, the field is read-only. */
   onChange?: (text: string) => void
+  /** The figure waits on a read, as on a quote: it shimmers, as a fee being quoted does, and is read-only. */
+  loading?: boolean
   /** Replaces the field's default accessible name. */
   ariaLabel?: string
   inputTestId?: string
@@ -83,8 +85,10 @@ export function AmountStep({
       placeholder="0"
       aria-label={field.ariaLabel ?? label}
       data-testid={field.inputTestId}
-      readOnly={!field.onChange}
-      value={field.value}
+      className={field.loading ? "ww-available" : undefined}
+      aria-busy={field.loading || undefined}
+      readOnly={field.loading || !field.onChange}
+      value={field.loading && !field.value ? "0" : field.value}
       onChange={(e) => field.onChange?.(decimalInput(e.target.value.trim()))}
     />
   )

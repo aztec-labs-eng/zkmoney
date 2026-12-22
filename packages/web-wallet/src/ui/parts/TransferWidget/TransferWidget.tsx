@@ -116,14 +116,11 @@ export function TransferWidget({ from, to }: { from: TransferSide; to: TransferS
           </span>
           <div className={styles.row}>
             <span className={styles.amount}>
-              {side.approx ? (
-                <span className={styles.approx}>
-                  <span aria-hidden>{copy.approx}</span>
-                  {side.amount}
-                </span>
-              ) : (
-                side.amount
-              )}
+              {/* One wrapper either way: a field keeps its focus while its "≈" comes and goes. */}
+              <span className={side.approx ? styles.approx : styles.exact}>
+                {side.approx && <span aria-hidden>{copy.approx}</span>}
+                {side.amount}
+              </span>
               {/* An empty note keeps its line, so a note arriving does not move the card. */}
               <small>{side.note || "\u00a0"}</small>
             </span>

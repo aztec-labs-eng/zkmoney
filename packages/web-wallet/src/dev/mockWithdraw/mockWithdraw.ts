@@ -207,6 +207,7 @@ function bridgeQuote(amountAtomic: bigint, proverTip: bigint, decimals: number):
       priorityFee: 500_000_000n,
     },
     withdrawalFee: BASE_FEE - WITHDRAW_RELAYER_TIP,
+    withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
     proverTip,
   }
 }
@@ -659,9 +660,7 @@ export function withdrawMock(
 ): DemoMock | undefined {
   const def = WITHDRAW_MOCKS[name as WithdrawMockName]
   if (!def) return undefined
-  const routes = def.noBridge
-    ? []
-    : bridgeOutChains(config, DEMO_OXIDE_TUPLE.acrossBridgeEscrowFactory, DEMO_OXIDE_TUPLE)
+  const routes = def.noBridge ? [] : bridgeOutChains(config, DEMO_OXIDE_TUPLE)
   const reads = readsOf(def)
   const loaders: Partial<PageLoaders> = {
     bridgeOutRoutes: async () => routes,

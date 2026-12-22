@@ -63,7 +63,11 @@ import { createAztecDeploymentWallet } from "./sandboxDeploymentWallet.js"
 import { deploySkyBridge, type SkyBridge } from "./lib/sandboxSky.js"
 import { readForkSky, skyVariables, wardDevAccounts } from "./lib/sandboxFork.js"
 import { deployVaults, readSandboxVaults, type SandboxVault } from "./lib/sandboxHoldings.js"
-import { deployMultiStep, mainnetExternals } from "./lib/sandboxMultiStep.js"
+import {
+  deployMultiStep,
+  deployMultiStepContracts,
+  mainnetExternals,
+} from "./lib/sandboxMultiStep.js"
 import { MULTI_STEP_KEY, vaultFeature, vaultFeatureKey } from "./lib/holdingFeatures.js"
 import { WETH_DEPOSIT_SWEEP_TIP, WETH_ROW, deployWethBridge } from "./lib/sandboxWeth.js"
 import {
@@ -2091,6 +2095,8 @@ export async function deployLocalOxideSandbox(params: {
         vaultFeature({ base: DAI_ROW, held: vault.tag, conversion: vault.conversion }),
       ]),
     )
+    // With no vault, an L1 that holds mainnet's contracts still gets the executor its Sky moves and ETH payouts
+    // run through, deployed contract by contract: the E2E world's in-process L1 runs no Etherplan.
     const multiStep =
       vaults.length > 0
         ? await deployMultiStep({
@@ -2100,6 +2106,13 @@ export async function deployLocalOxideSandbox(params: {
             deployer: deployer.address,
             stateRoot: ETHERPLAN_STATE_DIR,
             externals: forkedSky && mainnetExternals(),
+            skyDaiUsds: forkedSky?.daiUsds,
+          })
+        : forkedSky
+        ? await deployMultiStepContracts({
+            client: extendedClient,
+            externals: mainnetExternals(),
+            skyDaiUsds: forkedSky.daiUsds,
           })
         : undefined
 

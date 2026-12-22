@@ -3,7 +3,12 @@
  * and the engine's tasks under a runtime. Every move goes through the engine.
  */
 import type { Pace } from "@obsidion/core/cadence"
-import { holdingCatalog, type ExecutorHolding, type SkyEscrowHolding } from "@obsidion/core/oxide"
+import {
+  holdingCatalog,
+  type ExecutorHolding,
+  type Holding,
+  type SkyEscrowHolding,
+} from "@obsidion/core/oxide"
 import {
   balanceScope,
   bindRail,
@@ -26,6 +31,7 @@ import {
   skyEscrowRoutes,
   startRuntime,
   withdrawalTracker,
+  type BoundRail,
   type Database,
   type HoldingsL1,
   type MovePorts,
@@ -33,7 +39,7 @@ import {
   type TrackerRails,
   type Withdrawals,
 } from "@obsidion/front-core/headless"
-import { L1WithdrawalFinalizationReader, registerBroadcaster } from "@obsidion/sdk"
+import { L1WithdrawalFinalizationReader } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
 import { accountPaths, openAccount, type AccountEnv, type OpenedAccount } from "./account.js"
 import { fileBackend } from "./fileBackend.js"
@@ -137,6 +143,26 @@ export type HoldingsSession = Awaited<ReturnType<typeof startSession>>
 
 type ReaderClient = ConstructorParameters<typeof L1WithdrawalFinalizationReader>[0]
 
+const isSky = (holding: Holding): holding is SkyEscrowHolding => holding.rail === "skyEscrow"
+
+/** The vaults, and Sky's savings where the executor can move them. */
+export const onExecutor = (holdings: readonly Holding[]): ExecutorHolding[] => [
+  ...holdings.filter((h): h is ExecutorHolding => h.rail === "executor"),
+  ...holdings.filter(isSky).flatMap((holding) => holding.executorView ?? []),
+]
+
+/** The rails a session binds: the executor's, and Sky's escrow rail for its own moves. */
+export function holdingRails(
+  holdings: readonly Holding[],
+  listed: ReadonlySet<string>,
+  routes: { executor: ReturnType<typeof executorRoutes>; sky: ReturnType<typeof skyEscrowRoutes> },
+): BoundRail[] {
+  return [
+    bindRail({ routes: routes.executor, holdings: onExecutor(holdings), listed }),
+    bindRail({ routes: routes.sky, holdings: holdings.filter(isSky), listed }),
+  ]
+}
+
 /** The saved account's session on the sandbox: its file database, node account and rails. */
 export async function openSession(
   env: AccountEnv,
@@ -168,17 +194,14 @@ async function accountSession(
   const { now } = clock
   const { wallet, account, l1 } = opened
   const { holdings } = served.holdings
-  const sky = holdings.filter((h): h is SkyEscrowHolding => h.rail === "skyEscrow")
-  const vaults = holdings.filter((h): h is ExecutorHolding => h.rail === "executor")
+  const sky = holdings.filter(isSky)
+  const vaults = onExecutor(holdings)
   const { holdings: listed } = holdingCatalog(served.holdings, served.listed)
   const listedIds = new Set(listed.map((h) => h.id))
   const db = openDatabase(fileBackend(accountPaths(stateDir, alias).db))
   const withdrawals = createWithdrawals({ db, now })
   const live = memoryStore<ReadonlySet<string>>(new Set())
-  const routes = skyEscrowRoutes({
-    l1,
-    broadcaster: (address) => registerBroadcaster(wallet, wallet.contractService, address),
-  })
+  const routes = skyEscrowRoutes({ l1 })
   const reader = (d: { portal: Hex }) =>
     new L1WithdrawalFinalizationReader(l1 as ReaderClient, { portal: d.portal })
   const deployment = { portal: served.main.portal as Hex, l2Token: served.main.l2Token }
@@ -200,14 +223,12 @@ async function accountSession(
     db,
     withdrawals,
     ports: {
-      rails: memoryStore([
-        bindRail({ routes, holdings: sky, listed: listedIds }),
-        bindRail({
-          routes: executorRoutes({ l1, eth: { chainId: BigInt(await l1.getChainId()) } }),
-          holdings: vaults,
-          listed: listedIds,
+      rails: memoryStore(
+        holdingRails(holdings, listedIds, {
+          executor: executorRoutes({ l1, eth: { chainId: BigInt(await l1.getChainId()) } }),
+          sky: routes,
         }),
-      ]).readonly,
+      ).readonly,
       account: nodeAccount({ opened, sky, vaults, withdrawals, live, now }),
     },
     tasks: [tracker],

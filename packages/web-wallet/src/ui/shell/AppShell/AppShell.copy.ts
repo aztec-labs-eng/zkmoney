@@ -15,6 +15,7 @@ export default {
     contacts: "Contacts",
     settings: "Settings",
     comingSoon: "Coming soon",
+    new: "New",
     feedback: "Give feedback",
   },
   identity: {
