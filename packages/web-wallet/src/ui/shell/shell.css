@@ -479,8 +479,8 @@
 }
 .ww-modal.ww-reg-sheet > .ww-modal__close {
   position: absolute;
-  top: 20px;
-  right: 20px;
+  top: 24px;
+  right: 24px;
   z-index: 1;
   margin: 0;
 }
@@ -1075,7 +1075,7 @@
 /* Past-user verification sheet and its results. */
 .ww-modal.ww-verify {
   position: relative;
-  width: min(500px, calc(100vw - 32px));
+  width: min(480px, calc(100vw - 32px));
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1086,7 +1086,7 @@
   overflow-wrap: anywhere;
 }
 .ww-modal.ww-verify > * {
-  width: min(368px, 100%);
+  width: 100%;
 }
 .ww-modal.ww-verify--result {
   gap: 12px;
@@ -1097,15 +1097,15 @@
   width: auto;
 }
 .ww-modal.ww-verify--result > .zkm-primary-btn {
-  width: min(368px, 100%);
+  width: 100%;
 }
 .ww-modal.ww-verify--result > button {
   margin-top: 12px;
 }
 .ww-modal.ww-verify > .ww-verify__close {
   position: absolute;
-  top: 22px;
-  right: 22px;
+  top: 24px;
+  right: 24px;
   z-index: 2;
   width: auto;
 }
@@ -2186,14 +2186,14 @@ dialog.ww-modal-overlay[data-closing] {
 }
 .ww-modal--create .ww-modal__close {
   position: absolute;
-  top: 20px;
-  right: 20px;
+  top: 24px;
+  right: 24px;
   margin: 0;
 }
 .ww-modal__back {
   position: absolute;
-  top: 20px;
-  left: 20px;
+  top: 24px;
+  left: 24px;
   z-index: 1;
 }
 /* The back button's corner is its card's, whatever the card's variant. */
@@ -2203,13 +2203,14 @@ dialog.ww-modal-overlay[data-closing] {
 .ww-modal--narrow {
   width: min(320px, calc(100vw - 32px));
 }
+/* A sheet's content lines up with its corner buttons, 24px in. */
 .ww-modal--create {
   --modal-pad-y: 40px;
-  --modal-pad-x: 64px;
+  --modal-pad-x: 24px;
   --sheet-pad-bottom: var(--modal-pad-y);
   /* What hangs under a control, such as a picker's menu, clears the bottom padding. */
   --sheet-inset-bottom: var(--sheet-pad-bottom);
-  width: min(500px, calc(100vw - 32px));
+  width: min(480px, calc(100vw - 32px));
   padding: var(--modal-pad-y) var(--modal-pad-x);
   overflow-x: hidden;
   overflow-y: auto;
@@ -2297,7 +2298,6 @@ dialog.ww-modal-overlay[data-closing] {
 @media (max-width: 640px) {
   .ww-modal--create {
     --modal-pad-y: 32px;
-    --modal-pad-x: 24px;
   }
   .ww-modal.ww-modal--page {
     padding: 20px;
@@ -3405,12 +3405,12 @@ dialog.ww-modal-overlay[data-closing] {
 /* Centered sheet: hero icon + title over a facts card (deposit warning, tx detail). */
 .ww-deposit-warning {
   position: relative;
-  width: min(500px, calc(100vw - 32px));
+  width: min(480px, calc(100vw - 32px));
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 40px;
-  padding: 40px 64px;
+  padding: 40px 24px;
   text-align: center;
   background: var(--surface-sheet);
   box-shadow: inset 0 0 0 1px var(--border-solid), 0 0 40px 33px rgba(0, 0, 0, 0.15);
@@ -3613,13 +3613,6 @@ dialog.ww-modal-overlay[data-closing] {
 .ww-deposit-warning.ww-deposit-sheet {
   gap: 24px;
   border-radius: 24px;
-}
-/* The bridge and withdraw sheets' from/to cards need the width for a token and its chain on one line. */
-@media (min-width: 641px) {
-  .ww-deposit-warning:is(.ww-bridge-sheet, .ww-withdraw-sheet) {
-    width: min(560px, calc(100vw - 32px));
-    padding-inline: 40px;
-  }
 }
 .ww-deposit-sheet .ww-deposit-warning__icon {
   margin-bottom: 0;
@@ -4583,7 +4576,7 @@ dialog.ww-modal-overlay[data-closing] {
 
 .ww-fund {
   gap: 24px;
-  padding: 32px 40px;
+  padding: 32px 24px;
   width: min(420px, calc(100vw - 32px));
 }
 .ww-fund__addr {
@@ -5581,18 +5574,18 @@ details[open] .ww-withdraw__warning-chevron {
   display: flex;
   flex-direction: column;
   gap: 24px;
-  padding: 32px;
+  padding: 32px 24px;
   --sheet-pad-bottom: 32px;
 }
 .ww-pay__close,
 .ww-pay__back {
   position: absolute;
-  top: 20px;
-  right: 20px;
+  top: 24px;
+  right: 24px;
 }
 .ww-pay__back {
   right: auto;
-  left: 20px;
+  left: 24px;
 }
 .ww-pay__head {
   display: flex;
@@ -5738,7 +5731,7 @@ details[open] .ww-withdraw__warning-chevron {
   display: flex;
   flex-direction: column;
   gap: 24px;
-  padding: 32px;
+  padding: 32px 24px;
   --sheet-pad-bottom: 32px;
 }
 .ww-txd__notice {
