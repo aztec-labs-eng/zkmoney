@@ -32,13 +32,6 @@ interface L1 {
   request: (args: never) => Promise<unknown>
 }
 
-/** The Sky feature's `variables` that name the contracts it binds, as oxide's deployment seed lists them. */
-export const skyVariables = (sky: SkyContracts): Record<string, string> => ({
-  skyDaiAddress: sky.dai.toLowerCase(),
-  skyUsdsAddress: sky.usds.toLowerCase(),
-  skyDaiUsdsAddress: sky.daiUsds.toLowerCase(),
-})
-
 /**
  * Mainnet's Sky when the L1 has all of it, which only a fork of mainnet does; undefined when it has none. An L1 with
  * part of it forked a block before Sky launched, and is refused.

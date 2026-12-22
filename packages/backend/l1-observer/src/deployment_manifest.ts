@@ -29,10 +29,6 @@ export interface Deployment {
   accountFactory?: Address;
   nameRegistry?: Address;
   feeToken?: Address;
-  swapEscrowFactory?: Address;
-  swapEscrowFactoryV2?: Address;
-  cctpBridgeEscrowFactory?: Address;
-  acrossBridgeEscrowFactory?: Address;
   fpcFunder?: Address;
   l2Token: string;
   rollupVersion: string;
@@ -268,16 +264,6 @@ function parseDeployment(value: unknown, where: string): Deployment {
     accountFactory: optionalContractField(entry, 'accountFactory', where),
     nameRegistry: optionalContractField(entry, 'nameRegistry', where),
     feeToken: optionalContractField(entry, 'feeToken', where),
-    swapEscrowFactory: optionalContractField(entry, 'swapEscrowFactory', where),
-    swapEscrowFactoryV2:
-      optionalContractField(entry, 'swapEscrowFactoryV2', where) ??
-      featureContractOf(entry, { project: 'swap', contract: 'swapEscrowFactory' }, where),
-    cctpBridgeEscrowFactory:
-      optionalContractField(entry, 'cctpBridgeEscrowFactory', where) ??
-      featureContractOf(entry, { project: 'cctp', contract: 'cctpBridgeEscrowFactory' }, where),
-    acrossBridgeEscrowFactory:
-      optionalContractField(entry, 'acrossBridgeEscrowFactory', where) ??
-      featureContractOf(entry, { project: 'across', contract: 'acrossBridgeEscrowFactory' }, where),
     fpcFunder: blankAddress(entry.fpcFunder) ? undefined : addressField(entry, 'fpcFunder', where),
     l2Token: aztecAddressField(entry, 'l2Token', where),
     rollupVersion: rollupVersionField(entry, where),
@@ -318,24 +304,6 @@ function migrationSourcesOf(entry: Record<string, unknown>, where: string): Migr
     ];
   });
   return sources.length === 0 ? undefined : sources;
-}
-
-function featureContractOf(
-  entry: Record<string, unknown>,
-  { project, contract }: { project: string; contract: string },
-  where: string,
-): Address | undefined {
-  const contracts = Object.entries(asRecord(entry.features)).flatMap(([key, value]) => {
-    const feature = asRecord(value);
-    if (feature.project !== project || !Object.values(asRecord(feature.bridges)).includes(entry.bridgeId)) {
-      return [];
-    }
-    return [contractField(asRecord(feature.contracts), contract, `${where}.features.${key}.contracts`)];
-  });
-  if (contracts.length > 1) {
-    throw new Error(`${where} has more than one ${project} feature: ${contracts.join(', ')}`);
-  }
-  return contracts[0];
 }
 
 function deployedAtBlockOf(entry: Record<string, unknown>, where: string): string | undefined {

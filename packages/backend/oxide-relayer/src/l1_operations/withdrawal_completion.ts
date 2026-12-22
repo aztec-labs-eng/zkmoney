@@ -22,8 +22,7 @@ export type OutboxStatus = { status: 'ready' } | { status: 'waiting' } | { statu
 
 /**
  * Completes an operation condition by `MessageInOutbox`. The operation's stored calldata is the finalization request
- * that the wallet broadcast in the initiation tx: the finalization data of the withdrawal. The operation can target
- * any contract that forwards to the portal; the withdrawal message names the portal.
+ * that the wallet broadcast in the initiation tx: the finalization data of the withdrawal.
  *
  * Completion consists of:
  * 1. Getting the L2 to L1 message witness,

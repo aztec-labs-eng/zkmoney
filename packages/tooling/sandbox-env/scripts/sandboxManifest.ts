@@ -2,8 +2,6 @@ import { existsSync, readFileSync } from "fs"
 import { resolve } from "path"
 import dotenv from "dotenv"
 import {
-  SKY_PROJECT,
-  SKY_ROLES,
   bridgeUnderlying,
   extractPinnedOxideEnvTuple,
   oxideManifestGroups,
@@ -47,13 +45,7 @@ export type SandboxBridgeOutputs = {
   portal: string
   l2Token: string
   deployedAtBlock?: string
-  depositSubsidy: string
-  withdrawalSubsidy: string
   proverSubsidy: string
-  plainWithdrawalExecutor: string
-  /** The Portal's second executor and the subsidy that relays its withdrawals: the fee token's bridge has them. */
-  stablecoinWithdrawalExecutor?: string
-  stablecoinWithdrawalSubsidy?: string
   /** The bridge's FPC funder and first-prover gadget, where a root deployed them. */
   fpcFunder?: string
   firstProverProofSubmitter?: string
@@ -69,32 +61,6 @@ export type SandboxFeature = {
   variables?: Record<string, string>
 }
 
-/** The sUSDS bridge and the Sky feature of a deployment's outputs, as core's holdings reader takes them. */
-export function skyOutputs(sky: {
-  /** The fee token's row key. */
-  daiRow: string
-  /** The sUSDS bridge. */
-  bridge: SandboxBridgeOutputs
-  skyWithdrawalExecutor: string
-  skyEscrowFactory: string
-  variables?: Record<string, string>
-}): { bridges: SandboxBridgeOutputs[]; features: Record<string, SandboxFeature> } {
-  return {
-    bridges: [sky.bridge],
-    features: {
-      sky: {
-        project: SKY_PROJECT,
-        bridges: { [SKY_ROLES.held]: sky.bridge.key, [SKY_ROLES.base]: sky.daiRow },
-        contracts: {
-          skyWithdrawalExecutor: sky.skyWithdrawalExecutor,
-          skyEscrowFactory: sky.skyEscrowFactory,
-        },
-        variables: sky.variables,
-      },
-    },
-  }
-}
-
 /** A deployment's contracts. The top-level bridge fields are the fee token's bridge. */
 export type OxideSandboxOutputs = {
   /** The fee token's row key. */
@@ -103,7 +69,6 @@ export type OxideSandboxOutputs = {
   registry: string
   accountMetadataRegistry: string
   accountFactory: string
-  paymaster: string
   depositSIPAFactory: string
   registrationSIPAFactory: string
   addPasskeySIPAFactory: string
@@ -123,18 +88,12 @@ export type OxideSandboxOutputs = {
   depositSIPAImplementation?: string
   registrationSIPAImplementation?: string
   addPasskeySIPAImplementation?: string
-  depositSubsidy: string
-  withdrawalSubsidy: string
   proverSubsidy: string
-  plainWithdrawalExecutor: string
-  stablecoinWithdrawalExecutor?: string
-  stablecoinWithdrawalSubsidy?: string
   fpcFunder?: string
   firstProverProofSubmitter?: string
   operationExecutor: string
   registrationController?: string
   namePortal?: string
-  swapEscrowFactoryV2?: string
   l2Token: string
   l2Broadcaster: string
   rollupVersion: string
@@ -178,36 +137,13 @@ const optional = (key: string, value: string | undefined): Record<string, string
 
 const isZero = (value: unknown): boolean => typeof value !== "string" || /^(0x)?0*$/i.test(value)
 
-type BridgeContract =
-  | "depositSubsidy"
-  | "withdrawalSubsidy"
-  | "proverSubsidy"
-  | "plainWithdrawalExecutor"
-  | "stablecoinWithdrawalExecutor"
-  | "stablecoinWithdrawalSubsidy"
-
-function requireContract(bridge: SandboxBridgeOutputs, key: BridgeContract): string {
-  const address = bridge[key]
-  if (address === undefined || isZero(address)) {
+function requireProverSubsidy(bridge: SandboxBridgeOutputs): string {
+  if (isZero(bridge.proverSubsidy)) {
     throw new Error(
-      `sandbox deployment ${bridge.portal} has no ${key} — the relayer refuses a zero address`,
+      `sandbox deployment ${bridge.portal} has no proverSubsidy — the relayer refuses a zero address`,
     )
   }
-  return address
-}
-
-/** A bridge's stablecoin withdrawal executor and subsidy, which come as a pair. */
-function stablecoinContracts(bridge: SandboxBridgeOutputs): Record<string, string> {
-  if (
-    bridge.stablecoinWithdrawalExecutor === undefined &&
-    bridge.stablecoinWithdrawalSubsidy === undefined
-  ) {
-    return {}
-  }
-  return {
-    stablecoinWithdrawalExecutor: requireContract(bridge, "stablecoinWithdrawalExecutor"),
-    stablecoinWithdrawalSubsidy: requireContract(bridge, "stablecoinWithdrawalSubsidy"),
-  }
+  return bridge.proverSubsidy
 }
 
 /** The ID of the bridge on row `key` of the deployment `label`. */
@@ -218,12 +154,7 @@ const feeTokenBridgeOf = (outputs: OxideSandboxOutputs): SandboxBridgeOutputs =>
   token: outputs.token,
   portal: outputs.portal,
   l2Token: outputs.l2Token,
-  depositSubsidy: outputs.depositSubsidy,
-  withdrawalSubsidy: outputs.withdrawalSubsidy,
   proverSubsidy: outputs.proverSubsidy,
-  plainWithdrawalExecutor: outputs.plainWithdrawalExecutor,
-  stablecoinWithdrawalExecutor: outputs.stablecoinWithdrawalExecutor,
-  stablecoinWithdrawalSubsidy: outputs.stablecoinWithdrawalSubsidy,
   fpcFunder: outputs.fpcFunder,
   firstProverProofSubmitter: outputs.firstProverProofSubmitter,
 })
@@ -273,7 +204,6 @@ export function sandboxDeployment(
     enclaveUrl: meta.enclaveUrl,
     pcr0: bareHex(meta.pcr0, 96),
     operationExecutor: outputs.operationExecutor,
-    ...optional("swapEscrowFactoryV2", outputs.swapEscrowFactoryV2),
     ...(outputs.features
       ? {
           features: Object.fromEntries(
@@ -311,7 +241,6 @@ export function sandboxDeployment(
     nitroValidator: outputs.nitroValidator ?? ZERO_L1,
     accountFactory: outputs.accountFactory,
     entryPoint: meta.entryPoint,
-    paymaster: outputs.paymaster,
     ensDomain: meta.ensDomain,
     ensNode: meta.ensNode,
     resolverGatewayUrl: meta.resolverGatewayUrl,
@@ -331,11 +260,7 @@ export function sandboxDeployment(
       frozenNotesRefundVkSha256: bareHex(meta.frozenNotesRefundVkSha256, 64),
       frozenDepositsRefundVkSha256: bareHex(meta.frozenDepositsRefundVkSha256, 64),
       unprocessedDepositRefundVkSha256: bareHex(meta.unprocessedDepositRefundVkSha256, 64),
-      depositSubsidy: requireContract(bridge, "depositSubsidy"),
-      withdrawalSubsidy: requireContract(bridge, "withdrawalSubsidy"),
-      proverSubsidy: requireContract(bridge, "proverSubsidy"),
-      plainWithdrawalExecutor: requireContract(bridge, "plainWithdrawalExecutor"),
-      ...stablecoinContracts(bridge),
+      proverSubsidy: requireProverSubsidy(bridge),
       ...optional("firstProverProofSubmitter", bridge.firstProverProofSubmitter),
       ...optional("fpcFunder", bridge.fpcFunder),
       fpcBeneficiary: meta.fpcBeneficiary,

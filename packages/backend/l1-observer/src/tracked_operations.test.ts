@@ -3,17 +3,9 @@ import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { OxidePortalAbi } from '@oxide/l1-contracts/abis/OxidePortal.js';
-import {
-  CctpBridgeRoute,
-  CctpFinality,
-  encodeCctpBridgeEscrowDeploy,
-} from '@obsidion/l1-contracts/cctp_bridge_on_withdraw.js';
-import { predictEscrowAddressLocally } from '@obsidion/l1-contracts/escrow.js';
 import { LegacyFrozenDepositRefundAbi } from '@obsidion/l1-contracts/l1_operation_kind.js';
 import { MULTICALL3_ADDRESS, buildSipaSweepOperation } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
-import { SwapRoute, encodeSwapEscrowDeploy } from '@obsidion/l1-contracts/swap_on_withdraw.js';
 import { type BroadcastL1Operation, L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { ETH_USD_FEED_BY_CHAIN_ID } from '@obsidion/core/constants';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -23,8 +15,6 @@ import {
   RawContractError,
   encodeErrorResult,
   encodeFunctionData,
-  getAddress,
-  slice,
 } from 'viem';
 
 import type { ObserverNode } from './aztec_node.js';
@@ -42,27 +32,14 @@ const NOW = 1_700_000_000;
 const HEAD = 110;
 const PROVEN = 100;
 const CONFIG = {
-  stuckAfterSeconds: 1_800,
   refundResimulateAfterSeconds: 3_600,
   rowTtlSeconds: 1_209_600,
-  unfundedRowTtlSeconds: 14_400,
   lookbackBlocks: 0,
 };
 const GAS = 100_000n;
-const USD_PER_ETH = 2_000n * 10n ** 8n;
-const TIP = 7n;
-const ESCROW_A = '0x1111111111111111111111111111111111111111' as Address;
-const ESCROW_B = '0x2222222222222222222222222222222222222222' as Address;
-const ESCROW_C = '0x3333333333333333333333333333333333333333' as Address;
-const ESCROW_D = '0x5555555555555555555555555555555555555555' as Address;
-const FACTORY = '0x4444444444444444444444444444444444444444' as Address;
-const BRIDGE_FACTORY = '0x6666666666666666666666666666666666666666' as Address;
-const NOT_A_TOKEN = '0x8888888888888888888888888888888888888888' as Address;
-const FOREIGN_FACTORY = '0x7777777777777777777777777777777777777777' as Address;
-const RECOVERY = `0x${'88'.repeat(32)}` as Hex;
+const SIPA = '0x1111111111111111111111111111111111111111' as Address;
+const EXECUTOR = '0x4444444444444444444444444444444444444444' as Address;
 const SENDER = '0x000000000000000000000000000000000000dEaD';
-const REVERTS = '0xbad0' as Hex;
-const OUTAGE = '0xdead' as Hex;
 const OLD_PORTAL = '0x0000000000000000000000000000000000000201' as Address;
 const MIGRATION_EXECUTOR = '0x0000000000000000000000000000000000000302' as Address;
 const NULLIFIER_A = `0x${'a1'.repeat(32)}` as Hex;
@@ -70,10 +47,6 @@ const NULLIFIER_B = `0x${'b2'.repeat(32)}` as Hex;
 const NULLIFIER_C = `0x${'c3'.repeat(32)}` as Hex;
 const NULLIFIER_REVERTS = `0x${'d4'.repeat(32)}` as Hex;
 const IDLE = {
-  unexecuted: 0,
-  oldestUnexecutedAgeSeconds: 0,
-  capped: 0,
-  factories: 2,
   refundPending: 0,
   refundPendingOldestAgeSeconds: 0,
 };
@@ -85,331 +58,134 @@ beforeAll(async () => {
 });
 
 type FakeTx = { operations: BroadcastL1Operation[] };
-type Reads = Record<string, bigint | boolean | Error>;
+type Reads = Record<Hex, boolean | Error>;
 type FakeLog = { txHash: TxHash; blockNumber: number; blockTimestamp: bigint };
 
 describe('updateTrackedOperations', () => {
-  it('opens a row per swap or bridge escrow broadcast and ignores other operations', async () => {
-    const swapEscrow = escrowOf(FACTORY, swapCall(1));
-    const bridgeEscrow = escrowOf(BRIDGE_FACTORY, bridgeCall(2));
-    const swap = broadcast(103, NOW - 600, [escrowOperation(FACTORY, swapCall(1)), sweepOf(ESCROW_C)]);
-    const bridge = broadcast(105, NOW - 60, [escrowOperation(BRIDGE_FACTORY, bridgeCall(2))]);
-    const node = fakeNode({ logs: [swap.log, bridge.log], txs: { [swap.hash]: swap.tx, [bridge.hash]: bridge.tx } });
+  it('opens a row per refund broadcast and ignores other operations', async () => {
+    const first = broadcast(103, NOW - 600, [refundOf(PORTAL, [NULLIFIER_A]), sweepOf(SIPA)]);
+    const second = broadcast(105, NOW - 60, [refundOf(PORTAL, [NULLIFIER_B])]);
+    const node = fakeNode({ logs: [first.log, second.log], txs: { [first.hash]: first.tx, [second.hash]: second.tx } });
     const store = memoryStore();
 
-    const { value: stats, failures } = await run({ node, store, balances: { [swapEscrow]: TIP + 1n } });
+    const { failures } = await run({ node, store, spent: {} });
 
     expect(failures).toEqual([]);
-    expect(stats.get('v1')).toEqual(IDLE);
     expect(store.state.rows).toEqual([
       {
         label: 'v1',
-        kind: 'swap',
-        target: FACTORY,
-        calldata: swapCall(1),
-        recipient: swapEscrow,
-        token: TOKEN,
-        threshold: TIP.toString(),
-        l2TxHash: swap.hash,
+        kind: 'refund',
+        target: PORTAL,
+        calldata: refundCalldata([NULLIFIER_A]),
+        nullifiers: [NULLIFIER_A],
+        simulation: 'runs',
+        l2TxHash: first.hash,
         broadcastAt: NOW - 600,
         firstSeen: NOW,
-        fundedAt: NOW,
       },
       {
         label: 'v1',
-        kind: 'bridge',
-        target: BRIDGE_FACTORY,
-        calldata: bridgeCall(2),
-        recipient: bridgeEscrow,
-        token: TOKEN,
-        threshold: TIP.toString(),
-        l2TxHash: bridge.hash,
+        kind: 'refund',
+        target: PORTAL,
+        calldata: refundCalldata([NULLIFIER_B]),
+        nullifiers: [NULLIFIER_B],
+        simulation: 'runs',
+        l2TxHash: second.hash,
         broadcastAt: NOW - 60,
         firstSeen: NOW,
       },
     ]);
     expect(store.state.cursorByBroadcaster).toEqual({ [broadcasterA.toString()]: PROVEN });
-    expect(store.state.processedTxs).toEqual({ [processed(swap.hash)]: 103, [processed(bridge.hash)]: 105 });
-  });
-
-  it('ignores an escrow operation that targets no factory of the entry, funds an address the factory does not predict, watches another token, or pays out in another token', async () => {
-    const otherToken = escrowOperation(FACTORY, swapCall(5));
-    const otherPayout = escrowOperation(FACTORY, swapCall(6));
-    const spoofs = broadcast(103, NOW - 600, [
-      escrowOperation(FOREIGN_FACTORY, swapCall(1)),
-      escrowOperation(FACTORY, swapCall(2), ESCROW_A),
-      escrowOperation(BRIDGE_FACTORY, swapCall(3)),
-      escrowOperation(FACTORY, bridgeCall(4)),
-      {
-        ...otherToken,
-        condition: L1OperationCondition.balance(EthAddress.fromString(ESCROW_D), otherToken.condition.recipient),
-      },
-      { ...otherPayout, payoutToken: EthAddress.fromString(ESCROW_D) },
-    ]);
-    const node = fakeNode({ logs: [spoofs.log], txs: { [spoofs.hash]: spoofs.tx } });
-    const store = memoryStore();
-
-    const { failures } = await run({ node, store, balances: { [ESCROW_A]: 10n ** 24n } });
-
-    expect(failures).toEqual([]);
-    expect(store.state.rows).toEqual([]);
-    expect(store.state.processedTxs).toEqual({ [processed(spoofs.hash)]: 103 });
-  });
-
-  it('skips an escrow operation whose relayer tip does not decode', async () => {
-    const truncated = slice(swapCall(1), 0, 40);
-    const skipped = broadcast(103, NOW - 600, [escrowOperation(FACTORY, truncated)]);
-    const node = fakeNode({ logs: [skipped.log], txs: { [skipped.hash]: skipped.tx } });
-    const store = memoryStore();
-
-    const { failures } = await run({ node, store, balances: {} });
-
-    expect(failures).toEqual([]);
-    expect(store.state.rows).toEqual([]);
+    expect(store.state.processedTxs).toEqual({ [processed(first.hash)]: 103, [processed(second.hash)]: 105 });
   });
 
   it('seeds a new state from the lookback below the proven tip', async () => {
-    const inside = broadcast(PROVEN - 20, NOW - 600, [escrowOperation(FACTORY, swapCall(1))]);
-    const outside = broadcast(PROVEN - 21, NOW - 700, [escrowOperation(FACTORY, swapCall(2))]);
+    const inside = broadcast(PROVEN - 20, NOW - 600, [refundOf(PORTAL, [NULLIFIER_A])]);
+    const outside = broadcast(PROVEN - 21, NOW - 700, [refundOf(PORTAL, [NULLIFIER_B])]);
     const node = fakeNode({
       logs: [outside.log, inside.log],
       txs: { [inside.hash]: inside.tx, [outside.hash]: outside.tx },
     });
     const store = memoryStore();
 
-    await run({ node, store, balances: {}, config: { ...CONFIG, lookbackBlocks: 21 } });
+    await run({ node, store, spent: {}, config: { ...CONFIG, lookbackBlocks: 21 } });
 
     expect(store.state.rows.map(r => r.l2TxHash)).toEqual([inside.hash]);
     expect(store.state.cursorByBroadcaster).toEqual({ [broadcasterA.toString()]: PROVEN });
   });
 
-  it('counts an escrow funded above the relayer tip for longer than the threshold as unexecuted', async () => {
+  it('drops a row whose nullifier read fails for longer than the row TTL', async () => {
+    const failure = new Error('nullifier read failed');
     const store = memoryStore({
       rows: [
-        { ...row(ESCROW_A), fundedAt: NOW - 4_000 },
-        { ...row(ESCROW_B, 'bridge'), fundedAt: NOW - 2_000 },
-        { ...row(ESCROW_C), fundedAt: NOW - 60 },
-        row(ESCROW_D),
-      ],
-    });
-
-    const { value: stats, failures } = await run({
-      node: fakeNode({ logs: [], txs: {} }),
-      store,
-      balances: { [ESCROW_A]: 100n, [ESCROW_B]: 100n, [ESCROW_C]: 100n, [ESCROW_D]: 100n },
-    });
-
-    expect(failures).toEqual([]);
-    expect(stats.get('v1')).toEqual({ ...IDLE, unexecuted: 2, oldestUnexecutedAgeSeconds: 4_000 });
-    expect(store.state.rows.map(r => [r.recipient, r.fundedAt])).toEqual([
-      [ESCROW_A, NOW - 4_000],
-      [ESCROW_B, NOW - 2_000],
-      [ESCROW_C, NOW - 60],
-      [ESCROW_D, NOW],
-    ]);
-  });
-
-  it('counts a stuck escrow only if it would run, and drops one that reverts after the row TTL', async () => {
-    const outage = new Error('rpc down');
-    const store = memoryStore({
-      rows: [
-        { ...row(ESCROW_A), calldata: REVERTS, fundedAt: NOW - 4_000 },
-        { ...row(ESCROW_B), calldata: REVERTS, fundedAt: NOW - CONFIG.rowTtlSeconds - 1 },
-        { ...row(ESCROW_C), calldata: OUTAGE, fundedAt: NOW - 4_000, simulation: 'runs' },
-      ],
-    });
-
-    const { value: stats, failures } = await run({
-      node: fakeNode({ logs: [], txs: {} }),
-      store,
-      balances: { [ESCROW_A]: 100n, [ESCROW_B]: 100n, [ESCROW_C]: 100n },
-      simulations: { [REVERTS]: portalRevert('OxidePortal__NotFrozen'), [OUTAGE]: outage },
-    });
-
-    expect(failures).toEqual([{ label: 'v1', error: outage }]);
-    expect(stats.get('v1')).toEqual({ ...IDLE, unexecuted: 1, oldestUnexecutedAgeSeconds: 4_000 });
-    expect(store.state.rows.map(r => [r.recipient, r.simulation])).toEqual([
-      [ESCROW_A, 'OxidePortal__NotFrozen'],
-      [ESCROW_C, 'runs'],
-    ]);
-  });
-
-  it('drops a funded escrow once its balance is at or below the relayer tip, because it ran', async () => {
-    const store = memoryStore({
-      rows: [{ ...row(ESCROW_A), fundedAt: NOW - 4_000 }, { ...row(ESCROW_B), fundedAt: NOW - 4_000 }, row(ESCROW_C)],
-    });
-
-    const { value: stats } = await run({
-      node: fakeNode({ logs: [], txs: {} }),
-      store,
-      balances: { [ESCROW_A]: 0n, [ESCROW_B]: TIP, [ESCROW_C]: TIP },
-    });
-
-    expect(stats.get('v1')).toEqual(IDLE);
-    expect(store.state.rows.map(r => r.recipient)).toEqual([ESCROW_C]);
-  });
-
-  it('drops an unfunded escrow after the row TTL', async () => {
-    const store = memoryStore({
-      rows: [{ ...row(ESCROW_A), firstSeen: NOW - CONFIG.rowTtlSeconds - 1 }, row(ESCROW_B)],
-    });
-
-    await run({ node: fakeNode({ logs: [], txs: {} }), store, balances: {} });
-
-    expect(store.state.rows.map(r => r.recipient)).toEqual([ESCROW_B]);
-  });
-
-  it('drops a row whose balance read fails for longer than the row TTL', async () => {
-    const failure = new Error('balance read failed');
-    const store = memoryStore({
-      rows: [
-        { ...row(ESCROW_A), fundedAt: NOW - 4_000, failingSince: NOW - CONFIG.rowTtlSeconds - 1 },
-        { ...row(ESCROW_B), failingSince: NOW - 60 },
-        { ...row(ESCROW_C), failingSince: NOW - CONFIG.rowTtlSeconds - 1 },
+        { ...refundRow([NULLIFIER_A]), failingSince: NOW - CONFIG.rowTtlSeconds - 1 },
+        { ...refundRow([NULLIFIER_B]), failingSince: NOW - 60 },
+        { ...refundRow([NULLIFIER_C]), failingSince: NOW - CONFIG.rowTtlSeconds - 1 },
       ],
     });
 
     const { failures } = await run({
       node: fakeNode({ logs: [], txs: {} }),
       store,
-      balances: { [ESCROW_A]: failure, [ESCROW_B]: failure, [ESCROW_C]: TIP },
+      spent: { [NULLIFIER_A]: failure, [NULLIFIER_B]: failure },
     });
 
     expect(failures).toEqual([
       { label: 'v1', error: failure },
       { label: 'v1', error: failure },
     ]);
-    expect(store.state.rows.map(r => [r.recipient, r.failingSince])).toEqual([
-      [ESCROW_B, NOW - 60],
-      [ESCROW_C, undefined],
+    expect(store.state.rows.map(r => [r.nullifiers, r.failingSince])).toEqual([
+      [[NULLIFIER_B], NOW - 60],
+      [[NULLIFIER_C], undefined],
     ]);
   });
 
-  it('keeps a row whose balance read fails and reports the label', async () => {
-    const failure = new Error('balance read failed');
-    const store = memoryStore({ rows: [{ ...row(ESCROW_A), fundedAt: NOW - 4_000, simulation: 'runs' }] });
+  it('keeps a row whose nullifier read fails and reports the label', async () => {
+    const failure = new Error('nullifier read failed');
+    const store = memoryStore({ rows: [{ ...refundRow([NULLIFIER_A]), simulation: 'runs' }] });
 
     const { value: stats, failures } = await run({
       node: fakeNode({ logs: [], txs: {} }),
       store,
-      balances: { [ESCROW_A]: failure },
+      spent: { [NULLIFIER_A]: failure },
     });
 
     expect(failures).toEqual([{ label: 'v1', error: failure }]);
-    expect(stats.get('v1')).toEqual({ ...IDLE, unexecuted: 1, oldestUnexecutedAgeSeconds: 4_000 });
-    expect(store.state.rows).toHaveLength(1);
-    expect(store.state.rows[0].failingSince).toBe(NOW);
+    expect(stats.get('v1')).toEqual({ refundPending: 1, refundPendingOldestAgeSeconds: 5_000 });
+    expect(store.state.rows.map(r => r.failingSince)).toEqual([NOW]);
   });
 
-  it('counts a stuck escrow only if its relayer tip covers the gas cost at current fees', async () => {
-    const store = memoryStore({
-      rows: [
-        { ...row(ESCROW_A), fundedAt: NOW - 4_000 },
-        { ...row(ESCROW_B), threshold: (10n ** 18n).toString(), fundedAt: NOW - 3_000 },
-      ],
-    });
-
-    const { value: stats } = await run({
-      node: fakeNode({ logs: [], txs: {} }),
-      store,
-      balances: { [ESCROW_A]: 100n, [ESCROW_B]: 10n ** 19n },
-      usdPerEth: USD_PER_ETH,
-    });
-
-    expect(stats.get('v1')).toEqual({ ...IDLE, unexecuted: 1, oldestUnexecutedAgeSeconds: 3_000 });
-    expect(store.state.rows.map(r => [r.recipient, r.simulation])).toEqual([
-      [ESCROW_A, 'tip below gas cost'],
-      [ESCROW_B, 'runs'],
-    ]);
-  });
-
-  it('does not count a stuck escrow with a zero relayer tip when no price is available', async () => {
-    const store = memoryStore({
-      rows: [
-        { ...row(ESCROW_A), threshold: '0', fundedAt: NOW - 4_000 },
-        { ...row(ESCROW_B), fundedAt: NOW - 3_000 },
-      ],
-    });
-
-    const { value: stats } = await run({
-      node: fakeNode({ logs: [], txs: {} }),
-      store,
-      balances: { [ESCROW_A]: 100n, [ESCROW_B]: 100n },
-    });
-
-    expect(stats.get('v1')).toEqual({ ...IDLE, unexecuted: 1, oldestUnexecutedAgeSeconds: 3_000 });
-    expect(store.state.rows.map(r => [r.recipient, r.simulation])).toEqual([
-      [ESCROW_A, 'tip below gas cost'],
-      [ESCROW_B, 'runs'],
-    ]);
-  });
-
-  it('prices the other tokens when the decimals of one token cannot be read', async () => {
-    const store = memoryStore({
-      rows: [
-        { ...row(ESCROW_A), fundedAt: NOW - 4_000 },
-        { ...row(ESCROW_B), token: NOT_A_TOKEN, fundedAt: NOW - 3_000 },
-      ],
-    });
-
-    await run({
-      node: fakeNode({ logs: [], txs: {} }),
-      store,
-      balances: { [ESCROW_A]: 100n, [ESCROW_B]: 100n },
-      usdPerEth: USD_PER_ETH,
-    });
-
-    expect(store.state.rows.map(r => [r.recipient, r.simulation])).toEqual([
-      [ESCROW_A, 'tip below gas cost'],
-      [ESCROW_B, 'runs'],
-    ]);
-  });
-
-  it('drops a funded escrow that runs after the row TTL', async () => {
-    const store = memoryStore({ rows: [{ ...row(ESCROW_A), fundedAt: NOW - CONFIG.rowTtlSeconds - 1 }] });
-
-    const { value: stats } = await run({
-      node: fakeNode({ logs: [], txs: {} }),
-      store,
-      balances: { [ESCROW_A]: 100n },
-    });
-
-    expect(stats.get('v1')).toEqual(IDLE);
-    expect(store.state.rows).toEqual([]);
-  });
-
-  it('skips an operation that fails in tracking and an escrow with args above the clone limit, and marks the tx processed', async () => {
+  it('skips an operation that fails in tracking, and marks the tx processed', async () => {
     const junk = {
-      ...escrowOperation(FACTORY, swapCall(1)),
+      ...refundOf(PORTAL, [NULLIFIER_A]),
       target: {
         toString: () => {
           throw new Error('junk');
         },
       },
     } as unknown as BroadcastL1Operation;
-    const huge = escrowOperation(FACTORY, `${swapCall(2)}${'00'.repeat(128 * 1024)}` as Hex, ESCROW_A);
-    const first = broadcast(103, NOW - 600, [junk, huge, escrowOperation(FACTORY, swapCall(3))]);
+    const first = broadcast(103, NOW - 600, [junk, refundOf(PORTAL, [NULLIFIER_B])]);
     const node = fakeNode({ logs: [first.log], txs: { [first.hash]: first.tx } });
     const store = memoryStore();
 
-    const { failures } = await run({ node, store, balances: {} });
+    const { failures } = await run({ node, store, spent: {} });
 
     expect(failures).toEqual([]);
-    expect(store.state.rows.map(r => r.recipient)).toEqual([escrowOf(FACTORY, swapCall(3))]);
+    expect(store.state.rows.map(r => r.nullifiers)).toEqual([[NULLIFIER_B]]);
     expect(store.state.processedTxs).toEqual({ [processed(first.hash)]: 103 });
   });
 
   it('stops the scan at the scan deadline and saves the progress', async () => {
     const deadline = { expired: false, stopScan: false };
-    const first = broadcast(93, NOW - 600, [escrowOperation(FACTORY, swapCall(1))]);
-    const second = broadcast(95, NOW - 60, [escrowOperation(FACTORY, swapCall(2))]);
+    const first = broadcast(93, NOW - 600, [refundOf(PORTAL, [NULLIFIER_A])]);
+    const second = broadcast(95, NOW - 60, [refundOf(PORTAL, [NULLIFIER_B])]);
     const node = fakeNode({ logs: [first.log, second.log], txs: { [first.hash]: first.tx, [second.hash]: second.tx } });
     const store = memoryStore();
 
     await run({
       node,
       store,
-      balances: {},
+      spent: {},
       deadline,
       config: { ...CONFIG, lookbackBlocks: 10 },
       extract: tx => {
@@ -423,95 +199,29 @@ describe('updateTrackedOperations', () => {
     expect(store.state.cursorByBroadcaster).toEqual({ [broadcasterA.toString()]: 94 });
   });
 
-  it('caps the rows of a label and keeps the rows that run first', async () => {
-    const reverting = Array.from({ length: 100 }, (_, index) => ({
-      ...row(numbered(index)),
-      calldata: REVERTS,
-      fundedAt: NOW - 4_000,
-    }));
-    const store = memoryStore({
-      rows: [...reverting, { ...row(ESCROW_A), fundedAt: NOW - 4_000, firstSeen: NOW - 6_000 }],
-    });
-    const balances = Object.fromEntries([...reverting, row(ESCROW_A)].map(r => [r.recipient, 100n]));
-
-    const { value: stats } = await run({
-      node: fakeNode({ logs: [], txs: {} }),
-      store,
-      balances,
-      simulations: { [REVERTS]: portalRevert('OxidePortal__NotFrozen') },
-    });
-
-    expect(store.state.rows).toHaveLength(100);
-    expect(store.state.rows.map(r => r.recipient)).toContain(ESCROW_A);
-    expect(stats.get('v1')).toEqual({ ...IDLE, unexecuted: 1, oldestUnexecutedAgeSeconds: 4_000, capped: 1 });
-  });
-
-  it('caps the rows of a label and keeps the newest unfunded rows', async () => {
-    const unfunded = Array.from({ length: 100 }, (_, index) => ({
-      ...row(numbered(index)),
-      firstSeen: NOW - 1_000 + index,
-    }));
-    const store = memoryStore({ rows: [...unfunded, { ...row(ESCROW_A), firstSeen: NOW }] });
-
-    const { value: stats } = await run({ node: fakeNode({ logs: [], txs: {} }), store, balances: {} });
-
-    expect(store.state.rows).toHaveLength(100);
-    expect(store.state.rows.map(r => r.recipient)).not.toContain(unfunded[0].recipient);
-    expect(store.state.rows.map(r => r.recipient)).toContain(unfunded[99].recipient);
-    expect(store.state.rows.map(r => r.recipient)).toContain(ESCROW_A);
-    expect(stats.get('v1')?.capped).toBe(1);
-  });
-
-  it('caps the rows of a label and drops funded rows with a zero tip before unfunded rows', async () => {
-    const junk = Array.from({ length: 100 }, (_, index) => ({
-      ...row(numbered(index)),
-      threshold: '0',
-      fundedAt: NOW - 60,
-    }));
-    const store = memoryStore({ rows: [...junk, { ...row(ESCROW_A), firstSeen: NOW - 6_000 }] });
-    const balances = Object.fromEntries(junk.map(r => [r.recipient, 1n]));
-
-    const { value: stats } = await run({ node: fakeNode({ logs: [], txs: {} }), store, balances });
-
-    expect(store.state.rows).toHaveLength(100);
-    expect(store.state.rows.map(r => r.recipient)).toContain(ESCROW_A);
-    expect(stats.get('v1')?.capped).toBe(1);
-  });
-
-  it('reports zero escrow factories when the manifest entry lists none', async () => {
-    const { value: stats } = await run({
-      node: fakeNode({ logs: [], txs: {} }),
-      store: memoryStore(),
-      balances: {},
-      entryOverrides: { swapEscrowFactoryV2: undefined, cctpBridgeEscrowFactory: undefined },
-    });
-
-    expect(stats.get('v1')).toEqual({ ...IDLE, factories: 0 });
-  });
-
   it('drops the rows of a removed label and the cursor of a removed broadcaster', async () => {
     const removed = AztecAddress.fromBigIntUnsafe(1n).toString();
     const store = memoryStore({
       cursorByBroadcaster: { [removed]: 50 },
       processedTxs: { [`${removed}:0x01`]: 120, '0x02': 120, '0x03': 90 },
-      rows: [{ ...row(ESCROW_A), label: 'gone' }, { ...refundRow([NULLIFIER_A]), label: 'gone' }, row(ESCROW_B)],
+      rows: [{ ...refundRow([NULLIFIER_A]), label: 'gone' }, refundRow([NULLIFIER_B])],
     });
 
-    await run({ node: fakeNode({ logs: [], txs: {} }), store, balances: {} });
+    await run({ node: fakeNode({ logs: [], txs: {} }), store, spent: {} });
 
-    expect(store.state.rows.map(r => r.recipient)).toEqual([ESCROW_B]);
+    expect(store.state.rows.map(r => r.nullifiers)).toEqual([[NULLIFIER_B]]);
     expect(store.state.cursorByBroadcaster).toEqual({ [broadcasterA.toString()]: PROVEN });
     expect(store.state.processedTxs).toEqual({ '0x02': 120 });
   });
 
   it('does not save the state after the check deadline passes', async () => {
-    const store = memoryStore({ rows: [{ ...row(ESCROW_A), firstSeen: NOW - CONFIG.rowTtlSeconds - 1 }] });
+    const store = memoryStore({ rows: [{ ...refundRow([NULLIFIER_A]), firstSeen: NOW - CONFIG.rowTtlSeconds - 1 }] });
 
     await expect(
-      run({ node: fakeNode({ logs: [], txs: {} }), store, balances: {}, deadline: { expired: true, stopScan: false } }),
+      run({ node: fakeNode({ logs: [], txs: {} }), store, spent: {}, deadline: { expired: true, stopScan: false } }),
     ).rejects.toThrow('check deadline passed before save');
 
-    expect(store.state.rows.map(r => r.recipient)).toEqual([ESCROW_A]);
+    expect(store.state.rows.map(r => r.nullifiers)).toEqual([[NULLIFIER_A]]);
   });
 
   it('counts a broadcast refund that would run as pending, and drops it once any nullifier is spent', async () => {
@@ -519,22 +229,22 @@ describe('updateTrackedOperations', () => {
     const node = fakeNode({ logs: [refund.log], txs: { [refund.hash]: refund.tx } });
     const store = memoryStore();
 
-    const first = await run({ node, store, balances: {} });
+    const first = await run({ node, store, spent: {} });
 
     expect(first.failures).toEqual([]);
-    expect(first.value.get('v1')).toEqual({ ...IDLE, refundPending: 1, refundPendingOldestAgeSeconds: 4_000 });
+    expect(first.value.get('v1')).toEqual({ refundPending: 1, refundPendingOldestAgeSeconds: 4_000 });
     expect(store.state.rows).toEqual([
       expect.objectContaining({
         label: 'v1',
         kind: 'refund',
-        recipient: PORTAL,
+        target: PORTAL,
         nullifiers: [NULLIFIER_A, NULLIFIER_B],
         calldata: refundCalldata([NULLIFIER_A, NULLIFIER_B]),
         simulation: 'runs',
       }),
     ]);
 
-    const second = await run({ node, store, balances: { [NULLIFIER_B]: true } });
+    const second = await run({ node, store, spent: { [NULLIFIER_B]: true } });
 
     expect(second.value.get('v1')).toEqual(IDLE);
     expect(store.state.rows).toEqual([]);
@@ -546,19 +256,19 @@ describe('updateTrackedOperations', () => {
     const node = fakeNode({ logs: [refund.log], txs: { [refund.hash]: refund.tx } });
     const store = memoryStore();
 
-    const first = await run({ node, store, balances: {} });
+    const first = await run({ node, store, spent: {} });
 
-    expect(first.value.get('v1')).toEqual({ ...IDLE, refundPending: 1, refundPendingOldestAgeSeconds: 4_000 });
+    expect(first.value.get('v1')).toEqual({ refundPending: 1, refundPendingOldestAgeSeconds: 4_000 });
     expect(store.state.rows).toEqual([
       expect.objectContaining({
         kind: 'refund',
-        recipient: PORTAL,
+        target: PORTAL,
         nullifiers: [NULLIFIER_A],
         calldata: legacyRefundCalldata(NULLIFIER_A),
       }),
     ]);
 
-    await run({ node, store, balances: { [NULLIFIER_A]: true } });
+    await run({ node, store, spent: { [NULLIFIER_A]: true } });
 
     expect(store.state.rows).toEqual([]);
   });
@@ -575,8 +285,8 @@ describe('updateTrackedOperations', () => {
       }),
     };
 
-    const first = await run({ node, store, balances: {}, simulations });
-    const second = await run({ node, store, balances: {}, simulations });
+    const first = await run({ node, store, spent: {}, simulations });
+    const second = await run({ node, store, spent: {}, simulations });
 
     expect(first.client.calls).toHaveLength(1);
     expect(second.client.calls).toEqual([]);
@@ -589,7 +299,7 @@ describe('updateTrackedOperations', () => {
     const { value: stats } = await run({
       node: fakeNode({ logs: [], txs: {} }),
       store,
-      balances: {},
+      spent: {},
       simulations: { [NULLIFIER_A]: portalRevert('OxidePortal__RefundNullifierAlreadySpent', [NULLIFIER_A]) },
     });
 
@@ -605,7 +315,7 @@ describe('updateTrackedOperations', () => {
     const { value: stats, client } = await run({
       node: fakeNode({ logs: [], txs: {} }),
       store,
-      balances: {},
+      spent: {},
       simulations: {
         [NULLIFIER_A]: portalRevert('OxidePortal__InvalidWithdrawalExecutor'),
         [NULLIFIER_B]: portalRevert('OxidePortal__InvalidWithdrawalExecutor'),
@@ -629,12 +339,12 @@ describe('updateTrackedOperations', () => {
     const { value: stats, failures } = await run({
       node: fakeNode({ logs: [], txs: {} }),
       store,
-      balances: {},
+      spent: {},
       simulations: { [NULLIFIER_A]: failure },
     });
 
     expect(failures).toEqual([{ label: 'v1', error: failure }]);
-    expect(stats.get('v1')).toEqual({ ...IDLE, refundPending: 1, refundPendingOldestAgeSeconds: 5_000 });
+    expect(stats.get('v1')).toEqual({ refundPending: 1, refundPendingOldestAgeSeconds: 5_000 });
     expect(store.state.rows[0].failingSince).toBe(NOW);
   });
 
@@ -647,11 +357,11 @@ describe('updateTrackedOperations', () => {
     const store = memoryStore();
     const manifest = [entry({ l2Broadcaster: broadcasterA.toString() }), entry({ label: 'v0', portal: OLD_PORTAL })];
 
-    const { value: stats } = await run({ node, store, balances: {}, manifest });
+    const { value: stats } = await run({ node, store, spent: {}, manifest });
 
-    expect(store.state.rows.map(r => [r.label, r.recipient])).toEqual([['v0', OLD_PORTAL]]);
-    expect(stats.get('v0')).toEqual({ ...IDLE, factories: 0, refundPending: 1, refundPendingOldestAgeSeconds: 4_000 });
-    expect(stats.get('v1')).toEqual({ ...IDLE, factories: 0 });
+    expect(store.state.rows.map(r => [r.label, r.target])).toEqual([['v0', OLD_PORTAL]]);
+    expect(stats.get('v0')).toEqual({ refundPending: 1, refundPendingOldestAgeSeconds: 4_000 });
+    expect(stats.get('v1')).toEqual(IDLE);
   });
 
   it('labels a refund through a migration subsidy with the destination entry, and reads its source portal', async () => {
@@ -674,22 +384,22 @@ describe('updateTrackedOperations', () => {
       }),
     ];
 
-    const { value: stats } = await run({ node, store, balances: {}, manifest });
+    const { value: stats } = await run({ node, store, spent: {}, manifest });
 
-    expect(store.state.rows.map(r => [r.label, r.target, r.recipient])).toEqual([['v1', OLD_PORTAL, OLD_PORTAL]]);
-    expect(stats.get('v1')).toEqual({ ...IDLE, factories: 0, refundPending: 1, refundPendingOldestAgeSeconds: 4_000 });
+    expect(store.state.rows.map(r => [r.label, r.target])).toEqual([['v1', OLD_PORTAL]]);
+    expect(stats.get('v1')).toEqual({ refundPending: 1, refundPendingOldestAgeSeconds: 4_000 });
   });
 
   it('counts a fresh refund as pending, and simulates it again only after the resimulate interval', async () => {
     const store = memoryStore({ rows: [{ ...refundRow([NULLIFIER_A]), broadcastAt: NOW - 60 }] });
     const node = fakeNode({ logs: [], txs: {} });
 
-    const first = await run({ node, store, balances: {} });
-    const second = await run({ node, store, balances: {} });
+    const first = await run({ node, store, spent: {} });
+    const second = await run({ node, store, spent: {} });
 
     expect(first.client.calls).toHaveLength(1);
     expect(second.client.calls).toEqual([]);
-    expect(second.value.get('v1')).toEqual({ ...IDLE, refundPending: 1, refundPendingOldestAgeSeconds: 60 });
+    expect(second.value.get('v1')).toEqual({ refundPending: 1, refundPendingOldestAgeSeconds: 60 });
     expect(store.state.rows.map(r => r.simulation)).toEqual(['runs']);
   });
 
@@ -699,15 +409,15 @@ describe('updateTrackedOperations', () => {
     const node = fakeNode({ logs: [], txs: {} });
     const simulations = { [NULLIFIER_A]: portalRevert(error) };
 
-    const first = await run({ node, store, balances: {}, simulations });
-    const second = await run({ node, store, balances: {}, simulations });
+    const first = await run({ node, store, spent: {}, simulations });
+    const second = await run({ node, store, spent: {}, simulations });
 
     expect(first.client.calls).toHaveLength(1);
     expect(second.client.calls).toEqual([]);
     expect(second.value.get('v1')).toEqual(IDLE);
     expect(store.state.rows.map(r => r.simulation)).toEqual([error]);
 
-    await run({ node, store, balances: { [NULLIFIER_A]: true } });
+    await run({ node, store, spent: { [NULLIFIER_A]: true } });
 
     expect(store.state.rows).toEqual([]);
   });
@@ -717,12 +427,12 @@ describe('updateTrackedOperations', () => {
     const node = fakeNode({ logs: [], txs: {} });
     const simulations = { [NULLIFIER_A]: portalRevert('OxidePortal__NotFrozen') };
 
-    const first = await run({ node, store, balances: {}, simulations });
-    const second = await run({ node, store, balances: {} });
+    const first = await run({ node, store, spent: {}, simulations });
+    const second = await run({ node, store, spent: {} });
 
     expect(first.value.get('v1')).toEqual(IDLE);
     expect(second.client.calls).toHaveLength(1);
-    expect(second.value.get('v1')).toEqual({ ...IDLE, refundPending: 1, refundPendingOldestAgeSeconds: 5_000 });
+    expect(second.value.get('v1')).toEqual({ refundPending: 1, refundPendingOldestAgeSeconds: 5_000 });
     expect(store.state.rows.map(r => r.simulation)).toEqual(['runs']);
   });
 
@@ -733,10 +443,10 @@ describe('updateTrackedOperations', () => {
       const node = fakeNode({ logs: [], txs: {} });
       const simulations = { [NULLIFIER_A]: portalRevert(error) };
 
-      const first = await run({ node, store, balances: {}, simulations });
-      const second = await run({ node, store, balances: {}, simulations });
+      const first = await run({ node, store, spent: {}, simulations });
+      const second = await run({ node, store, spent: {}, simulations });
 
-      expect(first.value.get('v1')).toEqual({ ...IDLE, refundPending: 1, refundPendingOldestAgeSeconds: 5_000 });
+      expect(first.value.get('v1')).toEqual({ refundPending: 1, refundPendingOldestAgeSeconds: 5_000 });
       expect(second.client.calls).toHaveLength(1);
       expect(store.state.rows.map(r => r.simulation)).toEqual([error]);
     },
@@ -749,13 +459,13 @@ describe('updateTrackedOperations', () => {
     const corrected = broadcast(103, NOW - 4_000, [refundOf(PORTAL, [NULLIFIER_A], 2n)]);
     const node = fakeNode({ logs: [corrected.log], txs: { [corrected.hash]: corrected.tx } });
 
-    const { value: stats } = await run({ node, store, balances: {} });
+    const { value: stats } = await run({ node, store, spent: {} });
 
     expect(store.state.rows.map(r => r.calldata)).toEqual([
       refundCalldata([NULLIFIER_A]),
       refundCalldata([NULLIFIER_A], 2n),
     ]);
-    expect(stats.get('v1')).toEqual({ ...IDLE, refundPending: 2, refundPendingOldestAgeSeconds: 5_000 });
+    expect(stats.get('v1')).toEqual({ refundPending: 2, refundPendingOldestAgeSeconds: 5_000 });
   });
 
   it('caps the refund rows of a label after it drops done and reverting refunds, then drops the newest', async () => {
@@ -774,11 +484,11 @@ describe('updateTrackedOperations', () => {
     await run({
       node,
       store,
-      balances: { [nonceOf(2)]: true },
+      spent: { [nonceOf(2)]: true },
       simulations: { [NULLIFIER_REVERTS]: portalRevert('OxidePortal__NotFrozen') },
     });
 
-    const kept = store.state.rows.map(r => r.nullifiers![0]);
+    const kept = store.state.rows.map(r => r.nullifiers[0]);
     expect(kept).toHaveLength(100);
     expect(kept).toEqual(expect.arrayContaining([NULLIFIER_A, NULLIFIER_B]));
     expect(kept).not.toEqual(expect.arrayContaining([NULLIFIER_C]));
@@ -799,13 +509,13 @@ describe('updateTrackedOperations', () => {
     const { client, value: stats } = await run({
       node,
       store,
-      balances: {},
+      spent: {},
       simulations: { [NULLIFIER_REVERTS]: portalRevert('OxidePortal__InvalidWithdrawalExecutor') },
     });
 
-    const kept = store.state.rows.map(r => r.nullifiers![0]);
+    const kept = store.state.rows.map(r => r.nullifiers[0]);
     expect(client.calls).toHaveLength(101);
-    expect(stats.get('v1')).toEqual({ ...IDLE, refundPending: 1, refundPendingOldestAgeSeconds: 600 });
+    expect(stats.get('v1')).toEqual({ refundPending: 1, refundPendingOldestAgeSeconds: 600 });
     expect(kept).toHaveLength(100);
     expect(kept).toContain(NULLIFIER_A);
     expect(kept).not.toContain(nonceOf(1));
@@ -815,25 +525,17 @@ describe('updateTrackedOperations', () => {
 async function run(args: {
   node: ReturnType<typeof fakeNode>;
   store: ReturnType<typeof memoryStore>;
-  balances: Reads;
+  spent: Reads;
   simulations?: Record<Hex, Error>;
   config?: typeof CONFIG;
   deadline?: Deadline;
   manifest?: Record<string, unknown>[];
-  usdPerEth?: bigint;
   extract?: (tx: unknown) => Promise<BroadcastL1Operation[]>;
-  entryOverrides?: Record<string, unknown>;
 }) {
-  const manifestEntry = entry({
-    l2Broadcaster: broadcasterA.toString(),
-    swapEscrowFactoryV2: FACTORY,
-    cctpBridgeEscrowFactory: BRIDGE_FACTORY,
-    ...args.entryOverrides,
-  });
-  const client = fakeClient(args.balances, args.simulations ?? {}, args.usdPerEth);
+  const client = fakeClient(args.spent, args.simulations ?? {});
   const result = await updateTrackedOperations({
     client: client as unknown as PublicClient,
-    manifest: manifestOf(args.manifest ?? [manifestEntry]),
+    manifest: manifestOf(args.manifest ?? [entry({ l2Broadcaster: broadcasterA.toString() })]),
     nodes: new Map([['v1', args.node]]),
     store: args.store,
     config: args.config ?? CONFIG,
@@ -844,60 +546,18 @@ async function run(args: {
   return { ...result, client };
 }
 
-function numbered(index: number): Address {
-  return getAddress(`0x${(index + 1).toString(16).padStart(40, '0')}`);
-}
-
 function processed(l2TxHash: string): string {
   return `${broadcasterA}:${l2TxHash}`;
-}
-
-function swapCall(nonce: number): Hex {
-  return encodeSwapEscrowDeploy({
-    route: SwapRoute.USDC,
-    recipient: ESCROW_C,
-    daiForGas: 0n,
-    minEthForGas: 0n,
-    recoveryCommitment: RECOVERY,
-    relayerTip: TIP,
-    nonce: nonceOf(nonce),
-  });
-}
-
-function bridgeCall(nonce: number): Hex {
-  return encodeCctpBridgeEscrowDeploy({
-    route: CctpBridgeRoute.Direct,
-    destinationDomain: 6,
-    recipient: ESCROW_C,
-    minFinalityThreshold: CctpFinality.Standard,
-    maxFee: 0n,
-    recoveryCommitment: RECOVERY,
-    relayerTip: TIP,
-    nonce: nonceOf(nonce),
-  });
 }
 
 function nonceOf(nonce: number): Hex {
   return `0x${nonce.toString(16).padStart(64, '0')}`;
 }
 
-function escrowOf(factory: Address, calldata: Hex): Address {
-  return getAddress(predictEscrowAddressLocally(factory, slice(calldata, 4)));
-}
-
-function escrowOperation(factory: Address, calldata: Hex, escrow = escrowOf(factory, calldata)): BroadcastL1Operation {
-  return {
-    target: EthAddress.fromString(factory),
-    payoutToken: EthAddress.fromString(TOKEN),
-    calldata: Buffer.from(calldata.slice(2), 'hex'),
-    condition: L1OperationCondition.balance(EthAddress.fromString(TOKEN), EthAddress.fromString(escrow)),
-  };
-}
-
 function sweepOf(sipa: Address): BroadcastL1Operation {
   return buildSipaSweepOperation({
     sipa,
-    sweepArgs: { token: TOKEN, relayer: FACTORY, intentData: '0x', proofs: '0x' },
+    sweepArgs: { token: TOKEN, relayer: EXECUTOR, intentData: '0x', proofs: '0x' },
     payoutToken: TOKEN,
     condition: L1OperationCondition.balance(EthAddress.fromString(TOKEN), EthAddress.fromString(sipa)),
   });
@@ -909,7 +569,7 @@ function refundCalldata(nullifiers: Hex[], amount = 1n): Hex {
     functionName: 'refundFrozenNotes',
     args: [
       {
-        executor: FACTORY,
+        executor: EXECUTOR,
         userPayload: '0x',
         relayerPayload: '0x',
         amount,
@@ -936,7 +596,7 @@ function legacyRefundCalldata(siloedNullifier: Hex): Hex {
     functionName: 'refundFrozenDeposit',
     args: [
       {
-        executor: FACTORY,
+        executor: EXECUTOR,
         userPayload: '0x',
         relayerPayload: '0x',
         amount: 1n,
@@ -958,7 +618,16 @@ function legacyRefundOf(portal: Address, siloedNullifier: Hex): BroadcastL1Opera
 }
 
 function refundRow(nullifiers: Hex[]): TrackedOperationRow {
-  return { ...row(PORTAL, 'refund'), target: PORTAL, threshold: '0', nullifiers, calldata: refundCalldata(nullifiers) };
+  return {
+    label: 'v1',
+    kind: 'refund',
+    target: PORTAL,
+    calldata: refundCalldata(nullifiers),
+    nullifiers,
+    l2TxHash: TxHash.random().toString(),
+    broadcastAt: NOW - 5_000,
+    firstSeen: NOW - 5_000,
+  };
 }
 
 function portalRevert(errorName: string, args: Hex[] = []): Error {
@@ -976,21 +645,6 @@ function broadcast(blockNumber: number, timestamp: number, operations: Broadcast
   };
 }
 
-function row(recipient: Address, kind: TrackedOperationRow['kind'] = 'swap'): TrackedOperationRow {
-  return {
-    label: 'v1',
-    kind,
-    target: FACTORY,
-    calldata: '0x',
-    recipient,
-    token: TOKEN,
-    threshold: TIP.toString(),
-    l2TxHash: TxHash.random().toString(),
-    broadcastAt: NOW - 5_000,
-    firstSeen: NOW - 5_000,
-  };
-}
-
 function fakeNode(args: { logs: FakeLog[]; txs: Record<string, FakeTx> }) {
   const node = {
     getBlockData: (tag: 'proposed' | 'proven') => Promise.resolve(blockData(tag === 'proposed' ? HEAD : PROVEN)),
@@ -1001,34 +655,18 @@ function fakeNode(args: { logs: FakeLog[]; txs: Record<string, FakeTx> }) {
   return node as typeof node & ObserverNode;
 }
 
-type ContractCall = { functionName: string; args: readonly unknown[] };
+type ContractCall = { functionName: string; args: readonly [Hex] };
 
-function fakeClient(balances: Reads, simulations: Record<Hex, Error>, usdPerEth?: bigint) {
+function fakeClient(spent: Reads, simulations: Record<Hex, Error>) {
   const calls: { account: unknown; to: Address; data: Hex }[] = [];
-  const feed: Record<string, unknown> = {
-    latestRoundData: [1n, usdPerEth, 0n, BigInt(NOW - 60), 1n],
-    decimals: 8,
-  };
-  const client = {
+  return {
     calls,
-    getBlock: () => Promise.resolve({ timestamp: BigInt(NOW), baseFeePerGas: 10n ** 9n }),
-    estimateMaxPriorityFeePerGas: () => Promise.resolve(10n ** 9n),
-    readContract: ({ address, functionName }: { address: Address; functionName: string }) => {
-      if (address === TOKEN) {
-        return Promise.resolve(18);
-      }
-      if (address === NOT_A_TOKEN) {
-        return Promise.reject(new Error('no decimals'));
-      }
-      expect(address).toBe(ETH_USD_FEED_BY_CHAIN_ID['11155111']);
-      return usdPerEth === undefined ? Promise.reject(new Error('no price feed')) : Promise.resolve(feed[functionName]);
-    },
     multicall: (call: { contracts: ContractCall[]; multicallAddress: Address }) => {
       expect(call.multicallAddress).toBe(MULTICALL3_ADDRESS);
       return Promise.resolve(
-        call.contracts.map(contract => {
-          const unset = contract.functionName === '$isRefundNullifierSpent' ? false : 0n;
-          const read = balances[contract.args[0] as Address] ?? unset;
+        call.contracts.map(({ functionName, args: [nullifier] }) => {
+          expect(functionName).toBe('$isRefundNullifierSpent');
+          const read = spent[nullifier] ?? false;
           return read instanceof Error ? { status: 'failure', error: read } : { status: 'success', result: read };
         }),
       );
@@ -1039,7 +677,6 @@ function fakeClient(balances: Reads, simulations: Record<Hex, Error>, usdPerEth?
       return outcome === undefined ? Promise.resolve(GAS) : Promise.reject(outcome[1]);
     },
   };
-  return client;
 }
 
 function memoryStore(initial: Partial<TrackedOperationState> = {}) {

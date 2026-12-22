@@ -6,11 +6,11 @@ A suite runs on one of two topology roots. `rollup/rollup_setup.ts` is Oxide's r
 
 Three modules here build on oxide's module of the same path, and add what the periphery needs:
 
-| Module                     | Adds to oxide's module                                                                                          |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `rollup/rollup_setup.ts`   | The name registry stack, the ETH/USD feed stub (`l1/price_feed_stub.ts`), and `proverId`                        |
-| `portal/portal_factory.ts` | The executors of each portal                                                                                    |
-| `portal/portal.ts`         | Withdrawals and refunds through the plain and stablecoin withdrawal executors, with oxide c6806ecc's signatures |
+| Module                     | Adds to oxide's module                                                                    |
+| -------------------------- | ----------------------------------------------------------------------------------------- |
+| `rollup/rollup_setup.ts`   | The name registry stack, the ETH/USD feed stub (`l1/price_feed_stub.ts`), and `proverId`  |
+| `portal/portal_factory.ts` | The executors of each portal                                                              |
+| `portal/portal.ts`         | Withdrawals and refunds through the multi-step executor, with oxide c6806ecc's signatures |
 
 Oxide's withdrawals and refunds pay the recipient as its own executor. The withdrawals and refunds here pay through the periphery's executors, so their relayer tips reach the tip recipient.
 
@@ -31,8 +31,8 @@ Every relayer suite runs at the production profit floor, with one exception. A r
 
 - The **economics suite**, `e2e_relayer_floor`, sits near the floor and asserts what the relayer is paid against what its gas costs. It checks the relayer's floor, which is the same code for every L1 operation: the relayer executes an operation only when the payout covers its floor, defers a short one without charging an attempt, and executes it when the condition comes back down.
 - A **functional suite** checks a flow, such as a deposit or a registration. The floor is on, but it does not decide the result, and the suite asserts no payout against gas. The suite clears the floor in one of two ways:
-  - With `FLOOR_CLEARING_ETH_USD` (`l1/gas.ts`): `e2e_deposit_l1_operation_relayer`, `e2e_registration_relayer_submission` and `e2e_fpc_funding`. The suite keeps the production fees and sets the ETH/USD feed to this price before the relayer quotes. At this price every production payout clears the floor by a wide margin. In these suites, only the relayer reads the feed, so the sequencer and the prover see no change. `SwapEscrow` and `FPCFunderDAI` also read the feed for their swap min-out, so a suite that runs them keeps a real price.
-  - With a large tip or reward at the 2,000 USD/ETH stub price: `e2e_withdrawal_l1_operation_relayer/*`, `e2e_swap_on_withdraw` and `e2e_l1_operation_relayer_submission`.
+  - With `FLOOR_CLEARING_ETH_USD` (`l1/gas.ts`): `e2e_deposit_l1_operation_relayer`, `e2e_registration_relayer_submission` and `e2e_fpc_funding`. The suite keeps the production fees and sets the ETH/USD feed to this price before the relayer quotes. At this price every production payout clears the floor by a wide margin. In these suites, only the relayer reads the feed, so the sequencer and the prover see no change. `FPCFunderDAI` also reads the feed for its swap min-out, so a suite that runs it keeps a real price.
+  - With a large tip or reward at the 2,000 USD/ETH stub price: `e2e_withdrawal_l1_operation_relayer/*` and `e2e_l1_operation_relayer_submission`.
 
 `l1/relayer_transaction.ts` reads a relayer transaction: its fees, the payout and the floor that the executor enforced, which is the relayer's gas to cover at the gas price of the transaction. `expectRelayerTransactionPaysItsGas` checks that the payout covers both the floor and the gas.
 

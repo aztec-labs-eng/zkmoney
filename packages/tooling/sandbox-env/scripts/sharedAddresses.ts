@@ -8,7 +8,6 @@ export interface SharedAddresses {
   registry: string
   accountMetadataRegistry: string
   accountFactory: string
-  paymaster: string
   resolverProofVerifier: string
   nitroValidator: string
   zkTranscriptLib?: string
@@ -21,7 +20,6 @@ const REQUIRED_FIELDS = {
   registry: "nameRegistry",
   accountMetadataRegistry: "accountMetadataRegistry",
   accountFactory: "accountFactory",
-  paymaster: "paymaster",
   resolverProofVerifier: "resolverProofVerifier",
   nitroValidator: "nitroValidator",
 } as const

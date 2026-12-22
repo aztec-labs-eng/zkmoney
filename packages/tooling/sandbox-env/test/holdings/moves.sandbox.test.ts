@@ -1,10 +1,9 @@
-// The `holdings` commands' functions on the running sandbox, for Sky's savings on the executor. The
-// cases share one account, in order.
+// The `holdings` commands' functions on the running sandbox, for Sky's savings. The cases share one
+// account, in order.
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createPace } from "@obsidion/core/cadence"
-import type { SkyEscrowHolding } from "@obsidion/core/oxide"
 import { savingsHoldings, type MoveDirection, type MoveRecord } from "@obsidion/front-core/headless"
 import { parseUnits } from "viem"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
@@ -31,9 +30,9 @@ const L1_WAIT = { timeout: WAIT_MS, interval: 2_000 }
 
 const served = await readServed(servedProfileUrl())
 const found = savingsHoldings(served.holdings, served.listed).find(
-  (h): h is SkyEscrowHolding => h.rail === "skyEscrow",
+  (h) => h.conversion === "DaiUsds",
 )
-if (!found?.executorView) throw new Error("the sandbox serves no Sky holding on the executor")
+if (!found) throw new Error("the sandbox serves no Sky holding")
 const holding = found
 const SKY = holding.id
 const stateDir = mkdtempSync(join(tmpdir(), "holdings-moves-"))

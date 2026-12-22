@@ -1,20 +1,8 @@
-import { type AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import type { Logger } from '@aztec-labs/foundation/log';
 
 import { type BroadcastL1Operation, L1OperationConditionKind } from '@obsidion/l1-contracts/l1_operation_calldata.js';
 import { addressKey } from '@obsidion/watcher-lib/address-key';
-
-import {
-  BaseError,
-  HttpRequestError,
-  LimitExceededRpcError,
-  type PublicClient,
-  ResourceUnavailableRpcError,
-  SocketClosedError,
-  TimeoutError,
-  WebSocketRequestError,
-  parseAbi,
-} from 'viem';
 
 import type {
   DeploymentEnvManifestPublicConfig,
@@ -25,7 +13,7 @@ import type { PendingL1Operation, StateStore } from '../state/types.js';
 /** What a worker needs: which operations on its Broadcaster are its to handle. */
 export interface L1OperationOwnership {
   /** Whether the worker owns an operation that it reads from its Broadcaster. */
-  owns(operation: Pick<BroadcastL1Operation, 'target' | 'payoutToken' | 'condition'>): Promise<boolean>;
+  owns(operation: Pick<BroadcastL1Operation, 'target' | 'payoutToken' | 'condition'>): boolean;
   /**
    * Returns the deployment that currently has ownership of a pending operation this worker holds, if any. If undefined,
    * either this worker is the owner, or the owner does not currently hold the operation. Because operation ownership
@@ -48,7 +36,7 @@ export type RoutedDeployment = Pick<ResolvedManifestDeployment, 'label'> & {
  *
  * The worker that handles an operation is:
  * - for a withdrawal finalization (a `MessageInOutbox` condition), the worker of the Portal that the operation
- *   targets, directly or through a contract that names it in `PORTAL()`, because only that worker can complete it;
+ *   targets, because only that worker can complete it;
  * - for any other operation, the first running worker whose token is the payout token, and else the first running
  *   worker on the Broadcaster.
  */
@@ -57,17 +45,8 @@ export class L1OperationRouter {
   private readonly workers = new Map<string, RoutedDeployment[]>();
   /** The store of each running worker, by `addressKey` of its Portal. */
   private readonly stores = new Map<string, Pick<StateStore, 'getPendingL1Operation'>>();
-  /**
-   * The Portal that each finalization target forwards to, by `addressKey` of the target. The target's `PORTAL()` is
-   * immutable.
-   */
-  private readonly forwardedPortals = new Map<string, EthAddress>();
 
-  constructor(
-    private readonly log: Logger,
-    /** Reads the Portal that a finalization target names in `PORTAL()`. */
-    private readonly l1Client: Pick<PublicClient, 'readContract'>,
-  ) {}
+  constructor(private readonly log: Logger) {}
 
   /** Adds the worker of a deployment before it starts. Adding a deployment that the router already has does nothing. */
   addWorker(deployment: RoutedDeployment): void {
@@ -98,12 +77,9 @@ export class L1OperationRouter {
   ownershipFor(deployment: RoutedDeployment): L1OperationOwnership {
     const { portal, broadcaster } = deployment.publicConfig;
     return {
-      owns: async operation => {
-        const handler = await this.handlerOf(broadcaster, operation);
-        return handler !== undefined && handler.publicConfig.portal.equals(portal);
-      },
+      owns: operation => this.handlerOf(broadcaster, operation)?.publicConfig.portal.equals(portal) ?? false,
       givesWayTo: async operation => {
-        const owner = await this.handlerOf(broadcaster, operation);
+        const owner = this.handlerOf(broadcaster, operation);
         if (owner === undefined || owner.publicConfig.portal.equals(portal)) {
           return undefined;
         }
@@ -115,65 +91,16 @@ export class L1OperationRouter {
   }
 
   /** The running worker that handles `operation` on `broadcaster`, or undefined when no running worker can. */
-  private async handlerOf(
+  private handlerOf(
     broadcaster: AztecAddress,
     operation: Pick<BroadcastL1Operation, 'target' | 'payoutToken' | 'condition'>,
-  ): Promise<RoutedDeployment | undefined> {
+  ): RoutedDeployment | undefined {
     const workers = (this.workers.get(broadcaster.toString()) ?? []).filter(({ publicConfig }) =>
       this.stores.has(addressKey(publicConfig.portal)),
     );
     if (operation.condition.kind === L1OperationConditionKind.MessageInOutbox) {
-      const portalWorker = workers.find(
-        ({ publicConfig }) => addressKey(publicConfig.portal) === addressKey(operation.target),
-      );
-      if (portalWorker) {
-        return portalWorker;
-      }
-      const key = addressKey(operation.target);
-      const portal = this.forwardedPortals.get(key) ?? (await readForwardedPortal(this.l1Client, operation.target));
-      if (portal) {
-        this.forwardedPortals.set(key, portal);
-      }
-      return portal && workers.find(({ publicConfig }) => publicConfig.portal.equals(portal));
+      return workers.find(({ publicConfig }) => addressKey(publicConfig.portal) === addressKey(operation.target));
     }
     return workers.find(({ publicConfig }) => publicConfig.token.equals(operation.payoutToken)) ?? workers[0];
-  }
-}
-
-const PORTAL_GETTER_ABI = parseAbi(['function PORTAL() view returns (address)']);
-
-/** The failures of a read that did not reach the target. Any other failure comes from the target itself. */
-const TRANSPORT_FAILURES = [
-  HttpRequestError,
-  TimeoutError,
-  WebSocketRequestError,
-  SocketClosedError,
-  LimitExceededRpcError,
-  ResourceUnavailableRpcError,
-];
-
-/**
- * Returns the Portal that the target names in `PORTAL()`, or undefined when it does not answer with an address. A
- * finalization request that an older wallet broadcasts targets the withdrawal subsidy of its executor, which forwards
- * the withdrawal to that Portal. Remove this read, and `forwardedPortals`, once no such request is pending.
- */
-async function readForwardedPortal(
-  client: Pick<PublicClient, 'readContract'>,
-  target: EthAddress,
-): Promise<EthAddress | undefined> {
-  try {
-    return EthAddress.fromString(
-      await client.readContract({ address: target.toString(), abi: PORTAL_GETTER_ABI, functionName: 'PORTAL' }),
-    );
-  } catch (error) {
-    const transportFailure =
-      error instanceof BaseError &&
-      error.walk(cause => TRANSPORT_FAILURES.some(type => cause instanceof type)) !== null;
-    if (transportFailure) {
-      // The read did not reach L1. Throw so the poll tries again, and the operation is not dropped.
-      throw error;
-    }
-    // The target reverted, returned nothing, or returned data that is not an address, so it forwards to no portal.
-    return undefined;
   }
 }

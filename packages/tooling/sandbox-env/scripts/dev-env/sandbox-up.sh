@@ -304,22 +304,12 @@ if [ -f "$MANIFEST" ]; then
   fi
 fi
 
-# A deployment without a plain withdrawal executor predates oxide's withdraw-and-execute protocol,
-# which this tree speaks; nothing here can drive it, so it has to be wiped rather than reused.
+# The wallet's withdrawals pay the deployment's MultiStepExecutor. A deployment without one has to be wiped, since
+# nothing here can withdraw from it.
 if [ -f "$MANIFEST" ]; then
-  executor=$(node -e "const d = require('$MANIFEST').deployments?.flatMap((d) => (d.bridges ?? [d]).map((b) => ({ ...d, ...b }))).at(-1); console.log(d?.plainWithdrawalExecutor ?? '')")
+  executor=$(node -e "const d = require('$MANIFEST').deployments?.at(-1); console.log(Object.values(d?.features ?? {}).find((f) => f.contracts?.multiStepExecutor)?.contracts.multiStepExecutor ?? '')")
   if [ -z "$executor" ]; then
-    echo "sandbox.json names a deployment without a plainWithdrawalExecutor (pre withdraw-and-execute)."
-    echo "Wipe and redeploy:"
-    echo ""
-    echo "  pnpm sandbox:down --wipe"
-    echo "  pnpm sandbox:up"
-    exit 1
-  fi
-  # The wallet's direct withdrawals pay the fee token's stablecoin withdrawal executor.
-  subsidy=$(node -e "const d = require('$MANIFEST').deployments?.flatMap((d) => (d.bridges ?? [d]).map((b) => ({ ...d, ...b }))).at(-1); console.log(d?.stablecoinWithdrawalSubsidy ?? '')")
-  if [ -z "$subsidy" ]; then
-    echo "sandbox.json names a deployment without a stablecoin withdrawal executor and subsidy."
+    echo "sandbox.json names a deployment without a MultiStepExecutor."
     echo "Wipe and redeploy:"
     echo ""
     echo "  pnpm sandbox:down --wipe"
